@@ -833,3 +833,33 @@ fn copy_store_refuses_a_symlink_in_the_source() {
     assert!(matches!(copy_store(&f.app, "v1", &to, "v2"), Err(HistoryError::InvalidPath(_))));
     assert!(!to.join("history").join("v2").exists(), "no half-copied store under the real name");
 }
+
+// ---- off-disk versions (a consumer's bytes that are not on disk) ----------
+
+#[test]
+fn offdisk_bytes_are_kept_without_moving_the_head() {
+    let f = fx("offdisk");
+    write(&f, "n.md", b"on disk");
+    let mut s = open(&f);
+    stored(s.snapshot_before_overwrite("n.md", 1_000).unwrap());
+    let head = s.head("n.md").cloned();
+    let e = stored(s.record_offdisk("n.md", b"the other side", 2_000).unwrap());
+    assert_eq!(e.reason, Reason::OffDisk);
+    assert_eq!(s.head("n.md").cloned(), head, "head untouched");
+    assert_eq!(s.read_version(e.seq).unwrap(), b"the other side");
+    // idempotent per (path, bytes)
+    let n = s.entries().len();
+    assert_eq!(s.record_offdisk("n.md", b"the other side", 3_000).unwrap(), Outcome::Unchanged);
+    assert_eq!(s.entries().len(), n);
+    // journal round trip
+    drop(s);
+    let mut s = open(&f);
+    assert_eq!(s.entry(e.seq).map(|x| x.reason), Some(Reason::OffDisk));
+    assert_eq!(s.head("n.md").cloned(), head);
+    // retention: the newest record of a live file is its real head, never the
+    // off-disk version (else the head guard would refuse the thin)
+    s.thin(2_000 + 400 * DAY_MS, &Retention::default()).unwrap();
+    assert_eq!(s.head("n.md").cloned(), head);
+    assert!(s.versions("n.md").iter().any(|x| x.reason == Reason::PreWrite));
+    assert!(s.record_offdisk("../x.md", b"x", 4_000).is_err(), "path validated");
+}
