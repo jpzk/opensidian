@@ -3404,6 +3404,7 @@ dependencies = [
 name = "sync-core"
 version = "0.1.0"
 dependencies = [
+ "file-history",
  "serde",
  "serde_json",
  "sha2",

@@ -7,3 +7,8 @@
 
 pub use sync_crypto;
 pub use sync_proto;
+
+/// Local file history (docs/sync/spec.md §6) is NOT a sync-core module: it is
+/// the File recovery core plugin's standalone store, crates/file-history, the
+/// same crate the app uses. Re-exported so sync code names one store.
+pub use file_history as history;
