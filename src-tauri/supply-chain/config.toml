@@ -66,6 +66,10 @@ criteria = "safe-to-deploy"
 version = "1.18.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.aws-lc-sys]]
+version = "0.45.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.bindgen]]
 version = "0.72.1"
 criteria = "safe-to-deploy"
@@ -993,12 +997,28 @@ criteria = "safe-to-deploy"
 version = "0.13.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.ring]]
+version = "0.17.14"
+criteria = "safe-to-deploy"
+
 [[exemptions.rusqlite]]
 version = "0.40.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.rustc-hash]]
 version = "2.1.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustls]]
+version = "0.23.45"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustls-pki-types]]
+version = "1.15.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustls-webpki]]
+version = "0.103.15"
 criteria = "safe-to-deploy"
 
 [[exemptions.rustversion]]
@@ -1138,6 +1158,10 @@ criteria = "safe-to-deploy"
 version = "0.6.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.subtle]]
+version = "2.6.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.swift-rs]]
 version = "1.0.8"
 criteria = "safe-to-deploy"
@@ -1243,6 +1267,10 @@ version = "1.53.3"
 criteria = "safe-to-deploy"
 notes = "security fix RUSTSEC-2026-0386 (AsyncFd::new I/O-safety unsoundness, patched >= 1.53.3; opensidian never calls AsyncFd, bumped anyway); delta 1.53.1 -> 1.53.3 (tag sha1 a85c3f5b, published by Darksonn) read by jpzk 2026-11-23: CHANGELOG 1.53.2 + 1.53.3 = AsyncFd::register (unsafe) added + safe constructors deprecated (#8587), sync/rt/fs waker-outside-lock and overflow fixes, no build.rs, deps unchanged; bytecode-alliance trusts Darksonn only via a local [[trusted]] entry, which cargo vet does not import; exempt from the six-week rule (operator standing CVE rule); EXPIRES 2027-02-23: replace with an imported audit"
 
+[[exemptions.tokio-rustls]]
+version = "0.26.6"
+criteria = "safe-to-deploy"
+
 [[exemptions.tokio-util]]
 version = "0.7.19"
 criteria = "safe-to-deploy"
@@ -1326,6 +1354,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.unicode-ident]]
 version = "1.0.24"
+criteria = "safe-to-deploy"
+
+[[exemptions.untrusted]]
+version = "0.9.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.url]]
@@ -1499,6 +1531,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.windows-sys]]
 version = "0.45.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.windows-sys]]
+version = "0.52.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.windows-sys]]
