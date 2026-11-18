@@ -7,6 +7,7 @@
 //! M3c: replica transports — HTTP(S) client + dir replica ([`transport`], spec §5);
 //! M4a: commit DAG objects — signed batches + 4 MiB chunks ([`commit`], spec §4);
 //! M4b: tip merge — DMP markdown, LWW, settings JSON, edit beats delete ([`merge`], spec §4.7).
+//! M4c: sync engine — replicas as equal peers, set-union sync ([`engine`], spec §4.8).
 #![forbid(unsafe_code)]
 
 pub use sync_crypto;
@@ -18,6 +19,7 @@ pub use sync_proto;
 pub use file_history as history;
 
 pub mod commit;
+pub mod engine;
 pub mod merge;
 pub mod object;
 pub mod transport;
