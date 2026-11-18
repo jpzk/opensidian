@@ -323,6 +323,14 @@ criteria = "safe-to-deploy"
 version = "0.4.10"
 criteria = "safe-to-deploy"
 
+[[exemptions.fallible-iterator]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.fallible-streaming-iterator]]
+version = "0.1.9"
+criteria = "safe-to-deploy"
+
 [[exemptions.fastrand]]
 version = "2.5.0"
 criteria = "safe-to-deploy"
@@ -516,6 +524,10 @@ criteria = "safe-to-deploy"
 version = "1.10.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.httpdate]]
+version = "1.0.3"
+criteria = "safe-to-deploy"
+
 [[exemptions.hyper]]
 version = "1.11.1"
 criteria = "safe-to-deploy"
@@ -698,6 +710,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.libredox]]
 version = "0.1.21"
+criteria = "safe-to-deploy"
+
+[[exemptions.libsqlite3-sys]]
+version = "0.38.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.linebender_resource_handle]]
@@ -975,6 +991,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.reqwest]]
 version = "0.13.4"
+criteria = "safe-to-deploy"
+
+[[exemptions.rusqlite]]
+version = "0.40.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.rustc-hash]]
@@ -1315,6 +1335,10 @@ notes = "security fix RUSTSEC-2026-0592 (GHSA-hrj5-67jp-wqp9, stack overflow in 
 
 [[exemptions.uuid]]
 version = "1.26.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.vcpkg]]
+version = "0.2.15"
 criteria = "safe-to-deploy"
 
 [[exemptions.vello_common]]
