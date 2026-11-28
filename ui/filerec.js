@@ -74,6 +74,7 @@ var FR = null;
     if (onGen === g0) plugin.enabled = typeof c === "boolean" ? c : true;   // stock A1: no key => ON
     await plugin.load();
     sync();
+    try { const g = fg(), n = g ? curOf(g) : null; if (n) opened(n); } catch (_) {}   // A6 for the note opened before boot
   }
   const on = () => !!(plugin.enabled && plugin._loaded);
 
@@ -326,7 +327,8 @@ var FR = null;
     return open(n ? n + ".md" : null);
   }
   /* A6: a note loaded into an editor gets its baseline snapshot (backend dedups) */
-  function opened(name) { if (on() && name) inv("filehist_opened", { name }).catch(() => {}); }
+  /* gated on enabled only: the vault's first note opens BEFORE boot() (main.js), and the backend reads core-plugins.json itself */
+  function opened(name) { if (plugin.enabled && name) inv("filehist_opened", { name }).catch(() => {}); }
 
   /* ---- census ---- */
   const q = s => String(s == null ? "" : s).replace(/[[\]|,\n]/g, "").slice(0, 80);
