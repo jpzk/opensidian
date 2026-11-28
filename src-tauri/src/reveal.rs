@@ -4,36 +4,50 @@
 //! Before this the window was mapped at the config default size and the user
 //! watched it fill in part by part (resize, sidebar, tree, ribbon, tabs, editor).
 //!
-//! Fail open: the UI may never report (a plugin hangs the boot, a script throws,
-//! the webview stalls). A backend timer shows the window anyway after
-//! [`FALLBACK`] — a hung plugin can delay the reveal by at most that, it can
-//! never keep the window blank. Whichever comes first wins; the other is a no-op.
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+//! Fail open: the UI may never report (a script throws, the webview stalls). A
+//! backend timer shows the window anyway once the boot has made NO progress for
+//! [`FALLBACK`] — every boot step reports progress (`boot_progress` from main.js,
+//! the page load from the backend), so a boot that stopped is shown within
+//! FALLBACK of its last step, never blank forever. A boot that is still moving
+//! (a slow machine, a loaded box) keeps its one reveal instead of being mapped
+//! half-built at a fixed wall-clock deadline (#376/#281 T2: a 3 s deadline on a
+//! loaded box mapped every boot mid-way: median 5 visible steps vs stock 3).
+//! [`CAP`] bounds the hidden time of even a steadily progressing boot.
+//! Community plugins load AFTER the reveal, so a hung plugin cannot delay it.
+//! Whichever comes first wins; the other is a no-op.
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
-/// the longest the window stays hidden after setup if the UI never reports ready
+/// the longest the window stays hidden after the boot's LAST progress step if the
+/// UI never reports ready (a stalled or thrown boot)
 pub const FALLBACK: Duration = Duration::from_millis(3000);
+/// the longest the window stays hidden at all, progress or not
+pub const CAP: Duration = Duration::from_millis(10000);
 
 /// why the window was shown
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
     /// the UI called `boot_reveal` (layout + theme + tree + tabs are in)
     Ready,
-    /// [`FALLBACK`] passed first: shown anyway, whatever state the UI is in
+    /// no boot progress for [`FALLBACK`] (or [`CAP`] passed) first: shown anyway,
+    /// whatever state the UI is in
     Timeout,
 }
 
 /// one reveal per process. `armed` = the window really was created hidden
 /// (a vault boot); unarmed (the picker, a switch-started window that has its own
-/// path) every `take` is a no-op.
+/// path) every `take` is a no-op. `beat` = the last boot progress, in ms after
+/// the fallback timer started (0 = none yet).
 pub struct Gate {
     armed: AtomicBool,
     shown: AtomicBool,
+    beat: AtomicU64,
+    epoch: std::sync::OnceLock<Instant>,
 }
 
 impl Gate {
     pub const fn new() -> Self {
-        Gate { armed: AtomicBool::new(false), shown: AtomicBool::new(false) }
+        Gate { armed: AtomicBool::new(false), shown: AtomicBool::new(false), beat: AtomicU64::new(0), epoch: std::sync::OnceLock::new() }
     }
     pub fn arm(&self) {
         self.armed.store(true, Ordering::SeqCst);
@@ -48,6 +62,21 @@ impl Gate {
     pub fn shown(&self) -> bool {
         self.shown.load(Ordering::SeqCst)
     }
+    fn since(&self) -> Duration {
+        self.epoch.get_or_init(Instant::now).elapsed()
+    }
+    /// the boot moved one step on (a page load, a main.js boot stage): the fail-open
+    /// window restarts from now. A no-op once shown.
+    pub fn progress(&self) {
+        if !self.shown() {
+            let ms = self.since().as_millis() as u64;
+            self.beat.fetch_max(ms.max(1), Ordering::SeqCst);
+        }
+    }
+    /// the last progress step (or the timer start when there was none)
+    fn last(&self) -> Duration {
+        Duration::from_millis(self.beat.load(Ordering::SeqCst))
+    }
 }
 
 /// the UI said ready: show now (once)
@@ -60,10 +89,28 @@ pub fn ready(g: &Gate, show: impl FnOnce(Why)) -> bool {
     }
 }
 
-/// start the fail-open timer: after `after`, if nobody has shown the window, show it
-pub fn arm_fallback(g: &'static Gate, after: Duration, show: impl FnOnce(Why) + Send + 'static) {
+/// how long the fail-open timer still waits at `now` (time since it started), or
+/// None = fire: no progress for `stall`, or `cap` passed
+fn wait_left(now: Duration, last: Duration, stall: Duration, cap: Duration) -> Option<Duration> {
+    let due = (last + stall).min(cap);
+    if now >= due { None } else { Some(due - now) }
+}
+
+/// start the fail-open timer: once the boot made no progress for `stall` (or after
+/// [`CAP`]), if nobody has shown the window, show it
+pub fn arm_fallback(g: &'static Gate, stall: Duration, show: impl FnOnce(Why) + Send + 'static) {
+    arm_fallback_cap(g, stall, CAP, show)
+}
+
+fn arm_fallback_cap(g: &'static Gate, stall: Duration, cap: Duration, show: impl FnOnce(Why) + Send + 'static) {
+    g.since(); // the epoch = now
     std::thread::spawn(move || {
-        std::thread::sleep(after);
+        while let Some(d) = wait_left(g.since(), g.last(), stall, cap) {
+            if g.shown() {
+                return;
+            }
+            std::thread::sleep(d.min(Duration::from_millis(250)));
+        }
         if g.take() {
             show(Why::Timeout);
         }
@@ -133,5 +180,78 @@ mod tests {
     #[test]
     fn fallback_is_bounded() {
         assert!(FALLBACK > Duration::ZERO && FALLBACK <= Duration::from_secs(5), "{FALLBACK:?}");
+    }
+
+    /// the cap is finite, short, and never below the stall window
+    #[test]
+    fn cap_is_bounded() {
+        assert!(CAP >= FALLBACK && CAP <= Duration::from_secs(15), "{CAP:?}");
+    }
+
+    /// the pure deadline: stall after the last step, never past the cap
+    #[test]
+    fn wait_left_is_stall_after_last_step_capped() {
+        let ms = Duration::from_millis;
+        assert_eq!(wait_left(ms(0), ms(0), ms(3000), ms(10000)), Some(ms(3000)));
+        assert_eq!(wait_left(ms(2999), ms(0), ms(3000), ms(10000)), Some(ms(1)));
+        assert_eq!(wait_left(ms(3000), ms(0), ms(3000), ms(10000)), None, "no progress: fires at the stall bound");
+        assert_eq!(wait_left(ms(4000), ms(2500), ms(3000), ms(10000)), Some(ms(1500)), "a step restarts the window");
+        assert_eq!(wait_left(ms(5500), ms(2500), ms(3000), ms(10000)), None);
+        assert_eq!(wait_left(ms(9000), ms(8900), ms(3000), ms(10000)), Some(ms(1000)), "the cap wins over a late step");
+        assert_eq!(wait_left(ms(10000), ms(9999), ms(3000), ms(10000)), None);
+    }
+
+    /// a slow boot that keeps moving is NOT mapped half-built at the stall bound: progress
+    /// steps closer together than the bound hold the window hidden until the UI says ready
+    #[test]
+    fn progressing_boot_keeps_its_one_reveal() {
+        let g = leak();
+        let got: &'static Mutex<Vec<Why>> = Box::leak(Box::new(Mutex::new(Vec::new())));
+        arm_fallback_cap(g, Duration::from_millis(120), Duration::from_secs(5), move |w| got.lock().unwrap().push(w));
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(40));
+            g.progress();
+        }
+        // 320 ms in, well past the 120 ms bound, still hidden: the boot kept moving
+        assert!(!g.shown(), "a progressing boot was mapped at the stall bound");
+        assert!(ready(g, |w| got.lock().unwrap().push(w)));
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(*got.lock().unwrap(), vec![Why::Ready], "not exactly one Ready reveal");
+    }
+
+    /// a boot that stops after some steps (a throw, a stalled webview) is still shown, by the
+    /// timer, one stall bound after its LAST step - never blank forever
+    #[test]
+    fn stalled_boot_is_shown_after_its_last_step() {
+        let g = leak();
+        let got: &'static Mutex<Option<(Why, Instant)>> = Box::leak(Box::new(Mutex::new(None)));
+        arm_fallback_cap(g, Duration::from_millis(100), Duration::from_secs(5), move |w| *got.lock().unwrap() = Some((w, Instant::now())));
+        std::thread::sleep(Duration::from_millis(60));
+        g.progress();
+        let t_last = Instant::now();
+        let deadline = t_last + Duration::from_secs(4);
+        while got.lock().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (why, at) = got.lock().unwrap().expect("a stalled boot kept the window blank");
+        assert_eq!(why, Why::Timeout);
+        assert!(at - t_last >= Duration::from_millis(90), "shown before the stall bound after the last step");
+        assert!(at - t_last < Duration::from_secs(2), "shown far too late after the stall");
+    }
+
+    /// even a boot that never stops reporting progress (and never reports ready) is shown at the cap
+    #[test]
+    fn endless_progress_is_capped() {
+        let g = leak();
+        let got: &'static Mutex<Option<(Why, Instant)>> = Box::leak(Box::new(Mutex::new(None)));
+        let t0 = Instant::now();
+        arm_fallback_cap(g, Duration::from_millis(100), Duration::from_millis(400), move |w| *got.lock().unwrap() = Some((w, Instant::now())));
+        while got.lock().unwrap().is_none() && t0.elapsed() < Duration::from_secs(4) {
+            g.progress();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (why, at) = got.lock().unwrap().expect("endless progress kept the window blank");
+        assert_eq!(why, Why::Timeout);
+        assert!(at - t0 >= Duration::from_millis(400) && at - t0 < Duration::from_secs(2), "{:?}", at - t0);
     }
 }
