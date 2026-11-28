@@ -292,7 +292,7 @@ var FR = null;
     mo.root.remove(); mo = null;
     ut();
   }
-  /* A19 "Clear history > Clear": deletes all snapshots after a confirmation (stock DOCUMENTED) */
+  /* A19/A20 "Clear history > Clear": confirmation modal "Clear history" (p.mod-warning, Clear/Cancel), then notice "Local history cleared." (stock OBSERVED, RECON A20) */
   let conf = null;
   function closeConf() { if (conf) { conf.remove(); conf = null; if (mo) mo.conf = null; ut(); } }
   function askClear() {
@@ -300,7 +300,10 @@ var FR = null;
       closeConf();
       const root = el("div", "modal-container fr-container fr-confbox"); root.id = "frconf";
       const m = el("div", "modal mod-file-recovery-clear");
-      m.append(el("div", "modal-title", "Clear history"), el("div", "modal-content", "Are you sure you want to delete all snapshots? This cannot be undone."));
+      const hd = el("div", "modal-header"), ct = el("div", "modal-content");
+      hd.appendChild(el("div", "modal-title", "Clear history"));
+      ct.appendChild(el("p", "mod-warning", "Are you sure you want to delete all snapshots? Files inside your vault will not be affected."));
+      m.append(hd, ct);
       const bs = el("div", "modal-button-container");
       const yes = el("button", "mod-cta mod-destructive fr-yes", "Clear"), no = el("button", "mod-cancel fr-no", "Cancel");
       yes.type = no.type = "button";
@@ -315,7 +318,7 @@ var FR = null;
   }
   async function clearAll() {
     if (!(await askClear())) return false;
-    try { await inv("filehist_clear"); say("History cleared", "file-recovery"); }
+    try { await inv("filehist_clear"); say("Local history cleared.", "file-recovery"); }
     catch (e) { say("File recovery: " + errStr(e), "file-recovery"); return false; }
     if (mo) { await refreshFiles(); mo.file = null; mo.vers = []; mo.sel = -1; mo.list.innerHTML = ""; mo.input.value = ""; paintRight(); }
     return true;
