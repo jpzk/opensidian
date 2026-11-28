@@ -207,12 +207,15 @@ mod tests {
     fn progressing_boot_keeps_its_one_reveal() {
         let g = leak();
         let got: &'static Mutex<Vec<Why>> = Box::leak(Box::new(Mutex::new(Vec::new())));
-        arm_fallback_cap(g, Duration::from_millis(120), Duration::from_secs(5), move |w| got.lock().unwrap().push(w));
-        for _ in 0..8 {
-            std::thread::sleep(Duration::from_millis(40));
+        // steps every 50 ms against a 1 s stall bound: a CI runner may oversleep a step by up
+        // to ~900 ms before this could fire (macOS runners oversleep 40 ms sleeps past 120 ms)
+        let t0 = Instant::now();
+        arm_fallback_cap(g, Duration::from_millis(1000), Duration::from_secs(30), move |w| got.lock().unwrap().push(w));
+        while t0.elapsed() < Duration::from_millis(2500) {
+            std::thread::sleep(Duration::from_millis(50));
             g.progress();
         }
-        // 320 ms in, well past the 120 ms bound, still hidden: the boot kept moving
+        // 2.5 s in, well past the 1 s bound, still hidden: the boot kept moving
         assert!(!g.shown(), "a progressing boot was mapped at the stall bound");
         assert!(ready(g, |w| got.lock().unwrap().push(w)));
         std::thread::sleep(Duration::from_millis(250));
@@ -225,18 +228,21 @@ mod tests {
     fn stalled_boot_is_shown_after_its_last_step() {
         let g = leak();
         let got: &'static Mutex<Option<(Why, Instant)>> = Box::leak(Box::new(Mutex::new(None)));
-        arm_fallback_cap(g, Duration::from_millis(100), Duration::from_secs(5), move |w| *got.lock().unwrap() = Some((w, Instant::now())));
-        std::thread::sleep(Duration::from_millis(60));
+        // the step comes right after the arm (no sleep in between: a runner oversleeping a
+        // pre-step sleep past the bound made the timer fire before the step), bound 400 ms
+        arm_fallback_cap(g, Duration::from_millis(400), Duration::from_secs(30), move |w| *got.lock().unwrap() = Some((w, Instant::now())));
         g.progress();
         let t_last = Instant::now();
-        let deadline = t_last + Duration::from_secs(4);
+        assert!(got.lock().unwrap().is_none(), "shown before the step");
+        let deadline = t_last + Duration::from_secs(8);
         while got.lock().unwrap().is_none() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
         let (why, at) = got.lock().unwrap().expect("a stalled boot kept the window blank");
         assert_eq!(why, Why::Timeout);
-        assert!(at - t_last >= Duration::from_millis(90), "shown before the stall bound after the last step");
-        assert!(at - t_last < Duration::from_secs(2), "shown far too late after the stall");
+        // the step is stored in whole ms after the epoch: due may sit <= 1 ms before t_last + bound
+        assert!(at - t_last >= Duration::from_millis(390), "shown before the stall bound after the last step");
+        assert!(at - t_last < Duration::from_secs(4), "shown far too late after the stall (cap is 30 s)");
     }
 
     /// even a boot that never stops reporting progress (and never reports ready) is shown at the cap
@@ -245,13 +251,14 @@ mod tests {
         let g = leak();
         let got: &'static Mutex<Option<(Why, Instant)>> = Box::leak(Box::new(Mutex::new(None)));
         let t0 = Instant::now();
-        arm_fallback_cap(g, Duration::from_millis(100), Duration::from_millis(400), move |w| *got.lock().unwrap() = Some((w, Instant::now())));
-        while got.lock().unwrap().is_none() && t0.elapsed() < Duration::from_secs(4) {
+        // steps every 20 ms against a 1 s stall bound (oversleep margin ~980 ms), cap 1.5 s
+        arm_fallback_cap(g, Duration::from_millis(1000), Duration::from_millis(1500), move |w| *got.lock().unwrap() = Some((w, Instant::now())));
+        while got.lock().unwrap().is_none() && t0.elapsed() < Duration::from_secs(8) {
             g.progress();
             std::thread::sleep(Duration::from_millis(20));
         }
         let (why, at) = got.lock().unwrap().expect("endless progress kept the window blank");
         assert_eq!(why, Why::Timeout);
-        assert!(at - t0 >= Duration::from_millis(400) && at - t0 < Duration::from_secs(2), "{:?}", at - t0);
+        assert!(at - t0 >= Duration::from_millis(1500) && at - t0 < Duration::from_secs(5), "{:?}", at - t0);
     }
 }
