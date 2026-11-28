@@ -80,3 +80,21 @@ fn macos_icns_is_built_from_the_gray_tile_icon() {
     let sh = repo("packaging/linux/render-icons.sh");
     assert!(sh.contains("-o /r/src-tauri/icons/macos-1024.png /r/packaging/macos/opensidian-macos.svg"));
 }
+
+/// #275 "launched app image": tauri (built without `custom-protocol`, so `cfg(dev)`) swaps the
+/// running app's Dock image for the bare icons/icon.png on Ready; main.rs's own Ready handler,
+/// which runs after it, puts the gray-tile 1024 png back. macOS-only (cfg-guarded).
+#[test]
+fn mac_dock_image_is_the_gray_tile_icon() {
+    let m = repo("src-tauri/src/macos.rs");
+    assert!(m.contains("pub const DOCK_ICON_PNG: &[u8] = include_bytes!(\"../icons/macos-1024.png\");"));
+    assert!(m.contains("setApplicationIconImage: &*img"));
+    let main = repo("src-tauri/src/main.rs");
+    let at = main.find("if let tauri::RunEvent::Ready = &_ev {").expect("Ready handler");
+    assert!(main[..at].trim_end().ends_with("#[cfg(target_os = \"macos\")]"), "Dock icon must be macOS-only");
+    assert!(main[at..at + 200].contains("macos::dock_icon(macos::DOCK_ICON_PNG)"));
+    let png = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("icons/macos-1024.png")).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 1024);
+    assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 1024);
+}
