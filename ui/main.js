@@ -10489,10 +10489,42 @@ if (MQ_DARK.addEventListener) {
    the common path where the two agree), then let the stored choice, if there is
    one, replace it as the first await of the boot sequence, before any vault
    content is on screen. */
+/* #372: the code face's glyph advance, as the font designs it. Stock 1.13.7 (Chromium) sets
+   DejaVu Sans Mono 14px at 8.43 px a glyph (devtools on the box: 100 glyphs = 842.9px); WebKitGTK
+   hints the advance to a whole pixel, 8.00 (100 glyphs = 800px). So an 81-character LP code line
+   was 648px in our 664px code column (1 row, 21px) where stock's is 683px in 656px (2 rows, 42px):
+   every fence came out shorter than stock and PageDown pages held more source lines (navkeys lp
+   pgdn2 L41/L42, stock at the same geometry L35). Measured, not assumed: the same glyph run in the
+   code rows' own face at the code size AND at 64x the code size (where whole-pixel rounding is
+   noise); the difference is the advance the hinting dropped, set as --os-code-ls (em) and used as
+   the LP code rows' letter-spacing. An engine that does not round (macOS) measures ~0 -> 0. */
+function codeAdvance() {
+  const b = document.body; if (!b) return;
+  const host = document.createElement("div"), row = document.createElement("div"), sp = document.createElement("span");
+  host.className = "lp"; row.className = "lprow HyperMD-codeblock";
+  host.style.cssText = "position:absolute;left:-99999px;top:0;visibility:hidden;contain:layout";
+  sp.style.cssText = "white-space:pre;letter-spacing:0"; sp.textContent = "0".repeat(100);
+  row.appendChild(sp); host.appendChild(row); b.appendChild(host);
+  let em = 0;
+  try {
+    const fs = parseFloat(getComputedStyle(sp).fontSize);
+    if (fs > 0) {
+      const small = sp.getBoundingClientRect().width;
+      sp.style.fontSize = (fs * 64) + "px";
+      const big = sp.getBoundingClientRect().width / 64;
+      const d = (big - small) / 100;                      // px a glyph the hinting dropped
+      if (small > 0 && Math.abs(d) >= 0.01 && Math.abs(d) <= fs * 0.1) em = d / fs;
+    }
+  } finally { host.remove(); }
+  b.style.setProperty("--os-code-ls", em ? em.toFixed(4) + "em" : "0px");
+}
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => codeAdvance());
 async function bootTheme() {
   applyTheme(systemTheme());
   const st = await inv("get_theme").catch(() => null);
   if (st === "dark" || st === "light") { themeStored = true; applyTheme(st); }
+  codeAdvance();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => codeAdvance());
 }
 /* ---------- THE SECOND AXIS IS GONE (themeone items 7/8, R1/R2) ----------
    Fifty lines lived here: PALETTES, applyPalette (the data-palette write),
@@ -10798,6 +10830,7 @@ async function loadVaultCss() {
     vaultSnipsOn = (await inv("snippets_enabled")).filter(l => vaultSnips.includes(l));
   } catch { vaultSnips = []; vaultSnipsOn = []; }
   for (const l of vaultSnipsOn) await snipInject(l);
+  codeAdvance();                     // #372: the theme / snippets may set the code face or size
   armCssReload();
   if (state) updateTitle();
 }
@@ -11022,6 +11055,7 @@ function fontApply() {
       if (v) b.setProperty(p, v); else b.removeProperty(p);   // REQ-13: empty = override REMOVED
     }
   }
+  codeAdvance();                     // #372: a monospace override changes the face to measure
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
