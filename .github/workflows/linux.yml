@@ -120,6 +120,39 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  icons:
+    # #275: every committed icon PNG (Linux launcher/window icons + the macOS app icon) re-rendered
+    # from its svg with the pinned renderer (packaging/linux/render-icons.sh: Fedora 44 GA image by
+    # digest + librsvg2-tools-2.62.0-1.fc44) must equal the committed bytes: git status stays clean.
+    name: icons re-render (pinned librsvg) = committed PNGs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      - name: packaging/linux/render-icons.sh, then git status must be clean
+        run: |
+          set -u
+          podman --version
+          bash packaging/linux/render-icons.sh
+          git status --porcelain
+          if [ -n "$(git status --porcelain)" ]; then echo "::error::re-rendered icons differ from the committed ones (git status not clean)"; exit 1; fi
+          echo "icons: re-render = committed bytes (git status clean)"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: icons-rendered
+          path: |
+            src-tauri/icons/macos-1024.png
+            src-tauri/icons/icon.png
+            packaging/linux/icons/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
   supply-chain:
     name: supply chain
     # a called workflow only gets what the caller grants: supply-chain.yml's sbom-crosscheck job (#299)
