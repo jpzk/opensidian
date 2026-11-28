@@ -75,8 +75,8 @@ fn macos_icns_is_built_from_the_gray_tile_icon() {
     assert_eq!((b[24], b[25]), (8, 6), "8-bit RGBA (transparent margin around the tile)");
     let svg = repo("packaging/macos/opensidian-macos.svg");
     assert!(svg.contains("viewBox=\"0 0 1024 1024\""));
-    assert!(svg.contains("<path fill=\"#0a0a0a\""), "tile = the touch icon's background");
-    assert!(svg.contains("M382.80,100.00 L641.20,100.00"), "824 tile at 100px margin");
+    assert!(svg.contains("<path fill=\"#0a0a0a\" d=\"M382.80,100.00 L641.20,100.00"), "unfiltered tile = the touch icon's background");
+    assert_eq!(svg.matches("d=\"M382.80,100.00 L641.20,100.00").count(), 2, "824 tile at 100px margin + its shadow copy");
     let sh = repo("packaging/linux/render-icons.sh");
     assert!(sh.contains("-o /r/src-tauri/icons/macos-1024.png /r/packaging/macos/opensidian-macos.svg"));
 }

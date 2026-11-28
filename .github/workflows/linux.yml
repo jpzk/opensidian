@@ -139,8 +139,13 @@ jobs:
           set -u
           podman --version
           bash packaging/linux/render-icons.sh
-          git status --porcelain
-          if [ -n "$(git status --porcelain)" ]; then echo "::error::re-rendered icons differ from the committed ones (git status not clean)"; exit 1; fi
+          # *.png is gitignored (the icons are force-added): --ignored, or a NEW output that was never
+          # committed would not show up at all
+          for p in src-tauri/icons/icon.png src-tauri/icons/macos-1024.png packaging/linux/icons/{48,64,128,256,512}.png; do
+            git ls-files --error-unmatch "$p" >/dev/null || { echo "::error::$p is rendered but not committed"; exit 1; }
+          done
+          git status --porcelain --ignored -- src-tauri/icons packaging/linux/icons packaging/macos
+          if [ -n "$(git status --porcelain --ignored -- src-tauri/icons packaging/linux/icons packaging/macos)" ]; then echo "::error::re-rendered icons differ from the committed ones (git status not clean)"; exit 1; fi
           echo "icons: re-render = committed bytes (git status clean)"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
