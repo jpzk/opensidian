@@ -822,6 +822,12 @@ impl Store {
         self.entries.iter().zip(kept).filter(|(_, k)| *k).map(|(e, _)| e.clone()).collect()
     }
 
+    /// Erase ALL history ("Clear history"): every record dropped, every
+    /// blob swept. Blob deletion is an unlink, not a secure wipe.
+    pub fn purge_all(&mut self) -> Result<Rewrite, HistoryError> {
+        self.rewrite(Vec::new(), 0)
+    }
+
     /// Erase `path` from history: every record of it is dropped, a rename
     /// AWAY from it keeps the new path's bytes but forgets the old name
     /// (rewritten as `external`), then unreferenced blobs are deleted.

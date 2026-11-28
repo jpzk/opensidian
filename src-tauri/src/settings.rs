@@ -396,11 +396,13 @@ pub const CORE_REL: &str = ".obsidian/core-plugins.json";
 /// issue #115: the Daily notes core plugin's options — stock's file and keys (format / folder / template /
 /// autorun), read and merged like the two above (ui/main.js DN block, ui/plugins/settings.js pane)
 pub const DAILY_REL: &str = ".obsidian/daily-notes.json";
+/// File recovery core plugin (stock 1.13.7 RECON A2): {"intervalMinutes":N,"keepDays":N}, read by filehist.rs
+pub const FILE_RECOVERY_REL: &str = ".obsidian/file-recovery.json";
 
 /// one vault-config request from the frontend (ui/plugins/settings.js)
 #[derive(Debug, serde::Deserialize)]
 pub struct VaultCfg {
-    /// "canvas" | "core-plugins" | "daily-notes"
+    /// "canvas" | "core-plugins" | "daily-notes" | "file-recovery"
     pub file: String,
     /// None = read; Some(object) = merge these keys
     #[serde(default)]
@@ -412,6 +414,7 @@ fn vcfg_rel(file: &str) -> Result<&'static str, String> {
         "canvas" => Ok(CANVAS_REL),
         "core-plugins" => Ok(CORE_REL),
         "daily-notes" => Ok(DAILY_REL),
+        "file-recovery" => Ok(FILE_RECOVERY_REL),
         f => Err(format!("vault config {f:?} is not one of ours")),
     }
 }
@@ -428,7 +431,10 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         ("canvas", "zoomThreshold") => v.as_f64().is_some_and(|x| x.is_finite() && (0.0..=400.0).contains(&x)),
         ("canvas", "snapToGrid") | ("canvas", "snapToObjects") => v.is_boolean(),
         // #116: the Audio recorder on/off switch sits next to Canvas's, same shape
-        ("core-plugins", "canvas") | ("core-plugins", "audio-recorder") | ("core-plugins", "daily-notes") => v.is_boolean(),
+        ("core-plugins", "canvas") | ("core-plugins", "audio-recorder") | ("core-plugins", "daily-notes") | ("core-plugins", "file-recovery") => v.is_boolean(),
+        // File recovery (RECON A2): whole minutes / days, as stock writes them (numbers, not strings)
+        ("file-recovery", "intervalMinutes") => v.as_u64().is_some_and(|n| n <= crate::filehist::MAX_INTERVAL_MINUTES),
+        ("file-recovery", "keepDays") => v.as_u64().is_some_and(|n| (1..=crate::filehist::MAX_KEEP_DAYS).contains(&n)),
         // issue #115: daily-notes.json. folder / template are vault-relative paths: no "..", no NUL, not absolute,
         // no hidden component (the note writer refuses those as well: main.rs safe_rel). The format is a moment
         // pattern; it may hold "/" (nested folders) and the note name it yields is checked again on create.
