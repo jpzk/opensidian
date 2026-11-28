@@ -367,6 +367,131 @@ enum Pending {
     External,
 }
 
+
+// ---- app glue: store id, plugin switch, settings reload, deferred flush ----
+
+/// The store id of `vault`: sha256 of its canonical path (32 hex). Stock keys
+/// snapshots by absolute path too (RECON A11 DOCUMENTED: moving the vault can
+/// orphan them); no config write, no Sync vault id.
+pub fn vault_id(vault: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let c = std::fs::canonicalize(vault).unwrap_or_else(|_| vault.to_path_buf());
+    let h = Sha256::digest(c.as_os_str().as_encoded_bytes());
+    h.iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The File recovery core plugin switch (RECON A1: ON by default). Only an
+/// explicit `"file-recovery": false` in .obsidian/core-plugins.json turns it
+/// off; a missing / unreadable file or key reads as ON.
+pub fn plugin_on(core_plugins: &serde_json::Value) -> bool {
+    core_plugins.get("file-recovery").and_then(serde_json::Value::as_bool) != Some(false)
+}
+
+impl FileHist {
+    /// The settings tab wrote file-recovery.json: the open store of `vault`
+    /// takes the new interval / history length now (retention applied).
+    pub fn reload_settings(&self, vault: &Path) {
+        let mut g = self.st.lock().unwrap_or_else(|p| p.into_inner());
+        if let State::Open { vault: v, h } = &mut *g {
+            if v == vault {
+                if let Err(e) = h.set_settings(Settings::load(vault), now_ms()) {
+                    eprintln!("[history] settings reload: {e}");
+                }
+            }
+        }
+    }
+
+    /// The core plugin was switched: forget the open/off decision so the
+    /// next hook re-runs `locate` (which reads the switch).
+    pub fn reset(&self) {
+        *self.st.lock().unwrap_or_else(|p| p.into_inner()) = State::Closed;
+    }
+
+    /// Flush deferred captures of an ALREADY open store (never opens one:
+    /// the watcher calls this every tick). Returns how many were stored.
+    pub fn tick(&self, vault: &Path) -> usize {
+        let mut g = self.st.lock().unwrap_or_else(|p| p.into_inner());
+        match &mut *g {
+            State::Open { vault: v, h } if v == vault => h.tick(now_ms()),
+            _ => 0,
+        }
+    }
+}
+
+// ---- "Show changes" (stock A12): line diff vs the next older snapshot ------
+
+/// One line of the inline diff: "eq" | "del" (red, removed) | "ins" (green, added).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct DiffLine {
+    pub op: &'static str,
+    pub text: String,
+}
+
+/// LCS cells above this fall back to "all old removed, all new added".
+const DIFF_CELLS_MAX: usize = 4_000_000;
+
+/// Line-level diff old -> new (stock A12 is line based). Common prefix and
+/// suffix are trimmed first, the middle is an LCS table; a pathological
+/// middle (> DIFF_CELLS_MAX cells) degrades to delete-all + insert-all.
+pub fn line_diff(old: &str, new: &str) -> Vec<DiffLine> {
+    let a: Vec<&str> = if old.is_empty() { vec![] } else { old.split('\n').collect() };
+    let b: Vec<&str> = if new.is_empty() { vec![] } else { new.split('\n').collect() };
+    let mut p = 0;
+    while p < a.len() && p < b.len() && a[p] == b[p] {
+        p += 1;
+    }
+    let mut s = 0;
+    while s < a.len() - p && s < b.len() - p && a[a.len() - 1 - s] == b[b.len() - 1 - s] {
+        s += 1;
+    }
+    let (am, bm) = (&a[p..a.len() - s], &b[p..b.len() - s]);
+    let line = |op, t: &str| DiffLine { op, text: t.to_string() };
+    let mut out: Vec<DiffLine> = a[..p].iter().map(|&t| line("eq", t)).collect();
+    let (n, m) = (am.len(), bm.len());
+    if (n + 1).saturating_mul(m + 1) > DIFF_CELLS_MAX {
+        out.extend(am.iter().map(|&t| line("del", t)));
+        out.extend(bm.iter().map(|&t| line("ins", t)));
+    } else {
+        // l[i][j] = LCS length of am[i..] and bm[j..]
+        let w = m + 1;
+        let mut l = vec![0u32; (n + 1) * w];
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                l[i * w + j] = if am[i] == bm[j] { l[(i + 1) * w + j + 1] + 1 } else { l[(i + 1) * w + j].max(l[i * w + j + 1]) };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < n || j < m {
+            if i < n && j < m && am[i] == bm[j] {
+                out.push(line("eq", am[i]));
+                i += 1;
+                j += 1;
+            } else if j < m && (i == n || l[i * w + j + 1] >= l[(i + 1) * w + j]) {
+                out.push(line("ins", bm[j]));
+                j += 1;
+            } else {
+                out.push(line("del", am[i]));
+                i += 1;
+            }
+        }
+    }
+    out.extend(a[a.len() - s..].iter().map(|&t| line("eq", t)));
+    out
+}
+
+/// Stock A12: version `seq` against the next OLDER visible version of the
+/// same path; the oldest diffs against empty.
+pub fn diff_prev(s: &Store, seq: u64) -> Result<Vec<DiffLine>, HistoryError> {
+    let e = s.entry(seq).cloned().ok_or_else(|| HistoryError::NotFound(format!("seq {seq}")))?;
+    let new = s.read_version(seq)?;
+    let older = visible_versions(s, &e.path).into_iter().find(|o| o.seq < seq);
+    let old = match older {
+        Some(o) => s.read_version(o.seq)?,
+        None => Vec::new(),
+    };
+    Ok(line_diff(&String::from_utf8_lossy(&old), &String::from_utf8_lossy(&new)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -645,5 +770,84 @@ mod tests {
         assert_eq!(key(Path::new("/abs.md")), None);
         assert_eq!(key(Path::new("../x.md")), None);
         assert_eq!(key(Path::new("")), None);
+    }
+
+    fn ops(d: &[DiffLine]) -> Vec<String> {
+        d.iter().map(|l| format!("{} {}", l.op, l.text)).collect()
+    }
+
+    #[test]
+    fn line_diff_is_line_level_and_minimal() {
+        assert_eq!(ops(&line_diff("a\nb\nc", "a\nB\nc")), ["eq a", "del b", "ins B", "eq c"]);
+        assert_eq!(ops(&line_diff("", "x\ny")), ["ins x", "ins y"]);
+        assert_eq!(ops(&line_diff("x", "")), ["del x"]);
+        assert_eq!(ops(&line_diff("same", "same")), ["eq same"]);
+        assert_eq!(ops(&line_diff("1\n2\n3\n4", "1\n3\n4\n5")), ["eq 1", "del 2", "eq 3", "eq 4", "ins 5"]);
+        // every old line is accounted for exactly once (eq/del), every new line (eq/ins)
+        let (a, b) = ("p\nq\nr\ns\nt", "q\nx\ns\nt\nu\np");
+        let d = line_diff(a, b);
+        let old: Vec<&str> = d.iter().filter(|l| l.op != "ins").map(|l| l.text.as_str()).collect();
+        let new: Vec<&str> = d.iter().filter(|l| l.op != "del").map(|l| l.text.as_str()).collect();
+        assert_eq!(old.join("\n"), a);
+        assert_eq!(new.join("\n"), b);
+    }
+
+    #[test]
+    fn diff_prev_is_against_the_next_older_snapshot_and_oldest_against_empty() {
+        let d = tmp("diffprev");
+        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7 });
+        put(&d, "N.md", "a");
+        h.opened("N.md", T0).unwrap();
+        put(&d, "N.md", "a\nb");
+        h.own_save("N.md", T0 + MIN).unwrap();
+        let v = visible_versions(&h.store, "N.md");
+        assert_eq!(v.len(), 2);
+        assert_eq!(ops(&diff_prev(&h.store, v[0].seq).unwrap()), ["eq a", "ins b"]);
+        assert_eq!(ops(&diff_prev(&h.store, v[1].seq).unwrap()), ["ins a"]);
+        assert!(diff_prev(&h.store, 9999).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn plugin_switch_is_on_unless_explicitly_false() {
+        assert!(plugin_on(&serde_json::json!({})));
+        assert!(plugin_on(&serde_json::json!({"canvas": false})));
+        assert!(plugin_on(&serde_json::json!({"file-recovery": true})));
+        assert!(!plugin_on(&serde_json::json!({"file-recovery": false})));
+    }
+
+    #[test]
+    fn vault_id_is_a_valid_store_id_and_stable() {
+        let d = tmp("vid");
+        let v = d.join("vault");
+        let id = vault_id(&v);
+        assert_eq!(id.len(), 32);
+        assert!(crate::history::validate_vault_id(&id).is_ok());
+        assert_eq!(id, vault_id(&v));
+        assert_ne!(id, vault_id(&d.join("data")));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn reload_tick_and_reset_act_on_the_open_store_only() {
+        let d = tmp("reload");
+        let v = d.join("vault");
+        let data = d.join("data");
+        let loc = move |_: &Path| Some((data.clone(), "r1".to_string()));
+        let h = FileHist::new();
+        // tick never opens a store
+        assert_eq!(h.tick(&v), 0);
+        fs::create_dir_all(v.join(".obsidian")).unwrap();
+        fs::write(v.join(".obsidian/file-recovery.json"), r#"{"intervalMinutes":0,"keepDays":7}"#).unwrap();
+        put(&d, "N.md", "one");
+        h.opened(&v, &loc, Path::new("N.md"));
+        assert_eq!(h.with(&v, &loc, |x| x.settings.interval_minutes), Some(0));
+        fs::write(v.join(".obsidian/file-recovery.json"), r#"{"intervalMinutes":9,"keepDays":3}"#).unwrap();
+        h.reload_settings(&v);
+        assert_eq!(h.with(&v, &loc, |x| x.settings), Some(Settings { interval_minutes: 9, keep_days: 3 }));
+        h.reset();
+        // reopened lazily from disk, same settings
+        assert_eq!(h.with(&v, &loc, |x| visible_files(&x.store)), Some(vec!["N.md".to_string()]));
+        let _ = fs::remove_dir_all(&d);
     }
 }

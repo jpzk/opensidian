@@ -503,7 +503,12 @@ pub(crate) fn settings_model(v: tauri::State<crate::Vault>, vcfg: Option<VaultCf
         None => serde_json::to_value(model()).map_err(|e| e.to_string()),
         Some(req) => {
             let root = crate::cur_vault(&v).ok_or("no vault open")?;
-            vcfg_in(&root, &req)
+            let out = vcfg_in(&root, &req)?;
+            if req.patch.is_some() {
+                // File recovery: interval / history length / the plugin switch take effect now
+                crate::filehist_cfg_written(&root, &req.file);
+            }
+            Ok(out)
         }
     }
 }
