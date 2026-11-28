@@ -1546,6 +1546,15 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp .fence { display: block; font-family: var(--font-monospace); font-size: 13px; background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
              padding: 0 8px; white-space: pre; overflow-x: auto }
 .lp .lprow.HyperMD-codeblock { background-color: var(--code-background) }   /* #331: every fence row (body + delimiters, Ed.lpFenceRows), not only the ``` rows */
+/* #372: Live Preview sets a fence row (body + delimiters) in the code face, as stock 1.13.7 does.
+   Stock values (devtools on the box, AnuPpuccin dark, LP-Long fixture, 672px column):
+   .HyperMD-codeblock = monospace 14px, line-height 21px, padding-left 16px, and it wraps
+   (break-spaces, overflow-wrap anywhere), so an 81-char code line is 2 rows (42px). Our rows were
+   set in the 16px text face with a 24px line and no inset: a code line was 1 row. Every fence
+   was shorter than stock, so a PageDown page held more source lines than stock (navkeys lp
+   pgdn2: L42, stock at the same geometry L35). Source mode is not changed. */
+.lp:not(.src) .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
+  line-height: 1.5; padding-inline-start: 16px }
 .lp .bq { color: var(--blockquote-color, inherit) }   /* geometry (border + padding) is R15.13 below */
 /* R14 settings modal (Ctrl+,) — setcenter R1/R2: centred on both axes by flex,
    sized by the viewport-relative rule below; recentres on resize with no JS.
