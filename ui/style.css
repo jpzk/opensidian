@@ -2673,6 +2673,12 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
    corner (title_bar_style Overlay) and native resize edges — so the app's own window buttons and
    resize strips go, and the ribbon + left sidebar tabs start below a strip that holds the lights
    (still a drag region: #stabs / #ribbon, main.js wfDragRegion). 30px clears the 28px title bar. */
-html.os-mac #wframe > button, html.os-mac #wrz { display: none }
+/* #275: on macOS the window controls are the traffic lights at the LEFT, so nothing of the
+   right-hand strip survives: #wframe itself goes (its 140x32 --titlebar-bg block was still
+   painted at the top right after its buttons were hidden) and the top row no longer reserves
+   its width (.wfinset padding). Stock Obsidian on macOS has no right-side controls area.
+   Linux/Windows (no html.os-mac) keep #wframe + the reservation unchanged. */
+html.os-mac #wframe, html.os-mac #wrz { display: none }
+html.os-mac #rtabs.wfinset, html.os-mac .tabbar.wfinset { padding-right: 0 }
 html.os-mac #ribbon { padding-top: 30px }
 html.os-mac #stabs { padding-top: 30px }
