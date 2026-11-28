@@ -466,12 +466,13 @@ pub fn line_diff(old: &str, new: &str) -> Vec<DiffLine> {
                 out.push(line("eq", am[i]));
                 i += 1;
                 j += 1;
-            } else if j < m && (i == n || l[i * w + j + 1] >= l[(i + 1) * w + j]) {
-                out.push(line("ins", bm[j]));
-                j += 1;
-            } else {
+            } else if i < n && (j == m || l[(i + 1) * w + j] >= l[i * w + j + 1]) {
+                // removed lines first on a tie: "- old" above "+ new"
                 out.push(line("del", am[i]));
                 i += 1;
+            } else {
+                out.push(line("ins", bm[j]));
+                j += 1;
             }
         }
     }
