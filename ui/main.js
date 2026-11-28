@@ -2546,6 +2546,10 @@ function noteMenu(e, nm) {                 // right-click a tree note row
     item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into");   // REQ-16 EXCEPTION
     sep(); }
   mkItem(bmCache.includes(nm) ? "Remove bookmark" : "Bookmark", () => toggleBm(nm));
+  /* goal fh098 / stock A16: the file menu's "Open version history" opens the File recovery modal for this note (stock
+     routes it through the Sync modal's "Open local history"; this build has no Sync, RESULT.md DEVIATIONS). Absent while
+     File recovery is off: there is nothing to open (stock A17 shows no row without its history provider). */
+  if (frOn()) mkItem(I18N.m("Open version history"), () => FR.open(nm + ".md"));
   /* CVR-A-087 / issue #101: the row names the note, so its menu renames it — IN THE ROW, as stock
      (exRenStart): no tab is opened or navigated, no modal. The disk move and the link prompt stay
      renameThenAsk's. Only a row that is not painted (never, from its own menu) falls back to F2's prompt. */
@@ -5283,7 +5287,7 @@ function tabMenu(e, g, i, hdr) {
   item(I18N.m("Copy path"), null, "Missing subsystems: submenu panels in ctxmenu (the parent menu stays OPEN beside a child panel; ours can only rebuild itself in place) and a programmatic clipboard write (the only clipboard access in the tree is inside real copy/paste events, ui/editor.js)");
   // ---- group 7 (2 rows) ----
   sep();
-  item(I18N.m("Open version history"), null, "Missing subsystem: file history — nothing here keeps a revision of a note to show changes from or restore");
+  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(tab.name + ".md"); });   // WIRED: goal fh098, the File recovery modal for this note (stock A16 ends there; no Sync modal, RESULT.md DEVIATIONS)
   item(I18N.m("Open linked view"), null, "Missing subsystem: submenu panels in ctxmenu — four of its five children already have backends here (R7 local graph, backlinks, outgoing, outline), so this is the highest-value row in this list");
   // ---- group 8 (3 rows) ----
   sep();
@@ -6672,6 +6676,7 @@ async function loadActive(g) {
   const m = t ? t.mode : "livepreview";
   if (!t || !v.loaded || t.stale || v.name !== n) {   // v.name: navigate() renames the tab in place
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
+    if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
     if (t) { t.base = g.editor.value; t.stale = false; v.loaded = true; }  // R11: disk base
     if (m === "reading") await preview(g);
@@ -9181,6 +9186,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
   }
 }
 function dnOn() { return !!(DN && DN.plugin.enabled && DN.plugin._loaded); }
+function frOn() { return !!(typeof FR !== "undefined" && FR && FR.on()); }   // goal fh098: File recovery core plugin on (ui/filerec.js)
 /* the effective settings, read as obsidian-daily-notes-interface reads instance.options (format || default, trimmed
    folder / template); a folder / template is vault-relative ("/Daily/" = "Daily", "Templates/Daily.md" = the note
    "Templates/Daily") */
@@ -9578,7 +9584,7 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
   sep();
   item(I18N.m("Copy path"), null, "Missing subsystem: a programmatic clipboard write (clipboard access exists only inside real copy/paste events, ui/editor.js)");
   sep();
-  item(I18N.m("Open version history"), null, "Missing subsystem: file history — no revisions are kept");
+  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(p); });   // WIRED: goal fh098, the File recovery modal for this canvas (snapshots are taken of Markdown only, stock A1)
   sep();
   item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path");
   item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
@@ -11340,6 +11346,8 @@ const CMDS = [
   ["daily-notes",              "Daily notes: Open today's daily note", [],                      () => dnOpenToday("cmd"), dnOn],
   ["daily-notes:goto-prev",    "Daily notes: Open previous daily note", [],                     () => dnStep(-1), dnOn],
   ["daily-notes:goto-next",    "Daily notes: Open next daily note",   [],                       () => dnStep(1), dnOn],
+  // goal fh098: the File recovery core plugin's one command (stock A4), offered only while it is on (ui/filerec.js)
+  ["file-recovery:open",       "File recovery: Open local history",   [],                       () => FR && FR.openActive(), frOn],
   ["editor:delete-paragraph",  "Delete paragraph",                    ["ctrl+d"],               () => edLine(() => null)],
   ["editor:insert-attachment", "Insert attachment",                   [],                       cmdAttach],
   ["editor:follow-link",       "Follow link under cursor",            ["alt+enter"],            () => { const n = linkAtCaret(); if (n) navigate(fg(), n); }],
@@ -11414,6 +11422,7 @@ const CMDS = [
  .sort((a, b) => a.en.localeCompare(b.en));   // English order in every language: the registry order is not a translation
 // issue #115: a core plugin's command is not registered while the plugin is off (Hotkeys, app.commands, a bound chord)
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
+for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;
@@ -11644,6 +11653,7 @@ async function floorProbe(n = 30) {
 }
 document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.altKey && e.shiftKey && (e.key === "F" || e.key === "f")) { e.preventDefault(); floorProbe(); return; }
+  if (FR && FR.isOpen()) { if (e.key === "Escape") { e.preventDefault(); FR.close(); } return; }   // goal fh098: the File recovery modal (also above Settings) owns the keyboard
   if (settingsOpen) return hkKey(e);       // R14: settings modal owns the keyboard (chord capture)
   if (ulPending) return;                   // R34.6: the Update links prompt owns the keyboard — its own handler answers it
   if (delPending) return;                  // R24.7: so does the delete confirmation (Escape there = Cancel)
@@ -13669,6 +13679,8 @@ async function enterVault() {
   // then autorun opens today's note — after the boot mark and the reveal, before community plugins load (Calendar /
   // Periodic Notes find instance.options filled)
   if (DN) { try { await DN.boot(); } catch (e) { console.error("[daily-notes] boot:", e); } }
+  // goal fh098: File recovery reads core-plugins.json + file-recovery.json (on/off, interval, history length)
+  if (FR) { try { await FR.boot(); } catch (e) { console.error("[file-recovery] boot:", e); } }
   // plugin-loader: enabled community plugins load once the vault is on screen (after the boot
   // mark), unawaited. Restricted mode (the default) = one plugins_state call, no plugin code.
   if (window.__osPluginHost && __osPluginHost.boot) __osPluginHost.boot(vaultPath);

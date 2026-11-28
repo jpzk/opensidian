@@ -165,6 +165,7 @@
     }
     if (id === "core-canvas" && canvasPlugin()) return showCorePane(id);   // goal cvf-board; af-fix 2b: no nav entry, opened by the board gear
     if (id === "core-daily-notes" && dailyPlugin()) return showCorePane(id);   // issue #115: no nav entry, opened by the Core plugins row gear
+    if (id === "core-file-recovery" && frPlugin()) return showCorePane(id);   // goal fh098: no nav entry either, opened by the File recovery row gear
     closeSpMenu();
     let t;
     if (id === "community") t = builtinOf("community");
@@ -283,11 +284,12 @@
         const ctls = [t];
         /* issue #115: Daily notes has no board to open its options from, so its row carries a gear (pane
            core-daily-notes), like a community plugin's Options gear */
-        if (cid === "daily-notes" && p.cfg && on) {   // stock: the gear only while the core plugin is on
+        if ((cid === "daily-notes" || cid === "file-recovery") && p.cfg && on) {   // stock: the gear only while the core plugin is on (goal fh098: File recovery too)
           const g = el("div", "sctl cpgear"); g.appendChild(gearSvg()); g.title = "Options"; g.tabIndex = 0;
           g.setAttribute("role", "button"); g.setAttribute("aria-label", "Options"); g.dataset.coregear = cid;
-          g.onclick = ev => { ev.stopPropagation(); openDailySettings(); };
-          g.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openDailySettings(); } };
+          const og = cid === "file-recovery" ? openFrSettings : openDailySettings;
+          g.onclick = ev => { ev.stopPropagation(); og(); };
+          g.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); og(); } };
           ctls.unshift(g);
         }
         const r = row(c3, name, desc, ctls);
@@ -348,6 +350,7 @@
     "audio-recorder": ["Audio recorder", "Record audio notes and save them as attachments."],
     canvas: ["Canvas", "Open and edit .canvas files (JSON Canvas): text, note, link and group cards on a board."],
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
+    "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
   };
   function coreList() {
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
@@ -361,6 +364,7 @@
     if (settingsOpen && sPane === "community") rebuild();
     else if (settingsOpen && sPane === "core-canvas") showCorePane(sPane);   // goal cvf-board
     else if (settingsOpen && sPane === "core-daily-notes") showCorePane(sPane);   // issue #115
+    else if (settingsOpen && sPane === "core-file-recovery") showCorePane(sPane);   // goal fh098
     if (typeof refreshTree === "function") refreshTree().catch(() => {});   // canvas on/off: .canvas rows follow
     const n = document.getElementById("snav"); if (n && n.dataset.built === "1") nav(n);
   }
@@ -565,7 +569,7 @@
     leaveTab(); closeSpMenu();
     const pg = clearPage(id, "rows");
     // af-fix 2b: no extra heading — the page keeps develop's layout so its last row (zoom threshold) stays on screen
-    if (id === "core-daily-notes") buildDailyPage(pg); else buildCanvasPage(pg);
+    if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else buildCanvasPage(pg);
     if (typeof updateTitle === "function") updateTitle();
     return true;
   }
@@ -632,6 +636,54 @@
     if (pv) t += " [dnspv:" + esc(pv.textContent) + "]";
     return t;
   }
+  /* ---- goal fh098: the File recovery options pane (core-file-recovery), stock's four rows (RECON A2, shot 02):
+     Snapshot interval + History length (text fields, written as you type to <vault>/.obsidian/file-recovery.json
+     {"intervalMinutes","keepDays"} through FR.cfg: merge, unknown keys kept, ranges checked by settings.rs; a value
+     that is not a whole number in range is not written), Snapshots: View (the recovery modal over Settings, empty
+     "Choose a file..." picker, A3), Clear history: Clear (asks, then purges, A19).
+     Census while open: [frsp=<int|keep|view|clear>:x,y,<value>] */
+  const frPlugin = () => { const ip = host.app.internalPlugins; const p = ip && ip.plugins && ip.plugins["file-recovery"]; return p && p.cfg ? p : null; };
+  let frPrevPane = null;
+  function openFrSettings() {
+    if (!frPlugin()) return false;
+    if (typeof settingsOpen !== "undefined" && settingsOpen) { if (sPane !== "core-file-recovery") frPrevPane = sPane; showCorePane("core-file-recovery"); return true; }
+    return false;
+  }
+  function buildFrPage(pg) {
+    const p = frPlugin(); if (!p) return;
+    const cfg = p.cfg, c = el("div", "scard"); pg.appendChild(c);
+    const num = (ctl, key, max, min) => {
+      const f = el("input", "sctl text live");
+      f.type = "text"; f.spellcheck = false; f.autocomplete = "off"; f.inputMode = "numeric";
+      f.value = String(cfg.get(key)); f.dataset.frsp = ctl;
+      f.style.cssText = "width:220px;color:var(--text-chrome);background:var(--bg-surface)";
+      f.onmousedown = ev => ev.stopPropagation();
+      f.onkeydown = ev => { if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };
+      f.oninput = () => {
+        const v = f.value.trim();
+        if (/^[0-9]{1,9}$/.test(v) && Number(v) >= min && Number(v) <= max) cfg.set({ [key]: Number(v) });
+        if (typeof updateTitle === "function") updateTitle();
+      };
+      return f;
+    };
+    row(c, "Snapshot interval", "Minimal interval in minutes between two snapshots.", [num("int", "intervalMinutes", 525600, 0)]);
+    row(c, "History length", "Number of days the snapshots are kept for.", [num("keep", "keepDays", 36500, 1)]);
+    const view = el("button", "cpb-btn fr-view", "View"); view.type = "button"; view.dataset.frsp = "view";
+    view.onclick = ev => { ev.stopPropagation(); if (window.FR) FR.open(null); };
+    row(c, "Snapshots", "View and restore saved snapshots.", [view]);
+    const clr = el("button", "cpb-btn mod-warning fr-clear", "Clear"); clr.type = "button"; clr.dataset.frsp = "clear";
+    clr.onclick = ev => { ev.stopPropagation(); if (window.FR) FR.clearAll(); };
+    row(c, "Clear history", "Delete all snapshots.", [clr]);
+    sRowsShown = 4; sEnabledShown = 4;
+  }
+  function frTok() {
+    let t = "";
+    for (const d of document.querySelectorAll("#spage [data-frsp]")) {
+      const k = d.dataset.frsp;
+      t += " [frsp=" + k + ":" + ctr(d) + "," + String(d.tagName === "INPUT" ? d.value : "").replace(/[\]|]/g, "") + "]";
+    }
+    return t;
+  }
   /* af-fix 2b: the board's settings control (canvas-nav.js) opens Settings on the Canvas pane; closing
      Settings puts back the pane it had before, so ctrl+, never lands on a pane the nav does not list */
   let cvPrevPane = null;
@@ -646,6 +698,7 @@
   function leaveCanvasPane() {
     if (sPane === "core-canvas") { sPane = cvPrevPane || "general"; cvPrevPane = null; }
     else if (sPane === "core-daily-notes") { sPane = dnPrevPane || "community"; dnPrevPane = null; }   // issue #115: no nav entry either
+    else if (sPane === "core-file-recovery") { sPane = frPrevPane || "community"; frPrevPane = null; }   // goal fh098: no nav entry either
   }
   function coreTok() {
     let t = "";
@@ -689,6 +742,8 @@
         const cg = tg.parentNode && tg.parentNode.querySelector("[data-coregear]");
         if (cg) t += " [cpcg=" + tg.dataset.core + ":" + ctr(cg) + "]";   // issue #115: the Daily notes row gear
       }
+    } else if (sPane === "core-file-recovery") {
+      t += frTok();
     } else if (sPane === "core-daily-notes") {
       t += dailyTok();
     } else if (sPane === "core-canvas") {

@@ -193,6 +193,7 @@ cmd-canvas-new-file = Lienzo: crear lienzo nuevo
 cmd-daily-notes = Notas diarias: abrir la nota de hoy
 cmd-daily-notes-goto-prev = Notas diarias: abrir la nota anterior
 cmd-daily-notes-goto-next = Notas diarias: abrir la nota siguiente
+cmd-file-recovery-open = Recuperación de archivos: abrir el historial local
 cmd-editor-delete-paragraph = Eliminar párrafo
 cmd-editor-insert-attachment = Insertar adjunto
 cmd-editor-follow-link = Seguir el enlace bajo el cursor
