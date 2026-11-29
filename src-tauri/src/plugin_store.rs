@@ -809,6 +809,34 @@ mod tests {
         assert!(nd.contains(&format!("const appVersion = () => \"{COMPAT_APP_VERSION}\";")), "node-desktop.js appVersion drifted from COMPAT_APP_VERSION");
     }
 
+    /* t2r-dv (#296), checked on the shipped source: a blob: worker started at load on a trusted
+       vault's no-eval page decides the reload synchronously (no later violation task), only while
+       evalWanted (a restricted vault keeps its native Worker), still builds the page's own refused
+       Worker (no grant), and enable() does not report such a plugin loaded. */
+    #[test]
+    fn blob_worker_reload_is_decided_at_construction_and_holds_loaded() {
+        let ld = include_str!("../../ui/plugins/loader.js");
+        let ow = &ld[ld.find("function OsWorker(url, opts) {").expect("OsWorker")..];
+        let ow = &ow[..ow.find("\n  }\n").expect("OsWorker end")];
+        assert!(ow.contains("if (evalWanted && /^blob:/i.test(String(url))) cspReloadNow();"), "{ow}");
+        assert!(ow.contains("return new PageWorker(url, opts);"), "the page's own Worker, nothing granted: {ow}");
+        assert!(!ow.contains("contentWindow") && !ld.contains("__os_worker_frame"), "no worker from another realm");
+        let cc = &ld[ld.find("function cspCheck(s) {").expect("cspCheck")..];
+        let cc = &cc[..cc.find("\n  }\n").expect("cspCheck end")];
+        let ew = cc.find("evalWanted = trusted && !s.pageEval;").expect("evalWanted");
+        let sw = cc.find("workerSwap(evalWanted);").expect("workerSwap follows evalWanted");
+        assert!(ew < sw, "{cc}");
+        assert!(ld.contains("cspReloading: () => cspReload,"));
+        let js = include_str!("../../ui/plugins/api-core.js");
+        let en = &js[js.find("async function enable(id)").expect("enable")..];
+        let en = &en[..en.find("\n    }\n").expect("enable end")];
+        let ld_ = en.find("await rec.plugin.load();").expect("load");
+        let hold = en.find("host.cspReloading()").expect("enable asks cspReloading");
+        let ok = en.find("host.status.set(id, { state: \"loaded\" });").expect("loaded");
+        assert!(ld_ < hold && hold < ok, "load, then the reload check, then loaded");
+        assert!(en[hold..ok].contains("{ state: \"loading\" }"), "a reloading page keeps the plugin loading");
+    }
+
     /* #288 review (CodeAnt nitpicks api-core.js:677 and :770), checked on the shipped source:
        (1) enable() does not swallow the styles answer: a pin refusal stops the load (teardown);
        (2) saveEnabled() does not ask a second time for the id refresh() just asked about. */
