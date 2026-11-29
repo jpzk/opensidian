@@ -36,7 +36,7 @@ abv(){ sed -n "s/^$1=\"\([^\"]*\)\".*/\1/p; t; s/^$1=\([^ \"]*\).*/\1/p" "$AB" |
 for n in RUST RUST_MANIFEST_SHA256 RUST_XZ_SHA256_x86_64 RUST_XZ_SHA256_aarch64; do
   [ "${!n}" = "$(abv "$n")" ] || die "$n here != $n in appimage-build.sh (update linux-test.sh with the release pins)"
 done
-grep -Eq 'bash "?($T/)?packaging/ci/fedora-env\.sh"? install' "$AB" || die "appimage-build.sh does not build in fedora-env.sh (one env for both)"
+grep -qE 'bash "?(\$T/)?packaging/ci/fedora-env\.sh"? install' "$AB" || die "appimage-build.sh does not build in fedora-env.sh (one env for both)"
 [ "$RUST" = "$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' "$T/rust-toolchain.toml")" ] || die "rust-toolchain.toml channel != $RUST"
 grep -q "^RUST_MANIFEST_SHA256=$RUST_MANIFEST_SHA256 " "$T/scripts/supply-chain/rust-toolchain.sh" || die "rust-toolchain.sh manifest sha256 != $RUST_MANIFEST_SHA256"
 ARCH=$(uname -m)
