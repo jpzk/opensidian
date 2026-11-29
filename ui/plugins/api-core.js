@@ -670,7 +670,9 @@
     const isGuarded = m => !!m && m.isDesktopOnly === false;
 
 
+    const DGc = window.__osDiag || (() => {});
     async function enable(id) {
+      DGc("enable " + id + " reg=" + registry.has(id) + " trusted=" + K.st.trusted + " pin=" + K.st.pins[id] + " man=" + !!K.st.manifests[id]);
       if (registry.has(id)) return { ok: true, id };
       if (!K.st.trusted) return host.fail(id, new Error("restricted mode is on"));
       // #251: code that is new on disk or changed since the user allowed it is not even requested (Rust refuses it too)
@@ -678,8 +680,11 @@
       const manifest = K.st.manifests[id];
       if (!manifest) return host.fail(id, new Error("not installed (no manifest.json)"));
       installDom();
+      DGc("ensureModel> " + id);
       try { await ensureModel(); } catch (e) { touch(); return host.fail(id, new Error("vault model: " + (e && e.message || e))); }
+      DGc("ensureModel< " + id);
       const r = await host.evaluate(id, isGuarded(manifest));
+      DGc("evaluate< " + id + " ok=" + r.ok + " " + (r.error || ""));
       if (!r.ok) { touch(); return r; }
       const ex = r.exports, Cls = ex && (ex.default || ex);
       if (typeof Cls !== "function" || !(Cls.prototype instanceof Plugin)) { touch(); return host.fail(id, new Error("main.js does not export a Plugin subclass")); }
@@ -692,7 +697,9 @@
         // null = the plugin has no styles.css
         const css = await be.io(id, "styles");
         if (typeof css === "string" && css) { rec.styleEl = document.createElement("style"); rec.styleEl.dataset.plugin = id; rec.styleEl.textContent = css; document.head.appendChild(rec.styleEl); }
+        DGc("load> " + id);
         await rec.plugin.load();
+        DGc("load< " + id);
       } catch (e) {
         teardown(id);
         touch();
@@ -798,7 +805,9 @@
       try {
         K.st.vaultName = String(vaultPathArg || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
         app.appId = String(vaultPathArg || "").split("").reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7).toString(16);
+        DGc("boot refresh>");
         await refresh();
+        DGc("boot refresh< trusted=" + K.st.trusted + " ids=" + K.st.enabledIds.join(","));
         /* #277: stock's startup order — every enabled plugin's onload runs with layoutReady false
            (onLayoutReady callbacks queue); then the restored layout's showing views are built
            (views.mountHeld: factory, onOpen, setState — never inside a plugin's own onload); then
@@ -808,7 +817,9 @@
         try {
           if (K.st.trusted) for (const id of K.st.enabledIds) await enable(id);
         } finally {
+          DGc("boot mountHeld>");
           try { await views.mountHeld(); } catch (e) { console.error("[plugin] restore views:", e); }
+          DGc("boot mountHeld<");
           K.st.layoutReady = true; workspace.layoutReady = true;
         }
         workspace.trigger("layout-ready");

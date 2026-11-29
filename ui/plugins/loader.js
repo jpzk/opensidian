@@ -41,6 +41,11 @@
   "use strict";
   const T = window.__TAURI__;
   const invoke = T && T.core && T.core.invoke ? T.core.invoke.bind(T.core) : null;
+  const DG = m => { try { if (invoke) invoke("os_diag", { m: String(m).slice(0, 300) }).catch(() => {}); } catch (_) {} };
+  window.__osDiag = DG;
+  window.addEventListener("error", e => DG("winerr " + (e && e.message) + " @" + (e && e.filename) + ":" + (e && e.lineno)), true);
+  window.addEventListener("unhandledrejection", e => DG("unhandled " + String(e && e.reason && (e.reason.stack || e.reason.message) || e.reason).slice(0, 250)));
+  DG("loader start " + location.href);
   const listen = T && T.event && T.event.listen ? T.event.listen.bind(T.event) : null;   // item 5: vault-changed for the plugin vault model
   const SCHEME = "opensidian-plugin://localhost/";
   const NODE = window.__osNodeModules;   // captured at boot (index.html loads node-leaves.js first)
@@ -248,6 +253,7 @@
     return run(id);
   }
   function run(id) {
+    DG("run " + id);
     return new Promise(resolve => {
       const s = document.createElement("script");
       let done = false;
@@ -297,6 +303,7 @@
     if (cspReload) return;
     if (n >= 2) { console.warn("[plugins] page CSP still disagrees with the vault trust flag after 2 reloads"); return; }
     cspReload = true;
+    DG("cspReloadNow n=" + n + " " + String(new Error().stack).replace(/\s+/g, " ").slice(0, 200));
     try { sessionStorage.setItem(KEY, String(n + 1)); } catch (_) {}
     console.warn("[plugins] reloading the page into the CSP of the vault's trust state");
     Promise.resolve(invoke ? invoke("save_debounce_ms") : 0).catch(() => 0)
@@ -305,6 +312,7 @@
   const evalRefused = e => e instanceof EvalError
     || /unsafe-eval|Content Security Policy|Refused to evaluate/i.test(String(e && e.message));
   window.addEventListener("securitypolicyviolation", e => {
+    DG("cspv d=" + (e.effectiveDirective || e.violatedDirective) + " u=" + e.blockedURI + " evalWanted=" + evalWanted);
     if (!evalWanted) return;
     const d = String(e.effectiveDirective || e.violatedDirective || ""), u = String(e.blockedURI || "");
     if ((/^(script-src|worker-src)/.test(d) && (u === "eval" || u.startsWith("blob"))) || /^worker-src/.test(d)
@@ -409,6 +417,7 @@
   };
   function cspCheck(s) {
     if (!s || typeof s.pageEval !== "boolean") return s;
+    DG("cspCheck trusted=" + s.trusted + " pageEval=" + s.pageEval + " enabled=" + JSON.stringify(s.enabled) + " pins=" + JSON.stringify((s.pins || {}).status));
     const trusted = !!s.trusted;
     evalWanted = trusted && !s.pageEval;
     if (evalWanted) { syncFrameOn(); workerFrameOn(); } else { syncFrameOff(); workerFrameOff(); }
