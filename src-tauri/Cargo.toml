@@ -17,13 +17,17 @@ license = "GPL-3.0-or-later"
 [workspace]
 members = [
     ".",
+    "../crates/file-history",
     "../crates/sync-proto",
     "../crates/sync-crypto",
     "../crates/sync-core",
     "../crates/syncd",
     "../crates/sync-server",
 ]
-default-members = ["."]
+# file-history is the app's own File recovery store (moved out of src/history/ so
+# Sync can consume the same crate): a default member, so `cargo test --locked` here
+# keeps running its tests exactly as when it was an app module.
+default-members = [".", "../crates/file-history"]
 
 [lib]
 name = "opensidian_lib"
@@ -93,6 +97,11 @@ ed25519-compact = { version = "=2.4.2", default-features = false }
 # thiserror were already locked. The system language comes from LC_ALL / LC_MESSAGES /
 # LANG directly (no locale crate).
 fluent-bundle = "=0.16.0"
+
+# File recovery core plugin — the snapshot store (src/filehist.rs drives it). A
+# WORKSPACE PATH crate (../crates/file-history, formerly src/history/), no registry
+# crate: its deps (serde, serde_json, sha2) are the versions already locked above.
+file-history = { path = "../crates/file-history" }
 
 # R33.6b — the POSITIVE session test behind the two-path drag (win_move_proto).
 # Both crates are ALREADY in Cargo.lock as tauri's own transitive deps (tauri ->

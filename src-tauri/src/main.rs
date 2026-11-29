@@ -56,7 +56,7 @@ mod desk_http;
 mod desk_net;
 mod desk_proc;
 mod filehist; // File recovery core plugin: local snapshots outside the vault (Sync-independent)
-mod history; // the snapshot store behind filehist (CAS + journal), std + sha2 only
+use file_history as history; // the snapshot store behind filehist (CAS + journal): crates/file-history, std + serde + sha2 only
 #[cfg(test)]
 mod testutil; // shared unit-test helpers (write_exe: no ETXTBSY from a write fd a parallel fork inherited)
 #[cfg(feature = "devui")]
