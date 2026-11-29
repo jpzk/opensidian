@@ -1546,6 +1546,15 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp .fence { display: block; font-family: var(--font-monospace); font-size: 13px; background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
              padding: 0 8px; white-space: pre; overflow-x: auto }
 .lp .lprow.HyperMD-codeblock { background-color: var(--code-background) }   /* #331: every fence row (body + delimiters, Ed.lpFenceRows), not only the ``` rows */
+/* #372: Live Preview sets a fence row (body + delimiters) in the code face, as stock 1.13.7 does.
+   Stock values (devtools on the box, AnuPpuccin dark, LP-Long fixture, 672px column):
+   .HyperMD-codeblock = monospace 14px, line-height 21px, padding-left 16px, and it wraps
+   (break-spaces, overflow-wrap anywhere), so an 81-char code line is 2 rows (42px). Our rows were
+   set in the 16px text face with a 24px line and no inset: a code line was 1 row. Every fence
+   was shorter than stock, so a PageDown page held more source lines than stock (navkeys lp
+   pgdn2: L42, stock at the same geometry L35). Source mode is not changed. */
+.lp:not(.src) .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
+  line-height: 1.5; padding-inline-start: 16px; letter-spacing: var(--os-code-ls, 0px) }   /* --os-code-ls: main.js codeAdvance */
 .lp .bq { color: var(--blockquote-color, inherit) }   /* geometry (border + padding) is R15.13 below */
 /* R14 settings modal (Ctrl+,) — setcenter R1/R2: centred on both axes by flex,
    sized by the viewport-relative rule below; recentres on resize with no JS.
@@ -1729,7 +1738,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   --h4-letter-spacing: -0.009em; --h5-letter-spacing: -0.006em; --h6-letter-spacing: -0.003em;
   --p-spacing: 1rem; --p-spacing-empty: 0rem; --heading-spacing: calc(var(--space-unit) * 8);
   /* R15.10-13 lists / checkbox / code / blockquote */
-  --list-indent: calc(var(--indent-unit, calc(var(--space-unit) * 7 / 4)) * var(--indent-size, 4));
+  --list-indent: calc(var(--indent-unit, 0.5625em) * var(--indent-size, 4));   /* #373: stock 1.13.7 --indent-unit 0.5625em x 4 = 36px (was 28px) */
   --list-indent-editing: calc(var(--space-unit) * 2); --list-spacing: calc(var(--space-unit) / 2); --list-bullet-size: calc(var(--space-unit) * 1.5); --list-bullet-radius: calc(var(--list-bullet-size) / 2);
   --checkbox-size: calc(var(--space-unit) * 3.5); --checkbox-radius: calc(var(--space-unit) * 0.75);
   --checkbox-margin-inline-start: calc(var(--space-unit) * 3); --checklist-done-decoration: line-through 0.06em;
@@ -2071,9 +2080,12 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    marker advance) and draws the bullet inside it, so a nested item's literal
    indent — real text in the row — shifts marker and text together for free.
    Revealing the markers (.cur row / source mode) drops the box: the source
-   line then measures exactly as it reads. */
-.lp .li > .lpre > .mk.lim { display: inline-block; min-width: 23px; position: relative; color: var(--transparent) }
-.lp .li > .lpre > .mk.lim::before { content: ""; position: absolute; inset-inline-start: 14px; top: 0.6em;
+   line then measures exactly as it reads.
+   #373: the box is stock 1.13.7's level-1 geometry (devtools, AnuPpuccin dark, the default theme):
+   item text 21px right of the row edge, bullet ending 17px in (4px clear of the text; at 3px OCR
+   read the bullet and "Alpha" as one word). */
+.lp .li > .lpre > .mk.lim { display: inline-block; min-width: 21px; position: relative; color: var(--transparent) }
+.lp .li > .lpre > .mk.lim::before { content: ""; position: absolute; inset-inline-start: calc(17px - var(--list-bullet-size)); top: 0.6em;
   width: var(--list-bullet-size); height: var(--list-bullet-size);
   border-radius: var(--list-bullet-radius); background: var(--list-marker-color); border: var(--list-bullet-border, none); transform: var(--list-bullet-transform, none); }
 .lp .li.ord > .lpre > .mk.lim { min-width: 32px; padding-inline-start: 15px; color: var(--list-marker-color) }
@@ -2101,6 +2113,11 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp:not(.src) .li:has(> .lpre:first-child + .lbody) { display: flex; align-items: baseline }
 .lp:not(.src) .li > .lpre:first-child:has(+ .lbody) { flex: none; white-space: pre }
 .lp:not(.src) .li > .lpre:first-child + .lbody { flex: 1 1 0; min-width: 0 }
+/* #373: a nested item's literal TAB indent is one --list-indent (36px) per level, as stock 1.13.7
+   Live Preview lays it out (devtools on the box: list .cm-line tab-size 36px, level-2 text 36px
+   right of level 1). The editor's own tab-size (4 columns, ~15px) made nested levels too narrow.
+   Source mode keeps the raw 4-column tab, as stock does. */
+.lp:not(.src) .li > .lpre { tab-size: var(--list-indent) }
 /* R15.13 blockquote in LP: the span.bq is the line's block box — border ink on
    the h1 "H" ink x (+2 from the column), text 12px past the 2px bar (#347: +14 like stock) */
 .lp .bq { display: block; margin-inline-start: 2px; background-color: var(--blockquote-background-color);   /* #330 */
@@ -2673,6 +2690,12 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
    corner (title_bar_style Overlay) and native resize edges — so the app's own window buttons and
    resize strips go, and the ribbon + left sidebar tabs start below a strip that holds the lights
    (still a drag region: #stabs / #ribbon, main.js wfDragRegion). 30px clears the 28px title bar. */
-html.os-mac #wframe > button, html.os-mac #wrz { display: none }
+/* #275: on macOS the window controls are the traffic lights at the LEFT, so nothing of the
+   right-hand strip survives: #wframe itself goes (its 140x32 --titlebar-bg block was still
+   painted at the top right after its buttons were hidden) and the top row no longer reserves
+   its width (.wfinset padding). Stock Obsidian on macOS has no right-side controls area.
+   Linux/Windows (no html.os-mac) keep #wframe + the reservation unchanged. */
+html.os-mac #wframe, html.os-mac #wrz { display: none }
+html.os-mac #rtabs.wfinset, html.os-mac .tabbar.wfinset { padding-right: 0 }
 html.os-mac #ribbon { padding-top: 30px }
 html.os-mac #stabs { padding-top: 30px }

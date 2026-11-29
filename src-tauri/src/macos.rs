@@ -76,6 +76,35 @@ pub fn responds(obj: &AnyObject, sel: objc2::runtime::Sel) -> bool {
     unsafe { msg_send![obj, respondsToSelector: sel] }
 }
 
+/* ---------------------------------------------------------------- Dock icon (#275) */
+
+/// The gray-tile app icon (packaging/macos/opensidian-macos.svg, rendered by
+/// packaging/linux/render-icons.sh) — the same 1024 png the .icns is built from.
+pub const DOCK_ICON_PNG: &[u8] = include_bytes!("../icons/macos-1024.png");
+
+/// set the running app's Dock / Cmd-Tab image to `png`. Why this exists: the crate is built
+/// without tauri's `custom-protocol` feature, so tauri compiles with `cfg(dev)` and on
+/// RunEvent::Ready replaces the bundle's .icns image with its context app icon — the bare,
+/// transparent `icons/icon.png` (the Linux window logo). main.rs calls this from its own Ready
+/// handler, which tauri runs after its replacement, so the launched app shows the same gray tile
+/// as the Finder / Applications icon. Main thread (the run loop callback). false = not set.
+pub fn dock_icon(png: &[u8]) -> bool {
+    // SAFETY: NSData copies the bytes; NSImage alloc + initWithData: (nil on undecodable data,
+    // checked); NSApplication sharedApplication + setApplicationIconImage: on the main thread
+    unsafe {
+        let d: Retained<AnyObject> = msg_send![class!(NSData), dataWithBytes: png.as_ptr().cast::<std::ffi::c_void>(), length: png.len()];
+        let a: Allocated<AnyObject> = msg_send![class!(NSImage), alloc];
+        let img: Option<Retained<AnyObject>> = msg_send![a, initWithData: &*d];
+        let Some(img) = img else { return false };
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return false;
+        }
+        let _: () = msg_send![app, setApplicationIconImage: &*img];
+        true
+    }
+}
+
 /* ---------------------------------------------------------------- consent (NSAlert) */
 
 /// The consent prompt as an NSAlert sheet on `ns_window` — the macOS twin of consent.rs's
