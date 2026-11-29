@@ -29,11 +29,11 @@ base64 = "=0.22.1"
 zeroize = "=1.9.1"
 # SO_PEERCRED through tokio's safe UnixStream::peer_cred (std's is unstable; no unsafe
 # here). Already locked (sync-server); only the rt + net features.
-tokio = { version = "=1.53.1", default-features = false, features = ["rt", "net"] }
+tokio = { version = "=1.53.3", default-features = false, features = ["rt", "net"] }
 
 [dev-dependencies]
 sync-server = { path = "../sync-server" }
-tokio = { version = "=1.53.1", default-features = false, features = ["rt-multi-thread", "net", "sync", "time"] }
+tokio = { version = "=1.53.3", default-features = false, features = ["rt-multi-thread", "net", "sync", "time"] }
 
 [[bin]]
 name = "opensidian-syncd"

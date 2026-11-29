@@ -158,7 +158,7 @@ in git history (deps.md at 84d2606 and before). Current advisory triage:
 ### M3a — sync-server storage + HTTP (sync-server)
 
 The HTTP stack reuses crates already locked: `hyper =1.11.1` (features
-`server`, `http1`), `hyper-util =0.1.20` (`tokio`), `tokio =1.53.1`
+`server`, `http1`), `hyper-util =0.1.20` (`tokio`), `tokio =1.53.3`
 (`rt-multi-thread`, `net`, `sync`, `time`; no `macros` -> no tokio-macros),
 `http =1.5.0`, `http-body-util =0.1.5`, `bytes =1.12.1`, `base64 =0.22.1`,
 plus serde/serde_json as above. No axum (routing is a 20-line match).
@@ -243,7 +243,7 @@ resolver cannot float to a younger release.
 =0.4.2`, `rustls-webpki =0.103.15`, `rustls-pki-types =1.15.1` (same
 versions + features as sync-server, above) and `base64 =0.22.1` (already
 locked). Dev-only: `sync-server` (path; the HTTP suite runs a real server
-on loopback) and `tokio =1.53.1` (already locked). The client is
+on loopback) and `tokio =1.53.3` (already locked). The client is
 hand-written HTTP/1.1 over `std::net::TcpStream` (no hyper client, no
 reqwest), TLS 1.3 only on `transport::http::tls_provider()` (OpenSSL FIPS
 provider, see M3a-TLS), config refused unless `ClientConfig::fips()`.
@@ -279,7 +279,7 @@ the `sync_core::keystore::Keystore` trait. The headless/test backend
 ### M6a — opensidian-syncd daemon + CLI (syncd): no new crate
 
 No crate added to the lock. `syncd` lists `serde =1.0.229`, `serde_json
-=1.0.151`, `zeroize =1.9.1` and `tokio =1.53.1` (features `rt`, `net`
+=1.0.151`, `zeroize =1.9.1` and `tokio =1.53.3` (features `rt`, `net`
 only) — all already locked and pinned by sync-core/sync-server. tokio is
 there for one reason: `tokio::net::UnixStream::peer_cred()` is the safe,
 stable SO_PEERCRED/getpeereid wrapper (std's `UnixStream::peer_cred` is
