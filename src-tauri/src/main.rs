@@ -5065,6 +5065,40 @@ fn vfs_sync_answer(root: Option<&Path>, trusted: bool, post: bool, body: &[u8]) 
     }
 }
 
+/* #296: the sync frame. A page's CSP is fixed when it loads, so the page that was open when the
+   vault became trusted (the community-plugins switch) still has the restricted connect-src, and
+   a plugin enabled there (obsidian-git: fs.statSync at load) had its first *Sync call refused by
+   the CSP: the plugin failed with EIO "A network error occurred", then loader.js reloaded the page
+   into the trusted CSP and the plugin ran a SECOND time (its programs asked again; stock loads it
+   once, without an error). loader.js now loads this empty document in a hidden frame while the
+   vault is trusted and the page is not, and node-desktop.js takes the synchronous XHR from that
+   frame: the frame's own header decides the connection. Its CSP is the narrowest there is: nothing
+   at all may load or run in it, plus connect-src 'self' only while the vault is trusted (the same
+   condition as vfs_sync itself, which still refuses a restricted vault on its own). Served here,
+   not by page_csp: it is no page, so it must not move PAGE_EVAL / PAGE_REMOTE / PAGE_MEDIA. */
+const VFS_FRAME_PATH: &str = "/__os_vfs_frame";
+
+fn vfs_frame_csp(trusted: bool) -> &'static str {
+    if trusted {
+        "default-src 'none'; connect-src 'self'"
+    } else {
+        "default-src 'none'"
+    }
+}
+
+fn vfs_frame(h: &tauri::AppHandle) -> PageResponse {
+    use tauri::Manager;
+    let trusted = cur_vault(&h.state::<Vault>()).is_some_and(|r| plugins::is_trusted(&cfg_value(), &r));
+    tauri::http::Response::builder()
+        .status(200)
+        .header("Content-Type", "text/html; charset=utf-8")
+        .header("Content-Security-Policy", vfs_frame_csp(trusted))
+        .header("Cache-Control", "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(std::borrow::Cow::Borrowed(&b"<!doctype html><meta charset=\"utf-8\"><title></title>"[..]))
+        .expect("vfs frame response")
+}
+
 fn vfs_sync(h: &tauri::AppHandle, req: &tauri::http::Request<Vec<u8>>) -> PageResponse {
     use tauri::Manager;
     let root = cur_vault(&h.state::<Vault>());
@@ -5127,6 +5161,8 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     let w = b.on_web_resource_request(move |req, res| {
         if req.uri().path() == VFS_SYNC_PATH {
             *res = vfs_sync(&h, &req);
+        } else if req.uri().path() == VFS_FRAME_PATH {
+            *res = vfs_frame(&h);
         // (the config is read only for an engine path, not for every asset)
         } else if let Some(why) = security::engine_of(req.uri().path())
             .and_then(|_| security::engine_refusal(&security::effective(&cfg_value()), req.uri().path()))
@@ -9483,6 +9519,22 @@ mod tests {
         assert_eq!(s, 200);
         assert!(v["err"].as_str().is_some_and(|e| e.starts_with("EPERM")), "{v}");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// #296: the sync frame's header lets nothing load or run in it; the only thing it adds is
+    /// connect-src 'self', and only while the vault is trusted (vfs_sync's own condition)
+    #[test]
+    fn vfs_frame_csp_is_empty_but_for_the_trusted_sync_connection() {
+        let dirs = |c: &str| c.split(';').map(str::trim).map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(dirs(vfs_frame_csp(false)), ["default-src 'none'"]);
+        assert_eq!(dirs(vfs_frame_csp(true)), ["default-src 'none'", "connect-src 'self'"]);
+        for t in [false, true] {
+            let c = vfs_frame_csp(t);
+            for d in ["script-src", "worker-src", "img-src", "media-src", "style-src", "frame-src", "unsafe", "blob:", "http"] {
+                assert!(!c.contains(d), "the sync frame CSP gained {d} (trusted={t}): {c}");
+            }
+        }
+        assert_ne!(VFS_FRAME_PATH, VFS_SYNC_PATH);
     }
 
     /// git-chmod: chmod rides the trusted sync route only, mode masked to 0o777
