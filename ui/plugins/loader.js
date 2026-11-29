@@ -240,6 +240,14 @@
     if (pending.has(id)) return Promise.resolve(fail(id, new Error("already loading")));
     seal();   // item 7: no plugin script is ever requested while __TAURI__ / the full host are public
     status.set(id, { state: "loading" });
+    const w = syncWait();   // #296: the sync frame first (cspCheck), so a *Sync call at load is answered
+    if (w) {
+      pending.set(id, { resolve: () => {} });   // "already loading" for a second call meanwhile
+      return w.then(() => { pending.delete(id); return run(id); });
+    }
+    return run(id);
+  }
+  function run(id) {
     return new Promise(resolve => {
       const s = document.createElement("script");
       let done = false;
@@ -303,10 +311,52 @@
       // node-desktop.js fs *Sync: a same-origin synchronous XHR ('self' is only in the trusted connect-src)
       || (/^connect-src/.test(d) && u.startsWith(location.origin + "/"))) cspReloadNow();
   });
+  /* #296: the sync frame (main.rs VFS_FRAME_PATH). While the vault is trusted but this page still has
+     the restricted CSP (evalWanted), an empty frame whose own header has connect-src 'self' is kept
+     in the page, and node-desktop.js's fs *Sync XHR is built from that frame's XMLHttpRequest (the
+     frame's CSP decides its connections). A plugin enabled right after the trust flip then reads the
+     vault at load the way stock does, instead of failing with EIO, reloading the page and running a
+     second time (obsidian-git asked for its programs twice). Eval and blob: workers still need the
+     trusted page: those keep the reload above. The frame goes as soon as the vault is not trusted
+     (vfs_sync refuses then anyway) or the page itself is trusted. */
+  const PageXHR = window.XMLHttpRequest;
+  const SYNC_FRAME = "/__os_vfs_frame", SYNC_FRAME_MAX_MS = 3000;
+  let syncFrame = null, syncReady = null, syncLoaded = false;
+  function syncFrameOn() {
+    if (syncFrame) return;
+    const f = document.createElement("iframe");
+    f.hidden = true;
+    f.tabIndex = -1;
+    f.setAttribute("aria-hidden", "true");
+    syncLoaded = false;
+    syncReady = new Promise(res => {
+      f.addEventListener("load", () => { if (syncFrame === f) syncLoaded = true; res(); }, { once: true });
+      f.addEventListener("error", () => res(), { once: true });
+      setTimeout(res, SYNC_FRAME_MAX_MS);   // never loaded: the plugin still loads, on the old path
+    });
+    f.src = location.origin + SYNC_FRAME;
+    (document.body || document.documentElement).appendChild(f);
+    syncFrame = f;
+  }
+  function syncFrameOff() {
+    if (!syncFrame) return;
+    const f = syncFrame;
+    syncFrame = null; syncReady = null; syncLoaded = false;
+    f.remove();
+  }
+  // node-desktop.js vioSync: the XHR for one synchronous fs request
+  function syncXHR() {
+    const w = evalWanted && syncLoaded && syncFrame && syncFrame.contentWindow;
+    return w && typeof w.XMLHttpRequest === "function" ? new w.XMLHttpRequest() : new PageXHR();
+  }
+  // evaluate(): a plugin's code runs only once the frame can answer (a readiness wait on the frame's
+  // load event; a frame that never loads leaves the old path: refused -> reload)
+  const syncWait = () => (evalWanted && syncFrame && !syncLoaded && syncReady ? syncReady : null);
   function cspCheck(s) {
     if (!s || typeof s.pageEval !== "boolean") return s;
     const trusted = !!s.trusted;
     evalWanted = trusted && !s.pageEval;
+    if (evalWanted) syncFrameOn(); else syncFrameOff();
     if (trusted === s.pageEval) { try { sessionStorage.removeItem("osCspReload"); } catch (_) {} return s; }
     if (!trusted) cspReloadNow();
     return s;
@@ -337,6 +387,8 @@
       return true;
     },
     snapshot: () => [...status].map(([id, s]) => id + "=" + s.state).join(","),
+    // #296: node-desktop.js captures this at boot (before the seal) for its fs *Sync XHR (syncXHR above)
+    syncXHR,
     /* cp-unrestricted: node-desktop.js captures this at boot (before the seal) for
        the desktop builtins it backs with Rust (child_process, ...). Only desk_*
        commands pass; Rust gates each spawn on the vault's trust flip. */
