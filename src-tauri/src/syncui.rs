@@ -438,7 +438,7 @@ mod tests {
     /// command, no history pane in the sync window, one store (crates/file-history)
     #[test]
     fn no_second_file_history() {
-        assert!(!MAIN_RS.contains("fn history_"), "a history_* command is back in main.rs");
+        assert!(!MAIN_RS.contains(concat!("fn ", "history_")), "a history_* command is back in main.rs");
         assert!(!SYNCUI_RS.contains(concat!("fn ", "history_")), "a history_* command is back in syncui.rs");
         let html = include_str!("../../ui/sync.html");
         assert!(!html.contains("pane-history"), "the sync window has a File history pane again");
