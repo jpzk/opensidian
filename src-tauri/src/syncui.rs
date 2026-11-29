@@ -113,7 +113,7 @@ struct AppHist {
 
 impl HistSink for AppHist {
     fn with(&mut self, f: &mut dyn FnMut(&mut Store) -> Result<(), HistoryError>) -> ApiResult<()> {
-        match crate::FILEHIST.with(&self.root, &crate::hist_locate, |s| f(s)) {
+        match crate::FILEHIST.with(&self.root, &crate::hist_locate, |h| f(&mut h.store)) {
             Some(r) => r.map_err(|e| ApiError::new("history", e.to_string())),
             None => Ok(()), // history off for this vault: best effort, like every hook
         }
