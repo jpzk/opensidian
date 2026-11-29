@@ -34,8 +34,8 @@ check "rust: every dependency ref resolves" "$t/rust.json" \
 wsha=$(sed -n 's/^CRATE_SHA=\([0-9a-f]\{64\}\)$/\1/p' "$here/webpki-vendor-check.sh")
 check "rust: vendored rustls-webpki explicit purl, .crate sha256 from webpki-vendor-check.sh, noring pedigree" "$t/rust.json" \
   "[.components[] | select(.name == \"rustls-webpki\")] | length == 1 and .[0].purl == \"pkg:cargo/rustls-webpki@0.103.15\" and .[0].hashes[0].content == \"$wsha\" and (.[0].pedigree.patches[0].diff.text.content | test(\"noring.patch\"))"
-check "rust: 5 sync workspace crates first-party, NO purl, GPL-3.0-or-later" "$t/rust.json" \
-  '[.components[] | select(.properties[]?.name == "opensidian:workspace-member")] | (map(.name) | sort) == ["sync-core","sync-crypto","sync-proto","sync-server","syncd"] and all(.purl == null and .licenses[0].expression == "GPL-3.0-or-later")'
+check "rust: 6 workspace crates (file-history + 5 sync) first-party, NO purl, GPL-3.0-or-later" "$t/rust.json" \
+  '[.components[] | select(.properties[]?.name == "opensidian:workspace-member")] | (map(.name) | sort) == ["file-history","sync-core","sync-crypto","sync-proto","sync-server","syncd"] and all(.purl == null and .licenses[0].expression == "GPL-3.0-or-later")'
 
 "$here/flatpak-sbom.sh" >"$t/flatpak.json"
 check "flatpak: org.gnome.Platform 49 platform comp + brotli v1.2.1 sha256" "$t/flatpak.json" \

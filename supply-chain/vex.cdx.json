@@ -1190,6 +1190,14 @@
       },
       "properties": [
         {
+          "name": "opensidian:vex-status",
+          "value": "affected"
+        },
+        {
+          "name": "opensidian:action_statement",
+          "value": "Update: re-vendor rustls-webpki 0.103.16 (the fix) once it is 6 weeks old, by this entry's expiry. Until then the recommended sync setup pins the server CA (Roots::Pem / --ca-file), which does not reach the distrusted emSign intermediates."
+        },
+        {
           "name": "opensidian:expires",
           "value": "2026-12-01"
         }
