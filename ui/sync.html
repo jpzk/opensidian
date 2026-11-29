@@ -5,18 +5,15 @@
   SPDX-License-Identifier: GPL-3.0-or-later
   Sync M6c: the sync window's own page, loaded ONLY into the "sync" webview
   (src-tauri/src/syncui.rs sync_open). No plugin loader, no community code: the
-  sync/history commands answer this webview alone (syncui.rs gate).
+  sync commands answer this webview alone (syncui.rs gate). File history is
+  the File recovery core plugin (main window modal), not part of this page.
 -->
 <html lang="en"><head><meta charset="utf-8"><title>opensidian — Sync</title>
 <link rel="stylesheet" href="sync.css"></head>
 <body>
-<nav id="tabs" role="tablist">
-  <button id="tab-sync" role="tab" data-pane="sync">Sync</button>
-  <button id="tab-history" role="tab" data-pane="history">File history</button>
-</nav>
 
 <main>
-<section id="pane-sync" hidden>
+<section id="pane-sync">
   <div id="sync-off" hidden>
     <h2>Set up sync for this vault</h2>
     <p class="hint">End-to-end encrypted: the server stores only ciphertext. Everything hangs on 12 backup words.</p>
@@ -43,7 +40,7 @@
         <option value="conflict-file">Create conflict file</option>
       </select>
     </label>
-    <p class="hint">Applies to this device. Conflict files are named "&lt;note&gt; (Conflicted copy &lt;device&gt; YYYYMMDDHHMM).md"; the losing version is always kept in File history.</p>
+    <p class="hint">Applies to this device. Conflict files are named "&lt;note&gt; (Conflicted copy &lt;device&gt; YYYYMMDDHHMM).md"; the losing version is always kept in File recovery (File recovery: Open local history in the main window).</p>
     <h3>Backup words</h3>
     <p class="hint">The 12 words are the only way to recover the vault on a new device. They never leave this window.</p>
     <button id="s-reveal">Reveal backup words…</button>
@@ -68,23 +65,6 @@
   <p id="s-err" class="err" role="alert"></p>
 </section>
 
-<section id="pane-history" hidden>
-  <h2>File history</h2>
-  <div class="actions">
-    <label>Note <input id="h-note" type="text" placeholder="Folder/Note" autocomplete="off" spellcheck="false"></label>
-    <button id="h-show">Show versions</button>
-    <button id="h-deleted">Recently deleted</button>
-  </div>
-  <div id="h-split">
-    <ul id="h-list" class="list" aria-label="versions"></ul>
-    <div id="h-view">
-      <div id="h-head" class="hint">Select a version to compare it with the note on disk.</div>
-      <pre id="h-diff" class="diff"></pre>
-      <div class="actions"><button id="h-restore" disabled>Restore this version</button></div>
-    </div>
-  </div>
-  <p id="h-err" class="err" role="alert"></p>
-</section>
 </main>
 <script src="sync.js"></script>
 </body></html>

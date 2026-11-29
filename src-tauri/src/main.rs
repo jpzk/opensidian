@@ -25,7 +25,7 @@ mod builtins;
 mod callout; // #59: Obsidian callouts in the reading render
 use opensidian_lib::canvasfs;
 mod cfgstore;
-mod syncui; // sync M6b: the sync/history command gate (sync window only) + the embedded engine
+mod syncui; // sync M6b: the sync command gate (sync window only) + the embedded engine
 mod consent; // spawn-consent: native GTK prompts before trusting a vault and before every plugin spawn
 mod clip; // #37 C3-3: the editor menu clipboard rows (GTK CLIPBOARD, text only)
 mod mdtable; // #37 C3-7: the LP table menu (Row/Column/Sort/Align) as text transforms
@@ -9226,7 +9226,7 @@ fn main() {
         .on_window_event(|w, e| {
             // #136: the hidden recorder webview is no app window (no size to keep, no quit flow);
             // an app window that is gone takes its recorder webview (and the mic) with it
-            // #238: the Sync/History window is no vault window either: closing it closes only
+            // #238: the Sync window is no vault window either: closing it closes only
             // it (no geometry save over the vault window's, no quit flow)
             if audiorec::is_rec(w.label()) || w.label() == syncui::SYNC_LABEL {
                 return;

@@ -203,7 +203,6 @@ cmd-workspace-previous-tab = Перейти к предыдущей вкладк
 cmd-graph-open = Открыть граф
 cmd-graph-open-local = Открыть локальный граф
 cmd-sync-open-settings = Sync: Открыть настройки синхронизации
-cmd-sync-open-file-history = Sync: Открыть историю файла
 cmd-editor-insert-link = Вставить ссылку Markdown
 cmd-editor-insert-wikilink = Добавить внутреннюю ссылку
 cmd-editor-insert-tag = Добавить тег

@@ -203,7 +203,6 @@ cmd-workspace-previous-tab = 转到上一个标签页
 cmd-graph-open = 打开关系图
 cmd-graph-open-local = 打开局部关系图
 cmd-sync-open-settings = Sync: 打开同步设置
-cmd-sync-open-file-history = Sync: 打开文件历史
 cmd-editor-insert-link = 插入 Markdown 链接
 cmd-editor-insert-wikilink = 添加内部链接
 cmd-editor-insert-tag = 添加标签

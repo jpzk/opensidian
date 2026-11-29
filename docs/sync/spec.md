@@ -612,6 +612,17 @@ the backend. Errors are the same `ErrorCode`s on every backend.
 
 ## 6. Client-side history store (M1, local only)
 
+> **098 (rebased onto PR #384):** local file history is NOT part of Sync any
+> more. It is the File recovery core plugin (stock parity, independent of
+> Sync): one store, `crates/file-history` (the app's `filehist_*` commands,
+> the File recovery modal). Sync only CONSUMES it — merge losers become
+> off-disk versions (`Store::record_offdisk`, reason `off-disk`, head
+> untouched), "move to a new vault" copies the store (`copy_store`), syncd's
+> daemon API reads/restores through it. There is no sync-core history
+> module, no `history_*` command and no File history pane in the sync
+> window. §6.1–6.6 below are the M1 design record; where they disagree with
+> crates/file-history and docs of PR #384, those win.
+
 Not on the wire; documented here because M1 implements it:
 
 - root `<app_data>/history/<vault_id>/` (dir 0700, files 0600), never

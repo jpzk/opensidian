@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // opensidian, a vault-compatible markdown notes app.
 // Copyright (C) 2026 Jendrik Poloczek
-/* Sync M6b — the sync/history command GATE and the embedded engine.
+/* Sync M6b — the sync command GATE and the embedded engine.
    docs/sync/spec.md §7, threat-model.md T5 / R1 (plan risk "pentest ROOT").
 
    THE BOUNDARY. Community plugins share the app page's JS realm (loader.js
@@ -9,7 +9,7 @@
    reachable), so nothing a page script checks can tell the core UI from a
    plugin. The trust decision is therefore made on something page script
    cannot choose: the LABEL of the webview the IPC message arrived from.
-   Every sync/history command (GUARDED) answers only the webview labelled
+   Every sync command (GUARDED) answers only the webview labelled
    SYNC_LABEL, a separate window this module builds from the fixed app page
    SYNC_PAGE (no plugin loader, no community code, same app CSP). The main
    window — the realm plugins run in — gets EPERM before anything is read.
@@ -26,7 +26,8 @@
    THE EMBEDDED ENGINE. syncd's LocalEngine in-process (crates/syncd), state
    dir `<app data>/sync/<vault id>/` (0700; vault.json, keystore entries,
    engine objects + per-vault flock shared with a running opensidian-syncd).
-   File history of a sync pass goes into the app's ONE history store
+   File history of a sync pass (merge losers, move copy) goes into the
+   File recovery core plugin's ONE store (crates/file-history)
    (FILEHIST, through AppHist) — never a second opener of the same journal.
    Network work runs on the blocking pool.
 
@@ -39,8 +40,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use file_history::{HistoryError, Store};
 use serde::Serialize;
-use sync_core::history::{HistoryError, Store};
 use sync_core::keystore::FixedPresence;
 use sync_core::merge::ConflictMode;
 use syncd::api::{ApiError, ApiResult, SyncApi};
@@ -49,7 +50,7 @@ use tauri::State;
 
 use crate::Vault;
 
-/// the one webview label the sync/history commands answer
+/// the one webview label the sync commands answer
 pub const SYNC_LABEL: &str = "sync";
 /// the app page that webview loads (ui/sync.html)
 pub const SYNC_PAGE: &str = "sync.html";
@@ -57,13 +58,6 @@ pub const SYNC_PAGE: &str = "sync.html";
 /// every command behind gate(). The tests check that each one is in the app's
 /// invoke handler, calls gate first, and is refused from "main".
 pub const GUARDED: &[&str] = &[
-    "history_list",
-    "history_read",
-    "history_restore",
-    "history_deleted",
-    "history_restore_deleted",
-    "history_purge",
-    "history_diff",
     "sync_status",
     "sync_setup",
     "sync_now",
@@ -81,7 +75,7 @@ pub fn gate(label: &str, cmd: &str) -> Result<(), String> {
         return Ok(());
     }
     eprintln!("[sync] refused {cmd} from webview {label:?}");
-    Err(format!("EPERM: {cmd}: sync and file history answer only the sync window"))
+    Err(format!("EPERM: {cmd}: sync answers only the sync window"))
 }
 
 /// how long after a granted reveal the verify quiz may check answers
@@ -346,71 +340,14 @@ pub fn quiz_ok(words: &[&str], picks: &[(usize, String)]) -> bool {
     picks.iter().all(|(i, w)| *i >= 1 && words.get(i - 1).is_some_and(|x| x.eq_ignore_ascii_case(w.trim())))
 }
 
-/// one run of a version diff ("eq" | "del" | "ins")
-#[derive(Debug, Serialize, PartialEq, Eq)]
-pub struct DiffRun {
-    op: &'static str,
-    text: String,
-}
-
-/// char diff a -> b (sync-core's diff-match-patch); a diff over the edit cap
-/// falls back to "all of a deleted, all of b inserted"
-pub fn diff_runs(a: &str, b: &str) -> Vec<DiffRun> {
-    use sync_core::merge::dmp::{diff, Op};
-    let (ac, bc): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    match diff(&ac, &bc) {
-        Ok(runs) => runs
-            .into_iter()
-            .map(|r| DiffRun {
-                op: match r.op {
-                    Op::Equal => "eq",
-                    Op::Delete => "del",
-                    Op::Insert => "ins",
-                },
-                text: r.text.into_iter().collect(),
-            })
-            .collect(),
-        Err(_) => [("del", a), ("ins", b)]
-            .into_iter()
-            .filter(|(_, t)| !t.is_empty())
-            .map(|(op, t)| DiffRun { op, text: t.to_string() })
-            .collect(),
-    }
-}
-
-/// diff version `seq` against version `against`, or against the note on disk
-#[tauri::command]
-pub fn history_diff<R: tauri::Runtime>(
-    win: tauri::WebviewWindow<R>,
-    v: State<'_, Vault>,
-    seq: u64,
-    against: Option<u64>,
-) -> Result<Vec<DiffRun>, String> {
-    gate(win.label(), "history_diff")?;
-    let (path, old) = crate::hist_run(&v, |s| -> Result<_, String> {
-        let e = s.entry(seq).cloned().ok_or_else(|| format!("no version {seq}"))?;
-        Ok((e.path, s.read_version(seq).map_err(|e| e.to_string())?))
-    })??;
-    let new = match against {
-        Some(q) => crate::hist_run(&v, |s| s.read_version(q).map_err(|e| e.to_string()))??,
-        None => {
-            let name = crate::hist_note_name(&path)?.to_string();
-            let p = crate::note_path(&v, &name, false).ok_or("the note is not on disk")?;
-            crate::read_capped(&p).ok_or("the note is not readable")?.into_bytes()
-        }
-    };
-    Ok(diff_runs(&String::from_utf8_lossy(&old), &String::from_utf8_lossy(&new)))
-}
-
 /// show (build or focus) the sync window. NOT guarded: opening it grants the
-/// caller nothing — its page is ours and only the user drives it.
-/// `pane` = "sync" | "history"; `note` = the note the history pane starts on
-/// (a hint for the page: it lists that note's versions in the sync window,
-/// where only the user sees them).
+/// caller nothing — its page is ours and only the user drives it. The window
+/// has one pane (sync settings): file history is the File recovery core
+/// plugin's modal in the main window (filehist_* commands), not part of Sync.
 #[tauri::command]
-pub fn sync_open(app: tauri::AppHandle, pane: Option<String>, note: Option<String>) -> Result<(), String> {
+pub fn sync_open(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
-    let url = page_url(pane.as_deref(), note.as_deref())?;
+    let url = page_url()?;
     if let Some(w) = app.get_webview_window(SYNC_LABEL) {
         w.navigate(url).map_err(|e| e.to_string())?;
         return w.set_focus().map_err(|e| e.to_string());
@@ -426,18 +363,9 @@ pub fn sync_open(app: tauri::AppHandle, pane: Option<String>, note: Option<Strin
         .map_err(|e| format!("the sync window could not open: {e}"))
 }
 
-/// tauri://localhost/sync.html?pane=..&note=.. (the app origin, main.rs
-/// nav_allowed); pane is one of two fixed words, note is query-encoded
-pub fn page_url(pane: Option<&str>, note: Option<&str>) -> Result<url::Url, String> {
-    let mut u = url::Url::parse(&format!("tauri://localhost/{SYNC_PAGE}")).map_err(|e| e.to_string())?;
-    {
-        let mut q = u.query_pairs_mut();
-        q.append_pair("pane", if pane == Some("history") { "history" } else { "sync" });
-        if let Some(n) = note.filter(|n| !n.is_empty() && n.len() <= 4096) {
-            q.append_pair("note", n);
-        }
-    }
-    Ok(u)
+/// tauri://localhost/sync.html (the app origin, main.rs nav_allowed)
+pub fn page_url() -> Result<url::Url, String> {
+    url::Url::parse(&format!("tauri://localhost/{SYNC_PAGE}")).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -453,8 +381,8 @@ mod tests {
     fn gate_answers_only_the_sync_label() {
         assert!(gate(SYNC_LABEL, "sync_now").is_ok());
         for l in ["main", "rec-main", "", "Sync", "sync ", "sync-2", "main/sync"] {
-            let e = gate(l, "history_read").unwrap_err();
-            assert!(e.starts_with("EPERM: history_read: "), "{l:?}: {e}");
+            let e = gate(l, "sync_status").unwrap_err();
+            assert!(e.starts_with("EPERM: sync_status: "), "{l:?}: {e}");
         }
     }
 
@@ -503,10 +431,19 @@ mod tests {
 
     #[test]
     fn page_url_is_the_app_origin() {
-        let u = page_url(Some("history"), Some("a b/&c")).unwrap();
-        assert_eq!(u.as_str(), "tauri://localhost/sync.html?pane=history&note=a+b%2F%26c");
-        assert_eq!(page_url(Some("x"), None).unwrap().as_str(), "tauri://localhost/sync.html?pane=sync");
-        assert_eq!(page_url(None, Some("")).unwrap().as_str(), "tauri://localhost/sync.html?pane=sync");
+        assert_eq!(page_url().unwrap().as_str(), "tauri://localhost/sync.html");
+    }
+
+    /// file history is the File recovery core plugin, not Sync: no history_*
+    /// command, no history pane in the sync window, one store (crates/file-history)
+    #[test]
+    fn no_second_file_history() {
+        assert!(!MAIN_RS.contains("fn history_"), "a history_* command is back in main.rs");
+        assert!(!SYNCUI_RS.contains(concat!("fn ", "history_")), "a history_* command is back in syncui.rs");
+        let html = include_str!("../../ui/sync.html");
+        assert!(!html.contains("pane-history"), "the sync window has a File history pane again");
+        let js = include_str!("../../ui/sync.js");
+        assert!(!js.contains(concat!("\"history", "_")), "sync.js invokes a history_* command");
     }
 
     /// the census title keeps the fixed prefix, drops control chars, is capped;
@@ -525,18 +462,12 @@ mod tests {
     }
 
     #[test]
-    fn quiz_and_diff() {
+    fn quiz() {
         let w = ["alpha", "bravo", "charlie"];
         assert!(quiz_ok(&w, &[(1, "alpha".into()), (3, " Charlie ".into())]));
         assert!(!quiz_ok(&w, &[(2, "alpha".into())]));
         assert!(!quiz_ok(&w, &[(0, "alpha".into())]));
         assert!(!quiz_ok(&w, &[(4, "x".into())]));
-        let d = diff_runs("one two three", "one 2 three");
-        let back_a: String = d.iter().filter(|r| r.op != "ins").map(|r| r.text.as_str()).collect();
-        let back_b: String = d.iter().filter(|r| r.op != "del").map(|r| r.text.as_str()).collect();
-        assert_eq!((back_a.as_str(), back_b.as_str()), ("one two three", "one 2 three"));
-        assert!(d.iter().any(|r| r.op == "del" && r.text.contains("two")));
-        assert_eq!(diff_runs("", "x"), vec![DiffRun { op: "ins", text: "x".into() }]);
     }
 
     /// REAL IPC (tauri's mock runtime): every guarded command invoked with valid
@@ -555,13 +486,6 @@ mod tests {
                 seed: Arc::new(Mutex::new(None)),
             })
             .invoke_handler(tauri::generate_handler![
-                crate::history_list,
-                crate::history_read,
-                crate::history_restore,
-                crate::history_deleted,
-                crate::history_restore_deleted,
-                crate::history_purge,
-                history_diff,
                 sync_status,
                 sync_setup,
                 sync_now,
@@ -576,13 +500,6 @@ mod tests {
         let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().expect("main");
         let sync = tauri::WebviewWindowBuilder::new(&app, SYNC_LABEL, Default::default()).build().expect("sync");
         let args: &[(&str, serde_json::Value)] = &[
-            ("history_list", json!({"name": "Note"})),
-            ("history_read", json!({"seq": 1})),
-            ("history_restore", json!({"seq": 1})),
-            ("history_deleted", json!({})),
-            ("history_restore_deleted", json!({"name": "Note"})),
-            ("history_purge", json!({"name": "Note"})),
-            ("history_diff", json!({"seq": 1})),
             ("sync_status", json!({})),
             ("sync_setup", json!({"url": "http://127.0.0.1:1", "device": "d", "join": "words", "secret": "x"})),
             ("sync_now", json!({})),
