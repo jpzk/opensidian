@@ -5086,49 +5086,6 @@ fn vfs_frame(h: &tauri::AppHandle) -> PageResponse {
         .expect("vfs frame response")
 }
 
-/* t2r-dv (#296): the worker frame. Same mismatch as the sync frame above, for blob: workers: the
-   page that was open when the vault became trusted keeps the restricted CSP (no blob: in
-   worker-src), so a plugin that starts a blob: worker at load (dataview's indexer) was refused,
-   loader.js reloaded the page into the trusted CSP and the plugin ran a SECOND time, after it had
-   already reported loaded (stock: loaded once, no reload). loader.js keeps this empty document in
-   a hidden frame while the vault is trusted and the page is not, and builds a plugin's blob:
-   Worker from the frame's Worker constructor: the frame's own header decides. Nothing may load or
-   run in the document itself; the only grant is worker-src blob:, and only while the vault is
-   trusted AND the canvas toggle is on (csp_canvas drops blob: workers from the page for the same
-   reason: a worker realm has no canvas stubs). The frame says so in its body (meta os-workers),
-   so loader.js never routes a worker into a frame that would refuse it. A restricted vault gets
-   default-src 'none' and no marker. Not a page: it must not move PAGE_EVAL / PAGE_REMOTE / PAGE_MEDIA. */
-const WORKER_FRAME_PATH: &str = "/__os_worker_frame";
-
-fn worker_frame_csp(trusted: bool, canvas: bool) -> &'static str {
-    if trusted && canvas {
-        "default-src 'none'; worker-src blob:"
-    } else {
-        "default-src 'none'"
-    }
-}
-
-fn worker_frame_body(trusted: bool, canvas: bool) -> &'static [u8] {
-    if trusted && canvas {
-        b"<!doctype html><meta charset=\"utf-8\"><meta name=\"os-workers\" content=\"blob\"><title></title>"
-    } else {
-        b"<!doctype html><meta charset=\"utf-8\"><title></title>"
-    }
-}
-
-fn worker_frame(h: &tauri::AppHandle) -> PageResponse {
-    use tauri::Manager;
-    let trusted = cur_vault(&h.state::<Vault>()).is_some_and(|r| plugins::is_trusted(&cfg_value(), &r));
-    let canvas = security::effective(&cfg_value()).sec.canvas;
-    tauri::http::Response::builder()
-        .status(200)
-        .header("Content-Type", "text/html; charset=utf-8")
-        .header("Content-Security-Policy", worker_frame_csp(trusted, canvas))
-        .header("Cache-Control", "no-store")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(std::borrow::Cow::Borrowed(worker_frame_body(trusted, canvas)))
-        .expect("worker frame response")
-}
 fn vfs_sync(h: &tauri::AppHandle, req: &tauri::http::Request<Vec<u8>>) -> PageResponse {
     use tauri::Manager;
     let root = cur_vault(&h.state::<Vault>());
@@ -5193,8 +5150,6 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
             *res = vfs_sync(&h, &req);
         } else if req.uri().path() == VFS_FRAME_PATH {
             *res = vfs_frame(&h);
-        } else if req.uri().path() == WORKER_FRAME_PATH {
-            *res = worker_frame(&h);
         // (the config is read only for an engine path, not for every asset)
         } else if let Some(why) = security::engine_of(req.uri().path())
             .and_then(|_| security::engine_refusal(&security::effective(&cfg_value()), req.uri().path()))
@@ -9557,32 +9512,6 @@ mod tests {
             }
         }
         assert_ne!(VFS_FRAME_PATH, VFS_SYNC_PATH);
-    }
-
-    /// t2r-dv: the worker frame's header lets nothing load or run in its document; the only grant
-    /// is worker-src blob:, only for a trusted vault with the canvas toggle on, and the body marker
-    /// (what loader.js routes on) is there exactly when the header grants it
-    #[test]
-    fn worker_frame_grants_blob_workers_only_trusted_with_canvas() {
-        let dirs = |c: &str| c.split(';').map(str::trim).map(str::to_owned).collect::<Vec<_>>();
-        assert_eq!(dirs(worker_frame_csp(true, true)), ["default-src 'none'", "worker-src blob:"]);
-        for (t, cv) in [(false, false), (false, true), (true, false)] {
-            assert_eq!(dirs(worker_frame_csp(t, cv)), ["default-src 'none'"], "trusted={t} canvas={cv}");
-        }
-        for t in [false, true] {
-            for cv in [false, true] {
-                let c = worker_frame_csp(t, cv);
-                for d in ["script-src", "connect-src", "img-src", "media-src", "style-src", "frame-src", "unsafe", "http", "'self'"] {
-                    assert!(!c.contains(d), "the worker frame CSP gained {d} (trusted={t} canvas={cv}): {c}");
-                }
-                let body = String::from_utf8_lossy(worker_frame_body(t, cv)).into_owned();
-                assert_eq!(body.contains("name=\"os-workers\""), c.contains("worker-src blob:"), "marker != grant: {body} / {c}");
-                assert!(!body.contains("<script"), "{body}");
-            }
-        }
-        for p in [VFS_FRAME_PATH, VFS_SYNC_PATH] {
-            assert_ne!(WORKER_FRAME_PATH, p);
-        }
     }
 
     /// git-chmod: chmod rides the trusted sync route only, mode masked to 0o777
