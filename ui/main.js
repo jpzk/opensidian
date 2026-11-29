@@ -30,6 +30,10 @@ const PLGNM = window.__osPluginHost && typeof __osPluginHost.noteMoved === "func
 // CodeAnt #262/#283: the core media_rename (restricted-vault canvas Rename) reaches the file model (api-vault host.mediaMoved)
 const PLGMM = window.__osPluginHost && typeof __osPluginHost.mediaMoved === "function" ? __osPluginHost.mediaMoved : null;
 const inv = (c, a) => { const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
+// #281: one boot stage is done -> the backend's fail-open reveal timer restarts its stall window
+// (reveal.rs): a slow boot that keeps moving keeps its ONE reveal, a stopped one is still shown.
+// Unawaited; a no-op once the window is shown.
+const bootStep = () => { TAURI.core.invoke("boot_progress").catch(() => {}); };
 /* perf-spans shim over otel: mark(name, t0, extra) = a span that started at
    t0 and ends now; push(name, ms, extra) = an already-measured span (graph
    frames); both no-ops once the backend said telemetry is off. */
@@ -13628,11 +13632,13 @@ async function enterVault() {
   $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + base(vaultPath);
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
+  bootStep();                        // #281: each boot stage below restarts the reveal's stall window
   feCaFlag = "E"; bmCaFlag = "C";    // collapseall Q5: the empty-pane label flags start where Obsidian's do
   // R28.7: read the layout BEFORE the first render. renderLayout -> updateTitle
   // -> wsTouch arms a 400ms write, so reading later would race a write of the
   // empty boot layout over the file we came here to restore.
   const wdoc = await wsRead();
+  bootStep();
   const g = mkGroup();               // M6: one group, wrapped in a one-leaf split tree
   state = { root: { dir: "row", children: [g], fractions: [1] }, focused: null };
   renderLayout();
@@ -13640,10 +13646,13 @@ async function enterVault() {
   hideAc();
   edtBad = Ed.selfTest();            // R17: renderer + token map invariants -> [edt:] census
   await loadVaultCss();              // themefs R3: the vault's own snippet CSS, before first paint of a note
+  bootStep();
   if (window.Props) await Props.load();   // #119: Properties in document + types.json, before the first note shows its block
   await refreshTree();
+  bootStep();
   await refreshBm();                 // R9.4: menu label needs the cache early
   const names = await inv("list_notes");
+  bootStep();
   // R28.7 / R28.13: the restore, or — if there is no file, it is corrupt, or
   // nothing in it survived the degrade rule — the ordinary first-launch path.
   // Both land on a usable window; that is the whole point of R28.13.
@@ -13654,6 +13663,7 @@ async function enterVault() {
   // #242: the layout is in — from here a group without tabs is stock's empty "New tab" leaf (an empty
   // vault, or a restored empty leaf), painted with its empty state
   leafBoot = true;
+  bootStep();
   for (const h of groups()) if (!h.tabs.length) await loadActive(h);
   wsmRefresh();                      // #94: the saved layouts of THIS vault, for the census and the manager (unawaited)
   perf.mark("boot", 0, { notes: names.length });   // perf: page start -> vault ready (first note rendered)
@@ -13882,6 +13892,7 @@ function sgearTok() {
 }
 
 (async () => {
+  bootStep();                    // #281: the page's scripts are in
   await bootTheme();             // the root attribute is set synchronously inside
                                  // (system default), then the STORED choice replaces
                                  // it — one call site decides the boot theme.
@@ -13893,8 +13904,10 @@ function sgearTok() {
   const sw = await inv("get_sidebar_w").catch(() => null);   // ux-4
   if (sw >= 150) $("side").style.width = Math.min(600, sw) + "px";
   const rt = await inv("get_rside_tab").catch(() => null);   // rsidebar
+  bootStep();
   await hkLoad();                                             // R14 custom hotkeys
   await setRTab(RPANES[rt] ? rt : "bl", false);
+  bootStep();
   // vaultarg (README §5): a rejected `opensidian <dir>` argument is shown ONCE —
   // the notice banner when a vault opened, the picker's error line otherwise.
   // textContent only (say / p-err), never HTML.

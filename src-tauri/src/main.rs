@@ -3008,9 +3008,10 @@ fn boot_show(app: &tauri::AppHandle, why: reveal::Why) {
     match why {
         reveal::Why::Ready => eprintln!("[reveal] pid={} shown: UI ready t_call_ms={} t_shown_ms={}", std::process::id(), t0, t1),
         reveal::Why::Timeout => eprintln!(
-            "[reveal] pid={} UI did not report ready in {:?}; showing anyway (fail open) t_call_ms={} t_shown_ms={}",
+            "[reveal] pid={} UI did not report ready (no boot progress for {:?}, or {:?} hidden); showing anyway (fail open) t_call_ms={} t_shown_ms={}",
             std::process::id(),
             reveal::FALLBACK,
+            reveal::CAP,
             t0,
             t1
         ),
@@ -3022,7 +3023,19 @@ fn boot_show(app: &tauri::AppHandle, why: reveal::Why) {
 /// path (switch_show / switch_ready); the picker's window was never hidden.
 #[tauri::command]
 fn boot_reveal(app: tauri::AppHandle) {
-    reveal::ready(&BOOT_GATE, |why| boot_show(&app, why));
+    if !reveal::ready(&BOOT_GATE, |why| boot_show(&app, why)) && BOOT_GATE.armed() {
+        // the fail-open timer already mapped it: say when the UI WAS in (a boot trace
+        // splits a stalled boot from a slow one)
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        eprintln!("[reveal] pid={} UI ready after the fail-open show t_ready_ms={}", std::process::id(), ms);
+    }
+}
+
+/// #281: one boot step is done (main.js boot IIFE + enterVault stages): the fail-open
+/// timer restarts its stall window (reveal::Gate::progress). Cheap; the UI never awaits it.
+#[tauri::command]
+fn boot_progress() {
+    BOOT_GATE.progress();
 }
 
 /// vault_rules + the lock probe + spawn: the ONE path that starts a window on
@@ -5135,6 +5148,8 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // #116: a (re)load voids the old page's recorder token and any arm
     // (#136: and ends a recording the old page started: its recorder webview is closed)
     .on_page_load(|w, p| {
+        // #281: a page load (started / finished) is a boot step for the fail-open reveal timer
+        BOOT_GATE.progress();
         if p.event() == tauri::webview::PageLoadEvent::Started {
             audiorec::page_started(w.label());
             use tauri::Manager;
@@ -9155,7 +9170,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
-            create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_notice, home_dir, list_dirs, list_folders, create_dir, backlinks, search,
+            create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, list_dirs, list_folders, create_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, delete_note, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
@@ -10686,6 +10701,24 @@ mod tests {
         let rs = &ui[ui.find(concat!("addEventListener(\"re", "size\", () => {")).expect("resize handler")..];
         let rs = &rs[..rs.find("\n});\n").expect("end")];
         assert!(rs.contains(concat!("placeRTo", "ggle();")), "resize does not re-measure #rtoggle after the hidden boot");
+    }
+
+    /// #281 progress-based fail open (reveal.rs): the UI reports each boot stage, the page load
+    /// counts as one, so the timer measures a STALL, not a wall-clock deadline
+    #[test]
+    fn boot_progress_wiring_feeds_the_fail_open_timer() {
+        let src = include_str!("main.rs");
+        let f = &src[src.find(concat!("fn boot_", "progress() {")).expect("no boot_progress command")..];
+        assert!(f[..f.find("\n}\n").expect("end")].contains("BOOT_GATE.progress();"), "boot_progress does not feed the gate");
+        assert!(src.contains(concat!("boot_reveal, boot_", "progress, ")), "boot_progress is not registered");
+        let pw = &src[src.find(concat!(".on_page_", "load(|w, p| {")).expect("on_page_load")..];
+        assert!(pw[..200].contains("BOOT_GATE.progress();"), "a page load is not a boot step");
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains(concat!("invoke(\"boot_", "progress\").catch(")), "the UI never reports progress (unawaited)");
+        let ev = &ui[ui.find("async function enterVault()").expect("enterVault")..];
+        let ev = &ev[..ev.find("\n}\n").expect("end")];
+        let r = ev.find(concat!("inv(\"boot_", "reveal\")")).expect("reveal");
+        assert!(ev[..r].matches("bootStep();").count() >= 4, "enterVault reports too few boot stages before the reveal");
     }
 
     /// #281: page_window adds the theme init script at creation, from the stored choice
