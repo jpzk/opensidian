@@ -352,11 +352,36 @@
   // evaluate(): a plugin's code runs only once the frame can answer (a readiness wait on the frame's
   // load event; a frame that never loads leaves the old path: refused -> reload)
   const syncWait = () => (evalWanted && syncFrame && !syncLoaded && syncReady ? syncReady : null);
+  /* t2r-dv (#296): a blob: worker on this page is the reload decided NOW, not after the fact.
+     dataview starts its indexer worker (blob:) inside load(). On the page that was open when the
+     vault became trusted (no blob: in worker-src) the refusal reached the securitypolicyviolation
+     listener only as a later task: the plugin had already reported loaded, the reload then took the
+     page away under whoever had seen "loaded" (a check right after it read state '' / a dead
+     page). While evalWanted, page Worker is a constructor that, for a blob: URL, starts the reload
+     synchronously and then builds the page's own Worker (refused as before: nothing is granted).
+     enable() asks cspReloading() after load() and keeps the plugin "loading" through the reload;
+     it loads once more on the trusted page (boot), as it did before, but is never reported loaded
+     on a page that is about to go. The CSP itself is unchanged: restricted vaults never get this
+     constructor (evalWanted needs the trust flag) and keep refusing blob: workers. */
+  const PageWorker = window.Worker;
+  function OsWorker(url, opts) {
+    if (!new.target) throw new TypeError("Failed to construct 'Worker': Please use the 'new' operator.");
+    if (evalWanted && /^blob:/i.test(String(url))) cspReloadNow();
+    return new PageWorker(url, opts);
+  }
+  if (typeof PageWorker === "function") OsWorker.prototype = PageWorker.prototype;
+  function workerSwap(on) {
+    if (typeof PageWorker !== "function") return;
+    const want = on ? OsWorker : PageWorker;
+    if (window.Worker === want) return;
+    try { Object.defineProperty(window, "Worker", { value: want, configurable: true, writable: true, enumerable: false }); } catch (_) {}
+  }
   function cspCheck(s) {
     if (!s || typeof s.pageEval !== "boolean") return s;
     const trusted = !!s.trusted;
     evalWanted = trusted && !s.pageEval;
     if (evalWanted) syncFrameOn(); else syncFrameOff();
+    workerSwap(evalWanted);
     if (trusted === s.pageEval) { try { sessionStorage.removeItem("osCspReload"); } catch (_) {} return s; }
     if (!trusted) cspReloadNow();
     return s;
@@ -369,6 +394,7 @@
     tokenClassNodeProp,
     evaluate,
     fail,
+    cspReloading: () => cspReload,   // t2r-dv: enable() keeps a plugin "loading" while the page is reloading into the trusted CSP
     /* ONE call, by ui/plugins/api.js at boot (before any plugin can run): hands
        it the narrow backend calls the API needs. A second call (a plugin
        trying to get the handle) gets nothing. */
