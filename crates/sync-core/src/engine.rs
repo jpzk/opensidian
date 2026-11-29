@@ -632,7 +632,7 @@ impl<'p, P: CryptoProvider + ?Sized> Engine<'p, P> {
 
     /// One set-union pass over `replicas` (see module docs). `on_loser`
     /// receives every version a merge did not keep verbatim (wire it to
-    /// [`crate::history::Store::record_sync_loser`]). Infallible hook; a
+    /// `file_history::Store::record_offdisk`). Infallible hook; a
     /// caller that must not lose a loser uses [`Engine::sync_checked`].
     pub fn sync(
         &mut self,

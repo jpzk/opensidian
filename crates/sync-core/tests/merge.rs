@@ -12,11 +12,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use file_history::{Config, Outcome, Reason, Retention, Store};
 use sync_core::commit::{
     build_commit, fetch_commit, fetch_entry, push_commit, Built, CommitError, ContentRef, Edit, Signer, Tree,
     TreeEntry, VaultCtx,
 };
-use sync_core::history::{Config, Outcome, Reason, Retention, Store};
 use sync_core::merge::{
     commit_merge, conflict_name, merge_base, merge_settings, merge_trees, stamp, Action, ConflictMode, Merge,
     MergeError, Merged, Origin, Resolution, Side,
@@ -483,21 +483,21 @@ fn losers_are_kept_in_file_history_without_moving_the_head() {
     let mut s = Store::open(&app, "v1", &vault, Config::default()).unwrap();
     assert!(matches!(s.record_own_save("n.md", 1_000).unwrap(), Outcome::Stored(_)));
     let head = s.head("n.md").cloned();
-    let o = s.record_sync_loser("n.md", b"remote loser\n", 2_000).unwrap();
+    let o = s.record_offdisk("n.md", b"remote loser\n", 2_000).unwrap();
     let e = match o {
         Outcome::Stored(e) => e,
         other => panic!("{other:?}"),
     };
-    assert_eq!(e.reason, Reason::SyncLoser);
+    assert_eq!(e.reason, Reason::OffDisk);
     assert_eq!(s.head("n.md").cloned(), head, "head unchanged");
-    assert_eq!(s.record_sync_loser("n.md", b"remote loser\n", 3_000).unwrap(), Outcome::Unchanged);
+    assert_eq!(s.record_offdisk("n.md", b"remote loser\n", 3_000).unwrap(), Outcome::Unchanged);
     assert_eq!(s.read_version(e.seq).unwrap(), b"remote loser\n");
     assert_eq!(s.versions("n.md").len(), 2);
     // persisted + replayed; thinning keeps the live head and still works
     drop(s);
     let mut s = Store::open(&app, "v1", &vault, Config::default()).unwrap();
     assert_eq!(s.head("n.md").cloned(), head);
-    assert_eq!(s.versions("n.md").first().unwrap().reason, Reason::SyncLoser);
+    assert_eq!(s.versions("n.md").first().unwrap().reason, Reason::OffDisk);
     s.thin(400 * 86_400_000, &Retention::default()).unwrap();
     assert_eq!(s.head("n.md").cloned(), head);
 }

@@ -20,10 +20,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use file_history::{self as history, HistoryError, Store};
 use serde::{Deserialize, Serialize};
 use sync_core::commit::Edit;
 use sync_core::engine::{Engine, EngineError};
-use sync_core::history::{self, HistoryError, Store};
 use sync_core::keystore::{Entry, FileKeystore, FixedPresence, Keystore, KeystoreError, Presence};
 use sync_core::merge::{ConflictMode, Loser};
 use sync_core::sync_crypto::fips::FipsProvider;
@@ -863,7 +863,7 @@ impl LocalEngine {
         // before the merged head is installed, so the next pass merges
         // again and offers the loser again (nothing is dropped silently).
         let mut hook = |l: &Loser, b: &[u8]| -> Result<(), String> {
-            hist.with(&mut |s| s.record_sync_loser(&l.path, b, now as u64).map(|_| ())).map_err(|e| e.to_string())
+            hist.with(&mut |s| s.record_offdisk(&l.path, b, now as u64).map(|_| ())).map_err(|e| e.to_string())
         };
         let rep = e
             .sync_checked(&[&t as &dyn Transport], &m.device.signer(), &m.roster(), now, &mut hook)

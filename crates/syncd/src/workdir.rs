@@ -78,7 +78,7 @@ pub fn scan<P: CryptoProvider + ?Sized>(p: &P, root: &Path) -> io::Result<(BTree
                 if name.starts_with(TMP_PREFIX) {
                     continue;
                 }
-                if sync_core::history::validate_path(&rel).is_err() {
+                if file_history::validate_path(&rel).is_err() {
                     skipped += 1;
                     continue;
                 }

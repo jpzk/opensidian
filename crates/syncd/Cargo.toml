@@ -18,6 +18,9 @@ path = "src/lib.rs"
 
 [dependencies]
 sync-core = { path = "../sync-core" }
+# local file history = the standalone File recovery store (crates/file-history), the
+# same crate the app uses: one implementation (merge losers, move copy, history API).
+file-history = { path = "../file-history" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
 # history bytes on the daemon socket as one base64 string (not a JSON number

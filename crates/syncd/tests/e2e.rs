@@ -227,7 +227,7 @@ fn two_clients_and_a_fresh_device_end_to_end() {
     assert_eq!(tree(&lap.vault), tree(&desk.vault));
     // the loser is in the merging client's file history too
     let h = b.history("c.md").unwrap();
-    assert!(h.iter().any(|i| i.reason == "sync-loser"), "history: {h:?}");
+    assert!(h.iter().any(|i| i.reason == "off-disk"), "history: {h:?}");
     eprintln!("E2E PASS: concurrent edits, same line -> conflict file '<note> (Conflicted copy <device> YYYYMMDDHHMM).md'");
 
     // 4. per-device conflict mode "Create conflict file" ------------------------
@@ -427,7 +427,7 @@ struct BrokenHistory;
 impl syncd::local::HistSink for BrokenHistory {
     fn with(
         &mut self,
-        _f: &mut dyn FnMut(&mut sync_core::history::Store) -> Result<(), sync_core::history::HistoryError>,
+        _f: &mut dyn FnMut(&mut file_history::Store) -> Result<(), file_history::HistoryError>,
     ) -> syncd::api::ApiResult<()> {
         Err(syncd::api::ApiError::new("history", "journal unwritable"))
     }
