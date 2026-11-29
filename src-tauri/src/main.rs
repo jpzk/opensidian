@@ -9179,6 +9179,14 @@ fn main() {
         .build(ctx)
         .expect("tauri build")
         .run(|_app, _ev| {
+            // #275: the launched app's Dock image = the gray-tile icon (tauri's cfg(dev) Ready
+            // hook has just set it to the bare window logo; see macos::dock_icon)
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Ready = &_ev {
+                if !macos::dock_icon(macos::DOCK_ICON_PNG) {
+                    eprintln!("[dock] gray-tile Dock icon not set");
+                }
+            }
             // macOS port: the app menu's Quit (Cmd+Q) is NSApp terminate:, which closes no window —
             // CloseRequested never fires, so without this the debounced tail of the typing is lost.
             // A USER exit (code None) asks the UI to flush exactly like a window close; quit_ready's
