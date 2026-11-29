@@ -111,7 +111,7 @@ fluent-bundle = "=0.16.0"
 # File recovery core plugin — the snapshot store (src/filehist.rs drives it). A
 # WORKSPACE PATH crate (../crates/file-history, formerly src/history/), no registry
 # crate: its deps (serde, serde_json, sha2) are the versions already locked above.
-file-history = { path = "../crates/file-history" }
+file-history = { version = "=0.1.0", path = "../crates/file-history" }
 
 # R33.6b — the POSITIVE session test behind the two-path drag (win_move_proto).
 # Both crates are ALREADY in Cargo.lock as tauri's own transitive deps (tauri ->
