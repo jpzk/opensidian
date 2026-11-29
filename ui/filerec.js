@@ -54,6 +54,8 @@ var FR = null;
       const p = {};
       for (const k of Object.keys(patch || {})) if (own(DEF, k)) p[k] = patch[k];
       if (!Object.keys(p).length) return wq;
+      /* stock A2/FR3: a change writes BOTH keys ({"intervalMinutes":1,"keepDays":7} after only the interval changed) */
+      for (const k of Object.keys(DEF)) if (!own(p, k)) p[k] = cfg.get(k);
       cfgGen++;
       Object.assign(file, p); ut();
       wq = wq.then(() => vinv("file-recovery", p)).then(v => {
