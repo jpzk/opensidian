@@ -376,6 +376,7 @@
   function OsWorker(url, opts) {
     if (!new.target) throw new TypeError("Failed to construct 'Worker': Please use the 'new' operator.");
     const F = /^blob:/i.test(String(url)) ? frameWorkerCtor() : null;
+    DG("OsWorker url=" + String(url).slice(0, 60) + " frame=" + !!F + " evalWanted=" + evalWanted + " ok=" + workerOk + " done=" + workerDone + " fr=" + !!workerFrame);
     return F ? new F(url, opts) : new PageWorker(url, opts);
   }
   if (typeof PageWorker === "function") OsWorker.prototype = PageWorker.prototype;
@@ -391,18 +392,21 @@
       const res = () => { if (workerFrame === f) workerDone = true; res0(); };
       f.addEventListener("load", () => {
         try { if (workerFrame === f) workerOk = !!f.contentDocument.querySelector('meta[name="os-workers"][content="blob"]'); } catch (_) { workerOk = false; }
+        DG("workerFrame load ok=" + workerOk + " body=" + (() => { try { return f.contentDocument.documentElement.outerHTML.slice(0, 160); } catch (e) { return "ERR " + e; } })());
         res();
       }, { once: true });
-      f.addEventListener("error", () => res(), { once: true });
+      f.addEventListener("error", () => { DG("workerFrame error"); res(); }, { once: true });
       setTimeout(res, SYNC_FRAME_MAX_MS);   // never loaded: blob: workers stay the page's (refused -> reload)
     });
     f.src = location.origin + WORKER_FRAME;
     (document.body || document.documentElement).appendChild(f);
     workerFrame = f;
-    try { Object.defineProperty(window, "Worker", { value: OsWorker, configurable: true, writable: true, enumerable: false }); } catch (_) {}
+    try { Object.defineProperty(window, "Worker", { value: OsWorker, configurable: true, writable: true, enumerable: false }); } catch (e) { DG("Worker swap ERR " + e); }
+    DG("workerFrameOn src=" + f.src + " swapped=" + (window.Worker === OsWorker));
   }
   function workerFrameOff() {
     if (!workerFrame) return;
+    DG("workerFrameOff");
     const f = workerFrame;
     workerFrame = null; workerReady = null; workerOk = false; workerDone = false;
     try { Object.defineProperty(window, "Worker", { value: PageWorker, configurable: true, writable: true, enumerable: false }); } catch (_) {}
