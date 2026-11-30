@@ -795,7 +795,15 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
 #sgear:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
 #sgear svg { width: 15px; height: 15px; display: block }
 #vswitch:hover { background: var(--bg-surface) }
-#main { flex: 1; display: flex; min-width: 0 }
+/* R22 floor for the note column (#396 follow-up): with no 40% cap on #side, the
+   left sidebar kept 276 of a 320px window and #main went to 0px, so the tab
+   title and the view-header icons stuck out past the window edge (fuzz 320x240
+   base: [ovfe:...@r357>320]). #main now keeps 148px, exactly what the old cap
+   left at the 320px minimum (320 - 44 - 40%), so the sidebar gives way first.
+   Stock keeps 300px and lets the pane leave the window there; R22 forbids that.
+   From 492px up (44 + 300 + 148) nothing changes: the zoom case (637 or 741 CSS
+   px wide at 1.728) keeps the stock 300px sidebar. */
+#main { flex: 1; display: flex; min-width: 148px }
 /* R9.6 right sidebar: localgraph of the active note, resizable divider */
 #rdiv { flex: 0 0 6px; background: var(--divider-color, var(--bg-ribbon)); cursor: col-resize; height: var(--divider-vertical-height, auto);
         --divider-line: var(--divider-width, 6px); padding-inline: calc((6px - min(var(--divider-line), 6px)) / 2) }
