@@ -629,9 +629,18 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
    window each) instead of forcing the body wider than the viewport — 44 + 300
    + 260 = 604px of fixed chrome does not fit a 320px window. overflow:hidden
    is the backstop: a clipped icon strip beats a window scrollbar.
+   #396: the left cap is max(40%, 100% - 192px), not a flat 40%. Stock 1.13.7
+   keeps the left split at 300 CSS px at every zoom/window probed on the box
+   (zoom 1..4, 741x463 .. 320x240: left 44,0,300,h; computed max-width none);
+   the flat 40% clamped it to 255 at zoom 1.728 (1100x700 = 637 CSS px). With
+   the new cap the sidebar keeps 300px from a 492px window up (44 ribbon + 300
+   + 148 note column) and shrinks with the window below that, reaching exactly
+   the old 40% (128px) at the 320px minimum, so the note pane never goes to 0px
+   and spills its tab strip past the window edge (R22; stock lets it leave the
+   window there).
    Nominal 300px = stock 1.13.7 fresh-vault .mod-left-split width (observed on
    the box: split 44..344, leaf from x=344; was 156 = "200px total", e95a8be). */
-#side { width: 300px; flex: 0 1 auto; min-width: 0; max-width: 40%;
+#side { width: 300px; flex: 0 1 auto; min-width: 0; max-width: max(40%, 100% - 192px);
         overflow: hidden; background: var(--bg-sidebar);
         display: flex; flex-direction: column }
 /* R9.2 sidebar tab strip: Files / Search / Bookmarks */
@@ -876,6 +885,22 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
 .tabbar { display: flex; height: var(--header-height, 32px); background: var(--tab-container-background); flex-shrink: 0;
           min-width: 0; overflow: hidden; user-select: none; border-bottom-color: var(--tab-outline-color, currentColor); border-bottom-style: solid; border-bottom-width: var(--tab-outline-width, 0); }   /* R18: a missed tab grab must not start a text-selection DnD (Obsidian: tab strip unselectable) */
 .tabs { display: flex; flex: 1 1 0; min-width: 0; overflow: hidden }
+/* #397: stock 1.13.7 draws the view-header actions on their OWN row under the tab strip
+   (box, AnuPpuccin, 212px panes: strip y 0..40, view header 344,40,212,38, actions at
+   y=47; the tab centre hits the tab title in every pane). Our header is one row, so in
+   a narrow pane the reading toggle and the more button ate the whole strip and sat on
+   top of the tab. The row now WRAPS once the tabs would get less than 48px: the actions
+   drop to a second row of the same height, right-aligned like stock. Wide panes keep
+   one row (the tabs grow, so the auto margins are 0 and nothing moves); max-height
+   keeps it at two rows and overflow:hidden clips the rest (R22). Item height = the
+   old fixed row minus its bottom outline (border-box), so one row stays exactly as tall. */
+.tabbar { flex-wrap: wrap; height: auto; min-height: var(--header-height, 32px);
+          max-height: calc(2 * var(--header-height, 32px)) }
+.tabbar > .tabs { min-width: min(48px, 100%); height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
+.tabbar > .modebtn, .tabbar > .morebtn { height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
+.tabbar > .modebtn:not([hidden]), .tabbar > .modebtn[hidden] + .morebtn { margin-left: auto }
+/* ...except the row that carries the R33 window-control reservation: .tabbar.wfinset
+   (R33 block below) keeps flex-wrap: nowrap, see there. */
 /* R4X.1 (navbtn): Back/Forward at the header's left edge (docs/recon-navbtn §1—§3).
    Obsidian: enabled = dark glyph, disabled = light grey, hover paints a rounded
    light rect ONLY when enabled; the title tooltip shows in both states.
@@ -2256,7 +2281,7 @@ body.floorrelayout #main { padding-right: 1px }
    the clamp gives up nothing the reservation would have saved. With the clamp:
    fuzz PASSES 352 assertions over 44 sizes x 8 states, [ovf:0,0,0] everywhere. */
 #rtabs.wfinset { padding-right: min(140px, calc(100% - 6px)); flex-wrap: nowrap; min-width: 0 }   /* nowrap: wrapping would DOUBLE the row height instead of clipping (R22) */
-.tabbar.wfinset { padding-right: min(140px, 100%); min-width: 0 }
+.tabbar.wfinset { padding-right: min(140px, 100%); min-width: 0; flex-wrap: nowrap }   /* #397: never wraps (top-right pane, right sidebar closed): the 140px padding counts against the tabs and would wrap a 293px pane (1100x700 at zoom 1.728, phase zoom), growing the tab row at zoom instead of scaling it */
 /* R33.3 resize: eight invisible grips. The layer is pointer-events:none so only
    the grips themselves take a press; they paint nothing, so no screenshot
    baseline and no pixel probe moves. The north grip stops at the control strip
