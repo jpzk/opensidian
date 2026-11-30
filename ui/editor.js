@@ -2073,7 +2073,10 @@ Ed.flexCaret = function (node, off) {
   const before = node.childNodes[off - 1], after = node.childNodes[off];
   const marker = before && before.nodeType === 1 && before.classList.contains("lpre");
   const b = texts(before), a = texts(after);
-  if (b.length && !(marker && a.length)) { const x = b[b.length - 1]; return { node: x, off: x.nodeValue.length }; }
+  // #394: after the marker box with no body text (a BLANK task: lpre + the #75 span.tcar) the marker's
+  // last text is the hidden "[ ] " mk (display:none, no box) - no caret spot: leave the caret as is (gh #75 anchor)
+  if (marker && !a.length) return null;
+  if (b.length && !marker) { const x = b[b.length - 1]; return { node: x, off: x.nodeValue.length }; }
   if (a.length) return { node: a[0], off: 0 };
   return null;
 };
