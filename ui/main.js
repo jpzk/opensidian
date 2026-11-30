@@ -4114,6 +4114,25 @@ function xiAgain() {
   xiPending = true;
   requestAnimationFrame(() => { xiPending = false; updateTitle(); });
 }
+// [xrw:] the words an element PAINTS: its text plus its ::before / ::after content as the
+// computed style resolved it. Serialisations differ by engine (attr(x) kept or already
+// substituted), so both forms are read: "..." strings (CSS escapes undone) and attr(name).
+// No content (none / normal) paints nothing — an empty answer, never a guess.
+function pseudoText(el, which) {
+  const c = getComputedStyle(el, which).content;
+  if (!c || c === "none" || c === "normal") return "";
+  let out = "", m;
+  const re = /"((?:[^"\\]|\\[\s\S])*)"|attr\(\s*([\w-]+)\s*\)/g;
+  while ((m = re.exec(c))) {
+    out += m[1] != null
+      ? m[1].replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\([\s\S])/g, "$1")
+      : (el.getAttribute(m[2]) || "");
+  }
+  return out;
+}
+function paintedText(el) {
+  return (pseudoText(el, "::before") + el.textContent + pseudoText(el, "::after")).replace(/\s+/g, " ").trim();
+}
 /* title-frame: the census is built at most once per animation frame, app-wide.
    updateTitle() is the scheduler every caller already uses; updateTitleNow() is the
    explicit flush (hold releases, anything that must publish in this task).
@@ -4378,6 +4397,13 @@ function utBuild() {             // pane/focus census in the window title (headl
       const rs = window.__osSecurity && __osSecurity.get();
       md += " [xr:" + rv.querySelectorAll(".imgmiss[data-sec=\"remoteMedia\"]").length + "/" +
             rv.querySelectorAll("audio.rmedia, video.rmedia").length + "/" + (rs && rs.pageRemote ? 1 : 0) + "]";
+      // [xrw:<sentence>|<sentence>] the distinct sentences those remote banners PAINT (first 2):
+      // text nodes + the resolved ::before/::after content, read back from the computed style
+      // (live preview has no text node, R17 — the words are CSS). OCR of one raster of a 14px
+      // ::after is not a reliable reader of the words; this is the DOM's own answer, so the gate
+      // can hold both renderers to the same sentence byte for byte.
+      const xrw = [...new Set([...rv.querySelectorAll(".imgmiss[data-sec=\"remoteMedia\"]")].map(paintedText))];
+      if (xrw.length) md += " [xrw:" + xrw.slice(0, 2).map(s => s.replace(/[[\]|]/g, "").slice(0, 160)).join("|") + "]";
       // #144 toggle 4: [xm:<placeholders naming Render media>/<vault media elements>/<page CSP vault media 1|0>]
       md += " [xm:" + rv.querySelectorAll(".imgmiss[data-sec=\"vaultMedia\"]").length + "/" +
             rv.querySelectorAll("img.vimg, .pdf-embed, .audio-embed").length + "/" + (rs && rs.pageMedia === false ? 0 : 1) + "]";
