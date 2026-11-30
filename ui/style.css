@@ -876,6 +876,20 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
 .tabbar { display: flex; height: var(--header-height, 32px); background: var(--tab-container-background); flex-shrink: 0;
           min-width: 0; overflow: hidden; user-select: none; border-bottom-color: var(--tab-outline-color, currentColor); border-bottom-style: solid; border-bottom-width: var(--tab-outline-width, 0); }   /* R18: a missed tab grab must not start a text-selection DnD (Obsidian: tab strip unselectable) */
 .tabs { display: flex; flex: 1 1 0; min-width: 0; overflow: hidden }
+/* #397: stock 1.13.7 draws the view-header actions on their OWN row under the tab strip
+   (box, AnuPpuccin, 212px panes: strip y 0..40, view header 344,40,212,38, actions at
+   y=47; the tab centre hits the tab title in every pane). Our header is one row, so in
+   a narrow pane the reading toggle and the more button ate the whole strip and sat on
+   top of the tab. The row now WRAPS once the tabs would get less than 48px: the actions
+   drop to a second row of the same height, right-aligned like stock. Wide panes keep
+   one row (the tabs grow, so the auto margins are 0 and nothing moves); max-height
+   keeps it at two rows and overflow:hidden clips the rest (R22). Item height = the
+   old fixed row minus its bottom outline (border-box), so one row stays exactly as tall. */
+.tabbar { flex-wrap: wrap; height: auto; min-height: var(--header-height, 32px);
+          max-height: calc(2 * var(--header-height, 32px)) }
+.tabbar > .tabs { min-width: min(48px, 100%); height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
+.tabbar > .modebtn, .tabbar > .morebtn { height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
+.tabbar > .modebtn:not([hidden]), .tabbar > .modebtn[hidden] + .morebtn { margin-left: auto }
 /* R4X.1 (navbtn): Back/Forward at the header's left edge (docs/recon-navbtn §1—§3).
    Obsidian: enabled = dark glyph, disabled = light grey, hover paints a rounded
    light rect ONLY when enabled; the title tooltip shows in both states.
