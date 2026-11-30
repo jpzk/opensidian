@@ -899,11 +899,8 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
 .tabbar > .tabs { min-width: min(48px, 100%); height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
 .tabbar > .modebtn, .tabbar > .morebtn { height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
 .tabbar > .modebtn:not([hidden]), .tabbar > .modebtn[hidden] + .morebtn { margin-left: auto }
-/* ...except the row that carries the R33 window-control reservation (.wfinset, the
-   top-right pane while the right sidebar is closed): its 140px padding would count
-   against the tabs and wrap a 293px pane (1100x700 at zoom 1.728, phase zoom), so
-   the tab row would grow at zoom instead of scaling. That row stays one row, as before. */
-.tabbar.wfinset { flex-wrap: nowrap }
+/* ...except the row that carries the R33 window-control reservation: .tabbar.wfinset
+   (R33 block below) keeps flex-wrap: nowrap, see there. */
 /* R4X.1 (navbtn): Back/Forward at the header's left edge (docs/recon-navbtn §1—§3).
    Obsidian: enabled = dark glyph, disabled = light grey, hover paints a rounded
    light rect ONLY when enabled; the title tooltip shows in both states.
@@ -2284,7 +2281,7 @@ body.floorrelayout #main { padding-right: 1px }
    the clamp gives up nothing the reservation would have saved. With the clamp:
    fuzz PASSES 352 assertions over 44 sizes x 8 states, [ovf:0,0,0] everywhere. */
 #rtabs.wfinset { padding-right: min(140px, calc(100% - 6px)); flex-wrap: nowrap; min-width: 0 }   /* nowrap: wrapping would DOUBLE the row height instead of clipping (R22) */
-.tabbar.wfinset { padding-right: min(140px, 100%); min-width: 0 }
+.tabbar.wfinset { padding-right: min(140px, 100%); min-width: 0; flex-wrap: nowrap }   /* #397: never wraps (top-right pane, right sidebar closed): the 140px padding counts against the tabs and would wrap a 293px pane (1100x700 at zoom 1.728, phase zoom), growing the tab row at zoom instead of scaling it */
 /* R33.3 resize: eight invisible grips. The layer is pointer-events:none so only
    the grips themselves take a press; they paint nothing, so no screenshot
    baseline and no pixel probe moves. The north grip stops at the control strip
