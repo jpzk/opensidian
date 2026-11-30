@@ -1950,11 +1950,11 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 :where(.preview) :where(thead tr > th) { border-color: var(--table-header-border-color, var(--table-border-color, currentColor)) }
 .preview table tbody tr:nth-child(odd):hover { background-color: var(--table-row-alt-background-hover, var(--table-background, transparent)) }
 .preview table tbody tr:hover { background-color: var(--table-row-background-hover, var(--table-background, transparent)) }
-/* R15.10 lists: no ul/ol padding, li indented 3ch, nested by --list-indent, faint markers, 0.3em disc bullet */
+/* R15.10 lists: no ul/ol padding, depth-1 li indented 30.54px (stock, #392), nested by --list-indent, faint markers, 0.3em disc bullet */
 .lp ul, .lp ol, .preview ul, .preview ol { padding-inline-start: var(--list-padding-inline-start, 0) }
 .lp ul ul, .lp ul ol, .lp ol ul, .lp ol ol, .preview ul ul, .preview ul ol, .preview ol ul, .preview ol ol { margin-block: 0 }
 .lp li, .preview li { padding-block: var(--list-spacing); position: relative }
-.preview ul > li, .preview ol > li { margin-inline-start: 3ch }
+.preview ul > li, .preview ol > li { margin-inline-start: 1.9087em }   /* #392: stock 1.13.7 reading view li margin-left 30.54px at 16px (docs/listlinks evidence). Was 3ch: font-dependent, 30px under Cantarell but 27.5px once #365 made Noto Sans the text font */
 .preview ul ul > li, .preview ol ol > li, .preview ul ol > li, .preview ol ul > li { margin-inline-start: var(--list-indent) }
 .lp li::marker, .preview li::marker { color: var(--list-marker-color) }
 /* markers are ::before pseudo-elements (not ::marker): drawing our own bullet / number means the x offsets are exact.
