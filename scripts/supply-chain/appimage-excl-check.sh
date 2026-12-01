@@ -10,6 +10,8 @@
 #      squashfs-root) may have a basename matching EXCL.
 #   3. --sbom: no component's opensidian:bundled-libs (webkit-bundle-sbom.sh) may list a
 #      soname matching EXCL — the SBOM must describe the slimmed bundle.
+#   1b. REQUIRED = sonames the portable AppImage MUST bundle (absent on stock hosts): none may
+#      match EXCL, and --appdir fails when one is missing.
 #   4. VEX_ABSENT_RE: files whose absence four VEX not_affected entries rely on; --appdir (any file)
 #      and --sbom fail when one of them is bundled.
 # EXCL is read from the recipe exactly like webkit-bundle-sbom.sh does, so the three cannot drift.
@@ -22,11 +24,17 @@ die() { echo "appimage-excl-check: $*" >&2; exit 2; }
 GUARD=(
   libgssapi_krb5.so.2 libkrb5.so.3 libk5crypto.so.3 libkrb5support.so.0  # krb5: only libsoup GSSAPI
   libsqlite3.so.0                                                          # sqlite3: host lib
-  libdbus-1.so.3                                                           # dbus: client must match host bus
   libmount.so.1 libblkid.so.1                                              # util-linux: on every Linux
   libcom_err.so.2 libkeyutils.so.1                                         # krb5's own deps (already host)
   libc.so.6 libX11.so.6 libwayland-client.so.0 libEGL.so.1                 # glibc / X / GL class
+  libwayland-cursor.so.0 libwayland-egl.so.1                               # rest of the wayland GL class
 )
+
+# MUST be bundled (v0.9.7 release blocker): stock Ubuntu 26.04/24.04 lack libwayland-server.so.0
+# (libwebkit2gtk NEEDs it), minimal Debian 12 lacks libdbus-1.so.3 (opensidian NEEDs it) - the
+# loader aborted with rc 127 before main(). The recipe check fails when EXCL matches one of them
+# again; --appdir fails when one of them is missing from the AppDir.
+REQUIRED=(libwayland-server.so.0 libdbus-1.so.3)
 
 # VEX premises (supply-chain/vex.cdx.json, #298): these files are ABSENT from the bundle and four
 # not_affected entries rest on that. --appdir / --sbom fail if any of them shows up (by basename);
@@ -52,6 +60,9 @@ fails=0
 for s in "${GUARD[@]}"; do
   printf '%s\n' "$s" | grep -qE "$EXCL" || { echo "FAIL guard: $s is no longer matched by EXCL in $recipe"; fails=1; }
 done
+for s in "${REQUIRED[@]}"; do
+  printf '%s\n' "$s" | grep -qE "$EXCL" && { echo "FAIL required: $s is matched by EXCL in $recipe (the portable AppImage must bundle it)"; fails=1; }
+done
 
 for d in ${dirs[@]+"${dirs[@]}"}; do
   [ -d "$d" ] || die "--appdir $d: not a directory"
@@ -66,6 +77,9 @@ for d in ${dirs[@]+"${dirs[@]}"}; do
       && { echo "FAIL appdir: VEX not_affected premise broken, file is bundled: ${f#"$d"/}"; fails=1; }
   done < <(find "$d" \( -type f -o -type l \))
   [ "$n" -gt 0 ] || die "--appdir $d: no .so files at all (wrong dir?)"
+  for s in "${REQUIRED[@]}"; do
+    [ -n "$(find "$d" \( -type f -o -type l \) -name "$s" -print -quit)" ] || { echo "FAIL appdir: required library not bundled: $s"; fails=1; }
+  done
   echo "appdir $d: $n .so files checked"
 done
 
@@ -82,5 +96,5 @@ for j in ${sboms[@]+"${sboms[@]}"}; do
   echo "sbom $j: $(wc -l <<<"$libs") bundled libs checked"
 done
 
-[ "$fails" -eq 0 ] && echo "appimage-excl-check: OK (${#GUARD[@]} guarded sonames excluded)"
+[ "$fails" -eq 0 ] && echo "appimage-excl-check: OK (${#GUARD[@]} guarded sonames excluded, ${#REQUIRED[@]} required bundled)"
 exit "$fails"

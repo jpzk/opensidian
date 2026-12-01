@@ -301,7 +301,7 @@ jobs:
   # server (Xvfb + xwininfo) is the pinned Fedora 44 lock's, in a --network=host container.
   # gate=false rows (ubuntu-24.04, debian-12 = the glibc floor) record the outcome, never fail.
   smoke:
-    name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ matrix.gate && '' || ' (info)' }}
+    name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ !matrix.gate && ' (info)' || '' }}
     needs: [appimage, wrap]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -346,6 +346,62 @@ jobs:
         with:
           name: opensidian-${{ env.V }}-${{ matrix.arch }}.rpm
           path: dist
+      # ubuntu-26.04 only: the stock runner is HEADLESS (no libEGL). The portable leaves the GL/X/font
+      # class (+ zlib, gpg-error, gssapi-krb5, libmount, sqlite3) to the host by policy, so the runner
+      # is made a desktop-like host before the PORTABLE launch: every pin below that the runner image
+      # lacks is installed at exactly that version (packages the image already has stay untouched; no
+      # unpinned install, no upgrade). Pins = 26.04 release pocket (resolute); mesa = resolute-updates
+      # because the image's mesa-libgallium/libgbm1 are 26.0.8-1ubuntu0.3 and libegl-mesa0 /
+      # libglx-mesa0 depend on that exact version. Every version published >= 6 weeks before
+      # 2026-12-01 (Launchpad source publication date in the comment). smoke-run.sh purges what
+      # this added before the .deb install check, which therefore still runs on the stock runner.
+      - name: desktop-like host (pinned host libraries for the portable)
+        if: ${{ matrix.target == 'ubuntu-26.04' }}
+        shell: bash
+        env:
+          HOST_LIBS: |
+            libglvnd0=1.7.0-3                       # resolute 2026-01-05
+            libegl1=1.7.0-3                         # resolute 2026-01-05
+            libglx0=1.7.0-3                         # resolute 2026-01-05
+            libegl-mesa0=26.0.8-1ubuntu0.3          # resolute-updates 2026-08-19
+            libglx-mesa0=26.0.8-1ubuntu0.3          # resolute-updates 2026-08-19
+            libgbm1=26.0.8-1ubuntu0.3               # resolute-updates 2026-08-19
+            mesa-libgallium=26.0.8-1ubuntu0.3       # resolute-updates 2026-08-19
+            libgl1-mesa-dri=26.0.8-1ubuntu0.3       # resolute-updates 2026-08-19
+            libdrm2=2.4.131-1                       # resolute 2026-02-05
+            libwayland-client0=1.24.0-2             # resolute 2025-11-01
+            libwayland-cursor0=1.24.0-2             # resolute 2025-11-01
+            libwayland-egl1=1.24.0-2                # resolute 2025-11-01
+            libx11-6=2:1.8.13-1                     # resolute 2026-04-01
+            libx11-xcb1=2:1.8.13-1                  # resolute 2026-04-01
+            libxcomposite1=1:0.4.6-1build1          # resolute 2025-12-15
+            libxcursor1=1:1.2.3-1build1             # resolute 2025-12-15
+            libxdamage1=1:1.1.7-1                   # resolute 2026-02-02
+            libxext6=2:1.3.4-1build3                # resolute 2025-12-08
+            libxfixes3=1:6.0.0-2build2              # resolute 2025-12-08
+            libxi6=2:1.8.2-2                        # resolute 2026-01-04
+            libxinerama1=2:1.1.4-3build2            # resolute 2025-12-11
+            libxrandr2=2:1.5.4-1build1              # resolute 2025-12-15
+            libxrender1=1:0.9.12-1build1            # resolute 2026-02-14
+            libxcb1=1.17.0-2ubuntu1                 # resolute 2026-01-28
+            libxcb-render0=1.17.0-2ubuntu1          # resolute 2026-01-28
+            libxcb-shm0=1.17.0-2ubuntu1             # resolute 2026-01-28
+            libfontconfig1=2.17.1-3ubuntu1          # resolute 2026-01-24
+            libfreetype6=2.14.2+dfsg-1              # resolute 2026-03-24
+            libexpat1=2.7.4-1                       # resolute 2026-02-02
+            zlib1g=1:1.3.dfsg+really1.3.1-1ubuntu3  # resolute 2026-02-11
+            libgpg-error0=1.58-2                    # resolute 2026-02-02
+            libgssapi-krb5-2=1.22.1-2ubuntu4        # resolute 2026-03-24
+            libmount1=2.41.3-3ubuntu2               # resolute 2026-03-18
+            libsqlite3-0=3.46.1-9                   # resolute 2026-01-29
+        run: bash packaging/ci/ubuntu-host-libs.sh install
+      - name: ldd check of the portable (every needed soname resolves)
+        if: ${{ matrix.target == 'ubuntu-26.04' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          P=dist/opensidian-$V-$ARCH-portable.AppImage; chmod +x "$P"
+          bash packaging/ci/ubuntu-host-libs.sh check "$P" | tee dist/smoke-ldd.log
       - name: smoke ${{ matrix.target }} ${{ matrix.arch }}
         shell: bash
         run: |
