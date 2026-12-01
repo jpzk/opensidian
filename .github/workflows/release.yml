@@ -301,7 +301,7 @@ jobs:
   # server (Xvfb + xwininfo) is the pinned Fedora 44 lock's, in a --network=host container.
   # gate=false rows (ubuntu-24.04, debian-12 = the glibc floor) record the outcome, never fail.
   smoke:
-    name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ matrix.gate && '' || ' (info)' }}
+    name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ !matrix.gate && ' (info)' || '' }}
     needs: [appimage, wrap]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
