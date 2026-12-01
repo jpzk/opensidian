@@ -19,7 +19,8 @@ expect() { # <want rc> <name> <args...>
 # ---- clean fixture = what the slimmed portable AppDir bundles ----
 A=$t/AppDir; mkdir -p "$A/usr/lib/webkit2gtk-4.1/injected-bundle"
 for l in libwebkit2gtk-4.1.so.0 libjavascriptcoregtk-4.1.so.0 libsoup-3.0.so.0 libgio-2.0.so.0 \
-         libglib-2.0.so.0 libsystemd.so.0 libxml2.so.16 libharfbuzz.so.0 libbrotlidec.so.1; do : >"$A/usr/lib/$l"; done
+         libglib-2.0.so.0 libsystemd.so.0 libxml2.so.16 libharfbuzz.so.0 libbrotlidec.so.1 \
+         libwayland-server.so.0 libdbus-1.so.3; do : >"$A/usr/lib/$l"; done
 : >"$A/usr/lib/webkit2gtk-4.1/injected-bundle/libwebkit2gtkinjectedbundle.so"
 sbom() { # <out> <comma-separated bundled libs...>
   local o=$1; shift
@@ -34,7 +35,8 @@ grep -q "guarded sonames excluded" "$t/out" && ok "OK line printed" || bad "no O
 
 # ---- every #298 exclusion reappearing in the AppDir is caught ----
 for l in libgssapi_krb5.so.2 libkrb5.so.3 libk5crypto.so.3 libkrb5support.so.0 libsqlite3.so.0 \
-         libdbus-1.so.3 libmount.so.1 libblkid.so.1 libcom_err.so.2 libkeyutils.so.1 libX11.so.6 libc.so.6; do
+         libmount.so.1 libblkid.so.1 libcom_err.so.2 libkeyutils.so.1 libX11.so.6 libc.so.6 \
+         libwayland-client.so.0 libwayland-cursor.so.0 libwayland-egl.so.1; do
   cp -a "$A" "$t/bad"; : >"$t/bad/usr/lib/$l"
   expect 1 "AppDir with $l" --appdir "$t/bad"
   grep -q "excluded library bundled: usr/lib/$l" "$t/out" || bad "$l not named in the output"
@@ -73,11 +75,28 @@ expect 1 "SBOM listing libgstrtp" --sbom "$t/bad3.json"
 grep -q "VEX not_affected premise broken, listed as bundled: libgstrtp-1.0.so.0" "$t/out" || bad "libgstrtp not named"
 
 # ---- dropping a guarded entry from EXCL is caught ----
-for drop in 'libsqlite3|' 'libgssapi_krb5|' 'libmount|' 'libdbus-1|' 'libkeyutils|'; do
+for drop in 'libsqlite3|' 'libgssapi_krb5|' 'libmount|' 'libkeyutils|'; do
   sed "s/$drop//" "$recipe" >"$t/recipe.sh"
   grep "^ *EXCL=" "$recipe" | grep -qF "$drop" || { bad "fixture: '$drop' not in the real EXCL"; continue; }
   expect 1 "EXCL without ${drop%|}" --recipe "$t/recipe.sh"
 done
+
+# ---- REQUIRED (v0.9.7 blocker): libwayland-server + libdbus-1 must be bundled, never EXCL'd ----
+for l in libwayland-server.so.0 libdbus-1.so.3; do
+  cp -a "$A" "$t/bad"; rm -f "$t/bad/usr/lib/$l"
+  expect 1 "AppDir without required $l" --appdir "$t/bad"
+  grep -q "required library not bundled: $l" "$t/out" || bad "$l not named in the output"
+  rm -rf "$t/bad"
+done
+sed 's/|libsqlite3|/|libsqlite3|libdbus-1|/' "$recipe" >"$t/recipe.sh"
+expect 1 "EXCL with libdbus-1 again" --recipe "$t/recipe.sh"
+grep -q "FAIL required: libdbus-1.so.3" "$t/out" || bad "libdbus-1 re-exclusion not named"
+sed 's/|libwayland-(client|cursor|egl)|/|libwayland-|/' "$recipe" >"$t/recipe.sh"
+grep -q '|libwayland-|' "$t/recipe.sh" || bad "fixture: wayland EXCL entry not found in the real recipe"
+expect 1 "EXCL with the whole libwayland- class again" --recipe "$t/recipe.sh"
+grep -q "FAIL required: libwayland-server.so.0" "$t/out" || bad "libwayland-server re-exclusion not named"
+sed 's/|libwayland-(client|cursor|egl)|/|libwayland-(cursor|egl)|/' "$recipe" >"$t/recipe.sh"
+expect 1 "EXCL without libwayland-client" --recipe "$t/recipe.sh"
 
 # ---- fail closed (rc=2) on unusable input ----
 printf '#!/bin/sh\necho no excl here\n' >"$t/noexcl.sh"

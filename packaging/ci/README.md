@@ -46,3 +46,10 @@ binary and both AppImages are built inside a pinned Fedora 44 container.
   Requires must be met by the pinned set. Gates: portable AppImage on ubuntu-26.04 and
   Fedora 44, deb on ubuntu-26.04, rpm on Fedora 44 (installed binary sha256 == AppImage
   binary). Info only: ubuntu-24.04, debian-12 (glibc floor, digest-pinned image).
+- `ubuntu-host-libs.sh` (ubuntu-26.04 rows only): the stock runner is headless, and the
+  portable leaves the GL/X/font class (+ zlib, gpg-error, gssapi-krb5, libmount, sqlite3)
+  to the host by policy. Before the PORTABLE launch it installs every `name=version` pin of
+  release.yml `HOST_LIBS` that the runner image lacks (fetched by exact version, apt's
+  simulation must be exactly those debs: no extra package, no upgrade/downgrade), then
+  `check` runs ldd on every bundled ELF (fails on any "not found", before the launch).
+  `restore` purges them again and asserts the stock dpkg state before the deb install.

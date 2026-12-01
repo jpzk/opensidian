@@ -9,6 +9,8 @@
 #               the target containers.
 #   ubuntu-*  = the runner host itself; ubuntu-26.04 also `apt-get install ./<deb>`: that is the test
 #               (do the deb's dependency names resolve on stock Ubuntu 26.04?), test-only, never shipped.
+#               The portable launch runs after ubuntu-host-libs.sh install (pinned host GL/X/font libs,
+#               release.yml); `restore` purges them before the deb install, so the deb sees the stock runner.
 #   fedora-44 = the pinned env; `rpm -i <rpm>` WITHOUT dnf/--nodeps: every Requires of the rpm must be
 #               satisfied by the pinned Fedora 44 set.
 #   debian-12 = debian:bookworm-20261005 (2026-10-06) by multi-arch index digest, portable only.
@@ -45,7 +47,8 @@ rc=0
 bash packaging/ci/launch-smoke.sh "$TGT portable" 120 "$APPDIR/$P" "${RUN[@]}" | tee dist/smoke-portable.log || rc=1
 if [ -n "$PKG" ]; then
   case "$TGT" in
-    ubuntu-26.04) sudo apt-get update -q && sudo apt-get install -y --no-install-recommends "./$PKG" ;;
+    ubuntu-26.04) if [ -f dist/host-dpkg-before.tsv ]; then bash packaging/ci/ubuntu-host-libs.sh restore; fi
+                  sudo apt-get update -q && sudo apt-get install -y --no-install-recommends "./$PKG" ;;
     fedora-44)    podman exec "$XC" rpm -i --test "/w/$PKG" && podman exec "$XC" rpm -i "/w/$PKG" ;;
     *) die "no package install for $TGT" ;;
   esac
