@@ -1703,6 +1703,8 @@ const Ed = {
     // theme DOM classes on a live CM6 view (#333 active line ...): "" = every case holds
     const thd = Ed.themeDom();
     if (thd) fail("thdom:" + thd);
+    const flb = Ed.findInList();
+    if (flb) fail("findli:" + flb);
     // R17.7 link destinations: balanced parens survive whole (CommonMark), a
     // backslash escape stays literal, whitespace is still not a link, an empty
     // destination still is, and a bare URL leaves the enclosing prose's ')' out.
@@ -2000,6 +2002,30 @@ const Ed = {
       if (act() !== "3") return "act3:" + act();
       cm.dispatch({ selection: { anchor: 1, head: 8 } });           // a range alpha..beta: the HEAD's line only
       if (act() !== "1") return "acth:" + act();
+      return "";
+    } catch (e) { return "err"; }
+    finally { cm.destroy(); w.remove(); }
+  },
+  findInList() {
+    if (typeof CMv === "undefined" || typeof CMs === "undefined" || !document.body) return "nocm";
+    const w = Ed.el("div", "lp");
+    w.style.cssText = "position:fixed;left:0;top:0;width:480px;opacity:0;pointer-events:none;z-index:-1";
+    const v = { lp: w }, g = { view: v, lp: w };
+    const doc = "- test 4242\n- [ ] task 4242\n1. one 4242";
+    const cm = v.cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc, extensions: [Ed.marksExt(v, () => g)] }) });
+    w.appendChild(cm.dom);
+    document.body.appendChild(w);
+    try {
+      const hits = [...doc.matchAll(/4242/g)].map((m, i) => ({ from: m.index, to: m.index + 4, cls: "fmk", fh: i }));
+      Ed.hl(g, "fd", hits);
+      const rows = [...cm.contentDOM.querySelectorAll(":scope > .cm-line")];
+      if (rows.length !== 3) return "rows" + rows.length;
+      for (let i = 0; i < rows.length; i++) {
+        const m = rows[i].querySelectorAll("span.fmk"), b = rows[i].querySelectorAll(".lbody");
+        if (m.length !== 1) return "mark" + i + ":" + m.length;
+        if (b.length !== 1) return "body" + i + ":" + b.length;
+        if (!b[0].contains(m[0])) return "out" + i;
+      }
       return "";
     } catch (e) { return "err"; }
     finally { cm.destroy(); w.remove(); }
@@ -2665,8 +2691,7 @@ Object.assign(Ed, {
       // WebKit (repaint at the new rect + blink restart); CM6 reads it back as equal
       // to its state, so no transaction follows.
       CMv.EditorView.updateListener.of(u => Ed.caretRepaint(u)),
-      Ed.lpExt ? Ed.lpExt(v, G) : [],
-      Ed.hlExt(v),
+      Ed.marksExt(v, G),
     ];
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
     const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc: (v.lines || [""]).join("\n"), extensions: v._ext }) });
@@ -4073,6 +4098,7 @@ Ed.hlExt = function (v) {
   v._hlField = field;
   return field;
 };
+Ed.marksExt = (v, G) => [Ed.hlExt(v), Ed.lpExt ? Ed.lpExt(v, G) : []];
 // the data-fh ids of set k whose range lies OUTSIDE the lines CM6 has drawn (cm.viewport):
 // those are in the set and paint when their line is drawn, but no DOM span exists yet
 Ed.hlUndrawn = function (g, k) {
