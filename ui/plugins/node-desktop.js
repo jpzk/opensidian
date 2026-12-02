@@ -1259,7 +1259,7 @@
      (vaultfs plugin_op). An invoke is always async, so each call is one
      same-origin synchronous XHR to the app's own scheme, answered in Rust by
      main.rs vfs_sync (trusted vault only; connect-src 'self' exists only in a
-     trusted page's CSP). Paths are the facade's: "/vault/x" and "x" are one file,
+     trusted page's CSP and in loader.js's sync frame, #296). Paths are the facade's: "/vault/x" and "x" are one file,
      anything outside the vault is refused EPERM by Rust. */
   const VFS_SYNC = "/__os_vfs_sync";
   const sysErr = (msg, p) => {
@@ -1272,7 +1272,8 @@
     if (!V) throw sysErr("EPERM: plugin file access is not available", p);
     const body = Object.assign({ op, path: V.vrel(p) }, a || {});
     if (body.to != null) body.to = V.vrel(body.to);
-    const x = new XMLHttpRequest();
+    // #296: from loader.js's sync frame while the vault is trusted but this page's CSP is not
+    const x = typeof host.syncXHR === "function" ? host.syncXHR() : new XMLHttpRequest();
     x.open("POST", location.origin + VFS_SYNC, false);
     x.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
     try { x.send(JSON.stringify(body)); } catch (e) { throw sysErr("EIO: synchronous fs request failed (" + String(e && e.message || e) + ")", p); }

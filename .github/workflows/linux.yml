@@ -6,9 +6,9 @@
 #
 # Jobs:
 #   test          ubuntu-26.04 (x86_64). packaging/ci/linux-test.sh runs, INSIDE the pinned release
-#                 build container of packaging/ci/appimage-build.sh (image digest, snapshot.ubuntu.com
-#                 date, pkg=version list + appimage-snapshot.lock.tsv .deb sha256, sha256-checked Rust
-#                 1.98.0 - all read from appimage-build.sh, never copied):
+#                 build container (packaging/ci/fedora-env.sh, fedport 2026-11-28: the digest-pinned
+#                 Fedora 44 OCI image + every rpm of packaging/ci/fedora-pkgset.lock.tsv, sha256 + rpm -K
+#                 verified, installed set == lock; sha256-checked Rust 1.98.0 = appimage-build.sh's pins):
 #                   cargo test --locked --no-fail-fast   (src-tauri, = box T0 scope; fails on any red test
 #                                                         AND if fewer than 669 tests / 592 lib tests pass)
 #                   cargo build --locked --profile devfast
@@ -18,10 +18,10 @@
 #                 2026-11-17 "no pull_request" decision): pin-check, cargo audit / deny / vet, vendored JS
 #                 CVE, glib vendor check, VEX check, gate self-tests on every PR, same fail-closed jobs.
 #   NOT here - AppImage build + headless launch smoke (stays in release.yml + the coordinator box):
-#     - release.yml has no Linux launch smoke to reuse; Linux GUI smokes run on the box through boxd
-#       display leases (T1 phases), which a GitHub runner does not have.
+#     - the headless Linux launch smoke runs in release.yml (job smoke, packaging/ci/launch-smoke.sh:
+#       Xvfb on the runner / in the pinned Fedora 44 base) on the release artifacts, not per PR.
 #     - a headless launch here needs an X server (xvfb / weston): apt on the runner host outside the
-#       pinned snapshot set, or a NEW pin in appimage-snapshot.lock.tsv (a release-env change), and it
+#       pinned set, or a NEW pin in fedora-pkgset.lock.tsv (a release-env change), and it
 #       would only prove exec + WebKit start, which T1 already proves on every release candidate.
 #     - both AppImages = a copy of the release `appimage` job (podman + appimagetool + a second,
 #       release-profile build) on every PR.
@@ -115,8 +115,46 @@ jobs:
             ${{ runner.temp }}/linux-test/summary.txt
             ${{ runner.temp }}/linux-test/cargo-test.log
             ${{ runner.temp }}/linux-test/cargo-build.log
-            ${{ runner.temp }}/linux-test/apt.log
+            ${{ runner.temp }}/linux-test/rpm.log
             ${{ runner.temp }}/linux-test/pkgset.tsv
+          if-no-files-found: warn
+          retention-days: 14
+
+  icons:
+    # #275: every committed icon PNG (Linux launcher/window icons + the macOS app icon) re-rendered
+    # from its svg with the pinned renderer (packaging/linux/render-icons.sh: Fedora 44 GA image by
+    # digest + librsvg2-tools-2.62.0-1.fc44) must equal the committed bytes: git status stays clean.
+    name: icons re-render (pinned librsvg) = committed PNGs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      - name: packaging/linux/render-icons.sh, then git status must be clean
+        run: |
+          set -u
+          podman --version
+          bash packaging/linux/render-icons.sh
+          # *.png is gitignored (the icons are force-added): --ignored, or a NEW output that was never
+          # committed would not show up at all
+          for p in src-tauri/icons/icon.png src-tauri/icons/macos-1024.png packaging/linux/icons/{48,64,128,256,512}.png; do
+            git ls-files --error-unmatch "$p" >/dev/null || { echo "::error::$p is rendered but not committed"; exit 1; }
+          done
+          git status --porcelain --ignored -- src-tauri/icons packaging/linux/icons packaging/macos
+          if [ -n "$(git status --porcelain --ignored -- src-tauri/icons packaging/linux/icons packaging/macos)" ]; then echo "::error::re-rendered icons differ from the committed ones (git status not clean)"; exit 1; fi
+          echo "icons: re-render = committed bytes (git status clean)"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: icons-rendered
+          path: |
+            src-tauri/icons/macos-1024.png
+            src-tauri/icons/icon.png
+            packaging/linux/icons/*.png
           if-no-files-found: warn
           retention-days: 14
 

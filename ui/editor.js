@@ -182,7 +182,12 @@ const Ed = {
           // #272: the strike span IS the body box (one element, not two marks over the
           // same range, whose nesting CM6 would be free to pick); text-less: plain tkt
           const tt = Ed.el("span", "tkt");
-          Ed.inline(g, tt, tb);
+          // fixvars (themevars N2): stock 1.13.7 strikes the done task's LINE and the text sits in
+          // an inner span whose own computed text-decoration-line is none (the strike is propagated
+          // paint, issue-45 STOCK.md). Same here: tkt keeps the strike, the text gets span.tkb.
+          // tkb is added after tkt, so CM6 nests the equal-range mark INSIDE tkt (addActive order).
+          if (row.classList.contains("tkx")) { const tw = Ed.el("span", "tkb"); Ed.inline(g, tw, tb); if (tw.textContent.length) tt.appendChild(tw); }
+          else Ed.inline(g, tt, tb);
           if (tt.textContent.length) tt.classList.add("lbody");
           row.appendChild(tt);
         }
@@ -2045,8 +2050,115 @@ Ed.caretRepaint = function (u) {
   if (!view.hasFocus || view.composing || !view.state.selection.main.empty) return;
   const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
   if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
-  const r = sel.getRangeAt(0).cloneRange();
+  let r = sel.getRangeAt(0).cloneRange();
+  const t = Ed.flexCaret(r.startContainer, r.startOffset);
+  if (t) { r = document.createRange(); r.setStart(t.node, t.off); r.collapse(true); }
   sel.removeAllRanges(); sel.addRange(r);
+};
+/* fix/097-fixlist (#272 follow-up): a #272 split list row (span.lpre + span.lbody) is a FLEX row, and a
+   DOM caret ON the row element itself, between or after its flex items (.cm-line, k), is no caret spot
+   for WebKit: re-added as is (caretRepaint above), it canonicalises to the NEXT line's start. Typing a
+   task's first text char ("- [ ] " + "t": the #75 anchor span.tcar holding the caret is replaced by
+   span.lbody) left exactly such a caret, so the rest of the word went to the next line ("- [ ] t" /
+   "asktail line": edit M54, lp R8.5). The same spot inside a text node is unambiguous: the end of
+   the item before it, or the start of the body when the item before it is the marker box.
+   -> { node, off } of that text spot, or null (not a flex row's own element position: unchanged). */
+Ed.flexCaret = function (node, off) {
+  if (!node || node.nodeType !== 1 || !node.classList || !node.classList.contains("cm-line")) return null;
+  if (getComputedStyle(node).display !== "flex") return null;
+  const texts = n => {
+    if (!n) return [];
+    if (n.nodeType === 3) return n.nodeValue.length ? [n] : [];
+    if (n.nodeType !== 1 || n.contentEditable === "false") return [];
+    const out = [], w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+    for (let x = w.nextNode(); x; x = w.nextNode()) if (x.nodeValue.length) out.push(x);
+    return out;
+  };
+  const before = node.childNodes[off - 1], after = node.childNodes[off];
+  const marker = before && before.nodeType === 1 && before.classList.contains("lpre");
+  const b = texts(before), a = texts(after);
+  // #394: after the marker box with no body text (a BLANK task: lpre + the #75 span.tcar) the marker's
+  // last text is the hidden "[ ] " mk (display:none, no box) - no caret spot: leave the caret as is (gh #75 anchor)
+  if (marker && !a.length) return null;
+  if (b.length && !marker) { const x = b[b.length - 1]; return { node: x, off: x.nodeValue.length }; }
+  if (a.length) return { node: a[0], off: 0 };
+  return null;
+};
+/* fix/097-fixlist (#272 follow-up): WebKit's NATIVE Up/Down walks line boxes in DOM order, and the
+   flex items of a #272 split row are separate blocks, so from the marker box it steps into the body
+   box of the SAME row (Shift+Down x2 over "1. a" / "2. b" / "3. c" stopped on line 2: listtoggle Q4).
+   Next to such a row the vertical move is CM6's own measured one (stock 1.13.7's editor is CM6 and
+   moves every row this way); a move between plain rows stays native (gh #46 / PR #62 unchanged). */
+Ed.flexRow = function (cm, n) {
+  if (n < 1 || n > cm.state.doc.lines) return false;
+  let d = null;
+  try { d = cm.domAtPos(cm.state.doc.line(n).from); } catch (_) { return false; }
+  let el = d && d.node;
+  if (el && el.nodeType !== 1) el = el.parentElement;
+  el = el && el.closest ? el.closest(".cm-line") : null;
+  return !!(el && cm.contentDOM.contains(el) && getComputedStyle(el).display === "flex");
+};
+Ed.flexNear = function (cm, down) {
+  const n = cm.state.doc.lineAt(cm.state.selection.main.head).number;
+  return Ed.flexRow(cm, n) || Ed.flexRow(cm, n + (down ? 1 : -1));
+};
+/* fix/097-fixlist: the vertical move next to a #272 split row, measured on the RENDERED rows like
+   stock's CM6 (keep the caret's x, land on the visual line above / below), but by hit-testing the
+   row boxes directly: CM6's own cursorLineUp/Down estimated across these flex rows and skipped rows
+   (T2 lp R8.4: Up from line 5 landed on line 1). Visual lines inside the CURRENT row's body (a
+   wrapped item) are still the browser's native move; only a move that leaves the row, or starts in
+   the marker box, comes here. A hit that is not on the target line falls back to the same column
+   there (fail closed: never another line than the one above / below). -> true when it moved. */
+Ed.rowLines = function (row) {
+  const r = document.createRange(); r.selectNodeContents(row);
+  const ys = [];
+  for (const b of r.getClientRects()) {
+    if (!b.height) continue;
+    if (!ys.some(y => Math.abs(y.top - b.top) < b.height / 2 || Math.abs(y.bottom - b.bottom) < b.height / 2)) ys.push({ top: b.top, bottom: b.bottom });
+  }
+  return ys.sort((a, b) => a.top - b.top);
+};
+Ed.rowOf = function (cm, n) {
+  let d = null;
+  try { d = cm.domAtPos(cm.state.doc.line(n).from); } catch (_) { return null; }
+  let el = d && d.node;
+  if (el && el.nodeType !== 1) el = el.parentElement;
+  el = el && el.closest ? el.closest(".cm-line") : null;
+  return el && cm.contentDOM.contains(el) ? el : null;
+};
+Ed.flexMove = function (cm, down, extend) {
+  const st = cm.state, sel = st.selection.main, head = sel.head, ln = st.doc.lineAt(head);
+  const c = cm.coordsAtPos(head, down ? -1 : 1);
+  if (!c) return false;
+  const G = Ed._flexGoal, x = G && G.cm === cm && G.head === head ? G.x : c.left;
+  const row = Ed.rowOf(cm, ln.number);
+  // still inside this row (a wrapped body line above / below the caret's): native
+  if (row) {
+    const L = Ed.rowLines(row), mid = (c.top + c.bottom) / 2;
+    if (L.some(l => down ? l.top > mid : l.bottom < mid)) {
+      const inPre = (() => { const d = cm.domAtPos(head); let e = d && d.node; if (e && e.nodeType !== 1) e = e.parentElement; return !!(e && e.closest && e.closest(".lpre")); })();
+      if (!inPre) return false;
+    }
+  }
+  const n = ln.number + (down ? 1 : -1);
+  let to;
+  if (n < 1) to = 0;
+  else if (n > st.doc.lines) to = st.doc.length;
+  else {
+    const tl = st.doc.line(n), tr = Ed.rowOf(cm, n);
+    let p = null;
+    if (tr) {
+      const L = Ed.rowLines(tr);
+      const v = L.length ? (down ? L[0] : L[L.length - 1]) : null;
+      if (v) p = cm.posAtCoords({ x, y: (v.top + v.bottom) / 2 }, false);
+    }
+    if (p == null || p < tl.from || p > tl.to) p = tl.from + Math.min(head - ln.from, tl.length);
+    to = p;
+  }
+  cm.dispatch({ selection: extend ? CMs.EditorSelection.range(sel.anchor, to) : CMs.EditorSelection.cursor(to),
+                scrollIntoView: true, userEvent: "select" });
+  Ed._flexGoal = { cm, head: cm.state.selection.main.head, x };
+  return true;
 };
 /* The FIRST client rect of selectNodeContents(row).getClientRects(), without
    asking for all the others. A range's rects come in document order — a
@@ -2650,6 +2762,22 @@ Object.assign(Ed, {
     return ctl && !cmd && !ext ? { to: down ? "lineDown" : "lineUp", extend: false } : null;
   },
   isMac() { return typeof navigator !== "undefined" && /Mac/.test(navigator.platform || ""); },
+  /* 0.9.7 T2 taskcaretmod: Super+Up / Super+Down (no other modifier) do NOT move the caret on Linux /
+     Windows (stock 1.13.7 observed black box, harness probe tcmstock: from 1:0 under "- [ ] top task",
+     Super+Up stays at 1:0). WebKitGTK reports the X Super modifier (Mod4) as NO modifier on the arrow
+     key (metaKey false: GDK_SUPER_MASK is not GDK_META_MASK), so the webview ran it as a PLAIN Up:
+     the caret moved onto the task row and gh #46's taskSnap put it behind "- [ ] " (0:6).
+     held = the Super key itself is down (Ed.superHeld, tracked from its own keydown/keyup below),
+     for the WebKitGTK case; metaKey / getModifierState cover engines that do report it.
+     macOS: Cmd+Up/Down is Ed.navKey's (document start / end), never this. -> true = swallow the key. */
+  superStay(e, mac, held) {
+    if (!e || mac || e.isComposing || e.ctrlKey || e.altKey || e.shiftKey) return false;
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return false;
+    const ms = typeof e.getModifierState === "function" && ["Meta", "OS", "Super"].some(m => { try { return e.getModifierState(m); } catch (_) { return false; } });
+    return !!(e.metaKey || held || ms);
+  },
+  isSuperKey(e) { return !!e && (/^(Meta|OS|Super)$/.test(e.key || "") || /^(Meta|OS)(Left|Right)$/.test(e.code || "")); },
+  superHeld: false,
   /* #291: the target of a navKey result in (line,col), from the caret's head f and the lines L.
      lo = the first line the caret may stand on (live preview: the line after the Properties block,
      stock lands Ctrl+Home there; 0 otherwise). goal = the column a run of Ctrl+Up/Down keeps
@@ -2710,8 +2838,19 @@ Object.assign(Ed, {
     // #291: the document-navigation keys run here, on the document (Ed.navKey), never as the
     // webview's native caret move: that one only walks the RENDERED DOM, and CM6 renders a
     // viewport, so on a note longer than it the caret stopped at the viewport edge
+    // T2 taskcaretmod: Super+Up/Down stays put (stock), see Ed.superStay
+    if (Ed.superStay(e, Ed.isMac(), Ed.superHeld)) { e.preventDefault(); Ed.cmT0 = -1; return; }
     const nav = Ed.navKey(e, Ed.isMac());
     if (nav) { e.preventDefault(); Ed.cmStart(); Ed.navRun(g, nav); return Ed.cmEnd(g); }
+    // fix/097-fixlist: Up/Down (+Shift) leaving / entering a #272 split list row -> Ed.flexMove
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !mod && !e.altKey) {
+      const cm = Ed.cm(g), down = e.key === "ArrowDown";
+      if (cm && Ed.flexNear(cm, down)) {
+        if (!e.shiftKey && g.view) g.view._vmove = Date.now();   // gh #46 taskSnap: a plain vertical move
+        Ed.cmStart();
+        if (Ed.flexMove(cm, down, e.shiftKey)) { e.preventDefault(); return Ed.cmEnd(g); }
+      }
+    }
     if (e.key === "Home" || e.key === "End" || e.key === "ArrowLeft" || e.key === "ArrowRight") Ed.cmStart();
     if (e.key === "Home" || e.key === "End") {
       e.preventDefault();
@@ -2802,6 +2941,10 @@ window.addEventListener("mousedown", e => {
   const cm = e.button === 0 ? Ed.kroView() : null, r = cm && cm.state.selection.main;
   Ed.kro.md = r && r.empty && typeof e.timeStamp === "number" && e.timeStamp > 0 ? { t: e.timeStamp, cm, pos: r.head, doc: cm.state.doc } : null;
 }, true);
+// T2 taskcaretmod: whether the Super key is down (WebKitGTK does not put it on the arrow key's event, Ed.superStay)
+window.addEventListener("keydown", e => { if (Ed.isSuperKey(e)) Ed.superHeld = true; }, true);
+window.addEventListener("keyup", e => { if (Ed.isSuperKey(e)) Ed.superHeld = false; }, true);
+window.addEventListener("blur", () => { Ed.superHeld = false; });
 window.addEventListener("keydown", e => {
   const now = performance.now(), m = Ed.kro.md;
   if (typeof e.timeStamp === "number" && e.timeStamp > 0 && e.timeStamp <= now + 1) Ed.kro.lag = Math.round(now - e.timeStamp);
