@@ -827,12 +827,25 @@
       return Promise.reject(new Error("load" + (f === "mathjax" ? "MathJax" : n) + ": " + n + " is off (Settings › Security › " + n + ")"));
     }
 
+    /* PDFs render only through OUR vendored PDF.js (ui/vendor/pdfjs, vendor.lock.json pin), never
+       WebKit's built-in viewer (refused in Rust, src-tauri/src/pdfguard.rs) and never another copy:
+       loadPdfJs answers only with the library it imported itself and asserts its version. A foreign
+       window.pdfjsLib (set by a plugin before or after) is never handed out; it is overwritten on load.
+       A plugin that bundles and calls its own PDF.js directly is out of scope: plugins are trusted
+       code with the same reach as stock (they can run any JS anyway).
+       Scripting: enableScripting is an AnnotationLayer option, off by default (only `=== true`
+       turns it on); the app never builds an AnnotationLayer and no pdf.sandbox/scripting bundle
+       is vendored, so there is no PDF JavaScript executor to enable. */
+    const PDFJS_VERSION = "6.3.289";
+    let pdfjsOurs = null;
     function loadPdfJs() {
-      if (window.pdfjsLib && window.pdfjsLib.getDocument) return Promise.resolve(window.pdfjsLib);
+      if (pdfjsOurs) { window.pdfjsLib = pdfjsOurs; return Promise.resolve(pdfjsOurs); }
       return loadOnce("pdfjs", () => import(vendorUrl("pdfjs/pdf.min.mjs")).then(mod => {
         if (!mod || typeof mod.getDocument !== "function") throw new Error("PDF.js loaded without getDocument");
+        if (mod.version !== PDFJS_VERSION) throw new Error("PDF.js version " + mod.version + " is not the vendored " + PDFJS_VERSION);
         mod.GlobalWorkerOptions.workerSrc = vendorUrl("pdfjs/pdf.worker.min.mjs");
         const lib = Object.assign({}, mod);   // a plain object like a global build, not the frozen namespace
+        pdfjsOurs = lib;
         window.pdfjsLib = lib;
         return lib;
       }, e => { throw new Error("PDF.js failed to load (ui/vendor/pdfjs/pdf.min.mjs): " + (e && e.message || e)); }));

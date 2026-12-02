@@ -232,4 +232,26 @@ mod tests {
         let nav = &main[main.find("fn nav_allowed(").expect("nav_allowed")..];
         assert!(nav[..nav.find("\n}\n").unwrap()].contains("pdfguard::decide(pdfguard::Kind::Navigation"));
     }
+
+    /// our own path: loadPdfJs hands out only the PDF.js it imported itself, after asserting its
+    /// version equals the vendored pin (vendor.lock.json and the bytes agree); a foreign
+    /// window.pdfjsLib is never returned
+    #[test]
+    fn pdfguard_loadpdfjs_asserts_vendored_version() {
+        let js = include_str!("../../ui/plugins/api-functions.js");
+        let lock = include_str!("../../ui/vendor/vendor.lock.json");
+        let pdf = include_str!("../../ui/vendor/pdfjs/pdf.min.mjs");
+        let l = &lock[lock.find("\"name\": \"pdfjs-dist\"").expect("pdfjs-dist in lock")..];
+        let l = &l[l.find("\"version\": \"").expect("version") + 12..];
+        let pin = &l[..l.find('"').unwrap()];
+        assert!(js.contains(&format!("const PDFJS_VERSION = \"{pin}\";")), "PDFJS_VERSION != lock {pin}");
+        assert!(pdf.contains(&format!("=\"{pin}\"")), "vendored pdf.min.mjs is not {pin}");
+        let f = js.find("function loadPdfJs() {").expect("loadPdfJs");
+        let b = &js[f..f + js[f..].find("\n    }\n").expect("loadPdfJs end")];
+        assert!(!b.contains("return Promise.resolve(window.pdfjsLib)"), "a foreign window.pdfjsLib must not be handed out");
+        let check = b.find("mod.version !== PDFJS_VERSION").expect("version assertion");
+        assert!(check < b.find("window.pdfjsLib = lib").expect("publish"), "version asserted before publishing");
+        assert!(b.contains("pdfjsOurs = lib;"), "only our import is remembered");
+        assert!(!js.contains("enableScripting: true") && !js.contains("enableScripting:true"), "never enable PDF scripting");
+    }
 }
