@@ -37,6 +37,23 @@ fn mac_hides_the_whole_right_window_strip() {
 }
 
 #[test]
+fn mac_top_left_tabbar_clears_the_lights_when_the_left_sidebar_is_closed() {
+    let css = repo("ui/style.css");
+    let r = rule(&css, "html.os-mac #side[hidden] ~ #main .tabbar.wlinset");
+    assert!(r.contains("padding-left: max(0px, calc(78px - var(--ribbon-width, 44px)))"), "{r}");
+    let b = rule(&css, "html.os-mac #side[hidden] ~ #main .tabbar.wlinset::before");
+    for d in ["position: fixed", "width: var(--ribbon-width, 44px)", "height: var(--header-height, 32px)", "background: inherit", "pointer-events: none"] {
+        assert!(b.contains(d), "the strip under the lights lost `{d}`: {b}");
+    }
+    for l in css.lines().filter(|l| l.contains(".wlinset")) {
+        assert!(l.starts_with("html.os-mac #side[hidden] ~ #main "), "unguarded .wlinset rule: {l}");
+    }
+    let js = repo("ui/main.js");
+    assert!(js.contains("function topLeft(node)"));
+    assert!(js.contains("if (left) left.classList.add(\"wlinset\");"));
+}
+
+#[test]
 fn linux_windows_keep_the_strip_and_its_reservation() {
     let css = repo("ui/style.css");
     let w = rule(&css, "#wframe");

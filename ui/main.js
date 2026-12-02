@@ -302,6 +302,7 @@ async function rgFollow() {                // active note changed -> panes follo
    action span) is the headless overlap probe. */
 let rtInfo = "", rtT = null, rtBtn = null;
 function topRight(node) { return node.children ? topRight(node.children[node.dir === "row" ? node.children.length - 1 : 0]) : node; }
+function topLeft(node) { return node.children ? topLeft(node.children[0]) : node; }
 function placeRToggle() {
   // The button is CACHED, never re-looked-up: while the right sidebar is closed it
   // lives in the top-right pane's tabbar, so collapseGroup's g.pane.remove() takes
@@ -314,6 +315,9 @@ function placeRToggle() {
     if (n.children) n.children.forEach((c, i) => markTop(c, top && (n.dir === "row" || i === 0)));
     else if (n.pane) n.pane.classList.toggle("mod-top", top);
   })(state.root, true);
+  const left = state ? topLeft(state.root).pane.querySelector(".tabbar") : null;
+  for (const el of document.querySelectorAll(".wlinset")) if (el !== left) el.classList.remove("wlinset");
+  if (left) left.classList.add("wlinset");
   const b = rtBtn || (rtBtn = $("rtoggle"));
   if (!b) return;
   const host = rightOpen ? $("rtabs") : (state ? topRight(state.root).pane.querySelector(".tabbar") : null);
