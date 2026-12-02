@@ -35,6 +35,7 @@ use opensidian_lib::index;
 mod migrate;
 use opensidian_lib::outline;
 mod pdf;
+mod pdfguard; // pdfjs-only: WebKit's built-in PDF viewer never displays in an app webview (one decision fn)
 mod plugins;
 mod plugin_store;
 mod plugin_pins; // #251: plugin code pinned by sha256 (main.js, manifest.json, styles.css) in ~/.opensidian.json, enforced at load
@@ -5205,6 +5206,9 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // #116: the microphone gate (audio-only, armed by the core recorder; audiorec.rs)
     audiorec::install(&w);
     xdnd::attach(&w);
+    // pdfjs-only: WebKitGTK's own PDF.js viewer never displays here (response MIME / .pdf / viewer scheme)
+    #[cfg(target_os = "linux")]
+    pdfguard::attach(&w);
     // #144 toggle 5: WebGL as the effective value says, before the page's first script runs
     // (the setting is read by getContext, not at load, so a later security_set applies live too)
     sec_webgl(&w, security::effective(&cfg_value()).sec.webgl);
@@ -8843,7 +8847,11 @@ fn i18n_init_js() -> String {
 /// admitted tauri://<any host>. The image scheme is a subresource (<img src>),
 /// never a navigation target, so it is not listed.
 fn nav_allowed(u: &tauri::Url) -> bool {
-    u.scheme() == "tauri" && u.host_str() == Some("localhost") && u.port().is_none()
+    u.scheme() == "tauri"
+        && u.host_str() == Some("localhost")
+        && u.port().is_none()
+        // pdfjs-only: a PDF is never a page or frame, not even on the app origin
+        && pdfguard::decide(pdfguard::Kind::Navigation, u.as_str(), None) == pdfguard::Verdict::Pass
 }
 
 fn main() {
@@ -9374,6 +9382,15 @@ mod tests {
         assert!(nav("tauri://localhost"));
         assert!(nav("tauri://localhost/index.html"));
         assert!(nav("tauri://localhost/#/note"));
+    }
+
+    /// pdfjs-only: a .pdf is never a page or frame, even on the app origin (WebKit's own viewer)
+    #[test]
+    fn pdfguard_nav_pdf_on_app_origin_refused() {
+        for u in ["tauri://localhost/a.pdf", "tauri://localhost/v/B.PDF?x#page=1", "tauri://localhost/x%2Epdf"] {
+            assert!(!nav(u), "{u}");
+        }
+        assert!(nav("tauri://localhost/pdf/viewer.html"));
     }
 
     #[test]
