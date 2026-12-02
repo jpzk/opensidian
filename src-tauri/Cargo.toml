@@ -24,9 +24,7 @@ devui = []
 tauri-build = { version = "2.1", features = [] }
 
 [dependencies]
-# `devtools`: inspector in release too (toggle via F12 / OPENSIDIAN_DEVTOOLS=1).
-# Debug builds already expose it; the feature is what WebView2 needs in --release.
-tauri = { version = "2.5", features = ["devtools"] }
+tauri = { version = "2.5", features = [] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: unknown keys and opaque entries in .obsidian/bookmarks.json
 # must round-trip in FILE order (goal bmcompat, criterion 4) — indexmap 2.x
