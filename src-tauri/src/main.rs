@@ -3166,9 +3166,10 @@ fn boot_show(app: &tauri::AppHandle, why: reveal::Why) {
     match why {
         reveal::Why::Ready => eprintln!("[reveal] pid={} shown: UI ready t_call_ms={} t_shown_ms={}", std::process::id(), t0, t1),
         reveal::Why::Timeout => eprintln!(
-            "[reveal] pid={} UI did not report ready in {:?}; showing anyway (fail open) t_call_ms={} t_shown_ms={}",
+            "[reveal] pid={} UI did not report ready (no boot progress for {:?}, or {:?} hidden); showing anyway (fail open) t_call_ms={} t_shown_ms={}",
             std::process::id(),
             reveal::FALLBACK,
+            reveal::CAP,
             t0,
             t1
         ),
@@ -3180,7 +3181,19 @@ fn boot_show(app: &tauri::AppHandle, why: reveal::Why) {
 /// path (switch_show / switch_ready); the picker's window was never hidden.
 #[tauri::command]
 fn boot_reveal(app: tauri::AppHandle) {
-    reveal::ready(&BOOT_GATE, |why| boot_show(&app, why));
+    if !reveal::ready(&BOOT_GATE, |why| boot_show(&app, why)) && BOOT_GATE.armed() {
+        // the fail-open timer already mapped it: say when the UI WAS in (a boot trace
+        // splits a stalled boot from a slow one)
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        eprintln!("[reveal] pid={} UI ready after the fail-open show t_ready_ms={}", std::process::id(), ms);
+    }
+}
+
+/// #281: one boot step is done (main.js boot IIFE + enterVault stages): the fail-open
+/// timer restarts its stall window (reveal::Gate::progress). Cheap; the UI never awaits it.
+#[tauri::command]
+fn boot_progress() {
+    BOOT_GATE.progress();
 }
 
 /// vault_rules + the lock probe + spawn: the ONE path that starts a window on
@@ -5210,6 +5223,40 @@ fn vfs_sync_answer(root: Option<&Path>, trusted: bool, post: bool, body: &[u8]) 
     }
 }
 
+/* #296: the sync frame. A page's CSP is fixed when it loads, so the page that was open when the
+   vault became trusted (the community-plugins switch) still has the restricted connect-src, and
+   a plugin enabled there (obsidian-git: fs.statSync at load) had its first *Sync call refused by
+   the CSP: the plugin failed with EIO "A network error occurred", then loader.js reloaded the page
+   into the trusted CSP and the plugin ran a SECOND time (its programs asked again; stock loads it
+   once, without an error). loader.js now loads this empty document in a hidden frame while the
+   vault is trusted and the page is not, and node-desktop.js takes the synchronous XHR from that
+   frame: the frame's own header decides the connection. Its CSP is the narrowest there is: nothing
+   at all may load or run in it, plus connect-src 'self' only while the vault is trusted (the same
+   condition as vfs_sync itself, which still refuses a restricted vault on its own). Served here,
+   not by page_csp: it is no page, so it must not move PAGE_EVAL / PAGE_REMOTE / PAGE_MEDIA. */
+const VFS_FRAME_PATH: &str = "/__os_vfs_frame";
+
+fn vfs_frame_csp(trusted: bool) -> &'static str {
+    if trusted {
+        "default-src 'none'; connect-src 'self'"
+    } else {
+        "default-src 'none'"
+    }
+}
+
+fn vfs_frame(h: &tauri::AppHandle) -> PageResponse {
+    use tauri::Manager;
+    let trusted = cur_vault(&h.state::<Vault>()).is_some_and(|r| plugins::is_trusted(&cfg_value(), &r));
+    tauri::http::Response::builder()
+        .status(200)
+        .header("Content-Type", "text/html; charset=utf-8")
+        .header("Content-Security-Policy", vfs_frame_csp(trusted))
+        .header("Cache-Control", "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(std::borrow::Cow::Borrowed(&b"<!doctype html><meta charset=\"utf-8\"><title></title>"[..]))
+        .expect("vfs frame response")
+}
+
 fn vfs_sync(h: &tauri::AppHandle, req: &tauri::http::Request<Vec<u8>>) -> PageResponse {
     use tauri::Manager;
     let root = cur_vault(&h.state::<Vault>());
@@ -5272,6 +5319,8 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     let w = b.on_web_resource_request(move |req, res| {
         if req.uri().path() == VFS_SYNC_PATH {
             *res = vfs_sync(&h, &req);
+        } else if req.uri().path() == VFS_FRAME_PATH {
+            *res = vfs_frame(&h);
         // (the config is read only for an engine path, not for every asset)
         } else if let Some(why) = security::engine_of(req.uri().path())
             .and_then(|_| security::engine_refusal(&security::effective(&cfg_value()), req.uri().path()))
@@ -5293,6 +5342,8 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // #116: a (re)load voids the old page's recorder token and any arm
     // (#136: and ends a recording the old page started: its recorder webview is closed)
     .on_page_load(|w, p| {
+        // #281: a page load (started / finished) is a boot step for the fail-open reveal timer
+        BOOT_GATE.progress();
         if p.event() == tauri::webview::PageLoadEvent::Started {
             audiorec::page_started(w.label());
             use tauri::Manager;
@@ -9333,7 +9384,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
-            create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_notice, home_dir, list_dirs, list_folders, create_dir, backlinks, search,
+            create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, list_dirs, list_folders, create_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, delete_note, filehist_opened, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
@@ -9357,6 +9408,14 @@ fn main() {
         .build(ctx)
         .expect("tauri build")
         .run(|_app, _ev| {
+            // #275: the launched app's Dock image = the gray-tile icon (tauri's cfg(dev) Ready
+            // hook has just set it to the bare window logo; see macos::dock_icon)
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Ready = &_ev {
+                if !macos::dock_icon(macos::DOCK_ICON_PNG) {
+                    eprintln!("[dock] gray-tile Dock icon not set");
+                }
+            }
             // macOS port: the app menu's Quit (Cmd+Q) is NSApp terminate:, which closes no window —
             // CloseRequested never fires, so without this the debounced tail of the typing is lost.
             // A USER exit (code None) asks the UI to flush exactly like a window close; quit_ready's
@@ -9638,6 +9697,22 @@ mod tests {
         assert_eq!(s, 200);
         assert!(v["err"].as_str().is_some_and(|e| e.starts_with("EPERM")), "{v}");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// #296: the sync frame's header lets nothing load or run in it; the only thing it adds is
+    /// connect-src 'self', and only while the vault is trusted (vfs_sync's own condition)
+    #[test]
+    fn vfs_frame_csp_is_empty_but_for_the_trusted_sync_connection() {
+        let dirs = |c: &str| c.split(';').map(str::trim).map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(dirs(vfs_frame_csp(false)), ["default-src 'none'"]);
+        assert_eq!(dirs(vfs_frame_csp(true)), ["default-src 'none'", "connect-src 'self'"]);
+        for t in [false, true] {
+            let c = vfs_frame_csp(t);
+            for d in ["script-src", "worker-src", "img-src", "media-src", "style-src", "frame-src", "unsafe", "blob:", "http"] {
+                assert!(!c.contains(d), "the sync frame CSP gained {d} (trusted={t}): {c}");
+            }
+        }
+        assert_ne!(VFS_FRAME_PATH, VFS_SYNC_PATH);
     }
 
     /// git-chmod: chmod rides the trusted sync route only, mode masked to 0o777
@@ -10905,6 +10980,24 @@ mod tests {
         let rs = &ui[ui.find(concat!("addEventListener(\"re", "size\", () => {")).expect("resize handler")..];
         let rs = &rs[..rs.find("\n});\n").expect("end")];
         assert!(rs.contains(concat!("placeRTo", "ggle();")), "resize does not re-measure #rtoggle after the hidden boot");
+    }
+
+    /// #281 progress-based fail open (reveal.rs): the UI reports each boot stage, the page load
+    /// counts as one, so the timer measures a STALL, not a wall-clock deadline
+    #[test]
+    fn boot_progress_wiring_feeds_the_fail_open_timer() {
+        let src = include_str!("main.rs");
+        let f = &src[src.find(concat!("fn boot_", "progress() {")).expect("no boot_progress command")..];
+        assert!(f[..f.find("\n}\n").expect("end")].contains("BOOT_GATE.progress();"), "boot_progress does not feed the gate");
+        assert!(src.contains(concat!("boot_reveal, boot_", "progress, ")), "boot_progress is not registered");
+        let pw = &src[src.find(concat!(".on_page_", "load(|w, p| {")).expect("on_page_load")..];
+        assert!(pw[..200].contains("BOOT_GATE.progress();"), "a page load is not a boot step");
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains(concat!("invoke(\"boot_", "progress\").catch(")), "the UI never reports progress (unawaited)");
+        let ev = &ui[ui.find("async function enterVault()").expect("enterVault")..];
+        let ev = &ev[..ev.find("\n}\n").expect("end")];
+        let r = ev.find(concat!("inv(\"boot_", "reveal\")")).expect("reveal");
+        assert!(ev[..r].matches("bootStep();").count() >= 4, "enterVault reports too few boot stages before the reveal");
     }
 
     /// #281: page_window adds the theme init script at creation, from the stored choice
