@@ -555,8 +555,10 @@ mod tests {
         assert_eq!(Settings::load(&v), Settings { interval_minutes: 3, keep_days: 2 });
         let before = fs::read_to_string(v.join(".obsidian/file-recovery.json")).unwrap();
         assert!(before.contains("stockOnly"));
-        for bad in [serde_json::json!({"keepDays": 0}), serde_json::json!({"intervalMinutes": -1}), serde_json::json!({"intervalMinutes": "5"}),
-                    serde_json::json!({"keepDays": 1.5}), serde_json::json!({"other": 1})] {
+        // (keepDays 0 = the blank History length and fractions are stock values now: FR-STORE-08 / FR-ENTRY-13, see
+        // settings::tests::file_recovery_values_follow_the_settings_field)
+        for bad in [serde_json::json!({"keepDays": -1}), serde_json::json!({"intervalMinutes": -1}), serde_json::json!({"intervalMinutes": "5"}),
+                    serde_json::json!({"keepDays": "7"}), serde_json::json!({"intervalMinutes": 1e9}), serde_json::json!({"other": 1})] {
             assert!(crate::settings::vcfg_in(&v, &req(bad.clone())).is_err(), "accepted {bad}");
         }
         assert_eq!(fs::read_to_string(v.join(".obsidian/file-recovery.json")).unwrap(), before);

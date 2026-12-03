@@ -432,9 +432,11 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         ("canvas", "snapToGrid") | ("canvas", "snapToObjects") => v.is_boolean(),
         // #116: the Audio recorder on/off switch sits next to Canvas's, same shape
         ("core-plugins", "canvas") | ("core-plugins", "audio-recorder") | ("core-plugins", "daily-notes") | ("core-plugins", "file-recovery") => v.is_boolean(),
-        // File recovery (RECON A2): whole minutes / days, as stock writes them (numbers, not strings)
-        ("file-recovery", "intervalMinutes") => v.as_u64().is_some_and(|n| n <= crate::filehist::MAX_INTERVAL_MINUTES),
-        ("file-recovery", "keepDays") => v.as_u64().is_some_and(|n| (1..=crate::filehist::MAX_KEEP_DAYS).contains(&n)),
+        // File recovery (RECON A2; gates FR-ENTRY-13, FR-STORE-08): numbers as the settings field parses them, never
+        // strings: "1e2" = 100, a fraction ("0.25") as typed, and keepDays 0 = the BLANK History length stock writes
+        // (read back as the 7 d default, filehist::Settings::from_json); negative / non-finite / over the cap = refused
+        ("file-recovery", "intervalMinutes") => v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=crate::filehist::MAX_INTERVAL_MINUTES as f64).contains(&n)),
+        ("file-recovery", "keepDays") => v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=crate::filehist::MAX_KEEP_DAYS as f64).contains(&n)),
         // issue #115: daily-notes.json. folder / template are vault-relative paths: no "..", no NUL, not absolute,
         // no hidden component (the note writer refuses those as well: main.rs safe_rel). The format is a moment
         // pattern; it may hold "/" (nested folders) and the note name it yields is checked again on create.
@@ -816,5 +818,32 @@ mod tests {
         assert!(vcfg_key_ok("canvas", "newFileLocation", &s("elsewhere")).is_err());
         assert!(vcfg_key_ok("canvas", "newFileFolderPath", &s("Projects/Deep")).is_ok());
         assert!(vcfg_key_ok("canvas", "newFileFolderPath", &s("../x")).is_err());
+    }
+
+    /// FR-ENTRY-13 / FR-ENTRY-20 / FR-STORE-08: what the File recovery settings field may store, and that a write
+    /// merges into the file (unknown keys and untouched raw values kept, 2-space JSON, no trailing newline)
+    #[test]
+    fn file_recovery_values_follow_the_settings_field() {
+        let j = |v: serde_json::Value| v;
+        for ok in [j(serde_json::json!(0)), j(serde_json::json!(100)), j(serde_json::json!(0.25)), j(serde_json::json!(1.5))] {
+            assert!(vcfg_key_ok("file-recovery", "intervalMinutes", &ok).is_ok(), "interval {ok}");
+            assert!(vcfg_key_ok("file-recovery", "keepDays", &ok).is_ok(), "keep {ok}");
+        }
+        for bad in [j(serde_json::json!(-1)), j(serde_json::json!(-0.5)), j(serde_json::json!("5")), j(serde_json::json!(null)), j(serde_json::json!(1e12))] {
+            assert!(vcfg_key_ok("file-recovery", "intervalMinutes", &bad).is_err(), "interval {bad}");
+            assert!(vcfg_key_ok("file-recovery", "keepDays", &bad).is_err(), "keep {bad}");
+        }
+        let root = std::env::temp_dir().join(format!("opensidian-vcfg-fr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        let req = |p: serde_json::Value| VaultCfg { file: "file-recovery".into(), patch: Some(p) };
+        vcfg_in(&root, &req(serde_json::json!({"intervalMinutes": 12, "keepDays": 7}))).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(FILE_RECOVERY_REL)).unwrap(), "{\n  \"intervalMinutes\": 12,\n  \"keepDays\": 7\n}");
+        vcfg_in(&root, &req(serde_json::json!({"keepDays": 0}))).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(FILE_RECOVERY_REL)).unwrap(), "{\n  \"intervalMinutes\": 12,\n  \"keepDays\": 0\n}");
+        std::fs::write(root.join(FILE_RECOVERY_REL), r#"{"intervalMinutes":"abc","keepDays":-3,"foo":1}"#).unwrap();
+        let v = vcfg_in(&root, &req(serde_json::json!({"intervalMinutes": 6}))).unwrap();
+        assert_eq!(v, serde_json::json!({"intervalMinutes": 6, "keepDays": -3, "foo": 1}));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -14,7 +14,7 @@
      notice "Successfully restored version from <relative time>", A15/A10).
    Loaded BEFORE main.js: main.js globals (inv, say, updateTitle, fg, curOf, state, errStr) are read at call time only.
    Census: [frc:on=|loaded=|int=|keep=] always; while the modal is open [modal:fr] [fr:q=|file=|n=|sel=|diff=|text=]
-   [frpick=<i>:x,y,<path>] [frrow=<i>:x,y,<date>,<size>] [frbtn=<copy|restore|diff|close>:x,y] [frdl:<ops>]
+   [frpick=<i>:x,y,<path>] [frrow=<i>:x,y,<date>,<size>] [frbtn=<copy|restore|diff|close>:x,y] [frdl:<ops>] [frdw:<removed>/<added>] [frcls:...]
    [frconf:yes x,y|no x,y] while the Clear confirmation is up. */
 var FR = null;
 {
@@ -49,13 +49,18 @@ var FR = null;
   /* the settings pane's reader / writer: get(k) = the stored value or its default; set(patch) = merge + write, in order */
   const cfg = Object.freeze({
     get: k => (own(file, k) && typeof file[k] === "number" ? file[k] : DEF[k]),
+    /* the field text (FR-ENTRY-19/20): absent key = the default; a hand-edited number is shown raw ("-3"); a value that
+       is not a number (the string "abc") shows blank */
+    shown: k => (!own(file, k) ? String(DEF[k]) : typeof file[k] === "number" ? String(file[k]) : ""),
     raw: () => Object.assign({}, file),
     set(patch) {
       const p = {};
       for (const k of Object.keys(patch || {})) if (own(DEF, k)) p[k] = patch[k];
       if (!Object.keys(p).length) return wq;
-      /* stock A2/FR3: a change writes BOTH keys ({"intervalMinutes":1,"keepDays":7} after only the interval changed) */
-      for (const k of Object.keys(DEF)) if (!own(p, k)) p[k] = cfg.get(k);
+      /* stock A2/FR3: a change writes BOTH keys ({"intervalMinutes":1,"keepDays":7} after only the interval changed);
+         FR-ENTRY-20: a key the file already holds is left as it is (even a raw "abc" / -3: the backend merges) */
+      for (const k of Object.keys(DEF)) if (!own(p, k) && !own(file, k)) p[k] = DEF[k];
+      { const o = {}; for (const k of Object.keys(DEF)) if (own(p, k)) o[k] = p[k]; for (const k of Object.keys(o)) delete p[k]; Object.assign(p, o); }   // FR-ENTRY-12 key order: intervalMinutes, keepDays
       cfgGen++;
       Object.assign(file, p); ut();
       wq = wq.then(() => vinv("file-recovery", p)).then(v => {
@@ -106,6 +111,14 @@ var FR = null;
     if (d < 548) return "a year ago";
     return r(d / 365) + " years ago";
   }
+  /* settings field text -> number (FR-ENTRY-13): JS number syntax ("1e2" = 100, "0.25"), >= min and <= max; null = blank
+     (committed as 0, FR-STORE-08); undefined = rejected (silently: nothing is written, no notice) */
+  function parseField(text, min, max) {
+    const v = String(text == null ? "" : text).trim();
+    if (v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= min && n <= max ? n : undefined;
+  }
   const label = p => String(p).replace(/\.md$/i, "");
   function fuzzy(q, s) {   // subsequence match, case-insensitive; score = earlier + tighter is better; -1 = no match
     q = q.toLowerCase(); s = s.toLowerCase();
@@ -120,7 +133,9 @@ var FR = null;
   const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
   function build() {
     const root = el("div", "modal-container fr-container"); root.id = "frbox";
-    const m = el("div", "modal mod-file-recovery"); m.id = "frcard";
+    /* FR-ENTRY-33: the class names themes / CSS snippets target (modal, rows, textarea, diff) are stock's; ours styles
+       through #frcard + the same names (ui/style.css) */
+    const m = el("div", "modal mod-sync-history mod-sidebar-layout"); m.id = "frcard";
     const left = el("div", "fr-left"), right = el("div", "fr-right");
     const sw = el("div", "fr-search search-input-container");
     const input = el("input", "fr-input"); input.type = "search"; input.placeholder = "Choose a file..."; input.spellcheck = false; input.autocomplete = "off";
@@ -148,10 +163,12 @@ var FR = null;
     root.addEventListener("mousedown", e => { if (e.target === root) close(); });
     root.addEventListener("keydown", e => {
       e.stopPropagation();   // the modal owns the keyboard (the workspace keymap and Settings' own keys stay out)
-      if (e.key === "Escape") { e.preventDefault(); if (mo && mo.conf) closeConf(); else if (mo && !mo.pick.hidden && mo.file) { mo.pick.hidden = true; ut(); } else close(); return; }
+      /* FR-ENTRY-22: Escape closes an open suggestion list first (modal and query stay), then the modal */
+      if (e.key === "Escape") { e.preventDefault(); if (mo && mo.conf) closeConf(); else if (mo && !mo.pick.hidden) { mo.pick.hidden = true; ut(); } else close(); return; }
+      if (e.key === "Tab") { tabCycle(e); return; }
       if (e.target === input && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) pickKey(e);
     });
-    input.addEventListener("input", () => { paintPick(); });
+    input.addEventListener("input", () => { pickIx = 0; paintPick(); });
     input.addEventListener("focus", () => { paintPick(); });
     diffT.onclick = () => setDiff(!mo.diff);
     diffT.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); setDiff(!mo.diff); } };
@@ -160,12 +177,27 @@ var FR = null;
     rest.onclick = () => doRestore();
     x.onclick = () => close();
   }
+  /* FR-ENTRY-28: Tab cycles toggle -> Copy -> Restore -> preview textarea -> search input -> toggle; the rows (focused
+     on open, tabIndex -1) are never re-entered; Shift+Tab walks back */
+  function tabCycle(e) {
+    e.preventDefault();
+    if (!mo) return;
+    const ta = mo.body.querySelector("textarea");
+    const stops = (mo.head.hidden ? [] : [mo.diffT, mo.copy, mo.rest]).filter(b => !b.disabled).concat(ta ? [ta] : [], [mo.input]);
+    const i = stops.indexOf(document.activeElement);
+    const n = i < 0 ? (e.shiftKey ? stops.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + stops.length) % stops.length;
+    stops[n].focus();
+    ut();
+  }
+  /* FR-ENTRY-21: natural, locale order ("a9" before "a10", "ÄBC" among the a's), matching accent- and case-insensitive */
+  const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const fold = s => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  /* the picker rows for a query: matching paths, best fuzzy score first, then natural locale order of the name */
+  const pickHits = (files, query) => { const q = fold(String(query || "").trim()); return files.map(p => [p, fuzzy(q, fold(label(p)))]).filter(h => h[1] >= 0).sort((a, b) => a[1] - b[1] || coll.compare(label(a[0]), label(b[0]))).map(h => h[0]); };
   let pickIx = 0;
   function paintPick() {
     if (!mo) return;
-    const q = mo.input.value.trim();
-    const hits = mo.files.map(p => [p, fuzzy(q, label(p))]).filter(h => h[1] >= 0).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
-    mo.picks = hits.map(h => h[0]);
+    mo.picks = pickHits(mo.files, mo.input.value);
     mo.pick.innerHTML = "";
     pickIx = Math.min(pickIx, Math.max(0, mo.picks.length - 1));
     mo.picks.forEach((p, i) => {
@@ -186,7 +218,7 @@ var FR = null;
     else if (e.key === "Enter") { if (mo.picks[pickIx]) choose(mo.picks[pickIx]); return; }
     paintPick();
   }
-  async function choose(p) {
+  async function choose(p, keepFocus) {
     if (!mo) return;
     mo.file = p; mo.input.value = label(p); mo.pick.hidden = true; mo.input.blur();
     let vers = [];
@@ -196,19 +228,21 @@ var FR = null;
     mo.title.textContent = label(p).split("/").pop();
     mo.list.innerHTML = "";
     mo.vers.forEach((v, i) => {
-      const r = el("div", "fr-row");
+      const r = el("div", "modal-sidebar-list-item file-recovery-list-item-header tappable");   // FR-ENTRY-33
       r.append(el("div", "fr-date", fmtDate(v.ts_ms)), el("div", "fr-size", fmtSize(v.size)));
       r.dataset.seq = String(v.seq);
+      r.tabIndex = -1;   // FR-ENTRY-28: focusable (the active row has focus on open), not a Tab stop
       r.onclick = () => select(i);
       mo.list.appendChild(r);
     });
     mo.sel = -1;
-    if (mo.vers.length) await select(0); else paintRight();
+    if (mo.vers.length) { await select(0); if (!keepFocus && mo && mo.file === p && mo.list.firstChild) mo.list.firstChild.focus(); }
+    else paintRight();
   }
   async function select(i) {
     if (!mo || !mo.vers[i]) return;
     mo.sel = i;
-    [...mo.list.children].forEach((r, j) => r.classList.toggle("is-selected", j === i));
+    [...mo.list.children].forEach((r, j) => r.classList.toggle("is-active", j === i));
     const seq = mo.vers[i].seq;
     let t = "";
     try { t = await inv("filehist_read", { seq }); } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
@@ -239,18 +273,72 @@ var FR = null;
     mo.body.innerHTML = "";
     if (!has) { ut(); return; }
     if (mo.diff) {
-      const pre = el("div", "fr-diffview");
-      for (const l of mo.dl || []) {
-        const d = el("div", "fr-dl fr-dl-" + l.op, l.text === "" ? "​" : l.text);
+      /* FR-ENTRY-24/33: div.file-recovery-diff > div.diff-view > div.diff-line (mod-left = removed, mod-right = added);
+         a removed line paired with an added one marks the changed WORDS (span.diff-word) */
+      const wrap = el("div", "file-recovery-diff"), pre = el("div", "diff-view");
+      const dl = mo.dl || [], marks = pairWords(dl);
+      mo.dw = null;
+      dl.forEach((l, i) => {
+        const d = el("div", "diff-line" + (l.op === "del" ? " mod-left" : l.op === "ins" ? " mod-right" : ""));
         d.dataset.op = l.op;
+        const mk = marks.get(i);
+        if (mk) for (const [t, ch] of mk) d.appendChild(ch ? el("span", "diff-word", t) : document.createTextNode(t));
+        else d.textContent = l.text === "" ? "​" : l.text;
         pre.appendChild(d);
-      }
-      mo.body.appendChild(pre);
+      });
+      { const ks = [...marks.keys()].sort((x, y) => x - y), i = ks.find(k => dl[k].op === "del"), j = ks.find(k => k > i && dl[k].op === "ins");   // [frdw:] = the first pair
+        if (i != null && j != null) mo.dw = changed(marks.get(i)) + "/" + changed(marks.get(j)); }
+      wrap.appendChild(pre);
+      mo.body.appendChild(wrap);
     } else {
-      const ta = el("textarea", "fr-text"); ta.spellcheck = false; ta.value = mo.text;   // A13: editable, never saved
+      const ta = el("textarea", "file-recovery-text"); ta.spellcheck = false; ta.value = mo.text;   // A13: editable, never saved
+      /* FR-ENTRY-28: Escape in the preview closes the modal (focus back where it was before) */
       mo.body.appendChild(ta);
     }
     ut();
+  }
+  const changed = mk => mk.filter(x => x[1]).map(x => x[0].trim()).filter(Boolean).join(" ");
+  /* word level (FR-ENTRY-24): each run of removed lines followed by a run of added lines is paired line by line; a pair
+     is split into words / spaces / punctuation and the tokens outside their longest common subsequence are marked.
+     Common prefix / suffix are trimmed first; a pair still too large for the LCS table (FR-TYPES-10: a 200 KB line)
+     is marked whole. -> Map(line index -> [[text, changed]]) */
+  const WORD = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+  function pairWords(dl) {
+    const out = new Map();
+    for (let i = 0; i < dl.length;) {
+      if (dl[i].op !== "del") { i++; continue; }
+      let a = i; while (a < dl.length && dl[a].op === "del") a++;
+      let b = a; while (b < dl.length && dl[b].op === "ins") b++;
+      for (let k = 0; k < Math.min(a - i, b - a); k++) {
+        const [l, r] = wordMarks(String(dl[i + k].text), String(dl[a + k].text));
+        out.set(i + k, l); out.set(a + k, r);
+      }
+      i = b > a ? b : a;
+    }
+    return out;
+  }
+  function wordMarks(x, y) {
+    const A = x.match(WORD) || [], B = y.match(WORD) || [];
+    let p = 0; while (p < A.length && p < B.length && A[p] === B[p]) p++;
+    let s = 0; while (s < A.length - p && s < B.length - p && A[A.length - 1 - s] === B[B.length - 1 - s]) s++;
+    const a = A.slice(p, A.length - s), b = B.slice(p, B.length - s);
+    const ka = new Array(a.length).fill(true), kb = new Array(b.length).fill(true);
+    const whole = a.length * b.length > 250000;   // too large for the LCS table (FR-TYPES-10): the middle is one changed run
+    if (!whole) {
+      const n = a.length, m = b.length, T = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+      for (let u = n - 1; u >= 0; u--) for (let v = m - 1; v >= 0; v--) T[u][v] = a[u] === b[v] ? T[u + 1][v + 1] + 1 : Math.max(T[u + 1][v], T[u][v + 1]);
+      for (let u = 0, v = 0; u < n && v < m;) {
+        if (a[u] === b[v]) { ka[u] = kb[v] = false; u++; v++; } else if (T[u + 1][v] >= T[u][v + 1]) u++; else v++;
+      }
+    }
+    const side = (all, mid, k) => {
+      const r = []; const push = (t, c) => { const q = r[r.length - 1]; if (q && q[1] === c) q[0] += t; else r.push([t, c]); };
+      all.slice(0, p).forEach(t => push(t, false));
+      if (whole) { if (mid.length) push(mid.join(""), true); } else mid.forEach((t, j) => push(t, k[j] && !/^\s+$/.test(t)));
+      all.slice(all.length - s).forEach(t => push(t, false));
+      return r;
+    };
+    return [side(A, a, ka), side(B, b, kb)];
   }
   async function doCopy() {
     if (!mo || mo.sel < 0) return;
@@ -266,7 +354,7 @@ var FR = null;
       if (typeof refreshTree === "function") refreshTree().catch(() => {});   // A10: a deleted file comes back in the tree
       const p = mo.file;
       await refreshFiles();
-      if (mo && mo.file === p) await choose(p);   // A15: the restore added a snapshot, listed on top
+      if (mo && mo.file === p) await choose(p, true);   // A15: the restore added a snapshot, listed on top
     } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
   }
   async function refreshFiles() {
@@ -277,7 +365,8 @@ var FR = null;
   /* open(path): the palette passes the active note ("Note" -> "Note.md"); Settings' View passes nothing (A3: empty picker) */
   async function open(path) {
     if (!on()) return false;
-    if (!mo) build();
+    if (!mo) { const prev = document.activeElement; build(); mo.prev = prev; }
+    pickIx = 0;
     mo.root.hidden = false;
     mo.file = null; mo.vers = []; mo.sel = -1; mo.text = ""; mo.dl = null; mo.input.value = ""; mo.list.innerHTML = ""; mo.title.textContent = "";
     paintRight();
@@ -291,7 +380,10 @@ var FR = null;
   function close() {
     if (!mo) return;
     closeConf();
+    const prev = mo.prev;
     mo.root.remove(); mo = null;
+    /* FR-ENTRY-28: focus goes back where it was when the modal opened (the editor), if that element is still there */
+    if (prev && prev.isConnected && typeof prev.focus === "function" && prev !== document.body && prev.getClientRects().length) try { prev.focus(); } catch (_) {}
     ut();
   }
   /* A19/A20 "Clear history > Clear": confirmation modal "Clear history" (p.mod-warning, Clear/Cancel), then notice "Local history cleared." (stock OBSERVED, RECON A20) */
@@ -315,7 +407,7 @@ var FR = null;
       yes.onclick = () => done(true); no.onclick = () => done(false);
       root.addEventListener("mousedown", e => { if (e.target === root) done(false); });
       root.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); done(false); } });
-      no.focus(); ut();
+      yes.focus(); ut();   // FR-ENTRY-16/17: stock focuses the Clear button (Enter confirms)
     });
   }
   async function clearAll() {
@@ -350,10 +442,15 @@ var FR = null;
     if (mo.file) t += " [frbtn=copy:" + ctr(mo.copy) + "] [frbtn=restore:" + ctr(mo.rest) + "] [frbtn=diff:" + ctr(mo.diffT) + "]";
     t += " [frbtn=close:" + ctr(mo.x) + "]";
     if (mo.diff && mo.dl) t += " [frdl:" + mo.dl.map(l => l.op === "del" ? "-" : l.op === "ins" ? "+" : "=").join("") + "]";
+    if (mo.diff && mo.dw != null) t += " [frdw:" + String(mo.dw).replace(/[[\]|\n]/g, "").slice(0, 120) + "]";   // FR-ENTRY-24: the first pair's changed words, removed/added
+    /* FR-ENTRY-33: [frcls:<modal className>|<row 0 className>|<ta|nota>|<1 = a div.file-recovery-diff > div.diff-view > div.diff-line>] */
+    { const r0 = mo.list.firstElementChild;
+      t += " [frcls:" + mo.m.className + "|" + (r0 ? r0.className : "") + "|" + (mo.body.querySelector("textarea.file-recovery-text") ? "ta" : "nota") + "|" +
+        (mo.body.querySelector("div.file-recovery-diff > div.diff-view > div.diff-line") ? 1 : 0) + "]"; }
     return t;
   }
   if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());
 
   if (ip && ip.plugins) { ip.plugins["file-recovery"] = plugin; sync(); }
-  FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, isOpen: () => !!mo, fmtDate, fmtSize, fromNow };
+  FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, isOpen: () => !!mo, fmtDate, fmtSize, fromNow, parseField, pairWords, wordMarks, pickHits };
 }

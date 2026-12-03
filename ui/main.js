@@ -2529,7 +2529,53 @@ $("bmebox").addEventListener("keydown", e => {
   setTimeout(updateTitle, 0);                       // a <select> changed by arrow keys publishes its new value
 });
 $("bmebox").addEventListener("mousedown", e => { if (e.target === $("bmebox")) e.preventDefault(); });   // click-off is not Save
+/* goal fh098 FR-ENTRY-04: right-click on a row of a multi-row explorer selection (shift-click range, treeRange) opens the
+   SELECTION's menu, as stock: "New folder with selection (N items)" / "Move N items to..." / "Bookmark..." / "Delete",
+   and no per-file row (no "Open version history": history is per file). Rows this build cannot back for a set of
+   files stay visible but disabled with the reason (the tab menu's pattern); Bookmark adds every selected file that is
+   not bookmarked yet. [mt:multi:<N>] names the menu. Returns false when the clicked row is not in a multi selection. */
+function treeMultiMenu(e, path) {
+  if (!(treeSel.length > 1 && treeSel.includes(path))) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  const sel = treeSel.slice(), n = sel.length;
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  const { item, sep } = bmMenuItems(m);
+  item("New folder with selection (" + n + " items)", null, "Not available for a selection yet: move the files one by one");
+  sep();
+  item("Move " + n + " items to...", null, "Not available for a selection yet: use each file's Move");
+  item("Bookmark...", async () => {
+    for (const p of sel) {
+      const nm = /\.md$/i.test(p) ? wsPathIn(p) : null;
+      if (nm != null && notesCache.includes(nm)) { if (!bmCache.includes(nm)) await toggleBm(nm); }
+      else if (!bmHasPath(p)) await toggleBmPath(p);
+    }
+  });
+  sep();
+  item("Delete", null, "One file at a time: use the file's own Delete");
+  m.dataset.mt = "multi:" + n;
+  placeMenu(m, e.clientX, e.clientY);
+  return true;
+}
+/* goal fh098 FR-ENTRY-05: the explorer menu of a non-note, non-canvas file (image, PDF, audio, ...). Stock lists
+   "Open version history" there too (the modal then offers no snapshot: only Markdown is snapshotted). */
+function otherFileMenu(e, p) {
+  if (treeMultiMenu(e, p)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  const { item, sep } = bmMenuItems(m);
+  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));
+  if (frOn()) { sep(); item(I18N.m("Open version history"), () => FR.open(p)); }
+  m.dataset.mt = "file:" + p.replace(/[|\]]/g, "");
+  placeMenu(m, e.clientX, e.clientY);
+}
 function noteMenu(e, nm) {                 // right-click a tree note row
+  if (treeMultiMenu(e, wsPathOut(nm))) return;   // FR-ENTRY-04: a multi selection has its own menu
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
@@ -7485,6 +7531,7 @@ function fileRow(p, depth) {
   row.querySelector(".ttag").textContent = d > 0 ? base.slice(d + 1).toUpperCase() : "";
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
+  row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (Bookmark, Open version history)
   row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view
   const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
@@ -9583,6 +9630,7 @@ async function cmdNewCanvas(folder) {
   return null;
 }
 function canvasFileMenu(e, p) {             // right-click a .canvas row in the explorer (CVR-A-083: the file menu, six groups)
+  if (treeMultiMenu(e, p)) return;          // FR-ENTRY-04: a multi selection has its own menu
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
@@ -11498,7 +11546,12 @@ function hkConflicts() {                    // chord -> [cmd ids] with 2+ owners
 function hkRebuild() {                      // last-defined wins on conflicts (Obsidian behaviour)
   keymap = {};
   for (const c of CMDS) for (const ch of hkChords(c)) keymap[ch] = c;
+  /* FR-ENTRY-10: chordOf drops Alt on a function key (the Xvfb Mod1 latch below), so a hotkeys.json chord WITH Alt on
+     an F-key ({"modifiers":["Alt","Mod","Shift"],"key":"F7"}) is also reachable under its Alt-less lookup key; an
+     explicit Alt-less binding of the same key wins */
+  for (const c of CMDS) for (const ch of hkChords(c)) { const k = hkFkeyNoAlt(ch); if (k !== ch && !keymap[k]) keymap[k] = c; }
 }
+function hkFkeyNoAlt(ch) { const { mods, k } = chordSplit(ch); return /^f\d+$/.test(k) && mods.includes("alt") ? mods.filter(x => x !== "alt").map(x => x + "+").join("") + k : ch; }
 hkRebuild();
 // Obsidian shape <-> chord strings. e.key names round-trip through KEYNAMES.
 const KEYNAMES = { arrowleft: "ArrowLeft", arrowright: "ArrowRight", arrowup: "ArrowUp", arrowdown: "ArrowDown",
