@@ -230,10 +230,22 @@
       if (!mjNow()) want();
       const gen = mjNow() ? 1 : 0, out = [], sel = st.selection.ranges;
       const touched = (a, b) => sel.some(r => r.from <= b && r.to >= a);
-      for (const b of blocks) if (!touched(b.from, b.to) && b.tex.length <= MAX)
-        out.push(Decoration.replace({ widget: new MW(b.tex, true, gen), block: true }).range(b.from, b.to));
-      for (const m of inl) if (!touched(m.from, m.to) && m.tex.length <= MAX)
-        out.push(Decoration.replace({ widget: new MW(m.tex, false, gen, m.display) }).range(m.from, m.to));
+      const activeMark = Decoration.mark({ class: "cm-math-active" });
+      const activeBlockMark = Decoration.mark({ class: "cm-math-active cm-math-active-block" });
+      for (const b of blocks) {
+        if (b.tex.length > MAX) continue;
+        if (!touched(b.from, b.to))
+          out.push(Decoration.replace({ widget: new MW(b.tex, true, gen), block: true }).range(b.from, b.to));
+        else if (b.from < b.to)
+          out.push(activeBlockMark.range(b.from, b.to));
+      }
+      for (const m of inl) {
+        if (m.tex.length > MAX) continue;
+        if (!touched(m.from, m.to))
+          out.push(Decoration.replace({ widget: new MW(m.tex, false, gen, m.display) }).range(m.from, m.to));
+        else if (m.from < m.to)
+          out.push(activeMark.range(m.from, m.to));
+      }
       return out.length ? Decoration.set(out, true) : Decoration.none;
     };
     return CMs.StateField.define({
