@@ -694,29 +694,47 @@ impl Store {
         let e = self.entry(seq).cloned().ok_or_else(|| HistoryError::NotFound(format!("seq {seq}")))?;
         let sha = e.sha.clone().ok_or_else(|| HistoryError::NotFound(format!("seq {seq} has no bytes")))?;
         let data = self.cas.get(&sha)?;
-        validate_path(&e.path)?;
+        // DEVIATION (FR-CONC-13 / FR-TYPES-17, stock writes the OLD path and
+        // leaves a duplicate): the version goes to the name the file has NOW
+        let target = self.current_path(&e.path, seq);
+        validate_path(&target)?;
         // the current file must be captured first: a skipped file (too large,
         // symlink, symlinked parent, …) would be destroyed with no copy, so
-        // restore stops instead (CodeRabbit #238: history 566)
-        if let Outcome::Skipped(s) = self.snapshot_before_overwrite(&e.path, now_ms)? {
+        // restore stops instead (CodeRabbit #238: history 566). Deduped
+        // against the newest CONTENT row, not the head: bytes that only a
+        // rename record holds (a file renamed into the path, FR-CONC-14) are
+        // not listed anywhere and would be lost.
+        if let Outcome::Skipped(s) = self.capture_row(&target, Reason::PreWrite, now_ms)? {
             return Err(HistoryError::Inconsistent(format!(
-                "{}: current file not captured ({s:?}); restore refused so it is not lost",
-                e.path
+                "{target}: current file not captured ({s:?}); restore refused so it is not lost"
             )));
         }
         // anchored write (no symlinked parent, CodeRabbit #238: history 567)
         // through a create_new temp file (never reuses or follows an existing
         // entry, history 571), then rename over the target
-        let name = e.path.rsplit('/').next().unwrap_or_default();
+        let name = target.rsplit('/').next().unwrap_or_default();
         let tmp = format!(".{name}.osy-restore-{}-{seq}-{now_ms}.tmp", std::process::id());
-        vfs::write_atomic(&self.vault, &e.path, &data, &tmp).map_err(|err| {
+        vfs::write_atomic(&self.vault, &target, &data, &tmp).map_err(|err| {
             if err.kind() == io::ErrorKind::InvalidInput {
-                HistoryError::InvalidPath(format!("{}: {err}", e.path))
+                HistoryError::InvalidPath(format!("{target}: {err}"))
             } else {
                 HistoryError::Io(err)
             }
         })?;
-        self.append(Reason::Restore, &e.path, Some(sha), data.len() as u64, None, now_ms)
+        self.append(Reason::Restore, &target, Some(sha), data.len() as u64, None, now_ms)
+    }
+
+    /// Where the file `path` had at record `seq` lives now: every later
+    /// rename record moving it is followed (a delete does not end the chain:
+    /// the file is recreated under its last name).
+    pub fn current_path(&self, path: &str, seq: u64) -> String {
+        let mut cur = path.to_string();
+        for e in self.entries.iter().filter(|e| e.seq > seq) {
+            if e.reason == Reason::Rename && e.from.as_deref() == Some(cur.as_str()) {
+                cur = e.path.clone();
+            }
+        }
+        cur
     }
 
     /// Call right AFTER the app (or a watcher rename event carrying both

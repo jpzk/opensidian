@@ -409,6 +409,29 @@ pub fn visible_versions(s: &Store, path: &str) -> Vec<Entry> {
     s.versions(path).into_iter().filter(visible).collect()
 }
 
+/// What the modal lists for `path`: its own visible versions plus, DEVIATION
+/// (FR-TYPES-17), those of a name differing only in letter case that was
+/// renamed INTO `path` (Case.md -> case.md is the same note to the user;
+/// Restore of such a row targets `path`, see Store::restore). Any other
+/// rename keeps its rows under the old path (stock A11). Newest first.
+pub fn listed_versions(s: &Store, path: &str) -> Vec<Entry> {
+    let low = path.to_lowercase();
+    let mut alias: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for e in s.entries() {
+        if let Some(f) = e.from.as_deref() {
+            if e.reason == Reason::Rename && f != path && f.to_lowercase() == low && s.current_path(f, e.seq.saturating_sub(1)) == path {
+                alias.insert(f.to_string());
+            }
+        }
+    }
+    let mut v = visible_versions(s, path);
+    for a in &alias {
+        v.extend(visible_versions(s, a));
+    }
+    v.sort_by(|a, b| b.seq.cmp(&a.seq));
+    v
+}
+
 /// Every path with at least one visible version, sorted (the modal's file
 /// picker, stock G6 / A9: a deleted file's snapshots stay listed).
 pub fn visible_files(s: &Store) -> Vec<String> {
@@ -1073,6 +1096,67 @@ mod tests {
         h.external("E7.md", T0 + 2_000).unwrap();
         assert_eq!(h.tick(T0 + MIN), 0);
         assert_eq!(rows(&h, "E7.md"), vec!["v1"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn restore_follows_a_rename_made_after_the_version_fr_conc_13() {
+        let d = tmp("restren");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7 });
+        put(&d, "Sren.md", "# S");
+        h.opened("Sren.md", T0).unwrap();
+        put(&d, "Sren.md", "# S s1");
+        h.own_save("Sren.md", T0 + 2_000).unwrap();
+        mv(&d, &mut h, "Sren.md", "Sren2.md", T0 + 4_000);
+        let base = visible_versions(&h.store, "Sren.md")[0].seq;
+        let e = h.restore(base, T0 + 6_000).unwrap();
+        assert_eq!(e.path, "Sren2.md");
+        assert!(!d.join("vault/Sren.md").exists(), "no duplicate at the old path");
+        assert_eq!(fs::read_to_string(d.join("vault/Sren2.md")).unwrap(), "# S");
+        // the pre-restore text (pending, carried by the rename) has a row
+        assert_eq!(rows(&h, "Sren2.md"), vec!["# S", "# S s1"]);
+        assert_eq!(h.tick(T0 + 5 * MIN), 0, "the pending capture was consumed by the restore");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn restore_over_a_file_renamed_into_the_path_keeps_its_text_fr_conc_14() {
+        let d = tmp("restover");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7 });
+        put(&d, "Aover.md", "# A aaa");
+        put(&d, "Bqmove.md", "# B other bbbbbbbb");
+        h.opened("Aover.md", T0).unwrap();
+        fs::remove_file(d.join("vault/Aover.md")).unwrap();
+        h.external("Aover.md", T0 + 1_000).unwrap();
+        mv(&d, &mut h, "Bqmove.md", "Aover.md", T0 + 2_000);
+        let base = visible_versions(&h.store, "Aover.md")[0].seq;
+        let e = h.restore(base, T0 + 3_000).unwrap();
+        assert_eq!(e.path, "Aover.md");
+        assert_eq!(fs::read_to_string(d.join("vault/Aover.md")).unwrap(), "# A aaa");
+        assert_eq!(rows(&h, "Aover.md"), vec!["# A aaa", "# B other bbbbbbbb", "# A aaa"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn case_only_rename_lists_the_old_rows_and_restores_into_the_current_name_fr_types_17() {
+        let d = tmp("caseren");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7 });
+        put(&d, "Case.md", "# Case v1");
+        put(&d, "Other.md", "# other");
+        h.opened("Case.md", T0).unwrap();
+        mv(&d, &mut h, "Case.md", "case.md", T0 + 1_000);
+        mv(&d, &mut h, "Other.md", "Other2.md", T0 + 1_100);
+        put(&d, "case.md", "# case v2");
+        h.external("case.md", T0 + 5_000).unwrap();
+        let l = listed_versions(&h.store, "case.md");
+        assert_eq!(l.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), vec!["case.md", "Case.md"]);
+        // a rename that is not case-only keeps its rows under the old name (stock A11)
+        assert!(listed_versions(&h.store, "Other2.md").is_empty());
+        let e = h.restore(l[1].seq, T0 + 6_000).unwrap();
+        assert_eq!(e.path, "case.md");
+        assert_eq!(fs::read_to_string(d.join("vault/case.md")).unwrap(), "# Case v1");
+        let names: Vec<String> = fs::read_dir(d.join("vault")).unwrap().map(|x| x.unwrap().file_name().into_string().unwrap()).collect();
+        assert!(!names.iter().any(|n| n == "Case.md"), "no stale Case.md: {names:?}");
         let _ = fs::remove_dir_all(&d);
     }
 }

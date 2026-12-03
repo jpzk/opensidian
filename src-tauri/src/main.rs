@@ -2415,7 +2415,7 @@ fn filehist_files(v: State<Vault>) -> Result<Vec<String>, String> {
 /// stock A5: the listed snapshots of `path`, newest first (date + size).
 #[tauri::command]
 fn filehist_versions(v: State<Vault>, path: String) -> Result<Vec<history::Entry>, String> {
-    hist_run(&v, |h| filehist::visible_versions(&h.store, &path))
+    hist_run(&v, |h| filehist::listed_versions(&h.store, &path))   // FR-TYPES-17: case-only rename aliases too
 }
 
 /// The text of snapshot `seq` (lossy UTF-8: a preview / Copy source).
