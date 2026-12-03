@@ -40,11 +40,16 @@ pub struct Hist {
     pub store: Store,
     pub settings: Settings,
     pending: BTreeMap<String, Pending>,
+    /// FR-TYPES-11: last seen (len, mtime ns) of every history file the watcher
+    /// does not report (".MD" / ".base" / ".canvas"); `None` = no regular file.
+    extras: BTreeMap<String, Option<(u64, u128)>>,
+    /// entries().len() the extras list was last derived at.
+    extras_at: usize,
 }
 
 impl Hist {
     pub fn new(store: Store, settings: Settings) -> Hist {
-        Hist { store, settings, pending: BTreeMap::new() }
+        Hist { store, settings, pending: BTreeMap::new(), extras: BTreeMap::new(), extras_at: usize::MAX }
     }
 
     /// Stock A7/A8: at most one snapshot per interval per file, measured
@@ -68,6 +73,10 @@ impl Hist {
     /// An app save of `k` (call AFTER the write): stored now when due, else
     /// deferred to [`Hist::tick`] (stock A7).
     pub fn own_save(&mut self, k: &str, now: u64) -> Result<Outcome, HistoryError> {
+        // an app write of an extra (a canvas save) is not an external edit for extras_tick
+        if let Some(st) = self.extras.get_mut(k) {
+            *st = extra_stat(self.store.vault_root(), k);
+        }
         self.gate(k, now, Pending::OwnSave)
     }
 
@@ -152,6 +161,40 @@ impl Hist {
         n
     }
 
+    /// FR-TYPES-11/12: the watcher reports only lowercase ".md" notes, so an
+    /// external edit of a file with history under another extension ("Up.MD",
+    /// "Data.base", "Board.canvas") is found here: every tick one lstat per
+    /// such file, and an `external` capture (content-deduped) when its
+    /// (len, mtime) moved — or on first sight. A symlink is never a regular
+    /// file here, so it is never read through. Returns the captures stored.
+    pub fn extras_tick(&mut self, now: u64) -> usize {
+        let n_entries = self.store.entries().len();
+        if n_entries != self.extras_at {
+            self.extras_at = n_entries;
+            for k in visible_files(&self.store) {
+                if !k.ends_with(".md") {
+                    self.extras.entry(k).or_insert(Some((u64::MAX, 0)));
+                }
+            }
+        }
+        let root = self.store.vault_root().to_path_buf();
+        let keys: Vec<String> = self.extras.keys().cloned().collect();
+        let mut n = 0;
+        for k in keys {
+            let st = extra_stat(&root, &k);
+            if self.extras.get(&k) == Some(&st) {
+                continue;
+            }
+            self.extras.insert(k.clone(), st);
+            match self.external(&k, now) {
+                Ok(Outcome::Stored(_)) => n += 1,
+                Ok(_) => {}
+                Err(e) => eprintln!("[history] extra {k:?}: {e}"),
+            }
+        }
+        n
+    }
+
     /// Stock A15/A10: write version `seq` back (recreates a deleted file)
     /// and add a snapshot for it, ignoring the interval. DEVIATION (data
     /// loss): bytes on disk that differ from the newest snapshot are
@@ -205,6 +248,14 @@ impl Default for FileHist {
     fn default() -> Self {
         FileHist::new()
     }
+}
+
+/// (len, mtime ns) of a regular file (lstat: a symlink is `None`), for extras_tick.
+fn extra_stat(root: &Path, k: &str) -> Option<(u64, u128)> {
+    std::fs::symlink_metadata(root.join(k)).ok().filter(|m| m.file_type().is_file()).map(|m| {
+        let t = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+        (m.len(), t)
+    })
 }
 
 pub fn now_ms() -> u64 {
@@ -499,7 +550,7 @@ impl FileHist {
     pub fn tick(&self, vault: &Path) -> usize {
         let mut g = self.st.lock().unwrap_or_else(|p| p.into_inner());
         match &mut *g {
-            State::Open { vault: v, h } if v == vault => h.tick(now_ms()),
+            State::Open { vault: v, h } if v == vault => { let t = now_ms(); h.tick(t) + h.extras_tick(t) }
             _ => 0,
         }
     }
@@ -999,6 +1050,49 @@ mod tests {
             h.external(f, T0 + 1).unwrap();
         }
         assert_eq!(visible_files(&h.store), ["Board.canvas", "Data.base", "Up.MD"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fr_types_11_extras_tick_catches_external_edits_the_watcher_does_not_report() {
+        let d = tmp("extras");
+        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        put(&d, "Up.MD", "# upper ext\n");
+        put(&d, "notes.txt", "plain\n");
+        put(&d, "N.md", "# n\n");
+        h.opened("Up.MD", T0).unwrap();
+        h.opened("N.md", T0).unwrap();
+        // first sight: content-deduped, no new row
+        assert_eq!(h.extras_tick(T0 + 1), 0);
+        assert_eq!(rows(&h, "Up.MD"), ["# upper ext\n"]);
+        put(&d, "Up.MD", "# upper ext v2\n");
+        put(&d, "notes.txt", "plain v2\n");
+        put(&d, "N.md", "# n v2\n");
+        assert_eq!(h.extras_tick(T0 + 2), 1);
+        assert_eq!(rows(&h, "Up.MD"), ["# upper ext v2\n", "# upper ext\n"]);
+        // lowercase .md stays the watcher's job, a .txt never gets history
+        assert_eq!(rows(&h, "N.md"), ["# n\n"]);
+        assert!(rows(&h, "notes.txt").is_empty());
+        // idle tick: nothing read, nothing stored
+        assert_eq!(h.extras_tick(T0 + 3), 0);
+        // an app save of an extra is not seen again as an external edit
+        put(&d, "Up.MD", "# own\n");
+        h.own_save("Up.MD", T0 + 4).unwrap();
+        assert_eq!(h.extras_tick(T0 + 5), 0);
+        assert_eq!(rows(&h, "Up.MD").len(), 3);
+        // a deleted extra journals its tombstone (no row), rows stay listed
+        fs::remove_file(d.join("vault/Up.MD")).unwrap();
+        h.extras_tick(T0 + 6);
+        assert_eq!(rows(&h, "Up.MD").len(), 3);
+        #[cfg(unix)]
+        {
+            // a symlink in its place is never read through
+            let out = d.join("outside.md");
+            fs::write(&out, "secret\n").unwrap();
+            std::os::unix::fs::symlink(&out, d.join("vault/Up.MD")).unwrap();
+            assert_eq!(h.extras_tick(T0 + 7), 0);
+            assert_eq!(rows(&h, "Up.MD").len(), 3);
+        }
         let _ = fs::remove_dir_all(&d);
     }
 

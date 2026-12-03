@@ -1722,6 +1722,44 @@ fn list_images(v: State<Vault>, otel: Option<perf::Ctx>) -> Vec<String> {
     span_timed!(otel => "list_images", v.index.lock().unwrap().images().to_vec())
 }
 
+/// The quick switcher's file rows (FR-TYPES-11): every regular file of the vault
+/// that is neither a note ("x.md") nor a canvas (the switcher lists those
+/// already) — "Up.MD", "Data.base", "pic.png", "notes.txt" — vault paths, sorted.
+/// Dot entries are skipped, symlinks are never listed or followed, the walk is
+/// bounded (QS_FILES_MAX). Picking one opens its view, if the app has one.
+#[tauri::command]
+fn qs_files(v: State<Vault>) -> Vec<String> {
+    cur_vault(&v).map(|r| qs_files_in(&r)).unwrap_or_default()
+}
+
+const QS_FILES_MAX: usize = 20_000;
+fn qs_files_in(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), String::new())];
+    while let Some((dir, pre)) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let Some(n) = e.file_name().to_str().map(str::to_string) else { continue };   // FR-TYPES-16: not UTF-8 = never offered
+            if n.starts_with('.') {
+                continue;
+            }
+            let Ok(ft) = e.file_type() else { continue };   // lstat: a symlink is neither dir nor file here
+            let p = if pre.is_empty() { n.clone() } else { format!("{pre}/{n}") };
+            if ft.is_dir() {
+                stack.push((e.path(), p));
+            } else if ft.is_file() && !n.ends_with(".md") && !n.to_ascii_lowercase().ends_with(".canvas") {
+                out.push(p);
+                if out.len() >= QS_FILES_MAX {
+                    out.sort();
+                    return out;
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 /// canvas-core: the Canvas core plugin's file I/O (canvasfs.rs) — `.canvas`
 /// files only, vault-confined, and NOT gated on plugin trust: Canvas is an
 /// app feature, so it works in restricted mode like notes do.
@@ -9419,7 +9457,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, list_dirs, list_folders, create_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, delete_note, filehist_opened, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
@@ -9774,6 +9812,33 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("sub")).unwrap();
         root
+    }
+
+    /* FR-TYPES-11: the quick switcher's file rows = every regular file that is not a note / canvas, no dot entry,
+       no symlink, no non-UTF-8 name; the switcher wires them (picking one never creates a note). */
+    #[test]
+    fn filehist_qs_files_lists_the_other_files_only() {
+        let root = tmp_vault("qsfiles");
+        for f in ["N.md", "Up.MD", "Data.base", "B.canvas", "C.CANVAS", "pic.png", "notes.txt", "sub/deep.pdf", ".Dot.md", ".dotfile.txt"] {
+            fs::write(root.join(f), "x").unwrap();
+        }
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::write(root.join(".hidden/h.txt"), "x").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let out = std::env::temp_dir().join(format!("opensidian-qsfiles-out-{}", std::process::id()));
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join("o.txt"), "x").unwrap();
+            std::os::unix::fs::symlink(out.join("o.txt"), root.join("link.txt")).unwrap();
+            std::os::unix::fs::symlink(&out, root.join("linkdir")).unwrap();
+            fs::write(root.join(std::ffi::OsStr::from_bytes(b"bad\xff.txt")), "x").unwrap();
+        }
+        assert_eq!(qs_files_in(&root), ["Data.base", "Up.MD", "notes.txt", "pic.png", "sub/deep.pdf"]);
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("qsFiles = await inv(\"qs_files\")"), "the switcher reads its file rows");
+        assert!(js.contains("concat(qsFiles.map("), "file rows are switcher rows");
+        let _ = fs::remove_dir_all(&root);
     }
 
     /* File recovery wiring: the real note writers feed the history with the
