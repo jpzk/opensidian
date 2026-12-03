@@ -256,9 +256,20 @@
           return Promise.resolve(inst.t);
         },
         addResourceBundle(lng, ns, resources) {
-          if (!lng || !ns || !resources) return inst;
+          if (!lng || !ns || !resources || typeof resources !== "object") return inst;
           if (!store[lng]) store[lng] = Object.create(null);
-          store[lng][ns] = Object.assign(store[lng][ns] || Object.create(null), resources);
+          const merge = (dst, src) => {
+            for (const k of Object.keys(src)) {
+              const v = src[k];
+              if (v && typeof v === "object" && !Array.isArray(v) && dst[k] && typeof dst[k] === "object" && !Array.isArray(dst[k])) {
+                merge(dst[k], v);
+              } else {
+                dst[k] = (v && typeof v === "object" && !Array.isArray(v)) ? merge(Object.create(null), v) : v;
+              }
+            }
+            return dst;
+          };
+          store[lng][ns] = merge(store[lng][ns] || Object.create(null), resources);
           return inst;
         },
         addResources(lng, ns, resources) { return inst.addResourceBundle(lng, ns, resources); },
