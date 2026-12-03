@@ -112,3 +112,21 @@ fn apply_is_one_isolated_change() {
     })()"#);
     assert_eq!(out, r#"{"a":true,"b":false,"n":1,"doc":"# R\n\nbase\n a1","changes":{"from":13,"to":16,"insert":""},"ann":[{"iso":"full"},{"ev":"os.sync"}]}"#);
 }
+
+/// FR-CONC-19 (DEVIATE-SAFER): which `![[x]]` links of the reading view become a note embed, and the
+/// note they resolve to (exact, case-insensitive, then basename; unresolved / heading / non-.md keep the link)
+#[test]
+fn embed_name_resolution() {
+    let c = ctx();
+    js(&c, "var notesCache = ['Meta', 'sub/Deep', 'other/Deep2', 'a/Deep2x']; \
+            var wikiTarget = a => a.dataset.note.replace(/\\.md$/, ''); \
+            var L = (note, o) => ({ dataset: { note, anchor: (o && o.an) || '' }, classList: { contains: k => !!(o && o.un) && k === 'wiki-unresolved' } }); 0");
+    assert_eq!(js(&c, "EdSync.embedName(L('Meta'))"), "Meta");
+    assert_eq!(js(&c, "EdSync.embedName(L('Meta.md'))"), "Meta");
+    assert_eq!(js(&c, "EdSync.embedName(L('meta'))"), "Meta");
+    assert_eq!(js(&c, "EdSync.embedName(L('Deep'))"), "sub/Deep");
+    assert_eq!(js(&c, "String(EdSync.embedName(L('Meta', {an: 'Head'})))"), "null");
+    assert_eq!(js(&c, "String(EdSync.embedName(L('Nope', {un: true})))"), "null");
+    assert_eq!(js(&c, "String(EdSync.embedName(L('Board.canvas')))"), "null");
+    assert_eq!(js(&c, "String(EdSync.embedName(L('Gone')))"), "null");
+}

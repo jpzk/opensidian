@@ -105,6 +105,61 @@ const EdSync = {
   release() {
     for (const h of groups()) if (h.saveHeld) { h.saveHeld = false; scheduleSave(h); }
   },
+  /* FR-CONC-19 (DEVIATE-SAFER): reading-view note embeds. The renderer leaves `![[Note]]` as "!" + a.wiki;
+     the reading view swaps that pair for span.internal-embed.markdown-embed[data-embed-note] holding the
+     note's rendered body (depth 1: embeds inside it stay links). Every embed of a note re-renders when
+     that note changes on disk (external write, Restore, a save from any pane) — stock stays stale.
+     Unresolved targets, heading/block embeds, non-.md files and a note embedding itself keep the link. */
+  embedName(a) {
+    if (!a || a.classList.contains("wiki-unresolved") || a.dataset.anchor) return null;
+    let n = wikiTarget(a);
+    if (!n || /\.[a-z0-9]+$/i.test(n.replace(/^.*\//, ""))) return null;   // a file with an extension: not a note embed
+    if (notesCache.includes(n)) return n;
+    const lo = n.toLowerCase();
+    const hit = notesCache.find(x => x.toLowerCase() === lo)
+      || notesCache.filter(x => x.toLowerCase().split("/").pop() === lo).sort((p, q) => p.length - q.length)[0];
+    return hit || null;
+  },
+  embedFill(root, self) {
+    if (!root) return;
+    for (const a of [...root.querySelectorAll("a.wiki")]) {
+      if (a.closest(".markdown-embed")) continue;
+      const bang = a.previousSibling;
+      if (!bang || bang.nodeType !== 3 || !bang.nodeValue.endsWith("!")) continue;
+      const n = EdSync.embedName(a);
+      if (!n || n === self) continue;
+      bang.nodeValue = bang.nodeValue.slice(0, -1);
+      const s = document.createElement("span");
+      s.className = "internal-embed markdown-embed inline-embed is-loaded";
+      s.style.display = "block";
+      s.dataset.embedNote = n;
+      s.setAttribute("src", a.dataset.note || n);
+      const c = document.createElement("span");
+      c.className = "markdown-embed-content";
+      c.style.display = "block";
+      s.appendChild(c);
+      s._link = a;
+      a.replaceWith(s);
+      EdSync.embedPaint(s, null);
+    }
+  },
+  async embedPaint(s, text) {   // text: the note's bytes when the caller has them (null = read)
+    const n = s.dataset.embedNote, seq = (s._seq = (s._seq || 0) + 1);
+    let html;
+    try {
+      if (text == null) text = await inv("read_note", { name: n });
+      html = (await inv("render_view", { content: text }))[0];
+    } catch (e) { return; }
+    if (seq !== s._seq || !s.isConnected) return;
+    const c = s.firstChild, P = s.closest(".preview");
+    const put = () => { c.innerHTML = html; };
+    if (typeof pvQuiet === "function" && P) pvQuiet(P, put); else put();
+  },
+  /* `name` changed on disk (bytes `text` when known): every embed of it, in every pane, re-renders */
+  embedRefresh(name, text) {
+    for (const s of document.querySelectorAll(".markdown-embed[data-embed-note]"))
+      if (s.dataset.embedNote === name) EdSync.embedPaint(s, text == null ? null : text);
+  },
   /* Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z pressed inside the modal (focus on its buttons):
      undo / redo in the focused pane's editor, focus stays in the modal (FR-CONC-04) */
   undoKey(redo) {

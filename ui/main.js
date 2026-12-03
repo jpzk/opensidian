@@ -8093,6 +8093,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   for (const s of g.preview.querySelectorAll("span.pdf-embed")) Ed.pdfFill(s);
   for (const s of g.preview.querySelectorAll("span.audio-embed")) Ed.audioFill(s);   // #116: main.rs audio_html -> one <audio> (editor.js Ed.audioFill)
   cvEmbedFill(g.preview);                    // cv-vault CV-139: ![[X.canvas]] -> span.cv-embed (before the a.wiki wiring below)
+  EdSync.embedFill(g.preview, curOf(g));     // 098 FR-CONC-19: ![[Note]] -> span.markdown-embed, refreshed when Note changes (ui/editsync.js)
   // #187: mermaid fences -> trust guard / diagram (ui/mermaid.js). A plugin that registered
   // its own "mermaid" code-block processor keeps them (PPOST below).
   if (window.Merm && !(Ed.cbHook && Ed.cbHook.has("mermaid"))) try { Merm.reading(g.preview); } catch (e) { console.error("[mermaid]", e); }
@@ -13832,6 +13833,7 @@ async function saveBuf1(g) {
   // follows the bytes just written — one undo step there, unsaved typing there merged, not dropped
   // (the merged saves are NOT awaited: one of them may follow back into g, whose save queue is this call)
   if (t && !t.kind) { const dg = await EdSync.follow(n, buf, g.view); for (const h of dg) EdSync.saveMerged(h, n, true).catch(e => console.error("[editsync]", e)); }
+  EdSync.embedRefresh(n, buf);   // 098 FR-CONC-19
   return true;
 }
 // R11.2: replace the ACTIVE tab's text in place — caret line/col + scroll kept
@@ -13904,6 +13906,7 @@ async function onVaultChanged(c) {
   // as ONE undo step; a dirty one gets the three-way merge (never loses typed text, R11.3), its merged
   // buffer is saved at once with the "merging changes" notice. Replaces the reloadInPlace (fresh state,
   // no undo) of the active tab and the re-read-on-switch of background tabs.
+  for (const n of mod) EdSync.embedRefresh(n, null);   // 098 FR-CONC-19: reading-view embeds of a changed note re-render
   const openMod = new Set();
   for (const g of groups()) for (const x of g.tabs) if (!x.kind && mod.has(x.name) && x.view && x.view.loaded) openMod.add(x.name);
   for (const n of openMod) {
