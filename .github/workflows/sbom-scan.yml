@@ -6,6 +6,8 @@
 #                     When this token cannot see drafts, the sbom-* artifacts of the latest successful
 #                     release.yml run are used instead (artifact zip checked against its sha256 digest,
 #                     then the SBOM against its .sha256). The job summary records which path was taken.
+#                     After a publish there is no draft: if the published release already yielded
+#                     SBOMs the fallback is best effort (artifacts without *.cdx.json -> warning).
 #   sarif             one job per <platform>-<arch>: pinned osv-scanner with advisory DBs downloaded
 #                     fresh by this run (missing / stale DB -> red), SARIF enriched with
 #                     security-severity (CVSS) and the fixed version, one upload per SBOM category
@@ -148,7 +150,7 @@ jobs:
           set -euo pipefail
           bash scripts/supply-chain/sbom-scan.sh scan "$OSV" manifest.cat.tsv out
           test -s "out/sbom-$CAT.sarif"
-          jq -e '[.runs[0].tool.driver.rules[] | select(.properties["security-severity"])] | length > 0 or (.runs[0].results | length) == 0' "out/sbom-$CAT.sarif" >/dev/null
+          bash scripts/supply-chain/sbom-scan.sh check "out/sbom-$CAT.sarif"
           {
             echo "## sbom-$CAT"
             echo
@@ -342,7 +344,7 @@ jobs:
           set -euo pipefail
           bash scripts/supply-chain/sbom-scan.sh scan "$OSV" manifest.cat.tsv out
           test -s "out/sbom-$CAT.sarif"
-          jq -e '[.runs[0].tool.driver.rules[] | select(.properties["security-severity"])] | length > 0 or (.runs[0].results | length) == 0' "out/sbom-$CAT.sarif" >/dev/null
+          bash scripts/supply-chain/sbom-scan.sh check "out/sbom-$CAT.sarif"
           {
             echo "## sbom-$CAT"
             echo
