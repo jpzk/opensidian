@@ -157,7 +157,23 @@ impl Hist {
     /// loss): bytes on disk that differ from the newest snapshot are
     /// snapshotted first (Store::restore does that); stock loses them.
     pub fn restore(&mut self, seq: u64, now: u64) -> Result<Entry, HistoryError> {
-        let e = self.store.restore(seq, now)?;
+        self.restore_as(seq, None, now)
+    }
+
+    /// [`Hist::restore`] with the name the modal SHOWS for the file (stock
+    /// FR-TYPES-15: a note whose on-disk name is NFD is listed NFC, and a
+    /// deleted one is recreated under the NFC name). `as_path` is honoured only
+    /// when the version's own file is gone from disk and `as_path` is a note
+    /// path in the same folder with the same extension (if `as_path` exists —
+    /// an earlier NFC recreate — it is captured first and overwritten, never a
+    /// second spelling laid down beside it).
+    /// Otherwise the version's own path is written, as before.
+    pub fn restore_as(&mut self, seq: u64, as_path: Option<&str>, now: u64) -> Result<Entry, HistoryError> {
+        let to = match (as_path, self.store.entry(seq)) {
+            (Some(t), Some(e)) if recreate_alias_ok(self.store.vault_root(), &e.path, t) => Some(t.to_string()),
+            _ => None,
+        };
+        let e = self.store.restore_to(seq, to.as_deref(), now)?;
         self.pending.remove(&e.path);
         Ok(e)
     }
@@ -360,6 +376,77 @@ pub fn visible_files(s: &Store) -> Vec<String> {
     set.into_iter().map(str::to_string).collect()
 }
 
+/// FR-TYPES-15 guard for [`Hist::restore_as`]: `alias` may stand in for
+/// `orig` only to recreate a vanished file under the name the modal showed —
+/// same folder, same extension (any case), a note path, and the stored
+/// spelling gone from disk. An `alias` already on disk (an earlier NFC
+/// recreate) must be a regular file — never a symlink or a folder; restore
+/// captures it before overwriting.
+pub fn recreate_alias_ok(vault: &Path, orig: &str, alias: &str) -> bool {
+    if alias == orig || crate::history::validate_path(alias).is_err() || !is_note(alias) {
+        return false;
+    }
+    fn dir(p: &str) -> &str {
+        p.rsplit_once('/').map_or("", |(d, _)| d)
+    }
+    fn ext(p: &str) -> Option<String> {
+        p.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase())
+    }
+    if dir(orig) != dir(alias) || ext(orig) != ext(alias) {
+        return false;
+    }
+    let gone = |p: &str| std::fs::symlink_metadata(vault.join(p)).is_err();
+    let alias_ok = match std::fs::symlink_metadata(vault.join(alias)) {
+        Err(_) => true,
+        Ok(m) => m.file_type().is_file(),
+    };
+    gone(orig) && alias_ok
+}
+
+/// FR-TYPES-01: a row's size is the length of the snapshot's DECODED text in
+/// UTF-16 code units (what a JS string length reports), not its byte count.
+/// Invalid UTF-8 decodes lossily (one U+FFFD per bad sequence, as the WHATWG
+/// decoder does); a leading BOM is not text.
+pub fn text_units(b: &[u8]) -> u64 {
+    let b = b.strip_prefix(&[0xef, 0xbb, 0xbf][..]).unwrap_or(b);
+    if b.is_ascii() {
+        return b.len() as u64;
+    }
+    String::from_utf8_lossy(b).encode_utf16().count() as u64
+}
+
+/// A listed version with its size in text units (the modal's "size" column).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Row {
+    #[serde(flatten)]
+    pub e: Entry,
+    /// UTF-16 code units of the decoded text (FR-TYPES-01)
+    pub len: u64,
+}
+
+/// Visible versions of `path` as [`Row`]s. The unit count of a blob never
+/// changes, so it is computed once per sha (a 50 MB note is decoded once, not
+/// on every listing).
+pub fn version_rows(s: &Store, path: &str) -> Vec<Row> {
+    static LEN: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+    visible_versions(s, path)
+        .into_iter()
+        .map(|e| {
+            let sha = e.sha.clone().unwrap_or_default();
+            let hit = LEN.lock().unwrap_or_else(|p| p.into_inner()).get(&sha).copied();
+            let len = hit.unwrap_or_else(|| match s.read_version(e.seq) {
+                Ok(b) => {
+                    let n = text_units(&b);
+                    LEN.lock().unwrap_or_else(|p| p.into_inner()).insert(sha, n);
+                    n
+                }
+                Err(_) => e.size,
+            });
+            Row { e, len }
+        })
+        .collect()
+}
+
 /// Why a capture was deferred (flushed by [`FileHist::tick`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pending {
@@ -434,8 +521,13 @@ const DIFF_CELLS_MAX: usize = 4_000_000;
 /// suffix are trimmed first, the middle is an LCS table; a pathological
 /// middle (> DIFF_CELLS_MAX cells) degrades to delete-all + insert-all.
 pub fn line_diff(old: &str, new: &str) -> Vec<DiffLine> {
-    let a: Vec<&str> = if old.is_empty() { vec![] } else { old.split('\n').collect() };
-    let b: Vec<&str> = if new.is_empty() { vec![] } else { new.split('\n').collect() };
+    // a final newline ends the last line, it does not open an empty one
+    // (FR-TYPES-10: one changed line of "x…\n" diffs as exactly "-" and "+")
+    fn lines(t: &str) -> Vec<&str> {
+        let t = t.strip_suffix('\n').unwrap_or(t);
+        if t.is_empty() { vec![] } else { t.split('\n').collect() }
+    }
+    let (a, b) = (lines(old), lines(new));
     let mut p = 0;
     while p < a.len() && p < b.len() && a[p] == b[p] {
         p += 1;
@@ -850,5 +942,139 @@ mod tests {
         // reopened lazily from disk, same settings
         assert_eq!(h.with(&v, &loc, |x| visible_files(&x.store)), Some(vec!["N.md".to_string()]));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    // ---- area "types" (milestone 098, gates 998-filerectypes / -slow) ----
+
+    #[test]
+    fn fr_types_01_size_is_utf16_units_of_the_decoded_text() {
+        // stock: 10-byte "ä€😀\n" -> 5 units; 19 / 29 byte Uni.md -> 14 / 23
+        assert_eq!(text_units("ä€😀\n".as_bytes()), 5);
+        assert_eq!(text_units(b"# h\xc3\xa9llo \xf0\x9f\x98\x80 \xd7\xa2\xd7\x91\n"), 14);
+        assert_eq!(text_units(b"# h\xc3\xa9llo \xf0\x9f\x98\x80 \xd7\xa2\xd7\x91\nzweite \xc3\xbc\n"), 23);
+        assert_eq!(text_units(b""), 0);
+        // invalid UTF-8: one replacement char per bad byte (latin-1 "# caf\xe9\nna\xefve\n" = 13 units)
+        assert_eq!(text_units(b"# caf\xe9\nna\xefve\n"), 13);
+        // NUL and CR are text
+        assert_eq!(text_units(b"# C\r\n\r\nline\r\n"), 13);
+        assert_eq!(text_units(b"# nul\na\0b\n"), 10);
+        // the BOM is not text
+        assert_eq!(text_units(b"\xef\xbb\xbf# BOM\n"), 6);
+    }
+
+    #[test]
+    fn fr_types_01_rows_carry_units_cached_per_blob() {
+        let d = tmp("units");
+        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        fs::write(d.join("vault/Usz.md"), "ä€😀\n").unwrap();
+        h.opened("Usz.md", T0).unwrap();
+        let r = version_rows(&h.store, "Usz.md");
+        assert_eq!((r.len(), r[0].len, r[0].e.size), (1, 5, 10));
+        // serialized flat: the modal reads v.seq / v.ts_ms / v.size / v.len from one object
+        let j = serde_json::to_value(&r[0]).unwrap();
+        assert_eq!((j["len"].as_u64(), j["size"].as_u64(), j["path"].as_str()), (Some(5), Some(10), Some("Usz.md")));
+        // a second listing hits the per-sha cache and agrees
+        assert_eq!(version_rows(&h.store, "Usz.md")[0].len, 5);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fr_types_10_a_final_newline_opens_no_empty_line() {
+        let a = format!("{}MID{}\n", "x".repeat(100_000), "x".repeat(99_997));
+        let b = format!("{}NEW{}\n", "x".repeat(100_000), "x".repeat(99_997));
+        let ops: Vec<&str> = line_diff(&a, &b).iter().map(|l| l.op).collect();
+        assert_eq!(ops, ["del", "ins"]);
+        assert_eq!(ops(&line_diff("a\nb\n", "a\nB\n")), ["eq a", "del b", "ins B"]);
+        assert_eq!(ops(&line_diff("", "x\n")), ["ins x"]);
+        assert_eq!(ops(&line_diff("x\n\n", "x\n")), ["eq x", "del "]);
+    }
+
+    #[test]
+    fn fr_types_11_only_md_any_case_canvas_and_base_get_rows() {
+        let d = tmp("types11");
+        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        for (f, s) in [("Up.MD", "# up\n"), ("Data.base", "views:\n"), ("Board.canvas", "{}"), ("notes.txt", "t"), ("pic.png", "p"), ("x.json", "{}"), ("noext", "n")] {
+            put(&d, f, s);
+            h.opened(f, T0).unwrap();
+            h.external(f, T0 + 1).unwrap();
+        }
+        assert_eq!(visible_files(&h.store), ["Board.canvas", "Data.base", "Up.MD"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fr_types_15_a_deleted_nfd_note_is_recreated_under_the_nfc_name() {
+        let d = tmp("nfc");
+        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        let (nfd, nfc) = ("Cafe\u{301}.md", "Caf\u{e9}.md");
+        put(&d, nfd, "# nfd\n");
+        h.opened(nfd, T0).unwrap();
+        let seq = visible_versions(&h.store, nfd)[0].seq;
+        // the NFD file still there: the alias is ignored, the version's own file is written
+        let e = h.restore_as(seq, Some(nfc), T0 + 1).unwrap();
+        assert_eq!(e.path, nfd);
+        assert!(!d.join("vault").join(nfc).exists());
+        // deleted: recreated under the NFC name, no NFD file comes back
+        fs::remove_file(d.join("vault").join(nfd)).unwrap();
+        h.external(nfd, T0 + 2).unwrap();
+        let e = h.restore_as(seq, Some(nfc), T0 + 3).unwrap();
+        assert_eq!(e.path, nfc);
+        assert_eq!(fs::read_to_string(d.join("vault").join(nfc)).unwrap(), "# nfd\n");
+        assert!(!d.join("vault").join(nfd).exists());
+        // again, NFC now on disk (regular file): overwritten in place after a capture, still one spelling
+        fs::write(d.join("vault").join(nfc), "edited").unwrap();
+        let e = h.restore_as(seq, Some(nfc), T0 + 4).unwrap();
+        assert_eq!(e.path, nfc);
+        assert!(rows(&h, nfc).contains(&"edited".to_string()), "the overwritten text was captured first");
+        assert!(!d.join("vault").join(nfd).exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fr_types_15_alias_guard_refuses_anything_but_a_same_folder_recreate() {
+        let d = tmp("alias");
+        let v = d.join("vault");
+        fs::create_dir_all(v.join("sub")).unwrap();
+        let ok = |o: &str, a: &str| recreate_alias_ok(&v, o, a);
+        assert!(ok("Cafe\u{301}.md", "Caf\u{e9}.md"));
+        assert!(!ok("A.md", "A.md"), "same path is not an alias");
+        assert!(!ok("A.md", "sub/A.md"), "other folder");
+        assert!(!ok("A.md", "A.txt"), "other extension / not a note");
+        assert!(!ok("A.md", "../A.md"), "invalid path");
+        assert!(!ok("A.md", ".hidden/A.md"), "different folder");
+        fs::write(v.join("A.md"), "x").unwrap();
+        assert!(!ok("A.md", "B.md"), "original still on disk");
+        fs::create_dir_all(v.join("D.md")).unwrap();
+        assert!(!ok("C.md", "D.md"), "alias is a folder");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(d.join("outside.md"), v.join("L.md")).unwrap();
+            assert!(!ok("C.md", "L.md"), "alias is a symlink");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The modal (ui/filerec.js) side of the area, checked at source level as
+    /// the other UI wiring tests do (no JS engine in cargo test).
+    #[test]
+    fn filerec_js_wires_the_types_area() {
+        let js = include_str!("../../ui/filerec.js");
+        let f = js.find("function fmtSize(").expect("fmtSize");
+        let body = &js[f..f + js[f..].find("\n  }\n").expect("end")];
+        // FR-TYPES-02 / S1: B below 1024, binary units, exactly 2 decimals, no trailing-zero trimming
+        for want in ["n < 1024", "n + \" B\"", "/ 1024", "toFixed(2)", "\"KB\", \"MB\""] {
+            assert!(body.contains(want), "fmtSize lacks {want}");
+        }
+        assert!(!body.contains("replace("), "fmtSize must not trim \".00\"");
+        // FR-TYPES-01: the row shows the backend's text-unit length
+        assert!(js.contains("fmtSize(rowLen(v))"));
+        // FR-TYPES-15: NFC names in the picker, raw spellings kept for the backend, NFC offered on restore
+        assert!(js.contains("normalize(\"NFC\")") && js.contains("mo.raw") && js.contains("asPath: as"));
+        // FR-TYPES-S2: a big snapshot is previewed cut, never pulled whole into the webview
+        assert!(js.contains("max: PREVIEW_MAX"));
+        // FR-TYPES-12: the canvas view takes its baseline before loading the board
+        let cv = include_str!("../../ui/plugins/canvas.js");
+        let o = cv.find("await FR.opened(p)").expect("canvas baseline");
+        assert!(o < cv.find("await this.loadPath(p, true)").expect("loadPath"));
     }
 }

@@ -858,6 +858,8 @@
         if (p && state && typeof state === "object") { const k = {}; for (const key of Object.keys(state)) if (key !== "file") k[key] = state[key]; this.kept = JSON.parse(JSON.stringify(k)); }
         if (!p || p === this.path) return;
         await this.flush(true);
+        // File recovery (FR-TYPES-12): opening a board is its baseline snapshot, taken BEFORE the board may rewrite it
+        try { if (typeof FR !== "undefined" && FR) await FR.opened(p); } catch (_) {}
         await this.loadPath(p, true);
         this.markShown();
       }

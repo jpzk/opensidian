@@ -1728,7 +1728,19 @@ fn list_images(v: State<Vault>, otel: Option<perf::Ctx>) -> Vec<String> {
 #[tauri::command]
 fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>, otel: Option<perf::Ctx>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
+    // File recovery (FR-TYPES-12): a .canvas has history like a note — opening it is
+    // its baseline (the canvas view calls filehist_opened), an app write is an own save
+    // (captured BEFORE + AFTER, as notes). canvas_io "read" is NOT a baseline: the link
+    // graph and embeds read every canvas without the user opening it.
+    let hrel = path.as_deref().filter(|p| p.to_ascii_lowercase().ends_with(".canvas")).map(PathBuf::from);
+    if let (Some(rel), "write") = (&hrel, op.as_str()) {
+        FILEHIST.pre_write(&root, &hist_locate, rel);
+    }
     let r = span_timed!(otel => "canvas_io", canvasfs::op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref()));
+    match (&hrel, op.as_str(), &r) {
+        (Some(rel), "write", Ok(_)) => FILEHIST.own_save(&root, &hist_locate, rel),
+        _ => {}
+    }
     // issue #31: a canvas renamed / moved takes its bookmarks along (stock FINDINGS rename); a trash
     // (delete) leaves them, stale, as stock does (D5)
     if let (true, Ok(_), Some(from), Some(to)) = (op == "rename", &r, path.as_deref(), data.as_deref()) {
@@ -2398,10 +2410,20 @@ fn hist_run<R>(v: &Vault, f: impl FnOnce(&mut filehist::Hist) -> R) -> Result<R,
     FILEHIST.with(&root, &hist_locate, f).ok_or_else(|| "file recovery is off".to_string())
 }
 
+/// What filehist_opened snapshots: a note NAME ("sub/N" -> "sub/N.md"), or a
+/// vault PATH that already carries a history extension other than lowercase
+/// ".md" — a canvas / base / "Up.MD" (FR-TYPES-11/12; history::is_note).
+fn hist_open_rel(name: &str) -> Option<PathBuf> {
+    if !name.ends_with(".md") && history::is_note(name) {
+        return safe_rel(name);
+    }
+    note_rel(name)
+}
+
 /// stock A6: a note opened in an editor gets a baseline snapshot (deduped).
 #[tauri::command]
 fn filehist_opened(v: State<Vault>, name: String) {
-    if let (Some(root), Some(rel)) = (cur_vault(&v), note_rel(&name)) {
+    if let (Some(root), Some(rel)) = (cur_vault(&v), hist_open_rel(&name)) {
         FILEHIST.opened(&root, &hist_locate, &rel);
     }
 }
@@ -2414,14 +2436,24 @@ fn filehist_files(v: State<Vault>) -> Result<Vec<String>, String> {
 
 /// stock A5: the listed snapshots of `path`, newest first (date + size).
 #[tauri::command]
-fn filehist_versions(v: State<Vault>, path: String) -> Result<Vec<history::Entry>, String> {
-    hist_run(&v, |h| filehist::visible_versions(&h.store, &path))
+fn filehist_versions(v: State<Vault>, path: String) -> Result<Vec<filehist::Row>, String> {
+    hist_run(&v, |h| filehist::version_rows(&h.store, &path))
 }
 
 /// The text of snapshot `seq` (lossy UTF-8: a preview / Copy source).
+/// `max` (bytes, optional): only the first `max` bytes, cut on a char
+/// boundary — the modal's preview of a 50 MB note must not push 50 MB through
+/// IPC into the webview (FR-TYPES-S2: that froze the modal).
 #[tauri::command]
-fn filehist_read(v: State<Vault>, seq: u64) -> Result<String, String> {
-    let b = hist_run(&v, |h| h.store.read_version(seq))?.map_err(|e| e.to_string())?;
+fn filehist_read(v: State<Vault>, seq: u64, max: Option<usize>) -> Result<String, String> {
+    let mut b = hist_run(&v, |h| h.store.read_version(seq))?.map_err(|e| e.to_string())?;
+    if let Some(m) = max.filter(|m| *m < b.len()) {
+        let mut cut = m;
+        while cut > 0 && (b[cut] & 0xc0) == 0x80 {
+            cut -= 1;
+        }
+        b.truncate(cut);
+    }
     Ok(String::from_utf8_lossy(&b).into_owned())
 }
 
@@ -2443,15 +2475,17 @@ struct Restored {
 /// no confirmation, and add a snapshot for it. The index lock is taken FIRST
 /// (lock order) and the note re-read into it, so the watcher never mistakes
 /// the restore for an external edit (which would add a second row).
+/// `as_path` (optional): the name the modal shows (NFC) — used only to
+/// recreate a vanished file (FR-TYPES-15, see filehist::recreate_alias_ok).
 #[tauri::command]
-fn filehist_restore(app: tauri::AppHandle, v: State<Vault>, seq: u64) -> Result<Restored, String> {
+fn filehist_restore(app: tauri::AppHandle, v: State<Vault>, seq: u64, as_path: Option<String>) -> Result<Restored, String> {
     use tauri::Emitter as _;
     let root = cur_vault(&v).ok_or("no vault open")?;
     let mut ix = v.index.lock().unwrap();
     let (path, ts_ms) = FILEHIST
         .with(&root, &hist_locate, |h| -> Result<(String, u64), String> {
             let ts = h.store.entry(seq).map(|e| e.ts_ms).ok_or_else(|| format!("no snapshot {seq}"))?;
-            let e = h.restore(seq, filehist::now_ms()).map_err(|e| e.to_string())?;
+            let e = h.restore_as(seq, as_path.as_deref(), filehist::now_ms()).map_err(|e| e.to_string())?;
             Ok((e.path, ts))
         })
         .ok_or("file recovery is off")??;

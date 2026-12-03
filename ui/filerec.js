@@ -87,11 +87,20 @@ var FR = null;
     return DAYS[d.getDay()] + ", " + MONS[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear() + " " +
       (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "AM" : "PM");
   }
+  /* FR-TYPES-02 / S1: "<n> B" below 1024, else binary units (1024^k) with exactly 2 decimals ("1.00 MB", "195.31 KB",
+     "49.89 MB"). n = the snapshot's text length in UTF-16 units (FR-TYPES-01, backend Row.len), not its bytes. */
   function fmtSize(n) {
+    n = Math.max(0, Number(n) || 0);
     if (n < 1024) return n + " B";
-    if (n < 1024 * 1024) return (n / 1024).toFixed(1).replace(/\.0$/, "") + " KB";
-    return (n / 1024 / 1024).toFixed(1).replace(/\.0$/, "") + " MB";
+    const U = ["KB", "MB", "GB", "TB"];
+    let i = 0, v = n / 1024;
+    while (v >= 1024 && i < U.length - 1) { v /= 1024; i++; }
+    return v.toFixed(2) + " " + U[i];
   }
+  const rowLen = v => (v && typeof v.len === "number" ? v.len : v ? v.size : 0);
+  /* FR-TYPES-15: a stored path is shown / queried / recreated in NFC (an NFD on-disk name "Café" is "Café") */
+  const nfc = p => { try { return String(p).normalize("NFC"); } catch (_) { return String(p); } };
+  const PREVIEW_MAX = 1 << 20;   // FR-TYPES-S2: the preview of a bigger snapshot is its first 1 MiB (Copy reads it in full)
   function fromNow(ms) {   // moment.js relativeTime thresholds (s 45, m 45, h 22, d 26, M 11)
     const s = Math.max(0, (Date.now() - ms) / 1000), r = Math.round;
     if (s < 45) return "a few seconds ago";
@@ -190,14 +199,19 @@ var FR = null;
     if (!mo) return;
     mo.file = p; mo.input.value = label(p); mo.pick.hidden = true; mo.input.blur();
     let vers = [];
-    try { vers = await inv("filehist_versions", { path: p }); } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
+    try {
+      /* every stored spelling of this NFC name (NFD + NFC after a recreate), newest first */
+      const raws = (mo.raw && mo.raw.get(p)) || [p];
+      const all = await Promise.all(raws.map(r => inv("filehist_versions", { path: r }).then(a => (Array.isArray(a) ? a : []))));
+      vers = [].concat(...all).sort((a, b) => b.ts_ms - a.ts_ms || b.seq - a.seq);
+    } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
     if (!mo || mo.file !== p) return;
     mo.vers = Array.isArray(vers) ? vers : [];
     mo.title.textContent = label(p).split("/").pop();
     mo.list.innerHTML = "";
     mo.vers.forEach((v, i) => {
       const r = el("div", "fr-row");
-      r.append(el("div", "fr-date", fmtDate(v.ts_ms)), el("div", "fr-size", fmtSize(v.size)));
+      r.append(el("div", "fr-date", fmtDate(v.ts_ms)), el("div", "fr-size", fmtSize(rowLen(v))));
       r.dataset.seq = String(v.seq);
       r.onclick = () => select(i);
       mo.list.appendChild(r);
@@ -211,9 +225,11 @@ var FR = null;
     [...mo.list.children].forEach((r, j) => r.classList.toggle("is-selected", j === i));
     const seq = mo.vers[i].seq;
     let t = "";
-    try { t = await inv("filehist_read", { seq }); } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
+    const big = (mo.vers[i].size || 0) > PREVIEW_MAX;   // FR-TYPES-S2: never pull a 50 MB snapshot into the webview to preview it
+    try { t = await inv("filehist_read", big ? { seq, max: PREVIEW_MAX } : { seq }); } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
     if (!mo || mo.sel !== i) return;
     mo.text = String(t);
+    mo.trunc = big;
     mo.dl = null;
     if (mo.diff) await loadDiff();
     paintRight();
@@ -254,14 +270,21 @@ var FR = null;
   }
   async function doCopy() {
     if (!mo || mo.sel < 0) return;
-    try { await inv("clip_set_text", { text: mo.text }); say("Copied to your clipboard", "file-recovery"); }
+    let text = mo.text;
+    if (mo.trunc) {   // the preview of a big snapshot is cut: Copy reads the whole text
+      try { text = String(await inv("filehist_read", { seq: mo.vers[mo.sel].seq })); } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); return; }
+    }
+    try { await inv("clip_set_text", { text }); say("Copied to your clipboard", "file-recovery"); }
     catch (e) { say(errStr(e), "secclip"); }
   }
   async function doRestore() {
     if (!mo || mo.sel < 0) return;
     const v = mo.vers[mo.sel];
     try {
-      const r = await inv("filehist_restore", { seq: v.seq });
+      /* FR-TYPES-15: the name the modal shows (NFC) is offered for a RECREATE; the backend takes it only if the stored
+         spelling is gone from disk too (filehist::recreate_alias_ok), else writes the version's own path */
+      const as = mo.file && mo.file !== v.path ? mo.file : null;
+      const r = await inv("filehist_restore", as ? { seq: v.seq, asPath: as } : { seq: v.seq });
       say("Successfully restored version from " + fromNow(r && r.ts_ms ? r.ts_ms : v.ts_ms), "file-recovery");
       if (typeof refreshTree === "function") refreshTree().catch(() => {});   // A10: a deleted file comes back in the tree
       const p = mo.file;
@@ -272,7 +295,12 @@ var FR = null;
   async function refreshFiles() {
     let f = [];
     try { f = await inv("filehist_files"); } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
-    if (mo) mo.files = Array.isArray(f) ? f : [];
+    if (!mo) return;
+    /* FR-TYPES-15: one picker entry per NFC name; mo.raw = NFC name -> the stored spellings (NFD and/or NFC) */
+    const raw = new Map();
+    for (const p of Array.isArray(f) ? f : []) { const k = nfc(p); if (!raw.has(k)) raw.set(k, []); raw.get(k).push(p); }
+    mo.raw = raw;
+    mo.files = [...raw.keys()];
   }
   /* open(path): the palette passes the active note ("Note" -> "Note.md"); Settings' View passes nothing (A3: empty picker) */
   async function open(path) {
@@ -283,7 +311,7 @@ var FR = null;
     paintRight();
     await refreshFiles();
     if (!mo) return true;
-    if (path && mo.files.includes(path)) await choose(path);
+    if (path && mo.files.includes(nfc(path))) await choose(nfc(path));
     else { mo.input.focus(); paintPick(); }
     ut();
     return true;
@@ -333,7 +361,7 @@ var FR = null;
   }
   /* A6: a note loaded into an editor gets its baseline snapshot (backend dedups) */
   /* gated on enabled only: the vault's first note opens BEFORE boot() (main.js), and the backend reads core-plugins.json itself */
-  function opened(name) { if (plugin.enabled && name) inv("filehist_opened", { name }).catch(() => {}); }
+  function opened(name) { return plugin.enabled && name ? inv("filehist_opened", { name }).catch(() => {}) : Promise.resolve(); }
 
   /* ---- census ---- */
   const q = s => String(s == null ? "" : s).replace(/[[\]|,\n]/g, "").slice(0, 80);
