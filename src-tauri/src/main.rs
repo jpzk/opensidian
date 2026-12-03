@@ -8672,6 +8672,9 @@ fn quit_step(armed: bool, already_asked: bool) -> QuitStep {
 /// SIGTERM back to its default disposition and re-raised: the exit status a
 /// TERM'd process has always had
 fn term_default() -> ! {
+    // not a signal handler (the self-pipe thread / quit_request): File recovery's pending
+    // captures are stored before the default TERM ends the process (FR-STORE-16)
+    FILEHIST.flush_all();
     unsafe {
         libc::signal(libc::SIGTERM, libc::SIG_DFL);
         libc::raise(libc::SIGTERM);
@@ -8774,6 +8777,8 @@ fn quit_arm() {
 fn quit_ready(app: tauri::AppHandle, dirty: Option<u32>) {
     let ms = QUIT_T0.get().map(|t| t.elapsed().as_millis()).unwrap_or(0);
     eprintln!("[quit] flushed in {ms}ms dirty={}; exiting", dirty.unwrap_or(0));
+    // the UI's last saves are on disk now: File recovery stores its pending captures (FR-TRIG-21)
+    FILEHIST.flush_all();
     app.exit(0);
 }
 
@@ -9424,6 +9429,14 @@ fn main() {
             if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &_ev {
                 if !quit_request(_app, "app quit") {
                     api.prevent_exit();
+                }
+            }
+            // File recovery DEVIATION (FR-TRIG-21 / FR-STORE-16): deferred captures live in memory;
+            // every exit road that reaches the event loop stores them first (stock loses them)
+            if let tauri::RunEvent::Exit = &_ev {
+                let n = FILEHIST.flush_all();
+                if n > 0 {
+                    eprintln!("[history] quit: stored {n} pending snapshot(s)");
                 }
             }
         });

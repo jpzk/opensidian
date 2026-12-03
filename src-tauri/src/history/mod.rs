@@ -596,6 +596,39 @@ impl Store {
         self.capture(path, Reason::OwnSave, now_ms)
     }
 
+    /// File recovery row capture (filehist trigger model): the current bytes
+    /// of `path` are stored unless they equal its newest CONTENT record
+    /// (not a rename / delete record). The plain head dedup is not enough:
+    /// after a rename the head of the new path is the (invisible) rename
+    /// record holding the moved bytes, so a pending edit carried by the
+    /// rename, or the first real open under the new name, would be called
+    /// "unchanged" and never get a row (FR-TRIG-14/16/17).
+    pub fn capture_row(&mut self, path: &str, reason: Reason, now_ms: u64) -> Result<Outcome, HistoryError> {
+        validate_path(path)?;
+        let b = match self.read_disk(path)? {
+            Disk::Missing => return Ok(Outcome::Missing),
+            Disk::Skip(s) => return Ok(Outcome::Skipped(s)),
+            Disk::Bytes(b) => b,
+        };
+        if !matches!(self.heads.get(path), Some(Head::Live { .. })) {
+            // a create: keep the delete-then-create rename detection
+            return self.store_bytes(path, &b, reason, now_ms);
+        }
+        let sha = cas::sha_hex(&b);
+        let newest = self
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.path == path && e.sha.is_some() && !matches!(e.reason, Reason::Rename | Reason::Delete));
+        if newest.and_then(|e| e.sha.as_deref()) == Some(sha.as_str()) {
+            self.cas.put(&b)?;
+            return Ok(Outcome::Unchanged);
+        }
+        let put = self.cas.put(&b)?;
+        debug_assert_eq!(put, sha);
+        Ok(Outcome::Stored(self.append(reason, path, Some(sha), b.len() as u64, None, now_ms)?))
+    }
+
     /// Settle-time snapshot (see [`Debouncer`]).
     pub fn snapshot_idle(&mut self, path: &str, now_ms: u64) -> Result<Outcome, HistoryError> {
         self.capture(path, Reason::Idle, now_ms)

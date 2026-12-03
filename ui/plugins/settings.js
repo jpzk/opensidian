@@ -661,7 +661,9 @@
       f.onkeydown = ev => { if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };
       f.oninput = () => {
         const v = f.value.trim();
-        if (/^[0-9]{1,9}$/.test(v) && Number(v) >= min && Number(v) <= max) cfg.set({ [key]: Number(v) });
+        // goal fh098 FR-TRIG-20: the interval takes a fraction ("0.25" -> 0.25, a 15 s throttle); days stay whole
+        const re = key === "intervalMinutes" ? /^[0-9]{1,9}(\.[0-9]{1,6})?$/ : /^[0-9]{1,9}$/;
+        if (re.test(v) && Number(v) >= min && Number(v) <= max) cfg.set({ [key]: Number(v) });
         if (typeof updateTitle === "function") updateTitle();
       };
       return f;

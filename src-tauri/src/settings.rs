@@ -433,7 +433,8 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         // #116: the Audio recorder on/off switch sits next to Canvas's, same shape
         ("core-plugins", "canvas") | ("core-plugins", "audio-recorder") | ("core-plugins", "daily-notes") | ("core-plugins", "file-recovery") => v.is_boolean(),
         // File recovery (RECON A2): whole minutes / days, as stock writes them (numbers, not strings)
-        ("file-recovery", "intervalMinutes") => v.as_u64().is_some_and(|n| n <= crate::filehist::MAX_INTERVAL_MINUTES),
+        // the interval may be fractional (stock stores 0.25 as typed and throttles 15 s, FR-TRIG-20)
+        ("file-recovery", "intervalMinutes") => v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=crate::filehist::MAX_INTERVAL_MINUTES as f64).contains(&n)),
         ("file-recovery", "keepDays") => v.as_u64().is_some_and(|n| (1..=crate::filehist::MAX_KEEP_DAYS).contains(&n)),
         // issue #115: daily-notes.json. folder / template are vault-relative paths: no "..", no NUL, not absolute,
         // no hidden component (the note writer refuses those as well: main.rs safe_rel). The format is a moment
