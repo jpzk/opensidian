@@ -89,8 +89,8 @@ var FR = null;
   }
   function fmtSize(n) {
     if (n < 1024) return n + " B";
-    if (n < 1024 * 1024) return (n / 1024).toFixed(1).replace(/\.0$/, "") + " KB";
-    return (n / 1024 / 1024).toFixed(1).replace(/\.0$/, "") + " MB";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(2) + " KB";   // binary units, 2 decimals (FR-STORE-33 "70.00 MB", FR-TYPES-02)
+    return (n / 1024 / 1024).toFixed(2) + " MB";
   }
   function fromNow(ms) {   // moment.js relativeTime thresholds (s 45, m 45, h 22, d 26, M 11)
     const s = Math.max(0, (Date.now() - ms) / 1000), r = Math.round;

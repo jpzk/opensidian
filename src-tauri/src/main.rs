@@ -2481,7 +2481,7 @@ fn filehist_clear(v: State<Vault>) -> Result<(), String> {
 pub(crate) fn filehist_cfg_written(root: &Path, file: &str) {
     match file {
         "file-recovery" => FILEHIST.reload_settings(root),
-        "core-plugins" => FILEHIST.reset(),
+        "core-plugins" => FILEHIST.plugin_switched(root, &hist_locate),
         _ => {}
     }
 }
@@ -9424,6 +9424,16 @@ fn main() {
             if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &_ev {
                 if !quit_request(_app, "app quit") {
                     api.prevent_exit();
+                }
+            }
+            // 098 file history (FR-TRIG-21 / FR-STORE-16, DEVIATE-SAFER): every orderly exit
+            // (quit_ready after the UI flush, the grace exit, an unarmed close) ends here — the
+            // history captures still deferred by the snapshot interval are stored now, after
+            // the UI's last writes, instead of dying with the process.
+            if let tauri::RunEvent::Exit = &_ev {
+                let n = FILEHIST.flush();
+                if n > 0 {
+                    eprintln!("[history] exit: {n} deferred capture(s) stored");
                 }
             }
         });
