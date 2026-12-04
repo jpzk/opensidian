@@ -38,7 +38,6 @@ on:
   workflow_dispatch:
   push:
     tags: ['sync-v*']
-    branches: ['feat/sync']
     paths:
       - 'crates/sync-*/**'
       - 'crates/syncd/**'
