@@ -397,6 +397,7 @@ impl Vault {
     pub fn open(root: &Path) -> io::Result<Vault> {
         let croot = root.canonicalize()?;
         let _ = open_dir_nofollow(&croot)?;
+        warn_if_world_writable(&croot);
         Ok(Vault { root: croot })
     }
 
@@ -1276,6 +1277,172 @@ pub fn walk_real_dirs(dir: &Path, base: &Path, out: &mut Vec<String>) {
 
 pub const MAX_WALK_DEPTH: usize = 256;
 
+/* 09-F2 — vault ACLs. Windows has no umask: a new directory inherits its parent's DACL, and both
+   C:\ (subfolders) and Windows-formatted data volumes grant Authenticated Users "Modify". A vault
+   the app creates there would be writable by every other account on the machine. New vaults get
+   an explicit PROTECTED DACL (no inheritance from the parent): owner, SYSTEM and Administrators,
+   full control, inherited by everything below. Existing vaults are checked once per process when
+   first opened, and a vault that Everyone / Authenticated Users / Users / Interactive may write is
+   reported on stderr. */
+
+/// owner (OW = Owner Rights), SYSTEM, Administrators; P = protected, OICI = files and subfolders.
+const VAULT_SDDL: &str = "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(s: *const u16, rev: u32, sd: *mut *mut core::ffi::c_void, size: *mut u32) -> i32;
+    fn GetNamedSecurityInfoW(
+        name: *const u16, otype: i32, info: u32, owner: *mut *mut core::ffi::c_void, group: *mut *mut core::ffi::c_void,
+        dacl: *mut *mut core::ffi::c_void, sacl: *mut *mut core::ffi::c_void, sd: *mut *mut core::ffi::c_void,
+    ) -> u32;
+    fn GetAce(acl: *const core::ffi::c_void, idx: u32, ace: *mut *mut core::ffi::c_void) -> i32;
+    fn ConvertSidToStringSidW(sid: *const core::ffi::c_void, out: *mut *mut u16) -> i32;
+    fn GetSecurityDescriptorControl(sd: *const core::ffi::c_void, ctl: *mut u16, rev: *mut u32) -> i32;
+}
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateDirectoryW(path: *const u16, sa: *const SecurityAttributes) -> i32;
+    fn LocalFree(h: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+}
+#[repr(C)]
+struct SecurityAttributes {
+    n_length: u32,
+    sd: *mut core::ffi::c_void,
+    inherit: i32,
+}
+
+fn create_dir_with_sddl(p: &Path, sddl: &str) -> io::Result<()> {
+    let s: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
+    let mut sd: *mut core::ffi::c_void = std::ptr::null_mut();
+    // SDDL_REVISION_1
+    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(s.as_ptr(), 1, &mut sd, std::ptr::null_mut()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let sa = SecurityAttributes { n_length: std::mem::size_of::<SecurityAttributes>() as u32, sd, inherit: 0 };
+    let w = wide_z(p);
+    let ok = unsafe { CreateDirectoryW(w.as_ptr(), &sa) };
+    let err = if ok == 0 { Some(io::Error::last_os_error()) } else { None };
+    unsafe { LocalFree(sd) };
+    match err {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// Create a NEW vault directory (parents as needed, with their inherited ACL) whose own DACL is
+/// protected: only its owner, SYSTEM and Administrators get access, whatever the parent grants.
+/// Fails if `p` already exists, like CreateDirectoryW.
+pub fn create_vault_dir(p: &Path) -> io::Result<()> {
+    if let Some(parent) = p.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    create_dir_with_sddl(p, VAULT_SDDL)
+}
+
+/// SIDs that mean "any other local account": Everyone, Authenticated Users, BUILTIN\Users,
+/// Interactive.
+const BROAD_SIDS: [&str; 4] = ["S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-4"];
+/// FILE_WRITE_DATA | FILE_APPEND_DATA (add file / add subfolder on a directory) | FILE_DELETE_CHILD
+/// | WRITE_DAC | WRITE_OWNER | GENERIC_ALL | GENERIC_WRITE.
+const WRITE_BITS: u32 = 0x2 | 0x4 | 0x40 | 0x4_0000 | 0x8_0000 | 0x1000_0000 | 0x4000_0000;
+
+fn sid_string(sid: *const core::ffi::c_void) -> Option<String> {
+    let mut out: *mut u16 = std::ptr::null_mut();
+    if unsafe { ConvertSidToStringSidW(sid, &mut out) } == 0 || out.is_null() {
+        return None;
+    }
+    let mut n = 0usize;
+    while unsafe { *out.add(n) } != 0 {
+        n += 1;
+    }
+    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(out, n) });
+    unsafe { LocalFree(out as *mut _) };
+    Some(s)
+}
+
+/// What the DACL of `p` says: (writable by a broad group — the offending SIDs —, DACL protected).
+/// A NULL DACL grants everyone everything and reports as "S-1-1-0". Allow ACEs only (deny ACEs can
+/// only narrow, so this may over-report, never under-report). Inherit-only ACEs count: they decide
+/// who may write the notes and folders below.
+fn dacl_report(p: &Path) -> io::Result<(Vec<String>, bool)> {
+    const SE_FILE_OBJECT: i32 = 1;
+    const DACL_SECURITY_INFORMATION: u32 = 4;
+    const SE_DACL_PROTECTED: u16 = 0x1000;
+    let w = wide_z(p);
+    let mut dacl: *mut core::ffi::c_void = std::ptr::null_mut();
+    let mut sd: *mut core::ffi::c_void = std::ptr::null_mut();
+    let rc = unsafe {
+        GetNamedSecurityInfoW(
+            w.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), &mut dacl,
+            std::ptr::null_mut(), &mut sd,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::from_raw_os_error(rc as i32));
+    }
+    let mut ctl: u16 = 0;
+    let mut rev: u32 = 0;
+    let protected = unsafe { GetSecurityDescriptorControl(sd, &mut ctl, &mut rev) } != 0 && ctl & SE_DACL_PROTECTED != 0;
+    let mut broad = Vec::new();
+    if dacl.is_null() {
+        broad.push(BROAD_SIDS[0].to_string());
+    } else {
+        // ACL header: AclRevision u8, Sbz1 u8, AclSize u16, AceCount u16, Sbz2 u16
+        let count = unsafe { std::ptr::read_unaligned((dacl as *const u8).add(4) as *const u16) } as u32;
+        for i in 0..count {
+            let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
+            if unsafe { GetAce(dacl, i, &mut ace) } == 0 || ace.is_null() {
+                continue;
+            }
+            // ACE_HEADER: AceType u8, AceFlags u8, AceSize u16; then Mask u32, then the SID.
+            let b = ace as *const u8;
+            let kind = unsafe { *b };
+            if kind != 0 {
+                continue; // ACCESS_ALLOWED_ACE_TYPE only
+            }
+            let mask = unsafe { std::ptr::read_unaligned(b.add(4) as *const u32) };
+            if mask & WRITE_BITS == 0 {
+                continue;
+            }
+            if let Some(s) = sid_string(unsafe { b.add(8) } as *const _) {
+                if BROAD_SIDS.contains(&s.as_str()) && !broad.contains(&s) {
+                    broad.push(s);
+                }
+            }
+        }
+    }
+    unsafe { LocalFree(sd) };
+    Ok((broad, protected))
+}
+
+/// Once per process per vault root: warn when other local accounts may write the vault.
+fn warn_if_world_writable(root: &Path) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
+    match seen.lock() {
+        Ok(mut s) => {
+            if !s.insert(root.to_path_buf()) {
+                return;
+            }
+        }
+        Err(_) => return,
+    }
+    if let Ok((broad, _)) = dacl_report(root) {
+        if !broad.is_empty() {
+            eprintln!(
+                "opensidian: WARNING: vault {} is writable by other local accounts ({}). Anyone with an account on this PC can change its notes and the scripts plugins run from it. Restrict it with: icacls \"{}\" /inheritance:r /grant:r \"%USERNAME%\":(OI)(CI)F SYSTEM:(OI)(CI)F Administrators:(OI)(CI)F",
+                root.display(),
+                broad.join(", "),
+                root.display()
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1540,5 +1707,52 @@ mod tests {
         assert!(n.iter().all(|x| !x.starts_with(".os-")), "{n:?}");
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&src_dir);
+    }
+
+    /// 09-F2: a new vault gets a protected DACL that grants no broad group anything, whatever the
+    /// parent says; the owner can still write notes in it; an existing directory is not reused.
+    #[test]
+    fn new_vault_dir_has_protected_private_dacl() {
+        let base = fresh("vacl");
+        // a parent as permissive as C:\ subfolders / a data volume: Authenticated Users Modify
+        let parent = base.join("open");
+        create_dir_with_sddl(&parent, "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;AU)").unwrap();
+        let (broad, _) = dacl_report(&parent).unwrap();
+        assert_eq!(broad, vec!["S-1-5-11".to_string()], "fixture must look world-writable");
+        let v = parent.join("deep").join("Vault");
+        create_vault_dir(&v).unwrap();
+        let (broad, protected) = dacl_report(&v).unwrap();
+        assert!(broad.is_empty(), "new vault writable by {broad:?}");
+        assert!(protected, "new vault DACL must not inherit from its parent");
+        fs::write(v.join("Welcome.md"), b"hi").unwrap();
+        let (broad, _) = dacl_report(&v.join("Welcome.md")).unwrap();
+        assert!(broad.is_empty(), "note inside the vault writable by {broad:?}");
+        assert!(Vault::open(&v).unwrap().is_file(Path::new("Welcome.md")));
+        assert_eq!(create_vault_dir(&v).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// 09-F2: the world-writable check sees Everyone / Users write ACEs (also inherit-only ones),
+    /// and ignores read-only grants and grants to other SIDs.
+    #[test]
+    fn world_writable_vault_is_detected() {
+        let base = fresh("wwv");
+        let cases: [(&str, &str, &[&str]); 5] = [
+            ("ro", "D:P(A;OICI;FA;;;OW)(A;OICI;0x1200a9;;;WD)", &[]),
+            ("wd", "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;WD)", &["S-1-1-0"]),
+            ("bu", "D:P(A;OICI;FA;;;OW)(A;;0x4;;;BU)", &["S-1-5-32-545"]),
+            ("io", "D:P(A;OICI;FA;;;OW)(A;OICIIO;GW;;;AU)", &["S-1-5-11"]),
+            ("sy", "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)", &[]),
+        ];
+        for (name, sddl, want) in cases {
+            let d = base.join(name);
+            create_dir_with_sddl(&d, sddl).unwrap();
+            let (broad, protected) = dacl_report(&d).unwrap();
+            assert_eq!(broad, want.iter().map(|s| s.to_string()).collect::<Vec<_>>(), "{name}: {sddl}");
+            assert!(protected, "{name}");
+            // opening it only warns; it must not refuse
+            Vault::open(&d).unwrap();
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 }
