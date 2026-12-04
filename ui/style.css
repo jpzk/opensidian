@@ -627,6 +627,13 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
 :root { --os-win-radius: 12px }
 html.os-wround, html.os-wround body { background: transparent }
 html.os-wround body { clip-path: inset(0 round var(--os-win-radius)) }
+/* #439 live switch (Edgy -> Round, fullscreen/maximized -> restored): clip-path ADDED to a body that
+   was not composited clipped nothing on the box (wcbr6/wcbr7: [wcr:round,12,...] computed, corners
+   still opaque (24 24 37); a window LAUNCHED round was fine) — WebKit only re-evaluates "clip-path
+   with composited descendants" in a full compositing update. will-change: opacity makes body its own
+   composited layer IN THE SAME style change, so the clip becomes that layer's mask, which clips the
+   whole subtree. opacity (not transform): no containing block for position: fixed descendants. */
+html.os-wround body { will-change: opacity }
 html.os-wround body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
                               background: var(--bg-base) }
 /* R9.1 ribbon: fixed 44px icon strip, survives sidebar collapse. overflow: hidden like stock 1.13.7
