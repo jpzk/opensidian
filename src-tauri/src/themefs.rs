@@ -185,26 +185,47 @@ pub const FONT_KEYS: [(&str, &str); 3] = [
     ("monospace", "monospaceFontFamily"),
 ];
 
+// issue #416 (docs/accent/stock-accent.md R6/R8/R10): Appearance > Accent color.
+// Same file, same merge-write, read with the font keys (kind "accent") so the
+// row needs no new command. The FILE value is returned verbatim (a hand-edited
+// "#ABC" is the UI's business, R10); a WRITE is only ever stock's own shape:
+// lowercase "#rrggbb", or "" for Restore default (key KEPT, R8).
+pub const ACCENT_KIND: (&str, &str) = ("accent", "accentColor");
+
+/// A value the app may write as accentColor: "" or "#rrggbb" (lowercase hex).
+pub fn accent_ok(v: &str) -> bool {
+    v.is_empty()
+        || (v.len() == 7
+            && v.starts_with('#')
+            && v[1..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
 fn font_key(kind: &str) -> Result<&'static str, String> {
     FONT_KEYS
         .iter()
+        .chain(std::iter::once(&ACCENT_KIND))
         .find(|(k, _)| *k == kind)
         .map(|(_, key)| *key)
         .ok_or_else(|| format!("unknown font kind {kind:?}"))
 }
 
-/// (kind, raw value) for the three keys; absent or non-string = "".
+/// (kind, raw value) for the three font keys, then ("accent", accentColor);
+/// absent or non-string = "".
 pub fn fonts(root: &Path) -> Vec<(&'static str, String)> {
     let m = read_appearance(root).unwrap_or_default();
     FONT_KEYS
         .iter()
+        .chain(std::iter::once(&ACCENT_KIND))
         .map(|(kind, key)| (*kind, m.get(*key).and_then(|v| v.as_str()).unwrap_or("").to_string()))
         .collect()
 }
 
-/// Merge-write one font key. A no-change write leaves the bytes alone.
+/// Merge-write one font key (or the accent). A no-change write leaves the bytes alone.
 pub fn set_font(root: &Path, kind: &str, value: &str) -> Result<(), String> {
     let key = font_key(kind)?;
+    if kind == ACCENT_KIND.0 && !accent_ok(value) {
+        return Err(format!("accent color {value:?} is not #rrggbb"));
+    }
     let mut m = read_appearance(root)?; // Err = refuse, never overwrite
     if m.get(key).and_then(|v| v.as_str()) == Some(value) {
         return Ok(());
@@ -1246,6 +1267,35 @@ mod tests {
         assert_eq!(v["interfaceFontFamily"], "", "REQ-13: reset keeps the key as \"\"");
         assert!(set_font(&root, "bogus", "x").is_err());
         assert_eq!(fonts(&root)[1], ("text", hostile.to_string()));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// issue #416 (docs/accent R6/R8/R10): accentColor rides fonts()/set_font as
+    /// kind "accent" — stock's "#rrggbb" written, reset keeps the key as "",
+    /// other keys kept, a hand-edited value read verbatim, a malformed WRITE refused
+    /// without touching the file.
+    #[test]
+    fn themefs_accent_color_round_trip() {
+        let root = tmp_vault("accent");
+        assert_eq!(fonts(&root)[3], ("accent", String::new()));
+        fs::write(root.join(APPEARANCE_FILE), r#"{"cssTheme": "Minimal"}"#).unwrap();
+        set_font(&root, "accent", "#e04a3a").unwrap();
+        let v: Value = serde_json::from_str(&bytes(&root)).unwrap();
+        assert_eq!(v["accentColor"], "#e04a3a");
+        assert_eq!(v["cssTheme"], "Minimal", "R6: other keys kept");
+        let b = bytes(&root);
+        for bad in ["#ABCDEF", "#abc", "e04a3a", "#e04a3g", "red", "#e04a3a0", "rgb(1,2,3)"] {
+            assert!(set_font(&root, "accent", bad).is_err(), "{bad:?} must be refused");
+        }
+        assert_eq!(bytes(&root), b, "a refused write leaves the bytes alone");
+        set_font(&root, "accent", "#e04a3a").unwrap();
+        assert_eq!(bytes(&root), b, "no-change write is byte-identical");
+        set_font(&root, "accent", "").unwrap();
+        let v: Value = serde_json::from_str(&bytes(&root)).unwrap();
+        assert_eq!(v["accentColor"], "", "R8: reset keeps the key as \"\"");
+        fs::write(root.join(APPEARANCE_FILE), r##"{"accentColor": "#ABC"}"##).unwrap();
+        assert_eq!(fonts(&root)[3], ("accent", "#ABC".to_string()), "R10: read verbatim");
+        assert!(accent_ok("") && accent_ok("#0f9a3c") && !accent_ok("#0F9A3C"));
         let _ = fs::remove_dir_all(&root);
     }
 
