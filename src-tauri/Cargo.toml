@@ -49,6 +49,11 @@ hayro = "=0.7.1"
 sha2 = "=0.10.9"
 url = "=2.5.9"
 
+# 098 file history (FR-STORE-04): history keys are NFC like stock ("Café.md" for an
+# NFD file name). NO NEW CRATE: icu_normalizer 2.3.0 (Unicode-3.0) and its data are
+# ALREADY in Cargo.lock (url -> idna -> idna_adapter); `=` pins the locked version.
+icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
+
 # goal settings-general — the signed update check (updates.rs) verifies the release
 # SHA256SUMS.asc (OpenPGP, EdDSA) against the embedded pinned key. ONE NEW CRATE:
 #   ed25519-compact 2.4.2 (2026-08-19, MIT, sha256 f05391a5…41da), default

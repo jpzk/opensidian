@@ -193,6 +193,7 @@ cmd-canvas-new-file = キャンバス: 新しいキャンバスを作成
 cmd-daily-notes = デイリーノート: 今日のデイリーノートを開く
 cmd-daily-notes-goto-prev = デイリーノート: 前のデイリーノートを開く
 cmd-daily-notes-goto-next = デイリーノート: 次のデイリーノートを開く
+cmd-file-recovery-open = ファイル復元: ローカル履歴を開く
 cmd-editor-delete-paragraph = 段落を削除
 cmd-editor-insert-attachment = 添付ファイルを挿入
 cmd-editor-follow-link = カーソル位置のリンクを開く

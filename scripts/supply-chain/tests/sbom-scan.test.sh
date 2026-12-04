@@ -44,7 +44,77 @@ refuses "json without .results"           "$S" enrich "$F/osv.sarif" "$SBOM" u
 eq "merge: category automationDetails.id"         "$(jq -r '.runs[0].automationDetails.id' "$t/m.sarif")" sbom-linux-x86_64/
 eq "merge: one run, rules unique, results concat" "$(jq -c '[(.runs|length), (.runs[0].tool.driver.rules|length), (.runs[0].results|length)]' "$t/m.sarif")" '[1,5,10]'
 eq "summary counts"                               "$("$S" summary x "$t/e.sarif")" \
-  "- **x**: 5 findings | critical 1, high 1, medium 1, low 1, unknown 1 | fix available 2, no fix yet 3"
+  "- **x**: 5 findings | critical 1, high 1, medium 1, low 1, informational 0, unknown 1 | fix available 2, no fix yet 3"
+
+# --- informational advisories (RustSec unmaintained: no CVSS) + the check gate ---------------
+cat >"$t/i.sarif" <<'JSON'
+{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"osv-scanner","rules":[
+  {"id":"RUSTSEC-2025-0075","shortDescription":{"text":"RUSTSEC-2025-0075"},"properties":{}}]}},
+ "results":[{"ruleId":"RUSTSEC-2025-0075","ruleIndex":0,"level":"warning","kind":"fail",
+  "message":{"text":"Package 'unic-char-range@0.9.0' is vulnerable to 'RUSTSEC-2025-0075'."},
+  "locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///abs/x.cdx.json"}}}]}]}]}
+JSON
+cat >"$t/i.json" <<'JSON'
+{"results":[{"packages":[{"package":{"name":"unic-char-range","version":"0.9.0","ecosystem":"crates.io"},
+ "groups":[{"ids":["RUSTSEC-2025-0075"],"aliases":["RUSTSEC-2025-0075"],"max_severity":""}],
+ "vulnerabilities":[{"id":"RUSTSEC-2025-0075","affected":[{"package":{"name":"unic-char-range","ecosystem":"crates.io"},
+  "database_specific":{"informational":"unmaintained","cvss":null}}]}]}]}]}
+JSON
+"$S" enrich "$t/i.sarif" "$t/i.json" release-assets/v0.0.0/m.cdx.json >"$t/ie.sarif"
+"$S" merge sbom-macos-aarch64 "$t/ie.sarif" >"$t/im.sarif"
+eq "informational: rule property, no security-severity" "$(jq -r '.runs[0].tool.driver.rules[0].properties | "\(.informational)/\(.["security-severity"] // "none")"' "$t/im.sarif")" unmaintained/none
+eq "informational: severity informational / level note"  "$(jq -r '.runs[0].results[0] | "\(.properties.severity)/\(.level)"' "$t/im.sarif")" informational/note
+eq "informational: summary bucket" "$("$S" summary m "$t/im.sarif")" \
+  "- **m**: 1 findings | critical 0, high 0, medium 0, low 0, informational 1, unknown 0 | fix available 0, no fix yet 1"
+eq "no informational marker on CVSS-scored rules" "$(jq '[.runs[0].tool.driver.rules[] | select(.properties.informational)] | length' "$t/e.sarif")" 0
+if "$S" check "$t/im.sarif" 2>/dev/null; then ok "check: only informational rules accepted"; else bad "check: only informational rules refused"; fi
+if "$S" check "$t/m.sarif" 2>/dev/null; then ok "check: scored rules accepted"; else bad "check: scored rules refused"; fi
+"$S" merge sbom-mix "$t/e.sarif" "$t/ie.sarif" >"$t/mix.sarif"
+if "$S" check "$t/mix.sarif" 2>/dev/null; then ok "check: scored + informational accepted"; else bad "check: mixed refused"; fi
+jq '.runs[0].results = [] | .runs[0].tool.driver.rules |= map(.properties = {})' "$t/m.sarif" >"$t/z.sarif"
+if "$S" check "$t/z.sarif" 2>/dev/null; then ok "check: zero results accepted"; else bad "check: zero results refused"; fi
+jq '.runs[0].tool.driver.rules |= map(.properties |= del(.["security-severity"]))' "$t/m.sarif" >"$t/nos.sarif"
+refuses "check: results but no severity mapped (not informational)" "$S" check "$t/nos.sarif"
+jq '.runs[0].tool.driver.rules += [{"id":"X","properties":{}}]' "$t/im.sarif" >"$t/imx.sarif"
+refuses "check: informational + unscored non-informational"         "$S" check "$t/imx.sarif"
+
+# --- fetch: no draft after a publish (fake GitHub API via a curl stub on PATH) ---------------
+mkdir -p "$t/bin" "$t/api"
+cat >"$t/bin/curl" <<'SH'
+#!/usr/bin/env bash
+o=; url=
+while [ $# -gt 0 ]; do case "$1" in -o) o=$2; shift 2 ;; -H) shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
+k=$(printf '%s' "${url#https://api.test}" | tr '/?&=' '____')
+[ -f "$FAKE_API/$k" ] || { echo "curl stub: 404 $url" >&2; exit 22; }
+if [ -n "$o" ]; then cp "$FAKE_API/$k" "$o"; else cat "$FAKE_API/$k"; fi
+SH
+chmod +x "$t/bin/curl"
+api() { printf '%s' "$1" | tr '/?&=' '____'; }
+A=$t/api; R=/repos/o/r
+cp "$SBOM" "$A/$(api $R/releases/assets/11)"
+sha256sum "$SBOM" | sed 's#  .*#  opensidian-0.0.0-x86_64.cdx.json#' >"$A/$(api $R/releases/assets/12)"
+echo '{"id":1,"tag_name":"v0.0.0","draft":false,"assets":[{"name":"opensidian-0.0.0-x86_64.cdx.json","id":11},{"name":"opensidian-0.0.0-x86_64.cdx.json.sha256","id":12}]}' >"$A/$(api $R/releases/latest)"
+echo '[{"id":1,"tag_name":"v0.0.0","draft":false,"assets":[]}]' >"$A/$(api "$R/releases?per_page=100")"
+echo '{"workflow_runs":[{"id":77}]}' >"$A/$(api "$R/actions/workflows/release.yml/runs?status=success&per_page=1")"
+mkdir -p "$t/z1"; echo report >"$t/z1/crosscheck.txt"; (cd "$t/z1" && zip -q -X "$t/cc.zip" crosscheck.txt)
+cp "$t/cc.zip" "$A/$(api $R/actions/artifacts/5/zip)"
+echo "{\"artifacts\":[{\"name\":\"sbom-crosscheck\",\"id\":5,\"digest\":\"sha256:$(sha256sum "$t/cc.zip" | cut -d' ' -f1)\",\"expired\":false}]}" >"$A/$(api "$R/actions/runs/77/artifacts?per_page=100")"
+fenv() { env PATH="$t/bin:$PATH" FAKE_API="$A" GH_TOKEN=x GITHUB_REPOSITORY=o/r GITHUB_API_URL=https://api.test "$@"; }
+if fenv "$S" fetch "$t/f1" latest drafts 2>"$t/f1.err"; then
+  eq "fetch latest+drafts, no draft: published SBOM kept" "$(cut -f1,2,4,5 "$t/f1/manifest.tsv")" "$(printf 'published\tv0.0.0\tlinux\tx86_64')"
+  eq "fetch: fallback best effort logged"            "$(grep -c 'artifact fallback is best effort' "$t/f1.err")" 1
+  eq "fetch: artifact without *.cdx.json skipped"     "$(grep -c 'sbom-crosscheck (release.yml run 77) holds no \*.cdx.json: skipped' "$t/f1.err")" 1
+else cat "$t/f1.err"; bad "fetch latest+drafts with no draft failed"; fi
+refuses "fetch drafts alone, no draft, no SBOM artifact" fenv "$S" fetch "$t/f2" drafts
+refuses "fetch artifacts explicitly, no SBOM artifact"   fenv "$S" fetch "$t/f3" artifacts
+mkdir -p "$t/z2"; cp "$SBOM" "$t/z2/"; sha256sum "$SBOM" | sed 's#  .*#  opensidian-0.0.0-x86_64.cdx.json#' >"$t/z2/opensidian-0.0.0-x86_64.cdx.json.sha256"
+(cd "$t/z2" && zip -q -X "$t/sb.zip" opensidian-0.0.0-x86_64.cdx.json opensidian-0.0.0-x86_64.cdx.json.sha256)
+cp "$t/sb.zip" "$A/$(api $R/actions/artifacts/6/zip)"
+jq --arg d "sha256:$(sha256sum "$t/sb.zip" | cut -d' ' -f1)" '.artifacts += [{"name":"sbom-linux-x86_64","id":6,"digest":$d,"expired":false}]' \
+  "$A/$(api "$R/actions/runs/77/artifacts?per_page=100")" >"$t/arts" && mv "$t/arts" "$A/$(api "$R/actions/runs/77/artifacts?per_page=100")"
+if fenv "$S" fetch "$t/f4" drafts 2>"$t/f4.err"; then
+  eq "fetch drafts, no draft: SBOM artifact used, crosscheck skipped" "$(cut -f1,4,5 "$t/f4/manifest.tsv")" "$(printf 'artifact\tlinux\tx86_64')"
+else cat "$t/f4.err"; bad "fetch drafts with an SBOM artifact failed"; fi
 
 # --- dependency snapshot ---------------------------------------------------------------------
 SHA=0123456789abcdef0123456789abcdef01234567

@@ -196,6 +196,7 @@ cmd-canvas-new-file = Canvas: Create new canvas
 cmd-daily-notes = Daily notes: Open today's daily note
 cmd-daily-notes-goto-prev = Daily notes: Open previous daily note
 cmd-daily-notes-goto-next = Daily notes: Open next daily note
+cmd-file-recovery-open = File recovery: Open local history
 cmd-editor-delete-paragraph = Delete paragraph
 cmd-editor-insert-attachment = Insert attachment
 cmd-editor-follow-link = Follow link under cursor

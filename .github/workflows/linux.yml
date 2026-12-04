@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Linux PR build + test (operator 2026-11-23: PRs that are not macOS-specific were only tested on
-# Linux by the release workflow and on the coordinator box). Runs on EVERY pull_request to develop
-# or main (no paths filter) and by workflow_dispatch.
+# Linux build + test. Triggers (operator 2026-12-04: no CI - builds, SBOM - on non develop/main/release
+# branches; supersedes the 2026-11-23 "every pull_request" and 2026-11-27 "release PRs only" decisions):
+# push to develop, main, v*-release and release/** (no paths filter), and workflow_dispatch (input `pr`
+# tests a PR head on demand). NO pull_request trigger; every job also carries the BRANCH GUARD if:.
 #
 # Jobs:
 #   test          ubuntu-26.04 (x86_64). packaging/ci/linux-test.sh runs, INSIDE the pinned release
@@ -14,9 +15,9 @@
 #                   cargo build --locked --profile devfast
 #                 The host step runs scripts/supply-chain/rust-toolchain.sh --manifest-only first (the pin
 #                 the container's tarball check derives from). Logs are uploaded as an artifact.
-#   supply-chain  .github/workflows/supply-chain.yml via workflow_call (operator 2026-11-23, supersedes the
-#                 2026-11-17 "no pull_request" decision): pin-check, cargo audit / deny / vet, vendored JS
-#                 CVE, glib vendor check, VEX check, gate self-tests on every PR, same fail-closed jobs.
+#   supply-chain  .github/workflows/supply-chain.yml via workflow_call, on workflow_dispatch only (a PR
+#                 head tested with pr=<n>): pin-check, cargo audit / deny / vet, vendored JS CVE, glib
+#                 vendor check, VEX check, gate self-tests. On push supply-chain.yml runs by itself.
 #   NOT here - AppImage build + headless launch smoke (stays in release.yml + the coordinator box):
 #     - the headless Linux launch smoke runs in release.yml (job smoke, packaging/ci/launch-smoke.sh:
 #       Xvfb on the runner / in the pinned Fedora 44 base) on the release artifacts, not per PR.
@@ -29,11 +30,14 @@
 #   suite grows; never lower them to make a PR green.
 #
 # workflow_dispatch input `pr` (a PR number): test that PR's head (refs/pull/<pr>/head) with THIS
-# workflow, without pushing to the PR branch. 0 / empty = the dispatched ref itself.
+# workflow, without pushing to the PR branch. 0 / empty = the dispatched ref itself. The PR ref is
+# used only when inputs.pr > 0 (numeric compare: "0", "" and a push event's null all coerce to 0).
+# A bare `inputs.pr &&` test treated the dispatched "0" as truthy and checked out refs/pull/0/head
+# (runs 47263380254, 47263592400).
 #
 # Hardening (same rules as supply-chain.yml / macos.yml):
-#   - pull_request only, NEVER pull_request_target: a fork PR runs with a read-only GITHUB_TOKEN and
-#     no secrets (GitHub's default for fork PRs), and on top of that every job here is read-only.
+#   - push + workflow_dispatch only; no pull_request and NEVER pull_request_target. Every job here is
+#     read-only (a dispatched pr=<n> run checks out the PR head with a read-only token, no secrets).
 #   - top-level permissions contents: read; the only widening is actions: read (read-only) on the
 #     supply-chain call, which sbom-crosscheck needs (see that job); no secrets referenced.
 #   - checkout never persists the token (persist-credentials: false).
@@ -45,6 +49,11 @@
 name: Linux build + test
 
 on:
+  # operator 2026-12-04: no CI on non develop/main/release branches -> NO pull_request (a PR runs
+  # feature-branch code); push to the integration + release branches only. A PR is still testable
+  # on demand: workflow_dispatch with pr=<n>.
+  push:
+    branches: [develop, main, 'v*-release', 'release/**']
   workflow_dispatch:
     inputs:
       pr:
@@ -56,16 +65,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: linux-${{ github.event.pull_request.number || github.ref }}-${{ inputs.pr || 0 }}
+  group: linux-${{ github.ref }}-${{ inputs.pr > 0 && inputs.pr || 0 }}
   cancel-in-progress: true
 
 env:
   RUST_TOOLCHAIN: '1.98.0'        # = rust-toolchain.toml = appimage-build.sh; checked by rust-toolchain.sh + linux-test.sh
   CARGO_TERM_COLOR: always
 
+# BRANCH GUARD (operator 2026-12-04: no CI - builds, tests, SBOM - on non develop/main/release
+# branches). Every job below carries the same job-level if: as defense in depth on top of on:,
+# which old branch copies of this file can bypass. True only for schedule / workflow_dispatch /
+# release / workflow_run, or a ref of develop, main, release/**, v*-release or a v* tag. A
+# workflow_call sees its CALLER's event and ref, so release.yml (tags v*, v*-release) passes.
 jobs:
   test:
+    # was: PR base main only (operator 2026-11-27); PRs no longer trigger this workflow at all.
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: cargo test + build (x86_64, pinned build container)
+    # dispatch with pr=<n> still tests any PR head on demand.
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions:
@@ -74,11 +98,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
       - name: what is tested
         shell: bash
         env:
-          PR_INPUT: ${{ inputs.pr }}
+          PR_INPUT: ${{ inputs.pr > 0 && inputs.pr || '' }}
         run: |
           echo "event ${GITHUB_EVENT_NAME} ref ${GITHUB_REF} pr-input ${PR_INPUT:-none} head $(git rev-parse HEAD)"
           echo "image: ${ImageOS:-?} ${ImageVersion:-?} $(uname -m)"; grep -E '^(PRETTY_NAME|VERSION_ID)=' /etc/os-release
@@ -119,6 +143,14 @@ jobs:
           retention-days: 14
 
   icons:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     # #275: every committed icon PNG (Linux launcher/window icons + the macOS app icon) re-rendered
     # from its svg with the pinned renderer (packaging/linux/render-icons.sh: Fedora 44 GA image by
     # digest + librsvg2-tools-2.62.0-1.fc44) must equal the committed bytes: git status stays clean.
@@ -131,7 +163,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
       - name: packaging/linux/render-icons.sh, then git status must be clean
         run: |
           set -u
@@ -157,6 +189,16 @@ jobs:
           retention-days: 14
 
   supply-chain:
+    # dispatch only (the `pr` input path): on push to develop/main/release supply-chain.yml runs
+    # by its own push trigger, so calling it here as well would run every check twice.
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: supply chain
     # a called workflow only gets what the caller grants: supply-chain.yml's sbom-crosscheck job (#299)
     # asks for actions: read (sbom-scan-android artifact) -> without it the run is a startup_failure
@@ -166,4 +208,4 @@ jobs:
       actions: read
     uses: ./.github/workflows/supply-chain.yml
     with:
-      ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}

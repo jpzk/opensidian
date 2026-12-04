@@ -2724,3 +2724,69 @@ html.os-mac #wframe, html.os-mac #wrz { display: none }
 html.os-mac #rtabs.wfinset, html.os-mac .tabbar.wfinset { padding-right: 0 }
 html.os-mac #ribbon { padding-top: 30px }
 html.os-mac #stabs { padding-top: 30px }
+
+/* goal fh098: the File recovery modal (ui/filerec.js), stock 1.13.7's layout (RECON A5, shots 03/06): one wide card
+   over the workspace (and over Settings, A3), left = "Choose a file..." picker + the file's snapshots newest first
+   (date, size below), right = file name, "Show changes" switch, Copy, Restore, then the snapshot text (editable,
+   throwaway, A13) or the inline line diff (A12: removed red, added green). Above Settings (55), below the notice (71). */
+.fr-container { position: fixed; inset: 0; z-index: 66; background: var(--scrim);
+                display: flex; align-items: center; justify-content: center }
+.fr-container[hidden] { display: none }
+.fr-confbox { z-index: 68 }
+#frcard { position: relative; display: flex; width: min(1100px, 100vw); height: min(677px, 86vh); box-sizing: border-box;
+          background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--border); border-radius: 10px;
+          box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome); overflow: hidden; padding: 0 }
+#frcard .fr-left { width: 250px; flex: none; display: flex; flex-direction: column; box-sizing: border-box; padding: 8px;
+                   border-right: 1px solid var(--border); background: var(--bg-surface); position: relative }
+#frcard .fr-input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 10px; border-radius: 6px; font-size: 13px;
+                    border: 1px solid var(--border); background: var(--bg-base); color: var(--text-chrome); outline: none }
+#frcard .fr-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
+#frcard .fr-pick { position: absolute; left: 8px; right: 8px; top: 42px; z-index: 2; max-height: 300px; overflow-y: auto;
+                   background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; padding: 4px;
+                   box-shadow: 0 4px 14px var(--shadow-modal) }
+#frcard .fr-pick[hidden] { display: none }
+#frcard .fr-pickrow { padding: 5px 8px; border-radius: 4px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#frcard .fr-pickrow.is-selected { background: var(--bg-hover, rgba(127,127,127,.18)) }
+#frcard .fr-list { flex: 1; overflow-y: auto; margin-top: 8px }
+#frcard .file-recovery-list-item-header { padding: 6px 8px; border-radius: 5px; cursor: pointer; margin-bottom: 2px }
+#frcard .file-recovery-list-item-header .fr-date { font-size: 13px }
+#frcard .file-recovery-list-item-header .fr-size { font-size: 11px; color: var(--text-quiet) }
+#frcard .file-recovery-list-item-header.is-active { background: var(--accent-mauve); color: var(--bg-base) }
+#frcard .file-recovery-list-item-header.is-active .fr-size { color: inherit; opacity: .85 }
+#frcard .fr-right { flex: 1; display: flex; flex-direction: column; min-width: 0 }
+#frcard .fr-head { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 44px 0 16px; border-bottom: 1px solid var(--border) }
+#frcard .fr-head[hidden] { display: none }
+#frcard .fr-title { flex: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#frcard .fr-ctl { display: flex; align-items: center; gap: 8px }
+#frcard .fr-difflabel { font-size: 13px; cursor: pointer }
+#frcard .fr-diff { width: 32px; height: 18px; border-radius: 9px; background: var(--border); position: relative; cursor: pointer; margin-right: 8px }
+#frcard .fr-diff::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-base); transition: left .1s }
+#frcard .fr-diff.is-enabled { background: var(--accent-mauve) }
+#frcard .fr-diff.is-enabled::after { left: 16px }
+#frcard .fr-ctl button { height: 28px; padding: 0 12px; border-radius: 5px; border: 1px solid var(--border); font-size: 13px;
+                         background: var(--interactive-normal, var(--bg-surface)); color: var(--text-chrome); cursor: pointer }
+#frcard .fr-ctl button:disabled { opacity: .5; cursor: default }
+#frcard .fr-close { position: absolute; top: 10px; right: 14px; font-size: 20px; line-height: 20px; cursor: pointer; color: var(--text-quiet) }
+#frcard .fr-body { flex: 1; overflow: auto; min-height: 0; display: flex }
+#frcard .file-recovery-text { flex: 1; resize: none; border: 0; outline: none; padding: 16px 24px; font: 14px/1.6 var(--font-text, inherit);
+                   background: transparent; color: var(--text-chrome); white-space: pre-wrap }
+#frcard .file-recovery-diff { flex: 1; display: flex; min-width: 0 }
+#frcard .diff-view { flex: 1; padding: 16px 24px; font: 14px/1.6 var(--font-text, inherit); white-space: pre-wrap; word-break: break-word }
+#frcard .diff-line.mod-left { background: rgba(233, 49, 71, .18); color: var(--accent-red) }
+#frcard .diff-line.mod-right { background: rgba(8, 185, 78, .18); color: var(--accent-green) }
+#frcard .file-recovery-list-item-header:focus { outline: none; box-shadow: inset 0 0 0 2px var(--border-focus-ring) }
+#frcard .diff-line .diff-word { border-radius: 2px }
+#frcard .diff-line.mod-left .diff-word { background: rgba(233, 49, 71, .35) }
+#frcard .diff-line.mod-right .diff-word { background: rgba(8, 185, 78, .35) }
+#frcard .fr-empty { padding: 48px 48px; font-size: 14px }
+#frcard .fr-empty[hidden] { display: none }
+#frconf .modal { width: 420px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated));
+                 border: 1px solid var(--border); border-radius: 8px; padding: 18px 20px 16px; color: var(--text-chrome);
+                 box-shadow: 0 8px 30px var(--shadow-modal) }
+#frconf .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 10px }
+#frconf .modal-content { font-size: 13px; line-height: 1.5 }
+#frconf .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px }
+#frconf button { height: 30px; min-width: 90px; border: 0; border-radius: 5px; font-size: 13px; cursor: pointer;
+                 background: var(--bg-button-plain); color: var(--bg-base) }
+#frconf button.mod-destructive { background: var(--text-banner-error) }
+.cpb-btn.fr-clear { color: var(--text-banner-error) }
