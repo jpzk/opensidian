@@ -12,6 +12,9 @@
 #                     fresh by this run (missing / stale DB -> red), SARIF enriched with
 #                     security-severity (CVSS) and the fixed version, one upload per SBOM category
 #                     sbom-<platform>-<arch> to the PRIVATE code-scanning tab; summary per artifact.
+#                     Platforms come from the asset name (sbom-scan.sh platform): linux, macos,
+#                     windows (opensidian-<V>-windows-x86_64.cdx.json from windows.yml -> category
+#                     sbom-windows-x86_64), android.
 #   dependency-graph  the same SBOMs as a Dependency submission snapshot (npm + cargo only; deb /
 #                     generic / other components are skipped and counted) so Dependabot sees the
 #                     vendored npm packages and the crates. Stable correlator: resubmission replaces.
