@@ -370,13 +370,16 @@ jobs:
             -L "$RUNNER_TEMP/out/$F" 2> "$RUNNER_TEMP/osv.err" \
             || { cat "$RUNNER_TEMP/osv.err" >&2; exit 1; }
           cat "$RUNNER_TEMP/osv.err" >&2
-          # coverage from osv-scanner's own "found N packages" line: it must equal the SBOM's cargo +
-          # npm purls (WebView2, the CRT, Windows and Inno Setup have no OSV ecosystem: listed, not scanned)
+          # coverage from osv-scanner's own "found N packages" line: osv-scanner counts every SBOM
+          # component with a purl, i.e. the cargo + npm purls (scanned) plus pkg:generic/inno-setup
+          # (read, then dropped as "local/unscannable": no OSV ecosystem). WebView2, the CRT and
+          # Windows carry no purl and are listed, not scanned.
           n=$(sed -n 's/^Scanned .* file and found \([0-9][0-9]*\) packages$/\1/p' "$RUNNER_TEMP/osv.err")
           want=$(jq '[.components[] | select(.purl // "" | test("^pkg:(cargo|npm)/"))] | length' "$RUNNER_TEMP/out/$F")
-          echo "osv-scanner read ${n:-?} packages from the SBOM; SBOM cargo + npm purls: $want"
-          [ -n "$n" ] && [ "$want" -gt 0 ] && [ "$n" -eq "$want" ] \
-            || { echo "::error::osv-scanner did not read every SBOM package (${n:-none} != $want)"; exit 1; }
+          gen=$(jq '[.components[] | select(.purl // "" | startswith("pkg:generic/"))] | length' "$RUNNER_TEMP/out/$F")
+          echo "osv-scanner read ${n:-?} packages from the SBOM; SBOM cargo + npm purls: $want, pkg:generic: $gen"
+          [ -n "$n" ] && [ "$want" -gt 0 ] && [ "$n" -eq $((want + gen)) ] \
+            || { echo "::error::osv-scanner did not read every SBOM package (${n:-none} != $want + $gen)"; exit 1; }
           # gate 1 (as the release's WebKit gate): no finding with a fixed version
           scripts/supply-chain/osv-fixed-gate.sh "$RUNNER_TEMP/osv-windows-x86_64.json" | tee -a "$GITHUB_STEP_SUMMARY"
           # gate 2 (as the macOS SBOM scan): no finding at all that the VEX does not cover
