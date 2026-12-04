@@ -637,7 +637,7 @@
     return t;
   }
   /* ---- goal fh098: the File recovery options pane (core-file-recovery), stock's four rows (RECON A2, shot 02):
-     Snapshot interval + History length (text fields, written as you type to <vault>/.obsidian/file-recovery.json
+     Snapshot interval + History length (text fields, written on commit = Tab/Enter/blur, FR-ENTRY-12, to <vault>/.obsidian/file-recovery.json
      {"intervalMinutes","keepDays"} through FR.cfg: merge, unknown keys and untouched raw values kept (FR-ENTRY-20);
      a value that is not a number >= min is not written, a blank field commits 0 (FR.parseField)), Snapshots: View (the recovery modal over Settings, empty
      "Choose a file..." picker, A3), Clear history: Clear (asks, then purges, A19).
@@ -661,15 +661,13 @@
       f.onkeydown = ev => { if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };
       /* FR-ENTRY-13/14, FR-STORE-08: numeric text is a number ("1e2" = 100, "0.25" = 0.25); a value below min (or not a
          number) is rejected SILENTLY: the field keeps the text, the file keeps the last valid value. A BLANK field is
-         stored as 0 when committed (Tab / Enter / blur), never per keystroke (select-all + Backspace before typing). */
-      f.oninput = () => {
-        const n = FR.parseField(f.value, min, max);
-        if (typeof n === "number") cfg.set({ [key]: n });
-        if (typeof updateTitle === "function") updateTitle();
-      };
+         stored as 0 when committed (Tab / Enter / blur), never per keystroke (select-all + Backspace before typing).
+         FR-ENTRY-12 (MATCH stock): file-recovery.json is written ONLY on commit (the change event = Tab / Enter / blur);
+         a keystroke only refreshes the census. */
+      f.oninput = () => { if (typeof updateTitle === "function") updateTitle(); };
       f.onchange = () => {
-        const n = FR.parseField(f.value, min, max);
-        if (n === null) cfg.set({ [key]: 0 });
+        const n = FR.commitField(f.value, min, max);
+        if (typeof n === "number") cfg.set({ [key]: n });
         if (typeof updateTitle === "function") updateTitle();
       };
       return f;

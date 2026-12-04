@@ -128,6 +128,13 @@ var FR = null;
     const n = Number(v);
     return Number.isFinite(n) && n >= min && n <= max ? n : undefined;
   }
+  /* FR-ENTRY-12: the value a COMMIT (Tab / Enter / blur = the field's change event) writes to file-recovery.json:
+     a valid number as typed, a blank field = 0 (FR-STORE-08), undefined = rejected (nothing written, FR-ENTRY-13).
+     Keystrokes (input events) never write. */
+  function commitField(text, min, max) {
+    const n = parseField(text, min, max);
+    return n === null ? 0 : n;
+  }
   const label = p => String(p).replace(/\.md$/i, "");
   function fuzzy(q, s) {   // subsequence match, case-insensitive; score = earlier + tighter is better; -1 = no match
     q = q.toLowerCase(); s = s.toLowerCase();
@@ -504,5 +511,5 @@ var FR = null;
   if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());
 
   if (ip && ip.plugins) { ip.plugins["file-recovery"] = plugin; sync(); }
-  FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, activated, isOpen: () => !!mo, fmtDate, fmtSize, fromNow, parseField, pairWords, wordMarks, pickHits };
+  FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, activated, isOpen: () => !!mo, fmtDate, fmtSize, fromNow, parseField, commitField, pairWords, wordMarks, pickHits };
 }

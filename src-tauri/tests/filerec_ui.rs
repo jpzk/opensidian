@@ -45,6 +45,32 @@ fn settings_field_parse_matches_stock() {
 }
 
 #[test]
+fn settings_commit_value_fr_entry_12() {
+    // FR-ENTRY-12: only a commit (change event) writes; this is the value it writes (undefined = nothing written)
+    let c = ctx();
+    let p = |t: &str, min: u32| ev(&c, &format!("String(FR.commitField({t:?}, {min}, 525600))"));
+    assert_eq!(p("12", 0), "12");
+    assert_eq!(p("1e2", 0), "100");
+    assert_eq!(p("0.25", 0), "0.25");
+    assert_eq!(p("", 1), "0", "blank commits 0 (FR-STORE-08)");
+    assert_eq!(p("-1", 0), "undefined", "rejected silently");
+    assert_eq!(p("0", 1), "undefined");
+    assert_eq!(p("abc", 0), "undefined");
+}
+
+#[test]
+fn settings_pane_writes_only_on_commit_fr_entry_12() {
+    // the settings pane source: the File recovery fields write in onchange (commit), never in oninput (keystroke)
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let s = std::fs::read_to_string(root.join("ui/plugins/settings.js")).unwrap();
+    let a = s.find("function buildFrPage").expect("buildFrPage");
+    let body = &s[a..a + s[a..].find("function frTok").expect("frTok")];
+    let inp = &body[body.find("f.oninput").expect("oninput")..body.find("f.onchange").expect("onchange")];
+    assert!(!inp.contains("cfg.set"), "a keystroke must not write file-recovery.json: {inp}");
+    assert!(body[body.find("f.onchange").unwrap()..].contains("FR.commitField"), "commit writes via FR.commitField");
+}
+
+#[test]
 fn picker_order_is_natural_and_matching_accent_insensitive() {
     let c = ctx();
     let files = r#"["Émile.md","RO.md","R.md","Many.md","Diff.md","Beta.md","B2.md","b.md","Alpha.md","ÄBC.md","a10.md","a9.md","_x.md"]"#;
