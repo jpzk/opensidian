@@ -986,6 +986,10 @@ fn pdf_twin_in(root: &Path, target: &str) -> Option<String> {
         .collect();
     let twin = pdf::twin_of(name, names.iter().map(String::as_str))?;
     let out = dir.join(twin).to_string_lossy().into_owned();
+    // a vault path the UI fetches is '/'-separated; Path::join puts '\' on
+    // Windows, where '\' cannot be part of a file name, so it is a separator only
+    #[cfg(windows)]
+    let out = out.replace('\\', "/");
     pdf_path_in(root, &pct_encode(&out)).map(|_| out)
 }
 
