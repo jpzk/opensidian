@@ -193,13 +193,25 @@ jobs:
           mkdir -p "$C/MacOS" "$C/Resources"
           cp src-tauri/target/release/opensidian "$C/MacOS/opensidian"
           MINOS=$(sed -n 's/^MINOS=//p' "$RUNNER_TEMP/info/build-info-macos-$ARCH.env")
-          # icon: src-tauri/icons/icon.png -> icon.icns with the image's sips + iconutil
+          # icon: src-tauri/icons/macos-1024.png (the gray-tile macOS app icon, rendered from
+          # packaging/macos/opensidian-macos.svg by packaging/linux/render-icons.sh; #275) -> icon.icns
+          # with the image's sips + iconutil. NOT icon.png: that is the bare Linux window logo.
+          ICON=src-tauri/icons/macos-1024.png
+          [ "$(sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON" | awk '/pixel|hasAlpha/{print $2}' | tr "\n" " ")" = "1024 1024 yes " ] \
+            || { echo "::error::$ICON is not a 1024x1024 RGBA png"; exit 1; }
           IS="$RUNNER_TEMP/icon.iconset"; mkdir -p "$IS"
           for s in 16 32 128 256 512; do
-            sips -z "$s" "$s" src-tauri/icons/icon.png --out "$IS/icon_${s}x${s}.png" > /dev/null
-            sips -z "$((s*2))" "$((s*2))" src-tauri/icons/icon.png --out "$IS/icon_${s}x${s}@2x.png" > /dev/null
+            sips -z "$s" "$s" "$ICON" --out "$IS/icon_${s}x${s}.png" > /dev/null
+            sips -z "$((s*2))" "$((s*2))" "$ICON" --out "$IS/icon_${s}x${s}@2x.png" > /dev/null
           done
           iconutil -c icns "$IS" -o "$C/Resources/icon.icns"
+          # evidence: unpack the icns again and keep its 256px member (artifact icon-evidence-*)
+          IE="$RUNNER_TEMP/icon-evidence"; rm -rf "$IE" "$RUNNER_TEMP/rt.iconset"; mkdir -p "$IE"
+          iconutil -c iconset "$C/Resources/icon.icns" -o "$RUNNER_TEMP/rt.iconset"
+          ls -l "$RUNNER_TEMP/rt.iconset"
+          cp "$RUNNER_TEMP/rt.iconset/icon_256x256.png" "$IE/icns-256.png"
+          sips -g pixelWidth -g pixelHeight -g hasAlpha "$IE/icns-256.png"
+          shasum -a 256 "$ICON" "$C/Resources/icon.icns" "$IE/icns-256.png" | tee "$IE/sha256.txt"
           # Info.plist: the bundle keys tauri's bundler would write, then src-tauri/Info.plist merged in
           P="$C/Info.plist"; PB=/usr/libexec/PlistBuddy
           "$PB" -c "Add :CFBundleDevelopmentRegion string en" \
@@ -247,6 +259,13 @@ jobs:
             ${{ runner.temp }}/dist/opensidian-${{ steps.ver.outputs.version }}-macos-${{ matrix.arch }}-unsigned.app.zip.sha256
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        # #275: the 256px member unpacked from the built icon.icns + sha256s (gray-tile icon proof)
+        with:
+          name: icon-evidence-macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/icon-evidence
+          if-no-files-found: error
+          retention-days: 14
       - name: thin release binary + sha256 (input of the universal job)
         run: |
           set -u
@@ -288,6 +307,34 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+
+  chrome-dom:
+    # #275: the right-hand window-control strip is gone under html.os-mac and unchanged without it
+    # (Linux/Windows), read as COMPUTED styles in WebKit (Safari = the WKWebView engine) from the real
+    # ui/style.css + ui/index.html markup. Independent of the build (no compile).
+    name: macOS chrome DOM check (#275, WebKit computed styles)
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: packaging/macos/chrome-dom-check.sh (safaridriver)
+        run: |
+          set -u
+          sw_vers; safaridriver --version || true
+          sudo safaridriver --enable
+          L="$RUNNER_TEMP/chrome-dom.log"; rc=0
+          bash packaging/macos/chrome-dom-check.sh 2>&1 | tee "$L" || rc=$?
+          { echo "### #275 chrome DOM check (rc=$rc)"; echo '```'; cat "$L"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: chrome-dom-macos
+          path: ${{ runner.temp }}/chrome-dom.log
+          if-no-files-found: warn
+          retention-days: 14
 
   universal:
     name: universal app (lipo) + dmg
@@ -392,13 +439,25 @@ jobs:
           for m in "$MA" "$MX"; do printf '%s' "$m" | grep -Eqx '[0-9]+(\.[0-9]+)+' || { echo "::error::bad MINOS '$m'"; exit 1; }; done
           MINOS=$(printf '%s\n%s\n' "$MA" "$MX" | awk -F. '{printf "%05d%05d%05d %s\n", $1, $2, $3, $0}' | sort | head -1 | cut -d' ' -f2)
           echo "slice minimums: arm64 $MA, x86_64 $MX -> LSMinimumSystemVersion $MINOS"
-          # icon: src-tauri/icons/icon.png -> icon.icns with the image's sips + iconutil
+          # icon: src-tauri/icons/macos-1024.png (the gray-tile macOS app icon, rendered from
+          # packaging/macos/opensidian-macos.svg by packaging/linux/render-icons.sh; #275) -> icon.icns
+          # with the image's sips + iconutil. NOT icon.png: that is the bare Linux window logo.
+          ICON=src-tauri/icons/macos-1024.png
+          [ "$(sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON" | awk '/pixel|hasAlpha/{print $2}' | tr "\n" " ")" = "1024 1024 yes " ] \
+            || { echo "::error::$ICON is not a 1024x1024 RGBA png"; exit 1; }
           IS="$RUNNER_TEMP/icon.iconset"; mkdir -p "$IS"
           for s in 16 32 128 256 512; do
-            sips -z "$s" "$s" src-tauri/icons/icon.png --out "$IS/icon_${s}x${s}.png" > /dev/null
-            sips -z "$((s*2))" "$((s*2))" src-tauri/icons/icon.png --out "$IS/icon_${s}x${s}@2x.png" > /dev/null
+            sips -z "$s" "$s" "$ICON" --out "$IS/icon_${s}x${s}.png" > /dev/null
+            sips -z "$((s*2))" "$((s*2))" "$ICON" --out "$IS/icon_${s}x${s}@2x.png" > /dev/null
           done
           iconutil -c icns "$IS" -o "$C/Resources/icon.icns"
+          # evidence: unpack the icns again and keep its 256px member (artifact icon-evidence-*)
+          IE="$RUNNER_TEMP/icon-evidence"; rm -rf "$IE" "$RUNNER_TEMP/rt.iconset"; mkdir -p "$IE"
+          iconutil -c iconset "$C/Resources/icon.icns" -o "$RUNNER_TEMP/rt.iconset"
+          ls -l "$RUNNER_TEMP/rt.iconset"
+          cp "$RUNNER_TEMP/rt.iconset/icon_256x256.png" "$IE/icns-256.png"
+          sips -g pixelWidth -g pixelHeight -g hasAlpha "$IE/icns-256.png"
+          shasum -a 256 "$ICON" "$C/Resources/icon.icns" "$IE/icns-256.png" | tee "$IE/sha256.txt"
           # Info.plist: the bundle keys tauri's bundler would write, then src-tauri/Info.plist merged in
           P="$C/Info.plist"; PB=/usr/libexec/PlistBuddy
           "$PB" -c "Add :CFBundleDevelopmentRegion string en" \
@@ -420,6 +479,13 @@ jobs:
           plutil -p "$P"
           ln -s /Applications "$D/Applications"
           ls -la "$D" "$C" "$C/MacOS"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        # #275: the 256px member unpacked from the universal app icon.icns + sha256s
+        with:
+          name: icon-evidence-macos-universal
+          path: ${{ runner.temp }}/icon-evidence
+          if-no-files-found: error
+          retention-days: 14
       - id: dmg
         name: opensidian-<ver>-universal.dmg (hdiutil UDZO, volume Opensidian, Applications link) + sha256
         env:
@@ -542,6 +608,17 @@ jobs:
           # then it has to survive window creation + WebKit start-up
           sleep 20
           alive=0; kill -0 "$pid" 2>/dev/null && alive=1
+          # #275 evidence: the screen while the app is up (window top bar: traffic lights left, no gray
+          # block at the top right). Informational: a runner without a capturable display records why.
+          S="$RUNNER_TEMP/screen-$UNAME.png"
+          if screencapture -x "$S" 2>"$RUNNER_TEMP/screencapture.err" && [ -s "$S" ]; then
+            sips -g pixelWidth -g pixelHeight "$S" | tee -a "$RUNNER_TEMP/smoke-$UNAME.log"
+            W=$(sips -g pixelWidth "$S" | awk "/pixelWidth/{print \$2}")
+            sips --cropOffset 0 0 -c 240 "$W" "$S" --out "$RUNNER_TEMP/topbar-$UNAME.png" >/dev/null || true
+            echo "screencapture $UNAME: ok" | tee -a "$RUNNER_TEMP/smoke-$UNAME.log"
+          else
+            echo "screencapture $UNAME: NOT FEASIBLE ($(head -c 300 "$RUNNER_TEMP/screencapture.err"))" | tee -a "$RUNNER_TEMP/smoke-$UNAME.log"
+          fi
           ps -o pid,stat,etime,command -p "$pid" || true
           kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
           echo "--- stderr (head) ---"; head -40 "$E"
@@ -555,6 +632,8 @@ jobs:
           path: |
             ${{ runner.temp }}/smoke-${{ matrix.uname }}.log
             ${{ runner.temp }}/gui-${{ matrix.uname }}.err
+            ${{ runner.temp }}/screen-${{ matrix.uname }}.png
+            ${{ runner.temp }}/topbar-${{ matrix.uname }}.png
           if-no-files-found: warn
           retention-days: 14
 

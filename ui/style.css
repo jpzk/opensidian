@@ -629,9 +629,18 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
    window each) instead of forcing the body wider than the viewport — 44 + 300
    + 260 = 604px of fixed chrome does not fit a 320px window. overflow:hidden
    is the backstop: a clipped icon strip beats a window scrollbar.
+   #396: the left cap is max(40%, 100% - 192px), not a flat 40%. Stock 1.13.7
+   keeps the left split at 300 CSS px at every zoom/window probed on the box
+   (zoom 1..4, 741x463 .. 320x240: left 44,0,300,h; computed max-width none);
+   the flat 40% clamped it to 255 at zoom 1.728 (1100x700 = 637 CSS px). With
+   the new cap the sidebar keeps 300px from a 492px window up (44 ribbon + 300
+   + 148 note column) and shrinks with the window below that, reaching exactly
+   the old 40% (128px) at the 320px minimum, so the note pane never goes to 0px
+   and spills its tab strip past the window edge (R22; stock lets it leave the
+   window there).
    Nominal 300px = stock 1.13.7 fresh-vault .mod-left-split width (observed on
    the box: split 44..344, leaf from x=344; was 156 = "200px total", e95a8be). */
-#side { width: 300px; flex: 0 1 auto; min-width: 0; max-width: 40%;
+#side { width: 300px; flex: 0 1 auto; min-width: 0; max-width: max(40%, 100% - 192px);
         overflow: hidden; background: var(--bg-sidebar);
         display: flex; flex-direction: column }
 /* R9.2 sidebar tab strip: Files / Search / Bookmarks */
@@ -876,6 +885,22 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
 .tabbar { display: flex; height: var(--header-height, 32px); background: var(--tab-container-background); flex-shrink: 0;
           min-width: 0; overflow: hidden; user-select: none; border-bottom-color: var(--tab-outline-color, currentColor); border-bottom-style: solid; border-bottom-width: var(--tab-outline-width, 0); }   /* R18: a missed tab grab must not start a text-selection DnD (Obsidian: tab strip unselectable) */
 .tabs { display: flex; flex: 1 1 0; min-width: 0; overflow: hidden }
+/* #397: stock 1.13.7 draws the view-header actions on their OWN row under the tab strip
+   (box, AnuPpuccin, 212px panes: strip y 0..40, view header 344,40,212,38, actions at
+   y=47; the tab centre hits the tab title in every pane). Our header is one row, so in
+   a narrow pane the reading toggle and the more button ate the whole strip and sat on
+   top of the tab. The row now WRAPS once the tabs would get less than 48px: the actions
+   drop to a second row of the same height, right-aligned like stock. Wide panes keep
+   one row (the tabs grow, so the auto margins are 0 and nothing moves); max-height
+   keeps it at two rows and overflow:hidden clips the rest (R22). Item height = the
+   old fixed row minus its bottom outline (border-box), so one row stays exactly as tall. */
+.tabbar { flex-wrap: wrap; height: auto; min-height: var(--header-height, 32px);
+          max-height: calc(2 * var(--header-height, 32px)) }
+.tabbar > .tabs { min-width: min(48px, 100%); height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
+.tabbar > .modebtn, .tabbar > .morebtn { height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
+.tabbar > .modebtn:not([hidden]), .tabbar > .modebtn[hidden] + .morebtn { margin-left: auto }
+/* ...except the row that carries the R33 window-control reservation: .tabbar.wfinset
+   (R33 block below) keeps flex-wrap: nowrap, see there. */
 /* R4X.1 (navbtn): Back/Forward at the header's left edge (docs/recon-navbtn §1—§3).
    Obsidian: enabled = dark glyph, disabled = light grey, hover paints a rounded
    light rect ONLY when enabled; the title tooltip shows in both states.
@@ -1546,6 +1571,15 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp .fence { display: block; font-family: var(--font-monospace); font-size: 13px; background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
              padding: 0 8px; white-space: pre; overflow-x: auto }
 .lp .lprow.HyperMD-codeblock { background-color: var(--code-background) }   /* #331: every fence row (body + delimiters, Ed.lpFenceRows), not only the ``` rows */
+/* #372: Live Preview sets a fence row (body + delimiters) in the code face, as stock 1.13.7 does.
+   Stock values (devtools on the box, AnuPpuccin dark, LP-Long fixture, 672px column):
+   .HyperMD-codeblock = monospace 14px, line-height 21px, padding-left 16px, and it wraps
+   (break-spaces, overflow-wrap anywhere), so an 81-char code line is 2 rows (42px). Our rows were
+   set in the 16px text face with a 24px line and no inset: a code line was 1 row. Every fence
+   was shorter than stock, so a PageDown page held more source lines than stock (navkeys lp
+   pgdn2: L42, stock at the same geometry L35). Source mode is not changed. */
+.lp:not(.src) .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
+  line-height: 1.5; padding-inline-start: 16px; letter-spacing: var(--os-code-ls, 0px) }   /* --os-code-ls: main.js codeAdvance */
 .lp .bq { color: var(--blockquote-color, inherit) }   /* geometry (border + padding) is R15.13 below */
 /* R14 settings modal (Ctrl+,) — setcenter R1/R2: centred on both axes by flex,
    sized by the viewport-relative rule below; recentres on resize with no JS.
@@ -1729,7 +1763,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   --h4-letter-spacing: -0.009em; --h5-letter-spacing: -0.006em; --h6-letter-spacing: -0.003em;
   --p-spacing: 1rem; --p-spacing-empty: 0rem; --heading-spacing: calc(var(--space-unit) * 8);
   /* R15.10-13 lists / checkbox / code / blockquote */
-  --list-indent: calc(var(--indent-unit, calc(var(--space-unit) * 7 / 4)) * var(--indent-size, 4));
+  --list-indent: calc(var(--indent-unit, 0.5625em) * var(--indent-size, 4));   /* #373: stock 1.13.7 --indent-unit 0.5625em x 4 = 36px (was 28px) */
   --list-indent-editing: calc(var(--space-unit) * 2); --list-spacing: calc(var(--space-unit) / 2); --list-bullet-size: calc(var(--space-unit) * 1.5); --list-bullet-radius: calc(var(--list-bullet-size) / 2);
   --checkbox-size: calc(var(--space-unit) * 3.5); --checkbox-radius: calc(var(--space-unit) * 0.75);
   --checkbox-margin-inline-start: calc(var(--space-unit) * 3); --checklist-done-decoration: line-through 0.06em;
@@ -1941,11 +1975,11 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 :where(.preview) :where(thead tr > th) { border-color: var(--table-header-border-color, var(--table-border-color, currentColor)) }
 .preview table tbody tr:nth-child(odd):hover { background-color: var(--table-row-alt-background-hover, var(--table-background, transparent)) }
 .preview table tbody tr:hover { background-color: var(--table-row-background-hover, var(--table-background, transparent)) }
-/* R15.10 lists: no ul/ol padding, li indented 3ch, nested by --list-indent, faint markers, 0.3em disc bullet */
+/* R15.10 lists: no ul/ol padding, depth-1 li indented 30.54px (stock, #392), nested by --list-indent, faint markers, 0.3em disc bullet */
 .lp ul, .lp ol, .preview ul, .preview ol { padding-inline-start: var(--list-padding-inline-start, 0) }
 .lp ul ul, .lp ul ol, .lp ol ul, .lp ol ol, .preview ul ul, .preview ul ol, .preview ol ul, .preview ol ol { margin-block: 0 }
 .lp li, .preview li { padding-block: var(--list-spacing); position: relative }
-.preview ul > li, .preview ol > li { margin-inline-start: 3ch }
+.preview ul > li, .preview ol > li { margin-inline-start: 1.9087em }   /* #392: stock 1.13.7 reading view li margin-left 30.54px at 16px (docs/listlinks evidence). Was 3ch: font-dependent, 30px under Cantarell but 27.5px once #365 made Noto Sans the text font */
 .preview ul ul > li, .preview ol ol > li, .preview ul ol > li, .preview ol ul > li { margin-inline-start: var(--list-indent) }
 .lp li::marker, .preview li::marker { color: var(--list-marker-color) }
 /* markers are ::before pseudo-elements (not ::marker): drawing our own bullet / number means the x offsets are exact.
@@ -2071,9 +2105,12 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    marker advance) and draws the bullet inside it, so a nested item's literal
    indent — real text in the row — shifts marker and text together for free.
    Revealing the markers (.cur row / source mode) drops the box: the source
-   line then measures exactly as it reads. */
-.lp .li > .lpre > .mk.lim { display: inline-block; min-width: 23px; position: relative; color: var(--transparent) }
-.lp .li > .lpre > .mk.lim::before { content: ""; position: absolute; inset-inline-start: 14px; top: 0.6em;
+   line then measures exactly as it reads.
+   #373: the box is stock 1.13.7's level-1 geometry (devtools, AnuPpuccin dark, the default theme):
+   item text 21px right of the row edge, bullet ending 17px in (4px clear of the text; at 3px OCR
+   read the bullet and "Alpha" as one word). */
+.lp .li > .lpre > .mk.lim { display: inline-block; min-width: 21px; position: relative; color: var(--transparent) }
+.lp .li > .lpre > .mk.lim::before { content: ""; position: absolute; inset-inline-start: calc(17px - var(--list-bullet-size)); top: 0.6em;
   width: var(--list-bullet-size); height: var(--list-bullet-size);
   border-radius: var(--list-bullet-radius); background: var(--list-marker-color); border: var(--list-bullet-border, none); transform: var(--list-bullet-transform, none); }
 .lp .li.ord > .lpre > .mk.lim { min-width: 32px; padding-inline-start: 15px; color: var(--list-marker-color) }
@@ -2101,6 +2138,11 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp:not(.src) .li:has(> .lpre:first-child + .lbody) { display: flex; align-items: baseline }
 .lp:not(.src) .li > .lpre:first-child:has(+ .lbody) { flex: none; white-space: pre }
 .lp:not(.src) .li > .lpre:first-child + .lbody { flex: 1 1 0; min-width: 0 }
+/* #373: a nested item's literal TAB indent is one --list-indent (36px) per level, as stock 1.13.7
+   Live Preview lays it out (devtools on the box: list .cm-line tab-size 36px, level-2 text 36px
+   right of level 1). The editor's own tab-size (4 columns, ~15px) made nested levels too narrow.
+   Source mode keeps the raw 4-column tab, as stock does. */
+.lp:not(.src) .li > .lpre { tab-size: var(--list-indent) }
 /* R15.13 blockquote in LP: the span.bq is the line's block box — border ink on
    the h1 "H" ink x (+2 from the column), text 12px past the 2px bar (#347: +14 like stock) */
 .lp .bq { display: block; margin-inline-start: 2px; background-color: var(--blockquote-background-color);   /* #330 */
@@ -2175,7 +2217,7 @@ body.floorrelayout #main { padding-right: 1px }
   display: block; padding: 12px 16px; margin: 8px 0; border-radius: 6px;
   background: var(--bg-surface); color: var(--text-chrome-muted); font-size: 14px; line-height: 1.4;
   user-select: none }
-.lp .imgmiss::after, .image-view .imgmiss::after { content: "\201C" attr(data-miss) "\201D could not be found." }
+.lp .imgmiss::after, .image-view .imgmiss::after { content: "\201C" attr(data-miss) "\201D" " could not be found." }
 /* source mode (.lp.src) is raw markdown: markers are all revealed and the
    widget must not paint. With the caret merely ON the row the widget stays,
    exactly like the task checkbox of an edited "- [x] " line (R17.6). */
@@ -2183,7 +2225,7 @@ body.floorrelayout #main { padding-right: 1px }
 /* #144 toggle 1: the banner names the setting that is the cause (live preview paints
    data-why after the R29.4 sentence; reading view carries it as span.secwhy text),
    and an allowed https audio / video player sits like a vault one. */
-.lp .imgmiss[data-why]::after { content: "\201C" attr(data-miss) "\201D was blocked. " attr(data-why) }
+.lp .imgmiss[data-why]::after { content: "\201C" attr(data-miss) "\201D" " was blocked. " attr(data-why) }
 .lp .rmedia, .preview .rmedia { display: block; max-width: 100%; margin: 8px 0 }
 .lp.src .rmedia { display: none }
 /* #144 toggle 4 (Render media) off: "<file> — media rendering is off (Settings › Security ›
@@ -2239,7 +2281,7 @@ body.floorrelayout #main { padding-right: 1px }
    the clamp gives up nothing the reservation would have saved. With the clamp:
    fuzz PASSES 352 assertions over 44 sizes x 8 states, [ovf:0,0,0] everywhere. */
 #rtabs.wfinset { padding-right: min(140px, calc(100% - 6px)); flex-wrap: nowrap; min-width: 0 }   /* nowrap: wrapping would DOUBLE the row height instead of clipping (R22) */
-.tabbar.wfinset { padding-right: min(140px, 100%); min-width: 0 }
+.tabbar.wfinset { padding-right: min(140px, 100%); min-width: 0; flex-wrap: nowrap }   /* #397: never wraps (top-right pane, right sidebar closed): the 140px padding counts against the tabs and would wrap a 293px pane (1100x700 at zoom 1.728, phase zoom), growing the tab row at zoom instead of scaling it */
 /* R33.3 resize: eight invisible grips. The layer is pointer-events:none so only
    the grips themselves take a press; they paint nothing, so no screenshot
    baseline and no pixel probe moves. The north grip stops at the control strip
@@ -2349,7 +2391,7 @@ span.is-flashing { background: var(--highlight-yellow) }
 .audio-embed[data-err] > audio { display: none }
 .audio-embed[data-err]::after { content: attr(data-err); display: block; padding: 8px 16px; border-radius: 6px;
   background: var(--bg-surface); color: var(--text-chrome-muted); font-size: 14px }
-.preview .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D could not be found." }
+.preview .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " could not be found." }
 .lp.src .audio-embed { display: none }
 /* #139 restricted vault: click-to-play — the player is hidden and nothing is read until the Play button is
    pressed (editor.js audioFill); the button's label is CSS (no text node: the row's textContent is its source) */
@@ -2417,7 +2459,7 @@ span.is-flashing { background: var(--highlight-yellow) }
   min-height: 0; padding: 16px; box-sizing: border-box }
 .audio-view .audio-embed { display: block; width: 100%; max-width: 480px; user-select: none }
 .audio-view .imgmiss { margin: auto }
-.audio-view .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D could not be found." }
+.audio-view .imgmiss.audiomiss::after { content: "\201C" attr(data-miss) "\201D" " could not be found." }
 /* census C4 make-md: .app-container (ui/index.html) wraps the app chrome for plugins and
    themes that look it up. goal cp-makemd3: a REAL box, not display:contents — under
    display:contents the editor scrollers lost their bottom range (srclick R25.13c line-83
@@ -2673,7 +2715,13 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
    corner (title_bar_style Overlay) and native resize edges — so the app's own window buttons and
    resize strips go, and the ribbon + left sidebar tabs start below a strip that holds the lights
    (still a drag region: #stabs / #ribbon, main.js wfDragRegion). 30px clears the 28px title bar. */
-html.os-mac #wframe > button, html.os-mac #wrz { display: none }
+/* #275: on macOS the window controls are the traffic lights at the LEFT, so nothing of the
+   right-hand strip survives: #wframe itself goes (its 140x32 --titlebar-bg block was still
+   painted at the top right after its buttons were hidden) and the top row no longer reserves
+   its width (.wfinset padding). Stock Obsidian on macOS has no right-side controls area.
+   Linux/Windows (no html.os-mac) keep #wframe + the reservation unchanged. */
+html.os-mac #wframe, html.os-mac #wrz { display: none }
+html.os-mac #rtabs.wfinset, html.os-mac .tabbar.wfinset { padding-right: 0 }
 html.os-mac #ribbon { padding-top: 30px }
 html.os-mac #stabs { padding-top: 30px }
 

@@ -30,6 +30,10 @@ const PLGNM = window.__osPluginHost && typeof __osPluginHost.noteMoved === "func
 // CodeAnt #262/#283: the core media_rename (restricted-vault canvas Rename) reaches the file model (api-vault host.mediaMoved)
 const PLGMM = window.__osPluginHost && typeof __osPluginHost.mediaMoved === "function" ? __osPluginHost.mediaMoved : null;
 const inv = (c, a) => { const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
+// #281: one boot stage is done -> the backend's fail-open reveal timer restarts its stall window
+// (reveal.rs): a slow boot that keeps moving keeps its ONE reveal, a stopped one is still shown.
+// Unawaited; a no-op once the window is shown.
+const bootStep = () => { TAURI.core.invoke("boot_progress").catch(() => {}); };
 /* perf-spans shim over otel: mark(name, t0, extra) = a span that started at
    t0 and ends now; push(name, ms, extra) = an already-measured span (graph
    frames); both no-ops once the backend said telemetry is off. */
@@ -4114,6 +4118,25 @@ function xiAgain() {
   xiPending = true;
   requestAnimationFrame(() => { xiPending = false; updateTitle(); });
 }
+// [xrw:] the words an element PAINTS: its text plus its ::before / ::after content as the
+// computed style resolved it. Serialisations differ by engine (attr(x) kept or already
+// substituted), so both forms are read: "..." strings (CSS escapes undone) and attr(name).
+// No content (none / normal) paints nothing — an empty answer, never a guess.
+function pseudoText(el, which) {
+  const c = getComputedStyle(el, which).content;
+  if (!c || c === "none" || c === "normal") return "";
+  let out = "", m;
+  const re = /"((?:[^"\\]|\\[\s\S])*)"|attr\(\s*([\w-]+)\s*\)/g;
+  while ((m = re.exec(c))) {
+    out += m[1] != null
+      ? m[1].replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\([\s\S])/g, "$1")
+      : (el.getAttribute(m[2]) || "");
+  }
+  return out;
+}
+function paintedText(el) {
+  return (pseudoText(el, "::before") + el.textContent + pseudoText(el, "::after")).replace(/\s+/g, " ").trim();
+}
 /* title-frame: the census is built at most once per animation frame, app-wide.
    updateTitle() is the scheduler every caller already uses; updateTitleNow() is the
    explicit flush (hold releases, anything that must publish in this task).
@@ -4378,6 +4401,13 @@ function utBuild() {             // pane/focus census in the window title (headl
       const rs = window.__osSecurity && __osSecurity.get();
       md += " [xr:" + rv.querySelectorAll(".imgmiss[data-sec=\"remoteMedia\"]").length + "/" +
             rv.querySelectorAll("audio.rmedia, video.rmedia").length + "/" + (rs && rs.pageRemote ? 1 : 0) + "]";
+      // [xrw:<sentence>|<sentence>] the distinct sentences those remote banners PAINT (first 2):
+      // text nodes + the resolved ::before/::after content, read back from the computed style
+      // (live preview has no text node, R17 — the words are CSS). OCR of one raster of a 14px
+      // ::after is not a reliable reader of the words; this is the DOM's own answer, so the gate
+      // can hold both renderers to the same sentence byte for byte.
+      const xrw = [...new Set([...rv.querySelectorAll(".imgmiss[data-sec=\"remoteMedia\"]")].map(paintedText))];
+      if (xrw.length) md += " [xrw:" + xrw.slice(0, 2).map(s => s.replace(/[[\]|]/g, "").slice(0, 160)).join("|") + "]";
       // #144 toggle 4: [xm:<placeholders naming Render media>/<vault media elements>/<page CSP vault media 1|0>]
       md += " [xm:" + rv.querySelectorAll(".imgmiss[data-sec=\"vaultMedia\"]").length + "/" +
             rv.querySelectorAll("img.vimg, .pdf-embed, .audio-embed").length + "/" + (rs && rs.pageMedia === false ? 0 : 1) + "]";
@@ -10495,10 +10525,42 @@ if (MQ_DARK.addEventListener) {
    the common path where the two agree), then let the stored choice, if there is
    one, replace it as the first await of the boot sequence, before any vault
    content is on screen. */
+/* #372: the code face's glyph advance, as the font designs it. Stock 1.13.7 (Chromium) sets
+   DejaVu Sans Mono 14px at 8.43 px a glyph (devtools on the box: 100 glyphs = 842.9px); WebKitGTK
+   hints the advance to a whole pixel, 8.00 (100 glyphs = 800px). So an 81-character LP code line
+   was 648px in our 664px code column (1 row, 21px) where stock's is 683px in 656px (2 rows, 42px):
+   every fence came out shorter than stock and PageDown pages held more source lines (navkeys lp
+   pgdn2 L41/L42, stock at the same geometry L35). Measured, not assumed: the same glyph run in the
+   code rows' own face at the code size AND at 64x the code size (where whole-pixel rounding is
+   noise); the difference is the advance the hinting dropped, set as --os-code-ls (em) and used as
+   the LP code rows' letter-spacing. An engine that does not round (macOS) measures ~0 -> 0. */
+function codeAdvance() {
+  const b = document.body; if (!b) return;
+  const host = document.createElement("div"), row = document.createElement("div"), sp = document.createElement("span");
+  host.className = "lp"; row.className = "lprow HyperMD-codeblock";
+  host.style.cssText = "position:absolute;left:-99999px;top:0;visibility:hidden;contain:layout";
+  sp.style.cssText = "white-space:pre;letter-spacing:0"; sp.textContent = "0".repeat(100);
+  row.appendChild(sp); host.appendChild(row); b.appendChild(host);
+  let em = 0;
+  try {
+    const fs = parseFloat(getComputedStyle(sp).fontSize);
+    if (fs > 0) {
+      const small = sp.getBoundingClientRect().width;
+      sp.style.fontSize = (fs * 64) + "px";
+      const big = sp.getBoundingClientRect().width / 64;
+      const d = (big - small) / 100;                      // px a glyph the hinting dropped
+      if (small > 0 && Math.abs(d) >= 0.01 && Math.abs(d) <= fs * 0.1) em = d / fs;
+    }
+  } finally { host.remove(); }
+  b.style.setProperty("--os-code-ls", em ? em.toFixed(4) + "em" : "0px");
+}
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => codeAdvance());
 async function bootTheme() {
   applyTheme(systemTheme());
   const st = await inv("get_theme").catch(() => null);
   if (st === "dark" || st === "light") { themeStored = true; applyTheme(st); }
+  codeAdvance();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => codeAdvance());
 }
 /* ---------- THE SECOND AXIS IS GONE (themeone items 7/8, R1/R2) ----------
    Fifty lines lived here: PALETTES, applyPalette (the data-palette write),
@@ -10804,6 +10866,7 @@ async function loadVaultCss() {
     vaultSnipsOn = (await inv("snippets_enabled")).filter(l => vaultSnips.includes(l));
   } catch { vaultSnips = []; vaultSnipsOn = []; }
   for (const l of vaultSnipsOn) await snipInject(l);
+  codeAdvance();                     // #372: the theme / snippets may set the code face or size
   armCssReload();
   if (state) updateTitle();
 }
@@ -11028,6 +11091,7 @@ function fontApply() {
       if (v) b.setProperty(p, v); else b.removeProperty(p);   // REQ-13: empty = override REMOVED
     }
   }
+  codeAdvance();                     // #372: a monospace override changes the face to measure
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
@@ -13640,11 +13704,13 @@ async function enterVault() {
   $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + base(vaultPath);
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
+  bootStep();                        // #281: each boot stage below restarts the reveal's stall window
   feCaFlag = "E"; bmCaFlag = "C";    // collapseall Q5: the empty-pane label flags start where Obsidian's do
   // R28.7: read the layout BEFORE the first render. renderLayout -> updateTitle
   // -> wsTouch arms a 400ms write, so reading later would race a write of the
   // empty boot layout over the file we came here to restore.
   const wdoc = await wsRead();
+  bootStep();
   const g = mkGroup();               // M6: one group, wrapped in a one-leaf split tree
   state = { root: { dir: "row", children: [g], fractions: [1] }, focused: null };
   renderLayout();
@@ -13652,10 +13718,13 @@ async function enterVault() {
   hideAc();
   edtBad = Ed.selfTest();            // R17: renderer + token map invariants -> [edt:] census
   await loadVaultCss();              // themefs R3: the vault's own snippet CSS, before first paint of a note
+  bootStep();
   if (window.Props) await Props.load();   // #119: Properties in document + types.json, before the first note shows its block
   await refreshTree();
+  bootStep();
   await refreshBm();                 // R9.4: menu label needs the cache early
   const names = await inv("list_notes");
+  bootStep();
   // R28.7 / R28.13: the restore, or — if there is no file, it is corrupt, or
   // nothing in it survived the degrade rule — the ordinary first-launch path.
   // Both land on a usable window; that is the whole point of R28.13.
@@ -13666,6 +13735,7 @@ async function enterVault() {
   // #242: the layout is in — from here a group without tabs is stock's empty "New tab" leaf (an empty
   // vault, or a restored empty leaf), painted with its empty state
   leafBoot = true;
+  bootStep();
   for (const h of groups()) if (!h.tabs.length) await loadActive(h);
   wsmRefresh();                      // #94: the saved layouts of THIS vault, for the census and the manager (unawaited)
   perf.mark("boot", 0, { notes: names.length });   // perf: page start -> vault ready (first note rendered)
@@ -13896,6 +13966,7 @@ function sgearTok() {
 }
 
 (async () => {
+  bootStep();                    // #281: the page's scripts are in
   await bootTheme();             // the root attribute is set synchronously inside
                                  // (system default), then the STORED choice replaces
                                  // it — one call site decides the boot theme.
@@ -13907,8 +13978,10 @@ function sgearTok() {
   const sw = await inv("get_sidebar_w").catch(() => null);   // ux-4
   if (sw >= 150) $("side").style.width = Math.min(600, sw) + "px";
   const rt = await inv("get_rside_tab").catch(() => null);   // rsidebar
+  bootStep();
   await hkLoad();                                             // R14 custom hotkeys
   await setRTab(RPANES[rt] ? rt : "bl", false);
+  bootStep();
   // vaultarg (README §5): a rejected `opensidian <dir>` argument is shown ONCE —
   // the notice banner when a vault opened, the picker's error line otherwise.
   // textContent only (say / p-err), never HTML.
