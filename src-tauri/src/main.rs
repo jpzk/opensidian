@@ -55,6 +55,8 @@ mod spawn_allow; // #74: "Always allow this program" grants (key + plugin/progra
 mod desk_http;
 mod desk_net;
 mod desk_proc;
+mod filehist; // File recovery core plugin: local snapshots outside the vault (Sync-independent)
+mod history; // the snapshot store behind filehist (CAS + journal), std + sha2 only
 #[cfg(test)]
 mod testutil; // shared unit-test helpers (write_exe: no ETXTBSY from a write fd a parallel fork inherited)
 #[cfg(feature = "devui")]
@@ -100,6 +102,45 @@ struct Vault {
 
 fn cur_vault(v: &Vault) -> Option<PathBuf> {
     v.root.get().cloned()
+}
+
+/* File recovery core plugin (stock 1.13.7, RECON A1-A19): local snapshots of
+   the open vault's notes, kept OUTSIDE the vault (filehist.rs, history/).
+   No Sync dependency: no account, no vault id from Sync, works with Sync
+   never configured. Hooks sit INSIDE the note writers (write_note_in,
+   create_note_in, update_links_in, move_note_in, delete_note_in), read_note
+   (A6 baseline on open) and the watcher tick (A8 external edits + the
+   deferred A7/A8 captures). Best effort: a history failure is logged, never
+   returned to a save. */
+static FILEHIST: filehist::FileHist = filehist::FileHist::new();
+
+/// (app data dir, store id) for the history of `root`; `None` = off: the
+/// core plugin switched off in .obsidian/core-plugins.json, or the extra
+/// kill switch OPENSIDIAN_HISTORY=0.
+#[cfg(not(test))]
+fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
+    if std::env::var("OPENSIDIAN_HISTORY").is_ok_and(|v| v == "0") {
+        return None;
+    }
+    let core = settings::vcfg_in(root, &settings::VaultCfg { file: "core-plugins".into(), patch: None }).unwrap_or_default();
+    if !filehist::plugin_on(&core) {
+        return None;
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    Some((home.join(migrate::NEW_DATA), filehist::vault_id(root)))
+}
+
+/* Under `cargo test` the main.rs tests drive the writers against throwaway
+   vaults and must never write into $HOME: history is OFF unless a test sets
+   its own app-data dir on ITS thread (thread-local, so parallel tests never
+   see each other's store). */
+#[cfg(test)]
+thread_local! {
+    static HIST_TEST_DATA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+fn hist_locate(_root: &Path) -> Option<(PathBuf, String)> {
+    HIST_TEST_DATA.with(|d| d.borrow().clone()).map(|d| (d, "test-vault".to_string()))
 }
 
 /* vaultbleed: a named point INSIDE a root+index critical path, where a test
@@ -1681,13 +1722,63 @@ fn list_images(v: State<Vault>, otel: Option<perf::Ctx>) -> Vec<String> {
     span_timed!(otel => "list_images", v.index.lock().unwrap().images().to_vec())
 }
 
+/// The quick switcher's file rows (FR-TYPES-11): every regular file of the vault
+/// that is neither a note ("x.md") nor a canvas (the switcher lists those
+/// already) — "Up.MD", "Data.base", "pic.png", "notes.txt" — vault paths, sorted.
+/// Dot entries are skipped, symlinks are never listed or followed, the walk is
+/// bounded (QS_FILES_MAX). Picking one opens its view, if the app has one.
+#[tauri::command]
+fn qs_files(v: State<Vault>) -> Vec<String> {
+    cur_vault(&v).map(|r| qs_files_in(&r)).unwrap_or_default()
+}
+
+const QS_FILES_MAX: usize = 20_000;
+fn qs_files_in(root: &Path) -> Vec<String> {
+    // read250: the walk goes through vaultfs (O_NOFOLLOW from the root fd, entries typed by fstatat:
+    // a symlink is neither dir nor file), never a path-based read_dir
+    let mut out = Vec::new();
+    vaultfs::walk_tree(root, vaultfs::MAX_WALK_DEPTH, |e, _| {
+        if out.len() >= QS_FILES_MAX {
+            return false;
+        }
+        let Some(n) = e.name.to_str() else { return false };   // FR-TYPES-16: not UTF-8 = never offered
+        if n.starts_with('.') {
+            return false;
+        }
+        let Some(ft) = e.ft else { return false };
+        if ft.is_dir() {
+            return true;
+        }
+        if ft.is_file() && !n.ends_with(".md") && !n.to_ascii_lowercase().ends_with(".canvas") {
+            if let Some(p) = e.rel.to_str() {
+                out.push(p.to_string());
+            }
+        }
+        false
+    });
+    out.sort();
+    out
+}
+
 /// canvas-core: the Canvas core plugin's file I/O (canvasfs.rs) — `.canvas`
 /// files only, vault-confined, and NOT gated on plugin trust: Canvas is an
 /// app feature, so it works in restricted mode like notes do.
 #[tauri::command]
 fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>, otel: Option<perf::Ctx>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
+    // File recovery (FR-TYPES-12): a .canvas has history like a note — opening it is
+    // its baseline (the canvas view calls filehist_opened), an app write is an own save
+    // (captured BEFORE + AFTER, as notes). canvas_io "read" is NOT a baseline: the link
+    // graph and embeds read every canvas without the user opening it.
+    let hrel = path.as_deref().filter(|p| p.to_ascii_lowercase().ends_with(".canvas")).map(PathBuf::from);
+    if let (Some(rel), "write") = (&hrel, op.as_str()) {
+        FILEHIST.pre_write(&root, &hist_locate, rel);
+    }
     let r = span_timed!(otel => "canvas_io", canvasfs::op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref()));
+    match (&hrel, op.as_str(), &r) {
+        (Some(rel), "write", Ok(_)) => FILEHIST.own_save(&root, &hist_locate, rel),
+        _ => {}
+    }
     // issue #31: a canvas renamed / moved takes its bookmarks along (stock FINDINGS rename); a trash
     // (delete) leaves them, stale, as stock does (D5)
     if let (true, Ok(_), Some(from), Some(to)) = (op == "rename", &r, path.as_deref(), data.as_deref()) {
@@ -1774,7 +1865,11 @@ fn write_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Resu
     // parent is refused), a RANDOM O_EXCL sibling temp (a planted `X.md.tmp`
     // symlink is never opened), fsync, renameat in the same parent fd.
     // Failure leaves the OLD file intact.
+    // File recovery: an external change still waiting for its interval is
+    // snapshotted before it is overwritten (filehist.rs pre_write)
+    FILEHIST.pre_write(root, &hist_locate, &frel);
     vaultfs::write_atomic(root, &frel, content.as_bytes()).map_err(|e| e.to_string())?;
+    FILEHIST.own_save(root, &hist_locate, &frel);
     // index == disk: reparse this note, patch its outgoing edges
     // (a NEW key triggers a full in-memory edge rebuild inside upsert)
     ix.upsert(&rel.display().to_string(), content);
@@ -1827,6 +1922,7 @@ fn create_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Res
         })?;
     f.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
     f.sync_all().map_err(|e| e.to_string())?;
+    FILEHIST.own_save(root, &hist_locate, &frel);
     ix.upsert(&rel.display().to_string(), content);
     Ok(())
 }
@@ -1889,6 +1985,9 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
                 e.to_string()
             }
         })?;
+    // File recovery: journaled after the move is a fact on disk; the new
+    // path gets no visible row from it (stock A11)
+    FILEHIST.renamed(root, &hist_locate, &ofr, &nfr);
     // index==disk invariant: if the key is somehow missing, seed it from the
     // moved file rather than dropping the note
     let fallback = if ix.content(&okey).is_none() { read_capped_in(root, &nfr) } else { None };
@@ -1919,7 +2018,12 @@ fn update_links_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> usize {
         // swapped parent are skipped); the write itself is the fd-relative
         // atomic replace, which refuses the same things again at write time.
         let Some(frel) = note_rel(&n) else { continue };
-        if vfs.is_file(&frel) && vfs.write_atomic(&frel, c.as_bytes(), false).is_ok() {
+        if !vfs.is_file(&frel) {
+            continue;
+        }
+        FILEHIST.pre_write(root, &hist_locate, &frel);
+        if vfs.write_atomic(&frel, c.as_bytes(), false).is_ok() {
+            FILEHIST.own_save(root, &hist_locate, &frel);
             wrote += 1;
         }
     }
@@ -2299,6 +2403,9 @@ fn delete_note_in(root: &Path, ix: &mut Index, name: &str) -> Result<String, Str
         return Err("no such note".into());
     }
     let tdir = Path::new(TRASH_DIR);
+    // File recovery: no visible row (stock A9); bytes newer than the last
+    // snapshot are kept first (DEVIATION, data loss) + an internal tombstone
+    FILEHIST.pre_delete(root, &hist_locate, &frel);
     // audit #6: a symlinked (or swapped) .trash is refused, never written through
     vaultfs::Vault::open(root)
         .and_then(|vfs| {
@@ -2315,7 +2422,11 @@ fn delete_note_in(root: &Path, ix: &mut Index, name: &str) -> Result<String, Str
             ix.remove(&key);
             dest.display().to_string()
         })
-        .map_err(|e| format!("cannot move the note to the vault trash: {e}"))
+        .map_err(|e| {
+            // the note is still where it was: journal it live again
+            FILEHIST.external(root, &hist_locate, &frel);
+            format!("cannot move the note to the vault trash: {e}")
+        })
 }
 
 /// R24.7: the explorer's Delete, behind the confirmation the UI raises. The
@@ -2326,6 +2437,136 @@ fn delete_note(v: State<Vault>, name: String, otel: Option<perf::Ctx>) -> Result
     let root = cur_vault(&v).ok_or("no vault open")?;
     let mut ix = v.index.lock().unwrap();
     span_timed!(otel => "delete_note", delete_note_in(&root, &mut ix, &name))
+}
+
+/* ---------- File recovery commands (stock 1.13.7 RECON A3-A15, A19) ----------
+   The modal (ui/filerec.js) lists snapshotted files and their versions; the
+   store lives outside the vault. Paths here are store keys: vault-relative,
+   `/` separated, WITH the extension ("sub/N.md"). */
+fn hist_run<R>(v: &Vault, f: impl FnOnce(&mut filehist::Hist) -> R) -> Result<R, String> {
+    let root = cur_vault(v).ok_or("no vault open")?;
+    FILEHIST.with(&root, &hist_locate, f).ok_or_else(|| "file recovery is off".to_string())
+}
+
+/// What filehist_opened snapshots: a note NAME ("sub/N" -> "sub/N.md"), or a
+/// vault PATH that already carries a history extension other than lowercase
+/// ".md" — a canvas / base / "Up.MD" (FR-TYPES-11/12; history::is_note).
+fn hist_open_rel(name: &str) -> Option<PathBuf> {
+    if !name.ends_with(".md") && history::is_note(name) {
+        return safe_rel(name);
+    }
+    note_rel(name)
+}
+
+/// stock A6: a note opened in an editor gets a baseline snapshot (deduped).
+#[tauri::command]
+fn filehist_opened(v: State<Vault>, name: String) {
+    if let (Some(root), Some(rel)) = (cur_vault(&v), hist_open_rel(&name)) {
+        FILEHIST.opened(&root, &hist_locate, &rel);
+    }
+}
+
+/// stock G6 / A9: every path with a listed snapshot (deleted files included).
+#[tauri::command]
+fn filehist_files(v: State<Vault>) -> Result<Vec<String>, String> {
+    hist_run(&v, |h| filehist::visible_files(&h.store))
+}
+
+/// FR-TYPES-S1/S2: the modal's read-only queries hash-verify whole blobs (a
+/// 50 MB snapshot = seconds in a debug build). As sync commands they ran on the
+/// main thread and froze the webview (keys lost, Escape ignored); not any more.
+async fn hist_bg<R: Send + 'static>(root: Option<PathBuf>, f: impl FnOnce(&mut filehist::Hist) -> R + Send + 'static) -> Result<R, String> {
+    let root = root.ok_or("no vault open")?;
+    tauri::async_runtime::spawn_blocking(move || FILEHIST.with(&root, &hist_locate, f))
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "file recovery is off".to_string())
+}
+
+/// stock A5: the listed snapshots of `path`, newest first (date + size).
+#[tauri::command]
+async fn filehist_versions(v: State<'_, Vault>, path: String) -> Result<Vec<filehist::Row>, String> {
+    hist_bg(cur_vault(&v), move |h| filehist::version_rows(&h.store, &path)).await
+}
+
+/// The text of snapshot `seq` (lossy UTF-8: a preview / Copy source).
+/// `max` (bytes, optional): only the first `max` bytes, cut on a char
+/// boundary — the modal's preview of a 50 MB note must not push 50 MB through
+/// IPC into the webview (FR-TYPES-S2: that froze the modal).
+#[tauri::command]
+async fn filehist_read(v: State<'_, Vault>, seq: u64, max: Option<usize>) -> Result<String, String> {
+    let mut b = hist_bg(cur_vault(&v), move |h| h.store.read_version(seq)).await?.map_err(|e| e.to_string())?;
+    if let Some(m) = max.filter(|m| *m < b.len()) {
+        let mut cut = m;
+        while cut > 0 && (b[cut] & 0xc0) == 0x80 {
+            cut -= 1;
+        }
+        b.truncate(cut);
+    }
+    Ok(String::from_utf8_lossy(&b).into_owned())
+}
+
+/// stock A12 "Show changes": line diff of `seq` vs the next older snapshot.
+#[tauri::command]
+async fn filehist_diff(v: State<'_, Vault>, seq: u64) -> Result<Vec<filehist::DiffLine>, String> {
+    hist_bg(cur_vault(&v), move |h| filehist::diff_prev(&h.store, seq)).await?.map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+struct Restored {
+    /// store key of the file written back
+    path: String,
+    /// when the restored snapshot was taken (the notice's "from N minutes ago")
+    ts_ms: u64,
+}
+
+/// stock A15 / A10: write snapshot `seq` back over (or recreate) its file,
+/// no confirmation, and add a snapshot for it. The index lock is taken FIRST
+/// (lock order) and the note re-read into it, so the watcher never mistakes
+/// the restore for an external edit (which would add a second row).
+/// `as_path` (optional): the name the modal shows (NFC) — used only to
+/// recreate a vanished file (FR-TYPES-15, see filehist::recreate_alias_ok).
+#[tauri::command]
+fn filehist_restore(app: tauri::AppHandle, v: State<Vault>, seq: u64, as_path: Option<String>) -> Result<Restored, String> {
+    use tauri::Emitter as _;
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let mut ix = v.index.lock().unwrap();
+    let (path, ts_ms) = FILEHIST
+        .with(&root, &hist_locate, |h| -> Result<(String, u64), String> {
+            let ts = h.store.entry(seq).map(|e| e.ts_ms).ok_or_else(|| format!("no snapshot {seq}"))?;
+            let e = h.restore_as(seq, as_path.as_deref(), filehist::now_ms()).map_err(|e| e.to_string())?;
+            Ok((e.path, ts))
+        })
+        .ok_or("file recovery is off")??;
+    let name = path.strip_suffix(".md").filter(|n| safe_rel(n).is_some()).map(str::to_string);
+    if let Some(n) = &name {
+        if let Some(text) = note_rel(n).and_then(|r| read_capped_in(&root, &r)) {
+            let key = safe_rel(n).map(|p| p.display().to_string()).unwrap_or_default();
+            ix.upsert(&key, &text);
+        }
+    }
+    drop(ix);
+    if let Some(n) = name {
+        // own write, invisible to the watcher: tell the window so an open tab re-reads it
+        let _ = app.emit("vault-changed", &watcher::Change { modified: vec![n], ..Default::default() });
+    }
+    Ok(Restored { path, ts_ms })
+}
+
+/// stock A19 "Clear history": every snapshot of this vault gone.
+#[tauri::command]
+fn filehist_clear(v: State<Vault>) -> Result<(), String> {
+    hist_run(&v, |h| h.clear())?.map_err(|e| e.to_string())
+}
+
+/// The settings tab / core plugin switch wrote a vault config file: the open
+/// store follows it (settings.rs settings_model calls this after a write).
+pub(crate) fn filehist_cfg_written(root: &Path, file: &str) {
+    match file {
+        "file-recovery" => FILEHIST.reload_settings(root),
+        "core-plugins" => FILEHIST.plugin_switched(root, &hist_locate),
+        _ => {}
+    }
 }
 
 #[tauri::command]
@@ -7737,6 +7978,7 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
         }
     }
     let mut cur = watcher::snapshot(&root);
+    let mut hist_oversized: Vec<String> = Vec::new(); // FR-STORE-33, see watcher::healed_changed
     let change = match &*prev {
         Some((r, s)) if *r == root => {
             let mut d = watcher::diff(s, &cur);
@@ -7755,6 +7997,7 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
                 let mut c2 = watcher::snapshot(&root);
                 let mut d2 = watcher::diff(s, &c2);
                 let healed = watcher::heal_short_walk(&root, s, &mut c2, &mut d2);
+                hist_oversized = watcher::healed_changed(s, &c2, &healed);
                 if d2.removed.len() < claimed {
                     eprintln!(
                         "[tabclose] SHORT WALK REJECTED claimed={claimed} confirmed={} restat_healed={:?} kept={:?}",
@@ -7791,8 +8034,36 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
         }
         _ => watcher::Change::default(),
     };
+    // File recovery (stock A8): external edits, then the deferred captures
+    // whose interval has passed. NO index lock held here (lock order).
+    // The store opens with the vault, not with the first note: its load prune
+    // must run even when nothing is opened (FR-STORE-20, FR-TRIG-01 empty tab).
+    FILEHIST.ensure_open(&root, &hist_locate);
+    hist_external(&root, &change);
+    for n in &hist_oversized {
+        if let Some(rel) = note_rel(n) {
+            FILEHIST.external(&root, &hist_locate, &rel);
+        }
+    }
+    FILEHIST.tick(&root);
     *prev = Some((root, cur));
     change
+}
+
+/* File recovery external-edit capture: what the watcher reports as external
+   (our own writes never reach a Change — reconcile drops them by content).
+   A removal journals an internal tombstone (no visible row, stock A9). */
+fn hist_external(root: &Path, c: &watcher::Change) {
+    for n in c.added.iter().chain(&c.modified).chain(&c.removed) {
+        if let Some(rel) = note_rel(n) {
+            FILEHIST.external(root, &hist_locate, &rel);
+        }
+    }
+    for (o, n) in &c.renamed {
+        if let (Some(a), Some(b)) = (note_rel(o), note_rel(n)) {
+            FILEHIST.renamed(root, &hist_locate, &a, &b);
+        }
+    }
 }
 
 /* ---------- R33 frameless window: the app draws its own frame ----------
@@ -8494,6 +8765,9 @@ fn quit_step(armed: bool, already_asked: bool) -> QuitStep {
 /// SIGTERM back to its default disposition and re-raised: the exit status a
 /// TERM'd process has always had
 fn term_default() -> ! {
+    // not a signal handler (the self-pipe thread / quit_request): File recovery's pending
+    // captures are stored before the default TERM ends the process (FR-STORE-16)
+    FILEHIST.flush_all();
     unsafe {
         libc::signal(libc::SIGTERM, libc::SIG_DFL);
         libc::raise(libc::SIGTERM);
@@ -8596,6 +8870,8 @@ fn quit_arm() {
 fn quit_ready(app: tauri::AppHandle, dirty: Option<u32>) {
     let ms = QUIT_T0.get().map(|t| t.elapsed().as_millis()).unwrap_or(0);
     eprintln!("[quit] flushed in {ms}ms dirty={}; exiting", dirty.unwrap_or(0));
+    // the UI's last saves are on disk now: File recovery stores its pending captures (FR-TRIG-21)
+    FILEHIST.flush_all();
     app.exit(0);
 }
 
@@ -9207,7 +9483,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, list_dirs, list_folders, create_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, delete_note, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
@@ -9246,6 +9522,16 @@ fn main() {
             if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &_ev {
                 if !quit_request(_app, "app quit") {
                     api.prevent_exit();
+                }
+            }
+            // 098 file history (FR-TRIG-21 / FR-STORE-16, DEVIATE-SAFER): every orderly exit
+            // (quit_ready after the UI flush, the grace exit, an unarmed close) ends here — the
+            // history captures still deferred by the snapshot interval are stored now, after
+            // the UI's last writes, instead of dying with the process.
+            if let tauri::RunEvent::Exit = &_ev {
+                let n = FILEHIST.flush();
+                if n > 0 {
+                    eprintln!("[history] exit: {n} deferred capture(s) stored");
                 }
             }
         });
@@ -9562,6 +9848,82 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("sub")).unwrap();
         root
+    }
+
+    /* FR-TYPES-11: the quick switcher's file rows = every regular file that is not a note / canvas, no dot entry,
+       no symlink, no non-UTF-8 name; the switcher wires them (picking one never creates a note). */
+    #[test]
+    fn filehist_qs_files_lists_the_other_files_only() {
+        let root = tmp_vault("qsfiles");
+        for f in ["N.md", "Up.MD", "Data.base", "B.canvas", "C.CANVAS", "pic.png", "notes.txt", "sub/deep.pdf", ".Dot.md", ".dotfile.txt"] {
+            fs::write(root.join(f), "x").unwrap();
+        }
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::write(root.join(".hidden/h.txt"), "x").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let out = std::env::temp_dir().join(format!("opensidian-qsfiles-out-{}", std::process::id()));
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join("o.txt"), "x").unwrap();
+            std::os::unix::fs::symlink(out.join("o.txt"), root.join("link.txt")).unwrap();
+            std::os::unix::fs::symlink(&out, root.join("linkdir")).unwrap();
+            fs::write(root.join(std::ffi::OsStr::from_bytes(b"bad\xff.txt")), "x").unwrap();
+        }
+        assert_eq!(qs_files_in(&root), ["Data.base", "Up.MD", "notes.txt", "pic.png", "sub/deep.pdf"]);
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("qsFiles = await inv(\"qs_files\")"), "the switcher reads its file rows");
+        assert!(js.contains("concat(qsFiles.map("), "file rows are switcher rows");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /* File recovery wiring: the real note writers feed the history with the
+       stock-visible policy (interval 0 = every save is a row), a delete adds
+       no row (A9), a rename does not carry history (A11), the watcher's
+       external edit is a row (A8), and the core plugin switch turns it off. */
+    #[test]
+    fn filehist_writers_feed_the_file_recovery_store() {
+        let root = tmp_vault("filehist-wire");
+        let data = std::env::temp_dir().join(format!("opensidian-filehist-wire-data-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        fs::write(root.join(".obsidian/file-recovery.json"), r#"{"intervalMinutes":0,"keepDays":7}"#).unwrap();
+        HIST_TEST_DATA.with(|d| *d.borrow_mut() = Some(data.clone()));
+        FILEHIST.reset();
+        let rows = |p: &str| FILEHIST.with(&root, &hist_locate, |h| filehist::visible_versions(&h.store, p).len()).unwrap();
+        let mut ix = Index::build(&root);
+        create_note_in(&root, &mut ix, "sub/N", "one").unwrap();
+        write_note_in(&root, &mut ix, "sub/N", "two").unwrap();
+        assert_eq!(rows("sub/N.md"), 2);
+        // external edit through the watcher path
+        fs::write(root.join("sub/N.md"), "three").unwrap();
+        hist_external(&root, &watcher::Change { modified: vec!["sub/N".into()], ..Default::default() });
+        assert_eq!(rows("sub/N.md"), 3);
+        // rename: old path keeps its rows, the new one has none (A11)
+        move_note_in(&root, &mut ix, "sub/N", "sub/M").unwrap();
+        assert_eq!(rows("sub/N.md"), 3);
+        assert_eq!(rows("sub/M.md"), 0);
+        // delete: no new row; the file stays listed (A9)
+        delete_note_in(&root, &mut ix, "sub/M").unwrap();
+        assert_eq!(rows("sub/M.md"), 0);
+        let files = FILEHIST.with(&root, &hist_locate, |h| filehist::visible_files(&h.store)).unwrap();
+        assert_eq!(files, vec!["sub/N.md".to_string()]);
+        // the diff of the newest row is against the next older one (A12)
+        let d = FILEHIST
+            .with(&root, &hist_locate, |h| {
+                let s = filehist::visible_versions(&h.store, "sub/N.md")[0].seq;
+                filehist::diff_prev(&h.store, s).unwrap()
+            })
+            .unwrap();
+        assert_eq!(d.iter().map(|l| (l.op, l.text.as_str())).collect::<Vec<_>>(), [("del", "two"), ("ins", "three")]);
+        // Clear history (A19)
+        FILEHIST.with(&root, &hist_locate, |h| h.clear().unwrap()).unwrap();
+        assert!(FILEHIST.with(&root, &hist_locate, |h| filehist::visible_files(&h.store)).unwrap().is_empty());
+        HIST_TEST_DATA.with(|d| *d.borrow_mut() = None);
+        FILEHIST.reset();
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&data);
     }
 
     /* goal insdate REQ-3/REQ-4: templates.json is read per key, never written. */
