@@ -493,7 +493,28 @@ pub fn vault_fingerprint(vault_root: &Path) -> Option<String> {
     Some(format!("{}:{}:{}", md.dev(), md.ino(), born))
 }
 
-#[cfg(not(unix))]
+/// Windows: the same identity from the directory's own handle,
+/// `volume-serial:file-index:birth-time-ns` (the NTFS / ReFS counterpart of
+/// unix dev:inode, via vaultfs::file_id). Without it a renamed or moved vault
+/// lost its history on Windows. A plain open of the path (backup semantics,
+/// required for a directory handle); the handle is closed on return,
+/// so the vault folder can still be renamed.
+#[cfg(windows)]
+pub fn vault_fingerprint(vault_root: &Path) -> Option<String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let f = fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(vault_root).ok()?;
+    let md = f.metadata().ok().filter(|m| m.is_dir())?;
+    let (volume, index) = crate::vaultfs::file_id(&f).ok()?;
+    let born = md
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    Some(format!("{volume}:{index}:{born}"))
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn vault_fingerprint(_vault_root: &Path) -> Option<String> {
     None
 }

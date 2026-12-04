@@ -1789,8 +1789,8 @@ fn qs_files_in(root: &Path) -> Vec<String> {
             return true;
         }
         if ft.is_file() && !n.ends_with(".md") && !n.to_ascii_lowercase().ends_with(".canvas") {
-            if let Some(p) = e.rel.to_str() {
-                out.push(p.to_string());
+            if e.rel.to_str().is_some() {
+                out.push(vaultfs::rel_slash(&e.rel)); // '/'-separated on Windows too (no-op on unix)
             }
         }
         false
