@@ -4,8 +4,6 @@
 # is told apart from one the merge introduced.
 name: merge-check
 on:
-  push:
-    branches: ['android-merge-ci']
   workflow_dispatch: {}
 permissions:
   contents: read
