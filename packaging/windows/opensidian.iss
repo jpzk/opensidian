@@ -39,6 +39,11 @@ VersionInfoDescription=Opensidian setup
 DefaultDirName={autopf}\Opensidian
 DefaultGroupName=Opensidian
 DisableProgramGroupPage=yes
+; 10-F1: no "Select Destination Location" page. {autopf} in this per-user (lowest) install is
+; %LOCALAPPDATA%\Programs\Opensidian, which inherits the profile ACL (user, SYSTEM, Administrators).
+; A typed dir such as C:\Opensidian would inherit "Authenticated Users: Modify" from C:\ and let
+; another local user swap the exe or plant a DLL next to it. /DIR= on the command line still works.
+DisableDirPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
