@@ -74,6 +74,7 @@
             webkitgtk_4_1
             webkitgtk_4_1.dev
             gtk3
+            glib-networking
             openssl
             librsvg
             libayatana-appindicator
