@@ -426,6 +426,7 @@
     else if (settingsOpen && sPane === "core-file-recovery") showCorePane(sPane);   // goal fh098
     if (typeof refreshTree === "function") refreshTree().catch(() => {});   // canvas on/off: .canvas rows follow
     const n = document.getElementById("snav"); if (n && n.dataset.built === "1") nav(n);
+    if (settingsOpen && typeof updateTitle === "function") updateTitle();   // #425: the census repaints the nav just rebuilt (Core plugins group)
   }
   /* ---- goal cvf-board: the Canvas core plugin's vault config + its settings pane ----
      <vault>/.obsidian/canvas.json (the Canvas page below, the board's snap toggles) and
