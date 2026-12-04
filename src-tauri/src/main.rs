@@ -1496,10 +1496,17 @@ async fn audio_rec_start(app: tauri::AppHandle, win: tauri::WebviewWindow, token
     };
     audiorec::rec_offscreen(&rw, &win);
     let lbl = rw.label().to_string();
-    audiorec::install_then(&rw, move || {
+    let done = move || {
         eprintln!("[audiorec] {lbl}: gate connected");
         let _ = gtx.send(()); // reason: a recorder page that is already gone needs no signal
-    });
+    };
+    // 09-F1: on Windows the recorder page starts only once the WebView2 permission gate is in
+    #[cfg(windows)]
+    let done = {
+        let rw2 = rw.clone();
+        move || wv2perm::install_then(&rw2, done)
+    };
+    audiorec::install_then(&rw, done);
     match rec_recv(srx, REC_START_WAIT).await {
         Some(Ok(())) => {
             eprintln!("[audiorec] recording in {}", rw.label());
@@ -3297,6 +3304,218 @@ fn picker_allows(p: &Path) -> bool {
     #[cfg(not(windows))]
     {
         !DENY.iter().any(|d| p.starts_with(d))
+    }
+}
+
+/// 09-F1: the WebView2 permission gate. Without a `PermissionRequested` handler WebView2 shows its
+/// own prompt (or replays a grant it saved in the profile for http://tauri.localhost), so the
+/// Device access rows and the #136 microphone rule (devperm::decide) did not apply on Windows.
+/// This registers ONE handler per webview that classifies the request (`kind`), asks
+/// devperm::decide and writes the answer itself: Allow -> ALLOW only when the answer can be kept
+/// out of the profile (SavesInProfile = FALSE), everything else -> DENY. Ask has no native consent
+/// on Windows yet, so it is DENY (fail closed). The handler is a hand-built COM object (IUnknown +
+/// Invoke) because the WebView2 binding crate is not a direct dependency; the slot numbers are the
+/// vtable order of WebView2.h (public Microsoft headers):
+///   ICoreWebView2: 3 get_Settings .. 23 add_PermissionRequested
+///   ICoreWebView2PermissionRequestedEventArgs: 3 get_Uri, 4 get_PermissionKind,
+///     5 get_IsUserInitiated, 6 get_State, 7 put_State, 8 GetDeferral; Args2: 9/10 Handled;
+///     Args3: 11 get_SavesInProfile, 12 put_SavesInProfile
+#[cfg(windows)]
+mod wv2perm {
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    type Hr = i32;
+    const S_OK: Hr = 0;
+    const E_NOINTERFACE: Hr = 0x8000_4002_u32 as i32;
+    const E_POINTER: Hr = 0x8000_4003_u32 as i32;
+
+    #[repr(C)]
+    #[derive(PartialEq, Eq, Clone, Copy, Debug)]
+    pub struct Guid {
+        d1: u32,
+        d2: u16,
+        d3: u16,
+        d4: [u8; 8],
+    }
+    pub const IID_IUNKNOWN: Guid = Guid { d1: 0, d2: 0, d3: 0, d4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
+    /// ICoreWebView2PermissionRequestedEventHandler
+    pub const IID_HANDLER: Guid = Guid { d1: 0x15e1_c6a3, d2: 0xc72a, d3: 0x4df3, d4: [0x91, 0xd7, 0xd0, 0x97, 0xfb, 0xec, 0x6b, 0xfd] };
+    /// ICoreWebView2PermissionRequestedEventArgs3 (put_SavesInProfile). A runtime without it answers
+    /// E_NOINTERFACE and every request is then denied (no grant that could outlive the decision).
+    pub const IID_ARGS3: Guid = Guid { d1: 0xe616_70bb, d2: 0x778f, d3: 0x4ab9, d4: [0x89, 0xe4, 0x0d, 0xc2, 0x8c, 0x3b, 0xd8, 0xc8] };
+
+    // COREWEBVIEW2_PERMISSION_KIND
+    pub const K_MICROPHONE: i32 = 1;
+    pub const K_CAMERA: i32 = 2;
+    pub const K_GEOLOCATION: i32 = 3;
+    pub const K_NOTIFICATIONS: i32 = 4;
+    pub const K_CLIPBOARD_READ: i32 = 6;
+    // COREWEBVIEW2_PERMISSION_STATE
+    pub const S_ALLOW: i32 = 1;
+    pub const S_DENY: i32 = 2;
+
+    /// a WebView2 permission kind -> the devperm kind (anything not listed: Unknown = denied)
+    pub fn kind(k: i32) -> crate::devperm::Kind {
+        use crate::devperm::Kind;
+        match k {
+            K_MICROPHONE => Kind::UserMedia { audio: true, video: false, display: false },
+            K_CAMERA => Kind::UserMedia { audio: false, video: true, display: false },
+            K_GEOLOCATION => Kind::Geolocation,
+            K_NOTIFICATIONS => Kind::Notification,
+            K_CLIPBOARD_READ => Kind::Clipboard,
+            _ => Kind::Unknown,
+        }
+    }
+
+    /// the state written back: ALLOW only for Allow AND when the grant stays out of the profile
+    pub fn state(d: crate::devperm::Decision, unsaved: bool) -> i32 {
+        if d == crate::devperm::Decision::Allow && unsaved { S_ALLOW } else { S_DENY }
+    }
+
+    #[repr(C)]
+    struct Vtbl {
+        query_interface: unsafe extern "system" fn(*mut Handler, *const Guid, *mut *mut c_void) -> Hr,
+        add_ref: unsafe extern "system" fn(*mut Handler) -> u32,
+        release: unsafe extern "system" fn(*mut Handler) -> u32,
+        invoke: unsafe extern "system" fn(*mut Handler, *mut c_void, *mut c_void) -> Hr,
+    }
+
+    #[repr(C)]
+    pub struct Handler {
+        vtbl: *const Vtbl,
+        refs: AtomicU32,
+        label: String,
+    }
+
+    static VTBL: Vtbl = Vtbl { query_interface: qi, add_ref, release, invoke };
+
+    unsafe extern "system" fn qi(this: *mut Handler, iid: *const Guid, out: *mut *mut c_void) -> Hr {
+        if out.is_null() || iid.is_null() {
+            return E_POINTER;
+        }
+        // SAFETY: COM contract: `iid` and `out` are valid pointers supplied by the caller
+        unsafe {
+            if *iid == IID_IUNKNOWN || *iid == IID_HANDLER {
+                add_ref(this);
+                *out = this.cast();
+                S_OK
+            } else {
+                *out = std::ptr::null_mut();
+                E_NOINTERFACE
+            }
+        }
+    }
+    unsafe extern "system" fn add_ref(this: *mut Handler) -> u32 {
+        // SAFETY: `this` is a live Handler (COM: the caller holds a reference)
+        unsafe { (*this).refs.fetch_add(1, Ordering::Relaxed) + 1 }
+    }
+    unsafe extern "system" fn release(this: *mut Handler) -> u32 {
+        // SAFETY: `this` is a live Handler; the last Release frees the Box made in `new`
+        unsafe {
+            let n = (*this).refs.fetch_sub(1, Ordering::AcqRel) - 1;
+            if n == 0 {
+                drop(Box::from_raw(this));
+            }
+            n
+        }
+    }
+
+    /// slot `n` of the COM object `obj`'s vtable
+    unsafe fn slot(obj: *mut c_void, n: usize) -> *const c_void {
+        // SAFETY: caller passes a live COM interface pointer with at least n+1 slots
+        unsafe { *(*(obj as *const *const *const c_void)).add(n) }
+    }
+
+    /// ask Args3 to keep the answer out of the profile; true only when that worked
+    unsafe fn unsaved(args: *mut c_void) -> bool {
+        type Qi = unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> Hr;
+        type Rel = unsafe extern "system" fn(*mut c_void) -> u32;
+        type PutBool = unsafe extern "system" fn(*mut c_void, i32) -> Hr;
+        // SAFETY: `args` is the live event-args interface WebView2 passed to Invoke
+        unsafe {
+            let q: Qi = std::mem::transmute(slot(args, 0));
+            let mut a3: *mut c_void = std::ptr::null_mut();
+            if q(args, &IID_ARGS3, &mut a3) != S_OK || a3.is_null() {
+                return false;
+            }
+            let put: PutBool = std::mem::transmute(slot(a3, 12));
+            let ok = put(a3, 0) == S_OK;
+            let rel: Rel = std::mem::transmute(slot(a3, 2));
+            rel(a3);
+            ok
+        }
+    }
+
+    unsafe extern "system" fn invoke(this: *mut Handler, _sender: *mut c_void, args: *mut c_void) -> Hr {
+        if args.is_null() {
+            return E_POINTER;
+        }
+        type GetI32 = unsafe extern "system" fn(*mut c_void, *mut i32) -> Hr;
+        type PutI32 = unsafe extern "system" fn(*mut c_void, i32) -> Hr;
+        // SAFETY: `this` is our live Handler, `args` the live event args (COM contract)
+        unsafe {
+            let get_kind: GetI32 = std::mem::transmute(slot(args, 4));
+            let put_state: PutI32 = std::mem::transmute(slot(args, 7));
+            let mut k = 0i32;
+            // a kind that cannot be read is Unknown: denied
+            let kd = if get_kind(args, &mut k) == S_OK { kind(k) } else { crate::devperm::Kind::Unknown };
+            let label = &(*this).label;
+            let (rows, lockdown) = crate::devperm::current();
+            let d = crate::devperm::decide(label, kd, rows, lockdown, std::time::Instant::now());
+            let st = state(d, d == crate::devperm::Decision::Allow && unsaved(args));
+            eprintln!("[devperm] webview2 kind {k} in {label}: {d:?} -> {}", if st == S_ALLOW { "Allow" } else { "Deny" });
+            put_state(args, st)
+        }
+    }
+
+    /// a new handler (one reference, owned by the caller)
+    pub fn new(label: &str) -> *mut Handler {
+        Box::into_raw(Box::new(Handler { vtbl: &VTBL, refs: AtomicU32::new(1), label: label.to_string() }))
+    }
+
+    /// drop the caller's reference
+    pub fn put(h: *mut Handler) -> u32 {
+        // SAFETY: `h` came from `new` and the caller still owns one reference
+        unsafe { release(h) }
+    }
+
+    /// register the gate on `core` (a raw ICoreWebView2*); Err(HRESULT) when WebView2 refused it
+    pub unsafe fn register(core: *mut c_void, label: &str) -> Result<(), Hr> {
+        type Add = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut i64) -> Hr;
+        let h = new(label);
+        let mut token = 0i64;
+        // SAFETY: `core` is a live ICoreWebView2; add_PermissionRequested AddRefs the handler
+        let hr = unsafe {
+            let add: Add = std::mem::transmute(slot(core, 23));
+            add(core, h.cast(), &mut token)
+        };
+        put(h);
+        if hr == S_OK { Ok(()) } else { Err(hr) }
+    }
+
+    /// install the gate on the window's webview, then `done` (on the UI thread). A webview the gate
+    /// could not be registered on never runs `done` (the recorder start then fails closed).
+    pub fn install_then<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>, done: impl FnOnce() + Send + 'static) {
+        let label = w.label().to_string();
+        let r = w.with_webview(move |pw| {
+            use windows::core::Interface;
+            // SAFETY: UI thread (with_webview); the controller and its webview are alive for the call
+            let core = unsafe { pw.controller().CoreWebView2() };
+            match core {
+                Ok(core) => match unsafe { register(core.as_raw(), &label) } {
+                    Ok(()) => {
+                        eprintln!("[devperm] {label}: webview2 permission gate connected");
+                        done();
+                    }
+                    Err(hr) => eprintln!("[devperm] {label}: webview2 permission gate NOT connected (0x{hr:08x})"),
+                },
+                Err(e) => eprintln!("[devperm] {label}: no CoreWebView2 ({e})"),
+            }
+        });
+        if let Err(e) = r {
+            eprintln!("[devperm] gate not installed: {e}");
+        }
     }
 }
 
@@ -5610,6 +5829,9 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     .build()?;
     // #116: the microphone gate (audio-only, armed by the core recorder; audiorec.rs)
     audiorec::install(&w);
+    // 09-F1: audiorec has no WebView2 hook; this gate answers every permission request
+    #[cfg(windows)]
+    wv2perm::install_then(&w, || {});
     xdnd::attach(&w);
     // #144 toggle 5: WebGL as the effective value says, before the page's first script runs
     // (the setting is read by getContext, not at load, so a later security_set applies live too)
@@ -14397,6 +14619,95 @@ mod tests {
             let end = rest.find(".build()").expect("builder without build");
             assert!(rest[..end].contains("#[cfg(windows)]\n    let b = b.on_download(|_, _| false);"), "a window builder at byte {at} lets WebView2 download");
         }
+    }
+
+    /// 09-F1: both webviews (page window, recorder) get the WebView2 permission gate on Windows,
+    /// and the recorder page is released only from inside it
+    #[test]
+    fn every_webview_gets_the_webview2_permission_gate() {
+        let src = include_str!("main.rs");
+        let code = &src[..src.find("\n#[cfg(test)]\nmod tests {").expect("tests module")];
+        assert!(code.contains("audiorec::install(&w);\n    // 09-F1: audiorec has no WebView2 hook; this gate answers every permission request\n    #[cfg(windows)]\n    wv2perm::install_then(&w, || {});"), "page window without the gate");
+        assert!(code.contains("#[cfg(windows)]\n    let done = {\n        let rw2 = rw.clone();\n        move || wv2perm::install_then(&rw2, done)\n    };\n    audiorec::install_then(&rw, done);"), "recorder without the gate");
+        assert_eq!(code.matches("wv2perm::install_then(&").count(), 2);
+    }
+
+    /// 09-F1: the WebView2 kinds map onto devperm kinds; an unknown kind is Unknown (denied), and
+    /// only an Allow whose grant stays out of the profile is written as ALLOW
+    #[cfg(windows)]
+    #[test]
+    fn wv2perm_kinds_and_states() {
+        use devperm::{Decision, Kind};
+        assert_eq!(wv2perm::kind(wv2perm::K_MICROPHONE), Kind::UserMedia { audio: true, video: false, display: false });
+        assert_eq!(wv2perm::kind(wv2perm::K_CAMERA), Kind::UserMedia { audio: false, video: true, display: false });
+        assert_eq!(wv2perm::kind(wv2perm::K_GEOLOCATION), Kind::Geolocation);
+        assert_eq!(wv2perm::kind(wv2perm::K_NOTIFICATIONS), Kind::Notification);
+        assert_eq!(wv2perm::kind(wv2perm::K_CLIPBOARD_READ), Kind::Clipboard);
+        for k in [0, 5, 7, 8, 9, 10, 11, 12, 99, -1] {
+            assert_eq!(wv2perm::kind(k), Kind::Unknown, "kind {k}");
+        }
+        assert_eq!(wv2perm::state(Decision::Allow, true), wv2perm::S_ALLOW);
+        assert_eq!(wv2perm::state(Decision::Allow, false), wv2perm::S_DENY, "a grant WebView2 would save is refused");
+        assert_eq!(wv2perm::state(Decision::Ask, true), wv2perm::S_DENY, "no native consent on Windows: Ask is Deny");
+        assert_eq!(wv2perm::state(Decision::Deny, true), wv2perm::S_DENY);
+        // the app window never gets the microphone, whatever the rows say
+        let d = devperm::decide("main", wv2perm::kind(wv2perm::K_MICROPHONE), devperm::DEFAULT_ROWS, false, std::time::Instant::now());
+        assert_eq!(d, Decision::Deny);
+    }
+
+    /// 09-F1: the hand-built COM handler: QueryInterface answers IUnknown and the handler IID only,
+    /// and Invoke on a request writes DENY (unit tests boot no security latch = lockdown)
+    #[cfg(windows)]
+    #[test]
+    fn wv2perm_handler_com_object_denies() {
+        use std::ffi::c_void;
+        use std::sync::atomic::{AtomicI32, Ordering};
+        static STATE: AtomicI32 = AtomicI32::new(-1);
+        static KIND: AtomicI32 = AtomicI32::new(0);
+        unsafe extern "system" fn f_qi(_: *mut c_void, _: *const wv2perm::Guid, o: *mut *mut c_void) -> i32 {
+            unsafe { *o = std::ptr::null_mut() };
+            0x8000_4002_u32 as i32
+        }
+        unsafe extern "system" fn f_ref(_: *mut c_void) -> u32 { 1 }
+        unsafe extern "system" fn f_unused(_: *mut c_void) -> i32 { 0x8000_4001_u32 as i32 }
+        unsafe extern "system" fn f_kind(_: *mut c_void, k: *mut i32) -> i32 {
+            unsafe { *k = KIND.load(Ordering::SeqCst) };
+            0
+        }
+        unsafe extern "system" fn f_put(_: *mut c_void, s: i32) -> i32 {
+            STATE.store(s, Ordering::SeqCst);
+            0
+        }
+        let vt: [*const c_void; 9] = [f_qi as *const c_void, f_ref as *const c_void, f_ref as *const c_void, f_unused as *const c_void,
+                                      f_kind as *const c_void, f_unused as *const c_void, f_unused as *const c_void, f_put as *const c_void, f_unused as *const c_void];
+        let mut args: *const *const c_void = vt.as_ptr();
+        let args_ptr: *mut c_void = (&mut args as *mut *const *const c_void).cast();
+
+        let h = wv2perm::new("main");
+        let hv: *mut c_void = h.cast();
+        unsafe {
+            type Qi = unsafe extern "system" fn(*mut c_void, *const wv2perm::Guid, *mut *mut c_void) -> i32;
+            type Inv = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;
+            let tbl = *(hv as *const *const *const c_void);
+            let qi: Qi = std::mem::transmute(*tbl);
+            let inv: Inv = std::mem::transmute(*tbl.add(3));
+            let mut o: *mut c_void = std::ptr::null_mut();
+            assert_eq!(qi(hv, &wv2perm::IID_HANDLER, &mut o), 0);
+            assert_eq!(o, hv);
+            assert_eq!(wv2perm::put(h), 1, "QI took a reference");
+            assert_eq!(qi(hv, &wv2perm::IID_IUNKNOWN, &mut o), 0);
+            assert_eq!(wv2perm::put(h), 1);
+            assert_ne!(qi(hv, &wv2perm::IID_ARGS3, &mut o), 0);
+            assert!(o.is_null());
+            for k in [wv2perm::K_MICROPHONE, wv2perm::K_CAMERA, wv2perm::K_GEOLOCATION, wv2perm::K_NOTIFICATIONS, 8, 0] {
+                KIND.store(k, Ordering::SeqCst);
+                STATE.store(-1, Ordering::SeqCst);
+                assert_eq!(inv(hv, std::ptr::null_mut(), args_ptr), 0);
+                assert_eq!(STATE.load(Ordering::SeqCst), wv2perm::S_DENY, "kind {k}");
+            }
+            assert_ne!(inv(hv, std::ptr::null_mut(), std::ptr::null_mut()), 0, "no args: no answer");
+        }
+        assert_eq!(wv2perm::put(h), 0, "the last reference frees the handler");
     }
 
     /// 06-W6-2: types the "open" verb runs are refused, however the name is dressed up
