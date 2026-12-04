@@ -893,9 +893,9 @@ mod tests {
         let out = std::env::temp_dir().join(format!("opensidian-plug-winlink-out-{}", std::process::id()));
         let _ = fs::remove_dir_all(&out);
         fs::create_dir_all(&out).unwrap();
-        let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(root.join(".obsidian/plugins/linkdir")).arg(&out)
+        let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(root.join(".obsidian").join("plugins").join("linkdir")).arg(&out)
             .stdout(std::process::Stdio::null()).status().unwrap().success();
-        assert!(ok);
+        assert!(ok, "mklink /J (cmd parses a / inside an argument as a switch, so the link path is built with join)");
         assert!(!no_link_below(&root, &[".obsidian", "plugins", "linkdir"]));
         assert!(no_link_below(&root, &[".obsidian", "plugins", "good"]));
         assert!(plugin_dir_in(&root, "linkdir").is_none());
