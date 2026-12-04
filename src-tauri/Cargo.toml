@@ -32,9 +32,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 pulldown-cmark = "0.13"
 # graphctx: /regex/ terms in the graph Filters + Groups query (graphq.rs). ALREADY in
-# Cargo.lock at 1.13.1 (a transitive dep of the tauri tree); `=` pins that version,
+# Cargo.lock at 1.13.2 (a transitive dep of the tauri tree); `=` pins that version,
 # so the lock gains no package.
-regex = "=1.13.1"
+regex = "=1.13.2"
 # pdfembed — PDF embeds rasterised in Rust (pure Rust, Apache-2.0 OR MIT, no JS /
 # action / form engine). Published 2026-06-05, sha256 c4caa128…f56d; the +32 crates
 # it brings are listed with date/licence/sha in harness docs/recon-pdfembed/data/
@@ -85,7 +85,7 @@ fluent-bundle = "=0.16.0"
 # downcast that detects X11-vs-Wayland would silently answer "wayland" everywhere.
 [target.'cfg(target_os = "linux")'.dependencies]
 # Landlock is a Linux kernel LSM; other targets build without it (sandbox.rs stub).
-landlock = "=0.4.7"
+landlock = "=0.4.8"
 gdk = "=0.18.2"
 gdkx11 = "=0.18.2"
 # spawn-consent: the native trust / run-program prompts (src/consent.rs) are
@@ -114,13 +114,13 @@ webkit2gtk-sys = { version = "=2.0.2", features = ["v2_38"] }
 # vaultfs / desk_proc / migrate / pasteimg: openat, kill, etc. Needed on every
 # Unix (Linux + macOS). ALREADY in Cargo.lock; `=` pins the locked version.
 [target.'cfg(unix)'.dependencies]
-libc = "=0.2.189"
+libc = "=0.2.191"
 
 # macOS port (src/macos.rs): AppKit / WebKit / Security calls sent by selector. Both crates are
-# ALREADY in Cargo.lock as tauri's own macOS dependencies (tauri -> muda/tao/wry -> objc2 0.6.4,
+# ALREADY in Cargo.lock as tauri's own macOS dependencies (tauri -> muda/tao/wry -> objc2 0.6.5,
 # block2 0.6.2); `=` pins the locked versions, so this fetches and trusts nothing new.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "=0.6.4"
+objc2 = "=0.6.5"
 block2 = "=0.6.2"
 
 # Windows: what Linux gets from libraries webkit already links comes from Windows itself.
