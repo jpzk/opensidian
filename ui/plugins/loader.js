@@ -221,6 +221,91 @@
         Object.defineProperty(window, "electron", { get: () => pageReq("electron"), configurable: true, enumerable: false });
       } catch (e) { console.error("[plugin] page require:", e); }
     }
+    if (!window.i18next) {
+      try {
+        Object.defineProperty(window, "i18next", { value: makeI18next(), configurable: true, writable: true, enumerable: false });
+      } catch (e) { console.error("[plugin] i18next:", e); }
+    }
+  }
+
+  function makeI18next() {
+    const createInstance = () => {
+      const store = Object.create(null);
+      const inst = {
+        language: "en",
+        languages: ["en"],
+        isInitialized: false,
+        options: {},
+        createInstance,
+        init(opts, cb) {
+          inst.options = opts || {};
+          if (opts && opts.lng) inst.language = opts.lng;
+          if (opts && opts.resources) {
+            for (const lng of Object.keys(opts.resources)) {
+              const namespaces = opts.resources[lng] || {};
+              for (const ns of Object.keys(namespaces)) inst.addResourceBundle(lng, ns, namespaces[ns], true, true);
+            }
+          }
+          inst.isInitialized = true;
+          if (typeof cb === "function") cb(null, inst.t);
+          return Promise.resolve(inst.t);
+        },
+        changeLanguage(lng, cb) {
+          if (lng) inst.language = lng;
+          if (typeof cb === "function") cb(null, inst.t);
+          return Promise.resolve(inst.t);
+        },
+        addResourceBundle(lng, ns, resources) {
+          if (!lng || !ns || !resources || typeof resources !== "object") return inst;
+          if (!store[lng]) store[lng] = Object.create(null);
+          const merge = (dst, src) => {
+            for (const k of Object.keys(src)) {
+              const v = src[k];
+              if (v && typeof v === "object" && !Array.isArray(v) && dst[k] && typeof dst[k] === "object" && !Array.isArray(dst[k])) {
+                merge(dst[k], v);
+              } else {
+                dst[k] = (v && typeof v === "object" && !Array.isArray(v)) ? merge(Object.create(null), v) : v;
+              }
+            }
+            return dst;
+          };
+          store[lng][ns] = merge(store[lng][ns] || Object.create(null), resources);
+          return inst;
+        },
+        addResources(lng, ns, resources) { return inst.addResourceBundle(lng, ns, resources); },
+        getFixedT(lng, ns) {
+          return (key, opts) => inst.t(key, Object.assign({ lng: lng || inst.language, ns }, opts || {}));
+        },
+        exists(key, opts) {
+          const sentinel = Symbol("missing");
+          return inst.t(key, Object.assign({ defaultValue: sentinel }, opts || {})) !== sentinel;
+        },
+        t(key, opts) {
+          const o = (opts && typeof opts === "object") ? opts : {};
+          const lng = o.lng || inst.language || "en";
+          const fallback = (o.defaultValue !== undefined) ? o.defaultValue : key;
+          let ns = o.ns || (inst.options && inst.options.defaultNS) || "translation";
+          let path = String(key || "");
+          const colon = path.indexOf(":");
+          if (colon !== -1) { ns = path.slice(0, colon); path = path.slice(colon + 1); }
+          const lookup = (l) => {
+            let cur = store[l] && store[l][ns];
+            for (const part of path.split(".")) {
+              if (cur == null || typeof cur !== "object") return undefined;
+              cur = cur[part];
+            }
+            return typeof cur === "string" ? cur : undefined;
+          };
+          const fbLng = (inst.options && typeof inst.options.fallbackLng === "string") ? inst.options.fallbackLng : "en";
+          let val = lookup(lng);
+          if (val === undefined && fbLng !== lng) val = lookup(fbLng);
+          if (val === undefined) return fallback;
+          return val.replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (_, k) => (o[k] !== undefined ? String(o[k]) : "{{" + k + "}}"));
+        },
+      };
+      return inst;
+    };
+    return createInstance();
   }
   // [pseal:<__TAURI__ still visible 0|1>,<public host keys>] — after the seal only
   const sealTok = () => " [pseal:" + (window.__TAURI__ ? 1 : 0) + "," + Object.keys(window.__osPluginHost || {}).length + "]";
