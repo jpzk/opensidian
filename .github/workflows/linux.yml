@@ -30,7 +30,10 @@
 #   suite grows; never lower them to make a PR green.
 #
 # workflow_dispatch input `pr` (a PR number): test that PR's head (refs/pull/<pr>/head) with THIS
-# workflow, without pushing to the PR branch. 0 / empty = the dispatched ref itself.
+# workflow, without pushing to the PR branch. 0 / empty = the dispatched ref itself. The PR ref is
+# used only when inputs.pr > 0 (numeric compare: "0", "" and a push event's null all coerce to 0).
+# A bare `inputs.pr &&` test treated the dispatched "0" as truthy and checked out refs/pull/0/head
+# (runs 47263380254, 47263592400).
 #
 # Hardening (same rules as supply-chain.yml / macos.yml):
 #   - push + workflow_dispatch only; no pull_request and NEVER pull_request_target. Every job here is
@@ -62,7 +65,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: linux-${{ github.event.pull_request.number || github.ref }}-${{ inputs.pr || 0 }}
+  group: linux-${{ github.ref }}-${{ inputs.pr > 0 && inputs.pr || 0 }}
   cancel-in-progress: true
 
 env:
@@ -95,11 +98,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
       - name: what is tested
         shell: bash
         env:
-          PR_INPUT: ${{ inputs.pr }}
+          PR_INPUT: ${{ inputs.pr > 0 && inputs.pr || '' }}
         run: |
           echo "event ${GITHUB_EVENT_NAME} ref ${GITHUB_REF} pr-input ${PR_INPUT:-none} head $(git rev-parse HEAD)"
           echo "image: ${ImageOS:-?} ${ImageVersion:-?} $(uname -m)"; grep -E '^(PRETTY_NAME|VERSION_ID)=' /etc/os-release
@@ -160,7 +163,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
       - name: packaging/linux/render-icons.sh, then git status must be clean
         run: |
           set -u
@@ -205,4 +208,4 @@ jobs:
       actions: read
     uses: ./.github/workflows/supply-chain.yml
     with:
-      ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
