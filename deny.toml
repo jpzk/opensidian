@@ -4,6 +4,9 @@
 # See docs/supply-chain.md.
 
 [graph]
+# No `targets` list on purpose: cargo-deny then checks the crates of EVERY platform in Cargo.lock,
+# including the Windows port (x86_64-pc-windows-msvc), macOS and Linux. If a list is ever added it
+# must name all shipped triples (docs/supply-chain.md, Windows section).
 all-features = true
 
 [advisories]
