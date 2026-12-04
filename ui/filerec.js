@@ -422,13 +422,17 @@ var FR = null;
     pickIx = 0;
     mo.root.hidden = false;
     mo.file = null; mo.want = null; mo.vers = []; mo.sel = -1; mo.text = ""; mo.dl = null; mo.input.value = ""; mo.list.innerHTML = ""; mo.title.textContent = "";
-    paintRight();
-    await refreshFiles();
-    if (!mo) return true;
-    // FR-TYPES-14: a user who already went to the picker (click / typing while the list loaded) keeps it: no pick of the
-    // active note over the query being typed
-    if (path && mo.files.includes(nfc(path)) && document.activeElement !== mo.input) await choose(nfc(path));
-    else { mo.input.focus(); paintPick(); }
+    mo.loading = true;   // census: [modal:fr] only once the opening list (and the active note's rows) are in
+    const m0 = mo;
+    try {
+      paintRight();
+      await refreshFiles();
+      if (!mo) return true;
+      // FR-TYPES-14: a user who already went to the picker (click / typing while the list loaded) keeps it: no pick of
+      // the active note over the query being typed
+      if (path && mo.files.includes(nfc(path)) && document.activeElement !== mo.input) await choose(nfc(path));
+      else { mo.input.focus(); paintPick(); }
+    } finally { m0.loading = false; }
     ut();
     return true;
   }
@@ -494,7 +498,7 @@ var FR = null;
     let t = " [frc:on=" + (plugin.enabled ? 1 : 0) + "|loaded=" + (plugin._loaded ? 1 : 0) + "|int=" + cfg.get("intervalMinutes") + "|keep=" + cfg.get("keepDays") + "]";
     if (conf) { const y = conf.querySelector(".fr-yes"), n = conf.querySelector(".fr-no"); t += " [modal:frconf] [frconf:yes " + ctr(y) + "|no " + ctr(n) + "]"; }
     if (!mo) return t;
-    t += " [modal:fr] [fr:q=" + q(mo.input.value) + "|file=" + q(mo.file || "") + "|files=" + mo.files.length + "|n=" + mo.vers.length + "|sel=" + mo.sel + "|diff=" + (mo.diff ? 1 : 0) + "|text=" + mo.text.length + "|empty=" + (mo.empty.hidden ? 0 : 1) + "]";
+    t += (mo.loading ? "" : " [modal:fr]") + " [fr:q=" + q(mo.input.value) + "|file=" + q(mo.file || "") + "|files=" + mo.files.length + "|n=" + mo.vers.length + "|sel=" + mo.sel + "|diff=" + (mo.diff ? 1 : 0) + "|text=" + mo.text.length + "|empty=" + (mo.empty.hidden ? 0 : 1) + "]";
     t += " [frbox:" + (() => { const b = mo.m.getBoundingClientRect(); return Math.round(b.left) + "," + Math.round(b.top) + "," + Math.round(b.width) + "," + Math.round(b.height); })() + "]";
     t += " [frin:" + ctr(mo.input) + "]";
     /* FR-TYPES-11: a note whose extension is .md in another case (Up.MD) is offered by its shown name ("Up"), like stock;

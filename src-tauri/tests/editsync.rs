@@ -155,7 +155,7 @@ fn follow_treats_a_crlf_note_as_clean_and_never_saves_it_back_as_lf() {
     // the LF buffer against the CRLF base merged and wrote "# C\n\nline\nmore\n\n" over the restored bytes).
     let c = ctx();
     let out = js(&c, r##"(function(){
-        var saves = [], st = 0;
+        var saves = [], st = 0; clearTimeout = function(){};   // JSC has no timers
         saveNote = function(n, t){ saves.push([n, t]); return Promise.resolve(true); };
         updateStatus = function(){ st++; };
         var mk = function(s){ var d = s, v = { loaded: true, cm: { state: { doc: { toString: function(){ return d; } }, update: function(x){ return x; } },
