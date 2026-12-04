@@ -503,7 +503,16 @@ pub fn visible(e: &Entry) -> bool {
 /// Newest-first visible versions of `path` (an NFD spelling finds the NFC
 /// key, FR-STORE-04).
 pub fn visible_versions(s: &Store, path: &str) -> Vec<Entry> {
-    s.versions(&crate::history::nfc(path)).into_iter().filter(visible).collect()
+    let k = crate::history::nfc(path);
+    let mut v: Vec<Entry> = s.versions(&k).into_iter().filter(visible).collect();
+    // merge (store FR-STORE-04 x types FR-TYPES-15): FileHist keys are NFC, but a row journaled under
+    // the raw (NFD) spelling — a direct Hist caller, an older journal — is the same note's history
+    if k != path {
+        v.extend(s.versions(path).into_iter().filter(visible));
+        v.sort_by(|a, b| b.seq.cmp(&a.seq));
+        v.dedup_by_key(|e| e.seq);
+    }
+    v
 }
 
 /// What the modal lists for `path`: its own visible versions plus, DEVIATION

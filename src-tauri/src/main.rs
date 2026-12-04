@@ -1734,28 +1734,28 @@ fn qs_files(v: State<Vault>) -> Vec<String> {
 
 const QS_FILES_MAX: usize = 20_000;
 fn qs_files_in(root: &Path) -> Vec<String> {
+    // read250: the walk goes through vaultfs (O_NOFOLLOW from the root fd, entries typed by fstatat:
+    // a symlink is neither dir nor file), never a path-based read_dir
     let mut out = Vec::new();
-    let mut stack = vec![(root.to_path_buf(), String::new())];
-    while let Some((dir, pre)) = stack.pop() {
-        let Ok(rd) = fs::read_dir(&dir) else { continue };
-        for e in rd.flatten() {
-            let Some(n) = e.file_name().to_str().map(str::to_string) else { continue };   // FR-TYPES-16: not UTF-8 = never offered
-            if n.starts_with('.') {
-                continue;
-            }
-            let Ok(ft) = e.file_type() else { continue };   // lstat: a symlink is neither dir nor file here
-            let p = if pre.is_empty() { n.clone() } else { format!("{pre}/{n}") };
-            if ft.is_dir() {
-                stack.push((e.path(), p));
-            } else if ft.is_file() && !n.ends_with(".md") && !n.to_ascii_lowercase().ends_with(".canvas") {
-                out.push(p);
-                if out.len() >= QS_FILES_MAX {
-                    out.sort();
-                    return out;
-                }
+    vaultfs::walk_tree(root, vaultfs::MAX_WALK_DEPTH, |e, _| {
+        if out.len() >= QS_FILES_MAX {
+            return false;
+        }
+        let Some(n) = e.name.to_str() else { return false };   // FR-TYPES-16: not UTF-8 = never offered
+        if n.starts_with('.') {
+            return false;
+        }
+        let Some(ft) = e.ft else { return false };
+        if ft.is_dir() {
+            return true;
+        }
+        if ft.is_file() && !n.ends_with(".md") && !n.to_ascii_lowercase().ends_with(".canvas") {
+            if let Some(p) = e.rel.to_str() {
+                out.push(p.to_string());
             }
         }
-    }
+        false
+    });
     out.sort();
     out
 }
