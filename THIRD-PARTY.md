@@ -904,7 +904,7 @@ the engine of the note editor (source mode and Live Preview).
 versions, publish dates and sha512 integrity in `ui/vendor/vendor.lock.json` + `ui/vendor/codemirror/build/package-lock.json`)
 **Licence:** MIT (every package). MIT is GPL-compatible; the bundle keeps its MIT header.
 
-### @codemirror/state 6.7.2, @codemirror/view 6.43.10, @codemirror/language 6.12.4, @codemirror/commands 6.11.0, @codemirror/search 6.7.2, @codemirror/autocomplete 6.20.3, @codemirror/lint 6.9.7, @codemirror/lang-markdown 6.5.2, @codemirror/lang-html 6.4.12, @codemirror/lang-css 6.3.1, @codemirror/lang-javascript 6.2.5
+### @codemirror/state 6.7.6, @codemirror/view 6.44.2, @codemirror/language 6.13.1, @codemirror/streamparser 6.0.0, @codemirror/commands 6.11.2, @codemirror/search 6.7.3, @codemirror/autocomplete 6.20.4, @codemirror/lint 6.9.8, @codemirror/lang-markdown 6.5.2, @codemirror/lang-html 6.4.12, @codemirror/lang-css 6.3.1, @codemirror/lang-javascript 6.2.5
 
 ```
 MIT License
@@ -930,7 +930,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### @lezer/common 1.5.2, @lezer/lr 1.4.10, @lezer/highlight 1.2.3, @lezer/css 1.3.6, @lezer/html 1.3.13, @lezer/javascript 1.5.4
+### @lezer/common 1.5.7, @lezer/lr 1.4.13, @lezer/highlight 1.2.5, @lezer/css 1.3.9, @lezer/html 1.3.13, @lezer/javascript 1.5.7
 
 ```
 MIT License
@@ -956,7 +956,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### @lezer/markdown 1.7.2
+### @lezer/markdown 1.8.2
 
 ```
 MIT License
@@ -982,7 +982,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### style-mod 4.1.3
+### style-mod 4.1.5
 
 ```
 MIT License

@@ -325,12 +325,12 @@ job with node tooling:
 - **network isolation:** both esbuild calls run under `sudo unshare --net` (loopback only, dropped
   back to the runner uid). The step first proves that a curl to the registry *fails* inside that
   wrapper;
-- `build.sh check` (dependency publish dates ≤ 2026-09-01), then `cm6.js` sha256 must equal
+- `build.sh check` (dependency publish dates ≤ the recipe CUTOFF, 2026-11-27 since round 2), then `cm6.js` sha256 must equal
   `vendor.lock.json` `bundles[codemirror].sha256`.
 
-**Reproducibility:** tested locally (node v22.23.2, esbuild 0.28.2 from the lock, with and without
-the netns wrapper), the rebuild is **byte-for-byte identical**: sha256
-`19fc56d3959c27c6599d979c5f6333aecf15d19b98e1ef15758559040ca59392`, 645224 bytes. A flipped-byte
+**Reproducibility:** tested (round 2, 2026-12-04: node v24.21.0 sha256-pinned, esbuild 0.28.2 from the lock, built twice on
+the shared test box, without the netns wrapper), the rebuild is **byte-for-byte identical**: sha256
+`6bf7ee9dfdd49bf82bd1adb231ea71a50dde56f4310ee366386190f962e5f8b7`, 651934 bytes. A flipped-byte
 copy fails. CI confirmation on node 24.21.0 is recorded in the PR / goal progress notes.
 
 ### release.yml integration
