@@ -145,5 +145,5 @@ fn follow_clears_stale_on_a_view_that_already_holds_the_disk_bytes() {
         EdSync.follow("Bbg.md", "# B\n\nbase\n", null);
         return JSON.stringify([bg.stale, fgt.stale, bg.base]);
     })()"##);
-    assert_eq!(out, r#"[false,false,"# B\n\nbase\n"]"#);
+    assert_eq!(out, r##"[false,false,"# B\n\nbase\n"]"##);
 }
