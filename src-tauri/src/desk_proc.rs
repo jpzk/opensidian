@@ -202,21 +202,29 @@ impl Run {
 
     /// signal the child's process group; false once it is reaped (Node: kill() -> false)
     pub fn kill(&self, sig: i32) -> bool {
-        if self.st.lock().unwrap_or_else(|e| e.into_inner()).reaped {
-            return false;
-        }
         #[cfg(unix)]
         {
+            if self.st.lock().unwrap_or_else(|e| e.into_inner()).reaped {
+                return false;
+            }
             // SAFETY: plain syscall on our child's own group (process_group(0))
             unsafe { libc::kill(-self.pid, sig) == 0 }
         }
         // Windows has no signals: every one ends the Job Object (the whole tree), or the child alone
-        // when no job could be made; the signal asked for is what the page reads back
+        // when no job could be made; the signal asked for is what the page reads back.
+        // 03-F9: `st` stays locked across the terminate. The waiter sets `reaped` under this lock
+        // BEFORE it drops the Child, whose process handle keeps the pid reserved; so while we
+        // hold it and see reaped = false, the pid is still our child's and cannot be recycled
+        // for an unrelated process before terminate_pid opens it.
         #[cfg(windows)]
         {
+            let mut s = self.st.lock().unwrap_or_else(|e| e.into_inner());
+            if s.reaped {
+                return false;
+            }
             let ended = if self.job.is_null() { windows::terminate_pid(self.pid as u32) } else { self.job.terminate() };
             if ended {
-                self.st.lock().unwrap_or_else(|e| e.into_inner()).signal.get_or_insert(sig);
+                s.signal.get_or_insert(sig);
             }
             ended
         }
@@ -2703,4 +2711,5 @@ mod tests {
         assert!(matches!(&got, Err(e) if e.starts_with("EPERM: restricted mode")), "the open was not refused after a trust-OFF that landed during its recheck: {got:?}");
         assert!(opened.is_empty(), "the opener ran after the trust-OFF: {opened:?}");
     }
+
 }

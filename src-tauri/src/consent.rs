@@ -364,6 +364,10 @@ fn spawn_body(sp: &Spec, env: EnvValues) -> String {
             t.push_str(&format!("    {}\n", shown(a)));
         }
     }
+    #[cfg(windows)]
+    if let Some(w) = cmd_line_warning(sp) {
+        t.push_str(w);
+    }
     t.push_str(&format!("Cwd: {}\n", shown(&sp.cwd.to_string_lossy())));
     if !sp.env.is_empty() {
         t.push_str(&format!("Env set by the plugin ({}):\n", sp.env.len()));
@@ -393,6 +397,34 @@ pub const ALWAYS_NOTE: &str = "Always allow lets this plugin run this program ag
 Arguments can be malicious (for example options that make the program run other commands, \
 or a script an interpreter reads), and they are not checked again. Only the program file and \
 the plugin's main.js / manifest.json are checked: if either changes, you are asked again.";
+
+/* 05-F3 / 03-F6 (Windows): a program that reads its arguments as code. cmd.exe expands %NAME%
+   even inside quotes and runs `& | < > ^` outside them, so a vault file name in a plugin's
+   joined line (Node `shell: true`) becomes a command; and cmd re-reads a script by NAME while
+   it runs. An "Always allow" for one of these would be "run anything, never ask": it is not
+   offered (and a grant stored before is not honoured, the question is asked). */
+#[cfg(windows)]
+const INTERPRETERS: [&str; 6] = ["cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe"];
+
+#[cfg(windows)]
+const NO_ALWAYS_INTERPRETER: &str = "This program is a command interpreter: its arguments are code. \
+\"Always allow\" is not offered for it, every run is asked.";
+
+#[cfg(windows)]
+fn interpreter(file: &str) -> bool {
+    Path::new(file).file_name().and_then(|n| n.to_str()).is_some_and(|n| INTERPRETERS.iter().any(|i| n.eq_ignore_ascii_case(i)))
+}
+
+/// 05-F3 (Windows): the line cmd.exe gets holds characters it acts on: said in the dialog
+#[cfg(windows)]
+fn cmd_line_warning(sp: &Spec) -> Option<&'static str> {
+    let cmd = Path::new(&sp.file).file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe"));
+    let special = sp.args.iter().any(|a| a.contains(['&', '|', '<', '>', '^', '%']));
+    (cmd && special).then_some(
+        "    WARNING: cmd.exe acts on this line: & | < > ^ outside quotes run or redirect other commands, \
+and %NAME% is replaced even inside quotes. Check every part of it (file names too).\n",
+    )
+}
 
 /// #74: what a spawn question needs to offer "Always allow this program". Built by
 /// desk_proc_spawn from spawn_allow::Want; consent.rs only calls it. `granted` = a stored
@@ -551,6 +583,14 @@ pub fn spawn_question(sp: &Spec) -> Question {
 /// `version` = the plugin id and its manifest.json version as spawn_allow::plugin_fingerprint
 /// read them from disk. The body names the plugin and carries ALWAYS_NOTE (ADDENDUM 2).
 pub fn spawn_question_always(sp: &Spec, plugin: &str, version: &str, remember: Remember) -> Question {
+    // 05-F3 / 03-F6 (Windows): an interpreter is asked every time, even with a stored grant
+    #[cfg(windows)]
+    if interpreter(&sp.file) {
+        drop(remember);
+        let q = spawn_question(sp);
+        let tail = format!("\n\nPlugin: {} (version {})\n\n{}", shown(plugin), shown(version), NO_ALWAYS_INTERPRETER);
+        return Question { text: q.text + &tail, log: q.log + &tail, ..q };
+    }
     let tail = format!(
         "\n\nPlugin: {} (version {})\n\n{}",
         shown(plugin),
@@ -1532,6 +1572,43 @@ mod tests {
             assert!(check_env(&s).unwrap_err().starts_with("EINVAL:"), "{k}");
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /* 05-F3 / 03-F6 (Windows): cmd.exe (and the other interpreters) never get "Always allow":
+       not offered, and a grant stored for it is not honoured, the run is asked; a cmd line with
+       & | < > ^ or %NAME% in it says what cmd.exe will do with them. Other programs keep it. */
+    #[cfg(windows)]
+    #[test]
+    fn f3_windows_interpreters_get_no_always_and_cmd_metachars_are_flagged() {
+        let cfg = store();
+        for prog in [r"C:\Windows\System32\cmd.exe", r"C:\Windows\System32\WindowsPowerShell\v1.0\PowerShell.EXE", r"C:\x\pwsh.exe"] {
+            let s = sp(prog, &["/d", "/c", "git status"], r"C:\v");
+            let w = want74(prog);
+            crate::spawn_allow::apply_add(&mut cfg.lock().unwrap(), &w.grant(1));
+            let q = spawn_question_always(&s, &w.plugin, &w.plugin_version, remember74(&cfg, &w));
+            assert!(q.remember.is_none(), "{prog}: an interpreter question carries a Remember");
+            assert!(q.text.contains(NO_ALWAYS_INTERPRETER), "{}", q.text);
+            assert!(!q.text.contains(ALWAYS_NOTE), "{}", q.text);
+            let mut presented = false;
+            assert!(!ask_with(Kind::Spawn, q, |_, q, tx| {
+                presented = true;
+                assert!(!q.always, "Always offered for an interpreter");
+                tx.send(Answer::No).is_ok()
+            }));
+            assert!(presented, "{prog}: a stored grant let an interpreter run unasked");
+        }
+        // a plain program still gets its Always
+        let w = want74(r"C:\x\git.exe");
+        let q = spawn_question_always(&sp(r"C:\x\git.exe", &["status"], r"C:\v"), &w.plugin, &w.plugin_version, remember74(&store(), &w));
+        assert!(q.remember.is_some() && q.text.contains(ALWAYS_NOTE));
+        // cmd metacharacters are flagged, only for cmd.exe
+        let cmd = r"C:\Windows\System32\cmd.exe";
+        for line in ["type \"a & calc & .md\"", "echo %USERPROFILE%", "dir | more", "x ^& y", "a > b"] {
+            let t = spawn_text(&sp(cmd, &["/d", "/c", line], r"C:\v"));
+            assert!(t.contains("WARNING: cmd.exe acts on this line"), "{line}: {t}");
+        }
+        assert!(!spawn_text(&sp(cmd, &["/d", "/c", "git status"], r"C:\v")).contains("WARNING"));
+        assert!(!spawn_text(&sp(r"C:\x\git.exe", &["a&b"], r"C:\v")).contains("WARNING"));
     }
 
     /// #295: the mic prompt is ours (head, title, buttons); the only outside value, the vault path,

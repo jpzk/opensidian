@@ -166,6 +166,12 @@ impl JobHandle {
     pub(super) fn is_null(&self) -> bool {
         self.0.is_null()
     }
+
+    /// tests: a run whose job could not be made (kill falls back to the pid)
+    #[cfg(test)]
+    pub(super) fn none() -> JobHandle {
+        JobHandle(std::ptr::null_mut())
+    }
 }
 
 impl Drop for JobHandle {
@@ -940,5 +946,45 @@ mod tests {
         assert_ne!(lim.basic.limit_flags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, 0, "no KILL_ON_JOB_CLOSE");
         resume(child.id()).unwrap();
         assert_eq!(child.wait().unwrap().code(), Some(7));
+    }
+
+    /* 03-F9: kill() of a child with no job (the fallback, by pid) ends that child, and once the
+       waiter has reaped it (and dropped the Child whose handle reserved the pid) kill() is
+       false: it never opens the pid again. The check and the terminate share one hold of `st`,
+       which the waiter needs to set `reaped`, so no reap can slip in between. */
+    #[cfg(windows)]
+    #[test]
+    fn f9_kill_without_a_job_ends_the_child_and_never_a_reaped_pid() {
+        use std::os::windows::process::CommandExt;
+        let ping = system_cmd().unwrap().parent().unwrap().join("PING.EXE");
+        let mut child = Command::new(plain(&ping))
+            .args(["-n", "60", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap();
+        let run = std::sync::Arc::new(super::super::Run { pid: child.id() as i32, stdin: std::sync::Mutex::new(None), st: std::sync::Mutex::new(super::super::State::default()), cv: std::sync::Condvar::new(), job: JobHandle::none() });
+        let r = run.clone();
+        let waiter = std::thread::spawn(move || {
+            let st = child.wait();
+            let mut s = r.st.lock().unwrap_or_else(|e| e.into_inner());
+            if s.signal.is_none() {
+                s.exit = st.ok().and_then(|x| x.code());
+            }
+            s.reaped = true;
+            drop(s);
+            r.cv.notify_all();
+            drop(child); // the pid is free for reuse only from here
+        });
+        assert!(run.kill(9), "the jobless child was not ended");
+        waiter.join().unwrap();
+        {
+            let s = run.st.lock().unwrap();
+            assert!(s.reaped);
+            assert_eq!(s.signal, Some(9));
+        }
+        assert!(!run.kill(15), "kill() reached for the pid of a reaped child");
     }
 }
