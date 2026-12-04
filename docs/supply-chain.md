@@ -242,6 +242,44 @@ The WebKit bundle CVE gate (formerly supply-chain.yml `webkit-bundle-cve`) runs 
 Locally, `sbom-local.sh` (without `--release`) still works: `--webkit podman` recreates the build
 container, `--skip webkit` is recorded in the SBOM.
 
+### Windows x86_64 — build, SBOM, CVE scan (windows.yml, called by release.yml)
+
+The Windows port (da2c0bb) is built by `.github/workflows/windows.yml`. That workflow is reusable
+(`workflow_call` from release.yml job `windows`, plus `workflow_dispatch`) and keeps the #420 guard:
+it runs only on `main`, `release/**`, `v*-release` and `v*` tags, never on `develop` or a feature branch.
+Its rows in the supply-chain picture:
+
+- **cargo audit / cargo deny / cargo vet**: these read `src-tauri/Cargo.lock`. The lockfile holds every
+  target's crates (`windows*`, `webview2-com*`, ...), so Windows crates are covered with no extra
+  setting. `deny.toml` `[graph]` has no `targets` list, which makes cargo-deny check all platforms.
+  Do **not** add a `targets` list unless it includes `x86_64-pc-windows-msvc` as well as the Linux and
+  macOS triples.
+- **SBOM**: job `sbom` (ubuntu-26.04, needs `build`). It runs `rust-sbom.sh --metadata <all-features>
+  --resolve <cargo metadata --locked --filter-platform x86_64-pc-windows-msvc> --target
+  x86_64-pc-windows-msvc`, then `vendor-sbom.sh`, then `scripts/supply-chain/windows-sbom.sh`.
+  windows-sbom.sh keeps only the crates in the Windows resolve and fails closed when a Linux-only or
+  macOS-only crate is left in. Non-cargo components come from the build job's
+  `build-info-windows-x86_64.env`:
+  - Windows (the OS root);
+  - the WebView2 Runtime: evergreen and **required, not bundled**;
+  - the WebView2Loader linkage;
+  - the MSVC C runtime, as linked according to `dumpbin /dependents` (VCRUNTIME static/dynamic,
+    UCRT from the OS);
+  - Inno Setup, with the version and the sha256 of `ISCC.exe` and `Setup.e32`.
+
+  Then `sbom-validate.sh --release` and `license-policy.sh` run. The output is
+  `opensidian-<ver>-windows-x86_64.cdx.json` + `.sha256`, uploaded as artifact
+  `sbom-windows-x86_64`, attested and attached to the draft by release.yml.
+- **CVE gate**: in the same `sbom` job, osv-scanner (pinned by `osv-install.sh`) scans the Windows SBOM
+  against `supply-chain/vex.cdx.json`. The gates are `osv-fixed-gate.sh` and the strict VEX gate, the
+  same as macOS. The gate is blocking: draft-release needs `windows`.
+- **After release**: `sbom-scan.yml` (every `*.cdx.json` release asset, category
+  `sbom-windows-x86_64`), the `sbom-crosscheck.sh` osv-scanner vs grype comparison (release assets;
+  `fetch-run` takes `sbom-windows-*` artifacts) and cvewatch (every `*.cdx.json` asset) pick the
+  Windows SBOM up by name pattern.
+- **Unsigned**: there is no Authenticode signature yet. The installer and the portable exe are
+  labelled UNSIGNED in the release.yml header and in the release notes.
+
 ### license-policy — the SBOM's licenses
 
 `scripts/supply-chain/license-policy.sh <sbom>`: every component (and the root) must carry a
