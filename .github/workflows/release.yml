@@ -28,7 +28,6 @@ on:
   push:
     tags: ['v*']
     # TEMPORARY: lets the workflow be exercised before merge. REMOVE before merging.
-    branches: ['goal/ci-release']
 
 permissions:
   contents: read
