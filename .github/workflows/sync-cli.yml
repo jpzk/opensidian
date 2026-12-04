@@ -12,7 +12,8 @@
 # macOS is NOT built (follow-up: Keychain keystore, launchd, notarization; docs/sync/release-cli.md).
 #
 # Triggers:
-#   push to feat/sync (sync paths only), workflow_dispatch  -> build + test + smoke + attest + artifacts
+#   push to develop / main (sync paths only), workflow_dispatch -> build + test + smoke + attest + artifacts
+#     (operator 2026-12-04: no CI on non develop/main/release branches; was push to feat/sync)
 #   tag sync-v<ver>                                         -> the same + a DRAFT GitHub release
 #   The release is never published here; the operator publishes (and decides which tag to push).
 #
@@ -38,7 +39,8 @@ on:
   workflow_dispatch:
   push:
     tags: ['sync-v*']
-    branches: ['feat/sync']
+    # operator 2026-12-04: no CI on non develop/main/release branches (was ['feat/sync'])
+    branches: [develop, main]
     paths:
       - 'crates/sync-*/**'
       - 'crates/syncd/**'
