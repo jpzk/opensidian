@@ -1542,7 +1542,7 @@ mod tests {
             assert!(e.starts_with("EACCES:"), "{f}: {e}");
             assert_eq!(resolve_program(&sp(f, &[], ds)), None, "{f}");
         }
-        let e = resolve(sp("x.exe", &[], r"\\attacker.invalid\s")).unwrap_err();
+        let e = resolve(sp("x.exe", &[], r"\\attacker.invalid\s")).err().unwrap();
         assert!(e.starts_with("EACCES:"), "{e}");
         // an extensionless name finds <name>.exe and nothing else (not the bare file, not .cmd)
         std::fs::write(d.join(r"sub\tool"), b"x").unwrap();
@@ -1563,7 +1563,7 @@ mod tests {
         assert!(resolve(s).is_ok());
         let mut s = sp(tool.to_str().unwrap(), &["/c", "x"], ds);
         s.verbatim = true;
-        let e = resolve(s).unwrap_err();
+        let e = resolve(s).err().unwrap();
         assert!(e.starts_with("EINVAL:"), "{e}");
         // RC1: the plugin env may not name the variable, in any case
         for k in ["NoDefaultCurrentDirectoryInExePath", "NODEFAULTCURRENTDIRECTORYINEXEPATH"] {

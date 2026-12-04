@@ -878,8 +878,8 @@ mod tests {
         for bad in [r"\\attacker.invalid\s\x.exe", r"C:x.exe", r"\x.exe", r"\\.\C:\x.exe"] {
             assert!(!local_or_relative(Path::new(bad)), "{bad}");
         }
-        assert!(pin(r"\\attacker.invalid\s\x.exe").unwrap_err().starts_with("EACCES:"));
-        assert!(pin_dir(Path::new(r"\\attacker.invalid\s")).unwrap_err().starts_with("EACCES:"));
+        assert!(pin(r"\\attacker.invalid\s\x.exe").err().unwrap().starts_with("EACCES:"));
+        assert!(pin_dir(Path::new(r"\\attacker.invalid\s")).err().unwrap().starts_with("EACCES:"));
         let v = tmp("rc3");
         let out = tmp("rc3-out");
         let path = std::env::join_paths([PathBuf::from(r"\\attacker.invalid\s"), PathBuf::from(r"\\?\UNC\attacker.invalid\s"), out.clone()]).unwrap();
