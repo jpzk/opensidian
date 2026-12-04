@@ -25,7 +25,8 @@
 #             the installer does not ship it); UCRT dynamic = Universal CRT, part of Windows 10+;
 #           - Inno Setup INNO_SETUP_VERSION: the compiler that built the installer; its Setup.e32
 #             stub and uninstaller are embedded in the setup .exe (bundled in the installer only),
-#             sha256 of ISCC.exe + Setup.e32 recorded.
+#             sha256 of ISCC.exe + Setup.e32 recorded. The ISCC banner may print the major
+#             only ("6"), so 6 or 6.x[.y[.z]] is accepted; identity is the two sha256s.
 #           None of these has an OSV ecosystem: they are listed (no cargo/npm purl), not OSV-scanned.
 # Usage: windows-sbom.sh -m <cargo-metadata-windows.json> -r <rust.cdx.json> -j <vendor.cdx.json>
 #                        -b <build-info-windows-x86_64.env> -o <dir> [-v <version>]
@@ -57,7 +58,7 @@ kv() { # kv KEY [ERE]: value from build-info, non-empty, one line, whole value m
 }
 [ "$(kv TRIPLE)" = "$TRIPLE" ] || die "build-info TRIPLE is not $TRIPLE"
 winmin=$(kv WINDOWS_MIN '[0-9]+(\.[0-9]+){1,3}')
-inno=$(kv INNO_SETUP_VERSION '6(\.[0-9]+){1,3}')
+inno=$(kv INNO_SETUP_VERSION '6(\.[0-9]+){0,3}')
 iscc=$(kv ISCC_SHA256 '[0-9a-f]{64}')
 e32=$(kv SETUP_E32_SHA256 '[0-9a-f]{64}')
 msvc=$(kv MSVC_TOOLS '[0-9]+(\.[0-9]+){1,3}')
