@@ -3119,7 +3119,7 @@ async fn await_switch(app: &tauri::AppHandle, p: &Path, pid: u32, sw: &spawn::Sw
             {
                 use tauri::Manager;
                 if let Some(w) = app.webview_windows().values().next() {
-                    let r = WinRect { x: sw.x as f64, y: sw.y as f64, w: sw.w as f64, h: sw.h as f64, max: sw.max, dec: false };
+                    let r = WinRect { x: sw.x as f64, y: sw.y as f64, w: sw.w as f64, h: sw.h as f64, max: sw.max, dec: false, full: false, tiled: false, comp: false };
                     winsize_save(&w.as_ref().window(), r, "switch");
                 }
             }
@@ -6052,6 +6052,14 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // ui/style.css html.os-mac. AppKit also gives the window its native resize edges back.
     #[cfg(target_os = "macos")]
     let b = b.decorations(true).title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    // #439 window corners: on Linux the frameless window is TRANSPARENT (RGBA visual + transparent
+    // webview background), the precondition for Settings > Appearance > Window corners = Round. A
+    // visual cannot change after creation, so it is always on and the setting itself is pure CSS
+    // (ui/main.js wcApply, style.css html.os-wround). Square (Edgy / maximized / no compositor) is
+    // the old picture: html has no background, so body's --bg-base propagates to the canvas and
+    // fills every pixel. macOS / Windows round natively and are not touched.
+    #[cfg(target_os = "linux")]
+    let b = b.transparent(true);
     // #144 toggle 6: canvas off at creation = the stubs as an ALL-FRAMES initialization script,
     // guaranteed before the first document (it lives as long as the window: back on = restart)
     let b = if security::effective(&cfg_value()).sec.canvas {
@@ -6924,16 +6932,25 @@ fn set_quickfont(v: State<Vault>, size: Option<i64>, action: Option<bool>) -> Re
    (docs/fontset/recon.md REQ-8..15). get_fonts/set_font: three strings in the
    vault's small appearance.json — the get_quickfont class, OUT_OF_SCOPE_CMD in
    perf-coverage.sh. font_families shells out to fc-list (fixed argv, no
-   shell, D2) and grows with the installed fonts, so it is span-timed. */
+   shell, D2) and grows with the installed fonts, so it is span-timed.
+   #439: the same pair carries Appearance > Window corners, kind "corners" =
+   appearance.json "opensidianWindowCorners" (themefs::window_corners: "round" |
+   "square", absent = round) — one more small string of the same file, so no new
+   command (the command surface and its perf-coverage pin stay as they are). */
 #[tauri::command]
 fn get_fonts(v: State<Vault>) -> Result<std::collections::BTreeMap<String, String>, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    Ok(themefs::fonts(&root).into_iter().map(|(k, s)| (k.to_string(), s)).collect())
+    let mut m: std::collections::BTreeMap<String, String> = themefs::fonts(&root).into_iter().map(|(k, s)| (k.to_string(), s)).collect();
+    m.insert("corners".into(), themefs::window_corners(&root).into());
+    Ok(m)
 }
 
 #[tauri::command]
 fn set_font(v: State<Vault>, kind: String, value: String) -> Result<(), String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
+    if kind == "corners" {
+        return themefs::set_window_corners(&root, &value);
+    }
     themefs::set_font(&root, &kind, &value)
 }
 
@@ -8829,14 +8846,27 @@ struct WinRect {
     h: f64,
     max: bool,
     dec: bool,
+    /// #439: fullscreen / tiled (GDK window state) and "the screen is composited" — the three
+    /// facts besides `max` that decide whether ui/main.js wcApply may round the corners
+    full: bool,
+    tiled: bool,
+    comp: bool,
 }
 
 /// The window's OUTER geometry in logical px, plus the two facts the frame UI
 /// needs: maximised, and decorated (`dec: false` is the whole point of R33 —
 /// it is also the config-level oracle for the WM-less displays, where no
 /// screenshot can tell a decorated window from an undecorated one).
+/// #439: plus fullscreen / tiled / composited (win_state) for the window-corners setting —
+/// carried HERE rather than in a new command (one IPC per resize, the command surface unchanged).
 #[tauri::command]
 fn win_rect(win: tauri::Window) -> Result<WinRect, String> {
+    let r = win_rect_base(&win)?;
+    let (max, full, tiled, comp) = win_state(&win);
+    Ok(WinRect { max: r.max || max, full, tiled, comp, ..r })
+}
+
+fn win_rect_base(win: &tauri::Window) -> Result<WinRect, String> {
     let sf = win.scale_factor().map_err(|e| e.to_string())?;
     let p = win.outer_position().map_err(|e| e.to_string())?.to_logical::<f64>(sf);
     let s = win.outer_size().map_err(|e| e.to_string())?.to_logical::<f64>(sf);
@@ -8847,7 +8877,63 @@ fn win_rect(win: tauri::Window) -> Result<WinRect, String> {
         h: s.height,
         max: win.is_maximized().map_err(|e| e.to_string())?,
         dec: win.is_decorated().map_err(|e| e.to_string())?,
+        full: false,
+        tiled: false,
+        comp: false,
     })
+}
+
+/* #439 window corners: (maximized, fullscreen, tiled, composited) read LIVE off GDK — the window
+   state the WM last told GDK (_NET_WM_STATE / xdg_toplevel states: a WM-side maximise, Super+arrow
+   tiling, a fullscreen request all land here, unlike the app's own wfMax) and
+   gdk_screen_is_composited (a compositing manager owns _NET_WM_CM_S<n>; Wayland: always). GDK is
+   main-thread only: posted like live_rect (inline when already on the main thread), 2 s bound,
+   anything unreadable = all false = square corners (the safe picture). */
+#[cfg(target_os = "linux")]
+fn win_state(win: &tauri::Window) -> (bool, bool, bool, bool) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let w2 = win.clone();
+    if win
+        .run_on_main_thread(move || {
+            let r = (|| {
+                use gdk::glib::prelude::ObjectExt;
+                use gdk::prelude::*;
+                use gtk::prelude::WidgetExt;
+                let gw = w2.gtk_window().ok()?;
+                let comp = gw.screen().is_some_and(|s| s.is_composited());
+                let st = gw
+                    .property::<Option<gdk::Window>>("window")
+                    .map(|g| g.state())
+                    .unwrap_or_else(gdk::WindowState::empty);
+                // GDK_WINDOW_STATE_TILED (1<<8, 3.10) and the per-edge TOP/RIGHT/BOTTOM/LEFT_TILED
+                // (1<<9, 1<<11, 1<<13, 1<<15, 3.22: what GNOME's half-screen tiling sets) by value,
+                // so no gdk-rs version feature is needed for the per-edge names
+                const TILED_ANY: u32 = (1 << 8) | (1 << 9) | (1 << 11) | (1 << 13) | (1 << 15);
+                let tiled = st.bits() & TILED_ANY != 0;
+                Some((
+                    st.contains(gdk::WindowState::MAXIMIZED),
+                    st.contains(gdk::WindowState::FULLSCREEN),
+                    tiled,
+                    comp,
+                ))
+            })();
+            let _ = tx.send(r);
+        })
+        .is_err()
+    {
+        return (false, false, false, false);
+    }
+    let r = rx.recv_timeout(std::time::Duration::from_secs(2)).ok().flatten();
+    let r = r.unwrap_or((false, false, false, false));
+    let full = r.1 || win.is_fullscreen().unwrap_or(false);
+    (r.0, full, r.2, r.3)
+}
+
+/// macOS / Windows round their windows natively: the setting is Linux-only (settings.rs), so the
+/// state is never composited here and ui/main.js never adds html.os-wround
+#[cfg(not(target_os = "linux"))]
+fn win_state(win: &tauri::Window) -> (bool, bool, bool, bool) {
+    (false, win.is_fullscreen().unwrap_or(false), false, false)
 }
 
 /// The rect a switch hands the new window. tao caches the OUTER rect from
@@ -8871,7 +8957,7 @@ fn win_rect(win: tauri::Window) -> Result<WinRect, String> {
 /// the rect is read LIVE from the X server first (live_rect) — by switch time
 /// the frame is long placed — and the caches are only the fallback.
 fn switch_rect(win: &tauri::Window) -> Result<WinRect, String> {
-    let r = win_rect(win.clone())?;
+    let r = win_rect_base(win)?;
     if let Some((x, y, w, h)) = live_rect(win) {
         if spawn::plausible_size(w, h) {
             if (x, y, w, h) != (r.x, r.y, r.w, r.h) {
@@ -11943,6 +12029,31 @@ mod tests {
         let pw = &src[a..a + src[a..].find("\n}\n").expect("end")];
         let init = pw.find(concat!("initialization_script(&theme_init_", "js(get_theme().as_deref()))")).expect("no theme init script at creation");
         assert!(init < pw.find(".build()?").expect("build"), "the theme init script is added after the window is built");
+    }
+
+    /// #439 window corners: the Linux window is created transparent (before build), win_rect
+    /// carries the GDK state, the row's control and its write are wired, and the CSS only acts
+    /// under html.os-wround (the square picture stays the old one)
+    #[test]
+    fn window_corners_are_wired_end_to_end() {
+        let src = include_str!("main.rs");
+        let a = src.find("fn page_window(").expect("page_window");
+        let pw = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        let t = pw.find(concat!("#[cfg(target_os = \"linux\")]\n    let b = b.", "transparent(true);")).expect("the Linux window is not created transparent");
+        assert!(t < pw.find(".build()?").expect("build"), "transparency must be set before the window is built");
+        let wr = &src[src.find("fn win_rect(win: tauri::Window)").expect("win_rect")..];
+        assert!(wr[..wr.find("\n}\n").unwrap()].contains("win_state(&win)"), "win_rect does not report the window state");
+        let gf = &src[src.find("fn set_font(v: State<Vault>").expect("set_font")..];
+        assert!(gf[..gf.find("\n}\n").unwrap()].contains("themefs::set_window_corners("), "set_font does not route kind corners");
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("if (r.key === \"opensidianWindowCorners\") return wcCtl();"), "the row has no live control");
+        assert!(js.contains("inv(\"set_font\", { kind: \"corners\", value: k })"), "a pick is not written");
+        assert!(js.contains("wcLoad(wc);"), "the vault's choice is not loaded on entry");
+        assert!(include_str!("../../ui/census.js").contains("CENSUS.push(() => wcTok());"), "no [wcr:] census");
+        let css = include_str!("../../ui/style.css");
+        for r in ["html.os-wround, html.os-wround body { background: transparent }", "html.os-wround body { clip-path: inset(0 round var(--os-win-radius)) }", ":root { --os-win-radius: 12px }"] {
+            assert!(css.contains(r), "style.css lacks {r}");
+        }
     }
 
     /// #281: style.css paints the light palette in the BOOT state (html data-theme=light, no

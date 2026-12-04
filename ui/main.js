@@ -8,6 +8,12 @@
 // MODNAME is how labels and hints spell it. A physical Ctrl on macOS is not Mod (it stays the editor's).
 const OS_MAC = /Mac/.test(navigator.platform);
 const OS_WIN = /Win/.test(navigator.platform);   // the vault picker uses the system folder dialog there (winFolderMode)
+// #439 window corners (Linux only; the state lives up here so the census can read it from the first title on)
+const OS_LINUX = !OS_MAC && !OS_WIN && /Linux|X11|BSD/.test(navigator.platform);
+const WC_MODES = [["round", "Round"], ["square", "Edgy"]];
+let wcSet = "round";                       // the vault's appearance.json opensidianWindowCorners (absent = round)
+let wcSt = { max: false, full: false, tiled: false, comp: false };   // win_rect: maximized / fullscreen / tiled / composited
+let wcSeq = 0, wcT1 = 0, wcT2 = 0;
 const modKey = e => !!(e && (OS_MAC ? e.metaKey : e.ctrlKey));
 const MODNAME = OS_MAC ? "Cmd" : "Ctrl";
 if (OS_MAC) document.documentElement.classList.add("os-mac");   // style.css: native traffic lights, no own window buttons
@@ -11176,7 +11182,9 @@ function fontApply() {
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
-  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); } catch { }
+  let wc = "round";
+  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); wc = f.corners; } catch { }
+  wcLoad(wc);                        // #439: the same file carries opensidianWindowCorners
   fontApply();
 }
 function fontSet(kind, names) {      // live apply + immediate write (REQ-10, REQ-13)
@@ -14732,6 +14740,82 @@ function propsModeCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
   return d;
 }
+/* ---- Appearance ▸ Advanced ▸ Window corners (#439, Opensidian-only, Linux). The vault's
+   .obsidian/appearance.json "opensidianWindowCorners" = round | square (absent = round, the
+   operator's default; written through set_font kind "corners", main.rs). settings.rs carries the
+   row only on Linux: macOS and Windows 11 round their windows natively.
+   The window is created transparent on Linux (main.rs page_window), so the corners are pure CSS
+   and a pick applies AT ONCE, no restart: html.os-wround (style.css) clips body to a 12px rounded
+   rect and paints the theme background inside it. EFFECTIVE round = setting round AND the screen
+   is composited AND the window is not maximized / fullscreen / tiled — GNOME's own rule (GTK
+   draws square, opaque corners without a compositor and while maximized or tiled). The state
+   comes from win_rect (GDK window state + gdk_screen_is_composited, read live), re-asked after a
+   resize settles and on focus. Census [wcr:<setting>,<radius px read off body's COMPUTED
+   clip-path>,<max>,<full>,<tiled>,<comp>] and, while the pane shows it, [swc:<label>,x,y]. */
+const wcLabel = () => (WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1];
+function wcPaint() {
+  const on = OS_LINUX && wcSet === "round" && wcSt.comp && !wcSt.max && !wcSt.full && !wcSt.tiled;
+  document.documentElement.classList.toggle("os-wround", on);
+  updateTitle();
+}
+async function wcApply() {
+  if (!OS_LINUX) return;
+  const seq = ++wcSeq;
+  let r; try { r = await inv("win_rect"); } catch (_) { return; }
+  if (seq !== wcSeq) return;               // a newer ask is in flight: it paints
+  wcSt = { max: !!r.max, full: !!r.full, tiled: !!r.tiled, comp: !!r.comp };
+  wcPaint();
+}
+function wcSoon() {                        // after a resize settles, and once more when the WM's state has surely landed
+  clearTimeout(wcT1); wcT1 = setTimeout(wcApply, 120);
+  clearTimeout(wcT2); wcT2 = setTimeout(wcApply, 1000);
+}
+if (OS_LINUX) { addEventListener("resize", wcSoon); addEventListener("focus", wcSoon); setTimeout(wcApply, 0); }
+function wcLoad(v) { wcSet = v === "square" ? "square" : "round"; wcApply(); }   // vault entry (fontLoad)
+function wcTok() {
+  const m = (getComputedStyle(document.body).clipPath || "").match(/round\s+([\d.]+)px/);
+  const b = x => x ? 1 : 0;
+  let out = " [wcr:" + wcSet + "," + (m ? Math.round(+m[1]) : 0) + "," + b(wcSt.max) + "," + b(wcSt.full) + "," + b(wcSt.tiled) + "," + b(wcSt.comp) + "]";
+  const d = document.getElementById("swincorner");
+  if (d && d.getClientRects().length) {
+    const r = d.getBoundingClientRect();
+    out += " [swc:" + d.textContent.replace(/[[\],|]/g, "") + "," + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "]";
+  }
+  return out;
+}
+function wcCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl dropdown live";
+  d.id = "swincorner";
+  d.tabIndex = 0;
+  d.setAttribute("role", "button");
+  d.setAttribute("aria-haspopup", "menu");
+  d.textContent = wcLabel();
+  const open = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    closeMenu();
+    const m = document.createElement("div");
+    m.className = "ctxmenu"; m.dataset.menu = "wincorner";
+    for (const [k, label] of WC_MODES) {
+      const it = document.createElement("div");
+      it.textContent = label;
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => {
+        e.stopPropagation(); closeMenu();
+        wcSet = k; d.textContent = wcLabel();
+        wcPaint();                         // immediate: the corners follow the pick, no restart
+        fontSave = fontSave.then(() => inv("set_font", { kind: "corners", value: k })).catch(err => say("window corners not saved — " + errStr(err), "theme"));
+      };
+      m.appendChild(it);
+    }
+    const b = d.getBoundingClientRect();
+    placeMenu(m, Math.round(b.left), Math.round(b.bottom + 4));
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = open;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
+  return d;
+}
 /* ---- General ▸ Language (#220). ~/.opensidian.json "language" = "auto" | a locales/ code
    (main.rs i18n_set). The list is Auto (system) followed by every language in ITS OWN name
    (English, 中文, 한국어, Русский, Español, 日本語 — never translated, so a user who cannot
@@ -14899,6 +14983,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
+  if (r.key === "opensidianWindowCorners") return wcCtl();   // #439: Appearance > Window corners, Round / Edgy, applied live
   if (FONT_BY_KEY[r.key]) {                               // fontset REQ-1/2: chevron + live row value
     const d = document.createElement("div"); d.className = "sctl nav live";
     const v = fontRowValue(FONT_BY_KEY[r.key][0]);

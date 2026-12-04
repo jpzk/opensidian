@@ -613,6 +613,22 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
        /* the wasp ring: a THEME that declares --frame-width/--frame-color paints it here; every other theme resolves to 0 (colour irrelevant at 0 width) — docs/palette-wasp/SOURCE.md "The frame" */
        border: var(--frame-width, 0) solid var(--frame-color, currentColor);
        background: var(--bg-base); color: var(--text-chrome) }
+/* #439 Settings > Appearance > Window corners = Round (Linux; ui/main.js wcApply sets the class only
+   while round corners are EFFECTIVE: composited screen, not maximized / fullscreen / tiled). The
+   window is transparent (main.rs page_window), so what is not painted is see-through:
+   - html AND body lose their backgrounds: otherwise body's background propagates to the canvas
+     (the CSS root/body rule) and the canvas is not clipped by anything on body;
+   - body is clipped to a rounded rect; clip-path clips every descendant of its stacking context,
+     position: fixed ones (#wframe, #wrz, menus, modals) included;
+   - the theme background is repainted INSIDE the clip by body::before (fixed, behind everything:
+     z-index -1 inside the stacking context clip-path gives body).
+   Without the class (Edgy, maximized, no compositor, macOS / Windows) nothing here applies and the
+   picture is byte-for-byte the old one. The radius is GNOME 46's window radius. */
+:root { --os-win-radius: 12px }
+html.os-wround, html.os-wround body { background: transparent }
+html.os-wround body { clip-path: inset(0 round var(--os-win-radius)) }
+html.os-wround body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+                              background: var(--bg-base) }
 /* R9.1 ribbon: fixed 44px icon strip, survives sidebar collapse. overflow: hidden like stock 1.13.7
    .workspace-ribbon: icons that do not fit a short window are clipped at the strip (R22, OVF_CLIP) */
 #ribbon { width: var(--ribbon-width, 44px); background: var(--bg-ribbon); color: var(--text-muted);   /* #341: stock ribbon container ink = --text-muted */
