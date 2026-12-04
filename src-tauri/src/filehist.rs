@@ -1033,8 +1033,8 @@ mod tests {
     fn fr_types_10_a_final_newline_opens_no_empty_line() {
         let a = format!("{}MID{}\n", "x".repeat(100_000), "x".repeat(99_997));
         let b = format!("{}NEW{}\n", "x".repeat(100_000), "x".repeat(99_997));
-        let ops: Vec<&str> = line_diff(&a, &b).iter().map(|l| l.op).collect();
-        assert_eq!(ops, ["del", "ins"]);
+        let kinds: Vec<&str> = line_diff(&a, &b).iter().map(|l| l.op).collect();
+        assert_eq!(kinds, ["del", "ins"]);
         assert_eq!(ops(&line_diff("a\nb\n", "a\nB\n")), ["eq a", "del b", "ins B"]);
         assert_eq!(ops(&line_diff("", "x\n")), ["ins x"]);
         assert_eq!(ops(&line_diff("x\n\n", "x\n")), ["eq x", "del "]);
