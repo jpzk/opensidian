@@ -116,6 +116,13 @@ pub fn check_env(sp: &Spec) -> Result<(), String> {
             ENV_MAX_BYTES
         ));
     }
+    // Windows RC1 (03-F4, 04-F2, 05-F2): the child always runs with
+    // NoDefaultCurrentDirectoryInExePath=1 (desk_proc build); a plugin naming it, in any case
+    // (Windows env names have none), is refused rather than silently overridden
+    #[cfg(windows)]
+    if let Some((k, _)) = sp.env.iter().find(|(k, _)| k.eq_ignore_ascii_case(crate::desk_proc::NO_CWD_SEARCH)) {
+        return Err(format!("EINVAL: spawn {}: the plugin may not set {}; refused, nothing asked or started", sp.file, shown(k)));
+    }
     Ok(())
 }
 
@@ -164,39 +171,50 @@ pub fn resolve_program(sp: &Spec) -> Option<PathBuf> {
         use std::os::unix::fs::PermissionsExt;
         |p: &Path| std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
     };
-    #[cfg(not(unix))]
+    /* Windows RC2 (03-F1, 04-F3, 04-F8): a program is a regular file named `*.exe` and nothing
+       else. std's Command appends `.exe` to any other name and runs THAT file when it exists,
+       and wraps `.bat`/`.cmd` in cmd.exe, so neither is the file pinned, hashed and shown. RC3
+       (03-F3, 04-F4): nothing that is not on a local drive is ever stat'ed (UNC / device paths
+       authenticate to the host before the question). */
+    #[cfg(windows)]
+    let exe = |p: &Path| crate::desk_proc::disk_abs(p) && crate::desk_proc::exe_name(p) && std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false);
+    #[cfg(not(any(unix, windows)))]
     let exe = |p: &Path| std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false);
     let canon = |p: PathBuf| p.canonicalize().ok().filter(|c| c.is_absolute() && exe(c) && !magic(c));
-    // Windows: CreateProcess resolves bare names with PATHEXT (.exe, .cmd, …). Try the
-    // same suffixes so the dialog names the file that will actually run.
+    // Windows: the one candidate for `name` in `dir`: `name` itself when it ends in .exe, else
+    // `name.exe` when it has no extension at all (what CreateProcess would add); any other
+    // extension (.com, .bat, .cmd, .js, ...) has none. Not PATHEXT: the app's own PATHEXT says
+    // what a shell would try, and none of those but .exe runs as itself here (04-F8)
     #[cfg(windows)]
     let candidates = |dir: &Path, name: &str| -> Vec<PathBuf> {
-        let mut out = vec![dir.join(name)];
-        if Path::new(name).extension().is_some() {
-            return out;
+        let n = Path::new(name);
+        if crate::desk_proc::exe_name(n) {
+            vec![dir.join(name)]
+        } else if n.extension().is_none() && !name.ends_with('.') {
+            vec![dir.join(format!("{name}.exe"))]
+        } else {
+            vec![]
         }
-        let pathext = std::env::var_os("PATHEXT").unwrap_or_else(|| std::ffi::OsString::from(".COM;.EXE;.BAT;.CMD"));
-        for ext in pathext.to_string_lossy().split(';') {
-            let ext = ext.trim();
-            if ext.is_empty() {
-                continue;
-            }
-            let e = if ext.starts_with('.') { ext.to_string() } else { format!(".{ext}") };
-            out.push(dir.join(format!("{name}{e}")));
-        }
-        out
     };
     #[cfg(not(windows))]
     let candidates = |dir: &Path, name: &str| -> Vec<PathBuf> { vec![dir.join(name)] };
     if sp.file.is_empty() {
         return None;
     }
+    // Windows 04-F9: any name with a prefix (`C:tool.exe`, `\\h\s\x`) or a root is a path,
+    // never a PATH lookup (`dir.join("C:x")` would REPLACE dir with the app's cwd on C:)
     #[cfg(windows)]
-    let pathy = sp.file.contains('/') || sp.file.contains('\\') || Path::new(&sp.file).is_absolute();
+    let pathy = sp.file.contains('/') || sp.file.contains('\\') || Path::new(&sp.file).is_absolute() || Path::new(&sp.file).has_root() || {
+        matches!(Path::new(&sp.file).components().next(), Some(std::path::Component::Prefix(_)))
+    };
     #[cfg(not(windows))]
     let pathy = sp.file.contains('/');
     if pathy {
         let p = Path::new(&sp.file);
+        #[cfg(windows)]
+        if !crate::desk_proc::local_or_relative(p) {
+            return None; // RC3 + 04-F9: UNC, device, `\x`, drive-relative: never touched
+        }
         let p = if p.is_absolute() { p.to_path_buf() } else { sp.cwd.join(p) };
         if !p.is_absolute() {
             return None;
@@ -205,10 +223,9 @@ pub fn resolve_program(sp: &Spec) -> Option<PathBuf> {
         return exe(&p).then_some(p).and_then(canon);
         #[cfg(windows)]
         {
-            if let Some(c) = canon(p.clone()) {
-                return Some(c);
+            if !crate::desk_proc::disk_abs(&p) {
+                return None;
             }
-            // no extension: also try PATHEXT against cwd/name
             let parent = p.parent()?;
             let name = p.file_name()?.to_string_lossy();
             return candidates(parent, &name).into_iter().find_map(canon);
@@ -219,7 +236,12 @@ pub fn resolve_program(sp: &Spec) -> Option<PathBuf> {
     let sep = ';';
     #[cfg(not(windows))]
     let sep = ':';
-    path.split(sep).map(Path::new).filter(|d| d.is_absolute()).flat_map(|d| candidates(d, &sp.file)).filter(|p| exe(p)).find_map(canon)
+    // Windows RC3: a PATH entry not on a local drive is skipped BEFORE anything is stat'ed in it
+    #[cfg(windows)]
+    let local = |d: &&Path| crate::desk_proc::disk_abs(d);
+    #[cfg(not(windows))]
+    let local = |_: &&Path| true;
+    path.split(sep).map(Path::new).filter(|d| d.is_absolute()).filter(local).flat_map(|d| candidates(d, &sp.file)).filter(|p| exe(p)).find_map(canon)
 }
 
 /// X1: a canonical path that still names a per-process object (it could mean another
@@ -245,16 +267,46 @@ fn resolve_cwd(cwd: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("ENOENT: spawn: cwd {} is not a directory (resolved without symlinks, outside /proc and /dev/fd)", shown(&cwd.to_string_lossy())))
 }
 
+/// Windows, before ANY file system call for this spawn:
+/// - RC3 (03-F3, 04-F4): the program and the cwd are on a local drive (no UNC / WebDAV /
+///   device / GLOBALROOT path, no drive-relative `C:x`): resolving one would make Windows
+///   authenticate to the host it names (NTLM) before the question is even asked
+/// - RC2 (03-F1, 04-F3): a `.bat` / `.cmd` is never the program itself: std would wrap it in
+///   cmd.exe (and run `<script>.exe` when one exists). Node refuses it the same way since
+///   CVE-2024-27980: run `cmd.exe /d /c <script>`, so the dialog names cmd.exe
+#[cfg(windows)]
+fn windows_precheck(sp: &Spec) -> Result<(), String> {
+    use crate::desk_proc::{batch_name, disk_abs, local_or_relative};
+    if !local_or_relative(Path::new(&sp.file)) {
+        return Err(format!("EACCES: spawn {}: not a path on a local drive (network, device and drive-relative paths are refused); nothing asked", shown(&sp.file)));
+    }
+    if !disk_abs(&sp.cwd) {
+        return Err(format!("EACCES: spawn: cwd {} is not a path on a local drive (network and device paths are refused); nothing asked", shown(&sp.cwd.to_string_lossy())));
+    }
+    if batch_name(Path::new(&sp.file)) {
+        return Err(format!("EINVAL: spawn {}: a .bat / .cmd file runs only through cmd.exe (cmd.exe /d /c <script>); refused, nothing asked", shown(&sp.file)));
+    }
+    Ok(())
+}
+
 /// F1: the Spec that will run — file = the absolute path resolve_program found
 /// (the one the dialog names), argv0 = the name the plugin asked for. Not found
 /// = ENOENT, before anything is asked. X1: cwd = its canonical form, file canonical.
 pub fn resolve(sp: Spec) -> Result<Spec, String> {
     #[cfg(test)]
     crate::desk_proc::fs_work(); // BB2 probe
+    #[cfg(windows)]
+    windows_precheck(&sp)?;
     let sp = Spec { cwd: resolve_cwd(&sp.cwd)?, ..sp };
     let p = resolve_program(&sp)
         .ok_or_else(|| format!("ENOENT: spawn {} not found (bare names are looked up on absolute PATH entries only)", sp.file))?;
     let file = p.into_os_string().into_string().map_err(|_| format!("ENOENT: spawn {}: resolved path is not UTF-8", sp.file))?;
+    // Windows RC2 (03-F5, 05-F4): a verbatim line goes to the system cmd.exe only. std quotes
+    // nothing in a raw line, and for a .bat/.cmd it would skip its batch escaping (BatBadBut)
+    #[cfg(windows)]
+    if sp.verbatim && !crate::desk_proc::is_system_cmd(Path::new(&file)) {
+        return Err(format!("EINVAL: spawn {}: windowsVerbatimArguments is only honoured for the system cmd.exe; refused, nothing asked", sp.file));
+    }
     let argv0 = if file != sp.file { Some(sp.file.clone()) } else { sp.argv0.clone() };
     let sp = Spec { file, argv0, ..sp };
     check_run(&sp)?; // V2: the cap holds for what is shown and run, not only what was sent
@@ -1423,6 +1475,63 @@ mod tests {
         // a name with a '/' is the child's cwd + name, made absolute
         assert_eq!(resolve_program(&with_path("./fakeprog", &v, "")).map(|p| p.canonicalize().unwrap()), Some(v.join("fakeprog").canonicalize().unwrap()));
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// Windows RC1/RC2/RC3 at the resolve step (03-F1, 03-F3, 03-F5, 04-F2, 04-F3, 04-F4,
+    /// 04-F8, 04-F9, 05-F4): a .bat/.cmd is never the program (even with a `<it>.exe` planted
+    /// next to it), UNC / device / drive-relative programs and cwds are refused before any
+    /// lookup, a bare or extensionless name finds `<name>.exe` only, PATH entries on a network
+    /// share are skipped, verbatim goes to the system cmd.exe only, and the plugin env cannot
+    /// name NoDefaultCurrentDirectoryInExePath
+    #[cfg(windows)]
+    #[test]
+    fn win_resolve_refuses_batch_network_paths_and_non_cmd_verbatim() {
+        let d = std::env::temp_dir().join(format!("consent-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        let d = d.canonicalize().unwrap();
+        let ds = d.to_str().unwrap();
+        std::fs::write(d.join("build.cmd"), b"@echo x\r\n").unwrap();
+        std::fs::write(d.join("build.cmd.exe"), b"MZ").unwrap();
+        for f in ["build.cmd", "build.bat", "BUILD.CMD", r"sub\y.Bat"] {
+            let e = resolve(sp(f, &[], ds)).err().unwrap_or_else(|| panic!("{f} resolved"));
+            assert!(e.starts_with("EINVAL:"), "{f}: {e}");
+        }
+        for f in [r"\\attacker.invalid\s\x.exe", "//attacker.invalid/s/x.exe", r"\\?\UNC\attacker.invalid\s\x.exe", r"\\.\C:\x.exe", r"C:x.exe", r"\x.exe"] {
+            let e = resolve(sp(f, &[], ds)).err().unwrap_or_else(|| panic!("{f} resolved"));
+            assert!(e.starts_with("EACCES:"), "{f}: {e}");
+            assert_eq!(resolve_program(&sp(f, &[], ds)), None, "{f}");
+        }
+        let e = resolve(sp("x.exe", &[], r"\\attacker.invalid\s")).unwrap_err();
+        assert!(e.starts_with("EACCES:"), "{e}");
+        // an extensionless name finds <name>.exe and nothing else (not the bare file, not .cmd)
+        std::fs::write(d.join(r"sub\tool"), b"x").unwrap();
+        std::fs::write(d.join(r"sub\tool.cmd"), b"x").unwrap();
+        std::fs::write(d.join(r"sub\tool.com"), b"x").unwrap();
+        assert_eq!(resolve_program(&sp(r"sub\tool", &[], ds)), None);
+        assert_eq!(resolve_program(&sp(r"sub\tool.com", &[], ds)), None);
+        std::fs::write(d.join(r"sub\tool.exe"), b"MZ").unwrap();
+        let tool = d.join(r"sub\tool.exe").canonicalize().unwrap();
+        assert_eq!(resolve_program(&sp(r"sub\tool", &[], ds)), Some(tool.clone()));
+        let mut s = sp("tool", &[], ds);
+        s.env = vec![("PATH".into(), format!(r"\\attacker.invalid\s;{}", d.join("sub").display()))];
+        assert_eq!(resolve_program(&s), Some(tool.clone()));
+        // verbatim: the system cmd.exe only
+        let cmd = Path::new(&std::env::var("SystemRoot").unwrap()).join(r"System32\cmd.exe");
+        let mut s = sp(cmd.to_str().unwrap(), &["/d", "/s", "/c", "\"exit 0\""], ds);
+        s.verbatim = true;
+        assert!(resolve(s).is_ok());
+        let mut s = sp(tool.to_str().unwrap(), &["/c", "x"], ds);
+        s.verbatim = true;
+        let e = resolve(s).unwrap_err();
+        assert!(e.starts_with("EINVAL:"), "{e}");
+        // RC1: the plugin env may not name the variable, in any case
+        for k in ["NoDefaultCurrentDirectoryInExePath", "NODEFAULTCURRENTDIRECTORYINEXEPATH"] {
+            let mut s = sp("x", &[], ds);
+            s.env = vec![(k.into(), "0".into())];
+            assert!(check_env(&s).unwrap_err().starts_with("EINVAL:"), "{k}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// #295: the mic prompt is ours (head, title, buttons); the only outside value, the vault path,

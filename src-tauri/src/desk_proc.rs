@@ -52,7 +52,7 @@ pub fn plain_path(p: &Path) -> PathBuf {
     windows::plain(p)
 }
 #[cfg(windows)]
-pub use windows::{child_path, pin, pin_dir, Ident, Pinned};
+pub use windows::{batch_name, child_path, disk_abs, exe_name, is_system_cmd, local_or_relative, pin, pin_dir, Ident, Pinned, NO_CWD_SEARCH};
 #[cfg(windows)]
 use windows::{build, ident_of};
 
@@ -871,12 +871,23 @@ pub fn start(sp: Spec, _life: &Life) -> Result<Arc<Run>, String> {
     if !dir.unchanged() {
         return Err(cwd_changed(&sp.file, &sp.cwd));
     }
+    // Windows RC2 / 03-F10: still a local .exe at a readable path, verbatim only for cmd.exe
+    #[cfg(windows)]
+    windows::launchable(&sp, &prog, &dir)?;
     let file = sp.file.clone();
     let cwd = sp.cwd.clone();
     let mut child = fork(sp, path, prog, dir).map_err(|e| spawn_err(&file, &cwd, &e))?;
-    // Windows: the child (and what it starts) goes into a Job Object, so kill reaches the tree
+    // Windows: the child (and what it starts) goes into a Job Object, so kill reaches the tree.
+    // 08-F6: build() started it SUSPENDED: it joins the job before it runs a single instruction,
+    // then it is resumed; one that cannot be resumed is ended, never left frozen
     #[cfg(windows)]
     let job = windows::JobHandle::assign(&child);
+    #[cfg(windows)]
+    if let Err(e) = windows::resume(child.id()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("EIO: spawn {file}: could not start the program after placing it in its job: {e}"));
+    }
     let run = Arc::new(Run {
         pid: child.id() as i32,
         stdin: Mutex::new(child.stdin.take()),
