@@ -69,9 +69,27 @@ pub fn enabled_ids(root: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// every component `root/a`, `root/a/b`, ... is a real directory (lstat: no symbolic link or
+/// junction is followed to find out)
+#[cfg(windows)]
+fn no_link_below(root: &Path, parts: &[&str]) -> bool {
+    let mut at = root.to_path_buf();
+    parts.iter().all(|p| {
+        at.push(p);
+        fs::symlink_metadata(&at).is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir())
+    })
+}
+
 /// rule 4: the plugin dir, canonical and confined; None = refuse
 pub fn plugin_dir_in(root: &Path, id: &str) -> Option<PathBuf> {
     if !valid_id(id) {
+        return None;
+    }
+    // 09-F3: on Windows no symbolic link between the vault and the plugin dir is followed, not
+    // even by the canonicalize below (a link to \\host\share would make it an NTLM logon); the
+    // got == want check refuses such a link anyway, this refuses it before it is opened
+    #[cfg(windows)]
+    if !no_link_below(root, &[".obsidian", "plugins", id]) {
         return None;
     }
     let croot = root.canonicalize().ok()?;
@@ -863,5 +881,26 @@ mod tests {
 
     fn js_ok(r: &Path) -> Served {
         Served::Js(wrap_cjs("good", &fs::read_to_string(r.join(".obsidian/plugins/good/main.js")).unwrap()).into_bytes())
+    }
+
+    /// 09-F3: a plugin dir behind a reparse point (a junction here: no privilege needed; a
+    /// symbolic link to \\host\share is the attack) is refused before canonicalize opens it
+    #[cfg(windows)]
+    #[test]
+    fn plugin_dir_windows_refuses_a_link_before_canonicalize() {
+        let root = vault("winlink");
+        assert!(plugin_dir_in(&root, "good").is_some());
+        let out = std::env::temp_dir().join(format!("opensidian-plug-winlink-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(&out).unwrap();
+        let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(root.join(".obsidian/plugins/linkdir")).arg(&out)
+            .stdout(std::process::Stdio::null()).status().unwrap().success();
+        assert!(ok);
+        assert!(!no_link_below(&root, &[".obsidian", "plugins", "linkdir"]));
+        assert!(no_link_below(&root, &[".obsidian", "plugins", "good"]));
+        assert!(plugin_dir_in(&root, "linkdir").is_none());
+        assert!(!no_link_below(&root, &[".obsidian", "plugins", "absent"]));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&out);
     }
 }
