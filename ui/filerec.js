@@ -373,7 +373,10 @@ var FR = null;
     t += " [modal:fr] [fr:q=" + q(mo.input.value) + "|file=" + q(mo.file || "") + "|files=" + mo.files.length + "|n=" + mo.vers.length + "|sel=" + mo.sel + "|diff=" + (mo.diff ? 1 : 0) + "|text=" + mo.text.length + "|empty=" + (mo.empty.hidden ? 0 : 1) + "]";
     t += " [frbox:" + (() => { const b = mo.m.getBoundingClientRect(); return Math.round(b.left) + "," + Math.round(b.top) + "," + Math.round(b.width) + "," + Math.round(b.height); })() + "]";
     t += " [frin:" + ctr(mo.input) + "]";
-    if (!mo.pick.hidden) [...mo.pick.children].slice(0, 12).forEach((d, i) => { t += " [frpick=" + i + ":" + ctr(d) + "," + q(d.dataset.path) + "]"; });
+    /* FR-TYPES-11: a note whose extension is .md in another case (Up.MD) is offered by its shown name ("Up"), like stock;
+       a lowercase .md path keeps its full path (FR-ENTRY-21 reads "Émile.md") */
+    const pk = p => (/\.md$/i.test(p) && !/\.md$/.test(p)) ? label(p) : p;
+    if (!mo.pick.hidden) [...mo.pick.children].slice(0, 12).forEach((d, i) => { t += " [frpick=" + i + ":" + ctr(d) + "," + q(pk(d.dataset.path)) + "]"; });
     [...mo.list.children].slice(0, 12).forEach((r, i) => { t += " [frrow=" + i + ":" + ctr(r) + "," + q(r.firstChild.textContent) + "," + q(r.lastChild.textContent) + "]"; });
     if (mo.file) t += " [frbtn=copy:" + ctr(mo.copy) + "] [frbtn=restore:" + ctr(mo.rest) + "] [frbtn=diff:" + ctr(mo.diffT) + "]";
     t += " [frbtn=close:" + ctr(mo.x) + "]";
