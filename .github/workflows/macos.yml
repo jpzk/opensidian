@@ -197,7 +197,7 @@ jobs:
             echo "IMAGE=${ImageOS:-?} ${ImageVersion:-?}"
             echo "BINARY_SHA256=$(shasum -a 256 "$B" | cut -c1-64)"
           } | tee "$RUNNER_TEMP/info/build-info-macos-$ARCH.env"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-info-macos-${{ matrix.arch }}
           path: ${{ runner.temp }}/info/build-info-macos-${{ matrix.arch }}.env
@@ -270,7 +270,7 @@ jobs:
           mkdir "$RUNNER_TEMP/chk" && ditto -x -k "$D/$Z" "$RUNNER_TEMP/chk"
           cmp "$RUNNER_TEMP/chk/Opensidian.app/Contents/MacOS/opensidian" src-tauri/target/release/opensidian
           ls -l "$D"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opensidian-${{ steps.ver.outputs.version }}-macos-${{ matrix.arch }}-unsigned.app.zip
           path: |
@@ -278,7 +278,7 @@ jobs:
             ${{ runner.temp }}/dist/opensidian-${{ steps.ver.outputs.version }}-macos-${{ matrix.arch }}-unsigned.app.zip.sha256
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # #275: the 256px member unpacked from the built icon.icns + sha256s (gray-tile icon proof)
         with:
           name: icon-evidence-macos-${{ matrix.arch }}
@@ -294,7 +294,7 @@ jobs:
           (cd "$RUNNER_TEMP/bin" && shasum -a 256 "$N" | tee "$N.sha256")
           [ "$(cut -c1-64 "$RUNNER_TEMP/bin/$N.sha256")" = "$(sed -n 's/^BINARY_SHA256=//p' "$RUNNER_TEMP/info/build-info-macos-$ARCH.env")" ] \
             || { echo "::error::binary sha256 != build-info BINARY_SHA256"; exit 1; }
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bin-macos-${{ matrix.arch }}
           path: |
@@ -317,7 +317,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "cargo test rc=$rc"
           exit "$rc"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # the log of the step above, also when it failed (the job stays red)
         if: ${{ !cancelled() }}
         with:
@@ -355,7 +355,7 @@ jobs:
           bash packaging/macos/chrome-dom-check.sh 2>&1 | tee "$L" || rc=$?
           { echo "### #275 chrome DOM check (rc=$rc)"; echo '```'; cat "$L"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: chrome-dom-macos
@@ -387,12 +387,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: bin-macos-*
           path: ${{ runner.temp }}/bin
           merge-multiple: true
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: build-info-macos-*
           path: ${{ runner.temp }}/info
@@ -513,7 +513,7 @@ jobs:
           plutil -p "$P"
           ln -s /Applications "$D/Applications"
           ls -la "$D" "$C" "$C/MacOS"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # #275: the 256px member unpacked from the universal app icon.icns + sha256s
         with:
           name: icon-evidence-macos-universal
@@ -550,7 +550,7 @@ jobs:
           echo "dmg=$DMG" >> "$GITHUB_OUTPUT"; echo "sha256=$S" >> "$GITHUB_OUTPUT"
           ls -l "$O"
           { echo "### $DMG"; echo '```'; echo "format $FMT, $(stat -f %z "$O/$DMG") bytes"; cat "$O/$DMG.sha256"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.dmg.outputs.dmg }}
           path: |
@@ -583,7 +583,7 @@ jobs:
       DMG: ${{ needs.universal.outputs.dmg }}
       DMG_SHA256: ${{ needs.universal.outputs.dmg_sha256 }}
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.universal.outputs.dmg }}
           path: ${{ runner.temp }}/dmg
@@ -667,7 +667,7 @@ jobs:
           echo "GUI smoke $UNAME: booted=$booted alive_after_20s=$alive" | tee -a "$RUNNER_TEMP/smoke-$UNAME.log"
           { echo "### launch smoke $UNAME"; echo '```'; cat "$RUNNER_TEMP/smoke-$UNAME.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           [ "$booted" -eq 1 ] && [ "$alive" -eq 1 ] || { echo "::error::universal app did not boot and stay up on $UNAME"; exit 1; }
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: smoke-macos-${{ matrix.uname }}
@@ -707,7 +707,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build-info-macos-${{ matrix.arch }}
           path: ${{ runner.temp }}/info
@@ -734,7 +734,7 @@ jobs:
           jq -c '.components[] | select(."bom-ref" | startswith("os:"))' "$F"
           (cd "$RUNNER_TEMP/out" && sha256sum "$(basename "$F")" | tee "$(basename "$F").sha256")
           echo "file=$(basename "$F")" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-macos-${{ matrix.arch }}
           path: |
@@ -797,7 +797,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: build-info-macos-*
           path: ${{ runner.temp }}/info
@@ -833,7 +833,7 @@ jobs:
           jq -c '.components[] | select(."bom-ref" | startswith("os:"))' "$F"
           (cd "$RUNNER_TEMP/out" && sha256sum "$(basename "$F")" | tee "$(basename "$F").sha256")
           echo "file=$(basename "$F")" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-macos-universal
           path: |
