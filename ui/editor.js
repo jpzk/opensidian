@@ -81,6 +81,19 @@ const Ed = {
   // nesting cap for "> > > ...": deeper markers render as plain text, so a
   // hostile 200k-">" line costs 32 frames, not 200k (audit #13)
   BQ_MAX: 32,
+  // #424: an ATX heading's text after "# ". A CLOSING sequence (CommonMark: spaces/tabs, then #s, then only
+  // spaces/tabs to the end) is hideable markup, as in stock 1.13.7 live preview: "# trailing hashes ##" shows
+  // "trailing hashes " with the "##" hidden off the caret line (harness 927-mdformat MF-06). The spaces before
+  // it stay heading text (stock keeps them in the header span); a text of only #s ("# ##") is an empty heading.
+  heading(g, box, s) {
+    const c = /(^|[ \t])(#+[ \t]*)$/.exec(s);
+    if (!c) { Ed.inline(g, box, s); return; }
+    const at = c.index + c[1].length;
+    Ed.inline(g, box, s.slice(0, at));
+    const mc = Ed.mk(c[2]);
+    box.appendChild(mc);
+    Ed.tok([mc], [mc], "h");
+  },
   block(g, row, s, d = 0) {
     const ind = s.match(/^[ \t]*/)[0], t = s.slice(ind.length);
     const h = /^(#{1,6}) /.exec(t);
@@ -94,7 +107,7 @@ const Ed = {
       box.appendChild(m0);
       box.appendChild(m1);
       Ed.tok([m0, m1], [m0, m1], "h");            // "## " is ONE token (R17.6)
-      Ed.inline(g, box, t.slice(h[1].length + 1));
+      Ed.heading(g, box, t.slice(h[1].length + 1));
       row.appendChild(box);
       return;
     }
@@ -194,7 +207,18 @@ const Ed = {
         else row.appendChild(Ed.el("span", "tcar"));
       } else {
         Ed.tok([li0, li1], [li0, li1], "li");
-        body(rest);
+        // #424: "- # text" is a heading INSIDE the item, as in stock 1.13.7 (live preview: the "# " is hidden
+        // markup and the text is heading-sized, cm-header-N in a HyperMD-list-line; reading view ul>li>h1;
+        // harness 927-mdformat MF-08). The row stays a list row: no HyperMD-header line class.
+        const lh = /^(#{1,6}) /.exec(rest);
+        if (lh) {
+          const b = Ed.el("span", "lbody"), hb = Ed.el("span", "h h" + lh[1].length);
+          const h0 = Ed.mk(lh[1]), h1 = Ed.mk(" ");
+          hb.appendChild(h0); hb.appendChild(h1);
+          Ed.tok([h0, h1], [h0, h1], "h");
+          Ed.heading(g, hb, rest.slice(lh[0].length));
+          b.appendChild(hb); row.appendChild(b);
+        } else body(rest);
       }
       return;
     }
@@ -265,6 +289,15 @@ const Ed = {
       const rest = s.slice(i);
       while (ti < tags.length && tags[ti][0] < i) ti++;
       const tg = ti < tags.length && tags[ti][0] === i ? tags[ti] : null;
+      // #424: a backslash escape (CommonMark: "\" + ASCII punctuation). Stock 1.13.7 live preview hides the
+      // backslash off the caret and shows the character literally ("\# escaped hash" -> "# escaped hash",
+      // harness 927-mdformat MF-07); the escaped character starts no construct (no tag, no emphasis).
+      if (rest[0] === "\\" && /^[!-\/:-@\[-`{-~]$/.test(rest[1] || "")) {
+        flush();
+        const me = Ed.mk("\\", "esc");
+        box.appendChild(me); Ed.tok([me], [me], "esc");
+        plain += rest[1]; i += 2; continue;
+      }
       if (tg) {                                                  // #tag pill
         flush();
         const a = Ed.el("a", "tag");
@@ -437,13 +470,16 @@ const Ed = {
         const j = s.indexOf(open, a0);
         if (j > a0 && /\S/.test(s[j - 1])) {
           flush();
-          const m0 = Ed.mk(open);
+          // #424: stock 1.13.7 gives a bold's own `**` marks the bold weight (cm-formatting-strong.cm-strong,
+          // computed 600 when revealed: caret inside it in live preview, always in source mode; harness 927 MF-11)
+          const mx = cls === "b" || cls === "bi" ? "mkb" : undefined;
+          const m0 = Ed.mk(open, mx);
           box.appendChild(m0);
           const e = Ed.el(tag, cls);
           if (cls === "hl") e.classList.add("cm-highlight");   // #335: stock LP highlight is span.cm-highlight, so theme rules for it (Solarized .cm-s-obsidian span.cm-highlight, Gruvbox .cm-highlight) reach it
           Ed.inline(g, e, s.slice(a0, j));
           box.appendChild(e);
-          const m1 = Ed.mk(open);
+          const m1 = Ed.mk(open, mx);
           box.appendChild(m1);
           Ed.tok([m0, e, m1], [m0, m1], cls);
           i = j + open.length; done = true;
@@ -2695,7 +2731,11 @@ Object.assign(Ed, {
       // every plugin keymap (Advanced Tables' Tab only indented).
       // #143: Ctrl/Cmd+Shift+V = paste as plain text (stock); ahead of Ed.onKey in the same keymap
       CMv.keymap.of([{ key: "Mod-Shift-v", run: view => Ed.plainPaste(view) },
-                     { any: (view, e) => { Ed.onKey(G(), e); return e.defaultPrevented; } }]),
+                     { any: (view, e) => { Ed.spaceKey(e); Ed.onKey(G(), e); return e.defaultPrevented; } }]),
+      // #424: WebKitGTK types the SPACE key as U+00A0 at a text-node boundary (after the "#" of a #dddd tag
+      // pill); CM6 reads it back verbatim, "#\u00a0dddd" is no heading and the NBSP was saved. Stock 1.13.7
+      // stores 0x20 (harness 927-mdformat MF-01). Ahead of wrapSel: same input, first claim wins.
+      CMv.EditorView.inputHandler.of((view, from, to, text) => Ed.nbspFix(view, from, to, text)),
       // gh #43: a pair char typed over a selection wraps it, as stock does (Settings > Editor
       // "Auto pair brackets" / "Auto pair Markdown syntax"): the selection stays on the inner
       // text, so [ then [ makes [[sel]] and * then * makes **sel** (harness docs/issue-43/STOCK.md)
@@ -2792,6 +2832,24 @@ Object.assign(Ed, {
      deletes), Tab, Home/End, raw-column arrows, undo/redo, select-all — the
      R17 semantics, now on the CM6 selection */
   WRAP: { "[": "]", "(": ")", "{": "}", "*": "*", "_": "_", "~": "~", "=": "=", "`": "`", "$": "$", "\"": "\"", "'": "'" },
+  /* #424: the plain SPACE key (no AltGr/Ctrl/Alt/Meta: AltGr+Space is a deliberate NBSP on several layouts and
+     stays one) arms a short window; an input in it that inserts U+00A0 is that space as WebKit rendered it and
+     goes in as an ASCII space. Pastes and drops do not come through inputHandler, so an NBSP pasted stays. */
+  _spAt: 0,
+  SPACE_MS: 1000,
+  spaceKey(e) {
+    Ed._spAt = e && e.key === " " && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing
+      && !(e.getModifierState && e.getModifierState("AltGraph")) ? Date.now() : 0;
+  },
+  nbspFix(view, from, to, text) {
+    if (!Ed._spAt || view.composing || text.indexOf("\u00a0") < 0) return false;
+    if (Date.now() - Ed._spAt > Ed.SPACE_MS) { Ed._spAt = 0; return false; }
+    Ed._spAt = 0;
+    const ins = text.replace(/\u00a0/g, " ");
+    view.dispatch({ changes: { from, to, insert: ins }, selection: { anchor: from + ins.length },
+                    userEvent: "input.type", scrollIntoView: true });
+    return true;
+  },
   wrapSel(view, text) {
     const st = view.state, close = Object.prototype.hasOwnProperty.call(Ed.WRAP, text) ? Ed.WRAP[text] : null;
     if (close == null || view.composing || st.selection.ranges.some(r => r.empty)) return false;
