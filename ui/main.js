@@ -4614,7 +4614,7 @@ function utBuild() {             // pane/focus census in the window title (headl
   // a drag is up, [mv:<old>><new>/<files linking in>] for the last completed move.
   if (dragTok) md += " [dragt:" + dragTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
   if (mvTok) md += " [mv:" + mvTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
-  md += " [zoom:" + zoomTok + "]" + qfsTok() + fontsTok();   // fontwheel [qfs:] beside it. R36: always present — a probe must be able to read "still at 100%"
+  md += " [zoom:" + zoomTok + "]" + qfsTok() + fontsTok() + accTok();   // fontwheel [qfs:] beside it. R36: always present — a probe must be able to read "still at 100%"
   // R15.2 font probe: bundled @font-face entries that actually LOADED (lazy: a face loads when text first uses it) -> [fonts:SourceCodePro/400/normal|...]
   { const fl = document.fonts ? [...document.fonts].filter(f => f.status === "loaded").map(f => f.family.replace(/[" ]/g, "") + "/" + f.weight + "/" + f.style) : [];
     if (fl.length) md += " [fonts:" + fl.join("|") + "]"; }
@@ -9423,7 +9423,7 @@ function cvNewCanvasFolder() {
 }
 // open a .canvas file in a canvas tab of the focused group (the view type must be registered: core plugin on)
 async function openCanvas(path, how) {     // how: "split" -> a new pane to the right (CVR-A-083 Open to the right), "here" -> the active tab (#169)
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Community plugins › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
   // #169: "here" = the active tab (an explorer PLAIN click, like openPdf's plain click); anything else but "split" = a new tab
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
   await leaf.setViewState({ type: "canvas", state: { file: path }, active: true });
@@ -9644,7 +9644,7 @@ function audvTok() {           // issue #140: [audv:<path>|<state>|x,y,w,h|rs,ns
    `folder` = vault-relative folder ("" = the vault root). Off (view type unregistered) -> nothing created. */
 async function cmdNewCanvas(folder) {
   if (!state) return null;
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Community plugins › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
   const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
   const body = CANVAS.model.serializeCanvas({ nodes: [], edges: [] });
   for (let i = 0; i < 100; i++) {
@@ -11182,9 +11182,10 @@ function fontApply() {
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
-  let wc = "round";
-  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); wc = f.corners; } catch { }
+  let wc = "round", acc = "";
+  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); wc = f.corners; acc = f.accent; } catch { }
   wcLoad(wc);                        // #439: the same file carries opensidianWindowCorners
+  accLoad(acc);                      // #416: accentColor rides the same read (themefs fonts())
   fontApply();
 }
 function fontSet(kind, names) {      // live apply + immediate write (REQ-10, REQ-13)
@@ -11324,6 +11325,173 @@ function fszSync(root) {
   if (!r) return;
   r.value = String(qfsSize); val.textContent = String(qfsSize);
   rs.setAttribute("aria-disabled", qfsSize === QFS_DEF ? "true" : "false");
+}
+/* issue #416: Appearance ▸ Accent color (docs/accent/stock-accent.md R1-R10).
+   Stock's row = [Restore default][<input type=color>] and NO colour name (R1).
+   The file value is appearance.json "accentColor" ("#rrggbb", "" = none, key kept
+   on reset — R6/R8), written through set_font kind "accent" (themefs.rs). A valid
+   #rrggbb is applied as INLINE --accent-h/-s/-l on <body> (integers, s/l in %,
+   R7), which out-cascades every theme (R9); anything else applies nothing
+   (R10: "#ABC" shows #aabbcc on the swatch, reset enabled, vars untouched).
+   Without a custom accent the swatch shows the ACTIVE theme's computed triple,
+   live (R3). Commit happens on `change` only (R5): the in-app picker below fires
+   `input` while picking (no preview, no write); Enter / click outside commits,
+   Escape reverts. The picker is an in-page popup, never the native GTK dialog
+   (an OS window the census rig cannot see — the .ctxmenu rule, sctl()). */
+let accRaw = "";                     // the file string, verbatim
+let accSave = Promise.resolve();
+let accPk = null;                    // the open picker: {el, sv, hue, inp, start, h, s, v}
+const ACC_HEX6 = /^#[0-9a-f]{6}$/i;
+function accHsl(hex) {               // "#rrggbb" -> [h, s, l] integers (R7 rounding)
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0;
+  if (d) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    h = mx === r ? 60 * ((g - b) / d) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    if (h < 0) h += 360;
+  }
+  return [Math.round(h) % 360, Math.round(s * 100), Math.round(l * 100)];
+}
+function accHex(r, g, b) {
+  return "#" + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0")).join("");
+}
+function accHslHex(h, s, l) {        // h deg, s/l 0..100
+  h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return accHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+function accHsvHex(h, s, v) {        // picker space: h deg, s/v 0..1
+  const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return accHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+function accHexHsv(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  let h = 0;
+  if (d) { h = mx === r ? 60 * ((g - b) / d) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4); if (h < 0) h += 360; }
+  return [h, mx ? d / mx : 0, mx];
+}
+function accNorm(raw) {              // the swatch's view of a file value: #rrggbb lowercase or "" (R10: #abc -> #aabbcc)
+  const v = String(raw || "").trim().toLowerCase();
+  if (ACC_HEX6.test(v)) return v;
+  if (/^#[0-9a-f]{3}$/.test(v)) return "#" + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+  return "";
+}
+function accTheme() {                // the active theme's accent, from the computed triple (R3)
+  const cs = getComputedStyle(document.body), n = p => parseFloat(cs.getPropertyValue(p)) || 0;
+  return accHslHex(n("--accent-h"), n("--accent-s"), n("--accent-l"));
+}
+function accApply() {                // R7/R8/R10: inline triple only for a valid #rrggbb
+  const b = document.body.style, v = String(accRaw).trim();
+  if (ACC_HEX6.test(v)) {
+    const [h, s, l] = accHsl(v.toLowerCase());
+    b.setProperty("--accent-h", String(h)); b.setProperty("--accent-s", s + "%"); b.setProperty("--accent-l", l + "%");
+  } else for (const p of ["--accent-h", "--accent-s", "--accent-l"]) b.removeProperty(p);
+}
+function accShown() { return accNorm(accRaw) || accTheme(); }
+function accSync() {                 // repaint an open row (theme switch, reset, boot); never while picking
+  const i = $("sacc"), rs = $("saccreset");
+  if (!i || !i.isConnected) return;
+  if (!accPk) { const v = accShown(); if (i.value !== v) i.value = v; }
+  rs.setAttribute("aria-disabled", accRaw === "" ? "true" : "false");
+}
+function accLoad(raw) { accRaw = String(raw || ""); accApply(); }
+function accSet(v) {                 // commit (change) / reset: apply, write, repaint
+  if (v === accRaw) return false;
+  accRaw = v; accApply(); accSync();
+  accSave = accSave.then(() => inv("set_font", { kind: "accent", value: v })).catch(e => say("accent color not saved — " + errStr(e), "theme"));
+  updateTitle();
+  return true;
+}
+function accCtl() {
+  const d = fel("div", "sctl color live");
+  const rs = fel("button", "fbtn freset"); rs.id = "saccreset"; rs.innerHTML = FSVG.reset; rs.title = "Restore default";
+  const i = fel("input", "accsw"); i.id = "sacc"; i.type = "color";
+  i.onclick = ev => { ev.preventDefault(); accPk ? accPickClose(true) : accPickOpen(); };   // never the native dialog
+  i.onkeydown = ev => { if (!accPk && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); ev.stopPropagation(); accPickOpen(); } };
+  i.onchange = () => { if (ACC_HEX6.test(i.value)) accSet(i.value.toLowerCase()); };
+  rs.onclick = () => { if (accRaw !== "") accSet(""); };   // R8: "" with the key kept; no-op at default
+  d.append(rs, i);
+  i.value = accShown(); rs.setAttribute("aria-disabled", accRaw === "" ? "true" : "false");
+  return d;
+}
+function accPickPaint() {
+  const p = accPk; if (!p) return;
+  p.sv.style.background = "linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, " + accHsvHex(p.h, 1, 1) + ")";
+  p.svk.style.left = (p.s * 100) + "%"; p.svk.style.top = ((1 - p.v) * 100) + "%";
+  p.huk.style.left = (p.h / 360 * 100) + "%";
+}
+function accPickInput() {            // R5: `input` only — no vars, no write
+  const p = accPk; if (!p) return;
+  p.inp.value = accHsvHex(p.h, p.s, p.v);
+  p.inp.dispatchEvent(new Event("input", { bubbles: true }));
+  accPickPaint(); updateTitle();
+}
+function accPickOpen() {
+  const inp = $("sacc"); if (!inp) return;
+  const el = fel("div", "accpk"), sv = fel("div", "accsv"), svk = fel("i", "acck"), hue = fel("div", "acchue"), huk = fel("i", "acck");
+  sv.appendChild(svk); hue.appendChild(huk); el.append(sv, hue);
+  const [h, s, v] = accHexHsv(inp.value);
+  accPk = { el, sv, svk, hue, huk, inp, start: inp.value, h, s, v };
+  const drag = (box, f) => box.onmousedown = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const mv = e => { const b = box.getBoundingClientRect(); f(Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)), Math.max(0, Math.min(1, (e.clientY - b.top) / b.height))); accPickInput(); };
+    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
+    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); mv(ev);
+  };
+  drag(sv, (x, y) => { accPk.s = x; accPk.v = 1 - y; });
+  drag(hue, x => { accPk.h = Math.min(359.9, x * 360); });
+  document.body.appendChild(el);
+  const b = inp.getBoundingClientRect(), w = el.offsetWidth, ht = el.offsetHeight;
+  el.style.left = Math.max(4, Math.min(innerWidth - w - 4, Math.round(b.right - w))) + "px";
+  el.style.top = Math.round(b.bottom + 6 + ht > innerHeight - 4 ? b.top - 6 - ht : b.bottom + 6) + "px";
+  document.addEventListener("mousedown", accPickOutside, true);
+  accPickPaint(); updateTitle();
+}
+function accPickOutside(ev) {        // R5: a click outside the picker commits
+  if (!accPk || accPk.el.contains(ev.target) || ev.target === accPk.inp) return;
+  accPickClose(true);
+}
+function accPickClose(commit) {
+  const p = accPk; if (!p) return;
+  accPk = null;
+  document.removeEventListener("mousedown", accPickOutside, true);
+  p.el.remove();
+  if (commit && p.inp.value !== p.start) p.inp.dispatchEvent(new Event("change", { bubbles: true }));
+  else if (!commit) p.inp.value = p.start;            // R5: Escape reverts, writes nothing
+  accSync(); updateTitle();
+}
+function accPickKey(e) {             // the picker owns the keyboard while open (hkKey)
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); accPickClose(false); }
+  else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); accPickClose(true); }
+}
+/* census. [acc:<computed --accent-h>,<-s>,<-l>|<body inline h,s,l or ->] always;
+   [sacc:<swatch cx>,<cy>,<value>,<reset cx>,<reset cy>,<reset disabled 1|0>,<control text>,<tag:type>]
+   while the row is built; [cpk:<sv l,t,w,h>,<hue l,t,w,h>] while the picker is open. */
+function accTok() {
+  const cs = getComputedStyle(document.body), bs = document.body.style;
+  const g = (s, p) => s.getPropertyValue(p).replace(/[\s[\]|,]/g, "");
+  const inl = ["--accent-h", "--accent-s", "--accent-l"].map(p => g(bs, p));
+  return " [acc:" + ["--accent-h", "--accent-s", "--accent-l"].map(p => g(cs, p)).join(",") + "|" +
+         (inl.some(Boolean) ? inl.join(",") : "-") + "]";
+}
+function accSetTok() {
+  const i = $("sacc");
+  if (!i || !i.isConnected) return "";
+  accSync();
+  const R = e => e.getBoundingClientRect(), cx = b => Math.round(b.left + b.width / 2), cy = b => Math.round(b.top + b.height / 2);
+  const rs = $("saccreset"), b = R(i), rb = R(rs);
+  let t = " [sacc:" + cx(b) + "," + cy(b) + "," + i.value + "," + cx(rb) + "," + cy(rb) + "," +
+          (rs.getAttribute("aria-disabled") === "true" ? 1 : 0) + "," +
+          i.parentElement.textContent.trim().replace(/[[\]|,]/g, "_") + "," + i.tagName.toLowerCase() + ":" + i.type + "]";
+  if (accPk) {
+    const s = R(accPk.sv), h = R(accPk.hue), r = x => Math.round(x);
+    t += " [cpk:" + [s.left, s.top, s.width, s.height, h.left, h.top, h.width, h.height].map(r).join(",") + "]";
+  }
+  return t;
 }
 /* census. [ffam:<chrome body>,<tab header>,<explorer row>|<note text>|<code span>]
    = the FIRST REAL family each element's computed font-family resolves to
@@ -14312,7 +14480,9 @@ function snavlTok() {
   const a = document.activeElement;
   const f = a && a.classList && a.classList.contains("snavi") ? a.dataset.pane :
             a ? (a.tagName.toLowerCase() + (a.id ? "#" + a.id : "")) : "-";
-  return " [snavl:" + out.join("|") + "] [snavf:" + f + "]";
+  // #425: [snava:<pane>] = the nav entry painted active (.is-active), "-" when none is
+  const act = n.querySelector(".snavi.is-active");
+  return " [snavl:" + out.join("|") + "] [snavf:" + f + "] [snava:" + (act ? act.dataset.pane : "-") + "]";
 }
 /* [snavf:] = where keyboard focus sits while settings is open (pane id of a focused
    nav entry, else tag#id). Instrument only: repaint the census on focus moves so a
@@ -14334,7 +14504,7 @@ function setTok() {
   return " [set:" + SMODEL.nav.length + "/" + SMODEL.rows.length + "/" + e + "]" +
          snavlTok() +
          " [spane:" + sPane + "/" + sRowsShown + "/" + sEnabledShown + "]" +
-         svtTok() + ssnTok() + sactTok() + slbTok() + sqfTok() + fontSetTok() + langTok() +
+         svtTok() + ssnTok() + sactTok() + slbTok() + sqfTok() + fontSetTok() + accSetTok() + langTok() +
          (window.__osPluginSettings ? __osPluginSettings.tok() : "") +
          (window.__osSecurity ? __osSecurity.tok() : "") +
          (sfpMs >= 0 ? " [sfp:" + sfpMs + "/" + sfpMax + "/" +
@@ -14359,12 +14529,14 @@ async function openSettings() {
   closeModal();
   $("settings").hidden = false;
   buildSettingsNav();
+  if (window.__osPluginSettings) __osPluginSettings.tabsChanged();   // #425: the Core plugins group follows a core switch flipped outside Settings (command, boot read)
   showSettingsPage(sPane);
   sfpEnd();        // BEFORE the census: updateTitle walks the whole document for
   updateTitle();   // the R22 overflow probe, and that is the instrument's cost, not the modal's
 }
 function closeSettings() {
   const r = sEdSel; sEdSel = null;
+  accPickClose(false);                  // #416: an open accent picker reverts with the modal
   settingsOpen = false; hkRec = null; fontPage = null;
   KC.close();                           // keychain-pane: and with the modal
   if (window.__osPluginSettings) __osPluginSettings.close();   // a plugin tab on screen gets its hide()
@@ -14992,6 +15164,7 @@ function sctl(r) {                            // the control cell for one row, o
     return d;
   }
   if (r.key === "baseFontSize") return fszCtl();          // fontset REQ-16: the live slider
+  if (r.key === "accentColor") return accCtl();           // #416: stock [Restore default][input type=color], no colour name
   if (r.key === "baseFontSizeAction") {                   // fontwheel REQ-1: Obsidian's toggle, live
     const d = document.createElement("div");
     d.className = "sctl toggle" + (qfsAct ? " on" : ""); d.id = "sqfs";
@@ -15183,6 +15356,7 @@ function renderHk() {
   updateTitle();
 }
 function hkKey(e) {                          // keyboard while settings is open
+  if (accPk) return accPickKey(e);           // #416: the accent picker first (Escape reverts, not closes Settings)
   if (hkRec) {                               // recording: next non-modifier chord binds, Esc cancels
     e.preventDefault(); e.stopPropagation();
     if (e.key === "Escape") { hkRec = null; return renderHk(); }

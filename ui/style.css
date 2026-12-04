@@ -1562,6 +1562,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp .b { font-weight: var(--bold-weight); color: var(--bold-color, inherit); }
 .lp .i { font-style: italic; color: var(--italic-color, inherit); font-weight: var(--italic-weight, inherit); }
 .lp .bi { font-weight: var(--bold-weight); font-style: italic }
+.lp .mk.mkb { font-weight: var(--bold-weight) }   /* #424: a revealed `**` is bold, as stock's cm-formatting-strong.cm-strong (600) */
 .lp .s { text-decoration: line-through }
 /* #335: the LP ==marker== is stock's span.cm-highlight: --text-highlight-bg behind --text-normal ink (issue #47),
    under ONE bare class selector (0,1,0) so the theme's own highlight rules (Solarized .cm-s-obsidian
@@ -1596,6 +1597,13 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    pgdn2: L42, stock at the same geometry L35). Source mode is not changed. */
 .lp:not(.src) .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
   line-height: 1.5; padding-inline-start: 16px; letter-spacing: var(--os-code-ls, 0px) }   /* --os-code-ls: main.js codeAdvance */
+/* #424: source mode sets a fence row (body + ``` delimiters) in the code face too: stock 1.13.7 source mode
+   = 14px, line box 21px for the fences and the body (goal md424 obs1 S:146-148; harness 927 MF-12). Ours had
+   the body in the 16px text face (24px rows) and the fences at 13px. Stock's source padding is not recorded,
+   so the LP inset above stays LP-only. */
+.lp.src .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
+  line-height: 1.5; letter-spacing: var(--os-code-ls, 0px) }
+.lp.src .lprow.HyperMD-codeblock .fence { font-size: inherit }
 .lp .bq { color: var(--blockquote-color, inherit) }   /* geometry (border + padding) is R15.13 below */
 /* R14 settings modal (Ctrl+,) — setcenter R1/R2: centred on both axes by flex,
    sized by the viewport-relative rule below; recentres on resize with no JS.
@@ -1671,6 +1679,23 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .sctl.slider .trk::after { background-color: var(--slider-thumb-background, transparent); border-color: var(--slider-thumb-border-color, currentColor); border-width: var(--slider-thumb-border-width, medium); height: var(--slider-thumb-height, auto); border-radius: var(--slider-thumb-radius, 0); box-shadow: var(--slider-thumb-shadow, none); width: var(--slider-thumb-width, auto); top: var(--slider-thumb-y, auto) }
 .sctl.slider .trk:hover::after { background-color: var(--slider-thumb-background-hover, var(--slider-thumb-background, transparent)); box-shadow: var(--slider-thumb-shadow-hover, var(--slider-thumb-shadow, none)) }
 .sctl.color .sw { width: var(--swatch-width, 22px); height: var(--swatch-height, 22px); border-radius: var(--swatch-radius, 4px); background: var(--accent-mauve); display: inline-block; box-shadow: var(--swatch-shadow, none); }
+/* issue #416: the live Accent color row — stock's [Restore default][input type=color]
+   (docs/accent R1) and the in-page picker (R4: an SV field over a hue strip; never
+   the native dialog, which the census rig cannot see). */
+.sctl.color.live { display: flex; align-items: center; gap: 8px }
+.sctl.color .accsw { width: var(--swatch-width, 24px); height: var(--swatch-height, 24px); padding: 0; border: none; border-radius: var(--swatch-radius, 14px);
+                     background: none; cursor: var(--cursor, default); box-shadow: var(--swatch-shadow, none); }
+.sctl.color .accsw::-webkit-color-swatch-wrapper { padding: 0 }
+.sctl.color .accsw::-webkit-color-swatch { border: none; border-radius: var(--swatch-radius, 14px) }
+.accpk { position: fixed; z-index: var(--layer-menu, 60); padding: 8px; display: flex; flex-direction: column; gap: 8px;
+         background: var(--menu-background, var(--bg-base)); border: 1px solid var(--menu-border-color, var(--border)); border-radius: var(--menu-radius, 6px);
+         box-shadow: var(--menu-shadow, 0 4px 14px var(--shadow-popover)); }
+.accpk .accsv { position: relative; width: 200px; height: 140px; border-radius: 4px; cursor: crosshair }
+.accpk .acchue { position: relative; width: 200px; height: 14px; border-radius: 7px; cursor: pointer;
+                 background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.accpk .acck { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid #fff; border-radius: 50%;
+               box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); pointer-events: none; box-sizing: border-box }
+.accpk .acchue .acck { top: 50% }
 .sctl.nav { color: var(--text-chrome-faint) }
 /* goal fontset: the three live font rows (whole row opens the chooser), the
    live Font size slider, and the chooser sub-page (docs/fontset/recon.md

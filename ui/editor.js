@@ -81,6 +81,19 @@ const Ed = {
   // nesting cap for "> > > ...": deeper markers render as plain text, so a
   // hostile 200k-">" line costs 32 frames, not 200k (audit #13)
   BQ_MAX: 32,
+  // #424: an ATX heading's text after "# ". A CLOSING sequence (CommonMark: spaces/tabs, then #s, then only
+  // spaces/tabs to the end) is hideable markup, as in stock 1.13.7 live preview: "# trailing hashes ##" shows
+  // "trailing hashes " with the "##" hidden off the caret line (harness 927-mdformat MF-06). The spaces before
+  // it stay heading text (stock keeps them in the header span); a text of only #s ("# ##") is an empty heading.
+  heading(g, box, s) {
+    const c = /(^|[ \t])(#+[ \t]*)$/.exec(s);
+    if (!c) { Ed.inline(g, box, s); return; }
+    const at = c.index + c[1].length;
+    Ed.inline(g, box, s.slice(0, at));
+    const mc = Ed.mk(c[2]);
+    box.appendChild(mc);
+    Ed.tok([mc], [mc], "h");
+  },
   block(g, row, s, d = 0) {
     const ind = s.match(/^[ \t]*/)[0], t = s.slice(ind.length);
     const h = /^(#{1,6}) /.exec(t);
@@ -94,7 +107,7 @@ const Ed = {
       box.appendChild(m0);
       box.appendChild(m1);
       Ed.tok([m0, m1], [m0, m1], "h");            // "## " is ONE token (R17.6)
-      Ed.inline(g, box, t.slice(h[1].length + 1));
+      Ed.heading(g, box, t.slice(h[1].length + 1));
       row.appendChild(box);
       return;
     }
@@ -194,7 +207,18 @@ const Ed = {
         else row.appendChild(Ed.el("span", "tcar"));
       } else {
         Ed.tok([li0, li1], [li0, li1], "li");
-        body(rest);
+        // #424: "- # text" is a heading INSIDE the item, as in stock 1.13.7 (live preview: the "# " is hidden
+        // markup and the text is heading-sized, cm-header-N in a HyperMD-list-line; reading view ul>li>h1;
+        // harness 927-mdformat MF-08). The row stays a list row: no HyperMD-header line class.
+        const lh = /^(#{1,6}) /.exec(rest);
+        if (lh) {
+          const b = Ed.el("span", "lbody"), hb = Ed.el("span", "h h" + lh[1].length);
+          const h0 = Ed.mk(lh[1]), h1 = Ed.mk(" ");
+          hb.appendChild(h0); hb.appendChild(h1);
+          Ed.tok([h0, h1], [h0, h1], "h");
+          Ed.heading(g, hb, rest.slice(lh[0].length));
+          b.appendChild(hb); row.appendChild(b);
+        } else body(rest);
       }
       return;
     }
@@ -265,6 +289,15 @@ const Ed = {
       const rest = s.slice(i);
       while (ti < tags.length && tags[ti][0] < i) ti++;
       const tg = ti < tags.length && tags[ti][0] === i ? tags[ti] : null;
+      // #424: a backslash escape (CommonMark: "\" + ASCII punctuation). Stock 1.13.7 live preview hides the
+      // backslash off the caret and shows the character literally ("\# escaped hash" -> "# escaped hash",
+      // harness 927-mdformat MF-07); the escaped character starts no construct (no tag, no emphasis).
+      if (rest[0] === "\\" && /^[!-\/:-@\[-`{-~]$/.test(rest[1] || "")) {
+        flush();
+        const me = Ed.mk("\\", "esc");
+        box.appendChild(me); Ed.tok([me], [me], "esc");
+        plain += rest[1]; i += 2; continue;
+      }
       if (tg) {                                                  // #tag pill
         flush();
         const a = Ed.el("a", "tag");
@@ -437,13 +470,16 @@ const Ed = {
         const j = s.indexOf(open, a0);
         if (j > a0 && /\S/.test(s[j - 1])) {
           flush();
-          const m0 = Ed.mk(open);
+          // #424: stock 1.13.7 gives a bold's own `**` marks the bold weight (cm-formatting-strong.cm-strong,
+          // computed 600 when revealed: caret inside it in live preview, always in source mode; harness 927 MF-11)
+          const mx = cls === "b" || cls === "bi" ? "mkb" : undefined;
+          const m0 = Ed.mk(open, mx);
           box.appendChild(m0);
           const e = Ed.el(tag, cls);
           if (cls === "hl") e.classList.add("cm-highlight");   // #335: stock LP highlight is span.cm-highlight, so theme rules for it (Solarized .cm-s-obsidian span.cm-highlight, Gruvbox .cm-highlight) reach it
           Ed.inline(g, e, s.slice(a0, j));
           box.appendChild(e);
-          const m1 = Ed.mk(open);
+          const m1 = Ed.mk(open, mx);
           box.appendChild(m1);
           Ed.tok([m0, e, m1], [m0, m1], cls);
           i = j + open.length; done = true;
@@ -2580,7 +2616,73 @@ Object.assign(Ed, {
     try { md = String(h2m(html) || ""); } catch (_) { return false; }
     if (!md) return false;
     e.preventDefault();
-    view.dispatch(view.state.replaceSelection(md), { scrollIntoView: true, userEvent: "input.paste" });
+    // #415: the html's Markdown wins (a browser link copy pastes [t](url), stock H01); only when that
+    // Markdown is itself a bare URL does it wrap the selection like a plain URL paste (stock H06)
+    view.dispatch(Ed.linkPaste(view.state, md) || view.state.replaceSelection(md), { scrollIntoView: true, userEvent: "input.paste" });
+    return true;
+  },
+  /* #415: a URL pasted over selected text makes that text a link, as stock 1.13.7 (harness phase
+     pasteurl; black-box rows of the goal paste415 probes, live preview = source): every range of the
+     selection non-empty and on ONE line, and the pasted text a URL (Ed.isLinkUrl) -> each range S
+     becomes `[S](T)`, S and T byte for byte (no escaping, no trim), the whole `[S](T)` selected with
+     the range's direction kept, one "input.paste" undo step. Anything else returns null = the normal
+     paste ("When the pasted content is not a link, the default behavior is unchanged."). Mixed
+     selections (an empty or multi-line range among them) are left to the normal paste. */
+  linkPaste(st, text) {
+    const t = String(text == null ? "" : text);
+    if (!st || st.readOnly || !Ed.isLinkUrl(t)) return null;
+    const rs = st.selection.ranges;
+    if (!rs.length || rs.some(r => r.empty || st.doc.lineAt(r.from).number !== st.doc.lineAt(r.to).number)) return null;
+    return st.changeByRange(r => {
+      const ins = "[" + st.sliceDoc(r.from, r.to) + "](" + t + ")", end = r.from + ins.length;
+      return { changes: { from: r.from, to: r.to, insert: ins },
+               range: r.anchor <= r.head ? CMs.EditorSelection.range(r.from, end) : CMs.EditorSelection.range(end, r.from) };
+    });
+  },
+  /* #415: "is this pasted text a URL" exactly as far as stock was observed (goal paste415 rows C*, R*):
+     no space and no line feed anywhere (stock pastes `https://a b`, ` https://x`, `https://x\n` as text),
+     then an absolute URL in the WHATWG sense, checked here without the platform URL parser (WebKitGTK
+     and Chromium differ at the edges; this is pure and unit-tested in JavaScriptCore,
+     src-tauri/tests/pasteurl.rs): leading/trailing C0 controls stripped and tab/CR removed as the URL
+     parser does, a scheme = letter then letters/digits/+-. then ':' (so 1:2, a_b:c, git@host:x,
+     www.example.com, //host are text); for the special schemes http(s)/ws(s)/ftp a non-empty host
+     without forbidden host characters and a port <= 65535 (`https://`, `http://%%zz`, `:99999` are
+     text); every other scheme (mailto:, obsidian://, file:, tel:, urn:, foo:) is a URL as is. */
+  isLinkUrl(text) {
+    const t = String(text == null ? "" : text);
+    if (!t || /[ \n]/.test(t)) return false;
+    const s = t.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\r]/g, "");
+    const m = /^([A-Za-z][A-Za-z0-9+.\-]*):([\s\S]*)$/.exec(s);
+    if (!m) return false;
+    if (!/^(https?|wss?|ftp)$/i.test(m[1])) return true;
+    const auth = m[2].replace(/^[\/\\]+/, "").split(/[\/\\?#]/)[0];
+    const hp = auth.slice(auth.lastIndexOf("@") + 1);
+    let host = hp, port = "";
+    if (hp.startsWith("[")) {
+      const close = hp.indexOf("]");
+      if (close < 0 || !/^\[[0-9A-Fa-f:.]+\]$/.test(hp.slice(0, close + 1))) return false;
+      host = hp.slice(0, close + 1); port = hp.slice(close + 1);
+      if (port && !port.startsWith(":")) return false;
+      port = port.slice(1);
+    } else {
+      const c = hp.indexOf(":");
+      if (c >= 0) { host = hp.slice(0, c); port = hp.slice(c + 1); }
+      if (/[\u0000-\u001f#%\/:<>?@\[\\\]^|\u007f]/.test(host)) return false;
+    }
+    if (!host) return false;
+    return port === "" || (/^[0-9]+$/.test(port) && Number(port) <= 65535);
+  },
+  /* #415: Ctrl+V of a clipboard without text/html: the URL-over-selection link (Ed.linkPaste), else
+     false = CM6's own paste. Prec.low after Ed.htmlPaste, like it after attachPaste + plugin hooks. */
+  urlPaste(e, view) {
+    const dt = e && e.clipboardData;
+    if (!dt || !view || e.defaultPrevented) return false;
+    let text = "";
+    try { text = String(dt.getData("text/plain") || ""); } catch (_) { return false; }
+    const spec = Ed.linkPaste(view.state, text);
+    if (!spec) return false;
+    e.preventDefault();
+    view.dispatch(spec, { scrollIntoView: true, userEvent: "input.paste" });
     return true;
   },
   /* #143: Ctrl/Cmd+Shift+V pastes PLAIN text, as stock (Chromium's paste-as-plain-text). Not
@@ -2597,7 +2699,8 @@ Object.assign(Ed, {
     Promise.resolve(inv("clip_text")).then(t => {
       if (!t || view.state.readOnly) return;
       const st = view.state.doc === doc0 ? view.state.update({ selection: sel0 }).state : view.state;
-      view.dispatch(st.replaceSelection(String(t)), { scrollIntoView: true, userEvent: "input.paste" });
+      // #415: a URL over selected text links it here too (stock Ctrl+Shift+V rows K01/H04)
+      view.dispatch(Ed.linkPaste(st, String(t)) || st.replaceSelection(String(t)), { scrollIntoView: true, userEvent: "input.paste" });
     }, err => { console.warn("clip_text:", err); const m = String(err && err.message || err); if (/^EPERM: /.test(m) && typeof say === "function") say(m, "secclip"); });   // #144: the refusal names its toggle
     return true;
   },
@@ -2628,7 +2731,11 @@ Object.assign(Ed, {
       // every plugin keymap (Advanced Tables' Tab only indented).
       // #143: Ctrl/Cmd+Shift+V = paste as plain text (stock); ahead of Ed.onKey in the same keymap
       CMv.keymap.of([{ key: "Mod-Shift-v", run: view => Ed.plainPaste(view) },
-                     { any: (view, e) => { Ed.onKey(G(), e); return e.defaultPrevented; } }]),
+                     { any: (view, e) => { Ed.spaceKey(e); Ed.onKey(G(), e); return e.defaultPrevented; } }]),
+      // #424: WebKitGTK types the SPACE key as U+00A0 at a text-node boundary (after the "#" of a #dddd tag
+      // pill); CM6 reads it back verbatim, "#\u00a0dddd" is no heading and the NBSP was saved. Stock 1.13.7
+      // stores 0x20 (harness 927-mdformat MF-01). Ahead of wrapSel: same input, first claim wins.
+      CMv.EditorView.inputHandler.of((view, from, to, text) => Ed.nbspFix(view, from, to, text)),
       // gh #43: a pair char typed over a selection wraps it, as stock does (Settings > Editor
       // "Auto pair brackets" / "Auto pair Markdown syntax"): the selection stays on the inner
       // text, so [ then [ makes [[sel]] and * then * makes **sel** (harness docs/issue-43/STOCK.md)
@@ -2653,7 +2760,7 @@ Object.assign(Ed, {
       // #143: a paste carrying text/html pastes its Markdown, like stock (Ed.htmlPaste); same
       // Prec.low as the drop, so attachPaste (#19, image first) and plugin "editor-paste" go first
       CMs.Prec.low(CMv.EditorView.domEventHandlers({ drop: (e, view) => Ed.htmlDrop(e, view),
-                                                    paste: (e, view) => Ed.htmlPaste(e, view) })),
+                                                    paste: (e, view) => Ed.htmlPaste(e, view) || Ed.urlPaste(e, view) })),
       CMv.EditorView.lineWrapping,
       CMv.EditorView.contentAttributes.of({ spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
       Ed.viewTheme || (Ed.viewTheme = CMv.EditorView.theme({ "&.cm-focused": { outline: "none" }, ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
@@ -2725,6 +2832,24 @@ Object.assign(Ed, {
      deletes), Tab, Home/End, raw-column arrows, undo/redo, select-all — the
      R17 semantics, now on the CM6 selection */
   WRAP: { "[": "]", "(": ")", "{": "}", "*": "*", "_": "_", "~": "~", "=": "=", "`": "`", "$": "$", "\"": "\"", "'": "'" },
+  /* #424: the plain SPACE key (no AltGr/Ctrl/Alt/Meta: AltGr+Space is a deliberate NBSP on several layouts and
+     stays one) arms a short window; an input in it that inserts U+00A0 is that space as WebKit rendered it and
+     goes in as an ASCII space. Pastes and drops do not come through inputHandler, so an NBSP pasted stays. */
+  _spAt: 0,
+  SPACE_MS: 1000,
+  spaceKey(e) {
+    Ed._spAt = e && e.key === " " && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing
+      && !(e.getModifierState && e.getModifierState("AltGraph")) ? Date.now() : 0;
+  },
+  nbspFix(view, from, to, text) {
+    if (!Ed._spAt || view.composing || text.indexOf("\u00a0") < 0) return false;
+    if (Date.now() - Ed._spAt > Ed.SPACE_MS) { Ed._spAt = 0; return false; }
+    Ed._spAt = 0;
+    const ins = text.replace(/\u00a0/g, " ");
+    view.dispatch({ changes: { from, to, insert: ins }, selection: { anchor: from + ins.length },
+                    userEvent: "input.type", scrollIntoView: true });
+    return true;
+  },
   wrapSel(view, text) {
     const st = view.state, close = Object.prototype.hasOwnProperty.call(Ed.WRAP, text) ? Ed.WRAP[text] : null;
     if (close == null || view.composing || st.selection.ranges.some(r => r.empty)) return false;

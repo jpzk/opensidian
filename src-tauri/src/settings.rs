@@ -83,6 +83,10 @@ const BACKED: &[(&str, &str, &str)] = &[
     ("appearance", "Text font", "textFontFamily"),
     ("appearance", "Monospace font", "monospaceFontFamily"),
     ("appearance", "Font size", "baseFontSize"),
+    // issue #416: Appearance > "Accent color" is live on the vault's appearance.json
+    // "accentColor" ("#rrggbb", "" = theme default; themefs::fonts / set_font kind "accent",
+    // docs/accent R1-R10). Its control is ui/main.js accCtl: [Restore default][input type=color].
+    ("appearance", "Accent color", "accentColor"),
     // issue #220: General > Language is live on ~/.opensidian.json "language" ("auto" or a
     // locales/ code; main.rs lang_setting / i18n_set, CONFIG_KEYS above). Its control is
     // ui/main.js langCtl: Auto (system) + the six native names, switched live (ui/i18n.js).
@@ -111,6 +115,7 @@ pub const VAULT_KEYS: &[&str] = &[
     "textFontFamily",
     "monospaceFontFamily",
     "opensidianWindowCorners",
+    "accentColor",
 ];
 
 /// nav entry -> tab id used in structure.tsv's first column
@@ -638,10 +643,12 @@ mod tests {
         // propertiesInDocument, recorded in /workspace/goal/i119-props/progress.md.
         // 14 -> 15 (issue #220): General > "Language" is live on ~/.opensidian.json "language",
         // recorded in /workspace/goal/i220-i18n/progress.md.
-        // 15 -> 16 on Linux (issue #439): Appearance > "Window corners" (Opensidian-only overlay row,
+        // 15 -> 16 (issue #416): Appearance > "Accent color" is live on appearance.json
+        // accentColor, recorded in /workspace/goal/acc416/progress.md.
+        // 16 -> 17 on Linux (issue #439): Appearance > "Window corners" (Opensidian-only overlay row,
         // Linux only) is live on appearance.json opensidianWindowCorners, recorded in
         // /workspace/goal/win439/progress.md.
-        assert_eq!(enabled, 15 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        assert_eq!(enabled, 16 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
     }
 
     /// issue #439: Appearance > Advanced carries "Window corners" right under "Custom app icon" on
@@ -795,6 +802,21 @@ mod tests {
         assert_eq!(HELP_URL, "https://www.opensidian.org");
         assert!(js.contains(&format!("help: () => sOpenExt(\"{HELP_URL}\")")), "SACT.help does not open HELP_URL");
         assert!(js.contains("inv(\"update_check\")"), "SACT.check_updates does not call the update_check command");
+    }
+
+    /// issue #416: the backed Accent color row reaches a live control (not the static
+    /// "color" transcription that painted "(purple)"), writes through themefs' "accent"
+    /// kind, and the data row no longer carries a colour name (docs/accent R1).
+    #[test]
+    fn accent_row_is_live_and_nameless() {
+        let r = rows().into_iter().find(|r| r.tab == "appearance" && r.label == "Accent color").expect("row");
+        assert_eq!(r.key, Some("accentColor"));
+        assert!(r.enabled && !r.default_shown.contains("purple"), "{:?}", r.default_shown);
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("if (r.key === \"accentColor\") return accCtl();"), "sctl does not dispatch accentColor");
+        assert!(js.contains("inv(\"set_font\", { kind: \"accent\""), "accCtl does not write through set_font kind accent");
+        assert!(js.contains("i.type = \"color\""), "the swatch is not an <input type=color>");
+        assert_eq!(crate::themefs::ACCENT_KIND, ("accent", "accentColor"));
     }
 
     /* goal cvf-board: canvas.json / core-plugins.json — merge keeps foreign keys, refuses what is not ours,
