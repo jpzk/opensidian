@@ -29,6 +29,16 @@
 #   opensidian-<ver>-macos-<arch>-unsigned.app.zip   alternative per-arch Opensidian.app, <arch> = aarch64 | x86_64
 #   opensidian-<ver>-macos-<arch>.cdx.json (+ .sha256)  the per-arch macOS SBOM (Cargo graph for the apple
 #                                              triple + vendored JS + WKWebView as an OS component)
+# Windows, UNSIGNED (no Authenticode signature yet: SmartScreen warns on first run), from
+# .github/workflows/windows.yml (workflow_call, job `windows`: windows-2025-vs2026 runner, cargo build +
+# the full cargo test, Inno Setup installer + silent install/uninstall smoke, then the Windows SBOM +
+# license policy + osv CVE scan against the VEX, fail closed). draft-release needs ALL of it green:
+#   opensidian-<ver>-windows-x86_64-unsigned-setup.exe (+ .sha256)  RECOMMENDED: Inno Setup installer
+#                                              (PrivilegesRequired=lowest; WebView2 = the OS evergreen runtime)
+#   opensidian-<ver>-windows-x86_64-unsigned.exe     alternative portable exe (the same binary, no install)
+#   opensidian-<ver>-windows-x86_64.cdx.json (+ .sha256)  its SBOM (Cargo graph resolved for
+#                                              x86_64-pc-windows-msvc + vendored JS + WebView2 runtime as an
+#                                              external OS component + MSVC CRT linkage + Inno Setup version)
 # The recipe is the one releases are cut with today (harness scripts/release.sh +
 # bin/hz/release-build.sh): ONE cargo build PER ARCH, both AppImages from that binary,
 # rpm + deb wrap the SAME binary (each stage refuses unless its /usr/bin/opensidian
@@ -498,9 +508,18 @@ jobs:
     permissions:
       contents: read
 
+  # Windows (unsigned, no Authenticode yet): build + full cargo test + Inno Setup installer smoke,
+  # then the Windows SBOM + license policy + CVE scan (fail closed). Called, not copied, exactly
+  # like macOS; windows.yml's #420 branch guard passes here (caller ref = v* tag / v*-release).
+  windows:
+    name: Windows
+    uses: ./.github/workflows/windows.yml
+    permissions:
+      contents: read
+
   sums:
     name: SHA256SUMS
-    needs: [appimage, wrap, flatpak, macos]
+    needs: [appimage, wrap, flatpak, macos, windows]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -529,10 +548,18 @@ jobs:
           pattern: sbom-macos-*
           path: dist
           merge-multiple: true
+      # the Windows SBOM (windows.yml job sbom, scanned there, fail closed) + its .sha256
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: sbom-windows-*
+          path: dist
+          merge-multiple: true
       - name: SHA256SUMS over EVERY release asset (Linux packages in scripts/release.sh order, then the rest)
         working-directory: dist
         env:
           DMG_SHA256: ${{ needs.macos.outputs.dmg_sha256 }}
+          SETUP: ${{ needs.windows.outputs.setup }}
+          SETUP_SHA256: ${{ needs.windows.outputs.setup_sha256 }}
         run: |
           set -euo pipefail
           # the macOS zips arrive with the .sha256 macos.yml wrote next to them: check, then drop
@@ -548,7 +575,19 @@ jobs:
           [ "$(sha256sum "$D" | cut -c1-64)" = "$DMG_SHA256" ] || { echo "$D sha256 != macos.yml output '$DMG_SHA256'"; exit 1; }
           for A in x86_64 aarch64; do sha256sum -c "opensidian-$V-$A.cdx.json.sha256"; done
           for A in x86_64 aarch64 universal; do sha256sum -c "opensidian-$V-macos-$A.cdx.json.sha256"; done
-          # exactly the 24 release files: 10 Linux + 2 zips + dmg + dmg.sha256 + 5 SBOMs + their .sha256
+          # Windows: the installer arrives with its .sha256 (a release asset, like the dmg's); it must
+          # match and equal windows.yml's output. The portable exe's .sha256 is checked, then dropped
+          # (not a release asset; SHA256SUMS covers it), like the zips'.
+          WS="opensidian-$V-windows-x86_64-unsigned-setup.exe"
+          WP="opensidian-$V-windows-x86_64-unsigned.exe"
+          [ "$SETUP" = "$WS" ] || { echo "windows.yml setup output '$SETUP' != $WS (version mismatch?)"; exit 1; }
+          sha256sum -c "$WS.sha256"
+          [ "$(sha256sum "$WS" | cut -c1-64)" = "$SETUP_SHA256" ] || { echo "$WS sha256 != windows.yml output '$SETUP_SHA256'"; exit 1; }
+          sha256sum -c "$WP.sha256"
+          rm "$WP.sha256"
+          sha256sum -c "opensidian-$V-windows-x86_64.cdx.json.sha256"
+          # exactly the 29 release files: 10 Linux + 2 zips + dmg + dmg.sha256 + setup.exe + setup.exe.sha256
+          # + portable exe + 6 SBOMs + their .sha256
           W=()
           for A in x86_64 aarch64; do
             W+=(opensidian-$V-$A-slim.AppImage opensidian-$V-$A-portable.AppImage \
@@ -558,9 +597,11 @@ jobs:
                 opensidian-$V-macos-$A.cdx.json opensidian-$V-macos-$A.cdx.json.sha256)
           done
           W+=("$D" "$D.sha256" opensidian-$V-macos-universal.cdx.json opensidian-$V-macos-universal.cdx.json.sha256)
-          [ "$(printf '%s\n' "${W[@]}" | sort)" = "$(ls -1A | sort)" ] || { ls -l; echo "dist != the 24 expected release files"; exit 1; }
+          W+=("$WS" "$WS.sha256" "$WP" opensidian-$V-windows-x86_64.cdx.json opensidian-$V-windows-x86_64.cdx.json.sha256)
+          [ "${#W[@]}" -eq 29 ] || { echo "W lists ${#W[@]}, want 29"; exit 1; }
+          [ "$(printf '%s\n' "${W[@]}" | sort)" = "$(ls -1A | sort)" ] || { ls -l; echo "dist != the 29 expected release files"; exit 1; }
           bash "$GITHUB_WORKSPACE/scripts/supply-chain/release-sums.sh" make . "$V"
-          [ "$(wc -l < SHA256SUMS)" -eq 24 ] || { echo "SHA256SUMS must list exactly 24 files"; exit 1; }
+          [ "$(wc -l < SHA256SUMS)" -eq 29 ] || { echo "SHA256SUMS must list exactly 29 files"; exit 1; }
           # same check draft-release runs against the uploaded draft, here on the local files (dry runs too)
           for f in "${W[@]}"; do echo "$f sha256:$(sha256sum "$f" | cut -c1-64)"; done > "$RUNNER_TEMP/assets.txt"
           echo "SHA256SUMS sha256:$(sha256sum SHA256SUMS | cut -c1-64)" >> "$RUNNER_TEMP/assets.txt"
@@ -583,6 +624,13 @@ jobs:
             dist/opensidian-${{ env.V }}-macos-x86_64.cdx.json
             dist/opensidian-${{ env.V }}-macos-aarch64.cdx.json
             dist/opensidian-${{ env.V }}-macos-universal.cdx.json
+      # the Windows files come from the called windows.yml (built in THIS run); attested here too
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/opensidian-${{ env.V }}-windows-x86_64-unsigned-setup.exe
+            dist/opensidian-${{ env.V }}-windows-x86_64-unsigned.exe
+            dist/opensidian-${{ env.V }}-windows-x86_64.cdx.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: SHA256SUMS
@@ -610,7 +658,7 @@ jobs:
   # the runner's preinstalled first-party gh CLI with the job's github.token.
   draft-release:
     name: draft-release
-    needs: [appimage, smoke, sums, supply-chain, macos]
+    needs: [appimage, smoke, sums, supply-chain, macos, windows]
     # tags v* -> draft for that tag; branch v<ver>-release -> draft for tag v<ver>
     # targeting the branch commit (no tag is pushed; it appears on publish).
     # A workflow_dispatch dry run (the default) never gets here.
@@ -647,23 +695,33 @@ jobs:
           pattern: sbom-macos-*
           path: assets
           merge-multiple: true
+      # the Windows SBOM (windows.yml job sbom, scanned there, fail closed) + its .sha256
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: sbom-windows-*
+          path: assets
+          merge-multiple: true
       # the per-arch SBOMs, generated in the appimage job's build container (+ their .sha256)
-      - name: check the 25 assets (24 files listed in SHA256SUMS + SHA256SUMS)
+      - name: check the 30 assets (29 files listed in SHA256SUMS + SHA256SUMS)
         working-directory: assets
         run: |
           set -euo pipefail
-          # macos.yml's per-zip .sha256 is not an asset (SHA256SUMS covers the zips)
+          # macos.yml's per-zip .sha256 and windows.yml's portable-exe .sha256 are not assets
+          # (SHA256SUMS covers the zips and the exe)
           for A in x86_64 aarch64; do rm "opensidian-$V-macos-$A-unsigned.app.zip.sha256"; done
+          rm "opensidian-$V-windows-x86_64-unsigned.exe.sha256"
           ls -l
           sha256sum -c SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" -eq 24 ] || { echo "SHA256SUMS must list exactly 24 files"; exit 1; }
+          [ "$(wc -l < SHA256SUMS)" -eq 29 ] || { echo "SHA256SUMS must list exactly 29 files"; exit 1; }
           sha256sum -c "opensidian-$V-universal.dmg.sha256"
+          sha256sum -c "opensidian-$V-windows-x86_64-unsigned-setup.exe.sha256"
+          sha256sum -c "opensidian-$V-windows-x86_64.cdx.json.sha256"
           for A in x86_64 aarch64; do
             sha256sum -c "opensidian-$V-$A.cdx.json.sha256"
             sha256sum -c "opensidian-$V-macos-$A.cdx.json.sha256"
           done
           sha256sum -c "opensidian-$V-macos-universal.cdx.json.sha256"
-          [ "$(ls -1 | wc -l)" -eq 25 ] || { echo "expected exactly 25 assets"; exit 1; }
+          [ "$(ls -1 | wc -l)" -eq 30 ] || { echo "expected exactly 30 assets"; exit 1; }
           # every file here except SHA256SUMS is in SHA256SUMS, and nothing else is
           for f in *; do echo "$f sha256:$(sha256sum "$f" | cut -c1-64)"; done > "$RUNNER_TEMP/local-assets.txt"
           bash ../scripts/supply-chain/release-sums.sh check SHA256SUMS "$RUNNER_TEMP/local-assets.txt"
@@ -692,13 +750,21 @@ jobs:
           for A in x86_64 aarch64; do FILES+=("assets/opensidian-$V-$A.cdx.json" "assets/opensidian-$V-$A.cdx.json.sha256"); done
           for A in x86_64 aarch64; do FILES+=("assets/opensidian-$V-macos-$A.cdx.json" "assets/opensidian-$V-macos-$A.cdx.json.sha256"); done
           FILES+=("assets/opensidian-$V-macos-universal.cdx.json" "assets/opensidian-$V-macos-universal.cdx.json.sha256")
-          [ "${#FILES[@]}" -eq 25 ] || { echo "FILES lists ${#FILES[@]}, want 25"; exit 1; }
+          WS="assets/opensidian-$V-windows-x86_64-unsigned-setup.exe"
+          FILES+=("$WS" "$WS.sha256" "assets/opensidian-$V-windows-x86_64-unsigned.exe")
+          FILES+=("assets/opensidian-$V-windows-x86_64.cdx.json" "assets/opensidian-$V-windows-x86_64.cdx.json.sha256")
+          [ "${#FILES[@]}" -eq 30 ] || { echo "FILES lists ${#FILES[@]}, want 30"; exit 1; }
           {
             if [ -f ".github/release-notes/v$V.md" ]; then
               cat ".github/release-notes/v$V.md"
             else
               echo "NOT SIGNED YET: operator adds SHA256SUMS.asc offline, then publishes."
             fi
+            echo
+            echo "UNSIGNED platform builds: the macOS apps/dmg are not code-signed or notarized, and the"
+            echo "Windows installer/exe (*-windows-x86_64-unsigned*) carry NO Authenticode signature"
+            echo "(SmartScreen warns on first run). Verify them against SHA256SUMS (and its .asc) and"
+            echo "\`gh attestation verify\` before running."
             echo
             echo "### SHA256SUMS"
             echo
@@ -732,17 +798,18 @@ jobs:
             gh release create "$TAG" --draft --latest=false --title "$TITLE" --notes-file notes.md "${EXTRA[@]}" "${FILES[@]}"
           fi
 
-          # prove the result: exactly one release for TAG, still a draft, exactly 25 CI assets (10 Linux
+          # prove the result: exactly one release for TAG, still a draft, exactly 30 CI assets (10 Linux
           # + 2 macOS zips + the universal dmg and its .sha256 + SHA256SUMS + opensidian-<ver>-<arch>.cdx.json
           # and .sha256 and opensidian-<ver>-macos-<arch>.cdx.json and .sha256 for both arches +
-          # opensidian-<ver>-macos-universal.cdx.json and .sha256), names = this run's FILES.
+          # opensidian-<ver>-macos-universal.cdx.json and .sha256 + the Windows setup.exe and its .sha256
+          # + the portable exe + opensidian-<ver>-windows-x86_64.cdx.json and .sha256), names = this run's FILES.
           gh api --paginate "repos/$GH_REPO/releases" \
             --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) draft=\(.draft) assets=\(.assets | length) \(.html_url)\"" > after.txt
           cat after.txt
           [ "$(wc -l < after.txt)" -eq 1 ] || { echo "::error::expected exactly one release for $TAG"; exit 1; }
-          grep -q ' draft=true assets=25 ' after.txt || { echo "::error::release is not a draft with 25 CI assets"; exit 1; }
+          grep -q ' draft=true assets=30 ' after.txt || { echo "::error::release is not a draft with 30 CI assets"; exit 1; }
           gh api "repos/$GH_REPO/releases/$(cut -d' ' -f1 after.txt)" --jq '.assets[].name' | sort | tee got.txt
-          printf '%s\n' "${FILES[@]##*/}" | sort | cmp -s - got.txt || { echo "::error::draft asset names != this run's 25 files"; exit 1; }
+          printf '%s\n' "${FILES[@]##*/}" | sort | cmp -s - got.txt || { echo "::error::draft asset names != this run's 30 files"; exit 1; }
           # SHA256SUMS == the draft's assets, checked against what GitHub STORED: every asset except
           # SHA256SUMS is listed, nothing else is, and each listed sha256 == the asset's GitHub digest
           # (an asset without a digest is downloaded by id and hashed). Fail closed.
