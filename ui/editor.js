@@ -470,13 +470,16 @@ const Ed = {
         const j = s.indexOf(open, a0);
         if (j > a0 && /\S/.test(s[j - 1])) {
           flush();
-          const m0 = Ed.mk(open);
+          // #424: stock 1.13.7 gives a bold's own `**` marks the bold weight (cm-formatting-strong.cm-strong,
+          // computed 600 when revealed: caret inside it in live preview, always in source mode; harness 927 MF-11)
+          const mx = cls === "b" || cls === "bi" ? "mkb" : undefined;
+          const m0 = Ed.mk(open, mx);
           box.appendChild(m0);
           const e = Ed.el(tag, cls);
           if (cls === "hl") e.classList.add("cm-highlight");   // #335: stock LP highlight is span.cm-highlight, so theme rules for it (Solarized .cm-s-obsidian span.cm-highlight, Gruvbox .cm-highlight) reach it
           Ed.inline(g, e, s.slice(a0, j));
           box.appendChild(e);
-          const m1 = Ed.mk(open);
+          const m1 = Ed.mk(open, mx);
           box.appendChild(m1);
           Ed.tok([m0, e, m1], [m0, m1], cls);
           i = j + open.length; done = true;

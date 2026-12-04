@@ -1546,6 +1546,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp .b { font-weight: var(--bold-weight); color: var(--bold-color, inherit); }
 .lp .i { font-style: italic; color: var(--italic-color, inherit); font-weight: var(--italic-weight, inherit); }
 .lp .bi { font-weight: var(--bold-weight); font-style: italic }
+.lp .mk.mkb { font-weight: var(--bold-weight) }   /* #424: a revealed `**` is bold, as stock's cm-formatting-strong.cm-strong (600) */
 .lp .s { text-decoration: line-through }
 /* #335: the LP ==marker== is stock's span.cm-highlight: --text-highlight-bg behind --text-normal ink (issue #47),
    under ONE bare class selector (0,1,0) so the theme's own highlight rules (Solarized .cm-s-obsidian
@@ -1580,6 +1581,13 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    pgdn2: L42, stock at the same geometry L35). Source mode is not changed. */
 .lp:not(.src) .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
   line-height: 1.5; padding-inline-start: 16px; letter-spacing: var(--os-code-ls, 0px) }   /* --os-code-ls: main.js codeAdvance */
+/* #424: source mode sets a fence row (body + ``` delimiters) in the code face too: stock 1.13.7 source mode
+   = 14px, line box 21px for the fences and the body (goal md424 obs1 S:146-148; harness 927 MF-12). Ours had
+   the body in the 16px text face (24px rows) and the fences at 13px. Stock's source padding is not recorded,
+   so the LP inset above stays LP-only. */
+.lp.src .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
+  line-height: 1.5; letter-spacing: var(--os-code-ls, 0px) }
+.lp.src .lprow.HyperMD-codeblock .fence { font-size: inherit }
 .lp .bq { color: var(--blockquote-color, inherit) }   /* geometry (border + padding) is R15.13 below */
 /* R14 settings modal (Ctrl+,) — setcenter R1/R2: centred on both axes by flex,
    sized by the viewport-relative rule below; recentres on resize with no JS.
