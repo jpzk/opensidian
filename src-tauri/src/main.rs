@@ -3236,8 +3236,6 @@ fn save_debounce_ms() -> u64 {
 fn picker_allows(p: &Path) -> bool {
     #[cfg(unix)]
     const DENY: [&str; 8] = ["/proc", "/sys", "/dev", "/etc", "/usr", "/boot", "/root", "/var"];
-    #[cfg(windows)]
-    const DENY: [&str; 4] = [r"C:\Windows", r"C:\Program Files", r"C:\Program Files (x86)", r"C:\ProgramData"];
     if !p.is_absolute() {
         return false;
     }
@@ -3265,24 +3263,124 @@ fn picker_allows(p: &Path) -> bool {
     }) {
         return false;
     }
-    if p.starts_with("/workspace") {
-        return true;
-    }
-    let h = user_home();
-    if h.len() > 1 && p.starts_with(&h) {
-        return true;
+    #[cfg(not(windows))]
+    {
+        if p.starts_with("/workspace") {
+            return true;
+        }
+        let h = user_home();
+        if h.len() > 1 && p.starts_with(&h) {
+            return true;
+        }
     }
     #[cfg(windows)]
     {
-        let s = p.to_string_lossy();
-        let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
-        let lower = s.to_ascii_lowercase();
-        !DENY.iter().any(|d| lower.starts_with(&d.to_ascii_lowercase()))
+        // 09-F4 / RC3: the deny-list is checked on the CANONICAL spelling (8.3 aliases, `/`
+        // separators and case all resolved), and only a plain local drive path gets that far:
+        // UNC, \\?\UNC, \\.\ devices and \\?\GLOBALROOT are refused before any filesystem call
+        // (a canonicalize of a UNC path is an SMB/WebDAV logon).
+        if !win_disk_path(p) || p.components().any(|c| matches!(c, Component::Normal(s) if s.to_string_lossy().contains(':'))) {
+            return false;
+        }
+        let Some(canon) = win_canonical_lower(p) else { return false };
+        let home = win_norm(&user_home());
+        if home.len() > 3 && win_under(&canon, &home) {
+            return true;
+        }
+        !win_system_trees().iter().any(|d| win_under(&canon, d))
     }
     #[cfg(not(windows))]
     {
         !DENY.iter().any(|d| p.starts_with(d))
     }
+}
+
+/// RC3: `p` is a plain local drive path, `X:\...` or `\\?\X:\...`: no UNC (`\\host\share`,
+/// `\\?\UNC\...`), no device namespace (`\\.\`), no other verbatim root (`\\?\GLOBALROOT`,
+/// `\\?\Volume{..}`), no drive-relative `X:foo`. Purely lexical: it touches nothing.
+#[cfg(windows)]
+fn win_disk_path(p: &Path) -> bool {
+    use std::path::Prefix;
+    let mut c = p.components();
+    matches!(c.next(), Some(Component::Prefix(px)) if matches!(px.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+        && matches!(c.next(), Some(Component::RootDir))
+}
+
+/// a path string as compared on Windows: `\\?\` stripped, `/` -> `\`, ASCII-lowercased, no
+/// trailing separator (except the drive root's)
+#[cfg(any(windows, test))]
+fn win_norm(s: &str) -> String {
+    let s = s.strip_prefix(r"\\?\").unwrap_or(s).replace('/', "\\").to_ascii_lowercase();
+    let t = s.trim_end_matches('\\');
+    if t.len() == 2 && t.ends_with(':') { format!("{t}\\") } else { t.to_string() }
+}
+
+/// `p` is `d` or lies below it (component-wise, both already win_norm'ed)
+#[cfg(any(windows, test))]
+fn win_under(p: &str, d: &str) -> bool {
+    if d.is_empty() {
+        return false;
+    }
+    p == d || p.strip_prefix(d).is_some_and(|r| d.ends_with('\\') || r.starts_with('\\'))
+}
+
+/// the canonical, win_norm'ed form of a disk path: the longest existing ancestor is canonicalized
+/// (long names, real case) and the not-yet-existing rest appended. None when a symbolic link sits
+/// on the way (its target could be a UNC share: following it IS the network logon) or when
+/// canonicalize lands off a local drive.
+#[cfg(windows)]
+fn win_canonical_lower(p: &Path) -> Option<String> {
+    let mut acc = PathBuf::new();
+    for c in p.components() {
+        acc.push(c.as_os_str());
+        if !matches!(c, Component::Normal(_)) {
+            continue; // the drive root itself (a bare `C:` would be the drive's current directory)
+        }
+        match fs::symlink_metadata(&acc) {
+            Ok(m) if m.file_type().is_symlink() => return None,
+            Ok(_) => {}
+            Err(_) => break, // the rest does not exist yet
+        }
+    }
+    let mut base = p.to_path_buf();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(mut c) = base.canonicalize() {
+            if !win_disk_path(&c) {
+                return None;
+            }
+            for r in rest.iter().rev() {
+                c.push(r);
+            }
+            return Some(win_norm(&c.to_string_lossy()));
+        }
+        match base.file_name() {
+            Some(n) => rest.push(n.to_os_string()),
+            None => return Some(win_norm(&p.to_string_lossy())), // nothing exists (no such drive)
+        }
+        if !base.pop() {
+            return Some(win_norm(&p.to_string_lossy()));
+        }
+    }
+}
+
+/// the system trees a vault may not be: the fixed C: spellings plus wherever this machine's
+/// environment says Windows and the program folders are (a system drive other than C:)
+#[cfg(windows)]
+fn win_system_trees() -> Vec<String> {
+    let mut v: Vec<String> = [r"C:\Windows", r"C:\Program Files", r"C:\Program Files (x86)", r"C:\ProgramData"].iter().map(|s| win_norm(s)).collect();
+    for k in ["SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "CommonProgramFiles"] {
+        if let Some(e) = std::env::var_os(k) {
+            let e = PathBuf::from(e);
+            if win_disk_path(&e) {
+                let n = e.canonicalize().map(|c| win_norm(&c.to_string_lossy())).unwrap_or_else(|_| win_norm(&e.to_string_lossy()));
+                if n.len() > 3 && !v.contains(&n) {
+                    v.push(n);
+                }
+            }
+        }
+    }
+    v
 }
 
 /* ---- vaultarg: `opensidian <dir>` opens <dir> (contract docs/vaultarg/README.md) ----
@@ -3389,15 +3487,68 @@ fn home_dir() -> String {
 async fn pick_folder(win: tauri::Window, title: Option<String>, start: Option<String>) -> Result<Option<String>, String> {
     #[cfg(windows)]
     {
+        // 05-F1 / 08-F5: nothing the caller sends reaches the shell unchecked. The title is one of
+        // the page's two fixed strings (a plugin cannot word a system dialog); the start folder
+        // must be a plain local `X:\...` directory, checked lexically BEFORE any filesystem call
+        // (SHCreateItemFromParsingName binds a UNC / WebDAV / shell: name, which is a network
+        // logon before the dialog exists), and is dropped once community code ran in this page.
+        // One dialog at a time.
+        static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        struct Slot;
+        impl Drop for Slot {
+            fn drop(&mut self) {
+                OPEN.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        if OPEN.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err("a folder dialog is already open".into());
+        }
+        let slot = Slot;
         let owner = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-        let title = title.unwrap_or_else(|| "Choose a folder".into());
-        tauri::async_runtime::spawn_blocking(move || pick_win::pick_folder(owner, title, start)).await.map_err(|e| e.to_string())?
+        let title = pick_title(title.as_deref()).to_string();
+        let tainted = security::REALM_PLUGIN.load(std::sync::atomic::Ordering::SeqCst);
+        let start = start.filter(|s| !tainted && pick_start_ok(s));
+        let r = tauri::async_runtime::spawn_blocking(move || pick_win::pick_folder(owner, title, start)).await.map_err(|e| e.to_string());
+        drop(slot);
+        r?
     }
     #[cfg(not(windows))]
     {
         let _ = (win, title, start);
         Err("no system folder dialog on this platform".into())
     }
+}
+
+/// 05-F1: the folder dialog's title, from the page's two fixed strings only
+#[cfg(any(windows, test))]
+fn pick_title(t: Option<&str>) -> &'static str {
+    match t {
+        Some("Choose where to create the vault") => "Choose where to create the vault",
+        Some("Open folder as vault") => "Open folder as vault",
+        _ => "Choose a folder",
+    }
+}
+
+/// 05-F1 / 08-F5, lexical half: `X:\...` with nothing a shell parser would read as a network,
+/// device, stream or namespace name (`\\`, `/`, a second `:`, wildcards, controls). Touches nothing.
+#[cfg(any(windows, test))]
+fn pick_start_lexical(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 3
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && b[2] == b'\\'
+        && !s[2..].contains([':', '/', '*', '?', '"', '<', '>', '|'])
+        && !s.contains(r"\\")
+        && !s.chars().any(|c| c.is_control())
+}
+
+/// the folder dialog's start folder: lexically a local drive path, no symbolic link on the way
+/// (its target could be a share), and an existing directory
+#[cfg(windows)]
+fn pick_start_ok(s: &str) -> bool {
+    let p = Path::new(s);
+    pick_start_lexical(s) && win_disk_path(p) && win_canonical_lower(p).is_some() && p.is_dir()
 }
 
 /// S1: the only way an external URL leaves the app — the webview never
@@ -14031,6 +14182,67 @@ mod tests {
         for p in [r"C:\", r"D:\vaults", r"D:\Code\notes", r"\\?\D:\vault", r"C:\Users\u\Documents\notes"] {
             assert!(picker_allows(Path::new(p)), "{p} must be allowed");
         }
+    }
+
+    /// 09-F4: the deny-list holds against every spelling of a system tree: `/` separators, the
+    /// device and GLOBALROOT namespaces, admin shares and UNC (refused before any filesystem call),
+    /// 8.3 aliases (canonicalized), alternate streams, and the system drive wherever it is.
+    #[cfg(windows)]
+    #[test]
+    fn picker_deny_list_survives_respelling() {
+        for p in [r"C:/Windows", r"c:/WINDOWS/system32", r"C:\Windows/System32", r"\\.\C:\Windows", r"\\?\GLOBALROOT\Device\HarddiskVolume1\Windows",
+                  r"\\localhost\C$\Users", r"\\203.0.113.7\share\vault", r"\\?\UNC\host\share\vault", r"\\host@80\dav\vault", r"C:\Users\u\notes:stream", r"C:notes"] {
+            assert!(!picker_allows(Path::new(p)), "{p} must be denied");
+        }
+        for short in [r"C:\PROGRA~1", r"C:\PROGRA~2", r"C:\WINDOWS\SYSTEM~1"] {
+            if Path::new(short).exists() {
+                assert!(!picker_allows(Path::new(short)), "{short} (8.3 alias) must be denied");
+            }
+        }
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            let root = PathBuf::from(root);
+            assert!(!picker_allows(&root), "the system root {} must be denied", root.display());
+            assert!(!picker_allows(&root.join("Temp")), "below the system root must be denied");
+        }
+        assert!(win_disk_path(Path::new(r"C:\x")) && win_disk_path(Path::new(r"\\?\D:\x")));
+        for p in [r"\\host\s\x", r"\\?\UNC\h\s", r"\\.\C:\x", r"\\?\GLOBALROOT\x", r"C:x", r"\x"] {
+            assert!(!win_disk_path(Path::new(p)), "{p} is not a plain drive path");
+        }
+    }
+
+    /// 05-F1 / 08-F5: the folder dialog's start folder is a plain `X:\` path or nothing, judged
+    /// lexically first (no filesystem call can reach a share), and its title is never the caller's.
+    #[test]
+    fn pick_folder_start_and_title_are_not_the_callers() {
+        for ok in [r"C:\", r"C:\Users\u\Documents", r"d:\vaults\notes"] {
+            assert!(pick_start_lexical(ok), "{ok} must pass the lexical check");
+        }
+        for bad in [r"\\203.0.113.7\s", r"\\?\C:\x", r"\\?\UNC\h\s", r"\\.\C:\x", r"C:\x\\host\s", "C:/x", r"C:\a:b", r"C:x", "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+                    "shell:Downloads", "file://host/share", "https://x.example/", "", "C:", "C:\\x\u{0}y", r"C:\*", "1:\\x"] {
+            assert!(!pick_start_lexical(bad), "{bad:?} must be refused");
+        }
+        assert_eq!(pick_title(Some("Open folder as vault")), "Open folder as vault");
+        assert_eq!(pick_title(Some("Choose where to create the vault")), "Choose where to create the vault");
+        assert_eq!(pick_title(Some("Opensidian: re-select your vault to finish the update")), "Choose a folder");
+        assert_eq!(pick_title(None), "Choose a folder");
+        let src = include_str!("main.rs");
+        let f = &src[src.find(concat!("async fn ", "pick_folder(")).unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        assert!(f.contains("pick_title(title.as_deref())") && f.contains("!tainted && pick_start_ok(s)"), "pick_folder must not pass the caller's title/start through");
+        assert!(include_str!("pick_win.rs").contains("start.filter(|s| crate::pick_start_lexical(s))"), "pick_win re-checks start before the shell parses it");
+    }
+
+    /// RC3 helpers: Windows path comparison is component-wise and case-blind
+    #[test]
+    fn win_norm_and_under_compare_components() {
+        assert_eq!(win_norm(r"\\?\C:\Windows\"), r"c:\windows");
+        assert_eq!(win_norm("C:/Program Files/"), r"c:\program files");
+        assert_eq!(win_norm(r"C:\"), r"c:\");
+        assert!(win_under(r"c:\windows\system32", r"c:\windows"));
+        assert!(win_under(r"c:\windows", r"c:\windows"));
+        assert!(!win_under(r"c:\windowsx", r"c:\windows"));
+        assert!(win_under(r"c:\x", r"c:\"));
+        assert!(!win_under(r"c:\x", ""));
     }
 
     /// vaultarg README §1: flags skipped, first non-flag is the candidate,

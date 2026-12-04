@@ -58,7 +58,9 @@ unsafe fn show(owner: isize, title: &str, start: Option<&str>) -> Result<Option<
     let _ = dlg.SetTitle(&HSTRING::from(title)); // cosmetic: a default title is fine
     // where it opens: best effort. A start folder that is gone must not stop
     // the dialog; it then opens where the user last was, as Explorer does.
-    if let Some(s) = start.filter(|s| !s.is_empty()) {
+    // 08-F5: the caller (main.rs pick_folder) already checked it; re-checked here, lexically,
+    // because SHCreateItemFromParsingName binds the name (a UNC name is a network logon)
+    if let Some(s) = start.filter(|s| crate::pick_start_lexical(s)) {
         if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(s), None) {
             let _ = dlg.SetFolder(&item);
         }
