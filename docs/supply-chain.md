@@ -4,21 +4,24 @@ Workflow: `.github/workflows/supply-chain.yml` (#188). It is the **one** workflo
 scanning and dependency policy work. Scripts live in `scripts/supply-chain/` (bash + jq + coreutils,
 no python/js tooling); their tests are in `scripts/supply-chain/tests/`.
 
-## Triggers (operator decision, 2026-11-17)
+## Triggers (operator decisions 2026-11-17, 2026-11-23)
 
 - push to `main`, `develop` and `release/**`
 - push of tags `v*`
 - weekly cron (Monday 04:23 UTC), so new advisories show up when no code changes
-- `workflow_dispatch` (input `codemirror_rebuild` turns on the opt-in rebuild job)
-- `workflow_call`, so `release.yml` can call it (no inputs)
+- `workflow_dispatch` (input `codemirror_rebuild` turns on the opt-in rebuild job; input `ref` picks
+  the ref to check out, empty = the dispatched ref)
+- `workflow_call`, so `release.yml` (no inputs) and `linux.yml` can call it
 
-There is **no `pull_request` trigger** (and never `pull_request_target`). Earlier versions of this
-workflow ran on every PR; that trigger was removed on purpose.
-
-**Consequence (accepted by the operator):** cargo audit / deny / vet and the CVE scans no longer gate
-PRs. An unaudited crate, a disallowed license or a vulnerable dependency is caught only **after** it
-has landed on `develop` (the push run turns red), not before the merge. Review new dependencies in
-the PR by hand and fix forward on develop.
+**Pull requests (operator 2026-11-23, supersedes the 2026-11-17 "no PR trigger" decision):** every PR
+to `develop` / `main` runs this whole workflow through `.github/workflows/linux.yml`
+(`pull_request` -> `workflow_call`), so pin-check, cargo audit / deny / vet, the vendored-JS CVE scan,
+the VEX check and the gate self-tests gate PRs again, with the same fail-closed jobs as a push run.
+There is still no `pull_request` trigger in `supply-chain.yml` itself and never
+`pull_request_target`: a fork PR runs with GitHub's read-only `GITHUB_TOKEN` and no secrets, and the
+calling job is `permissions: contents: read` (a called workflow can only narrow the caller's token).
+`linux.yml`'s `workflow_dispatch` input `pr` tests an open PR's head (`refs/pull/<n>/head`, passed
+here as `ref`) without pushing to that PR. See the header of `linux.yml`.
 
 `release.yml` branches named `v<ver>-release` are not matched by `release/**`; releases reach this
 workflow through `workflow_call` instead. The concurrency group includes `github.workflow` (the
@@ -238,6 +241,44 @@ The WebKit bundle CVE gate (formerly supply-chain.yml `webkit-bundle-cve`) runs 
 `appimage` job on that in-container WebKit part, both arches, and stays **blocking**.
 Locally, `sbom-local.sh` (without `--release`) still works: `--webkit podman` recreates the build
 container, `--skip webkit` is recorded in the SBOM.
+
+### Windows x86_64 — build, SBOM, CVE scan (windows.yml, called by release.yml)
+
+The Windows port (da2c0bb) is built by `.github/workflows/windows.yml`. That workflow is reusable
+(`workflow_call` from release.yml job `windows`, plus `workflow_dispatch`) and keeps the #420 guard:
+it runs only on `main`, `release/**`, `v*-release` and `v*` tags, never on `develop` or a feature branch.
+Its rows in the supply-chain picture:
+
+- **cargo audit / cargo deny / cargo vet**: these read `src-tauri/Cargo.lock`. The lockfile holds every
+  target's crates (`windows*`, `webview2-com*`, ...), so Windows crates are covered with no extra
+  setting. `deny.toml` `[graph]` has no `targets` list, which makes cargo-deny check all platforms.
+  Do **not** add a `targets` list unless it includes `x86_64-pc-windows-msvc` as well as the Linux and
+  macOS triples.
+- **SBOM**: job `sbom` (ubuntu-26.04, needs `build`). It runs `rust-sbom.sh --metadata <all-features>
+  --resolve <cargo metadata --locked --filter-platform x86_64-pc-windows-msvc> --target
+  x86_64-pc-windows-msvc`, then `vendor-sbom.sh`, then `scripts/supply-chain/windows-sbom.sh`.
+  windows-sbom.sh keeps only the crates in the Windows resolve and fails closed when a Linux-only or
+  macOS-only crate is left in. Non-cargo components come from the build job's
+  `build-info-windows-x86_64.env`:
+  - Windows (the OS root);
+  - the WebView2 Runtime: evergreen and **required, not bundled**;
+  - the WebView2Loader linkage;
+  - the MSVC C runtime, as linked according to `dumpbin /dependents` (VCRUNTIME static/dynamic,
+    UCRT from the OS);
+  - Inno Setup, with the version and the sha256 of `ISCC.exe` and `Setup.e32`.
+
+  Then `sbom-validate.sh --release` and `license-policy.sh` run. The output is
+  `opensidian-<ver>-windows-x86_64.cdx.json` + `.sha256`, uploaded as artifact
+  `sbom-windows-x86_64`, attested and attached to the draft by release.yml.
+- **CVE gate**: in the same `sbom` job, osv-scanner (pinned by `osv-install.sh`) scans the Windows SBOM
+  against `supply-chain/vex.cdx.json`. The gates are `osv-fixed-gate.sh` and the strict VEX gate, the
+  same as macOS. The gate is blocking: draft-release needs `windows`.
+- **After release**: `sbom-scan.yml` (every `*.cdx.json` release asset, category
+  `sbom-windows-x86_64`), the `sbom-crosscheck.sh` osv-scanner vs grype comparison (release assets;
+  `fetch-run` takes `sbom-windows-*` artifacts) and cvewatch (every `*.cdx.json` asset) pick the
+  Windows SBOM up by name pattern.
+- **Unsigned**: there is no Authenticode signature yet. The installer and the portable exe are
+  labelled UNSIGNED in the release.yml header and in the release notes.
 
 ### license-policy — the SBOM's licenses
 

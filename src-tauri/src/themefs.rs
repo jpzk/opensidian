@@ -33,6 +33,13 @@ use std::path::{Path, PathBuf};
 
 pub const APPEARANCE_FILE: &str = ".obsidian/appearance.json";
 
+/// #250 (audit F-27): a theme / snippet stylesheet `p` (a path under `root`
+/// built by theme_path / snippet_path) through the vaultfs fd read: no
+/// symlink at any component, regular file by fstat, vaultfs::CSS_MAX on the fd
+fn vread_css(root: &Path, p: &Path) -> std::io::Result<String> {
+    crate::vaultfs::read_string(root, &crate::vaultfs::rel_of(root, p)?, crate::vaultfs::CSS_MAX)
+}
+
 /// Read the flat object. ABSENT file is Ok(empty map) — Obsidian treats absence
 /// as "every default" and does not create the file until a deviation (T2).
 /// A file that EXISTS but does not parse as a JSON object is an Err: the
@@ -40,11 +47,13 @@ pub const APPEARANCE_FILE: &str = ".obsidian/appearance.json";
 /// rule — destroying a user's hand-edited file to save our one key is the
 /// bookmarks lesson in reverse).
 pub fn read_appearance(root: &Path) -> Result<Map<String, Value>, String> {
-    let p = root.join(APPEARANCE_FILE);
-    if !p.exists() {
-        return Ok(Map::new());
-    }
-    let body = fs::read_to_string(&p).map_err(|e| format!("appearance.json unreadable: {e}"))?;
+    // #250 (audit F-27): the vaultfs fd read — a symlinked / FIFO / oversized
+    // appearance.json is unreadable (an Err, so it is never written over)
+    let body = match crate::vaultfs::read_string(root, Path::new(APPEARANCE_FILE), crate::vaultfs::CFG_MAX) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(e) => return Err(format!("appearance.json unreadable: {e}")),
+    };
     match serde_json::from_str::<Value>(&body) {
         Ok(Value::Object(o)) => Ok(o),
         Ok(_) => Err("appearance.json is not a JSON object — refusing to touch it".into()),
@@ -176,26 +185,47 @@ pub const FONT_KEYS: [(&str, &str); 3] = [
     ("monospace", "monospaceFontFamily"),
 ];
 
+// issue #416 (docs/accent/stock-accent.md R6/R8/R10): Appearance > Accent color.
+// Same file, same merge-write, read with the font keys (kind "accent") so the
+// row needs no new command. The FILE value is returned verbatim (a hand-edited
+// "#ABC" is the UI's business, R10); a WRITE is only ever stock's own shape:
+// lowercase "#rrggbb", or "" for Restore default (key KEPT, R8).
+pub const ACCENT_KIND: (&str, &str) = ("accent", "accentColor");
+
+/// A value the app may write as accentColor: "" or "#rrggbb" (lowercase hex).
+pub fn accent_ok(v: &str) -> bool {
+    v.is_empty()
+        || (v.len() == 7
+            && v.starts_with('#')
+            && v[1..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
 fn font_key(kind: &str) -> Result<&'static str, String> {
     FONT_KEYS
         .iter()
+        .chain(std::iter::once(&ACCENT_KIND))
         .find(|(k, _)| *k == kind)
         .map(|(_, key)| *key)
         .ok_or_else(|| format!("unknown font kind {kind:?}"))
 }
 
-/// (kind, raw value) for the three keys; absent or non-string = "".
+/// (kind, raw value) for the three font keys, then ("accent", accentColor);
+/// absent or non-string = "".
 pub fn fonts(root: &Path) -> Vec<(&'static str, String)> {
     let m = read_appearance(root).unwrap_or_default();
     FONT_KEYS
         .iter()
+        .chain(std::iter::once(&ACCENT_KIND))
         .map(|(kind, key)| (*kind, m.get(*key).and_then(|v| v.as_str()).unwrap_or("").to_string()))
         .collect()
 }
 
-/// Merge-write one font key. A no-change write leaves the bytes alone.
+/// Merge-write one font key (or the accent). A no-change write leaves the bytes alone.
 pub fn set_font(root: &Path, kind: &str, value: &str) -> Result<(), String> {
     let key = font_key(kind)?;
+    if kind == ACCENT_KIND.0 && !accent_ok(value) {
+        return Err(format!("accent color {value:?} is not #rrggbb"));
+    }
     let mut m = read_appearance(root)?; // Err = refuse, never overwrite
     if m.get(key).and_then(|v| v.as_str()) == Some(value) {
         return Ok(());
@@ -235,16 +265,18 @@ pub fn parse_fc_families(out: &str) -> Vec<String> {
 /// List snippet labels for a vault, sorted bytewise (deterministic — Obsidian's
 /// on-screen order was not measured; re-measure if a gate ever compares it).
 pub fn list_snippets(root: &Path) -> Vec<String> {
-    let dir = root.join(".obsidian").join("snippets");
-    let rd = match fs::read_dir(&dir) {
+    // #250 (audit F-27): listed from the fd the vaultfs no-follow walk opened.
+    // Only REGULAR files are snippets: a symlink (to a file outside the vault,
+    // to /dev/zero ...), FIFO or device is not listed, and load_snippet refuses
+    // one swapped in later. A symlinked .obsidian or snippets/ lists nothing.
+    let rd = match crate::vaultfs::Vault::open(root).and_then(|v| v.p_list(Path::new(".obsidian/snippets"))) {
         Ok(r) => r,
         Err(_) => return Vec::new(), // absent = silent normal, never created here
     };
     let mut out: Vec<String> = rd
-        .filter_map(|e| e.ok())
-        // path().is_file() follows symlinks, as the oracle's `[ -d "$f" ]` does
-        .filter(|e| e.path().is_file())
-        .filter_map(|e| e.file_name().into_string().ok())
+        .into_iter()
+        .filter(|(_, kind)| *kind == "file")
+        .map(|(n, _)| n)
         .filter(|n| !n.starts_with('.'))
         .filter_map(|n| n.strip_suffix(".css").map(str::to_string))
         .collect();
@@ -281,7 +313,7 @@ pub fn load_snippet(root: &Path, label: &str) -> Result<(String, Option<String>)
     let p = snippet_path(root, label)?;
     let origin = format!("snippet {label}.css");
     let src =
-        fs::read_to_string(&p).map_err(|e| format!("{origin}: cannot read: {e}"))?;
+        vread_css(root, &p).map_err(|e| format!("{origin}: cannot read: {e}"))?;
     let s = sanitize_css(&src).map_err(|e| format!("{origin}: {e}"))?;
     let msg = (s.stripped > 0).then(|| mask_strip_message(&origin, s.stripped));
     Ok((s.css, msg))
@@ -347,21 +379,23 @@ fn manifest_name(m: &Map<String, Value>) -> Option<String> {
 /// oracle's glob order is collation order, not compared on-screen).
 pub fn themes_scan(root: &Path) -> ThemesScan {
     let td = root.join(".obsidian").join("themes");
-    let rd = match fs::read_dir(&td) {
+    // #250: listed from the fd the vaultfs no-follow walk opened (a symlinked
+    // .obsidian or themes/ lists nothing)
+    let rd = match crate::vaultfs::Vault::open(root).and_then(|v| v.p_list(Path::new(".obsidian/themes"))) {
         Ok(r) => r,
         Err(_) => return ThemesScan::default(), // absent = silent normal (T0)
     };
     let mut scan = ThemesScan::default();
-    for e in rd.filter_map(|e| e.ok()) {
-        let b = match e.file_name().into_string() {
-            Ok(n) => n,
-            Err(_) => continue, // not valid UTF-8: the glob-shaped tools never list it
-        };
+    for (b, kind) in rd {
+        if b.contains('\u{fffd}') {
+            continue; // not valid UTF-8: the glob-shaped tools never list it
+        }
         if b.starts_with('.') {
             continue; // sh glob: dotfiles are not candidates
         }
-        // is_dir follows symlinks, as the oracle's `[ ! -d "$d" ]` does
-        if !e.path().is_dir() {
+        // #250: only a REAL directory is a candidate (typed by fstatat on the
+        // held fd): a theme dir that is a symlink is not followed out of the vault
+        if kind != "folder" {
             continue; // NOT A DIRECTORY -> silently not a candidate
         }
         let m = td.join(&b).join("manifest.json");
@@ -369,10 +403,10 @@ pub fn themes_scan(root: &Path) -> ThemesScan {
         // first-reason-wins, the oracle's order: manifest shape, then name,
         // then theme.css presence.
         let mut why: Option<(&str, String)> = None; // (file, reason)
-        if !m.is_file() {
+        if !plain_file(root, &m) {
             why = Some(("manifest.json", "no manifest.json".into()));
         } else {
-            match fs::read_to_string(&m)
+            match crate::vaultfs::rel_of(root, &m).and_then(|r| crate::vaultfs::read_string(root, &r, crate::vaultfs::CFG_MAX))
                 .ok()
                 .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                 .and_then(|v| v.as_object().cloned())
@@ -390,8 +424,14 @@ pub fn themes_scan(root: &Path) -> ThemesScan {
                 },
             }
         }
-        if why.is_none() && !c.is_file() {
-            why = Some(("theme.css", "no theme.css".into()));
+        if why.is_none() {
+            // #289 review: lstat, like the no-follow read load_theme does — a theme.css
+            // symlink is not offered in the picker as a theme that then cannot load
+            match fs::symlink_metadata(&c) {
+                Ok(m) if m.file_type().is_symlink() => why = Some(("theme.css", "theme.css is a symlink (not followed)".into())),
+                Ok(m) if m.is_file() => {}
+                _ => why = Some(("theme.css", "no theme.css".into())),
+            }
         }
         match why {
             None => scan.listed.push(b),
@@ -439,7 +479,7 @@ pub fn theme_path(root: &Path, name: &str) -> Result<PathBuf, String> {
 pub fn load_theme(root: &Path, name: &str) -> Result<(String, Option<String>), String> {
     let p = theme_path(root, name)?;
     let file = format!("theme {name}/theme.css");
-    let src = fs::read_to_string(&p).map_err(|e| format!("{file}: cannot read: {e}"))?;
+    let src = vread_css(root, &p).map_err(|e| format!("{file}: cannot read: {e}"))?;
     let s = sanitize_css(&src).map_err(|e| format!("{file}: {e}"))?;
     let quiet = crate::builtins::is_pinned(name, &src);
     let msg = (s.stripped > 0 && !quiet).then(|| mask_strip_message(&format!("theme {name}"), s.stripped));
@@ -1005,8 +1045,39 @@ pub struct WatchedFile {
 /// said one time, not ten times a second.
 pub type ReloadFp = Option<(std::time::SystemTime, u64)>;
 
+/// `p` (below the vault `root`) is a file. 09-F3: on Windows WITHOUT following a symbolic link at
+/// ANY component between `root` and `p` — a vault symlink to `\\host\share\x` (or
+/// `\\host@80\x`, WebDAV) would make the stat itself an SMB/HTTP NTLM logon; the content reads
+/// (vaultfs) refuse such a link anyway, so it is "no file". Linux/macOS: unchanged (`is_file`).
+#[cfg(windows)]
+fn plain_file(root: &Path, p: &Path) -> bool {
+    let Ok(rel) = p.strip_prefix(root) else { return false };
+    let mut at = root.to_path_buf();
+    let n = rel.components().count();
+    for (i, c) in rel.components().enumerate() {
+        let std::path::Component::Normal(c) = c else { return false };
+        at.push(c);
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => return false,
+            Ok(m) if i + 1 == n => return m.is_file(),
+            Ok(m) if m.is_dir() => {}
+            _ => return false,
+        }
+    }
+    false
+}
+#[cfg(not(windows))]
+fn plain_file(_root: &Path, p: &Path) -> bool {
+    p.is_file()
+}
+
 /// stat one watched file into its fingerprint
 pub fn reload_fp(p: &Path) -> ReloadFp {
+    // 09-F3: on Windows a watched file swapped for a symbolic link (to \\host\share) is not
+    // followed by the poll (that open would be an NTLM logon, every tick)
+    #[cfg(windows)]
+    let md = fs::symlink_metadata(p).ok().filter(|m| !m.file_type().is_symlink())?;
+    #[cfg(not(windows))]
     let md = fs::metadata(p).ok()?;
     Some((md.modified().ok()?, md.len()))
 }
@@ -1023,14 +1094,14 @@ pub fn watch_set(root: &Path, theme: &str, snippets: &[String]) -> Vec<WatchedFi
     let mut out = Vec::new();
     if !theme.is_empty() {
         if let Ok(p) = theme_path(root, theme) {
-            if p.is_file() {
+            if plain_file(root, &p) {
                 out.push(WatchedFile { kind: RELOAD_KIND_THEME, name: theme.to_string(), path: p });
             }
         }
     }
     for l in snippets {
         if let Ok(p) = snippet_path(root, l) {
-            if p.is_file() {
+            if plain_file(root, &p) {
                 out.push(WatchedFile { kind: RELOAD_KIND_SNIPPET, name: l.clone(), path: p });
             }
         }
@@ -1196,6 +1267,35 @@ mod tests {
         assert_eq!(v["interfaceFontFamily"], "", "REQ-13: reset keeps the key as \"\"");
         assert!(set_font(&root, "bogus", "x").is_err());
         assert_eq!(fonts(&root)[1], ("text", hostile.to_string()));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// issue #416 (docs/accent R6/R8/R10): accentColor rides fonts()/set_font as
+    /// kind "accent" — stock's "#rrggbb" written, reset keeps the key as "",
+    /// other keys kept, a hand-edited value read verbatim, a malformed WRITE refused
+    /// without touching the file.
+    #[test]
+    fn themefs_accent_color_round_trip() {
+        let root = tmp_vault("accent");
+        assert_eq!(fonts(&root)[3], ("accent", String::new()));
+        fs::write(root.join(APPEARANCE_FILE), r#"{"cssTheme": "Minimal"}"#).unwrap();
+        set_font(&root, "accent", "#e04a3a").unwrap();
+        let v: Value = serde_json::from_str(&bytes(&root)).unwrap();
+        assert_eq!(v["accentColor"], "#e04a3a");
+        assert_eq!(v["cssTheme"], "Minimal", "R6: other keys kept");
+        let b = bytes(&root);
+        for bad in ["#ABCDEF", "#abc", "e04a3a", "#e04a3g", "red", "#e04a3a0", "rgb(1,2,3)"] {
+            assert!(set_font(&root, "accent", bad).is_err(), "{bad:?} must be refused");
+        }
+        assert_eq!(bytes(&root), b, "a refused write leaves the bytes alone");
+        set_font(&root, "accent", "#e04a3a").unwrap();
+        assert_eq!(bytes(&root), b, "no-change write is byte-identical");
+        set_font(&root, "accent", "").unwrap();
+        let v: Value = serde_json::from_str(&bytes(&root)).unwrap();
+        assert_eq!(v["accentColor"], "", "R8: reset keeps the key as \"\"");
+        fs::write(root.join(APPEARANCE_FILE), r##"{"accentColor": "#ABC"}"##).unwrap();
+        assert_eq!(fonts(&root)[3], ("accent", "#ABC".to_string()), "R10: read verbatim");
+        assert!(accent_ok("") && accent_ok("#0f9a3c") && !accent_ok("#0F9A3C"));
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -1926,5 +2026,63 @@ mod tests {
                 t.name
             );
         }
+    }
+
+    /// #289 review (CodeAnt): a theme whose theme.css is a symlink is not listed (the
+    /// no-follow read in load_theme refuses it) — it is excluded, naming why
+    #[test]
+    #[cfg(unix)] // symlinks, FIFOs or mode bits
+    fn theme_with_a_symlinked_css_is_excluded_not_offered() {
+        let root = tmp_vault("thlink289");
+        mk_theme(&root, "Linked", Some(r#"{"name": "Linked", "version": "1.0.0"}"#), false);
+        let outside = root.join("outside.css");
+        fs::write(&outside, "body { color: red }").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(".obsidian/themes/Linked/theme.css")).unwrap();
+        mk_theme(&root, "Good", Some(r#"{"name": "Good", "version": "1.0.0"}"#), true);
+        let s = themes_scan(&root);
+        assert_eq!(s.listed, vec!["Good".to_string()], "{:?}", s.listed);
+        let x = s.excluded.iter().find(|e| e.dir == "Linked").expect("Linked is excluded");
+        assert_eq!((x.file.as_str(), x.reason.as_str()), ("theme.css", "theme.css is a symlink (not followed)"));
+        assert!(load_theme(&root, "Linked").is_err(), "and it indeed cannot load");
+        assert!(load_theme(&root, "Good").is_ok());
+    }
+
+    /// a directory junction (needs no privilege, unlike a symbolic link): `link` -> `target`
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target)
+            .stdout(std::process::Stdio::null()).status().unwrap().success();
+        assert!(ok, "mklink /J {} {}", link.display(), target.display());
+    }
+
+    /// 09-F3: a snippet / theme reached through a reparse point (here a junction; a symbolic link
+    /// to \\host\share is the attack) is not stat'ed through it: not watched, not a theme
+    #[cfg(windows)]
+    #[test]
+    fn themefs_windows_stats_follow_no_link() {
+        let root = tmp_vault("nolink");
+        let out = std::env::temp_dir().join(format!("opensidian-themefs-nolink-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(out.join("T")).unwrap();
+        fs::write(out.join("x.css"), "a{}").unwrap();
+        fs::write(out.join("T").join("manifest.json"), r#"{"name":"T"}"#).unwrap();
+        fs::write(out.join("T").join("theme.css"), "a{}").unwrap();
+        junction(&root.join(".obsidian").join("snippets"), &out);
+        assert!(watch_set(&root, "", &["x".to_string()]).is_empty(), "snippet behind a junction is watched");
+        fs::create_dir_all(root.join(".obsidian").join("themes")).unwrap();
+        junction(&root.join(".obsidian").join("themes").join("T"), &out.join("T"));
+        assert!(!plain_file(&root, &root.join(".obsidian").join("themes").join("T").join("manifest.json")));
+        assert!(watch_set(&root, "T", &[]).is_empty(), "theme behind a junction is watched");
+        // the same files, real: watched
+        let real = tmp_vault("nolink-real");
+        fs::create_dir_all(real.join(".obsidian").join("snippets")).unwrap();
+        fs::write(real.join(".obsidian").join("snippets").join("x.css"), "a{}").unwrap();
+        let w = watch_set(&real, "", &["x".to_string()]);
+        assert_eq!(w.len(), 1);
+        assert!(reload_fp(&w[0].path).is_some());
+        assert!(!plain_file(&real, &out.join("x.css")), "outside the vault is no file");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&real);
+        let _ = fs::remove_dir_all(&out);
     }
 }

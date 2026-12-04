@@ -5,7 +5,9 @@
    require() shim. Loaded by index.html BEFORE main.js and before any plugin.
 
    How a plugin's code gets in (the page CSP has no 'unsafe-eval', no blob:):
-     1. load(id) appends <script src="opensidian-plugin://localhost/<id>/main.js?n=K">;
+     1. load(id) appends <script src="…/<id>/main.js?n=K">. On Linux/macOS that is
+        opensidian-plugin://localhost/…; on WebView2 (Windows/Android) wry only
+        routes http(s)://opensidian-plugin.localhost/… (custom-scheme workaround).
         Rust (src-tauri/src/plugins.rs) serves it only when the vault is trusted,
         the id is enabled and the file is confined — wrapped as
           ;(function(){ __osPluginDefine("<id>", function(module,exports,require){ ...main.js... }) })();
@@ -42,7 +44,18 @@
   const T = window.__TAURI__;
   const invoke = T && T.core && T.core.invoke ? T.core.invoke.bind(T.core) : null;
   const listen = T && T.event && T.event.listen ? T.event.listen.bind(T.event) : null;   // item 5: vault-changed for the plugin vault model
-  const SCHEME = "opensidian-plugin://localhost/";
+  /* WebView2/Android: wry registers custom protocols as http(s)://<scheme>.localhost/
+     (WebView2Feedback#73). Linux/macOS keep <scheme>://localhost/. Detect the page
+     origin so one UI tree works on every host. Exposed for images (editor / canvas). */
+  function customSchemeUrl(scheme, path) {
+    const p = String(path).replace(/^\/+/, "");
+    try {
+      if (/^https?:$/i.test(location.protocol) && /\.localhost$/i.test(location.hostname || ""))
+        return location.protocol + "//" + scheme + ".localhost/" + p;
+    } catch (_) { /* ignore */ }
+    return scheme + "://localhost/" + p;
+  }
+  window.__osCustomSchemeUrl = customSchemeUrl;
   const NODE = window.__osNodeModules;   // captured at boot (index.html loads node-leaves.js first)
 
   const status = new Map();   // id -> {state: "loading"|"loaded"|"failed"|"unloaded", error?}
@@ -240,6 +253,14 @@
     if (pending.has(id)) return Promise.resolve(fail(id, new Error("already loading")));
     seal();   // item 7: no plugin script is ever requested while __TAURI__ / the full host are public
     status.set(id, { state: "loading" });
+    const w = syncWait();   // #296: the sync frame first (cspCheck), so a *Sync call at load is answered
+    if (w) {
+      pending.set(id, { resolve: () => {} });   // "already loading" for a second call meanwhile
+      return w.then(() => { pending.delete(id); return run(id); });
+    }
+    return run(id);
+  }
+  function run(id) {
     return new Promise(resolve => {
       const s = document.createElement("script");
       let done = false;
@@ -260,7 +281,7 @@
       // (e.g. require("@codemirror/..")) with "did not define" (plgprobe caught it)
       s.onerror = () => { if (!done) fin(fail(id, new Error("main.js refused or missing (restricted mode, not enabled, or not installed)"))); };
       s.onload = () => setTimeout(() => { if (!done) fin(fail(id, new Error("main.js did not define a plugin (syntax error?)"))); }, 0);
-      s.src = SCHEME + encodeURIComponent(id) + "/main.js?n=" + (++seq);
+      s.src = customSchemeUrl("opensidian-plugin", encodeURIComponent(id) + "/main.js?n=" + (++seq));
       document.head.appendChild(s);
     });
   }
@@ -303,10 +324,77 @@
       // node-desktop.js fs *Sync: a same-origin synchronous XHR ('self' is only in the trusted connect-src)
       || (/^connect-src/.test(d) && u.startsWith(location.origin + "/"))) cspReloadNow();
   });
+  /* #296: the sync frame (main.rs VFS_FRAME_PATH). While the vault is trusted but this page still has
+     the restricted CSP (evalWanted), an empty frame whose own header has connect-src 'self' is kept
+     in the page, and node-desktop.js's fs *Sync XHR is built from that frame's XMLHttpRequest (the
+     frame's CSP decides its connections). A plugin enabled right after the trust flip then reads the
+     vault at load the way stock does, instead of failing with EIO, reloading the page and running a
+     second time (obsidian-git asked for its programs twice). Eval and blob: workers still need the
+     trusted page: those keep the reload above. The frame goes as soon as the vault is not trusted
+     (vfs_sync refuses then anyway) or the page itself is trusted. */
+  const PageXHR = window.XMLHttpRequest;
+  const SYNC_FRAME = "/__os_vfs_frame", SYNC_FRAME_MAX_MS = 3000;
+  let syncFrame = null, syncReady = null, syncLoaded = false;
+  function syncFrameOn() {
+    if (syncFrame) return;
+    const f = document.createElement("iframe");
+    f.hidden = true;
+    f.tabIndex = -1;
+    f.setAttribute("aria-hidden", "true");
+    syncLoaded = false;
+    syncReady = new Promise(res => {
+      f.addEventListener("load", () => { if (syncFrame === f) syncLoaded = true; res(); }, { once: true });
+      f.addEventListener("error", () => res(), { once: true });
+      setTimeout(res, SYNC_FRAME_MAX_MS);   // never loaded: the plugin still loads, on the old path
+    });
+    f.src = location.origin + SYNC_FRAME;
+    (document.body || document.documentElement).appendChild(f);
+    syncFrame = f;
+  }
+  function syncFrameOff() {
+    if (!syncFrame) return;
+    const f = syncFrame;
+    syncFrame = null; syncReady = null; syncLoaded = false;
+    f.remove();
+  }
+  // node-desktop.js vioSync: the XHR for one synchronous fs request
+  function syncXHR() {
+    const w = evalWanted && syncLoaded && syncFrame && syncFrame.contentWindow;
+    return w && typeof w.XMLHttpRequest === "function" ? new w.XMLHttpRequest() : new PageXHR();
+  }
+  // evaluate(): a plugin's code runs only once the frame can answer (a readiness wait on the frame's
+  // load event; a frame that never loads leaves the old path: refused -> reload)
+  const syncWait = () => (evalWanted && syncFrame && !syncLoaded && syncReady ? syncReady : null);
+  /* t2r-dv (#296): a blob: worker on this page is the reload decided NOW, not after the fact.
+     dataview starts its indexer worker (blob:) inside load(). On the page that was open when the
+     vault became trusted (no blob: in worker-src) the refusal reached the securitypolicyviolation
+     listener only as a later task: the plugin had already reported loaded, the reload then took the
+     page away under whoever had seen "loaded" (a check right after it read state '' / a dead
+     page). While evalWanted, page Worker is a constructor that, for a blob: URL, starts the reload
+     synchronously and then builds the page's own Worker (refused as before: nothing is granted).
+     enable() asks cspReloading() after load() and keeps the plugin "loading" through the reload;
+     it loads once more on the trusted page (boot), as it did before, but is never reported loaded
+     on a page that is about to go. The CSP itself is unchanged: restricted vaults never get this
+     constructor (evalWanted needs the trust flag) and keep refusing blob: workers. */
+  const PageWorker = window.Worker;
+  function OsWorker(url, opts) {
+    if (!new.target) throw new TypeError("Failed to construct 'Worker': Please use the 'new' operator.");
+    if (evalWanted && /^blob:/i.test(String(url))) cspReloadNow();
+    return new PageWorker(url, opts);
+  }
+  if (typeof PageWorker === "function") OsWorker.prototype = PageWorker.prototype;
+  function workerSwap(on) {
+    if (typeof PageWorker !== "function") return;
+    const want = on ? OsWorker : PageWorker;
+    if (window.Worker === want) return;
+    try { Object.defineProperty(window, "Worker", { value: want, configurable: true, writable: true, enumerable: false }); } catch (_) {}
+  }
   function cspCheck(s) {
     if (!s || typeof s.pageEval !== "boolean") return s;
     const trusted = !!s.trusted;
     evalWanted = trusted && !s.pageEval;
+    if (evalWanted) syncFrameOn(); else syncFrameOff();
+    workerSwap(evalWanted);
     if (trusted === s.pageEval) { try { sessionStorage.removeItem("osCspReload"); } catch (_) {} return s; }
     if (!trusted) cspReloadNow();
     return s;
@@ -319,6 +407,7 @@
     tokenClassNodeProp,
     evaluate,
     fail,
+    cspReloading: () => cspReload,   // t2r-dv: enable() keeps a plugin "loading" while the page is reloading into the trusted CSP
     /* ONE call, by ui/plugins/api.js at boot (before any plugin can run): hands
        it the narrow backend calls the API needs. A second call (a plugin
        trying to get the handle) gets nothing. */
@@ -328,6 +417,8 @@
       fn({
         state: () => invoke("plugins_state").then(cspCheck),
         set: a => invoke("plugins_set", a).then(cspCheck),
+        // #251: the native "allow plugin code?" question for ids that are new / changed on disk (Rust measures + asks)
+        ack: ids => invoke("plugins_pin_ack", { ids }).then(cspCheck),
         io: (id, op, data) => invoke("plugin_io", data === undefined ? { id, op } : { id, op, data }),
         invoke,   // api.js's own vault calls (read/modify/...) — never handed to a plugin
         listen,   // api.js subscribes to vault-changed (Vault create/modify/delete/rename events)
@@ -335,6 +426,8 @@
       return true;
     },
     snapshot: () => [...status].map(([id, s]) => id + "=" + s.state).join(","),
+    // #296: node-desktop.js captures this at boot (before the seal) for its fs *Sync XHR (syncXHR above)
+    syncXHR,
     /* cp-unrestricted: node-desktop.js captures this at boot (before the seal) for
        the desktop builtins it backs with Rust (child_process, ...). Only desk_*
        commands pass; Rust gates each spawn on the vault's trust flip. */

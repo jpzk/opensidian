@@ -25,8 +25,9 @@ on:
   # base-branch analyses: code scanning diffs PR alerts against these, so
   # without them every PR into develop reports all existing findings as new.
   push:
-    branches: [main, develop, 'v*']
-  # NO pull_request trigger (operator 2026-11-15): only develop, main, v* branches + schedule + dispatch
+    branches: [main, develop, 'v*-release']
+  # NO pull_request trigger (operator 2026-11-15; 2026-12-04: no CI on non develop/main/release
+  # branches): only develop, main, v*-release branches + schedule + dispatch
   schedule:
     # nightly, off the hour to avoid the 00:00 load spike
     - cron: "37 2 * * *"
@@ -131,7 +132,7 @@ jobs:
 
       - name: Upload SARIF to code scanning
         if: always() && hashFiles('opengrep.sarif') != ''
-        uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
           sarif_file: opengrep.sarif
           category: opengrep

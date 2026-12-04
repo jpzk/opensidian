@@ -9,7 +9,10 @@
 #              drafts            every draft release that has *.cdx.json assets; when the token sees
 #                                no draft at all (GITHUB_TOKEN without push access does not list
 #                                drafts), falls back to the sbom-* artifacts of the latest successful
-#                                release.yml run (actions API, artifact zip checked against its digest)
+#                                release.yml run (actions API, artifact zip checked against its digest);
+#                                best effort (warning, not rc 1) when earlier specs already yielded SBOMs
+#                                (after a publish there legitimately is no draft); sbom-* artifacts
+#                                without a *.cdx.json are skipped with a warning
 #              release:<id|tag>  one release by numeric id or tag name (drafts included)
 #              artifacts         the release.yml artifact fallback explicitly
 #        A release without *.cdx.json assets is logged and skipped; a .cdx.json without its
@@ -31,11 +34,17 @@
 #        carry properties {package, version, severity, fix-available, fixed-versions} + the fixed
 #        version (or "no fixed version yet") in the message, level error/warning/note by severity,
 #        and whose locations point at <uri> (a repo-relative pseudo path for the release asset).
+#        Advisories without any severity whose OSV record is informational (RustSec unmaintained /
+#        unsound) get rule property informational=<kind> and severity "informational" (level note).
+#   check <enriched.sarif>               rc 1 unless: zero results, or >= 1 rule has security-severity,
+#                                        or every rule is informational (enrichment sanity gate)
 #   merge <category> <enriched.sarif>... stdout: one SARIF run (rules union, results concat)
 #   summary <label> <enriched.sarif>     stdout: one markdown list line with severity / fix counts
 #   snapshot <sha> <ref> <correlator> <scanned-iso> <manifest-name>=<sbom>...
-#        stdout: dependency submission snapshot; packages by purl, ONLY pkg:npm + pkg:cargo (the
-#        ecosystems Dependabot supports here), everything else counted on stderr as skipped.
+#        stdout: dependency submission snapshot; packages by purl, ONLY pkg:npm + pkg:cargo +
+#        VERSIONED pkg:maven (the ecosystems Dependabot supports here; a maven component with
+#        CycloneDX scope excluded = build/test only -> scope development), everything else
+#        counted on stderr as skipped.
 #   submit <snapshot.json>             POST /repos/{repo}/dependency-graph/snapshots; rc 1 unless 201
 #
 # env: GH_TOKEN, GITHUB_REPOSITORY (owner/repo), GITHUB_API_URL (default https://api.github.com),
@@ -71,10 +80,10 @@ cmd_platform() {
   local n=${1:?platform <file-name>} b arch plat
   b=$(basename "$n" .cdx.json)
   arch=${b##*-}
-  case "$arch" in x86_64|amd64) arch=x86_64 ;; aarch64|arm64) arch=aarch64 ;; universal) ;;
+  case "$arch" in x86_64|amd64) arch=x86_64 ;; aarch64|arm64) arch=aarch64 ;; universal|armv7|i686) ;;
     *) die "platform: cannot read the architecture from '$n'" ;; esac
   b=${b%-*}
-  case "${b##*-}" in macos|darwin) plat=macos ;; windows|win) plat=windows ;; linux) plat=linux ;; *) plat=linux ;; esac
+  case "${b##*-}" in macos|darwin) plat=macos ;; windows|win) plat=windows ;; android) plat=android ;; linux) plat=linux ;; *) plat=linux ;; esac
   printf '%s %s\n' "$plat" "$arch"
 }
 
@@ -101,8 +110,8 @@ fetch_release() { # fetch_release <outdir> <source>  (release JSON on stdin)
   done < <(jq -r '.assets[] | select(.name | endswith(".cdx.json")) | [.name, (.id|tostring)] | @tsv' <<<"$rel")
 }
 
-fetch_artifacts() { # fetch_artifacts <outdir>
-  local out=$1 run arts name aid dig zip dir f sha plat arch n=0
+fetch_artifacts() { # fetch_artifacts <outdir> [soft]  (soft: zero SBOMs is a warning, not rc 1)
+  local out=$1 soft=${2:-} run arts name aid dig zip dir f sha plat arch n=0 m
   run=$(gh_json "/repos/$(repo)/actions/workflows/release.yml/runs?status=success&per_page=1" | jq -r '.workflow_runs[0].id // empty')
   [ -n "$run" ] || die "fetch artifacts: no successful release.yml run"
   arts=$(gh_json "/repos/$(repo)/actions/runs/$run/artifacts?per_page=100")
@@ -114,15 +123,19 @@ fetch_artifacts() { # fetch_artifacts <outdir>
       -o "$zip" "$api/repos/$(repo)/actions/artifacts/$aid/zip"
     echo "${dig#sha256:}  $zip" | sha256sum -c - >&2 || die "fetch artifacts: $name zip does not match its digest $dig"
     unzip -q -o "$zip" -d "$dir"; rm -f "$zip"
+    m=$(find "$dir" -maxdepth 1 -name '*.cdx.json' | wc -l)
+    if [ "$m" -eq 0 ]; then log "::warning::fetch artifacts: $name (release.yml run $run) holds no *.cdx.json: skipped"; continue; fi
     for f in "$dir"/*.cdx.json; do
-      [ -e "$f" ] || die "fetch artifacts: $name holds no *.cdx.json"
       sha=$(cmd_verify "$f" "$f.sha256")
       read -r plat arch < <(cmd_platform "$f")
       printf '%s\t%s\t%s\t%s\t%s\t%s\n' "artifact" "run-$run" "$f" "$plat" "$arch" "$sha" >>"$out/manifest.tsv"
       n=$((n + 1)); log "fetch: artifact $name (release.yml run $run) $(basename "$f") -> sbom-$plat-$arch"
     done
   done < <(jq -r '.artifacts[] | select((.name | startswith("sbom-")) and (.name | startswith("sbom-logs-") | not) and (.expired | not)) | [.name, (.id|tostring), (.digest // "")] | @tsv' <<<"$arts")
-  [ "$n" -gt 0 ] || die "fetch artifacts: release.yml run $run has no unexpired sbom-* artifact"
+  if [ "$n" -eq 0 ]; then
+    [ -n "$soft" ] || die "fetch artifacts: release.yml run $run has no unexpired sbom-* artifact with a *.cdx.json"
+    log "::warning::fetch artifacts: release.yml run $run has no unexpired sbom-* artifact with a *.cdx.json: nothing added"
+  fi
 }
 
 cmd_fetch() {
@@ -138,8 +151,15 @@ cmd_fetch() {
         all=$(gh_json "/repos/$(repo)/releases?per_page=100")
         ndraft=$(jq '[.[] | select(.draft)] | length' <<<"$all")
         if [ "$ndraft" -eq 0 ]; then
-          log "fetch: this token lists NO draft release (no push access, or no draft): using the release.yml artifact fallback"
-          fetch_artifacts "$out"
+          # after a publish there legitimately is no draft: when an earlier spec (latest) already
+          # yielded SBOMs the fallback is best effort (warn), otherwise it must find SBOMs (rc 1)
+          if [ -s "$out/manifest.tsv" ]; then
+            log "fetch: this token lists NO draft release (no push access, or no draft); $(wc -l <"$out/manifest.tsv") SBOM(s) already fetched: release.yml artifact fallback is best effort"
+            fetch_artifacts "$out" soft
+          else
+            log "fetch: this token lists NO draft release (no push access, or no draft): using the release.yml artifact fallback"
+            fetch_artifacts "$out"
+          fi
         else
           while IFS= read -r sel; do fetch_release "$out" draft <<<"$sel"; done < <(jq -c '.[] | select(.draft)' <<<"$all")
         fi ;;
@@ -183,7 +203,7 @@ cmd_dbrev() {
 # purl types in an SBOM -> osv offline DB directory names
 sbom_ecos() { jq -r '[.components[]?.purl // empty | capture("^pkg:(?<t>[a-z]+)/(?<ns>[^/@]*)") |
   if .t == "npm" then "npm" elif .t == "cargo" then "crates.io" elif .t == "deb" and .ns == "ubuntu" then "Ubuntu"
-  elif .t == "deb" and .ns == "debian" then "Debian" else empty end] | unique[]' "$1"; }
+  elif .t == "deb" and .ns == "debian" then "Debian" elif .t == "maven" then "Maven" else empty end] | unique[]' "$1"; }
 
 cmd_enrich() {
   local s=${1:?enrich <osv.sarif> <osv.json> <uri> [label]} j=${2:?} uri=${3:?} label=${4:-}
@@ -211,20 +231,32 @@ cmd_enrich() {
          | ([$v.id] + ($v.aliases // []))[] as $id
          | { key: "\($p.package.name)@\($p.package.version)|\($id)", value: $fx } ]
        | group_by(.key) | map({key: .[0].key, value: (map(.value) | add | unique)}) | from_entries) as $fix
+    # id/alias -> informational kind (RustSec "unmaintained" / "unsound" / "notice": no CVSS by design)
+    | ([ $o.results[]?.packages[]? as $p | $p.vulnerabilities[]? as $v
+         | ([ $v.affected[]? | .database_specific.informational? // empty | strings ] | unique) as $k
+         | select(($k | length) > 0)
+         | ([$v.id] + ($v.aliases // []))[] as $id | { key: $id, value: ($k | join(",")) } ]
+       | from_entries) as $info
     | .runs[0] |= (
         .tool.driver.rules |= map(
           . as $r | ($sev[$r.id] // ([($r.deprecatedIds // [])[] | $sev[.] // empty] | max_by(.score))) as $s
+          | ($info[$r.id] // ([($r.deprecatedIds // [])[] | $info[.] // empty] | first)) as $k
           | .properties = ((.properties // {}) + {tags: (((.properties.tags // []) + ["security", "vulnerability"]) | unique)})
-          | if $s != null then .properties += {"security-severity": ($s.score | tostring), "severity-source": $s.src} else . end)
+          | if $s != null then .properties += {"security-severity": ($s.score | tostring), "severity-source": $s.src}
+            elif $k != null then .properties += {"severity-source": "none", informational: $k}
+            else . end)
       | (.tool.driver.rules | map({key: .id, value: (.properties["security-severity"] // null)}) | from_entries) as $rs
+      | (.tool.driver.rules | map({key: .id, value: (.properties.informational // null)}) | from_entries) as $ri
       | (.tool.driver.rules | map({key: .id, value: ([.id] + (.deprecatedIds // []))}) | from_entries) as $ids
       | .results |= map(
           (.message.text | capture("^Package '\''(?<pkg>.+)@(?<ver>[^@'\'']+)'\'' is vulnerable to") // {pkg: null, ver: null}) as $m
           | ($m.pkg == null) as $unparsed
           | ([ ($ids[.ruleId] // [.ruleId])[] as $id | $fix["\($m.pkg)@\($m.ver)|\($id)"] // [] ] | add // [] | unique) as $fx
-          | (($rs[.ruleId] // null) | if . == null then null else tonumber end | bucket) as $b
+          | (($rs[.ruleId] // null) | if . == null then null else tonumber end | bucket) as $b0
+          | (if $b0 == "unknown" and $ri[.ruleId] != null then "informational" else $b0 end) as $b
           | if $unparsed then error("enrich: unexpected osv-scanner message: \(.message.text)") else . end
-          | .level = ({"critical": "error", "high": "error", "medium": "warning", "low": "note", "unknown": "warning"}[$b])
+          | .level = ({"critical": "error", "high": "error", "medium": "warning", "low": "note", "informational": "note",
+                       "unknown": "warning"}[$b])
           | .message.text = (.message.text
               + (if ($fx | length) > 0 then " Fixed in \($fx | join(", "))." else " No fixed version yet." end)
               + (if $label != "" then " [\($label)]" else "" end))
@@ -252,7 +284,21 @@ cmd_summary() {
   jq -r --arg l "$label" '.runs[0].results as $r
     | ($r | map(.properties.severity)) as $s
     | def c($x): ($s | map(select(. == $x)) | length);
-    "- **\($l)**: \($r | length) findings | critical \(c("critical")), high \(c("high")), medium \(c("medium")), low \(c("low")), unknown \(c("unknown")) | fix available \($r | map(select(.properties["fix-available"])) | length), no fix yet \($r | map(select(.properties["fix-available"] | not)) | length)"' "$f"
+    "- **\($l)**: \($r | length) findings | critical \(c("critical")), high \(c("high")), medium \(c("medium")), low \(c("low")), informational \(c("informational")), unknown \(c("unknown")) | fix available \($r | map(select(.properties["fix-available"])) | length), no fix yet \($r | map(select(.properties["fix-available"] | not)) | length)"' "$f"
+}
+
+# enrichment sanity gate for one category SARIF (the workflow runs it before uploading):
+# zero results, or >= 1 rule with a security-severity, or EVERY rule informational (RustSec
+# unmaintained/unsound: no CVSS exists) -> ok; findings whose rules all lack severity data
+# otherwise mean the enrichment mapped nothing (osv-scanner output changed?) -> rc 1
+cmd_check() {
+  local f=${1:?check <enriched.sarif>}
+  jq -e '.runs | length == 1' "$f" >/dev/null || die "check: $f is not a one-run SARIF"
+  jq -e '.runs[0] | (.results | length) == 0
+           or ([.tool.driver.rules[] | select(.properties["security-severity"])] | length) > 0
+           or ([.tool.driver.rules[] | select(.properties.informational | not)] | length) == 0' "$f" >/dev/null \
+    || die "check: $f has $(jq '.runs[0].results | length' "$f") results but no rule with a security-severity and not all rules informational (enrichment broken?)"
+  log "check: $f ok ($(jq -r '.runs[0] | "\(.results | length) results, \([.tool.driver.rules[] | select(.properties["security-severity"])] | length) scored / \([.tool.driver.rules[] | select(.properties.informational)] | length) informational / \(.tool.driver.rules | length) rules"' "$f"))"
 }
 
 cmd_scan() {
@@ -266,6 +312,7 @@ cmd_scan() {
   : >"$out/summary.md"
   while IFS=$'\t' read -r src rel path plat arch sha; do
     i=$((i + 1)); cat="sbom-$plat-$arch"; uri="release-assets/$rel/$(basename "$path")"
+    [ "$src" != android ] || uri="android-sbom/$rel/$(basename "$path")"   # built from the android branch, not a release asset
     log "[$(date -u +%H:%M:%S)] scan $i: $rel $(basename "$path") ($cat)"
     "$here/osv-json.sh" "$out/raw/$i.json" "$osv" scan source --offline-vulnerabilities --download-offline-databases \
       --format json -L "$path" >&2 || die "scan: osv-scanner json failed on $path"
@@ -301,10 +348,11 @@ cmd_snapshot() {
     name=${arg%%=*}; f=${arg#*=}
     [ -s "$f" ] || die "snapshot: $f missing"
     jq -e '.bomFormat == "CycloneDX"' "$f" >/dev/null || die "snapshot: $f is not CycloneDX"
-    jq -r --arg n "$name" '[.components[]? | (.purl // "") | (capture("^pkg:(?<t>[a-z]+)/").t // "no-purl")
-        | select(. != "npm" and . != "cargo")] | group_by(.) | map("snapshot: \($n): skipped \(length) pkg:\(.[0]) component(s) (not an ecosystem Dependabot supports here)")[]' "$f" >&2
+    jq -r --arg n "$name" '[.components[]? | (.purl // "") | select(test("^pkg:(npm|cargo)/|^pkg:maven/[^/@]+/[^/@]+@.") | not)
+        | (if test("^pkg:maven/") then "maven-without-version" else (capture("^pkg:(?<t>[a-z]+)/").t // "no-purl") end)]
+        | group_by(.) | map("snapshot: \($n): skipped \(length) pkg:\(.[0]) component(s) (not an ecosystem Dependabot supports here, or no exact version)")[]' "$f" >&2
     m=$(jq --arg n "$name" '
-      ([.components[]? | select(.purl // "" | test("^pkg:(npm|cargo)/"))]) as $keep
+      ([.components[]? | select(.purl // "" | test("^pkg:(npm|cargo)/|^pkg:maven/[^/@]+/[^/@]+@."))]) as $keep
       | ($keep | map(.["bom-ref"] // .purl) ) as $refs
       | ($keep | map({key: (.["bom-ref"] // .purl), value: .purl}) | from_entries) as $p
       | ((.dependencies // []) | map({key: .ref, value: (.dependsOn // [])}) | from_entries) as $dep
@@ -312,9 +360,9 @@ cmd_snapshot() {
       | {($n): {name: $n, file: {source_location: $n},
           resolved: ($keep | map({key: .purl, value: {package_url: .purl,
               relationship: (if ((.["bom-ref"] // .purl) as $r | $direct | index($r)) then "direct" else "indirect" end),
-              scope: "runtime",
+              scope: (if (.purl | startswith("pkg:maven/")) and .scope == "excluded" then "development" else "runtime" end),
               dependencies: ([$dep[(.["bom-ref"] // .purl)][]? | $p[.] // empty] | unique)}}) | from_entries)}}' "$f")
-    [ "$(jq --arg n "$name" '.[$n].resolved | length' <<<"$m")" -gt 0 ] || log "snapshot: $name: no npm/cargo package"
+    [ "$(jq --arg n "$name" '.[$n].resolved | length' <<<"$m")" -gt 0 ] || log "snapshot: $name: no npm/cargo/maven package"
     log "snapshot: $name: kept $(jq --arg n "$name" '[.[$n].resolved[] | .package_url | capture("^pkg:(?<t>[a-z]+)/").t] | group_by(.) | map("\(length) pkg:\(.[0])") | join(", ")' -r <<<"$m")"
     i=$((i + 1)); printf '%s\n' "$m" >"$tmp/$i.json"
   done
@@ -341,6 +389,6 @@ cmd_submit() {
 
 sub=${1:-}; if [ $# -gt 0 ]; then shift; fi
 case "$sub" in
-  fetch|verify|platform|scan|dbrev|enrich|merge|summary|snapshot|submit) "cmd_$sub" "$@" ;;
-  *) log "usage: sbom-scan.sh fetch|verify|platform|scan|dbrev|enrich|merge|summary|snapshot|submit ..."; exit 2 ;;
+  fetch|verify|platform|scan|dbrev|enrich|check|merge|summary|snapshot|submit) "cmd_$sub" "$@" ;;
+  *) log "usage: sbom-scan.sh fetch|verify|platform|scan|dbrev|enrich|check|merge|summary|snapshot|submit ..."; exit 2 ;;
 esac

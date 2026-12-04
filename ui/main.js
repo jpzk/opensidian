@@ -7,6 +7,7 @@
 // macOS port: Mod is Cmd on macOS and Ctrl elsewhere (ui/plugins/api-core.js Keymap uses the same test);
 // MODNAME is how labels and hints spell it. A physical Ctrl on macOS is not Mod (it stays the editor's).
 const OS_MAC = /Mac/.test(navigator.platform);
+const OS_WIN = /Win/.test(navigator.platform);   // the vault picker uses the system folder dialog there (winFolderMode)
 const modKey = e => !!(e && (OS_MAC ? e.metaKey : e.ctrlKey));
 const MODNAME = OS_MAC ? "Cmd" : "Ctrl";
 if (OS_MAC) document.documentElement.classList.add("os-mac");   // style.css: native traffic lights, no own window buttons
@@ -27,7 +28,13 @@ const PLGVM = window.__osPluginHost && typeof __osPluginHost.vaultModel === "fun
 const PLGVS = window.__osPluginHost && typeof __osPluginHost.vaultSync === "function" ? __osPluginHost.vaultSync : null;
 // goal cv-journeys: the app's own note rename reaches the file model (api-vault host.noteMoved: the watcher never reports it)
 const PLGNM = window.__osPluginHost && typeof __osPluginHost.noteMoved === "function" ? __osPluginHost.noteMoved : null;
+// CodeAnt #262/#283: the core media_rename (restricted-vault canvas Rename) reaches the file model (api-vault host.mediaMoved)
+const PLGMM = window.__osPluginHost && typeof __osPluginHost.mediaMoved === "function" ? __osPluginHost.mediaMoved : null;
 const inv = (c, a) => { const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
+// #281: one boot stage is done -> the backend's fail-open reveal timer restarts its stall window
+// (reveal.rs): a slow boot that keeps moving keeps its ONE reveal, a stopped one is still shown.
+// Unawaited; a no-op once the window is shown.
+const bootStep = () => { TAURI.core.invoke("boot_progress").catch(() => {}); };
 /* perf-spans shim over otel: mark(name, t0, extra) = a span that started at
    t0 and ends now; push(name, ms, extra) = an already-measured span (graph
    frames); both no-ops once the backend said telemetry is off. */
@@ -368,7 +375,7 @@ let rbN = 0;
    two calls in flight (fast note switches) both appended, so the pane showed two "Unlinked mentions"
    headers or the previous note's rows. A call that is no longer the latest drops its result after
    every await (stock 1.13.7 always shows one set, for the active note). */
-let blGen = 0, outGen = 0;
+let blGen = 0, outGen = 0, tagGen = 0, tocGen = 0;   // #315: + Tags / Outline (fetch-then-swap)
 async function setRTab(t, persist = true) {
   if (!RPANES[t]) t = "bl";
   rTab = t;
@@ -393,6 +400,30 @@ function rEmpty(box, msg) {
   d.className = "rempty"; d.textContent = msg; box.appendChild(d);
 }
 const CHEV = '<svg viewBox="0 0 10 10" fill="currentColor"><path d="M3 1l4 4-4 4z"/></svg>';
+/* issue #315: a right pane never paints EMPTY between two refreshes. Every pane used to
+   clear its box, AWAIT the backend, then rebuild — so each save-triggered refresh
+   (rSchedule, 200 ms after typing) handed the compositor the empty box for a frame:
+   blank / transient sidebar frames while typing with Outgoing links / Tags / Outline open
+   (stock 1.13.7 shows none). Now a pane fetches FIRST, builds its new rows off-DOM (b / h
+   are DocumentFragments) and swaps them in with one replaceChildren — the old rows stay
+   painted until then. key = everything the pane is built from (note + backend data); a
+   refresh whose key matches what is painted (a keystroke in plain text leaves the links,
+   tags and headings as they were) does not touch the DOM at all. Returns true = swapped. */
+function rpSwap(box, head, key, build) {
+  if (key != null && box._rpKey === key && box.firstChild) return false;
+  const b = document.createDocumentFragment(), h = head ? document.createDocumentFragment() : null;
+  build(b, h);
+  box.replaceChildren(b);
+  if (head) head.replaceChildren(h);
+  box._rpKey = key;
+  return true;
+}
+// #315: a fetch that FAILED must not leave the previous note's rows painted (stale after a
+// note switch) — the pane ends empty, as before the fix, and the next refresh rebuilds it
+function rpDrop(box, head) {
+  box.replaceChildren(); if (head) head.replaceChildren();
+  box._rpKey = null;
+}
 async function rPanesRefresh() {
   if (!rightOpen) return;
   const n = rNote() || (rTab === "bl" ? cvTabPath(rTrack()) : null);   // cvf-links CVR-A-097: a canvas tab's backlinks
@@ -411,109 +442,115 @@ async function rPanesRefresh() {
 async function rBacklinks(n) {
   rbN++; const gen = ++blGen;            // [rpn:] — counted at ENTRY: the bug is calling it at all
   const box = $("bllist"), head = $("blhead");
-  box.textContent = ""; head.textContent = "";
   // cv-vault CV-141: + the canvases whose file cards point at this note (fetched alongside, one await)
   // cvf-links CVR-A-097: a CANVAS (n = its .canvas path) is backlinked by the notes linking / embedding it
+  // #315: fetch FIRST (the painted rows stay until the swap); the unlinked mentions are fetched
+  // alongside (they used to be fetched after the linked rows were painted into the cleared box)
   const isCv = !!n && /\.canvas$/i.test(n);
-  const [bl, cvb] = !n ? [[], []] : isCv ? [await cvCanvasBacklinks(n), []] : await Promise.all([inv("backlinks_ctx", { name: n }), cvBacklinks(n)]);
+  let bl, cvb, ul;
+  try {
+    [bl, cvb, ul] = !n ? [[], [], []] : isCv ? [await cvCanvasBacklinks(n), [], []]
+      : await Promise.all([inv("backlinks_ctx", { name: n }), cvBacklinks(n), inv("unlinked_mentions", { name: n }).catch(() => [])]);
+  } catch (e) { if (gen === blGen) rpDrop(box, head); throw e; }
   if (gen !== blGen) return;              // issue #176: a newer render owns the pane
-  head.textContent = "Linked mentions"; rpInfo = "bl:" + (bl.length + cvb.length);
-  const c = document.createElement("span");
-  c.className = "scount"; c.textContent = bl.length + cvb.length; head.appendChild(c);
-  cvBacklinkRows(box, cvb);
-  if (!bl.length && !cvb.length) rEmpty(box, "No backlinks found.");
-  for (const b of bl) {
-    const row = document.createElement("div");
-    row.className = "blnote open"; row.dataset.ol = "bt:" + b.note;
-    row.innerHTML = '<span class="tc">' + CHEV + '</span><span class="bln"></span><span class="scount"></span>';
-    row.querySelector(".bln").textContent = b.note;
-    row.querySelector(".scount").textContent = b.lines.length;
-    const kids = document.createElement("div");
-    for (const [ln, text] of b.lines) {
-      const d = document.createElement("div");
-      d.className = "blline"; d.dataset.ol = "bl:" + b.note;
-      d.title = "line " + (ln + 1);
-      text.split(/(\[\[[^\]]*\]\])/).forEach((part, i) => {
-        const el = i % 2 ? document.createElement("mark") : document.createTextNode(part);
-        if (i % 2) el.textContent = part;
-        d.appendChild(el);
-      });
-      sideRow(d, b.note);
-      kids.appendChild(d);
+  rpInfo = "bl:" + bl.length + "|ul:" + ul.length;   // (a canvas: ul = [] -> "|ul:0", as before)
+  rpSwap(box, head, JSON.stringify(["bl", n, bl, cvb, ul, ulOpen]), (box, head) => {
+    head.appendChild(document.createTextNode("Linked mentions"));
+    const c = document.createElement("span");
+    c.className = "scount"; c.textContent = bl.length + cvb.length; head.appendChild(c);
+    cvBacklinkRows(box, cvb);
+    if (!bl.length && !cvb.length) rEmpty(box, "No backlinks found.");
+    for (const b of bl) {
+      const row = document.createElement("div");
+      row.className = "blnote open"; row.dataset.ol = "bt:" + b.note;
+      row.innerHTML = '<span class="tc">' + CHEV + '</span><span class="bln"></span><span class="scount"></span>';
+      row.querySelector(".bln").textContent = b.note;
+      row.querySelector(".scount").textContent = b.lines.length;
+      const kids = document.createElement("div");
+      for (const [ln, text] of b.lines) {
+        const d = document.createElement("div");
+        d.className = "blline"; d.dataset.ol = "bl:" + b.note;
+        d.title = "line " + (ln + 1);
+        text.split(/(\[\[[^\]]*\]\])/).forEach((part, i) => {
+          const el = i % 2 ? document.createElement("mark") : document.createTextNode(part);
+          if (i % 2) el.className = "search-result-file-matched-text";   // #323: stock match class, so theme rules for it reach the mark
+          if (i % 2) el.textContent = part;
+          d.appendChild(el);
+        });
+        sideRow(d, b.note);
+        kids.appendChild(d);
+      }
+      row.querySelector(".tc").onclick = e => {
+        e.stopPropagation();
+        row.classList.toggle("open"); kids.hidden = !row.classList.contains("open");
+      };
+      sideRow(row, b.note);
+      box.appendChild(row); box.appendChild(kids);
     }
-    row.querySelector(".tc").onclick = e => {
-      e.stopPropagation();
-      row.classList.toggle("open"); kids.hidden = !row.classList.contains("open");
-    };
-    sideRow(row, b.note);
-    box.appendChild(row); box.appendChild(kids);
-  }
-  const UL_SHOW = 200;
-  if (isCv) { rpInfo = "bl:" + bl.length + "|ul:0"; return; }   // a canvas: linked mentions only
-  // R10.5 Unlinked mentions: plain-text hits of this note's name in other
-  // notes (collapsed like Obsidian); each row = the line with the hit marked +
-  // a Link button that wraps it in [[ ]] on disk (the hit then migrates up
-  // to Linked mentions on the pane's next refresh)
-  const ul = n ? await inv("unlinked_mentions", { name: n }).catch(() => []) : [];
-  if (gen !== blGen) return;              // issue #176
-  rpInfo = "bl:" + bl.length + "|ul:" + ul.length;
-  if (!n) return;
-  const uh = document.createElement("div");
-  uh.className = "rhead ulhead" + (ulOpen ? " open" : ""); uh.dataset.ol = "uh:" + (ulOpen ? "open" : "shut");
-  uh.innerHTML = '<span class="tc">' + CHEV + '</span>Unlinked mentions<span class="scount"></span>';
-  uh.querySelector(".scount").textContent = ul.length;
-  const ub = document.createElement("div");
-  ub.hidden = !ulOpen;
-  uh.onclick = () => { ulOpen = !ulOpen; uh.classList.toggle("open", ulOpen); uh.dataset.ol = "uh:" + (ulOpen ? "open" : "shut"); ub.hidden = !ulOpen; updateTitle(); };
-  box.appendChild(uh); box.appendChild(ub);
-  if (!ul.length) return rEmpty(ub, "No unlinked mentions found.");
-  // audit #12: a note named in 75k places used to build 75k rows here (~2 s, even
-  // collapsed). The count above stays exact; the list shows the first UL_SHOW.
-  for (const m of ul.slice(0, UL_SHOW)) {
-    const row = document.createElement("div");
-    row.className = "blnote ulnote"; row.dataset.ol = "ut:" + m.note;
-    row.innerHTML = '<span class="bln"></span><button class="ullink">Link</button>';
-    row.querySelector(".bln").textContent = m.note;
-    row.title = "line " + (m.line + 1);
-    const d = document.createElement("div");
-    d.className = "blline"; d.dataset.ol = "ul:" + m.note;
-    // issue #178: mark THIS row's occurrence (m.mcol/m.mlen, UTF-16 inside m.text), like stock 1.13.7 —
-    // an indexOf of the name always marked the first one on the line (a [[link]] or another hit)
-    const t = m.text, i = m.mcol == null ? -1 : m.mcol, w = m.mlen || 0;
-    if (i >= 0 && i < t.length && w > 0) {
-      d.appendChild(document.createTextNode(t.slice(0, i)));
-      const mk = document.createElement("mark"); mk.textContent = t.slice(i, i + w); d.appendChild(mk);
-      d.appendChild(document.createTextNode(t.slice(i + w)));
-    } else d.textContent = t;
-    sideRow(d, m.note);
-    sideRow(row, m.note);
-    row.querySelector(".ullink").onclick = async e => {
-      e.stopPropagation();
-      /* F1 (lostwrite-ui): Link REWRITES A NOTE ON DISK, so it is a write seam and
-         obeys the same rule as saveBuf — a write that did not land is VISIBLE and
-         nothing repaints as if it had. The catch here used to log the Err to the
-         devtools console — which nobody is looking at — and then the three lines
-         below ran anyway: rowSrc dropped (so an open copy
-         of the note re-reads and shows the OLD text as if refreshed), the backlinks
-         pane repainted the mention as LINKED, and the title republished. On a
-         refused write (EROFS/ENOSPC/EACCES) that painted the link the user asked
-         for and never got. saveFailed() is the existing F1 surface (#saveerr banner
-         + [saveerr:<note>] census token) — reused, not re-invented. */
-      try {
-        await inv("link_mention", { note: m.note, target: n, line: m.line, col: m.col, len: m.len });
-      } catch (err) { saveFailed(m.note, err); return; }   // no optimistic repaint on the failure path
-      saveCleared();                                       // this write DID land: retire an older banner
-      for (const gg of groups()) if (gg.view) gg.view.rowSrc = null;  // the linked note may be open elsewhere
-      await rBacklinks(n); updateTitle();
-    };
-    ub.appendChild(row); ub.appendChild(d);
-  }
-  if (ul.length > UL_SHOW) {
-    const more = document.createElement("div");
-    more.className = "rempty ulmore";
-    more.textContent = "\u2026 and " + (ul.length - UL_SHOW) + " more";
-    ub.appendChild(more);
-  }
+    const UL_SHOW = 200;
+    if (isCv) return;                     // a canvas: linked mentions only
+    // R10.5 Unlinked mentions: plain-text hits of this note's name in other
+    // notes (collapsed like Obsidian); each row = the line with the hit marked +
+    // a Link button that wraps it in [[ ]] on disk (the hit then migrates up
+    // to Linked mentions on the pane's next refresh)
+    if (!n) return;
+    const uh = document.createElement("div");
+    uh.className = "rhead ulhead" + (ulOpen ? " open" : ""); uh.dataset.ol = "uh:" + (ulOpen ? "open" : "shut");
+    uh.innerHTML = '<span class="tc">' + CHEV + '</span>Unlinked mentions<span class="scount"></span>';
+    uh.querySelector(".scount").textContent = ul.length;
+    const ub = document.createElement("div");
+    ub.hidden = !ulOpen;
+    uh.onclick = () => { ulOpen = !ulOpen; uh.classList.toggle("open", ulOpen); uh.dataset.ol = "uh:" + (ulOpen ? "open" : "shut"); ub.hidden = !ulOpen; updateTitle(); };
+    box.appendChild(uh); box.appendChild(ub);
+    if (!ul.length) return rEmpty(ub, "No unlinked mentions found.");
+    // audit #12: a note named in 75k places used to build 75k rows here (~2 s, even
+    // collapsed). The count above stays exact; the list shows the first UL_SHOW.
+    for (const m of ul.slice(0, UL_SHOW)) {
+      const row = document.createElement("div");
+      row.className = "blnote ulnote"; row.dataset.ol = "ut:" + m.note;
+      row.innerHTML = '<span class="bln"></span><button class="ullink">Link</button>';
+      row.querySelector(".bln").textContent = m.note;
+      row.title = "line " + (m.line + 1);
+      const d = document.createElement("div");
+      d.className = "blline"; d.dataset.ol = "ul:" + m.note;
+      // issue #178: mark THIS row's occurrence (m.mcol/m.mlen, UTF-16 inside m.text), like stock 1.13.7 —
+      // an indexOf of the name always marked the first one on the line (a [[link]] or another hit)
+      const t = m.text, i = m.mcol == null ? -1 : m.mcol, w = m.mlen || 0;
+      if (i >= 0 && i < t.length && w > 0) {
+        d.appendChild(document.createTextNode(t.slice(0, i)));
+        const mk = document.createElement("mark"); mk.className = "search-result-file-matched-text"; mk.textContent = t.slice(i, i + w); d.appendChild(mk);   // #323
+        d.appendChild(document.createTextNode(t.slice(i + w)));
+      } else d.textContent = t;
+      sideRow(d, m.note);
+      sideRow(row, m.note);
+      row.querySelector(".ullink").onclick = async e => {
+        e.stopPropagation();
+        /* F1 (lostwrite-ui): Link REWRITES A NOTE ON DISK, so it is a write seam and
+           obeys the same rule as saveBuf — a write that did not land is VISIBLE and
+           nothing repaints as if it had. The catch here used to log the Err to the
+           devtools console — which nobody is looking at — and then the three lines
+           below ran anyway: rowSrc dropped (so an open copy
+           of the note re-reads and shows the OLD text as if refreshed), the backlinks
+           pane repainted the mention as LINKED, and the title republished. On a
+           refused write (EROFS/ENOSPC/EACCES) that painted the link the user asked
+           for and never got. saveFailed() is the existing F1 surface (#saveerr banner
+           + [saveerr:<note>] census token) — reused, not re-invented. */
+        try {
+          await inv("link_mention", { note: m.note, target: n, line: m.line, col: m.col, len: m.len });
+        } catch (err) { saveFailed(m.note, err); return; }   // no optimistic repaint on the failure path
+        saveCleared();                                       // this write DID land: retire an older banner
+        for (const gg of groups()) if (gg.view) gg.view.rowSrc = null;  // the linked note may be open elsewhere
+        await rBacklinks(n); updateTitle();
+      };
+      ub.appendChild(row); ub.appendChild(d);
+    }
+    if (ul.length > UL_SHOW) {
+      const more = document.createElement("div");
+      more.className = "rempty ulmore";
+      more.textContent = "\u2026 and " + (ul.length - UL_SHOW) + " more";
+      ub.appendChild(more);
+    }
+  });
 }
 /* outlinks census (docs/outlinks/recon.md). [olf:<note>|ae:<where>] = the note leaf the
    right-sidebar panes describe (rLeaf) and where DOM focus is (aeWhere, same codes as
@@ -590,33 +627,41 @@ function sideRow(el, name, create) {
 // Outgoing links: resolved rows navigate, unresolved rows are greyed
 async function rOutgoing(n) {
   const box = $("outlist"), head = $("outhead"), gen = ++outGen;
-  box.textContent = ""; head.textContent = "";
-  const out = n ? await inv("outgoing", { name: n }) : [];
+  let out;                                // #315: fetch first, the painted rows stay until the swap
+  try { out = n ? await inv("outgoing", { name: n }) : []; }
+  catch (e) { if (gen === outGen) rpDrop(box, head); throw e; }
   if (gen !== outGen) return;             // issue #176: a newer render owns the pane
-  head.textContent = "Links"; rpInfo = "out:" + out.filter(o => o.target).length + "/" + out.filter(o => !o.target).length;
-  const c = document.createElement("span");
-  c.className = "scount"; c.textContent = out.length; head.appendChild(c);
-  if (!out.length) return rEmpty(box, "No outgoing links.");
-  for (const o of out) {
-    const d = document.createElement("div");
-    d.className = "outrow" + (o.target ? "" : " unresolved"); d.dataset.ol = (o.target ? "o:" + o.target : "u:" + o.text);
-    d.textContent = o.text;
-    sideRow(d, o.target || o.text, !o.target);
-    box.appendChild(d);
-  }
+  rpInfo = "out:" + out.filter(o => o.target).length + "/" + out.filter(o => !o.target).length;
+  rpSwap(box, head, JSON.stringify(["out", n, out]), (box, head) => {
+    head.appendChild(document.createTextNode("Links"));
+    const c = document.createElement("span");
+    c.className = "scount"; c.textContent = out.length; head.appendChild(c);
+    if (!out.length) return rEmpty(box, "No outgoing links.");
+    for (const o of out) {
+      const d = document.createElement("div");
+      d.className = "outrow" + (o.target ? "" : " unresolved"); d.dataset.ol = (o.target ? "o:" + o.target : "u:" + o.text);
+      d.textContent = o.text;
+      sideRow(d, o.target || o.text, !o.target);
+      box.appendChild(d);
+    }
+  });
 }
 // Tags: every vault tag sorted by count desc then name; nested a/b tags fold
 // into a collapsible tree (parent row count = own + kids); click a row ->
 // search pane prefilled "tag:<name>"
 async function rTags() {
-  const box = $("taglist"), head = $("tagshead");
-  box.textContent = ""; head.textContent = "";
-  const counts = await inv("tag_counts").catch(() => ({}));
+  const box = $("taglist"), head = $("tagshead"), gen = ++tagGen;
+  const counts = await inv("tag_counts").catch(() => ({}));   // #315: fetch first, the painted rows stay
+  if (gen !== tagGen) return;             // #315: a newer render owns the pane (two in flight both appended)
   const names = Object.keys(counts);
-  head.textContent = "Tags"; rpInfo = "tags:" + names.length;
-  const c = document.createElement("span");
-  c.className = "scount"; c.textContent = names.length; head.appendChild(c);
-  if (!names.length) return rEmpty(box, "No tags.");
+  rpInfo = "tags:" + names.length;
+  const paint = fill => rpSwap(box, head, JSON.stringify(["tags", counts]), (box, head) => {
+    head.appendChild(document.createTextNode("Tags"));
+    const c = document.createElement("span");
+    c.className = "scount"; c.textContent = names.length; head.appendChild(c);
+    if (!names.length) return rEmpty(box, "No tags.");
+    fill(box);
+  });
   const root = { own: 0, kids: new Map() };
   for (const n of names) {
     let cur = root, path = "";
@@ -652,7 +697,7 @@ async function rTags() {
       row.onclick = () => tagSearch(k.name);
     }
   };
-  build(box, root, 0);
+  paint(b => build(b, root, 0));
 }
 /* #119 the Properties view (stock core plugin "Properties view"): every vault property
    with the number of notes holding it, sorted by name or frequency (ui/props.js
@@ -716,11 +761,13 @@ function tagSearch(tag) {                  // pane row / inline pill -> search "
 // group's view to that heading; the heading at the viewport top is .active
 let tocHeads = [], ulOpen = false;
 async function rOutline(n) {
-  const box = $("toclist");
-  box.textContent = "";
-  tocHeads = n ? await inv("outline", { name: n }) : [];
+  const box = $("toclist"), gen = ++tocGen;
+  let heads;                               // #315: fetch first, the painted rows stay until the swap
+  try { heads = n ? await inv("outline", { name: n }) : []; }
+  catch (e) { if (gen === tocGen) rpDrop(box, null); throw e; }
+  if (gen !== tocGen) return;              // #315: a newer render owns the pane
+  tocHeads = heads;
   rpInfo = "toc:" + tocHeads.length;
-  if (!tocHeads.length) return rEmpty(box, "No headings.");
   // build tree: a heading's children = following headings with a deeper level
   const build = (parent, i, minLv) => {
     while (i < tocHeads.length && tocHeads[i].level > minLv) {
@@ -745,8 +792,11 @@ async function rOutline(n) {
     }
     return i;
   };
-  build(box, 0, 0);
-  tocSync();
+  rpSwap(box, null, JSON.stringify(["toc", n, heads]), b => {
+    if (!tocHeads.length) return rEmpty(b, "No headings.");
+    build(b, 0, 0);
+  });
+  tocSync();                               // (returns at once without headings, as before)
 }
 /* tocjump: the outline belongs to rLeaf (the note leaf rNote() rendered it for),
    NOT to the focused group — with the linked local graph focused, fg() is the
@@ -1199,7 +1249,7 @@ async function runSearch() {
     const at = h.snippet.toLowerCase().indexOf(ql);  // highlight first hit
     if (at >= 0) {
       row.append(h.snippet.slice(0, at));
-      const m = document.createElement("mark");
+      const m = document.createElement("mark"); m.className = "search-result-file-matched-text";   // #323: stock match class
       m.textContent = h.snippet.slice(at, at + q.length);
       row.appendChild(m);
       row.append(h.snippet.slice(at + q.length));
@@ -1231,7 +1281,7 @@ async function runSearch() {
       const w = q.toLowerCase().split(/\s+/)[0], at = h.snippet.toLowerCase().indexOf(w);
       if (at >= 0) {
         row.append(h.snippet.slice(0, at));
-        const m = document.createElement("mark");
+        const m = document.createElement("mark"); m.className = "search-result-file-matched-text";   // #323: stock match class
         m.textContent = h.snippet.slice(at, at + w.length);
         row.appendChild(m);
         row.append(h.snippet.slice(at + w.length));
@@ -2480,15 +2530,62 @@ $("bmebox").addEventListener("keydown", e => {
   setTimeout(updateTitle, 0);                       // a <select> changed by arrow keys publishes its new value
 });
 $("bmebox").addEventListener("mousedown", e => { if (e.target === $("bmebox")) e.preventDefault(); });   // click-off is not Save
-function noteMenu(e, nm) {                 // right-click a tree note row
+/* goal fh098 FR-ENTRY-04: right-click on a row of a multi-row explorer selection (shift-click range, treeRange) opens the
+   SELECTION's menu, as stock: "New folder with selection (N items)" / "Move N items to..." / "Bookmark..." / "Delete",
+   and no per-file row (no "Open version history": history is per file). Rows this build cannot back for a set of
+   files stay visible but disabled with the reason (the tab menu's pattern); Bookmark adds every selected file that is
+   not bookmarked yet. [mt:multi:<N>] names the menu. Returns false when the clicked row is not in a multi selection. */
+function treeMultiMenu(e, path) {
+  if (!(treeSel.length > 1 && treeSel.includes(path))) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  const sel = treeSel.slice(), n = sel.length;
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  const { item, sep } = bmMenuItems(m);
+  item("New folder with selection (" + n + " items)", null, "Not available for a selection yet: move the files one by one");
+  sep();
+  item("Move " + n + " items to...", null, "Not available for a selection yet: use each file's Move");
+  item("Bookmark...", async () => {
+    for (const p of sel) {
+      const nm = /\.md$/i.test(p) ? wsPathIn(p) : null;
+      if (nm != null && notesCache.includes(nm)) { if (!bmCache.includes(nm)) await toggleBm(nm); }
+      else if (!bmHasPath(p)) await toggleBmPath(p);
+    }
+  });
+  sep();
+  item("Delete", null, "One file at a time: use the file's own Delete");
+  m.dataset.mt = "multi:" + n;
+  placeMenu(m, e.clientX, e.clientY);
+  return true;
+}
+/* goal fh098 FR-ENTRY-05: the explorer menu of a non-note, non-canvas file (image, PDF, audio, ...). Stock lists
+   "Open version history" there too (the modal then offers no snapshot: only Markdown is snapshotted). */
+function otherFileMenu(e, p) {
+  if (treeMultiMenu(e, p)) return;
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
   const m = document.createElement("div");
   m.className = "ctxmenu";
-  const mkItem = (label, fn) => {
+  const { item, sep } = bmMenuItems(m);
+  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));
+  if (frOn()) { sep(); item(I18N.m("Open version history"), () => FR.open(p)); }
+  m.dataset.mt = "file:" + p.replace(/[|\]]/g, "");
+  placeMenu(m, e.clientX, e.clientY);
+}
+function noteMenu(e, nm) {                 // right-click a tree note row
+  if (treeMultiMenu(e, wsPathOut(nm))) return;   // FR-ENTRY-04: a multi selection has its own menu
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  const mkItem = (label, fn, warn) => {     // warn: stock's destructive row (.is-warning = --text-error ink, #345)
     const d = document.createElement("div");
     d.textContent = label;
+    if (warn) d.className = "is-warning";
     d.onmousedown = ev => ev.stopPropagation();
     d.onclick = () => { closeMenu(); fn(); };
     m.appendChild(d);
@@ -2500,6 +2597,10 @@ function noteMenu(e, nm) {                 // right-click a tree note row
     item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into");   // REQ-16 EXCEPTION
     sep(); }
   mkItem(bmCache.includes(nm) ? "Remove bookmark" : "Bookmark", () => toggleBm(nm));
+  /* goal fh098 / stock A16: the file menu's "Open version history" opens the File recovery modal for this note (stock
+     routes it through the Sync modal's "Open local history"; this build has no Sync, RESULT.md DEVIATIONS). Absent while
+     File recovery is off: there is nothing to open (stock A17 shows no row without its history provider). */
+  if (frOn()) mkItem(I18N.m("Open version history"), () => FR.open(nm + ".md"));
   /* CVR-A-087 / issue #101: the row names the note, so its menu renames it — IN THE ROW, as stock
      (exRenStart): no tab is opened or navigated, no modal. The disk move and the link prompt stay
      renameThenAsk's. Only a row that is not painted (never, from its own menu) falls back to F2's prompt. */
@@ -2513,7 +2614,7 @@ function noteMenu(e, nm) {                 // right-click a tree note row
      user is when they decide a note is finished — and it opens a question, not
      a deletion. askDelete does no I/O of its own beyond counting the inbound
      links the confirmation has to state. */
-  mkItem("Delete", () => askDelete(nm));
+  mkItem("Delete", () => askDelete(nm), true);   // #345: .is-warning, like stock's file-menu Delete
   /* [mt:note:<name>] — WHICH ROW the browser's hit test actually handed us. The
      explorer row is found by OCR in the harness, and R20.8's lesson applies
      harder here than it did for tabs: an OCR row miss followed by "Delete" would
@@ -2834,7 +2935,7 @@ function mkView(g) {
   ed.className = "editor"; ed.spellcheck = false; ed.style.display = "none";
   ed.placeholder = "# write markdown, link with [[Note]]";
   const lp = document.createElement("div"); lp.className = "lp";
-  const pv = document.createElement("div"); pv.className = "preview";
+  const pv = document.createElement("div"); pv.className = "preview markdown-rendered";   // stock reading-view root class: a theme's .markdown-rendered rules reach it (AnuPpuccin: .internal-link decoration none)
   lp.classList.toggle("is-readable-line-width", rlwOn); pv.classList.toggle("is-readable-line-width", rlwOn);   // minimalmargin
   v.editor = ed; v.lp = lp; v.preview = pv;
   v.lines = [""];                                 // the seed doc (CM6 state.doc is the model)
@@ -3859,6 +3960,10 @@ function sbarTok() {
 }
 let ovfT = 0;
 addEventListener("resize", () => {                 // the census must follow the window, not only UI state
+  // #281: a vault window boots HIDDEN, so the boot-time placeRToggle measured #rtoggle in the
+  // unmapped webview's viewport; re-measure once the window is mapped at its real size, or the
+  // [rt:] rect stays stale (the toggle itself is in-flow and always where CSS puts it).
+  placeRToggle();
   requestAnimationFrame(updateTitle);
   clearTimeout(ovfT); ovfT = setTimeout(updateTitle, 150);   // after the relayout settles
 });
@@ -4059,6 +4164,25 @@ function xiAgain() {
   if (xiPending) return;
   xiPending = true;
   requestAnimationFrame(() => { xiPending = false; updateTitle(); });
+}
+// [xrw:] the words an element PAINTS: its text plus its ::before / ::after content as the
+// computed style resolved it. Serialisations differ by engine (attr(x) kept or already
+// substituted), so both forms are read: "..." strings (CSS escapes undone) and attr(name).
+// No content (none / normal) paints nothing — an empty answer, never a guess.
+function pseudoText(el, which) {
+  const c = getComputedStyle(el, which).content;
+  if (!c || c === "none" || c === "normal") return "";
+  let out = "", m;
+  const re = /"((?:[^"\\]|\\[\s\S])*)"|attr\(\s*([\w-]+)\s*\)/g;
+  while ((m = re.exec(c))) {
+    out += m[1] != null
+      ? m[1].replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\([\s\S])/g, "$1")
+      : (el.getAttribute(m[2]) || "");
+  }
+  return out;
+}
+function paintedText(el) {
+  return (pseudoText(el, "::before") + el.textContent + pseudoText(el, "::after")).replace(/\s+/g, " ").trim();
 }
 /* title-frame: the census is built at most once per animation frame, app-wide.
    updateTitle() is the scheduler every caller already uses; updateTitleNow() is the
@@ -4324,6 +4448,13 @@ function utBuild() {             // pane/focus census in the window title (headl
       const rs = window.__osSecurity && __osSecurity.get();
       md += " [xr:" + rv.querySelectorAll(".imgmiss[data-sec=\"remoteMedia\"]").length + "/" +
             rv.querySelectorAll("audio.rmedia, video.rmedia").length + "/" + (rs && rs.pageRemote ? 1 : 0) + "]";
+      // [xrw:<sentence>|<sentence>] the distinct sentences those remote banners PAINT (first 2):
+      // text nodes + the resolved ::before/::after content, read back from the computed style
+      // (live preview has no text node, R17 — the words are CSS). OCR of one raster of a 14px
+      // ::after is not a reliable reader of the words; this is the DOM's own answer, so the gate
+      // can hold both renderers to the same sentence byte for byte.
+      const xrw = [...new Set([...rv.querySelectorAll(".imgmiss[data-sec=\"remoteMedia\"]")].map(paintedText))];
+      if (xrw.length) md += " [xrw:" + xrw.slice(0, 2).map(s => s.replace(/[[\]|]/g, "").slice(0, 160)).join("|") + "]";
       // #144 toggle 4: [xm:<placeholders naming Render media>/<vault media elements>/<page CSP vault media 1|0>]
       md += " [xm:" + rv.querySelectorAll(".imgmiss[data-sec=\"vaultMedia\"]").length + "/" +
             rv.querySelectorAll("img.vimg, .pdf-embed, .audio-embed").length + "/" + (rs && rs.pageMedia === false ? 0 : 1) + "]";
@@ -4477,7 +4608,7 @@ function utBuild() {             // pane/focus census in the window title (headl
   // a drag is up, [mv:<old>><new>/<files linking in>] for the last completed move.
   if (dragTok) md += " [dragt:" + dragTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
   if (mvTok) md += " [mv:" + mvTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
-  md += " [zoom:" + zoomTok + "]" + qfsTok() + fontsTok();   // fontwheel [qfs:] beside it. R36: always present — a probe must be able to read "still at 100%"
+  md += " [zoom:" + zoomTok + "]" + qfsTok() + fontsTok() + accTok();   // fontwheel [qfs:] beside it. R36: always present — a probe must be able to read "still at 100%"
   // R15.2 font probe: bundled @font-face entries that actually LOADED (lazy: a face loads when text first uses it) -> [fonts:SourceCodePro/400/normal|...]
   { const fl = document.fonts ? [...document.fonts].filter(f => f.status === "loaded").map(f => f.family.replace(/[" ]/g, "") + "/" + f.weight + "/" + f.style) : [];
     if (fl.length) md += " [fonts:" + fl.join("|") + "]"; }
@@ -5233,7 +5364,7 @@ function tabMenu(e, g, i, hdr) {
   item(I18N.m("Copy path"), null, "Missing subsystems: submenu panels in ctxmenu (the parent menu stays OPEN beside a child panel; ours can only rebuild itself in place) and a programmatic clipboard write (the only clipboard access in the tree is inside real copy/paste events, ui/editor.js)");
   // ---- group 7 (2 rows) ----
   sep();
-  item(I18N.m("Open version history"), null, "Missing subsystem: file history — nothing here keeps a revision of a note to show changes from or restore");
+  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(tab.name + ".md"); });   // WIRED: goal fh098, the File recovery modal for this note (stock A16 ends there; no Sync modal, RESULT.md DEVIATIONS)
   item(I18N.m("Open linked view"), null, "Missing subsystem: submenu panels in ctxmenu — four of its five children already have backends here (R7 local graph, backlinks, outgoing, outline), so this is the highest-value row in this list");
   // ---- group 8 (3 rows) ----
   sep();
@@ -5486,6 +5617,7 @@ function applyMode(g, keep) {  // exactly ONE of lp / preview fills the pane
   g.editor.style.display = "none";          // R12: the model textarea never shows; source = lp + reveal
   g.lp.style.display = isLp(m) ? "" : "none";
   if (m !== "reading") g.lp.classList.toggle("src", m === "source");   // opt10b: reading keeps the lp sub-mode class — flipping .lp.src restyled + relaid the kept 30k lp both ways
+  if (m !== "reading" && typeof Ed !== "undefined" && Ed.lpSrcSync) Ed.lpSrcSync(g);   // #278: source-mode marker decorations follow the flip
   /* plug-top5: plugin code blocks render in lp only. goal mt-fix: not in the lp a reading view keeps laid out either —
      a widget there is a second, stale copy of every dataview/tasks block (rendered before a setting changed, never
      refreshed on a vault change) beside the reading view's live one; it is rebuilt fresh on the way back to edit. */
@@ -6619,8 +6751,14 @@ async function loadActive(g) {
   setInlineTitle(v, n);              // #20: the rendered filename, before any body render
   if (n) mruTouch(n);                // m5: quick-switcher MRU order
   const m = t ? t.mode : "livepreview";
+  // editsync (098, FR-CONC-08): a stale view that already holds the disk bytes (it followed them) keeps its
+  // state — a fresh-state re-read would wipe its undo history (ctrl+z must still undo a followed Restore)
+  if (t && n && v.loaded && t.stale && v.name === n && Ed.cm(g)) {
+    try { const d = await inv("read_note", { name: n }); if (d === Ed.text(g)) { t.stale = false; t.base = d; } } catch (e) { /* re-read below */ }
+  }
   if (!t || !v.loaded || t.stale || v.name !== n) {   // v.name: navigate() renames the tab in place
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
+    if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
     if (t) { t.base = g.editor.value; t.stale = false; v.loaded = true; }  // R11: disk base
     if (m === "reading") await preview(g);
@@ -6634,6 +6772,7 @@ async function loadActive(g) {
       if (n && Ed.cm(g)) Ed.home(g, 0, 0, g === fg() && !typingElsewhere(g));   // goal mt-fix: the caret only — no raw row opens on open ([mode:lp])
     }
   } else if (isLp(m) && v.snap && Ed.cm(g)) Ed.land(Ed.cm(g), v.snap);   // #125/#137: the retained edit position, as a CM6 effect
+  if (n && FR && FR.activated) FR.activated(n);   // goal fh098 FR-TRIG-16: a retained tab brought to the front is an open (no-op right after the re-read above)
   if (!t && emptyLeaf(g)) showEmptyLeaf(g);   // #242: no tab = stock's empty "New tab" leaf, not a blank editor
   renderTabs(g);
   treeHighlight();
@@ -6761,11 +6900,11 @@ async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED gro
    - middle click, Ctrl/Cmd click and menu "Open in new tab" open a NEW tab
      IMMEDIATELY RIGHT of the active one, focused, never deduped (REQ-6..9,11,14).
    rowOpen is the one seam the two row kinds share. */
-async function openNewTab(name, g = fg()) {   // ggclick: a graph click passes the graph's own group
+async function openNewTab(name, g = fg(), end = false) {   // ggclick: a graph click passes the graph's own group; end: append at the END (qsOpenNote, pinned active tab)
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: PV.openAs
   await act("note_open", { via: "newtab", tabs: g.tabs.length }, twOpen(async sp => {
     await flushSave(g);
-    const at = g.active >= 0 ? g.active + 1 : g.tabs.length;
+    const at = !end && g.active >= 0 ? g.active + 1 : g.tabs.length;
     // an INSERT at `at`, written without splice: the tabclose census (main.rs test
     // tabclose_every_removal_path_names_a_cause) counts every splice on g.tabs as a removal site
     const nt = mkTab(name);
@@ -7399,6 +7538,7 @@ function fileRow(p, depth) {
   row.querySelector(".ttag").textContent = d > 0 ? base.slice(d + 1).toUpperCase() : "";
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
+  row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (Bookmark, Open version history)
   row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view
   const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
@@ -8007,6 +8147,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   for (const s of g.preview.querySelectorAll("span.pdf-embed")) Ed.pdfFill(s);
   for (const s of g.preview.querySelectorAll("span.audio-embed")) Ed.audioFill(s);   // #116: main.rs audio_html -> one <audio> (editor.js Ed.audioFill)
   cvEmbedFill(g.preview);                    // cv-vault CV-139: ![[X.canvas]] -> span.cv-embed (before the a.wiki wiring below)
+  EdSync.embedFill(g.preview, curOf(g));     // 098 FR-CONC-19: ![[Note]] -> span.markdown-embed, refreshed when Note changes (ui/editsync.js)
   // #187: mermaid fences -> trust guard / diagram (ui/mermaid.js). A plugin that registered
   // its own "mermaid" code-block processor keeps them (PPOST below).
   if (window.Merm && !(Ed.cbHook && Ed.cbHook.has("mermaid"))) try { Merm.reading(g.preview); } catch (e) { console.error("[mermaid]", e); }
@@ -8017,7 +8158,8 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   mswpMark("blines");
   for (const a of g.preview.querySelectorAll("a.tag"))
     a.onclick = e => { e.preventDefault(); tagSearch(a.dataset.tag); };
-  for (const a of g.preview.querySelectorAll("a.wiki")) a.onclick = e => pvWikiClick(a, e);
+  // stock reading-view wiki links are a.internal-link: themes scope their link styling to it (AnuPpuccin: no underline)
+  for (const a of g.preview.querySelectorAll("a.wiki")) { a.classList.add("internal-link"); a.onclick = e => pvWikiClick(a, e); }
   // plug-top5: links a plugin renders AFTER this wiring (code-block processors: dataview's file links)
   // follow too — one delegated listener per preview element, only for links nobody wired
   if (!P._pvWiki) {
@@ -8094,6 +8236,9 @@ function scheduleSave(g) {
   // rows it was painted on were just rebuilt, so it is repainted here, at the
   // same choke point, from offsets Ed.replace already mapped through the edit.
   if (scHits(g).length) scMarks(g);
+  // editsync (098): the File recovery modal is open -> hold the autosave (released on close), so an
+  // edit typed right before Restore is merged on top of the restored version instead of racing it
+  if (EdSync.held()) { clearTimeout(g.saveT); g.saveT = null; g.saveDl = null; g.saveHeld = true; return; }
   // save-maxwait: a pure trailing debounce never fires while keys keep arriving
   // < SAVE_MS apart, so a long burst sat in RAM until it ended (a crash mid-burst
   // lost all of it). The FIRST edit after a save arms a deadline; every later
@@ -8174,6 +8319,39 @@ function fuzzy(q, s) {  // lower score = better; -1 = no match
     pos++;
   }
   return 1000;
+}
+/* #346: the characters fuzzy() matched, as [start, end) ranges over s (adjacent
+   characters merged) — the SAME rule as fuzzy(): the first substring hit, else the
+   greedy subsequence. [] = nothing to mark (empty query or no match). */
+function fuzzySpans(q, s) {
+  q = q.toLowerCase();
+  const l = s.toLowerCase();
+  if (!q) return [];
+  const i = l.indexOf(q);
+  if (i >= 0) return [[i, i + q.length]];
+  const out = [];
+  let pos = 0;
+  for (const c of q) {
+    pos = l.indexOf(c, pos);
+    if (pos < 0) return [];
+    const last = out[out.length - 1];
+    if (last && last[1] === pos) last[1] = pos + 1; else out.push([pos, pos + 1]);
+    pos++;
+  }
+  return out;
+}
+/* #346: a suggestion title with stock's match markup — the matched runs are
+   <span class="suggestion-highlight"> (bold), the rest plain text nodes, so
+   textContent (what the census reads) stays the bare label. */
+function fuzzyLabel(el, q, s) {
+  let at = 0;
+  for (const [a, b] of fuzzySpans(q, s)) {
+    if (a > at) el.appendChild(document.createTextNode(s.slice(at, a)));
+    const m = document.createElement("span"); m.className = "suggestion-highlight"; m.textContent = s.slice(a, b);
+    el.appendChild(m);
+    at = b;
+  }
+  if (at < s.length) el.appendChild(document.createTextNode(s.slice(at)));
 }
 
 // R12: the field being typed in — the lp raw row when one is open (source +
@@ -8349,19 +8527,23 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
   const rest = notesCache.filter(n => !mruList.includes(n)).sort();
   return [...mruList.filter(n => notesCache.includes(n)), ...rest].map(n => ({
     label: n, hint: "",
-    run: async ev => {               // Enter = focused group; Ctrl+Enter = new tab
-      if (modKey(ev)) {
-        const g = fg();
-        // #171: right of the active tab, like Ctrl+click on a link (stock 1.13.7 cfA,cfD*,cfB,cfC)
-        const at = g.active >= 0 ? g.active + 1 : g.tabs.length, nt = mkTab(n);
-        g.tabs.push(nt); g.tabs.copyWithin(at + 1, at); g.tabs[at] = nt; g.active = at;
-        await loadActive(g);
-      } else await openInTab(n);
-    },
+    run: async ev => { await qsOpenNote(n, modKey(ev) ? "tab" : "cur"); },   // Enter = replace the active tab; Ctrl/Cmd+Enter = new tab
   })).concat(qsCanvases.map(p => ({  // CVR-A-067: a .canvas row is the board's vault path; Enter opens the board, never a note
     label: p, hint: "", canvas: true,
     run: async () => { await openCanvas(p); },
+  }))).concat(qsFiles.map(p => ({   // FR-TYPES-11: the vault's other files are rows too (picking one never creates a note)
+    label: p, hint: "", file: true,
+    run: async ev => { await qsOpenFile(p, ev); },
   })));
+}
+/* FR-TYPES-11: a file row opens the view the app has for it (PDF / image / audio); "Up.MD" / "Data.base" (no view
+   here) take their File recovery baseline, as opening them does in stock; a .txt / .json opens nothing. */
+let qsFiles = [];
+async function qsOpenFile(p, ev, how) {
+  if (Ed.isPdf(p)) return openPdf(p, ev, how);
+  if (Ed.isImg(p)) return openImage(p, ev, how);
+  if (Ed.isAudio(p)) return openAudio(p, ev, how);
+  if (/\.(md|base)$/i.test(p) && typeof FR !== "undefined" && FR) return FR.opened(p);
 }
 /* CVR-A-067: the canvases the switcher offers, read when it opens (canvas_io list; empty while the Canvas
    core plugin is off, as the explorer lists none then). */
@@ -8468,11 +8650,32 @@ function closeModal() {
   $("modal").hidden = true;
   updateTitle();
 }
+/* The open switcher / palette keeps the keyboard (gate phases excaltheme + excren, 097 T2). A view that
+   focuses ITSELF while the modal is open took every key: the Excalidraw board mounts late (the boot note is
+   swapped to the excalidraw view after the plugin loads) and its container autofocuses, so the typed query,
+   Return and Escape all went into the drawing ([mdq:] empty, eye-dropper opened) and [modal:qs] stayed up.
+   Stock 1.13.7, black box (CDP: .excalidraw .focus() while the switcher is open): activeElement is back on
+   .prompt-input within 0.3 s, the typed "Home" lands in the prompt and Return opens it. So a focus that
+   lands outside the modal is handed back to its input — not one inside another layer (a plugin modal, a
+   menu, the settings window), and never once the modal is closed. */
+document.addEventListener("focusin", e => {
+  const m = $("modal"), t = e.target;
+  if (!modalKind || m.hidden || !t || m.contains(t)) return;
+  if (t.closest && t.closest(".modal-container, .menu, .ctxmenu, #settings")) return;
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (modalKind && !m.hidden && !(a && (m.contains(a) || (a.closest && a.closest(".modal-container, .menu, .ctxmenu, #settings")))))
+      $("minput").focus({ preventScroll: true });
+  }, 0);
+}, true);
 function mdFilter() {
   const q = $("minput").value.trim();
+  // 098 FR-ENTRY-26 precondition: in the switcher an exact name ("R") sorts before a longer MRU name with the
+  // same substring score ("RO"), so Ctrl+O, R, Enter opens R.md; every other tie still keeps MRU order
+  const ql = modalKind === "qs" ? q.toLowerCase() : "", ex = it => (ql && it.label.toLowerCase() === ql ? 0 : 1);
   mdItems = mdSrc().map((it, i) => [fuzzy(q, it.label), i, it])
     .filter(([s]) => s >= 0)
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1])  // ties keep source (MRU) order
+    .sort((a, b) => ex(a[2]) - ex(b[2]) || a[0] - b[0] || a[1] - b[1])  // ties keep source (MRU) order
     .slice(0, modalKind === "cp" ? Infinity : 10)   // plug-val: stock lists EVERY matching command (scrolls); the switcher keeps 10
     .map(([, , it]) => it);
   mdSel = 0;
@@ -8509,10 +8712,23 @@ let mdNew = "";
 let qsCreateOff = false;   // negctl-qscreate seam: true = the pre-goal root-only, Shift-only create
 async function qsOpenHow(n, how) {
   if (how === "right") await splitWith(fg(), "row", mkTab(n));
-  else if (how === "tab") await openNewTab(n);
-  else if (qsCreateOff) await openInTab(n);
-  else await rowOpen(n);                // stock c03: Enter REPLACES the current tab (pinned -> new tab)
+  else if (qsCreateOff && how !== "tab") await openInTab(n);
+  else await qsOpenNote(n, how);        // stock c03: Enter REPLACES the current tab (pinned -> new tab at the end)
   qsFocusEd();
+}
+/* qs-enter (jpzk/opensidian quick switcher Enter = stock parity). THE SPEC is the harness gate pair
+   997-qsenter + 997-qsenterstock, observed black-box on stock 1.13.7 (goal qs-enter, obs-stock-qsenter.txt):
+   - "cur" (plain Enter, Shift+Enter create): REPLACES the note of the ACTIVE tab, also when the pick is already
+     open in ANOTHER tab (no jump, a duplicate); the active tab already showing it -> unchanged; no tab at all
+     (the empty "New tab" leaf) -> it opens there; a PINNED active tab is kept and the pick opens in a new tab
+     appended at the END of the strip (not next to the pinned one, unlike an explorer click).
+   - "tab" (Ctrl+Enter, Cmd+Enter on macOS, Ctrl+Shift+Enter create): a new tab RIGHT of the active one, focused,
+     never deduped, pinned or not; from the empty leaf it fills that leaf. */
+async function qsOpenNote(n, how) {
+  if (how === "tab") return openNewTab(n);
+  const g = fg(), t = g.active >= 0 ? g.tabs[g.active] : null;
+  if (t && t.pinned) return openNewTab(n, g, true);
+  return rowOpen(n);                    // replace (REQ-1/3) / unchanged (REQ-4) / no tab -> one tab
 }
 /* A note opened from the switcher takes the keyboard, like stock (Ctrl+O, name,
    Enter, type): closeModal hides #minput, which leaves focus on <body>, and no
@@ -8585,7 +8801,7 @@ function renderModal() {
   mdItems.forEach((it, i) => {
     const d = document.createElement("div");
     d.className = "mrow" + (i === mdSel ? " sel" : "");
-    const l = document.createElement("span"); l.textContent = it.label;
+    const l = document.createElement("span"); fuzzyLabel(l, $("minput").value.trim(), it.label);   // #346: matched runs bold
     const h = document.createElement("span"); h.className = "mhint";
     h.textContent = it.hint || "";
     d.append(l, h);
@@ -8619,6 +8835,7 @@ $("minput").onkeydown = async e => {
         // #168: a .canvas row opens the BOARD in the new right split (openCanvas "split", as the explorer's "Open to the
         // right"), never a note tab named "X.canvas" — stock 1.13.7: canvas:cfBoard in a 2nd tab group, focused.
         if (it.canvas) { await openCanvas(it.label, "split"); return; }
+        if (it.file) { await qsOpenFile(it.label, null, "split"); return; }   // FR-TYPES-11: a file row, never a note tab
         await splitWith(fg(), "row", mkTab(it.label)); return qsFocusEd();
       }
       return await mdRun(it, e);
@@ -8641,6 +8858,7 @@ $("modal").onmousedown = e => { if (e.target === $("modal")) closeModal(); };
 async function cmdQuickSwitch() {
   if (modalKind === "qs") return closeModal();
   qsCanvases = await qsCanvasList();   // CVR-A-067: canvases are switcher rows too
+  try { qsFiles = await inv("qs_files"); } catch (_) { qsFiles = []; }   // FR-TYPES-11: and every other file
   if (modalKind !== "qs") qsModal.open();   // through the prototype: a plugin may wrap open
 }
 /* cp-hover-editor: the core-plugin hooks plugins read through app.internalPlugins.plugins, shapes recorded
@@ -8655,7 +8873,7 @@ class QuickSwitcherModal {
     const tfile = n => { const f = PLG && PLG.app.vault.getAbstractFileByPath(wsPathOut(n)); return PLG && f instanceof PLG.X.TFile ? f : null; };
     const tfileP = p => { const f = PLG && PLG.app.vault.getAbstractFileByPath(p); return PLG && f instanceof PLG.X.TFile ? f : null; };   // a canvas row is a path
     this.chooser = {
-      get values() { return mdSrc === qsItems ? mdItems.map(it => ({ type: "file", file: it.canvas ? tfileP(it.label) : tfile(it.label) })) : null; },
+      get values() { return mdSrc === qsItems ? mdItems.map(it => ({ type: "file", file: it.canvas || it.file ? tfileP(it.label) : tfile(it.label) })) : null; },
       get selectedItem() { return mdSel; },
     };
   }
@@ -8737,6 +8955,11 @@ let CANVAS = null;
         io: (op, path, data) => inv("canvas_io", data == null ? { op, path } : { op, path, data }),
         readNote: p => inv("read_note", { name: String(p).replace(/\.md$/i, "") }),
         model: PLGVM,
+        // CodeAnt #262/#283: a media_rename the watcher never reports -> the file model, then the explorer
+        mediaMoved: async (o, n) => {
+          if (PLGMM) try { PLGMM(o, n); } catch (e) { console.error("[plugin] mediaMoved:", e); }
+          try { await refreshTree(); } catch (_) {}
+        },
         notify: m => say(m, "canvas"),
         changed: () => { cvLinkDirty(); updateTitle(); },   // cvf-links: the canvas link model re-reads
         pref: {
@@ -8811,7 +9034,15 @@ let AREC = null;
   const IV = TAURI && TAURI.core && typeof TAURI.core.invoke === "function" ? TAURI.core.invoke : null;
   const call = (c, a) => IV ? IV(c, a) : Promise.reject(new Error("no ipc"));
   const tokP = call("audio_token").then(t => (typeof t === "string" && t ? t : null), () => null);
-  const deny = function getUserMedia() { return Promise.reject(new DOMException("Microphone access is reserved for the Audio recorder core plugin.", "NotAllowedError")); };
+  // devaccess (#295): a camera request — video only — goes to the NATIVE gate (devperm::decide: Settings › Security ›
+  // Device access › Camera; default off = denied there). The constraints are rebuilt here as { video } read ONCE, so
+  // no getter / Proxy can add audio after this check: a page request never carries audio, the mic stays reserved.
+  const deny = function getUserMedia(c) {
+    let v = null;
+    try { if (c && typeof c === "object" && !c.audio) v = c.video; } catch (_) { v = null; }
+    if (gum && v) { const ask = { video: (typeof v === "object" ? v : true) }; return gum(ask); }
+    return Promise.reject(new DOMException("Microphone access is reserved for the Audio recorder core plugin.", "NotAllowedError"));
+  };
   if (md) {
     try { Object.defineProperty(md, "getUserMedia", { value: deny, writable: false, configurable: false, enumerable: true }); } catch (_) {}
     try { if (window.MediaDevices && MediaDevices.prototype) Object.defineProperty(MediaDevices.prototype, "getUserMedia", { value: deny, writable: false, configurable: false }); } catch (_) {}
@@ -8860,7 +9091,12 @@ let AREC = null;
       catch (e) {
         const m = errStr(e), n = errName(m);
         if (n === "NotFoundError" || n === "OverconstrainedError" || n === "NotReadableError") msg = "No microphone is connected.";
-        else if (n === "NotAllowedError" || n === "SecurityError") { st.denied++; msg = "Microphone access was denied."; }
+        else if (n === "NotAllowedError" || n === "SecurityError") {
+          st.denied++;
+          // #295: Settings › Security › Microphone off (or lockdown) names the switch; a Cancel in the native consent does not
+          const off = /\((Settings › Security › [^)]*)\)/.exec(m);
+          msg = off ? "Microphone access was denied: the microphone is off (" + off[1] + ")." : "Microphone access was denied.";
+        }
         else if (n === "NotSupportedError") msg = "Audio recording is not available: " + m.slice(n.length + 2);
         else msg = "Audio recorder: " + m;
         return;
@@ -8913,8 +9149,21 @@ let AREC = null;
   const ip = PLG && PLG.app && PLG.app.internalPlugins;
   const sync = () => { if (ip) ip.config["audio-recorder"] = plugin.enabled; };
   if (ip) { ip.plugins["audio-recorder"] = plugin; sync(); }
+  /* #295 (audit F-8) hardening: `start` is NOT on this page-global object any more. The user's
+     routes reach it from this closure only: the ribbon button (above), the status item is stop
+     only, and the command "audio-recorder:start" (palette + hotkeys, CMDS) whose run is wired
+     below once CMDS exists. Whatever route a page script takes, the decision is native:
+     audio_rec_start asks the user in a native consent before EVERY recording (or refuses while
+     Settings › Security › Microphone is off / lockdown), and the native window title carries the
+     recording mark while the microphone is on. */
+  setTimeout(() => {
+    try {
+      const c = typeof CMDS !== "undefined" ? CMDS.find(x => x.id === "audio-recorder:start") : null;
+      if (c) c.run = () => { start(); };
+    } catch (e) { console.error("[audio-recorder] command:", e); }
+  }, 0);
   AREC = Object.freeze({
-    plugin, start, stop,
+    plugin, stop,
     on: () => st.on, recording: () => !!st.rec,
     // census [arec:on=|rec=|busy=|saved=|last=|denied=|tok=|mr=|err=] + [ribbon:audio@x,y] [arind@x,y]
     tok() {
@@ -9047,6 +9296,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
   }
 }
 function dnOn() { return !!(DN && DN.plugin.enabled && DN.plugin._loaded); }
+function frOn() { return !!(typeof FR !== "undefined" && FR && FR.on()); }   // goal fh098: File recovery core plugin on (ui/filerec.js)
 /* the effective settings, read as obsidian-daily-notes-interface reads instance.options (format || default, trimmed
    folder / template); a folder / template is vault-relative ("/Daily/" = "Daily", "Templates/Daily.md" = the note
    "Templates/Daily") */
@@ -9167,7 +9417,7 @@ function cvNewCanvasFolder() {
 }
 // open a .canvas file in a canvas tab of the focused group (the view type must be registered: core plugin on)
 async function openCanvas(path, how) {     // how: "split" -> a new pane to the right (CVR-A-083 Open to the right), "here" -> the active tab (#169)
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Community plugins › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
   // #169: "here" = the active tab (an explorer PLAIN click, like openPdf's plain click); anything else but "split" = a new tab
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
   await leaf.setViewState({ type: "canvas", state: { file: path }, active: true });
@@ -9388,7 +9638,7 @@ function audvTok() {           // issue #140: [audv:<path>|<state>|x,y,w,h|rs,ns
    `folder` = vault-relative folder ("" = the vault root). Off (view type unregistered) -> nothing created. */
 async function cmdNewCanvas(folder) {
   if (!state) return null;
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Community plugins › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
   const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
   const body = CANVAS.model.serializeCanvas({ nodes: [], edges: [] });
   for (let i = 0; i < 100; i++) {
@@ -9413,6 +9663,7 @@ async function cmdNewCanvas(folder) {
   return null;
 }
 function canvasFileMenu(e, p) {             // right-click a .canvas row in the explorer (CVR-A-083: the file menu, six groups)
+  if (treeMultiMenu(e, p)) return;          // FR-ENTRY-04: a multi selection has its own menu
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
@@ -9444,7 +9695,7 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
   sep();
   item(I18N.m("Copy path"), null, "Missing subsystem: a programmatic clipboard write (clipboard access exists only inside real copy/paste events, ui/editor.js)");
   sep();
-  item(I18N.m("Open version history"), null, "Missing subsystem: file history — no revisions are kept");
+  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(p); });   // WIRED: goal fh098, the File recovery modal for this canvas (snapshots are taken of Markdown only, stock A1)
   sep();
   item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path");
   item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
@@ -9825,6 +10076,7 @@ function cvBacklinkRows(box, cvb) {   // one row per canvas + one line per link 
       d.className = "blline"; d.dataset.ol = "bl:" + b.canvas;
       String(text).split(/(\[\[[^\]]*\]\])/).forEach((part, i) => {
         const el = i % 2 ? document.createElement("mark") : document.createTextNode(part);
+        if (i % 2) el.className = "search-result-file-matched-text";   // #323: stock match class
         if (i % 2) el.textContent = part;
         d.appendChild(el);
       });
@@ -10162,17 +10414,25 @@ function dropAt(at) {
    answer is: refuse, visibly. Copying the file in anyway and inserting it
    somewhere we guessed is the worse failure — it writes to the vault for an
    action the user cannot see the result of. */
-async function attachDrop(paths, at) {
+/* #280: what is attached is EITHER a real drop's one-shot ticket ({ticket, names}, from the
+   drop-files event: Rust holds the paths, the page never sees them) OR a path the user typed
+   into "Insert attachment" ({path}: Rust asks natively before it touches anything). This is
+   the one place that picks the command for each; canvas-drop.js calls it through host.call. */
+function attachCall(note, src) {
+  return src && src.ticket ? inv("attach_files", { note, ticket: src.ticket })
+    : inv("attach_typed", { note, path: String((src && src.path) || "") });
+}
+async function attachDrop(src, at) {
   // cv-drop CV-101: a board under the drop point (no point: the active leaf) takes the paths as file cards
   const cvb = window.CanvasDrop ? window.CanvasDrop.claim(at) : null;
-  if (cvb) return window.CanvasDrop.attach(cvb, paths, at, { inv, refresh: refreshTree, say: dropSay, update: updateTitle });
+  if (cvb) return window.CanvasDrop.attach(cvb, src, at, { inv, call: attachCall, refresh: refreshTree, say: dropSay, update: updateTitle });
   if (at) dropAt(at);              // osdrop: a real drop inserts at the drop point
   if (!state || !fg()) return dropSay("open a note first");
   const g = fg(), t = g.active >= 0 ? g.tabs[g.active] : null;
   if (!t || t.kind) return dropSay("open a note first");
   if (t.mode === "reading") { dropTok = "ro"; dropSay("switch to editing (" + MODNAME + "+E) to attach a file"); return updateTitle(); }
   let a;
-  try { a = await inv("attach_files", { note: t.name, paths }); }
+  try { a = await attachCall(t.name, src); }
   catch (e) { dropTok = "err"; dropSay(errStr(e)); return updateTitle(); }
   // R29.11: both renderers resolve ![[x.png]] against the index list, and the
   // LP engine reads its own copy (imgsCache) — a file copied but not re-listed
@@ -10346,10 +10606,42 @@ if (MQ_DARK.addEventListener) {
    the common path where the two agree), then let the stored choice, if there is
    one, replace it as the first await of the boot sequence, before any vault
    content is on screen. */
+/* #372: the code face's glyph advance, as the font designs it. Stock 1.13.7 (Chromium) sets
+   DejaVu Sans Mono 14px at 8.43 px a glyph (devtools on the box: 100 glyphs = 842.9px); WebKitGTK
+   hints the advance to a whole pixel, 8.00 (100 glyphs = 800px). So an 81-character LP code line
+   was 648px in our 664px code column (1 row, 21px) where stock's is 683px in 656px (2 rows, 42px):
+   every fence came out shorter than stock and PageDown pages held more source lines (navkeys lp
+   pgdn2 L41/L42, stock at the same geometry L35). Measured, not assumed: the same glyph run in the
+   code rows' own face at the code size AND at 64x the code size (where whole-pixel rounding is
+   noise); the difference is the advance the hinting dropped, set as --os-code-ls (em) and used as
+   the LP code rows' letter-spacing. An engine that does not round (macOS) measures ~0 -> 0. */
+function codeAdvance() {
+  const b = document.body; if (!b) return;
+  const host = document.createElement("div"), row = document.createElement("div"), sp = document.createElement("span");
+  host.className = "lp"; row.className = "lprow HyperMD-codeblock";
+  host.style.cssText = "position:absolute;left:-99999px;top:0;visibility:hidden;contain:layout";
+  sp.style.cssText = "white-space:pre;letter-spacing:0"; sp.textContent = "0".repeat(100);
+  row.appendChild(sp); host.appendChild(row); b.appendChild(host);
+  let em = 0;
+  try {
+    const fs = parseFloat(getComputedStyle(sp).fontSize);
+    if (fs > 0) {
+      const small = sp.getBoundingClientRect().width;
+      sp.style.fontSize = (fs * 64) + "px";
+      const big = sp.getBoundingClientRect().width / 64;
+      const d = (big - small) / 100;                      // px a glyph the hinting dropped
+      if (small > 0 && Math.abs(d) >= 0.01 && Math.abs(d) <= fs * 0.1) em = d / fs;
+    }
+  } finally { host.remove(); }
+  b.style.setProperty("--os-code-ls", em ? em.toFixed(4) + "em" : "0px");
+}
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => codeAdvance());
 async function bootTheme() {
   applyTheme(systemTheme());
   const st = await inv("get_theme").catch(() => null);
   if (st === "dark" || st === "light") { themeStored = true; applyTheme(st); }
+  codeAdvance();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => codeAdvance());
 }
 /* ---------- THE SECOND AXIS IS GONE (themeone items 7/8, R1/R2) ----------
    Fifty lines lived here: PALETTES, applyPalette (the data-palette write),
@@ -10655,6 +10947,7 @@ async function loadVaultCss() {
     vaultSnipsOn = (await inv("snippets_enabled")).filter(l => vaultSnips.includes(l));
   } catch { vaultSnips = []; vaultSnipsOn = []; }
   for (const l of vaultSnipsOn) await snipInject(l);
+  codeAdvance();                     // #372: the theme / snippets may set the code face or size
   armCssReload();
   if (state) updateTitle();
 }
@@ -10879,10 +11172,13 @@ function fontApply() {
       if (v) b.setProperty(p, v); else b.removeProperty(p);   // REQ-13: empty = override REMOVED
     }
   }
+  codeAdvance();                     // #372: a monospace override changes the face to measure
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
-  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); } catch { }
+  let acc = "";
+  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); acc = f.accent; } catch { }
+  accLoad(acc);                      // #416: accentColor rides the same read (themefs fonts())
   fontApply();
 }
 function fontSet(kind, names) {      // live apply + immediate write (REQ-10, REQ-13)
@@ -11022,6 +11318,173 @@ function fszSync(root) {
   if (!r) return;
   r.value = String(qfsSize); val.textContent = String(qfsSize);
   rs.setAttribute("aria-disabled", qfsSize === QFS_DEF ? "true" : "false");
+}
+/* issue #416: Appearance ▸ Accent color (docs/accent/stock-accent.md R1-R10).
+   Stock's row = [Restore default][<input type=color>] and NO colour name (R1).
+   The file value is appearance.json "accentColor" ("#rrggbb", "" = none, key kept
+   on reset — R6/R8), written through set_font kind "accent" (themefs.rs). A valid
+   #rrggbb is applied as INLINE --accent-h/-s/-l on <body> (integers, s/l in %,
+   R7), which out-cascades every theme (R9); anything else applies nothing
+   (R10: "#ABC" shows #aabbcc on the swatch, reset enabled, vars untouched).
+   Without a custom accent the swatch shows the ACTIVE theme's computed triple,
+   live (R3). Commit happens on `change` only (R5): the in-app picker below fires
+   `input` while picking (no preview, no write); Enter / click outside commits,
+   Escape reverts. The picker is an in-page popup, never the native GTK dialog
+   (an OS window the census rig cannot see — the .ctxmenu rule, sctl()). */
+let accRaw = "";                     // the file string, verbatim
+let accSave = Promise.resolve();
+let accPk = null;                    // the open picker: {el, sv, hue, inp, start, h, s, v}
+const ACC_HEX6 = /^#[0-9a-f]{6}$/i;
+function accHsl(hex) {               // "#rrggbb" -> [h, s, l] integers (R7 rounding)
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0;
+  if (d) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    h = mx === r ? 60 * ((g - b) / d) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    if (h < 0) h += 360;
+  }
+  return [Math.round(h) % 360, Math.round(s * 100), Math.round(l * 100)];
+}
+function accHex(r, g, b) {
+  return "#" + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0")).join("");
+}
+function accHslHex(h, s, l) {        // h deg, s/l 0..100
+  h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return accHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+function accHsvHex(h, s, v) {        // picker space: h deg, s/v 0..1
+  const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return accHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+function accHexHsv(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  let h = 0;
+  if (d) { h = mx === r ? 60 * ((g - b) / d) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4); if (h < 0) h += 360; }
+  return [h, mx ? d / mx : 0, mx];
+}
+function accNorm(raw) {              // the swatch's view of a file value: #rrggbb lowercase or "" (R10: #abc -> #aabbcc)
+  const v = String(raw || "").trim().toLowerCase();
+  if (ACC_HEX6.test(v)) return v;
+  if (/^#[0-9a-f]{3}$/.test(v)) return "#" + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+  return "";
+}
+function accTheme() {                // the active theme's accent, from the computed triple (R3)
+  const cs = getComputedStyle(document.body), n = p => parseFloat(cs.getPropertyValue(p)) || 0;
+  return accHslHex(n("--accent-h"), n("--accent-s"), n("--accent-l"));
+}
+function accApply() {                // R7/R8/R10: inline triple only for a valid #rrggbb
+  const b = document.body.style, v = String(accRaw).trim();
+  if (ACC_HEX6.test(v)) {
+    const [h, s, l] = accHsl(v.toLowerCase());
+    b.setProperty("--accent-h", String(h)); b.setProperty("--accent-s", s + "%"); b.setProperty("--accent-l", l + "%");
+  } else for (const p of ["--accent-h", "--accent-s", "--accent-l"]) b.removeProperty(p);
+}
+function accShown() { return accNorm(accRaw) || accTheme(); }
+function accSync() {                 // repaint an open row (theme switch, reset, boot); never while picking
+  const i = $("sacc"), rs = $("saccreset");
+  if (!i || !i.isConnected) return;
+  if (!accPk) { const v = accShown(); if (i.value !== v) i.value = v; }
+  rs.setAttribute("aria-disabled", accRaw === "" ? "true" : "false");
+}
+function accLoad(raw) { accRaw = String(raw || ""); accApply(); }
+function accSet(v) {                 // commit (change) / reset: apply, write, repaint
+  if (v === accRaw) return false;
+  accRaw = v; accApply(); accSync();
+  accSave = accSave.then(() => inv("set_font", { kind: "accent", value: v })).catch(e => say("accent color not saved — " + errStr(e), "theme"));
+  updateTitle();
+  return true;
+}
+function accCtl() {
+  const d = fel("div", "sctl color live");
+  const rs = fel("button", "fbtn freset"); rs.id = "saccreset"; rs.innerHTML = FSVG.reset; rs.title = "Restore default";
+  const i = fel("input", "accsw"); i.id = "sacc"; i.type = "color";
+  i.onclick = ev => { ev.preventDefault(); accPk ? accPickClose(true) : accPickOpen(); };   // never the native dialog
+  i.onkeydown = ev => { if (!accPk && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); ev.stopPropagation(); accPickOpen(); } };
+  i.onchange = () => { if (ACC_HEX6.test(i.value)) accSet(i.value.toLowerCase()); };
+  rs.onclick = () => { if (accRaw !== "") accSet(""); };   // R8: "" with the key kept; no-op at default
+  d.append(rs, i);
+  i.value = accShown(); rs.setAttribute("aria-disabled", accRaw === "" ? "true" : "false");
+  return d;
+}
+function accPickPaint() {
+  const p = accPk; if (!p) return;
+  p.sv.style.background = "linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, " + accHsvHex(p.h, 1, 1) + ")";
+  p.svk.style.left = (p.s * 100) + "%"; p.svk.style.top = ((1 - p.v) * 100) + "%";
+  p.huk.style.left = (p.h / 360 * 100) + "%";
+}
+function accPickInput() {            // R5: `input` only — no vars, no write
+  const p = accPk; if (!p) return;
+  p.inp.value = accHsvHex(p.h, p.s, p.v);
+  p.inp.dispatchEvent(new Event("input", { bubbles: true }));
+  accPickPaint(); updateTitle();
+}
+function accPickOpen() {
+  const inp = $("sacc"); if (!inp) return;
+  const el = fel("div", "accpk"), sv = fel("div", "accsv"), svk = fel("i", "acck"), hue = fel("div", "acchue"), huk = fel("i", "acck");
+  sv.appendChild(svk); hue.appendChild(huk); el.append(sv, hue);
+  const [h, s, v] = accHexHsv(inp.value);
+  accPk = { el, sv, svk, hue, huk, inp, start: inp.value, h, s, v };
+  const drag = (box, f) => box.onmousedown = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const mv = e => { const b = box.getBoundingClientRect(); f(Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)), Math.max(0, Math.min(1, (e.clientY - b.top) / b.height))); accPickInput(); };
+    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
+    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); mv(ev);
+  };
+  drag(sv, (x, y) => { accPk.s = x; accPk.v = 1 - y; });
+  drag(hue, x => { accPk.h = Math.min(359.9, x * 360); });
+  document.body.appendChild(el);
+  const b = inp.getBoundingClientRect(), w = el.offsetWidth, ht = el.offsetHeight;
+  el.style.left = Math.max(4, Math.min(innerWidth - w - 4, Math.round(b.right - w))) + "px";
+  el.style.top = Math.round(b.bottom + 6 + ht > innerHeight - 4 ? b.top - 6 - ht : b.bottom + 6) + "px";
+  document.addEventListener("mousedown", accPickOutside, true);
+  accPickPaint(); updateTitle();
+}
+function accPickOutside(ev) {        // R5: a click outside the picker commits
+  if (!accPk || accPk.el.contains(ev.target) || ev.target === accPk.inp) return;
+  accPickClose(true);
+}
+function accPickClose(commit) {
+  const p = accPk; if (!p) return;
+  accPk = null;
+  document.removeEventListener("mousedown", accPickOutside, true);
+  p.el.remove();
+  if (commit && p.inp.value !== p.start) p.inp.dispatchEvent(new Event("change", { bubbles: true }));
+  else if (!commit) p.inp.value = p.start;            // R5: Escape reverts, writes nothing
+  accSync(); updateTitle();
+}
+function accPickKey(e) {             // the picker owns the keyboard while open (hkKey)
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); accPickClose(false); }
+  else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); accPickClose(true); }
+}
+/* census. [acc:<computed --accent-h>,<-s>,<-l>|<body inline h,s,l or ->] always;
+   [sacc:<swatch cx>,<cy>,<value>,<reset cx>,<reset cy>,<reset disabled 1|0>,<control text>,<tag:type>]
+   while the row is built; [cpk:<sv l,t,w,h>,<hue l,t,w,h>] while the picker is open. */
+function accTok() {
+  const cs = getComputedStyle(document.body), bs = document.body.style;
+  const g = (s, p) => s.getPropertyValue(p).replace(/[\s[\]|,]/g, "");
+  const inl = ["--accent-h", "--accent-s", "--accent-l"].map(p => g(bs, p));
+  return " [acc:" + ["--accent-h", "--accent-s", "--accent-l"].map(p => g(cs, p)).join(",") + "|" +
+         (inl.some(Boolean) ? inl.join(",") : "-") + "]";
+}
+function accSetTok() {
+  const i = $("sacc");
+  if (!i || !i.isConnected) return "";
+  accSync();
+  const R = e => e.getBoundingClientRect(), cx = b => Math.round(b.left + b.width / 2), cy = b => Math.round(b.top + b.height / 2);
+  const rs = $("saccreset"), b = R(i), rb = R(rs);
+  let t = " [sacc:" + cx(b) + "," + cy(b) + "," + i.value + "," + cx(rb) + "," + cy(rb) + "," +
+          (rs.getAttribute("aria-disabled") === "true" ? 1 : 0) + "," +
+          i.parentElement.textContent.trim().replace(/[[\]|,]/g, "_") + "," + i.tagName.toLowerCase() + ":" + i.type + "]";
+  if (accPk) {
+    const s = R(accPk.sv), h = R(accPk.hue), r = x => Math.round(x);
+    t += " [cpk:" + [s.left, s.top, s.width, s.height, h.left, h.top, h.width, h.height].map(r).join(",") + "]";
+  }
+  return t;
 }
 /* census. [ffam:<chrome body>,<tab header>,<explorer row>|<note text>|<code span>]
    = the FIRST REAL family each element's computed font-family resolves to
@@ -11189,7 +11652,7 @@ const CMDS = [
   ["file-explorer:new-folder", "Create new folder",                   [],                       () => { $("fnew").hidden = false; $("fname").value = ""; $("fname").focus(); }],
   // #116 Audio recorder (core plugin, off by default): stock offers start only while NOT recording and stop only WHILE
   // recording; neither row exists (palette, hotkeys) while the core plugin is off
-  ["audio-recorder:start",     "Audio recorder: Start recording audio", [],                     () => AREC && AREC.start(), () => !!(AREC && AREC.on() && !AREC.recording())],
+  ["audio-recorder:start",     "Audio recorder: Start recording audio", [],                     () => {} /* #295: wired by the Audio recorder block (no page-global start) */, () => !!(AREC && AREC.on() && !AREC.recording())],
   ["audio-recorder:stop",      "Audio recorder: Stop recording audio",  [],                     () => AREC && AREC.stop(), () => !!(AREC && AREC.on() && AREC.recording())],
   ["canvas:new-file",          "Canvas: Create new canvas",           [],                       () => cmdNewCanvas(cvNewCanvasFolder()), CV_PALETTE_HIDE_OFF ? () => !!(CANVAS && CANVAS.isRegistered()) : null],
   // issue #115: the Daily notes core plugin's three commands (stock ids + names); offered only while it is on
@@ -11197,6 +11660,8 @@ const CMDS = [
   ["daily-notes",              "Daily notes: Open today's daily note", [],                      () => dnOpenToday("cmd"), dnOn],
   ["daily-notes:goto-prev",    "Daily notes: Open previous daily note", [],                     () => dnStep(-1), dnOn],
   ["daily-notes:goto-next",    "Daily notes: Open next daily note",   [],                       () => dnStep(1), dnOn],
+  // goal fh098: the File recovery core plugin's one command (stock A4), offered only while it is on (ui/filerec.js)
+  ["file-recovery:open",       "File recovery: Open local history",   [],                       () => FR && FR.openActive(), frOn],
   ["editor:delete-paragraph",  "Delete paragraph",                    ["ctrl+d"],               () => edLine(() => null)],
   ["editor:insert-attachment", "Insert attachment",                   [],                       cmdAttach],
   ["editor:follow-link",       "Follow link under cursor",            ["alt+enter"],            () => { const n = linkAtCaret(); if (n) navigate(fg(), n); }],
@@ -11271,6 +11736,7 @@ const CMDS = [
  .sort((a, b) => a.en.localeCompare(b.en));   // English order in every language: the registry order is not a translation
 // issue #115: a core plugin's command is not registered while the plugin is off (Hotkeys, app.commands, a bound chord)
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
+for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;
@@ -11282,7 +11748,12 @@ function hkConflicts() {                    // chord -> [cmd ids] with 2+ owners
 function hkRebuild() {                      // last-defined wins on conflicts (Obsidian behaviour)
   keymap = {};
   for (const c of CMDS) for (const ch of hkChords(c)) keymap[ch] = c;
+  /* FR-ENTRY-10: chordOf drops Alt on a function key (the Xvfb Mod1 latch below), so a hotkeys.json chord WITH Alt on
+     an F-key ({"modifiers":["Alt","Mod","Shift"],"key":"F7"}) is also reachable under its Alt-less lookup key; an
+     explicit Alt-less binding of the same key wins */
+  for (const c of CMDS) for (const ch of hkChords(c)) { const k = hkFkeyNoAlt(ch); if (k !== ch && !keymap[k]) keymap[k] = c; }
 }
+function hkFkeyNoAlt(ch) { const { mods, k } = chordSplit(ch); return /^f\d+$/.test(k) && mods.includes("alt") ? mods.filter(x => x !== "alt").map(x => x + "+").join("") + k : ch; }
 hkRebuild();
 // Obsidian shape <-> chord strings. e.key names round-trip through KEYNAMES.
 const KEYNAMES = { arrowleft: "ArrowLeft", arrowright: "ArrowRight", arrowup: "ArrowUp", arrowdown: "ArrowDown",
@@ -11310,6 +11781,12 @@ async function hkLoad() {
   hkUser = {};
   const known = new Set(CMDS.map(c => c.id));
   for (const [id, arr] of Object.entries(m || {})) if (known.has(id)) hkUser[id] = arr.map(fileToChord);
+  /* FR-ENTRY-10: a File recovery chord the vault's .obsidian/hotkeys.json holds (stock's file, read-only to us) binds
+     too; an override in our own config wins; malformed entries are ignored (same shape check as hotkeys_clean) */
+  const vk = await inv("settings_model", { vcfg: { file: "hotkeys" } }).catch(() => ({}));
+  const okc = o => o && typeof o.key === "string" && o.key !== "" && Array.isArray(o.modifiers) && o.modifiers.every(x => typeof x === "string");
+  for (const [id, arr] of Object.entries(vk && typeof vk === "object" ? vk : {}))
+    if (id.startsWith("file-recovery:") && known.has(id) && !(id in hkUser) && Array.isArray(arr) && arr.every(okc)) hkUser[id] = arr.map(fileToChord);
   hkRebuild();
 }
 function hkSave() {
@@ -11501,6 +11978,7 @@ async function floorProbe(n = 30) {
 }
 document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.altKey && e.shiftKey && (e.key === "F" || e.key === "f")) { e.preventDefault(); floorProbe(); return; }
+  if (FR && FR.isOpen()) { if (e.key === "Escape") { e.preventDefault(); FR.close(); } return; }   // goal fh098: the File recovery modal (also above Settings) owns the keyboard
   if (settingsOpen) return hkKey(e);       // R14: settings modal owns the keyboard (chord capture)
   if (ulPending) return;                   // R34.6: the Update links prompt owns the keyboard — its own handler answers it
   if (delPending) return;                  // R24.7: so does the delete confirmation (Escape there = Cancel)
@@ -11579,7 +12057,7 @@ $("apath").onkeydown = async e => {
   if (e.key !== "Enter") return;
   const p = $("apath").value.trim();
   closeAttach();
-  if (p) await attachDrop([p]);
+  if (p) await attachDrop({ path: p });   // #280: a typed path is no drop: attach_typed asks natively
 };
 
 /* ---------- graph controls card (goals graphparity + graphctx; harness docs/recon-graphpanel,
@@ -12606,31 +13084,21 @@ async function startGraph(g, cfg) {
     gw = null;
   };
   function batch(steps, budget) {
-    const n = N.length, X = new Float64Array(n), Y = new Float64Array(n), VX = new Float64Array(n), VY = new Float64Array(n);
-    const PIN = new Uint8Array(n), FX = new Float64Array(n), FY = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const p = N[i]; X[i] = p.x; Y[i] = p.y; VX[i] = p.vx; VY[i] = p.vy;
-      if (p.fx != null) { PIN[i] = 1; FX[i] = p.fx; FY[i] = p.fy; }
-    }
+    const o = GraphPhys.nodesOut(N);   // X Y VX VY PIN FX FY (the X..VY buffers are transferred to the worker)
     if (lnkSrc !== links) {             // rebuild() replaces `links`, so its identity is the version
       lnkSrc = links; const L = links.length;
       lnk = { LA: new Int32Array(L), LB: new Int32Array(L), LBI: new Float64Array(L), LK: new Float64Array(L) };
       for (let i = 0; i < L; i++) { const l = links[i]; lnk.LA[i] = l.a; lnk.LB[i] = l.b; lnk.LBI[i] = l.bias; lnk.LK[i] = l.k; }
     }
-    return { gen: nGen, X, Y, VX, VY, PIN, FX, FY, links: lnk, steps, budget, trace: !!sTr, first: !settledMark,
+    return { gen: nGen, ...o, links: lnk, steps, budget, trace: !!sTr, first: !settledMark,
              f: { repel: F.repel, repelK: REPEL_K, repelP: REPEL_P, dist: F.dist, center: F.center, centerK: CENTER_K },
              st: { alpha, alphaTarget, seekN, still, calm, kePeak, quiet } };
   }
   // a result: positions and state back, the settle side effects, then the replayed events
-  function land(bgen, r, st, X, Y, VX, VY, PIN) {
+  function land(bgen, r, st, X, Y, VX, VY, bo) {   // bo: the batch as posted (its PIN)
     inflight = false; const q = evq; evq = [];
     if (g.simGen !== gen || bgen !== nGen) return;   // retired, or N[] swapped while the batch was out
-    for (let i = 0; i < N.length; i++) {
-      const p = N[i];
-      if (p.fx != null) { p.x = p.fx; p.y = p.fy; p.vx = 0; p.vy = 0; }   // C3: the pointer moved on while the batch was out
-      else if (PIN[i]) { p.vx = 0; p.vy = 0; }   // released while the batch was out: it stays where it was dropped
-      else { p.x = X[i]; p.y = Y[i]; p.vx = VX[i]; p.vy = VY[i]; }
-    }
+    GraphPhys.landNodes(N, bo, X, Y, VX, VY);   // a held node at its pin, one dropped while the batch was out stays put
     ({ alpha, alphaTarget, seekN, still, calm, kePeak, quiet } = st);
     if (sTr && r.tr) {
       const T = r.tr, o = performance.timeOrigin;
@@ -12658,13 +13126,13 @@ async function startGraph(g, cfg) {
     const w = gwGet();
     if (!w) {                           // main thread: the frame budget bounds the batch
       const b = batch(steps, PH_BUDGET_MS);
-      land(b.gen, (g.__gpe || (g.__gpe = GraphPhys.create())).run(b), b.st, b.X, b.Y, b.VX, b.VY, b.PIN);
+      land(b.gen, (g.__gpe || (g.__gpe = GraphPhys.create())).run(b), b.st, b.X, b.Y, b.VX, b.VY, b);
       return;
     }
     const b = batch(steps, PH_WORKER_MS);
     inflight = true;
     w.onmessage = e => {
-      const d = e.data; land(b.gen, d.r, d.st, d.X, d.Y, d.VX, d.VY, b.PIN);
+      const d = e.data; land(b.gen, d.r, d.st, d.X, d.Y, d.VX, d.VY, b);
       if (g.simGen !== gen || quiet) { gwPut(); if (g.simGen === gen) wake(); return; }
       if (!(rcSnap && rcSnap.vraw === undefined)) pump();   // C5: rcPre must see the swap before any step
     };
@@ -12856,7 +13324,8 @@ async function startGraph(g, cfg) {
     if (rcSnap) { rcRecord(); updateTitle(); }   // C5: once, on the first paint after a re-centre
     perf.push("graph_draw", perf.now() - dT0, { renderer: glr ? "gl" : "2d", nodes: N.length, edges: gr.edges.length, ...gpu });
   }
-  let firstFrame = true, running = false, dirty = true, shadeNow = false;
+  let firstFrame = true, running = false, dirty = true, shadeNow = false, glOwed = false;   // glOwed: #279, see the settled branch of step()
+  let drag = null, moved = false;      // the held press (C3, below); declared before step(): its first run is synchronous and holdApply (#279) reads drag
   if (g.gwRelease) g.gwRelease();      // the sim this start retires gives its physics worker back
   const gen = ++simGen; g.simGen = gen;   // a newer startGraph on this canvas retires this sim
   // gwRelease: a sim retired between batches (cancelAnimationFrame + simGen = 0, nothing in the Worker)
@@ -12906,6 +13375,7 @@ async function startGraph(g, cfg) {
       if (g.perfT0) { perf.mark("graph_open", g.perfT0, { nodes: N.length, edges: gr.edges.length, kind: (g.tabs[g.active] || {}).kind || "-" }); g.perfT0 = null; }
     }
     if (rcSnap && rcSnap.vraw === undefined) rcPre();   // C5: before this frame's physics
+    holdApply();                       // #279: the node travel queued since the last frame, before its physics and draw
     // The settle test runs after EVERY physics step (ui/graph-phys.js), not once per frame: counted
     // per frame, "10 calm" meant 10..70 steps depending on how many steps each frame happened to
     // carry (wall clock), so the sim froze at a timing-dependent step and two runs of the same vault
@@ -12914,7 +13384,7 @@ async function startGraph(g, cfg) {
     pump();
     const anim = animT0 >= 0;          // a running timelapse draws every frame, settled or not
     const drew = dirty || anim;
-    if (drew) { draw(); dirty = false; }
+    if (drew) { draw(); dirty = false; glOwed = true; }
     if (anim && (animT0 < 0 || now - animPub >= 100)) { animPub = now; updateTitle(); }   // census [gfd:] anim=k/n follows the reveal
     if (quiet && !inflight && animT0 < 0) {   // settled: loop ends, CPU -> 0; publish node coords to the census
       running = false; gwPut();
@@ -12923,7 +13393,11 @@ async function startGraph(g, cfg) {
       // in the old colour). A loop that stops right after a draw would leave its last frame unseen, so
       // a settled GL loop draws the same frame once more on the next animation frame — nothing new to show,
       // it only pushes the real last frame onto the screen.
-      if (drew && glr) requestAnimationFrame(() => { if (g.simGen === gen && !running && glr) draw(); });
+      // #279: not only a draw in THIS frame is owed that push: a frame that drew and was followed by
+      // frames that did not (a batch that ran no step, the last one before quiet) left the same unseen
+      // frame — a quick drag's node stayed drawn at its old place under a label already at the new one.
+      // glOwed = a loop frame drew since the last push.
+      if (glOwed && glr) { glOwed = false; requestAnimationFrame(() => { if (g.simGen === gen && !running && glr) draw(); }); }
       // graphperf: a ggkeep tab left at rest comes back QUIET, so its very first frame lands here —
       // inside the tab_switch paint. v0.6.1 restarted hot and settled ~2 s later, outside it.
       // State is set now; the title + span flush are published after the next frame (afterPaint).
@@ -13102,7 +13576,7 @@ async function startGraph(g, cfg) {
   // fx/fy only WHILE HELD (R16.6, operator 2026-10-06: a released node is FREE
   // and settles back under the forces, as stock's does); on empty canvas it
   // pans the camera exactly as it always did. Click w/o movement still navigates.
-  let drag = null, moved = false;
+  // (drag, moved: declared above step() — #279 holdApply reads drag from the very first, synchronous step)
   // release: unpin the held node and drop the d3 alphaTarget back to 0, so the
   // sim cools from where it is (alpha ~0.3) instead of freezing the node. Every
   // way a hold can end goes through here: mouseup on the canvas, the pointer
@@ -13111,11 +13585,25 @@ async function startGraph(g, cfg) {
   // Pins exist only while held, so release clears EVERY pin in N: a refresh
   // during the hold (C3 carry) swaps in a new node object that carries fx/fy,
   // and that copy must be freed too.
+  // #279: node travel no frame has applied yet (drag.pdx/pdy, see holdApply) ends with the hold, as
+  // stock's does: a press, one jump and a release inside one frame leave the node at the press point.
+  // A hold that grabbed a node (GraphPhys.releaseHeld: a pin was set, or a node press went past the
+  // slop) leaves the sim re-flowing (GraphPhys.releaseHeat), as stock's: with the move applied but no
+  // physics step run yet, alpha still at its rest value froze the dropped node; a grab no frame
+  // applied ended with alphaTarget still 0 and was never re-flowed at all.
   const release = () => {
+    const d0 = drag;
     drag = null;
     if (window.__graphHeld === release) window.__graphHeld = null;
-    for (const q of N) if (q.fx != null) q.fx = q.fy = null;
-    if (alphaTarget !== 0) ev(() => { sTrMark("release"); alphaTarget = 0; calm = 0; kePeak = 0; seekN = 0; still = 0; quiet = false; g.graphSettled = false; if (g.simGen === gen) wake(); });
+    let pinned = false;
+    for (const q of N) if (q.fx != null) { q.fx = q.fy = null; pinned = true; }
+    const held = GraphPhys.releaseHeld(d0, moved, pinned);
+    if (alphaTarget !== 0 || held) ev(() => {
+      sTrMark("release");
+      const s = GraphPhys.releaseHeat({ alpha, alphaTarget, seekN, still, calm, kePeak, quiet }, held);
+      ({ alpha, alphaTarget, seekN, still, calm, kePeak, quiet } = s);
+      g.graphSettled = false; if (g.simGen === gen) wake();
+    });
   };
   if (!window.__graphRelWired) {        // once per window; whichever graph holds a node registers itself
     window.__graphRelWired = true;
@@ -13131,36 +13619,45 @@ async function startGraph(g, cfg) {
     drag = { x: e.clientX, y: e.clientY, node: i >= 0 ? N[i] : null };
     moved = false;
   };
-  cv.onmousemove = e => {
-    const r = cv.getBoundingClientRect();
-    if (drag) {
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (moved || dx * dx + dy * dy > 16) {
-        moved = true;
-        if (drag.node) {
-          // NODE drag. Pin on the first real movement, not on mousedown: a bare
-          // click must not stick a node it never moved. Pointer px -> world
-          // units via the camera scale, so a zoomed-out drag still tracks.
-          let p = drag.node;
-          if (!N.includes(p)) {          // a refresh swapped the node objects mid-hold: follow by name
-            p = drag.node = N.find(q => q.n === p.n);
-            if (!p) { release(); return; }
-          }
-          if (p.fx == null) { p.fx = p.x; p.fy = p.y; }
-          window.__graphHeld = release;
-          p.fx += dx / view.scale; p.fy += dy / view.scale;
-          p.x = p.fx; p.y = p.fy; p.vx = 0; p.vy = 0;
-          // d3 drag: alphaTarget 0.3 while held, the neighbours follow the node out
-          // (PLAN item 8: not reheat — alpha CLIMBS toward the target, as stock's)
-          if (alphaTarget !== 0.3 || quiet) ev(() => { sTrMark("hold"); alphaTarget = 0.3; calm = 0; kePeak = 0; seekN = 0; still = 0; quiet = false; g.graphSettled = false; wake(); });
-        } else {
-          view.tx += dx; view.ty += dy; view.ax = null;  // EMPTY canvas: camera pan, unchanged; drops the zoom anchor
-        }
-        drag.x = e.clientX; drag.y = e.clientY;
-        redraw();
-      }
+  // one pointer sample of the held press (GraphPhys.dragStep: nothing inside the 4 px click slop)
+  // #279: a NODE sample is only queued (GraphPhys.holdQueue); the next animation frame applies it
+  // (holdApply, top of step(), before that frame's physics and draw), so the disc, its edges and its
+  // label are always drawn from one applied position, and a release before that frame drops it.
+  function holdMove(e) {
+    const m = GraphPhys.dragStep(drag, moved, e.clientX, e.clientY);
+    if (!m) return;
+    const { dx, dy } = m;
+    moved = true;
+    if (drag.node) {
+      window.__graphHeld = release;
+      GraphPhys.holdQueue(drag, dx, dy);
+      wake();
       return;
     }
+    view.tx += dx; view.ty += dy; view.ax = null;  // EMPTY canvas: camera pan, unchanged; drops the zoom anchor
+    redraw();
+  }
+  function holdApply() {
+    if (!drag || !drag.node) return;
+    const m = GraphPhys.holdTake(drag);
+    if (!m) return;
+    // NODE drag. Pin on the first real movement, not on mousedown: a bare
+    // click must not stick a node it never moved. Pointer px -> world
+    // units via the camera scale, so a zoomed-out drag still tracks.
+    let p = drag.node;
+    if (!N.includes(p)) {          // a refresh swapped the node objects mid-hold: follow by name
+      p = drag.node = N.find(q => q.n === p.n);
+      if (!p) { release(); return; }
+    }
+    GraphPhys.holdPlace(p, m.dx / view.scale, m.dy / view.scale);   // pin on the first applied move, node at the pin
+    // d3 drag: alphaTarget 0.3 while held, the neighbours follow the node out
+    // (PLAN item 8: not reheat — alpha CLIMBS toward the target, as stock's)
+    if (alphaTarget !== 0.3 || quiet) ev(() => { sTrMark("hold"); alphaTarget = 0.3; calm = 0; kePeak = 0; seekN = 0; still = 0; quiet = false; g.graphSettled = false; wake(); });
+    dirty = true;
+  }
+  cv.onmousemove = e => {
+    const r = cv.getBoundingClientRect();
+    if (drag) { holdMove(e); return; }
     const [x, y] = toWorld(e.clientX - r.left, e.clientY - r.top);
     const h = hitTest(x, y);
     if (h !== hov) { hov = h; redraw(); gHover(g, e, N[h]); }   // cp-hover-editor: the engine hears every hover change
@@ -13306,6 +13803,11 @@ $("lgbtn").onclick = cmdLocalGraph;
 
 /* ---------- vault picker ---------- */
 function base(p) { return p.replace(/\/+$/, "").split("/").pop() || p; }
+/* a VAULT's name, from its absolute OS path. On Windows that path is `D:\notes`, so "\" ends a
+   name too (base() alone showed the whole path); elsewhere it is base(), so a Linux folder name
+   that contains "\" is still shown whole. Note paths keep base(): they are "/"-separated. */
+const VAULT_SEP_WIN = /Win/.test(navigator.platform);
+function vaultName(p) { return VAULT_SEP_WIN ? (p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p) : base(p); }
 
 function showPicker() {
   pmode = null;
@@ -13340,7 +13842,7 @@ async function loadRecent() {
   for (const p of ps) {
     const li = document.createElement("li");
     li.innerHTML = "<b></b><span></span>";
-    li.querySelector("b").textContent = base(p);
+    li.querySelector("b").textContent = vaultName(p);
     li.querySelector("span").textContent = p;
     li.onclick = () => openVault(p, true);  // boot picker: bind; open window: SWITCH (new process)
     if (vaultPath) {                         // vaultbleed: "open in new window" keeps this one
@@ -13382,8 +13884,47 @@ async function enterMode(m) {
   $("p-gonew").textContent = m === "create" ? "Create in new window" : "Open in new window";
   $("p-err").textContent = "";
   await browseTo(await inv("home_dir"));
+  if (OS_WIN) return winFolderMode(m);
   (m === "create" ? $("p-name") : $("p-path")).focus();
   if (vaultPath) { try { updateTitle(); } catch (_) {} }   // item 14: publish [pbtn:] for the sub-mode buttons (never at the boot picker)
+}
+/* Windows — the folder is chosen in the SYSTEM dialog (Rust pick_folder ->
+   pick_win.rs), not in the in-app list: Explorer's own picker knows the user's
+   quick access, OneDrive, network places and "New folder", and is what a Windows
+   user expects. The list (#p-dirs) is hidden there and a "Browse…" button takes
+   its place; the path field stays, so a path can still be typed or pasted.
+   The dialog only fills the field. Opening or creating still goes through the
+   same buttons and the same commands as before (pickerGo), where the backend
+   decides whether that folder may be a vault.
+     open:   the dialog comes up at once. At the boot picker there is nothing
+             else to decide, so a chosen folder opens directly; a cancel goes
+             back. With a vault already open the two buttons stay (this window,
+             or a new one) and the user picks.
+     create: the dialog chooses the PARENT folder; the name is typed. */
+async function winBrowse() {
+  let p = null;
+  try { p = await inv("pick_folder", { title: pmode === "create" ? "Choose where to create the vault" : "Open folder as vault", start: bpath || null }); }
+  catch (err) { $("p-err").textContent = String(err); return null; }
+  if (p) { bpath = p; $("p-path").value = p; $("p-err").textContent = ""; }
+  return p;
+}
+async function winFolderMode(m) {
+  $("p-dirs").hidden = true;
+  if (vaultPath) { try { updateTitle(); } catch (_) {} }   // item 14: publish [pbtn:], as enterMode does on the other path
+  let b = $("p-browse");
+  if (!b) {
+    b = document.createElement("button");
+    b.id = "p-browse"; b.type = "button"; b.textContent = "Browse…";
+    b.style.cssText = "align-self:flex-start;margin-top:8px";   // layout only; colours come from the picker's button rule
+    b.onclick = winBrowse;
+    $("p-dirs").after(b);
+  }
+  if (m === "create") { $("p-name").focus(); return; }
+  const p = await winBrowse();
+  if (pmode !== m) return;                    // the user went elsewhere while the dialog was up
+  if (!p) { if (!vaultPath) showPicker(); return; }
+  if (!vaultPath) return pickerGo(true);       // boot picker: one possible action, take it
+  $("p-go").focus();
 }
 $("p-create").onclick = () => enterMode("create");
 $("p-open").onclick = () => enterMode("open");
@@ -13463,14 +14004,16 @@ async function enterVault() {
   // vaultbleed: entered ONCE per process — there is no previous vault to tear
   // down (the session-replace path died with the in-process switch).
   if (state) throw new Error("enterVault: this process already has a vault");
-  $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + base(vaultPath);
+  $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + vaultName(vaultPath);
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
+  bootStep();                        // #281: each boot stage below restarts the reveal's stall window
   feCaFlag = "E"; bmCaFlag = "C";    // collapseall Q5: the empty-pane label flags start where Obsidian's do
   // R28.7: read the layout BEFORE the first render. renderLayout -> updateTitle
   // -> wsTouch arms a 400ms write, so reading later would race a write of the
   // empty boot layout over the file we came here to restore.
   const wdoc = await wsRead();
+  bootStep();
   const g = mkGroup();               // M6: one group, wrapped in a one-leaf split tree
   state = { root: { dir: "row", children: [g], fractions: [1] }, focused: null };
   renderLayout();
@@ -13478,29 +14021,41 @@ async function enterVault() {
   hideAc();
   edtBad = Ed.selfTest();            // R17: renderer + token map invariants -> [edt:] census
   await loadVaultCss();              // themefs R3: the vault's own snippet CSS, before first paint of a note
+  bootStep();
   if (window.Props) await Props.load();   // #119: Properties in document + types.json, before the first note shows its block
   await refreshTree();
+  bootStep();
   await refreshBm();                 // R9.4: menu label needs the cache early
   const names = await inv("list_notes");
+  bootStep();
   // R28.7 / R28.13: the restore, or — if there is no file, it is corrupt, or
   // nothing in it survived the degrade rule — the ordinary first-launch path.
   // Both land on a usable window; that is the whole point of R28.13.
-  if (!await wsApply(wdoc, names, true)) {
-    if (names.length) await openInTab(names[0], "boot");
-    else renderTabs(g);
-  }
+  // FR-TRIG-01 (goal fh098, MATCH stock 1.13.7): a fresh vault (no/corrupt/empty saved layout) boots
+  // into ONE empty "New tab" leaf with no note open — no auto-open of names[0], so no note is active
+  // and File recovery has nothing to snapshot at start.
+  if (!await wsApply(wdoc, names, true)) renderTabs(g);
   // #242: the layout is in — from here a group without tabs is stock's empty "New tab" leaf (an empty
   // vault, or a restored empty leaf), painted with its empty state
   leafBoot = true;
+  bootStep();
   for (const h of groups()) if (!h.tabs.length) await loadActive(h);
   wsmRefresh();                      // #94: the saved layouts of THIS vault, for the census and the manager (unawaited)
   perf.mark("boot", 0, { notes: names.length });   // perf: page start -> vault ready (first note rendered)
   Ed.fontWarm(fg());   // perfslow: the live preview's faces are built in idle time after boot, not inside the first note open that shows them
   switchReveal();   // item 14: a switch-started window shows itself only now, at the old window's rect
+  // #281 startup reveal: a vault-boot window is HIDDEN until here — layout, vault theme + snippets,
+  // tree and restored tabs are in, so the first frame the user sees is the whole workspace, not
+  // the parts arriving one by one. Unawaited, nothing after it waits on it. Community plugins load
+  // AFTER (below, unawaited): they never hold the reveal, and the backend shows the window anyway
+  // at reveal::FALLBACK if this line is never reached (a throw above, a stalled webview).
+  inv("boot_reveal").catch(() => {});
   // issue #115: the Daily notes core plugin reads the vault's core-plugins.json + daily-notes.json (on/off, options),
   // then autorun opens today's note — after the boot mark and the reveal, before community plugins load (Calendar /
   // Periodic Notes find instance.options filled)
   if (DN) { try { await DN.boot(); } catch (e) { console.error("[daily-notes] boot:", e); } }
+  // goal fh098: File recovery reads core-plugins.json + file-recovery.json (on/off, interval, history length)
+  if (FR) { try { await FR.boot(); } catch (e) { console.error("[file-recovery] boot:", e); } }
   // plugin-loader: enabled community plugins load once the vault is on screen (after the boot
   // mark), unawaited. Restricted mode (the default) = one plugins_state call, no plugin code.
   if (window.__osPluginHost && __osPluginHost.boot) __osPluginHost.boot(vaultPath);
@@ -13559,8 +14114,11 @@ async function saveBuf1(g) {
   let buf = bufOf(g);
   if (t && !t.kind && t.base != null) {
     const disk = await inv("read_note", { name: n });
-    if (disk !== t.base && disk !== buf) {
-      const merged = disk.startsWith(t.base) ? buf + disk.slice(t.base.length) : buf;
+    // FR-TYPES-06: line breaks compare as LF (the editor holds a CRLF note as LF; base may be either form)
+    const lf = EdSync.lf;
+    if (lf(disk) !== lf(t.base) && disk !== buf) {
+      // editsync (098): a three-way merge (base / buffer / disk); an external append is the R11.3 case of it
+      const merged = EdSync.merge3(lf(t.base), buf, lf(disk)).text;
       // F1 x R11.3: reloadInPlace sets base = the text we are ABOUT to write.
       // If the write then fails, base == buf and the tab reads CLEAN — the
       // exact loss F1 is about, reintroduced through the merge path. base
@@ -13574,6 +14132,11 @@ async function saveBuf1(g) {
   }
   if (!await saveNote(n, buf)) return false;   // F1: a failed save leaves the tab DIRTY, banner up
   setBase(t, buf);
+  // editsync (098): every other open editor of this note (split pane, other group, background tab)
+  // follows the bytes just written — one undo step there, unsaved typing there merged, not dropped
+  // (the merged saves are NOT awaited: one of them may follow back into g, whose save queue is this call)
+  if (t && !t.kind) { const dg = await EdSync.follow(n, buf, g.view); for (const h of dg) EdSync.saveMerged(h, n, true).catch(e => console.error("[editsync]", e)); }
+  EdSync.embedRefresh(n, buf);   // 098 FR-CONC-19
   return true;
 }
 // R11.2: replace the ACTIVE tab's text in place — caret line/col + scroll kept
@@ -13640,18 +14203,20 @@ async function onVaultChanged(c) {
       if (!t.kind && gone.has(t.name))
         await dropTab(g, i, renamedFrom.has(t.name) ? "external-rename" : "external-delete", "onVaultChanged#" + vcCount);
     }
-    for (const x of g.tabs) if (!x.kind && x !== g.tabs[g.active] && mod.has(x.name)) x.stale = true;  // R20: retained views re-read on switch
-    const t = g.active >= 0 ? g.tabs[g.active] : null;
-    if (!t || t.kind || !mod.has(t.name)) continue;
-    const ext = await inv("read_note", { name: t.name });
-    const buf = bufOf(g);
-    if (buf === ext) { t.base = ext; continue; }
-    if (buf === t.base) { await reloadInPlace(g, ext); continue; }   // clean: take disk
-    // R11.3 dirty: never lose typed text. External append on top of our base
-    // merges (buf + tail); anything else keeps the buffer. Either way re-save.
-    const merged = ext.startsWith(t.base) ? buf + ext.slice(t.base.length) : buf;
-    if (merged !== buf) await reloadInPlace(g, merged, ext);   // base = disk from the first paint: dirty throughout
-    t.base = ext; scheduleSave(g);
+    for (const x of g.tabs) if (!x.kind && x !== g.tabs[g.active] && mod.has(x.name)) x.stale = true;  // R20: retained views re-read on switch (EdSync.follow clears it for a view it updated)
+  }
+  // editsync (098): every open editor of a changed note (active, split, background) follows the disk
+  // as ONE undo step; a dirty one gets the three-way merge (never loses typed text, R11.3), its merged
+  // buffer is saved at once with the "merging changes" notice. Replaces the reloadInPlace (fresh state,
+  // no undo) of the active tab and the re-read-on-switch of background tabs.
+  for (const n of mod) EdSync.embedRefresh(n, null);   // 098 FR-CONC-19: reading-view embeds of a changed note re-render
+  const openMod = new Set();
+  for (const g of groups()) for (const x of g.tabs) if (!x.kind && mod.has(x.name) && x.view && x.view.loaded) openMod.add(x.name);
+  for (const n of openMod) {
+    let ext;
+    try { ext = await inv("read_note", { name: n }); } catch (e) { continue; }
+    const dg = await EdSync.follow(n, ext, null);
+    for (const h of dg) await EdSync.saveMerged(h, n);
   }
   await refreshTree();
   await refreshBm();
@@ -13664,8 +14229,9 @@ TAURI.event.listen("vault-css-changed", e => onVaultCssChanged(e.payload));  // 
 TAURI.event.listen("security-webgl", () => window.opensidianGraphGl());   // #144 toggle 5: security_set moved the effective WebGL value
 TAURI.event.listen("security-clip", e => say(String(e.payload || ""), "secclip"));   // #144 toggle 9: the native gate swallowed a clipboard key / middle-click
 // R31.1: a real OS drop arrives here, from Rust, never from a DOM drop event.
-// osdrop: the payload is [paths, x, y] (main.rs R31.1), x/y physical px in the webview
-TAURI.event.listen("drop-files", e => { const p = e.payload || []; attachDrop(p[0] || [], { x: p[1], y: p[2] }); });
+// osdrop: the payload is [offer, x, y] (xdnd.rs), x/y physical px in the webview; #280: the
+// offer is {ticket, names} — a one-shot ticket attach_files consumes, never the paths
+TAURI.event.listen("drop-files", e => { const p = e.payload || []; attachDrop(p[0] || {}, { x: p[1], y: p[2] }); });
 /* tab-dataloss: QUIT FLUSHES. The window close (button, Alt+F4, WM) and SIGTERM
    no longer destroy the page with a debounce timer still armed: the backend
    holds the quit and sends "app-quit" (main.rs QUIT_EVENT); this flushes every
@@ -13713,6 +14279,7 @@ function sgearTok() {
 }
 
 (async () => {
+  bootStep();                    // #281: the page's scripts are in
   await bootTheme();             // the root attribute is set synchronously inside
                                  // (system default), then the STORED choice replaces
                                  // it — one call site decides the boot theme.
@@ -13724,8 +14291,10 @@ function sgearTok() {
   const sw = await inv("get_sidebar_w").catch(() => null);   // ux-4
   if (sw >= 150) $("side").style.width = Math.min(600, sw) + "px";
   const rt = await inv("get_rside_tab").catch(() => null);   // rsidebar
+  bootStep();
   await hkLoad();                                             // R14 custom hotkeys
   await setRTab(RPANES[rt] ? rt : "bl", false);
+  bootStep();
   // vaultarg (README §5): a rejected `opensidian <dir>` argument is shown ONCE —
   // the notice banner when a vault opened, the picker's error line otherwise.
   // textContent only (say / p-err), never HTML.
@@ -13904,7 +14473,9 @@ function snavlTok() {
   const a = document.activeElement;
   const f = a && a.classList && a.classList.contains("snavi") ? a.dataset.pane :
             a ? (a.tagName.toLowerCase() + (a.id ? "#" + a.id : "")) : "-";
-  return " [snavl:" + out.join("|") + "] [snavf:" + f + "]";
+  // #425: [snava:<pane>] = the nav entry painted active (.is-active), "-" when none is
+  const act = n.querySelector(".snavi.is-active");
+  return " [snavl:" + out.join("|") + "] [snavf:" + f + "] [snava:" + (act ? act.dataset.pane : "-") + "]";
 }
 /* [snavf:] = where keyboard focus sits while settings is open (pane id of a focused
    nav entry, else tag#id). Instrument only: repaint the census on focus moves so a
@@ -13926,7 +14497,7 @@ function setTok() {
   return " [set:" + SMODEL.nav.length + "/" + SMODEL.rows.length + "/" + e + "]" +
          snavlTok() +
          " [spane:" + sPane + "/" + sRowsShown + "/" + sEnabledShown + "]" +
-         svtTok() + ssnTok() + sactTok() + slbTok() + sqfTok() + fontSetTok() + langTok() +
+         svtTok() + ssnTok() + sactTok() + slbTok() + sqfTok() + fontSetTok() + accSetTok() + langTok() +
          (window.__osPluginSettings ? __osPluginSettings.tok() : "") +
          (window.__osSecurity ? __osSecurity.tok() : "") +
          (sfpMs >= 0 ? " [sfp:" + sfpMs + "/" + sfpMax + "/" +
@@ -13951,12 +14522,14 @@ async function openSettings() {
   closeModal();
   $("settings").hidden = false;
   buildSettingsNav();
+  if (window.__osPluginSettings) __osPluginSettings.tabsChanged();   // #425: the Core plugins group follows a core switch flipped outside Settings (command, boot read)
   showSettingsPage(sPane);
   sfpEnd();        // BEFORE the census: updateTitle walks the whole document for
   updateTitle();   // the R22 overflow probe, and that is the instrument's cost, not the modal's
 }
 function closeSettings() {
   const r = sEdSel; sEdSel = null;
+  accPickClose(false);                  // #416: an open accent picker reverts with the modal
   settingsOpen = false; hkRec = null; fontPage = null;
   KC.close();                           // keychain-pane: and with the modal
   if (window.__osPluginSettings) __osPluginSettings.close();   // a plugin tab on screen gets its hide()
@@ -14000,7 +14573,8 @@ function buildSettingsNav() {
       nav.appendChild(h);
     }
     const d = document.createElement("div");
-    d.className = "snavi"; d.textContent = I18N.tk("snav-" + e.id, e.entry);
+    d.className = "snavi vertical-tab-nav-item";   /* #328: stock nav item classes, so theme .vertical-tab-nav-item(.is-active) rules match */
+    d.textContent = I18N.tk("snav-" + e.id, e.entry);
     d.dataset.pane = e.id; d.tabIndex = 0;
     d.onclick = () => showSettingsPage(e.id);
     d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); showSettingsPage(e.id); } };
@@ -14018,7 +14592,7 @@ function showSettingsPage(id) {
   const e = SMODEL.nav.find(n => n.id === id) || SMODEL.nav.find(n => n.entry === id);
   const pane = e ? e.id : "hotkeys";
   sPane = pane;
-  for (const d of $("snav").querySelectorAll(".snavi")) d.classList.toggle("sel", d.dataset.pane === pane);
+  for (const d of $("snav").querySelectorAll(".snavi")) { const on = d.dataset.pane === pane; d.classList.toggle("sel", on); d.classList.toggle("is-active", on); }   /* #328: stock active class */
   const pg = $("spage"); pg.innerHTML = ""; pg.className = "";
   const rows = SMODEL.rows.filter(r => r.tab === pane);   // what this pane owes the census
   sRowsShown = rows.length;
@@ -14074,12 +14648,16 @@ const SACT = {
   check_updates: (r, d) => sCheckUpdates(d),
 };
 /* Check for updates (updates.rs update_check): ONE signed-release check per press,
-   never in the background. Rust fetches the GitHub release list + SHA256SUMS(.asc)
-   and verifies the signature against the embedded pinned key; the page only shows
-   the verdict. The result line sits under the row description; a release link is
-   offered ONLY for status "available" (signed), and its URL is the one Rust built
-   from the validated tag, opened through open_external. [upd:<status>:<latest>]
-   is the census token a phase or a drive asserts on. */
+   never in the background. Rust fetches the GitHub release list + SHA256SUMS(.asc),
+   verifies the signature against the embedded pinned key(s) AND every release asset
+   against the signed sums (#294), and hands back a verdict already worded in the UI
+   language; the page only shows it. Under the verdict: the SIGNED sha256 of this
+   platform's release file as a sha256sum line (the user checks the download against
+   it; the app downloads nothing), then one line per warning (a higher release that
+   is unsigned or whose assets do not match). A release link is offered ONLY for
+   status "available", and its URL is the one Rust built from the validated tag,
+   opened through open_external. [upd:<status>:<latest>] is the census token a
+   phase or a drive asserts on. */
 let sUpd = null, sUpdBusy = false;
 function sCheckUpdates(d) {
   if (sUpdBusy) return;
@@ -14087,7 +14665,7 @@ function sCheckUpdates(d) {
   if (!info) return;
   let out = info.querySelector(".supd");
   if (!out) { out = document.createElement("div"); out.className = "sdesc supd"; info.appendChild(out); }
-  out.textContent = "Checking GitHub for a signed release…";
+  out.textContent = I18N.tk("update-checking", "Checking GitHub for a signed release…");
   sUpdBusy = true; sUpd = { status: "checking", latest: "" }; updateTitle();
   inv("update_check").then(res => {
     sUpd = { status: String(res.status), latest: String(res.latest || "") };
@@ -14095,13 +14673,22 @@ function sCheckUpdates(d) {
     out.dataset.status = sUpd.status;
     if (res.status === "available" && res.url) {
       const a = document.createElement("span"); a.className = "slink supdlink"; a.tabIndex = 0;
-      a.textContent = " View release";
+      a.textContent = " " + I18N.tk("update-view-release", "View release");
       a.onclick = ev => { ev.stopPropagation(); sOpenExt(String(res.url)); };
       out.appendChild(a);
     }
+    if ((res.status === "available" || res.status === "current") && res.sha256 && res.file) {
+      const h = document.createElement("div"); h.className = "supdsha";
+      h.textContent = String(res.sha256) + "  " + String(res.file);
+      out.appendChild(h);
+    }
+    for (const w of Array.isArray(res.warnings) ? res.warnings : []) {
+      const l = document.createElement("div"); l.className = "supdwarn"; l.textContent = String(w);
+      out.appendChild(l);
+    }
   }).catch(err => {
     sUpd = { status: "error", latest: "" };
-    out.textContent = "Could not check for updates: " + String(err && err.message || err);
+    out.textContent = I18N.tk("update-error", "Could not check for updates: " + String(err && err.message || err), { error: String(err && err.message || err) });
     out.dataset.status = "error";
   }).finally(() => { sUpdBusy = false; updateTitle(); });
 }
@@ -14493,6 +15080,7 @@ function sctl(r) {                            // the control cell for one row, o
     return d;
   }
   if (r.key === "baseFontSize") return fszCtl();          // fontset REQ-16: the live slider
+  if (r.key === "accentColor") return accCtl();           // #416: stock [Restore default][input type=color], no colour name
   if (r.key === "baseFontSizeAction") {                   // fontwheel REQ-1: Obsidian's toggle, live
     const d = document.createElement("div");
     d.className = "sctl toggle" + (qfsAct ? " on" : ""); d.id = "sqfs";
@@ -14684,6 +15272,7 @@ function renderHk() {
   updateTitle();
 }
 function hkKey(e) {                          // keyboard while settings is open
+  if (accPk) return accPickKey(e);           // #416: the accent picker first (Escape reverts, not closes Settings)
   if (hkRec) {                               // recording: next non-modifier chord binds, Esc cancels
     e.preventDefault(); e.stopPropagation();
     if (e.key === "Escape") { hkRec = null; return renderHk(); }

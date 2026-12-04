@@ -1,0 +1,211 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Linux build + test. Triggers (operator 2026-12-04: no CI - builds, SBOM - on non develop/main/release
+# branches; supersedes the 2026-11-23 "every pull_request" and 2026-11-27 "release PRs only" decisions):
+# push to main, v*-release (NOT develop, operator 2026-12-04 06:38Z) and release/** (no paths filter), and workflow_dispatch (input `pr`
+# tests a PR head on demand). NO pull_request trigger; every job also carries the BRANCH GUARD if:.
+#
+# Jobs:
+#   test          ubuntu-26.04 (x86_64). packaging/ci/linux-test.sh runs, INSIDE the pinned release
+#                 build container (packaging/ci/fedora-env.sh, fedport 2026-11-28: the digest-pinned
+#                 Fedora 44 OCI image + every rpm of packaging/ci/fedora-pkgset.lock.tsv, sha256 + rpm -K
+#                 verified, installed set == lock; sha256-checked Rust 1.98.0 = appimage-build.sh's pins):
+#                   cargo test --locked --no-fail-fast   (src-tauri, = box T0 scope; fails on any red test
+#                                                         AND if fewer than 669 tests / 592 lib tests pass)
+#                   cargo build --locked --profile devfast
+#                 The host step runs scripts/supply-chain/rust-toolchain.sh --manifest-only first (the pin
+#                 the container's tarball check derives from). Logs are uploaded as an artifact.
+#   supply-chain  .github/workflows/supply-chain.yml via workflow_call, on workflow_dispatch only (a PR
+#                 head tested with pr=<n>): pin-check, cargo audit / deny / vet, vendored JS CVE, glib
+#                 vendor check, VEX check, gate self-tests. On push supply-chain.yml runs by itself.
+#   NOT here - AppImage build + headless launch smoke (stays in release.yml + the coordinator box):
+#     - the headless Linux launch smoke runs in release.yml (job smoke, packaging/ci/launch-smoke.sh:
+#       Xvfb on the runner / in the pinned Fedora 44 base) on the release artifacts, not per PR.
+#     - a headless launch here needs an X server (xvfb / weston): apt on the runner host outside the
+#       pinned set, or a NEW pin in fedora-pkgset.lock.tsv (a release-env change), and it
+#       would only prove exec + WebKit start, which T1 already proves on every release candidate.
+#     - both AppImages = a copy of the release `appimage` job (podman + appimagetool + a second,
+#       release-profile build) on every PR.
+#   Floors: TOTAL_MIN / LIB_MIN in linux-test.sh (box count for develop 3b46919). Raise them when the
+#   suite grows; never lower them to make a PR green.
+#
+# workflow_dispatch input `pr` (a PR number): test that PR's head (refs/pull/<pr>/head) with THIS
+# workflow, without pushing to the PR branch. 0 / empty = the dispatched ref itself. The PR ref is
+# used only when inputs.pr > 0 (numeric compare: "0", "" and a push event's null all coerce to 0).
+# A bare `inputs.pr &&` test treated the dispatched "0" as truthy and checked out refs/pull/0/head
+# (runs 47263380254, 47263592400).
+#
+# Hardening (same rules as supply-chain.yml / macos.yml):
+#   - push + workflow_dispatch only; no pull_request and NEVER pull_request_target. Every job here is
+#     read-only (a dispatched pr=<n> run checks out the PR head with a read-only token, no secrets).
+#   - top-level permissions contents: read; the only widening is actions: read (read-only) on the
+#     supply-chain call, which sbom-crosscheck needs (see that job); no secrets referenced.
+#   - checkout never persists the token (persist-credentials: false).
+#   - every action pinned to a full commit SHA (the pins release.yml / supply-chain.yml already use).
+#   - NO caches (no actions/cache, no rust-cache, no setup-* cache): nothing a PR run writes can be
+#     restored by a release, scan or push run (audit F-17, CodeQL actions/cache-poisoning). The cargo
+#     home and target dir live in the job's workspace and are deleted at the end of the container run.
+#   - no continue-on-error; bash -eo pipefail.
+name: Linux build + test
+
+on:
+  # operator 2026-12-04: no CI on non develop/main/release branches -> NO pull_request (a PR runs
+  # feature-branch code); push to the integration + release branches only. A PR is still testable
+  # on demand: workflow_dispatch with pr=<n>.
+  push:
+    branches: [main, 'v*-release', 'release/**']
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'test the head of this PR number (refs/pull/<pr>/head); 0 = the dispatched ref'
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}-${{ inputs.pr > 0 && inputs.pr || 0 }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: '1.98.0'        # = rust-toolchain.toml = appimage-build.sh; checked by rust-toolchain.sh + linux-test.sh
+  CARGO_TERM_COLOR: always
+
+# BRANCH GUARD (operator 2026-12-04: no CI - builds, tests, SBOM - on non develop/main/release
+# branches). Every job below carries the same job-level if: as defense in depth on top of on:,
+# which old branch copies of this file can bypass. True only for schedule / workflow_dispatch /
+# release / workflow_run, or a ref of develop, main, release/**, v*-release or a v* tag. A
+# workflow_call sees its CALLER's event and ref, so release.yml (tags v*, v*-release) passes.
+jobs:
+  test:
+    # was: PR base main only (operator 2026-11-27); PRs no longer trigger this workflow at all.
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
+    name: cargo test + build (x86_64, pinned build container)
+    # dispatch with pr=<n> still tests any PR head on demand.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      - name: what is tested
+        shell: bash
+        env:
+          PR_INPUT: ${{ inputs.pr > 0 && inputs.pr || '' }}
+        run: |
+          echo "event ${GITHUB_EVENT_NAME} ref ${GITHUB_REF} pr-input ${PR_INPUT:-none} head $(git rev-parse HEAD)"
+          echo "image: ${ImageOS:-?} ${ImageVersion:-?} $(uname -m)"; grep -E '^(PRETTY_NAME|VERSION_ID)=' /etc/os-release
+          { echo "### Linux test of $(git rev-parse HEAD)"; echo "event ${GITHUB_EVENT_NAME}, pr input ${PR_INPUT:-none}"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: free disk (debug test build + devfast build of src-tauri)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Rust ${{ env.RUST_TOOLCHAIN }} dist manifest pin (scripts/supply-chain/rust-toolchain.sh)
+        run: bash scripts/supply-chain/rust-toolchain.sh --manifest-only
+      - name: packaging/ci/linux-test.sh (cargo test --locked full + cargo build --locked devfast)
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/linux-test
+        run: |
+          rc=0
+          bash packaging/ci/linux-test.sh "$GITHUB_WORKSPACE" || rc=$?
+          {
+            echo '```'
+            cat "$OUT/summary.txt" 2>/dev/null || echo "no summary (stage failed before the tests)"
+            grep -E '^test result:|^     Running' "$OUT/cargo-test.log" 2>/dev/null | head -80 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          df -h /
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # the logs, also when the step above failed (the job stays red)
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-test-x86_64
+          path: |
+            ${{ runner.temp }}/linux-test/summary.txt
+            ${{ runner.temp }}/linux-test/cargo-test.log
+            ${{ runner.temp }}/linux-test/cargo-build.log
+            ${{ runner.temp }}/linux-test/rpm.log
+            ${{ runner.temp }}/linux-test/pkgset.tsv
+          if-no-files-found: warn
+          retention-days: 14
+
+  icons:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
+    # #275: every committed icon PNG (Linux launcher/window icons + the macOS app icon) re-rendered
+    # from its svg with the pinned renderer (packaging/linux/render-icons.sh: Fedora 44 GA image by
+    # digest + librsvg2-tools-2.62.0-1.fc44) must equal the committed bytes: git status stays clean.
+    name: icons re-render (pinned librsvg) = committed PNGs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}
+      - name: packaging/linux/render-icons.sh, then git status must be clean
+        run: |
+          set -u
+          podman --version
+          bash packaging/linux/render-icons.sh
+          # *.png is gitignored (the icons are force-added): --ignored, or a NEW output that was never
+          # committed would not show up at all
+          for p in src-tauri/icons/icon.png src-tauri/icons/macos-1024.png packaging/linux/icons/{48,64,128,256,512}.png; do
+            git ls-files --error-unmatch "$p" >/dev/null || { echo "::error::$p is rendered but not committed"; exit 1; }
+          done
+          git status --porcelain --ignored -- src-tauri/icons packaging/linux/icons packaging/macos
+          if [ -n "$(git status --porcelain --ignored -- src-tauri/icons packaging/linux/icons packaging/macos)" ]; then echo "::error::re-rendered icons differ from the committed ones (git status not clean)"; exit 1; fi
+          echo "icons: re-render = committed bytes (git status clean)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: icons-rendered
+          path: |
+            src-tauri/icons/macos-1024.png
+            src-tauri/icons/icon.png
+            packaging/linux/icons/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+  supply-chain:
+    # dispatch only (the `pr` input path): on push to develop/main/release supply-chain.yml runs
+    # by its own push trigger, so calling it here as well would run every check twice.
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
+    name: supply chain
+    # a called workflow only gets what the caller grants: supply-chain.yml's sbom-crosscheck job (#299)
+    # asks for actions: read (sbom-scan-android artifact) -> without it the run is a startup_failure
+    # (same grant as release.yml). Read-only; nothing here can write.
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/supply-chain.yml
+    with:
+      ref: ${{ inputs.pr > 0 && format('refs/pull/{0}/head', inputs.pr) || '' }}

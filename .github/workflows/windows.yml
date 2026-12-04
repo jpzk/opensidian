@@ -1,0 +1,391 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Windows build: CI build + test of the Windows port (#34), x86_64 MSVC, UNSIGNED (no Authenticode
+# yet: SmartScreen warns). release.yml calls this workflow (job `windows`, workflow_call): the
+# installer, the portable exe and the Windows SBOM go into the DRAFT release and SHA256SUMS, and
+# draft-release needs every job here green (build + full test + installer smoke, SBOM + CVE scan).
+# It also runs by workflow_dispatch. No push / pull_request trigger, and every job carries the #420
+# branch guard (main, release/**, v*-release, v* tags; NOT develop): a workflow_call sees its
+# CALLER's ref, so release.yml (tags v*, v*-release, or a dispatch from a release branch) passes.
+#
+#   build    Rust from rust-toolchain.toml, dist manifest sha256 + rustc commit verified by
+#            scripts/supply-chain/rust-toolchain.sh (the Linux and macOS script, unchanged; it runs
+#            in the image's Git Bash, which has curl, sha256sum and awk);
+#            cargo build --locked --release of src-tauri; the binary must be an x86-64 PE.
+#            build-info: the exe's import table (dumpbin /dependents of the image's MSVC tools) ->
+#            CRT / WebView2Loader linkage, MSVC tools version, Inno Setup version + sha256 of ISCC.exe
+#            and Setup.e32, exe sha256 -> artifact build-info-windows-x86_64 (input of the sbom job;
+#            uploaded BEFORE the tests, so a red test does not hide the SBOM).
+#            Portable: the raw binary as opensidian-<ver>-windows-x86_64-unsigned.exe (+ .sha256).
+#   test     cargo test --locked --no-fail-fast of src-tauri. A failing test fails the job; the log
+#            is kept as an artifact and summarised in the job summary, as in macos.yml.
+#   setup    only once the tests passed: packaging/windows/opensidian.iss compiled by the image's
+#            Inno Setup 6 (no tauri bundler, no recompile, nothing downloaded) around the binary
+#            built above -> opensidian-<ver>-windows-x86_64-unsigned-setup.exe + .sha256.
+#            Smoke test: silent per-user install into a temp dir, the installed exe must be
+#            byte-identical to the built one, then silent uninstall must remove it.
+#            Installer + portable exe uploaded as artifact opensidian-<ver>-windows-x86_64-unsigned.
+# sbom      (ubuntu-26.04) CycloneDX opensidian-<ver>-windows-x86_64.cdx.json: rust-sbom.sh
+#            (--metadata all-features licenses, --resolve/--target x86_64-pc-windows-msvc) filtered by
+#            scripts/supply-chain/windows-sbom.sh to `cargo metadata --locked --filter-platform
+#            x86_64-pc-windows-msvc`, + vendored JS (vendor-sbom.sh) + WebView2 Runtime (system,
+#            evergreen, required, NOT bundled) + MSVC CRT as linked + Inno Setup (from build-info).
+#            sbom-validate.sh (inside windows-sbom.sh), license-policy.sh (G7), then osv-scanner
+#            (pinned, osv-scanner.pins) against the VEX: osv-fixed-gate.sh + every finding not covered
+#            by the VEX fails, as the macOS SBOM scan. Fail closed.
+#
+# Line endings: the image's Git has core.autocrlf=true, and a CRLF checkout fails the byte-exact
+# tests (fixtures, pinned themes, the Fluent and TSV data). The first step turns it off before the
+# checkout, so the tree is the repository's bytes whether or not .gitattributes covers every path.
+#
+# Runner label, pinned (never *-latest): windows-2025-vs2026, Windows Server 2025 x64 with Visual
+# Studio 2026 (actions/runner-images README, 2026-11-24; windows-latest points to it today). The
+# image's tools used: MSVC (Visual Studio Build Tools, found with vswhere; dumpbin), rustup, Git
+# Bash, PowerShell, jq, Inno Setup 6 (6.7.1 on the image today; the build-info step reads the version
+# from ISCC.exe's banner, refuses any major but 6 and records version + sha256 of ISCC.exe and
+# Setup.e32; the setup step refuses an ISCC.exe that differs from the recorded one). WebView2 is not
+# needed to build or to run the tests. Not covered: Windows on Arm (windows-11-arm).
+#
+# Hardening, as macos.yml: permissions contents: read; no secrets (the windows job has none at all;
+# the sbom job passes github.token only to raise the GitHub API rate limit, as macos.yml); checkout
+# does not persist the token; no caches; every action pinned to a full commit SHA (same pins as
+# macos.yml); bash -eo pipefail; no continue-on-error; a timeout on every job.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      setup:
+        description: 'file name of the unsigned installer (in artifact opensidian-<ver>-windows-x86_64-unsigned with its .sha256)'
+        value: ${{ jobs.build.outputs.setup }}
+      setup_sha256:
+        description: 'sha256 of the unsigned installer (from the job that built it)'
+        value: ${{ jobs.build.outputs.setup_sha256 }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  # a tag build is never cancelled by a re-push of the same tag (same rule as release.yml)
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_TOOLCHAIN: '1.98.0'     # = rust-toolchain.toml; rust-toolchain.sh refuses a mismatch
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: '5'
+
+jobs:
+  build:
+    name: build + test Windows x86_64 (windows-2025-vs2026)
+    runs-on: windows-2025-vs2026
+    # #420: no CI on non develop/main/release refs, manual dispatch included.
+    if: >-
+      ${{ github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v') }}
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      setup: ${{ steps.setup.outputs.setup }}
+      setup_sha256: ${{ steps.setup.outputs.setup_sha256 }}
+    steps:
+      - name: git, no CRLF conversion
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+          git --version
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: runner, Windows, tools
+        run: |
+          echo "image: ${ImageOS:-?} ${ImageVersion:-?}  arch: ${RUNNER_ARCH:-?}"
+          [ "${RUNNER_ARCH:-}" = "X64" ] || { echo "::error::runner arch is ${RUNNER_ARCH:-?}, want X64"; exit 1; }
+          cmd.exe //d //c ver
+          bash --version | head -1
+          command -v curl sha256sum awk
+      - name: toolchain ${{ env.RUST_TOOLCHAIN }} (manifest sha256 + rustc commit, rust-toolchain.toml)
+        run: |
+          rustup --version
+          bash scripts/supply-chain/rust-toolchain.sh
+          rustc -vV
+          [ "$(rustc -vV | sed -n 's/^host: //p')" = "x86_64-pc-windows-msvc" ] || { echo "::error::rustc host is not x86_64-pc-windows-msvc"; exit 1; }
+      - name: cargo build --locked --release (x86_64-pc-windows-msvc)
+        working-directory: src-tauri
+        run: |
+          cargo build --locked --release
+          B=target/release/opensidian.exe
+          file "$B"
+          file "$B" | grep -q 'PE32+ executable.*x86-64' || { echo "::error::$B is not an x86-64 PE"; exit 1; }
+          sha256sum "$B"
+      - id: ver
+        name: version from tauri.conf.json
+        run: |
+          V=$(jq -r .version src-tauri/tauri.conf.json); V=${V%.0}
+          printf '%s' "$V" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "::error::bad version '$V'"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"; echo "version $V ($(jq --version))"
+      - name: build-info (exe imports via dumpbin, MSVC tools, Inno Setup version + sha256)
+        env:
+          MSYS2_ARG_CONV_EXCL: '*'   # dumpbin /dependents, ISCC /?: Git Bash must not turn them into paths
+        run: |
+          set -u
+          I="$(cygpath -u "$RUNNER_TEMP")/info"; mkdir -p "$I"
+          B=src-tauri/target/release/opensidian.exe
+          # MSVC: the Visual Studio instance with the x64 C++ tools (the one rustc's linker lookup uses)
+          VSWHERE="$(cygpath -u 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe')"
+          [ -f "$VSWHERE" ] || { echo "::error::vswhere.exe not on this image"; exit 1; }
+          VS=$("$VSWHERE" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r' | head -n 1)
+          [ -n "$VS" ] || { echo "::error::no Visual Studio with the x64 C++ tools"; exit 1; }
+          VSU="$(cygpath -u "$VS")"
+          MSVC=$(tr -d '\r\n ' < "$VSU/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt")
+          printf '%s' "$MSVC" | grep -Eqx '[0-9]+(\.[0-9]+){1,3}' || { echo "::error::bad MSVC tools version '$MSVC'"; exit 1; }
+          DUMPBIN="$VSU/VC/Tools/MSVC/$MSVC/bin/Hostx64/x64/dumpbin.exe"
+          [ -f "$DUMPBIN" ] || { echo "::error::dumpbin.exe not found ($DUMPBIN)"; exit 1; }
+          "$DUMPBIN" /nologo /dependents "$(cygpath -w "$B")" | tr -d '\r' > "$I/dependents.txt"
+          cat "$I/dependents.txt"
+          DLLS=$(awk '/has the following dependencies/ {on=1; next} /Summary/ {on=0} on && $1 ~ /\.[dD][lL][lL]$/ {print $1}' "$I/dependents.txt" | sort -fu | paste -sd, -)
+          [ -n "$DLLS" ] || { echo "::error::no DLL imports parsed from dumpbin"; exit 1; }
+          has() { printf ',%s,' "$DLLS" | tr 'A-Z' 'a-z' | grep -Eq ",$1,"; }
+          if has 'vcruntime140(_[0-9])?\.dll'; then VCRT=dynamic; else VCRT=static; fi
+          if has '(ucrtbase\.dll|api-ms-win-crt-[a-z0-9-]+\.dll)'; then UCRT=dynamic; else UCRT=static; fi
+          if has 'webview2loader\.dll'; then WV2L=dynamic; else WV2L=static; fi
+          # Inno Setup: major pinned from ISCC.exe's banner ("Inno Setup 6.x.y Command-Line Compiler";
+          # the exe's version resource reads 0.0.0.0); version + sha256 of ISCC.exe and of the
+          # Setup.e32 stub it embeds (the first code to run on a user's machine) recorded (10-F5).
+          # Some images print the major only ("Inno Setup 6 Command-Line Compiler"): 6 or 6.x[.y[.z]]
+          # accepted, the ISCC.exe/Setup.e32 sha256s pin the exact build
+          ISCC='C:\Program Files (x86)\Inno Setup 6\ISCC.exe'; ISCC_U="$(cygpath -u "$ISCC")"
+          [ -f "$ISCC_U" ] || { echo "::error::Inno Setup 6 not on this image ($ISCC)"; exit 1; }
+          BANNER=$( { "$ISCC_U" '/?' 2>&1 || true; } | tr -d '\r')
+          IV=$(printf '%s\n' "$BANNER" | sed -nE 's/^Inno Setup ([0-9]+(\.[0-9]+)*) Command-Line Compiler.*/\1/p' | head -n 1)
+          printf '%s' "$IV" | grep -Eq '^6(\.[0-9]+){0,3}$' || { echo "::error::Inno Setup ISCC.exe version '$IV' is not 6.x"; printf '%s\n' "$BANNER" | head -n 5; exit 1; }
+          E32_U="$(dirname "$ISCC_U")/Setup.e32"
+          [ -f "$E32_U" ] || { echo "::error::Setup.e32 not next to ISCC.exe"; exit 1; }
+          WMIN=$(sed -n 's/^MinVersion=\([0-9.]*\).*/\1/p' packaging/windows/opensidian.iss | head -n 1)
+          [ -n "$WMIN" ] || { echo "::error::no MinVersion in opensidian.iss"; exit 1; }
+          {
+            echo "TRIPLE=x86_64-pc-windows-msvc"
+            echo "WINDOWS_MIN=$WMIN"
+            echo "INNO_SETUP_VERSION=$IV"
+            echo "ISCC_SHA256=$(sha256sum < "$ISCC_U" | cut -c1-64)"
+            echo "SETUP_E32_SHA256=$(sha256sum < "$E32_U" | cut -c1-64)"
+            echo "MSVC_TOOLS=$MSVC"
+            echo "VCRUNTIME=$VCRT"
+            echo "UCRT=$UCRT"
+            echo "WEBVIEW2_LOADER=$WV2L"
+            echo "BUILD_IMAGE=${ImageOS:-unknown} ${ImageVersion:-unknown}"
+            echo "EXE_SHA256=$(sha256sum < "$B" | cut -c1-64)"
+            echo "DLLS=$DLLS"
+          } | tee "$I/build-info-windows-x86_64.env"
+          { echo "### build-info Windows x86_64"; echo '```'; cat "$I/build-info-windows-x86_64.env"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-info-windows-x86_64
+          path: ${{ runner.temp }}/info/build-info-windows-x86_64.env
+          if-no-files-found: error
+          retention-days: 14
+      - name: portable exe (the raw release binary) + sha256
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          set -u
+          D="$(cygpath -u "$RUNNER_TEMP")/dist"; mkdir -p "$D"
+          P="opensidian-$VER-windows-x86_64-unsigned.exe"
+          cp src-tauri/target/release/opensidian.exe "$D/$P"
+          (cd "$D" && sha256sum "$P" > "$P.sha256" && cat "$P.sha256")
+          [ "$(cut -c1-64 "$D/$P.sha256")" = "$(sed -n 's/^EXE_SHA256=//p' "$(cygpath -u "$RUNNER_TEMP")/info/build-info-windows-x86_64.env")" ] \
+            || { echo "::error::portable exe sha256 != build-info EXE_SHA256"; exit 1; }
+      - name: cargo test --locked (src-tauri)
+        working-directory: src-tauri
+        run: |
+          L="$(cygpath -u "$RUNNER_TEMP")/cargo-test-windows-x86_64.log"
+          rc=0
+          cargo test --locked --no-fail-fast > "$L" 2>&1 || rc=$?
+          cat "$L"
+          {
+            echo "### cargo test Windows x86_64 (rc=$rc)"
+            echo '```'
+            grep -E '^test result|^     Running|FAILED|panicked' "$L" | head -200
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "cargo test rc=$rc"
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # the log of the step above, also when it failed (the job stays red)
+        if: ${{ !cancelled() }}
+        with:
+          name: cargo-test-windows-x86_64
+          path: ${{ runner.temp }}/cargo-test-windows-x86_64.log
+          if-no-files-found: error
+          retention-days: 14
+      - id: setup
+        name: setup (Inno Setup, packaging/windows/opensidian.iss)
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          MSYS2_ARG_CONV_EXCL: '*'   # ISCC takes /D and /O switches: Git Bash must not turn them into paths
+        run: |
+          ISCC='C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          [ -f "$ISCC" ] || { echo "::error::Inno Setup 6 not on this image ($ISCC)"; exit 1; }
+          # 10-F5: the compiler and the Setup.e32 stub it embeds (the first code to run on a user's
+          # machine) are the image's: pin the major from the version ISCC.exe prints in its banner
+          # ("Inno Setup 6.x.y Command-Line Compiler"; the exe's version resource reads 0.0.0.0), and
+          # record version + sha256 of both in the job summary so a change of either is visible per run
+          BANNER=$( { "$ISCC" '/?' 2>&1 || true; } | tr -d '\r')
+          IV=$(printf '%s\n' "$BANNER" | sed -nE 's/^Inno Setup ([0-9]+(\.[0-9]+)*) Command-Line Compiler.*/\1/p' | head -n 1)
+          printf '%s' "$IV" | grep -Eq '^6(\.[0-9]+)*$' || { echo "::error::Inno Setup ISCC.exe version '$IV' is not 6.x"; printf '%s\n' "$BANNER" | head -n 5; exit 1; }
+          ISCC_U="$(cygpath -u "$ISCC")"; E32_U="$(dirname "$ISCC_U")/Setup.e32"
+          [ -f "$E32_U" ] || { echo "::error::Setup.e32 not next to ISCC.exe"; exit 1; }
+          {
+            echo "### Inno Setup $IV"
+            echo '```'
+            sha256sum "$ISCC_U" "$E32_U"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          # the compiler + stub must be the ones build-info recorded (= what the Windows SBOM lists)
+          BI="$(cygpath -u "$RUNNER_TEMP")/info/build-info-windows-x86_64.env"
+          [ "$IV" = "$(sed -n 's/^INNO_SETUP_VERSION=//p' "$BI")" ] || { echo "::error::ISCC version $IV != build-info"; exit 1; }
+          [ "$(sha256sum < "$ISCC_U" | cut -c1-64)" = "$(sed -n 's/^ISCC_SHA256=//p' "$BI")" ] || { echo "::error::ISCC.exe sha256 != build-info"; exit 1; }
+          [ "$(sha256sum < "$E32_U" | cut -c1-64)" = "$(sed -n 's/^SETUP_E32_SHA256=//p' "$BI")" ] || { echo "::error::Setup.e32 sha256 != build-info"; exit 1; }
+          OUT="$(cygpath -w "$RUNNER_TEMP")\\dist"
+          EXE="$(cygpath -w "$PWD/src-tauri/target/release/opensidian.exe")"
+          "$ISCC" /Qp "/DAppVersion=$VER" "/DAppExe=$EXE" "/O$OUT" 'packaging\windows\opensidian.iss'
+          cd "$(cygpath -u "$OUT")"
+          S="opensidian-$VER-windows-x86_64-unsigned-setup.exe"
+          [ -f "$S" ] || { echo "::error::$S not produced"; ls -l; exit 1; }
+          file "$S" | grep -q 'PE32 executable' || { echo "::error::$S is not a PE"; exit 1; }
+          sha256sum "$S" > "$S.sha256"
+          cat "$S.sha256"
+          echo "setup=$S" >> "$GITHUB_OUTPUT"
+          echo "setup_sha256=$(cut -c1-64 "$S.sha256")" >> "$GITHUB_OUTPUT"
+      - name: setup smoke test (silent install, compare, silent uninstall)
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          MSYS2_ARG_CONV_EXCL: '*'
+        run: |
+          D="$(cygpath -u "$RUNNER_TEMP")/dist"
+          S="$D/opensidian-$VER-windows-x86_64-unsigned-setup.exe"
+          T="$(cygpath -u "$RUNNER_TEMP")/opensidian-installed"
+          "$S" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER "/DIR=$(cygpath -w "$T")" "/LOG=$(cygpath -w "$D/../setup-install.log")"
+          [ -f "$T/opensidian.exe" ] || { echo "::error::not installed"; cat "$D/../setup-install.log"; exit 1; }
+          A=$(sha256sum < "$T/opensidian.exe" | cut -c1-64); B=$(sha256sum < src-tauri/target/release/opensidian.exe | cut -c1-64)
+          [ "$A" = "$B" ] || { echo "::error::installed exe $A != built exe $B"; exit 1; }
+          echo "installed exe = built exe ($A)"
+          ls -l "$T"
+          [ -x "$T/unins000.exe" ] || { echo "::error::no uninstaller"; exit 1; }
+          "$T/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          # the uninstaller finishes in a copy of itself started in %TEMP%: wait for the files to go
+          for i in $(seq 1 60); do [ -e "$T/opensidian.exe" ] || break; sleep 1; done
+          [ ! -e "$T/opensidian.exe" ] || { echo "::error::uninstall left opensidian.exe"; exit 1; }
+          echo "uninstalled"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opensidian-${{ steps.ver.outputs.version }}-windows-x86_64-unsigned
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  sbom:
+    # #420 branch guard, the same expression as the build job
+    if: >-
+      ${{ !cancelled() && (github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
+    name: Windows SBOM + license policy + CVE scan x86_64
+    needs: build
+    # build-info is uploaded before the test step: a red test must not hide the SBOM. A missing
+    # build-info (the build itself failed) fails the download below -> fail closed.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      TRIPLE: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-info-windows-x86_64
+          path: ${{ runner.temp }}/info
+      - name: toolchain ${{ env.RUST_TOOLCHAIN }} (manifest sha256 + rustc commit, rust-toolchain.toml)
+        run: bash scripts/supply-chain/rust-toolchain.sh
+      - name: cargo metadata (--all-features for licenses, --filter-platform x86_64-pc-windows-msvc for scope)
+        working-directory: src-tauri
+        run: |
+          cargo metadata --locked --format-version 1 --all-features > "$RUNNER_TEMP/metadata-all.json"
+          cargo metadata --locked --format-version 1 --filter-platform "$TRIPLE" > "$RUNNER_TEMP/metadata-windows.json"
+          echo "resolved packages for $TRIPLE: $(jq '.resolve.nodes | length' "$RUNNER_TEMP/metadata-windows.json")"
+      - name: SBOM parts (rust-sbom.sh, vendor-sbom.sh) + windows-sbom.sh (+ sbom-validate.sh inside)
+        id: sbom
+        run: |
+          set -u
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          V=$(jq -r .version src-tauri/tauri.conf.json); V=${V%.0}
+          P="$RUNNER_TEMP/parts"; I="$RUNNER_TEMP/info/build-info-windows-x86_64.env"; mkdir -p "$P" "$RUNNER_TEMP/out"
+          cat "$I"
+          scripts/supply-chain/rust-sbom.sh --metadata "$RUNNER_TEMP/metadata-all.json" \
+            --resolve "$RUNNER_TEMP/metadata-windows.json" --target "$TRIPLE" src-tauri/Cargo.lock > "$P/rust.cdx.json"
+          scripts/supply-chain/vendor-sbom.sh > "$P/vendor.cdx.json"
+          F=$(scripts/supply-chain/windows-sbom.sh -m "$RUNNER_TEMP/metadata-windows.json" \
+                -r "$P/rust.cdx.json" -j "$P/vendor.cdx.json" -b "$I" -o "$RUNNER_TEMP/out" -v "$V")
+          [ "$(basename "$F")" = "opensidian-$V-windows-x86_64.cdx.json" ] || { echo "::error::unexpected SBOM name $F"; exit 1; }
+          scripts/supply-chain/sbom-validate.sh "$F"
+          echo "components: $(jq '.components | length' "$F")  (Cargo.lock: $(jq '.components | length' "$P/rust.cdx.json"), cargo for $TRIPLE: $(jq '[.components[] | select(.purl // "" | startswith("pkg:cargo/"))] | length' "$F"), npm: $(jq '[.components[] | select(.purl // "" | startswith("pkg:npm/"))] | length' "$F"))"
+          jq -c '.components[] | select((."bom-ref" // "" | test("^(os|msvc):")) or (.purl // "" | startswith("pkg:generic/")))' "$F"
+          (cd "$RUNNER_TEMP/out" && sha256sum "$(basename "$F")" | tee "$(basename "$F").sha256")
+          echo "file=$(basename "$F")" >> "$GITHUB_OUTPUT"
+      - name: license policy (license-policy.sh, G7)
+        env:
+          F: ${{ steps.sbom.outputs.file }}
+        run: scripts/supply-chain/license-policy.sh "$RUNNER_TEMP/out/$F"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-windows-x86_64
+          path: |
+            ${{ runner.temp }}/out/${{ steps.sbom.outputs.file }}
+            ${{ runner.temp }}/out/${{ steps.sbom.outputs.file }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - name: osv-scanner (pinned version + per-arch sha256, osv-scanner.pins)
+        run: |
+          bin=$(scripts/supply-chain/osv-install.sh --pinned "$RUNNER_TEMP/osv")
+          echo "OSV=$bin" >> "$GITHUB_ENV"
+      - name: osv scan Windows SBOM against the VEX (live OSV database, fail closed)
+        env:
+          F: ${{ steps.sbom.outputs.file }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/osvcfg"
+          scripts/supply-chain/vex-osv-config.sh > "$RUNNER_TEMP/osvcfg/osv-scanner.toml"
+          # osv-json.sh: osv-scanner rc must be 0 (clean) or 1 (findings) and the JSON must carry
+          # .results; anything else (127/128, no network, bad SBOM) fails this step
+          scripts/supply-chain/osv-json.sh "$RUNNER_TEMP/osv-windows-x86_64.json" \
+            "$OSV" scan source --config "$RUNNER_TEMP/osvcfg/osv-scanner.toml" --format json \
+            -L "$RUNNER_TEMP/out/$F" 2> "$RUNNER_TEMP/osv.err" \
+            || { cat "$RUNNER_TEMP/osv.err" >&2; exit 1; }
+          cat "$RUNNER_TEMP/osv.err" >&2
+          # coverage from osv-scanner's own "found N packages" line: osv-scanner counts every SBOM
+          # component with a purl, i.e. the cargo + npm purls (scanned) plus pkg:generic/inno-setup
+          # (read, then dropped as "local/unscannable": no OSV ecosystem). WebView2, the CRT and
+          # Windows carry no purl and are listed, not scanned.
+          n=$(sed -n 's/^Scanned .* file and found \([0-9][0-9]*\) packages$/\1/p' "$RUNNER_TEMP/osv.err")
+          want=$(jq '[.components[] | select(.purl // "" | test("^pkg:(cargo|npm)/"))] | length' "$RUNNER_TEMP/out/$F")
+          gen=$(jq '[.components[] | select(.purl // "" | startswith("pkg:generic/"))] | length' "$RUNNER_TEMP/out/$F")
+          echo "osv-scanner read ${n:-?} packages from the SBOM; SBOM cargo + npm purls: $want, pkg:generic: $gen"
+          [ -n "$n" ] && [ "$want" -gt 0 ] && [ "$n" -eq $((want + gen)) ] \
+            || { echo "::error::osv-scanner did not read every SBOM package (${n:-none} != $want + $gen)"; exit 1; }
+          # gate 1 (as the release's WebKit gate): no finding with a fixed version
+          scripts/supply-chain/osv-fixed-gate.sh "$RUNNER_TEMP/osv-windows-x86_64.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          # gate 2 (as the macOS SBOM scan): no finding at all that the VEX does not cover
+          jq -r '.results[].packages[]? | select((.vulnerabilities // []) | length > 0)
+                 | "\(.package.ecosystem) \(.package.name)@\(.package.version): \([.vulnerabilities[].id] | join(", "))"' \
+            "$RUNNER_TEMP/osv-windows-x86_64.json" | tee "$RUNNER_TEMP/findings.txt"
+          bad=$(jq '[.results[].packages[]? | select((.vulnerabilities // []) | length > 0)] | length' "$RUNNER_TEMP/osv-windows-x86_64.json")
+          echo "packages with findings not covered by the VEX: $bad"
+          [ "$bad" -eq 0 ] || { echo "::error::$bad package(s) with CVEs not covered by the VEX"; exit 1; }

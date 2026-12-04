@@ -10,16 +10,35 @@
 #   opensidian-<ver>-<arch>.flatpak            packaging/flatpak/build.sh
 #   opensidian-<ver>-<arch>.rpm                packaging/ci/rpm-build.sh (fedora:44 GA by digest, per arch)
 #   opensidian-<ver>-<arch>.deb                packaging/ci/deb-build.sh (debian:trixie multi-arch index digest)
-#   SHA256SUMS                                 sha256sum of the ten, x86_64 five first (scripts/release.sh order),
-#                                              then the two macOS zips (x86_64, aarch64)
+#   SHA256SUMS                                 sha256sum of EVERY other release asset (scripts/supply-chain/
+#                                              release-sums.sh): the ten Linux packages first in scripts/release.sh
+#                                              order (x86_64 five, then aarch64), then every other asset (macOS
+#                                              zips + dmg, all SBOMs, all .sha256 files) in C name order.
+#                                              draft-release checks the uploaded draft: asset names minus
+#                                              SHA256SUMS == SHA256SUMS entries, each hash == the GitHub digest
 #   opensidian-<ver>-<arch>.cdx.json (+ .sha256)  the SBOM, generated in the appimage job INSIDE the
 #                                              pinned build container (sbom-local.sh --release), attested
 # macOS, UNSIGNED (not code-signed, not notarized yet), from .github/workflows/macos.yml (workflow_call,
-# job `macos`: native macos-26 arm64 + macos-26-intel runners, cargo build + the full cargo test, then
-# the macOS SBOM + osv CVE scan against the VEX, fail closed). draft-release needs ALL of it green:
-#   opensidian-<ver>-macos-<arch>-unsigned.app.zip   Opensidian.app, <arch> = aarch64 | x86_64
-#   opensidian-<ver>-macos-<arch>.cdx.json (+ .sha256)  the macOS SBOM (Cargo graph for the apple
+# job `macos`: native macos-26 arm64 + macos-26-intel runners, cargo build + the full cargo test per
+# arch, lipo -> ONE universal app + launch smoke of it on both arches, then every macOS SBOM + osv CVE
+# scan against the VEX, fail closed). draft-release needs ALL of it green:
+#   opensidian-<ver>-universal.dmg (+ .sha256)  RECOMMENDED: Opensidian.app with one fat binary
+#                                              (x86_64 + arm64), drag-install dmg; macOS runs the native slice
+#   opensidian-<ver>-macos-universal.cdx.json (+ .sha256)  its SBOM (union of the Cargo graphs for both
+#                                              apple triples + vendored JS + WKWebView as an OS component)
+#   opensidian-<ver>-macos-<arch>-unsigned.app.zip   alternative per-arch Opensidian.app, <arch> = aarch64 | x86_64
+#   opensidian-<ver>-macos-<arch>.cdx.json (+ .sha256)  the per-arch macOS SBOM (Cargo graph for the apple
 #                                              triple + vendored JS + WKWebView as an OS component)
+# Windows, UNSIGNED (no Authenticode signature yet: SmartScreen warns on first run), from
+# .github/workflows/windows.yml (workflow_call, job `windows`: windows-2025-vs2026 runner, cargo build +
+# the full cargo test, Inno Setup installer + silent install/uninstall smoke, then the Windows SBOM +
+# license policy + osv CVE scan against the VEX, fail closed). draft-release needs ALL of it green:
+#   opensidian-<ver>-windows-x86_64-unsigned-setup.exe (+ .sha256)  RECOMMENDED: Inno Setup installer
+#                                              (PrivilegesRequired=lowest; WebView2 = the OS evergreen runtime)
+#   opensidian-<ver>-windows-x86_64-unsigned.exe     alternative portable exe (the same binary, no install)
+#   opensidian-<ver>-windows-x86_64.cdx.json (+ .sha256)  its SBOM (Cargo graph resolved for
+#                                              x86_64-pc-windows-msvc + vendored JS + WebView2 runtime as an
+#                                              external OS component + MSVC CRT linkage + Inno Setup version)
 # The recipe is the one releases are cut with today (harness scripts/release.sh +
 # bin/hz/release-build.sh): ONE cargo build PER ARCH, both AppImages from that binary,
 # rpm + deb wrap the SAME binary (each stage refuses unless its /usr/bin/opensidian
@@ -50,7 +69,7 @@ on:
     tags: ['v*']
     # release branch v<ver>-release: builds and stages the DRAFT for tag v<ver>.
     # The tag itself is created by GitHub only when the operator publishes.
-    branches: ['v0.9.4-release']
+    branches: ['v0.9.7-release']
 
 permissions:
   contents: read
@@ -107,8 +126,10 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "tag $TAG"
       # The runner is only a HOST from here on (#189): ubuntu-26.04 floats by design, but nothing it
       # ships is compiled in or bundled. The build environment is packaging/ci/appimage-build.sh's
-      # digest-pinned ubuntu:26.04 image + snapshot.ubuntu.com apt + pkg=version + sha256-checked Rust.
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      # digest-pinned Fedora-Container-Base-Generic-44-1.7 OCI archive + the exact rpm set of
+      # packaging/ci/fedora-pkgset.lock.tsv (kojipkgs, sha256 + Fedora 44 GPG rpm -K, offline
+      # rpm install, no repo) + sha256-checked Rust (packaging/ci/fedora-env.sh).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           workspaces: src-tauri
@@ -123,7 +144,7 @@ jobs:
       # SBOM (G1): generated INSIDE the same pinned build container right after the build, from the
       # built binary (appimage-build.sh SBOM_TAG -> scripts/supply-chain/sbom-local.sh --release:
       # rust (cargo metadata licenses + $ARCH resolve scope) + ui/vendor + flatpak + the WebKit
-      # closure read from THAT dpkg database + the binary's own ldd closure). --release fails the
+      # closure read from THAT rpm database (pkg:rpm/fedora purls) + the binary's own ldd closure). --release fails the
       # job on a skipped part, a structural error (sbom-validate.sh) or a denied license
       # (license-policy.sh, G7). Nothing about the SBOM comes from the runner host.
       - name: binary + AppImages + SBOM in the pinned build env (resolved package set recorded)
@@ -145,25 +166,36 @@ jobs:
           {
             echo "### SBOM $ARCH (in the build container)"
             echo "components $(jq '.components | length' "$S"), without licenses $(jq '[.components[] | select((.licenses // []) | length == 0)] | length' "$S"), sha256 $(cut -d' ' -f1 "$S.sha256")"
+            echo "build env webkit (rpm -qa of the container, pkgset): $(awk -F'\t' '$1=="webkit2gtk4.1"' dist/pkgset-$V-$ARCH.tsv)"
+            echo "SBOM webkit purl: $(jq -r '[.components[] | .purl // empty | select(startswith("pkg:rpm/fedora/webkit2gtk4.1@"))] | join(" ")' "$S")"
+            echo "binary sha256: $(sha256sum out/bin/opensidian | cut -d' ' -f1)"
           } >> "$GITHUB_STEP_SUMMARY"
-      # WebKit bundle CVE gate (BLOCKING; moved here from supply-chain.yml webkit-bundle-cve, which
-      # installed the apt set on the runner HOST): scans the WebKit part generated above in the build
-      # container, i.e. exactly what this AppImage bundles, on BOTH arches. Fails on any CVE with a
-      # fixed Ubuntu version (osv-fixed-gate.sh); draft-release needs this job.
+      # WebKit bundle CVE gate (BLOCKING; moved here from supply-chain.yml webkit-bundle-cve): scans the
+      # WebKit part generated above in the build container, i.e. exactly what this AppImage bundles, on
+      # BOTH arches; draft-release needs this job. Two gates, both must pass:
+      #   webkit-wsa-gate.sh: osv.dev has no Fedora ecosystem (pkg:rpm/fedora purls are not scored), so
+      #     the bundled webkit2gtk4.1 version must be >= the fixed-in of every WebKitGTK advisory
+      #     (scripts/supply-chain/webkit-wsa.tsv).
+      #   osv-fixed-gate.sh: every component osv CAN score (the embedded third-party table) still fails
+      #     on a CVE with a fixed version.
       - name: osv-scanner (pinned version + per-arch sha256, osv-scanner.pins)
         run: |
           bin=$(scripts/supply-chain/osv-install.sh --pinned "$RUNNER_TEMP/osv")
           echo "OSV=$bin" >> "$GITHUB_ENV"
-      - name: WebKit bundle CVE gate on the in-container SBOM (fail only on CVEs with a fixed Ubuntu version)
+      - name: WebKit bundle CVE gate on the in-container SBOM (WSA version floor + osv fixed-version)
         run: |
+          set -o pipefail
+          scripts/supply-chain/webkit-wsa-gate.sh dist/sbom/parts/webkit.cdx.json | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/osvcfg"
           scripts/supply-chain/vex-osv-config.sh > "$RUNNER_TEMP/osvcfg/osv-scanner.toml"
           W=dist/sbom/parts/webkit.cdx.json
           echo "WebKit part: $(jq '.components | length' "$W") components"
+          # #298: the SBOM describes the slimmed bundle - no EXCL'd library may be listed as bundled
+          scripts/supply-chain/appimage-excl-check.sh --sbom "$W"
           scripts/supply-chain/osv-json.sh "$RUNNER_TEMP/osv-webkit.json" \
             "$OSV" scan source --config "$RUNNER_TEMP/osvcfg/osv-scanner.toml" --format json -L "$W"
           scripts/supply-chain/osv-fixed-gate.sh "$RUNNER_TEMP/osv-webkit.json"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-${{ steps.ver.outputs.version }}-${{ matrix.arch }}
           path: |
@@ -171,7 +203,7 @@ jobs:
             dist/sbom/opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.cdx.json.sha256
           retention-days: 30
           if-no-files-found: error
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}   # also when a gate failed: the logs say why
         with:
           name: sbom-logs-${{ steps.ver.outputs.version }}-${{ matrix.arch }}
@@ -187,13 +219,13 @@ jobs:
           subject-path: dist/sbom/opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.cdx.json
       # resolved package set + portable library set: SBOM input (#188) and the "same tag twice gives
       # the same library set" check (#189). Not release assets.
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appimage-pkgset-${{ steps.ver.outputs.version }}-${{ matrix.arch }}
           path: |
             dist/pkgset-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.tsv
             dist/libset-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.tsv
-            dist/apt-${{ matrix.arch }}.log
+            dist/rpm-${{ matrix.arch }}.log
           retention-days: 90
           if-no-files-found: error
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -201,20 +233,20 @@ jobs:
           subject-path: |
             dist/opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}-slim.AppImage
             dist/opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}-portable.AppImage
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}-slim.AppImage
           path: dist/opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}-slim.AppImage
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}-portable.AppImage
           path: dist/opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}-portable.AppImage
           retention-days: 7
           if-no-files-found: error
       # internal hand-off to the rpm/deb wrap jobs of the same arch (same binary, no second compile)
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: internal-release-binary-${{ matrix.arch }}
           path: out/bin/opensidian
@@ -245,11 +277,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: internal-release-binary-${{ matrix.arch }}
           path: src-tauri/target/release
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: opensidian-${{ env.V }}-${{ matrix.arch }}-slim.AppImage
           path: dist
@@ -264,12 +296,146 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/opensidian-${{ env.V }}-${{ matrix.arch }}.${{ matrix.kind }}
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opensidian-${{ env.V }}-${{ matrix.arch }}.${{ matrix.kind }}
           path: dist/opensidian-${{ env.V }}-${{ matrix.arch }}.${{ matrix.kind }}
           retention-days: 7
           if-no-files-found: error
+
+  # Headless launch smoke of what this run built (packaging/ci/smoke-run.sh + launch-smoke.sh: PASS
+  # iff the "Opensidian" window maps and the process stays alive), per arch, plus the install checks
+  # of the wraps: the deb with apt on stock ubuntu-26.04 (that test IS "do its Depends resolve"), the
+  # rpm with plain `rpm -i` (no dnf, no repo) into the pinned Fedora 44 env (fedora-env.sh, same OCI
+  # as rpm-build.sh), each /usr/bin/opensidian == the AppImage binary (sha256) and launches. The X
+  # server (Xvfb + xwininfo) is the pinned Fedora 44 lock's, in a --network=host container.
+  # gate=false rows (ubuntu-24.04, debian-12 = the glibc floor) record the outcome, never fail.
+  smoke:
+    name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ !matrix.gate && ' (info)' || '' }}
+    needs: [appimage, wrap]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    continue-on-error: ${{ !matrix.gate }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: ubuntu-26.04, arch: x86_64,  runner: ubuntu-26.04,     gate: true }
+          - { target: ubuntu-26.04, arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
+          - { target: fedora-44,    arch: x86_64,  runner: ubuntu-26.04,     gate: true }
+          - { target: fedora-44,    arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
+          - { target: ubuntu-24.04, arch: x86_64,  runner: ubuntu-24.04,     gate: false }
+          - { target: ubuntu-24.04, arch: aarch64, runner: ubuntu-24.04-arm, gate: false }
+          - { target: debian-12,    arch: x86_64,  runner: ubuntu-26.04,     gate: false }
+          - { target: debian-12,    arch: aarch64, runner: ubuntu-26.04-arm, gate: false }
+    permissions:
+      contents: read
+    env:
+      V: ${{ needs.appimage.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opensidian-${{ env.V }}-${{ matrix.arch }}-portable.AppImage
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: internal-release-binary-${{ matrix.arch }}
+          path: dist/bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ matrix.target == 'ubuntu-26.04' }}
+        with:
+          name: opensidian-${{ env.V }}-${{ matrix.arch }}.deb
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ matrix.target == 'fedora-44' }}
+        with:
+          name: opensidian-${{ env.V }}-${{ matrix.arch }}.rpm
+          path: dist
+      # ubuntu-26.04 only: the stock runner is HEADLESS (no libEGL). The portable leaves the GL/X/font
+      # class (+ zlib, gpg-error, gssapi-krb5, libmount, sqlite3) to the host by policy, so the runner
+      # is made a desktop-like host before the PORTABLE launch: every pin below that the runner image
+      # lacks is installed at exactly that version (packages the image already has stay untouched; no
+      # unpinned install, no upgrade). Pins = 26.04 release pocket (resolute); mesa = resolute-updates
+      # because the image's mesa-libgallium/libgbm1 are 26.0.8-1ubuntu0.3 and libegl-mesa0 /
+      # libglx-mesa0 depend on that exact version. Every version published >= 6 weeks before
+      # 2026-12-01 (Launchpad source publication date in the comment). smoke-run.sh purges what
+      # this added before the .deb install check, which therefore still runs on the stock runner.
+      - name: desktop-like host (pinned host libraries for the portable)
+        if: ${{ matrix.target == 'ubuntu-26.04' }}
+        shell: bash
+        env:
+          HOST_LIBS: |
+            libglvnd0=1.7.0-3                       # resolute 2026-01-05
+            libegl1=1.7.0-3                         # resolute 2026-01-05
+            libglx0=1.7.0-3                         # resolute 2026-01-05
+            libegl-mesa0=26.0.8-1ubuntu0.3          # resolute-updates 2026-08-19
+            libglx-mesa0=26.0.8-1ubuntu0.3          # resolute-updates 2026-08-19
+            libgbm1=26.0.8-1ubuntu0.3               # resolute-updates 2026-08-19
+            mesa-libgallium=26.0.8-1ubuntu0.3       # resolute-updates 2026-08-19
+            libgl1-mesa-dri=26.0.8-1ubuntu0.3       # resolute-updates 2026-08-19
+            libdrm2=2.4.131-1                       # resolute 2026-02-05
+            libwayland-client0=1.24.0-2             # resolute 2025-11-01
+            libwayland-cursor0=1.24.0-2             # resolute 2025-11-01
+            libwayland-egl1=1.24.0-2                # resolute 2025-11-01
+            libx11-6=2:1.8.13-1                     # resolute 2026-04-01
+            libx11-xcb1=2:1.8.13-1                  # resolute 2026-04-01
+            libxcomposite1=1:0.4.6-1build1          # resolute 2025-12-15
+            libxcursor1=1:1.2.3-1build1             # resolute 2025-12-15
+            libxdamage1=1:1.1.7-1                   # resolute 2026-02-02
+            libxext6=2:1.3.4-1build3                # resolute 2025-12-08
+            libxfixes3=1:6.0.0-2build2              # resolute 2025-12-08
+            libxi6=2:1.8.2-2                        # resolute 2026-01-04
+            libxinerama1=2:1.1.4-3build2            # resolute 2025-12-11
+            libxrandr2=2:1.5.4-1build1              # resolute 2025-12-15
+            libxrender1=1:0.9.12-1build1            # resolute 2026-02-14
+            libxcb1=1.17.0-2ubuntu1                 # resolute 2026-01-28
+            libxcb-render0=1.17.0-2ubuntu1          # resolute 2026-01-28
+            libxcb-shm0=1.17.0-2ubuntu1             # resolute 2026-01-28
+            libfontconfig1=2.17.1-3ubuntu1          # resolute 2026-01-24
+            libfreetype6=2.14.2+dfsg-1              # resolute 2026-03-24
+            libexpat1=2.7.4-1                       # resolute 2026-02-02
+            zlib1g=1:1.3.dfsg+really1.3.1-1ubuntu3  # resolute 2026-02-11
+            libgpg-error0=1.58-2                    # resolute 2026-02-02
+            libgssapi-krb5-2=1.22.1-2ubuntu4        # resolute 2026-03-24
+            libmount1=2.41.3-3ubuntu2               # resolute 2026-03-18
+            libsqlite3-0=3.46.1-9                   # resolute 2026-01-29
+        run: bash packaging/ci/ubuntu-host-libs.sh install
+      - name: ldd check of the portable (every needed soname resolves)
+        if: ${{ matrix.target == 'ubuntu-26.04' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          P=dist/opensidian-$V-$ARCH-portable.AppImage; chmod +x "$P"
+          bash packaging/ci/ubuntu-host-libs.sh check "$P" | tee dist/smoke-ldd.log
+      - name: smoke ${{ matrix.target }} ${{ matrix.arch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$(uname -m)" = "$ARCH" ] || { echo "runner is $(uname -m), matrix says $ARCH"; exit 1; }
+          P=dist/opensidian-$V-$ARCH-portable.AppImage; B=$(sha256sum dist/bin/opensidian | cut -d' ' -f1)
+          chmod +x "$P"; echo "binary sha256 $B"; sha256sum "$P"
+          PKG=''
+          [ "$TARGET" = ubuntu-26.04 ] && PKG=dist/opensidian-$V-$ARCH.deb
+          [ "$TARGET" = fedora-44 ] && PKG=dist/opensidian-$V-$ARCH.rpm
+          rc=0; bash packaging/ci/smoke-run.sh "$TARGET" "$P" "$B" $PKG || rc=$?
+          {
+            echo "### launch smoke $TARGET $ARCH (gate ${{ matrix.gate }})"
+            for f in dist/smoke-portable.log dist/smoke-installed.log; do [ -s "$f" ] || continue
+              echo "- ${f#dist/smoke-}: $(grep -m1 PRETTY_NAME "$f" || true) $(grep -m1 'glibc:' "$f" || true) -> $(tail -n1 "$f")"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: smoke-${{ matrix.target }}-${{ matrix.arch }}
+          path: dist/smoke-*.log
+          retention-days: 30
+          if-no-files-found: warn
 
   flatpak:
     name: flatpak ${{ matrix.arch }} (packaging/flatpak)
@@ -326,7 +492,7 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.flatpak
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.flatpak
           path: dist/opensidian-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.flatpak
@@ -342,9 +508,18 @@ jobs:
     permissions:
       contents: read
 
+  # Windows (unsigned, no Authenticode yet): build + full cargo test + Inno Setup installer smoke,
+  # then the Windows SBOM + license policy + CVE scan (fail closed). Called, not copied, exactly
+  # like macOS; windows.yml's #420 branch guard passes here (caller ref = v* tag / v*-release).
+  windows:
+    name: Windows
+    uses: ./.github/workflows/windows.yml
+    permissions:
+      contents: read
+
   sums:
     name: SHA256SUMS
-    needs: [appimage, wrap, flatpak, macos]
+    needs: [appimage, wrap, flatpak, macos, windows]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -354,31 +529,83 @@ jobs:
     env:
       V: ${{ needs.appimage.outputs.version }}
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: opensidian-*
           path: dist
           merge-multiple: true
-      - name: SHA256SUMS (scripts/release.sh file order, x86_64 then aarch64; then the macOS zips)
+      # the Linux SBOMs (appimage job, attested there) + the macOS SBOMs (macos.yml, scanned there)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-${{ env.V }}-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-macos-*
+          path: dist
+          merge-multiple: true
+      # the Windows SBOM (windows.yml job sbom, scanned there, fail closed) + its .sha256
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-windows-*
+          path: dist
+          merge-multiple: true
+      - name: SHA256SUMS over EVERY release asset (Linux packages in scripts/release.sh order, then the rest)
         working-directory: dist
+        env:
+          DMG_SHA256: ${{ needs.macos.outputs.dmg_sha256 }}
+          SETUP: ${{ needs.windows.outputs.setup }}
+          SETUP_SHA256: ${{ needs.windows.outputs.setup_sha256 }}
         run: |
           set -euo pipefail
           # the macOS zips arrive with the .sha256 macos.yml wrote next to them: check, then drop
-          # it (SHA256SUMS is the one checksum file for every package)
+          # it (not a release asset; SHA256SUMS covers the zips)
           for A in x86_64 aarch64; do
             sha256sum -c "opensidian-$V-macos-$A-unsigned.app.zip.sha256"
             rm "opensidian-$V-macos-$A-unsigned.app.zip.sha256"
           done
-          F=()
+          # the dmg arrives with its .sha256 (a release asset); it must match, and equal the sha256
+          # the macos universal job reported as its output
+          D="opensidian-$V-universal.dmg"
+          sha256sum -c "$D.sha256"
+          [ "$(sha256sum "$D" | cut -c1-64)" = "$DMG_SHA256" ] || { echo "$D sha256 != macos.yml output '$DMG_SHA256'"; exit 1; }
+          for A in x86_64 aarch64; do sha256sum -c "opensidian-$V-$A.cdx.json.sha256"; done
+          for A in x86_64 aarch64 universal; do sha256sum -c "opensidian-$V-macos-$A.cdx.json.sha256"; done
+          # Windows: the installer arrives with its .sha256 (a release asset, like the dmg's); it must
+          # match and equal windows.yml's output. The portable exe's .sha256 is checked, then dropped
+          # (not a release asset; SHA256SUMS covers it), like the zips'.
+          WS="opensidian-$V-windows-x86_64-unsigned-setup.exe"
+          WP="opensidian-$V-windows-x86_64-unsigned.exe"
+          [ "$SETUP" = "$WS" ] || { echo "windows.yml setup output '$SETUP' != $WS (version mismatch?)"; exit 1; }
+          sha256sum -c "$WS.sha256"
+          [ "$(sha256sum "$WS" | cut -c1-64)" = "$SETUP_SHA256" ] || { echo "$WS sha256 != windows.yml output '$SETUP_SHA256'"; exit 1; }
+          sha256sum -c "$WP.sha256"
+          rm "$WP.sha256"
+          sha256sum -c "opensidian-$V-windows-x86_64.cdx.json.sha256"
+          # exactly the 29 release files: 10 Linux + 2 zips + dmg + dmg.sha256 + setup.exe + setup.exe.sha256
+          # + portable exe + 6 SBOMs + their .sha256
+          W=()
           for A in x86_64 aarch64; do
-            F+=(opensidian-$V-$A-slim.AppImage opensidian-$V-$A-portable.AppImage \
-                opensidian-$V-$A.flatpak opensidian-$V-$A.rpm opensidian-$V-$A.deb)
+            W+=(opensidian-$V-$A-slim.AppImage opensidian-$V-$A-portable.AppImage \
+                opensidian-$V-$A.flatpak opensidian-$V-$A.rpm opensidian-$V-$A.deb \
+                opensidian-$V-macos-$A-unsigned.app.zip \
+                opensidian-$V-$A.cdx.json opensidian-$V-$A.cdx.json.sha256 \
+                opensidian-$V-macos-$A.cdx.json opensidian-$V-macos-$A.cdx.json.sha256)
           done
-          for A in x86_64 aarch64; do F+=(opensidian-$V-macos-$A-unsigned.app.zip); done
-          sha256sum "${F[@]}" > SHA256SUMS
-          cat SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" -eq 12 ] || { echo "SHA256SUMS must list exactly 12 files"; exit 1; }
-          [ "$(ls -1 | wc -l)" -eq 13 ] || { ls -l; echo "expected exactly 12 artifacts + SHA256SUMS"; exit 1; }
+          W+=("$D" "$D.sha256" opensidian-$V-macos-universal.cdx.json opensidian-$V-macos-universal.cdx.json.sha256)
+          W+=("$WS" "$WS.sha256" "$WP" opensidian-$V-windows-x86_64.cdx.json opensidian-$V-windows-x86_64.cdx.json.sha256)
+          [ "${#W[@]}" -eq 29 ] || { echo "W lists ${#W[@]}, want 29"; exit 1; }
+          [ "$(printf '%s\n' "${W[@]}" | sort)" = "$(ls -1A | sort)" ] || { ls -l; echo "dist != the 29 expected release files"; exit 1; }
+          bash "$GITHUB_WORKSPACE/scripts/supply-chain/release-sums.sh" make . "$V"
+          [ "$(wc -l < SHA256SUMS)" -eq 29 ] || { echo "SHA256SUMS must list exactly 29 files"; exit 1; }
+          # same check draft-release runs against the uploaded draft, here on the local files (dry runs too)
+          for f in "${W[@]}"; do echo "$f sha256:$(sha256sum "$f" | cut -c1-64)"; done > "$RUNNER_TEMP/assets.txt"
+          echo "SHA256SUMS sha256:$(sha256sum SHA256SUMS | cut -c1-64)" >> "$RUNNER_TEMP/assets.txt"
+          bash "$GITHUB_WORKSPACE/scripts/supply-chain/release-sums.sh" check SHA256SUMS "$RUNNER_TEMP/assets.txt"
           # TODO(signing, OFFLINE/manual — deliberately NOT in CI): the operator signs
           #   gpg --armor --detach-sign SHA256SUMS   -> SHA256SUMS.asc
           # on their own machine; the private key never touches GitHub. No signing
@@ -388,22 +615,23 @@ jobs:
           subject-path: dist/SHA256SUMS
       # the macOS files come from the called macos.yml (built in THIS run); attest them here,
       # like every Linux file, so `gh attestation verify` works for each release asset
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: sbom-macos-*
-          path: sbom-macos
-          merge-multiple: true
-      - name: macOS SBOMs match their .sha256
-        working-directory: sbom-macos
-        run: for A in x86_64 aarch64; do sha256sum -c "opensidian-$V-macos-$A.cdx.json.sha256"; done
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/opensidian-${{ env.V }}-macos-x86_64-unsigned.app.zip
             dist/opensidian-${{ env.V }}-macos-aarch64-unsigned.app.zip
-            sbom-macos/opensidian-${{ env.V }}-macos-x86_64.cdx.json
-            sbom-macos/opensidian-${{ env.V }}-macos-aarch64.cdx.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+            dist/opensidian-${{ env.V }}-universal.dmg
+            dist/opensidian-${{ env.V }}-macos-x86_64.cdx.json
+            dist/opensidian-${{ env.V }}-macos-aarch64.cdx.json
+            dist/opensidian-${{ env.V }}-macos-universal.cdx.json
+      # the Windows files come from the called windows.yml (built in THIS run); attested here too
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/opensidian-${{ env.V }}-windows-x86_64-unsigned-setup.exe
+            dist/opensidian-${{ env.V }}-windows-x86_64-unsigned.exe
+            dist/opensidian-${{ env.V }}-windows-x86_64.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SHA256SUMS
           path: dist/SHA256SUMS
@@ -416,8 +644,12 @@ jobs:
   supply-chain:
     name: supply-chain
     uses: ./.github/workflows/supply-chain.yml
+    # a called workflow can only get what the caller grants: without actions: read the run is a
+    # startup_failure, because supply-chain.yml's sbom-crosscheck job (#299) asks for it (it reads
+    # the sbom-scan-android artifact). Read-only; nothing here can write.
     permissions:
       contents: read
+      actions: read
 
   # DRAFT release only — CI never publishes. The operator signs SHA256SUMS
   # OFFLINE (gpg key never touches GitHub), uploads SHA256SUMS.asc, and only
@@ -426,7 +658,7 @@ jobs:
   # the runner's preinstalled first-party gh CLI with the job's github.token.
   draft-release:
     name: draft-release
-    needs: [appimage, sums, supply-chain, macos]
+    needs: [appimage, smoke, sums, supply-chain, macos, windows]
     # tags v* -> draft for that tag; branch v<ver>-release -> draft for tag v<ver>
     # targeting the branch commit (no tag is pushed; it appears on publish).
     # A workflow_dispatch dry run (the default) never gets here.
@@ -443,41 +675,56 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: opensidian-*
           path: assets
           merge-multiple: true
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: SHA256SUMS
           path: assets
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: sbom-${{ env.V }}-*
           path: assets
           merge-multiple: true
-      # the macOS SBOMs (macos.yml job sbom, scanned there, fail closed) + their .sha256
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      # the macOS SBOMs (macos.yml jobs sbom + sbom-universal, scanned there, fail closed) + their .sha256
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: sbom-macos-*
           path: assets
           merge-multiple: true
+      # the Windows SBOM (windows.yml job sbom, scanned there, fail closed) + its .sha256
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-windows-*
+          path: assets
+          merge-multiple: true
       # the per-arch SBOMs, generated in the appimage job's build container (+ their .sha256)
-      - name: check the 21 assets (12 + SHA256SUMS + 4 SBOMs + their .sha256)
+      - name: check the 30 assets (29 files listed in SHA256SUMS + SHA256SUMS)
         working-directory: assets
         run: |
           set -euo pipefail
-          # macos.yml's per-zip .sha256 is covered by SHA256SUMS (checked in sums): not an asset
+          # macos.yml's per-zip .sha256 and windows.yml's portable-exe .sha256 are not assets
+          # (SHA256SUMS covers the zips and the exe)
           for A in x86_64 aarch64; do rm "opensidian-$V-macos-$A-unsigned.app.zip.sha256"; done
+          rm "opensidian-$V-windows-x86_64-unsigned.exe.sha256"
           ls -l
           sha256sum -c SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" -eq 12 ] || { echo "SHA256SUMS must list exactly 12 files"; exit 1; }
+          [ "$(wc -l < SHA256SUMS)" -eq 29 ] || { echo "SHA256SUMS must list exactly 29 files"; exit 1; }
+          sha256sum -c "opensidian-$V-universal.dmg.sha256"
+          sha256sum -c "opensidian-$V-windows-x86_64-unsigned-setup.exe.sha256"
+          sha256sum -c "opensidian-$V-windows-x86_64.cdx.json.sha256"
           for A in x86_64 aarch64; do
             sha256sum -c "opensidian-$V-$A.cdx.json.sha256"
             sha256sum -c "opensidian-$V-macos-$A.cdx.json.sha256"
           done
-          [ "$(ls -1 | wc -l)" -eq 21 ] || { echo "expected exactly 21 assets"; exit 1; }
+          sha256sum -c "opensidian-$V-macos-universal.cdx.json.sha256"
+          [ "$(ls -1 | wc -l)" -eq 30 ] || { echo "expected exactly 30 assets"; exit 1; }
+          # every file here except SHA256SUMS is in SHA256SUMS, and nothing else is
+          for f in *; do echo "$f sha256:$(sha256sum "$f" | cut -c1-64)"; done > "$RUNNER_TEMP/local-assets.txt"
+          bash ../scripts/supply-chain/release-sums.sh check SHA256SUMS "$RUNNER_TEMP/local-assets.txt"
       - name: create or update the DRAFT release (never publish)
         shell: bash
         run: |
@@ -498,15 +745,26 @@ jobs:
             FILES+=("$P-slim.AppImage" "$P-portable.AppImage" "$P.flatpak" "$P.rpm" "$P.deb")
           done
           for A in x86_64 aarch64; do FILES+=("assets/opensidian-$V-macos-$A-unsigned.app.zip"); done
+          FILES+=("assets/opensidian-$V-universal.dmg" "assets/opensidian-$V-universal.dmg.sha256")
           FILES+=(assets/SHA256SUMS)
           for A in x86_64 aarch64; do FILES+=("assets/opensidian-$V-$A.cdx.json" "assets/opensidian-$V-$A.cdx.json.sha256"); done
           for A in x86_64 aarch64; do FILES+=("assets/opensidian-$V-macos-$A.cdx.json" "assets/opensidian-$V-macos-$A.cdx.json.sha256"); done
+          FILES+=("assets/opensidian-$V-macos-universal.cdx.json" "assets/opensidian-$V-macos-universal.cdx.json.sha256")
+          WS="assets/opensidian-$V-windows-x86_64-unsigned-setup.exe"
+          FILES+=("$WS" "$WS.sha256" "assets/opensidian-$V-windows-x86_64-unsigned.exe")
+          FILES+=("assets/opensidian-$V-windows-x86_64.cdx.json" "assets/opensidian-$V-windows-x86_64.cdx.json.sha256")
+          [ "${#FILES[@]}" -eq 30 ] || { echo "FILES lists ${#FILES[@]}, want 30"; exit 1; }
           {
             if [ -f ".github/release-notes/v$V.md" ]; then
               cat ".github/release-notes/v$V.md"
             else
               echo "NOT SIGNED YET: operator adds SHA256SUMS.asc offline, then publishes."
             fi
+            echo
+            echo "UNSIGNED platform builds: the macOS apps/dmg are not code-signed or notarized, and the"
+            echo "Windows installer/exe (*-windows-x86_64-unsigned*) carry NO Authenticode signature"
+            echo "(SmartScreen warns on first run). Verify them against SHA256SUMS (and its .asc) and"
+            echo "\`gh attestation verify\` before running."
             echo
             echo "### SHA256SUMS"
             echo
@@ -540,12 +798,31 @@ jobs:
             gh release create "$TAG" --draft --latest=false --title "$TITLE" --notes-file notes.md "${EXTRA[@]}" "${FILES[@]}"
           fi
 
-          # prove the result: exactly one release for TAG, still a draft, exactly 21 CI assets (10 Linux
-          # + 2 macOS zips + SHA256SUMS + opensidian-<ver>-<arch>.cdx.json and .sha256 and
-          # opensidian-<ver>-macos-<arch>.cdx.json and .sha256 for both arches).
+          # prove the result: exactly one release for TAG, still a draft, exactly 30 CI assets (10 Linux
+          # + 2 macOS zips + the universal dmg and its .sha256 + SHA256SUMS + opensidian-<ver>-<arch>.cdx.json
+          # and .sha256 and opensidian-<ver>-macos-<arch>.cdx.json and .sha256 for both arches +
+          # opensidian-<ver>-macos-universal.cdx.json and .sha256 + the Windows setup.exe and its .sha256
+          # + the portable exe + opensidian-<ver>-windows-x86_64.cdx.json and .sha256), names = this run's FILES.
           gh api --paginate "repos/$GH_REPO/releases" \
             --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) draft=\(.draft) assets=\(.assets | length) \(.html_url)\"" > after.txt
           cat after.txt
           [ "$(wc -l < after.txt)" -eq 1 ] || { echo "::error::expected exactly one release for $TAG"; exit 1; }
-          grep -q ' draft=true assets=21 ' after.txt || { echo "::error::release is not a draft with 21 CI assets"; exit 1; }
-          gh api "repos/$GH_REPO/releases/$(cut -d' ' -f1 after.txt)" --jq '.assets[].name'
+          grep -q ' draft=true assets=30 ' after.txt || { echo "::error::release is not a draft with 30 CI assets"; exit 1; }
+          gh api "repos/$GH_REPO/releases/$(cut -d' ' -f1 after.txt)" --jq '.assets[].name' | sort | tee got.txt
+          printf '%s\n' "${FILES[@]##*/}" | sort | cmp -s - got.txt || { echo "::error::draft asset names != this run's 30 files"; exit 1; }
+          # SHA256SUMS == the draft's assets, checked against what GitHub STORED: every asset except
+          # SHA256SUMS is listed, nothing else is, and each listed sha256 == the asset's GitHub digest
+          # (an asset without a digest is downloaded by id and hashed). Fail closed.
+          RID=$(cut -d' ' -f1 after.txt)
+          gh api --paginate "repos/$GH_REPO/releases/$RID/assets" --jq '.[] | "\(.id) \(.name) \(.digest // "null")"' > gh-assets.txt
+          : > draft-assets.txt
+          while read -r AID ANAME ADIG; do
+            if [ "$ADIG" = null ]; then
+              gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$AID" > dl.bin
+              ADIG="sha256:$(sha256sum dl.bin | cut -c1-64)"; rm dl.bin
+            fi
+            echo "$ANAME $ADIG" >> draft-assets.txt
+          done < gh-assets.txt
+          gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$(awk '$2 == "SHA256SUMS" {print $1}' gh-assets.txt)" > draft-SHA256SUMS
+          cmp -s draft-SHA256SUMS assets/SHA256SUMS || { echo "::error::the draft's SHA256SUMS != this run's"; exit 1; }
+          bash scripts/supply-chain/release-sums.sh check draft-SHA256SUMS draft-assets.txt

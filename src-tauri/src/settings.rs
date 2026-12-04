@@ -83,6 +83,10 @@ const BACKED: &[(&str, &str, &str)] = &[
     ("appearance", "Text font", "textFontFamily"),
     ("appearance", "Monospace font", "monospaceFontFamily"),
     ("appearance", "Font size", "baseFontSize"),
+    // issue #416: Appearance > "Accent color" is live on the vault's appearance.json
+    // "accentColor" ("#rrggbb", "" = theme default; themefs::fonts / set_font kind "accent",
+    // docs/accent R1-R10). Its control is ui/main.js accCtl: [Restore default][input type=color].
+    ("appearance", "Accent color", "accentColor"),
     // issue #220: General > Language is live on ~/.opensidian.json "language" ("auto" or a
     // locales/ code; main.rs lang_setting / i18n_set, CONFIG_KEYS above). Its control is
     // ui/main.js langCtl: Auto (system) + the six native names, switched live (ui/i18n.js).
@@ -106,6 +110,7 @@ pub const VAULT_KEYS: &[&str] = &[
     "interfaceFontFamily",
     "textFontFamily",
     "monospaceFontFamily",
+    "accentColor",
 ];
 
 /// nav entry -> tab id used in structure.tsv's first column
@@ -396,11 +401,16 @@ pub const CORE_REL: &str = ".obsidian/core-plugins.json";
 /// issue #115: the Daily notes core plugin's options — stock's file and keys (format / folder / template /
 /// autorun), read and merged like the two above (ui/main.js DN block, ui/plugins/settings.js pane)
 pub const DAILY_REL: &str = ".obsidian/daily-notes.json";
+/// File recovery core plugin (stock 1.13.7 RECON A2): {"intervalMinutes":N,"keepDays":N}, read by filehist.rs
+pub const FILE_RECOVERY_REL: &str = ".obsidian/file-recovery.json";
+/// FR-ENTRY-10: the vault's hotkeys.json ({"<command id>":[{"modifiers":[..],"key":".."}]}), READ-ONLY here:
+/// vcfg_key_ok accepts no key of it, so a patch is always refused (ours keeps edited chords in ~/.opensidian.json)
+pub const HOTKEYS_REL: &str = ".obsidian/hotkeys.json";
 
 /// one vault-config request from the frontend (ui/plugins/settings.js)
 #[derive(Debug, serde::Deserialize)]
 pub struct VaultCfg {
-    /// "canvas" | "core-plugins" | "daily-notes"
+    /// "canvas" | "core-plugins" | "daily-notes" | "file-recovery"
     pub file: String,
     /// None = read; Some(object) = merge these keys
     #[serde(default)]
@@ -412,6 +422,8 @@ fn vcfg_rel(file: &str) -> Result<&'static str, String> {
         "canvas" => Ok(CANVAS_REL),
         "core-plugins" => Ok(CORE_REL),
         "daily-notes" => Ok(DAILY_REL),
+        "file-recovery" => Ok(FILE_RECOVERY_REL),
+        "hotkeys" => Ok(HOTKEYS_REL),
         f => Err(format!("vault config {f:?} is not one of ours")),
     }
 }
@@ -428,7 +440,12 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         ("canvas", "zoomThreshold") => v.as_f64().is_some_and(|x| x.is_finite() && (0.0..=400.0).contains(&x)),
         ("canvas", "snapToGrid") | ("canvas", "snapToObjects") => v.is_boolean(),
         // #116: the Audio recorder on/off switch sits next to Canvas's, same shape
-        ("core-plugins", "canvas") | ("core-plugins", "audio-recorder") | ("core-plugins", "daily-notes") => v.is_boolean(),
+        ("core-plugins", "canvas") | ("core-plugins", "audio-recorder") | ("core-plugins", "daily-notes") | ("core-plugins", "file-recovery") => v.is_boolean(),
+        // File recovery (RECON A2; gates FR-ENTRY-13, FR-STORE-08): numbers as the settings field parses them, never
+        // strings: "1e2" = 100, a fraction ("0.25") as typed, and keepDays 0 = the BLANK History length stock writes
+        // (read back as the 7 d default, filehist::Settings::from_json); negative / non-finite / over the cap = refused
+        ("file-recovery", "intervalMinutes") => v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=crate::filehist::MAX_INTERVAL_MINUTES as f64).contains(&n)),
+        ("file-recovery", "keepDays") => v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=crate::filehist::MAX_KEEP_DAYS as f64).contains(&n)),
         // issue #115: daily-notes.json. folder / template are vault-relative paths: no "..", no NUL, not absolute,
         // no hidden component (the note writer refuses those as well: main.rs safe_rel). The format is a moment
         // pattern; it may hold "/" (nested folders) and the note name it yields is checked again on create.
@@ -452,11 +469,13 @@ fn daily_rel_ok(s: &str) -> bool {
 
 /// the whole file as an object; absent / empty = {}; unparsable / not an object = Err (never replaced)
 fn vcfg_load(root: &std::path::Path, rel: &str) -> Result<serde_json::Value, String> {
-    let p = root.join(rel);
-    let cur = match std::fs::symlink_metadata(&p) {
-        Ok(m) if m.len() > 1 << 20 => return Err(format!("{rel} is over 1 MiB — refusing it")),
-        Ok(_) => std::fs::read_to_string(&p).map_err(|e| format!("{rel}: {e}"))?,
-        Err(_) => String::new(),
+    // #250 (audit F-3): the vaultfs fd read — no symlink at any component, no
+    // FIFO / device, regular file by fstat, the 1 MiB cap on the opened fd
+    let cur = match crate::vaultfs::read_string(root, std::path::Path::new(rel), 1 << 20) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => return Err(format!("{rel} is over 1 MiB — refusing it")),
+        Err(e) => return Err(format!("{rel}: {e}")),
     };
     if cur.trim().is_empty() {
         return Ok(serde_json::json!({}));
@@ -495,7 +514,12 @@ pub(crate) fn settings_model(v: tauri::State<crate::Vault>, vcfg: Option<VaultCf
         None => serde_json::to_value(model()).map_err(|e| e.to_string()),
         Some(req) => {
             let root = crate::cur_vault(&v).ok_or("no vault open")?;
-            vcfg_in(&root, &req)
+            let out = vcfg_in(&root, &req)?;
+            if req.patch.is_some() {
+                // File recovery: interval / history length / the plugin switch take effect now
+                crate::filehist_cfg_written(&root, &req.file);
+            }
+            Ok(out)
         }
     }
 }
@@ -586,7 +610,9 @@ mod tests {
         // propertiesInDocument, recorded in /workspace/goal/i119-props/progress.md.
         // 14 -> 15 (issue #220): General > "Language" is live on ~/.opensidian.json "language",
         // recorded in /workspace/goal/i220-i18n/progress.md.
-        assert_eq!(enabled, 15,"enabled-row count changed — say why in progress.md (R30)");
+        // 15 -> 16 (issue #416): Appearance > "Accent color" is live on appearance.json
+        // accentColor, recorded in /workspace/goal/acc416/progress.md.
+        assert_eq!(enabled, 16,"enabled-row count changed — say why in progress.md (R30)");
     }
 
     /// a key is "real" only if main.rs actually reads or writes it
@@ -721,6 +747,21 @@ mod tests {
         assert!(js.contains("inv(\"update_check\")"), "SACT.check_updates does not call the update_check command");
     }
 
+    /// issue #416: the backed Accent color row reaches a live control (not the static
+    /// "color" transcription that painted "(purple)"), writes through themefs' "accent"
+    /// kind, and the data row no longer carries a colour name (docs/accent R1).
+    #[test]
+    fn accent_row_is_live_and_nameless() {
+        let r = rows().into_iter().find(|r| r.tab == "appearance" && r.label == "Accent color").expect("row");
+        assert_eq!(r.key, Some("accentColor"));
+        assert!(r.enabled && !r.default_shown.contains("purple"), "{:?}", r.default_shown);
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("if (r.key === \"accentColor\") return accCtl();"), "sctl does not dispatch accentColor");
+        assert!(js.contains("inv(\"set_font\", { kind: \"accent\""), "accCtl does not write through set_font kind accent");
+        assert!(js.contains("i.type = \"color\""), "the swatch is not an <input type=color>");
+        assert_eq!(crate::themefs::ACCENT_KIND, ("accent", "accentColor"));
+    }
+
     /* goal cvf-board: canvas.json / core-plugins.json — merge keeps foreign keys, refuses what is not ours,
        never replaces an unparsable file, writes 2-space JSON */
     #[test]
@@ -803,5 +844,39 @@ mod tests {
         assert!(vcfg_key_ok("canvas", "newFileLocation", &s("elsewhere")).is_err());
         assert!(vcfg_key_ok("canvas", "newFileFolderPath", &s("Projects/Deep")).is_ok());
         assert!(vcfg_key_ok("canvas", "newFileFolderPath", &s("../x")).is_err());
+    }
+
+    /// FR-ENTRY-13 / FR-ENTRY-20 / FR-STORE-08: what the File recovery settings field may store, and that a write
+    /// merges into the file (unknown keys and untouched raw values kept, 2-space JSON, no trailing newline)
+    #[test]
+    fn file_recovery_values_follow_the_settings_field() {
+        let j = |v: serde_json::Value| v;
+        for ok in [j(serde_json::json!(0)), j(serde_json::json!(100)), j(serde_json::json!(0.25)), j(serde_json::json!(1.5))] {
+            assert!(vcfg_key_ok("file-recovery", "intervalMinutes", &ok).is_ok(), "interval {ok}");
+            assert!(vcfg_key_ok("file-recovery", "keepDays", &ok).is_ok(), "keep {ok}");
+        }
+        for bad in [j(serde_json::json!(-1)), j(serde_json::json!(-0.5)), j(serde_json::json!("5")), j(serde_json::json!(null)), j(serde_json::json!(1e12))] {
+            assert!(vcfg_key_ok("file-recovery", "intervalMinutes", &bad).is_err(), "interval {bad}");
+            assert!(vcfg_key_ok("file-recovery", "keepDays", &bad).is_err(), "keep {bad}");
+        }
+        let root = std::env::temp_dir().join(format!("opensidian-vcfg-fr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        let req = |p: serde_json::Value| VaultCfg { file: "file-recovery".into(), patch: Some(p) };
+        vcfg_in(&root, &req(serde_json::json!({"intervalMinutes": 12, "keepDays": 7}))).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(FILE_RECOVERY_REL)).unwrap(), "{\n  \"intervalMinutes\": 12,\n  \"keepDays\": 7\n}");
+        vcfg_in(&root, &req(serde_json::json!({"keepDays": 0}))).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(FILE_RECOVERY_REL)).unwrap(), "{\n  \"intervalMinutes\": 12,\n  \"keepDays\": 0\n}");
+        std::fs::write(root.join(FILE_RECOVERY_REL), r#"{"intervalMinutes":"abc","keepDays":-3,"foo":1}"#).unwrap();
+        let v = vcfg_in(&root, &req(serde_json::json!({"intervalMinutes": 6}))).unwrap();
+        assert_eq!(v, serde_json::json!({"intervalMinutes": 6, "keepDays": -3, "foo": 1}));
+        // FR-ENTRY-10: hotkeys.json is read as is, never written by a vcfg patch
+        let hk = r#"{"file-recovery:open":[{"modifiers":["Alt","Mod","Shift"],"key":"F7"}]}"#;
+        std::fs::write(root.join(HOTKEYS_REL), hk).unwrap();
+        let rd = vcfg_in(&root, &VaultCfg { file: "hotkeys".into(), patch: None }).unwrap();
+        assert_eq!(rd["file-recovery:open"][0]["key"], "F7");
+        assert!(vcfg_in(&root, &VaultCfg { file: "hotkeys".into(), patch: Some(serde_json::json!({"x:y": []})) }).is_err());
+        assert_eq!(std::fs::read_to_string(root.join(HOTKEYS_REL)).unwrap(), hk);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
