@@ -333,7 +333,11 @@ var FR = null;
   }
   /* A6: a note loaded into an editor gets its baseline snapshot (backend dedups) */
   /* gated on enabled only: the vault's first note opens BEFORE boot() (main.js), and the backend reads core-plugins.json itself */
-  function opened(name) { if (plugin.enabled && name) inv("filehist_opened", { name }).catch(() => {}); }
+  let lastNote = null;   // the note the editor last showed (tracked while File recovery is off too: enabling it baselines nothing, FR-TRIG-29)
+  function opened(name) { lastNote = name; if (plugin.enabled && name) inv("filehist_opened", { name }).catch(() => {}); }
+  /* a retained tab brought to the front (no re-read) is an open too when it shows another note than before:
+     the renamed note opened again after another one gets its baseline under the new path (FR-TRIG-16); the backend dedups */
+  function activated(name) { if (name && name !== lastNote) opened(name); }
 
   /* ---- census ---- */
   const q = s => String(s == null ? "" : s).replace(/[[\]|,\n]/g, "").slice(0, 80);
@@ -355,5 +359,5 @@ var FR = null;
   if (typeof CENSUS !== "undefined") CENSUS.push(() => tok());
 
   if (ip && ip.plugins) { ip.plugins["file-recovery"] = plugin; sync(); }
-  FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, isOpen: () => !!mo, fmtDate, fmtSize, fromNow };
+  FR = { plugin, cfg, boot, on, open, openActive, close, clearAll, opened, activated, isOpen: () => !!mo, fmtDate, fmtSize, fromNow };
 }

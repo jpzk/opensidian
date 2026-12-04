@@ -1040,6 +1040,36 @@ mod tests {
     }
 
     #[test]
+    fn a_retained_tab_brought_back_counts_as_an_open_fr_trig_16() {
+        // the quick switcher focuses a tab that already shows the note (no re-read): the UI must still report the
+        // open, else the renamed note (its tab renamed in place) never gets its baseline under the new path
+        let fr = include_str!("../../ui/filerec.js");
+        assert!(fr.contains("function opened(name) { lastNote = name;"), "opened() must track the shown note even while off");
+        assert!(fr.contains("function activated(name) { if (name && name !== lastNote) opened(name); }"));
+        assert!(fr.contains("opened, activated,"), "FR exports activated");
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (n && FR && FR.activated) FR.activated(n);"), "loadActive reports a retained tab");
+        // backend: repeated re-loads of the renamed active note (no other open in between) stay rowless (FR-TRIG-15)
+        let d = tmp("renreload");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7 });
+        put(&d, "RA.md", "ra");
+        put(&d, "Alpha.md", "alpha");
+        h.opened("RA.md", T0).unwrap();
+        mv(&d, &mut h, "RA.md", "RA2.md", T0 + 1_000);
+        for i in 0..3 {
+            h.opened("RA2.md", T0 + 1_100 + i).unwrap();
+        }
+        assert_eq!(h.tick(T0 + 5 * MIN), 0);
+        assert!(rows(&h, "RA2.md").is_empty());
+        // the focus moves to Alpha's retained tab and back: a real open -> baseline under RA2.md, RA.md keeps its row
+        h.opened("Alpha.md", T0 + 6 * MIN).unwrap();
+        h.opened("RA2.md", T0 + 6 * MIN + 500).unwrap();
+        assert_eq!(rows(&h, "RA2.md"), vec!["ra"]);
+        assert_eq!(rows(&h, "RA.md"), vec!["ra"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn open_is_throttled_like_a_save_and_dedups_against_the_newest_row() {
         let d = tmp("openthr");
         let mut h = hist(&d, Settings { interval_minutes: 2.0, keep_days: 7 });
