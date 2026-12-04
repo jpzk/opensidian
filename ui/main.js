@@ -7,6 +7,7 @@
 // macOS port: Mod is Cmd on macOS and Ctrl elsewhere (ui/plugins/api-core.js Keymap uses the same test);
 // MODNAME is how labels and hints spell it. A physical Ctrl on macOS is not Mod (it stays the editor's).
 const OS_MAC = /Mac/.test(navigator.platform);
+const OS_WIN = /Win/.test(navigator.platform);   // the vault picker uses the system folder dialog there (winFolderMode)
 const modKey = e => !!(e && (OS_MAC ? e.metaKey : e.ctrlKey));
 const MODNAME = OS_MAC ? "Cmd" : "Ctrl";
 if (OS_MAC) document.documentElement.classList.add("os-mac");   // style.css: native traffic lights, no own window buttons
@@ -2529,7 +2530,53 @@ $("bmebox").addEventListener("keydown", e => {
   setTimeout(updateTitle, 0);                       // a <select> changed by arrow keys publishes its new value
 });
 $("bmebox").addEventListener("mousedown", e => { if (e.target === $("bmebox")) e.preventDefault(); });   // click-off is not Save
+/* goal fh098 FR-ENTRY-04: right-click on a row of a multi-row explorer selection (shift-click range, treeRange) opens the
+   SELECTION's menu, as stock: "New folder with selection (N items)" / "Move N items to..." / "Bookmark..." / "Delete",
+   and no per-file row (no "Open version history": history is per file). Rows this build cannot back for a set of
+   files stay visible but disabled with the reason (the tab menu's pattern); Bookmark adds every selected file that is
+   not bookmarked yet. [mt:multi:<N>] names the menu. Returns false when the clicked row is not in a multi selection. */
+function treeMultiMenu(e, path) {
+  if (!(treeSel.length > 1 && treeSel.includes(path))) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  const sel = treeSel.slice(), n = sel.length;
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  const { item, sep } = bmMenuItems(m);
+  item("New folder with selection (" + n + " items)", null, "Not available for a selection yet: move the files one by one");
+  sep();
+  item("Move " + n + " items to...", null, "Not available for a selection yet: use each file's Move");
+  item("Bookmark...", async () => {
+    for (const p of sel) {
+      const nm = /\.md$/i.test(p) ? wsPathIn(p) : null;
+      if (nm != null && notesCache.includes(nm)) { if (!bmCache.includes(nm)) await toggleBm(nm); }
+      else if (!bmHasPath(p)) await toggleBmPath(p);
+    }
+  });
+  sep();
+  item("Delete", null, "One file at a time: use the file's own Delete");
+  m.dataset.mt = "multi:" + n;
+  placeMenu(m, e.clientX, e.clientY);
+  return true;
+}
+/* goal fh098 FR-ENTRY-05: the explorer menu of a non-note, non-canvas file (image, PDF, audio, ...). Stock lists
+   "Open version history" there too (the modal then offers no snapshot: only Markdown is snapshotted). */
+function otherFileMenu(e, p) {
+  if (treeMultiMenu(e, p)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  const { item, sep } = bmMenuItems(m);
+  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));
+  if (frOn()) { sep(); item(I18N.m("Open version history"), () => FR.open(p)); }
+  m.dataset.mt = "file:" + p.replace(/[|\]]/g, "");
+  placeMenu(m, e.clientX, e.clientY);
+}
 function noteMenu(e, nm) {                 // right-click a tree note row
+  if (treeMultiMenu(e, wsPathOut(nm))) return;   // FR-ENTRY-04: a multi selection has its own menu
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
@@ -6704,6 +6751,11 @@ async function loadActive(g) {
   setInlineTitle(v, n);              // #20: the rendered filename, before any body render
   if (n) mruTouch(n);                // m5: quick-switcher MRU order
   const m = t ? t.mode : "livepreview";
+  // editsync (098, FR-CONC-08): a stale view that already holds the disk bytes (it followed them) keeps its
+  // state — a fresh-state re-read would wipe its undo history (ctrl+z must still undo a followed Restore)
+  if (t && n && v.loaded && t.stale && v.name === n && Ed.cm(g)) {
+    try { const d = await inv("read_note", { name: n }); if (d === Ed.text(g)) { t.stale = false; t.base = d; } } catch (e) { /* re-read below */ }
+  }
   if (!t || !v.loaded || t.stale || v.name !== n) {   // v.name: navigate() renames the tab in place
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
@@ -6720,6 +6772,7 @@ async function loadActive(g) {
       if (n && Ed.cm(g)) Ed.home(g, 0, 0, g === fg() && !typingElsewhere(g));   // goal mt-fix: the caret only — no raw row opens on open ([mode:lp])
     }
   } else if (isLp(m) && v.snap && Ed.cm(g)) Ed.land(Ed.cm(g), v.snap);   // #125/#137: the retained edit position, as a CM6 effect
+  if (n && FR && FR.activated) FR.activated(n);   // goal fh098 FR-TRIG-16: a retained tab brought to the front is an open (no-op right after the re-read above)
   if (!t && emptyLeaf(g)) showEmptyLeaf(g);   // #242: no tab = stock's empty "New tab" leaf, not a blank editor
   renderTabs(g);
   treeHighlight();
@@ -6847,11 +6900,11 @@ async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED gro
    - middle click, Ctrl/Cmd click and menu "Open in new tab" open a NEW tab
      IMMEDIATELY RIGHT of the active one, focused, never deduped (REQ-6..9,11,14).
    rowOpen is the one seam the two row kinds share. */
-async function openNewTab(name, g = fg()) {   // ggclick: a graph click passes the graph's own group
+async function openNewTab(name, g = fg(), end = false) {   // ggclick: a graph click passes the graph's own group; end: append at the END (qsOpenNote, pinned active tab)
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: PV.openAs
   await act("note_open", { via: "newtab", tabs: g.tabs.length }, twOpen(async sp => {
     await flushSave(g);
-    const at = g.active >= 0 ? g.active + 1 : g.tabs.length;
+    const at = !end && g.active >= 0 ? g.active + 1 : g.tabs.length;
     // an INSERT at `at`, written without splice: the tabclose census (main.rs test
     // tabclose_every_removal_path_names_a_cause) counts every splice on g.tabs as a removal site
     const nt = mkTab(name);
@@ -7485,6 +7538,7 @@ function fileRow(p, depth) {
   row.querySelector(".ttag").textContent = d > 0 ? base.slice(d + 1).toUpperCase() : "";
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
+  row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (Bookmark, Open version history)
   row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view
   const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
@@ -8093,6 +8147,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   for (const s of g.preview.querySelectorAll("span.pdf-embed")) Ed.pdfFill(s);
   for (const s of g.preview.querySelectorAll("span.audio-embed")) Ed.audioFill(s);   // #116: main.rs audio_html -> one <audio> (editor.js Ed.audioFill)
   cvEmbedFill(g.preview);                    // cv-vault CV-139: ![[X.canvas]] -> span.cv-embed (before the a.wiki wiring below)
+  EdSync.embedFill(g.preview, curOf(g));     // 098 FR-CONC-19: ![[Note]] -> span.markdown-embed, refreshed when Note changes (ui/editsync.js)
   // #187: mermaid fences -> trust guard / diagram (ui/mermaid.js). A plugin that registered
   // its own "mermaid" code-block processor keeps them (PPOST below).
   if (window.Merm && !(Ed.cbHook && Ed.cbHook.has("mermaid"))) try { Merm.reading(g.preview); } catch (e) { console.error("[mermaid]", e); }
@@ -8181,6 +8236,9 @@ function scheduleSave(g) {
   // rows it was painted on were just rebuilt, so it is repainted here, at the
   // same choke point, from offsets Ed.replace already mapped through the edit.
   if (scHits(g).length) scMarks(g);
+  // editsync (098): the File recovery modal is open -> hold the autosave (released on close), so an
+  // edit typed right before Restore is merged on top of the restored version instead of racing it
+  if (EdSync.held()) { clearTimeout(g.saveT); g.saveT = null; g.saveDl = null; g.saveHeld = true; return; }
   // save-maxwait: a pure trailing debounce never fires while keys keep arriving
   // < SAVE_MS apart, so a long burst sat in RAM until it ended (a crash mid-burst
   // lost all of it). The FIRST edit after a save arms a deadline; every later
@@ -8469,19 +8527,23 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
   const rest = notesCache.filter(n => !mruList.includes(n)).sort();
   return [...mruList.filter(n => notesCache.includes(n)), ...rest].map(n => ({
     label: n, hint: "",
-    run: async ev => {               // Enter = focused group; Ctrl+Enter = new tab
-      if (modKey(ev)) {
-        const g = fg();
-        // #171: right of the active tab, like Ctrl+click on a link (stock 1.13.7 cfA,cfD*,cfB,cfC)
-        const at = g.active >= 0 ? g.active + 1 : g.tabs.length, nt = mkTab(n);
-        g.tabs.push(nt); g.tabs.copyWithin(at + 1, at); g.tabs[at] = nt; g.active = at;
-        await loadActive(g);
-      } else await openInTab(n);
-    },
+    run: async ev => { await qsOpenNote(n, modKey(ev) ? "tab" : "cur"); },   // Enter = replace the active tab; Ctrl/Cmd+Enter = new tab
   })).concat(qsCanvases.map(p => ({  // CVR-A-067: a .canvas row is the board's vault path; Enter opens the board, never a note
     label: p, hint: "", canvas: true,
     run: async () => { await openCanvas(p); },
+  }))).concat(qsFiles.map(p => ({   // FR-TYPES-11: the vault's other files are rows too (picking one never creates a note)
+    label: p, hint: "", file: true,
+    run: async ev => { await qsOpenFile(p, ev); },
   })));
+}
+/* FR-TYPES-11: a file row opens the view the app has for it (PDF / image / audio); "Up.MD" / "Data.base" (no view
+   here) take their File recovery baseline, as opening them does in stock; a .txt / .json opens nothing. */
+let qsFiles = [];
+async function qsOpenFile(p, ev, how) {
+  if (Ed.isPdf(p)) return openPdf(p, ev, how);
+  if (Ed.isImg(p)) return openImage(p, ev, how);
+  if (Ed.isAudio(p)) return openAudio(p, ev, how);
+  if (/\.(md|base)$/i.test(p) && typeof FR !== "undefined" && FR) return FR.opened(p);
 }
 /* CVR-A-067: the canvases the switcher offers, read when it opens (canvas_io list; empty while the Canvas
    core plugin is off, as the explorer lists none then). */
@@ -8608,9 +8670,12 @@ document.addEventListener("focusin", e => {
 }, true);
 function mdFilter() {
   const q = $("minput").value.trim();
+  // 098 FR-ENTRY-26 precondition: in the switcher an exact name ("R") sorts before a longer MRU name with the
+  // same substring score ("RO"), so Ctrl+O, R, Enter opens R.md; every other tie still keeps MRU order
+  const ql = modalKind === "qs" ? q.toLowerCase() : "", ex = it => (ql && it.label.toLowerCase() === ql ? 0 : 1);
   mdItems = mdSrc().map((it, i) => [fuzzy(q, it.label), i, it])
     .filter(([s]) => s >= 0)
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1])  // ties keep source (MRU) order
+    .sort((a, b) => ex(a[2]) - ex(b[2]) || a[0] - b[0] || a[1] - b[1])  // ties keep source (MRU) order
     .slice(0, modalKind === "cp" ? Infinity : 10)   // plug-val: stock lists EVERY matching command (scrolls); the switcher keeps 10
     .map(([, , it]) => it);
   mdSel = 0;
@@ -8647,10 +8712,23 @@ let mdNew = "";
 let qsCreateOff = false;   // negctl-qscreate seam: true = the pre-goal root-only, Shift-only create
 async function qsOpenHow(n, how) {
   if (how === "right") await splitWith(fg(), "row", mkTab(n));
-  else if (how === "tab") await openNewTab(n);
-  else if (qsCreateOff) await openInTab(n);
-  else await rowOpen(n);                // stock c03: Enter REPLACES the current tab (pinned -> new tab)
+  else if (qsCreateOff && how !== "tab") await openInTab(n);
+  else await qsOpenNote(n, how);        // stock c03: Enter REPLACES the current tab (pinned -> new tab at the end)
   qsFocusEd();
+}
+/* qs-enter (jpzk/opensidian quick switcher Enter = stock parity). THE SPEC is the harness gate pair
+   997-qsenter + 997-qsenterstock, observed black-box on stock 1.13.7 (goal qs-enter, obs-stock-qsenter.txt):
+   - "cur" (plain Enter, Shift+Enter create): REPLACES the note of the ACTIVE tab, also when the pick is already
+     open in ANOTHER tab (no jump, a duplicate); the active tab already showing it -> unchanged; no tab at all
+     (the empty "New tab" leaf) -> it opens there; a PINNED active tab is kept and the pick opens in a new tab
+     appended at the END of the strip (not next to the pinned one, unlike an explorer click).
+   - "tab" (Ctrl+Enter, Cmd+Enter on macOS, Ctrl+Shift+Enter create): a new tab RIGHT of the active one, focused,
+     never deduped, pinned or not; from the empty leaf it fills that leaf. */
+async function qsOpenNote(n, how) {
+  if (how === "tab") return openNewTab(n);
+  const g = fg(), t = g.active >= 0 ? g.tabs[g.active] : null;
+  if (t && t.pinned) return openNewTab(n, g, true);
+  return rowOpen(n);                    // replace (REQ-1/3) / unchanged (REQ-4) / no tab -> one tab
 }
 /* A note opened from the switcher takes the keyboard, like stock (Ctrl+O, name,
    Enter, type): closeModal hides #minput, which leaves focus on <body>, and no
@@ -8757,6 +8835,7 @@ $("minput").onkeydown = async e => {
         // #168: a .canvas row opens the BOARD in the new right split (openCanvas "split", as the explorer's "Open to the
         // right"), never a note tab named "X.canvas" — stock 1.13.7: canvas:cfBoard in a 2nd tab group, focused.
         if (it.canvas) { await openCanvas(it.label, "split"); return; }
+        if (it.file) { await qsOpenFile(it.label, null, "split"); return; }   // FR-TYPES-11: a file row, never a note tab
         await splitWith(fg(), "row", mkTab(it.label)); return qsFocusEd();
       }
       return await mdRun(it, e);
@@ -8779,6 +8858,7 @@ $("modal").onmousedown = e => { if (e.target === $("modal")) closeModal(); };
 async function cmdQuickSwitch() {
   if (modalKind === "qs") return closeModal();
   qsCanvases = await qsCanvasList();   // CVR-A-067: canvases are switcher rows too
+  try { qsFiles = await inv("qs_files"); } catch (_) { qsFiles = []; }   // FR-TYPES-11: and every other file
   if (modalKind !== "qs") qsModal.open();   // through the prototype: a plugin may wrap open
 }
 /* cp-hover-editor: the core-plugin hooks plugins read through app.internalPlugins.plugins, shapes recorded
@@ -8793,7 +8873,7 @@ class QuickSwitcherModal {
     const tfile = n => { const f = PLG && PLG.app.vault.getAbstractFileByPath(wsPathOut(n)); return PLG && f instanceof PLG.X.TFile ? f : null; };
     const tfileP = p => { const f = PLG && PLG.app.vault.getAbstractFileByPath(p); return PLG && f instanceof PLG.X.TFile ? f : null; };   // a canvas row is a path
     this.chooser = {
-      get values() { return mdSrc === qsItems ? mdItems.map(it => ({ type: "file", file: it.canvas ? tfileP(it.label) : tfile(it.label) })) : null; },
+      get values() { return mdSrc === qsItems ? mdItems.map(it => ({ type: "file", file: it.canvas || it.file ? tfileP(it.label) : tfile(it.label) })) : null; },
       get selectedItem() { return mdSel; },
     };
   }
@@ -9583,6 +9663,7 @@ async function cmdNewCanvas(folder) {
   return null;
 }
 function canvasFileMenu(e, p) {             // right-click a .canvas row in the explorer (CVR-A-083: the file menu, six groups)
+  if (treeMultiMenu(e, p)) return;          // FR-ENTRY-04: a multi selection has its own menu
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
@@ -11500,7 +11581,12 @@ function hkConflicts() {                    // chord -> [cmd ids] with 2+ owners
 function hkRebuild() {                      // last-defined wins on conflicts (Obsidian behaviour)
   keymap = {};
   for (const c of CMDS) for (const ch of hkChords(c)) keymap[ch] = c;
+  /* FR-ENTRY-10: chordOf drops Alt on a function key (the Xvfb Mod1 latch below), so a hotkeys.json chord WITH Alt on
+     an F-key ({"modifiers":["Alt","Mod","Shift"],"key":"F7"}) is also reachable under its Alt-less lookup key; an
+     explicit Alt-less binding of the same key wins */
+  for (const c of CMDS) for (const ch of hkChords(c)) { const k = hkFkeyNoAlt(ch); if (k !== ch && !keymap[k]) keymap[k] = c; }
 }
+function hkFkeyNoAlt(ch) { const { mods, k } = chordSplit(ch); return /^f\d+$/.test(k) && mods.includes("alt") ? mods.filter(x => x !== "alt").map(x => x + "+").join("") + k : ch; }
 hkRebuild();
 // Obsidian shape <-> chord strings. e.key names round-trip through KEYNAMES.
 const KEYNAMES = { arrowleft: "ArrowLeft", arrowright: "ArrowRight", arrowup: "ArrowUp", arrowdown: "ArrowDown",
@@ -11528,6 +11614,12 @@ async function hkLoad() {
   hkUser = {};
   const known = new Set(CMDS.map(c => c.id));
   for (const [id, arr] of Object.entries(m || {})) if (known.has(id)) hkUser[id] = arr.map(fileToChord);
+  /* FR-ENTRY-10: a File recovery chord the vault's .obsidian/hotkeys.json holds (stock's file, read-only to us) binds
+     too; an override in our own config wins; malformed entries are ignored (same shape check as hotkeys_clean) */
+  const vk = await inv("settings_model", { vcfg: { file: "hotkeys" } }).catch(() => ({}));
+  const okc = o => o && typeof o.key === "string" && o.key !== "" && Array.isArray(o.modifiers) && o.modifiers.every(x => typeof x === "string");
+  for (const [id, arr] of Object.entries(vk && typeof vk === "object" ? vk : {}))
+    if (id.startsWith("file-recovery:") && known.has(id) && !(id in hkUser) && Array.isArray(arr) && arr.every(okc)) hkUser[id] = arr.map(fileToChord);
   hkRebuild();
 }
 function hkSave() {
@@ -13544,6 +13636,11 @@ $("lgbtn").onclick = cmdLocalGraph;
 
 /* ---------- vault picker ---------- */
 function base(p) { return p.replace(/\/+$/, "").split("/").pop() || p; }
+/* a VAULT's name, from its absolute OS path. On Windows that path is `D:\notes`, so "\" ends a
+   name too (base() alone showed the whole path); elsewhere it is base(), so a Linux folder name
+   that contains "\" is still shown whole. Note paths keep base(): they are "/"-separated. */
+const VAULT_SEP_WIN = /Win/.test(navigator.platform);
+function vaultName(p) { return VAULT_SEP_WIN ? (p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p) : base(p); }
 
 function showPicker() {
   pmode = null;
@@ -13578,7 +13675,7 @@ async function loadRecent() {
   for (const p of ps) {
     const li = document.createElement("li");
     li.innerHTML = "<b></b><span></span>";
-    li.querySelector("b").textContent = base(p);
+    li.querySelector("b").textContent = vaultName(p);
     li.querySelector("span").textContent = p;
     li.onclick = () => openVault(p, true);  // boot picker: bind; open window: SWITCH (new process)
     if (vaultPath) {                         // vaultbleed: "open in new window" keeps this one
@@ -13620,8 +13717,47 @@ async function enterMode(m) {
   $("p-gonew").textContent = m === "create" ? "Create in new window" : "Open in new window";
   $("p-err").textContent = "";
   await browseTo(await inv("home_dir"));
+  if (OS_WIN) return winFolderMode(m);
   (m === "create" ? $("p-name") : $("p-path")).focus();
   if (vaultPath) { try { updateTitle(); } catch (_) {} }   // item 14: publish [pbtn:] for the sub-mode buttons (never at the boot picker)
+}
+/* Windows — the folder is chosen in the SYSTEM dialog (Rust pick_folder ->
+   pick_win.rs), not in the in-app list: Explorer's own picker knows the user's
+   quick access, OneDrive, network places and "New folder", and is what a Windows
+   user expects. The list (#p-dirs) is hidden there and a "Browse…" button takes
+   its place; the path field stays, so a path can still be typed or pasted.
+   The dialog only fills the field. Opening or creating still goes through the
+   same buttons and the same commands as before (pickerGo), where the backend
+   decides whether that folder may be a vault.
+     open:   the dialog comes up at once. At the boot picker there is nothing
+             else to decide, so a chosen folder opens directly; a cancel goes
+             back. With a vault already open the two buttons stay (this window,
+             or a new one) and the user picks.
+     create: the dialog chooses the PARENT folder; the name is typed. */
+async function winBrowse() {
+  let p = null;
+  try { p = await inv("pick_folder", { title: pmode === "create" ? "Choose where to create the vault" : "Open folder as vault", start: bpath || null }); }
+  catch (err) { $("p-err").textContent = String(err); return null; }
+  if (p) { bpath = p; $("p-path").value = p; $("p-err").textContent = ""; }
+  return p;
+}
+async function winFolderMode(m) {
+  $("p-dirs").hidden = true;
+  if (vaultPath) { try { updateTitle(); } catch (_) {} }   // item 14: publish [pbtn:], as enterMode does on the other path
+  let b = $("p-browse");
+  if (!b) {
+    b = document.createElement("button");
+    b.id = "p-browse"; b.type = "button"; b.textContent = "Browse…";
+    b.style.cssText = "align-self:flex-start;margin-top:8px";   // layout only; colours come from the picker's button rule
+    b.onclick = winBrowse;
+    $("p-dirs").after(b);
+  }
+  if (m === "create") { $("p-name").focus(); return; }
+  const p = await winBrowse();
+  if (pmode !== m) return;                    // the user went elsewhere while the dialog was up
+  if (!p) { if (!vaultPath) showPicker(); return; }
+  if (!vaultPath) return pickerGo(true);       // boot picker: one possible action, take it
+  $("p-go").focus();
 }
 $("p-create").onclick = () => enterMode("create");
 $("p-open").onclick = () => enterMode("open");
@@ -13701,7 +13837,7 @@ async function enterVault() {
   // vaultbleed: entered ONCE per process — there is no previous vault to tear
   // down (the session-replace path died with the in-process switch).
   if (state) throw new Error("enterVault: this process already has a vault");
-  $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + base(vaultPath);
+  $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + vaultName(vaultPath);
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
   bootStep();                        // #281: each boot stage below restarts the reveal's stall window
@@ -13728,10 +13864,10 @@ async function enterVault() {
   // R28.7 / R28.13: the restore, or — if there is no file, it is corrupt, or
   // nothing in it survived the degrade rule — the ordinary first-launch path.
   // Both land on a usable window; that is the whole point of R28.13.
-  if (!await wsApply(wdoc, names, true)) {
-    if (names.length) await openInTab(names[0], "boot");
-    else renderTabs(g);
-  }
+  // FR-TRIG-01 (goal fh098, MATCH stock 1.13.7): a fresh vault (no/corrupt/empty saved layout) boots
+  // into ONE empty "New tab" leaf with no note open — no auto-open of names[0], so no note is active
+  // and File recovery has nothing to snapshot at start.
+  if (!await wsApply(wdoc, names, true)) renderTabs(g);
   // #242: the layout is in — from here a group without tabs is stock's empty "New tab" leaf (an empty
   // vault, or a restored empty leaf), painted with its empty state
   leafBoot = true;
@@ -13811,8 +13947,11 @@ async function saveBuf1(g) {
   let buf = bufOf(g);
   if (t && !t.kind && t.base != null) {
     const disk = await inv("read_note", { name: n });
-    if (disk !== t.base && disk !== buf) {
-      const merged = disk.startsWith(t.base) ? buf + disk.slice(t.base.length) : buf;
+    // FR-TYPES-06: line breaks compare as LF (the editor holds a CRLF note as LF; base may be either form)
+    const lf = EdSync.lf;
+    if (lf(disk) !== lf(t.base) && disk !== buf) {
+      // editsync (098): a three-way merge (base / buffer / disk); an external append is the R11.3 case of it
+      const merged = EdSync.merge3(lf(t.base), buf, lf(disk)).text;
       // F1 x R11.3: reloadInPlace sets base = the text we are ABOUT to write.
       // If the write then fails, base == buf and the tab reads CLEAN — the
       // exact loss F1 is about, reintroduced through the merge path. base
@@ -13826,6 +13965,11 @@ async function saveBuf1(g) {
   }
   if (!await saveNote(n, buf)) return false;   // F1: a failed save leaves the tab DIRTY, banner up
   setBase(t, buf);
+  // editsync (098): every other open editor of this note (split pane, other group, background tab)
+  // follows the bytes just written — one undo step there, unsaved typing there merged, not dropped
+  // (the merged saves are NOT awaited: one of them may follow back into g, whose save queue is this call)
+  if (t && !t.kind) { const dg = await EdSync.follow(n, buf, g.view); for (const h of dg) EdSync.saveMerged(h, n, true).catch(e => console.error("[editsync]", e)); }
+  EdSync.embedRefresh(n, buf);   // 098 FR-CONC-19
   return true;
 }
 // R11.2: replace the ACTIVE tab's text in place — caret line/col + scroll kept
@@ -13892,18 +14036,20 @@ async function onVaultChanged(c) {
       if (!t.kind && gone.has(t.name))
         await dropTab(g, i, renamedFrom.has(t.name) ? "external-rename" : "external-delete", "onVaultChanged#" + vcCount);
     }
-    for (const x of g.tabs) if (!x.kind && x !== g.tabs[g.active] && mod.has(x.name)) x.stale = true;  // R20: retained views re-read on switch
-    const t = g.active >= 0 ? g.tabs[g.active] : null;
-    if (!t || t.kind || !mod.has(t.name)) continue;
-    const ext = await inv("read_note", { name: t.name });
-    const buf = bufOf(g);
-    if (buf === ext) { t.base = ext; continue; }
-    if (buf === t.base) { await reloadInPlace(g, ext); continue; }   // clean: take disk
-    // R11.3 dirty: never lose typed text. External append on top of our base
-    // merges (buf + tail); anything else keeps the buffer. Either way re-save.
-    const merged = ext.startsWith(t.base) ? buf + ext.slice(t.base.length) : buf;
-    if (merged !== buf) await reloadInPlace(g, merged, ext);   // base = disk from the first paint: dirty throughout
-    t.base = ext; scheduleSave(g);
+    for (const x of g.tabs) if (!x.kind && x !== g.tabs[g.active] && mod.has(x.name)) x.stale = true;  // R20: retained views re-read on switch (EdSync.follow clears it for a view it updated)
+  }
+  // editsync (098): every open editor of a changed note (active, split, background) follows the disk
+  // as ONE undo step; a dirty one gets the three-way merge (never loses typed text, R11.3), its merged
+  // buffer is saved at once with the "merging changes" notice. Replaces the reloadInPlace (fresh state,
+  // no undo) of the active tab and the re-read-on-switch of background tabs.
+  for (const n of mod) EdSync.embedRefresh(n, null);   // 098 FR-CONC-19: reading-view embeds of a changed note re-render
+  const openMod = new Set();
+  for (const g of groups()) for (const x of g.tabs) if (!x.kind && mod.has(x.name) && x.view && x.view.loaded) openMod.add(x.name);
+  for (const n of openMod) {
+    let ext;
+    try { ext = await inv("read_note", { name: n }); } catch (e) { continue; }
+    const dg = await EdSync.follow(n, ext, null);
+    for (const h of dg) await EdSync.saveMerged(h, n);
   }
   await refreshTree();
   await refreshBm();

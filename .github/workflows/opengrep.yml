@@ -26,7 +26,8 @@ on:
   # without them every PR into develop reports all existing findings as new.
   push:
     branches: [main, develop, 'v*-release']
-  # NO pull_request trigger (operator 2026-11-15): only develop, main, v* branches + schedule + dispatch
+  # NO pull_request trigger (operator 2026-11-15; 2026-12-04: no CI on non develop/main/release
+  # branches): only develop, main, v*-release branches + schedule + dispatch
   schedule:
     # nightly, off the hour to avoid the 00:00 load spike
     - cron: "37 2 * * *"

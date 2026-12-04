@@ -182,6 +182,16 @@ pub fn heal_short_walk(root: &Path, prev: &Snapshot, cur: &mut Snapshot, d: &mut
     healed
 }
 
+/// FR-STORE-33: a healed name (still on disk, but the walk stopped listing it —
+/// e.g. a note grown past MAX_NOTE_BYTES) whose truthful fingerprint differs from
+/// the baseline was CHANGED on disk. The index/UI never see such a note, but file
+/// recovery must still snapshot it (stock has no size cap). Pure; names sorted.
+pub fn healed_changed(prev: &Snapshot, cur: &Snapshot, healed: &[String]) -> Vec<String> {
+    let mut v: Vec<String> = healed.iter().filter(|n| cur.get(*n).is_some_and(|m| prev.get(*n) != Some(m))).cloned().collect();
+    v.sort();
+    v
+}
+
 /// pure set diff on fingerprints: names sorted (BTreeMap order)
 pub fn diff(prev: &Snapshot, cur: &Snapshot) -> Diff {
     let mut d = Diff::default();
@@ -345,6 +355,7 @@ mod tests {
     /// GHOSTS (media CVR-B-063): our create, then an external rm -rf of its
     /// folder, both between two walks. The walks agree (nothing to diff), so
     /// only the Index can say the note is gone.
+    #[cfg(unix)]
     #[test]
     fn own_create_deleted_outside_before_a_walk_is_reported_removed() {
         let root = tmp("ghost");
@@ -568,6 +579,7 @@ mod tests {
     /// healed back into the baseline, and a note replaced by a SYMLINK counts
     /// as still there (snapshot skips symlinks — dropping the tab because we
     /// refuse to follow a link would lose the buffer for nothing).
+    #[cfg(unix)]
     #[test]
     fn heal_short_walk_confirms_every_claimed_removal() {
         let root = tmp("heal");
@@ -595,6 +607,7 @@ mod tests {
     /// tick reconciles no removal (its tab stays) and the next tick retries.
     /// Root ignores the mode bits: then the lstat succeeds and there is nothing
     /// to check.
+    #[cfg(unix)]
     #[test]
     fn heal_short_walk_keeps_a_note_it_cannot_stat() {
         use std::os::unix::fs::PermissionsExt;
@@ -659,6 +672,34 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// FR-STORE-33: a note that grows past the note cap leaves the walk; the S1 guard heals
+    /// it back (no removal, its tab stays) and healed_changed reports it ONCE per disk change
+    /// so file recovery can snapshot it; an unchanged oversized note reports nothing
+    #[test]
+    fn note_grown_past_the_cap_is_reported_changed_once_per_edit() {
+        let root = tmp("grow33");
+        w(&root, "Huge", "small\n");
+        let s0 = snapshot(&root);
+        let big = note_file(&root, "Huge");
+        let tick = |prev: &Snapshot| {
+            let mut cur = snapshot(&root);
+            let mut d = diff(prev, &cur);
+            let healed = heal_short_walk(&root, prev, &mut cur, &mut d);
+            let ch = healed_changed(prev, &cur, &healed);
+            (d, ch, cur)
+        };
+        fs::OpenOptions::new().write(true).open(&big).unwrap().set_len(crate::index::MAX_NOTE_BYTES + 1).unwrap();
+        let (d1, ch1, s1) = tick(&s0);
+        assert!(d1.removed.is_empty() && d1.modified.is_empty(), "no removal, index untouched: {d1:?}");
+        assert_eq!(ch1, vec!["Huge".to_string()]);
+        let (_, ch2, s2) = tick(&s1);
+        assert!(ch2.is_empty(), "unchanged oversized note: nothing to snapshot: {ch2:?}");
+        fs::OpenOptions::new().write(true).open(&big).unwrap().set_len(crate::index::MAX_NOTE_BYTES + 2).unwrap();
+        let (_, ch3, _) = tick(&s2);
+        assert_eq!(ch3, vec!["Huge".to_string()], "a later edit of the oversized note is reported again");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     /// #289 review (CodeAnt): a note added while its read fails (here: over the note cap)
     /// is not in the Index; the next tick still reports it ADDED once it can be read,
     /// not "modified" for a file the UI's model does not have
@@ -698,6 +739,7 @@ mod tests {
     /// (it would be "modified", which the UI's file model ignores for a file it does not have).
     /// (root ignores the mode bits: nothing to check then, as in the GHOSTS test)
     #[test]
+    #[cfg(unix)] // symlinks, FIFOs or mode bits
     fn unreadable_added_note_is_added_once_readable() {
         use std::os::unix::fs::PermissionsExt;
         let root = tmp("unread289m");

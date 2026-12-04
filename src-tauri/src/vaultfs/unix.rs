@@ -980,6 +980,40 @@ impl Vault {
         Ok(out)
     }
 
+    /// the entry names of the directory `rel` exactly as stored (raw bytes,
+    /// every kind of entry, sorted; "." and ".." left out). The directory is
+    /// reached with one openat(O_NOFOLLOW|O_DIRECTORY) per component and
+    /// listed from that fd, so a symlinked folder on the way is refused, never
+    /// followed. macOS (APFS: normalization-insensitive, name-preserving) uses
+    /// it to tell which spelling a folder really stores (filehist).
+    pub fn entry_names(&self, rel: &Path) -> io::Result<Vec<std::ffi::OsString>> {
+        let d = self.dir(rel, false)?;
+        let dup = d.fd.try_clone()?;
+        // SAFETY: fdopendir takes ownership of the dup'd fd; closedir frees both
+        let dp = unsafe { libc::fdopendir(dup.as_raw_fd()) };
+        if dp.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        std::mem::forget(dup);
+        let mut out = Vec::new();
+        loop {
+            // SAFETY: dp is a valid DIR*; the entry is copied out before the next call
+            let e = unsafe { libc::readdir(dp) };
+            if e.is_null() {
+                break;
+            }
+            let name = unsafe { std::ffi::CStr::from_ptr((*e).d_name.as_ptr()) };
+            if name.to_bytes() == b"." || name.to_bytes() == b".." {
+                continue;
+            }
+            out.push(OsStr::from_bytes(name.to_bytes()).to_os_string());
+        }
+        // SAFETY: dp from fdopendir above
+        unsafe { libc::closedir(dp) };
+        out.sort();
+        Ok(out)
+    }
+
     pub fn p_mkdir(&self, rel: &Path, recursive: bool) -> io::Result<()> {
         if recursive {
             return self.mkdir_p(rel);
@@ -1395,6 +1429,25 @@ mod tests {
         }
         assert!(v.mkdir_p(Path::new(".obsidian/themes")).is_err());
         assert_eq!(fs::read_dir(&out).unwrap().count(), 0, "outside dir must stay empty");
+    }
+
+    /// entry_names: raw stored bytes of every entry kind; a symlinked folder
+    /// on the way is refused, never listed through
+    #[test]
+    fn vaultfs_entry_names_are_raw_and_confined() {
+        let (root, out) = fresh("names");
+        let nfd = "Re\u{301}sume\u{301}.md";
+        fs::create_dir_all(root.join("d")).unwrap();
+        fs::write(root.join("d").join(nfd), "x").unwrap();
+        symlink(out.join("nowhere"), root.join("d/link.md")).unwrap();
+        fs::write(out.join("secret.md"), "s").unwrap();
+        symlink(&out, root.join("away")).unwrap();
+        let v = Vault::open(&root).unwrap();
+        let names = v.entry_names(Path::new("d")).unwrap();
+        assert_eq!(names, [std::ffi::OsString::from(nfd), std::ffi::OsString::from("link.md")]);
+        assert_eq!(v.entry_names(Path::new("")).unwrap(), [std::ffi::OsString::from("away"), std::ffi::OsString::from("d")]);
+        assert!(v.entry_names(Path::new("away")).is_err(), "listed through a symlinked folder");
+        assert!(v.entry_names(Path::new("missing")).is_err());
     }
 
     #[test]

@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -185,14 +185,27 @@ pub fn apply(v: &mut Value, ops: &[Op]) {
 
 /// the file the bytes really live in (a symlinked config is followed)
 fn target(cfg: &Path) -> PathBuf {
-    fs::canonicalize(cfg).unwrap_or_else(|_| cfg.to_path_buf())
+    let t = fs::canonicalize(cfg).unwrap_or_else(|_| cfg.to_path_buf());
+    // Windows: canonicalize adds the `\\?\` prefix only once the file EXISTS, so the lock file's name
+    // (hashed from this path) would differ between the first writer and every later one and they would
+    // not exclude each other. One spelling: the plain form, whether or not the file is there yet.
+    #[cfg(windows)]
+    {
+        let s = t.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            if !rest.starts_with(r"UNC\") {
+                return PathBuf::from(rest.to_string());
+            }
+        }
+    }
+    t
 }
 
 /// lock file for the config at `cfg`, inside `lock_dir`
 pub fn lock_file(lock_dir: &Path, cfg: &Path) -> PathBuf {
     let t = target(cfg);
     let mut h: u64 = 0xcbf29ce484222325;
-    for &b in t.as_os_str().as_bytes() {
+    for &b in t.as_os_str().as_encoded_bytes() {
         h ^= b as u64;
         h = h.wrapping_mul(0x100000001b3);
     }
@@ -222,19 +235,85 @@ pub enum Wrote {
     InPlace,
 }
 
+/// Whether a refused create/rename should fall back to the in-place write.
+/// unix: EPERM, EACCES, EXDEV (the sandbox refused the create/rename, not the write).
+/// Windows (09-F7): the same numbers mean ERROR_INVALID_FUNCTION / ERROR_INVALID_DATA /
+/// ERROR_NO_MORE_FILES there, so map the Windows codes instead: ERROR_ACCESS_DENIED (5),
+/// ERROR_SHARING_VIOLATION (32), ERROR_NOT_SAME_DEVICE (17).
+fn wants_in_place(code: Option<i32>) -> bool {
+    #[cfg(windows)]
+    let codes = matches!(code, Some(5 | 32 | 17));
+    #[cfg(not(windows))]
+    let codes = matches!(code, Some(1 | 13 | 18));
+    codes
+}
+
+/// unix: rename(2), unchanged.
+#[cfg(not(windows))]
+fn replace(tmp: &Path, t: &Path) -> std::io::Result<()> {
+    fs::rename(tmp, t)
+}
+
+/// Windows (09-F7): MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH) so the replace is on disk
+/// before the lock is released (a revoke must not roll back on power loss), retried a few
+/// times on ERROR_ACCESS_DENIED / ERROR_SHARING_VIOLATION: an AV scanner, backup or sync
+/// client holding the config open without FILE_SHARE_DELETE makes the replace fail briefly.
+#[cfg(windows)]
+fn replace(tmp: &Path, t: &Path) -> std::io::Result<()> {
+    replace_retrying(tmp, t, 10, std::time::Duration::from_millis(50))
+}
+
+#[cfg(windows)]
+fn replace_retrying(tmp: &Path, t: &Path, tries: u32, gap: std::time::Duration) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+    }
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (from_w, to_w) = (wide(tmp), wide(t));
+    let mut n = 0;
+    loop {
+        let ok = unsafe { MoveFileExW(from_w.as_ptr(), to_w.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) };
+        if ok != 0 {
+            return Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        n += 1;
+        if n >= tries || !matches!(e.raw_os_error(), Some(5 | 32)) {
+            return Err(e);
+        }
+        std::thread::sleep(gap);
+    }
+}
+
 fn write_renamed(t: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = t.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let name = t.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = dir.join(format!(".{name}.tmp.{}", std::process::id()));
     let r = (|| {
         // #251: the config holds the trust flags, spawn grants and plugin pins: owner-only (0600)
-        let mut f = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        // (Windows: no mode bits; the file stays under the user profile's own ACL)
+        let mut o = OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        o.mode(0o600);
+        let mut f = o.open(&tmp)?;
+        #[cfg(unix)]
         f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, t)?;
-        File::open(dir).and_then(|d| d.sync_all())
+        replace(&tmp, t)?;
+        // fsync the directory so the rename is durable; Windows cannot open a directory as a File
+        // (ERROR_ACCESS_DENIED) and NTFS journals the rename itself
+        #[cfg(unix)]
+        File::open(dir).and_then(|d| d.sync_all())?;
+        #[cfg(not(unix))]
+        let _ = dir;
+        Ok(())
     })();
     if r.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -243,10 +322,15 @@ fn write_renamed(t: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn write_in_place(t: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut f = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(t)?;
+    let mut o = OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    o.mode(0o600);
+    let mut f = o.open(t)?;
     // #288 review: an existing 0644 config would keep its mode here; trust flags, spawn
     // grants and plugin pins are owner-only on this path too (best effort: a refused
     // chmod must not lose the write)
+    #[cfg(unix)]
     if let Err(e) = f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600)) {
         eprintln!("[cfg] chmod 0600 {}: {e}", t.display());
     }
@@ -264,8 +348,8 @@ pub fn update_in(lock_dir: &Path, cfg: &Path, ops: &[Op]) -> Result<Wrote, Strin
     let bytes = v.to_string().into_bytes();
     match write_renamed(&t, &bytes) {
         Ok(()) => Ok(Wrote::Renamed),
-        // EPERM, EACCES, EXDEV: the sandbox refused the create/rename, not the write
-        Err(e) if matches!(e.raw_os_error(), Some(1 | 13 | 18)) => {
+        // the create/rename was refused, not the write (see wants_in_place)
+        Err(e) if wants_in_place(e.raw_os_error()) => {
             write_in_place(&t, &bytes).map(|_| Wrote::InPlace).map_err(|e2| format!("{}: {e2} (rename: {e})", t.display()))
         }
         Err(e) => Err(format!("{}: {e}", t.display())),
@@ -275,6 +359,7 @@ pub fn update_in(lock_dir: &Path, cfg: &Path, ops: &[Op]) -> Result<Wrote, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     fn tmp(tag: &str) -> PathBuf {
@@ -334,6 +419,7 @@ mod tests {
         assert_eq!(v, serde_json::json!({"windows":{"/b":{"x":1}}}));
     }
 
+    #[cfg(unix)]
     #[test]
     fn cfgstore_symlinked_config_stays_a_symlink() {
         let d = tmp("link");
@@ -572,6 +658,7 @@ mod tests {
     /// #251: a pin written through its Op persists (the next start reads only the file), the file is
     /// owner-only (0600), and the generic Ops can neither create, replace nor wipe the pins
     #[test]
+    #[cfg(unix)] // file modes
     fn cfgstore_plugin_pins_only_through_their_ops_and_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         let d = tmp("pins251");
@@ -599,6 +686,7 @@ mod tests {
     /// #288 review (CodeAnt): the in-place fallback (create/rename refused) leaves the config
     /// owner-only as well, even when the file existed with 0644
     #[test]
+    #[cfg(unix)] // file modes
     fn cfgstore_in_place_fallback_is_owner_only_too() {
         use std::os::unix::fs::PermissionsExt;
         let d = tmp("inplace288");
@@ -617,6 +705,63 @@ mod tests {
         assert_eq!(mode, 0o600, "the config is not owner-only after {w:?}");
         let v: Value = serde_json::from_str(&fs::read_to_string(&cfg).unwrap()).unwrap();
         assert_eq!((v["theme"].as_str(), v["k"].as_i64()), (Some("dark"), Some(1)));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cfgstore_in_place_fallback_codes_are_the_platform_ones() {
+        #[cfg(not(windows))]
+        let (yes, no) = ([1, 13, 18], [5, 32, 17]);
+        // 09-F7: on Windows 1/13/18 are ERROR_INVALID_FUNCTION/INVALID_DATA/NO_MORE_FILES
+        #[cfg(windows)]
+        let (yes, no) = ([5, 32, 17], [1, 13, 18]);
+        for c in yes {
+            assert!(wants_in_place(Some(c)), "{c} should fall back");
+        }
+        for c in no {
+            assert!(!wants_in_place(Some(c)), "{c} should not fall back");
+        }
+        assert!(!wants_in_place(None));
+        assert!(!wants_in_place(Some(2)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cfgstore_win_replace_retries_past_a_share_lock_and_lands_renamed() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp("sharelock");
+        let (cfg, locks) = (d.join(".opensidian.json"), d.join("locks"));
+        fs::write(&cfg, r#"{"theme":"light"}"#).unwrap();
+        // a scanner/sync client holding the config open WITHOUT FILE_SHARE_DELETE (read share only)
+        let held = OpenOptions::new().read(true).share_mode(0x1).open(&cfg).unwrap();
+        let rel = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            drop(held);
+        });
+        let r = update_in(&locks, &cfg, &[Op::Set("theme".into(), serde_json::json!("dark"))]);
+        rel.join().unwrap();
+        assert_eq!(r, Ok(Wrote::Renamed));
+        assert_eq!(read_value_in(&locks, &cfg)["theme"], "dark");
+        // no temp left behind
+        let left: Vec<_> = fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".tmp.")).collect();
+        assert!(left.is_empty());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cfgstore_win_replace_gives_up_with_the_os_error_while_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp("sharelock2");
+        let (t, tmpf) = (d.join("cfg.json"), d.join("cfg.json.tmp"));
+        fs::write(&t, "old").unwrap();
+        fs::write(&tmpf, "new").unwrap();
+        let held = OpenOptions::new().read(true).share_mode(0x1).open(&t).unwrap();
+        let e = replace_retrying(&tmpf, &t, 3, std::time::Duration::from_millis(5)).unwrap_err();
+        assert!(matches!(e.raw_os_error(), Some(5 | 32)), "{e:?}");
+        drop(held);
+        replace_retrying(&tmpf, &t, 3, std::time::Duration::from_millis(5)).unwrap();
+        assert_eq!(fs::read_to_string(&t).unwrap(), "new");
         let _ = fs::remove_dir_all(&d);
     }
 }

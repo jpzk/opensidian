@@ -382,7 +382,7 @@ pub fn themes_scan(root: &Path) -> ThemesScan {
         // first-reason-wins, the oracle's order: manifest shape, then name,
         // then theme.css presence.
         let mut why: Option<(&str, String)> = None; // (file, reason)
-        if !m.is_file() {
+        if !plain_file(root, &m) {
             why = Some(("manifest.json", "no manifest.json".into()));
         } else {
             match crate::vaultfs::rel_of(root, &m).and_then(|r| crate::vaultfs::read_string(root, &r, crate::vaultfs::CFG_MAX))
@@ -1024,8 +1024,39 @@ pub struct WatchedFile {
 /// said one time, not ten times a second.
 pub type ReloadFp = Option<(std::time::SystemTime, u64)>;
 
+/// `p` (below the vault `root`) is a file. 09-F3: on Windows WITHOUT following a symbolic link at
+/// ANY component between `root` and `p` — a vault symlink to `\\host\share\x` (or
+/// `\\host@80\x`, WebDAV) would make the stat itself an SMB/HTTP NTLM logon; the content reads
+/// (vaultfs) refuse such a link anyway, so it is "no file". Linux/macOS: unchanged (`is_file`).
+#[cfg(windows)]
+fn plain_file(root: &Path, p: &Path) -> bool {
+    let Ok(rel) = p.strip_prefix(root) else { return false };
+    let mut at = root.to_path_buf();
+    let n = rel.components().count();
+    for (i, c) in rel.components().enumerate() {
+        let std::path::Component::Normal(c) = c else { return false };
+        at.push(c);
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => return false,
+            Ok(m) if i + 1 == n => return m.is_file(),
+            Ok(m) if m.is_dir() => {}
+            _ => return false,
+        }
+    }
+    false
+}
+#[cfg(not(windows))]
+fn plain_file(_root: &Path, p: &Path) -> bool {
+    p.is_file()
+}
+
 /// stat one watched file into its fingerprint
 pub fn reload_fp(p: &Path) -> ReloadFp {
+    // 09-F3: on Windows a watched file swapped for a symbolic link (to \\host\share) is not
+    // followed by the poll (that open would be an NTLM logon, every tick)
+    #[cfg(windows)]
+    let md = fs::symlink_metadata(p).ok().filter(|m| !m.file_type().is_symlink())?;
+    #[cfg(not(windows))]
     let md = fs::metadata(p).ok()?;
     Some((md.modified().ok()?, md.len()))
 }
@@ -1042,14 +1073,14 @@ pub fn watch_set(root: &Path, theme: &str, snippets: &[String]) -> Vec<WatchedFi
     let mut out = Vec::new();
     if !theme.is_empty() {
         if let Ok(p) = theme_path(root, theme) {
-            if p.is_file() {
+            if plain_file(root, &p) {
                 out.push(WatchedFile { kind: RELOAD_KIND_THEME, name: theme.to_string(), path: p });
             }
         }
     }
     for l in snippets {
         if let Ok(p) = snippet_path(root, l) {
-            if p.is_file() {
+            if plain_file(root, &p) {
                 out.push(WatchedFile { kind: RELOAD_KIND_SNIPPET, name: l.clone(), path: p });
             }
         }
@@ -1950,6 +1981,7 @@ mod tests {
     /// #289 review (CodeAnt): a theme whose theme.css is a symlink is not listed (the
     /// no-follow read in load_theme refuses it) — it is excluded, naming why
     #[test]
+    #[cfg(unix)] // symlinks, FIFOs or mode bits
     fn theme_with_a_symlinked_css_is_excluded_not_offered() {
         let root = tmp_vault("thlink289");
         mk_theme(&root, "Linked", Some(r#"{"name": "Linked", "version": "1.0.0"}"#), false);
@@ -1963,5 +1995,44 @@ mod tests {
         assert_eq!((x.file.as_str(), x.reason.as_str()), ("theme.css", "theme.css is a symlink (not followed)"));
         assert!(load_theme(&root, "Linked").is_err(), "and it indeed cannot load");
         assert!(load_theme(&root, "Good").is_ok());
+    }
+
+    /// a directory junction (needs no privilege, unlike a symbolic link): `link` -> `target`
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target)
+            .stdout(std::process::Stdio::null()).status().unwrap().success();
+        assert!(ok, "mklink /J {} {}", link.display(), target.display());
+    }
+
+    /// 09-F3: a snippet / theme reached through a reparse point (here a junction; a symbolic link
+    /// to \\host\share is the attack) is not stat'ed through it: not watched, not a theme
+    #[cfg(windows)]
+    #[test]
+    fn themefs_windows_stats_follow_no_link() {
+        let root = tmp_vault("nolink");
+        let out = std::env::temp_dir().join(format!("opensidian-themefs-nolink-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(out.join("T")).unwrap();
+        fs::write(out.join("x.css"), "a{}").unwrap();
+        fs::write(out.join("T").join("manifest.json"), r#"{"name":"T"}"#).unwrap();
+        fs::write(out.join("T").join("theme.css"), "a{}").unwrap();
+        junction(&root.join(".obsidian").join("snippets"), &out);
+        assert!(watch_set(&root, "", &["x".to_string()]).is_empty(), "snippet behind a junction is watched");
+        fs::create_dir_all(root.join(".obsidian").join("themes")).unwrap();
+        junction(&root.join(".obsidian").join("themes").join("T"), &out.join("T"));
+        assert!(!plain_file(&root, &root.join(".obsidian").join("themes").join("T").join("manifest.json")));
+        assert!(watch_set(&root, "T", &[]).is_empty(), "theme behind a junction is watched");
+        // the same files, real: watched
+        let real = tmp_vault("nolink-real");
+        fs::create_dir_all(real.join(".obsidian").join("snippets")).unwrap();
+        fs::write(real.join(".obsidian").join("snippets").join("x.css"), "a{}").unwrap();
+        let w = watch_set(&real, "", &["x".to_string()]);
+        assert_eq!(w.len(), 1);
+        assert!(reload_fp(&w[0].path).is_some());
+        assert!(!plain_file(&real, &out.join("x.css")), "outside the vault is no file");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&real);
+        let _ = fs::remove_dir_all(&out);
     }
 }

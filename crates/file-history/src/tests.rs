@@ -692,6 +692,33 @@ fn restore_refuses_when_the_current_file_cannot_be_captured() {
     assert_eq!(fs::read(f.vault.join("b.md")).unwrap(), b"now far too large to capture");
 }
 
+/// impl-editor FR-ENTRY-31 / FR-CONC-15: a read-only file is refused with a
+/// "read-only" error, its bytes and mode untouched, no restore row appended.
+#[cfg(unix)]
+#[test]
+fn restore_refuses_a_read_only_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fx("restore-ro");
+    let mut s = open(&f);
+    write(&f, "ro.md", b"v1");
+    let old = stored(s.record_own_save("ro.md", 1).unwrap());
+    write(&f, "ro.md", b"v2 protected");
+    let p = f.vault.join("ro.md");
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o444)).unwrap();
+    let n0 = s.versions("ro.md").len();
+    let err = s.restore(old.seq, 2).expect_err("a read-only file must not be replaced");
+    let msg = err.to_string();
+    let mode = fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(msg.contains("read-only"), "error names the cause: {msg}");
+    assert_eq!(fs::read(&p).unwrap(), b"v2 protected");
+    assert_eq!(mode, 0o444, "the write protection stays");
+    assert_eq!(s.versions("ro.md").len(), n0, "no restore row for a refused restore");
+    // writable again: the same restore goes through
+    s.restore(old.seq, 3).unwrap();
+    assert_eq!(fs::read(&p).unwrap(), b"v1");
+}
+
 #[cfg(unix)]
 #[test]
 fn restore_and_capture_never_follow_a_symlinked_parent() {
@@ -862,4 +889,68 @@ fn offdisk_bytes_are_kept_without_moving_the_head() {
     assert_eq!(s.head("n.md").cloned(), head);
     assert!(s.versions("n.md").iter().any(|x| x.reason == Reason::PreWrite));
     assert!(s.record_offdisk("../x.md", b"x", 4_000).is_err(), "path validated");
+}
+
+// ---- vault rename / move: adopt_moved (FR-STORE-09/11/12/13) ---------------
+
+#[test]
+fn adopt_moved_follows_the_vault_directory_only() {
+    let f = fx("adopt");
+    let mut s = open(&f);
+    write(&f, "n.md", b"v1\n");
+    stored(s.record_external("n.md", 1).unwrap());
+    drop(s);
+    let meta: serde_json::Value = serde_json::from_slice(&fs::read(f.app.join("history/v1/store.json")).unwrap()).unwrap();
+    assert_eq!(meta["root"].as_str(), Some(fs::canonicalize(&f.vault).unwrap().to_str().unwrap()));
+    assert!(meta["fp"].is_string(), "fingerprint recorded: {meta}");
+    // vault still at its path: another id for the same directory adopts nothing
+    assert_eq!(adopt_moved(&f.app, "v2", &f.vault).unwrap(), None);
+    assert!(f.app.join("history/v1").is_dir());
+    // an unrelated directory never takes the history
+    let other = f.vault.parent().unwrap().join("other");
+    fs::create_dir_all(&other).unwrap();
+    assert_eq!(adopt_moved(&f.app, "v3", &other).unwrap(), None);
+    // folder missing (FR-STORE-11): nothing is touched while it is away
+    let away = f.vault.parent().unwrap().join("away");
+    fs::rename(&f.vault, &away).unwrap();
+    assert_eq!(adopt_moved(&f.app, "v3", &other).unwrap(), None);
+    assert!(f.app.join("history/v1/index.log").is_file());
+    // the vault opened at its new place: the store moves to the new id, versions intact
+    assert_eq!(adopt_moved(&f.app, "v4", &away).unwrap().as_deref(), Some("v1"));
+    assert!(!f.app.join("history/v1").exists());
+    let t = Store::open(&f.app, "v4", &away, Config::default()).unwrap();
+    assert_eq!(t.versions("n.md").len(), 1);
+    drop(t);
+    // an existing store under the new id is never replaced
+    assert_eq!(adopt_moved(&f.app, "v4", &away).unwrap(), None);
+}
+
+#[test]
+fn adopt_moved_never_picks_between_two_candidates() {
+    let f = fx("adopt2");
+    drop(open(&f));
+    // a second store claiming the same directory (e.g. restored from a backup)
+    let dup = f.app.join("history/v9");
+    fs::create_dir_all(&dup).unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&fs::read(f.app.join("history/v1/store.json")).unwrap()).unwrap();
+    m["vault_id"] = "v9".into();
+    fs::write(dup.join("store.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+    let moved = f.vault.parent().unwrap().join("moved");
+    fs::rename(&f.vault, &moved).unwrap();
+    assert_eq!(adopt_moved(&f.app, "vnew", &moved).unwrap(), None);
+    assert!(f.app.join("history/v1").is_dir() && dup.is_dir());
+}
+
+/// FR-STORE-33: no 64 MiB cap — a note just over the old cap is stored in
+/// full (stock stores a 70 MiB note, row "70.00 MB").
+#[test]
+fn note_over_64_mib_is_stored_in_full() {
+    assert!(Config::default().max_file_bytes >= 73_400_320, "70 MiB must fit");
+    let f = fx("big");
+    let mut s = open(&f);
+    let n = 64 * 1024 * 1024 + 4096;
+    write(&f, "Huge.md", &vec![b'h'; n]);
+    let e = stored(s.record_external("Huge.md", 1).unwrap());
+    assert_eq!(e.size, n as u64);
+    assert_eq!(s.read_version(e.seq).unwrap().len(), n);
 }

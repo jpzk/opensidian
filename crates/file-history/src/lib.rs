@@ -48,6 +48,8 @@ mod fsx;
 pub mod idle;
 mod journal;
 mod vfs;
+#[doc(hidden)]
+pub use vfs::{normalization_insensitive, stored_names};
 #[cfg(test)]
 mod tests;
 
@@ -161,6 +163,11 @@ pub enum Skip {
     TooLarge(u64),
 }
 
+/// Default [`Config::max_file_bytes`]. Stock stores a note of any size in
+/// full (FR-STORE-33: a 70 MiB note, row "70.00 MB"); this bound only keeps
+/// one pathological file from making the app buffer gigabytes in memory.
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Files above this size are not copied into history.
@@ -173,7 +180,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { max_file_bytes: 64 * 1024 * 1024, rename_window_ms: 10_000 }
+        Config { max_file_bytes: MAX_FILE_BYTES, rename_window_ms: 10_000 }
     }
 }
 
@@ -211,10 +218,12 @@ impl Default for Retention {
     }
 }
 
-/// Notes (vs attachments) for [`Retention`].
+/// Notes (vs attachments) for [`Retention`], and the files File recovery
+/// keeps history for (stock FR-TYPES-11: `.md` in any case, `.canvas`,
+/// `.base`; never .txt / images / anything else).
 pub fn is_note(path: &str) -> bool {
     let l = path.to_ascii_lowercase();
-    l.ends_with(".md") || l.ends_with(".canvas")
+    l.ends_with(".md") || l.ends_with(".canvas") || l.ends_with(".base")
 }
 
 /// What a journal rewrite (thin / purge) did.
@@ -380,7 +389,7 @@ pub fn copy_store(from_app_data: &Path, from_id: &str, to_app_data: &Path, to_id
         Ok(())
     }
     copy_tree(&src, &tmp, true)?;
-    let body = serde_json::to_vec(&Meta { format: STORE_FORMAT, vault_id: to_id.to_string() })
+    let body = serde_json::to_vec(&Meta::new(to_id))
         .map_err(|e| HistoryError::Meta(e.to_string()))?;
     {
         let mut f = fsx::create_private(&tmp.join("store.json"))?;
@@ -427,6 +436,135 @@ fn resolve(p: &Path) -> Result<PathBuf, HistoryError> {
 struct Meta {
     format: u32,
     vault_id: String,
+    /// Canonical vault root this store was last opened for (vault move
+    /// detection, [`adopt_moved`]). Absent in stores written before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    root: Option<String>,
+    /// [`vault_fingerprint`] of that root directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fp: Option<String>,
+}
+
+impl Meta {
+    fn new(vault_id: &str) -> Meta {
+        Meta { format: STORE_FORMAT, vault_id: vault_id.to_string(), root: None, fp: None }
+    }
+}
+
+/// Write `m` as `dir/store.json` atomically (temp + rename + dir fsync).
+fn write_meta(dir: &Path, m: &Meta) -> Result<(), HistoryError> {
+    let body = serde_json::to_vec(m).map_err(|e| HistoryError::Meta(e.to_string()))?;
+    let tmp = dir.join("store.json.tmp");
+    {
+        let mut f = fsx::create_private(&tmp)?;
+        f.write_all(&body)?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp, dir.join("store.json"))?;
+    fsx::sync_dir(dir)?;
+    Ok(())
+}
+
+fn read_meta(dir: &Path) -> Result<Option<Meta>, HistoryError> {
+    match fs::read(dir.join("store.json")) {
+        Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|e| HistoryError::Meta(e.to_string())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Unicode NFC form of a vault path. Stock keys history by the NFC name
+/// (FR-STORE-04): a file whose name is NFD on disk ("Cafe" + U+0301) and
+/// the typed NFC name "Café.md" are ONE history.
+pub fn nfc(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.is_ascii() {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(s).into()
+}
+
+/// Identity of a vault root DIRECTORY, independent of its path:
+/// `dev:inode:birth-time-ns` (birth time 0 where the filesystem has none).
+/// A rename or a move inside one filesystem keeps it; a copy gets a new one;
+/// the birth time keeps a recycled inode number from matching a dead vault.
+#[cfg(unix)]
+pub fn vault_fingerprint(vault_root: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let md = fs::metadata(vault_root).ok().filter(|m| m.is_dir())?;
+    let born = md
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    Some(format!("{}:{}:{}", md.dev(), md.ino(), born))
+}
+
+#[cfg(not(unix))]
+pub fn vault_fingerprint(_vault_root: &Path) -> Option<String> {
+    None
+}
+
+/// FR-STORE-09/12/13 (stock: the history belongs to the VAULT, not to its
+/// folder path). Store ids are derived from the vault path, so a vault that
+/// was renamed or moved (while the app was closed) would open an empty
+/// store. Before the store `vault_id` is opened for the first time, look for
+/// the one store whose recorded root directory IS this directory (same
+/// [`vault_fingerprint`]) while its recorded path is gone or now a different
+/// directory, and move that store to `vault_id`. Never touches a store whose
+/// vault is still at its recorded path (two vaults never share a history),
+/// never picks between two candidates. Returns the adopted store's old id.
+pub fn adopt_moved(app_data: &Path, vault_id: &str, vault_root: &Path) -> Result<Option<String>, HistoryError> {
+    let dst = store_root(app_data, vault_id)?;
+    let Some(fp) = vault_fingerprint(vault_root) else { return Ok(None) };
+    let here = fs::canonicalize(vault_root)?.to_string_lossy().into_owned();
+    if fs::symlink_metadata(&dst).is_ok() {
+        // repair a move interrupted between the dir rename and the store.json rewrite
+        if let Ok(Some(mut m)) = read_meta(&dst) {
+            if m.vault_id != vault_id && m.fp.as_deref() == Some(fp.as_str()) {
+                m.vault_id = vault_id.to_string();
+                m.root = Some(here);
+                write_meta(&dst, &m)?;
+            }
+        }
+        return Ok(None);
+    }
+    let parent = app_data.join("history");
+    let rd = match fs::read_dir(&parent) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let mut hits: Vec<(String, Meta)> = Vec::new();
+    for ent in rd {
+        let ent = ent?;
+        let Some(id) = ent.file_name().to_str().map(str::to_string) else { continue };
+        if validate_vault_id(&id).is_err() || !ent.file_type()?.is_dir() {
+            continue;
+        }
+        let Ok(Some(m)) = read_meta(&ent.path()) else { continue };
+        if m.format != STORE_FORMAT || m.vault_id != id || m.fp.as_deref() != Some(fp.as_str()) {
+            continue;
+        }
+        let Some(old) = m.root.as_deref() else { continue };
+        if old == here || vault_fingerprint(Path::new(old)).as_deref() == Some(fp.as_str()) {
+            // that vault is still where it was (or this IS that path): not moved
+            continue;
+        }
+        hits.push((id, m));
+    }
+    if hits.len() != 1 {
+        if hits.len() > 1 {
+            eprintln!("[history] vault move: {} candidate stores for {here:?}, none adopted", hits.len());
+        }
+        return Ok(None);
+    }
+    let (old_id, mut m) = hits.pop().expect("one hit");
+    fs::rename(parent.join(&old_id), &dst)?;
+    fsx::sync_dir(&parent)?;
+    m.vault_id = vault_id.to_string();
+    m.root = Some(here);
+    write_meta(&dst, &m)?;
+    Ok(Some(old_id))
 }
 
 enum Disk {
@@ -466,30 +604,27 @@ impl Store {
         fsx::mkdir_private(&root)?;
         let root = fs::canonicalize(&root)?;
 
-        let meta_p = root.join("store.json");
-        match fs::read(&meta_p) {
-            Ok(b) => {
-                let m: Meta = serde_json::from_slice(&b).map_err(|e| HistoryError::Meta(e.to_string()))?;
+        let here = Some(vault.to_string_lossy().into_owned());
+        let fp = vault_fingerprint(&vault);
+        match read_meta(&root)? {
+            Some(mut m) => {
                 if m.format != STORE_FORMAT {
                     return Err(HistoryError::Meta(format!("unsupported format {}", m.format)));
                 }
                 if m.vault_id != vault_id {
                     return Err(HistoryError::Meta(format!("belongs to vault {:?}", m.vault_id)));
                 }
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let m = Meta { format: STORE_FORMAT, vault_id: vault_id.to_string() };
-                let body = serde_json::to_vec(&m).map_err(|e| HistoryError::Meta(e.to_string()))?;
-                let tmp = root.join("store.json.tmp");
-                {
-                    let mut f = fsx::create_private(&tmp)?;
-                    f.write_all(&body)?;
-                    f.sync_all()?;
+                // remember where (and which directory) the vault is, for adopt_moved
+                if fp.is_some() && (m.root != here || m.fp != fp) {
+                    m.root = here;
+                    m.fp = fp;
+                    write_meta(&root, &m)?;
                 }
-                fs::rename(&tmp, &meta_p)?;
-                fsx::sync_dir(&root)?;
             }
-            Err(e) => return Err(e.into()),
+            None => {
+                let m = Meta { root: here, fp, ..Meta::new(vault_id) };
+                write_meta(&root, &m)?;
+            }
         }
 
         let cas = cas::Cas::open(root.join("objects"))?;
@@ -554,6 +689,16 @@ impl Store {
         &self.vault
     }
 
+    /// Something exists at vault path `path` (resolved like every store
+    /// read: anchored, NFC-equivalent name, see vfs::anchored).
+    pub fn on_disk(&self, path: &str) -> bool {
+        match vfs::anchored(&self.vault, path, false) {
+            Ok(Some(p)) => fs::symlink_metadata(p).is_ok(),
+            Ok(None) => false,
+            Err(_) => self.vault.join(path).exists(),
+        }
+    }
+
     /// Every journal record, oldest first.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
@@ -600,6 +745,39 @@ impl Store {
     /// watcher echo of our own write is recognised (not "external").
     pub fn record_own_save(&mut self, path: &str, now_ms: u64) -> Result<Outcome, HistoryError> {
         self.capture(path, Reason::OwnSave, now_ms)
+    }
+
+    /// File recovery row capture (filehist trigger model): the current bytes
+    /// of `path` are stored unless they equal its newest CONTENT record
+    /// (not a rename / delete record). The plain head dedup is not enough:
+    /// after a rename the head of the new path is the (invisible) rename
+    /// record holding the moved bytes, so a pending edit carried by the
+    /// rename, or the first real open under the new name, would be called
+    /// "unchanged" and never get a row (FR-TRIG-14/16/17).
+    pub fn capture_row(&mut self, path: &str, reason: Reason, now_ms: u64) -> Result<Outcome, HistoryError> {
+        validate_path(path)?;
+        let b = match self.read_disk(path)? {
+            Disk::Missing => return Ok(Outcome::Missing),
+            Disk::Skip(s) => return Ok(Outcome::Skipped(s)),
+            Disk::Bytes(b) => b,
+        };
+        if !matches!(self.heads.get(path), Some(Head::Live { .. })) {
+            // a create: keep the delete-then-create rename detection
+            return self.store_bytes(path, &b, reason, now_ms);
+        }
+        let sha = cas::sha_hex(&b);
+        let newest = self
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.path == path && e.sha.is_some() && !matches!(e.reason, Reason::Rename | Reason::Delete));
+        if newest.and_then(|e| e.sha.as_deref()) == Some(sha.as_str()) {
+            self.cas.put(&b)?;
+            return Ok(Outcome::Unchanged);
+        }
+        let put = self.cas.put(&b)?;
+        debug_assert_eq!(put, sha);
+        Ok(Outcome::Stored(self.append(reason, path, Some(sha), b.len() as u64, None, now_ms)?))
     }
 
     /// Settle-time snapshot (see [`Debouncer`]).
@@ -664,32 +842,74 @@ impl Store {
     /// first, writes via temp file + rename next to the target, then
     /// journals a `restore` record. Returns that record.
     pub fn restore(&mut self, seq: u64, now_ms: u64) -> Result<Entry, HistoryError> {
+        self.restore_to(seq, None, now_ms)
+    }
+
+    /// [`Store::restore`] into `to` instead of the version's own path (the
+    /// caller decides when that is legitimate, e.g. filehist's NFC recreate of
+    /// a deleted NFD-named note, FR-TYPES-15). Same capture-first, anchored,
+    /// atomic write; the new record is journaled under `to`.
+    pub fn restore_to(&mut self, seq: u64, to: Option<&str>, now_ms: u64) -> Result<Entry, HistoryError> {
         let e = self.entry(seq).cloned().ok_or_else(|| HistoryError::NotFound(format!("seq {seq}")))?;
         let sha = e.sha.clone().ok_or_else(|| HistoryError::NotFound(format!("seq {seq} has no bytes")))?;
         let data = self.cas.get(&sha)?;
-        validate_path(&e.path)?;
+        // DEVIATION (FR-CONC-13 / FR-TYPES-17, stock writes the OLD path and
+        // leaves a duplicate): the version goes to the name the file has NOW
+        // (an explicit `to` = the caller's recreate name, FR-TYPES-15, wins)
+        let target = match to {
+            Some(t) => t.to_string(),
+            None => self.current_path(&e.path, seq),
+        };
+        validate_path(&target)?;
+        // impl-editor FR-ENTRY-31 / FR-CONC-15 (DEVIATE-SAFER): a READ-ONLY target is refused, never
+        // replaced. The atomic rename below would swap a 0444 file for a fresh writable one (the
+        // directory is writable), silently defeating the user's write protection; stock leaves the
+        // file alone but says nothing — ours fails loudly so the UI can show why.
+        if let Ok(m) = std::fs::symlink_metadata(self.vault.join(&target)) {
+            if m.file_type().is_file() && m.permissions().readonly() {
+                return Err(HistoryError::Io(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("cannot restore {target}: the file is read-only"),
+                )));
+            }
+        }
         // the current file must be captured first: a skipped file (too large,
         // symlink, symlinked parent, …) would be destroyed with no copy, so
-        // restore stops instead (CodeRabbit #238: history 566)
-        if let Outcome::Skipped(s) = self.snapshot_before_overwrite(&e.path, now_ms)? {
+        // restore stops instead (CodeRabbit #238: history 566). Deduped
+        // against the newest CONTENT row, not the head: bytes that only a
+        // rename record holds (a file renamed into the path, FR-CONC-14) are
+        // not listed anywhere and would be lost.
+        if let Outcome::Skipped(s) = self.capture_row(&target, Reason::PreWrite, now_ms)? {
             return Err(HistoryError::Inconsistent(format!(
-                "{}: current file not captured ({s:?}); restore refused so it is not lost",
-                e.path
+                "{target}: current file not captured ({s:?}); restore refused so it is not lost"
             )));
         }
         // anchored write (no symlinked parent, CodeRabbit #238: history 567)
         // through a create_new temp file (never reuses or follows an existing
         // entry, history 571), then rename over the target
-        let name = e.path.rsplit('/').next().unwrap_or_default();
+        let name = target.rsplit('/').next().unwrap_or_default();
         let tmp = format!(".{name}.osy-restore-{}-{seq}-{now_ms}.tmp", std::process::id());
-        vfs::write_atomic(&self.vault, &e.path, &data, &tmp).map_err(|err| {
+        vfs::write_atomic(&self.vault, &target, &data, &tmp).map_err(|err| {
             if err.kind() == io::ErrorKind::InvalidInput {
-                HistoryError::InvalidPath(format!("{}: {err}", e.path))
+                HistoryError::InvalidPath(format!("{target}: {err}"))
             } else {
                 HistoryError::Io(err)
             }
         })?;
-        self.append(Reason::Restore, &e.path, Some(sha), data.len() as u64, None, now_ms)
+        self.append(Reason::Restore, &target, Some(sha), data.len() as u64, None, now_ms)
+    }
+
+    /// Where the file `path` had at record `seq` lives now: every later
+    /// rename record moving it is followed (a delete does not end the chain:
+    /// the file is recreated under its last name).
+    pub fn current_path(&self, path: &str, seq: u64) -> String {
+        let mut cur = path.to_string();
+        for e in self.entries.iter().filter(|e| e.seq > seq) {
+            if e.reason == Reason::Rename && e.from.as_deref() == Some(cur.as_str()) {
+                cur = e.path.clone();
+            }
+        }
+        cur
     }
 
     /// Call right AFTER the app (or a watcher rename event carrying both
