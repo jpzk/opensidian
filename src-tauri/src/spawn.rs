@@ -278,7 +278,23 @@ pub fn argv(l: &Launcher, vault: &Path, sw: Option<&Switch>) -> (OsString, Vec<O
 /// the launcher of THIS process, read from the live environment.
 pub fn current() -> Result<Launcher, String> {
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
-    Ok(launcher(Path::new("/.flatpak-info").exists(), std::env::var_os("APPIMAGE"), exe))
+    let (in_flatpak, appimage) = packaging_hints();
+    Ok(launcher(in_flatpak, appimage, exe))
+}
+
+/// (inside a flatpak sandbox?, $APPIMAGE) — Linux packaging only
+#[cfg(target_os = "linux")]
+fn packaging_hints() -> (bool, Option<OsString>) {
+    (Path::new("/.flatpak-info").exists(), std::env::var_os("APPIMAGE"))
+}
+
+/// 04-F5: flatpak and AppImage exist on Linux only. Elsewhere `/.flatpak-info` is not a sandbox
+/// marker: on Windows it is `C:\.flatpak-info` (the CURRENT drive's root), which any local user
+/// may create, and it would turn every vault switch into a bare `flatpak-spawn` PATH lookup.
+/// An inherited $APPIMAGE means nothing either. The launcher is always this executable.
+#[cfg(not(target_os = "linux"))]
+fn packaging_hints() -> (bool, Option<OsString>) {
+    (false, None)
 }
 
 /// build the Command (not spawned) — split out so the env scrub is testable.
@@ -313,6 +329,18 @@ mod tests {
 
     fn os(v: &[&str]) -> Vec<OsString> {
         v.iter().map(OsString::from).collect()
+    }
+
+    /// 04-F5: off Linux nothing on disk or in the env selects flatpak / AppImage: the launcher of
+    /// this process is always this executable (no `C:\.flatpak-info` -> `flatpak-spawn` lookup)
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn f5_off_linux_the_launcher_is_always_this_executable() {
+        assert_eq!(packaging_hints(), (false, None));
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(current().unwrap(), Launcher::Plain(exe.clone()));
+        let (prog, _) = argv(&current().unwrap(), Path::new("v"), None);
+        assert_eq!(prog, exe.into_os_string(), "never flatpak-spawn / an $APPIMAGE path");
     }
 
     #[test]

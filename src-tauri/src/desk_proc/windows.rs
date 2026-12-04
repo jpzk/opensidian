@@ -35,10 +35,29 @@ const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// 08-F6: the child starts with its first thread suspended, joins its job, and only then runs
+const CREATE_SUSPENDED: u32 = 0x0000_0004;
+/// 03-F2: the program pin lets others READ only (no write, no delete, no rename over it)
+const FILE_SHARE_READ: u32 = 0x1;
+const FILE_SHARE_WRITE: u32 = 0x2;
+const FILE_SHARE_DELETE: u32 = 0x4;
+const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: i32 = 9;
+const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+const TH32CS_SNAPTHREAD: u32 = 0x4;
+const THREAD_SUSPEND_RESUME: u32 = 0x2;
+/// RC1: the variable cmd.exe and CreateProcess (NeedCurrentDirectoryForExePathW) read to skip
+/// the implicit current-directory search for a bare command name
+pub const NO_CWD_SEARCH: &str = "NoDefaultCurrentDirectoryInExePath";
 
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateJobObjectW(attr: *mut core::ffi::c_void, name: *const u16) -> Handle;
+    fn SetInformationJobObject(job: Handle, class: i32, info: *const core::ffi::c_void, len: u32) -> i32;
+    fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> Handle;
+    fn Thread32First(snap: Handle, entry: *mut ThreadEntry32) -> i32;
+    fn Thread32Next(snap: Handle, entry: *mut ThreadEntry32) -> i32;
+    fn OpenThread(access: u32, inherit: i32, tid: u32) -> Handle;
+    fn ResumeThread(h: Handle) -> u32;
     fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
     fn TerminateJobObject(job: Handle, code: u32) -> i32;
     fn CloseHandle(h: Handle) -> i32;
@@ -61,6 +80,45 @@ struct ByHandleFileInfo {
     index_low: u32,
 }
 
+/// JOBOBJECT_BASIC_LIMIT_INFORMATION (repr(C) gives the documented padding on x86/x64/ARM64)
+#[repr(C)]
+#[derive(Default)]
+struct JobBasicLimits {
+    per_process_user_time: i64,
+    per_job_user_time: i64,
+    limit_flags: u32,
+    min_working_set: usize,
+    max_working_set: usize,
+    active_process_limit: u32,
+    affinity: usize,
+    priority_class: u32,
+    scheduling_class: u32,
+}
+
+/// JOBOBJECT_EXTENDED_LIMIT_INFORMATION (IO_COUNTERS = six u64)
+#[repr(C)]
+#[derive(Default)]
+struct JobExtendedLimits {
+    basic: JobBasicLimits,
+    io: [u64; 6],
+    process_memory_limit: usize,
+    job_memory_limit: usize,
+    peak_process_memory: usize,
+    peak_job_memory: usize,
+}
+
+/// THREADENTRY32
+#[repr(C)]
+struct ThreadEntry32 {
+    size: u32,
+    usage: u32,
+    thread_id: u32,
+    owner_pid: u32,
+    base_pri: i32,
+    delta_pri: i32,
+    flags: u32,
+}
+
 /* ---- the Job Object that owns one child (and what it starts) */
 
 pub(super) struct JobHandle(Handle);
@@ -70,13 +128,28 @@ unsafe impl Send for JobHandle {}
 unsafe impl Sync for JobHandle {}
 
 impl JobHandle {
-    /// a job holding `child` (null job = no tree kill: kill() falls back to the child alone)
+    /// a job holding `child` (null job = no tree kill: kill() falls back to the child alone).
+    /// 08-F6: build() starts the child SUSPENDED, so it is in the job before its first
+    /// instruction (nothing it starts can be outside it), and the job is KILL_ON_JOB_CLOSE: when
+    /// the app dies without running Drop, the kernel closes the last handle and ends the tree
+    /// (the PDEATHSIG twin). The caller resumes the child after this (resume()).
     pub(super) fn assign(child: &Child) -> JobHandle {
         // SAFETY: plain Win32 calls; the child's own process handle (std keeps it open) carries
-        // PROCESS_SET_QUOTA | PROCESS_TERMINATE from CreateProcess
+        // PROCESS_SET_QUOTA | PROCESS_TERMINATE from CreateProcess; `lim` outlives the call
         unsafe {
             let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
-            if !job.is_null() && AssignProcessToJobObject(job, child.as_raw_handle() as Handle) == 0 {
+            if job.is_null() {
+                return JobHandle(job);
+            }
+            let mut lim = JobExtendedLimits::default();
+            lim.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let set = SetInformationJobObject(
+                job,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                &lim as *const JobExtendedLimits as *const core::ffi::c_void,
+                std::mem::size_of::<JobExtendedLimits>() as u32,
+            );
+            if set == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as Handle) == 0 {
                 CloseHandle(job);
                 return JobHandle(std::ptr::null_mut());
             }
@@ -92,6 +165,12 @@ impl JobHandle {
 
     pub(super) fn is_null(&self) -> bool {
         self.0.is_null()
+    }
+
+    /// tests: a run whose job could not be made (kill falls back to the pid)
+    #[cfg(test)]
+    pub(super) fn none() -> JobHandle {
+        JobHandle(std::ptr::null_mut())
     }
 }
 
@@ -126,6 +205,43 @@ pub(super) fn terminate_pid(pid: u32) -> bool {
         let ok = TerminateProcess(h, 1) != 0;
         CloseHandle(h);
         ok
+    }
+}
+
+/// 08-F6: let a child started SUSPENDED (build) run, once it is in its job. std does not hand out
+/// the primary thread handle (ChildExt::main_thread_handle is unstable), so the threads of `pid`
+/// come from a Toolhelp32 snapshot (a suspended new process has exactly one). Err = none resumed:
+/// the caller ends the child instead of leaving it frozen.
+pub(super) fn resume(pid: u32) -> std::io::Result<()> {
+    let invalid = usize::MAX as Handle; // INVALID_HANDLE_VALUE
+    // SAFETY: plain Win32 calls; every handle opened here is closed here; `e` is a valid,
+    // sized THREADENTRY32 for the whole walk
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snap == invalid || snap.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut e = ThreadEntry32 { size: std::mem::size_of::<ThreadEntry32>() as u32, usage: 0, thread_id: 0, owner_pid: 0, base_pri: 0, delta_pri: 0, flags: 0 };
+        let mut resumed = 0;
+        let mut more = Thread32First(snap, &mut e) != 0;
+        while more {
+            if e.owner_pid == pid {
+                let t = OpenThread(THREAD_SUSPEND_RESUME, 0, e.thread_id);
+                if !t.is_null() {
+                    if ResumeThread(t) != u32::MAX {
+                        resumed += 1;
+                    }
+                    CloseHandle(t);
+                }
+            }
+            e.size = std::mem::size_of::<ThreadEntry32>() as u32;
+            more = Thread32Next(snap, &mut e) != 0;
+        }
+        CloseHandle(snap);
+        if resumed == 0 {
+            return Err(std::io::Error::other(format!("no thread of process {pid} could be resumed")));
+        }
+        Ok(())
     }
 }
 
@@ -192,9 +308,67 @@ fn handle_ident(f: &File) -> Option<(Ident, u32)> {
     Some((ident, info.attributes))
 }
 
-/// open `p` as ITSELF: a reparse point is not followed (the O_NOFOLLOW twin)
-fn open_nofollow(p: &Path) -> std::io::Result<File> {
-    OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).open(p)
+/// open `p` as ITSELF: a reparse point is not followed (the O_NOFOLLOW twin). `share` = what
+/// others may do with it while we hold it (03-F2: the pins deny write / delete)
+fn open_nofollow(p: &Path, share: u32) -> std::io::Result<File> {
+    OpenOptions::new().read(true).share_mode(share).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).open(p)
+}
+
+/// std's default sharing (what ident_of keeps: it only reads an identity and lets go)
+const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+/// 03-F2: a pinned PROGRAM: nobody can write it, delete it, rename it away or rename another
+/// file onto its name while it is held (a rename over the name needs DELETE on the target)
+const SHARE_PROGRAM: u32 = FILE_SHARE_READ;
+/// 03-F2: a pinned CWD: entries inside it may change, the directory cannot be renamed or replaced
+const SHARE_DIR: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE;
+
+/// RC3: a drive-absolute path (`C:\x`, `\\?\C:\x`) and nothing else: no UNC (`\\h\s`,
+/// `\\?\UNC\..`), no device (`\\.\..`), no GLOBALROOT / volume GUID (`\\?\..` not a disk), no
+/// drive-relative `C:x`. A pure string test: it touches no file system, so it can run BEFORE any
+/// canonicalize / metadata (each of which would make SMB/WebDAV authenticate to the host)
+pub fn disk_abs(p: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let mut c = p.components();
+    matches!(c.next(), Some(Component::Prefix(px)) if matches!(px.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+        && matches!(c.next(), Some(Component::RootDir))
+}
+
+/// RC3: true when `p` names nothing outside a local drive: drive-absolute, or a plain relative
+/// path (no prefix, no root: it is joined onto a drive-absolute cwd before use)
+pub fn local_or_relative(p: &Path) -> bool {
+    use std::path::Component;
+    match p.components().next() {
+        Some(Component::Prefix(_)) => disk_abs(p),
+        Some(Component::RootDir) => false, // `\x`: the CURRENT drive's root, whatever that is
+        _ => true,
+    }
+}
+
+/// RC2: a name CreateProcess runs as a PE image with no help from std: it ends in `.exe`
+/// (ASCII case-insensitive). std appends `.exe` to anything else and runs THAT if it exists
+/// (resolve_exe), and wraps `.bat`/`.cmd` in cmd.exe; neither is what was pinned and shown
+pub fn exe_name(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+}
+
+/// RC2: a batch script (`.bat` / `.cmd`): runs only through an explicit cmd.exe
+pub fn batch_name(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
+}
+
+/// RC2: %SystemRoot%\System32\cmd.exe, canonical (the only program verbatim may go to)
+pub fn system_cmd() -> Option<PathBuf> {
+    let root = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir")).unwrap_or_else(|| OsString::from(r"C:\Windows"));
+    let p = PathBuf::from(root).join("System32").join("cmd.exe");
+    if !disk_abs(&p) {
+        return None;
+    }
+    p.canonicalize().ok()
+}
+
+/// RC2: is `file` (a canonical path) the system cmd.exe?
+pub fn is_system_cmd(file: &Path) -> bool {
+    system_cmd().is_some_and(|c| same_name(&c, file))
 }
 
 /// the name the kernel gives the open object right now (normalized, DOS volume), `\\?\` dropped
@@ -212,7 +386,16 @@ fn final_path(f: &File) -> std::io::Result<PathBuf> {
             continue;
         }
         buf.truncate(n);
-        return Ok(plain(&PathBuf::from(OsString::from(String::from_utf16_lossy(&buf)))));
+        use std::os::windows::ffi::OsStringExt;
+        let raw = PathBuf::from(OsString::from_wide(&buf));
+        let p = plain(&raw);
+        // 03-F10: drop `\\?\` only where Win32 reads the plain form as the SAME name (what std's
+        // from_wide_to_user_path checks): a trailing dot / space or a device name would name
+        // another file once it goes through GetFullPathNameW (CreateProcess, current_dir)
+        if p != raw && std::path::absolute(&p).ok().as_deref() != Some(p.as_path()) {
+            return Err(std::io::Error::other(format!("{} names another file without its \\\\?\\ prefix", raw.display())));
+        }
+        return Ok(p);
     }
 }
 
@@ -237,7 +420,7 @@ fn same_name(a: &Path, b: &Path) -> bool {
 /// Z2: the identity of `p` from the object itself (opened as itself, never through a link),
 /// refused when it is a reparse point or is not at exactly `p`
 pub(super) fn ident_of(p: &Path) -> Result<Ident, String> {
-    let f = open_nofollow(p).map_err(|e| format!("ENOENT: {}: {e}", p.display()))?;
+    let f = open_nofollow(p, SHARE_ALL).map_err(|e| format!("ENOENT: {}: {e}", p.display()))?;
     let (id, attrs) = handle_ident(&f).ok_or_else(|| format!("ENOENT: {}: {}", p.display(), std::io::Error::last_os_error()))?;
     if attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(format!("ELOOP: {} is a symlink (swapped in after it was resolved); not opened", p.display()));
@@ -289,7 +472,16 @@ pub fn pin(file: &str) -> Result<Pinned, String> {
         return Err(format!("EINVAL: spawn {file}: NUL in the path"));
     }
     let p = PathBuf::from(file);
-    let f = open_nofollow(&p).map_err(|e| format!("ENOENT: spawn {file}: {e}"))?;
+    // RC3: never opened when it is not on a local drive (an SMB / WebDAV open authenticates)
+    if !disk_abs(&p) {
+        return Err(format!("EACCES: spawn {file}: not a path on a local drive (network and device paths are refused)"));
+    }
+    // RC2: only a real .exe is a program: std would run `<file>.exe` for anything else, and a
+    // .bat / .cmd runs only through an explicit cmd.exe (the program the dialog then names)
+    if !exe_name(&p) {
+        return Err(format!("EINVAL: spawn {file}: not an .exe (a .bat / .cmd runs only as cmd.exe /d /c <script>)"));
+    }
+    let f = open_nofollow(&p, SHARE_PROGRAM).map_err(|e| format!("ENOENT: spawn {file}: {e}"))?;
     let (ident, attrs) = handle_ident(&f).ok_or_else(|| format!("ENOENT: spawn {file}: {}", std::io::Error::last_os_error()))?;
     if ident.is_dir || attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(format!("EACCES: spawn {file}: not a regular executable file"));
@@ -304,7 +496,10 @@ pub fn pin(file: &str) -> Result<Pinned, String> {
 /// AA2: hold the canonical cwd `dir` open from now until the exec. Refused: not openable, a
 /// reparse point, not a directory, or the open object is not at exactly `dir`
 pub fn pin_dir(dir: &Path) -> Result<Pinned, String> {
-    let f = open_nofollow(dir).map_err(|e| format!("ENOENT: spawn: cwd {}: {e}", dir.display()))?;
+    if !disk_abs(dir) {
+        return Err(format!("EACCES: spawn: cwd {} is not a path on a local drive (network and device paths are refused)", dir.display()));
+    }
+    let f = open_nofollow(dir, SHARE_DIR).map_err(|e| format!("ENOENT: spawn: cwd {}: {e}", dir.display()))?;
     let (ident, attrs) = handle_ident(&f).ok_or_else(|| format!("ENOENT: spawn: cwd {}: {}", dir.display(), std::io::Error::last_os_error()))?;
     if !ident.is_dir || attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(format!("ENOTDIR: spawn: cwd {} is not a directory", dir.display()));
@@ -323,8 +518,11 @@ pub fn pin_dir(dir: &Path) -> Result<Pinned, String> {
 /// (the app is a GUI process). argv0 has no meaning here: the program sees its own path.
 pub(super) fn build(sp: &Spec, path: &ChildPath, prog: &Pinned, dir: &Pinned) -> Command {
     use std::os::windows::process::CommandExt;
-    let file = prog.launch_path().unwrap_or_else(|_| prog.path.clone());
-    let cwd = dir.launch_path().unwrap_or_else(|_| dir.path.clone());
+    // 03-F10: a held object whose path cannot be read now is NOT launched by its old name (that
+    // name may hold another file): NO_EXEC_PATH is a device, never a program or a directory, so
+    // CreateProcess fails. start() has refused that case already (launchable)
+    let file = prog.launch_path().unwrap_or_else(|_| PathBuf::from(NO_EXEC_PATH));
+    let cwd = dir.launch_path().unwrap_or_else(|_| PathBuf::from(NO_EXEC_PATH));
     let mut c = Command::new(file);
     if sp.verbatim {
         // Node's windowsVerbatimArguments: one line, as written (Spec::verbatim)
@@ -334,12 +532,37 @@ pub(super) fn build(sp: &Spec, path: &ChildPath, prog: &Pinned, dir: &Pinned) ->
     } else {
         c.args(&sp.args);
     }
-    c.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW);
+    // 08-F6: SUSPENDED until start() has put it in its job (JobHandle::assign, then resume)
+    c.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
     for (k, v) in &sp.env {
         c.env(k, v);
     }
     c.env("PATH", path.as_os_str());
+    // RC1: cmd.exe and CreateProcess look a bare command name up in the CURRENT directory (the
+    // vault, which plugins and synced content write) before PATH; this variable turns that off
+    // (NeedCurrentDirectoryForExePathW). Set AFTER the plugin env, and std's Windows env keys
+    // are case-insensitive, so no spelling of it in the plugin env survives
+    c.env(NO_CWD_SEARCH, "1");
     c
+}
+
+/// RC2 + 03-F10, rechecked in start() under the lifecycle lock right before CreateProcess:
+/// the held program is still at a name CreateProcess runs as itself (`.exe`, no std rewrite),
+/// its path and the cwd's are readable (never the stale name), and a verbatim line goes only to
+/// the system cmd.exe (std's batch escaping does not apply to a raw line, 03-F5)
+pub(super) fn launchable(sp: &Spec, prog: &Pinned, dir: &Pinned) -> Result<(), String> {
+    let file = prog.launch_path()?;
+    if !exe_name(&file) || !disk_abs(&file) {
+        return Err(format!("EPERM: spawn {}: the program is now {} (not a local .exe); not run", sp.file, file.display()));
+    }
+    let cwd = dir.launch_path()?;
+    if !disk_abs(&cwd) {
+        return Err(format!("EPERM: spawn {}: the cwd is now {} (not on a local drive); not run", sp.file, cwd.display()));
+    }
+    if sp.verbatim && !is_system_cmd(&file) {
+        return Err(format!("EINVAL: spawn {}: windowsVerbatimArguments is only for the system cmd.exe; not run", sp.file));
+    }
+    Ok(())
 }
 
 impl Launch<'_> {
@@ -381,21 +604,33 @@ fn inside(f: &str, r: &str) -> bool {
 
 /// S3 + V1: the directory the child may look programs up in for `dir` (an absolute PATH entry):
 /// its canonical plain form, or None = drop the entry. A form holding ';' would split PATH.
+/// RC3: an entry that is not drive-absolute (UNC, device, `\\?\` non-disk, `C:x`) is dropped
+/// BEFORE it is canonicalized: resolving it would authenticate to the host it names
 fn path_dir_ok(dir: &Path, confine: &[&Path]) -> Option<PathBuf> {
-    let canon = plain(&dir.canonicalize().ok().filter(|c| c.is_absolute() && c.is_dir())?);
+    if !disk_abs(dir) {
+        return None;
+    }
+    let canon = plain(&dir.canonicalize().ok().filter(|c| c.is_absolute() && c.is_dir() && disk_abs(c))?);
     if canon.as_os_str().to_string_lossy().contains(';') {
         return None;
     }
     let forms = [fold(dir), fold(&canon)];
+    let opener = fold(Path::new(super::OPENER_CWD));
     let mut roots: Vec<String> = Vec::new();
-    for r in confine.iter().filter(|r| r.is_absolute()) {
+    for (i, r) in confine.iter().enumerate().filter(|(_, r)| r.is_absolute()) {
+        // 03-F8: only the opener's cwd (the system drive root, which plugins cannot write) is
+        // exempt, and never as the FIRST entry (the vault): a vault at a drive root (`E:\`, a
+        // USB stick) still confines its whole drive
+        if i > 0 && fold(r) == opener {
+            continue;
+        }
         roots.push(fold(r));
-        if let Ok(c) = r.canonicalize() {
-            roots.push(fold(&c));
+        if disk_abs(r) {
+            if let Ok(c) = r.canonicalize() {
+                roots.push(fold(&c));
+            }
         }
     }
-    // a drive root confines nothing (the opener's cwd: plugins cannot write it)
-    roots.retain(|r| r.len() > 2);
     let bad = forms.iter().any(|f| roots.iter().any(|r| inside(f, r)));
     (!bad).then_some(canon)
 }
@@ -418,7 +653,7 @@ fn safe_path(confine: &[&Path]) -> OsString {
 /// R4 + S1-S3 + V1: the PATH a child runs with, from the PATH it would have had — only absolute
 /// entries, each in its canonical form, none inside a `confine` root (the vault, the child's cwd)
 pub fn child_path(path: &OsStr, confine: &[&Path]) -> OsString {
-    let kept: Vec<PathBuf> = std::env::split_paths(path).filter(|d| d.is_absolute()).filter_map(|d| path_dir_ok(&d, confine)).collect();
+    let kept: Vec<PathBuf> = std::env::split_paths(path).filter(|d| d.is_absolute() && disk_abs(d)).filter_map(|d| path_dir_ok(&d, confine)).collect();
     match std::env::join_paths(kept) {
         Ok(p) if !p.is_empty() => p,
         _ => safe_path(confine),
@@ -439,9 +674,14 @@ mod tests {
     /// cmd.exe with `args`, prepared as desk_proc_spawn does after the dialog (pinned program and
     /// cwd, cleaned PATH), run to the end: (stdout, exit code)
     fn run_cmd(args: &[&str], verbatim: bool) -> (String, Option<i32>) {
+        run_in(&tmp("verbatim"), args, verbatim)
+    }
+
+    /// the same, in the cwd `d`
+    fn run_in(d: &Path, args: &[&str], verbatim: bool) -> (String, Option<i32>) {
         let cmd = Path::new(&std::env::var("SystemRoot").unwrap()).join(r"System32\cmd.exe").canonicalize().unwrap();
         let file = cmd.to_string_lossy().into_owned();
-        let d = tmp("verbatim");
+        let d = d.to_path_buf();
         let sp = Spec {
             prog: Some(pin(&file).unwrap()),
             dir: Some(pin_dir(&d).unwrap()),
@@ -502,25 +742,249 @@ mod tests {
         assert!(std::env::split_paths(&rel).all(|p| p.is_absolute()), "{rel:?}");
     }
 
+    /// 03-F2: the pinned program cannot be rewritten, deleted, renamed away, or have another file
+    /// renamed onto its name while it is held (share READ only); once the pin is gone it can.
+    /// A directory is refused as a program, a file as a cwd
     #[test]
-    fn a_pinned_program_that_is_rewritten_or_swapped_is_no_longer_the_one_pinned() {
+    fn f2_a_pinned_program_can_be_neither_written_nor_moved_nor_replaced() {
         let d = tmp("pin");
         let exe = d.join("tool.exe");
+        let other = d.join("evil.exe");
         std::fs::write(&exe, b"one").unwrap();
+        std::fs::write(&other, b"evil").unwrap();
         let canon = exe.canonicalize().unwrap();
         let p = pin(canon.to_str().unwrap()).expect("pin");
         assert!(p.unchanged());
-        // renamed away: the held object is the same, and launch_path follows it
-        let moved = d.join("moved.exe");
-        std::fs::rename(&exe, &moved).unwrap();
+        assert!(std::fs::write(&exe, b"two-two").is_err(), "rewritten in place while pinned");
+        assert!(std::fs::OpenOptions::new().append(true).open(&exe).is_err(), "opened for writing while pinned");
+        assert!(std::fs::rename(&exe, d.join("moved.exe")).is_err(), "renamed away while pinned");
+        assert!(std::fs::rename(&other, &exe).is_err(), "another file renamed onto the pinned name");
+        assert!(std::fs::remove_file(&exe).is_err(), "deleted while pinned");
         assert!(p.unchanged());
-        assert!(same_name(&p.launch_path().unwrap(), &moved));
-        // rewritten in place: size / write time move
-        std::fs::write(&moved, b"two-two").unwrap();
-        assert!(!p.unchanged());
-        // a directory is refused as a program, a file as a cwd
+        assert!(same_name(&p.launch_path().unwrap(), &exe));
+        // the hash still reads the held object, and a second reader (CreateProcess) may open it
+        assert!(p.open_read().is_ok());
+        assert!(std::fs::File::open(&exe).is_ok(), "a plain reader must still get in");
+        drop(p);
+        std::fs::write(&exe, b"two-two").expect("free again once the pin is dropped");
         assert!(pin(d.to_str().unwrap()).is_err());
-        assert!(pin_dir(&moved).is_err());
+        assert!(pin_dir(&exe).is_err());
         assert!(pin_dir(&d).is_ok());
+    }
+
+    /// RC1 (03-F4, 04-F2, 05-F2): a `hijack.cmd` in the child's cwd (the vault) is NOT what a bare
+    /// `hijack` in `cmd.exe /d /s /c "..."` runs; the same file named as a path still runs (the
+    /// control: the file is there and runnable)
+    #[test]
+    fn rc1_cmd_never_looks_a_bare_name_up_in_the_vault_cwd() {
+        let d = tmp("rc1");
+        std::fs::write(d.join("hijack.cmd"), b"@echo HIJACKED\r\n@exit /b 0\r\n").unwrap();
+        std::fs::write(d.join("hijack2.bat"), b"@echo HIJACKED\r\n@exit /b 0\r\n").unwrap();
+        for line in ["\"hijack\"", "\"hijack2\"", "\"hijack & exit 3\""] {
+            let (out, exit) = run_in(&d, &["/d", "/s", "/c", line], true);
+            assert!(!out.contains("HIJACKED"), "the vault's script ran for {line}: {out:?} {exit:?}");
+        }
+        let (out, exit) = run_in(&d, &["/d", "/s", "/c", "\".\\hijack\""], true);
+        assert_eq!((out.as_str(), exit), ("HIJACKED", Some(0)), "control: an explicit path runs it");
+    }
+
+    /// RC1: whatever spelling of the variable the plugin env carries, the child gets
+    /// NoDefaultCurrentDirectoryInExePath=1 (set after the plugin env; Windows env names have no case)
+    #[test]
+    fn rc1_the_plugin_env_cannot_clear_the_no_cwd_search_variable() {
+        let cmd = system_cmd().unwrap();
+        let file = cmd.to_string_lossy().into_owned();
+        let d = tmp("rc1env");
+        let sp = Spec {
+            prog: Some(pin(&file).unwrap()),
+            dir: Some(pin_dir(&d).unwrap()),
+            file,
+            args: vec![],
+            cwd: d.clone(),
+            root: d.clone(),
+            env: vec![("nodefaultcurrentdirectoryinexepath".into(), "".into()), ("NoDefaultCurrentDirectoryInExePath".into(), "0".into())],
+            argv0: None,
+            verbatim: false,
+            path: None,
+        };
+        let c = build(&sp, &ChildPath(OsString::from(NO_EXEC_PATH)), sp.prog.as_ref().unwrap(), sp.dir.as_ref().unwrap());
+        let got: Vec<Option<&OsStr>> = c.get_envs().filter(|(k, _)| k.eq_ignore_ascii_case(NO_CWD_SEARCH)).map(|(_, v)| v).collect();
+        assert_eq!(got, vec![Some(OsStr::new("1"))], "{got:?}");
+    }
+
+    /// RC2 (03-F1, 04-F3): only a real `.exe` is pinned: a `.cmd` / `.bat` / `.com` / extensionless
+    /// file is refused before it is even opened, so std never gets to run `<it>.exe` instead
+    #[test]
+    fn rc2_only_an_exe_is_ever_pinned() {
+        let d = tmp("rc2");
+        for n in ["build.cmd", "build.bat", "tool.com", "tool", "tool.exe.txt"] {
+            let f = d.join(n);
+            std::fs::write(&f, b"x").unwrap();
+            std::fs::write(d.join(format!("{n}.exe")), b"MZ").unwrap();
+            let c = f.canonicalize().unwrap();
+            let e = pin(c.to_str().unwrap()).err().unwrap_or_else(|| panic!("{n} was pinned"));
+            assert!(e.starts_with("EINVAL:"), "{n}: {e}");
+        }
+        let ok = d.join("Tool.EXE");
+        std::fs::write(&ok, b"MZ").unwrap();
+        assert!(pin(ok.canonicalize().unwrap().to_str().unwrap()).is_ok());
+        assert!(exe_name(Path::new(r"C:\x\a.ExE")) && !exe_name(Path::new(r"C:\x\a.exe.")) && !exe_name(Path::new(r"C:\x\a")));
+        assert!(batch_name(Path::new("a.CMD")) && batch_name(Path::new(r"x\a.bat")) && !batch_name(Path::new("a.exe")));
+    }
+
+    /// RC2 (03-F5, 05-F4): a verbatim line goes to the system cmd.exe only; start() refuses it for
+    /// any other program (std would hand a .bat's raw line to cmd unescaped)
+    #[test]
+    fn rc2_verbatim_is_refused_for_anything_but_cmd() {
+        let d = tmp("rc2v");
+        let exe = d.join("tool.exe");
+        std::fs::copy(system_cmd().unwrap(), &exe).unwrap();
+        let file = exe.canonicalize().unwrap().to_string_lossy().into_owned();
+        let sp = |verbatim| Spec {
+            prog: Some(pin(&file).unwrap()),
+            dir: Some(pin_dir(&d).unwrap()),
+            file: file.clone(),
+            args: vec!["/c".into(), "exit 0".into()],
+            cwd: d.clone(),
+            root: d.clone(),
+            env: vec![],
+            argv0: None,
+            verbatim,
+            path: None,
+        };
+        let s = sp(true);
+        let e = launchable(&s, s.prog.as_ref().unwrap(), s.dir.as_ref().unwrap()).unwrap_err();
+        assert!(e.starts_with("EINVAL:"), "{e}");
+        let s = sp(false);
+        assert!(launchable(&s, s.prog.as_ref().unwrap(), s.dir.as_ref().unwrap()).is_ok());
+        assert!(is_system_cmd(&system_cmd().unwrap()) && !is_system_cmd(&exe.canonicalize().unwrap()));
+        let s = sp(true);
+        let r = super::super::start(super::super::prepare(s, std::env::var_os("PATH")), &super::super::lifecycle());
+        assert!(r.err().is_some_and(|e| e.starts_with("EINVAL:")), "start() ran verbatim for a copy of cmd");
+    }
+
+    /// RC3 (03-F3, 04-F4): only drive-absolute paths; UNC, device, GLOBALROOT, volume GUID and
+    /// drive-relative forms are refused by a pure string test, and pin / pin_dir / child_path
+    /// never open them
+    #[test]
+    fn rc3_network_and_device_paths_are_refused_before_any_open() {
+        for ok in [r"C:\x", r"\\?\C:\x", r"d:\", "C:/x/y"] {
+            assert!(disk_abs(Path::new(ok)), "{ok}");
+        }
+        for bad in [r"\\attacker.invalid\s\x.exe", "//attacker.invalid/s/x.exe", r"\\?\UNC\attacker.invalid\s\x.exe", r"\\.\pipe\x", r"\\?\GLOBALROOT\Device\Mup\h\s", r"\\?\Volume{0}\x", r"C:x.exe", r"\x.exe", "x.exe", r"\\attacker.invalid@SSL\DavWWWRoot\x"] {
+            assert!(!disk_abs(Path::new(bad)), "{bad}");
+        }
+        assert!(local_or_relative(Path::new(r"bin\x.exe")) && local_or_relative(Path::new(r"C:\x")));
+        for bad in [r"\\attacker.invalid\s\x.exe", r"C:x.exe", r"\x.exe", r"\\.\C:\x.exe"] {
+            assert!(!local_or_relative(Path::new(bad)), "{bad}");
+        }
+        assert!(pin(r"\\attacker.invalid\s\x.exe").err().unwrap().starts_with("EACCES:"));
+        assert!(pin_dir(Path::new(r"\\attacker.invalid\s")).err().unwrap().starts_with("EACCES:"));
+        let v = tmp("rc3");
+        let out = tmp("rc3-out");
+        let path = std::env::join_paths([PathBuf::from(r"\\attacker.invalid\s"), PathBuf::from(r"\\?\UNC\attacker.invalid\s"), out.clone()]).unwrap();
+        let got: Vec<PathBuf> = std::env::split_paths(&child_path(&path, &[v.as_path()])).collect();
+        assert_eq!(got, vec![plain(&out)]);
+    }
+
+    /// 03-F8: a vault at a drive root confines its whole drive; only the opener's cwd (C:\, and
+    /// never as the vault entry) is exempt
+    #[test]
+    fn f8_a_vault_at_a_drive_root_still_confines_the_path() {
+        let sys = system_cmd().unwrap().parent().unwrap().to_path_buf();
+        let drive: PathBuf = sys.components().take(2).collect();
+        assert!(path_dir_ok(&sys, &[drive.as_path()]).is_none(), "{} kept for a vault at {}", sys.display(), drive.display());
+        let v = tmp("f8");
+        if fold(&drive) == fold(Path::new(super::super::OPENER_CWD)) {
+            assert!(path_dir_ok(&sys, &[v.as_path(), Path::new(super::super::OPENER_CWD)]).is_some());
+        }
+    }
+
+    /// 03-F10: a directory whose real name Win32 would read as another (`d.`: the trailing dot is
+    /// dropped by GetFullPathNameW) is refused, never launched or entered by its plain form
+    #[test]
+    fn f10_a_name_win32_would_rewrite_is_refused() {
+        let d = tmp("f10");
+        let odd = PathBuf::from(format!(r"{}\d.", d.display()));
+        assert!(odd.to_string_lossy().starts_with(r"\\?\"), "tmp() is canonical (verbatim): {}", odd.display());
+        std::fs::create_dir(&odd).unwrap();
+        std::fs::create_dir(d.join("d")).unwrap();
+        assert!(pin_dir(&odd).is_err(), "pinned {}", odd.display());
+        assert!(pin_dir(&d.join("d")).is_ok());
+        let _ = std::fs::remove_dir(&odd);
+    }
+
+    /// 08-F6 (03-F7): build() starts the child suspended; it is in a KILL_ON_JOB_CLOSE job before it
+    /// runs, and only then is it resumed
+    #[test]
+    fn f6_the_child_joins_a_kill_on_close_job_before_it_runs() {
+        use std::os::windows::process::CommandExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn IsProcessInJob(process: Handle, job: Handle, result: *mut i32) -> i32;
+            fn QueryInformationJobObject(job: Handle, class: i32, info: *mut core::ffi::c_void, len: u32, ret: *mut u32) -> i32;
+        }
+        let mut c = Command::new(plain(&system_cmd().unwrap()));
+        c.args(["/d", "/c", "exit 7"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+        let mut child = c.spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(child.try_wait().unwrap().is_none(), "a suspended child ran to its end");
+        let job = JobHandle::assign(&child);
+        assert!(!job.is_null());
+        let mut inside = 0i32;
+        let mut lim = JobExtendedLimits::default();
+        let mut ret = 0u32;
+        // SAFETY: live handles; out-params sized for the calls
+        unsafe {
+            assert_ne!(IsProcessInJob(child.as_raw_handle() as Handle, job.0, &mut inside), 0);
+            assert_ne!(
+                QueryInformationJobObject(job.0, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS, &mut lim as *mut JobExtendedLimits as *mut core::ffi::c_void, std::mem::size_of::<JobExtendedLimits>() as u32, &mut ret),
+                0
+            );
+        }
+        assert_ne!(inside, 0, "not in its job");
+        assert_ne!(lim.basic.limit_flags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, 0, "no KILL_ON_JOB_CLOSE");
+        resume(child.id()).unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(7));
+    }
+
+    /* 03-F9: kill() of a child with no job (the fallback, by pid) ends that child, and once the
+       waiter has reaped it (and dropped the Child whose handle reserved the pid) kill() is
+       false: it never opens the pid again. The check and the terminate share one hold of `st`,
+       which the waiter needs to set `reaped`, so no reap can slip in between. */
+    #[cfg(windows)]
+    #[test]
+    fn f9_kill_without_a_job_ends_the_child_and_never_a_reaped_pid() {
+        use std::os::windows::process::CommandExt;
+        let ping = system_cmd().unwrap().parent().unwrap().join("PING.EXE");
+        let mut child = Command::new(plain(&ping))
+            .args(["-n", "60", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap();
+        let run = std::sync::Arc::new(super::super::Run { pid: child.id() as i32, stdin: std::sync::Mutex::new(None), st: std::sync::Mutex::new(super::super::State::default()), cv: std::sync::Condvar::new(), job: JobHandle::none() });
+        let r = run.clone();
+        let waiter = std::thread::spawn(move || {
+            let st = child.wait();
+            let mut s = r.st.lock().unwrap_or_else(|e| e.into_inner());
+            if s.signal.is_none() {
+                s.exit = st.ok().and_then(|x| x.code());
+            }
+            s.reaped = true;
+            drop(s);
+            r.cv.notify_all();
+            drop(child); // the pid is free for reuse only from here
+        });
+        assert!(run.kill(9), "the jobless child was not ended");
+        waiter.join().unwrap();
+        {
+            let s = run.st.lock().unwrap();
+            assert!(s.reaped);
+            assert_eq!(s.signal, Some(9));
+        }
+        assert!(!run.kill(15), "kill() reached for the pid of a reaped child");
     }
 }

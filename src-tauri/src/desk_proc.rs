@@ -52,7 +52,7 @@ pub fn plain_path(p: &Path) -> PathBuf {
     windows::plain(p)
 }
 #[cfg(windows)]
-pub use windows::{child_path, pin, pin_dir, Ident, Pinned};
+pub use windows::{batch_name, child_path, disk_abs, exe_name, is_system_cmd, local_or_relative, pin, pin_dir, Ident, Pinned, NO_CWD_SEARCH};
 #[cfg(windows)]
 use windows::{build, ident_of};
 
@@ -202,21 +202,29 @@ impl Run {
 
     /// signal the child's process group; false once it is reaped (Node: kill() -> false)
     pub fn kill(&self, sig: i32) -> bool {
-        if self.st.lock().unwrap_or_else(|e| e.into_inner()).reaped {
-            return false;
-        }
         #[cfg(unix)]
         {
+            if self.st.lock().unwrap_or_else(|e| e.into_inner()).reaped {
+                return false;
+            }
             // SAFETY: plain syscall on our child's own group (process_group(0))
             unsafe { libc::kill(-self.pid, sig) == 0 }
         }
         // Windows has no signals: every one ends the Job Object (the whole tree), or the child alone
-        // when no job could be made; the signal asked for is what the page reads back
+        // when no job could be made; the signal asked for is what the page reads back.
+        // 03-F9: `st` stays locked across the terminate. The waiter sets `reaped` under this lock
+        // BEFORE it drops the Child, whose process handle keeps the pid reserved; so while we
+        // hold it and see reaped = false, the pid is still our child's and cannot be recycled
+        // for an unrelated process before terminate_pid opens it.
         #[cfg(windows)]
         {
+            let mut s = self.st.lock().unwrap_or_else(|e| e.into_inner());
+            if s.reaped {
+                return false;
+            }
             let ended = if self.job.is_null() { windows::terminate_pid(self.pid as u32) } else { self.job.terminate() };
             if ended {
-                self.st.lock().unwrap_or_else(|e| e.into_inner()).signal.get_or_insert(sig);
+                s.signal.get_or_insert(sig);
             }
             ended
         }
@@ -871,12 +879,23 @@ pub fn start(sp: Spec, _life: &Life) -> Result<Arc<Run>, String> {
     if !dir.unchanged() {
         return Err(cwd_changed(&sp.file, &sp.cwd));
     }
+    // Windows RC2 / 03-F10: still a local .exe at a readable path, verbatim only for cmd.exe
+    #[cfg(windows)]
+    windows::launchable(&sp, &prog, &dir)?;
     let file = sp.file.clone();
     let cwd = sp.cwd.clone();
     let mut child = fork(sp, path, prog, dir).map_err(|e| spawn_err(&file, &cwd, &e))?;
-    // Windows: the child (and what it starts) goes into a Job Object, so kill reaches the tree
+    // Windows: the child (and what it starts) goes into a Job Object, so kill reaches the tree.
+    // 08-F6: build() started it SUSPENDED: it joins the job before it runs a single instruction,
+    // then it is resumed; one that cannot be resumed is ended, never left frozen
     #[cfg(windows)]
     let job = windows::JobHandle::assign(&child);
+    #[cfg(windows)]
+    if let Err(e) = windows::resume(child.id()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("EIO: spawn {file}: could not start the program after placing it in its job: {e}"));
+    }
     let run = Arc::new(Run {
         pid: child.id() as i32,
         stdin: Mutex::new(child.stdin.take()),
@@ -2692,4 +2711,5 @@ mod tests {
         assert!(matches!(&got, Err(e) if e.starts_with("EPERM: restricted mode")), "the open was not refused after a trust-OFF that landed during its recheck: {got:?}");
         assert!(opened.is_empty(), "the opener ran after the trust-OFF: {opened:?}");
     }
+
 }
