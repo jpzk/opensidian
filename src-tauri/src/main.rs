@@ -8036,6 +8036,9 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
     };
     // File recovery (stock A8): external edits, then the deferred captures
     // whose interval has passed. NO index lock held here (lock order).
+    // The store opens with the vault, not with the first note: its load prune
+    // must run even when nothing is opened (FR-STORE-20, FR-TRIG-01 empty tab).
+    FILEHIST.ensure_open(&root, &hist_locate);
     hist_external(&root, &change);
     for n in &hist_oversized {
         if let Some(rel) = note_rel(n) {

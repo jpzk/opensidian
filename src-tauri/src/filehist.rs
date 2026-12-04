@@ -681,6 +681,15 @@ impl FileHist {
         let _ = self.with(vault, locate, |_| ());
     }
 
+    /// The vault is loaded (the watcher calls this every tick): open its store
+    /// now if it is not open yet, which runs the load prune once (FR-STORE-20/22/23/24,
+    /// stock: aged versions go ~61 s after load with no note opened; a fresh vault
+    /// boots into an empty tab, FR-TRIG-01, so no file hook would open it). Idempotent:
+    /// an already open (or OFF) vault is left as is, nothing is pruned twice.
+    pub fn ensure_open(&self, vault: &Path, locate: Locate) {
+        let _ = self.with(vault, locate, |_| ());
+    }
+
     /// The app is exiting: store every deferred capture of the open store
     /// now (Hist::flush_all). Never opens a store. Returns how many.
     pub fn flush(&self) -> usize {
@@ -1082,6 +1091,40 @@ mod tests {
         fh.plugin_switched(&v, &loc);
         let log = fs::read_to_string(data.join("history/p1/index.log")).unwrap();
         assert_eq!(log.lines().filter(|l| l.contains("\tA.md")).count(), 1, "30 d version not pruned on enable: {log}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// FR-STORE-20 x FR-TRIG-01: a launch that opens no note (empty tab) still runs
+    /// the load prune — the watcher's ensure_open opens the store with the vault.
+    #[test]
+    fn ensure_open_runs_the_load_prune_without_a_file_event() {
+        let d = tmp("ensopen");
+        let (v, data) = (d.join("vault"), d.join("data"));
+        put(&d, "A.md", "old");
+        {
+            let mut h = Hist::new(Store::open(&data, "e1", &v, Config::default()).unwrap(), Settings::default());
+            h.opened("A.md", now_ms() - 30 * DAY_MS).unwrap();
+            put(&d, "A.md", "new");
+            h.own_save("A.md", now_ms() - DAY_MS).unwrap();
+            assert_eq!(rows(&h, "A.md").len(), 2);
+        }
+        let loc = |_: &Path| Some((data.clone(), "e1".to_string()));
+        let n = || {
+            let log = fs::read_to_string(data.join("history/e1/index.log")).unwrap();
+            log.lines().filter(|l| l.contains("\tA.md")).count()
+        };
+        let fh = FileHist::new();
+        assert_eq!(fh.tick(&v), 0, "tick never opens a store");
+        assert_eq!(n(), 2, "pruned before the store was opened");
+        fh.ensure_open(&v, &loc);
+        assert_eq!(n(), 1, "30 d version not pruned at load");
+        fh.ensure_open(&v, &loc); // idempotent
+        assert!(fh.with(&v, &loc, |h| rows(h, "A.md").len()) == Some(1));
+        // OFF vault: ensure_open opens nothing
+        let off = |_: &Path| None;
+        let fh2 = FileHist::new();
+        fh2.ensure_open(&v, &off);
+        assert!(fh2.with(&v, &off, |_| ()).is_none());
         let _ = fs::remove_dir_all(&d);
     }
 
