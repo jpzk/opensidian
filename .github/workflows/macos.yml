@@ -7,7 +7,9 @@
 # release.yml calls this workflow (job `macos`, workflow_call): the universal .dmg, the per-arch zips
 # and every macOS SBOM go into the DRAFT release and SHA256SUMS, and draft-release needs every job
 # here green (per-arch build + full test, universal assembly, launch smoke on both arches, CVE scans).
-# It also runs alone on PRs (paths below) and by workflow_dispatch.
+# It also runs alone on push to develop, main, v*-release and release/** (paths below) and by
+# workflow_dispatch; NO pull_request (operator 2026-12-04: no CI on non develop/main/release branches),
+# and every job carries the BRANCH GUARD if: (see above jobs:).
 #
 # Per arch (matrix `build`, native runner, no cross-compile):
 #   build    Rust from rust-toolchain.toml, dist manifest sha256 + rustc commit verified by
@@ -65,9 +67,11 @@ on:
       dmg_sha256:
         description: 'sha256 of the universal dmg (from the job that built it)'
         value: ${{ jobs.universal.outputs.dmg_sha256 }}
-  pull_request:
-    # release PRs (base main) only, not normal PRs into develop (operator 2026-11-27)
-    branches: [main]
+  # operator 2026-12-04: no CI on non develop/main/release branches -> NO pull_request (supersedes the
+  # 2026-11-27 "release PRs (base main) only" trigger); push to the integration + release branches,
+  # same paths filter as before.
+  push:
+    branches: [develop, main, 'v*-release', 'release/**']
     paths:
       - 'src-tauri/**'
       - 'ui/**'
@@ -94,8 +98,21 @@ env:
   CARGO_NET_RETRY: '5'
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
+# BRANCH GUARD (operator 2026-12-04: no CI - builds, tests, SBOM - on non develop/main/release
+# branches). Every job below carries the same job-level if: as defense in depth on top of on:,
+# which old branch copies of this file can bypass. True only for schedule / workflow_dispatch /
+# release / workflow_run, or a ref of develop, main, release/**, v*-release or a v* tag. A
+# workflow_call sees its CALLER's event and ref, so release.yml (tags v*, v*-release) passes.
 jobs:
   build:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: build + test macOS ${{ matrix.arch }} (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -311,6 +328,14 @@ jobs:
 
 
   chrome-dom:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     # #275: the right-hand window-control strip is gone under html.os-mac and unchanged without it
     # (Linux/Windows), read as COMPUTED styles in WebKit (Safari = the WKWebView engine) from the real
     # ui/style.css + ui/index.html markup. Independent of the build (no compile).
@@ -339,12 +364,19 @@ jobs:
           retention-days: 14
 
   universal:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: universal app (lipo) + dmg
     needs: build
     # the thin binaries are uploaded before the test step: a red test must not hide the dmg (the
     # workflow, and with it the release, still fails). A missing binary (the build itself failed)
     # fails the download below -> fail closed.
-    if: ${{ !cancelled() }}
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
@@ -528,6 +560,14 @@ jobs:
           retention-days: 14
 
   smoke:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: launch smoke universal app on ${{ matrix.uname }} (${{ matrix.runner }})
     needs: universal
     runs-on: ${{ matrix.runner }}
@@ -640,11 +680,18 @@ jobs:
           retention-days: 14
 
   sbom:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: macOS SBOM + CVE scan ${{ matrix.arch }}
     needs: build
     # build-info is uploaded before the test step: a red test must not hide the SBOM. A missing
     # build-info (the build itself failed) fails the download below -> fail closed.
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -732,11 +779,18 @@ jobs:
 
 
   sbom-universal:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: macOS universal SBOM + CVE scan
     needs: build
     # build-info is uploaded before the test step: a red test must not hide the SBOM. A missing
     # build-info (a build itself failed) fails the checks below -> fail closed.
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
