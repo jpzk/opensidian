@@ -158,12 +158,14 @@ jobs:
           if has 'webview2loader\.dll'; then WV2L=dynamic; else WV2L=static; fi
           # Inno Setup: major pinned from ISCC.exe's banner ("Inno Setup 6.x.y Command-Line Compiler";
           # the exe's version resource reads 0.0.0.0); version + sha256 of ISCC.exe and of the
-          # Setup.e32 stub it embeds (the first code to run on a user's machine) recorded (10-F5)
+          # Setup.e32 stub it embeds (the first code to run on a user's machine) recorded (10-F5).
+          # Some images print the major only ("Inno Setup 6 Command-Line Compiler"): 6 or 6.x[.y[.z]]
+          # accepted, the ISCC.exe/Setup.e32 sha256s pin the exact build
           ISCC='C:\Program Files (x86)\Inno Setup 6\ISCC.exe'; ISCC_U="$(cygpath -u "$ISCC")"
           [ -f "$ISCC_U" ] || { echo "::error::Inno Setup 6 not on this image ($ISCC)"; exit 1; }
           BANNER=$( { "$ISCC_U" '/?' 2>&1 || true; } | tr -d '\r')
           IV=$(printf '%s\n' "$BANNER" | sed -nE 's/^Inno Setup ([0-9]+(\.[0-9]+)*) Command-Line Compiler.*/\1/p' | head -n 1)
-          printf '%s' "$IV" | grep -Eq '^6(\.[0-9]+){1,3}$' || { echo "::error::Inno Setup ISCC.exe version '$IV' is not 6.x"; printf '%s\n' "$BANNER" | head -n 5; exit 1; }
+          printf '%s' "$IV" | grep -Eq '^6(\.[0-9]+){0,3}$' || { echo "::error::Inno Setup ISCC.exe version '$IV' is not 6.x"; printf '%s\n' "$BANNER" | head -n 5; exit 1; }
           E32_U="$(dirname "$ISCC_U")/Setup.e32"
           [ -f "$E32_U" ] || { echo "::error::Setup.e32 not next to ISCC.exe"; exit 1; }
           WMIN=$(sed -n 's/^MinVersion=\([0-9.]*\).*/\1/p' packaging/windows/opensidian.iss | head -n 1)
