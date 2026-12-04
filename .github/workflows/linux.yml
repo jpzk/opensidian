@@ -45,8 +45,6 @@
 name: Linux build + test
 
 on:
-  pull_request:
-    branches: [develop, main]
   workflow_dispatch:
     inputs:
       pr:
