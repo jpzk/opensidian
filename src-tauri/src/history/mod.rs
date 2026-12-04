@@ -205,10 +205,12 @@ impl Default for Retention {
     }
 }
 
-/// Notes (vs attachments) for [`Retention`].
+/// Notes (vs attachments) for [`Retention`], and the files File recovery
+/// keeps history for (stock FR-TYPES-11: `.md` in any case, `.canvas`,
+/// `.base`; never .txt / images / anything else).
 pub fn is_note(path: &str) -> bool {
     let l = path.to_ascii_lowercase();
-    l.ends_with(".md") || l.ends_with(".canvas")
+    l.ends_with(".md") || l.ends_with(".canvas") || l.ends_with(".base")
 }
 
 /// What a journal rewrite (thin / purge) did.
@@ -658,9 +660,20 @@ impl Store {
     /// first, writes via temp file + rename next to the target, then
     /// journals a `restore` record. Returns that record.
     pub fn restore(&mut self, seq: u64, now_ms: u64) -> Result<Entry, HistoryError> {
-        let e = self.entry(seq).cloned().ok_or_else(|| HistoryError::NotFound(format!("seq {seq}")))?;
+        self.restore_to(seq, None, now_ms)
+    }
+
+    /// [`Store::restore`] into `to` instead of the version's own path (the
+    /// caller decides when that is legitimate, e.g. filehist's NFC recreate of
+    /// a deleted NFD-named note, FR-TYPES-15). Same capture-first, anchored,
+    /// atomic write; the new record is journaled under `to`.
+    pub fn restore_to(&mut self, seq: u64, to: Option<&str>, now_ms: u64) -> Result<Entry, HistoryError> {
+        let mut e = self.entry(seq).cloned().ok_or_else(|| HistoryError::NotFound(format!("seq {seq}")))?;
         let sha = e.sha.clone().ok_or_else(|| HistoryError::NotFound(format!("seq {seq} has no bytes")))?;
         let data = self.cas.get(&sha)?;
+        if let Some(t) = to {
+            e.path = t.to_string();
+        }
         validate_path(&e.path)?;
         // the current file must be captured first: a skipped file (too large,
         // symlink, symlinked parent, …) would be destroyed with no copy, so

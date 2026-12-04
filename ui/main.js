@@ -8528,7 +8528,19 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
   })).concat(qsCanvases.map(p => ({  // CVR-A-067: a .canvas row is the board's vault path; Enter opens the board, never a note
     label: p, hint: "", canvas: true,
     run: async () => { await openCanvas(p); },
+  }))).concat(qsFiles.map(p => ({   // FR-TYPES-11: the vault's other files are rows too (picking one never creates a note)
+    label: p, hint: "", file: true,
+    run: async ev => { await qsOpenFile(p, ev); },
   })));
+}
+/* FR-TYPES-11: a file row opens the view the app has for it (PDF / image / audio); "Up.MD" / "Data.base" (no view
+   here) take their File recovery baseline, as opening them does in stock; a .txt / .json opens nothing. */
+let qsFiles = [];
+async function qsOpenFile(p, ev, how) {
+  if (Ed.isPdf(p)) return openPdf(p, ev, how);
+  if (Ed.isImg(p)) return openImage(p, ev, how);
+  if (Ed.isAudio(p)) return openAudio(p, ev, how);
+  if (/\.(md|base)$/i.test(p) && typeof FR !== "undefined" && FR) return FR.opened(p);
 }
 /* CVR-A-067: the canvases the switcher offers, read when it opens (canvas_io list; empty while the Canvas
    core plugin is off, as the explorer lists none then). */
@@ -8807,6 +8819,7 @@ $("minput").onkeydown = async e => {
         // #168: a .canvas row opens the BOARD in the new right split (openCanvas "split", as the explorer's "Open to the
         // right"), never a note tab named "X.canvas" — stock 1.13.7: canvas:cfBoard in a 2nd tab group, focused.
         if (it.canvas) { await openCanvas(it.label, "split"); return; }
+        if (it.file) { await qsOpenFile(it.label, null, "split"); return; }   // FR-TYPES-11: a file row, never a note tab
         await splitWith(fg(), "row", mkTab(it.label)); return qsFocusEd();
       }
       return await mdRun(it, e);
@@ -8829,6 +8842,7 @@ $("modal").onmousedown = e => { if (e.target === $("modal")) closeModal(); };
 async function cmdQuickSwitch() {
   if (modalKind === "qs") return closeModal();
   qsCanvases = await qsCanvasList();   // CVR-A-067: canvases are switcher rows too
+  try { qsFiles = await inv("qs_files"); } catch (_) { qsFiles = []; }   // FR-TYPES-11: and every other file
   if (modalKind !== "qs") qsModal.open();   // through the prototype: a plugin may wrap open
 }
 /* cp-hover-editor: the core-plugin hooks plugins read through app.internalPlugins.plugins, shapes recorded
@@ -8843,7 +8857,7 @@ class QuickSwitcherModal {
     const tfile = n => { const f = PLG && PLG.app.vault.getAbstractFileByPath(wsPathOut(n)); return PLG && f instanceof PLG.X.TFile ? f : null; };
     const tfileP = p => { const f = PLG && PLG.app.vault.getAbstractFileByPath(p); return PLG && f instanceof PLG.X.TFile ? f : null; };   // a canvas row is a path
     this.chooser = {
-      get values() { return mdSrc === qsItems ? mdItems.map(it => ({ type: "file", file: it.canvas ? tfileP(it.label) : tfile(it.label) })) : null; },
+      get values() { return mdSrc === qsItems ? mdItems.map(it => ({ type: "file", file: it.canvas || it.file ? tfileP(it.label) : tfile(it.label) })) : null; },
       get selectedItem() { return mdSel; },
     };
   }
