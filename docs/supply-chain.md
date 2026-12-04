@@ -169,22 +169,14 @@ Decisions and known gaps:
 - **`--bin`.** The release SBOM passes the built opensidian binary, so libraries linked only by the
   app binary (not by WebKit) are in the closure too.
 
-### glib-vendor-check
+### glib-vendor-check (removed)
 
-`scripts/supply-chain/glib-vendor-check.sh` proves `src-tauri/vendor/glib-0.18.5` is crates.io glib
-0.18.5 plus exactly one documented fix:
-
-- the crates.io sparse index cksum for glib 0.18.5 equals the sha256 pinned in `Cargo.toml`
-  (`233daaf6…0ee5`) and is not yanked (`yanked` must be `false`, else REFUSED), and the downloaded
-  `.crate` matches it;
-- the fetched index is a mutable file (each glib release adds a line), so the 0.18.5 *record* is
-  pinned: the sha256 of its canonical JSON `{name,vers,deps,cksum,features,yanked}`
-  (`INDEX_ENTRY_SHA`) must match, and the `.crate` download is `sha256sum -c` checked before it
-  enters the cache (#189);
-- the only file that differs between pristine and vendor is `src/variant_iter.rs`;
-- pristine + `glib-fix/variantstriter.patch` (sha256 pinned) == vendor, including file modes.
-
-The `Cargo.toml` comment at the `[patch.crates-io]` entry points at this script.
+Until the tauri 2.13 family, `src-tauri/vendor/glib-0.18.5` (crates.io glib 0.18.5 + the
+gtk-rs-core `b5a4071e` backport for RUSTSEC-2024-0429) was wired in by `[patch.crates-io]` and
+proven by `glib-vendor-check.sh`. tauri 2.13 / wry 0.58 use gtk 0.19 / webkit2gtk 3 and crates.io
+glib 0.22.x, which carries that fix upstream (glib >= 0.20), so the vendor tree, the patch, the
+script and its CI job were removed. glib is now an ordinary Cargo.lock crate that cargo audit,
+deny and vet check like any other.
 
 ### vex-check — ignored advisories
 
@@ -196,9 +188,9 @@ entry has a reason (`analysis.detail`) and an `opensidian:expires` date.
   (not counting resolved entries) differ;
 - any expiry is in the past, or an entry has no detail.
 
-**Resolved rule:** an entry with `analysis.state = resolved` (today RUSTSEC-2024-0429 on
-`pkg:cargo/glib@0.18.5`, fixed by the vendored patch) must **not** be in either ignore list. Its
-detail must name the `scripts/supply-chain/*.sh` that proves the fix (glib-vendor-check.sh).
+**Resolved rule:** an entry with `analysis.state = resolved` (fixed in what we ship, e.g. a
+vendored backport; none today, since the glib 0.18.5 backport is gone) must **not** be in either
+ignore list. Its detail must name the `scripts/supply-chain/*.sh` that proves the fix.
 
 `vex-osv-config.sh` turns the VEX into an osv-scanner config (`[[IgnoredVulns]]` with id and
 aliases, `effectiveUntil` = expiry). The config is written to `$RUNNER_TEMP/osvcfg`, outside the

@@ -9,7 +9,6 @@
 #                      its SBOM scanned with osv-scanner against the VEX
 #   (webkit-bundle-cve moved to release.yml job appimage: it scans the SBOM generated in the build
 #                      container, both arches, blocking; G1 was this job installing apt on the runner host)
-#   glib-vendor-check  src-tauri/vendor/glib-0.18.5 == crates.io glib 0.18.5 + the one documented patch
 #   vex-check          supply-chain/vex.cdx.json == deny.toml / audit.toml ignores, no expired entry
 #   gate-tests         scripts/supply-chain/tests/*.test.sh: every gate still turns red on its fixture
 #   (no SBOM job: release.yml generates it in the appimage build container,
@@ -274,26 +273,6 @@ jobs:
   # scanned was not what ships (G1). The release job now scans the WebKit part generated INSIDE the
   # appimage-build.sh container, from the dpkg database the portable AppImage was bundled from,
   # and stays BLOCKING for draft-release (osv-fixed-gate.sh, same rule).
-
-  glib-vendor-check:
-    # branch guard: see BRANCH GUARD above jobs:
-    if: >-
-      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-       github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/main' ||
-       startsWith(github.ref, 'refs/heads/release/') ||
-       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
-       startsWith(github.ref, 'refs/tags/v')) }}
-    name: glib vendor check
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.ref }}   # empty = the triggering ref (see Triggers)
-      - name: vendor/glib-0.18.5 == crates.io glib 0.18.5 + glib-fix/variantstriter.patch only
-        run: scripts/supply-chain/glib-vendor-check.sh
 
   vex-check:
     # branch guard: see BRANCH GUARD above jobs:
