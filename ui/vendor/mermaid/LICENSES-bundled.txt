@@ -1,4 +1,4 @@
-Licence texts of the third-party packages bundled inside mermaid.min.js (mermaid 12.3.0).
+Licence texts of the third-party packages bundled inside mermaid.min.js (mermaid 12.4.0).
 Collected from each package's own npm tarball (registry.npmjs.org) at the version listed; see VENDOR.md and THIRD-PARTY.md.
 
 =====================================================================

@@ -151,16 +151,16 @@
     },
     {
       "name": "mermaid",
-      "version": "12.3.0",
-      "purl": "pkg:npm/mermaid@12.3.0",
+      "version": "12.4.0",
+      "purl": "pkg:npm/mermaid@12.4.0",
       "license": "MIT",
-      "tarball": "https://registry.npmjs.org/mermaid/-/mermaid-12.3.0.tgz",
-      "integrity": "sha512-4113TdXeLAsMruJ79OpFL5O8+LTFXhQqZ260rF3tgUmiNAtRm4Uume04I+65PRN6yZ69J4f8rVYWW8zRk65UYw==",
+      "tarball": "https://registry.npmjs.org/mermaid/-/mermaid-12.4.0.tgz",
+      "integrity": "sha512-j2gvsGUFeS/53WdYLl9H5G2YtMZX9G/PlCvV3E5Pf4j5XSnK19DwazU6wki7OTcKeYKed7+qujRDLhy8NV2zBg==",
       "files": [
         {
           "path": "mermaid/mermaid.min.js",
           "tarball_path": "package/dist/mermaid.min.js",
-          "sha256": "336df803d87a38b70a01e736e666c8f7601d2ce42f5e47c8fafe5d721074b9a3"
+          "sha256": "c0891e4c0413d0710ad193b431d8cbbe9d031636e51c467d11daa4721ba22094"
         },
         {
           "path": "mermaid/LICENSE",
@@ -174,47 +174,37 @@
           "regex": "=\\{version:\"[0-9]+\\.[0-9]+\\.[0-9]+\""
         }
       ],
-      "published": "2026-11-03T13:18:31.144Z",
-      "added": "2026-11-19",
-      "tarball_sha256": "be0684e8d20bfc874df12c0f04927a5c482f57f2200eec54cca52a4583fd4040",
+      "published": "2026-11-27T13:55:22.010Z",
+      "added": "2026-12-04",
+      "tarball_sha256": "025eb705f4cc52ea94e5e8ad606f0ad2ff4057f9e5d371044cd620088a17f515",
       "files_taken": "package/dist/mermaid.min.js (IIFE build, sets globalThis.mermaid), package/LICENSE; mermaid/LICENSES-bundled.txt (ours, allowed_unlocked): licence texts of the 74 packages bundled inside mermaid.min.js, each from that package own npm tarball, sha512 checked against registry dist.integrity (list in THIRD-PARTY.md)",
       "not_taken": "11.17.2 (bundles katex 0.16.47 GHSA-238p-pmpm-9mq7, dompurify 3.4.12, js-yaml 4.3.0); 12.0.0 (2026-09-10), 12.1.0 (2026-10-02), 12.2.0 (2026-10-13): all bundle a DOMPurify older than the fixed 3.4.17. 12.x defaults to the ELK layout (elkjs 0.12.0 now bundled): loadMermaid pins layout dagre (protected key) so renders stay as in 11.x; ELK only for an explicit flowchart-elk diagram, in-process (no worker, no fetch)",
-      "advisories": "GitHub advisory database 2026-11-19: every mermaid advisory is fixed at or before 11.16.1; 12.3.0 has none open. Bundled katex 0.18.11 (GHSA-238p-pmpm-9mq7 fixed 0.18.2), dompurify 3.4.17 (GHSA-55q2-fjhq-7xh7, GHSA-mrv2-3pqr-j5jr, GHSA-6688-9rhm-gjv2, GHSA-cg2g-xh64-v4q7, GHSA-c6gr-qvv4-5v3f fixed), js-yaml 4.3.2 (GHSA-2883-xcg3-v3hh, GHSA-5p4m-2wfm-xmqj fixed). dompurifyConfig stays in the mermaid secure list (a %%{init}%% directive cannot set it), as do layout and the other sanitizing / styling / font keys",
+      "advisories": "GitHub advisory database 2026-12-04: no advisory affects mermaid 12.4.0. Bundled katex 0.18.11 none; dompurify 3.4.17: GHSA-hrxw-jjj6-2g2j / GHSA-qm7q-q8h9-jg8q (SAFE_FOR_TEMPLATES, not set by mermaid or opensidian: supply-chain/vex.cdx.json not_affected). dompurifyConfig stays in the mermaid secure list (a %%{init}%% directive cannot set it), as do layout and the other sanitizing / styling / font keys",
       "loaded_by": "ui/plugins/api-functions.js loadMermaid -> window.mermaid (engineOff(mermaid) gate first, #144), locked strict configuration (securityLevel strict, htmlLabels false, dompurifyConfig {}, layout dagre, secure keys); the app mermaid fences (ui/mermaid.js, #187) render through the same loader; no network, no eval (lodash return-this Function(...) global fallback, never reached; elkjs Worker path never reached, mermaid passes its in-process FakeWorker); CSP script-src self",
       "modified": false,
-      "bump_reason": "11.17.2 -> 12.3.0: bundled KaTeX 0.16.47 has GHSA-238p-pmpm-9mq7 (fixed in katex 0.18.2); 12.3.0 bundles katex 0.18.11, dompurify 3.4.17 and js-yaml 4.3.2. No 11.x backport exists (11.17.2 is the last 11.x); 12.0.0-12.2.0 predate dompurify 3.4.17 (2026-10-22). 12.3.0 is the oldest release with all three fixed. Registry sha512 verified; npm SLSA v1 provenance: mermaid-js/mermaid .github/workflows/release.yml refs/heads/master",
+      "bump_reason": "12.3.0 -> 12.4.0 (dependency refresh round 2, operator 2026-12-04: < 6 weeks allowed, >= 7 days): same dependency ranges as 12.3.0, the same 68 pnpm-path bundled packages at the same versions (module paths in package/dist/mermaid.js) and the same @mermaid-js/parser 2.0.1 prebundle, so LICENSES-bundled.txt keeps its package set; DOMPurify still 3.4.17 (VEX entries stand), mermaid secure-key list unchanged. 12.4.1 (2026-12-01) skipped: 3 days old. Previous: 11.17.2 -> 12.3.0 security fix (katex GHSA-238p-pmpm-9mq7, dompurify 3.4.17, js-yaml 4.3.2)",
       "age_exemption": {
-        "reason": "security-fix",
-        "advisories": [
-          "GHSA-238p-pmpm-9mq7",
-          "GHSA-55q2-fjhq-7xh7",
-          "GHSA-mrv2-3pqr-j5jr",
-          "GHSA-6688-9rhm-gjv2",
-          "GHSA-cg2g-xh64-v4q7",
-          "GHSA-c6gr-qvv4-5v3f",
-          "GHSA-2883-xcg3-v3hh",
-          "GHSA-5p4m-2wfm-xmqj"
-        ],
-        "approved": "operator (jpzk) 2026-11-19: security-fix updates are exempt from the six-week rule; version + hash pinned, provenance checked"
+        "reason": "operator-waiver",
+        "approved": "operator (jpzk) 2026-12-04: versions published within the last six weeks MAY be used (dependency refresh round 2); >= 7 days old, version + hash pinned, registry integrity + provenance checked"
       }
     },
     {
       "name": "pdfjs-dist",
-      "version": "6.4.299",
-      "purl": "pkg:npm/pdfjs-dist@6.4.299",
+      "version": "6.5.438",
+      "purl": "pkg:npm/pdfjs-dist@6.5.438",
       "license": "Apache-2.0",
-      "tarball": "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.4.299.tgz",
-      "integrity": "sha512-AVl138zALtfaAPvADulE0PZThbYzCBS79nL4pOSL/6Sm/4AH5A21BD9VHt97OlCuzJuCpmeZtAtkinisF4Vb1g==",
+      "tarball": "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz",
+      "integrity": "sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==",
       "files": [
         {
           "path": "pdfjs/pdf.min.mjs",
           "tarball_path": "package/build/pdf.min.mjs",
-          "sha256": "57456c8e0c81e46be31174b499ef77f2b9f5ee46d04412ba627320a36755d4c2"
+          "sha256": "3a88402882cfa3e7e72c2c9b5149f52f0f88baf1c5b62aa11a41abdbc2072440"
         },
         {
           "path": "pdfjs/pdf.worker.min.mjs",
           "tarball_path": "package/build/pdf.worker.min.mjs",
-          "sha256": "9536359f1b8367850d485731ca1d5e45c159a7b7a0912325e539937aa21ceb18"
+          "sha256": "1e64c8240e54735ec5913b37acd5134747799cb8c6bb3777c70adbc01232d2aa"
         },
         {
           "path": "pdfjs/LICENSE",
@@ -232,12 +222,17 @@
           "regex": "pdfjsVersion = [0-9]+\\.[0-9]+\\.[0-9]+"
         }
       ],
-      "published": "2026-10-03T16:47:40.337Z",
+      "published": "2026-11-01T18:22:21.690Z",
       "added": "2026-12-04",
-      "tarball_sha256": "86269b40170eb41740ea05ad2102d71d33de4f122b34eb2f478be0ea7779c415",
+      "tarball_sha256": "7461aefcd27c4ef0dd76f9ca5760f09466eb6b3f934432670c12132e7b3d6faa",
       "files_taken": "package/build/pdf.min.mjs, package/build/pdf.worker.min.mjs, package/LICENSE",
       "loaded_by": "ui/plugins/api-functions.js loadPdfJs -> window.pdfjsLib; the worker runs as a module worker from ui/vendor/pdfjs; CSP script-src self",
-      "modified": false
+      "modified": false,
+      "age_exemption": {
+        "reason": "operator-waiver",
+        "approved": "operator (jpzk) 2026-12-04: versions published within the last six weeks MAY be used (dependency refresh round 2); >= 7 days old, version + hash pinned, registry integrity + provenance checked"
+      },
+      "bump_reason": "6.4.299 -> 6.5.438 (dependency refresh round 2, operator 2026-12-04: < 6 weeks allowed, >= 7 days); GitHub advisory database 2026-12-04: no advisory affects 6.5.438"
     },
     {
       "name": "prismjs",

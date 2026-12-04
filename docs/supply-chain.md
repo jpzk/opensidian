@@ -323,7 +323,11 @@ The draft has 15 CI assets: the ten packages, SHA256SUMS, and `opensidian-<ver>-
 5. Ignoring an advisory → VEX entry plus `deny.toml` + `audit.toml` (see vex-check).
 6. Vendored JS → update `ui/vendor/vendor.lock.json` (registry integrity, tarball URL, publish
    date ≥ 6 weeks old, per-file tarball path + sha256), then run
-   `scripts/supply-chain/vendor-verify.sh`.
+   `scripts/supply-chain/vendor-verify.sh`. Younger releases need an `age_exemption`: a security fix
+   (`{reason: "security-fix", advisories: [GHSA/CVE ids], approved}`, any age) or an operator waiver
+   (`{reason: "operator-waiver", approved}`, still ≥ 7 days old when added; operator decision
+   2026-12-04). For the CodeMirror bundle the waiver sits on the bundle entry and covers its
+   package-lock packages.
 
 ## Limits
 

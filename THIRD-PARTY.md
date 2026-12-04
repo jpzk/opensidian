@@ -1159,10 +1159,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Mermaid 12.3.0
+### Mermaid 12.4.0
 
 **Used in:** `ui/vendor/mermaid/mermaid.min.js` (`loadMermaid`; mermaid code blocks in reading view and Live Preview)
-**Upstream:** https://mermaid.js.org (npm `mermaid@12.3.0`)
+**Upstream:** https://mermaid.js.org (npm `mermaid@12.4.0`)
 **Licence:** MIT. GPL-compatible. Full text: `ui/vendor/mermaid/LICENSE`.
 
 The single bundled file also contains the third-party packages below (resolved
@@ -1258,10 +1258,10 @@ the bundle as `ui/vendor/mermaid/LICENSES-bundled.txt`.
 Apache-2.0 is compatible with GPL-3.0 (not with GPL-2.0, see the summary at the top).
 The vendored files include no NOTICE file.
 
-### PDF.js (pdfjs-dist 6.4.299)
+### PDF.js (pdfjs-dist 6.5.438)
 
 **Used in:** `ui/vendor/pdfjs/` (`pdf.min.mjs`, `pdf.worker.min.mjs`; `loadPdfJs`)
-**Upstream:** https://mozilla.github.io/pdf.js (npm `pdfjs-dist@6.4.299`)
+**Upstream:** https://mozilla.github.io/pdf.js (npm `pdfjs-dist@6.5.438`)
 **Licence:** Apache-2.0, full text shipped beside the files as `ui/vendor/pdfjs/LICENSE`.
 Apache-2.0 is compatible with GPL-3.0. The vendored files include no NOTICE file.
 
