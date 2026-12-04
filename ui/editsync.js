@@ -66,8 +66,10 @@ const EdSync = {
       if (t.kind || t.name !== name) continue;
       const v = t.view;
       if (!v || v === src || !v.loaded || !v.cm) continue;
-      if (t.base === text) continue;                      // nothing new on disk for this editor
       const active = h.tabs[h.active] === t && h.view === v;
+      // nothing new on disk for this editor. A repeated event (watcher echo of the same write, markStale of a
+      // save) re-flagged it stale: it is NOT — a re-read on activation would wipe its undo history (FR-CONC-08)
+      if (t.base === text) { if (!active) t.stale = false; continue; }
       const cur = v.cm.state.doc.toString();
       const base = t.base == null ? cur : t.base;
       const r = cur === base ? { text, conflict: false } : EdSync.merge3(base, cur, text);

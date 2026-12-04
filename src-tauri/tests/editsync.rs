@@ -130,3 +130,20 @@ fn embed_name_resolution() {
     assert_eq!(js(&c, "String(EdSync.embedName(L('Board.canvas')))"), "null");
     assert_eq!(js(&c, "String(EdSync.embedName(L('Gone')))"), "null");
 }
+
+#[test]
+fn follow_clears_stale_on_a_view_that_already_holds_the_disk_bytes() {
+    // FR-CONC-08: a watcher echo / markStale re-flags a background view stale after it followed a
+    // Restore; follow must clear it (a re-read on activation would wipe the undo step of the Restore).
+    let c = ctx();
+    let out = js(&c, r##"(function(){
+        var mk = function(s){ return { loaded: true, cm: { state: { doc: { toString: function(){ return s; } } } } }; };
+        var bg = { name: "Bbg.md", base: "# B\n\nbase\n", stale: true, view: mk("# B\n\nbase\n") };
+        var fgv = mk("# X\n\nx\n"), fgt = { name: "Xfg.md", base: "# X\n\nx\n", stale: false, view: fgv };
+        var H = { tabs: [bg, fgt], active: 1, view: fgv };
+        groups = function(){ return [H]; };
+        EdSync.follow("Bbg.md", "# B\n\nbase\n", null);
+        return JSON.stringify([bg.stale, fgt.stale, bg.base]);
+    })()"##);
+    assert_eq!(out, r#"[false,false,"# B\n\nbase\n"]"#);
+}

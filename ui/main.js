@@ -6704,6 +6704,11 @@ async function loadActive(g) {
   setInlineTitle(v, n);              // #20: the rendered filename, before any body render
   if (n) mruTouch(n);                // m5: quick-switcher MRU order
   const m = t ? t.mode : "livepreview";
+  // editsync (098, FR-CONC-08): a stale view that already holds the disk bytes (it followed them) keeps its
+  // state — a fresh-state re-read would wipe its undo history (ctrl+z must still undo a followed Restore)
+  if (t && n && v.loaded && t.stale && v.name === n && Ed.cm(g)) {
+    try { const d = await inv("read_note", { name: n }); if (d === Ed.text(g)) { t.stale = false; t.base = d; } } catch (e) { /* re-read below */ }
+  }
   if (!t || !v.loaded || t.stale || v.name !== n) {   // v.name: navigate() renames the tab in place
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot

@@ -1418,6 +1418,14 @@
         await openInTab(name);
         const n = views.activeTab(g || focusedGroup()); if (empty && n && leaf) views.bindLeaf(leaf, n);
       }
+      // view state mode (stock: setViewState({type:"markdown", state:{file, mode:"preview"|"source", source}})):
+      // "preview" = the reading view, "source" = an editing mode (source:true = source mode, else live preview)
+      const vm = openState && openState.state && openState.state.mode, gm = (leaf && leaf._grp) || focusedGroup();
+      const tm = gm && gm.active >= 0 ? gm.tabs[gm.active] : null;
+      if (tm && !tm.kind && tm.name === name && typeof setMode === "function" && (vm === "preview" || vm === "source")) {
+        const want = vm === "preview" ? "reading" : openState.state.source === true ? "source" : openState.state.source === false ? "livepreview" : (tm.mode === "reading" ? "livepreview" : tm.mode);
+        if (tm.mode !== want) try { await setMode(gm, want); } catch (e) { console.error("[plugin] setViewState mode:", e); }
+      }
       const sub = openState && openState.eState && openState.eState.subpath;
       if (sub && typeof navAnchor === "function") try { await navAnchor(focusedGroup(), sub.replace(/^#/, "")); } catch (_) {}
       touch();
