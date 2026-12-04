@@ -326,6 +326,61 @@ fn parts(rel: &Path) -> io::Result<Vec<&std::ffi::OsStr>> {
     Ok(out)
 }
 
+/// the long (normalized) leaf name of an OPENED object: GetFinalPathNameByHandleW with
+/// FILE_NAME_NORMALIZED expands 8.3 short names, so this is the name the entry really has
+fn long_leaf(f: &File) -> io::Result<String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFinalPathNameByHandleW(h: *mut core::ffi::c_void, buf: *mut u16, len: u32, flags: u32) -> u32;
+    }
+    let mut buf = vec![0u16; 512];
+    loop {
+        let n = unsafe { GetFinalPathNameByHandleW(f.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, 0) } as usize;
+        if n == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if n < buf.len() {
+            let s = String::from_utf16_lossy(&buf[..n]);
+            return Ok(s.rsplit('\\').next().unwrap_or("").to_owned());
+        }
+        if buf.len() >= 1 << 16 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "final path too long"));
+        }
+        buf.resize(n + 1, 0);
+    }
+}
+
+/// 01-F6: NTFS resolves an 8.3 short name (`TRASH~1`, `OBSIDI~1`) itself, even under `\\?\`, so
+/// a component that is not the entry's own name could reach a dot-hidden entry. Every
+/// generated short name contains `~`, so only those components pay for the lookup: the opened
+/// entry's long name must equal the requested component (case aside, NTFS is case-blind).
+fn short_alias(comp: &OsStr, f: &File) -> io::Result<bool> {
+    let want = comp.to_string_lossy();
+    if !want.contains('~') {
+        return Ok(false);
+    }
+    Ok(long_leaf(f)?.to_lowercase() != want.to_lowercase())
+}
+
+/// 01-F6 for a leaf that may not exist yet: opened attributes-only and nofollow; absent = no alias
+fn leaf_short_alias(dir: &Path, leaf: &OsStr) -> io::Result<bool> {
+    if !leaf.to_string_lossy().contains('~') {
+        return Ok(false);
+    }
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    const FILE_SHARE_DELETE: u32 = 0x4;
+    let f = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(dir.join(leaf));
+    match f {
+        Ok(f) => short_alias(leaf, &f),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// 01-F5/F10: a fixed-shape staging name, `.os-<16 hex>.tmp` (25 units). It never embeds a
 /// caller-chosen name, so nothing in a candidate (`:` = a stream, `\`, `..`) can steer where the
 /// staged bytes land, and a 255-unit leaf can still be saved. Not FILE_ATTRIBUTE_HIDDEN: the
@@ -416,7 +471,12 @@ impl Vault {
         for c in comps {
             cur.push(c);
             match open_dir_nofollow(&cur) {
-                Ok(f) => held.push(f),
+                Ok(f) => {
+                    if short_alias(c, &f)? {
+                        return Err(refused(rel, "8.3 short-name alias in vault path"));
+                    }
+                    held.push(f)
+                }
                 Err(e) if e.kind() == io::ErrorKind::NotFound && create => {
                     fs::create_dir(&cur).or_else(|e2| {
                         if e2.kind() == io::ErrorKind::AlreadyExists {
@@ -460,6 +520,9 @@ impl Vault {
         let comps = parts(rel)?;
         let (leaf, dirs) = comps.split_last().ok_or_else(|| refused(rel, "empty path"))?;
         let d = self.walk(rel, dirs, create)?;
+        if leaf_short_alias(&d.path, leaf)? {
+            return Err(refused(rel, "8.3 short-name alias in vault path"));
+        }
         Ok((d, (*leaf).to_owned()))
     }
 
@@ -1754,5 +1817,63 @@ mod tests {
             Vault::open(&d).unwrap();
         }
         let _ = fs::remove_dir_all(&base);
+    }
+
+    fn short_name_of(p: &Path) -> Option<String> {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+        }
+        let w = wide_z(p);
+        let mut buf = vec![0u16; 1024];
+        let n = unsafe { GetShortPathNameW(w.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 || n >= buf.len() {
+            return None;
+        }
+        let s = String::from_utf16_lossy(&buf[..n]);
+        Some(s.rsplit('\\').next()?.to_owned())
+    }
+
+    /// 01-F6: a literal `~` name is an ordinary note; an 8.3 short name that aliases a dot-hidden
+    /// dir or file is refused for reads, writes and listings. The alias half only runs where the
+    /// runner volume generates short names (fsutil 8dot3name), otherwise it says so and skips.
+    #[test]
+    fn short_name_aliases_of_hidden_entries_are_refused() {
+        let root = fresh("short83");
+        let v = Vault::open(&root).unwrap();
+        v.write_atomic(Path::new("Notes~1\\a~2.md"), b"lit", false).unwrap();
+        assert_eq!(v.read(Path::new("Notes~1\\a~2.md"), 64).unwrap(), b"lit");
+        assert_eq!(v.read(Path::new("notes~1\\A~2.md"), 64).unwrap(), b"lit", "case alone is not an alias");
+        assert!(v.is_file(Path::new("Notes~1\\a~2.md")));
+
+        fs::create_dir_all(root.join(".trashcan-long").join("inner")).unwrap();
+        fs::write(root.join(".trashcan-long").join("Gone.md"), b"gone").unwrap();
+        fs::write(root.join(".hidden-note.md"), b"hid").unwrap();
+        let dir_short = short_name_of(&root.join(".trashcan-long"));
+        let file_short = short_name_of(&root.join(".hidden-note.md"));
+        let (Some(ds), Some(fs_)) = (dir_short, file_short) else {
+            eprintln!("GetShortPathNameW failed; skipping alias half");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        };
+        if ds.eq_ignore_ascii_case(".trashcan-long") || fs_.eq_ignore_ascii_case(".hidden-note.md") {
+            eprintln!("no 8.3 names on this volume; skipping alias half");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        assert!(ds.contains('~') && fs_.contains('~'), "{ds} {fs_}");
+        let via_dir = PathBuf::from(&ds).join("Gone.md");
+        let e = v.read(&via_dir, 64).unwrap_err();
+        assert!(e.to_string().contains("8.3 short-name alias"), "{e}");
+        assert!(!v.is_file(&via_dir));
+        assert!(v.write_atomic(&PathBuf::from(&ds).join("new.md"), b"x", false).is_err());
+        assert!(!root.join(".trashcan-long").join("new.md").exists());
+        assert!(v.dir(&PathBuf::from(&ds).join("inner"), false).is_err());
+        let e = v.read(Path::new(&fs_), 64).unwrap_err();
+        assert!(e.to_string().contains("8.3 short-name alias"), "{e}");
+        assert!(v.write_atomic(Path::new(&fs_), b"over", false).is_err());
+        assert!(v.unlink(Path::new(&fs_)).is_err());
+        assert_eq!(fs::read(root.join(".hidden-note.md")).unwrap(), b"hid");
+        let _ = fs::remove_dir_all(&root);
     }
 }
