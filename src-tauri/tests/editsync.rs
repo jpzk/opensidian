@@ -101,7 +101,7 @@ fn merge3_never_drops_typed_text() {
 #[test]
 fn apply_is_one_isolated_change() {
     let c = ctx();
-    let out = js(&c, r#"(function(){
+    let out = js(&c, r##"(function(){
         var doc = "# R\n\nbase\n a1 b1", log = [];
         var cm = { state: { doc: { toString: () => doc },
                             update: spec => spec },
@@ -109,8 +109,8 @@ fn apply_is_one_isolated_change() {
         var a = EdSync.apply(cm, "# R\n\nbase\n a1");
         var b = EdSync.apply(cm, "# R\n\nbase\n a1");
         return JSON.stringify({ a: a, b: b, n: log.length, doc: doc, changes: log[0].changes, ann: log[0].annotations });
-    })()"#);
-    assert_eq!(out, r#"{"a":true,"b":false,"n":1,"doc":"# R\n\nbase\n a1","changes":{"from":13,"to":16,"insert":""},"ann":[{"iso":"full"},{"ev":"os.sync"}]}"#);
+    })()"##);
+    assert_eq!(out, r##"{"a":true,"b":false,"n":1,"doc":"# R\n\nbase\n a1","changes":{"from":13,"to":16,"insert":""},"ann":[{"iso":"full"},{"ev":"os.sync"}]}"##);
 }
 
 /// FR-CONC-19 (DEVIATE-SAFER): which `![[x]]` links of the reading view become a note embed, and the
