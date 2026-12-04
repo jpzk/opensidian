@@ -25,7 +25,7 @@
 # Runner label, pinned (never *-latest): windows-2025-vs2026, Windows Server 2025 x64 with Visual
 # Studio 2026 (actions/runner-images README, 2026-11-24; windows-latest points to it today). The
 # image's tools used: MSVC (Visual Studio Build Tools), rustup, Git Bash, PowerShell, jq, Inno
-# Setup 6 (6.7.1 on the image today; the setup step reads ISCC.exe's version resource, refuses
+# Setup 6 (6.7.1 on the image today; the setup step reads the version from ISCC.exe's banner, refuses
 # any major but 6 and records version + sha256 of ISCC.exe and Setup.e32). WebView2 is not needed to
 # build or to run the tests. Not covered: Windows on Arm (windows-11-arm).
 #
@@ -133,10 +133,12 @@ jobs:
           ISCC='C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           [ -f "$ISCC" ] || { echo "::error::Inno Setup 6 not on this image ($ISCC)"; exit 1; }
           # 10-F5: the compiler and the Setup.e32 stub it embeds (the first code to run on a user's
-          # machine) are the image's: pin the major from the exe's own version resource, and record
-          # version + sha256 of both in the job summary so a change of either is visible per run
-          IV=$(powershell.exe -NoProfile -NonInteractive -Command "(Get-Item -LiteralPath '$ISCC').VersionInfo.ProductVersion" | tr -d '\r' | tr -d ' ')
-          printf '%s' "$IV" | grep -Eq '^6\.[0-9]+(\.[0-9]+)*$' || { echo "::error::Inno Setup ISCC.exe version '$IV' is not 6.x"; exit 1; }
+          # machine) are the image's: pin the major from the version ISCC.exe prints in its banner
+          # ("Inno Setup 6.x.y Command-Line Compiler"; the exe's version resource reads 0.0.0.0), and
+          # record version + sha256 of both in the job summary so a change of either is visible per run
+          BANNER=$( { "$ISCC" '/?' 2>&1 || true; } | tr -d '\r')
+          IV=$(printf '%s\n' "$BANNER" | sed -nE 's/^Inno Setup ([0-9]+(\.[0-9]+)*) Command-Line Compiler.*/\1/p' | head -n 1)
+          printf '%s' "$IV" | grep -Eq '^6(\.[0-9]+)*$' || { echo "::error::Inno Setup ISCC.exe version '$IV' is not 6.x"; printf '%s\n' "$BANNER" | head -n 5; exit 1; }
           ISCC_U="$(cygpath -u "$ISCC")"; E32_U="$(dirname "$ISCC_U")/Setup.e32"
           [ -f "$E32_U" ] || { echo "::error::Setup.e32 not next to ISCC.exe"; exit 1; }
           {
