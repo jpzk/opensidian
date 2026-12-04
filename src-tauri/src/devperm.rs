@@ -278,9 +278,9 @@ mod tests {
         }
         assert!(body.trim_end().ends_with("true"), "every path returns true");
         assert_eq!(src.matches("connect_permission_request(").count(), 1, "one handler");
-        for f in ["main.rs", "macos.rs", "consent.rs", "security.rs"] {
+        for f in ["lib.rs", "macos.rs", "consent.rs", "security.rs"] {
             let s = match f {
-                "main.rs" => include_str!("main.rs"),
+                "lib.rs" => include_str!("lib.rs"),
                 "macos.rs" => include_str!("macos.rs"),
                 "consent.rs" => include_str!("consent.rs"),
                 _ => include_str!("security.rs"),

@@ -89,7 +89,7 @@ fn mac_dock_image_is_the_gray_tile_icon() {
     let m = repo("src-tauri/src/macos.rs");
     assert!(m.contains("pub const DOCK_ICON_PNG: &[u8] = include_bytes!(\"../icons/macos-1024.png\");"));
     assert!(m.contains("setApplicationIconImage: &*img"));
-    let main = repo("src-tauri/src/main.rs");
+    let main = repo("src-tauri/src/lib.rs");
     let at = main.find("if let tauri::RunEvent::Ready = &_ev {").expect("Ready handler");
     assert!(main[..at].trim_end().ends_with("#[cfg(target_os = \"macos\")]"), "Dock icon must be macOS-only");
     assert!(main[at..at + 200].contains("macos::dock_icon(macos::DOCK_ICON_PNG)"));

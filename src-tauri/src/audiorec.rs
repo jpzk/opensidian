@@ -1057,7 +1057,7 @@ mod tests {
         let src = include_str!("audiorec.rs");
         assert!(src.contains("wv.connect_notify_local(Some(\"camera-capture-state\")"));
         assert!(src.contains("cam_mark(wv, &lab, st != 0);"));
-        let m = include_str!("main.rs");
+        let m = include_str!("lib.rs");
         assert!(m.contains("audiorec::title_with(&cur, on, audiorec::cam_on(&lab))"), "Linux recording hook");
         assert!(m.contains("audiorec::title_with(&cur, on, audiorec::cam_on(w.label()))"), "macOS recording ticker");
         assert!(!m.contains("audiorec::indicator_title("), "no hook builds the title without the camera mark");
