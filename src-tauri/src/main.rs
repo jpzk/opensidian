@@ -1474,6 +1474,11 @@ async fn audio_rec_start(app: tauri::AppHandle, win: tauri::WebviewWindow, token
         .skip_taskbar(true)
         .decorations(false)
         .inner_size(1.0, 1.0);
+    // 06-W6-3: no download, ever. Without a handler WebView2 saves any `<a download>` / blob into
+    // %USERPROFILE%\Downloads with no consent and no vault rule (and there is no OS sandbox
+    // backstop on Windows); false on Requested cancels it.
+    #[cfg(windows)]
+    let b = b.on_download(|_, _| false);
     #[cfg(not(target_os = "macos"))]
     let b = b.visible(false);
     // macOS: WKWebView never answers getUserMedia from a page in a hidden window, and there is no
@@ -3579,6 +3584,14 @@ async fn open_external(win: tauri::Window, url: String) -> Result<(), String> {
 #[cfg(windows)]
 fn open_external_now(url: String) -> Result<(), String> {
     check_external(&url)?;
+    // 06-W6-5: the handler's "%1" is the only quoting, so a quote, space or control character
+    // could split the argument (mailto: -> classic Outlook `/m "%1"`): refused, and http(s) goes
+    // out re-serialised by the URL parser
+    if !win_url_clean(&url) {
+        return Err(format!("not a clean URL (quote, space or control character): {url}"));
+    }
+    let l = url.to_ascii_lowercase();
+    let url = if l.starts_with("http://") || l.starts_with("https://") { tauri::Url::parse(&url).map_err(|e| e.to_string())?.to_string() } else { url };
     win_shell_execute(std::ffi::OsStr::new(&url), "open")
 }
 
@@ -3603,6 +3616,107 @@ fn win_shell_execute(target: &std::ffi::OsStr, op: &str) -> Result<(), String> {
         return Err(format!("ShellExecuteW: {r}"));
     }
     Ok(())
+}
+
+/// 06-W6-2: file types Windows' "open" verb RUNS (or that make Explorer, mmc, mshta, WSH, the
+/// installer, a mount or a remote connection act on attacker-written bytes) instead of showing
+/// them. A vault file of one of these types is never handed to ShellExecute; the app's own PATHEXT
+/// is added at run time (win_shell_ext_ok).
+#[cfg(any(windows, test))]
+const WIN_RUNS: &[&str] = &[
+    "exe", "com", "bat", "cmd", "scr", "pif", "cpl", "msc", "msi", "msp", "mst", "hta", "js", "jse", "vbs", "vbe", "vb", "wsf", "wsh", "ws", "wsc", "sct",
+    "ps1", "ps1xml", "ps2", "ps2xml", "psc1", "psc2", "psd1", "psm1", "lnk", "url", "website", "appref-ms", "application", "xbap", "gadget",
+    "settingcontent-ms", "library-ms", "search-ms", "searchconnector-ms", "reg", "inf", "scf", "shb", "shs", "jar", "diagcab", "diagpkg", "msix",
+    "msixbundle", "appx", "appxbundle", "appinstaller", "chm", "hlp", "iso", "img", "vhd", "vhdx", "rdp", "theme", "themepack", "deskthemepack", "xll",
+    "dll", "ocx", "sys", "drv", "job", "ins", "isp", "py", "pyw", "pyz", "pyzw", "pl", "rb", "sh", "msh", "msh1", "msh2", "mshxml", "msh1xml", "msh2xml",
+    "cer", "crt", "der", "p7b", "p7c", "pfx", "p12", "mof", "plg", "ade", "adp", "mda", "mdb", "mde", "mdt", "mdw", "mdz", "accde", "accdr", "accda",
+];
+
+/// 06-W6-2: a name ShellExecute may open: its type is not one that runs. Windows drops trailing
+/// dots and spaces when it resolves a name (`x.lnk. ` IS x.lnk), so they are dropped here first;
+/// an alternate stream (`x.txt:y.exe`) is refused outright.
+#[cfg(any(windows, test))]
+fn win_shell_ext_ok_in(name: &str, pathext: &str) -> bool {
+    if name.contains(':') {
+        return false;
+    }
+    let n = name.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+    let Some((_, ext)) = n.rsplit_once('.') else { return true };
+    let ext = ext.trim();
+    !WIN_RUNS.contains(&ext) && !pathext.to_ascii_lowercase().split(';').any(|p| p.trim_start_matches('.') == ext && !ext.is_empty())
+}
+
+#[cfg(windows)]
+fn win_shell_ext_ok(name: &str) -> bool {
+    win_shell_ext_ok_in(name, &std::env::var("PATHEXT").unwrap_or_default())
+}
+
+/// 06-W6-5: a URL handed to ShellExecute is substituted into the handler's registered command
+/// line ("%1"), so nothing in it may end or split an argument: no quote, no whitespace, no
+/// control character. http(s) must also parse as a URL.
+#[cfg(any(windows, test))]
+fn win_url_clean(u: &str) -> bool {
+    if u.is_empty() || u.chars().any(|c| c == '"' || c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let l = u.to_ascii_lowercase();
+    if l.starts_with("http://") || l.starts_with("https://") {
+        return tauri::Url::parse(u).is_ok();
+    }
+    l.starts_with("mailto:")
+}
+
+/// 06-W6-1 / 06-W6-2 / 06-W6-5: what desk_shell may hand to ShellExecute on Windows, decided on
+/// the plugin's own string BEFORE desk_proc::shell_prepare (whose canonicalize of a UNC or WebDAV
+/// name is an NTLM logon to that host, before any dialog and past the network toggles):
+///   external: http/https/mailto only, clean (win_url_clean); every other scheme (file:,
+///             search-ms:, ms-*:, a drive letter read as a scheme ...) is refused.
+///   path / reveal / vault: a plain local drive path (no UNC, \\?\UNC, \\.\, GLOBALROOT, no
+///             stream), no symbolic link on the way (its target could be a share), and not a type
+///             that runs (WIN_RUNS, PATHEXT).
+#[cfg(windows)]
+fn win_shell_gate(root: &Path, op: &str, target: &str) -> Result<(), String> {
+    match op {
+        "external" => {
+            let scheme = target.split(':').next().unwrap_or("").to_ascii_lowercase();
+            if !matches!(scheme.as_str(), "http" | "https" | "mailto") {
+                return Err(format!("EPERM: on Windows only http(s) and mailto URLs are opened: {target}"));
+            }
+            if !win_url_clean(target) {
+                return Err(format!("EINVAL: not a clean URL (quote, space or control character): {target}"));
+            }
+            Ok(())
+        }
+        "path" | "reveal" | "vault" => {
+            let p = if op == "vault" { root.join(target) } else { desk_proc::map_cwd(root, Some(target)) };
+            if !win_disk_path(&p) || p.components().any(|c| matches!(c, Component::Normal(s) if s.to_string_lossy().contains(':'))) {
+                return Err(format!("EPERM: not a local drive path: {target}"));
+            }
+            if win_canonical_lower(&p).is_none() {
+                return Err(format!("EPERM: a symbolic link is on the way: {target}"));
+            }
+            let opened = if op == "reveal" { p.parent().map(Path::to_path_buf).unwrap_or(p) } else { p };
+            match opened.file_name() {
+                Some(n) if !win_shell_ext_ok(&n.to_string_lossy()) => Err(format!("EPERM: this type of file runs a program when opened: {target}")),
+                _ => Ok(()),
+            }
+        }
+        _ => Ok(()), // shell_target refuses an unknown op
+    }
+}
+
+/// the same rule once more on the exact string ShellExecute gets (t.arg: the canonical path, or
+/// the URL), right before the call
+#[cfg(windows)]
+fn win_exec_target_ok(arg: &str) -> Result<(), String> {
+    let l = arg.to_ascii_lowercase();
+    let ok = if l.starts_with("http://") || l.starts_with("https://") || l.starts_with("mailto:") {
+        win_url_clean(arg)
+    } else {
+        let p = Path::new(arg);
+        win_disk_path(p) && p.file_name().map_or(true, |n| win_shell_ext_ok(&n.to_string_lossy()))
+    };
+    if ok { Ok(()) } else { Err(format!("EPERM: not opened: {arg}")) }
 }
 
 #[cfg(unix)]
@@ -5431,6 +5545,11 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // transport instead: a drop naming a local file still goes drop-files -> attach_drop, the rest
     // is WebKit's (the DOM drop -> Ed.htmlDrop converts its text/html, like stock)
     let b = b.disable_drag_drop_handler();
+    // 06-W6-3: no download, ever. Without a handler WebView2 saves any `<a download>` / blob into
+    // %USERPROFILE%\Downloads with no consent and no vault rule (and there is no OS sandbox
+    // backstop on Windows); false on Requested cancels it.
+    #[cfg(windows)]
+    let b = b.on_download(|_, _| false);
     // macOS port: the native traffic lights over the app's top-left corner (title bar overlaid on
     // the webview, no title text); the app's own min/max/close and resize strips are hidden by
     // ui/style.css html.os-mac. AppKit also gives the window its native resize edges back.
@@ -6185,6 +6304,10 @@ async fn desk_shell(win: tauri::Window, v: State<'_, Vault>, op: String, target:
     if ext_ok(&target, false) {
         net_allowed("openExternal")?; // #144 toggle 3: a plugin's URL open is the browser's network; no confirm path from a plugin
     }
+    // 06-W6-1/2/5: Windows decides on the plugin's own string first: no UNC/WebDAV name reaches a
+    // filesystem call (shell_prepare canonicalizes), no scheme but http(s)/mailto, no type that runs
+    #[cfg(windows)]
+    win_shell_gate(&root, &op, &target)?;
     // BB2 (PR #42 round 11): the place in the question queue FIRST, then the target and the
     // opener (resolved + pinned) — beyond MAX_IN_FLIGHT, EBUSY with no lookup and no fd opened
     let desk_proc::ShellPrep { slot, opener, target: t, ask } = desk_proc::shell_prepare(&root, &op, &target)?;
@@ -6215,6 +6338,7 @@ async fn desk_shell(win: tauri::Window, v: State<'_, Vault>, op: String, target:
     let r = desk_proc::shell_open(seen, &t, &opener, opener_path, || plugins::is_trusted_key(&cfg_value(), &key), |_l| {
         // ShellExecuteW: the approved target is ONE LPCWSTR, never cmd.exe (the opener the question named
         // is explorer.exe, pinned and rechecked above; the shell, not that file, performs the open)
+        win_exec_target_ok(&t.arg)?; // 06-W6-2/5: the exact string ShellExecute gets, once more
         win_shell_execute(std::ffi::OsStr::new(&t.arg), "open")
     });
     #[cfg(unix)]
@@ -9160,17 +9284,24 @@ fn i18n_init_js() -> String {
 /// admitted tauri://<any host>. The image scheme is a subresource (<img src>),
 /// never a navigation target, so it is not listed.
 ///
-/// Windows (WebView2): the app origin is http(s)://tauri.localhost, and refusing it left a blank
-/// document because the first load was blocked. Windows only: elsewhere *.localhost is loopback and
-/// would admit any local server answering that name on 80/443.
+/// Windows (WebView2): the app origin is http://tauri.localhost, and refusing it left a blank
+/// document because the first load was blocked. 06-W6-4: ONLY that scheme, the one tauri.conf.json
+/// configures (no useHttpsScheme): WebView2 intercepts just http://tauri.localhost, while
+/// https://tauri.localhost goes to loopback:443 (any local user's server) and Tauri would still
+/// count it as a local origin (full IPC). tauri://localhost is served by nothing there (an unknown
+/// scheme is an external-protocol launch), so that arm is not(windows). Elsewhere *.localhost is
+/// loopback and would admit any local server answering that name on 80/443.
+#[cfg(any(windows, test))]
+const WIN_APP_SCHEME: &str = "http";
 fn nav_allowed(u: &tauri::Url) -> bool {
     if u.port().is_some() {
         return false;
     }
     match (u.scheme(), u.host_str()) {
+        #[cfg(not(windows))]
         ("tauri", Some("localhost")) => true,
         #[cfg(windows)]
-        ("http" | "https", Some("tauri.localhost")) => true,
+        (s, Some("tauri.localhost")) if s == WIN_APP_SCHEME => true,
         _ => false,
     }
 }
@@ -9730,17 +9861,25 @@ mod tests {
 
     #[test]
     fn appguard_nav_app_origin_allowed() {
-        assert!(nav("tauri://localhost"));
-        assert!(nav("tauri://localhost/index.html"));
-        assert!(nav("tauri://localhost/#/note"));
-        // http(s)://tauri.localhost is the Windows/WebView2 origin only (gated in nav_allowed)
+        // http://tauri.localhost is the Windows/WebView2 origin only (gated in nav_allowed);
+        // 06-W6-4: https://tauri.localhost (loopback:443 there) and tauri:// are refused on Windows
         if cfg!(windows) {
             assert!(nav("http://tauri.localhost"));
             assert!(nav("http://tauri.localhost/index.html"));
-            assert!(nav("https://tauri.localhost"));
+            assert!(!nav("https://tauri.localhost"));
+            assert!(!nav("https://tauri.localhost/index.html"));
+            assert!(!nav("tauri://localhost"));
         } else {
+            assert!(nav("tauri://localhost"));
+            assert!(nav("tauri://localhost/index.html"));
+            assert!(nav("tauri://localhost/#/note"));
             assert!(!nav("http://tauri.localhost"));
             assert!(!nav("https://tauri.localhost"));
+        }
+        // the scheme admitted on Windows is the one the config serves: no useHttpsScheme anywhere
+        assert_eq!(WIN_APP_SCHEME, "http");
+        for conf in [include_str!("../tauri.conf.json"), include_str!("../tauri.windows.conf.json")] {
+            assert!(!conf.contains("useHttpsScheme"), "useHttpsScheme changes the WebView2 origin: change WIN_APP_SCHEME with it");
         }
     }
 
@@ -14244,6 +14383,78 @@ mod tests {
         assert!(win_under(r"c:\x", r"c:\"));
         assert!(!win_under(r"c:\x", ""));
     }
+
+    /// 06-W6-3: every webview the app builds refuses downloads on Windows (WebView2 would save
+    /// them into Downloads with no consent); one builder without the handler fails this
+    #[test]
+    fn every_window_builder_denies_downloads_on_windows() {
+        let src = include_str!("main.rs");
+        let code = &src[..src.find("\n#[cfg(test)]\nmod tests {").expect("tests module")];
+        let builders: Vec<usize> = code.match_indices("tauri::WebviewWindowBuilder::").map(|(i, _)| i).collect();
+        assert_eq!(builders.len(), 2, "a new window builder: give it the download handler and count it here");
+        for at in builders {
+            let rest = &code[at..];
+            let end = rest.find(".build()").expect("builder without build");
+            assert!(rest[..end].contains("#[cfg(windows)]\n    let b = b.on_download(|_, _| false);"), "a window builder at byte {at} lets WebView2 download");
+        }
+    }
+
+    /// 06-W6-2: types the "open" verb runs are refused, however the name is dressed up
+    #[test]
+    fn win_shell_refuses_types_that_run() {
+        for bad in ["x.lnk", "X.LNK", "x.lnk.", "x.lnk. . ", "x.url", "a.hta", "a.cpl", "a.msc", "a.scr", "a.bat", "a.cmd", "a.js", "a.vbs", "a.ps1",
+                    "a.settingcontent-ms", "a.appref-ms", "a.search-ms", "a.library-ms", "a.exe", "a.iso", "a.rdp", "a.theme", "a.txt:evil.exe"] {
+            assert!(!win_shell_ext_ok_in(bad, ""), "{bad} must be refused");
+        }
+        for ok in ["note.md", "a.pdf", "img.PNG", "Makefile", "a.txt", "folder"] {
+            assert!(win_shell_ext_ok_in(ok, ".COM;.EXE;.BAT"), "{ok} must open");
+        }
+        assert!(!win_shell_ext_ok_in("a.foo", ".COM;.EXE;.FOO"), "PATHEXT types are refused too");
+        assert!(win_shell_ext_ok_in("a.foo", ""));
+    }
+
+    /// 06-W6-5: a URL that could end or split the handler's "%1" argument is refused
+    #[test]
+    fn win_url_clean_refuses_argument_splitters() {
+        for ok in ["https://example.com/a?b=c&d=e", "http://x.example/", "mailto:a@b.example", "MAILTO:a@b.example?subject=x%20y"] {
+            assert!(win_url_clean(ok), "{ok} must pass");
+        }
+        for bad in ["mailto:a\" /a \"C:\\Users\\v\\secret.txt", "https://x.example/\"a", "https://x.example/ a", "mailto:a@b\t", "https://x.example/\u{7}",
+                    "https://", "search-ms:query=x", "file:////host/s", "", "ms-settings:"] {
+            assert!(!win_url_clean(bad), "{bad:?} must be refused");
+        }
+    }
+
+    /// 06-W6-1 / 06-W6-2: on Windows the shell ops refuse UNC/device names (before any filesystem
+    /// call), every scheme but http(s)/mailto, and vault files of a type that runs
+    #[cfg(windows)]
+    #[test]
+    fn win_shell_gate_refuses_unc_schemes_and_runners() {
+        let d = std::env::temp_dir().join(format!("os-w6-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("x.lnk"), b"L").unwrap();
+        fs::write(d.join("note.md"), b"# n").unwrap();
+        let root = d.canonicalize().unwrap();
+        for (op, t) in [("path", r"\\203.0.113.7\x\y"), ("reveal", r"\\203.0.113.7\x\y"), ("path", r"\\?\UNC\h\s\y"), ("path", r"\\.\pipe\x"), ("path", "//203.0.113.7/x/y"),
+                        ("path", r"\\h@80\dav\y"), ("vault", r"\\h\s\y"), ("path", "x.lnk"), ("vault", "x.lnk"), ("path", "note.md:s"),
+                        ("external", "search-ms:query=x&crumb=location:\\\\h\\s"), ("external", "ms-settings:"), ("external", "file:////203.0.113.7/x/y"),
+                        ("external", r"C:\x\y.bat"), ("external", "mailto:a\" /a \"C:\\x")] {
+            assert!(win_shell_gate(&root, op, t).is_err(), "{op} {t} must be refused");
+        }
+        for (op, t) in [("path", "note.md"), ("vault", "note.md"), ("reveal", "note.md"), ("external", "https://example.com/"), ("external", "mailto:a@b.example")] {
+            assert!(win_shell_gate(&root, op, t).is_ok(), "{op} {t} must pass the gate");
+        }
+        assert!(win_exec_target_ok(&root.join("x.lnk").to_string_lossy()).is_err());
+        assert!(win_exec_target_ok(r"\\h\s\note.md").is_err());
+        assert!(win_exec_target_ok(&root.join("note.md").to_string_lossy()).is_ok());
+        let _ = fs::remove_dir_all(&d);
+        let src = include_str!("main.rs");
+        let sh = &src[src.find(concat!("async fn ", "desk_shell(")).unwrap()..];
+        let (g, p) = (sh.find("win_shell_gate(&root, &op, &target)?").expect("gate"), sh.find("desk_proc::shell_prepare(").expect("prepare"));
+        assert!(g < p, "the Windows gate runs before shell_prepare canonicalizes anything");
+        assert!(sh.contains("win_exec_target_ok(&t.arg)?;"), "re-checked at exec");
+    }
+
 
     /// vaultarg README §1: flags skipped, first non-flag is the candidate,
     /// extra non-flags are noted, no args -> no candidate
