@@ -739,6 +739,39 @@ impl Store {
         self.capture(path, Reason::OwnSave, now_ms)
     }
 
+    /// File recovery row capture (filehist trigger model): the current bytes
+    /// of `path` are stored unless they equal its newest CONTENT record
+    /// (not a rename / delete record). The plain head dedup is not enough:
+    /// after a rename the head of the new path is the (invisible) rename
+    /// record holding the moved bytes, so a pending edit carried by the
+    /// rename, or the first real open under the new name, would be called
+    /// "unchanged" and never get a row (FR-TRIG-14/16/17).
+    pub fn capture_row(&mut self, path: &str, reason: Reason, now_ms: u64) -> Result<Outcome, HistoryError> {
+        validate_path(path)?;
+        let b = match self.read_disk(path)? {
+            Disk::Missing => return Ok(Outcome::Missing),
+            Disk::Skip(s) => return Ok(Outcome::Skipped(s)),
+            Disk::Bytes(b) => b,
+        };
+        if !matches!(self.heads.get(path), Some(Head::Live { .. })) {
+            // a create: keep the delete-then-create rename detection
+            return self.store_bytes(path, &b, reason, now_ms);
+        }
+        let sha = cas::sha_hex(&b);
+        let newest = self
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.path == path && e.sha.is_some() && !matches!(e.reason, Reason::Rename | Reason::Delete));
+        if newest.and_then(|e| e.sha.as_deref()) == Some(sha.as_str()) {
+            self.cas.put(&b)?;
+            return Ok(Outcome::Unchanged);
+        }
+        let put = self.cas.put(&b)?;
+        debug_assert_eq!(put, sha);
+        Ok(Outcome::Stored(self.append(reason, path, Some(sha), b.len() as u64, None, now_ms)?))
+    }
+
     /// Settle-time snapshot (see [`Debouncer`]).
     pub fn snapshot_idle(&mut self, path: &str, now_ms: u64) -> Result<Outcome, HistoryError> {
         self.capture(path, Reason::Idle, now_ms)
@@ -809,35 +842,54 @@ impl Store {
     /// a deleted NFD-named note, FR-TYPES-15). Same capture-first, anchored,
     /// atomic write; the new record is journaled under `to`.
     pub fn restore_to(&mut self, seq: u64, to: Option<&str>, now_ms: u64) -> Result<Entry, HistoryError> {
-        let mut e = self.entry(seq).cloned().ok_or_else(|| HistoryError::NotFound(format!("seq {seq}")))?;
+        let e = self.entry(seq).cloned().ok_or_else(|| HistoryError::NotFound(format!("seq {seq}")))?;
         let sha = e.sha.clone().ok_or_else(|| HistoryError::NotFound(format!("seq {seq} has no bytes")))?;
         let data = self.cas.get(&sha)?;
-        if let Some(t) = to {
-            e.path = t.to_string();
-        }
-        validate_path(&e.path)?;
+        // DEVIATION (FR-CONC-13 / FR-TYPES-17, stock writes the OLD path and
+        // leaves a duplicate): the version goes to the name the file has NOW
+        // (an explicit `to` = the caller's recreate name, FR-TYPES-15, wins)
+        let target = match to {
+            Some(t) => t.to_string(),
+            None => self.current_path(&e.path, seq),
+        };
+        validate_path(&target)?;
         // the current file must be captured first: a skipped file (too large,
         // symlink, symlinked parent, …) would be destroyed with no copy, so
-        // restore stops instead (CodeRabbit #238: history 566)
-        if let Outcome::Skipped(s) = self.snapshot_before_overwrite(&e.path, now_ms)? {
+        // restore stops instead (CodeRabbit #238: history 566). Deduped
+        // against the newest CONTENT row, not the head: bytes that only a
+        // rename record holds (a file renamed into the path, FR-CONC-14) are
+        // not listed anywhere and would be lost.
+        if let Outcome::Skipped(s) = self.capture_row(&target, Reason::PreWrite, now_ms)? {
             return Err(HistoryError::Inconsistent(format!(
-                "{}: current file not captured ({s:?}); restore refused so it is not lost",
-                e.path
+                "{target}: current file not captured ({s:?}); restore refused so it is not lost"
             )));
         }
         // anchored write (no symlinked parent, CodeRabbit #238: history 567)
         // through a create_new temp file (never reuses or follows an existing
         // entry, history 571), then rename over the target
-        let name = e.path.rsplit('/').next().unwrap_or_default();
+        let name = target.rsplit('/').next().unwrap_or_default();
         let tmp = format!(".{name}.osy-restore-{}-{seq}-{now_ms}.tmp", std::process::id());
-        vfs::write_atomic(&self.vault, &e.path, &data, &tmp).map_err(|err| {
+        vfs::write_atomic(&self.vault, &target, &data, &tmp).map_err(|err| {
             if err.kind() == io::ErrorKind::InvalidInput {
-                HistoryError::InvalidPath(format!("{}: {err}", e.path))
+                HistoryError::InvalidPath(format!("{target}: {err}"))
             } else {
                 HistoryError::Io(err)
             }
         })?;
-        self.append(Reason::Restore, &e.path, Some(sha), data.len() as u64, None, now_ms)
+        self.append(Reason::Restore, &target, Some(sha), data.len() as u64, None, now_ms)
+    }
+
+    /// Where the file `path` had at record `seq` lives now: every later
+    /// rename record moving it is followed (a delete does not end the chain:
+    /// the file is recreated under its last name).
+    pub fn current_path(&self, path: &str, seq: u64) -> String {
+        let mut cur = path.to_string();
+        for e in self.entries.iter().filter(|e| e.seq > seq) {
+            if e.reason == Reason::Rename && e.from.as_deref() == Some(cur.as_str()) {
+                cur = e.path.clone();
+            }
+        }
+        cur
     }
 
     /// Call right AFTER the app (or a watcher rename event carrying both

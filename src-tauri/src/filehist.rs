@@ -45,29 +45,47 @@ pub struct Hist {
     extras: BTreeMap<String, Option<(u64, u128)>>,
     /// entries().len() the extras list was last derived at.
     extras_at: usize,
+    /// the note the editor last opened (renames follow it)
+    last_open: Option<String>,
+    /// the active note was renamed to this path: an editor re-load of it is
+    /// the same session, not a new open (FR-TRIG-15); cleared by any other open
+    renamed_active: Option<String>,
 }
 
 impl Hist {
     pub fn new(store: Store, settings: Settings) -> Hist {
-        Hist { store, settings, pending: BTreeMap::new(), extras: BTreeMap::new(), extras_at: usize::MAX }
+        Hist { store, settings, pending: BTreeMap::new(), extras: BTreeMap::new(), extras_at: usize::MAX, last_open: None, renamed_active: None }
+    }
+
+    /// Newest listed row of `k` (ts), if any.
+    fn newest_ts(&self, k: &str) -> Option<u64> {
+        visible_versions(&self.store, k).first().map(|e| e.ts_ms)
     }
 
     /// Stock A7/A8: at most one snapshot per interval per file, measured
     /// from that file's newest listed snapshot.
     fn due(&self, k: &str, now: u64) -> bool {
-        match visible_versions(&self.store, k).first() {
-            None => true,
-            Some(e) => now.saturating_sub(e.ts_ms) >= self.settings.interval_ms(),
-        }
+        self.due_from(self.newest_ts(k), now)
     }
 
-    /// Stock A6: opening a note snapshots its current content (deduped: no
-    /// row when the bytes equal the newest stored version).
+    fn due_from(&self, anchor: Option<u64>, now: u64) -> bool {
+        anchor.is_none_or(|t| now.saturating_sub(t) >= self.settings.interval_ms())
+    }
+
+    /// Stock A6 + the trigger model: an open is an EVENT like a save —
+    /// content equal to the newest row -> nothing; due -> a row now; else
+    /// pending (flushed by [`Hist::tick`]). A re-load of the active note
+    /// right after it was renamed is not an open (FR-TRIG-15).
     pub fn opened(&mut self, k: &str, now: u64) -> Result<Outcome, HistoryError> {
         if !is_note(k) {
             return Ok(Outcome::Skipped(Skip::NotRegularFile));
         }
-        self.store.snapshot_idle(k, now)
+        if self.renamed_active.as_deref() == Some(k) {
+            return Ok(Outcome::Unchanged);
+        }
+        self.renamed_active = None;
+        self.last_open = Some(k.to_string());
+        self.gate(k, now, Kind::Open)
     }
 
     /// An app save of `k` (call AFTER the write): stored now when due, else
@@ -77,7 +95,7 @@ impl Hist {
         if let Some(st) = self.extras.get_mut(k) {
             *st = extra_stat(self.store.vault_root(), k);
         }
-        self.gate(k, now, Pending::OwnSave)
+        self.gate(k, now, Kind::OwnSave)
     }
 
     /// The watcher saw `k` change (stock A8). A vanished file journals an
@@ -87,39 +105,44 @@ impl Hist {
             self.pending.remove(k);
             return self.store.record_external(k, now);
         }
-        self.gate(k, now, Pending::External)
+        self.gate(k, now, Kind::External)
     }
 
-    fn gate(&mut self, k: &str, now: u64, why: Pending) -> Result<Outcome, HistoryError> {
+    fn gate(&mut self, k: &str, now: u64, why: Kind) -> Result<Outcome, HistoryError> {
         if !is_note(k) {
             return Ok(Outcome::Skipped(Skip::NotRegularFile));
         }
-        if self.due(k, now) {
+        let anchor = self.newest_ts(k);
+        if self.due_from(anchor, now) {
             self.pending.remove(k);
             return self.capture(k, now, why);
         }
+        // equal to the newest row: nothing to defer (a pending edit typed
+        // back to the stored bytes is dropped at the tick, FR-TRIG-07)
         // an external change waiting is not downgraded by a later own save
-        let e = self.pending.entry(k.to_string()).or_insert(why);
-        if why == Pending::External {
-            *e = Pending::External;
+        let e = self.pending.entry(k.to_string()).or_insert(Pending { why, anchor });
+        if why == Kind::External {
+            e.why = Kind::External;
         }
         Ok(Outcome::Unchanged)
     }
 
-    fn capture(&mut self, k: &str, now: u64, why: Pending) -> Result<Outcome, HistoryError> {
-        match why {
-            Pending::OwnSave => self.store.record_own_save(k, now),
-            Pending::External => self.store.record_external(k, now),
-        }
+    fn capture(&mut self, k: &str, now: u64, why: Kind) -> Result<Outcome, HistoryError> {
+        let r = match why {
+            Kind::OwnSave => Reason::OwnSave,
+            Kind::External => Reason::External,
+            Kind::Open => Reason::Idle,
+        };
+        self.store.capture_row(k, r, now)
     }
 
     /// Just BEFORE the app overwrites `k`. DEVIATION (data loss): an external
     /// change still waiting for its interval would be overwritten unseen, so
     /// it is snapshotted now. Otherwise nothing (stock A7 throttle holds).
     pub fn pre_write(&mut self, k: &str, now: u64) -> Result<Outcome, HistoryError> {
-        if self.pending.get(k) == Some(&Pending::External) {
+        if self.pending.get(k).map(|p| p.why) == Some(Kind::External) {
             self.pending.remove(k);
-            return self.store.snapshot_before_overwrite(k, now);
+            return self.store.capture_row(k, Reason::PreWrite, now);
         }
         Ok(Outcome::Unchanged)
     }
@@ -130,16 +153,25 @@ impl Hist {
     /// tombstone is journaled either way.
     pub fn pre_delete(&mut self, k: &str, now: u64) -> Result<Outcome, HistoryError> {
         if is_note(k) && self.pending.remove(k).is_some() {
-            self.store.snapshot_before_overwrite(k, now)?;
+            self.store.capture_row(k, Reason::PreWrite, now)?;
         }
         self.store.snapshot_before_delete(k, now)
     }
 
     /// After a move on disk. Journaled internally (O2); the new path gets no
     /// row from it (stock A11), the old path keeps its rows.
+    /// DEVIATION (FR-TRIG-14, stock drops it): a pending edit follows the
+    /// note to its new path, still anchored on the OLD path's newest row, so
+    /// it is stored one interval after that row under the name the note has
+    /// then (renamed away and back inside the interval -> the original path,
+    /// nothing under the transit name, FR-TRIG-17).
     pub fn renamed(&mut self, from: &str, to: &str, now: u64) -> Result<Outcome, HistoryError> {
         if let Some(p) = self.pending.remove(from) {
             self.pending.insert(to.to_string(), p);
+        }
+        if self.last_open.as_deref() == Some(from) {
+            self.last_open = Some(to.to_string());
+            self.renamed_active = Some(to.to_string());
         }
         self.store.record_rename(from, to, now)
     }
@@ -147,15 +179,31 @@ impl Hist {
     /// Flush deferred captures whose interval has passed (stock A8
     /// "deferred snapshot after interval"). Returns how many were stored.
     pub fn tick(&mut self, now: u64) -> usize {
-        let ready: Vec<(String, Pending)> =
-            self.pending.iter().filter(|(k, _)| self.due(k, now)).map(|(k, p)| (k.clone(), *p)).collect();
+        let ready: Vec<(String, Kind)> = self
+            .pending
+            .iter()
+            .filter(|(_, p)| self.due_from(p.anchor, now))
+            .map(|(k, p)| (k.clone(), p.why))
+            .collect();
+        self.flush(ready, now, "deferred")
+    }
+
+    /// DEVIATION (FR-TRIG-21 / FR-STORE-16, stock loses them): every pending
+    /// capture is stored NOW, interval or not — the app is quitting and the
+    /// pending set lives in memory only.
+    pub fn flush_all(&mut self, now: u64) -> usize {
+        let all: Vec<(String, Kind)> = self.pending.iter().map(|(k, p)| (k.clone(), p.why)).collect();
+        self.flush(all, now, "quit")
+    }
+
+    fn flush(&mut self, list: Vec<(String, Kind)>, now: u64, what: &str) -> usize {
         let mut n = 0;
-        for (k, why) in ready {
+        for (k, why) in list {
             self.pending.remove(&k);
             match self.capture(&k, now, why) {
                 Ok(Outcome::Stored(_)) => n += 1,
                 Ok(_) => {}
-                Err(e) => eprintln!("[history] deferred {k:?}: {e}"),
+                Err(e) => eprintln!("[history] {what} {k:?}: {e}"),
             }
         }
         n
@@ -194,6 +242,11 @@ impl Hist {
             }
         }
         n
+    }
+
+    /// Paths with a deferred capture (tests / census).
+    pub fn pending_paths(&self) -> Vec<String> {
+        self.pending.keys().cloned().collect()
     }
 
     /// Stock A15/A10: write version `seq` back (recreates a deleted file)
@@ -240,22 +293,6 @@ impl Hist {
     pub fn set_settings(&mut self, s: Settings, _now: u64) -> Result<(), HistoryError> {
         self.settings = s;
         Ok(())
-    }
-
-    /// DEVIATION (data loss, FR-TRIG-21 / FR-STORE-16): the app is quitting
-    /// — every capture still waiting for its interval is stored NOW (stock
-    /// loses it). Returns how many were stored.
-    pub fn flush_all(&mut self, now: u64) -> usize {
-        let all: Vec<(String, Pending)> = std::mem::take(&mut self.pending).into_iter().collect();
-        let mut n = 0;
-        for (k, why) in all {
-            match self.capture(&k, now, why) {
-                Ok(Outcome::Stored(_)) => n += 1,
-                Ok(_) => {}
-                Err(e) => eprintln!("[history] quit flush {k:?}: {e}"),
-            }
-        }
-        n
     }
 }
 
@@ -395,7 +432,7 @@ impl FileHist {
 // ---- File recovery settings + the stock-visible policy ---------------------
 
 /// Stock 1.13.7 defaults (RECON A2): snapshot interval 5 min, history 7 days.
-pub const DEFAULT_INTERVAL_MINUTES: u64 = 5;
+pub const DEFAULT_INTERVAL_MINUTES: f64 = 5.0;
 pub const DEFAULT_KEEP_DAYS: u64 = 7;
 /// Upper bounds a write may store (one year); a larger value in a file read
 /// from disk is clamped, never an error.
@@ -405,7 +442,8 @@ pub const MAX_KEEP_DAYS: u64 = 36_500;
 /// `.obsidian/file-recovery.json`, stock's shape `{"intervalMinutes":N,"keepDays":N}`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
-    pub interval_minutes: u64,
+    /// minutes; a fraction is honoured as stock does (0.25 = a 15 s throttle, FR-TRIG-20)
+    pub interval_minutes: f64,
     /// days, fractions honoured (FR-STORE-23: 1.5 = 36 h)
     pub keep_days: f64,
 }
@@ -421,9 +459,9 @@ impl Settings {
     /// (a hand-edited file never switches history off).
     pub fn from_json(v: &serde_json::Value) -> Settings {
         let d = Settings::default();
-        let int = |k: &str| v.get(k).and_then(|x| x.as_u64().or_else(|| x.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64)));
+        let num = |k: &str| v.get(k).and_then(serde_json::Value::as_f64).filter(|f| f.is_finite() && *f >= 0.0);
         Settings {
-            interval_minutes: int("intervalMinutes").map_or(d.interval_minutes, |n| n.min(MAX_INTERVAL_MINUTES)),
+            interval_minutes: num("intervalMinutes").map_or(d.interval_minutes, |n| n.min(MAX_INTERVAL_MINUTES as f64)),
             keep_days: Settings::days(v.get("keepDays")).unwrap_or(d.keep_days),
         }
     }
@@ -442,7 +480,8 @@ impl Settings {
     }
 
     pub fn interval_ms(&self) -> u64 {
-        self.interval_minutes.saturating_mul(60_000)
+        // from_json keeps it finite and >= 0; the cast saturates anyway
+        (self.interval_minutes * 60_000.0).round() as u64
     }
 
     /// Stock A19: snapshots older than "History length" days are deleted.
@@ -465,6 +504,29 @@ pub fn visible(e: &Entry) -> bool {
 /// key, FR-STORE-04).
 pub fn visible_versions(s: &Store, path: &str) -> Vec<Entry> {
     s.versions(&crate::history::nfc(path)).into_iter().filter(visible).collect()
+}
+
+/// What the modal lists for `path`: its own visible versions plus, DEVIATION
+/// (FR-TYPES-17), those of a name differing only in letter case that was
+/// renamed INTO `path` (Case.md -> case.md is the same note to the user;
+/// Restore of such a row targets `path`, see Store::restore). Any other
+/// rename keeps its rows under the old path (stock A11). Newest first.
+pub fn listed_versions(s: &Store, path: &str) -> Vec<Entry> {
+    let low = path.to_lowercase();
+    let mut alias: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for e in s.entries() {
+        if let Some(f) = e.from.as_deref() {
+            if e.reason == Reason::Rename && f != path && f.to_lowercase() == low && s.current_path(f, e.seq.saturating_sub(1)) == path {
+                alias.insert(f.to_string());
+            }
+        }
+    }
+    let mut v = visible_versions(s, path);
+    for a in &alias {
+        v.extend(visible_versions(s, a));
+    }
+    v.sort_by(|a, b| b.seq.cmp(&a.seq));
+    v
 }
 
 /// Every path with at least one visible version, sorted (the modal's file
@@ -527,7 +589,7 @@ pub struct Row {
 /// on every listing).
 pub fn version_rows(s: &Store, path: &str) -> Vec<Row> {
     static LEN: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
-    visible_versions(s, path)
+    listed_versions(s, path)
         .into_iter()
         .map(|e| {
             let sha = e.sha.clone().unwrap_or_default();
@@ -547,9 +609,18 @@ pub fn version_rows(s: &Store, path: &str) -> Vec<Row> {
 
 /// Why a capture was deferred (flushed by [`FileHist::tick`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Pending {
+enum Kind {
     OwnSave,
     External,
+    Open,
+}
+
+/// A deferred capture: what raised it and the newest-row ts it waits on
+/// (kept across a rename: the interval runs from the note's last row).
+#[derive(Debug, Clone, Copy)]
+struct Pending {
+    why: Kind,
+    anchor: Option<u64>,
 }
 
 
@@ -609,6 +680,11 @@ impl FileHist {
             State::Open { h, .. } => h.flush_all(now_ms()),
             _ => 0,
         }
+    }
+
+    /// [`FileHist::flush`] under the name the quit roads use (FR-TRIG-21).
+    pub fn flush_all(&self) -> usize {
+        self.flush()
     }
 
     /// Flush deferred captures of an ALREADY open store (never opens one:
@@ -736,15 +812,15 @@ mod tests {
 
     #[test]
     fn settings_defaults_are_stock_and_reads_are_lenient() {
-        assert_eq!(Settings::default(), Settings { interval_minutes: 5, keep_days: 7.0 });
+        assert_eq!(Settings::default(), Settings { interval_minutes: 5.0, keep_days: 7.0 });
         let s = Settings::from_json(&serde_json::json!({"intervalMinutes": 1, "keepDays": 30}));
-        assert_eq!(s, Settings { interval_minutes: 1, keep_days: 30.0 });
+        assert_eq!(s, Settings { interval_minutes: 1.0, keep_days: 30.0 });
         // hand-edited junk never switches history off
         let s = Settings::from_json(&serde_json::json!({"intervalMinutes": "x", "keepDays": 0}));
         assert_eq!(s, Settings::default());
         assert_eq!(Settings::from_json(&serde_json::json!({})), Settings::default());
         assert_eq!(Settings::from_json(&serde_json::json!({"keepDays": 1e12})).keep_days, MAX_KEEP_DAYS as f64);
-        assert_eq!(Settings { interval_minutes: 2, keep_days: 1.0 }.interval_ms(), 2 * MIN);
+        assert_eq!(Settings { interval_minutes: 2.0, keep_days: 1.0 }.interval_ms(), 2 * MIN);
     }
 
     #[test]
@@ -757,11 +833,11 @@ mod tests {
         let body = fs::read_to_string(v.join(".obsidian/file-recovery.json")).unwrap();
         let j: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(j, serde_json::json!({"intervalMinutes": 1, "keepDays": 7}));
-        assert_eq!(Settings::load(&v), Settings { interval_minutes: 1, keep_days: 7.0 });
+        assert_eq!(Settings::load(&v), Settings { interval_minutes: 1.0, keep_days: 7.0 });
         // a key stock may add round-trips; bad values / foreign keys are refused, file untouched
         fs::write(v.join(".obsidian/file-recovery.json"), "{\"intervalMinutes\": 3, \"keepDays\": 9, \"stockOnly\": true}").unwrap();
         crate::settings::vcfg_in(&v, &req(serde_json::json!({"keepDays": 2}))).unwrap();
-        assert_eq!(Settings::load(&v), Settings { interval_minutes: 3, keep_days: 2.0 });
+        assert_eq!(Settings::load(&v), Settings { interval_minutes: 3.0, keep_days: 2.0 });
         let before = fs::read_to_string(v.join(".obsidian/file-recovery.json")).unwrap();
         assert!(before.contains("stockOnly"));
         // (keepDays 0 = the blank History length and fractions are stock values now: FR-STORE-08 / FR-ENTRY-13, see
@@ -780,7 +856,7 @@ mod tests {
     #[test]
     fn open_takes_a_baseline_and_saves_are_one_per_interval() {
         let d = tmp("interval");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
         put(&d, "Alpha.md", "orig");
         // A6: opening snapshots the current text; a second open with no change adds nothing
         h.opened("Alpha.md", T0).unwrap();
@@ -806,7 +882,7 @@ mod tests {
     #[test]
     fn external_edits_are_throttled_and_deferred_too() {
         let d = tmp("ext");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
         put(&d, "Beta.md", "b1");
         h.external("Beta.md", T0).unwrap(); // A8: not open, still snapshotted
         put(&d, "Beta.md", "b2");
@@ -833,7 +909,7 @@ mod tests {
     #[test]
     fn delete_adds_no_row_and_restore_recreates_the_file() {
         let d = tmp("del");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
         put(&d, "Beta.md", "keep me");
         h.opened("Beta.md", T0).unwrap();
         h.pre_delete("Beta.md", T0 + MIN).unwrap();
@@ -854,7 +930,7 @@ mod tests {
     #[test]
     fn delete_keeps_a_deferred_edit_deviation() {
         let d = tmp("deldefer");
-        let mut h = hist(&d, Settings { interval_minutes: 5, keep_days: 7.0 });
+        let mut h = hist(&d, Settings { interval_minutes: 5.0, keep_days: 7.0 });
         put(&d, "N.md", "v1");
         h.opened("N.md", T0).unwrap();
         put(&d, "N.md", "v2 unsnapshotted");
@@ -883,7 +959,7 @@ mod tests {
     #[test]
     fn restore_writes_back_and_snapshots_unsaved_text_first() {
         let d = tmp("restore");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
         put(&d, "A.md", "one");
         h.opened("A.md", T0).unwrap();
         put(&d, "A.md", "two");
@@ -927,7 +1003,7 @@ mod tests {
     #[test]
     fn history_length_drops_old_snapshots() {
         let d = tmp("keep");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
         put(&d, "A.md", "old");
         h.opened("A.md", T0).unwrap();
         put(&d, "A.md", "newer");
@@ -938,7 +1014,7 @@ mod tests {
         assert_eq!(rows(&h, "A.md"), vec!["newest", "newer"], "8-day-old snapshot not dropped at keepDays 7");
         // a shorter history length deletes nothing in the session it is set in
         // (FR-STORE-26, stock prunes at load only) ...
-        h.set_settings(Settings { interval_minutes: 1, keep_days: 1.0 }, T0 + 9 * DAY_MS).unwrap();
+        h.set_settings(Settings { interval_minutes: 1.0, keep_days: 1.0 }, T0 + 9 * DAY_MS).unwrap();
         assert_eq!(rows(&h, "A.md"), vec!["newest", "newer"], "set_settings pruned in-session");
         assert_eq!(h.settings.keep_days, 1.0);
         // ... and applies at the next load prune
@@ -951,14 +1027,14 @@ mod tests {
     fn keep_days_fraction_is_honoured_and_junk_means_seven_days() {
         let k = |j: serde_json::Value| Settings::from_json(&serde_json::json!({ "keepDays": j })).keep_days;
         assert_eq!(k(serde_json::json!(1.5)), 1.5);
-        assert_eq!(Settings { interval_minutes: 0, keep_days: 1.5 }.retention().note_max_age_ms, Some(36 * HOUR_MS));
+        assert_eq!(Settings { interval_minutes: 0.0, keep_days: 1.5 }.retention().note_max_age_ms, Some(36 * HOUR_MS));
         for junk in [serde_json::json!(0), serde_json::json!(0.5), serde_json::json!(-1), serde_json::json!("abc"), serde_json::json!(null)] {
             assert_eq!(k(junk.clone()), 7.0, "keepDays {junk}");
         }
         assert_eq!(Settings::from_json(&serde_json::json!({"intervalMinutes": 0})).keep_days, 7.0);
         // FR-STORE-23 on a store: keepDays 1.5 keeps a 30 h version, drops a 40 h one
         let d = tmp("k15");
-        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 1.5 });
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 1.5 });
         let now = T0 + 10 * DAY_MS;
         for (k, age) in [("A.md", 30), ("B.md", 40)] {
             put(&d, k, "old");
@@ -1003,7 +1079,7 @@ mod tests {
     #[test]
     fn quit_flush_stores_every_deferred_capture() {
         let d = tmp("flush");
-        let mut h = hist(&d, Settings { interval_minutes: 5, keep_days: 7.0 });
+        let mut h = hist(&d, Settings { interval_minutes: 5.0, keep_days: 7.0 });
         put(&d, "Q.md", "# Q\n\nq\n");
         h.opened("Q.md", T0).unwrap();
         put(&d, "Q.md", "# Q\n\nq pending\n");
@@ -1097,7 +1173,7 @@ mod tests {
         let loc = |_: &Path| Some((data.clone(), "v1".to_string()));
         let fh = FileHist::new();
         fh.opened(&v, &loc, Path::new("sub/N.md"));
-        assert_eq!(fh.with(&v, &loc, |h| h.settings).unwrap(), Settings { interval_minutes: 1, keep_days: 3.0 });
+        assert_eq!(fh.with(&v, &loc, |h| h.settings).unwrap(), Settings { interval_minutes: 1.0, keep_days: 3.0 });
         assert_eq!(fh.with(&v, &loc, |h| visible_files(&h.store)).unwrap(), vec!["sub/N.md".to_string()]);
         assert!(data.join("history/v1/index.log").is_file());
         assert!(!v.join("history").exists());
@@ -1153,7 +1229,7 @@ mod tests {
     #[test]
     fn diff_prev_is_against_the_next_older_snapshot_and_oldest_against_empty() {
         let d = tmp("diffprev");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
         put(&d, "N.md", "a");
         h.opened("N.md", T0).unwrap();
         put(&d, "N.md", "a\nb");
@@ -1199,10 +1275,10 @@ mod tests {
         fs::write(v.join(".obsidian/file-recovery.json"), r#"{"intervalMinutes":0,"keepDays":7}"#).unwrap();
         put(&d, "N.md", "one");
         h.opened(&v, &loc, Path::new("N.md"));
-        assert_eq!(h.with(&v, &loc, |x| x.settings.interval_minutes), Some(0));
+        assert_eq!(h.with(&v, &loc, |x| x.settings.interval_minutes), Some(0.0));
         fs::write(v.join(".obsidian/file-recovery.json"), r#"{"intervalMinutes":9,"keepDays":3}"#).unwrap();
         h.reload_settings(&v);
-        assert_eq!(h.with(&v, &loc, |x| x.settings), Some(Settings { interval_minutes: 9, keep_days: 3.0 }));
+        assert_eq!(h.with(&v, &loc, |x| x.settings), Some(Settings { interval_minutes: 9.0, keep_days: 3.0 }));
         h.reset();
         // reopened lazily from disk, same settings
         assert_eq!(h.with(&v, &loc, |x| visible_files(&x.store)), Some(vec!["N.md".to_string()]));
@@ -1230,7 +1306,7 @@ mod tests {
     #[test]
     fn fr_types_01_rows_carry_units_cached_per_blob() {
         let d = tmp("units");
-        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
         fs::write(d.join("vault/Usz.md"), "ä€😀\n").unwrap();
         h.opened("Usz.md", T0).unwrap();
         let r = version_rows(&h.store, "Usz.md");
@@ -1257,7 +1333,7 @@ mod tests {
     #[test]
     fn fr_types_11_only_md_any_case_canvas_and_base_get_rows() {
         let d = tmp("types11");
-        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
         for (f, s) in [("Up.MD", "# up\n"), ("Data.base", "views:\n"), ("Board.canvas", "{}"), ("notes.txt", "t"), ("pic.png", "p"), ("x.json", "{}"), ("noext", "n")] {
             put(&d, f, s);
             h.opened(f, T0).unwrap();
@@ -1270,7 +1346,7 @@ mod tests {
     #[test]
     fn fr_types_11_extras_tick_catches_external_edits_the_watcher_does_not_report() {
         let d = tmp("extras");
-        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
         put(&d, "Up.MD", "# upper ext\n");
         put(&d, "notes.txt", "plain\n");
         put(&d, "N.md", "# n\n");
@@ -1314,7 +1390,7 @@ mod tests {
     fn fr_types_s2_extras_tick_catches_external_edits_of_a_note_above_the_index_cap() {
         use std::io::Write as _;
         let d = tmp("oversized");
-        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
         put(&d, "Big.md", "");
         put(&d, "N.md", "# n\n");
         let big = d.join("vault/Big.md");
@@ -1337,7 +1413,7 @@ mod tests {
     #[test]
     fn fr_types_15_a_deleted_nfd_note_is_recreated_under_the_nfc_name() {
         let d = tmp("nfc");
-        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
         let (nfd, nfc) = ("Cafe\u{301}.md", "Caf\u{e9}.md");
         put(&d, nfd, "# nfd\n");
         h.opened(nfd, T0).unwrap();
@@ -1408,5 +1484,245 @@ mod tests {
         let cv = include_str!("../../ui/plugins/canvas.js");
         let o = cv.find("await FR.opened(p)").expect("canvas baseline");
         assert!(o < cv.find("await this.loadPath(p, true)").expect("loadPath"));
+    }
+
+    // ---- goal impl-backend (098 trigger gates) ------------------------
+
+    fn mv(d: &Path, h: &mut Hist, from: &str, to: &str, t: u64) {
+        fs::rename(d.join("vault").join(from), d.join("vault").join(to)).unwrap();
+        h.renamed(from, to, t).unwrap();
+    }
+
+    #[test]
+    fn fractional_interval_is_stored_and_honoured_fr_trig_20() {
+        let s = Settings::from_json(&serde_json::json!({"intervalMinutes": 0.25, "keepDays": 7}));
+        assert_eq!(s.interval_minutes, 0.25);
+        assert_eq!(s.interval_ms(), 15_000);
+        let d = tmp("frac");
+        let v = d.join("vault");
+        let req = crate::settings::VaultCfg { file: "file-recovery".into(), patch: Some(serde_json::json!({"intervalMinutes": 0.25})) };
+        crate::settings::vcfg_in(&v, &req).unwrap();
+        let j: serde_json::Value = serde_json::from_str(&fs::read_to_string(v.join(".obsidian/file-recovery.json")).unwrap()).unwrap();
+        assert_eq!(j["intervalMinutes"], serde_json::json!(0.25));
+        assert_eq!(Settings::load(&v).interval_ms(), 15_000);
+        let mut h = hist(&d, Settings::load(&v));
+        put(&d, "F9.md", "f");
+        put(&d, "F17.md", "g");
+        h.opened("F9.md", T0).unwrap();
+        h.opened("F17.md", T0).unwrap();
+        put(&d, "F9.md", "f f9");
+        h.own_save("F9.md", T0 + 12_000).unwrap();
+        assert_eq!(rows(&h, "F9.md"), vec!["f"], "inside 15 s: deferred");
+        put(&d, "F17.md", "g f17");
+        h.own_save("F17.md", T0 + 16_000).unwrap();
+        assert_eq!(rows(&h, "F17.md"), vec!["g f17", "g"], "past 15 s: a row at once");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pending_edit_survives_rename_away_fr_trig_14() {
+        let d = tmp("renaway");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
+        put(&d, "RenAway.md", "base");
+        h.opened("RenAway.md", T0).unwrap();
+        put(&d, "RenAway.md", "base r-pending");
+        h.own_save("RenAway.md", T0 + 5_000).unwrap();
+        mv(&d, &mut h, "RenAway.md", "RenAway2.md", T0 + 7_000);
+        // the editor re-loads the renamed active note: not an open
+        h.opened("RenAway2.md", T0 + 7_100).unwrap();
+        assert_eq!(h.tick(T0 + 8_000), 0, "anchored on RenAway's row: not due yet");
+        assert_eq!(h.tick(T0 + MIN), 1);
+        assert_eq!(rows(&h, "RenAway2.md"), vec!["base r-pending"]);
+        assert_eq!(rows(&h, "RenAway.md"), vec!["base"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pending_edit_renamed_away_and_back_lands_on_the_original_path_fr_trig_17() {
+        let d = tmp("renback");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
+        put(&d, "RenBack.md", "base");
+        h.opened("RenBack.md", T0).unwrap();
+        put(&d, "RenBack.md", "base n-pending");
+        h.own_save("RenBack.md", T0 + 5_000).unwrap();
+        mv(&d, &mut h, "RenBack.md", "RenBackx.md", T0 + 6_000);
+        assert_eq!(h.tick(T0 + 7_000), 0, "no row under the transit name");
+        mv(&d, &mut h, "RenBackx.md", "RenBack.md", T0 + 8_000);
+        h.opened("RenBack.md", T0 + 8_100).unwrap();
+        assert_eq!(h.tick(T0 + MIN), 1);
+        assert_eq!(rows(&h, "RenBack.md"), vec!["base n-pending", "base"]);
+        assert!(rows(&h, "RenBackx.md").is_empty());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn renamed_note_gets_a_baseline_on_its_next_real_open_fr_trig_15_16() {
+        let d = tmp("renopen");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
+        put(&d, "RenActive.md", "same bytes");
+        put(&d, "Other.md", "other");
+        h.opened("RenActive.md", T0).unwrap();
+        mv(&d, &mut h, "RenActive.md", "RenActive2.md", T0 + 1_000);
+        // FR-TRIG-15: the rename and the editor's re-load of the active note write no row
+        h.opened("RenActive2.md", T0 + 1_100).unwrap();
+        assert_eq!(h.tick(T0 + 5 * MIN), 0);
+        assert!(rows(&h, "RenActive2.md").is_empty());
+        // FR-TRIG-16: after another note, opening it is a real open (no cross-path dedup)
+        h.opened("Other.md", T0 + 6 * MIN).unwrap();
+        h.opened("RenActive2.md", T0 + 6 * MIN + 1).unwrap();
+        assert_eq!(rows(&h, "RenActive2.md"), vec!["same bytes"]);
+        assert_eq!(rows(&h, "RenActive.md"), vec!["same bytes"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_retained_tab_brought_back_counts_as_an_open_fr_trig_16() {
+        // the quick switcher focuses a tab that already shows the note (no re-read): the UI must still report the
+        // open, else the renamed note (its tab renamed in place) never gets its baseline under the new path
+        let fr = include_str!("../../ui/filerec.js");
+        assert!(fr.contains("function opened(name) { lastNote = name;"), "opened() must track the shown note even while off");
+        assert!(fr.contains("function activated(name) { if (name && name !== lastNote) opened(name); }"));
+        assert!(fr.contains("opened, activated,"), "FR exports activated");
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (n && FR && FR.activated) FR.activated(n);"), "loadActive reports a retained tab");
+        // backend: repeated re-loads of the renamed active note (no other open in between) stay rowless (FR-TRIG-15)
+        let d = tmp("renreload");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
+        put(&d, "RA.md", "ra");
+        put(&d, "Alpha.md", "alpha");
+        h.opened("RA.md", T0).unwrap();
+        mv(&d, &mut h, "RA.md", "RA2.md", T0 + 1_000);
+        for i in 0..3 {
+            h.opened("RA2.md", T0 + 1_100 + i).unwrap();
+        }
+        assert_eq!(h.tick(T0 + 5 * MIN), 0);
+        assert!(rows(&h, "RA2.md").is_empty());
+        // the focus moves to Alpha's retained tab and back: a real open -> baseline under RA2.md, RA.md keeps its row
+        h.opened("Alpha.md", T0 + 6 * MIN).unwrap();
+        h.opened("RA2.md", T0 + 6 * MIN + 500).unwrap();
+        assert_eq!(rows(&h, "RA2.md"), vec!["ra"]);
+        assert_eq!(rows(&h, "RA.md"), vec!["ra"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn open_is_throttled_like_a_save_and_dedups_against_the_newest_row() {
+        let d = tmp("openthr");
+        let mut h = hist(&d, Settings { interval_minutes: 2.0, keep_days: 7.0 });
+        put(&d, "R.md", "r1");
+        h.opened("R.md", T0).unwrap();
+        // changed while closed, reopened inside the interval: deferred, not a row now (FR-TRIG-23 bound)
+        put(&d, "R.md", "r2");
+        h.opened("R.md", T0 + MIN).unwrap();
+        assert_eq!(rows(&h, "R.md"), vec!["r1"]);
+        assert_eq!(h.pending_paths(), vec!["R.md".to_string()]);
+        assert_eq!(h.tick(T0 + 2 * MIN), 1);
+        assert_eq!(rows(&h, "R.md"), vec!["r2", "r1"]);
+        // past the interval: a changed note gets its row at the open
+        put(&d, "R.md", "r3");
+        h.opened("R.md", T0 + 5 * MIN).unwrap();
+        assert_eq!(rows(&h, "R.md"), vec!["r3", "r2", "r1"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn quit_stores_every_pending_capture_fr_trig_21() {
+        let d = tmp("quit");
+        let v = d.join("vault");
+        let data = d.join("data");
+        let loc = move |_: &Path| Some((data.clone(), "q1".to_string()));
+        fs::create_dir_all(v.join(".obsidian")).unwrap();
+        fs::write(v.join(".obsidian/file-recovery.json"), r#"{"intervalMinutes":5,"keepDays":7}"#).unwrap();
+        let fh = FileHist::new();
+        assert_eq!(fh.flush_all(), 0, "no store open: nothing, never opens one");
+        put(&d, "QuitPend.md", "q");
+        put(&d, "Other.md", "o");
+        fh.opened(&v, &loc, Path::new("QuitPend.md"));
+        put(&d, "QuitPend.md", "q q-pending");
+        fh.own_save(&v, &loc, Path::new("QuitPend.md"));
+        fh.opened(&v, &loc, Path::new("Other.md"));
+        assert_eq!(fh.with(&v, &loc, |h| rows(h, "QuitPend.md")).unwrap(), vec!["q"]);
+        assert_eq!(fh.flush_all(), 1);
+        // relaunch: a fresh process reads the journal
+        fh.reset();
+        assert_eq!(fh.with(&v, &loc, |h| rows(h, "QuitPend.md")).unwrap(), vec!["q q-pending", "q"]);
+        assert_eq!(fh.flush_all(), 0);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pending_typed_back_to_the_stored_bytes_writes_nothing_fr_trig_07() {
+        let d = tmp("back");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
+        put(&d, "E7.md", "v1");
+        h.external("E7.md", T0).unwrap();
+        put(&d, "E7.md", "v2 changed");
+        h.external("E7.md", T0 + 1_000).unwrap();
+        put(&d, "E7.md", "v1");
+        h.external("E7.md", T0 + 2_000).unwrap();
+        assert_eq!(h.tick(T0 + MIN), 0);
+        assert_eq!(rows(&h, "E7.md"), vec!["v1"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn restore_follows_a_rename_made_after_the_version_fr_conc_13() {
+        let d = tmp("restren");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
+        put(&d, "Sren.md", "# S");
+        h.opened("Sren.md", T0).unwrap();
+        put(&d, "Sren.md", "# S s1");
+        h.own_save("Sren.md", T0 + 2_000).unwrap();
+        mv(&d, &mut h, "Sren.md", "Sren2.md", T0 + 4_000);
+        let base = visible_versions(&h.store, "Sren.md")[0].seq;
+        let e = h.restore(base, T0 + 6_000).unwrap();
+        assert_eq!(e.path, "Sren2.md");
+        assert!(!d.join("vault/Sren.md").exists(), "no duplicate at the old path");
+        assert_eq!(fs::read_to_string(d.join("vault/Sren2.md")).unwrap(), "# S");
+        // the pre-restore text (pending, carried by the rename) has a row
+        assert_eq!(rows(&h, "Sren2.md"), vec!["# S", "# S s1"]);
+        assert_eq!(h.tick(T0 + 5 * MIN), 0, "the pending capture was consumed by the restore");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn restore_over_a_file_renamed_into_the_path_keeps_its_text_fr_conc_14() {
+        let d = tmp("restover");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
+        put(&d, "Aover.md", "# A aaa");
+        put(&d, "Bqmove.md", "# B other bbbbbbbb");
+        h.opened("Aover.md", T0).unwrap();
+        fs::remove_file(d.join("vault/Aover.md")).unwrap();
+        h.external("Aover.md", T0 + 1_000).unwrap();
+        mv(&d, &mut h, "Bqmove.md", "Aover.md", T0 + 2_000);
+        let base = visible_versions(&h.store, "Aover.md")[0].seq;
+        let e = h.restore(base, T0 + 3_000).unwrap();
+        assert_eq!(e.path, "Aover.md");
+        assert_eq!(fs::read_to_string(d.join("vault/Aover.md")).unwrap(), "# A aaa");
+        assert_eq!(rows(&h, "Aover.md"), vec!["# A aaa", "# B other bbbbbbbb", "# A aaa"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn case_only_rename_lists_the_old_rows_and_restores_into_the_current_name_fr_types_17() {
+        let d = tmp("caseren");
+        let mut h = hist(&d, Settings { interval_minutes: 1.0, keep_days: 7.0 });
+        put(&d, "Case.md", "# Case v1");
+        put(&d, "Other.md", "# other");
+        h.opened("Case.md", T0).unwrap();
+        mv(&d, &mut h, "Case.md", "case.md", T0 + 1_000);
+        mv(&d, &mut h, "Other.md", "Other2.md", T0 + 1_100);
+        put(&d, "case.md", "# case v2");
+        h.external("case.md", T0 + 5_000).unwrap();
+        let l = listed_versions(&h.store, "case.md");
+        assert_eq!(l.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), vec!["case.md", "Case.md"]);
+        // a rename that is not case-only keeps its rows under the old name (stock A11)
+        assert!(listed_versions(&h.store, "Other2.md").is_empty());
+        let e = h.restore(l[1].seq, T0 + 6_000).unwrap();
+        assert_eq!(e.path, "case.md");
+        assert_eq!(fs::read_to_string(d.join("vault/case.md")).unwrap(), "# Case v1");
+        let names: Vec<String> = fs::read_dir(d.join("vault")).unwrap().map(|x| x.unwrap().file_name().into_string().unwrap()).collect();
+        assert!(!names.iter().any(|n| n == "Case.md"), "no stale Case.md: {names:?}");
+        let _ = fs::remove_dir_all(&d);
     }
 }
