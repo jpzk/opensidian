@@ -13812,10 +13812,10 @@ async function enterVault() {
   // R28.7 / R28.13: the restore, or — if there is no file, it is corrupt, or
   // nothing in it survived the degrade rule — the ordinary first-launch path.
   // Both land on a usable window; that is the whole point of R28.13.
-  if (!await wsApply(wdoc, names, true)) {
-    if (names.length) await openInTab(names[0], "boot");
-    else renderTabs(g);
-  }
+  // FR-TRIG-01 (goal fh098, MATCH stock 1.13.7): a fresh vault (no/corrupt/empty saved layout) boots
+  // into ONE empty "New tab" leaf with no note open — no auto-open of names[0], so no note is active
+  // and File recovery has nothing to snapshot at start.
+  if (!await wsApply(wdoc, names, true)) renderTabs(g);
   // #242: the layout is in — from here a group without tabs is stock's empty "New tab" leaf (an empty
   // vault, or a restored empty leaf), painted with its empty state
   leafBoot = true;
