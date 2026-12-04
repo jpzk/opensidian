@@ -973,23 +973,28 @@ async fn pdf_info(v: State<'_, Vault>, path: String, otel: Option<perf::Ctx>) ->
 /// the 2D drawing of the 3D PDF `target` (an encoded vault path, as pdf_info
 /// gets it): a sibling regular file paired by name (pdf::twin_of), returned as
 /// a vault-relative path ONLY if pdf_path_in accepts it, i.e. under the very
-/// rules the frame will fetch it by. Names only; nothing is opened here.
+/// rules the frame will fetch it by. Names only; no file is opened here.
 fn pdf_twin_in(root: &Path, target: &str) -> Option<String> {
     let rel = safe_rel(&pct_decode(target)?)?;
     let name = rel.file_name()?.to_str()?;
     let dir = rel.parent().unwrap_or(Path::new(""));
-    let names: Vec<String> = fs::read_dir(root.join(dir))
-        .ok()?
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
+    // read250: the model's folder is listed through vaultfs (no-follow walk from
+    // the vault root fd, entries typed by fstatat: a symlink is not a file),
+    // descending only along `dir`, never by a path-based read_dir
+    let mut names: Vec<String> = Vec::new();
+    vaultfs::walk_tree(root, dir.components().count() + 1, |e, _| {
+        let Some(ft) = e.ft else { return false };
+        if e.rel.parent() == Some(dir) {
+            if let (true, Some(n)) = (ft.is_file(), e.name.to_str()) {
+                names.push(n.to_owned());
+            }
+            return false;
+        }
+        ft.is_dir() && dir.starts_with(&e.rel)
+    });
     let twin = pdf::twin_of(name, names.iter().map(String::as_str))?;
-    let out = dir.join(twin).to_string_lossy().into_owned();
-    // a vault path the UI fetches is '/'-separated; Path::join puts '\' on
-    // Windows, where '\' cannot be part of a file name, so it is a separator only
-    #[cfg(windows)]
-    let out = out.replace('\\', "/");
+    // '/'-separated as the UI fetches it, on Windows too (no-op on unix)
+    let out = vaultfs::rel_slash(&dir.join(twin));
     pdf_path_in(root, &pct_encode(&out)).map(|_| out)
 }
 
