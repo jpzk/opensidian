@@ -131,3 +131,38 @@ OPEN 0. Minor/trivial findings are not triaged here.
 - docs/sync/spec.md:428 Document recovery after destruction succeeds. — FIXED (add0a82: spec §4.9 "Resumability" documents the receipt-in-staging phase record, the rerun that does not touch the destroyed vault, the open that finishes a half-done rename, and the crash-before-receipt residual)
 - src-tauri/.cargo/audit.toml:37 Pin the server CA or re-vendor `rustls-webpki` before accepting this ignore. — WONTFIX until 2026-12-01 (the fix rustls-webpki 0.103.16 was released 2026-10-20, < 6 weeks old, so the project rule forbids it until 2026-12-01 = the ignore's EXPIRES date; reachable only with Roots::System and a server chain through the distrusted emSign intermediates; vault data is end-to-end encrypted and authenticated with keys the server never sees; deps.md says pin the server CA (Roots::Pem / --ca-file); deps.md + VEX record it as exploitable with that expiry)
 - supply-chain/vex.cdx.json:958 Fix the reachable certificate-verification vulnerability before deferring it. — WONTFIX until 2026-12-01 (same as the audit.toml ignore above: 0.103.16 < 6 weeks old; re-vendor with the noring patch at expiry)
+
+## File history back to develop (operator rule, 2026-12-04)
+
+"File history should not be changed. Sync should adapt to the file history
+feature in develop, not vice versa." After the develop merge (3697ef3) the
+branch still carried its own copy of the store; reverted:
+
+- `crates/file-history` removed (workspace member, default member, the
+  src-tauri / sync-core / syncd deps, its Cargo.lock entry);
+  `src-tauri/src/history/*` byte-identical to develop again, main.rs
+  `mod history;` as on develop. Gone with it: `Reason::OffDisk` /
+  `"off-disk"`, `Store::record_offdisk`, the retention exception for
+  off-disk records, the cfg(test) helpers made pub, their tests.
+- Sync adapted:
+  - merge losers (threat model D4) are kept by sync itself:
+    `<state>/losers/` (content-addressed blob + `index.jsonl`, idempotent,
+    blob before index line, a failed keep aborts the pass before the merged
+    head is installed — same guarantee as before); new CLI `losers` /
+    `loser SHA`; kept whether or not file history is on for the vault;
+  - `HistSink` is now a trait of the store operations develop already has
+    (`record_external`, `snapshot_before_overwrite`, `snapshot_before_delete`,
+    `record_own_save`, version bytes by sha) instead of handing out a
+    `&mut Store`; the app implements it on its own `crate::history::Store`
+    (syncui.rs AppHist), the CLI on syncd's;
+  - syncd (separate crate) compiles develop's `src-tauri/src/history/mod.rs`
+    unchanged via `#[path]` (no copy) for its own state dir;
+  - sync-core: the off-disk store test removed (the equivalent is
+    crates/syncd/src/losers.rs tests + e2e), dev-dependency dropped;
+  - invoke handler: the `syncui::sync_*` commands on their own line, so
+    develop's handler line (with the `filehist_*` commands) is untouched.
+- Pre-release note: a journal that a feat/sync test build wrote `off-disk`
+  records into is reported `Corrupt` ("bad reason") by develop's store; no
+  release ever wrote them. Affected test installs move
+  `<app data>/history/<vault id>/` aside. No migration code (it would be a
+  change to file history).

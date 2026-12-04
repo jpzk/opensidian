@@ -112,7 +112,7 @@ pub struct Moved {
     pub new_vault_id: String,
     /// files in the new vault's head after seeding
     pub files: usize,
-    /// file-history journal lines carried over to the new vault
+    /// file history journal lines carried over to the new vault
     pub history_entries: usize,
     /// the old vault's destroy receipt (K_destroy proof accepted, verified)
     pub destroyed: Receipt,

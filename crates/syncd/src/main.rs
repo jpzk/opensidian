@@ -32,6 +32,9 @@ COMMANDS
   history PATH                versions of one vault-relative file (file history)
   show SEQ                    print the bytes of one history record
   restore SEQ                 write history record SEQ back to its path
+  losers                      merge losers this device kept (the losing side of a merge;
+                              in --state DIR/losers/, not in file history)
+  loser SHA                   print the bytes of one kept merge loser
   pair [--with-words]         invite a device: print a pairing code, wait for it
                               (--with-words: words from stdin are handed over too)
   destroy                     delete the vault on the server (words from stdin = K_destroy proof)
@@ -223,6 +226,18 @@ fn run(argv: Vec<String>) -> Result<(), ApiError> {
             let seq = a.pos("SEQ")?.parse::<u64>().map_err(|e| ApiError::new("bad-request", e.to_string()))?;
             a.done()?;
             out(&api(&state, &sock, force_local)?.restore(seq)?)
+        }
+        "losers" => {
+            // read-only from the state dir (no daemon, no engine lock needed:
+            // blobs are renamed into place, index lines appended whole)
+            a.done()?;
+            out(&syncd::losers::list(&state).map_err(|e| ApiError::new("io", e.to_string()))?)
+        }
+        "loser" => {
+            let sha = a.pos("SHA")?;
+            a.done()?;
+            let b = syncd::losers::read(&state, &sha).map_err(|e| ApiError::new("io", e.to_string()))?;
+            std::io::stdout().write_all(&b).map_err(|e| ApiError::new("io", e.to_string()))
         }
         "destroy" => {
             a.done()?;

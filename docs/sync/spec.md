@@ -340,9 +340,11 @@ Input: two tips L (local) and R (remote) and their exact base B.
   - everything else (other files, class mismatch): W.
 - **Losers**: every version that does not survive verbatim (LWW loser,
   both sides of a text merge, conflict-copy source, overridden settings)
-  is returned with its tree entry; the engine writes remote losers into
-  file history as `sync-loser` records (head untouched, idempotent) and
-  snapshots local bytes before overwriting them (threat model D4/D5).
+  is returned with its tree entry; the engine keeps remote losers in
+  sync's own losers dir (`<state>/losers/`, content-addressed blob +
+  `index.jsonl` line, idempotent per (path, bytes); syncd `losers` /
+  `loser SHA`; crates/syncd/src/losers.rs) and snapshots local bytes into
+  file history before overwriting them (threat model D4/D5).
 - **Commit**: merged tree hash = L's → nothing (up to date); = R's →
   fast-forward to R, no commit; else one merge commit, parents {L, R},
   changes relative to `parents[0]`, existing chunk objects re-referenced
@@ -377,7 +379,7 @@ One `sync(replicas)` pass:
    concurrently: same tree, different ids) makes NO commit; the tip is
    *absorbed* and becomes an extra parent (≤ 16 total) of the next local
    commit, so tips cannot pile up and there is no ping-pong. Losers go to
-   the `on_loser` hook (→ `history::Store::record_sync_loser`).
+   the `on_loser` hook (→ syncd `losers::keep`, the sync state dir).
 3. **push**, per replica that listed fine: every local object it lacks,
    chunks first, then batches by generation (parents first), so a reader
    never sees a dangling reference. 410 (deleted id) is skipped.
@@ -614,14 +616,21 @@ the backend. Errors are the same `ErrorCode`s on every backend.
 
 > **098 (rebased onto PR #384):** local file history is NOT part of Sync any
 > more. It is the File recovery core plugin (stock parity, independent of
-> Sync): one store, `crates/file-history` (the app's `filehist_*` commands,
-> the File recovery modal). Sync only CONSUMES it — merge losers become
-> off-disk versions (`Store::record_offdisk`, reason `off-disk`, head
-> untouched), "move to a new vault" copies the store (`copy_store`), syncd's
-> daemon API reads/restores through it. There is no sync-core history
-> module, no `history_*` command and no File history pane in the sync
-> window. §6.1–6.6 below are the M1 design record; where they disagree with
-> crates/file-history and docs of PR #384, those win.
+> Sync): one store, the app module `src-tauri/src/history/` exactly as on
+> develop (the app's `filehist_*` commands, the File recovery modal). Sync
+> adapts to it and never changes it (operator rule on #238): it only uses
+> operations the store already has — `record_external` /
+> `snapshot_before_overwrite` / `snapshot_before_delete` before sync replaces
+> on-disk bytes, `record_own_save` after sync wrote, `versions` +
+> `read_version` for a rebase base, `copy_store` for "move to a new vault",
+> and the daemon API reads/restores through it. syncd (a separate crate)
+> compiles that same source file unchanged (`#[path]` in crates/syncd/src/lib.rs),
+> it has no copy of its own. Merge losers are NOT file history (they never
+> were on disk): sync keeps them itself in `<state>/losers/`
+> (crates/syncd/src/losers.rs). There is no sync-core history module, no
+> `history_*` command and no File history pane in the sync window.
+> §6.1–6.6 below are the M1 design record; where they disagree with
+> src-tauri/src/history/ and docs of PR #384, those win.
 
 Not on the wire; documented here because M1 implements it:
 

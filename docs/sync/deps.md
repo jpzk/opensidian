@@ -293,6 +293,19 @@ Later (CodeRabbit #238 api.rs:150): `syncd` also lists `base64 =0.22.1`
 on the daemon socket as one base64 string; the lock only gains the
 `"base64 0.22.1"` line in the `syncd` entry, no new package.
 
+#238 follow-up (file history back to develop): the workspace crate
+`crates/file-history` is gone — file history is develop's app module
+`src-tauri/src/history/` again, unchanged. syncd compiles that same source
+file (`#[path]`, no copy) and therefore lists its deps: `sha2 =0.10.9` and
+`icu_normalizer =2.3.0` (`default-features = false`, `compiled_data`), both
+already locked and pinned exactly like src-tauri does; sha2 also names the
+merge-loser blobs (crates/syncd/src/losers.rs). Lock delta: the
+`file-history` package entry removed; the `opensidian` entry has
+`icu_normalizer` again (as on develop) instead of `file-history`; `syncd`
+lists `icu_normalizer` + `sha2` instead of `file-history`; `sync-core` drops
+`file-history` (it was a dev-dependency of one test). No registry package is
+added, removed or moved.
+
 ### M6b — embedded engine + command gate (app, src-tauri): no new crate
 
 No crate added to the lock. The app (`opensidian`) gains two dependency
@@ -322,7 +335,7 @@ locked version so nothing in the lock moves.
 
 Per crate (direct deps): `sync-proto` → serde (dev: serde_json, JSON tests of the `/v1` bodies); `sync-crypto` → sha2, openssl, openssl-sys, foreign-types, zeroize (M2a) (dev: serde_json, Wycheproof JSON);
 `sync-core` → sync-proto, sync-crypto, sha2, serde, serde_json, zstd, zstd-safe, zstd-sys, rustls, rustls-openssl, rustls-webpki, rustls-pki-types, base64 (M3c; dev: sync-server, tokio); `syncd` →
-sync-core, serde, serde_json, zeroize, tokio (M6a: `rt` + `net` for the safe SO_PEERCRED `peer_cred`; dev: sync-server); `sync-server` → sync-proto, sync-crypto, zeroize, serde, serde_json, base64, bytes, http, http-body-util, hyper, hyper-util, tokio, rusqlite, libsqlite3-sys (M3a), rustls, rustls-openssl, tokio-rustls, rustls-webpki, rustls-pki-types, subtle (M3a-TLS). The Cargo.lock delta of
+sync-core, serde, serde_json, zeroize, tokio (M6a: `rt` + `net` for the safe SO_PEERCRED `peer_cred`; dev: sync-server), base64, sha2 + icu_normalizer (#238: deps of the app's file history source it compiles, and loser blob names); `sync-server` → sync-proto, sync-crypto, zeroize, serde, serde_json, base64, bytes, http, http-body-util, hyper, hyper-util, tokio, rusqlite, libsqlite3-sys (M3a), rustls, rustls-openssl, tokio-rustls, rustls-webpki, rustls-pki-types, subtle (M3a-TLS). The Cargo.lock delta of
 the skeleton is exactly the five path packages (`[[package]]` entries without
 `source`/`checksum`); no registry package is added, removed or moved.
 

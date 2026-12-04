@@ -188,8 +188,8 @@ pub fn write_atomic(root: &Path, rel: &str, bytes: &[u8], tmp_name: &str) -> io:
 /// names as one file (macOS APFS: an NFD file answers to its NFC name), or is
 /// it byte-exact (Linux ext4/btrfs/tmpfs: two different files)? Creates and
 /// removes one probe file in `dir`.
-#[doc(hidden)] // test probe; pub (not cfg(test)) since the crate split: src-tauri filehist.rs tests call it
-pub fn normalization_insensitive(dir: &Path) -> bool {
+#[cfg(test)]
+pub(crate) fn normalization_insensitive(dir: &Path) -> bool {
     let tag = std::process::id();
     let nfd = dir.join(format!(".osd-nfprobe-{tag}-e\u{301}"));
     fs::write(&nfd, b"").unwrap();
@@ -199,8 +199,8 @@ pub fn normalization_insensitive(dir: &Path) -> bool {
 }
 
 /// Test helper: the entry names of `dir` exactly as stored (raw bytes), sorted.
-#[doc(hidden)] // test helper; pub for src-tauri filehist.rs tests (crate split)
-pub fn stored_names(dir: &Path) -> Vec<std::ffi::OsString> {
+#[cfg(test)]
+pub(crate) fn stored_names(dir: &Path) -> Vec<std::ffi::OsString> {
     let mut v: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect();
     v.sort();
     v

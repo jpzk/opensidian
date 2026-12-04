@@ -8,7 +8,16 @@
 #![forbid(unsafe_code)]
 
 pub mod api;
+/// The CLI/daemon's file history: develop's File recovery store, compiled
+/// from the app's own source (src-tauri/src/history/) UNCHANGED — one
+/// implementation, no sync-specific change in it (operator rule on #238:
+/// sync adapts to file history, not vice versa). The app records a sync pass
+/// in its own store through [`local::HistSink`] (src-tauri/src/syncui.rs).
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/history/mod.rs"]
+pub mod history;
 #[cfg(unix)]
 pub mod ipc;
 pub mod local;
+pub mod losers;
 pub mod workdir;

@@ -48,8 +48,8 @@ mod fsx;
 pub mod idle;
 mod journal;
 mod vfs;
-#[doc(hidden)]
-pub use vfs::{normalization_insensitive, stored_names};
+#[cfg(test)]
+pub(crate) use vfs::{normalization_insensitive, stored_names};
 #[cfg(test)]
 mod tests;
 
@@ -84,10 +84,6 @@ pub enum Reason {
     Idle,
     /// Bytes written back by a restore.
     Restore,
-    /// Bytes that were never this file's on-disk content, handed in by a
-    /// consumer that must keep them restorable ([`Store::record_offdisk`],
-    /// e.g. the losing side of a merge). Never changes the head.
-    OffDisk,
 }
 
 impl Reason {
@@ -100,7 +96,6 @@ impl Reason {
             Reason::Rename => "rename",
             Reason::Idle => "idle",
             Reason::Restore => "restore",
-            Reason::OffDisk => "off-disk",
         }
     }
 
@@ -113,7 +108,6 @@ impl Reason {
             "rename" => Reason::Rename,
             "idle" => Reason::Idle,
             "restore" => Reason::Restore,
-            "off-disk" => Reason::OffDisk,
             _ => return None,
         })
     }
@@ -932,32 +926,6 @@ impl Store {
         }
     }
 
-    /// Keep `bytes` — which are NOT on disk — as a restorable version of
-    /// `path`, without moving its head (reason `off-disk`). For a consumer
-    /// that replaces a file's content with something other than these bytes
-    /// and must not lose them, e.g. the losing side of a merge (Opensidian
-    /// Sync, threat model D4). Idempotent per (path, bytes); the head is
-    /// untouched, so it is never a deleted file's "last" and never the newest
-    /// record retention keeps for a live file.
-    pub fn record_offdisk(&mut self, path: &str, bytes: &[u8], now_ms: u64) -> Result<Outcome, HistoryError> {
-        validate_path(path)?;
-        // No max_file_bytes skip here: the caller asked for these bytes to be
-        // KEPT — reporting them as skipped while the caller moves on would
-        // lose them for good. Their size is bounded by the caller (a merge
-        // fetched them as a vault file).
-        let sha = cas::sha_hex(bytes);
-        let known = self.entries.iter().any(|e| e.path == path && e.sha.as_deref() == Some(sha.as_str()));
-        if known {
-            // verified dedup: repairs a truncated/missing blob from these bytes
-            // without a second journal record
-            self.cas.put(bytes)?;
-            return Ok(Outcome::Unchanged);
-        }
-        let put = self.cas.put(bytes)?;
-        debug_assert_eq!(put, sha);
-        Ok(Outcome::Stored(self.append(Reason::OffDisk, path, Some(sha), bytes.len() as u64, None, now_ms)?))
-    }
-
     // ---- restore deleted ---------------------------------------------
 
     /// Files whose last record is a tombstone ("restore deleted" list):
@@ -1013,7 +981,7 @@ impl Store {
         let mut kept = vec![false; self.entries.len()];
         for (i, e) in self.entries.iter().enumerate().rev() {
             let age = now_ms.saturating_sub(e.ts_ms);
-            let newest = e.reason != Reason::OffDisk && seen.insert(e.path.as_str());
+            let newest = seen.insert(e.path.as_str());
             let max_age = if is_note(&e.path) { r.note_max_age_ms } else { r.attachment_max_age_ms };
             kept[i] = if newest && matches!(self.heads.get(&e.path), Some(Head::Live { .. })) {
                 true
@@ -1328,7 +1296,6 @@ impl Store {
 
 fn apply_head(heads: &mut BTreeMap<String, Head>, e: &Entry) {
     match e.reason {
-        Reason::OffDisk => {}
         Reason::Delete => {
             heads.insert(e.path.clone(), Head::Deleted { last: e.sha.clone() });
         }

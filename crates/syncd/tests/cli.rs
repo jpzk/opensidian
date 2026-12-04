@@ -132,7 +132,7 @@ fn help_lists_every_command() {
     let o = cli(&d, &["help"], None);
     assert!(o.status.success());
     let h = String::from_utf8(o.stdout).unwrap();
-    for c in ["setup", "--words", "--pair", "--enroll", "daemon", "status", "sync-now", "history", "restore", "destroy", "pair", "move", "VAULT COMPROMISED"] {
+    for c in ["setup", "--words", "--pair", "--enroll", "daemon", "status", "sync-now", "history", "restore", "losers", "loser SHA", "destroy", "pair", "move", "VAULT COMPROMISED"] {
         assert!(h.contains(c), "help misses {c}");
     }
     let o = cli(&d, &["status"], None);
@@ -398,4 +398,22 @@ fn refuses_to_start_without_fips_provider() {
     }
     assert!(!state.exists(), "a refused start must not create the state dir");
     eprintln!("REFUSED: syncd status/setup/daemon without the fips provider");
+}
+
+/// #238: merge losers are sync's own (state dir), readable without a vault
+/// config or daemon: an empty list, then a kept one round-trips.
+#[test]
+fn losers_lists_and_prints_kept_merge_losers() {
+    let d = dev("losers");
+    let o = cli(&d, &["losers"], None);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(String::from_utf8(o.stdout).unwrap().trim(), "[]");
+    assert!(syncd::losers::keep(&d.state, "n.md", b"the other side\n", 1_000).unwrap());
+    let o = cli(&d, &["losers"], None);
+    let l: Vec<syncd::losers::Kept> = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].path, "n.md");
+    let o = cli(&d, &["loser", &l[0].sha], None);
+    assert!(o.status.success());
+    assert_eq!(o.stdout, b"the other side\n");
 }

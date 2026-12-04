@@ -20,8 +20,8 @@
 //!    merge commit, `UpToDate` (same tree, e.g. two devices that merged
 //!    the same tips concurrently) makes no commit: the tip is *absorbed*
 //!    and becomes an extra parent of the next local commit, so dangling
-//!    tips do not accumulate. Losers go to the `on_loser` hook (file
-//!    history).
+//!    tips do not accumulate. Losers go to the `on_loser` hook (syncd
+//!    keeps them in its state dir, losers.rs).
 //! 3. **push** — every local object the replica lacks: chunks first, then
 //!    batches parents-first, so a reader never sees a dangling reference.
 //!    A deleted id (410) is skipped.
@@ -632,7 +632,7 @@ impl<'p, P: CryptoProvider + ?Sized> Engine<'p, P> {
 
     /// One set-union pass over `replicas` (see module docs). `on_loser`
     /// receives every version a merge did not keep verbatim (wire it to
-    /// `file_history::Store::record_offdisk`). Infallible hook; a
+    /// syncd's own losers keep, crates/syncd/src/losers.rs). Infallible hook; a
     /// caller that must not lose a loser uses [`Engine::sync_checked`].
     pub fn sync(
         &mut self,

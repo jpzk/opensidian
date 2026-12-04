@@ -17,17 +17,13 @@ license = "GPL-3.0-or-later"
 [workspace]
 members = [
     ".",
-    "../crates/file-history",
     "../crates/sync-proto",
     "../crates/sync-crypto",
     "../crates/sync-core",
     "../crates/syncd",
     "../crates/sync-server",
 ]
-# file-history is the app's own File recovery store (moved out of src/history/ so
-# Sync can consume the same crate): a default member, so `cargo test --locked` here
-# keeps running its tests exactly as when it was an app module.
-default-members = [".", "../crates/file-history"]
+default-members = ["."]
 
 [lib]
 name = "opensidian_lib"
@@ -70,6 +66,11 @@ hayro = "=0.7.1"
 sha2 = "=0.10.9"
 url = "=2.5.9"
 
+# 098 file history (FR-STORE-04): history keys are NFC like stock ("Café.md" for an
+# NFD file name). NO NEW CRATE: icu_normalizer 2.3.0 (Unicode-3.0) and its data are
+# ALREADY in Cargo.lock (url -> idna -> idna_adapter); `=` pins the locked version.
+icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
+
 # goal settings-general — the signed update check (updates.rs) verifies the release
 # SHA256SUMS.asc (OpenPGP, EdDSA) against the embedded pinned key. ONE NEW CRATE:
 #   ed25519-compact 2.4.2 (2026-08-19, MIT, sha256 f05391a5…41da), default
@@ -82,7 +83,7 @@ ed25519-compact = { version = "=2.4.2", default-features = false }
 
 # Sync — the engine library (src/syncui.rs: keystore presence, conflict modes). A
 # WORKSPACE PATH crate (../crates/sync-core), no registry crate: its deps are the
-# versions already locked. File history is NOT here (file-history below). docs/sync/deps.md.
+# versions already locked. File history stays the app module src/history/ (develop). docs/sync/deps.md.
 sync-core = { version = "=0.1.0", path = "../crates/sync-core" }
 # Sync M6b — the embedded engine (src/syncui.rs): syncd's LocalEngine in-process.
 # Workspace path crate; its deps (serde, serde_json, zeroize, tokio rt+net) are
@@ -103,10 +104,6 @@ zeroize = "=1.9.1"
 # LANG directly (no locale crate).
 fluent-bundle = "=0.16.0"
 
-# File recovery core plugin — the snapshot store (src/filehist.rs drives it). A
-# WORKSPACE PATH crate (../crates/file-history, formerly src/history/), no registry
-# crate: its deps (serde, serde_json, sha2) are the versions already locked above.
-file-history = { version = "=0.1.0", path = "../crates/file-history" }
 
 # R33.6b — the POSITIVE session test behind the two-path drag (win_move_proto).
 # Both crates are ALREADY in Cargo.lock as tauri's own transitive deps (tauri ->

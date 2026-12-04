@@ -26,9 +26,11 @@
    THE EMBEDDED ENGINE. syncd's LocalEngine in-process (crates/syncd), state
    dir `<app data>/sync/<vault id>/` (0700; vault.json, keystore entries,
    engine objects + per-vault flock shared with a running opensidian-syncd).
-   File history of a sync pass (merge losers, move copy) goes into the
-   File recovery core plugin's ONE store (crates/file-history)
+   File history of a sync pass (on-disk versions before sync replaces them,
+   move copy) goes into the
+   File recovery core plugin's ONE store (develop's src/history/, unchanged)
    (FILEHIST, through AppHist) — never a second opener of the same journal.
+   Merge losers stay with sync (state dir losers/, syncd::losers).
    Network work runs on the blocking pool.
 
    REVEAL. The backup words leave the keystore only after a native GTK
@@ -40,7 +42,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use file_history::{HistoryError, Store};
+use crate::history::{HistoryError, Store};
 use serde::Serialize;
 use sync_core::keystore::FixedPresence;
 use sync_core::merge::ConflictMode;
@@ -106,17 +108,40 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("sync: {e}"))?
 }
 
-/// a sync pass's history goes to the app's store (filehist.rs FILEHIST)
+/// a sync pass's history goes to the app's store (filehist.rs FILEHIST): develop's
+/// File recovery store as it is (crate::history), only its existing operations.
+/// Merge losers are not file history: syncd keeps them in the sync state dir
+/// (`<app data>/sync/<vault id>/losers/`, syncd::losers).
 struct AppHist {
     root: PathBuf,
 }
 
-impl HistSink for AppHist {
-    fn with(&mut self, f: &mut dyn FnMut(&mut Store) -> Result<(), HistoryError>) -> ApiResult<()> {
+impl AppHist {
+    fn on<T>(&self, none: T, f: impl FnOnce(&mut Store) -> Result<T, HistoryError>) -> ApiResult<T> {
         match crate::FILEHIST.with(&self.root, &crate::hist_locate, |h| f(&mut h.store)) {
             Some(r) => r.map_err(|e| ApiError::new("history", e.to_string())),
-            None => Ok(()), // history off for this vault: best effort, like every hook
+            None => Ok(none), // history off for this vault: best effort, like every hook
         }
+    }
+}
+
+impl HistSink for AppHist {
+    fn record_external(&mut self, path: &str, now_ms: u64) -> ApiResult<()> {
+        self.on((), |s| s.record_external(path, now_ms).map(|_| ()))
+    }
+    fn snapshot_before_overwrite(&mut self, path: &str, now_ms: u64) -> ApiResult<()> {
+        self.on((), |s| s.snapshot_before_overwrite(path, now_ms).map(|_| ()))
+    }
+    fn snapshot_before_delete(&mut self, path: &str, now_ms: u64) -> ApiResult<()> {
+        self.on((), |s| s.snapshot_before_delete(path, now_ms).map(|_| ()))
+    }
+    fn record_own_save(&mut self, path: &str, now_ms: u64) -> ApiResult<()> {
+        self.on((), |s| s.record_own_save(path, now_ms).map(|_| ()))
+    }
+    fn version_bytes(&mut self, path: &str, sha_hex: &str) -> ApiResult<Option<Vec<u8>>> {
+        self.on(None, |s| {
+            Ok(s.versions(path).into_iter().find(|v| v.sha.as_deref() == Some(sha_hex)).and_then(|v| s.read_version(v.seq).ok()))
+        })
     }
 }
 
@@ -435,7 +460,7 @@ mod tests {
     }
 
     /// file history is the File recovery core plugin, not Sync: no history_*
-    /// command, no history pane in the sync window, one store (crates/file-history)
+    /// command, no history pane in the sync window, one store (src/history/)
     #[test]
     fn no_second_file_history() {
         assert!(!MAIN_RS.contains(concat!("fn ", "history_")), "a history_* command is back in main.rs");

@@ -18,11 +18,14 @@ path = "src/lib.rs"
 
 [dependencies]
 sync-core = { path = "../sync-core" }
-# local file history = the standalone File recovery store (crates/file-history), the
-# same crate the app uses: one implementation (merge losers, move copy, history API).
-file-history = { path = "../file-history" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
+# local file history = develop's File recovery store, compiled from
+# src-tauri/src/history/ unchanged (src/lib.rs `#[path]`); these are ITS deps, the
+# exact versions src-tauri/Cargo.toml already pins and Cargo.lock already holds (no
+# new crate). sha2 also hashes merge losers (src/losers.rs).
+sha2 = "=0.10.9"
+icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
 # history bytes on the daemon socket as one base64 string (not a JSON number
 # array); same version sync-core already locks, no new crate in the tree.
 base64 = "=0.22.1"

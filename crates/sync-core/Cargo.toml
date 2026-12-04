@@ -37,8 +37,6 @@ rustls-pki-types = { version = "=1.15.1", default-features = false, features = [
 rustls-openssl = { version = "=0.4.2", default-features = false }
 
 [dev-dependencies]
-# tests/merge.rs: a merge loser kept as an off-disk version in the standalone file history
-file-history = { path = "../file-history" }
 # The HTTP transport suite runs against a real opensidian-sync-server on loopback.
 sync-server = { path = "../sync-server" }
 tokio = { version = "=1.53.3", default-features = false, features = ["rt-multi-thread", "net", "sync", "time"] }

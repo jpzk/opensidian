@@ -865,16 +865,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "file-history"
-version = "0.1.0"
-dependencies = [
- "icu_normalizer",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2497,12 +2487,12 @@ dependencies = [
  "block2",
  "dbus",
  "ed25519-compact",
- "file-history",
  "fluent-bundle",
  "gdk",
  "gdkx11",
  "gtk",
  "hayro",
+ "icu_normalizer",
  "javascriptcore-rs",
  "landlock",
  "libc",
@@ -3568,7 +3558,6 @@ name = "sync-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "file-history",
  "rustls",
  "rustls-openssl",
  "rustls-pki-types",
@@ -3646,9 +3635,10 @@ name = "syncd"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "file-history",
+ "icu_normalizer",
  "serde",
  "serde_json",
+ "sha2",
  "sync-core",
  "sync-server",
  "tokio",

@@ -85,8 +85,10 @@ Untrusted / hostile:
   bytes written AND overwritten within one tick by a foreign process are
   not seen by anyone)
 - D3 delete (own or external) → snapshot + tombstone, "restore deleted"
-- D4 sync write (M4) → same invariant, the losing side of a merge is
-  ALWAYS in history and logged
+- D4 sync write (M4) → same invariant: the on-disk side is snapshotted into
+  file history before sync replaces it; the losing side of a merge (never on
+  disk) is ALWAYS kept by sync in its state dir `losers/` (syncd losers.rs)
+  and logged — file history itself is unchanged by sync (#238)
 - D5 merge garbling (DMP) and LWW clock skew → loser kept (D4)
 - D6 history store itself: write-temp + fsync + rename, content addressed
   (sha256 of bytes = name), verify on read; a corrupted blob is reported,

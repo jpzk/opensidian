@@ -4,15 +4,14 @@
 //! M4b: tip merge (spec §4.7) on the OpenSSL 3 FIPS provider over a dir
 //! replica — exact DAG base, markdown diff-match-patch, conflict file with
 //! the stock name, LWW (signed ts, commit-id tie-break), settings JSON
-//! local-over-remote, edit beats delete, losers reported + kept in file
-//! history, chunked attachments re-referenced, deterministic merge (no
+//! local-over-remote, edit beats delete, losers reported (kept by syncd,
+//! crates/syncd/src/losers.rs), chunked attachments re-referenced, deterministic merge (no
 //! commit when the tree equals a tip, both devices compute the same tree).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use file_history::{Config, Outcome, Reason, Retention, Store};
 use sync_core::commit::{
     build_commit, fetch_commit, fetch_entry, push_commit, Built, CommitError, ContentRef, Edit, Signer, Tree,
     TreeEntry, VaultCtx,
@@ -472,34 +471,6 @@ fn lww_tie_breaks_on_commit_id() {
     let b2 = w.commit(true, T0 + 9, &[b1.id], vec![Edit::Delete { path: "x.bin".into() }]);
     let m = w.merge((a2.id, false), (b2.id, true), ConflictMode::AutoMerge);
     assert!(m.tree.is_empty() && m.log.is_empty() && m.losers.is_empty());
-}
-
-#[test]
-fn losers_are_kept_in_file_history_without_moving_the_head() {
-    let app = tmpdir("app");
-    let vault = tmpdir("vault");
-    std::fs::create_dir_all(&vault).unwrap();
-    std::fs::write(vault.join("n.md"), b"local bytes\n").unwrap();
-    let mut s = Store::open(&app, "v1", &vault, Config::default()).unwrap();
-    assert!(matches!(s.record_own_save("n.md", 1_000).unwrap(), Outcome::Stored(_)));
-    let head = s.head("n.md").cloned();
-    let o = s.record_offdisk("n.md", b"remote loser\n", 2_000).unwrap();
-    let e = match o {
-        Outcome::Stored(e) => e,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(e.reason, Reason::OffDisk);
-    assert_eq!(s.head("n.md").cloned(), head, "head unchanged");
-    assert_eq!(s.record_offdisk("n.md", b"remote loser\n", 3_000).unwrap(), Outcome::Unchanged);
-    assert_eq!(s.read_version(e.seq).unwrap(), b"remote loser\n");
-    assert_eq!(s.versions("n.md").len(), 2);
-    // persisted + replayed; thinning keeps the live head and still works
-    drop(s);
-    let mut s = Store::open(&app, "v1", &vault, Config::default()).unwrap();
-    assert_eq!(s.head("n.md").cloned(), head);
-    assert_eq!(s.versions("n.md").first().unwrap().reason, Reason::OffDisk);
-    s.thin(400 * 86_400_000, &Retention::default()).unwrap();
-    assert_eq!(s.head("n.md").cloned(), head);
 }
 
 #[test]

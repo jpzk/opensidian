@@ -9,7 +9,8 @@
 //! <state>/vault.json     VaultConfig (no secrets)
 //! <state>/keys/          FileKeystore: <vault>.daily (device key + envelope), <vault>.backup (words)
 //! <state>/engine/        engine objects + state.json + lock (the per-vault flock)
-//! <state>/app/history/   file history (outside the vault folder)
+//! <state>/app/history/   file history (outside the vault folder): develop's store, crate::history
+//! <state>/losers/        merge losers (threat model D4), sync's own: crate::losers
 //! ```
 //!
 //! Every operation opens the engine for its duration only, so the daemon,
@@ -20,7 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use file_history::{self as history, HistoryError, Store};
+use crate::history::{self, HistoryError, Store};
 use serde::{Deserialize, Serialize};
 use sync_core::commit::Edit;
 use sync_core::engine::{Engine, EngineError};
@@ -697,13 +698,7 @@ impl LocalEngine {
             }
             let mut merged = None;
             if matches!(workdir::class_of(&path), sync_core::sync_proto::batch::Class::Markdown) &&matches!(self.cfg.conflict_mode, ConflictMode::AutoMerge) {
-                let mut base = None;
-                hist.with(&mut |s| {
-                    if let Some(v) = s.versions(&path).into_iter().find(|v| v.sha.as_deref() == Some(base_hex.as_str())) {
-                        base = s.read_version(v.seq).ok();
-                    }
-                    Ok(())
-                })?;
+                let base = hist.version_bytes(&path, base_hex)?;
                 let base = base.filter(|b| hex32(&self.p.sha256(b)) == *base_hex);
                 if let Some(base) = base {
                     let theirs = e.read(head, &roster).map_err(engine_err)?;
@@ -820,14 +815,47 @@ impl SyncApi for LocalEngine {
 /// Where a sync pass records file history: the CLI / daemon open the store
 /// under the state dir; the app hands in its process-wide store (ONE opener
 /// per journal — the app's filehist already holds it, src-tauri/src/syncui.rs).
+///
+/// Only what develop's File recovery store already offers, nothing
+/// sync-specific: the on-disk version enters history before sync replaces
+/// or deletes it, sync's own writes are recorded like any save, and a
+/// rebase reads an old version back. The losing side of a merge is NOT
+/// file history (it never was on disk): sync keeps it itself
+/// ([`crate::losers`]). A sink without a store (history off) returns Ok /
+/// `None` everywhere.
 pub trait HistSink {
-    /// Run `f` on the store. A sink without a store (history off) returns Ok.
-    fn with(&mut self, f: &mut dyn FnMut(&mut Store) -> Result<(), HistoryError>) -> ApiResult<()>;
+    /// `Store::record_external`: a file changed outside sync (before commit).
+    fn record_external(&mut self, path: &str, now_ms: u64) -> ApiResult<()>;
+    /// `Store::snapshot_before_overwrite`: before sync writes over a file.
+    fn snapshot_before_overwrite(&mut self, path: &str, now_ms: u64) -> ApiResult<()>;
+    /// `Store::snapshot_before_delete`: before sync deletes a file.
+    fn snapshot_before_delete(&mut self, path: &str, now_ms: u64) -> ApiResult<()>;
+    /// `Store::record_own_save`: sync wrote these bytes.
+    fn record_own_save(&mut self, path: &str, now_ms: u64) -> ApiResult<()>;
+    /// The bytes of the version of `path` whose sha256 is `sha_hex`, if
+    /// history holds it (`versions` + `read_version`).
+    fn version_bytes(&mut self, path: &str, sha_hex: &str) -> ApiResult<Option<Vec<u8>>>;
 }
 
 impl HistSink for Store {
-    fn with(&mut self, f: &mut dyn FnMut(&mut Store) -> Result<(), HistoryError>) -> ApiResult<()> {
-        f(self).map_err(hist_err)
+    fn record_external(&mut self, path: &str, now_ms: u64) -> ApiResult<()> {
+        Store::record_external(self, path, now_ms).map(|_| ()).map_err(hist_err)
+    }
+    fn snapshot_before_overwrite(&mut self, path: &str, now_ms: u64) -> ApiResult<()> {
+        Store::snapshot_before_overwrite(self, path, now_ms).map(|_| ()).map_err(hist_err)
+    }
+    fn snapshot_before_delete(&mut self, path: &str, now_ms: u64) -> ApiResult<()> {
+        Store::snapshot_before_delete(self, path, now_ms).map(|_| ()).map_err(hist_err)
+    }
+    fn record_own_save(&mut self, path: &str, now_ms: u64) -> ApiResult<()> {
+        Store::record_own_save(self, path, now_ms).map(|_| ()).map_err(hist_err)
+    }
+    fn version_bytes(&mut self, path: &str, sha_hex: &str) -> ApiResult<Option<Vec<u8>>> {
+        Ok(self
+            .versions(path)
+            .into_iter()
+            .find(|v| v.sha.as_deref() == Some(sha_hex))
+            .and_then(|v| self.read_version(v.seq).ok()))
     }
 }
 
@@ -847,7 +875,7 @@ impl LocalEngine {
             if let Edit::Put { path, .. } = ed {
                 // the local version enters history before anything can
                 // replace it; a failed write stops the pass before commit
-                hist.with(&mut |s| s.record_external(path, now as u64).map(|_| ()))?;
+                hist.record_external(path, now as u64)?;
             }
         }
         let edits = self.rebase_late_edits(edits, &e, &m, &before, &disk, idx.as_ref(), hist, now)?;
@@ -859,11 +887,15 @@ impl LocalEngine {
         // equal to the head, or a pending update still at its old bytes.
         let mut idx = DiskIndex { v: 1, files: disk.iter().map(|(p, f)| (p.clone(), hex32(&f.sha256))).collect() };
         idx.save(&self.state)?;
-        // Losers go to history inside the pass: a failed write aborts it
-        // before the merged head is installed, so the next pass merges
-        // again and offers the loser again (nothing is dropped silently).
+        // Losers (threat model D4) go to sync's own keep (crate::losers,
+        // <state>/losers/) inside the pass — not file history, which holds
+        // only what was on disk. A failed write aborts the pass before the
+        // merged head is installed, so the next pass merges again and offers
+        // the loser again (nothing is dropped silently). Kept whether or not
+        // file history is on for the vault.
+        let state = self.state.clone();
         let mut hook = |l: &Loser, b: &[u8]| -> Result<(), String> {
-            hist.with(&mut |s| s.record_offdisk(&l.path, b, now as u64).map(|_| ())).map_err(|e| e.to_string())
+            crate::losers::keep(&state, &l.path, b, now).map(|_| ()).map_err(|e| e.to_string())
         };
         let rep = e
             .sync_checked(&[&t as &dyn Transport], &m.device.signer(), &m.roster(), now, &mut hook)
@@ -891,7 +923,7 @@ impl LocalEngine {
                 sum.skipped += 1;
                 continue;
             }
-            hist.with(&mut |s| s.snapshot_before_delete(path, now as u64).map(|_| ()))?;
+            hist.snapshot_before_delete(path, now as u64)?;
             if !workdir::disk_is(&self.p, &root, path, Some(f.sha256)).map_err(io_err)? {
                 sum.skipped += 1;
                 continue;
@@ -911,7 +943,7 @@ impl LocalEngine {
             }
             let bytes = e.read(te, &roster).map_err(engine_err)?;
             if scanned.is_some() {
-                hist.with(&mut |s| s.snapshot_before_overwrite(path, now as u64).map(|_| ()))?;
+                hist.snapshot_before_overwrite(path, now as u64)?;
                 if !workdir::disk_is(&self.p, &root, path, scanned).map_err(io_err)? {
                     sum.skipped += 1;
                     continue;
@@ -931,7 +963,7 @@ impl LocalEngine {
                 }
                 Err(err) => return Err(io_err(err)),
             }
-            hist.with(&mut |s| s.record_own_save(path, now as u64).map(|_| ()))?;
+            hist.record_own_save(path, now as u64)?;
             sum.written += 1;
             idx.files.insert(path.clone(), hex32(&te.sha256));
         }

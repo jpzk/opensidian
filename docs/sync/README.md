@@ -18,8 +18,10 @@ Status: draft, milestone M0 (spec) + M1 (local file history).
 - [open-questions.md](open-questions.md) — decisions still open
 
 Code: `crates/sync-proto` (wire types), `crates/sync-crypto`
-(CryptoProvider trait), `crates/sync-core` (file history, later the
-engine), `crates/syncd`, `crates/sync-server` (stubs until M3/M6).
+(CryptoProvider trait), `crates/sync-core` (the
+engine), `crates/syncd` (CLI/daemon; merge losers in its state dir), `crates/sync-server`.
+File history is NOT a sync crate: it is the app's File recovery store,
+`src-tauri/src/history/` as on develop; sync only uses it (spec.md §6).
 
 TODO (not in M1): restore/diff UI for file history. Backend commands
 `history_*` exist and are tested; the planned panel is specified in

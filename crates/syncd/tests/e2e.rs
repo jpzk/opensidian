@@ -209,7 +209,7 @@ fn two_clients_and_a_fresh_device_end_to_end() {
     assert!(sync(&lap, &a).committed.is_some());
     let s = sync(&desk, &b);
     assert!(s.committed.is_some());
-    assert!(s.losers >= 1, "the conflict loser goes to file history");
+    assert!(s.losers >= 1, "the conflict loser is kept (sync losers dir)");
     sync(&lap, &a);
     let merged = "LINE ONE edited on the laptop\nline two\nline three\nline four\nline five\nline six\nline seven\nLINE EIGHT edited on the desktop\n";
     assert_eq!(read(&lap, "note.md"), merged);
@@ -225,9 +225,12 @@ fn two_clients_and_a_fresh_device_end_to_end() {
         assert_eq!(both, ["four five six\n", "one two three\n"], "{}: both versions survive", c.name);
     }
     assert_eq!(tree(&lap.vault), tree(&desk.vault));
-    // the loser is in the merging client's file history too
-    let h = b.history("c.md").unwrap();
-    assert!(h.iter().any(|i| i.reason == "off-disk"), "history: {h:?}");
+    // the loser is kept by the merging client's sync (threat model D4): its
+    // own <state>/losers/, not file history (develop's store, on-disk only)
+    let kept = syncd::losers::list(&desk.state).unwrap();
+    let l = kept.iter().find(|k| k.path == "c.md").unwrap_or_else(|| panic!("losers: {kept:?}"));
+    let lb = syncd::losers::read(&desk.state, &l.sha).unwrap();
+    assert!(lb == b"four five six\n" || lb == b"one two three\n", "loser bytes: {lb:?}");
     eprintln!("E2E PASS: concurrent edits, same line -> conflict file '<note> (Conflicted copy <device> YYYYMMDDHHMM).md'");
 
     // 4. per-device conflict mode "Create conflict file" ------------------------
@@ -425,10 +428,19 @@ fn net_gate_refuses_every_server_connection() {
 struct BrokenHistory;
 
 impl syncd::local::HistSink for BrokenHistory {
-    fn with(
-        &mut self,
-        _f: &mut dyn FnMut(&mut file_history::Store) -> Result<(), file_history::HistoryError>,
-    ) -> syncd::api::ApiResult<()> {
+    fn record_external(&mut self, _: &str, _: u64) -> syncd::api::ApiResult<()> {
+        Err(syncd::api::ApiError::new("history", "journal unwritable"))
+    }
+    fn snapshot_before_overwrite(&mut self, _: &str, _: u64) -> syncd::api::ApiResult<()> {
+        Err(syncd::api::ApiError::new("history", "journal unwritable"))
+    }
+    fn snapshot_before_delete(&mut self, _: &str, _: u64) -> syncd::api::ApiResult<()> {
+        Err(syncd::api::ApiError::new("history", "journal unwritable"))
+    }
+    fn record_own_save(&mut self, _: &str, _: u64) -> syncd::api::ApiResult<()> {
+        Err(syncd::api::ApiError::new("history", "journal unwritable"))
+    }
+    fn version_bytes(&mut self, _: &str, _: &str) -> syncd::api::ApiResult<Option<Vec<u8>>> {
         Err(syncd::api::ApiError::new("history", "journal unwritable"))
     }
 }
