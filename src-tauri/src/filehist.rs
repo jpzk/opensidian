@@ -171,8 +171,9 @@ impl Hist {
         let n_entries = self.store.entries().len();
         if n_entries != self.extras_at {
             self.extras_at = n_entries;
+            let root = self.store.vault_root().to_path_buf();
             for k in visible_files(&self.store) {
-                if !k.ends_with(".md") {
+                if !k.ends_with(".md") || oversized_note(&root, &k) {
                     self.extras.entry(k).or_insert(Some((u64::MAX, 0)));
                 }
             }
@@ -248,6 +249,13 @@ impl Default for FileHist {
     fn default() -> Self {
         FileHist::new()
     }
+}
+
+/// FR-TYPES-S2: a ".md" note above the index cap (index::MAX_NOTE_BYTES) is
+/// skipped by the vault walk, so the watcher never reports its external edits;
+/// extras_tick watches it instead (a 50 MB note's append is still captured).
+fn oversized_note(root: &Path, k: &str) -> bool {
+    extra_stat(root, k).is_some_and(|(len, _)| len > crate::index::MAX_NOTE_BYTES)
 }
 
 /// (len, mtime ns) of a regular file (lstat: a symlink is `None`), for extras_tick.
@@ -1093,6 +1101,30 @@ mod tests {
             assert_eq!(h.extras_tick(T0 + 7), 0);
             assert_eq!(rows(&h, "Up.MD").len(), 3);
         }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fr_types_s2_extras_tick_catches_external_edits_of_a_note_above_the_index_cap() {
+        use std::io::Write as _;
+        let d = tmp("oversized");
+        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 7 });
+        put(&d, "Big.md", "");
+        put(&d, "N.md", "# n\n");
+        let big = d.join("vault/Big.md");
+        fs::OpenOptions::new().write(true).open(&big).unwrap().set_len(crate::index::MAX_NOTE_BYTES + 1).unwrap();
+        h.opened("Big.md", T0).unwrap();
+        h.opened("N.md", T0).unwrap();
+        assert_eq!(h.extras_tick(T0 + 1), 0); // first sight: deduped
+        fs::OpenOptions::new().append(true).open(&big).unwrap().write_all(b"tail append\n").unwrap();
+        put(&d, "N.md", "# n v2\n");
+        // the watcher skips Big.md (index cap): extras_tick captures its append in full
+        assert_eq!(h.extras_tick(T0 + 2), 1);
+        let v = visible_versions(&h.store, "Big.md");
+        assert_eq!(v.len(), 2);
+        assert_eq!(h.store.read_version(v[0].seq).unwrap().len() as u64, crate::index::MAX_NOTE_BYTES + 1 + 12);
+        // a note under the cap stays the watcher's job
+        assert_eq!(visible_versions(&h.store, "N.md").len(), 1);
         let _ = fs::remove_dir_all(&d);
     }
 

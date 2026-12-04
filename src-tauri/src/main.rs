@@ -2472,10 +2472,21 @@ fn filehist_files(v: State<Vault>) -> Result<Vec<String>, String> {
     hist_run(&v, |h| filehist::visible_files(&h.store))
 }
 
+/// FR-TYPES-S1/S2: the modal's read-only queries hash-verify whole blobs (a
+/// 50 MB snapshot = seconds in a debug build). As sync commands they ran on the
+/// main thread and froze the webview (keys lost, Escape ignored); not any more.
+async fn hist_bg<R: Send + 'static>(root: Option<PathBuf>, f: impl FnOnce(&mut filehist::Hist) -> R + Send + 'static) -> Result<R, String> {
+    let root = root.ok_or("no vault open")?;
+    tauri::async_runtime::spawn_blocking(move || FILEHIST.with(&root, &hist_locate, f))
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "file recovery is off".to_string())
+}
+
 /// stock A5: the listed snapshots of `path`, newest first (date + size).
 #[tauri::command]
-fn filehist_versions(v: State<Vault>, path: String) -> Result<Vec<filehist::Row>, String> {
-    hist_run(&v, |h| filehist::version_rows(&h.store, &path))
+async fn filehist_versions(v: State<'_, Vault>, path: String) -> Result<Vec<filehist::Row>, String> {
+    hist_bg(cur_vault(&v), move |h| filehist::version_rows(&h.store, &path)).await
 }
 
 /// The text of snapshot `seq` (lossy UTF-8: a preview / Copy source).
@@ -2483,8 +2494,8 @@ fn filehist_versions(v: State<Vault>, path: String) -> Result<Vec<filehist::Row>
 /// boundary — the modal's preview of a 50 MB note must not push 50 MB through
 /// IPC into the webview (FR-TYPES-S2: that froze the modal).
 #[tauri::command]
-fn filehist_read(v: State<Vault>, seq: u64, max: Option<usize>) -> Result<String, String> {
-    let mut b = hist_run(&v, |h| h.store.read_version(seq))?.map_err(|e| e.to_string())?;
+async fn filehist_read(v: State<'_, Vault>, seq: u64, max: Option<usize>) -> Result<String, String> {
+    let mut b = hist_bg(cur_vault(&v), move |h| h.store.read_version(seq)).await?.map_err(|e| e.to_string())?;
     if let Some(m) = max.filter(|m| *m < b.len()) {
         let mut cut = m;
         while cut > 0 && (b[cut] & 0xc0) == 0x80 {
@@ -2497,8 +2508,8 @@ fn filehist_read(v: State<Vault>, seq: u64, max: Option<usize>) -> Result<String
 
 /// stock A12 "Show changes": line diff of `seq` vs the next older snapshot.
 #[tauri::command]
-fn filehist_diff(v: State<Vault>, seq: u64) -> Result<Vec<filehist::DiffLine>, String> {
-    hist_run(&v, |h| filehist::diff_prev(&h.store, seq))?.map_err(|e| e.to_string())
+async fn filehist_diff(v: State<'_, Vault>, seq: u64) -> Result<Vec<filehist::DiffLine>, String> {
+    hist_bg(cur_vault(&v), move |h| filehist::diff_prev(&h.store, seq)).await?.map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]
