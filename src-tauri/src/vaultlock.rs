@@ -88,6 +88,9 @@ impl VaultLock {
 /// has the holder of `canon`'s lock marked `token` ready? (the old window's
 /// probe; a missing file / no line = not yet)
 pub fn ready_in(dir: &Path, canon: &Path, token: &str) -> bool {
+    if dir.as_os_str().is_empty() {
+        return false;
+    }
     let want = format!("ready {token}");
     fs::read_to_string(lock_file(dir, canon)).map(|s| s.lines().any(|l| l == want)).unwrap_or(false)
 }
@@ -102,14 +105,14 @@ pub fn lock_dir(flatpak_id: Option<OsString>, xdg_runtime: Option<OsString>, hom
     }
 }
 
-/// Windows: `%LOCALAPPDATA%\dev.koto.opensidian\locks` (no XDG / Flatpak).
+/// Windows: `<LocalAppData>\dev.koto.opensidian\locks` (no XDG / Flatpak). 09-F5: LocalAppData is
+/// resolved from the TOKEN (SHGetKnownFolderPath), never from a stripped or MSYS environment;
+/// `%LOCALAPPDATA%` is only a fallback when it is a drive-absolute path, and the profile chain
+/// never ends in `HOME` or `.`. With nothing trustworthy the result is EMPTY, and `open` refuses
+/// an empty dir, so the vault is not bound rather than locked in a tree another user can plant.
 #[cfg(windows)]
 pub fn env_lock_dir() -> PathBuf {
-    if let Some(la) = std::env::var_os("LOCALAPPDATA") {
-        return PathBuf::from(la).join("dev.koto.opensidian").join("locks");
-    }
-    let home = user_home();
-    home.join("AppData").join("Local").join("dev.koto.opensidian").join("locks")
+    win_local_app_data().map(|la| la.join("dev.koto.opensidian").join("locks")).unwrap_or_default()
 }
 
 #[cfg(not(windows))]
@@ -120,15 +123,75 @@ pub fn env_lock_dir() -> PathBuf {
     lock_dir(id, std::env::var_os("XDG_RUNTIME_DIR"), &home)
 }
 
+/// 09-F5: `X:\...` or `\\?\X:\...` only: no relative, root-relative (`/c/Users/x` from MSYS is
+/// `C:\c\Users\x`), drive-relative (`C:x`), UNC or device form
+#[cfg(windows)]
+fn disk_abs(p: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let mut c = p.components();
+    matches!(c.next(), Some(Component::Prefix(px)) if matches!(px.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+        && matches!(c.next(), Some(Component::RootDir))
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[allow(dead_code)] // read by shell32 only
+struct Guid(u32, u16, u16, [u8; 8]);
+
+#[cfg(windows)]
+const FOLDERID_PROFILE: Guid = Guid(0x5E6C_858F, 0x0E22, 0x4760, [0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73]);
+#[cfg(windows)]
+const FOLDERID_LOCAL_APP_DATA: Guid = Guid(0xF1B3_2785, 0x6FBA, 0x4FCF, [0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91]);
+
+/// SHGetKnownFolderPath for the current token (not the environment); drive-absolute or None
+#[cfg(windows)]
+fn known_folder(id: &Guid) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHGetKnownFolderPath(id: *const Guid, flags: u32, token: *mut core::ffi::c_void, out: *mut *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoTaskMemFree(p: *mut core::ffi::c_void);
+    }
+    let mut out: *mut u16 = std::ptr::null_mut();
+    // SAFETY: id is a valid GUID, a null token = the calling thread's token, out receives a
+    // CoTaskMemAlloc'd NUL-terminated string that is freed on every path (the docs require it
+    // even on failure; CoTaskMemFree(null) is a no-op)
+    let hr = unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut out) };
+    let got = if hr >= 0 && !out.is_null() {
+        let mut n = 0usize;
+        while unsafe { *out.add(n) } != 0 && n < 32_768 {
+            n += 1;
+        }
+        Some(PathBuf::from(OsString::from_wide(unsafe { std::slice::from_raw_parts(out, n) })))
+    } else {
+        None
+    };
+    unsafe { CoTaskMemFree(out.cast()) };
+    got.filter(|p| disk_abs(p))
+}
+
+/// 09-F5: the profile dir: token first, then `%USERPROFILE%` if drive-absolute. Never `HOME`
+/// (MSYS `/c/Users/x`) and never `.` (the CWD).
+#[cfg(windows)]
+pub fn win_profile() -> Option<PathBuf> {
+    known_folder(&FOLDERID_PROFILE).or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| disk_abs(p)))
+}
+
+/// 09-F5: LocalAppData: token first, then `%LOCALAPPDATA%` if drive-absolute, then
+/// `<profile>\AppData\Local`
+#[cfg(windows)]
+pub fn win_local_app_data() -> Option<PathBuf> {
+    known_folder(&FOLDERID_LOCAL_APP_DATA)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| disk_abs(p)))
+        .or_else(|| win_profile().map(|h| h.join("AppData").join("Local")))
+}
+
+#[cfg(not(windows))]
 fn user_home() -> PathBuf {
-    #[cfg(windows)]
-    {
-        PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_else(|| ".".into()))
-    }
-    #[cfg(not(windows))]
-    {
-        PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()))
-    }
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()))
 }
 fn fnv1a64(b: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
@@ -189,6 +252,10 @@ fn try_lock(f: &File) -> Result<(), fs::TryLockError> {
 }
 
 fn open(dir: &Path, canon: &Path) -> Result<(File, PathBuf), LockErr> {
+    if dir.as_os_str().is_empty() {
+        // 09-F5: env_lock_dir found no trustworthy per-user dir; never fall back to the CWD
+        return Err(LockErr::Io("no per-user app-data dir for the vault lock".into()));
+    }
     fs::create_dir_all(dir).map_err(|e| LockErr::Io(format!("{}: {e}", dir.display())))?;
     let lf = lock_file(dir, canon);
     let f = OpenOptions::new()
@@ -357,5 +424,40 @@ pub(crate) mod tests {
         drop(l);
         let _l2 = acquire_eventually(&locks, &canon).unwrap();
         assert!(!ready_in(&locks, &canon, "t1"), "a new holder truncates the old ready line");
+    }
+
+    /// 09-F5: only drive-absolute paths are accepted as a fallback home / app-data dir
+    #[cfg(windows)]
+    #[test]
+    fn vaultlock_win_fallbacks_are_drive_absolute_only() {
+        for ok in ["C:\\Users\\a", "c:\\", "\\\\?\\C:\\Users\\a"] {
+            assert!(disk_abs(Path::new(ok)), "{ok}");
+        }
+        for bad in [".", "", "/c/Users/alice", "\\c\\Users\\alice", "C:Users", "Users\\a", "\\\\host\\share\\a", "\\\\?\\UNC\\host\\share", "\\\\.\\pipe\\x", "\\\\?\\GLOBALROOT\\Device\\x"] {
+            assert!(!disk_abs(Path::new(bad)), "{bad}");
+        }
+    }
+
+    /// 09-F5: the profile and LocalAppData come from the token: drive-absolute, and the lock dir
+    /// lives under LocalAppData (never the CWD)
+    #[cfg(windows)]
+    #[test]
+    fn vaultlock_win_dirs_come_from_known_folders() {
+        let prof = known_folder(&FOLDERID_PROFILE).expect("FOLDERID_Profile");
+        let la = known_folder(&FOLDERID_LOCAL_APP_DATA).expect("FOLDERID_LocalAppData");
+        assert!(disk_abs(&prof) && disk_abs(&la), "{prof:?} {la:?}");
+        assert_eq!(win_profile().unwrap(), prof);
+        assert_eq!(win_local_app_data().unwrap(), la);
+        assert_eq!(env_lock_dir(), la.join("dev.koto.opensidian").join("locks"));
+    }
+
+    /// 09-F5: with no trustworthy dir (empty), nothing is created or read relative to the CWD
+    #[test]
+    fn vaultlock_empty_dir_is_refused_not_cwd() {
+        let canon = Path::new("/nonexistent-vault-empty-dir-test");
+        assert!(matches!(acquire_in(Path::new(""), canon), Err(LockErr::Io(_))));
+        assert!(!held_in(Path::new(""), canon));
+        assert!(!ready_in(Path::new(""), canon, "t"));
+        assert!(!lock_file(Path::new(""), canon).exists());
     }
 }

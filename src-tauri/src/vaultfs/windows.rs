@@ -109,8 +109,85 @@ fn refused(rel: &Path, why: &str) -> io::Error {
     )
 }
 
+/// 01-F2: a LINK is what must never be followed or treated as data: a name-surrogate reparse
+/// point (IsReparseTagNameSurrogate: symlink, junction / mount point), plus the two tags that are
+/// not surrogates but still redirect or are not data (AppExecLink, AF_UNIX). std's
+/// FileType::is_symlink on Windows is exactly "reparse attribute + name-surrogate tag", which is
+/// what the path-based checks below use. Every other tag (OneDrive / cloud-files placeholders,
+/// dedup, WOF `compact /exe`, HSM) is a DATA tag: the file is an ordinary file whose bytes a
+/// filesystem filter serves, so it is opened like a plain file.
 fn is_reparse(meta: &fs::Metadata) -> bool {
-    meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    meta.file_type().is_symlink()
+}
+
+const IO_REPARSE_TAG_APPEXECLINK: u32 = 0x8000_001B;
+const IO_REPARSE_TAG_AF_UNIX: u32 = 0x8000_0023;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Reparse {
+    No,
+    Link,
+    Data,
+}
+
+/// the class of a reparse tag (IsReparseTagNameSurrogate = bit 29)
+fn tag_class(tag: u32) -> Reparse {
+    if tag & 0x2000_0000 != 0 || tag == IO_REPARSE_TAG_APPEXECLINK || tag == IO_REPARSE_TAG_AF_UNIX {
+        Reparse::Link
+    } else {
+        Reparse::Data
+    }
+}
+
+#[repr(C)]
+struct FileAttributeTagInfo {
+    file_attributes: u32,
+    reparse_tag: u32,
+}
+
+/// the reparse class of an OPENED object, read by handle (FILE_ATTRIBUTE_TAG_INFO)
+fn reparse_of(f: &File) -> io::Result<Reparse> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileInformationByHandleEx(h: *mut core::ffi::c_void, class: i32, info: *mut core::ffi::c_void, size: u32) -> i32;
+    }
+    const FILE_ATTRIBUTE_TAG_INFO_CLASS: i32 = 9;
+    let mut info = FileAttributeTagInfo { file_attributes: 0, reparse_tag: 0 };
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            f.as_raw_handle(),
+            FILE_ATTRIBUTE_TAG_INFO_CLASS,
+            (&mut info as *mut FileAttributeTagInfo).cast(),
+            std::mem::size_of::<FileAttributeTagInfo>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if info.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+        return Ok(Reparse::No);
+    }
+    Ok(tag_class(info.reparse_tag))
+}
+
+/// 01-F2: open `path` with `open(flags)`, first with FILE_FLAG_OPEN_REPARSE_POINT so nothing is
+/// followed. A link is refused. A data reparse point is re-opened WITHOUT the flag, so the filter
+/// (cloud files, dedup, WOF) serves or hydrates the real bytes, and the second handle must be the
+/// SAME object (volume serial + file index) and not a link: a link swapped in between the two
+/// opens is caught, never used.
+fn open_settled(path: &Path, extra: u32, open: impl Fn(u32) -> io::Result<File>) -> io::Result<File> {
+    let f = open(FILE_FLAG_OPEN_REPARSE_POINT | extra)?;
+    match reparse_of(&f)? {
+        Reparse::No => Ok(f),
+        Reparse::Link => Err(refused(path, "reparse point in vault path")),
+        Reparse::Data => {
+            let g = open(extra)?;
+            if reparse_of(&g)? == Reparse::Link || file_id_handle(&g)? != file_id_handle(&f)? {
+                return Err(refused(path, "reparse point changed during open"));
+            }
+            Ok(g)
+        }
+    }
 }
 
 fn is_dir_attr(meta: &fs::Metadata) -> bool {
@@ -118,19 +195,16 @@ fn is_dir_attr(meta: &fs::Metadata) -> bool {
 }
 
 fn open_nofollow(path: &Path, write: bool) -> io::Result<File> {
-    let mut o = OpenOptions::new();
-    o.read(true);
-    if write {
-        o.write(true);
-    }
-    o.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
-    o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS);
-    let f = o.open(path)?;
-    let meta = f.metadata()?;
-    if is_reparse(&meta) {
-        return Err(refused(path, "reparse point in vault path"));
-    }
-    Ok(f)
+    open_settled(path, FILE_FLAG_BACKUP_SEMANTICS, |flags| {
+        let mut o = OpenOptions::new();
+        o.read(true);
+        if write {
+            o.write(true);
+        }
+        o.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
+        o.custom_flags(flags);
+        o.open(path)
+    })
 }
 
 fn open_dir_nofollow(path: &Path) -> io::Result<File> {
@@ -252,11 +326,70 @@ fn parts(rel: &Path) -> io::Result<Vec<&std::ffi::OsStr>> {
     Ok(out)
 }
 
-fn tmp_name(leaf: &std::ffi::OsStr) -> io::Result<String> {
+/// the long (normalized) leaf name of an OPENED object: GetFinalPathNameByHandleW with
+/// FILE_NAME_NORMALIZED expands 8.3 short names, so this is the name the entry really has
+fn long_leaf(f: &File) -> io::Result<String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFinalPathNameByHandleW(h: *mut core::ffi::c_void, buf: *mut u16, len: u32, flags: u32) -> u32;
+    }
+    let mut buf = vec![0u16; 512];
+    loop {
+        let n = unsafe { GetFinalPathNameByHandleW(f.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, 0) } as usize;
+        if n == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if n < buf.len() {
+            let s = String::from_utf16_lossy(&buf[..n]);
+            return Ok(s.rsplit('\\').next().unwrap_or("").to_owned());
+        }
+        if buf.len() >= 1 << 16 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "final path too long"));
+        }
+        buf.resize(n + 1, 0);
+    }
+}
+
+/// 01-F6: NTFS resolves an 8.3 short name (`TRASH~1`, `OBSIDI~1`) itself, even under `\\?\`, so
+/// a component that is not the entry's own name could reach a dot-hidden entry. Every
+/// generated short name contains `~`, so only those components pay for the lookup: the opened
+/// entry's long name must equal the requested component (case aside, NTFS is case-blind).
+fn short_alias(comp: &OsStr, f: &File) -> io::Result<bool> {
+    let want = comp.to_string_lossy();
+    if !want.contains('~') {
+        return Ok(false);
+    }
+    Ok(long_leaf(f)?.to_lowercase() != want.to_lowercase())
+}
+
+/// 01-F6 for a leaf that may not exist yet: opened attributes-only and nofollow; absent = no alias
+fn leaf_short_alias(dir: &Path, leaf: &OsStr) -> io::Result<bool> {
+    if !leaf.to_string_lossy().contains('~') {
+        return Ok(false);
+    }
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    const FILE_SHARE_DELETE: u32 = 0x4;
+    let f = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(dir.join(leaf));
+    match f {
+        Ok(f) => short_alias(leaf, &f),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// 01-F5/F10: a fixed-shape staging name, `.os-<16 hex>.tmp` (25 units). It never embeds a
+/// caller-chosen name, so nothing in a candidate (`:` = a stream, `\`, `..`) can steer where the
+/// staged bytes land, and a 255-unit leaf can still be saved. Not FILE_ATTRIBUTE_HIDDEN: the
+/// rename would carry the attribute onto the note.
+fn tmp_name() -> io::Result<String> {
     let mut buf = [0u8; 8];
     getrandom_fill(&mut buf)?;
     let hex: String = buf.iter().map(|b| format!("{b:02x}")).collect();
-    Ok(format!(".os-{hex}-{}", leaf.to_string_lossy()))
+    Ok(format!(".os-{hex}.tmp"))
 }
 
 pub(super) fn getrandom_fill(buf: &mut [u8]) -> io::Result<()> {
@@ -319,6 +452,7 @@ impl Vault {
     pub fn open(root: &Path) -> io::Result<Vault> {
         let croot = root.canonicalize()?;
         let _ = open_dir_nofollow(&croot)?;
+        warn_if_world_writable(&croot);
         Ok(Vault { root: croot })
     }
 
@@ -337,7 +471,12 @@ impl Vault {
         for c in comps {
             cur.push(c);
             match open_dir_nofollow(&cur) {
-                Ok(f) => held.push(f),
+                Ok(f) => {
+                    if short_alias(c, &f)? {
+                        return Err(refused(rel, "8.3 short-name alias in vault path"));
+                    }
+                    held.push(f)
+                }
                 Err(e) if e.kind() == io::ErrorKind::NotFound && create => {
                     fs::create_dir(&cur).or_else(|e2| {
                         if e2.kind() == io::ErrorKind::AlreadyExists {
@@ -381,12 +520,18 @@ impl Vault {
         let comps = parts(rel)?;
         let (leaf, dirs) = comps.split_last().ok_or_else(|| refused(rel, "empty path"))?;
         let d = self.walk(rel, dirs, create)?;
+        if leaf_short_alias(&d.path, leaf)? {
+            return Err(refused(rel, "8.3 short-name alias in vault path"));
+        }
         Ok((d, (*leaf).to_owned()))
     }
 
+    /// 01-F3: the same confined walk as every other op (unix.rs is_file): `rel` goes through
+    /// `parts()` (no prefix, root or `..`, so no `D:\`, `\\host\share` or `\\.\pipe\` and no
+    /// verbatim-path `..` normalisation), parents are opened nofollow and held
     pub fn is_file(&self, rel: &Path) -> bool {
-        let p = self.abs(rel);
-        match open_nofollow(&p, false) {
+        let Ok((d, leaf)) = self.parent(rel, false) else { return false };
+        match open_nofollow(&d.path.join(&leaf), false) {
             Ok(f) => f.metadata().map(|m| m.is_file() && !is_reparse(&m)).unwrap_or(false),
             Err(_) => false,
         }
@@ -439,7 +584,7 @@ impl Vault {
                 return Err(refused(rel, "target is not a regular file"));
             }
         }
-        let tmp = d.path.join(tmp_name(&leaf)?);
+        let tmp = d.path.join(tmp_name()?);
         let r = (|| -> io::Result<()> {
             let mut f = OpenOptions::new()
                 .write(true)
@@ -555,10 +700,7 @@ impl Vault {
         keep_src: bool,
     ) -> Result<Imported, ImportErr> {
         let d = self.dir(dir, false).map_err(ImportErr::Io)?;
-        let mut sf = OpenOptions::new()
-            .read(true)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(src)
+        let mut sf = open_settled(src, 0, |flags| OpenOptions::new().read(true).custom_flags(flags).open(src))
             .map_err(|e| {
                 if e.kind() == io::ErrorKind::PermissionDenied {
                     ImportErr::NotRegular
@@ -579,8 +721,10 @@ impl Vault {
         let id0 = file_id_handle(&sf).map_err(ImportErr::Io)?;
         let mtime0 = st0.modified().ok();
         let mut names = names.peekable();
-        let first = names.peek().cloned().ok_or(ImportErr::NoFreeName)?;
-        let tmp = d.path.join(tmp_name(std::ffi::OsStr::new(&first)).map_err(ImportErr::Io)?);
+        if names.peek().is_none() {
+            return Err(ImportErr::NoFreeName);
+        }
+        let tmp = d.path.join(tmp_name().map_err(ImportErr::Io)?);
         let unstage = || {
             let _ = fs::remove_file(&tmp);
         };
@@ -664,10 +808,7 @@ impl Vault {
         if keep_src {
             return Ok(Imported { name, src: SrcFate::Copied, how });
         }
-        let fate = match OpenOptions::new()
-            .read(true)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(src)
+        let fate = match open_settled(src, 0, |flags| OpenOptions::new().read(true).custom_flags(flags).open(src))
             .and_then(|f| file_id_handle(&f))
         {
             Ok(id) if id == id0 => match fault("import:unlink-src").and_then(|_| fs::remove_file(src)) {
@@ -768,12 +909,14 @@ impl Vault {
             }
             Err(e) => return Err(e),
         }
-        let mut o = OpenOptions::new();
-        o.read(true).write(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-        if append {
-            o.append(true).create(true);
-        }
-        let f = o.open(&full)?;
+        let f = open_settled(&full, 0, |flags| {
+            let mut o = OpenOptions::new();
+            o.read(true).write(true).custom_flags(flags);
+            if append {
+                o.append(true).create(true);
+            }
+            o.open(&full)
+        })?;
         let meta = f.metadata()?;
         if is_reparse(&meta) || !meta.is_file() {
             return Err(refused(rel, "not a regular file"));
@@ -956,8 +1099,12 @@ pub fn plugin_unroot<'a>(root: &Path, path: &'a str) -> std::borrow::Cow<'a, str
         }
         for sep in ['/', '\\'] {
             let prefix = format!("{rs}{sep}");
-            if path.len() > prefix.len() && path[..prefix.len()].eq_ignore_ascii_case(&prefix) {
-                return path[prefix.len()..].replace('\\', "/").into();
+            // 01-F1: `get`, never `[..n]`: byte n may fall inside a multi-byte char of
+            // `path` (`C:\notesé\x` against root `C:\notes`), where a slice panics
+            if path.len() > prefix.len() && path.get(..prefix.len()).is_some_and(|h| h.eq_ignore_ascii_case(&prefix)) {
+                if let Some(rest) = path.get(prefix.len()..) {
+                    return rest.replace('\\', "/").into();
+                }
             }
         }
     }
@@ -1122,9 +1269,11 @@ pub struct WalkEntry {
 /// unix backend: the pending work lives on the heap and a directory's entries
 /// are collected (its handle closed) before any child is opened.
 pub fn walk_tree(root: &Path, max_depth: usize, mut visit: impl FnMut(&WalkEntry, usize) -> bool) {
+    // 01-F4: every directory is listed through the confined walk of ONE vault handle
+    let Ok(v) = Vault::open(root) else { return };
     let mut stack: Vec<(std::vec::IntoIter<WalkEntry>, usize)> = Vec::new();
     if max_depth > 0 {
-        stack.push((list_dir(root, Path::new("")).into_iter(), 1));
+        stack.push((list_dir(&v, root, Path::new("")).into_iter(), 1));
     }
     while let Some((it, depth)) = stack.last_mut() {
         let depth = *depth;
@@ -1133,7 +1282,7 @@ pub fn walk_tree(root: &Path, max_depth: usize, mut visit: impl FnMut(&WalkEntry
             continue;
         };
         if visit(&e, depth) && depth < max_depth {
-            stack.push((list_dir(root, &e.rel).into_iter(), depth + 1));
+            stack.push((list_dir(&v, root, &e.rel).into_iter(), depth + 1));
         }
     }
 }
@@ -1141,9 +1290,15 @@ pub fn walk_tree(root: &Path, max_depth: usize, mut visit: impl FnMut(&WalkEntry
 /// the entries of the directory `rel` under `root`, in read_dir order; the
 /// handle is closed on return. Type and size come from the listing
 /// (DirEntry, no reparse point followed).
-fn list_dir(root: &Path, rel: &Path) -> Vec<WalkEntry> {
-    let Ok(rd) = fs::read_dir(root.join(rel)) else { return Vec::new() };
-    rd.flatten()
+/// 01-F4: the directory is NOT re-opened by path (FindFirstFileExW follows a junction in any
+/// component). `v.dir(rel)` walks it nofollow and holds every component without
+/// FILE_SHARE_DELETE while it is listed, so a directory renamed and replaced by a junction
+/// after the visitor saw it is refused (nothing listed), not followed out of the vault.
+fn list_dir(v: &Vault, root: &Path, rel: &Path) -> Vec<WalkEntry> {
+    let Ok(d) = v.dir(rel, false) else { return Vec::new() };
+    let Ok(rd) = fs::read_dir(&d.path) else { return Vec::new() };
+    let out: Vec<WalkEntry> = rd
+        .flatten()
         .map(|e| {
             let name = e.file_name();
             let r = rel.join(&name);
@@ -1155,7 +1310,9 @@ fn list_dir(root: &Path, rel: &Path) -> Vec<WalkEntry> {
                 len: e.metadata().map(|m| m.len()).unwrap_or(0),
             }
         })
-        .collect()
+        .collect();
+    drop(d);
+    out
 }
 
 /// tree walk that never descends a symlink or junction (reparse point): `out`
@@ -1182,6 +1339,172 @@ pub fn walk_real_dirs(dir: &Path, base: &Path, out: &mut Vec<String>) {
 }
 
 pub const MAX_WALK_DEPTH: usize = 256;
+
+/* 09-F2 — vault ACLs. Windows has no umask: a new directory inherits its parent's DACL, and both
+   C:\ (subfolders) and Windows-formatted data volumes grant Authenticated Users "Modify". A vault
+   the app creates there would be writable by every other account on the machine. New vaults get
+   an explicit PROTECTED DACL (no inheritance from the parent): owner, SYSTEM and Administrators,
+   full control, inherited by everything below. Existing vaults are checked once per process when
+   first opened, and a vault that Everyone / Authenticated Users / Users / Interactive may write is
+   reported on stderr. */
+
+/// owner (OW = Owner Rights), SYSTEM, Administrators; P = protected, OICI = files and subfolders.
+const VAULT_SDDL: &str = "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(s: *const u16, rev: u32, sd: *mut *mut core::ffi::c_void, size: *mut u32) -> i32;
+    fn GetNamedSecurityInfoW(
+        name: *const u16, otype: i32, info: u32, owner: *mut *mut core::ffi::c_void, group: *mut *mut core::ffi::c_void,
+        dacl: *mut *mut core::ffi::c_void, sacl: *mut *mut core::ffi::c_void, sd: *mut *mut core::ffi::c_void,
+    ) -> u32;
+    fn GetAce(acl: *const core::ffi::c_void, idx: u32, ace: *mut *mut core::ffi::c_void) -> i32;
+    fn ConvertSidToStringSidW(sid: *const core::ffi::c_void, out: *mut *mut u16) -> i32;
+    fn GetSecurityDescriptorControl(sd: *const core::ffi::c_void, ctl: *mut u16, rev: *mut u32) -> i32;
+}
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateDirectoryW(path: *const u16, sa: *const SecurityAttributes) -> i32;
+    fn LocalFree(h: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+}
+#[repr(C)]
+struct SecurityAttributes {
+    n_length: u32,
+    sd: *mut core::ffi::c_void,
+    inherit: i32,
+}
+
+fn create_dir_with_sddl(p: &Path, sddl: &str) -> io::Result<()> {
+    let s: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
+    let mut sd: *mut core::ffi::c_void = std::ptr::null_mut();
+    // SDDL_REVISION_1
+    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(s.as_ptr(), 1, &mut sd, std::ptr::null_mut()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let sa = SecurityAttributes { n_length: std::mem::size_of::<SecurityAttributes>() as u32, sd, inherit: 0 };
+    let w = wide_z(p);
+    let ok = unsafe { CreateDirectoryW(w.as_ptr(), &sa) };
+    let err = if ok == 0 { Some(io::Error::last_os_error()) } else { None };
+    unsafe { LocalFree(sd) };
+    match err {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// Create a NEW vault directory (parents as needed, with their inherited ACL) whose own DACL is
+/// protected: only its owner, SYSTEM and Administrators get access, whatever the parent grants.
+/// Fails if `p` already exists, like CreateDirectoryW.
+pub fn create_vault_dir(p: &Path) -> io::Result<()> {
+    if let Some(parent) = p.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    create_dir_with_sddl(p, VAULT_SDDL)
+}
+
+/// SIDs that mean "any other local account": Everyone, Authenticated Users, BUILTIN\Users,
+/// Interactive.
+const BROAD_SIDS: [&str; 4] = ["S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-4"];
+/// FILE_WRITE_DATA | FILE_APPEND_DATA (add file / add subfolder on a directory) | FILE_DELETE_CHILD
+/// | WRITE_DAC | WRITE_OWNER | GENERIC_ALL | GENERIC_WRITE.
+const WRITE_BITS: u32 = 0x2 | 0x4 | 0x40 | 0x4_0000 | 0x8_0000 | 0x1000_0000 | 0x4000_0000;
+
+fn sid_string(sid: *const core::ffi::c_void) -> Option<String> {
+    let mut out: *mut u16 = std::ptr::null_mut();
+    if unsafe { ConvertSidToStringSidW(sid, &mut out) } == 0 || out.is_null() {
+        return None;
+    }
+    let mut n = 0usize;
+    while unsafe { *out.add(n) } != 0 {
+        n += 1;
+    }
+    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(out, n) });
+    unsafe { LocalFree(out as *mut _) };
+    Some(s)
+}
+
+/// What the DACL of `p` says: (writable by a broad group — the offending SIDs —, DACL protected).
+/// A NULL DACL grants everyone everything and reports as "S-1-1-0". Allow ACEs only (deny ACEs can
+/// only narrow, so this may over-report, never under-report). Inherit-only ACEs count: they decide
+/// who may write the notes and folders below.
+fn dacl_report(p: &Path) -> io::Result<(Vec<String>, bool)> {
+    const SE_FILE_OBJECT: i32 = 1;
+    const DACL_SECURITY_INFORMATION: u32 = 4;
+    const SE_DACL_PROTECTED: u16 = 0x1000;
+    let w = wide_z(p);
+    let mut dacl: *mut core::ffi::c_void = std::ptr::null_mut();
+    let mut sd: *mut core::ffi::c_void = std::ptr::null_mut();
+    let rc = unsafe {
+        GetNamedSecurityInfoW(
+            w.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), &mut dacl,
+            std::ptr::null_mut(), &mut sd,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::from_raw_os_error(rc as i32));
+    }
+    let mut ctl: u16 = 0;
+    let mut rev: u32 = 0;
+    let protected = unsafe { GetSecurityDescriptorControl(sd, &mut ctl, &mut rev) } != 0 && ctl & SE_DACL_PROTECTED != 0;
+    let mut broad = Vec::new();
+    if dacl.is_null() {
+        broad.push(BROAD_SIDS[0].to_string());
+    } else {
+        // ACL header: AclRevision u8, Sbz1 u8, AclSize u16, AceCount u16, Sbz2 u16
+        let count = unsafe { std::ptr::read_unaligned((dacl as *const u8).add(4) as *const u16) } as u32;
+        for i in 0..count {
+            let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
+            if unsafe { GetAce(dacl, i, &mut ace) } == 0 || ace.is_null() {
+                continue;
+            }
+            // ACE_HEADER: AceType u8, AceFlags u8, AceSize u16; then Mask u32, then the SID.
+            let b = ace as *const u8;
+            let kind = unsafe { *b };
+            if kind != 0 {
+                continue; // ACCESS_ALLOWED_ACE_TYPE only
+            }
+            let mask = unsafe { std::ptr::read_unaligned(b.add(4) as *const u32) };
+            if mask & WRITE_BITS == 0 {
+                continue;
+            }
+            if let Some(s) = sid_string(unsafe { b.add(8) } as *const _) {
+                if BROAD_SIDS.contains(&s.as_str()) && !broad.contains(&s) {
+                    broad.push(s);
+                }
+            }
+        }
+    }
+    unsafe { LocalFree(sd) };
+    Ok((broad, protected))
+}
+
+/// Once per process per vault root: warn when other local accounts may write the vault.
+fn warn_if_world_writable(root: &Path) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
+    match seen.lock() {
+        Ok(mut s) => {
+            if !s.insert(root.to_path_buf()) {
+                return;
+            }
+        }
+        Err(_) => return,
+    }
+    if let Ok((broad, _)) = dacl_report(root) {
+        if !broad.is_empty() {
+            eprintln!(
+                "opensidian: WARNING: vault {} is writable by other local accounts ({}). Anyone with an account on this PC can change its notes and the scripts plugins run from it. Restrict it with: icacls \"{}\" /inheritance:r /grant:r \"%USERNAME%\":(OI)(CI)F SYSTEM:(OI)(CI)F Administrators:(OI)(CI)F",
+                root.display(),
+                broad.join(", "),
+                root.display()
+            );
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -1258,6 +1581,299 @@ mod tests {
         let to = root.join("dest.md");
         let e = rename_durable(&from, &to).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::NotFound);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn junction(link: &Path, target: &Path) -> bool {
+        // mklink /J needs no privilege (a symlink would need Developer Mode or admin)
+        std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    }
+
+    /// 01-F1: a plugin path that shares the root's bytes up to a multi-byte char must not panic
+    /// (byte prefix.len() inside `é` / `€`); a non-ASCII root still unroots
+    #[test]
+    fn plugin_unroot_multibyte_paths_do_not_panic() {
+        let root = fresh("unroot");
+        let rs = root.to_str().unwrap().trim_end_matches('\\').to_string();
+        for tail in ["é\\x", "€x", "é", "€\\a\\b.md", "\u{1F600}/x"] {
+            let p = format!("{rs}{tail}");
+            assert_eq!(plugin_unroot(&root, &p), p.as_str(), "{p:?} is not under the root: unchanged");
+        }
+        assert_eq!(plugin_unroot(&root, &format!("{rs}\\sub\\n.md")), "sub/n.md");
+        assert_eq!(plugin_unroot(&root, &rs), "");
+        let uroot = root.join("vé€");
+        fs::create_dir_all(&uroot).unwrap();
+        let us = uroot.to_str().unwrap().to_string();
+        assert_eq!(plugin_unroot(&uroot, &format!("{us}/a/b.md")), "a/b.md");
+        assert_eq!(plugin_unroot(&uroot, &format!("{us}x\\a")), format!("{us}x\\a"));
+        // through plugin_op too: an existsSync of such a sibling is an error or false, never a crash
+        let _ = plugin_op(&root, "exists", &format!("{rs}é\\x"), None, None, false);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 01-F2: only links are refused; data tags (cloud files, dedup, WOF) are plain files
+    #[test]
+    fn reparse_tags_classify_by_name_surrogate() {
+        for t in [0xA000_000C_u32 /* SYMLINK */, 0xA000_0003 /* MOUNT_POINT */, 0x8000_001B /* APPEXECLINK */, 0x8000_0023 /* AF_UNIX */] {
+            assert_eq!(tag_class(t), Reparse::Link, "{t:#x}");
+        }
+        for t in [
+            0x9000_001A_u32, /* CLOUD */
+            0x9000_601A,     /* CLOUD_6 */
+            0x9000_F01A,     /* CLOUD_F */
+            0x8000_0013,     /* DEDUP */
+            0x8000_0017,     /* WOF */
+            0xC000_0004,     /* HSM */
+        ] {
+            assert_eq!(tag_class(t), Reparse::Data, "{t:#x}");
+        }
+    }
+
+    /// 01-F2: a WOF-compressed file (`compact /exe`, IO_REPARSE_TAG_WOF, a data tag) reads,
+    /// lists and stats like a plain file; a junction is still refused everywhere
+    #[test]
+    fn data_reparse_is_a_file_and_junction_is_refused() {
+        let root = fresh("wof");
+        let outside = fresh("wof-outside");
+        fs::write(outside.join("secret.md"), b"outside").unwrap();
+        let v = Vault::open(&root).unwrap();
+        let body: Vec<u8> = b"compressible line of text\n".iter().copied().cycle().take(256 * 1024).collect();
+        fs::write(root.join("w.md"), &body).unwrap();
+        let ok = std::process::Command::new("compact.exe")
+            .args(["/C", "/EXE:XPRESS4K"])
+            .arg(root.join("w.md"))
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        let tagged = fs::symlink_metadata(root.join("w.md")).map(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0).unwrap_or(false);
+        if ok && tagged {
+            assert_eq!(v.read(Path::new("w.md"), 1 << 20).unwrap(), body, "a WOF file reads its real bytes");
+            assert!(v.is_file(Path::new("w.md")));
+            assert_eq!(v.p_stat(Path::new("w.md")).unwrap().kind, "file");
+            assert!(v.p_list(Path::new("")).unwrap().contains(&("w.md".to_string(), "file")));
+            v.write_atomic(Path::new("w.md"), b"new", false).unwrap();
+            assert_eq!(fs::read(root.join("w.md")).unwrap(), b"new");
+        } else {
+            eprintln!("compact /exe gave no WOF reparse point here (ok={ok}, tagged={tagged}): data-tag part skipped");
+        }
+        assert!(junction(&root.join("j"), &outside), "mklink /J");
+        let e = v.read(Path::new("j/secret.md"), 1 << 20).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+        assert!(!v.is_file(Path::new("j/secret.md")));
+        assert!(v.p_stat(Path::new("j")).is_err());
+        assert!(v.write_atomic(Path::new("j/new.md"), b"x", false).is_err());
+        assert!(!outside.join("new.md").exists());
+        let _ = fs::remove_dir(root.join("j"));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    /// 01-F3: is_file goes through the confined walk: `..`, absolute, verbatim and UNC forms
+    /// (which Rust's join on a verbatim root would normalise or let replace the root) are false
+    #[test]
+    fn is_file_is_confined() {
+        let base = fresh("isfile");
+        let root = base.join("v");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(base.join("out.md"), b"o").unwrap();
+        fs::write(root.join("in.md"), b"i").unwrap();
+        let v = Vault::open(&root).unwrap();
+        assert!(v.is_file(Path::new("in.md")));
+        let abs_out = base.canonicalize().unwrap().join("out.md");
+        let plain_out = base.join("out.md");
+        for p in [
+            PathBuf::from("..\\out.md"),
+            PathBuf::from("sub\\..\\..\\out.md"),
+            abs_out.clone(),
+            plain_out.clone(),
+            PathBuf::from("\\Windows\\win.ini"),
+            PathBuf::from("C:\\Windows\\win.ini"),
+            PathBuf::from("\\\\.\\pipe\\nonexistent-os-test"),
+            PathBuf::from("\\\\?\\UNC\\localhost\\c$\\Windows\\win.ini"),
+        ] {
+            assert!(!v.is_file(&p), "{p:?} must not resolve outside the vault");
+        }
+        assert!(abs_out.exists() && plain_out.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// 01-F4: a directory the visitor saw as real and that is swapped for a junction before it
+    /// is listed is refused, so names from outside the vault never reach the walk
+    #[test]
+    fn walk_does_not_follow_a_junction_swapped_in_mid_walk() {
+        let root = fresh("walkswap");
+        let outside = fresh("walkswap-outside");
+        fs::write(outside.join("leaked-name.md"), b"x").unwrap();
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("sub").join("own.md"), b"x").unwrap();
+        let mut seen: Vec<String> = Vec::new();
+        let mut swapped = false;
+        walk_tree(&root, MAX_WALK_DEPTH, |e, _| {
+            seen.push(e.rel.to_string_lossy().into_owned());
+            if e.name == "sub" && !swapped {
+                fs::rename(root.join("sub"), root.join("sub-moved")).unwrap();
+                assert!(junction(&root.join("sub"), &outside), "mklink /J");
+                swapped = true;
+            }
+            e.ft.is_some_and(|t| t.is_dir())
+        });
+        assert!(swapped);
+        assert!(!seen.iter().any(|s| s.contains("leaked-name")), "outside names were listed: {seen:?}");
+        // an untouched tree still walks fully
+        let _ = fs::remove_dir(root.join("sub"));
+        let mut all: Vec<String> = Vec::new();
+        walk_tree(&root, MAX_WALK_DEPTH, |e, _| {
+            all.push(e.rel.to_string_lossy().into_owned());
+            e.ft.is_some_and(|t| t.is_dir())
+        });
+        all.sort();
+        assert_eq!(all, ["sub-moved", "sub-moved\\own.md"]);
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    /// 01-F5/F10: the staging name never embeds a candidate: a `:` first candidate leaves no
+    /// `.os-…-ab` file behind, and a 253-unit leaf can be saved (the old tmp name exceeded 255)
+    #[test]
+    fn staging_name_is_fixed_shape() {
+        let root = fresh("stage");
+        let src_dir = fresh("stage-src");
+        let v = Vault::open(&root).unwrap();
+        fs::create_dir_all(root.join("att")).unwrap();
+        let src = src_dir.join("a.png");
+        fs::write(&src, b"\x89PNGdata").unwrap();
+        let r = v.import_move(&src, Path::new("att"), &mut ["ab:c.png".to_string()].into_iter(), 1 << 20, b"\x89PNG", true);
+        assert!(matches!(r, Err(ImportErr::NoFreeName)), "{r:?}");
+        assert!(names_in(&root.join("att")).is_empty(), "left behind: {:?}", names_in(&root.join("att")));
+        let r = v
+            .import_move(&src, Path::new("att"), &mut ["ab:c.png".to_string(), "ok.png".to_string()].into_iter(), 1 << 20, b"\x89PNG", true)
+            .unwrap();
+        assert_eq!(r.name, "ok.png");
+        assert_eq!(names_in(&root.join("att")), ["ok.png"]);
+        let long = format!("{}.md", "a".repeat(250));
+        v.write_atomic(Path::new(&long), b"long", false).unwrap();
+        v.write_atomic(Path::new(&long), b"long2", true).unwrap();
+        assert_eq!(fs::read(root.join(&long)).unwrap(), b"long2");
+        let n = names_in(&root);
+        assert!(n.iter().all(|x| !x.starts_with(".os-")), "{n:?}");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&src_dir);
+    }
+
+    /// 09-F2: a new vault gets a protected DACL that grants no broad group anything, whatever the
+    /// parent says; the owner can still write notes in it; an existing directory is not reused.
+    #[test]
+    fn new_vault_dir_has_protected_private_dacl() {
+        let base = fresh("vacl");
+        // a parent as permissive as C:\ subfolders / a data volume: Authenticated Users Modify
+        let parent = base.join("open");
+        create_dir_with_sddl(&parent, "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;AU)").unwrap();
+        let (broad, _) = dacl_report(&parent).unwrap();
+        assert_eq!(broad, vec!["S-1-5-11".to_string()], "fixture must look world-writable");
+        let v = parent.join("deep").join("Vault");
+        create_vault_dir(&v).unwrap();
+        let (broad, protected) = dacl_report(&v).unwrap();
+        assert!(broad.is_empty(), "new vault writable by {broad:?}");
+        assert!(protected, "new vault DACL must not inherit from its parent");
+        fs::write(v.join("Welcome.md"), b"hi").unwrap();
+        let (broad, _) = dacl_report(&v.join("Welcome.md")).unwrap();
+        assert!(broad.is_empty(), "note inside the vault writable by {broad:?}");
+        assert!(Vault::open(&v).unwrap().is_file(Path::new("Welcome.md")));
+        assert_eq!(create_vault_dir(&v).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// 09-F2: the world-writable check sees Everyone / Users write ACEs (also inherit-only ones),
+    /// and ignores read-only grants and grants to other SIDs.
+    #[test]
+    fn world_writable_vault_is_detected() {
+        let base = fresh("wwv");
+        let cases: [(&str, &str, &[&str]); 5] = [
+            ("ro", "D:P(A;OICI;FA;;;OW)(A;OICI;0x1200a9;;;WD)", &[]),
+            ("wd", "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;WD)", &["S-1-1-0"]),
+            ("bu", "D:P(A;OICI;FA;;;OW)(A;;0x4;;;BU)", &["S-1-5-32-545"]),
+            ("io", "D:P(A;OICI;FA;;;OW)(A;OICIIO;GW;;;AU)", &["S-1-5-11"]),
+            ("sy", "D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)", &[]),
+        ];
+        for (name, sddl, want) in cases {
+            let d = base.join(name);
+            create_dir_with_sddl(&d, sddl).unwrap();
+            let (broad, protected) = dacl_report(&d).unwrap();
+            assert_eq!(broad, want.iter().map(|s| s.to_string()).collect::<Vec<_>>(), "{name}: {sddl}");
+            assert!(protected, "{name}");
+            // opening it only warns; it must not refuse
+            Vault::open(&d).unwrap();
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    fn short_name_of(p: &Path) -> Option<String> {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+        }
+        let w = wide_z(p);
+        let mut buf = vec![0u16; 1024];
+        let n = unsafe { GetShortPathNameW(w.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 || n >= buf.len() {
+            return None;
+        }
+        let s = String::from_utf16_lossy(&buf[..n]);
+        Some(s.rsplit('\\').next()?.to_owned())
+    }
+
+    /// 01-F6: a literal `~` name is an ordinary note; an 8.3 short name that aliases a dot-hidden
+    /// dir or file is refused for reads, writes and listings. The alias half only runs where the
+    /// runner volume generates short names (fsutil 8dot3name), otherwise it says so and skips.
+    #[test]
+    fn short_name_aliases_of_hidden_entries_are_refused() {
+        let root = fresh("short83");
+        let v = Vault::open(&root).unwrap();
+        v.write_atomic(Path::new("Notes~1\\a~2.md"), b"lit", false).unwrap();
+        assert_eq!(v.read(Path::new("Notes~1\\a~2.md"), 64).unwrap(), b"lit");
+        assert_eq!(v.read(Path::new("notes~1\\A~2.md"), 64).unwrap(), b"lit", "case alone is not an alias");
+        assert!(v.is_file(Path::new("Notes~1\\a~2.md")));
+
+        fs::create_dir_all(root.join(".trashcan-long").join("inner")).unwrap();
+        fs::write(root.join(".trashcan-long").join("Gone.md"), b"gone").unwrap();
+        fs::write(root.join(".hidden-note.md"), b"hid").unwrap();
+        let dir_short = short_name_of(&root.join(".trashcan-long"));
+        let file_short = short_name_of(&root.join(".hidden-note.md"));
+        let (Some(ds), Some(fs_)) = (dir_short, file_short) else {
+            eprintln!("GetShortPathNameW failed; skipping alias half");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        };
+        if ds.eq_ignore_ascii_case(".trashcan-long") || fs_.eq_ignore_ascii_case(".hidden-note.md") {
+            eprintln!("no 8.3 names on this volume; skipping alias half");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        assert!(ds.contains('~') && fs_.contains('~'), "{ds} {fs_}");
+        let via_dir = PathBuf::from(&ds).join("Gone.md");
+        let e = v.read(&via_dir, 64).unwrap_err();
+        assert!(e.to_string().contains("8.3 short-name alias"), "{e}");
+        assert!(!v.is_file(&via_dir));
+        assert!(v.write_atomic(&PathBuf::from(&ds).join("new.md"), b"x", false).is_err());
+        assert!(!root.join(".trashcan-long").join("new.md").exists());
+        assert!(v.dir(&PathBuf::from(&ds).join("inner"), false).is_err());
+        let e = v.read(Path::new(&fs_), 64).unwrap_err();
+        assert!(e.to_string().contains("8.3 short-name alias"), "{e}");
+        assert!(v.write_atomic(Path::new(&fs_), b"over", false).is_err());
+        assert!(v.unlink(Path::new(&fs_)).is_err());
+        assert_eq!(fs::read(root.join(".hidden-note.md")).unwrap(), b"hid");
         let _ = fs::remove_dir_all(&root);
     }
 }

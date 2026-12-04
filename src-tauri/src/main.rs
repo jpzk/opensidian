@@ -2758,6 +2758,11 @@ fn make_vault_dir(parent: &str, name: &str) -> Result<PathBuf, String> {
     if !sandbox::allows(Path::new(parent.trim())) {
         return Err(format!("sandboxed to {} — create the folder outside Opensidian, then pick it and restart", sandbox::confined_to().unwrap().display()));
     }
+    // 09-F2: Windows has no umask; the vault gets a protected owner/SYSTEM/Administrators DACL
+    // instead of inheriting "Authenticated Users: Modify" from C:\ or a data volume.
+    #[cfg(windows)]
+    vaultfs::create_vault_dir(&p).map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
     fs::create_dir_all(&p).map_err(|e| e.to_string())?;
     seed_new_vault(&p).map_err(|e| e.to_string())?;
     Ok(p)
