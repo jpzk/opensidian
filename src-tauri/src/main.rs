@@ -11234,7 +11234,7 @@ mod tests {
         }
         // WinHttpConnect: the Windows client (http_win.rs), reached only from plugin_store::http_get
         let net = ["soup::Session::", "TcpStream::connect", "TcpListener::bind", "UdpSocket::", "WinHttpConnect("];
-        let allowed = [("plugin_store.rs", "pub fn http_get("), ("http_win.rs", "pub fn get("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen(")];
+        let allowed = [("plugin_store.rs", "pub fn http_get("), ("http_win.rs", "pub fn get("), ("http_win.rs", "fn get_by("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen(")];
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
         let mut files = 0;
         for ent in fs::read_dir(dir).unwrap().flatten() {

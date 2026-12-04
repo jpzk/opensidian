@@ -625,6 +625,11 @@ pub fn install_pinned(fetch: Fetch, root: &Path, id: &str) -> Result<(Value, cra
     let man = fetch(&man_u, MAX_MANIFEST, "manifest.json")?;
     let m = check_manifest(&man, id)?;
     let main = fetch(&main_u, plugins::MAX_MAIN_JS, "main.js")?;
+    // 07-F2: the release API declared main.js's size; a body of any other length is a
+    // truncated (or swapped) download and is never written or pinned. 0 = no size given.
+    if main_n != 0 && main.len() as u64 != main_n {
+        return Err(format!("refused: main.js is {} bytes, the release says {main_n}", main.len()));
+    }
     let styles = match &css {
         Some((u, _)) => Some(fetch(u, plugins::MAX_STYLES, "styles.css")?),
         None => None,
@@ -1130,6 +1135,12 @@ mod tests {
         let f = net("big", "big", plugins::MAX_MAIN_JS + 1, "github.com");
         assert!(install(&f, &root, "big").unwrap_err().contains("over the"));
         assert!(!root.join(".obsidian/plugins/big").exists());
+        // 07-F2: a main.js shorter than the release's declared size is a truncated download
+        reset();
+        let f = net("short", "short", 30, "github.com");
+        let e = install(&f, &root, "short").unwrap_err();
+        assert!(e.contains("the release says 30"), "{e}");
+        assert!(!root.join(".obsidian/plugins/short/main.js").exists());
         reset();
         let _ = fs::remove_dir_all(&root);
     }
