@@ -27,7 +27,8 @@ document.head.innerHTML = ""; const st = document.createElement("style"); st.tex
 document.body.innerHTML = "<div class=\"app-container\">" + frame +
   "<div id=\"ribbon\"></div><div id=\"stabs\"></div>" +
   "<div id=\"rtabs\" class=\"wfinset\" style=\"width:400px\"></div>" +
-  "<div class=\"tabbar wfinset\" style=\"width:400px\"></div></div>";
+  "<div class=\"tabbar wfinset\" style=\"width:400px\"></div></div>" +
+  "<div id=\"side\" hidden></div><div id=\"main\"><div class=\"tabbar wlinset\"></div></div>";
 document.documentElement.classList.toggle("os-mac", mac);
 const cs = s => getComputedStyle(document.querySelector(s));
 const f = document.getElementById("wframe"), r = f.getBoundingClientRect();
@@ -36,6 +37,8 @@ return { cls: document.documentElement.className || "-", wframe: cs("#wframe").d
   wframe_bg: cs("#wframe").backgroundColor,
   buttons_shown: [...f.querySelectorAll("button")].filter(b => getComputedStyle(b).display !== "none" && b.getBoundingClientRect().width > 0).length,
   rtabs_pr: cs("#rtabs").paddingRight, tabbar_pr: cs(".tabbar.wfinset").paddingRight,
+  tabbar_pl: cs(".tabbar.wlinset").paddingLeft,
+  tabbar_pl_open: (document.getElementById("side").hidden = false, cs(".tabbar.wlinset").paddingLeft),
   ribbon_pt: cs("#ribbon").paddingTop, stabs_pt: cs("#stabs").paddingTop };'
 run(){ jq -n --arg s "$JS" --rawfile css "$R/ui/style.css" --arg fr "$FRAME" --argjson m "$1" '{script:$s,args:[$css,$fr,$m]}' \
   | curl -sf -X POST "http://127.0.0.1:$P/session/$SID/execute/sync" -H 'Content-Type: application/json' -d @- | jq -c '.value'; }
@@ -44,6 +47,7 @@ say "macos         $MAC"; say "linux/windows $LIN"
 ok=1; chk(){ local j=$1 k=$2 want=$3 got; got=$(jq -r ".$k" <<<"$j"); if [ "$got" = "$want" ]; then say "  ok   $4 $k=$got"; else say "  FAIL $4 $k=$got want $want"; ok=0; fi; }
 chk "$MAC" wframe none macos; chk "$MAC" rtabs_pr 0px macos; chk "$MAC" tabbar_pr 0px macos
 chk "$MAC" ribbon_pt 30px macos; chk "$MAC" stabs_pt 30px macos; chk "$MAC" buttons_shown 0 macos
+chk "$MAC" tabbar_pl 34px macos; chk "$MAC" tabbar_pl_open 0px macos
 chk "$LIN" cls - linux/windows; chk "$LIN" wframe block linux/windows; chk "$LIN" wframe_rect 0,0,140,32 linux/windows
-chk "$LIN" buttons_shown 3 linux/windows; chk "$LIN" rtabs_pr 140px linux/windows; chk "$LIN" tabbar_pr 140px linux/windows
+chk "$LIN" buttons_shown 3 linux/windows; chk "$LIN" rtabs_pr 140px linux/windows; chk "$LIN" tabbar_pr 140px linux/windows; chk "$LIN" tabbar_pl 0px linux/windows
 [ $ok = 1 ] && { say PASS; exit 0; } || { say FAIL; exit 1; }
