@@ -22,8 +22,16 @@
      [cpbb:<x>,<y>]                      the Browse button; [cpb...] browser.js tok() while browsing
      [cpa:<grants>,<outdated>,<seq>]    #74 Allowed programs list answered; [cpar:<x>,<y>] its first Revoke
      [cpt=<id>:<x>,<y>,<on>,<loaded>,<gear x|0>]   one per installed plugin
-     [cpn=<pane id>:<x>,<y>]             every community nav entry's centre
-     [ptab:<id>,<setting-items>,<elements>]  a plugin tab is on screen (display() ran) */
+     [cpn=<pane id>:<x>,<y>]             every plugin-related nav entry's centre (core, community,
+                                         core-canvas, core-daily-notes, core-file-recovery, plg:<id>)
+     [ptab:<id>,<setting-items>,<elements>]  a plugin tab is on screen (display() ran)
+   #425 "plugin section split" (gate plgnav, stock 1.13.7 recon goal/plcfg): core and community plugin
+   settings are kept apart like stock — Options > "Core plugins" (pane "core": one switch row per core
+   plugin this app implements, a-z, a search field over name + description, an Options gear on an enabled
+   row that has a pane) and a "Core plugins" GROUP (the enabled core plugins with a pane, a-z, live on
+   toggle) between Options and the Community plugins group. The Community plugins pane carries no core row.
+   Census on pane "core": [cpc=<id>:x,y,<on>,<loaded>] [cpcg=<id>:x,y] [cpcs:x,y] [cpcl:<id>|...] (the
+   VISIBLE rows in painted order); [snava:<pane>] (main.js) the nav entry marked active. */
 "use strict";
 (function () {
   /* gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
@@ -43,6 +51,18 @@
     s.appendChild(mk("path", { d: "M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M3.5 12.5l1.4-1.4M11.1 4.9l1.4-1.4" }));
     return s;
   }
+  /* #425: the pure rules of the core plugin split (stock 1.13.7, gate plgnav), here so tests/coresplit.rs runs
+     the REAL functions in JavaScriptCore. A core plugin is { id, name, desc, on, pane } (pane = its options
+     pane id or null). order: the Core plugins pane rows, a-z by name. group: the Core plugins nav group =
+     the enabled ones that have a pane, a-z. hit: the pane's search, name OR description, case-insensitive,
+     blank = every row. */
+  const coreByName = (a, b) => String(a.name).localeCompare(String(b.name));
+  const CORE_SPLIT = Object.freeze({
+    order: list => list.slice().sort(coreByName),
+    group: list => list.filter(c => c.on && c.pane).sort(coreByName),
+    hit: (q, name, desc) => { const s = String(q || "").trim().toLowerCase(); return !s || (String(name) + "\n" + String(desc)).toLowerCase().includes(s); },
+  });
+  Object.defineProperty(window, "__osCoreSplit", { value: CORE_SPLIT, writable: false, configurable: false });
   const host = window.__osPluginHost;
   if (!host || !host.app) return;
   const setting = host.app.setting;
@@ -110,10 +130,17 @@
       if (typeof sPane !== "undefined" && sPane === pane) d.classList.add("sel", "is-active");
       n.appendChild(d);
     };
-    // af-fix 2b (operator rule 2026-10-01, noplugins NP_WANT): no Core plugins entry, no CORE PLUGINS group,
-    // no Canvas entry — the Canvas settings pane opens from the board's own settings control (canvas-nav.js)
+    // #425 (stock 1.13.7): Options ends "... Keychain, Core plugins, Community plugins"; ours' Security stays last
+    entry("core", "Core plugins");
     entry("community", "Community plugins");
     entry("security", "Security");   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
+    // #425: the CORE PLUGINS group = the enabled core plugins that have an options pane, a-z (none -> no heading)
+    const cg = CORE_SPLIT.group(coreInfo());
+    if (cg.length) {
+      const hc = el("div", "snavh", "Core plugins"); hc.dataset.cp = "1";
+      n.appendChild(hc);
+      for (const c of cg) entry(c.pane, c.name);
+    }
     const tabs = setting.pluginTabs.filter(t => t && t.id);
     if (!tabs.length) return;
     const h = el("div", "snavh", "Community plugins"); h.dataset.cp = "1";
@@ -163,9 +190,10 @@
       updateTitle();
       return true;
     }
-    if (id === "core-canvas" && canvasPlugin()) return showCorePane(id);   // goal cvf-board; af-fix 2b: no nav entry, opened by the board gear
-    if (id === "core-daily-notes" && dailyPlugin()) return showCorePane(id);   // issue #115: no nav entry, opened by the Core plugins row gear
-    if (id === "core-file-recovery" && frPlugin()) return showCorePane(id);   // goal fh098: no nav entry either, opened by the File recovery row gear
+    if (id === "core") return showCorePane(id);   // #425: Options > Core plugins
+    if (id === "core-canvas" && canvasPlugin()) return showCorePane(id);   // goal cvf-board; #425: a Core plugins group entry while on, the row gear, the board gear
+    if (id === "core-daily-notes" && dailyPlugin()) return showCorePane(id);   // issue #115; #425: group entry while on + the row gear
+    if (id === "core-file-recovery" && frPlugin()) return showCorePane(id);   // goal fh098; #425: group entry while on + the row gear
     closeSpMenu();
     let t;
     if (id === "community") t = builtinOf("community");
@@ -269,36 +297,56 @@
       const r = row(c2, String(m.name || id), desc, ctls, restricted);
       r.dataset.plugin = id;
     }
-    /* goal canvas-core: the "Core plugins" section (the Core plugins nav entry stays removed,
-       goal/noplugins): one row per core plugin this app implements — today Canvas. Its toggle is
-       the plugin's enable()/disable(): the canvas view type + .canvas extension come and go with it,
-       and the choice persists app-wide. Not gated by restricted mode: it is app code, not a plugin. */
-    const core = coreList();
-    if (core.length) {
-      pg.appendChild(el("div", "ssec", "Core plugins"));
-      const c3 = el("div", "scard"); pg.appendChild(c3);
-      for (const [cid, p, name, desc] of core) {
-        const on = !!p.enabled;
-        const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "audio-recorder" ? setCoreOn(cid, !on) : on ? p.disable() : p.enable())));
-        t.dataset.core = cid;
-        const ctls = [t];
-        /* issue #115: Daily notes has no board to open its options from, so its row carries a gear (pane
-           core-daily-notes), like a community plugin's Options gear */
-        if ((cid === "daily-notes" || cid === "file-recovery") && p.cfg && on) {   // stock: the gear only while the core plugin is on (goal fh098: File recovery too)
-          const g = el("div", "sctl cpgear"); g.appendChild(gearSvg()); g.title = "Options"; g.tabIndex = 0;
-          g.setAttribute("role", "button"); g.setAttribute("aria-label", "Options"); g.dataset.coregear = cid;
-          const og = cid === "file-recovery" ? openFrSettings : openDailySettings;
-          g.onclick = ev => { ev.stopPropagation(); og(); };
-          g.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); og(); } };
-          ctls.unshift(g);
-        }
-        const r = row(c3, name, desc, ctls);
-        r.dataset.core = cid;
-      }
-    }
+    // #425: the core plugin switches left this pane for Options > Core plugins (buildCore; stock O9)
     buildAllowed(pg);
-    sRowsShown = 1 + (browser ? 1 : 0) + ids.length + core.length;
-    sEnabledShown = (restricted ? 0 : ids.length) + 1 + (browser ? 1 : 0) + core.length;
+    sRowsShown = 1 + (browser ? 1 : 0) + ids.length;
+    sEnabledShown = (restricted ? 0 : ids.length) + 1 + (browser ? 1 : 0);
+  }
+  /* #425: pane "core" (Options > Core plugins), stock 1.13.7's list: a search field, then one switch row per
+     core plugin this app implements, a-z by name (stock's unimplemented core plugins get no switch: a switch
+     for a feature that does nothing is not offered). Each switch is the plugin's enable()/disable() + the
+     vault's core-plugins.json (merged by settings.rs). An enabled row whose plugin has an options pane carries
+     an Options gear that opens it (Canvas too, like stock); a disabled row has none. Not gated by restricted
+     mode: core plugins are app code. The search keeps the rows whose name OR description contains the text,
+     case-insensitively, as you type (no empty-state text, like stock); it survives a switch's rebuild. */
+  let coreQ = "";
+  function coreFilter() {
+    let n = 0;
+    for (const r of document.querySelectorAll("#spage .srow[data-core]")) {
+      const hit = CORE_SPLIT.hit(coreQ, r.dataset.cname || "", r.dataset.cdesc || "");
+      r.hidden = !hit; r.style.display = hit ? "" : "none"; if (hit) n++;   // .srow paints display:flex over [hidden]
+    }
+    sRowsShown = n; sEnabledShown = n;
+  }
+  function buildCore(pg) {
+    const sb = el("input", "sctl text live cpc-search");
+    sb.id = "cpcsearch"; sb.type = "search"; sb.spellcheck = false; sb.autocomplete = "off";
+    sb.placeholder = "Search plugins..."; sb.setAttribute("aria-label", "Search plugins"); sb.value = coreQ;
+    sb.onmousedown = ev => ev.stopPropagation();
+    sb.onkeydown = ev => { if (ev.key === "Escape") { sb.blur(); return; } ev.stopPropagation(); };   // Escape still closes Settings
+    sb.oninput = () => { coreQ = sb.value; coreFilter(); if (typeof updateTitle === "function") updateTitle(); };
+    sb.style.cssText = "width:100%;box-sizing:border-box;color:var(--text-chrome);background:var(--bg-surface)";
+    const sw = el("div", "cpc-searchrow"); sw.style.cssText = "margin:0 0 10px"; sw.appendChild(sb); pg.appendChild(sw);
+    const c3 = el("div", "scard"); pg.appendChild(c3);
+    const core = CORE_SPLIT.order(coreInfo());
+    for (const c of core) {
+      const cid = c.id, p = c.p, name = c.name, desc = c.desc, on = c.on;
+      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "audio-recorder" ? setCoreOn(cid, !on) : on ? p.disable() : p.enable())));
+      t.dataset.core = cid;
+      const ctls = [t];
+      const pid = on ? c.pane : null;   // stock: the gear only while the core plugin is on, and only if it has options
+      if (pid) {
+        const g = el("div", "sctl cpgear"); g.appendChild(gearSvg()); g.title = "Options"; g.tabIndex = 0;
+        g.setAttribute("role", "button"); g.setAttribute("aria-label", "Options"); g.dataset.coregear = cid;
+        const og = cid === "daily-notes" ? openDailySettings : cid === "file-recovery" ? openFrSettings : () => showSettingsPage(pid);   // the first two remember the pane to come back to
+        g.onclick = ev => { ev.stopPropagation(); og(); };
+        g.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); og(); } };
+        ctls.unshift(g);
+      }
+      const r = row(c3, name, desc, ctls);
+      r.dataset.core = cid; r.dataset.cname = name; r.dataset.cdesc = desc;
+    }
+    coreFilter();
   }
   /* #74 "Allowed programs": every "Always allow this program" grant (all vaults), listed from
      the backend's spawn_allow_list — vault, plugin + version, program, date, and "outdated" when
@@ -352,6 +400,16 @@
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
   };
+  /* #425: the options pane of a core plugin, or null: Canvas always has one, Daily notes / File recovery once
+     their config reader is up (p.cfg); Audio recorder has none (like stock). corePane(id) = its pane id */
+  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", "file-recovery": "core-file-recovery" };
+  function corePane(cid, p) {
+    const pid = CORE_PANE[cid] || null;
+    if (!pid || p === undefined) return pid;
+    return cid === "canvas" || (p && p.cfg) ? pid : null;
+  }
+  // #425: coreList() as CORE_SPLIT items ({ id, p, name, desc, on, pane })
+  const coreInfo = () => coreList().map(([id, p, name, desc]) => ({ id, p, name, desc, on: !!p.enabled, pane: corePane(id, p) }));
   function coreList() {
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).filter(id => ps[id] && typeof ps[id].enable === "function")
@@ -362,6 +420,7 @@
     try { await f(); } catch (e) { console.error("[plugin] settings:", e); }
     busy = false;
     if (settingsOpen && sPane === "community") rebuild();
+    else if (settingsOpen && sPane === "core") showCorePane(sPane);   // #425: Options > Core plugins
     else if (settingsOpen && sPane === "core-canvas") showCorePane(sPane);   // goal cvf-board
     else if (settingsOpen && sPane === "core-daily-notes") showCorePane(sPane);   // issue #115
     else if (settingsOpen && sPane === "core-file-recovery") showCorePane(sPane);   // goal fh098
@@ -569,7 +628,7 @@
     leaveTab(); closeSpMenu();
     const pg = clearPage(id, "rows");
     // af-fix 2b: no extra heading — the page keeps develop's layout so its last row (zoom threshold) stays on screen
-    if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else buildCanvasPage(pg);
+    if (id === "core") buildCore(pg); else if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else buildCanvasPage(pg);
     if (typeof updateTitle === "function") updateTitle();
     return true;
   }
@@ -703,8 +762,8 @@
   }
   function leaveCanvasPane() {
     if (sPane === "core-canvas") { sPane = cvPrevPane || "general"; cvPrevPane = null; }
-    else if (sPane === "core-daily-notes") { sPane = dnPrevPane || "community"; dnPrevPane = null; }   // issue #115: no nav entry either
-    else if (sPane === "core-file-recovery") { sPane = frPrevPane || "community"; frPrevPane = null; }   // goal fh098: no nav entry either
+    else if (sPane === "core-daily-notes") { sPane = dnPrevPane || "core"; dnPrevPane = null; }   // issue #115; #425: the Core plugins pane holds its gear
+    else if (sPane === "core-file-recovery") { sPane = frPrevPane || "core"; frPrevPane = null; }   // goal fh098; #425: the Core plugins pane holds its gear
   }
   function coreTok() {
     let t = "";
@@ -742,12 +801,18 @@
         t += " [cpt=" + id + ":" + ctr(tg) + "," + (tg.classList.contains("on") ? 1 : 0) + "," +
              (s.loaded.includes(id) ? 1 : 0) + "," + (g ? ctr(g).split(",")[0] : 0) + "]";
       }
-      for (const tg of document.querySelectorAll("#spage .toggle[data-core]")) {
+    } else if (sPane === "core") {   // #425: Options > Core plugins
+      const vis = [];
+      for (const tg of document.querySelectorAll("#spage .srow[data-core]:not([hidden]) .toggle[data-core]")) {
         const p = (host.app.internalPlugins.plugins || {})[tg.dataset.core];
+        vis.push(tg.dataset.core);
         t += " [cpc=" + tg.dataset.core + ":" + ctr(tg) + "," + (tg.classList.contains("on") ? 1 : 0) + "," + (p && p._loaded ? 1 : 0) + "]";
         const cg = tg.parentNode && tg.parentNode.querySelector("[data-coregear]");
-        if (cg) t += " [cpcg=" + tg.dataset.core + ":" + ctr(cg) + "]";   // issue #115: the Daily notes row gear
+        if (cg) t += " [cpcg=" + tg.dataset.core + ":" + ctr(cg) + "]";   // the row's Options gear (issue #115)
       }
+      const sb = document.getElementById("cpcsearch");
+      if (sb) t += " [cpcs:" + ctr(sb) + "]";
+      t += " [cpcl:" + vis.join("|") + "]";
     } else if (sPane === "core-file-recovery") {
       t += frTok();
     } else if (sPane === "core-daily-notes") {
