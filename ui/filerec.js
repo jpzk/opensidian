@@ -197,7 +197,10 @@ var FR = null;
   }
   async function choose(p) {
     if (!mo) return;
-    mo.file = p; mo.input.value = label(p); mo.pick.hidden = true; mo.input.blur();
+    /* FR-TYPES-S1/S2: the version query of a big note is slow; the modal names the new file only once its rows are in
+       (stale rows of the previous file are dropped at once, so a reader never sees file=new with rows=old) */
+    mo.want = p; mo.input.value = label(p); mo.pick.hidden = true; mo.input.blur();
+    if (mo.file !== p) { mo.vers = []; mo.sel = -1; mo.text = ""; mo.dl = null; mo.list.innerHTML = ""; }
     let vers = [];
     try {
       /* every stored spelling of this NFC name (NFD + NFC after a recreate), newest first */
@@ -205,7 +208,7 @@ var FR = null;
       const all = await Promise.all(raws.map(r => inv("filehist_versions", { path: r }).then(a => (Array.isArray(a) ? a : []))));
       vers = [].concat(...all).sort((a, b) => b.ts_ms - a.ts_ms || b.seq - a.seq);
     } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
-    if (!mo || mo.file !== p) return;
+    if (!mo || mo.want !== p) return;
     mo.vers = Array.isArray(vers) ? vers : [];
     mo.title.textContent = label(p).split("/").pop();
     mo.list.innerHTML = "";
@@ -216,6 +219,7 @@ var FR = null;
       r.onclick = () => select(i);
       mo.list.appendChild(r);
     });
+    mo.file = p;
     mo.sel = -1;
     if (mo.vers.length) await select(0); else paintRight();
   }
@@ -307,7 +311,7 @@ var FR = null;
     if (!on()) return false;
     if (!mo) build();
     mo.root.hidden = false;
-    mo.file = null; mo.vers = []; mo.sel = -1; mo.text = ""; mo.dl = null; mo.input.value = ""; mo.list.innerHTML = ""; mo.title.textContent = "";
+    mo.file = null; mo.want = null; mo.vers = []; mo.sel = -1; mo.text = ""; mo.dl = null; mo.input.value = ""; mo.list.innerHTML = ""; mo.title.textContent = "";
     paintRight();
     await refreshFiles();
     if (!mo) return true;
@@ -350,7 +354,7 @@ var FR = null;
     if (!(await askClear())) return false;
     try { await inv("filehist_clear"); say("Local history cleared.", "file-recovery"); }
     catch (e) { say("File recovery: " + errStr(e), "file-recovery"); return false; }
-    if (mo) { await refreshFiles(); mo.file = null; mo.vers = []; mo.sel = -1; mo.list.innerHTML = ""; mo.input.value = ""; paintRight(); }
+    if (mo) { await refreshFiles(); mo.file = null; mo.want = null; mo.vers = []; mo.sel = -1; mo.list.innerHTML = ""; mo.input.value = ""; paintRight(); }
     return true;
   }
   /* the palette command: the active note's local history (A4) */
