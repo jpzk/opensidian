@@ -638,8 +638,8 @@
   }
   /* ---- goal fh098: the File recovery options pane (core-file-recovery), stock's four rows (RECON A2, shot 02):
      Snapshot interval + History length (text fields, written as you type to <vault>/.obsidian/file-recovery.json
-     {"intervalMinutes","keepDays"} through FR.cfg: merge, unknown keys kept, ranges checked by settings.rs; a value
-     that is not a whole number in range is not written), Snapshots: View (the recovery modal over Settings, empty
+     {"intervalMinutes","keepDays"} through FR.cfg: merge, unknown keys and untouched raw values kept (FR-ENTRY-20);
+     a value that is not a number >= min is not written, a blank field commits 0 (FR.parseField)), Snapshots: View (the recovery modal over Settings, empty
      "Choose a file..." picker, A3), Clear history: Clear (asks, then purges, A19).
      Census while open: [frsp=<int|keep|view|clear>:x,y,<value>] */
   const frPlugin = () => { const ip = host.app.internalPlugins; const p = ip && ip.plugins && ip.plugins["file-recovery"]; return p && p.cfg ? p : null; };
@@ -655,13 +655,21 @@
     const num = (ctl, key, max, min) => {
       const f = el("input", "sctl text live");
       f.type = "text"; f.spellcheck = false; f.autocomplete = "off"; f.inputMode = "numeric";
-      f.value = String(cfg.get(key)); f.dataset.frsp = ctl;
+      f.value = cfg.shown(key); f.dataset.frsp = ctl;
       f.style.cssText = "width:220px;color:var(--text-chrome);background:var(--bg-surface)";
       f.onmousedown = ev => ev.stopPropagation();
       f.onkeydown = ev => { if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };
+      /* FR-ENTRY-13/14, FR-STORE-08: numeric text is a number ("1e2" = 100, "0.25" = 0.25); a value below min (or not a
+         number) is rejected SILENTLY: the field keeps the text, the file keeps the last valid value. A BLANK field is
+         stored as 0 when committed (Tab / Enter / blur), never per keystroke (select-all + Backspace before typing). */
       f.oninput = () => {
-        const v = f.value.trim();
-        if (/^[0-9]{1,9}$/.test(v) && Number(v) >= min && Number(v) <= max) cfg.set({ [key]: Number(v) });
+        const n = FR.parseField(f.value, min, max);
+        if (typeof n === "number") cfg.set({ [key]: n });
+        if (typeof updateTitle === "function") updateTitle();
+      };
+      f.onchange = () => {
+        const n = FR.parseField(f.value, min, max);
+        if (n === null) cfg.set({ [key]: 0 });
         if (typeof updateTitle === "function") updateTitle();
       };
       return f;
