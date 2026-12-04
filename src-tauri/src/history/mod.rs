@@ -155,6 +155,11 @@ pub enum Skip {
     TooLarge(u64),
 }
 
+/// Default [`Config::max_file_bytes`]. Stock stores a note of any size in
+/// full (FR-STORE-33: a 70 MiB note, row "70.00 MB"); this bound only keeps
+/// one pathological file from making the app buffer gigabytes in memory.
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Files above this size are not copied into history.
@@ -167,7 +172,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { max_file_bytes: 64 * 1024 * 1024, rename_window_ms: 10_000 }
+        Config { max_file_bytes: MAX_FILE_BYTES, rename_window_ms: 10_000 }
     }
 }
 
@@ -376,7 +381,7 @@ pub fn copy_store(from_app_data: &Path, from_id: &str, to_app_data: &Path, to_id
         Ok(())
     }
     copy_tree(&src, &tmp, true)?;
-    let body = serde_json::to_vec(&Meta { format: STORE_FORMAT, vault_id: to_id.to_string() })
+    let body = serde_json::to_vec(&Meta::new(to_id))
         .map_err(|e| HistoryError::Meta(e.to_string()))?;
     {
         let mut f = fsx::create_private(&tmp.join("store.json"))?;
@@ -423,6 +428,135 @@ fn resolve(p: &Path) -> Result<PathBuf, HistoryError> {
 struct Meta {
     format: u32,
     vault_id: String,
+    /// Canonical vault root this store was last opened for (vault move
+    /// detection, [`adopt_moved`]). Absent in stores written before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    root: Option<String>,
+    /// [`vault_fingerprint`] of that root directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fp: Option<String>,
+}
+
+impl Meta {
+    fn new(vault_id: &str) -> Meta {
+        Meta { format: STORE_FORMAT, vault_id: vault_id.to_string(), root: None, fp: None }
+    }
+}
+
+/// Write `m` as `dir/store.json` atomically (temp + rename + dir fsync).
+fn write_meta(dir: &Path, m: &Meta) -> Result<(), HistoryError> {
+    let body = serde_json::to_vec(m).map_err(|e| HistoryError::Meta(e.to_string()))?;
+    let tmp = dir.join("store.json.tmp");
+    {
+        let mut f = fsx::create_private(&tmp)?;
+        f.write_all(&body)?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp, dir.join("store.json"))?;
+    fsx::sync_dir(dir)?;
+    Ok(())
+}
+
+fn read_meta(dir: &Path) -> Result<Option<Meta>, HistoryError> {
+    match fs::read(dir.join("store.json")) {
+        Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|e| HistoryError::Meta(e.to_string())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Unicode NFC form of a vault path. Stock keys history by the NFC name
+/// (FR-STORE-04): a file whose name is NFD on disk ("Cafe" + U+0301) and
+/// the typed NFC name "Café.md" are ONE history.
+pub fn nfc(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.is_ascii() {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(s).into()
+}
+
+/// Identity of a vault root DIRECTORY, independent of its path:
+/// `dev:inode:birth-time-ns` (birth time 0 where the filesystem has none).
+/// A rename or a move inside one filesystem keeps it; a copy gets a new one;
+/// the birth time keeps a recycled inode number from matching a dead vault.
+#[cfg(unix)]
+pub fn vault_fingerprint(vault_root: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let md = fs::metadata(vault_root).ok().filter(|m| m.is_dir())?;
+    let born = md
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    Some(format!("{}:{}:{}", md.dev(), md.ino(), born))
+}
+
+#[cfg(not(unix))]
+pub fn vault_fingerprint(_vault_root: &Path) -> Option<String> {
+    None
+}
+
+/// FR-STORE-09/12/13 (stock: the history belongs to the VAULT, not to its
+/// folder path). Store ids are derived from the vault path, so a vault that
+/// was renamed or moved (while the app was closed) would open an empty
+/// store. Before the store `vault_id` is opened for the first time, look for
+/// the one store whose recorded root directory IS this directory (same
+/// [`vault_fingerprint`]) while its recorded path is gone or now a different
+/// directory, and move that store to `vault_id`. Never touches a store whose
+/// vault is still at its recorded path (two vaults never share a history),
+/// never picks between two candidates. Returns the adopted store's old id.
+pub fn adopt_moved(app_data: &Path, vault_id: &str, vault_root: &Path) -> Result<Option<String>, HistoryError> {
+    let dst = store_root(app_data, vault_id)?;
+    let Some(fp) = vault_fingerprint(vault_root) else { return Ok(None) };
+    let here = fs::canonicalize(vault_root)?.to_string_lossy().into_owned();
+    if fs::symlink_metadata(&dst).is_ok() {
+        // repair a move interrupted between the dir rename and the store.json rewrite
+        if let Ok(Some(mut m)) = read_meta(&dst) {
+            if m.vault_id != vault_id && m.fp.as_deref() == Some(fp.as_str()) {
+                m.vault_id = vault_id.to_string();
+                m.root = Some(here);
+                write_meta(&dst, &m)?;
+            }
+        }
+        return Ok(None);
+    }
+    let parent = app_data.join("history");
+    let rd = match fs::read_dir(&parent) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let mut hits: Vec<(String, Meta)> = Vec::new();
+    for ent in rd {
+        let ent = ent?;
+        let Some(id) = ent.file_name().to_str().map(str::to_string) else { continue };
+        if validate_vault_id(&id).is_err() || !ent.file_type()?.is_dir() {
+            continue;
+        }
+        let Ok(Some(m)) = read_meta(&ent.path()) else { continue };
+        if m.format != STORE_FORMAT || m.vault_id != id || m.fp.as_deref() != Some(fp.as_str()) {
+            continue;
+        }
+        let Some(old) = m.root.as_deref() else { continue };
+        if old == here || vault_fingerprint(Path::new(old)).as_deref() == Some(fp.as_str()) {
+            // that vault is still where it was (or this IS that path): not moved
+            continue;
+        }
+        hits.push((id, m));
+    }
+    if hits.len() != 1 {
+        if hits.len() > 1 {
+            eprintln!("[history] vault move: {} candidate stores for {here:?}, none adopted", hits.len());
+        }
+        return Ok(None);
+    }
+    let (old_id, mut m) = hits.pop().expect("one hit");
+    fs::rename(parent.join(&old_id), &dst)?;
+    fsx::sync_dir(&parent)?;
+    m.vault_id = vault_id.to_string();
+    m.root = Some(here);
+    write_meta(&dst, &m)?;
+    Ok(Some(old_id))
 }
 
 enum Disk {
@@ -462,30 +596,27 @@ impl Store {
         fsx::mkdir_private(&root)?;
         let root = fs::canonicalize(&root)?;
 
-        let meta_p = root.join("store.json");
-        match fs::read(&meta_p) {
-            Ok(b) => {
-                let m: Meta = serde_json::from_slice(&b).map_err(|e| HistoryError::Meta(e.to_string()))?;
+        let here = Some(vault.to_string_lossy().into_owned());
+        let fp = vault_fingerprint(&vault);
+        match read_meta(&root)? {
+            Some(mut m) => {
                 if m.format != STORE_FORMAT {
                     return Err(HistoryError::Meta(format!("unsupported format {}", m.format)));
                 }
                 if m.vault_id != vault_id {
                     return Err(HistoryError::Meta(format!("belongs to vault {:?}", m.vault_id)));
                 }
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let m = Meta { format: STORE_FORMAT, vault_id: vault_id.to_string() };
-                let body = serde_json::to_vec(&m).map_err(|e| HistoryError::Meta(e.to_string()))?;
-                let tmp = root.join("store.json.tmp");
-                {
-                    let mut f = fsx::create_private(&tmp)?;
-                    f.write_all(&body)?;
-                    f.sync_all()?;
+                // remember where (and which directory) the vault is, for adopt_moved
+                if fp.is_some() && (m.root != here || m.fp != fp) {
+                    m.root = here;
+                    m.fp = fp;
+                    write_meta(&root, &m)?;
                 }
-                fs::rename(&tmp, &meta_p)?;
-                fsx::sync_dir(&root)?;
             }
-            Err(e) => return Err(e.into()),
+            None => {
+                let m = Meta { root: here, fp, ..Meta::new(vault_id) };
+                write_meta(&root, &m)?;
+            }
         }
 
         let cas = cas::Cas::open(root.join("objects"))?;
@@ -548,6 +679,16 @@ impl Store {
 
     pub fn vault_root(&self) -> &Path {
         &self.vault
+    }
+
+    /// Something exists at vault path `path` (resolved like every store
+    /// read: anchored, NFC-equivalent name, see vfs::anchored).
+    pub fn on_disk(&self, path: &str) -> bool {
+        match vfs::anchored(&self.vault, path, false) {
+            Ok(Some(p)) => fs::symlink_metadata(p).is_ok(),
+            Ok(None) => false,
+            Err(_) => self.vault.join(path).exists(),
+        }
     }
 
     /// Every journal record, oldest first.

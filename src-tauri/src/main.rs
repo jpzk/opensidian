@@ -2564,7 +2564,7 @@ fn filehist_clear(v: State<Vault>) -> Result<(), String> {
 pub(crate) fn filehist_cfg_written(root: &Path, file: &str) {
     match file {
         "file-recovery" => FILEHIST.reload_settings(root),
-        "core-plugins" => FILEHIST.reset(),
+        "core-plugins" => FILEHIST.plugin_switched(root, &hist_locate),
         _ => {}
     }
 }
@@ -7978,6 +7978,7 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
         }
     }
     let mut cur = watcher::snapshot(&root);
+    let mut hist_oversized: Vec<String> = Vec::new(); // FR-STORE-33, see watcher::healed_changed
     let change = match &*prev {
         Some((r, s)) if *r == root => {
             let mut d = watcher::diff(s, &cur);
@@ -7996,6 +7997,7 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
                 let mut c2 = watcher::snapshot(&root);
                 let mut d2 = watcher::diff(s, &c2);
                 let healed = watcher::heal_short_walk(&root, s, &mut c2, &mut d2);
+                hist_oversized = watcher::healed_changed(s, &c2, &healed);
                 if d2.removed.len() < claimed {
                     eprintln!(
                         "[tabclose] SHORT WALK REJECTED claimed={claimed} confirmed={} restat_healed={:?} kept={:?}",
@@ -8035,6 +8037,11 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
     // File recovery (stock A8): external edits, then the deferred captures
     // whose interval has passed. NO index lock held here (lock order).
     hist_external(&root, &change);
+    for n in &hist_oversized {
+        if let Some(rel) = note_rel(n) {
+            FILEHIST.external(&root, &hist_locate, &rel);
+        }
+    }
     FILEHIST.tick(&root);
     *prev = Some((root, cur));
     change
@@ -9507,6 +9514,16 @@ fn main() {
             if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &_ev {
                 if !quit_request(_app, "app quit") {
                     api.prevent_exit();
+                }
+            }
+            // 098 file history (FR-TRIG-21 / FR-STORE-16, DEVIATE-SAFER): every orderly exit
+            // (quit_ready after the UI flush, the grace exit, an unarmed close) ends here — the
+            // history captures still deferred by the snapshot interval are stored now, after
+            // the UI's last writes, instead of dying with the process.
+            if let tauri::RunEvent::Exit = &_ev {
+                let n = FILEHIST.flush();
+                if n > 0 {
+                    eprintln!("[history] exit: {n} deferred capture(s) stored");
                 }
             }
         });

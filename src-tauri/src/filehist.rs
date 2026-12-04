@@ -83,7 +83,7 @@ impl Hist {
     /// The watcher saw `k` change (stock A8). A vanished file journals an
     /// internal tombstone (not a row, A9).
     pub fn external(&mut self, k: &str, now: u64) -> Result<Outcome, HistoryError> {
-        if !self.store.vault_root().join(k).exists() {
+        if !self.store.on_disk(k) {
             self.pending.remove(k);
             return self.store.record_external(k, now);
         }
@@ -234,10 +234,28 @@ impl Hist {
         self.store.thin(now, &r).map(|_| ())
     }
 
-    /// New settings from the settings tab: retention applies at once.
-    pub fn set_settings(&mut self, s: Settings, now: u64) -> Result<(), HistoryError> {
+    /// New settings from the settings tab. The interval applies to the next
+    /// capture; History length does NOT prune now (FR-STORE-26, stock: the
+    /// retention runs at the load prune only, the next time the store opens).
+    pub fn set_settings(&mut self, s: Settings, _now: u64) -> Result<(), HistoryError> {
         self.settings = s;
-        self.prune(now)
+        Ok(())
+    }
+
+    /// DEVIATION (data loss, FR-TRIG-21 / FR-STORE-16): the app is quitting
+    /// — every capture still waiting for its interval is stored NOW (stock
+    /// loses it). Returns how many were stored.
+    pub fn flush_all(&mut self, now: u64) -> usize {
+        let all: Vec<(String, Pending)> = std::mem::take(&mut self.pending).into_iter().collect();
+        let mut n = 0;
+        for (k, why) in all {
+            match self.capture(&k, now, why) {
+                Ok(Outcome::Stored(_)) => n += 1,
+                Ok(_) => {}
+                Err(e) => eprintln!("[history] quit flush {k:?}: {e}"),
+            }
+        }
+        n
     }
 }
 
@@ -270,8 +288,8 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// Vault-relative path as the store keys it (`/` separated). `None` for
-/// anything that is not a plain relative path.
+/// Vault-relative path as the store keys it (`/` separated, Unicode NFC as
+/// stock, FR-STORE-04). `None` for anything that is not a plain relative path.
 pub fn key(rel: &Path) -> Option<String> {
     let mut parts = Vec::new();
     for c in rel.components() {
@@ -280,7 +298,18 @@ pub fn key(rel: &Path) -> Option<String> {
             _ => return None,
         }
     }
-    (!parts.is_empty()).then(|| parts.join("/"))
+    (!parts.is_empty()).then(|| crate::history::nfc(&parts.join("/")).into_owned())
+}
+
+/// Open the store `id` of `vault`; a renamed / moved vault first takes its
+/// old store along (FR-STORE-09/12/13, history::adopt_moved).
+fn open_store(data: &Path, id: &str, vault: &Path) -> Result<Store, HistoryError> {
+    match crate::history::adopt_moved(data, id, vault) {
+        Ok(Some(old)) => eprintln!("[history] vault moved: store {old} -> {id}"),
+        Ok(None) => {}
+        Err(e) => eprintln!("[history] vault move check: {e}"),
+    }
+    Store::open(data, id, vault, Config::default())
 }
 
 impl FileHist {
@@ -300,7 +329,7 @@ impl FileHist {
         if !same {
             *g = match locate(vault) {
                 None => State::Off { vault: vault.to_path_buf() },
-                Some((data, id)) => match Store::open(&data, &id, vault, Config::default()) {
+                Some((data, id)) => match open_store(&data, &id, vault) {
                     Ok(store) => {
                         let mut h = Hist::new(store, Settings::load(vault));
                         if let Err(e) = h.prune(now_ms()) {
@@ -374,15 +403,16 @@ pub const MAX_INTERVAL_MINUTES: u64 = 525_600;
 pub const MAX_KEEP_DAYS: u64 = 36_500;
 
 /// `.obsidian/file-recovery.json`, stock's shape `{"intervalMinutes":N,"keepDays":N}`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
     pub interval_minutes: u64,
-    pub keep_days: u64,
+    /// days, fractions honoured (FR-STORE-23: 1.5 = 36 h)
+    pub keep_days: f64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { interval_minutes: DEFAULT_INTERVAL_MINUTES, keep_days: DEFAULT_KEEP_DAYS }
+        Settings { interval_minutes: DEFAULT_INTERVAL_MINUTES, keep_days: DEFAULT_KEEP_DAYS as f64 }
     }
 }
 
@@ -394,8 +424,15 @@ impl Settings {
         let int = |k: &str| v.get(k).and_then(|x| x.as_u64().or_else(|| x.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as u64)));
         Settings {
             interval_minutes: int("intervalMinutes").map_or(d.interval_minutes, |n| n.min(MAX_INTERVAL_MINUTES)),
-            keep_days: int("keepDays").filter(|n| *n >= 1).map_or(d.keep_days, |n| n.min(MAX_KEEP_DAYS)),
+            keep_days: Settings::days(v.get("keepDays")).unwrap_or(d.keep_days),
         }
+    }
+
+    /// keepDays as stock reads it: a JSON number >= 1, fraction honoured
+    /// (FR-STORE-23: 1.5 = 36 h); 0 / negative / < 1 (0.5) / not a number
+    /// = the default (FR-STORE-24). Clamped to MAX_KEEP_DAYS.
+    fn days(x: Option<&serde_json::Value>) -> Option<f64> {
+        x?.as_f64().filter(|f| f.is_finite() && *f >= 1.0).map(|f| f.min(MAX_KEEP_DAYS as f64))
     }
 
     /// The vault's file (absent / unreadable = defaults).
@@ -411,7 +448,8 @@ impl Settings {
     /// Stock A19: snapshots older than "History length" days are deleted.
     /// Everything younger is kept (no hourly/daily thinning, stock has none).
     pub fn retention(&self) -> Retention {
-        let max = self.keep_days.saturating_mul(DAY_MS);
+        // f64 -> u64 `as` saturates; keep_days <= MAX_KEEP_DAYS anyway
+        let max = (self.keep_days * DAY_MS as f64) as u64;
         Retention { keep_all_ms: max, hourly_for_ms: 0, note_max_age_ms: Some(max), attachment_max_age_ms: Some(max) }
     }
 }
@@ -423,9 +461,10 @@ pub fn visible(e: &Entry) -> bool {
     e.sha.is_some() && !matches!(e.reason, Reason::Delete | Reason::Rename) && is_note(&e.path)
 }
 
-/// Newest-first visible versions of `path`.
+/// Newest-first visible versions of `path` (an NFD spelling finds the NFC
+/// key, FR-STORE-04).
 pub fn visible_versions(s: &Store, path: &str) -> Vec<Entry> {
-    s.versions(path).into_iter().filter(visible).collect()
+    s.versions(&crate::history::nfc(path)).into_iter().filter(visible).collect()
 }
 
 /// Every path with at least one visible version, sorted (the modal's file
@@ -553,6 +592,25 @@ impl FileHist {
         *self.st.lock().unwrap_or_else(|p| p.into_inner()) = State::Closed;
     }
 
+    /// The core plugin switch of `vault` was written: re-read it NOW. Switched
+    /// ON, the store opens at once and runs its load prune (FR-STORE-27,
+    /// stock: aged versions go within ~60 s of enabling, no file event
+    /// needed); OFF, the vault's history is off for the session.
+    pub fn plugin_switched(&self, vault: &Path, locate: Locate) {
+        self.reset();
+        let _ = self.with(vault, locate, |_| ());
+    }
+
+    /// The app is exiting: store every deferred capture of the open store
+    /// now (Hist::flush_all). Never opens a store. Returns how many.
+    pub fn flush(&self) -> usize {
+        let mut g = self.st.lock().unwrap_or_else(|p| p.into_inner());
+        match &mut *g {
+            State::Open { h, .. } => h.flush_all(now_ms()),
+            _ => 0,
+        }
+    }
+
     /// Flush deferred captures of an ALREADY open store (never opens one:
     /// the watcher calls this every tick). Returns how many were stored.
     pub fn tick(&self, vault: &Path) -> usize {
@@ -648,7 +706,7 @@ pub fn diff_prev(s: &Store, seq: u64) -> Result<Vec<DiffLine>, HistoryError> {
 mod tests {
     use super::*;
     use std::fs;
-    use crate::history::Head;
+    use crate::history::{Head, HOUR_MS};
 
     const MIN: u64 = 60_000;
     const T0: u64 = 1_800_000_000_000;
@@ -678,15 +736,15 @@ mod tests {
 
     #[test]
     fn settings_defaults_are_stock_and_reads_are_lenient() {
-        assert_eq!(Settings::default(), Settings { interval_minutes: 5, keep_days: 7 });
+        assert_eq!(Settings::default(), Settings { interval_minutes: 5, keep_days: 7.0 });
         let s = Settings::from_json(&serde_json::json!({"intervalMinutes": 1, "keepDays": 30}));
-        assert_eq!(s, Settings { interval_minutes: 1, keep_days: 30 });
+        assert_eq!(s, Settings { interval_minutes: 1, keep_days: 30.0 });
         // hand-edited junk never switches history off
         let s = Settings::from_json(&serde_json::json!({"intervalMinutes": "x", "keepDays": 0}));
         assert_eq!(s, Settings::default());
         assert_eq!(Settings::from_json(&serde_json::json!({})), Settings::default());
-        assert_eq!(Settings::from_json(&serde_json::json!({"keepDays": 1e12})).keep_days, MAX_KEEP_DAYS);
-        assert_eq!(Settings { interval_minutes: 2, keep_days: 1 }.interval_ms(), 2 * MIN);
+        assert_eq!(Settings::from_json(&serde_json::json!({"keepDays": 1e12})).keep_days, MAX_KEEP_DAYS as f64);
+        assert_eq!(Settings { interval_minutes: 2, keep_days: 1.0 }.interval_ms(), 2 * MIN);
     }
 
     #[test]
@@ -699,11 +757,11 @@ mod tests {
         let body = fs::read_to_string(v.join(".obsidian/file-recovery.json")).unwrap();
         let j: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(j, serde_json::json!({"intervalMinutes": 1, "keepDays": 7}));
-        assert_eq!(Settings::load(&v), Settings { interval_minutes: 1, keep_days: 7 });
+        assert_eq!(Settings::load(&v), Settings { interval_minutes: 1, keep_days: 7.0 });
         // a key stock may add round-trips; bad values / foreign keys are refused, file untouched
         fs::write(v.join(".obsidian/file-recovery.json"), "{\"intervalMinutes\": 3, \"keepDays\": 9, \"stockOnly\": true}").unwrap();
         crate::settings::vcfg_in(&v, &req(serde_json::json!({"keepDays": 2}))).unwrap();
-        assert_eq!(Settings::load(&v), Settings { interval_minutes: 3, keep_days: 2 });
+        assert_eq!(Settings::load(&v), Settings { interval_minutes: 3, keep_days: 2.0 });
         let before = fs::read_to_string(v.join(".obsidian/file-recovery.json")).unwrap();
         assert!(before.contains("stockOnly"));
         // (keepDays 0 = the blank History length and fractions are stock values now: FR-STORE-08 / FR-ENTRY-13, see
@@ -722,7 +780,7 @@ mod tests {
     #[test]
     fn open_takes_a_baseline_and_saves_are_one_per_interval() {
         let d = tmp("interval");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
         put(&d, "Alpha.md", "orig");
         // A6: opening snapshots the current text; a second open with no change adds nothing
         h.opened("Alpha.md", T0).unwrap();
@@ -748,7 +806,7 @@ mod tests {
     #[test]
     fn external_edits_are_throttled_and_deferred_too() {
         let d = tmp("ext");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
         put(&d, "Beta.md", "b1");
         h.external("Beta.md", T0).unwrap(); // A8: not open, still snapshotted
         put(&d, "Beta.md", "b2");
@@ -775,7 +833,7 @@ mod tests {
     #[test]
     fn delete_adds_no_row_and_restore_recreates_the_file() {
         let d = tmp("del");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
         put(&d, "Beta.md", "keep me");
         h.opened("Beta.md", T0).unwrap();
         h.pre_delete("Beta.md", T0 + MIN).unwrap();
@@ -796,7 +854,7 @@ mod tests {
     #[test]
     fn delete_keeps_a_deferred_edit_deviation() {
         let d = tmp("deldefer");
-        let mut h = hist(&d, Settings { interval_minutes: 5, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 5, keep_days: 7.0 });
         put(&d, "N.md", "v1");
         h.opened("N.md", T0).unwrap();
         put(&d, "N.md", "v2 unsnapshotted");
@@ -825,7 +883,7 @@ mod tests {
     #[test]
     fn restore_writes_back_and_snapshots_unsaved_text_first() {
         let d = tmp("restore");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
         put(&d, "A.md", "one");
         h.opened("A.md", T0).unwrap();
         put(&d, "A.md", "two");
@@ -869,7 +927,7 @@ mod tests {
     #[test]
     fn history_length_drops_old_snapshots() {
         let d = tmp("keep");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
         put(&d, "A.md", "old");
         h.opened("A.md", T0).unwrap();
         put(&d, "A.md", "newer");
@@ -878,9 +936,155 @@ mod tests {
         h.own_save("A.md", T0 + 9 * DAY_MS).unwrap();
         h.prune(T0 + 9 * DAY_MS).unwrap();
         assert_eq!(rows(&h, "A.md"), vec!["newest", "newer"], "8-day-old snapshot not dropped at keepDays 7");
-        // a shorter history length applies when it is set
-        h.set_settings(Settings { interval_minutes: 1, keep_days: 1 }, T0 + 9 * DAY_MS).unwrap();
+        // a shorter history length deletes nothing in the session it is set in
+        // (FR-STORE-26, stock prunes at load only) ...
+        h.set_settings(Settings { interval_minutes: 1, keep_days: 1.0 }, T0 + 9 * DAY_MS).unwrap();
+        assert_eq!(rows(&h, "A.md"), vec!["newest", "newer"], "set_settings pruned in-session");
+        assert_eq!(h.settings.keep_days, 1.0);
+        // ... and applies at the next load prune
+        h.prune(T0 + 9 * DAY_MS).unwrap();
         assert_eq!(rows(&h, "A.md"), vec!["newest"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn keep_days_fraction_is_honoured_and_junk_means_seven_days() {
+        let k = |j: serde_json::Value| Settings::from_json(&serde_json::json!({ "keepDays": j })).keep_days;
+        assert_eq!(k(serde_json::json!(1.5)), 1.5);
+        assert_eq!(Settings { interval_minutes: 0, keep_days: 1.5 }.retention().note_max_age_ms, Some(36 * HOUR_MS));
+        for junk in [serde_json::json!(0), serde_json::json!(0.5), serde_json::json!(-1), serde_json::json!("abc"), serde_json::json!(null)] {
+            assert_eq!(k(junk.clone()), 7.0, "keepDays {junk}");
+        }
+        assert_eq!(Settings::from_json(&serde_json::json!({"intervalMinutes": 0})).keep_days, 7.0);
+        // FR-STORE-23 on a store: keepDays 1.5 keeps a 30 h version, drops a 40 h one
+        let d = tmp("k15");
+        let mut h = hist(&d, Settings { interval_minutes: 0, keep_days: 1.5 });
+        let now = T0 + 10 * DAY_MS;
+        for (k, age) in [("A.md", 30), ("B.md", 40)] {
+            put(&d, k, "old");
+            h.opened(k, now - age * HOUR_MS).unwrap();
+            put(&d, k, "new");
+            h.own_save(k, now - HOUR_MS).unwrap();
+        }
+        h.prune(now).unwrap();
+        assert_eq!(rows(&h, "A.md"), vec!["new", "old"], "30 h version pruned at 1.5 d");
+        assert_eq!(rows(&h, "B.md"), vec!["new"], "40 h version kept at 1.5 d");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn plugin_switched_on_opens_the_store_and_prunes_now() {
+        let d = tmp("plugon");
+        let (v, data) = (d.join("vault"), d.join("data"));
+        put(&d, "A.md", "old");
+        {
+            let mut h = Hist::new(Store::open(&data, "p1", &v, Config::default()).unwrap(), Settings::default());
+            h.opened("A.md", now_ms() - 30 * DAY_MS).unwrap();
+            put(&d, "A.md", "new");
+            h.own_save("A.md", now_ms() - DAY_MS).unwrap();
+            assert_eq!(rows(&h, "A.md").len(), 2);
+        }
+        let on = std::sync::atomic::AtomicBool::new(false);
+        let loc = |_: &Path| on.load(std::sync::atomic::Ordering::SeqCst).then(|| (data.clone(), "p1".to_string()));
+        let fh = FileHist::new();
+        // OFF at launch: no store, nothing pruned
+        fh.opened(&v, &loc, Path::new("A.md"));
+        assert!(fh.with(&v, &loc, |_| ()).is_none());
+        let log = fs::read_to_string(data.join("history/p1/index.log")).unwrap();
+        assert_eq!(log.lines().filter(|l| l.contains("\tA.md")).count(), 2, "pruned while off");
+        // switched ON: opened and pruned at once, no file event needed
+        on.store(true, std::sync::atomic::Ordering::SeqCst);
+        fh.plugin_switched(&v, &loc);
+        let log = fs::read_to_string(data.join("history/p1/index.log")).unwrap();
+        assert_eq!(log.lines().filter(|l| l.contains("\tA.md")).count(), 1, "30 d version not pruned on enable: {log}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn quit_flush_stores_every_deferred_capture() {
+        let d = tmp("flush");
+        let mut h = hist(&d, Settings { interval_minutes: 5, keep_days: 7.0 });
+        put(&d, "Q.md", "# Q\n\nq\n");
+        h.opened("Q.md", T0).unwrap();
+        put(&d, "Q.md", "# Q\n\nq pending\n");
+        assert_eq!(h.own_save("Q.md", T0 + MIN).unwrap(), Outcome::Unchanged, "deferred by the interval");
+        assert_eq!(rows(&h, "Q.md").len(), 1);
+        assert_eq!(h.flush_all(T0 + MIN + 1), 1);
+        assert_eq!(rows(&h, "Q.md"), vec!["# Q\n\nq pending\n", "# Q\n\nq\n"]);
+        assert_eq!(h.flush_all(T0 + MIN + 2), 0, "nothing left pending");
+        // FileHist::flush acts on the open store only and never opens one
+        let fh = FileHist::new();
+        assert_eq!(fh.flush(), 0);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn nfd_file_name_is_keyed_nfc() {
+        let nfd = "Cafe\u{301}.md";
+        assert_eq!(key(Path::new(nfd)).as_deref(), Some("Caf\u{e9}.md"));
+        assert_eq!(key(Path::new("sub/Cafe\u{301}.md")).as_deref(), Some("sub/Caf\u{e9}.md"));
+        let d = tmp("nfd");
+        let v = d.join("vault");
+        let data = d.join("data");
+        let loc = move |_: &Path| Some((data.clone(), "n1".to_string()));
+        fs::create_dir_all(v.join(".obsidian")).unwrap();
+        fs::write(v.join(".obsidian/file-recovery.json"), r#"{"intervalMinutes":0,"keepDays":7}"#).unwrap();
+        put(&d, nfd, "# N\n");
+        let fh = FileHist::new();
+        fh.opened(&v, &loc, Path::new(nfd));
+        put(&d, nfd, "# N\nnfd\n");
+        fh.external(&v, &loc, Path::new(nfd));
+        put(&d, nfd, "# N\nnfd2\n");
+        fh.external(&v, &loc, Path::new(nfd));
+        let (files, n_nfd, n_nfc) = fh
+            .with(&v, &loc, |h| (visible_files(&h.store), visible_versions(&h.store, nfd).len(), visible_versions(&h.store, "Caf\u{e9}.md").len()))
+            .unwrap();
+        assert_eq!(files, vec!["Caf\u{e9}.md".to_string()], "one NFC key");
+        assert_eq!((n_nfd, n_nfc), (3, 3), "an NFD and an NFC lookup see the same 3 versions");
+        let tomb = fh.with(&v, &loc, |h| h.store.entries().iter().any(|e| e.reason == Reason::Delete)).unwrap();
+        assert!(!tomb, "the NFD file on disk was taken for deleted");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn renamed_or_moved_vault_keeps_its_history() {
+        let d = tmp("vmove");
+        let data = d.join("data");
+        let by_path = |root: &Path| Some((data.clone(), vault_id(root)));
+        let v1 = d.join("m1/vaultM1");
+        fs::create_dir_all(v1.join(".obsidian")).unwrap();
+        fs::write(v1.join(".obsidian/file-recovery.json"), r#"{"intervalMinutes":0,"keepDays":7}"#).unwrap();
+        fs::write(v1.join("Mv.md"), "# M\n").unwrap();
+        let rows_of = |v: &Path| {
+            let fh = FileHist::new();
+            fh.opened(v, &by_path, Path::new("Mv.md"));
+            fh.with(v, &by_path, |h| visible_versions(&h.store, "Mv.md").len()).unwrap()
+        };
+        {
+            let fh = FileHist::new();
+            fh.opened(&v1, &by_path, Path::new("Mv.md"));
+            fs::write(v1.join("Mv.md"), "# M\nm-edit\n").unwrap();
+            fh.external(&v1, &by_path, Path::new("Mv.md"));
+            fs::write(v1.join("Mv.md"), "# M\nm-edit2\n").unwrap();
+            fh.external(&v1, &by_path, Path::new("Mv.md"));
+        }
+        assert_eq!(rows_of(&v1), 3);
+        // moved (FR-STORE-09), renamed (FR-STORE-12), moved to another parent (FR-STORE-13)
+        let mut cur = v1.clone();
+        for next in [d.join("m2/vaultM1"), d.join("m2/vaultM2"), d.join("movedest/vaultM2")] {
+            fs::create_dir_all(next.parent().unwrap()).unwrap();
+            fs::rename(&cur, &next).unwrap();
+            assert_eq!(rows_of(&next), 3, "history lost after moving to {}", next.display());
+            cur = next;
+        }
+        let stores = fs::read_dir(data.join("history")).unwrap().count();
+        assert_eq!(stores, 1, "the store was moved, not copied");
+        // a COPY of the vault is another vault: fresh history, the original keeps its own
+        let copy = d.join("copy/vaultM2");
+        fs::create_dir_all(copy.join(".obsidian")).unwrap();
+        fs::write(copy.join("Mv.md"), fs::read(cur.join("Mv.md")).unwrap()).unwrap();
+        assert_eq!(rows_of(&copy), 1);
+        assert_eq!(rows_of(&cur), 3);
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -893,7 +1097,7 @@ mod tests {
         let loc = |_: &Path| Some((data.clone(), "v1".to_string()));
         let fh = FileHist::new();
         fh.opened(&v, &loc, Path::new("sub/N.md"));
-        assert_eq!(fh.with(&v, &loc, |h| h.settings).unwrap(), Settings { interval_minutes: 1, keep_days: 3 });
+        assert_eq!(fh.with(&v, &loc, |h| h.settings).unwrap(), Settings { interval_minutes: 1, keep_days: 3.0 });
         assert_eq!(fh.with(&v, &loc, |h| visible_files(&h.store)).unwrap(), vec!["sub/N.md".to_string()]);
         assert!(data.join("history/v1/index.log").is_file());
         assert!(!v.join("history").exists());
@@ -949,7 +1153,7 @@ mod tests {
     #[test]
     fn diff_prev_is_against_the_next_older_snapshot_and_oldest_against_empty() {
         let d = tmp("diffprev");
-        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7 });
+        let mut h = hist(&d, Settings { interval_minutes: 1, keep_days: 7.0 });
         put(&d, "N.md", "a");
         h.opened("N.md", T0).unwrap();
         put(&d, "N.md", "a\nb");
@@ -998,7 +1202,7 @@ mod tests {
         assert_eq!(h.with(&v, &loc, |x| x.settings.interval_minutes), Some(0));
         fs::write(v.join(".obsidian/file-recovery.json"), r#"{"intervalMinutes":9,"keepDays":3}"#).unwrap();
         h.reload_settings(&v);
-        assert_eq!(h.with(&v, &loc, |x| x.settings), Some(Settings { interval_minutes: 9, keep_days: 3 }));
+        assert_eq!(h.with(&v, &loc, |x| x.settings), Some(Settings { interval_minutes: 9, keep_days: 3.0 }));
         h.reset();
         // reopened lazily from disk, same settings
         assert_eq!(h.with(&v, &loc, |x| visible_files(&x.store)), Some(vec!["N.md".to_string()]));

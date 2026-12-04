@@ -42,7 +42,8 @@ pub fn anchored(root: &Path, rel: &str, create: bool) -> io::Result<Option<PathB
     let parts = components(rel)?;
     let mut p = root.to_path_buf();
     for c in &parts[..parts.len() - 1] {
-        p.push(c);
+        let c = spelled(&p, c);
+        p.push(&c);
         let md = match fs::symlink_metadata(&p) {
             Ok(md) => md,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -65,8 +66,31 @@ pub fn anchored(root: &Path, rel: &str, create: bool) -> io::Result<Option<PathB
             return Err(refused(rel, "a parent is not a directory"));
         }
     }
-    p.push(parts[parts.len() - 1]);
+    let last = spelled(&p, parts[parts.len() - 1]);
+    p.push(&last);
     Ok(Some(p))
+}
+
+/// The on-disk spelling of the single component `name` inside `dir`. Store
+/// keys are NFC (FR-STORE-04); a file may be NFD (or otherwise
+/// canonically equivalent) on disk. `name` itself when that entry exists or
+/// the name is ASCII; else the entry of `dir` whose NFC form equals
+/// NFC(`name`) (the first by byte order if several); else `name` (a new
+/// file is created with the key's NFC spelling, as stock recreates it).
+fn spelled(dir: &Path, name: &str) -> String {
+    if name.is_ascii() {
+        return name.to_string();
+    }
+    match fs::symlink_metadata(dir.join(name)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        _ => return name.to_string(),
+    }
+    let want = super::nfc(name);
+    let Ok(rd) = fs::read_dir(dir) else { return name.to_string() };
+    let mut hits: Vec<String> =
+        rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| super::nfc(n) == want).collect();
+    hits.sort();
+    hits.into_iter().next().unwrap_or_else(|| name.to_string())
 }
 
 #[cfg(unix)]
@@ -220,6 +244,28 @@ mod tests {
         assert!(matches!(read_regular(&vault, "a/b/c.md", 4).unwrap(), Found::TooLarge(5)));
         assert!(matches!(read_regular(&vault, "a/x/c.md", 5).unwrap(), Found::Missing));
         assert!(read_regular(&vault, "../c.md", 5).is_err());
+        let _ = fs::remove_dir_all(&t);
+    }
+
+    /// FR-STORE-04: an NFC key reaches the NFD file on disk (read AND
+    /// restore write go to the existing file, no NFC twin is created); a key
+    /// with no equivalent on disk is created with its own (NFC) spelling.
+    #[test]
+    fn nfc_key_reaches_an_nfd_name_on_disk() {
+        let t = tmpdir("nfd");
+        let vault = t.join("vault");
+        let (nfd_dir, nfd) = ("Re\u{301}s", "Cafe\u{301}.md");
+        fs::create_dir_all(vault.join(nfd_dir)).unwrap();
+        fs::write(vault.join(nfd_dir).join(nfd), b"nfd").unwrap();
+        let key = "R\u{e9}s/Caf\u{e9}.md";
+        assert!(matches!(read_regular(&vault, key, 100).unwrap(), Found::Bytes(b, _) if b == b"nfd"));
+        write_atomic(&vault, key, b"restored", ".osy-tmp-5").unwrap();
+        assert_eq!(fs::read(vault.join(nfd_dir).join(nfd)).unwrap(), b"restored");
+        let names: Vec<_> = fs::read_dir(vault.join(nfd_dir)).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names.len(), 1, "no NFC twin next to the NFD file: {names:?}");
+        assert!(!vault.join("R\u{e9}s").exists());
+        write_atomic(&vault, "Na\u{ef}ve.md", b"new", ".osy-tmp-6").unwrap();
+        assert!(vault.join("Na\u{ef}ve.md").is_file(), "no equivalent on disk: created NFC");
         let _ = fs::remove_dir_all(&t);
     }
 }
