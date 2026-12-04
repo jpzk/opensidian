@@ -9868,7 +9868,14 @@ mod tests {
             fs::write(out.join("o.txt"), "x").unwrap();
             std::os::unix::fs::symlink(out.join("o.txt"), root.join("link.txt")).unwrap();
             std::os::unix::fs::symlink(&out, root.join("linkdir")).unwrap();
-            fs::write(root.join(std::ffi::OsStr::from_bytes(b"bad\xff.txt")), "x").unwrap();
+            match fs::write(root.join(std::ffi::OsStr::from_bytes(b"bad\xff.txt")), "x") {
+                Ok(()) => {}
+                // macOS APFS refuses a non-UTF-8 name outright (EILSEQ, "Illegal byte
+                // sequence"): such a file cannot exist there, so there is nothing to
+                // skip; any other error, or this one off macOS, still fails the test
+                Err(e) if cfg!(target_os = "macos") && e.raw_os_error() == Some(libc::EILSEQ) => {}
+                Err(e) => panic!("creating the non-UTF-8 name failed: {e}"),
+            }
         }
         assert_eq!(qs_files_in(&root), ["Data.base", "Up.MD", "notes.txt", "pic.png", "sub/deep.pdf"]);
         let js = include_str!("../../ui/main.js");
