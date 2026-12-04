@@ -8655,9 +8655,12 @@ document.addEventListener("focusin", e => {
 }, true);
 function mdFilter() {
   const q = $("minput").value.trim();
+  // 098 FR-ENTRY-26 precondition: in the switcher an exact name ("R") sorts before a longer MRU name with the
+  // same substring score ("RO"), so Ctrl+O, R, Enter opens R.md; every other tie still keeps MRU order
+  const ql = modalKind === "qs" ? q.toLowerCase() : "", ex = it => (ql && it.label.toLowerCase() === ql ? 0 : 1);
   mdItems = mdSrc().map((it, i) => [fuzzy(q, it.label), i, it])
     .filter(([s]) => s >= 0)
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1])  // ties keep source (MRU) order
+    .sort((a, b) => ex(a[2]) - ex(b[2]) || a[0] - b[0] || a[1] - b[1])  // ties keep source (MRU) order
     .slice(0, modalKind === "cp" ? Infinity : 10)   // plug-val: stock lists EVERY matching command (scrolls); the switcher keeps 10
     .map(([, , it]) => it);
   mdSel = 0;

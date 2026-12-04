@@ -77,3 +77,30 @@ fn huge_single_line_is_marked_whole_without_an_lcs_table() {
         var r=FR.wordMarks(a.join(' '),b.join(' '));return r[0].length+':'+r[1].length+':'+r[0][0][1]+':'+r[1][0][1]})()"#);
     assert_eq!(n, "1:1:true:true", "one run per side, marked changed");
 }
+
+/// FR-ENTRY-26 precondition (Ctrl+O, "R", Enter must open R.md while RO.md is ahead of it in the MRU): the switcher's
+/// REAL mdFilter + fuzzy out of ui/main.js, with the DOM stubbed. An exact name sorts first; other ties keep MRU order;
+/// the command palette is untouched.
+#[test]
+fn switcher_exact_name_beats_an_mru_prefix_match() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let ui = std::fs::read_to_string(root.join("ui/main.js")).unwrap();
+    let grab = |head: &str| {
+        let i = ui.find(head).unwrap_or_else(|| panic!("{head} moved"));
+        let end = ui[i..].find("\n}\n").expect("function end") + 3;
+        ui[i..i + end].to_string()
+    };
+    let c = javascriptcore::Context::new();
+    c.evaluate("var Q = ''; var $ = () => ({ value: Q }); var modalKind = 'qs'; var mdItems = [], mdSel = 0;\
+                var renderModal = () => {}; var SRC = []; var mdSrc = () => SRC.map(l => ({ label: l }));");
+    c.evaluate(&grab("function fuzzy(q, s) {"));
+    c.evaluate(&grab("function mdFilter() {"));
+    if let Some(e) = c.exception() { panic!("main.js slice did not load: {}", e.to_str()); }
+    let run = |kind: &str, q: &str, src: &str| ev(&c, &format!(
+        "modalKind = {kind:?}; Q = {q:?}; SRC = {src}; mdFilter(); mdItems.map(i => i.label).join(';')"));
+    assert_eq!(run("qs", "R", r#"["RO","R","Many"]"#), "R;RO", "exact name first");
+    assert_eq!(run("qs", "r", r#"["RO","R"]"#), "R;RO", "case-insensitive exact");
+    assert_eq!(run("qs", "Al", r#"["Alpha","Alb"]"#), "Alpha;Alb", "plain ties keep MRU order");
+    assert_eq!(run("qs", "", r#"["RO","R"]"#), "RO;R", "empty query: MRU order");
+    assert_eq!(run("cp", "R", r#"["RO","R"]"#), "RO;R", "the palette keeps its order");
+}
