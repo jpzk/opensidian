@@ -2663,7 +2663,7 @@ Object.assign(Ed, {
       CMv.keymap.of([{ key: "Mod-Shift-v", run: view => Ed.plainPaste(view) },
                      { any: (view, e) => { Ed.spaceKey(e); Ed.onKey(G(), e); return e.defaultPrevented; } }]),
       // #424: WebKitGTK types the SPACE key as U+00A0 at a text-node boundary (after the "#" of a #dddd tag
-      // pill); CM6 reads it back verbatim, "# dddd" is no heading and the NBSP was saved. Stock 1.13.7
+      // pill); CM6 reads it back verbatim, "#\u00a0dddd" is no heading and the NBSP was saved. Stock 1.13.7
       // stores 0x20 (harness 927-mdformat MF-01). Ahead of wrapSel: same input, first claim wins.
       CMv.EditorView.inputHandler.of((view, from, to, text) => Ed.nbspFix(view, from, to, text)),
       // gh #43: a pair char typed over a selection wraps it, as stock does (Settings > Editor
@@ -2772,10 +2772,10 @@ Object.assign(Ed, {
       && !(e.getModifierState && e.getModifierState("AltGraph")) ? Date.now() : 0;
   },
   nbspFix(view, from, to, text) {
-    if (!Ed._spAt || view.composing || text.indexOf(" ") < 0) return false;
+    if (!Ed._spAt || view.composing || text.indexOf("\u00a0") < 0) return false;
     if (Date.now() - Ed._spAt > Ed.SPACE_MS) { Ed._spAt = 0; return false; }
     Ed._spAt = 0;
-    const ins = text.replace(/ /g, " ");
+    const ins = text.replace(/\u00a0/g, " ");
     view.dispatch({ changes: { from, to, insert: ins }, selection: { anchor: from + ins.length },
                     userEvent: "input.type", scrollIntoView: true });
     return true;
