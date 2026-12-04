@@ -338,7 +338,7 @@ jobs:
           [ "$(basename "$F")" = "opensidian-$V-windows-x86_64.cdx.json" ] || { echo "::error::unexpected SBOM name $F"; exit 1; }
           scripts/supply-chain/sbom-validate.sh "$F"
           echo "components: $(jq '.components | length' "$F")  (Cargo.lock: $(jq '.components | length' "$P/rust.cdx.json"), cargo for $TRIPLE: $(jq '[.components[] | select(.purl // "" | startswith("pkg:cargo/"))] | length' "$F"), npm: $(jq '[.components[] | select(.purl // "" | startswith("pkg:npm/"))] | length' "$F"))"
-          jq -c '.components[] | select(."bom-ref" | test("^(os|msvc):") or (.purl // "" | startswith("pkg:generic/")))' "$F"
+          jq -c '.components[] | select((."bom-ref" // "" | test("^(os|msvc):")) or (.purl // "" | startswith("pkg:generic/")))' "$F"
           (cd "$RUNNER_TEMP/out" && sha256sum "$(basename "$F")" | tee "$(basename "$F").sha256")
           echo "file=$(basename "$F")" >> "$GITHUB_OUTPUT"
       - name: license policy (license-policy.sh, G7)
