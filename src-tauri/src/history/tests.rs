@@ -692,6 +692,33 @@ fn restore_refuses_when_the_current_file_cannot_be_captured() {
     assert_eq!(fs::read(f.vault.join("b.md")).unwrap(), b"now far too large to capture");
 }
 
+/// impl-editor FR-ENTRY-31 / FR-CONC-15: a read-only file is refused with a
+/// "read-only" error, its bytes and mode untouched, no restore row appended.
+#[cfg(unix)]
+#[test]
+fn restore_refuses_a_read_only_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fx("restore-ro");
+    let mut s = open(&f);
+    write(&f, "ro.md", b"v1");
+    let old = stored(s.record_own_save("ro.md", 1).unwrap());
+    write(&f, "ro.md", b"v2 protected");
+    let p = f.vault.join("ro.md");
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o444)).unwrap();
+    let n0 = s.versions("ro.md").len();
+    let err = s.restore(old.seq, 2).expect_err("a read-only file must not be replaced");
+    let msg = err.to_string();
+    let mode = fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(msg.contains("read-only"), "error names the cause: {msg}");
+    assert_eq!(fs::read(&p).unwrap(), b"v2 protected");
+    assert_eq!(mode, 0o444, "the write protection stays");
+    assert_eq!(s.versions("ro.md").len(), n0, "no restore row for a refused restore");
+    // writable again: the same restore goes through
+    s.restore(old.seq, 3).unwrap();
+    assert_eq!(fs::read(&p).unwrap(), b"v1");
+}
+
 #[cfg(unix)]
 #[test]
 fn restore_and_capture_never_follow_a_symlinked_parent() {

@@ -853,6 +853,18 @@ impl Store {
             None => self.current_path(&e.path, seq),
         };
         validate_path(&target)?;
+        // impl-editor FR-ENTRY-31 / FR-CONC-15 (DEVIATE-SAFER): a READ-ONLY target is refused, never
+        // replaced. The atomic rename below would swap a 0444 file for a fresh writable one (the
+        // directory is writable), silently defeating the user's write protection; stock leaves the
+        // file alone but says nothing — ours fails loudly so the UI can show why.
+        if let Ok(m) = std::fs::symlink_metadata(self.vault.join(&target)) {
+            if m.file_type().is_file() && m.permissions().readonly() {
+                return Err(HistoryError::Io(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("cannot restore {target}: the file is read-only"),
+                )));
+            }
+        }
         // the current file must be captured first: a skipped file (too large,
         // symlink, symlinked parent, …) would be destroyed with no copy, so
         // restore stops instead (CodeRabbit #238: history 566). Deduped

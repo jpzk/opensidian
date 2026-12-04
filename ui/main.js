@@ -6750,6 +6750,11 @@ async function loadActive(g) {
   setInlineTitle(v, n);              // #20: the rendered filename, before any body render
   if (n) mruTouch(n);                // m5: quick-switcher MRU order
   const m = t ? t.mode : "livepreview";
+  // editsync (098, FR-CONC-08): a stale view that already holds the disk bytes (it followed them) keeps its
+  // state — a fresh-state re-read would wipe its undo history (ctrl+z must still undo a followed Restore)
+  if (t && n && v.loaded && t.stale && v.name === n && Ed.cm(g)) {
+    try { const d = await inv("read_note", { name: n }); if (d === Ed.text(g)) { t.stale = false; t.base = d; } } catch (e) { /* re-read below */ }
+  }
   if (!t || !v.loaded || t.stale || v.name !== n) {   // v.name: navigate() renames the tab in place
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
@@ -8141,6 +8146,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   for (const s of g.preview.querySelectorAll("span.pdf-embed")) Ed.pdfFill(s);
   for (const s of g.preview.querySelectorAll("span.audio-embed")) Ed.audioFill(s);   // #116: main.rs audio_html -> one <audio> (editor.js Ed.audioFill)
   cvEmbedFill(g.preview);                    // cv-vault CV-139: ![[X.canvas]] -> span.cv-embed (before the a.wiki wiring below)
+  EdSync.embedFill(g.preview, curOf(g));     // 098 FR-CONC-19: ![[Note]] -> span.markdown-embed, refreshed when Note changes (ui/editsync.js)
   // #187: mermaid fences -> trust guard / diagram (ui/mermaid.js). A plugin that registered
   // its own "mermaid" code-block processor keeps them (PPOST below).
   if (window.Merm && !(Ed.cbHook && Ed.cbHook.has("mermaid"))) try { Merm.reading(g.preview); } catch (e) { console.error("[mermaid]", e); }
@@ -8229,6 +8235,9 @@ function scheduleSave(g) {
   // rows it was painted on were just rebuilt, so it is repainted here, at the
   // same choke point, from offsets Ed.replace already mapped through the edit.
   if (scHits(g).length) scMarks(g);
+  // editsync (098): the File recovery modal is open -> hold the autosave (released on close), so an
+  // edit typed right before Restore is merged on top of the restored version instead of racing it
+  if (EdSync.held()) { clearTimeout(g.saveT); g.saveT = null; g.saveDl = null; g.saveHeld = true; return; }
   // save-maxwait: a pure trailing debounce never fires while keys keep arriving
   // < SAVE_MS apart, so a long burst sat in RAM until it ended (a crash mid-burst
   // lost all of it). The FIRST edit after a save arms a deadline; every later
@@ -13887,7 +13896,8 @@ async function saveBuf1(g) {
   if (t && !t.kind && t.base != null) {
     const disk = await inv("read_note", { name: n });
     if (disk !== t.base && disk !== buf) {
-      const merged = disk.startsWith(t.base) ? buf + disk.slice(t.base.length) : buf;
+      // editsync (098): a three-way merge (base / buffer / disk); an external append is the R11.3 case of it
+      const merged = EdSync.merge3(t.base, buf, disk).text;
       // F1 x R11.3: reloadInPlace sets base = the text we are ABOUT to write.
       // If the write then fails, base == buf and the tab reads CLEAN — the
       // exact loss F1 is about, reintroduced through the merge path. base
@@ -13901,6 +13911,11 @@ async function saveBuf1(g) {
   }
   if (!await saveNote(n, buf)) return false;   // F1: a failed save leaves the tab DIRTY, banner up
   setBase(t, buf);
+  // editsync (098): every other open editor of this note (split pane, other group, background tab)
+  // follows the bytes just written — one undo step there, unsaved typing there merged, not dropped
+  // (the merged saves are NOT awaited: one of them may follow back into g, whose save queue is this call)
+  if (t && !t.kind) { const dg = await EdSync.follow(n, buf, g.view); for (const h of dg) EdSync.saveMerged(h, n, true).catch(e => console.error("[editsync]", e)); }
+  EdSync.embedRefresh(n, buf);   // 098 FR-CONC-19
   return true;
 }
 // R11.2: replace the ACTIVE tab's text in place — caret line/col + scroll kept
@@ -13967,18 +13982,20 @@ async function onVaultChanged(c) {
       if (!t.kind && gone.has(t.name))
         await dropTab(g, i, renamedFrom.has(t.name) ? "external-rename" : "external-delete", "onVaultChanged#" + vcCount);
     }
-    for (const x of g.tabs) if (!x.kind && x !== g.tabs[g.active] && mod.has(x.name)) x.stale = true;  // R20: retained views re-read on switch
-    const t = g.active >= 0 ? g.tabs[g.active] : null;
-    if (!t || t.kind || !mod.has(t.name)) continue;
-    const ext = await inv("read_note", { name: t.name });
-    const buf = bufOf(g);
-    if (buf === ext) { t.base = ext; continue; }
-    if (buf === t.base) { await reloadInPlace(g, ext); continue; }   // clean: take disk
-    // R11.3 dirty: never lose typed text. External append on top of our base
-    // merges (buf + tail); anything else keeps the buffer. Either way re-save.
-    const merged = ext.startsWith(t.base) ? buf + ext.slice(t.base.length) : buf;
-    if (merged !== buf) await reloadInPlace(g, merged, ext);   // base = disk from the first paint: dirty throughout
-    t.base = ext; scheduleSave(g);
+    for (const x of g.tabs) if (!x.kind && x !== g.tabs[g.active] && mod.has(x.name)) x.stale = true;  // R20: retained views re-read on switch (EdSync.follow clears it for a view it updated)
+  }
+  // editsync (098): every open editor of a changed note (active, split, background) follows the disk
+  // as ONE undo step; a dirty one gets the three-way merge (never loses typed text, R11.3), its merged
+  // buffer is saved at once with the "merging changes" notice. Replaces the reloadInPlace (fresh state,
+  // no undo) of the active tab and the re-read-on-switch of background tabs.
+  for (const n of mod) EdSync.embedRefresh(n, null);   // 098 FR-CONC-19: reading-view embeds of a changed note re-render
+  const openMod = new Set();
+  for (const g of groups()) for (const x of g.tabs) if (!x.kind && mod.has(x.name) && x.view && x.view.loaded) openMod.add(x.name);
+  for (const n of openMod) {
+    let ext;
+    try { ext = await inv("read_note", { name: n }); } catch (e) { continue; }
+    const dg = await EdSync.follow(n, ext, null);
+    for (const h of dg) await EdSync.saveMerged(h, n);
   }
   await refreshTree();
   await refreshBm();

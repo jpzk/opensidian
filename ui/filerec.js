@@ -178,6 +178,11 @@ var FR = null;
       if (e.key === "Escape") { e.preventDefault(); if (mo && mo.conf) closeConf(); else if (mo && !mo.pick.hidden && (mo.file || mo.input.value.trim() !== "")) { mo.pick.hidden = true; ut(); } else close(); return; }
       if (e.key === "Tab") { tabCycle(e); return; }
       if (e.target === input && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) pickKey(e);
+      // editsync (098) FR-CONC-04: Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z with focus on the modal (its Restore button) undo / redo
+      // in the focused pane's editor, as in stock; the modal stays open. A text field keeps its own undo.
+      const tg = e.target, txt = tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.isContentEditable);
+      const k = (e.key || "").toLowerCase();
+      if (!txt && (e.ctrlKey || e.metaKey) && !e.altKey && (k === "z" || k === "y") && typeof EdSync !== "undefined") { e.preventDefault(); EdSync.undoKey(k === "y" || e.shiftKey); }
     });
     input.addEventListener("input", () => { pickIx = 0; paintPick(); });
     input.addEventListener("focus", () => { paintPick(); });
@@ -384,6 +389,9 @@ var FR = null;
       const p = mo.file;
       await refreshFiles();
       if (mo && mo.file === p) await choose(p, true);   // A15: the restore added a snapshot, listed on top
+      // editsync (098) FR-CONC-04: the keyboard stays on the Restore button (a WebKitGTK click may leave it on <body>,
+      // outside the modal's keydown) so Ctrl+Z right after Restore reaches the modal and undoes the restore
+      if (mo && mo.rest && document.activeElement !== mo.rest && !mo.rest.disabled) mo.rest.focus({ preventScroll: true });
     } catch (e) { say("File recovery: " + errStr(e), "file-recovery"); }
   }
   async function refreshFiles() {
@@ -399,6 +407,8 @@ var FR = null;
   /* open(path): the palette passes the active note ("Note" -> "Note.md"); Settings' View passes nothing (A3: empty picker) */
   async function open(path) {
     if (!on()) return false;
+    // editsync (098): pending edits reach disk (and the list) before the modal opens; while it is open the autosave is held
+    if (!mo && typeof EdSync !== "undefined") await EdSync.openFlush();
     if (!mo) { const prev = document.activeElement; build(); mo.prev = prev; }
     pickIx = 0;
     mo.root.hidden = false;
@@ -418,6 +428,7 @@ var FR = null;
     mo.root.remove(); mo = null;
     /* FR-ENTRY-28: focus goes back where it was when the modal opened (the editor), if that element is still there */
     if (prev && prev.isConnected && typeof prev.focus === "function" && prev !== document.body && prev.getClientRects().length) try { prev.focus(); } catch (_) {}
+    if (typeof EdSync !== "undefined") EdSync.release();   // editsync (098): the held autosaves run now
     ut();
   }
   /* A19/A20 "Clear history > Clear": confirmation modal "Clear history" (p.mod-warning, Clear/Cancel), then notice "Local history cleared." (stock OBSERVED, RECON A20) */

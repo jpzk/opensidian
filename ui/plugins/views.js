@@ -1418,6 +1418,14 @@
         await openInTab(name);
         const n = views.activeTab(g || focusedGroup()); if (empty && n && leaf) views.bindLeaf(leaf, n);
       }
+      // view state mode (stock: setViewState({type:"markdown", state:{file, mode:"preview"|"source", source}})):
+      // "preview" = the reading view, "source" = an editing mode (source:true = source mode, else live preview)
+      const vm = openState && openState.state && openState.state.mode, gm = (leaf && leaf._grp) || focusedGroup();
+      const tm = gm && gm.active >= 0 ? gm.tabs[gm.active] : null;
+      if (tm && !tm.kind && tm.name === name && typeof setMode === "function" && (vm === "preview" || vm === "source")) {
+        const want = vm === "preview" ? "reading" : openState.state.source === true ? "source" : openState.state.source === false ? "livepreview" : (tm.mode === "reading" ? "livepreview" : tm.mode);
+        if (tm.mode !== want) try { await setMode(gm, want); } catch (e) { console.error("[plugin] setViewState mode:", e); }
+      }
       const sub = openState && openState.eState && openState.eState.subpath;
       if (sub && typeof navAnchor === "function") try { await navAnchor(focusedGroup(), sub.replace(/^#/, "")); } catch (_) {}
       touch();
@@ -1575,7 +1583,15 @@
         if (parent instanceof K.layout.WorkspaceSplit && parent._k === "free") { const l = new WorkspaceLeaf(K.app); parent.insertChild(index, l); return l; }
         return this.getLeaf("tab");
       }
-      setActiveLeaf(l) { if (l && (l._t || l._side)) { views.reveal(l); return; } if (l && l._grp && typeof focusGroup === "function") try { focusGroup(l._grp); } catch (_) {} }
+      // setActiveLeaf(leaf, {focus}) / legacy (leaf, pushHistory, focus): focus lands in the leaf's editor AFTER the tab
+      // switch attached its view (a background tab's editor is detached until then: focusing it earlier is a no-op, FR-CONC-08)
+      setActiveLeaf(l, o, f3) {
+        const foc = !!(o && typeof o === "object" ? o.focus : f3);
+        const ef = () => { if (!foc) return; try { const e = l.view && l.view.editor; if (e && e.focus) e.focus(); } catch (_) {} };
+        if (l && (l._t || l._side)) { Promise.resolve(views.reveal(l)).then(ef, ef); return; }
+        if (l && l._grp && typeof focusGroup === "function") try { focusGroup(l._grp); } catch (_) {}
+        ef();
+      }
       revealLeaf(l) { if (l && (l._t || l._side)) return views.reveal(l); this.setActiveLeaf(l); return Promise.resolve(); }
       async openLinkText(lt, src, newLeaf, openState) {
         const { path, subpath } = parseLinktext(lt);
