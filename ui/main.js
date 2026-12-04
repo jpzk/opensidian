@@ -14927,7 +14927,8 @@ function propsModeCtl() {
 const wcLabel = () => (WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1];
 function wcPaint() {
   const on = OS_LINUX && wcSet === "round" && wcSt.comp && !wcSt.max && !wcSt.full && !wcSt.tiled;
-  document.documentElement.classList.toggle("os-wround", on);
+  document.documentElement.classList.toggle("os-wcomp", OS_LINUX && wcSt.comp);   // #439: the structure, built once (style.css)
+  document.documentElement.classList.toggle("os-wround", on);                    // the radius only
   updateTitle();
 }
 async function wcApply() {
