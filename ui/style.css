@@ -2733,7 +2733,7 @@ html.os-mac #stabs { padding-top: 30px }
                 display: flex; align-items: center; justify-content: center }
 .fr-container[hidden] { display: none }
 .fr-confbox { z-index: 68 }
-#frcard { position: relative; display: flex; width: min(1100px, 92vw); height: min(677px, 86vh); box-sizing: border-box;
+#frcard { position: relative; display: flex; width: min(1100px, 100vw); height: min(677px, 86vh); box-sizing: border-box;
           background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--border); border-radius: 10px;
           box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome); overflow: hidden; padding: 0 }
 #frcard .fr-left { width: 250px; flex: none; display: flex; flex-direction: column; box-sizing: border-box; padding: 8px;

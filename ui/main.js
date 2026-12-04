@@ -11579,6 +11579,12 @@ async function hkLoad() {
   hkUser = {};
   const known = new Set(CMDS.map(c => c.id));
   for (const [id, arr] of Object.entries(m || {})) if (known.has(id)) hkUser[id] = arr.map(fileToChord);
+  /* FR-ENTRY-10: a File recovery chord the vault's .obsidian/hotkeys.json holds (stock's file, read-only to us) binds
+     too; an override in our own config wins; malformed entries are ignored (same shape check as hotkeys_clean) */
+  const vk = await inv("settings_model", { vcfg: { file: "hotkeys" } }).catch(() => ({}));
+  const okc = o => o && typeof o.key === "string" && o.key !== "" && Array.isArray(o.modifiers) && o.modifiers.every(x => typeof x === "string");
+  for (const [id, arr] of Object.entries(vk && typeof vk === "object" ? vk : {}))
+    if (id.startsWith("file-recovery:") && known.has(id) && !(id in hkUser) && Array.isArray(arr) && arr.every(okc)) hkUser[id] = arr.map(fileToChord);
   hkRebuild();
 }
 function hkSave() {

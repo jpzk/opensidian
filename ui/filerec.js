@@ -163,8 +163,10 @@ var FR = null;
     root.addEventListener("mousedown", e => { if (e.target === root) close(); });
     root.addEventListener("keydown", e => {
       e.stopPropagation();   // the modal owns the keyboard (the workspace keymap and Settings' own keys stay out)
-      /* FR-ENTRY-22: Escape closes an open suggestion list first (modal and query stay), then the modal */
-      if (e.key === "Escape") { e.preventDefault(); if (mo && mo.conf) closeConf(); else if (mo && !mo.pick.hidden) { mo.pick.hidden = true; ut(); } else close(); return; }
+      /* FR-ENTRY-22: Escape closes an open suggestion list first (modal and query stay), then the modal; the list
+         shown for an EMPTY query on open (Settings' View, no active note: 998-filerec FR11) is not "the user's"
+         suggestions: Escape closes the modal at once */
+      if (e.key === "Escape") { e.preventDefault(); if (mo && mo.conf) closeConf(); else if (mo && !mo.pick.hidden && (mo.file || mo.input.value.trim() !== "")) { mo.pick.hidden = true; ut(); } else close(); return; }
       if (e.key === "Tab") { tabCycle(e); return; }
       if (e.target === input && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) pickKey(e);
     });

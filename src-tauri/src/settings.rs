@@ -398,6 +398,9 @@ pub const CORE_REL: &str = ".obsidian/core-plugins.json";
 pub const DAILY_REL: &str = ".obsidian/daily-notes.json";
 /// File recovery core plugin (stock 1.13.7 RECON A2): {"intervalMinutes":N,"keepDays":N}, read by filehist.rs
 pub const FILE_RECOVERY_REL: &str = ".obsidian/file-recovery.json";
+/// FR-ENTRY-10: the vault's hotkeys.json ({"<command id>":[{"modifiers":[..],"key":".."}]}), READ-ONLY here:
+/// vcfg_key_ok accepts no key of it, so a patch is always refused (ours keeps edited chords in ~/.opensidian.json)
+pub const HOTKEYS_REL: &str = ".obsidian/hotkeys.json";
 
 /// one vault-config request from the frontend (ui/plugins/settings.js)
 #[derive(Debug, serde::Deserialize)]
@@ -415,6 +418,7 @@ fn vcfg_rel(file: &str) -> Result<&'static str, String> {
         "core-plugins" => Ok(CORE_REL),
         "daily-notes" => Ok(DAILY_REL),
         "file-recovery" => Ok(FILE_RECOVERY_REL),
+        "hotkeys" => Ok(HOTKEYS_REL),
         f => Err(format!("vault config {f:?} is not one of ours")),
     }
 }
@@ -844,6 +848,13 @@ mod tests {
         std::fs::write(root.join(FILE_RECOVERY_REL), r#"{"intervalMinutes":"abc","keepDays":-3,"foo":1}"#).unwrap();
         let v = vcfg_in(&root, &req(serde_json::json!({"intervalMinutes": 6}))).unwrap();
         assert_eq!(v, serde_json::json!({"intervalMinutes": 6, "keepDays": -3, "foo": 1}));
+        // FR-ENTRY-10: hotkeys.json is read as is, never written by a vcfg patch
+        let hk = r#"{"file-recovery:open":[{"modifiers":["Alt","Mod","Shift"],"key":"F7"}]}"#;
+        std::fs::write(root.join(HOTKEYS_REL), hk).unwrap();
+        let rd = vcfg_in(&root, &VaultCfg { file: "hotkeys".into(), patch: None }).unwrap();
+        assert_eq!(rd["file-recovery:open"][0]["key"], "F7");
+        assert!(vcfg_in(&root, &VaultCfg { file: "hotkeys".into(), patch: Some(serde_json::json!({"x:y": []})) }).is_err());
+        assert_eq!(std::fs::read_to_string(root.join(HOTKEYS_REL)).unwrap(), hk);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
