@@ -49,6 +49,8 @@ pub mod idle;
 mod journal;
 mod vfs;
 #[cfg(test)]
+pub(crate) use vfs::{normalization_insensitive, stored_names};
+#[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;

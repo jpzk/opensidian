@@ -564,12 +564,32 @@ pub fn recreate_alias_ok(vault: &Path, orig: &str, alias: &str) -> bool {
     if dir(orig) != dir(alias) || ext(orig) != ext(alias) {
         return false;
     }
-    let gone = |p: &str| std::fs::symlink_metadata(vault.join(p)).is_err();
+    let gone = |p: &str| std::fs::symlink_metadata(vault.join(p)).is_err() || spelling_gone(vault, p);
     let alias_ok = match std::fs::symlink_metadata(vault.join(alias)) {
         Err(_) => true,
         Ok(m) => m.file_type().is_file(),
     };
     gone(orig) && alias_ok
+}
+
+/// macOS (APFS) is normalization-INSENSITIVE but name-preserving: after an
+/// NFC recreate the lstat of the old NFD spelling still succeeds (it reaches
+/// the NFC file). The stored spelling `p` is gone when no entry of its folder
+/// carries exactly its bytes. Byte-exact filesystems: an lstat hit is that
+/// entry, nothing to add. The folder is listed through the vault confinement
+/// layer (no symlink on the way is followed).
+#[cfg(target_os = "macos")]
+fn spelling_gone(vault: &Path, p: &str) -> bool {
+    let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
+    match crate::vaultfs::Vault::open(vault).and_then(|v| v.entry_names(Path::new(dir))) {
+        Ok(names) => !names.iter().any(|n| n.as_os_str() == std::ffi::OsStr::new(name)),
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn spelling_gone(_vault: &Path, _p: &str) -> bool {
+    false
 }
 
 /// FR-TYPES-01: a row's size is the length of the snapshot's DECODED text in
@@ -1471,22 +1491,39 @@ mod tests {
         h.opened(nfd, T0).unwrap();
         let seq = visible_versions(&h.store, nfd)[0].seq;
         // the NFD file still there: the alias is ignored, the version's own file is written
+        let v = d.join("vault");
+        // macOS APFS is normalization-insensitive: NFC and NFD name ONE file, so
+        // `exists()` of the other spelling is true there; the stored listing
+        // (raw bytes) is what proves "one spelling on disk" on every filesystem
+        let insensitive = crate::history::normalization_insensitive(&v);
+        let only = |name: &str| assert_eq!(crate::history::stored_names(&v), [std::ffi::OsString::from(name)]);
         let e = h.restore_as(seq, Some(nfc), T0 + 1).unwrap();
         assert_eq!(e.path, nfd);
-        assert!(!d.join("vault").join(nfc).exists());
+        only(nfd);
+        if !insensitive {
+            assert!(!d.join("vault").join(nfc).exists());
+        }
         // deleted: recreated under the NFC name, no NFD file comes back
         fs::remove_file(d.join("vault").join(nfd)).unwrap();
         h.external(nfd, T0 + 2).unwrap();
         let e = h.restore_as(seq, Some(nfc), T0 + 3).unwrap();
         assert_eq!(e.path, nfc);
         assert_eq!(fs::read_to_string(d.join("vault").join(nfc)).unwrap(), "# nfd\n");
-        assert!(!d.join("vault").join(nfd).exists());
+        only(nfc);
+        if !insensitive {
+            assert!(!d.join("vault").join(nfd).exists());
+        }
         // again, NFC now on disk (regular file): overwritten in place after a capture, still one spelling
+        // (on APFS the NFD lstat reaches the NFC file: the version's own spelling still counts as gone)
         fs::write(d.join("vault").join(nfc), "edited").unwrap();
         let e = h.restore_as(seq, Some(nfc), T0 + 4).unwrap();
         assert_eq!(e.path, nfc);
         assert!(rows(&h, nfc).contains(&"edited".to_string()), "the overwritten text was captured first");
-        assert!(!d.join("vault").join(nfd).exists());
+        assert_eq!(fs::read_to_string(d.join("vault").join(nfc)).unwrap(), "# nfd\n");
+        only(nfc);
+        if !insensitive {
+            assert!(!d.join("vault").join(nfd).exists());
+        }
         let _ = fs::remove_dir_all(&d);
     }
 

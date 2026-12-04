@@ -6900,11 +6900,11 @@ async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED gro
    - middle click, Ctrl/Cmd click and menu "Open in new tab" open a NEW tab
      IMMEDIATELY RIGHT of the active one, focused, never deduped (REQ-6..9,11,14).
    rowOpen is the one seam the two row kinds share. */
-async function openNewTab(name, g = fg()) {   // ggclick: a graph click passes the graph's own group
+async function openNewTab(name, g = fg(), end = false) {   // ggclick: a graph click passes the graph's own group; end: append at the END (qsOpenNote, pinned active tab)
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: PV.openAs
   await act("note_open", { via: "newtab", tabs: g.tabs.length }, twOpen(async sp => {
     await flushSave(g);
-    const at = g.active >= 0 ? g.active + 1 : g.tabs.length;
+    const at = !end && g.active >= 0 ? g.active + 1 : g.tabs.length;
     // an INSERT at `at`, written without splice: the tabclose census (main.rs test
     // tabclose_every_removal_path_names_a_cause) counts every splice on g.tabs as a removal site
     const nt = mkTab(name);
@@ -8527,15 +8527,7 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
   const rest = notesCache.filter(n => !mruList.includes(n)).sort();
   return [...mruList.filter(n => notesCache.includes(n)), ...rest].map(n => ({
     label: n, hint: "",
-    run: async ev => {               // Enter = focused group; Ctrl+Enter = new tab
-      if (modKey(ev)) {
-        const g = fg();
-        // #171: right of the active tab, like Ctrl+click on a link (stock 1.13.7 cfA,cfD*,cfB,cfC)
-        const at = g.active >= 0 ? g.active + 1 : g.tabs.length, nt = mkTab(n);
-        g.tabs.push(nt); g.tabs.copyWithin(at + 1, at); g.tabs[at] = nt; g.active = at;
-        await loadActive(g);
-      } else await openInTab(n);
-    },
+    run: async ev => { await qsOpenNote(n, modKey(ev) ? "tab" : "cur"); },   // Enter = replace the active tab; Ctrl/Cmd+Enter = new tab
   })).concat(qsCanvases.map(p => ({  // CVR-A-067: a .canvas row is the board's vault path; Enter opens the board, never a note
     label: p, hint: "", canvas: true,
     run: async () => { await openCanvas(p); },
@@ -8720,10 +8712,23 @@ let mdNew = "";
 let qsCreateOff = false;   // negctl-qscreate seam: true = the pre-goal root-only, Shift-only create
 async function qsOpenHow(n, how) {
   if (how === "right") await splitWith(fg(), "row", mkTab(n));
-  else if (how === "tab") await openNewTab(n);
-  else if (qsCreateOff) await openInTab(n);
-  else await rowOpen(n);                // stock c03: Enter REPLACES the current tab (pinned -> new tab)
+  else if (qsCreateOff && how !== "tab") await openInTab(n);
+  else await qsOpenNote(n, how);        // stock c03: Enter REPLACES the current tab (pinned -> new tab at the end)
   qsFocusEd();
+}
+/* qs-enter (jpzk/opensidian quick switcher Enter = stock parity). THE SPEC is the harness gate pair
+   997-qsenter + 997-qsenterstock, observed black-box on stock 1.13.7 (goal qs-enter, obs-stock-qsenter.txt):
+   - "cur" (plain Enter, Shift+Enter create): REPLACES the note of the ACTIVE tab, also when the pick is already
+     open in ANOTHER tab (no jump, a duplicate); the active tab already showing it -> unchanged; no tab at all
+     (the empty "New tab" leaf) -> it opens there; a PINNED active tab is kept and the pick opens in a new tab
+     appended at the END of the strip (not next to the pinned one, unlike an explorer click).
+   - "tab" (Ctrl+Enter, Cmd+Enter on macOS, Ctrl+Shift+Enter create): a new tab RIGHT of the active one, focused,
+     never deduped, pinned or not; from the empty leaf it fills that leaf. */
+async function qsOpenNote(n, how) {
+  if (how === "tab") return openNewTab(n);
+  const g = fg(), t = g.active >= 0 ? g.tabs[g.active] : null;
+  if (t && t.pinned) return openNewTab(n, g, true);
+  return rowOpen(n);                    // replace (REQ-1/3) / unchanged (REQ-4) / no tab -> one tab
 }
 /* A note opened from the switcher takes the keyboard, like stock (Ctrl+O, name,
    Enter, type): closeModal hides #minput, which leaves focus on <body>, and no

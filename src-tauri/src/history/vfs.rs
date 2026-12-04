@@ -81,6 +81,12 @@ fn spelled(dir: &Path, name: &str) -> String {
     if name.is_ascii() {
         return name.to_string();
     }
+    // macOS (APFS) is normalization-INSENSITIVE but name-preserving: the
+    // lstat of the NFC key succeeds on an NFD file, so the shortcut below
+    // would hand back the key's spelling and a restore's rename would lay
+    // that spelling over the file's own. There the stored spelling always
+    // comes from the directory listing (no shortcut).
+    #[cfg(not(target_os = "macos"))]
     match fs::symlink_metadata(dir.join(name)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         _ => return name.to_string(),
@@ -178,6 +184,28 @@ pub fn write_atomic(root: &Path, rel: &str, bytes: &[u8], tmp_name: &str) -> io:
     Ok(dst)
 }
 
+/// Test probe: does the filesystem holding `dir` treat canonically equivalent
+/// names as one file (macOS APFS: an NFD file answers to its NFC name), or is
+/// it byte-exact (Linux ext4/btrfs/tmpfs: two different files)? Creates and
+/// removes one probe file in `dir`.
+#[cfg(test)]
+pub(crate) fn normalization_insensitive(dir: &Path) -> bool {
+    let tag = std::process::id();
+    let nfd = dir.join(format!(".osd-nfprobe-{tag}-e\u{301}"));
+    fs::write(&nfd, b"").unwrap();
+    let hit = dir.join(format!(".osd-nfprobe-{tag}-\u{e9}")).exists();
+    fs::remove_file(&nfd).unwrap();
+    hit
+}
+
+/// Test helper: the entry names of `dir` exactly as stored (raw bytes), sorted.
+#[cfg(test)]
+pub(crate) fn stored_names(dir: &Path) -> Vec<std::ffi::OsString> {
+    let mut v: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    v.sort();
+    v
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -263,7 +291,17 @@ mod tests {
         assert_eq!(fs::read(vault.join(nfd_dir).join(nfd)).unwrap(), b"restored");
         let names: Vec<_> = fs::read_dir(vault.join(nfd_dir)).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names.len(), 1, "no NFC twin next to the NFD file: {names:?}");
-        assert!(!vault.join("R\u{e9}s").exists());
+        // the restore kept the file's own (NFD) spelling, folder and file
+        assert_eq!(stored_names(&vault), [std::ffi::OsString::from(nfd_dir)]);
+        assert_eq!(stored_names(&vault.join(nfd_dir)), [std::ffi::OsString::from(nfd)]);
+        if normalization_insensitive(&vault) {
+            // macOS APFS: "R\u{e9}s" IS the NFD folder (one name, one file), so it
+            // exists; the stored listings above prove no NFC twin was created
+            assert!(vault.join("R\u{e9}s").is_dir());
+        } else {
+            // byte-exact filesystem (Linux): the NFC spelling is a different, absent name
+            assert!(!vault.join("R\u{e9}s").exists());
+        }
         write_atomic(&vault, "Na\u{ef}ve.md", b"new", ".osy-tmp-6").unwrap();
         assert!(vault.join("Na\u{ef}ve.md").is_file(), "no equivalent on disk: created NFC");
         let _ = fs::remove_dir_all(&t);
