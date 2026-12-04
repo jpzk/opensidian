@@ -9417,7 +9417,7 @@ function cvNewCanvasFolder() {
 }
 // open a .canvas file in a canvas tab of the focused group (the view type must be registered: core plugin on)
 async function openCanvas(path, how) {     // how: "split" -> a new pane to the right (CVR-A-083 Open to the right), "here" -> the active tab (#169)
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Community plugins › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
   // #169: "here" = the active tab (an explorer PLAIN click, like openPdf's plain click); anything else but "split" = a new tab
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
   await leaf.setViewState({ type: "canvas", state: { file: path }, active: true });
@@ -9638,7 +9638,7 @@ function audvTok() {           // issue #140: [audv:<path>|<state>|x,y,w,h|rs,ns
    `folder` = vault-relative folder ("" = the vault root). Off (view type unregistered) -> nothing created. */
 async function cmdNewCanvas(folder) {
   if (!state) return null;
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Community plugins › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
   const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
   const body = CANVAS.model.serializeCanvas({ nodes: [], edges: [] });
   for (let i = 0; i < 100; i++) {
@@ -14473,7 +14473,9 @@ function snavlTok() {
   const a = document.activeElement;
   const f = a && a.classList && a.classList.contains("snavi") ? a.dataset.pane :
             a ? (a.tagName.toLowerCase() + (a.id ? "#" + a.id : "")) : "-";
-  return " [snavl:" + out.join("|") + "] [snavf:" + f + "]";
+  // #425: [snava:<pane>] = the nav entry painted active (.is-active), "-" when none is
+  const act = n.querySelector(".snavi.is-active");
+  return " [snavl:" + out.join("|") + "] [snavf:" + f + "] [snava:" + (act ? act.dataset.pane : "-") + "]";
 }
 /* [snavf:] = where keyboard focus sits while settings is open (pane id of a focused
    nav entry, else tag#id). Instrument only: repaint the census on focus moves so a
@@ -14520,6 +14522,7 @@ async function openSettings() {
   closeModal();
   $("settings").hidden = false;
   buildSettingsNav();
+  if (window.__osPluginSettings) __osPluginSettings.tabsChanged();   // #425: the Core plugins group follows a core switch flipped outside Settings (command, boot read)
   showSettingsPage(sPane);
   sfpEnd();        // BEFORE the census: updateTitle walks the whole document for
   updateTitle();   // the R22 overflow probe, and that is the instrument's cost, not the modal's
