@@ -3828,13 +3828,45 @@ fn win_shell_execute(target: &std::ffi::OsStr, op: &str) -> Result<(), String> {
         v
     };
     let (file, operation) = (wide(target), wide(std::ffi::OsStr::new(op)));
+    // 06-W6-6: on its own thread with COM initialised single-threaded (what the ShellExecute docs
+    // ask for: handlers and shell extensions may be COM objects), never on an async worker.
     // SAFETY: NUL-terminated wide strings outlive the call; the unused arguments are null.
-    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), operation.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1 /* SW_SHOWNORMAL */) };
+    let r = win_sta(move || unsafe { ShellExecuteW(std::ptr::null_mut(), operation.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1 /* SW_SHOWNORMAL */) })?;
     // ShellExecute returns a value > 32 on success.
     if (r as usize) <= 32 {
         return Err(format!("ShellExecuteW: {r}"));
     }
     Ok(())
+}
+
+/// 06-W6-6: run `f` on a fresh thread that has called
+/// CoInitializeEx(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE), as the ShellExecute docs
+/// require, and wait for it. COM that cannot be initialised is an Err, never a call without it.
+#[cfg(windows)]
+fn win_sta<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(reserved: *mut core::ffi::c_void, coinit: u32) -> i32;
+        fn CoUninitialize();
+    }
+    const COINIT_APARTMENTTHREADED: u32 = 0x2;
+    const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+    std::thread::Builder::new()
+        .name("os-shell-sta".into())
+        .spawn(move || {
+            // SAFETY: plain Win32 call on this thread, reserved pointer null
+            let hr = unsafe { CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+            if hr < 0 {
+                return Err(format!("CoInitializeEx: {hr:#x}"));
+            }
+            let out = f();
+            // SAFETY: balances the successful CoInitializeEx above, on the same thread
+            unsafe { CoUninitialize() };
+            Ok(out)
+        })
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "shell thread panicked".to_string())?
 }
 
 /// 06-W6-2: file types Windows' "open" verb RUNS (or that make Explorer, mmc, mshta, WSH, the
@@ -9528,6 +9560,19 @@ fn nav_allowed(u: &tauri::Url) -> bool {
     }
 }
 
+/// 06-W6-7: the env var WebView2 appends to the browser command line
+#[cfg(any(windows, test))]
+const WV2_ARGS_VAR: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+
+/// 06-W6-7: may this WebView2 argument line stand? Not when it opens a DevTools protocol
+/// endpoint (`--remote-debugging-port`, `--remote-debugging-pipe`, `--remote-allow-origins`),
+/// in any case or spelling of the switch prefix. HKLM policy keys are admin-set and out of reach.
+#[cfg(any(windows, test))]
+fn wv2_args_ok(v: &str) -> bool {
+    let l = v.to_ascii_lowercase();
+    !["remote-debugging", "remote-allow-origins"].iter().any(|k| l.contains(k))
+}
+
 fn main() {
     // FIRST STATEMENT IN THE PROCESS, deliberately: the warm-up window (perf.rs,
     // WARMUP_MS) is measured from here, so anything that runs before this stamp
@@ -9544,6 +9589,13 @@ fn main() {
     // also the whole quiet-case output of the feature: healthy run = this line, no
     // warnings. The ceiling itself is pinned in perf.rs; env can only tighten it.
     eprintln!("{}", perf::slow_banner());
+    // 06-W6-7: a CDP port binds loopback with no per-user ACL, so no inherited WebView2
+    // browser-argument line may open one; dropped before any webview environment exists
+    #[cfg(windows)]
+    if std::env::var_os(WV2_ARGS_VAR).is_some_and(|v| !wv2_args_ok(&v.to_string_lossy())) {
+        std::env::remove_var(WV2_ARGS_VAR);
+        eprintln!("[webview2] {WV2_ARGS_VAR} asked for a remote debugging port: ignored");
+    }
     // wmclass: Wayland app_id + X11 WM_CLASS instance = dev.koto.opensidian, set
     // BEFORE GTK starts, so GNOME groups every window under the launcher; the X11
     // class follows after gtk_init via appid::plugin() (appid.rs).
@@ -14708,6 +14760,51 @@ mod tests {
             assert_ne!(inv(hv, std::ptr::null_mut(), std::ptr::null_mut()), 0, "no args: no answer");
         }
         assert_eq!(wv2perm::put(h), 0, "the last reference frees the handler");
+    }
+
+    /// 06-W6-7: an inherited WebView2 argument line that opens a DevTools protocol endpoint is
+    /// dropped at the top of main, before any webview environment exists; other lines stand
+    #[test]
+    fn webview2_env_cannot_open_a_debug_port() {
+        assert!(wv2_args_ok("--disable-gpu --lang=de"));
+        assert!(wv2_args_ok(""));
+        for bad in ["--remote-debugging-port=9222", "--disable-gpu  --REMOTE-DEBUGGING-PORT=0", "--remote-debugging-pipe", "--remote-allow-origins=*", "/remote-debugging-port=1"] {
+            assert!(!wv2_args_ok(bad), "{bad}");
+        }
+        let src = include_str!("main.rs");
+        let m = src.find("\nfn main() {").expect("main");
+        let mb = &src[m..m + src[m..].find("\n}\n").expect("end")];
+        let scrub = mb.find("std::env::remove_var(WV2_ARGS_VAR)").expect("main scrubs the WebView2 args");
+        assert!(scrub < mb.find("tauri::Builder").expect("builder"), "scrubbed before any webview");
+    }
+
+    /// 06-W6-6: ShellExecute runs on its own thread with COM initialised single-threaded
+    #[test]
+    fn win_shell_execute_runs_in_an_sta() {
+        let src = include_str!("main.rs");
+        let f = &src[src.find("\nfn win_shell_execute(").expect("fn")..];
+        let f = &f[..f.find("\n}\n").expect("end")];
+        assert!(f.contains("win_sta(move || unsafe { ShellExecuteW("), "ShellExecuteW only inside win_sta");
+        assert_eq!(f.matches("ShellExecuteW(").count(), 2, "declaration + the one call");
+        #[cfg(windows)]
+        {
+            #[link(name = "ole32")]
+            extern "system" {
+                fn CoInitializeEx(reserved: *mut core::ffi::c_void, coinit: u32) -> i32;
+                fn CoUninitialize();
+            }
+            // on the STA thread a second STA init answers S_FALSE (1): already, and in that mode;
+            // an MTA thread would answer RPC_E_CHANGED_MODE
+            let hr = win_sta(|| {
+                let hr = unsafe { CoInitializeEx(std::ptr::null_mut(), 0x2) };
+                if hr >= 0 {
+                    unsafe { CoUninitialize() };
+                }
+                (hr, std::thread::current().name().map(str::to_string))
+            })
+            .expect("sta thread");
+            assert_eq!(hr, (1, Some("os-shell-sta".to_string())));
+        }
     }
 
     /// 06-W6-2: types the "open" verb runs are refused, however the name is dressed up
