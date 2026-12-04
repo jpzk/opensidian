@@ -576,12 +576,13 @@ pub fn recreate_alias_ok(vault: &Path, orig: &str, alias: &str) -> bool {
 /// NFC recreate the lstat of the old NFD spelling still succeeds (it reaches
 /// the NFC file). The stored spelling `p` is gone when no entry of its folder
 /// carries exactly its bytes. Byte-exact filesystems: an lstat hit is that
-/// entry, nothing to add.
+/// entry, nothing to add. The folder is listed through the vault confinement
+/// layer (no symlink on the way is followed).
 #[cfg(target_os = "macos")]
 fn spelling_gone(vault: &Path, p: &str) -> bool {
     let (dir, name) = p.rsplit_once('/').unwrap_or(("", p));
-    match std::fs::read_dir(vault.join(dir)) {
-        Ok(rd) => !rd.filter_map(|e| e.ok()).any(|e| e.file_name() == std::ffi::OsStr::new(name)),
+    match crate::vaultfs::Vault::open(vault).and_then(|v| v.entry_names(Path::new(dir))) {
+        Ok(names) => !names.iter().any(|n| n.as_os_str() == std::ffi::OsStr::new(name)),
         Err(_) => false,
     }
 }
