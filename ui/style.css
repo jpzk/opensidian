@@ -1655,6 +1655,23 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .sctl.slider .trk::after { background-color: var(--slider-thumb-background, transparent); border-color: var(--slider-thumb-border-color, currentColor); border-width: var(--slider-thumb-border-width, medium); height: var(--slider-thumb-height, auto); border-radius: var(--slider-thumb-radius, 0); box-shadow: var(--slider-thumb-shadow, none); width: var(--slider-thumb-width, auto); top: var(--slider-thumb-y, auto) }
 .sctl.slider .trk:hover::after { background-color: var(--slider-thumb-background-hover, var(--slider-thumb-background, transparent)); box-shadow: var(--slider-thumb-shadow-hover, var(--slider-thumb-shadow, none)) }
 .sctl.color .sw { width: var(--swatch-width, 22px); height: var(--swatch-height, 22px); border-radius: var(--swatch-radius, 4px); background: var(--accent-mauve); display: inline-block; box-shadow: var(--swatch-shadow, none); }
+/* issue #416: the live Accent color row — stock's [Restore default][input type=color]
+   (docs/accent R1) and the in-page picker (R4: an SV field over a hue strip; never
+   the native dialog, which the census rig cannot see). */
+.sctl.color.live { display: flex; align-items: center; gap: 8px }
+.sctl.color .accsw { width: var(--swatch-width, 24px); height: var(--swatch-height, 24px); padding: 0; border: none; border-radius: var(--swatch-radius, 14px);
+                     background: none; cursor: var(--cursor, default); box-shadow: var(--swatch-shadow, none); }
+.sctl.color .accsw::-webkit-color-swatch-wrapper { padding: 0 }
+.sctl.color .accsw::-webkit-color-swatch { border: none; border-radius: var(--swatch-radius, 14px) }
+.accpk { position: fixed; z-index: var(--layer-menu, 60); padding: 8px; display: flex; flex-direction: column; gap: 8px;
+         background: var(--menu-background, var(--bg-base)); border: 1px solid var(--menu-border-color, var(--border)); border-radius: var(--menu-radius, 6px);
+         box-shadow: var(--menu-shadow, 0 4px 14px var(--shadow-popover)); }
+.accpk .accsv { position: relative; width: 200px; height: 140px; border-radius: 4px; cursor: crosshair }
+.accpk .acchue { position: relative; width: 200px; height: 14px; border-radius: 7px; cursor: pointer;
+                 background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.accpk .acck { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid #fff; border-radius: 50%;
+               box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); pointer-events: none; box-sizing: border-box }
+.accpk .acchue .acck { top: 50% }
 .sctl.nav { color: var(--text-chrome-faint) }
 /* goal fontset: the three live font rows (whole row opens the chooser), the
    live Font size slider, and the chooser sub-page (docs/fontset/recon.md
