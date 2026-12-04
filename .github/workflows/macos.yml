@@ -7,7 +7,7 @@
 # release.yml calls this workflow (job `macos`, workflow_call): the universal .dmg, the per-arch zips
 # and every macOS SBOM go into the DRAFT release and SHA256SUMS, and draft-release needs every job
 # here green (per-arch build + full test, universal assembly, launch smoke on both arches, CVE scans).
-# It also runs alone on push to develop, main, v*-release and release/** (paths below) and by
+# It also runs alone on push to main, v*-release (NOT develop, operator 2026-12-04 06:38Z) and release/** (paths below) and by
 # workflow_dispatch; NO pull_request (operator 2026-12-04: no CI on non develop/main/release branches),
 # and every job carries the BRANCH GUARD if: (see above jobs:).
 #
@@ -71,7 +71,7 @@ on:
   # 2026-11-27 "release PRs (base main) only" trigger); push to the integration + release branches,
   # same paths filter as before.
   push:
-    branches: [develop, main, 'v*-release', 'release/**']
+    branches: [main, 'v*-release', 'release/**']
     paths:
       - 'src-tauri/**'
       - 'ui/**'
@@ -109,7 +109,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -332,7 +332,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -368,7 +368,7 @@ jobs:
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -564,7 +564,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -684,7 +684,7 @@ jobs:
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -783,7 +783,7 @@ jobs:
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}

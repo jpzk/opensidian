@@ -2,7 +2,7 @@
 #
 # Linux build + test. Triggers (operator 2026-12-04: no CI - builds, SBOM - on non develop/main/release
 # branches; supersedes the 2026-11-23 "every pull_request" and 2026-11-27 "release PRs only" decisions):
-# push to develop, main, v*-release and release/** (no paths filter), and workflow_dispatch (input `pr`
+# push to main, v*-release (NOT develop, operator 2026-12-04 06:38Z) and release/** (no paths filter), and workflow_dispatch (input `pr`
 # tests a PR head on demand). NO pull_request trigger; every job also carries the BRANCH GUARD if:.
 #
 # Jobs:
@@ -53,7 +53,7 @@ on:
   # feature-branch code); push to the integration + release branches only. A PR is still testable
   # on demand: workflow_dispatch with pr=<n>.
   push:
-    branches: [develop, main, 'v*-release', 'release/**']
+    branches: [main, 'v*-release', 'release/**']
   workflow_dispatch:
     inputs:
       pr:
@@ -84,7 +84,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -147,7 +147,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -195,7 +195,7 @@ jobs:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}

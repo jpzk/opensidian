@@ -18,7 +18,7 @@
 #   codemirror-rebuild opt-in (workflow_dispatch input / weekly cron): rebuild cm6.js, compare sha256
 # See docs/supply-chain.md for what each check catches and how to audit a new crate.
 #
-# Triggers: push to main, develop, v*-release and release/**, tags v*, the weekly cron,
+# Triggers: push to main, v*-release (NOT develop, operator 2026-12-04 06:38Z) and release/**, tags v*, the weekly cron,
 #   workflow_dispatch, and workflow_call (release.yml calls this workflow and its publish job needs
 #   it; linux.yml calls it only on a workflow_dispatch, to scan a PR head on demand).
 #   OPERATOR DECISION 2026-12-04 (supersedes the 2026-11-23 "every PR through linux.yml" decision):
@@ -51,11 +51,11 @@
 name: Supply chain
 
 on:
-  # see "Triggers" in the header (operator 2026-12-04): develop, main and release branches only,
+  # see "Triggers" in the header (operator 2026-12-04): main and release branches only (not develop, 06:38Z),
   # no pull_request and never pull_request_target. 'v*-release' = release.yml's v<ver>-release
   # branches (also reached through release.yml's workflow_call), 'release/**' kept.
   push:
-    branches: [main, develop, 'v*-release', 'release/**']
+    branches: [main, 'v*-release', 'release/**']
     tags: ['v*']
   schedule:
     # weekly: new RustSec / OSV advisories land without any change to this repo
@@ -110,7 +110,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -144,7 +144,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -177,7 +177,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -209,7 +209,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -236,7 +236,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -280,7 +280,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -300,7 +300,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -320,7 +320,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -409,7 +409,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
@@ -456,7 +456,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'schedule' || inputs.codemirror_rebuild) && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        github.event_name == 'release' || github.event_name == 'workflow_run' ||
-       github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/main' ||
        startsWith(github.ref, 'refs/heads/release/') ||
        (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
        startsWith(github.ref, 'refs/tags/v')) }}
