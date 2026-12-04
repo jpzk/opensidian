@@ -2580,7 +2580,73 @@ Object.assign(Ed, {
     try { md = String(h2m(html) || ""); } catch (_) { return false; }
     if (!md) return false;
     e.preventDefault();
-    view.dispatch(view.state.replaceSelection(md), { scrollIntoView: true, userEvent: "input.paste" });
+    // #415: the html's Markdown wins (a browser link copy pastes [t](url), stock H01); only when that
+    // Markdown is itself a bare URL does it wrap the selection like a plain URL paste (stock H06)
+    view.dispatch(Ed.linkPaste(view.state, md) || view.state.replaceSelection(md), { scrollIntoView: true, userEvent: "input.paste" });
+    return true;
+  },
+  /* #415: a URL pasted over selected text makes that text a link, as stock 1.13.7 (harness phase
+     pasteurl; black-box rows of the goal paste415 probes, live preview = source): every range of the
+     selection non-empty and on ONE line, and the pasted text a URL (Ed.isLinkUrl) -> each range S
+     becomes `[S](T)`, S and T byte for byte (no escaping, no trim), the whole `[S](T)` selected with
+     the range's direction kept, one "input.paste" undo step. Anything else returns null = the normal
+     paste ("When the pasted content is not a link, the default behavior is unchanged."). Mixed
+     selections (an empty or multi-line range among them) are left to the normal paste. */
+  linkPaste(st, text) {
+    const t = String(text == null ? "" : text);
+    if (!st || st.readOnly || !Ed.isLinkUrl(t)) return null;
+    const rs = st.selection.ranges;
+    if (!rs.length || rs.some(r => r.empty || st.doc.lineAt(r.from).number !== st.doc.lineAt(r.to).number)) return null;
+    return st.changeByRange(r => {
+      const ins = "[" + st.sliceDoc(r.from, r.to) + "](" + t + ")", end = r.from + ins.length;
+      return { changes: { from: r.from, to: r.to, insert: ins },
+               range: r.anchor <= r.head ? CMs.EditorSelection.range(r.from, end) : CMs.EditorSelection.range(end, r.from) };
+    });
+  },
+  /* #415: "is this pasted text a URL" exactly as far as stock was observed (goal paste415 rows C*, R*):
+     no space and no line feed anywhere (stock pastes `https://a b`, ` https://x`, `https://x\n` as text),
+     then an absolute URL in the WHATWG sense, checked here without the platform URL parser (WebKitGTK
+     and Chromium differ at the edges; this is pure and unit-tested in JavaScriptCore,
+     src-tauri/tests/pasteurl.rs): leading/trailing C0 controls stripped and tab/CR removed as the URL
+     parser does, a scheme = letter then letters/digits/+-. then ':' (so 1:2, a_b:c, git@host:x,
+     www.example.com, //host are text); for the special schemes http(s)/ws(s)/ftp a non-empty host
+     without forbidden host characters and a port <= 65535 (`https://`, `http://%%zz`, `:99999` are
+     text); every other scheme (mailto:, obsidian://, file:, tel:, urn:, foo:) is a URL as is. */
+  isLinkUrl(text) {
+    const t = String(text == null ? "" : text);
+    if (!t || /[ \n]/.test(t)) return false;
+    const s = t.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\r]/g, "");
+    const m = /^([A-Za-z][A-Za-z0-9+.\-]*):([\s\S]*)$/.exec(s);
+    if (!m) return false;
+    if (!/^(https?|wss?|ftp)$/i.test(m[1])) return true;
+    const auth = m[2].replace(/^[\/\\]+/, "").split(/[\/\\?#]/)[0];
+    const hp = auth.slice(auth.lastIndexOf("@") + 1);
+    let host = hp, port = "";
+    if (hp.startsWith("[")) {
+      const close = hp.indexOf("]");
+      if (close < 0 || !/^\[[0-9A-Fa-f:.]+\]$/.test(hp.slice(0, close + 1))) return false;
+      host = hp.slice(0, close + 1); port = hp.slice(close + 1);
+      if (port && !port.startsWith(":")) return false;
+      port = port.slice(1);
+    } else {
+      const c = hp.indexOf(":");
+      if (c >= 0) { host = hp.slice(0, c); port = hp.slice(c + 1); }
+      if (/[\u0000-\u001f#%\/:<>?@\[\\\]^|\u007f]/.test(host)) return false;
+    }
+    if (!host) return false;
+    return port === "" || (/^[0-9]+$/.test(port) && Number(port) <= 65535);
+  },
+  /* #415: Ctrl+V of a clipboard without text/html: the URL-over-selection link (Ed.linkPaste), else
+     false = CM6's own paste. Prec.low after Ed.htmlPaste, like it after attachPaste + plugin hooks. */
+  urlPaste(e, view) {
+    const dt = e && e.clipboardData;
+    if (!dt || !view || e.defaultPrevented) return false;
+    let text = "";
+    try { text = String(dt.getData("text/plain") || ""); } catch (_) { return false; }
+    const spec = Ed.linkPaste(view.state, text);
+    if (!spec) return false;
+    e.preventDefault();
+    view.dispatch(spec, { scrollIntoView: true, userEvent: "input.paste" });
     return true;
   },
   /* #143: Ctrl/Cmd+Shift+V pastes PLAIN text, as stock (Chromium's paste-as-plain-text). Not
@@ -2597,7 +2663,8 @@ Object.assign(Ed, {
     Promise.resolve(inv("clip_text")).then(t => {
       if (!t || view.state.readOnly) return;
       const st = view.state.doc === doc0 ? view.state.update({ selection: sel0 }).state : view.state;
-      view.dispatch(st.replaceSelection(String(t)), { scrollIntoView: true, userEvent: "input.paste" });
+      // #415: a URL over selected text links it here too (stock Ctrl+Shift+V rows K01/H04)
+      view.dispatch(Ed.linkPaste(st, String(t)) || st.replaceSelection(String(t)), { scrollIntoView: true, userEvent: "input.paste" });
     }, err => { console.warn("clip_text:", err); const m = String(err && err.message || err); if (/^EPERM: /.test(m) && typeof say === "function") say(m, "secclip"); });   // #144: the refusal names its toggle
     return true;
   },
@@ -2653,7 +2720,7 @@ Object.assign(Ed, {
       // #143: a paste carrying text/html pastes its Markdown, like stock (Ed.htmlPaste); same
       // Prec.low as the drop, so attachPaste (#19, image first) and plugin "editor-paste" go first
       CMs.Prec.low(CMv.EditorView.domEventHandlers({ drop: (e, view) => Ed.htmlDrop(e, view),
-                                                    paste: (e, view) => Ed.htmlPaste(e, view) })),
+                                                    paste: (e, view) => Ed.htmlPaste(e, view) || Ed.urlPaste(e, view) })),
       CMv.EditorView.lineWrapping,
       CMv.EditorView.contentAttributes.of({ spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
       Ed.viewTheme || (Ed.viewTheme = CMv.EditorView.theme({ "&.cm-focused": { outline: "none" }, ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
