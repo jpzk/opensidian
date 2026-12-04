@@ -147,3 +147,27 @@ fn follow_clears_stale_on_a_view_that_already_holds_the_disk_bytes() {
     })()"##);
     assert_eq!(out, r##"[false,false,"# B\n\nbase\n"]"##);
 }
+
+#[test]
+fn follow_treats_a_crlf_note_as_clean_and_never_saves_it_back_as_lf() {
+    // FR-TYPES-06: Restore of a CRLF version writes its raw bytes. An open editor of that note holds it as LF
+    // (CM6): it must follow as LF WITHOUT counting as dirty, so nothing re-saves the note (the old compare of
+    // the LF buffer against the CRLF base merged and wrote "# C\n\nline\nmore\n\n" over the restored bytes).
+    let c = ctx();
+    let out = js(&c, r##"(function(){
+        var saves = [], st = 0;
+        saveNote = function(n, t){ saves.push([n, t]); return Promise.resolve(true); };
+        updateStatus = function(){ st++; };
+        var mk = function(s){ var d = s, v = { loaded: true, cm: { state: { doc: { toString: function(){ return d; } }, update: function(x){ return x; } },
+            dispatch: function(tr){ var ch = tr.changes; d = d.slice(0, ch.from) + ch.insert + d.slice(ch.to); } } }; v.doc = function(){ return d; }; return v; };
+        var disk0 = "# C\r\n\r\nline\r\nmore\r\n", snap = "# C\r\n\r\nline\r\n";
+        var av = mk("# C\n\nline\nmore\n"), at = { name: "Crlf.md", base: disk0, view: av };
+        var bv = mk("# C\n\nline\nmore\n"), bt = { name: "Crlf.md", base: disk0, stale: true, view: bv };
+        var H1 = { tabs: [at], active: 0, view: av, saveT: 7 }, H2 = { tabs: [bt, { name: "x.md", view: null }], active: 1, view: null };
+        groups = function(){ return [H1, H2]; };
+        EdSync.follow("Crlf.md", snap, null);
+        return JSON.stringify({ a: av.doc(), b: bv.doc(), saves: saves.length, abase: at.base, bstale: bt.stale, saveT: H1.saveT, st: st,
+                                clean: EdSync.lf(snap) === av.doc() });
+    })()"##);
+    assert_eq!(out, r##"{"a":"# C\n\nline\n","b":"# C\n\nline\n","saves":0,"abase":"# C\n\nline\n","bstale":false,"saveT":null,"st":1,"clean":true}"##);
+}

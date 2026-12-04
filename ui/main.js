@@ -13895,9 +13895,11 @@ async function saveBuf1(g) {
   let buf = bufOf(g);
   if (t && !t.kind && t.base != null) {
     const disk = await inv("read_note", { name: n });
-    if (disk !== t.base && disk !== buf) {
+    // FR-TYPES-06: line breaks compare as LF (the editor holds a CRLF note as LF; base may be either form)
+    const lf = EdSync.lf;
+    if (lf(disk) !== lf(t.base) && disk !== buf) {
       // editsync (098): a three-way merge (base / buffer / disk); an external append is the R11.3 case of it
-      const merged = EdSync.merge3(t.base, buf, disk).text;
+      const merged = EdSync.merge3(lf(t.base), buf, lf(disk)).text;
       // F1 x R11.3: reloadInPlace sets base = the text we are ABOUT to write.
       // If the write then fails, base == buf and the tab reads CLEAN — the
       // exact loss F1 is about, reintroduced through the merge path. base

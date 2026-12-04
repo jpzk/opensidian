@@ -268,7 +268,9 @@ var FR = null;
     });
     mo.file = p;
     mo.sel = -1;
-    if (mo.vers.length) { await select(0); if (!keepFocus && mo && mo.file === p && mo.list.firstChild) mo.list.firstChild.focus(); }
+    /* FR-ENTRY-28: the newest row takes the focus on open — unless the user went to the picker while the rows were
+       loading (FR-TYPES-14: a click + query typed then must stay in the input, not land on the row) */
+    if (mo.vers.length) { await select(0); if (!keepFocus && mo && mo.file === p && mo.list.firstChild && document.activeElement !== mo.input) mo.list.firstChild.focus(); }
     else paintRight();
   }
   async function select(i) {
@@ -423,7 +425,9 @@ var FR = null;
     paintRight();
     await refreshFiles();
     if (!mo) return true;
-    if (path && mo.files.includes(nfc(path))) await choose(nfc(path));
+    // FR-TYPES-14: a user who already went to the picker (click / typing while the list loaded) keeps it: no pick of the
+    // active note over the query being typed
+    if (path && mo.files.includes(nfc(path)) && document.activeElement !== mo.input) await choose(nfc(path));
     else { mo.input.focus(); paintPick(); }
     ut();
     return true;

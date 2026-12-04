@@ -23,6 +23,9 @@
    Pure helpers (diff / merge3) carry no DOM and are unit-tested in
    src-tauri/tests/editsync.rs (JavaScriptCore). */
 const EdSync = {
+  /* the editor (CM6) holds every note with LF line breaks, whatever the bytes on disk: CRLF / CR are compared and
+     applied as LF, so a CRLF note on disk is NOT a dirty editor (FR-TYPES-06: Restore of a CRLF version stays raw) */
+  lf: s => String(s).replace(/\r\n?/g, "\n"),
   /* a -> b as ONE change (common prefix / suffix): {from, to, insert} in a's coords, or null when equal */
   diff(a, b) {
     if (a === b) return null;
@@ -50,7 +53,7 @@ const EdSync = {
   /* replace a CM6 view's doc with `text` as ONE undoable change; true if it changed */
   apply(cm, text) {
     if (!cm) return false;
-    const cur = cm.state.doc.toString(), d = EdSync.diff(cur, String(text));
+    const cur = cm.state.doc.toString(), d = EdSync.diff(cur, EdSync.lf(text));
     if (!d) return false;
     cm.dispatch(cm.state.update({ changes: d,
       annotations: [CMc.isolateHistory.of("full"), CMs.Transaction.userEvent.of("os.sync")] }));
@@ -72,16 +75,20 @@ const EdSync = {
       if (t.base === text) { if (!active) t.stale = false; continue; }
       const cur = v.cm.state.doc.toString();
       const base = t.base == null ? cur : t.base;
-      const r = cur === base ? { text, conflict: false } : EdSync.merge3(base, cur, text);
-      t.base = text;                                      // base = the bytes on disk (dirty iff buffer differs)
+      const lf = EdSync.lf, clean = lf(cur) === lf(base);   // FR-TYPES-06: CRLF on disk vs the LF buffer is not "dirty"
+      const r = clean ? { text, conflict: false } : EdSync.merge3(lf(base), cur, lf(text));
+      const same = lf(r.text) === lf(text);                // the editor now holds exactly the disk text (as LF)
+      // base = the bytes on disk (dirty iff buffer differs); a CLEAN editor of a CRLF note keeps the LF form the editor
+      // holds (as a fresh load does, main.js: base = editor value), so bufDirty() stays false and no flush re-saves it as LF
+      t.base = same ? lf(text) : text;
       if (!active) t.stale = false;                       // its view IS current: no fresh-state re-read on activation
       EdSync.apply(v.cm, r.text);
       if (active) {
-        if (r.text === text) { clearTimeout(h.saveT); h.saveT = null; h.saveDl = null; h.saveHeld = false; }
+        if (same) { clearTimeout(h.saveT); h.saveT = null; h.saveDl = null; h.saveHeld = false; }
         else dirty.push(h);
         if (t.mode === "reading") await preview(h);
         updateStatus(h);
-      } else if (r.text !== text) {                       // a dirty background view: its merge goes to disk now
+      } else if (!same) {                       // a dirty background view: its merge goes to disk now
         if (await saveNote(name, r.text)) { t.base = r.text; await EdSync.follow(name, r.text, v); }
       }
     }
