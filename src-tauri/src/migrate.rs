@@ -153,9 +153,15 @@ pub fn run_home(home: &Path) {
     // Windows: the app data lives under %LOCALAPPDATA%, not under the home dir
     #[cfg(windows)]
     {
-        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Local"));
-        let (o, n) = (base.join("dev.koto.rustidian"), base.join("dev.koto.opensidian"));
-        report("data", &o, &n, carry(&o, &n));
+        // 09-F5: token-resolved LocalAppData (drive-absolute env only as fallback), never a
+        // `HOME`/`.`-derived tree another user could pre-create; nothing trustworthy = no carry
+        match crate::vaultlock::win_local_app_data() {
+            Some(base) => {
+                let (o, n) = (base.join("dev.koto.rustidian"), base.join("dev.koto.opensidian"));
+                report("data", &o, &n, carry(&o, &n));
+            }
+            None => eprintln!("migrate: data: no per-user LocalAppData; skipped"),
+        }
     }
     #[cfg(not(windows))]
     {
