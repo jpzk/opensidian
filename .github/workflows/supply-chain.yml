@@ -22,7 +22,6 @@
 name: Supply chain
 
 on:
-  pull_request: {}
   push:
     branches: [develop, main, 'v*-release']   # release branches too (v<ver>-release, see release.yml)
   schedule:

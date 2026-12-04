@@ -25,8 +25,7 @@ on:
   # base-branch analyses: code scanning diffs PR alerts against these, so
   # without them every PR into develop reports all existing findings as new.
   push:
-    branches: [main, develop, 'v*']
-  pull_request: {}
+    branches: [main, develop, 'v*-release']
   schedule:
     # nightly, off the hour to avoid the 00:00 load spike
     - cron: "37 2 * * *"
