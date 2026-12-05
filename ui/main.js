@@ -14925,10 +14925,15 @@ function propsModeCtl() {
    resize settles and on focus. Census [wcr:<setting>,<radius px read off body's COMPUTED
    clip-path>,<max>,<full>,<tiled>,<comp>] and, while the pane shows it, [swc:<label>,x,y]. */
 const wcLabel = () => (WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1];
+let wcOn = null;                           // the last painted effective round (null = nothing painted yet)
 function wcPaint() {
   const on = OS_LINUX && wcSet === "round" && wcSt.comp && !wcSt.max && !wcSt.full && !wcSt.tiled;
   document.documentElement.classList.toggle("os-wcomp", OS_LINUX && wcSt.comp);   // #439: the structure, built once (style.css)
   document.documentElement.classList.toggle("os-wround", on);                    // the radius only
+  // a LIVE square -> round switch: once the round frame is painted, have main.rs re-create the
+  // window's surface (win_rect reshape) — the old opaque corner pixels survive otherwise (wcbr10)
+  if (on && wcOn === false) requestAnimationFrame(() => requestAnimationFrame(() => inv("win_rect", { reshape: true }).catch(() => {})));
+  wcOn = on;
   updateTitle();
 }
 async function wcApply() {

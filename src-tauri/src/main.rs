@@ -3237,13 +3237,13 @@ fn winsize_event(w: &tauri::Window, e: &tauri::WindowEvent) {
         tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
             let off = |r: tauri::Result<bool>| r.unwrap_or(true);
             if !off(w.is_visible().map(|v| !v)) && !off(w.is_maximized()) && !off(w.is_fullscreen()) && !off(w.is_minimized()) {
-                if let Ok(r) = win_rect(w.clone()) {
+                if let Ok(r) = win_rect(w.clone(), None) {
                     WIN_TRACK.lock().unwrap_or_else(|e| e.into_inner()).see(winsize::Rect { x: r.x, y: r.y, w: r.w, h: r.h });
                 }
             }
         }
         // main thread: the cached rect (live_rect hops to the main thread and waits)
-        tauri::WindowEvent::CloseRequested { .. } => match win_rect(w.clone()) {
+        tauri::WindowEvent::CloseRequested { .. } => match win_rect(w.clone(), None) {
             Ok(r) => winsize_save(w, r, "close"),
             Err(e) => eprintln!("[winsize] save skipped: rect unreadable ({e})"),
         },
@@ -8859,12 +8859,42 @@ struct WinRect {
 /// screenshot can tell a decorated window from an undecorated one).
 /// #439: plus fullscreen / tiled / composited (win_state) for the window-corners setting —
 /// carried HERE rather than in a new command (one IPC per resize, the command surface unchanged).
+/// `reshape: true` (ui/main.js wcPaint, only when the corners just turned round live) also
+/// re-creates the window's surface (win_reshape) so the corners' old opaque pixels are dropped.
 #[tauri::command]
-fn win_rect(win: tauri::Window) -> Result<WinRect, String> {
+fn win_rect(win: tauri::Window, reshape: Option<bool>) -> Result<WinRect, String> {
+    if reshape == Some(true) {
+        win_reshape(&win);
+    }
     let r = win_rect_base(&win)?;
     let (max, full, tiled, comp) = win_state(&win);
     Ok(WinRect { max: r.max || max, full, tiled, comp, ..r })
 }
+
+/* #439 window corners: a LIVE square -> round switch (Edgy -> Round, leaving fullscreen /
+   maximized) left the corners opaque until the window's size next changed, while a window that
+   starts Round is transparent there (box run wcbr10: the clip-path is computed, the corner pixels
+   keep the old opaque paint; after a resize they are transparent). The paint target keeps
+   what the square frame drew where the new frame draws nothing; a size change re-creates it.
+   So: grow the window by one pixel and give it back 150 ms later (one WM round trip each; the
+   extra row shows for 150 ms, once per switch). Main thread (GTK); fire and forget. */
+#[cfg(target_os = "linux")]
+fn win_reshape(win: &tauri::Window) {
+    let w2 = win.clone();
+    let _ = win.run_on_main_thread(move || {
+        use gtk::prelude::GtkWindowExt;
+        let Ok(gw) = w2.gtk_window() else { return };
+        let (w, h) = gw.size();
+        if w < 2 || h < 2 {
+            return;
+        }
+        gw.resize(w, h + 1);
+        gdk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || gw.resize(w, h));
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn win_reshape(_win: &tauri::Window) {}
 
 fn win_rect_base(win: &tauri::Window) -> Result<WinRect, String> {
     let sf = win.scale_factor().map_err(|e| e.to_string())?;
@@ -12041,7 +12071,7 @@ mod tests {
         let pw = &src[a..a + src[a..].find("\n}\n").expect("end")];
         let t = pw.find(concat!("#[cfg(target_os = \"linux\")]\n    let b = b.", "transparent(true);")).expect("the Linux window is not created transparent");
         assert!(t < pw.find(".build()?").expect("build"), "transparency must be set before the window is built");
-        let wr = &src[src.find("fn win_rect(win: tauri::Window)").expect("win_rect")..];
+        let wr = &src[src.find("fn win_rect(win: tauri::Window, reshape: Option<bool>)").expect("win_rect")..];
         assert!(wr[..wr.find("\n}\n").unwrap()].contains("win_state(&win)"), "win_rect does not report the window state");
         let gf = &src[src.find("fn set_font(v: State<Vault>").expect("set_font")..];
         assert!(gf[..gf.find("\n}\n").unwrap()].contains("themefs::set_window_corners("), "set_font does not route kind corners");
