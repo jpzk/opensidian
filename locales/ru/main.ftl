@@ -193,6 +193,7 @@ cmd-canvas-new-file = Холст: создать холст
 cmd-daily-notes = Ежедневные заметки: открыть заметку на сегодня
 cmd-daily-notes-goto-prev = Ежедневные заметки: открыть предыдущую
 cmd-daily-notes-goto-next = Ежедневные заметки: открыть следующую
+cmd-file-recovery-open = Восстановление файлов: открыть локальную историю
 cmd-editor-delete-paragraph = Удалить абзац
 cmd-editor-insert-attachment = Вставить вложение
 cmd-editor-follow-link = Перейти по ссылке под курсором

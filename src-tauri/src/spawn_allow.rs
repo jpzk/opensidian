@@ -193,8 +193,14 @@ fn program_sha256_at(key: StatKey, now: std::time::SystemTime, f: impl FnOnce() 
     Ok(d)
 }
 
-/// both mtime and ctime of `key` are older than `now` - HASH_RACY_MARGIN
+/// both mtime and ctime of `key` are older than `now` - HASH_RACY_MARGIN.
+/// Windows (04-F6, 03-F11): never. NTFS has no change time userspace cannot set (LastWriteTime
+/// and FILE_BASIC_INFO.ChangeTime are both settable), so a same-size rewrite with its times
+/// restored keeps the key; every Windows program is hashed from its pinned handle each time.
 fn stat_is_old(key: &StatKey, now: std::time::SystemTime) -> bool {
+    if cfg!(windows) {
+        return false;
+    }
     let ns = |(s, n): (i64, i64)| s as i128 * 1_000_000_000 + n as i128;
     let Ok(now) = now.duration_since(std::time::UNIX_EPOCH) else { return false };
     let limit = now.as_nanos() as i128 - HASH_RACY_MARGIN.as_nanos() as i128;
@@ -276,6 +282,7 @@ mod tests {
         assert_eq!(g[0].program, "/bin/p3");
     }
 
+    #[cfg(unix)]
     #[test]
     fn spawn_allow_plugin_fingerprint_changes_with_main_js_or_manifest() {
         let base = std::env::temp_dir().join(format!("spawnallow-fp-{}", std::process::id()));
@@ -308,6 +315,7 @@ mod tests {
     /* #74: the program hash is of the pinned file's bytes: a rewrite in place (same size,
        mtime set back) or a replace by rename gives another hash, so a grant for the old
        program no longer matches and the spawn is asked again; unchanged = same hash (cached). */
+    #[cfg(unix)]
     #[test]
     fn spawn_allow_program_hash_change_asks_again() {
         // canonical: pin() takes the canonical path (macOS: $TMPDIR is under /var -> /private/var)
@@ -349,6 +357,7 @@ mod tests {
        ctime in the same tick). A program hashed right after its change is not cached, so the
        rewrite is read again and gives another hash. */
     #[test]
+    #[cfg(unix)] // a #!/bin/sh program with no extension is no program on Windows
     fn spawn_allow_racily_new_program_is_not_cached() {
         let d = std::env::temp_dir().canonicalize().unwrap().join(format!("spawnallow-racy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -377,6 +386,7 @@ mod tests {
     /* #74: the cache still does its job: an unchanged program whose mtime and ctime are older
        than the margin is hashed once and then served from the cache (no re-read). */
     #[test]
+    #[cfg(unix)] // a #!/bin/sh program with no extension is no program on Windows
     fn spawn_allow_old_unchanged_program_is_cached() {
         let d = std::env::temp_dir().canonicalize().unwrap().join(format!("spawnallow-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -394,6 +404,28 @@ mod tests {
         assert_eq!(h2, h1);
         // the public path serves it from the cache too
         assert_eq!(program_sha256(key, || Err(std::io::Error::other("re-read"))).unwrap(), h1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /* 04-F6: on Windows nothing is served from the hash cache, however old the key says the
+       file is: a same-size rewrite with LastWriteTime restored keeps (volume, index, size,
+       write time), so the second call must read the file again. */
+    #[test]
+    #[cfg(windows)]
+    fn f6_windows_never_serves_a_program_hash_from_the_cache() {
+        let d = std::env::temp_dir().join(format!("spawnallow-f6-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("prog.bin");
+        std::fs::write(&f, b"old bytes").unwrap();
+        let key: StatKey = (0xF6F6_F6F6, std::process::id() as u64, 9, (0, 0), (0, 0));
+        let much_later = std::time::SystemTime::now() + std::time::Duration::from_secs(365 * 86400);
+        assert!(!stat_is_old(&(0, 0, 0, (0, 0), (0, 0)), much_later), "a Windows key counted as old enough to cache");
+        let h1 = program_sha256_at(key, much_later, || std::fs::File::open(&f)).unwrap();
+        assert_eq!(h1, fingerprint_hex_of(b"old bytes"));
+        assert!(program_sha256_at(key, much_later, || Err(std::io::Error::other("re-read"))).is_err(), "a Windows program hash was served from the cache");
+        std::fs::write(&f, b"new bytes").unwrap();
+        assert_eq!(program_sha256(key, || std::fs::File::open(&f)).unwrap(), fingerprint_hex_of(b"new bytes"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

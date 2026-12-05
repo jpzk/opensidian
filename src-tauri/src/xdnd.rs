@@ -30,7 +30,9 @@
 use gtk::prelude::*;
 #[cfg(target_os = "linux")]
 use std::cell::RefCell;
+#[cfg(unix)]
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 #[cfg(target_os = "linux")]
@@ -90,8 +92,42 @@ pub(crate) fn is_file_uri(u: &str) -> bool {
 /// attach_drop refuses it as Refused::Remote (its "://" check) instead of guessing a path
 pub(crate) fn uri_path(u: &str) -> PathBuf {
     match local_part(u) {
+        #[cfg(unix)]
         Some(p) => PathBuf::from(OsString::from_vec(pct_decode(p))),
+        // Windows: "file:///C:/x" names "/C:/x"; the drive form is the path
+        #[cfg(windows)]
+        Some(p) => {
+            let s = String::from_utf8_lossy(&pct_decode(p)).into_owned();
+            let path = PathBuf::from(match s.as_bytes() {
+                [b'/', d, b':', ..] if d.is_ascii_alphabetic() => s[1..].to_string(),
+                _ => s,
+            });
+            // 09-F8: only a local rooted path (`C:\..`, `\..`) is a local file. `file:////host/share`
+            // decodes to `//host/share` = UNC, and `\\?\..`, `\\.\..`, `C:x` are refused too:
+            // those stay the URI text, which attach_drop refuses as Refused::Remote
+            if disk_rooted(&path) { path } else { PathBuf::from(u.trim()) }
+        }
         None => PathBuf::from(u.trim()),
+    }
+}
+
+/// 09-F8: a LOCAL rooted path: `X:\...` (a `Prefix::Disk` followed by the root) or `\x` (the
+/// current drive's root, no prefix). Every other prefix is refused: UNC `\\host\share`, verbatim
+/// `\\?\..`, device `\\.\..`; so are drive-relative `X:foo` and rootless names. Lexical.
+#[cfg(windows)]
+fn disk_rooted(p: &std::path::Path) -> bool {
+    use std::path::{Component, Prefix};
+    // two leading separators in any mix (`//`, `\\`, `/\`) is the UNC/device family, whatever
+    // std's prefix parser makes of an odd form like `///host`
+    let sep = |b: u8| b == b'/' || b == b'\\';
+    if matches!(p.as_os_str().as_encoded_bytes(), [a, b, ..] if sep(*a) && sep(*b)) {
+        return false;
+    }
+    let mut c = p.components();
+    match c.next() {
+        Some(Component::Prefix(px)) => matches!(px.kind(), Prefix::Disk(_)) && matches!(c.next(), Some(Component::RootDir)),
+        Some(Component::RootDir) => true,
+        _ => false,
     }
 }
 
@@ -346,7 +382,36 @@ mod tests {
         assert!(uri_path("file://server/share/item.png").to_string_lossy().contains("://"));
     }
 
+    /// 09-F8: on Windows a file URI becomes a path only when it is a plain drive (or
+    /// current-drive) path; `file:////host/share` (= UNC `//host/share`), verbatim, device and
+    /// drive-relative forms stay the URI text, so attach_drop refuses them as Remote and never
+    /// stats a network path
+    #[cfg(windows)]
+    #[test]
+    fn xdnd_windows_uri_path_is_never_unc_or_device() {
+        assert_eq!(uri_path("file:///C:/Users/u/a.png"), PathBuf::from("C:/Users/u/a.png"));
+        assert_eq!(uri_path("file:///c:/x%20y.png"), PathBuf::from("c:/x y.png"));
+        assert_eq!(uri_path("file:///x.png"), PathBuf::from("/x.png"));
+        for u in [
+            "file:////host/share/x.png",
+            "file://///host/share/x.png",
+            "file:///%2F%2Fhost/share/x.png",
+            "file:///%5C%5Chost%5Cshare%5Cx.png",
+            "file:///%5C%5C%3F%5CUNC%5Chost%5Cs%5Cx",
+            "file:///%5C%5C.%5CPhysicalDrive0",
+            "file:///%5C%5C%3F%5CGLOBALROOT%5CDevice%5Cx",
+            "file:///C:x.png",
+            "file:////host@SSL/DavWWWRoot/x.png",
+        ] {
+            let p = uri_path(u);
+            assert_eq!(p, PathBuf::from(u), "{u} must stay the URI text");
+            assert!(p.to_string_lossy().contains("://"), "{u}: attach_drop refuses it as Remote");
+            assert!(disk_rooted(&PathBuf::from(r"C:\a")) && !disk_rooted(&PathBuf::from(r"\\h\s\a")));
+        }
+    }
+
     /// a non-UTF-8 file name survives as bytes; a broken escape stays literal
+    #[cfg(unix)]
     #[test]
     fn decoding_is_byte_exact() {
         use std::os::unix::ffi::OsStrExt;

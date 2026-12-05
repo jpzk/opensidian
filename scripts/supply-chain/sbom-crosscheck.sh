@@ -75,7 +75,8 @@ cmd_fetch_android() {
 
 # fetch-run <run-id> <sha> <dir>: the CI-built SBOMs of ONE Release run (#299: scan the PR head, not only
 # the last published release). The run must be a release.yml run whose head_sha == <sha> (the commit
-# under test); takes every non-expired artifact named sbom-<ver>-<arch> / sbom-macos-<arch>, verifies
+# under test); takes every non-expired artifact named sbom-<ver>-<arch> / sbom-macos-<arch> /
+# sbom-windows-<arch> (windows.yml via release.yml), verifies
 # each zip against the artifact's sha256 digest and every SBOM against its .sha256 file. Both linux
 # arches (x86_64, aarch64: the SBOMs with the nested WebKit components) are required. Prints the run id.
 cmd_fetch_run() {
@@ -96,7 +97,7 @@ cmd_fetch_run() {
     unzip -q -o -j "$dir/a.zip" '*.cdx.json' '*.cdx.json.sha256' -d "$dir" || die "fetch-run: unzip of $name failed"
     rm -f "$dir/a.zip"
   done < <(gh api "repos/$repo/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[]
-             | select((.expired | not) and (.name | test("^sbom-([0-9][0-9.]*-(x86_64|aarch64)|macos-[a-z0-9_]+)$")))
+             | select((.expired | not) and (.name | test("^sbom-([0-9][0-9.]*-(x86_64|aarch64)|(macos|windows)-[a-z0-9_]+)$")))
              | [.id, .digest, .name] | @tsv' || die "fetch-run: cannot list artifacts of run $run")
   for f in "$dir"/*.cdx.json; do
     [ -f "$f" ] || continue

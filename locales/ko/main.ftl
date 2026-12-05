@@ -193,6 +193,7 @@ cmd-canvas-new-file = 캔버스: 새 캔버스 만들기
 cmd-daily-notes = 데일리 노트: 오늘의 데일리 노트 열기
 cmd-daily-notes-goto-prev = 데일리 노트: 이전 데일리 노트 열기
 cmd-daily-notes-goto-next = 데일리 노트: 다음 데일리 노트 열기
+cmd-file-recovery-open = 파일 복구: 로컬 기록 열기
 cmd-editor-delete-paragraph = 단락 삭제
 cmd-editor-insert-attachment = 첨부 파일 삽입
 cmd-editor-follow-link = 커서 위치의 링크 따라가기

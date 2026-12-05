@@ -202,26 +202,47 @@ pub const FONT_KEYS: [(&str, &str); 3] = [
     ("monospace", "monospaceFontFamily"),
 ];
 
+// issue #416 (docs/accent/stock-accent.md R6/R8/R10): Appearance > Accent color.
+// Same file, same merge-write, read with the font keys (kind "accent") so the
+// row needs no new command. The FILE value is returned verbatim (a hand-edited
+// "#ABC" is the UI's business, R10); a WRITE is only ever stock's own shape:
+// lowercase "#rrggbb", or "" for Restore default (key KEPT, R8).
+pub const ACCENT_KIND: (&str, &str) = ("accent", "accentColor");
+
+/// A value the app may write as accentColor: "" or "#rrggbb" (lowercase hex).
+pub fn accent_ok(v: &str) -> bool {
+    v.is_empty()
+        || (v.len() == 7
+            && v.starts_with('#')
+            && v[1..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
 fn font_key(kind: &str) -> Result<&'static str, String> {
     FONT_KEYS
         .iter()
+        .chain(std::iter::once(&ACCENT_KIND))
         .find(|(k, _)| *k == kind)
         .map(|(_, key)| *key)
         .ok_or_else(|| format!("unknown font kind {kind:?}"))
 }
 
-/// (kind, raw value) for the three keys; absent or non-string = "".
+/// (kind, raw value) for the three font keys, then ("accent", accentColor);
+/// absent or non-string = "".
 pub fn fonts(root: &Path) -> Vec<(&'static str, String)> {
     let m = read_appearance(root).unwrap_or_default();
     FONT_KEYS
         .iter()
+        .chain(std::iter::once(&ACCENT_KIND))
         .map(|(kind, key)| (*kind, m.get(*key).and_then(|v| v.as_str()).unwrap_or("").to_string()))
         .collect()
 }
 
-/// Merge-write one font key. A no-change write leaves the bytes alone.
+/// Merge-write one font key (or the accent). A no-change write leaves the bytes alone.
 pub fn set_font(root: &Path, kind: &str, value: &str) -> Result<(), String> {
     let key = font_key(kind)?;
+    if kind == ACCENT_KIND.0 && !accent_ok(value) {
+        return Err(format!("accent color {value:?} is not #rrggbb"));
+    }
     let mut m = read_appearance(root)?; // Err = refuse, never overwrite
     if m.get(key).and_then(|v| v.as_str()) == Some(value) {
         return Ok(());
@@ -399,7 +420,7 @@ pub fn themes_scan(root: &Path) -> ThemesScan {
         // first-reason-wins, the oracle's order: manifest shape, then name,
         // then theme.css presence.
         let mut why: Option<(&str, String)> = None; // (file, reason)
-        if !m.is_file() {
+        if !plain_file(root, &m) {
             why = Some(("manifest.json", "no manifest.json".into()));
         } else {
             match crate::vaultfs::rel_of(root, &m).and_then(|r| crate::vaultfs::read_string(root, &r, crate::vaultfs::CFG_MAX))
@@ -1041,8 +1062,39 @@ pub struct WatchedFile {
 /// said one time, not ten times a second.
 pub type ReloadFp = Option<(std::time::SystemTime, u64)>;
 
+/// `p` (below the vault `root`) is a file. 09-F3: on Windows WITHOUT following a symbolic link at
+/// ANY component between `root` and `p` — a vault symlink to `\\host\share\x` (or
+/// `\\host@80\x`, WebDAV) would make the stat itself an SMB/HTTP NTLM logon; the content reads
+/// (vaultfs) refuse such a link anyway, so it is "no file". Linux/macOS: unchanged (`is_file`).
+#[cfg(windows)]
+fn plain_file(root: &Path, p: &Path) -> bool {
+    let Ok(rel) = p.strip_prefix(root) else { return false };
+    let mut at = root.to_path_buf();
+    let n = rel.components().count();
+    for (i, c) in rel.components().enumerate() {
+        let std::path::Component::Normal(c) = c else { return false };
+        at.push(c);
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => return false,
+            Ok(m) if i + 1 == n => return m.is_file(),
+            Ok(m) if m.is_dir() => {}
+            _ => return false,
+        }
+    }
+    false
+}
+#[cfg(not(windows))]
+fn plain_file(_root: &Path, p: &Path) -> bool {
+    p.is_file()
+}
+
 /// stat one watched file into its fingerprint
 pub fn reload_fp(p: &Path) -> ReloadFp {
+    // 09-F3: on Windows a watched file swapped for a symbolic link (to \\host\share) is not
+    // followed by the poll (that open would be an NTLM logon, every tick)
+    #[cfg(windows)]
+    let md = fs::symlink_metadata(p).ok().filter(|m| !m.file_type().is_symlink())?;
+    #[cfg(not(windows))]
     let md = fs::metadata(p).ok()?;
     Some((md.modified().ok()?, md.len()))
 }
@@ -1059,14 +1111,14 @@ pub fn watch_set(root: &Path, theme: &str, snippets: &[String]) -> Vec<WatchedFi
     let mut out = Vec::new();
     if !theme.is_empty() {
         if let Ok(p) = theme_path(root, theme) {
-            if p.is_file() {
+            if plain_file(root, &p) {
                 out.push(WatchedFile { kind: RELOAD_KIND_THEME, name: theme.to_string(), path: p });
             }
         }
     }
     for l in snippets {
         if let Ok(p) = snippet_path(root, l) {
-            if p.is_file() {
+            if plain_file(root, &p) {
                 out.push(WatchedFile { kind: RELOAD_KIND_SNIPPET, name: l.clone(), path: p });
             }
         }
@@ -1232,6 +1284,35 @@ mod tests {
         assert_eq!(v["interfaceFontFamily"], "", "REQ-13: reset keeps the key as \"\"");
         assert!(set_font(&root, "bogus", "x").is_err());
         assert_eq!(fonts(&root)[1], ("text", hostile.to_string()));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// issue #416 (docs/accent R6/R8/R10): accentColor rides fonts()/set_font as
+    /// kind "accent" — stock's "#rrggbb" written, reset keeps the key as "",
+    /// other keys kept, a hand-edited value read verbatim, a malformed WRITE refused
+    /// without touching the file.
+    #[test]
+    fn themefs_accent_color_round_trip() {
+        let root = tmp_vault("accent");
+        assert_eq!(fonts(&root)[3], ("accent", String::new()));
+        fs::write(root.join(APPEARANCE_FILE), r#"{"cssTheme": "Minimal"}"#).unwrap();
+        set_font(&root, "accent", "#e04a3a").unwrap();
+        let v: Value = serde_json::from_str(&bytes(&root)).unwrap();
+        assert_eq!(v["accentColor"], "#e04a3a");
+        assert_eq!(v["cssTheme"], "Minimal", "R6: other keys kept");
+        let b = bytes(&root);
+        for bad in ["#ABCDEF", "#abc", "e04a3a", "#e04a3g", "red", "#e04a3a0", "rgb(1,2,3)"] {
+            assert!(set_font(&root, "accent", bad).is_err(), "{bad:?} must be refused");
+        }
+        assert_eq!(bytes(&root), b, "a refused write leaves the bytes alone");
+        set_font(&root, "accent", "#e04a3a").unwrap();
+        assert_eq!(bytes(&root), b, "no-change write is byte-identical");
+        set_font(&root, "accent", "").unwrap();
+        let v: Value = serde_json::from_str(&bytes(&root)).unwrap();
+        assert_eq!(v["accentColor"], "", "R8: reset keeps the key as \"\"");
+        fs::write(root.join(APPEARANCE_FILE), r##"{"accentColor": "#ABC"}"##).unwrap();
+        assert_eq!(fonts(&root)[3], ("accent", "#ABC".to_string()), "R10: read verbatim");
+        assert!(accent_ok("") && accent_ok("#0f9a3c") && !accent_ok("#0F9A3C"));
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -1967,6 +2048,7 @@ mod tests {
     /// #289 review (CodeAnt): a theme whose theme.css is a symlink is not listed (the
     /// no-follow read in load_theme refuses it) — it is excluded, naming why
     #[test]
+    #[cfg(unix)] // symlinks, FIFOs or mode bits
     fn theme_with_a_symlinked_css_is_excluded_not_offered() {
         let root = tmp_vault("thlink289");
         mk_theme(&root, "Linked", Some(r#"{"name": "Linked", "version": "1.0.0"}"#), false);
@@ -1980,5 +2062,44 @@ mod tests {
         assert_eq!((x.file.as_str(), x.reason.as_str()), ("theme.css", "theme.css is a symlink (not followed)"));
         assert!(load_theme(&root, "Linked").is_err(), "and it indeed cannot load");
         assert!(load_theme(&root, "Good").is_ok());
+    }
+
+    /// a directory junction (needs no privilege, unlike a symbolic link): `link` -> `target`
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target)
+            .stdout(std::process::Stdio::null()).status().unwrap().success();
+        assert!(ok, "mklink /J {} {}", link.display(), target.display());
+    }
+
+    /// 09-F3: a snippet / theme reached through a reparse point (here a junction; a symbolic link
+    /// to \\host\share is the attack) is not stat'ed through it: not watched, not a theme
+    #[cfg(windows)]
+    #[test]
+    fn themefs_windows_stats_follow_no_link() {
+        let root = tmp_vault("nolink");
+        let out = std::env::temp_dir().join(format!("opensidian-themefs-nolink-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(out.join("T")).unwrap();
+        fs::write(out.join("x.css"), "a{}").unwrap();
+        fs::write(out.join("T").join("manifest.json"), r#"{"name":"T"}"#).unwrap();
+        fs::write(out.join("T").join("theme.css"), "a{}").unwrap();
+        junction(&root.join(".obsidian").join("snippets"), &out);
+        assert!(watch_set(&root, "", &["x".to_string()]).is_empty(), "snippet behind a junction is watched");
+        fs::create_dir_all(root.join(".obsidian").join("themes")).unwrap();
+        junction(&root.join(".obsidian").join("themes").join("T"), &out.join("T"));
+        assert!(!plain_file(&root, &root.join(".obsidian").join("themes").join("T").join("manifest.json")));
+        assert!(watch_set(&root, "T", &[]).is_empty(), "theme behind a junction is watched");
+        // the same files, real: watched
+        let real = tmp_vault("nolink-real");
+        fs::create_dir_all(real.join(".obsidian").join("snippets")).unwrap();
+        fs::write(real.join(".obsidian").join("snippets").join("x.css"), "a{}").unwrap();
+        let w = watch_set(&real, "", &["x".to_string()]);
+        assert_eq!(w.len(), 1);
+        assert!(reload_fp(&w[0].path).is_some());
+        assert!(!plain_file(&real, &out.join("x.css")), "outside the vault is no file");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&real);
+        let _ = fs::remove_dir_all(&out);
     }
 }

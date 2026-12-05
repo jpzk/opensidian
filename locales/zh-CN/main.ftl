@@ -193,6 +193,7 @@ cmd-canvas-new-file = 白板：新建白板
 cmd-daily-notes = 日记：打开今天的日记
 cmd-daily-notes-goto-prev = 日记：打开上一篇日记
 cmd-daily-notes-goto-next = 日记：打开下一篇日记
+cmd-file-recovery-open = 文件恢复：打开本地历史记录
 cmd-editor-delete-paragraph = 删除段落
 cmd-editor-insert-attachment = 插入附件
 cmd-editor-follow-link = 打开光标处的链接

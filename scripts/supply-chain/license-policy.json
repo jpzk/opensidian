@@ -329,6 +329,14 @@
     { "license": "dtoa", "match": ["pkg:rpm/fedora/"],
       "reason": "unmodified Fedora 44 system library bundled in the portable AppImage and dynamically linked (WebKitGTK/GTK/GLib closure, fedport); license = the rpm License: tag (SPDX, Fedora legal review); corresponding source = the signed source rpm of the pinned build (koji, packaging/ci/fedora-pkgset.lock.tsv)" },
     { "license": "zlib", "match": ["pkg:rpm/fedora/"],
-      "reason": "unmodified Fedora 44 system library bundled in the portable AppImage and dynamically linked (WebKitGTK/GTK/GLib closure, fedport); license = the rpm License: tag (SPDX, Fedora legal review); corresponding source = the signed source rpm of the pinned build (koji, packaging/ci/fedora-pkgset.lock.tsv)" }
+      "reason": "unmodified Fedora 44 system library bundled in the portable AppImage and dynamically linked (WebKitGTK/GTK/GLib closure, fedport); license = the rpm License: tag (SPDX, Fedora legal review); corresponding source = the signed source rpm of the pinned build (koji, packaging/ci/fedora-pkgset.lock.tsv)" },
+    { "license": "LicenseRef-Microsoft-Windows-Component", "match": ["os:microsoft-windows@", "os:microsoft-ucrt"],
+      "reason": "Windows SBOM (windows-sbom.sh): Microsoft Windows and the Universal CRT (ucrtbase / api-ms-win-crt-*) are part of the operating system, NOT shipped in our artifacts; listed as required runtime dependencies only" },
+    { "license": "LicenseRef-Microsoft-WebView2-Runtime", "match": ["os:microsoft-webview2-runtime"],
+      "reason": "Windows SBOM: the evergreen Microsoft Edge WebView2 Runtime is a system component installed and updated by Microsoft, NOT shipped in our artifacts (the installer only checks for it)" },
+    { "license": "LicenseRef-Microsoft-Visual-CPP-Runtime", "match": ["msvc:vcruntime-static@", "msvc:ucrt-static@", "os:microsoft-vcruntime140"],
+      "reason": "Windows SBOM: the MSVC C runtime as linked by the Visual Studio toolchain of the GitHub Windows image. Static (msvc:*) = linked into opensidian.exe, which the Visual Studio license permits for its redistributable runtime code; dynamic (os:microsoft-vcruntime140) = not shipped, needs the Visual C++ Redistributable" },
+    { "license": "LicenseRef-Inno-Setup", "match": ["pkg:generic/inno-setup@"],
+      "reason": "Windows SBOM: Inno Setup (jrsoftware.org, Inno Setup License https://jrsoftware.org/files/is/license.txt, permissive, free incl. commercial use) built the installer; its Setup.e32 stub and uninstaller are embedded in the setup .exe only" }
   ]
 }

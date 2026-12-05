@@ -89,7 +89,7 @@ printf 'a\tb\n' >"$t/short.tsv"
 ! SBOMS='' "$X" fetch v0.9.6 "$t/f" >/dev/null 2>&1 && ok "fetch rejects empty SBOMS" || bad "fetch accepted empty"
 # fetch-run (head SBOMs of one Release run) against a stub gh: run metadata + artifact list + zip
 mkdir -p "$t/fr/bin" "$t/fr/src"
-for a in x86_64 aarch64 macos-x86_64; do
+for a in x86_64 aarch64 macos-x86_64 windows-x86_64; do
   n=opensidian-0.9.7-$a.cdx.json
   echo '{"bomFormat":"CycloneDX","components":[{"name":"c","components":[{"name":"nested"}]}]}' >"$t/fr/src/$n"
   (cd "$t/fr/src" && sha256sum "$n" >"$n.sha256" && zip -q "../$a.zip" "$n" "$n.sha256")
@@ -107,12 +107,13 @@ esac
 G
 chmod +x "$t/fr/bin/gh"
 S=0123456789abcdef0123456789abcdef01234567
-cp "$t/fr/x86_64.zip" "$t/fr/1.zip"; cp "$t/fr/aarch64.zip" "$t/fr/2.zip"; cp "$t/fr/macos-x86_64.zip" "$t/fr/3.zip"
-arts=$(printf '%s\t%s\t%s\n' 1 "$(dg 1)" sbom-0.9.7-x86_64 2 "$(dg 2)" sbom-0.9.7-aarch64 3 "$(dg 3)" sbom-macos-x86_64)
+cp "$t/fr/x86_64.zip" "$t/fr/1.zip"; cp "$t/fr/aarch64.zip" "$t/fr/2.zip"; cp "$t/fr/macos-x86_64.zip" "$t/fr/3.zip"; cp "$t/fr/windows-x86_64.zip" "$t/fr/4.zip"
+arts=$(printf '%s\t%s\t%s\n' 1 "$(dg 1)" sbom-0.9.7-x86_64 2 "$(dg 2)" sbom-0.9.7-aarch64 3 "$(dg 3)" sbom-macos-x86_64 4 "$(dg 4)" sbom-windows-x86_64)
 fr() { PATH=$t/fr/bin:$PATH FR_DIR=$t/fr FR_PATH=${P:-.github/workflows/release.yml} FR_SHA=${H:-$S} FR_ARTS=${A:-$arts} \
        "$X" fetch-run 42 "$S" "$1"; }
-r=$(fr "$t/fr/o1" 2>/dev/null) && [ "$r" = 42 ] && [ "$(ls "$t/fr/o1"/*.cdx.json | wc -l)" = 3 ] \
-  && ok "fetch-run: release run @ sha -> 3 SBOMs (2 linux + macOS), digests + .sha256 verified" || bad "fetch-run good case"
+r=$(fr "$t/fr/o1" 2>/dev/null) && [ "$r" = 42 ] && [ "$(ls "$t/fr/o1"/*.cdx.json | wc -l)" = 4 ] \
+  && [ -f "$t/fr/o1/opensidian-0.9.7-windows-x86_64.cdx.json" ] \
+  && ok "fetch-run: release run @ sha -> 4 SBOMs (2 linux + macOS + Windows), digests + .sha256 verified" || bad "fetch-run good case"
 ! H=fedcba9876543210fedcba9876543210fedcba98 fr "$t/fr/o2" >/dev/null 2>&1 && ok "fetch-run: run built another sha -> fail" || bad "fetch-run accepted other sha"
 ! P=.github/workflows/ci.yml fr "$t/fr/o3" >/dev/null 2>&1 && ok "fetch-run: not a release.yml run -> fail" || bad "fetch-run accepted non-release run"
 cp "$t/fr/aarch64.zip" "$t/fr/1.zip"   # artifact 1 now differs from its listed digest
@@ -120,6 +121,16 @@ cp "$t/fr/aarch64.zip" "$t/fr/1.zip"   # artifact 1 now differs from its listed 
 cp "$t/fr/x86_64.zip" "$t/fr/1.zip"
 ! A=$(printf '%s\n' "$arts" | grep -v aarch64) fr "$t/fr/o5" >/dev/null 2>&1 && ok "fetch-run: linux aarch64 SBOM missing -> fail" || bad "fetch-run accepted missing arch"
 ! A=$(printf '%s\n' "$arts" | grep -v sbom-0.9.7-x86_64) fr "$t/fr/o6" >/dev/null 2>&1 && ok "fetch-run: only macOS x86_64 (no linux x86_64) -> fail" || bad "fetch-run took macOS for linux"
+! A=$(printf '%s\n' "$arts" | grep -v sbom-0.9.7-x86_64 | grep -v sbom-macos) fr "$t/fr/o6w" >/dev/null 2>&1 && ok "fetch-run: only Windows x86_64 (no linux x86_64) -> fail" || bad "fetch-run took Windows for linux"
+# the stub gh ignores --jq, so check fetch-run's artifact-name filter (the real regex from the script) directly
+re=$(grep -o 'test("^sbom-[^"]*")' "$X" | head -1 | sed 's/^test("//; s/")$//')
+[ -n "$re" ] && ok "fetch-run: artifact-name regex found" || bad "fetch-run: no artifact-name regex in script"
+for n in sbom-0.9.7-x86_64 sbom-0.9.7-aarch64 sbom-macos-x86_64 sbom-macos-universal sbom-windows-x86_64; do
+  jq -en --arg n "$n" --arg re "$re" '$n | test($re)' >/dev/null && ok "fetch-run filter takes $n" || bad "fetch-run filter drops $n"
+done
+for n in sbom-winders-x86_64 sbom-logs-x86_64 sbom-scan-android sbom-windows-x86_64-extra/x sbom-windows-; do
+  ! jq -en --arg n "$n" --arg re "$re" '$n | test($re)' >/dev/null && ok "fetch-run filter ignores $n" || bad "fetch-run filter takes $n"
+done
 ! "$X" fetch-run 4x2 "$S" "$t/fr/o7" >/dev/null 2>&1 && ok "fetch-run: bad run id refused" || bad "fetch-run bad run id"
 ! "$X" fetch-run 42 HEAD "$t/fr/o8" >/dev/null 2>&1 && ok "fetch-run: non-sha refused" || bad "fetch-run bad sha"
 # fetch-android (#306 CodeAnt): sbom-scan.yml also succeeds on release / workflow_run events where

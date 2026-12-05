@@ -120,6 +120,13 @@
       "name": "pdfjs-dist",
       "version": "6.1.200",
       "purl": "pkg:npm/pdfjs-dist@6.1.200"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/dompurify@3.4.17",
+      "name": "dompurify",
+      "version": "3.4.17",
+      "purl": "pkg:npm/dompurify@3.4.17"
     }
   ],
   "vulnerabilities": [
@@ -602,7 +609,7 @@
       "analysis": {
         "state": "not_affected",
         "justification": "code_not_reachable",
-        "detail": "pdf.js 6.1.200 compiled into the bundled libwebkit2gtk 2.52.6 (built-in PDF viewer; nested component of webkit2gtk in the portable AppImage SBOM, #299). Exploit needs WebKit to open an attacker PDF. opensidian never hands one to a webview: vault PDFs are rasterised natively by hayro and served as PNG only (src-tauri/src/pdf.rs, raw bytes never reach the webview); every navigation of every webview is limited to tauri://localhost (main.rs nav_allowed + on_navigation); CSP default-src self with no frame-src/object-src override blocks frames/embeds of any other origin, blob: and data:; ui/ ships no PDF. The vendored ui/vendor pdfjs-dist 6.3.289 is outside the affected range (< 6.2.108). Fix = a WebKitGTK bundling pdf.js >= 6.2.108 (AppImage WebKit, #298).",
+        "detail": "pdf.js 6.1.200 compiled into the bundled libwebkit2gtk 2.52.6 (built-in PDF viewer; nested component of webkit2gtk in the portable AppImage SBOM, #299). Exploit needs WebKit to open an attacker PDF. opensidian never hands one to a webview: vault PDFs are rasterised natively by hayro and served as PNG only (src-tauri/src/pdf.rs, raw bytes never reach the webview); every navigation of every webview is limited to tauri://localhost (main.rs nav_allowed + on_navigation); CSP default-src self with no frame-src/object-src override blocks frames/embeds of any other origin, blob: and data:; ui/ ships no PDF. The vendored ui/vendor pdfjs-dist 6.4.299 is outside the affected range (< 6.2.108). Fix = a WebKitGTK bundling pdf.js >= 6.2.108 (AppImage WebKit, #298).",
         "response": [
           "update"
         ]
@@ -611,6 +618,76 @@
         {
           "name": "opensidian:expires",
           "value": "2027-02-23"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-hrxw-jjj6-2g2j",
+      "source": {
+        "name": "GitHub Advisory Database",
+        "url": "https://github.com/advisories/GHSA-hrxw-jjj6-2g2j"
+      },
+      "references": [
+        {
+          "id": "CVE-2026-144292",
+          "source": {
+            "name": "NVD",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-144292"
+          }
+        }
+      ],
+      "affects": [
+        {
+          "ref": "pkg:npm/dompurify@3.4.17"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_reachable",
+        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22).",
+        "response": [
+          "update"
+        ]
+      },
+      "properties": [
+        {
+          "name": "opensidian:expires",
+          "value": "2027-01-15"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-qm7q-q8h9-jg8q",
+      "source": {
+        "name": "GitHub Advisory Database",
+        "url": "https://github.com/advisories/GHSA-qm7q-q8h9-jg8q"
+      },
+      "references": [
+        {
+          "id": "CVE-2026-140391",
+          "source": {
+            "name": "NVD",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-140391"
+          }
+        }
+      ],
+      "affects": [
+        {
+          "ref": "pkg:npm/dompurify@3.4.17"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_reachable",
+        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22).",
+        "response": [
+          "update"
+        ]
+      },
+      "properties": [
+        {
+          "name": "opensidian:expires",
+          "value": "2027-01-15"
         }
       ]
     }

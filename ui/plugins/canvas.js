@@ -785,6 +785,9 @@
         }
         this.errorEl = null;
         this.buildHeader();
+        // goal 098 FR-CONC-17: the board follows its file on disk (an external write, a File recovery Restore); the vault
+        // watcher reports notes only, so an idle, visible, unedited board re-reads the file once a second
+        this._follow = setInterval(() => this.followDisk().catch(e => console.error("[canvas] follow disk:", e)), 1000);
       }
       /* goal cvf-create CVR-A-018: the view header above the board — the file's folders as a breadcrumb, then its
          name as an editable title (Enter or leaving the field renames the file, Escape puts the name back).
@@ -858,6 +861,8 @@
         if (p && state && typeof state === "object") { const k = {}; for (const key of Object.keys(state)) if (key !== "file") k[key] = state[key]; this.kept = JSON.parse(JSON.stringify(k)); }
         if (!p || p === this.path) return;
         await this.flush(true);
+        // File recovery (FR-TYPES-12): opening a board is its baseline snapshot, taken BEFORE the board may rewrite it
+        try { if (typeof FR !== "undefined" && FR) await FR.opened(p); } catch (_) {}
         await this.loadPath(p, true);
         this.markShown();
       }
@@ -950,7 +955,24 @@
       async flush(force) { this.canvas._saveSoon.cancel(); for (const n of this.canvas.nodes.values()) if (n.isEditing) try { n.stopEditing(); } catch (_) {} await this.save(force); }
       // the board is hidden by another tab: write it now (a card being edited stays in edit)
       async leave() { this.canvas._saveSoon.cancel(); await this.save(true); }
-      async onClose() { if (this._mo) this._mo.disconnect(); try { await this.flush(true); } catch (e) { console.error(e); } this.canvas.destroy(); }
+      /* goal 098 FR-CONC-17: the file changed on disk under an idle board (no unsaved change, no card in edit): show it.
+         Boards over 1 MB are not polled (cvperf-size boards: a read per second would cost more than it buys). */
+      async followDisk() {
+        const p = this.path, c = this.canvas;
+        if (!p || this._following || this.broken || this.lastText == null || this.dirty || this.lastText.length > 1048576) return;
+        if (this.containerEl.hidden || !c || [...c.nodes.values()].some(n => n.isEditing)) return;
+        this._following = true;
+        try {
+          let text; try { text = await io("read", p); } catch (_) { return; }   // gone / unreadable: the delete paths handle it
+          if (typeof text !== "string" || p !== this.path || this.dirty || text === this.lastText) return;
+          let doc; try { doc = parseCanvas(text); } catch (_) { return; }   // half-written or malformed: keep what is shown
+          this.lastText = text;
+          c.clear(); c.importData(doc); c.updateHint(); changed();
+        } finally { this._following = false; }
+      }
+      // the board as its file text (stock: the view data of a canvas leaf = the .canvas JSON)
+      getViewData() { if (this.lastText == null) return ""; if (!this.dirty) return this.lastText; try { return serializeCanvas(this.canvas.diskData()); } catch (_) { return this.lastText; } }
+      async onClose() { if (this._mo) this._mo.disconnect(); clearInterval(this._follow); try { await this.flush(true); } catch (e) { console.error(e); } this.canvas.destroy(); }
     }
 
     /* ---------------------------------------------------------- the core plugin

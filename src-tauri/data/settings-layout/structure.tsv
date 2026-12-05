@@ -14,7 +14,7 @@ general	Advanced	Notify if startup takes longer than expected	Diagnose issues wi
 general	Advanced	Command line interface	Allow interactions with Opensidian from the command line.	toggle	off	10-general-1
 general	Advanced	Hardware acceleration	Turns on Hardware Acceleration, which uses your GPU to make Opensidian smoother. If you turn this off, app performance will be severely degraded.	toggle	on	10-general-1
 appearance	-	Base color scheme	Choose Opensidian's default color scheme.	dropdown	Adapt to system	11-appearance-0
-appearance	-	Accent color	Choose the accent color used throughout the app.	color	(purple) + reset	11-appearance-0
+appearance	-	Accent color	Choose the accent color used throughout the app.	color	reset + swatch (no colour name, docs/accent R1)	11-appearance-0
 appearance	-	Themes	Manage installed themes and browse community themes.	dropdown	Default + Manage button	11-appearance-0
 appearance	-	Current community themes	You currently have 0 themes installed.	none	-	11-appearance-0
 appearance	-	CSS snippets	Manage your collection of CSS files for tweaking the app's appearance.	nav	0 enabled	11-appearance-0
