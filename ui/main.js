@@ -14222,7 +14222,7 @@ async function onVaultChanged(c) {
   for (const n of openMod) {
     let ext;
     try { ext = await inv("read_note", { name: n }); } catch (e) { continue; }
-    const dg = await EdSync.follow(n, ext, null);
+    const dg = await EdSync.follow(n, ext, null, !EdSync.held());   // R17.8: another process wrote it (a Restore runs with File recovery open)
     for (const h of dg) await EdSync.saveMerged(h, n);
   }
   await refreshTree();

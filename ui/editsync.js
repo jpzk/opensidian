@@ -59,11 +59,25 @@ const EdSync = {
       annotations: [CMc.isolateHistory.of("full"), CMs.Transaction.userEvent.of("os.sync")] }));
     return true;
   },
+  /* edit 17.8a/17.8b (R17.8): a write by ANOTHER process (not a File recovery Restore, not a pane of this app)
+     replaces the doc with a FRESH history: ctrl+z must not resurrect the previous file, ctrl+shift+z must not
+     re-apply a redo recorded against it. The selection is mapped through the change, like apply's. */
+  fresh(v, text) {
+    const cm = v && v.cm;
+    if (!cm) return false;
+    const t = EdSync.lf(text), d = EdSync.diff(cm.state.doc.toString(), t);
+    if (!d) return false;
+    const sel = cm.state.selection.map(cm.state.changes(d));
+    if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // the fresh state carries the CURRENT plugin extensions (Ed.setText)
+    cm.setState(CMs.EditorState.create({ doc: t, selection: sel, extensions: v._ext }));
+    v._fresh = null; v._Ld = null; v._snap = null;
+    return true;
+  },
   MERGE_MSG: n => String(n).replace(/\.md$/, "") + " has been modified externally, merging changes automatically.",
   /* every open, loaded editor of `name` except `src` (the view whose save wrote
      `text`) follows `text`, the note's bytes on disk now. -> the groups whose
      ACTIVE editor is dirty after the merge (the caller saves them). */
-  async follow(name, text, src) {
+  async follow(name, text, src, ext) {   // ext: the bytes came from another process (onVaultChanged, no Restore open)
     const dirty = [];
     for (const h of groups()) for (const t of h.tabs.slice()) {
       if (t.kind || t.name !== name) continue;
@@ -82,8 +96,10 @@ const EdSync = {
       // holds (as a fresh load does, main.js: base = editor value), so bufDirty() stays false and no flush re-saves it as LF
       t.base = same ? lf(text) : text;
       if (!active) t.stale = false;                       // its view IS current: no fresh-state re-read on activation
-      EdSync.apply(v.cm, r.text);
+      if (ext) EdSync.fresh(v, r.text);   // R17.8: another process's write = fresh history (17.8a / 17.8b)
+      else EdSync.apply(v.cm, r.text);    // Restore / another pane of this app = ONE undo step (FR-CONC-03 / -08)
       if (active) {
+        if (ext) { Ed.sync(h); if (t.mode !== "reading") await lpRender(h, -1, 0); }   // the reloadInPlace render (dirty rows), caret kept
         if (same) { clearTimeout(h.saveT); h.saveT = null; h.saveDl = null; h.saveHeld = false; }
         else dirty.push(h);
         if (t.mode === "reading") await preview(h);
