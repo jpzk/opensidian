@@ -6762,7 +6762,10 @@ async function loadActive(g) {
   if (t && n && v.loaded && t.stale && v.name === n && Ed.cm(g)) {
     try { const d = await inv("read_note", { name: n }); if (d === Ed.text(g)) { t.stale = false; t.base = d; } } catch (e) { /* re-read below */ }
   }
+  let rerender = !!(t && t.rerender);   // a render setting flipped while this reading view sat retained (slbCtl / propsdoc)
+  if (t) delete t.rerender;
   if (!t || !v.loaded || t.stale || v.name !== n) {   // v.name: navigate() renames the tab in place
+    rerender = false;                // the re-read below renders it anyway
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
@@ -6778,6 +6781,7 @@ async function loadActive(g) {
       if (n && Ed.cm(g)) Ed.home(g, 0, 0, g === fg() && !typingElsewhere(g));   // goal mt-fix: the caret only — no raw row opens on open ([mode:lp])
     }
   } else if (isLp(m) && v.snap && Ed.cm(g)) Ed.land(Ed.cm(g), v.snap);   // #125/#137: the retained edit position, as a CM6 effect
+  if (rerender && n && m === "reading") await preview(g);   // same text, new render options: no re-read, undo history kept
   if (n && FR && FR.activated) FR.activated(n);   // goal fh098 FR-TRIG-16: a retained tab brought to the front is an open (no-op right after the re-read above)
   if (!t && emptyLeaf(g)) showEmptyLeaf(g);   // #242: no tab = stock's empty "New tab" leaf, not a blank editor
   renderTabs(g);
@@ -14840,9 +14844,11 @@ function slbCtl() {
       if (isReading(g)) await preview(g);
       // a RETAINED reading view in an inactive tab is swapped back in without a
       // render (R20), so it must re-render on activation (measured: the phase's
-      // second pass landed on LB01's retained OFF render)
+      // second pass landed on LB01's retained OFF render). t.rerender, not t.stale: editsync (098)
+      // clears t.stale for a view whose text already equals the disk, and a setting changes no bytes
+      // (T2 099 linebreak "REQ-2 background tab": the retained OFF render came back unrendered)
       for (const t of g.tabs)
-        if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.stale = true;
+        if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.rerender = true;
     }
     updateTitle();
   };
@@ -14898,7 +14904,7 @@ function propsModeCtl() {
         for (const g of groups()) {
           if (isReading(g)) await preview(g);
           for (const t of g.tabs)
-            if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.stale = true;
+            if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.rerender = true;   // render-only (see slbCtl)
         }
         updateTitle();
       };
