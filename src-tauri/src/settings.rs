@@ -91,6 +91,10 @@ const BACKED: &[(&str, &str, &str)] = &[
     // locales/ code; main.rs lang_setting / i18n_set, CONFIG_KEYS above). Its control is
     // ui/main.js langCtl: Auto (system) + the six native names, switched live (ui/i18n.js).
     ("general", "Language", "language"),
+    // issue #439: the Opensidian-only Appearance > Advanced "Window corners" overlay row (Round /
+    // Edgy, Linux only — see WC_ROW below), the vault's appearance.json "opensidianWindowCorners"
+    // (themefs::window_corners / set_window_corners, absent = round); VAULT_KEYS below.
+    ("appearance", WC_LABEL, "opensidianWindowCorners"),
 ];
 
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
@@ -110,6 +114,7 @@ pub const VAULT_KEYS: &[&str] = &[
     "interfaceFontFamily",
     "textFontFamily",
     "monospaceFontFamily",
+    "opensidianWindowCorners",
     "accentColor",
 ];
 
@@ -162,6 +167,17 @@ const AUTO_UPDATES_DESC: &str = "Automatic updates are deactivated for now. Use 
 const HELP_DESC: &str = "Learn how to use Opensidian and get help at www.opensidian.org.";
 /// the Help row's target, opened through open_external (xdg-open)
 pub const HELP_URL: &str = "https://www.opensidian.org";
+/* issue #439 (operator 2026-12-04: "make this an option round or edgy in appearance menu, make
+   round the default"). An Opensidian-only OVERLAY row like the Plugin API row: stock has no such
+   setting, structure.tsv stays the untouched oracle. Appearance > Advanced, right under "Custom
+   app icon" (the window-level card). Live dropdown (ui/main.js wcCtl: the app's .ctxmenu, Round /
+   Edgy) on appearance.json "opensidianWindowCorners" (BACKED above). LINUX ONLY: macOS (AppKit)
+   and Windows 11 (DWM) round the window natively and the frameless Linux window is the only one
+   with square corners, so elsewhere the row would be a no-op and is not in the model at all. */
+pub const WC_LABEL: &str = "Window corners";
+const WC_DESC: &str = "Round the corners of the Opensidian window like other desktop apps. Corners are always square while the window is maximized, fullscreen or tiled.";
+/// rows the #439 overlay adds to the model on this platform (1 on Linux, 0 elsewhere)
+pub const WC_ROW: usize = if cfg!(target_os = "linux") { 1 } else { 0 };
 /// (tab, label) rows the model drops from a kept pane
 pub const REMOVED_ROWS: &[(&str, &str)] = &[
     ("general", "Receive early access versions"),
@@ -307,7 +323,23 @@ fn parse_rows() -> Vec<Row> {
         } else if f[0] == "general" && f[2] == "Help" {
             row.desc = HELP_DESC;
         }
+        let icon_row = f[0] == "appearance" && f[2] == "Custom app icon";
         out.push(row);
+        if icon_row && WC_ROW == 1 {
+            let key = key_for("appearance", WC_LABEL);
+            out.push(Row {
+                tab: "appearance",
+                section: Some(f[1]),
+                label: WC_LABEL,
+                desc: WC_DESC,
+                control: Control::Dropdown,
+                default_shown: "Round",
+                shot: f[6],
+                key,
+                action: None,
+                enabled: key.is_some(),
+            });
+        }
         if version_row {
             out.push(Row {
                 tab: "general",
@@ -545,8 +577,9 @@ mod tests {
         // and the General overlay (goal/settings-general): -2 dropped rows, +1 plugin API row
         let removed = data.iter().filter(|l| { let f: Vec<&str> = l.split('\t').collect(); REMOVED_ROWS.iter().any(|(t, r)| *t == f[0] && *r == f[2]) }).count();
         assert_eq!(removed, REMOVED_ROWS.len(), "a REMOVED_ROWS entry names no transcript row");
-        assert_eq!(data.len() - dropped - removed + 1, rows().len(), "a transcript line was silently dropped");
-        assert_eq!(rows().len(), 70, "row count changed — update R30 and the smoke census");
+        // + the #439 Window corners overlay row (Linux only, WC_ROW)
+        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW, rows().len(), "a transcript line was silently dropped");
+        assert_eq!(rows().len(), 70 + WC_ROW, "row count changed — update R30 and the smoke census");
     }
 
     #[test]
@@ -612,7 +645,31 @@ mod tests {
         // recorded in /workspace/goal/i220-i18n/progress.md.
         // 15 -> 16 (issue #416): Appearance > "Accent color" is live on appearance.json
         // accentColor, recorded in /workspace/goal/acc416/progress.md.
-        assert_eq!(enabled, 16,"enabled-row count changed — say why in progress.md (R30)");
+        // 16 -> 17 on Linux (issue #439): Appearance > "Window corners" (Opensidian-only overlay row,
+        // Linux only) is live on appearance.json opensidianWindowCorners, recorded in
+        // /workspace/goal/win439/progress.md.
+        assert_eq!(enabled, 16 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// issue #439: Appearance > Advanced carries "Window corners" right under "Custom app icon" on
+    /// Linux (live dropdown, default Round, on the Opensidian-namespaced appearance.json key) and
+    /// nowhere else; the oracle transcript does not name it
+    #[test]
+    fn window_corners_row_is_a_linux_overlay_under_custom_app_icon() {
+        assert!(!STRUCTURE_TSV.contains(WC_LABEL), "the #439 row must be an overlay, not a transcript edit");
+        let a: Vec<&Row> = rows().iter().filter(|r| r.tab == "appearance").collect();
+        let wc = a.iter().position(|r| r.label == WC_LABEL);
+        if cfg!(target_os = "linux") {
+            let i = wc.expect("no Window corners row on Linux");
+            assert_eq!(a[i - 1].label, "Custom app icon", "Window corners is not right under Custom app icon");
+            let r = a[i];
+            assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Advanced"), Control::Dropdown, "Round", Some("opensidianWindowCorners"), true));
+            assert!(VAULT_KEYS.contains(&"opensidianWindowCorners"));
+            assert!(!r.desc.replace("Opensidian", "").to_lowercase().contains("obsidian"), "the description names the reference app");
+            assert_eq!(a.len(), 12, "Appearance pane rows: 11 transcript + Window corners");
+        } else {
+            assert!(wc.is_none(), "the Window corners row is Linux-only (native rounding elsewhere)");
+        }
     }
 
     /// a key is "real" only if main.rs actually reads or writes it
