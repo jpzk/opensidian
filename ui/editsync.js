@@ -170,15 +170,33 @@ const EdSync = {
   },
   async embedPaint(s, text) {   // text: the note's bytes when the caller has them (null = read)
     const n = s.dataset.embedNote, seq = (s._seq = (s._seq || 0) + 1);
-    let html;
+    EdSync._ePend++;
     try {
-      if (text == null) text = await inv("read_note", { name: n });
-      html = (await inv("render_view", { content: text }))[0];
-    } catch (e) { return; }
-    if (seq !== s._seq || !s.isConnected) return;
-    const c = s.firstChild, P = s.closest(".preview");
-    const put = () => { c.innerHTML = html; };
-    if (typeof pvQuiet === "function" && P) pvQuiet(P, put); else put();
+      let html;
+      try {
+        if (text == null) text = await inv("read_note", { name: n });
+        html = (await inv("render_view", { content: text }))[0];
+      } catch (e) { return; }
+      if (seq !== s._seq || !s.isConnected) return;
+      const c = s.firstChild, P = s.closest(".preview");
+      const put = () => { c.innerHTML = html; };
+      if (typeof pvQuiet === "function" && P) pvQuiet(P, put); else put();
+    } finally {
+      if (--EdSync._ePend === 0) for (const w of EdSync._eIdle.splice(0)) w();
+    }
+  },
+  /* embeds still being read/rendered (embedPaint is async: two IPC asks after the reading DOM is in) */
+  _ePend: 0, _eIdle: [],
+  /* resolves once no embed paint is in flight, or after `ms` (never holds a caller forever). The
+     reading-output fingerprint [pvh:] waits on it: before, it hashed whatever share of the embeds had
+     landed at the stable paint, so the same binary gave a different [pvh:] run to run (T2 099 mswdom). */
+  embedIdle(ms = 3000) {
+    if (!EdSync._ePend) return Promise.resolve(true);
+    return new Promise(r => {
+      const t = setTimeout(() => { const i = EdSync._eIdle.indexOf(w); if (i >= 0) EdSync._eIdle.splice(i, 1); r(false); }, ms);
+      const w = () => { clearTimeout(t); r(true); };
+      EdSync._eIdle.push(w);
+    });
   },
   /* `name` changed on disk (bytes `text` when known): every embed of it, in every pane, re-renders */
   embedRefresh(name, text) {

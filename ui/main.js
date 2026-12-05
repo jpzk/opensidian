@@ -5571,16 +5571,24 @@ function mswpWatch(g) {   // after setMode's synchronous work: force the layout,
     const steps = ["ev", "flush", "apply", "render", "html", "blines", "wire", "lp", "ss", "layout", "paint", "settle"]
       .map(k => R(s[k] || 0)).join("~");
     const top = ssAnchor(g);
-    mswp.seq++;
-    mswp.tok = " [msi:" + mswp.seq + ":" + c.dir + ":" + c.kind + ":" + R(end - c.t0) + ":" + steps + ":" +
-               (top == null ? "-" : Math.round(top * 100) / 100) + ":" + R(maxgap) + "]" +
-               (c.dir[0] === "e" && mswp.ssa && mswp.ssa !== "-" ? " [ssa:" + mswp.ssa + "]" : "");
-    if (t && t.mode === "reading") {   // fingerprint, outside the measured window
-      const h = g.preview.innerHTML; let x = 0x811c9dc5;
-      for (let i = 0; i < h.length; i++) { x ^= h.charCodeAt(i); x = Math.imul(x, 0x01000193); }
-      mswp.pvh = " [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]";
-    } else mswp.pvh = "";
-    updateTitle();
+    const ssa = mswp.ssa;
+    const pub = () => {
+      mswp.seq++;
+      mswp.tok = " [msi:" + mswp.seq + ":" + c.dir + ":" + c.kind + ":" + R(end - c.t0) + ":" + steps + ":" +
+                 (top == null ? "-" : Math.round(top * 100) / 100) + ":" + R(maxgap) + "]" +
+                 (c.dir[0] === "e" && ssa && ssa !== "-" ? " [ssa:" + ssa + "]" : "");
+      if (t && t.mode === "reading") {   // fingerprint, outside the measured window
+        const h = g.preview.innerHTML; let x = 0x811c9dc5;
+        for (let i = 0; i < h.length; i++) { x ^= h.charCodeAt(i); x = Math.imul(x, 0x01000193); }
+        mswp.pvh = " [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]";
+      } else mswp.pvh = "";
+      updateTitle();
+    };
+    // 098 note embeds fill after the reading DOM is in (EdSync.embedPaint: read_note + render_view per
+    // embed), so the fingerprint waits for them: published with [msi:] together, so a reader that saw
+    // the new [msi:] reads the [pvh:] of the complete output. The measured numbers above are unchanged.
+    if (t && t.mode === "reading" && typeof EdSync !== "undefined" && EdSync._ePend) EdSync.embedIdle().then(pub);
+    else pub();
   };
   const frame = ts => {
     frames++;
