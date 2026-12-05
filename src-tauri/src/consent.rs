@@ -62,6 +62,10 @@ pub const DEVICE_TITLE: &str = "opensidian: allow device access?";
 pub const ATTACH_TITLE: &str = "opensidian: attach file?";
 /// #251: the acknowledgement of plugin code that is new in a trusted vault or changed on disk
 pub const PLUGIN_ACK_TITLE: &str = "opensidian: allow plugin code?";
+/// Sync M6b: the user-presence question in front of "Reveal backup words" (syncui.rs)
+pub const REVEAL_TITLE: &str = "opensidian: show backup words?";
+/// burn and move: the confirm in front of "Move to a new vault" (syncui.rs sync_move)
+pub const MOVE_TITLE: &str = "opensidian: move to a new vault?";
 /// #74: the third button of a plugin's spawn question (never on Trust / open)
 pub const ALWAYS_LABEL: &str = "Al_ways allow this program";
 
@@ -82,6 +86,10 @@ pub enum Kind {
     Attach,
     /// #251: plugins_pin_ack (plugin code new or changed on disk)
     PluginAck,
+    /// Sync M6b: sync_reveal (the backup words leave the keystore)
+    Reveal,
+    /// burn and move: sync_move (new vault, the old one is destroyed)
+    Move,
 }
 
 /// F6: the most variables, and bytes (key + value + 2 each), a plugin may lay
@@ -639,6 +647,29 @@ pub fn plugin_ack_question(text: String) -> Question {
     Question { head: PLUGIN_ACK_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
+const REVEAL_HEAD: &str = "Show the backup words of this vault on screen?";
+const REVEAL_TEXT: &str = "Anyone who sees these 12 words can read, change and destroy the synced vault. \
+Make sure nobody is watching and no screen is being shared or recorded. \
+They hide again after 60 seconds; there is no copy button — write them on paper.";
+
+/// Sync M6b: the reveal question (fixed text, no page data in it)
+pub fn reveal_question() -> Question {
+    Question { head: REVEAL_HEAD.into(), text: REVEAL_TEXT.into(), log: REVEAL_TEXT.into(), remember: None, always: false }
+}
+
+const MOVE_HEAD: &str = "Move to a new vault and destroy this one?";
+const MOVE_TEXT: &str = "Use this when the backup words or a device of this vault were lost, stolen or seen by \
+someone else: the vault is burned, there is no way to lock out a single device. \
+This device creates a NEW vault (new 12 words, new server space) from the notes in this folder and their \
+file history, then permanently destroys the old vault on the server with its backup words. \
+Changes other devices never synced to this one are not carried over. Every other device must set up sync \
+again with the NEW words. The new words are shown once when the move is done.";
+
+/// burn and move (syncui.rs sync_move)
+pub fn move_question() -> Question {
+    Question { head: MOVE_HEAD.into(), text: MOVE_TEXT.into(), log: MOVE_TEXT.into(), remember: None, always: false }
+}
+
 /// R5: an open through the default opener. `sp` = the resolved opener Spec (no env)
 pub fn open_question(sp: &Spec, target: &str) -> Question {
     let text = open_text(sp, target);
@@ -753,6 +784,8 @@ pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Res
         Kind::Device(_) => "device",
         Kind::Attach => "attach",
         Kind::PluginAck => "plugin-ack",
+        Kind::Reveal => "reveal",
+        Kind::Move => "move",
     };
     eprintln!("[consent] {what}: asking");
     let yes = tauri::async_runtime::spawn_blocking(move || {
@@ -792,7 +825,7 @@ pub struct Presentation {
 pub fn presentation(kind: Kind) -> Presentation {
     match kind {
         Kind::Spawn => Presentation { modal: false, take_focus: false },
-        Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck => {
+        Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck | Kind::Reveal | Kind::Move => {
             Presentation { modal: true, take_focus: true }
         }
     }
@@ -860,6 +893,8 @@ fn present(parent: Option<gtk::Window>, kind: Kind, q: &Question, on: impl FnOnc
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::Reveal => (REVEAL_TITLE, "_Cancel", "_Show words"),
+        Kind::Move => (MOVE_TITLE, "_Cancel", "_Move and destroy the old vault"),
     };
     let head = q.head.as_str();
     // the head is ours; the body (page values) goes into a read-only TextView
@@ -968,6 +1003,8 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::Reveal => (REVEAL_TITLE, "_Cancel", "_Show words"),
+        Kind::Move => (MOVE_TITLE, "_Cancel", "_Move and destroy the old vault"),
     };
     // GTK mnemonics ("_Trust") have no meaning in AppKit
     let plain = |s: &str| s.replace('_', "");

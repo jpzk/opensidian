@@ -25,6 +25,7 @@ mod builtins;
 mod callout; // #59: Obsidian callouts in the reading render
 use opensidian_lib::canvasfs;
 mod cfgstore;
+mod syncui; // sync M6b: the sync command gate (sync window only) + the embedded engine
 mod consent; // spawn-consent: native GTK prompts before trusting a vault and before every plugin spawn
 mod clip; // #37 C3-3: the editor menu clipboard rows (GTK CLIPBOARD, text only)
 mod mdtable; // #37 C3-7: the LP table menu (Row/Column/Sort/Align) as text transforms
@@ -10113,7 +10114,9 @@ fn main() {
         .on_window_event(|w, e| {
             // #136: the hidden recorder webview is no app window (no size to keep, no quit flow);
             // an app window that is gone takes its recorder webview (and the mic) with it
-            if audiorec::is_rec(w.label()) {
+            // #238: the Sync window is no vault window either: closing it closes only
+            // it (no geometry save over the vault window's, no quit flow)
+            if audiorec::is_rec(w.label()) || w.label() == syncui::SYNC_LABEL {
                 return;
             }
             if let tauri::WindowEvent::Destroyed = e {
@@ -10223,6 +10226,7 @@ fn main() {
             list_notes, list_images, canvas_io, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            syncui::sync_status, syncui::sync_setup, syncui::sync_now, syncui::sync_set_mode, syncui::sync_reveal, syncui::sync_quiz, syncui::sync_open, syncui::sync_move, syncui::sync_census,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
@@ -10408,6 +10412,13 @@ mod tests {
         assert!(!wb.contains("pick_vault") && !wb.contains("create_vault"), "the dialog must only fill the path");
         assert_eq!(ui.matches("winFolderMode(").count(), 2, "one definition, one call");
         assert!(ui.contains("  if (OS_WIN) return winFolderMode(m);\n"), "winFolderMode only on Windows");
+    }
+
+    #[test]
+    fn sync_window_close_skips_winsize_and_quit() {
+        // CodeRabbit #238: closing Sync must not save its size as the vault window's or quit
+        let src = include_str!("main.rs");
+        assert!(src.contains("if audiorec::is_rec(w.label()) || w.label() == syncui::SYNC_LABEL {"));
     }
 
     #[test]

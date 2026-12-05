@@ -202,6 +202,7 @@ cmd-workspace-next-tab = Ir a la pestaña siguiente
 cmd-workspace-previous-tab = Ir a la pestaña anterior
 cmd-graph-open = Abrir la vista de grafo
 cmd-graph-open-local = Abrir el grafo local
+cmd-sync-open-settings = Sync: Abrir los ajustes de sincronización
 cmd-editor-insert-link = Insertar enlace de Markdown
 cmd-editor-insert-wikilink = Añadir enlace interno
 cmd-editor-insert-tag = Añadir etiqueta

@@ -1,0 +1,26 @@
+/* opensidian — sync window (ui/sync.html). SPDX-License-Identifier: GPL-3.0-or-later */
+:root { color-scheme: light dark; --bg: #1e1e1e; --fg: #dcddde; --mut: #999; --acc: #7f6df2; --line: #363636; --ins: #1f4d2e; --del: #5c1f24; }
+@media (prefers-color-scheme: light) { :root { --bg: #fff; --fg: #222; --mut: #666; --line: #ddd; --ins: #d7f5dd; --del: #fbd9dc; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+main { padding: 12px 16px; }
+h2 { margin: 4px 0 8px; font-size: 18px; } h3 { margin: 18px 0 6px; font-size: 15px; }
+label { display: block; margin: 8px 0; }
+label.row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+input[type=text], input[type=url], textarea, select { display: block; width: 100%; max-width: 520px; margin-top: 3px; padding: 5px 7px; background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+label.row input[type=text] { display: inline-block; width: 12em; margin: 0; }
+fieldset { border: 1px solid var(--line); border-radius: 4px; max-width: 520px; }
+button { font: inherit; padding: 5px 12px; border-radius: 4px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+button.cta { background: var(--acc); border-color: var(--acc); color: #fff; }
+button.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+.hint { color: var(--mut); font-size: 13px; }
+.warn { color: #e0a43a; font-weight: 600; }
+.err { color: #e5534b; white-space: pre-wrap; }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.actions label { margin: 0; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 0; }
+dt { color: var(--mut); } dd { margin: 0; overflow-wrap: anywhere; }
+#words-box { margin-top: 14px; padding: 10px 12px; border: 1px solid #e0a43a; border-radius: 6px; user-select: none; -webkit-user-select: none; }
+ol.words { columns: 3; font: 16px/1.8 ui-monospace, monospace; margin: 6px 0; padding-left: 2.2em; }
+@media (max-width: 600px) { ol.words { columns: 2; } }

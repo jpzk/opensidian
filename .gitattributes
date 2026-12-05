@@ -46,3 +46,6 @@ scripts/supply-chain/tests/fixtures/** -text
 # built-in themes are byte-exact upstream files (sha256-pinned in builtins.rs): never normalise
 # line endings (kept last so it wins over the *.css / *.json rules above)
 src-tauri/themes/** -text
+# sync: sha256-pinned test vectors and the word list are byte-exact upstream files (CodeRabbit #238)
+crates/sync-crypto/vectors/** -text
+crates/sync-crypto/wordlists/** -text
