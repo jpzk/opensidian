@@ -5884,6 +5884,71 @@ fn sec_clip_gate(w: &tauri::WebviewWindow) {
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn sec_clip_gate(_w: &tauri::WebviewWindow) {}
 
+/// R33 (T2 099 wmframe, #448): tauri-runtime-wry 2.13 hooks every Linux page webview with an
+/// "undecorated resizing" inset (undecorated_resizing.rs, gtk mod): a 5 px border where its
+/// motion-notify handler sets a resize cursor and its button-press handler calls
+/// gdk begin_resize_drag and returns Propagation::Stop. 2.11.4 returned Proceed, so the page still
+/// got the press; since 2.13 a press on the window edge never reaches WebKit, the R33 grips in
+/// ui/main.js (wfBegin -> win_rect + win_gesture) never start, and on a WM-less display GDK's
+/// emulated move-resize sizes the window instead (wmframe: "resize e ... win_gesture count stuck").
+/// The frame is this app's job (R33, both paths: our geometry, or the WM handover in wfBegin), so
+/// that inset is switched off: on each of the two signals the NEWEST handler present right after
+/// build is blocked. Handler ids grow with every connect, and attach_resize_handler is the last
+/// connect inside tauri's build (after wry's synthetic back/forward press handler, which stays).
+/// Runs as the first with_webview after build, i.e. before sec_clip_gate adds its press handler.
+#[cfg(target_os = "linux")]
+fn wframe_own_inset(w: &tauri::WebviewWindow) {
+    let r = w.with_webview(move |pw| {
+        use gtk::glib::gobject_ffi as gf;
+        use gtk::glib::object::ObjectType;
+        use gtk::glib::translate::IntoGlib;
+        use gtk::glib::StaticType;
+        use gtk::prelude::*;
+        let wv: gtk::Widget = pw.inner().upcast();
+        let inst = wv.as_ptr() as gtk::glib::ffi::gpointer;
+        let ty = gtk::Widget::static_type().into_glib();
+        for sig in [&b"button-press-event\0"[..], &b"motion-notify-event\0"[..]] {
+            let name = String::from_utf8_lossy(&sig[..sig.len() - 1]).into_owned();
+            // SAFETY: GTK main thread (with_webview); `inst` is the live page webview, `sig` is
+            // NUL-terminated; only handlers found on this instance are blocked/unblocked.
+            let ids = unsafe {
+                let id = gf::g_signal_lookup(sig.as_ptr() as *const std::os::raw::c_char, ty);
+                let mut ids: Vec<std::os::raw::c_ulong> = Vec::new();
+                while id != 0 && ids.len() < 16 {
+                    let h = gf::g_signal_handler_find(
+                        inst,
+                        gf::G_SIGNAL_MATCH_ID | gf::G_SIGNAL_MATCH_UNBLOCKED,
+                        id,
+                        0,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    );
+                    if h == 0 {
+                        break;
+                    }
+                    gf::g_signal_handler_block(inst, h);
+                    ids.push(h);
+                }
+                // keep only the newest blocked (tauri's inset); everything older runs as before
+                let newest = ids.iter().copied().max();
+                for &h in &ids {
+                    if Some(h) != newest {
+                        gf::g_signal_handler_unblock(inst, h);
+                    }
+                }
+                ids
+            };
+            eprintln!("[wframe] {name}: {} handler(s) at build, newest {:?} blocked (tauri resize inset)", ids.len(), ids.iter().max());
+        }
+    });
+    if let Err(e) = r {
+        eprintln!("[wframe] could not switch off the tauri resize inset: {e}");
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn wframe_own_inset(_w: &tauri::WebviewWindow) {}
+
 /// the response hook of the page window: an HTML page (the only responses
 /// Tauri gives a CSP header) gets the header of the vault's trust state
 fn page_csp(h: &tauri::AppHandle, res: &mut tauri::http::Response<std::borrow::Cow<'static, [u8]>>) {
@@ -6113,6 +6178,9 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
         }
     })
     .build()?;
+    // R33 (T2 099 wmframe): the frame's resize grips are ours, not tauri's 5 px inset. FIRST
+    // with_webview after build: it must run before sec_clip_gate connects its own press handler.
+    wframe_own_inset(&w);
     // #116: the microphone gate (audio-only, armed by the core recorder; audiorec.rs)
     audiorec::install(&w);
     // 09-F1: audiorec has no WebView2 hook; this gate answers every permission request
@@ -12123,6 +12191,24 @@ mod tests {
         let c = set.find(concat!("security::canvas_", "change(")).expect("security_set does not apply canvas live");
         assert!(set.find("cfg_update(").expect("write") < c && set[c..].contains("sec_canvas(&w, add)"));
         assert!(body("fn page_csp(").contains(concat!("security::csp_", "canvas(")), "no worker-src layer");
+    }
+
+    /// R33 (T2 099 wmframe): tauri's Linux resize inset is switched off on the page window, as the
+    /// first webview hook after build (before sec_clip_gate's press handler, which must stay live)
+    #[test]
+    fn wframe_inset_off_before_other_press_handlers() {
+        let src = include_str!("main.rs");
+        let b = src.find("audiorec::install(&w);").expect("page window");
+        let head = &src[..b];
+        let built = head.rfind(".build()?;").expect("build");
+        assert!(head[built..].contains("wframe_own_inset(&w);"), "inset not switched off right after build");
+        let tail = &src[b..];
+        assert!(tail[..tail.find("Ok(())").expect("end")].contains("sec_clip_gate(&w);"), "clip gate moved");
+        let f = src.find("fn wframe_own_inset(w: &tauri::WebviewWindow) {").expect("fn");
+        let body = &src[f..f + src[f..].find("\n}\n").expect("end")];
+        for s in ["button-press-event", "motion-notify-event", "g_signal_handler_block", "g_signal_handler_unblock", "max()"] {
+            assert!(body.contains(s), "{s}");
+        }
     }
 
     /// #144 toggle 5: the webview's enable-webgl is set at window creation from the effective
