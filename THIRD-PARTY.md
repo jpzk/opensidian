@@ -904,7 +904,7 @@ the engine of the note editor (source mode and Live Preview).
 versions, publish dates and sha512 integrity in `ui/vendor/vendor.lock.json` + `ui/vendor/codemirror/build/package-lock.json`)
 **Licence:** MIT (every package). MIT is GPL-compatible; the bundle keeps its MIT header.
 
-### @codemirror/state 6.7.2, @codemirror/view 6.43.10, @codemirror/language 6.12.4, @codemirror/commands 6.11.0, @codemirror/search 6.7.2, @codemirror/autocomplete 6.20.3, @codemirror/lint 6.9.7, @codemirror/lang-markdown 6.5.2, @codemirror/lang-html 6.4.12, @codemirror/lang-css 6.3.1, @codemirror/lang-javascript 6.2.5
+### @codemirror/state 6.7.6, @codemirror/view 6.44.2, @codemirror/language 6.13.1, @codemirror/streamparser 6.0.0, @codemirror/commands 6.11.2, @codemirror/search 6.7.3, @codemirror/autocomplete 6.20.4, @codemirror/lint 6.9.8, @codemirror/lang-markdown 6.5.2, @codemirror/lang-html 6.4.12, @codemirror/lang-css 6.3.1, @codemirror/lang-javascript 6.2.5
 
 ```
 MIT License
@@ -930,7 +930,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### @lezer/common 1.5.2, @lezer/lr 1.4.10, @lezer/highlight 1.2.3, @lezer/css 1.3.6, @lezer/html 1.3.13, @lezer/javascript 1.5.4
+### @lezer/common 1.5.7, @lezer/lr 1.4.13, @lezer/highlight 1.2.5, @lezer/css 1.3.9, @lezer/html 1.3.13, @lezer/javascript 1.5.7
 
 ```
 MIT License
@@ -956,7 +956,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### @lezer/markdown 1.7.2
+### @lezer/markdown 1.8.2
 
 ```
 MIT License
@@ -982,7 +982,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### style-mod 4.1.3
+### style-mod 4.1.5
 
 ```
 MIT License
@@ -1159,10 +1159,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Mermaid 12.3.0
+### Mermaid 12.4.0
 
 **Used in:** `ui/vendor/mermaid/mermaid.min.js` (`loadMermaid`; mermaid code blocks in reading view and Live Preview)
-**Upstream:** https://mermaid.js.org (npm `mermaid@12.3.0`)
+**Upstream:** https://mermaid.js.org (npm `mermaid@12.4.0`)
 **Licence:** MIT. GPL-compatible. Full text: `ui/vendor/mermaid/LICENSE`.
 
 The single bundled file also contains the third-party packages below (resolved
@@ -1258,10 +1258,10 @@ the bundle as `ui/vendor/mermaid/LICENSES-bundled.txt`.
 Apache-2.0 is compatible with GPL-3.0 (not with GPL-2.0, see the summary at the top).
 The vendored files include no NOTICE file.
 
-### PDF.js (pdfjs-dist 6.4.299)
+### PDF.js (pdfjs-dist 6.5.438)
 
 **Used in:** `ui/vendor/pdfjs/` (`pdf.min.mjs`, `pdf.worker.min.mjs`; `loadPdfJs`)
-**Upstream:** https://mozilla.github.io/pdf.js (npm `pdfjs-dist@6.4.299`)
+**Upstream:** https://mozilla.github.io/pdf.js (npm `pdfjs-dist@6.5.438`)
 **Licence:** Apache-2.0, full text shipped beside the files as `ui/vendor/pdfjs/LICENSE`.
 Apache-2.0 is compatible with GPL-3.0. The vendored files include no NOTICE file.
 
@@ -1311,17 +1311,3 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
-
-## glib 0.18.5 (vendored Rust crate, gtk-rs)
-
-**Used in:** `src-tauri/vendor/glib-0.18.5/`, swapped in for the crates.io crate via
-`[patch.crates-io]` in `src-tauri/Cargo.toml` (it is the GLib binding under tauri's GTK stack).
-**Upstream:** https://github.com/gtk-rs/gtk-rs-core (crates.io `glib@0.18.5`,
-sha256 `233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5`)
-**Modification:** exactly one upstream commit, gtk-rs-core `b5a4071e439bef2b5eea76c3aa25e5ae84839e34`
-(https://github.com/gtk-rs/gtk-rs-core/pull/1343, "glib: fix UB in VariantStrIter::impl_get"),
-the fix for GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429, which upstream ships only in glib >= 0.20.
-Everything else is the published crate byte for byte.
-**Licence:** MIT, full text shipped beside the files as `src-tauri/vendor/glib-0.18.5/LICENSE`
-(with the project's `COPYRIGHT`). MIT is compatible with GPL-3.0. The vendored files carry no
-SPDX tag of ours: tagging them would modify them.

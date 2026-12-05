@@ -806,7 +806,7 @@ const BODY_H: i32 = 320;
 
 #[cfg(target_os = "linux")]
 fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mpsc::Sender<Answer>) {
-    use gtk::glib::Cast;
+    use gtk::glib::prelude::Cast;
     let parent = win.gtk_window().ok().map(|w| w.upcast::<gtk::Window>());
     present(parent, kind, q, move |a| {
         let _ = tx.send(a);

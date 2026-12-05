@@ -6,11 +6,9 @@
 #
 # Source of truth: Cargo.lock (+ the crates.io checksum it records for every registry crate).
 #   registry crate -> pkg:cargo/<name>@<ver>, hashes[SHA-256] = Cargo.lock checksum
-#   glib 0.18.5    -> path-patched ([patch.crates-io] vendor/glib-0.18.5), so Cargo.lock has NO
-#                     source/checksum for it. Emitted EXPLICITLY as pkg:cargo/glib@0.18.5 with the
-#                     .crate sha256 pinned in glib-vendor-check.sh (CRATE_SHA, which that script
-#                     proves against the crates.io index) and a CycloneDX pedigree naming the one
-#                     upstream backport (b5a4071e, RUSTSEC-2024-0429 / GHSA-wrw7-89jp-8q8g).
+#   (until the tauri 2.13 family, glib 0.18.5 was path-patched from vendor/glib-0.18.5 with the
+#   RUSTSEC-2024-0429 backport and emitted here with a pedigree; glib 0.22.x carries the fix
+#   upstream, so the patch, the vendor tree and that special case are gone.)
 #   opensidian     -> metadata.component (the workspace root), dependsOn its direct deps.
 # Any OTHER crate without a crates.io source (git/path/other registry) fails closed: it would
 # otherwise enter the SBOM without a verifiable hash.
@@ -60,8 +58,6 @@ done
 [ -z "$res" ] || jq -e '.resolve.root | type == "string"' "$res" >/dev/null 2>&1 \
   || die "$res has no resolve graph (cargo metadata --no-deps?)"
 
-glib_sha=$(sed -n 's/^CRATE_SHA=\([0-9a-f]\{64\}\)$/\1/p' "$here/glib-vendor-check.sh")
-[ -n "$glib_sha" ] || die "CRATE_SHA not found in glib-vendor-check.sh"
 
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 # one TSV row per [[package]]: name version source checksum deps(|-separated)
@@ -81,14 +77,13 @@ awk '
 [ -s "$t/pkgs.tsv" ] || die "no [[package]] in $lock"
 
 ts=$(date -u -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y-%m-%dT%H:%M:%SZ)
-jq -R -s --arg ts "$ts" --arg glib_sha "$glib_sha" '
+jq -R -s --arg ts "$ts" '
   def reg: "registry+https://github.com/rust-lang/crates.io-index";
   [split("\n")[] | select(length > 0) | split("\t")
    | {name: .[0], version: .[1], source: .[2], checksum: .[3],
       deps: (.[4] | if . == "" then [] else split("|") end)}] as $p
   | ($p | map(select(.source == "" and .name == "opensidian"))) as $roots
-  | ($p | map(select(.source != reg and ((.name == "opensidian" and .source == "") | not)
-                     and ((.name == "glib" and .version == "0.18.5" and .source == "") | not)))) as $bad
+  | ($p | map(select(.source != reg and ((.name == "opensidian" and .source == "") | not)))) as $bad
   | if ($roots | length) != 1 then error("want exactly one source-less opensidian root, got \($roots | length)")
     elif ($bad | length) > 0 then error("crate(s) without a crates.io source: \($bad | map("\(.name)@\(.version) [\(.source)]") | join(", "))")
     elif ($p | map(select(.source == reg and (.checksum | test("^[0-9a-f]{64}$") | not))) | length) > 0
@@ -108,29 +103,14 @@ jq -R -s --arg ts "$ts" --arg glib_sha "$glib_sha" '
         component: { type: "application", "bom-ref": ref($root), name: "opensidian", version: $root.version,
                      properties: [{name: "opensidian:source", value: "src-tauri/Cargo.lock"}] } },
       components: [ $crates[] |
-        if .source == "" then   # glib 0.18.5, path-patched
-          { type: "library", "bom-ref": ref(.), name, version, purl: ref(.),
-            hashes: [{alg: "SHA-256", content: $glib_sha}],
-            externalReferences: [{type: "distribution", url: "https://crates.io/api/v1/crates/glib/0.18.5/download"}],
-            pedigree: {
-              ancestors: [{type: "library", "bom-ref": "ancestor:pkg:cargo/glib@0.18.5", name: "glib", version: "0.18.5",
-                           purl: "pkg:cargo/glib@0.18.5", hashes: [{alg: "SHA-256", content: $glib_sha}]}],
-              patches: [{type: "backport",
-                         diff: {url: "https://github.com/gtk-rs/gtk-rs-core/commit/b5a4071e"},
-                         resolves: [{type: "security", id: "RUSTSEC-2024-0429"},
-                                    {type: "security", id: "GHSA-wrw7-89jp-8q8g"}]}],
-              notes: "src-tauri/vendor/glib-0.18.5 = crates.io .crate + upstream b5a4071e only; proven by scripts/supply-chain/glib-vendor-check.sh" },
-            properties: [{name: "opensidian:vendored", value: "src-tauri/vendor/glib-0.18.5"}] }
-        else
           { type: "library", "bom-ref": ref(.), name, version, purl: ref(.),
             hashes: [{alg: "SHA-256", content: .checksum}],
             externalReferences: [{type: "distribution", url: "https://crates.io/api/v1/crates/\(.name)/\(.version)/download"}] }
-        end ] | sort_by(."bom-ref"),
+        ] | sort_by(."bom-ref"),
       dependencies: [ $p[] | {ref: ref(.), dependsOn: ([.deps[] as $d | resolve($d)] | unique)} ] | sort_by(.ref) }
 ' "$t/pkgs.tsv" >"$t/out" 2>"$t/err" || die "$(sed 's/^jq: error[^:]*: //' "$t/err")"
 jq -e '.specVersion == "1.6" and (.components | length) > 0
-       and ([.components[]."bom-ref"] | length == (unique | length))
-       and ([.components[] | select(.purl == "pkg:cargo/glib@0.18.5")] | length == 1)' "$t/out" >/dev/null \
+       and ([.components[]."bom-ref"] | length == (unique | length))' "$t/out" >/dev/null \
   || die "generated SBOM failed self-check"
 
 # ---- G2 licenses (cargo metadata --all-features) ----

@@ -3,7 +3,7 @@
 # rust-sbom.sh fixture tests (G2 licenses, G9 fail-closed sources, G11 scope), offline.
 # Fixture: fixtures/rust-sbom/{Cargo.lock, metadata.json (= cargo metadata --all-features),
 # resolve.json (= cargo metadata --filter-platform x86_64-unknown-linux-gnu, default features)}:
-#   required: glib (path-patched), libc, serde, serde_derive (build edge)
+#   required: glib, libc, serde, serde_derive (build edge)
 #   excluded: sha2 (dev-only), winapi (not in the target resolve), libloading (feature not enabled)
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd); fx=$(cd "$(dirname "$0")" && pwd)/fixtures/rust-sbom
@@ -32,8 +32,8 @@ check "G2: legacy 'MIT/Apache-2.0' normalised to 'MIT OR Apache-2.0' (serde)" "$
 check "G2: license_file crate -> license.name + note naming the file (winapi)" "$t/full.json" \
   '[.components[] | select(.name == "winapi")][0] | .licenses[0].license.name == "LicenseRef-cargo-license-file"
      and any(.properties[]; .name == "opensidian:license-note" and (.value | test("LICENSE-MIT")))'
-check "G2: path-patched glib gets its license, pedigree kept" "$t/full.json" \
-  '[.components[] | select(.name == "glib")][0] | .licenses[0].expression == "MIT" and (.pedigree.patches | length) == 1'
+check "G2: glib (registry crate since the tauri 2.13 family) gets its license, no pedigree" "$t/full.json" \
+  '[.components[] | select(.name == "glib")][0] | .licenses[0].expression == "MIT" and .pedigree == null'
 check "G2: root metadata.component license GPL-3.0-or-later" "$t/full.json" \
   '.metadata.component.licenses == [{expression: "GPL-3.0-or-later"}]'
 check "G11: required = glib libc serde serde_derive" "$t/full.json" \
@@ -54,7 +54,7 @@ grep -q '^source = "git+' "$t/git.lock" || bad "fixture: git source not planted"
 expect_fail "G9: git source fails closed" "without a crates.io source" "$R" "$t/git.lock"
 awk '/^name = "sha2"/{print; getline; print; getline; next} {print}' "$fx/Cargo.lock" | grep -v '^checksum = "5555' >"$t/path.lock"
 grep -A2 '^name = "sha2"' "$t/path.lock" | grep -q '^source' && bad "fixture: sha2 source not removed"
-expect_fail "G9: path (source-less) crate other than glib fails closed" "without a crates.io source" "$R" "$t/path.lock"
+expect_fail "G9: path (source-less) crate fails closed" "without a crates.io source" "$R" "$t/path.lock"
 sed '/^checksum = "1111/d' "$fx/Cargo.lock" >"$t/nosum.lock"
 expect_fail "G9: registry crate without checksum fails closed" "without a sha256 checksum" "$R" "$t/nosum.lock"
 jq '.packages |= map(select(.name != "serde"))' "$fx/metadata.json" >"$t/miss.json"

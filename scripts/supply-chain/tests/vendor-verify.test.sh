@@ -32,13 +32,16 @@ fresh; printf '# prose\n' >"$scratch/vendor/pdfjs/VENDOR.md"; expect 1 "VENDOR.m
 fresh; jq '(.libraries[]|select(.name=="prismjs")|.published)="2025-03-11T00:00:00.000Z"' "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
   && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "lock publish date != registry time (prismjs)"
 fresh; jq '(.libraries[]|select(.name=="pdfjs-dist")|.added)="2026-09-15"' "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
-  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "six-week rule (pdfjs-dist added 17 days after publish)"
-# age_exemption: the only way past the six-week rule (mermaid 12.3.0, security fix). Every malformed form fails.
+  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "six-week rule (pdfjs-dist added 2026-09-15, not >= 7/42 days after its publish date)"
+# age_exemption: the only ways past the six-week rule are a security fix or an operator waiver (mermaid 12.4.0
+# carries an operator waiver, added 7 days after publish). Every malformed form fails.
 mmsel='(.libraries[]|select(.name=="mermaid"))'
+fresh; jq "$mmsel.age_exemption={reason:\"security-fix\",advisories:[\"GHSA-238p-pmpm-9mq7\"],approved:\"test\"}" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
+  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 0 "age_exemption: well-formed security-fix form still accepted (mermaid 12.4.0)"
 fresh; jq "del($mmsel.age_exemption)" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
-  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "six-week rule: mermaid 12.3.0 without its age_exemption"
+  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "six-week rule: mermaid 12.4.0 without its age_exemption"
 fresh; jq "$mmsel.age_exemption.reason=\"convenience\"" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
-  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "age_exemption: reason is not security-fix"
+  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "age_exemption: reason is neither security-fix nor operator-waiver"
 fresh; jq "$mmsel.age_exemption.advisories=[]" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
   && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "age_exemption: no advisory named"
 fresh; jq "$mmsel.age_exemption.advisories+=[\"see issue\"] | $mmsel.age_exemption.max_days=0" "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
@@ -77,5 +80,16 @@ fresh; lockmut "$cmsel|=(del(.source)|.tarball_path=\"package/LICENSE\")"; expec
 fresh; printf 'x\n' >>"$scratch/vendor/codemirror/LICENSE"; expect 1 "vendored codemirror/LICENSE differs from the fetched source bytes"
 fresh; lockmut '(.bundles[]|select(.name=="codemirror")|.files)|=[]'; expect 1 "codemirror/LICENSE dropped from the lock (no longer covered)"
 fresh; rm "$scratch/vendor/codemirror/LICENSE"; expect 1 "codemirror/LICENSE missing from the tree"
+# operator-waiver (operator decision 2026-12-04): the six-week rule may be waived, never below 7 days,
+# exact shape only (reason + approved, nothing else).
+pdsel='(.libraries[]|select(.name=="pdfjs-dist"))'
+wv='{"reason":"operator-waiver","approved":"operator (jpzk) 2026-12-04"}'
+addn() { echo "$pdsel.added=($pdsel.published[0:10]|strptime(\"%Y-%m-%d\")|mktime+$1*86400|strftime(\"%Y-%m-%d\"))"; }
+fresh; lockmut "$(addn 10) | $pdsel.age_exemption=$wv"; expect 0 "operator-waiver: pdfjs-dist added 10 days after publish"
+fresh; lockmut "$(addn 3) | $pdsel.age_exemption=$wv"; expect 1 "operator-waiver: pdfjs-dist added only 3 days after publish (< 7)"
+fresh; lockmut "$(addn 10) | del($pdsel.age_exemption)"; expect 1 "six-week rule: pdfjs-dist added 10 days after publish, no waiver"
+fresh; lockmut "$(addn 10) | $pdsel.age_exemption=($wv|.advisories=[])"; expect 1 "operator-waiver: unknown extra key"
+fresh; lockmut "$(addn 10) | $pdsel.age_exemption=($wv|.approved=\"\")"; expect 1 "operator-waiver: empty approved"
+fresh; lockmut "$(addn 10) | $pdsel.age_exemption=($wv|.reason=\"operator\")"; expect 1 "operator-waiver: wrong reason string"
 [ $rc = 0 ] && echo "vendor-verify.test: ALL PASS" || echo "vendor-verify.test: FAILURES"
 exit $rc
