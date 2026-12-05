@@ -1593,7 +1593,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 :where(.lp a.tag) > .cm-hashtag-end { border-radius: 0 var(--tag-radius, 2em) var(--tag-radius, 2em) 0; border-left-width: 0; padding-right: var(--tag-padding-x, 7px) }
 :where(.lp a.tag:hover) > .cm-hashtag { background: var(--tag-background-hover, var(--tag-bg-hover)); border-color: var(--tag-border-color-hover, var(--tag-border-color, currentColor)) }
 .lp .task, .lp .hr, .lp .tbl { font-family: var(--font-monospace) }
-.lp .fence { display: block; font-family: var(--font-monospace); font-size: 13px; background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
+.lp .fence { display: block; font-family: var(--font-monospace); font-size: var(--os-fence-fs, 13px); background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
              padding: 0 8px; white-space: pre; overflow-x: auto }
 .lp .lprow.HyperMD-codeblock { background-color: var(--code-background) }   /* #331: every fence row (body + delimiters, Ed.lpFenceRows), not only the ``` rows */
 /* #372: Live Preview sets a fence row (body + delimiters) in the code face, as stock 1.13.7 does.
@@ -1610,8 +1610,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    the body in the 16px text face (24px rows) and the fences at 13px. Stock's source padding is not recorded,
    so the LP inset above stays LP-only. */
 .lp.src .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
-  line-height: 1.5; letter-spacing: var(--os-code-ls, 0px) }
-.lp.src .lprow.HyperMD-codeblock .fence { font-size: inherit }
+  line-height: 1.5; letter-spacing: var(--os-code-ls, 0px); --os-fence-fs: 1em }   /* fences take the row size: 1em = parent size = inherit; via a var so .fence keeps ONE rule (#331) */
 .lp .bq { color: var(--blockquote-color, inherit) }   /* geometry (border + padding) is R15.13 below */
 /* R14 settings modal (Ctrl+,) — setcenter R1/R2: centred on both axes by flex,
    sized by the viewport-relative rule below; recentres on resize with no JS.

@@ -68,6 +68,14 @@ if p=$("$S" -m "$t/meta.json" -r "$t/rust-lic.json" -j "$t/vendor.json" -b "$t/b
   ok "dynamic vcruntime: os:microsoft-vcruntime140 (not bundled)"
 else bad "dynamic vcruntime: $(cat "$t/err")"; fi
 
+# major-only Inno Setup banner ("Inno Setup 6 Command-Line Compiler" -> INNO_SETUP_VERSION=6)
+sed 's/^INNO_SETUP_VERSION=.*/INNO_SETUP_VERSION=6/' "$BI" > "$t/bi-inno6.env"
+if p=$("$S" -m "$t/meta.json" -r "$t/rust-lic.json" -j "$t/vendor.json" -b "$t/bi-inno6.env" -v 0.9.6 -o "$t/inno6" 2>"$t/err") \
+   && jq -e '[.components[] | select(."bom-ref" == "pkg:generic/inno-setup@6" and .version == "6" and .hashes[0].content == "1111111111111111111111111111111111111111111111111111111111111111")] | length == 1' "$p" >/dev/null \
+   && "$here/sbom-validate.sh" "$p" >/dev/null 2>&1; then
+  ok "major-only INNO_SETUP_VERSION=6 accepted (pkg:generic/inno-setup@6, ISCC sha256 kept)"
+else bad "major-only INNO_SETUP_VERSION=6: $(cat "$t/err")"; fi
+
 # negatives
 neg() { # neg <label> <meta> <rust> <build-info>
   if "$S" -m "$2" -r "$3" -j "$t/vendor.json" -b "$4" -v 0.9.6 -o "$t/neg" >/dev/null 2>"$t/err"; then bad "$1 accepted"
@@ -85,6 +93,10 @@ jq '.metadata.properties = [{name: "opensidian:rust:target", value: "x86_64-unkn
 neg "rust part resolved for linux" "$t/meta.json" "$t/r-linux.json" "$BI"
 sed 's/^TRIPLE=.*/TRIPLE=aarch64-pc-windows-msvc/' "$BI" > "$t/b1.env"; neg "build-info for another triple" "$t/meta.json" "$t/rust-lic.json" "$t/b1.env"
 sed 's/^INNO_SETUP_VERSION=.*/INNO_SETUP_VERSION=5.6.1/' "$BI" > "$t/b2.env"; neg "Inno Setup 5" "$t/meta.json" "$t/rust-lic.json" "$t/b2.env"
+for v in '6.' '60' '6.7.1.0.2' '6 beta' ''; do
+  sed "s/^INNO_SETUP_VERSION=.*/INNO_SETUP_VERSION=$v/" "$BI" > "$t/b2m.env"
+  neg "malformed INNO_SETUP_VERSION '$v'" "$t/meta.json" "$t/rust-lic.json" "$t/b2m.env"
+done
 sed 's/^ISCC_SHA256=.*/ISCC_SHA256=$(id)/' "$BI" > "$t/b3.env"; neg "malformed ISCC sha256" "$t/meta.json" "$t/rust-lic.json" "$t/b3.env"
 sed 's/^VCRUNTIME=.*/VCRUNTIME=dynamic/' "$BI" > "$t/b4.env"; neg "VCRUNTIME=dynamic without the DLL import" "$t/meta.json" "$t/rust-lic.json" "$t/b4.env"
 sed 's/^DLLS=/DLLS=WebView2Loader.dll,/' "$BI" > "$t/b5.env"; neg "WEBVIEW2_LOADER=static with a WebView2Loader.dll import" "$t/meta.json" "$t/rust-lic.json" "$t/b5.env"
