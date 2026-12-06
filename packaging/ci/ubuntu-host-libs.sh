@@ -46,7 +46,15 @@ install)
   sudo rm -rf "$AD"; sudo mkdir -p "$AD/sources.list.d" "$AD/lists/partial"; sudo chmod -R a+rX "$AD"
   printf 'Types: deb\nURIs: https://snapshot.ubuntu.com/ubuntu/%s/\nSuites: resolute resolute-updates\nComponents: main universe\nArchitectures: %s\nSigned-By: %s\nCheck-Valid-Until: no\n' \
     "$HOST_SNAP" "$DA" "$KR" | sudo tee "$AD/sources.list.d/snapshot.sources"
-  APTO=(-o "Dir::Etc::SourceList=/dev/null" -o "Dir::Etc::SourceParts=$AD/sources.list.d" -o "Dir::State::Lists=$AD/lists")
+  # Upgrade-By-Source-Package=false: the x86_64 image ships the amd64v3 builds of libglvnd/mesa
+  # (Architecture-Variant: amd64v3, same version strings), this source lists only the baseline amd64
+  # builds, and apt 3.2 ranks "same version, other variant" as a different version. By default apt's
+  # solver then moves every installed binary of the source of a pin (libglvnd0, libgl1, libglx0,
+  # libglx-mesa0, libgl1-mesa-dri) onto the baseline build = "DOWNGRADED". With it off apt installs
+  # exactly the pinned debs; the image's packages stay untouched (their deps are met by version).
+  # No effect where there is no variant (aarch64). The exact-transaction check below still applies.
+  APTO=(-o "Dir::Etc::SourceList=/dev/null" -o "Dir::Etc::SourceParts=$AD/sources.list.d" -o "Dir::State::Lists=$AD/lists"
+        -o "APT::Get::Upgrade-By-Source-Package=false")
   L=$(mktemp)
   sudo apt-get "${APTO[@]}" -q update > "$L" 2>&1 || { cat "$L"; die "apt update against snapshot $HOST_SNAP"; }
   cat "$L"
@@ -60,7 +68,7 @@ install)
   ! echo "$sim" | grep -qE '^Remv ' || die "the pins would REMOVE packages (above)"
   got=$(echo "$sim" | awk '$1=="Inst"{ if ($3 ~ /^\[/) {print "UPGRADE/DOWNGRADE "$2" "$3; next} v=$3; sub(/^\(/,"",v); print $2" "v}' | sort)
   exp=$(printf '%s\n' "${WANT[@]}" | sort)
-  [ "$got" = "$exp" ] || { echo "expected:"; echo "$exp"; echo "apt would do:"; echo "$got"
+  [ "$got" = "$exp" ] || { echo "$sim"; echo "expected:";echo "$exp"; echo "apt would do:"; echo "$got"
     die "the transaction is not exactly the missing pins: pin the extra package(s) in release.yml HOST_LIBS"; }
   sudo apt-get "${APTO[@]}" install -y --no-install-recommends ./dist/host-debs/*.deb
   for w in "${WANT[@]}"; do n=${w% *} v=${w#* }
