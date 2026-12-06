@@ -5587,7 +5587,8 @@ function mswpWatch(g) {   // after setMode's synchronous work: force the layout,
     // 098 note embeds fill after the reading DOM is in (EdSync.embedPaint: read_note + render_view per
     // embed), so the fingerprint waits for them: published with [msi:] together, so a reader that saw
     // the new [msi:] reads the [pvh:] of the complete output. The measured numbers above are unchanged.
-    if (t && t.mode === "reading" && typeof EdSync !== "undefined" && EdSync._ePend) EdSync.embedIdle().then(pub);
+    // Cap 20 s: at load avg 26 the 3 s default ran out on MS-30k (f3 on 0f010fd) and hashed a partial share.
+    if (t && t.mode === "reading" && typeof EdSync !== "undefined" && EdSync._ePend) EdSync.embedIdle(20000).then(pub);
     else pub();
   };
   const frame = ts => {
