@@ -49,7 +49,8 @@ binary and both AppImages are built inside a pinned Fedora 44 container.
 - `ubuntu-host-libs.sh` (ubuntu-26.04 rows only): the stock runner is headless, and the
   portable leaves the GL/X/font class (+ zlib, gpg-error, gssapi-krb5, libmount, sqlite3)
   to the host by policy. Before the PORTABLE launch it installs every `name=version` pin of
-  release.yml `HOST_LIBS` that the runner image lacks (fetched by exact version, apt's
+  release.yml `HOST_LIBS` that the runner image lacks (fetched by exact version from
+  snapshot.ubuntu.com at release.yml `HOST_SNAP` only, signed by the archive keyring; apt's
   simulation must be exactly those debs: no extra package, no upgrade/downgrade), then
   `check` runs ldd on every bundled ELF (fails on any "not found", before the launch).
   `restore` purges them again and asserts the stock dpkg state before the deb install.

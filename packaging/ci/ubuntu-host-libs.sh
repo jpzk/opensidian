@@ -9,7 +9,8 @@
 #            installed on the runner image is installed at exactly that version. Packages the image
 #            already has are never touched (no upgrade, no downgrade, never `apt upgrade`). Before
 #            installing, apt's simulation must show exactly the missing pins (no extra package, no
-#            upgrade, no removal), else FAIL. Writes dist/host-libs-installed.txt.
+#            upgrade, no removal), else FAIL. apt reads ONLY snapshot.ubuntu.com at $HOST_SNAP
+#            (release.yml) for this. Writes dist/host-libs-installed.txt.
 #   check    extracts the AppImage and runs ldd on every bundled ELF (LD_LIBRARY_PATH = usr/lib, as
 #            AppRun does): any "not found" = FAIL with the missing sonames, BEFORE the launch.
 #   restore  purges exactly what `install` added and asserts the dpkg state equals the pre-install
@@ -34,19 +35,34 @@ install)
   done <<< "$HOST_LIBS"
   : > "$ADDED"
   [ ${#MISS[@]} -gt 0 ] || { say "nothing to install"; exit 0; }
-  sudo apt-get update -q
+  # apt reads ONLY snapshot.ubuntu.com at $HOST_SNAP for this step (private sources + lists dir; the
+  # runner's own sources/lists are not read or changed). The Ubuntu archive keeps only the newest
+  # -updates version, so an exact pin vanishes from it at the next SRU; the snapshot keeps it forever.
+  # Signed by the Ubuntu archive keyring (no trusted=yes); arm64 is in the primary archive for resolute.
+  [[ ${HOST_SNAP:-} =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "HOST_SNAP '${HOST_SNAP:-}' is not a snapshot timestamp (YYYYMMDDTHHMMSSZ)"
+  KR=/usr/share/keyrings/ubuntu-archive-keyring.gpg; [ -s "$KR" ] || die "no $KR"
+  [ "$(. /etc/os-release; echo "$VERSION_CODENAME")" = resolute ] || die "not ubuntu resolute"
+  AD=/var/lib/opensidian-host-apt
+  sudo rm -rf "$AD"; sudo mkdir -p "$AD/sources.list.d" "$AD/lists/partial"; sudo chmod -R a+rX "$AD"
+  printf 'Types: deb\nURIs: https://snapshot.ubuntu.com/ubuntu/%s/\nSuites: resolute resolute-updates\nComponents: main universe\nArchitectures: %s\nSigned-By: %s\nCheck-Valid-Until: no\n' \
+    "$HOST_SNAP" "$DA" "$KR" | sudo tee "$AD/sources.list.d/snapshot.sources"
+  APTO=(-o "Dir::Etc::SourceList=/dev/null" -o "Dir::Etc::SourceParts=$AD/sources.list.d" -o "Dir::State::Lists=$AD/lists")
+  L=$(mktemp)
+  sudo apt-get "${APTO[@]}" -q update > "$L" 2>&1 || { cat "$L"; die "apt update against snapshot $HOST_SNAP"; }
+  cat "$L"
+  ! grep -E "^(Err:|W:|E:|Error:|Warning:)" "$L" || die "apt update against snapshot $HOST_SNAP was not clean"
   # fetch exactly name=version (apt verifies each .deb against the signed index), then let apt
   # install those files: the simulation must be exactly these debs (nothing pulled from a repo)
   rm -rf dist/host-debs; mkdir -p dist/host-debs
-  (cd dist/host-debs && for p in "${MISS[@]}"; do apt-get download -q "$p" || exit 1; done) || die "cannot fetch the pins"
-  sim=$(apt-get install -s --no-install-recommends ./dist/host-debs/*.deb) || { echo "$sim"; die "apt rejects the pinned transaction"; }
+  (cd dist/host-debs && for p in "${MISS[@]}"; do apt-get "${APTO[@]}" download -q "$p" || exit 1; done) || die "cannot fetch the pins from snapshot $HOST_SNAP"
+  sim=$(apt-get "${APTO[@]}" install -s --no-install-recommends ./dist/host-debs/*.deb) || { echo "$sim"; die "apt rejects the pinned transaction"; }
   echo "$sim" | grep -E '^(Inst|Remv|Conf) ' || true
   ! echo "$sim" | grep -qE '^Remv ' || die "the pins would REMOVE packages (above)"
   got=$(echo "$sim" | awk '$1=="Inst"{ if ($3 ~ /^\[/) {print "UPGRADE/DOWNGRADE "$2" "$3; next} v=$3; sub(/^\(/,"",v); print $2" "v}' | sort)
   exp=$(printf '%s\n' "${WANT[@]}" | sort)
   [ "$got" = "$exp" ] || { echo "expected:"; echo "$exp"; echo "apt would do:"; echo "$got"
     die "the transaction is not exactly the missing pins: pin the extra package(s) in release.yml HOST_LIBS"; }
-  sudo apt-get install -y --no-install-recommends ./dist/host-debs/*.deb
+  sudo apt-get "${APTO[@]}" install -y --no-install-recommends ./dist/host-debs/*.deb
   for w in "${WANT[@]}"; do n=${w% *} v=${w#* }
     [ "$(dpkg-query -W -f='${Version}' "$n:$DA")" = "$v" ] || die "$n not at $v after install"; echo "$n" >> "$ADDED"; done
   say "installed $(wc -l < "$ADDED") pinned package(s): $(tr '\n' ' ' < "$ADDED")" ;;
