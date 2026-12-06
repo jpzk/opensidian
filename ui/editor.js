@@ -2088,8 +2088,10 @@ Ed.caretRepaint = function (u) {
   if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
   let r = sel.getRangeAt(0).cloneRange();
   const t = Ed.flexCaret(r.startContainer, r.startOffset) || Ed.tcarCaret(r.startContainer);
+  const k0 = Ed.tcarKind(r.startContainer);
   if (t) { r = document.createRange(); r.setStart(t.node, t.off); r.collapse(true); }
   sel.removeAllRanges(); sel.addRange(r);
+  if (k0 === "hid" || t) Ed.tcarNote("R" + (t ? "+" : "-") + k0 + ">" + Ed.tcarKind(sel.anchorNode));
   /* the #75 re-place has to win AFTER the update cycle too: a typed space comes through nbspFix (#424),
      whose own dispatch runs inside CM's DOM-change readout, and @codemirror/view 6.44 then leaves the
      DOM caret in the hidden mk once this listener has run (k5/k6 on a35fd3a: [crt:hid] 0.5 s later) */
@@ -2115,15 +2117,37 @@ Ed.tcarCaret = function (node) {
 };
 /* the same re-place outside an update: focused view, empty selection, DOM caret collapsed in a node
    without a box on a row carrying span.tcar -> onto the row in front of the anchor. Else a no-op. */
-Ed.tcarFix = function (view) {
+Ed.tcarFix = function (view, why) {
   if (!view || !view.hasFocus || view.composing || !view.state.selection.main.empty) return;
   const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
   if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
   const t = Ed.tcarCaret(sel.anchorNode);
-  if (!t) return;
+  if (why === "s" && Ed.tcarKind(sel.anchorNode) !== "hid") return;
+  if (!t) { Ed.tcarNote((why || "f") + "-" + Ed.tcarKind(sel.anchorNode)); return; }
+  // a ping-pong with CM6's own selection write must not spin: at most 6 re-places per 500 ms
+  const now = Date.now();
+  if (now - Ed._tcarT > 500) { Ed._tcarT = now; Ed._tcarN = 0; }
+  if (++Ed._tcarN > 6) { Ed.tcarNote((why || "f") + "!"); return; }
   const r = document.createRange(); r.setStart(t.node, t.off); r.collapse(true);
   sel.removeAllRanges(); sel.addRange(r);
+  Ed.tcarNote((why || "f") + "+" + Ed.tcarKind(sel.anchorNode));
 };
+Ed._tcarT = 0; Ed._tcarN = 0;
+/* TEMP trace (blankcaret H-typed debug, removed before the PR): [crtd:] the last 16 re-place events,
+   <who><-|+|!><kind>: who R=caretRepaint f=rAF/150 ms s=selectionchange; - = no anchor, + = re-placed */
+Ed.tcarLog = [];
+Ed.tcarNote = s => { Ed.tcarLog.push((Date.now() % 100000) + ":" + s); if (Ed.tcarLog.length > 16) Ed.tcarLog.shift(); };
+Ed.tcarKind = n => !n ? "none" : n.nodeType === 3 ? (n.parentElement && n.parentElement.getClientRects().length ? "txt" : "hid")
+  : n.classList && n.classList.contains("cm-line") ? "row" : "el";
+Ed.crtdTok = () => Ed.tcarLog.length ? " [crtd:" + Ed.tcarLog.join(".") + "]" : "";
+/* blankcaret H-typed (T2 099, k5..k8 red with the update-listener re-place + its rAF/150 ms re-run): the DOM
+   caret still ends in the hidden "[ ] " mk ~1 s after the last key, so some selection write lands after all of
+   them. selectionchange follows EVERY DOM selection write (CM6's own included): re-place there as well. A no-op
+   unless the focused editor's caret sits in a box-less text node of a row carrying the #75 anchor span.tcar. */
+document.addEventListener("selectionchange", () => {
+  const g = typeof fg === "function" ? fg() : null, cm = g && Ed.cm(g);
+  if (cm) Ed.tcarFix(cm, "s");
+});
 /* fix/097-fixlist (#272 follow-up): a #272 split list row (span.lpre + span.lbody) is a FLEX row, and a
    DOM caret ON the row element itself, between or after its flex items (.cm-line, k), is no caret spot
    for WebKit: re-added as is (caretRepaint above), it canonicalises to the NEXT line's start. Typing a
