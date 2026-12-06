@@ -135,9 +135,11 @@ windows-sys = { version = "=0.61.2", features = ["Win32_Networking_WinHttp", "Wi
 # pick_win.rs: the system folder dialog (IFileOpenDialog) for choosing a vault. It is a COM
 # interface, which windows-sys does not model; `windows` is the same project's binding that does,
 # and the crate tauri itself uses for its window (the HWND tauri hands us is this crate's type).
-# NO NEW CRATE: windows 0.61.3 is ALREADY in Cargo.lock (tauri, tao, wry, webview2-com); `=`
-# pins the locked version and the features add no package.
-windows = { version = "=0.61.3", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+# NO NEW CRATE: windows 0.62.2 is ALREADY in Cargo.lock (tauri, tao, wry, webview2-com since the
+# tauri 2.13 refresh, #448); `=` pins the locked version and the features add no package. It must
+# be the same windows-core their types implement: main.rs devperm calls `Interface::as_raw` on
+# webview2-com's ICoreWebView2, so another major here fails to compile on Windows (E0599).
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 
 # listtoggle A2 — the unit table runs ui/editor.js in JavaScriptCore, the engine
 # the webview runs it in. javascriptcore-rs 2.1.0 is ALREADY in Cargo.lock as
