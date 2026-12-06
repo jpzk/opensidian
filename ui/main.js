@@ -5578,16 +5578,25 @@ function mswpWatch(g) {   // after setMode's synchronous work: force the layout,
     const steps = ["ev", "flush", "apply", "render", "html", "blines", "wire", "lp", "ss", "layout", "paint", "settle"]
       .map(k => R(s[k] || 0)).join("~");
     const top = ssAnchor(g);
-    mswp.seq++;
-    mswp.tok = " [msi:" + mswp.seq + ":" + c.dir + ":" + c.kind + ":" + R(end - c.t0) + ":" + steps + ":" +
-               (top == null ? "-" : Math.round(top * 100) / 100) + ":" + R(maxgap) + "]" +
-               (c.dir[0] === "e" && mswp.ssa && mswp.ssa !== "-" ? " [ssa:" + mswp.ssa + "]" : "");
-    if (t && t.mode === "reading") {   // fingerprint, outside the measured window
-      const h = g.preview.innerHTML; let x = 0x811c9dc5;
-      for (let i = 0; i < h.length; i++) { x ^= h.charCodeAt(i); x = Math.imul(x, 0x01000193); }
-      mswp.pvh = " [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]";
-    } else mswp.pvh = "";
-    updateTitle();
+    const ssa = mswp.ssa;
+    const pub = () => {
+      mswp.seq++;
+      mswp.tok = " [msi:" + mswp.seq + ":" + c.dir + ":" + c.kind + ":" + R(end - c.t0) + ":" + steps + ":" +
+                 (top == null ? "-" : Math.round(top * 100) / 100) + ":" + R(maxgap) + "]" +
+                 (c.dir[0] === "e" && ssa && ssa !== "-" ? " [ssa:" + ssa + "]" : "");
+      if (t && t.mode === "reading") {   // fingerprint, outside the measured window
+        const h = g.preview.innerHTML; let x = 0x811c9dc5;
+        for (let i = 0; i < h.length; i++) { x ^= h.charCodeAt(i); x = Math.imul(x, 0x01000193); }
+        mswp.pvh = " [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]";
+      } else mswp.pvh = "";
+      updateTitle();
+    };
+    // 098 note embeds fill after the reading DOM is in (EdSync.embedPaint: read_note + render_view per
+    // embed), so the fingerprint waits for them: published with [msi:] together, so a reader that saw
+    // the new [msi:] reads the [pvh:] of the complete output. The measured numbers above are unchanged.
+    // Cap 20 s: at load avg 26 the 3 s default ran out on MS-30k (f3 on 0f010fd) and hashed a partial share.
+    if (t && t.mode === "reading" && typeof EdSync !== "undefined" && EdSync._ePend) EdSync.embedIdle(20000).then(pub);
+    else pub();
   };
   const frame = ts => {
     frames++;
@@ -6769,12 +6778,19 @@ async function loadActive(g) {
   if (t && n && v.loaded && t.stale && v.name === n && Ed.cm(g)) {
     try { const d = await inv("read_note", { name: n }); if (d === Ed.text(g)) { t.stale = false; t.base = d; } } catch (e) { /* re-read below */ }
   }
+  let rerender = !!(t && t.rerender);   // a render setting flipped while this reading view sat retained (slbCtl / propsdoc)
+  if (t) delete t.rerender;
   if (!t || !v.loaded || t.stale || v.name !== n) {   // v.name: navigate() renames the tab in place
+    rerender = false;                // the re-read below renders it anyway
+    // T2 099 mswdom: a loaded view taking ANOTHER note (in-place open: link, switcher Enter since #431, graph)
+    // starts at the top like stock; CM6 setState keeps the scroller's px, so the new note opened scrolled
+    const other = !!(v.loaded && v.name && n && v.name !== n);
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
     if (t) { t.base = g.editor.value; t.stale = false; v.loaded = true; }  // R11: disk base
-    if (m === "reading") await preview(g);
+    if (m === "reading") { if (other) g.preview.scrollTop = 0; await preview(g); if (other) g.preview.scrollTop = 0; }
+    else if (other && !isLp(m)) g.editor.scrollTop = 0;
     else if (isLp(m)) {
       await lpRender(g, -1, 0, true);
       // plug-top5: a freshly opened note has its caret at the top, focused when it is the focused pane
@@ -6783,8 +6799,10 @@ async function loadActive(g) {
       // goal mt-fix: focus only if nothing else took the keyboard while the note loaded — a big note's render can end
       // after the user opened the quick switcher (or any prompt); stealing focus then sent the typed query into the note
       if (n && Ed.cm(g)) Ed.home(g, 0, 0, g === fg() && !typingElsewhere(g));   // goal mt-fix: the caret only — no raw row opens on open ([mode:lp])
+      if (other && Ed.cm(g)) Ed.scrollToTop(Ed.cm(g), 0);   // in-place open: the top of the new note (above)
     }
   } else if (isLp(m) && v.snap && Ed.cm(g)) Ed.land(Ed.cm(g), v.snap);   // #125/#137: the retained edit position, as a CM6 effect
+  if (rerender && n && m === "reading") await preview(g);   // same text, new render options: no re-read, undo history kept
   if (n && FR && FR.activated) FR.activated(n);   // goal fh098 FR-TRIG-16: a retained tab brought to the front is an open (no-op right after the re-read above)
   if (!t && emptyLeaf(g)) showEmptyLeaf(g);   // #242: no tab = stock's empty "New tab" leaf, not a blank editor
   renderTabs(g);
@@ -14230,7 +14248,7 @@ async function onVaultChanged(c) {
   for (const n of openMod) {
     let ext;
     try { ext = await inv("read_note", { name: n }); } catch (e) { continue; }
-    const dg = await EdSync.follow(n, ext, null);
+    const dg = await EdSync.follow(n, ext, null, !EdSync.held());   // R17.8: another process wrote it (a Restore runs with File recovery open)
     for (const h of dg) await EdSync.saveMerged(h, n);
   }
   await refreshTree();
@@ -14848,9 +14866,11 @@ function slbCtl() {
       if (isReading(g)) await preview(g);
       // a RETAINED reading view in an inactive tab is swapped back in without a
       // render (R20), so it must re-render on activation (measured: the phase's
-      // second pass landed on LB01's retained OFF render)
+      // second pass landed on LB01's retained OFF render). t.rerender, not t.stale: editsync (098)
+      // clears t.stale for a view whose text already equals the disk, and a setting changes no bytes
+      // (T2 099 linebreak "REQ-2 background tab": the retained OFF render came back unrendered)
       for (const t of g.tabs)
-        if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.stale = true;
+        if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.rerender = true;
     }
     updateTitle();
   };
@@ -14906,7 +14926,7 @@ function propsModeCtl() {
         for (const g of groups()) {
           if (isReading(g)) await preview(g);
           for (const t of g.tabs)
-            if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.stale = true;
+            if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.rerender = true;   // render-only (see slbCtl)
         }
         updateTitle();
       };
