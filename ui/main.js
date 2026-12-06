@@ -6774,11 +6774,15 @@ async function loadActive(g) {
   if (t) delete t.rerender;
   if (!t || !v.loaded || t.stale || v.name !== n) {   // v.name: navigate() renames the tab in place
     rerender = false;                // the re-read below renders it anyway
+    // T2 099 mswdom: a loaded view taking ANOTHER note (in-place open: link, switcher Enter since #431, graph)
+    // starts at the top like stock; CM6 setState keeps the scroller's px, so the new note opened scrolled
+    const other = !!(v.loaded && v.name && n && v.name !== n);
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
     if (t) { t.base = g.editor.value; t.stale = false; v.loaded = true; }  // R11: disk base
-    if (m === "reading") await preview(g);
+    if (m === "reading") { if (other) g.preview.scrollTop = 0; await preview(g); if (other) g.preview.scrollTop = 0; }
+    else if (other && !isLp(m)) g.editor.scrollTop = 0;
     else if (isLp(m)) {
       await lpRender(g, -1, 0, true);
       // plug-top5: a freshly opened note has its caret at the top, focused when it is the focused pane
@@ -6787,6 +6791,7 @@ async function loadActive(g) {
       // goal mt-fix: focus only if nothing else took the keyboard while the note loaded — a big note's render can end
       // after the user opened the quick switcher (or any prompt); stealing focus then sent the typed query into the note
       if (n && Ed.cm(g)) Ed.home(g, 0, 0, g === fg() && !typingElsewhere(g));   // goal mt-fix: the caret only — no raw row opens on open ([mode:lp])
+      if (other && Ed.cm(g)) Ed.scrollToTop(Ed.cm(g), 0);   // in-place open: the top of the new note (above)
     }
   } else if (isLp(m) && v.snap && Ed.cm(g)) Ed.land(Ed.cm(g), v.snap);   // #125/#137: the retained edit position, as a CM6 effect
   if (rerender && n && m === "reading") await preview(g);   // same text, new render options: no re-read, undo history kept
