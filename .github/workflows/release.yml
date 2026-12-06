@@ -363,12 +363,17 @@ jobs:
       # unpinned install, no upgrade). Pins = 26.04 release pocket (resolute); mesa = resolute-updates
       # because the image's mesa-libgallium/libgbm1 are 26.0.8-1ubuntu0.3 and libegl-mesa0 /
       # libglx-mesa0 depend on that exact version. Every version published >= 6 weeks before
-      # 2026-12-01 (Launchpad source publication date in the comment). smoke-run.sh purges what
+      # 2026-12-01 (Launchpad source publication date in the comment). apt reads ONLY
+      # snapshot.ubuntu.com at HOST_SNAP for this step (archive keyring, private sources/lists): the
+      # archive keeps only the newest -updates version, so the mesa pins vanished from it at the next
+      # SRU (run 47701894781); at HOST_SNAP every pin is in resolute or resolute-updates, amd64 + arm64
+      # (arm64 is in the primary archive for resolute). smoke-run.sh purges what
       # this added before the .deb install check, which therefore still runs on the stock runner.
       - name: desktop-like host (pinned host libraries for the portable)
         if: ${{ matrix.target == 'ubuntu-26.04' }}
         shell: bash
         env:
+          HOST_SNAP: 20261004T000000Z               # snapshot.ubuntu.com; mesa 26.0.8-1ubuntu0.3 = resolute-updates candidate
           HOST_LIBS: |
             libglvnd0=1.7.0-3                       # resolute 2026-01-05
             libegl1=1.7.0-3                         # resolute 2026-01-05
