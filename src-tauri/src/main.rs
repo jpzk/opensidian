@@ -5902,10 +5902,9 @@ fn wframe_own_inset(w: &tauri::WebviewWindow) {
         use gtk::glib::gobject_ffi as gf;
         use gtk::glib::object::ObjectType;
         use gtk::glib::translate::IntoGlib;
-        use gtk::glib::StaticType;
         use gtk::prelude::*;
         let wv: gtk::Widget = pw.inner().upcast();
-        let inst = wv.as_ptr() as gtk::glib::ffi::gpointer;
+        let inst = wv.as_ptr() as *mut gf::GObject;
         let ty = gtk::Widget::static_type().into_glib();
         for sig in [&b"button-press-event\0"[..], &b"motion-notify-event\0"[..]] {
             let name = String::from_utf8_lossy(&sig[..sig.len() - 1]).into_owned();
