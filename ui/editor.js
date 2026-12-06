@@ -2090,6 +2090,10 @@ Ed.caretRepaint = function (u) {
   const t = Ed.flexCaret(r.startContainer, r.startOffset) || Ed.tcarCaret(r.startContainer);
   if (t) { r = document.createRange(); r.setStart(t.node, t.off); r.collapse(true); }
   sel.removeAllRanges(); sel.addRange(r);
+  /* the #75 re-place has to win AFTER the update cycle too: a typed space comes through nbspFix (#424),
+     whose own dispatch runs inside CM's DOM-change readout, and @codemirror/view 6.44 then leaves the
+     DOM caret in the hidden mk once this listener has run (k5/k6 on a35fd3a: [crt:hid] 0.5 s later) */
+  requestAnimationFrame(() => Ed.tcarFix(view)); setTimeout(() => Ed.tcarFix(view), 150);
 };
 /* gh #75 / blankcaret H-typed (T2 099): "- [ ] " TYPED by hand leaves the native caret in the text node
    that took the last space, which is now inside the hidden "[ ] " mk (display:none, no box). Since
@@ -2108,6 +2112,17 @@ Ed.tcarCaret = function (node) {
   while (top.parentNode && top.parentNode !== row) top = top.parentNode;
   if (top.parentNode !== row) return null;
   return { node: row, off: Array.prototype.indexOf.call(row.childNodes, top) };
+};
+/* the same re-place outside an update: focused view, empty selection, DOM caret collapsed in a node
+   without a box on a row carrying span.tcar -> onto the row in front of the anchor. Else a no-op. */
+Ed.tcarFix = function (view) {
+  if (!view || !view.hasFocus || view.composing || !view.state.selection.main.empty) return;
+  const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
+  const t = Ed.tcarCaret(sel.anchorNode);
+  if (!t) return;
+  const r = document.createRange(); r.setStart(t.node, t.off); r.collapse(true);
+  sel.removeAllRanges(); sel.addRange(r);
 };
 /* fix/097-fixlist (#272 follow-up): a #272 split list row (span.lpre + span.lbody) is a FLEX row, and a
    DOM caret ON the row element itself, between or after its flex items (.cm-line, k), is no caret spot
