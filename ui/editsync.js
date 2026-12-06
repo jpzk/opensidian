@@ -59,11 +59,25 @@ const EdSync = {
       annotations: [CMc.isolateHistory.of("full"), CMs.Transaction.userEvent.of("os.sync")] }));
     return true;
   },
+  /* edit 17.8a/17.8b (R17.8): a write by ANOTHER process (not a File recovery Restore, not a pane of this app)
+     replaces the doc with a FRESH history: ctrl+z must not resurrect the previous file, ctrl+shift+z must not
+     re-apply a redo recorded against it. The selection is mapped through the change, like apply's. */
+  fresh(v, text) {
+    const cm = v && v.cm;
+    if (!cm) return false;
+    const t = EdSync.lf(text), d = EdSync.diff(cm.state.doc.toString(), t);
+    if (!d) return false;
+    const sel = cm.state.selection.map(cm.state.changes(d));
+    if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // the fresh state carries the CURRENT plugin extensions (Ed.setText)
+    cm.setState(CMs.EditorState.create({ doc: t, selection: sel, extensions: v._ext }));
+    v._fresh = null; v._Ld = null; v._snap = null;
+    return true;
+  },
   MERGE_MSG: n => String(n).replace(/\.md$/, "") + " has been modified externally, merging changes automatically.",
   /* every open, loaded editor of `name` except `src` (the view whose save wrote
      `text`) follows `text`, the note's bytes on disk now. -> the groups whose
      ACTIVE editor is dirty after the merge (the caller saves them). */
-  async follow(name, text, src) {
+  async follow(name, text, src, ext) {   // ext: the bytes came from another process (onVaultChanged, no Restore open)
     const dirty = [];
     for (const h of groups()) for (const t of h.tabs.slice()) {
       if (t.kind || t.name !== name) continue;
@@ -82,8 +96,10 @@ const EdSync = {
       // holds (as a fresh load does, main.js: base = editor value), so bufDirty() stays false and no flush re-saves it as LF
       t.base = same ? lf(text) : text;
       if (!active) t.stale = false;                       // its view IS current: no fresh-state re-read on activation
-      EdSync.apply(v.cm, r.text);
+      if (ext) EdSync.fresh(v, r.text);   // R17.8: another process's write = fresh history (17.8a / 17.8b)
+      else EdSync.apply(v.cm, r.text);    // Restore / another pane of this app = ONE undo step (FR-CONC-03 / -08)
       if (active) {
+        if (ext) { Ed.sync(h); if (t.mode !== "reading") await lpRender(h, -1, 0); }   // the reloadInPlace render (dirty rows), caret kept
         if (same) { clearTimeout(h.saveT); h.saveT = null; h.saveDl = null; h.saveHeld = false; }
         else dirty.push(h);
         if (t.mode === "reading") await preview(h);
@@ -154,15 +170,33 @@ const EdSync = {
   },
   async embedPaint(s, text) {   // text: the note's bytes when the caller has them (null = read)
     const n = s.dataset.embedNote, seq = (s._seq = (s._seq || 0) + 1);
-    let html;
+    EdSync._ePend++;
     try {
-      if (text == null) text = await inv("read_note", { name: n });
-      html = (await inv("render_view", { content: text }))[0];
-    } catch (e) { return; }
-    if (seq !== s._seq || !s.isConnected) return;
-    const c = s.firstChild, P = s.closest(".preview");
-    const put = () => { c.innerHTML = html; };
-    if (typeof pvQuiet === "function" && P) pvQuiet(P, put); else put();
+      let html;
+      try {
+        if (text == null) text = await inv("read_note", { name: n });
+        html = (await inv("render_view", { content: text }))[0];
+      } catch (e) { return; }
+      if (seq !== s._seq || !s.isConnected) return;
+      const c = s.firstChild, P = s.closest(".preview");
+      const put = () => { c.innerHTML = html; };
+      if (typeof pvQuiet === "function" && P) pvQuiet(P, put); else put();
+    } finally {
+      if (--EdSync._ePend === 0) for (const w of EdSync._eIdle.splice(0)) w();
+    }
+  },
+  /* embeds still being read/rendered (embedPaint is async: two IPC asks after the reading DOM is in) */
+  _ePend: 0, _eIdle: [],
+  /* resolves once no embed paint is in flight, or after `ms` (never holds a caller forever). The
+     reading-output fingerprint [pvh:] waits on it: before, it hashed whatever share of the embeds had
+     landed at the stable paint, so the same binary gave a different [pvh:] run to run (T2 099 mswdom). */
+  embedIdle(ms = 3000) {
+    if (!EdSync._ePend) return Promise.resolve(true);
+    return new Promise(r => {
+      const t = setTimeout(() => { const i = EdSync._eIdle.indexOf(w); if (i >= 0) EdSync._eIdle.splice(i, 1); r(false); }, ms);
+      const w = () => { clearTimeout(t); r(true); };
+      EdSync._eIdle.push(w);
+    });
   },
   /* `name` changed on disk (bytes `text` when known): every embed of it, in every pane, re-renders */
   embedRefresh(name, text) {

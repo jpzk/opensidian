@@ -2087,9 +2087,51 @@ Ed.caretRepaint = function (u) {
   const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
   if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
   let r = sel.getRangeAt(0).cloneRange();
-  const t = Ed.flexCaret(r.startContainer, r.startOffset);
+  const t = Ed.flexCaret(r.startContainer, r.startOffset) || Ed.tcarCaret(r.startContainer);
   if (t) { r = document.createRange(); r.setStart(t.node, t.off); r.collapse(true); }
   sel.removeAllRanges(); sel.addRange(r);
+  /* the #75 re-place has to win AFTER the update cycle too: a typed space comes through nbspFix (#424),
+     whose own dispatch runs inside CM's DOM-change readout, and @codemirror/view 6.44 then leaves the
+     DOM caret in the hidden mk once this listener has run (k5/k6 on a35fd3a: [crt:hid] 0.5 s later) */
+  requestAnimationFrame(() => Ed.tcarFix(view)); setTimeout(() => Ed.tcarFix(view), 150);
+};
+/* gh #75 / blankcaret H-typed (T2 099): "- [ ] " TYPED by hand leaves the native caret in the text node
+   that took the last space, which is now inside the hidden "[ ] " mk (display:none, no box). Since
+   @codemirror/view 6.44 (#448: "avoid re-reading entire lines from the DOM when changes happen at the
+   start or end of a line") CM6 keeps that DOM selection, because it already maps to the marker end, so
+   the caret never reaches the #75 anchor and WebKit paints it at the row start, LEFT of the checkbox
+   (rect 0,0,0 + a stray bar). 6.43.10 re-placed it on the row in front of span.tcar - the spot a
+   click / End / Down gets: that same spot here. -> { node, off } on the row, or null (caret rendered,
+   or no blank-task anchor on its row: unchanged). */
+Ed.tcarCaret = function (node) {
+  const el = node && (node.nodeType === 3 ? node.parentElement : node);
+  if (!el || !el.closest || el.getClientRects().length) return null;
+  const row = el.closest(".cm-line"), car = row && row.querySelector("span.tcar");
+  if (!car) return null;
+  let top = car;
+  while (top.parentNode && top.parentNode !== row) top = top.parentNode;
+  if (top.parentNode !== row) return null;
+  return { node: row, off: Array.prototype.indexOf.call(row.childNodes, top) };
+};
+/* the same re-place outside an update: focused view, empty selection, DOM caret collapsed in a node
+   without a box on a row carrying span.tcar -> onto the row in front of the anchor. Else a no-op. */
+Ed.tcarFix = function (view) {
+  if (!view || !view.hasFocus || view.composing || !view.state.selection.main.empty) return;
+  const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
+  const t = Ed.tcarCaret(sel.anchorNode), m = view.state.selection.main;
+  if (!t) return;
+  /* k10..k13 traces (b72b337, 9d82774): CM6 draws a cursor at the blank task's line end on the side of its
+     assoc: the typed cursor (assoc -1) resolves into the hidden "[ ] " mk text, a right-leaning one (0 / 1)
+     onto the row in front of span.tcar. But CM6 skips its own DOM write while the DOM caret is an
+     EQUIVALENT spot (the mk text end and "row before span.tcar" are the same boundary), so a cursor that
+     already leans right never moves the caret out of the mk (k12/k13: assoc 0, [crt:hid]). Both halves:
+     the right-leaning cursor in the state (so CM6's next selection write keeps the row spot) AND the DOM
+     caret on the row. Only from the rAF / 150 ms re-run of a user edit: at most two re-places per edit. */
+  if (m.assoc < 0) view.dispatch({ selection: CMs.EditorSelection.cursor(m.head, 1) });
+  const s2 = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  const t2 = s2 && s2.rangeCount === 1 && s2.isCollapsed ? Ed.tcarCaret(s2.anchorNode) : null;
+  if (t2) { const r = document.createRange(); r.setStart(t2.node, t2.off); r.collapse(true); s2.removeAllRanges(); s2.addRange(r); }
 };
 /* fix/097-fixlist (#272 follow-up): a #272 split list row (span.lpre + span.lbody) is a FLEX row, and a
    DOM caret ON the row element itself, between or after its flex items (.cm-line, k), is no caret spot
