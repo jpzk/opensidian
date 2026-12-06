@@ -3115,6 +3115,13 @@ let wsWrites = 0;        // successful write_workspace calls THIS PROCESS (censu
 let wsRestored = 0;      // leaves rebuilt from the file on this launch
 let wsDropped = 0;       // R28.17: leaves whose file was gone, dropped instead of failing
 let wsT = null, wsLast = "", wsIds = {}, wsInFlight = null;
+/* R28.7 boot hold: NO layout write until the launch restore has run. enterVault paints the empty
+   boot layout (renderLayout -> updateTitle -> wsTouch) and then awaits css, Props, the tree,
+   bookmarks and list_notes before wsApply. On a loaded machine that gap exceeds WS_MS: the throttle
+   fired and wrote the EMPTY boot layout over the saved workspace.json, and a kill before the
+   restored layout was written back made the next launch boot into an empty New tab (harness m5,
+   m5a -> m5b). Released, with one write armed, right after wsApply in enterVault. */
+let wsHold = true;
 let wsGrp = {};          // W3: link-group key ("L<link>" | "G<group id>") -> the 16-hex `group` value on file
 /* W4 (F6, frozen): what this app does not understand it hands back unchanged.
      wsExtra   top-level keys other than WS_TOP, in file order (Obsidian drops
@@ -3319,7 +3326,7 @@ function wsDoc() {
    one stringify and no IPC. */
 const WS_MS = 400;
 function wsTouch() {
-  if (!state || !vaultPath || wsT) return;
+  if (!state || !vaultPath || wsT || wsHold) return;
   wsT = setTimeout(() => wsFlush(), WS_MS);
 }
 /* W6 — OFF THE note_open PATH. The throttle timer can fall due in the middle of
@@ -14060,6 +14067,7 @@ async function enterVault() {
   // into ONE empty "New tab" leaf with no note open — no auto-open of names[0], so no note is active
   // and File recovery has nothing to snapshot at start.
   if (!await wsApply(wdoc, names, true)) renderTabs(g);
+  wsHold = false; wsTouch();         // R28.7 boot hold released: the restored (or fresh) layout is the first write
   // #242: the layout is in — from here a group without tabs is stock's empty "New tab" leaf (an empty
   // vault, or a restored empty leaf), painted with its empty state
   leafBoot = true;
