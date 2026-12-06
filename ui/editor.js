@@ -2123,17 +2123,18 @@ Ed.tcarFix = function (view, why) {
   if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
   const t = Ed.tcarCaret(sel.anchorNode), m = view.state.selection.main;
   if (!t) return;
-  /* k10/k11 trace (b72b337): every DOM re-place in front of span.tcar was written straight back into the hidden
-     mk by CM6 itself (selectionchange ping-pong), because CM6 6.44 draws a cursor at the blank task's line end
-     on the side of its assoc: the typed cursor leans left (into the "[ ] " mk text), a click / End cursor
-     leans right (onto the anchor widget). So hand CM6 the right-leaning cursor (assoc 1) at the same head:
-     it then writes the DOM caret in front of span.tcar on its own and keeps it there. Only from the rAF / 150 ms re-run of a user edit, so at most two selection dispatches per edit. */
-  if (m.assoc !== 1) {
-    view.dispatch({ selection: CMs.EditorSelection.cursor(m.head, 1) });
-    Ed.tcarNote((why || "f") + "a" + m.assoc + ">" + Ed.tcarKind(sel.anchorNode));
-    return;
-  }
-  Ed.tcarNote((why || "f") + "=" + m.assoc + Ed.tcarKind(sel.anchorNode));
+  /* k10..k13 traces (b72b337, 9d82774): CM6 draws a cursor at the blank task's line end on the side of its
+     assoc: the typed cursor (assoc -1) resolves into the hidden "[ ] " mk text, a right-leaning one (0 / 1)
+     onto the row in front of span.tcar. But CM6 skips its own DOM write while the DOM caret is an
+     EQUIVALENT spot (the mk text end and "row before span.tcar" are the same boundary), so a cursor that
+     already leans right never moves the caret out of the mk (k12/k13: assoc 0, [crt:hid]). Both halves:
+     the right-leaning cursor in the state (so CM6's next selection write keeps the row spot) AND the DOM
+     caret on the row. Only from the rAF / 150 ms re-run of a user edit: at most two re-places per edit. */
+  if (m.assoc < 0) view.dispatch({ selection: CMs.EditorSelection.cursor(m.head, 1) });
+  const s2 = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  const t2 = s2 && s2.rangeCount === 1 && s2.isCollapsed ? Ed.tcarCaret(s2.anchorNode) : null;
+  if (t2) { const r = document.createRange(); r.setStart(t2.node, t2.off); r.collapse(true); s2.removeAllRanges(); s2.addRange(r); }
+  Ed.tcarNote((why || "f") + "a" + m.assoc + (t2 ? "+" : "=") + Ed.tcarKind(s2 && s2.anchorNode));
 };
 /* TEMP trace (blankcaret H-typed debug, removed before the PR): [crtd:] the last 16 re-place events */
 Ed.tcarLog = [];
