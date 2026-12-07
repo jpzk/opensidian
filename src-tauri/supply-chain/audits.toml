@@ -1,8 +1,6 @@
 
 # cargo-vet audits file
 
-[audits]
-
 [[audits.serde_json]]
 who = "jpzk <jendrik@madewithtea.com>"
 criteria = "safe-to-deploy"
