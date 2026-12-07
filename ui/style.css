@@ -619,7 +619,7 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
    - html AND body lose their backgrounds: otherwise body's background propagates to the canvas
      (the CSS root/body rule) and the canvas is not clipped by anything on body;
    - body is clipped to a rounded rect; clip-path clips every descendant of its stacking context,
-     position: fixed ones (#wframe, #wrz, menus, modals) included;
+     position: fixed ones (#wframe, menus, modals) included (the resize grips #wrz are moved out of body, ui/main.js);
    - the theme background is repainted INSIDE the clip by body::before (fixed, behind everything:
      z-index -1 inside the stacking context clip-path gives body).
    Without html.os-wcomp (no compositor, macOS / Windows) nothing here applies and the

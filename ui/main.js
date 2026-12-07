@@ -15608,16 +15608,16 @@ async function wfBegin(dir, ev, el) {
      gate rigs depend on. When the path IS "wm"/"wayland", the compositor owns the
      position and our arithmetic is a 0 px no-op, so hand the press over and
      return: no anchor, no delta, no win_gesture, nothing for its drag to fight.
-     Resizes are NOT handed over — the eight grips are a different protocol edge
-     and are out of this goal's scope.
+     Resizes take the SAME path (winedge): the eight grips hand their edge over too,
+     or every grip that moves the top or left edge is dead where we cannot position.
      KNOWN, MEASURED COST of the handover (docs/recon-hdrdrag/B-ALT.log): the WM
      grabs the pointer for its move loop, so the webview never sees that press's
      release and the NEXT press can be swallowed. That is why the handover is
      spent only where the alternative moves the window 0 px every time. */
-  if (dir === "move" && wfProto !== "none") {
+  if (wfProto !== "none") {
     wfLog("h" + wfProto + "#" + ++wfSeq);
     wfLast = "handover:" + wfProto;
-    inv("win_drag_start").then(p => { wfProto = p; wfLast = "handover:" + p; wfTitleSafe(); }).catch(noteErr);
+    inv("win_drag_start", { dir }).then(p => { wfProto = p; wfLast = "handover:" + p; wfTitleSafe(); }).catch(noteErr);
     return updateTitle();
   }
   const seq = ++wfSeq;
@@ -15669,7 +15669,7 @@ function wfEnd() {
      is re-read HERE, after the drag, never in the press path (which must keep
      the timing the WM-less rigs are green with). On every session this repo
      gates, the answer is the same "none" it booted with. */
-  if (a && a.dir === "move" && wfProto === "none")
+  if (a && wfProto === "none")
     inv("win_move_proto").then(p => { if (p !== wfProto) { wfProto = p; wfLog("p" + p); } wfTitleSafe(); }).catch(noteErr);
 }
 /* R33.6b: THE PATH PROBES ARE ASYNC, AND THE FIRST ONE RESOLVES DURING BOOT.
@@ -15697,6 +15697,9 @@ function wfArm() {
   $("wf-min").onclick = () => inv("win_minimize").catch(noteErr);
   $("wf-close").onclick = () => inv("win_close").catch(noteErr);
   $("wf-max").onclick = wfToggleMax;
+  // winedge: the grips live OUTSIDE body. Round corners clip body (style.css #439) and
+  // clip-path clips hit-testing too, so a press in a rounded corner reached no grip at all.
+  document.documentElement.append($("wrz"));
   for (const g of document.querySelectorAll("#wrz i"))
     g.addEventListener("pointerdown", ev => wfBegin(g.dataset.d, ev, g));
   // capture phase: the press must be claimed before a tab bar handler sees it,
