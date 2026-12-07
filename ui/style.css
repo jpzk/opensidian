@@ -623,8 +623,10 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
    - the theme background is repainted INSIDE the clip by body::before (fixed, behind everything:
      z-index -1 inside the stacking context clip-path gives body).
    Without html.os-wcomp (no compositor, macOS / Windows) nothing here applies and the
-   picture is byte-for-byte the old one. The radius is GNOME 46's window radius. */
-:root { --os-win-radius: 12px }
+   picture is byte-for-byte the old one. The radius is the GNOME app window radius: libadwaita
+   >= 1.7 (GNOME 48+, Fedora 44 / Ubuntu 26.04 ship 1.9) --window-radius = $button_radius 9px + 6,
+   all four corners (src/stylesheet/_common.scss L8/L17); tiled/maximized/fullscreen = 0 (os-wround off). */
+:root { --os-win-radius: 15px }
 /* #439 live switch (Edgy -> Round, fullscreen/maximized -> restored): ADDING the clip to a body
    that was painted without it clipped nothing on the box (wcbr6..wcbr8: [wcr:round,12,...]
    computed, corners still opaque (24 24 37); a window LAUNCHED round was fine; will-change on the

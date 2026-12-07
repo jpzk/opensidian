@@ -12148,7 +12148,7 @@ mod tests {
         assert!(js.contains("wcLoad(wc);"), "the vault's choice is not loaded on entry");
         assert!(include_str!("../../ui/census.js").contains("CENSUS.push(() => wcTok());"), "no [wcr:] census");
         let css = include_str!("../../ui/style.css");
-        for r in ["html.os-wcomp, html.os-wcomp body { background: transparent }", "html.os-wcomp body { clip-path: inset(0 round var(--os-wr, 0px)); will-change: opacity }", ":root { --os-win-radius: 12px }", "html.os-wround { --os-wr: var(--os-win-radius) }"] {
+        for r in ["html.os-wcomp, html.os-wcomp body { background: transparent }", "html.os-wcomp body { clip-path: inset(0 round var(--os-wr, 0px)); will-change: opacity }", ":root { --os-win-radius: 15px }", "html.os-wround { --os-wr: var(--os-win-radius) }"] {
             assert!(css.contains(r), "style.css lacks {r}");
         }
     }
