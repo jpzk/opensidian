@@ -623,9 +623,9 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
    - the theme background is repainted INSIDE the clip by body::before (fixed, behind everything:
      z-index -1 inside the stacking context clip-path gives body).
    Without html.os-wcomp (no compositor, macOS / Windows) nothing here applies and the
-   picture is byte-for-byte the old one. The radius is the GNOME app window radius: libadwaita
-   >= 1.7 (GNOME 48+, Fedora 44 / Ubuntu 26.04 ship 1.9) --window-radius = $button_radius 9px + 6,
-   all four corners (src/stylesheet/_common.scss L8/L17); tiled/maximized/fullscreen = 0 (os-wround off). */
+   picture is byte-for-byte the old one. The radius follows GNOME Shell (operator decision, see the
+   line below), all four corners; tiled/maximized/fullscreen = 0 (os-wround off). libadwaita apps use
+   15px (>= 1.7) - not used here. */
 :root { --os-win-radius: 8px } /* operator decision 2026-12-07: GNOME Shell 51 $base_border_radius 8px, https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/gnome-51/data/theme/gnome-shell-sass/_common.scss#L33 */
 /* #439 live switch (Edgy -> Round, fullscreen/maximized -> restored): ADDING the clip to a body
    that was painted without it clipped nothing on the box (wcbr6..wcbr8: [wcr:round,12,...]
