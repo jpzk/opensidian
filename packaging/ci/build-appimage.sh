@@ -219,6 +219,17 @@ case "${VAULT_DIR-}" in ''|/*) ;; *) export VAULT_DIR="$PWD/$VAULT_DIR" ;; esac
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export GSETTINGS_SCHEMA_DIR="$HERE/usr/share/glib-2.0/schemas"
 export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+# GStreamer plugins are host-provided (#298 bundles none), but the bundled libgstreamer reaches no host
+# plugin dir by itself (its built-in default is no host path), so WebKit registered 0 plugins and no
+# recording played (0.9.8 draft). Search every host layout that exists; a user-set
+# GST_PLUGIN_SYSTEM_PATH_1_0 wins.
+if [ -z "${GST_PLUGIN_SYSTEM_PATH_1_0-}" ]; then
+  GP=
+  for g in "/usr/lib/$(uname -m)-linux-gnu/gstreamer-1.0" /usr/lib64/gstreamer-1.0 /usr/lib/gstreamer-1.0; do
+    [ -d "$g" ] && GP="${GP:+$GP:}$g"
+  done
+  [ -z "$GP" ] || export GST_PLUGIN_SYSTEM_PATH_1_0="$GP"
+fi
 cd "$HERE" || { echo "opensidian: cannot cd into $HERE" >&2; exit 1; }
 exec "$HERE/usr/bin/opensidian" "${ARGS[@]}"
 RUN

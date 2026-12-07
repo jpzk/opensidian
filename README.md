@@ -35,7 +35,7 @@ packages by default (`does not verify: no signature`). [Verify the file](#verify
 signed Fedora repositories, and skip the signature check only for the one file you verified:
 
 ```sh
-sudo dnf install webkit2gtk4.1                           # dependencies, signature-checked as usual
+sudo dnf install webkit2gtk4.1 gstreamer1-plugins-good    # dependencies, signature-checked as usual
 sudo rpm -Uvh --nosignature opensidian-0.9.7-x86_64.rpm  # install or upgrade; fetches nothing else
 ```
 

@@ -9196,7 +9196,7 @@ fn win_gesture(
     // arithmetic is exact (openbox, E1). So the verdict waits for a gesture that
     // has been asking for a real displacement for a real amount of time, and asks
     // the only question that cannot be faked: did the window leave the anchor?
-    if dir == "move" && win_gesture_should_probe(&proto) {
+    if (nx != x || ny != y) && win_gesture_should_probe(&proto) {
         let settle = std::time::Duration::from_millis(250);
         let mut st = proto.pos.lock().map_err(|e| e.to_string())?;
         match st.anchor {
@@ -9226,7 +9226,7 @@ fn win_gesture(
                 // the user drag twice; every later press takes the "wm"/"wayland"
                 // branch in wfBegin without any of this running again.
                 eprintln!("[win_drag] the session ignores client positioning — handing this press over mid-gesture");
-                win.start_dragging().map_err(|e| e.to_string())?;
+                hand_over(&win, &dir)?;
             }
         }
     }
@@ -9424,6 +9424,28 @@ fn drag_path_here(measured: &'static str) -> &'static str {
     }
 }
 
+/// winedge: give the press to the WM/compositor — a "move", or a resize from the edge/corner
+/// `dir` (the same n/s/e/w names as gesture_rect). Resizes take the SAME path as moves: where
+/// the window cannot position itself (native Wayland, XWayland), our own geometry can only
+/// grow it to the right and down, so every zone that moves the top or left edge was dead.
+/// tauri 2.13 does not re-export ResizeDirection; its Deserialize is the public way to build one.
+fn hand_over(win: &tauri::Window, dir: &str) -> Result<(), String> {
+    let edge = match dir {
+        "move" => return win.start_dragging().map_err(|e| e.to_string()),
+        "n" => "North",
+        "s" => "South",
+        "e" => "East",
+        "w" => "West",
+        "ne" => "NorthEast",
+        "nw" => "NorthWest",
+        "se" => "SouthEast",
+        "sw" => "SouthWest",
+        _ => return Err(format!("unknown gesture direction: {dir}")),
+    };
+    let edge = serde_json::from_value(serde_json::Value::from(edge)).map_err(|e| e.to_string())?;
+    win.start_resize_dragging(edge).map_err(|e| e.to_string())
+}
+
 /// R33.6b: hand the press to the WM/compositor when this session will not let the
 /// window position itself. Returns the path actually taken, so the UI can log it
 /// and a smoke phase can assert on it; "none" means the caller must run today's
@@ -9443,7 +9465,7 @@ fn drag_path_here(measured: &'static str) -> &'static str {
 /// lock we hold or a round trip we added, both of which are this app's to fix,
 /// and an op that emits no span renders as fast BY BEING ABSENT.
 #[tauri::command]
-fn win_drag_start(win: tauri::Window, proto: tauri::State<'_, DragProto>) -> Result<String, String> {
+fn win_drag_start(win: tauri::Window, proto: tauri::State<'_, DragProto>, dir: String) -> Result<String, String> {
     // the path the gesture actually took, lifted out of the timed region so the
     // span carries it: "wm" and "none" are different code paths with different
     // costs, and a span that cannot tell them apart is a number without a unit.
@@ -9457,12 +9479,12 @@ fn win_drag_start(win: tauri::Window, proto: tauri::State<'_, DragProto>) -> Res
             // Written by the process that actually asks, for the same reason
             // win_gesture logs: a title census that stops updating looks exactly
             // like a handover that never happened.
-            eprintln!("[win_drag] proto={p} handover={}", p != "none");
+            eprintln!("[win_drag] proto={p} dir={dir} handover={}", p != "none");
             // no `?` inside the timed region on purpose: an early return would
             // jump over the measurement, so the FAILING handover — the slow one
             // worth seeing — would be the one case that emits no span.
             if p != "none" {
-                let r = win.start_dragging().map_err(|e| e.to_string()).map(|()| p.to_string());
+                let r = hand_over(&win, &dir).map(|()| p.to_string());
                 if r.is_ok() {
                     drag_release_guard(&win);
                 }
@@ -12148,7 +12170,7 @@ mod tests {
         assert!(js.contains("wcLoad(wc);"), "the vault's choice is not loaded on entry");
         assert!(include_str!("../../ui/census.js").contains("CENSUS.push(() => wcTok());"), "no [wcr:] census");
         let css = include_str!("../../ui/style.css");
-        for r in ["html.os-wcomp, html.os-wcomp body { background: transparent }", "html.os-wcomp body { clip-path: inset(0 round var(--os-wr, 0px)); will-change: opacity }", ":root { --os-win-radius: 12px }", "html.os-wround { --os-wr: var(--os-win-radius) }"] {
+        for r in ["html.os-wcomp, html.os-wcomp body { background: transparent }", "html.os-wcomp body { clip-path: inset(0 round var(--os-wr, 0px)); will-change: opacity }", ":root { --os-win-radius: 8px }", "html.os-wround { --os-wr: var(--os-win-radius) }"] {
             assert!(css.contains(r), "style.css lacks {r}");
         }
     }

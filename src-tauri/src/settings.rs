@@ -499,7 +499,26 @@ fn daily_rel_ok(s: &str) -> bool {
         && s.split('/').map(str::trim).filter(|c| !c.is_empty()).all(|c| c != ".." && !c.starts_with('.'))
 }
 
-/// the whole file as an object; absent / empty = {}; unparsable / not an object = Err (never replaced)
+/// goal fhmig (FR-MIG-05/06, stock 1.13.7 black box): an older Obsidian left core-plugins.json as an ARRAY of the
+/// enabled ids. Stock reads it as: a listed id = on, a legacy id not listed = off (so no "file-recovery" = File
+/// recovery OFF, [] = every legacy plugin off), plugins newer than the array format (canvas, properties, bookmarks,
+/// bases) keep their default. Read the same object here; a switch then writes it back as an object, as stock does.
+const CORE_LEGACY_IDS: &[&str] = &[
+    "file-explorer", "global-search", "switcher", "graph", "backlink", "outgoing-link", "tag-pane", "page-preview",
+    "daily-notes", "templates", "note-composer", "command-palette", "slash-command", "editor-status",
+    "markdown-importer", "zk-prefixer", "random-note", "outline", "word-count", "slides", "audio-recorder",
+    "workspaces", "file-recovery", "publish", "sync", "footnotes", "webviewer",
+];
+fn core_from_array(a: &[serde_json::Value]) -> serde_json::Value {
+    let mut o: serde_json::Map<String, serde_json::Value> = CORE_LEGACY_IDS.iter().map(|k| (k.to_string(), false.into())).collect();
+    for id in a.iter().filter_map(serde_json::Value::as_str) {
+        o.insert(id.to_string(), true.into());
+    }
+    serde_json::Value::Object(o)
+}
+
+/// the whole file as an object; absent / empty = {}; a legacy core-plugins.json array = core_from_array;
+/// unparsable / any other non-object = Err (never replaced)
 fn vcfg_load(root: &std::path::Path, rel: &str) -> Result<serde_json::Value, String> {
     // #250 (audit F-3): the vaultfs fd read — no symlink at any component, no
     // FIFO / device, regular file by fstat, the 1 MiB cap on the opened fd
@@ -513,6 +532,9 @@ fn vcfg_load(root: &std::path::Path, rel: &str) -> Result<serde_json::Value, Str
         return Ok(serde_json::json!({}));
     }
     let v: serde_json::Value = serde_json::from_str(&cur).map_err(|e| format!("{rel} is not JSON ({e}) — refusing to overwrite it"))?;
+    if let Some(a) = v.as_array().filter(|a| rel == CORE_REL && a.iter().all(serde_json::Value::is_string)) {
+        return Ok(core_from_array(a));
+    }
     if v.is_object() { Ok(v) } else { Err(format!("{rel} is not a JSON object — refusing to overwrite it")) }
 }
 
@@ -845,7 +867,7 @@ mod tests {
         assert!(vcfg_in(&root, &req("canvas", Some(serde_json::json!({"newFileFolderPath": "../out"})))).is_err());
         assert!(vcfg_in(&root, &req("app", Some(serde_json::json!({"canvas": true})))).is_err());
         assert_eq!(std::fs::read_to_string(root.join(CANVAS_REL)).unwrap(), before);
-        // core-plugins.json: only "canvas", a bool; an array-format file (old stock) is refused, not replaced
+        // core-plugins.json: only our switches, each a bool
         let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"canvas": false})))).unwrap();
         assert_eq!(v, serde_json::json!({"canvas": false}));
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"graph": false})))).is_err());
@@ -853,9 +875,25 @@ mod tests {
         let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"audio-recorder": true})))).unwrap();
         assert_eq!(v, serde_json::json!({"canvas": false, "audio-recorder": true}));
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"audio-recorder": "on"})))).is_err());
-        std::fs::write(root.join(CORE_REL), "[\"canvas\"]").unwrap();
+        // goal fhmig FR-MIG-05/06: a legacy ARRAY file (older stock) reads as stock reads it — listed = on, a legacy id
+        // not listed = off, canvas (newer than the array format) at its default — and a switch writes it as an object
+        std::fs::write(root.join(CORE_REL), "[\"file-explorer\",\"outline\"]").unwrap();
+        let v = vcfg_in(&root, &req("core-plugins", None)).unwrap();
+        assert_eq!((v["file-explorer"].clone(), v["outline"].clone(), v["file-recovery"].clone(), v.get("canvas")), (true.into(), true.into(), false.into(), None));
+        assert!(!crate::filehist::plugin_on(&v), "an array without file-recovery = File recovery off (stock)");
+        std::fs::write(root.join(CORE_REL), "[\"file-recovery\"]").unwrap();
+        assert!(crate::filehist::plugin_on(&vcfg_in(&root, &req("core-plugins", None)).unwrap()));
+        std::fs::write(root.join(CORE_REL), "[]").unwrap();
+        assert!(!crate::filehist::plugin_on(&vcfg_in(&root, &req("core-plugins", None)).unwrap()), "[] = every legacy plugin off");
+        std::fs::write(root.join(CORE_REL), "[\"file-recovery\",\"outline\"]").unwrap();
+        let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"file-recovery": false})))).unwrap();
+        let disk: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join(CORE_REL)).unwrap()).unwrap();
+        assert_eq!(disk, v);
+        assert_eq!((disk["file-recovery"].clone(), disk["outline"].clone(), disk["graph"].clone()), (false.into(), true.into(), false.into()));
+        // any other non-object (an array that is not all ids) is still refused, never replaced
+        std::fs::write(root.join(CORE_REL), "[1]").unwrap();
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"canvas": true})))).is_err());
-        assert_eq!(std::fs::read_to_string(root.join(CORE_REL)).unwrap(), "[\"canvas\"]");
+        assert_eq!(std::fs::read_to_string(root.join(CORE_REL)).unwrap(), "[1]");
         assert_eq!(vcfg_in(&root, &req("core-plugins", None)).unwrap(), serde_json::json!({}));
         let _ = std::fs::remove_dir_all(&root);
     }
