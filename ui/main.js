@@ -14945,7 +14945,7 @@ function propsModeCtl() {
    operator's default; written through set_font kind "corners", main.rs). settings.rs carries the
    row only on Linux: macOS and Windows 11 round their windows natively.
    The window is created transparent on Linux (main.rs page_window), so the corners are pure CSS
-   and a pick applies AT ONCE, no restart: html.os-wround (style.css) clips body to a 12px rounded
+   and a pick applies AT ONCE, no restart: html.os-wround (style.css) clips body to a 15px rounded
    rect and paints the theme background inside it. EFFECTIVE round = setting round AND the screen
    is composited AND the window is not maximized / fullscreen / tiled — GNOME's own rule (GTK
    draws square, opaque corners without a compositor and while maximized or tiled). The state
