@@ -15697,6 +15697,9 @@ function wfArm() {
   $("wf-min").onclick = () => inv("win_minimize").catch(noteErr);
   $("wf-close").onclick = () => inv("win_close").catch(noteErr);
   $("wf-max").onclick = wfToggleMax;
+  // winedge: the grips live OUTSIDE body. Round corners clip body (style.css #439) and
+  // clip-path clips hit-testing too, so a press in a rounded corner reached no grip at all.
+  document.documentElement.append($("wrz"));
   for (const g of document.querySelectorAll("#wrz i"))
     g.addEventListener("pointerdown", ev => wfBegin(g.dataset.d, ev, g));
   // capture phase: the press must be claimed before a tab bar handler sees it,
