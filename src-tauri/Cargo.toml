@@ -29,7 +29,11 @@ serde = { version = "1", features = ["derive"] }
 # preserve_order: unknown keys and opaque entries in .obsidian/bookmarks.json
 # must round-trip in FILE order (goal bmcompat, criterion 4) — indexmap 2.x
 # was already in the lock, this adds no new crate.
-serde_json = { version = "1", features = ["preserve_order"] }
+# `=` pin 1.0.157: RUSTSEC-2026-0649 (RawValue from Map skipped validation) and
+# RUSTSEC-2026-0650 (stack overflow parsing untrusted Value), both fixed in
+# 1.0.157 (published 2026-12-07; .crate sha256 debc07d7…b9cc). Source diff from
+# 1.0.154 reviewed, delta audit in supply-chain/audits.toml.
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 pulldown-cmark = "0.13"
 # graphctx: /regex/ terms in the graph Filters + Groups query (graphq.rs). ALREADY in
 # Cargo.lock at 1.13.2 (a transitive dep of the tauri tree); `=` pins that version,
