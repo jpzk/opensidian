@@ -157,6 +157,7 @@ var FR = null;
     const input = el("input", "fr-input"); input.type = "search"; input.placeholder = "Choose a file..."; input.spellcheck = false; input.autocomplete = "off";
     sw.appendChild(input);
     const pick = el("div", "fr-pick suggestion-container"); pick.hidden = true;
+    pick.addEventListener("scroll", ut);   // census: [frpick=] row geometry follows a wheel / key scroll of the list (#472)
     const list = el("div", "fr-list");
     left.append(sw, pick, list);
     const head = el("div", "fr-head");
