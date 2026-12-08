@@ -24,7 +24,9 @@
 #      (exact paths); symlinks are refused; any VENDOR.md (retired prose notes) is an error;
 #   e) lock published == registry time[version], and published is >= 42 days (six weeks) before
 #      added (the date the bytes landed in git), unless the lock carries an age_exemption for a security
-#      fix (reason "security-fix", the GHSA/CVE ids it fixes, who approved it; see age_exempt_ok).
+#      fix (reason "security-fix", the GHSA/CVE ids it fixes, who approved it; see age_exempt_ok), or an
+#      operator waiver (reason "operator-waiver" + who approved it) that still needs >= 7 days
+#      (age_waiver_ok; for a bundle, one age_exemption on the bundle covers its package-lock entries).
 # For every bundle (CodeMirror cm6.js, an esbuild bundle no upstream file matches): the bundle
 #   sha256 must equal the lock, its committed package-lock.json must exist, its non-dev packages
 #   must be exactly the lock's bundles[].packages (name, version, integrity), every package must
@@ -93,6 +95,16 @@ age_exempt_ok() {
     and (.advisories | type == "array" and length > 0
          and all(.[]; type == "string" and test("^(GHSA(-[23456789cfghjmpqrvwx]{4}){3}|CVE-[0-9]{4}-[0-9]{4,})$")))' <<<"$1" >/dev/null
 }
+# age_waiver_ok <library|bundle json>: operator waiver of the six-week rule (operator decision 2026-12-04:
+# versions younger than six weeks MAY be used). Shape: age_exemption = {reason: "operator-waiver",
+# approved: "<who + date>"} and nothing else. It never goes below MINDAYS_WAIVER: a release must still be
+# >= 7 days old on the day it is added. Hashes, registry integrity and publish date are proven exactly as
+# for every other library.
+MINDAYS_WAIVER=7
+age_waiver_ok() {
+  jq -e '.age_exemption | type == "object" and (keys == ["approved", "reason"])
+    and .reason == "operator-waiver" and (.approved | type == "string" and length > 0)' <<<"$1" >/dev/null
+}
 # a files[] "source" URL must be an immutable, commit-addressed raw file: https, one fixed host,
 # /<owner>/<repo>/<40-hex commit sha>/<path> (no branch or tag refs, no query, no '..', no userinfo)
 SRC_HOST=raw.githubusercontent.com
@@ -144,7 +156,9 @@ for ((i = 0; i < nlib; i++)); do
       if [ "$d" -ge "$MINDAYS" ]; then :
       elif age_exempt_ok "$L"; then
         ok "$id: published $pub only $d day(s) before added $add: six-week rule waived for a security fix ($(jq -r '.age_exemption.advisories | join(", ")' <<<"$L"))"
-      else err "$id: published $pub only $d day(s) before added $add (six-week rule: >= $MINDAYS; a security fix needs a well-formed age_exemption)"; fi
+      elif age_waiver_ok "$L" && [ "$d" -ge "$MINDAYS_WAIVER" ]; then
+        ok "$id: published $pub $d day(s) before added $add: six-week rule waived by operator ($(jq -r '.age_exemption.approved' <<<"$L")), >= $MINDAYS_WAIVER days"
+      else err "$id: published $pub only $d day(s) before added $add (six-week rule: >= $MINDAYS; a security fix or an operator waiver (>= $MINDAYS_WAIVER days) needs a well-formed age_exemption)"; fi
     else err "$id: lock needs published + added dates"; fi
   else
     err "$id: no version $ver in registry packument $reg/$name"
@@ -252,7 +266,10 @@ for ((i = 0; i < nb; i++)); do
     fi
     lpub=$(jq -r --arg n "$pn" '.packages[]?|select(.name==$n)|.published' <<<"$B")
     [ "$lpub" = "${rtime:0:10}" ] || err "bundle $bn: $pn@$pv lock published '$lpub' != registry ${rtime:0:10}"
-    d=$(days "$rtime" "$badd") && [ "$d" -ge "$MINDAYS" ] || err "bundle $bn: $pn@$pv published $rtime, < $MINDAYS days before added $badd"
+    if d=$(days "$rtime" "$badd"); then
+      [ "$d" -ge "$MINDAYS" ] || { age_waiver_ok "$B" && [ "$d" -ge "$MINDAYS_WAIVER" ]; } \
+        || err "bundle $bn: $pn@$pv published $rtime, $d day(s) before added $badd (>= $MINDAYS, or >= $MINDAYS_WAIVER with an operator-waiver age_exemption on the bundle)"
+    else err "bundle $bn: $pn@$pv: bad dates published '$rtime' added '$badd'"; fi
   done <<EOF_PL
 $(jq -r '.packages | to_entries[] | select(.key != "") | "\(.key) \(.value.version) \(.value.integrity) \(.value.resolved) \(.value.dev // false)"' "$vd/$pl")
 EOF_PL

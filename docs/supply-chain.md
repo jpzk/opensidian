@@ -4,21 +4,24 @@ Workflow: `.github/workflows/supply-chain.yml` (#188). It is the **one** workflo
 scanning and dependency policy work. Scripts live in `scripts/supply-chain/` (bash + jq + coreutils,
 no python/js tooling); their tests are in `scripts/supply-chain/tests/`.
 
-## Triggers (operator decision, 2026-11-17)
+## Triggers (operator decisions 2026-11-17, 2026-11-23)
 
 - push to `main`, `develop` and `release/**`
 - push of tags `v*`
 - weekly cron (Monday 04:23 UTC), so new advisories show up when no code changes
-- `workflow_dispatch` (input `codemirror_rebuild` turns on the opt-in rebuild job)
-- `workflow_call`, so `release.yml` can call it (no inputs)
+- `workflow_dispatch` (input `codemirror_rebuild` turns on the opt-in rebuild job; input `ref` picks
+  the ref to check out, empty = the dispatched ref)
+- `workflow_call`, so `release.yml` (no inputs) and `linux.yml` can call it
 
-There is **no `pull_request` trigger** (and never `pull_request_target`). Earlier versions of this
-workflow ran on every PR; that trigger was removed on purpose.
-
-**Consequence (accepted by the operator):** cargo audit / deny / vet and the CVE scans no longer gate
-PRs. An unaudited crate, a disallowed license or a vulnerable dependency is caught only **after** it
-has landed on `develop` (the push run turns red), not before the merge. Review new dependencies in
-the PR by hand and fix forward on develop.
+**Pull requests (operator 2026-11-23, supersedes the 2026-11-17 "no PR trigger" decision):** every PR
+to `develop` / `main` runs this whole workflow through `.github/workflows/linux.yml`
+(`pull_request` -> `workflow_call`), so pin-check, cargo audit / deny / vet, the vendored-JS CVE scan,
+the VEX check and the gate self-tests gate PRs again, with the same fail-closed jobs as a push run.
+There is still no `pull_request` trigger in `supply-chain.yml` itself and never
+`pull_request_target`: a fork PR runs with GitHub's read-only `GITHUB_TOKEN` and no secrets, and the
+calling job is `permissions: contents: read` (a called workflow can only narrow the caller's token).
+`linux.yml`'s `workflow_dispatch` input `pr` tests an open PR's head (`refs/pull/<n>/head`, passed
+here as `ref`) without pushing to that PR. See the header of `linux.yml`.
 
 `release.yml` branches named `v<ver>-release` are not matched by `release/**`; releases reach this
 workflow through `workflow_call` instead. The concurrency group includes `github.workflow` (the
@@ -166,22 +169,14 @@ Decisions and known gaps:
 - **`--bin`.** The release SBOM passes the built opensidian binary, so libraries linked only by the
   app binary (not by WebKit) are in the closure too.
 
-### glib-vendor-check
+### glib-vendor-check (removed)
 
-`scripts/supply-chain/glib-vendor-check.sh` proves `src-tauri/vendor/glib-0.18.5` is crates.io glib
-0.18.5 plus exactly one documented fix:
-
-- the crates.io sparse index cksum for glib 0.18.5 equals the sha256 pinned in `Cargo.toml`
-  (`233daaf6…0ee5`) and is not yanked (`yanked` must be `false`, else REFUSED), and the downloaded
-  `.crate` matches it;
-- the fetched index is a mutable file (each glib release adds a line), so the 0.18.5 *record* is
-  pinned: the sha256 of its canonical JSON `{name,vers,deps,cksum,features,yanked}`
-  (`INDEX_ENTRY_SHA`) must match, and the `.crate` download is `sha256sum -c` checked before it
-  enters the cache (#189);
-- the only file that differs between pristine and vendor is `src/variant_iter.rs`;
-- pristine + `glib-fix/variantstriter.patch` (sha256 pinned) == vendor, including file modes.
-
-The `Cargo.toml` comment at the `[patch.crates-io]` entry points at this script.
+Until the tauri 2.13 family, `src-tauri/vendor/glib-0.18.5` (crates.io glib 0.18.5 + the
+gtk-rs-core `b5a4071e` backport for RUSTSEC-2024-0429) was wired in by `[patch.crates-io]` and
+proven by `glib-vendor-check.sh`. tauri 2.13 / wry 0.58 use gtk 0.19 / webkit2gtk 3 and crates.io
+glib 0.22.x, which carries that fix upstream (glib >= 0.20), so the vendor tree, the patch, the
+script and its CI job were removed. glib is now an ordinary Cargo.lock crate that cargo audit,
+deny and vet check like any other.
 
 ### vex-check — ignored advisories
 
@@ -193,9 +188,9 @@ entry has a reason (`analysis.detail`) and an `opensidian:expires` date.
   (not counting resolved entries) differ;
 - any expiry is in the past, or an entry has no detail.
 
-**Resolved rule:** an entry with `analysis.state = resolved` (today RUSTSEC-2024-0429 on
-`pkg:cargo/glib@0.18.5`, fixed by the vendored patch) must **not** be in either ignore list. Its
-detail must name the `scripts/supply-chain/*.sh` that proves the fix (glib-vendor-check.sh).
+**Resolved rule:** an entry with `analysis.state = resolved` (fixed in what we ship, e.g. a
+vendored backport; none today, since the glib 0.18.5 backport is gone) must **not** be in either
+ignore list. Its detail must name the `scripts/supply-chain/*.sh` that proves the fix.
 
 `vex-osv-config.sh` turns the VEX into an osv-scanner config (`[[IgnoredVulns]]` with id and
 aliases, `effectiveUntil` = expiry). The config is written to `$RUNNER_TEMP/osvcfg`, outside the
@@ -238,6 +233,44 @@ The WebKit bundle CVE gate (formerly supply-chain.yml `webkit-bundle-cve`) runs 
 `appimage` job on that in-container WebKit part, both arches, and stays **blocking**.
 Locally, `sbom-local.sh` (without `--release`) still works: `--webkit podman` recreates the build
 container, `--skip webkit` is recorded in the SBOM.
+
+### Windows x86_64 — build, SBOM, CVE scan (windows.yml, called by release.yml)
+
+The Windows port (da2c0bb) is built by `.github/workflows/windows.yml`. That workflow is reusable
+(`workflow_call` from release.yml job `windows`, plus `workflow_dispatch`) and keeps the #420 guard:
+it runs only on `main`, `release/**`, `v*-release` and `v*` tags, never on `develop` or a feature branch.
+Its rows in the supply-chain picture:
+
+- **cargo audit / cargo deny / cargo vet**: these read `src-tauri/Cargo.lock`. The lockfile holds every
+  target's crates (`windows*`, `webview2-com*`, ...), so Windows crates are covered with no extra
+  setting. `deny.toml` `[graph]` has no `targets` list, which makes cargo-deny check all platforms.
+  Do **not** add a `targets` list unless it includes `x86_64-pc-windows-msvc` as well as the Linux and
+  macOS triples.
+- **SBOM**: job `sbom` (ubuntu-26.04, needs `build`). It runs `rust-sbom.sh --metadata <all-features>
+  --resolve <cargo metadata --locked --filter-platform x86_64-pc-windows-msvc> --target
+  x86_64-pc-windows-msvc`, then `vendor-sbom.sh`, then `scripts/supply-chain/windows-sbom.sh`.
+  windows-sbom.sh keeps only the crates in the Windows resolve and fails closed when a Linux-only or
+  macOS-only crate is left in. Non-cargo components come from the build job's
+  `build-info-windows-x86_64.env`:
+  - Windows (the OS root);
+  - the WebView2 Runtime: evergreen and **required, not bundled**;
+  - the WebView2Loader linkage;
+  - the MSVC C runtime, as linked according to `dumpbin /dependents` (VCRUNTIME static/dynamic,
+    UCRT from the OS);
+  - Inno Setup, with the version and the sha256 of `ISCC.exe` and `Setup.e32`.
+
+  Then `sbom-validate.sh --release` and `license-policy.sh` run. The output is
+  `opensidian-<ver>-windows-x86_64.cdx.json` + `.sha256`, uploaded as artifact
+  `sbom-windows-x86_64`, attested and attached to the draft by release.yml.
+- **CVE gate**: in the same `sbom` job, osv-scanner (pinned by `osv-install.sh`) scans the Windows SBOM
+  against `supply-chain/vex.cdx.json`. The gates are `osv-fixed-gate.sh` and the strict VEX gate, the
+  same as macOS. The gate is blocking: draft-release needs `windows`.
+- **After release**: `sbom-scan.yml` (every `*.cdx.json` release asset, category
+  `sbom-windows-x86_64`), the `sbom-crosscheck.sh` osv-scanner vs grype comparison (release assets;
+  `fetch-run` takes `sbom-windows-*` artifacts) and cvewatch (every `*.cdx.json` asset) pick the
+  Windows SBOM up by name pattern.
+- **Unsigned**: there is no Authenticode signature yet. The installer and the portable exe are
+  labelled UNSIGNED in the release.yml header and in the release notes.
 
 ### license-policy — the SBOM's licenses
 
@@ -284,12 +317,12 @@ job with node tooling:
 - **network isolation:** both esbuild calls run under `sudo unshare --net` (loopback only, dropped
   back to the runner uid). The step first proves that a curl to the registry *fails* inside that
   wrapper;
-- `build.sh check` (dependency publish dates ≤ 2026-09-01), then `cm6.js` sha256 must equal
+- `build.sh check` (dependency publish dates ≤ the recipe CUTOFF, 2026-11-27 since round 2), then `cm6.js` sha256 must equal
   `vendor.lock.json` `bundles[codemirror].sha256`.
 
-**Reproducibility:** tested locally (node v22.23.2, esbuild 0.28.2 from the lock, with and without
-the netns wrapper), the rebuild is **byte-for-byte identical**: sha256
-`19fc56d3959c27c6599d979c5f6333aecf15d19b98e1ef15758559040ca59392`, 645224 bytes. A flipped-byte
+**Reproducibility:** tested (round 2, 2026-12-04: node v24.21.0 sha256-pinned, esbuild 0.28.2 from the lock, built twice on
+the shared test box, without the netns wrapper), the rebuild is **byte-for-byte identical**: sha256
+`6bf7ee9dfdd49bf82bd1adb231ea71a50dde56f4310ee366386190f962e5f8b7`, 651934 bytes. A flipped-byte
 copy fails. CI confirmation on node 24.21.0 is recorded in the PR / goal progress notes.
 
 ### release.yml integration
@@ -320,7 +353,11 @@ The draft has 15 CI assets: the ten packages, SHA256SUMS, and `opensidian-<ver>-
 5. Ignoring an advisory → VEX entry plus `deny.toml` + `audit.toml` (see vex-check).
 6. Vendored JS → update `ui/vendor/vendor.lock.json` (registry integrity, tarball URL, publish
    date ≥ 6 weeks old, per-file tarball path + sha256), then run
-   `scripts/supply-chain/vendor-verify.sh`.
+   `scripts/supply-chain/vendor-verify.sh`. Younger releases need an `age_exemption`: a security fix
+   (`{reason: "security-fix", advisories: [GHSA/CVE ids], approved}`, any age) or an operator waiver
+   (`{reason: "operator-waiver", approved}`, still ≥ 7 days old when added; operator decision
+   2026-12-04). For the CodeMirror bundle the waiver sits on the bundle entry and covers its
+   package-lock packages.
 
 ## Limits
 

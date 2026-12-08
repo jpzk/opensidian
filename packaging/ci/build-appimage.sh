@@ -76,7 +76,24 @@ if [ "$FLAVOR" = portable ]; then
   # libwayland-client and needs its newer symbols (wl_display_create_queue_with_name, mesa 26); a bundled
   # older copy on LD_LIBRARY_PATH shadows it, libEGL_mesa fails to load, and WebKitWebProcess aborts with
   # "Could not create default EGL display: EGL_BAD_PARAMETER" (measured on fresh F44/U26.04, 2026-10-03).
-  EXCL='^(ld-linux|libc\.so|libm\.so|libdl\.so|libpthread\.so|librt\.so|libutil\.so|libresolv\.so|libmvec\.so|libnss_|libanl\.so|libthread_db|libstdc\+\+|libgcc_s|libGL\.so|libGLX|libGLdispatch|libOpenGL|libEGL|libdrm|libgbm|libglapi|libwayland-|libX|libxcb|libfontconfig|libfreetype|libexpat|libz\.so|libasound|libcom_err|libcrypt\.so|libkeyutils|libgpg-error)'
+  # EXCEPT libwayland-server (BUNDLED again, v0.9.7 release blocker): libwebkit2gtk-4.1 NEEDs it, stock
+  # Ubuntu 26.04/24.04 do not ship it (only libgbm pulls it in), so the loader aborted before main()
+  # (rc 127). Not the EGL shadowing case: libEGL_mesa links libwayland-client, not -server, and the
+  # bundled copy (wayland 1.26.0, F44) is newer than any host's, a symbol superset for host libgbm.
+  # #298 (host-provided, evidence: packaging/appimage/inventory/reachability/, RESULT of goal appimg-298):
+  #   krb5 (libgssapi_krb5/libkrb5/libk5crypto/libkrb5support): needed ONLY by libsoup's GSSAPI
+  #     "Negotiate" auth; its own deps libcom_err/libkeyutils were already host-provided, so a
+  #     bundled krb5 mixed with host com_err was inconsistent. 19 osv alerts/arch.
+  #   libsqlite3: webkit localStorage/IndexedDB + libsoup cookie/HSTS db; stable C ABI, on every
+  #     desktop distro. 11 alerts/arch.
+  #   (libdbus-1 was host-provided by #298 too: BUNDLED again, v0.9.7 release blocker - opensidian
+  #     itself NEEDs libdbus-1.so.3 and minimal Debian 12 has no libdbus-1-3, rc 127 before main().
+  #     The D-Bus wire protocol is stable, so a bundled client talks to any host bus; the 4 #298
+  #     alerts were all dbus-daemon/server-transport flaws, and no daemon is bundled.)
+  #   libmount/libblkid (util-linux): libgio's mount-table monitor only; on every Linux. 4.
+  # Guarded by scripts/supply-chain/appimage-excl-check.sh (run below and on the SBOM in release.yml):
+  # removing any of these from EXCL, or one reappearing in the AppDir/SBOM, fails the build.
+  EXCL='^(ld-linux|libc\.so|libm\.so|libdl\.so|libpthread\.so|librt\.so|libutil\.so|libresolv\.so|libmvec\.so|libnss_|libanl\.so|libthread_db|libstdc\+\+|libgcc_s|libGL\.so|libGLX|libGLdispatch|libOpenGL|libEGL|libdrm|libgbm|libglapi|libwayland-(client|cursor|egl)|libX|libxcb|libfontconfig|libfreetype|libexpat|libz\.so|libasound|libcom_err|libcrypt\.so|libkeyutils|libgpg-error|libgssapi_krb5|libkrb5\.so|libk5crypto|libkrb5support|libsqlite3|libmount|libblkid)'
 
   echo "[appdir] ldd closure (minus excludelist)"
   { ldd "$BIN"
@@ -144,10 +161,13 @@ if [ "$FLAVOR" = portable ]; then
     miss=$(comm -23 <(bsyms "$f") <(bsyms "$BROTLI_LIBS/libbrotli$l.so.1"))
     [ -z "$miss" ] || { echo "FAIL: built libbrotli$l.so.1 lacks symbols of the bundled copy: $miss" >&2; exit 1; }
     rm -f "$f"; install -m 0755 "$BROTLI_LIBS/libbrotli$l.so.1" "$f"
-    objdump -p "$f" | grep -q "SONAME *libbrotli$l.so.1" || { echo "FAIL: $f soname" >&2; exit 1; }
+    objdump -p "$f" | grep "SONAME *libbrotli$l.so.1" >/dev/null || { echo "FAIL: $f soname" >&2; exit 1; }
     echo "[brotli] bundled $f ($BROTLI_VER)"
   done
   rm -rf "$BROTLI_SRC" "$BROTLI_LIBS"
+
+  # #298: no excluded library may be in the AppDir (cp -n above, brotli, or a future copy step)
+  bash scripts/supply-chain/appimage-excl-check.sh --appdir "$APPDIR"
 
   # ---- portfix: point the BUNDLED libwebkit2gtk at the AppDir copies (Tauri's AppImage trick) ----
   # The two compiled-in dirs (helper dir = $WKEXEC, injected-bundle dir = dirname $WKBUNDLE + "/")
@@ -199,6 +219,17 @@ case "${VAULT_DIR-}" in ''|/*) ;; *) export VAULT_DIR="$PWD/$VAULT_DIR" ;; esac
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export GSETTINGS_SCHEMA_DIR="$HERE/usr/share/glib-2.0/schemas"
 export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+# GStreamer plugins are host-provided (#298 bundles none), but the bundled libgstreamer reaches no host
+# plugin dir by itself (its built-in default is no host path), so WebKit registered 0 plugins and no
+# recording played (0.9.8 draft). Search every host layout that exists; a user-set
+# GST_PLUGIN_SYSTEM_PATH_1_0 wins.
+if [ -z "${GST_PLUGIN_SYSTEM_PATH_1_0-}" ]; then
+  GP=
+  for g in "/usr/lib/$(uname -m)-linux-gnu/gstreamer-1.0" /usr/lib64/gstreamer-1.0 /usr/lib/gstreamer-1.0; do
+    [ -d "$g" ] && GP="${GP:+$GP:}$g"
+  done
+  [ -z "$GP" ] || export GST_PLUGIN_SYSTEM_PATH_1_0="$GP"
+fi
 cd "$HERE" || { echo "opensidian: cannot cd into $HERE" >&2; exit 1; }
 exec "$HERE/usr/bin/opensidian" "${ARGS[@]}"
 RUN
@@ -207,7 +238,7 @@ else
   cat > "$APPDIR/AppRun" <<'RUN'
 #!/bin/bash
 HERE="$(dirname "$(readlink -f "$0")")"
-if ! ldconfig -p 2>/dev/null | grep -q 'libwebkit2gtk-4\.1\.so'; then
+if ! ldconfig -p 2>/dev/null | grep 'libwebkit2gtk-4\.1\.so' >/dev/null; then
   echo "opensidian: system libwebkit2gtk-4.1 not found — this is the slim build." >&2
   echo "Install it:" >&2
   echo "  Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0" >&2

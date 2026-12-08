@@ -17,7 +17,6 @@ check() { local name=$1 f=$2 q=$3; if jq -e "$q" "$f" >/dev/null 2>&1; then ok "
 
 s=$t/tree; mkdir -p "$s/scripts/supply-chain" "$s/src-tauri" "$s/packaging/flatpak" "$s/packaging/ci"
 cp "$here/sbom-local.sh" "$here/rust-sbom.sh" "$here/flatpak-sbom.sh" "$here/sbom-merge.sh" "$here/sbom-validate.sh" "$s/scripts/supply-chain/"
-cp "$here/glib-vendor-check.sh" "$s/scripts/supply-chain/"   # rust-sbom.sh reads CRATE_SHA from it
 cp "$root/src-tauri/Cargo.lock" "$root/src-tauri/Cargo.toml" "$s/src-tauri/"
 cp "$root/packaging/flatpak/dev.koto.opensidian.yml" "$s/packaging/flatpak/"
 echo '{"version":"9.8.7"}' >"$s/src-tauri/tauri.conf.json"

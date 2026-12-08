@@ -3,7 +3,7 @@
 # android-sbom.sh self-test, offline (bash + jq; no cargo, no gradle, no network).
 # The fixture checkout is written into a temp dir by this script (no build.gradle / Cargo.lock is
 # committed under tests/, so GitHub's dependency graph never picks fixture coordinates up):
-#   Cargo.lock: opensidian -> jni, libc, serde, gtk -> glib (path-patched); aarch64 resolve: no gtk, no glib
+#   Cargo.lock: opensidian -> jni, libc, serde, gtk -> glib; aarch64 resolve: no gtk, no glib
 #   Gradle: classpath AGP + kotlin plugin, buildSrc AGP, implementation webkit/appcompat,
 #           testImplementation junit, apply(from = "tauri.build.gradle.kts") (absent, gitignored),
 #           wrapper 8.14.3 with distributionSha256Sum, RustPlugin targetList aarch64,armv7,x86_64
@@ -37,6 +37,8 @@ version = 4
 [[package]]
 name = "glib"
 version = "0.18.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9999999999999999999999999999999999999999999999999999999999999999"
 
 [[package]]
 name = "gtk"

@@ -87,6 +87,7 @@ NE=$(echo "$LINE" | grep -oE '[0-9]+ errors?' | grep -oE '[0-9]+')
 say "rpmlint: $LINE"
 [ "${NE:-x}" = 0 ] || die "rpmlint reports ${NE:-?} errors ($L/rpmlint.log)"
 grep -q 'libwebkit2gtk-4.1.so.0' $L/requires.txt || die "requires lacks libwebkit2gtk-4.1.so.0"
+grep -qx 'gstreamer1-plugins-good' $L/requires.txt || die "requires lacks gstreamer1-plugins-good (webm/opus playback: matroskademux, autoaudiosink)"
 for f in /usr/bin/opensidian /usr/share/applications/dev.koto.opensidian.desktop /usr/share/metainfo/dev.koto.opensidian.metainfo.xml \
          /usr/share/icons/hicolor/{48x48,64x64,128x128,256x256,512x512}/apps/dev.koto.opensidian.png /usr/share/icons/hicolor/scalable/apps/dev.koto.opensidian.svg; do
   grep -qx "$f" $L/files.txt || die "rpm lacks $f"

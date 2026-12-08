@@ -19,9 +19,6 @@ url = "https://raw.githubusercontent.com/mozilla/supply-chain/main/audits.toml"
 [imports.zcash]
 url = "https://raw.githubusercontent.com/zcash/rust-ecosystem/main/supply-chain/audits.toml"
 
-[policy.glib]
-audit-as-crates-io = true
-
 [[exemptions.aho-corasick]]
 version = "1.1.5"
 criteria = "safe-to-deploy"
@@ -30,45 +27,86 @@ criteria = "safe-to-deploy"
 version = "2.0.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.alloc-no-stdlib]]
+version = "3.0.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
 [[exemptions.alloc-stdlib]]
 version = "0.2.4"
 criteria = "safe-to-deploy"
+
+[[exemptions.alloc-stdlib]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.android_system_properties]]
 version = "0.1.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.anyhow]]
-version = "1.0.104"
+version = "1.0.105"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.arrayvec]]
 version = "0.7.8"
 criteria = "safe-to-deploy"
 
+[[exemptions.async-channel]]
+version = "2.5.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.atk]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.atk-sys]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.autocfg]]
 version = "1.5.1"
 criteria = "safe-to-deploy"
 
-[[exemptions.bitflags]]
-version = "2.13.1"
+[[exemptions.base64]]
+version = "0.23.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.bit-vec]]
+version = "0.10.2"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.bitflags]]
+version = "2.13.2"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.block-buffer]]
+version = "0.12.1"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.brotli]]
 version = "8.0.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.brotli]]
+version = "9.1.3"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
 [[exemptions.brotli-decompressor]]
 version = "5.0.3"
 criteria = "safe-to-deploy"
+
+[[exemptions.brotli-decompressor]]
+version = "6.4.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.bs58]]
 version = "0.5.1"
@@ -79,31 +117,29 @@ version = "1.25.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.bytemuck_derive]]
-version = "1.12.0"
+version = "1.12.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.byteorder-lite]]
 version = "0.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.bytes]]
-version = "1.12.1"
+version = "1.12.2"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.cairo-rs]]
-version = "0.18.5"
+version = "0.22.11"
 criteria = "safe-to-deploy"
 
 [[exemptions.cairo-sys-rs]]
-version = "0.18.2"
-criteria = "safe-to-deploy"
-
-[[exemptions.camino]]
-version = "1.2.5"
+version = "0.22.9"
 criteria = "safe-to-deploy"
 
 [[exemptions.cargo-platform]]
-version = "0.1.9"
+version = "0.3.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.cargo_metadata]]
@@ -111,24 +147,32 @@ version = "0.19.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.cargo_toml]]
-version = "0.22.3"
+version = "1.0.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.cc]]
-version = "1.4.4"
+version = "1.12.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.cesu8]]
 version = "1.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.cfb]]
-version = "0.7.3"
+version = "0.14.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.cfg-expr]]
-version = "0.15.8"
+version = "0.20.11"
 criteria = "safe-to-deploy"
+
+[[exemptions.cfg-if]]
+version = "1.0.5"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.chrono]]
 version = "0.4.45"
@@ -139,8 +183,18 @@ version = "0.3.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.combine]]
-version = "4.6.8"
+version = "4.6.9"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.concurrent-queue]]
+version = "2.5.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.const-oid]]
+version = "0.10.3"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.cookie]]
 version = "0.18.3"
@@ -160,52 +214,53 @@ version = "0.2.17"
 criteria = "safe-to-deploy"
 
 [[exemptions.crc32fast]]
-version = "1.5.1"
+version = "1.5.6"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.crossbeam-channel]]
-version = "0.5.16"
+version = "0.5.4"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.crossbeam-utils]]
-version = "0.8.22"
+version = "0.8.23"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.crypto-common]]
 version = "0.1.7"
 criteria = "safe-to-deploy"
 
-[[exemptions.ctor]]
-version = "0.8.0"
+[[exemptions.crypto-common]]
+version = "0.2.2"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
-[[exemptions.ctor-proc-macro]]
-version = "0.0.7"
+[[exemptions.ctor]]
+version = "1.0.14"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.darling]]
-version = "0.23.0"
+version = "0.24.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.darling_core]]
-version = "0.23.0"
+version = "0.24.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.darling_macro]]
-version = "0.23.0"
+version = "0.24.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
-[[exemptions.defmt]]
-version = "1.1.1"
+[[exemptions.deranged]]
+version = "0.5.9"
 criteria = "safe-to-deploy"
-
-[[exemptions.defmt-macros]]
-version = "1.1.1"
-criteria = "safe-to-deploy"
-
-[[exemptions.defmt-parser]]
-version = "1.0.0"
-criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.derive_more]]
 version = "2.1.1"
@@ -219,9 +274,15 @@ criteria = "safe-to-deploy"
 version = "0.10.7"
 criteria = "safe-to-deploy"
 
-[[exemptions.dirs]]
-version = "6.0.0"
+[[exemptions.digest]]
+version = "0.11.3"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.dirs]]
+version = "7.0.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.dirs-sys]]
 version = "0.5.0"
@@ -244,8 +305,9 @@ version = "0.4.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.dom_query]]
-version = "0.27.0"
+version = "0.30.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.dpi]]
 version = "0.1.2"
@@ -259,14 +321,6 @@ criteria = "safe-to-deploy"
 version = "0.3.5"
 criteria = "safe-to-deploy"
 
-[[exemptions.dtor]]
-version = "0.3.0"
-criteria = "safe-to-deploy"
-
-[[exemptions.dtor-proc-macro]]
-version = "0.0.6"
-criteria = "safe-to-deploy"
-
 [[exemptions.dyn-clone]]
 version = "1.0.20"
 criteria = "safe-to-deploy"
@@ -276,8 +330,9 @@ version = "2.4.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.embed-resource]]
-version = "3.0.11"
+version = "3.0.12"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.embed_plist]]
 version = "1.2.2"
@@ -291,8 +346,22 @@ criteria = "safe-to-deploy"
 version = "0.7.12"
 criteria = "safe-to-deploy"
 
+[[exemptions.equivalent]]
+version = "1.0.3"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
 [[exemptions.erased-serde]]
-version = "0.4.10"
+version = "0.4.11"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.event-listener]]
+version = "5.4.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.event-listener-strategy]]
+version = "0.5.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.fastrand]]
@@ -303,17 +372,24 @@ criteria = "safe-to-deploy"
 version = "0.4.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.fearless_simd]]
+version = "1.3.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
 [[exemptions.field-offset]]
 version = "0.3.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.find-msvc-tools]]
-version = "0.1.11"
+version = "0.1.16"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.flate2]]
-version = "1.1.10"
+version = "1.1.11"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.font-types]]
 version = "0.11.3"
@@ -337,31 +413,31 @@ version = "0.3.34"
 criteria = "safe-to-deploy"
 
 [[exemptions.gdk]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.gdk-pixbuf]]
-version = "0.18.5"
+version = "0.22.11"
 criteria = "safe-to-deploy"
 
 [[exemptions.gdk-pixbuf-sys]]
-version = "0.18.0"
+version = "0.22.9"
 criteria = "safe-to-deploy"
 
 [[exemptions.gdk-sys]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.gdkwayland-sys]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.gdkx11]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.gdkx11-sys]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.generic-array]]
@@ -373,31 +449,27 @@ version = "0.2.24"
 criteria = "safe-to-deploy"
 
 [[exemptions.getrandom]]
-version = "0.2.17"
-criteria = "safe-to-deploy"
-
-[[exemptions.getrandom]]
 version = "0.3.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.gio]]
-version = "0.18.4"
+version = "0.22.11"
 criteria = "safe-to-deploy"
 
 [[exemptions.gio-sys]]
-version = "0.18.1"
+version = "0.22.11"
 criteria = "safe-to-deploy"
 
 [[exemptions.glib]]
-version = "0.18.5"
+version = "0.22.11"
 criteria = "safe-to-deploy"
 
 [[exemptions.glib-macros]]
-version = "0.18.5"
+version = "0.22.11"
 criteria = "safe-to-deploy"
 
 [[exemptions.glib-sys]]
-version = "0.18.1"
+version = "0.22.11"
 criteria = "safe-to-deploy"
 
 [[exemptions.glifo]]
@@ -409,19 +481,19 @@ version = "0.3.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.gobject-sys]]
-version = "0.18.0"
+version = "0.22.9"
 criteria = "safe-to-deploy"
 
 [[exemptions.gtk]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.gtk-sys]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.gtk3-macros]]
-version = "0.18.2"
+version = "0.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.guillotiere]]
@@ -429,8 +501,9 @@ version = "0.7.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.hashbrown]]
-version = "0.17.1"
+version = "0.17.2"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.hayro]]
 version = "0.7.1"
@@ -440,33 +513,42 @@ criteria = "safe-to-deploy"
 version = "0.3.0"
 criteria = "safe-to-deploy"
 
-[[exemptions.hayro-cmap]]
-version = "0.1.0"
+[[exemptions.hayro-ccitt]]
+version = "0.4.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.hayro-cmap]]
+version = "0.1.1"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.hayro-interpret]]
 version = "0.7.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.hayro-jbig2]]
-version = "0.3.0"
+version = "0.3.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.hayro-jpeg2000]]
 version = "0.3.5"
 criteria = "safe-to-deploy"
 
 [[exemptions.hayro-postscript]]
-version = "0.1.0"
+version = "0.2.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.hayro-syntax]]
 version = "0.7.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.html5ever]]
-version = "0.38.0"
+version = "0.40.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.http]]
 version = "1.5.0"
@@ -484,29 +566,38 @@ criteria = "safe-to-deploy"
 version = "1.10.1"
 criteria = "safe-to-deploy"
 
-[[exemptions.hyper]]
-version = "1.11.1"
+[[exemptions.hybrid-array]]
+version = "0.4.15"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.hyper]]
+version = "1.13.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.hyper-util]]
-version = "0.1.20"
+version = "0.1.21"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.iana-time-zone]]
 version = "0.1.65"
 criteria = "safe-to-deploy"
 
 [[exemptions.ico]]
-version = "0.5.0"
+version = "0.6.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.icu_collections]]
 version = "2.3.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.icu_locale_core]]
-version = "2.3.0"
+version = "2.4.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.icu_normalizer]]
 version = "2.3.0"
@@ -525,8 +616,9 @@ version = "2.3.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.icu_provider]]
-version = "2.3.1"
+version = "2.4.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.ident_case]]
 version = "1.0.1"
@@ -549,48 +641,81 @@ version = "1.9.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.indexmap]]
-version = "2.14.1"
+version = "2.14.2"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.infer]]
-version = "0.19.0"
+version = "0.22.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.ipnet]]
-version = "2.12.1"
+version = "2.5.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.itoa]]
-version = "1.0.18"
+version = "1.0.19"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.javascriptcore-rs]]
-version = "1.1.2"
+version = "2.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.javascriptcore-rs-sys]]
-version = "1.1.1"
+version = "2.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.jiff]]
-version = "0.2.35"
+version = "0.2.46"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.jiff]]
+version = "1.0.3"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.jiff-core]]
-version = "0.1.0"
-criteria = "safe-to-deploy"
-
-[[exemptions.jiff-static]]
-version = "0.2.35"
-criteria = "safe-to-deploy"
-
-[[exemptions.jiff-tzdb]]
 version = "0.1.8"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.jiff-core]]
+version = "1.0.2"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.jiff-static]]
+version = "0.2.46"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.jiff-static]]
+version = "1.0.3"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.jiff-tzdb]]
+version = "0.1.10"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.jiff-tzdb]]
+version = "1.0.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.jiff-tzdb-platform]]
 version = "0.1.3"
 criteria = "safe-to-deploy"
+
+[[exemptions.jiff-tzdb-platform]]
+version = "1.0.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.jni]]
 version = "0.21.1"
@@ -609,56 +734,66 @@ version = "0.4.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.js-sys]]
-version = "0.3.104"
+version = "0.3.107"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.json-patch]]
-version = "3.0.1"
+version = "5.0.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.jsonptr]]
-version = "0.6.3"
+version = "0.8.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.keyboard-types]]
-version = "0.7.0"
+version = "0.8.3"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.kurbo]]
 version = "0.13.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.landlock]]
-version = "0.4.7"
+version = "0.4.8"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.libappindicator]]
-version = "0.9.0"
+version = "0.10.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.libappindicator-sys]]
-version = "0.9.0"
+version = "0.10.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.libc]]
-version = "0.2.189"
+version = "0.2.191"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.libdbus-sys]]
 version = "0.2.7"
 criteria = "safe-to-deploy"
 
 [[exemptions.libloading]]
-version = "0.7.4"
+version = "0.9.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.libredox]]
-version = "0.1.21"
+version = "0.1.25"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.linebender_resource_handle]]
 version = "0.1.1"
 criteria = "safe-to-deploy"
+
+[[exemptions.link-section]]
+version = "0.19.4"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.litemap]]
 version = "0.8.3"
@@ -669,12 +804,14 @@ version = "0.4.14"
 criteria = "safe-to-deploy"
 
 [[exemptions.log]]
-version = "0.4.34"
+version = "0.4.35"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.markup5ever]]
-version = "0.38.0"
+version = "0.40.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.memchr]]
 version = "2.8.3"
@@ -685,28 +822,35 @@ version = "0.9.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.mime]]
-version = "0.3.17"
+version = "0.3.18"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.miniz_oxide]]
 version = "0.9.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.mio]]
-version = "1.2.2"
+version = "1.2.5"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.moxcms]]
 version = "0.8.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.muda]]
-version = "0.19.3"
+version = "0.22.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.ndk]]
 version = "0.9.0"
 criteria = "safe-to-deploy"
+
+[[exemptions.ndk-context]]
+version = "0.1.1"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.ndk-sys]]
 version = "0.6.0+11769913"
@@ -722,10 +866,6 @@ criteria = "safe-to-deploy"
 
 [[exemptions.num_enum_derive]]
 version = "0.7.6"
-criteria = "safe-to-deploy"
-
-[[exemptions.objc2]]
-version = "0.6.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.objc2-app-kit]]
@@ -773,11 +913,11 @@ version = "1.21.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.pango]]
-version = "0.18.3"
+version = "0.22.9"
 criteria = "safe-to-deploy"
 
 [[exemptions.pango-sys]]
-version = "0.18.0"
+version = "0.22.11"
 criteria = "safe-to-deploy"
 
 [[exemptions.parking_lot]]
@@ -796,33 +936,56 @@ criteria = "safe-to-deploy"
 version = "0.13.1"
 criteria = "safe-to-deploy"
 
-[[exemptions.phf_codegen]]
-version = "0.13.1"
+[[exemptions.phf]]
+version = "0.14.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.phf_codegen]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.phf_generator]]
 version = "0.13.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.phf_generator]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
 [[exemptions.phf_macros]]
 version = "0.13.1"
 criteria = "safe-to-deploy"
+
+[[exemptions.phf_macros]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.phf_shared]]
 version = "0.13.1"
 criteria = "safe-to-deploy"
 
-[[exemptions.pic-scale]]
-version = "0.7.11"
+[[exemptions.phf_shared]]
+version = "0.14.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.pic-scale]]
+version = "0.7.14"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.pin-project-lite]]
-version = "0.2.17"
+version = "0.2.19"
 criteria = "safe-to-deploy"
 
 [[exemptions.plist]]
-version = "1.10.0"
+version = "1.10.5"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.png]]
 version = "0.18.1"
@@ -836,21 +999,14 @@ criteria = "safe-to-deploy"
 version = "1.15.0"
 criteria = "safe-to-deploy"
 
-[[exemptions.portable-atomic-util]]
-version = "0.2.7"
-criteria = "safe-to-deploy"
-
 [[exemptions.potential_utf]]
 version = "0.1.6"
 criteria = "safe-to-deploy"
 
-[[exemptions.proc-macro-crate]]
-version = "1.3.1"
+[[exemptions.powerfmt]]
+version = "0.2.1"
 criteria = "safe-to-deploy"
-
-[[exemptions.proc-macro-crate]]
-version = "2.0.2"
-criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.proc-macro-crate]]
 version = "3.5.0"
@@ -874,8 +1030,9 @@ version = "0.1.30"
 criteria = "safe-to-deploy"
 
 [[exemptions.quick-xml]]
-version = "0.41.0"
+version = "0.42.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.r-efi]]
 version = "5.3.0"
@@ -894,8 +1051,9 @@ version = "0.5.18"
 criteria = "safe-to-deploy"
 
 [[exemptions.redox_users]]
-version = "0.5.2"
+version = "0.5.3"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.ref-cast]]
 version = "1.0.27"
@@ -906,20 +1064,24 @@ version = "1.0.27"
 criteria = "safe-to-deploy"
 
 [[exemptions.regex]]
-version = "1.13.1"
+version = "1.13.2"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.regex-automata]]
-version = "0.4.18"
+version = "0.4.19"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.regex-syntax]]
-version = "0.8.11"
+version = "0.8.12"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.reqwest]]
-version = "0.13.4"
+version = "0.13.5"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.rustc-hash]]
 version = "2.1.3"
@@ -942,8 +1104,9 @@ version = "0.9.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.schemars]]
-version = "1.2.2"
+version = "1.2.3"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.schemars_derive]]
 version = "0.8.22"
@@ -954,8 +1117,9 @@ version = "1.2.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.selectors]]
-version = "0.36.1"
+version = "0.41.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.self_cell]]
 version = "1.3.0"
@@ -983,24 +1147,28 @@ version = "0.29.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_json]]
-version = "1.0.151"
+version = "1.0.154"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.serde_repr]]
 version = "0.1.21"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_spanned]]
-version = "0.6.9"
+version = "1.1.3"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.serde_with]]
-version = "3.22.0"
+version = "3.25.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.serde_with_macros]]
-version = "3.22.0"
+version = "3.25.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.serialize-to-javascript]]
 version = "0.1.2"
@@ -1011,16 +1179,23 @@ version = "0.1.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.servo_arc]]
-version = "0.4.3"
+version = "0.5.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.sha2]]
+version = "0.11.1"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.simd-adler32]]
 version = "0.3.10"
 criteria = "safe-to-deploy"
 
 [[exemptions.siphasher]]
-version = "1.0.3"
+version = "1.0.4"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.skrifa]]
 version = "0.42.1"
@@ -1029,6 +1204,11 @@ criteria = "safe-to-deploy"
 [[exemptions.slab]]
 version = "0.4.12"
 criteria = "safe-to-deploy"
+
+[[exemptions.smallvec]]
+version = "1.16.6"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.socket2]]
 version = "0.6.5"
@@ -1039,47 +1219,61 @@ version = "0.4.8"
 criteria = "safe-to-deploy"
 
 [[exemptions.soup3]]
-version = "0.5.0"
+version = "0.9.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.soup3-sys]]
-version = "0.5.0"
+version = "0.9.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.stable_deref_trait]]
 version = "1.2.1"
 criteria = "safe-to-deploy"
 
-[[exemptions.string_cache]]
-version = "0.9.0"
+[[exemptions.static_vcruntime]]
+version = "3.0.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.string_cache]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.string_cache_codegen]]
-version = "0.6.1"
+version = "0.11.2"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.swift-rs]]
-version = "1.0.8"
+version = "1.0.9"
 criteria = "safe-to-deploy"
-
-[[exemptions.syn]]
-version = "1.0.109"
-criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.syn]]
 version = "2.0.119"
 criteria = "safe-to-deploy"
 
 [[exemptions.syn]]
-version = "3.0.4"
+version = "3.0.10"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.synstructure]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.system-deps]]
+version = "7.0.8"
 criteria = "safe-to-deploy"
 
 [[exemptions.system-deps]]
-version = "6.2.2"
+version = "9.0.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.tao]]
-version = "0.35.3"
+version = "0.38.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.tao-macros]]
@@ -1087,40 +1281,41 @@ version = "0.1.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.target-lexicon]]
-version = "0.12.16"
+version = "0.13.5"
 criteria = "safe-to-deploy"
 
 [[exemptions.tauri]]
-version = "2.11.5"
+version = "2.13.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.tauri-build]]
-version = "2.6.3"
+version = "2.8.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.tauri-codegen]]
-version = "2.6.3"
+version = "2.8.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.tauri-macros]]
-version = "2.6.3"
+version = "2.8.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.tauri-runtime]]
-version = "2.11.3"
+version = "2.13.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.tauri-runtime-wry]]
-version = "2.11.4"
+version = "2.13.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.tauri-utils]]
-version = "2.9.3"
+version = "2.11.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.tauri-winres]]
-version = "0.3.6"
+version = "0.3.7"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.tendril]]
 version = "0.5.1"
@@ -1131,16 +1326,18 @@ version = "1.0.69"
 criteria = "safe-to-deploy"
 
 [[exemptions.thiserror]]
-version = "2.0.20"
+version = "2.0.21"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.thiserror-impl]]
 version = "1.0.69"
 criteria = "safe-to-deploy"
 
 [[exemptions.thiserror-impl]]
-version = "2.0.20"
+version = "2.0.21"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.time]]
 version = "0.3.55"
@@ -1151,53 +1348,44 @@ version = "0.2.32"
 criteria = "safe-to-deploy"
 
 [[exemptions.tinystr]]
-version = "0.8.4"
+version = "0.8.5"
 criteria = "safe-to-deploy"
-
-[[exemptions.tinyvec]]
-version = "1.12.0"
-criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.tokio]]
-version = "1.53.3"
+version = "1.54.1"
 criteria = "safe-to-deploy"
-notes = "security fix RUSTSEC-2026-0386 (AsyncFd::new I/O-safety unsoundness, patched >= 1.53.3; opensidian never calls AsyncFd, bumped anyway); delta 1.53.1 -> 1.53.3 (tag sha1 a85c3f5b, published by Darksonn) read by jpzk 2026-11-23: CHANGELOG 1.53.2 + 1.53.3 = AsyncFd::register (unsafe) added + safe constructors deprecated (#8587), sync/rt/fs waker-outside-lock and overflow fixes, no build.rs, deps unchanged; bytecode-alliance trusts Darksonn only via a local [[trusted]] entry, which cargo vet does not import; exempt from the six-week rule (operator standing CVE rule); EXPIRES 2027-02-23: replace with an imported audit"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.tokio-util]]
-version = "0.7.19"
+version = "0.7.20"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.toml]]
-version = "0.8.2"
+version = "1.2.3+spec-1.1.0"
 criteria = "safe-to-deploy"
-
-[[exemptions.toml]]
-version = "0.9.12+spec-1.1.0"
-criteria = "safe-to-deploy"
-
-[[exemptions.toml]]
-version = "1.1.4+spec-1.1.0"
-criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.toml_datetime]]
-version = "0.6.3"
-criteria = "safe-to-deploy"
-
-[[exemptions.toml_edit]]
-version = "0.19.15"
-criteria = "safe-to-deploy"
-
-[[exemptions.toml_edit]]
-version = "0.25.13+spec-1.1.0"
-criteria = "safe-to-deploy"
-
-[[exemptions.toml_parser]]
 version = "1.1.3+spec-1.1.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.toml_edit]]
+version = "0.25.21+spec-1.1.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.toml_parser]]
+version = "1.1.7+spec-1.1.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.toml_writer]]
-version = "1.1.2+spec-1.1.0"
+version = "1.2.0+spec-1.1.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.tower]]
 version = "0.5.3"
@@ -1220,7 +1408,7 @@ version = "0.1.44"
 criteria = "safe-to-deploy"
 
 [[exemptions.tray-icon]]
-version = "0.24.2"
+version = "0.27.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.type-map]]
@@ -1236,17 +1424,20 @@ criteria = "safe-to-deploy"
 version = "1.20.1"
 criteria = "safe-to-deploy"
 
-[[exemptions.unic-ucd-version]]
-version = "0.9.0"
-criteria = "safe-to-deploy"
-
 [[exemptions.unicase]]
-version = "2.9.0"
+version = "2.10.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.unicode-ident]]
-version = "1.0.24"
+version = "1.0.27"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
+[[exemptions.unicode-width]]
+version = "0.2.3"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.url]]
 version = "2.5.9"
@@ -1254,8 +1445,9 @@ criteria = "safe-to-deploy"
 notes = "security fix RUSTSEC-2026-0592 (GHSA-hrj5-67jp-wqp9, stack overflow in Url::origin on nested blob: URLs, patched >= 2.5.9); delta 2.5.8 -> 2.5.9 reviewed by jpzk 2026-11-22 (tag v2.5.9 = ad1c66cb, rust-url #1186 fix + WHATWG conformance #1140 #1127 #1187 #1161, no new unsafe/build.rs/io); exempt from the six-week rule (operator standing CVE rule); EXPIRES 2027-02-22: replace with an imported audit"
 
 [[exemptions.uuid]]
-version = "1.26.0"
+version = "1.29.3"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.vello_common]]
 version = "0.0.8"
@@ -1286,64 +1478,74 @@ version = "0.1.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.walkdir]]
-version = "2.5.0"
+version = "2.5.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.wasi]]
 version = "0.11.1+wasi-snapshot-preview1"
 criteria = "safe-to-deploy"
 
 [[exemptions.wasm-bindgen]]
-version = "0.2.127"
+version = "0.2.130"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.wasm-bindgen-futures]]
-version = "0.4.77"
+version = "0.4.80"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.wasm-bindgen-macro]]
-version = "0.2.127"
+version = "0.2.130"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.wasm-bindgen-macro-support]]
-version = "0.2.127"
+version = "0.2.130"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.wasm-bindgen-shared]]
-version = "0.2.127"
+version = "0.2.130"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.wasm-streams]]
 version = "0.5.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.web-sys]]
-version = "0.3.104"
+version = "0.3.107"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.web_atoms]]
-version = "0.2.6"
+version = "0.3.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.webkit2gtk]]
-version = "2.0.2"
+version = "3.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.webkit2gtk-sys]]
-version = "2.0.2"
+version = "3.1.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.webview2-com]]
-version = "0.38.2"
+version = "0.39.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.webview2-com-macros]]
 version = "0.8.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.webview2-com-sys]]
-version = "0.38.2"
+version = "0.39.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.winapi]]
 version = "0.3.9"
@@ -1362,16 +1564,27 @@ version = "0.4.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.window-vibrancy]]
-version = "0.6.0"
+version = "0.8.1"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.windows]]
 version = "0.61.3"
 criteria = "safe-to-deploy"
 
+[[exemptions.windows]]
+version = "0.62.2"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
 [[exemptions.windows-collections]]
 version = "0.2.0"
 criteria = "safe-to-deploy"
+
+[[exemptions.windows-collections]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.windows-core]]
 version = "0.61.2"
@@ -1385,6 +1598,11 @@ criteria = "safe-to-deploy"
 version = "0.2.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.windows-future]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
 [[exemptions.windows-implement]]
 version = "0.60.2"
 criteria = "safe-to-deploy"
@@ -1393,9 +1611,19 @@ criteria = "safe-to-deploy"
 version = "0.59.3"
 criteria = "safe-to-deploy"
 
+[[exemptions.windows-link]]
+version = "0.101.0"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
+
 [[exemptions.windows-numerics]]
 version = "0.2.0"
 criteria = "safe-to-deploy"
+
+[[exemptions.windows-numerics]]
+version = "0.3.1"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.windows-result]]
 version = "0.3.4"
@@ -1418,24 +1646,26 @@ version = "0.45.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.windows-sys]]
-version = "0.59.0"
+version = "0.61.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.windows-sys]]
-version = "0.61.2"
+version = "0.101.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.windows-targets]]
 version = "0.42.2"
 criteria = "safe-to-deploy"
 
-[[exemptions.windows-targets]]
-version = "0.52.6"
-criteria = "safe-to-deploy"
-
 [[exemptions.windows-threading]]
 version = "0.1.0"
 criteria = "safe-to-deploy"
+
+[[exemptions.windows-threading]]
+version = "0.2.1"
+criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.windows-version]]
 version = "0.1.7"
@@ -1445,84 +1675,46 @@ criteria = "safe-to-deploy"
 version = "0.42.2"
 criteria = "safe-to-deploy"
 
-[[exemptions.windows_aarch64_gnullvm]]
-version = "0.52.6"
-criteria = "safe-to-deploy"
-
 [[exemptions.windows_aarch64_msvc]]
 version = "0.42.2"
-criteria = "safe-to-deploy"
-
-[[exemptions.windows_aarch64_msvc]]
-version = "0.52.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.windows_i686_gnu]]
 version = "0.42.2"
 criteria = "safe-to-deploy"
 
-[[exemptions.windows_i686_gnu]]
-version = "0.52.6"
-criteria = "safe-to-deploy"
-
-[[exemptions.windows_i686_gnullvm]]
-version = "0.52.6"
-criteria = "safe-to-deploy"
-
 [[exemptions.windows_i686_msvc]]
 version = "0.42.2"
-criteria = "safe-to-deploy"
-
-[[exemptions.windows_i686_msvc]]
-version = "0.52.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.windows_x86_64_gnu]]
 version = "0.42.2"
 criteria = "safe-to-deploy"
 
-[[exemptions.windows_x86_64_gnu]]
-version = "0.52.6"
-criteria = "safe-to-deploy"
-
 [[exemptions.windows_x86_64_gnullvm]]
 version = "0.42.2"
-criteria = "safe-to-deploy"
-
-[[exemptions.windows_x86_64_gnullvm]]
-version = "0.52.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.windows_x86_64_msvc]]
 version = "0.42.2"
 criteria = "safe-to-deploy"
 
-[[exemptions.windows_x86_64_msvc]]
-version = "0.52.6"
-criteria = "safe-to-deploy"
-
 [[exemptions.winnow]]
-version = "0.5.40"
+version = "1.0.5"
 criteria = "safe-to-deploy"
-
-[[exemptions.winnow]]
-version = "0.7.15"
-criteria = "safe-to-deploy"
-
-[[exemptions.winnow]]
-version = "1.0.4"
-criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.winreg]]
-version = "0.55.0"
+version = "0.56.0"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.writeable]]
 version = "0.6.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.wry]]
-version = "0.55.1"
+version = "0.58.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.x11]]
@@ -1534,36 +1726,42 @@ version = "2.21.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.yoke]]
-version = "0.8.3"
+version = "0.8.4"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.yoke-derive]]
-version = "0.8.2"
+version = "0.8.4"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.zerofrom]]
 version = "0.1.8"
 criteria = "safe-to-deploy"
 
 [[exemptions.zerofrom-derive]]
-version = "0.1.7"
+version = "0.1.8"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.zerotrie]]
 version = "0.2.5"
 criteria = "safe-to-deploy"
 
 [[exemptions.zerovec]]
-version = "0.11.8"
+version = "0.11.9"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.zerovec-derive]]
-version = "0.11.6"
+version = "0.11.7"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.zlib-rs]]
-version = "0.6.7"
+version = "0.6.9"
 criteria = "safe-to-deploy"
+notes = "dependency refresh 2026-12 round 2 (operator decision 2026-12-04: releases <= 6 weeks old allowed, >= 7 days preferred); added by cargo vet regenerate exemptions after imports were refreshed; no imported audit covers this version; temporary, revisit by 2027-03-04"
 
 [[exemptions.zmij]]
 version = "1.0.23"
