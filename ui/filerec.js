@@ -217,20 +217,29 @@ var FR = null;
   const fold = s => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   /* the picker rows for a query: matching paths, best fuzzy score first, then natural locale order of the name */
   const pickHits = (files, query) => { const q = fold(String(query || "").trim()); return files.map(p => [p, fuzzy(q, fold(label(p)))]).filter(h => h[1] >= 0).sort((a, b) => a[1] - b[1] || coll.compare(label(a[0]), label(b[0]))).map(h => h[0]); };
-  let pickIx = 0;
+  let pickIx = 0, pickXY = "";
+  /* #472: the rows are rebuilt only when the hit list changes (a rebuild resets the list's scroll); a selection change
+     just moves is-selected and scrolls that row into the list box. Only a real pointer move selects the hovered row:
+     the engine also fires mousemove at an unchanged position when rows scroll under a resting pointer. */
   function paintPick() {
     if (!mo) return;
-    mo.picks = pickHits(mo.files, mo.input.value);
-    mo.pick.innerHTML = "";
-    pickIx = Math.min(pickIx, Math.max(0, mo.picks.length - 1));
-    mo.picks.forEach((p, i) => {
-      const d = el("div", "suggestion-item fr-pickrow" + (i === pickIx ? " is-selected" : ""), label(p));
-      d.dataset.path = p;
-      d.onmousedown = e => { e.preventDefault(); choose(p); };
-      d.onmousemove = () => { if (pickIx !== i) { pickIx = i; paintPick(); } };
-      mo.pick.appendChild(d);
-    });
+    const picks = pickHits(mo.files, mo.input.value);
+    pickIx = Math.min(pickIx, Math.max(0, picks.length - 1));
+    if (!mo.picks || picks.join("\n") !== mo.picks.join("\n") || mo.pick.children.length !== picks.length) {
+      mo.picks = picks;
+      mo.pick.innerHTML = "";
+      picks.forEach((p, i) => {
+        const d = el("div", "suggestion-item fr-pickrow", label(p));
+        d.dataset.path = p;
+        d.onmousedown = e => { e.preventDefault(); choose(p); };
+        d.onmousemove = e => { const xy = e.clientX + "," + e.clientY; if (xy === pickXY) return; pickXY = xy; if (pickIx !== i) { pickIx = i; paintPick(); } };
+        mo.pick.appendChild(d);
+      });
+    }
     mo.pick.hidden = !mo.picks.length || document.activeElement !== mo.input;
+    [...mo.pick.children].forEach((d, i) => d.classList.toggle("is-selected", i === pickIx));
+    const sel = mo.pick.children[pickIx];
+    if (sel && !mo.pick.hidden) sel.scrollIntoView({ block: "nearest" });
     ut();
   }
   function pickKey(e) {

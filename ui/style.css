@@ -2795,7 +2795,7 @@ html.os-mac #stabs { padding-top: 30px }
                    background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; padding: 4px;
                    box-shadow: 0 4px 14px var(--shadow-modal) }
 #frcard .fr-pick[hidden] { display: none }
-#frcard .fr-pickrow { padding: 5px 8px; border-radius: 4px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#frcard .fr-pickrow { flex-shrink: 0; padding: 5px 8px; border-radius: 4px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #frcard .fr-pickrow.is-selected { background: var(--bg-hover, rgba(127,127,127,.18)) }
 #frcard .fr-list { flex: 1; overflow-y: auto; margin-top: 8px }
 #frcard .file-recovery-list-item-header { padding: 6px 8px; border-radius: 5px; cursor: pointer; margin-bottom: 2px }
