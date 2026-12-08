@@ -2051,13 +2051,27 @@ const Ed = {
    (edEdit: bold/italic/highlight...) were written against a <textarea>. They
    keep working through this shim: reads are model reads, writes go back
    through the model + a full patch, so nothing edits the DOM directly. */
+/* pf-edsync: built per keystroke (showAc -> acContext), so nothing here is O(note) until a caller
+   really reads .value: the selection comes straight from the CM6 offsets, the text is materialised lazily,
+   and lineBefore() hands acContext the caret line's text up to the caret (an unclosed [[ never spans lines). */
 Ed.field = function (g) {
-  const L = Ed.lines(g), s = Ed.sel(g) || { a: { l: 0, c: 0 }, b: { l: 0, c: 0 } };
-  const off = p => { let o = 0; for (let i = 0; i < p.l && i < L.length; i++) o += L[i].length + 1; return o + p.c; };
+  const cm = Ed.cm(g);
+  let ss = 0, se = 0;
+  if (cm) { const r = cm.state.selection.main; ss = r.from; se = r.to; }
+  else {
+    const L = Ed.lines(g), s = Ed.sel(g) || { a: { l: 0, c: 0 }, b: { l: 0, c: 0 } };
+    const off = p => { let o = 0; for (let i = 0; i < p.l && i < L.length; i++) o += L[i].length + 1; return o + p.c; };
+    ss = off(s.a); se = off(s.b);
+  }
   const f = {
-    _v: Ed.text(g),
-    selectionStart: off(s.a), selectionEnd: off(s.b),
-    get value() { return f._v; },
+    _v: null,
+    selectionStart: ss, selectionEnd: se,
+    get value() { if (f._v == null) f._v = Ed.text(g); return f._v; },
+    lineBefore() {
+      if (!cm || f._v != null) return null;
+      const ln = cm.state.doc.lineAt(f.selectionStart);
+      return { from: ln.from, text: ln.text.slice(0, f.selectionStart - ln.from) };
+    },
     set value(t) { f._v = t; Ed.setAll(g, t); },
     // #160: keep the END too, like a textarea — edEdit/edWrap hand back the wrapped text's range and
     // stock 1.13.7 leaves it selected (Toggle bold on 'word' -> '**word**', 'word' still selected),
@@ -2398,7 +2412,18 @@ Object.assign(Ed, {
     return v.lines;
   },
   text(g) { const cm = Ed.cm(g); return cm ? cm.state.doc.toString() : Ed.lines(g).join("\n"); },
-  sync(g) { g.editor.value = Ed.text(g); },            // persistence bridge only
+  /* persistence bridge only. pf-edsync: the hidden textarea's value is LAZY (Ed.lazyValue): a change only marks
+     it stale, the full string is built when someone reads g.editor.value (save, status counts, outline). Building
+     doc.toString() + assigning a whole-note string to the textarea on every keystroke made typing O(note). */
+  sync(g) { const v = g.view; if (v && v._edLazy) v._edStale = true; else g.editor.value = Ed.text(g); },
+  lazyValue(v) {
+    const ta = v.editor, P = ta && Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ta), "value");
+    if (!P || !P.get || !P.set) return;
+    Object.defineProperty(ta, "value", { configurable: true,
+      get() { if (v._edStale) { v._edStale = false; P.set.call(ta, v.cm ? v.cm.state.doc.toString() : (v.lines || [""]).join("\n")); } return P.get.call(ta); },
+      set(t) { v._edStale = false; P.set.call(ta, t); } });
+    v._edLazy = true;
+  },
   off(g, l, c) {                                       // (line,col) -> doc offset, clamped
     if (!Ed.cm(g)) { const L = Ed.lines(g), n = Math.max(0, Math.min(l, L.length - 1)); let o = 0;   // a cm-less model (selfTest fixtures)
       for (let i = 0; i < n; i++) o += L[i].length + 1; return o + Math.max(0, Math.min(c, L[n].length)); }
@@ -2748,6 +2773,7 @@ Object.assign(Ed, {
   },
   mount(v) {
     const G = () => Ed.G(v);
+    Ed.lazyValue(v);
     v._ext = [
       CMc.history({ newGroupDelay: Ed.UNDO_IDLE_MS }),
       // R17.8: only an uninterrupted TYPING burst coalesces; every other edit
@@ -2837,7 +2863,7 @@ Object.assign(Ed, {
   },
   onUpdate(g, v, u) {
     Ed.kroMap(u);
-    if (!g || g.view !== v) { if (u.docChanged && v.editor) v.editor.value = u.state.doc.toString(); return; }
+    if (!g || g.view !== v) { if (u.docChanged && v.editor) { if (v._edLazy) v._edStale = true; else v.editor.value = u.state.doc.toString(); } return; }
     if (u.docChanged) {
       const t0 = performance.now(), d = u.state.doc;
       g.lpLines = u.state.doc.lines;

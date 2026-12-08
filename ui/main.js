@@ -8394,12 +8394,15 @@ function acContext(g) {  // caret inside an unclosed [[ on one line?
   // text selected ([[sel]]); stock opens no suggester over a selection, and accepting one here
   // replaced [[ .. selection end, leaving the wrapper's ]] behind -> [[name]]]]
   if (ed.selectionStart !== ed.selectionEnd) return null;
-  const upto = ed.value.slice(0, ed.selectionStart);
+  // pf-edsync: only the caret line matters (a [[ on an earlier line leaves a "\n" in frag -> null),
+  // so the editor field hands over that line instead of the whole note per keystroke
+  const lb = ed.lineBefore ? ed.lineBefore() : null, base = lb ? lb.from : 0;
+  const upto = lb ? lb.text : ed.value.slice(0, ed.selectionStart);
   const a = upto.lastIndexOf("[[");
   if (a < 0) return null;
   const frag = upto.slice(a + 2);
   if (frag.includes("]]") || frag.includes("\n")) return null;
-  return { start: a, q: frag };
+  return { start: base + a, q: frag };
 }
 
 function caretXY(g) {    // R17: the real caret rect, relative to the pane
