@@ -10,6 +10,7 @@
 #![deny(unused_must_use)]
 
 pub mod appcfg;
+pub mod b64;
 pub mod bookmarks;
 pub mod callout;
 pub mod clock;

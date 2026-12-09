@@ -9,9 +9,10 @@ and sends every `invoke` to the wasm `dispatch(cmd, args_json)`.
 Status (branch `goal/wasm`): the core, the OPFS vault, editing/search/
 backlinks/outline/graph, bookmarks/workspace/graph/theme settings, the PWA
 manifest, CSP and service worker are in place and build on the box.
-Vault import/export (zip, folder) with the persist() note is in. Still
-open: the rest of P4
-(properties UI, canvas, file history in OPFS), and the browser end-to-end
+Vault import/export (zip, folder) with the persist() note is in.
+Properties (mode, types.json, census) and canvas file I/O (canvas_io,
+canvas_attach) run over the Vault trait. Still open: file history and the
+settings model in OPFS, and the browser end-to-end
 runs, which need a box host with boxd browser ops. See
 `/workspace/goal/wasm-2/progress.md` for the live state.
 
