@@ -2742,7 +2742,8 @@ async function writeNote(name, content, expect) {   // every save funnels here s
 async function afterWrite(name) {           // bookkeeping shared by write + create
   markStale(name);                          // R20: inactive tabs on this note re-read on activation
   const fresh = !notesCache.includes(name);
-  if (fresh) await refreshTree();           // R20: a NEW note is the only save that changes the tree
+  blInvalidate(fresh ? null : name);        // pf-save: only a status bar showing THIS existing note keeps its backlink count
+  if (fresh) await refreshTree();          // R20: a NEW note is the only save that changes the tree
   if (PLGNW) try { PLGNW(name, fresh); } catch (e) { console.error("[plugin] noteWritten:", e); }   // plugins: create / modify + re-index, like stock
   for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
   /* perfhunt P9: the Backlinks tab of note X lists OTHER notes only (linked
@@ -8294,12 +8295,18 @@ function scheduleSave(g) {
     // Entering reading mode renders it anyway (setMode / openNote / restore),
     // so the hidden refresh bought nothing and put Rust on the typing path.
     if (isReading(g)) preview(g);
-    updateStatus(g);
+    updateStatus(g, true);                  // pf-save: own save -> counts only, the backlink count is unchanged (g.blFor)
   }, Math.max(0, Math.min(SAVE_MS, g.saveDl - now)));
 }
 
 /* ---------- status bar (R2.7, per group) ---------- */
-async function updateStatus(g) {
+/* pf-save: g.blFor = the note whose backlink count g's status bar shows, as long as nothing that can
+   change it happened since. Saving that same note cannot (the index skips self-links, canvases are
+   other files), so an autosave (own = true) keeps the count instead of re-running backlinks_ctx +
+   the canvas scan on every save of a typing burst. Any other write, a new note, a tree / canvas
+   change (cvLinkDirty) or a watcher event clears it -> the next status recounts as before. */
+function blInvalidate(keep) { for (const g of groups()) if (g.blFor !== keep) g.blFor = null; }
+async function updateStatus(g, own) {
   const t0 = g.active >= 0 ? g.tabs[g.active] : null, cvp = cvTabPath(t0);
   if (t0 && t0.kind === "unk" && !g.graphOn) {   // cvf-links CVR-A-097: a canvas tab's status bar = its backlink count
     if (!cvp) { g.status.hidden = true; return; }    // another plugin view (or a canvas not opened yet): no status
@@ -8318,6 +8325,8 @@ async function updateStatus(g) {
   const w = (v.match(/\S+/g) || []).length;
   g.stWc.textContent = w + (w === 1 ? " word" : " words");
   g.stCc.textContent = v.length + (v.length === 1 ? " char" : " chars");
+  if (own && g.blFor === n) { g.status.hidden = false; return; }
+  g.blFor = n;                                // cleared by blInvalidate while the count below is in flight -> recounted next time
   // cvf-links CVR-A-099/100: the count is the linked MENTIONS (a source's link lines) + the canvases' links
   const [bl, cvb] = await Promise.all([inv("backlinks_ctx", { name: n }), cvBacklinks(n)]);
   const k = bl.reduce((s, b) => s + Math.max(1, b.lines.length), 0) + cvb.reduce((s, c) => s + c.cards, 0);
@@ -9827,7 +9836,7 @@ function cvDelete(p) {
    briefly and dropped on a tree refresh / canvas change, so a burst of panes reads the vault's canvases once. */
 var cvLM = null, cvLMt = 0;   // var: a pane may ask before this line runs
 var CV_LM_MAX = 500, CV_LM_TTL = 3000;
-function cvLinkDirty() { cvLM = null; }
+function cvLinkDirty() { cvLM = null; blInvalidate(null); }
 function cvLinkModel() {
   if (!CANVAS || !CANVAS.isRegistered()) return Promise.resolve([]);
   const now = Date.now();
@@ -14236,6 +14245,7 @@ async function dropTab(g, i, cause, via) {
 let vcCount = 0;                               // census [vc:N] — events handled
 async function onVaultChanged(c) {
   vcCount++;
+  blInvalidate(null);                        // pf-save: another process changed the vault -> status bars recount
   // tabclose: `gone` used to be one undifferentiated Set, so the log could not
   // tell a DELETE from a rename the watcher paired by content (S2) — which is
   // the single most important bit in this whole investigation. Keep the causes
