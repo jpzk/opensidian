@@ -518,11 +518,17 @@ The browser build (`scripts/web-build.sh`, `docs/web.md`) adds no new toolchain.
 uses the same Rust and manifest pin, plus one target, and one tool. There is no npm,
 node, bundler or python anywhere in it.
 
-- **Target**: `rust-toolchain.toml` lists `targets = ["wasm32-unknown-unknown"]`. The
-  channel stays `1.98.0`. `rustup target add wasm32-unknown-unknown --toolchain 1.98.0`
-  checks the `rust-std` component against the same `channel-rust-1.98.0.toml` that
-  `rust-toolchain.sh` pins with `RUST_MANIFEST_SHA256`. `rust-toolchain.sh` installs
-  only the components, so desktop CI does not download the wasm target.
+- **Target**: the channel stays `1.98.0`; only `wasm32-unknown-unknown` is added, and
+  NOT through `rust-toolchain.toml`. rustup installs every `targets` entry there on the
+  first proxy call (`cargo metadata` included), so a read-only or offline `RUSTUP_HOME`
+  fails every desktop cargo command. That happened on the shared box on 2026-12-09
+  (permission denied in the shared rustup tmp), and the flatpak sandbox and CI caches
+  would hit the same thing. Instead, `scripts/web-build.sh` adds the target for the same
+  channel: `rustup target add wasm32-unknown-unknown --toolchain 1.98.0`. If that
+  `RUSTUP_HOME` is not writable, it uses its own scratch `RUSTUP_HOME`/`CARGO_HOME`
+  outside the repo. Either way, rustup checks the `rust-std` component against the same
+  `channel-rust-1.98.0.toml` that `rust-toolchain.sh` pins with `RUST_MANIFEST_SHA256`.
+  Desktop builds never download the wasm target.
 - **wasm-bindgen family is held at the 2026-09-25 release.** wasm-bindgen-cli has to
   equal the locked `wasm-bindgen` crate exactly, because its glue format changes with
   every patch release. The lock had `0.2.130`, published 2026-10-30, which was 40 days
