@@ -18,6 +18,7 @@ pub mod links;
 pub mod mdtable;
 pub mod outline;
 pub mod props;
+pub mod render;
 pub mod vault;
 pub use vault::{block_ready, Entry, ErrKind, MemVault, Meta, VResult, Vault, VaultError};
 #[cfg(not(target_arch = "wasm32"))]

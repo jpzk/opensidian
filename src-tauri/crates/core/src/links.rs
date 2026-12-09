@@ -558,3 +558,10 @@ pub fn link_mention(content: &str, base: &str, line: u32, col: u32, len: u32) ->
     lines[line as usize] = &nl;
     Some(lines.join("\n"))
 }
+
+
+/// R29.8: the extensions v1 treats as vault images — Obsidian's list minus `svg`
+/// (scriptable, no sanitizer here), `bmp`, `avif` (scope). main.rs::IMG_TYPES
+/// maps the SAME set to Content-Types and a unit test pins the two together:
+/// a name the index resolves but the byte server refuses is a broken image.
+pub const IMG_EXTS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
