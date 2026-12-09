@@ -14,6 +14,7 @@
 #![deny(unused_must_use)]
 
 pub mod backend;
+pub mod embeds;
 pub mod table;
 #[cfg(target_arch = "wasm32")]
 mod opfs;
@@ -24,6 +25,27 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn core_version() -> String {
     opensidian_core::VERSION.to_string()
+}
+
+/// The page's i18n boot data (window.__OS_I18N, ui/i18n.js), as the desktop's
+/// i18n_init_js builds it: `setting` = the stored Language value, `langs_json` =
+/// navigator.languages; the system language is the first tag core maps.
+#[wasm_bindgen]
+pub fn i18n_boot(setting: &str, langs_json: &str) -> String {
+    use opensidian_core::i18n;
+    let tags: Vec<String> = serde_json::from_str(langs_json).unwrap_or_default();
+    let system = tags.iter().find_map(|t| i18n::match_tag(t)).unwrap_or("en");
+    let setting = if i18n::valid_setting(setting) { setting } else { i18n::AUTO };
+    let lang = i18n::resolve_with(setting, || system);
+    serde_json::json!({
+        "setting": setting,
+        "system": system,
+        "lang": lang,
+        "langs": i18n::LANGS.iter().map(|l| [l.0, l.1]).collect::<Vec<_>>(),
+        "en": i18n::ftl("en"),
+        "ftl": i18n::ftl(lang),
+    })
+    .to_string()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -87,5 +109,23 @@ mod js {
                 Err(e) => Err(JsValue::from_str(&e)),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn i18n_boot_resolves_setting_and_navigator_languages() {
+        let v: serde_json::Value = serde_json::from_str(&i18n_boot("auto", r#"["fr-FR","ja-JP"]"#)).unwrap();
+        assert_eq!(v["system"], "ja");
+        assert_eq!(v["lang"], "ja");
+        assert!(v["ftl"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(v["en"].as_str().is_some_and(|s| !s.is_empty()));
+        let v: serde_json::Value = serde_json::from_str(&i18n_boot("es", "[]")).unwrap();
+        assert_eq!((v["setting"].as_str(), v["system"].as_str(), v["lang"].as_str()), (Some("es"), Some("en"), Some("es")));
+        let v: serde_json::Value = serde_json::from_str(&i18n_boot("xx", "not json")).unwrap();
+        assert_eq!((v["setting"].as_str(), v["lang"].as_str()), (Some("auto"), Some("en")));
+        assert_eq!(v["langs"].as_array().map(Vec::len), Some(opensidian_core::i18n::LANGS.len()));
     }
 }
