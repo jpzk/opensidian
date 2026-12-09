@@ -529,6 +529,25 @@ node, bundler or python anywhere in it.
   outside the repo. Either way, rustup checks the `rust-std` component against the same
   `channel-rust-1.98.0.toml` that `rust-toolchain.sh` pins with `RUST_MANIFEST_SHA256`.
   Desktop builds never download the wasm target.
+- **No rustup at all (shared box, read-only toolchain)**: the build calls the 1.98.0
+  toolchain binaries directly and adds a scratch sysroot next to them. The chain of
+  checks, all against pins already in the repo:
+  1. `channel-rust-1.98.0.toml` must hash to `RUST_MANIFEST_SHA256`
+     (`3f7d139b…9489a`, the same pin `rust-toolchain.sh` uses). Its `.asc` signature
+     also verifies with the Rust release key `108F 6620 5EAE B0AA A8DD 5E1C 85AB 96E6
+     FA1B E5FE`.
+  2. `rust-std-1.98.0-wasm32-unknown-unknown.tar.xz` (dist 2026-08-20) must match that
+     manifest's `xz_hash`, which is
+     `3bb537c09555b96020a38a3a8810c38908b194eff3c2cb6184a45dda5c6828de`.
+  3. Only `lib/rustlib/wasm32-unknown-unknown` is extracted into
+     `<scratch>/wsys/lib/rustlib/`. The host `x86_64-unknown-linux-gnu` dir is symlinked
+     next to it, which supplies `rust-lld`. The build then passes
+     `RUSTFLAGS="$RUSTFLAGS --sysroot <scratch>/wsys"` together with
+     `--target wasm32-unknown-unknown`. With `--target`, cargo gives RUSTFLAGS only to
+     target crates, so build scripts and proc-macros still use the host sysroot.
+  Verified on the box 2026-12-09:
+  `cargo build -p opensidian-core --target wasm32-unknown-unknown --locked` finishes,
+  and Cargo.lock is unchanged.
 - **wasm-bindgen family is held at the 2026-09-25 release.** wasm-bindgen-cli has to
   equal the locked `wasm-bindgen` crate exactly, because its glue format changes with
   every patch release. The lock had `0.2.130`, published 2026-10-30, which was 40 days
