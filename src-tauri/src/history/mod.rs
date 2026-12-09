@@ -214,11 +214,9 @@ impl Default for Retention {
 
 /// Notes (vs attachments) for [`Retention`], and the files File recovery
 /// keeps history for (stock FR-TYPES-11: `.md` in any case, `.canvas`,
-/// `.base`; never .txt / images / anything else).
-pub fn is_note(path: &str) -> bool {
-    let l = path.to_ascii_lowercase();
-    l.ends_with(".md") || l.ends_with(".canvas") || l.ends_with(".base")
-}
+/// `.base`; never .txt / images / anything else). Moved to opensidian-core
+/// (wasm goal item 11), shared with the web store.
+pub use opensidian_core::filerec::is_note;
 
 /// What a journal rewrite (thin / purge) did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

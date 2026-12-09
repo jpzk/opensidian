@@ -60,6 +60,9 @@
   function invoke(cmd, args) {
     return ready.then(m => m.dispatch(String(cmd), JSON.stringify(args == null ? {} : args)).finally(() => share(m))).then(v => {
       if (cmd === "i18n_set" && args && typeof args.setting === "string") store.set(LANG_KEY, args.setting);
+      // desktop filehist_restore emits vault-changed to its OWN window (an open tab re-reads the note)
+      if (cmd === "filehist_restore" && v && typeof v.path === "string" && v.path.endsWith(".md"))
+        emit("vault-changed", { added: [], removed: [], modified: [v.path.slice(0, -3)], renamed: [] });
       return v;
     });
   }

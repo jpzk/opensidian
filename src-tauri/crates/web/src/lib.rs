@@ -6,6 +6,7 @@
    This crate only adapts JS <-> opensidian_core; logic belongs in core.
    - backend.rs: the command router (plain Rust, unit-tested on a MemVault)
    - table.rs:   the desktop-only command classes of docs/web/commands.md
+   - filehist.rs: File recovery snapshots in the app store (outside the vault)
    - opfs.rs:    the Vault trait on OPFS (wasm32 only)
    JS API (wasm-bindgen --target web):
      await init("vault")                 open OPFS:/vault, build the index
@@ -19,6 +20,7 @@
 pub mod backend;
 pub mod canvas;
 pub mod embeds;
+pub mod filehist;
 pub mod table;
 #[cfg(target_arch = "wasm32")]
 mod opfs;
