@@ -30,7 +30,7 @@ use hayro::vello_cpu::color::{palette, AlphaColor, Srgb};
 use hayro::vello_cpu::Pixmap;
 use hayro::{render, RenderCache, RenderSettings};
 
-pub const PDF_EXT: &str = "pdf";
+pub use opensidian_core::render::PDF_EXT; // moved to core (wasm item 5): render needs it
 /// README: a bigger file is not read at all (placeholder instead)
 pub const MAX_PDF_BYTES: u64 = 256 * 1024 * 1024;
 /// requested width is clamped to this many px
