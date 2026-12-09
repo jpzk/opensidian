@@ -14,7 +14,7 @@ use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BY
 use opensidian_core::links::link_mention;
 use opensidian_core::bookmarks::{self as bm, BmNode};
 use opensidian_core::filerec::is_note;
-use opensidian_core::{appcfg, clock, datefmt, graphcfg, outline, props, query, vaultzip, ErrKind};
+use opensidian_core::{appcfg, clock, datefmt, graphcfg, outline, props, query, settings, vaultzip, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -91,6 +91,24 @@ pub struct Backend {
 
 pub fn unsupported(cmd: &str) -> String {
     format!("{}{cmd}", table::UNSUPPORTED_PREFIX)
+}
+
+/// the web build's part of the Settings model (core settings::Overlay): no Keychain pane (no OS
+/// keychain), no plugin API row (no community plugins), no Window corners row (the browser draws
+/// the window); the version row's Check for updates answers with the service-worker note (ui/main.js)
+pub const WEB_OVERLAY: settings::Overlay = settings::Overlay {
+    version_label: concat!("Version ", env!("CARGO_PKG_VERSION")),
+    version_desc: settings::VERSION_DESC_WEB,
+    api_label: None,
+    window_corners: false,
+    keychain: false,
+};
+
+/// the Settings pane model served by settings_model (parsed once)
+pub fn web_model() -> settings::Model {
+    static M: std::sync::OnceLock<(Vec<settings::NavEntry>, Vec<settings::Row>)> = std::sync::OnceLock::new();
+    let (nav, rows) = M.get_or_init(|| (settings::parse_nav(&WEB_OVERLAY), settings::parse_rows(&WEB_OVERLAY)));
+    settings::model_of(nav, rows)
 }
 
 fn arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -457,6 +475,15 @@ impl Backend {
                 let s = self.vault.read_string(".obsidian/app.json").await.unwrap_or_default();
                 Ok(json!(serde_json::from_str::<Value>(&s).ok().and_then(|v| v.get("readableLineLength").and_then(Value::as_bool)).unwrap_or(true)))
             }
+            // the Settings pane model (core settings, web overlay) or, with `vcfg`, one read / merge of
+            // canvas / core-plugins / daily-notes / file-recovery / hotkeys .json (desktop settings_model)
+            "settings_model" => match args.get("vcfg").filter(|v| !v.is_null()) {
+                None => serde_json::to_value(web_model()).map_err(|e| e.to_string()),
+                Some(v) => {
+                    let req: settings::VaultCfg = serde_json::from_value(v.clone()).map_err(|e| format!("invalid args `vcfg`: {e}"))?;
+                    self.vcfg(&req).await
+                }
+            },
             "graph_settings" => Ok(graphcfg::settings_of(self.vault.read_string(graphcfg::GRAPH_REL).await.ok().as_deref())),
             "set_graph_settings" => {
                 self.same_vault(args, "graph settings")?;
@@ -817,6 +844,32 @@ impl Backend {
         o.insert(key.into(), val);
         self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
         self.vault.write(APP, v.to_string().as_bytes()).await.map_err(|e| e.to_string())
+    }
+
+    /// settings_model's vcfg over the Vault trait: the rules are core settings (same as the desktop
+    /// vcfg_in); a read never fails (unreadable = {}), a write refuses a broken / over-1-MiB file
+    async fn vcfg(&self, req: &settings::VaultCfg) -> Result<Value, String> {
+        let rel = settings::vcfg_rel(&req.file)?;
+        let Some(p) = settings::vcfg_patch(req)? else {
+            return Ok(self.vcfg_load(rel).await.unwrap_or_else(|_| json!({})));
+        };
+        let (v, body) = settings::vcfg_merge(self.vcfg_load(rel).await?, p)?;
+        self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
+        self.vault.write(rel, body.as_bytes()).await.map_err(|e| e.to_string())?;
+        Ok(v)
+    }
+
+    /// one vault config file as an object (absent = {}); Err = broken / too big, never overwritten
+    async fn vcfg_load(&self, rel: &str) -> Result<Value, String> {
+        let body = match self.vault.read_string(rel).await {
+            Ok(s) => s,
+            Err(e) if e.kind == ErrKind::NotFound => String::new(),
+            Err(e) => return Err(format!("{rel}: {e}")),
+        };
+        if body.len() > 1 << 20 {
+            return Err(format!("{rel} is over 1 MiB — refusing it"));
+        }
+        settings::vcfg_parse(rel, &body)
     }
 
     /// every non-dot directory under the root, '/'-separated, sorted (list_folders)
@@ -1208,5 +1261,45 @@ mod tests {
         block_ready(b.vault().write(filehist::CORE_PLUGINS_REL, b"{}")).unwrap();
         call(&b, "filehist_clear", json!({})).unwrap();
         assert_eq!(call(&b, "filehist_files", json!({})), Ok(json!([])));
+    }
+
+    #[test]
+    fn p4_settings_model_and_vault_config_files_persist_through_the_vault() {
+        let b = backend();
+        // the pane model: the desktop table with the web overlay (no Keychain pane / plugin API row)
+        let m = call(&b, "settings_model", json!({})).unwrap();
+        let nav: Vec<&str> = m["nav"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap()).collect();
+        assert!(nav.contains(&"general") && nav.contains(&"hotkeys") && !nav.contains(&"keychain"), "{nav:?}");
+        let rows = m["rows"].as_array().unwrap();
+        assert_eq!(m["counts"]["rows"], json!(rows.len()));
+        assert_eq!(rows[0]["label"], json!(concat!("Version ", env!("CARGO_PKG_VERSION"))));
+        assert_eq!(rows[0]["action"], json!("check_updates"));
+        assert!(rows.iter().all(|r| r["tab"] != json!("keychain") && !r["label"].as_str().unwrap().starts_with("Plugin API")));
+        assert_eq!(call(&b, "settings_model", json!({"vcfg": null})).unwrap(), m, "vcfg null = the model");
+        // vcfg: read (absent = {}), merge keeping stock's keys, 2-space JSON, refusals leave the file alone
+        let vc = |file: &str, patch: Option<Value>| match patch {
+            Some(p) => json!({"vcfg": {"file": file, "patch": p}}),
+            None => json!({"vcfg": {"file": file}}),
+        };
+        assert_eq!(call(&b, "settings_model", vc("canvas", None)), Ok(json!({})));
+        block_ready(b.vault().write(".obsidian/canvas.json", br#"{"stockOnly": 7}"#)).unwrap();
+        let v = call(&b, "settings_model", vc("canvas", Some(json!({"snapToGrid": false})))).unwrap();
+        assert_eq!(v, json!({"stockOnly": 7, "snapToGrid": false}));
+        assert_eq!(block_ready(b.vault().read_string(".obsidian/canvas.json")).unwrap(), "{\n  \"stockOnly\": 7,\n  \"snapToGrid\": false\n}");
+        assert!(call(&b, "settings_model", vc("canvas", Some(json!({"stockOnly": 1})))).unwrap_err().contains("not ours"));
+        assert!(call(&b, "settings_model", vc("hotkeys", Some(json!({"x:y": []})))).is_err(), "hotkeys.json is read-only");
+        assert!(call(&b, "settings_model", vc("app", None)).is_err());
+        // a broken file reads as {} and is never overwritten
+        block_ready(b.vault().write(".obsidian/daily-notes.json", b"{broken")).unwrap();
+        assert_eq!(call(&b, "settings_model", vc("daily-notes", None)), Ok(json!({})));
+        assert!(call(&b, "settings_model", vc("daily-notes", Some(json!({"autorun": true})))).is_err());
+        assert_eq!(block_ready(b.vault().read_string(".obsidian/daily-notes.json")).unwrap(), "{broken");
+        // the File recovery switch + settings written here are what the web history store reads
+        call(&b, "settings_model", vc("file-recovery", Some(json!({"intervalMinutes": 2, "keepDays": 3})))).unwrap();
+        call(&b, "settings_model", vc("core-plugins", Some(json!({"file-recovery": false})))).unwrap();
+        assert_eq!(block_ready(filehist::config(b.vault())), None);
+        call(&b, "settings_model", vc("core-plugins", Some(json!({"file-recovery": true})))).unwrap();
+        let s = block_ready(filehist::config(b.vault())).unwrap();
+        assert_eq!((s.interval_minutes, s.keep_days), (2.0, 3.0));
     }
 }
