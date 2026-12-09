@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// opensidian, a vault-compatible markdown notes app.
+// Copyright (C) 2026 Jendrik Poloczek
+/* The two stub classes of docs/web/commands.md, as data. scripts/web-cmds-check.sh
+   checks that UNSUPPORTED equals the doc's "-> stub" list and NOOP the doc's
+   "-> stub (noop)" list, so the doc and the dispatcher cannot drift apart. */
+use serde_json::{json, Value};
+
+/// Desktop-only features: invoke rejects with `unsupported on web: <cmd>`.
+pub const UNSUPPORTED: &[&str] = &[
+    "clip_text", "clip_has_text", "clip_set_text",
+    "attach_files", "attach_typed",
+    "audio_token", "audio_rec_start", "audio_rec_go", "audio_rec_log", "audio_rec_started", "audio_rec_data", "audio_rec_stop",
+    "pick_vault", "create_vault", "create_vault_dir", "open_vault_window", "pick_folder", "open_external", "list_dirs",
+    "plugins_pin_ack", "plugins_state", "plugins_set", "plugin_io", "plugin_vfs",
+    "spawn_allow_list", "spawn_allow_revoke",
+    "security_get", "security_restart", "security_set", "security_mic_set", "security_dev_set",
+    "desk_proc_spawn", "desk_proc_read", "desk_proc_write", "desk_proc_end", "desk_proc_kill",
+    "desk_net_listen", "desk_net_accept", "desk_net_close",
+    "desk_sock_read", "desk_sock_write", "desk_sock_end", "desk_sock_destroy",
+    "desk_http_request", "desk_shell",
+    "win_gesture", "win_move_proto", "win_drag_start", "win_minimize", "win_toggle_max", "win_close",
+    "store_list", "store_detail", "store_install", "store_uninstall",
+    "secrets_op", "update_check",
+];
+
+/// Desktop lifecycle hooks / probes: on web they resolve with the value the
+/// desktop returns when the feature is idle, so the UI boot path is unchanged.
+pub const NOOP: &[&str] = &[
+    "switch_show", "switch_ready", "boot_reveal", "boot_progress", "log_spans",
+    "graph_renderer_pref", "type_probe", "smoke_css", "save_debounce_ms", "boot_notice",
+    "home_dir", "font_families", "theme_seed_report", "vault_css_watch", "win_rect",
+    "tab_removed", "quit_arm", "quit_ready", "zoom", "vb_probe", "nob_probe", "psg_probe",
+];
+
+pub const UNSUPPORTED_PREFIX: &str = "unsupported on web: ";
+
+pub fn is_unsupported(cmd: &str) -> bool {
+    UNSUPPORTED.contains(&cmd)
+}
+
+/// The idle value of a NOOP command (None = not a NOOP command).
+pub fn noop(cmd: &str) -> Option<Value> {
+    Some(match cmd {
+        "log_spans" => json!(true),
+        // graph_renderer_pref: no env override, WebGL allowed -> renderer chosen by the UI
+        "graph_renderer_pref" => json!({"renderer": null, "security": null, "lose_ctx": false, "settle_trace": false}),
+        "type_probe" | "nob_probe" | "psg_probe" => json!(false),
+        "save_debounce_ms" => json!(250), // the desktop default (OPENSIDIAN_SAVE_MS unset)
+        "home_dir" => json!("/"),
+        "font_families" => json!([]),
+        // no built-in theme files in OPFS: "" = the UI's own default look
+        "theme_seed_report" => json!({"wrote": [], "kept": [], "failed": [], "default_theme": ""}),
+        // the browser owns the window: report a plain, decorated, unmaximised one
+        "win_rect" => json!({"x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0, "max": false, "dec": true, "full": false, "tiled": false, "comp": true}),
+        "zoom" => json!({"level": 0.0, "factor": 1.0, "clamped": false}),
+        c if NOOP.contains(&c) => Value::Null,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn classes_are_disjoint_and_complete() {
+        assert_eq!(UNSUPPORTED.len(), 57);
+        assert_eq!(NOOP.len(), 22);
+        for c in UNSUPPORTED {
+            assert!(!NOOP.contains(c), "{c} in both");
+            assert!(noop(c).is_none());
+        }
+        for c in NOOP {
+            assert!(noop(c).is_some(), "{c}");
+        }
+        assert_eq!(noop("save_debounce_ms"), Some(json!(250)));
+        assert_eq!(noop("boot_progress"), Some(Value::Null));
+    }
+}
