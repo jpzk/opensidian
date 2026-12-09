@@ -14,30 +14,10 @@
 #![cfg_attr(not(test), allow(dead_code))]
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 
-/// (code, native name, ftl source) in the order the Language list shows them.
-/// The native names are what each speaker calls the language; they are never
-/// translated (a Japanese UI still lists "Español").
-pub const LANGS: &[(&str, &str, &str)] = &[
-    ("en", "English", include_str!("../../locales/en/main.ftl")),
-    ("zh-CN", "中文", include_str!("../../locales/zh-CN/main.ftl")),
-    ("ko", "한국어", include_str!("../../locales/ko/main.ftl")),
-    ("ru", "Русский", include_str!("../../locales/ru/main.ftl")),
-    ("es", "Español", include_str!("../../locales/es/main.ftl")),
-    ("ja", "日本語", include_str!("../../locales/ja/main.ftl")),
-];
-
-/// the persisted value meaning "follow the system"; also the default
-pub const AUTO: &str = "auto";
-
-/// the .ftl source of a supported language code, None for anything else
-pub fn ftl(lang: &str) -> Option<&'static str> {
-    LANGS.iter().find(|l| l.0 == lang).map(|l| l.2)
-}
-
-/// is `s` a value the Language setting may hold ("auto" or a LANGS code)
-pub fn valid_setting(s: &str) -> bool {
-    s == AUTO || ftl(s).is_some()
-}
+// the embedded tables, setting validation, tag matching and slug live in
+// opensidian-core (shared with the web build); re-exported so every
+// crate::i18n::* path is unchanged
+pub use opensidian_core::i18n::*;
 
 /// TRANSLATOR PREVIEW (opt-in, off unless OPENSIDIAN_LOCALES_DIR=<dir> is set):
 /// <dir>/<code>/main.ftl replaces the embedded table of that ONE language, so a
@@ -68,44 +48,13 @@ pub fn source_from(lang: &str, dir: Option<&std::path::Path>) -> Option<std::bor
     }
 }
 
-/// map one locale tag (POSIX "ja_JP.UTF-8", BCP 47 "zh-Hans-CN", "ru") to a
-/// supported code. Every Chinese tag maps to zh-CN, the one Chinese table.
-pub fn match_tag(tag: &str) -> Option<&'static str> {
-    let t = tag.split(['.', '@']).next().unwrap_or("").replace('_', "-");
-    let primary = t.split('-').next().unwrap_or("").to_ascii_lowercase();
-    match primary.as_str() {
-        "en" => Some("en"),
-        "zh" => Some("zh-CN"),
-        "ko" => Some("ko"),
-        "ru" => Some("ru"),
-        "es" => Some("es"),
-        "ja" => Some("ja"),
-        _ => None,
-    }
-}
-
-/// the system language from the POSIX locale variables, in their precedence
-/// order LC_ALL > LC_MESSAGES > LANG (the first one set and non-empty decides,
-/// like setlocale(LC_MESSAGES)); unsupported or C/POSIX -> English.
-pub fn system_lang_from(get: impl Fn(&str) -> Option<String>) -> &'static str {
-    for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Some(v) = get(k).filter(|v| !v.is_empty()) {
-            return match_tag(&v).unwrap_or("en");
-        }
-    }
-    "en"
-}
-
 pub fn system_lang() -> &'static str {
     system_lang_from(|k| std::env::var(k).ok())
 }
 
 /// the language a setting value resolves to on this system
 pub fn resolve(setting: &str) -> &'static str {
-    if setting == AUTO {
-        return system_lang();
-    }
-    LANGS.iter().find(|l| l.0 == setting).map(|l| l.0).unwrap_or("en")
+    opensidian_core::i18n::resolve_with(setting, system_lang)
 }
 
 fn bundle(lang: &str) -> Option<FluentBundle<FluentResource>> {
@@ -138,23 +87,6 @@ pub fn tr(lang: &str, id: &str, args: &[(&str, &str)]) -> String {
         .or_else(|| format_in("en", id, args))
         .unwrap_or_else(|| id.to_string())
 }
-
-/// the id fragment ui/i18n.js `slug()` derives from an English literal (the
-/// settings table, command ids, menu titles): "..." -> " dots ", ASCII
-/// lowercase, every run of anything but [a-z0-9] -> "-", no leading/trailing "-"
-pub fn slug(s: &str) -> String {
-    let s = s.replace("...", " dots ").to_ascii_lowercase();
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if c.is_ascii_lowercase() || c.is_ascii_digit() {
-            out.push(c);
-        } else if !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    out.trim_matches('-').to_string()
-}
-
 /// message and term ids of one .ftl source, sorted; Err on any parse error.
 /// Fluent entries start in column 0 with their identifier (continuation lines
 /// are indented, comments start with #), so the ids are read off those lines
