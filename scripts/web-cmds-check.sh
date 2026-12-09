@@ -35,5 +35,18 @@ fail=0
 d=$(sort "$tmp/doc" | uniq -d); [ -z "$d" ] || { echo "FAIL: listed twice: $d"; fail=1; }
 m=$(comm -23 "$tmp/src" "$tmp/doc"); [ -z "$m" ] || { echo "FAIL: missing from doc: $m"; fail=1; }
 x=$(comm -13 "$tmp/src" "$tmp/doc"); [ -z "$x" ] || { echo "FAIL: in doc but not in source: $x"; fail=1; }
-[ "$fail" -eq 0 ] && echo "OK: every command mapped once (core|vault|stub)"
+
+# the web dispatcher's stub tables (crates/web/src/table.rs) must equal the doc's stub lists
+tbl=src-tauri/crates/web/src/table.rs
+consts() { awk -v c="pub const $1:" 'index($0,c)==1 {p=1; next} p && /^\];/ {p=0} p' "$tbl" | grep -oE '"[a-z_0-9]+"' | tr -d '"' | sort; }
+consts UNSUPPORTED > "$tmp/t_stub"; consts NOOP > "$tmp/t_noop"
+grep -E '^- `[a-z_0-9]+` -> stub$' "$doc" | sed -E 's/^- `([a-z_0-9]+)`.*/\1/' | sort > "$tmp/d_stub"
+grep -E '^- `[a-z_0-9]+` -> stub \(noop\)$' "$doc" | sed -E 's/^- `([a-z_0-9]+)`.*/\1/' | sort > "$tmp/d_noop"
+echo "table.rs UNSUPPORTED: $(wc -l < "$tmp/t_stub") (doc stub: $(wc -l < "$tmp/d_stub"))"
+echo "table.rs NOOP:        $(wc -l < "$tmp/t_noop") (doc stub (noop): $(wc -l < "$tmp/d_noop"))"
+for k in stub noop; do
+  m=$(comm -3 "$tmp/t_$k" "$tmp/d_$k" | tr -d '\t' | tr '\n' ' ')
+  [ -z "${m// }" ] || { echo "FAIL: table.rs vs doc ($k) differ: $m"; fail=1; }
+done
+[ "$fail" -eq 0 ] && echo "OK: every command mapped once (core|vault|stub), stub tables match"
 exit "$fail"

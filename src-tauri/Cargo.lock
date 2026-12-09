@@ -2593,6 +2593,7 @@ version = "0.9.8"
 dependencies = [
  "js-sys",
  "opensidian-core",
+ "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
 ]
