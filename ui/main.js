@@ -2731,11 +2731,13 @@ async function createNote(name, content) {
   return "ok";
 }
 
-async function writeNote(name, content) {   // every save funnels here so graphs live-update
+async function writeNote(name, content, expect) {   // every save funnels here so graphs live-update
   const t0 = perf.now();
-  await inv("write_note", { name, content });   // F1: REJECTS if the bytes did not land
+  // F1: REJECTS if the bytes did not land. pf-save: -> the file's stamp; `expect` = refuse "stale" unless the disk still has it
+  const st = await inv("write_note", expect ? { name, content, expect } : { name, content });
   await afterWrite(name);
   perf.mark("save", t0, { bytes: content.length });
+  return st;
 }
 async function afterWrite(name) {           // bookkeeping shared by write + create
   markStale(name);                          // R20: inactive tabs on this note re-read on activation
@@ -2800,13 +2802,16 @@ function saveCleared() {
 // title is an async IPC behind the save, so a bare [buf:] can predate it).
 let svqN = 0, svqB = 0;
 function svqTok() { return " [svq:" + svqN + "," + svqB + "]"; }
-async function saveNote(name, content) {    // true == the bytes are on disk
-  try { await writeNote(name, content); }
-  catch (e) { saveFailed(name, e); return false; }
+// truthy == the bytes are on disk (the stamp string when the backend sent one); with
+// `expect` (pf-save, saveBuf1 only) null == the disk is no longer that stamp, nothing written
+async function saveNote(name, content, expect) {
+  let st;
+  try { st = await writeNote(name, content, expect); }
+  catch (e) { if (expect && errStr(e) === "stale") return null; saveFailed(name, e); return false; }
   svqN++; svqB = new TextEncoder().encode(content).length;
   requestAnimationFrame(updateTitle);         // publish [svq:] (one coalesced title per frame)
   saveCleared();
-  return true;
+  return typeof st === "string" && st ? st : true;
 }
 
 /* F2 (dataloss-audit): a timer armed in vault A fires AFTER the swap and
@@ -14145,7 +14150,13 @@ async function saveBuf1(g) {
   if (!n) return false;
   const t = g.active >= 0 ? g.tabs[g.active] : null;
   let buf = bufOf(g);
-  if (t && !t.kind && t.base != null) {
+  const own = t && !t.kind && t.base != null;
+  /* pf-save: the disk still holds exactly the bytes this tab last wrote (its stamp,
+     checked by write_note under the index lock) -> there is nothing to merge, so the
+     whole-note read_note below is skipped. Any other writer, or a base that moved
+     since (reload, follow, merge), takes the read + merge path exactly as before. */
+  let ok = own && t.stamp && t.stampOf === t.base ? await saveNote(n, buf, t.stamp) : null;
+  if (ok === null && own) {
     const disk = await inv("read_note", { name: n });
     // FR-TYPES-06: line breaks compare as LF (the editor holds a CRLF note as LF; base may be either form)
     const lf = EdSync.lf;
@@ -14163,8 +14174,10 @@ async function saveBuf1(g) {
       if (merged !== buf) { await reloadInPlace(g, merged, disk); buf = merged; }
     }
   }
-  if (!await saveNote(n, buf)) return false;   // F1: a failed save leaves the tab DIRTY, banner up
+  if (ok === null) ok = await saveNote(n, buf);
+  if (!ok) return false;   // F1: a failed save leaves the tab DIRTY, banner up
   setBase(t, buf);
+  if (t && !t.kind) { t.stamp = typeof ok === "string" ? ok : ""; t.stampOf = buf; }   // pf-save: the next save may skip the read
   // editsync (098): every other open editor of this note (split pane, other group, background tab)
   // follows the bytes just written — one undo step there, unsaved typing there merged, not dropped
   // (the merged saves are NOT awaited: one of them may follow back into g, whose save queue is this call)

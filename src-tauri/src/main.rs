@@ -1858,25 +1858,50 @@ fn read_note(v: State<Vault>, name: String, otel: Option<perf::Ctx>) -> String {
    root is a OnceLock (a switch is refused) and the index mutex is taken before
    the bytes go down, exactly as before. */
 #[tauri::command]
-async fn write_note(app: tauri::AppHandle, name: String, content: String, otel: Option<perf::Ctx>) -> Result<(), String> {
+async fn write_note(app: tauri::AppHandle, name: String, content: String, expect: Option<String>, otel: Option<perf::Ctx>) -> Result<String, String> {
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
         let v = app.state::<Vault>();
         let bytes = content.len();
-        span_timed!(otel => "write_note", write_note_inner(&v, &name, &content), serde_json::json!({"bytes": bytes}))
+        span_timed!(otel => "write_note", write_note_inner(&v, &name, &content, expect.as_deref()), serde_json::json!({"bytes": bytes}))
     })
     .await
     .map_err(|e| format!("write_note: {e}"))?
 }
 
-fn write_note_inner(v: &Vault, name: &str, content: &str) -> Result<(), String> {
+/* pf-save: the R11.3 save check used to read the WHOLE note back over IPC before
+   every autosave (read_note: n bytes to the UI + two LF normalisations + a
+   compare), only to learn that the disk still held the bytes this tab wrote.
+   write_note now returns the file's stamp (note_stamp: inode/size/mtime/ctime)
+   and takes it back as `expect`: under the index lock, a disk that still has
+   that stamp is written straight away (O(1) check); any other disk refuses with
+   STALE and the UI takes the full read + merge path, exactly as before. */
+const STALE: &str = "stale";
+
+fn note_stamp(root: &Path, name: &str) -> Option<String> {
+    let frel = note_rel(name)?;
+    vaultfs::Vault::open(root).and_then(|v| v.note_stamp(&frel)).ok()
+}
+
+fn write_note_inner(v: &Vault, name: &str, content: &str, expect: Option<&str>) -> Result<String, String> {
     let root = cur_vault(v).ok_or("no vault open")?;
     vault_hook("write_note:pre_lock");
     write_delay();
     // R11: lock BEFORE the write — the watcher reads+compares under this
     // lock, so it never sees our bytes on disk without them in the index
     let mut ix = v.index.lock().unwrap();
-    write_note_in(&root, &mut ix, name, content)
+    write_note_expect(&root, &mut ix, name, content, expect)
+}
+
+/// pf-save: write_note_in behind the optional stamp precondition; Ok = the new stamp ("" if it cannot be read)
+fn write_note_expect(root: &Path, ix: &mut Index, name: &str, content: &str, expect: Option<&str>) -> Result<String, String> {
+    if let Some(x) = expect {
+        if note_stamp(root, name).as_deref() != Some(x) {
+            return Err(STALE.into());
+        }
+    }
+    write_note_in(root, ix, name, content)?;
+    Ok(note_stamp(root, name).unwrap_or_default())
 }
 
 /* tab-dataloss test hook: OPENSIDIAN_WRITE_DELAY_MS makes every note write a SLOW
@@ -14407,6 +14432,33 @@ mod tests {
         assert!(fs::symlink_metadata(root.join("C.md")).unwrap().file_type().is_symlink());
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    /// pf-save: write_note's stamp precondition. The stamp it returns is accepted back
+    /// while the disk is untouched; ANY other writer (an in-place edit, an atomic
+    /// replace, a delete) makes it refuse with STALE and leave the disk as it is.
+    #[test]
+    fn write_note_expect_refuses_a_disk_it_did_not_write() {
+        let root = tmp_vault("pfsave-stamp");
+        fs::write(root.join("S.md"), "base").unwrap();
+        let mut ix = Index::build(&root);
+        let s1 = write_note_expect(&root, &mut ix, "S", "one", None).unwrap();
+        assert!(!s1.is_empty());
+        let s2 = write_note_expect(&root, &mut ix, "S", "two", Some(&s1)).unwrap();
+        assert_eq!(fs::read_to_string(root.join("S.md")).unwrap(), "two");
+        assert_ne!(s1, s2, "an atomic replace is a new stamp");
+        assert_eq!(write_note_expect(&root, &mut ix, "S", "x", Some(&s1)).unwrap_err(), STALE);
+        // external in-place append, same inode
+        use std::io::Write as _;
+        std::fs::OpenOptions::new().append(true).open(root.join("S.md")).unwrap().write_all(b"\next").unwrap();
+        assert_eq!(write_note_expect(&root, &mut ix, "S", "three", Some(&s2)).unwrap_err(), STALE);
+        assert_eq!(fs::read_to_string(root.join("S.md")).unwrap(), "two\next", "a refused save writes nothing");
+        assert_eq!(ix.content("S"), Some("two"), "and leaves the index alone");
+        let s3 = write_note_expect(&root, &mut ix, "S", "three", None).unwrap();
+        fs::remove_file(root.join("S.md")).unwrap();
+        assert_eq!(write_note_expect(&root, &mut ix, "S", "four", Some(&s3)).unwrap_err(), STALE);
+        assert!(!root.join("S.md").exists(), "a deleted note is not resurrected by the fast path");
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// audit #2/#4 at the command core: save + new note never follow a planted
