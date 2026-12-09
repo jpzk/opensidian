@@ -8721,6 +8721,12 @@ fn spawn_watcher(app: tauri::AppHandle) {
         let mut prev: Option<(PathBuf, watcher::Snapshot)> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(watcher::TICK_MS));
+            // pf-idle: every window minimised/hidden -> skip the walk. `prev`
+            // stays the baseline, so the first visible tick reports it all.
+            let hidden = |w: &tauri::WebviewWindow| w.is_minimized().unwrap_or(false) || !w.is_visible().unwrap_or(true);
+            if app.webview_windows().values().all(hidden) {
+                continue;
+            }
             let change = watch_tick(&app.state::<Vault>(), &mut prev);
             if !change.is_empty() {
                 let _ = app.emit("vault-changed", &change);
