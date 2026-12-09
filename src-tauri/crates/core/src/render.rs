@@ -29,9 +29,6 @@ pub const PDF_EXT: &str = "pdf";
 /// (stock's audio set; ui/editor.js Ed.AUDIO_EXTS is the same list)
 pub const AUDIO_EXTS: [&str; 7] = ["mp3", "webm", "wav", "m4a", "ogg", "3gp", "flac"];
 
-/// (stock's audio set; ui/editor.js Ed.AUDIO_EXTS is the same list)
-const AUDIO_EXTS: [&str; 7] = ["mp3", "webm", "wav", "m4a", "ogg", "3gp", "flac"];
-
 /// #116: is this embed target an audio file (`![[Recording 20261115.webm]]`)?
 pub fn is_audio_target(target: &str) -> bool {
     target
