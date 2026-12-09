@@ -4372,6 +4372,7 @@ function utBuild() {             // pane/focus census in the window title (headl
   if (md && isLp(ft.mode) && fg().lpActive) md += ":" + fg().lpActive.l0;
   if (md) md += "]";
   if (lpMs >= 0) md += " [lp:" + lpMs + "]";     // perf: last lpRender ms
+  if (treeLast) md += " [tbuild:" + treeLast + "]";   // pf-tree: rows created / rows listed by the last tree change
   /* R25.13 census — the ONE headless record of a search-result click, read by
      scripts/gate.sh phase srclick:
        [sc:<note>@<line>.<col>|hl:<ranges>|top:<scrollTop>]  (source / lp)
@@ -7526,10 +7527,40 @@ function treeRowOf(kind, depth, html) {
   return t.cloneNode(true);
 }
 
-function renderNode(node, prefix, depth, out) {
+/* pf-tree (#474): a create / rename / delete re-lists the vault, but only the CHANGED rows touch the DOM.
+   Every row is keyed by its kind + vault path (treeKeep: key -> row, a folder also -> its .tkids box);
+   a key that is still listed keeps its element (a path fixes the parent box, the depth, the name and
+   every handler's closure), a new key gets a fresh row, a gone key's element is removed. treeReconcile
+   then puts each box's children in order with one insert per new / moved element and one remove per
+   gone one, so a single-file change is O(changed) DOM work instead of rebuilding all rows.
+   [tbuild:<rows created>/<rows listed>] (census) = the last tree change. */
+let treeKeep = new Map(), treeMade = 0, treeLast = "";
+function treeReconcile(box, want) {
+  const keep = new Set(want);
+  let c = box.firstChild;
+  for (const el of want) {
+    while (c && !keep.has(c)) { const nx = c.nextSibling; c.remove(); c = nx; }
+    if (c === el) c = c.nextSibling;
+    else box.insertBefore(el, c);
+  }
+  while (c) { const nx = c.nextSibling; c.remove(); c = nx; }
+}
+function renderNode(node, prefix, depth, out, old, keep) {
+  const want = [];
   for (const d of [...node.dirs.keys()].sort()) {
     const full = prefix ? prefix + "/" + d : d;
     const open = unfold.has(full);             // treefold: stock default = collapsed
+    const had = old.get("f:" + full);
+    if (had) {
+      had.row._n = node.dirs.get(d);
+      had.row.classList.toggle("open", open);
+      had.kids.classList.toggle("collapsed", !open);
+      keep.set("f:" + full, had);
+      renderNode(had.row._n, full, depth + 1, had.kids, old, keep);
+      want.push(had.row, had.kids);
+      continue;
+    }
+    treeMade++;
     const row = treeRowOf("f", depth, treeGuides(depth) +
       '<span class="tc">' + TREE_CHEV + '</span>' +
       '<span class="tfi">' + TREE_FOLDER + '</span>' +
@@ -7544,7 +7575,8 @@ function renderNode(node, prefix, depth, out) {
     row.addEventListener("mousedown", e => treeDragStart(e, full, true));   // cv-drop CV-100: a folder row drags onto a board (plugin drop only, never a move)
     const kids = document.createElement("div");
     kids.className = "tkids" + (open ? "" : " collapsed");
-    row.onclick = () => treeClickEaten() ? undefined : act("folder_toggle", { depth: full.split("/").length, open: !unfold.has(full), notes: node.dirs.get(d).notes.length, rows: kids.childElementCount }, () => {
+    row._n = node.dirs.get(d);                  // pf-tree: the folder's CURRENT node (a kept row is re-pointed)
+    row.onclick = () => treeClickEaten() ? undefined : act("folder_toggle", { depth: full.split("/").length, open: !unfold.has(full), notes: row._n.notes.length, rows: kids.childElementCount }, () => {
       const o = !unfold.has(full);              // o = it was collapsed, so it opens now
       o ? unfold.add(full) : unfold.delete(full);
       lsTouch();
@@ -7552,9 +7584,9 @@ function renderNode(node, prefix, depth, out) {
       kids.classList.toggle("collapsed", !o);
       updateTitle();                            // collapseall: [fold:] moves with every folder toggle
     });
-    out.appendChild(row);
-    renderNode(node.dirs.get(d), full, depth + 1, kids);
-    out.appendChild(kids);
+    keep.set("f:" + full, { row, kids });
+    renderNode(row._n, full, depth + 1, kids, old, keep);
+    want.push(row, kids);
   }
   /* goal canvas-core: .canvas files sort in among the notes by their name without the extension
      (the notes keep exactly their old order; a tie puts the note first); a canvas row opens the canvas view, carries data-canvas
@@ -7564,8 +7596,20 @@ function renderNode(node, prefix, depth, out) {
     .map(([n, c]) => [n, c, c === 1 ? n.replace(/\.canvas$/i, "") : c === 2 ? n.replace(/\.[^./]+$/, "") : n])
     .sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : a[1] - b[1]);
   for (const [nm, isCanvas] of files) {
-    if (isCanvas === 1) { out.appendChild(canvasRow(nm, depth)); continue; }
-    if (isCanvas === 2) { out.appendChild(fileRow(nm, depth)); continue; }
+    const k = "ncf"[isCanvas] + ":" + nm, had = old.get(k);
+    if (had) {
+      keep.set(k, had);
+      if (isCanvas === 0) treeRows.set(nm, had.row);
+      want.push(had.row);
+      continue;
+    }
+    treeMade++;
+    if (isCanvas) {
+      const row = isCanvas === 1 ? canvasRow(nm, depth) : fileRow(nm, depth);
+      keep.set(k, { row });
+      want.push(row);
+      continue;
+    }
     const row = treeRowOf("n", depth, treeGuides(depth) + '<span class="tc"></span>' +
       '<span class="tn"></span>');
     row.className = "trow note";                // .active: treeHighlight()
@@ -7576,8 +7620,10 @@ function renderNode(node, prefix, depth, out) {
     row.oncontextmenu = e => noteMenu(e, nm);   // R9.4: bookmark toggle
     row.addEventListener("mousedown", e => treeDragStart(e, nm));   // R24.6: drag onto a folder row = move
     treeRows.set(nm, row);
-    out.appendChild(row);
+    keep.set(k, { row });
+    want.push(row);
   }
+  treeReconcile(out, want);
 }
 
 /* goal cv-journeys: an image / PDF / audio / video row. Stock lists every file type it supports in the explorer,
@@ -8059,10 +8105,15 @@ async function refreshTree() {
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n");
   if (sig === treeSig && tree.childElementCount) { treeHighlight(); return; }
   if (PLGVS && others.join("\n") !== treeSig.split("\0")[3]) await PLGVS();   // a new image (a paste, a drop) is a TFile before its card paints
-  treeSig = sig; treeRows = new Map(); treeActive = null; treeSel = [];
-  tree.innerHTML = "";
-  renderNode(buildTree(folders, notes, canvases, others), "", 0, tree);
+  treeSig = sig; treeRows = new Map(); treeSelClear();
+  if (treeActive) treeActive.classList.remove("active");
+  treeActive = null;
+  const old = tree.childElementCount ? treeKeep : new Map();   // pf-tree: keep the rows still listed (see treeReconcile)
+  treeKeep = new Map(); treeMade = 0;
+  renderNode(buildTree(folders, notes, canvases, others), "", 0, tree, old, treeKeep);
+  treeLast = treeMade + "/" + treeKeep.size;
   treeHighlight();
+  updateTitle();
 }
 
 /* ---------- editor + preview (per group) ---------- */
