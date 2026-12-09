@@ -9,6 +9,8 @@
    - opfs.rs:    the Vault trait on OPFS (wasm32 only)
    JS API (wasm-bindgen --target web):
      await init("vault")                 open OPFS:/vault, build the index
+     await import_zip(u8, replace) / import_files(paths, datas, replace)
+       -> report JSON; await export_zip() -> Uint8Array (vault import/export)
      await dispatch(cmd, JSON.stringify(args))   resolves with the command's
        value, rejects with its error string (like a tauri command Result) */
 #![deny(unused_must_use)]
@@ -105,6 +107,54 @@ mod js {
     #[wasm_bindgen]
     pub fn take_change() -> Option<String> {
         backend().and_then(|b| b.take_change()).map(|c| c.to_json().to_string())
+    }
+
+    fn js_err(e: impl std::fmt::Display) -> JsValue {
+        JsValue::from_str(&e.to_string())
+    }
+
+    /// Import a .zip (bytes). Resolves with the report JSON
+    /// {written, dirs, skipped: [[path, reason]], change}; the shim hands
+    /// `change` to window.__OS_WEB.externalChange (this page + other tabs).
+    #[wasm_bindgen]
+    pub fn import_zip(zip: js_sys::Uint8Array, replace: bool) -> Promise {
+        let bytes = zip.to_vec();
+        future_to_promise(async move {
+            let b = backend().ok_or_else(|| js_err("backend not initialised"))?;
+            let r = b.import_zip(&bytes, replace).await.map_err(js_err)?;
+            Ok(JsValue::from_str(&r.to_string()))
+        })
+    }
+
+    /// Import picked / dropped files: `paths[i]` (webkitRelativePath or the
+    /// entry's fullPath) with `datas[i]` = Uint8Array, or null for a folder.
+    #[wasm_bindgen]
+    pub fn import_files(paths: js_sys::Array, datas: js_sys::Array, replace: bool) -> Promise {
+        let mut items = Vec::with_capacity(paths.length() as usize);
+        for i in 0..paths.length() {
+            let p = paths.get(i).as_string().unwrap_or_default();
+            let d = datas.get(i);
+            items.push(if d.is_null() || d.is_undefined() {
+                opensidian_core::vaultzip::Item::dir(p)
+            } else {
+                opensidian_core::vaultzip::Item::file(p, js_sys::Uint8Array::new(&d).to_vec())
+            });
+        }
+        future_to_promise(async move {
+            let b = backend().ok_or_else(|| js_err("backend not initialised"))?;
+            let r = b.import_items(items, replace).await.map_err(js_err)?;
+            Ok(JsValue::from_str(&r.to_string()))
+        })
+    }
+
+    /// The whole vault as a .zip: resolves with a Uint8Array.
+    #[wasm_bindgen]
+    pub fn export_zip() -> Promise {
+        future_to_promise(async move {
+            let b = backend().ok_or_else(|| js_err("backend not initialised"))?;
+            let z = b.export_zip().await.map_err(js_err)?;
+            Ok(js_sys::Uint8Array::from(&z[..]).into())
+        })
     }
 
     #[wasm_bindgen]

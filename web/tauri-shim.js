@@ -98,6 +98,148 @@
     return Promise.resolve();
   }
 
+
+  /* ---- vault import / export ----------------------------------------------
+     OPFS is private to this origin: the user cannot reach the vault as a folder,
+     so the web build ships the way in and out (crates/web import_zip /
+     import_files / export_zip over core vaultzip; no logic here, only file
+     plumbing). A small "Vault" button opens #os-web-vault: the persistence note
+     + storage status, Export .zip, Import .zip, Import folder (input
+     webkitdirectory), a drop zone (a .zip or a folder via webkitGetAsEntry) and
+     "replace instead of merge" (confirmed). The first import/export asks for
+     persistent storage (navigator.storage.persist(), needs the user gesture in
+     some browsers). <html data-os-persist> = persisted | best-effort |
+     unavailable; #os-web-vault-result carries data-written / data-skipped. */
+  const PERSIST_NOTE = "This vault is stored inside this browser (Origin Private File System), not as a folder on your disk. " +
+    "Unless storage is persistent, the browser may delete it when space runs low, and clearing site data always deletes it. Export a .zip regularly.";
+  function persistState(s) { document.documentElement.setAttribute("data-os-persist", s); return s; }
+  async function storageStatus() {
+    const st = navigator.storage;
+    if (!st || typeof st.persisted !== "function") return { state: persistState("unavailable") };
+    const on = await st.persisted().catch(() => false);
+    const est = typeof st.estimate === "function" ? await st.estimate().catch(() => null) : null;
+    return { state: persistState(on ? "persisted" : "best-effort"), usage: est && est.usage, quota: est && est.quota };
+  }
+  async function requestPersist() {
+    const st = navigator.storage;
+    if (!st || typeof st.persist !== "function") return persistState("unavailable");
+    if (await st.persisted().catch(() => false)) return persistState("persisted");
+    return persistState(await st.persist().catch(() => false) ? "persisted" : "best-effort");
+  }
+  async function afterImport(json) {
+    const r = JSON.parse(json);
+    await window.__OS_WEB.externalChange(r.change);     // reindex here + vault-changed, other tabs too
+    return r;
+  }
+  async function importZip(bytes, replace) {
+    const m = await ready;
+    return afterImport(await m.import_zip(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), !!replace));
+  }
+  /* files: [{path, file|bytes|null}] (null = folder) */
+  async function importFiles(files, replace) {
+    const m = await ready, paths = [], datas = [];
+    for (const f of files) {
+      paths.push(String(f.path));
+      datas.push(f.file ? new Uint8Array(await f.file.arrayBuffer()) : f.bytes ? new Uint8Array(f.bytes) : null);
+    }
+    return afterImport(await m.import_files(paths, datas, !!replace));
+  }
+  async function exportZip() { return (await ready).export_zip(); }
+  function download(bytes) {
+    const a = document.createElement("a"), d = new Date(), p = n => String(n).padStart(2, "0");
+    a.href = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+    a.download = "opensidian-vault-" + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + ".zip";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  /* drag-drop: FileSystemEntry tree -> [{path, file|null}] (readEntries pages) */
+  async function walkEntries(roots) {
+    const out = [], stack = [...roots];
+    const fileOf = e => new Promise((res, rej) => e.file(res, rej));
+    const page = r => new Promise((res, rej) => r.readEntries(res, rej));
+    while (stack.length) {
+      const e = stack.pop(), path = e.fullPath.replace(/^\/+/, "");
+      if (e.isFile) out.push({ path, file: await fileOf(e) });
+      else if (e.isDirectory) {
+        out.push({ path, file: null });
+        const r = e.createReader();
+        for (let batch = await page(r); batch.length; batch = await page(r)) stack.push(...batch);
+      }
+    }
+    return out;
+  }
+  function vaultPanel() {
+    if (document.getElementById("os-web-vault-btn")) return;
+    const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids); return n; };
+    const theme = "background:var(--background-secondary,#262626);color:var(--text-normal,#ddd);border:1px solid var(--background-modifier-border,#444);font:13px system-ui,sans-serif";
+    const btn = el("button", { id: "os-web-vault-btn", textContent: "Vault", title: "Import / export this browser vault" });
+    btn.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:2147483646;padding:3px 8px;border-radius:6px;opacity:.75;" + theme;
+    const status = el("p", { id: "os-web-vault-status" });
+    const result = el("pre", { id: "os-web-vault-result" });
+    result.style.cssText = "white-space:pre-wrap;max-height:30vh;overflow:auto;margin:8px 0 0";
+    const replace = el("input", { type: "checkbox", id: "os-web-vault-replace" });
+    const zipIn = el("input", { type: "file", accept: ".zip,application/zip", hidden: true, id: "os-web-vault-zip" });
+    const dirIn = el("input", { type: "file", multiple: true, hidden: true, id: "os-web-vault-dir" });
+    dirIn.setAttribute("webkitdirectory", "");
+    const drop = el("div", { id: "os-web-vault-drop", textContent: "Drop a .zip or a folder here" });
+    drop.style.cssText = "margin:10px 0;padding:18px;text-align:center;border:2px dashed var(--background-modifier-border,#555);border-radius:8px";
+    const bExp = el("button", { id: "os-web-vault-export", textContent: "Export .zip" });
+    const bZip = el("button", { id: "os-web-vault-import-zip", textContent: "Import .zip…" });
+    const bDir = el("button", { id: "os-web-vault-import-dir", textContent: "Import folder…" });
+    const close = el("button", { textContent: "Close" });
+    const dlg = el("dialog", { id: "os-web-vault" },
+      el("h3", { textContent: "Browser vault" }),
+      el("p", { id: "os-web-vault-note", textContent: PERSIST_NOTE }), status,
+      el("div", {}, bExp, " ", bZip, " ", bDir),
+      el("label", {}, replace, " Replace the whole vault (default: merge, same paths are overwritten)"),
+      drop, zipIn, dirIn, result, el("div", {}, close));
+    dlg.style.cssText = "max-width:520px;border-radius:10px;" + theme;
+    const mb = n => (n / 1048576).toFixed(1) + " MB";
+    const refresh = () => storageStatus().then(s => {
+      status.textContent = "Storage: " + (s.state === "persisted" ? "persistent" : s.state === "best-effort" ? "best-effort (the browser may evict it)" : "status unavailable") +
+        (s.quota ? " · " + mb(s.usage || 0) + " used of " + mb(s.quota) : "");
+    });
+    const show = (r, what) => {
+      result.dataset.written = String(r.written); result.dataset.skipped = String(r.skipped.length);
+      result.textContent = what + ": " + r.written + " file(s), " + r.dirs + " folder(s)" +
+        (r.skipped.length ? "\nSkipped " + r.skipped.length + ":\n" + r.skipped.slice(0, 50).map(s => "  " + s[0] + " (" + s[1] + ")").join("\n") : "");
+    };
+    const run = async (what, fn) => {
+      for (const b of [bExp, bZip, bDir]) b.disabled = true;
+      result.removeAttribute("data-error"); result.textContent = what + "…";
+      try {
+        await requestPersist();
+        if (what !== "Exported" && replace.checked && !confirm("Replace the whole browser vault with the import? Notes that are not in the import are deleted.")) { result.textContent = "Cancelled"; return; }
+        const r = await fn(replace.checked);
+        if (r) show(r, what);
+      } catch (e) {
+        result.dataset.error = "1"; result.textContent = what + " failed: " + (e && e.message ? e.message : String(e));
+      } finally {
+        for (const b of [bExp, bZip, bDir]) b.disabled = false;
+        refresh();
+      }
+    };
+    bExp.onclick = () => run("Exported", async () => { const z = await exportZip(); download(z); result.dataset.bytes = String(z.length); result.textContent = "Exported " + mb(z.length); });
+    bZip.onclick = () => zipIn.click();
+    bDir.onclick = () => dirIn.click();
+    zipIn.onchange = () => { const f = zipIn.files[0]; zipIn.value = ""; if (f) run("Imported", async rep => importZip(new Uint8Array(await f.arrayBuffer()), rep)); };
+    dirIn.onchange = () => {
+      const fs = [...dirIn.files].map(f => ({ path: f.webkitRelativePath || f.name, file: f })); dirIn.value = "";
+      if (fs.length) run("Imported", rep => importFiles(fs, rep));
+    };
+    drop.ondragover = e => { e.preventDefault(); e.stopPropagation(); };
+    drop.ondrop = e => {
+      e.preventDefault(); e.stopPropagation();
+      const items = [...(e.dataTransfer.items || [])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+      const one = e.dataTransfer.files.length === 1 && items.length === 1 && items[0].isFile ? e.dataTransfer.files[0] : null;
+      if (one && /\.zip$/i.test(one.name)) run("Imported", async rep => importZip(new Uint8Array(await one.arrayBuffer()), rep));
+      else if (items.length) run("Imported", async rep => importFiles(await walkEntries(items), rep));
+    };
+    close.onclick = () => dlg.close();
+    btn.onclick = () => { refresh(); result.textContent = ""; dlg.showModal(); };
+    document.body.append(btn, dlg);
+  }
+
   /* ---- window ----------------------------------------------------------- */
   const win = {
     setTitle(t) { document.title = String(t); return Promise.resolve(); },
@@ -113,6 +255,7 @@
   window.__OS_WEB = Object.freeze({
     ready,
     externalChange(change) { const c = JSON.stringify(change || {}); if (bc) bc.postMessage(c); return external(c); },
+    importZip, importFiles, exportZip, requestPersist, storageStatus,
   });
 
   /* ---- ui scripts --------------------------------------------------------- */
@@ -133,7 +276,7 @@
     b.appendChild(d);
   }
   const domReady = document.readyState === "loading" ? new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve();
-  Promise.all([ready, domReady]).then(loadUi, fail);
+  Promise.all([ready, domReady]).then(() => { loadUi(); vaultPanel(); storageStatus(); }, fail);
 
   /* ---- PWA: service worker + update prompt --------------------------------
      sw.js precaches the versioned shell (offline start). A new build installs
