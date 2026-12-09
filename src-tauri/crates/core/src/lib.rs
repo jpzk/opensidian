@@ -11,7 +11,9 @@
 
 pub mod callout;
 pub mod datefmt;
+pub mod graphq;
 pub mod html;
+pub mod links;
 pub mod mdtable;
 pub mod outline;
 pub mod vault;

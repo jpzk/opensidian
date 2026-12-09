@@ -2581,6 +2581,7 @@ dependencies = [
 name = "opensidian-core"
 version = "0.9.8"
 dependencies = [
+ "regex",
  "serde",
 ]
 
