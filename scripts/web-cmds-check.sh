@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Checks that docs/web/commands.md maps every #[tauri::command] in src-tauri/src
+# exactly once, to core|vault|stub. Plain bash + coreutils/grep/awk, no other tools.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+doc=docs/web/commands.md
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+
+# every grep hit, including ones that are not real attributes
+total=$(grep -rhF --include='*.rs' '#[tauri::command' src-tauri/src | wc -l)
+# real attributes: the attribute starts the line (allowing indentation)
+attrs=$(grep -rhE --include='*.rs' '^[[:space:]]*#\[tauri::command' src-tauri/src | wc -l)
+
+# the fn name that follows each real attribute
+grep -rlF --include='*.rs' '#[tauri::command' src-tauri/src | sort | while read -r f; do
+  awk '/^[[:space:]]*#\[tauri::command/ {p=1; next}
+       p && /^[[:space:]]*(pub(\([a-z]+\))?[[:space:]]+)?(async[[:space:]]+)?fn[[:space:]]+[a-z_0-9]+/ {
+         match($0, /fn[[:space:]]+[a-z_0-9]+/); s=substr($0,RSTART,RLENGTH); sub(/fn[[:space:]]+/,"",s); print s; p=0 }' "$f"
+done | sort > "$tmp/src"
+
+grep -E '^- `[a-z_0-9]+` -> (core|vault|stub)( \(noop\))?$' "$doc" | sed -E 's/^- `([a-z_0-9]+)`.*/\1/' | sort > "$tmp/doc"
+bad=$(grep -E '^- `' "$doc" | grep -vcE '^- `[a-z_0-9]+` -> (core|vault|stub)( \(noop\))?$' || true)
+
+nsrc=$(wc -l < "$tmp/src"); ndoc=$(wc -l < "$tmp/doc")
+echo "grep -cF hits:        $total"
+echo "real attributes:      $attrs"
+echo "non-attribute hits:   $((total - attrs))"
+grep -rnF --include='*.rs' '#[tauri::command' src-tauri/src | grep -vE ':[0-9]+:[[:space:]]*#\[tauri::command' | sed 's/^/  not a command: /' | cut -c1-140
+echo "fns after attributes: $nsrc"
+echo "doc entries:          $ndoc"
+fail=0
+[ "$attrs" -eq "$nsrc" ] || { echo "FAIL: $attrs attributes but $nsrc fn names found"; fail=1; }
+[ "$ndoc" -eq "$attrs" ] || { echo "FAIL: doc has $ndoc entries, source has $attrs commands"; fail=1; }
+[ "$bad" -eq 0 ] || { echo "FAIL: $bad bullet(s) with a bad format"; fail=1; }
+d=$(sort "$tmp/doc" | uniq -d); [ -z "$d" ] || { echo "FAIL: listed twice: $d"; fail=1; }
+m=$(comm -23 "$tmp/src" "$tmp/doc"); [ -z "$m" ] || { echo "FAIL: missing from doc: $m"; fail=1; }
+x=$(comm -13 "$tmp/src" "$tmp/doc"); [ -z "$x" ] || { echo "FAIL: in doc but not in source: $x"; fail=1; }
+[ "$fail" -eq 0 ] && echo "OK: every command mapped once (core|vault|stub)"
+exit "$fail"

@@ -1,0 +1,229 @@
+# Web build: tauri command inventory
+
+Every `#[tauri::command]` in `src-tauri/src`, with how the web (WASM) build serves it.
+`scripts/web-cmds-check.sh` checks that this list matches the source exactly.
+
+What each kind means:
+
+- core: pure logic that lives in `crates/core` (no tauri). Desktop and web call the same function, and file access goes through the `Vault` trait (std::fs on desktop, OPFS on web).
+- vault: a direct read/write/list/rename/delete or a config value, served by a thin call on the `Vault` trait. App-level config (sidebar width, theme, hotkeys, local storage) goes to `.obsidian/` in OPFS on web.
+- stub (noop): a desktop lifecycle, probe or window hook. On web it returns a harmless default (false, null, empty or a constant) with no error, so the UI boot path stays the same.
+- stub: a desktop-only feature (processes, sockets, HTTP, keychain, audio recording, native pickers, multiple vault windows, updates, community plugin store/runtime, window chrome). On web, invoke rejects with a handled `unsupported on web` error and the UI hides or disables the entry.
+
+Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 188 lines. 187 of them are real attributes, listed below. The other one is inside a string literal in a test assertion (`src-tauri/src/main.rs`, `clip.matches("#[tauri::command]")`), so it is not a command. The check script prints both numbers and fails if they ever stop adding up.
+
+
+## src-tauri/src/clip.rs
+
+- `clip_text` -> stub
+- `clip_has_text` -> stub
+- `clip_set_text` -> stub
+
+## src-tauri/src/main.rs
+
+- `media_rename` -> vault
+- `media_read` -> vault
+- `pdf_info` -> core
+- `attach_files` -> stub
+- `attach_typed` -> stub
+- `paste_image` -> core
+- `audio_token` -> stub
+- `audio_rec_start` -> stub
+- `audio_rec_go` -> stub
+- `audio_rec_log` -> stub
+- `audio_rec_started` -> stub
+- `audio_rec_data` -> stub
+- `audio_rec_stop` -> stub
+- `list_folders` -> vault
+- `create_dir` -> vault
+- `list_notes` -> vault
+- `list_images` -> core
+- `qs_files` -> core
+- `canvas_io` -> core
+- `canvas_attach` -> core
+- `read_note` -> vault
+- `write_note` -> vault
+- `create_note` -> vault
+- `move_note` -> core
+- `update_links` -> core
+- `link_consent` -> core
+- `set_link_consent` -> core
+- `qs_new_name` -> core
+- `strict_line_breaks` -> core
+- `set_strict_line_breaks` -> core
+- `props_mode` -> core
+- `set_props_mode` -> core
+- `props_types` -> core
+- `set_prop_type` -> core
+- `props_notes` -> core
+- `props_index` -> core
+- `readable_line_length` -> core
+- `graph_settings` -> core
+- `set_graph_settings` -> core
+- `rename_note` -> vault
+- `delete_note` -> vault
+- `filehist_opened` -> core
+- `filehist_files` -> core
+- `filehist_versions` -> core
+- `filehist_read` -> core
+- `filehist_diff` -> core
+- `filehist_restore` -> core
+- `filehist_clear` -> core
+- `vault_get` -> vault
+- `get_sidebar_w` -> vault
+- `set_sidebar_w` -> vault
+- `read_workspace` -> vault
+- `insert_datetime` -> core
+- `write_workspace` -> vault
+- `wsm_list` -> core
+- `wsm_get` -> core
+- `wsm_op` -> core
+- `recent_vaults` -> vault
+- `pick_vault` -> stub
+- `create_vault` -> stub
+- `create_vault_dir` -> stub
+- `open_vault_window` -> stub
+- `switch_show` -> stub (noop)
+- `switch_ready` -> stub (noop)
+- `boot_reveal` -> stub (noop)
+- `boot_progress` -> stub (noop)
+- `log_spans` -> stub (noop)
+- `graph_renderer_pref` -> stub (noop)
+- `type_probe` -> stub (noop)
+- `smoke_css` -> stub (noop)
+- `save_debounce_ms` -> stub (noop)
+- `boot_notice` -> stub (noop)
+- `home_dir` -> stub (noop)
+- `pick_folder` -> stub
+- `open_external` -> stub
+- `list_dirs` -> stub
+- `block_lines` -> core
+- `render` -> core
+- `render_view` -> core
+- `render_blocks` -> core
+- `highlight_blocks` -> core
+- `tags` -> core
+- `tag_counts` -> core
+- `backlinks` -> core
+- `outline` -> core
+- `outgoing` -> core
+- `backlinks_ctx` -> core
+- `unlinked_mentions` -> core
+- `link_mention` -> core
+- `vault_id` -> vault
+- `ls_get` -> vault
+- `ls_set` -> vault
+- `get_rside_tab` -> vault
+- `set_rside_tab` -> vault
+- `get_theme` -> vault
+- `set_theme` -> vault
+- `snippets_scan` -> core
+- `snippets_enabled` -> core
+- `snippet_css` -> core
+- `set_snippet_enabled` -> core
+- `plugins_pin_ack` -> stub
+- `plugins_state` -> stub
+- `plugins_set` -> stub
+- `plugin_io` -> stub
+- `plugin_vfs` -> stub
+- `spawn_allow_list` -> stub
+- `spawn_allow_revoke` -> stub
+- `security_get` -> stub
+- `security_restart` -> stub
+- `security_set` -> stub
+- `security_mic_set` -> stub
+- `security_dev_set` -> stub
+- `desk_proc_spawn` -> stub
+- `desk_proc_read` -> stub
+- `desk_proc_write` -> stub
+- `desk_proc_end` -> stub
+- `desk_proc_kill` -> stub
+- `desk_net_listen` -> stub
+- `desk_net_accept` -> stub
+- `desk_net_close` -> stub
+- `desk_sock_read` -> stub
+- `desk_sock_write` -> stub
+- `desk_sock_end` -> stub
+- `desk_sock_destroy` -> stub
+- `desk_http_request` -> stub
+- `desk_shell` -> stub
+- `themes_scan` -> core
+- `theme_css` -> core
+- `get_css_theme` -> core
+- `set_css_theme` -> core
+- `get_quickfont` -> core
+- `set_quickfont` -> core
+- `get_fonts` -> core
+- `set_font` -> core
+- `font_families` -> stub (noop)
+- `theme_seed_report` -> stub (noop)
+- `vault_css_watch` -> stub (noop)
+- `get_hotkeys` -> vault
+- `set_hotkeys` -> vault
+- `graph` -> core
+- `graph_local` -> core
+- `graph_view` -> core
+- `search` -> core
+- `list_bookmarks` -> core
+- `bookmark_rows` -> core
+- `toggle_bookmark` -> core
+- `bm_group_new` -> core
+- `bm_group_rename` -> core
+- `bm_title` -> core
+- `bm_group_delete` -> core
+- `bm_move` -> core
+- `bm_add` -> core
+- `bm_drag` -> core
+- `bm_add_at` -> core
+- `bm_add_view` -> core
+- `bm_add_view_at` -> core
+- `bm_graph_patch` -> core
+- `bm_remove` -> core
+- `win_rect` -> stub (noop)
+- `tab_removed` -> stub (noop)
+- `win_gesture` -> stub
+- `win_move_proto` -> stub
+- `win_drag_start` -> stub
+- `win_minimize` -> stub
+- `win_toggle_max` -> stub
+- `win_close` -> stub
+- `quit_arm` -> stub (noop)
+- `quit_ready` -> stub (noop)
+- `zoom` -> stub (noop)
+- `zoom_get` -> vault
+- `i18n_state` -> core
+- `i18n_load` -> core
+- `i18n_set` -> core
+- `vb_probe` -> stub (noop)
+- `nob_probe` -> stub (noop)
+- `psg_probe` -> stub (noop)
+
+## src-tauri/src/mdtable.rs
+
+- `table_op` -> core
+
+## src-tauri/src/plugin_store.rs
+
+- `store_list` -> stub
+- `store_detail` -> stub
+- `store_install` -> stub
+- `store_uninstall` -> stub
+
+## src-tauri/src/secrets.rs
+
+- `secrets_op` -> stub
+
+## src-tauri/src/settings.rs
+
+- `settings_model` -> core
+
+## src-tauri/src/updates.rs
+
+- `update_check` -> stub
+
+## Totals
+
+- core: 82
+- vault: 26
+- stub (noop): 22
+- stub: 57
