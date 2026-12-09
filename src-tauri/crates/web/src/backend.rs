@@ -39,11 +39,41 @@ and this browser profile, and it is not a folder on your disk.\n\n\
 > [!note] Storage\n\
 > The browser may clear site data. Export regularly.\n";
 
+
+/// The web stand-in for the desktop watcher's `vault-changed` payload (watcher::Change):
+/// note names (no ".md") this page wrote. The desktop watcher reports only EXTERNAL
+/// writes, so the shim never emits these to its own page: it broadcasts them to the
+/// other tabs of the origin (same OPFS vault), which reindex and emit vault-changed.
+#[derive(Default, Debug, PartialEq)]
+pub struct Change {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    pub modified: Vec<String>,
+    /// (old, new), excluded from added/removed like the desktop watcher's pairing
+    pub renamed: Vec<(String, String)>,
+}
+
+impl Change {
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty()
+    }
+    pub fn to_json(&self) -> Value {
+        json!({ "added": self.added, "removed": self.removed, "modified": self.modified, "renamed": self.renamed })
+    }
+    fn push(v: &mut Vec<String>, n: &str) {
+        if !v.iter().any(|x| x == n) {
+            v.push(n.to_string());
+        }
+    }
+}
+
 pub struct Backend {
     vault: Box<dyn Vault>,
     /// what vault_get reports (the UI shows its last path segment as the vault name)
     label: String,
     index: RefCell<Index>,
+    /// notes written since the last take_change (see Change)
+    changed: RefCell<Change>,
 }
 
 pub fn unsupported(cmd: &str) -> String {
@@ -72,7 +102,7 @@ impl Backend {
             let _ = vault.write(WELCOME_PATH, WELCOME.as_bytes()).await;
         }
         let ix = Index::build_from(&*vault).await;
-        Backend { vault, label: label.to_string(), index: RefCell::new(ix) }
+        Backend { vault, label: label.to_string(), index: RefCell::new(ix), changed: RefCell::default() }
     }
 
     /// Re-walk the vault (after an import replaced its files).
@@ -83,6 +113,21 @@ impl Backend {
 
     pub fn vault(&self) -> &dyn Vault {
         &*self.vault
+    }
+
+    /// Drain the notes written since the last call (None: nothing changed).
+    pub fn take_change(&self) -> Option<Change> {
+        let c = std::mem::take(&mut *self.changed.borrow_mut());
+        (!c.is_empty()).then_some(c)
+    }
+
+    fn mark_written(&self, name: &str, existed: bool) {
+        let mut c = self.changed.borrow_mut();
+        if existed {
+            Change::push(&mut c.modified, name)
+        } else {
+            Change::push(&mut c.added, name)
+        }
     }
 
     pub async fn call(&self, cmd: &str, args: &Value) -> Result<Value, String> {
@@ -109,8 +154,10 @@ impl Backend {
             "write_note" => {
                 let (n, p) = note_path(arg(args, "name")?)?;
                 let content = arg(args, "content")?;
+                let existed = self.index.borrow().content(&n).is_some();
                 self.vault.write(&p, content.as_bytes()).await.map_err(|e| e.to_string())?;
                 self.index.borrow_mut().upsert(&n, content);
+                self.mark_written(&n, existed);
                 Ok(Value::Null)
             }
             // reading view / callout widgets: the desktop render + render_view (soft line
@@ -156,6 +203,7 @@ impl Backend {
                 }
                 self.vault.write(&p, content.as_bytes()).await.map_err(|e| e.to_string())?;
                 self.index.borrow_mut().upsert(&n, content);
+                self.mark_written(&n, false);
                 Ok(Value::Null)
             }
             "rename_note" => {
@@ -183,6 +231,7 @@ impl Backend {
                 let (n, p) = note_path(note)?;
                 self.vault.write(&p, nc.as_bytes()).await.map_err(|e| e.to_string())?;
                 self.index.borrow_mut().upsert(&n, &nc);
+                self.mark_written(&n, true);
                 Ok(Value::Null)
             }
             // ---- P3 queries: the same core functions the desktop commands call
@@ -239,6 +288,7 @@ impl Backend {
         let missing = self.index.borrow().content(&okey).is_none();
         let fallback = if missing { self.vault.read_string(&np).await.ok() } else { None };
         self.index.borrow_mut().move_key(&okey, &nkey, fallback);
+        self.changed.borrow_mut().renamed.push((okey, nkey));
         Ok((links, files))
     }
 
@@ -253,6 +303,7 @@ impl Backend {
                 continue;
             }
             if self.vault.write(&p, c.as_bytes()).await.is_ok() {
+                self.mark_written(&n, true);
                 wrote += 1;
             }
         }
@@ -276,6 +327,7 @@ impl Backend {
             match self.vault.rename(&p, &dest).await {
                 Ok(()) => {
                     self.index.borrow_mut().remove(&key);
+                    Change::push(&mut self.changed.borrow_mut().removed, &key);
                     return Ok(dest);
                 }
                 Err(e) if e.kind == ErrKind::Exists && i < 10_000 => i += 1,
@@ -437,5 +489,32 @@ mod tests {
         let gv = call(&b, "graph_view", json!({"opts": {"search": "", "showAttachments": true}})).unwrap();
         assert_eq!(gv["col"].as_array().map(Vec::len), gv["nodes"].as_array().map(Vec::len), "{gv}");
         assert!(call(&b, "graph_view", json!({"opts": {"depth": "x"}})).is_err());
+    }
+
+    #[test]
+    fn own_writes_are_collected_as_a_watcher_change_for_other_tabs() {
+        let b = backend();
+        assert_eq!(b.take_change(), None, "open (index walk) is not a change");
+        call(&b, "read_note", json!({"name": "A"})).unwrap();
+        call(&b, "search", json!({"query": "A"})).unwrap();
+        assert_eq!(b.take_change(), None, "queries are not changes");
+        call(&b, "write_note", json!({"name": "A", "content": "# A\nsee [[sub/B]]"})).unwrap();
+        call(&b, "write_note", json!({"name": "N", "content": "new"})).unwrap();
+        call(&b, "write_note", json!({"name": "N", "content": "newer"})).unwrap();
+        call(&b, "create_note", json!({"name": "C"})).unwrap();
+        let c = b.take_change().unwrap();
+        assert_eq!((c.added, c.modified), (vec!["N".to_string(), "C".to_string()], vec!["A".to_string()]));
+        assert_eq!(b.take_change(), None, "drained");
+        call(&b, "rename_note", json!({"old": "sub/B", "new": "B2"})).unwrap();
+        call(&b, "delete_note", json!({"name": "C"})).unwrap();
+        let c = b.take_change().unwrap();
+        assert_eq!(c.renamed, vec![("sub/B".to_string(), "B2".to_string())]);
+        assert_eq!(c.removed, vec!["C".to_string()]);
+        assert_eq!(c.modified, vec!["A".to_string()], "update_links rewrote A's [[sub/B]]");
+        let j = c.to_json();
+        assert_eq!(j["renamed"], json!([["sub/B", "B2"]]));
+        assert_eq!(j["added"], json!([]));
+        assert!(call(&b, "delete_note", json!({"name": "nope"})).is_err());
+        assert_eq!(b.take_change(), None, "a failed command changes nothing");
     }
 }
