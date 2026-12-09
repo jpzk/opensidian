@@ -76,7 +76,18 @@ pub struct Entry {
     pub meta: Meta,
 }
 
-pub trait Vault {
+/// Native vaults are shared across threads (tauri State), so they must be
+/// Send + Sync; on wasm32 an OPFS vault holds JS handles and carries no bound.
+#[cfg(not(target_arch = "wasm32"))]
+pub trait MaybeSync: Send + Sync {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: Send + Sync + ?Sized> MaybeSync for T {}
+#[cfg(target_arch = "wasm32")]
+pub trait MaybeSync {}
+#[cfg(target_arch = "wasm32")]
+impl<T: ?Sized> MaybeSync for T {}
+
+pub trait Vault: MaybeSync {
     fn read<'a>(&'a self, path: &'a str) -> BoxFut<'a, VResult<Vec<u8>>>;
     /// Create or truncate; parent dirs are created.
     fn write<'a>(&'a self, path: &'a str, data: &'a [u8]) -> BoxFut<'a, VResult<()>>;
@@ -450,7 +461,10 @@ mod tests {
 
     /// One behavioural suite, run against every implementation.
     fn suite(v: &dyn Vault) {
-        let b = block_ready;
+        // generic helper: a `let b = block_ready;` binding would be monomorphic
+        fn b<F: Future>(f: F) -> F::Output {
+            block_ready(f)
+        }
         assert_eq!(b(v.stat("a.md")).unwrap(), None);
         b(v.write("dir/sub/a.md", b"# hi")).unwrap();
         assert_eq!(b(v.read_string("dir/sub/a.md")).unwrap(), "# hi");
