@@ -1038,10 +1038,12 @@ function scLC(g, off) {
    or the selection, so there is nothing to restore. */
 function scMarks(g) { scPaint(g); }
 /* paint the set as ONE decoration range per hit: CM6 splits a range that
-   straddles a rendered <strong> into two spans itself. Only the lp surface is
-   painted — R25.13k measured that Obsidian paints NO highlight in the reading
-   renderer; the preview unwrap below clears what an older build left there. */
+   straddles a rendered <strong> into two spans itself. Only the lp surface gets
+   ranges; the reading view flashes the whole BLOCK of the hit (#483, scJump),
+   which the next paint (= the next result click) clears here, together with
+   any span an older build left there. */
 function scPaint(g) {
+  if (g.preview) for (const b of [...g.preview.querySelectorAll(":scope > ." + SC_MARK)]) b.classList.remove(SC_MARK);
   if (g.preview) for (const m of [...g.preview.querySelectorAll("span." + SC_MARK)]) {
     const p = m.parentNode;
     if (!p) continue;
@@ -1071,15 +1073,22 @@ async function scJump(g, hits) {
   if (!t || t.kind || !hits.length) return;
   const h0 = hits[0], p = scLC(g, h0.offset);
   if (t.mode === "reading") {
-    // R25.13k: a hit click NEVER changes the view mode. In reading mode Obsidian
-    // scrolls the PREVIEW renderer to centre the occurrence and does nothing
-    // else — no highlight, no caret (shots 51-53). The preview's text offsets
-    // are the rendered ones, so the occurrence is located with the find bar's
-    // own reading-view segment map (fRSegs) rather than with a source offset.
+    // R25.13k: a hit click NEVER changes the view mode, and puts no caret.
+    // #483: stock 1.13.7 scrolls the PREVIEW to the rendered block holding the
+    // hit's SOURCE line and flashes that block (is-flashing, srch-repro r2).
+    // The block comes from the source position (scPreviewEl), never from
+    // counting text occurrences: an embed whose note contains the term is
+    // rendered text but no source hit, and used to shift the count.
     scSet(g, []);
-    const el = scPreviewEl(g, h0);
-    if (el) scCenter(g.preview, el.offsetTop - g.preview.offsetTop, el.offsetHeight);
-    scInfo = "sc:" + curOf(g) + "@read|hl:0|top:" + Math.round(g.preview.scrollTop);
+    const hit = scPreviewEl(g, h0, p.l), el = hit && hit.el;
+    if (el) {
+      const P = g.preview, r = el.getBoundingClientRect(), top = r.top - P.getBoundingClientRect().top + P.scrollTop;
+      // a block taller than the viewport: centre the hit's line inside it (by its share of the block's source lines)
+      const f = r.height > P.clientHeight ? hit.f : -1;
+      if (f < 0) scCenter(P, top, r.height); else scCenter(P, top + f * r.height, 0);
+      el.classList.add(SC_MARK);
+    }
+    scInfo = "sc:" + curOf(g) + "@read|hl:" + (el ? 1 : 0) + "|top:" + Math.round(g.preview.scrollTop);
     updateTitle();
     return;
   }
@@ -1141,22 +1150,37 @@ async function scJump(g, hits) {
            "|row:" + Math.round(rt) + "x" + Math.round(rh);
   updateTitle();
 }
-/* the reading-view block holding a hit: the rendered text is not the source
-   text, so the occurrence is found by its INDEX among the note's hits (the
-   n-th match in document order), never by a second search of the buffer. */
-function scPreviewEl(g, h) {
-  if (!g.preview) return null;
-  const { segs } = fRSegs(g.preview);
+/* #483: the reading-view block holding a hit, by its SOURCE line: top-level
+   block k of the preview starts at source line pvLines[k] (1-based, the
+   renderer's own block_lines, the map R35 scroll sync uses), so the block is
+   the last one starting at or before the hit's line. -> { el, f }, f = the
+   line's share of the block's source lines (for blocks taller than the view).
+   Only if that map is out of step with the DOM, fall back to the n-th rendered
+   occurrence of the query, skipping text inside embeds (not source hits). */
+function scPreviewEl(g, h, line) {
+  const P = g.preview;
+  if (!P) return null;
+  const ch = P.children, bl = g.pvLines;
+  if (ch.length && bl && bl.length === ch.length) {
+    let i = 0;
+    while (i + 1 < bl.length && bl[i + 1] - 1 <= line) i++;
+    const a = bl[i] - 1, b = i + 1 < bl.length ? bl[i + 1] - 1 : a + 1;
+    return { el: ch[i], f: Math.min(1, Math.max(0, (line - a) / Math.max(1, b - a))) };
+  }
+  const { segs } = fRSegs(P);
   let k = h.nth || 0;
   const q = (h.text || "").toLowerCase();
-  if (!q) return g.preview.firstElementChild;
+  if (!q) return P.firstElementChild ? { el: P.firstElementChild, f: 0 } : null;
   for (const s of segs) {
+    const e = s.n.parentElement;
+    if (!e || e.closest(".markdown-embed,.internal-embed")) continue;
     const low = (s.n.nodeValue || "").toLowerCase();
     let i = low.indexOf(q);
     while (i >= 0) {
       if (k === 0) {
-        const e = s.n.parentElement;
-        return e ? (e.closest("p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td") || e) : null;
+        let top = e;
+        while (top.parentElement && top.parentElement !== P) top = top.parentElement;
+        return top.parentElement === P ? { el: top, f: 0 } : null;
       }
       k--;
       i = low.indexOf(q, i + 1);
@@ -4351,7 +4375,7 @@ function utBuild() {             // pane/focus census in the window title (headl
   /* R25.13 census — the ONE headless record of a search-result click, read by
      scripts/gate.sh phase srclick:
        [sc:<note>@<line>.<col>|hl:<ranges>|top:<scrollTop>]  (source / lp)
-       [sc:<note>@read|hl:0|top:<preview scrollTop>]         (reading, R25.13k)
+       [sc:<note>@read|hl:0|1|top:<preview scrollTop>]       (reading, R25.13k, #483)
      plus [scm:<spans>/<ranges>] read from the LIVE DOM of the focused pane, so
      the phase can tell "a range is remembered" from "a range is painted": the
      decoration is what the user sees, and the offsets alone would let a broken
