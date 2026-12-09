@@ -9,6 +9,8 @@
    wasm32-unknown-unknown. */
 #![deny(unused_must_use)]
 
+pub mod datefmt;
+pub mod outline;
 pub mod vault;
 pub use vault::{block_ready, Entry, ErrKind, MemVault, Meta, VResult, Vault, VaultError};
 #[cfg(not(target_arch = "wasm32"))]
