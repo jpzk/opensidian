@@ -16,7 +16,7 @@
 #      cargo install wasm-bindgen-cli --version =<locked> --locked --root <tools>
 #   4. wasm-bindgen --target web -> dist/pkg/ (ES module glue + _bg.wasm)
 #   5. dist/ = ui/ + web/ (web/ wins) + pkg/; index.html gets the tauri shim first
-#   6. build hash (sha256 over the shell) stamped into sw.js (__BUILD_HASH__),
+#   6. build hash (sha256 over the shell) + shell list stamped into sw.js,
 #      dist/BUILD, dist/SHA256SUMS (every file in dist)
 # Env: CARGO_TARGET_DIR (default src-tauri/target), WEB_TOOLS (default
 #      <target>/web-tools), WASM_SYSROOT, WASM_BINDGEN, OUT.
@@ -117,12 +117,30 @@ if [ ! -f "$ROOT/web/index.html" ] && [ -f "$OUT/tauri-shim.js" ]; then
   [ "$d" -eq $((n - 1)) ] || die "index.html: deferred $d of $((n - 1)) ui scripts"
   grep -q '<script>' "$OUT/index.html" && die "index.html: inline script (not deferrable, and the CSP forbids it)"
 fi
-for f in index.html pkg/opensidian_web.js pkg/opensidian_web_bg.wasm manifest.webmanifest icons/icon-192.png icons/icon-512.png icons/icon-maskable-512.png; do [ -s "$OUT/$f" ] || die "dist/$f missing"; done
+for f in index.html sw.js pkg/opensidian_web.js pkg/opensidian_web_bg.wasm manifest.webmanifest icons/icon-192.png icons/icon-512.png icons/icon-maskable-512.png; do [ -s "$OUT/$f" ] || die "dist/$f missing"; done
 
-# --- 6. build hash + SHA256SUMS ----------------------------------------------------
+# --- 6. build hash + shell list + SHA256SUMS ----------------------------------------
 sums(){ (cd "$OUT" && find . -type f ! -name SHA256SUMS ! -name BUILD "$@" -printf '%P\n' | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done); }
 BH=$(sums ! -name sw.js | sha256sum | cut -c1-16)
-[ -f "$OUT/sw.js" ] && sed -i "s/__BUILD_HASH__/$BH/g" "$OUT/sw.js"
+if [ -f "$OUT/sw.js" ]; then
+  # precache list = every dist file except sw.js itself and the build metadata
+  SHELL=$(cd "$OUT" && find . -type f ! -name sw.js ! -name SHA256SUMS ! -name BUILD -printf '%P\n' | LC_ALL=C sort)
+  printf '%s\n' "$SHELL" | grep -q '["\\]' && die "a shell file name contains a quote or backslash"
+  JS="[$(printf '%s\n' "$SHELL" | awk '{printf "%s\"%s\"", (NR>1?",":""), $0}')]"
+  grep -q '^const SHELL = __SHELL__;$' "$OUT/sw.js" || die "sw.js: no 'const SHELL = __SHELL__;' line"
+  T=$(mktemp)
+  awk -v js="$JS" -v bh="$BH" '
+    $0=="const SHELL = __SHELL__;"{print "const SHELL = " js ";"; next}
+    $0=="const BUILD = \"__BUILD_HASH__\";"{print "const BUILD = \"" bh "\";"; next}
+    {print}' "$OUT/sw.js" > "$T"
+  mv "$T" "$OUT/sw.js"; chmod 644 "$OUT/sw.js"
+  grep -q "^const BUILD = \"$BH\";$" "$OUT/sw.js" || die "sw.js: build hash not stamped"
+  grep -q '^const SHELL = \[".*"\];$' "$OUT/sw.js" || die "sw.js: shell list not stamped"
+  for f in index.html tauri-shim.js pkg/opensidian_web.js pkg/opensidian_web_bg.wasm manifest.webmanifest icons/icon-192.png; do
+    grep -q "\"$f\"" "$OUT/sw.js" || die "sw.js: $f not in the precache list"
+  done
+  say "sw.js: cache opensidian-shell-$BH, $(printf '%s\n' "$SHELL" | wc -l) shell files"
+fi
 echo "$BH" > "$OUT/BUILD"
 T=$(mktemp); sums > "$T"; mv "$T" "$OUT/SHA256SUMS"; chmod 644 "$OUT/SHA256SUMS"
 say "dist: $OUT build=$BH files=$(wc -l < "$OUT/SHA256SUMS") wasm=$(du -h "$OUT/pkg/opensidian_web_bg.wasm" | cut -f1)"
