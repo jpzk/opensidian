@@ -113,7 +113,7 @@ fn pct_decode(s: &str) -> String {
 #[cfg(target_os = "linux")]
 pub fn attach<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>) {
     let r = w.with_webview(|pw| {
-        use gtk::glib::Cast;
+        use webkit2gtk::glib::object::Cast; // gtk 0.19 has no glib::Cast at the root
         use webkit2gtk::{
             NavigationPolicyDecision, NavigationPolicyDecisionExt, PolicyDecisionExt, PolicyDecisionType,
             ResponsePolicyDecision, ResponsePolicyDecisionExt, URIRequestExt, URIResponseExt, WebViewExt,
