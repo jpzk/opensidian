@@ -30,15 +30,12 @@
    returns the file exactly as stored (byte-stable round trip). */
 
 use crate::vaultfs::{self, Vault};
+// pure name rules + JSON transforms live in opensidian-core (wasm item 5); re-exported so canvasfs::X paths are unchanged
+pub use opensidian_core::canvas::{ATTACH_EXT, ATTACH_MAX, CANVAS_MAX, EXT, MEDIA_EXTS, TRASH};
+use opensidian_core::canvas::{is_canvas, is_empty_doc, is_media, relink_text};
 use serde_json::{json, Value};
 use std::io;
 use std::path::{Path, PathBuf};
-
-/// the largest canvas file read or written (a canvas is JSON text)
-pub const CANVAS_MAX: u64 = 16 << 20;
-pub const EXT: &str = ".canvas";
-/// the vault trash folder a deleted canvas moves to (same as a deleted note)
-pub const TRASH: &str = ".trash";
 
 fn err(op: &str, path: &str, why: &str) -> String {
     format!("{why}, canvas {op} '{path}'")
@@ -83,18 +80,6 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>, keep: fn(&str) -> bool) 
     })
 }
 
-fn is_canvas(n: &str) -> bool {
-    n.ends_with(EXT) && n.len() > EXT.len()
-}
-
-/// goal cv-journeys: the audio / video types a file card plays (ui/plugins/canvas-cards.js AUD + VID). Images and
-/// PDFs are listed by list_images (index::IMG_EXTS + EMBED_ONLY_EXTS); these are in no other listing.
-pub const MEDIA_EXTS: [&str; 11] = ["mp3", "wav", "m4a", "ogg", "3gp", "flac", "mp4", "webm", "ogv", "mov", "mkv"];
-
-fn is_media(n: &str) -> bool {
-    n.rsplit_once('.').is_some_and(|(s, e)| !s.is_empty() && MEDIA_EXTS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
 fn list_by(root: &Path, keep: fn(&str) -> bool) -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(c) = root.canonicalize() {
@@ -128,102 +113,6 @@ fn exists(v: &Vault, rel: &Path) -> io::Result<bool> {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == io::ErrorKind::NotFound || is_enoent(&e) => Ok(false),
         Err(e) => Err(e),
-    }
-}
-
-/// `text` with the "file" value of every file card (an object directly in the root's "nodes" array whose
-/// "type" is "file") equal to `from` replaced by `to`; None when the text is not JSON or nothing matched.
-/// A byte splice of those string tokens only: whitespace, key order, number spelling and every other
-/// value stay exactly as they were.
-fn relink_text(text: &str, from: &str, to: &str) -> Option<String> {
-    serde_json::from_str::<serde::de::IgnoredAny>(text).ok()?;
-    struct Obj {
-        key: Option<String>,
-        want_key: bool,
-        card: bool,
-        typ: Option<String>,
-        file: Option<(usize, usize, String)>,
-    }
-    enum F {
-        O(Obj),
-        A,
-    }
-    let b = text.as_bytes();
-    let (mut st, mut cuts, mut i): (Vec<F>, Vec<(usize, usize)>, usize) = (Vec::new(), Vec::new(), 0);
-    while i < b.len() {
-        match b[i] {
-            b'{' => {
-                let card = st.len() == 2
-                    && matches!(st[1], F::A)
-                    && matches!(&st[0], F::O(o) if o.key.as_deref() == Some("nodes"));
-                st.push(F::O(Obj { key: None, want_key: true, card, typ: None, file: None }));
-            }
-            b'[' => st.push(F::A),
-            b'}' => {
-                if let Some(F::O(o)) = st.pop() {
-                    if let (true, Some("file"), Some((s, e, f))) = (o.card, o.typ.as_deref(), o.file) {
-                        if f == from {
-                            cuts.push((s, e));
-                        }
-                    }
-                }
-            }
-            b']' => {
-                st.pop();
-            }
-            b':' => {
-                if let Some(F::O(o)) = st.last_mut() {
-                    o.want_key = false;
-                }
-            }
-            b',' => {
-                if let Some(F::O(o)) = st.last_mut() {
-                    o.want_key = true;
-                    o.key = None;
-                }
-            }
-            b'"' => {
-                let s = i;
-                i += 1;
-                while i < b.len() && b[i] != b'"' {
-                    i += if b[i] == b'\\' { 2 } else { 1 };
-                }
-                let e = i + 1;
-                let val: String = serde_json::from_str(text.get(s..e)?).ok()?;
-                if let Some(F::O(o)) = st.last_mut() {
-                    if o.want_key {
-                        o.key = Some(val);
-                    } else if o.card && o.key.as_deref() == Some("type") {
-                        o.typ = Some(val);
-                    } else if o.card && o.key.as_deref() == Some("file") {
-                        o.file = Some((s, e, val));
-                    }
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    if cuts.is_empty() {
-        return None;
-    }
-    let rep = serde_json::to_string(to).ok()?;
-    let mut out = String::with_capacity(text.len() + cuts.len() * rep.len());
-    let mut at = 0;
-    for (s, e) in cuts {
-        out.push_str(&text[at..s]);
-        out.push_str(&rep);
-        at = e;
-    }
-    out.push_str(&text[at..]);
-    Some(out)
-}
-
-/// the empty JSON Canvas document: an object with no keys, or only an empty "nodes" and/or "edges" array
-fn is_empty_doc(b: &[u8]) -> bool {
-    match serde_json::from_slice::<Value>(b) {
-        Ok(Value::Object(m)) => m.iter().all(|(k, v)| (k == "nodes" || k == "edges") && v.as_array().is_some_and(|a| a.is_empty())),
-        _ => false,
     }
 }
 
@@ -363,11 +252,6 @@ pub fn op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value
    extension, empty or non-base64 data), EPERM (hidden component, vault escape),
    EEXIST (taken: the caller picks a free name), EFBIG (over ATTACH_MAX), ENOENT
    (no parent folder). A failed write removes the partial file. */
-
-/// the largest file canvas_attach writes
-pub const ATTACH_MAX: u64 = 64 << 20;
-/// the leaf extensions canvas_attach accepts (lower case, compared case-insensitively)
-pub const ATTACH_EXT: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 pub fn attach(root: &Path, path: &str, data_b64: &str) -> Result<String, String> {
     use std::io::Write;

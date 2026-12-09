@@ -17,3 +17,4 @@ path = "src/lib.rs"
 [dependencies]
 regex = "=1.13.2" # same pin as the desktop crate (already in Cargo.lock)
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] } # same pin + features as the desktop crate (already in Cargo.lock); preserve_order keeps types.json key order identical
