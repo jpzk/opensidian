@@ -78,9 +78,9 @@ mod reveal; // #281: a vault-boot window is shown ONCE, when the UI is in (bound
 mod wsmgr; // #94: named layouts in .obsidian/workspaces.json (Obsidian core Workspaces parity)
 mod dropticket; // #280: a native drop is a one-shot ticket; attach_files consumes it
 mod xdnd; // #51: the window's OS drop transport — only a drop naming a local file is ours, a link drag reaches the editor
-use index::{resolve, Graph, Index};
+use index::{Graph, Index};
 #[cfg(test)]
-use index::links_in; // the pane code moved to crates/core/src/query.rs; tests still use it
+use index::{links_in, resolve}; // the pane code moved to crates/core/src/query.rs; tests still use them
 
 /* perf-index: root + in-memory Index (src/index.rs). The index replaces the
    perf-lp NoteCache: names, contents, links and backlink edges live in RAM,
