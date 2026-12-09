@@ -4,16 +4,16 @@
 //! the only writer — this process (write_note / rename_note). search, graph,
 //! backlinks, resolve and render_blocks serve from here: zero disk reads.
 //! LATER: file watcher for external edits (docs/perf.md).
-use std::collections::{BTreeMap, HashMap, HashSet};
+//! goal wasm item 5: the Index itself lives in opensidian-core (shared with
+//! the web build); this module keeps the fd-based std::fs walk, the vault
+//! root and the canvas half of the rename blast radius.
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-// pure link/tag/graph logic lives in opensidian-core (shared with the web
-// build); re-exported so every crate::index::* path is unchanged
+// pure link/tag/graph logic and the index state live in opensidian-core;
+// re-exported so every crate::index::* path is unchanged
+pub use opensidian_core::index::{Walk, CANVAS_COUNT_MAX, EMBED_ONLY_EXTS, MAX_NOTE_BYTES};
 pub use opensidian_core::links::*;
-
-/// S5: notes larger than this are not part of the vault (walk skips them,
-/// read_note returns ""); a multi-GB .md in a synced vault must not OOM us
-pub const MAX_NOTE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// S5: the watcher re-walks every second — complain once per oversized path
 pub fn warn_oversized(p: &Path) {
@@ -24,30 +24,29 @@ pub fn warn_oversized(p: &Path) {
     }
 }
 
+/// the desktop index: the shared core index plus the vault root `build`
+/// walked. Derefs to `opensidian_core::index::Index`, so every query and
+/// update method is the core one.
 #[derive(Debug, Default)]
 pub struct Index {
-    /// sorted by name — BTreeMap iteration order == the old notes_of() order
-    notes: BTreeMap<String, NoteMeta>,
-    /// resolved target -> sorted sources (self-links excluded)
-    backlinks: HashMap<String, Vec<String>>,
-    /// sorted keys, cached: render_md/resolve want a &[String]
-    names: Vec<String>,
-    /// perfhunt P5: resolve()'s answer for every link a name can answer, kept
-    /// with `names` (see `suffix_map`) — add_edge/drop_edge look a link up
-    /// here instead of scanning every name per link
-    res: HashMap<String, usize>,
+    core: opensidian_core::index::Index,
     /// CVR-A-088: the vault root `build` walked, so `rename_blast` can count the
     /// canvas file cards that name the renamed note (canvases are not notes and
     /// never enter `notes`; they are read only when a rename is counted)
     root: Option<PathBuf>,
-    /// R29.6: sorted vault-relative image paths (with extension). NOT notes —
-    /// they never enter `notes`, they only answer "does this embed resolve?"
-    /// for BOTH renderers, so the two agree by construction.
-    images: Vec<String>,
-    /// R19: graph (nodes + edges + adjacency) built lazily from memory and
-    /// kept until the edge set changes (link edit, new/removed/renamed note).
-    /// graph / graph_local serve from here: no per-call rebuild, no disk.
-    pub graph: Option<GraphCache>,
+}
+
+impl std::ops::Deref for Index {
+    type Target = opensidian_core::index::Index;
+    fn deref(&self) -> &Self::Target {
+        &self.core
+    }
+}
+
+impl std::ops::DerefMut for Index {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.core
+    }
 }
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<String>, imgs: &mut Vec<String>) {
@@ -97,11 +96,6 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>, imgs: &mut Vec<String>) 
         false
     })
 }
-
-/// pdfembed: PDFs are embeddable vault members too (`![[f.pdf]]`). They ride
-/// the SAME list as images (one walk, one symlink policy, one resolver), and
-/// main.rs serves them only rendered (`pdf_path_in`), never as raw bytes.
-pub const EMBED_ONLY_EXTS: [&str; 1] = ["pdf"];
 
 /// vault-relative path of `p` when its extension is an R29.8 image or a PDF, else None
 fn img_rel(p: &Path, base: &Path, name: &str) -> Option<String> {
@@ -199,232 +193,12 @@ impl Index {
     /// one walk + one read per note; links parsed once. The SAME walk yields
     /// the R29.6 image members — no second traversal, no second symlink policy.
     pub fn build(root: &Path) -> Index {
-        let mut ix = Index::default();
         let (mut notes, mut imgs) = (Vec::new(), Vec::new());
         walk(root, root, &mut notes, &mut imgs);
         notes.sort();
         imgs.sort();
-        ix.images = imgs;
-        ix.notes = read_parse_all(root, notes).into_iter().collect();
-        ix.root = Some(root.to_path_buf());
-        ix.refresh_names();
-        ix.rebuild_backlinks();
-        ix
-    }
-
-    pub fn len(&self) -> usize {
-        self.notes.len()
-    }
-
-    pub fn names(&self) -> &[String] {
-        &self.names
-    }
-
-    /// R31.11: an image that JUST landed in the vault becomes a member without a
-    /// re-walk. Both renderers resolve `![[x.png]]` against this list
-    /// (`list_images` hands it out verbatim), so a dropped file that is not in
-    /// here is copied but invisible — the R29.11 gap, which a DROP must not
-    /// have: the link is inserted in the same gesture. Sorted + deduped, so the
-    /// list stays byte-identical to what a fresh `Index::build` would produce.
-    pub fn add_image(&mut self, rel: &str) {
-        if let Err(i) = self.images.binary_search(&rel.to_string()) {
-            self.images.insert(i, rel.to_string());
-        }
-    }
-
-    /// R29.6: sorted vault-relative image paths (with extension)
-    pub fn images(&self) -> &[String] {
-        &self.images
-    }
-
-    pub fn content(&self, name: &str) -> Option<&str> {
-        self.notes.get(name).map(|m| m.content.as_str())
-    }
-
-    pub fn links(&self, name: &str) -> &[String] {
-        self.notes.get(name).map(|m| m.links.as_slice()).unwrap_or(&[])
-    }
-
-    /// tags of one note, sorted + unique (no leading '#')
-    pub fn tags(&self, name: &str) -> &[String] {
-        self.notes.get(name).map(|m| m.tags.as_slice()).unwrap_or(&[])
-    }
-
-    /// tag -> number of notes carrying it (exact tag; nested tags count on
-    /// their own key, so a/b does not bump a). O(notes) from memory.
-    pub fn tag_counts(&self) -> BTreeMap<String, usize> {
-        let mut out = BTreeMap::new();
-        for m in self.notes.values() {
-            for t in &m.tags {
-                *out.entry(t.clone()).or_insert(0) += 1;
-            }
-        }
-        out
-    }
-
-    /// (name, content, tags) in sorted order — search's document stream
-    pub fn docs(&self) -> impl Iterator<Item = (&str, &str, &[String])> {
-        self.notes.iter().map(|(n, m)| (n.as_str(), m.content.as_str(), m.tags.as_slice()))
-    }
-
-    /// (name, links) in sorted order — graph's edge stream
-    pub fn link_lists(&self) -> Vec<&[String]> {
-        self.notes.values().map(|m| m.links.as_slice()).collect()
-    }
-
-    /// notes linking to `name`, sorted (self excluded)
-    pub fn backlinks(&self, name: &str) -> Vec<String> {
-        self.backlinks.get(name).cloned().unwrap_or_default()
-    }
-
-    fn refresh_names(&mut self) {
-        self.names = self.notes.keys().cloned().collect();
-        self.res = suffix_map(&self.names);
-    }
-
-    /// resolve(&self.names, l) from the cached map (same answer, O(1))
-    fn resolve_ix(&self, l: &str) -> Option<usize> {
-        let l = link_parts(l).0;
-        if l.is_empty() {
-            return None;
-        }
-        self.res.get(l).copied().or_else(|| md_stem(l).and_then(|s| self.res.get(s).copied()))
-    }
-
-    /// R19: cached graph (built on first use after any edge change)
-    pub fn graph(&mut self) -> &GraphCache {
-        if self.graph.is_none() {
-            let g = build_graph(&self.names, &self.link_lists());
-            self.graph = Some(GraphCache::new(g));
-        }
-        self.graph.as_ref().unwrap()
-    }
-
-    /// full edge recompute from memory: O(total links x notes), no disk
-    fn rebuild_backlinks(&mut self) {
-        self.backlinks.clear();
-        self.graph = None;
-        let pairs: Vec<(String, Vec<String>)> = self
-            .notes
-            .iter()
-            .map(|(n, m)| (n.clone(), m.links.clone()))
-            .collect();
-        for (src, links) in pairs {
-            for l in &links {
-                self.add_edge(&src, l);
-            }
-        }
-    }
-
-    fn add_edge(&mut self, src: &str, link: &str) {
-        let Some(j) = self.resolve_ix(link) else { return };
-        let tgt = self.names[j].clone();
-        if tgt == src {
-            return;
-        }
-        let v = self.backlinks.entry(tgt).or_default();
-        if let Err(pos) = v.binary_search_by(|x| x.as_str().cmp(src)) {
-            v.insert(pos, src.to_string());
-        }
-    }
-
-    fn drop_edge(&mut self, src: &str, link: &str) {
-        let Some(j) = self.resolve_ix(link) else { return };
-        let tgt = &self.names[j];
-        if let Some(v) = self.backlinks.get_mut(tgt) {
-            v.retain(|x| x != src);
-            if v.is_empty() {
-                let t = tgt.clone();
-                self.backlinks.remove(&t);
-            }
-        }
-    }
-
-    /// write_note: reparse that note; existing key -> drop its old outgoing
-    /// edges, add the new ones. New key -> the name set changed, so previously
-    /// unresolved (or basename-ambiguous) links anywhere may now resolve here:
-    /// full edge rebuild from memory (rare path, no disk).
-    pub fn upsert(&mut self, name: &str, content: &str) {
-        let links = links_in(content);
-        match self.notes.get_mut(name) {
-            Some(m) => {
-                m.content = content.to_string();
-                m.tags = tags_in(content);
-                if m.links == links {
-                    // plain save, link set unchanged (the common case): no
-                    // edge work at all
-                    return;
-                }
-                self.graph = None;
-                let old = std::mem::replace(&mut m.links, links.clone());
-                for l in &old {
-                    self.drop_edge(name, l);
-                }
-                for l in &links {
-                    self.add_edge(name, l);
-                }
-            }
-            None => {
-                self.notes.insert(name.to_string(), parse(content.to_string()));
-                self.refresh_names();
-                self.rebuild_backlinks();
-            }
-        }
-    }
-
-    /// watcher: an external delete dropped this note — key + its edges go
-    pub fn remove(&mut self, name: &str) {
-        if self.notes.remove(name).is_some() {
-            self.refresh_names();
-            self.rebuild_backlinks();
-        }
-    }
-
-    /// rename_note (after the fs move): move the key, rewrite [[old]] targets
-    /// in every note (same ambiguity rule as before: basename links only when
-    /// no other note carries old's basename and none but the renamed note
-    /// carries new's), rebuild edges. Returns (name, new content) for every
-    /// note whose text changed — the caller writes those to disk.
-    pub fn rename(&mut self, old: &str, new: &str, fallback: Option<String>) -> Vec<(String, String)> {
-        self.move_key(old, new, fallback);
-        self.rewrite_to(old, new)
-    }
-
-    /* R34.2: the two halves of `rename`, separately callable — because Obsidian
-       renames the FILE on Enter and only then ASKS about the links. Between
-       move_key and rewrite_to the vault is in the state Obsidian leaves it in
-       when you answer "no": the note has its new name and every inbound
-       [[old]] still says old. That state is legal, so it gets its own API
-       instead of being a half-finished rename. */
-
-    /// move the key (and its metadata) to `new`, touching NO other note's
-    /// text. `fallback` seeds the metadata when the key is missing.
-    pub fn move_key(&mut self, old: &str, new: &str, fallback: Option<String>) {
-        let meta = self
-            .notes
-            .remove(old)
-            .or_else(|| fallback.map(parse))
-            .unwrap_or_default();
-        self.notes.insert(new.to_string(), meta);
-        self.refresh_names();
-        self.rebuild_backlinks();
-    }
-
-    /// after the key moved: rewrite [[old]] -> [[new]] everywhere. Returns
-    /// (name, new content) for every note whose text changed.
-    pub fn rewrite_to(&mut self, old: &str, new: &str) -> Vec<(String, String)> {
-        let (bn_ok, md_ok) = (bn_ok_in(&self.names, old, new), md_ok_in(&self.names, old, new));
-        let mut changed = Vec::new();
-        for (n, m) in self.notes.iter_mut() {
-            let (nc, hits) = rewrite_links_n(&m.content, old, new, bn_ok, md_ok);
-            if hits > 0 {
-                m.links = links_in(&nc);
-                m.content = nc.clone();
-                changed.push((n.clone(), nc));
-            }
-        }
-        self.rebuild_backlinks();
-        changed
+        let core = opensidian_core::index::Index::from_parts(read_parse_all(root, notes), imgs);
+        Index { core, root: Some(root.to_path_buf()) }
     }
 
     /// R34.3 blast radius: (links, files) that `rewrite_to` WOULD change.
@@ -433,23 +207,7 @@ impl Index {
     /// BEFORE move_key (the modal quotes it after the move, but a count taken
     /// after the key moved would have to un-move it to see the old name).
     pub fn rename_blast(&self, old: &str, new: &str) -> (usize, usize) {
-        // bn_ok as it will be POST-move: old is gone, new is present
-        let names: Vec<String> = self
-            .names
-            .iter()
-            .filter(|n| n.as_str() != old)
-            .cloned()
-            .chain(std::iter::once(new.to_string()))
-            .collect();
-        let (bn_ok, md_ok) = (bn_ok_in(&names, old, new), md_ok_in(&names, old, new));
-        let (mut links, mut files) = (0usize, 0usize);
-        for m in self.notes.values() {
-            let (_, hits) = rewrite_links_n(&m.content, old, new, bn_ok, md_ok);
-            if hits > 0 {
-                links += hits;
-                files += 1;
-            }
-        }
+        let (mut links, mut files) = self.core.rename_blast_notes(old, new);
         // CVR-A-088: a canvas whose file card names the note is a file the rename
         // affects too — each such card is one link, each such canvas one file. The
         // match is the canvas relink op's: the card's "file" equals `<old>.md`.
@@ -493,23 +251,12 @@ fn canvas_walk(dir: &Path, out: &mut Vec<PathBuf>) {
     })
 }
 
-/// a canvas larger than this is not counted (canvasfs refuses to read it as well)
-const CANVAS_COUNT_MAX: u64 = 16 << 20;
-
 /// how many file cards of the canvas `rel` name `file`; an unreadable or
 /// non-JSON-Canvas file counts 0. #250: read through the no-follow fd walk,
-/// with the cap on the opened fd
+/// with the cap on the opened fd; the JSON match is the shared core one
 fn canvas_cards_naming(vfs: Option<&crate::vaultfs::Vault>, rel: &Path, file: &str) -> usize {
     let Some(Ok(s)) = vfs.map(|v| v.read_string(rel, CANVAS_COUNT_MAX)) else { return 0 };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&s) else { return 0 };
-    let Some(nodes) = v.get("nodes").and_then(|n| n.as_array()) else { return 0 };
-    nodes
-        .iter()
-        .filter(|n| {
-            n.get("type").and_then(|t| t.as_str()) == Some("file")
-                && n.get("file").and_then(|f| f.as_str()) == Some(file)
-        })
-        .count()
+    opensidian_core::index::canvas_cards_naming(&s, file)
 }
 
 #[cfg(test)]
