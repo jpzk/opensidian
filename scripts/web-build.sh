@@ -101,6 +101,15 @@ cp -a "$ROOT/ui/." "$OUT/"
 if [ ! -f "$ROOT/web/index.html" ] && [ -f "$OUT/tauri-shim.js" ]; then
   grep -q '<meta charset="utf-8">' "$OUT/index.html" || die "ui/index.html: no charset meta to anchor the shim"
   sed -i '0,/<meta charset="utf-8">/s//<meta charset="utf-8"><script src="tauri-shim.js"><\/script>/' "$OUT/index.html"
+  # The desktop injects its boot data (window.__OS_I18N) before any page script;
+  # on web that data comes from the wasm, which loads asynchronously. So every
+  # ui <script src> becomes an inert placeholder that the shim turns back into
+  # an ordered (async=false) script once the backend is ready.
+  n=$(grep -c '<script src="[^"]*"></script>' "$OUT/index.html")
+  sed -i -E '/tauri-shim\.js/!s#<script src="([^"]*)"></script>#<script type="text/x-os-ui" data-src="\1"></script>#g' "$OUT/index.html"
+  d=$(grep -c 'type="text/x-os-ui"' "$OUT/index.html")
+  [ "$d" -eq $((n - 1)) ] || die "index.html: deferred $d of $((n - 1)) ui scripts"
+  grep -q '<script>' "$OUT/index.html" && die "index.html: inline script (not deferrable, and the CSP forbids it)"
 fi
 for f in index.html pkg/opensidian_web.js pkg/opensidian_web_bg.wasm; do [ -s "$OUT/$f" ] || die "dist/$f missing"; done
 

@@ -14,7 +14,22 @@ use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
 
+use opensidian_core::i18n;
+use opensidian_core::render::{reading_block_lines, render_with_br};
+
+use crate::embeds::WebEmbeds;
 use crate::table;
+
+/// The note an empty browser vault starts with (Backend::open).
+pub const WELCOME_PATH: &str = "Welcome.md";
+pub const WELCOME: &str = "# Welcome to Opensidian on the web\n\n\
+This vault lives in your browser's **Origin Private File System** (OPFS): it is private to this site \
+and this browser profile, and it is not a folder on your disk.\n\n\
+- Import a vault: a `.zip` file or a folder\n\
+- Export the vault as a `.zip` to back it up\n\
+- Desktop-only features (plugins, the terminal, audio recording) are not available here\n\n\
+> [!note] Storage\n\
+> The browser may clear site data. Export regularly.\n";
 
 pub struct Backend {
     vault: Box<dyn Vault>,
@@ -44,6 +59,10 @@ fn note_path(name: &str) -> Result<(String, String), String> {
 impl Backend {
     /// Bind a vault and build its index (one walk, like the desktop bind).
     pub async fn open(vault: Box<dyn Vault>, label: &str) -> Backend {
+        // a brand-new (empty) OPFS vault gets one note, so the first page is not blank
+        if vault.list("").await.is_ok_and(|e| e.is_empty()) {
+            let _ = vault.write(WELCOME_PATH, WELCOME.as_bytes()).await;
+        }
         let ix = Index::build_from(&*vault).await;
         Backend { vault, label: label.to_string(), index: RefCell::new(ix) }
     }
@@ -86,6 +105,30 @@ impl Backend {
                 self.index.borrow_mut().upsert(&n, content);
                 Ok(Value::Null)
             }
+            // reading view / callout widgets: the desktop render + render_view (soft line
+            // breaks unless .obsidian/app.json strictLineBreaks is true)
+            "render" | "render_view" => {
+                let content = arg(args, "content")?;
+                let soft_br = !self.app_bool("strictLineBreaks").await;
+                let ix = self.index.borrow();
+                let html = render_with_br(&WebEmbeds, content, ix.names(), ix.images(), true, soft_br);
+                Ok(if cmd == "render" { json!(html) } else { json!([html, reading_block_lines(content)]) })
+            }
+            "i18n_load" => {
+                let lang = arg(args, "lang")?;
+                let src = i18n::ftl(lang).ok_or_else(|| format!("unknown language {lang:?}"))?;
+                Ok(json!({ "lang": lang, "ftl": src, "en": i18n::ftl("en") }))
+            }
+            // validated here, persisted by the shim (an app-level setting: localStorage)
+            "i18n_set" => {
+                let s = arg(args, "setting")?;
+                if !i18n::valid_setting(s) {
+                    return Err(format!("unknown language {s:?}"));
+                }
+                Ok(Value::Null)
+            }
+            // P4 (ledger item 11) reads .obsidian/bookmarks.json; until then: no bookmarks
+            "bookmark_rows" => Ok(json!([])),
             "create_dir" => {
                 let rel = norm(arg(args, "name")?).map_err(|_| "invalid folder name".to_string())?;
                 if rel.is_empty() {
@@ -96,6 +139,12 @@ impl Backend {
             }
             _ => Err(format!("not implemented on web yet: {cmd}")),
         }
+    }
+
+    /// a boolean of .obsidian/app.json (absent / unreadable / not a bool -> false)
+    async fn app_bool(&self, key: &str) -> bool {
+        let Ok(s) = self.vault.read_string(".obsidian/app.json").await else { return false };
+        serde_json::from_str::<Value>(&s).ok().and_then(|v| v.get(key).and_then(Value::as_bool)).unwrap_or(false)
     }
 
     /// every non-dot directory under the root, '/'-separated, sorted (list_folders)
@@ -159,5 +208,30 @@ mod tests {
         assert!(call(&b, "write_note", json!({"name": "x"})).is_err());
         call(&b, "create_dir", json!({"name": "empty/dir"})).unwrap();
         assert_eq!(call(&b, "list_folders", json!({})), Ok(json!(["empty", "empty/dir", "new", "sub"])));
+    }
+
+    #[test]
+    fn an_empty_vault_gets_the_welcome_note_and_a_full_one_does_not() {
+        let b = block_ready(Backend::open(Box::new(MemVault::default()), "/opfs/vault"));
+        assert_eq!(call(&b, "list_notes", json!({})), Ok(json!(["Welcome"])));
+        assert_eq!(call(&b, "read_note", json!({"name": "Welcome"})), Ok(json!(WELCOME)));
+        assert!(!call(&backend(), "list_notes", json!({})).unwrap().as_array().unwrap().contains(&json!("Welcome")));
+    }
+
+    #[test]
+    fn render_i18n_and_bookmarks() {
+        let b = backend();
+        let h = call(&b, "render", json!({"content": "# Title\n\nsee [[B]] and ![[nope.png]]"})).unwrap();
+        let h = h.as_str().unwrap();
+        assert!(h.contains("<h1") && h.contains("Title"), "{h}");
+        assert!(h.contains("could not be found"), "{h}");
+        let rv = call(&b, "render_view", json!({"content": "a\nb\n\nc"})).unwrap();
+        assert!(rv[0].as_str().is_some_and(|s| s.contains("<br")), "soft breaks by default: {rv}");
+        assert!(rv[1].is_array());
+        assert!(call(&b, "i18n_load", json!({"lang": "ja"})).unwrap()["ftl"].is_string());
+        assert!(call(&b, "i18n_load", json!({"lang": "xx"})).is_err());
+        assert_eq!(call(&b, "i18n_set", json!({"setting": "auto"})), Ok(Value::Null));
+        assert!(call(&b, "i18n_set", json!({"setting": "xx"})).is_err());
+        assert_eq!(call(&b, "bookmark_rows", json!({})), Ok(json!([])));
     }
 }
