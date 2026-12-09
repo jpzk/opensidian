@@ -1971,10 +1971,10 @@ const Ed = {
       if (!mm) window.Merm = {};   // Ed.cbMm scans only with the mermaid renderer loaded
       let doc = CMs.EditorState.create({ doc: ["# t", "plain text", "> [!note] head", "> body", "", "| a | b |", "|---|---|",
         "| 1 | 2 |", "", "- item", "  ```js", "  let x = 1;", "  ```", "", "```mermaid", "graph TD", "```", "> quote", "after",
-        "~~~", "code ~ | >", "~~~", "1. one", "   text", "end"].join("\n") }).doc;
+        "~~~", "code ~ | >", "~~~", "1. one", "   text", "a `code` span ~x~", "end"].join("\n") }).doc;
       let s = 7;
       const rnd = k => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s % k; };
-      const ins = ["x", "y z", "|", ">", "`", "~", "-", "- ", "\n", "\n\n", "  ", "mermaid", "> [!tip] t", "---", "```"];
+      const ins = ["x", "y z", "|", ">", "`", "~", "-", "- ", "\n", "\n\n", "  ", "mermaid", "> [!tip] t", "---", "```", "``", "~~"];
       const J = x => JSON.stringify(x instanceof Set ? [...x].sort((p, q) => p - q) : x);
       const scans = [["co", "_coDoc", "_coOut", Ed.coBlocks], ["tb", "_tbDoc", "_tbOut", Ed.tblBlocks], ["cb", "_cbDoc", "_cbOut", Ed.cbFences],
                      ["mm", "_cbMmDoc", "_cbMmOut", Ed.cbMm], ["fr", "_frDoc", "_frOut", Ed.lpFenceRows]];
@@ -4431,7 +4431,8 @@ Ed.BLK_FENCE = /^ {0,3}(`{3,}|~{3,})/;
 Ed.BLK_LI = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)\S/;   // = the list-item test of Ed.cbFences
 Ed.blkCo = t => !Ed.CO_QUOTE.test(t) && !Ed.BLK_FENCE.test(t);
 Ed.blkTb = t => !t.includes("|") && !Ed.BLK_FENCE.test(t) && !(t.includes("-") && Ed.TBL_DELIM.test(t));
-Ed.blkFe = t => !t.includes("`") && !t.includes("~");
+// a fence line (Ed.CB_FENCE) holds 3+ backticks or tildes in a row: inline `code` and a lone ~ are neutral
+Ed.blkFe = t => !t.includes("```") && !t.includes("~~~");
 // Ed.cbFences' list-item state (li) after a run of fence-free lines is a function of the li before it;
 // equal signatures = equal functions: "l" + the li after the last list item, or "m" + the least indent
 // of the non-blank lines (an li deeper than that resets to -1, any other passes unchanged)
