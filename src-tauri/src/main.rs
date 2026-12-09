@@ -61,6 +61,7 @@ mod spawn_allow; // #74: "Always allow this program" grants (key + plugin/progra
 mod desk_http;
 mod desk_net;
 mod desk_proc;
+mod filemove; // #485: move / rename a non-note file from the explorer + its link rewrite
 mod filehist; // File recovery core plugin: local snapshots outside the vault (Sync-independent)
 mod history; // the snapshot store behind filehist (CAS + journal), std + sha2 only
 #[cfg(test)]
@@ -2097,6 +2098,26 @@ fn update_links(v: State<Vault>, old: String, new: String, otel: Option<perf::Ct
     let root = cur_vault(&v).ok_or("no vault open")?;
     let mut ix = v.index.lock().unwrap();
     Ok(span_timed!(otel => "update_links", update_links_in(&root, &mut ix, &old, &new)))
+}
+
+/* #485: move / rename ONE non-note file (filemove.rs): the File explorer's drag, "Move file to...", the palette
+   move and "Rename..." on an image, PDF, audio, video, .base, .json, ... The link rewrite follows the vault's
+   alwaysUpdateLinks + newLinkFormat and runs in the same call (computed before the move, undone if a write
+   fails). Ok(notes rewritten). */
+#[tauri::command]
+fn move_file(v: State<Vault>, old: String, new: String) -> Result<usize, String> {
+    span_timed!("move_file", (|| {
+        let root = cur_vault(&v).ok_or("no vault open")?;
+        let mut ix = v.index.lock().unwrap();
+        let (update, fmt) = (link_consent_in(&root), filemove::link_format_in(&root));
+        filemove::move_file_in(&root, &mut ix, &old, &new, update, &fmt)
+    })())
+}
+
+/// #485: the explorer rows "Detect all file extensions" adds (filemove::extra_files_in)
+#[tauri::command]
+fn tree_extra_files(v: State<Vault>) -> Vec<String> {
+    cur_vault(&v).map(|r| filemove::extra_files_in(&r)).unwrap_or_default()
 }
 
 /* R34.8 — CONSENT IS REMEMBERED IN THE VAULT, not in the session. Measured on
@@ -10427,7 +10448,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
