@@ -19,3 +19,7 @@ regex = "=1.13.2" # same pin as the desktop crate (already in Cargo.lock)
 pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] } # same version as the desktop crate (already in Cargo.lock); html = push_html, getopts (CLI only) left out
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] } # same pin + features as the desktop crate (already in Cargo.lock); preserve_order keeps types.json key order identical
+# vault import/export (src/vaultzip.rs): NO NEW CRATE — miniz_oxide 0.9.1 is already in Cargo.lock
+# (flate2's backend, published 2026-03-13, cargo-vet exempted there); `=` pins it. CRC-32 is
+# computed in vaultzip.rs: the locked crc32fast 1.5.6 is under 6 weeks old (2026-11-24).
+miniz_oxide = "=0.9.1" # raw deflate/inflate, default features = with-alloc only

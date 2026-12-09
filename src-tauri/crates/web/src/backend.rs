@@ -13,7 +13,7 @@ use opensidian_core::graphq::ViewOpts;
 use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BYTES};
 use opensidian_core::links::link_mention;
 use opensidian_core::bookmarks::{self as bm, BmNode};
-use opensidian_core::{appcfg, datefmt, graphcfg, outline, query, ErrKind};
+use opensidian_core::{appcfg, datefmt, graphcfg, outline, query, vaultzip, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -222,6 +222,56 @@ impl Backend {
     pub fn take_change(&self) -> Option<Change> {
         let c = std::mem::take(&mut *self.changed.borrow_mut());
         (!c.is_empty()).then_some(c)
+    }
+
+    /* ---- vault import / export (core vaultzip) ------------------------------
+       The browser vault is not a folder the user can reach, so these are the way
+       in and out. An import replaces files behind the index: the result carries a
+       watcher-shaped `change` that the shim emits on THIS page as vault-changed
+       and broadcasts to the other tabs (window.__OS_WEB.externalChange). */
+
+    /// Import a .zip (merge: same paths are overwritten; replace: the vault is
+    /// emptied first, only once the archive parsed and holds a file).
+    pub async fn import_zip(&self, zip: &[u8], replace: bool) -> Result<Value, String> {
+        let before = self.note_set();
+        let rep = vaultzip::import_zip(&*self.vault, zip, replace).await?;
+        Ok(self.after_import(before, rep).await)
+    }
+
+    /// Import picked / dropped files (webkitRelativePath "Folder/a.md"; the
+    /// shared folder name is stripped like a zip's).
+    pub async fn import_items(&self, items: Vec<vaultzip::Item>, replace: bool) -> Result<Value, String> {
+        let before = self.note_set();
+        let rep = vaultzip::import_items(&*self.vault, items, replace).await?;
+        Ok(self.after_import(before, rep).await)
+    }
+
+    /// The whole vault as a .zip, under one folder named like the vault.
+    pub async fn export_zip(&self) -> Result<Vec<u8>, String> {
+        let root = self.label.rsplit('/').next().unwrap_or("vault").to_string();
+        vaultzip::export_vault(&*self.vault, &root).await.map_err(|e| e.to_string())
+    }
+
+    fn note_set(&self) -> std::collections::BTreeSet<String> {
+        self.index.borrow().names().iter().cloned().collect()
+    }
+
+    async fn after_import(&self, before: std::collections::BTreeSet<String>, rep: vaultzip::Report) -> Value {
+        self.reindex().await;
+        let after = self.note_set();
+        let written: std::collections::BTreeSet<&str> = rep.written.iter().filter_map(|p| p.strip_suffix(".md")).collect();
+        let change = Change {
+            added: after.difference(&before).cloned().collect(),
+            removed: before.difference(&after).cloned().collect(),
+            modified: before.intersection(&after).filter(|n| written.contains(n.as_str())).cloned().collect(),
+            renamed: Vec::new(),
+        };
+        json!({
+            "written": rep.written.len(),
+            "dirs": rep.dirs,
+            "skipped": rep.skipped.iter().map(|(p, r)| [p, r]).collect::<Vec<_>>(),
+            "change": change.to_json(),
+        })
     }
 
     fn mark_written(&self, name: &str, existed: bool) {
@@ -894,5 +944,43 @@ mod tests {
         assert_eq!(call(&b, "get_hotkeys", json!({})), Ok(json!({"a": [{"modifiers": ["Mod"], "key": "G"}]})));
         let saved: Value = serde_json::from_str(&block_ready(b.cfg_store.as_ref().unwrap().read_string(CFG_FILE)).unwrap()).unwrap();
         assert_eq!((saved["sidebar_w"].clone(), saved["rside_tab"].clone()), (json!(600), json!("outline")));
+    }
+
+    #[test]
+    fn p5_export_then_import_round_trips_through_the_backend() {
+        let src = backend();
+        call(&src, "write_note", json!({"name": "sub/B", "content": "# B\nback to [[A]]"})).unwrap();
+        call(&src, "set_strict_line_breaks", json!({"on": true})).unwrap();
+        let zip = block_ready(src.export_zip()).unwrap();
+
+        // a fresh browser vault (Welcome seeded) gets the export merged in
+        let dst = block_ready(Backend::open(Box::new(MemVault::default()), "/opfs/vault"));
+        assert_eq!(call(&dst, "list_notes", json!({})), Ok(json!([WELCOME_PATH.trim_end_matches(".md")])));
+        let r = block_ready(dst.import_zip(&zip, false)).unwrap();
+        assert_eq!(r["written"], json!(3), "{r}");
+        assert_eq!(r["change"]["added"], json!(["A", "sub/B"]));
+        assert_eq!(r["change"]["removed"], json!([]));
+        assert_eq!(call(&dst, "list_notes", json!({})), Ok(json!(["A", "Welcome", "sub/B"])));
+        assert_eq!(call(&dst, "read_note", json!({"name": "sub/B"})), call(&src, "read_note", json!({"name": "sub/B"})));
+        // the index was rebuilt: backlinks resolve over the imported notes
+        assert_eq!(call(&dst, "backlinks", json!({"name": "A"})), call(&src, "backlinks", json!({"name": "A"})));
+        let a: Value = serde_json::from_str(&block_ready(dst.vault().read_string(".obsidian/app.json")).unwrap()).unwrap();
+        let b: Value = serde_json::from_str(&block_ready(src.vault().read_string(".obsidian/app.json")).unwrap()).unwrap();
+        assert_eq!(a, b, ".obsidian settings travel with the vault");
+
+        // replace: Welcome is gone (removed), re-imported notes count as modified
+        let r = block_ready(dst.import_zip(&zip, true)).unwrap();
+        assert_eq!(r["change"]["removed"], json!(["Welcome"]));
+        assert_eq!(r["change"]["modified"], json!(["A", "sub/B"]));
+        assert_eq!(call(&dst, "list_notes", json!({})), Ok(json!(["A", "sub/B"])));
+
+        // a picked folder (webkitRelativePath) lands at the vault root
+        let items = vec![vaultzip::Item::file("Picked/New.md", b"# new".to_vec()), vaultzip::Item::file("Picked/x/y.png", vec![1, 2])];
+        let r = block_ready(dst.import_items(items, false)).unwrap();
+        assert_eq!(r["change"]["added"], json!(["New"]));
+        assert_eq!(call(&dst, "list_images", json!({})), Ok(json!(["x/y.png"])));
+        // a broken archive changes nothing
+        assert!(block_ready(dst.import_zip(b"garbage", true)).is_err());
+        assert_eq!(call(&dst, "list_notes", json!({})), Ok(json!(["A", "New", "sub/B"])));
     }
 }
