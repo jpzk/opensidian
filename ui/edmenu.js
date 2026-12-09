@@ -309,8 +309,14 @@ const EdMenu = (() => {
   }
   /* #144 toggles 8 + 9: a clipboard refusal names its toggle — say it (the notice), do not just log it */
   const clipErr = what => err => { console.warn(what + ":", err); const m = String(err && err.message || err); if (/^EPERM: /.test(m) && typeof say === "function") say(m, "secclip"); };
-  async function clipPut(t) { await inv("clip_set_text", { text: t }).catch(clipErr("clip_set_text")); }
+  const web = c => typeof webOff === "function" && webOff(c);   // ui/main.js: a desktop-only command on the web build
+  async function clipPut(t) {
+    // web: no native clipboard; the async Clipboard API inside the menu click (a user gesture)
+    if (web("clip_set_text")) { await navigator.clipboard.writeText(String(t)).catch(clipErr("clipboard.writeText")); return; }
+    await inv("clip_set_text", { text: t }).catch(clipErr("clip_set_text"));
+  }
   function openUrl(u) {          // the S1 choke point: open_external re-checks the scheme in Rust
+    if (web("open_external")) { OSWEB.openExternal(u); return; }   // web: a new browser tab, http(s)/mailto only
     inv("open_external", { url: u }).catch(err => console.warn("open_external:", err));
   }
 
@@ -438,7 +444,8 @@ const EdMenu = (() => {
     if (!cm.hasFocus) cm.focus();
     const sel = selText(g), x = e.clientX, y = e.clientY;
     closeMenu();
-    const ask = inv("clip_has_text").catch(err => { const m = String(err && err.message || err); return /^EPERM: /.test(m) ? { off: m } : false; });   // #144: a refusal disables the rows WITH its reason
+    // web: no native clipboard — Cut / Copy go through the browser's own copy (viaKey), Paste rows say Ctrl+V
+    const ask = web("clip_has_text") ? Promise.resolve({ off: "Paste from this menu is not available in the browser" }) : inv("clip_has_text").catch(err => { const m = String(err && err.message || err); return /^EPERM: /.test(m) ? { off: m } : false; });   // #144: a refusal disables the rows WITH its reason
     ask.then(clip => {
       if (fg() !== g || selText(g) !== sel) return;       // the world moved while we asked: no stale menu
       const B = OMenu.shell();

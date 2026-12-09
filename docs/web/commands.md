@@ -227,3 +227,20 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 188 lines. 18
 - vault: 26
 - stub (noop): 22
 - stub: 57
+
+## UI on web
+
+Where the UI offers a desktop-only feature, it asks `webOff(cmd)` (`ui/main.js`; `__OS_WEB.unsupported(cmd)` from `web/tauri-shim.js`, which reads `table.rs UNSUPPORTED` through the wasm export `unsupported_cmds`). On the desktop `webOff` is always false. Each line below names the command the UI checks; `scripts/web-cmds-check.sh` fails if a listed command is not stub-classed or the UI never checks it.
+
+- guard: win_move_proto. Window frame: `wfArm` returns early (no drag, grips or Alt+Space strip), and `style.css` hides `#wframe` / `#wrz` under `html[data-os-web]`.
+- guard: win_close. The "Close window" command is not registered, and `window.close` is not rerouted to the native close.
+- guard: audio_rec_start. The Audio recorder core plugin never turns on: no ribbon button, no start/stop commands.
+- guard: attach_typed. The "Insert attachment" command (a native file path) is not registered.
+- guard: pick_vault. The vault switcher and "Switch vault" open the web Vault panel (import/export) instead of the native picker.
+- guard: open_external. Clicked external links open in a new browser tab (http, https, mailto only).
+- guard: update_check. "Check for updates" says the web app updates itself on reload.
+- guard: clip_has_text. Editor menu: Cut / Copy use the browser's own copy, Paste rows are disabled and point at Ctrl+V.
+- guard: clip_set_text. "Copy URL" / "Copy" rows use the browser Clipboard API.
+- guard: clip_text. Ctrl+Shift+V is left to the browser (paste as plain text).
+- guard: plugins_state. Settings: the Community plugins entry is not shown.
+- guard: security_get. Settings: the Security entry is not shown.

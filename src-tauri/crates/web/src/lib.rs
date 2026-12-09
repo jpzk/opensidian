@@ -11,6 +11,7 @@
      await init("vault")                 open OPFS:/vault, build the index
      await import_zip(u8, replace) / import_files(paths, datas, replace)
        -> report JSON; await export_zip() -> Uint8Array (vault import/export)
+     unsupported_cmds() -> JSON array of the desktop-only commands (the UI hides them)
      await dispatch(cmd, JSON.stringify(args))   resolves with the command's
        value, rejects with its error string (like a tauri command Result) */
 #![deny(unused_must_use)]
@@ -27,6 +28,13 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn core_version() -> String {
     opensidian_core::VERSION.to_string()
+}
+
+/// table::UNSUPPORTED as a JSON array: the shim's __OS_WEB.unsupported(cmd), which
+/// the UI asks to hide or disable a desktop-only feature (docs/web/commands.md).
+#[wasm_bindgen]
+pub fn unsupported_cmds() -> String {
+    serde_json::to_string(table::UNSUPPORTED).unwrap_or_else(|_| "[]".into())
 }
 
 /// The page's i18n boot data (window.__OS_I18N, ui/i18n.js), as the desktop's
@@ -191,5 +199,11 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&i18n_boot("xx", "not json")).unwrap();
         assert_eq!((v["setting"].as_str(), v["lang"].as_str()), (Some("auto"), Some("en")));
         assert_eq!(v["langs"].as_array().map(Vec::len), Some(opensidian_core::i18n::LANGS.len()));
+    }
+    #[test]
+    fn unsupported_cmds_is_the_table() {
+        let v: Vec<String> = serde_json::from_str(&unsupported_cmds()).unwrap();
+        assert_eq!(v, table::UNSUPPORTED);
+        assert!(v.iter().all(|c| table::is_unsupported(c)));
     }
 }

@@ -132,8 +132,10 @@
     };
     // #425 (stock 1.13.7): Options ends "... Keychain, Core plugins, Community plugins"; ours' Security stays last
     entry("core", "Core plugins");
-    entry("community", "Community plugins");
-    entry("security", "Security");   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
+    // web build: community plugins and the native security switches are desktop-only (plugins_state / security_get)
+    const web = c => typeof webOff === "function" && webOff(c);
+    if (!web("plugins_state")) entry("community", "Community plugins");
+    if (!web("security_get")) entry("security", "Security");   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
     // #425: the CORE PLUGINS group = the enabled core plugins that have an options pane, a-z (none -> no heading)
     const cg = CORE_SPLIT.group(coreInfo());
     if (cg.length) {
