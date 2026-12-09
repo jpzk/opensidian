@@ -13,7 +13,7 @@
 
 pub mod canvasfs;
 pub use opensidian_core::datefmt; // moved to crates/core (wasm item 5); path unchanged
-pub mod graphq;
+pub use opensidian_core::graphq; // moved to crates/core (wasm item 5); path unchanged
 pub mod index;
 pub use opensidian_core::outline; // moved to crates/core (wasm item 5); path unchanged
 pub mod vaultfs;

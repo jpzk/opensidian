@@ -15,4 +15,5 @@ name = "opensidian_core"
 path = "src/lib.rs"
 
 [dependencies]
+regex = "=1.13.2" # same pin as the desktop crate (already in Cargo.lock)
 serde = { version = "1", features = ["derive"] }

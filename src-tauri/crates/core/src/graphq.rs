@@ -9,7 +9,7 @@
 //! property. A plain term matches the content or the path, case-insensitive.
 //! An incomplete operator (`tag:`) matches nothing.
 
-use crate::index::{Graph, GNode};
+use crate::links::{Graph, GNode};
 use regex::Regex;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -631,9 +631,9 @@ mod tests {
             ("banana #alpha/sub".into(), vec!["alpha/sub".into()]),
         ];
         let names: Vec<String> = notes.iter().map(|s| s.to_string()).collect();
-        let links: Vec<Vec<String>> = docs.iter().map(|(c, _)| crate::index::links_in(c)).collect();
+        let links: Vec<Vec<String>> = docs.iter().map(|(c, _)| crate::links::links_in(c)).collect();
         let lr: Vec<&[String]> = links.iter().map(|v| v.as_slice()).collect();
-        let g = crate::index::build_graph(&names, &lr);
+        let g = crate::links::build_graph(&names, &lr);
         (g, docs, vec!["att/doc.pdf".into(), "att/lone.png".into(), "att/pic.png".into()])
     }
 
