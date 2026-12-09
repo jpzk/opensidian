@@ -38,6 +38,7 @@ update-artefact-missing = The signed release file for this platform ({ $file }) 
 update-rollback-none = A signed release { $version } was seen before, but GitHub lists no release now — nothing is offered.
 update-checking = Checking GitHub for a signed release…
 update-view-release = View release
+update-web = The web app updates itself: a new version is offered when the page reloads.
 update-error = Could not check for updates: { $error }
 set-general-language = Language
 set-general-language-desc = Change the display language. | Learn how to add a new language to Opensidian.

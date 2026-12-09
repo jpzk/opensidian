@@ -37,6 +37,10 @@
     if (p) p.textContent = errs.join("\n");
   }
   document.documentElement.setAttribute("data-os-web-errors", "0");
+  /* <html data-os-web>: the ui's web-only CSS (style.css: no window frame / resize
+     grips) keys on it; __OS_WEB.unsupported(cmd) answers per desktop-only command. */
+  document.documentElement.setAttribute("data-os-web", "");
+  let unsupported = new Set();
   window.addEventListener("error", e => noteErr("error", (e.message || "?") + " @ " + (e.filename || "") + ":" + (e.lineno || 0)));
   window.addEventListener("unhandledrejection", e => noteErr("unhandledrejection", e.reason && e.reason.message ? e.reason.message : String(e.reason)));
 
@@ -45,6 +49,7 @@
     const m = await import("./pkg/opensidian_web.js");
     await m.default();                        // fetch + instantiate opensidian_web_bg.wasm
     await m.init("vault");                    // OPFS:/vault, index built
+    unsupported = new Set(JSON.parse(m.unsupported_cmds()));   // crates/web table.rs, before any ui script runs
     window.__OS_I18N = JSON.parse(m.i18n_boot(store.get(LANG_KEY) || "auto", JSON.stringify(navigator.languages || [navigator.language || "en"])));
     log("backend ready, core " + m.core_version());
     return m;
@@ -239,6 +244,20 @@
     btn.onclick = () => { refresh(); result.textContent = ""; dlg.showModal(); };
     document.body.append(btn, dlg);
   }
+  /* the ui's vault switcher (#vswitch, "Switch vault") lands here: one OPFS vault per origin */
+  function openVault() {
+    if (!document.getElementById("os-web-vault-btn")) vaultPanel();
+    const b = document.getElementById("os-web-vault-btn");
+    if (b) b.click();
+  }
+  /* open_external is desktop-only (xdg-open); a link the user clicks opens in a new
+     browser tab instead, http(s)/mailto only (the scheme rule of the desktop's S1 check) */
+  function openExternal(url) {
+    const u = String(url || "");
+    if (!/^(https?:\/\/|mailto:)/i.test(u)) return false;
+    window.open(u, "_blank", "noopener,noreferrer");
+    return true;
+  }
 
   /* ---- window ----------------------------------------------------------- */
   const win = {
@@ -256,6 +275,8 @@
     ready,
     externalChange(change) { const c = JSON.stringify(change || {}); if (bc) bc.postMessage(c); return external(c); },
     importZip, importFiles, exportZip, requestPersist, storageStatus,
+    unsupported: cmd => unsupported.has(String(cmd)),   // ui: hide/disable a desktop-only feature (webOff)
+    openVault, openExternal,
   });
 
   /* ---- ui scripts --------------------------------------------------------- */

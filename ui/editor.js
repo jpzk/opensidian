@@ -2737,6 +2737,7 @@ Object.assign(Ed, {
      the current selection, as a keystroke would. */
   plainPaste(view) {
     if (!view || view.state.readOnly || typeof inv !== "function") return false;
+    if (typeof webOff === "function" && webOff("clip_text")) return false;   // web: no native clipboard read, the browser's own Ctrl+Shift+V pastes plain text
     const doc0 = view.state.doc, sel0 = view.state.selection;
     Promise.resolve(inv("clip_text")).then(t => {
       if (!t || view.state.readOnly) return;

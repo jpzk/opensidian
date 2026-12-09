@@ -48,5 +48,15 @@ for k in stub noop; do
   m=$(comm -3 "$tmp/t_$k" "$tmp/d_$k" | tr -d '\t' | tr '\n' ' ')
   [ -z "${m// }" ] || { echo "FAIL: table.rs vs doc ($k) differ: $m"; fail=1; }
 done
-[ "$fail" -eq 0 ] && echo "OK: every command mapped once (core|vault|stub), stub tables match"
+
+# docs "UI on web": every "- guard: <cmd>." line names a stub-classed command that ui/ checks
+# with webOff("<cmd>") (main.js), web("<cmd>") (a local alias of it) or a main.js CMD_NEEDS entry
+grep -E '^- guard: [a-z_0-9]+\.' "$doc" | sed -E 's/^- guard: ([a-z_0-9]+)\..*/\1/' > "$tmp/guards"
+echo "UI web guards:        $(wc -l < "$tmp/guards")"
+[ -s "$tmp/guards" ] || { echo "FAIL: no UI web guards listed"; fail=1; }
+while read -r g; do
+  grep -qx "$g" "$tmp/t_stub" || { echo "FAIL: guard $g is not in table.rs UNSUPPORTED"; fail=1; }
+  { grep -rqE --include="*.js" "(webOff|web)\(\"$g\"\)" ui || awk '/^const CMD_NEEDS = \{/ {p=1; next} p && /^\};/ {p=0} p' ui/main.js | grep -qF ": \"$g\""; } || { echo "FAIL: guard $g listed but ui/ never checks it"; fail=1; }
+done < "$tmp/guards"
+[ "$fail" -eq 0 ] && echo "OK: every command mapped once (core|vault|stub), stub tables match, UI web guards present"
 exit "$fail"

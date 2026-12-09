@@ -21,6 +21,10 @@ if (OS_MAC) document.documentElement.classList.add("os-mac");   // style.css: na
    `otel` arg, so backend spans nest under it (commands without the param
    ignore it). ui/otel.js owns ids, buffering and the 250ms batched IPC. */
 const TAURI = window.__TAURI__;   // plugin-loader item 7: captured at load; ui/plugins/loader.js deletes window.__TAURI__ before any plugin runs (security.md)
+/* web build (web/tauri-shim.js): a desktop-only command (crates/web table.rs UNSUPPORTED) is
+   hidden or disabled where the UI offers it; webOff(cmd) is false on the desktop */
+const OSWEB = window.__OS_WEB || null;
+const webOff = c => !!(OSWEB && OSWEB.unsupported(c));
 // cp-hover-editor: the plugin host's app + "obsidian" module, captured at load like TAURI (the seal narrows the
 // host before any plugin runs); main.js fills the core-plugin hooks plugins read (see QuickSwitcherModal)
 const PLG = window.__osPluginHost && __osPluginHost.app && __osPluginHost.api ? { app: __osPluginHost.app, X: __osPluginHost.api } : null;
@@ -5154,6 +5158,7 @@ for (const ev of ["mousedown", "click"])
     e.preventDefault(); e.stopPropagation();
     if (ev !== "click") return;
     extCount++; updateTitle();
+    if (webOff("open_external")) { OSWEB.openExternal(a.getAttribute("href")); return; }   // web: a new browser tab
     inv("open_external", { url: a.getAttribute("href") }).catch(err => console.warn("open_external:", err));
   }, true);
 
@@ -9162,7 +9167,7 @@ let AREC = null;
     _loaded: false,
     instance: { id: "audio-recorder", name: "Audio recorder", description: "Record audio notes and save them as attachments.", defaultOn: true },
     views: {},
-    async load() { this._loaded = true; st.on = this.enabled; paint(); },
+    async load() { this._loaded = true; st.on = this.enabled && !webOff("audio_rec_start"); paint(); },   // web: no native recorder, never on
     async unload() { if (st.rec) await stop(); this._loaded = false; st.on = false; paint(); },
     async enable() { this.enabled = true; pref.set(true); sync(); await this.load(); },
     async disable() { if (st.rec) await stop(); this.enabled = false; pref.set(false); sync(); st.on = false; paint(); },
@@ -11656,6 +11661,13 @@ function cmdRow(id, name, def, run, when) {
     get name() { return I18N.tk(k, this.en); },
     set name(v) { this.en = v; } };
 }
+/* the desktop-only backend command a registry row cannot work without (webOff above) */
+const CMD_NEEDS = {
+  "window:close": "win_close",
+  "audio-recorder:start": "audio_rec_start",
+  "audio-recorder:stop": "audio_rec_start",
+  "editor:insert-attachment": "attach_typed",
+};
 const CMDS = [
   ["app:open-settings",        "Open settings",                       ["ctrl+,"],               () => cmdSettings()],
   // R14: the theme switch is a registry entry like any other — no bespoke
@@ -11765,6 +11777,7 @@ const CMDS = [
   ["window:zoom-out",          "Zoom out",                            ["ctrl+-"],               () => cmdZoom("out")],
   ["window:reset-zoom",        "Reset zoom",                          ["ctrl+0"],               () => cmdZoom("reset")],
 ].map(([id, name, def, run, when]) => cmdRow(id, name, def, run, when))
+ .filter(c => !webOff(CMD_NEEDS[c.id]))   // web: a row whose only road is a desktop-only command is not registered
  .sort((a, b) => a.en.localeCompare(b.en));   // English order in every language: the registry order is not a translation
 // issue #115: a core plugin's command is not registered while the plugin is off (Hotkeys, app.commands, a bound chord)
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
@@ -13842,6 +13855,8 @@ const VAULT_SEP_WIN = /Win/.test(navigator.platform);
 function vaultName(p) { return VAULT_SEP_WIN ? (p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p) : base(p); }
 
 function showPicker() {
+  // web: one OPFS vault per origin, no folders to pick (pick_vault ...): the switcher opens the shim's Vault panel
+  if (webOff("pick_vault")) { OSWEB.openVault(); return; }
   pmode = null;
   $("picker").hidden = false;
   // respinperf: the startscr logo loads when a picker SHOWS, not at every boot. As
@@ -14289,7 +14304,7 @@ TAURI.event.listen("app-quit", e => quitFlush(e.payload || "quit")).then(() => i
    close" calls it). The webview's own close only blanks the page and leaves the window up, and the
    page has no window-close permission (capabilities: core:default), so this takes the close
    button's path (win_close): CloseRequested, then the quit flush above. */
-window.close = () => { inv("win_close").catch(e => console.error("[window.close]", e)); };
+if (!webOff("win_close")) window.close = () => { inv("win_close").catch(e => console.error("[window.close]", e)); };
 
 $("vswitch").onclick = showPicker;
 /* settings-gear (#29): the gear beside the vault switcher opens Settings — the SAME path as the
@@ -14675,7 +14690,7 @@ const SDIS_TITLE = "Not implemented yet";
    the system browser through open_external, the same Rust choke point (scheme
    re-checked, xdg-open) the a.ext link gate uses. [sact:<action>:<n>] counts
    presses so a phase can assert the click reached the handler. */
-const sOpenExt = url => inv("open_external", { url }).catch(err => say("Open: " + String(err && err.message || err)));
+const sOpenExt = url => webOff("open_external") ? Promise.resolve(OSWEB.openExternal(url)) : inv("open_external", { url }).catch(err => say("Open: " + String(err && err.message || err)));
 const SACT = {
   help: () => sOpenExt("https://www.opensidian.org"),
   check_updates: (r, d) => sCheckUpdates(d),
@@ -14698,6 +14713,10 @@ function sCheckUpdates(d) {
   if (!info) return;
   let out = info.querySelector(".supd");
   if (!out) { out = document.createElement("div"); out.className = "sdesc supd"; info.appendChild(out); }
+  if (webOff("update_check")) {   // web: no signed-release check; the service worker offers a new build on reload
+    out.textContent = I18N.tk("update-web", "The web app updates itself: a new version is offered when the page reloads.");
+    return;
+  }
   out.textContent = I18N.tk("update-checking", "Checking GitHub for a signed release…");
   sUpdBusy = true; sUpd = { status: "checking", latest: "" }; updateTitle();
   inv("update_check").then(res => {
@@ -15687,6 +15706,8 @@ function wfEnd() {
    async path callback republishes through THIS, never through updateTitle. */
 function wfTitleSafe() { if (typeof state !== "undefined" && state) updateTitle(); }
 function wfArm() {
+  // web: the browser owns the window — no frame, grips, drag or Alt+Space strip (style.css hides #wframe/#wrz)
+  if (webOff("win_move_proto")) return;
   // R33.6b: ask ONCE who moves this window, then publish it as [wfp:] — a smoke
   // phase must be able to read the path that was taken instead of inferring it
   // from whether the window ended up somewhere.
