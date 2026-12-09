@@ -28,6 +28,8 @@ dist/
 /x
 # committed launcher icons: renders of packaging/linux/opensidian.svg (render-icons.sh)
 !packaging/linux/icons/*.png
+# committed PWA icons: derived from src-tauri/icons/macos-1024.png (scripts/web-icons.sh)
+!web/icons/*.png
 build.ps1
 /old
 deploy.ps1
