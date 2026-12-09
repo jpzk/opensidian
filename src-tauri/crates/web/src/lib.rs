@@ -76,7 +76,13 @@ mod js {
             if backend().is_none() {
                 let dir = dir.unwrap_or_else(|| "vault".into());
                 let v = OpfsVault::open(&dir).await.map_err(|e| JsValue::from_str(&e.to_string()))?;
-                let b = Backend::open(Box::new(v), &format!("/opfs/{dir}")).await;
+                // bookmark ctimes / history stamps: std's clock panics on wasm32
+                opensidian_core::clock::set_clock(|| js_sys::Date::now() as u64);
+                let mut b = Backend::open(Box::new(v), &format!("/opfs/{dir}")).await;
+                // machine-scoped settings live beside the vault, not in it (an
+                // exported zip carries the vault's .obsidian, not this browser's theme)
+                let app = OpfsVault::open("app").await.map_err(|e| JsValue::from_str(&e.to_string()))?;
+                b.set_cfg_store(Box::new(app)).await;
                 BACKEND.with(|s| *s.borrow_mut() = Some(Rc::new(b)));
             }
             Ok(JsValue::UNDEFINED)
