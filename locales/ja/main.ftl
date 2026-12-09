@@ -35,6 +35,7 @@ update-artefact-missing = このプラットフォーム用の署名済みファ
 update-rollback-none = 以前に署名済みリリース { $version } を確認しましたが、現在 GitHub にリリースが表示されません。何も案内しません。
 update-checking = GitHub で署名済みリリースを確認しています…
 update-view-release = リリースを表示
+update-web = ウェブアプリは自動で更新されます。ページを再読み込みすると新しいバージョンが提供されます。
 update-error = 更新を確認できませんでした：{ $error }
 set-general-language = 言語
 set-general-language-desc = 表示言語を変更します。 | Opensidian に新しい言語を追加する方法

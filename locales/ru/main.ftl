@@ -35,6 +35,7 @@ update-artefact-missing = Подписанный файл выпуска для 
 update-rollback-none = Ранее был замечен подписанный выпуск { $version }, но сейчас GitHub не показывает ни одного выпуска; ничего не предлагается.
 update-checking = Ищем подписанный выпуск на GitHub…
 update-view-release = Открыть выпуск
+update-web = Веб-приложение обновляется само: новая версия предлагается при перезагрузке страницы.
 update-error = Не удалось проверить обновления: { $error }
 set-general-language = Язык
 set-general-language-desc = Изменить язык интерфейса. | Как добавить в Opensidian новый язык

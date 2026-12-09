@@ -35,6 +35,7 @@ update-artefact-missing = El archivo firmado de esta plataforma ({ $file }) no e
 update-rollback-none = Antes se vio una versión firmada { $version }, pero GitHub no muestra ninguna versión ahora; no se ofrece nada.
 update-checking = Buscando en GitHub una versión firmada…
 update-view-release = Ver la versión
+update-web = La aplicación web se actualiza sola: se ofrece una nueva versión al recargar la página.
 update-error = No se pudo buscar actualizaciones: { $error }
 set-general-language = Idioma
 set-general-language-desc = Cambia el idioma de la interfaz. | Cómo añadir un idioma nuevo a Opensidian.

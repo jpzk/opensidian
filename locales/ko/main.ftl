@@ -35,6 +35,7 @@ update-artefact-missing = 이 플랫폼용 서명된 릴리스 파일({ $file })
 update-rollback-none = 이전에 서명된 릴리스 { $version }을(를) 확인했지만 지금 GitHub에 표시되는 릴리스가 없습니다. 아무것도 제안하지 않습니다.
 update-checking = GitHub에서 서명된 릴리스를 확인하는 중…
 update-view-release = 릴리스 보기
+update-web = 웹 앱은 스스로 업데이트됩니다. 페이지를 새로 고치면 새 버전이 제공됩니다.
 update-error = 업데이트를 확인할 수 없습니다: { $error }
 set-general-language = 언어
 set-general-language-desc = 표시 언어를 바꿉니다. | Opensidian에 새 언어를 추가하는 방법 알아보기
