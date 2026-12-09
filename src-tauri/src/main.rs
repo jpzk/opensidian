@@ -17473,7 +17473,7 @@ mod vaultbleed_tests {
         let v = vault_at(&a);
         let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         try_switch_once_at(&v, "write_note:pre_lock", &b, &log);
-        write_note_inner(&v, "onlyA-note", "typed in A #onlyA\n").unwrap();
+        write_note_inner(&v, "onlyA-note", "typed in A #onlyA\n", None).unwrap();
         clear_hook();
         assert_eq!(log.borrow().len(), 1, "hook fired");
         assert!(log.borrow()[0].is_err(), "write_note's switch window re-rooted the process");
