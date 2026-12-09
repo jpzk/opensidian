@@ -580,7 +580,20 @@ node, bundler or python anywhere in it.
   `<locked>` version is read from `src-tauri/Cargo.lock`, so the crate and the tool
   cannot drift. `--locked` uses the dependency lock published with the CLI. The
   script aborts if `wasm-bindgen --version` is not the locked version. The tool goes
-  into a scratch dir outside the repo, never into `~/.cargo/bin`.
+  into `$WEB_TOOLS` (default `<cargo target dir>/web-tools`, which git ignores), never
+  into `~/.cargo/bin`. Verified on the box 2026-12-09 (commit `bbb3be0b`): the install
+  takes about 3 minutes and its published lock has 254 packages. A lock that ships
+  inside a crate can only name versions that already existed when that crate was
+  published, so every one of the 254 is at least as old as the CLI (2026-09-25,
+  75 days). cargo prints two kinds of warning for it:
+  - Five lock entries were yanked after the CLI was published: `serde`,
+    `serde_core` and `serde_derive` 1.0.229, `pin-project-lite` 0.2.17 and
+    `yoke-derive` 0.8.3. `--locked` still uses them.
+  - `buf_redux` 0.8.4 and `multipart` 0.18.0 are flagged for future incompatibility.
+    Only `wasm-bindgen-test-runner` pulls them in, and the web build never runs it.
+  All of these are build-time tool dependencies. None of their code ends up in
+  `dist/`: the shipped wasm is built from `src-tauri/Cargo.lock` only, and the
+  wasm-bindgen glue is generated text.
 - **New crates** used by `crates/core` and `crates/web` follow "Adding or updating a
   dependency" below. Each one is an exact `=` pin that is already in the lock where
   possible, published at least 6 weeks before 2026-12-09, and has a vet audit or
