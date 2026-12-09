@@ -785,22 +785,32 @@
        Obsidian's "shortest" link format for unique names.
        pf-meta: the answer depends only on the link path and the SET of vault
        files, so it is memoised per path until a file is attached or detached
-       (filesVer); a basename link no longer scans every file on every call. */
-    const resMemo = new Map(); let resVer = -1;
+       (filesVer), and the suffix match only looks at the files whose lower-cased
+       name is the link's last segment (byName, rebuilt once per file-set change)
+       instead of scanning every file. */
+    const resMemo = new Map(), byName = new Map(), ord = new Map(); let resVer = -1;   // ord: file-map order, the tie-break of the old full scan
+    const lastSeg = s => s.slice(s.lastIndexOf("/") + 1);
     function resolveLink(lp, src) {
       let p = getLinkpath(String(lp).split("|")[0]).trim();
       if (!p) return src ? vault.getFileByPath(src) : null;
       p = normalizePath(p);
-      if (resVer !== filesVer) { resMemo.clear(); resVer = filesVer; }
+      if (resVer !== filesVer) {
+        resMemo.clear(); byName.clear(); ord.clear(); resVer = filesVer;
+        for (const f of files.values()) if (f instanceof TFile) {
+          ord.set(f, ord.size);
+          const k = lastSeg(f.path.toLowerCase()), b = byName.get(k);
+          if (b) b.push(f); else byName.set(k, [f]);
+        }
+      }
       if (resMemo.has(p)) return resMemo.get(p);
       let best = null;
       for (const c of [p, p + ".md"]) { const f = files.get(c); if (!best && f instanceof TFile) best = f; }
       if (!best) {
         const lc = p.toLowerCase(), lmd = lc + ".md";
-        for (const f of files.values()) {
-          if (!(f instanceof TFile)) continue;
+        for (const k of [lastSeg(lc), lastSeg(lmd)]) for (const f of byName.get(k) || []) {
           const fp = f.path.toLowerCase();
-          if (fp === lc || fp === lmd || fp.endsWith("/" + lc) || fp.endsWith("/" + lmd)) if (!best || f.path.length < best.path.length) best = f;
+          if (fp === lc || fp === lmd || fp.endsWith("/" + lc) || fp.endsWith("/" + lmd))
+            if (!best || f.path.length < best.path.length || (f.path.length === best.path.length && ord.get(f) < ord.get(best))) best = f;
         }
       }
       resMemo.set(p, best);
