@@ -9,9 +9,13 @@
    wasm32-unknown-unknown. */
 #![deny(unused_must_use)]
 
+pub mod appcfg;
+pub mod bookmarks;
 pub mod callout;
+pub mod clock;
 pub mod canvas;
 pub mod datefmt;
+pub mod graphcfg;
 pub mod graphq;
 pub mod html;
 pub mod i18n;

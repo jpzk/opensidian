@@ -12,7 +12,8 @@ use std::cell::RefCell;
 use opensidian_core::graphq::ViewOpts;
 use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BYTES};
 use opensidian_core::links::link_mention;
-use opensidian_core::{datefmt, outline, query, ErrKind};
+use opensidian_core::bookmarks::{self as bm, BmNode};
+use opensidian_core::{appcfg, datefmt, graphcfg, outline, query, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -27,6 +28,10 @@ use crate::table;
 pub const EXISTS: &str = "exists";
 /// R24 vault trash (desktop TRASH_DIR)
 pub const TRASH_DIR: &str = ".trash";
+/// the machine-scoped settings file inside the cfg store (desktop ~/.opensidian.json)
+pub const CFG_FILE: &str = "opensidian.json";
+/// R28.1 the layout, in Obsidian's own file inside the vault
+pub const WS_FILE: &str = ".obsidian/workspace.json";
 
 /// The note an empty browser vault starts with (Backend::open).
 pub const WELCOME_PATH: &str = "Welcome.md";
@@ -74,6 +79,11 @@ pub struct Backend {
     index: RefCell<Index>,
     /// notes written since the last take_change (see Change)
     changed: RefCell<Change>,
+    /// the MACHINE-scoped ui settings (desktop ~/.opensidian.json): theme, sidebar_w,
+    /// rside_tab, hotkeys. Persisted to `cfg_store` (OPFS app/opensidian.json) when
+    /// the front end binds one, else kept for the page's lifetime (tests).
+    cfg: RefCell<Value>,
+    cfg_store: Option<Box<dyn Vault>>,
 }
 
 pub fn unsupported(cmd: &str) -> String {
@@ -86,6 +96,16 @@ fn arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
 
 fn flag(args: &Value, key: &str) -> Result<bool, String> {
     args.get(key).and_then(Value::as_bool).ok_or_else(|| format!("missing boolean argument `{key}`"))
+}
+
+/// a required row index (bookmarks pane)
+fn ix_arg(args: &Value, key: &str) -> Result<usize, String> {
+    args.get(key).and_then(Value::as_u64).map(|x| x as usize).ok_or_else(|| format!("missing number argument `{key}`"))
+}
+
+/// an optional row index (absent / null = top level)
+fn opt_ix(args: &Value, key: &str) -> Option<usize> {
+    args.get(key).and_then(Value::as_u64).map(|x| x as usize)
 }
 
 /// desktop QS_FILES_MAX: the quick switcher's file rows are bounded
@@ -109,13 +129,89 @@ impl Backend {
             let _ = vault.write(WELCOME_PATH, WELCOME.as_bytes()).await;
         }
         let ix = Index::build_from(&*vault).await;
-        Backend { vault, label: label.to_string(), index: RefCell::new(ix), changed: RefCell::default() }
+        Backend { vault, label: label.to_string(), index: RefCell::new(ix), changed: RefCell::default(), cfg: RefCell::new(json!({})), cfg_store: None }
     }
 
     /// Re-walk the vault (after an import replaced its files).
     pub async fn reindex(&self) {
         let ix = Index::build_from(&*self.vault).await;
         *self.index.borrow_mut() = ix;
+    }
+
+    /// Bind the store of the machine-scoped settings and load them (an absent /
+    /// unparsable / non-object file = no settings, like a missing ~/.opensidian.json).
+    pub async fn set_cfg_store(&mut self, store: Box<dyn Vault>) {
+        let v = store
+            .read_string(CFG_FILE)
+            .await
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        *self.cfg.borrow_mut() = v;
+        self.cfg_store = Some(store);
+    }
+
+    fn cfg_get(&self, key: &str) -> Value {
+        self.cfg.borrow().get(key).cloned().unwrap_or(Value::Null)
+    }
+
+    /// desktop cfg_set: one key, the file rewritten whole
+    async fn cfg_set(&self, key: &str, val: Value) -> Result<Value, String> {
+        let body = {
+            let mut c = self.cfg.borrow_mut();
+            if let Some(o) = c.as_object_mut() {
+                o.insert(key.into(), val);
+            }
+            serde_json::to_string_pretty(&*c).map_err(|e| e.to_string())?
+        };
+        if let Some(s) = &self.cfg_store {
+            s.write(CFG_FILE, body.as_bytes()).await.map_err(|e| e.to_string())?;
+        }
+        Ok(Value::Null)
+    }
+
+    /// a vault-scoped write armed in another vault is stale (desktop write_workspace /
+    /// set_graph_settings guard; on the web the vault is the label vault_get reports)
+    fn same_vault(&self, args: &Value, what: &str) -> Result<(), String> {
+        let v = arg(args, "vault")?;
+        if v != self.label {
+            return Err(format!("stale {what} write: serialized from {v}, current vault is {}", self.label));
+        }
+        Ok(())
+    }
+
+    /// .obsidian/bookmarks.json as the core tree (absent / unreadable = empty; the
+    /// web has no pre-Obsidian dotfile to migrate)
+    async fn bm_tree(&self) -> Vec<BmNode> {
+        self.vault.read_string(bm::BM_FILE).await.map(|b| bm::parse_bm_tree(&b)).unwrap_or_default()
+    }
+
+    /// desktop write_bm_tree: top-level keys we do not author are kept
+    async fn bm_write(&self, tree: &[BmNode]) -> Result<(), String> {
+        let top = bm::top_extra_of(&self.vault.read_string(bm::BM_FILE).await.unwrap_or_default());
+        self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
+        self.vault.write(bm::BM_FILE, bm::bm_emit(tree, &top).as_bytes()).await.map_err(|e| e.to_string())
+    }
+
+    /// desktop bm_apply: read, edit, write, repaint rows (a refused edit writes nothing)
+    async fn bm_apply(&self, f: impl FnOnce(&mut Vec<BmNode>) -> Result<(), String>) -> Result<Value, String> {
+        let mut t = self.bm_tree().await;
+        f(&mut t)?;
+        self.bm_write(&t).await?;
+        Ok(json!(bm::bm_rows_of(&t)))
+    }
+
+    /// R9.8 a renamed / moved note takes its bookmark with it (best-effort; no
+    /// bookmarks file = nothing to follow, nothing created)
+    async fn bm_follow_rename(&self, old: &str, new: &str) {
+        if old == new || !matches!(self.vault.stat(bm::BM_FILE).await, Ok(Some(m)) if !m.is_dir) {
+            return;
+        }
+        let mut t = self.bm_tree().await;
+        if bm::bm_rename_walk(&mut t, old, new) {
+            let _ = self.bm_write(&t).await;
+        }
     }
 
     pub fn vault(&self) -> &dyn Vault {
@@ -192,8 +288,129 @@ impl Backend {
                 }
                 Ok(Value::Null)
             }
-            // P4 (ledger item 11) reads .obsidian/bookmarks.json; until then: no bookmarks
-            "bookmark_rows" => Ok(json!([])),
+            // ---- P4 bookmarks: .obsidian/bookmarks.json through the core model the desktop uses
+            "bookmark_rows" => Ok(json!(bm::bm_rows_of(&self.bm_tree().await))),
+            "list_bookmarks" => Ok(json!(bm::names_of(&self.bm_tree().await))),
+            "toggle_bookmark" => {
+                let name = arg(args, "name")?;
+                let opt = |k: &str| args.get(k).and_then(Value::as_bool) == Some(true);
+                let mut t = self.bm_tree().await;
+                if opt("path") {
+                    bm::bm_toggle_path_in(&mut t, name)?;
+                } else if opt("pdf") {
+                    bm::bm_drop_first_path(&mut t, name);
+                } else {
+                    bm::bm_toggle_in(&mut t, name);
+                }
+                self.bm_write(&t).await?;
+                Ok(json!(bm::names_of(&t)))
+            }
+            "bm_group_new" => self.bm_apply(|t| bm::bm_group_new_in(t, opt_ix(args, "parent"))).await,
+            "bm_group_rename" => {
+                let (ix, title) = (ix_arg(args, "ix")?, arg(args, "title")?);
+                self.bm_apply(|t| bm::bm_group_rename_in(t, ix, title)).await
+            }
+            "bm_title" => {
+                let (ix, title) = (ix_arg(args, "ix")?, arg(args, "title")?);
+                self.bm_apply(|t| bm::bm_title_in(t, ix, title)).await
+            }
+            "bm_group_delete" => {
+                let ix = ix_arg(args, "ix")?;
+                self.bm_apply(|t| bm::bm_group_delete_in(t, ix)).await
+            }
+            "bm_remove" => {
+                let ix = ix_arg(args, "ix")?;
+                self.bm_apply(|t| bm::bm_remove_in(t, ix)).await
+            }
+            "bm_move" => {
+                let ix = ix_arg(args, "ix")?;
+                self.bm_apply(|t| bm::bm_move_in_tree(t, ix, opt_ix(args, "into"))).await
+            }
+            "bm_add" => {
+                let name = arg(args, "name")?;
+                let title = args.get("title").and_then(Value::as_str);
+                self.bm_apply(|t| bm::bm_add_in(t, opt_ix(args, "into"), name, title)).await
+            }
+            "bm_drag" => {
+                let (ix, pos) = (ix_arg(args, "ix")?, ix_arg(args, "pos")?);
+                self.bm_apply(|t| bm::bm_drag_in_tree(t, ix, opt_ix(args, "parent"), pos)).await
+            }
+            "bm_add_at" => {
+                let (pos, name) = (ix_arg(args, "pos")?, arg(args, "name")?);
+                self.bm_apply(|t| bm::bm_add_at_in(t, opt_ix(args, "parent"), pos, name)).await
+            }
+            "bm_add_view" => {
+                let item = args.get("item").cloned().unwrap_or(Value::Null);
+                let title = args.get("title").and_then(Value::as_str);
+                self.bm_apply(|t| bm::bm_add_view_in(t, opt_ix(args, "into"), &item, title)).await
+            }
+            "bm_add_view_at" => {
+                let pos = ix_arg(args, "pos")?;
+                let item = args.get("item").cloned().unwrap_or(Value::Null);
+                self.bm_apply(|t| bm::bm_add_view_at_in(t, opt_ix(args, "parent"), pos, &item)).await
+            }
+            "bm_graph_patch" => {
+                let ctime = args.get("ctime").and_then(Value::as_number).cloned();
+                let title = args.get("title").and_then(Value::as_str);
+                let lg = flag(args, "lg")?;
+                let map = |k: &str| args.get(k).and_then(Value::as_object).cloned().unwrap_or_default();
+                let (opts, lopts) = (map("opts"), map("lopts"));
+                self.bm_apply(|t| bm::bm_graph_patch_in(t, ctime.as_ref(), title, lg, &opts, &lopts)).await
+            }
+            // ---- P4 vault-scoped settings in .obsidian (Obsidian's files)
+            "readable_line_length" => {
+                // default ON when absent (desktop readable_line_length_in)
+                let s = self.vault.read_string(".obsidian/app.json").await.unwrap_or_default();
+                Ok(json!(serde_json::from_str::<Value>(&s).ok().and_then(|v| v.get("readableLineLength").and_then(Value::as_bool)).unwrap_or(true)))
+            }
+            "graph_settings" => Ok(graphcfg::settings_of(self.vault.read_string(graphcfg::GRAPH_REL).await.ok().as_deref())),
+            "set_graph_settings" => {
+                self.same_vault(args, "graph settings")?;
+                let patch = args.get("patch").cloned().unwrap_or(Value::Null);
+                graphcfg::check_patch(&patch)?;
+                let cur = match self.vault.read_string(graphcfg::GRAPH_REL).await {
+                    Ok(s) => s,
+                    Err(e) if e.kind == ErrKind::NotFound => String::new(),
+                    Err(e) => return Err(format!("{}: {e} — refusing to overwrite it", graphcfg::GRAPH_REL)),
+                };
+                let body = graphcfg::merge_patch(&cur, &patch)?;
+                self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
+                self.vault.write(graphcfg::GRAPH_REL, body.as_bytes()).await.map_err(|e| e.to_string())?;
+                Ok(Value::Null)
+            }
+            // R28.13 a missing / unparsable layout is ABSENT (null), never an error
+            "read_workspace" => Ok(self
+                .vault
+                .read_string(WS_FILE)
+                .await
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .unwrap_or(Value::Null)),
+            "write_workspace" => {
+                self.same_vault(args, "layout")?;
+                let layout = args.get("layout").ok_or("missing argument `layout`")?;
+                self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
+                self.vault.write(WS_FILE, layout.to_string().as_bytes()).await.map_err(|e| e.to_string())?;
+                Ok(Value::Null)
+            }
+            // ---- P4 machine-scoped ui settings (desktop ~/.opensidian.json, rules in core appcfg)
+            "get_theme" => Ok(json!(appcfg::theme_of(&self.cfg_get("theme")))),
+            "set_theme" => {
+                let t = arg(args, "theme")?;
+                if !appcfg::theme_ok(t) {
+                    return Ok(Value::Null);
+                }
+                self.cfg_set("theme", json!(t)).await
+            }
+            "get_sidebar_w" => Ok(json!(self.cfg_get("sidebar_w").as_u64())),
+            "set_sidebar_w" => {
+                let w = args.get("w").and_then(Value::as_u64).ok_or("missing number argument `w`")?;
+                self.cfg_set("sidebar_w", json!(appcfg::sidebar_w_clamp(w))).await
+            }
+            "get_rside_tab" => Ok(json!(self.cfg_get("rside_tab").as_str())),
+            "set_rside_tab" => self.cfg_set("rside_tab", json!(arg(args, "tab")?)).await,
+            "get_hotkeys" => Ok(appcfg::hotkeys_clean(self.cfg_get("hotkeys"))),
+            "set_hotkeys" => self.cfg_set("hotkeys", appcfg::hotkeys_clean(args.get("map").cloned().unwrap_or(Value::Null))).await,
             "create_dir" => {
                 let rel = norm(arg(args, "name")?).map_err(|_| "invalid folder name".to_string())?;
                 if rel.is_empty() {
@@ -330,6 +547,8 @@ impl Backend {
         let missing = self.index.borrow().content(&okey).is_none();
         let fallback = if missing { self.vault.read_string(&np).await.ok() } else { None };
         self.index.borrow_mut().move_key(&okey, &nkey, fallback);
+        // R9.8 the bookmark follows the note (desktop move_note_in -> rename_bookmark_in)
+        self.bm_follow_rename(&okey, &nkey).await;
         self.changed.borrow_mut().renamed.push((okey, nkey));
         Ok((links, files))
     }
@@ -617,5 +836,63 @@ mod tests {
         assert!(call(&b, "set_link_consent", json!({"on": false})).unwrap_err().contains("refusing"));
         assert_eq!(block_ready(b.vault().read_string(".obsidian/app.json")).unwrap(), "[1]");
         assert!(call(&b, "set_link_consent", json!({})).is_err());
+    }
+
+    #[test]
+    fn p4_bookmarks_follow_renames_and_keep_unknown_keys() {
+        let b = backend();
+        assert_eq!(call(&b, "bookmark_rows", json!({})), Ok(json!([])));
+        assert_eq!(call(&b, "toggle_bookmark", json!({"name": "A"})), Ok(json!(["A"])));
+        let rows = call(&b, "bm_group_new", json!({"parent": null})).unwrap();
+        assert_eq!(rows.as_array().map(Vec::len), Some(2), "{rows}");
+        assert_eq!(rows[1]["kind"], "g");
+        // a top-level key we do not author survives the next write
+        let mut v: Value = serde_json::from_str(&block_ready(b.vault().read_string(".obsidian/bookmarks.json")).unwrap()).unwrap();
+        v["future"] = json!(1);
+        block_ready(b.vault().write(".obsidian/bookmarks.json", v.to_string().as_bytes())).unwrap();
+        call(&b, "bm_group_rename", json!({"ix": 1, "title": "Work"})).unwrap();
+        let v: Value = serde_json::from_str(&block_ready(b.vault().read_string(".obsidian/bookmarks.json")).unwrap()).unwrap();
+        assert_eq!((v["future"].clone(), v["items"][0]["path"].clone(), v["items"][1]["title"].clone()), (json!(1), json!("A.md"), json!("Work")));
+        assert!(v["items"][1]["ctime"].as_u64().is_some_and(|t| t > 0), "minted ctime {v}");
+        // the bookmark follows a rename, in place
+        call(&b, "rename_note", json!({"old": "A", "new": "A2"})).unwrap();
+        assert_eq!(call(&b, "list_bookmarks", json!({})), Ok(json!(["A2"])));
+        assert_eq!(call(&b, "toggle_bookmark", json!({"name": "A2"})), Ok(json!([])));
+        assert!(call(&b, "bm_title", json!({"ix": 99, "title": "x"})).is_err());
+    }
+
+    #[test]
+    fn p4_obsidian_files_and_machine_settings() {
+        let mut b = backend();
+        // workspace.json: absent = null; a stale write (other vault) is refused
+        assert_eq!(call(&b, "read_workspace", json!({})), Ok(Value::Null));
+        let lay = json!({"main": {"id": "m"}, "active": "x"});
+        assert!(call(&b, "write_workspace", json!({"vault": "/other", "layout": lay})).unwrap_err().contains("stale"));
+        call(&b, "write_workspace", json!({"vault": "/opfs/vault", "layout": lay})).unwrap();
+        assert_eq!(call(&b, "read_workspace", json!({})), Ok(lay));
+        block_ready(b.vault().write(WS_FILE, b"{half")).unwrap();
+        assert_eq!(call(&b, "read_workspace", json!({})), Ok(Value::Null));
+        // graph.json: merge, foreign keys kept, not-ours keys refused
+        block_ready(b.vault().write(graphcfg::GRAPH_REL, br#"{"plugin":7}"#)).unwrap();
+        call(&b, "set_graph_settings", json!({"vault": "/opfs/vault", "patch": {"repelStrength": 3, "showTags": true}})).unwrap();
+        let g = call(&b, "graph_settings", json!({})).unwrap();
+        assert_eq!((g["plugin"].clone(), g["repelStrength"].clone(), g["showTags"].clone()), (json!(7), json!(3), json!(true)));
+        assert!(call(&b, "set_graph_settings", json!({"vault": "/opfs/vault", "patch": {"plugin": 1}})).unwrap_err().contains("not ours"));
+        assert_eq!(call(&b, "readable_line_length", json!({})), Ok(json!(true)));
+        // machine settings: rules shared with the desktop, persisted to the cfg store
+        let store = MemVault::default();
+        block_ready(store.write(CFG_FILE, br#"{"theme":"light","sidebar_w":400}"#)).unwrap();
+        block_ready(b.set_cfg_store(Box::new(store)));
+        assert_eq!(call(&b, "get_theme", json!({})), Ok(json!("light")));
+        call(&b, "set_theme", json!({"theme": "neon"})).unwrap();
+        assert_eq!(call(&b, "get_theme", json!({})), Ok(json!("light")));
+        call(&b, "set_sidebar_w", json!({"w": 9000})).unwrap();
+        assert_eq!(call(&b, "get_sidebar_w", json!({})), Ok(json!(600)));
+        call(&b, "set_rside_tab", json!({"tab": "outline"})).unwrap();
+        assert_eq!(call(&b, "get_rside_tab", json!({})), Ok(json!("outline")));
+        call(&b, "set_hotkeys", json!({"map": {"a": [{"modifiers": ["Mod"], "key": "G"}], "b": [{"key": ""}]}})).unwrap();
+        assert_eq!(call(&b, "get_hotkeys", json!({})), Ok(json!({"a": [{"modifiers": ["Mod"], "key": "G"}]})));
+        let saved: Value = serde_json::from_str(&block_ready(b.cfg_store.as_ref().unwrap().read_string(CFG_FILE)).unwrap()).unwrap();
+        assert_eq!((saved["sidebar_w"].clone(), saved["rside_tab"].clone()), (json!(600), json!("outline")));
     }
 }
