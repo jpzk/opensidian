@@ -8741,6 +8741,13 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
             *prev = Some((root.clone(), s)); // bind's pre-index walk, not this tick's
         }
     }
+    // pf-index (#474): no vault event since the last walk -> no walk (watcher.rs, THE WALK GATE).
+    // The gate is asked on every tick: it watches before its first walk and drains its queue.
+    if !watcher::gate_wants_walk(&root) && matches!(&*prev, Some((r, _)) if *r == root) {
+        FILEHIST.ensure_open(&root, &hist_locate);
+        FILEHIST.tick(&root);
+        return watcher::Change::default();
+    }
     let mut cur = watcher::snapshot(&root);
     let mut hist_oversized: Vec<String> = Vec::new(); // FR-STORE-33, see watcher::healed_changed
     let change = match &*prev {
