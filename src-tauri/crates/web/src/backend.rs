@@ -594,7 +594,7 @@ mod tests {
         block_ready(b.vault().write("Board.Canvas", b"{}")).unwrap();
         block_ready(b.vault().write("data.base", b"")).unwrap();
         assert_eq!(call(&b, "qs_files", json!({})), Ok(json!(["data.base", "img/p.png"])));
-        let t = call(&b, "table_op", json!({"src": "| a | b |\n| - | - |\n| 1 | 2 |", "op": "row-below", "row": 2, "col": 0})).unwrap();
+        let t = call(&b, "table_op", json!({"src": "| a | b |\n| - | - |\n| 1 | 2 |", "op": "row-below", "row": 1, "col": 0})).unwrap();
         assert_eq!(t.as_str().map(|s| s.lines().count()), Some(4), "{t:?}");
         assert!(call(&b, "table_op", json!({"src": "x", "op": "row-below"})).unwrap_err().contains("row"));
         let tm = json!({"y": 2026, "mo": 12, "d": 9, "h": 7, "mi": 5, "s": 0, "ms": 0, "off": 0, "epoch_ms": 0});
