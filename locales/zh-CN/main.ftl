@@ -35,6 +35,7 @@ update-artefact-missing = 此平台的已签名发布文件（{ $file }）未附
 update-rollback-none = 之前见过已签名的版本 { $version }，但 GitHub 现在未列出任何版本 — 不提供任何版本。
 update-checking = 正在 GitHub 上查找已签名的版本…
 update-view-release = 查看此版本
+update-web = 网页应用会自行更新：重新加载页面时会提供新版本。
 update-error = 无法检查更新：{ $error }
 set-general-language = 语言
 set-general-language-desc = 更改界面显示语言。 | 了解如何为 Opensidian 添加新语言。
