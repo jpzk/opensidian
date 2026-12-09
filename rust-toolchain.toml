@@ -6,4 +6,8 @@
 [toolchain]
 channel = "1.98.0"
 components = ["rustfmt", "clippy"]
+# wasm32-unknown-unknown: browser build (scripts/web-build.sh, docs/web.md). Same
+# channel and manifest; desktop CI does not install it (rust-toolchain.sh passes
+# components only). docs/supply-chain.md "Web build (wasm32)".
+targets = ["wasm32-unknown-unknown"]
 profile = "minimal"

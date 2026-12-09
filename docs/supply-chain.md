@@ -512,6 +512,55 @@ build box (`bin/hz/release-build.sh` in the harness) must use the same channel.
 `rust-toolchain.sh`. Check the value with
 `bash scripts/supply-chain/rust-toolchain.sh --manifest-only`.
 
+### Web build (wasm32) (goal/wasm, 2026-12-09)
+
+The browser build (`scripts/web-build.sh`, `docs/web.md`) adds no new toolchain. It
+uses the same Rust and manifest pin, plus one target, and one tool. There is no npm,
+node, bundler or python anywhere in it.
+
+- **Target**: `rust-toolchain.toml` lists `targets = ["wasm32-unknown-unknown"]`. The
+  channel stays `1.98.0`. `rustup target add wasm32-unknown-unknown --toolchain 1.98.0`
+  checks the `rust-std` component against the same `channel-rust-1.98.0.toml` that
+  `rust-toolchain.sh` pins with `RUST_MANIFEST_SHA256`. `rust-toolchain.sh` installs
+  only the components, so desktop CI does not download the wasm target.
+- **wasm-bindgen family is held at the 2026-09-25 release.** wasm-bindgen-cli has to
+  equal the locked `wasm-bindgen` crate exactly, because its glue format changes with
+  every patch release. The lock had `0.2.130`, published 2026-10-30, which was 40 days
+  old on 2026-12-09. That is under the 6-week rule for a newly added tool. So the
+  family was moved back one release in `src-tauri/Cargo.lock`. Every one of these
+  versions was published 2026-09-25 (75 days old) and none is yanked:
+  - `wasm-bindgen =0.2.129`
+  - `wasm-bindgen-macro =0.2.129`
+  - `wasm-bindgen-macro-support =0.2.129`
+  - `wasm-bindgen-shared =0.2.129`
+  - `wasm-bindgen-futures =0.4.79`
+  - `js-sys =0.3.106`
+  - `web-sys =0.3.106`
+  - `wasm-bindgen-cli =0.2.129` (tool, not in the lock)
+
+  `0.2.129` depends on `once_cell` (already locked, 1.21.4). Nothing else changed.
+  All reverse dependencies in the lock accept these versions: iana-time-zone,
+  reqwest, softbuffer, uuid, wasm-streams and web-time. They require at most
+  `wasm-bindgen ^0.2.108`, `js-sys ^0.3.85`, `web-sys ^0.3.85` and
+  `wasm-bindgen-futures ^0.4.58`. The desktop build compiles none of these crates,
+  because they are only pulled in on wasm targets. The checksums are the crates.io
+  checksums. The cargo vet exemptions in `src-tauri/supply-chain/config.toml` moved
+  to the same versions.
+- **wasm-bindgen-cli** is installed by `web-build.sh` with
+  `cargo install wasm-bindgen-cli --version =<locked> --locked --root <scratch>`. The
+  `<locked>` version is read from `src-tauri/Cargo.lock`, so the crate and the tool
+  cannot drift. `--locked` uses the dependency lock published with the CLI. The
+  script aborts if `wasm-bindgen --version` is not the locked version. The tool goes
+  into a scratch dir outside the repo, never into `~/.cargo/bin`.
+- **New crates** used by `crates/core` and `crates/web` follow "Adding or updating a
+  dependency" below. Each one is an exact `=` pin that is already in the lock where
+  possible, published at least 6 weeks before 2026-12-09, and has a vet audit or
+  exemption, and `cargo deny check` passes.
+- **To bump**: move the whole family together (crates.io publishes them in the same
+  minute). Pick a release at least 6 weeks old, update the lock with
+  `cargo update -p wasm-bindgen --precise <v>`, and update the vet exemptions.
+  `web-build.sh` picks up the matching CLI version by itself.
+
 ### Scanners
 
 cargo-audit, cargo-deny and cargo-vet (and semgrep/opengrep/osv-scanner) are the
