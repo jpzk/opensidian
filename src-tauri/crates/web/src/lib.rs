@@ -93,6 +93,14 @@ mod js {
         })
     }
 
+    /// The notes this page wrote since the last call, as the desktop watcher's
+    /// `vault-changed` payload JSON, or undefined. The shim broadcasts it to the
+    /// other tabs (same OPFS vault): the web replacement for the fs watcher.
+    #[wasm_bindgen]
+    pub fn take_change() -> Option<String> {
+        backend().and_then(|b| b.take_change()).map(|c| c.to_json().to_string())
+    }
+
     #[wasm_bindgen]
     pub fn dispatch(cmd: String, args_json: Option<String>) -> Promise {
         future_to_promise(async move {

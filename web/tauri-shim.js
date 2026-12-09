@@ -8,7 +8,8 @@
      core.invoke(cmd, args)  -> wasm dispatch(cmd, JSON(args)), a Promise that
                                 resolves/rejects like a tauri command Result
      event.listen(name, cb)  -> Promise<unlisten>; event.emit(name, payload)
-                                (the backend has no watcher: the shim emits)
+                                (no fs watcher: other tabs' writes arrive over a
+                                BroadcastChannel, the shim emits vault-changed)
      window.getCurrentWindow() -> setTitle (document.title) / close
    The wasm loads asynchronously, but the desktop hands the page its boot data
    (window.__OS_I18N) before any page script runs. web-build.sh therefore turns
@@ -52,11 +53,34 @@
   /* invoke: args go over as JSON (the desktop IPC serialises them the same
      way); the wasm resolves with the value or rejects with the error string. */
   function invoke(cmd, args) {
-    return ready.then(m => m.dispatch(String(cmd), JSON.stringify(args == null ? {} : args))).then(v => {
+    return ready.then(m => m.dispatch(String(cmd), JSON.stringify(args == null ? {} : args)).finally(() => share(m))).then(v => {
       if (cmd === "i18n_set" && args && typeof args.setting === "string") store.set(LANG_KEY, args.setting);
       return v;
     });
   }
+
+  /* ---- the fs watcher, web edition ---------------------------------------
+     The desktop watcher emits "vault-changed" for EXTERNAL writes only (a note
+     the app saved itself is never reported back to it). On the web the only
+     other writers of this OPFS vault are the origin's other tabs, so: after each
+     command the backend's own-write record (take_change) is posted on a
+     BroadcastChannel; a tab that receives one re-walks its index and emits
+     vault-changed with the same payload shape (added/removed/modified/renamed). */
+  const bc = typeof BroadcastChannel === "function" ? new BroadcastChannel("opensidian-vault") : null;
+  function share(m) {
+    const c = m.take_change();
+    if (c && bc) bc.postMessage(c);
+  }
+  let applying = Promise.resolve();
+  function external(c) {      // also the entry point for an import that replaced files (window.__OS_WEB)
+    applying = applying.then(() => ready).then(m => m.reindex()).then(() => {
+      const p = JSON.parse(c), arr = k => Array.isArray(p[k]) ? p[k] : [];
+      return emit("vault-changed", { added: arr("added"), removed: arr("removed"), modified: arr("modified"), renamed: arr("renamed") });
+    })
+      .catch(e => console.error("[web] vault-changed:", e));
+    return applying;
+  }
+  if (bc) bc.onmessage = e => { if (typeof e.data === "string") external(e.data); };
 
   /* ---- events ----------------------------------------------------------- */
   const subs = new Map();                     // name -> Map(id -> cb)
@@ -84,6 +108,11 @@
     core: Object.freeze({ invoke }),
     event: Object.freeze({ listen, emit }),
     window: Object.freeze({ getCurrentWindow: () => win }),
+  });
+  /* web-only hooks (import/export UI, harness): not part of the tauri surface */
+  window.__OS_WEB = Object.freeze({
+    ready,
+    externalChange(change) { const c = JSON.stringify(change || {}); if (bc) bc.postMessage(c); return external(c); },
   });
 
   /* ---- ui scripts --------------------------------------------------------- */
