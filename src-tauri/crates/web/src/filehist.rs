@@ -22,6 +22,7 @@
    - byte-identical to the newest row = no new row
    A broken index.json is never overwritten: every write hook refuses. */
 use opensidian_core::filerec::{is_note, line_diff, plugin_on, text_units, DiffLine, Settings};
+use opensidian_core::settings::{self, vcfg_parse};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Map, Value};
@@ -30,8 +31,8 @@ pub const INDEX: &str = "history/index.json";
 pub const DIR: &str = "history";
 const BLOBS: &str = "history/v";
 /// .obsidian files the store reads from the VAULT
-pub const SETTINGS_REL: &str = ".obsidian/file-recovery.json";
-pub const CORE_PLUGINS_REL: &str = ".obsidian/core-plugins.json";
+pub const SETTINGS_REL: &str = settings::FILE_RECOVERY_REL;
+pub const CORE_PLUGINS_REL: &str = settings::CORE_REL;
 const DAY_MS: u64 = 86_400_000;
 const FORMAT: u64 = 1;
 
@@ -88,20 +89,14 @@ fn blob(seq: u64) -> String {
     format!("{BLOBS}/{seq}")
 }
 
-/// The vault's switch and settings (absent / unreadable = ON, defaults). An
-/// array core-plugins.json (the legacy list form) means ON only if listed.
+/// The vault's switch and settings, read as the desktop reads them (core settings::vcfg_parse:
+/// absent / unreadable = ON with defaults; a legacy array core-plugins.json = ON only if listed).
 pub async fn config(vault: &dyn Vault) -> Option<Settings> {
-    let cp = vault.read_string(CORE_PLUGINS_REL).await.ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
-    let on = match &cp {
-        Some(Value::Array(a)) => a.iter().any(|x| x.as_str() == Some("file-recovery")),
-        Some(v) => plugin_on(v),
-        None => true,
-    };
-    if !on {
+    let obj = |rel: &str, body: Option<String>| body.and_then(|s| vcfg_parse(rel, &s).ok()).unwrap_or_else(|| json!({}));
+    if !plugin_on(&obj(CORE_PLUGINS_REL, vault.read_string(CORE_PLUGINS_REL).await.ok())) {
         return None;
     }
-    let s = vault.read_string(SETTINGS_REL).await.ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
-    Some(s.map(|v| Settings::from_json(&v)).unwrap_or_default())
+    Some(Settings::from_json(&obj(SETTINGS_REL, vault.read_string(SETTINGS_REL).await.ok())))
 }
 
 pub struct Hist<'a> {

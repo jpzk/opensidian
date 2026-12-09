@@ -14,9 +14,12 @@ Properties (mode, types.json, census) and canvas file I/O (canvas_io,
 canvas_attach) run over the Vault trait. File recovery (filehist_*) keeps its
 snapshots in the OPFS app store (app/history/, outside the vault, never
 exported); its rules (settings file, plugin switch, size unit, line diff) are
-core filerec, shared with the desktop. Still open: the settings model in
-OPFS, and the browser end-to-end
-runs, which need a box host with boxd browser ops. See
+core filerec, shared with the desktop. The Settings pane model and its vault
+config files (canvas / core-plugins / daily-notes / file-recovery / hotkeys
+.json, settings_model vcfg) are core settings, shared with the desktop; the web
+overlay drops the Keychain pane, the plugin API row and Window corners. Still
+open: the browser end-to-end runs, which need a box host with boxd browser
+ops. See
 `/workspace/goal/wasm-2/progress.md` for the live state.
 
 ## Layout
