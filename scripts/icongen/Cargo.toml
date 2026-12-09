@@ -1,0 +1,16 @@
+# Dev tool (not shipped, not a workspace member): derives the PWA icons in
+# web/icons/ from src-tauri/icons/macos-1024.png. Its only dependency is the
+# png crate at the exact version src-tauri/Cargo.lock already carries (tauri's
+# icon pipeline uses it), so it adds no package to the supply chain.
+# scripts/web-icons.sh builds it offline against a copy of src-tauri/Cargo.lock.
+[package]
+name = "opensidian-icongen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+png = "=0.18.1"
+
+[workspace]
