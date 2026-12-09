@@ -100,7 +100,13 @@ cp -a "$ROOT/ui/." "$OUT/"
 # window.__TAURI__ exists before any ui script captures it.
 if [ ! -f "$ROOT/web/index.html" ] && [ -f "$OUT/tauri-shim.js" ]; then
   grep -q '<meta charset="utf-8">' "$OUT/index.html" || die "ui/index.html: no charset meta to anchor the shim"
-  sed -i '0,/<meta charset="utf-8">/s//<meta charset="utf-8"><script src="tauri-shim.js"><\/script>/' "$OUT/index.html"
+  # Strict CSP (the desktop's tauri.conf.json policy minus the ipc/plugin schemes):
+  # scripts only from the origin, wasm compile allowed, no eval, no remote anything.
+  CSP="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+  HEAD="<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"$CSP\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"theme-color\" content=\"#1c1c1c\"><link rel=\"manifest\" href=\"manifest.webmanifest\"><link rel=\"icon\" href=\"icons/icon-192.png\"><link rel=\"apple-touch-icon\" href=\"icons/icon-192.png\"><script src=\"tauri-shim.js\"></script>"
+  sed -i "0,/<meta charset=\"utf-8\">/s||$HEAD|" "$OUT/index.html"
+  grep -q 'http-equiv="Content-Security-Policy"' "$OUT/index.html" || die "index.html: CSP meta not injected"
+  grep -q 'rel="manifest"' "$OUT/index.html" || die "index.html: manifest link not injected"
   # The desktop injects its boot data (window.__OS_I18N) before any page script;
   # on web that data comes from the wasm, which loads asynchronously. So every
   # ui <script src> becomes an inert placeholder that the shim turns back into
@@ -111,7 +117,7 @@ if [ ! -f "$ROOT/web/index.html" ] && [ -f "$OUT/tauri-shim.js" ]; then
   [ "$d" -eq $((n - 1)) ] || die "index.html: deferred $d of $((n - 1)) ui scripts"
   grep -q '<script>' "$OUT/index.html" && die "index.html: inline script (not deferrable, and the CSP forbids it)"
 fi
-for f in index.html pkg/opensidian_web.js pkg/opensidian_web_bg.wasm; do [ -s "$OUT/$f" ] || die "dist/$f missing"; done
+for f in index.html pkg/opensidian_web.js pkg/opensidian_web_bg.wasm manifest.webmanifest icons/icon-192.png icons/icon-512.png icons/icon-maskable-512.png; do [ -s "$OUT/$f" ] || die "dist/$f missing"; done
 
 # --- 6. build hash + SHA256SUMS ----------------------------------------------------
 sums(){ (cd "$OUT" && find . -type f ! -name SHA256SUMS ! -name BUILD "$@" -printf '%P\n' | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done); }
