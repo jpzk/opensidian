@@ -9,7 +9,10 @@
    wasm32-unknown-unknown. */
 #![deny(unused_must_use)]
 
+pub mod callout;
 pub mod datefmt;
+pub mod html;
+pub mod mdtable;
 pub mod outline;
 pub mod vault;
 pub use vault::{block_ready, Entry, ErrKind, MemVault, Meta, VResult, Vault, VaultError};

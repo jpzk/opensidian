@@ -22,7 +22,7 @@
 //! attribute values. Title and body text keep flowing through the caller's
 //! normal event path (raw HTML demoted to text, links scheme-checked), so a
 //! callout is exactly as inert as the blockquote it replaces.
-use crate::esc;
+use crate::html::esc;
 
 /// what the first line of a blockquote says, when it opens a callout
 #[derive(Debug, Clone, PartialEq, Eq)]
