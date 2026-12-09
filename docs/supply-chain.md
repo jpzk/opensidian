@@ -542,9 +542,13 @@ node, bundler or python anywhere in it.
   3. Only `lib/rustlib/wasm32-unknown-unknown` is extracted into
      `<scratch>/wsys/lib/rustlib/`. The host `x86_64-unknown-linux-gnu` dir is symlinked
      next to it, which supplies `rust-lld`. The build then passes
-     `RUSTFLAGS="$RUSTFLAGS --sysroot <scratch>/wsys"` together with
+     `RUSTFLAGS="--sysroot <scratch>/wsys"` together with
      `--target wasm32-unknown-unknown`. With `--target`, cargo gives RUSTFLAGS only to
      target crates, so build scripts and proc-macros still use the host sysroot.
+     RUSTFLAGS is REPLACED, not appended to: the box env script sets a host-only
+     `-C link-arg=-Wl,-rpath-link,...`, which `rust-lld -flavor wasm` rejects when the
+     cdylib (crates/web) is linked. An rlib (crates/core) has no link step, which is
+     why appending looked fine at first.
   Verified on the box 2026-12-09:
   `cargo build -p opensidian-core --target wasm32-unknown-unknown --locked` finishes,
   and Cargo.lock is unchanged.
