@@ -21,7 +21,6 @@ mod devperm; // devaccess: the ONE decision for every webview permission request
 mod audiorec; // #116: Audio recorder core plugin — the mic gate (audio-only, armed) and the save
 mod webmdur; // #197: a saved recording gets the Duration a live WebM muxer could not write
 mod builtins;
-use opensidian_core::callout; // moved to crates/core (wasm item 5). #59: Obsidian callouts in the reading render
 use opensidian_lib::canvasfs;
 mod cfgstore;
 mod consent; // spawn-consent: native GTK prompts before trusting a vault and before every plugin spawn
@@ -78,7 +77,9 @@ mod reveal; // #281: a vault-boot window is shown ONCE, when the UI is in (bound
 mod wsmgr; // #94: named layouts in .obsidian/workspaces.json (Obsidian core Workspaces parity)
 mod dropticket; // #280: a native drop is a one-shot ticket; attach_files consumes it
 mod xdnd; // #51: the window's OS drop transport — only a drop naming a local file is ours, a link drag reaches the editor
-use index::{link_parts, links_in, resolve, tag_spans, Graph, Index};
+use index::{links_in, resolve, tag_spans, Graph, Index};
+#[cfg(test)]
+use index::link_parts;
 
 /* perf-index: root + in-memory Index (src/index.rs). The index replaces the
    perf-lp NoteCache: names, contents, links and backlink edges live in RAM,
@@ -4246,9 +4247,10 @@ use opensidian_core::html::esc; // moved to crates/core/src/html.rs (wasm item 5
 // embeds (opensidian-img: URLs + #144 security toggles) through core's Embeds trait. These thin
 // wrappers keep every crate::render_* call site and test unchanged.
 use opensidian_core::render::{
-    block_lines_of, ext_ok, is_audio_target, is_img_target, is_pdf_target, is_remote_img, md_link_internal_ok,
-    reading_block_lines, split_block_id, strip_comments, url_scheme, Embeds, AUDIO_EXTS,
+    ext_ok, is_audio_target, is_pdf_target, is_remote_img, reading_block_lines, url_scheme, Embeds, AUDIO_EXTS,
 };
+#[cfg(test)]
+use opensidian_core::render::{block_lines_of, split_block_id, strip_comments};
 
 /// desktop's media embeds for the shared renderer
 struct DeskEmbeds;
