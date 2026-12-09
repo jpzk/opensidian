@@ -9,6 +9,11 @@
    wasm32-unknown-unknown. */
 #![deny(unused_must_use)]
 
+pub mod vault;
+pub use vault::{block_ready, Entry, ErrKind, MemVault, Meta, VResult, Vault, VaultError};
+#[cfg(not(target_arch = "wasm32"))]
+pub use vault::StdFsVault;
+
 /// Version of the shared backend; front ends report it so a UI talking to a
 /// mismatched backend is visible in bug reports.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
