@@ -882,6 +882,17 @@ pub struct PStat {
 }
 
 impl Vault {
+    /// pf-save: an O(1) "is this still the file I wrote" fingerprint (see unix.rs):
+    /// size + last-write and creation time in 100 ns ticks.
+    pub fn note_stamp(&self, rel: &Path) -> io::Result<String> {
+        let (d, leaf) = self.parent(rel, false)?;
+        let meta = fs::symlink_metadata(d.path.join(&leaf))?;
+        if is_reparse(&meta) || !meta.is_file() {
+            return Err(refused(rel, "not a regular file"));
+        }
+        Ok(format!("{}:{}:{}", meta.file_size(), meta.last_write_time(), meta.creation_time()))
+    }
+
     pub fn p_stat(&self, rel: &Path) -> io::Result<PStat> {
         let p = self.abs(rel);
         let meta = if rel.as_os_str().is_empty() {
