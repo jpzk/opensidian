@@ -131,7 +131,10 @@ impl Backend {
     fn mark_written(&self, name: &str, existed: bool) {
         let mut c = self.changed.borrow_mut();
         if existed {
-            Change::push(&mut c.modified, name)
+            // added and written again before the drain: still one "added"
+            if !c.added.iter().any(|x| x == name) {
+                Change::push(&mut c.modified, name)
+            }
         } else {
             Change::push(&mut c.added, name)
         }
