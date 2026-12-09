@@ -33,6 +33,7 @@ pub fn graph_groups_ok(v: &serde_json::Value) -> bool {
                 })
         })
     })
+}
 
 /// the whole graph.json object from its body; absent / unparsable / not an object = {}
 pub fn settings_of(body: Option<&str>) -> serde_json::Value {
