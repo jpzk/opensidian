@@ -9,7 +9,10 @@
    rejects it with the string s, exactly as a tauri command's Result would. */
 use std::cell::RefCell;
 
-use opensidian_core::index::{Index, MAX_NOTE_BYTES};
+use opensidian_core::graphq::ViewOpts;
+use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BYTES};
+use opensidian_core::links::link_mention;
+use opensidian_core::{outline, query, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -19,6 +22,11 @@ use opensidian_core::render::{reading_block_lines, render_with_br};
 
 use crate::embeds::WebEmbeds;
 use crate::table;
+
+/// create_note collision (the desktop EXISTS string the UI matches)
+pub const EXISTS: &str = "exists";
+/// R24 vault trash (desktop TRASH_DIR)
+pub const TRASH_DIR: &str = ".trash";
 
 /// The note an empty browser vault starts with (Backend::open).
 pub const WELCOME_PATH: &str = "Welcome.md";
@@ -137,7 +145,142 @@ impl Backend {
                 self.vault.mkdir(&rel).await.map_err(|e| e.to_string())?;
                 Ok(Value::Null)
             }
+            // ---- P3 editing (desktop semantics; the fd/O_EXCL hardening of the
+            // desktop versions has no OPFS equivalent, so "exists" is a stat)
+            "create_note" => {
+                // feedback #20: absent content = an EMPTY note
+                let (n, p) = note_path(arg(args, "name")?).map_err(|_| "invalid name".to_string())?;
+                let content = args.get("content").and_then(Value::as_str).unwrap_or("");
+                if self.vault.stat(&p).await.map_err(|e| e.to_string())?.is_some() {
+                    return Err(EXISTS.into());
+                }
+                self.vault.write(&p, content.as_bytes()).await.map_err(|e| e.to_string())?;
+                self.index.borrow_mut().upsert(&n, content);
+                Ok(Value::Null)
+            }
+            "rename_note" => {
+                let (old, new) = (arg(args, "old")?, arg(args, "new")?);
+                self.move_note(old, new).await?;
+                self.update_links(old, new).await;
+                Ok(Value::Null)
+            }
+            "move_note" => {
+                let (links, files) = self.move_note(arg(args, "old")?, arg(args, "new")?).await?;
+                Ok(json!({ "links": links, "files": files }))
+            }
+            "update_links" => Ok(json!(self.update_links(arg(args, "old")?, arg(args, "new")?).await)),
+            "delete_note" => Ok(json!(self.delete_note(arg(args, "name")?).await?)),
+            "link_mention" => {
+                let (note, target) = (arg(args, "note")?, arg(args, "target")?);
+                let num = |k: &str| args.get(k).and_then(Value::as_u64).map(|x| x as u32).ok_or(format!("missing number argument `{k}`"));
+                let (line, col, len) = (num("line")?, num("col")?, num("len")?);
+                let base = target.rsplit('/').next().unwrap_or(target);
+                let nc = {
+                    let ix = self.index.borrow();
+                    let c = ix.content(note).ok_or("no such note")?;
+                    link_mention(c, base, line, col, len).ok_or("mention moved — refresh the pane")?
+                };
+                let (n, p) = note_path(note)?;
+                self.vault.write(&p, nc.as_bytes()).await.map_err(|e| e.to_string())?;
+                self.index.borrow_mut().upsert(&n, &nc);
+                Ok(Value::Null)
+            }
+            // ---- P3 queries: the same core functions the desktop commands call
+            "search" => Ok(json!(query::search_docs(self.index.borrow().docs(), arg(args, "query")?))),
+            "backlinks" => Ok(json!(self.index.borrow().backlinks(arg(args, "name")?))),
+            "backlinks_ctx" => Ok(json!(query::backlinks_ctx(&self.index.borrow(), arg(args, "name")?))),
+            "unlinked_mentions" => Ok(json!(query::unlinked_in(&self.index.borrow(), arg(args, "name")?))),
+            "outgoing" => Ok(json!(query::outgoing(&self.index.borrow(), arg(args, "name")?))),
+            "outline" => Ok(json!(outline::parse(self.index.borrow().content(arg(args, "name")?).unwrap_or("")))),
+            "tags" => Ok(json!(self.index.borrow().tags(arg(args, "name")?))),
+            "tag_counts" => Ok(json!(self.index.borrow().tag_counts())),
+            "graph" => Ok(json!(self.index.borrow_mut().graph().graph)),
+            "graph_local" => {
+                let center = arg(args, "center")?;
+                let depth = args.get("depth").and_then(Value::as_u64).unwrap_or(1) as usize;
+                let flag = |k: &str, d: bool| args.get(k).and_then(Value::as_bool).unwrap_or(d);
+                let (inc, out, inter) = (flag("inc", true), flag("out", true), flag("interlinks", true));
+                Ok(json!(self.index.borrow_mut().graph().local(center, depth.min(5), inc, out, inter)))
+            }
+            "graph_view" => {
+                let o: ViewOpts = serde_json::from_value(args.get("opts").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| format!("invalid graph options: {e}"))?;
+                let need = query::graph_needs_atts(&mut self.index.borrow_mut(), &o);
+                let atts = if need { query::attachments_in(&*self.vault).await } else { Vec::new() };
+                Ok(json!(query::graph_view(&mut self.index.borrow_mut(), &atts, &o)))
+            }
             _ => Err(format!("not implemented on web yet: {cmd}")),
+        }
+    }
+
+    /// R34.1 the MOVE only (no inbound link is touched); returns the blast radius
+    /// (links, files) counted before the move, notes + canvas file cards.
+    async fn move_note(&self, old: &str, new: &str) -> Result<(usize, usize), String> {
+        let (okey, op) = note_path(old).map_err(|_| "invalid name".to_string())?;
+        let (nkey, np) = note_path(new).map_err(|_| "invalid name".to_string())?;
+        match self.vault.stat(&op).await {
+            Ok(Some(m)) if !m.is_dir => {}
+            _ => return Err("no such note".into()),
+        }
+        // desktop: resync the index from storage first, then count
+        self.reindex().await;
+        let (mut links, mut files) = self.index.borrow().rename_blast_notes(&okey, &nkey);
+        let from = format!("{okey}.md");
+        for c in walk_vault(&*self.vault).await.canvases {
+            let hits = self.vault.read_string(&c).await.map(|s| canvas_cards_naming(&s, &from)).unwrap_or(0);
+            if hits > 0 {
+                links += hits;
+                files += 1;
+            }
+        }
+        self.vault.rename(&op, &np).await.map_err(|e| {
+            if e.kind == ErrKind::Exists { "target exists".to_string() } else { e.to_string() }
+        })?;
+        let missing = self.index.borrow().content(&okey).is_none();
+        let fallback = if missing { self.vault.read_string(&np).await.ok() } else { None };
+        self.index.borrow_mut().move_key(&okey, &nkey, fallback);
+        Ok((links, files))
+    }
+
+    /// R34.3 the consented half: rewrite inbound [[old]] -> [[new]]; files written
+    async fn update_links(&self, old: &str, new: &str) -> usize {
+        let (Ok((okey, _)), Ok((nkey, _))) = (note_path(old), note_path(new)) else { return 0 };
+        let rewrites = self.index.borrow_mut().rewrite_to(&okey, &nkey);
+        let mut wrote = 0;
+        for (n, c) in rewrites {
+            let Ok((_, p)) = note_path(&n) else { continue };
+            if !matches!(self.vault.stat(&p).await, Ok(Some(m)) if !m.is_dir) {
+                continue;
+            }
+            if self.vault.write(&p, c.as_bytes()).await.is_ok() {
+                wrote += 1;
+            }
+        }
+        wrote
+    }
+
+    /// R24: move the note into the vault's .trash (base.md, base.1.md, ... never
+    /// over another copy); returns its trash path. No other file is touched.
+    async fn delete_note(&self, name: &str) -> Result<String, String> {
+        let (key, p) = note_path(name).map_err(|_| "invalid name".to_string())?;
+        match self.vault.stat(&p).await {
+            Ok(Some(m)) if !m.is_dir => {}
+            _ => return Err("no such note".into()),
+        }
+        let base = key.rsplit('/').next().unwrap_or(&key).to_string();
+        let trash = |e: String| format!("cannot move the note to the vault trash: {e}");
+        self.vault.mkdir(TRASH_DIR).await.map_err(|e| trash(e.to_string()))?;
+        let mut i = 0usize;
+        loop {
+            let dest = if i == 0 { format!("{TRASH_DIR}/{base}.md") } else { format!("{TRASH_DIR}/{base}.{i}.md") };
+            match self.vault.rename(&p, &dest).await {
+                Ok(()) => {
+                    self.index.borrow_mut().remove(&key);
+                    return Ok(dest);
+                }
+                Err(e) if e.kind == ErrKind::Exists && i < 10_000 => i += 1,
+                Err(e) => return Err(trash(e.to_string())),
+            }
         }
     }
 
@@ -233,5 +376,64 @@ mod tests {
         assert_eq!(call(&b, "i18n_set", json!({"setting": "auto"})), Ok(Value::Null));
         assert!(call(&b, "i18n_set", json!({"setting": "xx"})).is_err());
         assert_eq!(call(&b, "bookmark_rows", json!({})), Ok(json!([])));
+    }
+
+    #[test]
+    fn create_rename_move_update_delete() {
+        let b = backend();
+        call(&b, "create_note", json!({"name": "C"})).unwrap();
+        assert_eq!(call(&b, "read_note", json!({"name": "C"})), Ok(json!("")), "absent content = empty note");
+        assert_eq!(call(&b, "create_note", json!({"name": "C", "content": "x"})), Err("exists".into()));
+        assert!(call(&b, "create_note", json!({"name": "../x"})).is_err());
+        // F2 rename = move + link rewrite: A's [[B]] follows sub/B -> sub/B2
+        call(&b, "rename_note", json!({"old": "sub/B", "new": "sub/B2"})).unwrap();
+        assert_eq!(call(&b, "read_note", json!({"name": "A"})), Ok(json!("# A\nsee [[B2]]")));
+        assert_eq!(call(&b, "list_notes", json!({})), Ok(json!(["A", "C", "sub/B2"])));
+        assert_eq!(call(&b, "rename_note", json!({"old": "nope", "new": "x"})), Err("no such note".into()));
+        assert_eq!(call(&b, "rename_note", json!({"old": "C", "new": "A"})), Err("target exists".into()));
+        // R34: move reports the blast radius and touches no link until update_links
+        let blast = call(&b, "move_note", json!({"old": "sub/B2", "new": "B3"})).unwrap();
+        assert_eq!(blast, json!({"links": 1, "files": 1}));
+        assert_eq!(call(&b, "read_note", json!({"name": "A"})), Ok(json!("# A\nsee [[B2]]")));
+        assert_eq!(call(&b, "update_links", json!({"old": "sub/B2", "new": "B3"})), Ok(json!(1)));
+        assert_eq!(call(&b, "read_note", json!({"name": "A"})), Ok(json!("# A\nsee [[B3]]")));
+        // R24 delete -> .trash, a second same-named delete never overwrites the first
+        assert_eq!(call(&b, "delete_note", json!({"name": "C"})), Ok(json!(".trash/C.md")));
+        call(&b, "create_note", json!({"name": "C", "content": "two"})).unwrap();
+        assert_eq!(call(&b, "delete_note", json!({"name": "C"})), Ok(json!(".trash/C.1.md")));
+        assert_eq!(call(&b, "list_notes", json!({})), Ok(json!(["A", "B3"])));
+        assert_eq!(block_ready(b.vault().read_string(".trash/C.1.md")).unwrap(), "two");
+        assert_eq!(call(&b, "delete_note", json!({"name": "C"})), Err("no such note".into()));
+    }
+
+    #[test]
+    fn search_panes_and_graph() {
+        let b = backend();
+        call(&b, "write_note", json!({"name": "M", "content": "## H1\ntext about b here #tagx\n### H2\n[[A]]"})).unwrap();
+        let hits = call(&b, "search", json!({"query": "about"})).unwrap();
+        assert_eq!(hits[0]["note"], json!("M"));
+        assert_eq!(hits[0]["line"], json!(1));
+        assert_eq!(call(&b, "search", json!({"query": "zzz"})), Ok(json!([])));
+        assert_eq!(call(&b, "backlinks", json!({"name": "sub/B"})), Ok(json!(["A"])));
+        let ctx = call(&b, "backlinks_ctx", json!({"name": "A"})).unwrap();
+        assert_eq!(ctx, json!([{"note": "M", "lines": [[3, "[[A]]"]]}]));
+        let ol = call(&b, "outline", json!({"name": "M"})).unwrap();
+        assert_eq!(ol.as_array().map(Vec::len), Some(2), "{ol}");
+        assert_eq!(call(&b, "outgoing", json!({"name": "A"})), Ok(json!([{"text": "B", "target": "sub/B"}])));
+        assert_eq!(call(&b, "tags", json!({"name": "M"})), Ok(json!(["tagx"])));
+        assert_eq!(call(&b, "tag_counts", json!({})), Ok(json!({"tagx": 1})));
+        let um = call(&b, "unlinked_mentions", json!({"name": "sub/B"})).unwrap();
+        assert_eq!(um[0]["note"], json!("M"), "{um}");
+        let (l, c, n) = (um[0]["line"].clone(), um[0]["col"].clone(), um[0]["len"].clone());
+        call(&b, "link_mention", json!({"note": "M", "target": "sub/B", "line": l, "col": c, "len": n})).unwrap();
+        assert!(call(&b, "read_note", json!({"name": "M"})).unwrap().as_str().unwrap().contains("[[b]]"));
+        let g = call(&b, "graph", json!({})).unwrap();
+        assert_eq!(g["nodes"].as_array().map(Vec::len), Some(3), "{g}");
+        assert!(!g["edges"].as_array().unwrap().is_empty());
+        let gl = call(&b, "graph_local", json!({"center": "A", "depth": 1, "inc": true, "out": true})).unwrap();
+        assert!(gl["nodes"].as_array().unwrap().len() >= 2, "{gl}");
+        let gv = call(&b, "graph_view", json!({"opts": {"search": "", "showAttachments": true}})).unwrap();
+        assert_eq!(gv["col"].as_array().map(Vec::len), gv["nodes"].as_array().map(Vec::len), "{gv}");
+        assert!(call(&b, "graph_view", json!({"opts": {"depth": "x"}})).is_err());
     }
 }
