@@ -428,7 +428,9 @@ mod tests {
         call(&b, "link_mention", json!({"note": "M", "target": "sub/B", "line": l, "col": c, "len": n})).unwrap();
         assert!(call(&b, "read_note", json!({"name": "M"})).unwrap().as_str().unwrap().contains("[[b]]"));
         let g = call(&b, "graph", json!({})).unwrap();
-        assert_eq!(g["nodes"].as_array().map(Vec::len), Some(3), "{g}");
+        // [[b]] does not resolve to sub/B (desktop resolve), so it is a ghost node
+        assert_eq!(g["nodes"].as_array().map(Vec::len), Some(4), "{g}");
+        assert_eq!(g["nodes"][3], json!({"name": "b", "resolved": false}));
         assert!(!g["edges"].as_array().unwrap().is_empty());
         let gl = call(&b, "graph_local", json!({"center": "A", "depth": 1, "inc": true, "out": true})).unwrap();
         assert!(gl["nodes"].as_array().unwrap().len() >= 2, "{gl}");
