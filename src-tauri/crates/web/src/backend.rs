@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use opensidian_core::graphq::ViewOpts;
 use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BYTES};
 use opensidian_core::links::link_mention;
-use opensidian_core::{outline, query, ErrKind};
+use opensidian_core::{datefmt, outline, query, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -83,6 +83,13 @@ pub fn unsupported(cmd: &str) -> String {
 fn arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing string argument `{key}`"))
 }
+
+fn flag(args: &Value, key: &str) -> Result<bool, String> {
+    args.get(key).and_then(Value::as_bool).ok_or_else(|| format!("missing boolean argument `{key}`"))
+}
+
+/// desktop QS_FILES_MAX: the quick switcher's file rows are bounded
+const QS_FILES_MAX: usize = 20_000;
 
 /// note name ("dir/Note", no extension) -> normalised name + its vault path
 fn note_path(name: &str) -> Result<(String, String), String> {
@@ -258,6 +265,38 @@ impl Backend {
                 let atts = if need { query::attachments_in(&*self.vault).await } else { Vec::new() };
                 Ok(json!(query::graph_view(&mut self.index.borrow_mut(), &atts, &o)))
             }
+            // quick switcher file rows: every non-note, non-canvas file (desktop qs_files)
+            "qs_files" => {
+                let mut v = query::attachments_in(&*self.vault).await;
+                v.retain(|p| !p.to_ascii_lowercase().ends_with(".canvas"));
+                v.truncate(QS_FILES_MAX);
+                Ok(json!(v))
+            }
+            // ---- editor helpers (same core code as the desktop commands)
+            "table_op" => {
+                let src = arg(args, "src")?;
+                if src.len() > 1 << 20 {
+                    return Err("table too large".into());
+                }
+                let num = |k: &str| args.get(k).and_then(Value::as_u64).map(|x| x as usize).ok_or(format!("missing number argument `{k}`"));
+                Ok(json!(opensidian_core::mdtable::apply(src, arg(args, "op")?, num("row")?, num("col")?)?))
+            }
+            "insert_datetime" => {
+                let (key, default) = match arg(args, "kind")? {
+                    "date" => ("dateFormat", "YYYY-MM-DD"),
+                    "time" => ("timeFormat", "HH:mm"),
+                    k => return Err(format!("insert_datetime: unknown kind {k:?}")),
+                };
+                let tm: datefmt::Tm = serde_json::from_value(args.get("tm").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| format!("invalid argument `tm`: {e}"))?;
+                let fmt = self.obsidian_str("templates.json", key).await;
+                Ok(json!(datefmt::render(fmt.as_deref(), default, &tm)))
+            }
+            // R34.8 / linebreak: booleans of .obsidian/app.json, merged (never replaced)
+            "link_consent" => Ok(json!(self.app_bool("alwaysUpdateLinks").await)),
+            "set_link_consent" => self.set_app_bool("alwaysUpdateLinks", flag(args, "on")?).await.map(|_| Value::Null),
+            "strict_line_breaks" => Ok(json!(self.app_bool("strictLineBreaks").await)),
+            "set_strict_line_breaks" => self.set_app_bool("strictLineBreaks", flag(args, "on")?).await.map(|_| Value::Null),
             _ => Err(format!("not implemented on web yet: {cmd}")),
         }
     }
@@ -340,6 +379,33 @@ impl Backend {
     async fn app_bool(&self, key: &str) -> bool {
         let Ok(s) = self.vault.read_string(".obsidian/app.json").await else { return false };
         serde_json::from_str::<Value>(&s).ok().and_then(|v| v.get(key).and_then(Value::as_bool)).unwrap_or(false)
+    }
+
+    /// one string key of .obsidian/<file> (absent / unreadable / not a string -> None)
+    async fn obsidian_str(&self, file: &str, key: &str) -> Option<String> {
+        let s = self.vault.read_string(&format!(".obsidian/{file}")).await.ok()?;
+        serde_json::from_str::<Value>(&s).ok()?.get(key)?.as_str().map(str::to_owned)
+    }
+
+    /// merge ONE boolean key into .obsidian/app.json: the user's other keys are
+    /// kept, and an app.json that is not a JSON object is refused, never replaced
+    /// (desktop set_app_bool_in)
+    async fn set_app_bool(&self, key: &str, on: bool) -> Result<(), String> {
+        const APP: &str = ".obsidian/app.json";
+        let cur = match self.vault.read_string(APP).await {
+            Ok(s) => s,
+            Err(e) if e.kind == ErrKind::NotFound => String::new(),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut v = if cur.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str::<Value>(&cur).map_err(|e| format!("app.json is not JSON ({e}) — refusing to overwrite it"))?
+        };
+        let Some(o) = v.as_object_mut() else { return Err("app.json is not a JSON object — refusing to overwrite it".into()) };
+        o.insert(key.into(), Value::Bool(on));
+        self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
+        self.vault.write(APP, v.to_string().as_bytes()).await.map_err(|e| e.to_string())
     }
 
     /// every non-dot directory under the root, '/'-separated, sorted (list_folders)
@@ -516,5 +582,37 @@ mod tests {
         assert_eq!(j["added"], json!([]));
         assert!(call(&b, "delete_note", json!({"name": "nope"})).is_err());
         assert_eq!(b.take_change(), None, "a failed command changes nothing");
+    }
+
+    #[test]
+    fn editor_helpers_and_app_json_flags() {
+        let b = backend();
+        block_ready(b.vault().write("img/p.png", b"x")).unwrap();
+        block_ready(b.vault().write("Board.Canvas", b"{}")).unwrap();
+        block_ready(b.vault().write("data.base", b"")).unwrap();
+        assert_eq!(call(&b, "qs_files", json!({})), Ok(json!(["data.base", "img/p.png"])));
+        let t = call(&b, "table_op", json!({"src": "| a | b |\n| - | - |\n| 1 | 2 |", "op": "row-below", "row": 2, "col": 0})).unwrap();
+        assert_eq!(t.as_str().map(|s| s.lines().count()), Some(4), "{t:?}");
+        assert!(call(&b, "table_op", json!({"src": "x", "op": "row-below"})).unwrap_err().contains("row"));
+        let tm = json!({"y": 2026, "mo": 12, "d": 9, "h": 7, "mi": 5, "s": 0, "ms": 0, "off": 0, "epoch_ms": 0});
+        assert_eq!(call(&b, "insert_datetime", json!({"kind": "date", "tm": tm})), Ok(json!("2026-12-09")));
+        assert_eq!(call(&b, "insert_datetime", json!({"kind": "time", "tm": tm})), Ok(json!("07:05")));
+        block_ready(b.vault().write(".obsidian/templates.json", br#"{"dateFormat":"DD.MM.YYYY"}"#)).unwrap();
+        assert_eq!(call(&b, "insert_datetime", json!({"kind": "date", "tm": tm})), Ok(json!("09.12.2026")));
+        assert!(call(&b, "insert_datetime", json!({"kind": "x", "tm": tm})).is_err());
+        // app.json: {} -> merged, the user's other keys kept
+        block_ready(b.vault().write(".obsidian/app.json", br#"{"attachmentFolderPath":"img"}"#)).unwrap();
+        assert_eq!(call(&b, "link_consent", json!({})), Ok(json!(false)));
+        call(&b, "set_link_consent", json!({"on": true})).unwrap();
+        call(&b, "set_strict_line_breaks", json!({"on": true})).unwrap();
+        assert_eq!(call(&b, "link_consent", json!({})), Ok(json!(true)));
+        assert_eq!(call(&b, "strict_line_breaks", json!({})), Ok(json!(true)));
+        let app: Value = serde_json::from_str(&block_ready(b.vault().read_string(".obsidian/app.json")).unwrap()).unwrap();
+        assert_eq!(app["attachmentFolderPath"], "img");
+        // a broken app.json is refused, not replaced
+        block_ready(b.vault().write(".obsidian/app.json", b"[1]")).unwrap();
+        assert!(call(&b, "set_link_consent", json!({"on": false})).unwrap_err().contains("refusing"));
+        assert_eq!(block_ready(b.vault().read_string(".obsidian/app.json")).unwrap(), "[1]");
+        assert!(call(&b, "set_link_consent", json!({})).is_err());
     }
 }
