@@ -15,3 +15,4 @@ name = "opensidian_core"
 path = "src/lib.rs"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }

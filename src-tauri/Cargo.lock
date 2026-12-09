@@ -2580,6 +2580,9 @@ dependencies = [
 [[package]]
 name = "opensidian-core"
 version = "0.9.8"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "opensidian-web"

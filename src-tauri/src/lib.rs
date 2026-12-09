@@ -12,8 +12,8 @@
 #![deny(unused_must_use)]
 
 pub mod canvasfs;
-pub mod datefmt;
+pub use opensidian_core::datefmt; // moved to crates/core (wasm item 5); path unchanged
 pub mod graphq;
 pub mod index;
-pub mod outline;
+pub use opensidian_core::outline; // moved to crates/core (wasm item 5); path unchanged
 pub mod vaultfs;
