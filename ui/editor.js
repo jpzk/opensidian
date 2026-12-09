@@ -1963,6 +1963,39 @@ const Ed = {
       c.classList.remove("is-collapsible");
       if (Ed.coFold(c)) fail("co:fold-nonfoldable");
     } catch (_) { fail("co:fold-throw"); }
+    // pf-eddeco: Ed.blkAdvance == a fresh scan. 400 seeded edits (typing, block syntax, newlines,
+    // deletes) on a note with callouts, tables, fences (list-indented, mermaid) and quotes; after each,
+    // every cache it carried over must equal what the scanner computes from scratch on the new doc.
+    const N = Ed.blkN, n0 = Object.assign({}, N), mm = window.Merm;
+    try {
+      if (!mm) window.Merm = {};   // Ed.cbMm scans only with the mermaid renderer loaded
+      let doc = CMs.EditorState.create({ doc: ["# t", "plain text", "> [!note] head", "> body", "", "| a | b |", "|---|---|",
+        "| 1 | 2 |", "", "- item", "  ```js", "  let x = 1;", "  ```", "", "```mermaid", "graph TD", "```", "> quote", "after",
+        "~~~", "code ~ | >", "~~~", "1. one", "   text", "end"].join("\n") }).doc;
+      let s = 7;
+      const rnd = k => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s % k; };
+      const ins = ["x", "y z", "|", ">", "`", "~", "-", "- ", "\n", "\n\n", "  ", "mermaid", "> [!tip] t", "---", "```"];
+      const J = x => JSON.stringify(x instanceof Set ? [...x].sort((p, q) => p - q) : x);
+      const scans = [["co", "_coDoc", "_coOut", Ed.coBlocks], ["tb", "_tbDoc", "_tbOut", Ed.tblBlocks], ["cb", "_cbDoc", "_cbOut", Ed.cbFences],
+                     ["mm", "_cbMmDoc", "_cbMmOut", Ed.cbMm], ["fr", "_frDoc", "_frOut", Ed.lpFenceRows]];
+      let carried = 0;
+      for (let i = 0; i < 400; i++) {
+        for (const [, kd, , f] of scans) { Ed[kd] = null; f(doc); }
+        const st = CMs.EditorState.create({ doc }), p = rnd(doc.length + 1), r = rnd(4);
+        const ch = r === 0 ? { from: p, to: Math.min(doc.length, p + 1 + rnd(12)) } : { from: p, insert: ins[r === 1 ? rnd(ins.length) : rnd(3)] };
+        const tr = st.update({ changes: ch });
+        Ed.blkAdvance(tr);
+        for (const [k, kd, ko, f] of scans) {
+          if (Ed[kd] !== tr.state.doc) continue;
+          carried++;
+          const got = J(Ed[ko]); Ed[kd] = null;
+          if (J(f(tr.state.doc)) !== got) { fail("blk:" + k + "@" + i); break; }
+        }
+        doc = tr.state.doc;
+      }
+      if (carried < 400) fail("blk:carried=" + carried);   // the neutral path must actually be taken
+    } catch (e) { fail("blk:throw " + (e && e.message)); }
+    finally { Object.assign(N, n0); if (!mm) delete window.Merm; }   // the test's own scans do not count in [blk:]
     return bad;
   },
   // gh #75 selfTest DOM case: a throwaway live-preview CM6 view holding one blank task, laid out
@@ -3792,10 +3825,13 @@ Ed.lpExt = function (v, G) {
    decorations must come from a StateField (CM6 refuses them from a ViewPlugin). */
 Ed.cbHook = null;
 Ed.cbFx = null;
+// pf-eddeco: full doc scans per scanner, block-field builds and keeps (census [blk:], see Ed.blkAdvance)
+Ed.blkN = { co: 0, tb: 0, cb: 0, mm: 0, fr: 0, build: 0, keep: 0 };
 Ed.CB_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`{]*)(.*)$/;
 // every closed fence of doc -> [{from, to, lang, src}] (cached on the doc: a caret move re-scans nothing)
 Ed.cbFences = function (doc) {
   if (Ed._cbDoc === doc) return Ed._cbOut;
+  Ed.blkN.cb++;   // pf-eddeco: one full scan (census [blk:])
   const out = [];
   let open = null, li = -1;   // li: content column of the list item the following lines may belong to (-1: none)
   const LI = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)\S/;
@@ -3815,7 +3851,7 @@ Ed.cbFences = function (doc) {
     if (m && m[1][0] === open.ch && m[1].length >= open.n && !m[2] && !m[3].trim()) {
       let src = i - 1 > open.l0 ? doc.sliceString(doc.line(open.l0 + 1).from, doc.line(i - 1).to) : "";
       if (open.ind) src = src.split("\n").map(s => s.replace(new RegExp("^[ \\t]{0," + open.ind + "}"), "")).join("\n");
-      if (open.lang) out.push({ from: open.from, to: ln.to, lang: open.lang, src });
+      if (open.lang) out.push({ from: open.from, to: ln.to, lang: open.lang, src, ind: open.ind });
       open = null;
     }
   }
@@ -3828,6 +3864,7 @@ Ed.cbFences = function (doc) {
    (span.fence), the body rows were plain .lprow on the page background. Cached on the doc. */
 Ed.lpFenceRows = function (doc) {
   if (Ed._frDoc === doc) return Ed._frOut;
+  Ed.blkN.fr++;
   const out = new Set();
   let open = null;
   for (let i = 1; i <= doc.lines; i++) {
@@ -3860,6 +3897,7 @@ Ed.cbRebuild = function (v) {
 Ed.cbMm = doc => {
   if (!window.Merm) return false;
   if (Ed._cbMmDoc === doc) return Ed._cbMmOut;
+  Ed.blkN.mm++;
   let hit = false;
   for (const it = doc.iter(); !it.next().done;) if (it.value.indexOf("mermaid") >= 0) { hit = true; break; }
   Ed._cbMmDoc = doc; Ed._cbMmOut = hit;
@@ -3892,15 +3930,23 @@ Ed.cbField = function (v, G, bust) {
     destroy(dom) { if (dom && dom._cbOff) try { dom._cbOff(); } catch (e) { console.error(e); } }
     ignoreEvent() { return true; }
   }
-  const build = st => {
+  // everything build() reads besides the doc and the selection, as one key ("off": it renders none)
+  const ctx = st => {
     const h = Ed.cbHook;
-    if ((!h || !h.any()) && !Ed.cbMm(st.doc)) return Decoration.none;   // #187: no plugin processor: only a doc with a mermaid fence is scanned
+    if ((!h || !h.any()) && !Ed.cbMm(st.doc)) return "off";   // #187: no plugin processor: only a doc with a mermaid fence is scanned
     const g = G();
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;   // goal mt-fix: the lp a reading view keeps laid out renders none
-    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return Decoration.none;
-    const blocks = Ed.cbFences(st.doc);
-    if (!blocks.length) return Decoration.none;
-    const n = typeof curOf === "function" && g.view === v ? curOf(g) : v.note, path = n ? n + ".md" : "", gen = (h ? h.gen() : 0) + "/" + (v._cbRb || 0), out = [];
+    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return "off";
+    const n = typeof curOf === "function" && g.view === v ? curOf(g) : v.note;
+    return (n ? n + ".md" : "") + "\n" + (h ? h.gen() : 0) + "/" + (v._cbRb || 0) + "\n" + (window.Merm ? 1 : 0);
+  };
+  let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
+  const build = st => {
+    Ed.blkN.build++;
+    const c = ctx(st), blocks = c === "off" ? null : Ed.cbFences(st.doc);
+    last = { doc: st.doc, ctx: c, blocks };
+    if (!blocks || !blocks.length) return Decoration.none;
+    const h = Ed.cbHook, [path, gen] = c.split("\n"), out = [];
     for (const b of blocks) {
       if (!(h && h.has(b.lang)) && !Ed.cbOwn(b.lang)) continue;
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the fence: its source shows
@@ -3911,10 +3957,14 @@ Ed.cbField = function (v, G, bust) {
   const field = CMs.StateField.define({
     create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
     update(d, tr) {
-      if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
-      if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust) || e.is(Ed.cbFx)))
-        { const tt = Ed._tt ? performance.now() : 0; try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("cb_ms", tt); } }   // #128 sub-timing
-      return d;
+      const fx = tr.effects.some(e => e.is(bust) || e.is(Ed.cbFx));
+      if (!tr.docChanged && !tr.selection && !fx) return d;
+      const tt = Ed._tt ? performance.now() : 0;   // #128 sub-timing
+      try {
+        if (!fx) { const k = Ed.blkKeep(d, tr, last, ctx, Ed.cbFences); if (k) { last = k.last; return k.d; } }   // pf-eddeco
+        if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
+        return build(tr.state);
+      } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("cb_ms", tt); }
     },
     provide: f => EditorView.decorations.from(f),
   });
@@ -3952,6 +4002,7 @@ Ed.coScan = function (lines) {
 // every callout block of doc -> [{from, to, src}] (cached on the doc: a caret move re-scans nothing)
 Ed.coBlocks = function (doc) {
   if (Ed._coDoc === doc) return Ed._coOut;
+  Ed.blkN.co++;
   const lines = [];
   for (let i = 1; i <= doc.lines; i++) lines.push(doc.line(i).text);
   const out = Ed.coScan(lines).map(([a, b]) => {
@@ -4002,13 +4053,19 @@ Ed.coField = function (v, G, bust) {
     }
     ignoreEvent() { return true; }
   }
-  const build = st => {
+  const ctx = () => {
     const g = G();
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;
-    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return Decoration.none;
-    const blocks = Ed.coBlocks(st.doc);
-    if (!blocks.length) return Decoration.none;
-    const gen = typeof notesCache !== "undefined" && notesCache ? notesCache.length : 0, out = [];
+    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return "off";
+    return "" + (typeof notesCache !== "undefined" && notesCache ? notesCache.length : 0);
+  };
+  let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
+  const build = st => {
+    Ed.blkN.build++;
+    const c = ctx(), blocks = c === "off" ? null : Ed.coBlocks(st.doc);
+    last = { doc: st.doc, ctx: c, blocks };
+    if (!blocks || !blocks.length) return Decoration.none;
+    const gen = +c, out = [];
     for (const b of blocks) {
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the callout: its source shows
       out.push(Decoration.replace({ widget: new CO(b.src, gen), block: true }).range(b.from, b.to));
@@ -4018,10 +4075,14 @@ Ed.coField = function (v, G, bust) {
   return CMs.StateField.define({
     create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
     update(d, tr) {
-      if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
-      if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust)))
-        { const tt = Ed._tt ? performance.now() : 0; try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("co_ms", tt); } }   // #128 sub-timing
-      return d;
+      const fx = tr.effects.some(e => e.is(bust));
+      if (!tr.docChanged && !tr.selection && !fx) return d;
+      const tt = Ed._tt ? performance.now() : 0;   // #128 sub-timing
+      try {
+        if (!fx) { const k = Ed.blkKeep(d, tr, last, ctx, Ed.coBlocks); if (k) { last = k.last; return k.d; } }   // pf-eddeco
+        if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
+        return build(tr.state);
+      } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("co_ms", tt); }
     },
     provide: f => EditorView.decorations.from(f),
   });
@@ -4097,6 +4158,7 @@ Ed.tblCells = function (t) {
 // every table of doc -> [{from, to, l0, rows: [[{s, e}...]...], al: [left|center|right|""], hdr}] (cached on the doc)
 Ed.tblBlocks = function (doc) {
   if (Ed._tbDoc === doc) return Ed._tbOut;
+  Ed.blkN.tb++;
   const out = [];
   let fence = null;
   for (let i = 1; i <= doc.lines; i++) {
@@ -4172,12 +4234,19 @@ Ed.tblField = function (v, G, bust) {
     }
     ignoreEvent() { return true; }
   }
-  const build = st => {
+  const ctx = () => {
     const g = G();
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;
-    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return Decoration.none;
+    return !g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading") ? "off" : "on";
+  };
+  let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
+  const build = st => {
+    Ed.blkN.build++;
+    const c = ctx(), blocks = c === "off" ? null : Ed.tblBlocks(st.doc);
+    last = { doc: st.doc, ctx: c, blocks };
+    if (!blocks) return Decoration.none;
     const out = [];
-    for (const b of Ed.tblBlocks(st.doc)) {
+    for (const b of blocks) {
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the table: its source shows
       out.push(Decoration.replace({ widget: new TB(st.doc.sliceString(b.from, b.to), b), block: true }).range(b.from, b.to));
     }
@@ -4186,10 +4255,14 @@ Ed.tblField = function (v, G, bust) {
   return CMs.StateField.define({
     create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
     update(d, tr) {
-      if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
-      if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust)))
-        { const tt = Ed._tt ? performance.now() : 0; try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("tbl_ms", tt); } }   // #128 sub-timing
-      return d;
+      const fx = tr.effects.some(e => e.is(bust));
+      if (!tr.docChanged && !tr.selection && !fx) return d;
+      const tt = Ed._tt ? performance.now() : 0;   // #128 sub-timing
+      try {
+        if (!fx) { const k = Ed.blkKeep(d, tr, last, ctx, Ed.tblBlocks); if (k) { last = k.last; return k.d; } }   // pf-eddeco
+        if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
+        return build(tr.state);
+      } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("tbl_ms", tt); }
     },
     provide: f => EditorView.decorations.from(f),
   });
@@ -4346,3 +4419,118 @@ Ed.flipKeep = function (d, tr) {
   d.between(f.from, f.to, () => { hit = true; return false; });
   return hit ? null : d.map(tr.changes);
 };
+/* pf-eddeco: the block scans (Ed.coBlocks, Ed.tblBlocks, Ed.cbFences, Ed.cbMm, Ed.lpFenceRows) are
+   cached per doc, so every typed key rescanned the whole note in each of them (O(lines) per key), and
+   every caret move rebuilt the three block DecorationSets (a new widget per block). Ed.blkAdvance(tr)
+   carries each cache from tr.startState.doc to tr.state.doc when every line a change touches, before
+   and after, is NEUTRAL for that scanner: a line that can neither start, end, continue nor join one of
+   its blocks, whatever else it says. Then the blocks are the old ones moved through the changes:
+   O(changed lines + blocks). Anything else leaves the cache alone and the next call rescans, as
+   before. Ed.blkKeep then keeps a field's DecorationSet (mapped) when a build would make the same. */
+Ed.BLK_FENCE = /^ {0,3}(`{3,}|~{3,})/;
+Ed.BLK_LI = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)\S/;   // = the list-item test of Ed.cbFences
+Ed.blkCo = t => !Ed.CO_QUOTE.test(t) && !Ed.BLK_FENCE.test(t);
+Ed.blkTb = t => !t.includes("|") && !Ed.BLK_FENCE.test(t) && !(t.includes("-") && Ed.TBL_DELIM.test(t));
+Ed.blkFe = t => !t.includes("`") && !t.includes("~");
+// Ed.cbFences' list-item state (li) after a run of fence-free lines is a function of the li before it;
+// equal signatures = equal functions: "l" + the li after the last list item, or "m" + the least indent
+// of the non-blank lines (an li deeper than that resets to -1, any other passes unchanged)
+Ed.blkLiSig = function (ts) {
+  let li = null, m = Infinity;
+  for (const t of ts) {
+    const lm = Ed.BLK_LI.exec(t);
+    if (lm) { li = lm[1].length + lm[2].length + lm[3].length; m = Infinity; continue; }
+    if (t.trim()) m = Math.min(m, /^[ \t]*/.exec(t)[0].length);
+  }
+  return li === null ? "m" + m : "l" + (m < li ? -1 : li);
+};
+// blocks ending before the first change stay as they are; the others are copies moved through ch
+// (fn: per-block fix-up). res._prev = the list it came from (one link: the older one is dropped).
+Ed.blkMove = function (out, ch, fn) {
+  let f0 = Infinity;
+  ch.iterChangedRanges(fa => { if (fa < f0) f0 = fa; });
+  const res = out.map(x => x.to < f0 ? x : fn(Object.assign({}, x, { from: ch.mapPos(x.from, 1), to: ch.mapPos(x.to, -1) })));
+  delete out._prev;
+  res._prev = out;
+  return res;
+};
+// a code block's source after a change inside its body (the slice + indent strip of Ed.cbFences)
+Ed.blkCbSrc = function (doc, x) {
+  const l0 = doc.lineAt(x.from).number, l1 = doc.lineAt(x.to).number;
+  let src = l1 - 1 > l0 ? doc.sliceString(doc.line(l0 + 1).from, doc.line(l1 - 1).to) : "";
+  if (x.ind) src = src.split("\n").map(s => s.replace(new RegExp("^[ \\t]{0," + x.ind + "}"), "")).join("\n");
+  x.src = src;
+  return x;
+};
+Ed.blkAdvance = function (tr) {
+  if (!tr.docChanged || Ed._blkTr === tr) return;
+  Ed._blkTr = tr;
+  const a = tr.startState.doc, b = tr.state.doc, ch = tr.changes;
+  const co = Ed._coDoc === a, tb = Ed._tbDoc === a, cb = Ed._cbDoc === a, fr = Ed._frDoc === a;
+  if (Ed._cbMmDoc === a) {   // "mermaid" can only appear or vanish where the text changed
+    const has = (d, x, y) => d.sliceString(Math.max(0, x - 6), Math.min(d.length, y + 6)).includes("mermaid");
+    let ok = true;
+    ch.iterChanges((fa, ta, fb, tb2) => { if (ok && (Ed._cbMmOut ? has(a, fa, ta) : has(b, fb, tb2))) ok = false; });
+    if (ok) Ed._cbMmDoc = b;
+  }
+  if (!co && !tb && !cb && !fr) return;
+  const T = [];   // per change: the touched line numbers and texts, old (la..lb, o) and new (ma..mb, n)
+  let big = false;
+  ch.iterChanges((fa, ta, fb, tb2) => {
+    if (big) return;
+    const la = a.lineAt(fa).number, lb = a.lineAt(ta).number, ma = b.lineAt(fb).number, mb = b.lineAt(tb2).number;
+    if (lb - la > 64 || mb - ma > 64) { big = true; return; }   // a paste / big replace: rescan
+    const o = [], n = [];
+    for (let i = la; i <= lb; i++) o.push(a.line(i).text);
+    for (let i = ma; i <= mb; i++) n.push(b.line(i).text);
+    T.push({ fb, tb: tb2, la, lb, ma, mb, o, n });
+  });
+  if (big) return;
+  const all = f => T.every(c => c.o.every(f) && c.n.every(f));
+  if (co && all(Ed.blkCo)) { Ed._coOut = Ed.blkMove(Ed._coOut, ch, x => x); Ed._coDoc = b; }
+  if (tb && all(Ed.blkTb)) {
+    Ed._tbOut = Ed.blkMove(Ed._tbOut, ch, x => { const d = b.lineAt(x.from).number - x.l0; if (d) { x.l0 += d; x.lines = x.lines.map(k => k + d); } return x; });
+    Ed._tbDoc = b;
+  }
+  if (!all(Ed.blkFe)) return;
+  if (cb && T.every(c => Ed.blkLiSig(c.o) === Ed.blkLiSig(c.n))) {
+    Ed._cbOut = Ed.blkMove(Ed._cbOut, ch, x => T.some(c => c.fb <= x.to && c.tb >= x.from) ? Ed.blkCbSrc(b, x) : x);
+    Ed._cbDoc = b;
+  }
+  if (fr) {
+    if (T.every(c => c.lb - c.la === c.mb - c.ma)) Ed._frDoc = b;   // no line moved: the same rows
+    else if (T.length === 1) {
+      const c = T[0], d = (c.mb - c.ma) - (c.lb - c.la), S = Ed._frOut, N = new Set();
+      for (const k of S) if (k < c.la) N.add(k); else if (k > c.lb) N.add(k + d);
+      if (S.has(c.la)) for (let k = c.ma; k <= c.mb; k++) N.add(k);   // the change sits in a fence body
+      Ed._frOut = N; Ed._frDoc = b;
+    }
+  }
+};
+/* a block field's update without a build: null, or {d, last}. The DecorationSet a build would make:
+   same context key (ctx), the very same blocks (a caret move) or the ones Ed.blkAdvance moved from
+   those of the last build, no block whose source changed, and no block that flipped between touched
+   by the selection (its source shows) and untouched (its widget). */
+Ed.blkKeep = function (d, tr, last, ctx, scan) {
+  Ed.blkAdvance(tr);
+  if (!last || last.doc !== tr.startState.doc) return null;
+  const c = ctx(tr.state);
+  if (c !== last.ctx) return null;
+  const nl = { doc: tr.state.doc, ctx: c, blocks: null };
+  if (c !== "off") {
+    const B = scan(tr.state.doc), P = last.blocks;
+    if (!P || (B !== P && B._prev !== P) || B.length !== P.length) return null;
+    const s0 = tr.startState.selection.ranges, s1 = tr.state.selection.ranges;
+    const hit = (s, x) => s.some(r => r.from <= x.to && r.to >= x.from);
+    for (let i = 0; i < B.length; i++) {
+      const x = P[i], y = B[i];
+      if (x !== y && x.src !== y.src) return null;
+      if (hit(s0, x) !== hit(s1, y)) return null;
+    }
+    nl.blocks = B;
+  }
+  Ed.blkN.keep++;
+  return { d: tr.docChanged ? d.map(tr.changes) : d, last: nl };
+};
+// [blk:co,tb,cb,mm,fr|build,keep] full doc scans per scanner, block-field builds and keeps since start
+Ed.blkTok = () => { const n = Ed.blkN; return " [blk:" + [n.co, n.tb, n.cb, n.mm, n.fr].join(",") + "|" + n.build + "," + n.keep + "]"; };
