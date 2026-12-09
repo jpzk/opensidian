@@ -16,6 +16,7 @@ name = "opensidian"
 version = "0.9.8"
 edition = "2021"
 license = "GPL-3.0-or-later"
+publish = false
 
 # lib.rs: the pure parse/normalize modules (vaultfs, outline, index, graphq,
 # canvasfs, datefmt) as a tauri-free library so the cargo-fuzz harness can
