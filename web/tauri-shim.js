@@ -134,4 +134,50 @@
   }
   const domReady = document.readyState === "loading" ? new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve();
   Promise.all([ready, domReady]).then(loadUi, fail);
+
+  /* ---- PWA: service worker + update prompt --------------------------------
+     sw.js precaches the versioned shell (offline start). A new build installs
+     beside the running one and WAITS; instead of a silent skipWaiting the page
+     shows "Update available - Reload" (#os-web-update). Reload posts
+     SKIP_WAITING to the waiting worker; its activation (old caches deleted)
+     fires controllerchange and the page reloads once onto the new shell.
+     <html data-os-sw> = "off" (unsupported) | "registered" | "controlled" |
+     "update" | "error" for black-box harness checks. */
+  function swState(s) { document.documentElement.setAttribute("data-os-sw", s); }
+  function updatePrompt(reg) {
+    if (!reg.waiting || !navigator.serviceWorker.controller) return;   // first install: nothing to replace
+    swState("update");
+    domReady.then(() => {
+      if (document.getElementById("os-web-update")) return;
+      const bar = document.createElement("div"), msg = document.createElement("span"), btn = document.createElement("button"), later = document.createElement("button");
+      bar.id = "os-web-update"; bar.setAttribute("role", "status");
+      bar.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647;display:flex;gap:10px;align-items:center;padding:8px 12px;border-radius:8px;background:var(--background-secondary,#262626);color:var(--text-normal,#ddd);border:1px solid var(--background-modifier-border,#444);font:13px system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.4)";
+      msg.textContent = "Update available";
+      btn.id = "os-web-update-reload"; btn.textContent = "Reload";
+      later.textContent = "Later";
+      btn.onclick = () => { btn.disabled = true; if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" }); };
+      later.onclick = () => bar.remove();      // the new build activates once every tab of the old one is closed
+      bar.append(msg, btn, later);
+      document.body.appendChild(bar);
+    });
+  }
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    let reloading = false;
+    let controlled = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!controlled) { controlled = true; swState("controlled"); return; }   // first claim: same build, no reload
+      if (reloading) return;
+      reloading = true; location.reload();
+    });
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").then(reg => {
+        swState(navigator.serviceWorker.controller ? "controlled" : "registered");
+        updatePrompt(reg);
+        reg.addEventListener("updatefound", () => {
+          const w = reg.installing;
+          if (w) w.addEventListener("statechange", () => { if (w.state === "installed") updatePrompt(reg); });
+        });
+      }, e => { swState("error"); console.warn("[web] service worker:", e); });
+    });
+  } else swState("off");
 })();
