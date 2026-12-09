@@ -13,7 +13,7 @@ use crate::links::{Graph, GNode};
 use regex::Regex;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Field {
+pub enum Field {
     Any,
     Content,
     File,
@@ -22,7 +22,7 @@ enum Field {
 }
 
 #[derive(Debug)]
-enum Pat {
+pub enum Pat {
     Text(String), // lower-cased unless the term is case-sensitive
     Re(Regex),
 }
