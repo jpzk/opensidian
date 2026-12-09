@@ -1,0 +1,24 @@
+# opensidian-web — browser front end: a wasm-bindgen cdylib exporting
+# dispatch(cmd, args_json) -> Promise, which web/tauri-shim.js wires to
+# window.__TAURI__.core.invoke so ui/ runs unchanged (docs/web.md).
+# Build: scripts/web-build.sh (wasm32-unknown-unknown, --locked).
+# NO NEW CRATE: the wasm-bindgen family is ALREADY in Cargo.lock (reqwest, uuid,
+# web-time, ... on wasm); `=` pins the locked versions. Held at 0.2.129 so the
+# matching wasm-bindgen-cli is >= 6 weeks old (docs/supply-chain.md "Web build").
+[package]
+name = "opensidian-web"
+version = "0.9.8"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "opensidian_web"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+opensidian-core = { path = "../core" }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "=0.4.79"
+js-sys = "=0.3.106"

@@ -1,3 +1,16 @@
+# goal wasm — src-tauri is also the WORKSPACE ROOT so the one src-tauri/Cargo.lock,
+# src-tauri/target and every packaging path (flatpak, AppImage, rpm, deb) stay as
+# they are. The members are path crates with publish = false (cargo-deny skips
+# their licence as private, flatpak's gen-cargo-sources skips source-less lock
+# entries). `cargo build`/`cargo test` here still build ONLY the desktop app
+# (default member = this root package); the web build names its package:
+#   cargo build -p opensidian-core --target wasm32-unknown-unknown --locked
+#   scripts/web-build.sh   (crates/web)
+# crates/core = opensidian-core: shared backend, no tauri (desktop/web/mobile).
+# crates/web  = opensidian-web: wasm-bindgen front end. docs/web.md.
+[workspace]
+members = ["crates/core", "crates/web"]
+
 [package]
 name = "opensidian"
 version = "0.9.8"
@@ -25,6 +38,9 @@ tauri-build = { version = "2.1", features = [] }
 
 [dependencies]
 tauri = { version = "2.5", features = [] }
+# goal wasm: the shared, tauri-free backend (crates/core). The desktop commands are
+# thin tauri wrappers over it; the web build (crates/web) uses the same code.
+opensidian-core = { path = "crates/core" }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: unknown keys and opaque entries in .obsidian/bookmarks.json
 # must round-trip in FILE order (goal bmcompat, criterion 4) — indexmap 2.x

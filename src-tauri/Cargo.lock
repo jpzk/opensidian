@@ -2561,6 +2561,7 @@ dependencies = [
  "landlock",
  "libc",
  "objc2",
+ "opensidian-core",
  "pulldown-cmark",
  "regex",
  "serde",
@@ -2574,6 +2575,20 @@ dependencies = [
  "webkit2gtk-sys",
  "windows",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "opensidian-core"
+version = "0.9.8"
+
+[[package]]
+name = "opensidian-web"
+version = "0.9.8"
+dependencies = [
+ "js-sys",
+ "opensidian-core",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
