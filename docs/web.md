@@ -11,8 +11,11 @@ backlinks/outline/graph, bookmarks/workspace/graph/theme settings, the PWA
 manifest, CSP and service worker are in place and build on the box.
 Vault import/export (zip, folder) with the persist() note is in.
 Properties (mode, types.json, census) and canvas file I/O (canvas_io,
-canvas_attach) run over the Vault trait. Still open: file history and the
-settings model in OPFS, and the browser end-to-end
+canvas_attach) run over the Vault trait. File recovery (filehist_*) keeps its
+snapshots in the OPFS app store (app/history/, outside the vault, never
+exported); its rules (settings file, plugin switch, size unit, line diff) are
+core filerec, shared with the desktop. Still open: the settings model in
+OPFS, and the browser end-to-end
 runs, which need a box host with boxd browser ops. See
 `/workspace/goal/wasm-2/progress.md` for the live state.
 

@@ -13,7 +13,8 @@ use opensidian_core::graphq::ViewOpts;
 use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BYTES};
 use opensidian_core::links::link_mention;
 use opensidian_core::bookmarks::{self as bm, BmNode};
-use opensidian_core::{appcfg, datefmt, graphcfg, outline, props, query, vaultzip, ErrKind};
+use opensidian_core::filerec::is_note;
+use opensidian_core::{appcfg, clock, datefmt, graphcfg, outline, props, query, vaultzip, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -23,6 +24,7 @@ use opensidian_core::render::{reading_block_lines, render_with_br};
 
 use crate::canvas;
 use crate::embeds::WebEmbeds;
+use crate::filehist;
 use crate::table;
 
 /// create_note collision (the desktop EXISTS string the UI matches)
@@ -287,6 +289,34 @@ impl Backend {
         })
     }
 
+    /// The File recovery store: the app store bound (a bare test backend has none)
+    /// and the core plugin on in this vault.
+    async fn hist(&self) -> Option<filehist::Hist<'_>> {
+        let st = self.cfg_store.as_deref()?;
+        let settings = filehist::config(&*self.vault).await?;
+        Some(filehist::Hist { st, vault: &*self.vault, settings })
+    }
+
+    /// the modal's queries: an error while File recovery is off (desktop hist_bg)
+    async fn hist_on(&self) -> Result<filehist::Hist<'_>, String> {
+        self.hist().await.ok_or_else(|| "file recovery is off".to_string())
+    }
+
+    /// The app wrote the note at `p` (best effort, like the desktop hooks: history
+    /// never fails a save).
+    async fn hist_saved(&self, p: &str) {
+        if let Some(h) = self.hist().await {
+            let _ = h.saved(p, clock::now_ms()).await;
+        }
+    }
+
+    /// `p` is about to be trashed / moved: its pending edit is stored first.
+    async fn hist_leaving(&self, p: &str) {
+        if let Some(h) = self.hist().await {
+            let _ = h.leaving(p, clock::now_ms()).await;
+        }
+    }
+
     fn mark_written(&self, name: &str, existed: bool) {
         let mut c = self.changed.borrow_mut();
         if existed {
@@ -325,6 +355,7 @@ impl Backend {
                 let content = arg(args, "content")?;
                 let existed = self.index.borrow().content(&n).is_some();
                 self.vault.write(&p, content.as_bytes()).await.map_err(|e| e.to_string())?;
+                self.hist_saved(&p).await;
                 self.index.borrow_mut().upsert(&n, content);
                 self.mark_written(&n, existed);
                 Ok(Value::Null)
@@ -492,6 +523,7 @@ impl Backend {
                     return Err(EXISTS.into());
                 }
                 self.vault.write(&p, content.as_bytes()).await.map_err(|e| e.to_string())?;
+                self.hist_saved(&p).await;
                 self.index.borrow_mut().upsert(&n, content);
                 self.mark_written(&n, false);
                 Ok(Value::Null)
@@ -520,6 +552,7 @@ impl Backend {
                 };
                 let (n, p) = note_path(note)?;
                 self.vault.write(&p, nc.as_bytes()).await.map_err(|e| e.to_string())?;
+                self.hist_saved(&p).await;
                 self.index.borrow_mut().upsert(&n, &nc);
                 self.mark_written(&n, true);
                 Ok(Value::Null)
@@ -606,13 +639,65 @@ impl Backend {
             "canvas_io" => {
                 let (op, path) = (arg(args, "op")?, args.get("path").and_then(Value::as_str).unwrap_or(""));
                 let data = args.get("data").and_then(Value::as_str);
+                if matches!(op, "rename" | "trash") {
+                    self.hist_leaving(path).await;
+                }
                 let r = canvas::op(&*self.vault, op, path, data).await;
+                if op == "write" && r.is_ok() {
+                    self.hist_saved(path).await;
+                }
                 if let (true, Ok(_), Some(to)) = (op == "rename", &r, data) {
                     self.bm_follow_path_rename(path, to).await;
                 }
                 r
             }
             "canvas_attach" => Ok(json!(canvas::attach(&*self.vault, arg(args, "path")?, arg(args, "dataB64")?).await?)),
+            // File recovery core plugin (crate::filehist; store in the app store, outside the vault)
+            "filehist_opened" => {
+                let name = arg(args, "name")?;
+                let rel = if !name.ends_with(".md") && is_note(name) { norm(name).ok() } else { note_path(name).ok().map(|(_, p)| p) };
+                if let (Some(h), Some(rel)) = (self.hist().await, rel) {
+                    let _ = h.opened(&rel, clock::now_ms()).await;
+                }
+                Ok(Value::Null)
+            }
+            "filehist_files" => Ok(json!(self.hist_on().await?.files(clock::now_ms()).await?)),
+            "filehist_versions" => {
+                let rows = self.hist_on().await?.versions(arg(args, "path")?, clock::now_ms()).await?;
+                Ok(Value::Array(rows.iter().map(filehist::Row::to_json).collect()))
+            }
+            "filehist_read" => {
+                let seq = args.get("seq").and_then(Value::as_u64).ok_or("missing number argument `seq`")?;
+                let mut b = self.hist_on().await?.read(seq).await?;
+                // `max`: only a char-boundary prefix (the modal's preview of a huge note)
+                if let Some(m) = args.get("max").and_then(Value::as_u64).map(|m| m as usize).filter(|m| *m < b.len()) {
+                    let mut cut = m;
+                    while cut > 0 && (b[cut] & 0xc0) == 0x80 {
+                        cut -= 1;
+                    }
+                    b.truncate(cut);
+                }
+                Ok(json!(String::from_utf8_lossy(&b)))
+            }
+            "filehist_diff" => {
+                let seq = args.get("seq").and_then(Value::as_u64).ok_or("missing number argument `seq`")?;
+                let d = self.hist_on().await?.diff(seq).await?;
+                Ok(Value::Array(d.iter().map(|l| json!({ "op": l.op, "text": l.text })).collect()))
+            }
+            "filehist_restore" => {
+                let seq = args.get("seq").and_then(Value::as_u64).ok_or("missing number argument `seq`")?;
+                let as_path = args.get("asPath").and_then(Value::as_str);
+                let (path, ts_ms) = self.hist_on().await?.restore(seq, as_path, clock::now_ms()).await?;
+                if let Some(n) = path.strip_suffix(".md") {
+                    if let Ok(text) = self.vault.read_string(&path).await {
+                        let existed = self.index.borrow().content(n).is_some();
+                        self.index.borrow_mut().upsert(n, &text);
+                        self.mark_written(n, existed);
+                    }
+                }
+                Ok(json!({ "path": path, "ts_ms": ts_ms }))
+            }
+            "filehist_clear" => self.hist_on().await?.clear().await.map(|_| Value::Null),
             _ => Err(format!("not implemented on web yet: {cmd}")),
         }
     }
@@ -637,6 +722,7 @@ impl Backend {
                 files += 1;
             }
         }
+        self.hist_leaving(&op).await;
         self.vault.rename(&op, &np).await.map_err(|e| {
             if e.kind == ErrKind::Exists { "target exists".to_string() } else { e.to_string() }
         })?;
@@ -660,6 +746,7 @@ impl Backend {
                 continue;
             }
             if self.vault.write(&p, c.as_bytes()).await.is_ok() {
+                self.hist_saved(&p).await;
                 self.mark_written(&n, true);
                 wrote += 1;
             }
@@ -677,6 +764,7 @@ impl Backend {
         }
         let base = key.rsplit('/').next().unwrap_or(&key).to_string();
         let trash = |e: String| format!("cannot move the note to the vault trash: {e}");
+        self.hist_leaving(&p).await;
         self.vault.mkdir(TRASH_DIR).await.map_err(|e| trash(e.to_string()))?;
         let mut i = 0usize;
         loop {
@@ -1076,5 +1164,49 @@ mod tests {
         let png = opensidian_core::b64::b64_encode(b"\x89PNG\r\n\x1a\n");
         assert_eq!(call(&b, "canvas_attach", json!({"path": "sub/p.png", "dataB64": png})), Ok(json!("sub/p.png")));
         assert!(call(&b, "canvas_attach", json!({"path": "sub/p.png", "dataB64": png})).unwrap_err().starts_with("EEXIST"));
+    }
+
+    #[test]
+    fn p4_file_history_snapshots_in_the_app_store_and_restores() {
+        let mut b = backend();
+        // no app store bound = no history (the modal's queries say so, hooks stay silent)
+        assert_eq!(call(&b, "filehist_files", json!({})), Err("file recovery is off".to_string()));
+        call(&b, "write_note", json!({"name": "A", "content": "v1"})).unwrap();
+        block_ready(b.set_cfg_store(Box::new(MemVault::default())));
+        block_ready(b.vault().write(filehist::SETTINGS_REL, br#"{"intervalMinutes":0,"keepDays":7}"#)).unwrap();
+        call(&b, "filehist_opened", json!({"name": "A"})).unwrap();
+        call(&b, "write_note", json!({"name": "A", "content": "v1\nv2"})).unwrap();
+        assert_eq!(call(&b, "filehist_files", json!({})), Ok(json!(["A.md"])));
+        let rows = call(&b, "filehist_versions", json!({"path": "A.md"})).unwrap();
+        let rows = rows.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let (new, old) = (rows[0]["seq"].as_u64().unwrap(), rows[1]["seq"].as_u64().unwrap());
+        assert_eq!(rows[0]["len"], json!(5));
+        assert_eq!(call(&b, "filehist_read", json!({"seq": old})), Ok(json!("v1")));
+        assert_eq!(call(&b, "filehist_read", json!({"seq": new, "max": 3})), Ok(json!("v1\n")));
+        assert_eq!(call(&b, "filehist_diff", json!({"seq": new})), Ok(json!([{"op": "eq", "text": "v1"}, {"op": "ins", "text": "v2"}])));
+        // the store is outside the vault: nothing under the vault, the app store has it
+        assert!(block_ready(b.vault().stat(filehist::DIR)).unwrap().is_none());
+        assert!(block_ready(b.cfg_store.as_ref().unwrap().stat(filehist::INDEX)).unwrap().is_some());
+        // restore writes the file back and reindexes it
+        let _ = b.take_change();
+        let r = call(&b, "filehist_restore", json!({"seq": old})).unwrap();
+        assert_eq!(r["path"], json!("A.md"));
+        assert_eq!(call(&b, "read_note", json!({"name": "A"})), Ok(json!("v1")));
+        assert_eq!(b.take_change().unwrap().modified, vec!["A".to_string()]);
+        // a trashed note keeps its rows; restore asPath recreates it elsewhere
+        call(&b, "delete_note", json!({"name": "A"})).unwrap();
+        assert_eq!(call(&b, "filehist_files", json!({})), Ok(json!(["A.md"])));
+        call(&b, "filehist_restore", json!({"seq": new, "asPath": "B2.md"})).unwrap();
+        assert_eq!(call(&b, "read_note", json!({"name": "B2"})), Ok(json!("v1\nv2")));
+        // a canvas write gets a row too; plugin switched off = the queries refuse
+        call(&b, "canvas_io", json!({"op": "create", "path": "c.canvas", "data": "{}"})).unwrap();
+        call(&b, "canvas_io", json!({"op": "write", "path": "c.canvas", "data": "{\"nodes\":[]}"})).unwrap();
+        assert_eq!(call(&b, "filehist_files", json!({})), Ok(json!(["A.md", "B2.md", "c.canvas"])));
+        block_ready(b.vault().write(filehist::CORE_PLUGINS_REL, br#"{"file-recovery":false}"#)).unwrap();
+        assert_eq!(call(&b, "filehist_versions", json!({"path": "A.md"})), Err("file recovery is off".to_string()));
+        block_ready(b.vault().write(filehist::CORE_PLUGINS_REL, b"{}")).unwrap();
+        call(&b, "filehist_clear", json!({})).unwrap();
+        assert_eq!(call(&b, "filehist_files", json!({})), Ok(json!([])));
     }
 }

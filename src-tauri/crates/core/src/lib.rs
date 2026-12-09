@@ -16,6 +16,7 @@ pub mod callout;
 pub mod clock;
 pub mod canvas;
 pub mod datefmt;
+pub mod filerec;
 pub mod graphcfg;
 pub mod graphq;
 pub mod html;
