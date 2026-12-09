@@ -2384,7 +2384,7 @@ span.fmk.fcur { background: var(--tag-bg-hover); outline: 1px solid var(--accent
    reach (scripts/lint-colors.sh). The class name is the measurement's; the
    value is this app's yellow highlight token, the same one .fmk and .navflash
    use, so the flash follows every theme. */
-span.is-flashing { background: var(--highlight-yellow) }
+span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) }   /* #483: + the reading-view block */
 /* W4 (goal wsrestore): a leaf this app has no view for (canvas, pdf, a plugin's
    view) is kept in the layout as a placeholder tab, like Obsidian's
    unavailable-plugin view. The message fills the pane the editor would. */
