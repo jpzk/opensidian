@@ -22,7 +22,7 @@ mod devperm; // devaccess: the ONE decision for every webview permission request
 mod audiorec; // #116: Audio recorder core plugin — the mic gate (audio-only, armed) and the save
 mod webmdur; // #197: a saved recording gets the Duration a live WebM muxer could not write
 mod builtins;
-mod callout; // #59: Obsidian callouts in the reading render
+use opensidian_core::callout; // moved to crates/core (wasm item 5). #59: Obsidian callouts in the reading render
 use opensidian_lib::canvasfs;
 mod cfgstore;
 mod consent; // spawn-consent: native GTK prompts before trusting a vault and before every plugin spawn
@@ -4313,13 +4313,7 @@ fn list_dirs_here(path: &str) -> Vec<String> {
 }
 
 
-/// html-escape for text content and attribute values (H1 fix)
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
+use opensidian_core::html::esc; // moved to crates/core/src/html.rs (wasm item 5); crate::esc path unchanged
 
 /// R10.1 link label: alias wins; `[[#H]]` shows "H"; otherwise the raw target
 /// (LP keeps the '#', reading view joins with " > " like Obsidian)
