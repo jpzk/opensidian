@@ -1,0 +1,17 @@
+# opensidian-core — the platform-neutral backend shared by every front end
+# (desktop/tauri today, web/wasm in crates/web, mobile later). RULE: no tauri, no
+# window, no OS-only crate in this tree; all file access goes through the Vault
+# trait (src/vault.rs, goal wasm item 4). `cargo tree -p opensidian-core` must show
+# zero tauri crates; it must build for wasm32-unknown-unknown (docs/web.md).
+[package]
+name = "opensidian-core"
+version = "0.9.8"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "opensidian_core"
+path = "src/lib.rs"
+
+[dependencies]
