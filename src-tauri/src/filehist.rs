@@ -432,7 +432,7 @@ impl FileHist {
 // ---- File recovery settings + the stock-visible policy ---------------------
 
 // moved to opensidian-core (wasm goal item 11), shared with the web store
-pub use opensidian_core::filerec::{line_diff, plugin_on, text_units, DiffLine, Settings, MAX_INTERVAL_MINUTES, MAX_KEEP_DAYS};
+pub use opensidian_core::filerec::{line_diff, plugin_on, text_units, DiffLine, Settings};
 
 /// What the desktop store adds to the shared [`Settings`]: the vault's file on
 /// disk and this store's retention policy.
