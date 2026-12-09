@@ -14,6 +14,7 @@ pub mod canvas;
 pub mod datefmt;
 pub mod graphq;
 pub mod html;
+pub mod i18n;
 pub mod index;
 pub mod links;
 pub mod mdtable;
