@@ -78,8 +78,6 @@ mod wsmgr; // #94: named layouts in .obsidian/workspaces.json (Obsidian core Wor
 mod dropticket; // #280: a native drop is a one-shot ticket; attach_files consumes it
 mod xdnd; // #51: the window's OS drop transport — only a drop naming a local file is ours, a link drag reaches the editor
 use index::{links_in, resolve, tag_spans, Graph, Index};
-#[cfg(test)]
-use index::link_parts;
 
 /* perf-index: root + in-memory Index (src/index.rs). The index replaces the
    perf-lp NoteCache: names, contents, links and backlink edges live in RAM,
