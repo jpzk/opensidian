@@ -13,7 +13,7 @@ use opensidian_core::graphq::ViewOpts;
 use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BYTES};
 use opensidian_core::links::link_mention;
 use opensidian_core::bookmarks::{self as bm, BmNode};
-use opensidian_core::{appcfg, datefmt, graphcfg, outline, query, vaultzip, ErrKind};
+use opensidian_core::{appcfg, datefmt, graphcfg, outline, props, query, vaultzip, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use opensidian_core::i18n;
 use opensidian_core::render::{reading_block_lines, render_with_br};
 
+use crate::canvas;
 use crate::embeds::WebEmbeds;
 use crate::table;
 
@@ -210,6 +211,18 @@ impl Backend {
         }
         let mut t = self.bm_tree().await;
         if bm::bm_rename_walk(&mut t, old, new) {
+            let _ = self.bm_write(&t).await;
+        }
+    }
+
+    /// issue #31: a renamed / moved canvas (a vault PATH, with extension) takes its
+    /// bookmarks along (desktop rename_bookmark_path_in, best-effort)
+    async fn bm_follow_path_rename(&self, old: &str, new: &str) {
+        if old == new || !matches!(self.vault.stat(bm::BM_FILE).await, Ok(Some(m)) if !m.is_dir) {
+            return;
+        }
+        let mut t = self.bm_tree().await;
+        if bm::bm_rename_path_walk(&mut t, old, new) {
             let _ = self.bm_write(&t).await;
         }
     }
@@ -564,9 +577,42 @@ impl Backend {
             }
             // R34.8 / linebreak: booleans of .obsidian/app.json, merged (never replaced)
             "link_consent" => Ok(json!(self.app_bool("alwaysUpdateLinks").await)),
-            "set_link_consent" => self.set_app_bool("alwaysUpdateLinks", flag(args, "on")?).await.map(|_| Value::Null),
+            "set_link_consent" => self.set_app_key("alwaysUpdateLinks", Value::Bool(flag(args, "on")?)).await.map(|_| Value::Null),
             "strict_line_breaks" => Ok(json!(self.app_bool("strictLineBreaks").await)),
-            "set_strict_line_breaks" => self.set_app_bool("strictLineBreaks", flag(args, "on")?).await.map(|_| Value::Null),
+            "set_strict_line_breaks" => self.set_app_key("strictLineBreaks", Value::Bool(flag(args, "on")?)).await.map(|_| Value::Null),
+            // #119 Properties: the mode lives in .obsidian/app.json, the types in
+            // .obsidian/types.json (merged, never replaced); census + rename off the index
+            "props_mode" => Ok(json!(props::mode_of(self.app_value("propertiesInDocument").await.as_ref()))),
+            "set_props_mode" => {
+                let mode = arg(args, "mode")?;
+                if !props::MODES.contains(&mode) {
+                    return Err(format!("unknown Properties in document mode {mode:?}"));
+                }
+                self.set_app_key("propertiesInDocument", json!(mode)).await.map(|_| Value::Null)
+            }
+            "props_types" => Ok(json!(props::types_from_json(&self.vault.read_string(props::TYPES_REL).await.unwrap_or_default()))),
+            "set_prop_type" => {
+                let cur = match self.vault.read_string(props::TYPES_REL).await {
+                    Ok(s) => s,
+                    Err(e) if e.kind == ErrKind::NotFound => String::new(),
+                    Err(e) => return Err(format!("{}: {e} — refusing to overwrite it", props::TYPES_REL)),
+                };
+                let body = props::types_merged(&cur, arg(args, "name")?, args.get("ty").and_then(Value::as_str))?;
+                self.vault.write(props::TYPES_REL, body.as_bytes()).await.map(|_| Value::Null).map_err(|e| e.to_string())
+            }
+            "props_notes" => Ok(json!(props::notes_with(self.index.borrow().docs().map(|(n, c, _)| (n, c)), arg(args, "key")?))),
+            "props_index" => Ok(json!(props::census(self.index.borrow().docs().map(|(_, c, _)| c)))),
+            // Canvas core plugin file I/O (crate::canvas); a moved canvas takes its bookmarks along
+            "canvas_io" => {
+                let (op, path) = (arg(args, "op")?, args.get("path").and_then(Value::as_str).unwrap_or(""));
+                let data = args.get("data").and_then(Value::as_str);
+                let r = canvas::op(&*self.vault, op, path, data).await;
+                if let (true, Ok(_), Some(to)) = (op == "rename", &r, data) {
+                    self.bm_follow_path_rename(path, to).await;
+                }
+                r
+            }
+            "canvas_attach" => Ok(json!(canvas::attach(&*self.vault, arg(args, "path")?, arg(args, "dataB64")?).await?)),
             _ => Err(format!("not implemented on web yet: {cmd}")),
         }
     }
@@ -647,10 +693,15 @@ impl Backend {
         }
     }
 
+    /// one key of .obsidian/app.json (absent / unreadable / not JSON -> None)
+    async fn app_value(&self, key: &str) -> Option<Value> {
+        let s = self.vault.read_string(".obsidian/app.json").await.ok()?;
+        serde_json::from_str::<Value>(&s).ok()?.get(key).cloned()
+    }
+
     /// a boolean of .obsidian/app.json (absent / unreadable / not a bool -> false)
     async fn app_bool(&self, key: &str) -> bool {
-        let Ok(s) = self.vault.read_string(".obsidian/app.json").await else { return false };
-        serde_json::from_str::<Value>(&s).ok().and_then(|v| v.get(key).and_then(Value::as_bool)).unwrap_or(false)
+        self.app_value(key).await.and_then(|v| v.as_bool()).unwrap_or(false)
     }
 
     /// one string key of .obsidian/<file> (absent / unreadable / not a string -> None)
@@ -659,10 +710,10 @@ impl Backend {
         serde_json::from_str::<Value>(&s).ok()?.get(key)?.as_str().map(str::to_owned)
     }
 
-    /// merge ONE boolean key into .obsidian/app.json: the user's other keys are
+    /// merge ONE key into .obsidian/app.json: the user's other keys are
     /// kept, and an app.json that is not a JSON object is refused, never replaced
-    /// (desktop set_app_bool_in)
-    async fn set_app_bool(&self, key: &str, on: bool) -> Result<(), String> {
+    /// (desktop set_app_bool_in / set_props_mode_in)
+    async fn set_app_key(&self, key: &str, val: Value) -> Result<(), String> {
         const APP: &str = ".obsidian/app.json";
         let cur = match self.vault.read_string(APP).await {
             Ok(s) => s,
@@ -675,7 +726,7 @@ impl Backend {
             serde_json::from_str::<Value>(&cur).map_err(|e| format!("app.json is not JSON ({e}) — refusing to overwrite it"))?
         };
         let Some(o) = v.as_object_mut() else { return Err("app.json is not a JSON object — refusing to overwrite it".into()) };
-        o.insert(key.into(), Value::Bool(on));
+        o.insert(key.into(), val);
         self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
         self.vault.write(APP, v.to_string().as_bytes()).await.map_err(|e| e.to_string())
     }
@@ -982,5 +1033,48 @@ mod tests {
         // a broken archive changes nothing
         assert!(block_ready(dst.import_zip(b"garbage", true)).is_err());
         assert_eq!(call(&dst, "list_notes", json!({})), Ok(json!(["A", "New", "sub/B"])));
+    }
+
+    #[test]
+    fn p4_properties_and_canvas_persist_through_the_vault() {
+        let b = backend();
+        call(&b, "write_note", json!({"name": "A", "content": "---\nDue: 2026-01-01\ntags: [x, y]\n---\n# A"})).unwrap();
+        call(&b, "write_note", json!({"name": "sub/B", "content": "---\ndue: 2026-02-02\n---\n# B"})).unwrap();
+        // Properties in document: absent = visible; merged into app.json, other keys kept
+        block_ready(b.vault().write(".obsidian/app.json", b"{\"keep\":1}")).unwrap();
+        assert_eq!(call(&b, "props_mode", json!({})), Ok(json!("visible")));
+        call(&b, "set_props_mode", json!({"mode": "source"})).unwrap();
+        assert_eq!(call(&b, "props_mode", json!({})), Ok(json!("source")));
+        assert!(call(&b, "set_props_mode", json!({"mode": "loud"})).is_err());
+        let app: Value = serde_json::from_str(&block_ready(b.vault().read_string(".obsidian/app.json")).unwrap()).unwrap();
+        assert_eq!(app, json!({"keep": 1, "propertiesInDocument": "source"}));
+        // types.json: merge by lowercase name, unknown keys kept, a broken file refused
+        block_ready(b.vault().write(props::TYPES_REL, b"{\"types\":{\"n\":\"number\"},\"other\":true}")).unwrap();
+        call(&b, "set_prop_type", json!({"name": "Due", "ty": "date"})).unwrap();
+        assert_eq!(call(&b, "props_types", json!({})), Ok(json!({"due": "date", "n": "number"})));
+        call(&b, "set_prop_type", json!({"name": "n", "ty": null})).unwrap();
+        assert_eq!(call(&b, "props_types", json!({})), Ok(json!({"due": "date"})));
+        let t: Value = serde_json::from_str(&block_ready(b.vault().read_string(props::TYPES_REL)).unwrap()).unwrap();
+        assert_eq!(t["other"], json!(true));
+        block_ready(b.vault().write(props::TYPES_REL, b"garbage")).unwrap();
+        assert!(call(&b, "set_prop_type", json!({"name": "x", "ty": "text"})).is_err());
+        assert_eq!(block_ready(b.vault().read_string(props::TYPES_REL)).unwrap(), "garbage");
+        // census and rename list off the index
+        assert_eq!(call(&b, "props_notes", json!({"key": "due"})), Ok(json!(["A", "sub/B"])));
+        let ix = call(&b, "props_index", json!({})).unwrap();
+        let due = ix.as_array().unwrap().iter().find(|p| p["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case("due"))).cloned().unwrap();
+        assert_eq!(due["count"], json!(2));
+
+        // canvas_io through the dispatcher; a renamed canvas takes its bookmark along
+        block_ready(b.vault().write(".obsidian/bookmarks.json", b"{\"items\":[{\"type\":\"file\",\"path\":\"b.canvas\"}]}")).unwrap();
+        call(&b, "canvas_io", json!({"op": "create", "path": "b.canvas", "data": "{\"nodes\":[{\"id\":\"1\"}]}"})).unwrap();
+        assert_eq!(call(&b, "canvas_io", json!({"op": "read", "path": "b.canvas"})), Ok(json!("{\"nodes\":[{\"id\":\"1\"}]}")));
+        call(&b, "canvas_io", json!({"op": "rename", "path": "b.canvas", "data": "sub/c.canvas"})).unwrap();
+        assert_eq!(call(&b, "canvas_io", json!({"op": "list", "path": ""})), Ok(json!(["sub/c.canvas"])));
+        let bmf = block_ready(b.vault().read_string(".obsidian/bookmarks.json")).unwrap();
+        assert!(bmf.contains("sub/c.canvas") && !bmf.contains("\"b.canvas\""), "{bmf}");
+        let png = opensidian_core::b64::b64_encode(b"\x89PNG\r\n\x1a\n");
+        assert_eq!(call(&b, "canvas_attach", json!({"path": "sub/p.png", "dataB64": png})), Ok(json!("sub/p.png")));
+        assert!(call(&b, "canvas_attach", json!({"path": "sub/p.png", "dataB64": png})).unwrap_err().starts_with("EEXIST"));
     }
 }

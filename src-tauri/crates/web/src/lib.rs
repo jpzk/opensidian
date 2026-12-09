@@ -17,6 +17,7 @@
 #![deny(unused_must_use)]
 
 pub mod backend;
+pub mod canvas;
 pub mod embeds;
 pub mod table;
 #[cfg(target_arch = "wasm32")]
