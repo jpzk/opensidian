@@ -4248,7 +4248,9 @@ Ed.tblField = function (v, G, bust) {
     const out = [];
     for (const b of blocks) {
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the table: its source shows
-      out.push(Decoration.replace({ widget: new TB(st.doc.sliceString(b.from, b.to), b), block: true }).range(b.from, b.to));
+      // the widget gets only what its source determines (rows/al/cols): a kept DecorationSet (Ed.blkKeep) maps the
+      // range but keeps the widget, so absolute from/to/l0/lines in it would go stale after an edit above the table
+      out.push(Decoration.replace({ widget: new TB(st.doc.sliceString(b.from, b.to), { rows: b.rows, al: b.al, cols: b.cols }), block: true }).range(b.from, b.to));
     }
     return Decoration.set(out, true);
   };
