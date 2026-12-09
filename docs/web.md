@@ -9,7 +9,8 @@ and sends every `invoke` to the wasm `dispatch(cmd, args_json)`.
 Status (branch `goal/wasm`): the core, the OPFS vault, editing/search/
 backlinks/outline/graph, bookmarks/workspace/graph/theme settings, the PWA
 manifest, CSP and service worker are in place and build on the box.
-Still open: zip import/export with the persist() note, the rest of P4
+Vault import/export (zip, folder) with the persist() note is in. Still
+open: the rest of P4
 (properties UI, canvas, file history in OPFS), and the browser end-to-end
 runs, which need a box host with boxd browser ops. See
 `/workspace/goal/wasm-2/progress.md` for the live state.
@@ -122,22 +123,46 @@ features. The full mapping is in docs/web/commands.md.
 
 ## Import / export
 
-The design follows the goal spec. It is **not implemented on this branch
-yet** (ledger item 12):
+The **Vault** button (bottom left) opens the browser-vault panel. It has
+the persistence note, the storage status (persistent or best-effort, and
+how much is used of the quota), and these actions:
 
-- Import: upload a `.zip`, drop a folder, or use
-  `<input webkitdirectory>`. Files are written into the OPFS vault and
-  then go through the same reindex path as an external change.
-- Export: download the whole vault, `.obsidian` included, as a `.zip`.
-  Browser-local machine settings (theme, sidebar width, hotkeys) live in
+- **Export .zip** downloads the whole vault as
+  `opensidian-vault-YYYY-MM-DD.zip`, `.obsidian` and empty folders
+  included, all under one folder named after the vault. Browser-local
+  machine settings (theme, sidebar width, hotkeys) live in
   `OPFS:/app/opensidian.json`, outside the vault, so they are not in the
   export.
-- On first import the app calls `navigator.storage.persist()` and shows a
-  note saying whether persistence was granted and that the vault can be
-  evicted otherwise.
+- **Import .zip…** or **Import folder…** (`<input webkitdirectory>`), or
+  drop a `.zip` or a folder on the drop zone (folders are walked with
+  `webkitGetAsEntry`). If every member sits under one folder (a zipped
+  vault folder, a picked folder) that folder is stripped, so its contents
+  land at the vault root. `.obsidian`/`.trash` are never stripped.
+- **Merge** is the default: files with the same path are overwritten and
+  everything else stays. **Replace** empties the vault first and asks for
+  confirmation. It runs only after the whole archive has parsed and is
+  known to hold at least one file, so a broken zip deletes nothing.
+- The result lists the files and folders written, and every skipped
+  member with its reason. Skipped members are encrypted entries, methods
+  other than stored/deflate, unsafe names (`..`, absolute or drive
+  paths), duplicates, and paths the vault refuses. OS junk
+  (`__MACOSX`, `.DS_Store`, `Thumbs.db`, `desktop.ini`) is dropped
+  silently.
+- Limits: 200,000 entries and 2 GiB of declared uncompressed data per
+  import. Each entry must inflate to exactly its declared size and match
+  its CRC-32, otherwise the whole import is refused (zip-bomb and
+  corruption guard). Export writes classic zip (no zip64): at most 65,535
+  entries and 4 GiB. Import reads zip64.
+- The first import or export calls `navigator.storage.persist()`. That
+  call needs a user gesture in some browsers, so it is not made at
+  page load. `<html data-os-persist>` shows the result.
 
-Until that ships, the only way to move notes in or out is through the
-developer tools.
+After an import the page reindexes and emits `vault-changed` (the same
+path as an external change), and the other tabs of the origin follow
+over the BroadcastChannel. Code: `crates/core/src/vaultzip.rs` (format,
+safety, Vault walk), `crates/web` `import_zip`/`import_files`/`export_zip`,
+and the panel in `web/tauri-shim.js`. Harness hooks:
+`window.__OS_WEB.importZip/importFiles/exportZip`.
 
 ## Service worker: a persistent, origin-wide proxy
 
