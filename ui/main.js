@@ -13449,6 +13449,7 @@ async function startGraph(g, cfg) {
     perf.push("graph_draw", perf.now() - dT0, { renderer: glr ? "gl" : "2d", nodes: N.length, edges: gr.edges.length, ...gpu });
   }
   let firstFrame = true, running = false, dirty = true, shadeNow = false, glOwed = false;   // glOwed: #279, see the settled branch of step()
+  let holdUntil = 0;                   // E10 (H13 diagnostic): physics held until this wall time
   let drag = null, moved = false;      // the held press (C3, below); declared before step(): its first run is synchronous and holdApply (#279) reads drag
   if (g.gwRelease) g.gwRelease();      // the sim this start retires gives its physics worker back
   const gen = ++simGen; g.simGen = gen;   // a newer startGraph on this canvas retires this sim
@@ -13496,6 +13497,7 @@ async function startGraph(g, cfg) {
         afterPaint();
       }
       phLast = now; phAcc = 0;   // the sim clock starts at the first frame: the time spent building the view before it is not owed as a 6-step burst
+      holdUntil = now + 400;     // E10 (H13 diagnostic)
       if (g.perfT0) { perf.mark("graph_open", g.perfT0, { nodes: N.length, edges: gr.edges.length, kind: (g.tabs[g.active] || {}).kind || "-" }); g.perfT0 = null; }
     }
     if (rcSnap && rcSnap.vraw === undefined) rcPre();   // C5: before this frame's physics
@@ -13505,7 +13507,7 @@ async function startGraph(g, cfg) {
     // carry (wall clock), so the sim froze at a timing-dependent step and two runs of the same vault
     // came to rest in different places (graphgl gl vs 2d 9.97% px, gate 14:25/14:40). Per step, the
     // stop is a pure function of the step sequence: same seed, same layout.
-    pump();
+    if (glr && now < holdUntil) { phLast = now; phAcc = 0; dirty = true; } else pump();   // E10 (H13 diagnostic): no physics for 400 ms after the first frame -> the appearance frame and the first move land apart
     const anim = animT0 >= 0;          // a running timelapse draws every frame, settled or not
     const drew = dirty || anim;
     if (drew) { draw(); dirty = false; glOwed = true; }
