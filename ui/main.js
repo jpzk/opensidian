@@ -13310,7 +13310,7 @@ async function startGraph(g, cfg) {
     // fast first settle: until this open's first rest (settledMark, carried across a tab switch, fresh
     // on every new open) the sim clock runs OPEN_SPEED x wall time, so the settle takes 1/20 of the
     // time; then 1x. Not while a node is held: a drag follows the pointer at normal speed.
-    const sp = settledMark || alphaTarget > 0 ? 1 : OPEN_SPEED;
+    const sp = settledMark || alphaTarget > 0 ? 1 : Math.max(1, OPEN_SPEED * Math.min(1, (1 - alpha) / 0.9));   // E8 (H1c): open clock ramps 1x at alpha 1 -> OPEN_SPEED at ALPHA_REST 0.1
     phAcc = Math.min(phAcc + sp * (t - phLast) / 1000, sp * PH_STEP_CAP / PH_HZ); phLast = t;
     let steps = 0;
     while (phAcc >= 1 / PH_HZ) { phAcc -= 1 / PH_HZ; steps++; }
