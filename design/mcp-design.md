@@ -167,48 +167,54 @@ and every item appears in the feed.
 ## 7. Visibility
 
 Rule: the agent never does anything in the GUI that the user can't see.
+Second rule, equally binding: **the UI stays lean.** Visibility comes
+from quiet, in-place cues — never from toasts, pop-ups, banners or OS
+notifications. Nothing appears that the user has to dismiss.
 
 ### Presence
 
-- **Connected, idle**: small neutral status-bar badge + window title
+- **Connected, idle**: a small neutral status-bar badge + window title
   suffix "— agent connected" (set from Rust, so plugin CSS can't hide
   it). No border, no colour, nothing animated.
-- **Acting**: an agent-coloured workspace border fades in when a GUI
-  action starts, stays through a burst, fades out ~1.5 s after the last
-  action. Badge switches to its active state.
-- **Read-only calls** (search, read): no border; activity-feed entry and
-  a brief badge flicker only.
+- **Acting on the GUI**: a thin (1 px), low-contrast agent-coloured
+  workspace edge fades in when a GUI action starts and fades out ~1.5 s
+  after the last one. The badge shows its active state.
+- **Read-only calls** (search, read): nothing on screen except the
+  badge's active state; the call is in the activity feed.
 
-### Per-action attribution
+### In-place attribution (instead of toasts)
 
-- Navigation: toast ("Agent opened Projects/plan.md"), brief highlight
-  of the touched tab / tree item.
+- Navigation: the tab or tree item the agent touched gets a brief,
+  subtle agent-coloured fade; the badge's hover text names the last
+  action ("Codex opened Projects/plan.md").
 - Agent marker: a distinct agent-coloured caret/range when the agent
   points at a location, never mistaken for the user's cursor.
-- Proposed edits: attributed diff.
-- Direct edits: inserted/changed text stays agent-highlighted until the
-  user has seen it; unreviewed tabs get a dot.
+- Proposals: drawn in place, see §11.2.
+- Direct edits: changed text keeps a faint agent highlight until the
+  user has seen it; the tab gets a small dot.
 - Undo: each agent action is a separate, labelled undo step, never
   merged with user typing.
 
 ### Activity feed
 
-Live side panel of every MCP call: time, client, verb, target, result,
-links to note / diff / snapshot. Disconnect button. It is the readable
-view of the audit log.
+A side panel, closed by default, opened from the badge or the command
+palette: every MCP call with time, client, verb, target, result, links
+to note / diff / snapshot, and a Disconnect button. It is the readable
+view of the audit log. It never opens by itself.
 
 ### Pacing and focus
 
-- Minimum gap between GUI actions (~300 ms); bursts coalesce into one
-  toast ("Agent opened 4 notes").
-- Window minimized/hidden/other workspace → GUI actions are held and a
-  system notification says "Agent wants to open X". Read calls proceed
-  (and appear in the feed).
+- Minimum gap between GUI actions (~300 ms), so the in-place cues can
+  be followed.
+- Window minimized / hidden / on another workspace → GUI actions are
+  held, silently: the badge shows a small count of held actions, and
+  they play (or are dropped, per setting) when the user returns. No OS
+  notification. Read calls proceed and appear in the feed.
 - While the user is typing, the agent cannot switch tabs or move the
   caret; navigation opens in a background tab or waits for a typing
-  pause, announced either way.
-- No silent verbs and no setting that hides the feed. Toasts can be
-  reduced to feed-only; badge and window title cannot be turned off.
+  pause.
+- No silent verbs: every call is in the feed. The badge and window
+  title suffix cannot be turned off.
 
 ## 8. Open questions
 
@@ -256,9 +262,8 @@ MCP host, policy, verbs and UI are shared.
   in the window's subtitle so it stays visible in a unified toolbar.
 - "Window hidden" detection (for holding GUI actions): GTK window state
   on Linux, `NSWindow.occlusionState` on macOS.
-- System notifications ("Agent wants to open X"): libnotify / portal
-  on Linux, `UNUserNotificationCenter` on macOS, both through `objc2` /
-  existing deps — no new crate unless unavoidable.
+- No OS notifications are used (lean UI, §7), so no notification
+  backend is needed on either platform.
 
 ### Sandboxing
 
@@ -308,8 +313,8 @@ server.
 - **No reliance on elicitation or sampling.** Consent and review happen
   in opensidian's own GUI, not through the client.
 - **Client identity.** The name a client reports on connect (`Codex`,
-  `Claude Code`, …) is shown in consent dialogs, the activity feed and
-  toasts.
+  `Claude Code`, …) is shown in consent dialogs, the activity feed, the badge hover
+  and proposal chips.
 
 ### Push, per harness
 
@@ -362,8 +367,9 @@ in place, in the content, where the user is already looking.
 - **In the editor** (CM6 decorations, never written to the doc):
   - insertions as agent-tinted text with a dotted underline
   - deletions as agent-tinted strikethrough of the existing text
-  - a small inline chip at the end of each hunk: ✓ accept, ✗ reject,
-    and the agent name; hovering shows the rationale
+  - a small inline chip with ✓ accept, ✗ reject and the agent name,
+    shown only when the caret or pointer is on the hunk (keeps the text
+    calm); hovering the chip shows the rationale
   - a coloured bar in the gutter next to every line with a pending
     proposal
 - **File tree**: a proposed new note appears as a ghost entry (italic,
@@ -390,7 +396,8 @@ in place, in the content, where the user is already looking.
   the mouse, and listed in the command palette.
 - **Proposals panel**: a side panel listing every pending proposal in
   the vault, grouped by note and by agent, with jump, accept and reject.
-  It sits next to the activity feed (§7).
+  It sits next to the activity feed (§7). Closed by default; never
+  opens by itself.
 - Optional reject reason (one line), returned to the agent.
 - Accepting is a normal edit: one undo step labelled "Accept agent
   proposal", and a File recovery snapshot first.
@@ -504,7 +511,7 @@ keeps running either way; the switch only changes what is drawn.
 - **What it does not control**, because these are not provenance:
   - pending proposals (§11.2) — always shown, they need a decision
   - the live activity signals of §7 (badge, border while acting,
-    toasts, the short "until seen" highlight of a fresh agent edit)
+    the faint "until seen" highlight of a fresh agent edit)
 - Turning visuals off never changes what the agent gets: provenance
   metadata is always available to it (§11.7).
 - Exported or copied notes contain only the text — provenance never
