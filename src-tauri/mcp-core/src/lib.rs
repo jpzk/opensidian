@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! opensidian MCP core: everything of the agent-access feature that needs
+//! no GUI, no socket and no async runtime. See README.md.
+
+pub mod paths;
+pub mod host;
