@@ -12949,7 +12949,7 @@ async function startGraph(g, cfg) {
   // each node is pulled SEED_BLEND of the way toward its already-placed neighbours (lower index),
   // so a child starts near its parent and the tree is not seeded tangled; mean radius then rescaled
   // to 44*sqrt(n), stock's measured first frame
-  const SEED_BLEND = 0.7, nbr = gr.nodes.map(() => []);
+  const SEED_BLEND = 0, nbr = gr.nodes.map(() => []);
   for (const [i, j] of gr.edges) { if (j < i) nbr[i].push(j); else if (i < j) nbr[j].push(i); }
   const seeded = [];
   // seed(i, free): free = a node a REFRESH adds with no placed neighbour — nbr/seeded describe the
