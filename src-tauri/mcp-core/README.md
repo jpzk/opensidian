@@ -141,3 +141,17 @@ app does not depend on it yet, so it builds and tests on its own:
 4. Edits made in the editor go to `NoteProvenance::apply_edit`. Changes
    from outside the app go to `NoteProvenance::apply_external`, which uses
    `diff`.
+
+## End-to-end smoke
+
+`packaging/ci/mcp-smoke.sh` runs the built app under Xvfb with a temp HOME
+and a sample vault, agent access switched on in `~/.opensidian.json`, and
+drives `opensidian --mcp` with JSON-RPC. It presses Allow on the native
+first-connect dialog with xdotool, then checks tools/list (20 tools in
+Suggest mode), note_read, note_propose_edit (the note's sha256 on disk is
+unchanged) and a note_edit refusal that names Edit mode. From the repo root:
+
+    sudo dnf install -y xorg-x11-server-Xvfb xdotool   # once
+    (cd src-tauri && cargo build --locked -j1) && packaging/ci/mcp-smoke.sh
+
+The last line is `RESULT: PASS` (exit 0) or `RESULT: FAIL <why>` (exit 1).
