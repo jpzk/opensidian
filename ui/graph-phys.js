@@ -19,6 +19,7 @@
   // OPEN_CAP: the first settle of an open runs at main.js OPEN_SPEED, so it may seek rest for 75 s of
   // sim time (under 4 s of wall time) and get closer to the balance; a later one runs at 1x and keeps 30 s.
   const ALPHA_REST = 0.1, V_REST = 0.3, REST_CAP = 30 * PH_HZ, OPEN_CAP = 75 * PH_HZ;
+  const SEEK_NS = 400000;   // E16 (H17): node-steps the floor may take: 500 steps at 800 nodes; under 89 nodes the old caps rule
   // Barnes-Hut quadtree (theta 0.8) for the many-body repulsion (d3 shape: dv = REPEL*alpha*dx/d^2).
   // Every far cell (side/dist < theta) acts as one body at its centroid; depth capped at MAXD so a
   // coincident pair cannot split 24 levels; points sharing a leaf do not repel each other.
@@ -114,7 +115,11 @@
       if (st.seekN >= 0 && st.alphaTarget === 0) {
         st.still = vm2 < V_REST * V_REST ? st.still + 1 : 0;
         // at rest (or out of patience): drop the floor, and measure the ease-out against its own peak
-        if (st.still >= 10 || ++st.seekN >= (b.first ? OPEN_CAP : REST_CAP)) { st.seekN = -1; st.still = 0; st.calm = 0; st.kePeak = 0; }
+        // E16 (H17): the floor is also capped in node-steps (SEEK_NS / n steps): a big graph holds a hot steady
+        // state at alpha 0.1 where one node always moves faster than V_REST, so the step cap was its only exit
+        // and 4500 steps of an 800-node graph took 35-76 s of wall time. Steps, not ms: the stop stays a pure
+        // function of the step sequence (same seed, same layout).
+        if (st.still >= 10 || ++st.seekN >= Math.min(b.first ? OPEN_CAP : REST_CAP, Math.ceil(SEEK_NS / Math.max(1, n)))) { st.seekN = -1; st.still = 0; st.calm = 0; st.kePeak = 0; }
         else return ke;
       }
       if (ke > st.kePeak) st.kePeak = ke;
