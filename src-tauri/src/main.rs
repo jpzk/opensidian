@@ -5435,17 +5435,31 @@ impl Drop for UnlinkedHold {
 }
 
 fn unlinked_mentions_inner(v: &Vault, name: &str) -> Vec<Mention> {
-    let ix = v.index.lock().unwrap();
-    let _hold = UnlinkedHold::up();
+    // as-unlinked: under the lock only the O(notes) snapshot (refcount bumps, no
+    // byte copied); the O(vault bytes) scan runs with the lock free, so a save
+    // that arrives mid-scan is written at once instead of queueing behind it
+    let docs = {
+        let ix = v.index.lock().unwrap();
+        let _hold = UnlinkedHold::up();
+        ix.docs_snapshot()
+    };
     vault_hook("unlinked_mentions:scan");
-    unlinked_in(&ix, name)
+    unlinked_docs(docs.iter().map(|(n, c)| (n.as_str(), &**c)), name)
 }
 
-/// the pure core of `unlinked_mentions` (goal editordos: testable without Tauri)
+/// the pure core of `unlinked_mentions` over the locked index (goal editordos: testable
+/// without Tauri); the command itself scans an unlocked snapshot, see unlinked_mentions_inner
+#[cfg(test)]
 fn unlinked_in(ix: &Index, name: &str) -> Vec<Mention> {
+    unlinked_docs(ix.docs().map(|(n, c, _)| (n, c)), name)
+}
+
+/// as-unlinked: the scan over any (name, content) stream in index order — the
+/// locked index (unlinked_in) and an unlocked snapshot give the same answer
+fn unlinked_docs<'a>(docs: impl Iterator<Item = (&'a str, &'a str)>, name: &str) -> Vec<Mention> {
     let base = name.rsplit('/').next().unwrap_or(name);
     let mut out = Vec::new();
-    for (n, c, _) in ix.docs() {
+    for (n, c) in docs {
         if n == name {
             continue;
         }

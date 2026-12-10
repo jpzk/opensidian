@@ -23,7 +23,9 @@ pub fn warn_oversized(p: &Path) {
 
 #[derive(Debug, Clone, Default)]
 pub struct NoteMeta {
-    pub content: String,
+    /// as-unlinked (#474): shared, so a reader can snapshot every note under the
+    /// index lock in O(notes) and scan the bytes after letting go of it
+    pub content: std::sync::Arc<str>,
     /// raw [[link]] texts in source order (aliases/anchors NOT stripped —
     /// same tokens links_in has always produced; resolve() gets them raw)
     pub links: Vec<String>,
@@ -344,7 +346,7 @@ pub fn tags_in(s: &str) -> Vec<String> {
 
 /// content -> NoteMeta (links + tags parsed once)
 pub fn parse(c: String) -> NoteMeta {
-    NoteMeta { links: links_in(&c), tags: tags_in(&c), content: c }
+    NoteMeta { links: links_in(&c), tags: tags_in(&c), content: c.into() }
 }
 
 pub fn links_in(s: &str) -> Vec<String> {
@@ -613,7 +615,7 @@ impl Index {
     }
 
     pub fn content(&self, name: &str) -> Option<&str> {
-        self.notes.get(name).map(|m| m.content.as_str())
+        self.notes.get(name).map(|m| &*m.content)
     }
 
     pub fn links(&self, name: &str) -> &[String] {
@@ -639,7 +641,15 @@ impl Index {
 
     /// (name, content, tags) in sorted order — search's document stream
     pub fn docs(&self) -> impl Iterator<Item = (&str, &str, &[String])> {
-        self.notes.iter().map(|(n, m)| (n.as_str(), m.content.as_str(), m.tags.as_slice()))
+        self.notes.iter().map(|(n, m)| (n.as_str(), &*m.content, m.tags.as_slice()))
+    }
+
+    /// as-unlinked (#474): (name, content) of every note in sorted order, owned —
+    /// O(notes) refcount bumps, no byte copied — so a whole-vault scan can run
+    /// after the caller drops the index lock (writers replace a note's Arc, they
+    /// never mutate the bytes a snapshot holds)
+    pub fn docs_snapshot(&self) -> Vec<(String, std::sync::Arc<str>)> {
+        self.notes.iter().map(|(n, m)| (n.clone(), m.content.clone())).collect()
     }
 
     /// (name, links) in sorted order — graph's edge stream
@@ -723,7 +733,7 @@ impl Index {
         let links = links_in(content);
         match self.notes.get_mut(name) {
             Some(m) => {
-                m.content = content.to_string();
+                m.content = content.into();
                 m.tags = tags_in(content);
                 if m.links == links {
                     // plain save, link set unchanged (the common case): no
@@ -794,7 +804,7 @@ impl Index {
             let (nc, hits) = rewrite_links_n(&m.content, old, new, bn_ok, md_ok);
             if hits > 0 {
                 m.links = links_in(&nc);
-                m.content = nc.clone();
+                m.content = nc.as_str().into();
                 changed.push((n.clone(), nc));
             }
         }
