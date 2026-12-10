@@ -2136,12 +2136,16 @@ fn update_links(v: State<Vault>, old: String, new: String, otel: Option<perf::Ct
    fails). Ok(notes rewritten). */
 #[tauri::command]
 fn move_file(v: State<Vault>, old: String, new: String) -> Result<usize, String> {
-    span_timed!("move_file", (|| {
-        let root = cur_vault(&v).ok_or("no vault open")?;
-        let mut ix = v.index.lock().unwrap();
-        let (update, fmt) = (link_consent_in(&root), filemove::link_format_in(&root));
-        filemove::move_file_in(&root, &mut ix, &old, &new, update, &fmt)
-    })())
+    span_timed!("move_file", move_file_v(&v, &old, &new))
+}
+
+/// move_file's body, Tauri-free so cargo tests drive the real command path
+fn move_file_v(v: &Vault, old: &str, new: &str) -> Result<usize, String> {
+    let root = cur_vault(v).ok_or("no vault open")?;
+    sync_index(v); // rename-ix (#489): the index is current before move_file_in trusts it (no Index::build)
+    let mut ix = v.index.lock().unwrap();
+    let (update, fmt) = (link_consent_in(&root), filemove::link_format_in(&root));
+    filemove::move_file_in(&root, &mut ix, old, new, update, &fmt)
 }
 
 /// #485: the explorer rows "Detect all file extensions" adds (filemove::extra_files_in)
@@ -18450,6 +18454,107 @@ mod renix_tests {
         // what the sync reconciled still reaches the UI on the next tick
         let ch = watch_tick(&v);
         assert!(ch.added.iter().any(|n| n == "Linker"), "{ch:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// C9: what the pre-#489 move_file_in planned — a fresh Index::build and the rewriter over EVERY note
+    fn fm_expect(root: &Path, old: &str, new: &str) -> Vec<(String, String)> {
+        let files = filemove::vault_files(root);
+        let nk = new.to_string();
+        let before = filemove::Files::new(files.iter());
+        let after = filemove::Files::new(files.iter().filter(|f| f.as_str() != old).chain(std::iter::once(&nk)));
+        let fmt = filemove::link_format_in(root);
+        let mv = filemove::Move { old, new, before: &before, after: &after, fmt: &fmt };
+        let ix = Index::build(root);
+        let mut out: Vec<(String, String)> = ix.docs().filter_map(|(n, c, _)| {
+            let dir = n.rfind('/').map(|i| &n[..i]).unwrap_or("");
+            filemove::rewrite(c, dir, &mv).map(|nc| (n.to_string(), nc))
+        }).collect();
+        out.sort();
+        out
+    }
+    fn fm_vault(tag: &str, notes: &[(&str, &str)], atts: &[&str]) -> PathBuf {
+        let root = mk(tag, notes);
+        for a in atts {
+            let p = root.join(a);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, b"\x89PNG bytes").unwrap();
+        }
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        fs::write(root.join(".obsidian/app.json"), r#"{"alwaysUpdateLinks":true}"#).unwrap();
+        root
+    }
+    /// move through the real command body; Ok(rewritten), asserting no Index::build ran inside it and that
+    /// every note on disk + the index equal what the old full rebuild + full scan would have produced
+    fn fm_move(root: &Path, v: &Vault, old: &str, new: &str, ctx: &str) -> usize {
+        let want = fm_expect(root, old, new);
+        let b = index::builds();
+        let n = move_file_v(v, old, new).unwrap();
+        assert_eq!(index::builds(), b, "{ctx}: move_file {old} -> {new} ran Index::build");
+        assert_eq!(n, want.len(), "{ctx}: notes rewritten");
+        for (nm, nc) in &want {
+            assert_eq!(&rd(root, nm), nc, "{ctx}: text of {nm}");
+        }
+        assert!(root.join(new).is_file() && !root.join(old).exists(), "{ctx}: the file moved");
+        same_as_fresh(root, &v.index.lock().unwrap(), ctx);
+        n
+    }
+
+    #[test]
+    fn renix_filemove_scans_only_referrers_and_builds_nothing() {
+        let mut files: Vec<(String, String)> = (0..300).map(|i| (format!("t{}/n{i:04}", i % 7), format!("note {i} [[n{:04}]] ![[t{}/img{}.png]]", (i + 1) % 300, i % 5, i % 9))).collect();
+        files.extend([
+            ("a/embed", "![[pic.png]] and ![[pic.png|200]]"),
+            ("a/path", "[[rx/pic.png|the pic]] and [[rx/pic.png#x]]"),
+            ("a/case", "case folded [[rx/PIC.png]]"),
+            ("a/md", "[t](../rx/pic.png) and [u](/rx/pic.png) and [w](<../rx/pic.png>)"),
+            ("a/front", "---\ncover: \"[[pic.png]]\"\n---\nbody"),
+        ].map(|(a, b)| (a.to_string(), b.to_string())));
+        let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let mut atts: Vec<String> = (0..5).flat_map(|t| (0..9).map(move |k| format!("t{t}/img{k}.png"))).collect();
+        atts.push("rx/pic.png".into());
+        let root = fm_vault("fm", &refs, &atts.iter().map(String::as_str).collect::<Vec<_>>());
+        let v = vault_at(&root);
+        watch_tick(&v); // baseline
+        // a file no note names: nothing is scanned, nothing written
+        fs::write(root.join("rx/lone.bin"), b"x").unwrap();
+        watch_tick(&v);
+        assert_eq!(fm_move(&root, &v, "rx/lone.bin", "rx/dest/lone.bin", "lone"), 0);
+        assert_eq!(filemove::scanned(), 0, "no note carries lone.bin");
+        // pic.png: scanned == referrers == the 5 notes linking it; only 3 change (shortest: "pic.png" stays unique)
+        assert_eq!(fm_move(&root, &v, "rx/pic.png", "rx/dest/pic.png", "pic"), 3);
+        assert_eq!(filemove::scanned(), 5, "exactly the notes whose text names pic.png");
+        assert_eq!(rd(&root, "a/embed"), "![[pic.png]] and ![[pic.png|200]]", "shortest: the name is still unique");
+        assert_eq!(rd(&root, "a/md"), "[t](pic.png) and [u](pic.png) and [w](<pic.png>)");
+        // and back: every link now says pic.png (unique either way): 5 scanned, none changes
+        assert_eq!(fm_move(&root, &v, "rx/dest/pic.png", "rx/pic.png", "back"), 0);
+        assert_eq!(filemove::scanned(), 5);
+        // an img*.png 300 notes' neighbours embed by full path: referrers == scanned == the notes naming t2/img4.png
+        let carriers = files.iter().filter(|(_, c)| c.contains("img4.png")).count();
+        let n = fm_move(&root, &v, "t2/img4.png", "t2/img4b.png", "img4");
+        assert_eq!(filemove::scanned(), carriers);
+        assert!(n > 0 && n <= carriers, "{n} of {carriers}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn renix_filemove_sees_external_edits_unicode_percent_and_ambiguous_names() {
+        let root = fm_vault("fmx", &[
+            ("Ordner mit Leerzeichen/Notiz", "![[Ünï pic.png]]"),
+            ("b/other", "[[b/Ünï pic.png]] is another file with the same name"),
+            ("b/sib", "[[Ünï pic.png]] from b/ resolves to b/'s own copy"),
+        ], &["Ordner mit Leerzeichen/Ünï pic.png", "b/Ünï pic.png"]);
+        let v = vault_at(&root);
+        watch_tick(&v); // baseline
+        // the watcher has not seen these yet (the lag case): one new note, one edited note
+        fs::write(root.join("late.md"), "late [x](Ordner%20mit%20Leerzeichen/%C3%9Cn%C3%AF%20pic.png) and [[ordner mit leerzeichen/ÜNÏ PIC.png|ci]]").unwrap();
+        fs::write(root.join("b/other.md"), "now [y](../Ordner%20mit%20Leerzeichen/%C3%9Cn%C3%AF%20pic.png)").unwrap();
+        let n = fm_move(&root, &v, "Ordner mit Leerzeichen/Ünï pic.png", "Ünï pic.png", "unicode");
+        // late + b/other change; Notiz's ![[Ünï pic.png]] still resolves to the moved file (vault path first) and the
+        // name is ambiguous, so the full path = that same text: unchanged
+        assert_eq!(n, 2);
+        assert_eq!(rd(&root, "b/sib"), "[[Ünï pic.png]] from b/ resolves to b/'s own copy", "a link to the OTHER file is untouched");
+        assert!(v.index.lock().unwrap().content("late").is_some(), "the sync picked the new note up");
         let _ = fs::remove_dir_all(&root);
     }
 }

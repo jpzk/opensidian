@@ -54,6 +54,41 @@ fn parent(p: &str) -> &str {
     p.rfind('/').map(|i| &p[..i]).unwrap_or("")
 }
 
+/// rename-ix (#489) C9: a context-free case fold (per char, final sigma = sigma), so `fold(a + b) == fold(a) +
+/// fold(b)` and two strings Files compares equal after to_lowercase fold equal too
+fn fold(s: &str) -> String {
+    s.chars().flat_map(char::to_lowercase).map(|c| if c == 'ς' { 'σ' } else { c }).collect()
+}
+
+/// rename-ix (#489) C9 prefilter: can a note in folder `dir` with text `text` hold a link that resolves to a file
+/// whose name folds to `fl`? Every such link's target path ends with that name (case-insensitively, see resolve /
+/// resolve_md): written verbatim in the text, or percent-encoded (then the text has a '%'), or taken from the
+/// note's own folder by "."/".." (then `dir` holds the name). A note that fails all three cannot be rewritten,
+/// so it is skipped without parsing. Sound, not exact: `scanned` counts what passes.
+fn may_link(text: &str, dir: &str, fl: &str) -> bool {
+    if text.contains('%') {
+        return true;
+    }
+    let has = |s: &str| {
+        if s.is_ascii() {
+            fl.is_ascii() && s.as_bytes().windows(fl.len()).any(|w| w.eq_ignore_ascii_case(fl.as_bytes()))
+        } else {
+            fold(s).contains(fl)
+        }
+    };
+    has(text) || has(dir)
+}
+
+thread_local! {
+    /// rename-ix (#489): notes the last move_file_in on this thread ran the link rewriter on
+    static SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// rename-ix (#489): how many notes the last move_file_in on the calling thread scanned
+pub(crate) fn scanned() -> usize {
+    SCANNED.with(|s| s.get())
+}
+
 /// `rel` against folder `dir` ("" = root): "." and ".." folded; None if it climbs out of the vault
 fn join(dir: &str, rel: &str) -> Option<String> {
     let mut v: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
@@ -319,6 +354,7 @@ pub(crate) fn move_file_in(root: &Path, ix: &mut Index, old: &str, new: &str, up
     if okey == nkey {
         return Ok(0);
     }
+    SCANNED.with(|s| s.set(0));
     let files = vault_files(root);
     if !files.contains(&okey) {
         return Err("no such file".into());
@@ -331,13 +367,21 @@ pub(crate) fn move_file_in(root: &Path, ix: &mut Index, old: &str, new: &str, up
     // every rewrite is computed BEFORE anything moves
     let mut plan: Vec<(String, String, String)> = Vec::new();
     if update {
-        *ix = Index::build(root);
+        // rename-ix (#489): no Index::build — the caller synced the index with the disk (main.rs sync_index), and
+        // only the notes that can name the file (may_link) run the rewriter
         let mv = Move { old: &okey, new: &nkey, before: &before, after: &after, fmt };
+        let fl = fold(leaf(&okey));
+        let mut scanned = 0;
         for (n, c, _) in ix.docs() {
+            if !may_link(c, parent(n), &fl) {
+                continue;
+            }
+            scanned += 1;
             if let Some(nc) = rewrite(c, parent(n), &mv) {
                 plan.push((n.to_string(), c.to_string(), nc));
             }
         }
+        SCANNED.with(|s| s.set(scanned));
     }
     let vfs = vaultfs::Vault::open(root).map_err(|e| e.to_string())?;
     vfs.move_file(&orel, &nrel).map_err(|e| {
