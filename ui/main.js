@@ -766,6 +766,20 @@ function tagSearch(tag) {                  // pane row / inline pill -> search "
 // Outline: nested collapsible heading tree; click scrolls the focused
 // group's view to that heading; the heading at the viewport top is .active
 let tocHeads = [], ulOpen = false;
+let tocCur = null, tocRow = null;          // toc-follow (#488): last active line + its row
+/* toc-follow (#488): keep the active outline row visible in the list - an
+   enhancement beyond stock 1.13.7, whose outline never scrolls by itself.
+   Runs on a section change only. Nearest edge, instant; no scroll while the
+   pointer rests on the list (the user is reading/clicking it), and a list the
+   user scrolled stays put until the note reaches another section. */
+function tocReveal(box, row) {
+  if (box.matches(":hover")) return;       // no fight with the user's pointer
+  if (!row.getClientRects().length) return; // inside a collapsed parent: leave it
+  const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+  if (r.top >= b.top && r.bottom <= b.bottom) return;   // already in view: no scroll
+  // scroll #toclist only (scrollIntoView would also move the sidebar/ancestors)
+  box.scrollTop += r.top < b.top ? r.top - b.top : r.bottom - b.bottom;
+}
 async function rOutline(n) {
   const box = $("toclist"), gen = ++tocGen;
   let heads;                               // #315: fetch first, the painted rows stay until the swap
@@ -846,8 +860,15 @@ function tocSync() {                       // highlight the heading at the viewp
   let cur = null;
   for (const h of tocHeads) if (h.line <= top) cur = h.line; else break;
   if (cur === null) cur = tocHeads[0].line;
-  for (const r of $("toclist").querySelectorAll(".tocrow"))
-    r.classList.toggle("active", +r.dataset.line === cur);
+  // toc-follow (#488): work only on a section change (not per scroll frame): move
+  // .active to the new row and reveal it in the Outline list
+  if (cur !== tocCur || !tocRow || !tocRow.isConnected) {
+    const box = $("toclist");
+    if (tocRow) tocRow.classList.remove("active");
+    tocRow = box.querySelector('.tocrow[data-line="' + cur + '"]');
+    tocCur = cur;
+    if (tocRow) { tocRow.classList.add("active"); tocReveal(box, tocRow); }
+  }
   const info = "toc:" + tocHeads.length + "@" + cur;
   if (info !== rpInfo) { rpInfo = info; updateTitle(); }
 }
