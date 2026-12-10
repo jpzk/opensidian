@@ -163,6 +163,14 @@ impl ToolExecutor for VaultTools {
             "canvas_read" => canvas_read(host, cx, args),
             "workspace_state" => self.workspace_state(host, cx),
             "ui_show" => ui_show(host, cx, a),
+            "note_propose_edit" => self.note_propose_edit(host, cx, a),
+            "note_propose_create" => self.note_propose_create(host, cx, a),
+            "note_propose_move" => self.note_propose_move(host, cx, a),
+            "note_propose_props" => self.note_propose_props(host, cx, a),
+            "canvas_propose" => self.canvas_propose(host, cx, a),
+            "note_comment" => self.note_comment(host, cx, a),
+            "proposal_status" => self.proposal_status(cx, a),
+            "proposal_withdraw" => self.proposal_withdraw(host, cx, a),
             _ => Err(ToolError::Unavailable(name.to_string())),
         }
     }
@@ -787,5 +795,310 @@ impl VaultTools {
         let waiting = host.inbox_len(cx.session) + self.state().proposals.outcome_count(cx.session);
         out.insert("inbox_waiting".into(), json!(waiting));
         Ok(Value::Object(out).into())
+    }
+}
+
+// ---- suggest tools: proposals never touch the vault ------------------------------
+
+/// `proposal_status` page size.
+pub const STATUS_PAGE: usize = 50;
+/// Link format used when planning a move's link rewrites.
+pub const LINK_FORMAT: &str = "shortest";
+
+fn perr(e: crate::proposals::ProposalError) -> ToolError {
+    use crate::proposals::ProposalError as E;
+    match e {
+        E::Overlap { with } => ToolError::Invalid(format!(
+            "overlaps your or another agent's pending proposal {with}; wait for it (agent_inbox_wait) or change other text"
+        )),
+        E::NotOwner => ToolError::Invalid("that proposal belongs to another session".into()),
+        other => ToolError::Invalid(other.to_string()),
+    }
+}
+
+/// The result of a proposal tool: the store's record plus extras.
+fn proposal_result(p: &crate::proposals::Proposal, extra: Value) -> ToolOutput {
+    let mut out = json!({
+        "proposal_id": p.id,
+        "state": p.state.as_str(),
+        "revision": p.revision,
+        "path": p.path,
+    });
+    if let (Some(o), Some(e)) = (out.as_object_mut(), extra.as_object()) {
+        for (k, v) in e {
+            o.insert(k.clone(), v.clone());
+        }
+    }
+    out.into()
+}
+
+fn owner(cx: &CallCtx<'_>) -> crate::proposals::Owner {
+    crate::proposals::Owner::new(cx.client, cx.session)
+}
+
+fn require_md(p: &VaultPath) -> Result<(), ToolError> {
+    if p.extension() != Some("md") {
+        return Err(ToolError::Invalid(format!("{} is not a .md note", p.as_string())));
+    }
+    Ok(())
+}
+
+/// Parse and check canvas ops; an `add_file` must point at a file the
+/// agent may see.
+fn parse_ops(cx: &CallCtx<'_>, v: Option<&Value>) -> Result<Vec<crate::canvas::CanvasOp>, ToolError> {
+    let ops = crate::canvas::CanvasOp::parse_all(v.unwrap_or(&Value::Null)).map_err(|e| ToolError::Invalid(e.to_string()))?;
+    for (i, op) in ops.iter().enumerate() {
+        if let Some(f) = &op.file {
+            shared_path(cx, f).map_err(|e| ToolError::Invalid(format!("op {i}: {e}")))?;
+        }
+    }
+    Ok(ops)
+}
+
+fn read_canvas(host: &dyn Host, p: &VaultPath) -> Result<(String, crate::canvas::Canvas), ToolError> {
+    if p.extension() != Some("canvas") {
+        return Err(ToolError::Invalid(format!("{} is not a .canvas file", p.as_string())));
+    }
+    let text = read_note(host, p)?;
+    let c = crate::canvas::Canvas::parse(&text)
+        .map_err(|e| ToolError::Invalid(format!("{} does not parse: {e}", p.as_string())))?;
+    Ok((text, c))
+}
+
+/// Base hash check for canvases: on a mismatch every op is re-checked on
+/// its own against the current canvas; only if all still apply does the
+/// call go ahead (against the current version).
+fn canvas_base_ok(text: &str, c: &crate::canvas::Canvas, base: &str, ops: &[crate::canvas::CanvasOp]) -> Result<(), ToolError> {
+    if content_hash(text).eq_ignore_ascii_case(base.trim()) {
+        return Ok(());
+    }
+    let broken: Vec<String> = c
+        .check_ops(ops)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, r)| r.err().map(|m| format!("op {i}: {m}")))
+        .collect();
+    if broken.is_empty() {
+        Ok(())
+    } else {
+        Err(ToolError::Invalid(format!(
+            "the canvas changed since base_hash and these ops no longer apply: {}. Read it again with canvas_read.",
+            broken.join("; ")
+        )))
+    }
+}
+
+impl VaultTools {
+    fn note_propose_edit(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        require_md(&p)?;
+        let base = a.req_str("base_hash")?;
+        let hunks = crate::hunks::Hunk::parse_all(a.get("hunks").unwrap_or(&Value::Null))
+            .map_err(|e| ToolError::Invalid(e.to_string()))?;
+        let text = read_note(host, &p)?;
+        let now = host.now_ms();
+        let mut st = self.state();
+        st.sync(&p, &text, now);
+        let prop = st
+            .proposals
+            .propose_edit(&owner(cx), &p.as_string(), &text, base, &hunks, a.str("rationale"), now)
+            .map_err(perr)?;
+        let idx = LineIndex::new(&text);
+        let hunks_out: Vec<Value> = prop
+            .anchors
+            .iter()
+            .map(|h| {
+                json!({"hunk": h.hunk, "from": h.start, "to": h.end,
+                       "line": idx.cp_to_line(h.start).map_or(1, |l| l + 1)})
+            })
+            .collect();
+        Ok(proposal_result(prop, json!({"content_hash": content_hash(&text), "hunks": hunks_out})))
+    }
+
+    fn note_propose_create(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        require_md(&p)?;
+        let content = a.req_str("content")?;
+        if host.exists(&p) {
+            return Err(ToolError::Invalid(format!("{} already exists; use note_propose_edit", p.as_string())));
+        }
+        let now = host.now_ms();
+        let payload = json!({"content": content, "content_hash": content_hash(content)});
+        let mut st = self.state();
+        let prop = st
+            .proposals
+            .propose_other(&owner(cx), crate::proposals::ProposalKind::Create, &p.as_string(), None, payload, a.str("rationale"), now)
+            .map_err(perr)?;
+        Ok(proposal_result(prop, json!({})))
+    }
+
+    fn note_propose_move(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        let trash = a.bool("trash");
+        let to = match (a.str("to"), trash) {
+            (Some(_), true) => return Err(ToolError::Invalid("give either `to` or `trash`, not both".into())),
+            (None, false) => return Err(ToolError::Invalid("give `to` (new path) or `trash: true`".into())),
+            (Some(t), false) => Some(shared_path(cx, t)?),
+            (None, true) => None,
+        };
+        // plan over the whole vault so notes in excluded folders keep
+        // working links, but report only what the agent may see
+        let files: Vec<String> = host.all_files().iter().map(VaultPath::as_string).collect();
+        let read = |f: &str| VaultPath::parse(f).ok().and_then(|vp| host.read_text(&vp).ok());
+        let plan = vault::plan_move(&files, &read, &p, to.as_ref(), LINK_FORMAT)
+            .map_err(|e| ToolError::Invalid(format!("cannot move {}: {e}", p.as_string())))?;
+        let mut plan_json = plan.to_json();
+        let visible = |v: &Value| {
+            v.get("path")
+                .and_then(Value::as_str)
+                .and_then(|s| VaultPath::parse(s).ok())
+                .is_some_and(|vp| cx.policy.path_visible(&vp))
+        };
+        let mut hidden = 0usize;
+        for k in ["rewrites", "not_rewritten", "broken", "canvas_refs"] {
+            if let Some(arr) = plan_json.get_mut(k).and_then(Value::as_array_mut) {
+                let before = arr.len();
+                arr.retain(&visible);
+                hidden += before - arr.len();
+            }
+        }
+        if hidden > 0 {
+            plan_json["hidden_changes"] = json!(hidden);
+        }
+        let base = host.read_text(&p).ok().map(|t| content_hash(&t));
+        let now = host.now_ms();
+        let mut st = self.state();
+        let prop = st
+            .proposals
+            .propose_other(
+                &owner(cx),
+                crate::proposals::ProposalKind::Move,
+                &p.as_string(),
+                base.as_deref(),
+                plan_json.clone(),
+                a.str("rationale"),
+                now,
+            )
+            .map_err(perr)?;
+        Ok(proposal_result(prop, json!({"plan": plan_json})))
+    }
+
+    fn note_propose_props(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        require_md(&p)?;
+        let base = a.req_str("base_hash")?;
+        let raw = a.get("changes").cloned().unwrap_or(Value::Null);
+        let changes = vault::PropChange::parse_all(&raw).map_err(|e| ToolError::Invalid(e.to_string()))?;
+        let text = read_note(host, &p)?;
+        let actual = content_hash(&text);
+        if !actual.eq_ignore_ascii_case(base.trim()) {
+            return Err(crate::hunks::HunkError::BaseHashMismatch { expected: base.into(), actual })
+                .map_err(|e| ToolError::Invalid(e.to_string()));
+        }
+        let new_text = vault::apply_props(&text, &changes).map_err(|e| ToolError::Invalid(e.to_string()))?;
+        let now = host.now_ms();
+        let payload = json!({"changes": raw, "new_hash": content_hash(&new_text)});
+        let mut st = self.state();
+        st.sync(&p, &text, now);
+        let prop = st
+            .proposals
+            .propose_other(&owner(cx), crate::proposals::ProposalKind::Props, &p.as_string(), Some(&actual), payload, a.str("rationale"), now)
+            .map_err(perr)?;
+        Ok(proposal_result(prop, json!({"content_hash": actual})))
+    }
+
+    fn canvas_propose(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        let base = a.req_str("base_hash")?;
+        let ops = parse_ops(cx, a.get("ops"))?;
+        let (text, c) = read_canvas(host, &p)?;
+        canvas_base_ok(&text, &c, base, &ops)?;
+        let hash = content_hash(&text);
+        // dry run on a copy: the boxes the user will see
+        let mut work = c.clone();
+        let outcomes = work.apply_ops(&ops, &hash[..12]).map_err(|e| ToolError::Invalid(e.to_string()))?;
+        let results: Vec<Value> = outcomes.iter().map(|o| o.to_json()).collect();
+        let payload = json!({
+            "ops": ops.iter().map(|o| o.to_json()).collect::<Vec<_>>(),
+            "results": results,
+        });
+        let now = host.now_ms();
+        let mut st = self.state();
+        let prop = st
+            .proposals
+            .propose_other(&owner(cx), crate::proposals::ProposalKind::Canvas, &p.as_string(), Some(&hash), payload, a.str("rationale"), now)
+            .map_err(perr)?;
+        Ok(proposal_result(prop, json!({"content_hash": hash, "results": results})))
+    }
+
+    fn note_comment(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        require_md(&p)?;
+        let base = a.req_str("base_hash")?;
+        let anchor = a.req_str("anchor_text")?;
+        let remark = a.req_str("text")?;
+        let text = read_note(host, &p)?;
+        let now = host.now_ms();
+        let mut st = self.state();
+        st.sync(&p, &text, now);
+        let prop = st
+            .proposals
+            .propose_comment(&owner(cx), &p.as_string(), &text, base, anchor, remark, now)
+            .map_err(perr)?;
+        let idx = LineIndex::new(&text);
+        let (from, to) = (prop.anchors[0].start, prop.anchors[0].end);
+        let line = idx.cp_to_line(from).map_or(1, |l| l + 1);
+        Ok(proposal_result(prop, json!({"from": from, "to": to, "line": line})))
+    }
+
+    fn proposal_status(&mut self, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let state = match a.str("state") {
+            Some(s) => Some(
+                crate::proposals::ProposalState::parse(s)
+                    .ok_or_else(|| ToolError::Invalid(format!("unknown state `{s}`")))?,
+            ),
+            None => None,
+        };
+        let after = match a.str("cursor") {
+            Some(c) => Some(c.parse::<u64>().map_err(|_| ToolError::Invalid(format!("bad cursor `{c}`")))?),
+            None => None,
+        };
+        let ids = a
+            .get("ids")
+            .and_then(Value::as_array)
+            .map(|v| v.iter().filter_map(Value::as_str).map(str::to_string).collect());
+        let path = match a.str("path") {
+            Some(raw) => Some(shared_path(cx, raw)?.as_string()),
+            None => None,
+        };
+        let f = crate::proposals::ListFilter {
+            session: Some(cx.session.to_string()),
+            path,
+            state,
+            ids,
+            after,
+            limit: STATUS_PAGE,
+        };
+        let st = self.state();
+        let (list, next) = st.proposals.list(&f);
+        let mut out = json!({"proposals": list.iter().map(|p| p.to_agent_json()).collect::<Vec<_>>()});
+        if let Some(n) = next {
+            out["next_cursor"] = json!(n.to_string());
+        }
+        Ok(out.into())
+    }
+
+    fn proposal_withdraw(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let id = a.req_str("id")?;
+        let now = host.now_ms();
+        let mut st = self.state();
+        // another session's id reads as unknown: ids are not shared
+        let mine = st.proposals.get(id).is_some_and(|p| p.owner.session == cx.session);
+        if !mine {
+            return Err(ToolError::Invalid(format!("no proposal `{id}` of yours (see proposal_status)")));
+        }
+        st.proposals.withdraw(id, cx.session, now).map_err(perr)?;
+        let p = st.proposals.get(id).expect("just withdrawn");
+        Ok(proposal_result(p, json!({})))
     }
 }
