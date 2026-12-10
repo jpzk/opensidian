@@ -1859,7 +1859,7 @@ fn read_note(v: State<Vault>, name: String, otel: Option<perf::Ctx>) -> String {
    root is a OnceLock (a switch is refused) and the index mutex is taken before
    the bytes go down, exactly as before. */
 #[tauri::command]
-async fn write_note(app: tauri::AppHandle, name: String, content: String, expect: Option<String>, otel: Option<perf::Ctx>) -> Result<String, String> {
+async fn write_note(app: tauri::AppHandle, name: String, content: String, expect: Option<String>, otel: Option<perf::Ctx>) -> Result<WriteRes, String> {
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
         let v = app.state::<Vault>();
@@ -1869,7 +1869,7 @@ async fn write_note(app: tauri::AppHandle, name: String, content: String, expect
             // as-unlinked: cumulative lock waits behind an unlinked-mentions scan
             "unlinked_waits": UNLINKED_WAITS.load(std::sync::atomic::Ordering::SeqCst),
             "unlinked_wait_us": UNLINKED_WAIT_US.load(std::sync::atomic::Ordering::SeqCst)
-        }))
+        })).map(|stamp| write_res(stamp, &content))
     })
     .await
     .map_err(|e| format!("write_note: {e}"))?
@@ -1883,6 +1883,20 @@ async fn write_note(app: tauri::AppHandle, name: String, content: String, expect
    that stamp is written straight away (O(1) check); any other disk refuses with
    STALE and the UI takes the full read + merge path, exactly as before. */
 const STALE: &str = "stale";
+
+/* as-encode (#474): the save result = the stamp above + the UTF-8 size of the bytes that went down.
+   The UI used to learn that size by TextEncoder-encoding the whole note on the main thread after
+   every autosave (O(note) per save, only to publish the census [svq:n,bytes]); the backend has it
+   for free: a Rust String is UTF-8 and `content.as_bytes()` is exactly what write_atomic wrote. */
+#[derive(Debug, PartialEq, serde::Serialize)]
+struct WriteRes {
+    stamp: String,
+    bytes: usize,
+}
+
+fn write_res(stamp: String, content: &str) -> WriteRes {
+    WriteRes { stamp, bytes: content.len() }
+}
 
 fn note_stamp(root: &Path, name: &str) -> Option<String> {
     let frel = note_rel(name)?;
@@ -14540,6 +14554,35 @@ mod tests {
         fs::remove_file(root.join("S.md")).unwrap();
         assert_eq!(write_note_expect(&root, &mut ix, "S", "four", Some(&s3)).unwrap_err(), STALE);
         assert!(!root.join("S.md").exists(), "a deleted note is not resurrected by the fast path");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// as-encode (#474): the save result carries the UTF-8 size of what landed on disk, so the UI's
+    /// census [svq:n,bytes] needs no whole-note TextEncoder pass per save. Same number the UI used to
+    /// compute (TextEncoder = UTF-8 = the file's size), for empty / multibyte+emoji / CRLF / 5k / 50k.
+    #[test]
+    fn write_res_bytes_is_the_utf8_size_on_disk() {
+        let root = tmp_vault("asenc-bytes");
+        let mut ix = Index::build(&root);
+        let big = |n: usize| (0..n).map(|i| format!("line {i} lorem ipsum dolor ü 🙂\n")).collect::<String>();
+        let cases: Vec<(&str, String)> = vec![
+            ("empty", String::new()),
+            ("emoji", "héllo wörld 🙂 👨‍👩‍👧 日本語 \u{200b}x\n".to_string()),
+            ("crlf", "a\r\nb  c\r\n\r\nd".to_string()),
+            ("n5k", big(5_000)),
+            ("n50k", big(50_000)),
+        ];
+        for (name, c) in &cases {
+            let stamp = write_note_expect(&root, &mut ix, name, c, None).unwrap();
+            let r = write_res(stamp.clone(), c);
+            let disk = fs::metadata(root.join(format!("{name}.md"))).unwrap().len() as usize;
+            assert_eq!(r.bytes, disk, "{name}: bytes == file size on disk");
+            assert_eq!(r.bytes, fs::read(root.join(format!("{name}.md"))).unwrap().len(), "{name}");
+            assert_eq!(serde_json::to_value(&r).unwrap(), serde_json::json!({"stamp": stamp, "bytes": disk}), "{name}: IPC shape");
+        }
+        // a multibyte note: UTF-8 bytes, not UTF-16 units (what String.length would have said)
+        let e = &cases[1].1;
+        assert!(write_res(String::new(), e).bytes > e.encode_utf16().count());
         let _ = fs::remove_dir_all(&root);
     }
 
