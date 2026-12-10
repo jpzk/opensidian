@@ -535,12 +535,11 @@ every write through MCP would make agents slow and clumsy. So:
     `agent` — verified, no claim needed;
   - **directly on disk** with their own tools, then claim it (below):
     provenance is `agent_claimed`.
-- Direct file edits That
-  is the harness's permission domain, not ours; opensidian's tiers only
+- Direct file edits are the harness's permission domain, not ours; opensidian's tiers only
   govern its MCP verbs. Proposals (§11.1) stay the path for changes the
   agent wants the user to review first.
-- **The agent marks its own provenance** with a separate, lightweight
-  **claim**, independent of the edit itself.
+- For disk edits, **the agent marks its own provenance** with a
+  separate, lightweight **claim**, independent of the edit itself.
 
 #### How a claim works
 
