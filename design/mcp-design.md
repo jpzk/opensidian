@@ -1,6 +1,6 @@
 # Agent access (MCP) — design
 
-Status: draft, not implemented. Branch `design/mcp`.
+Status: draft, not implemented. Branch `mcp`.
 
 opensidian ships an MCP server as a core feature so a local agent
 (Claude Code, Claude Desktop, any MCP client) can read the vault, steer
