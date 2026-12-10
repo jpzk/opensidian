@@ -13134,7 +13134,7 @@ async function startGraph(g, cfg) {
   // (CPU 0); wake() restarts it on refresh (reheat), pan, zoom, hover, resize, close.
   // (ALPHA_DECAY 0.028, the settle constants and the step itself live in ui/graph-phys.js)
   const PH_HZ = 60, PH_STEP_CAP = 7, PH_BUDGET_MS = 40, ALPHA_MIN = 0.001;
-  let alpha = 1, alphaTarget = 0, phAcc = 0, phLast = performance.now();
+  let alpha = 0.3, alphaTarget = 0, phAcc = 0, phLast = performance.now();
   // settled = total kinetic energy (sum v^2) under CALM_KE x its peak since the last reheat
   // (rms speed < ~0.6% of the peak) for 10 consecutive steps, or physics frozen. Relative,
   // because stock creeps on after a small reheat: the old absolute 0.0025 px^2/step froze an S2
