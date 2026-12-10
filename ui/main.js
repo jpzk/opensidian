@@ -13564,6 +13564,7 @@ async function startGraph(g, cfg) {
         afterPaint();
       }
       phLast = now; phAcc = 0;   // the sim clock starts at the first frame: the time spent building the view before it is not owed as a 6-step burst
+      if (!settledMark) for (const el of [cv, g.glcv]) if (el && el.animate) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: "linear" });   // E11 (H13): a fresh open fades the graph in over 300 ms instead of popping in at full contrast
       if (g.perfT0) { perf.mark("graph_open", g.perfT0, { nodes: N.length, edges: gr.edges.length, kind: (g.tabs[g.active] || {}).kind || "-" }); g.perfT0 = null; }
     }
     if (rcSnap && rcSnap.vraw === undefined) rcPre();   // C5: before this frame's physics
