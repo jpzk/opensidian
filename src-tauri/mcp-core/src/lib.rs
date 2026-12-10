@@ -10,3 +10,4 @@ pub mod protocol;
 pub mod hunks;
 pub mod diff;
 pub mod provenance;
+pub mod proposals;
