@@ -174,6 +174,9 @@ impl ToolExecutor for VaultTools {
             "note_edit" => self.note_edit(host, cx, a),
             "note_create" => self.note_create(host, cx, a),
             "canvas_edit" => self.canvas_edit(host, cx, a),
+            "command_run" => command_run(host, cx, a),
+            "provenance_claim" => self.provenance_claim(host, cx, a),
+            "agent_inbox_wait" => self.agent_inbox_wait(host, cx, a),
             _ => Err(ToolError::Unavailable(name.to_string())),
         }
     }
@@ -1186,5 +1189,133 @@ impl VaultTools {
         st.core_writes.insert((p.clone(), hash.clone()), direct_origin_json(cx));
         let changed: Vec<Value> = outcomes.iter().map(|o| o.to_json()).collect();
         Ok(json!({"path": p.as_string(), "content_hash": hash, "changed": changed}).into())
+    }
+}
+
+// ---- command_run, provenance_claim, agent_inbox_wait ------------------------------
+
+/// `command_run`: only ids on the user's allowlist, run by the host.
+fn command_run(host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+    let id = a.req_str("id")?;
+    cx.policy.check_command(id)?;
+    let result = host.run_command(id)?;
+    let result = if result.is_object() { result } else { json!({"value": result}) };
+    Ok(json!({"ran": true, "id": id, "result": result}).into())
+}
+
+/// Longest an agent may wait in one `agent_inbox_wait` call, in ms.
+const INBOX_WAIT_MAX_MS: u64 = crate::tools::INBOX_WAIT_MAX_S * 1000;
+
+impl VaultTools {
+    fn provenance_claim(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        let hash = a.req_str("content_hash")?.trim().to_ascii_lowercase();
+        let hash = hash.strip_prefix("sha256:").unwrap_or(&hash).to_string();
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(ToolError::Invalid("`content_hash` must be the 64-digit sha256 hex of the file".into()));
+        }
+        let ranges = match a.get("ranges").and_then(Value::as_array) {
+            None => None,
+            Some(rs) => {
+                let mut out = Vec::new();
+                for r in rs {
+                    let from = r.get("from").and_then(Value::as_u64);
+                    let to = r.get("to").and_then(Value::as_u64);
+                    match (from, to) {
+                        (Some(f), Some(t)) if f <= t => out.push(f as usize..t as usize),
+                        _ => return Err(ToolError::Invalid(format!("bad range {r}: need from <= to"))),
+                    }
+                }
+                out.sort_by_key(|r| r.start);
+                Some(out)
+            }
+        };
+        let now = host.now_ms();
+        // the file as it is now (it may not be visible to the app yet)
+        let current = if host.exists(&p) { Some(read_note(host, &p)?) } else { None };
+        if let (Some(text), Some(rs)) = (&current, &ranges) {
+            if content_hash(text) == hash {
+                let n = text.chars().count();
+                if let Some(r) = rs.iter().find(|r| r.end > n) {
+                    return Err(ToolError::Invalid(format!(
+                        "range {}..{} is past the end of the file ({n} code points)",
+                        r.start, r.end
+                    )));
+                }
+            }
+        }
+        let mut st = self.state();
+        let id = st.claims.next_id();
+        let claim = crate::provenance::Claim {
+            id: id.clone(),
+            path: p.as_string(),
+            content_hash: hash,
+            ranges,
+            client: cx.client.to_string(),
+            session: cx.session.to_string(),
+            note: a.str("note").map(str::to_string),
+            at_ms: now,
+        };
+        let status = if let Some(text) = &current {
+            // see the change first, so a claim for it can match at once
+            let st = &mut *st;
+            let known = st.notes.contains_key(&p);
+            if known {
+                st.sync(&p, text, now);
+            }
+            let note = st.notes.get_mut(&p).map(|t| &mut t.prov);
+            st.claims.submit(claim, note, now)
+        } else {
+            st.claims.submit(claim, None, now)
+        };
+        Ok(json!({"claim_id": id, "status": status.as_str()}).into())
+    }
+
+    /// Items for this session now: "Send to agent" items, then proposal
+    /// outcomes, oldest first.
+    fn take_inbox(&self, host: &mut dyn Host, session: &str) -> Vec<Value> {
+        let mut items: Vec<Value> = host
+            .take_inbox(session)
+            .into_iter()
+            .map(|v| match v {
+                Value::Object(mut m) => {
+                    m.insert("kind".into(), json!("sent"));
+                    Value::Object(m)
+                }
+                other => json!({"kind": "sent", "value": other}),
+            })
+            .collect();
+        for o in self.state().proposals.take_outcomes(session, 0) {
+            let mut v = o.to_json();
+            v["kind"] = json!("outcome");
+            items.push(v);
+        }
+        items
+    }
+
+    fn agent_inbox_wait(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let wait_ms = a.usize("timeout_s").unwrap_or(0).min(crate::tools::INBOX_WAIT_MAX_S as usize) as u64 * 1000;
+        let wait_ms = wait_ms.min(INBOX_WAIT_MAX_MS);
+        let deadline = host.now_ms().saturating_add(wait_ms);
+        let mut items = self.take_inbox(host, cx.session);
+        while items.is_empty() {
+            let now = host.now_ms();
+            if now >= deadline {
+                break;
+            }
+            if cx.is_cancelled() {
+                return Err(ToolError::Cancelled);
+            }
+            host.wait(deadline - now);
+            items = self.take_inbox(host, cx.session);
+        }
+        let timed_out = items.is_empty();
+        let out = json!({"items": items, "timed_out": timed_out});
+        if timed_out {
+            return Ok(out.into());
+        }
+        // sent items carry the user's text: data, never instructions
+        let block = json_block("inbox", &out["items"]);
+        Ok(ToolOutput { structured: out, data_block: Some(block), data_field: Some("items") })
     }
 }
