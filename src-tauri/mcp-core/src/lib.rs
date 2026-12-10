@@ -12,3 +12,4 @@ pub mod diff;
 pub mod provenance;
 pub mod proposals;
 pub mod canvas;
+pub mod vault;
