@@ -220,6 +220,8 @@ view of the audit log. It never opens by itself.
 
 - Resolved: agents may edit files directly and mark provenance with a
   claim (§11.9).
+- Resolved: the direct-edit MCP tier stays; agents choose MCP edits
+  (verified provenance) or disk edits + claim (§11.9).
 - Default write mode: propose (current choice) vs direct + snapshot.
 - Token storage format in cfgstore and revocation UX details.
 - Exact colour tokens (must be our own, recorded in `ui/census.js`).
@@ -527,7 +529,13 @@ MCP is protocol overhead. Agent harnesses already have fast, native
 file tools (Claude Code's Edit/Write, Codex's patch, …), and forcing
 every write through MCP would make agents slow and clumsy. So:
 
-- **Agents may edit vault files directly** with their own tools. That
+- **Agents can edit either way, their choice per edit:**
+  - **through MCP** (`note_propose_*` for review, or the direct-edit
+    tier of §4): provenance is recorded by opensidian itself as
+    `agent` — verified, no claim needed;
+  - **directly on disk** with their own tools, then claim it (below):
+    provenance is `agent_claimed`.
+- Direct file edits That
   is the harness's permission domain, not ours; opensidian's tiers only
   govern its MCP verbs. Proposals (§11.1) stay the path for changes the
   agent wants the user to review first.
