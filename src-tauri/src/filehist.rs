@@ -1814,4 +1814,38 @@ mod tests {
         assert!(!names.iter().any(|n| n == "Case.md"), "no stale Case.md: {names:?}");
         let _ = fs::remove_dir_all(&d);
     }
+
+    /// #474 S6: entries cloned out of the store by ONE save of a note with
+    /// `n` listed versions — a due save (captures) and a save inside the
+    /// interval (deferred).
+    fn clones_per_save(n: usize) -> (u64, u64) {
+        let d = tmp(&format!("s6-{n}"));
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
+        for i in 0..n {
+            put(&d, "N.md", &format!("# v{i}"));
+            h.own_save("N.md", T0 + i as u64).unwrap();
+        }
+        assert_eq!(visible_versions(&h.store, "N.md").len(), n);
+        let count = |h: &mut Hist, s: &str, t: u64| {
+            put(&d, "N.md", s);
+            crate::history::ENTRY_CLONES.with(|c| c.set(0));
+            h.own_save("N.md", t).unwrap();
+            crate::history::ENTRY_CLONES.with(|c| c.get())
+        };
+        let due = count(&mut h, "# due", T0 + n as u64);
+        h.set_settings(Settings { interval_minutes: 5.0, keep_days: 7.0 }, T0).unwrap();
+        let deferred = count(&mut h, "# deferred", T0 + n as u64 + 1);
+        assert_eq!(h.pending_paths(), vec!["N.md".to_string()]);
+        let _ = fs::remove_dir_all(&d);
+        (due, deferred)
+    }
+
+    #[test]
+    fn a_save_clones_o1_journal_entries_not_every_version_474_s6() {
+        let small = clones_per_save(10);
+        let big = clones_per_save(500);
+        eprintln!("S6 entries cloned per save: E=10 -> (due, deferred) = {small:?}; E=500 -> {big:?}");
+        assert!(big.0 <= 1 && big.1 <= 1, "a save with E=500 versions cloned {big:?} entries (O(E)); want O(1)");
+        assert_eq!(small, big, "entries cloned per save must not grow with the history length");
+    }
 }
