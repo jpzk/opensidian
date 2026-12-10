@@ -1114,10 +1114,14 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #ptitle { display: flex; align-items: center; justify-content: center; gap: 14px;   /* #491: ~0.75x the cap height */
           font-size: 26px; font-weight: var(--font-bold, 700); line-height: 36px;   /* #59: picker title = our titlebar title (stock --titlebar-text-weight) */
           margin-bottom: 20px }
-#plogo { width: 39px; height: 39px; flex-shrink: 0; display: block }   /* #491: ~2.05x the cap height (Inter cap 0.727em = 18.9px) */
+#plogo { width: 39px; height: 39px; flex-shrink: 0; display: block;   /* #491: ~2.05x the cap height (Inter cap 0.727em = 18.9px) */
+         transform: translateY(-0.75px) }
+/* #491: align-items: center puts the logo centre on the line-box centre. At 1280x800 the baseline lands on
+   326.5, so the nominal cap (18.9px) centres 0.45px above the line-box centre, and the rasterised cap (20px ink,
+   whole pixels) centres 1px above it. -0.75px puts the logo centre between the two, within 0.3px of each. */
 /* #491: the wordmark is set in the bundled Inter (OFL, ui/fonts/Inter-Variable.woff2), never the theme or
    interface font. Inter's cap-height centre equals its ascent/descent box centre, so align-items: center
-   puts the logo's centre on the middle of the "O". Tracking -0.02em = Inter's own display tracking at 26px. */
+   puts the logo's centre within a pixel of the middle of the "O" (#plogo above takes up the rest). Tracking -0.02em = Inter's own display tracking at 26px. */
 #ptname { display: block; min-width: 0; font-family: "Inter", sans-serif; font-weight: 700; letter-spacing: -0.02em }
 /* startscr: #p-actions spans 10px into the card padding on both sides (padding gives the rows back
    the content edges) so #p-recent, which reaches into that band, never overflows its parent */
