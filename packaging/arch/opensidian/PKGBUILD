@@ -2,8 +2,9 @@
 #
 # Source build of Opensidian for Arch Linux / Omarchy (AUR: opensidian).
 # Build flow mirrors CI (packaging/ci/appimage-build.sh): plain
-# `cargo build --release --locked` in src-tauri/, no tauri-cli, no npm;
-# ui/ is static and embedded at compile time (frontendDist = ../ui).
+# `cargo build --release` in src-tauri/, no tauri-cli, no npm; ui/ is
+# static and embedded at compile time (frontendDist = ../ui).
+# prepare/build/check follow the Arch Rust package guidelines.
 # Release bump procedure: see README.md next to this file.
 
 pkgname=opensidian
@@ -12,19 +13,21 @@ pkgrel=1
 pkgdesc="Local-first markdown vault editor"
 arch=('x86_64' 'aarch64')
 url="https://github.com/jpzk/opensidian"
-license=('GPL-3.0-only')   # TODO: confirm -only vs -or-later
-depends=('webkit2gtk-4.1' 'gtk3')   # TODO: confirm via namcap
+license=('GPL-3.0-or-later')
+depends=('webkit2gtk-4.1' 'gtk3')
 makedepends=('cargo')
+# !lto: makepkg's -flto CFLAGS break linking of the cc-built C parts of
+# Rust crates against rustc objects
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('9915a758ab6d282f812662c9ec716799d7d0be9fba93ecb3306fb9e05d1c6ad4')
 
 prepare() {
   cd "$pkgname-$pkgver/src-tauri"
-  # ignore rust-toolchain.toml pin (1.98.0) so rustup users don't
-  # download a toolchain mid-build; use the system/stable rustc.
+  # ignore the rust-toolchain.toml pin so rustup users don't download a
+  # toolchain mid-build; use the system/stable rustc.
   export RUSTUP_TOOLCHAIN=stable
-  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
 }
 
 build() {
@@ -32,6 +35,13 @@ build() {
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release
+}
+
+check() {
+  cd "$pkgname-$pkgver/src-tauri"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo test --frozen --no-fail-fast
 }
 
 package() {
