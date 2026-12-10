@@ -80,7 +80,7 @@
     function physStep(b, st) {
       const X = b.X, Y = b.Y, VX = b.VX, VY = b.VY, PIN = b.PIN, n = X.length, f = b.f;
       st.alpha += ((st.alphaTarget || (st.seekN >= 0 ? ALPHA_REST : 0)) - st.alpha) * ALPHA_DECAY;   // top of the step; floor while seeking rest
-      const alpha = st.alpha;
+      const alpha = st.alpha * (f.warm === undefined ? 1 : f.warm);   // E5: open warm-in scales the forces, not the alpha schedule
       // many-body repulsion FIRST (the link term reads p+v after it)
       if (ccap < 4 * n + 64) cgrow(4 * n + 64);
       bhBuild(X, Y, n); const k = alpha * f.repel * f.repelK * Math.pow(n, f.repelP);
@@ -111,6 +111,7 @@
       const VX = b.VX, VY = b.VY, n = VX.length;
       let ke = 0, vm2 = 0;
       for (let i = 0; i < n; i++) { const v2 = VX[i] * VX[i] + VY[i] * VY[i]; ke += v2; if (v2 > vm2) vm2 = v2; }
+      if (b.f.warm < 1) return ke;   // E5: no rest/calm verdict while the open is still warming in (forces scaled down)
       if (st.seekN >= 0 && st.alphaTarget === 0) {
         st.still = vm2 < V_REST * V_REST ? st.still + 1 : 0;
         // at rest (or out of patience): drop the floor, and measure the ease-out against its own peak
