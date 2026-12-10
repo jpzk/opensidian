@@ -87,14 +87,25 @@ app does not depend on it yet, so it builds and tests on its own:
   markdown links, skipping fenced and indented code, inline code and
   comments. For `note_propose_move` it builds a link-rewrite plan that
   lists ambiguous links instead of guessing.
+- `exec`: `VaultTools`, the real `ToolExecutor` with the bodies of all
+  24 tools. It checks every path it touches against the folder filter and
+  the config folder, and checks the command allowlist. Results carry
+  `structuredContent` and a text block, a `content_hash` on note and
+  canvas results, and code-point offsets with line numbers. Long results
+  are capped and have cursors: `note_read` returns about 25k characters
+  and a `next_from`, and search returns 20 files with up to 10 hits each
+  and a cursor. A result has `complete: false` while the host index is
+  still warming. Note text sits inside a delimited data block with an
+  origin summary. Proposal tools only add to the proposal store and never
+  write to the vault. `note_edit`, `note_create` and `canvas_edit` take a
+  File recovery snapshot through the host, write only if the `base_hash`
+  still holds, and record the new text as `agent`/direct provenance.
+  `agent_inbox_wait` waits at most 30 s on the host clock. The proposal
+  store, provenance overlays and pending claims are shared by every
+  connection to a vault. `Server::for_vault` builds a server on it.
 
 ## Not done yet
 
-- **Tool bodies.** `protocol::Server` runs tools through a `ToolExecutor`,
-  and the only one so far is `NoTools`, which reports every tool as
-  unavailable. The executor that connects each of the 24 tools to the
-  modules above (for example `note_propose_edit` to `hunks` and
-  `proposals`) still has to be written.
 - **Transport.** There is no socket, local bridge, stdio shim, or
   connection or session management. Cancellation and progress timing
   belong to the app.
@@ -116,7 +127,8 @@ app does not depend on it yet, so it builds and tests on its own:
    backlinks, File recovery snapshots before writes, and an event for
    `ui_show`.
 2. For each agent connection it creates
-   `protocol::Server::new(session, policy, executor)`, then passes every
+   `protocol::Server::for_vault(session, policy, tools)` (a clone of one
+   `exec::VaultTools` per vault), then passes every
    received line to `server.handle_line(&mut host, line)` and writes each
    returned line back, ending each with a newline. The call is synchronous,
    so the app runs it on a worker thread per connection.
