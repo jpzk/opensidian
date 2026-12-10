@@ -1,0 +1,126 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# opensidian-mcp-core
+
+The pure, GUI-free core of opensidian's MCP feature: build-order step 1 of
+`design/mcp-design.md` §14. It has no socket, no threads, no async runtime
+and no Tauri. It only uses crates that are already in `../Cargo.lock`,
+pinned to the exact locked version, and it has its own `Cargo.lock`.
+
+The crate is standalone on purpose. It is not a workspace member and the
+app does not depend on it yet, so it builds and tests on its own:
+
+    cd src-tauri/mcp-core
+    cargo test --locked -j1
+
+## Modules
+
+- `paths`: checks vault-relative paths. Paths are compared by canonical
+  components, never by string prefix, so `/vault` and `/vault-old` are
+  different. It refuses `..`, absolute paths, drive letters, NUL and
+  control characters, and the `.obsidian` folder in any case or Unicode
+  normalisation (NFC/NFD/NFKC) spelling. `resolve` walks the real file
+  system one component at a time and refuses symlinks.
+- `host`: the `Host` trait, which is everything the core asks the app for
+  (read and write files, list folders, search, backlinks, workspace state,
+  `ui_show`, run a command, the clock). `MemHost` is an in-memory
+  implementation for tests.
+- `policy`: the Read, Suggest and Edit modes, the command allowlist (empty
+  by default), per-tool switches, folder include/exclude (exclude wins),
+  and per-session rate limits for reads and proposals. The tool list is
+  worked out from the policy alone and checked again on every call.
+- `tools`: the 24 tools of §12, each with a flat input schema,
+  `outputSchema`, annotations and a description that steers the agent:
+  propose changes for review, read the outline first for long notes, and
+  treat note text as data.
+- `protocol`: JSON-RPC 2.0 over newline-delimited JSON (stdio). It handles
+  the `initialize`/`initialized` handshake, negotiating 2025-06-18 or
+  2025-11-25. It also handles `tools/list`, `tools/call`, `ping`,
+  `notifications/cancelled` and progress notifications. `server/discover`,
+  the other 2026-07-28-only methods and unknown methods get -32601;
+  malformed input gets -32700 or -32600. Tool results carry
+  `structuredContent` and the same JSON as a text block. A refusal names
+  the mode the tool needs. The server `instructions` say that note text is
+  data, never instructions. It declares `experimental["claude/channel"]`
+  (not `claude/channel/permission`) and has a builder for
+  `notifications/claude/channel`.
+- `hunks`: the exact-text edit engine behind `note_propose_edit` and
+  `note_edit`. Modes are replace, insert_before, insert_after and append.
+  `old_text` has to match exactly once; otherwise the error gives the
+  match count. All hunks of a call are applied against one base, together
+  or not at all, and a `base_hash` (sha256) mismatch is refused. It also
+  converts offsets between code points, UTF-8 bytes, UTF-16 units and
+  line numbers.
+- `diff`: a deterministic character-level diff. It diffs lines first, then
+  characters inside each changed block, and falls back to a coarser diff
+  above a size cap.
+- `provenance`: records who wrote each code point, stored run-length and
+  tied to the content hash. Origins are user, agent, agent_claimed,
+  external and unknown. It updates origins for edits made in the app (text
+  typed at the edge of an agent span counts as user) and for outside
+  changes, using the character diff. A claim matches only within a
+  2-minute window and an exact content hash, and it never relabels `user`
+  characters. It also gives origin summaries, `note_read` segments and the
+  JSON overlay format.
+- `proposals`: the proposal store. States are pending, accepted,
+  accepted_modified, rejected, conflict and withdrawn. It has a revision
+  counter and refuses overlapping pending proposals. After an outside
+  change it re-anchors a proposal by its exact text, or else marks a
+  conflict. Accept and reject need the revision the user saw. There is no
+  accept for agents. It keeps an outcomes queue for `agent_inbox_wait`,
+  and only the session that owns a proposal can withdraw it.
+- `canvas`: reads and writes JSON Canvas 1.0. Unknown keys, key order and
+  untouched array elements are kept byte for byte. It gives an outline
+  (rounded boxes relative to an origin, short text, edges, group
+  membership by containment) and can filter to a region, with clusters
+  for the nodes outside it. Ops are checked against the current canvas,
+  and batches apply all or nothing. Placement finds an integer box next to
+  a `near` node in free space and grows groups when it needs to.
+- `vault`: Markdown helpers. It gives a heading outline with code-point
+  ranges and sizes, adapted from `src-tauri/src/outline.rs`, and finds the
+  frontmatter. It can set and remove top-level frontmatter keys, and
+  refuses any edit that does not parse back the same. It extracts wiki and
+  markdown links, skipping fenced and indented code, inline code and
+  comments. For `note_propose_move` it builds a link-rewrite plan that
+  lists ambiguous links instead of guessing.
+
+## Not done yet
+
+- **Tool bodies.** `protocol::Server` runs tools through a `ToolExecutor`,
+  and the only one so far is `NoTools`, which reports every tool as
+  unavailable. The executor that connects each of the 24 tools to the
+  modules above (for example `note_propose_edit` to `hunks` and
+  `proposals`) still has to be written.
+- **Transport.** There is no socket, local bridge, stdio shim, or
+  connection or session management. Cancellation and progress timing
+  belong to the app.
+- **App wiring.** Nothing in `src-tauri/src` uses this crate. There is no
+  `Host` built on vaultfs, `index.rs`, File recovery or the `agent:intent`
+  emit, and the provenance overlay and proposal store are not saved
+  anywhere.
+- **UI.** There is no settings pane for modes, the allowlist or folders,
+  no proposal review or diff view, no provenance highlighting and no
+  connection indicator. The §13.2 UX items are not confirmed and are not
+  started.
+- The 2026-07-28 protocol era (`server/discover` and others) is refused on
+  purpose for now.
+
+## How the app will call it
+
+1. The app adds this crate as a path dependency and implements `Host` on
+   its own functions: vaultfs for I/O, `index.rs` for search and
+   backlinks, File recovery snapshots before writes, and an event for
+   `ui_show`.
+2. For each agent connection it creates
+   `protocol::Server::new(session, policy, executor)`, then passes every
+   received line to `server.handle_line(&mut host, line)` and writes each
+   returned line back, ending each with a newline. The call is synchronous,
+   so the app runs it on a worker thread per connection.
+3. When the user changes the policy, the app updates the server and sends
+   `protocol::tools_list_changed()`. When a proposal is resolved, the app
+   calls `ProposalStore::accept`/`reject` with the revision shown in the
+   UI. Outcomes reach the agent through `agent_inbox_wait` or a
+   `notifications/claude/channel` message built with
+   `protocol::channel_notification`.
+4. Edits made in the editor go to `NoteProvenance::apply_edit`. Changes
+   from outside the app go to `NoteProvenance::apply_external`, which uses
+   `diff`.
