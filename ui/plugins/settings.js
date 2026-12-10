@@ -133,6 +133,7 @@
     // #425 (stock 1.13.7): Options ends "... Keychain, Core plugins, Community plugins"; ours' Security stays last
     entry("core", "Core plugins");
     entry("community", "Community plugins");
+    entry("agent", window.I18N ? I18N.tk("agent-nav", "Agent access") : "Agent access");   // agent access (MCP): Options > Agent access (ui/agent.js), design/mcp-design.md §3
     entry("security", "Security");   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
     // #425: the CORE PLUGINS group = the enabled core plugins that have an options pane, a-z (none -> no heading)
     const cg = CORE_SPLIT.group(coreInfo());
@@ -187,6 +188,13 @@
       closeSpMenu(); leaveTab();
       const pg = clearPage("security", "rows");
       __osSecurity.build(pg);
+      updateTitle();
+      return true;
+    }
+    if (id === "agent" && window.__osAgent) {   // agent access (MCP): the Agent access pane (ui/agent.js); not an app.setting tab
+      closeSpMenu(); leaveTab();
+      const pg = clearPage("agent", "rows");
+      __osAgent.build(pg);
       updateTitle();
       return true;
     }

@@ -382,4 +382,38 @@ mod tests {
         assert!(source_from("../ja", Some(&d)).is_none());                       // not one of our codes
         let _ = std::fs::remove_dir_all(&d);
     }
+    /* agent access: Settings › Agent access (ui/agent.js) paints every string through
+       I18N.tk("agent-…", English): each id exists in en (and so, by the key-set test, in every
+       locale) and a literal English fallback equals the en message, so English stays as written.
+       The page shows no toast or notification for agent activity (design: no pop-ups). */
+    #[test]
+    fn agent_access_page_strings_are_extracted_and_it_raises_no_toast() {
+        let js = include_str!("../../ui/agent.js");
+        let mut n = 0;
+        let mut bad = vec![];
+        for part in js.split("tr(\"agent-").skip(1) {
+            let Some((id, tail)) = part.split_once('"') else { continue };
+            let id = format!("agent-{id}");
+            n += 1;
+            let Some(want) = en(&id, &[]).or_else(|| format_in("en", &id, &[("n", "N"), ("error", "E"), ("program", "P"), ("name", "N"), ("v", "V"), ("path", "P")])) else {
+                bad.push(format!("{id}: not in en"));
+                continue;
+            };
+            // a plain literal fallback (no concatenation) must be the en text
+            if let Some(lit) = tail.strip_prefix(", \"") {
+                if let Some((f, rest)) = lit.split_once('"') {
+                    if rest.starts_with(')') && f != want {
+                        bad.push(format!("{id}: {f:?} != {want:?}"));
+                    }
+                }
+            }
+        }
+        assert!(n > 30, "only {n} strings found in ui/agent.js");
+        assert!(bad.is_empty(), "{bad:?}");
+        let nav = include_str!("../../ui/plugins/settings.js");
+        assert!(nav.contains("I18N.tk(\"agent-nav\", \"Agent access\")") && en("agent-nav", &[]).as_deref() == Some("Agent access"));
+        for t in ["say(", "Notice(", "Notification", "toast(", "notify("] {
+            assert!(!js.contains(t), "ui/agent.js calls {t}");
+        }
+    }
 }

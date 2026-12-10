@@ -1,0 +1,221 @@
+// opensidian, a vault-compatible markdown notes app.
+// Copyright (C) 2026 Jendrik Poloczek
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* Settings › Agent access — the pane (design/mcp-design.md §3).
+   The page holds NO agent-access state of its own: every row is drawn from agent_get
+   (src-tauri/src/mcp/cfg.rs report + the socket runtime's status) and every press goes
+   through agent_set, which asks in a NATIVE window before access goes on or the mode is
+   raised (consent.rs Kind::Agent, Cancel is the default). Switching off and lowering apply at
+   once. The vault is the window's own, derived in Rust; nothing here names a vault or a path
+   the backend trusts. Nothing here is an enforcement point: the policy is checked in Rust on
+   every call (mcp-core).
+   No toasts, no pop-ups: a refused change is shown inline under the switch.
+   Markup = the settings pane's own rows (.ssec, .scard, .srow/.sinfo/.slabel/.sdesc,
+   .sctl.toggle, .sbtn), like ui/security.js. Strings: locales agent-*. */
+(() => {
+  "use strict";
+  let R = null;            // last agent_get / agent_set answer
+  let busy = false, err = "", install = null;
+  const T = window.__TAURI__;   // captured at load: plugins/loader.js deletes window.__TAURI__ before any plugin runs
+  const I18 = window.I18N;      // captured at load, before any plugin script
+  const inv = (c, a) => T.core.invoke(c, a);
+  const tr = (id, en, args) => { try { if (I18 && typeof I18.tk === "function") return I18.tk(id, en, args); } catch (_) {} return en; };
+  const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
+  const open = () => typeof settingsOpen !== "undefined" && settingsOpen && typeof sPane !== "undefined" && sPane === "agent";
+  const rebuild = () => { if (open()) build(document.getElementById("spage")); };
+  const MODES = [["read", "agent-mode-read", "Read"], ["suggest", "agent-mode-suggest", "Suggest"], ["edit", "agent-mode-edit", "Edit"]];
+  const modeName = m => { const x = MODES.find(v => v[0] === m); return x ? tr(x[1], x[2]) : m; };
+
+  async function refresh() { R = await inv("agent_get"); return R; }
+  async function set(change) {
+    if (busy) return; busy = true; err = "";
+    try { R = await inv("agent_set", { change }); }
+    catch (e) { err = String(e && e.message || e); console.error("[agent] set:", err); }
+    busy = false;
+    rebuild();
+  }
+  async function revoke(id) {
+    try { await inv("agent_revoke", { id }); } catch (e) { console.error("[agent] revoke:", e); }
+    try { await refresh(); } catch (_) {}
+    rebuild();
+  }
+
+  function toggle(on, onclick, label) {
+    const t = el("div", "sctl toggle live" + (on ? " on" : ""));
+    t.appendChild(el("i"));
+    t.setAttribute("role", "switch"); t.setAttribute("aria-checked", on ? "true" : "false");
+    if (label) t.setAttribute("aria-label", label);
+    t.tabIndex = 0;
+    t.onclick = ev => { ev.stopPropagation(); onclick(); };
+    t.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); onclick(); } };
+    return t;
+  }
+  function row(card, label, desc) {
+    const r = el("div", "srow"), info = el("div", "sinfo");
+    info.appendChild(el("div", "slabel", label));
+    if (desc) info.appendChild(el("div", "sdesc", desc));
+    r.appendChild(info); card.appendChild(r);
+    return [r, info];
+  }
+  const section = (pg, id, en) => { pg.appendChild(el("div", "ssec", tr(id, en))); const c = el("div", "scard"); pg.appendChild(c); return c; };
+
+  function status() {
+    if (!R.enabled) return tr("agent-status-off", "Status: off");
+    if (!R.running) return tr("agent-status-stopped", "Status: on, but not listening (see the log)");
+    const n = (R.clients || []).length;
+    return n ? tr("agent-status-connected", "Status: listening, agents connected: " + n, { n: String(n) })
+             : tr("agent-status-listening", "Status: listening, no agent connected");
+  }
+
+  /* connect snippets (§3): matched to the install type Rust reports, the others one click away */
+  const BIN = { linux: "opensidian", flatpak: "flatpak run --command=opensidian dev.koto.opensidian", macos: "/Applications/opensidian.app/Contents/MacOS/opensidian" };
+  function snippets(kind) {
+    const cmd = BIN[kind].split(" ");
+    const server = { command: cmd[0], args: cmd.slice(1).concat("--mcp") };
+    const json = JSON.stringify({ mcpServers: { opensidian: server } }, null, 2);
+    return [
+      ["agent-snip-claude", "Claude Code", "claude mcp add opensidian -- " + BIN[kind] + " --mcp"],
+      ["agent-snip-codex", "Codex", "codex mcp add opensidian -- " + BIN[kind] + " --mcp"],
+      ["agent-snip-gemini", "Gemini CLI (~/.gemini/settings.json)", json],
+      ["agent-snip-json", "Other clients (mcpServers JSON: Claude Desktop, Cursor, VS Code, Zed, …)", json],
+    ];
+  }
+  function claimHook(kind) {
+    const c = 'f=$(jq -r \'.tool_input.file_path // empty\'); [ -z "$f" ] || ' + BIN[kind] + ' claim "$f" --client claude-code; true';
+    return JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Write|Edit|MultiEdit", hooks: [{ type: "command", command: c }] }] } }, null, 2);
+  }
+  /* no programmatic clipboard write exists in the app (clipboard access only inside real copy
+     events): "Select" selects the block, the user copies it with Ctrl+C / ⌘C */
+  function codeBlock(card, label, text) {
+    const [r, info] = row(card, label, null);
+    r.classList.add("agentsnip");
+    const pre = el("pre", "agentcode", text);
+    pre.style.userSelect = "text"; pre.style.whiteSpace = "pre-wrap"; pre.style.wordBreak = "break-all";
+    info.appendChild(pre);
+    const b = el("button", "sbtn", tr("agent-select", "Select"));
+    b.onclick = ev => {
+      ev.stopPropagation();
+      const s = window.getSelection(), rg = document.createRange();
+      rg.selectNodeContents(pre); s.removeAllRanges(); s.addRange(rg);
+    };
+    r.appendChild(b);
+  }
+
+  function build(pg) {
+    if (!pg) return;
+    pg.innerHTML = ""; pg.className = "rows";
+    if (!R) {
+      pg.appendChild(el("div", "sempty", tr("agent-loading", "Loading…")));
+      refresh().then(rebuild, e => {
+        pg.innerHTML = "";
+        const m = String(e && e.message || e);
+        pg.appendChild(el("div", "sempty", tr("agent-unavailable", "Agent access settings could not be read: " + m, { error: m })));
+      });
+      return;
+    }
+    // access
+    let card = section(pg, "agent-section-access", "Access");
+    let [r, info] = row(card, tr("agent-switch", "Agent access"),
+      tr("agent-switch-desc", "Lets AI agents on this computer (Claude Code, Codex, Gemini CLI, …) work with this vault through the opensidian --mcp bridge. Turning it on asks in a system window; turning it off closes every session at once."));
+    r.dataset.agent = "enabled";
+    const st = el("div", "sdesc agentstatus", status()); info.appendChild(st);
+    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
+    r.appendChild(toggle(!!R.enabled, () => set({ enabled: !R.enabled }), tr("agent-switch", "Agent access")));
+
+    [r] = row(card, tr("agent-mode", "Access mode"),
+      tr("agent-mode-desc", "Read: agents only read. Suggest: agents may also propose edits that you accept or reject; the note on disk does not change until you do. Edit: agents may change notes directly (File recovery keeps every version). Raising the mode asks in a system window."));
+    const seg = el("div", "sctl agentmodeseg");
+    seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", tr("agent-mode", "Access mode"));
+    for (const [v, id, en] of MODES) {
+      const b = el("button", "sbtn" + (v === R.mode ? " acc" : ""), tr(id, en));
+      b.dataset.agentmode = v;
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === R.mode ? "true" : "false");
+      b.onclick = ev => { ev.stopPropagation(); if (v !== R.mode) set({ mode: v }); };
+      seg.appendChild(b);
+    }
+    r.appendChild(seg);
+
+    // connected clients
+    card = section(pg, "agent-section-clients", "Connected clients");
+    const cl = R.clients || [];
+    if (!cl.length) row(card, tr("agent-clients-none", "No agent is connected."), null);
+    for (const c of cl) {
+      const name = String(c.client || "?") + " " + tr("agent-client-self", "(self-reported)");
+      const bits = [];
+      if (c.hint) bits.push(tr("agent-client-hint", "started from " + c.hint, { program: String(c.hint) }));
+      if (c.last) bits.push(tr("agent-client-last", "last call: " + c.last, { name: String(c.last) }));
+      [r] = row(card, name, bits.join(" · ") || null);
+      r.dataset.agentclient = String(c.id);
+      const b = el("button", "sbtn mod-warning", tr("agent-revoke", "Revoke"));
+      b.onclick = ev => { ev.stopPropagation(); revoke(c.id); };
+      r.appendChild(b);
+    }
+
+    // per-tool switches
+    card = section(pg, "agent-section-tools", "Tools");
+    row(card, null, tr("agent-tools-desc", "Turn single tools off for this vault. A tool is offered only when the mode allows it too."));
+    const off = new Set(R.toolsOff || []);
+    for (const t of R.tools || []) {
+      const need = t.need === "allowlist" ? tr("agent-need-allowlist", "needs an allowed command")
+        : t.need === "always" ? tr("agent-need-always", "in every mode")
+        : tr("agent-need", "needs " + modeName(t.need), { v: modeName(t.need) });
+      [r] = row(card, t.name, need);
+      r.dataset.agenttool = t.name;
+      r.appendChild(toggle(!off.has(t.name), () => set({ tool: t.name, on: off.has(t.name) }), t.name));
+    }
+
+    // command allowlist
+    card = section(pg, "agent-section-commands", "Allowed commands");
+    row(card, null, tr("agent-commands-desc", "Commands an agent may run with command_run. Only view commands that change no file are offered. None by default."));
+    const allowed = new Set(R.commands || []);
+    for (const id of R.safeCommands || []) {
+      [r] = row(card, id, null);
+      r.dataset.agentcmd = id;
+      r.appendChild(toggle(allowed.has(id), () => {
+        const next = new Set(allowed); if (next.has(id)) next.delete(id); else next.add(id);
+        set({ commands: [...next] });
+      }, id));
+    }
+
+    // folders
+    card = section(pg, "agent-section-folders", "Folders");
+    const area = (label, desc, list) => {
+      const [, inf] = row(card, label, desc);
+      const t = el("textarea", "agentfolders"); t.rows = 3; t.value = (list || []).join("\n"); t.spellcheck = false;
+      t.style.width = "100%";
+      inf.appendChild(t);
+      return t;
+    };
+    const inc = area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line, relative to the vault. Empty = the whole vault."), R.include);
+    const exc = area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. An excluded folder wins over an included one."), R.exclude);
+    [r] = row(card, null, null);
+    const sv = el("button", "sbtn mod-cta", tr("agent-folders-save", "Save folders"));
+    const lines = t => t.value.split("\n").map(s => s.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean);
+    sv.onclick = ev => { ev.stopPropagation(); set({ include: lines(inc), exclude: lines(exc) }); };
+    r.appendChild(sv);
+
+    // connect snippets
+    const kinds = [["linux", "agent-snip-linux", "Linux (package or AppImage)"], ["flatpak", "agent-snip-flatpak", "Flatpak"], ["macos", "agent-snip-macos", "macOS"]];
+    if (!install) install = BIN[R.install] ? R.install : "linux";
+    card = section(pg, "agent-section-connect", "Connect an agent");
+    [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once; the agent starts the bridge itself while this app is running. Pick how opensidian is installed."));
+    const ks = el("div", "sctl agentinstall");
+    for (const [k, id, en] of kinds) {
+      const b = el("button", "sbtn" + (k === install ? " acc" : ""), tr(id, en));
+      b.onclick = ev => { ev.stopPropagation(); install = k; rebuild(); };
+      ks.appendChild(b);
+    }
+    r.appendChild(ks);
+    for (const [id, en, text] of snippets(install)) codeBlock(card, tr(id, en), text);
+    if (R.path) row(card, null, tr("agent-vault-note", "Several vaults open? Add --vault " + R.path + " after --mcp to reach this one.", { path: String(R.path) }));
+
+    // claim hook (§11.9)
+    card = section(pg, "agent-section-claim", "Claim hook");
+    codeBlock(card, tr("agent-claim-desc", "Tells opensidian which file changes an agent made with its own tools, so they show as agent changes. Add this to Claude Code's settings.json (needs jq)."), claimHook(install));
+    if (typeof updateTitle === "function") updateTitle();
+  }
+
+  window.__osAgent = { build, refresh, get: () => R };
+  // the runtime's session table changed (connect, revoke, access off): the open pane follows
+  try { T.event.listen("agent:sessions", () => { if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
+})();

@@ -6614,7 +6614,17 @@ async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_
 #[tauri::command]
 fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
-    Ok(agent_report(&filehist::vault_id(&p)))
+    let mut r = agent_report(&filehist::vault_id(&p));
+    // for the connect snippets: this vault (--vault) and how this copy was installed
+    r["path"] = serde_json::json!(p.to_string_lossy());
+    r["install"] = serde_json::json!(if cfg!(target_os = "macos") {
+        "macos"
+    } else if std::env::var_os("FLATPAK_ID").is_some() {
+        "flatpak"
+    } else {
+        "linux"
+    });
+    Ok(r)
 }
 
 /// the stored state + what the runtime serves now (running, sockets, connected clients)

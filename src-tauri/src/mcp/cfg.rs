@@ -277,7 +277,8 @@ pub fn report(a: &Access, vault_id: &str) -> Value {
     json!({
         "enabled": a.enabled,
         "vault": vault_id,
-        "mode": va.mode,
+        // the mode in force (a missing or unknown stored value reads as the default, Suggest)
+        "mode": a.mode(vault_id).as_str(),
         "toolsOff": va.tools_off,
         "commands": va.commands,
         "include": va.include,
@@ -381,6 +382,9 @@ mod tests {
         let p = a.policy(V);
         assert!(p.command_allowlist.is_empty() && p.include.is_empty() && p.exclude.is_empty());
         assert_eq!(p.allowed_tools().len(), 20, "Suggest mode lists 20 tools");
+        // the Settings page reads the mode in force, never an empty stored value
+        assert_eq!(report(&a, V)["mode"], "suggest");
+        assert_eq!(report(&a, V)["tools"].as_array().map(Vec::len), Some(opensidian_mcp_core::policy::TOOLS.len()));
         // malformed values read as the defaults
         let a = Access::from_cfg(&json!({KEY: {"enabled": "yes", "vaults": {V: {"mode": "root", "commands": ["rm"], "toolsOff": ["nope"]}}}}));
         assert!(!a.enabled);
