@@ -2779,13 +2779,17 @@ async function createNote(name, content) {
   return "ok";
 }
 
+// as-encode (#474) harness counter: running total of bytes TextEncoder-encoded on the main thread by saves.
+// Nothing on the save path encodes any more (the byte count comes from write_note), so it stays 0;
+// it is still emitted on every save span so the harness can tell 0 apart from a missing counter.
+const saveEncBytes = 0;
 async function writeNote(name, content, expect) {   // every save funnels here so graphs live-update
   const t0 = perf.now();
   // F1: REJECTS if the bytes did not land. pf-save: -> the file's stamp; `expect` = refuse "stale" unless the disk still has it
   // as-encode (#474): -> { stamp, bytes } (bytes = the UTF-8 size the backend wrote, see WriteRes)
   const r = await inv("write_note", expect ? { name, content, expect } : { name, content });
   await afterWrite(name);
-  perf.mark("save", t0, { bytes: content.length });
+  perf.mark("save", t0, { bytes: content.length, enc_bytes: saveEncBytes });
   return r;
 }
 async function afterWrite(name) {           // bookkeeping shared by write + create
