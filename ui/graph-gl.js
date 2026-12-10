@@ -69,7 +69,7 @@
   // the clear). It used to clear to a literal dark, which was one palette's crust behind every other
   // palette's light mode (goal graphtheme, D2).
   function create(cv, onLost, bg) {
-    const attrs = { antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: false, alpha: false, depth: false, stencil: false };
+    const attrs = { antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: false, alpha: true, depth: false, stencil: false };
     let gl = null, ver = 0;
     try { gl = cv.getContext("webgl2", attrs); if (gl) ver = 2; } catch (e) { gl = null; }
     if (!gl) { try { gl = cv.getContext("webgl", attrs) || cv.getContext("experimental-webgl", attrs); if (gl) ver = 1; } catch (e) { gl = null; } }
