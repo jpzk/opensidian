@@ -36,8 +36,8 @@ Rust core: McpHost
 - `McpHost` (new `src-tauri/src/mcp/`): MCP protocol handling, policy,
   verb dispatch, audit. Verbs call the same Rust functions that back the
   existing tauri commands; they do not go through the plugin JS layer.
-- Transport: a Unix domain socket under `$XDG_RUNTIME_DIR` (Flatpak:
-  `$XDG_RUNTIME_DIR/app/dev.koto.opensidian/`), mode 0600. No TCP port.
+- Transport: a Unix domain socket, mode 0600, in a per-user private
+  directory (paths per platform in §9). No TCP port.
 - Bridge: `opensidian --mcp` is a thin stdio↔socket relay, so clients
   that expect a stdio server can launch it. It never starts the app.
   - Access disabled → exits with "Agent access is off — enable it in
@@ -60,7 +60,8 @@ opensidian), plus command-palette entries "Agent access: enable/disable".
   confirm.
 - **Status**: stopped / listening / N agents connected.
 - **Connect snippet** with copy button, matched to the install type:
-  - native/AppImage: `claude mcp add opensidian -- opensidian --mcp`
+  - Linux native/AppImage: `claude mcp add opensidian -- opensidian --mcp`
+  - macOS: `claude mcp add opensidian -- /Applications/opensidian.app/Contents/MacOS/opensidian --mcp`
   - Flatpak: `claude mcp add opensidian -- flatpak run --command=opensidian dev.koto.opensidian --mcp`
 - **Per-vault policy**: access tier (§4), folder include/exclude scopes,
   `command.run` allowlist.
@@ -205,4 +206,60 @@ view of the audit log.
 - Token storage format in cfgstore and revocation UX details.
 - Exact colour tokens (must be our own, recorded in `ui/census.js`).
 - Whether `ui.*` verbs should be grantable per verb, not only per tier.
-- Windows/macOS transport (named pipe / socket path) — Linux first.
+- Windows (named pipe) is out of scope for now; Linux and macOS are the
+  targets.
+
+## 9. Platforms: Linux and macOS
+
+Both are first-class targets from phase 1. Windows is out of scope for
+now. Everything platform-specific sits behind small `cfg` shims; the
+MCP host, policy, verbs and UI are shared.
+
+### Socket location
+
+- Linux: `$XDG_RUNTIME_DIR/opensidian/mcp.sock` (tmpfs, per user, 0700).
+  Flatpak: `$XDG_RUNTIME_DIR/app/dev.koto.opensidian/mcp.sock`, which
+  the host side can reach.
+- macOS: `$TMPDIR/opensidian/mcp.sock`. `$TMPDIR` is the per-user
+  `/var/folders/...` directory, already private to the user. Keep the
+  full path under macOS's 104-byte `sun_path` limit; if it would
+  exceed it, refuse to start with a clear error rather than truncate.
+- Both: parent dir 0700, socket 0600, and the server checks the peer's
+  uid on every connection (`SO_PEERCRED` on Linux, `getpeereid` /
+  `LOCAL_PEERCRED` on macOS) and drops anything that isn't the same user.
+- The bridge finds the socket by the same rule, so no path is ever
+  configured by hand.
+
+### Bridge binary
+
+- Linux: the installed `opensidian` binary, or via
+  `flatpak run --command=opensidian dev.koto.opensidian --mcp`.
+- macOS: `opensidian.app/Contents/MacOS/opensidian --mcp`. The `--mcp`
+  path must return before any AppKit/tauri setup, so it never shows a
+  Dock icon or a window.
+
+### Native pieces
+
+- Consent dialogs: reuse `consent.rs` as is — GTK on Linux, the
+  existing NSAlert sheet (`macos::consent_alert`) on macOS.
+- Window title suffix: set through tauri on both; on macOS also show it
+  in the window's subtitle so it stays visible in a unified toolbar.
+- "Window hidden" detection (for holding GUI actions): GTK window state
+  on Linux, `NSWindow.occlusionState` on macOS.
+- System notifications ("Agent wants to open X"): libnotify / portal
+  on Linux, `UNUserNotificationCenter` on macOS, both through `objc2` /
+  existing deps — no new crate unless unavoidable.
+
+### Sandboxing
+
+- Linux: the socket dir must be in landlock's allowed write roots
+  (`sandbox.rs`), and in the Flatpak it lives under the app's own
+  runtime dir, so no extra `finish-args` are needed.
+- macOS: no extra entitlement needed for a socket under `$TMPDIR`.
+
+### Testing
+
+- The policy, verbs and protocol tests are platform-neutral `cargo
+  test`.
+- Socket, peer-credential and bridge tests run on both Linux and macOS
+  in CI.
