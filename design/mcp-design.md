@@ -1,0 +1,208 @@
+# Agent access (MCP) — design
+
+Status: draft, not implemented. Branch `design/mcp`.
+
+opensidian ships an MCP server as a core feature so a local agent
+(Claude Code, Claude Desktop, any MCP client) can read the vault, steer
+the UI and propose edits, without ever getting raw access to the
+webview, the filesystem outside the vault, processes or the network.
+
+## 1. Principles
+
+1. **Intents, not puppetry.** The agent calls typed, schema-checked verbs.
+   It never sees the DOM, selectors, JS eval, or paths outside the vault.
+2. **Rust is the trust boundary.** The MCP host lives in the Rust core,
+   not in the webview and not in the community-plugin JS API.
+3. **Off by default, controlled from the GUI only.**
+4. **Always visible.** Nothing the agent does to the GUI happens unseen.
+5. **Reversible.** Every agent write is snapshotted and undoable.
+6. **No ambient power.** No spawn, network, plugin install/trust, security
+   settings or secrets verbs exist at all — not behind a flag.
+
+## 2. Architecture
+
+```
+agent (Claude Code etc.)
+   │ stdio
+opensidian --mcp   (bridge)
+   │ unix socket, 0600
+Rust core: McpHost
+   ├ policy + consent + audit
+   ├ vault ops (existing fns)
+   └ emit "agent:intent" ──▶ UI
+                  fixed switch, no eval
+```
+
+- `McpHost` (new `src-tauri/src/mcp/`): MCP protocol handling, policy,
+  verb dispatch, audit. Verbs call the same Rust functions that back the
+  existing tauri commands; they do not go through the plugin JS layer.
+- Transport: a Unix domain socket under `$XDG_RUNTIME_DIR` (Flatpak:
+  `$XDG_RUNTIME_DIR/app/dev.koto.opensidian/`), mode 0600. No TCP port.
+- Bridge: `opensidian --mcp` is a thin stdio↔socket relay, so clients
+  that expect a stdio server can launch it. It never starts the app.
+  - Access disabled → exits with "Agent access is off — enable it in
+    opensidian Settings › Agent access".
+  - App not running → exits with a clear message.
+- UI actions: Rust emits a typed `agent:intent` event; the frontend
+  handles it with a fixed `switch` over known intents. Unknown intents
+  are dropped and logged.
+- Protocol revision: stay on the MCP revision before 2026-07-28 for now
+  (Claude Code's v2 runtime does not register channel servers that
+  negotiate 2026-07-28; see §6).
+
+## 3. GUI: Settings › Agent access
+
+Its own Settings page (the stock "Core plugins" tab is removed in
+opensidian), plus command-palette entries "Agent access: enable/disable".
+
+- **Master switch**, default off. Enabling asks a native confirm (same
+  mechanism as `consent.rs`, Deny default). Disabling is instant, no
+  confirm.
+- **Status**: stopped / listening / N agents connected.
+- **Connect snippet** with copy button, matched to the install type:
+  - native/AppImage: `claude mcp add opensidian -- opensidian --mcp`
+  - Flatpak: `claude mcp add opensidian -- flatpak run --command=opensidian dev.koto.opensidian --mcp`
+- **Per-vault policy**: access tier (§4), folder include/exclude scopes,
+  `command.run` allowlist.
+- **Clients**: approved agents (name, vault, tier, last seen), revoke
+  each, "Disconnect all".
+- **Activity**: link to the activity feed (§7).
+
+### Lifecycle
+
+- Enable → create socket, accept connections.
+- Disable → stop accepting, close every session with
+  "access disabled by user", remove the socket.
+- First connection of a client to a vault → native consent: "Allow
+  <client> to access <vault> at <tier>?" Deny default. Approval issues a
+  per-client token bound to the vault's trust key.
+
+### Where state lives
+
+Switch, tokens, tiers and grants live in the **app config (cfgstore)**,
+never in `.obsidian/`. A synced, shared or downloaded vault must not be
+able to switch agent access on or raise its tier — same reasoning as
+vault trust and spawn grants. Folder scopes may be stored per vault, but
+only the app can enable access or raise a tier.
+
+## 4. Verbs, by tier
+
+Tiers are per vault and opt-in. Raising a tier goes through the native
+"lower protection" confirm. Default on first enable: Read + Navigate.
+
+1. **Read**
+   - `vault.search`, `note.read`, `note.outline`, `links.backlinks`,
+     `tags.list`
+   - `workspace.state`: open tabs, active note, selection as line range
+     (text only on request)
+   - notes as MCP resources (`note://<path>`)
+2. **Navigate** (UI only, no data change)
+   - `ui.open_note(path, line?, split?)`, `ui.reveal_in_tree`,
+     `ui.search(query)`, `ui.open_graph(local?)`, `ui.close_tab`
+3. **Propose edits** (default write mode)
+   - `note.propose_edit(path, base_hash, patch)`,
+     `note.propose_create(path, content)`
+   - shown as an attributed diff; Accept/Reject; the call blocks on the
+     answer. `base_hash` mismatch (user edited since) → refused.
+4. **Direct edits** (separate native confirm to enable)
+   - same verbs without review; a File recovery snapshot is taken first.
+5. **Commands**
+   - `command.run(id)` for allowlisted command-palette ids only.
+
+### Never exposed
+
+Process spawn, network, opening links, plugin install/enable/trust,
+Settings › Security, secrets/keychain, anything outside the vault.
+
+### Limits
+
+- Path scope checked in Rust with the same no-symlink, in-vault rules
+  as `plugins.rs`.
+- Read size caps (`read_checked` pattern), bounded in-flight queue
+  (`MAX_IN_FLIGHT` pattern), per-client rate limit.
+- Note contents are untrusted input to the agent (prompt injection).
+  With no network or spawn verbs, the worst case is a wrong edit, which
+  is reviewed or snapshotted.
+
+## 5. Agent → user, user → agent
+
+The agent's answers to a push come back through a `reply` tool and show
+in the activity feed / a side panel. They never land in a note except
+through the edit rules of §4.
+
+"Send to agent" (editor context menu, command palette) queues the
+selection or note plus an instruction. Nothing leaves without a click,
+and every item appears in the feed.
+
+## 6. Push delivery
+
+1. **Claude Code channels** (research preview, verified in docs
+   2026-12): the server declares `capabilities.experimental
+   ['claude/channel'] = {}` and emits `notifications/claude/channel`
+   with `content` and `meta` (keys: letters, digits, underscore only),
+   e.g. `{note, line_from, line_to, vault}`. Claude acts in the running
+   session immediately.
+   - Custom channels need
+     `claude --dangerously-load-development-channels server:opensidian`
+     until allowlisted.
+   - Needs claude.ai or Console auth; Team/Enterprise need
+     `channelsEnabled` from an admin.
+   - Do **not** declare `claude/channel/permission`: opensidian must not
+     approve the agent's tool use.
+2. **Fallback for any client**: `agent.inbox.wait(timeout)` long-poll
+   tool that returns the next queued item.
+3. Passive: pending items visible via `workspace.state` on the next turn.
+
+## 7. Visibility
+
+Rule: the agent never does anything in the GUI that the user can't see.
+
+### Presence
+
+- **Connected, idle**: small neutral status-bar badge + window title
+  suffix "— agent connected" (set from Rust, so plugin CSS can't hide
+  it). No border, no colour, nothing animated.
+- **Acting**: an agent-coloured workspace border fades in when a GUI
+  action starts, stays through a burst, fades out ~1.5 s after the last
+  action. Badge switches to its active state.
+- **Read-only calls** (search, read): no border; activity-feed entry and
+  a brief badge flicker only.
+
+### Per-action attribution
+
+- Navigation: toast ("Agent opened Projects/plan.md"), brief highlight
+  of the touched tab / tree item.
+- Agent marker: a distinct agent-coloured caret/range when the agent
+  points at a location, never mistaken for the user's cursor.
+- Proposed edits: attributed diff.
+- Direct edits: inserted/changed text stays agent-highlighted until the
+  user has seen it; unreviewed tabs get a dot.
+- Undo: each agent action is a separate, labelled undo step, never
+  merged with user typing.
+
+### Activity feed
+
+Live side panel of every MCP call: time, client, verb, target, result,
+links to note / diff / snapshot. Disconnect button. It is the readable
+view of the audit log.
+
+### Pacing and focus
+
+- Minimum gap between GUI actions (~300 ms); bursts coalesce into one
+  toast ("Agent opened 4 notes").
+- Window minimized/hidden/other workspace → GUI actions are held and a
+  system notification says "Agent wants to open X". Read calls proceed
+  (and appear in the feed).
+- While the user is typing, the agent cannot switch tabs or move the
+  caret; navigation opens in a background tab or waits for a typing
+  pause, announced either way.
+- No silent verbs and no setting that hides the feed. Toasts can be
+  reduced to feed-only; badge and window title cannot be turned off.
+
+## 8. Open questions
+
+- Default write mode: propose (current choice) vs direct + snapshot.
+- Token storage format in cfgstore and revocation UX details.
+- Exact colour tokens (must be our own, recorded in `ui/census.js`).
+- Whether `ui.*` verbs should be grantable per verb, not only per tier.
+- Windows/macOS transport (named pipe / socket path) — Linux first.
