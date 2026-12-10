@@ -6606,6 +6606,42 @@ async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_
     Ok(pid)
 }
 
+/* agent access (MCP), Settings › Agent access: the stored state for this window's vault.
+   gate: trust — read only; the vault id is derived in Rust from the window's own vault
+   (filehist::vault_id of cur_vault), never taken from page args. */
+#[tauri::command]
+fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
+    let p = cur_vault(&v).ok_or("no vault is open in this window")?;
+    Ok(mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()), &filehist::vault_id(&p)))
+}
+
+/* agent access (MCP): one settings change (switch, mode, tool, allowlist, folders).
+   gate: consent — switching access on or raising the vault's mode is written only after the
+   native Agent dialog's Allow (mcp::cfg::set_with -> consent::ask_sync; Cancel is the default,
+   nothing answers it for the user); switching off and lowering are written at once. The vault
+   is the window's own (Rust), never a page arg; the state goes to cfgstore, never .obsidian/. */
+#[tauri::command]
+async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde_json::Value) -> Result<serde_json::Value, String> {
+    let p = cur_vault(&v).ok_or("no vault is open in this window")?;
+    let id = filehist::vault_id(&p);
+    let c = mcp::cfg::change_from_page(&change, &id)?;
+    let stored = mcp::cfg::Access::from_cfg(&cfg_value());
+    let (path, sid) = (p.to_string_lossy().into_owned(), id.clone());
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        mcp::cfg::set_with(&stored, c, &path, &sid, |k, q| consent::ask_sync(&win, k, q))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    match out {
+        Some(c) => {
+            cfg_try_update(&[cfgstore::Op::Agent(c.clone())])?;
+            eprintln!("[agent] set {c:?}");
+        }
+        None => eprintln!("[agent] set: cancelled in the confirm, nothing written"),
+    }
+    Ok(mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()), &id))
+}
+
 #[tauri::command]
 async fn security_set(win: tauri::Window, field: String, on: bool) -> Result<serde_json::Value, String> {
     let (field, on) = security::validate(&field, on)?;
@@ -10498,7 +10534,7 @@ fn main() {
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,
-            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
+            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
             desk_http_request, desk_shell,
             plugin_store::store_list, plugin_store::store_detail, plugin_store::store_install, plugin_store::store_uninstall,

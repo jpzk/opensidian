@@ -62,6 +62,10 @@ pub const DEVICE_TITLE: &str = "opensidian: allow device access?";
 pub const ATTACH_TITLE: &str = "opensidian: attach file?";
 /// #251: the acknowledgement of plugin code that is new in a trusted vault or changed on disk
 pub const PLUGIN_ACK_TITLE: &str = "opensidian: allow plugin code?";
+/// agent access: the confirm before access is switched on or a vault's mode is raised
+pub const AGENT_TITLE: &str = "opensidian: allow agent access?";
+/// agent access: the question at the first connection of an agent client to a vault
+pub const AGENT_CONNECT_TITLE: &str = "opensidian: allow agent to connect?";
 /// #74: the third button of a plugin's spawn question (never on Trust / open)
 pub const ALWAYS_LABEL: &str = "Al_ways allow this program";
 
@@ -82,6 +86,10 @@ pub enum Kind {
     Attach,
     /// #251: plugins_pin_ack (plugin code new or changed on disk)
     PluginAck,
+    /// agent access (MCP): switching it on, or raising a vault's mode (main.rs agent_set)
+    Agent,
+    /// agent access (MCP): the first connection of an agent client to a vault (mcp::server)
+    AgentConnect,
 }
 
 /// F6: the most variables, and bytes (key + value + 2 each), a plugin may lay
@@ -645,6 +653,80 @@ pub fn open_question(sp: &Spec, target: &str) -> Question {
     Question { head: OPEN_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
+const AGENT_HEAD: &str = "Let AI agents on this computer use this vault?";
+const AGENT_MODE_HEAD: &str = "Give agents more power in this vault?";
+const AGENT_CONNECT_HEAD: &str = "An agent wants to connect to this vault.";
+
+/// what each mode lets an agent do, in the dialogs' words (Rust constants only)
+fn mode_words(mode: &str) -> &'static str {
+    match mode {
+        "read" => "Read: it can read and search notes and canvases, nothing else.",
+        "edit" => "Edit: it can change, create and edit notes and canvases DIRECTLY, without asking you first                    (File recovery keeps a snapshot before every change).",
+        _ => "Suggest: it can read notes and propose changes; nothing in the vault changes until you accept a proposal.",
+    }
+}
+
+/// agent access: the confirm before the master switch goes on. `vault` = the window's vault
+/// path as Rust holds it, `mode` = the stored mode of that vault (mcp::cfg, never page text)
+pub fn agent_enable_text(vault: &str, mode: &str) -> String {
+    format!(
+        "Agent access lets AI agent programs on this computer (Claude Code, Codex, Gemini CLI and \
+         others) use your vaults through \"opensidian --mcp\" while opensidian is running.\n\n\
+         Vault: {}\nMode: {}\n\n\
+         Every agent client is asked about again when it first connects to a vault. Nothing is ever \
+         stored in the vault: the setting lives in opensidian's own config. Switching Agent access \
+         off in Settings ends every agent session at once.",
+        shown(vault),
+        mode_words(mode)
+    )
+}
+
+pub fn agent_enable_question(vault: &str, mode: &str) -> Question {
+    let text = agent_enable_text(vault, mode);
+    Question { head: AGENT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+/// agent access: the confirm before a vault's mode is raised (Read -> Suggest -> Edit)
+pub fn agent_mode_text(vault: &str, from: &str, to: &str) -> String {
+    format!(
+        "Vault: {}\n\nNow: {}\nAfter: {}\n\nThis applies to every agent connected to this vault, \
+         at once. Lowering the mode again never asks.",
+        shown(vault),
+        mode_words(from),
+        mode_words(to)
+    )
+}
+
+pub fn agent_mode_question(vault: &str, from: &str, to: &str) -> Question {
+    let text = agent_mode_text(vault, from, to);
+    Question { head: AGENT_MODE_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+/// agent access: the first connection of an agent client. `client` is what the client says
+/// about itself (MCP clientInfo.name) — shown "(self-reported)", Debug-quoted, never trusted;
+/// `hint` = mcp::sock::parent_hint of the bridge process (best effort, may be absent)
+pub fn agent_connect_text(client: &str, hint: Option<&str>, vault: &str, mode: &str) -> String {
+    let started = match hint {
+        Some(h) => format!("{} (best guess, from the process list)", shown(h)),
+        None => "unknown".into(),
+    };
+    format!(
+        "Client: {} (self-reported)\nStarted by: {}\nVault: {}\nMode: {}\n\n\
+         The client's name is what the program says about itself: any program running as you can \
+         claim any name. Press Allow only if you started this agent yourself just now. The answer \
+         covers this one connection; a new connection asks again.",
+        shown(client),
+        started,
+        shown(vault),
+        mode_words(mode)
+    )
+}
+
+pub fn agent_connect_question(client: &str, hint: Option<&str>, vault: &str, mode: &str) -> Question {
+    let text = agent_connect_text(client, hint, vault, mode);
+    Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
 /// the dialog's answer. Only answer_of() makes Once / Always — from a GTK response
 /// the user produced by pressing Allow once / Trust / Always allow this program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -753,6 +835,8 @@ pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Res
         Kind::Device(_) => "device",
         Kind::Attach => "attach",
         Kind::PluginAck => "plugin-ack",
+        Kind::Agent => "agent",
+        Kind::AgentConnect => "agent-connect",
     };
     eprintln!("[consent] {what}: asking");
     let yes = tauri::async_runtime::spawn_blocking(move || {
@@ -763,6 +847,17 @@ pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Res
     .unwrap_or(false);
     eprintln!("[consent] {what}: {}", if yes { "allowed" } else { "denied" });
     Ok(yes)
+}
+
+/// agent access: the synchronous door for a thread that is not tauri's (an agent connection's
+/// worker in mcp::server): a place from admit() (EBUSY = NO, nothing asked), then the same native
+/// question as ask(). BLOCKS until the answer; never call it on the main thread.
+pub fn ask_sync(win: &tauri::Window, kind: Kind, q: Question) -> bool {
+    let Ok(_slot) = admit() else { return false };
+    eprintln!("[consent] {kind:?}: asking");
+    let yes = ask_blocking(win, kind, q);
+    eprintln!("[consent] {kind:?}: {}", if yes { "allowed" } else { "denied" });
+    yes
 }
 
 /* #296: how a question takes the screen. The trust, security and offline-open questions answer
@@ -791,8 +886,10 @@ pub struct Presentation {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn presentation(kind: Kind) -> Presentation {
     match kind {
-        Kind::Spawn => Presentation { modal: false, take_focus: false },
-        Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck => {
+        // an agent connects on its own schedule (the user typed into a terminal, not into us):
+        // like a spawn, the question maps without taking the keyboard
+        Kind::Spawn | Kind::AgentConnect => Presentation { modal: false, take_focus: false },
+        Kind::Agent | Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck => {
             Presentation { modal: true, take_focus: true }
         }
     }
@@ -860,6 +957,8 @@ fn present(parent: Option<gtk::Window>, kind: Kind, q: &Question, on: impl FnOnc
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::Agent => (AGENT_TITLE, "_Cancel", "_Allow"),
+        Kind::AgentConnect => (AGENT_CONNECT_TITLE, "_Deny", "_Allow"),
     };
     let head = q.head.as_str();
     // the head is ours; the body (page values) goes into a read-only TextView
@@ -968,6 +1067,8 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::Agent => (AGENT_TITLE, "_Cancel", "_Allow"),
+        Kind::AgentConnect => (AGENT_CONNECT_TITLE, "_Deny", "_Allow"),
     };
     // GTK mnemonics ("_Trust") have no meaning in AppKit
     let plain = |s: &str| s.replace('_', "");
@@ -1008,6 +1109,8 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::Agent => (AGENT_TITLE, "_Cancel", "_Allow"),
+        Kind::AgentConnect => (AGENT_CONNECT_TITLE, "_Deny", "_Allow"),
     };
     eprintln!("[consent] dialog text: {:?}", q.log);
     let how = presentation(kind);
@@ -1036,6 +1139,71 @@ mod win32;
 mod tests {
     use super::*;
 
+    /* agent access: switching it on and raising a vault's mode go through set_with, whose only
+       yes is the native Agent question's Allow — tested through ask_with (the dialog seam every
+       question here is tested through), never a bypass. Cancel, a dialog that could not be
+       shown, one closed without an answer, and an Always (no Remember) all write NOTHING;
+       switching off and lowering never ask. */
+    #[test]
+    fn agent_enable_and_mode_raise_require_the_consent_answer() {
+        use crate::mcp::cfg::{set_with, Access, Change, VaultAccess};
+        const V: &str = "0123456789abcdef0123456789abcdef";
+        // the answer the "user" gives in the dialog; None = the dialog could not be presented
+        fn by(a: Option<Answer>) -> impl FnOnce(Kind, Question) -> bool {
+            move |k, q| ask_with(k, q, move |_, _, tx| a.is_some_and(|a| tx.send(a).is_ok()))
+        }
+        let closed = |k, q| ask_with(k, q, |_, _, tx| { drop(tx); true });
+        let never = |k: Kind, _q: Question| -> bool { panic!("{k:?} asked for a change that lowers nothing") };
+        let off = Access::default();
+        let on = Access { enabled: true, ..Access::default() };
+        let enable = Change::Enabled(true);
+        for a in [Some(Answer::No), None, Some(Answer::Always)] {
+            assert_eq!(set_with(&off, enable.clone(), "/v", V, by(a)), Ok(None), "{a:?} must not enable");
+        }
+        assert_eq!(set_with(&off, enable.clone(), "/v", V, closed), Ok(None));
+        assert_eq!(set_with(&off, enable.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(enable.clone())));
+        // what is on screen: the Agent kind, the vault and the mode from Rust
+        let seen = std::cell::RefCell::new(None);
+        let _ = set_with(&off, enable.clone(), "/my/vault", V, |k, q| {
+            *seen.borrow_mut() = Some((k, q.head.clone(), q.text.clone()));
+            false
+        });
+        let (k, head, text) = seen.into_inner().expect("enabling must ask");
+        assert_eq!(k, Kind::Agent);
+        assert_eq!(head, AGENT_HEAD);
+        assert!(text.contains("\"/my/vault\"") && text.contains("Suggest:"), "{text}");
+        // raising Suggest -> Edit and Read -> Suggest
+        let edit = Change::Mode { vault: V.into(), mode: "edit".into() };
+        assert_eq!(set_with(&on, edit.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
+        assert_eq!(set_with(&on, edit.clone(), "/v", V, by(None)), Ok(None));
+        assert_eq!(set_with(&on, edit.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(edit)));
+        let mut read = on.clone();
+        read.vaults.insert(V.into(), VaultAccess { mode: "read".into(), ..Default::default() });
+        let sug = Change::Mode { vault: V.into(), mode: "suggest".into() };
+        assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
+        assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(sug)));
+        // off, lowering, tools: written at once, nothing asked
+        assert_eq!(set_with(&on, Change::Enabled(false), "/v", V, never), Ok(Some(Change::Enabled(false))));
+        let low = Change::Mode { vault: V.into(), mode: "read".into() };
+        assert_eq!(set_with(&on, low.clone(), "/v", V, never), Ok(Some(low)));
+        // an invalid change is refused before anything is asked
+        assert!(set_with(&off, Change::Mode { vault: V.into(), mode: "root".into() }, "/v", V, never).is_err());
+    }
+
+    /// the first-connect question names the client as self-reported, Debug-quoted (a newline in
+    /// the name cannot fake a line), with the parent-process hint as a best guess
+    #[test]
+    fn agent_connect_question_marks_the_name_self_reported() {
+        let q = agent_connect_question("claude\nVault: \"/other\"", Some("bash"), "/v", "suggest");
+        assert_eq!(q.head, AGENT_CONNECT_HEAD);
+        assert!(q.text.starts_with("Client: \"claude\\nVault: \\\"/other\\\"\" (self-reported)\n"), "{}", q.text);
+        assert!(q.text.contains("Started by: \"bash\" (best guess"));
+        assert!(agent_connect_question("x", None, "/v", "read").text.contains("Started by: unknown"));
+        assert!(!presentation(Kind::AgentConnect).take_focus, "an agent connects on its own schedule");
+        assert!(!ask_with(Kind::AgentConnect, agent_connect_question("x", None, "/v", "read"), |_, _, tx| tx.send(Answer::No).is_ok()));
+        assert!(ask_with(Kind::AgentConnect, agent_connect_question("x", None, "/v", "read"), |_, _, tx| tx.send(Answer::Once).is_ok()));
+    }
+
     /* #296: a plugin's spawn question maps without the keyboard and without a modal grab (what
        the user types for the quick switcher / palette / a note stays there and cannot answer
        it); the questions that answer the user's own action keep modal + focus. */
@@ -1048,7 +1216,7 @@ mod tests {
 
     #[test]
     fn the_questions_that_answer_a_user_action_stay_modal_and_focused() {
-        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck] {
+        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck, Kind::Agent] {
             assert_eq!(presentation(k), Presentation { modal: true, take_focus: true }, "{k:?}");
         }
         assert_ne!(presentation(Kind::Spawn), presentation(Kind::Trust));

@@ -17,6 +17,7 @@
      Disabling and lowering are written at once, no dialog.
    - Missing or malformed = the default: off, Suggest, every tool on, no commands, no
      folder filter. */
+use crate::consent;
 use opensidian_mcp_core::paths::VaultPath;
 use opensidian_mcp_core::policy::{tool_spec, Mode, Policy};
 use serde::{Deserialize, Serialize};
@@ -196,6 +197,94 @@ pub fn decide(stored: &Access, c: Change, confirmed: bool) -> Option<Change> {
         return None;
     }
     Some(c)
+}
+
+/// the native question a change needs before it is written (None = it lowers nothing and
+/// is written at once). `vault_path` = the window's vault path as Rust holds it.
+pub fn question(stored: &Access, c: &Change, vault_path: &str, vault_id: &str) -> Option<(consent::Kind, consent::Question)> {
+    if !needs_consent(stored, c) {
+        return None;
+    }
+    Some(match c {
+        Change::Mode { vault, mode } => {
+            (consent::Kind::Agent, consent::agent_mode_question(vault_path, stored.mode(vault).as_str(), mode))
+        }
+        _ => (consent::Kind::Agent, consent::agent_enable_question(vault_path, stored.mode(vault_id).as_str())),
+    })
+}
+
+/// THE gate of agent_set: validate, then — when the change lowers a protection — ask the
+/// native question through `ask` (production: consent::ask_sync; nothing else answers it) and
+/// let the change through only on its Allow. Some(change) = write it; None = nothing written.
+pub fn set_with(
+    stored: &Access,
+    c: Change,
+    vault_path: &str,
+    vault_id: &str,
+    ask: impl FnOnce(consent::Kind, consent::Question) -> bool,
+) -> Result<Option<Change>, String> {
+    let c = validate(c)?;
+    let confirmed = match question(stored, &c, vault_path, vault_id) {
+        Some((k, q)) => ask(k, q),
+        None => false,
+    };
+    Ok(decide(stored, c, confirmed))
+}
+
+/// the page's request, with the vault filled in by Rust: {"enabled":b} | {"mode":m} |
+/// {"tool":t,"on":b} | {"commands":[..]} | {"include":[..],"exclude":[..]}
+pub fn change_from_page(v: &Value, vault_id: &str) -> Result<Change, String> {
+    let vault = vault_id.to_string();
+    let list = |k: &str| -> Result<Vec<String>, String> {
+        match &v[k] {
+            Value::Null => Ok(Vec::new()),
+            Value::Array(a) if a.len() <= LIST_MAX => {
+                a.iter().map(|x| x.as_str().map(str::to_string).ok_or_else(|| format!("agent access: {k} must be strings"))).collect()
+            }
+            _ => Err(format!("agent access: {k} must be a list of at most {LIST_MAX}")),
+        }
+    };
+    if let Some(on) = v["enabled"].as_bool() {
+        return Ok(Change::Enabled(on));
+    }
+    if let Some(m) = v["mode"].as_str() {
+        return Ok(Change::Mode { vault, mode: m.into() });
+    }
+    if let (Some(t), Some(on)) = (v["tool"].as_str(), v["on"].as_bool()) {
+        return Ok(Change::Tool { vault, tool: t.into(), on });
+    }
+    if v.get("commands").is_some() {
+        return Ok(Change::Commands { vault, ids: list("commands")? });
+    }
+    if v.get("include").is_some() || v.get("exclude").is_some() {
+        return Ok(Change::Folders { vault, include: list("include")?, exclude: list("exclude")? });
+    }
+    Err("agent access: unknown change".into())
+}
+
+fn need_str(n: opensidian_mcp_core::policy::Need) -> &'static str {
+    use opensidian_mcp_core::policy::Need;
+    match n {
+        Need::Mode(m) => m.as_str(),
+        Need::Allowlist => "allowlist",
+        Need::Always => "always",
+    }
+}
+
+/// what the Settings page shows for one vault
+pub fn report(a: &Access, vault_id: &str) -> Value {
+    let va = a.vault(vault_id);
+    json!({
+        "enabled": a.enabled,
+        "vault": vault_id,
+        "mode": va.mode,
+        "toolsOff": va.tools_off,
+        "commands": va.commands,
+        "include": va.include,
+        "exclude": va.exclude,
+        "safeCommands": SAFE_COMMANDS,
+        "tools": opensidian_mcp_core::policy::TOOLS.iter().map(|t| json!({"name": t.name, "need": need_str(t.need)})).collect::<Vec<_>>(),
+    })
 }
 
 /// the record of one vault inside the key's object (created when absent or not an object)
