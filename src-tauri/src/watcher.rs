@@ -15,11 +15,11 @@
 //! the tick re-walks and stats it (heal_short_walk), because a short walk and
 //! a mass delete are the same Diff.
 //! Frontend receives one tauri event `vault-changed` per tick with changes.
-use crate::index::{notes_of, Index};
+use crate::index::{notes_and_canvases_of, Index};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 pub const TICK_MS: u64 = 1000;
@@ -119,8 +119,19 @@ fn partial_armed() -> Option<usize> {
 /// one walk + one stat per note (no reads). S2: lstat — walk already skipped
 /// symlinks, a link swapped in between walk and stat must not be followed
 pub fn snapshot(root: &Path) -> Snapshot {
+    snapshot_cv(root).0
+}
+
+/// rename-ix (#489) C11: snapshot plus the vault's canvases from the same walk (the tick hands them to
+/// Index::set_canvases, so a rename counts canvas cards without a walk of its own)
+pub fn snapshot_cv(root: &Path) -> (Snapshot, Vec<PathBuf>) {
+    let (names, cvs) = notes_and_canvases_of(root);
+    (snapshot_of(root, names), cvs)
+}
+
+fn snapshot_of(root: &Path, names: Vec<String>) -> Snapshot {
     let mut out = Snapshot::new();
-    for n in notes_of(root) {
+    for n in names {
         if let Ok(m) = fs::symlink_metadata(note_file(root, &n)) {
             if m.is_symlink() {
                 continue;
@@ -673,7 +684,7 @@ mod tests {
         let c = reconcile(&root, &d, &mut ix);
         assert!(c.is_empty());
         assert_eq!(ix.names(), ["A", "B", "C", "sub/D", "sub/E"]);
-        assert_eq!(notes_of(&root).len(), 5);
+        assert_eq!(crate::index::notes_of(&root).len(), 5);
         // a REAL delete still gets through the guard — it is a confirmation,
         // not a veto: the file is gone, the removal stands, the tab closes
         fs::remove_file(note_file(&root, "B")).unwrap();

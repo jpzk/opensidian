@@ -47,7 +47,7 @@ pub(crate) fn vault_files(root: &Path) -> Vec<String> {
 fn is_md(p: &str) -> bool {
     p.ends_with(".md") // a note is exactly "x.md" (qs_files lists "Up.MD" as a file)
 }
-fn leaf(p: &str) -> &str {
+pub(crate) fn leaf(p: &str) -> &str {
     p.rsplit('/').next().unwrap_or(p)
 }
 fn parent(p: &str) -> &str {
@@ -56,7 +56,7 @@ fn parent(p: &str) -> &str {
 
 /// rename-ix (#489) C9: a context-free case fold (per char, final sigma = sigma), so `fold(a + b) == fold(a) +
 /// fold(b)` and two strings Files compares equal after to_lowercase fold equal too
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     s.chars().flat_map(char::to_lowercase).map(|c| if c == 'ς' { 'σ' } else { c }).collect()
 }
 
@@ -65,7 +65,7 @@ fn fold(s: &str) -> String {
 /// resolve_md): written verbatim in the text, or percent-encoded (then the text has a '%'), or taken from the
 /// note's own folder by "."/".." (then `dir` holds the name). A note that fails all three cannot be rewritten,
 /// so it is skipped without parsing. Sound, not exact: `scanned` counts what passes.
-fn may_link(text: &str, dir: &str, fl: &str) -> bool {
+pub(crate) fn may_link(text: &str, dir: &str, fl: &str) -> bool {
     if text.contains('%') {
         return true;
     }

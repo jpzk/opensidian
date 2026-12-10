@@ -8852,7 +8852,7 @@ fn tick_in(v: &Vault, st: &mut WatchSt) -> watcher::Change {
         FILEHIST.tick(&root);
         return watcher::Change::default();
     }
-    let mut cur = watcher::snapshot(&root);
+    let (mut cur, cvs) = watcher::snapshot_cv(&root); // C11: the same walk lists the canvases
     let mut hist_oversized: Vec<String> = Vec::new(); // FR-STORE-33, see watcher::healed_changed
     let change = match &*prev {
         Some((r, s)) if *r == root => {
@@ -8899,6 +8899,7 @@ fn tick_in(v: &Vault, st: &mut WatchSt) -> watcher::Change {
             // removed before any walk listed it is in no Diff; ask the Index.
             let ghosts = {
                 let mut ix = v.index.lock().unwrap();
+                ix.set_canvases(&root, cvs); // rename-ix (#489) C11: rename_blast reads these, no walk per rename
                 watcher::sweep_ghosts(&root, &cur, &mut ix)
             };
             if !ghosts.is_empty() {
@@ -8907,7 +8908,11 @@ fn tick_in(v: &Vault, st: &mut WatchSt) -> watcher::Change {
             }
             c
         }
-        _ => watcher::Change::default(),
+        _ => {
+            // first walk of this root: its canvases are newer than build's (C11)
+            v.index.lock().unwrap().set_canvases(&root, cvs);
+            watcher::Change::default()
+        }
     };
     // File recovery (stock A8): external edits, then the deferred captures
     // whose interval has passed. NO index lock held here (lock order).
@@ -18397,6 +18402,39 @@ mod renix_tests {
         let ix = Index::build(&root);
         // 1 note link + 2 file cards; 1 note + 1 canvas
         assert_eq!(ix.rename_blast("rx/Hub", "rx/Hub2"), (3, 2));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// C11: the blast counts the canvases the last walk listed (build, then every watcher walk), not a walk of
+    /// its own — so a canvas created or deleted outside the app counts right after the command's sync_index
+    #[test]
+    fn renix_canvas_set_follows_the_watcher_walk() {
+        let card = r#"{"nodes":[{"id":"a","type":"file","file":"Hub.md","x":0,"y":0,"width":10,"height":10}],"edges":[]}"#;
+        let root = mk("cvwalk", &[("Hub", "# hub"), ("L", "[[Hub]]")]);
+        fs::write(root.join("first.canvas"), card).unwrap();
+        let b = index::builds();
+        let v = vault_at(&root);
+        assert_eq!(v.index.lock().unwrap().rename_blast("Hub", "Hub2"), (2, 2), "build lists the canvases");
+        watch_tick(&v); // baseline
+        fs::create_dir_all(root.join("b o/ü")).unwrap();
+        fs::write(root.join("b o/ü/board.canvas"), card).unwrap();
+        sync_index(&v); // what move_note / rename_note run first
+        assert_eq!(v.index.lock().unwrap().rename_blast("Hub", "Hub2"), (3, 3), "a new canvas in a new folder");
+        fs::write(root.join("top.canvas"), card).unwrap();
+        sync_index(&v);
+        assert_eq!(v.index.lock().unwrap().rename_blast("Hub", "Hub2"), (4, 4), "a new canvas at the root");
+        fs::remove_file(root.join("top.canvas")).unwrap();
+        fs::remove_file(root.join("first.canvas")).unwrap();
+        sync_index(&v);
+        assert_eq!(v.index.lock().unwrap().rename_blast("Hub", "Hub2"), (2, 2), "deleted canvases");
+        // the walk-free set is canvas_walk's set
+        let (_, mut cvs) = index::notes_and_canvases_of(&root);
+        let mut walked = Vec::new();
+        index::canvas_walk_for_test(&root, &mut walked);
+        cvs.sort();
+        walked.sort();
+        assert_eq!(cvs, walked);
+        assert_eq!(index::builds(), b + 1, "only the bind built");
         let _ = fs::remove_dir_all(&root);
     }
 

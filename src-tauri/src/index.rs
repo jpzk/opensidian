@@ -59,6 +59,10 @@ pub struct Index {
     /// canvas file cards that name the renamed note (canvases are not notes and
     /// never enter `notes`; they are read only when a rename is counted)
     root: Option<PathBuf>,
+    /// rename-ix (#489) C11: the vault's .canvas files (vault-relative, canvas_walk's policy), collected by the
+    /// SAME walk as the notes (build, and every watcher walk via set_canvases), so rename_blast counts canvas
+    /// cards without walking the whole vault per rename. None = unknown: rename_blast walks.
+    canvases: Option<Vec<PathBuf>>,
     /// R29.6: sorted vault-relative image paths (with extension). NOT notes —
     /// they never enter `notes`, they only answer "does this embed resolve?"
     /// for BOTH renderers, so the two agree by construction.
@@ -430,11 +434,11 @@ pub fn resolve(notes: &[String], l: &str) -> Option<usize> {
     hit(l).or_else(|| md_stem(l).and_then(hit))
 }
 
-fn walk(dir: &Path, base: &Path, out: &mut Vec<String>, imgs: &mut Vec<String>) {
+fn walk(dir: &Path, base: &Path, out: &mut Vec<String>, imgs: &mut Vec<String>, cvs: &mut Vec<PathBuf>) {
     // iterative (vaultfs::walk_tree), no depth cap as before: the note walk
     // used to recurse once per level, so a deep enough vault aborted the app
     // with a stack overflow; now its stack use is constant
-    crate::vaultfs::walk_tree(dir, usize::MAX, |e, _| {
+    crate::vaultfs::walk_tree(dir, usize::MAX, |e, depth| {
         let name = e.name.to_string_lossy().into_owned();
         if name.starts_with('.') {
             return false;
@@ -459,6 +463,11 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>, imgs: &mut Vec<String>) 
             // land in their own list, keyed by vault-relative path WITH the
             // extension — which is what `resolve` matches on for `![[pic.png]]`.
             imgs.push(rel);
+        } else if name.ends_with(".canvas") {
+            // C11: canvas_walk's policy exactly (its max_depth visits entries down to that depth; same size cap)
+            if depth <= CANVAS_WALK_DEPTH && e.len <= CANVAS_COUNT_MAX {
+                cvs.push(e.rel.clone());
+            }
         } else if let Some(stem) = name.strip_suffix(".md") {
             if e.len > MAX_NOTE_BYTES {
                 warn_oversized(p);
@@ -575,10 +584,15 @@ pub fn read_note_fd(vfs: Option<&crate::vaultfs::Vault>, n: &str) -> String {
 
 /// sorted note names under root (the one and only vault walk)
 pub fn notes_of(root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    walk(root, root, &mut out, &mut Vec::new());
+    notes_and_canvases_of(root).0
+}
+
+/// rename-ix (#489) C11: notes_of plus the vault's canvases (canvas_walk's set), from ONE walk
+pub fn notes_and_canvases_of(root: &Path) -> (Vec<String>, Vec<PathBuf>) {
+    let (mut out, mut cvs) = (Vec::new(), Vec::new());
+    walk(root, root, &mut out, &mut Vec::new(), &mut cvs);
     out.sort();
-    out
+    (out, cvs)
 }
 
 thread_local! {
@@ -611,10 +625,12 @@ impl Index {
         BUILDS.with(|b| b.set(b.get() + 1));
         let mut ix = Index::default();
         let (mut notes, mut imgs) = (Vec::new(), Vec::new());
-        walk(root, root, &mut notes, &mut imgs);
+        let mut cvs = Vec::new();
+        walk(root, root, &mut notes, &mut imgs, &mut cvs);
         notes.sort();
         imgs.sort();
         ix.images = imgs;
+        ix.canvases = Some(cvs);
         ix.notes = read_parse_all(root, notes).into_iter().collect();
         ix.root = Some(root.to_path_buf());
         ix.refresh_names();
@@ -636,6 +652,14 @@ impl Index {
     /// here is copied but invisible — the R29.11 gap, which a DROP must not
     /// have: the link is inserted in the same gesture. Sorted + deduped, so the
     /// list stays byte-identical to what a fresh `Index::build` would produce.
+    /// rename-ix (#489) C11: the canvases a watcher walk of `root` just listed (index::notes_and_canvases_of).
+    /// A walk of another root (the vault switched under the tick) is ignored.
+    pub fn set_canvases(&mut self, root: &Path, cvs: Vec<PathBuf>) {
+        if self.root.as_deref() == Some(root) {
+            self.canvases = Some(cvs);
+        }
+    }
+
     pub fn add_image(&mut self, rel: &str) {
         if let Err(i) = self.images.binary_search(&rel.to_string()) {
             self.images.insert(i, rel.to_string());
@@ -998,8 +1022,15 @@ impl Index {
         // match is the canvas relink op's: the card's "file" equals `<old>.md`.
         if let Some(root) = &self.root {
             let from = format!("{old}.md");
-            let mut cvs = Vec::new();
-            canvas_walk(root, &mut cvs);
+            // C11: the canvases the last walk listed (build / watcher tick); walk only if none is known
+            let cvs = match &self.canvases {
+                Some(c) => c.clone(),
+                None => {
+                    let mut c = Vec::new();
+                    canvas_walk(root, &mut c);
+                    c
+                }
+            };
             let vfs = crate::vaultfs::Vault::open(root).ok();
             for p in cvs {
                 let hits = canvas_cards_naming(vfs.as_ref(), &p, &from);
@@ -1013,12 +1044,19 @@ impl Index {
     }
 }
 
+/// rename-ix (#489) C11: canvas_walk, for the test that pins the walk-free canvas set to it
+/// (pub, not cfg(test): the main.rs tests link the lib crate built without cfg(test))
+#[doc(hidden)]
+pub fn canvas_walk_for_test(dir: &Path, out: &mut Vec<PathBuf>) {
+    canvas_walk(dir, out)
+}
+
 /// CVR-A-088: the vault's .canvas files (vault-relative), same policy as
 /// `walk` — dot entries and symlinks are not part of the vault; depth-bounded
 /// (directories down to depth 64 are read, as before) and iterative
 /// (vaultfs::walk_tree, fd-based since #250)
 fn canvas_walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    crate::vaultfs::walk_tree(dir, 65, |e, _| {
+    crate::vaultfs::walk_tree(dir, CANVAS_WALK_DEPTH, |e, _| {
         if e.name.to_string_lossy().starts_with('.') {
             return false;
         }
@@ -1038,6 +1076,8 @@ fn canvas_walk(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// a canvas larger than this is not counted (canvasfs refuses to read it as well)
 const CANVAS_COUNT_MAX: u64 = 16 << 20;
+/// canvas_walk's depth bound (directories down to depth 64 are read; entries down to 65 are visited)
+const CANVAS_WALK_DEPTH: usize = 65;
 
 /// how many file cards of the canvas `rel` name `file`; an unreadable or
 /// non-JSON-Canvas file counts 0. #250: read through the no-follow fd walk,
