@@ -2782,10 +2782,11 @@ async function createNote(name, content) {
 async function writeNote(name, content, expect) {   // every save funnels here so graphs live-update
   const t0 = perf.now();
   // F1: REJECTS if the bytes did not land. pf-save: -> the file's stamp; `expect` = refuse "stale" unless the disk still has it
-  const st = await inv("write_note", expect ? { name, content, expect } : { name, content });
+  // as-encode (#474): -> { stamp, bytes } (bytes = the UTF-8 size the backend wrote, see WriteRes)
+  const r = await inv("write_note", expect ? { name, content, expect } : { name, content });
   await afterWrite(name);
   perf.mark("save", t0, { bytes: content.length });
-  return st;
+  return r;
 }
 async function afterWrite(name) {           // bookkeeping shared by write + create
   markStale(name);                          // R20: inactive tabs on this note re-read on activation
@@ -2853,11 +2854,14 @@ let svqN = 0, svqB = 0;
 function svqTok() { return " [svq:" + svqN + "," + svqB + "]"; }
 // truthy == the bytes are on disk (the stamp string when the backend sent one); with
 // `expect` (pf-save, saveBuf1 only) null == the disk is no longer that stamp, nothing written
+// as-encode (#474): svqB comes from the write result (the backend's UTF-8 byte count). It used to be
+// `new TextEncoder().encode(content).length` here: a whole-note encode on the main thread after
+// every autosave (50k lines = MBs per save), only to feed this census token.
 async function saveNote(name, content, expect) {
-  let st;
-  try { st = await writeNote(name, content, expect); }
+  let r, st;
+  try { r = await writeNote(name, content, expect); st = r && r.stamp; }
   catch (e) { if (expect && errStr(e) === "stale") return null; saveFailed(name, e); return false; }
-  svqN++; svqB = new TextEncoder().encode(content).length;
+  svqN++; svqB = r.bytes;
   requestAnimationFrame(updateTitle);         // publish [svq:] (one coalesced title per frame)
   saveCleared();
   return typeof st === "string" && st ? st : true;
