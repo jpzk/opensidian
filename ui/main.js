@@ -8432,6 +8432,8 @@ function scheduleSave(g) {
   // an open bar re-scans. Guarded on `open` so the closed case — i.e. the whole
   // measured typing path (R18) — costs one property read and nothing else.
   if (g.find && g.find.open) fSync(g);
+  // flat-keys (#474): the counts follow the edit (O(1): Ed.WC + doc.length), not the save timer
+  if (g.stWc) stCounts(g);
   // R25.13d/f: the search flash has NO timer and survives typing and undo. The
   // rows it was painted on were just rebuilt, so it is repainted here, at the
   // same choke point, from offsets Ed.replace already mapped through the edit.
@@ -8469,6 +8471,22 @@ function scheduleSave(g) {
    the canvas scan on every save of a typing burst. Any other write, a new note, a tree / canvas
    change (cvLinkDirty) or a watcher event clears it -> the next status recounts as before. */
 function blInvalidate(keep) { for (const g of groups()) if (g.blFor !== keep) g.blFor = null; }
+/* flat-keys (#474): the word / char counts. A CM editor carries its word count (Ed.WC, O(changed) per
+   edit) and its length is the doc's, so they are set on EVERY edit (scheduleSave), in the same frame as
+   the typed character, instead of 250 ms later from the save timer: that deferred status repaint landed
+   inside the next keystroke's paint at 50k lines (the save of a big note takes 70-170 ms). stSet only
+   touches the DOM when the text changed, so the save's updateStatus repaints nothing the edit painted. */
+function stSet(g, w, len) {
+  const a = w + (w === 1 ? " word" : " words"), b = len + (len === 1 ? " char" : " chars");
+  if (g.stWc.textContent !== a) g.stWc.textContent = a;
+  if (g.stCc.textContent !== b) g.stCc.textContent = b;
+}
+function stCounts(g) {
+  const cm = typeof Ed !== "undefined" && Ed.WC ? Ed.cm(g) : null, wc = cm ? cm.state.field(Ed.WC, false) : undefined;
+  if (wc == null) return false;
+  stSet(g, wc, cm.state.doc.length);
+  return true;
+}
 async function updateStatus(g, own) {
   const t0 = g.active >= 0 ? g.tabs[g.active] : null, cvp = cvTabPath(t0);
   if (t0 && t0.kind === "unk" && !g.graphOn) {   // cvf-links CVR-A-097: a canvas tab's status bar = its backlink count
@@ -8484,10 +8502,7 @@ async function updateStatus(g, own) {
   const n = curOf(g);
   if (!n || g.graphOn) { g.status.hidden = true; return; }
   g.stWc.hidden = g.stCc.hidden = false;      // cvf-filecards: a board card note hid them (setCanvasActiveFile)
-  const v = g.editor.value;
-  const w = (v.match(/\S+/g) || []).length;
-  g.stWc.textContent = w + (w === 1 ? " word" : " words");
-  g.stCc.textContent = v.length + (v.length === 1 ? " char" : " chars");
+  if (!stCounts(g)) { const v = g.editor.value; stSet(g, (v.match(/\S+/g) || []).length, v.length); }
   if (own && g.blFor === n) { g.status.hidden = false; return; }
   g.blFor = n;                                // cleared by blInvalidate while the count below is in flight -> recounted next time
   // cvf-links CVR-A-099/100: the count is the linked MENTIONS (a source's link lines) + the canvases' links

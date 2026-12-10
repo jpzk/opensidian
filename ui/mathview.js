@@ -165,6 +165,7 @@
     }
   }
   let scDoc = null, scOut = null;
+  const N = { scan: 0, carry: 0 };   // flat-keys: full scans / carried changes since start (harness counters)
   function scan(doc) {
     if (scDoc === doc) return scOut;
     const lines = [];
@@ -175,7 +176,34 @@
       inl: r.inl.map(m => { const f = doc.line(m.li + 1).from; return { from: f + m.a, to: f + m.b, tex: m.tex, display: m.display }; }),
     };
     scDoc = doc; scOut = out;
+    N.scan++;
     return out;
+  }
+  /* flat-keys (#474): scan() is cached per doc object, so every typed key rescanned the whole note
+     (each character of each line, inlineIn) - O(note) per key. advance(tr) carries the cache from
+     tr.startState.doc to tr.state.doc when every line a change touches, before and after, is NEUTRAL:
+     no "$" (no inline math, no $$ delimiter), no ``` / ~~~ (no fence edge), no frontmatter delimiter,
+     not line 1, and no change reaches into a $$ block (its tex would change). Such a line yields no
+     match and changes no scanner state, so the result is the old one moved through the changes:
+     O(changed lines + matches). Anything else leaves the cache alone and the next scan() rescans. */
+  const neutral = t => !t.includes("$") && !t.includes("```") && !t.includes("~~~") && !/^(---|\.\.\.)\s*$/.test(t);
+  function advance(tr) {
+    if (!tr.docChanged || scDoc !== tr.startState.doc) return;
+    const a = tr.startState.doc, b = tr.state.doc, ch = tr.changes, out = scOut;
+    let ok = true;
+    ch.iterChanges((fa, ta, fb, tb) => {
+      if (!ok) return;
+      const la = a.lineAt(fa).number, lb = a.lineAt(ta).number, ma = b.lineAt(fb).number, mb = b.lineAt(tb).number;
+      if (la === 1 || ma === 1 || lb - la > 64 || mb - ma > 64) { ok = false; return; }
+      for (let i = la; ok && i <= lb; i++) if (!neutral(a.line(i).text)) ok = false;
+      for (let i = ma; ok && i <= mb; i++) if (!neutral(b.line(i).text)) ok = false;
+      for (const x of out.blocks) if (ok && x.from <= ta && x.to >= fa) ok = false;
+    });
+    if (!ok) return;
+    const mv = x => Object.assign({}, x, { from: ch.mapPos(x.from, 1), to: ch.mapPos(x.to, -1) });
+    scOut = { blocks: out.blocks.map(mv), inl: out.inl.map(mv) };
+    scDoc = b;
+    N.carry++;
   }
 
   let fx = null;
@@ -239,6 +267,7 @@
     return CMs.StateField.define({
       create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
       update(d, tr) {
+        if (tr.docChanged) try { advance(tr); } catch (e) { console.error(e); }
         if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust) || e.is(fx)))
           try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; }
         return d;
@@ -287,6 +316,6 @@
   }
   const pub = () => { try { if (typeof updateTitle === "function") updateTitle(); } catch (_) {} };
 
-  window.MathView = Object.freeze({ reading, tok, scanLines, MAX });
+  window.MathView = Object.freeze({ reading, tok, scanLines, MAX, n: N });
   if (typeof Ed !== "undefined" && Ed) Ed.mathField = mathField;
 })();
