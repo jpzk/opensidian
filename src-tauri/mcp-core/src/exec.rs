@@ -110,6 +110,33 @@ impl VaultState {
         self.notes.insert(path.clone(), Tracked { text: text.to_string(), prov: NoteProvenance::new(text, origin) });
     }
 
+    /// A claim arrives (from `provenance_claim`, or from the app: the
+    /// `opensidian claim` command line and its spool). `current` is the
+    /// file's text now, if it exists; the claim gets a fresh id here.
+    /// Returns the id and whether it matched at once.
+    pub fn submit_claim(
+        &mut self,
+        path: &VaultPath,
+        current: Option<&str>,
+        mut claim: crate::provenance::Claim,
+        now_ms: u64,
+    ) -> (String, crate::provenance::ClaimStatus) {
+        let id = self.claims.next_id();
+        claim.id = id.clone();
+        let status = match current {
+            Some(text) => {
+                // see the change first, so a claim for it can match at once
+                if self.notes.contains_key(path) {
+                    self.sync(path, text, now_ms);
+                }
+                let note = self.notes.get_mut(path).map(|t| &mut t.prov);
+                self.claims.submit(claim, note, now_ms)
+            }
+            None => self.claims.submit(claim, None, now_ms),
+        };
+        (id, status)
+    }
+
     pub fn forget(&mut self, path: &VaultPath) {
         self.notes.remove(path);
     }
@@ -1244,10 +1271,8 @@ impl VaultTools {
                 }
             }
         }
-        let mut st = self.state();
-        let id = st.claims.next_id();
         let claim = crate::provenance::Claim {
-            id: id.clone(),
+            id: String::new(),
             path: p.as_string(),
             content_hash: hash,
             ranges,
@@ -1256,18 +1281,7 @@ impl VaultTools {
             note: a.str("note").map(str::to_string),
             at_ms: now,
         };
-        let status = if let Some(text) = &current {
-            // see the change first, so a claim for it can match at once
-            let st = &mut *st;
-            let known = st.notes.contains_key(&p);
-            if known {
-                st.sync(&p, text, now);
-            }
-            let note = st.notes.get_mut(&p).map(|t| &mut t.prov);
-            st.claims.submit(claim, note, now)
-        } else {
-            st.claims.submit(claim, None, now)
-        };
+        let (id, status) = self.state().submit_claim(&p, current.as_deref(), claim, now);
         Ok(json!({"claim_id": id, "status": status.as_str()}).into())
     }
 

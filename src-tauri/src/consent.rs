@@ -481,6 +481,14 @@ pub struct Question {
     always: bool,
 }
 
+#[cfg(test)]
+impl Question {
+    /// what the dialog body says (tests read it; nothing answers through it)
+    pub fn body(&self) -> &str {
+        &self.text
+    }
+}
+
 const TRUST_HEAD: &str = "Turn on community plugins for this vault?";
 const SPAWN_HEAD: &str = "A plugin wants to run a program. Read all of it (scroll) before you answer.";
 const OPEN_HEAD: &str = "Open this with the default application? It may run it. Read all of it (scroll) before you answer.";

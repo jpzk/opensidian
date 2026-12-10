@@ -3006,6 +3006,7 @@ fn pick_vault_inner(app: &tauri::AppHandle, win: &tauri::Window, v: &State<Vault
     }
     bind_vault(v, &p)?; // Err once bound: a live process is never re-rooted
     persist_vault(&p);
+    agent_sync(app);
     Ok(p.display().to_string())
 }
 
@@ -3072,6 +3073,7 @@ fn create_vault(app: tauri::AppHandle, win: tauri::Window, v: State<Vault>, pare
         }
         bind_vault(&v, &p)?;
         persist_vault(&p);
+        agent_sync(&app);
         Ok(p.display().to_string())
     })
 }
@@ -6612,7 +6614,99 @@ async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_
 #[tauri::command]
 fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
-    Ok(mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()), &filehist::vault_id(&p)))
+    Ok(agent_report(&filehist::vault_id(&p)))
+}
+
+/// the stored state + what the runtime serves now (running, sockets, connected clients)
+fn agent_report(vault_id: &str) -> serde_json::Value {
+    let mut r = mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()), vault_id);
+    #[cfg(unix)]
+    if let Some(rt) = mcp::server::RUNTIME.get() {
+        r["running"] = serde_json::json!(rt.is_on());
+        r["sockets"] = serde_json::json!(rt.sockets());
+        r["clients"] = serde_json::json!(rt.clients());
+    }
+    if r.get("running").is_none() {
+        r["running"] = serde_json::json!(false);
+        r["clients"] = serde_json::json!([]);
+    }
+    r
+}
+
+/* agent access: bring this process's agent socket server (mcp/server.rs) in line with the
+   stored settings — called once the vault is bound (boot, picker, create) and after every
+   agent_set. Not a command. The runtime is made the first time access is on (then the claim
+   spool is read); off stops it at once (sessions closed, sockets removed). The connect
+   question goes to this window through consent::ask_sync; nothing else answers it. */
+#[cfg(unix)]
+fn agent_sync(app: &tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    let Some(root) = cur_vault(&app.state::<Vault>()) else { return };
+    let access = mcp::cfg::Access::from_cfg(&cfg_value());
+    if mcp::server::RUNTIME.get().is_none() && !access.enabled {
+        return;
+    }
+    let mut made = false;
+    let rt = mcp::server::RUNTIME.get_or_init(|| {
+        made = true;
+        let (ha, he, hu) = (app.clone(), app.clone(), app.clone());
+        let env = mcp::sock::Env::current();
+        let conf = mcp::server::Conf {
+            vault_id: filehist::vault_id(&root),
+            root: root.canonicalize().unwrap_or_else(|_| root.clone()),
+            sock_dir: mcp::sock::dir_for(&env),
+            uid: env.uid,
+            ask: Arc::new(move |k, q| match ha.webview_windows().values().next() {
+                Some(w) => consent::ask_sync(&w.as_ref().window(), k, q),
+                None => false, // no window to ask in: no
+            }),
+            events: Arc::new(move |name: &str, payload: &serde_json::Value| {
+                let _ = he.emit(name, payload.clone());
+            }),
+        };
+        let shared = Arc::new(mcp::host::Shared::default());
+        // ui_show / command_run: a typed agent:intent event, never text the page evaluates
+        *shared.ui.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(move |ev: &serde_json::Value| {
+            !hu.webview_windows().is_empty() && hu.emit("agent:intent", ev.clone()).is_ok()
+        }));
+        let v = app.state::<Vault>();
+        mcp::server::Runtime::new(conf, Arc::clone(&v.index), shared)
+    });
+    if made {
+        let n = rt.ingest_spool(&mcp::bridge::spool_dir(Path::new(&user_home())));
+        if n > 0 {
+            eprintln!("[agent] {n} spooled claim(s) submitted");
+        }
+    }
+    if let Err(e) = rt.apply(&access) {
+        eprintln!("[agent] {e}");
+    }
+}
+#[cfg(not(unix))]
+fn agent_sync(_app: &tauri::AppHandle) {}
+
+/* agent access: end one connected agent session (Settings › Agent access › Connected clients).
+   gate: trust — it only takes access away; the id names a session in Rust's own table of this
+   process's vault (nothing from the page reaches a path or a socket). */
+#[tauri::command]
+fn agent_revoke(id: u64) -> bool {
+    #[cfg(unix)]
+    if let Some(rt) = mcp::server::RUNTIME.get() {
+        return rt.revoke(id);
+    }
+    let _ = id;
+    false
+}
+
+/* agent access: the activity feed (every agent call of this process's vault, oldest first).
+   gate: trust — read only, Rust's own in-memory log; no page args. */
+#[tauri::command]
+fn agent_activity() -> Vec<serde_json::Value> {
+    #[cfg(unix)]
+    if let Some(rt) = mcp::server::RUNTIME.get() {
+        return rt.activity();
+    }
+    Vec::new()
 }
 
 /* agent access (MCP): one settings change (switch, mode, tool, allowlist, folders).
@@ -6627,6 +6721,7 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     let c = mcp::cfg::change_from_page(&change, &id)?;
     let stored = mcp::cfg::Access::from_cfg(&cfg_value());
     let (path, sid) = (p.to_string_lossy().into_owned(), id.clone());
+    let app = tauri::Manager::app_handle(&win).clone();
     let out = tauri::async_runtime::spawn_blocking(move || {
         mcp::cfg::set_with(&stored, c, &path, &sid, |k, q| consent::ask_sync(&win, k, q))
     })
@@ -6639,7 +6734,10 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
         }
         None => eprintln!("[agent] set: cancelled in the confirm, nothing written"),
     }
-    Ok(mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()), &id))
+    // in force now: on binds, off closes every session and removes the socket, a policy
+    // change reaches every live session (mcp/server.rs)
+    agent_sync(&app);
+    Ok(agent_report(&id))
 }
 
 #[tauri::command]
@@ -10349,6 +10447,7 @@ fn main() {
                 page_window(app.handle(), wc)?;
             }
             spawn_watcher(app.handle().clone());
+            agent_sync(app.handle()); // agent access: serve the socket when it is on (mcp/server.rs)
             #[cfg(feature = "devui")]
             devui::start(app.handle().clone()); // goal devui: no-op without OPENSIDIAN_DEV_UI
             install_term(app.handle().clone()); // tab-dataloss: SIGTERM flushes, bounded
@@ -10534,7 +10633,7 @@ fn main() {
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,
-            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
+            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
             desk_http_request, desk_shell,
             plugin_store::store_list, plugin_store::store_detail, plugin_store::store_install, plugin_store::store_uninstall,
