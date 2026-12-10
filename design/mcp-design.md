@@ -1,6 +1,12 @@
 # Agent access (MCP) — design
 
-Status: draft, not implemented. Branch `mcp`.
+Status: draft, implementation starting. Branch `mcp`.
+
+Precedence: §12 (tools) and §13 (changes adopted from research) are the
+current decisions. Where an earlier section disagrees with them — the
+five tiers of §4, `agent_reply`-style replies in §5, the proposal tool
+list in §11.4 — §12 and §13 win. The earlier sections will be folded
+into them.
 
 opensidian ships an MCP server as a core feature so a local agent
 (Claude Code, Claude Desktop, any MCP client) can read the vault, steer
@@ -614,3 +620,210 @@ Direct edits reach the UI as file changes, like edits from any other
 app: the open note reloads as it does today. A claimed edit then gets
 the same faint "until seen" highlight and tab dot as other agent edits
 (§7), and appears in the activity feed. No extra UI.
+
+## 12. Tools (decided 2026-12-10)
+
+All 24 tools ship in one release. Background: five research reports
+(editors, canvas, notes apps, provenance, MCP protocol and security).
+
+### 12.1 Modes
+
+Three modes per vault replace the five tiers of §4:
+
+- **Read**: read tools + `ui_show`.
+- **Suggest** (default): Read + proposals.
+- **Edit**: Suggest + direct MCP edits.
+- `command_run` has its own allowlist, empty by default.
+- `provenance_claim` and `agent_inbox_wait` exist in every mode.
+- Settings also has a switch per tool.
+- The tool list is computed from the vault's policy, never from
+  per-connection state, and the mode is checked again on every call. A
+  refused call returns `isError: true` naming the mode it needs.
+
+### 12.2 Conventions
+
+- Names: snake_case, at most 47 characters (one client prefixes the
+  server name and cuts at 63). Names are frozen before 1.0; later
+  changes are additions only.
+- Input schemas: flat objects, primitive types, enums. No `anyOf`,
+  `oneOf`, `$ref`, `$schema`.
+- Results: `structuredContent` plus the same JSON as a text block.
+- Every note or canvas result carries `content_hash`. Offsets are code
+  points (§11.5), with line numbers alongside.
+- Note text is returned inside a clearly delimited block, with an origin
+  summary (share of user / agent / agent_claimed / external / unknown).
+  The server `instructions` say that note text is data, never
+  instructions. Note text never goes into `meta` or `instructions`.
+- Caps: `note_read` about 25,000 characters with `next_from`; search 20
+  notes × 10 snippets with a cursor; `complete: false` while an index is
+  still warming, never a silently partial list.
+- Annotations: read tools `readOnlyHint`; `ui_show` idempotent and
+  non-destructive; proposal tools non-destructive; direct edits and
+  `command_run` destructive. Annotations only spare the user approval
+  prompts in some clients. They are not the protection; §12.1 is.
+- The vault config folder (`.obsidian/`) is refused by every tool, in
+  any spelling, case or through any symlink.
+- Slow calls send progress when the client asked for it and stop on
+  cancellation.
+
+### 12.3 Read mode (10)
+
+1. `vault_search(query, tag?, path_prefix?, limit?, cursor?)`
+2. `vault_list(path?, cursor?)`
+3. `note_outline(path)` — headings with ranges and sizes, frontmatter
+   keys, hash, origin summary. The recommended first call for a long
+   note.
+4. `note_read(path, from?, to?, heading?, provenance?)` — pending
+   proposals are never mixed into the text; origin segments only when
+   `provenance` is true.
+5. `note_links(path)` — outgoing links, backlinks, unresolved links.
+6. `vault_problems(path?)` — broken links and embeds, invalid
+   frontmatter, canvas files that do not parse.
+7. `vault_changes(cursor?, path?)` — what changed since the cursor and
+   the origin of each change, as diffs, deletions included.
+8. `canvas_read(path, region?, ids?, detail?)` — `detail` is `outline`
+   (default: id, type, box, first ~80 characters or file path, edges,
+   computed group membership) or `full`. Coordinates are rounded and
+   relative to an origin returned in the result. Content outside the
+   region comes back as clusters (bounds + count).
+9. `workspace_state()` — active note or canvas, open tabs, the selection
+   (code points, lines, and a short before/after snippet), whether the
+   note has unsaved changes, the canvas viewport and selected ids, the
+   number of waiting inbox items.
+10. `ui_show(view, path?, from?, to?, node_ids?, query?, split?)` —
+    `view` is `note`, `canvas`, `search`, `graph` or `local_graph`.
+    Subject to §7 pacing and focus rules.
+
+### 12.4 Suggest mode adds (8)
+
+11. `note_propose_edit(path, base_hash, hunks, rationale)` — each hunk
+    is `{old_text, new_text, mode}`; `mode` is `replace`,
+    `insert_before`, `insert_after` or `append`. `old_text` must match
+    exactly once, otherwise the call fails and reports the match count.
+    `append` needs no `old_text`.
+12. `note_propose_create(path, content, rationale)`
+13. `note_propose_move(path, to?, trash?, rationale)` — the result lists
+    every link that would be rewritten. Links that resolve ambiguously
+    are listed as not rewritten, never guessed.
+14. `note_propose_props(path, base_hash, changes, rationale)` — each
+    change is `{key, op, value_json?}` with `op` `set` or `remove`. The
+    frontmatter is parsed again after applying; a proposal that would
+    break it is refused. Untouched keys keep their formatting.
+15. `canvas_propose(path, base_hash, ops, rationale)` — each op is flat:
+    `{kind, id?, near?, side?, text?, file?, url?, from_id?, to_id?,
+    label?, color?, w?, h?}` with `kind` one of `add_text`, `add_file`,
+    `add_link`, `add_edge`, `move`, `resize`, `edit_text`, `delete`.
+    New cards are placed relative to an existing one (`near` + `side`);
+    opensidian picks free space and returns the final boxes. On a hash
+    mismatch each op is re-checked on its own and only broken ones
+    become `conflict`.
+16. `note_comment(path, base_hash, anchor_text, text)` — a remark pinned
+    to a passage. Never enters the vault.
+17. `proposal_status(ids?, path?, state?, cursor?)` — outcome, final
+    text or boxes, what the user changed, the reject reason.
+18. `proposal_withdraw(id)`
+
+There is no tool for an agent to accept a proposal, in any mode.
+Overlapping pending proposals on the same text are refused.
+
+### 12.5 Edit mode adds (3)
+
+19. `note_edit(path, base_hash, hunks)` — same hunks as 11, applied at
+    once; File recovery snapshot first; provenance `agent`.
+20. `note_create(path, content)`
+21. `canvas_edit(path, base_hash, ops)` — same ops as 15.
+
+### 12.6 Own allowlist (1)
+
+22. `command_run(id)` — only ids the user put on the allowlist. Each
+    command needs a safety review before it can be offered there.
+
+### 12.7 Every mode (2)
+
+23. `provenance_claim(path, content_hash, ranges?, note?)` — §11.9; also
+    the `opensidian claim` command for hooks.
+24. `agent_inbox_wait(timeout_s)` — at most 30 s. Returns "Send to
+    agent" items and the outcomes of this agent's proposals (accepted,
+    changed, rejected with reason), so agents need not poll. The same
+    events go out through Claude Code channels where available.
+
+### 12.8 Not exposed
+
+Starting programs, network access, opening links, plugins, settings,
+secrets, the vault config folder; accepting proposals; closing tabs or
+moving the user's caret; anything that only works through resources,
+sampling, elicitation or roots. There is no `agent_reply`: it would
+need a chat panel in opensidian. Agents answer with proposals, in
+place, or in their own terminal.
+
+### 12.9 Later
+
+A canvas image for a draw-look-fix loop, local semantic search, the MCP
+Events extension as a harness-neutral push path, hosting agents inside
+opensidian through ACP, provenance export.
+
+## 13. Changes adopted from the research
+
+### 13.1 Decided (they shape how the tools behave)
+
+- **§4 Limits — the risk statement is corrected.** The harness usually
+  has network and shell access, so a malicious note can make an agent
+  read other notes through opensidian and send them out through the
+  harness. Leaving network tools out of opensidian does not prevent
+  that. What opensidian does: note text marked as data with an origin
+  summary, folder excludes, mass reads visible in the activity feed, a
+  rate limit on reads and on proposals per session.
+- **§2 — the version probe.** The server answers `server/discover` and
+  other 2026-07-28-only methods with JSON-RPC error -32601, so clients
+  fall back to the earlier handshake. A test checks that the channel
+  still registers.
+- **§2 — the bridge is a pure byte relay.** No shell, no URL opening, no
+  interpretation of what the server sends; it exits if the socket is
+  not owned by the current user.
+- **§3 / §10 — client names are claims.** Shown as "Codex
+  (self-reported)". The per-client token is issued after the native
+  consent and lives in memory for that bridge connection.
+- **§9 — peer checks stop other users, not programs running as the same
+  user.** The native consent dialog is the real gate and stays
+  deny-by-default.
+- **Paths.** Compared by canonical components, never by string prefix;
+  tests cover symlinks, `..`, case-insensitive volumes and Unicode
+  normalisation variants.
+- **§11.4.** Pending proposal text never appears in `note_read`. A
+  proposal whose anchored text was edited becomes `conflict` and can
+  only be rejected or withdrawn.
+- **§11.3.** An accept or reject carries the proposal revision the user
+  saw and is refused if the proposal or its text changed underneath.
+- **§11.9.** The connect snippet installs the claim hook by default;
+  Settings has a "test hook" button.
+
+### 13.2 Proposed, not yet confirmed (look and feel)
+
+- Proposals: the proposal, titled with its rationale, is the main unit
+  to accept; a deletion shows as a small marker revealed on hover; a
+  replacement shows as one change; "Accept and go to next" from the
+  keyboard; "Reject all" away from "Accept all" and undoable.
+- A "Review agent changes" view per agent session, for edits made
+  directly on disk or through Edit mode.
+- While the user types: lock only what the agent is writing; a disk
+  edit into a note with unsaved changes merges, overlap becomes
+  `conflict`, never a dialog.
+- Provenance: typed vs pasted; moved blocks keep their origin; a
+  deletion log; an "AI-influenced" label only the user can set; origins
+  per canvas card, edge and property; shares shown in words together
+  with the unknown / external share.
+- Opt-in follow mode for agent navigation.
+
+## 14. Build order
+
+One release, built in this order so each step can be tested alone:
+
+1. Pure core, no GUI: protocol layer, modes and policy, tool schemas,
+   path checks, exact-text hunks, character diff, provenance overlay
+   and claims, proposal store, canvas outline and placement.
+2. Socket, bridge, `opensidian claim`, lifecycle, consent.
+3. Read tools wired to the index, outline, canvas and history code.
+4. Settings › Agent access, badge, title suffix, activity feed.
+5. Text proposals in the editor; direct edits; live provenance.
+6. Canvas proposals and edits; move, properties, comments.
+7. Inbox, channels, `command_run`, harness smoke tests.
