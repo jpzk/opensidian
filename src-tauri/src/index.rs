@@ -4,7 +4,7 @@
 //! the only writer — this process (write_note / rename_note). search, graph,
 //! backlinks, resolve and render_blocks serve from here: zero disk reads.
 //! LATER: file watcher for external edits (docs/perf.md).
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -42,8 +42,19 @@ pub struct Index {
     names: Vec<String>,
     /// perfhunt P5: resolve()'s answer for every link a name can answer, kept
     /// with `names` (see `suffix_map`) — add_edge/drop_edge look a link up
-    /// here instead of scanning every name per link
-    res: HashMap<String, usize>,
+    /// here instead of scanning every name per link.
+    /// rename-ix (#489) C10: suffix -> EVERY name carrying it, sorted (the first
+    /// is resolve's answer), so a name can leave or arrive without renumbering
+    /// the others (it used to be suffix -> index into `names`, rebuilt per rename)
+    res: HashMap<String, Vec<String>>,
+    /// rename-ix (#489) C10: link target text (link_parts' note part, and its
+    /// .md-less stem) -> the notes whose links say it. When the name set changes,
+    /// only links whose text is a suffix of the changed names can resolve
+    /// differently: this map hands out exactly those notes (no full edge rebuild)
+    linkers: HashMap<String, BTreeSet<String>>,
+    /// rename-ix (#489): how many notes the last rewrite_to / rename_blast ran the
+    /// link matcher on (the rest were skipped by the basename prefilter)
+    pub scanned: std::cell::Cell<usize>,
     /// CVR-A-088: the vault root `build` walked, so `rename_blast` can count the
     /// canvas file cards that name the renamed note (canvases are not notes and
     /// never enter `notes`; they are read only when a rename is counted)
@@ -570,10 +581,34 @@ pub fn notes_of(root: &Path) -> Vec<String> {
     out
 }
 
+thread_local! {
+    /// rename-ix (#489): Index::build calls on this thread (tests pin rename/move at 0)
+    static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// rename-ix (#489): how many times Index::build ran on the calling thread
+pub fn builds() -> usize {
+    BUILDS.with(|b| b.get())
+}
+
+/// every key a name answers in `res`: the name itself and its tail after each '/'
+fn suffixes(x: &str) -> impl Iterator<Item = &str> {
+    std::iter::once(x).chain(x.match_indices('/').map(move |(p, _)| &x[p + 1..]))
+}
+
+/// the `linkers` keys of one raw link token: its note part, and that part
+/// without a written-out .md (the two keys resolve_name looks up)
+fn link_keys(l: &str) -> impl Iterator<Item = &str> {
+    let k = link_parts(l).0;
+    let k = (!k.is_empty()).then_some(k);
+    k.into_iter().chain(k.and_then(md_stem))
+}
+
 impl Index {
     /// one walk + one read per note; links parsed once. The SAME walk yields
     /// the R29.6 image members — no second traversal, no second symlink policy.
     pub fn build(root: &Path) -> Index {
+        BUILDS.with(|b| b.set(b.get() + 1));
         let mut ix = Index::default();
         let (mut notes, mut imgs) = (Vec::new(), Vec::new());
         walk(root, root, &mut notes, &mut imgs);
@@ -652,18 +687,56 @@ impl Index {
         self.backlinks.get(name).cloned().unwrap_or_default()
     }
 
+    /// full name-set recompute (build only): `names` + `res` from `notes`
     fn refresh_names(&mut self) {
         self.names = self.notes.keys().cloned().collect();
-        self.res = suffix_map(&self.names);
+        let mut res: HashMap<String, Vec<String>> = HashMap::with_capacity(self.names.len() * 2);
+        for x in &self.names {
+            // names are visited sorted, so every Vec comes out sorted
+            for s in suffixes(x) {
+                res.entry(s.to_string()).or_default().push(x.clone());
+            }
+        }
+        self.res = res;
     }
 
-    /// resolve(&self.names, l) from the cached map (same answer, O(1))
-    fn resolve_ix(&self, l: &str) -> Option<usize> {
+    /// C10: one name joins the set (sorted insert into `names` and its suffix lists)
+    fn insert_name(&mut self, x: &str) {
+        if let Err(i) = self.names.binary_search_by(|n| n.as_str().cmp(x)) {
+            self.names.insert(i, x.to_string());
+        }
+        for s in suffixes(x) {
+            let v = self.res.entry(s.to_string()).or_default();
+            if let Err(i) = v.binary_search_by(|n| n.as_str().cmp(x)) {
+                v.insert(i, x.to_string());
+            }
+        }
+    }
+
+    /// C10: one name leaves the set
+    fn remove_name(&mut self, x: &str) {
+        if let Ok(i) = self.names.binary_search_by(|n| n.as_str().cmp(x)) {
+            self.names.remove(i);
+        }
+        for s in suffixes(x) {
+            if let Some(v) = self.res.get_mut(s) {
+                v.retain(|n| n != x);
+                if v.is_empty() {
+                    self.res.remove(s);
+                }
+            }
+        }
+    }
+
+    /// resolve(&self.names, l) from the cached map (same answer: the first
+    /// sorted name equal to l or ending in "/l", then the same for l's .md stem)
+    fn resolve_name(&self, l: &str) -> Option<&str> {
         let l = link_parts(l).0;
         if l.is_empty() {
             return None;
         }
-        self.res.get(l).copied().or_else(|| md_stem(l).and_then(|s| self.res.get(s).copied()))
+        let first = |k: &str| self.res.get(k).and_then(|v| v.first()).map(String::as_str);
+        first(l).or_else(|| md_stem(l).and_then(first))
     }
 
     /// R19: cached graph (built on first use after any edge change)
@@ -675,9 +748,10 @@ impl Index {
         self.graph.as_ref().unwrap()
     }
 
-    /// full edge recompute from memory: O(total links x notes), no disk
+    /// full edge recompute from memory (build only): backlinks + linkers
     fn rebuild_backlinks(&mut self) {
         self.backlinks.clear();
+        self.linkers.clear();
         self.graph = None;
         let pairs: Vec<(String, Vec<String>)> = self
             .notes
@@ -685,18 +759,47 @@ impl Index {
             .map(|(n, m)| (n.clone(), m.links.clone()))
             .collect();
         for (src, links) in pairs {
+            self.index_links(&src, &links, true);
             for l in &links {
                 self.add_edge(&src, l);
             }
         }
     }
 
+    /// C10: register (add) or unregister (!add) `src` under the linkers keys of `links`
+    fn index_links(&mut self, src: &str, links: &[String], add: bool) {
+        for l in links {
+            for k in link_keys(l) {
+                if add {
+                    self.linkers.entry(k.to_string()).or_default().insert(src.to_string());
+                } else if let Some(s) = self.linkers.get_mut(k) {
+                    s.remove(src);
+                    if s.is_empty() {
+                        self.linkers.remove(k);
+                    }
+                }
+            }
+        }
+    }
+
+    /// C10: add (or drop) every outgoing edge of `src` under the CURRENT name set
+    fn edges_of(&mut self, src: &str, add: bool) {
+        let links = self.notes.get(src).map(|m| m.links.clone()).unwrap_or_default();
+        for l in &links {
+            if add {
+                self.add_edge(src, l);
+            } else {
+                self.drop_edge(src, l);
+            }
+        }
+    }
+
     fn add_edge(&mut self, src: &str, link: &str) {
-        let Some(j) = self.resolve_ix(link) else { return };
-        let tgt = self.names[j].clone();
+        let Some(tgt) = self.resolve_name(link) else { return };
         if tgt == src {
             return;
         }
+        let tgt = tgt.to_string();
         let v = self.backlinks.entry(tgt).or_default();
         if let Err(pos) = v.binary_search_by(|x| x.as_str().cmp(src)) {
             v.insert(pos, src.to_string());
@@ -704,21 +807,71 @@ impl Index {
     }
 
     fn drop_edge(&mut self, src: &str, link: &str) {
-        let Some(j) = self.resolve_ix(link) else { return };
-        let tgt = &self.names[j];
-        if let Some(v) = self.backlinks.get_mut(tgt) {
+        let Some(tgt) = self.resolve_name(link).map(str::to_string) else { return };
+        if let Some(v) = self.backlinks.get_mut(&tgt) {
             v.retain(|x| x != src);
             if v.is_empty() {
-                let t = tgt.clone();
-                self.backlinks.remove(&t);
+                self.backlinks.remove(&tgt);
             }
         }
     }
 
+    /* rename-ix (#489) C10: the name set changes — `gone` leaves, `came` arrives
+       (with `meta`, or with gone's metadata when meta is None: a move). Only a
+       link whose target text is a suffix of gone or came can resolve
+       differently afterwards, and `linkers` names exactly the notes holding
+       one. Those notes (plus gone/came themselves) drop their edges under the
+       OLD name set and re-add them under the NEW one. Every other edge is
+       untouched: O(affected), where it used to be refresh_names +
+       rebuild_backlinks over the whole vault. Equal to a fresh build's edges
+       by construction (and pinned against one by tests). */
+    fn reshape(&mut self, gone: Option<&str>, came: Option<(&str, Option<NoteMeta>)>) {
+        let came_name = came.as_ref().map(|(n, _)| n.to_string());
+        let changed: Vec<&str> = gone.into_iter().chain(came_name.as_deref()).collect();
+        let mut touched: BTreeSet<String> = BTreeSet::new();
+        for x in &changed {
+            for s in suffixes(x) {
+                if let Some(v) = self.linkers.get(s) {
+                    touched.extend(v.iter().cloned());
+                }
+            }
+            if self.notes.contains_key(*x) {
+                touched.insert(x.to_string());
+            }
+        }
+        for s in &touched {
+            self.edges_of(s, false);
+        }
+        let mut carried = None;
+        if let Some(g) = gone {
+            if let Some(m) = self.notes.remove(g) {
+                self.index_links(g, &m.links, false);
+                self.remove_name(g);
+                carried = Some(m);
+            }
+        }
+        if let Some((n, meta)) = came {
+            let m = meta.or(carried).unwrap_or_default();
+            match self.notes.remove(n) {
+                Some(prev) => self.index_links(n, &prev.links, false),
+                None => self.insert_name(n),
+            }
+            self.index_links(n, &m.links, true);
+            self.notes.insert(n.to_string(), m);
+            touched.insert(n.to_string());
+        }
+        for s in &touched {
+            if self.notes.contains_key(s) {
+                self.edges_of(s, true);
+            }
+        }
+        self.graph = None;
+    }
+
     /// write_note: reparse that note; existing key -> drop its old outgoing
     /// edges, add the new ones. New key -> the name set changed, so previously
-    /// unresolved (or basename-ambiguous) links anywhere may now resolve here:
-    /// full edge rebuild from memory (rare path, no disk).
+    /// unresolved (or basename-ambiguous) links may now resolve here: C10
+    /// reshape re-resolves exactly the links that can (no full rebuild).
     pub fn upsert(&mut self, name: &str, content: &str) {
         let links = links_in(content);
         match self.notes.get_mut(name) {
@@ -735,23 +888,20 @@ impl Index {
                 for l in &old {
                     self.drop_edge(name, l);
                 }
+                self.index_links(name, &old, false);
+                self.index_links(name, &links, true);
                 for l in &links {
                     self.add_edge(name, l);
                 }
             }
-            None => {
-                self.notes.insert(name.to_string(), parse(content.to_string()));
-                self.refresh_names();
-                self.rebuild_backlinks();
-            }
+            None => self.reshape(None, Some((name, Some(parse(content.to_string()))))),
         }
     }
 
     /// watcher: an external delete dropped this note — key + its edges go
     pub fn remove(&mut self, name: &str) {
-        if self.notes.remove(name).is_some() {
-            self.refresh_names();
-            self.rebuild_backlinks();
+        if self.notes.contains_key(name) {
+            self.reshape(Some(name), None);
         }
     }
 
@@ -775,30 +925,47 @@ impl Index {
     /// move the key (and its metadata) to `new`, touching NO other note's
     /// text. `fallback` seeds the metadata when the key is missing.
     pub fn move_key(&mut self, old: &str, new: &str, fallback: Option<String>) {
-        let meta = self
-            .notes
-            .remove(old)
-            .or_else(|| fallback.map(parse))
-            .unwrap_or_default();
-        self.notes.insert(new.to_string(), meta);
-        self.refresh_names();
-        self.rebuild_backlinks();
+        if old == new {
+            return;
+        }
+        let meta = if self.notes.contains_key(old) { None } else { Some(fallback.map(parse).unwrap_or_default()) };
+        self.reshape(Some(old), Some((new, meta)));
     }
 
     /// after the key moved: rewrite [[old]] -> [[new]] everywhere. Returns
     /// (name, new content) for every note whose text changed.
+    /// C10: every link the matcher rewrites contains old's basename verbatim,
+    /// so a note whose text does not is skipped without parsing (`scanned`
+    /// counts the rest); only the rewritten notes' edges are redone.
     pub fn rewrite_to(&mut self, old: &str, new: &str) -> Vec<(String, String)> {
-        let (bn_ok, md_ok) = (bn_ok_in(&self.names, old, new), md_ok_in(&self.names, old, new));
+        let (bn_ok, md_ok) = (bn_ok_in(self.names.iter().map(String::as_str), old, new), md_ok_in(self.names.iter().map(String::as_str), old, new));
+        let ob = old.rsplit('/').next().unwrap_or(old);
         let mut changed = Vec::new();
-        for (n, m) in self.notes.iter_mut() {
+        let mut scanned = 0;
+        for (n, m) in self.notes.iter() {
+            if !m.content.contains(ob) {
+                continue;
+            }
+            scanned += 1;
             let (nc, hits) = rewrite_links_n(&m.content, old, new, bn_ok, md_ok);
             if hits > 0 {
-                m.links = links_in(&nc);
-                m.content = nc.clone();
                 changed.push((n.clone(), nc));
             }
         }
-        self.rebuild_backlinks();
+        self.scanned.set(scanned);
+        for (n, nc) in &changed {
+            let links = links_in(nc);
+            self.edges_of(n, false);
+            let m = self.notes.get_mut(n).expect("a scanned note");
+            let old_links = std::mem::replace(&mut m.links, links.clone());
+            m.content = nc.clone();
+            self.index_links(n, &old_links, false);
+            self.index_links(n, &links, true);
+            self.edges_of(n, true);
+        }
+        if !changed.is_empty() {
+            self.graph = None;
+        }
         changed
     }
 
@@ -809,22 +976,23 @@ impl Index {
     /// after the key moved would have to un-move it to see the old name).
     pub fn rename_blast(&self, old: &str, new: &str) -> (usize, usize) {
         // bn_ok as it will be POST-move: old is gone, new is present
-        let names: Vec<String> = self
-            .names
-            .iter()
-            .filter(|n| n.as_str() != old)
-            .cloned()
-            .chain(std::iter::once(new.to_string()))
-            .collect();
-        let (bn_ok, md_ok) = (bn_ok_in(&names, old, new), md_ok_in(&names, old, new));
-        let (mut links, mut files) = (0usize, 0usize);
+        let post = || self.names.iter().map(String::as_str).filter(move |n| *n != old).chain(std::iter::once(new));
+        let (bn_ok, md_ok) = (bn_ok_in(post(), old, new), md_ok_in(post(), old, new));
+        let ob = old.rsplit('/').next().unwrap_or(old);
+        let (mut links, mut files, mut scanned) = (0usize, 0usize, 0usize);
         for m in self.notes.values() {
+            // C10: the same prefilter as rewrite_to (a rewritable link contains ob)
+            if !m.content.contains(ob) {
+                continue;
+            }
+            scanned += 1;
             let (_, hits) = rewrite_links_n(&m.content, old, new, bn_ok, md_ok);
             if hits > 0 {
                 links += hits;
                 files += 1;
             }
         }
+        self.scanned.set(scanned);
         // CVR-A-088: a canvas whose file card names the note is a file the rename
         // affects too — each such card is one link, each such canvas one file. The
         // match is the canvas relink op's: the card's "file" equals `<old>.md`.
@@ -889,10 +1057,10 @@ fn canvas_cards_naming(vfs: Option<&crate::vaultfs::Vault>, rel: &Path, file: &s
 
 /// basename links are safe to rewrite only when no OTHER note carries old's
 /// basename and none but the renamed note carries new's (names = post-move)
-fn bn_ok_in(names: &[String], old: &str, new: &str) -> bool {
+fn bn_ok_in<'a>(mut names: impl Iterator<Item = &'a str>, old: &str, new: &str) -> bool {
     let ob = old.rsplit('/').next().unwrap_or(old);
     let nb = new.rsplit('/').next().unwrap_or(new);
-    !names.iter().any(|n| {
+    !names.any(|n| {
         let b = n.rsplit('/').next().unwrap_or(n);
         b == ob || (b == nb && n != new)
     })
@@ -900,10 +1068,10 @@ fn bn_ok_in(names: &[String], old: &str, new: &str) -> bool {
 
 /// [[Old.md]] links (the note's .md written out) are safe to rewrite only when no note's basename IS
 /// "Old.md" or "New.md": [[Old.md]] would name that note, and the rewritten [[New.md]] would too
-fn md_ok_in(names: &[String], old: &str, new: &str) -> bool {
+fn md_ok_in<'a>(mut names: impl Iterator<Item = &'a str>, old: &str, new: &str) -> bool {
     let ob = format!("{}.md", old.rsplit('/').next().unwrap_or(old));
     let nb = format!("{}.md", new.rsplit('/').next().unwrap_or(new));
-    !names.iter().any(|n| {
+    !names.any(|n| {
         let b = n.rsplit('/').next().unwrap_or(n);
         b == ob || b == nb
     })

@@ -2439,10 +2439,15 @@ fn set_graph_settings(v: State<Vault>, vault: String, patch: serde_json::Value) 
 
 #[tauri::command]
 fn rename_note(v: State<Vault>, old: String, new: String, otel: Option<perf::Ctx>) -> Result<(), String> {
-    let root = cur_vault(&v).ok_or("no vault open")?;
-    sync_index(&v); // rename-ix (#489): the index is current before it is trusted (no Index::build)
+    span_timed!(otel => "rename_note", rename_note_v(&v, &old, &new))
+}
+
+/// rename_note's body, Tauri-free so cargo tests drive the real command path
+fn rename_note_v(v: &Vault, old: &str, new: &str) -> Result<(), String> {
+    let root = cur_vault(v).ok_or("no vault open")?;
+    sync_index(v); // rename-ix (#489): the index is current before it is trusted (no Index::build)
     let mut ix = v.index.lock().unwrap();
-    span_timed!(otel => "rename_note", rename_in(&root, &mut ix, &old, &new))
+    rename_in(&root, &mut ix, old, new)
 }
 
 /* R24.7/R24.8 — DELETE, AND NOTHING BUT DELETE. ------------------------------
@@ -11367,26 +11372,6 @@ mod tests {
     }
 
     #[test]
-    fn rename_resyncs_externally_added_notes() {
-        // smoke.sh fast ux seeds a linker note ON DISK after boot and expects
-        // the rename to rewrite it: rename resyncs the index from disk first
-        let root = tmp_vault("ixx");
-        fs::write(root.join("Old.md"), "# Old").unwrap();
-        let mut ix = Index::build(&root);
-        assert_eq!(ix.names(), ["Old"]);
-        fs::write(root.join("Linker.md"), "see [[Old]] and [[Old|nick]] here").unwrap();
-        assert!(ix.content("Linker").is_none()); // invisible until the resync
-        rename_in(&root, &mut ix, "Old", "New").unwrap();
-        assert_eq!(ix.names(), ["Linker", "New"]);
-        assert_eq!(
-            fs::read_to_string(root.join("Linker.md")).unwrap(),
-            "see [[New]] and [[New|nick]] here"
-        );
-        assert_eq!(ix.backlinks("New"), ["Linker"]);
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
     fn render_link_forms_and_block_ids() {
         let notes = ["T".to_string()];
         // LP: raw target keeps '#', alias-only, [[#H]] drops '#'; data-note = note part
@@ -18245,5 +18230,226 @@ mod read250_tests {
         for (i, (f, needle, why)) in allowed.iter().enumerate() {
             assert!(used[i] > 0, "stale allow-list entry {f}: {needle:?} ({why})");
         }
+    }
+}
+
+/* rename-ix (#489): a note rename is O(affected). No Index::build runs in it
+   (index::builds() pins 0), the link matcher only sees the notes that carry
+   the old basename (Index::scanned == the referrers), and the index it leaves
+   behind equals a fresh build from disk — names, text, links and backlinks —
+   for every link form and every name-set edge case below. */
+#[cfg(test)]
+mod renix_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn mk(tag: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("opensidian-renix-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        for (n, c) in files {
+            let p = root.join(format!("{n}.md"));
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, c).unwrap();
+        }
+        root
+    }
+    fn vault_at(p: &Path) -> Arc<Vault> {
+        let v = Arc::new(Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)), watch: Default::default() });
+        bind_vault(&v, p).unwrap();
+        v
+    }
+    fn rd(root: &Path, n: &str) -> String {
+        fs::read_to_string(root.join(format!("{n}.md"))).unwrap()
+    }
+    /// the incremental index == a fresh Index::build of the same disk
+    fn same_as_fresh(root: &Path, ix: &Index, ctx: &str) {
+        let fresh = Index::build(root);
+        assert_eq!(fresh.names(), ix.names(), "{ctx}: names");
+        for n in fresh.names() {
+            assert_eq!(fresh.content(n), ix.content(n), "{ctx}: text of {n}");
+            assert_eq!(fresh.links(n), ix.links(n), "{ctx}: links of {n}");
+            assert_eq!(fresh.backlinks(n), ix.backlinks(n), "{ctx}: backlinks of {n}");
+        }
+        // a link that resolves nowhere has no backlink entry on either side
+        for g in ["Ghost", "Old", "Hub", "X", "Note"] {
+            assert_eq!(fresh.backlinks(g), ix.backlinks(g), "{ctx}: backlinks of {g}");
+        }
+    }
+    /// rename through rename_in, asserting no Index::build ran inside it
+    fn ren(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(), String> {
+        let b = index::builds();
+        let r = rename_in(root, ix, old, new);
+        assert_eq!(index::builds(), b, "rename {old} -> {new} ran Index::build");
+        r
+    }
+
+    #[test]
+    fn renix_every_link_form_is_rewritten_and_only_referrers_are_scanned() {
+        let root = mk("forms", &[
+            ("rx/Hub", "# Hub\n## Section A\nThe hub paragraph. ^blk1\n"),
+            ("a/plain", "see [[Hub]] here"),
+            ("a/alias", "see [[Hub|the hub]] here"),
+            ("a/head", "see [[Hub#Section A]] and [[Hub#Section A|sec]]"),
+            ("a/block", "see [[Hub#^blk1]]"),
+            ("a/embed", "![[Hub]] and ![[Hub#Section A]]"),
+            ("a/mdext", "dataview style [[Hub.md]] and [[rx/Hub.md|x]]"),
+            ("a/full", "path form [[rx/Hub]] and [[rx/Hub|p]]"),
+            ("a/twice", "[[Hub]] and again [[Hub|twice]]"),
+            ("Ordner mit Leerzeichen/Ünïcödé note", "unicode folder [[Hub]] [[rx/Hub#Section A]]"),
+            ("a/mention", "the word Hub alone, [[Hubble]], [[HubX|Hub]] stay"),
+            ("a/other", "nothing to see [[Ghost]]"),
+        ]);
+        let mut ix = Index::build(&root);
+        let (links, files) = ix.rename_blast("rx/Hub", "rx/Hub2");
+        // a/mention carries "Hub" but no link to it: scanned, not counted
+        assert_eq!(ix.scanned.get(), 11, "blast scanned = notes carrying the basename (rx/Hub itself, 9 linkers, a/mention)");
+        assert_eq!((links, files), (15, 9));
+        ren(&root, &mut ix, "rx/Hub", "rx/Hub2").unwrap();
+        assert_eq!(ix.scanned.get(), 11, "rewrite scanned = the same 11 notes");
+        assert_eq!(rd(&root, "a/plain"), "see [[Hub2]] here");
+        assert_eq!(rd(&root, "a/alias"), "see [[Hub2|the hub]] here");
+        assert_eq!(rd(&root, "a/head"), "see [[Hub2#Section A]] and [[Hub2#Section A|sec]]");
+        assert_eq!(rd(&root, "a/block"), "see [[Hub2#^blk1]]");
+        assert_eq!(rd(&root, "a/embed"), "![[Hub2]] and ![[Hub2#Section A]]");
+        assert_eq!(rd(&root, "a/mdext"), "dataview style [[Hub2.md]] and [[rx/Hub2.md|x]]");
+        assert_eq!(rd(&root, "a/full"), "path form [[rx/Hub2]] and [[rx/Hub2|p]]");
+        assert_eq!(rd(&root, "a/twice"), "[[Hub2]] and again [[Hub2|twice]]");
+        assert_eq!(rd(&root, "Ordner mit Leerzeichen/Ünïcödé note"), "unicode folder [[Hub2]] [[rx/Hub2#Section A]]");
+        assert_eq!(rd(&root, "a/mention"), "the word Hub alone, [[Hubble]], [[HubX|Hub]] stay");
+        assert!(!root.join("rx/Hub.md").exists() && root.join("rx/Hub2.md").exists());
+        assert_eq!(ix.backlinks("rx/Hub2").len(), 9);
+        assert!(ix.backlinks("rx/Hub").is_empty());
+        same_as_fresh(&root, &ix, "after hub rename");
+        // and back: byte-identical to the start (the rename is its own undo)
+        ren(&root, &mut ix, "rx/Hub2", "rx/Hub").unwrap();
+        assert_eq!(rd(&root, "a/mdext"), "dataview style [[Hub.md]] and [[rx/Hub.md|x]]");
+        assert_eq!(rd(&root, "a/head"), "see [[Hub#Section A]] and [[Hub#Section A|sec]]");
+        same_as_fresh(&root, &ix, "after rename back");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn renix_leaf_rename_scans_nothing_and_builds_nothing() {
+        let mut files: Vec<(String, String)> = (0..300).map(|i| (format!("t{}/n{i:04}", i % 7), format!("note {i} [[n{:04}]] [[t{}/n{:04}|x]]", (i + 1) % 300, i % 5, i / 2))).collect();
+        files.push(("rx/Leaf".into(), "# a leaf nobody links".into()));
+        let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let root = mk("leaf", &refs);
+        let mut ix = Index::build(&root);
+        assert_eq!(ix.rename_blast("rx/Leaf", "rx/Leaf2"), (0, 0));
+        assert_eq!(ix.scanned.get(), 0, "no note carries the basename Leaf");
+        ren(&root, &mut ix, "rx/Leaf", "rx/Leaf2").unwrap();
+        assert_eq!(ix.scanned.get(), 0);
+        same_as_fresh(&root, &ix, "leaf");
+        // a note whose basename 3 of 300 notes carry: exactly those are scanned
+        ren(&root, &mut ix, "t3/n0010", "t3/n0010-renamed").unwrap();
+        let carriers = files.iter().filter(|(_, c)| c.contains("n0010")).count();
+        assert_eq!(carriers, 3, "n0009 links it, n0020 + n0021 carry t0/ + t1/n0010 (unresolved)");
+        assert_eq!(ix.scanned.get(), carriers);
+        same_as_fresh(&root, &ix, "3 referrers");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn renix_cross_folder_case_only_and_collisions() {
+        let root = mk("names", &[
+            ("a/Note", "# note"),
+            ("L1", "[[Note]] [[a/Note|n]] [[a/Note#h]]"),
+            ("x/X", "x one"),
+            ("y/X", "x two"),
+            ("L2", "[[X]] [[x/X]] [[y/X|why]]"),
+            ("Old", "# old"),
+            ("L3", "[[Old]] [[Old|o]] ![[Old]]"),
+            ("Taken", "already here"),
+        ]);
+        let mut ix = Index::build(&root);
+        // into another folder: full-path links follow, the basename link still resolves (same basename) and stays
+        ren(&root, &mut ix, "a/Note", "b/c d/Note").unwrap();
+        assert_eq!(rd(&root, "L1"), "[[Note]] [[b/c d/Note|n]] [[b/c d/Note#h]]");
+        assert_eq!(ix.backlinks("b/c d/Note"), ["L1"]);
+        same_as_fresh(&root, &ix, "cross folder");
+        // ambiguous basename: [[X]] is not rewritten (another note is named X), the path forms are
+        ren(&root, &mut ix, "x/X", "x/Y").unwrap();
+        assert_eq!(rd(&root, "L2"), "[[X]] [[x/Y]] [[y/X|why]]");
+        same_as_fresh(&root, &ix, "ambiguous basename");
+        // case-only rename
+        ren(&root, &mut ix, "Old", "old").unwrap();
+        assert_eq!(rd(&root, "L3"), "[[old]] [[old|o]] ![[old]]");
+        same_as_fresh(&root, &ix, "case only");
+        // collision: refused, nothing on disk or in the index changes
+        let before: Vec<String> = ix.names().to_vec();
+        assert_eq!(ren(&root, &mut ix, "old", "Taken").unwrap_err(), "target exists");
+        assert_eq!(ix.names(), before.as_slice());
+        assert_eq!(rd(&root, "Taken"), "already here");
+        assert_eq!(rd(&root, "L3"), "[[old]] [[old|o]] ![[old]]");
+        same_as_fresh(&root, &ix, "collision refused");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn renix_canvas_cards_count_in_the_blast() {
+        let root = mk("canvas", &[("rx/Hub", "# hub"), ("L", "[[Hub]]")]);
+        fs::write(root.join("board.canvas"), r#"{"nodes":[{"id":"a","type":"file","file":"rx/Hub.md","x":0,"y":0,"width":10,"height":10},{"id":"b","type":"file","file":"rx/Hub.md","x":0,"y":0,"width":10,"height":10},{"id":"c","type":"text","text":"rx/Hub.md","x":0,"y":0,"width":10,"height":10}],"edges":[]}"#).unwrap();
+        let ix = Index::build(&root);
+        // 1 note link + 2 file cards; 1 note + 1 canvas
+        assert_eq!(ix.rename_blast("rx/Hub", "rx/Hub2"), (3, 2));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// name-set changes outside a rename (watcher create / delete) are incremental too
+    #[test]
+    fn renix_create_and_delete_reresolve_exactly_like_a_build() {
+        let root = mk("reshape", &[("a/X", "a"), ("L", "[[X]] [[B]] [[0/X]] [[X.md]]"), ("M", "[[a/X|ax]]")]);
+        let mut ix = Index::build(&root);
+        let step = |root: &Path, ix: &mut Index, n: &str, c: Option<&str>, ctx: &str| {
+            let p = root.join(format!("{n}.md"));
+            match c {
+                Some(c) => {
+                    fs::create_dir_all(p.parent().unwrap()).unwrap();
+                    fs::write(&p, c).unwrap();
+                    ix.upsert(n, c);
+                }
+                None => {
+                    fs::remove_file(&p).unwrap();
+                    ix.remove(n);
+                }
+            }
+            same_as_fresh(root, ix, ctx);
+        };
+        step(&root, &mut ix, "B", Some("[[X]]"), "unresolved link gains its target");
+        step(&root, &mut ix, "0/X", Some("zero"), "a name sorting first takes [[X]]");
+        step(&root, &mut ix, "z/X", Some("[[L]]"), "a name sorting last changes nothing");
+        step(&root, &mut ix, "0/X", None, "[[X]] falls back to a/X");
+        step(&root, &mut ix, "a/X", None, "[[X]] falls to z/X");
+        step(&root, &mut ix, "B", None, "[[B]] unresolved again");
+        step(&root, &mut ix, "X.md", Some("md-named"), "a note literally named X.md");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /* the watcher-lag case. smoke.sh fast ux seeds a linker note ON DISK after
+       boot and expects the rename to rewrite it. rename_in used to rebuild the
+       whole index for that; the rename COMMAND now syncs the index with the
+       watcher first (sync_index), which reconciles exactly what changed. */
+    #[test]
+    fn rename_resyncs_externally_added_notes() {
+        let root = mk("ixx", &[("Old", "# Old"), ("Edited", "nothing yet")]);
+        let v = vault_at(&root);
+        watch_tick(&v); // baseline
+        assert_eq!(cur_notes(&v), ["Edited", "Old"]);
+        fs::write(root.join("Linker.md"), "see [[Old]] and [[Old|nick]] here").unwrap();
+        fs::write(root.join("Edited.md"), "now [[Old#h]]").unwrap();
+        assert!(v.index.lock().unwrap().content("Linker").is_none()); // invisible until the sync
+        let b = index::builds();
+        rename_note_v(&v, "Old", "New").unwrap();
+        assert_eq!(index::builds(), b, "the rename command ran Index::build");
+        assert_eq!(cur_notes(&v), ["Edited", "Linker", "New"]);
+        assert_eq!(rd(&root, "Linker"), "see [[New]] and [[New|nick]] here");
+        assert_eq!(rd(&root, "Edited"), "now [[New#h]]");
+        assert_eq!(v.index.lock().unwrap().backlinks("New"), ["Edited", "Linker"]);
+        same_as_fresh(&root, &v.index.lock().unwrap(), "after the synced rename");
+        // what the sync reconciled still reaches the UI on the next tick
+        let ch = watch_tick(&v);
+        assert!(ch.added.iter().any(|n| n == "Linker"), "{ch:?}");
+        let _ = fs::remove_dir_all(&root);
     }
 }
