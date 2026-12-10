@@ -2600,8 +2600,11 @@ function otherFileMenu(e, p) {
   const m = document.createElement("div");
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
+  item(I18N.m("Move file to..."), () => openMoveModal(p));   // #485: stock's folder prompt
   item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));
   if (frOn()) { sep(); item(I18N.m("Open version history"), () => FR.open(p)); }
+  sep();
+  item(I18N.m("Rename..."), () => exRenStart("file", p));   // #485: inline in the row, the extension kept
   m.dataset.mt = "file:" + p.replace(/[|\]]/g, "");
   placeMenu(m, e.clientX, e.clientY);
 }
@@ -7635,7 +7638,7 @@ function renderNode(node, prefix, depth, out, old, keep) {
 /* goal cv-journeys: an image / PDF / audio / video row. Stock lists every file type it supports in the explorer,
    named without its extension and tagged with it (PNG, PDF, MP3, ...). Here the row is a DRAG SOURCE for a board
    (the file card): it carries data-file (never data-note: no note verb addresses it), opens no view for the
-   types the app has none for (issue #44: a PDF opens the PDF view, openPdf) and is no move source (R24.6 moves notes). */
+   types the app has none for (issue #44: a PDF opens the PDF view, openPdf) and moves like a note (#485: drag onto a folder, Move file to..., Rename...). */
 function fileRow(p, depth) {
   const row = document.createElement("div");
   row.className = "trow file";
@@ -7645,8 +7648,8 @@ function fileRow(p, depth) {
   row.querySelector(".ttag").textContent = d > 0 ? base.slice(d + 1).toUpperCase() : "";
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
-  row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (Bookmark, Open version history)
-  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view
+  row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (#485: + Move file to..., Rename...)
+  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
   const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
   return row;
@@ -7708,6 +7711,7 @@ function pvHdrTok() {
 }
 function exRenRow(kind, path) {
   if (kind === "note") return treeRows.get(path) || [...document.querySelectorAll("#tree .trow.note")].find(r => r.dataset.note === path) || null;
+  if (kind === "file") return [...document.querySelectorAll("#tree .trow.file")].find(r => r.dataset.file === path) || null;   // #485
   return [...document.querySelectorAll("#tree .trow.cvfile")].find(r => r.dataset.canvas === path) || null;
 }
 function exRenStart(kind, path, at) {      // at (issue #142): {row, tn, tab, g} = host the editor in a TAB header, not the explorer row;
@@ -7717,7 +7721,7 @@ function exRenStart(kind, path, at) {      // at (issue #142): {row, tn, tab, g}
   const row = at ? at.row : exRenRow(kind, path), tn = at ? at.tn : row && row.querySelector(".tn");
   if (!tn) return false;
   const label = tn.textContent;            // what the host painted before the editor (restored on revert)
-  const orig = kind === "note" ? path.split("/").pop() : path.split("/").pop().replace(/\.canvas$/i, "");
+  const orig = kind === "note" ? path.split("/").pop() : kind === "file" ? fileStem(path) : path.split("/").pop().replace(/\.canvas$/i, "");
   const inp = document.createElement("input");
   inp.id = at ? (at.hdr ? "hdrren" : "tabren") : "exren"; inp.className = at ? (at.hdr ? "exren hdrren" : "exren tabren") : "exren"; inp.value = orig;
   inp.spellcheck = false; inp.autocomplete = "off";
@@ -7754,6 +7758,7 @@ function exRenClose() {                    // revert the row to its label; nothi
   updateTitle();
 }
 const exRenDir = p => (p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "");
+const fileStem = p => { const b = p.split("/").pop(), d = b.lastIndexOf("."); return d > 0 ? b.slice(0, d) : b; };   // #485: a file row's name (fileRow)
 function exRenCheck() {                    // the inline title's refusals (titleCheck), stated in the notice
   if (!exRen) return true;
   const t = exRen.inp.value.replace(/[\r\n]+/g, " ").trim();
@@ -7773,6 +7778,7 @@ async function exRenCommit(blur) {
   exRenClose();
   const dir = exRenDir(r.path);
   if (r.kind === "canvas") { await cvRetarget(r.path, dir + t + ".canvas"); return; }
+  if (r.kind === "file") { await fileRetarget(r.path, dir + t + r.path.slice(dir.length + fileStem(r.path).length)); return; }   // #485: the extension stays
   for (const h of groups()) {              // every pane showing the note lands its pending bytes before the move
     const at = h.active >= 0 ? h.tabs[h.active] : null;
     if (at && !at.kind && at.name === r.path) await flushSave(h);
@@ -7970,7 +7976,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
         zones.push({ el: fz.get(f) || $("tree"), f, r });
       }
       zones.push({ el: $("tree"), f: "", r: $("tree").getBoundingClientRect() });   // the vault ROOT
-      if (dir || multi) zones = [];      // cv-drop: a folder is no move source (R24.5) — only a plugin view takes it; nor is a selection
+      if (dir === true) zones = [];      // cv-drop: a folder is no move source (R24.5) — only a plugin view takes it. #485: a file row and a selection are (stock)
       if (!dir && !multi && !/\.canvas$/i.test(nm)) pz = nDropZones();   // issue #40: a note row can open on a pane
     }
     ghost.style.transform = "translate3d(" + (ev.clientX + 10) + "px," + (ev.clientY + 12) + "px,0)";
@@ -7989,7 +7995,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
       // R24.6: the chip NAMES THE DESTINATION — and the census carries the same
       // sentence, so a phase asserts what the chip says instead of OCR'ing it.
       // ASCII arrow on purpose: this string travels through the window title.
-      ghost.textContent = base + (target ? " -> " + (target.f || "vault root") : "");
+      ghost.textContent = (multi ? multi.length + " files" : base) + (target ? " -> " + (target.f || "vault root") : "");
       dragTok = (target ? (target.f || "/") : "-") + ":" + ghost.textContent;
       updateTitle();                     // ONLY on a target change — never per frame
     }
@@ -8019,12 +8025,14 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
     }
     if (ghost && !t && pd && treePlgDrop(pd, ev)) { treeEat = 1; updateTitle(); return; }   // a plugin view took it
     if (pd) pd.end();
-    if (dir || multi) { if (ghost) treeEat = performance.now(); updateTitle(); return; }   // cv-drop: a folder (or a selection) dropped on nothing moves nothing
+    if (dir === true) { if (ghost) treeEat = performance.now(); updateTitle(); return; }   // cv-drop: a folder dropped on nothing moves nothing
     // issue #157: a drag released with no destination (its own row, a sibling row) must not ALSO click
     // the row it ends on — stock's HTML5 drag never clicks. A real timestamp: treeClickEaten() is 400 ms
     if (!ghost || !t) { if (ghost) treeEat = performance.now(); updateTitle(); return; }   // plain click, or dropped on nothing
     treeEat = 1;                                   // the mouseup's click is not an "open this note"
-    if (/\.canvas$/i.test(nm)) await cvMoveTo(nm, t.f);   // CVR-A-090: a canvas row moves through canvas_io
+    if (multi) await treeMoveMany(multi, t.f);            // #485: a selection drag moves every file of it (stock)
+    else if (/\.canvas$/i.test(nm)) await cvMoveTo(nm, t.f);   // CVR-A-090: a canvas row moves through canvas_io
+    else if (dir === "file") await fileMoveTo(nm, t.f);   // #485: an image / PDF / audio / any other file
     else await moveNoteTo(nm, t.f);
   };
   window.addEventListener("mousemove", move);
@@ -8054,6 +8062,64 @@ async function moveNoteTo(nm, folder) {
     mvTok = nm + ">" + nn + "/" + ((blast && blast.files) || 0);
     updateTitle();
   });
+}
+
+/* #485 — MOVE / RENAME A NON-NOTE FILE (stock 1.13.7, harness phases mvatt / mvattstock). An image, PDF, audio,
+   video, .base, .json, ... moves from the explorer like a note: a drag onto a folder or the root, a selection
+   drag, "Move file to...", the palette's "Move current file to another folder", "Rename...". move_file
+   (filemove.rs) moves it O_EXCL and, with "Automatically update internal links" on, rewrites every link to it
+   in the vault's new link format in the same call (computed before the move, undone if a write fails). Canvas
+   file cards follow it either way (stock relinks them with the setting off too): canvas_io relink, the call a
+   note move makes. */
+async function fileRetarget(old, np) {
+  if (!np || np === old) return false;
+  for (const g of groups()) await flushSave(g);   // a pending save must not land over a rewritten link
+  try { await inv("move_file", { old, new: np }); }
+  catch (err) { say(String(err && err.message || err)); await refreshTree(); return false; }
+  if (PLGMM) try { PLGMM(old, np); } catch (e) { console.error("[plugin] mediaMoved:", e); }   // the file model + open views follow
+  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, np, { inv, app: PLG && PLG.app }); } catch (err) { say("Canvas file cards not updated — " + String(err && err.message || err)); }
+  if (treeFileFocus && treeFileFocus.p === old) treeFileFocus.p = np;
+  await refreshTree();
+  await refreshBm();                       // move_file moved the file's bookmark
+  updateTitle();
+  return true;
+}
+const fileMoveTo = (p, folder) => fileRetarget(p, (folder ? String(folder).replace(/\/+$/, "") + "/" : "") + p.split("/").pop());
+async function movePathTo(p, folder) {   // one vault path into <folder> ("" = the root), by its kind
+  if (/\.md$/.test(p)) return moveNoteTo(wsPathIn(p), folder);
+  if (/\.canvas$/i.test(p)) return cvMoveTo(p, folder);
+  return fileMoveTo(p, folder);
+}
+async function treeMoveMany(paths, folder) {   // a selection drag: each file in turn (folders in it stay, files already there stay)
+  const dirs = new Set([...document.querySelectorAll("#tree .trow.folder")].map(el => el.dataset.folder));
+  for (const p of paths) {
+    if (dirs.has(p)) continue;
+    const par = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+    if (par !== folder) await movePathTo(p, folder);
+  }
+  treeSelClear();
+}
+/* stock's "Move file to" prompt: the folders, typed to filter, Return moves ("/" = the vault root) */
+async function openMoveModal(p) {
+  let fl = [];
+  try { fl = await inv("list_folders"); } catch (_) { fl = []; }
+  const here = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+  const items = (here ? [{ label: "/", hint: "", run: () => movePathTo(p, "") }] : [])
+    .concat(fl.filter(f => f !== here).map(f => ({ label: f, hint: "", run: () => movePathTo(p, f) })));
+  openModal("mv", () => items);
+}
+/* the palette's move: the active tab's file, or the file the explorer last opened where no view took it (a video,
+   a .json: no view of their own here — stock opens one, which makes it the active file), while nothing else was
+   opened since ({p, on: the active name at that click}) */
+let treeFileFocus = null;
+function cmdMoveFile() {
+  let p = treeFileFocus && treeFileFocus.on === (cvActName() || cur()) ? treeFileFocus.p : null;
+  if (!p) {
+    const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null;
+    if (t && !t.kind && t.name) p = t.name + ".md";
+    else { const v = pvViewOf(t); p = v ? (v.file && v.file.path) || v.path || null : null; }
+  }
+  if (p) openMoveModal(p);
 }
 
 // perf-index: with backlinks/search/graph served from RAM, rebuilding the
@@ -8094,6 +8160,7 @@ function treeHighlight() {
 }
 async function refreshTree() {
   const mediaP = inv("canvas_io", { op: "media", path: "" }).catch(() => []);   // goal cv-journeys: audio / video rows, in parallel
+  const extraP = inv("tree_extra_files").catch(() => []);   // #485: "Detect all file extensions" on = every other file too (stock)
   const [folders, notes, imgs] =
     await Promise.all([inv("list_folders"), inv("list_notes"), inv("list_images")]);
   notesCache = notes;
@@ -8107,7 +8174,7 @@ async function refreshTree() {
   cvLinkDirty();                                        // cvf-links: the canvas link model re-reads after a tree change
   if (CANVAS && CANVAS.isRegistered()) { try { canvases = await inv("canvas_io", { op: "list", path: "" }); } catch (_) { canvases = []; } }
   // goal cv-journeys: images + PDFs (list_images) and audio / video (canvas_io media) are listed too, as stock does
-  const others =[...(imgs || []), ...(media || [])];
+  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP)])];
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n");
   if (sig === treeSig && tree.childElementCount) { treeHighlight(); return; }
   if (PLGVS && others.join("\n") !== treeSig.split("\0")[3]) await PLGVS();   // a new image (a paste, a drop) is a TFile before its card paints
@@ -8758,7 +8825,7 @@ function openModal(kind, src) {
   mdEdSel = kind === "cp" ? edSelSnap() : null;   // BEFORE minput.focus() takes the selection
   modalKind = kind; mdSrc = src;
   $("minput").value = "";
-  $("minput").placeholder = kind === "qs" ? (qsCreateOff ? "Open note..." : "Find or create a note...") : kind === "wsl" ? "Type the name of a workspace layout..." : "Run command...";
+  $("minput").placeholder = kind === "qs" ? (qsCreateOff ? "Open note..." : "Find or create a note...") : kind === "wsl" ? "Type the name of a workspace layout..." : kind === "mv" ? "Type a folder" : "Run command...";
   qsFoot(kind === "qs");
   $("modal").hidden = false;
   mdFilter();
@@ -11808,6 +11875,7 @@ const CMDS = [
   ["editor:open-link-in-new-split", "Open link under cursor to the right", ["ctrl+alt+enter"], async () => { const n = linkAtCaret(); if (n) await splitWith(fg(), "row", mkTab(n)); }],
   ["switcher:open",            "Open quick switcher",                 ["ctrl+o"],               () => cmdQuickSwitch()],
   ["workspace:edit-file-title","Rename file",                         ["f2"],                   cmdRename],
+  ["file-explorer:move-file",  "Move current file to another folder", [],                       cmdMoveFile],   // #485: stock's folder prompt
   ["editor:save-file",         "Save current file",                   ["ctrl+s"],               cmdSave],
   ["global-search:open",       "Search in all files",                 ["ctrl+shift+f"],         () => { if (!sideOpen) cmdToggleSide(); setPane("search"); }],
   // R26.1: find INSIDE the note. Obsidian's id and name, and Obsidian's chord — the
