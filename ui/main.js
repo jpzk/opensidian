@@ -13217,7 +13217,7 @@ async function startGraph(g, cfg) {
   // rand200): a tighter V_REST (0.1, 0.05) is often not reached in 150 s, a slow drift of whole
   // branches keeps the fastest node above it; 0.3 is reached in 4..70 s, hence the cap.
   // (ALPHA_REST 0.1, V_REST 0.3, REST_CAP 30 s, OPEN_CAP 75 s for an open's first settle: ui/graph-phys.js)
-  const OPEN_SPEED = 20;
+  const OPEN_SPEED = 1;   // E17 (H16): the open settles at 1x wall time like stock (~120 frames) instead of 20x (one variable vs E11)
   let seekN = 0, still = 0;   // seekN: steps spent seeking rest, -1 when not seeking; still: consecutive steps under V_REST
   let calm = 0, kePeak = 0, quiet = false;   // quiet: physics halted until the next reheat; kePeak: max KE since it
   let settledMark = false;              // graph_open_settle mark fires once per open
