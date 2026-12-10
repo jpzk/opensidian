@@ -16,8 +16,9 @@ webview, the filesystem outside the vault, processes or the network.
 3. **Off by default, controlled from the GUI only.**
 4. **Always visible.** Nothing the agent does to the GUI happens unseen.
 5. **Reversible.** Every agent write is snapshotted and undoable.
-6. **No ambient power.** No spawn, network, plugin install/trust, security
-   settings or secrets verbs exist at all — not behind a flag.
+. **Harness-neutral.** Any MCP client must be able to use it — Claude
+   Code, Codex, Gemini CLI, Cursor, VS Code, Zed, Goose, opencode and
+   others. Claude-specific features are additions, never requirements.
 
 ## 2. Architecture
 
@@ -63,8 +64,11 @@ opensidian), plus command-palette entries "Agent access: enable/disable".
   - Linux native/AppImage: `claude mcp add opensidian -- opensidian --mcp`
   - macOS: `claude mcp add opensidian -- /Applications/opensidian.app/Contents/MacOS/opensidian --mcp`
   - Flatpak: `claude mcp add opensidian -- flatpak run --command=opensidian dev.koto.opensidian --mcp`
+  - plus copy buttons for Codex (`codex mcp add opensidian -- …`),
+    Gemini CLI, and a generic `mcpServers` JSON block for Cursor, VS Code,
+    Claude Desktop, Zed and others (§10)
 - **Per-vault policy**: access tier (§4), folder include/exclude scopes,
-  `command.run` allowlist.
+  `command_run` allowlist.
 - **Clients**: approved agents (name, vault, tier, last seen), revoke
   each, "Disconnect all".
 - **Activity**: link to the activity feed (§7).
@@ -92,23 +96,23 @@ Tiers are per vault and opt-in. Raising a tier goes through the native
 "lower protection" confirm. Default on first enable: Read + Navigate.
 
 1. **Read**
-   - `vault.search`, `note.read`, `note.outline`, `links.backlinks`,
-     `tags.list`
-   - `workspace.state`: open tabs, active note, selection as line range
+   - `vault_search`, `note_read`, `note_outline`, `links_backlinks`,
+     `tags_list`
+   - `workspace_state`: open tabs, active note, selection as line range
      (text only on request)
    - notes as MCP resources (`note://<path>`)
 2. **Navigate** (UI only, no data change)
-   - `ui.open_note(path, line?, split?)`, `ui.reveal_in_tree`,
-     `ui.search(query)`, `ui.open_graph(local?)`, `ui.close_tab`
+   - `ui_open_note(path, line?, split?)`, `ui_reveal_in_tree`,
+     `ui_search(query)`, `ui_open_graph(local?)`, `ui_close_tab`
 3. **Propose edits** (default write mode)
-   - `note.propose_edit(path, base_hash, patch)`,
-     `note.propose_create(path, content)`
+   - `note_propose_edit(path, base_hash, patch)`,
+     `note_propose_create(path, content)`
    - shown as an attributed diff; Accept/Reject; the call blocks on the
      answer. `base_hash` mismatch (user edited since) → refused.
 4. **Direct edits** (separate native confirm to enable)
    - same verbs without review; a File recovery snapshot is taken first.
 5. **Commands**
-   - `command.run(id)` for allowlisted command-palette ids only.
+   - `command_run(id)` for allowlisted command-palette ids only.
 
 ### Never exposed
 
@@ -150,9 +154,10 @@ and every item appears in the feed.
      `channelsEnabled` from an admin.
    - Do **not** declare `claude/channel/permission`: opensidian must not
      approve the agent's tool use.
-2. **Fallback for any client**: `agent.inbox.wait(timeout)` long-poll
-   tool that returns the next queued item.
-3. Passive: pending items visible via `workspace.state` on the next turn.
+2. **Fallback for any client**: `agent_inbox_wait(timeout)` long-poll
+   tool that returns the next queued item, or empty after the timeout
+   (capped at ~30 s; the agent simply calls again).
+3. Passive: pending items visible via `workspace_state` on the next turn.
 
 ## 7. Visibility
 
@@ -205,7 +210,7 @@ view of the audit log.
 - Default write mode: propose (current choice) vs direct + snapshot.
 - Token storage format in cfgstore and revocation UX details.
 - Exact colour tokens (must be our own, recorded in `ui/census.js`).
-- Whether `ui.*` verbs should be grantable per verb, not only per tier.
+- Whether `ui_*` verbs should be grantable per verb, not only per tier.
 - Windows (named pipe) is out of scope for now; Linux and macOS are the
   targets.
 
@@ -263,3 +268,53 @@ MCP host, policy, verbs and UI are shared.
   test`.
 - Socket, peer-credential and bridge tests run on both Linux and macOS
   in CI.
+
+## 10. Harness compatibility
+
+Requirement: opensidian's MCP server works with as many agent harnesses
+as possible. Claude Code is one client among many; nothing may depend
+on a feature only one harness has.
+
+Targets include Claude Code, Claude Desktop, OpenAI Codex (CLI and IDE),
+Gemini CLI, Cursor, VS Code agent mode, Windsurf, Zed, Cline, Continue,
+Goose, opencode and LM Studio — anything that can launch a stdio MCP
+server.
+
+### Rules that keep it portable
+
+- **stdio first.** The bridge is a plain stdio server; every client
+  supports it. A Streamable HTTP endpoint is not planned (it would mean
+  a TCP port).
+- **Tools are the API.** Everything is reachable as a tool. Resources
+  (`note://`) are an extra for clients that support them, never the
+  only path.
+- **Portable tool names**: `^[a-z][a-z0-9_]{0,63}$` (letters, digits,
+  underscore), e.g. `vault_search`, `ui_open_note`. Some clients reject
+  dots.
+- **Plain input schemas**: flat objects, primitive types, `enum` where
+  useful; no `anyOf` / `oneOf` / `$ref` / recursive schemas, which some
+  clients reject.
+- **No long-blocking calls.** Clients time tool calls out (Codex
+  defaults to about a minute). Edits return a proposal id at once
+  (`proposal_status`), and `agent_inbox_wait` caps at ~30 s.
+- **Small tool list.** Some clients cap or degrade with many tools.
+  Only tools for the granted tier are listed; the list is refreshed
+  with `tools/list_changed` when the tier changes.
+- **No reliance on elicitation or sampling.** Consent and review happen
+  in opensidian's own GUI, not through the client.
+- **Client identity.** The name a client reports on connect (`Codex`,
+  `Claude Code`, …) is shown in consent dialogs, the activity feed and
+  toasts.
+
+### Push, per harness
+
+- Claude Code with channels: instant push (§6.1).
+- Everyone else: `agent_inbox_wait`, or pending items surfaced in
+  `workspace_state` on the agent's next turn.
+- Further harness-specific push paths can be added later behind the
+  same "Send to agent" button, without changing the core.
+
+### Verification
+
+Before each release, a smoke test connects at least Claude Code, Codex
+and Gemini CLI to a sample vault and runs one call per tier.
