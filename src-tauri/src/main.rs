@@ -15598,7 +15598,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn vaultarg_resolve_rules() {
-        let root = tmp_vault("vaultarg");
+        let mut root = tmp_vault("vaultarg");
+        // a $TMPDIR under a dot directory (e.g. ~/.tmp) is itself not allowed as a vault (S4):
+        // the rules under test need an allowed parent, so fall back to /tmp there
+        if !picker_allows(&fs::canonicalize(&root).unwrap()) {
+            let _ = fs::remove_dir_all(&root);
+            root = PathBuf::from("/tmp").join(format!("opensidian-vaultarg-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).unwrap();
+        }
         let sp = root.join("my vault ünï 🗒");
         fs::create_dir_all(&sp).unwrap();
         let canon = fs::canonicalize(&sp).unwrap();

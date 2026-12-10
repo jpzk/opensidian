@@ -189,6 +189,7 @@ cmd-command-palette-open = 명령 팔레트 열기
 cmd-file-explorer-new-file = 새 노트 만들기
 cmd-file-explorer-new-file-in-new-pane = 오른쪽에 노트 만들기
 cmd-file-explorer-new-folder = 새 폴더 만들기
+cmd-file-explorer-move-file = 현재 파일을 다른 폴더로 이동
 cmd-audio-recorder-start = 녹음기: 녹음 시작
 cmd-audio-recorder-stop = 녹음기: 녹음 중지
 cmd-canvas-new-file = 캔버스: 새 캔버스 만들기
