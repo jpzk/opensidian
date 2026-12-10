@@ -107,6 +107,7 @@ Tiers are per vault and opt-in. Raising a tier goes through the native
    - `ui_open_note(path, line?, split?)`, `ui_reveal_in_tree`,
      `ui_search(query)`, `ui_open_graph(local?)`, `ui_close_tab`
 3. **Propose edits** (default write mode)
+   - full design in §11 (proposal kinds, UI, lifecycle, provenance)
    - `note_propose_edit(path, base_hash, patch)`,
      `note_propose_create(path, content)`
    - returns a proposal id at once; the diff is shown, attributed, for
@@ -322,3 +323,172 @@ server.
 
 Before each release, a smoke test connects at least Claude Code, Codex
 and Gemini CLI to a sample vault and runs one call per tier.
+
+## 11. Proposals and provenance
+
+Two hard requirements:
+
+1. The agent works mainly through **proposals**: changes it suggests
+   inside the UI, which the user sees and accepts or rejects. Nothing
+   proposed touches the vault until accepted.
+2. **Provenance is paramount.** opensidian always knows, and tells the
+   agent, which content the user wrote and which an AI wrote. This
+   lives in an overlay outside the vault, like File recovery; the vault
+   itself is never polluted (no frontmatter keys, no HTML comments, no
+   sidecar files).
+
+### 11.1 What can be proposed
+
+- **Text**: insert / replace / delete hunks in a note.
+- **New note**: path + content.
+- **Rename / move** of a note or folder.
+- **Properties**: add / change / remove frontmatter keys.
+- **Links and tags**: add a link or tag at a position (a text hunk
+  with a typed label, so the UI can describe it).
+- **Canvas**: add / move / change cards and edges.
+- **Comment**: an agent note anchored to a range, with no content
+  change (for "consider rewording this"). Comments never enter the
+  vault, even when "accepted" (accepting = dismissing as done).
+
+Each proposal has: id, client + session, target, kind, payload, an
+optional one-line rationale, created-at, and the content hash it was
+made against.
+
+### 11.2 How proposals look
+
+The model is "suggestion mode" from word processors: proposals sit
+in place, in the content, where the user is already looking.
+
+- **In the editor** (CM6 decorations, never written to the doc):
+  - insertions as agent-tinted text with a dotted underline
+  - deletions as agent-tinted strikethrough of the existing text
+  - a small inline chip at the end of each hunk: ✓ accept, ✗ reject,
+    and the agent name; hovering shows the rationale
+  - a coloured bar in the gutter next to every line with a pending
+    proposal
+- **File tree**: a proposed new note appears as a ghost entry (italic,
+  agent badge); a proposed rename shows "old → new" on the entry.
+  Clicking opens a preview with the same accept / reject chip.
+- **Properties panel**: pending changes inline with the same
+  underline / strikethrough treatment.
+- **Canvas**: proposed cards and edges with a dashed agent-coloured
+  outline and the chip.
+- **Comments**: a margin marker; clicking opens the comment with
+  "Done" and "Dismiss".
+- **Tab dot / note header**: "3 proposals" with Accept all / Reject
+  all for the note.
+
+### 11.3 Accepting and rejecting
+
+- Per hunk (chip), per proposal, per note, or everything from one
+  agent session.
+- **Edit before accept**: the user can click into proposed text and
+  change it; accepting then takes the edited version (provenance
+  records the mix, §11.5).
+- Keyboard (to finalise with the keymap owner, these are proposals):
+  next / previous proposal, accept, reject — all reachable without
+  the mouse, and listed in the command palette.
+- **Proposals panel**: a side panel listing every pending proposal in
+  the vault, grouped by note and by agent, with jump, accept and reject.
+  It sits next to the activity feed (§7).
+- Optional reject reason (one line), returned to the agent.
+- Accepting is a normal edit: one undo step labelled "Accept agent
+  proposal", and a File recovery snapshot first.
+
+### 11.4 Proposal lifecycle and storage
+
+- Stored in the overlay (§11.6), not in the vault; they survive
+  restarts.
+- **Anchoring**: while a note is open, hunk ranges are mapped through
+  every edit (CM6 position mapping), so the user can keep typing around
+  them. If the file changes outside the editor, the hunk is re-anchored
+  by its surrounding context; if that fails it becomes **conflict**,
+  shown as such, and the agent is told.
+- States: pending → accepted / accepted-modified / rejected / conflict
+  / withdrawn (the agent may withdraw its own) / expired (configurable,
+  default: never).
+- The agent sees outcomes through `proposal_status(id)` and
+  `proposal_list(state?)`: final text, what the user changed, reject
+  reason. This is how it learns what the user wants.
+- New tools, all following §10's portable naming: `note_propose_edit`,
+  `note_propose_create`, `note_propose_move`, `note_propose_props`,
+  `canvas_propose`, `note_comment`, `proposal_status`, `proposal_list`,
+  `proposal_withdraw`.
+
+### 11.5 Provenance model
+
+Every character of a note's text has an **origin**:
+
+- `user`: typed or pasted by the user in opensidian
+- `agent`: written by an agent — with client, session and proposal id,
+  plus how it got in: `accepted` (user accepted as proposed),
+  `accepted_modified` (user edited the proposal before accepting), or
+  `direct` (direct-edit tier)
+- `agent_then_user`: agent-origin text the user later edited (kept
+  as a span-level flag, so "mostly AI, touched by the user" is visible)
+- `external`: changed outside opensidian (another editor, git, sync)
+  — we can't know who wrote it, so we don't guess
+- `unknown`: existed before provenance tracking started for this vault
+
+Whole-file facts are recorded as well: "note created by agent X via
+proposal P", "renamed by agent", "properties changed by agent".
+
+Rules:
+
+- Accepting is not authoring: accepted text stays `agent` (with
+  `accepted`), so the agent and the user can always tell AI-written
+  text apart from user-written text.
+- Never upgrade on a guess: `external` and `unknown` stay what they
+  are until the user rewrites the text.
+- Copy and paste **inside opensidian** carries provenance along (an
+  internal clipboard tag); paste from outside is `user`.
+
+### 11.6 Storage: the overlay
+
+- `<app data>/provenance/<vault id>/`, next to File recovery's
+  `<app data>/history/<vault id>/`, keyed the same way (vault trust
+  key), outside the vault. Never indexed, synced or committed with it.
+- Per note: run-length spans (start, end, origin id) + an origins
+  table, stored against the **content hash** of the version they
+  describe, so a stale overlay is detected, not trusted.
+- **Live tracking** in the editor: every CM6 transaction maps the spans;
+  user input creates `user` spans; accepted proposals and direct edits
+  create `agent` spans. Persisted on save, in the same hook as File
+  recovery.
+- **External changes**: when the watcher sees a hash that doesn't
+  match, diff the last known text against the new one (the same diff
+  as File recovery): unchanged text keeps its origin, new text becomes
+  `external`.
+- **Renames and moves** follow the note, like File recovery does.
+- File recovery snapshots get an author tag (user / agent / external),
+  so history also shows who caused each version.
+- Best effort, like File recovery: an overlay write failure never
+  blocks a save; it's logged, and that note's provenance falls back to
+  `unknown` from that point on, never to a guess.
+- Settings › Agent access: "Clear provenance for this vault" and
+  "Export provenance (JSON)". Clearing never touches notes.
+
+### 11.7 Provenance for the agent
+
+Metadata only — the vault text the agent reads is unchanged.
+
+- `note_read(path, provenance?)`: when asked, the text comes back with
+  a list of segments `{from, to, origin, client?, proposal?}`.
+- `note_provenance(path)`: a summary (share per origin, the spans,
+  whole-file facts).
+- `vault_changes(since)`: a change feed with the origin of every
+  change, so an agent can ask "what did the user write since I was last
+  here?" without diffing the vault itself.
+- The tool descriptions tell the agent to treat `user` text as the
+  user's own voice and decisions, and not to overwrite it without a
+  proposal.
+
+### 11.8 Provenance for the user
+
+- **Show AI provenance** toggle (view menu and command palette): a
+  subtle agent tint / gutter marker on agent-origin text, with hover
+  details (agent, time, proposal, accepted / modified). Off by default;
+  the "until seen" highlight of §7 still applies.
+- Note info line: "AI-written: 38% · 2 pending proposals".
+- Exported or copied notes contain only the text — provenance never
+  leaks into the vault or into Markdown output.
