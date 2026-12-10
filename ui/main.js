@@ -13449,6 +13449,7 @@ async function startGraph(g, cfg) {
     perf.push("graph_draw", perf.now() - dT0, { renderer: glr ? "gl" : "2d", nodes: N.length, edges: gr.edges.length, ...gpu });
   }
   let firstFrame = true, running = false, dirty = true, shadeNow = false, glOwed = false;   // glOwed: #279, see the settled branch of step()
+  let glHold = 1;                     // E9 (H11): GL frames held without physics after the first (WebKitGTK shows GL one frame behind the 2D labels, #28)
   let drag = null, moved = false;      // the held press (C3, below); declared before step(): its first run is synchronous and holdApply (#279) reads drag
   if (g.gwRelease) g.gwRelease();      // the sim this start retires gives its physics worker back
   const gen = ++simGen; g.simGen = gen;   // a newer startGraph on this canvas retires this sim
@@ -13498,6 +13499,7 @@ async function startGraph(g, cfg) {
       phLast = now; phAcc = 0;   // the sim clock starts at the first frame: the time spent building the view before it is not owed as a 6-step burst
       if (g.perfT0) { perf.mark("graph_open", g.perfT0, { nodes: N.length, edges: gr.edges.length, kind: (g.tabs[g.active] || {}).kind || "-" }); g.perfT0 = null; }
     }
+    if (!first && glHold > 0 && glr) { glHold--; phLast = now; phAcc = 0; dirty = true; }   // E9 (H11): one more seed frame so the lagging GL layer shows the nodes appear BEFORE the first move
     if (rcSnap && rcSnap.vraw === undefined) rcPre();   // C5: before this frame's physics
     holdApply();                       // #279: the node travel queued since the last frame, before its physics and draw
     // The settle test runs after EVERY physics step (ui/graph-phys.js), not once per frame: counted
