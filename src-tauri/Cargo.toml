@@ -81,6 +81,12 @@ ed25519-compact = { version = "=2.4.2", default-features = false }
 # LANG directly (no locale crate).
 fluent-bundle = "=0.16.0"
 
+# Agent access (MCP), design/mcp-design.md §14 steps 2-4: the pure core (protocol,
+# policy, the 24 tools, provenance, proposals) is our own crate in mcp-core/, a path
+# dependency. Its dependencies are all ALREADY in Cargo.lock at the same `=` versions,
+# so the lock gains exactly one package entry (opensidian-mcp-core) and nothing else.
+opensidian-mcp-core = { path = "mcp-core" }
+
 # R33.6b — the POSITIVE session test behind the two-path drag (win_move_proto).
 # Both crates are ALREADY in Cargo.lock as tauri's own transitive deps (tauri ->
 # tao -> gtk/gdk/gdkx11 0.19.0), so naming them here resolves to the versions the
