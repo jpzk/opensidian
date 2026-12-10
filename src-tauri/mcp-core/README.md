@@ -141,6 +141,14 @@ app does not depend on it yet, so it builds and tests on its own:
 4. Edits made in the editor go to `NoteProvenance::apply_edit`. Changes
    from outside the app go to `NoteProvenance::apply_external`, which uses
    `diff`.
+5. Keeping state across restarts: `VaultState::to_json` gives the proposal
+   store and every note's overlay (stored against its content hash; no
+   note text); `VaultState::from_json` reads it back and
+   `VaultTools::with_state` starts from it. A restored overlay counts only
+   when the note still has the hash it describes, otherwise the note is
+   `unknown` again. The app writes it to
+   `<app data>/provenance/<vault id>/state.json` after tool calls and
+   claims, best effort (src-tauri/src/mcp/server.rs).
 
 ## End-to-end smoke
 

@@ -60,7 +60,14 @@ pub struct VaultState {
     /// origin JSON of files the core itself wrote, by (path, hash of the
     /// written text): the change feed reports those with `origin: None`
     core_writes: HashMap<(VaultPath, String), Value>,
+    /// overlays loaded from disk ([`VaultState::from_json`]), not yet
+    /// checked against the note: trusted on first sight only when the
+    /// note's content hash is still the one they describe (§11.6)
+    restored: HashMap<VaultPath, NoteProvenance>,
 }
+
+/// Version of the [`VaultState::to_json`] file.
+pub const STATE_VERSION: u64 = 1;
 
 impl VaultState {
     /// Bring the overlay of `path` up to date with `text` and return it.
@@ -70,9 +77,15 @@ impl VaultState {
     /// note's pending proposals.
     pub fn sync(&mut self, path: &VaultPath, text: &str, now_ms: u64) -> &mut NoteProvenance {
         let key = path.as_string();
-        let t = self.notes.entry(path.clone()).or_insert_with(|| Tracked {
-            text: text.to_string(),
-            prov: NoteProvenance::unknown(text),
+        let restored = &mut self.restored;
+        let t = self.notes.entry(path.clone()).or_insert_with(|| {
+            // a saved overlay counts only for the exact text it describes;
+            // a stale one is detected, not trusted
+            let prov = match restored.remove(path) {
+                Some(p) if p.hash() == content_hash(text) && p.len() == text.chars().count() => p,
+                _ => NoteProvenance::unknown(text),
+            };
+            Tracked { text: text.to_string(), prov }
         });
         if t.text != text {
             let old = std::mem::replace(&mut t.text, text.to_string());
@@ -87,6 +100,45 @@ impl VaultState {
     /// The overlay of `path` if the core has seen the note.
     pub fn provenance(&self, path: &VaultPath) -> Option<&NoteProvenance> {
         self.notes.get(path).map(|t| &t.prov)
+    }
+
+    /// What outlives the app (§11.6): the proposal store (with the
+    /// outcomes) and the provenance overlay of every note, each stored
+    /// against the content hash it describes. Note text is not saved;
+    /// pending claims and core-write markers are short-lived and dropped.
+    pub fn to_json(&self) -> Value {
+        let mut notes: Vec<(String, Value)> = self
+            .notes
+            .iter()
+            .map(|(p, t)| (p.as_string(), t.prov.to_json()))
+            .chain(self.restored.iter().filter(|(p, _)| !self.notes.contains_key(*p)).map(|(p, o)| (p.as_string(), o.to_json())))
+            .collect();
+        notes.sort_by(|a, b| a.0.cmp(&b.0));
+        json!({
+            "version": STATE_VERSION,
+            "proposals": self.proposals.to_json(),
+            "notes": notes.into_iter().map(|(p, o)| json!({"path": p, "overlay": o})).collect::<Vec<_>>(),
+        })
+    }
+
+    /// Read what [`VaultState::to_json`] wrote. A bad proposal store or
+    /// version refuses the whole file; a single bad overlay or path is
+    /// skipped (that note is `unknown` again, nothing worse).
+    pub fn from_json(v: &Value) -> Result<VaultState, String> {
+        if v.get("version").and_then(Value::as_u64) != Some(STATE_VERSION) {
+            return Err("vault state: unsupported version".into());
+        }
+        let proposals = ProposalStore::from_json(v.get("proposals").unwrap_or(&Value::Null))
+            .map_err(|e| format!("vault state: {e}"))?;
+        let mut st = VaultState { proposals, ..VaultState::default() };
+        for n in v.get("notes").and_then(Value::as_array).ok_or("vault state: notes")? {
+            let path = n.get("path").and_then(Value::as_str).and_then(|p| VaultPath::parse(p).ok());
+            let prov = n.get("overlay").and_then(|o| NoteProvenance::from_json(o).ok());
+            if let (Some(path), Some(prov)) = (path, prov) {
+                st.restored.insert(path, prov);
+            }
+        }
+        Ok(st)
     }
 
     /// The core (or the app on the user's behalf) wrote `new_text` over
@@ -139,6 +191,7 @@ impl VaultState {
 
     pub fn forget(&mut self, path: &VaultPath) {
         self.notes.remove(path);
+        self.restored.remove(path);
     }
 }
 
@@ -153,6 +206,11 @@ pub struct VaultTools {
 impl VaultTools {
     pub fn new() -> VaultTools {
         VaultTools::default()
+    }
+
+    /// Start from saved state ([`VaultState::from_json`]).
+    pub fn with_state(state: VaultState) -> VaultTools {
+        VaultTools { state: Arc::new(Mutex::new(state)) }
     }
 
     /// Lock the shared state (the app's proposal panel uses this for the

@@ -25,7 +25,7 @@ use super::host::{vault_rel, AppHost, Shared};
 use super::sock;
 use crate::consent;
 use crate::index::Index;
-use opensidian_mcp_core::exec::VaultTools;
+use opensidian_mcp_core::exec::{VaultState, VaultTools};
 use opensidian_mcp_core::policy::Policy;
 use opensidian_mcp_core::protocol::{error_response, Server};
 use serde_json::{json, Value};
@@ -60,6 +60,53 @@ pub struct Conf {
     pub uid: u32,
     pub ask: Asker,
     pub events: Events,
+    /// `<app data>/provenance/<vault id>/` (next to File recovery's history/): the
+    /// proposal store and the provenance overlays are kept here; None = not kept
+    pub state_dir: Option<PathBuf>,
+}
+
+/// the file in `Conf::state_dir` (mcp-core `VaultState::to_json`)
+pub const STATE_FILE: &str = "state.json";
+/// `<app data>/provenance/<vault id>/` for a vault id (filehist::vault_id)
+pub fn state_dir(app_data: &Path, vault_id: &str) -> PathBuf {
+    app_data.join("provenance").join(vault_id)
+}
+
+/// the saved vault state, if any; a missing, unreadable or bad file = a fresh state
+/// (logged: the overlays are a convenience, never a reason not to start)
+fn load_state(dir: &Path) -> VaultTools {
+    let f = dir.join(STATE_FILE);
+    let text = match std::fs::read_to_string(&f) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return VaultTools::new(),
+        Err(e) => {
+            eprintln!("[agent] state {}: {e}; starting fresh", f.display());
+            return VaultTools::new();
+        }
+    };
+    match serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()).and_then(|v| VaultState::from_json(&v)) {
+        Ok(st) => VaultTools::with_state(st),
+        Err(e) => {
+            eprintln!("[agent] state {}: {e}; starting fresh", f.display());
+            VaultTools::new()
+        }
+    }
+}
+
+/// write `body` to dir/STATE_FILE: private dir (0700), temp file 0600, rename
+fn write_state(dir: &Path, body: &str) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    sock::ensure_private_dir(dir, sock::uid())?;
+    let tmp = dir.join(format!(".{STATE_FILE}.{}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|e| format!("{}: {e}", tmp.display()))?;
+    f.write_all(body.as_bytes()).and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, dir.join(STATE_FILE)).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
 struct Sess {
@@ -93,6 +140,8 @@ pub struct Runtime {
     pub shared: Arc<Shared>,
     pub tools: VaultTools,
     st: Mutex<State>,
+    /// the last state written (a save that would not change the file is skipped)
+    saved: Mutex<String>,
 }
 
 fn now_ms() -> u64 {
@@ -135,7 +184,24 @@ fn send(out: &Mutex<UnixStream>, lines: &[String]) -> bool {
 
 impl Runtime {
     pub fn new(conf: Conf, index: Arc<Mutex<Index>>, shared: Arc<Shared>) -> Arc<Runtime> {
-        Arc::new(Runtime { conf, index, shared, tools: VaultTools::new(), st: Mutex::new(State::default()) })
+        let tools = conf.state_dir.as_deref().map(load_state).unwrap_or_default();
+        let saved = Mutex::new(tools.state().to_json().to_string());
+        Arc::new(Runtime { conf, index, shared, tools, st: Mutex::new(State::default()), saved })
+    }
+
+    /// keep the proposal store and the overlays (best effort, like File recovery:
+    /// a failure is logged, never returned to the call that changed them)
+    pub fn save_state(&self) {
+        let Some(dir) = self.conf.state_dir.as_deref() else { return };
+        let body = self.tools.state().to_json().to_string();
+        let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        if *saved == body {
+            return;
+        }
+        match write_state(dir, &body) {
+            Ok(()) => *saved = body,
+            Err(e) => eprintln!("[agent] state not kept: {e}"),
+        }
     }
 
     fn st(&self) -> MutexGuard<'_, State> {
@@ -320,6 +386,7 @@ impl Runtime {
         };
         let (id, status) = self.tools.state().submit_claim(&p, current.as_deref(), claim, now_ms());
         eprintln!("[agent] claim {id} {}: {}", p.as_string(), status.as_str());
+        self.save_state();
         Some(status.as_str())
     }
 
@@ -417,6 +484,9 @@ impl Runtime {
                     json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "ok": err.is_none(), "error": err}),
                 );
             }
+            if tool.is_some() {
+                self.save_state();
+            }
             if !send(&out, &lines) {
                 break;
             }
@@ -485,13 +555,23 @@ mod tests {
         events: Arc<Mutex<Vec<(String, Value)>>>,
     }
 
+    fn base(tag: &str) -> PathBuf {
+        PathBuf::from("/tmp").join(format!("osv-{tag}-{}", std::process::id()))
+    }
+
     fn setup(tag: &str, allow: bool) -> T {
-        let base = PathBuf::from("/tmp").join(format!("osv-{tag}-{}", std::process::id()));
+        let base = base(tag);
         let _ = fs::remove_dir_all(&base);
         let root = base.join("vault");
         fs::create_dir_all(root.join(".obsidian")).unwrap();
         fs::write(root.join("A.md"), "# A\n\napples\n").unwrap();
-        let root = root.canonicalize().unwrap();
+        start(tag, allow)
+    }
+
+    /// a Runtime on the vault and app data of `tag` as they are (a restart)
+    fn start(tag: &str, allow: bool) -> T {
+        let base = base(tag);
+        let root = base.join("vault").canonicalize().unwrap();
         let dir = base.join("s");
         let asked = Arc::new(Mutex::new(Vec::new()));
         let events = Arc::new(Mutex::new(Vec::new()));
@@ -506,6 +586,7 @@ mod tests {
                 allow
             }),
             events: Arc::new(move |n: &str, v: &Value| e.lock().unwrap().push((n.to_string(), v.clone()))),
+            state_dir: Some(state_dir(&base.join("data"), &crate::filehist::vault_id(&root))),
         };
         let rt = Runtime::new(conf, Arc::new(Mutex::new(Index::build(&root))), Arc::new(Shared::default()));
         T { rt, root, dir, asked, events }
@@ -653,5 +734,41 @@ mod tests {
         assert!(!mine.exists());
         assert!(other.exists());
         assert_eq!(t.rt.tools.state().claims.pending().len(), 1);
+    }
+
+    #[test]
+    fn mcp_server_proposals_and_provenance_survive_a_restart() {
+        let t = setup("keep", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let before = fs::read(t.root.join("A.md")).unwrap();
+        let mut c = C::open(&t);
+        c.init();
+        let h = super::super::bridge::sha256_hex(&before);
+        c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"note_propose_edit","arguments":{
+            "path":"A.md","base_hash":h,"rationale":"r","hunks":[{"old_text":"apples","new_text":"pears","mode":"replace"}]}}}));
+        let r = c.recv().unwrap();
+        assert_ne!(r["result"]["isError"], true, "{r}");
+        let id = r["result"]["structuredContent"]["proposal_id"].as_str().map(str::to_string)
+            .or_else(|| serde_json::from_str::<Value>(r["result"]["content"][0]["text"].as_str().unwrap()).ok()
+                .and_then(|v| v["proposal_id"].as_str().map(str::to_string)))
+            .expect("a proposal id");
+        t.rt.stop();
+        // kept outside the vault, private, under <app data>/provenance/<vault id>/
+        let dir = state_dir(&base("keep").join("data"), &t.rt.conf.vault_id);
+        let f = dir.join(STATE_FILE);
+        assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(!t.root.join("provenance").exists());
+        assert_eq!(fs::read(t.root.join("A.md")).unwrap(), before, "a proposal never writes");
+        // a new process on the same vault still has the proposal
+        let t2 = start("keep", true);
+        let st = t2.rt.tools.state().to_json();
+        let props = st["proposals"]["proposals"].as_array().unwrap();
+        assert_eq!(props.len(), 1, "{st}");
+        assert_eq!(props[0]["id"], id.as_str());
+        // a broken file is logged and the runtime starts fresh, it never blocks the start
+        fs::write(&f, "{not json").unwrap();
+        let t3 = start("keep", true);
+        assert!(t3.rt.tools.state().to_json()["proposals"]["proposals"].as_array().unwrap().is_empty());
     }
 }

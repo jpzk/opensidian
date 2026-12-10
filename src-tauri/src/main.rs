@@ -6651,8 +6651,11 @@ fn agent_sync(app: &tauri::AppHandle) {
         made = true;
         let (ha, he, hu) = (app.clone(), app.clone(), app.clone());
         let env = mcp::sock::Env::current();
+        let vault_id = filehist::vault_id(&root);
         let conf = mcp::server::Conf {
-            vault_id: filehist::vault_id(&root),
+            // next to File recovery's <app data>/history/<vault id>/, outside the vault
+            state_dir: Some(mcp::server::state_dir(&Path::new(&user_home()).join(migrate::NEW_DATA), &vault_id)),
+            vault_id,
             root: root.canonicalize().unwrap_or_else(|_| root.clone()),
             sock_dir: mcp::sock::dir_for(&env),
             uid: env.uid,
