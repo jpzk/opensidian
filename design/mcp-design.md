@@ -16,7 +16,9 @@ webview, the filesystem outside the vault, processes or the network.
 3. **Off by default, controlled from the GUI only.**
 4. **Always visible.** Nothing the agent does to the GUI happens unseen.
 5. **Reversible.** Every agent write is snapshotted and undoable.
-. **Harness-neutral.** Any MCP client must be able to use it — Claude
+6. **No ambient power.** No spawn, network, plugin install/trust, security
+   settings or secrets verbs exist at all — not behind a flag.
+7. **Harness-neutral.** Any MCP client must be able to use it — Claude
    Code, Codex, Gemini CLI, Cursor, VS Code, Zed, Goose, opencode and
    others. Claude-specific features are additions, never requirements.
 
@@ -107,8 +109,10 @@ Tiers are per vault and opt-in. Raising a tier goes through the native
 3. **Propose edits** (default write mode)
    - `note_propose_edit(path, base_hash, patch)`,
      `note_propose_create(path, content)`
-   - shown as an attributed diff; Accept/Reject; the call blocks on the
-     answer. `base_hash` mismatch (user edited since) → refused.
+   - returns a proposal id at once; the diff is shown, attributed, for
+     Accept/Reject; `proposal_status(id)` reports pending / accepted /
+     rejected / conflict. No call blocks on the user (see §10).
+   - `base_hash` mismatch (user edited since) → refused.
 4. **Direct edits** (separate native confirm to enable)
    - same verbs without review; a File recovery snapshot is taken first.
 5. **Commands**
