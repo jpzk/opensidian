@@ -218,6 +218,8 @@ view of the audit log. It never opens by itself.
 
 ## 8. Open questions
 
+- Resolved: agents may edit files directly and mark provenance with a
+  claim (§11.9).
 - Default write mode: propose (current choice) vs direct + snapshot.
 - Token storage format in cfgstore and revocation UX details.
 - Exact colour tokens (must be our own, recorded in `ui/census.js`).
@@ -433,6 +435,8 @@ Every character of a note's text has an **origin**:
   `direct` (direct-edit tier)
 - `agent_then_user`: agent-origin text the user later edited (kept
   as a span-level flag, so "mostly AI, touched by the user" is visible)
+- `agent_claimed`: changed outside opensidian by an agent that then
+  claimed it (§11.9) — self-declared, shown as "claimed"
 - `external`: changed outside opensidian (another editor, git, sync)
   — we can't know who wrote it, so we don't guess
 - `unknown`: existed before provenance tracking started for this vault
@@ -516,3 +520,71 @@ keeps running either way; the switch only changes what is drawn.
   metadata is always available to it (§11.7).
 - Exported or copied notes contain only the text — provenance never
   leaks into the vault or into Markdown output.
+
+### 11.9 Direct file edits and provenance claims
+
+MCP is protocol overhead. Agent harnesses already have fast, native
+file tools (Claude Code's Edit/Write, Codex's patch, …), and forcing
+every write through MCP would make agents slow and clumsy. So:
+
+- **Agents may edit vault files directly** with their own tools. That
+  is the harness's permission domain, not ours; opensidian's tiers only
+  govern its MCP verbs. Proposals (§11.1) stay the path for changes the
+  agent wants the user to review first.
+- **The agent marks its own provenance** with a separate, lightweight
+  **claim**, independent of the edit itself.
+
+#### How a claim works
+
+A claim says: "the file at `path`, with content hash `H`, was written
+by me". Optional fields: the hash before the edit (`base`), the
+changed line ranges, a one-line note.
+
+opensidian already knows the last version it saw. When the watcher
+reports the change, it diffs last-known → new (the same diff as File
+recovery). If a claim with a matching hash `H` exists, the new text
+becomes `agent_claimed` (client, session, note); otherwise it stays
+`external`. Claims and file changes may arrive in either order; they
+are matched for a short window (e.g. 2 minutes), then unmatched
+claims are dropped and logged.
+
+#### Ways to claim — no MCP needed
+
+1. **Harness hooks (recommended, deterministic).** A post-edit hook
+   runs `opensidian claim <path> --client <name>` after every file
+   write, so provenance doesn't depend on the model remembering. The
+   Settings page offers ready-made snippets, e.g. a Claude Code
+   `PostToolUse` hook on Edit/Write/MultiEdit; other harnesses get the
+   same CLI command for their own hook mechanisms.
+2. **CLI by the agent**: the agent runs `opensidian claim …` itself
+   (one shell call, no MCP session).
+3. **MCP tool** `provenance_claim(path, hash, …)` for clients that are
+   connected anyway.
+
+`opensidian claim` talks to the same socket as the bridge, with a tiny
+non-MCP request, same-user check and client token. If the app isn't
+running, the claim is spooled under `<app data>/provenance/spool/`
+and matched by hash on the next start.
+
+#### Rules that keep claims honest
+
+- **A claim can only label text as agent-written.** It can never mark
+  text as `user`, and never relabel text opensidian already tracked as
+  `user` (typed in the editor). User authorship can't be taken away or
+  forged by a claim.
+- The worst a wrong claim can do is mark someone else's external change
+  (e.g. a git pull) as AI-written. That's visible ("claimed by X" on
+  hover) and reversible: the user can reset a span to `external`.
+- Claims are bound to the exact content hash, so a claim can't stretch
+  over later changes.
+- Unclaimed external changes made while an agent is connected are
+  still `external`; we don't guess. The Settings page shows how many
+  unclaimed external changes happened during agent sessions, as a hint
+  that a hook is missing.
+
+#### Visibility of direct edits
+
+Direct edits reach the UI as file changes, like edits from any other
+app: the open note reloads as it does today. A claimed edit then gets
+the same faint "until seen" highlight and tab dot as other agent edits
+(§7), and appears in the activity feed. No extra UI.
