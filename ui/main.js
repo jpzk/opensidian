@@ -16712,6 +16712,12 @@ document.addEventListener("scroll", e => { if (nobProbe && e.target && e.target.
      vp=WxH  mode=main|create|open  theme=<data-theme>
      logo=<rect>,<naturalWidth>   title=<#ptname rect>   text=<#ptname text>
      card=<#pcard rect>
+     wm=<first family>,<weight>,<letter-spacing px>,<font-size px>,<loaded 0|1>,<cap top>,<cap height>
+         the wordmark (#ptname, start-modal #491): the FIRST family of its computed
+         font-family (the one that paints when loaded), whether that face is loaded
+         (document.fonts.check), and the cap band in client px: cap height = the ink
+         ascent of "H" in the computed font (canvas measureText), cap top = baseline
+         (a zero-size inline-block at the end of the line) minus the cap height
      btn=<button rect>@<.prow rect>/...      every visible .prow action button
      pb=<button rect>@<#p-btns rect>/...     every visible #p-btns button
      ovf=<n>,<first offenders>  elements in #picker whose content is wider
@@ -16725,6 +16731,19 @@ function psgR(e) {
   const r = e.getBoundingClientRect();
   if (!r.width && !r.height) return "-";
   return [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10).join(",");
+}
+function psgWm(e) {
+  if (!e || !e.getClientRects().length) return "-";
+  const s = getComputedStyle(e), fam = s.fontFamily.split(",")[0].trim().replace(/["']/g, "");
+  const fs = parseFloat(s.fontSize) || 0, ls = s.letterSpacing === "normal" ? 0 : parseFloat(s.letterSpacing) || 0;
+  const font = s.fontStyle + " " + s.fontWeight + " " + s.fontSize + " " + s.fontFamily;
+  let ld = 0; try { ld = document.fonts.check(font) ? 1 : 0; } catch (_) {}
+  const cx = (psgWm.c = psgWm.c || document.createElement("canvas")).getContext("2d");
+  cx.font = font; const cap = cx.measureText("H").actualBoundingBoxAscent || 0;
+  const b = document.createElement("span"); b.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+  e.appendChild(b); const base = b.getBoundingClientRect().bottom; b.remove();
+  const r2 = v => Math.round(v * 100) / 100;
+  return [fam.replace(/[[\];|@\/,]/g, " "), s.fontWeight, r2(ls), r2(fs), ld, r2(base - cap), r2(cap)].join(",");
 }
 function psgTok() {
   const pk = $("picker");
@@ -16752,7 +16771,7 @@ function psgTok() {
   return " [psg:vp=" + innerWidth + "x" + innerHeight + ";mode=" + mode +
     ";theme=" + (document.documentElement.getAttribute("data-theme") || "unset") +
     ";logo=" + (logo ? psgR(logo) + "," + (logo.naturalWidth || 0) : "-") +
-    ";title=" + psgR(name) + ";text=" + txt + ";card=" + psgR(card) +
+    ";title=" + psgR(name) + ";text=" + txt + ";card=" + psgR(card) + ";wm=" + psgWm(name) +
     ";btn=" + btn + ";pb=" + pb + ";ovf=" + bad.length + "," + bad.slice(0, 4).join(",").slice(0, 160) + "]";
 }
 function psgPublish() {
