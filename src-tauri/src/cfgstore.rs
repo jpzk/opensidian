@@ -88,6 +88,10 @@ pub enum Op {
     PluginPinSet { vault: String, plugin: String, pin: crate::plugin_pins::Pin },
     /// #251: forget one plugin's pin (store_uninstall)
     PluginPinDrop { vault: String, plugin: String },
+    /// Agent access (MCP): one validated change of the "agentAccess" key (mcp::cfg). Sent ONLY
+    /// by agent_access_set, after mcp::cfg::decide (enabling and raising a mode need the native
+    /// consent answer); re-validated in mcp::cfg::apply, so a forged Op writes nothing else.
+    Agent(crate::mcp::cfg::Change),
 }
 
 /// MRU push: dedup, newest first, capped — pure for testability
@@ -106,12 +110,13 @@ pub fn apply(v: &mut Value, ops: &[Op]) {
         match op {
             // #74: the grants are written by their own Ops only — a generic write naming the
             // key (Set / SetIn / MergeIn / InsertIn) can neither add nor wipe one
-            Op::Set(k, _) | Op::MergeIn(k, _, _) | Op::SetIn(k, _, _) | Op::InsertIn(k, _, _) if k == crate::spawn_allow::KEY || k == crate::security::KEY || k == crate::plugin_pins::KEY => {
+            Op::Set(k, _) | Op::MergeIn(k, _, _) | Op::SetIn(k, _, _) | Op::InsertIn(k, _, _) if k == crate::spawn_allow::KEY || k == crate::security::KEY || k == crate::plugin_pins::KEY || k == crate::mcp::cfg::KEY => {
                 eprintln!("[cfg] refused a generic write of {k}");
             }
             Op::Set(k, _) | Op::MergeIn(k, _, _) | Op::SetIn(k, _, _) | Op::InsertIn(k, _, _) if k == crate::updates::SEEN_KEY => {
                 eprintln!("[cfg] refused a generic write of {k}");
             }
+            Op::Agent(c) => crate::mcp::cfg::apply(v, c),
             Op::UpdateSeen(ver) => crate::updates::apply_seen(v, ver),
             Op::SpawnAllowAdd(g) => crate::spawn_allow::apply_add(v, g),
             Op::SpawnAllowRevoke { vault, plugin, program } => crate::spawn_allow::apply_revoke(v, vault, plugin, program),

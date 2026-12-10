@@ -32,6 +32,7 @@ mod census; // census-gate (#30): the window-title census is opt-in (OPENSIDIAN_
 use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;
+mod mcp; // Agent access (MCP): settings, socket + bridge, consent, the Host on vaultfs / index / File recovery
 mod migrate;
 #[cfg(windows)]
 mod pick_win; // the system folder dialog for choosing a vault (pick_folder)
