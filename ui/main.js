@@ -13135,6 +13135,7 @@ async function startGraph(g, cfg) {
   // (ALPHA_DECAY 0.028, the settle constants and the step itself live in ui/graph-phys.js)
   const PH_HZ = 60, PH_STEP_CAP = 7, PH_BUDGET_MS = 40, ALPHA_MIN = 0.001;
   let alpha = 1, alphaTarget = 0, phAcc = 0, phLast = performance.now();
+  const WARM_MS = 400, tWarm = phLast;   // E12 (H8 on E8): force scale ramps 0 -> 1 over the first 400 ms of an open
   // settled = total kinetic energy (sum v^2) under CALM_KE x its peak since the last reheat
   // (rms speed < ~0.6% of the peak) for 10 consecutive steps, or physics frozen. Relative,
   // because stock creeps on after a small reheat: the old absolute 0.0025 px^2/step froze an S2
@@ -13215,7 +13216,8 @@ async function startGraph(g, cfg) {
       for (let i = 0; i < L; i++) { const l = links[i]; lnk.LA[i] = l.a; lnk.LB[i] = l.b; lnk.LBI[i] = l.bias; lnk.LK[i] = l.k; }
     }
     return { gen: nGen, ...o, links: lnk, steps, budget, trace: !!sTr, first: !settledMark,
-             f: { repel: F.repel, repelK: REPEL_K, repelP: REPEL_P, dist: F.dist, center: F.center, centerK: CENTER_K },
+             f: { repel: F.repel, repelK: REPEL_K, repelP: REPEL_P, dist: F.dist, center: F.center, centerK: CENTER_K,
+                  warm: settledMark ? 1 : Math.min(1, (performance.now() - tWarm) / WARM_MS) },
              st: { alpha, alphaTarget, seekN, still, calm, kePeak, quiet } };
   }
   // a result: positions and state back, the settle side effects, then the replayed events
