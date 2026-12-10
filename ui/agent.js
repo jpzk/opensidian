@@ -215,7 +215,19 @@
     if (typeof updateTitle === "function") updateTitle();
   }
 
-  window.__osAgent = { build, refresh, get: () => R };
+  /* census (OPENSIDIAN_CENSUS=1 only, ui/census.js), while the pane is open:
+     [agentp:<enabled 1|0>/<mode>/<running 1|0>/<clients>/<tool rows>/<command rows>/<snippets>/<install>]
+     and [agentsw:x,y] (the master switch's centre) */
+  function tok() {
+    if (!R || !open()) return "";
+    const pg = document.getElementById("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
+    const sw = pg && pg.querySelector('[data-agent="enabled"] .sctl.toggle');
+    const c = sw ? sw.getBoundingClientRect() : null;
+    return " [agentp:" + (R.enabled ? 1 : 0) + "/" + R.mode + "/" + (R.running ? 1 : 0) + "/" + (R.clients || []).length + "/" +
+      q("[data-agenttool]") + "/" + q("[data-agentcmd]") + "/" + q("pre.agentcode") + "/" + install + "]" +
+      (c ? " [agentsw:" + Math.round(c.left + c.width / 2) + "," + Math.round(c.top + c.height / 2) + "]" : "");
+  }
+  window.__osAgent = { build, refresh, tok, get: () => R };
   // the runtime's session table changed (connect, revoke, access off): the open pane follows
   try { T.event.listen("agent:sessions", () => { if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
 })();
