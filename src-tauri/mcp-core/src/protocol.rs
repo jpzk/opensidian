@@ -152,6 +152,9 @@ fn valid_id(id: &Value) -> bool {
 /// What a tool body gets besides its arguments.
 pub struct CallCtx<'a> {
     pub session: &'a str,
+    /// `clientInfo.name` from `initialize` ("unknown" if absent), recorded
+    /// as the owner of proposals and provenance
+    pub client: &'a str,
     pub policy: &'a Policy,
     request_id: Value,
     progress_token: Option<Value>,
@@ -176,9 +179,27 @@ impl CallCtx<'_> {
     }
 }
 
+/// What a tool body returns: the `structuredContent` and, for results
+/// that carry note or canvas text, a delimited data block.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolOutput {
+    pub structured: Value,
+    /// When set, the text content is two blocks: the JSON of
+    /// `structured` without the field `data_field` (so the text is not
+    /// sent twice), then this block, which wraps the note text in markers
+    /// and states its origin summary (§12.2).
+    pub data_block: Option<String>,
+    pub data_field: Option<&'static str>,
+}
+
+impl From<Value> for ToolOutput {
+    fn from(structured: Value) -> ToolOutput {
+        ToolOutput { structured, data_block: None, data_field: None }
+    }
+}
+
 /// The bodies of the 24 tools. Called only after the policy allowed the
 /// tool, the rate limit passed and the arguments matched the schema.
-/// Returns the `structuredContent` value.
 pub trait ToolExecutor {
     fn call(
         &mut self,
@@ -186,13 +207,17 @@ pub trait ToolExecutor {
         cx: &mut CallCtx<'_>,
         name: &str,
         args: &Map<String, Value>,
-    ) -> Result<Value, ToolError>;
+    ) -> Result<ToolOutput, ToolError>;
 }
 
-/// Executor for a build where no tool body exists yet: every call says so.
+/// Test-only executor that reports every tool as unavailable (for
+/// protocol tests that need no vault). The real one is
+/// [`crate::exec::VaultTools`].
+#[cfg(test)]
 #[derive(Debug, Default)]
 pub struct NoTools;
 
+#[cfg(test)]
 impl ToolExecutor for NoTools {
     fn call(
         &mut self,
@@ -200,7 +225,7 @@ impl ToolExecutor for NoTools {
         _cx: &mut CallCtx<'_>,
         name: &str,
         _args: &Map<String, Value>,
-    ) -> Result<Value, ToolError> {
+    ) -> Result<ToolOutput, ToolError> {
         Err(ToolError::Unavailable(name.to_string()))
     }
 }
@@ -249,6 +274,21 @@ pub fn tool_result(structured: Value) -> Value {
     let text = serde_json::to_string(&structured).expect("serialising a Value cannot fail");
     json!({
         "content": [{ "type": "text", "text": text }],
+        "structuredContent": structured,
+        "isError": false,
+    })
+}
+
+/// A result whose text content is the JSON without `field` plus a
+/// delimited data block (see [`ToolOutput`]).
+pub fn tool_result_with_data(structured: Value, field: Option<&str>, block: &str) -> Value {
+    let mut meta = structured.clone();
+    if let (Some(f), Some(m)) = (field, meta.as_object_mut()) {
+        m.remove(f);
+    }
+    let text = serde_json::to_string(&meta).expect("serialising a Value cannot fail");
+    json!({
+        "content": [{ "type": "text", "text": text }, { "type": "text", "text": block }],
         "structuredContent": structured,
         "isError": false,
     })
@@ -575,7 +615,10 @@ impl<E: ToolExecutor> Server<E> {
             return Vec::new();
         }
         let result = match result {
-            Ok(v) => tool_result(v),
+            Ok(ToolOutput { structured, data_block: Some(b), data_field }) => {
+                tool_result_with_data(structured, data_field, &b)
+            }
+            Ok(o) => tool_result(o.structured),
             Err(e) => tool_error_result(&e.to_string()),
         };
         outbox.push(response(id, result));
@@ -592,14 +635,21 @@ impl<E: ToolExecutor> Server<E> {
         args: &Map<String, Value>,
         progress_token: Option<Value>,
         outbox: &mut Vec<Value>,
-    ) -> Result<Value, ToolError> {
+    ) -> Result<ToolOutput, ToolError> {
         // the list an agent saw may be stale: check again on every call
         let spec = self.policy.check_tool(name)?;
         validate_args(&def["inputSchema"], &Value::Object(args.clone())).map_err(ToolError::Invalid)?;
         let limit = self.policy.limit_for(spec.rate);
         self.limiter.check_and_record(&self.session, spec.rate, limit, host.now_ms())?;
+        let client = self
+            .client_info
+            .as_ref()
+            .and_then(|c| c.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
         let mut cx = CallCtx {
             session: &self.session,
+            client,
             policy: &self.policy,
             request_id: id.clone(),
             progress_token,
@@ -638,7 +688,7 @@ mod tests {
             cx: &mut CallCtx<'_>,
             name: &str,
             args: &Map<String, Value>,
-        ) -> Result<Value, ToolError> {
+        ) -> Result<ToolOutput, ToolError> {
             self.calls.push(name.to_string());
             if name == "agent_inbox_wait" {
                 cx.progress(0.0, Some(2.0), Some("waiting"));
@@ -649,12 +699,12 @@ mod tests {
                     return Err(ToolError::Cancelled);
                 }
                 cx.progress(2.0, Some(2.0), None);
-                return Ok(json!({ "items": [], "timed_out": true }));
+                return Ok(json!({ "items": [], "timed_out": true }).into());
             }
             if name == "vault_list" && args.get("path").and_then(Value::as_str) == Some("boom") {
                 return Err(ToolError::Host(HostError::NotFound("boom".into())));
             }
-            Ok(json!({ "tool": name, "args": args }))
+            Ok(json!({ "tool": name, "args": args }).into())
         }
     }
 
