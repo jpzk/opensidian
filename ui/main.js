@@ -13258,7 +13258,7 @@ async function startGraph(g, cfg) {
     w.onmessage = e => {
       const d = e.data; land(b.gen, d.r, d.st, d.X, d.Y, d.VX, d.VY, b);
       if (g.simGen !== gen || quiet) { gwPut(); if (g.simGen === gen) wake(); return; }
-      if (!(rcSnap && rcSnap.vraw === undefined)) pump();   // C5: rcPre must see the swap before any step
+      // EXPERIMENT E2 (graph-smooth H1b): no re-pump on result, batches only from the rAF step   // C5: rcPre must see the swap before any step
     };
     w.postMessage(b, [b.X.buffer, b.Y.buffer, b.VX.buffer, b.VY.buffer]);
   }
