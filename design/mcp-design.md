@@ -485,10 +485,27 @@ Metadata only — the vault text the agent reads is unchanged.
 
 ### 11.8 Provenance for the user
 
-- **Show AI provenance** toggle (view menu and command palette): a
-  subtle agent tint / gutter marker on agent-origin text, with hover
-  details (agent, time, proposal, accepted / modified). Off by default;
-  the "until seen" highlight of §7 still applies.
-- Note info line: "AI-written: 38% · 2 pending proposals".
+Provenance visuals can be switched on and off at any time. Tracking
+keeps running either way; the switch only changes what is drawn.
+
+- **One switch, "Show AI provenance"**: in Settings › Agent access, in
+  the command palette (bindable to a hotkey), and as a click on the
+  status-bar badge menu. It takes effect immediately in every open
+  pane, no reload.
+- **What it controls** (each also has its own sub-toggle under the
+  main switch, all on when the main switch is on):
+  - the agent tint on agent-origin text, with hover details (agent,
+    time, proposal, accepted / modified)
+  - the provenance gutter marker
+  - the note info line ("AI-written: 38%")
+  - author tags in the File recovery list
+- **Default: off.** Stored in the app config (not the vault), per
+  vault, so a vault you share can carry no visual preference with it.
+- **What it does not control**, because these are not provenance:
+  - pending proposals (§11.2) — always shown, they need a decision
+  - the live activity signals of §7 (badge, border while acting,
+    toasts, the short "until seen" highlight of a fresh agent edit)
+- Turning visuals off never changes what the agent gets: provenance
+  metadata is always available to it (§11.7).
 - Exported or copied notes contain only the text — provenance never
   leaks into the vault or into Markdown output.
