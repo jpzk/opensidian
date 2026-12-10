@@ -428,6 +428,18 @@ in place, in the content, where the user is already looking.
 
 ### 11.5 Provenance model
 
+**Granularity: one origin per character**, everywhere — tracking,
+storage, claims, the agent API and the UI. Never per line or per
+paragraph.
+
+- Unit: a Unicode scalar value (code point) of the note text. Offsets
+  in the agent API and in claims are code-point offsets. The editor
+  (CM6, UTF-16) and Rust (UTF-8) convert at their boundary; tests cover
+  emoji, combining marks and CJK.
+- The UI never splits a grapheme cluster: if one cluster contains code
+  points with different origins (rare: an accent added by the user to
+  an agent letter), it is drawn with the newer origin.
+
 Every character of a note's text has an **origin**:
 
 - `user`: typed or pasted by the user in opensidian
@@ -435,8 +447,10 @@ Every character of a note's text has an **origin**:
   plus how it got in: `accepted` (user accepted as proposed),
   `accepted_modified` (user edited the proposal before accepting), or
   `direct` (direct-edit tier)
-- `agent_then_user`: agent-origin text the user later edited (kept
-  as a span-level flag, so "mostly AI, touched by the user" is visible)
+- user edits inside agent text are tracked per character: the characters
+  the user typed become `user`, the untouched agent characters around
+  them stay `agent`. A fixed typo in an AI paragraph is one `user`
+  character, not a relabelled paragraph
 - `agent_claimed`: changed outside opensidian by an agent that then
   claimed it (§11.9) — self-declared, shown as "claimed"
 - `external`: changed outside opensidian (another editor, git, sync)
@@ -461,17 +475,20 @@ Rules:
 - `<app data>/provenance/<vault id>/`, next to File recovery's
   `<app data>/history/<vault id>/`, keyed the same way (vault trust
   key), outside the vault. Never indexed, synced or committed with it.
-- Per note: run-length spans (start, end, origin id) + an origins
-  table, stored against the **content hash** of the version they
+- Per note: run-length encoded per-character origins (start, end,
+  origin id, in code points) + an origins table, stored against the **content hash** of the version they
   describe, so a stale overlay is detected, not trusted.
 - **Live tracking** in the editor: every CM6 transaction maps the spans;
   user input creates `user` spans; accepted proposals and direct edits
   create `agent` spans. Persisted on save, in the same hook as File
   recovery.
 - **External changes**: when the watcher sees a hash that doesn't
-  match, diff the last known text against the new one (the same diff
-  as File recovery): unchanged text keeps its origin, new text becomes
-  `external`.
+  match, diff the last known text against the new one **per
+  character**: a line diff first (as File recovery does), then a
+  character diff inside each changed hunk. Unchanged characters keep
+  their origin, new characters become `external` (or `agent_claimed`).
+  File recovery's line diff alone is too coarse: one changed word
+  would relabel the whole line.
 - **Renames and moves** follow the note, like File recovery does.
 - File recovery snapshots get an author tag (user / agent / external),
   so history also shows who caused each version.
@@ -486,7 +503,9 @@ Rules:
 Metadata only — the vault text the agent reads is unchanged.
 
 - `note_read(path, provenance?)`: when asked, the text comes back with
-  a list of segments `{from, to, origin, client?, proposal?}`.
+  a list of segments `{from, to, origin, client?, proposal?}`, with
+  `from`/`to` as code-point offsets; adjacent characters with the same
+  origin record form one segment, so the list stays short.
 - `note_provenance(path)`: a summary (share per origin, the spans,
   whole-file facts).
 - `vault_changes(since)`: a change feed with the origin of every
@@ -545,12 +564,12 @@ every write through MCP would make agents slow and clumsy. So:
 
 A claim says: "the file at `path`, with content hash `H`, was written
 by me". Optional fields: the hash before the edit (`base`), the
-changed line ranges, a one-line note.
+changed character ranges, a one-line note.
 
 opensidian already knows the last version it saw. When the watcher
 reports the change, it diffs last-known → new (the same diff as File
-recovery). If a claim with a matching hash `H` exists, the new text
-becomes `agent_claimed` (client, session, note); otherwise it stays
+recovery's line diff refined to characters, §11.6). If a claim with a
+matching hash `H` exists, the new characters become `agent_claimed` (client, session, note); otherwise it stays
 `external`. Claims and file changes may arrive in either order; they
 are matched for a short window (e.g. 2 minutes), then unmatched
 claims are dropped and logged.
