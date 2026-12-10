@@ -10022,17 +10022,17 @@ function cvDelete(p) {
 }
 /* goal cvf-links: a canvas in the link graph. The vault's canvases are read through canvas_io (list + read) into
    ONE model: per canvas its file cards (a link to that file) and the [[wikilinks]] of its text cards (a link each,
-   the card text is the snippet). Backlinks, the status-bar count, search and the global graph all read it. Cached
-   briefly and dropped on a tree refresh / canvas change, so a burst of panes reads the vault's canvases once. */
-var cvLM = null, cvLMt = 0;   // var: a pane may ask before this line runs
-var CV_LM_MAX = 500, CV_LM_TTL = 3000;
+   the card text is the snippet). Backlinks, the status-bar count, search and the global graph all read it. Kept
+   until a canvas changed (#474: no timer - a 3 s TTL re-walked the vault and re-parsed every canvas on the main
+   thread mid-typing): dropped on a tree refresh, a canvas plugin change, and `canvas-changed` (every app canvas
+   write, main.rs canvas_io; an outside canvas edit, the watcher). */
+var cvLM = null;   // var: a pane may ask before this line runs
+var CV_LM_MAX = 500;
 var cvWalkN = 0;   // census [cvlm:N]: the canvas_io list walks the link model issued (#474), monotone
 function cvLinkDirty() { cvLM = null; blInvalidate(null); }
 function cvLinkModel() {
   if (!CANVAS || !CANVAS.isRegistered()) return Promise.resolve([]);
-  const now = Date.now();
-  if (cvLM && now - cvLMt < CV_LM_TTL) return cvLM;
-  cvLMt = now;
+  if (cvLM) return cvLM;
   const p = (async () => {
     let all = [];
     cvWalkN++;
@@ -14474,6 +14474,15 @@ async function onVaultChanged(c) {
   updateTitle();
 }
 TAURI.event.listen("vault-changed", e => onVaultChanged(e.payload));
+/* #474: a canvas changed (payload "app": canvas_io wrote it; "watcher": an outside edit) -> the canvas link model
+   re-reads on its next use. An outside edit also recounts what is on screen (status bars, the right panes), as
+   onVaultChanged does for notes; the app's own canvas writes already refresh what they touch. */
+TAURI.event.listen("canvas-changed", e => {
+  cvLinkDirty();
+  if (e.payload !== "watcher") return;
+  Promise.all(groups().map(g => updateStatus(g).catch(() => {}))).then(updateTitle);
+  if (rightOpen) rSchedule();
+});
 TAURI.event.listen("vault-css-changed", e => onVaultCssChanged(e.payload));  // themefs item 6: hot reload
 TAURI.event.listen("security-webgl", () => window.opensidianGraphGl());   // #144 toggle 5: security_set moved the effective WebGL value
 TAURI.event.listen("security-clip", e => say(String(e.payload || ""), "secclip"));   // #144 toggle 9: the native gate swallowed a clipboard key / middle-click
