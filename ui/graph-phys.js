@@ -86,10 +86,13 @@
       bhBuild(X, Y, n); const k = alpha * f.repel * f.repelK * Math.pow(n, f.repelP);
       for (let a = 0; a < n; a++) bhApply(X, Y, VX, VY, a, k);
       // link: spring to f.dist, d3 semantics (strength/bias per link)
+      // E15 (H14): on the first ticks of an open (alpha 1 -> 0.43, ~30 steps) the springs are scaled by
+      // 1/avg-degree, ramping back to 1x, so a cross-linked neighbourhood does not get a large step-1 pull
+      const ad = n ? Math.max(1, 2 * LA.length / n) : 1, ls = 1 + (1 / ad - 1) * Math.min(1, Math.max(0, (alpha - 0.43) / 0.57));
       for (let i = 0, L = LA.length; i < L; i++) {
         const a = LA[i], b2 = LB[i];
         let dx = X[b2] + VX[b2] - X[a] - VX[a], dy = Y[b2] + VY[b2] - Y[a] - VY[a];
-        const d = Math.sqrt(dx * dx + dy * dy) || 1e-6, kk = (d - f.dist) / d * alpha * LK[i], bi = LBI[i];
+        const d = Math.sqrt(dx * dx + dy * dy) || 1e-6, kk = (d - f.dist) / d * alpha * LK[i] * ls, bi = LBI[i];
         dx *= kk; dy *= kk;
         VX[b2] -= dx * bi; VY[b2] -= dy * bi; VX[a] += dx * (1 - bi); VY[a] += dy * (1 - bi);
       }
