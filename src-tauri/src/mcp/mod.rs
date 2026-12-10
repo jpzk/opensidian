@@ -6,3 +6,4 @@
    recovery. */
 pub mod cfg;
 pub mod sock;
+pub mod bridge;
