@@ -2948,7 +2948,13 @@ Object.assign(Ed, {
         // lines it touched); "patched" = lines the change spans in the new doc.
         let n = 0;
         u.changes.iterChangedRanges((fa, ta, fb, tb) => { n += d.lineAt(tb).number - d.lineAt(fb).number + 1; });
-        perf.mark("ed_patch", t0, { lines: d.lines, patched: n, full: n >= d.lines && d.lines > 3 });
+        // flat-keys (#474): the O(note) recomputes a key must not trigger, as running totals (harness phase
+        // flatkeys diffs them across a typing burst): math full scans / carried changes, word count full / step;
+        // wc = the carried word count itself (checked against the bytes on disk)
+        const mn = typeof MathView !== "undefined" && MathView && MathView.n;
+        perf.mark("ed_patch", t0, { lines: d.lines, patched: n, full: n >= d.lines && d.lines > 3,
+          mv_scan: mn ? mn.scan : -1, mv_carry: mn ? mn.carry : -1, wc_full: Ed.WCN.full, wc_step: Ed.WCN.step,
+          wc: Ed.WC ? (u.state.field(Ed.WC, false) ?? -1) : -1 });
       }
     }
     // goal mt-fix: the caret Ed.home placed (note open, reading -> edit) opens no raw row: [mode:lp] stays bare
