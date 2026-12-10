@@ -98,6 +98,23 @@ Select-String -Path .\SHA256SUMS -Pattern 'windows-x86_64-unsigned-setup\.exe$' 
 
 For the portable exe, use `.\opensidian-0.9.8-windows-x86_64-unsigned.exe` and the pattern `'windows-x86_64-unsigned\.exe$'`. To check the signature of `SHA256SUMS` itself, see step 1 of [Verify your download](#verify-your-download).
 
+### Arch Linux & Omarchy
+
+[`opensidian`](https://aur.archlinux.org/packages/opensidian) on the AUR builds from the tagged source with `cargo --locked`. On Omarchy, `yay` comes preinstalled:
+
+```sh
+yay -S opensidian
+```
+
+Without an AUR helper:
+
+```sh
+git clone https://aur.archlinux.org/opensidian.git
+cd opensidian
+less PKGBUILD   # review it first, as with any AUR package
+makepkg -si
+```
+
 ### Nix & NixOS
 
 ```sh
