@@ -4920,6 +4920,7 @@ function utBuild() {             // pane/focus census in the window title (headl
   const fb = fg() && fg().active >= 0 && !fg().tabs[fg().active].kind ? bufOf(fg()) : null;
   const t2 = (fb !== null ? " [buf:" + fb.length + "]" + dirtyTok(fb) : "") +
              " [tree:" + notesCache.length + "] [vc:" + vcCount + "]" +   // R11 probes
+             " [cvlm:" + (cvWalkN || 0) + "]" +                                 // #474: canvas link-model walks (monotone)
              tgTok() +                                                    // tabclose: why every tab went
              ucTok() +                                                    // tabclose: the undo-close RESCUE buffer (depth/with-bytes)
              tcxTok() +                                                   // tabclose S4: the close glyph's PAINTED centres
@@ -10025,6 +10026,7 @@ function cvDelete(p) {
    briefly and dropped on a tree refresh / canvas change, so a burst of panes reads the vault's canvases once. */
 var cvLM = null, cvLMt = 0;   // var: a pane may ask before this line runs
 var CV_LM_MAX = 500, CV_LM_TTL = 3000;
+var cvWalkN = 0;   // census [cvlm:N]: the canvas_io list walks the link model issued (#474), monotone
 function cvLinkDirty() { cvLM = null; blInvalidate(null); }
 function cvLinkModel() {
   if (!CANVAS || !CANVAS.isRegistered()) return Promise.resolve([]);
@@ -10033,6 +10035,7 @@ function cvLinkModel() {
   cvLMt = now;
   const p = (async () => {
     let all = [];
+    cvWalkN++;
     try { all = (await inv("canvas_io", { op: "list", path: "" })) || []; } catch (_) { return []; }
     const docs = await Promise.all(all.slice(0, CV_LM_MAX).map(c => inv("canvas_io", { op: "read", path: c }).then(s => JSON.parse(s), () => null).catch(() => null)));
     return all.slice(0, CV_LM_MAX).map((c, i) => {
