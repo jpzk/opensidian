@@ -20,10 +20,15 @@ app does not depend on it yet, so it builds and tests on its own:
   control characters, and the `.obsidian` folder in any case or Unicode
   normalisation (NFC/NFD/NFKC) spelling. `resolve` walks the real file
   system one component at a time and refuses symlinks.
-- `host`: the `Host` trait, which is everything the core asks the app for
-  (read and write files, list folders, search, backlinks, workspace state,
-  `ui_show`, run a command, the clock). `MemHost` is an in-memory
-  implementation for tests.
+- `host`: the `Host` trait, which is everything the core asks the app for:
+  read and write files (also compare-and-swap on a content hash), a File
+  recovery snapshot before direct edits, list folders, search, backlinks,
+  whether the index is still warming, the change feed behind
+  `vault_changes`, workspace state, typed `UiIntent`s for `ui_show`
+  (never text the UI evaluates), running a command, the "Send to agent"
+  inbox, a `wait` for new agent events, and the clock. `MemHost` is an
+  in-memory implementation for tests; its `wait` moves its clock instead
+  of sleeping.
 - `policy`: the Read, Suggest and Edit modes, the command allowlist (empty
   by default), per-tool switches, folder include/exclude (exclude wins),
   and per-session rate limits for reads and proposals. The tool list is

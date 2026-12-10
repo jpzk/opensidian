@@ -89,6 +89,92 @@ pub struct SearchQuery<'a> {
     pub cursor: Option<&'a str>,
 }
 
+/// What a vault change did (`vault_changes`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangeKind {
+    Created,
+    Modified,
+    Deleted,
+    /// moved here from the given path
+    Moved(VaultPath),
+}
+
+impl ChangeKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChangeKind::Created => "created",
+            ChangeKind::Modified => "modified",
+            ChangeKind::Deleted => "deleted",
+            ChangeKind::Moved(_) => "moved",
+        }
+    }
+}
+
+/// One entry of the app's change feed (File recovery history plus the
+/// watcher). The core turns `old_text`/`new_text` into a character diff
+/// and labels it with provenance.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChangeRecord {
+    /// strictly increasing per vault; cursors are built from it
+    pub seq: u64,
+    pub path: VaultPath,
+    pub kind: ChangeKind,
+    pub at_ms: u64,
+    /// text before (None for created files or binary content)
+    pub old_text: Option<String>,
+    /// text after (None for deleted files or binary content)
+    pub new_text: Option<String>,
+    /// who the app knows made it: "user" for edits in the editor,
+    /// "external" for the watcher; None when the core wrote it (the core
+    /// then reports its own provenance)
+    pub origin: Option<String>,
+}
+
+/// A request for the GUI. Typed on purpose: the app maps each variant to
+/// a fixed action and never evaluates text it received from an agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiIntent {
+    Note { path: VaultPath, from: Option<usize>, to: Option<usize>, split: bool },
+    Canvas { path: VaultPath, node_ids: Vec<String>, split: bool },
+    Search { query: String },
+    Graph,
+    LocalGraph { path: VaultPath },
+}
+
+impl UiIntent {
+    pub fn view(&self) -> &'static str {
+        match self {
+            UiIntent::Note { .. } => "note",
+            UiIntent::Canvas { .. } => "canvas",
+            UiIntent::Search { .. } => "search",
+            UiIntent::Graph => "graph",
+            UiIntent::LocalGraph { .. } => "local_graph",
+        }
+    }
+
+    /// Payload of the app's `agent:intent` event: plain data, no markup.
+    pub fn to_json(&self) -> Value {
+        match self {
+            UiIntent::Note { path, from, to, split } => {
+                json!({"view": "note", "path": path.as_string(), "from": from, "to": to, "split": split})
+            }
+            UiIntent::Canvas { path, node_ids, split } => {
+                json!({"view": "canvas", "path": path.as_string(), "node_ids": node_ids, "split": split})
+            }
+            UiIntent::Search { query } => json!({"view": "search", "query": query}),
+            UiIntent::Graph => json!({"view": "graph"}),
+            UiIntent::LocalGraph { path } => json!({"view": "local_graph", "path": path.as_string()}),
+        }
+    }
+}
+
+/// What the GUI did with a [`UiIntent`] (§7 pacing: it may defer).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiOutcome {
+    pub shown: bool,
+    pub deferred_reason: Option<String>,
+}
+
 /// Everything the core needs from the app.
 pub trait Host {
     /// Milliseconds since the Unix epoch (injected so tests control time).
@@ -101,8 +187,27 @@ pub trait Host {
     /// first and writes through vaultfs.
     fn write_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError>;
 
+    /// Replace an existing file only if its current content hash is
+    /// `expected_hash` (compare and swap). The app does this under the
+    /// file's write lock; the default reads, compares and writes.
+    fn write_text_if(&mut self, path: &VaultPath, expected_hash: &str, text: &str) -> Result<(), HostError> {
+        let current = self.read_text(path)?;
+        let actual = crate::hunks::content_hash(&current);
+        if !actual.eq_ignore_ascii_case(expected_hash.trim()) {
+            return Err(HostError::Refused(format!(
+                "{} changed since base_hash (now {actual}); read it again",
+                path.as_string()
+            )));
+        }
+        self.write_text(path, text)
+    }
+
     /// Create a new file; fails if it exists.
     fn create_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError>;
+
+    /// File recovery hook: keep `text` of `path` as a restorable snapshot
+    /// before the core replaces it with a direct agent edit.
+    fn snapshot(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError>;
 
     fn exists(&self, path: &VaultPath) -> bool;
 
@@ -112,20 +217,40 @@ pub trait Host {
     /// Every note and canvas in the vault (for link resolution).
     fn all_files(&self) -> Vec<VaultPath>;
 
+    /// False while the app's index is still warming: list, link and
+    /// problem results then say `complete: false`.
+    fn index_complete(&self) -> bool;
+
     /// Full-text search through the app's index.
     fn search(&self, q: &SearchQuery<'_>) -> SearchPage;
 
     /// Notes linking to `path` (from the app's index).
     fn backlinks(&self, path: &VaultPath) -> Vec<VaultPath>;
 
+    /// Changes with `seq > after`, oldest first, at most `limit`. Returns
+    /// the records and the newest seq the feed has (a fresh cursor).
+    fn changes(&self, after: u64, limit: usize) -> (Vec<ChangeRecord>, u64);
+
     /// `workspace_state` payload: active note, tabs, selection, viewport.
     fn workspace_state(&self) -> Value;
 
     /// Ask the GUI to show something (§12.3 `ui_show`); the app paces it.
-    fn ui_show(&mut self, request: &Value) -> Result<Value, HostError>;
+    fn ui_show(&mut self, intent: &UiIntent) -> Result<UiOutcome, HostError>;
 
     /// Run an allowlisted command-palette command.
     fn run_command(&mut self, id: &str) -> Result<Value, HostError>;
+
+    /// Number of "Send to agent" items waiting for `session`.
+    fn inbox_len(&self, session: &str) -> usize;
+
+    /// Remove and return the "Send to agent" items for `session`.
+    fn take_inbox(&mut self, session: &str) -> Vec<Value>;
+
+    /// Block until something may have arrived for the agent (an inbox
+    /// item or a proposal outcome) or `max_ms` passed, whichever is first.
+    /// The app waits on a condition variable; the test host advances its
+    /// clock instead of sleeping.
+    fn wait(&mut self, max_ms: u64);
 }
 
 /// In-memory host: a map of path -> text, a settable clock and a log of
@@ -134,10 +259,24 @@ pub trait Host {
 pub struct MemHost {
     pub files: BTreeMap<VaultPath, String>,
     pub clock_ms: u64,
-    pub ui_log: Vec<Value>,
+    pub ui_log: Vec<UiIntent>,
+    /// next `ui_show` answers "deferred" with this reason
+    pub ui_defer: Option<String>,
     pub command_log: Vec<String>,
+    /// commands the app itself refuses (e.g. failed safety review)
+    pub command_refuse: Vec<String>,
     pub index_complete: bool,
     pub workspace: Value,
+    /// File recovery snapshots: (path, text, at_ms)
+    pub snapshots: Vec<(VaultPath, String, u64)>,
+    pub change_log: Vec<ChangeRecord>,
+    /// "Send to agent" items per session
+    pub inbox: BTreeMap<String, Vec<Value>>,
+    /// items that arrive during a `wait` once the clock reaches the time:
+    /// (at_ms, session, item)
+    pub scheduled_inbox: Vec<(u64, String, Value)>,
+    /// total ms passed in `wait` (tests assert no real sleeping happened)
+    pub waited_ms: u64,
 }
 
 impl MemHost {
@@ -151,6 +290,7 @@ impl MemHost {
     }
 
     /// Builder helper: add a file (panics on an invalid path; tests only).
+    /// Fixture files are not in the change feed.
     pub fn with(mut self, path: &str, text: &str) -> MemHost {
         self.files
             .insert(VaultPath::parse(path).expect("valid test path"), text.to_string());
@@ -165,6 +305,41 @@ impl MemHost {
         self.files
             .get(&VaultPath::parse(path).ok()?)
             .map(|s| s.as_str())
+    }
+
+    fn record(&mut self, path: &VaultPath, kind: ChangeKind, old: Option<String>, new: Option<String>, origin: Option<&str>) {
+        let seq = self.change_log.last().map_or(1, |c| c.seq + 1);
+        self.change_log.push(ChangeRecord {
+            seq,
+            path: path.clone(),
+            kind,
+            at_ms: self.clock_ms,
+            old_text: old,
+            new_text: new,
+            origin: origin.map(str::to_string),
+        });
+    }
+
+    /// Simulate a change made outside the core (`origin` "user" for the
+    /// editor, "external" for another program); creates the file if new.
+    pub fn edit_as(&mut self, path: &str, text: &str, origin: &str) {
+        let p = VaultPath::parse(path).expect("valid test path");
+        let old = self.files.insert(p.clone(), text.to_string());
+        let kind = if old.is_some() { ChangeKind::Modified } else { ChangeKind::Created };
+        self.record(&p, kind, old, Some(text.to_string()), Some(origin));
+    }
+
+    /// Simulate deleting a file outside the core.
+    pub fn delete_as(&mut self, path: &str, origin: &str) {
+        let p = VaultPath::parse(path).expect("valid test path");
+        if let Some(old) = self.files.remove(&p) {
+            self.record(&p, ChangeKind::Deleted, Some(old), None, Some(origin));
+        }
+    }
+
+    /// Queue a "Send to agent" item for `session`.
+    pub fn send_to_agent(&mut self, session: &str, item: Value) {
+        self.inbox.entry(session.to_string()).or_default().push(item);
     }
 }
 
@@ -189,13 +364,12 @@ impl Host for MemHost {
     }
 
     fn write_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError> {
-        match self.files.get_mut(path) {
-            Some(t) => {
-                *t = text.to_string();
-                Ok(())
-            }
-            None => Err(HostError::NotFound(path.as_string())),
-        }
+        let old = match self.files.get_mut(path) {
+            Some(t) => std::mem::replace(t, text.to_string()),
+            None => return Err(HostError::NotFound(path.as_string())),
+        };
+        self.record(path, ChangeKind::Modified, Some(old), Some(text.to_string()), None);
+        Ok(())
     }
 
     fn create_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError> {
@@ -203,6 +377,12 @@ impl Host for MemHost {
             return Err(HostError::AlreadyExists(path.as_string()));
         }
         self.files.insert(path.clone(), text.to_string());
+        self.record(path, ChangeKind::Created, None, Some(text.to_string()), None);
+        Ok(())
+    }
+
+    fn snapshot(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError> {
+        self.snapshots.push((path.clone(), text.to_string(), self.clock_ms));
         Ok(())
     }
 
@@ -240,6 +420,10 @@ impl Host for MemHost {
         self.files.keys().cloned().collect()
     }
 
+    fn index_complete(&self) -> bool {
+        self.index_complete
+    }
+
     fn search(&self, q: &SearchQuery<'_>) -> SearchPage {
         let needle = q.query.to_lowercase();
         let skip: usize = q.cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
@@ -262,7 +446,7 @@ impl Host for MemHost {
             }
             let mut snippets = Vec::new();
             if !needle.is_empty() {
-                for (bi, _) in lower.match_indices(&needle).take(10) {
+                for (bi, _) in lower.match_indices(&needle) {
                     // lower-casing can change byte lengths; fall back to 0
                     let cp = lower.get(..bi).map(|s| s.chars().count()).unwrap_or(0);
                     let line = v.lines().find(|l| l.to_lowercase().contains(&needle)).unwrap_or("");
@@ -286,18 +470,54 @@ impl Host for MemHost {
             .collect()
     }
 
+    fn changes(&self, after: u64, limit: usize) -> (Vec<ChangeRecord>, u64) {
+        let newest = self.change_log.last().map_or(0, |c| c.seq);
+        let recs = self.change_log.iter().filter(|c| c.seq > after).take(limit).cloned().collect();
+        (recs, newest)
+    }
+
     fn workspace_state(&self) -> Value {
         self.workspace.clone()
     }
 
-    fn ui_show(&mut self, request: &Value) -> Result<Value, HostError> {
-        self.ui_log.push(request.clone());
-        Ok(json!({"shown": true}))
+    fn ui_show(&mut self, intent: &UiIntent) -> Result<UiOutcome, HostError> {
+        self.ui_log.push(intent.clone());
+        Ok(match self.ui_defer.take() {
+            Some(r) => UiOutcome { shown: false, deferred_reason: Some(r) },
+            None => UiOutcome { shown: true, deferred_reason: None },
+        })
     }
 
     fn run_command(&mut self, id: &str) -> Result<Value, HostError> {
+        if self.command_refuse.iter().any(|c| c == id) {
+            return Err(HostError::Refused(format!("command {id} is not available")));
+        }
         self.command_log.push(id.to_string());
         Ok(json!({"ran": id}))
+    }
+
+    fn inbox_len(&self, session: &str) -> usize {
+        self.inbox.get(session).map_or(0, Vec::len)
+    }
+
+    fn take_inbox(&mut self, session: &str) -> Vec<Value> {
+        self.inbox.remove(session).unwrap_or_default()
+    }
+
+    fn wait(&mut self, max_ms: u64) {
+        // jump to the next scheduled item or the deadline, never sleep
+        let deadline = self.clock_ms + max_ms;
+        let next = self.scheduled_inbox.iter().map(|(t, _, _)| *t).filter(|t| *t <= deadline).min();
+        let to = next.unwrap_or(deadline).max(self.clock_ms);
+        self.waited_ms += to - self.clock_ms;
+        self.clock_ms = to;
+        let now = self.clock_ms;
+        let (due, later): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.scheduled_inbox).into_iter().partition(|(t, _, _)| *t <= now);
+        self.scheduled_inbox = later;
+        for (_, s, item) in due {
+            self.send_to_agent(&s, item);
+        }
     }
 }
 
@@ -369,9 +589,68 @@ mod tests {
         let t = h.now_ms();
         h.advance(5);
         assert_eq!(h.now_ms(), t + 5);
-        h.ui_show(&json!({"view": "note"})).unwrap();
+        h.ui_show(&UiIntent::Graph).unwrap();
         h.run_command("editor:toggle-bold").unwrap();
         assert_eq!(h.ui_log.len(), 1);
         assert_eq!(h.command_log, vec!["editor:toggle-bold".to_string()]);
+    }
+    #[test]
+    fn writes_are_in_the_change_feed() {
+        let mut h = host();
+        h.write_text(&vp("a.md"), "new").unwrap();
+        h.create_text(&vp("n.md"), "x").unwrap();
+        h.edit_as("a.md", "user text", "user");
+        h.delete_as("n.md", "external");
+        let (all, newest) = h.changes(0, 100);
+        assert_eq!(newest, 4);
+        let kinds: Vec<_> = all.iter().map(|c| c.kind.as_str()).collect();
+        assert_eq!(kinds, ["modified", "created", "modified", "deleted"]);
+        assert_eq!(all[0].origin, None);
+        assert_eq!(all[2].origin.as_deref(), Some("user"));
+        assert_eq!(all[3].old_text.as_deref(), Some("x"));
+        let (later, _) = h.changes(2, 1);
+        assert_eq!(later.len(), 1);
+        assert_eq!(later[0].seq, 3);
+    }
+
+    #[test]
+    fn write_if_checks_the_hash() {
+        let mut h = host();
+        let hash = crate::hunks::content_hash("Hello #tag world\nsecond line");
+        assert!(matches!(h.write_text_if(&vp("a.md"), "00", "x"), Err(HostError::Refused(_))));
+        assert_eq!(h.text("a.md"), Some("Hello #tag world\nsecond line"));
+        h.write_text_if(&vp("a.md"), &hash, "x").unwrap();
+        assert_eq!(h.text("a.md"), Some("x"));
+        h.snapshot(&vp("a.md"), "x").unwrap();
+        assert_eq!(h.snapshots.len(), 1);
+    }
+
+    #[test]
+    fn wait_jumps_the_clock_and_delivers_scheduled_items() {
+        let mut h = host();
+        let t0 = h.now_ms();
+        h.scheduled_inbox.push((t0 + 5_000, "s1".into(), json!({"text": "look"})));
+        assert_eq!(h.inbox_len("s1"), 0);
+        h.wait(30_000);
+        assert_eq!(h.now_ms(), t0 + 5_000);
+        assert_eq!(h.inbox_len("s1"), 1);
+        assert_eq!(h.take_inbox("s1"), vec![json!({"text": "look"})]);
+        h.wait(1_000);
+        assert_eq!(h.now_ms(), t0 + 6_000);
+        assert_eq!(h.waited_ms, 6_000);
+    }
+
+    #[test]
+    fn ui_intents_are_typed_and_may_defer() {
+        let mut h = host();
+        let i = UiIntent::Note { path: vp("a.md"), from: Some(1), to: Some(3), split: false };
+        assert_eq!(i.to_json()["view"], "note");
+        assert!(h.ui_show(&i).unwrap().shown);
+        h.ui_defer = Some("user is typing".into());
+        let o = h.ui_show(&UiIntent::Search { query: "x".into() }).unwrap();
+        assert!(!o.shown);
+        assert_eq!(h.ui_log.len(), 2);
+        h.command_refuse.push("bad".into());
+        assert!(h.run_command("bad").is_err());
     }
 }
