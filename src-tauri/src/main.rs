@@ -2462,7 +2462,7 @@ fn rename_note(v: State<Vault>, old: String, new: String, otel: Option<perf::Ctx
 
    WHERE IT GOES. Obsidian says "moved to your system trash". This app cannot
    honestly say that: `sandbox.rs::write_roots` grants write access to /tmp,
-   /dev, /run, /var/tmp, ~/.cache, ~/.local/share/dev.koto.opensidian, the vault
+   /dev, /run, /var/tmp, ~/.cache, ~/.local/share/com.madewithtea.opensidian, the vault
    and the config file — and to nothing else. ~/.local/share/Trash is NOT in
    that set, so under an enforced Landlock ruleset (which the box enforces) an
    XDG trash move is EACCES, and widening the ruleset to reach a directory full
@@ -10188,7 +10188,7 @@ fn main() {
         std::env::remove_var(WV2_ARGS_VAR);
         eprintln!("[webview2] {WV2_ARGS_VAR} asked for a remote debugging port: ignored");
     }
-    // wmclass: Wayland app_id + X11 WM_CLASS instance = dev.koto.opensidian, set
+    // wmclass: Wayland app_id + X11 WM_CLASS instance = com.madewithtea.opensidian, set
     // BEFORE GTK starts, so GNOME groups every window under the launcher; the X11
     // class follows after gtk_init via appid::plugin() (appid.rs).
     appid::apply();
@@ -10198,7 +10198,8 @@ fn main() {
     // RENAME MIGRATION (goal opensidian): old -> new table in migrate.rs —
     //   ~/.rustidian.json -> ~/.opensidian.json,
     //   <vault>/.rustidian-bookmarks -> <vault>/.opensidian-bookmarks (per vault, read_bm_tree),
-    //   ~/.local/share/dev.koto.rustidian -> ~/.local/share/dev.koto.opensidian.
+    //   ~/.local/share/<rustidian id> -> ~/.local/share/<APP_ID>; and (goal app-id) every per-OS
+    //   dir of the pre-0.9.9 app id -> the same dir under APP_ID (migrate::home_rows).
     // New wins; else the old is COPIED (never moved/deleted). BEFORE the first
     // cfg read (the vault list below) and before Landlock closes.
     // ENV VARS are a CLEAN rename — the old names are NOT read. Old -> new:

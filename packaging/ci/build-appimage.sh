@@ -251,20 +251,29 @@ RUN
 fi
 chmod +x "$APPDIR/AppRun"
 
-cat > "$APPDIR/opensidian.desktop" <<'DESK'
-[Desktop Entry]
-Name=opensidian
-Exec=opensidian
-Icon=opensidian
-Type=Application
-Categories=Utility;TextEditor;
-StartupWMClass=dev.koto.opensidian
-DESK
+# app id (operator 2026-12-10): ONE desktop file for every package — the flatpak
+# one (Name=Opensidian, Icon=StartupWMClass=desktop id=com.madewithtea.opensidian,
+# == appid.rs APP_ID). AppImage spec: the root .desktop + root icon named after the
+# Icon= key; the same files also under usr/share like deb/rpm/flatpak, plus the
+# AppStream metainfo (usr/share/metainfo). appimagetool r13 only validates a
+# <id>.appdata.xml, so the .metainfo.xml name ships unvalidated here — the CI
+# release gate and packaging/ci/appid-check.sh validate it.
+APPID=com.madewithtea.opensidian
+DESK=packaging/flatpak/$APPID.desktop; META=packaging/flatpak/$APPID.metainfo.xml
+grep -qx "StartupWMClass=$APPID" "$DESK" && grep -qx "Icon=$APPID" "$DESK" && grep -qx 'Name=Opensidian' "$DESK" \
+  || { echo "[appimage:$FLAVOR] FATAL: $DESK is not the $APPID desktop file" >&2; exit 1; }
+install -Dm644 "$DESK" "$APPDIR/$APPID.desktop"
+install -Dm644 "$DESK" "$APPDIR/usr/share/applications/$APPID.desktop"
+install -Dm644 "$META" "$APPDIR/usr/share/metainfo/$APPID.metainfo.xml"
 # launcher icon = the official logo, 256 px render (packaging/linux/render-icons.sh)
 IC=packaging/linux/icons/256.png
 [ -s "$IC" ] || { echo "[appimage:$FLAVOR] FATAL: $IC missing (official logo render)" >&2; exit 1; }
-cp "$IC" "$APPDIR/opensidian.png"
+cp "$IC" "$APPDIR/$APPID.png"
 cp "$IC" "$APPDIR/.DirIcon"
+for s in 48 64 128 256 512; do
+  install -Dm644 "packaging/linux/icons/$s.png" "$APPDIR/usr/share/icons/hicolor/${s}x${s}/apps/$APPID.png"
+done
+install -Dm644 packaging/linux/opensidian.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/$APPID.svg"
 
 echo "[appimage:$FLAVOR] packing -> $OUT"
 ARCH="$ARCH" "$TOOL" --appimage-extract-and-run "$APPDIR" "$OUT"

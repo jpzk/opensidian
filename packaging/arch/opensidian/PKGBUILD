@@ -50,13 +50,13 @@ package() {
   cd "$pkgname-$pkgver"
   install -Dm755 src-tauri/target/release/opensidian \
     "$pkgdir/usr/bin/opensidian"
-  install -Dm644 packaging/flatpak/dev.koto.opensidian.desktop \
-    "$pkgdir/usr/share/applications/dev.koto.opensidian.desktop"
+  install -Dm644 packaging/flatpak/com.madewithtea.opensidian.desktop \
+    "$pkgdir/usr/share/applications/com.madewithtea.opensidian.desktop"
   local s
   for s in 48 64 128 256 512; do
     install -Dm644 "packaging/linux/icons/$s.png" \
-      "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/dev.koto.opensidian.png"
+      "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/com.madewithtea.opensidian.png"
   done
   install -Dm644 packaging/linux/opensidian.svg \
-    "$pkgdir/usr/share/icons/hicolor/scalable/apps/dev.koto.opensidian.svg"
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/com.madewithtea.opensidian.svg"
 }

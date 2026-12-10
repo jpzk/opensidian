@@ -469,7 +469,7 @@ jobs:
           echo "version=$V" >> "$GITHUB_OUTPUT"
           # release gate (bin/hz/flatpak-build.sh): a TAG must carry its own metainfo <release>;
           # branch/dispatch test builds only warn (the metainfo moves on the release branch).
-          if ! grep -q "<release version=\"$V" packaging/flatpak/dev.koto.opensidian.metainfo.xml; then
+          if ! grep -q "<release version=\"$V" packaging/flatpak/com.madewithtea.opensidian.metainfo.xml; then
             case "$GITHUB_REF" in
               refs/tags/v*|refs/heads/v*-release) echo "FAIL: metainfo <release> is not $V"; exit 1;;
               *) echo "::warning::metainfo <release> is not $V (ok for a test build, fatal on a tag)";;

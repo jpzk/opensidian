@@ -33,7 +33,7 @@ IMG=localhost/fedora@$DIGEST
 TOOLS="rpm-build-6.0.1-2.fc44 rpmlint-2.8.0-3.fc44 desktop-file-utils-0.28-5.fc44 libappstream-glib-0.8.3-5.fc44 cpio-2.15-9.fc44"
 BIN=$T/src-tauri/target/release/opensidian
 SPEC=$T/packaging/rpm/opensidian.spec; ICON=$T/packaging/linux/opensidian.svg; ICD=$T/packaging/linux/icons
-DESK=$T/packaging/flatpak/dev.koto.opensidian.desktop; META=$T/packaging/flatpak/dev.koto.opensidian.metainfo.xml
+DESK=$T/packaging/flatpak/com.madewithtea.opensidian.desktop; META=$T/packaging/flatpak/com.madewithtea.opensidian.metainfo.xml
 for f in "$BIN" "$SPEC" "$ICON" $ICD/{48,64,128,256,512}.png "$DESK" "$META" "$T/LICENSE" "$SLIM"; do [ -s "$f" ] || die "missing $f"; done
 command -v podman >/dev/null || die "no podman (cloud-init pins podman=4.9.3+ds1-1ubuntu0.2)"
 say "tree $T  ver $V  arch $ARCH  out $OUTD"
@@ -66,7 +66,7 @@ podman run --rm --network=host -v $W:/w "$IMG" bash -euo pipefail -c '
   rpm -qlp $P > files.txt; rpm -qp --requires $P > requires.txt; rpm -qip $P > info.txt
   rpm2cpio $P > payload.cpio; mkdir x && (cd x && cpio -idm --quiet < ../payload.cpio); rm -f payload.cpio
   sha256sum x/usr/bin/opensidian | sed "s| x/| /|" > bin.sha256
-  (cd x && sha256sum usr/share/icons/hicolor/*/apps/dev.koto.opensidian.png usr/share/icons/hicolor/scalable/apps/dev.koto.opensidian.svg) > icons.sha256
+  (cd x && sha256sum usr/share/icons/hicolor/*/apps/com.madewithtea.opensidian.png usr/share/icons/hicolor/scalable/apps/com.madewithtea.opensidian.svg) > icons.sha256
   rm -rf x
 '
 P=$OUTD/opensidian-$V-$ARCH.rpm; mkdir -p "$OUTD"; cp $W/out/opensidian-$V-$ARCH.rpm "$P"
@@ -88,8 +88,8 @@ say "rpmlint: $LINE"
 [ "${NE:-x}" = 0 ] || die "rpmlint reports ${NE:-?} errors ($L/rpmlint.log)"
 grep -q 'libwebkit2gtk-4.1.so.0' $L/requires.txt || die "requires lacks libwebkit2gtk-4.1.so.0"
 grep -qx 'gstreamer1-plugins-good' $L/requires.txt || die "requires lacks gstreamer1-plugins-good (webm/opus playback: matroskademux, autoaudiosink)"
-for f in /usr/bin/opensidian /usr/share/applications/dev.koto.opensidian.desktop /usr/share/metainfo/dev.koto.opensidian.metainfo.xml \
-         /usr/share/icons/hicolor/{48x48,64x64,128x128,256x256,512x512}/apps/dev.koto.opensidian.png /usr/share/icons/hicolor/scalable/apps/dev.koto.opensidian.svg; do
+for f in /usr/bin/opensidian /usr/share/applications/com.madewithtea.opensidian.desktop /usr/share/metainfo/com.madewithtea.opensidian.metainfo.xml \
+         /usr/share/icons/hicolor/{48x48,64x64,128x128,256x256,512x512}/apps/com.madewithtea.opensidian.png /usr/share/icons/hicolor/scalable/apps/com.madewithtea.opensidian.svg; do
   grep -qx "$f" $L/files.txt || die "rpm lacks $f"
 done
 say "RPM STAGE OK $(sha256sum "$P" | cut -d' ' -f1)  ${P##*/}"

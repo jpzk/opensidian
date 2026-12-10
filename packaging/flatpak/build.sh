@@ -23,7 +23,7 @@ ROOT=dist/flatpak
 # a missing one fails instead of silently resolving to another arch. Native builds only.
 ARCH=${FLATPAK_ARCH:-$(uname -m)}
 case "$ARCH" in x86_64|aarch64) ;; *) echo "unsupported flatpak arch $ARCH (x86_64|aarch64)"; exit 2;; esac
-MAN=packaging/flatpak/dev.koto.opensidian.yml
+MAN=packaging/flatpak/com.madewithtea.opensidian.yml
 mkdir -p "$ROOT"
 echo "[$(date +%H:%M:%S)] 1/5 cargo sources from src-tauri/Cargo.lock"
 packaging/flatpak/gen-cargo-sources.sh > "$ROOT/cargo-sources.json"
@@ -56,6 +56,6 @@ flatpak-builder --arch="$ARCH" --disable-download --disable-updates --force-clea
 echo "[$(date +%H:%M:%S)] 4/5 exporting bundle"
 # --runtime-repo: the bundle names flathub, so `flatpak install` can fetch org.gnome.Platform//49 itself.
 flatpak build-bundle --arch="$ARCH" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-  "$ROOT/repo" "$ROOT/opensidian.flatpak" dev.koto.opensidian master
+  "$ROOT/repo" "$ROOT/opensidian.flatpak" com.madewithtea.opensidian master
 ls -l "$ROOT/opensidian.flatpak"
 echo "[$(date +%H:%M:%S)] 5/5 done"
