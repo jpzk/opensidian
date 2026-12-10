@@ -71,12 +71,30 @@ pub(crate) fn may_link(text: &str, dir: &str, fl: &str) -> bool {
     }
     let has = |s: &str| {
         if s.is_ascii() {
-            fl.is_ascii() && s.as_bytes().windows(fl.len()).any(|w| w.eq_ignore_ascii_case(fl.as_bytes()))
+            fl.is_ascii() && ascii_ci_has(s, fl)
         } else {
             fold(s).contains(fl)
         }
     };
     has(text) || has(dir)
+}
+
+/// rename-ix (#489) C12: does ASCII `s` contain ASCII `fl`, ASCII-case-insensitively? Same answer as comparing
+/// every window, but anchored on a byte of `fl` that has no case (".", "-", a digit, ...): str::match_indices
+/// finds those with a memchr scan, and only there is the window compared. A name of letters only falls back
+/// to the window scan.
+fn ascii_ci_has(s: &str, fl: &str) -> bool {
+    let (sb, fb) = (s.as_bytes(), fl.as_bytes());
+    if fb.is_empty() {
+        return true;
+    }
+    if fb.len() > sb.len() {
+        return false;
+    }
+    let Some(k) = fb.iter().rposition(|b| !b.is_ascii_alphabetic()) else {
+        return sb.windows(fb.len()).any(|w| w.eq_ignore_ascii_case(fb));
+    };
+    s.match_indices(fb[k] as char).any(|(p, _)| p >= k && p - k + fb.len() <= sb.len() && sb[p - k..p - k + fb.len()].eq_ignore_ascii_case(fb))
 }
 
 thread_local! {
@@ -437,6 +455,18 @@ mod tests {
         let after = Files::new(f.iter().filter(|x| x.as_str() != old).chain(std::iter::once(&nk)));
         let mv = Move { old, new, before: &before, after: &after, fmt };
         rewrite(text, dir, &mv).unwrap_or_else(|| text.to_string())
+    }
+    #[test]
+    fn filemove_prefilter_anchor_scan_equals_the_window_scan() {
+        // rename-ix (#489) C12: the memchr-anchored ASCII scan answers what comparing every window answers
+        let naive = |s: &str, f: &str| s.as_bytes().windows(f.len()).any(|w| w.eq_ignore_ascii_case(f.as_bytes()));
+        let hay = ["", "p", "pic.png", "PIC.PNG", "x Pic.Png y", "pic png", "pic.pn", ".png", "a.pic.png.", "pic.pngpic.png", "ic.png", "img-2.PNG", "img-2png", "..", "abc", "ABCD", "zabcz"];
+        let needles = ["pic.png", "img-2.png", ".", "abc", "a", "c.p", "png"];
+        for s in hay {
+            for f in needles {
+                assert_eq!(ascii_ci_has(s, f), naive(s, f), "{s:?} contains {f:?}");
+            }
+        }
     }
     const V: &[&str] = &["att/img.png", "sub/img space.png", "dupA/same.png", "dupB/same.png", "att/doc.pdf", "Refs.md", "other/Deep.md"];
 

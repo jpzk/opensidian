@@ -962,14 +962,13 @@ impl Index {
     /// so a note whose text does not is skipped without parsing (`scanned`
     /// counts the rest); only the rewritten notes' edges are redone.
     pub fn rewrite_to(&mut self, old: &str, new: &str) -> Vec<(String, String)> {
-        let (bn_ok, md_ok) = (bn_ok_in(self.names.iter().map(String::as_str), old, new), md_ok_in(self.names.iter().map(String::as_str), old, new));
-        let ob = old.rsplit('/').next().unwrap_or(old);
+        // C12: the names the two guards can react to (names are post-move here)
+        let near = self.names_near(old, new);
+        let (bn_ok, md_ok) = (bn_ok_in(near.iter().copied(), old, new), md_ok_in(near.iter().copied(), old, new));
         let mut changed = Vec::new();
         let mut scanned = 0;
-        for (n, m) in self.notes.iter() {
-            if !m.content.contains(ob) {
-                continue;
-            }
+        for n in self.link_candidates(old) {
+            let Some(m) = self.notes.get(&n) else { continue };
             scanned += 1;
             let (nc, hits) = rewrite_links_n(&m.content, old, new, bn_ok, md_ok);
             if hits > 0 {
@@ -993,6 +992,37 @@ impl Index {
         changed
     }
 
+    /// rename-ix (#489) C12: the notes whose links can be rewritten by a rename of `old`, sorted. rewrite_links_n
+    /// touches a link only when its note part (or that part's .md stem) is `old` or old's basename, and those two
+    /// texts are exactly the `linkers` keys a link registers (link_keys, the same link_parts/md_stem), so this is
+    /// every such note and nothing else: O(referrers), not a text scan of the vault.
+    #[doc(hidden)]
+    pub fn link_candidates(&self, old: &str) -> Vec<String> {
+        let ob = old.rsplit('/').next().unwrap_or(old);
+        let mut out: BTreeSet<&str> = BTreeSet::new();
+        for k in [old, ob] {
+            if let Some(s) = self.linkers.get(k) {
+                out.extend(s.iter().map(String::as_str));
+            }
+        }
+        out.into_iter().map(str::to_string).collect()
+    }
+
+    /// C12: every name bn_ok_in / md_ok_in can react to — a basename equal to old's or new's basename, with or
+    /// without a written-out ".md" (the `res` lists of those suffixes; a basename has no '/', so its suffix
+    /// list is exactly the names ending in it). The guards answer the same on this as on all names.
+    fn names_near(&self, old: &str, new: &str) -> Vec<&str> {
+        let ob = old.rsplit('/').next().unwrap_or(old);
+        let nb = new.rsplit('/').next().unwrap_or(new);
+        let mut out: BTreeSet<&str> = BTreeSet::new();
+        for k in [ob.to_string(), nb.to_string(), format!("{ob}.md"), format!("{nb}.md")] {
+            if let Some(v) = self.res.get(&k) {
+                out.extend(v.iter().map(String::as_str));
+            }
+        }
+        out.into_iter().collect()
+    }
+
     /// R34.3 blast radius: (links, files) that `rewrite_to` WOULD change.
     /// Counted from memory with the same matcher the rewrite uses, so the
     /// number the modal states is the number the rewrite performs. Call it
@@ -1000,15 +1030,14 @@ impl Index {
     /// after the key moved would have to un-move it to see the old name).
     pub fn rename_blast(&self, old: &str, new: &str) -> (usize, usize) {
         // bn_ok as it will be POST-move: old is gone, new is present
-        let post = || self.names.iter().map(String::as_str).filter(move |n| *n != old).chain(std::iter::once(new));
+        // C12: only the names the two guards can react to, post-move (old out, new in)
+        let near = self.names_near(old, new);
+        let post = || near.iter().copied().filter(move |n| *n != old).chain(std::iter::once(new));
         let (bn_ok, md_ok) = (bn_ok_in(post(), old, new), md_ok_in(post(), old, new));
-        let ob = old.rsplit('/').next().unwrap_or(old);
         let (mut links, mut files, mut scanned) = (0usize, 0usize, 0usize);
-        for m in self.notes.values() {
-            // C10: the same prefilter as rewrite_to (a rewritable link contains ob)
-            if !m.content.contains(ob) {
-                continue;
-            }
+        // C12: the same candidates as rewrite_to (the notes whose links name old or its basename)
+        for n in self.link_candidates(old) {
+            let Some(m) = self.notes.get(&n) else { continue };
             scanned += 1;
             let (_, hits) = rewrite_links_n(&m.content, old, new, bn_ok, md_ok);
             if hits > 0 {

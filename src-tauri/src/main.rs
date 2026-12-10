@@ -18279,10 +18279,13 @@ mod renix_tests {
             assert_eq!(fresh.content(n), ix.content(n), "{ctx}: text of {n}");
             assert_eq!(fresh.links(n), ix.links(n), "{ctx}: links of {n}");
             assert_eq!(fresh.backlinks(n), ix.backlinks(n), "{ctx}: backlinks of {n}");
+            // C12: a rename finds its referrers through `linkers`; a stale entry would skip a rewrite
+            assert_eq!(fresh.link_candidates(n), ix.link_candidates(n), "{ctx}: link candidates of {n}");
         }
         // a link that resolves nowhere has no backlink entry on either side
         for g in ["Ghost", "Old", "Hub", "X", "Note"] {
             assert_eq!(fresh.backlinks(g), ix.backlinks(g), "{ctx}: backlinks of {g}");
+            assert_eq!(fresh.link_candidates(g), ix.link_candidates(g), "{ctx}: link candidates of {g}");
         }
     }
     /// rename through rename_in, asserting no Index::build ran inside it
@@ -18311,11 +18314,11 @@ mod renix_tests {
         ]);
         let mut ix = Index::build(&root);
         let (links, files) = ix.rename_blast("rx/Hub", "rx/Hub2");
-        // a/mention carries "Hub" but no link to it: scanned, not counted
-        assert_eq!(ix.scanned.get(), 11, "blast scanned = notes carrying the basename (rx/Hub itself, 9 linkers, a/mention)");
+        // C12: a/mention carries "Hub" but links only [[Hubble]] / [[HubX|Hub]]: not scanned at all
+        assert_eq!(ix.scanned.get(), 9, "blast scanned == the 9 referrers (linkers of rx/Hub + Hub)");
         assert_eq!((links, files), (15, 9));
         ren(&root, &mut ix, "rx/Hub", "rx/Hub2").unwrap();
-        assert_eq!(ix.scanned.get(), 11, "rewrite scanned = the same 11 notes");
+        assert_eq!(ix.scanned.get(), files, "rewrite scanned == the referrers");
         assert_eq!(rd(&root, "a/plain"), "see [[Hub2]] here");
         assert_eq!(rd(&root, "a/alias"), "see [[Hub2|the hub]] here");
         assert_eq!(rd(&root, "a/head"), "see [[Hub2#Section A]] and [[Hub2#Section A|sec]]");
@@ -18350,11 +18353,14 @@ mod renix_tests {
         ren(&root, &mut ix, "rx/Leaf", "rx/Leaf2").unwrap();
         assert_eq!(ix.scanned.get(), 0);
         same_as_fresh(&root, &ix, "leaf");
-        // a note whose basename 3 of 300 notes carry: exactly those are scanned
-        ren(&root, &mut ix, "t3/n0010", "t3/n0010-renamed").unwrap();
+        // a note whose basename 3 of 300 notes carry, 1 links it: exactly that one is scanned (C12)
         let carriers = files.iter().filter(|(_, c)| c.contains("n0010")).count();
         assert_eq!(carriers, 3, "n0009 links it, n0020 + n0021 carry t0/ + t1/n0010 (unresolved)");
-        assert_eq!(ix.scanned.get(), carriers);
+        assert_eq!(ix.rename_blast("t3/n0010", "t3/n0010-renamed"), (1, 1));
+        assert_eq!(ix.scanned.get(), 1, "blast scanned == the 1 referrer");
+        ren(&root, &mut ix, "t3/n0010", "t3/n0010-renamed").unwrap();
+        assert_eq!(ix.scanned.get(), 1, "rewrite scanned == the 1 referrer");
+        assert_eq!(rd(&root, "t2/n0009"), "note 9 [[n0010-renamed]] [[t4/n0004|x]]");
         same_as_fresh(&root, &ix, "3 referrers");
         let _ = fs::remove_dir_all(&root);
     }
