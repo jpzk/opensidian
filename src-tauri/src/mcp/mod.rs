@@ -5,3 +5,4 @@
    socket and bridge, consent, and the Host built on vaultfs, the index and File
    recovery. */
 pub mod cfg;
+pub mod sock;
