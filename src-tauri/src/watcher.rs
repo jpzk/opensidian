@@ -342,13 +342,14 @@ pub fn sweep_ghosts(root: &Path, cur: &Snapshot, ix: &mut Index) -> Vec<String> 
    truncate = IN_MODIFY) or at the latest by the safety walk. */
 pub const SAFETY_TICKS: u32 = 30;
 
-thread_local! {
-    static GATE: std::cell::RefCell<Gate> = std::cell::RefCell::new(Gate::default());
-}
-
-/// does this tick have to walk `root`? (the watcher thread's gate)
-pub fn gate_wants_walk(root: &Path) -> bool {
-    partial_spec().is_some() || GATE.with(|g| g.borrow_mut().wants_walk(root))
+/* rename-ix (#489): the gate lives in the Vault (main.rs WatchSt), not in a thread_local of the
+   watcher thread, so a command can run the same tick under the same lock before it trusts the
+   index (sync_index: a quiet gate = the index is current, one read(2) on the inotify fd). */
+impl Gate {
+    /// does this tick have to walk `root`? (the S1 test hook forces every tick to walk)
+    pub fn wants(&mut self, root: &Path) -> bool {
+        partial_spec().is_some() || self.wants_walk(root)
+    }
 }
 
 #[derive(Default)]

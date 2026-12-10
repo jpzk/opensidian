@@ -105,6 +105,10 @@ struct Vault {
     /// neither the index nor any diff: never reported (the typing phase red
     /// "external create of TYPEGATE not in the tree", 4/8 runs under load).
     seed: Arc<Mutex<Option<watcher::Snapshot>>>,
+    /// rename-ix (#489): the watcher's baseline + walk gate + what a command-side
+    /// sync reconciled but the UI was not told yet. ONE lock for the tick, whoever
+    /// runs it (watcher thread or sync_index); lock order: watch -> index.
+    watch: Mutex<WatchSt>,
 }
 
 fn cur_vault(v: &Vault) -> Option<PathBuf> {
@@ -2029,13 +2033,12 @@ fn move_note_in(root: &Path, ix: &mut Index, old: &str, new: &str) -> Result<(us
         return Err("no such note".into());
     }
     let np = note_path_in(root, new, true).ok_or("invalid name")?;
-    // rename is rare and rewrites text vault-wide: resync the index from disk
-    // FIRST so a note another writer dropped in since boot (smoke seeds one;
-    // LATER: file watcher) gets its [[old]] links rewritten too. One walk per
-    // rename — the hot paths (search/graph/backlinks) stay disk-free.
-    *ix = Index::build(root);
+    // rename-ix (#489) C1: NO Index::build here (it was O(vault) per rename). The
+    // index is trusted as current: the command synced it with the watcher first
+    // (sync_index: a note another writer changed since the last tick is reconciled
+    // before this runs, so its [[old]] links are rewritten too).
     let (okey, nkey) = (vaultfs::rel_slash(&orel), vaultfs::rel_slash(&nrel));
-    // counted BEFORE the move, off the freshly-resynced index
+    // counted BEFORE the move, off the synced index
     let radius = ix.rename_blast(&okey, &nkey);
     // audit #6: claim (O_EXCL|O_NOFOLLOW) + renameat, both relative to parent
     // dir fds walked no-follow from the vault root; a refused rename unlinks
@@ -2110,6 +2113,7 @@ struct Blast {
 #[tauri::command]
 fn move_note(v: State<Vault>, old: String, new: String, otel: Option<perf::Ctx>) -> Result<Blast, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
+    sync_index(&v); // rename-ix (#489): the index is current before it is trusted (no Index::build)
     let mut ix = v.index.lock().unwrap();
     let (links, files) = span_timed!(otel => "move_note", move_note_in(&root, &mut ix, &old, &new))?;
     Ok(Blast { links, files })
@@ -2121,6 +2125,7 @@ fn move_note(v: State<Vault>, old: String, new: String, otel: Option<perf::Ctx>)
 #[tauri::command]
 fn update_links(v: State<Vault>, old: String, new: String, otel: Option<perf::Ctx>) -> Result<usize, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
+    sync_index(&v); // rename-ix (#489): the index is current before it is trusted (no Index::build)
     let mut ix = v.index.lock().unwrap();
     Ok(span_timed!(otel => "update_links", update_links_in(&root, &mut ix, &old, &new)))
 }
@@ -2435,6 +2440,7 @@ fn set_graph_settings(v: State<Vault>, vault: String, patch: serde_json::Value) 
 #[tauri::command]
 fn rename_note(v: State<Vault>, old: String, new: String, otel: Option<perf::Ctx>) -> Result<(), String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
+    sync_index(&v); // rename-ix (#489): the index is current before it is trusted (no Index::build)
     let mut ix = v.index.lock().unwrap();
     span_timed!(otel => "rename_note", rename_in(&root, &mut ix, &old, &new))
 }
@@ -8764,10 +8770,9 @@ fn bm_remove(v: State<Vault>, ix: usize) -> Result<Vec<BmRow>, String> {
 fn spawn_watcher(app: tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     std::thread::spawn(move || {
-        let mut prev: Option<(PathBuf, watcher::Snapshot)> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(watcher::TICK_MS));
-            let change = watch_tick(&app.state::<Vault>(), &mut prev);
+            let change = watch_tick(&app.state::<Vault>());
             if !change.is_empty() {
                 let _ = app.emit("vault-changed", &change);
             }
@@ -8775,9 +8780,53 @@ fn spawn_watcher(app: tauri::AppHandle) {
     });
 }
 
+/* rename-ix (#489): the watcher state, one per Vault (was: the watcher thread's locals). */
+#[derive(Default)]
+struct WatchSt {
+    prev: Option<(PathBuf, watcher::Snapshot)>,
+    gate: watcher::Gate,
+    /// reconciled by sync_index, emitted by the next watcher tick
+    pending: watcher::Change,
+}
+
+fn change_merge(into: &mut watcher::Change, c: watcher::Change) {
+    into.added.extend(c.added);
+    into.removed.extend(c.removed);
+    into.modified.extend(c.modified);
+    into.renamed.extend(c.renamed);
+}
+
 /// One watcher tick, Tauri-free so cargo tests can drive it against a real
-/// Vault (vaultbleed). Returns what the UI is told; `prev` is the baseline.
-fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> watcher::Change {
+/// Vault (vaultbleed). Returns what the UI is told (plus what a sync_index
+/// reconciled since the last tick).
+fn watch_tick(v: &Vault) -> watcher::Change {
+    let mut st = v.watch.lock().unwrap();
+    let c = tick_in(v, &mut st);
+    let mut out = std::mem::take(&mut st.pending);
+    change_merge(&mut out, c);
+    out
+}
+
+/* rename-ix (#489) C1: what used to be a full Index::build in every rename.
+   Make the index current with the vault BEFORE a command trusts it for a
+   vault-wide link rewrite: run the watcher's own tick now, under the watcher's
+   lock. A quiet gate (no inotify event since the last walk) is the proof that
+   the index is current and costs one read(2); otherwise the tick walks (stat
+   only) and reconciles exactly the notes that changed, as the next tick would
+   have. What it reconciled is handed to the next tick for the UI. Call it
+   with NO index lock held (lock order watch -> index).
+   Same caveat as the watcher: a filesystem that delivers no inotify (network
+   mount) converges at the gate's safety walk, not here. */
+fn sync_index(v: &Vault) {
+    let mut st = v.watch.lock().unwrap();
+    let c = tick_in(v, &mut st);
+    if !c.is_empty() {
+        change_merge(&mut st.pending, c);
+    }
+}
+
+fn tick_in(v: &Vault, st: &mut WatchSt) -> watcher::Change {
+    let WatchSt { prev, gate, .. } = st;
     let Some(root) = cur_vault(v) else {
         *prev = None;
         return watcher::Change::default();
@@ -8789,7 +8838,7 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
     }
     // pf-index (#474): no vault event since the last walk -> no walk (watcher.rs, THE WALK GATE).
     // The gate is asked on every tick: it watches before its first walk and drains its queue.
-    if !watcher::gate_wants_walk(&root) && matches!(&*prev, Some((r, _)) if *r == root) {
+    if !gate.wants(&root) && matches!(&*prev, Some((r, _)) if *r == root) {
         FILEHIST.ensure_open(&root, &hist_locate);
         FILEHIST.tick(&root);
         return watcher::Change::default();
@@ -10225,7 +10274,7 @@ fn main() {
     // webview start; every reader blocks on the index lock until it is in.
     // vaultbleed: the argv/last-vault boot binds through the SAME set-once
     // bind_vault the picker uses (seed + index build happen inside it).
-    let vault = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) };
+    let vault = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)), watch: Default::default() };
     if let Some(p) = &init {
         // vaultbleed B: a vault already open in another process is refused —
         // no second backend, no window; the other window stays the only one.
@@ -17248,7 +17297,7 @@ mod vaultbleed_tests {
         root
     }
     fn vault_at(p: &Path) -> Arc<Vault> {
-        let v = Arc::new(Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) });
+        let v = Arc::new(Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)), watch: Default::default() });
         bind_vault(&v, p).unwrap();
         v
     }
@@ -17334,9 +17383,9 @@ mod vaultbleed_tests {
         // an index; a second spelling of the path keys the same lock.
         let a = mk("dup-a", &[("onlyA-note", "seed #onlyA\n")]);
         let locks = std::env::temp_dir().join(format!("opensidian-vb-locks-{}", std::process::id()));
-        let v1 = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) };
+        let v1 = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)), watch: Default::default() };
         bind_vault_locked(&v1, &a, &locks).expect("first backend binds");
-        let v2 = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) };
+        let v2 = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)), watch: Default::default() };
         let alias = a.join("..").join(a.file_name().unwrap());
         match bind_vault_locked(&v2, &alias, &locks) {
             Err(BindErr::Lock(vaultlock::LockErr::Busy(_))) => {}
@@ -17380,13 +17429,13 @@ mod vaultbleed_tests {
         let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         let a = mk("boot-a", &refs);
         let locks = std::env::temp_dir().join(format!("opensidian-vb-bootlocks-{}", std::process::id()));
-        let sync = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) };
+        let sync = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)), watch: Default::default() };
         bind_vault_locked(&sync, &a, &locks).expect("sync bind");
         let want_notes = cur_notes(&sync);
         let want_bl = sync.index.lock().unwrap().backlinks("n005");
         let want_seed = sync.seed.lock().unwrap().clone().expect("sync seed");
         drop(sync); // free the vault's flock for the boot bind
-        let boot = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) };
+        let boot = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)), watch: Default::default() };
         let t0 = std::time::Instant::now();
         loop {
             match bind_vault_boot(&boot, &a, &locks) {
@@ -17405,7 +17454,7 @@ mod vaultbleed_tests {
         assert_eq!(boot.index.lock().unwrap().backlinks("n005"), want_bl);
         assert_eq!(boot.seed.lock().unwrap().clone().expect("boot seed"), want_seed, "the watcher baseline is set too");
         // the claim stays synchronous: a second backend is still refused at bind time
-        let other = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) };
+        let other = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)), watch: Default::default() };
         match bind_vault_boot(&other, &a, &locks) {
             Err(BindErr::Lock(vaultlock::LockErr::Busy(_))) => {}
             r => panic!("second boot bind on an open vault must be Busy, got {r:?}"),
@@ -17426,19 +17475,18 @@ mod vaultbleed_tests {
         let b = mk("wb", &[("onlyB-note", "seed #onlyB\n"), ("shared", "b side\n")]);
         let v = vault_at(&a);
         let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let mut prev = None;
-        watch_tick(&v, &mut prev); // baseline A
+        watch_tick(&v); // baseline A
         for i in 0..20 {
             fs::write(a.join("onlyA-note.md"), format!("edit {} #onlyA\n", "x".repeat(i + 1))).unwrap();
             fs::write(a.join(format!("onlyA-new{i}.md")), "#onlyA fresh\n").unwrap();
             fs::write(b.join("onlyB-note.md"), format!("edit {} #onlyB\n", "y".repeat(i + 1))).unwrap();
             try_switch_once_at(&v, "watch_tick:pre_lock", &b, &log);
-            let ch = watch_tick(&v, &mut prev);
+            let ch = watch_tick(&v);
             clear_hook();
             let ctx = format!("round {i}");
             assert_clean(&v, &a, "onlyB", &["onlyB-note"], &ctx);
             assert!(!ch.modified.iter().chain(&ch.added).any(|n| n.starts_with("onlyB")), "{ctx}: vault-changed names B notes: {ch:?}");
-            watch_tick(&v, &mut prev);
+            watch_tick(&v);
             assert_clean(&v, &a, "onlyB", &["onlyB-note"], &format!("{ctx} +1 tick"));
         }
         let log = log.borrow();
@@ -17459,11 +17507,10 @@ mod vaultbleed_tests {
         let a = mk("seedrace", &[("A", "a\n")]);
         let v = vault_at(&a);
         fs::write(a.join("TYPEGATE.md"), "").unwrap(); // the phase's `: > TYPEGATE.md`, ahead of the watcher
-        let mut prev = None;
-        let ch = watch_tick(&v, &mut prev);
+        let ch = watch_tick(&v);
         assert_eq!(ch.added, ["TYPEGATE"], "the first tick after bind must report the create: {ch:?}");
         assert!(cur_notes(&v).iter().any(|n| n == "TYPEGATE"), "the index must hold it: {:?}", cur_notes(&v));
-        let ch2 = watch_tick(&v, &mut prev);
+        let ch2 = watch_tick(&v);
         assert!(ch2.is_empty(), "a steady tick reports nothing: {ch2:?}");
         let _ = fs::remove_dir_all(&a);
     }
@@ -17477,17 +17524,16 @@ mod vaultbleed_tests {
     fn own_create_removed_outside_before_the_next_tick_is_reported() {
         let a = mk("ghost", &[("A", "a\n")]);
         let v = vault_at(&a);
-        let mut prev = None;
-        watch_tick(&v, &mut prev); // baseline
+        watch_tick(&v); // baseline
         {
             let mut ix = v.index.lock().unwrap();
             create_note_in(&a, &mut ix, "Nope/missing", "").unwrap();
         }
         fs::remove_dir_all(a.join("Nope")).unwrap();
-        let ch = watch_tick(&v, &mut prev);
+        let ch = watch_tick(&v);
         assert_eq!(ch.removed, ["Nope/missing"], "the tick must report the vanished create: {ch:?}");
         assert!(!cur_notes(&v).iter().any(|n| n == "Nope/missing"), "index still holds it: {:?}", cur_notes(&v));
-        let ch2 = watch_tick(&v, &mut prev);
+        let ch2 = watch_tick(&v);
         assert!(ch2.is_empty(), "a steady tick reports nothing: {ch2:?}");
         let _ = fs::remove_dir_all(&a);
     }
