@@ -2428,6 +2428,33 @@ Ed.EDIT_KIND = CMs && CMs.StateField.define({
   create: () => ({ k: "", t: 0 }),
   update: (v, tr) => !tr.docChanged ? v : { k: tr.annotation(Ed.PLUGIN_EDIT) ? "plugin" : tr.isUserEvent("input.type") ? "type" : "other", t: tr.annotation(CMs.Transaction.time) || Date.now() },
 });
+/* flat-keys (#474): the status bar's word count (updateStatus, main.js) was g.editor.value.match(/\S+/g)
+   over the whole note: one doc.toString() + one full regex pass per save of a typing burst, O(note).
+   A word never spans a line break, so the count is the sum of the per-line counts and a change only moves
+   the lines it touches: Ed.WC carries the count, subtracting the touched old lines and adding the new
+   ones (O(changed lines)). Ed.WCN counts full counts (create) and incremental updates (harness). */
+Ed.wcLine = t => { const m = t.match(/\S+/g); return m ? m.length : 0; };
+Ed.WCN = { full: 0, step: 0 };
+Ed.wcSpans = function (doc, R) {   // R: [[from, to]...] positions in doc -> words on the touched lines (each line once)
+  let w = 0, last = 0;
+  for (const [f, t] of R) {
+    let l = Math.max(doc.lineAt(f).number, last + 1);
+    const l1 = doc.lineAt(t).number;
+    for (; l <= l1; l++) w += Ed.wcLine(doc.line(l).text);
+    if (l1 > last) last = l1;
+  }
+  return w;
+};
+Ed.WC = CMs && CMs.StateField.define({
+  create: st => { Ed.WCN.full++; let w = 0; for (const it = st.doc.iterLines(); !it.next().done;) w += Ed.wcLine(it.value); return w; },
+  update(w, tr) {
+    if (!tr.docChanged) return w;
+    Ed.WCN.step++;
+    const A = [], B = [];
+    tr.changes.iterChanges((fa, ta, fb, tb) => { A.push([fa, ta]); B.push([fb, tb]); });
+    return w - Ed.wcSpans(tr.startState.doc, A) + Ed.wcSpans(tr.state.doc, B);
+  },
+});
 Object.assign(Ed, {
   cm(g) { return g && g.view && g.view.cm || null; },
   view(g) { return Ed.cm(g); },                        // the Obsidian Editor shim's accessor (ui/plugins/editor-api.js)
@@ -2815,6 +2842,7 @@ Object.assign(Ed, {
       // PLUGIN_JOIN_MS (Obsidian's CM6 newGroupDelay) joins it, as in stock: templater's
       // insert + cursor jump undo as ONE step; typing after a plugin edit starts a new one
       Ed.EDIT_KIND,
+      Ed.WC,   // flat-keys: the status bar word count, carried per change
       CMs.EditorState.transactionExtender.of(tr => {
         if (!tr.docChanged || tr.isUserEvent("undo") || tr.isUserEvent("redo") || tr.annotation(CMc.isolateHistory) != null) return null;
         const last = tr.startState.field(Ed.EDIT_KIND, false), plug = !!tr.annotation(Ed.PLUGIN_EDIT);

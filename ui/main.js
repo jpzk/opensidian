@@ -8484,10 +8484,13 @@ async function updateStatus(g, own) {
   const n = curOf(g);
   if (!n || g.graphOn) { g.status.hidden = true; return; }
   g.stWc.hidden = g.stCc.hidden = false;      // cvf-filecards: a board card note hid them (setCanvasActiveFile)
-  const v = g.editor.value;
-  const w = (v.match(/\S+/g) || []).length;
+  // flat-keys (#474): a CM editor carries its word count (Ed.WC) and its length is the doc's (no toString)
+  const cm = typeof Ed !== "undefined" && Ed.WC ? Ed.cm(g) : null, wc = cm ? cm.state.field(Ed.WC, false) : undefined;
+  let w, len;
+  if (wc != null) { w = wc; len = cm.state.doc.length; }
+  else { const v = g.editor.value; w = (v.match(/\S+/g) || []).length; len = v.length; }
   g.stWc.textContent = w + (w === 1 ? " word" : " words");
-  g.stCc.textContent = v.length + (v.length === 1 ? " char" : " chars");
+  g.stCc.textContent = len + (len === 1 ? " char" : " chars");
   if (own && g.blFor === n) { g.status.hidden = false; return; }
   g.blFor = n;                                // cleared by blInvalidate while the count below is in flight -> recounted next time
   // cvf-links CVR-A-099/100: the count is the linked MENTIONS (a source's link lines) + the canvases' links
