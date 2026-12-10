@@ -171,6 +171,9 @@ impl ToolExecutor for VaultTools {
             "note_comment" => self.note_comment(host, cx, a),
             "proposal_status" => self.proposal_status(cx, a),
             "proposal_withdraw" => self.proposal_withdraw(host, cx, a),
+            "note_edit" => self.note_edit(host, cx, a),
+            "note_create" => self.note_create(host, cx, a),
+            "canvas_edit" => self.canvas_edit(host, cx, a),
             _ => Err(ToolError::Unavailable(name.to_string())),
         }
     }
@@ -1100,5 +1103,88 @@ impl VaultTools {
         st.proposals.withdraw(id, cx.session, now).map_err(perr)?;
         let p = st.proposals.get(id).expect("just withdrawn");
         Ok(proposal_result(p, json!({})))
+    }
+}
+
+// ---- direct edits (Edit mode) --------------------------------------------------
+
+/// Origin JSON the change feed shows for a direct agent write.
+fn direct_origin_json(cx: &CallCtx<'_>) -> Value {
+    json!({"kind": "agent", "client": cx.client, "how": "direct"})
+}
+
+fn direct_origin(cx: &CallCtx<'_>) -> Origin {
+    Origin::agent(cx.client, cx.session, None, crate::provenance::AgentHow::Direct)
+}
+
+impl VaultTools {
+    fn note_edit(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        require_md(&p)?;
+        let base = a.req_str("base_hash")?;
+        let hunks = crate::hunks::Hunk::parse_all(a.get("hunks").unwrap_or(&Value::Null))
+            .map_err(|e| ToolError::Invalid(e.to_string()))?;
+        let text = read_note(host, &p)?;
+        let now = host.now_ms();
+        let mut st = self.state();
+        st.sync(&p, &text, now);
+        let applied = crate::hunks::apply_hunks(&text, base, &hunks).map_err(|e| ToolError::Invalid(e.to_string()))?;
+        // pending proposals on this note are re-anchored afterwards by
+        // text_changed; those whose anchor text is gone turn conflict
+        let key = p.as_string();
+        host.snapshot(&p, &text).map_err(ToolError::Host)?;
+        host.write_text_if(&p, &content_hash(&text), &applied.text).map_err(ToolError::Host)?;
+        let edits: Vec<(Range<usize>, usize)> =
+            applied.changes.iter().map(|c| (c.base_start..c.base_end, c.new_end - c.new_start)).collect();
+        st.record_edits(&p, &applied.text, &edits, direct_origin(cx));
+        st.core_writes.insert((p.clone(), applied.hash.clone()), direct_origin_json(cx));
+        st.proposals.text_changed(&key, &applied.text, now);
+        let idx = LineIndex::new(&applied.text);
+        let changed: Vec<Value> = applied
+            .changes
+            .iter()
+            .map(|c| {
+                json!({"hunk": c.hunk, "from": c.new_start, "to": c.new_end,
+                       "line": idx.cp_to_line(c.new_start).map_or(1, |l| l + 1)})
+            })
+            .collect();
+        Ok(json!({"path": key, "content_hash": applied.hash, "changed": changed}).into())
+    }
+
+    fn note_create(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        require_md(&p)?;
+        let content = a.req_str("content")?;
+        if host.exists(&p) {
+            return Err(ToolError::Invalid(format!("{} already exists; use note_edit", p.as_string())));
+        }
+        host.create_text(&p, content).map_err(ToolError::Host)?;
+        let hash = content_hash(content);
+        let mut st = self.state();
+        st.record_create(&p, content, direct_origin(cx));
+        st.core_writes.insert((p.clone(), hash.clone()), direct_origin_json(cx));
+        let len = content.chars().count();
+        let lines = LineIndex::new(content).line_count();
+        Ok(json!({"path": p.as_string(), "content_hash": hash,
+                  "changed": [{"from": 0, "to": len, "line": 1, "lines": lines}]})
+        .into())
+    }
+
+    fn canvas_edit(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
+        let p = shared_path(cx, a.req_str("path")?)?;
+        let base = a.req_str("base_hash")?;
+        let ops = parse_ops(cx, a.get("ops"))?;
+        let (text, mut c) = read_canvas(host, &p)?;
+        canvas_base_ok(&text, &c, base, &ops)?;
+        let old_hash = content_hash(&text);
+        let outcomes = c.apply_ops(&ops, &old_hash[..12]).map_err(|e| ToolError::Invalid(e.to_string()))?;
+        let new_text = c.to_text();
+        host.snapshot(&p, &text).map_err(ToolError::Host)?;
+        host.write_text_if(&p, &old_hash, &new_text).map_err(ToolError::Host)?;
+        let hash = content_hash(&new_text);
+        let mut st = self.state();
+        st.core_writes.insert((p.clone(), hash.clone()), direct_origin_json(cx));
+        let changed: Vec<Value> = outcomes.iter().map(|o| o.to_json()).collect();
+        Ok(json!({"path": p.as_string(), "content_hash": hash, "changed": changed}).into())
     }
 }
