@@ -49,6 +49,16 @@ pub const LIST_PAGE: usize = 200;
 struct Tracked {
     text: String,
     prov: NoteProvenance,
+    /// content hash of the text the core's last own write replaced (None
+    /// once the note changed since): a watcher report that ends there is
+    /// older than that write, not a new change
+    written_over: Option<String>,
+}
+
+impl Tracked {
+    fn new(text: &str, prov: NoteProvenance) -> Tracked {
+        Tracked { text: text.to_string(), prov, written_over: None }
+    }
 }
 
 /// Everything the tools keep per vault across calls and sessions.
@@ -85,10 +95,11 @@ impl VaultState {
                 Some(p) if p.hash() == content_hash(text) && p.len() == text.chars().count() => p,
                 _ => NoteProvenance::unknown(text),
             };
-            Tracked { text: text.to_string(), prov }
+            Tracked::new(text, prov)
         });
         if t.text != text {
             let old = std::mem::replace(&mut t.text, text.to_string());
+            t.written_over = None;
             if t.prov.apply_external(&old, text, &key, &mut self.claims, now_ms).is_err() {
                 t.prov = NoteProvenance::unknown(text);
             }
@@ -146,20 +157,21 @@ impl VaultState {
     pub fn record_edits(&mut self, path: &VaultPath, new_text: &str, edits: &[(Range<usize>, usize)], origin: Origin) {
         if let Some(t) = self.notes.get_mut(path) {
             if t.prov.apply_edits(new_text, edits, origin).is_ok() {
-                t.text = new_text.to_string();
+                let old = std::mem::replace(&mut t.text, new_text.to_string());
+                t.written_over = Some(content_hash(&old));
                 return;
             }
         }
         // untracked or out of step: everything we cannot vouch for is unknown
         self.notes.insert(
             path.clone(),
-            Tracked { text: new_text.to_string(), prov: NoteProvenance::unknown(new_text) },
+            Tracked::new(new_text, NoteProvenance::unknown(new_text)),
         );
     }
 
     /// A whole new file written by `origin`.
     pub fn record_create(&mut self, path: &VaultPath, text: &str, origin: Origin) {
-        self.notes.insert(path.clone(), Tracked { text: text.to_string(), prov: NoteProvenance::new(text, origin) });
+        self.notes.insert(path.clone(), Tracked::new(text, NoteProvenance::new(text, origin)));
     }
 
     /// A claim arrives (from `provenance_claim`, or from the app: the
@@ -187,6 +199,86 @@ impl VaultState {
             None => self.claims.submit(claim, None, now_ms),
         };
         (id, status)
+    }
+
+    /// The app's file watcher saw `path` change outside opensidian from
+    /// `before` (the text the app had for it; None = no earlier version, a
+    /// new file) to `after` (design §11.6 "External changes", §11.9).
+    ///
+    /// A note the core already tracks is diffed from its tracked text, as
+    /// [`VaultState::sync`] does, but eagerly: a claim made by a hook before
+    /// or after this change matches within the window. A note the core has
+    /// not seen yet gets `before` as its baseline (its origins `unknown`, or
+    /// a saved overlay that describes it), so only the changed code points
+    /// become `external` / `agent_claimed` instead of the whole note.
+    ///
+    /// The core's own writes (`note_edit`, `note_create`, accepted
+    /// proposals) are already tracked text: seeing them again changes
+    /// nothing, they stay `agent`.
+    pub fn observe_external(&mut self, path: &VaultPath, before: Option<&str>, after: &str, now_ms: u64) {
+        if let Some(t) = self.notes.get(path) {
+            if t.text == after {
+                return; // our own write, or a change a tool call already synced
+            }
+            if t.written_over.as_deref() == Some(content_hash(after).as_str()) {
+                // the core wrote over `after` after the watcher read it (a tool
+                // syncs what it reads before it writes): nothing new here
+                return;
+            }
+            if let Some(b) = before.filter(|b| *b != t.text) {
+                // the app saved in between (an edit the core did not see):
+                // what changed up to `before` is not part of this change
+                self.sync(path, b, now_ms);
+            }
+            self.sync(path, after, now_ms);
+            return;
+        }
+        let before = before.unwrap_or("");
+        let fits = |p: &NoteProvenance, text: &str| p.describes(text) && p.len() == text.chars().count();
+        let prov = match self.restored.remove(path) {
+            Some(p) if fits(&p, after) => {
+                self.notes.insert(path.clone(), Tracked::new(after, p));
+                return;
+            }
+            Some(p) if fits(&p, before) => p,
+            _ => NoteProvenance::unknown(before),
+        };
+        self.notes.insert(path.clone(), Tracked::new(before, prov));
+        self.sync(path, after, now_ms);
+    }
+
+    /// The watcher saw a note renamed outside opensidian: its overlay
+    /// follows it (§11.6 "Renames and moves follow the note").
+    pub fn renamed(&mut self, from: &VaultPath, to: &VaultPath) {
+        if let Some(t) = self.notes.remove(from) {
+            self.notes.insert(to.clone(), t);
+        }
+        if let Some(p) = self.restored.remove(from) {
+            self.restored.insert(to.clone(), p);
+        }
+    }
+
+    /// Like [`VaultState::submit_claim`], for a claim whose change happened
+    /// before the core tracked the note (seen while agent access was off, or
+    /// spooled while the app was closed). `previous` is the version before
+    /// that change if the app can recover it (File recovery): the change is
+    /// then replayed from it, so the claim can match by its content hash.
+    /// Without it the claim waits and expires as usual.
+    pub fn submit_claim_recovering(
+        &mut self,
+        path: &VaultPath,
+        current: Option<&str>,
+        previous: Option<&str>,
+        claim: crate::provenance::Claim,
+        now_ms: u64,
+    ) -> (String, crate::provenance::ClaimStatus) {
+        if let (Some(cur), Some(prev)) = (current, previous) {
+            let claimed = claim.content_hash.trim().to_ascii_lowercase();
+            if !self.notes.contains_key(path) && prev != cur && content_hash(cur) == claimed {
+                self.observe_external(path, Some(prev), cur, now_ms);
+            }
+        }
+        self.submit_claim(path, current, claim, now_ms)
     }
 
     pub fn forget(&mut self, path: &VaultPath) {
