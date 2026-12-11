@@ -793,6 +793,10 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 .trow.active { background: var(--nav-item-background-active); color: var(--nav-item-color-active); font-weight: var(--nav-item-weight-active, var(--nav-item-weight, inherit)); }
 .trow.is-selected:not(.active) { color: var(--nav-item-color-selected, var(--nav-item-color)) }
 .tkids.collapsed { display: none }   /* R20: collapsed folder = its .tkids box hidden, rows stay built */
+/* ftree-fast (b): an off-screen row skips style-dependent layout and paint (a 3k-row folder no longer relayouts every
+   row on collapse / show / hide / sidebar width change). Rows are a fixed 31px, so the placeholder size is exact and
+   scroll height, row geometry (drag and drop, scrollIntoView) and the a11y tree stay the same. */
+.trow { content-visibility: auto; contain-intrinsic-height: auto 31px }
 .tkids { margin-inline-start: var(--nav-item-children-margin-start, 0); padding-inline-start: var(--nav-item-children-padding-start, 0) }
 .trow .tn { flex: 1; min-width: 0; white-space: var(--nav-item-white-space, nowrap); overflow: hidden;
             text-overflow: ellipsis }
