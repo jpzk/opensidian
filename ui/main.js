@@ -58,11 +58,11 @@ const perf = {
    time. The counters are a census probe: the wraps are installed ONLY with the census on
    (OPENSIDIAN_CENSUS=1) and count only while a drag is live; a shipped launch keeps the
    native ResizeObserver / prototypes and still records the counts it can (mv wr fr ipc set
-   ut ms) on the pane_drag span. Published as [pdz:k|mv|wr|fr|ro|lr|ipc|set|ut|ms|n] (the
-   last drag; n = drags so far). */
+   ut ms) on the pane_drag span. Published as [pdz:k|mv|wr|fr|ro|lr|ipc|set|ut|ms|sw|n] (the
+   last drag; sw = width/flex writes inside a mousemove dispatch (census runs only); n = drags so far). */
 var PZ = { on: false, n: 0, last: "", c: null, raf: 0 };
 function pzBegin(k) {
-  PZ.c = { k, mv: 0, wr: 0, fr: 0, ro: 0, lr: 0, ipc: 0, set: 0, ut: 0, ms: 0, t0: performance.now() };
+  PZ.c = { k, mv: 0, wr: 0, fr: 0, ro: 0, lr: 0, ipc: 0, set: 0, ut: 0, ms: 0, sw: 0, t0: performance.now() };
   PZ.on = true;
   const tick = () => { if (!PZ.on) return; PZ.c.fr++; PZ.raf = requestAnimationFrame(tick); };
   PZ.raf = requestAnimationFrame(tick);
@@ -72,8 +72,8 @@ function pzEnd() {                     // BEFORE the release's own writes/census
   PZ.on = false; cancelAnimationFrame(PZ.raf);
   const c = PZ.c; PZ.n++;
   c.ms = Math.round(c.ms * 10) / 10;
-  PZ.last = [c.k, c.mv, c.wr, c.fr, c.ro, c.lr, c.ipc, c.set, c.ut, c.ms, PZ.n].join("|");
-  perf.mark("pane_drag", c.t0, { kind: c.k, moves: c.mv, writes: c.wr, frames: c.fr, ro: c.ro, layout_reads: c.lr, ipc: c.ipc, settings: c.set, census: c.ut, handler_ms: c.ms });
+  PZ.last = [c.k, c.mv, c.wr, c.fr, c.ro, c.lr, c.ipc, c.set, c.ut, c.ms, PZ.swOK ? c.sw : "NA", PZ.n].join("|");
+  perf.mark("pane_drag", c.t0, { kind: c.k, moves: c.mv, writes: c.wr, frames: c.fr, ro: c.ro, layout_reads: c.lr, ipc: c.ipc, settings: c.set, census: c.ut, handler_ms: c.ms, move_writes: c.sw });
 }
 /* paneresize fix: a separator drag applies the pointer at most ONCE PER FRAME. WebKit hit-tests
    every mousemove against an up-to-date layout, so a width/flex write per move made each move
@@ -108,6 +108,17 @@ if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist 
       if (d && d.get && d.configurable) Object.defineProperty(P, n, { ...d, get() { if (PZ.on) PZ.c.lr++; return d.get.call(this); } });
     }
   }
+  // sw: width/flex style writes made INSIDE a mousemove dispatch (window.event = that move). Each one dirties
+  // layout right before WebKit's next move hit-test, i.e. one forced relayout per move; 0 = writes wait for a frame.
+  // The accessors live on the style object's prototype chain (CSSStyleDeclaration / CSSStyleProperties by engine);
+  // a wrap that cannot be installed publishes sw = NA, never a false 0.
+  let swOK = 0;
+  for (const n of ["width", "flex"]) {
+    let S = Object.getPrototypeOf(document.documentElement.style), d = null;
+    while (S && !(d = Object.getOwnPropertyDescriptor(S, n))) S = Object.getPrototypeOf(S);
+    if (d && d.set && d.configurable) { Object.defineProperty(S, n, { ...d, set(v) { if (PZ.on && window.event && window.event.type === "mousemove") PZ.c.sw++; return d.set.call(this, v); } }); swOK++; }
+  }
+  PZ.swOK = swOK === 2;
 }
 /* R18 action span: act(name, attrs, fn) runs fn (sync or async) inside an
    open span and ends it at PAINT (otel.paint: double rAF). Backend calls made
