@@ -387,6 +387,18 @@ impl FileHist {
         }
     }
 
+    /// Run `f` on the history of `vault` only if it is open already: never opens,
+    /// switches or prunes the store (for readers that must not disturb it, e.g.
+    /// agent access recovering a note's previous version for a claim). `vault` may
+    /// be the canonical spelling of the root the store was opened with.
+    pub fn with_open<R>(&self, vault: &Path, f: impl FnOnce(&Hist) -> R) -> Option<R> {
+        let g = self.st.lock().unwrap_or_else(|p| p.into_inner());
+        match &*g {
+            State::Open { vault: v, h } if v == vault || v.canonicalize().ok().as_deref() == Some(vault) => Some(f(h)),
+            _ => None,
+        }
+    }
+
     /// A hook on one vault-relative file: logs and swallows every error.
     pub fn hook(
         &self,
