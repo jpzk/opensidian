@@ -36,7 +36,7 @@ const PLGVS = window.__osPluginHost && typeof __osPluginHost.vaultSync === "func
 const PLGNM = window.__osPluginHost && typeof __osPluginHost.noteMoved === "function" ? __osPluginHost.noteMoved : null;
 // CodeAnt #262/#283: the core media_rename (restricted-vault canvas Rename) reaches the file model (api-vault host.mediaMoved)
 const PLGMM = window.__osPluginHost && typeof __osPluginHost.mediaMoved === "function" ? __osPluginHost.mediaMoved : null;
-const inv = (c, a) => { const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
+const inv = (c, a) => { if (PZ && PZ.on) { PZ.c.ipc++; if (/^set_/.test(c)) PZ.c.set++; } const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
 // #281: one boot stage is done -> the backend's fail-open reveal timer restarts its stall window
 // (reveal.rs): a slow boot that keeps moving keeps its ONE reveal, a stopped one is still shown.
 // Unawaited; a no-op once the window is shown.
@@ -50,6 +50,104 @@ const perf = {
   push(name, ms, extra = {}) { otel.span(name, extra, ms); },
   flush() { otel.flush(); },
 };
+/* paneresize: per-drag census of the separator gestures (left sidebar l, right sidebar r,
+   split pane s). Counted from mousedown to mouseup: mv = pointer moves the handler saw,
+   wr = width/flex writes it made, fr = frames painted, ro = ResizeObserver callbacks (ANY
+   observer, CM6's included), lr = layout reads (getBoundingClientRect / offset* / client*),
+   ipc = backend invokes, set = settings writes (set_*), ut = census rebuilds, ms = handler
+   time. The counters are a census probe: the wraps are installed ONLY with the census on
+   (OPENSIDIAN_CENSUS=1) and count only while a drag is live; a shipped launch keeps the
+   native ResizeObserver / prototypes and still records the counts it can (mv wr fr ipc set
+   ut ms dt) on the pane_drag span. Published as [pdz:k|mv|wr|fr|ro|lr|ipc|set|ut|ms|sw|cr|dt|n] (the
+   last drag; sw = width/flex writes inside a mousemove dispatch, cr = ResizeObserver callbacks about a CM6
+   editor (its re-measure + re-wrap), both census runs only; dt = drag ms, so fr/dt is the drag's frame
+   rate; n = drags so far). */
+var PZ = { on: false, n: 0, last: "", c: null, raf: 0 };
+function pzBegin(k) {
+  PZ.c = { k, mv: 0, wr: 0, fr: 0, ro: 0, lr: 0, ipc: 0, set: 0, ut: 0, ms: 0, sw: 0, cr: 0, t0: performance.now() };
+  PZ.on = true;
+  const tick = () => { if (!PZ.on) return; PZ.c.fr++; PZ.raf = requestAnimationFrame(tick); };
+  PZ.raf = requestAnimationFrame(tick);
+}
+function pzEnd() {                     // BEFORE the release's own writes/census: those are the release, not the drag
+  if (!PZ.on) return;
+  PZ.on = false; cancelAnimationFrame(PZ.raf);
+  const c = PZ.c; PZ.n++;
+  c.ms = Math.round(c.ms * 10) / 10; c.dt = Math.round(performance.now() - c.t0);
+  PZ.last = [c.k, c.mv, c.wr, c.fr, c.ro, c.lr, c.ipc, c.set, c.ut, c.ms, PZ.swOK ? c.sw : "NA", PZ.roOK ? c.cr : "NA", c.dt, PZ.n].join("|");
+  perf.mark("pane_drag", c.t0, { kind: c.k, moves: c.mv, writes: c.wr, frames: c.fr, ro: c.ro, layout_reads: c.lr, ipc: c.ipc, settings: c.set, census: c.ut, handler_ms: c.ms, move_writes: c.sw, cm_ro: c.cr, drag_ms: c.dt });
+}
+/* paneresize fix: a separator drag applies the pointer at most ONCE PER FRAME. WebKit hit-tests
+   every mousemove against an up-to-date layout, so a width/flex write per move made each move
+   pay a full synchronous relayout (sidebar tree, every pane, CM6 re-measure) and a fast drag
+   queued moves behind those layouts. pzRaf(apply) keeps only the latest move and applies it in
+   the next animation frame; flush() applies a pending move at once (mouseup: the released
+   position is exactly the last move's, as before, and is persisted after it). */
+function pzRaf(apply) {
+  let last = null, id = 0;
+  const run = () => {
+    id = 0; const ev = last; last = null; if (!ev) return;
+    const t = performance.now();
+    try { apply(ev); } finally { if (PZ.on) PZ.c.ms += performance.now() - t; }
+  };
+  return {
+    move: ev => { if (PZ.on) PZ.c.mv++; last = { clientX: ev.clientX, clientY: ev.clientY }; if (!id) id = requestAnimationFrame(run); },
+    flush: () => { if (id) cancelAnimationFrame(id); run(); },
+  };
+}
+/* paneresize fix (RECON M2): while a separator is dragged, every CM6 editor it resizes is pinned to its size at
+   mousedown (inline min/max width+height; .lp.cmown clips it). CM6's ResizeObserver then stays quiet, so no editor
+   re-measures + re-wraps its 2k-line heightmap per frame; pzUnpin restores the exact inline values on release ->
+   ONE re-measure at the final size. Editors not laid out (hidden tabs, 0 width) are left alone. */
+function pzPin(root) {
+  const pins = [];
+  for (const ed of root.querySelectorAll(".cm-editor")) {
+    const w = ed.offsetWidth, h = ed.offsetHeight;
+    if (!w || !h) continue;
+    const s = ed.style;
+    pins.push([s, s.minWidth, s.maxWidth, s.minHeight, s.maxHeight]);
+    s.minWidth = s.maxWidth = w + "px"; s.minHeight = s.maxHeight = h + "px";
+  }
+  return pins;
+}
+function pzUnpin(pins) {
+  for (const [s, a, b, c, d] of pins) { s.minWidth = a; s.maxWidth = b; s.minHeight = c; s.maxHeight = d; }
+}
+/* RECON M4: the census rebuild after a release runs after the released frame is painted, not inside mouseup. */
+const pzLater = () => requestAnimationFrame(() => setTimeout(updateTitle, 0));
+const pzTok = () => PZ.last ? " [pdz:" + PZ.last + "]" : "";
+if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist only in census runs
+  const RO = window.ResizeObserver;
+  if (RO) window.ResizeObserver = class extends RO {
+    constructor(cb) {
+      super((e, o) => {
+        if (PZ.on) { PZ.c.ro++; if (e.some(x => x.target.closest && x.target.closest(".cm-editor"))) PZ.c.cr++; }
+        return cb(e, o);
+      });
+    }
+  };
+  PZ.roOK = !!RO;
+  const E = Element.prototype, H = HTMLElement.prototype;
+  const gbcr = E.getBoundingClientRect;
+  E.getBoundingClientRect = function () { if (PZ.on) PZ.c.lr++; return gbcr.call(this); };
+  for (const [P, names] of [[H, ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"]], [E, ["clientWidth", "clientHeight"]]]) {
+    for (const n of names) {
+      const d = Object.getOwnPropertyDescriptor(P, n);
+      if (d && d.get && d.configurable) Object.defineProperty(P, n, { ...d, get() { if (PZ.on) PZ.c.lr++; return d.get.call(this); } });
+    }
+  }
+  // sw: width/flex style writes made INSIDE a mousemove dispatch (window.event = that move). Each one dirties
+  // layout right before WebKit's next move hit-test, i.e. one forced relayout per move; 0 = writes wait for a frame.
+  // The accessors live on the style object's prototype chain (CSSStyleDeclaration / CSSStyleProperties by engine);
+  // a wrap that cannot be installed publishes sw = NA, never a false 0.
+  let swOK = 0;
+  for (const n of ["width", "flex"]) {
+    let S = Object.getPrototypeOf(document.documentElement.style), d = null;
+    while (S && !(d = Object.getOwnPropertyDescriptor(S, n))) S = Object.getPrototypeOf(S);
+    if (d && d.set && d.configurable) { Object.defineProperty(S, n, { ...d, set(v) { if (PZ.on && window.event && window.event.type === "mousemove") PZ.c.sw++; return d.set.call(this, v); } }); swOK++; }
+  }
+  PZ.swOK = swOK === 2;
+}
 /* R18 action span: act(name, attrs, fn) runs fn (sync or async) inside an
    open span and ends it at PAINT (otel.paint: double rAF). Backend calls made
    by fn nest under it (inv attaches the ctx). Returns fn's result. */
@@ -935,30 +1033,40 @@ function tjxyTok() {
    width persisted as sidebar_w in ~/.opensidian.json on mouseup */
 $("ldiv").onmousedown = e => {
   e.preventDefault();
+  const pins = pzPin($("main"));
+  pzBegin("l");
   let w = 0;
-  const move = ev => {
+  const f = pzRaf(ev => {
     w = Math.max(150, Math.min(600, ev.clientX - 44 + 3));
     $("side").style.width = w + "px";
-  };
+    if (PZ.on) PZ.c.wr++;
+  }), move = f.move;
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
+    f.flush();                             // the last move lands before the width is persisted
+    pzEnd(); pzUnpin(pins);
     if (w) inv("set_sidebar_w", { w }).catch(() => {});
-    updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
+    pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
 };
 $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600)
   e.preventDefault();
-  const move = ev => {
+  const pins = pzPin($("main"));
+  pzBegin("r");
+  const f = pzRaf(ev => {
     const w = Math.max(140, Math.min(600, window.innerWidth - ev.clientX - 3));
     $("rside").style.width = w + "px";
-  };
+    if (PZ.on) PZ.c.wr++;
+  }), move = f.move;
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
-    updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
+    f.flush();
+    pzEnd(); pzUnpin(pins);
+    pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
@@ -3116,7 +3224,9 @@ function divider(node) {
     const f0 = node.fractions[i], f1 = node.fractions[i + 1];
     const p0 = row ? e.clientX : e.clientY;
     const min = 0.15 * total;
-    const move = ev => {
+    const pins = pzPin(box);
+    pzBegin("s");
+    const f = pzRaf(ev => {
       if (f0 + f1 < 2 * min || size <= 0) return;
       const df = ((row ? ev.clientX : ev.clientY) - p0) / size * total;
       const a = Math.min(Math.max(f0 + df, min), f0 + f1 - min);
@@ -3124,11 +3234,14 @@ function divider(node) {
       node.fractions[i + 1] = f0 + f1 - a;
       els[0].style.flex = a + " 1 0";
       els[1].style.flex = (f0 + f1 - a) + " 1 0";
-    };
+      if (PZ.on) PZ.c.wr += 2;
+    }), move = f.move;
     const up = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
-      updateTitle();                   // republish [fx:...] census for probes
+      f.flush();                       // the last move's fractions land before updateTitle (persisted by wsTouch)
+      pzEnd(); pzUnpin(pins);
+      pzLater();                       // republish [fx:...] census for probes
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
@@ -4288,6 +4401,7 @@ function utArm() {
   if (!utRafT) utRafT = setTimeout(utFrame, 100);
 }
 function updateTitle() {
+  if (PZ && PZ.on) PZ.c.ut++;        // paneresize: a census rebuild requested mid-drag
   const now = performance.now();
   if (utCost > UT_HEAVY && now - utLast < UT_TRAIL && cvLive()) {   // heavy census under a LIVE canvas pan/drag: trail it
     utDue = true;
@@ -4890,6 +5004,7 @@ function utBuild() {             // pane/focus census in the window title (headl
             (rightOpen && rpInfo ? " [rp:" + rpInfo + "]" : "") +
             (rightOpen ? " [rpnote:" + rpNote + "]" : "") +      // lgpanes: the note the right panes render (- = none)
             " [rpn:" + rbN + "]" +                              // F1: backlink repaints ENTERED, so a skipped one is observable
+            pzTok() +                                           // paneresize: census of the last separator drag
             (rtInfo ? " [" + rtInfo + "]" : "") +
             (rightOpen ? " [stx:" + stabCentres() + "]" : "") +   // R33.13: the strip MOVED these — smoke reads them, never guesses
             (jsErr ? " [jserr:" + jsErr + "]" : "") +
