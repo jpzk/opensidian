@@ -1266,6 +1266,7 @@ const Ed = {
     Ed.cur = l >= 0 ? { g, l } : null;
     g.lpActive = l == null || l < 0 ? null : { l0: l };
     if (g.view) g.view.lpActive = g.lpActive;
+    if (typeof tocSync === "function") tocSync();   // toc-active: the Outline row follows the caret's section
     Ed.census();
   },
   /* The census carries the caret line, the model selection and the row

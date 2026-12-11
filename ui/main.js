@@ -843,14 +843,19 @@ async function tocGo(line) {               // scroll + focus the heading at `lin
   }
   tocSync();
 }
-function tocSync() {                       // highlight the heading at the viewport top
+/* Highlight the section the note is in, by stock 1.13.7's rule (toc-active):
+   live preview / source = the CARET's section (a row click puts the caret on
+   that heading; arrows and typing move it; the wheel does not), reading = the
+   heading at the viewport top. Called on scroll and on a caret LINE change
+   (Ed.mark); touches the DOM only when the section changes. */
+function tocSync() {
   if (!rightOpen || rTab !== "toc" || !tocHeads.length) return;
   const L = tocLeaf();                     // tocjump: the outline's own note, whatever is focused
   if (!L) return;
   const { g, t } = L;
-  let top = 0;                             // first visible source line
+  let top = 0;                             // caret line (lp/source) or first visible source line (reading)
   if (isLp(t.mode)) {
-    top = Math.floor(Ed.topLine(g, 2) || 0);
+    top = g.lpActive ? g.lpActive.l0 : 0;
   } else {
     const st = g.preview.scrollTop + 2, hs = g.preview.querySelectorAll("h1,h2,h3,h4,h5,h6");
     let k = -1;
