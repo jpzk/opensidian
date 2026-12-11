@@ -18,6 +18,7 @@
 #   5. dist/ = ui/ + web/ (web/ wins) + pkg/; index.html gets the tauri shim first
 #   6. build hash (sha256 over the shell) + shell list stamped into sw.js,
 #      dist/BUILD, dist/SHA256SUMS (every file in dist)
+#   7. scripts/web-dev-guard.sh: the dist carries no dev hot-reload mode
 # Env: CARGO_TARGET_DIR (default src-tauri/target), WEB_TOOLS (default
 #      <target>/web-tools), WASM_SYSROOT, WASM_BINDGEN, OUT.
 set -euo pipefail
@@ -32,7 +33,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --debug) PROFILE=debug ;;
     --out) OUT=${2:?--out DIR}; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac; shift
 done
@@ -95,27 +96,10 @@ rm -rf "$OUT"; mkdir -p "$OUT/pkg"
 "$WB" --target web --no-typescript --out-dir "$OUT/pkg" "$WASM"
 cp -a "$ROOT/ui/." "$OUT/"
 [ -d "$ROOT/web" ] && cp -a "$ROOT/web/." "$OUT/"
-# ui/index.html is the desktop page, unchanged. Unless web/ ships its own
-# index.html, the web page is that file with the shim loaded first, so
-# window.__TAURI__ exists before any ui script captures it.
+# index.html: see scripts/web-index.sh (shared with scripts/web-dev.sh)
 if [ ! -f "$ROOT/web/index.html" ] && [ -f "$OUT/tauri-shim.js" ]; then
-  grep -q '<meta charset="utf-8">' "$OUT/index.html" || die "ui/index.html: no charset meta to anchor the shim"
-  # Strict CSP (the desktop's tauri.conf.json policy minus the ipc/plugin schemes):
-  # scripts only from the origin, wasm compile allowed, no eval, no remote anything.
-  CSP="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
-  HEAD="<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"$CSP\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"theme-color\" content=\"#1c1c1c\"><link rel=\"manifest\" href=\"manifest.webmanifest\"><link rel=\"icon\" href=\"icons/icon-192.png\"><link rel=\"apple-touch-icon\" href=\"icons/icon-192.png\"><script src=\"tauri-shim.js\"></script>"
-  sed -i "0,/<meta charset=\"utf-8\">/s||$HEAD|" "$OUT/index.html"
-  grep -q 'http-equiv="Content-Security-Policy"' "$OUT/index.html" || die "index.html: CSP meta not injected"
-  grep -q 'rel="manifest"' "$OUT/index.html" || die "index.html: manifest link not injected"
-  # The desktop injects its boot data (window.__OS_I18N) before any page script;
-  # on web that data comes from the wasm, which loads asynchronously. So every
-  # ui <script src> becomes an inert placeholder that the shim turns back into
-  # an ordered (async=false) script once the backend is ready.
-  n=$(grep -c '<script src="[^"]*"></script>' "$OUT/index.html")
-  sed -i -E '/tauri-shim\.js/!s#<script src="([^"]*)"></script>#<script type="text/x-os-ui" data-src="\1"></script>#g' "$OUT/index.html"
-  d=$(grep -c 'type="text/x-os-ui"' "$OUT/index.html")
-  [ "$d" -eq $((n - 1)) ] || die "index.html: deferred $d of $((n - 1)) ui scripts"
-  grep -q '<script>' "$OUT/index.html" && die "index.html: inline script (not deferrable, and the CSP forbids it)"
+  . "$ROOT/scripts/web-index.sh"
+  web_index_html "$OUT/index.html"
 fi
 for f in index.html sw.js pkg/opensidian_web.js pkg/opensidian_web_bg.wasm manifest.webmanifest icons/icon-192.png icons/icon-512.png icons/icon-maskable-512.png; do [ -s "$OUT/$f" ] || die "dist/$f missing"; done
 
@@ -143,4 +127,5 @@ if [ -f "$OUT/sw.js" ]; then
 fi
 echo "$BH" > "$OUT/BUILD"
 T=$(mktemp); sums > "$T"; mv "$T" "$OUT/SHA256SUMS"; chmod 644 "$OUT/SHA256SUMS"
+"$ROOT/scripts/web-dev-guard.sh" "$OUT" || die "dist carries the dev hot-reload mode (scripts/web-dev-guard.sh)"
 say "dist: $OUT build=$BH files=$(wc -l < "$OUT/SHA256SUMS") wasm=$(du -h "$OUT/pkg/opensidian_web_bg.wasm" | cut -f1)"
