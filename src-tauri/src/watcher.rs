@@ -351,12 +351,58 @@ pub fn gate_wants_walk(root: &Path) -> bool {
     partial_spec().is_some() || GATE.with(|g| g.borrow_mut().wants_walk(root))
 }
 
+/// #474: did a canvas (or a folder, or something the gate cannot name) move since the last call? Taken
+/// once per tick by the watcher thread, after watch_tick asked the gate (canvas_tick below).
+pub fn gate_take_canvas_hint() -> bool {
+    GATE.with(|g| std::mem::take(&mut g.borrow_mut().canvas))
+}
+
+/* #474: CANVAS CHANGES. The note snapshot above is .md only, so an outside canvas edit never
+   reached the UI; the canvas link model (ui cvLinkModel) covered that by re-walking the vault
+   and re-parsing every canvas on the main thread whenever it was 3 s old. Now the model is kept
+   until a canvas changed: the app's own canvas writes say so (main.rs canvas_io), this is the
+   outside half. The gate flags a tick whose events name a .canvas or a folder (or that it cannot
+   read: first watch, overflow, safety walk, polling); only then does the watcher thread walk the
+   canvases (stat only) and compare (mtime, len) with its last canvas walk. */
+pub type CanvasSnap = BTreeMap<String, Meta>;
+
+pub fn canvas_snapshot(root: &Path) -> CanvasSnap {
+    let mut out = CanvasSnap::new();
+    for c in crate::canvasfs::list(root) {
+        if let Ok(m) = fs::symlink_metadata(root.join(&c)) {
+            out.insert(c, (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()));
+        }
+    }
+    out
+}
+
+/// true = a canvas was created / edited / deleted / renamed since the last walk of the same root.
+/// A new root seeds silently (the UI reads its canvases fresh anyway); no hint = no walk.
+pub fn canvas_tick(root: &Path, prev: &mut Option<(std::path::PathBuf, CanvasSnap)>, hint: bool) -> bool {
+    match prev {
+        Some((r, s)) if r.as_path() == root => {
+            if !hint {
+                return false;
+            }
+            let cur = canvas_snapshot(root);
+            let changed = cur != *s;
+            *s = cur;
+            changed
+        }
+        _ => {
+            *prev = Some((root.to_path_buf(), canvas_snapshot(root)));
+            false
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Gate {
     root: Option<std::path::PathBuf>,
     #[cfg(target_os = "linux")]
     ino: Option<ino::Ino>,
     idle: u32,
+    canvas: bool, // #474: a canvas may have changed since gate_take_canvas_hint
 }
 
 impl Gate {
@@ -364,6 +410,7 @@ impl Gate {
         if self.root.as_deref() != Some(root) {
             self.root = Some(root.to_path_buf());
             self.arm(root);
+            self.canvas = true;
             return true;
         }
         if self.events(root) {
@@ -373,6 +420,7 @@ impl Gate {
         self.idle += 1;
         if self.idle >= SAFETY_TICKS {
             self.idle = 0;
+            self.canvas = true;
             return true;
         }
         false
@@ -389,17 +437,25 @@ impl Gate {
     /// true = something moved (or the gate cannot tell: polling)
     #[cfg(target_os = "linux")]
     fn events(&mut self, root: &Path) -> bool {
-        let Some(i) = self.ino.as_mut() else { return true };
+        let Some(i) = self.ino.as_mut() else {
+            self.canvas = true;
+            return true;
+        };
         match i.drain() {
-            Some(moved) => moved,
+            Some(moved) => {
+                self.canvas |= std::mem::take(&mut i.canvas);
+                moved
+            }
             None => {
                 self.arm(root); // overflow / root gone: re-watch, then walk
+                self.canvas = true;
                 true
             }
         }
     }
     #[cfg(not(target_os = "linux"))]
     fn events(&mut self, _root: &Path) -> bool {
+        self.canvas = true;
         true
     }
 }
@@ -428,6 +484,7 @@ mod ino {
         fd: i32,
         root_wd: i32,
         dirs: HashMap<i32, PathBuf>,
+        pub canvas: bool, // #474: an event named a .canvas or a folder (Gate::canvas)
     }
 
     impl Drop for Ino {
@@ -443,7 +500,7 @@ mod ino {
             if fd < 0 {
                 return None;
             }
-            let mut i = Ino { fd, root_wd: -1, dirs: HashMap::new() };
+            let mut i = Ino { fd, root_wd: -1, dirs: HashMap::new(), canvas: false };
             i.root_wd = i.add(root).filter(|&wd| wd >= 0)?;
             i.add_tree(root)?;
             Some(i)
@@ -504,6 +561,9 @@ mod ino {
                         continue; // a folder's own attrib / a dot entry: not a vault member
                     }
                     moved = true;
+                    if ev.mask & libc::IN_ISDIR != 0 || (name.len() >= 7 && name[name.len() - 7..].eq_ignore_ascii_case(b".canvas")) {
+                        self.canvas = true; // a folder carries canvases in or out with it
+                    }
                     if ev.mask & libc::IN_ISDIR == 0 {
                         continue;
                     }
@@ -1032,6 +1092,86 @@ mod tests {
         let other = tmp("gate2");
         assert!(g.wants_walk(&other), "a new root walks");
         assert!(!g.wants_walk(&other));
+        let _ = (fs::remove_dir_all(&root), fs::remove_dir_all(&other));
+    }
+
+    /* #474: the canvas hint. A note save (what typing does every 250 ms) does not ask for a
+       canvas walk; a canvas written / created / renamed / deleted, or a folder, does. */
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn gate_canvas_hint_only_after_a_canvas_or_folder_event_474() {
+        let root = tmp("cvhint");
+        w(&root, "a", "a\n");
+        fs::write(root.join("b.canvas"), "{}").unwrap();
+        let mut g = Gate::default();
+        assert!(g.wants_walk(&root));
+        assert!(std::mem::take(&mut g.canvas), "the first watch flags a canvas walk (seed)");
+        let tick = |g: &mut Gate| {
+            g.wants_walk(&root);
+            std::mem::take(&mut g.canvas)
+        };
+        assert!(!tick(&mut g), "idle");
+        for i in 0..5 {
+            fs::write(note_file(&root, "a"), format!("a{i}\n")).unwrap();
+            assert!(!tick(&mut g), "a note save #{i} asked for a canvas walk");
+        }
+        let steps: Vec<(&str, Box<dyn Fn()>)> = vec![
+            ("canvas edit", Box::new(|| fs::write(root.join("b.canvas"), "{\"nodes\":[]}").unwrap())),
+            ("canvas create (upper-case ext)", Box::new(|| fs::write(root.join("C.CANVAS"), "{}").unwrap())),
+            ("canvas rename", Box::new(|| fs::rename(root.join("C.CANVAS"), root.join("d.canvas")).unwrap())),
+            ("canvas delete", Box::new(|| fs::remove_file(root.join("d.canvas")).unwrap())),
+            ("new folder", Box::new(|| fs::create_dir_all(root.join("newdir")).unwrap())),
+            ("canvas in the new folder", Box::new(|| fs::write(root.join("newdir/e.canvas"), "{}").unwrap())),
+        ];
+        for (why, act) in &steps {
+            act();
+            assert!(tick(&mut g), "{why}: no canvas hint");
+            assert!(!tick(&mut g), "{why}: the hint is taken once");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /* #474: canvas_tick = the watcher's outside-edit signal for the canvas link model. */
+    #[test]
+    fn canvas_tick_reports_create_edit_rename_delete_once_474() {
+        let root = tmp("cvtick");
+        w(&root, "n", "n\n");
+        fs::write(root.join("a.canvas"), "{}").unwrap();
+        let mut prev = None;
+        assert!(!canvas_tick(&root, &mut prev, true), "a new root seeds silently");
+        assert!(!canvas_tick(&root, &mut prev, true), "nothing changed");
+        let steps: Vec<(&str, Box<dyn Fn()>)> = vec![
+            ("edit (len)", Box::new(|| fs::write(root.join("a.canvas"), "{\"nodes\":[]}").unwrap())),
+            ("create", Box::new(|| fs::write(root.join("b.canvas"), "{}").unwrap())),
+            ("create in a folder", Box::new(|| {
+                fs::create_dir_all(root.join("f")).unwrap();
+                fs::write(root.join("f/c.canvas"), "{}").unwrap()
+            })),
+            ("rename", Box::new(|| fs::rename(root.join("b.canvas"), root.join("b2.canvas")).unwrap())),
+            ("delete", Box::new(|| fs::remove_file(root.join("f/c.canvas")).unwrap())),
+            ("trash (hidden folder)", Box::new(|| {
+                fs::create_dir_all(root.join(".trash")).unwrap();
+                fs::rename(root.join("b2.canvas"), root.join(".trash/b2.canvas")).unwrap()
+            })),
+        ];
+        for (why, act) in &steps {
+            act();
+            assert!(!canvas_tick(&root, &mut prev, false), "{why}: walked without a hint");
+            assert!(canvas_tick(&root, &mut prev, true), "{why}: not reported");
+            assert!(!canvas_tick(&root, &mut prev, true), "{why}: reported twice");
+        }
+        // a note edit is not a canvas change
+        fs::write(note_file(&root, "n"), "n2\n").unwrap();
+        assert!(!canvas_tick(&root, &mut prev, true), "a note edit read as a canvas change");
+        // same-length edit: mtime decides (coarse-mtime filesystems: bump it explicitly)
+        let p = root.join("a.canvas");
+        let t = fs::metadata(&p).unwrap().modified().unwrap() + std::time::Duration::from_secs(5);
+        fs::write(&p, "{\"nodes\":[1]}").unwrap();
+        fs::File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
+        assert!(canvas_tick(&root, &mut prev, true), "same-length edit not reported");
+        // another root seeds silently again
+        let other = tmp("cvtick2");
+        assert!(!canvas_tick(&other, &mut prev, true));
         let _ = (fs::remove_dir_all(&root), fs::remove_dir_all(&other));
     }
 }

@@ -1804,7 +1804,7 @@ fn qs_files_in(root: &Path) -> Vec<String> {
 /// files only, vault-confined, and NOT gated on plugin trust: Canvas is an
 /// app feature, so it works in restricted mode like notes do.
 #[tauri::command]
-fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>, otel: Option<perf::Ctx>) -> Result<serde_json::Value, String> {
+fn canvas_io(app: tauri::AppHandle, v: State<Vault>, op: String, path: Option<String>, data: Option<String>, otel: Option<perf::Ctx>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     // File recovery (FR-TYPES-12): a .canvas has history like a note — opening it is
     // its baseline (the canvas view calls filehist_opened), an app write is an own save
@@ -1823,6 +1823,13 @@ fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Str
     // (delete) leaves them, stale, as stock does (D5)
     if let (true, Ok(_), Some(from), Some(to)) = (op == "rename", &r, path.as_deref(), data.as_deref()) {
         rename_bookmark_path_in(&root, from, to);
+    }
+    // #474: the canvas link model (ui cvLinkModel) is rebuilt only when a canvas changed, never on a
+    // timer. This command is the app's only canvas writer (main.js, the canvas plugin, api-vault,
+    // canvas-files relink), so it tells the UI here; outside edits come from the watcher (canvas_tick).
+    if r.is_ok() && matches!(op.as_str(), "write" | "create" | "rename" | "trash" | "relink") {
+        use tauri::Emitter;
+        let _ = app.emit("canvas-changed", "app");
     }
     r
 }
@@ -8832,11 +8839,22 @@ fn spawn_watcher(app: tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     std::thread::spawn(move || {
         let mut prev: Option<(PathBuf, watcher::Snapshot)> = None;
+        let mut cprev: Option<(PathBuf, watcher::CanvasSnap)> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(watcher::TICK_MS));
             let change = watch_tick(&app.state::<Vault>(), &mut prev);
             if !change.is_empty() {
                 let _ = app.emit("vault-changed", &change);
+            }
+            // #474: a canvas changed outside the app -> the UI's canvas link model re-reads (cvLinkDirty).
+            // Off the main thread; walks the canvases only after the gate saw a canvas / folder event.
+            let hint = watcher::gate_take_canvas_hint();
+            if let Some(root) = cur_vault(&app.state::<Vault>()) {
+                if watcher::canvas_tick(&root, &mut cprev, hint) {
+                    let _ = app.emit("canvas-changed", "watcher");
+                }
+            } else {
+                cprev = None;
             }
         }
     });
