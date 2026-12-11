@@ -138,6 +138,18 @@ res = r["result"]; text = json.dumps(res)
 log(f"note_edit: {text[:300]}")
 check(res.get("isError") is True and "Edit mode" in text, "note_edit refused with isError naming Edit mode")
 check(sha() == before, "the note is still unchanged")
+
+# While a session is open, Rust marks every app window's native title.
+def marked():
+    r = subprocess.run(["xdotool", "search", "--name", "Agent connected"], capture_output=True, text=True)
+    return [w for w in r.stdout.split() if w]
+for _ in range(20):
+    if marked(): break
+    time.sleep(0.25)
+ws = marked()
+if ws:
+    log("window title: " + subprocess.run(["xdotool", "getwindowname", ws[0]], capture_output=True, text=True).stdout.strip())
+check(bool(ws), "the window title carries the agent mark while connected")
 p.stdin.close(); p.wait(timeout=10)
 PY
 say "app still alive: $(kill -0 "$AP" 2>/dev/null && echo yes || echo no)"
