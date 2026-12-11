@@ -102,6 +102,45 @@ It allows no remote scripts and no `eval`. `wasm-unsafe-eval` is there
 only so the wasm module can be compiled. If your server also sends a CSP
 header, the browser enforces both, so the header must not be looser.
 
+## Development: hot reload (dev only)
+
+    scripts/web-dev.sh [--port 8080]    # then open http://127.0.0.1:8080/
+
+One command for a quick edit loop. It builds once (`web-build.sh --debug`,
+incremental, same `CARGO_TARGET_DIR`), assembles a **dev dist** in
+`<target>/web-dev/dist` and serves it with a small std-only dev server
+(`scripts/web-dev/server.rs`, compiled with plain `rustc`: not a crate, not
+in `Cargo.lock`, never part of a release).
+
+- `ui/` or `web/` edit: the changed file is copied into the dev dist (no
+  cargo) and the page reloads, usually in under a second.
+- `crates/web` or `crates/core` edit: incremental cargo build + wasm-bindgen
+  in the background, then only `pkg/` is replaced and the page reloads. A
+  compile error is printed and the last good build keeps being served.
+- Reload channel: `dev-reload.js`, injected into the dev `index.html` only,
+  long-polls `GET /__dev/reload?since=<generation>` and calls
+  `location.reload()`. The reload count is `<html data-os-dev-r>` and the
+  census token `[webdev:r=<n>]`.
+- No service worker in dev: the shim's registration is switched off,
+  `dev-reload.js` unregisters any worker of the origin, and the dev `sw.js`
+  is a kill switch for one left over from a release build. Still, prefer a
+  port you never used for a release build: same origin = same OPFS vault.
+
+Why a Rust dev server and not `busybox httpd`: the reload channel needs a
+long-lived request (or a CGI per poll), and the path checks and MIME types
+should not depend on the httpd build. About 300 lines of std are simpler
+than httpd + a second reload process.
+
+Security: it binds 127.0.0.1 / ::1 only (anything else is refused), serves
+only a directory carrying the dev marker, and answers 403 to any path that
+leaves the dist (`..`, an encoded `/` `\` or NUL, a symlink pointing
+outside). **Never deploy the dev dist**: `web-build.sh` runs
+`scripts/web-dev-guard.sh` on every dist it builds, and the guard fails on
+the dev marker (`OPENSIDIAN_WEB_DEV_NOT_FOR_RELEASE`), `dev-reload.js` or
+`/__dev/reload`. Run it on anything you deploy:
+
+    scripts/web-dev-guard.sh dist
+
 ## OPFS limits (read before trusting it with notes)
 
 - **Private to the browser profile and origin.** The vault is not a
