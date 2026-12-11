@@ -58,11 +58,13 @@ const perf = {
    time. The counters are a census probe: the wraps are installed ONLY with the census on
    (OPENSIDIAN_CENSUS=1) and count only while a drag is live; a shipped launch keeps the
    native ResizeObserver / prototypes and still records the counts it can (mv wr fr ipc set
-   ut ms) on the pane_drag span. Published as [pdz:k|mv|wr|fr|ro|lr|ipc|set|ut|ms|sw|n] (the
-   last drag; sw = width/flex writes inside a mousemove dispatch (census runs only); n = drags so far). */
+   ut ms dt) on the pane_drag span. Published as [pdz:k|mv|wr|fr|ro|lr|ipc|set|ut|ms|sw|cr|dt|n] (the
+   last drag; sw = width/flex writes inside a mousemove dispatch, cr = ResizeObserver callbacks about a CM6
+   editor (its re-measure + re-wrap), both census runs only; dt = drag ms, so fr/dt is the drag's frame
+   rate; n = drags so far). */
 var PZ = { on: false, n: 0, last: "", c: null, raf: 0 };
 function pzBegin(k) {
-  PZ.c = { k, mv: 0, wr: 0, fr: 0, ro: 0, lr: 0, ipc: 0, set: 0, ut: 0, ms: 0, sw: 0, t0: performance.now() };
+  PZ.c = { k, mv: 0, wr: 0, fr: 0, ro: 0, lr: 0, ipc: 0, set: 0, ut: 0, ms: 0, sw: 0, cr: 0, t0: performance.now() };
   PZ.on = true;
   const tick = () => { if (!PZ.on) return; PZ.c.fr++; PZ.raf = requestAnimationFrame(tick); };
   PZ.raf = requestAnimationFrame(tick);
@@ -71,9 +73,9 @@ function pzEnd() {                     // BEFORE the release's own writes/census
   if (!PZ.on) return;
   PZ.on = false; cancelAnimationFrame(PZ.raf);
   const c = PZ.c; PZ.n++;
-  c.ms = Math.round(c.ms * 10) / 10;
-  PZ.last = [c.k, c.mv, c.wr, c.fr, c.ro, c.lr, c.ipc, c.set, c.ut, c.ms, PZ.swOK ? c.sw : "NA", PZ.n].join("|");
-  perf.mark("pane_drag", c.t0, { kind: c.k, moves: c.mv, writes: c.wr, frames: c.fr, ro: c.ro, layout_reads: c.lr, ipc: c.ipc, settings: c.set, census: c.ut, handler_ms: c.ms, move_writes: c.sw });
+  c.ms = Math.round(c.ms * 10) / 10; c.dt = Math.round(performance.now() - c.t0);
+  PZ.last = [c.k, c.mv, c.wr, c.fr, c.ro, c.lr, c.ipc, c.set, c.ut, c.ms, PZ.swOK ? c.sw : "NA", PZ.roOK ? c.cr : "NA", c.dt, PZ.n].join("|");
+  perf.mark("pane_drag", c.t0, { kind: c.k, moves: c.mv, writes: c.wr, frames: c.fr, ro: c.ro, layout_reads: c.lr, ipc: c.ipc, settings: c.set, census: c.ut, handler_ms: c.ms, move_writes: c.sw, cm_ro: c.cr, drag_ms: c.dt });
 }
 /* paneresize fix: a separator drag applies the pointer at most ONCE PER FRAME. WebKit hit-tests
    every mousemove against an up-to-date layout, so a width/flex write per move made each move
@@ -97,8 +99,14 @@ const pzTok = () => PZ.last ? " [pdz:" + PZ.last + "]" : "";
 if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist only in census runs
   const RO = window.ResizeObserver;
   if (RO) window.ResizeObserver = class extends RO {
-    constructor(cb) { super((e, o) => { if (PZ.on) PZ.c.ro++; return cb(e, o); }); }
+    constructor(cb) {
+      super((e, o) => {
+        if (PZ.on) { PZ.c.ro++; if (e.some(x => x.target.closest && x.target.closest(".cm-editor"))) PZ.c.cr++; }
+        return cb(e, o);
+      });
+    }
   };
+  PZ.roOK = !!RO;
   const E = Element.prototype, H = HTMLElement.prototype;
   const gbcr = E.getBoundingClientRect;
   E.getBoundingClientRect = function () { if (PZ.on) PZ.c.lr++; return gbcr.call(this); };
@@ -4973,6 +4981,7 @@ function utBuild() {             // pane/focus census in the window title (headl
             (rightOpen && rpInfo ? " [rp:" + rpInfo + "]" : "") +
             (rightOpen ? " [rpnote:" + rpNote + "]" : "") +      // lgpanes: the note the right panes render (- = none)
             " [rpn:" + rbN + "]" +                              // F1: backlink repaints ENTERED, so a skipped one is observable
+            pzTok() +                                           // paneresize: census of the last separator drag
             (rtInfo ? " [" + rtInfo + "]" : "") +
             (rightOpen ? " [stx:" + stabCentres() + "]" : "") +   // R33.13: the strip MOVED these — smoke reads them, never guesses
             (jsErr ? " [jserr:" + jsErr + "]" : "") +
