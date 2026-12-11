@@ -495,6 +495,14 @@ Rules:
   their origin, new characters become `external` (or `agent_claimed`).
   File recovery's line diff alone is too coarse: one changed word
   would relabel the whole line.
+  The watcher feeds every external note change to agent access while
+  it is on, with the text the app had **before** it (the index's copy,
+  taken before the watcher updates it). A note no tool has touched
+  yet uses that text as its baseline (`unknown`), so even its first
+  outside change labels only the changed characters. The app's own
+  writes never reach this path (the watcher drops them by content).
+  Canvases are not fed: the watcher walks notes only, and a canvas
+  has no per-character overlay.
 - **Renames and moves** follow the note, like File recovery does.
 - File recovery snapshots get an author tag (user / agent / external),
   so history also shows who caused each version.
@@ -578,7 +586,10 @@ recovery's line diff refined to characters, §11.6). If a claim with a
 matching hash `H` exists, the new characters become `agent_claimed` (client, session, note); otherwise it stays
 `external`. Claims and file changes may arrive in either order; they
 are matched for a short window (e.g. 2 minutes), then unmatched
-claims are dropped and logged.
+claims are dropped and logged. A claim for a note agent access has
+not tracked yet is replayed from the version before the change: the
+index's copy if the watcher has not seen the change yet, else File
+recovery's newest other version; without one it waits as usual.
 
 #### Ways to claim — no MCP needed
 
