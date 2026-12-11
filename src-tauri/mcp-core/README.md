@@ -106,26 +106,31 @@ app does not depend on it yet, so it builds and tests on its own:
 
 ## Not done yet
 
-- **Transport.** There is no socket, local bridge, stdio shim, or
-  connection or session management. Cancellation and progress timing
-  belong to the app.
-- **App wiring.** Nothing in `src-tauri/src` uses this crate. There is no
-  `Host` built on vaultfs, `index.rs`, File recovery or the `agent:intent`
-  emit, and the provenance overlay and proposal store are not saved
-  anywhere.
-- **UI.** There is no settings pane for modes, the allowlist or folders,
-  no proposal review or diff view, no provenance highlighting and no
-  connection indicator. The §13.2 UX items are not confirmed and are not
-  started.
+The app now uses this crate (see "How the app calls it" below). Still
+missing:
+
+- **Proposal review.** There is no proposal review or diff view in the UI,
+  so nothing in the app calls `ProposalStore::accept`/`reject` yet;
+  proposals stay pending (agents see them with `proposal_status` and can
+  withdraw them).
+- **Editor provenance.** Edits made in the editor are not fed to
+  `NoteProvenance::apply_edit`, and there is no provenance highlighting.
+  The §13.2 UX items are not confirmed and are not started.
 - The 2026-07-28 protocol era (`server/discover` and others) is refused on
   purpose for now.
 
-## How the app will call it
+## How the app calls it
+
+The app side lives in `src-tauri/src/mcp/`: `host.rs` (the `Host`),
+`server.rs` (sockets, sessions, consent, persistence), `sock.rs` (0700
+dir, 0600 socket, peer uid check), `bridge.rs` (`opensidian --mcp` and
+`opensidian claim`) and `cfg.rs` (Agent access settings in
+`~/.opensidian.json`, changed only through the consent gate).
 
 1. The app adds this crate as a path dependency and implements `Host` on
    its own functions: vaultfs for I/O, `index.rs` for search and
-   backlinks, File recovery snapshots before writes, and an event for
-   `ui_show`.
+   backlinks, File recovery snapshots before writes, and the
+   `agent:intent` event for `ui_show`.
 2. For each agent connection it creates
    `protocol::Server::for_vault(session, policy, tools)` (a clone of one
    `exec::VaultTools` per vault), then passes every
