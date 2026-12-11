@@ -479,7 +479,7 @@ to run if `RUST` differs from `rust-toolchain.toml` or its sha256 from
 A branch such as `//49` is not a pin, because flathub moves it with every runtime
 update. Each `COMMIT_<ref>` is a full 64-hex ostree commit for each arch. pin-check
 accepts `--commit="$VAR"` only when every `VAR=` assignment in the file is 64 hex. The
-flathub submission of `dev.koto.opensidian` must build against the same commits.
+flathub submission of `com.madewithtea.opensidian` must build against the same commits.
 
 **Bump a runtime commit** for a runtime security update, or a new GNOME branch:
 1. Read the `log` step of the last release run. For each ref and arch, pick the newest

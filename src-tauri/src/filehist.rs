@@ -57,9 +57,10 @@ impl Hist {
         Hist { store, settings, pending: BTreeMap::new(), extras: BTreeMap::new(), extras_at: usize::MAX, last_open: None, renamed_active: None }
     }
 
-    /// Newest listed row of `k` (ts), if any.
+    /// Newest listed row of `k` (ts), if any. On every save: borrowed, no
+    /// copy of the note's version list (#474 S6).
     fn newest_ts(&self, k: &str) -> Option<u64> {
-        visible_versions(&self.store, k).first().map(|e| e.ts_ms)
+        newest_visible(&self.store, k).map(|e| e.ts_ms)
     }
 
     /// Stock A7/A8: at most one snapshot per interval per file, measured
@@ -477,6 +478,15 @@ pub fn visible_versions(s: &Store, path: &str) -> Vec<Entry> {
         v.dedup_by_key(|e| e.seq);
     }
     v
+}
+
+/// `visible_versions(s, path).first()` without building the list: the
+/// journal is in seq order, so the newest visible record of the NFC key or
+/// the raw spelling is the first match walking back from the end. Clones
+/// nothing; for the note being typed in it stops at the last record or two.
+pub fn newest_visible<'a>(s: &'a Store, path: &str) -> Option<&'a Entry> {
+    let k = crate::history::nfc(path);
+    s.entries().iter().rev().find(|e| (e.path == *k || e.path == path) && visible(e))
 }
 
 /// What the modal lists for `path`: its own visible versions plus, DEVIATION
@@ -1626,6 +1636,94 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("vault/case.md")).unwrap(), "# Case v1");
         let names: Vec<String> = fs::read_dir(d.join("vault")).unwrap().map(|x| x.unwrap().file_name().into_string().unwrap()).collect();
         assert!(!names.iter().any(|n| n == "Case.md"), "no stale Case.md: {names:?}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #474 S6: entries cloned out of the store by ONE save of a note with
+    /// `n` listed versions — a due save (captures) and a save inside the
+    /// interval (deferred).
+    fn clones_per_save(n: usize) -> (u64, u64) {
+        let d = tmp(&format!("s6-{n}"));
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
+        for i in 0..n {
+            put(&d, "N.md", &format!("# v{i}"));
+            h.own_save("N.md", T0 + i as u64).unwrap();
+        }
+        assert_eq!(visible_versions(&h.store, "N.md").len(), n);
+        let count = |h: &mut Hist, s: &str, t: u64| {
+            put(&d, "N.md", s);
+            crate::history::ENTRY_CLONES.with(|c| c.set(0));
+            h.own_save("N.md", t).unwrap();
+            crate::history::ENTRY_CLONES.with(|c| c.get())
+        };
+        let due = count(&mut h, "# due", T0 + n as u64);
+        h.set_settings(Settings { interval_minutes: 5.0, keep_days: 7.0 }, T0).unwrap();
+        let deferred = count(&mut h, "# deferred", T0 + n as u64 + 1);
+        assert_eq!(h.pending_paths(), vec!["N.md".to_string()]);
+        let _ = fs::remove_dir_all(&d);
+        (due, deferred)
+    }
+
+    #[test]
+    fn a_save_clones_o1_journal_entries_not_every_version_474_s6() {
+        let small = clones_per_save(10);
+        let big = clones_per_save(500);
+        eprintln!("S6 entries cloned per save: E=10 -> (due, deferred) = {small:?}; E=500 -> {big:?}");
+        assert!(big.0 <= 1 && big.1 <= 1, "a save with E=500 versions cloned {big:?} entries (O(E)); want O(1)");
+        assert_eq!(small, big, "entries cloned per save must not grow with the history length");
+    }
+
+    /// #474 S6 fixed path: the interval anchor the save path reads without
+    /// copying (newest_visible) is exactly the newest listed row, through
+    /// interleaved notes, NFD/NFC spellings, rename away and back, a delete
+    /// tombstone, a restore, the load prune and Clear history.
+    #[test]
+    fn newest_visible_is_the_first_listed_row_through_every_journal_shape_474_s6() {
+        let d = tmp("s6eq");
+        let mut h = hist(&d, Settings { interval_minutes: 0.0, keep_days: 7.0 });
+        let (nfd, nfc) = ("Cafe\u{301}.md", "Caf\u{e9}.md");
+        let paths = ["A.md", "B.md", "C.md", nfd, nfc, "Missing.md", "x.png"];
+        let check = |h: &Hist, step: &str| {
+            for p in paths {
+                let want = visible_versions(&h.store, p).first().map(|e| (e.seq, e.ts_ms));
+                let got = newest_visible(&h.store, p).map(|e| (e.seq, e.ts_ms));
+                assert_eq!(got, want, "{step}: {p:?}");
+            }
+        };
+        check(&h, "empty");
+        for i in 0..4u64 {
+            put(&d, "A.md", &format!("# a{i}"));
+            h.own_save("A.md", T0 + 10 * i).unwrap();
+            put(&d, "B.md", &format!("# b{i}"));
+            h.own_save("B.md", T0 + 10 * i + 1).unwrap();
+            check(&h, "interleaved");
+        }
+        put(&d, nfd, "# nfd");
+        h.opened(nfd, T0 + 100).unwrap();
+        check(&h, "nfd row");
+        put(&d, nfc, "# nfc");
+        h.own_save(nfc, T0 + 101).unwrap();
+        check(&h, "nfc row after nfd row");
+        mv(&d, &mut h, "A.md", "C.md", T0 + 200);
+        check(&h, "renamed away");
+        put(&d, "C.md", "# c edit");
+        h.own_save("C.md", T0 + 201).unwrap();
+        mv(&d, &mut h, "C.md", "A.md", T0 + 202);
+        check(&h, "renamed back");
+        h.pre_delete("B.md", T0 + 300).unwrap();
+        fs::remove_file(d.join("vault/B.md")).unwrap();
+        check(&h, "deleted");
+        let old = visible_versions(&h.store, "B.md").last().unwrap().seq;
+        h.restore(old, T0 + 400).unwrap();
+        check(&h, "restored");
+        // the next save after a restore is anchored on the restore row
+        assert_eq!(h.newest_ts("B.md"), Some(T0 + 400));
+        h.settings = Settings { interval_minutes: 5.0, keep_days: 7.0 };
+        h.prune(T0 + 7 * DAY_MS + 50).unwrap();
+        check(&h, "pruned");
+        h.clear().unwrap();
+        check(&h, "cleared");
+        assert_eq!(h.newest_ts("A.md"), None);
         let _ = fs::remove_dir_all(&d);
     }
 }

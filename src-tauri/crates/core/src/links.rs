@@ -8,7 +8,9 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Default)]
 pub struct NoteMeta {
-    pub content: String,
+    /// as-unlinked (#474): shared, so a reader can snapshot every note under the
+    /// index lock in O(notes) and scan the bytes after letting go of it
+    pub content: std::sync::Arc<str>,
     /// raw [[link]] texts in source order (aliases/anchors NOT stripped —
     /// same tokens links_in has always produced; resolve() gets them raw)
     pub links: Vec<String>,
@@ -303,7 +305,7 @@ pub fn tags_in(s: &str) -> Vec<String> {
 
 /// content -> NoteMeta (links + tags parsed once)
 pub fn parse(c: String) -> NoteMeta {
-    NoteMeta { links: links_in(&c), tags: tags_in(&c), content: c }
+    NoteMeta { links: links_in(&c), tags: tags_in(&c), content: c.into() }
 }
 
 pub fn links_in(s: &str) -> Vec<String> {

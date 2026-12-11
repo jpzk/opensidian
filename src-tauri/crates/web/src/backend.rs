@@ -376,7 +376,10 @@ impl Backend {
                 self.hist_saved(&p).await;
                 self.index.borrow_mut().upsert(&n, content);
                 self.mark_written(&n, existed);
-                Ok(Value::Null)
+                // as-encode (#503, refs #474): the UI reads { stamp, bytes } (the desktop
+                // WriteRes). No file stamps on the web (stamp null = "written", as the old
+                // null result was); bytes = the UTF-8 size that went down
+                Ok(json!({"stamp": Value::Null, "bytes": content.len()}))
             }
             // reading view / callout widgets: the desktop render + render_view (soft line
             // breaks unless .obsidian/app.json strictLineBreaks is true)
@@ -926,7 +929,7 @@ mod tests {
         assert_eq!(call(&b, "read_note", json!({"name": "sub/B"})), Ok(json!("# B")));
         assert_eq!(call(&b, "read_note", json!({"name": "missing"})), Ok(json!("")));
         assert_eq!(call(&b, "read_note", json!({"name": "../x"})), Ok(json!("")));
-        call(&b, "write_note", json!({"name": "new/C", "content": "hi [[A]]"})).unwrap();
+        assert_eq!(call(&b, "write_note", json!({"name": "new/C", "content": "hi [[A]]"})), Ok(json!({"stamp": null, "bytes": 8})));
         assert_eq!(call(&b, "read_note", json!({"name": "new/C"})), Ok(json!("hi [[A]]")));
         assert_eq!(call(&b, "list_notes", json!({})), Ok(json!(["A", "new/C", "sub/B"])));
         assert!(call(&b, "write_note", json!({"name": "../evil", "content": ""})).is_err());

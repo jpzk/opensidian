@@ -97,7 +97,7 @@ pub fn write_roots(home: &Path, vault: &Path) -> Vec<PathBuf> {
     let mut rw: Vec<PathBuf> = ["/tmp", "/dev", "/run", "/var/tmp"].iter().map(PathBuf::from).collect();
     rw.extend([
         home.join(".cache"),
-        home.join(".local/share/dev.koto.opensidian"),
+        home.join(".local/share/com.madewithtea.opensidian"),
         vault.to_path_buf(),
     ]);
     rw
@@ -458,7 +458,7 @@ pub fn enforce(vault: &Path) -> Result<RulesetStatus, Box<dyn std::error::Error>
         Some(p) => p,
         None => return Ok(RulesetStatus::NotEnforced),
     };
-    for d in [home.join(".cache"), home.join(".local/share/dev.koto.opensidian")] {
+    for d in [home.join(".cache"), home.join(".local/share/com.madewithtea.opensidian")] {
         let _ = std::fs::create_dir_all(d);
     }
     let mut created = Ruleset::default()
@@ -618,7 +618,7 @@ mod tests {
         let allowed: Vec<PathBuf> = ["/tmp", "/dev", "/run", "/var/tmp"]
             .iter()
             .map(PathBuf::from)
-            .chain([home.join(".cache"), home.join(".local/share/dev.koto.opensidian"), vault.to_path_buf()])
+            .chain([home.join(".cache"), home.join(".local/share/com.madewithtea.opensidian"), vault.to_path_buf()])
             .collect();
         assert_eq!(w, allowed, "the writable set grew or shrank — say so in features.md before changing it");
         // no writable root may CONTAIN the home dir, the vault's parent or /

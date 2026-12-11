@@ -245,11 +245,19 @@ pub struct Mention {
 
 /// R10.5 Backlinks pane "Unlinked mentions": every other note's plain-text
 /// occurrences of this note's basename (case-insensitive), from the index
-/// (the pure core of `unlinked_mentions`; goal editordos: testable without Tauri)
+/// (the pure core of `unlinked_mentions` over the locked index; goal editordos:
+/// testable without Tauri). The desktop command scans an unlocked snapshot
+/// instead (as-unlinked #474, see unlinked_docs).
 pub fn unlinked_in(ix: &Index, name: &str) -> Vec<Mention> {
+    unlinked_docs(ix.docs().map(|(n, c, _)| (n, c)), name)
+}
+
+/// as-unlinked (#474): the scan over any (name, content) stream in index order —
+/// the locked index (unlinked_in) and an unlocked snapshot give the same answer
+pub fn unlinked_docs<'a>(docs: impl Iterator<Item = (&'a str, &'a str)>, name: &str) -> Vec<Mention> {
     let base = name.rsplit('/').next().unwrap_or(name);
     let mut out = Vec::new();
-    for (n, c, _) in ix.docs() {
+    for (n, c) in docs {
         if n == name {
             continue;
         }
