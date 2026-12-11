@@ -608,6 +608,12 @@ body { --font-interface-override: "??"; --font-text-override: "??"; --font-monos
    is sized from the container alone: main size = html's height minus body's margins (grow 1),
    cross size = stretch minus margins. Same stretch-minus-margin noscroll geometry, no grid. */
 html { overflow: hidden; height: 100%; display: flex; flex-direction: column }
+/* goal ftree-fast (ui/boot.js): the window is mapped as soon as the page starts; until main.js has
+   the workspace in, ONE solid cover hides the boot (layout, tree, tabs arriving), so the workspace
+   still appears in one step (#281). Above everything, never hit-tested. */
+html.os-boot::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
+                      border-radius: var(--os-wr, 0px); background: var(--os-bootbg, #1e1e1e) }
+html.os-boot[data-theme="light"]::after { background: var(--os-bootbg, #ffffff) }
 body { overflow: hidden; flex: 1 1 0; min-width: 0; min-height: 0 }
 body { display: flex; font: 14px/1.5 var(--font-interface);
        /* the wasp ring: a THEME that declares --frame-width/--frame-color paints it here; every other theme resolves to 0 (colour irrelevant at 0 width) — docs/palette-wasp/SOURCE.md "The frame" */

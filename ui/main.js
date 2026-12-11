@@ -40,7 +40,7 @@ const inv = (c, a) => { const x = otel.ctx(); return TAURI.core.invoke(c, x ? Ob
 // #281: one boot stage is done -> the backend's fail-open reveal timer restarts its stall window
 // (reveal.rs): a slow boot that keeps moving keeps its ONE reveal, a stopped one is still shown.
 // Unawaited; a no-op once the window is shown.
-const bootStep = () => { TAURI.core.invoke("boot_progress").catch(() => {}); };
+const bootStep = () => { TAURI.core.invoke("boot_progress").catch(() => {}); if (window.osBeat) osBeat(); };   // ftree-fast: + the boot cover's stall timer (ui/boot.js)
 /* perf-spans shim over otel: mark(name, t0, extra) = a span that started at
    t0 and ends now; push(name, ms, extra) = an already-measured span (graph
    frames); both no-ops once the backend said telemetry is off. */
@@ -14082,6 +14082,7 @@ const VAULT_SEP_WIN = /Win/.test(navigator.platform);
 function vaultName(p) { return VAULT_SEP_WIN ? (p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p) : base(p); }
 
 function showPicker() {
+  if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the picker window was never hidden; no boot cover over it
   pmode = null;
   $("picker").hidden = false;
   // respinperf: the startscr logo loads when a picker SHOWS, not at every boot. As
@@ -14316,12 +14317,15 @@ async function enterVault() {
   wsmRefresh();                      // #94: the saved layouts of THIS vault, for the census and the manager (unawaited)
   perf.mark("boot", 0, { notes: names.length });   // perf: page start -> vault ready (first note rendered)
   Ed.fontWarm(fg());   // perfslow: the live preview's faces are built in idle time after boot, not inside the first note open that shows them
+  if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the window was mapped at page start under one cover; the whole workspace appears now, in one step
   switchReveal();   // item 14: a switch-started window shows itself only now, at the old window's rect
   // #281 startup reveal: a vault-boot window is HIDDEN until here — layout, vault theme + snippets,
   // tree and restored tabs are in, so the first frame the user sees is the whole workspace, not
   // the parts arriving one by one. Unawaited, nothing after it waits on it. Community plugins load
   // AFTER (below, unawaited): they never hold the reveal, and the backend shows the window anyway
   // at reveal::FALLBACK if this line is never reached (a throw above, a stalled webview).
+  // ftree-fast: ui/boot.js already asked for the map at page start (the cover above hid the boot);
+  // this call is the backstop when that early call never reached the backend.
   inv("boot_reveal").catch(() => {});
   // issue #115: the Daily notes core plugin reads the vault's core-plugins.json + daily-notes.json (on/off, options),
   // then autorun opens today's note — after the boot mark and the reveal, before community plugins load (Calendar /
