@@ -377,17 +377,79 @@ impl Runtime {
         let claim = opensidian_mcp_core::provenance::Claim {
             id: String::new(),
             path: p.as_string(),
-            content_hash: hash,
+            content_hash: hash.clone(),
             ranges: None,
             client: format!("{} (self-reported)", clean(&req.client, super::bridge::CLIENT_MAX)),
             session: "cli".into(),
             note: req.note.as_deref().map(|n| clean(n, super::bridge::NOTE_MAX)),
             at_ms: req.at_ms,
         };
-        let (id, status) = self.tools.state().submit_claim(&p, current.as_deref(), claim, now_ms());
+        // a note agent access has not tracked yet: the claim's change is replayed from the
+        // version before it, so the claim matches by hash now. That version is the index's
+        // copy while the watcher has not reconciled the change yet (the hook usually runs
+        // within the tick), else File recovery's newest other version (the change was seen
+        // while access was off, or the claim was spooled while the app was closed); none =
+        // the claim waits and expires as designed. Each is read under its own lock alone,
+        // before the vault state lock (lock order: index, then history, then state).
+        let tracked = self.tools.state().provenance(&p).is_some();
+        let previous = match (&current, tracked) {
+            (Some(cur), false) if opensidian_mcp_core::hunks::content_hash(cur) == hash => {
+                let ix = super::host::note_key(&p).and_then(|k| {
+                    let g = self.index.lock().unwrap_or_else(|e| e.into_inner());
+                    g.content(&k).filter(|t| t != cur).map(str::to_string)
+                });
+                ix.or_else(|| self.previous_version(&p, &hash))
+            }
+            _ => None,
+        };
+        let (id, status) =
+            self.tools.state().submit_claim_recovering(&p, current.as_deref(), previous.as_deref(), claim, now_ms());
         eprintln!("[agent] claim {id} {}: {}", p.as_string(), status.as_str());
         self.save_state();
         Some(status.as_str())
+    }
+
+    fn previous_version(&self, p: &opensidian_mcp_core::paths::VaultPath, now: &str) -> Option<String> {
+        previous_version(&crate::FILEHIST, &self.conf.root, p, now)
+    }
+
+    /// the watcher's external changes of notes (watch_tick, Change::texts / renamed /
+    /// removed) while access is on: an outside edit gets the app's previous text as its
+    /// baseline, so only the changed characters become external / agent_claimed and a
+    /// hook's claim matches in either order (mcp-design §11.6, §11.9). Called after the
+    /// watcher released the index lock: a tool call holds the vault state while it writes
+    /// through the index, so the state lock is never taken under the index lock. Best
+    /// effort: a path that is not a vault note is skipped, nothing here can fail the tick.
+    pub fn observe(&self, c: &crate::watcher::Change) {
+        if !self.is_on() || (c.texts.is_empty() && c.renamed.is_empty() && c.removed.is_empty()) {
+            return;
+        }
+        use opensidian_mcp_core::paths::VaultPath;
+        let note = |n: &str| VaultPath::parse(&format!("{n}.md")).ok();
+        let now = now_ms();
+        let dropped = {
+            let mut st = self.tools.state();
+            for (n, before, after) in &c.texts {
+                if let Some(p) = note(n) {
+                    st.observe_external(&p, before.as_deref(), after, now);
+                }
+            }
+            for (from, to) in &c.renamed {
+                if let (Some(a), Some(b)) = (note(from), note(to)) {
+                    st.renamed(&a, &b);
+                }
+            }
+            for n in &c.removed {
+                if let Some(p) = note(n) {
+                    st.forget(&p);
+                }
+            }
+            st.claims.expire(now)
+        };
+        for cl in dropped {
+            eprintln!("[agent] claim {} {}: expired unmatched", cl.id, cl.path);
+        }
+        self.save_state();
     }
 
     /// on start: every spooled claim for this vault is submitted and its file removed
@@ -536,6 +598,21 @@ impl Runtime {
         self.emit_sessions();
         Some(t)
     }
+}
+
+/// the newest File recovery version of `p` that is not the text with hash `now` (None:
+/// no history, the plugin off, or nothing different kept). Only a store the watcher
+/// already opened for this vault is read (FileHist::with_open). Bounded: the newest few
+/// versions are looked at, one over the agent read cap is not read.
+fn previous_version(fh: &crate::filehist::FileHist, root: &Path, p: &opensidian_mcp_core::paths::VaultPath, now: &str) -> Option<String> {
+    fh.with_open(root, |h| {
+        let e = h.store.versions(&p.as_string()).into_iter().take(8).find(|e| e.sha.as_deref() != Some(now))?;
+        if e.size > super::host::READ_CAP {
+            return None;
+        }
+        String::from_utf8(h.store.read_blob(e.sha.as_deref()?).ok()?).ok()
+    })
+    .flatten()
 }
 
 /// the process's runtime (one vault per process): set once the vault is bound
@@ -734,6 +811,151 @@ mod tests {
         assert!(!mine.exists());
         assert!(other.exists());
         assert_eq!(t.rt.tools.state().claims.pending().len(), 1);
+    }
+
+    /* ---- the watcher's provenance feed (Runtime::observe, mcp-design §11.6 / §11.9) ---- */
+
+    const OLD: &str = "# A\n\napples\n";
+    const NEW: &str = "# A\n\napples\npears from the agent\n";
+
+    /// what watch_tick does for these notes: reconcile under the index lock (feed on),
+    /// then hand the change to the runtime with the lock released
+    fn watch(t: &T, modified: &[&str], added: &[&str]) -> crate::watcher::Change {
+        let d = crate::watcher::Diff {
+            modified: modified.iter().map(|s| s.to_string()).collect(),
+            added: added.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        let c = {
+            let mut ix = t.rt.index.lock().unwrap();
+            crate::watcher::reconcile_with(&t.root, &d, &mut ix, true)
+        };
+        t.rt.observe(&c);
+        c
+    }
+
+    /// (from, to, origin kind) of a note's overlay
+    fn origins(t: &T, path: &str) -> Vec<(usize, usize, String)> {
+        let p = opensidian_mcp_core::paths::VaultPath::parse(path).unwrap();
+        let st = t.rt.tools.state();
+        let prov = st.provenance(&p).unwrap_or_else(|| panic!("{path} is not tracked"));
+        prov.segments(0..prov.len()).iter().map(|s| (s.from, s.to, s.origin.kind().to_string())).collect()
+    }
+
+    fn unknown_then(kind: &str) -> Vec<(usize, usize, String)> {
+        let (a, b) = (OLD.chars().count(), NEW.chars().count());
+        vec![(0, a, "unknown".into()), (a, b, kind.into())]
+    }
+
+    fn claim_line(t: &T, path: &Path, text: &[u8]) -> Value {
+        let mut c = C::open(t);
+        c.send(json!({ CLAIM_KEY: req(path, text) }));
+        c.recv().unwrap()
+    }
+
+    #[test]
+    fn mcp_watch_claim_then_outside_edit_of_an_untracked_note_claims_only_the_change() {
+        let t = setup("wclaim1", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        // the agent writes A.md with its own tool; its hook claims before the watcher's tick
+        fs::write(t.root.join("A.md"), NEW).unwrap();
+        assert_eq!(claim_line(&t, &t.root.join("A.md"), NEW.as_bytes())["ok"], true);
+        let c = watch(&t, &["A"], &[]);
+        assert_eq!(c.modified, ["A"], "the outside edit is reported");
+        assert_eq!(origins(&t, "A.md"), unknown_then("agent_claimed"));
+        assert!(t.rt.tools.state().claims.pending().is_empty());
+        // a brand-new note: the claim waits, the watcher's add matches it
+        fs::write(t.root.join("Hooked.md"), NEW).unwrap();
+        assert_eq!(claim_line(&t, &t.root.join("Hooked.md"), NEW.as_bytes())["ok"], true);
+        assert_eq!(t.rt.tools.state().claims.pending().len(), 1, "nothing to match yet");
+        watch(&t, &[], &["Hooked"]);
+        assert!(t.rt.tools.state().claims.pending().is_empty());
+        assert_eq!(origins(&t, "Hooked.md"), vec![(0, NEW.chars().count(), "agent_claimed".to_string())]);
+        t.rt.stop();
+    }
+
+    #[test]
+    fn mcp_watch_outside_edit_then_claim_of_an_untracked_note_claims_only_the_change() {
+        let t = setup("wclaim2", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        fs::write(t.root.join("A.md"), NEW).unwrap();
+        watch(&t, &["A"], &[]);
+        assert_eq!(origins(&t, "A.md"), unknown_then("external"), "seen before the claim");
+        assert_eq!(claim_line(&t, &t.root.join("A.md"), NEW.as_bytes())["ok"], true);
+        assert_eq!(origins(&t, "A.md"), unknown_then("agent_claimed"));
+        // and it is kept: state.json describes the claimed text
+        let f = state_dir(&base("wclaim2").join("data"), &t.rt.conf.vault_id).join(STATE_FILE);
+        assert!(fs::read_to_string(f).unwrap().contains("agent_claimed"));
+        t.rt.stop();
+    }
+
+    #[test]
+    fn mcp_watch_outside_edit_without_claim_is_external_only_on_changed_chars() {
+        let t = setup("wext", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        fs::write(t.root.join("A.md"), NEW).unwrap();
+        watch(&t, &["A"], &[]);
+        assert_eq!(origins(&t, "A.md"), unknown_then("external"));
+        // access off: the watcher feeds nothing
+        t.rt.apply(&access(&t, false, "suggest")).unwrap();
+        fs::write(t.root.join("A.md"), format!("{NEW}more\n")).unwrap();
+        watch(&t, &["A"], &[]);
+        assert_eq!(origins(&t, "A.md"), unknown_then("external"), "unchanged while off");
+    }
+
+    #[test]
+    fn mcp_watch_note_edit_seen_by_the_watcher_stays_agent() {
+        let t = setup("wown", true);
+        t.rt.apply(&access(&t, true, "edit")).unwrap();
+        let mut c = C::open(&t);
+        c.init();
+        let h = super::super::bridge::sha256_hex(OLD.as_bytes());
+        c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"note_edit","arguments":{
+            "path":"A.md","base_hash":h,"hunks":[{"new_text":"pears from the agent\n","mode":"append"}]}}}));
+        let r = c.recv().unwrap();
+        assert_ne!(r["result"]["isError"], true, "{r}");
+        assert_eq!(fs::read_to_string(t.root.join("A.md")).unwrap(), NEW);
+        // the watcher's next tick sees the new mtime: the app's own write is no change
+        let seen = watch(&t, &["A"], &[]);
+        assert!(seen.is_empty(), "{seen:?}");
+        // even reported with the old text before it, it is the core's own write
+        t.rt.observe(&crate::watcher::Change {
+            modified: vec!["A".into()],
+            texts: vec![("A".into(), Some(OLD.into()), NEW.into())],
+            ..Default::default()
+        });
+        assert_eq!(origins(&t, "A.md"), unknown_then("agent"));
+        let p = opensidian_mcp_core::paths::VaultPath::parse("A.md").unwrap();
+        let st = t.rt.tools.state();
+        let prov = st.provenance(&p).unwrap();
+        assert!(matches!(prov.origin_at(OLD.chars().count()),
+            Some(opensidian_mcp_core::provenance::Origin::Agent { how: opensidian_mcp_core::provenance::AgentHow::Direct, .. })));
+        drop(st);
+        t.rt.stop();
+    }
+
+    #[test]
+    fn mcp_watch_claim_recovers_the_previous_text_from_file_recovery() {
+        let t = setup("wrec", true);
+        let data = base("wrec").join("hist");
+        let loc = |_: &Path| Some((data.clone(), "w1".to_string()));
+        let fh = crate::filehist::FileHist::new();
+        let p = opensidian_mcp_core::paths::VaultPath::parse("A.md").unwrap();
+        // not open yet: nothing is read, nothing opened
+        assert!(previous_version(&fh, &t.root, &p, "x").is_none());
+        fh.opened(&t.root, &loc, Path::new("A.md")); // the version the app had
+        fs::write(t.root.join("A.md"), NEW).unwrap();
+        fh.external(&t.root, &loc, Path::new("A.md")); // the change, seen while access was off
+        let now = super::super::bridge::sha256_hex(NEW.as_bytes());
+        assert_eq!(previous_version(&fh, &t.root, &p, &now).as_deref(), Some(OLD));
+        // fed into the claim: matched at once, only the change is claimed
+        let claim = opensidian_mcp_core::provenance::Claim {
+            id: String::new(), path: "A.md".into(), content_hash: now, ranges: None,
+            client: "hook".into(), session: "cli".into(), note: None, at_ms: 0,
+        };
+        let (_, status) = t.rt.tools.state().submit_claim_recovering(&p, Some(NEW), Some(OLD), claim, now_ms());
+        assert_eq!(status.as_str(), "matched");
+        assert_eq!(origins(&t, "A.md"), unknown_then("agent_claimed"));
     }
 
     #[test]

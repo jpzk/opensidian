@@ -84,7 +84,7 @@ fn ext_of(p: &VaultPath) -> Option<String> {
 }
 
 /// the index key of a note path (`sub/N.md` -> `sub/N`), None for anything else
-fn note_key(p: &VaultPath) -> Option<String> {
+pub fn note_key(p: &VaultPath) -> Option<String> {
     if ext_of(p).as_deref() != Some("md") {
         return None;
     }

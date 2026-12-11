@@ -9060,8 +9060,9 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
                 watcher::Change::default()
             } else {
                 vault_hook("watch_tick:pre_lock");
+                let feed = agent_feed_on(); // decided before the index lock: it takes no lock under it
                 let mut ix = v.index.lock().unwrap();
-                let c = span_timed!("watcher_reconcile", watcher::reconcile(&root, &d, &mut ix));
+                let c = span_timed!("watcher_reconcile", watcher::reconcile_with(&root, &d, &mut ix, feed));
                 // #289 review: an added note whose read failed is retried next tick (no log:
                 // a note that stays unreadable would print on every tick)
                 watcher::forget_unread(&d, &ix, &mut cur);
@@ -9093,9 +9094,31 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
         }
     }
     FILEHIST.tick(&root);
+    agent_observe(&change);
     *prev = Some((root, cur));
     change
 }
+
+/* agent access provenance feed (mcp-design §11.6 / §11.9): the watcher hands its external
+   note changes, with the index's text from before each one, to the agent runtime while
+   access is on. Called with NO index lock held (the runtime's vault state lock is taken
+   by tool calls that then write through the index). */
+#[cfg(unix)]
+fn agent_feed_on() -> bool {
+    mcp::server::RUNTIME.get().is_some_and(|rt| rt.is_on())
+}
+#[cfg(not(unix))]
+fn agent_feed_on() -> bool {
+    false
+}
+#[cfg(unix)]
+fn agent_observe(c: &watcher::Change) {
+    if let Some(rt) = mcp::server::RUNTIME.get() {
+        rt.observe(c);
+    }
+}
+#[cfg(not(unix))]
+fn agent_observe(_c: &watcher::Change) {}
 
 /* File recovery external-edit capture: what the watcher reports as external
    (our own writes never reach a Change — reconcile drops them by content).
