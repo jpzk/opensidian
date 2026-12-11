@@ -36,7 +36,7 @@ const PLGVS = window.__osPluginHost && typeof __osPluginHost.vaultSync === "func
 const PLGNM = window.__osPluginHost && typeof __osPluginHost.noteMoved === "function" ? __osPluginHost.noteMoved : null;
 // CodeAnt #262/#283: the core media_rename (restricted-vault canvas Rename) reaches the file model (api-vault host.mediaMoved)
 const PLGMM = window.__osPluginHost && typeof __osPluginHost.mediaMoved === "function" ? __osPluginHost.mediaMoved : null;
-const inv = (c, a) => { const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
+const inv = (c, a) => { if (PZ && PZ.on) { PZ.c.ipc++; if (/^set_/.test(c)) PZ.c.set++; } const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
 // #281: one boot stage is done -> the backend's fail-open reveal timer restarts its stall window
 // (reveal.rs): a slow boot that keeps moving keeps its ONE reveal, a stopped one is still shown.
 // Unawaited; a no-op once the window is shown.
@@ -50,6 +50,48 @@ const perf = {
   push(name, ms, extra = {}) { otel.span(name, extra, ms); },
   flush() { otel.flush(); },
 };
+/* paneresize: per-drag census of the separator gestures (left sidebar l, right sidebar r,
+   split pane s). Counted from mousedown to mouseup: mv = pointer moves the handler saw,
+   wr = width/flex writes it made, fr = frames painted, ro = ResizeObserver callbacks (ANY
+   observer, CM6's included), lr = layout reads (getBoundingClientRect / offset* / client*),
+   ipc = backend invokes, set = settings writes (set_*), ut = census rebuilds, ms = handler
+   time. The counters are a census probe: the wraps are installed ONLY with the census on
+   (OPENSIDIAN_CENSUS=1) and count only while a drag is live; a shipped launch keeps the
+   native ResizeObserver / prototypes and still records the counts it can (mv wr fr ipc set
+   ut ms) on the pane_drag span. Published as [pdz:k|mv|wr|fr|ro|lr|ipc|set|ut|ms|n] (the
+   last drag; n = drags so far). */
+var PZ = { on: false, n: 0, last: "", c: null, raf: 0 };
+function pzBegin(k) {
+  PZ.c = { k, mv: 0, wr: 0, fr: 0, ro: 0, lr: 0, ipc: 0, set: 0, ut: 0, ms: 0, t0: performance.now() };
+  PZ.on = true;
+  const tick = () => { if (!PZ.on) return; PZ.c.fr++; PZ.raf = requestAnimationFrame(tick); };
+  PZ.raf = requestAnimationFrame(tick);
+}
+function pzEnd() {                     // BEFORE the release's own writes/census: those are the release, not the drag
+  if (!PZ.on) return;
+  PZ.on = false; cancelAnimationFrame(PZ.raf);
+  const c = PZ.c; PZ.n++;
+  c.ms = Math.round(c.ms * 10) / 10;
+  PZ.last = [c.k, c.mv, c.wr, c.fr, c.ro, c.lr, c.ipc, c.set, c.ut, c.ms, PZ.n].join("|");
+  perf.mark("pane_drag", c.t0, { kind: c.k, moves: c.mv, writes: c.wr, frames: c.fr, ro: c.ro, layout_reads: c.lr, ipc: c.ipc, settings: c.set, census: c.ut, handler_ms: c.ms });
+}
+const pzMove = fn => ev => { if (!PZ.on) return fn(ev); const t = performance.now(); PZ.c.mv++; try { return fn(ev); } finally { PZ.c.ms += performance.now() - t; } };
+const pzTok = () => PZ.last ? " [pdz:" + PZ.last + "]" : "";
+if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist only in census runs
+  const RO = window.ResizeObserver;
+  if (RO) window.ResizeObserver = class extends RO {
+    constructor(cb) { super((e, o) => { if (PZ.on) PZ.c.ro++; return cb(e, o); }); }
+  };
+  const E = Element.prototype, H = HTMLElement.prototype;
+  const gbcr = E.getBoundingClientRect;
+  E.getBoundingClientRect = function () { if (PZ.on) PZ.c.lr++; return gbcr.call(this); };
+  for (const [P, names] of [[H, ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"]], [E, ["clientWidth", "clientHeight"]]]) {
+    for (const n of names) {
+      const d = Object.getOwnPropertyDescriptor(P, n);
+      if (d && d.get && d.configurable) Object.defineProperty(P, n, { ...d, get() { if (PZ.on) PZ.c.lr++; return d.get.call(this); } });
+    }
+  }
+}
 /* R18 action span: act(name, attrs, fn) runs fn (sync or async) inside an
    open span and ends it at PAINT (otel.paint: double rAF). Backend calls made
    by fn nest under it (inv attaches the ctx). Returns fn's result. */
@@ -935,14 +977,17 @@ function tjxyTok() {
    width persisted as sidebar_w in ~/.opensidian.json on mouseup */
 $("ldiv").onmousedown = e => {
   e.preventDefault();
+  pzBegin("l");
   let w = 0;
-  const move = ev => {
+  const move = pzMove(ev => {
     w = Math.max(150, Math.min(600, ev.clientX - 44 + 3));
     $("side").style.width = w + "px";
-  };
+    PZ.c.wr++;
+  });
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
+    pzEnd();
     if (w) inv("set_sidebar_w", { w }).catch(() => {});
     updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
@@ -951,13 +996,16 @@ $("ldiv").onmousedown = e => {
 };
 $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600)
   e.preventDefault();
-  const move = ev => {
+  pzBegin("r");
+  const move = pzMove(ev => {
     const w = Math.max(140, Math.min(600, window.innerWidth - ev.clientX - 3));
     $("rside").style.width = w + "px";
-  };
+    PZ.c.wr++;
+  });
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
+    pzEnd();
     updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
   window.addEventListener("mousemove", move);
@@ -3116,7 +3164,8 @@ function divider(node) {
     const f0 = node.fractions[i], f1 = node.fractions[i + 1];
     const p0 = row ? e.clientX : e.clientY;
     const min = 0.15 * total;
-    const move = ev => {
+    pzBegin("s");
+    const move = pzMove(ev => {
       if (f0 + f1 < 2 * min || size <= 0) return;
       const df = ((row ? ev.clientX : ev.clientY) - p0) / size * total;
       const a = Math.min(Math.max(f0 + df, min), f0 + f1 - min);
@@ -3124,10 +3173,12 @@ function divider(node) {
       node.fractions[i + 1] = f0 + f1 - a;
       els[0].style.flex = a + " 1 0";
       els[1].style.flex = (f0 + f1 - a) + " 1 0";
-    };
+      PZ.c.wr += 2;
+    });
     const up = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
+      pzEnd();
       updateTitle();                   // republish [fx:...] census for probes
     };
     window.addEventListener("mousemove", move);
@@ -4288,6 +4339,7 @@ function utArm() {
   if (!utRafT) utRafT = setTimeout(utFrame, 100);
 }
 function updateTitle() {
+  if (PZ && PZ.on) PZ.c.ut++;        // paneresize: a census rebuild requested mid-drag
   const now = performance.now();
   if (utCost > UT_HEAVY && now - utLast < UT_TRAIL && cvLive()) {   // heavy census under a LIVE canvas pan/drag: trail it
     utDue = true;
