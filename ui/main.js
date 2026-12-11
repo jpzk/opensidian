@@ -1994,6 +1994,7 @@ function bmPaneMenu(e) {                   // right-click the pane BACKGROUND ->
 
 function bmReveal(nm) {
   setPane("files");
+  treeBuildPath(nm);                            // perf/file-tree: the row may live in a folder that was never expanded
   document.querySelectorAll("#tree .trow.revealed").forEach(r => r.classList.remove("revealed"));
   const r = treeRows.get(nm) || [...document.querySelectorAll("#tree .trow.file")].find(e => e.dataset.file === nm);   // issue #44: PDF rows are not in treeRows (fileRow)
   if (r) { r.classList.add("revealed"); r.scrollIntoView({ block: "nearest" }); }
@@ -4210,7 +4211,7 @@ function feCollapseAll() {
     unfold.clear();
     for (const row of feFoldRows()) {
       const full = row.dataset.folder;
-      if (!shut) unfold.add(full);
+      if (!shut) { unfold.add(full); treeBuildKids(full); }   // perf/file-tree: Expand all builds every folder's file rows
       row.classList.toggle("open", !shut);
       const kids = row.nextElementSibling;
       if (kids && kids.classList.contains("tkids")) kids.classList.toggle("collapsed", shut);
@@ -7583,7 +7584,12 @@ function treeReconcile(box, want) {
   }
   while (c) { const nx = c.nextSibling; c.remove(); c = nx; }
 }
-function renderNode(node, prefix, depth, out, old, keep) {
+/* perf/file-tree: a folder's FILE rows (notes, canvases, other files) are built on its first expand, not at boot.
+   Folder rows stay eager (every folder count, fold record, drop zone and folder list reads them). `built` = this
+   box gets its file rows now: the root always, a folder once it is open or was ever built (kids._built), or on
+   demand (treeBuildKids: expand, Expand all, reveal, inline rename). An unbuilt file is still LISTED: its key is
+   kept with row null (treeKeep), so [tbuild:] counts entries made / listed exactly as before. */
+function renderNode(node, prefix, depth, out, old, keep, built = true) {
   const want = [];
   for (const d of [...node.dirs.keys()].sort()) {
     const full = prefix ? prefix + "/" + d : d;
@@ -7594,7 +7600,8 @@ function renderNode(node, prefix, depth, out, old, keep) {
       had.row.classList.toggle("open", open);
       had.kids.classList.toggle("collapsed", !open);
       keep.set("f:" + full, had);
-      renderNode(had.row._n, full, depth + 1, had.kids, old, keep);
+      if (open) had.kids._built = true;
+      renderNode(had.row._n, full, depth + 1, had.kids, old, keep, !!had.kids._built);
       want.push(had.row, had.kids);
       continue;
     }
@@ -7613,9 +7620,11 @@ function renderNode(node, prefix, depth, out, old, keep) {
     row.addEventListener("mousedown", e => treeDragStart(e, full, true));   // cv-drop CV-100: a folder row drags onto a board (plugin drop only, never a move)
     const kids = document.createElement("div");
     kids.className = "tkids" + (open ? "" : " collapsed");
+    kids._built = open;                         // perf/file-tree: file rows on the first expand (treeBuildKids)
     row._n = node.dirs.get(d);                  // pf-tree: the folder's CURRENT node (a kept row is re-pointed)
     row.onclick = () => treeClickEaten() ? undefined : act("folder_toggle", { depth: full.split("/").length, open: !unfold.has(full), notes: row._n.notes.length, rows: kids.childElementCount }, () => {
       const o = !unfold.has(full);              // o = it was collapsed, so it opens now
+      if (o) treeBuildKids(full);               // perf/file-tree: the first expand builds the file rows
       o ? unfold.add(full) : unfold.delete(full);
       lsTouch();
       row.classList.toggle("open", o);
@@ -7623,25 +7632,31 @@ function renderNode(node, prefix, depth, out, old, keep) {
       updateTitle();                            // collapseall: [fold:] moves with every folder toggle
     });
     keep.set("f:" + full, { row, kids });
-    renderNode(row._n, full, depth + 1, kids, old, keep);
+    renderNode(row._n, full, depth + 1, kids, old, keep, open);
     want.push(row, kids);
   }
   /* goal canvas-core: .canvas files sort in among the notes by their name without the extension
      (the notes keep exactly their old order; a tie puts the note first); a canvas row opens the canvas view, carries data-canvas
      (never data-note: no note verb addresses it) and a CANVAS tag after its name */
   // goal cv-journeys: the other files (kind 2) sort in the same way, by their name without the extension
+  if (!built) {                                 // perf/file-tree: listed, no element (and no sort) until the folder is built
+    for (const [ks, list] of [["n:", node.notes], ["c:", node.canvases || []], ["f:", node.others || []]])
+      for (const nm of list) { const k = ks + nm, had = old.get(k); if (!had) treeMade++; keep.set(k, had || { row: null }); }
+    treeReconcile(out, want);
+    return;
+  }
   const files = [...node.notes.map(n => [n, 0]), ...(node.canvases || []).map(p => [p, 1]), ...(node.others || []).map(p => [p, 2])]
     .map(([n, c]) => [n, c, c === 1 ? n.replace(/\.canvas$/i, "") : c === 2 ? n.replace(/\.[^./]+$/, "") : n])
     .sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : a[1] - b[1]);
   for (const [nm, isCanvas] of files) {
     const k = "ncf"[isCanvas] + ":" + nm, had = old.get(k);
-    if (had) {
+    if (had && had.row) {
       keep.set(k, had);
       if (isCanvas === 0) treeRows.set(nm, had.row);
       want.push(had.row);
       continue;
     }
-    treeMade++;
+    if (!had) treeMade++;                       // perf/file-tree: a listed entry's first element is not a new entry
     if (isCanvas) {
       const row = isCanvas === 1 ? canvasRow(nm, depth) : fileRow(nm, depth);
       keep.set(k, { row });
@@ -7662,6 +7677,26 @@ function renderNode(node, prefix, depth, out, old, keep) {
     want.push(row);
   }
   treeReconcile(out, want);
+}
+
+/* perf/file-tree: build a folder's file rows now (its first expand, Expand all, or a consumer that needs a row in it).
+   Idempotent: a built box is left alone. The rows are made exactly as refreshTree would have made them at boot. */
+function treeBuildKids(full) {
+  const had = treeKeep.get("f:" + full);
+  if (!had || !had.kids || had.kids._built) return;
+  had.kids._built = true;
+  const n0 = treeMade;
+  renderNode(had.row._n, full, full.split("/").length, had.kids, treeKeep, treeKeep, true);
+  treeMade = n0;                                // a lazy build makes elements for entries already listed ([tbuild:] = the last tree change)
+  if (treeActive === null) {                    // the open note's row may just have been built (not treeHighlight: that ends a multi-select)
+    const r = treeRows.get(cvActName() || cur());
+    if (r) { r.classList.add("active"); treeActive = r; }
+  }
+}
+/* every folder on the way to a vault path (reveal, inline rename); the rows stay collapsed */
+function treeBuildPath(p) {
+  const parts = String(p || "").split("/");
+  for (let i = 1; i < parts.length; i++) treeBuildKids(parts.slice(0, i).join("/"));
 }
 
 /* goal cv-journeys: an image / PDF / audio / video row. Stock lists every file type it supports in the explorer,
@@ -7739,6 +7774,7 @@ function pvHdrTok() {
   return out.length ? " [pvhdr:" + out.join("|") + "]" : "";
 }
 function exRenRow(kind, path) {
+  treeBuildPath(path);                          // perf/file-tree: inline rename of a row in a never-expanded folder
   if (kind === "note") return treeRows.get(path) || [...document.querySelectorAll("#tree .trow.note")].find(r => r.dataset.note === path) || null;
   if (kind === "file") return [...document.querySelectorAll("#tree .trow.file")].find(r => r.dataset.file === path) || null;   // #485
   return [...document.querySelectorAll("#tree .trow.cvfile")].find(r => r.dataset.canvas === path) || null;
