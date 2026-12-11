@@ -857,7 +857,7 @@ function tocSync() {
   if (isLp(t.mode)) {
     top = g.lpActive ? g.lpActive.l0 : 0;
   } else {
-    const st = g.preview.scrollTop + 2, hs = g.preview.querySelectorAll("h1,h2,h3,h4,h5,h6");
+    const st = g.preview.scrollTop + 0.5, hs = g.preview.querySelectorAll("h1,h2,h3,h4,h5,h6");
     let k = -1;
     hs.forEach((el, i) => { if (el.offsetTop - g.preview.offsetTop <= st) k = i; });
     top = k >= 0 && tocHeads[k] ? tocHeads[k].line : 0;
