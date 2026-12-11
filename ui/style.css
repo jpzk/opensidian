@@ -712,7 +712,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 #fname { width: 100%; background: var(--bg-sidebar); color: var(--text-chrome);
          border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px;
          outline: none; font-size: 12px }
-#tree { flex: 1; overflow-y: auto }
+#tree { flex: 1; overflow-y: auto; contain: size layout paint }   /* paneresize (RECON M1): its box comes from #side (flex column), so a sidebar drag relayouts the tree alone */
 /* R9.3 search pane */
 #sbar { display: flex; gap: var(--size-2-2, 4px); padding: 6px }
 #sinput { flex: 1; min-width: 0; background: var(--bg-sidebar); color: var(--text-chrome);
@@ -792,6 +792,8 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 .trow:hover .ttag { color: var(--nav-tag-color-hover, var(--nav-tag-color, var(--text-chrome-dim))) }
 .trow.active { background: var(--nav-item-background-active); color: var(--nav-item-color-active); font-weight: var(--nav-item-weight-active, var(--nav-item-weight, inherit)); }
 .trow.is-selected:not(.active) { color: var(--nav-item-color-selected, var(--nav-item-color)) }
+/* paneresize (RECON M1): offscreen rows (2k-note vault) skip layout+paint, so a sidebar width change re-lays out only the visible ones. Row height is fixed (31px), so nothing moves. */
+.trow { content-visibility: auto; contain-intrinsic-size: auto 31px }
 .tkids.collapsed { display: none }   /* R20: collapsed folder = its .tkids box hidden, rows stay built */
 .tkids { margin-inline-start: var(--nav-item-children-margin-start, 0); padding-inline-start: var(--nav-item-children-padding-start, 0) }
 .trow .tn { flex: 1; min-width: 0; white-space: var(--nav-item-white-space, nowrap); overflow: hidden;

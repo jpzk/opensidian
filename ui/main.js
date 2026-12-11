@@ -95,6 +95,26 @@ function pzRaf(apply) {
     flush: () => { if (id) cancelAnimationFrame(id); run(); },
   };
 }
+/* paneresize fix (RECON M2): while a separator is dragged, every CM6 editor it resizes is pinned to its size at
+   mousedown (inline min/max width+height; .lp.cmown clips it). CM6's ResizeObserver then stays quiet, so no editor
+   re-measures + re-wraps its 2k-line heightmap per frame; pzUnpin restores the exact inline values on release ->
+   ONE re-measure at the final size. Editors not laid out (hidden tabs, 0 width) are left alone. */
+function pzPin(root) {
+  const pins = [];
+  for (const ed of root.querySelectorAll(".cm-editor")) {
+    const w = ed.offsetWidth, h = ed.offsetHeight;
+    if (!w || !h) continue;
+    const s = ed.style;
+    pins.push([s, s.minWidth, s.maxWidth, s.minHeight, s.maxHeight]);
+    s.minWidth = s.maxWidth = w + "px"; s.minHeight = s.maxHeight = h + "px";
+  }
+  return pins;
+}
+function pzUnpin(pins) {
+  for (const [s, a, b, c, d] of pins) { s.minWidth = a; s.maxWidth = b; s.minHeight = c; s.maxHeight = d; }
+}
+/* RECON M4: the census rebuild after a release runs after the released frame is painted, not inside mouseup. */
+const pzLater = () => requestAnimationFrame(() => setTimeout(updateTitle, 0));
 const pzTok = () => PZ.last ? " [pdz:" + PZ.last + "]" : "";
 if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist only in census runs
   const RO = window.ResizeObserver;
@@ -1013,6 +1033,7 @@ function tjxyTok() {
    width persisted as sidebar_w in ~/.opensidian.json on mouseup */
 $("ldiv").onmousedown = e => {
   e.preventDefault();
+  const pins = pzPin($("main"));
   pzBegin("l");
   let w = 0;
   const f = pzRaf(ev => {
@@ -1024,15 +1045,16 @@ $("ldiv").onmousedown = e => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
     f.flush();                             // the last move lands before the width is persisted
-    pzEnd();
+    pzEnd(); pzUnpin(pins);
     if (w) inv("set_sidebar_w", { w }).catch(() => {});
-    updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
+    pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
 };
 $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600)
   e.preventDefault();
+  const pins = pzPin($("main"));
   pzBegin("r");
   const f = pzRaf(ev => {
     const w = Math.max(140, Math.min(600, window.innerWidth - ev.clientX - 3));
@@ -1043,8 +1065,8 @@ $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
     f.flush();
-    pzEnd();
-    updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
+    pzEnd(); pzUnpin(pins);
+    pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
@@ -3202,6 +3224,7 @@ function divider(node) {
     const f0 = node.fractions[i], f1 = node.fractions[i + 1];
     const p0 = row ? e.clientX : e.clientY;
     const min = 0.15 * total;
+    const pins = pzPin(box);
     pzBegin("s");
     const f = pzRaf(ev => {
       if (f0 + f1 < 2 * min || size <= 0) return;
@@ -3217,8 +3240,8 @@ function divider(node) {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
       f.flush();                       // the last move's fractions land before updateTitle (persisted by wsTouch)
-      pzEnd();
-      updateTitle();                   // republish [fx:...] census for probes
+      pzEnd(); pzUnpin(pins);
+      pzLater();                       // republish [fx:...] census for probes
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
