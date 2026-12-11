@@ -75,7 +75,24 @@ function pzEnd() {                     // BEFORE the release's own writes/census
   PZ.last = [c.k, c.mv, c.wr, c.fr, c.ro, c.lr, c.ipc, c.set, c.ut, c.ms, PZ.n].join("|");
   perf.mark("pane_drag", c.t0, { kind: c.k, moves: c.mv, writes: c.wr, frames: c.fr, ro: c.ro, layout_reads: c.lr, ipc: c.ipc, settings: c.set, census: c.ut, handler_ms: c.ms });
 }
-const pzMove = fn => ev => { if (!PZ.on) return fn(ev); const t = performance.now(); PZ.c.mv++; try { return fn(ev); } finally { PZ.c.ms += performance.now() - t; } };
+/* paneresize fix: a separator drag applies the pointer at most ONCE PER FRAME. WebKit hit-tests
+   every mousemove against an up-to-date layout, so a width/flex write per move made each move
+   pay a full synchronous relayout (sidebar tree, every pane, CM6 re-measure) and a fast drag
+   queued moves behind those layouts. pzRaf(apply) keeps only the latest move and applies it in
+   the next animation frame; flush() applies a pending move at once (mouseup: the released
+   position is exactly the last move's, as before, and is persisted after it). */
+function pzRaf(apply) {
+  let last = null, id = 0;
+  const run = () => {
+    id = 0; const ev = last; last = null; if (!ev) return;
+    const t = performance.now();
+    try { apply(ev); } finally { if (PZ.on) PZ.c.ms += performance.now() - t; }
+  };
+  return {
+    move: ev => { if (PZ.on) PZ.c.mv++; last = { clientX: ev.clientX, clientY: ev.clientY }; if (!id) id = requestAnimationFrame(run); },
+    flush: () => { if (id) cancelAnimationFrame(id); run(); },
+  };
+}
 const pzTok = () => PZ.last ? " [pdz:" + PZ.last + "]" : "";
 if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist only in census runs
   const RO = window.ResizeObserver;
@@ -979,14 +996,15 @@ $("ldiv").onmousedown = e => {
   e.preventDefault();
   pzBegin("l");
   let w = 0;
-  const move = pzMove(ev => {
+  const f = pzRaf(ev => {
     w = Math.max(150, Math.min(600, ev.clientX - 44 + 3));
     $("side").style.width = w + "px";
-    PZ.c.wr++;
-  });
+    if (PZ.on) PZ.c.wr++;
+  }), move = f.move;
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
+    f.flush();                             // the last move lands before the width is persisted
     pzEnd();
     if (w) inv("set_sidebar_w", { w }).catch(() => {});
     updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
@@ -997,14 +1015,15 @@ $("ldiv").onmousedown = e => {
 $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600)
   e.preventDefault();
   pzBegin("r");
-  const move = pzMove(ev => {
+  const f = pzRaf(ev => {
     const w = Math.max(140, Math.min(600, window.innerWidth - ev.clientX - 3));
     $("rside").style.width = w + "px";
-    PZ.c.wr++;
-  });
+    if (PZ.on) PZ.c.wr++;
+  }), move = f.move;
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
+    f.flush();
     pzEnd();
     updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
@@ -3165,7 +3184,7 @@ function divider(node) {
     const p0 = row ? e.clientX : e.clientY;
     const min = 0.15 * total;
     pzBegin("s");
-    const move = pzMove(ev => {
+    const f = pzRaf(ev => {
       if (f0 + f1 < 2 * min || size <= 0) return;
       const df = ((row ? ev.clientX : ev.clientY) - p0) / size * total;
       const a = Math.min(Math.max(f0 + df, min), f0 + f1 - min);
@@ -3173,11 +3192,12 @@ function divider(node) {
       node.fractions[i + 1] = f0 + f1 - a;
       els[0].style.flex = a + " 1 0";
       els[1].style.flex = (f0 + f1 - a) + " 1 0";
-      PZ.c.wr += 2;
-    });
+      if (PZ.on) PZ.c.wr += 2;
+    }), move = f.move;
     const up = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
+      f.flush();                       // the last move's fractions land before updateTitle (persisted by wsTouch)
       pzEnd();
       updateTitle();                   // republish [fx:...] census for probes
     };
