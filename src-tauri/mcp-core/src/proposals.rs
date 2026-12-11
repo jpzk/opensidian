@@ -210,6 +210,15 @@ impl Proposal {
                 .anchors
                 .iter()
                 .map(|a| {
+                    // a comment changes no text: report its anchor and remark,
+                    // never a "replace" hunk an agent or the UI could misread
+                    if self.kind == ProposalKind::Comment {
+                        return json!({
+                            "hunk": a.hunk,
+                            "anchor_text": a.old_text,
+                            "comment": a.text,
+                        });
+                    }
                     let mut h = json!({
                         "hunk": a.hunk,
                         "mode": a.mode.as_str(),
@@ -1471,6 +1480,17 @@ mod tests {
         let acc = st.accept(&id, 1, None, 0).unwrap();
         assert!(acc.new_text.is_none() && acc.edits.is_empty());
         assert!(st.user_modify(&id, 2, 0, "x").is_err());
+    }
+
+    #[test]
+    fn comment_status_reports_anchor_and_remark_not_a_replace_hunk() {
+        let mut st = ProposalStore::new();
+        let p = st.propose_comment(&me(), PATH, NOTE, &content_hash(NOTE), "gamma", "reword?", 0).unwrap();
+        let j = p.to_agent_json();
+        let h = &j["hunks"][0];
+        assert_eq!(h["anchor_text"], "gamma");
+        assert_eq!(h["comment"], "reword?");
+        assert!(h.get("mode").is_none() && h.get("proposed").is_none(), "{h}");
     }
 
     #[test]
