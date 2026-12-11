@@ -9196,7 +9196,9 @@ let CANVAS = null;
           try { await refreshTree(); } catch (_) {}
         },
         notify: m => say(m, "canvas"),
-        changed: () => { cvLinkDirty(); updateTitle(); },   // cvf-links: the canvas link model re-reads
+        // #474: a repaint (a file card re-rendered after its note saved) is no canvas change: the census only.
+        // The link model is dropped by `canvas-changed` (every canvas_io write) and a tree refresh.
+        changed: () => updateTitle(),
         pref: {
           get() { try { const v = localStorage.getItem(KEY); return v == null ? null : v === "1"; } catch (_) { return null; } },
           set(on) { try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (_) {} },
@@ -10024,7 +10026,7 @@ function cvDelete(p) {
    ONE model: per canvas its file cards (a link to that file) and the [[wikilinks]] of its text cards (a link each,
    the card text is the snippet). Backlinks, the status-bar count, search and the global graph all read it. Kept
    until a canvas changed (#474: no timer - a 3 s TTL re-walked the vault and re-parsed every canvas on the main
-   thread mid-typing): dropped on a tree refresh, a canvas plugin change, and `canvas-changed` (every app canvas
+   thread mid-typing): dropped on a tree refresh and `canvas-changed` (every app canvas
    write, main.rs canvas_io; an outside canvas edit, the watcher). */
 var cvLM = null;   // var: a pane may ask before this line runs
 var CV_LM_MAX = 500;
