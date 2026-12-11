@@ -6674,6 +6674,13 @@ fn agent_sync(app: &tauri::AppHandle) {
                 None => false, // no window to ask in: no
             }),
             events: Arc::new(move |name: &str, payload: &serde_json::Value| {
+                // the title suffix follows the session table: on while >= 1 agent is connected
+                if name == mcp::server::EV_SESSIONS {
+                    let on = payload["clients"].as_array().is_some_and(|c| !c.is_empty());
+                    if audiorec::agent_set_on(on) {
+                        agent_indicator(&he);
+                    }
+                }
                 let _ = he.emit(name, payload.clone());
             }),
         };
@@ -6697,6 +6704,81 @@ fn agent_sync(app: &tauri::AppHandle) {
 }
 #[cfg(not(unix))]
 fn agent_sync(_app: &tauri::AppHandle) {}
+
+/* agent access: the window title suffix (audiorec::AGENT_MARK, "… — ● Agent connected") while an
+   agent is connected, set from Rust like the recording mark (rec_indicator): Linux = a GTK
+   notify::title hook per app window re-applies it on every title change, so the page's own
+   setTitle cannot drop it; removed with the mark when the last session ends. macOS / other = a
+   thread re-applies it every REC_MARK_TICK while connected. Not a command. */
+#[cfg(target_os = "linux")]
+thread_local! {
+    static AGENT_TITLE_HOOK: std::cell::RefCell<std::collections::HashMap<String, gtk::glib::SignalHandlerId>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(target_os = "linux")]
+fn agent_indicator(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    for w in app.webview_windows().into_values() {
+        let w2 = w.clone();
+        let r = w.run_on_main_thread(move || {
+            use gtk::glib::prelude::ObjectExt;
+            use gtk::prelude::GtkWindowExt;
+            let Ok(gw) = w2.gtk_window() else { return };
+            let lab = w2.label().to_string();
+            let l2 = lab.clone();
+            // title_with = all three marks in one order (recording, camera, agent suffix)
+            let fix = move |gw: &gtk::ApplicationWindow| {
+                let cur = gw.title().map(|t| t.to_string()).unwrap_or_default();
+                if let Some(t) = audiorec::title_with(&cur, audiorec::indicator_on(&l2), audiorec::cam_on(&l2)) {
+                    gw.set_title(&t);
+                }
+            };
+            let on = audiorec::agent_on();
+            AGENT_TITLE_HOOK.with(|h| {
+                let mut h = h.borrow_mut();
+                if let Some(id) = h.remove(&lab) {
+                    gw.disconnect(id);
+                }
+                fix(&gw);
+                if on {
+                    let id = gw.connect_notify_local(Some("title"), move |gw, _| fix(gw));
+                    h.insert(lab, id);
+                }
+            });
+        });
+        if let Err(e) = r {
+            eprintln!("[agent] title suffix not applied: {e}");
+        }
+    }
+    eprintln!("[agent] title suffix {}", if audiorec::agent_on() { "on" } else { "off" });
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn agent_indicator(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let fix = |app: &tauri::AppHandle| {
+        for w in app.webview_windows().into_values() {
+            if let Ok(cur) = w.title() {
+                if let Some(t) = audiorec::title_with(&cur, audiorec::indicator_on(w.label()), audiorec::cam_on(w.label())) {
+                    let _ = w.set_title(&t); // reason: a window being destroyed takes its title with it
+                }
+            }
+        }
+    };
+    fix(app);
+    if audiorec::agent_on() {
+        let a = app.clone();
+        std::thread::spawn(move || {
+            while audiorec::agent_on() {
+                fix(&a);
+                std::thread::sleep(audiorec::REC_MARK_TICK);
+            }
+            fix(&a); // the last session ended: take the suffix down
+        });
+    }
+    eprintln!("[agent] title suffix {}", if audiorec::agent_on() { "on" } else { "off" });
+}
 
 /* agent access: end one connected agent session (Settings › Agent access › Connected clients).
    gate: trust — it only takes access away; the id names a session in Rust's own table of this

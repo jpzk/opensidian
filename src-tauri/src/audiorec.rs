@@ -268,8 +268,38 @@ pub const CAM_MARK: &str = "● Camera — ";
 /// the title with exactly the marks that are on, first, in a fixed order (REC_MARK, then
 /// CAM_MARK); every copy of either mark elsewhere is removed. Some(new) only when it differs.
 pub fn title_with(cur: &str, rec: bool, cam: bool) -> Option<String> {
-    let bare = cur.replace(REC_MARK, "").replace(CAM_MARK, "");
-    let want = format!("{}{}{bare}", if rec { REC_MARK } else { "" }, if cam { CAM_MARK } else { "" });
+    title_marks(cur, rec, cam, agent_on())
+}
+
+/* agent access (MCP, design §3): while an agent session is connected to this process's vault,
+   every app window's NATIVE title ends with AGENT_MARK — set from Rust (main.rs agent_indicator,
+   driven by the socket runtime's session table), never by the page. A suffix, as the design asks:
+   the recording/camera marks stay first. Rebuilt by the same title_marks as those marks, so all
+   three title hooks aim at one title, and a page's copy of the mark is removed. */
+pub const AGENT_MARK: &str = " — ● Agent connected";
+static AGENT_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// the runtime's session table changed: is at least one agent connected now. Returns whether
+/// the state changed (the caller re-applies the window titles only then)
+pub fn agent_set_on(on: bool) -> bool {
+    AGENT_ON.swap(on, std::sync::atomic::Ordering::SeqCst) != on
+}
+
+/// is an agent connected to this process's vault (the title suffix is on)
+pub fn agent_on() -> bool {
+    AGENT_ON.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// the title with exactly the marks that are on: REC_MARK, CAM_MARK first (fixed order),
+/// AGENT_MARK last; every other copy of any mark is removed. Some(new) only when it differs.
+pub fn title_marks(cur: &str, rec: bool, cam: bool, agent: bool) -> Option<String> {
+    let bare = cur.replace(REC_MARK, "").replace(CAM_MARK, "").replace(AGENT_MARK, "");
+    let want = format!(
+        "{}{}{bare}{}",
+        if rec { REC_MARK } else { "" },
+        if cam { CAM_MARK } else { "" },
+        if agent { AGENT_MARK } else { "" }
+    );
     (want != cur).then_some(want)
 }
 
@@ -1037,6 +1067,29 @@ mod tests {
         }
         // indicator_title (the recording mark alone) is unchanged
         assert_eq!(indicator_title(t, true).as_deref(), Some(format!("{REC_MARK}{t}").as_str()));
+    }
+
+    /// agent access: the connected-agent suffix — last, exactly once while on, gone when off
+    /// (a page's fake copy too), the recording/camera marks stay first, and a fixed point
+    #[test]
+    fn agent_title_suffix_marks_a_connected_agent() {
+        let t = "Note - Vault - Opensidian";
+        assert_eq!(title_marks(t, false, false, true).as_deref(), Some(format!("{t}{AGENT_MARK}").as_str()));
+        let all = format!("{REC_MARK}{CAM_MARK}{t}{AGENT_MARK}");
+        assert_eq!(title_marks(t, true, true, true).as_deref(), Some(all.as_str()));
+        assert_eq!(title_marks(&all, true, true, true), None, "already right: no write");
+        assert_eq!(title_marks(&all, true, true, false).as_deref(), Some(format!("{REC_MARK}{CAM_MARK}{t}").as_str()));
+        let fake = format!("{AGENT_MARK}{t}{AGENT_MARK}");
+        assert_eq!(title_marks(&fake, false, false, false).as_deref(), Some(t), "a page's fake mark is removed");
+        assert_eq!(title_marks(&fake, false, false, true).as_deref(), Some(format!("{t}{AGENT_MARK}").as_str()));
+        for start in [t.to_string(), all.clone(), fake.clone(), String::new()] {
+            for agent in [false, true] {
+                let once = title_marks(&start, false, true, agent).unwrap_or(start.clone());
+                assert_eq!(title_marks(&once, false, true, agent), None, "{start:?} agent={agent}");
+                assert_eq!(once.matches(AGENT_MARK).count(), agent as usize);
+                assert!(!agent || once.ends_with(AGENT_MARK));
+            }
+        }
     }
 
     /// devaccess: the camera-live state per window

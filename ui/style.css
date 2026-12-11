@@ -2468,6 +2468,24 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
   border: 1px solid var(--color-red, #e5484d); pointer-events: auto; cursor: pointer }
 #arstatus::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-red, #e5484d) }
 #arstatus[hidden] { display: none }
+/* agent access: the status badge (idle / active, ui/agent.js) above the pane status bar, and its
+   activity feed (a side panel, closed by default) */
+#agentbadge { position: fixed; right: 12px; bottom: 36px; z-index: 50; display: flex; align-items: center; gap: 6px;
+  padding: 2px 10px; border-radius: 10px; background: var(--bg-surface); color: var(--text-muted, inherit); font-size: 12px;
+  border: 1px solid var(--bg-surface); pointer-events: auto; cursor: pointer }
+#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint, #888) }
+#agentbadge[data-st="active"] { color: var(--text-normal, inherit); border-color: var(--interactive-accent, #7c5cff) }
+#agentbadge[data-st="active"]::before { background: var(--interactive-accent, #7c5cff) }
+#agentbadge[hidden], #agentfeed[hidden] { display: none }
+#agentfeed { position: fixed; right: 12px; bottom: 64px; width: 340px; max-width: calc(100vw - 24px); max-height: 50vh;
+  z-index: 50; display: flex; flex-direction: column; background: var(--bg-sidebar, var(--bg-surface));
+  border: 1px solid var(--bg-surface); border-radius: 8px; font-size: 12px; overflow: hidden }
+#agentfeed .agentfeed-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-weight: 600 }
+#agentfeed ul { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto }
+#agentfeed li { display: flex; gap: 8px; padding: 2px 4px; white-space: nowrap }
+#agentfeed .agentfeed-tool { flex: 1; overflow: hidden; text-overflow: ellipsis }
+#agentfeed .agentfeed-client { color: var(--text-muted, inherit); overflow: hidden; text-overflow: ellipsis; max-width: 110px }
+#agentfeed li.refused .agentfeed-st { color: var(--color-red, #e5484d) }
 /* #144 toggle 12: the Lockdown marker (sidebar status item above the vault bar, security.js marker) and its confirm
    (the #delbox shape again, above the settings modal) */
 #seclock { position: fixed; left: 12px; bottom: 8px; z-index: 50; padding: 2px 10px; border-radius: 10px;

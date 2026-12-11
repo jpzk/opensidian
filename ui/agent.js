@@ -227,7 +227,92 @@
       q("[data-agenttool]") + "/" + q("[data-agentcmd]") + "/" + q("pre.agentcode") + "/" + install + "]" +
       (c ? " [agentsw:" + Math.round(c.left + c.width / 2) + "," + Math.round(c.top + c.height / 2) + "]" : "");
   }
-  window.__osAgent = { build, refresh, tok, get: () => R };
+  /* the status-bar badge and the activity feed (design §3). The badge shows while this
+     vault's agent socket is listening: "idle", or "active" for ACTIVE_MS after an agent call;
+     its hover names the last call. A click opens/closes the feed: a side panel, CLOSED by
+     default, listing every call this process saw (agent_activity, Rust's in-memory log, then
+     the agent:activity events). No toast, no pop-up: nothing here appears unasked except the
+     small badge. */
+  const ACTIVE_MS = 4000, FEED_MAX = 500;
+  let feed = [], feedOpen = false, on = false, activeT = 0, badge = null, panel = null;
+  function badgeEl() {
+    if (badge) return badge;
+    badge = el("div", "status-bar-item");
+    badge.id = "agentbadge"; badge.hidden = true; badge.dataset.st = "idle";
+    badge.appendChild(el("span", null, tr("agent-badge", "Agent")));
+    badge.setAttribute("role", "button"); badge.tabIndex = 0;
+    badge.onclick = ev => { ev.stopPropagation(); feedShow(!feedOpen); };
+    badge.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); feedShow(!feedOpen); } };
+    document.body.appendChild(badge);
+    return badge;
+  }
+  function badgePaint() {
+    const b = badgeEl(), last = feed[feed.length - 1];
+    b.hidden = !on;
+    b.dataset.st = activeT ? "active" : "idle";
+    b.title = last ? tr("agent-badge-last", "Last agent call: " + last.tool + " by " + last.client + ". Click for the activity feed.", { name: String(last.tool || ""), program: String(last.client || "") })
+      : tr("agent-badge-idle", "Agent access is on, no agent call yet. Click for the activity feed.");
+    if (!on && feedOpen) feedShow(false);
+    if (typeof updateTitle === "function") updateTitle();
+  }
+  const hhmmss = ms => { const d = new Date(ms || 0), p = n => String(n).padStart(2, "0"); return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); };
+  function feedRow(e) {
+    const li = el("li", "agentfeed-row" + (e.ok ? "" : " refused"));
+    li.appendChild(el("span", "agentfeed-at", hhmmss(e.at)));
+    li.appendChild(el("span", "agentfeed-tool", String(e.tool || "")));
+    li.appendChild(el("span", "agentfeed-client", String(e.client || "")));
+    li.appendChild(el("span", "agentfeed-st", e.ok ? tr("agent-feed-ok", "ok") : tr("agent-feed-refused", "refused")));
+    if (!e.ok && e.error) li.title = String(e.error);
+    return li;
+  }
+  function feedPaint() {
+    if (!panel) return;
+    const ul = panel.querySelector("ul");
+    ul.textContent = "";
+    if (!feed.length) ul.appendChild(el("li", "agentfeed-empty", tr("agent-feed-empty", "No agent calls yet.")));
+    for (let i = feed.length - 1; i >= 0; i--) ul.appendChild(feedRow(feed[i]));   // newest first
+  }
+  async function feedShow(open) {
+    feedOpen = !!open;
+    if (feedOpen && !panel) {
+      panel = el("aside"); panel.id = "agentfeed"; panel.hidden = true;
+      const h = el("div", "agentfeed-head");
+      h.appendChild(el("span", null, tr("agent-feed-title", "Agent activity")));
+      const x = el("button", "sbtn", "×");
+      x.setAttribute("aria-label", tr("agent-feed-close", "Close")); x.title = x.getAttribute("aria-label");
+      x.onclick = ev => { ev.stopPropagation(); feedShow(false); };
+      h.appendChild(x); panel.appendChild(h); panel.appendChild(el("ul"));
+      document.body.appendChild(panel);
+    }
+    if (feedOpen) { try { feed = (await inv("agent_activity")) || []; } catch (e) { console.error("[agent] activity:", e); } feedPaint(); }
+    if (panel) panel.hidden = !feedOpen;
+    if (typeof updateTitle === "function") updateTitle();
+  }
+  function onActivity(e) {
+    feed.push(e || {}); while (feed.length > FEED_MAX) feed.shift();
+    clearTimeout(activeT);
+    activeT = setTimeout(() => { activeT = 0; badgePaint(); }, ACTIVE_MS);
+    if (feedOpen) feedPaint();
+    badgePaint();
+  }
+  /* census (OPENSIDIAN_CENSUS=1 only): [agentb:<hidden|idle|active>/<feed open 1|0>/<feed rows>/<x>,<y>] */
+  function btok() {
+    const b = badge; if (!b) return "";
+    const r = b.hidden ? null : b.getBoundingClientRect();
+    return " [agentb:" + (b.hidden ? "hidden" : b.dataset.st) + "/" + (feedOpen && panel && !panel.hidden ? 1 : 0) + "/" +
+      (panel ? panel.querySelectorAll("li.agentfeed-row").length : 0) +
+      (r ? "/" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) : "") + "]";
+  }
+  // boot: the runtime may have started before this page listened — ask once the vault is bound
+  (async () => {
+    for (let i = 0; i < 30 && !R; i++) {
+      try { await refresh(); } catch (_) { await new Promise(r => setTimeout(r, 1000)); }
+    }
+    if (R) { on = !!R.running; try { feed = (await inv("agent_activity")) || []; } catch (_) {} badgePaint(); }
+  })();
+
+  window.__osAgent = { build, refresh, tok: () => tok() + btok(), get: () => R, feedShow };
   // the runtime's session table changed (connect, revoke, access off): the open pane follows
-  try { T.event.listen("agent:sessions", () => { if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
+  try { T.event.listen("agent:sessions", e => { on = !!(e.payload && e.payload.on); badgePaint(); if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
+  try { T.event.listen("agent:activity", e => onActivity(e.payload)); } catch (_) {}
 })();
