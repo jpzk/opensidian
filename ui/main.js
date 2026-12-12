@@ -9294,7 +9294,9 @@ async function excalNoteOpen(name, how) {
   if (!EXCAL.isDrawingNote(p)) return false;
   /* only a drawing note that EXISTS: "X.excalidraw" is also the name a plain drawing's tab carries, and
      X.excalidraw.md must never be opened (or created) for it */
-  let f = null; try { f = PLG.app.vault.getAbstractFileByPath(p); } catch (_) {}
+  /* existence from the native note list (list_notes): restricted mode has no populated plugin vault index */
+  let f = Array.isArray(notesCache) && notesCache.includes(String(name));
+  if (!f) { try { f = !!PLG.app.vault.getAbstractFileByPath(p); } catch (_) {} }
   if (!f) { exNop.miss++; exNop.last = "miss:" + name; return false; }
   /* already shown: never reload a live view in place (a reload would drop its unsaved scene) */
   let open = []; try { open = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW).filter(l => l && l.view && l.view.path === p); } catch (_) {}
@@ -9303,7 +9305,8 @@ async function excalNoteOpen(name, how) {
   return !!(await openExcal(p, null, how === "replace" ? "here" : "tab"));
 }
 const exNop = { open: 0, keep: 0, miss: 0, last: "-" };   // diagnostic counters of the drawing-note route
-CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" : "");
+CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" +
+  (EXCAL.loadLog ? " [exld:" + EXCAL.loadLog.n + "|" + String(EXCAL.loadLog.last).replace(/[|\]\[]/g, "_") + "]" : "") : "");
 /* "Excalidraw: Create new drawing" (command + ribbon): a NEW plain Untitled[ N].excalidraw (upstream JSON, empty
    scene) in the active file's folder through excal_io create (O_EXCL: an existing name is never overwritten, the
    next free name is taken), opened in a new tab. */

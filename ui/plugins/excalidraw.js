@@ -106,6 +106,7 @@
     const { X, app } = deps;
     const changed = () => { if (typeof deps.changed === "function") try { deps.changed(); } catch (_) {} };
     const views = new Set();
+    const loadLog = { n: 0, last: "-" };   // diagnostic: loads and the element count each one parsed from disk ([exld:] census)
 
     /* the props that keep the editor offline (see header). Network-on props are added in ONE place
        (netProps), and only while the per-vault toggle is on with the app-side consent grant. */
@@ -304,6 +305,7 @@
         if (seq !== this._seq) return;
         try { parsed = codec.parseDrawing(text, kind); }
         catch (e) { this.path = p; this.kind = kind; this.setError(tx("excal-err-parse", "This drawing could not be read; the file was left unchanged: " + errText(e), { error: errText(e) })); return; }
+        loadLog.n++; loadLog.last = String(p).split("/").pop() + "=" + ((parsed.scene && Array.isArray(parsed.scene.elements)) ? parsed.scene.elements.filter(e => e && !e.isDeleted).length : -1) + "/" + String(text).length;
         const m = await md;
         if (seq !== this._seq) return;
         /* the drawing's own inline images (scene.files, attacker text): only allow-listed, sniff-checked data: URLs
@@ -589,7 +591,7 @@
     };
     /* the bytes of a new, empty plain drawing (upstream JSON envelope, via the codec) */
     const newFileText = async () => (await loadCodec()).serializeDrawing({ elements: [], appState: {}, files: {} }, null, "excalidraw");
-    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries };
+    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, loadLog, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries };
   }
 
   Object.defineProperty(window, "__osExcalFactory", {
