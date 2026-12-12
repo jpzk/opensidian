@@ -2890,6 +2890,6 @@ html.os-mac #stabs { padding-top: 30px }
 .oscal-preview { position: fixed; z-index: 65; max-height: 50vh; overflow: hidden; box-sizing: border-box; padding: 10px 12px; border-radius: 6px;
   background: var(--background-primary, var(--bg-elevated)); border: 1px solid var(--background-modifier-border, var(--border)); box-shadow: 0 4px 14px var(--shadow-popover); color: var(--text-normal, var(--text-chrome)) }
 .oscal-preview-title { font-weight: 600; margin-bottom: 6px }
-.oscal-preview-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45 }
+.oscal-preview-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; max-height: calc(50vh - 48px); overflow: hidden }
 .oscal-sh { font-weight: 600; margin: 14px 0 4px; color: var(--text-chrome) }
 .ctxmenu div.oscal-cur { font-weight: 600 }

@@ -296,7 +296,7 @@ var CAL = null;
     root.append(head, tbl);
     for (const c of cells) paintCell(c, today, act);
     for (const w of weeks) paintWeek(w, act);
-    pane.textContent = ""; pane.appendChild(root);
+    pane.textContent = ""; pane.appendChild(root); reanchor();
     if (hadFocus) { const x = pane.querySelector('[data-calf="' + (/^\d{4}-/.test(hadFocus) ? fdate : hadFocus) + '"]'); if (x) x.focus(); }
     const names = cells.map(c => c.name).concat(weeks.map(w => w.name));
     fetchInfo(names).then(ch => { if (ch && on()) { for (const c of cells) paintCell(c, today, activeName()); for (const w of weeks) paintWeek(w, activeName()); ut(); } });
@@ -452,6 +452,18 @@ var CAL = null;
       if (!exists(n)) return;   // a day without a note: no menu
       noteMenu(ev, n);
     });
+  }
+  /* the preview goes with any other key (ctrl+, opening Settings), a press outside it, or the pointer leaving both
+     the cell and the preview; a repaint re-anchors it to the new cell of the same note, else drops it (a re-render
+     after a Ctrl-click split detached the hovered cell, no mouseleave ever came and the preview covered Settings) */
+  const inHov = t => !!(hov && t && t.nodeType === 1 && (hov.box.contains(t) || (hov.el.isConnected && hov.el.contains(t))));
+  document.addEventListener("keydown", ev => { if (hov && !["Control", "Meta", "Shift", "Alt"].includes(ev.key)) hidePreview(); }, true);
+  document.addEventListener("mousedown", ev => { if (hov && !hov.box.contains(ev.target)) hidePreview(); }, true);
+  document.addEventListener("mousemove", ev => { if (hov && !inHov(ev.target)) hidePreview(); }, true);
+  function reanchor() {
+    if (!hov || hov.el.isConnected) return;
+    const c = cells.find(x => x.name === hov.name) || weeks.find(x => x.name === hov.name);
+    if (c) hov.el = c.el; else hidePreview();
   }
   document.addEventListener("keydown", ev => { if ((ev.key === "Control" || ev.key === "Meta") && hovEl && on()) { const c = cells.find(x => x.el === hovEl) || weeks.find(x => x.el === hovEl); if (c) showPreview(hovEl, c.name); } }, true);
   async function showPreview(td, name) {
