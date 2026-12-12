@@ -17,7 +17,8 @@
 #      xdotool (a real key press on the real dialog — there is no bypass).
 #   4. tools/list (Suggest => 20 tools), note_read of a vault note, note_propose_edit
 #      (the note's sha256 on disk must be unchanged), and note_edit, which Suggest mode
-#      refuses with an isError result naming Edit mode.
+#      refuses: the app asks in a native dialog, this script presses Deny, and the call
+#      gets an isError result naming Edit mode.
 # Output: timestamped log; last line "RESULT: PASS" | "RESULT: FAIL <why>" (rc 0 / 1).
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -136,11 +137,26 @@ log(f"sha256 on disk after  {after}")
 check(res.get("isError") is False, "note_propose_edit accepted as a proposal")
 check(before == after, "the note's bytes on disk are unchanged by the proposal")
 
+# The refused call is put to the user in a native dialog ("opensidian: agent was refused");
+# the call waits for the answer. This script is the user and presses Deny (alt+d, the default).
+denied = [False]
+def press_deny():
+    if denied[0]: return
+    wins = subprocess.run(["xdotool", "search", "--name", "agent was refused"], capture_output=True, text=True).stdout.split()
+    if not wins: return
+    w = wins[-1]
+    title = subprocess.run(["xdotool", "getwindowname", w], capture_output=True, text=True).stdout.strip()
+    log(f"refused-call dialog up: window {w} '{title}' -> pressing Deny (alt+d)")
+    subprocess.run(["xdotool", "windowfocus", "--sync", w])
+    subprocess.run(["xdotool", "key", "--window", w, "--clearmodifiers", "alt+d"])
+    denied[0] = True
+
 r = reply(send("tools/call", {"name": "note_edit", "arguments": {
     "path": "smoke.md", "base_hash": base,
-    "hunks": [{"mode": "append", "new_text": "x"}]}}))
+    "hunks": [{"mode": "append", "new_text": "x"}]}}), timeout=60, tick=press_deny)
 res = r["result"]; text = json.dumps(res)
 log(f"note_edit: {text[:300]}")
+check(denied[0], "the refused note_edit asked the user (native dialog shown)")
 check(res.get("isError") is True and "Edit mode" in text, "note_edit refused with isError naming Edit mode")
 check(sha() == before, "the note is still unchanged")
 
