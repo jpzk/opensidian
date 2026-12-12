@@ -15,7 +15,11 @@
 #   bundles[]    -> one "file" component for the bundle bytes (sha256) that dependsOn the npm
 #                   components read from its COMMITTED package-lock.json (non-dev packages:
 #                   version + integrity + resolved); dev-only build tools (esbuild) are left out
-#                   because they are not shipped.
+#                   because they are not shipped. A package the lock's bundles[].packages marks
+#                   bundled:false (resolved by npm but not an input of the bundle, e.g. stubbed out)
+#                   is not shipped either: it is not a component; the bundle file component lists
+#                   it in an opensidian:resolved_not_bundled property. License: the package-lock's,
+#                   else the lock's bundles[].packages[].license (never "UNKNOWN": no license = fail).
 #
 # Usage: scripts/supply-chain/vendor-sbom.sh [> vendor.cdx.json]
 #   VENDOR_DIR=<dir> (default ui/vendor), LOCK=<file>, NPM_REGISTRY=<url> are passed to vendor-verify.sh
@@ -70,10 +74,18 @@ while IFS= read -r b; do
   [ -f "$pl" ] || { echo "vendor-sbom: missing $pl" >&2; exit 1; }
   bref="file:ui/vendor/$(jq -r .path <<<"$b")"
   : >"$tmp/bdeps"
-  jq -c '.packages | to_entries[] | select(.key != "" and (.value.dev // false) == false)
-         | {name: (.key | sub("^.*node_modules/"; "")), version: .value.version,
-            integrity: .value.integrity, resolved: .value.resolved, license: .value.license}' "$pl" >"$tmp/pkgs"
+  jq -c --argjson bp "$(jq -c '[.packages[]?]' <<<"$b")" '
+         .packages | to_entries[] | select(.key != "" and (.value.dev // false) == false)
+         | (.key | sub("^.*node_modules/"; "")) as $n | .value as $v
+         | ([$bp[] | select(.name == $n and .version == $v.version)][0] // {}) as $lp
+         | {name: $n, version: $v.version, integrity: $v.integrity, resolved: $v.resolved,
+            license: ($v.license // (if ($lp.license // "UNKNOWN") == "UNKNOWN" then null else $lp.license end)),
+            bundled: ($lp.bundled // true)}' "$pl" | sort -u >"$tmp/pkgs_all" # npm may nest one name+version at several paths
+  jq -c 'select(.bundled == true)' "$tmp/pkgs_all" >"$tmp/pkgs"
+  nb=$(jq -r 'select(.bundled == false) | "\(.name)@\(.version)"' "$tmp/pkgs_all" | sort -u | paste -sd' ' -)
   while IFS= read -r p; do
+    [ "$(jq -r '.license // ""' <<<"$p")" != "" ] \
+      || { echo "vendor-sbom: $(jq -r '"\(.name)@\(.version)"' <<<"$p") in $pl has no license (package-lock nor lock)" >&2; exit 1; }
     hex=$(sri_hex "$(jq -r .integrity <<<"$p")")
     jq -c --arg hex "$hex" --arg pl "ui/vendor/$(jq -r .package_lock <<<"$b")" '
       (.name | sub("^@"; "%40")) as $pn
@@ -86,12 +98,13 @@ while IFS= read -r b; do
     jq -r '(.name | sub("^@"; "%40")) as $pn | "pkg:npm/\($pn)@\(.version)"' <<<"$p" >>"$tmp/bdeps"
   done <"$tmp/pkgs"
   [ -s "$tmp/bdeps" ] || { echo "vendor-sbom: $pl has no packages" >&2; exit 1; }
-  jq -c --arg ref "$bref" '{type: "file", "bom-ref": $ref, name: $ref | sub("^file:"; ""),
+  jq -c --arg ref "$bref" --arg nb "$nb" '{type: "file", "bom-ref": $ref, name: $ref | sub("^file:"; ""),
       licenses: [{license: {id: .license}}], hashes: [{alg: "SHA-256", content: .sha256}],
       description: ."$comment",
       properties: ([{name: "opensidian:loaded_by", value: .loaded_by},
                    {name: "opensidian:built_with", value: "\(.built_with.tool) \(.built_with.version)"}]
-                  + [(.files // [])[] | {name: "opensidian:file", value: "ui/vendor/\(.path) sha256:\(.sha256) <- \(.source)"}])}' <<<"$b" >>"$tmp/comps"
+                  + [(.files // [])[] | {name: "opensidian:file", value: "ui/vendor/\(.path) sha256:\(.sha256) <- \(.source)"}]
+                  + (if $nb == "" then [] else [{name: "opensidian:resolved_not_bundled", value: $nb}] end))}' <<<"$b" >>"$tmp/comps"
   jq -Rn -c --arg ref "$bref" '{ref: $ref, dependsOn: [inputs]}' <"$tmp/bdeps" >>"$tmp/deps"
 done <"$tmp/bundles"
 

@@ -838,6 +838,2994 @@
         "reason": "operator-waiver",
         "approved": "operator (jpzk) 2026-12-04: versions published within the last six weeks MAY be used (dependency refresh round 2); >= 7 days old, version + hash pinned, registry integrity + provenance checked"
       }
+    },
+    {
+      "name": "excalidraw",
+      "path": "excalidraw/excalidraw.js",
+      "sha256": "a0cbdf2143ee40902d037622c2dd262566ca0523d3a4c74db9225800e27fd643",
+      "license": "MIT",
+      "$comment": "esbuild IIFE of upstream @excalidraw/excalidraw 0.18.1 (MIT) + react/react-dom 19.3.1: no upstream file matches its bytes; components come from build/package-lock.json (bundled:true = in esbuild metafile inputs; bundled:false = resolved by npm but tree-shaken/stubbed, e.g. @excalidraw/mermaid-to-excalidraw and its mermaid deps, never shipped). Why a build: react/react-dom 19 and several deps (lodash.*, pica, png-chunks-*, ...) ship CommonJS only, so the prebuilt ESM dist/prod cannot load in WebKit without a CJS->ESM transform.",
+      "build_dir": "excalidraw/build",
+      "package_lock": "excalidraw/build/package-lock.json",
+      "bytes": 4435791,
+      "added": "2026-12-12",
+      "loaded_by": "ui/plugins/excalidraw.js injects <script src=vendor/excalidraw/excalidraw.js> on the first open of a drawing (core plugin enabled only); classic IIFE publishing one frozen global window.OpensidianExcalidraw; window.EXCALIDRAW_ASSET_PATH = vendor/excalidraw/ (fonts same-origin)",
+      "built_with": {
+        "tool": "esbuild",
+        "version": "0.28.2",
+        "published": "2026-08-08",
+        "license": "MIT",
+        "platform_pkg": "@esbuild/linux-x64 0.28.2 (same date)",
+        "node": "v24.22.2 linux-x64 (2026-10-27), tarball sha256 checked against nodejs.org SHASUMS256.txt (GPG signature not checked)",
+        "flags": "--bundle --format=iife --platform=browser --target=es2022 --minify --charset=utf8 --legal-comments=none --conditions=production --define:process.env.NODE_ENV=\"production\" --alias:@excalidraw/mermaid-to-excalidraw=./stub-mermaid.js + MIT banner; run under unshare -rn (no network)",
+        "shipped": false
+      },
+      "patch": "exactly one: the esm.sh font fallback URL (https://esm.sh/) in dist/prod is rewritten to ./opensidian-no-remote-fallback/ so a missing font never leaves the app origin; build.sh asserts 1 hit before, 0 after",
+      "recipe": "ui/vendor/excalidraw/build/ (package.json, package-lock.json, entry.js, stub-mermaid.js, banner.txt, build.sh): lock (npm --before cutoff) | check (publish dates + integrity vs registry) | fetch (sha512-verified tarballs + SHA256SUMS) | build (offline npm ci from the verified tarballs, patch, esbuild) | bundled (metafile -> package list); CMP=ui/vendor/excalidraw/excalidraw.js asserts byte identity",
+      "pin_rule": "every package exact, published on or before 2026-10-31T23:59:59Z (>= 6 weeks before added); lockfile generated with npm --before=2026-10-31T23:59:59Z, every entry re-checked against the registry (time + dist.integrity); @excalidraw/excalidraw pinned to its registry sha512",
+      "license_file": "excalidraw/excalidraw.LICENSE (Excalidraw, MIT) + excalidraw/THIRD-PARTY.md (license texts of the 83 bundled packages, from their npm tarballs) + excalidraw/fonts/<Family>/LICENSE (OFL-1.1, Comic Shanns MIT)",
+      "files": [
+        {
+          "path": "excalidraw/excalidraw.LICENSE",
+          "source": "https://raw.githubusercontent.com/excalidraw/excalidraw/a2ec2889babf7d2295469c6d90ebe77fae57df84/LICENSE",
+          "sha256": "1352d204fdb90d5e482c13139d848bc2c9300a9a7de358a0a558a23e72d0d8be",
+          "$comment": "MIT text of Excalidraw from git tag v0.18.1 (the npm tarball ships none)"
+        },
+        {
+          "path": "excalidraw/fonts/Virgil/LICENSE",
+          "source": "https://raw.githubusercontent.com/excalidraw/virgil/3d4c829dc85b455d4646631ac52bc1517df04217/LICENSE.md",
+          "sha256": "a3ac9cdc65ef304ffb095d8cc877ee93bf1bffa88269693cd42ddf001650ffd0",
+          "license": "OFL-1.1"
+        },
+        {
+          "path": "excalidraw/fonts/Cascadia/LICENSE",
+          "source": "https://raw.githubusercontent.com/microsoft/cascadia-code/56bcca3f2c1e4cb19458954f0e2bb4635960df91/LICENSE",
+          "sha256": "51882cd3cdba4e16f220f44ddb08a635c38c44ea6e0975db2574f4be6f958238",
+          "license": "OFL-1.1"
+        },
+        {
+          "path": "excalidraw/fonts/ComicShanns/LICENSE",
+          "source": "https://raw.githubusercontent.com/shannpersand/comic-shanns/b98eee0894464de98754d6c89ffdfb8c29ce9e45/LICENSE",
+          "sha256": "6a8855512749568a12153c13b328bb1b8d1eefb89e7b997777667c988db11055",
+          "license": "MIT"
+        },
+        {
+          "path": "excalidraw/fonts/Liberation/LICENSE",
+          "source": "https://raw.githubusercontent.com/liberationfonts/liberation-fonts/49e1358e4017577429c9f8c39a3e6e879093264e/LICENSE",
+          "sha256": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+          "license": "OFL-1.1"
+        },
+        {
+          "path": "excalidraw/fonts/Lilita/LICENSE",
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/lilitaone/OFL.txt",
+          "sha256": "255d5debbb80eb2ea762644311f266a279e8778f00156655a516e2b7781a63e1",
+          "license": "OFL-1.1"
+        },
+        {
+          "path": "excalidraw/fonts/Nunito/LICENSE",
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/nunito/OFL.txt",
+          "sha256": "580df76c95a1ec5ab878ceb25bb3d85c6a076804e9c970c8c6972aea775fdf65",
+          "license": "OFL-1.1"
+        },
+        {
+          "path": "excalidraw/fonts/Assistant/LICENSE",
+          "source": "https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/assistant/OFL.txt",
+          "sha256": "7eaf6282cfab122b99ffd62a122fc27b6c3c8f2c65b56ff9b3a25badbc64887d",
+          "license": "OFL-1.1"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/LICENSE",
+          "source": "https://raw.githubusercontent.com/lxgw/kose-font/482c704d8ff0a08c8ea3245ceb168c2e37e50d36/OFL.txt",
+          "sha256": "0df7e09be4c2c850a48bd8beb9cd64b343aad49cd5d3f6cfb2ad2e3d28a56ca4",
+          "license": "OFL-1.1"
+        }
+      ],
+      "assets": [
+        {
+          "path": "excalidraw/excalidraw.css",
+          "sha256": "e72092760bae272ebe075bdadaff7f82909d318c5d819313185b19e99be31e49"
+        },
+        {
+          "path": "excalidraw/THIRD-PARTY.md",
+          "sha256": "12ca61a63ab682d4ff3c967f83ead91d4315b246784ae6246ecd637d4aa86911"
+        },
+        {
+          "path": "excalidraw/fonts/Excalifont/LICENSE",
+          "sha256": "3e62dcfb6220ccee45e1e1e262444b9f3d89964781edfcb289e11bff5d71d68d"
+        },
+        {
+          "path": "excalidraw/fonts/Assistant/Assistant-Bold.woff2",
+          "sha256": "e0cdd332ce039770e93ec44336b6db65f931940f42b0342aad35a06e7f991d29"
+        },
+        {
+          "path": "excalidraw/fonts/Assistant/Assistant-Medium.woff2",
+          "sha256": "81a9f280ce6a790f20ca8cd521183caa430f1f7fdc0752c36ef1cc6dc828ac57"
+        },
+        {
+          "path": "excalidraw/fonts/Assistant/Assistant-Regular.woff2",
+          "sha256": "76945f09225aae65bdbd204cb4ac40d4caa4ff67150e5074bab1a04d1b778fc3"
+        },
+        {
+          "path": "excalidraw/fonts/Assistant/Assistant-SemiBold.woff2",
+          "sha256": "bba47a7d1b185a4a2e0d265ec82aeac5dbc2dc9cb0f482a2ff57cbdfe4e5045d"
+        },
+        {
+          "path": "excalidraw/fonts/Cascadia/CascadiaCode-Regular.woff2",
+          "sha256": "5bce041e0fcce617e35efbc335b1372d27a84acb65fb464c65ff80ab3424a885"
+        },
+        {
+          "path": "excalidraw/fonts/ComicShanns/ComicShanns-Regular-279a7b317d12eb88de06167bd672b4b4.woff2",
+          "sha256": "fa930fceb529a4b51ba3055d590302722c27704f6a6357495873950136b1e2ea"
+        },
+        {
+          "path": "excalidraw/fonts/ComicShanns/ComicShanns-Regular-6e066e8de2ac57ea9283adb9c24d7f0c.woff2",
+          "sha256": "782f24081b810b8de9f04da055007ce4f1445c18abbf096c831f8888d65935c1"
+        },
+        {
+          "path": "excalidraw/fonts/ComicShanns/ComicShanns-Regular-dc6a8806fa96795d7b3be5026f989a17.woff2",
+          "sha256": "61c376d32e1773588f6163599aed24fe0387b5a5cb622bd200455f20c2b36a87"
+        },
+        {
+          "path": "excalidraw/fonts/ComicShanns/ComicShanns-Regular-fcb0fc02dcbee4c9846b3e2508668039.woff2",
+          "sha256": "ee641c2e35730c3e6e3826855f1b6cc3b343a017c3e216e4e4a2e47010c53ad1"
+        },
+        {
+          "path": "excalidraw/fonts/Excalifont/Excalifont-Regular-349fac6ca4700ffec595a7150a0d1e1d.woff2",
+          "sha256": "a0637cff365c7344d2f7a15905a1f74dceaf56b5ac2ff913d150358bed6921f0"
+        },
+        {
+          "path": "excalidraw/fonts/Excalifont/Excalifont-Regular-3f2c5db56cc93c5a6873b1361d730c16.woff2",
+          "sha256": "18ea9be1dd6b5a67b057f44eba8e34cb290f88308c272bcf35c79c1a220d0d7b"
+        },
+        {
+          "path": "excalidraw/fonts/Excalifont/Excalifont-Regular-41b173a47b57366892116a575a43e2b6.woff2",
+          "sha256": "c96649a5f96e2faa9143ee94e5b590b5afb08092f8d67c67f09cef332d66e4a7"
+        },
+        {
+          "path": "excalidraw/fonts/Excalifont/Excalifont-Regular-623ccf21b21ef6b3a0d87738f77eb071.woff2",
+          "sha256": "b004007be100261e58188cf8a0f7e850e997702f35d57110915995cd880e49f1"
+        },
+        {
+          "path": "excalidraw/fonts/Excalifont/Excalifont-Regular-a88b72a24fb54c9f94e3b5fdaa7481c9.woff2",
+          "sha256": "e4423b318e11432aff2e6e865e300b7ca270f92321a3f56632268fede01c1b48"
+        },
+        {
+          "path": "excalidraw/fonts/Excalifont/Excalifont-Regular-b9dcf9d2e50a1eaf42fc664b50a3fd0d.woff2",
+          "sha256": "b424d16da4398be3e9852857a54ff70e043c8e2ec5c4444dbf7f88d7469b9859"
+        },
+        {
+          "path": "excalidraw/fonts/Excalifont/Excalifont-Regular-be310b9bcd4f1a43f571c46df7809174.woff2",
+          "sha256": "4fb8ad69be9aeac5664d99e5aa3a68a27ea40c98943b80387f7cd55c034fcc93"
+        },
+        {
+          "path": "excalidraw/fonts/Liberation/LiberationSans-Regular.woff2",
+          "sha256": "006a2b28cbbeeaec937d1b367d0949f5f48ef4b2e7b4e1d8dc7a799d2d639be8"
+        },
+        {
+          "path": "excalidraw/fonts/Lilita/Lilita-Regular-i7dPIFZ9Zz-WBtRtedDbYE98RXi4EwSsbg.woff2",
+          "sha256": "2b6568c7a0f16300bc6c8d292bd426c361fcdb40699c2cbfab2bd3e9e6993dea"
+        },
+        {
+          "path": "excalidraw/fonts/Lilita/Lilita-Regular-i7dPIFZ9Zz-WBtRtedDbYEF8RXi4EwQ.woff2",
+          "sha256": "8d6cd0f298738a92ca9bf6e13f54a9191afd06ce04ea00ebbf24499c017191b7"
+        },
+        {
+          "path": "excalidraw/fonts/Nunito/Nunito-Regular-XRXI3I6Li01BKofiOc5wtlZ2di8HDIkhdTA3j6zbXWjgevT5.woff2",
+          "sha256": "e512f2d7c9fe062b1acf8f6ea64d4bfd89a77d26728150977627e445c7b6e937"
+        },
+        {
+          "path": "excalidraw/fonts/Nunito/Nunito-Regular-XRXI3I6Li01BKofiOc5wtlZ2di8HDIkhdTQ3j6zbXWjgeg.woff2",
+          "sha256": "6d1626aac658786e37e78e0adce3ffffddbd75abc923d72e45a7168bd80053da"
+        },
+        {
+          "path": "excalidraw/fonts/Nunito/Nunito-Regular-XRXI3I6Li01BKofiOc5wtlZ2di8HDIkhdTk3j6zbXWjgevT5.woff2",
+          "sha256": "3e7f76fcc8798b8bba4d6bcc06bdb0d788f6e89706c1d6e64ac81d65ca683c14"
+        },
+        {
+          "path": "excalidraw/fonts/Nunito/Nunito-Regular-XRXI3I6Li01BKofiOc5wtlZ2di8HDIkhdTo3j6zbXWjgevT5.woff2",
+          "sha256": "7928f47b21192cb6fdb2f46b71a474a3bd2fd608945c5ad7d7ed6bde8b0ae24c"
+        },
+        {
+          "path": "excalidraw/fonts/Nunito/Nunito-Regular-XRXI3I6Li01BKofiOc5wtlZ2di8HDIkhdTs3j6zbXWjgevT5.woff2",
+          "sha256": "5117398298dd0dba3c95a406ff12fbeb88289fa4e913e3a5cf482cafe7f7071a"
+        },
+        {
+          "path": "excalidraw/fonts/Virgil/Virgil-Regular.woff2",
+          "sha256": "2279cf7daf1c42a3a53b2c1437ad72f0050efb67ac263e0245f67612fd766714"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-019d66dcad46dc156b162d267f981c20.woff2",
+          "sha256": "7404ad8086cf238269c6f6aa3ecb754dac903c7b28be88d1f683b9eab7c463e6"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-04b718e5623574919c8b0dea5f301444.woff2",
+          "sha256": "cfdf67b97d5eee43f06d4fd6c8d8a1136d66e3391c3500341cef41bf39672559"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-069e77aac84590e2e991d0a0176d34f2.woff2",
+          "sha256": "9a8e521a24e531cbeadfbd2750108c48aef9c0f13b0c0840e2cc9fae3257aed4"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-06c77b8c66e51ed6c63ccb502dd8b8af.woff2",
+          "sha256": "cc2e553954218cc43f5f6f7cf54136d4d0a4317b88d670ae1940797545bdec61"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-08e0dc436ad0ad61ba5558db0674d762.woff2",
+          "sha256": "101960c709c4a146a181f002808861249fe13ede28fc2d9cff24175715191abc"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-093b9ef39a46ceae95a1df18a0a3a326.woff2",
+          "sha256": "819bbcac2468e1b44363442bca0a7a894883c32ce5cf9b28f707d94304a8a3ed"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-095c169f3314805276f603a362766abd.woff2",
+          "sha256": "7f05badb0edb31118c69aa6f9bd20b13e737b5719f816617d342a50dc51c9506"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-09850c4077f3fffe707905872e0e2460.woff2",
+          "sha256": "4cd090f380a82950208e5ff0b83b63f82d9a998881dfa12a8b8a8e6c7fd298bf"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-0986d134c05864f5025962eef9f994a0.woff2",
+          "sha256": "76cdc801e75369e01fe0907f0e603a699dccf1fa0d880a717b8dceb0c8751806"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-0b5d723fdc4e249c140f0909e87d03b4.woff2",
+          "sha256": "4a5ab634a6839e983344645d82d31d85a1786fd4e81d344f8544181158a86c45"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-0f626226ba1272e832aea87bafd9720e.woff2",
+          "sha256": "c261de5643a0b6fdfeb3fa6c43548dc6270f19756532c2953a4c8f74a1bb670d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-0f7fb1e0d5015bb1371343153ecf7ce3.woff2",
+          "sha256": "7d92022e9005636c778ebccb89ca8ab3a17c7d99e17201c422ce833e4d4e0e04"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-0fa55a080fcd0f9dc2e0b0058b793df8.woff2",
+          "sha256": "a3531eb15218eca282196405dca5e502a0b0ce14d82824ee5c3104e241f12c56"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-0facdf1ea213ba40261022f5d5ed4493.woff2",
+          "sha256": "4692019d3f011ff2b8c012ef4d5bcb9d649259bb3e68b8d5eded06fd5f6948ff"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-10a7ae9a371830a80c3d844acf1c02d7.woff2",
+          "sha256": "343e81a0225cf0848a0c5c3df11589aba1386a8ea954fa549dd8749384e54c15"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-112c051027b2d766c19a519f6ee1f4f7.woff2",
+          "sha256": "64d5521ca4b191e41422c2a1e775aae43a831a720a96c64b42d70a2229e1bec7"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-11c345711937f0ba4b8f7b6b919c8440.woff2",
+          "sha256": "cb5cc5380aa885e6ea2d9502f15673ffe1e96d08a8e240cadc8a9a9e727a85d2"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-12b52b58eb3df36804b9a654ec9ee194.woff2",
+          "sha256": "d10137e035185e36212a9ec70ea8c2b0b10f30b175f9543f57412a6f48abfddf"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-13ae07ed2e272d26d59bc0691cd7117a.woff2",
+          "sha256": "4f0db89e7086b5eef3a83dc41d81ee3d46f9d7ae761e150e5689684e95ceb022"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-13d2887ec8ee73c43acdabc52a05af7b.woff2",
+          "sha256": "b8a3f1ac2323db2a1ef228f021be3d13b1190ed7c1f4af6b0d50d0c4d454adbc"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-145aa02cdd91946e67dc934e1acffe75.woff2",
+          "sha256": "96f696dd01f2534ceca68a6c9795f927c7c1dd276f7e97069cc7d76d85c9156c"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-15dc6d811c9cd078f9086a740d5a1038.woff2",
+          "sha256": "b62e88759e83e6898a7c7588f8587d064aba185b9e6b9b79c15c22c7b195225f"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-173945821411c09f70c95f98d590e697.woff2",
+          "sha256": "ef5693cd230dcc67a120cf627d59d9b66acab7b8f356f9a36c3a1e2edf479f0a"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-1b611157cd46bb184d4fa4dae2d6a2b8.woff2",
+          "sha256": "5b79154058f247d013a6561ba070b044911b3206e872ce8a2476392245f9de27"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-1e6fd68f1f3902ce48ce8c69df385622.woff2",
+          "sha256": "7a1db91b8de7dee60467eafa390af5aa6e8ad313e6b6fb62c31e7a03ea26f385"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-1ee544f0f1dac422545c505baa788992.woff2",
+          "sha256": "4c478c0638b0ede25838805d6f99badcc57fbf022e44562c9194c0c75118f1c1"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-1fdc0c67ed57263a80fd108c1f6ccf24.woff2",
+          "sha256": "cdc443c022e8300966f91ec8b3185953579979dd5bffbcc66b498fe6b71e6c39"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-203b0e569e3b14aac86a003dc3fa523e.woff2",
+          "sha256": "ddfc3cd617e83e271190a01fcfeb8625cd5ff9c105ca362c8804b7f762e595b2"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-20cc1bbf50e7efb442756cb605672c1f.woff2",
+          "sha256": "27dce6f37362f4ad1495da86e9aa9ec808237d41d69d3f2f13d54ccbfe504c83"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-20e7bf72fa05de9adf7dbcc7bf51dde6.woff2",
+          "sha256": "d9742a018d17fea1da72556502ef20d02b5cb80ddd571e539b60ce26cd19d4df"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-21430ee05a1248901da8d0de08744d47.woff2",
+          "sha256": "d7d7130ac4a5ce5cf5f0a01f408267133cde16ef2966dfb35a9fc5a37f762cf8"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-23686f7f29da6e8008c36dd3a80c83d6.woff2",
+          "sha256": "ab60b69500468e81eb3a6796b8e23560699e2de1be596956bd1832256fae9d44"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-23ad2d71b280f00b1363b95b7bea94eb.woff2",
+          "sha256": "e8dec71d8ede1b9b9f3d7325e1ea31432474a83095719bd2149852fef4794ed5"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-23f228f3999c01983860012330e4be08.woff2",
+          "sha256": "20a7232989878afcad6de84b68872facaf96fb85c6827f0457d532c1cbf6bbcc"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-24476a126f129212beb33f66853ea151.woff2",
+          "sha256": "c0c147e916a32a86306f2f9864982d87fdf41b6a0c3d1ed77c2aabd2ed772a94"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-24a21c1e4449222e8d1898d69ff3a404.woff2",
+          "sha256": "e49f1063fddb7928f50c6490912df4bce1042795bd372ce0673cc0d87beec559"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-25b7f38e18f035f96cb5e547bd2bd08c.woff2",
+          "sha256": "a6ec4baa25d737b49526c152b69a98e66373e3ab2a337ca1c7a895d7a6d8b45b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-29cec36cd205b211da97acabaa62f055.woff2",
+          "sha256": "9ab470df6c456a0a376521f52fc8a857849ad15c640b6c8fae020fbdeb0cde0b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-2a26d20a23b00898ce82f09d2ee47c3f.woff2",
+          "sha256": "d85471a49823e8757af9c1c7d920fbfb4ccdb9660e06f7b43ea2b2325b438d0f"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-2adbc89c11e65905393d3dfc468b9d5b.woff2",
+          "sha256": "896a9145f32c6db6eb6ccdff9986859f08e349f505628dd9eeff2139def675cc"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-2b7441d46298788ac94e610ffcc709b6.woff2",
+          "sha256": "d0493edd4b70aab6e7c4d78be1d5976d2fb0113c486f20bc2114d8d0f8256f5d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-2b77e8ebfb2367ab2662396a60e7d320.woff2",
+          "sha256": "6cba567589067e182dd06054fa24e52ce5e8ac8d07278861125e3b6f6d2d2a31"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-2cf96d082d35ea3d8106851223ad0d16.woff2",
+          "sha256": "714626f97e78b4ee72f935408a48508e9f9855399429ba23dc0c9ef0f4074368"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-2d43040e86ff03ba677f6f9c04cd0805.woff2",
+          "sha256": "cb1ac8f87c3e4c2e3dd925480e2b6c659100acd59266e957065708c5c46d7385"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-2e33e8dc771ef5e1d9127d60a6b73679.woff2",
+          "sha256": "13941783dc59754f2bcdcd3c54e7bb665e433fc1ffe1cafa0e273ddcd4f62dbe"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-33432927cd87d40cfe393c7482bf221f.woff2",
+          "sha256": "9b2a6cb479d1b3d2966a5beb93ba63f30d6b05e83c2985b3f9aab447d802a4b5"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-353f33792a8f60dc69323ddf635a269e.woff2",
+          "sha256": "aee4567e54a8428067774cbcc9ca8faf2d9bbb10d0a780a374c950d286e1d8d3"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-36925dfe329a45086cbb7fc5c20d45ac.woff2",
+          "sha256": "542fd6f0fb2eabcd2cfd79b0cecafb376691aa74afcfbf718c8d26160d0cd9ab"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-3717077e38f98d89eae729b6c14e56dc.woff2",
+          "sha256": "34718d3ab2e153ea66994f9b20475c76bcbe61c73dcef6b7d4096f0eec2eef6b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-3756e81d3e149cf6099163ee79944fec.woff2",
+          "sha256": "9db5961935f12cad41726aa81c08c9783b6c71ecaaf7dfea1e4b8f5768defb4d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-395c35dd584b56b0789f58a0559beaf1.woff2",
+          "sha256": "8d6bb509725a27cd4cde2daaf743be8ec74114ad3719add4c805cd1c2fdd0f13"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-3c9de2ae0ea4bc91a510942dfa4be8d2.woff2",
+          "sha256": "9c4e535e741d6a13ec36bb2909058db1321919cb14561e661c62be8f0ffda7f9"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-3cc70dbb64df5b21f1326cc24dee2195.woff2",
+          "sha256": "71a3287e8998e47016b5159ae03f636939516b4f5b251ee71f0c5a5212e4df6b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-3e1f8f654357353bf0e04ba5c34b5f7f.woff2",
+          "sha256": "8c3887fce9435759019e1ecba3ee315164d0f8a598ce24b94c8bfecebbb724a4"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-3e63ed8162808a9e425ed80a8bc79114.woff2",
+          "sha256": "cfafe77006c4bbd7ece2231a735f8c219a3faa6831d4d5733ab14bd91779157a"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-3eaa538115d76932653c21d8dc28f207.woff2",
+          "sha256": "04a7b1244c272a46ca740937e1a3e790e8ff142d6fcf53934be0e4a167eacdc9"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4095eb84ef3874e2600247bee0b04026.woff2",
+          "sha256": "6ab6ac356c313d98d26c9a23e9b1d5239330974b090d8aba8184ce99c24fcf16"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-41521fade99856108931b4768b1b2648.woff2",
+          "sha256": "2c096e4a843896d2d735c8f19b8e2e8e1293202d2e0a41adfab16995e32ae07e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-450da755d5bcb70906e1295e559b9602.woff2",
+          "sha256": "e07fdcb886eb2f90a49b22e3d369eb1f480fdef7c509249d0437ba95af3aedc6"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-452225341522a7942f0f6aab1a5c91a3.woff2",
+          "sha256": "a432715f6fed8499a420cb44acfe8f71e600afe0aa340ff2e63b741fa05f6fae"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4535823663ad81405188a528d8f2b1a2.woff2",
+          "sha256": "f3c72f094659af2e6fbdbb0e5dba91089c4f5990d479dd9bbe5fa5ae4f95ab41"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4806e761d750087c2d734fc64596eaff.woff2",
+          "sha256": "29aa32e6f5a6f5cee931aed56aaedb8d974b2913c71591c605ce5729842497ba"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4a0fdb40036e87b40aa08dd30584cb85.woff2",
+          "sha256": "9be1f8a2fd341f5058d483304063535b6ac5be04294846c89a0a946f7fb33f9d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4a38cc3e9cf104e69ba246d37f8cf135.woff2",
+          "sha256": "b3aebf243c2be02360a1452ba3b0090d223faf7a76fde5f7495bf25cedfda5a1"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4aca6a43e59aceee2166b0c7e4e85ef1.woff2",
+          "sha256": "cdf1f8c3ff1154762aa390d8babe5ee12450d7ad5cdc3a0b8e58a66dcb75b8ea"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4bfaa8ffa64c5ee560aa2daba7c9cbd3.woff2",
+          "sha256": "0405baa428ee4175650f5ea85196d2e2950c3749da32c902f94381ee69b3b72c"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4dc6d5f188d5c96d44815cd1e81aa885.woff2",
+          "sha256": "a206f427ff843dbdeaddc1509a92d7b69faebc24871c3138d94baf9b1922b335"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4ddc14ed3eb0c3e46364317dfc0144a3.woff2",
+          "sha256": "033809b0d9848a6161681c8e9c5e7ee2bf10e0b639feb800eba43f87dd32a5c2"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4ee10ae43505e2e0bc62656ced49c0fa.woff2",
+          "sha256": "a70dd8aa91b85b3a92f4edec64307dbeba67a3e829300abf38bb9ca206c318c5"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-4f50e5136e136527280bc902c5817561.woff2",
+          "sha256": "59f4770cf5df29b54036ca5f42e6eafdd70d2dd28acbdcea6e8275c30d2208f0"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-51502f1206be09c565f1547c406e9558.woff2",
+          "sha256": "27f0dd9bee1139710abf7ab0f51c0e37df058bef7f2e41a5f8f919dc0ce54fa7"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-51a0e808bbc8361236ac521a119758a3.woff2",
+          "sha256": "6f7d20f47fee620a9b6cfac10202ee7350a21667bacd5398084d6781841e9d4c"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-52a84a22fd1369bffeaf21da2d6158dc.woff2",
+          "sha256": "bb00bece144c8b55b92445e0bcf013c64eb7250588ebcd8d33d4e972feceba1d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-5330a2119a716e4e7224ed108b085dac.woff2",
+          "sha256": "c3d926f24f41fa042951f940854f7094b394929ba2b393c1ad0f69b8ac1e18d7"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-543fa46ace099a7099dad69123399400.woff2",
+          "sha256": "dc52bcf986f21c5ecf4f95614edc3fb086008bc4589a606a5545d7be83c6aae7"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-544fc28abe2c5c30e62383fd4dac255f.woff2",
+          "sha256": "1822913d0e7128a0d6b8affd019c551f06023368ef8608aa3a9718320d16011c"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-54acdfc2166ad7fcbd074f75fd4a56ba.woff2",
+          "sha256": "7c5ee14e16e509b359baef1bc7aed848475cf6286bd449a56e9afaaa0b5d8c5d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-5572b3513ba8df57a3d5d7303ee6b11b.woff2",
+          "sha256": "3faaa516fc74d539ca46940b392648c9e3cc4c031e9ad52242aa8b54f7d9e2f8"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-56467a5c8840c4d23a60b2f935114848.woff2",
+          "sha256": "0535fd40943797bebaab03292f269eeb09b9844e28ee0a9b20bafcfe6d6f253c"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-56a32a7689abd0326e57c10c6c069bb4.woff2",
+          "sha256": "0861a51a85640834a936afe816dc9262712a3b5fceb9d268c3ef013131b7f1c9"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-57862b464a55b18c7bf234ce22907d73.woff2",
+          "sha256": "2ab06e5e9dc995faad6240b1b1f6edee7e8865ecfd24aa041dad0bf71aab94f9"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-583d166e56ba0de4b77eabb47ef67839.woff2",
+          "sha256": "fbc085efd02787634c45076cfcd3f9a943919b1fd491953bd3199338d3655681"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-5882ffa04f32584d26109137e2da4352.woff2",
+          "sha256": "0bca2dd7bf9c581d3b9aa2485571f919272790e346a37ead6522d169b9af2d4a"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-58fd02350d0bc52cf1ca3bb32ce9766e.woff2",
+          "sha256": "3f843a854c82af7042965ae7f00b6f8698a05e87bbce715cbe087a3ec47899ff"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-5935a5775af3d5c6307ac667bd9ae74e.woff2",
+          "sha256": "c54f2d93aa1b89e19903c4abc3008742613dcc52b45055a058ec13de99d3a91f"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-59e9ff77b0efaf684bc09274fb6908c9.woff2",
+          "sha256": "57426b72fb5d6a406df24e2b60c9b3f8d09c095aade40ae55c23972e5b7d9e1c"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-5a1ce3117cfe90c48e8fb4a9a00f694d.woff2",
+          "sha256": "164d468fbdee79c04b3898c7e62959de3ff43729c407ba60f0f8f27974352292"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-5a45d991244d4c7140217e1e5f5ca4f4.woff2",
+          "sha256": "b7bc4c809953df9d0ed98cf11a9542ba959ed3c66a94d3090bb466395f945184"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-5a7fac4b8b23a6e4e5ba0c9bf1756c91.woff2",
+          "sha256": "2802ab8038ff5266fe6303d79665f0b6cf370361aa67b22639e10e1f4634726b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-5b0ed6971aaab9c8ad563230bd5471a7.woff2",
+          "sha256": "ec7e47923ed16e54d1a25bf22ad0638846be78be6e8f46009649d9cf7727e58b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-5d2898fbc097a7e24c6f38d80587621e.woff2",
+          "sha256": "9473d9ba649a6a614fb877bc6051590cb19da98e54ef6104d25f31f1ff52ed55"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-603aefd23e350ba7eb124273e3c9bcf1.woff2",
+          "sha256": "cdd0e13364c932bb3cb2c9ae58369716ce47c8d55cbabe86585bf742e710fb5e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-60a3089806700d379f11827ee9843b6b.woff2",
+          "sha256": "d964d94147e46e90fd06f0e271a19aacde808acfffb23e66b896be7fcb359544"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-60a41c7e1c68f22424e6d22df544bc82.woff2",
+          "sha256": "0534b52a8dbb84d43b13773bba5cd15bb6d256aa4fb96c58a435ebe391904f66"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-642b26e2e5f5fb780b51b593dbc8c851.woff2",
+          "sha256": "961bf60030e7c8b4f5395cd8b748c6979d967b7629e6c582d68e5c11b5d2dfc8"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-66493ba5a8367f2928812f446f47b56a.woff2",
+          "sha256": "3b759c89aca9110eddc48220362b6e1113bf8e390f40ddeaccade9bec603028e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-670ba603758d94268e8606f240a42e12.woff2",
+          "sha256": "1c0d75c27b530030e64e77d99967230f71d4ea9db40ecdc2e10a6f1eaf1f150d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-671a2c20b1eb9e4ef8a192833940e319.woff2",
+          "sha256": "3dd77c6fa69a4f80de93433e2868e457b7d04d68662d8d042e6348e7b6ffaf15"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-684d65f1793cac449dde5d59cb3c47fb.woff2",
+          "sha256": "079d03e554628ed20a18018875b1bb5681ae892dd56604074969619ebd9f36f2"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-69c09cc5fa3e55c74fc4821f76909cc3.woff2",
+          "sha256": "dde445e5fe69c7ab363f034df157c89750b421f31e52757f7a642be3c5644f2a"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-6ae5b42180ad70b971c91e7eefb8eba2.woff2",
+          "sha256": "dc1eea8f0592ee505adb539566a9cebefa81ece39c3e70624afd06af0e323729"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-6e092f71c1e634059ada0e52abadce67.woff2",
+          "sha256": "9b771d7ec93aab9efc47096f33c16c724d57a462b99d54735080759cc56e749d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-6f3256af8454371776bc46670d33cc65.woff2",
+          "sha256": "4d1cd583547d080c6b94552d1473685c60e6a96340c74a659616e16cdde6bbae"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-6fe5c5973cc06f74b2387a631ea36b88.woff2",
+          "sha256": "7142a02b00a992b9a57b75c05ddfaa28956c11f554fb9f1e3fe0333285dd6791"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-70c2eb8d64e71a42a834eb857ea9df51.woff2",
+          "sha256": "89474028dcdfc03b27f45d5adc112d9d53a4d810c7e8f0ebf95f599b50ae84ed"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-70e811fd7994e61f408c923de6ddd078.woff2",
+          "sha256": "e6818bb44f7d47d16cd8935ed9f5b29b8f10ac0e80043f85957b80501f85bcd9"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7197d6fda6cba7c3874c53d6381ca239.woff2",
+          "sha256": "66b77ead39e2479ee3bf4911920fb5cf39217c6b60e3cd84080c7fe429432430"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-72252d73220fa3cd856677888cee1635.woff2",
+          "sha256": "1e34a49b238d61c6a723e79c2957f309687bcca89eeaebe99221883f302b80a2"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-72536a3d71b694a0d53dd90ddceae41e.woff2",
+          "sha256": "4058683136a7bf8ebaadc59aaba8644044eff3b91776f6b0206954bf805a3132"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-726303e0774b4e678bff8c2deb6ca603.woff2",
+          "sha256": "1ad344f682254b66d56187f673f817fe1ac8117d59cb26614796ebba9f2494aa"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-733171b4ffcd17ea1fe1c0ba627173bf.woff2",
+          "sha256": "af32f1c4a193d9866655c866d4067b190b121fdc538b380cd45e99f172b4355b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-739bc1a567439c7cffcd1614644593d2.woff2",
+          "sha256": "9bbdcb718fa1010f13c0a6058cca89d75774371e766eb1edf319ac25dc057f0b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-73e309718fd16cea44b4d54a33581811.woff2",
+          "sha256": "6507fb8092efc309d9fdcc301fab6c90330b89931e7007fe7ed7fd1e722a738b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7494dc504ae00ee9cd0505f990f88c5d.woff2",
+          "sha256": "df7f6131e265282b00981c86f4c8d0fbae08c8fa3b3464909609abdafebe5d03"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-74e2263a91439c25b91d5132ce9f4d62.woff2",
+          "sha256": "322645e0e2737aed64e43e45e97276930f67ce5aa1bfe845eb6090b27b0acc29"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-761d05e3cd968cf574166867998ef06a.woff2",
+          "sha256": "5da4dd830dbcb73f6228469f49b12a1cc3db1edf00e5875e3f530ba62c907538"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7718fe60986d8b42b1be9c5ace5ccf25.woff2",
+          "sha256": "ed029431ebadd93a1ffae89347ced2b6835ed92703613d10f3dcd3d37c3ce19b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-774d4f764a1299da5d28ec2f2ffe0d69.woff2",
+          "sha256": "6238cf7ea6f5e88177688f281f55c8d427f0110ca56a0786d8577ab748fb5f8e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-79d494361ae093b69e74ee9dbe65bfd4.woff2",
+          "sha256": "6f78f52b32b85a686bae2602b6f4bd9197e508140a87c23eb38ced0fa501808e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-79f007c1c6d07557120982951ea67998.woff2",
+          "sha256": "ecd5160dfe937d1e8271e2c7efe45569c2d3f53c94f5d7acaf600434c758a423"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7a07ddc0f0c0f5f4a9bad6ee3dda66b5.woff2",
+          "sha256": "e1443444d7865b4650e51da424a02e2b58a75ce1d3b5d125b9d4424c0cc5cff7"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7ab2bed91166a9dca83a5ebfbe2a7f38.woff2",
+          "sha256": "3d692c33792626f84eaf48e73fb2c9dfd237ffd3a5b8a882d0f1e4a7301949c7"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7ccce86603f80a099ddb0cb21d4ae3e3.woff2",
+          "sha256": "ba4c2f8e126245571624eb841623e3a13a394fba39fc215c60786e786d4e4f35"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7e4bde7e9c7f84cd34d8a845e384c746.woff2",
+          "sha256": "934ad4e8abe120c1dba1ff0427a04bfa431ecf61e8402d93965fdfc000198e66"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7e929f262f30c8ee78bf398150b1a7cd.woff2",
+          "sha256": "03de58036f102830f522035221d660524c01ff4ad4240d6273d6cb0aa8ccbccc"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7eb9fffd1aa890d07d0f88cc82e6cfe4.woff2",
+          "sha256": "ccf132ae51caa20dd14896b26c829b3e45f676d933bcf91f8068bf658a4f2860"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-7f855356ab893b0d2b9c1c83b8116f0e.woff2",
+          "sha256": "1060f535a62ceaa15c3709cc71d5ba65aa7b25ca9f175b039b692a2f36427c3a"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-829615148e6357d826b9242eb7fbbd1e.woff2",
+          "sha256": "4252a1dcca7da24ba065620e30429e9a2de3ee8b5ec7cbfb672c8a008779fefc"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-866fa7613df6b3fd272bcfd4530c0bb9.woff2",
+          "sha256": "a4a710432761544ce376c443375cd3c30212a7eac28fe3e02c38fb6a51b30808"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-87599f94b6cc129d505b375798d0d751.woff2",
+          "sha256": "3cb8e87a420ef7412eac2b1e7acd90557e3133f5926ab23b307cdd35d3293f7c"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-8c2f33cee3993174f7e87c28e4bf42ee.woff2",
+          "sha256": "6b01fcbbd25e0588b009efee8aa02c56315c13b071e42f27b3a1b9ded83b9f4b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-8d3bcabb847b56243b16afe62adaaf21.woff2",
+          "sha256": "5a27b08a7634da4e22ef40981ff0b4376a5c667fe6d315013c8283660bb3c175"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-8de5b863cb50dfefdd07cb11c774d579.woff2",
+          "sha256": "8dc7c9aa8d7932d8a62b0d7e556cb7a94c1bb1728a84d50a7952d75b9f159ae0"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-8e9f97f01034820170065b2921b4fb5e.woff2",
+          "sha256": "e053872045b6e69fa2b374386a30985985700925ea09831eb411299d61cc48a5"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-8f476c4c99813d57cbe6eca4727388ad.woff2",
+          "sha256": "018d866b5eef3c096a75a56f53df14e4f3ed2b69fc546178b61095736a0cf92e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-903bb6865f3452e2fda42e3a25547bc5.woff2",
+          "sha256": "4f9d77b306f63f69dc23f187858c688f20590a582f4d614f8934b8fcb31cc01b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-91ddb2969bf2d31ba02ad82998d1314c.woff2",
+          "sha256": "b1c7f6ba934a56bb9ef3c85602de346d594654798004ebfed86cb68fdec23a9f"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-938d90c10ff8c20386af7f242c05d6b0.woff2",
+          "sha256": "3d4cb06a72e43dcee4114ca345cfbb93c3a037cc27164cad3ecd979b0affc62c"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-93fc8f28a33234bcadf1527cafabd502.woff2",
+          "sha256": "950ff7a9d636ca4b7684833ff898ca7b4c3d21072c322dd6ca482825aaf6f06d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-95429962233afd82db1c27df1500a28c.woff2",
+          "sha256": "63474c129283d98a4426f2af09ce89e7e0fc0a8bf897a5423c3230d513a2816d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-9544732d2e62d1a429674f8ee41b5d3a.woff2",
+          "sha256": "b67f74ffa8e1b8ea3b4617c3fa4c68408ec54e34cc532ec71031adc8b15c3343"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-9592bfc861f07bcb8d75c196b370e548.woff2",
+          "sha256": "aae1aaab500a71b28d1ec96380b49ccaf7550d06b57db71e75737d17715f5261"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-95bfd249da4902577b4b7d76ebdd0b44.woff2",
+          "sha256": "ce77aebaeee894d03a85f1d9ccecdb3447ab27f77eb8e3f685c961464119c5ef"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-968cffdc8ee679da094e77ebf50f58ef.woff2",
+          "sha256": "7af27211f5491341d85b051445a7ddbc9e28bec438b8124a18783708fef68667"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-97f7f48ce90c9429bf32ae51469db74d.woff2",
+          "sha256": "b61251e62c3ecd8d556201f75e5d46e48f1e7619e67ecad2c36690e8d5a9ed4f"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-982b630266d87db93d2539affb1275c6.woff2",
+          "sha256": "64ffc06d05e0eb263f161fc3ab45747bc09c916c92195450600576b0867a43cf"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-98f2ad84457de7f3740d9920b8fa8667.woff2",
+          "sha256": "20e0422c76332e759d6daabb96bfa9ccdc02be80b17e9928e3873683ae5b9995"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-99a16ef6a64934d5781933dbd9c46b2e.woff2",
+          "sha256": "8bdc8f9731f8730a61043729f403e06e6b9bcfed2fb65e71f7fc421ae51b37b7"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-9cfb2a77a4e45025105ad29a1748b90d.woff2",
+          "sha256": "8a83a1c27c1dc42db2653f37bb39fb95e3bb8180e99ea372766366c995248cee"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-9d81066dd2b337c938df6e90380a00dc.woff2",
+          "sha256": "3e7444c5704402da829c61e1cdeee82c1867939590d9b25290793c58de548867"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-9eb5a99df4e76ac3363453ac9ca288b1.woff2",
+          "sha256": "c464198e0903b1025c20e23e6df719933adbcea5f5e3b68fa67bd388e66dc738"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-a004ddfcb26e67bd6e678c8ed19e25ce.woff2",
+          "sha256": "429f417980fd11df51d1b7c6e2481e65e2f1a2bf3f16531b3d189556b22be20d"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-a0ca5df4258213d7fc9fce80f65ce760.woff2",
+          "sha256": "4577ce8d2f2161ddcbb02f1154a9899bc55a77d3a715a3650261c56839153ee6"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-a1f916d6039285c4ffb900cd654e418f.woff2",
+          "sha256": "355bbd7b9ccfe3501325f51a8b14fcbac0a784b72b5629f7e54d28ab00060ea9"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-a203b91dad570bf05a58c3c3ddb529bf.woff2",
+          "sha256": "664f032ffd3d67ac08c988cb9df5ed9e14ef1bd29b599085aae5ce019535b8f4"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-a365e82ed54697a52f27adcea1315fe8.woff2",
+          "sha256": "7431d7c929b66ddef73132026c17ba2bdd1c749a2733b12b15a2bd53da10cee9"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-a4c34be6d42152e64b0df90bc4607f64.woff2",
+          "sha256": "85c4fb4d97312f0260a0db861ddcd8e1f14cc031db4c0fa8bfff098114eed1a1"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-a7accba310e821da5505f71c03b76bdb.woff2",
+          "sha256": "a630539dbb8b53eeef26d3c14c65e8aa65056e6ee70ed55d02bad8c6e2cc34b1"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-aa0d470430e6391eca720c7cfa44446f.woff2",
+          "sha256": "9e7d4e67d3026e623581bbb8ffb9767e5cc8ae4208ea1ad9589e1c877a396ae0"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-aa5c9ca6cf4fba00433b7aa3fa10671a.woff2",
+          "sha256": "a612a4deee08c188d304a75acfaa1a5f606ec0e959ee36572585a21d63a05767"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-ac9ceb44437becc3e9c4dbfebab7fc2d.woff2",
+          "sha256": "88cdb98b8b47719cb34de6d927db93102845979729309ed7c9d81c2eca267d18"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-b1220a3c61f85cc0408deedb4c5f57a2.woff2",
+          "sha256": "0c5b4365bec5a439a325347b8e373ce2d733e69a31227d9be1a6bfb1a81f8339"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-b358f7a51ece39a3247942b1feabdb29.woff2",
+          "sha256": "da427d935e5286ddb7bc67bbddb53f19f21b1b22a08eb18b81202d6a0d7104ff"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-b57aaedfd8ebdf3931f25119dc6a5eb2.woff2",
+          "sha256": "489368f841681abe8c4a10d8c04eb1f3dd7ca0431866ee6d998738cb5d953e94"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-b5c1596551c256e0e9cf02028595b092.woff2",
+          "sha256": "53ddc8aec903cc6923e7bea4290f8c22748d8a9d3fef9310c8db45144b8602f5"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-b6d128682ee29e471486354d486a1b90.woff2",
+          "sha256": "6fec9175d81ae947476b6e3d23d8a952b3f6f2abf3a236a16d3b2030aec8ee2f"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-b6fd38ca30869792244804b04bc058da.woff2",
+          "sha256": "729394216762fa8e54dcf7d8a6623812c68ee868fa423cb150eb730fa142d5fe"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-b7d203b051eff504ff59ddca7576b6a9.woff2",
+          "sha256": "012348fc81bad86733c10d93edc49b31fa98d161162a7b9c7cbe2d02f184e684"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-b96d9226ce77ec94ceca043d712182e6.woff2",
+          "sha256": "55f3829b501cf10b929c86d8703be025941489012ae3a237a0f7d4bde532e316"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-ba3de316d63c7e339987b16f41a0b879.woff2",
+          "sha256": "204c98c6d957da9076afe9318003ced09bd3b44a4ce8365b555337fdd574a04b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-bafff7a14c27403dcc6cf1432e8ea836.woff2",
+          "sha256": "16a0b6a3f5462fc87a5043bb89dfaeab6070f9b15bf7bb33d74c6f1f0e945d7e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-bd77e3c7f9e0b072d96af37f73d1aa32.woff2",
+          "sha256": "762f6b930564a70639a89c41e38b55e4fe93753fe30063aee0577ee6a57b14ed"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-be549ab72f0719d606a5c01e2c0219b6.woff2",
+          "sha256": "51f88e333f2a5b2ed3b6670c7b7ff122d16e6b0a09d0297ae4dec70de721bcf3"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-c16ed9740b85badf16e86ea782a3062f.woff2",
+          "sha256": "2650a650f03c1d5736cc0f1d774f778639d4df2eee805766ec69410108996344"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-c1f94158256bb1f3bf665b053d895af9.woff2",
+          "sha256": "0d5a4da13c00111ae6e921de8a5d3e7e407773ceb415771997a9e08d490fc603"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-c40533fdf4cc57177b12803598af7e59.woff2",
+          "sha256": "bf57ac6c74823d2193e4fd637e0fef9f3cf65867dc573bf287cab541eee2862e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-c4a687ac4f0c2766eefc9f77ed99cddf.woff2",
+          "sha256": "fbd978baf163d2cf637804b525e7df206e0657d217d3d4339aa204ec584460a0"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-c69f61a4ab18d0488c8d1fc12e7028e8.woff2",
+          "sha256": "1d7f8daeee505d3f7830d0c0c74af7af68abc2a0b01b2e92147a85239b72249f"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-c8b71798409ccc126ee264a00aadcf21.woff2",
+          "sha256": "5e78c653a12851d95e2754fd01052e65c952fa2cc603e6e40a7c1a104fe366e8"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-c99eda15fc26a2941579560f76c3a5cf.woff2",
+          "sha256": "234ca0a3ee22640185863709a91ed8574ee10cdc97103c74913ef9e7aae8b399"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-cb17fc3db95f6d139afc9d31a8e93293.woff2",
+          "sha256": "366d1d64220e84149380d851590fa86decac06ab04af7b5d6b84b1593fbc03a7"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-cbaaefaaf326668277aa24dfa93c4d28.woff2",
+          "sha256": "d912c56af1eb36e3cf58ee3fd05a54cfaa2474d721bf6ebbeafde0163c10d6b3"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-cd145ce4a0ea18469358df53c207bc1b.woff2",
+          "sha256": "3ef057732d62da9572e373f78d282b218e0f5cb8e003d275adaef15abd2d2cbf"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-cdbce89e82cc1ab53a2decbf5819278f.woff2",
+          "sha256": "fc2ac910be82739b996e39063360efcccc5b82f4c99a048d8655885afc3ef933"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-ce4884f96f11589608b76b726a755803.woff2",
+          "sha256": "ea1d4e3f3fa68c9193a72d5df249986350e892091e3edac9025baf7e1759cdee"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-cf2cc71752631e579e35b0e423bf2638.woff2",
+          "sha256": "ce5a8058ed21535db620e89a942f8d4fe33968cbb4557c26c4521c536d5e8c66"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-cf6ff4e0f491ca0cf3038187a997b9b4.woff2",
+          "sha256": "996fd1d3fe4f0783b30ffec0912ea858cadf71a077eef41bcbb6f488aa1853ed"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-cfb211578629b7e8153b37240de6a9d5.woff2",
+          "sha256": "d07bdf1bc149ae52b05fff010bf5a5c97da67d7bd612cd7975939102446da207"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-d0cf73942fea1c74edbdf0b3011f4656.woff2",
+          "sha256": "e802ce5eb6306d4272a9188ba65c41423894ccaa71e679d1b8f53df3acf7298f"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-d2666cbed13462c5dc36fa2f15c202ca.woff2",
+          "sha256": "6d157af83341041b1110824b12bcad95a1267c6088aadb7cfebc1fee77c81a27"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-d3716376641d615e2995605b29bca7b6.woff2",
+          "sha256": "9b9fa9f96d1ed9160912efab73c4883324225fe1096e6aa6c6f5a534fcac292b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-dac48066b5883d8b4551fc584f0c2a3e.woff2",
+          "sha256": "50fd052c2e0b0ebf8f304eae64965486d1721da85fbbce115683055f05785bf0"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-dbea1af6dcd9860be40c3d18254338f5.woff2",
+          "sha256": "4bb0a8345e803f659aca813aadca25703c16bfddf5d89b82ddcec2a50e338471"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-e11567fd2accf9957cd0d3c2be937d87.woff2",
+          "sha256": "dc6a09381a42ce3aa802d029bc61ed01b4302f0303a1defa8234f130dafa5428"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-e2ead7ea7da0437f085f42ffc05f8d13.woff2",
+          "sha256": "b4648f5ae511c1d0d4b2aa75a72a547e8436aaa5f1ca15c042e722a9fa8c77f4"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-e3fcf5180fd466c8915c4e8069491054.woff2",
+          "sha256": "29a56eb3d183f71ddb753f000c8bd902d1b9a35ca08ff2d403c6af19934661fa"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-e480d9c614742d05f0e78f274f1e69e6.woff2",
+          "sha256": "0ceef1123d1f46d7c9434f5d7f1d3896ba4d1f1b0fe0076383d920ea8da94ec5"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-e4bca6cfa53e499cae0a6be4894a90e9.woff2",
+          "sha256": "3cc764666e9c2c6483c73c911b3823d74ee680bae209fb3ddee6b976c599f9f1"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-e51ef413167c6e14e0c0fdcc585f2fc9.woff2",
+          "sha256": "931c27e602508ea6d712803d5647dabb164438140e309fd0be4f15917943f480"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-e5f453bb04da18eed01675eeebd88bf8.woff2",
+          "sha256": "ab6c969a6b7c481d03f26f68e77eec932b55232608c9b86d710c48f5c200f259"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-e656f091b9dc4709722c9f4b84d3c797.woff2",
+          "sha256": "b90cfb35e64c7f9f5b7e1fb48d0c396c44f757349e5669e64a25d98806d642fc"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-ec181b795ac1fb5a50d700b6e996d745.woff2",
+          "sha256": "6b18e2adafaad34cf0544c53915d65af94806ab621f5de6a60f718ef60c9cb1e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-ee8bae97908d5147b423f77ad0d3c1bb.woff2",
+          "sha256": "6ccb9581b563074b1e101d2f5ed1efe5c1c53e2406f23139543a139f81a4ae5f"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-f0f13b5c60e0af5553bd359f5513be1b.woff2",
+          "sha256": "75eac42c2d875a86029c0a684b728abb0dc8baa56e503aaaacb1c457f0a01aa6"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-f2b54d4e7be0eaefe1c2c56836fa5368.woff2",
+          "sha256": "da1a8fde33ea6a56d70b5c87b1a4030c3fe663772effcbe45019fde0b336d3dc"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-f56414bf9bced67990def8660e306759.woff2",
+          "sha256": "ffb6a7253b90f6f82b90619935ab41e063db09686921f6dace943f5ec183b16b"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-f5d079153c99a25b9be5b8583c4cc8a7.woff2",
+          "sha256": "b8ec5b4516ddc269a99f306b9d63ff0bdecd37a800736cd0eab28f254291b15e"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-f6032fc06eb20480f096199713f70885.woff2",
+          "sha256": "937b4d5222bb42c0e190a3f40a1aa9f984edcaa9e8d275e9d4bf1d88ef74754c"
+        },
+        {
+          "path": "excalidraw/fonts/Xiaolai/Xiaolai-Regular-f8ee5d36068a42b51d0e4a1116cfcec1.woff2",
+          "sha256": "ae083037bfb691cf96205e109a287255f87a45a90848fe2a63cb0b3e7af3e904"
+        }
+      ],
+      "packages": [
+        {
+          "name": "@antfu/install-pkg",
+          "version": "2.1.0",
+          "published": "2026-09-15",
+          "license": "MIT",
+          "integrity": "sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw==",
+          "bundled": false
+        },
+        {
+          "name": "@babel/runtime",
+          "version": "7.29.10",
+          "published": "2026-10-07",
+          "license": "MIT",
+          "integrity": "sha512-NpugTzbKgGrNe45Ui32cN8vCFFMxVtP/9rtfwv0nP5FRDAjvYBxJcLVpYA9mr1jxP6cnIT7x9LUzuDTbWYYNRA==",
+          "bundled": true
+        },
+        {
+          "name": "@braintree/sanitize-url",
+          "version": "6.0.2",
+          "published": "2022-11-09",
+          "license": "MIT",
+          "integrity": "sha512-Tbsj02wXCbqGmzdnXNk0SOF19ChhRU70BsroIi4Pm6Ehp56in6vch94mfbdQ17DozxkL3BAVjbZ4Qc1a0HFRAg==",
+          "bundled": true
+        },
+        {
+          "name": "@braintree/sanitize-url",
+          "version": "7.1.2",
+          "published": "2026-01-29",
+          "license": "MIT",
+          "integrity": "sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA==",
+          "bundled": false
+        },
+        {
+          "name": "@chevrotain/cst-dts-gen",
+          "version": "11.0.3",
+          "published": "2023-08-14",
+          "license": "Apache-2.0",
+          "integrity": "sha512-BvIKpRLeS/8UbfxXxgC33xOumsacaeCKAjAeLyOn7Pcp95HiRbrpl14S+9vaZLolnbssPIUuiUd8IvgkRyt6NQ==",
+          "bundled": false
+        },
+        {
+          "name": "@chevrotain/gast",
+          "version": "11.0.3",
+          "published": "2023-08-14",
+          "license": "Apache-2.0",
+          "integrity": "sha512-+qNfcoNk70PyS/uxmj3li5NiECO+2YKZZQMbmjTqRI3Qchu8Hig/Q9vgkHpI3alNjr7M+a2St5pw5w5F6NL5/Q==",
+          "bundled": false
+        },
+        {
+          "name": "@chevrotain/regexp-to-ast",
+          "version": "11.0.3",
+          "published": "2023-08-14",
+          "license": "Apache-2.0",
+          "integrity": "sha512-1fMHaBZxLFvWI067AVbGJav1eRY7N8DDvYCTwGBiE/ytKBgP8azTdgyrKyWZ9Mfh09eHWb5PgTSO8wi7U824RA==",
+          "bundled": false
+        },
+        {
+          "name": "@chevrotain/types",
+          "version": "11.0.3",
+          "published": "2023-08-14",
+          "license": "Apache-2.0",
+          "integrity": "sha512-gsiM3G8b58kZC2HaWR50gu6Y1440cHiJ+i3JUvcp/35JchYejb2+5MVeJK0iKThYpAa/P2PYFV4hoi44HD+aHQ==",
+          "bundled": false
+        },
+        {
+          "name": "@chevrotain/types",
+          "version": "11.1.2",
+          "published": "2026-02-27",
+          "license": "Apache-2.0",
+          "integrity": "sha512-U+HFai5+zmJCkK86QsaJtoITlboZHBqrVketcO2ROv865xfCMSFpELQoz1GkX5GzME8pTa+3kbKrZHQtI0gdbw==",
+          "bundled": false
+        },
+        {
+          "name": "@chevrotain/utils",
+          "version": "11.0.3",
+          "published": "2023-08-14",
+          "license": "Apache-2.0",
+          "integrity": "sha512-YslZMgtJUyuMbZ+aKvfF3x1f5liK4mWNxghFRv7jqRR9C3R3fAOGTTKvxXDa2Y1s9zSbcpuO0cAxDYsc9SrXoQ==",
+          "bundled": false
+        },
+        {
+          "name": "@excalidraw/excalidraw",
+          "version": "0.18.1",
+          "published": "2026-04-20",
+          "license": "MIT",
+          "integrity": "sha512-6i5Gt7IDTOH//qa0Z315Ly5iVRhjWpu2whrlQFqkuwrkKUWgRsMk0P5qdE7bpyDpai7jeLeWYkyj1eVAfni1lw==",
+          "bundled": true
+        },
+        {
+          "name": "@excalidraw/laser-pointer",
+          "version": "1.3.1",
+          "published": "2024-01-11",
+          "license": "MIT",
+          "integrity": "sha512-psA1z1N2qeAfsORdXc9JmD2y4CmDwmuMRxnNdJHZexIcPwaNEyIpNcelw+QkL9rz9tosaN9krXuKaRqYpRAR6g==",
+          "bundled": true
+        },
+        {
+          "name": "@excalidraw/markdown-to-text",
+          "version": "0.1.2",
+          "published": "2023-08-22",
+          "license": "MIT",
+          "integrity": "sha512-1nDXBNAojfi3oSFwJswKREkFm5wrSjqay81QlyRv2pkITG/XYB5v+oChENVBQLcxQwX4IUATWvXM5BcaNhPiIg==",
+          "bundled": false
+        },
+        {
+          "name": "@excalidraw/mermaid-to-excalidraw",
+          "version": "2.2.2",
+          "published": "2026-03-24",
+          "license": "MIT",
+          "integrity": "sha512-5VKQq5CdRocC82vOIUpQ5ufJOVV9FpBTdHGA+ULqazeIVV+cr299877omQCibsdS3Bpitz2fsnTwnIXEmLVDSg==",
+          "bundled": false
+        },
+        {
+          "name": "@excalidraw/random-username",
+          "version": "1.1.0",
+          "published": "2023-11-11",
+          "license": "MIT",
+          "integrity": "sha512-nULYsQxkWHnbmHvcs+efMkJ4/9TtvNyFeLyHdeGxW0zHs6P+jYVqcRff9A6Vq9w9JXeDRnRh2VKvTtS19GW2qA==",
+          "bundled": false
+        },
+        {
+          "name": "@floating-ui/core",
+          "version": "1.8.0",
+          "published": "2026-07-11",
+          "license": "MIT",
+          "integrity": "sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==",
+          "bundled": true
+        },
+        {
+          "name": "@floating-ui/dom",
+          "version": "1.8.0",
+          "published": "2026-07-11",
+          "license": "MIT",
+          "integrity": "sha512-yXSrzeHZBTZadLOlfyhCkJHNeLJnHRnRInwdZ40L7ZiaAtrBwoYlsDrX3v5zB1Utk7CLfzcOVnVVWoXEky7Ceg==",
+          "bundled": true
+        },
+        {
+          "name": "@floating-ui/react-dom",
+          "version": "2.1.9",
+          "published": "2026-07-11",
+          "license": "MIT",
+          "integrity": "sha512-JDjEFGCpImxDCA7JJKviA0M9+RtmJdj0m/NVU5IMgBK+AmZouAQQ7/+2GLH0GXXY0YMw9oXPB8hKdbPYg5QLYg==",
+          "bundled": true
+        },
+        {
+          "name": "@floating-ui/utils",
+          "version": "0.2.12",
+          "published": "2026-07-11",
+          "license": "MIT",
+          "integrity": "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==",
+          "bundled": true
+        },
+        {
+          "name": "@iconify/types",
+          "version": "2.0.0",
+          "published": "2022-09-08",
+          "license": "MIT",
+          "integrity": "sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==",
+          "bundled": false
+        },
+        {
+          "name": "@iconify/utils",
+          "version": "3.1.7",
+          "published": "2026-09-06",
+          "license": "MIT",
+          "integrity": "sha512-JZHlwdID+dy+lTgbYC8NEC4zeugqeYsc6jewvzb4c58kHauJn+X7rNwQjxz5p2qSjqaEeQoLkCIQ9v/H4PK0/w==",
+          "bundled": false
+        },
+        {
+          "name": "@mermaid-js/parser",
+          "version": "0.6.3",
+          "published": "2025-10-07",
+          "license": "MIT",
+          "integrity": "sha512-lnjOhe7zyHjc+If7yT4zoedx2vo4sHaTmtkl1+or8BRTnCtDmcTpAjpzDSfCZrshM5bCoz0GyidzadJAH1xobA==",
+          "bundled": false
+        },
+        {
+          "name": "@mermaid-js/parser",
+          "version": "1.2.1",
+          "published": "2026-08-19",
+          "license": "MIT",
+          "integrity": "sha512-n12NohV3mrUyUL2o93IgG/ifeW9FTyeJn3zDxkhwa8MJ9Fxg3HQMlA3RiGmD/3UnJvheztkjjQAjA2T4LmUcpw==",
+          "bundled": false
+        },
+        {
+          "name": "@radix-ui/primitive",
+          "version": "1.0.0",
+          "published": "2022-07-20",
+          "license": "MIT",
+          "integrity": "sha512-3e7rn8FDMin4CgeL7Z/49smCA3rFYY3Ha2rUQ7HRWFadS5iCRw08ZgVT1LaNTCNqgvrUiyczLflrVrF0SRQtNA==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/primitive",
+          "version": "1.1.1",
+          "published": "2024-12-13",
+          "license": "MIT",
+          "integrity": "sha512-SJ31y+Q/zAyShtXJc8x83i9TYdbAfHZ++tUZnvjJJqFjzsdUnKsxPL6IEtBlxKkU7yzer//GQtZSV4GbldL3YA==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-arrow",
+          "version": "1.1.2",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-G+KcpzXHq24iH0uGG/pF8LyzpFJYGD4RfLjCIBfGdSLXvjLHST31RUiRVrupIBMvIppMgSzQ6l66iAxl03tdlg==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-collection",
+          "version": "1.0.1",
+          "published": "2022-10-17",
+          "license": "MIT",
+          "integrity": "sha512-uuiFbs+YCKjn3X1DTSx9G7BHApu4GHbi3kgiwsnFUbOKCrwejAJv4eE4Vc8C0Oaxt9T0aV4ox0WCOdx+39Xo+g==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-compose-refs",
+          "version": "1.0.0",
+          "published": "2022-07-20",
+          "license": "MIT",
+          "integrity": "sha512-0KaSv6sx787/hK3eF53iOkiSLwAGlFMx5lotrqD2pTjB18KbybKoEIgkNZTKC60YECDQTKGTRcDBILwZVqVKvA==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-compose-refs",
+          "version": "1.1.1",
+          "published": "2024-12-13",
+          "license": "MIT",
+          "integrity": "sha512-Y9VzoRDSJtgFMUCoiZBDVo084VQ5hfpXxVE+NgkdNsjiDBByiImMZKKhxMwCbdHvhlENG6a833CbFkOQvTricw==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-context",
+          "version": "1.0.0",
+          "published": "2022-07-20",
+          "license": "MIT",
+          "integrity": "sha512-1pVM9RfOQ+n/N5PJK33kRSKsr1glNxomxONs5c49MliinBY6Yw2Q995qfBUUo0/Mbg05B/sGA0gkgPI7kmSHBg==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-context",
+          "version": "1.1.1",
+          "published": "2024-10-01",
+          "license": "MIT",
+          "integrity": "sha512-UASk9zi+crv9WteK/NU4PLvOoL3OuE6BWVKNF6hPRBtYBDXQ2u5iu3O59zUlJiTVvkyuycnqrztsHVJwcK9K+Q==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-direction",
+          "version": "1.0.0",
+          "published": "2022-07-20",
+          "license": "MIT",
+          "integrity": "sha512-2HV05lGUgYcA6xgLQ4BKPDmtL+QbIZYH5fCOTAOOcJ5O0QbWS3i9lKaurLzliYUDhORI2Qr3pyjhJh44lKA3rQ==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-dismissable-layer",
+          "version": "1.1.5",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-E4TywXY6UsXNRhFrECa5HAvE5/4BFcGyfTyK36gP+pAW1ed7UTK4vKwdr53gAJYwqbfCWC6ATvJa3J3R/9+Qrg==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-focus-guards",
+          "version": "1.1.1",
+          "published": "2024-10-01",
+          "license": "MIT",
+          "integrity": "sha512-pSIwfrT1a6sIoDASCSpFwOasEwKTZWDw/iBdtnqKO7v6FeOzYJ7U53cPzYFVR3geGGXgVHaH+CdngrrAzqUGxg==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-focus-scope",
+          "version": "1.1.2",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-zxwE80FCU7lcXUGWkdt6XpTTCKPitG1XKOwViTxHVKIJhZl9MvIl2dVHeZENCWD9+EdWv05wlaEkRXUykU27RA==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-id",
+          "version": "1.0.0",
+          "published": "2022-07-20",
+          "license": "MIT",
+          "integrity": "sha512-Q6iAB/U7Tq3NTolBBQbHTgclPmGWE3OlktGGqrClPozSw4vkQ1DfQAOtzgRPecKsMdJINE05iaoDUG8tRzCBjw==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-id",
+          "version": "1.1.0",
+          "published": "2024-06-19",
+          "license": "MIT",
+          "integrity": "sha512-EJUrI8yYh7WOjNOqpoJaf1jlFIH2LvtgAl+YcFqNCa+4hj64ZXmPkAKOFs/ukjz3byN6bdb/AVUqHkI8/uWWMA==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-popover",
+          "version": "1.1.6",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-NQouW0x4/GnkFJ/pRqsIS3rM/k97VzKnVb2jB7Gq7VEGPy5g7uNV1ykySFt7eWSp3i2uSGFwaJcvIRJBAHmmFg==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-popper",
+          "version": "1.2.2",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-Rvqc3nOpwseCyj/rgjlJDYAgyfw7OC1tTkKn2ivhaMGcYt8FSBlahHOZak2i3QwkRXUXgGgzeEe2RuqeEHuHgA==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-portal",
+          "version": "1.1.4",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-sn2O9k1rPFYVyKd5LAJfo96JlSGVFpa1fS6UuBJfrZadudiw5tAmru+n1x7aMRQ84qDM71Zh1+SzK5QwU0tJfA==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-presence",
+          "version": "1.0.0",
+          "published": "2022-07-20",
+          "license": "MIT",
+          "integrity": "sha512-A+6XEvN01NfVWiKu38ybawfHsBjWum42MRPnEuqPsBZ4eV7e/7K321B5VgYMPv3Xx5An6o1/l9ZuDBgmcmWK3w==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-presence",
+          "version": "1.1.2",
+          "published": "2024-12-13",
+          "license": "MIT",
+          "integrity": "sha512-18TFr80t5EVgL9x1SwF/YGtfG+l0BS0PRAlCWBDoBEiDQjeKgnNZRVJp/oVBl24sr3Gbfwc/Qpj4OcWTQMsAEg==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-primitive",
+          "version": "1.0.1",
+          "published": "2022-10-17",
+          "license": "MIT",
+          "integrity": "sha512-fHbmislWVkZaIdeF6GZxF0A/NH/3BjrGIYj+Ae6eTmTCr7EB0RQAAVEiqsXK6p3/JcRqVSBQoceZroj30Jj3XA==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-primitive",
+          "version": "2.0.2",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-Ec/0d38EIuvDF+GZjcMU/Ze6MxntVJYO/fRlCPhCaVUyPY9WTalHJw54tp9sXeJo3tlShWpy41vQRgLRGOuz+w==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-roving-focus",
+          "version": "1.0.2",
+          "published": "2023-01-17",
+          "license": "MIT",
+          "integrity": "sha512-HLK+CqD/8pN6GfJm3U+cqpqhSKYAWiOJDe+A+8MfxBnOue39QEeMa43csUn2CXCHQT0/mewh1LrrG4tfkM9DMA==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-slot",
+          "version": "1.0.1",
+          "published": "2022-10-17",
+          "license": "MIT",
+          "integrity": "sha512-avutXAFL1ehGvAXtPquu0YK5oz6ctS474iM3vNGQIkswrVhdrS52e3uoMQBzZhNRAIE0jBnUyXWNmSjGHhCFcw==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-slot",
+          "version": "1.1.2",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-YAKxaiGsSQJ38VzKH86/BPRC4rh+b1Jpa+JneA5LRE7skmLPNAyeG8kPJj/oo4STLvlrs8vkf/iYyc3A5stYCQ==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-tabs",
+          "version": "1.0.2",
+          "published": "2023-01-17",
+          "license": "MIT",
+          "integrity": "sha512-gOUwh+HbjCuL0UCo8kZ+kdUEG8QtpdO4sMQduJ34ZEz0r4922g9REOBM+vIsfwtGxSug4Yb1msJMJYN2Bk8TpQ==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-use-callback-ref",
+          "version": "1.0.0",
+          "published": "2022-07-20",
+          "license": "MIT",
+          "integrity": "sha512-GZtyzoHz95Rhs6S63D2t/eqvdFCm7I+yHMLVQheKM7nBD8mbZIt+ct1jz4536MDnaOGKIxynJ8eHTkVGVVkoTg==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-use-callback-ref",
+          "version": "1.1.0",
+          "published": "2024-06-19",
+          "license": "MIT",
+          "integrity": "sha512-CasTfvsy+frcFkbXtSJ2Zu9JHpN8TYKxkgJGWbjiZhFivxaeW7rMeZt7QELGVLaYVfFMsKHjb7Ak0nMEe+2Vfw==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-use-controllable-state",
+          "version": "1.0.0",
+          "published": "2022-07-20",
+          "license": "MIT",
+          "integrity": "sha512-FohDoZvk3mEXh9AWAVyRTYR4Sq7/gavuofglmiXB2g1aKyboUD4YtgWxKj8O5n+Uak52gXQ4wKz5IFST4vtJHg==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-use-controllable-state",
+          "version": "1.1.0",
+          "published": "2024-06-19",
+          "license": "MIT",
+          "integrity": "sha512-MtfMVJiSr2NjzS0Aa90NPTnvTSg6C/JLCV7ma0W6+OMV78vd8OyRpID+Ng9LxzsPbLeuBnWBA1Nq30AtBIDChw==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-use-escape-keydown",
+          "version": "1.1.0",
+          "published": "2024-06-19",
+          "license": "MIT",
+          "integrity": "sha512-L7vwWlR1kTTQ3oh7g1O0CBF3YCyyTj8NmhLR+phShpyA50HCfBFKVJTpshm9PzLiKmehsrQzTYTpX9HvmC9rhw==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-use-layout-effect",
+          "version": "1.0.0",
+          "published": "2022-07-20",
+          "license": "MIT",
+          "integrity": "sha512-6Tpkq+R6LOlmQb1R5NNETLG0B4YP0wc+klfXafpUCj6JGyaUc8il7/kUZ7m59rGbXGczE9Bs+iz2qloqsZBduQ==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-use-layout-effect",
+          "version": "1.1.0",
+          "published": "2024-06-19",
+          "license": "MIT",
+          "integrity": "sha512-+FPE0rOdziWSrH9athwI1R0HDVbWlEhd+FR+aSDk4uWGmSJ9Z54sdZVDQPZAinJhJXwfT+qnj969mCsT2gfm5w==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/react-use-rect",
+          "version": "1.1.0",
+          "published": "2024-06-19",
+          "license": "MIT",
+          "integrity": "sha512-0Fmkebhr6PiseyZlYAOtLS+nb7jLmpqTrJyv61Pe68MKYW6OWdRE2kI70TaYY27u7H0lajqM3hSMMLFq18Z7nQ==",
+          "bundled": false
+        },
+        {
+          "name": "@radix-ui/react-use-size",
+          "version": "1.1.0",
+          "published": "2024-06-19",
+          "license": "MIT",
+          "integrity": "sha512-XW3/vWuIXHa+2Uwcc2ABSfcCledmXhhQPlGbfcRXbiUQI5Icjcg19BGCZVKKInYbvUCut/ufbbLLPFC5cbb1hw==",
+          "bundled": true
+        },
+        {
+          "name": "@radix-ui/rect",
+          "version": "1.1.0",
+          "published": "2024-06-19",
+          "license": "MIT",
+          "integrity": "sha512-A9+lCBZoaMJlVKcRBz2YByCG+Cp2t6nAnMnNba+XiWxnj6r4JUFqfsgwocMBZU9LPtdxC6wB56ySYpc7LQIoJg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3",
+          "version": "7.4.3",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-lZXZ9ckh5R8uiFVt8ogUNf+pIrK4EsWrx2Np75WvF/eTpJ0FMHNhjXk8CKEx/+gpHbNQyJWehbFaTvqmHWB3ww==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-array",
+          "version": "3.2.2",
+          "published": "2025-09-12",
+          "license": "MIT",
+          "integrity": "sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-axis",
+          "version": "3.0.6",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-pYeijfZuBd87T0hGn0FO1vQ/cgLk6E1ALJjfkC0oJ8cbwkZl3TpgS8bVBLZN+2jjGgg38epgxb2zmoGtSfvgMw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-brush",
+          "version": "3.0.6",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-nH60IZNNxEcrh6L1ZSMNA28rj27ut/2ZmI3r96Zd+1jrZD++zD3LsMIjWlvg4AYrHn/Pqz4CF3veCxGjtbqt7A==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-chord",
+          "version": "3.0.6",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-LFYWWd8nwfwEmTZG9PfQxd17HbNPksHBiJHaKuY1XeqscXacsS2tyoo6OdRsjf+NQYeB6XrNL3a25E3gH69lcg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-color",
+          "version": "3.1.3",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-iO90scth9WAbmgv7ogoq57O9YpKmFBbmoEoCHDB2xMBY0+/KVrqAaCDyCE16dUspeOvIxFFRI+0sEtqDqy2b4A==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-contour",
+          "version": "3.0.6",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-BjzLgXGnCWjUSYGfH1cpdo41/hgdWETu4YxpezoztawmqsvCeep+8QGfiY6YbDvfgHz/DkjeIkkZVJavB4a3rg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-delaunay",
+          "version": "6.0.4",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-ZMaSKu4THYCU6sV64Lhg6qjf1orxBthaC161plr5KuPHo3CNm8DTHiLw/5Eq2b6TsNP0W0iJrUOFscY6Q450Hw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-dispatch",
+          "version": "3.0.7",
+          "published": "2025-07-30",
+          "license": "MIT",
+          "integrity": "sha512-5o9OIAdKkhN1QItV2oqaE5KMIiXAvDWBDPrD85e58Qlz1c1kI/J0NcqbEG88CoTwJrYe7ntUCVfeUl2UJKbWgA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-drag",
+          "version": "3.0.7",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-HE3jVKlzU9AaMazNufooRJ5ZpWmLIoc90A37WU2JMmeq28w1FQqCZswHZ3xR+SuxYftzHq6WU6KJHvqxKzTxxQ==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-dsv",
+          "version": "3.0.7",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-n6QBF9/+XASqcKK6waudgL0pf/S5XHPPI8APyMLLUHd8NqouBGLsU8MgtO7NINGtPBtk9Kko/W4ea0oAspwh9g==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-ease",
+          "version": "3.0.2",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-NcV1JjO5oDzoK26oMzbILE6HW7uVXOHLQvHshBUW4UMdZGfiY6v5BeQwh9a9tCzv+CeefZQHJt5SRgK154RtiA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-fetch",
+          "version": "3.0.7",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-fTAfNmxSb9SOWNB9IoG5c8Hg6R+AzUHDRlsXsDZsNp6sxAEOP0tkP3gKkNSO/qmHPoBFTxNrjDprVHDQDvo5aA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-force",
+          "version": "3.0.10",
+          "published": "2024-06-17",
+          "license": "MIT",
+          "integrity": "sha512-ZYeSaCF3p73RdOKcjj+swRlZfnYpK1EbaDiYICEEp5Q6sUiqFaFQ9qgoshp5CzIyyb/yD09kD9o2zEltCexlgw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-format",
+          "version": "3.0.4",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-fALi2aI6shfg7vM5KiR1wNJnZ7r6UuggVqtDA+xiEdPZQwy/trcQaHnwShLuLdta2rTymCNpxYTiMZX/e09F4g==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-geo",
+          "version": "3.1.1",
+          "published": "2026-07-31",
+          "license": "MIT",
+          "integrity": "sha512-65Emv9fQiQQqphLlRkuQ5ypPsOmWPhtBGCMv61JDPEPMvsx+gzhGf74yw1a78xFKPj6zw4AgQICJoQv0vK9M2w==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-hierarchy",
+          "version": "3.1.7",
+          "published": "2024-03-18",
+          "license": "MIT",
+          "integrity": "sha512-tJFtNoYBtRtkNysX1Xq4sxtjK8YgoWUNpIiUee0/jHGRwqvzYxkq0hGVbbOGSz+JgFxxRu4K8nb3YpG3CMARtg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-interpolate",
+          "version": "3.0.4",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-mgLPETlrpVV1YRJIglr4Ez47g7Yxjl1lj7YKsiMCb27VJH9W8NVM6Bb9d8kkpG/uAQS5AmbA48q2IAolKKo1MA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-path",
+          "version": "3.1.1",
+          "published": "2025-02-04",
+          "license": "MIT",
+          "integrity": "sha512-VMZBYyQvbGmWyWVea0EHs/BwLgxc+MKi1zLDCONksozI4YJMcTt8ZEuIR4Sb1MMTE8MMW49v0IwI5+b7RmfWlg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-polygon",
+          "version": "3.0.2",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-ZuWOtMaHCkN9xoeEMr1ubW2nGWsp4nIql+OPQRstu4ypeZ+zk3YKqQT0CXVe/PYqrKpZAi+J9mTs05TKwjXSRA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-quadtree",
+          "version": "3.0.6",
+          "published": "2023-11-22",
+          "license": "MIT",
+          "integrity": "sha512-oUzyO1/Zm6rsxKRHA1vH0NEDG58HrT5icx/azi9MF1TWdtttWl0UIUsjEQBBh+SIkrpd21ZjEv7ptxWys1ncsg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-random",
+          "version": "3.0.4",
+          "published": "2026-07-02",
+          "license": "MIT",
+          "integrity": "sha512-UHYId5WTCx4L4YNel7NU00XUXXgvgpgZOvp10PuvsQENjMDXhh2RyFc0KBjO7B45ne4Ha1yVH7ii0vnzKkuzWA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-scale",
+          "version": "4.0.9",
+          "published": "2025-02-05",
+          "license": "MIT",
+          "integrity": "sha512-dLmtwB8zkAeO/juAMfnV+sItKjlsw2lKdZVVy6LRr0cBmegxSABiLEpGVmSJJ8O08i4+sGR6qQtb6WtuwJdvVw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-scale-chromatic",
+          "version": "3.1.0",
+          "published": "2024-11-27",
+          "license": "MIT",
+          "integrity": "sha512-iWMJgwkK7yTRmWqRB5plb1kadXyQ5Sj8V/zYlFGMUBbIPKQScw+Dku9cAAMgJG+z5GYDoMjWGLVOvjghDEFnKQ==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-selection",
+          "version": "3.0.12",
+          "published": "2026-09-14",
+          "license": "MIT",
+          "integrity": "sha512-Qe/KWYhEiIIxGs7HrAAjMfShxKldx19SJtr5zu53f3afPsdZNz7HHtdTLXo/kqeiWNXVycI24kSnfzBYkTzpgw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-shape",
+          "version": "3.2.0",
+          "published": "2026-08-21",
+          "license": "MIT",
+          "integrity": "sha512-kVd74ta9eof3eJOvbNd1vGKS/XERRyQbT26Og63hIsvDO84cjD5gEOhsXf26w3FSoNlPVz84DOFcKv/oou+fMw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-time",
+          "version": "3.0.4",
+          "published": "2024-11-25",
+          "license": "MIT",
+          "integrity": "sha512-yuzZug1nkAAaBlBBikKZTgzCeA+k1uy4ZFwWANOfKw5z5LRhV0gNA7gNkKm7HoK+HRN0wX3EkxGk0fpbWhmB7g==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-time-format",
+          "version": "4.0.3",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-5xg9rC+wWL8kdDj153qZcsJ0FWiFt0J5RB6LYUNZjwSnesfblqrI/bJ1wBdJ8OQfncgbJG5+2F+qfqnqyzYxyg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-timer",
+          "version": "3.0.2",
+          "published": "2023-11-07",
+          "license": "MIT",
+          "integrity": "sha512-Ps3T8E8dZDam6fUyNiMkekK3XUsaUEik+idO9/YjPtfj2qruF8tFBXS7XhtE4iIXBLxhmLjP3SXpLhVf21I9Lw==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-transition",
+          "version": "3.0.9",
+          "published": "2024-10-07",
+          "license": "MIT",
+          "integrity": "sha512-uZS5shfxzO3rGlu0cC3bjmMFKsXv+SmZZcgp0KD22ts4uGXp5EVYGzu/0YdwZeKmddhcAccYtREJKkPfXkZuCg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/d3-zoom",
+          "version": "3.0.9",
+          "published": "2026-09-29",
+          "license": "MIT",
+          "integrity": "sha512-0sE1406XBYJGiqD3AusTl9ZqC//2mIXix51tbom25gDCA8ri4xnSZg28CaSE8Srl6FClqABUKfsn0qghgdepMA==",
+          "bundled": false
+        },
+        {
+          "name": "@types/geojson",
+          "version": "7946.0.16",
+          "published": "2025-01-23",
+          "license": "MIT",
+          "integrity": "sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg==",
+          "bundled": false
+        },
+        {
+          "name": "@types/trusted-types",
+          "version": "2.0.7",
+          "published": "2023-11-21",
+          "license": "MIT",
+          "integrity": "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==",
+          "bundled": false
+        },
+        {
+          "name": "@upsetjs/venn.js",
+          "version": "2.0.0",
+          "published": "2024-11-17",
+          "license": "MIT",
+          "integrity": "sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw==",
+          "bundled": false
+        },
+        {
+          "name": "anymatch",
+          "version": "3.1.3",
+          "published": "2022-11-21",
+          "license": "ISC",
+          "integrity": "sha512-KMReFUr0B4t+D+OBkjR3KYqvocp2XaSzO55UcB6mgQMd3KbcE+mWTyvVV7D/zsdEbNnV6acZUutkiHQXvTr1Rw==",
+          "bundled": false
+        },
+        {
+          "name": "aria-hidden",
+          "version": "1.2.6",
+          "published": "2025-05-19",
+          "license": "MIT",
+          "integrity": "sha512-ik3ZgC9dY/lYVVM++OISsaYDeg1tb0VtP5uL3ouh1koGOaUMDPpbFIei4JkFimWUFPn90sbMNMXQAIVOlnYKJA==",
+          "bundled": true
+        },
+        {
+          "name": "binary-extensions",
+          "version": "2.3.0",
+          "published": "2024-03-14",
+          "license": "MIT",
+          "integrity": "sha512-Ceh+7ox5qe7LJuLHoY0feh3pHuUDHAcRUeyL2VYghZwfpkNIy/+8Ocg0a3UuSoYzavmylwuLWQOf3hl0jjMMIw==",
+          "bundled": false
+        },
+        {
+          "name": "braces",
+          "version": "3.0.3",
+          "published": "2024-05-21",
+          "license": "MIT",
+          "integrity": "sha512-yQbXgO/OSZVD2IsiLlro+7Hf6Q18EJrKSEsdoMzKePKXct3gvD8oLcOQdIzGupr5Fj+EDe8gO/lxc1BzfMpxvA==",
+          "bundled": false
+        },
+        {
+          "name": "browser-fs-access",
+          "version": "0.29.1",
+          "published": "2022-04-22",
+          "license": "Apache-2.0",
+          "integrity": "sha512-LSvVX5e21LRrXqVMhqtAwj5xPgDb+fXAIH80NsnCQ9xuZPs2xWsOREi24RKgZa1XOiQRbcmVrv87+ulOKsgjxw==",
+          "bundled": true
+        },
+        {
+          "name": "canvas-roundrect-polyfill",
+          "version": "0.0.1",
+          "published": "2022-03-15",
+          "license": "MIT",
+          "integrity": "sha512-yWq+R3U3jE+coOeEb3a3GgE2j/0MMiDKM/QpLb6h9ihf5fGY9UXtvK9o4vNqjWXoZz7/3EaSVU3IX53TvFFUOw==",
+          "bundled": true
+        },
+        {
+          "name": "chevrotain",
+          "version": "11.0.3",
+          "published": "2023-08-14",
+          "license": "Apache-2.0",
+          "integrity": "sha512-ci2iJH6LeIkvP9eJW6gpueU8cnZhv85ELY8w8WiFtNjMHA5ad6pQLaJo9mEly/9qUyCpvqX8/POVUTf18/HFdw==",
+          "bundled": false
+        },
+        {
+          "name": "chevrotain-allstar",
+          "version": "0.3.1",
+          "published": "2023-08-31",
+          "license": "MIT",
+          "integrity": "sha512-b7g+y9A0v4mxCW1qUhf3BSVPg+/NvGErk/dOkrDaHA0nQIQGAtrOjlX//9OQtRlSCy+x9rfB5N8yC71lH1nvMw==",
+          "bundled": false
+        },
+        {
+          "name": "chokidar",
+          "version": "3.6.0",
+          "published": "2024-02-06",
+          "license": "MIT",
+          "integrity": "sha512-7VT13fmjotKpGipCW9JEQAusEPE+Ei8nl6/g4FBAmIm0GOOLMua9NDDo/DWp0ZAxCr3cPq5ZpBqmPAQgDda2Pw==",
+          "bundled": false
+        },
+        {
+          "name": "clsx",
+          "version": "1.1.1",
+          "published": "2020-05-30",
+          "license": "MIT",
+          "integrity": "sha512-6/bPho624p3S2pMyvP5kKBPXnI3ufHLObBFCfgx+LkeR5lg2XYy2hqZqUf45ypD8COn2bhgGJSUE+l5dhNBieA==",
+          "bundled": true
+        },
+        {
+          "name": "commander",
+          "version": "7.2.0",
+          "published": "2021-03-21",
+          "license": "MIT",
+          "integrity": "sha512-QrWXB+ZQSVPmIWIhtEO9H+gwHaMGYiF5ChvoJ+K9ZGHG/sVsa6yiesAD1GC/x46sET00Xlwo1u49RVVVzvcSkw==",
+          "bundled": false
+        },
+        {
+          "name": "commander",
+          "version": "8.3.0",
+          "published": "2021-10-22",
+          "license": "MIT",
+          "integrity": "sha512-OkTL9umf+He2DZkUq8f8J9of7yL6RJKI24dVITBmNfZBmri9zYZQrKkuXiKhyfPSu8tUhnVBB1iKXevvnlR4Ww==",
+          "bundled": false
+        },
+        {
+          "name": "cose-base",
+          "version": "1.0.3",
+          "published": "2020-05-19",
+          "license": "MIT",
+          "integrity": "sha512-s9whTXInMSgAp/NVXVNuVxVKzGH2qck3aQlVHxDCdAEPgtMKwc4Wq6/QKhgdEdgbLSi9rBTAcPoRa6JpiG4ksg==",
+          "bundled": false
+        },
+        {
+          "name": "cose-base",
+          "version": "2.2.0",
+          "published": "2023-01-17",
+          "license": "MIT",
+          "integrity": "sha512-AzlgcsCbUMymkADOJtQm3wO9S3ltPfYOFD5033keQn9NJzIbtnZj+UdBJe7DYml/8TdbtHJW3j58SOnKhWY/5g==",
+          "bundled": false
+        },
+        {
+          "name": "crc-32",
+          "version": "0.3.0",
+          "published": "2015-05-08",
+          "license": "Apache-2.0",
+          "integrity": "sha512-kucVIjOmMc1f0tv53BJ/5WIX+MGLcKuoBhnGqQrgKJNqLByb/sVMWfW/Aw6hw0jgcqjJ2pi9E5y32zOIpaUlsA==",
+          "bundled": true
+        },
+        {
+          "name": "cross-env",
+          "version": "7.0.3",
+          "published": "2020-12-01",
+          "license": "MIT",
+          "integrity": "sha512-+/HKd6EgcQCJGh2PSjZuUitQBQynKor4wrFbRg4DtAgS1aWO+gU52xpH7M9ScGgXSYmAVS9bIJ8EzuaGw0oNAw==",
+          "bundled": false
+        },
+        {
+          "name": "cross-spawn",
+          "version": "7.0.6",
+          "published": "2024-11-18",
+          "license": "MIT",
+          "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+          "bundled": false
+        },
+        {
+          "name": "cytoscape",
+          "version": "3.34.4",
+          "published": "2026-10-15",
+          "license": "MIT",
+          "integrity": "sha512-msY99tMY8iWTg+sIPGfSqDcPNOt4xcj+v/K/7qUFaCUxxlqnMkUYLBjRUzn9W5CU/R2hrmtJa5+UtovrEM2ctg==",
+          "bundled": false
+        },
+        {
+          "name": "cytoscape-cose-bilkent",
+          "version": "4.1.0",
+          "published": "2019-09-09",
+          "license": "MIT",
+          "integrity": "sha512-wgQlVIUJF13Quxiv5e1gstZ08rnZj2XaLHGoFMYXz7SkNfCDOOteKBE6SYRfA9WxxI/iBc3ajfDoc6hb/MRAHQ==",
+          "bundled": false
+        },
+        {
+          "name": "cytoscape-fcose",
+          "version": "2.2.0",
+          "published": "2023-01-17",
+          "license": "MIT",
+          "integrity": "sha512-ki1/VuRIHFCzxWNrsshHYPs6L7TvLu3DL+TyIGEsRcvVERmxokbf5Gdk7mFxZnTdiGtnA4cfSmjZJMviqSuZrQ==",
+          "bundled": false
+        },
+        {
+          "name": "d3",
+          "version": "7.9.0",
+          "published": "2024-03-12",
+          "license": "ISC",
+          "integrity": "sha512-e1U46jVP+w7Iut8Jt8ri1YsPOvFpg46k+K8TpCb0P+zjCkjkPnV7WzfDJzMHy1LnA+wj5pLT1wjO901gLXeEhA==",
+          "bundled": false
+        },
+        {
+          "name": "d3-array",
+          "version": "2.12.1",
+          "published": "2021-03-24",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-B0ErZK/66mHtEsR1TkPEEkwdy+WDesimkM5gpZr5Dsg54BiTA5RXtYW5qTLIAcekaS9xfZrzBLF/OAkB3Qn1YQ==",
+          "bundled": false
+        },
+        {
+          "name": "d3-array",
+          "version": "3.2.4",
+          "published": "2023-05-30",
+          "license": "ISC",
+          "integrity": "sha512-tdQAmyA18i4J7wprpYq8ClcxZy3SC31QMeByyCFyRt7BVHdREQZ5lpzoe5mFEYZUWe+oq8HBvk9JjpibyEV4Jg==",
+          "bundled": false
+        },
+        {
+          "name": "d3-axis",
+          "version": "3.0.0",
+          "published": "2021-06-09",
+          "license": "ISC",
+          "integrity": "sha512-IH5tgjV4jE/GhHkRV0HiVYPDtvfjHQlQfJHs0usq7M30XcSBvOotpmH1IgkcXsO/5gEQZD43B//fc7SRT5S+xw==",
+          "bundled": false
+        },
+        {
+          "name": "d3-brush",
+          "version": "3.0.0",
+          "published": "2021-06-10",
+          "license": "ISC",
+          "integrity": "sha512-ALnjWlVYkXsVIGlOsuWH1+3udkYFI48Ljihfnh8FZPF2QS9o+PzGLBslO0PjzVoHLZ2KCVgAM8NVkXPJB2aNnQ==",
+          "bundled": false
+        },
+        {
+          "name": "d3-chord",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-VE5S6TNa+j8msksl7HwjxMHDM2yNK3XCkusIlpX5kwauBfXuyLAtNg9jCp/iHH61tgI4sb6R/EIMWCqEIdjT/g==",
+          "bundled": false
+        },
+        {
+          "name": "d3-color",
+          "version": "3.1.0",
+          "published": "2022-03-28",
+          "license": "ISC",
+          "integrity": "sha512-zg/chbXyeBtMQ1LbD/WSoW2DpC3I0mpmPdW+ynRTj/x2DAWYrIY7qeZIHidozwV24m4iavr15lNwIwLxRmOxhA==",
+          "bundled": false
+        },
+        {
+          "name": "d3-contour",
+          "version": "4.0.2",
+          "published": "2023-01-11",
+          "license": "ISC",
+          "integrity": "sha512-4EzFTRIikzs47RGmdxbeUvLWtGedDUNkTcmzoeyg4sP/dvCexO47AaQL7VKy/gul85TOxw+IBgA8US2xwbToNA==",
+          "bundled": false
+        },
+        {
+          "name": "d3-delaunay",
+          "version": "6.0.4",
+          "published": "2023-04-01",
+          "license": "ISC",
+          "integrity": "sha512-mdjtIZ1XLAM8bm/hx3WwjfHt6Sggek7qH043O8KEjDXN40xi3vx/6pYSVTwLjEgiXQTbvaouWKynLBiUZ6SK6A==",
+          "bundled": false
+        },
+        {
+          "name": "d3-dispatch",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-rzUyPU/S7rwUflMyLc1ETDeBj0NRuHKKAcvukozwhshr6g6c5d8zh4c2gQjY2bZ0dXeGLWc1PF174P2tVvKhfg==",
+          "bundled": false
+        },
+        {
+          "name": "d3-drag",
+          "version": "3.0.0",
+          "published": "2021-06-09",
+          "license": "ISC",
+          "integrity": "sha512-pWbUJLdETVA8lQNJecMxoXfH6x+mO2UQo8rSmZ+QqxcbyA3hfeprFgIT//HW2nlHChWeIIMwS2Fq+gEARkhTkg==",
+          "bundled": false
+        },
+        {
+          "name": "d3-dsv",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-UG6OvdI5afDIFP9w4G0mNq50dSOsXHJaRE8arAS5o9ApWnIElp8GZw1Dun8vP8OyHOZ/QJUKUJwxiiCCnUwm+Q==",
+          "bundled": false
+        },
+        {
+          "name": "d3-ease",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-wR/XK3D3XcLIZwpbvQwQ5fK+8Ykds1ip7A2Txe0yxncXSdq1L9skcG7blcedkOX+ZcgxGAmLX1FrRGbADwzi0w==",
+          "bundled": false
+        },
+        {
+          "name": "d3-fetch",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-kpkQIM20n3oLVBKGg6oHrUchHM3xODkTzjMoj7aWQFq5QEM+R6E4WkzT5+tojDY7yjez8KgCBRoj4aEr99Fdqw==",
+          "bundled": false
+        },
+        {
+          "name": "d3-force",
+          "version": "3.0.0",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-zxV/SsA+U4yte8051P4ECydjD/S+qeYtnaIyAs9tgHCqfguma/aAQDjo85A9Z6EKhBirHRJHXIgJUlffT4wdLg==",
+          "bundled": false
+        },
+        {
+          "name": "d3-format",
+          "version": "3.1.2",
+          "published": "2026-01-14",
+          "license": "ISC",
+          "integrity": "sha512-AJDdYOdnyRDV5b6ArilzCPPwc1ejkHcoyFarqlPqT7zRYjhavcT3uSrqcMvsgh2CgoPbK3RCwyHaVyxYcP2Arg==",
+          "bundled": false
+        },
+        {
+          "name": "d3-geo",
+          "version": "3.1.1",
+          "published": "2024-03-12",
+          "license": "ISC",
+          "integrity": "sha512-637ln3gXKXOwhalDzinUgY83KzNWZRKbYubaG+fGVuc/dxO64RRljtCTnf5ecMyE1RIdtqpkVcq0IbtU2S8j2Q==",
+          "bundled": false
+        },
+        {
+          "name": "d3-hierarchy",
+          "version": "3.1.2",
+          "published": "2022-04-02",
+          "license": "ISC",
+          "integrity": "sha512-FX/9frcub54beBdugHjDCdikxThEqjnR93Qt7PvQTOHxyiNCAlvMrHhclk3cD5VeAaq9fxmfRp+CnWw9rEMBuA==",
+          "bundled": false
+        },
+        {
+          "name": "d3-interpolate",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-3bYs1rOD33uo8aqJfKP3JWPAibgw8Zm2+L9vBKEHJ2Rg+viTR7o5Mmv5mZcieN+FRYaAOWX5SJATX6k1PWz72g==",
+          "bundled": false
+        },
+        {
+          "name": "d3-path",
+          "version": "1.0.9",
+          "published": "2019-11-16",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-VLaYcn81dtHVTjEHd8B+pbe9yHWpXKZUC87PzoFmsFrJqgFwDe/qxfp5MlfsfM1V5E/iVt0MmEbWQ7FVIXh/bg==",
+          "bundled": false
+        },
+        {
+          "name": "d3-path",
+          "version": "3.1.0",
+          "published": "2022-12-19",
+          "license": "ISC",
+          "integrity": "sha512-p3KP5HCf/bvjBSSKuXid6Zqijx7wIfNW+J/maPs+iwR35at5JCbLUT0LzF1cnjbCHWhqzQTIN2Jpe8pRebIEFQ==",
+          "bundled": false
+        },
+        {
+          "name": "d3-polygon",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-3vbA7vXYwfe1SYhED++fPUQlWSYTTGmFmQiany/gdbiWgU/iEyQzyymwL9SkJjFFuCS4902BSzewVGsHHmHtXg==",
+          "bundled": false
+        },
+        {
+          "name": "d3-quadtree",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-04xDrxQTDTCFwP5H6hRhsRcb9xxv2RzkcsygFzmkSIOJy3PeRJP7sNk3VRIbKXcog561P9oU0/rVH6vDROAgUw==",
+          "bundled": false
+        },
+        {
+          "name": "d3-random",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-FXMe9GfxTxqd5D6jFsQ+DJ8BJS4E/fT5mqqdjovykEB2oFbTMDVdg1MGFxfQW+FBOGoB++k8swBrgwSHT1cUXQ==",
+          "bundled": false
+        },
+        {
+          "name": "d3-sankey",
+          "version": "0.12.3",
+          "published": "2019-09-02",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-nQhsBRmM19Ax5xEIPLMY9ZmJ/cDvd1BG3UVvt5h3WRxKg5zGRbvnteTyWAbzeSvlh3tW7ZEmq4VwR5mB3tutmQ==",
+          "bundled": false
+        },
+        {
+          "name": "d3-scale",
+          "version": "4.0.2",
+          "published": "2021-09-24",
+          "license": "ISC",
+          "integrity": "sha512-GZW464g1SH7ag3Y7hXjf8RoUuAFIqklOAq3MRl4OaWabTFJY9PN/E1YklhXLh+OQ3fM9yS2nOkCoS+WLZ6kvxQ==",
+          "bundled": false
+        },
+        {
+          "name": "d3-scale-chromatic",
+          "version": "3.1.0",
+          "published": "2024-03-12",
+          "license": "ISC",
+          "integrity": "sha512-A3s5PWiZ9YCXFye1o246KoscMWqf8BsD9eRiJ3He7C9OBaxKhAd5TFCdEx/7VbKtxxTsu//1mMJFrEt572cEyQ==",
+          "bundled": false
+        },
+        {
+          "name": "d3-selection",
+          "version": "3.0.0",
+          "published": "2021-06-07",
+          "license": "ISC",
+          "integrity": "sha512-fmTRWbNMmsmWq6xJV8D19U/gw/bwrHfNXxrIN+HfZgnzqTHp9jOmKMhsTUjXOJnZOdZY9Q28y4yebKzqDKlxlQ==",
+          "bundled": false
+        },
+        {
+          "name": "d3-shape",
+          "version": "1.3.7",
+          "published": "2019-11-16",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-EUkvKjqPFUAZyOlhY5gzCxCeI0Aep04LwIRpsZ/mLFelJiUfnK56jo5JMDSE7yyP2kLSb6LtF+S5chMk7uqPqw==",
+          "bundled": false
+        },
+        {
+          "name": "d3-shape",
+          "version": "3.2.0",
+          "published": "2022-12-20",
+          "license": "ISC",
+          "integrity": "sha512-SaLBuwGm3MOViRq2ABk3eLoxwZELpH6zhl3FbAoJ7Vm1gofKx6El1Ib5z23NUEhF9AsGl7y+dzLe5Cw2AArGTA==",
+          "bundled": false
+        },
+        {
+          "name": "d3-time",
+          "version": "3.1.0",
+          "published": "2022-12-02",
+          "license": "ISC",
+          "integrity": "sha512-VqKjzBLejbSMT4IgbmVgDjpkYrNWUYJnbCGo874u7MMKIWsILRX+OpX/gTk8MqjpT1A/c6HY2dCA77ZN0lkQ2Q==",
+          "bundled": false
+        },
+        {
+          "name": "d3-time-format",
+          "version": "4.1.0",
+          "published": "2021-12-04",
+          "license": "ISC",
+          "integrity": "sha512-dJxPBlzC7NugB2PDLwo9Q8JiTR3M3e4/XANkreKSUxF8vvXKqm1Yfq4Q5dl8budlunRVlUUaDUgFt7eA8D6NLg==",
+          "bundled": false
+        },
+        {
+          "name": "d3-timer",
+          "version": "3.0.1",
+          "published": "2021-06-05",
+          "license": "ISC",
+          "integrity": "sha512-ndfJ/JxxMd3nw31uyKoY2naivF+r29V+Lc0svZxe1JvvIRmi8hUsrMvdOwgS1o6uBHmiz91geQ0ylPP0aj1VUA==",
+          "bundled": false
+        },
+        {
+          "name": "d3-transition",
+          "version": "3.0.1",
+          "published": "2021-06-09",
+          "license": "ISC",
+          "integrity": "sha512-ApKvfjsSR6tg06xrL434C0WydLr7JewBB3V+/39RMHsaXTOG0zmt/OAXeng5M5LBm0ojmxJrpomQVZ1aPvBL4w==",
+          "bundled": false
+        },
+        {
+          "name": "d3-zoom",
+          "version": "3.0.0",
+          "published": "2021-06-10",
+          "license": "ISC",
+          "integrity": "sha512-b8AmV3kfQaqWAuacbPuNbL6vahnOJflOhexLzMMNLga62+/nh0JzvJ0aO/5a5MVgUFGS7Hu1P9P03o3fJkDCyw==",
+          "bundled": false
+        },
+        {
+          "name": "dagre-d3-es",
+          "version": "7.0.14",
+          "published": "2025-12-03",
+          "license": "MIT",
+          "integrity": "sha512-P4rFMVq9ESWqmOgK+dlXvOtLwYg0i7u0HBGJER0LZDJT2VHIPAMZ/riPxqJceWMStH5+E61QxFra9kIS3AqdMg==",
+          "bundled": false
+        },
+        {
+          "name": "dayjs",
+          "version": "1.11.23",
+          "published": "2026-08-17",
+          "license": "MIT",
+          "integrity": "sha512-QDTCU0M0MxR3hQfnlDJfwekQiaanm1ubOD231u73WBckQ/fsamwRLiE2GBz6D3a/xF1NgfiDLJjXBa1hYOYTtQ==",
+          "bundled": false
+        },
+        {
+          "name": "delaunator",
+          "version": "5.1.0",
+          "published": "2026-03-23",
+          "license": "ISC",
+          "integrity": "sha512-AGrQ4QSgssa1NGmWmLPqN5NY2KajF5MqxetNEO+o0n3ZwZZeTmt7bBnvzHWrmkZFxGgr4HdyFgelzgi06otLuQ==",
+          "bundled": false
+        },
+        {
+          "name": "detect-node-es",
+          "version": "1.1.0",
+          "published": "2021-03-18",
+          "license": "MIT",
+          "integrity": "sha512-ypdmJU/TbBby2Dxibuv7ZLW3Bs1QEmM7nHjEANfohJLvE0XVujisn1qPJcZxg+qDucsr+bP6fLD1rPS3AhJ7EQ==",
+          "bundled": true
+        },
+        {
+          "name": "dompurify",
+          "version": "3.4.17",
+          "published": "2026-10-12",
+          "license": "(MPL-2.0 OR Apache-2.0)",
+          "integrity": "sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w==",
+          "bundled": false
+        },
+        {
+          "name": "es-toolkit",
+          "version": "1.53.1",
+          "published": "2026-10-30",
+          "license": "MIT",
+          "integrity": "sha512-VhMc6IXmexu8iYFfL2aaAww6IvJTdHlqBLruLoEUs33YD4IcP5DdZcLOybMsMmmLsiy1c8PsiLsrM0DdIuuRUA==",
+          "bundled": false
+        },
+        {
+          "name": "es6-promise-pool",
+          "version": "2.5.0",
+          "published": "2017-08-19",
+          "license": "MIT",
+          "integrity": "sha512-VHErXfzR/6r/+yyzPKeBvO0lgjfC5cbDCQWjWwMZWSb6YU39TGIl51OUmCfWCq4ylMdJSB8zkz2vIuIeIxXApA==",
+          "bundled": true
+        },
+        {
+          "name": "fastdom",
+          "version": "1.0.12",
+          "published": "2024-02-20",
+          "license": "MIT",
+          "integrity": "sha512-LB+xjSTEbjHE1cWsxu+tN2Xqr1kpi+V9aADI7sVM5ZMaXyYGPHULQMzpJMYqOTULK/73pUkWVzzObFRBkPr+hg==",
+          "bundled": false
+        },
+        {
+          "name": "fill-range",
+          "version": "7.1.1",
+          "published": "2024-05-21",
+          "license": "MIT",
+          "integrity": "sha512-YsGpe3WHLK8ZYi4tWDg2Jy3ebRz2rXowDxnld4bkQB00cc/1Zw9AWnC0i9ztDJitivtQvaI9KaLyKrc+hBW0yg==",
+          "bundled": false
+        },
+        {
+          "name": "fractional-indexing",
+          "version": "3.2.0",
+          "published": "2023-02-06",
+          "license": "CC0-1.0",
+          "integrity": "sha512-PcOxmqwYCW7O2ovKRU8OoQQj2yqTfEB/yeTYk4gPid6dN5ODRfU1hXd9tTVZzax/0NkO7AxpHykvZnT1aYp/BQ==",
+          "bundled": true
+        },
+        {
+          "name": "fsevents",
+          "version": "2.3.3",
+          "published": "2023-08-21",
+          "license": "MIT",
+          "integrity": "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==",
+          "bundled": false
+        },
+        {
+          "name": "fuzzy",
+          "version": "0.1.3",
+          "published": "2016-10-01",
+          "license": "MIT",
+          "integrity": "sha512-/gZffu4ykarLrCiP3Ygsa86UAo1E5vEVlvTrpkKywXSbP9Xhln3oSp9QSV57gEq3JFFpGJ4GZ+5zdEp3FcUh4w==",
+          "bundled": true,
+          "license_source": "package/LICENSE-MIT in the integrity-verified npm tarball (package.json has no license field; text in excalidraw/THIRD-PARTY.md)"
+        },
+        {
+          "name": "get-nonce",
+          "version": "1.0.1",
+          "published": "2020-04-17",
+          "license": "MIT",
+          "integrity": "sha512-FJhYRoDaiatfEkUK8HKlicmu/3SGFD51q3itKDGoSTysQJBnfOcxU5GxnhE1E6soB76MbT0MBtnKJuXyAx+96Q==",
+          "bundled": true
+        },
+        {
+          "name": "glob-parent",
+          "version": "5.1.2",
+          "published": "2021-03-06",
+          "license": "ISC",
+          "integrity": "sha512-AOIgSQCepiJYwP3ARnGx+5VnTu2HBYdzbGP45eLw1vr3zB3vZLeyed1sC9hnbcOc9/SrMyM5RPQrkGz4aS9Zow==",
+          "bundled": false
+        },
+        {
+          "name": "glur",
+          "version": "1.1.2",
+          "published": "2016-05-05",
+          "license": "MIT",
+          "integrity": "sha512-l+8esYHTKOx2G/Aao4lEQ0bnHWg4fWtJbVoZZT9Knxi01pB8C80BR85nONLFwkkQoFRCmXY+BUcGZN3yZ2QsRA==",
+          "bundled": false
+        },
+        {
+          "name": "hachure-fill",
+          "version": "0.5.2",
+          "published": "2023-09-27",
+          "license": "MIT",
+          "integrity": "sha512-3GKBOn+m2LX9iq+JC1064cSFprJY4jL1jCXTcpnfER5HYE2l/4EfWSGzkPa/ZDBmYI0ZOEj5VHV/eKnPGkHuOg==",
+          "bundled": true
+        },
+        {
+          "name": "iconv-lite",
+          "version": "0.6.3",
+          "published": "2021-05-24",
+          "license": "MIT",
+          "integrity": "sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==",
+          "bundled": false
+        },
+        {
+          "name": "image-blob-reduce",
+          "version": "3.0.1",
+          "published": "2021-06-21",
+          "license": "MIT",
+          "integrity": "sha512-/VmmWgIryG/wcn4TVrV7cC4mlfUC/oyiKIfSg5eVM3Ten/c1c34RJhMYKCWTnoSMHSqXLt3tsrBR4Q2HInvN+Q==",
+          "bundled": true
+        },
+        {
+          "name": "immutable",
+          "version": "4.3.9",
+          "published": "2026-06-25",
+          "license": "MIT",
+          "integrity": "sha512-ObHy4YN7ycwZOUCLI1/6svfyAFu7vL8RhAvVu/bh/RZW9EPlOyDaQ9jDQWCtdqzaXUjgXZCW1migtHE7YI7UGQ==",
+          "bundled": false
+        },
+        {
+          "name": "import-meta-resolve",
+          "version": "4.2.0",
+          "published": "2025-08-29",
+          "license": "MIT",
+          "integrity": "sha512-Iqv2fzaTQN28s/FwZAoFq0ZSs/7hMAHJVX+w8PZl3cY19Pxk6jFFalxQoIfW2826i/fDLXv8IiEZRIT0lDuWcg==",
+          "bundled": false
+        },
+        {
+          "name": "inherits",
+          "version": "2.0.4",
+          "published": "2019-06-19",
+          "license": "ISC",
+          "integrity": "sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==",
+          "bundled": false
+        },
+        {
+          "name": "internmap",
+          "version": "1.0.1",
+          "published": "2021-03-10",
+          "license": "ISC",
+          "integrity": "sha512-lDB5YccMydFBtasVtxnZ3MRBHuaoE8GKsppq+EchKL2U4nK/DmEpPHNH8MZe5HkMtpSiTSOZwfN0tzYjO/lJEw==",
+          "bundled": false
+        },
+        {
+          "name": "internmap",
+          "version": "2.0.3",
+          "published": "2021-09-20",
+          "license": "ISC",
+          "integrity": "sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==",
+          "bundled": false
+        },
+        {
+          "name": "is-binary-path",
+          "version": "2.1.0",
+          "published": "2019-04-19",
+          "license": "MIT",
+          "integrity": "sha512-ZMERYes6pDydyuGidse7OsHxtbI7WVeUEozgR/g7rd0xUimYNlvZRE/K2MgZTjWy725IfelLeVcEM97mmtRGXw==",
+          "bundled": false
+        },
+        {
+          "name": "is-extglob",
+          "version": "2.1.1",
+          "published": "2016-12-11",
+          "license": "MIT",
+          "integrity": "sha512-SbKbANkN603Vi4jEZv49LeVJMn4yGwsbzZworEoyEiutsN3nJYdbO36zfhGJ6QEDpOZIFkDtnq5JRxmvl3jsoQ==",
+          "bundled": false
+        },
+        {
+          "name": "is-glob",
+          "version": "4.0.3",
+          "published": "2021-09-29",
+          "license": "MIT",
+          "integrity": "sha512-xelSayHH36ZgE7ZWhli7pW34hNbNl8Ojv5KVmkJD4hBdD3th8Tfk9vYasLM+mXWOZhFkgZfxhLSnrwRr4elSSg==",
+          "bundled": false
+        },
+        {
+          "name": "is-number",
+          "version": "7.0.0",
+          "published": "2018-07-04",
+          "license": "MIT",
+          "integrity": "sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng==",
+          "bundled": false
+        },
+        {
+          "name": "isexe",
+          "version": "2.0.0",
+          "published": "2017-03-23",
+          "license": "ISC",
+          "integrity": "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==",
+          "bundled": false
+        },
+        {
+          "name": "jotai",
+          "version": "2.11.0",
+          "published": "2024-12-23",
+          "license": "MIT",
+          "integrity": "sha512-zKfoBBD1uDw3rljwHkt0fWuja1B76R7CjznuBO+mSX6jpsO1EBeWNRKpeaQho9yPI/pvCv4recGfgOXGxwPZvQ==",
+          "bundled": true
+        },
+        {
+          "name": "jotai-scope",
+          "version": "0.7.2",
+          "published": "2024-08-19",
+          "license": "MIT",
+          "integrity": "sha512-Gwed97f3dDObrO43++2lRcgOqw4O2sdr4JCjP/7eHK1oPACDJ7xKHGScpJX9XaflU+KBHXF+VhwECnzcaQiShg==",
+          "bundled": true
+        },
+        {
+          "name": "katex",
+          "version": "0.16.47",
+          "published": "2026-05-16",
+          "license": "MIT",
+          "integrity": "sha512-Eeo8Ys1doU1z+x8AZsPpQu+p/QcZBI5PeOo7QGQdy2x2m0MU/hYagBbGOmXwr5KVbEfVuWv9LpnQWeehogurjg==",
+          "bundled": false
+        },
+        {
+          "name": "khroma",
+          "version": "2.1.0",
+          "published": "2023-10-12",
+          "license": "MIT",
+          "integrity": "sha512-Ls993zuzfayK269Svk9hzpeGUKob/sIgZzyHYdjQoAdQetRKpOLj+k/QQQ/6Qi0Yz65mlROrfd+Ev+1+7dz9Kw==",
+          "bundled": false,
+          "license_source": "package/license (MIT text) in the integrity-verified npm tarball (package.json has no license field); not bundled (mermaid tree, stubbed out)"
+        },
+        {
+          "name": "langium",
+          "version": "3.3.1",
+          "published": "2025-01-23",
+          "license": "MIT",
+          "integrity": "sha512-QJv/h939gDpvT+9SiLVlY7tZC3xB2qK57v0J04Sh9wpMb6MP1q8gB21L3WIo8T5P1MSMg3Ep14L7KkDCFG3y4w==",
+          "bundled": false
+        },
+        {
+          "name": "layout-base",
+          "version": "1.0.2",
+          "published": "2019-10-22",
+          "license": "MIT",
+          "integrity": "sha512-8h2oVEZNktL4BH2JCOI90iD1yXwL6iNW7KcCKT2QZgQJR2vbqDsldCTPRU9NifTCqHZci57XvQQ15YTu+sTYPg==",
+          "bundled": false
+        },
+        {
+          "name": "layout-base",
+          "version": "2.0.1",
+          "published": "2021-06-25",
+          "license": "MIT",
+          "integrity": "sha512-dp3s92+uNI1hWIpPGH3jK2kxE2lMjdXdr+DH8ynZHpd6PUlH6x6cbuXnoMmiNumznqaNO31xu9e79F0uuZ0JFg==",
+          "bundled": false
+        },
+        {
+          "name": "lodash-es",
+          "version": "4.17.21",
+          "published": "2021-02-20",
+          "license": "MIT",
+          "integrity": "sha512-mKnC+QJ9pWVzv+C4/U3rRsHapFfHvQFoFB92e52xeyGMcX6/OlIl78je1u8vePzYZSkkogMPJ2yjxxsb89cxyw==",
+          "bundled": false
+        },
+        {
+          "name": "lodash.debounce",
+          "version": "4.0.8",
+          "published": "2016-08-13",
+          "license": "MIT",
+          "integrity": "sha512-FT1yDzDYEoYWhnSGnpE/4Kj1fLZkDFyqRb7fNt6FdYOSxlUWAtp42Eh6Wb0rGIv/m9Bgo7x4GhQbm5Ys4SG5ow==",
+          "bundled": true
+        },
+        {
+          "name": "lodash.throttle",
+          "version": "4.1.1",
+          "published": "2016-08-13",
+          "license": "MIT",
+          "integrity": "sha512-wIkUCfVKpVsWo3JSZlc+8MB5it+2AN5W8J7YVMST30UrvcQNZ1Okbj+rbVniijTWE6FGYy4XJq/rHkas8qJMLQ==",
+          "bundled": true
+        },
+        {
+          "name": "marked",
+          "version": "16.4.2",
+          "published": "2025-11-06",
+          "license": "MIT",
+          "integrity": "sha512-TI3V8YYWvkVf3KJe1dRkpnjs68JUPyEa5vjKrp1XEEJUAOaQc+Qj+L1qWbPd0SJuAdQkFU0h73sXXqwDYxsiDA==",
+          "bundled": false
+        },
+        {
+          "name": "mermaid",
+          "version": "11.17.2",
+          "published": "2026-08-25",
+          "license": "MIT",
+          "integrity": "sha512-V6K3C8EBdEsPFZXSKMJe6ppQOENxuHARr9GvHX4hh47lAbhMRD9qf4oEK7LoaRQxULMa80/qt5gHO73aCleBBg==",
+          "bundled": false
+        },
+        {
+          "name": "multimath",
+          "version": "2.0.0",
+          "published": "2019-07-15",
+          "license": "MIT",
+          "integrity": "sha512-toRx66cAMJ+Ccz7pMIg38xSIrtnbozk0dchXezwQDMgQmbGpfxjtv68H+L00iFL8hxDaVjrmwAFSb3I6bg8Q2g==",
+          "bundled": false
+        },
+        {
+          "name": "nanoid",
+          "version": "3.3.3",
+          "published": "2022-04-18",
+          "license": "MIT",
+          "integrity": "sha512-p1sjXuopFs0xg+fPASzQ28agW1oHD7xDsd9Xkf3T15H3c/cifrFHVwrh74PdoklAPi+i7MdRsE47vm2r6JoB+w==",
+          "bundled": true
+        },
+        {
+          "name": "nanoid",
+          "version": "4.0.2",
+          "published": "2023-03-26",
+          "license": "MIT",
+          "integrity": "sha512-7ZtY5KTCNheRGfEFxnedV5zFiORN1+Y1N6zvPTnHQd8ENUvfaDBeuJDZb2bN/oXwXxu3qkTXDzy57W5vAmDTBw==",
+          "bundled": false
+        },
+        {
+          "name": "normalize-path",
+          "version": "3.0.0",
+          "published": "2018-04-19",
+          "license": "MIT",
+          "integrity": "sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==",
+          "bundled": false
+        },
+        {
+          "name": "object-assign",
+          "version": "4.1.1",
+          "published": "2017-01-16",
+          "license": "MIT",
+          "integrity": "sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==",
+          "bundled": false
+        },
+        {
+          "name": "open-color",
+          "version": "1.9.1",
+          "published": "2021-08-17",
+          "license": "MIT",
+          "integrity": "sha512-vCseG/EQ6/RcvxhUcGJiHViOgrtz4x0XbZepXvKik66TMGkvbmjeJrKFyBEx6daG5rNyyd14zYXhz0hZVwQFOw==",
+          "bundled": true
+        },
+        {
+          "name": "package-manager-detector",
+          "version": "1.9.0",
+          "published": "2026-10-05",
+          "license": "MIT",
+          "integrity": "sha512-zAMfbta9nPA8AKkA4WdmNAT8R8s6Dk0/xwPsqNnRidMFcLo1YkLuPDTgs2f64XdzS8vbLNnoJ+uUIkgbz7oRHA==",
+          "bundled": false
+        },
+        {
+          "name": "pako",
+          "version": "2.0.3",
+          "published": "2021-01-09",
+          "license": "(MIT AND Zlib)",
+          "integrity": "sha512-WjR1hOeg+kki3ZIOjaf4b5WVcay1jaliKSYiEaB1XzwhMQZJxRdQRv0V31EKBYlxb4T7SK3hjfc/jxyU64BoSw==",
+          "bundled": true
+        },
+        {
+          "name": "path-data-parser",
+          "version": "0.1.0",
+          "published": "2020-04-11",
+          "license": "MIT",
+          "integrity": "sha512-NOnmBpt5Y2RWbuv0LMzsayp3lVylAHLPUTut412ZA3l+C4uw4ZVkQbjShYCQ8TCpUMdPapr4YjUqLYD6v68j+w==",
+          "bundled": true
+        },
+        {
+          "name": "path-key",
+          "version": "3.1.1",
+          "published": "2019-11-22",
+          "license": "MIT",
+          "integrity": "sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==",
+          "bundled": false
+        },
+        {
+          "name": "perfect-freehand",
+          "version": "1.2.0",
+          "published": "2022-09-07",
+          "license": "MIT",
+          "integrity": "sha512-h/0ikF1M3phW7CwpZ5MMvKnfpHficWoOEyr//KVNTxV4F6deRK1eYMtHyBKEAKFK0aXIEUK9oBvlF6PNXMDsAw==",
+          "bundled": true
+        },
+        {
+          "name": "pica",
+          "version": "7.1.1",
+          "published": "2021-11-22",
+          "license": "MIT",
+          "integrity": "sha512-WY73tMvNzXWEld2LicT9Y260L43isrZ85tPuqRyvtkljSDLmnNFQmZICt4xUJMVulmcc6L9O7jbBrtx3DOz/YQ==",
+          "bundled": true
+        },
+        {
+          "name": "picomatch",
+          "version": "2.3.2",
+          "published": "2026-03-23",
+          "license": "MIT",
+          "integrity": "sha512-V7+vQEJ06Z+c5tSye8S+nHUfI51xoXIXjHQ99cQtKUkQqqO1kO/KCJUfZXuB47h/YBlDhah2H3hdUGXn8ie0oA==",
+          "bundled": false
+        },
+        {
+          "name": "png-chunk-text",
+          "version": "1.0.0",
+          "published": "2015-10-04",
+          "license": "MIT",
+          "integrity": "sha512-DEROKU3SkkLGWNMzru3xPVgxyd48UGuMSZvioErCure6yhOc/pRH2ZV+SEn7nmaf7WNf3NdIpH+UTrRdKyq9Lw==",
+          "bundled": true
+        },
+        {
+          "name": "png-chunks-encode",
+          "version": "1.0.0",
+          "published": "2015-10-04",
+          "license": "MIT",
+          "integrity": "sha512-J1jcHgbQRsIIgx5wxW9UmCymV3wwn4qCCJl6KYgEU/yHCh/L2Mwq/nMOkRPtmV79TLxRZj5w3tH69pvygFkDqA==",
+          "bundled": true
+        },
+        {
+          "name": "png-chunks-extract",
+          "version": "1.0.0",
+          "published": "2015-10-04",
+          "license": "MIT",
+          "integrity": "sha512-ZiVwF5EJ0DNZyzAqld8BP1qyJBaGOFaq9zl579qfbkcmOwWLLO4I9L8i2O4j3HkI6/35i0nKG2n+dZplxiT89Q==",
+          "bundled": true
+        },
+        {
+          "name": "points-on-curve",
+          "version": "0.2.0",
+          "published": "2020-04-14",
+          "license": "MIT",
+          "integrity": "sha512-0mYKnYYe9ZcqMCWhUjItv/oHjvgEsfKvnUTg8sAtnHr3GVy7rGkXCb6d5cSyqrWqL4k81b9CPg3urd+T7aop3A==",
+          "bundled": true
+        },
+        {
+          "name": "points-on-curve",
+          "version": "1.0.1",
+          "published": "2023-09-23",
+          "license": "MIT",
+          "integrity": "sha512-3nmX4/LIiyuwGLwuUrfhTlDeQFlAhi7lyK/zcRNGhalwapDWgAGR82bUpmn2mA03vII3fvNCG8jAONzKXwpxAg==",
+          "bundled": true
+        },
+        {
+          "name": "points-on-path",
+          "version": "0.2.1",
+          "published": "2020-05-01",
+          "license": "MIT",
+          "integrity": "sha512-25ClnWWuw7JbWZcgqY/gJ4FQWadKxGWk+3kR/7kD0tCaDtPPMj7oHu2ToLaVhfpnHrZzYby2w6tUA0eOIuUg8g==",
+          "bundled": true
+        },
+        {
+          "name": "pwacompat",
+          "version": "2.0.17",
+          "published": "2020-08-27",
+          "license": "Apache-2.0",
+          "integrity": "sha512-6Du7IZdIy7cHiv7AhtDy4X2QRM8IAD5DII69mt5qWibC2d15ZU8DmBG1WdZKekG11cChSu4zkSUGPF9sweOl6w==",
+          "bundled": false
+        },
+        {
+          "name": "react",
+          "version": "19.3.1",
+          "published": "2026-10-14",
+          "license": "MIT",
+          "integrity": "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==",
+          "bundled": true
+        },
+        {
+          "name": "react-dom",
+          "version": "19.3.1",
+          "published": "2026-10-14",
+          "license": "MIT",
+          "integrity": "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==",
+          "bundled": true
+        },
+        {
+          "name": "react-remove-scroll",
+          "version": "2.7.2",
+          "published": "2025-11-29",
+          "license": "MIT",
+          "integrity": "sha512-Iqb9NjCCTt6Hf+vOdNIZGdTiH1QSqr27H/Ek9sv/a97gfueI/5h1s3yRi1nngzMUaOOToin5dI1dXKdXiF+u0Q==",
+          "bundled": true
+        },
+        {
+          "name": "react-remove-scroll-bar",
+          "version": "2.3.8",
+          "published": "2024-12-15",
+          "license": "MIT",
+          "integrity": "sha512-9r+yi9+mgU33AKcj6IbT9oRCO78WriSj6t/cF8DWBZJ9aOGPOTEDvdUDz1FwKim7QXWwmHqtdHnRJfhAxEG46Q==",
+          "bundled": true
+        },
+        {
+          "name": "react-style-singleton",
+          "version": "2.2.3",
+          "published": "2024-12-15",
+          "license": "MIT",
+          "integrity": "sha512-b6jSvxvVnyptAiLjbkWLE/lOnR4lfTtDAl+eUC7RZy+QQWc6wRzIV2CE6xBuMmDxc2qIihtDCZD5NPOFl7fRBQ==",
+          "bundled": true
+        },
+        {
+          "name": "readdirp",
+          "version": "3.6.0",
+          "published": "2021-03-14",
+          "license": "MIT",
+          "integrity": "sha512-hOS089on8RduqdbhvQ5Z37A0ESjsqz6qnRcffsMU3495FuTdqSm+7bhJ29JvIOsBDEEnan5DPu9t3To9VRlMzA==",
+          "bundled": false
+        },
+        {
+          "name": "robust-predicates",
+          "version": "3.0.3",
+          "published": "2026-03-22",
+          "license": "Unlicense",
+          "integrity": "sha512-NS3levdsRIUOmiJ8FZWCP7LG3QpJyrs/TE0Zpf1yvZu8cAJJ6QMW92H1c7kWpdIHo8RvmLxN/o2JXTKHp74lUA==",
+          "bundled": false
+        },
+        {
+          "name": "roughjs",
+          "version": "4.6.4",
+          "published": "2023-09-27",
+          "license": "MIT",
+          "integrity": "sha512-s6EZ0BntezkFYMf/9mGn7M8XGIoaav9QQBCnJROWB3brUWQ683Q2LbRD/hq0Z3bAJ/9NVpU/5LpiTWvQMyLDhw==",
+          "bundled": true
+        },
+        {
+          "name": "roughjs",
+          "version": "4.6.6",
+          "published": "2023-11-20",
+          "license": "MIT",
+          "integrity": "sha512-ZUz/69+SYpFN/g/lUlo2FXcIjRkSu3nDarreVdGGndHEBJ6cXPdKguS8JGxwj5HA5xIbVKSmLgr5b3AWxtRfvQ==",
+          "bundled": false
+        },
+        {
+          "name": "rw",
+          "version": "1.3.3",
+          "published": "2017-01-20",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-PdhdWy89SiZogBLaw42zdeqtRJ//zFd2PgQavcICDUgJT5oW10QCRKbJ6bg4r0/UY2M6BWd5tkxuGFRvCkgfHQ==",
+          "bundled": false
+        },
+        {
+          "name": "safer-buffer",
+          "version": "2.1.2",
+          "published": "2018-04-08",
+          "license": "MIT",
+          "integrity": "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==",
+          "bundled": false
+        },
+        {
+          "name": "sass",
+          "version": "1.51.0",
+          "published": "2022-04-26",
+          "license": "MIT",
+          "integrity": "sha512-haGdpTgywJTvHC2b91GSq+clTKGbtkkZmVAb82jZQN/wTy6qs8DdFm2lhEQbEwrY0QDRgSQ3xDurqM977C3noA==",
+          "bundled": false
+        },
+        {
+          "name": "scheduler",
+          "version": "0.28.0",
+          "published": "2026-09-09",
+          "license": "MIT",
+          "integrity": "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==",
+          "bundled": true
+        },
+        {
+          "name": "shebang-command",
+          "version": "2.0.0",
+          "published": "2019-09-06",
+          "license": "MIT",
+          "integrity": "sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==",
+          "bundled": false
+        },
+        {
+          "name": "shebang-regex",
+          "version": "3.0.0",
+          "published": "2019-04-27",
+          "license": "MIT",
+          "integrity": "sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==",
+          "bundled": false
+        },
+        {
+          "name": "sliced",
+          "version": "1.0.1",
+          "published": "2015-07-14",
+          "license": "MIT",
+          "integrity": "sha512-VZBmZP8WU3sMOZm1bdgTadsQbcscK0UM8oKxKVBs4XAhUo2Xxzm/OFMGBkPusxw9xL3Uy8LrzEqGqJhclsr0yA==",
+          "bundled": true
+        },
+        {
+          "name": "source-map-js",
+          "version": "1.2.2",
+          "published": "2026-09-30",
+          "license": "BSD-3-Clause",
+          "integrity": "sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==",
+          "bundled": false
+        },
+        {
+          "name": "strictdom",
+          "version": "1.0.1",
+          "published": "2016-08-05",
+          "license": "MIT",
+          "integrity": "sha512-cEmp9QeXXRmjj/rVp9oyiqcvyocWab/HaoN4+bwFeZ7QzykJD6L3yD4v12K1x0tHpqRqVpJevN3gW7kyM39Bqg==",
+          "bundled": false
+        },
+        {
+          "name": "stylis",
+          "version": "4.4.0",
+          "published": "2026-04-19",
+          "license": "MIT",
+          "integrity": "sha512-5Z9ZpRzfuH6l/UAvCPAPUo3665Nk2wLaZU3x+TLHKVzIz33+sbJqbtrYoC3KD4/uVOr2Zp+L0LySezP9OHV9yA==",
+          "bundled": false
+        },
+        {
+          "name": "tinyexec",
+          "version": "1.3.1",
+          "published": "2026-09-03",
+          "license": "MIT",
+          "integrity": "sha512-GCvB3aoys96IuDFBMcTB46JOR6mdMtAToqwiW8JlWhsoh1mhHi/xn9ss/Dg7N555GiJyEt2qzoG/NHCwM6h1EA==",
+          "bundled": false
+        },
+        {
+          "name": "to-regex-range",
+          "version": "5.0.1",
+          "published": "2019-04-07",
+          "license": "MIT",
+          "integrity": "sha512-65P7iz6X5yEr1cwcgvQxbbIw7Uk3gOy5dIdtZ4rDveLqhrdJP+Li/Hx6tyK0NEb+2GCyneCMJiGqrADCSNk8sQ==",
+          "bundled": false
+        },
+        {
+          "name": "ts-dedent",
+          "version": "2.3.0",
+          "published": "2026-06-10",
+          "license": "MIT",
+          "integrity": "sha512-JfJeIHke7y2egdGGgRAvpCwYFUsHlM2gPcrVOxFkznt/4uzQ7HFmvE63iFHVLBJNDuyDOQgijDK/tXH/f6Msjg==",
+          "bundled": false
+        },
+        {
+          "name": "tslib",
+          "version": "2.9.1",
+          "published": "2026-10-30",
+          "license": "0BSD",
+          "integrity": "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==",
+          "bundled": true
+        },
+        {
+          "name": "tunnel-rat",
+          "version": "0.1.2",
+          "published": "2023-04-04",
+          "license": "MIT",
+          "integrity": "sha512-lR5VHmkPhzdhrM092lI2nACsLO4QubF0/yoOhzX7c+wIpbN1GjHNzCc91QlpxBi+cnx8vVJ+Ur6vL5cEoQPFpQ==",
+          "bundled": true
+        },
+        {
+          "name": "use-callback-ref",
+          "version": "1.3.3",
+          "published": "2024-12-17",
+          "license": "MIT",
+          "integrity": "sha512-jQL3lRnocaFtu3V00JToYz/4QkNWswxijDaCVNZRiRTO3HQDLsdu1ZtmIUvV4yPp+rvWm5j0y0TG/S61cuijTg==",
+          "bundled": true
+        },
+        {
+          "name": "use-sidecar",
+          "version": "1.1.3",
+          "published": "2024-12-15",
+          "license": "MIT",
+          "integrity": "sha512-Fedw0aZvkhynoPYlA5WXrMCAMm+nSWdZt6lzJQ7Ok8S6Q+VsHmHpRWndVRJ8Be0ZbkfPc5LRYH+5XrzXcEeLRQ==",
+          "bundled": true
+        },
+        {
+          "name": "use-sync-external-store",
+          "version": "1.7.0",
+          "published": "2026-09-09",
+          "license": "MIT",
+          "integrity": "sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A==",
+          "bundled": true
+        },
+        {
+          "name": "uuid",
+          "version": "14.0.3",
+          "published": "2026-10-10",
+          "license": "MIT",
+          "integrity": "sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw==",
+          "bundled": false
+        },
+        {
+          "name": "vscode-jsonrpc",
+          "version": "8.2.0",
+          "published": "2023-09-19",
+          "license": "MIT",
+          "integrity": "sha512-C+r0eKJUIfiDIfwJhria30+TYWPtuHJXHtI7J0YlOmKAo7ogxP20T0zxB7HZQIFhIyvoBPwWskjxrvAtfjyZfA==",
+          "bundled": false
+        },
+        {
+          "name": "vscode-languageserver",
+          "version": "9.0.1",
+          "published": "2023-09-26",
+          "license": "MIT",
+          "integrity": "sha512-woByF3PDpkHFUreUa7Hos7+pUWdeWMXRd26+ZX2A8cFx6v/JPTtd4/uN0/jB6XQHYaOlHbio03NTHCqrgG5n7g==",
+          "bundled": false
+        },
+        {
+          "name": "vscode-languageserver-protocol",
+          "version": "3.17.5",
+          "published": "2023-09-26",
+          "license": "MIT",
+          "integrity": "sha512-mb1bvRJN8SVznADSGWM9u/b07H7Ecg0I3OgXDuLdn307rl/J3A9YD6/eYOssqhecL27hK1IPZAsaqh00i/Jljg==",
+          "bundled": false
+        },
+        {
+          "name": "vscode-languageserver-textdocument",
+          "version": "1.0.16",
+          "published": "2026-10-22",
+          "license": "MIT",
+          "integrity": "sha512-qeNEuOi9a3qkqRf7Gfez2WL2VwlBTLCNekHBGO9kxPVUp9XuY15yfTJ9jwvOwKI0I2MhUUfZq95NSp+LK1CLQg==",
+          "bundled": false
+        },
+        {
+          "name": "vscode-languageserver-types",
+          "version": "3.17.5",
+          "published": "2023-09-26",
+          "license": "MIT",
+          "integrity": "sha512-Ld1VelNuX9pdF39h2Hgaeb5hEZM2Z3jUrrMgWQAu82jMtZp7p3vJT3BzToKtZI7NgQssZje5o0zryOrhQvzQAg==",
+          "bundled": false
+        },
+        {
+          "name": "vscode-uri",
+          "version": "3.0.8",
+          "published": "2023-10-05",
+          "license": "MIT",
+          "integrity": "sha512-AyFQ0EVmsOZOlAnxoFOGOq1SQDWAB7C6aqMGS23svWAllfOaxbuFvcT8D1i8z3Gyn8fraVeZNNmN6e9bxxXkKw==",
+          "bundled": false
+        },
+        {
+          "name": "webworkify",
+          "version": "1.5.0",
+          "published": "2017-11-13",
+          "license": "MIT",
+          "integrity": "sha512-AMcUeyXAhbACL8S2hqqdqOLqvJ8ylmIbNwUIqQujRSouf4+eUFaXbG6F1Rbu+srlJMmxQWsiU7mOJi0nMBfM1g==",
+          "bundled": false
+        },
+        {
+          "name": "which",
+          "version": "2.0.2",
+          "published": "2019-11-18",
+          "license": "ISC",
+          "integrity": "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==",
+          "bundled": false
+        },
+        {
+          "name": "zustand",
+          "version": "4.5.7",
+          "published": "2025-05-15",
+          "license": "MIT",
+          "integrity": "sha512-CHOUy7mu3lbD6o6LJLfllpjkzhHXSBlX8B9+qPddUsIfeF5S/UZ5q0kmCsnRqT1UHFQZchNFDDzMbQsuesHWlw==",
+          "bundled": true
+        }
+      ]
     }
   ],
   "allowed_unlocked": [
@@ -854,7 +3842,17 @@
     "codemirror/build/entry.js",
     "codemirror/build/banner.txt",
     "codemirror/build/build.sh",
-    "fluent/SHA256SUMS"
+    "fluent/SHA256SUMS",
+    "excalidraw/build/bundled.txt",
+    "excalidraw/build/bundled.txt",
+    "excalidraw/build/README.md",
+    "excalidraw/build/package.json",
+    "excalidraw/build/package-lock.json",
+    "excalidraw/build/entry.js",
+    "excalidraw/build/stub-mermaid.js",
+    "excalidraw/build/banner.txt",
+    "excalidraw/build/build.sh",
+    "excalidraw/build/bundled.txt"
   ],
   "$comment_allowed": "allowed_unlocked: exact paths (no globs) that are documentation, checksums or build inputs, not shipped library bytes",
   "$comment_files": "libraries[].files[] entry forms: {path, tarball_path, sha256} (a file of the npm tarball; optional local_header_lines + vendored_sha256), {path, concat, concat_separator, sha256} (concatenation of tarball files), or {path, source, sha256} for a file the tarball does not ship: source = https://raw.githubusercontent.com/<owner>/<repo>/<40-hex commit>/<path> (commit-pinned, never a branch/tag), fetched by vendor-verify.sh (https only, no redirects) and its sha256 checked against the lock and the vendored bytes; bundles[].files[] accept only the source form",
