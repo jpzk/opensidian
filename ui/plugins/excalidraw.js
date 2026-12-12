@@ -246,6 +246,7 @@
            (text re-measured when a font arrives, bumping .version); those are absorbed into the baseline, so an
            opened-and-closed drawing is never rewritten (harness excore steps 3/5/6: byte-identical) */
         for (const ev of ["pointerdown", "keydown", "paste", "drop"]) this.hostEl.addEventListener(ev, () => { this.touched = true; }, true);
+        this.hostEl.addEventListener("pointerdown", () => this.grabFocus(), true);
         this.contentEl.style.position = "relative";
         this.contentEl.appendChild(this.hostEl);
         /* no anchor inside the editor navigates or opens anything (upstream's own "Browse libraries" link with an
@@ -366,14 +367,51 @@
       }
       props0(theme) {
         const s = this.scene || { elements: [], appState: {}, files: {} };
+        /* ONE live Excalidraw instance per view: every mount gets a fresh id (also the React key, so a reload of
+           the same path is a real remount with its initialData), and only callbacks of the CURRENT mount reach the
+           view: a late excalidrawAPI / onChange of an older instance can no longer replace the api or eat edits */
+        const mid = this.mid = (this.mid || 0) + 1; this.mounts = (this.mounts || 0) + 1;
         return Object.assign(offlineProps(), {
-          key: this.path,
+          key: this.path + "#" + mid,
           initialData: { elements: s.elements || [], appState: Object.assign({}, s.appState, { theme }), files: s.files || {} },
           theme,
           langCode: deps.lang ? deps.lang() : "en",
-          excalidrawAPI: api => { this.api = api; const w = this.apiWait; this.apiWait = []; for (const f of w) f(api); changed(); },
-          onChange: (els, st, files) => this.onEdit(els, files),
+          excalidrawAPI: api => {
+            if (mid !== this.mid || !api) return;
+            this.api = api; this.apiMid = mid;
+            const w = this.apiWait; this.apiWait = []; for (const f of w) f(api);
+            this.ensureScene(mid);
+            this.grabFocus();
+            changed();
+          },
+          onChange: (els, st, files) => { if (mid === this.mid) this.onEdit(els, files); },
         });
+      }
+      /* the parsed scene must be what the CURRENT instance shows: if initialData did not land (el0 = live count at
+         api arrival < parsed), apply it once through updateScene on this api. An untouched view absorbs the
+         resulting onChange into its baseline (onEdit), so this is never a write */
+      ensureScene(mid) {
+        const want = this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.filter(e => e && !e.isDeleted).length : 0;
+        const check = () => {
+          if (mid !== this.mid || !this.api || this.touched) return;
+          let have = 0; try { have = this.api.getSceneElements().length; } catch (_) { return; }
+          if (this.el0 === undefined) this.el0 = have;
+          if (have >= want || !want) return;
+          try { this.api.updateScene({ elements: this.scene.elements }); this.fixes = (this.fixes || 0) + 1; changed(); }
+          catch (e) { console.error("[excalidraw] updateScene:", e); }
+        };
+        this.el0 = undefined;
+        setTimeout(check, 0); setTimeout(check, 250);
+      }
+      /* keyboard input belongs to the editor once the user points into it: a focused editor outside this view (the
+         note editor a drawing note replaced in place keeps focus while hidden) would otherwise take the tool keys */
+      grabFocus() {
+        try {
+          const a = document.activeElement;
+          if (a && a !== document.body && !this.hostEl.contains(a)) a.blur();
+          const c = this.hostEl.querySelector(".excalidraw");
+          if (c && c.focus && !this.hostEl.contains(document.activeElement)) c.focus({ preventScroll: true });
+        } catch (_) {}
       }
       mount(Ex, m) {
         if (!this.root) this.root = Ex.createRoot(this.hostEl);
@@ -475,7 +513,8 @@
           "|dirty=" + (this.dirty ? 1 : 0) + "|saves=" + this.saves + "|net=" + (netOn() ? 1 : 0) + "|err=" + (this.err ? 1 : 0) +
           "|" + Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "," + Math.round(r.height) + "]" +
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
-          ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) + "]" + this.libTok();
+          ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
+          ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",aid=" + (this.apiMid || 0) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + "]" + this.libTok();
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
