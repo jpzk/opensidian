@@ -457,6 +457,10 @@ export function parseDrawing(text, ext, opts) {
   }
   const j = parseSceneJson(json, lim);
   source.canon = j.canon;
+  // The inner JSON layout is kept (the community plugin compresses tab-indented JSON), so a
+  // re-save stays structurally equal to what that plugin writes.
+  const bi = /^\{\r?\n([ \t]{1,8})"/.exec(json);
+  const blockIndent = bi ? bi[1] : 0;
 
   // Sections between the data header (or frontmatter) and the Drawing block.
   const mid = s.slice(bodyStart, dStart);
@@ -500,7 +504,7 @@ export function parseDrawing(text, ext, opts) {
   source.embKey = embKey(embedded || []);
   source.frontmatterRaw = fm ? fm.raw : "";
   const meta = mkMeta({
-    kind, envelope: j.envelope, source, blockKind,
+    kind, envelope: j.envelope, source, blockKind, blockIndent,
     frontmatter: { raw: fm ? fm.raw : "", data: fm ? fm.data : Object.create(null) },
     isDrawing: !!fm && own(fm.data, "excalidraw-plugin"),
     textElements: textIdx || [],
@@ -519,6 +523,7 @@ function mkMeta(o) {
     embedded: o.embedded || [],
     links: [],
     blockKind: o.blockKind || null,
+    blockIndent: o.blockIndent || 0,
     indent: o.indent ?? 2,
     trailingNewline: o.trailingNewline ?? false,
     envelope: o.envelope,
@@ -557,10 +562,13 @@ export function serializeDrawing(scene, meta, kind) {
   }
 
   const blockKind = (meta && meta.blockKind) || "json";
+  const bi = meta && meta.blockIndent;
+  const bInd = (typeof bi === "string" && /^[ \t]{1,8}$/.test(bi)) || (Number.isInteger(bi) && bi > 0 && bi <= 8) ? bi : 0;
+  const body = bInd ? JSON.stringify(doc, null, bInd) : compact;
   const drawing = same
     ? src.drawRaw
     : "## Drawing\n```" + blockKind + "\n" +
-      (blockKind === "compressed-json" ? chunk(lzCompressToBase64(compact)) : compact) + "\n```\n";
+      (blockKind === "compressed-json" ? chunk(lzCompressToBase64(body)) : body) + "\n```\n";
   const textIdx = textIndexOf(doc.elements);
   const emb = meta && Array.isArray(meta.embedded) ? meta.embedded : [];
 

@@ -193,6 +193,8 @@ await t("compressed-json stays compressed-json", async () => {
   is(writes.length, 1);
   ok(writes[0].text.includes("\n```compressed-json\nN4KAk"), "not compressed-json");
   const codec = await EX.loadCodec();
+  const blk = writes[0].text.split("```compressed-json\n")[1].split("\n```")[0].replace(/\s+/g, "");
+  ok(codec.lzDecompressFromBase64(blk).startsWith('{\n\t"type": "excalidraw"'), "inner JSON layout (tab indent) not kept");
   ok(codec.parseDrawing(writes[0].text, "excalidraw.md").scene.elements.some(e => e.id === "new4"), "our reader lost the edit");
   await v.onClose();
 });
