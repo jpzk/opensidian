@@ -483,12 +483,12 @@
     if (R) { on = !!R.running; tcpAddrs = R.tcpAddrs || []; try { feed = (await inv("agent_activity")) || []; } catch (_) {} badgePaint(); }
   })();
 
-  // opening the pane starts from the stored settings again (an unsaved draft is dropped)
+  // opening the pane reads the stored settings again (a plugin may have changed them since; an unsaved draft is dropped)
   // setServed: the Core plugins row (ui/plugins/settings.js) flips THIS vault's served switch through agent_set,
   // the same native consent as this page; nothing here reads or writes .obsidian/core-plugins.json. Frozen and
   // non-writable so a plugin script cannot swap the functions the settings page calls.
   Object.defineProperty(window, "__osAgent", { writable: false, configurable: false, value: Object.freeze({
-    build: pg => { draft = null; err = ""; build(pg); }, refresh, tok: () => tok() + btok(), get: () => R, feedShow,
+    build: pg => { draft = null; err = ""; R = null; build(pg); }, refresh, tok: () => tok() + btok(), get: () => R, feedShow,
     setServed: on => set({ served: !!on }), error: () => err,
   }) });
   // the runtime's session table changed (connect, revoke, access off): the open pane follows
