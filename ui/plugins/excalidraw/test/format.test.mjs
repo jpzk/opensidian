@@ -57,7 +57,7 @@ t("lz: community-plugin compressed block decodes to the scene JSON and re-encode
   const s = fx("Compressed.excalidraw.md");
   const b64 = /```compressed-json\n([\s\S]*?)\n```/.exec(s)[1].replace(/\s+/g, "");
   const json = lzDecompressFromBase64(b64);
-  ok(json.startsWith('{"type":"excalidraw"'), "decoded JSON head: " + json.slice(0, 40));
+  ok(/^\{\s*"type":\s*"excalidraw"/.test(json), "decoded JSON head: " + json.slice(0, 40));
   JSON.parse(json);
   eq(lzCompressToBase64(json), b64, "encoder reproduces the plugin's bytes");
 });
