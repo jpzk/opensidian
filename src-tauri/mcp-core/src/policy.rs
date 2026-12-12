@@ -224,6 +224,10 @@ pub struct Policy {
     pub exclude: Vec<VaultPath>,
     pub read_limit: RateLimit,
     pub proposal_limit: RateLimit,
+    /// "Allow once" of a refused path: exactly this path (and what is under
+    /// it) is visible for the one call it was granted for. Never set in a
+    /// stored policy.
+    pub once_path: Option<VaultPath>,
 }
 
 impl Default for Policy {
@@ -238,6 +242,7 @@ impl Default for Policy {
             // shows up in the activity feed
             read_limit: RateLimit { max: 120, window_ms: 60_000 },
             proposal_limit: RateLimit { max: 30, window_ms: 60_000 },
+            once_path: None,
         }
     }
 }
@@ -298,6 +303,9 @@ impl Policy {
     /// Is this file or folder shared with agents? The root is always
     /// visible as a container (see [`dir_listable`](Self::dir_listable)).
     pub fn path_visible(&self, p: &VaultPath) -> bool {
+        if self.once_path.as_ref().is_some_and(|o| under_exact(p, o)) {
+            return true;
+        }
         if self.exclude.iter().any(|e| under_folded(p, e)) {
             return false;
         }
@@ -308,6 +316,9 @@ impl Policy {
     /// or is an ancestor of an included folder (so the agent can reach it),
     /// and it is not excluded.
     pub fn dir_listable(&self, dir: &VaultPath) -> bool {
+        if self.once_path.as_ref().is_some_and(|o| under_exact(dir, o)) {
+            return true;
+        }
         if self.exclude.iter().any(|e| under_folded(dir, e)) {
             return false;
         }
@@ -332,6 +343,156 @@ impl Policy {
             RateClass::Proposal => self.proposal_limit,
             RateClass::None => RateLimit::UNLIMITED,
         }
+    }
+}
+
+
+// ---- a refused call put to the user --------------------------------------------
+
+/// One piece of the smallest change that would have permitted a refused
+/// call: what "Allow always" stores and "Allow once" applies to one call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Grant {
+    /// raise the vault's mode to this one
+    Mode(Mode),
+    /// switch this tool back on
+    ToolOn(String),
+    /// put this command id on the allowlist
+    Command(String),
+    /// drop this exclude
+    Unexclude(VaultPath),
+    /// add this path to the include list
+    Include(VaultPath),
+}
+
+impl Refusal {
+    /// May this refusal be put to the user? Only the ones a setting causes.
+    /// An unknown tool has nothing to allow; a rate limit is the app's own
+    /// brake and is never lifted from a dialog. Matched without a wildcard:
+    /// a new variant states its rule here.
+    pub fn asks(&self) -> bool {
+        match self {
+            Refusal::UnknownTool(_) | Refusal::RateLimited { .. } => false,
+            Refusal::NeedsMode { .. }
+            | Refusal::ToolDisabled(_)
+            | Refusal::NoCommandsAllowed
+            | Refusal::CommandNotAllowed(_)
+            | Refusal::PathExcluded(_) => true,
+        }
+    }
+}
+
+impl Policy {
+    /// the excludes that hide `p`
+    fn blocking_excludes(&self, p: &VaultPath) -> Vec<VaultPath> {
+        self.exclude.iter().filter(|e| under_folded(p, e)).cloned().collect()
+    }
+
+    /// The smallest change that permits the refused call of `tool`
+    /// (`command` = its command id for `command_run`). Every tool-level
+    /// block of the call is covered at once (mode, switch, command), so one
+    /// answer is enough. Empty = nothing a setting could allow (no dialog).
+    pub fn grants(&self, r: &Refusal, tool: &str, command: Option<&str>) -> Vec<Grant> {
+        if !r.asks() {
+            return Vec::new();
+        }
+        match r {
+            Refusal::PathExcluded(p) => {
+                let Ok(p) = VaultPath::parse(p) else { return Vec::new() };
+                let mut g: Vec<Grant> = self.blocking_excludes(&p).into_iter().map(Grant::Unexclude).collect();
+                if !self.include.is_empty() && !self.include.iter().any(|i| under_exact(&p, i)) {
+                    g.push(Grant::Include(p));
+                }
+                g
+            }
+            _ => {
+                let Some(spec) = tool_spec(tool) else { return Vec::new() };
+                let mut g = Vec::new();
+                if let Need::Mode(m) = spec.need {
+                    if self.mode < m {
+                        g.push(Grant::Mode(m));
+                    }
+                }
+                if self.disabled_tools.contains(spec.name) {
+                    g.push(Grant::ToolOn(spec.name.to_string()));
+                }
+                if spec.need == Need::Allowlist {
+                    match command {
+                        Some(id) if !id.is_empty() => {
+                            if !self.command_allowlist.contains(id) {
+                                g.push(Grant::Command(id.to_string()));
+                            }
+                        }
+                        // without an id nothing could be allowed
+                        _ => return Vec::new(),
+                    }
+                }
+                g
+            }
+        }
+    }
+
+    /// This policy with `grants` applied for good ("Allow always").
+    pub fn with_grants(&self, grants: &[Grant]) -> Policy {
+        let mut p = self.clone();
+        for g in grants {
+            match g {
+                Grant::Mode(m) => p.mode = p.mode.max(*m),
+                Grant::ToolOn(t) => {
+                    p.disabled_tools.remove(t);
+                }
+                Grant::Command(id) => {
+                    p.command_allowlist.insert(id.clone());
+                }
+                Grant::Unexclude(e) => p.exclude.retain(|x| x != e),
+                Grant::Include(i) => {
+                    if !p.include.contains(i) {
+                        p.include.push(i.clone());
+                    }
+                }
+            }
+        }
+        p
+    }
+
+    /// The policy for ONE call ("Allow once"): mode, switch and command
+    /// grants apply; path grants do not touch the folder lists, they make
+    /// exactly `once_path` (and what is under it) visible instead.
+    pub fn once_with(&self, grants: &[Grant], once_path: Option<&VaultPath>) -> Policy {
+        let tool_level: Vec<Grant> = grants
+            .iter()
+            .filter(|g| matches!(g, Grant::Mode(_) | Grant::ToolOn(_) | Grant::Command(_)))
+            .cloned()
+            .collect();
+        let mut p = self.with_grants(&tool_level);
+        if grants.iter().any(|g| matches!(g, Grant::Unexclude(_) | Grant::Include(_))) {
+            p.once_path = once_path.cloned();
+        }
+        p
+    }
+
+    /// What "Always deny" stores for this refusal: the tool, plus the
+    /// command id, or the exclude that blocked the path (the path itself
+    /// when the include list did). None = the refusal never asks.
+    pub fn deny_key(&self, r: &Refusal, tool: &str, command: Option<&str>) -> Option<String> {
+        if !r.asks() {
+            return None;
+        }
+        Some(match r {
+            Refusal::NoCommandsAllowed | Refusal::CommandNotAllowed(_) => match (r, command) {
+                (Refusal::CommandNotAllowed(id), _) => format!("{tool}:{id}"),
+                (_, Some(id)) if !id.is_empty() => format!("{tool}:{id}"),
+                _ => tool.to_string(),
+            },
+            Refusal::PathExcluded(p) => {
+                let vp = VaultPath::parse(p).ok()?;
+                match self.blocking_excludes(&vp).first() {
+                    Some(e) => format!("{tool}:{}", e.as_string()),
+                    None => format!("{tool}:{}", vp.as_string()),
+                }
+            }
+            _ => tool.to_string(),
+        })
     }
 }
 
