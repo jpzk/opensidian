@@ -1567,21 +1567,34 @@ mod tests {
             assert!(super::super::cfg::PORT_AUTO.contains(&a.port()), "auto port from the documented range: {a}");
         }
         assert!(!t.rt.sockets().is_empty(), "the socket is still served");
-        // TCP off, vault still served: the port closes, the socket stays
+        // TCP off, vault still served: the listener goes, the socket stays
         t.rt.apply(&tcp_access(&t, json!({"on": false}))).unwrap();
         assert!(t.rt.tcp_addrs().is_empty());
-        assert!(std::net::TcpStream::connect(addrs[0]).is_err(), "nothing accepts on {}", addrs[0]);
         assert!(!t.rt.sockets().is_empty());
-        // a user-set port
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        // a user-set port. The "nothing accepts" checks use a port outside the auto range,
+        // so a parallel test that takes the next free auto port cannot answer them.
+        let port = loop {
+            let p = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            if !super::super::cfg::PORT_AUTO.contains(&p) {
+                break p;
+            }
+        };
+        t.rt.apply(&tcp_access(&t, json!({"port": port}))).unwrap();
+        let a = *t.rt.tcp_addrs().iter().find(|a| a.port() == port).unwrap_or_else(|| panic!("{:?}", t.rt.tcp_addrs()));
+        assert!(std::net::TcpStream::connect(a).is_ok(), "listening on {a}");
+        // TCP off again: the port closes
+        t.rt.apply(&tcp_access(&t, json!({"on": false, "port": port}))).unwrap();
+        assert!(t.rt.tcp_addrs().is_empty());
+        assert!(std::net::TcpStream::connect(a).is_err(), "nothing accepts on {a}");
+        assert!(!t.rt.sockets().is_empty());
         t.rt.apply(&tcp_access(&t, json!({"port": port}))).unwrap();
         assert!(t.rt.tcp_addrs().iter().any(|a| a.port() == port), "{:?}", t.rt.tcp_addrs());
         // no token stored: no listener (a port nobody can use is not opened)
         t.rt.apply(&tcp_access(&t, json!({"token": ""}))).unwrap();
         assert!(t.rt.tcp_addrs().is_empty());
         // the master switch off closes the port too
-        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
-        let a = t.rt.tcp_addrs()[0];
+        t.rt.apply(&tcp_access(&t, json!({"port": port}))).unwrap();
+        let a = *t.rt.tcp_addrs().iter().find(|a| a.port() == port).unwrap_or_else(|| panic!("{:?}", t.rt.tcp_addrs()));
         t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": false}}))).unwrap();
         assert!(t.rt.tcp_addrs().is_empty() && std::net::TcpStream::connect(a).is_err());
     }
