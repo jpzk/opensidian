@@ -189,6 +189,7 @@ cmd-command-palette-open = Открыть палитру команд
 cmd-file-explorer-new-file = Создать заметку
 cmd-file-explorer-new-file-in-new-pane = Создать заметку справа
 cmd-file-explorer-new-folder = Создать папку
+cmd-file-explorer-move-file = Переместить текущий файл в другую папку
 cmd-audio-recorder-start = Диктофон: начать запись
 cmd-audio-recorder-stop = Диктофон: остановить запись
 cmd-canvas-new-file = Холст: создать холст

@@ -189,6 +189,7 @@ cmd-command-palette-open = 打开命令面板
 cmd-file-explorer-new-file = 新建笔记
 cmd-file-explorer-new-file-in-new-pane = 在右侧新建笔记
 cmd-file-explorer-new-folder = 新建文件夹
+cmd-file-explorer-move-file = 将当前文件移动到其他文件夹
 cmd-audio-recorder-start = 录音机：开始录音
 cmd-audio-recorder-stop = 录音机：停止录音
 cmd-canvas-new-file = 白板：新建白板

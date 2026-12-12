@@ -189,6 +189,7 @@ cmd-command-palette-open = Abrir la paleta de comandos
 cmd-file-explorer-new-file = Crear nota nueva
 cmd-file-explorer-new-file-in-new-pane = Crear nota a la derecha
 cmd-file-explorer-new-folder = Crear carpeta nueva
+cmd-file-explorer-move-file = Mover el archivo actual a otra carpeta
 cmd-audio-recorder-start = Grabadora: empezar a grabar audio
 cmd-audio-recorder-stop = Grabadora: detener la grabación
 cmd-canvas-new-file = Lienzo: crear lienzo nuevo
