@@ -931,10 +931,52 @@ function tjxyTok() {
     : H && H.width ? c(H) : "-";
   return " [tjxy:toc=" + rows.join(";") + "|" + ps.join(";") + "|tree=" + tree + "]";
 }
+/* ftree-fast (c): during a left-sidebar drag every width change relayouted every tree row in flow (~2k rows:
+   22 fps, tree hidden 87 fps — coord panes RECON pane-fix3). For the drag only, rows outside #tree's viewport
+   (+2 rows) leave layout; #tree's padding keeps the visible rows, scrollTop and scroll height exactly where they
+   were, so nothing on screen moves. mouseup (or any scroll of the tree) puts every row back. */
+let treeFrz = null;
+function treeFreeze() {
+  const t = $("tree");
+  if (treeFrz || !t || !t.getClientRects().length) return;
+  const C = t.getBoundingClientRect(), s0 = t.scrollTop, H = t.scrollHeight, off = [];
+  let first = null;
+  for (const r of t.querySelectorAll(".trow")) {
+    const b = r.getBoundingClientRect();
+    if (!b.height) continue;                               // inside a collapsed folder: already out of layout
+    if (b.bottom < C.top - 62 || b.top > C.bottom + 62) off.push(r);
+    else if (!first) first = r;
+  }
+  if (off.length < 64 || !first) return;                   // a short tree: nothing worth skipping
+  const a = first.getBoundingClientRect().top - C.top + s0, cs = getComputedStyle(t);
+  const z = treeFrz = { s0, pt: t.style.paddingTop, pb: t.style.paddingBottom, onsc: null };
+  t.classList.add("tfrz");
+  for (const r of off) r.classList.add("tfrz-off");
+  t.scrollTop = 0;
+  const b = first.getBoundingClientRect().top - t.getBoundingClientRect().top;
+  t.style.paddingTop = (parseFloat(cs.paddingTop) || 0) + Math.max(0, a - b) + "px";
+  const h1 = t.scrollHeight;
+  if (H > h1) t.style.paddingBottom = (parseFloat(cs.paddingBottom) || 0) + (H - h1) + "px";
+  t.scrollTop = s0;
+  z.onsc = () => { if (Math.abs(t.scrollTop - z.s0) > 1) treeThaw(); };
+  t.addEventListener("scroll", z.onsc);
+}
+function treeThaw() {
+  const z = treeFrz, t = $("tree");
+  if (!z) return;
+  treeFrz = null;
+  t.removeEventListener("scroll", z.onsc);
+  const st = t.scrollTop;
+  t.classList.remove("tfrz");
+  for (const r of t.querySelectorAll(".tfrz-off")) r.classList.remove("tfrz-off");
+  t.style.paddingTop = z.pt; t.style.paddingBottom = z.pb;
+  t.scrollTop = st;                                        // padding-top stood in for the rows above: same coordinates
+}
 /* ux-4: left sidebar drag-resize (clamped 150-600, ribbon is 44px);
    width persisted as sidebar_w in ~/.opensidian.json on mouseup */
 $("ldiv").onmousedown = e => {
   e.preventDefault();
+  treeFreeze();                            // ftree-fast (c): off-screen tree rows sit out the drag
   let w = 0;
   const move = ev => {
     w = Math.max(150, Math.min(600, ev.clientX - 44 + 3));
@@ -943,6 +985,7 @@ $("ldiv").onmousedown = e => {
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
+    treeThaw();
     if (w) inv("set_sidebar_w", { w }).catch(() => {});
     updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
