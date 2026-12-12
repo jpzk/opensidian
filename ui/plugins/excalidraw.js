@@ -462,14 +462,25 @@
           langCode: deps.lang ? deps.lang() : "en",
           excalidrawAPI: api => {
             if (mid !== this.mid || !api) return;
-            this.api = api; this.apiMid = mid;
-            const w = this.apiWait; this.apiWait = []; for (const f of w) f(api);
-            this.ensureScene(mid);
-            this.grabFocus();
-            changed();
+            /* React's concurrent render may construct Excalidraw more than once and discard all but one instance:
+               each construction hands out its own api, and a discarded one never mounts (its scene stays empty and
+               isLoading stays true). Only commit the api of the instance that actually finished loading, so the
+               scene check, saves and waiters never talk to a dead editor */
+            this.apiCand = api; this.apiCands = (this.apiCands || 0) + 1;
+            this.commitApi(mid, api, 0);
           },
           onChange: (els, st, files) => { if (mid === this.mid) { this.oc++; this.onEdit(els, files); } else this.ocStale++; },
         });
+      }
+      commitApi(mid, api, n) {
+        if (mid !== this.mid || this.apiCand !== api) return;
+        let loading = false; try { const s = api.getAppState(); loading = !!(s && s.isLoading === true); } catch (_) { loading = true; }
+        if (loading) { if (n < 2000 && this.hostEl && this.hostEl.isConnected !== false) setTimeout(() => this.commitApi(mid, api, n + 1), 25); return; }
+        this.api = api; this.apiMid = mid;
+        const w = this.apiWait; this.apiWait = []; for (const f of w) f(api);
+        this.ensureScene(mid);
+        this.grabFocus();
+        changed();
       }
       /* the parsed scene must be what the CURRENT instance shows: if initialData did not land (el0 = live count at
          api arrival < parsed), apply it once through updateScene on this api. An untouched view absorbs the
@@ -477,7 +488,7 @@
       ensureScene(mid) {
         const want = this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.filter(e => e && !e.isDeleted).length : 0;
         const check = () => {
-          if (mid !== this.mid || !this.api || this.touched) return;
+          if (mid !== this.mid || !this.api || this.apiMid !== mid || this.touched) return;
           let have = 0; try { have = this.api.getSceneElements().length; } catch (_) { return; }
           if (this.el0 === undefined) this.el0 = have;
           if (have >= want || !want) return;
@@ -499,7 +510,7 @@
       }
       mount(Ex, m) {
         if (!this.root) this.root = Ex.createRoot(this.hostEl);
-        this.Ex = Ex; this.api = null;
+        this.Ex = Ex; this.api = null; this.apiCand = null;
         this.theme = deps.theme ? deps.theme() : "light";
         this.props = this.props0(this.theme);
         this.root.render(Ex.React.createElement(Ex.Excalidraw, this.props));
@@ -608,7 +619,7 @@
           "|" + Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "," + Math.round(r.height) + "]" +
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
           ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
-          ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",aid=" + (this.apiMid || 0) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
+          ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",ac=" + (this.apiCands || 0) + ",aid=" + (this.apiMid || 0) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
           ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "]" + inpTok() + stpTok() + this.libTok();
       }
       libTok() {
@@ -625,7 +636,7 @@
         this._seq = (this._seq || 0) + 1;     // a pending image load for this view stops here
         const w = this.apiWait; this.apiWait = []; for (const f of w) f(null);
         if (this.libEl) { this.libEl.remove(); this.libEl = null; }
-        this.root = null; this.api = null; this.props = null;
+        this.root = null; this.api = null; this.apiCand = null; this.props = null;
       }
     }
 

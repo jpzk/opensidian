@@ -390,6 +390,23 @@ await t("disable: unregistered, setViewState restored, drawing notes open as not
   is(WorkspaceLeaf.seen.map(v => v.type), ["markdown"]);
 });
 
+await t("a discarded concurrent-render instance's api is never committed; the safety net does not fire", async () => {
+  disk.set("Plain.excalidraw", fx("Plain.excalidraw")); tfile("Plain.excalidraw");
+  const v = await openView("Plain.excalidraw");
+  const p = lastProps; let deadUpd = 0;
+  const dead = { getSceneElements: () => [], getAppState: () => ({ isLoading: true }), updateScene() { deadUpd++; }, getFiles: () => ({}) };
+  p.excalidrawAPI(dead);                              // constructed, then thrown away by React: never loads
+  await sleep(60);
+  ok(v.api === null || v.api === undefined, "dead api committed");
+  attach();                                           // the instance React keeps: loaded scene, isLoading unset
+  await sleep(300);
+  ok(v.api && v.api !== dead, "live api not committed");
+  is(deadUpd, 0, "updateScene on the dead instance");
+  const d = v.census().match(/fix=(\d+)/), ac = v.census().match(/,ac=(\d+)/);
+  is([d && d[1], ac && ac[1]], ["0", "2"], "census " + v.census());
+  await v.onClose();
+});
+
 await t("new file text is an empty upstream scene", async () => {
   const d = JSON.parse(await EX.newFileText());
   is([d.type, d.elements.length], ["excalidraw", 0]);
