@@ -95,7 +95,9 @@ t("save: the live editor's full appState (isLoading, collaborators Map, size, se
   ok("isLoading" in live && live.collaborators instanceof Map, "live appState lacks the runtime keys");
   const out = JSON.parse(JSON.stringify(persist(Ex, live)));
   is(Object.keys(out).filter(k => !EXPORT_KEYS.includes(k)), [], "non-persistent keys: " + JSON.stringify(out));
-  is([out.viewBackgroundColor, out.gridSize], ["#abcdef", null]);
+  // upstream restoreAppState normalizes gridSize (null -> its default number); the save must carry the live value
+  is([out.viewBackgroundColor, out.gridSize], ["#abcdef", live.gridSize]);
+  ok(typeof live.gridSize === "number", "live gridSize not normalized: " + live.gridSize);
 });
 
 t("mechanism: upstream restore keeps a FILE's runtime keys (isLoading:true, plain-object collaborators) when not filtered", () => {
