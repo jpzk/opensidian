@@ -42,7 +42,13 @@
   const SAVE_MS = 400;                // autosave debounce after the last edit
   /* the edit fingerprint: ids + versions of every element (deleted included) + the file count. Cheap enough for
      every onChange; upstream bumps .version on each mutation */
-  const sigOf = (els, files) => { let s = ""; for (const e of els || []) s += e.id + ":" + e.version + ","; return s + "|" + Object.keys(files || {}).length; };
+  /* vault images loaded for display (skip) are not part of the drawing's own files: they never mark it dirty */
+  const sigOf = (els, files, skip) => {
+    let s = "", k = 0;
+    for (const e of els || []) s += e.id + ":" + e.version + ",";
+    for (const id of Object.keys(files || {})) if (!(skip && skip.has(id))) k++;
+    return s + "|" + k;
+  };
   const kindOf = p => /\.excalidraw\.md$/i.test(p) ? "excalidraw.md" : /\.excalidraw$/i.test(p) ? "excalidraw" : null;
   const errText = e => String(e && e.message || e);
 
@@ -85,6 +91,13 @@
       .catch(e => { codecP = null; throw e; });
     return codecP;
   }
+  /* embedded images + theme helpers (ui/plugins/excalidraw/media.js): vault-confined image refs, data: URL checks */
+  let mediaModP = null;
+  function loadMediaMod() {
+    if (!mediaModP) mediaModP = import(new URL("plugins/excalidraw/media.js", document.baseURI).href)
+      .catch(e => { mediaModP = null; throw e; });
+    return mediaModP;
+  }
 
   function excalFactory(deps) {
     const { X, app } = deps;
@@ -102,6 +115,18 @@
       };
     }
     const netOn = () => !!(deps.net && deps.net.get && deps.net.get() === true);
+    /* one media binding per window: the backend image index (list_images, existing IPC) + the opensidian-img:
+       scheme; nothing else is reachable from a drawing's image refs */
+    let mediaP = null;
+    const media = () => mediaP || (mediaP = loadMediaMod().then(M => ({
+      M,
+      api: M.createMedia({
+        inv: () => (typeof deps.listImages === "function" ? deps.listImages() : []),
+        schemeUrl: typeof window.__osCustomSchemeUrl === "function" ? (s, p) => window.__osCustomSchemeUrl(s, p) : undefined,
+        mediaOn: typeof deps.mediaOn === "function" ? deps.mediaOn : undefined,
+        decode: typeof deps.decode === "function" ? deps.decode : undefined,
+      }),
+    })).catch(e => { mediaP = null; throw e; }));
 
     class ExcalidrawView extends X.ItemView {
       constructor(leaf) {
@@ -112,6 +137,7 @@
         this.err = null; this.dirty = false; this.saves = 0; this.imgs = 0;
         this.file = null;                   // the vault TFile (rename hook views.js armRename, bookmarks / tab title pvNoteName)
         this.base = null; this.touched = false; this.tmr = null; this.saving = null; this.again = false; this.saveErr = false;
+        this.rawFiles = {}; this.vaultIds = new Set(); this.apiWait = []; this.theme = null; this.unTheme = null; this.props = null;
         this.contentEl.classList.add("os-excalidraw-view");
         this.hostEl = document.createElement("div");
         this.hostEl.className = "os-excalidraw-host";
@@ -153,37 +179,108 @@
         const seq = this._seq = (this._seq || 0) + 1, kind = kindOf(p) || (/\.md$/i.test(p) ? "excalidraw.md" : null);
         if (!kind) { this.setError(tx("excal-err-type", "Not an Excalidraw file: " + p, { path: p })); return; }
         let text, codec, Ex, parsed;
+        // the media helpers are optional for opening: without them the drawing shows, its images do not
+        const md = media().catch(e => { console.error("[excalidraw] media:", e); return null; });
         try { [text, codec, Ex] = await Promise.all([deps.read(p, kind), loadCodec(), loadBundle()]); }
-        catch (e) { if (seq === this._seq) this.setError(tx("excal-err-open", "This drawing could not be opened: " + errText(e), { err: errText(e) })); return; }
+        catch (e) { if (seq === this._seq) this.setError(tx("excal-err-open", "This drawing could not be opened: " + errText(e), { error: errText(e) })); return; }
         if (seq !== this._seq) return;
         try { parsed = codec.parseDrawing(text, kind); }
-        catch (e) { this.path = p; this.kind = kind; this.setError(tx("excal-err-parse", "This drawing could not be read; the file was left unchanged: " + errText(e), { err: errText(e) })); return; }
-        this.path = p; this.kind = kind; this.scene = parsed.scene; this.meta = parsed.meta; this.lastText = text;
+        catch (e) { this.path = p; this.kind = kind; this.setError(tx("excal-err-parse", "This drawing could not be read; the file was left unchanged: " + errText(e), { error: errText(e) })); return; }
+        const m = await md;
+        if (seq !== this._seq) return;
+        /* the drawing's own inline images (scene.files, attacker text): only allow-listed, sniff-checked data: URLs
+           reach the editor. The ORIGINAL entries are what gets saved back, dropped ones included: showing less
+           never deletes data from the file */
+        const raw = parsed.scene.files && typeof parsed.scene.files === "object" ? parsed.scene.files : {};
+        const shown = m ? m.M.sanitizeFiles(raw).files : {};
+        this.path = p; this.kind = kind; this.meta = parsed.meta; this.lastText = text;
+        this.scene = Object.assign({}, parsed.scene, { files: shown });
+        this.rawFiles = raw; this.vaultIds = new Set(); this.imgs = Object.keys(shown).length;
         this.file = deps.fileOf ? deps.fileOf(p) : null;
         this.dirty = false; this.base = null; this.touched = false; this.saveErr = false; this.setError(null);
-        this.mount(Ex);
+        this.mount(Ex, m);
         try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
         changed();
+        // images arrive after the editor is up (setState does not wait for them); tests await view.imgP
+        this.imgP = m ? this.loadVaultImages(seq, m, p).catch(e => console.error("[excalidraw] images:", e)) : Promise.resolve();
       }
-      mount(Ex) {
-        const R = Ex.React, s = this.scene || { elements: [], appState: {}, files: {} };
-        if (!this.root) this.root = Ex.createRoot(this.hostEl);
-        const props = Object.assign(offlineProps(), {
+      /* "## Embedded Files" (fileId: [[vault path]]) of a drawing note: each ref resolves ONLY to a member of the
+         backend image index and loads through the opensidian-img: scheme (media.js). A refused or missing image is
+         a notice, not an error: the drawing stays editable (err=0) and its section is written back unchanged.
+         The loaded files are display-only: excluded from the edit fingerprint and from what is saved. */
+      async loadVaultImages(seq, m, p) {
+        const emb = this.meta && Array.isArray(this.meta.embedded) ? this.meta.embedded : [];
+        const want = emb.filter(e => e && typeof e.fileId === "string" && !Object.prototype.hasOwnProperty.call(this.rawFiles, e.fileId));
+        if (!want.length) return;
+        try { m.api.invalidate(); } catch (_) {}
+        const got = [], fails = [];
+        for (const e of want) {
+          const ref = typeof e.path === "string" && e.path ? e.path : String(e.link || "");
+          try {
+            const vp = await m.api.resolveEmbedded(p, ref);
+            if (!vp) throw new m.M.MediaError(m.M.normalizeRef(ref) ? "not-found" : "path");
+            const r = await m.api.loadEmbedded(vp);
+            got.push({ id: e.fileId, mimeType: r.mime, dataURL: r.dataURL, created: 0 });
+          } catch (err) { fails.push({ ref, err }); }
+          if (seq !== this._seq) return;
+        }
+        if (got.length) {
+          const api = await this.apiReady(seq);
+          if (!api || seq !== this._seq) return;
+          for (const f of got) this.vaultIds.add(f.id);
+          try { api.addFiles(got); this.imgs += got.length; } catch (err) { console.error("[excalidraw] addFiles:", err); for (const f of got) this.vaultIds.delete(f.id); }
+          changed();
+        }
+        if (fails.length && typeof deps.notify === "function") {
+          const { ref, err } = fails[0], code = err && err.code || "not-found", name = String(ref).replace(/^!?\[\[|\]\]$/g, "").split("|")[0];
+          const en = code === "media-off" ? "Images are not shown: Settings › Security › Render media is off."
+            : code === "path" ? "Image “" + name + "” was not loaded: the path is outside the vault or not allowed."
+            : "Image “" + name + "” could not be found in this vault.";
+          try { deps.notify(tx("excal-img-" + code, en, { name })); } catch (_) {}
+        }
+      }
+      /* the editor API of the CURRENT mount (a path switch remounts: key = path) */
+      apiReady(seq) {
+        if (this.api) return Promise.resolve(this.api);
+        return new Promise(res => { this.apiWait.push(api => res(seq === this._seq ? api : null)); });
+      }
+      props0(theme) {
+        const s = this.scene || { elements: [], appState: {}, files: {} };
+        return Object.assign(offlineProps(), {
           key: this.path,
-          initialData: { elements: s.elements || [], appState: Object.assign({}, s.appState, { theme: deps.theme ? deps.theme() : "light" }), files: s.files || {} },
-          theme: deps.theme ? deps.theme() : "light",
+          initialData: { elements: s.elements || [], appState: Object.assign({}, s.appState, { theme }), files: s.files || {} },
+          theme,
           langCode: deps.lang ? deps.lang() : "en",
-          excalidrawAPI: api => { this.api = api; changed(); },
+          excalidrawAPI: api => { this.api = api; const w = this.apiWait; this.apiWait = []; for (const f of w) f(api); changed(); },
           onChange: (els, st, files) => this.onEdit(els, files),
         });
-        this.root.render(R.createElement(Ex.Excalidraw, props));
+      }
+      mount(Ex, m) {
+        if (!this.root) this.root = Ex.createRoot(this.hostEl);
+        this.Ex = Ex; this.api = null;
+        this.theme = deps.theme ? deps.theme() : "light";
+        this.props = this.props0(this.theme);
+        this.root.render(Ex.React.createElement(Ex.Excalidraw, this.props));
+        /* follow the app's light/dark switch live (body.theme-dark / :root[data-theme]); the theme prop is
+           controlled, so a re-render with the new value repaints the canvas. Theme is appState: never a write */
+        if (!this.unTheme && m && typeof document !== "undefined") {
+          try { this.unTheme = m.M.watchTheme(document, t => this.applyTheme(t)); } catch (_) { this.unTheme = null; }
+        }
+      }
+      applyTheme(t) {
+        t = t === "dark" ? "dark" : "light";
+        if (t === this.theme || !this.root || !this.Ex || !this.props) { this.theme = t; return; }
+        this.theme = t;
+        this.props = Object.assign({}, this.props, { theme: t });
+        this.root.render(this.Ex.React.createElement(this.Ex.Excalidraw, this.props));
+        changed();
       }
       /* onChange fires on every scene / appState update (pointer moves, scroll, selection). Only an element or
          file change after user input marks the drawing dirty and arms the debounced save; appState alone
          (zoom, scroll, selection, theme) never writes */
       onEdit(els, files) {
         if (!this.path || this.err && !this.saveErr) return;
-        const s = sigOf(els, files);
+        const s = sigOf(els, files, this.vaultIds);
         if (this.base === null || !this.touched) { this.base = s; return; }
         if (s === this.base) return;
         this.base = s;
@@ -193,8 +290,12 @@
       schedule() { clearTimeout(this.tmr); this.tmr = setTimeout(() => { this.tmr = null; this.save(); }, SAVE_MS); }
       /* the scene as upstream exports it: live elements, the saved appState subset (format.js sceneDoc), files */
       snapshot() {
-        const a = this.api;
-        return { elements: a.getSceneElements(), appState: a.getAppState(), files: a.getFiles() };
+        const a = this.api, live = a.getFiles() || {}, files = {};
+        /* the file's own entries as read (sanitized-away ones included), then images added in the editor; vault
+           images shown from "## Embedded Files" stay out of the JSON (the section keeps referencing them) */
+        for (const id of Object.keys(this.rawFiles || {})) files[id] = this.rawFiles[id];
+        for (const id of Object.keys(live)) if (!this.vaultIds.has(id) && !Object.prototype.hasOwnProperty.call(files, id)) files[id] = live[id];
+        return { elements: a.getSceneElements(), appState: a.getAppState(), files };
       }
       /* serialize with the codec (same kind and block kind as the source, untouched parts byte-identical) and write
          through the vault: .excalidraw.md = write_note, .excalidraw = excal_io write. One write at a time; an edit
@@ -209,7 +310,7 @@
           try {
             const codec = await loadCodec();
             text = codec.serializeDrawing(this.snapshot(), this.meta, kind);
-          } catch (e) { this.saveErr = true; this.setError(tx("excal-err-save", "This drawing could not be saved: " + errText(e), { err: errText(e) })); return; }
+          } catch (e) { this.saveErr = true; this.setError(tx("excal-err-save", "This drawing could not be saved: " + errText(e), { error: errText(e) })); return; }
           this.dirty = false;
           if (text === this.lastText) { changed(); return; }
           try {
@@ -218,7 +319,7 @@
             if (this.saveErr) { this.saveErr = false; this.setError(null); }
           } catch (e) {
             this.dirty = true; this.saveErr = true;
-            this.setError(tx("excal-err-save", "This drawing could not be saved: " + errText(e), { err: errText(e) }));
+            this.setError(tx("excal-err-save", "This drawing could not be saved: " + errText(e), { error: errText(e) }));
           }
           changed();
         })();
@@ -259,7 +360,10 @@
         if (this.dirty || this.saving) { try { await this.save(); } catch (e) { console.error("[excalidraw] save on close:", e); } }
         views.delete(this);
         try { if (this.root) this.root.unmount(); } catch (e) { console.error("[excalidraw] unmount:", e); }
-        this.root = null; this.api = null;
+        if (this.unTheme) { try { this.unTheme(); } catch (_) {} this.unTheme = null; }
+        this._seq = (this._seq || 0) + 1;     // a pending image load for this view stops here
+        const w = this.apiWait; this.apiWait = []; for (const f of w) f(null);
+        this.root = null; this.api = null; this.props = null;
       }
     }
 

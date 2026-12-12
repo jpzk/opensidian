@@ -9233,6 +9233,16 @@ let EXCAL = null;
         theme: () => (document.body && document.body.classList.contains("theme-dark")) ? "dark" : "light",
         lang: () => (window.I18N && I18N.lang && I18N.lang()) || "en",
         net: { get: () => false },
+        // embedded vault images (ui/plugins/excalidraw/media.js): the existing image index + #144 Render media
+        // switch; decode = the pixel-cap probe (an <img> on the opensidian-img: URL, never markup)
+        listImages: () => inv("list_images"),
+        mediaOn: () => !!(typeof Ed !== "undefined" && Ed.mediaOn && Ed.mediaOn()),
+        decode: url => new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => res({ width: im.naturalWidth, height: im.naturalHeight });
+          im.onerror = () => rej(new Error("image did not decode"));
+          im.src = url;
+        }),
         notify: m => say(m, "excalidraw"),
         changed: () => { updateTitle(); exRibbonSync(); },
         // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts OFF

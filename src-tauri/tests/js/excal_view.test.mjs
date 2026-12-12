@@ -69,7 +69,10 @@ const deps = {
   theme: () => "light", lang: () => "en", net: { get: () => false },
   pref: { v: false, get() { return this.v; }, set(x) { this.v = x; } },
   config: {},
+  listImages: async () => imgIndex.slice(), notify: m => notes.push(m),
 };
+let imgIndex = [];                                   // the backend image index (list_images)
+const notes = [];
 
 await import(pathToFileURL(path.join(root, "ui/plugins/excalidraw.js")).href);
 const EX = window.__osExcalFactory(deps);
@@ -89,8 +92,9 @@ function attach() {
   const api = {
     getSceneElements: () => st.els.filter(e => !e.isDeleted),
     getSceneElementsIncludingDeleted: () => st.els,
-    getAppState: () => ({ theme: "light", viewBackgroundColor: "#ffffff" }),
+    getAppState: () => ({ theme: lastProps.theme, viewBackgroundColor: "#ffffff" }),   // theme prop is controlled
     getFiles: () => st.files,
+    addFiles(list) { for (const f of list) st.files[f.id] = f; change(); },
   };
   p.excalidrawAPI(api);
   const change = () => p.onChange(st.els, api.getAppState(), st.files);
@@ -231,6 +235,89 @@ await t("a parse failure shows an error and never writes", async () => {
   disk.set("Bad.excalidraw", "{not json"); writes.length = 0;
   const v = await openView("Bad.excalidraw");
   ok(v.err, "no error"); is(writes.length, 0);
+  await v.onClose();
+});
+
+const PNG1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const EMB_ID = "f0d07c0ffee0000000000000000000000000001a";
+
+await t("embedded vault image: loads through the image index (img=1), display-only: no write when untouched, kept out of the saved JSON", async () => {
+  const src = fx("Drawing.excalidraw.md"); disk.set("Drawing.excalidraw.md", src); writes.length = 0; notes.length = 0;
+  imgIndex = ["img/dot.png", "other.png"];
+  const v = await openView("Drawing.excalidraw.md");
+  const { st, change } = attach();
+  await v.imgP;
+  ok(/\|img=1\|/.test(v.census()), "img " + v.census());
+  is(st.files[EMB_ID] && st.files[EMB_ID].dataURL, "opensidian-img://localhost/img/dot.png");
+  is(st.files[EMB_ID].mimeType, "image/png");
+  is(notes.length, 0, "notice for a loaded image: " + notes.join("|"));
+  await sleep(500); is(writes.length, 0, "an image load wrote"); is(v.dirty, false, "an image load made it dirty");
+  v.hostEl.fire("pointerdown"); st.els.push(rect("new9")); change(); await sleep(600);
+  is(writes.length, 1, "writes");
+  const out = writes[0].text, doc = JSON.parse(out.split("\n```json\n")[1].split("\n```")[0]);
+  ok(!(EMB_ID in (doc.files || {})), "vault image leaked into the JSON files");
+  ok(out.includes("\n" + EMB_ID + ": [[img/dot.png]]\n"), "Embedded Files line lost");
+  await v.onClose(); imgIndex = [];
+});
+
+await t("an embed pointing outside the vault loads nothing: img=0, err=0, one notice, no write", async () => {
+  const src = fx("Drawing.excalidraw.md").replace("[[img/dot.png]]", "[[../outside.png]]");
+  disk.set("Escape.excalidraw.md", src); tfile("Escape.excalidraw.md"); writes.length = 0; notes.length = 0;
+  imgIndex = ["img/dot.png", "outside.png"];                 // even a same-named vault file is not a match for "../"
+  const v = await openView("Escape.excalidraw.md");
+  const { st } = attach();
+  await v.imgP; await sleep(450);
+  ok(/\|img=0\|.*\|err=0\|/.test(v.census()), "census " + v.census());
+  is(Object.keys(st.files).length, 0, "files");
+  is(notes.length, 1, "notices"); ok(/outside the vault/.test(notes[0]), "notice " + notes[0]);
+  is(writes.length, 0, "wrote");
+  await v.onClose(); imgIndex = [];
+});
+
+await t("inline images: only checked data: URLs are shown; a refused entry is still saved back unchanged", async () => {
+  const d = JSON.parse(fx("Plain.excalidraw"));
+  d.files = { good1: { id: "good1", mimeType: "image/png", dataURL: PNG1, created: 5 },
+              bad1: { id: "bad1", mimeType: "image/png", dataURL: "javascript:alert(1)", created: 6 } };
+  disk.set("Inline.excalidraw", JSON.stringify(d, null, 2)); tfile("Inline.excalidraw"); writes.length = 0;
+  const v = await openView("Inline.excalidraw");
+  is(Object.keys(lastProps.initialData.files), ["good1"], "shown files");
+  ok(/\|img=1\|/.test(v.census()), "img " + v.census());
+  const { st, change } = attach();
+  v.hostEl.fire("pointerdown"); st.els.push(rect("new10")); change(); await sleep(600);
+  is(writes.length, 1);
+  const saved = JSON.parse(writes[0].text).files;
+  is(Object.keys(saved).sort(), ["bad1", "good1"]);
+  is(saved.bad1, d.files.bad1, "refused entry changed");
+  await v.onClose();
+});
+
+await t("theme: follows the app live (body/data-theme observer), repaints via the theme prop, never writes", async () => {
+  let dataTheme = "light", fire = null;
+  document.documentElement = { getAttribute: k => (k === "data-theme" ? dataTheme : null) };
+  document.defaultView = { MutationObserver: class { constructor(cb) { fire = cb; } observe() {} disconnect() { fire = null; } } };
+  writes.length = 0;
+  const v = await openView("Plain.excalidraw");
+  attach();
+  ok(typeof fire === "function", "no theme observer");
+  is(lastProps.theme, "light");
+  dataTheme = "dark"; fire();
+  is(lastProps.theme, "dark", "prop"); ok(/\|th=dark\|/.test(v.census()), "census " + v.census());
+  dataTheme = "light"; fire();
+  ok(/\|th=light\|/.test(v.census()), "census back " + v.census());
+  await sleep(500); is(writes.length, 0, "a theme switch wrote");
+  await v.onClose();
+  is(fire, null, "observer not disconnected on close");
+  delete document.documentElement; delete document.defaultView;
+});
+
+await t("i18n: error strings get the { $error } argument the locales use", async () => {
+  window.I18N = { t: (id, a) => (id === "excal-err-save" ? "SAVE<" + (a && a.error) + ">" : id) };
+  writes.length = 0; failWrites = true;
+  const v = await openView("Plain.excalidraw");
+  const { st, change } = attach();
+  v.hostEl.fire("pointerdown"); st.els.push(rect("new11")); change(); await sleep(600);
+  is(v.err, "SAVE<EIO: disk full>");
+  failWrites = false; delete window.I18N;
   await v.onClose();
 });
 

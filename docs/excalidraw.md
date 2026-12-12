@@ -31,6 +31,17 @@ contains no code from the community "obsidian-excalidraw-plugin".
   inside the vault.
 - "Excalidraw: Create new drawing" (command palette, ribbon) makes `Untitled.excalidraw`
   in the current folder, or `Untitled 1.excalidraw` and so on if the name is taken.
+- Images listed under Embedded Files (`<fileId>: [[path]]`) are shown from the vault.
+  A path only counts if it names an image in the vault's image index (no `..`, no
+  absolute paths, no URLs). Images load through the same `opensidian-img:` scheme as
+  note embeds, and Settings › Security › Render media applies. An image that is refused
+  or missing gets a notice, and the drawing stays editable. Vault images are never
+  copied into the drawing's JSON.
+- Images stored inside the drawing (`data:` URLs) are shown only if they are PNG, JPEG,
+  GIF, WebP or SVG and the bytes match that type. An entry that is refused stays in the
+  file unchanged.
+- The drawing follows the app's light/dark theme as it changes. A theme change never
+  saves the file.
 
 ## Coexistence with the community Excalidraw plugin
 
