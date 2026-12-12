@@ -36,11 +36,11 @@ const PLGVS = window.__osPluginHost && typeof __osPluginHost.vaultSync === "func
 const PLGNM = window.__osPluginHost && typeof __osPluginHost.noteMoved === "function" ? __osPluginHost.noteMoved : null;
 // CodeAnt #262/#283: the core media_rename (restricted-vault canvas Rename) reaches the file model (api-vault host.mediaMoved)
 const PLGMM = window.__osPluginHost && typeof __osPluginHost.mediaMoved === "function" ? __osPluginHost.mediaMoved : null;
-const inv = (c, a) => { const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
+const inv = (c, a) => { if (PZ && PZ.on) { PZ.c.ipc++; if (/^set_/.test(c)) PZ.c.set++; } const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
 // #281: one boot stage is done -> the backend's fail-open reveal timer restarts its stall window
 // (reveal.rs): a slow boot that keeps moving keeps its ONE reveal, a stopped one is still shown.
 // Unawaited; a no-op once the window is shown.
-const bootStep = () => { TAURI.core.invoke("boot_progress").catch(() => {}); };
+const bootStep = () => { TAURI.core.invoke("boot_progress").catch(() => {}); if (window.osBeat) osBeat(); };   // ftree-fast: + the boot cover's stall timer (ui/boot.js)
 /* perf-spans shim over otel: mark(name, t0, extra) = a span that started at
    t0 and ends now; push(name, ms, extra) = an already-measured span (graph
    frames); both no-ops once the backend said telemetry is off. */
@@ -50,6 +50,104 @@ const perf = {
   push(name, ms, extra = {}) { otel.span(name, extra, ms); },
   flush() { otel.flush(); },
 };
+/* paneresize: per-drag census of the separator gestures (left sidebar l, right sidebar r,
+   split pane s). Counted from mousedown to mouseup: mv = pointer moves the handler saw,
+   wr = width/flex writes it made, fr = frames painted, ro = ResizeObserver callbacks (ANY
+   observer, CM6's included), lr = layout reads (getBoundingClientRect / offset* / client*),
+   ipc = backend invokes, set = settings writes (set_*), ut = census rebuilds, ms = handler
+   time. The counters are a census probe: the wraps are installed ONLY with the census on
+   (OPENSIDIAN_CENSUS=1) and count only while a drag is live; a shipped launch keeps the
+   native ResizeObserver / prototypes and still records the counts it can (mv wr fr ipc set
+   ut ms dt) on the pane_drag span. Published as [pdz:k|mv|wr|fr|ro|lr|ipc|set|ut|ms|sw|cr|dt|n] (the
+   last drag; sw = width/flex writes inside a mousemove dispatch, cr = ResizeObserver callbacks about a CM6
+   editor (its re-measure + re-wrap), both census runs only; dt = drag ms, so fr/dt is the drag's frame
+   rate; n = drags so far). */
+var PZ = { on: false, n: 0, last: "", c: null, raf: 0 };
+function pzBegin(k) {
+  PZ.c = { k, mv: 0, wr: 0, fr: 0, ro: 0, lr: 0, ipc: 0, set: 0, ut: 0, ms: 0, sw: 0, cr: 0, t0: performance.now() };
+  PZ.on = true;
+  const tick = () => { if (!PZ.on) return; PZ.c.fr++; PZ.raf = requestAnimationFrame(tick); };
+  PZ.raf = requestAnimationFrame(tick);
+}
+function pzEnd() {                     // BEFORE the release's own writes/census: those are the release, not the drag
+  if (!PZ.on) return;
+  PZ.on = false; cancelAnimationFrame(PZ.raf);
+  const c = PZ.c; PZ.n++;
+  c.ms = Math.round(c.ms * 10) / 10; c.dt = Math.round(performance.now() - c.t0);
+  PZ.last = [c.k, c.mv, c.wr, c.fr, c.ro, c.lr, c.ipc, c.set, c.ut, c.ms, PZ.swOK ? c.sw : "NA", PZ.roOK ? c.cr : "NA", c.dt, PZ.n].join("|");
+  perf.mark("pane_drag", c.t0, { kind: c.k, moves: c.mv, writes: c.wr, frames: c.fr, ro: c.ro, layout_reads: c.lr, ipc: c.ipc, settings: c.set, census: c.ut, handler_ms: c.ms, move_writes: c.sw, cm_ro: c.cr, drag_ms: c.dt });
+}
+/* paneresize fix: a separator drag applies the pointer at most ONCE PER FRAME. WebKit hit-tests
+   every mousemove against an up-to-date layout, so a width/flex write per move made each move
+   pay a full synchronous relayout (sidebar tree, every pane, CM6 re-measure) and a fast drag
+   queued moves behind those layouts. pzRaf(apply) keeps only the latest move and applies it in
+   the next animation frame; flush() applies a pending move at once (mouseup: the released
+   position is exactly the last move's, as before, and is persisted after it). */
+function pzRaf(apply) {
+  let last = null, id = 0;
+  const run = () => {
+    id = 0; const ev = last; last = null; if (!ev) return;
+    const t = performance.now();
+    try { apply(ev); } finally { if (PZ.on) PZ.c.ms += performance.now() - t; }
+  };
+  return {
+    move: ev => { if (PZ.on) PZ.c.mv++; last = { clientX: ev.clientX, clientY: ev.clientY }; if (!id) id = requestAnimationFrame(run); },
+    flush: () => { if (id) cancelAnimationFrame(id); run(); },
+  };
+}
+/* paneresize fix (RECON M2): while a separator is dragged, every CM6 editor it resizes is pinned to its size at
+   mousedown (inline min/max width+height; .lp.cmown clips it). CM6's ResizeObserver then stays quiet, so no editor
+   re-measures + re-wraps its 2k-line heightmap per frame; pzUnpin restores the exact inline values on release ->
+   ONE re-measure at the final size. Editors not laid out (hidden tabs, 0 width) are left alone. */
+function pzPin(root) {
+  const pins = [];
+  for (const ed of root.querySelectorAll(".cm-editor")) {
+    const w = ed.offsetWidth, h = ed.offsetHeight;
+    if (!w || !h) continue;
+    const s = ed.style;
+    pins.push([s, s.minWidth, s.maxWidth, s.minHeight, s.maxHeight]);
+    s.minWidth = s.maxWidth = w + "px"; s.minHeight = s.maxHeight = h + "px";
+  }
+  return pins;
+}
+function pzUnpin(pins) {
+  for (const [s, a, b, c, d] of pins) { s.minWidth = a; s.maxWidth = b; s.minHeight = c; s.maxHeight = d; }
+}
+/* RECON M4: the census rebuild after a release runs after the released frame is painted, not inside mouseup. */
+const pzLater = () => requestAnimationFrame(() => setTimeout(updateTitle, 0));
+const pzTok = () => PZ.last ? " [pdz:" + PZ.last + "]" : "";
+if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist only in census runs
+  const RO = window.ResizeObserver;
+  if (RO) window.ResizeObserver = class extends RO {
+    constructor(cb) {
+      super((e, o) => {
+        if (PZ.on) { PZ.c.ro++; if (e.some(x => x.target.closest && x.target.closest(".cm-editor"))) PZ.c.cr++; }
+        return cb(e, o);
+      });
+    }
+  };
+  PZ.roOK = !!RO;
+  const E = Element.prototype, H = HTMLElement.prototype;
+  const gbcr = E.getBoundingClientRect;
+  E.getBoundingClientRect = function () { if (PZ.on) PZ.c.lr++; return gbcr.call(this); };
+  for (const [P, names] of [[H, ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"]], [E, ["clientWidth", "clientHeight"]]]) {
+    for (const n of names) {
+      const d = Object.getOwnPropertyDescriptor(P, n);
+      if (d && d.get && d.configurable) Object.defineProperty(P, n, { ...d, get() { if (PZ.on) PZ.c.lr++; return d.get.call(this); } });
+    }
+  }
+  // sw: width/flex style writes made INSIDE a mousemove dispatch (window.event = that move). Each one dirties
+  // layout right before WebKit's next move hit-test, i.e. one forced relayout per move; 0 = writes wait for a frame.
+  // The accessors live on the style object's prototype chain (CSSStyleDeclaration / CSSStyleProperties by engine);
+  // a wrap that cannot be installed publishes sw = NA, never a false 0.
+  let swOK = 0;
+  for (const n of ["width", "flex"]) {
+    let S = Object.getPrototypeOf(document.documentElement.style), d = null;
+    while (S && !(d = Object.getOwnPropertyDescriptor(S, n))) S = Object.getPrototypeOf(S);
+    if (d && d.set && d.configurable) { Object.defineProperty(S, n, { ...d, set(v) { if (PZ.on && window.event && window.event.type === "mousemove") PZ.c.sw++; return d.set.call(this, v); } }); swOK++; }
+  }
+  PZ.swOK = swOK === 2;
+}
 /* R18 action span: act(name, attrs, fn) runs fn (sync or async) inside an
    open span and ends it at PAINT (otel.paint: double rAF). Backend calls made
    by fn nest under it (inv attaches the ctx). Returns fn's result. */
@@ -933,34 +1031,87 @@ function tjxyTok() {
     : H && H.width ? c(H) : "-";
   return " [tjxy:toc=" + rows.join(";") + "|" + ps.join(";") + "|tree=" + tree + "]";
 }
+/* ftree-fast (c): during a left-sidebar drag every width change relayouted every tree row in flow (~2k rows:
+   22 fps, tree hidden 87 fps — coord panes RECON pane-fix3). For the drag only, rows outside #tree's viewport
+   (+2 rows) leave layout; #tree's padding keeps the visible rows, scrollTop and scroll height exactly where they
+   were, so nothing on screen moves. mouseup (or any scroll of the tree) puts every row back. */
+let treeFrz = null;
+function treeFreeze() {
+  const t = $("tree");
+  if (treeFrz || !t || !t.getClientRects().length) return;
+  const C = t.getBoundingClientRect(), s0 = t.scrollTop, H = t.scrollHeight, off = [];
+  let first = null;
+  for (const r of t.querySelectorAll(".trow")) {
+    const b = r.getBoundingClientRect();
+    if (!b.height) continue;                               // inside a collapsed folder: already out of layout
+    if (b.bottom < C.top - 62 || b.top > C.bottom + 62) off.push(r);
+    else if (!first) first = r;
+  }
+  if (off.length < 64 || !first) return;                   // a short tree: nothing worth skipping
+  const a = first.getBoundingClientRect().top - C.top + s0, cs = getComputedStyle(t);
+  const z = treeFrz = { s0, pt: t.style.paddingTop, pb: t.style.paddingBottom, onsc: null };
+  t.classList.add("tfrz");
+  for (const r of off) r.classList.add("tfrz-off");
+  t.scrollTop = 0;
+  const b = first.getBoundingClientRect().top - t.getBoundingClientRect().top;
+  t.style.paddingTop = (parseFloat(cs.paddingTop) || 0) + Math.max(0, a - b) + "px";
+  const h1 = t.scrollHeight;
+  if (H > h1) t.style.paddingBottom = (parseFloat(cs.paddingBottom) || 0) + (H - h1) + "px";
+  t.scrollTop = s0;
+  z.onsc = () => { if (Math.abs(t.scrollTop - z.s0) > 1) treeThaw(); };
+  t.addEventListener("scroll", z.onsc);
+}
+function treeThaw() {
+  const z = treeFrz, t = $("tree");
+  if (!z) return;
+  treeFrz = null;
+  t.removeEventListener("scroll", z.onsc);
+  const st = t.scrollTop;
+  t.classList.remove("tfrz");
+  for (const r of t.querySelectorAll(".tfrz-off")) r.classList.remove("tfrz-off");
+  t.style.paddingTop = z.pt; t.style.paddingBottom = z.pb;
+  t.scrollTop = st;                                        // padding-top stood in for the rows above: same coordinates
+}
 /* ux-4: left sidebar drag-resize (clamped 150-600, ribbon is 44px);
    width persisted as sidebar_w in ~/.opensidian.json on mouseup */
 $("ldiv").onmousedown = e => {
   e.preventDefault();
+  const pins = pzPin($("main"));
+  pzBegin("l");
+  treeFreeze();                            // ftree-fast (c): off-screen tree rows sit out the drag
   let w = 0;
-  const move = ev => {
+  const f = pzRaf(ev => {
     w = Math.max(150, Math.min(600, ev.clientX - 44 + 3));
     $("side").style.width = w + "px";
-  };
+    if (PZ.on) PZ.c.wr++;
+  }), move = f.move;
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
+    f.flush();                             // the last move lands before the width is persisted
+    treeThaw();
+    pzEnd(); pzUnpin(pins);
     if (w) inv("set_sidebar_w", { w }).catch(() => {});
-    updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
+    pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
 };
 $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600)
   e.preventDefault();
-  const move = ev => {
+  const pins = pzPin($("main"));
+  pzBegin("r");
+  const f = pzRaf(ev => {
     const w = Math.max(140, Math.min(600, window.innerWidth - ev.clientX - 3));
     $("rside").style.width = w + "px";
-  };
+    if (PZ.on) PZ.c.wr++;
+  }), move = f.move;
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
-    updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
+    f.flush();
+    pzEnd(); pzUnpin(pins);
+    pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
@@ -1996,6 +2147,7 @@ function bmPaneMenu(e) {                   // right-click the pane BACKGROUND ->
 
 function bmReveal(nm) {
   setPane("files");
+  treeBuildPath(nm);                            // perf/file-tree: the row may live in a folder that was never expanded
   document.querySelectorAll("#tree .trow.revealed").forEach(r => r.classList.remove("revealed"));
   const r = treeRows.get(nm) || [...document.querySelectorAll("#tree .trow.file")].find(e => e.dataset.file === nm);   // issue #44: PDF rows are not in treeRows (fileRow)
   if (r) { r.classList.add("revealed"); r.scrollIntoView({ block: "nearest" }); }
@@ -3119,7 +3271,9 @@ function divider(node) {
     const f0 = node.fractions[i], f1 = node.fractions[i + 1];
     const p0 = row ? e.clientX : e.clientY;
     const min = 0.15 * total;
-    const move = ev => {
+    const pins = pzPin(box);
+    pzBegin("s");
+    const f = pzRaf(ev => {
       if (f0 + f1 < 2 * min || size <= 0) return;
       const df = ((row ? ev.clientX : ev.clientY) - p0) / size * total;
       const a = Math.min(Math.max(f0 + df, min), f0 + f1 - min);
@@ -3127,11 +3281,14 @@ function divider(node) {
       node.fractions[i + 1] = f0 + f1 - a;
       els[0].style.flex = a + " 1 0";
       els[1].style.flex = (f0 + f1 - a) + " 1 0";
-    };
+      if (PZ.on) PZ.c.wr += 2;
+    }), move = f.move;
     const up = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
-      updateTitle();                   // republish [fx:...] census for probes
+      f.flush();                       // the last move's fractions land before updateTitle (persisted by wsTouch)
+      pzEnd(); pzUnpin(pins);
+      pzLater();                       // republish [fx:...] census for probes
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
@@ -4213,7 +4370,7 @@ function feCollapseAll() {
     unfold.clear();
     for (const row of feFoldRows()) {
       const full = row.dataset.folder;
-      if (!shut) unfold.add(full);
+      if (!shut) { unfold.add(full); treeBuildKids(full); }   // perf/file-tree: Expand all builds every folder's file rows
       row.classList.toggle("open", !shut);
       const kids = row.nextElementSibling;
       if (kids && kids.classList.contains("tkids")) kids.classList.toggle("collapsed", shut);
@@ -4291,6 +4448,7 @@ function utArm() {
   if (!utRafT) utRafT = setTimeout(utFrame, 100);
 }
 function updateTitle() {
+  if (PZ && PZ.on) PZ.c.ut++;        // paneresize: a census rebuild requested mid-drag
   const now = performance.now();
   if (utCost > UT_HEAVY && now - utLast < UT_TRAIL && cvLive()) {   // heavy census under a LIVE canvas pan/drag: trail it
     utDue = true;
@@ -4893,6 +5051,7 @@ function utBuild() {             // pane/focus census in the window title (headl
             (rightOpen && rpInfo ? " [rp:" + rpInfo + "]" : "") +
             (rightOpen ? " [rpnote:" + rpNote + "]" : "") +      // lgpanes: the note the right panes render (- = none)
             " [rpn:" + rbN + "]" +                              // F1: backlink repaints ENTERED, so a skipped one is observable
+            pzTok() +                                           // paneresize: census of the last separator drag
             (rtInfo ? " [" + rtInfo + "]" : "") +
             (rightOpen ? " [stx:" + stabCentres() + "]" : "") +   // R33.13: the strip MOVED these — smoke reads them, never guesses
             (jsErr ? " [jserr:" + jsErr + "]" : "") +
@@ -7590,7 +7749,12 @@ function treeReconcile(box, want) {
   }
   while (c) { const nx = c.nextSibling; c.remove(); c = nx; }
 }
-function renderNode(node, prefix, depth, out, old, keep) {
+/* perf/file-tree: a folder's FILE rows (notes, canvases, other files) are built on its first expand, not at boot.
+   Folder rows stay eager (every folder count, fold record, drop zone and folder list reads them). `built` = this
+   box gets its file rows now: the root always, a folder once it is open or was ever built (kids._built), or on
+   demand (treeBuildKids: expand, Expand all, reveal, inline rename). An unbuilt file is still LISTED: its key is
+   kept with row null (treeKeep), so [tbuild:] counts entries made / listed exactly as before. */
+function renderNode(node, prefix, depth, out, old, keep, built = true) {
   const want = [];
   for (const d of [...node.dirs.keys()].sort()) {
     const full = prefix ? prefix + "/" + d : d;
@@ -7601,7 +7765,8 @@ function renderNode(node, prefix, depth, out, old, keep) {
       had.row.classList.toggle("open", open);
       had.kids.classList.toggle("collapsed", !open);
       keep.set("f:" + full, had);
-      renderNode(had.row._n, full, depth + 1, had.kids, old, keep);
+      if (open) had.kids._built = true;
+      renderNode(had.row._n, full, depth + 1, had.kids, old, keep, !!had.kids._built);
       want.push(had.row, had.kids);
       continue;
     }
@@ -7620,9 +7785,11 @@ function renderNode(node, prefix, depth, out, old, keep) {
     row.addEventListener("mousedown", e => treeDragStart(e, full, true));   // cv-drop CV-100: a folder row drags onto a board (plugin drop only, never a move)
     const kids = document.createElement("div");
     kids.className = "tkids" + (open ? "" : " collapsed");
+    kids._built = open;                         // perf/file-tree: file rows on the first expand (treeBuildKids)
     row._n = node.dirs.get(d);                  // pf-tree: the folder's CURRENT node (a kept row is re-pointed)
     row.onclick = () => treeClickEaten() ? undefined : act("folder_toggle", { depth: full.split("/").length, open: !unfold.has(full), notes: row._n.notes.length, rows: kids.childElementCount }, () => {
       const o = !unfold.has(full);              // o = it was collapsed, so it opens now
+      if (o) treeBuildKids(full);               // perf/file-tree: the first expand builds the file rows
       o ? unfold.add(full) : unfold.delete(full);
       lsTouch();
       row.classList.toggle("open", o);
@@ -7630,25 +7797,31 @@ function renderNode(node, prefix, depth, out, old, keep) {
       updateTitle();                            // collapseall: [fold:] moves with every folder toggle
     });
     keep.set("f:" + full, { row, kids });
-    renderNode(row._n, full, depth + 1, kids, old, keep);
+    renderNode(row._n, full, depth + 1, kids, old, keep, open);
     want.push(row, kids);
   }
   /* goal canvas-core: .canvas files sort in among the notes by their name without the extension
      (the notes keep exactly their old order; a tie puts the note first); a canvas row opens the canvas view, carries data-canvas
      (never data-note: no note verb addresses it) and a CANVAS tag after its name */
   // goal cv-journeys: the other files (kind 2) sort in the same way, by their name without the extension
+  if (!built) {                                 // perf/file-tree: listed, no element (and no sort) until the folder is built
+    for (const [ks, list] of [["n:", node.notes], ["c:", node.canvases || []], ["f:", node.others || []]])
+      for (const nm of list) { const k = ks + nm, had = old.get(k); if (!had) treeMade++; keep.set(k, had || { row: null }); }
+    treeReconcile(out, want);
+    return;
+  }
   const files = [...node.notes.map(n => [n, 0]), ...(node.canvases || []).map(p => [p, 1]), ...(node.others || []).map(p => [p, 2])]
     .map(([n, c]) => [n, c, c === 1 ? n.replace(/\.canvas$/i, "") : c === 2 ? n.replace(/\.[^./]+$/, "") : n])
     .sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : a[1] - b[1]);
   for (const [nm, isCanvas] of files) {
     const k = "ncf"[isCanvas] + ":" + nm, had = old.get(k);
-    if (had) {
+    if (had && had.row) {
       keep.set(k, had);
       if (isCanvas === 0) treeRows.set(nm, had.row);
       want.push(had.row);
       continue;
     }
-    treeMade++;
+    if (!had) treeMade++;                       // perf/file-tree: a listed entry's first element is not a new entry
     if (isCanvas) {
       const row = isCanvas === 1 ? canvasRow(nm, depth) : fileRow(nm, depth);
       keep.set(k, { row });
@@ -7669,6 +7842,26 @@ function renderNode(node, prefix, depth, out, old, keep) {
     want.push(row);
   }
   treeReconcile(out, want);
+}
+
+/* perf/file-tree: build a folder's file rows now (its first expand, Expand all, or a consumer that needs a row in it).
+   Idempotent: a built box is left alone. The rows are made exactly as refreshTree would have made them at boot. */
+function treeBuildKids(full) {
+  const had = treeKeep.get("f:" + full);
+  if (!had || !had.kids || had.kids._built) return;
+  had.kids._built = true;
+  const n0 = treeMade;
+  renderNode(had.row._n, full, full.split("/").length, had.kids, treeKeep, treeKeep, true);
+  treeMade = n0;                                // a lazy build makes elements for entries already listed ([tbuild:] = the last tree change)
+  if (treeActive === null) {                    // the open note's row may just have been built (not treeHighlight: that ends a multi-select)
+    const r = treeRows.get(cvActName() || cur());
+    if (r) { r.classList.add("active"); treeActive = r; }
+  }
+}
+/* every folder on the way to a vault path (reveal, inline rename); the rows stay collapsed */
+function treeBuildPath(p) {
+  const parts = String(p || "").split("/");
+  for (let i = 1; i < parts.length; i++) treeBuildKids(parts.slice(0, i).join("/"));
 }
 
 /* goal cv-journeys: an image / PDF / audio / video row. Stock lists every file type it supports in the explorer,
@@ -7746,6 +7939,7 @@ function pvHdrTok() {
   return out.length ? " [pvhdr:" + out.join("|") + "]" : "";
 }
 function exRenRow(kind, path) {
+  treeBuildPath(path);                          // perf/file-tree: inline rename of a row in a never-expanded folder
   if (kind === "note") return treeRows.get(path) || [...document.querySelectorAll("#tree .trow.note")].find(r => r.dataset.note === path) || null;
   if (kind === "file") return [...document.querySelectorAll("#tree .trow.file")].find(r => r.dataset.file === path) || null;   // #485
   return [...document.querySelectorAll("#tree .trow.cvfile")].find(r => r.dataset.canvas === path) || null;
@@ -14211,6 +14405,7 @@ const VAULT_SEP_WIN = /Win/.test(navigator.platform);
 function vaultName(p) { return VAULT_SEP_WIN ? (p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p) : base(p); }
 
 function showPicker() {
+  if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the picker window was never hidden; no boot cover over it
   pmode = null;
   $("picker").hidden = false;
   // respinperf: the startscr logo loads when a picker SHOWS, not at every boot. As
@@ -14445,12 +14640,15 @@ async function enterVault() {
   wsmRefresh();                      // #94: the saved layouts of THIS vault, for the census and the manager (unawaited)
   perf.mark("boot", 0, { notes: names.length });   // perf: page start -> vault ready (first note rendered)
   Ed.fontWarm(fg());   // perfslow: the live preview's faces are built in idle time after boot, not inside the first note open that shows them
+  if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the window was mapped at page start under one cover; the whole workspace appears now, in one step
   switchReveal();   // item 14: a switch-started window shows itself only now, at the old window's rect
   // #281 startup reveal: a vault-boot window is HIDDEN until here — layout, vault theme + snippets,
   // tree and restored tabs are in, so the first frame the user sees is the whole workspace, not
   // the parts arriving one by one. Unawaited, nothing after it waits on it. Community plugins load
   // AFTER (below, unawaited): they never hold the reveal, and the backend shows the window anyway
   // at reveal::FALLBACK if this line is never reached (a throw above, a stalled webview).
+  // ftree-fast: ui/boot.js already asked for the map at page start (the cover above hid the boot);
+  // this call is the backstop when that early call never reached the backend.
   inv("boot_reveal").catch(() => {});
   // issue #115: the Daily notes core plugin reads the vault's core-plugins.json + daily-notes.json (on/off, options),
   // then autorun opens today's note — after the boot mark and the reveal, before community plugins load (Calendar /
@@ -15339,6 +15537,9 @@ function wcPaint() {
   const on = OS_LINUX && wcSet === "round" && wcSt.comp && !wcSt.max && !wcSt.full && !wcSt.tiled;
   document.documentElement.classList.toggle("os-wcomp", OS_LINUX && wcSt.comp);   // #439: the structure, built once (style.css)
   document.documentElement.classList.toggle("os-wround", on);                    // the radius only
+  // goal ftree-fast: ui/boot.js keeps html AND body clear (html.os-bootclr) from page start until the
+  // corners are known here, so no boot frame paints the 4 corner pixels (wincorner c1); square: painted now
+  document.documentElement.classList.remove("os-bootclr");
   // a LIVE square -> round switch: once the round frame is painted, have main.rs re-create the
   // window's surface (win_rect reshape) — the old opaque corner pixels survive otherwise (wcbr10)
   if (on && wcOn === false) requestAnimationFrame(() => requestAnimationFrame(() => inv("win_rect", { reshape: true }).catch(() => {})));
@@ -15348,7 +15549,7 @@ function wcPaint() {
 async function wcApply() {
   if (!OS_LINUX) return;
   const seq = ++wcSeq;
-  let r; try { r = await inv("win_rect"); } catch (_) { return; }
+  let r; try { r = await inv("win_rect"); } catch (_) { document.documentElement.classList.remove("os-bootclr"); return; }   // no answer: the old square picture
   if (seq !== wcSeq) return;               // a newer ask is in flight: it paints
   wcSt = { max: !!r.max, full: !!r.full, tiled: !!r.tiled, comp: !!r.comp };
   wcPaint();
