@@ -639,8 +639,17 @@ fn need_str(n: opensidian_mcp_core::policy::Need) -> &'static str {
     }
 }
 
+/// the vault's TCP token for its own Settings page (Show / Select), and only there: the one
+/// place the token leaves Rust. `a` is the window's view, so an entry made for another
+/// folder at the same path yields nothing.
+pub fn page_token(a: &Access, vault_id: &str) -> Option<String> {
+    let t = &a.vault(vault_id).tcp.token;
+    (!t.is_empty()).then(|| t.expose().to_string())
+}
+
 /// what the Settings page shows for one vault. `a` is the window's view (Access::view of
-/// its key); this is the only place the vault's token leaves Rust (to be shown and copied).
+/// its key). The token is not in it, only whether one is stored: the page asks for it
+/// separately (page_token) when the user presses Show.
 pub fn report(a: &Access, vault_id: &str) -> Value {
     let va = a.vault(vault_id);
     json!({
@@ -658,7 +667,7 @@ pub fn report(a: &Access, vault_id: &str) -> Value {
             "port": va.tcp.port,
             "bind": va.tcp.bind,
             "network": va.tcp.network,
-            "token": va.tcp.token.expose(),
+            "tokenSet": !va.tcp.token.is_empty(),
             "hosts": va.tcp.hosts,
             "origins": va.tcp.origins,
             "autoRange": [PORT_AUTO.start(), PORT_AUTO.end()],
@@ -1213,8 +1222,13 @@ mod tests {
         // the page asks for a new one; Rust makes it
         let Change::TcpToken { token, .. } = change_from_page(&json!({"tcpToken": "regenerate"}), V).unwrap() else { panic!() };
         assert_eq!(token.expose().len(), 64);
-        // the Settings page of the vault sees its own token (to copy it), nothing else does
-        assert_eq!(report(&acc.view(&key(V, Some(FA))), V)["tcp"]["token"], t1.expose());
+        // the Settings page of the vault sees its own token (to copy it), nothing else does:
+        // only on an explicit request, never in the general report
+        assert_eq!(page_token(&acc.view(&key(V, Some(FA))), V).as_deref(), Some(t1.expose()));
+        assert_eq!(page_token(&acc.view(&key(V, Some(FB))), V), None, "another folder at the path sees no token");
+        let rep = report(&acc.view(&key(V, Some(FA))), V);
+        assert_eq!(rep["tcp"]["tokenSet"], true);
+        assert!(!rep.to_string().contains(t1.expose()), "the report never carries the token");
     }
 
     #[test]

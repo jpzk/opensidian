@@ -6636,12 +6636,27 @@ fn agent_report(key: &mcp::cfg::Key) -> serde_json::Value {
         r["running"] = serde_json::json!(rt.is_on());
         r["sockets"] = serde_json::json!(rt.sockets());
         r["clients"] = serde_json::json!(rt.clients());
+        r["tcpAddrs"] = serde_json::json!(rt.tcp_addrs().iter().map(|a| a.to_string()).collect::<Vec<_>>());
     }
     if r.get("running").is_none() {
         r["running"] = serde_json::json!(false);
         r["clients"] = serde_json::json!([]);
     }
+    if r.get("tcpAddrs").is_none() {
+        r["tcpAddrs"] = serde_json::json!([]);
+    }
     r
+}
+
+/* agent access: this window's vault's TCP token, for Settings › Agent access › Show. Kept out
+   of agent_get so the token is in the page only after the user asks for it.
+   gate: trust — read only; the vault is the window's own (Rust), never a page arg; an entry
+   made for another folder at the same path yields nothing. Never logged. */
+#[tauri::command]
+fn agent_token(v: tauri::State<'_, Vault>) -> Result<Option<String>, String> {
+    let p = cur_vault(&v).ok_or("no vault is open in this window")?;
+    let key = mcp::cfg::Key::of(&p);
+    Ok(mcp::cfg::page_token(&mcp::cfg::Access::from_cfg(&cfg_value()).view(&key), &key.id))
 }
 
 /* agent access: bring this process's agent socket server (mcp/server.rs) in line with the
@@ -10783,7 +10798,7 @@ fn main() {
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,
-            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
+            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_token, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
             desk_http_request, desk_shell,
             plugin_store::store_list, plugin_store::store_detail, plugin_store::store_install, plugin_store::store_uninstall,

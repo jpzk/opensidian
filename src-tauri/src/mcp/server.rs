@@ -351,9 +351,8 @@ impl Runtime {
         };
         if let Some(l) = old {
             close_tcp(l);
-            if !ended.is_empty() {
-                self.emit_sessions();
-            }
+            drop(ended);
+            self.emit_sessions(); // sessions ended and / or the badge drops the address
         }
         if !want {
             return Ok(());
@@ -386,6 +385,8 @@ impl Runtime {
         }
         eprintln!("[agent] TCP listening on {}{}", shown.join(", "), if bind.is_loopback() { "" } else { " (reachable from the network)" });
         st.tcp = Some(l);
+        drop(st);
+        self.emit_sessions(); // the badge shows the address now
         Ok(())
     }
 
@@ -556,7 +557,9 @@ impl Runtime {
     }
 
     fn emit_sessions(&self) {
-        let v = json!({"on": self.is_on(), "clients": self.clients()});
+        // "tcp": the addresses listened on (the badge shows them; never the token)
+        let tcp: Vec<String> = self.tcp_addrs().iter().map(|a| a.to_string()).collect();
+        let v = json!({"on": self.is_on(), "clients": self.clients(), "tcp": tcp});
         (self.conf.events)(EV_SESSIONS, &v);
     }
 

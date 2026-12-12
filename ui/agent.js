@@ -16,6 +16,7 @@
   "use strict";
   let R = null;            // last agent_get / agent_set answer
   let busy = false, err = "", install = null;
+  let tokShown = null;     // this vault's TCP token, only while the user has pressed Show
   const T = window.__TAURI__;   // captured at load: plugins/loader.js deletes window.__TAURI__ before any plugin runs
   const I18 = window.I18N;      // captured at load, before any plugin script
   const inv = (c, a) => T.core.invoke(c, a);
@@ -61,6 +62,7 @@
 
   function status() {
     if (!R.enabled) return tr("agent-status-off", "Status: off");
+    if (!R.served) return tr("agent-status-not-served", "Status: on, but this vault is not served");
     if (!R.running) return tr("agent-status-stopped", "Status: on, but not listening (see the log)");
     const n = (R.clients || []).length;
     return n ? tr("agent-status-connected", "Status: listening, agents connected: " + n, { n: String(n) })
@@ -101,6 +103,100 @@
     r.appendChild(b);
   }
 
+  /* TCP (design §2): this vault's Streamable HTTP port. Rust decides everything (port clash,
+     address check, consent for opening the port or a network address); the page only sends
+     the wish. The token is fetched only on Show (agent_token), held in this closure while
+     shown, never logged, never put in a URL or a snippet. */
+  const loopback = a => /^127\./.test(a) || /^\[::1\]:/.test(a);
+  async function tokenShow(show) {
+    tokShown = null;
+    if (show) {
+      try { tokShown = await inv("agent_token"); }
+      catch (e) { err = String(e && e.message || e); }
+    }
+    rebuild();
+  }
+  function tcpSection(pg) {
+    const tcp = R.tcp || {}, addrs = R.tcpAddrs || [];
+    const card = section(pg, "agent-section-tcp", "Network (TCP)");
+    let [r, info] = row(card, tr("agent-tcp", "Offer this vault on a TCP port"),
+      tr("agent-tcp-desc", "For agents that connect by URL (MCP Streamable HTTP), e.g. a harness on another machine through Tailscale or an SSH tunnel. Off by default; the socket keeps working either way. Every request needs this vault's token, and every new connection still asks you in a system window. Opening the port asks in a system window."));
+    r.dataset.agent = "tcp";
+    if (tcp.on && !addrs.length) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-closed", "On, but not listening (the main switch or this vault is off, or the port could not be opened: see the log).")));
+    for (const a of addrs) {
+      const d = el("div", "sdesc agenttcpaddr" + (loopback(a) ? "" : " agentwarn"), tr("agent-tcp-listening", "Listening: http://" + a + "/mcp", { addr: a }));
+      if (!loopback(a)) d.title = tr("agent-tcp-net-warn", "Reachable from the network");
+      info.appendChild(d);
+    }
+    r.appendChild(toggle(!!tcp.on, () => set({ tcp: !tcp.on }), tr("agent-tcp", "Offer this vault on a TCP port")));
+
+    // port: a number, or auto (the first free port of the documented range)
+    const range = (tcp.autoRange || []).join("–");
+    [r, info] = row(card, tr("agent-tcp-port", "Port"),
+      tr("agent-tcp-port-desc", "A port number, or auto: the first free port in " + range + ". A port another vault uses is refused.", { range }));
+    const pi = el("input", "agenttcpport"); pi.type = "text"; pi.value = tcp.port == null ? "auto" : String(tcp.port);
+    pi.spellcheck = false; pi.maxLength = 5; pi.size = 6; pi.setAttribute("aria-label", tr("agent-tcp-port", "Port"));
+    const ps = el("button", "sbtn", tr("agent-tcp-save", "Save"));
+    ps.onclick = ev => {
+      ev.stopPropagation();
+      const v = pi.value.trim().toLowerCase();
+      if (v === "" || v === "auto") return set({ tcpPort: "auto" });
+      if (!/^\d{1,5}$/.test(v) || +v < 1 || +v > 65535) { err = tr("agent-tcp-port-bad", "The port is a number from 1 to 65535, or auto."); return rebuild(); }
+      set({ tcpPort: +v });
+    };
+    const pc = el("div", "sctl"); pc.appendChild(pi); pc.appendChild(ps); r.appendChild(pc);
+
+    // address: loopback unless the network option is on (its own system-window question)
+    [r, info] = row(card, tr("agent-tcp-bind", "Address"),
+      tr("agent-tcp-bind-desc", "127.0.0.1 (this computer only) unless the network option is on. For a tailnet, prefer tailscale serve to the loopback port, or enter this machine's Tailscale address. Never a public interface: there is no TLS."));
+    const bi = el("input", "agenttcpbind"); bi.type = "text"; bi.value = String(tcp.bind || "127.0.0.1");
+    bi.spellcheck = false; bi.maxLength = 64; bi.setAttribute("aria-label", tr("agent-tcp-bind", "Address"));
+    const bs = el("button", "sbtn", tr("agent-tcp-save", "Save"));
+    bs.onclick = ev => { ev.stopPropagation(); set({ tcpBind: bi.value.trim(), network: !!tcp.network }); };
+    const bc = el("div", "sctl"); bc.appendChild(bi); bc.appendChild(bs); r.appendChild(bc);
+
+    [r, info] = row(card, tr("agent-tcp-network", "Reachable from the network"),
+      tr("agent-tcp-network-desc", "Lets the address above be a non-loopback one (a Tailscale 100.x address, 0.0.0.0, …). Anyone who can reach it and has the token can ask to connect. Turning it on asks in a system window."));
+    r.dataset.agent = "network";
+    if (tcp.network) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-network-on", "On: this vault's port may be reachable from other machines.")));
+    r.appendChild(toggle(!!tcp.network, () => {
+      // off = back to loopback; on = the address typed above (a loopback one needs no option)
+      if (tcp.network) return set({ tcpBind: "127.0.0.1", network: false });
+      const a = bi.value.trim();
+      if (!a || /^127\./.test(a) || a === "::1") { err = tr("agent-tcp-network-addr", "Enter the non-loopback address first (e.g. this machine's Tailscale address)."); return rebuild(); }
+      set({ tcpBind: a, network: true });
+    }, tr("agent-tcp-network", "Reachable from the network")));
+
+    // token: hidden until Show; Select for Ctrl+C / ⌘C (no programmatic clipboard in the app)
+    [r, info] = row(card, tr("agent-tcp-token", "Token"),
+      tcp.tokenSet ? tr("agent-tcp-token-desc", "Send it as the Authorization: Bearer header. Keep it secret; Regenerate ends its use at once (connected TCP agents need the new one).")
+                   : tr("agent-tcp-token-none", "Made when TCP is first turned on."));
+    r.dataset.agent = "token";
+    const tc = el("div", "sctl");
+    if (tcp.tokenSet) {
+      const pre = el("pre", "agenttoken", tokShown || "••••••••••••••••");
+      pre.style.userSelect = tokShown ? "text" : "none"; pre.style.whiteSpace = "pre-wrap"; pre.style.wordBreak = "break-all";
+      info.appendChild(pre);
+      const sh = el("button", "sbtn", tokShown ? tr("agent-tcp-hide", "Hide") : tr("agent-tcp-show", "Show"));
+      sh.onclick = ev => { ev.stopPropagation(); tokenShow(!tokShown); };
+      tc.appendChild(sh);
+      if (tokShown) {
+        const se = el("button", "sbtn", tr("agent-select", "Select"));
+        se.onclick = ev => { ev.stopPropagation(); const s = window.getSelection(), rg = document.createRange(); rg.selectNodeContents(pre); s.removeAllRanges(); s.addRange(rg); };
+        tc.appendChild(se);
+      }
+      const rg = el("button", "sbtn mod-warning", tr("agent-tcp-regen", "Regenerate"));
+      rg.onclick = async ev => { ev.stopPropagation(); const was = !!tokShown; tokShown = null; await set({ tcpToken: "regenerate" }); if (was) tokenShow(true); };
+      tc.appendChild(rg);
+    }
+    r.appendChild(tc);
+
+    // connect by URL: the token stays a placeholder here (the user pastes it)
+    const url = "http://" + (addrs.find(loopback) || addrs[0] || "127.0.0.1:" + (tcp.port == null ? "<port>" : tcp.port)) + "/mcp";
+    codeBlock(card, tr("agent-snip-tcp", "Claude Code over TCP"),
+      "claude mcp add --transport http opensidian " + url + " --header \"Authorization: Bearer <token>\"");
+  }
+
   function build(pg) {
     if (!pg) return;
     pg.innerHTML = ""; pg.className = "rows";
@@ -116,11 +212,17 @@
     // access
     let card = section(pg, "agent-section-access", "Access");
     let [r, info] = row(card, tr("agent-switch", "Agent access"),
-      tr("agent-switch-desc", "Lets AI agents on this computer (Claude Code, Codex, Gemini CLI, …) work with this vault through the opensidian --mcp bridge. Turning it on asks in a system window; turning it off closes every session at once."));
+      tr("agent-switch-desc", "The main switch for every vault: lets AI agents on this computer (Claude Code, Codex, Gemini CLI, …) work with vaults that are served (below) through the opensidian --mcp bridge. Turning it on asks in a system window; turning it off closes every session at once."));
     r.dataset.agent = "enabled";
     const st = el("div", "sdesc agentstatus", status()); info.appendChild(st);
     if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
     r.appendChild(toggle(!!R.enabled, () => set({ enabled: !R.enabled }), tr("agent-switch", "Agent access")));
+
+    // this vault's own switch: every setting on this page is for this vault only
+    [r] = row(card, tr("agent-served", "Serve this vault"),
+      tr("agent-served-desc", "Agents reach this vault only while this is on (and the main switch too). Each vault has its own settings; turning one vault on never serves another. Turning it on asks in a system window."));
+    r.dataset.agent = "served";
+    r.appendChild(toggle(!!R.served, () => set({ served: !R.served }), tr("agent-served", "Serve this vault")));
 
     [r] = row(card, tr("agent-mode", "Access mode"),
       tr("agent-mode-desc", "Read: agents only read. Suggest: agents may also propose edits that you accept or reject; the note on disk does not change until you do. Edit: agents may change notes directly (File recovery keeps every version). Raising the mode asks in a system window."));
@@ -209,6 +311,8 @@
     for (const [id, en, text] of snippets(install)) codeBlock(card, tr(id, en), text);
     if (R.path) row(card, null, tr("agent-vault-note", "Several vaults open? Add --vault " + R.path + " after --mcp to reach this one.", { path: String(R.path) }));
 
+    tcpSection(pg);
+
     // claim hook (§11.9)
     card = section(pg, "agent-section-claim", "Claim hook");
     codeBlock(card, tr("agent-claim-desc", "Tells opensidian which file changes an agent made with its own tools, so they show as agent changes. Add this to Claude Code's settings.json (needs jq)."), claimHook(install));
@@ -235,11 +339,13 @@
      small badge. */
   const ACTIVE_MS = 4000, FEED_MAX = 500;
   let feed = [], feedOpen = false, on = false, activeT = 0, badge = null, panel = null;
+  let tcpAddrs = [];       // the TCP addresses this vault listens on (agent:sessions "tcp", agent_get "tcpAddrs")
   function badgeEl() {
     if (badge) return badge;
     badge = el("div", "status-bar-item");
     badge.id = "agentbadge"; badge.hidden = true; badge.dataset.st = "idle";
     badge.appendChild(el("span", null, tr("agent-badge", "Agent")));
+    badge.appendChild(el("span", "agenttcp"));   // "TCP <addr>", warning colour off loopback
     badge.setAttribute("role", "button"); badge.tabIndex = 0;
     badge.onclick = ev => { ev.stopPropagation(); feedShow(!feedOpen); };
     badge.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); feedShow(!feedOpen); } };
@@ -250,6 +356,10 @@
     const b = badgeEl(), last = feed[feed.length - 1];
     b.hidden = !on;
     b.dataset.st = activeT ? "active" : "idle";
+    const t = b.querySelector(".agenttcp"), shown = on ? tcpAddrs : [];
+    t.textContent = shown.length ? "TCP " + shown.join(", ") : "";
+    t.hidden = !shown.length;
+    t.classList.toggle("agentwarn", shown.some(a => !loopback(a)));
     b.title = last ? tr("agent-badge-last", "Last agent call: " + last.tool + " by " + last.client + ". Click for the activity feed.", { name: String(last.tool || ""), program: String(last.client || "") })
       : tr("agent-badge-idle", "Agent access is on, no agent call yet. Click for the activity feed.");
     if (!on && feedOpen) feedShow(false);
@@ -308,11 +418,12 @@
     for (let i = 0; i < 30 && !R; i++) {
       try { await refresh(); } catch (_) { await new Promise(r => setTimeout(r, 1000)); }
     }
-    if (R) { on = !!R.running; try { feed = (await inv("agent_activity")) || []; } catch (_) {} badgePaint(); }
+    if (R) { on = !!R.running; tcpAddrs = R.tcpAddrs || []; try { feed = (await inv("agent_activity")) || []; } catch (_) {} badgePaint(); }
   })();
 
-  window.__osAgent = { build, refresh, tok: () => tok() + btok(), get: () => R, feedShow };
+  // opening the pane starts with the token hidden again
+  window.__osAgent = { build: pg => { tokShown = null; build(pg); }, refresh, tok: () => tok() + btok(), get: () => R, feedShow };
   // the runtime's session table changed (connect, revoke, access off): the open pane follows
-  try { T.event.listen("agent:sessions", e => { on = !!(e.payload && e.payload.on); badgePaint(); if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
+  try { T.event.listen("agent:sessions", e => { on = !!(e.payload && e.payload.on); tcpAddrs = (e.payload && e.payload.tcp) || []; badgePaint(); if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
   try { T.event.listen("agent:activity", e => onActivity(e.payload)); } catch (_) {}
 })();
