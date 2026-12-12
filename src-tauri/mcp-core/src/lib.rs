@@ -14,3 +14,5 @@ pub mod proposals;
 pub mod canvas;
 pub mod vault;
 pub mod exec;
+#[cfg(test)]
+mod denied_tests;
