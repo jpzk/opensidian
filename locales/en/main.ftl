@@ -192,6 +192,7 @@ cmd-command-palette-open = Open command palette
 cmd-file-explorer-new-file = Create new note
 cmd-file-explorer-new-file-in-new-pane = Create note to the right
 cmd-file-explorer-new-folder = Create new folder
+cmd-file-explorer-move-file = Move current file to another folder
 cmd-audio-recorder-start = Audio recorder: Start recording audio
 cmd-audio-recorder-stop = Audio recorder: Stop recording audio
 cmd-canvas-new-file = Canvas: Create new canvas
