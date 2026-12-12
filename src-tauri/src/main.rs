@@ -6275,6 +6275,16 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
         // #281: a page load (started / finished) is a boot step for the fail-open reveal timer
         BOOT_GATE.progress();
         if p.event() == tauri::webview::PageLoadEvent::Started {
+            // goal ftree-fast: the hidden vault-boot window is mapped when its page STARTS loading,
+            // like stock (~270 ms after launch); ui/boot.js covers the page in one colour until the
+            // workspace is in, so the user still sees it arrive in one step (#281). Only the first
+            // load of an armed boot (the gate is taken once); boot.js / enterVault's boot_reveal are
+            // then no-ops.
+            if BOOT_GATE.armed() {
+                use tauri::Manager;
+                let app = w.app_handle().clone();
+                reveal::ready(&BOOT_GATE, |why| boot_show(&app, why));
+            }
             audiorec::page_started(w.label());
             use tauri::Manager;
             rec_close(w.app_handle(), w.label());
@@ -12253,6 +12263,10 @@ mod tests {
         assert!(src.contains(concat!("boot_reveal, boot_", "progress, ")), "boot_progress is not registered");
         let pw = &src[src.find(concat!(".on_page_", "load(|w, p| {")).expect("on_page_load")..];
         assert!(pw[..200].contains("BOOT_GATE.progress();"), "a page load is not a boot step");
+        // goal ftree-fast: an armed boot window is mapped when its page starts loading (once)
+        let st = &pw[pw.find("PageLoadEvent::Started").expect("Started")..];
+        let st = &st[..st.find("audiorec::page_started(").expect("page_started")];
+        assert!(st.contains("BOOT_GATE.armed()") && st.contains(concat!("reveal::ready(&BOOT_", "GATE, |why| boot_show(&app, why))")), "the boot window is not shown at page start");
         let ui = include_str!("../../ui/main.js");
         assert!(ui.contains(concat!("invoke(\"boot_", "progress\").catch(")), "the UI never reports progress (unawaited)");
         let ev = &ui[ui.find("async function enterVault()").expect("enterVault")..];
