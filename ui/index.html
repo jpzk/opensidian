@@ -75,6 +75,8 @@
     <button id="rtab-tags" class="stab" title="Tags"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg></button>
     <button id="rtab-toc" class="stab" title="Outline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
     <button id="rtab-props" class="stab" title="All properties" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h4M4 12h4M4 18h4M11 6h9M11 12h9M11 18h9"/></svg></button>
+    <!-- goal cal-core: the Calendar core plugin's tab, shown only while it is on (ui/calendar.js) -->
+    <button id="rtab-cal" class="stab" title="Calendar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
     <button id="rtoggle" title="Expand right sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
   </div>
   <div id="rpane-bl" class="spane" hidden><div class="rhead" id="blhead"></div><div id="bllist" class="rlist"></div></div>
@@ -82,6 +84,7 @@
   <div id="rpane-tags" class="spane" hidden><div class="rhead" id="tagshead"></div><div id="taglist" class="rlist"></div></div>
   <div id="rpane-toc" class="spane" hidden><div id="toclist" class="rlist"></div></div>
   <div id="rpane-props" class="spane" hidden><div class="rhead" id="propshead"></div><div id="propslist" class="rlist"></div></div>
+  <div id="rpane-cal" class="spane" hidden></div>
 </div>
 <div id="picker" hidden>
   <div id="pcard" class="modal">
@@ -234,6 +237,7 @@
 <script src="security.js"></script>
 <script src="keychain.js"></script>
 <script src="filerec.js"></script>
+<script src="calendar.js"></script>
 <script src="editsync.js"></script>
 <script src="main.js"></script>
 </body></html>

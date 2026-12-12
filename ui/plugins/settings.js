@@ -176,6 +176,7 @@
   function clearPage(id, cls) {
     stopBrowsing();
     fontPage = null; sPane = id; selNav(id);
+    if (id === "core-calendar" && window.CAL) CAL.keep();   // goal cal-core: a re-show of the Calendar pane (core-plugin act, language switch) keeps the field being typed in
     const pg = document.getElementById("spage"); pg.innerHTML = ""; pg.className = cls;
     sRowsShown = 0; sEnabledShown = 0;
     return pg;
@@ -194,6 +195,7 @@
     if (id === "core-canvas" && canvasPlugin()) return showCorePane(id);   // goal cvf-board; #425: a Core plugins group entry while on, the row gear, the board gear
     if (id === "core-daily-notes" && dailyPlugin()) return showCorePane(id);   // issue #115; #425: group entry while on + the row gear
     if (id === "core-file-recovery" && frPlugin()) return showCorePane(id);   // goal fh098; #425: group entry while on + the row gear
+    if (id === "core-calendar" && calPlugin()) return showCorePane(id);   // goal cal-core: group entry while on + the row gear
     closeSpMenu();
     let t;
     if (id === "community") t = builtinOf("community");
@@ -396,17 +398,18 @@
   // #116: stock lists the core plugins a-z (Audio recorder above Canvas); its description is stock's
   const CORE_DESC = {
     "audio-recorder": ["Audio recorder", "Record audio notes and save them as attachments."],
+    calendar: ["Calendar", "A month calendar of your notes in the right sidebar."],   // goal cal-core: a-z between Audio recorder and Canvas; off by default
     canvas: ["Canvas", "Open and edit .canvas files (JSON Canvas): text, note, link and group cards on a board."],
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
   };
   /* #425: the options pane of a core plugin, or null: Canvas always has one, Daily notes / File recovery once
      their config reader is up (p.cfg); Audio recorder has none (like stock). corePane(id) = its pane id */
-  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", "file-recovery": "core-file-recovery" };
+  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", "file-recovery": "core-file-recovery", calendar: "core-calendar" };
   function corePane(cid, p) {
     const pid = CORE_PANE[cid] || null;
     if (!pid || p === undefined) return pid;
-    return cid === "canvas" || (p && p.cfg) ? pid : null;
+    return cid === "canvas" || cid === "calendar" || (p && p.cfg) ? pid : null;   // goal cal-core: the Calendar pane reads CAL itself
   }
   // #425: coreList() as CORE_SPLIT items ({ id, p, name, desc, on, pane })
   const coreInfo = () => coreList().map(([id, p, name, desc]) => ({ id, p, name, desc, on: !!p.enabled, pane: corePane(id, p) }));
@@ -424,6 +427,7 @@
     else if (settingsOpen && sPane === "core-canvas") showCorePane(sPane);   // goal cvf-board
     else if (settingsOpen && sPane === "core-daily-notes") showCorePane(sPane);   // issue #115
     else if (settingsOpen && sPane === "core-file-recovery") showCorePane(sPane);   // goal fh098
+    else if (settingsOpen && sPane === "core-calendar") showCorePane(sPane);   // goal cal-core
     if (typeof refreshTree === "function") refreshTree().catch(() => {});   // canvas on/off: .canvas rows follow
     const n = document.getElementById("snav"); if (n && n.dataset.built === "1") nav(n);
     if (settingsOpen && typeof updateTitle === "function") updateTitle();   // #425: the census repaints the nav just rebuilt (Core plugins group)
@@ -629,7 +633,7 @@
     leaveTab(); closeSpMenu();
     const pg = clearPage(id, "rows");
     // af-fix 2b: no extra heading — the page keeps develop's layout so its last row (zoom threshold) stays on screen
-    if (id === "core") buildCore(pg); else if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else buildCanvasPage(pg);
+    if (id === "core") buildCore(pg); else if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else if (id === "core-calendar") buildCalPage(pg); else buildCanvasPage(pg);
     if (typeof updateTitle === "function") updateTitle();
     return true;
   }
@@ -750,6 +754,21 @@
     }
     return t;
   }
+  /* ---- goal cal-core: the Calendar options pane (core-calendar), built by ui/calendar.js (CAL.buildSettings) with
+     this file's row / toggle helpers; a dropdown is an app menu ([menu:]), a field writes as you type.
+     Census while it is open: [calsp=<wpd|ws|conf|wn|wfmt|wtpl|wdir|loc>:x,y,<value>] */
+  const calPlugin = () => { const ip = host.app.internalPlugins; return window.CAL && ip && ip.plugins && ip.plugins.calendar || null; };
+  function buildCalPage(pg) {
+    if (!calPlugin()) return;
+    const rebuild = () => {
+      if (typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "core-calendar") return;
+      CAL.keep();   // the field being typed in survives the rebuild (text, caret, focus)
+      const st = pg.scrollTop; pg.innerHTML = ""; buildCalPage(pg); pg.scrollTop = st;
+      if (typeof updateTitle === "function") updateTitle();
+    };
+    const n = CAL.buildSettings(pg, { el, row, toggle, rebuild });
+    sRowsShown = n; sEnabledShown = n;
+  }
   /* af-fix 2b: the board's settings control (canvas-nav.js) opens Settings on the Canvas pane; closing
      Settings puts back the pane it had before, so ctrl+, never lands on a pane the nav does not list */
   let cvPrevPane = null;
@@ -765,6 +784,7 @@
     if (sPane === "core-canvas") { sPane = cvPrevPane || "general"; cvPrevPane = null; }
     else if (sPane === "core-daily-notes") { sPane = dnPrevPane || "core"; dnPrevPane = null; }   // issue #115; #425: the Core plugins pane holds its gear
     else if (sPane === "core-file-recovery") { sPane = frPrevPane || "core"; frPrevPane = null; }   // goal fh098; #425: the Core plugins pane holds its gear
+    else if (sPane === "core-calendar") sPane = "core";   // goal cal-core: the Core plugins pane holds its gear
   }
   function coreTok() {
     let t = "";
@@ -814,6 +834,8 @@
       const sb = document.getElementById("cpcsearch");
       if (sb) t += " [cpcs:" + ctr(sb) + "]";
       t += " [cpcl:" + vis.join("|") + "]";
+    } else if (sPane === "core-calendar") {   // goal cal-core
+      t += window.CAL ? CAL.settingsTok() : "";
     } else if (sPane === "core-file-recovery") {
       t += frTok();
     } else if (sPane === "core-daily-notes") {
