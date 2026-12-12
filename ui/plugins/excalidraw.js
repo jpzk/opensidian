@@ -42,7 +42,17 @@
   /* the tab / header name: a .excalidraw.md drawing is a NOTE and shows as one ("Drawing.excalidraw": the stem keeps
      its inner suffix, issue #239); a plain drawing shows its stem ("Untitled") */
   const baseName = p => { const n = String(p).split("/").pop(); return /\.excalidraw\.md$/i.test(n) ? n.slice(0, -3) : n.replace(/\.excalidraw$/i, ""); };
-  const EXPORT_APPSTATE = ["gridSize", "gridStep", "gridModeEnabled", "viewBackgroundColor"];
+  /* appState as it is PERSISTED: upstream's own export filter (serializeAsJSON "local" -> cleanAppStateForExport,
+     the export:true keys of its APP_STATE_STORAGE_CONF; 0.18.1: gridSize, gridStep, gridModeEnabled,
+     viewBackgroundColor). Used both ways: a save never writes runtime state (isLoading, collaborators, selection,
+     size/offsets, dialogs), and a file that carries it (written by an earlier build of this plugin) is not fed back
+     into the editor: upstream's restoreAppState keeps every supplied key, so isLoading:true or a plain-object
+     collaborators from a file would reach the live editor. No hand-rolled key list: the filter is upstream's */
+  function persistAppState(Ex, st) {
+    if (!Ex || typeof Ex.serializeAsJSON !== "function") throw new Error("the Excalidraw bundle lacks serializeAsJSON");
+    const o = JSON.parse(Ex.serializeAsJSON([], st && typeof st === "object" && !Array.isArray(st) ? st : {}, {}, "local")).appState;
+    return o && typeof o === "object" ? o : {};
+  }
   const SAVE_MS = 400;               // autosave debounce after the last edit
   /* the edit fingerprint: ids + versions of every element (deleted included) + the file count. Cheap enough for
      every onChange; upstream bumps .version on each mutation */
@@ -459,7 +469,9 @@
         this.ild = (s.elements || []).filter(e => e && !e.isDeleted).length; this.elC = undefined; this.ocC = undefined; this.cn = undefined;
         return Object.assign(offlineProps(), {
           key: this.path + "#" + mid,
-          initialData: { elements: s.elements || [], appState: Object.assign({}, s.appState, { theme }), files: s.files || {} },
+          /* the file's appState through upstream's export filter first (persistAppState): runtime keys a file may
+             carry (isLoading, collaborators, ...) must not reach the editor's restoreAppState */
+          initialData: { elements: s.elements || [], appState: Object.assign(persistAppState(this.Ex, s.appState), { theme }), files: s.files || {} },
           theme,
           langCode: deps.lang ? deps.lang() : "en",
           excalidrawAPI: api => {
@@ -551,12 +563,9 @@
            images shown from "## Embedded Files" stay out of the JSON (the section keeps referencing them) */
         for (const id of Object.keys(this.rawFiles || {})) files[id] = this.rawFiles[id];
         for (const id of Object.keys(live)) if (!this.vaultIds.has(id) && !Object.prototype.hasOwnProperty.call(files, id)) files[id] = live[id];
-        /* appState: the file's own keys as read, overlaid with ONLY the keys stock Excalidraw exports (export:true in
-           its APP_STATE_STORAGE_CONF). Runtime state (isLoading, collaborators, selection, width/offsets, dialogs)
-           never reaches the file: stock serializeAsJSON drops it too */
-        const live0 = a.getAppState() || {}, st = Object.assign({}, (this.scene && this.scene.appState) || {});
-        for (const k of EXPORT_APPSTATE) if (live0[k] !== undefined) st[k] = live0[k];
-        return { elements: a.getSceneElements(), appState: st, files };
+        /* appState: stock parity, ONLY what upstream's serializeAsJSON exports from the live editor (persistAppState).
+           The file's own runtime keys (an earlier build wrote them) are dropped as well, exactly as stock re-saves */
+        return { elements: a.getSceneElements(), appState: persistAppState(this.Ex, a.getAppState() || {}), files };
       }
       /* serialize with the codec (same kind and block kind as the source, untouched parts byte-identical) and write
          through the vault: .excalidraw.md = write_note, .excalidraw = excal_io write. One write at a time; an edit
@@ -746,9 +755,11 @@
     };
     /* the bytes of a new, empty plain drawing (upstream JSON envelope, via the codec) */
     const newFileText = async () => (await loadCodec()).serializeDrawing({ elements: [], appState: {}, files: {} }, null, "excalidraw");
-    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, loadLog, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries };
+    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, loadLog, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries, persistAppState };
   }
 
+  /* the appState filter, pure (no host): unit-tested against the REAL vendored bundle (excal_bundle.test.mjs) */
+  excalFactory.persistAppState = persistAppState;
   Object.defineProperty(window, "__osExcalFactory", {
     configurable: true, enumerable: false, writable: false,
     value: excalFactory,

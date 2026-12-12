@@ -35,10 +35,15 @@ globalThis.document = {
 /* no real network from a unit test: the probe wraps THIS fetch (installed before the plugin loads) */
 globalThis.fetch = async () => { throw new Error("no network in unit tests"); };
 let lastProps = null;
+/* upstream's export filter (APP_STATE_STORAGE_CONF export:true in the vendored 0.18.1; checked against the REAL
+   bundle in excal_bundle.test.mjs): serializeAsJSON "local" keeps only these appState keys */
+const EXPORT_KEYS = ["gridSize", "gridStep", "gridModeEnabled", "viewBackgroundColor"];
 window.OpensidianExcalidraw = {                      // the editor bundle, stubbed: render() records the props
   React: { createElement: (C, props) => ({ C, props }) },
   createRoot: () => ({ render(x) { lastProps = x.props; }, unmount() {} }),
   Excalidraw: function Excalidraw() {},
+  serializeAsJSON: (els, st, files, type) => JSON.stringify({ type: "excalidraw", version: 2, source: "stub", elements: els,
+    appState: Object.fromEntries(Object.entries(st).filter(([k]) => type === "local" && EXPORT_KEYS.includes(k))), files: {} }),
 };
 class ItemView { constructor(leaf) { this.leaf = leaf; this.containerEl = el(); this.contentEl = el(); } }
 class WorkspaceLeaf { async setViewState(vs) { WorkspaceLeaf.seen.push(vs); } }
@@ -94,12 +99,12 @@ const is = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new
 const ok = (c, m) => { if (!c) throw new Error(m || "assertion failed"); };
 
 /* the editor API over a mutable element list (what upstream would hold) */
-function attach() {
+function attach(stX) {                                // stX: extra live appState (runtime keys upstream holds)
   const p = lastProps, st = { els: p.initialData.elements.map(e => Object.assign({}, e)), files: {} };
   const api = {
     getSceneElements: () => st.els.filter(e => !e.isDeleted),
     getSceneElementsIncludingDeleted: () => st.els,
-    getAppState: () => ({ theme: lastProps.theme, viewBackgroundColor: "#ffffff" }),   // theme prop is controlled
+    getAppState: () => Object.assign({ theme: lastProps.theme, viewBackgroundColor: "#ffffff" }, stX || {}),   // theme prop is controlled
     getFiles: () => st.files,
     addFiles(list) { for (const f of list) st.files[f.id] = f; change(); },
   };
@@ -379,6 +384,50 @@ await t("probe counts only calls that leave the app's origin (IPC and relative U
     await fetch("https://blocked.invalid/").catch(() => {});
     ok(EX.probe.n === n0 + 1 && EX.probe.kind === "fetch", "external fetch not counted " + JSON.stringify(EX.probe));
   }
+});
+
+/* runtime appState in files: an earlier build of this plugin saved Excalidraw's whole live appState (isLoading,
+   collaborators, size/offsets, selection, dialogs). Upstream's restoreAppState keeps every supplied key, so such a
+   file must be filtered before it reaches the editor, and a save must never write those keys again */
+const RUNTIME = { isLoading: true, collaborators: {}, width: 800, height: 600, offsetLeft: 3, offsetTop: 4,
+  selectedElementIds: { la: true }, openDialog: null, editingTextElement: null, zoom: { value: 1 }, scrollX: 5 };
+const nonPersistent = st => Object.keys(st || {}).filter(k => !EXPORT_KEYS.includes(k));
+
+await t("a save writes ONLY persistent appState (upstream's export filter): no isLoading, collaborators or any runtime key", async () => {
+  disk.set("Plain.excalidraw", fx("Plain.excalidraw")); tfile("Plain.excalidraw"); writes.length = 0;
+  const v = await openView("Plain.excalidraw");
+  const { st, change } = attach(Object.assign({}, RUNTIME, { isLoading: false, collaborators: new Map(), gridSize: null, viewBackgroundColor: "#fafafa" }));
+  v.hostEl.fire("pointerdown"); st.els.push(rect("np1")); change();
+  await sleep(600);
+  is(writes.length, 1, "writes");
+  const a = JSON.parse(writes[0].text).appState;
+  is(nonPersistent(a), [], "non-persistent appState written: " + JSON.stringify(a));
+  is([a.viewBackgroundColor, a.gridSize], ["#fafafa", null], "persistent keys lost");
+  await v.onClose();
+});
+
+await t("a legacy file with runtime appState (isLoading:true, collaborators) reopens with its elements; the editor never gets the runtime keys; its next save drops them", async () => {
+  const doc = JSON.parse(fx("Plain.excalidraw"));
+  doc.elements = [rect("la"), rect("lb")];
+  doc.appState = Object.assign({}, RUNTIME, { viewBackgroundColor: "#abcdef", gridSize: null });
+  disk.set("Legacy.excalidraw", JSON.stringify(doc, null, 2)); tfile("Legacy.excalidraw"); writes.length = 0;
+  const v = await openView("Legacy.excalidraw");
+  is(v.err, null, "err");
+  const init = lastProps.initialData;
+  is(init.elements.filter(e => !e.isDeleted).map(e => e.id), ["la", "lb"], "elements not handed to the editor");
+  is(nonPersistent(init.appState).filter(k => k !== "theme"), [], "runtime keys reach the editor: " + JSON.stringify(init.appState));
+  is([init.appState.viewBackgroundColor, init.appState.isLoading, init.appState.collaborators], ["#abcdef", undefined, undefined]);
+  const { st, change } = attach();
+  await sleep(300);
+  ok(/,fix=0,/.test(v.census()), "safety net fired: " + v.census());
+  ok(/\|el=2\|/.test(v.census()), "elements not shown: " + v.census());
+  v.hostEl.fire("pointerdown"); st.els.push(rect("lc")); change();
+  await sleep(600);
+  is(writes.length, 1, "writes");
+  const out = JSON.parse(writes[0].text);
+  is(nonPersistent(out.appState), [], "legacy runtime keys written back: " + JSON.stringify(out.appState));
+  is(out.elements.map(e => e.id), ["la", "lb", "lc"]);
+  await v.onClose();
 });
 
 await t("disable: unregistered, setViewState restored, drawing notes open as notes again", async () => {
