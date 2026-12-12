@@ -1726,4 +1726,33 @@ mod tests {
         b.rt.apply(&Access::from_cfg(&v)).unwrap();
         assert!(b.rt.tcp_addrs().is_empty());
     }
+
+    /// Agent access is listed with the core plugins, but its on/off lives only in the app config: a vault
+    /// whose own .obsidian/core-plugins.json says "agent-access": true (copied, synced, shared) is not
+    /// served on the socket or over TCP, and the file is left as it was
+    #[test]
+    fn mcp_vault_core_plugins_json_does_not_switch_agent_access_on() {
+        let t = setup("corejson", true);
+        let core = t.root.join(".obsidian").join("core-plugins.json");
+        let text = r#"{"agent-access":true,"agentAccess":{"enabled":true,"served":true,"tcp":{"on":true,"token":"x"}}}"#;
+        fs::write(&core, text).unwrap();
+        // the master switch on, no app-config entry for this vault
+        t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true}}))).unwrap();
+        assert!(!t.rt.is_on(), "core-plugins.json is not a source of agent access");
+        assert!(t.rt.sockets().is_empty());
+        assert!(!t.dir.join(sock::sock_name(Some(&t.rt.conf.vault_id))).exists());
+        assert!(!t.dir.join(sock::SOCK_NAME).exists());
+        assert!(t.rt.tcp_addrs().is_empty(), "no TCP port either");
+        // an app-config entry of this vault that is off: still nothing, whatever the vault file says
+        t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {
+            t.rt.conf.vault_id.clone(): {"folder": t.rt.conf.folder.clone().unwrap(), "served": false, "tcp": {"on": true, "token": TOK}}
+        }}}))).unwrap();
+        assert!(!t.rt.is_on() && t.rt.sockets().is_empty() && t.rt.tcp_addrs().is_empty());
+        // a restart reads the vault from scratch: still not served, and the vault file is untouched
+        let t2 = start("corejson", true);
+        t2.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true}}))).unwrap();
+        assert!(!t2.rt.is_on() && t2.rt.tcp_addrs().is_empty());
+        assert!(t.asked.lock().unwrap().is_empty() && t2.asked.lock().unwrap().is_empty(), "nothing was even asked");
+        assert_eq!(fs::read_to_string(&core).unwrap(), text);
+    }
 }

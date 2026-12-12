@@ -34,6 +34,8 @@
     catch (e) { err = String(e && e.message || e); console.error("[agent] set:", err); }
     busy = false;
     rebuild();
+    // the Core plugins nav group lists this page while the vault is served: it follows a switch flipped here
+    try { if (window.__osPluginSettings) window.__osPluginSettings.tabsChanged(); } catch (_) {}
   }
   async function revoke(id) {
     try { await inv("agent_revoke", { id }); } catch (e) { console.error("[agent] revoke:", e); }
@@ -422,7 +424,13 @@
   })();
 
   // opening the pane starts with the token hidden again
-  window.__osAgent = { build: pg => { tokShown = null; build(pg); }, refresh, tok: () => tok() + btok(), get: () => R, feedShow };
+  // setServed: the Core plugins row (ui/plugins/settings.js) flips THIS vault's served switch through agent_set,
+  // the same native consent as this page; nothing here reads or writes .obsidian/core-plugins.json. Frozen and
+  // non-writable so a plugin script cannot swap the functions the settings page calls.
+  Object.defineProperty(window, "__osAgent", { writable: false, configurable: false, value: Object.freeze({
+    build: pg => { tokShown = null; build(pg); }, refresh, tok: () => tok() + btok(), get: () => R, feedShow,
+    setServed: on => set({ served: !!on }), error: () => err,
+  }) });
   // the runtime's session table changed (connect, revoke, access off): the open pane follows
   try { T.event.listen("agent:sessions", e => { on = !!(e.payload && e.payload.on); tcpAddrs = (e.payload && e.payload.tcp) || []; badgePaint(); if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
   try { T.event.listen("agent:activity", e => onActivity(e.payload)); } catch (_) {}
