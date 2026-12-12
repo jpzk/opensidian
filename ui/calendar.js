@@ -515,7 +515,12 @@ var CAL = null;
       f.style.cssText = "width:220px;color:var(--text-chrome);background:var(--bg-surface)";
       f.onmousedown = ev => ev.stopPropagation();
       f.onkeydown = ev => { if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };
-      f.oninput = () => { onv(f.value); ut(); };
+      /* commit 300 ms after the last key (or on blur/Enter), not per key: each commit repaints the grid, drops the
+         cell cache and saves, which per keystroke lagged typing (cal8: "Templates/Week" read back "Template") */
+      let tm = 0;
+      const commit = () => { if (!tm) return; clearTimeout(tm); tm = 0; onv(f.value); ut(); };
+      f.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { tm = -1; commit(); }, 300); };
+      f.onblur = commit;
       return f;
     };
     const tog = (ctl, key) => { const t = h.toggle(!!cfg[key], () => { set({ [key]: !cfg[key] }); h.rebuild(); }); t.dataset.calsp = ctl; return t; };
