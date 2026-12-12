@@ -176,6 +176,7 @@
   function clearPage(id, cls) {
     stopBrowsing();
     fontPage = null; sPane = id; selNav(id);
+    if (id === "core-calendar" && window.CAL) CAL.keep();   // goal cal-core: a re-show of the Calendar pane (core-plugin act, language switch) keeps the field being typed in
     const pg = document.getElementById("spage"); pg.innerHTML = ""; pg.className = cls;
     sRowsShown = 0; sEnabledShown = 0;
     return pg;
@@ -761,6 +762,7 @@
     if (!calPlugin()) return;
     const rebuild = () => {
       if (typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "core-calendar") return;
+      CAL.keep();   // the field being typed in survives the rebuild (text, caret, focus)
       const st = pg.scrollTop; pg.innerHTML = ""; buildCalPage(pg); pg.scrollTop = st;
       if (typeof updateTitle === "function") updateTitle();
     };

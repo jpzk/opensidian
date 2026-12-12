@@ -40,6 +40,18 @@ var CAL = null;
   let fdate = "";                  // the grid's keyboard day (YYYY-MM-DD)
   let cells = [], weeks = [];      // the painted grid: { d, name, el } / { row, start, name, el }
   let modal = null, hov = null, rT = 0, M = null;
+  /* settings-field probe, census [calsf:] (settingsTok, read by the harness when a field does not read back what was
+     typed): the focused element, whether the window holds the keyboard, keys that reached the app / a pane field,
+     the element the last press landed on, and ms since the last save / grid paint / pane rebuild / field commit */
+  const sd = { app: 0, fld: 0, down: "-", save: 0, paint: 0, reb: 0, commit: 0 };
+  const sdDesc = e => !e || e.nodeType !== 1 ? "-" : (e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (e.dataset && e.dataset.calsp ? "." + e.dataset.calsp : "") +
+    (e.dataset && e.dataset.calf ? "@" + e.dataset.calf : "")).replace(/[[\]|,:]/g, "_");
+  window.addEventListener("keydown", () => { sd.app++; }, true);
+  window.addEventListener("mousedown", ev => { sd.down = sdDesc(ev.target); }, true);
+  /* the pane field being typed in, captured by settings.js just before it empties the pane (keep()); buildSettings
+     puts its live text and caret back on the new field and gives it the focus again (the old field's pending commit
+     still runs with its own text) */
+  let kept = null;
 
   const plugin = {
     id: "calendar",
@@ -57,6 +69,7 @@ var CAL = null;
   /* ---- persistence: one record per vault, {enabled, settings} ---- */
   async function save() {
     const g = gen;
+    sd.save = performance.now();
     wq = wq.then(async () => {
       if (g !== gen) return;
       if (!vid) { try { vid = await inv("vault_id", { mint: true }); } catch (_) { vid = null; } }
@@ -231,6 +244,7 @@ var CAL = null;
   function render() {
     const pane = document.getElementById("rpane-cal");
     if (!pane || !on()) return;
+    sd.paint = performance.now();
     if (!M) { dnMoment().then(m => { M = m; render(); }, () => {}); return; }
     if (!shown) shown = M().startOf("month");
     const hadFocus = pane.contains(document.activeElement) ? document.activeElement.dataset.calf || "" : "";
@@ -532,8 +546,10 @@ var CAL = null;
     placeMenu(m, Math.round(b.left), Math.round(b.bottom + 2));
   }
   function buildSettings(pg, h) {   // h = settings.js helpers { el, row, toggle, rebuild }
+    sd.reb = performance.now();
     const c = h.el("div", "scard"); pg.appendChild(c);
-    let n = 0;
+    let n = 0, back = null;   // back: the rebuilt twin of the field keep() saw focused
+    const k = kept && performance.now() - kept.t < 1000 ? kept : null; kept = null;
     const r = (label, desc, ctl) => { n++; return h.row(c, label, desc, [ctl]); };
     const head = t => { const d = h.el("div", "oscal-sh", t); c.appendChild(d); };
     const text = (ctl, val, ph, onv) => {
@@ -541,13 +557,17 @@ var CAL = null;
       f.type = "text"; f.spellcheck = false; f.autocomplete = "off"; f.placeholder = ph; f.value = val; f.dataset.calsp = ctl;
       f.style.cssText = "width:220px;color:var(--text-chrome);background:var(--bg-surface)";
       f.onmousedown = ev => ev.stopPropagation();
-      f.onkeydown = ev => { if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };
+      f.onkeydown = ev => { sd.fld++; if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };
       /* commit 300 ms after the last key (or on blur/Enter), not per key: each commit repaints the grid, drops the
-         cell cache and saves, which per keystroke lagged typing (cal8: "Templates/Week" read back "Template") */
+         cell cache and saves, which per keystroke lagged typing (cal8: "Templates/Week" read back "Template").
+         A commit never rebuilds this pane and never moves the focus (render() only refocuses inside the grid). */
       let tm = 0;
-      const commit = () => { if (!tm) return; clearTimeout(tm); tm = 0; onv(f.value); ut(); };
+      const commit = () => { if (!tm) return; clearTimeout(tm); tm = 0; sd.commit = performance.now(); onv(f.value); ut(); };
       f.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { tm = -1; commit(); }, 300); };
       f.onblur = commit;
+      /* a rebuild while typing (a toggle / dropdown / core-plugin act / language switch re-renders the pane) keeps the
+         typed text even before it is committed: the old field's pending commit still runs with its own text */
+      if (k && k.ctl === ctl) { f.value = k.v; back = f; }
       return f;
     };
     const tog = (ctl, key) => { const t = h.toggle(!!cfg[key], () => { set({ [key]: !cfg[key] }); h.rebuild(); }); t.dataset.calsp = ctl; return t; };
@@ -586,7 +606,13 @@ var CAL = null;
     const locs = [["system-default", tk("cal-loc-system", "Same as system (" + sys + ")", { lang: sys })]].concat((M && M.locales ? M.locales() : ["en"]).map(l => [l, l]));
     r(tk("cal-set-loc", "Override locale"), tk("cal-set-loc-desc", "Set this if you want to use a locale different from the default"),
       drop("loc", locs, cfg.localeOverride, v => set({ localeOverride: v })));
+    if (back) { try { back.focus({ preventScroll: true }); back.setSelectionRange(k.s, k.e); } catch (_) {} }
     return n;
+  }
+  function keep() {   // settings.js calls this just before it empties the Calendar pane
+    const a = document.activeElement;
+    kept = a && a.tagName === "INPUT" && a.dataset.calsp && a.closest("#spage") ?
+      { ctl: a.dataset.calsp, v: a.value, s: a.selectionStart, e: a.selectionEnd, t: performance.now() } : null;
   }
   function settingsTok() {
     let t = "";
@@ -595,6 +621,11 @@ var CAL = null;
       const k = d.dataset.calsp;
       const v = d.tagName === "INPUT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? 1 : 0) : d.dataset.val;
       t += " [calsp=" + k + ":" + ctr(d) + "," + String(v).replace(/[\]|]/g, "") + "]";
+    }
+    if (t) {
+      const now = performance.now(), ago = s => s ? String(Math.round(now - s)) : "-";
+      t += " [calsf:act=" + sdDesc(document.activeElement) + "|win=" + (document.hasFocus() ? 1 : 0) + "|app=" + sd.app + "|fld=" + sd.fld +
+        "|down=" + sd.down + "|save=" + ago(sd.save) + "|paint=" + ago(sd.paint) + "|reb=" + ago(sd.reb) + "|commit=" + ago(sd.commit) + "]";
     }
     return t;
   }
@@ -636,6 +667,6 @@ var CAL = null;
   }
 
   if (ip && ip.plugins) { ip.plugins.calendar = plugin; }
-  CAL = Object.freeze({ plugin, boot, on, openView, openThisWeek, reveal, render, touched, buildSettings, settingsTok, tok,
+  CAL = Object.freeze({ plugin, boot, on, openView, openThisWeek, reveal, render, touched, buildSettings, keep, settingsTok, tok,
     cfg: () => Object.assign({}, cfg), set, facts, isModal: () => !!modal });
 }
