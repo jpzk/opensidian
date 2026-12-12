@@ -6699,9 +6699,10 @@ fn agent_sync(app: &tauri::AppHandle) {
     let mut made = false;
     let rt = mcp::server::RUNTIME.get_or_init(|| {
         made = true;
-        let (ha, he, hu) = (app.clone(), app.clone(), app.clone());
+        let (ha, he, hu, hd, hp) = (app.clone(), app.clone(), app.clone(), app.clone(), app.clone());
         let env = mcp::sock::Env::current();
         let vault_id = key.id.clone();
+        let (persist_id, persist_folder) = (key.id.clone(), key.folder.clone());
         let conf = mcp::server::Conf {
             // next to File recovery's <app data>/history/<vault id>/, outside the vault
             state_dir: Some(mcp::server::state_dir(&Path::new(&user_home()).join(migrate::NEW_DATA), &vault_id)),
@@ -6713,6 +6714,24 @@ fn agent_sync(app: &tauri::AppHandle) {
             ask: Arc::new(move |k, q| match ha.webview_windows().values().next() {
                 Some(w) => consent::ask_sync(&w.as_ref().window(), k, q),
                 None => false, // no window to ask in: no
+            }),
+            // a refused call (mcp::denied): the same window, never queued behind another question
+            ask_denied: Arc::new(move |q| match hd.webview_windows().values().next() {
+                Some(w) => consent::ask_denied_sync(&w.as_ref().window(), q),
+                None => mcp::denied::Reply::NotShown,
+            }),
+            // what the user's answer stores (Allow always / Always deny): validated changes,
+            // written to this folder's entry through the one config writer, then in force
+            persist: Arc::new(move |changes: Vec<mcp::cfg::Change>| {
+                let mut ops = Vec::new();
+                if let Some(folder) = persist_folder.clone() {
+                    ops.push(cfgstore::Op::Agent(mcp::cfg::Change::Bind { vault: persist_id.clone(), folder }));
+                }
+                ops.extend(changes.iter().cloned().map(cfgstore::Op::Agent));
+                cfg_try_update(&ops)?;
+                eprintln!("[agent] set from a denied-call answer {changes:?}");
+                agent_sync(&hp);
+                Ok(())
             }),
             events: Arc::new(move |name: &str, payload: &serde_json::Value| {
                 // the title suffix follows the session table: on while >= 1 agent is connected

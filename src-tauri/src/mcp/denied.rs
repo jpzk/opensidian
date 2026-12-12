@@ -72,7 +72,7 @@ impl Outcome {
     }
 }
 
-/// the rationing state (one per app; time comes from the caller)
+/// the rationing state (one per runtime, mcp::server; time comes from the caller)
 #[derive(Debug, Default)]
 pub struct Gate {
     /// vault ids with a denied-call dialog up
@@ -119,9 +119,6 @@ impl Gate {
         self.counts.entry(session.to_string()).or_default()
     }
 }
-
-/// the gate's process-wide instance (mcp::server's hook)
-pub static GATE: Mutex<Gate> = Mutex::new(Gate::new());
 
 fn lock(g: &Mutex<Gate>) -> std::sync::MutexGuard<'_, Gate> {
     g.lock().unwrap_or_else(|e| e.into_inner())
