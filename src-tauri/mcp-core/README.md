@@ -124,8 +124,21 @@ missing:
 The app side lives in `src-tauri/src/mcp/`: `host.rs` (the `Host`),
 `server.rs` (sockets, sessions, consent, persistence), `sock.rs` (0700
 dir, 0600 socket, peer uid check), `bridge.rs` (`opensidian --mcp` and
-`opensidian claim`) and `cfg.rs` (Agent access settings in
-`~/.opensidian.json`, changed only through the consent gate).
+`opensidian claim`), `http.rs` (the optional TCP transport: Streamable
+HTTP request parsing with size and time limits, the Host/Origin/token
+gate, constant-time token compare, the consent budget) and `cfg.rs`
+(Agent access settings in `~/.opensidian.json`, changed only through the
+consent gate).
+
+Agent access is configured per vault: each vault's entry (served on/off,
+mode, tools, commands, folders, TCP port) is bound to the vault folder's
+identity and is off until the user turns it on; the master switch turns
+every vault off at once. A vault served over TCP listens on 127.0.0.1 by
+default (a network address is a separate option), wants the vault's
+bearer token on every request and still asks the user to approve each
+connection. This crate does not change for it: each TCP session gets the
+same `protocol::Server` as a socket connection, and `handle_line` sees
+each POST body as one line. Details in `design/mcp-design.md` §2, §3, §9.
 
 1. The app adds this crate as a path dependency and implements `Host` on
    its own functions: vaultfs for I/O, `index.rs` for search and
