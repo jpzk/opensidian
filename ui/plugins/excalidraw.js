@@ -71,7 +71,10 @@
     if (window.OpensidianExcalidraw) return Promise.resolve(window.OpensidianExcalidraw);
     if (bundleP) return bundleP;
     bundleP = new Promise((res, rej) => {
-      window.EXCALIDRAW_ASSET_PATH = ASSET_PATH;
+      /* ABSOLUTE, same origin: upstream's normalizeBaseUrl only absolutises "/x" or "./x", and
+         new URL(font, "vendor/excalidraw/") throws "cannot be parsed as a URL" -> Fonts.registered
+         never initialises -> getLineHeight throws in startTextEditing -> the text tool creates nothing. */
+      window.EXCALIDRAW_ASSET_PATH = new URL(ASSET_PATH, document.baseURI).href;
       if (!document.querySelector('link[data-os-excal]')) {
         const l = document.createElement("link");
         l.rel = "stylesheet"; l.href = ASSET_PATH + "excalidraw.css"; l.dataset.osExcal = "1";
@@ -172,11 +175,16 @@
       for (const ty of ["pointerdown", "pointerup", "mousedown", "keydown", "keyup", "blur", "focus"]) window.addEventListener(ty, rep, true);
       for (const ty of ["selectstart", "dragstart", "selectionchange"]) document.addEventListener(ty, rep, true);
       document.addEventListener("selectionchange", () => { stp.sc++; }, true);
+      /* per-step page errors (je=count:last message, 48 chars, [],| stripped): a throw inside an Excalidraw handler
+         (e.g. the font registry) aborts the action silently; [jserr:] latches only the session's FIRST error */
+      const jeNote = m => { stp.je++; stp.jm = String(m || "?").replace(/[\[\],|\s]+/g, "_").slice(0, 48); rep(); };
+      window.addEventListener("error", e => jeNote(e && (e.message || (e.error && e.error.message))), true);
+      window.addEventListener("unhandledrejection", e => jeNote("rej:" + (e && e.reason && (e.reason.message || e.reason))), true);
     }
-    const stp0 = () => ({ pv: null, pdS: "-", pu: 0, puS: "-", paS: "-", pdt: "-", wyc: 0, wyf: 0, wyo: 0, wyr: "-", sc: 0,pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0 });
+    const stp0 = () => ({ pv: null, pdS: "-", pu: 0, puS: "-", paS: "-", pdt: "-", wyc: 0, wyf: 0, wyo: 0, wyr: "-", sc: 0,pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0, je: 0, jm: "-" });
     let stp = stp0();
     const stpTok = () => " [exis:pd=" + stp.pd + "/" + stp.pdIn + ",pt=" + stp.pt + ",md=" + stp.md + ",mt=" + stp.mt + ",kd=" + stp.kd + "/" + stp.kdIn +
-      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + ",pdt=" + stp.pdt + ">" + stp.pdS + ",wy=" + stp.wyc + "/" + stp.wyf + "/" + stp.wyo + ",wr=" + stp.wyr + ",pu=" + stp.pu + ":" + stp.puS + ",pa=" + stp.paS + "]";
+      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + ",pdt=" + stp.pdt + ">" + stp.pdS + ",wy=" + stp.wyc + "/" + stp.wyf + "/" + stp.wyo + ",wr=" + stp.wyr + ",pu=" + stp.pu + ":" + stp.puS + ",pa=" + stp.paS + ",je=" + stp.je + ":" + stp.jm + "]";
     const inpTok = () => " [exin:pd=" + inp.pd + "/" + inp.pdIn + ",pt=" + inp.pdT + ",kd=" + inp.kd + "/" + inp.kdIn + ",kt=" + inp.kdT +
       ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]";
     const loadLog = { n: 0, last: "-" };   // diagnostic: loads and the element count each one parsed from disk ([exld:] census)

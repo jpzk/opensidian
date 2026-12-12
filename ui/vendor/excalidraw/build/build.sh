@@ -70,15 +70,27 @@ build)
   d=node_modules/@excalidraw/excalidraw/dist/prod
   grep -q '"version": "0.18.1"' node_modules/@excalidraw/excalidraw/package.json || { echo "EXC-VERSION-MISMATCH"; exit 1; }
   # Patch 1: upstream appends https://esm.sh/@excalidraw/excalidraw@<v>/dist/prod/ as a font
-  # fallback after EXCALIDRAW_ASSET_PATH. Point it at a local, non-existent path so a missing font
-  # can never leave the app origin. Exactly one hit before, zero after.
+  # fallback after EXCALIDRAW_ASSET_PATH. Point it at a local, non-existent path on the page's own
+  # origin so a missing font can never leave the app origin. It must be an ABSOLUTE url: upstream
+  # calls new URL(font, fallback) for every font face, and a relative base throws TypeError
+  # ("cannot be parsed as a URL"), so Fonts.registered never initialises and every text path that
+  # reads font metrics (getLineHeight in startTextEditing) throws: the text tool created nothing.
+  # Inside upstream's template literal, so the base is resolved against document.baseURI at load.
+  # Exactly one hit before, zero after, exactly one fallback after.
   n=$(cat $d/*.js $d/data/*.js $d/locales/*.js | grep -o 'https://esm\.sh/' | wc -l)
   [ "$n" = 1 ] || { echo "EXC-PATCH expected 1 esm.sh hit, got $n"; exit 1; }
   f=$(grep -l 'https://esm\.sh/' $d/*.js)
   echo "EXC-PATCH $f before $(sha256sum "$f" | cut -d' ' -f1)"
-  sed -i 's#https://esm\.sh/#./opensidian-no-remote-fallback/#' "$f"
+  if grep -q '`https://esm\.sh/' "$f"; then
+    echo "EXC-PATCH form: template literal"
+    sed -i 's#`https://esm\.sh/#`${new URL("opensidian-no-remote-fallback/",document.baseURI).href}#' "$f"
+  elif grep -q '"https://esm\.sh/' "$f"; then
+    echo "EXC-PATCH form: string literal"
+    sed -i 's#"https://esm\.sh/#new URL("opensidian-no-remote-fallback/",document.baseURI).href+"#' "$f"
+  else echo "EXC-PATCH esm.sh in an unknown form"; grep -o '.\{60\}https://esm\.sh/.\{60\}' "$f"; exit 1; fi
   echo "EXC-PATCH $f after  $(sha256sum "$f" | cut -d' ' -f1)"
   [ "$(cat $d/*.js $d/data/*.js $d/locales/*.js | grep -c 'esm\.sh')" = 0 ] || { echo "EXC-PATCH esm.sh left"; exit 1; }
+  [ "$(grep -o 'new URL("opensidian-no-remote-fallback/",document.baseURI).href' "$f" | wc -l)" = 1 ] || { echo "EXC-PATCH fallback missing"; exit 1; }
   # Patch 2 (structural network-off): upstream bakes its hosted-service build env into dist/prod as one
   # object literal (share-link backend json.excalidraw.com, library browse/publish, Excalidraw+ links,
   # AI backend, collab websocket, and the excalidraw-room-persistence Firebase web config incl. its
@@ -113,6 +125,7 @@ build)
   for h in AIza firebase excalidraw-room-persistence cloudfunctions oss-collab oss-ai json.excalidraw.com; do
     c=$(grep -ao "$h" "$out/excalidraw.js" | wc -l); echo "EXC-NOHOST $h=$c"; [ "$c" = 0 ] || { echo "EXC-PATCH2 $h in bundle"; exit 1; }
   done
+  fb=$(grep -oE "opensidian-no-remote-fallback/.,document.baseURI" "$out/excalidraw.js" | wc -l); echo "EXC-FALLBACK-ABS $fb"; [ "$fb" = 1 ] || { echo "EXC-PATCH fallback not absolute in bundle"; exit 1; }
   if [ -n "${CMP:-}" ]; then
     c=$(sha256sum "$CMP" | cut -d' ' -f1); h=$(sha256sum "$out/excalidraw.js" | cut -d' ' -f1)
     [ "$h" = "$c" ] && echo "EXC-REBUILD IDENTICAL" || { echo "EXC-REBUILD DIFFERS $c"; exit 1; }

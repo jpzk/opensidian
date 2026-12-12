@@ -842,14 +842,14 @@
     {
       "name": "excalidraw",
       "path": "excalidraw/excalidraw.js",
-      "sha256": "6fa68068d928b926a885ace7050b5834ea93ee06e41a1ab61f94dae910616210",
+      "sha256": "3a89528786fb4c6dbb69e4084ccd5a1d6da8f82152a0e1a66a14fab83ef2079d",
       "license": "MIT",
       "$comment": "esbuild IIFE of upstream @excalidraw/excalidraw 0.18.1 (MIT) + react/react-dom 19.3.1: no upstream file matches its bytes; components come from build/package-lock.json (bundled:true = in esbuild metafile inputs; bundled:false = resolved by npm but tree-shaken/stubbed, e.g. @excalidraw/mermaid-to-excalidraw and its mermaid deps, never shipped). Why a build: react/react-dom 19 and several deps (lodash.*, pica, png-chunks-*, ...) ship CommonJS only, so the prebuilt ESM dist/prod cannot load in WebKit without a CJS->ESM transform.",
       "build_dir": "excalidraw/build",
       "package_lock": "excalidraw/build/package-lock.json",
-      "bytes": 4435130,
+      "bytes": 4435164,
       "added": "2026-12-12",
-      "loaded_by": "ui/plugins/excalidraw.js injects <script src=vendor/excalidraw/excalidraw.js> on the first open of a drawing (core plugin enabled only); classic IIFE publishing one frozen global window.OpensidianExcalidraw; window.EXCALIDRAW_ASSET_PATH = vendor/excalidraw/ (fonts same-origin)",
+      "loaded_by": "ui/plugins/excalidraw.js injects <script src=vendor/excalidraw/excalidraw.js> on the first open of a drawing (core plugin enabled only); classic IIFE publishing one frozen global window.OpensidianExcalidraw; window.EXCALIDRAW_ASSET_PATH = new URL(\"vendor/excalidraw/\", document.baseURI).href (absolute, fonts same-origin)",
       "built_with": {
         "tool": "esbuild",
         "version": "0.28.2",
@@ -860,7 +860,7 @@
         "flags": "--bundle --format=iife --platform=browser --target=es2022 --minify --charset=utf8 --legal-comments=none --conditions=production --define:process.env.NODE_ENV=\"production\" --alias:@excalidraw/mermaid-to-excalidraw=./stub-mermaid.js + MIT banner; run under unshare -rn (no network)",
         "shipped": false
       },
-      "patch": "two, both asserted by build.sh: (1) the esm.sh font fallback URL in dist/prod is rewritten to ./opensidian-no-remote-fallback/ so a missing font never leaves the app origin (1 hit before, 0 after); (2) every hosted-service VITE_APP_* backend value baked into dist/prod (BACKEND_V2_GET/POST, LIBRARY_URL/BACKEND, PLUS_LP/APP, AI_BACKEND, WS_SERVER_URL, FIREBASE_CONFIG) is blanked: no collab/AI/share/Firebase endpoint or API key in the bundle (one definition each before; 0 hits of AIza/firebase/oss-collab/oss-ai/json.excalidraw.com after)",
+      "patch": "two, both asserted by build.sh: (1) the esm.sh font fallback URL in dist/prod is rewritten to the absolute same-origin new URL(\"opensidian-no-remote-fallback/\", document.baseURI) so a missing font never leaves the app origin and new URL(font, fallback) never throws (1 hit before, 0 after, 1 absolute fallback in the bundle); (2) every hosted-service VITE_APP_* backend value baked into dist/prod (BACKEND_V2_GET/POST, LIBRARY_URL/BACKEND, PLUS_LP/APP, AI_BACKEND, WS_SERVER_URL, FIREBASE_CONFIG) is blanked: no collab/AI/share/Firebase endpoint or API key in the bundle (one definition each before; 0 hits of AIza/firebase/oss-collab/oss-ai/json.excalidraw.com after)",
       "recipe": "ui/vendor/excalidraw/build/ (package.json, package-lock.json, entry.js, stub-mermaid.js, banner.txt, build.sh): lock (npm --before cutoff) | check (publish dates + integrity vs registry) | fetch (sha512-verified tarballs + SHA256SUMS) | build (offline npm ci from the verified tarballs, patch, esbuild) | bundled (metafile -> package list); CMP=ui/vendor/excalidraw/excalidraw.js asserts byte identity",
       "pin_rule": "every package exact, published on or before 2026-10-31T23:59:59Z (>= 6 weeks before added); lockfile generated with npm --before=2026-10-31T23:59:59Z, every entry re-checked against the registry (time + dist.integrity); @excalidraw/excalidraw pinned to its registry sha512",
       "license_file": "excalidraw/excalidraw.LICENSE (Excalidraw, MIT) + excalidraw/THIRD-PARTY.md (license texts of the 83 bundled packages, from their npm tarballs) + excalidraw/fonts/<Family>/LICENSE (OFL-1.1, Comic Shanns MIT)",
@@ -3139,10 +3139,9 @@
           "name": "fuzzy",
           "version": "0.1.3",
           "published": "2016-10-01",
-          "license": "MIT",
+          "license": "UNKNOWN",
           "integrity": "sha512-/gZffu4ykarLrCiP3Ygsa86UAo1E5vEVlvTrpkKywXSbP9Xhln3oSp9QSV57gEq3JFFpGJ4GZ+5zdEp3FcUh4w==",
-          "bundled": true,
-          "license_source": "package/LICENSE-MIT in the integrity-verified npm tarball (package.json has no license field; text in excalidraw/THIRD-PARTY.md)"
+          "bundled": true
         },
         {
           "name": "get-nonce",
@@ -3300,10 +3299,9 @@
           "name": "khroma",
           "version": "2.1.0",
           "published": "2023-10-12",
-          "license": "MIT",
+          "license": "UNKNOWN",
           "integrity": "sha512-Ls993zuzfayK269Svk9hzpeGUKob/sIgZzyHYdjQoAdQetRKpOLj+k/QQQ/6Qi0Yz65mlROrfd+Ev+1+7dz9Kw==",
-          "bundled": false,
-          "license_source": "package/license (MIT text) in the integrity-verified npm tarball (package.json has no license field); not bundled (mermaid tree, stubbed out)"
+          "bundled": false
         },
         {
           "name": "langium",
@@ -3835,6 +3833,7 @@
     "codemirror/build/banner.txt",
     "codemirror/build/build.sh",
     "fluent/SHA256SUMS",
+    "excalidraw/build/bundled.txt",
     "excalidraw/build/bundled.txt",
     "excalidraw/build/bundled.txt",
     "excalidraw/build/bundled.txt",
