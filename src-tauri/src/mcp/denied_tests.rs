@@ -229,6 +229,21 @@ fn cooldown_after_deny_per_session() {
 }
 
 #[test]
+fn cooldown_runs_from_the_answer_not_from_the_call() {
+    let g = Mutex::new(Gate::new());
+    let a = stored();
+    // the user takes a while to press Deny
+    let out = decide(&g, &a, V, PATH, &mode_call("s1"), 0, |_q| {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        Reply::Answer(Answer::Deny)
+    });
+    assert_eq!(out.decision, Decision::Deny);
+    // a full cooldown after the CALL, but not yet after the answer
+    let (_, asked) = run(&g, &a, &cmd_call("s1", "graph:open-local"), COOLDOWN_MS + 5, Reply::Answer(Answer::Deny));
+    assert!(!asked, "a slow Deny must still get the whole cooldown");
+}
+
+#[test]
 fn timeout_also_starts_the_cooldown() {
     let g = Mutex::new(Gate::new());
     let a = stored();

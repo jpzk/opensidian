@@ -239,7 +239,10 @@ pub fn decide(
         s
     };
     let q = consent::agent_denied_question(vault_path, &client, &c.tool, c.target.as_deref(), &why(&c.refusal), &lines);
+    let asked_at = std::time::Instant::now();
     let reply = ask(q);
+    // the cooldown runs from the answer, not from the call: a slow Deny still gets all of it
+    let answered = now.saturating_add(u64::try_from(asked_at.elapsed().as_millis()).unwrap_or(u64::MAX));
     let mut g = lock(gate);
     g.open.remove(vault_id);
     if reply != Reply::NotShown {
@@ -248,7 +251,7 @@ pub fn decide(
     match reply {
         Reply::NotShown => Outcome::deny(),
         Reply::Timeout | Reply::Answer(Answer::Deny) => {
-            g.cooldown.insert(c.session.clone(), now.saturating_add(COOLDOWN_MS));
+            g.cooldown.insert(c.session.clone(), answered.saturating_add(COOLDOWN_MS));
             Outcome::deny()
         }
         Reply::Answer(Answer::DenySession) => {
