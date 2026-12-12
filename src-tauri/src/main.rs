@@ -6648,15 +6648,29 @@ fn agent_report(key: &mcp::cfg::Key) -> serde_json::Value {
     r
 }
 
-/* agent access: this window's vault's TCP token, for Settings › Agent access › Show. Kept out
-   of agent_get so the token is in the page only after the user asks for it.
-   gate: trust — read only; the vault is the window's own (Rust), never a page arg; an entry
-   made for another folder at the same path yields nothing. Never logged. */
+/* agent access: Settings › Agent access › Show token. The token is shown in a NATIVE window
+   (consent::show_token: the token once, a native Copy button writing the system clipboard);
+   the command returns nothing, so the token never reaches the page. Bounded by the page gate
+   like agent_set (one window at a time, the per-minute cap).
+   gate: the vault is the window's own (Rust), never a page arg; an entry made for another
+   folder at the same path has no token. Never logged. */
 #[tauri::command]
-fn agent_token(v: tauri::State<'_, Vault>) -> Result<Option<String>, String> {
+async fn agent_token_show(win: tauri::Window, v: tauri::State<'_, Vault>) -> Result<(), String> {
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
     let key = mcp::cfg::Key::of(&p);
-    Ok(mcp::cfg::page_token(&mcp::cfg::Access::from_cfg(&cfg_value()).view(&key), &key.id))
+    let token = mcp::cfg::native_token(&mcp::cfg::Access::from_cfg(&cfg_value()).view(&key), &key.id)
+        .ok_or("agent access: this vault has no token yet (switch the TCP port on first)")?;
+    let mut ticket = mcp::cfg::PageTicket::take()?;
+    let path = p.to_string_lossy().into_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = consent::show_token(&win, &path, token);
+        // closing the token window is not a Cancel: no cooldown
+        ticket.allowed();
+        drop(ticket);
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /* agent access: bring this process's agent socket server (mcp/server.rs) in line with the
@@ -6831,50 +6845,70 @@ fn agent_activity() -> Vec<serde_json::Value> {
     Vec::new()
 }
 
-/* agent access (MCP): one settings change (switch, mode, tool, allowlist, folders).
-   gate: consent — switching access on or raising the vault's mode is written only after the
-   native Agent dialog's Allow (mcp::cfg::set_with -> consent::ask_sync; Cancel is the default,
-   nothing answers it for the user); switching off and lowering are written at once. The vault
+/* agent access (MCP): one settings change, or one Save of several ({"batch": [...]}).
+   gate: consent — EVERY change asked for by a page (the Settings page, a plugin, the devtools:
+   switching on AND off, mode up AND down, tools, commands, folders, the TCP port, its address,
+   names and token, the Read all / Write all switches) is written only after the native Agent
+   dialog's Allow, which shows the vault and each change as before -> after (mcp::cfg::
+   page_question). One request = one dialog. The page gate (mcp::cfg::PAGE_GATE: one open, a
+   cooldown after Cancel, a per-minute cap) bounds the requests instead of the shared consent
+   queue. Cancel is the default and writes nothing; nothing answers it for the user. The vault
    is the window's own (Rust), never a page arg; the state goes to cfgstore, never .obsidian/. */
 #[tauri::command]
 async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde_json::Value) -> Result<serde_json::Value, String> {
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
     let key = mcp::cfg::Key::of(&p);
     let id = key.id.clone();
-    let c = mcp::cfg::change_from_page(&change, &id)?;
-    mcp::cfg::require_identity(&key, &c)?;
+    let changes = mcp::cfg::changes_from_page(&change, &id)?;
+    for c in &changes {
+        mcp::cfg::require_identity(&key, c)?;
+    }
     // decided against this folder's view: an entry of another folder at this path counts
-    // as absent (off), so it cannot spare a question
+    // as absent (off)
     let stored = mcp::cfg::Access::from_cfg(&cfg_value()).view(&key);
     let token_missing = stored.vault(&id).tcp.token.is_empty();
-    let (path, sid) = (p.to_string_lossy().into_owned(), id.clone());
+    let path = p.to_string_lossy().into_owned();
+    let Some((changes, q)) = mcp::cfg::page_question(&stored, changes, &path, &id)? else {
+        // nothing would change: nothing asked, nothing written
+        return Ok(agent_report(&key));
+    };
+    // a second request while one is open, one during the cooldown or over the cap: refused
+    let mut ticket = mcp::cfg::PageTicket::take()?;
     let app = tauri::Manager::app_handle(&win).clone();
-    let out = tauri::async_runtime::spawn_blocking(move || {
-        mcp::cfg::set_with(&stored, c, &path, &sid, |k, q| consent::ask_sync(&win, k, q))
+    let (yes, ticket) = tauri::async_runtime::spawn_blocking(move || {
+        let yes = consent::ask_page_sync(&win, &ticket, q);
+        if yes {
+            ticket.allowed();
+        }
+        (yes, ticket)
     })
     .await
-    .map_err(|e| e.to_string())??;
-    match out {
-        Some(c) => {
-            let mut ops = Vec::new();
-            // every per-vault change is written to an entry bound to THIS folder (a Bind
-            // replaces an entry of another folder with a fresh, off one)
-            if let (Some(_), Some(folder)) = (c.vault(), key.folder.clone()) {
+    .map_err(|e| e.to_string())?;
+    drop(ticket);
+    if yes {
+        let mut ops = Vec::new();
+        // every per-vault change is written to an entry bound to THIS folder (a Bind
+        // replaces an entry of another folder with a fresh, off one)
+        if let Some(folder) = key.folder.clone() {
+            if changes.iter().any(|c| c.vault().is_some()) {
                 ops.push(cfgstore::Op::Agent(mcp::cfg::Change::Bind { vault: id.clone(), folder }));
             }
-            ops.push(cfgstore::Op::Agent(c.clone()));
-            // the first time TCP goes on, the vault gets its token (OS RNG, config only)
-            if matches!(c, mcp::cfg::Change::TcpOn { on: true, .. }) && token_missing {
-                let token = mcp::cfg::new_token();
-                if token.is_empty() {
-                    return Err("agent access: no OS randomness for a token; TCP stays off".into());
-                }
-                ops.push(cfgstore::Op::Agent(mcp::cfg::Change::TcpToken { vault: id.clone(), token }));
-            }
-            cfg_try_update(&ops)?;
-            eprintln!("[agent] set {c:?}"); // a token prints redacted (cfg::Secret)
         }
-        None => eprintln!("[agent] set: cancelled in the confirm, nothing written"),
+        let tcp_on = changes.iter().any(|c| matches!(c, mcp::cfg::Change::TcpOn { on: true, .. }));
+        let token_given = changes.iter().any(|c| matches!(c, mcp::cfg::Change::TcpToken { .. }));
+        ops.extend(changes.iter().cloned().map(cfgstore::Op::Agent));
+        // the first time TCP goes on, the vault gets its token (OS RNG, config only)
+        if tcp_on && token_missing && !token_given {
+            let token = mcp::cfg::new_token();
+            if token.is_empty() {
+                return Err("agent access: no OS randomness for a token; TCP stays off".into());
+            }
+            ops.push(cfgstore::Op::Agent(mcp::cfg::Change::TcpToken { vault: id.clone(), token }));
+        }
+        cfg_try_update(&ops)?;
+        eprintln!("[agent] set {changes:?}"); // a token prints redacted (cfg::Secret)
+    } else {
+        eprintln!("[agent] set: cancelled in the confirm, nothing written");
     }
     // in force now: on binds, off closes every session and removes the socket, a policy
     // change reaches every live session (mcp/server.rs)
@@ -10798,7 +10832,7 @@ fn main() {
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,
-            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_token, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
+            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_token_show, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
             desk_http_request, desk_shell,
             plugin_store::store_list, plugin_store::store_detail, plugin_store::store_install, plugin_store::store_uninstall,

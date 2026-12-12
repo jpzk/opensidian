@@ -24,10 +24,10 @@
    - Written only by cfgstore Op::Agent(Change) after `validate`; a generic write naming
      the key (Set / SetIn / MergeIn / InsertIn) is refused in cfgstore::apply, like the
      Security key and the spawn grants.
-   - Serving a vault, raising its mode, opening its TCP port, binding it to a network
-     address and allowing another Host/Origin LOWER a protection: `needs_consent` says so,
-     and `decide` lets such a change through only with the native dialog's answer, which
-     names the vault. Switching off and lowering are written at once, no dialog.
+   - EVERY change a page asks for (switching on and off, the mode up and down, tools,
+     commands, folders, the TCP port, address, names and token, the coarse Read all / Write
+     all switches) is written only after the native Agent dialog's Allow, which shows the
+     vault and each change as before -> after (page_rule, page_question, PAGE_GATE).
    - The TCP token is made here from the OS RNG (new_token), kept only in the app config
      (0600) and never printed: Secret's Debug is redacted.
    - Missing or malformed = the default: off, Suggest, every tool on, no commands, no
@@ -127,6 +127,9 @@ pub struct Tcp {
     pub network: bool,
     #[serde(skip)]
     pub token: Secret,
+    /// when the token was made (ms since 1970; None = before this was recorded). Shown in
+    /// Settings instead of the token.
+    pub token_created: Option<u64>,
     /// extra Host names accepted besides the bound address (e.g. a tailnet name)
     pub hosts: Vec<String>,
     /// Origins accepted (none by default: a request carrying an Origin is refused)
@@ -135,7 +138,7 @@ pub struct Tcp {
 
 impl Default for Tcp {
     fn default() -> Tcp {
-        Tcp { on: false, port: None, bind: LOOPBACK.into(), network: false, token: Secret::default(), hosts: Vec::new(), origins: Vec::new() }
+        Tcp { on: false, port: None, bind: LOOPBACK.into(), network: false, token: Secret::default(), token_created: None, hosts: Vec::new(), origins: Vec::new() }
     }
 }
 
@@ -197,6 +200,11 @@ pub enum Change {
     TcpBind { vault: String, addr: String, network: bool },
     TcpToken { vault: String, token: Secret },
     TcpAllow { vault: String, hosts: Vec<String>, origins: Vec<String> },
+    /// the coarse switches of Settings: "Read all" (served, Read mode, every reading tool on),
+    /// "Write all" / "Read & write" (served, Edit mode, every reading and writing tool on).
+    /// Write needs Read (the writing tools work on notes the agent reads first): write on
+    /// turns read on, read off turns write off (the vault is no longer served).
+    Access { vault: String, read: bool, write: bool },
 }
 
 impl Change {
@@ -214,7 +222,8 @@ impl Change {
             | Change::TcpPort { vault, .. }
             | Change::TcpBind { vault, .. }
             | Change::TcpToken { vault, .. }
-            | Change::TcpAllow { vault, .. } => Some(vault.as_str()),
+            | Change::TcpAllow { vault, .. }
+            | Change::Access { vault, .. } => Some(vault.as_str()),
         }
     }
 }
@@ -266,7 +275,8 @@ fn tcp_of(v: &Value) -> Tcp {
     hosts.truncate(ALLOW_MAX);
     let mut origins: Vec<String> = str_list(&v["origins"]).into_iter().filter(|o| origin_ok(o)).collect();
     origins.truncate(ALLOW_MAX);
-    Tcp { on: v["on"].as_bool() == Some(true), port, bind, network, token, hosts, origins }
+    let token_created = if token.is_empty() { None } else { v["tokenCreated"].as_u64() };
+    Tcp { on: v["on"].as_bool() == Some(true), port, bind, network, token, token_created, hosts, origins }
 }
 
 /// one stored entry; `enabled` = the master switch, which decides an old entry's
@@ -480,15 +490,27 @@ pub fn validate(c: Change) -> Result<Change, String> {
             hosts: allow_list(hosts, "host", |s| s.to_ascii_lowercase(), host_ok)?,
             origins: allow_list(origins, "origin", str::to_string, origin_ok)?,
         },
+        // write without read is read and write
+        Change::Access { vault, read, write } => Change::Access { vault, read: read || write, write },
     })
 }
 
 /// true when `c` lowers a protection: serving a vault (or the master switch going on),
-/// raising a vault's mode (Read < Suggest < Edit), opening its TCP port, binding it to a
-/// network address, or allowing another Host/Origin. Such a change is written only after
-/// the native consent.
+/// raising a vault's mode (Read < Suggest < Edit), turning a switched-off tool on, allowing
+/// another command, opening its TCP port, binding it to a network address, allowing another
+/// Host/Origin, or a coarse switch going on. EVERY page change is asked about (page_rule);
+/// this only picks the dialog's heading.
 pub fn needs_consent(stored: &Access, c: &Change) -> bool {
     match c {
+        Change::Tool { vault, tool, on } => *on && stored.vault(vault).tools_off.contains(tool),
+        Change::Commands { vault, ids } => {
+            let have = stored.vault(vault).commands;
+            ids.iter().any(|i| !have.contains(i))
+        }
+        Change::Access { vault, read, write } => {
+            let (r, w) = stored.read_write(vault);
+            (*read && !r) || (*write && !w)
+        }
         Change::Enabled(on) => *on && !stored.enabled,
         Change::Served { vault, on } => *on && !(stored.enabled && stored.vault(vault).served),
         Change::Mode { vault, mode } => Mode::parse(mode).is_some_and(|m| m > stored.mode(vault)),
@@ -505,51 +527,241 @@ pub fn needs_consent(stored: &Access, c: &Change) -> bool {
     }
 }
 
-/// the change to write, or None: a change that needs consent goes through only when
-/// `confirmed` is the native dialog's Allow
-pub fn decide(stored: &Access, c: Change, confirmed: bool) -> Option<Change> {
-    if needs_consent(stored, &c) && !confirmed {
-        return None;
+/// what a page (any script in a webview: the Settings page, a plugin, the devtools) may do
+/// with a change. Matched WITHOUT a wildcard: a new variant does not build until it states
+/// its rule here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageRule {
+    /// written only after the native Agent dialog's Allow, which shows it as before -> after
+    Ask,
+    /// Rust's own bookkeeping; refused from a page
+    NotFromPage,
+}
+
+pub fn page_rule(c: &Change) -> PageRule {
+    match c {
+        Change::Bind { .. } => PageRule::NotFromPage,
+        Change::Enabled(_)
+        | Change::Served { .. }
+        | Change::Mode { .. }
+        | Change::Tool { .. }
+        | Change::Commands { .. }
+        | Change::Folders { .. }
+        | Change::TcpOn { .. }
+        | Change::TcpPort { .. }
+        | Change::TcpBind { .. }
+        | Change::TcpToken { .. }
+        | Change::TcpAllow { .. }
+        | Change::Access { .. } => PageRule::Ask,
     }
-    Some(c)
 }
 
 fn port_words(p: Option<u16>) -> String {
     p.map(|p| p.to_string()).unwrap_or_else(|| format!("auto ({}-{})", PORT_AUTO.start(), PORT_AUTO.end()))
 }
 
-/// the native question a change needs before it is written (None = it lowers nothing and
-/// is written at once). `vault_path` = the window's vault path as Rust holds it.
-pub fn question(stored: &Access, c: &Change, vault_path: &str, vault_id: &str) -> Option<(consent::Kind, consent::Question)> {
-    if !needs_consent(stored, c) {
-        return None;
+fn on_off(b: bool) -> &'static str {
+    if b {
+        "on"
+    } else {
+        "off"
     }
-    Some(match c {
-        Change::Mode { vault, mode } => {
-            (consent::Kind::Agent, consent::agent_mode_question(vault_path, stored.mode(vault).as_str(), mode))
+}
+
+/// a list of (validated) page values for the dialog: Debug-quoted, so no value can fake a line
+fn listed(l: &[String]) -> String {
+    if l.is_empty() {
+        "(none)".into()
+    } else {
+        l.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>().join(", ")
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// the stored state as config JSON (token included: it never leaves Rust), so a change can be
+/// tried in memory through `apply` — the one writer — before it is asked about
+fn to_cfg(a: &Access) -> Value {
+    let mut vaults = serde_json::Map::new();
+    for (id, va) in &a.vaults {
+        let mut tcp = json!({"on": va.tcp.on, "bind": va.tcp.bind, "network": va.tcp.network,
+            "hosts": va.tcp.hosts, "origins": va.tcp.origins});
+        if let Some(p) = va.tcp.port {
+            tcp["port"] = json!(p);
         }
-        Change::TcpOn { vault, .. } => {
-            let t = stored.vault(vault).tcp;
-            (consent::Kind::Agent, consent::agent_tcp_question(vault_path, &t.bind, &port_words(t.port), t.network))
+        if !va.tcp.token.is_empty() {
+            tcp["token"] = json!(va.tcp.token.expose());
         }
-        Change::TcpBind { vault, addr, network } => {
-            let t = stored.vault(vault).tcp;
-            (consent::Kind::Agent, consent::agent_tcp_question(vault_path, addr, &port_words(t.port), *network))
+        if let Some(c) = va.tcp.token_created {
+            tcp["tokenCreated"] = json!(c);
         }
-        Change::TcpAllow { vault, hosts, origins } => {
-            let t = stored.vault(vault).tcp;
-            let new_h: Vec<String> = hosts.iter().filter(|h| !t.hosts.contains(h)).cloned().collect();
-            let new_o: Vec<String> = origins.iter().filter(|o| !t.origins.contains(o)).cloned().collect();
-            (consent::Kind::Agent, consent::agent_allow_question(vault_path, &new_h, &new_o))
+        let mut r = json!({"served": va.served, "mode": va.mode, "toolsOff": va.tools_off, "commands": va.commands,
+            "include": va.include, "exclude": va.exclude, "tcp": tcp});
+        if let Some(f) = &va.folder {
+            r["folder"] = json!(f);
         }
-        _ => (consent::Kind::Agent, consent::agent_enable_question(vault_path, stored.mode(vault_id).as_str())),
+        vaults.insert(id.clone(), r);
+    }
+    json!({KEY: {"enabled": a.enabled, "vaults": vaults}})
+}
+
+/// `stored` with the (validated) change applied, exactly as cfgstore would write it
+fn step(stored: &Access, c: &Change) -> Access {
+    let mut v = to_cfg(stored);
+    apply(&mut v, c);
+    Access::from_cfg(&v)
+}
+
+/// a tool the coarse "Read all" switch turns on / "Write all" adds
+fn reading_tool(t: &opensidian_mcp_core::policy::ToolSpec) -> bool {
+    matches!(t.need, opensidian_mcp_core::policy::Need::Mode(Mode::Read))
+}
+fn writing_tool(t: &opensidian_mcp_core::policy::ToolSpec) -> bool {
+    matches!(t.need, opensidian_mcp_core::policy::Need::Mode(Mode::Suggest | Mode::Edit))
+}
+
+impl Access {
+    /// the coarse switches as Settings shows them: (Read all, Write all). Read all = the vault
+    /// is served and no reading tool is off; Write all = that, Edit mode and no writing tool off.
+    pub fn read_write(&self, vault: &str) -> (bool, bool) {
+        let va = self.vault(vault);
+        let off = |f: fn(&opensidian_mcp_core::policy::ToolSpec) -> bool| {
+            opensidian_mcp_core::policy::TOOLS.iter().any(|t| f(t) && va.tools_off.iter().any(|o| o == t.name))
+        };
+        let read = self.enabled && va.served && !off(reading_tool);
+        (read, read && self.mode(vault) == Mode::Edit && !off(writing_tool))
+    }
+}
+
+/// what the native dialog says about going from `a` to `b` (vault `id`): one line per field
+/// that differs, "what: before -> after". Empty = nothing changes.
+pub fn describe(a: &Access, b: &Access, id: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let (va, vb) = (a.vault(id), b.vault(id));
+    let (rwa, rwb) = (a.read_write(id), b.read_write(id));
+    if rwa.0 != rwb.0 {
+        out.push(format!("Read all: {} -> {}", on_off(rwa.0), on_off(rwb.0)));
+    }
+    if rwa.1 != rwb.1 {
+        out.push(format!("Write all: {} -> {}", on_off(rwa.1), on_off(rwb.1)));
+    }
+    if a.enabled != b.enabled {
+        out.push(format!("Agent access (every vault): {} -> {}", on_off(a.enabled), on_off(b.enabled)));
+    }
+    let (sa, sb) = (a.enabled && va.served, b.enabled && vb.served);
+    if sa != sb {
+        let yn = |s: bool| if s { "yes" } else { "no" };
+        out.push(format!("This vault served to agents: {} -> {}", yn(sa), yn(sb)));
+    }
+    if a.mode(id) != b.mode(id) {
+        out.push(format!("Mode: {} -> {}", a.mode(id).label(), b.mode(id).label()));
+    }
+    for t in opensidian_mcp_core::policy::TOOLS.iter() {
+        let (oa, ob) = (!va.tools_off.iter().any(|o| o == t.name), !vb.tools_off.iter().any(|o| o == t.name));
+        if oa != ob {
+            out.push(format!("Tool {}: {} -> {}", t.name, on_off(oa), on_off(ob)));
+        }
+    }
+    if va.commands != vb.commands {
+        out.push(format!("Commands agents may run: {} -> {}", listed(&va.commands), listed(&vb.commands)));
+    }
+    if va.include != vb.include {
+        out.push(format!("Only these folders (none = all): {} -> {}", listed(&va.include), listed(&vb.include)));
+    }
+    if va.exclude != vb.exclude {
+        out.push(format!("Never these folders: {} -> {}", listed(&va.exclude), listed(&vb.exclude)));
+    }
+    let (ta, tb) = (&va.tcp, &vb.tcp);
+    if ta.on != tb.on {
+        out.push(format!("TCP port: {} -> {} (address {:?} port {})", on_off(ta.on), on_off(tb.on), tb.bind, port_words(tb.port)));
+    }
+    if ta.port != tb.port {
+        out.push(format!("TCP port number: {} -> {}", port_words(ta.port), port_words(tb.port)));
+    }
+    if ta.bind != tb.bind || ta.network != tb.network {
+        let reach = |n: bool| if n { "reachable from the network" } else { "this computer only" };
+        out.push(format!("TCP address: {:?} -> {:?} ({})", ta.bind, tb.bind, reach(tb.network)));
+    }
+    if ta.token != tb.token {
+        out.push(
+            "TCP access token: replaced by a new one (the old one stops working at once; the new one is never shown in the page)"
+                .into(),
+        );
+    }
+    if ta.hosts != tb.hosts {
+        out.push(format!("Extra host names: {} -> {}", listed(&ta.hosts), listed(&tb.hosts)));
+    }
+    if ta.origins != tb.origins {
+        out.push(format!("Web origins: {} -> {}", listed(&ta.origins), listed(&tb.origins)));
+    }
+    out
+}
+
+/// most changes in one page request (one Save of Settings' Advanced section)
+pub const BATCH_MAX: usize = 16;
+
+/// THE gate of agent_set, before anything is asked: refuse a change a page may not make,
+/// validate every change, refuse a port another vault uses, and work the batch through in
+/// memory, one change after the other, so the question shows the cumulative before -> after.
+/// Ok(None) = nothing would change (nothing to ask, nothing to write); Ok(Some((changes,
+/// question))) = ask that ONE question, write the changes only on its Allow.
+pub fn page_question(
+    stored: &Access,
+    changes: Vec<Change>,
+    vault_path: &str,
+    vault_id: &str,
+) -> Result<Option<(Vec<Change>, consent::Question)>, String> {
+    if changes.len() > BATCH_MAX {
+        return Err(format!("agent access: more than {BATCH_MAX} changes at once"));
+    }
+    let mut cur = stored.clone();
+    let (mut lines, mut out, mut notes) = (Vec::new(), Vec::new(), consent::AgentNotes::default());
+    for c in changes {
+        if page_rule(&c) == PageRule::NotFromPage {
+            return Err("agent access: this change is not made from a page".into());
+        }
+        let c = validate(c)?;
+        if let Change::TcpPort { vault, port: Some(p) } = &c {
+            if cur.port_owner(vault, *p).is_some() {
+                return Err(format!("agent access: port {p} is already used by another vault"));
+            }
+        }
+        notes.lowers |= needs_consent(&cur, &c);
+        let next = step(&cur, &c);
+        lines.extend(describe(&cur, &next, vault_id));
+        cur = next;
+        out.push(c);
+    }
+    if lines.is_empty() {
+        return Ok(None);
+    }
+    let (was, now) = (stored.enabled && stored.vault(vault_id).served, cur.enabled && cur.vault(vault_id).served);
+    if (!stored.enabled && cur.enabled) || (!was && now) {
+        notes.serving = Some(cur.mode(vault_id).as_str());
+    }
+    let t = cur.vault(vault_id).tcp;
+    notes.network = t.on && t.network && lines.iter().any(|l| l.starts_with("TCP"));
+    Ok(Some((out, consent::agent_change_question(vault_path, &lines, notes))))
+}
+
+/// page_question + the answer through `ask` (production: consent::ask_page_sync under the
+/// page gate; nothing else answers it). Some(changes) = write them; None = nothing written.
+pub fn set_batch_with(
+    stored: &Access,
+    changes: Vec<Change>,
+    vault_path: &str,
+    vault_id: &str,
+    ask: impl FnOnce(consent::Kind, consent::Question) -> bool,
+) -> Result<Option<Vec<Change>>, String> {
+    Ok(match page_question(stored, changes, vault_path, vault_id)? {
+        Some((out, q)) => ask(consent::Kind::Agent, q).then_some(out),
+        None => None,
     })
 }
 
-/// THE gate of agent_set: validate, then — when the change lowers a protection — ask the
-/// native question through `ask` (production: consent::ask_sync; nothing else answers it) and
-/// let the change through only on its Allow. Some(change) = write it; None = nothing written.
-/// A port another vault already uses is refused before anything is asked.
+/// one page change: set_batch_with of one
 pub fn set_with(
     stored: &Access,
     c: Change,
@@ -557,17 +769,99 @@ pub fn set_with(
     vault_id: &str,
     ask: impl FnOnce(consent::Kind, consent::Question) -> bool,
 ) -> Result<Option<Change>, String> {
-    let c = validate(c)?;
-    if let Change::TcpPort { vault, port: Some(p) } = &c {
-        if stored.port_owner(vault, *p).is_some() {
-            return Err(format!("agent access: port {p} is already used by another vault"));
+    Ok(set_batch_with(stored, vec![c], vault_path, vault_id, ask)?.and_then(|v| v.into_iter().next()))
+}
+
+/// after a Cancel the page waits this long before it can ask again
+pub const PAGE_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(10);
+/// at most this many page questions a minute
+pub const PAGE_PER_MINUTE: usize = 5;
+
+/// the page's own limit on agent-access questions (not the shared consent queue): one open at
+/// a time (a second request is refused, not queued), a cooldown after Cancel, a per-minute
+/// cap. A page can only make a request; it cannot answer, skip or pre-approve one.
+pub struct PageGate {
+    open: bool,
+    last_cancel: Option<std::time::Instant>,
+    asked: std::collections::VecDeque<std::time::Instant>,
+}
+
+impl PageGate {
+    pub const fn new() -> PageGate {
+        PageGate { open: false, last_cancel: None, asked: std::collections::VecDeque::new() }
+    }
+
+    pub fn begin(&mut self, now: std::time::Instant) -> Result<(), String> {
+        if self.open {
+            return Err("EBUSY: an agent access question is already open; refused, nothing asked".into());
+        }
+        if let Some(c) = self.last_cancel {
+            if now.saturating_duration_since(c) < PAGE_COOLDOWN {
+                return Err(format!("EBUSY: agent access was just cancelled; ask again in {} s", PAGE_COOLDOWN.as_secs()));
+            }
+        }
+        while self.asked.front().is_some_and(|t| now.saturating_duration_since(*t) >= std::time::Duration::from_secs(60)) {
+            self.asked.pop_front();
+        }
+        if self.asked.len() >= PAGE_PER_MINUTE {
+            return Err(format!("EBUSY: at most {PAGE_PER_MINUTE} agent access questions a minute; refused, nothing asked"));
+        }
+        self.open = true;
+        self.asked.push_back(now);
+        Ok(())
+    }
+
+    /// the question was answered (`allowed` = Allow; anything else starts the cooldown)
+    pub fn end(&mut self, now: std::time::Instant, allowed: bool) {
+        self.open = false;
+        if !allowed {
+            self.last_cancel = Some(now);
         }
     }
-    let confirmed = match question(stored, &c, vault_path, vault_id) {
-        Some((k, q)) => ask(k, q),
-        None => false,
-    };
-    Ok(decide(stored, c, confirmed))
+
+    /// nothing was asked after all (the request changed nothing): the place is given back
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn release(&mut self) {
+        if self.open {
+            self.open = false;
+            self.asked.pop_back();
+        }
+    }
+}
+
+impl Default for PageGate {
+    fn default() -> PageGate {
+        PageGate::new()
+    }
+}
+
+/// the one gate of every page request (agent_set, agent_token_show)
+pub static PAGE_GATE: std::sync::Mutex<PageGate> = std::sync::Mutex::new(PageGate::new());
+
+fn page_gate() -> std::sync::MutexGuard<'static, PageGate> {
+    PAGE_GATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// a place at the page gate, held while the question is open; dropping it ends it (a Cancel
+/// unless `allowed` was called, so a panic or an early return counts as Cancel)
+pub struct PageTicket {
+    allowed: bool,
+}
+
+impl PageTicket {
+    pub fn take() -> Result<PageTicket, String> {
+        page_gate().begin(std::time::Instant::now())?;
+        Ok(PageTicket { allowed: false })
+    }
+    pub fn allowed(&mut self) {
+        self.allowed = true;
+    }
+}
+
+impl Drop for PageTicket {
+    fn drop(&mut self) {
+        page_gate().end(std::time::Instant::now(), self.allowed);
+    }
 }
 
 /// the page's request, with the vault filled in by Rust: {"enabled":b} | {"served":b} |
@@ -627,7 +921,34 @@ pub fn change_from_page(v: &Value, vault_id: &str) -> Result<Change, String> {
     if let Some(o) = v.get("tcpAllow") {
         return Ok(Change::TcpAllow { vault, hosts: list_in(o, "hosts", ALLOW_MAX)?, origins: list_in(o, "origins", ALLOW_MAX)? });
     }
+    if let Some(o) = v.get("access") {
+        let (Some(read), Some(write)) = (o["read"].as_bool(), o["write"].as_bool()) else {
+            return Err("agent access: access is {\"read\": bool, \"write\": bool}".into());
+        };
+        return Ok(Change::Access { vault, read, write });
+    }
     Err("agent access: unknown change".into())
+}
+
+/// one page request: a single change (see change_from_page) or {"batch": [change, ...]} —
+/// one Save of Settings' Advanced section, asked about as ONE question. At most BATCH_MAX,
+/// not nested; the vault is the window's for every one of them.
+pub fn changes_from_page(v: &Value, vault_id: &str) -> Result<Vec<Change>, String> {
+    let Some(b) = v.get("batch") else {
+        return Ok(vec![change_from_page(v, vault_id)?]);
+    };
+    let list = b.as_array().ok_or("agent access: batch must be a list")?;
+    if list.len() > BATCH_MAX {
+        return Err(format!("agent access: more than {BATCH_MAX} changes at once"));
+    }
+    list.iter()
+        .map(|c| {
+            if !c.is_object() || c.get("batch").is_some() {
+                return Err("agent access: a batch holds single changes".to_string());
+            }
+            change_from_page(c, vault_id)
+        })
+        .collect()
 }
 
 fn need_str(n: opensidian_mcp_core::policy::Need) -> &'static str {
@@ -639,17 +960,17 @@ fn need_str(n: opensidian_mcp_core::policy::Need) -> &'static str {
     }
 }
 
-/// the vault's TCP token for its own Settings page (Show / Select), and only there: the one
-/// place the token leaves Rust. `a` is the window's view, so an entry made for another
-/// folder at the same path yields nothing.
-pub fn page_token(a: &Access, vault_id: &str) -> Option<String> {
+/// the vault's TCP token for the NATIVE token window (agent_token_show), and only there: it
+/// goes from here into a GTK dialog / the clipboard and is never returned to a page. `a` is
+/// the window's view, so an entry made for another folder at the same path yields nothing.
+pub fn native_token(a: &Access, vault_id: &str) -> Option<Secret> {
     let t = &a.vault(vault_id).tcp.token;
-    (!t.is_empty()).then(|| t.expose().to_string())
+    (!t.is_empty()).then(|| t.clone())
 }
 
 /// what the Settings page shows for one vault. `a` is the window's view (Access::view of
-/// its key). The token is not in it, only whether one is stored: the page asks for it
-/// separately (page_token) when the user presses Show.
+/// its key). The token is never in it, only whether one is stored and when it was made: Show
+/// and Copy happen in a native window (agent_token_show).
 pub fn report(a: &Access, vault_id: &str) -> Value {
     let va = a.vault(vault_id);
     json!({
@@ -658,6 +979,8 @@ pub fn report(a: &Access, vault_id: &str) -> Value {
         "served": va.served,
         // the mode in force (a missing or unknown stored value reads as the default, Suggest)
         "mode": a.mode(vault_id).as_str(),
+        // the coarse switches (Read all / Write all), as read from the fields above
+        "access": {"read": a.read_write(vault_id).0, "write": a.read_write(vault_id).1},
         "toolsOff": va.tools_off,
         "commands": va.commands,
         "include": va.include,
@@ -668,6 +991,7 @@ pub fn report(a: &Access, vault_id: &str) -> Value {
             "bind": va.tcp.bind,
             "network": va.tcp.network,
             "tokenSet": !va.tcp.token.is_empty(),
+            "tokenCreated": va.tcp.token_created,
             "hosts": va.tcp.hosts,
             "origins": va.tcp.origins,
             "autoRange": [PORT_AUTO.start(), PORT_AUTO.end()],
@@ -797,7 +1121,29 @@ pub fn apply(v: &mut Value, c: &Change) {
             t["bind"] = json!(addr);
             t["network"] = json!(network);
         }
-        Change::TcpToken { vault, token } => tcp_rec(vault_rec(a, &vault))["token"] = json!(token.expose()),
+        Change::TcpToken { vault, token } => {
+            let t = tcp_rec(vault_rec(a, &vault));
+            t["token"] = json!(token.expose());
+            t["tokenCreated"] = json!(now_ms());
+        }
+        Change::Access { vault, read, write } => {
+            {
+                let r = vault_rec(a, &vault);
+                r["served"] = json!(read);
+                if read {
+                    let mode = if write { Mode::Edit } else { Mode::Read };
+                    r["mode"] = json!(mode.as_str());
+                    let mut off: BTreeSet<String> = str_list(&r["toolsOff"]).into_iter().collect();
+                    for t in opensidian_mcp_core::policy::TOOLS.iter().filter(|t| reading_tool(t) || (write && writing_tool(t))) {
+                        off.remove(t.name);
+                    }
+                    r["toolsOff"] = json!(off.into_iter().collect::<Vec<_>>());
+                }
+            }
+            if read {
+                a["enabled"] = json!(true);
+            }
+        }
         Change::TcpAllow { vault, hosts, origins } => {
             let t = tcp_rec(vault_rec(a, &vault));
             t["hosts"] = json!(hosts);
@@ -914,22 +1260,24 @@ mod tests {
     fn agent_access_enable_and_mode_raise_need_the_consent_answer() {
         let off = Access::default();
         let on = Access { enabled: true, ..Access::default() };
-        // enabling: needs consent; without the Allow answer nothing is written
+        let ans = |stored: &Access, c: Change, yes: bool| set_with(stored, c, "/v", V, move |_, _| yes);
+        // enabling lowers a protection; without the Allow answer nothing is written
         assert!(needs_consent(&off, &Change::Enabled(true)));
-        assert_eq!(decide(&off, Change::Enabled(true), false), None);
-        assert_eq!(decide(&off, Change::Enabled(true), true), Some(Change::Enabled(true)));
-        // disabling is instant
+        assert_eq!(ans(&off, Change::Enabled(true), false), Ok(None));
+        assert_eq!(ans(&off, Change::Enabled(true), true), Ok(Some(Change::Enabled(true))));
+        // disabling lowers nothing, and is asked about all the same (every page change is)
         assert!(!needs_consent(&on, &Change::Enabled(false)));
-        assert_eq!(decide(&on, Change::Enabled(false), false), Some(Change::Enabled(false)));
-        // raising the mode (Suggest default -> Edit, Read -> Suggest) needs consent
+        assert_eq!(ans(&on, Change::Enabled(false), false), Ok(None));
+        assert_eq!(ans(&on, Change::Enabled(false), true), Ok(Some(Change::Enabled(false))));
+        // raising the mode (Suggest default -> Edit, Read -> Suggest) lowers a protection
         let raise = Change::Mode { vault: V.into(), mode: "edit".into() };
         assert!(needs_consent(&on, &raise));
-        assert_eq!(decide(&on, raise.clone(), false), None);
-        assert_eq!(decide(&on, raise.clone(), true), Some(raise));
+        assert_eq!(ans(&on, raise.clone(), false), Ok(None));
+        assert_eq!(ans(&on, raise.clone(), true), Ok(Some(raise)));
         let mut read = on.clone();
         read.vaults.insert(V.into(), VaultAccess { mode: "read".into(), ..Default::default() });
         assert!(needs_consent(&read, &Change::Mode { vault: V.into(), mode: "suggest".into() }));
-        // lowering and same-mode are instant
+        // lowering and same-mode lower nothing
         assert!(!needs_consent(&on, &Change::Mode { vault: V.into(), mode: "read".into() }));
         assert!(!needs_consent(&on, &Change::Mode { vault: V.into(), mode: "suggest".into() }));
         assert!(!needs_consent(&on, &Change::Tool { vault: V.into(), tool: "note_read".into(), on: true }));
@@ -1222,10 +1570,10 @@ mod tests {
         // the page asks for a new one; Rust makes it
         let Change::TcpToken { token, .. } = change_from_page(&json!({"tcpToken": "regenerate"}), V).unwrap() else { panic!() };
         assert_eq!(token.expose().len(), 64);
-        // the Settings page of the vault sees its own token (to copy it), nothing else does:
-        // only on an explicit request, never in the general report
-        assert_eq!(page_token(&acc.view(&key(V, Some(FA))), V).as_deref(), Some(t1.expose()));
-        assert_eq!(page_token(&acc.view(&key(V, Some(FB))), V), None, "another folder at the path sees no token");
+        // the token goes only into the native token window (native_token), for this folder only;
+        // it is never in the page report
+        assert_eq!(native_token(&acc.view(&key(V, Some(FA))), V), Some(t1.clone()));
+        assert_eq!(native_token(&acc.view(&key(V, Some(FB))), V), None, "another folder at the path has no token");
         let rep = report(&acc.view(&key(V, Some(FA))), V);
         assert_eq!(rep["tcp"]["tokenSet"], true);
         assert!(!rep.to_string().contains(t1.expose()), "the report never carries the token");

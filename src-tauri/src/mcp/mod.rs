@@ -12,3 +12,7 @@ pub mod host;
 pub mod http;
 #[cfg(unix)]
 pub mod server;
+#[cfg(test)]
+mod page_consent_red;
+#[cfg(test)]
+mod page_consent_tests;

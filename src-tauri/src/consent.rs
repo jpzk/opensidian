@@ -664,9 +664,7 @@ pub fn open_question(sp: &Spec, target: &str) -> Question {
 const AGENT_HEAD: &str = "Let AI agents on this computer use this vault?";
 const AGENT_MODE_HEAD: &str = "Give agents more power in this vault?";
 const AGENT_CONNECT_HEAD: &str = "An agent wants to connect to this vault.";
-const AGENT_TCP_HEAD: &str = "Open a local TCP port for agents to this vault?";
 const AGENT_NET_HEAD: &str = "Make this vault's agent port reachable from the network?";
-const AGENT_ALLOW_HEAD: &str = "Let more names or web pages reach this vault's agent port?";
 
 /// what each mode lets an agent do, in the dialogs' words (Rust constants only)
 fn mode_words(mode: &str) -> &'static str {
@@ -677,40 +675,76 @@ fn mode_words(mode: &str) -> &'static str {
     }
 }
 
-/// agent access: the confirm before the master switch goes on. `vault` = the window's vault
-/// path as Rust holds it, `mode` = the stored mode of that vault (mcp::cfg, never page text)
-pub fn agent_enable_text(vault: &str, mode: &str) -> String {
+/// what a change of agent access needs said besides its before -> after lines (mcp::cfg
+/// works it out from the stored state, never from page text)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentNotes<'a> {
+    /// a vault goes from not served to served: the mode it is served with
+    pub serving: Option<&'a str>,
+    /// a protection is lowered (served, mode up, a tool or command on, a folder less
+    /// excluded, the port opened or widened)
+    pub lowers: bool,
+    /// the TCP port is (or stays) on an address reachable from the network
+    pub network: bool,
+}
+
+const AGENT_CHANGE_HEAD: &str = "Change agent access for this vault?";
+
+const AGENT_SERVING_NOTE: &str = "Agent access lets AI agent programs on this computer (Claude Code, Codex, Gemini CLI and \
+     others) use this vault through \"opensidian --mcp\" while opensidian is running. Every agent client is \
+     asked about again when it first connects. Nothing is ever stored in the vault: the setting lives in \
+     opensidian's own config.";
+
+const AGENT_NETWORK_NOTE: &str = "The agent port is reachable from the network: any computer that can reach the address can \
+     try to connect. Use it only on a private network you control (for example a Tailscale tailnet), never on \
+     a public interface. The connection is not encrypted by opensidian.";
+
+/// agent access: the ONE confirm for every change the Settings page (or any page script)
+/// asks for — a batch of changes from one Save is one question. `vault` = the window's vault
+/// path as Rust holds it; `lines` = "what: before -> after", built by mcp::cfg::describe from
+/// validated values (page strings Debug-quoted there).
+pub fn agent_change_text(vault: &str, lines: &[String], notes: AgentNotes) -> String {
+    let mut t = format!("Vault: {}\n\n", shown(vault));
+    for l in lines {
+        t.push_str(l);
+        t.push('\n');
+    }
+    if let Some(mode) = notes.serving {
+        t.push_str(&format!("\nMode: {}\n\n{AGENT_SERVING_NOTE}\n", mode_words(mode)));
+    }
+    if notes.network {
+        t.push_str(&format!("\n{AGENT_NETWORK_NOTE}\n"));
+    }
+    t.push_str(
+        "\nThis applies to every agent connected to this vault, at once. Cancel leaves every setting as \
+         it is. Every change of agent access asks here, including switching off and lowering.",
+    );
+    t
+}
+
+pub fn agent_change_question(vault: &str, lines: &[String], notes: AgentNotes) -> Question {
+    let text = agent_change_text(vault, lines, notes);
+    let head = if notes.serving.is_some() {
+        AGENT_HEAD
+    } else if notes.network {
+        AGENT_NET_HEAD
+    } else if notes.lowers {
+        AGENT_MODE_HEAD
+    } else {
+        AGENT_CHANGE_HEAD
+    };
+    Question { head: head.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+/// agent access: the native window that shows this vault's TCP token once, with a native
+/// Copy button. The token goes from mcp::cfg straight into the dialog; nothing returns it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn agent_token_text(vault: &str) -> String {
     format!(
-        "Agent access lets AI agent programs on this computer (Claude Code, Codex, Gemini CLI and \
-         others) use your vaults through \"opensidian --mcp\" while opensidian is running.\n\n\
-         Vault: {}\nMode: {}\n\n\
-         Every agent client is asked about again when it first connects to a vault. Nothing is ever \
-         stored in the vault: the setting lives in opensidian's own config. Switching Agent access \
-         off in Settings ends every agent session at once.",
-        shown(vault),
-        mode_words(mode)
+        "Vault: {}\n\nSend this token as the Authorization: Bearer header from the agent client you set \
+         up. Keep it secret. Copy puts it on the clipboard; closing this window forgets it here.",
+        shown(vault)
     )
-}
-
-pub fn agent_enable_question(vault: &str, mode: &str) -> Question {
-    let text = agent_enable_text(vault, mode);
-    Question { head: AGENT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
-}
-
-/// agent access: the confirm before a vault's mode is raised (Read -> Suggest -> Edit)
-pub fn agent_mode_text(vault: &str, from: &str, to: &str) -> String {
-    format!(
-        "Vault: {}\n\nNow: {}\nAfter: {}\n\nThis applies to every agent connected to this vault, \
-         at once. Lowering the mode again never asks.",
-        shown(vault),
-        mode_words(from),
-        mode_words(to)
-    )
-}
-
-pub fn agent_mode_question(vault: &str, from: &str, to: &str) -> Question {
-    let text = agent_mode_text(vault, from, to);
-    Question { head: AGENT_MODE_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
 /// agent access: the first connection of an agent client. `client` is what the client says
@@ -754,54 +788,6 @@ pub fn agent_connect_tcp_question(client: &str, remote: &str, vault: &str, mode:
         mode_words(mode)
     );
     Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
-}
-
-/// agent access: the confirm before a vault's TCP port is opened, or moved to a network
-/// address. `addr` / `port` come from mcp::cfg (validated), `network` = not loopback.
-pub fn agent_tcp_text(vault: &str, addr: &str, port: &str, network: bool) -> String {
-    let reach = if network {
-        "This address is reachable from the network: any computer that can reach it can try to \
-         connect. Use it only on a private network you control (for example a Tailscale tailnet), \
-         never on a public interface. The connection is not encrypted by opensidian."
-    } else {
-        "Only programs on this computer can reach this address (loopback). To use it from another \
-         computer, forward it through Tailscale (tailscale serve) or an SSH tunnel."
-    };
-    format!(
-        "Vault: {}\nAddress: {} port {}\n\n{}\n\n\
-         Every request needs this vault's access token (Settings), and every new connection is \
-         asked about again here. Switching the TCP port off closes it at once.",
-        shown(vault),
-        shown(addr),
-        port,
-        reach
-    )
-}
-
-pub fn agent_tcp_question(vault: &str, addr: &str, port: &str, network: bool) -> Question {
-    let text = agent_tcp_text(vault, addr, port, network);
-    let head = if network { AGENT_NET_HEAD } else { AGENT_TCP_HEAD };
-    Question { head: head.into(), log: text.clone(), text, remember: None, always: false }
-}
-
-/// agent access: the confirm before a vault's TCP port accepts another Host name or a
-/// browser Origin (values validated by mcp::cfg; only the new ones are listed)
-pub fn agent_allow_text(vault: &str, hosts: &[String], origins: &[String]) -> String {
-    let list = |l: &[String]| if l.is_empty() { "none".to_string() } else { l.iter().map(|s| shown(s)).collect::<Vec<_>>().join(", ") };
-    format!(
-        "Vault: {}\nNew host names: {}\nNew web origins: {}\n\n\
-         A host name lets requests addressed to that name in; a web origin lets a web page \
-         opened from that site send requests to this vault's port. Allow only names and sites \
-         you run yourself.",
-        shown(vault),
-        list(hosts),
-        list(origins)
-    )
-}
-
-pub fn agent_allow_question(vault: &str, hosts: &[String], origins: &[String]) -> Question {
-    let text = agent_allow_text(vault, hosts, origins);
-    Question { head: AGENT_ALLOW_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
 /// the dialog's answer. Only answer_of() makes Once / Always — from a GTK response
@@ -934,6 +920,18 @@ pub fn ask_sync(win: &tauri::Window, kind: Kind, q: Question) -> bool {
     eprintln!("[consent] {kind:?}: asking");
     let yes = ask_blocking(win, kind, q);
     eprintln!("[consent] {kind:?}: {}", if yes { "allowed" } else { "denied" });
+    yes
+}
+
+/// agent access, a change asked for by the Settings page: the same native question as
+/// ask_sync, but bounded by the page's own limit (mcp::cfg::PAGE_GATE: one open at a time, a
+/// cooldown after Cancel, a per-minute cap) instead of a place in the shared queue, so page
+/// requests can neither fill that queue nor wait in it. The caller holds a PageTicket.
+/// BLOCKS until the answer; never call it on the main thread.
+pub fn ask_page_sync(win: &tauri::Window, _ticket: &crate::mcp::cfg::PageTicket, q: Question) -> bool {
+    eprintln!("[consent] agent (page): asking");
+    let yes = ask_blocking(win, Kind::Agent, q);
+    eprintln!("[consent] agent (page): {}", if yes { "allowed" } else { "denied" });
     yes
 }
 
@@ -1212,6 +1210,78 @@ fn show_dialog(_win: &tauri::Window, _kind: Kind, _q: &Question, tx: std::sync::
 #[path = "consent_dialog_win.rs"]
 mod win32;
 
+/* agent access: the vault's TCP token, shown ONCE in a native window with a native Copy
+   button (the system clipboard, written by GTK). The token goes from mcp::cfg::native_token
+   straight into this window; it is never logged, never put in a page and never returned by
+   a command. BLOCKS until the window is closed; never call it on the main thread. */
+#[cfg(target_os = "linux")]
+pub fn show_token(win: &tauri::Window, vault: &str, token: crate::mcp::cfg::Secret) -> Result<(), String> {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let text = agent_token_text(vault);
+    let w2 = win.clone();
+    win.run_on_main_thread(move || {
+        use gtk::glib::prelude::Cast;
+        use gtk::prelude::*;
+        let parent = w2.gtk_window().ok().map(|w| w.upcast::<gtk::Window>());
+        let d = gtk::MessageDialog::new(
+            parent.as_ref(),
+            gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
+            gtk::MessageType::Info,
+            gtk::ButtonsType::None,
+            AGENT_TOKEN_HEAD,
+        );
+        d.set_title(AGENT_TOKEN_TITLE);
+        let note = gtk::Label::new(Some(&text));
+        note.set_line_wrap(true);
+        note.set_max_width_chars(80);
+        note.set_xalign(0.0);
+        d.content_area().add(&note);
+        let tok = gtk::Label::new(Some(token.expose()));
+        tok.set_selectable(true);
+        tok.set_xalign(0.0);
+        d.content_area().add(&tok);
+        let _ = d.add_button("_Copy", gtk::ResponseType::Apply);
+        let _ = d.add_button("_Close", gtk::ResponseType::Close);
+        d.set_default_response(gtk::ResponseType::Close);
+        d.set_keep_above(true);
+        let tx = std::cell::RefCell::new(Some(tx));
+        d.connect_response(move |d, r| {
+            if r == gtk::ResponseType::Apply {
+                gtk::Clipboard::get(&gdk::Atom::intern("CLIPBOARD")).set_text(token.expose());
+                eprintln!("[agent] token copied to the clipboard (native)");
+                return;
+            }
+            if let Some(tx) = tx.borrow_mut().take() {
+                let _ = tx.send(());
+            }
+            // SAFETY: as in present(): the dialog is ours alone; destroying a toplevel from its
+            // own response handler is the documented GtkDialog pattern.
+            unsafe { d.destroy() };
+        });
+        d.show_all();
+        if let Some(b) = d.widget_for_response(gtk::ResponseType::Close) {
+            b.grab_focus();
+        }
+        d.present();
+    })
+    .map_err(|e| e.to_string())?;
+    // a dialog dropped without a response drops the sender: recv errs, the wait ends
+    let _ = rx.recv();
+    Ok(())
+}
+
+/// the native token window exists on Linux only; elsewhere the token stays in the config
+/// file (0600) and Settings says so
+#[cfg(not(target_os = "linux"))]
+pub fn show_token(_win: &tauri::Window, _vault: &str, _token: crate::mcp::cfg::Secret) -> Result<(), String> {
+    Err("agent access: the token window is not available on this system; the token is in opensidian's config file".into())
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const AGENT_TOKEN_HEAD: &str = "This vault's agent access token";
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const AGENT_TOKEN_TITLE: &str = "opensidian: agent access token";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1220,7 +1290,7 @@ mod tests {
        yes is the native Agent question's Allow — tested through ask_with (the dialog seam every
        question here is tested through), never a bypass. Cancel, a dialog that could not be
        shown, one closed without an answer, and an Always (no Remember) all write NOTHING;
-       switching off and lowering never ask. */
+       switching off and lowering ask the same way. */
     #[test]
     fn agent_enable_and_mode_raise_require_the_consent_answer() {
         use crate::mcp::cfg::{set_with, Access, Change, VaultAccess};
@@ -1259,10 +1329,13 @@ mod tests {
         let sug = Change::Mode { vault: V.into(), mode: "suggest".into() };
         assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
         assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(sug)));
-        // off, lowering, tools: written at once, nothing asked
-        assert_eq!(set_with(&on, Change::Enabled(false), "/v", V, never), Ok(Some(Change::Enabled(false))));
+        // off and lowering ask too (every page change does): Cancel writes nothing, Allow writes it
+        let off_c = Change::Enabled(false);
+        assert_eq!(set_with(&on, off_c.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
+        assert_eq!(set_with(&on, off_c.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(off_c)));
         let low = Change::Mode { vault: V.into(), mode: "read".into() };
-        assert_eq!(set_with(&on, low.clone(), "/v", V, never), Ok(Some(low)));
+        assert_eq!(set_with(&on, low.clone(), "/v", V, by(None)), Ok(None));
+        assert_eq!(set_with(&on, low.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(low)));
         // an invalid change is refused before anything is asked
         assert!(set_with(&off, Change::Mode { vault: V.into(), mode: "root".into() }, "/v", V, never).is_err());
     }

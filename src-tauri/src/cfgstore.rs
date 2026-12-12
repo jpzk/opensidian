@@ -89,8 +89,8 @@ pub enum Op {
     /// #251: forget one plugin's pin (store_uninstall)
     PluginPinDrop { vault: String, plugin: String },
     /// Agent access (MCP): one validated change of the "agentAccess" key (mcp::cfg). Sent ONLY
-    /// by agent_access_set, after mcp::cfg::decide (enabling and raising a mode need the native
-    /// consent answer); re-validated in mcp::cfg::apply, so a forged Op writes nothing else.
+    /// by agent_set, after the Allow of the native Agent dialog (mcp::cfg::page_question: every
+    /// page change asks); re-validated in mcp::cfg::apply, so a forged Op writes nothing else.
     Agent(crate::mcp::cfg::Change),
 }
 
