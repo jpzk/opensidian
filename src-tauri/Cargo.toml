@@ -1,6 +1,6 @@
 [package]
 name = "opensidian"
-version = "0.9.7"
+version = "0.9.8"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
@@ -29,23 +29,22 @@ serde = { version = "1", features = ["derive"] }
 # preserve_order: unknown keys and opaque entries in .obsidian/bookmarks.json
 # must round-trip in FILE order (goal bmcompat, criterion 4) — indexmap 2.x
 # was already in the lock, this adds no new crate.
-serde_json = { version = "1", features = ["preserve_order"] }
+# `=` pin 1.0.157: RUSTSEC-2026-0649 (RawValue from Map skipped validation) and
+# RUSTSEC-2026-0650 (stack overflow parsing untrusted Value), both fixed in
+# 1.0.157 (published 2026-12-07; .crate sha256 debc07d7…b9cc). Source diff from
+# 1.0.154 reviewed, delta audit in supply-chain/audits.toml.
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 pulldown-cmark = "0.13"
 # graphctx: /regex/ terms in the graph Filters + Groups query (graphq.rs). ALREADY in
-# Cargo.lock at 1.13.1 (a transitive dep of the tauri tree); `=` pins that version,
+# Cargo.lock at 1.13.2 (a transitive dep of the tauri tree); `=` pins that version,
 # so the lock gains no package.
-regex = "=1.13.1"
+regex = "=1.13.2"
 # pdfembed — PDF embeds rasterised in Rust (pure Rust, Apache-2.0 OR MIT, no JS /
 # action / form engine). Published 2026-06-05, sha256 c4caa128…f56d; the +32 crates
 # it brings are listed with date/licence/sha in harness docs/recon-pdfembed/data/
 # renderer-crates.txt, all >= 6 weeks old, resolved with --precise pins (never
 # "latest"). Design: harness docs/recon-pdfembed/README.md "security design".
 hayro = "=0.7.1"
-# vaultfs: openat/renameat/mkdirat/unlinkat with O_NOFOLLOW so vault writes never
-# follow a symlink. ALREADY in Cargo.lock (transitive via tauri/landlock); `=`
-# pins it to that exact version, so the lock gains no package.
-libc = "=0.2.189"
-
 # cp-browser — the plugin store (plugin_store.rs). NO NEW CRATE: both are
 # ALREADY in Cargo.lock as tauri/webkit dependencies, `=` pins the locked version.
 #   url  2.5.9  (2026-11-20, MIT OR Apache-2.0)  allowlist / redirect parsing; security fix RUSTSEC-2026-0592 (was 2.5.8), six-week rule waived by the operator CVE rule
@@ -53,6 +52,11 @@ libc = "=0.2.189"
 #        (was dev-only for builtins.rs; now also shipped). soup3: linux block below
 sha2 = "=0.10.9"
 url = "=2.5.9"
+
+# 098 file history (FR-STORE-04): history keys are NFC like stock ("Café.md" for an
+# NFD file name). NO NEW CRATE: icu_normalizer 2.3.0 (Unicode-3.0) and its data are
+# ALREADY in Cargo.lock (url -> idna -> idna_adapter); `=` pins the locked version.
+icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
 
 # goal settings-general — the signed update check (updates.rs) verifies the release
 # SHA256SUMS.asc (OpenPGP, EdDSA) against the embedded pinned key. ONE NEW CRATE:
@@ -79,24 +83,24 @@ fluent-bundle = "=0.16.0"
 
 # R33.6b — the POSITIVE session test behind the two-path drag (win_move_proto).
 # Both crates are ALREADY in Cargo.lock as tauri's own transitive deps (tauri ->
-# tao -> gtk/gdk/gdkx11 0.18.2), so naming them here resolves to the versions the
+# tao -> gtk/gdk/gdkx11 0.19.0), so naming them here resolves to the versions the
 # webview is already linked against and fetches nothing new; `=` because a gdk
 # that is not tauri's gdk would hand us a DIFFERENT GdkDisplay type and the
 # downcast that detects X11-vs-Wayland would silently answer "wayland" everywhere.
 [target.'cfg(target_os = "linux")'.dependencies]
 # Landlock is a Linux kernel LSM; other targets build without it (sandbox.rs stub).
-landlock = "=0.4.7"
-gdk = "=0.18.2"
-gdkx11 = "=0.18.2"
+landlock = "=0.4.8"
+gdk = "=0.19.0"
+gdkx11 = "=0.19.0"
 # spawn-consent: the native trust / run-program prompts (src/consent.rs) are
-# gtk::MessageDialog. gtk 0.18.2 is ALREADY in Cargo.lock (tauri -> tao -> gtk, the
+# gtk::MessageDialog. gtk 0.19.0 is ALREADY in Cargo.lock (tauri -> tao -> gtk, the
 # toolkit the window is); `=` pins that locked version so gtk_window()'s type is
 # this crate's type. Fetches and trusts nothing new.
-gtk = "=0.18.2"
+gtk = "=0.19.0"
 # cp-browser: the plugin store's HTTPS client is libsoup 3 — the library webkit2gtk
-# already links (TLS = glib-networking, system CA store). soup3 0.5.0 (2023-08-01,
+# already links (TLS = glib-networking, system CA store). soup3 0.9.0 (tauri 2.13 / wry 0.58 set,
 # MIT) is webkit2gtk's own binding, ALREADY in Cargo.lock: no new crate, no new C lib.
-soup3 = "=0.5.0"
+soup3 = "=0.9.0"
 # ---- cp-secrets (begin) ----
 # app.secretStorage over the freedesktop Secret Service (src/secrets.rs). dbus
 # 0.9.12 is ALREADY in Cargo.lock (tauri -> tao's own dependency, libdbus via
@@ -105,25 +109,48 @@ soup3 = "=0.5.0"
 dbus = "=0.9.12"
 # ---- cp-secrets (end) ----
 # #116 Audio recorder: the microphone gate (src/audiorec.rs) sets enable-media-stream and
-# answers WebKitGTK's permission-request signal. webkit2gtk 2.0.2 and webkit2gtk-sys 2.0.2
+# answers WebKitGTK's permission-request signal. webkit2gtk 3.1.0 and webkit2gtk-sys 3.1.0
 # (MIT) are ALREADY in Cargo.lock (tauri -> wry's own webview binding, features from wry);
 # `=` pins the locked versions so the WebView type is wry's type. Fetches nothing new.
-webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
-webkit2gtk-sys = { version = "=2.0.2", features = ["v2_38"] }
+webkit2gtk = { version = "=3.1.0", features = ["v2_38"] }
+webkit2gtk-sys = { version = "=3.1.0", features = ["v2_38"] }
+
+# vaultfs / desk_proc / migrate / pasteimg: openat, kill, etc. Needed on every
+# Unix (Linux + macOS). ALREADY in Cargo.lock; `=` pins the locked version.
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
 
 # macOS port (src/macos.rs): AppKit / WebKit / Security calls sent by selector. Both crates are
-# ALREADY in Cargo.lock as tauri's own macOS dependencies (tauri -> muda/tao/wry -> objc2 0.6.4,
+# ALREADY in Cargo.lock as tauri's own macOS dependencies (tauri -> muda/tao/wry -> objc2 0.6.5,
 # block2 0.6.2); `=` pins the locked versions, so this fetches and trusts nothing new.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "=0.6.4"
+objc2 = "=0.6.5"
 block2 = "=0.6.2"
 
+# Windows: what Linux gets from libraries webkit already links comes from Windows itself.
+#   plugin-store HTTPS (plugin_store.rs -> http_win.rs): WinHTTP, the system's own client
+#     (Schannel TLS, system trust store and proxy), as libsoup is on Linux;
+#   app.secretStorage (secrets.rs -> secrets_win.rs): the Credential Manager, as the Secret
+#     Service (libdbus) is on Linux and the Keychain on macOS.
+# NO NEW CRATE: windows-sys 0.61.2 is ALREADY in Cargo.lock (tauri -> muda, dirs-sys); `=` pins
+# the locked version and only these bindings are compiled in (features add no package).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Networking_WinHttp", "Win32_Security_Credentials"] }
+# pick_win.rs: the system folder dialog (IFileOpenDialog) for choosing a vault. It is a COM
+# interface, which windows-sys does not model; `windows` is the same project's binding that does,
+# and the crate tauri itself uses for its window (the HWND tauri hands us is this crate's type).
+# NO NEW CRATE: windows 0.62.2 is ALREADY in Cargo.lock (tauri, tao, wry, webview2-com since the
+# tauri 2.13 refresh, #448); `=` pins the locked version and the features add no package. It must
+# be the same windows-core their types implement: main.rs devperm calls `Interface::as_raw` on
+# webview2-com's ICoreWebView2, so another major here fails to compile on Windows (E0599).
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+
 # listtoggle A2 — the unit table runs ui/editor.js in JavaScriptCore, the engine
-# the webview runs it in. javascriptcore-rs 1.1.2 is ALREADY in Cargo.lock as
+# the webview runs it in. javascriptcore-rs 2.1.0 is ALREADY in Cargo.lock as
 # webkit2gtk's own dependency; `=` pins it to that locked version, so this
 # fetches and trusts nothing new. Test-only: the shipped binary is unchanged.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-javascriptcore-rs = "=1.1.2"
+javascriptcore-rs = "=2.1.0"
 
 # goal themes4 — builtins.rs pins every vendored theme file by sha256. sha2
 # 0.10.9 is ALREADY in Cargo.lock (tauri's own build-time dependency); `=`
@@ -140,14 +167,11 @@ sha2 = "=0.10.9"
 [profile.release]
 strip = "symbols"
 
-# glib-fix (v0.8.1) — GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429: VariantStrIter::impl_get
-# passed `&p` as a variadic out-argument, UB. Fixed upstream only in glib >= 0.20
-# (gtk-rs/gtk-rs-core PR 1343, commit b5a4071e); gtk3-rs 0.18 pins glib 0.18, so no bump.
-# vendor/glib-0.18.5 = crates.io glib 0.18.5 byte-for-byte (sha256 233daaf6…0ee5, the
-# crates.io index cksum) + exactly that two-line upstream hunk. Checked by
-# scripts/supply-chain/glib-vendor-check.sh in .github/workflows/supply-chain.yml.
-[patch.crates-io]
-glib = { path = "vendor/glib-0.18.5" }
+# glib-fix (v0.8.1) — GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429 used to be backported into
+# vendor/glib-0.18.5 via [patch.crates-io]. Since the tauri 2.13 family (gtk 0.19,
+# webkit2gtk 3) the graph uses crates.io glib 0.22.x, which carries the upstream fix
+# (glib >= 0.20, gtk-rs-core commit b5a4071e); the patch, the vendor tree and
+# scripts/supply-chain/glib-vendor-check.sh are gone (see docs/supply-chain.md).
 
 # goal devui — the fast DEV loop profile (`cargo build --profile devfast --features devui`):
 # deps optimised once and cached, the app crate unoptimised + incremental, no debuginfo.

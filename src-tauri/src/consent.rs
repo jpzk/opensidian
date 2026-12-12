@@ -116,6 +116,13 @@ pub fn check_env(sp: &Spec) -> Result<(), String> {
             ENV_MAX_BYTES
         ));
     }
+    // Windows RC1 (03-F4, 04-F2, 05-F2): the child always runs with
+    // NoDefaultCurrentDirectoryInExePath=1 (desk_proc build); a plugin naming it, in any case
+    // (Windows env names have none), is refused rather than silently overridden
+    #[cfg(windows)]
+    if let Some((k, _)) = sp.env.iter().find(|(k, _)| k.eq_ignore_ascii_case(crate::desk_proc::NO_CWD_SEARCH)) {
+        return Err(format!("EINVAL: spawn {}: the plugin may not set {}; refused, nothing asked or started", sp.file, shown(k)));
+    }
     Ok(())
 }
 
@@ -159,25 +166,96 @@ fn check_run(sp: &Spec) -> Result<(), String> {
    candidate that does not canonicalize is not a candidate. The cwd is canonicalized the
    same way by resolve() before the program is looked up against it. */
 pub fn resolve_program(sp: &Spec) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let exe = |p: &Path| std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false);
+    #[cfg(unix)]
+    let exe = {
+        use std::os::unix::fs::PermissionsExt;
+        |p: &Path| std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    };
+    /* Windows RC2 (03-F1, 04-F3, 04-F8): a program is a regular file named `*.exe` and nothing
+       else. std's Command appends `.exe` to any other name and runs THAT file when it exists,
+       and wraps `.bat`/`.cmd` in cmd.exe, so neither is the file pinned, hashed and shown. RC3
+       (03-F3, 04-F4): nothing that is not on a local drive is ever stat'ed (UNC / device paths
+       authenticate to the host before the question). */
+    #[cfg(windows)]
+    let exe = |p: &Path| crate::desk_proc::disk_abs(p) && crate::desk_proc::exe_name(p) && std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false);
+    #[cfg(not(any(unix, windows)))]
+    let exe = |p: &Path| std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false);
     let canon = |p: PathBuf| p.canonicalize().ok().filter(|c| c.is_absolute() && exe(c) && !magic(c));
+    // Windows: the one candidate for `name` in `dir`: `name` itself when it ends in .exe, else
+    // `name.exe` when it has no extension at all (what CreateProcess would add); any other
+    // extension (.com, .bat, .cmd, .js, ...) has none. Not PATHEXT: the app's own PATHEXT says
+    // what a shell would try, and none of those but .exe runs as itself here (04-F8)
+    #[cfg(windows)]
+    let candidates = |dir: &Path, name: &str| -> Vec<PathBuf> {
+        let n = Path::new(name);
+        if crate::desk_proc::exe_name(n) {
+            vec![dir.join(name)]
+        } else if n.extension().is_none() && !name.ends_with('.') {
+            vec![dir.join(format!("{name}.exe"))]
+        } else {
+            vec![]
+        }
+    };
+    #[cfg(not(windows))]
+    let candidates = |dir: &Path, name: &str| -> Vec<PathBuf> { vec![dir.join(name)] };
     if sp.file.is_empty() {
         return None;
     }
-    if sp.file.contains('/') {
+    // Windows 04-F9: any name with a prefix (`C:tool.exe`, `\\h\s\x`) or a root is a path,
+    // never a PATH lookup (`dir.join("C:x")` would REPLACE dir with the app's cwd on C:)
+    #[cfg(windows)]
+    let pathy = sp.file.contains('/') || sp.file.contains('\\') || Path::new(&sp.file).is_absolute() || Path::new(&sp.file).has_root() || {
+        matches!(Path::new(&sp.file).components().next(), Some(std::path::Component::Prefix(_)))
+    };
+    #[cfg(not(windows))]
+    let pathy = sp.file.contains('/');
+    if pathy {
         let p = Path::new(&sp.file);
+        #[cfg(windows)]
+        if !crate::desk_proc::local_or_relative(p) {
+            return None; // RC3 + 04-F9: UNC, device, `\x`, drive-relative: never touched
+        }
         let p = if p.is_absolute() { p.to_path_buf() } else { sp.cwd.join(p) };
-        return (p.is_absolute() && exe(&p)).then_some(p).and_then(canon);
+        if !p.is_absolute() {
+            return None;
+        }
+        #[cfg(not(windows))]
+        return exe(&p).then_some(p).and_then(canon);
+        #[cfg(windows)]
+        {
+            if !crate::desk_proc::disk_abs(&p) {
+                return None;
+            }
+            let parent = p.parent()?;
+            let name = p.file_name()?.to_string_lossy();
+            return candidates(parent, &name).into_iter().find_map(canon);
+        }
     }
     let path = sp.env.iter().rev().find(|(k, _)| k == "PATH").map(|(_, v)| v.clone()).or_else(|| std::env::var("PATH").ok())?;
-    path.split(':').map(Path::new).filter(|d| d.is_absolute()).map(|d| d.join(&sp.file)).filter(|p| exe(p)).find_map(canon)
+    #[cfg(windows)]
+    let sep = ';';
+    #[cfg(not(windows))]
+    let sep = ':';
+    // Windows RC3: a PATH entry not on a local drive is skipped BEFORE anything is stat'ed in it
+    #[cfg(windows)]
+    let local = |d: &&Path| crate::desk_proc::disk_abs(d);
+    #[cfg(not(windows))]
+    let local = |_: &&Path| true;
+    path.split(sep).map(Path::new).filter(|d| d.is_absolute()).filter(local).flat_map(|d| candidates(d, &sp.file)).filter(|p| exe(p)).find_map(canon)
 }
 
 /// X1: a canonical path that still names a per-process object (it could mean another
 /// file in the child): anything under /proc or /dev/fd
 fn magic(c: &Path) -> bool {
-    c.starts_with("/proc") || c.starts_with("/dev/fd")
+    #[cfg(unix)]
+    {
+        c.starts_with("/proc") || c.starts_with("/dev/fd")
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = c;
+        false
+    }
 }
 
 /// X1: the cwd the child runs in, canonical (what the dialog shows); a cwd that does not
@@ -189,16 +267,46 @@ fn resolve_cwd(cwd: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("ENOENT: spawn: cwd {} is not a directory (resolved without symlinks, outside /proc and /dev/fd)", shown(&cwd.to_string_lossy())))
 }
 
+/// Windows, before ANY file system call for this spawn:
+/// - RC3 (03-F3, 04-F4): the program and the cwd are on a local drive (no UNC / WebDAV /
+///   device / GLOBALROOT path, no drive-relative `C:x`): resolving one would make Windows
+///   authenticate to the host it names (NTLM) before the question is even asked
+/// - RC2 (03-F1, 04-F3): a `.bat` / `.cmd` is never the program itself: std would wrap it in
+///   cmd.exe (and run `<script>.exe` when one exists). Node refuses it the same way since
+///   CVE-2024-27980: run `cmd.exe /d /c <script>`, so the dialog names cmd.exe
+#[cfg(windows)]
+fn windows_precheck(sp: &Spec) -> Result<(), String> {
+    use crate::desk_proc::{batch_name, disk_abs, local_or_relative};
+    if !local_or_relative(Path::new(&sp.file)) {
+        return Err(format!("EACCES: spawn {}: not a path on a local drive (network, device and drive-relative paths are refused); nothing asked", shown(&sp.file)));
+    }
+    if !disk_abs(&sp.cwd) {
+        return Err(format!("EACCES: spawn: cwd {} is not a path on a local drive (network and device paths are refused); nothing asked", shown(&sp.cwd.to_string_lossy())));
+    }
+    if batch_name(Path::new(&sp.file)) {
+        return Err(format!("EINVAL: spawn {}: a .bat / .cmd file runs only through cmd.exe (cmd.exe /d /c <script>); refused, nothing asked", shown(&sp.file)));
+    }
+    Ok(())
+}
+
 /// F1: the Spec that will run — file = the absolute path resolve_program found
 /// (the one the dialog names), argv0 = the name the plugin asked for. Not found
 /// = ENOENT, before anything is asked. X1: cwd = its canonical form, file canonical.
 pub fn resolve(sp: Spec) -> Result<Spec, String> {
     #[cfg(test)]
     crate::desk_proc::fs_work(); // BB2 probe
+    #[cfg(windows)]
+    windows_precheck(&sp)?;
     let sp = Spec { cwd: resolve_cwd(&sp.cwd)?, ..sp };
     let p = resolve_program(&sp)
         .ok_or_else(|| format!("ENOENT: spawn {} not found (bare names are looked up on absolute PATH entries only)", sp.file))?;
     let file = p.into_os_string().into_string().map_err(|_| format!("ENOENT: spawn {}: resolved path is not UTF-8", sp.file))?;
+    // Windows RC2 (03-F5, 05-F4): a verbatim line goes to the system cmd.exe only. std quotes
+    // nothing in a raw line, and for a .bat/.cmd it would skip its batch escaping (BatBadBut)
+    #[cfg(windows)]
+    if sp.verbatim && !crate::desk_proc::is_system_cmd(Path::new(&file)) {
+        return Err(format!("EINVAL: spawn {}: windowsVerbatimArguments is only honoured for the system cmd.exe; refused, nothing asked", sp.file));
+    }
     let argv0 = if file != sp.file { Some(sp.file.clone()) } else { sp.argv0.clone() };
     let sp = Spec { file, argv0, ..sp };
     check_run(&sp)?; // V2: the cap holds for what is shown and run, not only what was sent
@@ -247,11 +355,18 @@ fn spawn_body(sp: &Spec, env: EnvValues) -> String {
     }
     if sp.args.is_empty() {
         t.push_str("Args: (none)\n");
+    } else if sp.verbatim {
+        // Windows verbatim (Spec::verbatim): the program gets this ONE line, exactly as written
+        t.push_str(&format!("Command line (passed as written):\n    {}\n", shown(&sp.args.join(" "))));
     } else {
         t.push_str(&format!("Args ({}):\n", sp.args.len()));
         for a in &sp.args {
             t.push_str(&format!("    {}\n", shown(a)));
         }
+    }
+    #[cfg(windows)]
+    if let Some(w) = cmd_line_warning(sp) {
+        t.push_str(w);
     }
     t.push_str(&format!("Cwd: {}\n", shown(&sp.cwd.to_string_lossy())));
     if !sp.env.is_empty() {
@@ -282,6 +397,34 @@ pub const ALWAYS_NOTE: &str = "Always allow lets this plugin run this program ag
 Arguments can be malicious (for example options that make the program run other commands, \
 or a script an interpreter reads), and they are not checked again. Only the program file and \
 the plugin's main.js / manifest.json are checked: if either changes, you are asked again.";
+
+/* 05-F3 / 03-F6 (Windows): a program that reads its arguments as code. cmd.exe expands %NAME%
+   even inside quotes and runs `& | < > ^` outside them, so a vault file name in a plugin's
+   joined line (Node `shell: true`) becomes a command; and cmd re-reads a script by NAME while
+   it runs. An "Always allow" for one of these would be "run anything, never ask": it is not
+   offered (and a grant stored before is not honoured, the question is asked). */
+#[cfg(windows)]
+const INTERPRETERS: [&str; 6] = ["cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe"];
+
+#[cfg(windows)]
+const NO_ALWAYS_INTERPRETER: &str = "This program is a command interpreter: its arguments are code. \
+\"Always allow\" is not offered for it, every run is asked.";
+
+#[cfg(windows)]
+fn interpreter(file: &str) -> bool {
+    Path::new(file).file_name().and_then(|n| n.to_str()).is_some_and(|n| INTERPRETERS.iter().any(|i| n.eq_ignore_ascii_case(i)))
+}
+
+/// 05-F3 (Windows): the line cmd.exe gets holds characters it acts on: said in the dialog
+#[cfg(windows)]
+fn cmd_line_warning(sp: &Spec) -> Option<&'static str> {
+    let cmd = Path::new(&sp.file).file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe"));
+    let special = sp.args.iter().any(|a| a.contains(['&', '|', '<', '>', '^', '%']));
+    (cmd && special).then_some(
+        "    WARNING: cmd.exe acts on this line: & | < > ^ outside quotes run or redirect other commands, \
+and %NAME% is replaced even inside quotes. Check every part of it (file names too).\n",
+    )
+}
 
 /// #74: what a spawn question needs to offer "Always allow this program". Built by
 /// desk_proc_spawn from spawn_allow::Want; consent.rs only calls it. `granted` = a stored
@@ -440,6 +583,14 @@ pub fn spawn_question(sp: &Spec) -> Question {
 /// `version` = the plugin id and its manifest.json version as spawn_allow::plugin_fingerprint
 /// read them from disk. The body names the plugin and carries ALWAYS_NOTE (ADDENDUM 2).
 pub fn spawn_question_always(sp: &Spec, plugin: &str, version: &str, remember: Remember) -> Question {
+    // 05-F3 / 03-F6 (Windows): an interpreter is asked every time, even with a stored grant
+    #[cfg(windows)]
+    if interpreter(&sp.file) {
+        drop(remember);
+        let q = spawn_question(sp);
+        let tail = format!("\n\nPlugin: {} (version {})\n\n{}", shown(plugin), shown(version), NO_ALWAYS_INTERPRETER);
+        return Question { text: q.text + &tail, log: q.log + &tail, ..q };
+    }
     let tail = format!(
         "\n\nPlugin: {} (version {})\n\n{}",
         shown(plugin),
@@ -655,7 +806,7 @@ const BODY_H: i32 = 320;
 
 #[cfg(target_os = "linux")]
 fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mpsc::Sender<Answer>) {
-    use gtk::glib::Cast;
+    use gtk::glib::prelude::Cast;
     let parent = win.gtk_window().ok().map(|w| w.upcast::<gtk::Window>());
     present(parent, kind, q, move |a| {
         let _ = tx.send(a);
@@ -839,11 +990,47 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
     });
 }
 
+/// Windows: the same question as the GTK / AppKit ones (consent_dialog_win.rs): head + body in a
+/// read-only multiline edit, the any-arguments note above the buttons only where Always is offered,
+/// the refusing button default + focused so Enter / Esc answer it. winaudit 04-F1 / 04-F7: the
+/// presentation policy as on Linux (#296: a spawn question neither disables the owner nor takes the
+/// keyboard), a mnemonic only on the refusing button, the affirmative buttons armed only after an
+/// activation delay, and the text shown with every control / bidi / invisible character escaped.
+#[cfg(windows)]
+fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mpsc::Sender<Answer>) {
+    use win32::{display_text, label};
+    let (title, no, yes) = match kind {
+        Kind::Trust => (TRUST_TITLE, "_Cancel", "_Trust"),
+        Kind::Spawn => (SPAWN_TITLE, "_Deny", "Allow _once"),
+        Kind::Security => (SECURITY_TITLE, "_Keep protection", "_Lower protection"),
+        Kind::OfflineOpen => (OFFLINE_OPEN_TITLE, "_Cancel", "_Open in browser"),
+        Kind::Mic => (MIC_TITLE, "_Cancel", "_Record"),
+        Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
+        Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
+        Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+    };
+    eprintln!("[consent] dialog text: {:?}", q.log);
+    let how = presentation(kind);
+    let parent = win.hwnd().ok().map(|h| h.0 as *mut core::ffi::c_void);
+    let (body, cut) = display_text(&q.head, &q.text);
+    if cut {
+        eprintln!("[consent] a line is over {} characters: shown cut, only No can be answered", win32::LINE_MAX);
+    }
+    let always = q.always.then(|| label(ALWAYS_LABEL, false));
+    let note = q.always.then_some(ALWAYS_NOTE);
+    let ans = win32::ask(parent, title, &body, cut, note, &label(yes, false), &label(no, true), always.as_deref(), how.modal, how.take_focus);
+    let _ = tx.send(ans);
+}
+
 /// no native prompt on this platform = NO (nothing is trusted or started)
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn show_dialog(_win: &tauri::Window, _kind: Kind, _q: &Question, tx: std::sync::mpsc::Sender<Answer>) {
     let _ = tx.send(Answer::No);
 }
+
+#[cfg(windows)]
+#[path = "consent_dialog_win.rs"]
+mod win32;
 
 #[cfg(test)]
 mod tests {
@@ -911,11 +1098,12 @@ mod tests {
     }
 
     fn sp(file: &str, args: &[&str], cwd: &str) -> Spec {
-        Spec { file: file.into(), args: args.iter().map(|s| s.to_string()).collect(), cwd: cwd.into(), root: cwd.into(), env: vec![], argv0: None, path: None, prog: None, dir: None }
+        Spec { file: file.into(), args: args.iter().map(|s| s.to_string()).collect(), cwd: cwd.into(), root: cwd.into(), env: vec![], argv0: None, verbatim: false, path: None, prog: None, dir: None }
     }
 
     /// base/vault (the plugin's cwd, with its own `fakeprog`), base/bin (the real
     /// `fakeprog`), base/link -> vault. Each script prints where it lives.
+    #[cfg(unix)]
     fn tree(tag: &str) -> PathBuf {
         let base = std::env::temp_dir().join(format!("consent-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
@@ -932,6 +1120,19 @@ mod tests {
         let mut s = sp(file, &[], &cwd.to_string_lossy());
         s.env.push(("PATH".into(), path.into()));
         s
+    }
+
+    /// Windows verbatim (Spec::verbatim): the program gets ONE line, as written, so the dialog
+    /// shows that line and not an argument list the program would never see as such
+    #[test]
+    fn verbatim_spawn_text_shows_the_line_that_runs() {
+        let mut s = sp(r"C:\Windows\System32\cmd.exe", &["/d", "/s", "/c", "\"echo \"a b\"\""], r"C:\v");
+        s.verbatim = true;
+        let t = spawn_text(&s);
+        assert!(t.contains(&format!("Command line (passed as written):\n    {}\n", shown("/d /s /c \"echo \"a b\"\""))), "{t}");
+        assert!(!t.contains("Args ("), "{t}");
+        s.verbatim = false;
+        assert!(spawn_text(&s).contains("Args (4):\n"), "a normal spawn still lists its arguments");
     }
 
     #[test]
@@ -974,6 +1175,7 @@ mod tests {
 
     // F1: an empty PATH entry, "." or a relative entry would be resolved by exec against
     // the child's cwd (the vault): skipped, so vault/fakeprog is never what resolves
+    #[cfg(unix)]
     #[test]
     fn f1_relative_path_entries_never_resolve_into_the_cwd() {
         let b = tree("f1");
@@ -989,6 +1191,100 @@ mod tests {
         // a name with a '/' is the child's cwd + name, made absolute
         assert_eq!(resolve_program(&with_path("./fakeprog", &v, "")).map(|p| p.canonicalize().unwrap()), Some(v.join("fakeprog").canonicalize().unwrap()));
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// Windows RC1/RC2/RC3 at the resolve step (03-F1, 03-F3, 03-F5, 04-F2, 04-F3, 04-F4,
+    /// 04-F8, 04-F9, 05-F4): a .bat/.cmd is never the program (even with a `<it>.exe` planted
+    /// next to it), UNC / device / drive-relative programs and cwds are refused before any
+    /// lookup, a bare or extensionless name finds `<name>.exe` only, PATH entries on a network
+    /// share are skipped, verbatim goes to the system cmd.exe only, and the plugin env cannot
+    /// name NoDefaultCurrentDirectoryInExePath
+    #[cfg(windows)]
+    #[test]
+    fn win_resolve_refuses_batch_network_paths_and_non_cmd_verbatim() {
+        let d = std::env::temp_dir().join(format!("consent-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        let d = d.canonicalize().unwrap();
+        let ds = d.to_str().unwrap();
+        std::fs::write(d.join("build.cmd"), b"@echo x\r\n").unwrap();
+        std::fs::write(d.join("build.cmd.exe"), b"MZ").unwrap();
+        for f in ["build.cmd", "build.bat", "BUILD.CMD", r"sub\y.Bat"] {
+            let e = resolve(sp(f, &[], ds)).err().unwrap_or_else(|| panic!("{f} resolved"));
+            assert!(e.starts_with("EINVAL:"), "{f}: {e}");
+        }
+        for f in [r"\\attacker.invalid\s\x.exe", "//attacker.invalid/s/x.exe", r"\\?\UNC\attacker.invalid\s\x.exe", r"\\.\C:\x.exe", r"C:x.exe", r"\x.exe"] {
+            let e = resolve(sp(f, &[], ds)).err().unwrap_or_else(|| panic!("{f} resolved"));
+            assert!(e.starts_with("EACCES:"), "{f}: {e}");
+            assert_eq!(resolve_program(&sp(f, &[], ds)), None, "{f}");
+        }
+        let e = resolve(sp("x.exe", &[], r"\\attacker.invalid\s")).err().unwrap();
+        assert!(e.starts_with("EACCES:"), "{e}");
+        // an extensionless name finds <name>.exe and nothing else (not the bare file, not .cmd)
+        std::fs::write(d.join(r"sub\tool"), b"x").unwrap();
+        std::fs::write(d.join(r"sub\tool.cmd"), b"x").unwrap();
+        std::fs::write(d.join(r"sub\tool.com"), b"x").unwrap();
+        assert_eq!(resolve_program(&sp(r"sub\tool", &[], ds)), None);
+        assert_eq!(resolve_program(&sp(r"sub\tool.com", &[], ds)), None);
+        std::fs::write(d.join(r"sub\tool.exe"), b"MZ").unwrap();
+        let tool = d.join(r"sub\tool.exe").canonicalize().unwrap();
+        assert_eq!(resolve_program(&sp(r"sub\tool", &[], ds)), Some(tool.clone()));
+        let mut s = sp("tool", &[], ds);
+        s.env = vec![("PATH".into(), format!(r"\\attacker.invalid\s;{}", d.join("sub").display()))];
+        assert_eq!(resolve_program(&s), Some(tool.clone()));
+        // verbatim: the system cmd.exe only
+        let cmd = Path::new(&std::env::var("SystemRoot").unwrap()).join(r"System32\cmd.exe");
+        let mut s = sp(cmd.to_str().unwrap(), &["/d", "/s", "/c", "\"exit 0\""], ds);
+        s.verbatim = true;
+        assert!(resolve(s).is_ok());
+        let mut s = sp(tool.to_str().unwrap(), &["/c", "x"], ds);
+        s.verbatim = true;
+        let e = resolve(s).err().unwrap();
+        assert!(e.starts_with("EINVAL:"), "{e}");
+        // RC1: the plugin env may not name the variable, in any case
+        for k in ["NoDefaultCurrentDirectoryInExePath", "NODEFAULTCURRENTDIRECTORYINEXEPATH"] {
+            let mut s = sp("x", &[], ds);
+            s.env = vec![(k.into(), "0".into())];
+            assert!(check_env(&s).unwrap_err().starts_with("EINVAL:"), "{k}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /* 05-F3 / 03-F6 (Windows): cmd.exe (and the other interpreters) never get "Always allow":
+       not offered, and a grant stored for it is not honoured, the run is asked; a cmd line with
+       & | < > ^ or %NAME% in it says what cmd.exe will do with them. Other programs keep it. */
+    #[cfg(windows)]
+    #[test]
+    fn f3_windows_interpreters_get_no_always_and_cmd_metachars_are_flagged() {
+        let cfg = store();
+        for prog in [r"C:\Windows\System32\cmd.exe", r"C:\Windows\System32\WindowsPowerShell\v1.0\PowerShell.EXE", r"C:\x\pwsh.exe"] {
+            let s = sp(prog, &["/d", "/c", "git status"], r"C:\v");
+            let w = want74(prog);
+            crate::spawn_allow::apply_add(&mut cfg.lock().unwrap(), &w.grant(1));
+            let q = spawn_question_always(&s, &w.plugin, &w.plugin_version, remember74(&cfg, &w));
+            assert!(q.remember.is_none(), "{prog}: an interpreter question carries a Remember");
+            assert!(q.text.contains(NO_ALWAYS_INTERPRETER), "{}", q.text);
+            assert!(!q.text.contains(ALWAYS_NOTE), "{}", q.text);
+            let mut presented = false;
+            assert!(!ask_with(Kind::Spawn, q, |_, q, tx| {
+                presented = true;
+                assert!(!q.always, "Always offered for an interpreter");
+                tx.send(Answer::No).is_ok()
+            }));
+            assert!(presented, "{prog}: a stored grant let an interpreter run unasked");
+        }
+        // a plain program still gets its Always
+        let w = want74(r"C:\x\git.exe");
+        let q = spawn_question_always(&sp(r"C:\x\git.exe", &["status"], r"C:\v"), &w.plugin, &w.plugin_version, remember74(&store(), &w));
+        assert!(q.remember.is_some() && q.text.contains(ALWAYS_NOTE));
+        // cmd metacharacters are flagged, only for cmd.exe
+        let cmd = r"C:\Windows\System32\cmd.exe";
+        for line in ["type \"a & calc & .md\"", "echo %USERPROFILE%", "dir | more", "x ^& y", "a > b"] {
+            let t = spawn_text(&sp(cmd, &["/d", "/c", line], r"C:\v"));
+            assert!(t.contains("WARNING: cmd.exe acts on this line"), "{line}: {t}");
+        }
+        assert!(!spawn_text(&sp(cmd, &["/d", "/c", "git status"], r"C:\v")).contains("WARNING"));
+        assert!(!spawn_text(&sp(r"C:\x\git.exe", &["a&b"], r"C:\v")).contains("WARNING"));
     }
 
     /// #295: the mic prompt is ours (head, title, buttons); the only outside value, the vault path,
@@ -1072,6 +1368,7 @@ mod tests {
        name as argv0), so a request just under the cap became a run over it — shown and
        exec'd. resolve now checks the cap on the Spec it returns: E2BIG, before the
        question is built or asked (desk_proc_spawn / desk_shell: resolve < ask). */
+    #[cfg(unix)]
     #[test]
     fn v2_a_run_pushed_over_the_size_cap_by_resolve_is_refused_before_anything_is_asked() {
         let d = std::env::temp_dir().join(format!("consent-v2-{}", std::process::id()));
@@ -1428,6 +1725,7 @@ mod tests {
        The replacement must never run: the original runs, or the run is refused (EPERM: the
        pinned file changed: rename/unlink and rewrite both move its ctime). A control round
        with nothing replaced runs the original. */
+    #[cfg(unix)]
     #[test]
     fn y1_a_program_replaced_while_the_dialog_is_open_is_never_the_one_run() {
         let base = std::env::temp_dir().join(format!("consent-y1-{}", std::process::id()));
@@ -1470,6 +1768,7 @@ mod tests {
        found by name on PATH like any plugin program, runs with its args and cwd. Only that it
        runs is asserted, not how ($0 is /proc/self/fd/N under the fd exec, the program path
        under an exec by name), so this test pins #! support and nothing else. */
+    #[cfg(unix)]
     #[test]
     fn y1_a_hash_bang_script_program_still_runs() {
         let base = std::env::temp_dir().join(format!("consent-y1s-{}", std::process::id()));
@@ -1493,6 +1792,7 @@ mod tests {
        directory is made at the same path, with its own files. After Allow the child must run
        in the original directory (now at the new name) or be refused (EPERM), never in the
        replacement. A control round with nothing replaced runs in the cwd as named. */
+    #[cfg(unix)]
     #[test]
     fn aa2_a_cwd_replaced_while_the_dialog_is_open_is_never_the_one_entered() {
         let base = std::env::temp_dir().join(format!("consent-aa2-{}", std::process::id()));

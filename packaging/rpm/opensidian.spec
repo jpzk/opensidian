@@ -26,8 +26,13 @@
 # that svg by packaging/linux/render-icons.sh (pinned rsvg-convert) and committed.
 # The rpm installs those exact bytes, so every artifact carries the same launcher icon.
 #
-# REQUIRES: none written by hand. rpmbuild's ELF dependency generator reads the
-# binary's DT_NEEDED (libwebkit2gtk-4.1.so.0()(64bit), libgtk-3.so.0, ...).
+# REQUIRES: rpmbuild's ELF dependency generator reads the binary's DT_NEEDED
+# (libwebkit2gtk-4.1.so.0()(64bit), libgtk-3.so.0, ...). Through webkit2gtk4.1 that pulls in
+# gstreamer1 + gstreamer1-plugins-base only: webkit2gtk4.1 merely *Recommends*
+# gstreamer1-plugins-good, and rpm -U / install_weak_deps=False skip Recommends. Without
+# plugins-good there is no matroskademux (webm recordings) and no autoaudiosink, so audio
+# does not play. The one hand-written Requires below closes that gap (rpm-build.sh dies
+# if it is missing from the built rpm).
 #
 # UNSIGNED: integrity comes from the release's signed SHA256SUMS.
 
@@ -38,7 +43,7 @@
 %global __brp_strip_comment_note %{nil}
 %global _build_id_links none
 
-%global appid dev.koto.opensidian
+%global appid com.madewithtea.opensidian
 
 Name:           opensidian
 Version:        %{ver}
@@ -59,6 +64,8 @@ Source14:       icon-512.png
 ExclusiveArch:  x86_64 aarch64
 BuildRequires:  desktop-file-utils
 BuildRequires:  libappstream-glib
+# audio playback (webm/opus recordings, mp3, wav): matroskademux, autoaudiosink, pulsesink
+Requires:       gstreamer1-plugins-good
 
 %description
 opensidian is a local-first markdown editor for a folder of plain files (a

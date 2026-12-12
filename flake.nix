@@ -74,6 +74,7 @@
             webkitgtk_4_1
             webkitgtk_4_1.dev
             gtk3
+            glib-networking
             openssl
             librsvg
             libayatana-appindicator
@@ -111,16 +112,16 @@
             # build sandbox allows; cargo tests live in `checks` instead.
             doCheck = false;
             postInstall = ''
-              install -Dm644 ${./packaging/flatpak/dev.koto.opensidian.desktop} \
-                $out/share/applications/dev.koto.opensidian.desktop
+              install -Dm644 ${./packaging/flatpak/com.madewithtea.opensidian.desktop} \
+                $out/share/applications/com.madewithtea.opensidian.desktop
               # launcher icon = the official logo (packaging/linux/render-icons.sh
               # renders the PNGs from opensidian.svg; the svg is the scalable icon)
               for s in 48 64 128 256 512; do
                 install -Dm644 ${./packaging/linux/icons}/$s.png \
-                  $out/share/icons/hicolor/''${s}x''${s}/apps/dev.koto.opensidian.png
+                  $out/share/icons/hicolor/''${s}x''${s}/apps/com.madewithtea.opensidian.png
               done
               install -Dm644 ${./packaging/linux/opensidian.svg} \
-                $out/share/icons/hicolor/scalable/apps/dev.koto.opensidian.svg
+                $out/share/icons/hicolor/scalable/apps/com.madewithtea.opensidian.svg
             '';
             meta = with pkgs.lib; {
               description = "Vault-compatible markdown notes app (opensidian)";

@@ -81,6 +81,19 @@ const Ed = {
   // nesting cap for "> > > ...": deeper markers render as plain text, so a
   // hostile 200k-">" line costs 32 frames, not 200k (audit #13)
   BQ_MAX: 32,
+  // #424: an ATX heading's text after "# ". A CLOSING sequence (CommonMark: spaces/tabs, then #s, then only
+  // spaces/tabs to the end) is hideable markup, as in stock 1.13.7 live preview: "# trailing hashes ##" shows
+  // "trailing hashes " with the "##" hidden off the caret line (harness 927-mdformat MF-06). The spaces before
+  // it stay heading text (stock keeps them in the header span); a text of only #s ("# ##") is an empty heading.
+  heading(g, box, s) {
+    const c = /(^|[ \t])(#+[ \t]*)$/.exec(s);
+    if (!c) { Ed.inline(g, box, s); return; }
+    const at = c.index + c[1].length;
+    Ed.inline(g, box, s.slice(0, at));
+    const mc = Ed.mk(c[2]);
+    box.appendChild(mc);
+    Ed.tok([mc], [mc], "h");
+  },
   block(g, row, s, d = 0) {
     const ind = s.match(/^[ \t]*/)[0], t = s.slice(ind.length);
     const h = /^(#{1,6}) /.exec(t);
@@ -94,7 +107,7 @@ const Ed = {
       box.appendChild(m0);
       box.appendChild(m1);
       Ed.tok([m0, m1], [m0, m1], "h");            // "## " is ONE token (R17.6)
-      Ed.inline(g, box, t.slice(h[1].length + 1));
+      Ed.heading(g, box, t.slice(h[1].length + 1));
       row.appendChild(box);
       return;
     }
@@ -194,7 +207,18 @@ const Ed = {
         else row.appendChild(Ed.el("span", "tcar"));
       } else {
         Ed.tok([li0, li1], [li0, li1], "li");
-        body(rest);
+        // #424: "- # text" is a heading INSIDE the item, as in stock 1.13.7 (live preview: the "# " is hidden
+        // markup and the text is heading-sized, cm-header-N in a HyperMD-list-line; reading view ul>li>h1;
+        // harness 927-mdformat MF-08). The row stays a list row: no HyperMD-header line class.
+        const lh = /^(#{1,6}) /.exec(rest);
+        if (lh) {
+          const b = Ed.el("span", "lbody"), hb = Ed.el("span", "h h" + lh[1].length);
+          const h0 = Ed.mk(lh[1]), h1 = Ed.mk(" ");
+          hb.appendChild(h0); hb.appendChild(h1);
+          Ed.tok([h0, h1], [h0, h1], "h");
+          Ed.heading(g, hb, rest.slice(lh[0].length));
+          b.appendChild(hb); row.appendChild(b);
+        } else body(rest);
       }
       return;
     }
@@ -265,6 +289,15 @@ const Ed = {
       const rest = s.slice(i);
       while (ti < tags.length && tags[ti][0] < i) ti++;
       const tg = ti < tags.length && tags[ti][0] === i ? tags[ti] : null;
+      // #424: a backslash escape (CommonMark: "\" + ASCII punctuation). Stock 1.13.7 live preview hides the
+      // backslash off the caret and shows the character literally ("\# escaped hash" -> "# escaped hash",
+      // harness 927-mdformat MF-07); the escaped character starts no construct (no tag, no emphasis).
+      if (rest[0] === "\\" && /^[!-\/:-@\[-`{-~]$/.test(rest[1] || "")) {
+        flush();
+        const me = Ed.mk("\\", "esc");
+        box.appendChild(me); Ed.tok([me], [me], "esc");
+        plain += rest[1]; i += 2; continue;
+      }
       if (tg) {                                                  // #tag pill
         flush();
         const a = Ed.el("a", "tag");
@@ -437,13 +470,16 @@ const Ed = {
         const j = s.indexOf(open, a0);
         if (j > a0 && /\S/.test(s[j - 1])) {
           flush();
-          const m0 = Ed.mk(open);
+          // #424: stock 1.13.7 gives a bold's own `**` marks the bold weight (cm-formatting-strong.cm-strong,
+          // computed 600 when revealed: caret inside it in live preview, always in source mode; harness 927 MF-11)
+          const mx = cls === "b" || cls === "bi" ? "mkb" : undefined;
+          const m0 = Ed.mk(open, mx);
           box.appendChild(m0);
           const e = Ed.el(tag, cls);
           if (cls === "hl") e.classList.add("cm-highlight");   // #335: stock LP highlight is span.cm-highlight, so theme rules for it (Solarized .cm-s-obsidian span.cm-highlight, Gruvbox .cm-highlight) reach it
           Ed.inline(g, e, s.slice(a0, j));
           box.appendChild(e);
-          const m1 = Ed.mk(open);
+          const m1 = Ed.mk(open, mx);
           box.appendChild(m1);
           Ed.tok([m0, e, m1], [m0, m1], cls);
           i = j + open.length; done = true;
@@ -556,7 +592,9 @@ const Ed = {
   },
   imgSrc(target) {
     const rel = Ed.imgRel(target);
-    return rel === null ? null : Ed.IMG_SCHEME + "://localhost/" + Ed.pctEnc(rel);
+    return rel === null ? null : (typeof window.__osCustomSchemeUrl === "function"
+      ? window.__osCustomSchemeUrl(Ed.IMG_SCHEME, Ed.pctEnc(rel))
+      : Ed.IMG_SCHEME + "://localhost/" + Ed.pctEnc(rel));
   },
   // the ONE widget both syntaxes paint. Carries no TEXT node in either branch:
   // the row's textContent must stay === its source line (the token map walks
@@ -982,7 +1020,9 @@ const Ed = {
             s.classList.add("is-loaded");
             if (typeof xiAgain === "function") xiAgain();
           };
-          im.setAttribute("src", Ed.IMG_SCHEME + "://localhost/" + s.dataset.pdf + "?page=" + im.dataset.n + "&w=" + px);
+          im.setAttribute("src", (typeof window.__osCustomSchemeUrl === "function"
+            ? window.__osCustomSchemeUrl(Ed.IMG_SCHEME, s.dataset.pdf + "?page=" + im.dataset.n + "&w=" + px)
+            : Ed.IMG_SCHEME + "://localhost/" + s.dataset.pdf + "?page=" + im.dataset.n + "&w=" + px));
         }
       }, { root: box, rootMargin: "100% 0px" });
       for (let i = 0; i < n; i++) {
@@ -1923,6 +1963,39 @@ const Ed = {
       c.classList.remove("is-collapsible");
       if (Ed.coFold(c)) fail("co:fold-nonfoldable");
     } catch (_) { fail("co:fold-throw"); }
+    // pf-eddeco: Ed.blkAdvance == a fresh scan. 400 seeded edits (typing, block syntax, newlines,
+    // deletes) on a note with callouts, tables, fences (list-indented, mermaid) and quotes; after each,
+    // every cache it carried over must equal what the scanner computes from scratch on the new doc.
+    const N = Ed.blkN, n0 = Object.assign({}, N), mm = window.Merm;
+    try {
+      if (!mm) window.Merm = {};   // Ed.cbMm scans only with the mermaid renderer loaded
+      let doc = CMs.EditorState.create({ doc: ["# t", "plain text", "> [!note] head", "> body", "", "| a | b |", "|---|---|",
+        "| 1 | 2 |", "", "- item", "  ```js", "  let x = 1;", "  ```", "", "```mermaid", "graph TD", "```", "> quote", "after",
+        "~~~", "code ~ | >", "~~~", "1. one", "   text", "a `code` span ~x~", "end"].join("\n") }).doc;
+      let s = 7;
+      const rnd = k => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s % k; };
+      const ins = ["x", "y z", "|", ">", "`", "~", "-", "- ", "\n", "\n\n", "  ", "mermaid", "> [!tip] t", "---", "```", "``", "~~"];
+      const J = x => JSON.stringify(x instanceof Set ? [...x].sort((p, q) => p - q) : x);
+      const scans = [["co", "_coDoc", "_coOut", Ed.coBlocks], ["tb", "_tbDoc", "_tbOut", Ed.tblBlocks], ["cb", "_cbDoc", "_cbOut", Ed.cbFences],
+                     ["mm", "_cbMmDoc", "_cbMmOut", Ed.cbMm], ["fr", "_frDoc", "_frOut", Ed.lpFenceRows]];
+      let carried = 0;
+      for (let i = 0; i < 400; i++) {
+        for (const [, kd, , f] of scans) { Ed[kd] = null; f(doc); }
+        const st = CMs.EditorState.create({ doc }), p = rnd(doc.length + 1), r = rnd(4);
+        const ch = r === 0 ? { from: p, to: Math.min(doc.length, p + 1 + rnd(12)) } : { from: p, insert: ins[r === 1 ? rnd(ins.length) : rnd(3)] };
+        const tr = st.update({ changes: ch });
+        Ed.blkAdvance(tr);
+        for (const [k, kd, ko, f] of scans) {
+          if (Ed[kd] !== tr.state.doc) continue;
+          carried++;
+          const got = J(Ed[ko]); Ed[kd] = null;
+          if (J(f(tr.state.doc)) !== got) { fail("blk:" + k + "@" + i); break; }
+        }
+        doc = tr.state.doc;
+      }
+      if (carried < 400) fail("blk:carried=" + carried);   // the neutral path must actually be taken
+    } catch (e) { fail("blk:throw " + (e && e.message)); }
+    finally { Object.assign(N, n0); if (!mm) delete window.Merm; }   // the test's own scans do not count in [blk:]
     return bad;
   },
   // gh #75 selfTest DOM case: a throwaway live-preview CM6 view holding one blank task, laid out
@@ -2011,13 +2084,27 @@ const Ed = {
    (edEdit: bold/italic/highlight...) were written against a <textarea>. They
    keep working through this shim: reads are model reads, writes go back
    through the model + a full patch, so nothing edits the DOM directly. */
+/* pf-edsync: built per keystroke (showAc -> acContext), so nothing here is O(note) until a caller
+   really reads .value: the selection comes straight from the CM6 offsets, the text is materialised lazily,
+   and lineBefore() hands acContext the caret line's text up to the caret (an unclosed [[ never spans lines). */
 Ed.field = function (g) {
-  const L = Ed.lines(g), s = Ed.sel(g) || { a: { l: 0, c: 0 }, b: { l: 0, c: 0 } };
-  const off = p => { let o = 0; for (let i = 0; i < p.l && i < L.length; i++) o += L[i].length + 1; return o + p.c; };
+  const cm = Ed.cm(g);
+  let ss = 0, se = 0;
+  if (cm) { const r = cm.state.selection.main; ss = r.from; se = r.to; }
+  else {
+    const L = Ed.lines(g), s = Ed.sel(g) || { a: { l: 0, c: 0 }, b: { l: 0, c: 0 } };
+    const off = p => { let o = 0; for (let i = 0; i < p.l && i < L.length; i++) o += L[i].length + 1; return o + p.c; };
+    ss = off(s.a); se = off(s.b);
+  }
   const f = {
-    _v: Ed.text(g),
-    selectionStart: off(s.a), selectionEnd: off(s.b),
-    get value() { return f._v; },
+    _v: null,
+    selectionStart: ss, selectionEnd: se,
+    get value() { if (f._v == null) f._v = Ed.text(g); return f._v; },
+    lineBefore() {
+      if (!cm || f._v != null) return null;
+      const ln = cm.state.doc.lineAt(f.selectionStart);
+      return { from: ln.from, text: ln.text.slice(0, f.selectionStart - ln.from) };
+    },
     set value(t) { f._v = t; Ed.setAll(g, t); },
     // #160: keep the END too, like a textarea — edEdit/edWrap hand back the wrapped text's range and
     // stock 1.13.7 leaves it selected (Toggle bold on 'word' -> '**word**', 'word' still selected),
@@ -2047,9 +2134,51 @@ Ed.caretRepaint = function (u) {
   const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
   if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
   let r = sel.getRangeAt(0).cloneRange();
-  const t = Ed.flexCaret(r.startContainer, r.startOffset);
+  const t = Ed.flexCaret(r.startContainer, r.startOffset) || Ed.tcarCaret(r.startContainer);
   if (t) { r = document.createRange(); r.setStart(t.node, t.off); r.collapse(true); }
   sel.removeAllRanges(); sel.addRange(r);
+  /* the #75 re-place has to win AFTER the update cycle too: a typed space comes through nbspFix (#424),
+     whose own dispatch runs inside CM's DOM-change readout, and @codemirror/view 6.44 then leaves the
+     DOM caret in the hidden mk once this listener has run (k5/k6 on a35fd3a: [crt:hid] 0.5 s later) */
+  requestAnimationFrame(() => Ed.tcarFix(view)); setTimeout(() => Ed.tcarFix(view), 150);
+};
+/* gh #75 / blankcaret H-typed (T2 099): "- [ ] " TYPED by hand leaves the native caret in the text node
+   that took the last space, which is now inside the hidden "[ ] " mk (display:none, no box). Since
+   @codemirror/view 6.44 (#448: "avoid re-reading entire lines from the DOM when changes happen at the
+   start or end of a line") CM6 keeps that DOM selection, because it already maps to the marker end, so
+   the caret never reaches the #75 anchor and WebKit paints it at the row start, LEFT of the checkbox
+   (rect 0,0,0 + a stray bar). 6.43.10 re-placed it on the row in front of span.tcar - the spot a
+   click / End / Down gets: that same spot here. -> { node, off } on the row, or null (caret rendered,
+   or no blank-task anchor on its row: unchanged). */
+Ed.tcarCaret = function (node) {
+  const el = node && (node.nodeType === 3 ? node.parentElement : node);
+  if (!el || !el.closest || el.getClientRects().length) return null;
+  const row = el.closest(".cm-line"), car = row && row.querySelector("span.tcar");
+  if (!car) return null;
+  let top = car;
+  while (top.parentNode && top.parentNode !== row) top = top.parentNode;
+  if (top.parentNode !== row) return null;
+  return { node: row, off: Array.prototype.indexOf.call(row.childNodes, top) };
+};
+/* the same re-place outside an update: focused view, empty selection, DOM caret collapsed in a node
+   without a box on a row carrying span.tcar -> onto the row in front of the anchor. Else a no-op. */
+Ed.tcarFix = function (view) {
+  if (!view || !view.hasFocus || view.composing || !view.state.selection.main.empty) return;
+  const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
+  const t = Ed.tcarCaret(sel.anchorNode), m = view.state.selection.main;
+  if (!t) return;
+  /* k10..k13 traces (b72b337, 9d82774): CM6 draws a cursor at the blank task's line end on the side of its
+     assoc: the typed cursor (assoc -1) resolves into the hidden "[ ] " mk text, a right-leaning one (0 / 1)
+     onto the row in front of span.tcar. But CM6 skips its own DOM write while the DOM caret is an
+     EQUIVALENT spot (the mk text end and "row before span.tcar" are the same boundary), so a cursor that
+     already leans right never moves the caret out of the mk (k12/k13: assoc 0, [crt:hid]). Both halves:
+     the right-leaning cursor in the state (so CM6's next selection write keeps the row spot) AND the DOM
+     caret on the row. Only from the rAF / 150 ms re-run of a user edit: at most two re-places per edit. */
+  if (m.assoc < 0) view.dispatch({ selection: CMs.EditorSelection.cursor(m.head, 1) });
+  const s2 = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  const t2 = s2 && s2.rangeCount === 1 && s2.isCollapsed ? Ed.tcarCaret(s2.anchorNode) : null;
+  if (t2) { const r = document.createRange(); r.setStart(t2.node, t2.off); r.collapse(true); s2.removeAllRanges(); s2.addRange(r); }
 };
 /* fix/097-fixlist (#272 follow-up): a #272 split list row (span.lpre + span.lbody) is a FLEX row, and a
    DOM caret ON the row element itself, between or after its flex items (.cm-line, k), is no caret spot
@@ -2299,6 +2428,33 @@ Ed.EDIT_KIND = CMs && CMs.StateField.define({
   create: () => ({ k: "", t: 0 }),
   update: (v, tr) => !tr.docChanged ? v : { k: tr.annotation(Ed.PLUGIN_EDIT) ? "plugin" : tr.isUserEvent("input.type") ? "type" : "other", t: tr.annotation(CMs.Transaction.time) || Date.now() },
 });
+/* flat-keys (#474): the status bar's word count (updateStatus, main.js) was g.editor.value.match(/\S+/g)
+   over the whole note: one doc.toString() + one full regex pass per save of a typing burst, O(note).
+   A word never spans a line break, so the count is the sum of the per-line counts and a change only moves
+   the lines it touches: Ed.WC carries the count, subtracting the touched old lines and adding the new
+   ones (O(changed lines)). Ed.WCN counts full counts (create) and incremental updates (harness). */
+Ed.wcLine = t => { const m = t.match(/\S+/g); return m ? m.length : 0; };
+Ed.WCN = { full: 0, step: 0 };
+Ed.wcSpans = function (doc, R) {   // R: [[from, to]...] positions in doc -> words on the touched lines (each line once)
+  let w = 0, last = 0;
+  for (const [f, t] of R) {
+    let l = Math.max(doc.lineAt(f).number, last + 1);
+    const l1 = doc.lineAt(t).number;
+    for (; l <= l1; l++) w += Ed.wcLine(doc.line(l).text);
+    if (l1 > last) last = l1;
+  }
+  return w;
+};
+Ed.WC = CMs && CMs.StateField.define({
+  create: st => { Ed.WCN.full++; let w = 0; for (const it = st.doc.iterLines(); !it.next().done;) w += Ed.wcLine(it.value); return w; },
+  update(w, tr) {
+    if (!tr.docChanged) return w;
+    Ed.WCN.step++;
+    const A = [], B = [];
+    tr.changes.iterChanges((fa, ta, fb, tb) => { A.push([fa, ta]); B.push([fb, tb]); });
+    return w - Ed.wcSpans(tr.startState.doc, A) + Ed.wcSpans(tr.state.doc, B);
+  },
+});
 Object.assign(Ed, {
   cm(g) { return g && g.view && g.view.cm || null; },
   view(g) { return Ed.cm(g); },                        // the Obsidian Editor shim's accessor (ui/plugins/editor-api.js)
@@ -2316,7 +2472,18 @@ Object.assign(Ed, {
     return v.lines;
   },
   text(g) { const cm = Ed.cm(g); return cm ? cm.state.doc.toString() : Ed.lines(g).join("\n"); },
-  sync(g) { g.editor.value = Ed.text(g); },            // persistence bridge only
+  /* persistence bridge only. pf-edsync: the hidden textarea's value is LAZY (Ed.lazyValue): a change only marks
+     it stale, the full string is built when someone reads g.editor.value (save, status counts, outline). Building
+     doc.toString() + assigning a whole-note string to the textarea on every keystroke made typing O(note). */
+  sync(g) { const v = g.view; if (v && v._edLazy) v._edStale = true; else g.editor.value = Ed.text(g); },
+  lazyValue(v) {
+    const ta = v.editor, P = ta && Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ta), "value");
+    if (!P || !P.get || !P.set) return;
+    Object.defineProperty(ta, "value", { configurable: true,
+      get() { if (v._edStale) { v._edStale = false; P.set.call(ta, v.cm ? v.cm.state.doc.toString() : (v.lines || [""]).join("\n")); } return P.get.call(ta); },
+      set(t) { v._edStale = false; P.set.call(ta, t); } });
+    v._edLazy = true;
+  },
   off(g, l, c) {                                       // (line,col) -> doc offset, clamped
     if (!Ed.cm(g)) { const L = Ed.lines(g), n = Math.max(0, Math.min(l, L.length - 1)); let o = 0;   // a cm-less model (selfTest fixtures)
       for (let i = 0; i < n; i++) o += L[i].length + 1; return o + Math.max(0, Math.min(c, L[n].length)); }
@@ -2576,7 +2743,73 @@ Object.assign(Ed, {
     try { md = String(h2m(html) || ""); } catch (_) { return false; }
     if (!md) return false;
     e.preventDefault();
-    view.dispatch(view.state.replaceSelection(md), { scrollIntoView: true, userEvent: "input.paste" });
+    // #415: the html's Markdown wins (a browser link copy pastes [t](url), stock H01); only when that
+    // Markdown is itself a bare URL does it wrap the selection like a plain URL paste (stock H06)
+    view.dispatch(Ed.linkPaste(view.state, md) || view.state.replaceSelection(md), { scrollIntoView: true, userEvent: "input.paste" });
+    return true;
+  },
+  /* #415: a URL pasted over selected text makes that text a link, as stock 1.13.7 (harness phase
+     pasteurl; black-box rows of the goal paste415 probes, live preview = source): every range of the
+     selection non-empty and on ONE line, and the pasted text a URL (Ed.isLinkUrl) -> each range S
+     becomes `[S](T)`, S and T byte for byte (no escaping, no trim), the whole `[S](T)` selected with
+     the range's direction kept, one "input.paste" undo step. Anything else returns null = the normal
+     paste ("When the pasted content is not a link, the default behavior is unchanged."). Mixed
+     selections (an empty or multi-line range among them) are left to the normal paste. */
+  linkPaste(st, text) {
+    const t = String(text == null ? "" : text);
+    if (!st || st.readOnly || !Ed.isLinkUrl(t)) return null;
+    const rs = st.selection.ranges;
+    if (!rs.length || rs.some(r => r.empty || st.doc.lineAt(r.from).number !== st.doc.lineAt(r.to).number)) return null;
+    return st.changeByRange(r => {
+      const ins = "[" + st.sliceDoc(r.from, r.to) + "](" + t + ")", end = r.from + ins.length;
+      return { changes: { from: r.from, to: r.to, insert: ins },
+               range: r.anchor <= r.head ? CMs.EditorSelection.range(r.from, end) : CMs.EditorSelection.range(end, r.from) };
+    });
+  },
+  /* #415: "is this pasted text a URL" exactly as far as stock was observed (goal paste415 rows C*, R*):
+     no space and no line feed anywhere (stock pastes `https://a b`, ` https://x`, `https://x\n` as text),
+     then an absolute URL in the WHATWG sense, checked here without the platform URL parser (WebKitGTK
+     and Chromium differ at the edges; this is pure and unit-tested in JavaScriptCore,
+     src-tauri/tests/pasteurl.rs): leading/trailing C0 controls stripped and tab/CR removed as the URL
+     parser does, a scheme = letter then letters/digits/+-. then ':' (so 1:2, a_b:c, git@host:x,
+     www.example.com, //host are text); for the special schemes http(s)/ws(s)/ftp a non-empty host
+     without forbidden host characters and a port <= 65535 (`https://`, `http://%%zz`, `:99999` are
+     text); every other scheme (mailto:, obsidian://, file:, tel:, urn:, foo:) is a URL as is. */
+  isLinkUrl(text) {
+    const t = String(text == null ? "" : text);
+    if (!t || /[ \n]/.test(t)) return false;
+    const s = t.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\r]/g, "");
+    const m = /^([A-Za-z][A-Za-z0-9+.\-]*):([\s\S]*)$/.exec(s);
+    if (!m) return false;
+    if (!/^(https?|wss?|ftp)$/i.test(m[1])) return true;
+    const auth = m[2].replace(/^[\/\\]+/, "").split(/[\/\\?#]/)[0];
+    const hp = auth.slice(auth.lastIndexOf("@") + 1);
+    let host = hp, port = "";
+    if (hp.startsWith("[")) {
+      const close = hp.indexOf("]");
+      if (close < 0 || !/^\[[0-9A-Fa-f:.]+\]$/.test(hp.slice(0, close + 1))) return false;
+      host = hp.slice(0, close + 1); port = hp.slice(close + 1);
+      if (port && !port.startsWith(":")) return false;
+      port = port.slice(1);
+    } else {
+      const c = hp.indexOf(":");
+      if (c >= 0) { host = hp.slice(0, c); port = hp.slice(c + 1); }
+      if (/[\u0000-\u001f#%\/:<>?@\[\\\]^|\u007f]/.test(host)) return false;
+    }
+    if (!host) return false;
+    return port === "" || (/^[0-9]+$/.test(port) && Number(port) <= 65535);
+  },
+  /* #415: Ctrl+V of a clipboard without text/html: the URL-over-selection link (Ed.linkPaste), else
+     false = CM6's own paste. Prec.low after Ed.htmlPaste, like it after attachPaste + plugin hooks. */
+  urlPaste(e, view) {
+    const dt = e && e.clipboardData;
+    if (!dt || !view || e.defaultPrevented) return false;
+    let text = "";
+    try { text = String(dt.getData("text/plain") || ""); } catch (_) { return false; }
+    const spec = Ed.linkPaste(view.state, text);
+    if (!spec) return false;
+    e.preventDefault();
+    view.dispatch(spec, { scrollIntoView: true, userEvent: "input.paste" });
     return true;
   },
   /* #143: Ctrl/Cmd+Shift+V pastes PLAIN text, as stock (Chromium's paste-as-plain-text). Not
@@ -2593,12 +2826,14 @@ Object.assign(Ed, {
     Promise.resolve(inv("clip_text")).then(t => {
       if (!t || view.state.readOnly) return;
       const st = view.state.doc === doc0 ? view.state.update({ selection: sel0 }).state : view.state;
-      view.dispatch(st.replaceSelection(String(t)), { scrollIntoView: true, userEvent: "input.paste" });
+      // #415: a URL over selected text links it here too (stock Ctrl+Shift+V rows K01/H04)
+      view.dispatch(Ed.linkPaste(st, String(t)) || st.replaceSelection(String(t)), { scrollIntoView: true, userEvent: "input.paste" });
     }, err => { console.warn("clip_text:", err); const m = String(err && err.message || err); if (/^EPERM: /.test(m) && typeof say === "function") say(m, "secclip"); });   // #144: the refusal names its toggle
     return true;
   },
   mount(v) {
     const G = () => Ed.G(v);
+    Ed.lazyValue(v);
     v._ext = [
       CMc.history({ newGroupDelay: Ed.UNDO_IDLE_MS }),
       // R17.8: only an uninterrupted TYPING burst coalesces; every other edit
@@ -2607,6 +2842,7 @@ Object.assign(Ed, {
       // PLUGIN_JOIN_MS (Obsidian's CM6 newGroupDelay) joins it, as in stock: templater's
       // insert + cursor jump undo as ONE step; typing after a plugin edit starts a new one
       Ed.EDIT_KIND,
+      Ed.WC,   // flat-keys: the status bar word count, carried per change
       CMs.EditorState.transactionExtender.of(tr => {
         if (!tr.docChanged || tr.isUserEvent("undo") || tr.isUserEvent("redo") || tr.annotation(CMc.isolateHistory) != null) return null;
         const last = tr.startState.field(Ed.EDIT_KIND, false), plug = !!tr.annotation(Ed.PLUGIN_EDIT);
@@ -2624,7 +2860,11 @@ Object.assign(Ed, {
       // every plugin keymap (Advanced Tables' Tab only indented).
       // #143: Ctrl/Cmd+Shift+V = paste as plain text (stock); ahead of Ed.onKey in the same keymap
       CMv.keymap.of([{ key: "Mod-Shift-v", run: view => Ed.plainPaste(view) },
-                     { any: (view, e) => { Ed.onKey(G(), e); return e.defaultPrevented; } }]),
+                     { any: (view, e) => { Ed.spaceKey(e); Ed.onKey(G(), e); return e.defaultPrevented; } }]),
+      // #424: WebKitGTK types the SPACE key as U+00A0 at a text-node boundary (after the "#" of a #dddd tag
+      // pill); CM6 reads it back verbatim, "#\u00a0dddd" is no heading and the NBSP was saved. Stock 1.13.7
+      // stores 0x20 (harness 927-mdformat MF-01). Ahead of wrapSel: same input, first claim wins.
+      CMv.EditorView.inputHandler.of((view, from, to, text) => Ed.nbspFix(view, from, to, text)),
       // gh #43: a pair char typed over a selection wraps it, as stock does (Settings > Editor
       // "Auto pair brackets" / "Auto pair Markdown syntax"): the selection stays on the inner
       // text, so [ then [ makes [[sel]] and * then * makes **sel** (harness docs/issue-43/STOCK.md)
@@ -2649,7 +2889,7 @@ Object.assign(Ed, {
       // #143: a paste carrying text/html pastes its Markdown, like stock (Ed.htmlPaste); same
       // Prec.low as the drop, so attachPaste (#19, image first) and plugin "editor-paste" go first
       CMs.Prec.low(CMv.EditorView.domEventHandlers({ drop: (e, view) => Ed.htmlDrop(e, view),
-                                                    paste: (e, view) => Ed.htmlPaste(e, view) })),
+                                                    paste: (e, view) => Ed.htmlPaste(e, view) || Ed.urlPaste(e, view) })),
       CMv.EditorView.lineWrapping,
       CMv.EditorView.contentAttributes.of({ spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
       Ed.viewTheme || (Ed.viewTheme = CMv.EditorView.theme({ "&.cm-focused": { outline: "none" }, ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
@@ -2684,7 +2924,7 @@ Object.assign(Ed, {
   },
   onUpdate(g, v, u) {
     Ed.kroMap(u);
-    if (!g || g.view !== v) { if (u.docChanged && v.editor) v.editor.value = u.state.doc.toString(); return; }
+    if (!g || g.view !== v) { if (u.docChanged && v.editor) { if (v._edLazy) v._edStale = true; else v.editor.value = u.state.doc.toString(); } return; }
     if (u.docChanged) {
       const t0 = performance.now(), d = u.state.doc;
       g.lpLines = u.state.doc.lines;
@@ -2708,7 +2948,13 @@ Object.assign(Ed, {
         // lines it touched); "patched" = lines the change spans in the new doc.
         let n = 0;
         u.changes.iterChangedRanges((fa, ta, fb, tb) => { n += d.lineAt(tb).number - d.lineAt(fb).number + 1; });
-        perf.mark("ed_patch", t0, { lines: d.lines, patched: n, full: n >= d.lines && d.lines > 3 });
+        // flat-keys (#474): the O(note) recomputes a key must not trigger, as running totals (harness phase
+        // flatkeys diffs them across a typing burst): math full scans / carried changes, word count full / step;
+        // wc = the carried word count itself (checked against the bytes on disk)
+        const mn = typeof MathView !== "undefined" && MathView && MathView.n;
+        perf.mark("ed_patch", t0, { lines: d.lines, patched: n, full: n >= d.lines && d.lines > 3,
+          mv_scan: mn ? mn.scan : -1, mv_carry: mn ? mn.carry : -1, wc_full: Ed.WCN.full, wc_step: Ed.WCN.step,
+          wc: Ed.WC ? (u.state.field(Ed.WC, false) ?? -1) : -1 });
       }
     }
     // goal mt-fix: the caret Ed.home placed (note open, reading -> edit) opens no raw row: [mode:lp] stays bare
@@ -2721,6 +2967,24 @@ Object.assign(Ed, {
      deletes), Tab, Home/End, raw-column arrows, undo/redo, select-all — the
      R17 semantics, now on the CM6 selection */
   WRAP: { "[": "]", "(": ")", "{": "}", "*": "*", "_": "_", "~": "~", "=": "=", "`": "`", "$": "$", "\"": "\"", "'": "'" },
+  /* #424: the plain SPACE key (no AltGr/Ctrl/Alt/Meta: AltGr+Space is a deliberate NBSP on several layouts and
+     stays one) arms a short window; an input in it that inserts U+00A0 is that space as WebKit rendered it and
+     goes in as an ASCII space. Pastes and drops do not come through inputHandler, so an NBSP pasted stays. */
+  _spAt: 0,
+  SPACE_MS: 1000,
+  spaceKey(e) {
+    Ed._spAt = e && e.key === " " && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing
+      && !(e.getModifierState && e.getModifierState("AltGraph")) ? Date.now() : 0;
+  },
+  nbspFix(view, from, to, text) {
+    if (!Ed._spAt || view.composing || text.indexOf("\u00a0") < 0) return false;
+    if (Date.now() - Ed._spAt > Ed.SPACE_MS) { Ed._spAt = 0; return false; }
+    Ed._spAt = 0;
+    const ins = text.replace(/\u00a0/g, " ");
+    view.dispatch({ changes: { from, to, insert: ins }, selection: { anchor: from + ins.length },
+                    userEvent: "input.type", scrollIntoView: true });
+    return true;
+  },
   wrapSel(view, text) {
     const st = view.state, close = Object.prototype.hasOwnProperty.call(Ed.WRAP, text) ? Ed.WRAP[text] : null;
     if (close == null || view.composing || st.selection.ranges.some(r => r.empty)) return false;
@@ -3621,10 +3885,13 @@ Ed.lpExt = function (v, G) {
    decorations must come from a StateField (CM6 refuses them from a ViewPlugin). */
 Ed.cbHook = null;
 Ed.cbFx = null;
+// pf-eddeco: full doc scans per scanner, block-field builds and keeps (census [blk:], see Ed.blkAdvance)
+Ed.blkN = { co: 0, tb: 0, cb: 0, mm: 0, fr: 0, build: 0, keep: 0 };
 Ed.CB_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`{]*)(.*)$/;
 // every closed fence of doc -> [{from, to, lang, src}] (cached on the doc: a caret move re-scans nothing)
 Ed.cbFences = function (doc) {
   if (Ed._cbDoc === doc) return Ed._cbOut;
+  Ed.blkN.cb++;   // pf-eddeco: one full scan (census [blk:])
   const out = [];
   let open = null, li = -1;   // li: content column of the list item the following lines may belong to (-1: none)
   const LI = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)\S/;
@@ -3644,7 +3911,7 @@ Ed.cbFences = function (doc) {
     if (m && m[1][0] === open.ch && m[1].length >= open.n && !m[2] && !m[3].trim()) {
       let src = i - 1 > open.l0 ? doc.sliceString(doc.line(open.l0 + 1).from, doc.line(i - 1).to) : "";
       if (open.ind) src = src.split("\n").map(s => s.replace(new RegExp("^[ \\t]{0," + open.ind + "}"), "")).join("\n");
-      if (open.lang) out.push({ from: open.from, to: ln.to, lang: open.lang, src });
+      if (open.lang) out.push({ from: open.from, to: ln.to, lang: open.lang, src, ind: open.ind });
       open = null;
     }
   }
@@ -3657,6 +3924,7 @@ Ed.cbFences = function (doc) {
    (span.fence), the body rows were plain .lprow on the page background. Cached on the doc. */
 Ed.lpFenceRows = function (doc) {
   if (Ed._frDoc === doc) return Ed._frOut;
+  Ed.blkN.fr++;
   const out = new Set();
   let open = null;
   for (let i = 1; i <= doc.lines; i++) {
@@ -3689,6 +3957,7 @@ Ed.cbRebuild = function (v) {
 Ed.cbMm = doc => {
   if (!window.Merm) return false;
   if (Ed._cbMmDoc === doc) return Ed._cbMmOut;
+  Ed.blkN.mm++;
   let hit = false;
   for (const it = doc.iter(); !it.next().done;) if (it.value.indexOf("mermaid") >= 0) { hit = true; break; }
   Ed._cbMmDoc = doc; Ed._cbMmOut = hit;
@@ -3721,15 +3990,23 @@ Ed.cbField = function (v, G, bust) {
     destroy(dom) { if (dom && dom._cbOff) try { dom._cbOff(); } catch (e) { console.error(e); } }
     ignoreEvent() { return true; }
   }
-  const build = st => {
+  // everything build() reads besides the doc and the selection, as one key ("off": it renders none)
+  const ctx = st => {
     const h = Ed.cbHook;
-    if ((!h || !h.any()) && !Ed.cbMm(st.doc)) return Decoration.none;   // #187: no plugin processor: only a doc with a mermaid fence is scanned
+    if ((!h || !h.any()) && !Ed.cbMm(st.doc)) return "off";   // #187: no plugin processor: only a doc with a mermaid fence is scanned
     const g = G();
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;   // goal mt-fix: the lp a reading view keeps laid out renders none
-    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return Decoration.none;
-    const blocks = Ed.cbFences(st.doc);
-    if (!blocks.length) return Decoration.none;
-    const n = typeof curOf === "function" && g.view === v ? curOf(g) : v.note, path = n ? n + ".md" : "", gen = (h ? h.gen() : 0) + "/" + (v._cbRb || 0), out = [];
+    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return "off";
+    const n = typeof curOf === "function" && g.view === v ? curOf(g) : v.note;
+    return (n ? n + ".md" : "") + "\n" + (h ? h.gen() : 0) + "/" + (v._cbRb || 0) + "\n" + (window.Merm ? 1 : 0);
+  };
+  let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
+  const build = st => {
+    Ed.blkN.build++;
+    const c = ctx(st), blocks = c === "off" ? null : Ed.cbFences(st.doc);
+    last = { doc: st.doc, ctx: c, blocks };
+    if (!blocks || !blocks.length) return Decoration.none;
+    const h = Ed.cbHook, [path, gen] = c.split("\n"), out = [];
     for (const b of blocks) {
       if (!(h && h.has(b.lang)) && !Ed.cbOwn(b.lang)) continue;
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the fence: its source shows
@@ -3740,10 +4017,14 @@ Ed.cbField = function (v, G, bust) {
   const field = CMs.StateField.define({
     create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
     update(d, tr) {
-      if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
-      if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust) || e.is(Ed.cbFx)))
-        { const tt = Ed._tt ? performance.now() : 0; try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("cb_ms", tt); } }   // #128 sub-timing
-      return d;
+      const fx = tr.effects.some(e => e.is(bust) || e.is(Ed.cbFx));
+      if (!tr.docChanged && !tr.selection && !fx) return d;
+      const tt = Ed._tt ? performance.now() : 0;   // #128 sub-timing
+      try {
+        if (!fx) { const k = Ed.blkKeep(d, tr, last, ctx, Ed.cbFences); if (k) { last = k.last; return k.d; } }   // pf-eddeco
+        if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
+        return build(tr.state);
+      } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("cb_ms", tt); }
     },
     provide: f => EditorView.decorations.from(f),
   });
@@ -3781,6 +4062,7 @@ Ed.coScan = function (lines) {
 // every callout block of doc -> [{from, to, src}] (cached on the doc: a caret move re-scans nothing)
 Ed.coBlocks = function (doc) {
   if (Ed._coDoc === doc) return Ed._coOut;
+  Ed.blkN.co++;
   const lines = [];
   for (let i = 1; i <= doc.lines; i++) lines.push(doc.line(i).text);
   const out = Ed.coScan(lines).map(([a, b]) => {
@@ -3831,13 +4113,19 @@ Ed.coField = function (v, G, bust) {
     }
     ignoreEvent() { return true; }
   }
-  const build = st => {
+  const ctx = () => {
     const g = G();
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;
-    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return Decoration.none;
-    const blocks = Ed.coBlocks(st.doc);
-    if (!blocks.length) return Decoration.none;
-    const gen = typeof notesCache !== "undefined" && notesCache ? notesCache.length : 0, out = [];
+    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return "off";
+    return "" + (typeof notesCache !== "undefined" && notesCache ? notesCache.length : 0);
+  };
+  let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
+  const build = st => {
+    Ed.blkN.build++;
+    const c = ctx(), blocks = c === "off" ? null : Ed.coBlocks(st.doc);
+    last = { doc: st.doc, ctx: c, blocks };
+    if (!blocks || !blocks.length) return Decoration.none;
+    const gen = +c, out = [];
     for (const b of blocks) {
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the callout: its source shows
       out.push(Decoration.replace({ widget: new CO(b.src, gen), block: true }).range(b.from, b.to));
@@ -3847,10 +4135,14 @@ Ed.coField = function (v, G, bust) {
   return CMs.StateField.define({
     create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
     update(d, tr) {
-      if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
-      if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust)))
-        { const tt = Ed._tt ? performance.now() : 0; try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("co_ms", tt); } }   // #128 sub-timing
-      return d;
+      const fx = tr.effects.some(e => e.is(bust));
+      if (!tr.docChanged && !tr.selection && !fx) return d;
+      const tt = Ed._tt ? performance.now() : 0;   // #128 sub-timing
+      try {
+        if (!fx) { const k = Ed.blkKeep(d, tr, last, ctx, Ed.coBlocks); if (k) { last = k.last; return k.d; } }   // pf-eddeco
+        if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
+        return build(tr.state);
+      } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("co_ms", tt); }
     },
     provide: f => EditorView.decorations.from(f),
   });
@@ -3926,6 +4218,7 @@ Ed.tblCells = function (t) {
 // every table of doc -> [{from, to, l0, rows: [[{s, e}...]...], al: [left|center|right|""], hdr}] (cached on the doc)
 Ed.tblBlocks = function (doc) {
   if (Ed._tbDoc === doc) return Ed._tbOut;
+  Ed.blkN.tb++;
   const out = [];
   let fence = null;
   for (let i = 1; i <= doc.lines; i++) {
@@ -4001,24 +4294,37 @@ Ed.tblField = function (v, G, bust) {
     }
     ignoreEvent() { return true; }
   }
-  const build = st => {
+  const ctx = () => {
     const g = G();
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;
-    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return Decoration.none;
+    return !g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading") ? "off" : "on";
+  };
+  let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
+  const build = st => {
+    Ed.blkN.build++;
+    const c = ctx(), blocks = c === "off" ? null : Ed.tblBlocks(st.doc);
+    last = { doc: st.doc, ctx: c, blocks };
+    if (!blocks) return Decoration.none;
     const out = [];
-    for (const b of Ed.tblBlocks(st.doc)) {
+    for (const b of blocks) {
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the table: its source shows
-      out.push(Decoration.replace({ widget: new TB(st.doc.sliceString(b.from, b.to), b), block: true }).range(b.from, b.to));
+      // the widget gets only what its source determines (rows/al/cols): a kept DecorationSet (Ed.blkKeep) maps the
+      // range but keeps the widget, so absolute from/to/l0/lines in it would go stale after an edit above the table
+      out.push(Decoration.replace({ widget: new TB(st.doc.sliceString(b.from, b.to), { rows: b.rows, al: b.al, cols: b.cols }), block: true }).range(b.from, b.to));
     }
     return Decoration.set(out, true);
   };
   return CMs.StateField.define({
     create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
     update(d, tr) {
-      if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
-      if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust)))
-        { const tt = Ed._tt ? performance.now() : 0; try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("tbl_ms", tt); } }   // #128 sub-timing
-      return d;
+      const fx = tr.effects.some(e => e.is(bust));
+      if (!tr.docChanged && !tr.selection && !fx) return d;
+      const tt = Ed._tt ? performance.now() : 0;   // #128 sub-timing
+      try {
+        if (!fx) { const k = Ed.blkKeep(d, tr, last, ctx, Ed.tblBlocks); if (k) { last = k.last; return k.d; } }   // pf-eddeco
+        if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
+        return build(tr.state);
+      } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("tbl_ms", tt); }
     },
     provide: f => EditorView.decorations.from(f),
   });
@@ -4175,3 +4481,119 @@ Ed.flipKeep = function (d, tr) {
   d.between(f.from, f.to, () => { hit = true; return false; });
   return hit ? null : d.map(tr.changes);
 };
+/* pf-eddeco: the block scans (Ed.coBlocks, Ed.tblBlocks, Ed.cbFences, Ed.cbMm, Ed.lpFenceRows) are
+   cached per doc, so every typed key rescanned the whole note in each of them (O(lines) per key), and
+   every caret move rebuilt the three block DecorationSets (a new widget per block). Ed.blkAdvance(tr)
+   carries each cache from tr.startState.doc to tr.state.doc when every line a change touches, before
+   and after, is NEUTRAL for that scanner: a line that can neither start, end, continue nor join one of
+   its blocks, whatever else it says. Then the blocks are the old ones moved through the changes:
+   O(changed lines + blocks). Anything else leaves the cache alone and the next call rescans, as
+   before. Ed.blkKeep then keeps a field's DecorationSet (mapped) when a build would make the same. */
+Ed.BLK_FENCE = /^ {0,3}(`{3,}|~{3,})/;
+Ed.BLK_LI = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)\S/;   // = the list-item test of Ed.cbFences
+Ed.blkCo = t => !Ed.CO_QUOTE.test(t) && !Ed.BLK_FENCE.test(t);
+Ed.blkTb = t => !t.includes("|") && !Ed.BLK_FENCE.test(t) && !(t.includes("-") && Ed.TBL_DELIM.test(t));
+// a fence line (Ed.CB_FENCE) holds 3+ backticks or tildes in a row: inline `code` and a lone ~ are neutral
+Ed.blkFe = t => !t.includes("```") && !t.includes("~~~");
+// Ed.cbFences' list-item state (li) after a run of fence-free lines is a function of the li before it;
+// equal signatures = equal functions: "l" + the li after the last list item, or "m" + the least indent
+// of the non-blank lines (an li deeper than that resets to -1, any other passes unchanged)
+Ed.blkLiSig = function (ts) {
+  let li = null, m = Infinity;
+  for (const t of ts) {
+    const lm = Ed.BLK_LI.exec(t);
+    if (lm) { li = lm[1].length + lm[2].length + lm[3].length; m = Infinity; continue; }
+    if (t.trim()) m = Math.min(m, /^[ \t]*/.exec(t)[0].length);
+  }
+  return li === null ? "m" + m : "l" + (m < li ? -1 : li);
+};
+// blocks ending before the first change stay as they are; the others are copies moved through ch
+// (fn: per-block fix-up). res._prev = the list it came from (one link: the older one is dropped).
+Ed.blkMove = function (out, ch, fn) {
+  let f0 = Infinity;
+  ch.iterChangedRanges(fa => { if (fa < f0) f0 = fa; });
+  const res = out.map(x => x.to < f0 ? x : fn(Object.assign({}, x, { from: ch.mapPos(x.from, 1), to: ch.mapPos(x.to, -1) })));
+  delete out._prev;
+  res._prev = out;
+  return res;
+};
+// a code block's source after a change inside its body (the slice + indent strip of Ed.cbFences)
+Ed.blkCbSrc = function (doc, x) {
+  const l0 = doc.lineAt(x.from).number, l1 = doc.lineAt(x.to).number;
+  let src = l1 - 1 > l0 ? doc.sliceString(doc.line(l0 + 1).from, doc.line(l1 - 1).to) : "";
+  if (x.ind) src = src.split("\n").map(s => s.replace(new RegExp("^[ \\t]{0," + x.ind + "}"), "")).join("\n");
+  x.src = src;
+  return x;
+};
+Ed.blkAdvance = function (tr) {
+  if (!tr.docChanged || Ed._blkTr === tr) return;
+  Ed._blkTr = tr;
+  const a = tr.startState.doc, b = tr.state.doc, ch = tr.changes;
+  const co = Ed._coDoc === a, tb = Ed._tbDoc === a, cb = Ed._cbDoc === a, fr = Ed._frDoc === a;
+  if (Ed._cbMmDoc === a) {   // "mermaid" can only appear or vanish where the text changed
+    const has = (d, x, y) => d.sliceString(Math.max(0, x - 6), Math.min(d.length, y + 6)).includes("mermaid");
+    let ok = true;
+    ch.iterChanges((fa, ta, fb, tb2) => { if (ok && (Ed._cbMmOut ? has(a, fa, ta) : has(b, fb, tb2))) ok = false; });
+    if (ok) Ed._cbMmDoc = b;
+  }
+  if (!co && !tb && !cb && !fr) return;
+  const T = [];   // per change: the touched line numbers and texts, old (la..lb, o) and new (ma..mb, n)
+  let big = false;
+  ch.iterChanges((fa, ta, fb, tb2) => {
+    if (big) return;
+    const la = a.lineAt(fa).number, lb = a.lineAt(ta).number, ma = b.lineAt(fb).number, mb = b.lineAt(tb2).number;
+    if (lb - la > 64 || mb - ma > 64) { big = true; return; }   // a paste / big replace: rescan
+    const o = [], n = [];
+    for (let i = la; i <= lb; i++) o.push(a.line(i).text);
+    for (let i = ma; i <= mb; i++) n.push(b.line(i).text);
+    T.push({ fb, tb: tb2, la, lb, ma, mb, o, n });
+  });
+  if (big) return;
+  const all = f => T.every(c => c.o.every(f) && c.n.every(f));
+  if (co && all(Ed.blkCo)) { Ed._coOut = Ed.blkMove(Ed._coOut, ch, x => x); Ed._coDoc = b; }
+  if (tb && all(Ed.blkTb)) {
+    Ed._tbOut = Ed.blkMove(Ed._tbOut, ch, x => { const d = b.lineAt(x.from).number - x.l0; if (d) { x.l0 += d; x.lines = x.lines.map(k => k + d); } return x; });
+    Ed._tbDoc = b;
+  }
+  if (!all(Ed.blkFe)) return;
+  if (cb && T.every(c => Ed.blkLiSig(c.o) === Ed.blkLiSig(c.n))) {
+    Ed._cbOut = Ed.blkMove(Ed._cbOut, ch, x => T.some(c => c.fb <= x.to && c.tb >= x.from) ? Ed.blkCbSrc(b, x) : x);
+    Ed._cbDoc = b;
+  }
+  if (fr) {
+    if (T.every(c => c.lb - c.la === c.mb - c.ma)) Ed._frDoc = b;   // no line moved: the same rows
+    else if (T.length === 1) {
+      const c = T[0], d = (c.mb - c.ma) - (c.lb - c.la), S = Ed._frOut, N = new Set();
+      for (const k of S) if (k < c.la) N.add(k); else if (k > c.lb) N.add(k + d);
+      if (S.has(c.la)) for (let k = c.ma; k <= c.mb; k++) N.add(k);   // the change sits in a fence body
+      Ed._frOut = N; Ed._frDoc = b;
+    }
+  }
+};
+/* a block field's update without a build: null, or {d, last}. The DecorationSet a build would make:
+   same context key (ctx), the very same blocks (a caret move) or the ones Ed.blkAdvance moved from
+   those of the last build, no block whose source changed, and no block that flipped between touched
+   by the selection (its source shows) and untouched (its widget). */
+Ed.blkKeep = function (d, tr, last, ctx, scan) {
+  Ed.blkAdvance(tr);
+  if (!last || last.doc !== tr.startState.doc) return null;
+  const c = ctx(tr.state);
+  if (c !== last.ctx) return null;
+  const nl = { doc: tr.state.doc, ctx: c, blocks: null };
+  if (c !== "off") {
+    const B = scan(tr.state.doc), P = last.blocks;
+    if (!P || (B !== P && B._prev !== P) || B.length !== P.length) return null;
+    const s0 = tr.startState.selection.ranges, s1 = tr.state.selection.ranges;
+    const hit = (s, x) => s.some(r => r.from <= x.to && r.to >= x.from);
+    for (let i = 0; i < B.length; i++) {
+      const x = P[i], y = B[i];
+      if (x !== y && x.src !== y.src) return null;
+      if (hit(s0, x) !== hit(s1, y)) return null;
+    }
+    nl.blocks = B;
+  }
+  Ed.blkN.keep++;
+  return { d: tr.docChanged ? d.map(tr.changes) : d, last: nl };
+};
+// [blk:co,tb,cb,mm,fr|build,keep] full doc scans per scanner, block-field builds and keeps since start
+Ed.blkTok = () => { const n = Ed.blkN; return " [blk:" + [n.co, n.tb, n.cb, n.mm, n.fr].join(",") + "|" + n.build + "," + n.keep + "]"; };

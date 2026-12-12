@@ -182,6 +182,16 @@ pub fn heal_short_walk(root: &Path, prev: &Snapshot, cur: &mut Snapshot, d: &mut
     healed
 }
 
+/// FR-STORE-33: a healed name (still on disk, but the walk stopped listing it —
+/// e.g. a note grown past MAX_NOTE_BYTES) whose truthful fingerprint differs from
+/// the baseline was CHANGED on disk. The index/UI never see such a note, but file
+/// recovery must still snapshot it (stock has no size cap). Pure; names sorted.
+pub fn healed_changed(prev: &Snapshot, cur: &Snapshot, healed: &[String]) -> Vec<String> {
+    let mut v: Vec<String> = healed.iter().filter(|n| cur.get(*n).is_some_and(|m| prev.get(*n) != Some(m))).cloned().collect();
+    v.sort();
+    v
+}
+
 /// pure set diff on fingerprints: names sorted (BTreeMap order)
 pub fn diff(prev: &Snapshot, cur: &Snapshot) -> Diff {
     let mut d = Diff::default();
@@ -310,6 +320,213 @@ pub fn sweep_ghosts(root: &Path, cur: &Snapshot, ix: &mut Index) -> Vec<String> 
     }
     ghosts
 }
+
+/* ---------- THE WALK GATE (pf-index, #474): walk only when the vault moved ----------
+   A tick used to walk the whole vault (one lstat per note) every TICK_MS even when
+   nothing had changed: O(notes) per second, forever — ~4% of a core at 2k notes,
+   ~37% at 30k (debug build), all of it on idle ticks. On Linux an inotify watch per
+   vault folder now says WHETHER anything happened; the tick itself is unchanged and
+   still decides WHAT happened by walking, so the S1 guard, reconcile, ghosts and file
+   history see exactly the walks they saw before, just not the idle ones.
+   A tick walks when:
+     * the gate is new or bound to another root (watches added BEFORE that walk, so a
+       change lands either in the walk or in an event),
+     * any event arrived for a non-dot name since the last tick (a new folder gets its
+       watches before the walk that lists it), or the queue overflowed (re-armed),
+     * every SAFETY_TICKS idle ticks (a filesystem that does not deliver inotify,
+       e.g. a network mount, still converges),
+     * the S1 test hook is configured (its phases arm it on idle ticks), or
+       inotify is unavailable (other OSes, watch limit hit): plain polling as before.
+   What an idle tick used to retry for free (an added note whose read failed, see
+   forget_unread) is retried by the event that changes it (chmod = IN_ATTRIB, a
+   truncate = IN_MODIFY) or at the latest by the safety walk. */
+pub const SAFETY_TICKS: u32 = 30;
+
+thread_local! {
+    static GATE: std::cell::RefCell<Gate> = std::cell::RefCell::new(Gate::default());
+}
+
+/// does this tick have to walk `root`? (the watcher thread's gate)
+pub fn gate_wants_walk(root: &Path) -> bool {
+    partial_spec().is_some() || GATE.with(|g| g.borrow_mut().wants_walk(root))
+}
+
+#[derive(Default)]
+pub struct Gate {
+    root: Option<std::path::PathBuf>,
+    #[cfg(target_os = "linux")]
+    ino: Option<ino::Ino>,
+    idle: u32,
+}
+
+impl Gate {
+    pub fn wants_walk(&mut self, root: &Path) -> bool {
+        if self.root.as_deref() != Some(root) {
+            self.root = Some(root.to_path_buf());
+            self.arm(root);
+            return true;
+        }
+        if self.events(root) {
+            self.idle = 0;
+            return true;
+        }
+        self.idle += 1;
+        if self.idle >= SAFETY_TICKS {
+            self.idle = 0;
+            return true;
+        }
+        false
+    }
+
+    #[cfg(target_os = "linux")]
+    fn arm(&mut self, root: &Path) {
+        self.ino = ino::Ino::watch(root);
+        self.idle = 0;
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn arm(&mut self, _root: &Path) {}
+
+    /// true = something moved (or the gate cannot tell: polling)
+    #[cfg(target_os = "linux")]
+    fn events(&mut self, root: &Path) -> bool {
+        let Some(i) = self.ino.as_mut() else { return true };
+        match i.drain() {
+            Some(moved) => moved,
+            None => {
+                self.arm(root); // overflow / root gone: re-watch, then walk
+                true
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn events(&mut self, _root: &Path) -> bool {
+        true
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod ino {
+    use std::collections::HashMap;
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+
+    const MASK: u32 = libc::IN_CREATE
+        | libc::IN_DELETE
+        | libc::IN_MODIFY
+        | libc::IN_ATTRIB
+        | libc::IN_CLOSE_WRITE
+        | libc::IN_MOVED_FROM
+        | libc::IN_MOVED_TO
+        | libc::IN_DELETE_SELF
+        | libc::IN_MOVE_SELF
+        | libc::IN_ONLYDIR
+        | libc::IN_DONT_FOLLOW;
+
+    /// one inotify fd, one watch per non-dot, non-symlink vault folder
+    pub struct Ino {
+        fd: i32,
+        root_wd: i32,
+        dirs: HashMap<i32, PathBuf>,
+    }
+
+    impl Drop for Ino {
+        fn drop(&mut self) {
+            unsafe { libc::close(self.fd) };
+        }
+    }
+
+    impl Ino {
+        /// None = cannot watch (no inotify, limit hit): the caller polls
+        pub fn watch(root: &Path) -> Option<Ino> {
+            let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+            if fd < 0 {
+                return None;
+            }
+            let mut i = Ino { fd, root_wd: -1, dirs: HashMap::new() };
+            i.root_wd = i.add(root).filter(|&wd| wd >= 0)?;
+            i.add_tree(root)?;
+            Some(i)
+        }
+
+        /// Some(wd); Some(-1) = the folder is already gone or is not a real folder (a
+        /// symlink: IN_DONT_FOLLOW|IN_ONLYDIR refuse it) — its parent's watch reports
+        /// that; None = cannot watch (watch limit hit, ...)
+        fn add(&mut self, dir: &Path) -> Option<i32> {
+            let c = CString::new(dir.as_os_str().as_bytes()).ok()?;
+            let wd = unsafe { libc::inotify_add_watch(self.fd, c.as_ptr(), MASK) };
+            if wd < 0 {
+                let e = std::io::Error::last_os_error().raw_os_error();
+                return matches!(e, Some(libc::ENOENT) | Some(libc::ENOTDIR)).then_some(-1);
+            }
+            self.dirs.insert(wd, dir.to_path_buf());
+            Some(wd)
+        }
+
+        /// every folder under `dir` the note walk would enter (index::walk's filter)
+        fn add_tree(&mut self, dir: &Path) -> Option<()> {
+            let mut ok = true;
+            crate::vaultfs::walk_tree(dir, usize::MAX, |e, _| {
+                let enter = !e.name.as_bytes().starts_with(b".") && e.ft.is_some_and(|t| t.is_dir() && !t.is_symlink());
+                if enter && ok {
+                    ok = self.add(&e.path).is_some();
+                }
+                enter && ok
+            });
+            ok.then_some(())
+        }
+
+        /// read every queued event. Some(true) = a non-dot name moved, Some(false) =
+        /// nothing did, None = overflow / root gone / a new folder could not be watched
+        pub fn drain(&mut self) -> Option<bool> {
+            let mut moved = false;
+            let mut buf = [0u8; 8192];
+            let hdr = std::mem::size_of::<libc::inotify_event>();
+            loop {
+                let n = unsafe { libc::read(self.fd, buf.as_mut_ptr().cast(), buf.len()) };
+                if n <= 0 {
+                    return Some(moved); // EAGAIN: queue empty
+                }
+                let mut off = 0usize;
+                while off + hdr <= n as usize {
+                    let ev: libc::inotify_event = unsafe { std::ptr::read_unaligned(buf.as_ptr().add(off).cast()) };
+                    let name = &buf[off + hdr..off + hdr + ev.len as usize];
+                    let name = &name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())];
+                    off += hdr + ev.len as usize;
+                    if ev.mask & libc::IN_Q_OVERFLOW != 0 || (ev.wd == self.root_wd && ev.mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_IGNORED) != 0) {
+                        return None;
+                    }
+                    if ev.mask & libc::IN_IGNORED != 0 {
+                        self.dirs.remove(&ev.wd);
+                        continue;
+                    }
+                    if name.is_empty() || name.starts_with(b".") {
+                        continue; // a folder's own attrib / a dot entry: not a vault member
+                    }
+                    moved = true;
+                    if ev.mask & libc::IN_ISDIR == 0 {
+                        continue;
+                    }
+                    // a folder moved in or out: the wd -> path map may be stale, re-watch it all
+                    if ev.mask & (libc::IN_MOVED_FROM | libc::IN_MOVED_TO) != 0 {
+                        return None;
+                    }
+                    // a new folder: watch it (and whatever already landed in it) before the walk
+                    if ev.mask & libc::IN_CREATE != 0 {
+                        let Some(parent) = self.dirs.get(&ev.wd).cloned() else { return None };
+                        let sub = parent.join(std::ffi::OsStr::from_bytes(name));
+                        match self.add(&sub) {
+                            None => return None,
+                            Some(-1) => {} // gone again / a symlink: nothing to watch
+                            Some(_) => self.add_tree(&sub)?,
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,6 +562,7 @@ mod tests {
     /// GHOSTS (media CVR-B-063): our create, then an external rm -rf of its
     /// folder, both between two walks. The walks agree (nothing to diff), so
     /// only the Index can say the note is gone.
+    #[cfg(unix)]
     #[test]
     fn own_create_deleted_outside_before_a_walk_is_reported_removed() {
         let root = tmp("ghost");
@@ -568,6 +786,7 @@ mod tests {
     /// healed back into the baseline, and a note replaced by a SYMLINK counts
     /// as still there (snapshot skips symlinks — dropping the tab because we
     /// refuse to follow a link would lose the buffer for nothing).
+    #[cfg(unix)]
     #[test]
     fn heal_short_walk_confirms_every_claimed_removal() {
         let root = tmp("heal");
@@ -595,6 +814,7 @@ mod tests {
     /// tick reconciles no removal (its tab stays) and the next tick retries.
     /// Root ignores the mode bits: then the lstat succeeds and there is nothing
     /// to check.
+    #[cfg(unix)]
     #[test]
     fn heal_short_walk_keeps_a_note_it_cannot_stat() {
         use std::os::unix::fs::PermissionsExt;
@@ -659,6 +879,34 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// FR-STORE-33: a note that grows past the note cap leaves the walk; the S1 guard heals
+    /// it back (no removal, its tab stays) and healed_changed reports it ONCE per disk change
+    /// so file recovery can snapshot it; an unchanged oversized note reports nothing
+    #[test]
+    fn note_grown_past_the_cap_is_reported_changed_once_per_edit() {
+        let root = tmp("grow33");
+        w(&root, "Huge", "small\n");
+        let s0 = snapshot(&root);
+        let big = note_file(&root, "Huge");
+        let tick = |prev: &Snapshot| {
+            let mut cur = snapshot(&root);
+            let mut d = diff(prev, &cur);
+            let healed = heal_short_walk(&root, prev, &mut cur, &mut d);
+            let ch = healed_changed(prev, &cur, &healed);
+            (d, ch, cur)
+        };
+        fs::OpenOptions::new().write(true).open(&big).unwrap().set_len(crate::index::MAX_NOTE_BYTES + 1).unwrap();
+        let (d1, ch1, s1) = tick(&s0);
+        assert!(d1.removed.is_empty() && d1.modified.is_empty(), "no removal, index untouched: {d1:?}");
+        assert_eq!(ch1, vec!["Huge".to_string()]);
+        let (_, ch2, s2) = tick(&s1);
+        assert!(ch2.is_empty(), "unchanged oversized note: nothing to snapshot: {ch2:?}");
+        fs::OpenOptions::new().write(true).open(&big).unwrap().set_len(crate::index::MAX_NOTE_BYTES + 2).unwrap();
+        let (_, ch3, _) = tick(&s2);
+        assert_eq!(ch3, vec!["Huge".to_string()], "a later edit of the oversized note is reported again");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     /// #289 review (CodeAnt): a note added while its read fails (here: over the note cap)
     /// is not in the Index; the next tick still reports it ADDED once it can be read,
     /// not "modified" for a file the UI's model does not have
@@ -698,6 +946,7 @@ mod tests {
     /// (it would be "modified", which the UI's file model ignores for a file it does not have).
     /// (root ignores the mode bits: nothing to check then, as in the GHOSTS test)
     #[test]
+    #[cfg(unix)] // symlinks, FIFOs or mode bits
     fn unreadable_added_note_is_added_once_readable() {
         use std::os::unix::fs::PermissionsExt;
         let root = tmp("unread289m");
@@ -737,5 +986,52 @@ mod tests {
         let (c3, _) = tick(&s2, &mut ix);
         assert!(c3.is_empty(), "{c3:?}");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /* pf-index: THE WALK GATE. An idle vault is not walked; every kind of
+       outside change (edit, create, delete, chmod, a new folder and a note in
+       it, a folder renamed) asks for exactly the walk the old poller took. */
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn gate_walks_only_after_a_vault_event() {
+        let root = tmp("gate");
+        w(&root, "a", "a\n");
+        w(&root, "sub/b", "b\n");
+        let mut g = Gate::default();
+        assert!(g.wants_walk(&root), "the first tick walks (and watches first)");
+        let idle = |g: &mut Gate, why: &str| assert!(!g.wants_walk(&root), "idle tick walked: {why}");
+        idle(&mut g, "nothing happened");
+        idle(&mut g, "nothing happened, twice");
+        let steps: Vec<(&str, Box<dyn Fn()>)> = vec![
+            ("edit", Box::new(|| fs::write(note_file(&root, "a"), "a2\n").unwrap())),
+            ("deep create", Box::new(|| w(&root, "sub/c", "c\n"))),
+            ("delete", Box::new(|| fs::remove_file(note_file(&root, "sub/c")).unwrap())),
+            ("chmod", Box::new(|| {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(note_file(&root, "a"), fs::Permissions::from_mode(0o600)).unwrap()
+            })),
+            ("new folder", Box::new(|| fs::create_dir_all(root.join("new/deeper")).unwrap())),
+            ("note in the new folder", Box::new(|| w(&root, "new/deeper/d", "d\n"))),
+            ("folder renamed", Box::new(|| fs::rename(root.join("new"), root.join("moved")).unwrap())),
+            ("note in the renamed folder", Box::new(|| w(&root, "moved/deeper/e", "e\n"))),
+        ];
+        for (why, act) in &steps {
+            act();
+            assert!(g.wants_walk(&root), "{why}: no walk");
+            idle(&mut g, why);
+        }
+        // a dot entry (.obsidian, an editor's swap file) is not a vault member
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        fs::write(root.join(".obsidian/workspace.json"), "{}").unwrap();
+        fs::write(root.join(".a.md.swp"), "x").unwrap();
+        idle(&mut g, "dot entries only");
+        // the safety walk: a filesystem without events still converges
+        let walks = (0..SAFETY_TICKS).filter(|_| g.wants_walk(&root)).count();
+        assert_eq!(walks, 1, "one safety walk per {SAFETY_TICKS} idle ticks");
+        // another root: re-watched and walked
+        let other = tmp("gate2");
+        assert!(g.wants_walk(&other), "a new root walks");
+        assert!(!g.wants_walk(&other));
+        let _ = (fs::remove_dir_all(&root), fs::remove_dir_all(&other));
     }
 }

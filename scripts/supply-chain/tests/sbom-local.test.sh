@@ -17,9 +17,8 @@ check() { local name=$1 f=$2 q=$3; if jq -e "$q" "$f" >/dev/null 2>&1; then ok "
 
 s=$t/tree; mkdir -p "$s/scripts/supply-chain" "$s/src-tauri" "$s/packaging/flatpak" "$s/packaging/ci"
 cp "$here/sbom-local.sh" "$here/rust-sbom.sh" "$here/flatpak-sbom.sh" "$here/sbom-merge.sh" "$here/sbom-validate.sh" "$s/scripts/supply-chain/"
-cp "$here/glib-vendor-check.sh" "$s/scripts/supply-chain/"   # rust-sbom.sh reads CRATE_SHA from it
 cp "$root/src-tauri/Cargo.lock" "$root/src-tauri/Cargo.toml" "$s/src-tauri/"
-cp "$root/packaging/flatpak/dev.koto.opensidian.yml" "$s/packaging/flatpak/"
+cp "$root/packaging/flatpak/com.madewithtea.opensidian.yml" "$s/packaging/flatpak/"
 echo '{"version":"9.8.7"}' >"$s/src-tauri/tauri.conf.json"
 cat >"$s/scripts/supply-chain/vendor-sbom.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -55,12 +54,12 @@ grep -q 'INCOMPLETE' "$t/se" && ok "skip warns INCOMPLETE" || bad "no INCOMPLETE
 # ---- fail closed ----
 expect_fail "vendor part fails" 1 "part vendor failed" env STUB_VENDOR=fail bash "$L" -o "$t/out" --skip webkit
 expect_fail "vendor part empty" 1 "part vendor is not a non-empty" env STUB_VENDOR=empty bash "$L" -o "$t/out" --skip webkit
-mv "$s/packaging/flatpak/dev.koto.opensidian.yml" "$t/manifest.yml"
+mv "$s/packaging/flatpak/com.madewithtea.opensidian.yml" "$t/manifest.yml"
 expect_fail "flatpak input missing" 1 "part flatpak: input" bash "$L" -o "$t/out" --skip webkit
 rm -rf "$t/out"; run bash "$L" -o "$t/out" --skip webkit --skip flatpak
 check "flatpak input missing + --skip flatpak: rc=0, skipped == flatpak webkit" "$t/out/opensidian-9.8.7.cdx.json" \
   '(.metadata.properties | from_entries)["opensidian:sbom-local:skipped"] == "flatpak webkit"'
-mv "$t/manifest.yml" "$s/packaging/flatpak/dev.koto.opensidian.yml"
+mv "$t/manifest.yml" "$s/packaging/flatpak/com.madewithtea.opensidian.yml"
 expect_fail "unknown --skip part" 2 "unknown part" bash "$L" -o "$t/out" --skip bogus
 expect_fail "bad --webkit mode" 2 "usage" bash "$L" -o "$t/out" --webkit bogus
 expect_fail "every part skipped" 1 "every part skipped" bash "$L" -o "$t/out" --skip rust --skip vendor --skip flatpak --skip webkit

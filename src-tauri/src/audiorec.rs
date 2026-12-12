@@ -87,9 +87,8 @@ fn with_slot<T>(label: &str, f: impl FnOnce(&mut Slot) -> T) -> T {
 }
 
 fn mint() -> Option<String> {
-    use std::io::Read;
     let mut b = [0u8; 16];
-    std::fs::File::open("/dev/urandom").ok()?.read_exact(&mut b).ok()?;
+    crate::vaultfs::os_random(&mut b).ok()?;
     Some(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
@@ -361,7 +360,7 @@ pub fn install_then<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>, done: impl F
     let mock = mock_on(std::env::var(MOCK_ENV).ok().as_deref());
     let r = w.with_webview(move |pw| {
         use webkit2gtk::{PermissionRequestExt, SettingsExt, UserMediaPermissionRequestExt, WebViewExt};
-        use gtk::glib::{translate::ToGlibPtr, Cast, ObjectExt};
+        use gtk::glib::{prelude::{Cast, ObjectExt}, translate::ToGlibPtr};
         let wv = pw.inner();
         if let Some(st) = WebViewExt::settings(&wv) {
             st.set_enable_media_stream(true);
@@ -424,7 +423,7 @@ pub fn install_then<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>, done: impl F
 /// or off set while the question was open still refuses. No row / no place = denied, nothing asked.
 #[cfg(target_os = "linux")]
 fn dev_ask(wv: &webkit2gtk::WebView, label: &str, kind: crate::devperm::Kind, req: webkit2gtk::PermissionRequest) {
-    use gtk::glib::Cast;
+    use gtk::glib::prelude::Cast;
     use gtk::prelude::WidgetExt;
     use webkit2gtk::PermissionRequestExt;
     let Some(field) = crate::devperm::row_field(kind) else {
@@ -472,7 +471,7 @@ thread_local! {
 /// rec_indicator) until the camera is released. Both marks via title_with, one order.
 #[cfg(target_os = "linux")]
 fn cam_mark(wv: &webkit2gtk::WebView, label: &str, on: bool) {
-    use gtk::glib::{Cast, ObjectExt};
+    use gtk::glib::prelude::{Cast, ObjectExt};
     use gtk::prelude::{GtkWindowExt, WidgetExt};
     cam_set(label, on);
     let Some(gw) = wv.toplevel().and_then(|t| t.downcast::<gtk::Window>().ok()) else {
@@ -515,7 +514,7 @@ thread_local! {
 #[cfg(target_os = "linux")]
 fn embed_drop(label: &str) {
     use gtk::prelude::{ContainerExt, WidgetExt, WidgetExtManual};
-    use gtk::glib::Cast;
+    use gtk::glib::prelude::Cast;
     if let Some(w) = EMBED.with(|o| o.borrow_mut().remove(label)) {
         if let Some(p) = w.parent() {
             if let Ok(c) = p.downcast::<gtk::Container>() {
@@ -533,7 +532,7 @@ pub fn rec_offscreen<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>, app_win: &t
     let l2 = label.clone();
     let r = w.with_webview(move |pw| {
         use gtk::prelude::{ContainerExt, WidgetExt};
-        use gtk::glib::Cast;
+        use gtk::glib::prelude::Cast;
         let widget: gtk::Widget = pw.inner().upcast();
         if let Some(p) = widget.parent() {
             if let Ok(c) = p.downcast::<gtk::Container>() {
@@ -549,7 +548,7 @@ pub fn rec_offscreen<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>, app_win: &t
     }
     let r = app_win.with_webview(move |pw| {
         use gtk::prelude::{BoxExt, ContainerExt, WidgetExt};
-        use gtk::glib::Cast;
+        use gtk::glib::prelude::Cast;
         let Some(widget) = EMBED.with(|o| o.borrow().get(&l2).cloned()) else { return };
         let main: gtk::Widget = pw.inner().upcast();
         let Some(host) = main.parent() else {
@@ -818,6 +817,7 @@ mod tests {
         let _ = fs::remove_dir_all(&r); // reason: test cleanup
     }
 
+    #[cfg(unix)]
     #[test]
     fn audiorec_save_refusals_write_nothing() {
         let r = vault("refuse");

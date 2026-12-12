@@ -7,7 +7,9 @@
 # release.yml calls this workflow (job `macos`, workflow_call): the universal .dmg, the per-arch zips
 # and every macOS SBOM go into the DRAFT release and SHA256SUMS, and draft-release needs every job
 # here green (per-arch build + full test, universal assembly, launch smoke on both arches, CVE scans).
-# It also runs alone on PRs (paths below) and by workflow_dispatch.
+# It also runs alone on push to main, v*-release (NOT develop, operator 2026-12-04 06:38Z) and release/** (paths below) and by
+# workflow_dispatch; NO pull_request (operator 2026-12-04: no CI on non develop/main/release branches),
+# and every job carries the BRANCH GUARD if: (see above jobs:).
 #
 # Per arch (matrix `build`, native runner, no cross-compile):
 #   build    Rust from rust-toolchain.toml, dist manifest sha256 + rustc commit verified by
@@ -65,7 +67,11 @@ on:
       dmg_sha256:
         description: 'sha256 of the universal dmg (from the job that built it)'
         value: ${{ jobs.universal.outputs.dmg_sha256 }}
-  pull_request:
+  # operator 2026-12-04: no CI on non develop/main/release branches -> NO pull_request (supersedes the
+  # 2026-11-27 "release PRs (base main) only" trigger); push to the integration + release branches,
+  # same paths filter as before.
+  push:
+    branches: [main, 'v*-release', 'release/**']
     paths:
       - 'src-tauri/**'
       - 'ui/**'
@@ -92,8 +98,21 @@ env:
   CARGO_NET_RETRY: '5'
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
+# BRANCH GUARD (operator 2026-12-04: no CI - builds, tests, SBOM - on non develop/main/release
+# branches). Every job below carries the same job-level if: as defense in depth on top of on:,
+# which old branch copies of this file can bypass. True only for schedule / workflow_dispatch /
+# release / workflow_run, or a ref of develop, main, release/**, v*-release or a v* tag. A
+# workflow_call sees its CALLER's event and ref, so release.yml (tags v*, v*-release) passes.
 jobs:
   build:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: build + test macOS ${{ matrix.arch }} (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -178,7 +197,7 @@ jobs:
             echo "IMAGE=${ImageOS:-?} ${ImageVersion:-?}"
             echo "BINARY_SHA256=$(shasum -a 256 "$B" | cut -c1-64)"
           } | tee "$RUNNER_TEMP/info/build-info-macos-$ARCH.env"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-info-macos-${{ matrix.arch }}
           path: ${{ runner.temp }}/info/build-info-macos-${{ matrix.arch }}.env
@@ -251,7 +270,7 @@ jobs:
           mkdir "$RUNNER_TEMP/chk" && ditto -x -k "$D/$Z" "$RUNNER_TEMP/chk"
           cmp "$RUNNER_TEMP/chk/Opensidian.app/Contents/MacOS/opensidian" src-tauri/target/release/opensidian
           ls -l "$D"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opensidian-${{ steps.ver.outputs.version }}-macos-${{ matrix.arch }}-unsigned.app.zip
           path: |
@@ -259,7 +278,7 @@ jobs:
             ${{ runner.temp }}/dist/opensidian-${{ steps.ver.outputs.version }}-macos-${{ matrix.arch }}-unsigned.app.zip.sha256
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # #275: the 256px member unpacked from the built icon.icns + sha256s (gray-tile icon proof)
         with:
           name: icon-evidence-macos-${{ matrix.arch }}
@@ -275,7 +294,7 @@ jobs:
           (cd "$RUNNER_TEMP/bin" && shasum -a 256 "$N" | tee "$N.sha256")
           [ "$(cut -c1-64 "$RUNNER_TEMP/bin/$N.sha256")" = "$(sed -n 's/^BINARY_SHA256=//p' "$RUNNER_TEMP/info/build-info-macos-$ARCH.env")" ] \
             || { echo "::error::binary sha256 != build-info BINARY_SHA256"; exit 1; }
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bin-macos-${{ matrix.arch }}
           path: |
@@ -298,7 +317,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "cargo test rc=$rc"
           exit "$rc"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # the log of the step above, also when it failed (the job stays red)
         if: ${{ !cancelled() }}
         with:
@@ -309,6 +328,14 @@ jobs:
 
 
   chrome-dom:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     # #275: the right-hand window-control strip is gone under html.os-mac and unchanged without it
     # (Linux/Windows), read as COMPUTED styles in WebKit (Safari = the WKWebView engine) from the real
     # ui/style.css + ui/index.html markup. Independent of the build (no compile).
@@ -328,7 +355,7 @@ jobs:
           bash packaging/macos/chrome-dom-check.sh 2>&1 | tee "$L" || rc=$?
           { echo "### #275 chrome DOM check (rc=$rc)"; echo '```'; cat "$L"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: chrome-dom-macos
@@ -337,12 +364,19 @@ jobs:
           retention-days: 14
 
   universal:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: universal app (lipo) + dmg
     needs: build
     # the thin binaries are uploaded before the test step: a red test must not hide the dmg (the
     # workflow, and with it the release, still fails). A missing binary (the build itself failed)
     # fails the download below -> fail closed.
-    if: ${{ !cancelled() }}
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
@@ -353,12 +387,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: bin-macos-*
           path: ${{ runner.temp }}/bin
           merge-multiple: true
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: build-info-macos-*
           path: ${{ runner.temp }}/info
@@ -479,7 +513,7 @@ jobs:
           plutil -p "$P"
           ln -s /Applications "$D/Applications"
           ls -la "$D" "$C" "$C/MacOS"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # #275: the 256px member unpacked from the universal app icon.icns + sha256s
         with:
           name: icon-evidence-macos-universal
@@ -516,7 +550,7 @@ jobs:
           echo "dmg=$DMG" >> "$GITHUB_OUTPUT"; echo "sha256=$S" >> "$GITHUB_OUTPUT"
           ls -l "$O"
           { echo "### $DMG"; echo '```'; echo "format $FMT, $(stat -f %z "$O/$DMG") bytes"; cat "$O/$DMG.sha256"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.dmg.outputs.dmg }}
           path: |
@@ -526,6 +560,14 @@ jobs:
           retention-days: 14
 
   smoke:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: launch smoke universal app on ${{ matrix.uname }} (${{ matrix.runner }})
     needs: universal
     runs-on: ${{ matrix.runner }}
@@ -541,7 +583,7 @@ jobs:
       DMG: ${{ needs.universal.outputs.dmg }}
       DMG_SHA256: ${{ needs.universal.outputs.dmg_sha256 }}
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.universal.outputs.dmg }}
           path: ${{ runner.temp }}/dmg
@@ -625,7 +667,7 @@ jobs:
           echo "GUI smoke $UNAME: booted=$booted alive_after_20s=$alive" | tee -a "$RUNNER_TEMP/smoke-$UNAME.log"
           { echo "### launch smoke $UNAME"; echo '```'; cat "$RUNNER_TEMP/smoke-$UNAME.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           [ "$booted" -eq 1 ] && [ "$alive" -eq 1 ] || { echo "::error::universal app did not boot and stay up on $UNAME"; exit 1; }
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: smoke-macos-${{ matrix.uname }}
@@ -638,11 +680,18 @@ jobs:
           retention-days: 14
 
   sbom:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: macOS SBOM + CVE scan ${{ matrix.arch }}
     needs: build
     # build-info is uploaded before the test step: a red test must not hide the SBOM. A missing
     # build-info (the build itself failed) fails the download below -> fail closed.
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -658,7 +707,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build-info-macos-${{ matrix.arch }}
           path: ${{ runner.temp }}/info
@@ -685,7 +734,7 @@ jobs:
           jq -c '.components[] | select(."bom-ref" | startswith("os:"))' "$F"
           (cd "$RUNNER_TEMP/out" && sha256sum "$(basename "$F")" | tee "$(basename "$F").sha256")
           echo "file=$(basename "$F")" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-macos-${{ matrix.arch }}
           path: |
@@ -730,18 +779,25 @@ jobs:
 
 
   sbom-universal:
+    # branch guard: see BRANCH GUARD above jobs:
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'release' || github.event_name == 'workflow_run' ||
+       github.ref == 'refs/heads/main' ||
+       startsWith(github.ref, 'refs/heads/release/') ||
+       (startsWith(github.ref, 'refs/heads/v') && endsWith(github.ref, '-release')) ||
+       startsWith(github.ref, 'refs/tags/v')) }}
     name: macOS universal SBOM + CVE scan
     needs: build
     # build-info is uploaded before the test step: a red test must not hide the SBOM. A missing
     # build-info (a build itself failed) fails the checks below -> fail closed.
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: build-info-macos-*
           path: ${{ runner.temp }}/info
@@ -777,7 +833,7 @@ jobs:
           jq -c '.components[] | select(."bom-ref" | startswith("os:"))' "$F"
           (cd "$RUNNER_TEMP/out" && sha256sum "$(basename "$F")" | tee "$(basename "$F").sha256")
           echo "file=$(basename "$F")" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-macos-universal
           path: |

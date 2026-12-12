@@ -7,6 +7,13 @@
 // macOS port: Mod is Cmd on macOS and Ctrl elsewhere (ui/plugins/api-core.js Keymap uses the same test);
 // MODNAME is how labels and hints spell it. A physical Ctrl on macOS is not Mod (it stays the editor's).
 const OS_MAC = /Mac/.test(navigator.platform);
+const OS_WIN = /Win/.test(navigator.platform);   // the vault picker uses the system folder dialog there (winFolderMode)
+// #439 window corners (Linux only; the state lives up here so the census can read it from the first title on)
+const OS_LINUX = !OS_MAC && !OS_WIN && /Linux|X11|BSD/.test(navigator.platform);
+const WC_MODES = [["round", "Round"], ["square", "Edgy"]];
+let wcSet = "round";                       // the vault's appearance.json opensidianWindowCorners (absent = round)
+let wcSt = { max: false, full: false, tiled: false, comp: false };   // win_rect: maximized / fullscreen / tiled / composited
+let wcSeq = 0, wcT1 = 0, wcT2 = 0;
 const modKey = e => !!(e && (OS_MAC ? e.metaKey : e.ctrlKey));
 const MODNAME = OS_MAC ? "Cmd" : "Ctrl";
 if (OS_MAC) document.documentElement.classList.add("os-mac");   // style.css: native traffic lights, no own window buttons
@@ -759,6 +766,20 @@ function tagSearch(tag) {                  // pane row / inline pill -> search "
 // Outline: nested collapsible heading tree; click scrolls the focused
 // group's view to that heading; the heading at the viewport top is .active
 let tocHeads = [], ulOpen = false;
+let tocCur = null, tocRow = null;          // toc-follow (#488): last active line + its row
+/* toc-follow (#488): keep the active outline row visible in the list - an
+   enhancement beyond stock 1.13.7, whose outline never scrolls by itself.
+   Runs on a section change only. Nearest edge, instant; no scroll while the
+   pointer rests on the list (the user is reading/clicking it), and a list the
+   user scrolled stays put until the note reaches another section. */
+function tocReveal(box, row) {
+  if (box.matches(":hover")) return;       // no fight with the user's pointer
+  if (!row.getClientRects().length) return; // inside a collapsed parent: leave it
+  const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+  if (r.top >= b.top && r.bottom <= b.bottom) return;   // already in view: no scroll
+  // scroll #toclist only (scrollIntoView would also move the sidebar/ancestors)
+  box.scrollTop += r.top < b.top ? r.top - b.top : r.bottom - b.bottom;
+}
 async function rOutline(n) {
   const box = $("toclist"), gen = ++tocGen;
   let heads;                               // #315: fetch first, the painted rows stay until the swap
@@ -839,8 +860,15 @@ function tocSync() {                       // highlight the heading at the viewp
   let cur = null;
   for (const h of tocHeads) if (h.line <= top) cur = h.line; else break;
   if (cur === null) cur = tocHeads[0].line;
-  for (const r of $("toclist").querySelectorAll(".tocrow"))
-    r.classList.toggle("active", +r.dataset.line === cur);
+  // toc-follow (#488): work only on a section change (not per scroll frame): move
+  // .active to the new row and reveal it in the Outline list
+  if (cur !== tocCur || !tocRow || !tocRow.isConnected) {
+    const box = $("toclist");
+    if (tocRow) tocRow.classList.remove("active");
+    tocRow = box.querySelector('.tocrow[data-line="' + cur + '"]');
+    tocCur = cur;
+    if (tocRow) { tocRow.classList.add("active"); tocReveal(box, tocRow); }
+  }
   const info = "toc:" + tocHeads.length + "@" + cur;
   if (info !== rpInfo) { rpInfo = info; updateTitle(); }
 }
@@ -1031,10 +1059,12 @@ function scLC(g, off) {
    or the selection, so there is nothing to restore. */
 function scMarks(g) { scPaint(g); }
 /* paint the set as ONE decoration range per hit: CM6 splits a range that
-   straddles a rendered <strong> into two spans itself. Only the lp surface is
-   painted — R25.13k measured that Obsidian paints NO highlight in the reading
-   renderer; the preview unwrap below clears what an older build left there. */
+   straddles a rendered <strong> into two spans itself. Only the lp surface gets
+   ranges; the reading view flashes the whole BLOCK of the hit (#483, scJump),
+   which the next paint (= the next result click) clears here, together with
+   any span an older build left there. */
 function scPaint(g) {
+  if (g.preview) for (const b of [...g.preview.querySelectorAll(":scope > ." + SC_MARK)]) b.classList.remove(SC_MARK);
   if (g.preview) for (const m of [...g.preview.querySelectorAll("span." + SC_MARK)]) {
     const p = m.parentNode;
     if (!p) continue;
@@ -1064,15 +1094,22 @@ async function scJump(g, hits) {
   if (!t || t.kind || !hits.length) return;
   const h0 = hits[0], p = scLC(g, h0.offset);
   if (t.mode === "reading") {
-    // R25.13k: a hit click NEVER changes the view mode. In reading mode Obsidian
-    // scrolls the PREVIEW renderer to centre the occurrence and does nothing
-    // else — no highlight, no caret (shots 51-53). The preview's text offsets
-    // are the rendered ones, so the occurrence is located with the find bar's
-    // own reading-view segment map (fRSegs) rather than with a source offset.
+    // R25.13k: a hit click NEVER changes the view mode, and puts no caret.
+    // #483: stock 1.13.7 scrolls the PREVIEW to the rendered block holding the
+    // hit's SOURCE line and flashes that block (is-flashing, srch-repro r2).
+    // The block comes from the source position (scPreviewEl), never from
+    // counting text occurrences: an embed whose note contains the term is
+    // rendered text but no source hit, and used to shift the count.
     scSet(g, []);
-    const el = scPreviewEl(g, h0);
-    if (el) scCenter(g.preview, el.offsetTop - g.preview.offsetTop, el.offsetHeight);
-    scInfo = "sc:" + curOf(g) + "@read|hl:0|top:" + Math.round(g.preview.scrollTop);
+    const hit = scPreviewEl(g, h0, p.l), el = hit && hit.el;
+    if (el) {
+      const P = g.preview, r = el.getBoundingClientRect(), top = r.top - P.getBoundingClientRect().top + P.scrollTop;
+      // a block taller than the viewport: centre the hit's line inside it (by its share of the block's source lines)
+      const f = r.height > P.clientHeight ? hit.f : -1;
+      if (f < 0) scCenter(P, top, r.height); else scCenter(P, top + f * r.height, 0);
+      el.classList.add(SC_MARK);
+    }
+    scInfo = "sc:" + curOf(g) + "@read|hl:" + (el ? 1 : 0) + "|top:" + Math.round(g.preview.scrollTop);
     updateTitle();
     return;
   }
@@ -1134,22 +1171,37 @@ async function scJump(g, hits) {
            "|row:" + Math.round(rt) + "x" + Math.round(rh);
   updateTitle();
 }
-/* the reading-view block holding a hit: the rendered text is not the source
-   text, so the occurrence is found by its INDEX among the note's hits (the
-   n-th match in document order), never by a second search of the buffer. */
-function scPreviewEl(g, h) {
-  if (!g.preview) return null;
-  const { segs } = fRSegs(g.preview);
+/* #483: the reading-view block holding a hit, by its SOURCE line: top-level
+   block k of the preview starts at source line pvLines[k] (1-based, the
+   renderer's own block_lines, the map R35 scroll sync uses), so the block is
+   the last one starting at or before the hit's line. -> { el, f }, f = the
+   line's share of the block's source lines (for blocks taller than the view).
+   Only if that map is out of step with the DOM, fall back to the n-th rendered
+   occurrence of the query, skipping text inside embeds (not source hits). */
+function scPreviewEl(g, h, line) {
+  const P = g.preview;
+  if (!P) return null;
+  const ch = P.children, bl = g.pvLines;
+  if (ch.length && bl && bl.length === ch.length) {
+    let i = 0;
+    while (i + 1 < bl.length && bl[i + 1] - 1 <= line) i++;
+    const a = bl[i] - 1, b = i + 1 < bl.length ? bl[i + 1] - 1 : a + 1;
+    return { el: ch[i], f: Math.min(1, Math.max(0, (line - a) / Math.max(1, b - a))) };
+  }
+  const { segs } = fRSegs(P);
   let k = h.nth || 0;
   const q = (h.text || "").toLowerCase();
-  if (!q) return g.preview.firstElementChild;
+  if (!q) return P.firstElementChild ? { el: P.firstElementChild, f: 0 } : null;
   for (const s of segs) {
+    const e = s.n.parentElement;
+    if (!e || e.closest(".markdown-embed,.internal-embed")) continue;
     const low = (s.n.nodeValue || "").toLowerCase();
     let i = low.indexOf(q);
     while (i >= 0) {
       if (k === 0) {
-        const e = s.n.parentElement;
-        return e ? (e.closest("p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td") || e) : null;
+        let top = e;
+        while (top.parentElement && top.parentElement !== P) top = top.parentElement;
+        return top.parentElement === P ? { el: top, f: 0 } : null;
       }
       k--;
       i = low.indexOf(q, i + 1);
@@ -2529,7 +2581,56 @@ $("bmebox").addEventListener("keydown", e => {
   setTimeout(updateTitle, 0);                       // a <select> changed by arrow keys publishes its new value
 });
 $("bmebox").addEventListener("mousedown", e => { if (e.target === $("bmebox")) e.preventDefault(); });   // click-off is not Save
+/* goal fh098 FR-ENTRY-04: right-click on a row of a multi-row explorer selection (shift-click range, treeRange) opens the
+   SELECTION's menu, as stock: "New folder with selection (N items)" / "Move N items to..." / "Bookmark..." / "Delete",
+   and no per-file row (no "Open version history": history is per file). Rows this build cannot back for a set of
+   files stay visible but disabled with the reason (the tab menu's pattern); Bookmark adds every selected file that is
+   not bookmarked yet. [mt:multi:<N>] names the menu. Returns false when the clicked row is not in a multi selection. */
+function treeMultiMenu(e, path) {
+  if (!(treeSel.length > 1 && treeSel.includes(path))) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  const sel = treeSel.slice(), n = sel.length;
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  const { item, sep } = bmMenuItems(m);
+  item("New folder with selection (" + n + " items)", null, "Not available for a selection yet: move the files one by one");
+  sep();
+  item("Move " + n + " items to...", null, "Not available for a selection yet: use each file's Move");
+  item("Bookmark...", async () => {
+    for (const p of sel) {
+      const nm = /\.md$/i.test(p) ? wsPathIn(p) : null;
+      if (nm != null && notesCache.includes(nm)) { if (!bmCache.includes(nm)) await toggleBm(nm); }
+      else if (!bmHasPath(p)) await toggleBmPath(p);
+    }
+  });
+  sep();
+  item("Delete", null, "One file at a time: use the file's own Delete");
+  m.dataset.mt = "multi:" + n;
+  placeMenu(m, e.clientX, e.clientY);
+  return true;
+}
+/* goal fh098 FR-ENTRY-05: the explorer menu of a non-note, non-canvas file (image, PDF, audio, ...). Stock lists
+   "Open version history" there too (the modal then offers no snapshot: only Markdown is snapshotted). */
+function otherFileMenu(e, p) {
+  if (treeMultiMenu(e, p)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "ctxmenu";
+  const { item, sep } = bmMenuItems(m);
+  item(I18N.m("Move file to..."), () => openMoveModal(p));   // #485: stock's folder prompt
+  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));
+  if (frOn()) { sep(); item(I18N.m("Open version history"), () => FR.open(p)); }
+  sep();
+  item(I18N.m("Rename..."), () => exRenStart("file", p));   // #485: inline in the row, the extension kept
+  m.dataset.mt = "file:" + p.replace(/[|\]]/g, "");
+  placeMenu(m, e.clientX, e.clientY);
+}
 function noteMenu(e, nm) {                 // right-click a tree note row
+  if (treeMultiMenu(e, wsPathOut(nm))) return;   // FR-ENTRY-04: a multi selection has its own menu
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
@@ -2550,6 +2651,10 @@ function noteMenu(e, nm) {                 // right-click a tree note row
     item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into");   // REQ-16 EXCEPTION
     sep(); }
   mkItem(bmCache.includes(nm) ? "Remove bookmark" : "Bookmark", () => toggleBm(nm));
+  /* goal fh098 / stock A16: the file menu's "Open version history" opens the File recovery modal for this note (stock
+     routes it through the Sync modal's "Open local history"; this build has no Sync, RESULT.md DEVIATIONS). Absent while
+     File recovery is off: there is nothing to open (stock A17 shows no row without its history provider). */
+  if (frOn()) mkItem(I18N.m("Open version history"), () => FR.open(nm + ".md"));
   /* CVR-A-087 / issue #101: the row names the note, so its menu renames it — IN THE ROW, as stock
      (exRenStart): no tab is opened or navigated, no modal. The disk move and the link prompt stay
      renameThenAsk's. Only a row that is not painted (never, from its own menu) falls back to F2's prompt. */
@@ -2674,16 +2779,24 @@ async function createNote(name, content) {
   return "ok";
 }
 
-async function writeNote(name, content) {   // every save funnels here so graphs live-update
+// as-encode (#474) harness counter: running total of bytes TextEncoder-encoded on the main thread by saves.
+// Nothing on the save path encodes any more (the byte count comes from write_note), so it stays 0;
+// it is still emitted on every save span so the harness can tell 0 apart from a missing counter.
+const saveEncBytes = 0;
+async function writeNote(name, content, expect) {   // every save funnels here so graphs live-update
   const t0 = perf.now();
-  await inv("write_note", { name, content });   // F1: REJECTS if the bytes did not land
+  // F1: REJECTS if the bytes did not land. pf-save: -> the file's stamp; `expect` = refuse "stale" unless the disk still has it
+  // as-encode (#474): -> { stamp, bytes } (bytes = the UTF-8 size the backend wrote, see WriteRes)
+  const r = await inv("write_note", expect ? { name, content, expect } : { name, content });
   await afterWrite(name);
-  perf.mark("save", t0, { bytes: content.length });
+  perf.mark("save", t0, { bytes: content.length, enc_bytes: saveEncBytes });
+  return r;
 }
 async function afterWrite(name) {           // bookkeeping shared by write + create
   markStale(name);                          // R20: inactive tabs on this note re-read on activation
   const fresh = !notesCache.includes(name);
-  if (fresh) await refreshTree();           // R20: a NEW note is the only save that changes the tree
+  blInvalidate(fresh ? null : name);        // pf-save: only a status bar showing THIS existing note keeps its backlink count
+  if (fresh) await refreshTree();          // R20: a NEW note is the only save that changes the tree
   if (PLGNW) try { PLGNW(name, fresh); } catch (e) { console.error("[plugin] noteWritten:", e); }   // plugins: create / modify + re-index, like stock
   for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
   /* perfhunt P9: the Backlinks tab of note X lists OTHER notes only (linked
@@ -2743,13 +2856,19 @@ function saveCleared() {
 // title is an async IPC behind the save, so a bare [buf:] can predate it).
 let svqN = 0, svqB = 0;
 function svqTok() { return " [svq:" + svqN + "," + svqB + "]"; }
-async function saveNote(name, content) {    // true == the bytes are on disk
-  try { await writeNote(name, content); }
-  catch (e) { saveFailed(name, e); return false; }
-  svqN++; svqB = new TextEncoder().encode(content).length;
+// truthy == the bytes are on disk (the stamp string when the backend sent one); with
+// `expect` (pf-save, saveBuf1 only) null == the disk is no longer that stamp, nothing written
+// as-encode (#474): svqB comes from the write result (the backend's UTF-8 byte count). It used to be
+// `new TextEncoder().encode(content).length` here: a whole-note encode on the main thread after
+// every autosave (50k lines = MBs per save), only to feed this census token.
+async function saveNote(name, content, expect) {
+  let r, st;
+  try { r = await writeNote(name, content, expect); st = r && r.stamp; }
+  catch (e) { if (expect && errStr(e) === "stale") return null; saveFailed(name, e); return false; }
+  svqN++; svqB = r.bytes;
   requestAnimationFrame(updateTitle);         // publish [svq:] (one coalesced title per frame)
   saveCleared();
-  return true;
+  return typeof st === "string" && st ? st : true;
 }
 
 /* F2 (dataloss-audit): a timer armed in vault A fires AFTER the swap and
@@ -3058,6 +3177,13 @@ let wsWrites = 0;        // successful write_workspace calls THIS PROCESS (censu
 let wsRestored = 0;      // leaves rebuilt from the file on this launch
 let wsDropped = 0;       // R28.17: leaves whose file was gone, dropped instead of failing
 let wsT = null, wsLast = "", wsIds = {}, wsInFlight = null;
+/* R28.7 boot hold: NO layout write until the launch restore has run. enterVault paints the empty
+   boot layout (renderLayout -> updateTitle -> wsTouch) and then awaits css, Props, the tree,
+   bookmarks and list_notes before wsApply. On a loaded machine that gap exceeds WS_MS: the throttle
+   fired and wrote the EMPTY boot layout over the saved workspace.json, and a kill before the
+   restored layout was written back made the next launch boot into an empty New tab (harness m5,
+   m5a -> m5b). Released, with one write armed, right after wsApply in enterVault. */
+let wsHold = true;
 let wsGrp = {};          // W3: link-group key ("L<link>" | "G<group id>") -> the 16-hex `group` value on file
 /* W4 (F6, frozen): what this app does not understand it hands back unchanged.
      wsExtra   top-level keys other than WS_TOP, in file order (Obsidian drops
@@ -3262,7 +3388,7 @@ function wsDoc() {
    one stringify and no IPC. */
 const WS_MS = 400;
 function wsTouch() {
-  if (!state || !vaultPath || wsT) return;
+  if (!state || !vaultPath || wsT || wsHold) return;
   wsT = setTimeout(() => wsFlush(), WS_MS);
 }
 /* W6 — OFF THE note_open PATH. The throttle timer can fall due in the middle of
@@ -4284,10 +4410,11 @@ function utBuild() {             // pane/focus census in the window title (headl
   if (md && isLp(ft.mode) && fg().lpActive) md += ":" + fg().lpActive.l0;
   if (md) md += "]";
   if (lpMs >= 0) md += " [lp:" + lpMs + "]";     // perf: last lpRender ms
+  if (treeLast) md += " [tbuild:" + treeLast + "]";   // pf-tree: rows created / rows listed by the last tree change
   /* R25.13 census — the ONE headless record of a search-result click, read by
      scripts/gate.sh phase srclick:
        [sc:<note>@<line>.<col>|hl:<ranges>|top:<scrollTop>]  (source / lp)
-       [sc:<note>@read|hl:0|top:<preview scrollTop>]         (reading, R25.13k)
+       [sc:<note>@read|hl:0|1|top:<preview scrollTop>]       (reading, R25.13k, #483)
      plus [scm:<spans>/<ranges>] read from the LIVE DOM of the focused pane, so
      the phase can tell "a range is remembered" from "a range is painted": the
      decoration is what the user sees, and the offsets alone would let a broken
@@ -4557,7 +4684,7 @@ function utBuild() {             // pane/focus census in the window title (headl
   // a drag is up, [mv:<old>><new>/<files linking in>] for the last completed move.
   if (dragTok) md += " [dragt:" + dragTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
   if (mvTok) md += " [mv:" + mvTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
-  md += " [zoom:" + zoomTok + "]" + qfsTok() + fontsTok();   // fontwheel [qfs:] beside it. R36: always present — a probe must be able to read "still at 100%"
+  md += " [zoom:" + zoomTok + "]" + qfsTok() + fontsTok() + accTok();   // fontwheel [qfs:] beside it. R36: always present — a probe must be able to read "still at 100%"
   // R15.2 font probe: bundled @font-face entries that actually LOADED (lazy: a face loads when text first uses it) -> [fonts:SourceCodePro/400/normal|...]
   { const fl = document.fonts ? [...document.fonts].filter(f => f.status === "loaded").map(f => f.family.replace(/[" ]/g, "") + "/" + f.weight + "/" + f.style) : [];
     if (fl.length) md += " [fonts:" + fl.join("|") + "]"; }
@@ -5313,7 +5440,7 @@ function tabMenu(e, g, i, hdr) {
   item(I18N.m("Copy path"), null, "Missing subsystems: submenu panels in ctxmenu (the parent menu stays OPEN beside a child panel; ours can only rebuild itself in place) and a programmatic clipboard write (the only clipboard access in the tree is inside real copy/paste events, ui/editor.js)");
   // ---- group 7 (2 rows) ----
   sep();
-  item(I18N.m("Open version history"), null, "Missing subsystem: file history — nothing here keeps a revision of a note to show changes from or restore");
+  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(tab.name + ".md"); });   // WIRED: goal fh098, the File recovery modal for this note (stock A16 ends there; no Sync modal, RESULT.md DEVIATIONS)
   item(I18N.m("Open linked view"), null, "Missing subsystem: submenu panels in ctxmenu — four of its five children already have backends here (R7 local graph, backlinks, outgoing, outline), so this is the highest-value row in this list");
   // ---- group 8 (3 rows) ----
   sep();
@@ -5514,16 +5641,25 @@ function mswpWatch(g) {   // after setMode's synchronous work: force the layout,
     const steps = ["ev", "flush", "apply", "render", "html", "blines", "wire", "lp", "ss", "layout", "paint", "settle"]
       .map(k => R(s[k] || 0)).join("~");
     const top = ssAnchor(g);
-    mswp.seq++;
-    mswp.tok = " [msi:" + mswp.seq + ":" + c.dir + ":" + c.kind + ":" + R(end - c.t0) + ":" + steps + ":" +
-               (top == null ? "-" : Math.round(top * 100) / 100) + ":" + R(maxgap) + "]" +
-               (c.dir[0] === "e" && mswp.ssa && mswp.ssa !== "-" ? " [ssa:" + mswp.ssa + "]" : "");
-    if (t && t.mode === "reading") {   // fingerprint, outside the measured window
-      const h = g.preview.innerHTML; let x = 0x811c9dc5;
-      for (let i = 0; i < h.length; i++) { x ^= h.charCodeAt(i); x = Math.imul(x, 0x01000193); }
-      mswp.pvh = " [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]";
-    } else mswp.pvh = "";
-    updateTitle();
+    const ssa = mswp.ssa;
+    const pub = () => {
+      mswp.seq++;
+      mswp.tok = " [msi:" + mswp.seq + ":" + c.dir + ":" + c.kind + ":" + R(end - c.t0) + ":" + steps + ":" +
+                 (top == null ? "-" : Math.round(top * 100) / 100) + ":" + R(maxgap) + "]" +
+                 (c.dir[0] === "e" && ssa && ssa !== "-" ? " [ssa:" + ssa + "]" : "");
+      if (t && t.mode === "reading") {   // fingerprint, outside the measured window
+        const h = g.preview.innerHTML; let x = 0x811c9dc5;
+        for (let i = 0; i < h.length; i++) { x ^= h.charCodeAt(i); x = Math.imul(x, 0x01000193); }
+        mswp.pvh = " [pvh:" + (x >>> 0).toString(16) + "/" + g.preview.children.length + "]";
+      } else mswp.pvh = "";
+      updateTitle();
+    };
+    // 098 note embeds fill after the reading DOM is in (EdSync.embedPaint: read_note + render_view per
+    // embed), so the fingerprint waits for them: published with [msi:] together, so a reader that saw
+    // the new [msi:] reads the [pvh:] of the complete output. The measured numbers above are unchanged.
+    // Cap 20 s: at load avg 26 the 3 s default ran out on MS-30k (f3 on 0f010fd) and hashed a partial share.
+    if (t && t.mode === "reading" && typeof EdSync !== "undefined" && EdSync._ePend) EdSync.embedIdle(20000).then(pub);
+    else pub();
   };
   const frame = ts => {
     frames++;
@@ -6700,11 +6836,24 @@ async function loadActive(g) {
   setInlineTitle(v, n);              // #20: the rendered filename, before any body render
   if (n) mruTouch(n);                // m5: quick-switcher MRU order
   const m = t ? t.mode : "livepreview";
+  // editsync (098, FR-CONC-08): a stale view that already holds the disk bytes (it followed them) keeps its
+  // state — a fresh-state re-read would wipe its undo history (ctrl+z must still undo a followed Restore)
+  if (t && n && v.loaded && t.stale && v.name === n && Ed.cm(g)) {
+    try { const d = await inv("read_note", { name: n }); if (d === Ed.text(g)) { t.stale = false; t.base = d; } } catch (e) { /* re-read below */ }
+  }
+  let rerender = !!(t && t.rerender);   // a render setting flipped while this reading view sat retained (slbCtl / propsdoc)
+  if (t) delete t.rerender;
   if (!t || !v.loaded || t.stale || v.name !== n) {   // v.name: navigate() renames the tab in place
+    rerender = false;                // the re-read below renders it anyway
+    // T2 099 mswdom: a loaded view taking ANOTHER note (in-place open: link, switcher Enter since #431, graph)
+    // starts at the top like stock; CM6 setState keeps the scroller's px, so the new note opened scrolled
+    const other = !!(v.loaded && v.name && n && v.name !== n);
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
+    if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
     if (t) { t.base = g.editor.value; t.stale = false; v.loaded = true; }  // R11: disk base
-    if (m === "reading") await preview(g);
+    if (m === "reading") { if (other) g.preview.scrollTop = 0; await preview(g); if (other) g.preview.scrollTop = 0; }
+    else if (other && !isLp(m)) g.editor.scrollTop = 0;
     else if (isLp(m)) {
       await lpRender(g, -1, 0, true);
       // plug-top5: a freshly opened note has its caret at the top, focused when it is the focused pane
@@ -6713,8 +6862,11 @@ async function loadActive(g) {
       // goal mt-fix: focus only if nothing else took the keyboard while the note loaded — a big note's render can end
       // after the user opened the quick switcher (or any prompt); stealing focus then sent the typed query into the note
       if (n && Ed.cm(g)) Ed.home(g, 0, 0, g === fg() && !typingElsewhere(g));   // goal mt-fix: the caret only — no raw row opens on open ([mode:lp])
+      if (other && Ed.cm(g)) Ed.scrollToTop(Ed.cm(g), 0);   // in-place open: the top of the new note (above)
     }
   } else if (isLp(m) && v.snap && Ed.cm(g)) Ed.land(Ed.cm(g), v.snap);   // #125/#137: the retained edit position, as a CM6 effect
+  if (rerender && n && m === "reading") await preview(g);   // same text, new render options: no re-read, undo history kept
+  if (n && FR && FR.activated) FR.activated(n);   // goal fh098 FR-TRIG-16: a retained tab brought to the front is an open (no-op right after the re-read above)
   if (!t && emptyLeaf(g)) showEmptyLeaf(g);   // #242: no tab = stock's empty "New tab" leaf, not a blank editor
   renderTabs(g);
   treeHighlight();
@@ -6842,11 +6994,11 @@ async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED gro
    - middle click, Ctrl/Cmd click and menu "Open in new tab" open a NEW tab
      IMMEDIATELY RIGHT of the active one, focused, never deduped (REQ-6..9,11,14).
    rowOpen is the one seam the two row kinds share. */
-async function openNewTab(name, g = fg()) {   // ggclick: a graph click passes the graph's own group
+async function openNewTab(name, g = fg(), end = false) {   // ggclick: a graph click passes the graph's own group; end: append at the END (qsOpenNote, pinned active tab)
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: PV.openAs
   await act("note_open", { via: "newtab", tabs: g.tabs.length }, twOpen(async sp => {
     await flushSave(g);
-    const at = g.active >= 0 ? g.active + 1 : g.tabs.length;
+    const at = !end && g.active >= 0 ? g.active + 1 : g.tabs.length;
     // an INSERT at `at`, written without splice: the tabclose census (main.rs test
     // tabclose_every_removal_path_names_a_cause) counts every splice on g.tabs as a removal site
     const nt = mkTab(name);
@@ -7413,10 +7565,40 @@ function treeRowOf(kind, depth, html) {
   return t.cloneNode(true);
 }
 
-function renderNode(node, prefix, depth, out) {
+/* pf-tree (#474): a create / rename / delete re-lists the vault, but only the CHANGED rows touch the DOM.
+   Every row is keyed by its kind + vault path (treeKeep: key -> row, a folder also -> its .tkids box);
+   a key that is still listed keeps its element (a path fixes the parent box, the depth, the name and
+   every handler's closure), a new key gets a fresh row, a gone key's element is removed. treeReconcile
+   then puts each box's children in order with one insert per new / moved element and one remove per
+   gone one, so a single-file change is O(changed) DOM work instead of rebuilding all rows.
+   [tbuild:<rows created>/<rows listed>] (census) = the last tree change. */
+let treeKeep = new Map(), treeMade = 0, treeLast = "";
+function treeReconcile(box, want) {
+  const keep = new Set(want);
+  let c = box.firstChild;
+  for (const el of want) {
+    while (c && !keep.has(c)) { const nx = c.nextSibling; c.remove(); c = nx; }
+    if (c === el) c = c.nextSibling;
+    else box.insertBefore(el, c);
+  }
+  while (c) { const nx = c.nextSibling; c.remove(); c = nx; }
+}
+function renderNode(node, prefix, depth, out, old, keep) {
+  const want = [];
   for (const d of [...node.dirs.keys()].sort()) {
     const full = prefix ? prefix + "/" + d : d;
     const open = unfold.has(full);             // treefold: stock default = collapsed
+    const had = old.get("f:" + full);
+    if (had) {
+      had.row._n = node.dirs.get(d);
+      had.row.classList.toggle("open", open);
+      had.kids.classList.toggle("collapsed", !open);
+      keep.set("f:" + full, had);
+      renderNode(had.row._n, full, depth + 1, had.kids, old, keep);
+      want.push(had.row, had.kids);
+      continue;
+    }
+    treeMade++;
     const row = treeRowOf("f", depth, treeGuides(depth) +
       '<span class="tc">' + TREE_CHEV + '</span>' +
       '<span class="tfi">' + TREE_FOLDER + '</span>' +
@@ -7431,7 +7613,8 @@ function renderNode(node, prefix, depth, out) {
     row.addEventListener("mousedown", e => treeDragStart(e, full, true));   // cv-drop CV-100: a folder row drags onto a board (plugin drop only, never a move)
     const kids = document.createElement("div");
     kids.className = "tkids" + (open ? "" : " collapsed");
-    row.onclick = () => treeClickEaten() ? undefined : act("folder_toggle", { depth: full.split("/").length, open: !unfold.has(full), notes: node.dirs.get(d).notes.length, rows: kids.childElementCount }, () => {
+    row._n = node.dirs.get(d);                  // pf-tree: the folder's CURRENT node (a kept row is re-pointed)
+    row.onclick = () => treeClickEaten() ? undefined : act("folder_toggle", { depth: full.split("/").length, open: !unfold.has(full), notes: row._n.notes.length, rows: kids.childElementCount }, () => {
       const o = !unfold.has(full);              // o = it was collapsed, so it opens now
       o ? unfold.add(full) : unfold.delete(full);
       lsTouch();
@@ -7439,9 +7622,9 @@ function renderNode(node, prefix, depth, out) {
       kids.classList.toggle("collapsed", !o);
       updateTitle();                            // collapseall: [fold:] moves with every folder toggle
     });
-    out.appendChild(row);
-    renderNode(node.dirs.get(d), full, depth + 1, kids);
-    out.appendChild(kids);
+    keep.set("f:" + full, { row, kids });
+    renderNode(row._n, full, depth + 1, kids, old, keep);
+    want.push(row, kids);
   }
   /* goal canvas-core: .canvas files sort in among the notes by their name without the extension
      (the notes keep exactly their old order; a tie puts the note first); a canvas row opens the canvas view, carries data-canvas
@@ -7451,8 +7634,20 @@ function renderNode(node, prefix, depth, out) {
     .map(([n, c]) => [n, c, c === 1 ? n.replace(/\.canvas$/i, "") : c === 2 ? n.replace(/\.[^./]+$/, "") : n])
     .sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : a[1] - b[1]);
   for (const [nm, isCanvas] of files) {
-    if (isCanvas === 1) { out.appendChild(canvasRow(nm, depth)); continue; }
-    if (isCanvas === 2) { out.appendChild(fileRow(nm, depth)); continue; }
+    const k = "ncf"[isCanvas] + ":" + nm, had = old.get(k);
+    if (had) {
+      keep.set(k, had);
+      if (isCanvas === 0) treeRows.set(nm, had.row);
+      want.push(had.row);
+      continue;
+    }
+    treeMade++;
+    if (isCanvas) {
+      const row = isCanvas === 1 ? canvasRow(nm, depth) : fileRow(nm, depth);
+      keep.set(k, { row });
+      want.push(row);
+      continue;
+    }
     const row = treeRowOf("n", depth, treeGuides(depth) + '<span class="tc"></span>' +
       '<span class="tn"></span>');
     row.className = "trow note";                // .active: treeHighlight()
@@ -7463,14 +7658,16 @@ function renderNode(node, prefix, depth, out) {
     row.oncontextmenu = e => noteMenu(e, nm);   // R9.4: bookmark toggle
     row.addEventListener("mousedown", e => treeDragStart(e, nm));   // R24.6: drag onto a folder row = move
     treeRows.set(nm, row);
-    out.appendChild(row);
+    keep.set(k, { row });
+    want.push(row);
   }
+  treeReconcile(out, want);
 }
 
 /* goal cv-journeys: an image / PDF / audio / video row. Stock lists every file type it supports in the explorer,
    named without its extension and tagged with it (PNG, PDF, MP3, ...). Here the row is a DRAG SOURCE for a board
    (the file card): it carries data-file (never data-note: no note verb addresses it), opens no view for the
-   types the app has none for (issue #44: a PDF opens the PDF view, openPdf) and is no move source (R24.6 moves notes). */
+   types the app has none for (issue #44: a PDF opens the PDF view, openPdf) and moves like a note (#485: drag onto a folder, Move file to..., Rename...). */
 function fileRow(p, depth) {
   const row = document.createElement("div");
   row.className = "trow file";
@@ -7480,7 +7677,8 @@ function fileRow(p, depth) {
   row.querySelector(".ttag").textContent = d > 0 ? base.slice(d + 1).toUpperCase() : "";
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
-  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view
+  row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (#485: + Move file to..., Rename...)
+  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
   const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
   return row;
@@ -7542,6 +7740,7 @@ function pvHdrTok() {
 }
 function exRenRow(kind, path) {
   if (kind === "note") return treeRows.get(path) || [...document.querySelectorAll("#tree .trow.note")].find(r => r.dataset.note === path) || null;
+  if (kind === "file") return [...document.querySelectorAll("#tree .trow.file")].find(r => r.dataset.file === path) || null;   // #485
   return [...document.querySelectorAll("#tree .trow.cvfile")].find(r => r.dataset.canvas === path) || null;
 }
 function exRenStart(kind, path, at) {      // at (issue #142): {row, tn, tab, g} = host the editor in a TAB header, not the explorer row;
@@ -7551,7 +7750,7 @@ function exRenStart(kind, path, at) {      // at (issue #142): {row, tn, tab, g}
   const row = at ? at.row : exRenRow(kind, path), tn = at ? at.tn : row && row.querySelector(".tn");
   if (!tn) return false;
   const label = tn.textContent;            // what the host painted before the editor (restored on revert)
-  const orig = kind === "note" ? path.split("/").pop() : path.split("/").pop().replace(/\.canvas$/i, "");
+  const orig = kind === "note" ? path.split("/").pop() : kind === "file" ? fileStem(path) : path.split("/").pop().replace(/\.canvas$/i, "");
   const inp = document.createElement("input");
   inp.id = at ? (at.hdr ? "hdrren" : "tabren") : "exren"; inp.className = at ? (at.hdr ? "exren hdrren" : "exren tabren") : "exren"; inp.value = orig;
   inp.spellcheck = false; inp.autocomplete = "off";
@@ -7588,6 +7787,7 @@ function exRenClose() {                    // revert the row to its label; nothi
   updateTitle();
 }
 const exRenDir = p => (p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "");
+const fileStem = p => { const b = p.split("/").pop(), d = b.lastIndexOf("."); return d > 0 ? b.slice(0, d) : b; };   // #485: a file row's name (fileRow)
 function exRenCheck() {                    // the inline title's refusals (titleCheck), stated in the notice
   if (!exRen) return true;
   const t = exRen.inp.value.replace(/[\r\n]+/g, " ").trim();
@@ -7607,6 +7807,7 @@ async function exRenCommit(blur) {
   exRenClose();
   const dir = exRenDir(r.path);
   if (r.kind === "canvas") { await cvRetarget(r.path, dir + t + ".canvas"); return; }
+  if (r.kind === "file") { await fileRetarget(r.path, dir + t + r.path.slice(dir.length + fileStem(r.path).length)); return; }   // #485: the extension stays
   for (const h of groups()) {              // every pane showing the note lands its pending bytes before the move
     const at = h.active >= 0 ? h.tabs[h.active] : null;
     if (at && !at.kind && at.name === r.path) await flushSave(h);
@@ -7804,7 +8005,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
         zones.push({ el: fz.get(f) || $("tree"), f, r });
       }
       zones.push({ el: $("tree"), f: "", r: $("tree").getBoundingClientRect() });   // the vault ROOT
-      if (dir || multi) zones = [];      // cv-drop: a folder is no move source (R24.5) — only a plugin view takes it; nor is a selection
+      if (dir === true) zones = [];      // cv-drop: a folder is no move source (R24.5) — only a plugin view takes it. #485: a file row and a selection are (stock)
       if (!dir && !multi && !/\.canvas$/i.test(nm)) pz = nDropZones();   // issue #40: a note row can open on a pane
     }
     ghost.style.transform = "translate3d(" + (ev.clientX + 10) + "px," + (ev.clientY + 12) + "px,0)";
@@ -7823,7 +8024,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
       // R24.6: the chip NAMES THE DESTINATION — and the census carries the same
       // sentence, so a phase asserts what the chip says instead of OCR'ing it.
       // ASCII arrow on purpose: this string travels through the window title.
-      ghost.textContent = base + (target ? " -> " + (target.f || "vault root") : "");
+      ghost.textContent = (multi ? multi.length + " files" : base) + (target ? " -> " + (target.f || "vault root") : "");
       dragTok = (target ? (target.f || "/") : "-") + ":" + ghost.textContent;
       updateTitle();                     // ONLY on a target change — never per frame
     }
@@ -7853,12 +8054,14 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
     }
     if (ghost && !t && pd && treePlgDrop(pd, ev)) { treeEat = 1; updateTitle(); return; }   // a plugin view took it
     if (pd) pd.end();
-    if (dir || multi) { if (ghost) treeEat = performance.now(); updateTitle(); return; }   // cv-drop: a folder (or a selection) dropped on nothing moves nothing
+    if (dir === true) { if (ghost) treeEat = performance.now(); updateTitle(); return; }   // cv-drop: a folder dropped on nothing moves nothing
     // issue #157: a drag released with no destination (its own row, a sibling row) must not ALSO click
     // the row it ends on — stock's HTML5 drag never clicks. A real timestamp: treeClickEaten() is 400 ms
     if (!ghost || !t) { if (ghost) treeEat = performance.now(); updateTitle(); return; }   // plain click, or dropped on nothing
     treeEat = 1;                                   // the mouseup's click is not an "open this note"
-    if (/\.canvas$/i.test(nm)) await cvMoveTo(nm, t.f);   // CVR-A-090: a canvas row moves through canvas_io
+    if (multi) await treeMoveMany(multi, t.f);            // #485: a selection drag moves every file of it (stock)
+    else if (/\.canvas$/i.test(nm)) await cvMoveTo(nm, t.f);   // CVR-A-090: a canvas row moves through canvas_io
+    else if (dir === "file") await fileMoveTo(nm, t.f);   // #485: an image / PDF / audio / any other file
     else await moveNoteTo(nm, t.f);
   };
   window.addEventListener("mousemove", move);
@@ -7888,6 +8091,64 @@ async function moveNoteTo(nm, folder) {
     mvTok = nm + ">" + nn + "/" + ((blast && blast.files) || 0);
     updateTitle();
   });
+}
+
+/* #485 — MOVE / RENAME A NON-NOTE FILE (stock 1.13.7, harness phases mvatt / mvattstock). An image, PDF, audio,
+   video, .base, .json, ... moves from the explorer like a note: a drag onto a folder or the root, a selection
+   drag, "Move file to...", the palette's "Move current file to another folder", "Rename...". move_file
+   (filemove.rs) moves it O_EXCL and, with "Automatically update internal links" on, rewrites every link to it
+   in the vault's new link format in the same call (computed before the move, undone if a write fails). Canvas
+   file cards follow it either way (stock relinks them with the setting off too): canvas_io relink, the call a
+   note move makes. */
+async function fileRetarget(old, np) {
+  if (!np || np === old) return false;
+  for (const g of groups()) await flushSave(g);   // a pending save must not land over a rewritten link
+  try { await inv("move_file", { old, new: np }); }
+  catch (err) { say(String(err && err.message || err)); await refreshTree(); return false; }
+  if (PLGMM) try { PLGMM(old, np); } catch (e) { console.error("[plugin] mediaMoved:", e); }   // the file model + open views follow
+  if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, np, { inv, app: PLG && PLG.app }); } catch (err) { say("Canvas file cards not updated — " + String(err && err.message || err)); }
+  if (treeFileFocus && treeFileFocus.p === old) treeFileFocus.p = np;
+  await refreshTree();
+  await refreshBm();                       // move_file moved the file's bookmark
+  updateTitle();
+  return true;
+}
+const fileMoveTo = (p, folder) => fileRetarget(p, (folder ? String(folder).replace(/\/+$/, "") + "/" : "") + p.split("/").pop());
+async function movePathTo(p, folder) {   // one vault path into <folder> ("" = the root), by its kind
+  if (/\.md$/.test(p)) return moveNoteTo(wsPathIn(p), folder);
+  if (/\.canvas$/i.test(p)) return cvMoveTo(p, folder);
+  return fileMoveTo(p, folder);
+}
+async function treeMoveMany(paths, folder) {   // a selection drag: each file in turn (folders in it stay, files already there stay)
+  const dirs = new Set([...document.querySelectorAll("#tree .trow.folder")].map(el => el.dataset.folder));
+  for (const p of paths) {
+    if (dirs.has(p)) continue;
+    const par = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+    if (par !== folder) await movePathTo(p, folder);
+  }
+  treeSelClear();
+}
+/* stock's "Move file to" prompt: the folders, typed to filter, Return moves ("/" = the vault root) */
+async function openMoveModal(p) {
+  let fl = [];
+  try { fl = await inv("list_folders"); } catch (_) { fl = []; }
+  const here = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+  const items = (here ? [{ label: "/", hint: "", run: () => movePathTo(p, "") }] : [])
+    .concat(fl.filter(f => f !== here).map(f => ({ label: f, hint: "", run: () => movePathTo(p, f) })));
+  openModal("mv", () => items);
+}
+/* the palette's move: the active tab's file, or the file the explorer last opened where no view took it (a video,
+   a .json: no view of their own here — stock opens one, which makes it the active file), while nothing else was
+   opened since ({p, on: the active name at that click}) */
+let treeFileFocus = null;
+function cmdMoveFile() {
+  let p = treeFileFocus && treeFileFocus.on === (cvActName() || cur()) ? treeFileFocus.p : null;
+  if (!p) {
+    const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null;
+    if (t && !t.kind && t.name) p = t.name + ".md";
+    else { const v = pvViewOf(t); p = v ? (v.file && v.file.path) || v.path || null : null; }
+  }
+  if (p) openMoveModal(p);
 }
 
 // perf-index: with backlinks/search/graph served from RAM, rebuilding the
@@ -7928,6 +8189,7 @@ function treeHighlight() {
 }
 async function refreshTree() {
   const mediaP = inv("canvas_io", { op: "media", path: "" }).catch(() => []);   // goal cv-journeys: audio / video rows, in parallel
+  const extraP = inv("tree_extra_files").catch(() => []);   // #485: "Detect all file extensions" on = every other file too (stock)
   const [folders, notes, imgs] =
     await Promise.all([inv("list_folders"), inv("list_notes"), inv("list_images")]);
   notesCache = notes;
@@ -7941,14 +8203,19 @@ async function refreshTree() {
   cvLinkDirty();                                        // cvf-links: the canvas link model re-reads after a tree change
   if (CANVAS && CANVAS.isRegistered()) { try { canvases = await inv("canvas_io", { op: "list", path: "" }); } catch (_) { canvases = []; } }
   // goal cv-journeys: images + PDFs (list_images) and audio / video (canvas_io media) are listed too, as stock does
-  const others =[...(imgs || []), ...(media || [])];
+  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP)])];
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n");
   if (sig === treeSig && tree.childElementCount) { treeHighlight(); return; }
   if (PLGVS && others.join("\n") !== treeSig.split("\0")[3]) await PLGVS();   // a new image (a paste, a drop) is a TFile before its card paints
-  treeSig = sig; treeRows = new Map(); treeActive = null; treeSel = [];
-  tree.innerHTML = "";
-  renderNode(buildTree(folders, notes, canvases, others), "", 0, tree);
+  treeSig = sig; treeRows = new Map(); treeSelClear();
+  if (treeActive) treeActive.classList.remove("active");
+  treeActive = null;
+  const old = tree.childElementCount ? treeKeep : new Map();   // pf-tree: keep the rows still listed (see treeReconcile)
+  treeKeep = new Map(); treeMade = 0;
+  renderNode(buildTree(folders, notes, canvases, others), "", 0, tree, old, treeKeep);
+  treeLast = treeMade + "/" + treeKeep.size;
   treeHighlight();
+  updateTitle();
 }
 
 /* ---------- editor + preview (per group) ---------- */
@@ -8088,6 +8355,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   for (const s of g.preview.querySelectorAll("span.pdf-embed")) Ed.pdfFill(s);
   for (const s of g.preview.querySelectorAll("span.audio-embed")) Ed.audioFill(s);   // #116: main.rs audio_html -> one <audio> (editor.js Ed.audioFill)
   cvEmbedFill(g.preview);                    // cv-vault CV-139: ![[X.canvas]] -> span.cv-embed (before the a.wiki wiring below)
+  EdSync.embedFill(g.preview, curOf(g));     // 098 FR-CONC-19: ![[Note]] -> span.markdown-embed, refreshed when Note changes (ui/editsync.js)
   // #187: mermaid fences -> trust guard / diagram (ui/mermaid.js). A plugin that registered
   // its own "mermaid" code-block processor keeps them (PPOST below).
   if (window.Merm && !(Ed.cbHook && Ed.cbHook.has("mermaid"))) try { Merm.reading(g.preview); } catch (e) { console.error("[mermaid]", e); }
@@ -8172,10 +8440,15 @@ function scheduleSave(g) {
   // an open bar re-scans. Guarded on `open` so the closed case — i.e. the whole
   // measured typing path (R18) — costs one property read and nothing else.
   if (g.find && g.find.open) fSync(g);
+  // flat-keys (#474): the counts follow the edit (O(1): Ed.WC + doc.length), not the save timer
+  if (g.stWc) stCounts(g);
   // R25.13d/f: the search flash has NO timer and survives typing and undo. The
   // rows it was painted on were just rebuilt, so it is repainted here, at the
   // same choke point, from offsets Ed.replace already mapped through the edit.
   if (scHits(g).length) scMarks(g);
+  // editsync (098): the File recovery modal is open -> hold the autosave (released on close), so an
+  // edit typed right before Restore is merged on top of the restored version instead of racing it
+  if (EdSync.held()) { clearTimeout(g.saveT); g.saveT = null; g.saveDl = null; g.saveHeld = true; return; }
   // save-maxwait: a pure trailing debounce never fires while keys keep arriving
   // < SAVE_MS apart, so a long burst sat in RAM until it ended (a crash mid-burst
   // lost all of it). The FIRST edit after a save arms a deadline; every later
@@ -8195,12 +8468,34 @@ function scheduleSave(g) {
     // Entering reading mode renders it anyway (setMode / openNote / restore),
     // so the hidden refresh bought nothing and put Rust on the typing path.
     if (isReading(g)) preview(g);
-    updateStatus(g);
+    updateStatus(g, true);                  // pf-save: own save -> counts only, the backlink count is unchanged (g.blFor)
   }, Math.max(0, Math.min(SAVE_MS, g.saveDl - now)));
 }
 
 /* ---------- status bar (R2.7, per group) ---------- */
-async function updateStatus(g) {
+/* pf-save: g.blFor = the note whose backlink count g's status bar shows, as long as nothing that can
+   change it happened since. Saving that same note cannot (the index skips self-links, canvases are
+   other files), so an autosave (own = true) keeps the count instead of re-running backlinks_ctx +
+   the canvas scan on every save of a typing burst. Any other write, a new note, a tree / canvas
+   change (cvLinkDirty) or a watcher event clears it -> the next status recounts as before. */
+function blInvalidate(keep) { for (const g of groups()) if (g.blFor !== keep) g.blFor = null; }
+/* flat-keys (#474): the word / char counts. A CM editor carries its word count (Ed.WC, O(changed) per
+   edit) and its length is the doc's, so they are set on EVERY edit (scheduleSave), in the same frame as
+   the typed character, instead of 250 ms later from the save timer: that deferred status repaint landed
+   inside the next keystroke's paint at 50k lines (the save of a big note takes 70-170 ms). stSet only
+   touches the DOM when the text changed, so the save's updateStatus repaints nothing the edit painted. */
+function stSet(g, w, len) {
+  const a = w + (w === 1 ? " word" : " words"), b = len + (len === 1 ? " char" : " chars");
+  if (g.stWc.textContent !== a) g.stWc.textContent = a;
+  if (g.stCc.textContent !== b) g.stCc.textContent = b;
+}
+function stCounts(g) {
+  const cm = typeof Ed !== "undefined" && Ed.WC ? Ed.cm(g) : null, wc = cm ? cm.state.field(Ed.WC, false) : undefined;
+  if (wc == null) return false;
+  stSet(g, wc, cm.state.doc.length);
+  return true;
+}
+async function updateStatus(g, own) {
   const t0 = g.active >= 0 ? g.tabs[g.active] : null, cvp = cvTabPath(t0);
   if (t0 && t0.kind === "unk" && !g.graphOn) {   // cvf-links CVR-A-097: a canvas tab's status bar = its backlink count
     if (!cvp) { g.status.hidden = true; return; }    // another plugin view (or a canvas not opened yet): no status
@@ -8215,10 +8510,9 @@ async function updateStatus(g) {
   const n = curOf(g);
   if (!n || g.graphOn) { g.status.hidden = true; return; }
   g.stWc.hidden = g.stCc.hidden = false;      // cvf-filecards: a board card note hid them (setCanvasActiveFile)
-  const v = g.editor.value;
-  const w = (v.match(/\S+/g) || []).length;
-  g.stWc.textContent = w + (w === 1 ? " word" : " words");
-  g.stCc.textContent = v.length + (v.length === 1 ? " char" : " chars");
+  if (!stCounts(g)) { const v = g.editor.value; stSet(g, (v.match(/\S+/g) || []).length, v.length); }
+  if (own && g.blFor === n) { g.status.hidden = false; return; }
+  g.blFor = n;                                // cleared by blInvalidate while the count below is in flight -> recounted next time
   // cvf-links CVR-A-099/100: the count is the linked MENTIONS (a source's link lines) + the canvases' links
   const [bl, cvb] = await Promise.all([inv("backlinks_ctx", { name: n }), cvBacklinks(n)]);
   const k = bl.reduce((s, b) => s + Math.max(1, b.lines.length), 0) + cvb.reduce((s, c) => s + c.cards, 0);
@@ -8300,12 +8594,15 @@ function acContext(g) {  // caret inside an unclosed [[ on one line?
   // text selected ([[sel]]); stock opens no suggester over a selection, and accepting one here
   // replaced [[ .. selection end, leaving the wrapper's ]] behind -> [[name]]]]
   if (ed.selectionStart !== ed.selectionEnd) return null;
-  const upto = ed.value.slice(0, ed.selectionStart);
+  // pf-edsync: only the caret line matters (a [[ on an earlier line leaves a "\n" in frag -> null),
+  // so the editor field hands over that line instead of the whole note per keystroke
+  const lb = ed.lineBefore ? ed.lineBefore() : null, base = lb ? lb.from : 0;
+  const upto = lb ? lb.text : ed.value.slice(0, ed.selectionStart);
   const a = upto.lastIndexOf("[[");
   if (a < 0) return null;
   const frag = upto.slice(a + 2);
   if (frag.includes("]]") || frag.includes("\n")) return null;
-  return { start: a, q: frag };
+  return { start: base + a, q: frag };
 }
 
 function caretXY(g) {    // R17: the real caret rect, relative to the pane
@@ -8464,19 +8761,23 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
   const rest = notesCache.filter(n => !mruList.includes(n)).sort();
   return [...mruList.filter(n => notesCache.includes(n)), ...rest].map(n => ({
     label: n, hint: "",
-    run: async ev => {               // Enter = focused group; Ctrl+Enter = new tab
-      if (modKey(ev)) {
-        const g = fg();
-        // #171: right of the active tab, like Ctrl+click on a link (stock 1.13.7 cfA,cfD*,cfB,cfC)
-        const at = g.active >= 0 ? g.active + 1 : g.tabs.length, nt = mkTab(n);
-        g.tabs.push(nt); g.tabs.copyWithin(at + 1, at); g.tabs[at] = nt; g.active = at;
-        await loadActive(g);
-      } else await openInTab(n);
-    },
+    run: async ev => { await qsOpenNote(n, modKey(ev) ? "tab" : "cur"); },   // Enter = replace the active tab; Ctrl/Cmd+Enter = new tab
   })).concat(qsCanvases.map(p => ({  // CVR-A-067: a .canvas row is the board's vault path; Enter opens the board, never a note
     label: p, hint: "", canvas: true,
     run: async () => { await openCanvas(p); },
+  }))).concat(qsFiles.map(p => ({   // FR-TYPES-11: the vault's other files are rows too (picking one never creates a note)
+    label: p, hint: "", file: true,
+    run: async ev => { await qsOpenFile(p, ev); },
   })));
+}
+/* FR-TYPES-11: a file row opens the view the app has for it (PDF / image / audio); "Up.MD" / "Data.base" (no view
+   here) take their File recovery baseline, as opening them does in stock; a .txt / .json opens nothing. */
+let qsFiles = [];
+async function qsOpenFile(p, ev, how) {
+  if (Ed.isPdf(p)) return openPdf(p, ev, how);
+  if (Ed.isImg(p)) return openImage(p, ev, how);
+  if (Ed.isAudio(p)) return openAudio(p, ev, how);
+  if (/\.(md|base)$/i.test(p) && typeof FR !== "undefined" && FR) return FR.opened(p);
 }
 /* CVR-A-067: the canvases the switcher offers, read when it opens (canvas_io list; empty while the Canvas
    core plugin is off, as the explorer lists none then). */
@@ -8568,7 +8869,7 @@ function openModal(kind, src) {
   mdEdSel = kind === "cp" ? edSelSnap() : null;   // BEFORE minput.focus() takes the selection
   modalKind = kind; mdSrc = src;
   $("minput").value = "";
-  $("minput").placeholder = kind === "qs" ? (qsCreateOff ? "Open note..." : "Find or create a note...") : kind === "wsl" ? "Type the name of a workspace layout..." : "Run command...";
+  $("minput").placeholder = kind === "qs" ? (qsCreateOff ? "Open note..." : "Find or create a note...") : kind === "wsl" ? "Type the name of a workspace layout..." : kind === "mv" ? "Type a folder" : "Run command...";
   qsFoot(kind === "qs");
   $("modal").hidden = false;
   mdFilter();
@@ -8603,9 +8904,12 @@ document.addEventListener("focusin", e => {
 }, true);
 function mdFilter() {
   const q = $("minput").value.trim();
+  // 098 FR-ENTRY-26 precondition: in the switcher an exact name ("R") sorts before a longer MRU name with the
+  // same substring score ("RO"), so Ctrl+O, R, Enter opens R.md; every other tie still keeps MRU order
+  const ql = modalKind === "qs" ? q.toLowerCase() : "", ex = it => (ql && it.label.toLowerCase() === ql ? 0 : 1);
   mdItems = mdSrc().map((it, i) => [fuzzy(q, it.label), i, it])
     .filter(([s]) => s >= 0)
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1])  // ties keep source (MRU) order
+    .sort((a, b) => ex(a[2]) - ex(b[2]) || a[0] - b[0] || a[1] - b[1])  // ties keep source (MRU) order
     .slice(0, modalKind === "cp" ? Infinity : 10)   // plug-val: stock lists EVERY matching command (scrolls); the switcher keeps 10
     .map(([, , it]) => it);
   mdSel = 0;
@@ -8642,10 +8946,23 @@ let mdNew = "";
 let qsCreateOff = false;   // negctl-qscreate seam: true = the pre-goal root-only, Shift-only create
 async function qsOpenHow(n, how) {
   if (how === "right") await splitWith(fg(), "row", mkTab(n));
-  else if (how === "tab") await openNewTab(n);
-  else if (qsCreateOff) await openInTab(n);
-  else await rowOpen(n);                // stock c03: Enter REPLACES the current tab (pinned -> new tab)
+  else if (qsCreateOff && how !== "tab") await openInTab(n);
+  else await qsOpenNote(n, how);        // stock c03: Enter REPLACES the current tab (pinned -> new tab at the end)
   qsFocusEd();
+}
+/* qs-enter (jpzk/opensidian quick switcher Enter = stock parity). THE SPEC is the harness gate pair
+   997-qsenter + 997-qsenterstock, observed black-box on stock 1.13.7 (goal qs-enter, obs-stock-qsenter.txt):
+   - "cur" (plain Enter, Shift+Enter create): REPLACES the note of the ACTIVE tab, also when the pick is already
+     open in ANOTHER tab (no jump, a duplicate); the active tab already showing it -> unchanged; no tab at all
+     (the empty "New tab" leaf) -> it opens there; a PINNED active tab is kept and the pick opens in a new tab
+     appended at the END of the strip (not next to the pinned one, unlike an explorer click).
+   - "tab" (Ctrl+Enter, Cmd+Enter on macOS, Ctrl+Shift+Enter create): a new tab RIGHT of the active one, focused,
+     never deduped, pinned or not; from the empty leaf it fills that leaf. */
+async function qsOpenNote(n, how) {
+  if (how === "tab") return openNewTab(n);
+  const g = fg(), t = g.active >= 0 ? g.tabs[g.active] : null;
+  if (t && t.pinned) return openNewTab(n, g, true);
+  return rowOpen(n);                    // replace (REQ-1/3) / unchanged (REQ-4) / no tab -> one tab
 }
 /* A note opened from the switcher takes the keyboard, like stock (Ctrl+O, name,
    Enter, type): closeModal hides #minput, which leaves focus on <body>, and no
@@ -8752,6 +9069,7 @@ $("minput").onkeydown = async e => {
         // #168: a .canvas row opens the BOARD in the new right split (openCanvas "split", as the explorer's "Open to the
         // right"), never a note tab named "X.canvas" — stock 1.13.7: canvas:cfBoard in a 2nd tab group, focused.
         if (it.canvas) { await openCanvas(it.label, "split"); return; }
+        if (it.file) { await qsOpenFile(it.label, null, "split"); return; }   // FR-TYPES-11: a file row, never a note tab
         await splitWith(fg(), "row", mkTab(it.label)); return qsFocusEd();
       }
       return await mdRun(it, e);
@@ -8774,6 +9092,7 @@ $("modal").onmousedown = e => { if (e.target === $("modal")) closeModal(); };
 async function cmdQuickSwitch() {
   if (modalKind === "qs") return closeModal();
   qsCanvases = await qsCanvasList();   // CVR-A-067: canvases are switcher rows too
+  try { qsFiles = await inv("qs_files"); } catch (_) { qsFiles = []; }   // FR-TYPES-11: and every other file
   if (modalKind !== "qs") qsModal.open();   // through the prototype: a plugin may wrap open
 }
 /* cp-hover-editor: the core-plugin hooks plugins read through app.internalPlugins.plugins, shapes recorded
@@ -8788,7 +9107,7 @@ class QuickSwitcherModal {
     const tfile = n => { const f = PLG && PLG.app.vault.getAbstractFileByPath(wsPathOut(n)); return PLG && f instanceof PLG.X.TFile ? f : null; };
     const tfileP = p => { const f = PLG && PLG.app.vault.getAbstractFileByPath(p); return PLG && f instanceof PLG.X.TFile ? f : null; };   // a canvas row is a path
     this.chooser = {
-      get values() { return mdSrc === qsItems ? mdItems.map(it => ({ type: "file", file: it.canvas ? tfileP(it.label) : tfile(it.label) })) : null; },
+      get values() { return mdSrc === qsItems ? mdItems.map(it => ({ type: "file", file: it.canvas || it.file ? tfileP(it.label) : tfile(it.label) })) : null; },
       get selectedItem() { return mdSel; },
     };
   }
@@ -9211,6 +9530,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
   }
 }
 function dnOn() { return !!(DN && DN.plugin.enabled && DN.plugin._loaded); }
+function frOn() { return !!(typeof FR !== "undefined" && FR && FR.on()); }   // goal fh098: File recovery core plugin on (ui/filerec.js)
 /* the effective settings, read as obsidian-daily-notes-interface reads instance.options (format || default, trimmed
    folder / template); a folder / template is vault-relative ("/Daily/" = "Daily", "Templates/Daily.md" = the note
    "Templates/Daily") */
@@ -9331,7 +9651,7 @@ function cvNewCanvasFolder() {
 }
 // open a .canvas file in a canvas tab of the focused group (the view type must be registered: core plugin on)
 async function openCanvas(path, how) {     // how: "split" -> a new pane to the right (CVR-A-083 Open to the right), "here" -> the active tab (#169)
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Community plugins › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
   // #169: "here" = the active tab (an explorer PLAIN click, like openPdf's plain click); anything else but "split" = a new tab
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
   await leaf.setViewState({ type: "canvas", state: { file: path }, active: true });
@@ -9552,7 +9872,7 @@ function audvTok() {           // issue #140: [audv:<path>|<state>|x,y,w,h|rs,ns
    `folder` = vault-relative folder ("" = the vault root). Off (view type unregistered) -> nothing created. */
 async function cmdNewCanvas(folder) {
   if (!state) return null;
-  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Community plugins › Core plugins)", "canvas"); return null; }
+  if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
   const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
   const body = CANVAS.model.serializeCanvas({ nodes: [], edges: [] });
   for (let i = 0; i < 100; i++) {
@@ -9577,6 +9897,7 @@ async function cmdNewCanvas(folder) {
   return null;
 }
 function canvasFileMenu(e, p) {             // right-click a .canvas row in the explorer (CVR-A-083: the file menu, six groups)
+  if (treeMultiMenu(e, p)) return;          // FR-ENTRY-04: a multi selection has its own menu
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
@@ -9608,7 +9929,7 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
   sep();
   item(I18N.m("Copy path"), null, "Missing subsystem: a programmatic clipboard write (clipboard access exists only inside real copy/paste events, ui/editor.js)");
   sep();
-  item(I18N.m("Open version history"), null, "Missing subsystem: file history — no revisions are kept");
+  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(p); });   // WIRED: goal fh098, the File recovery modal for this canvas (snapshots are taken of Markdown only, stock A1)
   sep();
   item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path");
   item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
@@ -9704,7 +10025,7 @@ function cvDelete(p) {
    briefly and dropped on a tree refresh / canvas change, so a burst of panes reads the vault's canvases once. */
 var cvLM = null, cvLMt = 0;   // var: a pane may ask before this line runs
 var CV_LM_MAX = 500, CV_LM_TTL = 3000;
-function cvLinkDirty() { cvLM = null; }
+function cvLinkDirty() { cvLM = null; blInvalidate(null); }
 function cvLinkModel() {
   if (!CANVAS || !CANVAS.isRegistered()) return Promise.resolve([]);
   const now = Date.now();
@@ -11089,7 +11410,10 @@ function fontApply() {
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
-  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); } catch { }
+  let wc = "round", acc = "";
+  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); wc = f.corners; acc = f.accent; } catch { }
+  wcLoad(wc);                        // #439: the same file carries opensidianWindowCorners
+  accLoad(acc);                      // #416: accentColor rides the same read (themefs fonts())
   fontApply();
 }
 function fontSet(kind, names) {      // live apply + immediate write (REQ-10, REQ-13)
@@ -11229,6 +11553,173 @@ function fszSync(root) {
   if (!r) return;
   r.value = String(qfsSize); val.textContent = String(qfsSize);
   rs.setAttribute("aria-disabled", qfsSize === QFS_DEF ? "true" : "false");
+}
+/* issue #416: Appearance ▸ Accent color (docs/accent/stock-accent.md R1-R10).
+   Stock's row = [Restore default][<input type=color>] and NO colour name (R1).
+   The file value is appearance.json "accentColor" ("#rrggbb", "" = none, key kept
+   on reset — R6/R8), written through set_font kind "accent" (themefs.rs). A valid
+   #rrggbb is applied as INLINE --accent-h/-s/-l on <body> (integers, s/l in %,
+   R7), which out-cascades every theme (R9); anything else applies nothing
+   (R10: "#ABC" shows #aabbcc on the swatch, reset enabled, vars untouched).
+   Without a custom accent the swatch shows the ACTIVE theme's computed triple,
+   live (R3). Commit happens on `change` only (R5): the in-app picker below fires
+   `input` while picking (no preview, no write); Enter / click outside commits,
+   Escape reverts. The picker is an in-page popup, never the native GTK dialog
+   (an OS window the census rig cannot see — the .ctxmenu rule, sctl()). */
+let accRaw = "";                     // the file string, verbatim
+let accSave = Promise.resolve();
+let accPk = null;                    // the open picker: {el, sv, hue, inp, start, h, s, v}
+const ACC_HEX6 = /^#[0-9a-f]{6}$/i;
+function accHsl(hex) {               // "#rrggbb" -> [h, s, l] integers (R7 rounding)
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0;
+  if (d) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    h = mx === r ? 60 * ((g - b) / d) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    if (h < 0) h += 360;
+  }
+  return [Math.round(h) % 360, Math.round(s * 100), Math.round(l * 100)];
+}
+function accHex(r, g, b) {
+  return "#" + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0")).join("");
+}
+function accHslHex(h, s, l) {        // h deg, s/l 0..100
+  h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return accHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+function accHsvHex(h, s, v) {        // picker space: h deg, s/v 0..1
+  const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return accHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+function accHexHsv(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  let h = 0;
+  if (d) { h = mx === r ? 60 * ((g - b) / d) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4); if (h < 0) h += 360; }
+  return [h, mx ? d / mx : 0, mx];
+}
+function accNorm(raw) {              // the swatch's view of a file value: #rrggbb lowercase or "" (R10: #abc -> #aabbcc)
+  const v = String(raw || "").trim().toLowerCase();
+  if (ACC_HEX6.test(v)) return v;
+  if (/^#[0-9a-f]{3}$/.test(v)) return "#" + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+  return "";
+}
+function accTheme() {                // the active theme's accent, from the computed triple (R3)
+  const cs = getComputedStyle(document.body), n = p => parseFloat(cs.getPropertyValue(p)) || 0;
+  return accHslHex(n("--accent-h"), n("--accent-s"), n("--accent-l"));
+}
+function accApply() {                // R7/R8/R10: inline triple only for a valid #rrggbb
+  const b = document.body.style, v = String(accRaw).trim();
+  if (ACC_HEX6.test(v)) {
+    const [h, s, l] = accHsl(v.toLowerCase());
+    b.setProperty("--accent-h", String(h)); b.setProperty("--accent-s", s + "%"); b.setProperty("--accent-l", l + "%");
+  } else for (const p of ["--accent-h", "--accent-s", "--accent-l"]) b.removeProperty(p);
+}
+function accShown() { return accNorm(accRaw) || accTheme(); }
+function accSync() {                 // repaint an open row (theme switch, reset, boot); never while picking
+  const i = $("sacc"), rs = $("saccreset");
+  if (!i || !i.isConnected) return;
+  if (!accPk) { const v = accShown(); if (i.value !== v) i.value = v; }
+  rs.setAttribute("aria-disabled", accRaw === "" ? "true" : "false");
+}
+function accLoad(raw) { accRaw = String(raw || ""); accApply(); }
+function accSet(v) {                 // commit (change) / reset: apply, write, repaint
+  if (v === accRaw) return false;
+  accRaw = v; accApply(); accSync();
+  accSave = accSave.then(() => inv("set_font", { kind: "accent", value: v })).catch(e => say("accent color not saved — " + errStr(e), "theme"));
+  updateTitle();
+  return true;
+}
+function accCtl() {
+  const d = fel("div", "sctl color live");
+  const rs = fel("button", "fbtn freset"); rs.id = "saccreset"; rs.innerHTML = FSVG.reset; rs.title = "Restore default";
+  const i = fel("input", "accsw"); i.id = "sacc"; i.type = "color";
+  i.onclick = ev => { ev.preventDefault(); accPk ? accPickClose(true) : accPickOpen(); };   // never the native dialog
+  i.onkeydown = ev => { if (!accPk && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); ev.stopPropagation(); accPickOpen(); } };
+  i.onchange = () => { if (ACC_HEX6.test(i.value)) accSet(i.value.toLowerCase()); };
+  rs.onclick = () => { if (accRaw !== "") accSet(""); };   // R8: "" with the key kept; no-op at default
+  d.append(rs, i);
+  i.value = accShown(); rs.setAttribute("aria-disabled", accRaw === "" ? "true" : "false");
+  return d;
+}
+function accPickPaint() {
+  const p = accPk; if (!p) return;
+  p.sv.style.background = "linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, " + accHsvHex(p.h, 1, 1) + ")";
+  p.svk.style.left = (p.s * 100) + "%"; p.svk.style.top = ((1 - p.v) * 100) + "%";
+  p.huk.style.left = (p.h / 360 * 100) + "%";
+}
+function accPickInput() {            // R5: `input` only — no vars, no write
+  const p = accPk; if (!p) return;
+  p.inp.value = accHsvHex(p.h, p.s, p.v);
+  p.inp.dispatchEvent(new Event("input", { bubbles: true }));
+  accPickPaint(); updateTitle();
+}
+function accPickOpen() {
+  const inp = $("sacc"); if (!inp) return;
+  const el = fel("div", "accpk"), sv = fel("div", "accsv"), svk = fel("i", "acck"), hue = fel("div", "acchue"), huk = fel("i", "acck");
+  sv.appendChild(svk); hue.appendChild(huk); el.append(sv, hue);
+  const [h, s, v] = accHexHsv(inp.value);
+  accPk = { el, sv, svk, hue, huk, inp, start: inp.value, h, s, v };
+  const drag = (box, f) => box.onmousedown = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const mv = e => { const b = box.getBoundingClientRect(); f(Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)), Math.max(0, Math.min(1, (e.clientY - b.top) / b.height))); accPickInput(); };
+    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); };
+    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); mv(ev);
+  };
+  drag(sv, (x, y) => { accPk.s = x; accPk.v = 1 - y; });
+  drag(hue, x => { accPk.h = Math.min(359.9, x * 360); });
+  document.body.appendChild(el);
+  const b = inp.getBoundingClientRect(), w = el.offsetWidth, ht = el.offsetHeight;
+  el.style.left = Math.max(4, Math.min(innerWidth - w - 4, Math.round(b.right - w))) + "px";
+  el.style.top = Math.round(b.bottom + 6 + ht > innerHeight - 4 ? b.top - 6 - ht : b.bottom + 6) + "px";
+  document.addEventListener("mousedown", accPickOutside, true);
+  accPickPaint(); updateTitle();
+}
+function accPickOutside(ev) {        // R5: a click outside the picker commits
+  if (!accPk || accPk.el.contains(ev.target) || ev.target === accPk.inp) return;
+  accPickClose(true);
+}
+function accPickClose(commit) {
+  const p = accPk; if (!p) return;
+  accPk = null;
+  document.removeEventListener("mousedown", accPickOutside, true);
+  p.el.remove();
+  if (commit && p.inp.value !== p.start) p.inp.dispatchEvent(new Event("change", { bubbles: true }));
+  else if (!commit) p.inp.value = p.start;            // R5: Escape reverts, writes nothing
+  accSync(); updateTitle();
+}
+function accPickKey(e) {             // the picker owns the keyboard while open (hkKey)
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); accPickClose(false); }
+  else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); accPickClose(true); }
+}
+/* census. [acc:<computed --accent-h>,<-s>,<-l>|<body inline h,s,l or ->] always;
+   [sacc:<swatch cx>,<cy>,<value>,<reset cx>,<reset cy>,<reset disabled 1|0>,<control text>,<tag:type>]
+   while the row is built; [cpk:<sv l,t,w,h>,<hue l,t,w,h>] while the picker is open. */
+function accTok() {
+  const cs = getComputedStyle(document.body), bs = document.body.style;
+  const g = (s, p) => s.getPropertyValue(p).replace(/[\s[\]|,]/g, "");
+  const inl = ["--accent-h", "--accent-s", "--accent-l"].map(p => g(bs, p));
+  return " [acc:" + ["--accent-h", "--accent-s", "--accent-l"].map(p => g(cs, p)).join(",") + "|" +
+         (inl.some(Boolean) ? inl.join(",") : "-") + "]";
+}
+function accSetTok() {
+  const i = $("sacc");
+  if (!i || !i.isConnected) return "";
+  accSync();
+  const R = e => e.getBoundingClientRect(), cx = b => Math.round(b.left + b.width / 2), cy = b => Math.round(b.top + b.height / 2);
+  const rs = $("saccreset"), b = R(i), rb = R(rs);
+  let t = " [sacc:" + cx(b) + "," + cy(b) + "," + i.value + "," + cx(rb) + "," + cy(rb) + "," +
+          (rs.getAttribute("aria-disabled") === "true" ? 1 : 0) + "," +
+          i.parentElement.textContent.trim().replace(/[[\]|,]/g, "_") + "," + i.tagName.toLowerCase() + ":" + i.type + "]";
+  if (accPk) {
+    const s = R(accPk.sv), h = R(accPk.hue), r = x => Math.round(x);
+    t += " [cpk:" + [s.left, s.top, s.width, s.height, h.left, h.top, h.width, h.height].map(r).join(",") + "]";
+  }
+  return t;
 }
 /* census. [ffam:<chrome body>,<tab header>,<explorer row>|<note text>|<code span>]
    = the FIRST REAL family each element's computed font-family resolves to
@@ -11404,6 +11895,8 @@ const CMDS = [
   ["daily-notes",              "Daily notes: Open today's daily note", [],                      () => dnOpenToday("cmd"), dnOn],
   ["daily-notes:goto-prev",    "Daily notes: Open previous daily note", [],                     () => dnStep(-1), dnOn],
   ["daily-notes:goto-next",    "Daily notes: Open next daily note",   [],                       () => dnStep(1), dnOn],
+  // goal fh098: the File recovery core plugin's one command (stock A4), offered only while it is on (ui/filerec.js)
+  ["file-recovery:open",       "File recovery: Open local history",   [],                       () => FR && FR.openActive(), frOn],
   ["editor:delete-paragraph",  "Delete paragraph",                    ["ctrl+d"],               () => edLine(() => null)],
   ["editor:insert-attachment", "Insert attachment",                   [],                       cmdAttach],
   ["editor:follow-link",       "Follow link under cursor",            ["alt+enter"],            () => { const n = linkAtCaret(); if (n) navigate(fg(), n); }],
@@ -11426,6 +11919,7 @@ const CMDS = [
   ["editor:open-link-in-new-split", "Open link under cursor to the right", ["ctrl+alt+enter"], async () => { const n = linkAtCaret(); if (n) await splitWith(fg(), "row", mkTab(n)); }],
   ["switcher:open",            "Open quick switcher",                 ["ctrl+o"],               () => cmdQuickSwitch()],
   ["workspace:edit-file-title","Rename file",                         ["f2"],                   cmdRename],
+  ["file-explorer:move-file",  "Move current file to another folder", [],                       cmdMoveFile],   // #485: stock's folder prompt
   ["editor:save-file",         "Save current file",                   ["ctrl+s"],               cmdSave],
   ["global-search:open",       "Search in all files",                 ["ctrl+shift+f"],         () => { if (!sideOpen) cmdToggleSide(); setPane("search"); }],
   // R26.1: find INSIDE the note. Obsidian's id and name, and Obsidian's chord — the
@@ -11478,6 +11972,7 @@ const CMDS = [
  .sort((a, b) => a.en.localeCompare(b.en));   // English order in every language: the registry order is not a translation
 // issue #115: a core plugin's command is not registered while the plugin is off (Hotkeys, app.commands, a bound chord)
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
+for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;
@@ -11489,7 +11984,12 @@ function hkConflicts() {                    // chord -> [cmd ids] with 2+ owners
 function hkRebuild() {                      // last-defined wins on conflicts (Obsidian behaviour)
   keymap = {};
   for (const c of CMDS) for (const ch of hkChords(c)) keymap[ch] = c;
+  /* FR-ENTRY-10: chordOf drops Alt on a function key (the Xvfb Mod1 latch below), so a hotkeys.json chord WITH Alt on
+     an F-key ({"modifiers":["Alt","Mod","Shift"],"key":"F7"}) is also reachable under its Alt-less lookup key; an
+     explicit Alt-less binding of the same key wins */
+  for (const c of CMDS) for (const ch of hkChords(c)) { const k = hkFkeyNoAlt(ch); if (k !== ch && !keymap[k]) keymap[k] = c; }
 }
+function hkFkeyNoAlt(ch) { const { mods, k } = chordSplit(ch); return /^f\d+$/.test(k) && mods.includes("alt") ? mods.filter(x => x !== "alt").map(x => x + "+").join("") + k : ch; }
 hkRebuild();
 // Obsidian shape <-> chord strings. e.key names round-trip through KEYNAMES.
 const KEYNAMES = { arrowleft: "ArrowLeft", arrowright: "ArrowRight", arrowup: "ArrowUp", arrowdown: "ArrowDown",
@@ -11517,6 +12017,12 @@ async function hkLoad() {
   hkUser = {};
   const known = new Set(CMDS.map(c => c.id));
   for (const [id, arr] of Object.entries(m || {})) if (known.has(id)) hkUser[id] = arr.map(fileToChord);
+  /* FR-ENTRY-10: a File recovery chord the vault's .obsidian/hotkeys.json holds (stock's file, read-only to us) binds
+     too; an override in our own config wins; malformed entries are ignored (same shape check as hotkeys_clean) */
+  const vk = await inv("settings_model", { vcfg: { file: "hotkeys" } }).catch(() => ({}));
+  const okc = o => o && typeof o.key === "string" && o.key !== "" && Array.isArray(o.modifiers) && o.modifiers.every(x => typeof x === "string");
+  for (const [id, arr] of Object.entries(vk && typeof vk === "object" ? vk : {}))
+    if (id.startsWith("file-recovery:") && known.has(id) && !(id in hkUser) && Array.isArray(arr) && arr.every(okc)) hkUser[id] = arr.map(fileToChord);
   hkRebuild();
 }
 function hkSave() {
@@ -11708,6 +12214,7 @@ async function floorProbe(n = 30) {
 }
 document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.altKey && e.shiftKey && (e.key === "F" || e.key === "f")) { e.preventDefault(); floorProbe(); return; }
+  if (FR && FR.isOpen()) { if (e.key === "Escape") { e.preventDefault(); FR.close(); } return; }   // goal fh098: the File recovery modal (also above Settings) owns the keyboard
   if (settingsOpen) return hkKey(e);       // R14: settings modal owns the keyboard (chord capture)
   if (ulPending) return;                   // R34.6: the Update links prompt owns the keyboard — its own handler answers it
   if (delPending) return;                  // R24.7: so does the delete confirmation (Escape there = Cancel)
@@ -13532,6 +14039,11 @@ $("lgbtn").onclick = cmdLocalGraph;
 
 /* ---------- vault picker ---------- */
 function base(p) { return p.replace(/\/+$/, "").split("/").pop() || p; }
+/* a VAULT's name, from its absolute OS path. On Windows that path is `D:\notes`, so "\" ends a
+   name too (base() alone showed the whole path); elsewhere it is base(), so a Linux folder name
+   that contains "\" is still shown whole. Note paths keep base(): they are "/"-separated. */
+const VAULT_SEP_WIN = /Win/.test(navigator.platform);
+function vaultName(p) { return VAULT_SEP_WIN ? (p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p) : base(p); }
 
 function showPicker() {
   pmode = null;
@@ -13566,7 +14078,7 @@ async function loadRecent() {
   for (const p of ps) {
     const li = document.createElement("li");
     li.innerHTML = "<b></b><span></span>";
-    li.querySelector("b").textContent = base(p);
+    li.querySelector("b").textContent = vaultName(p);
     li.querySelector("span").textContent = p;
     li.onclick = () => openVault(p, true);  // boot picker: bind; open window: SWITCH (new process)
     if (vaultPath) {                         // vaultbleed: "open in new window" keeps this one
@@ -13608,8 +14120,47 @@ async function enterMode(m) {
   $("p-gonew").textContent = m === "create" ? "Create in new window" : "Open in new window";
   $("p-err").textContent = "";
   await browseTo(await inv("home_dir"));
+  if (OS_WIN) return winFolderMode(m);
   (m === "create" ? $("p-name") : $("p-path")).focus();
   if (vaultPath) { try { updateTitle(); } catch (_) {} }   // item 14: publish [pbtn:] for the sub-mode buttons (never at the boot picker)
+}
+/* Windows — the folder is chosen in the SYSTEM dialog (Rust pick_folder ->
+   pick_win.rs), not in the in-app list: Explorer's own picker knows the user's
+   quick access, OneDrive, network places and "New folder", and is what a Windows
+   user expects. The list (#p-dirs) is hidden there and a "Browse…" button takes
+   its place; the path field stays, so a path can still be typed or pasted.
+   The dialog only fills the field. Opening or creating still goes through the
+   same buttons and the same commands as before (pickerGo), where the backend
+   decides whether that folder may be a vault.
+     open:   the dialog comes up at once. At the boot picker there is nothing
+             else to decide, so a chosen folder opens directly; a cancel goes
+             back. With a vault already open the two buttons stay (this window,
+             or a new one) and the user picks.
+     create: the dialog chooses the PARENT folder; the name is typed. */
+async function winBrowse() {
+  let p = null;
+  try { p = await inv("pick_folder", { title: pmode === "create" ? "Choose where to create the vault" : "Open folder as vault", start: bpath || null }); }
+  catch (err) { $("p-err").textContent = String(err); return null; }
+  if (p) { bpath = p; $("p-path").value = p; $("p-err").textContent = ""; }
+  return p;
+}
+async function winFolderMode(m) {
+  $("p-dirs").hidden = true;
+  if (vaultPath) { try { updateTitle(); } catch (_) {} }   // item 14: publish [pbtn:], as enterMode does on the other path
+  let b = $("p-browse");
+  if (!b) {
+    b = document.createElement("button");
+    b.id = "p-browse"; b.type = "button"; b.textContent = "Browse…";
+    b.style.cssText = "align-self:flex-start;margin-top:8px";   // layout only; colours come from the picker's button rule
+    b.onclick = winBrowse;
+    $("p-dirs").after(b);
+  }
+  if (m === "create") { $("p-name").focus(); return; }
+  const p = await winBrowse();
+  if (pmode !== m) return;                    // the user went elsewhere while the dialog was up
+  if (!p) { if (!vaultPath) showPicker(); return; }
+  if (!vaultPath) return pickerGo(true);       // boot picker: one possible action, take it
+  $("p-go").focus();
 }
 $("p-create").onclick = () => enterMode("create");
 $("p-open").onclick = () => enterMode("open");
@@ -13689,7 +14240,7 @@ async function enterVault() {
   // vaultbleed: entered ONCE per process — there is no previous vault to tear
   // down (the session-replace path died with the in-process switch).
   if (state) throw new Error("enterVault: this process already has a vault");
-  $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + base(vaultPath);
+  $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + vaultName(vaultPath);
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
   bootStep();                        // #281: each boot stage below restarts the reveal's stall window
@@ -13716,10 +14267,11 @@ async function enterVault() {
   // R28.7 / R28.13: the restore, or — if there is no file, it is corrupt, or
   // nothing in it survived the degrade rule — the ordinary first-launch path.
   // Both land on a usable window; that is the whole point of R28.13.
-  if (!await wsApply(wdoc, names, true)) {
-    if (names.length) await openInTab(names[0], "boot");
-    else renderTabs(g);
-  }
+  // FR-TRIG-01 (goal fh098, MATCH stock 1.13.7): a fresh vault (no/corrupt/empty saved layout) boots
+  // into ONE empty "New tab" leaf with no note open — no auto-open of names[0], so no note is active
+  // and File recovery has nothing to snapshot at start.
+  if (!await wsApply(wdoc, names, true)) renderTabs(g);
+  wsHold = false; wsTouch();         // R28.7 boot hold released: the restored (or fresh) layout is the first write
   // #242: the layout is in — from here a group without tabs is stock's empty "New tab" leaf (an empty
   // vault, or a restored empty leaf), painted with its empty state
   leafBoot = true;
@@ -13739,6 +14291,8 @@ async function enterVault() {
   // then autorun opens today's note — after the boot mark and the reveal, before community plugins load (Calendar /
   // Periodic Notes find instance.options filled)
   if (DN) { try { await DN.boot(); } catch (e) { console.error("[daily-notes] boot:", e); } }
+  // goal fh098: File recovery reads core-plugins.json + file-recovery.json (on/off, interval, history length)
+  if (FR) { try { await FR.boot(); } catch (e) { console.error("[file-recovery] boot:", e); } }
   // plugin-loader: enabled community plugins load once the vault is on screen (after the boot
   // mark), unawaited. Restricted mode (the default) = one plugins_state call, no plugin code.
   if (window.__osPluginHost && __osPluginHost.boot) __osPluginHost.boot(vaultPath);
@@ -13795,10 +14349,19 @@ async function saveBuf1(g) {
   if (!n) return false;
   const t = g.active >= 0 ? g.tabs[g.active] : null;
   let buf = bufOf(g);
-  if (t && !t.kind && t.base != null) {
+  const own = t && !t.kind && t.base != null;
+  /* pf-save: the disk still holds exactly the bytes this tab last wrote (its stamp,
+     checked by write_note under the index lock) -> there is nothing to merge, so the
+     whole-note read_note below is skipped. Any other writer, or a base that moved
+     since (reload, follow, merge), takes the read + merge path exactly as before. */
+  let ok = own && t.stamp && t.stampOf === t.base ? await saveNote(n, buf, t.stamp) : null;
+  if (ok === null && own) {
     const disk = await inv("read_note", { name: n });
-    if (disk !== t.base && disk !== buf) {
-      const merged = disk.startsWith(t.base) ? buf + disk.slice(t.base.length) : buf;
+    // FR-TYPES-06: line breaks compare as LF (the editor holds a CRLF note as LF; base may be either form)
+    const lf = EdSync.lf;
+    if (lf(disk) !== lf(t.base) && disk !== buf) {
+      // editsync (098): a three-way merge (base / buffer / disk); an external append is the R11.3 case of it
+      const merged = EdSync.merge3(lf(t.base), buf, lf(disk)).text;
       // F1 x R11.3: reloadInPlace sets base = the text we are ABOUT to write.
       // If the write then fails, base == buf and the tab reads CLEAN — the
       // exact loss F1 is about, reintroduced through the merge path. base
@@ -13810,8 +14373,15 @@ async function saveBuf1(g) {
       if (merged !== buf) { await reloadInPlace(g, merged, disk); buf = merged; }
     }
   }
-  if (!await saveNote(n, buf)) return false;   // F1: a failed save leaves the tab DIRTY, banner up
+  if (ok === null) ok = await saveNote(n, buf);
+  if (!ok) return false;   // F1: a failed save leaves the tab DIRTY, banner up
   setBase(t, buf);
+  if (t && !t.kind) { t.stamp = typeof ok === "string" ? ok : ""; t.stampOf = buf; }   // pf-save: the next save may skip the read
+  // editsync (098): every other open editor of this note (split pane, other group, background tab)
+  // follows the bytes just written — one undo step there, unsaved typing there merged, not dropped
+  // (the merged saves are NOT awaited: one of them may follow back into g, whose save queue is this call)
+  if (t && !t.kind) { const dg = await EdSync.follow(n, buf, g.view); for (const h of dg) EdSync.saveMerged(h, n, true).catch(e => console.error("[editsync]", e)); }
+  EdSync.embedRefresh(n, buf);   // 098 FR-CONC-19
   return true;
 }
 // R11.2: replace the ACTIVE tab's text in place — caret line/col + scroll kept
@@ -13865,6 +14435,7 @@ async function dropTab(g, i, cause, via) {
 let vcCount = 0;                               // census [vc:N] — events handled
 async function onVaultChanged(c) {
   vcCount++;
+  blInvalidate(null);                        // pf-save: another process changed the vault -> status bars recount
   // tabclose: `gone` used to be one undifferentiated Set, so the log could not
   // tell a DELETE from a rename the watcher paired by content (S2) — which is
   // the single most important bit in this whole investigation. Keep the causes
@@ -13878,18 +14449,20 @@ async function onVaultChanged(c) {
       if (!t.kind && gone.has(t.name))
         await dropTab(g, i, renamedFrom.has(t.name) ? "external-rename" : "external-delete", "onVaultChanged#" + vcCount);
     }
-    for (const x of g.tabs) if (!x.kind && x !== g.tabs[g.active] && mod.has(x.name)) x.stale = true;  // R20: retained views re-read on switch
-    const t = g.active >= 0 ? g.tabs[g.active] : null;
-    if (!t || t.kind || !mod.has(t.name)) continue;
-    const ext = await inv("read_note", { name: t.name });
-    const buf = bufOf(g);
-    if (buf === ext) { t.base = ext; continue; }
-    if (buf === t.base) { await reloadInPlace(g, ext); continue; }   // clean: take disk
-    // R11.3 dirty: never lose typed text. External append on top of our base
-    // merges (buf + tail); anything else keeps the buffer. Either way re-save.
-    const merged = ext.startsWith(t.base) ? buf + ext.slice(t.base.length) : buf;
-    if (merged !== buf) await reloadInPlace(g, merged, ext);   // base = disk from the first paint: dirty throughout
-    t.base = ext; scheduleSave(g);
+    for (const x of g.tabs) if (!x.kind && x !== g.tabs[g.active] && mod.has(x.name)) x.stale = true;  // R20: retained views re-read on switch (EdSync.follow clears it for a view it updated)
+  }
+  // editsync (098): every open editor of a changed note (active, split, background) follows the disk
+  // as ONE undo step; a dirty one gets the three-way merge (never loses typed text, R11.3), its merged
+  // buffer is saved at once with the "merging changes" notice. Replaces the reloadInPlace (fresh state,
+  // no undo) of the active tab and the re-read-on-switch of background tabs.
+  for (const n of mod) EdSync.embedRefresh(n, null);   // 098 FR-CONC-19: reading-view embeds of a changed note re-render
+  const openMod = new Set();
+  for (const g of groups()) for (const x of g.tabs) if (!x.kind && mod.has(x.name) && x.view && x.view.loaded) openMod.add(x.name);
+  for (const n of openMod) {
+    let ext;
+    try { ext = await inv("read_note", { name: n }); } catch (e) { continue; }
+    const dg = await EdSync.follow(n, ext, null, !EdSync.held());   // R17.8: another process wrote it (a Restore runs with File recovery open)
+    for (const h of dg) await EdSync.saveMerged(h, n);
   }
   await refreshTree();
   await refreshBm();
@@ -14146,7 +14719,9 @@ function snavlTok() {
   const a = document.activeElement;
   const f = a && a.classList && a.classList.contains("snavi") ? a.dataset.pane :
             a ? (a.tagName.toLowerCase() + (a.id ? "#" + a.id : "")) : "-";
-  return " [snavl:" + out.join("|") + "] [snavf:" + f + "]";
+  // #425: [snava:<pane>] = the nav entry painted active (.is-active), "-" when none is
+  const act = n.querySelector(".snavi.is-active");
+  return " [snavl:" + out.join("|") + "] [snavf:" + f + "] [snava:" + (act ? act.dataset.pane : "-") + "]";
 }
 /* [snavf:] = where keyboard focus sits while settings is open (pane id of a focused
    nav entry, else tag#id). Instrument only: repaint the census on focus moves so a
@@ -14168,7 +14743,7 @@ function setTok() {
   return " [set:" + SMODEL.nav.length + "/" + SMODEL.rows.length + "/" + e + "]" +
          snavlTok() +
          " [spane:" + sPane + "/" + sRowsShown + "/" + sEnabledShown + "]" +
-         svtTok() + ssnTok() + sactTok() + slbTok() + sqfTok() + fontSetTok() + langTok() +
+         svtTok() + ssnTok() + sactTok() + slbTok() + sqfTok() + fontSetTok() + accSetTok() + langTok() +
          (window.__osPluginSettings ? __osPluginSettings.tok() : "") +
          (window.__osSecurity ? __osSecurity.tok() : "") +
          (sfpMs >= 0 ? " [sfp:" + sfpMs + "/" + sfpMax + "/" +
@@ -14193,12 +14768,14 @@ async function openSettings() {
   closeModal();
   $("settings").hidden = false;
   buildSettingsNav();
+  if (window.__osPluginSettings) __osPluginSettings.tabsChanged();   // #425: the Core plugins group follows a core switch flipped outside Settings (command, boot read)
   showSettingsPage(sPane);
   sfpEnd();        // BEFORE the census: updateTitle walks the whole document for
   updateTitle();   // the R22 overflow probe, and that is the instrument's cost, not the modal's
 }
 function closeSettings() {
   const r = sEdSel; sEdSel = null;
+  accPickClose(false);                  // #416: an open accent picker reverts with the modal
   settingsOpen = false; hkRec = null; fontPage = null;
   KC.close();                           // keychain-pane: and with the modal
   if (window.__osPluginSettings) __osPluginSettings.close();   // a plugin tab on screen gets its hide()
@@ -14502,9 +15079,11 @@ function slbCtl() {
       if (isReading(g)) await preview(g);
       // a RETAINED reading view in an inactive tab is swapped back in without a
       // render (R20), so it must re-render on activation (measured: the phase's
-      // second pass landed on LB01's retained OFF render)
+      // second pass landed on LB01's retained OFF render). t.rerender, not t.stale: editsync (098)
+      // clears t.stale for a view whose text already equals the disk, and a setting changes no bytes
+      // (T2 099 linebreak "REQ-2 background tab": the retained OFF render came back unrendered)
       for (const t of g.tabs)
-        if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.stale = true;
+        if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.rerender = true;
     }
     updateTitle();
   };
@@ -14560,9 +15139,91 @@ function propsModeCtl() {
         for (const g of groups()) {
           if (isReading(g)) await preview(g);
           for (const t of g.tabs)
-            if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.stale = true;
+            if (!t.kind && t !== g.tabs[g.active] && t.mode === "reading" && t.view && t.view.loaded) t.rerender = true;   // render-only (see slbCtl)
         }
         updateTitle();
+      };
+      m.appendChild(it);
+    }
+    const b = d.getBoundingClientRect();
+    placeMenu(m, Math.round(b.left), Math.round(b.bottom + 4));
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = open;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
+  return d;
+}
+/* ---- Appearance ▸ Advanced ▸ Window corners (#439, Opensidian-only, Linux). The vault's
+   .obsidian/appearance.json "opensidianWindowCorners" = round | square (absent = round, the
+   operator's default; written through set_font kind "corners", main.rs). settings.rs carries the
+   row only on Linux: macOS and Windows 11 round their windows natively.
+   The window is created transparent on Linux (main.rs page_window), so the corners are pure CSS
+   and a pick applies AT ONCE, no restart: html.os-wround (style.css) clips body to a 15px rounded
+   rect and paints the theme background inside it. EFFECTIVE round = setting round AND the screen
+   is composited AND the window is not maximized / fullscreen / tiled — GNOME's own rule (GTK
+   draws square, opaque corners without a compositor and while maximized or tiled). The state
+   comes from win_rect (GDK window state + gdk_screen_is_composited, read live), re-asked after a
+   resize settles and on focus. Census [wcr:<setting>,<radius px read off body's COMPUTED
+   clip-path>,<max>,<full>,<tiled>,<comp>] and, while the pane shows it, [swc:<label>,x,y]. */
+const wcLabel = () => (WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1];
+let wcOn = null;                           // the last painted effective round (null = nothing painted yet)
+function wcPaint() {
+  const on = OS_LINUX && wcSet === "round" && wcSt.comp && !wcSt.max && !wcSt.full && !wcSt.tiled;
+  document.documentElement.classList.toggle("os-wcomp", OS_LINUX && wcSt.comp);   // #439: the structure, built once (style.css)
+  document.documentElement.classList.toggle("os-wround", on);                    // the radius only
+  // a LIVE square -> round switch: once the round frame is painted, have main.rs re-create the
+  // window's surface (win_rect reshape) — the old opaque corner pixels survive otherwise (wcbr10)
+  if (on && wcOn === false) requestAnimationFrame(() => requestAnimationFrame(() => inv("win_rect", { reshape: true }).catch(() => {})));
+  wcOn = on;
+  updateTitle();
+}
+async function wcApply() {
+  if (!OS_LINUX) return;
+  const seq = ++wcSeq;
+  let r; try { r = await inv("win_rect"); } catch (_) { return; }
+  if (seq !== wcSeq) return;               // a newer ask is in flight: it paints
+  wcSt = { max: !!r.max, full: !!r.full, tiled: !!r.tiled, comp: !!r.comp };
+  wcPaint();
+}
+function wcSoon() {                        // after a resize settles, and once more when the WM's state has surely landed
+  clearTimeout(wcT1); wcT1 = setTimeout(wcApply, 120);
+  clearTimeout(wcT2); wcT2 = setTimeout(wcApply, 1000);
+}
+if (OS_LINUX) { addEventListener("resize", wcSoon); addEventListener("focus", wcSoon); setTimeout(wcApply, 0); }
+function wcLoad(v) { wcSet = v === "square" ? "square" : "round"; wcApply(); }   // vault entry (fontLoad)
+function wcTok() {
+  const m = (getComputedStyle(document.body).clipPath || "").match(/round\s+([\d.]+)px/);
+  const b = x => x ? 1 : 0;
+  let out = " [wcr:" + wcSet + "," + (m ? Math.round(+m[1]) : 0) + "," + b(wcSt.max) + "," + b(wcSt.full) + "," + b(wcSt.tiled) + "," + b(wcSt.comp) + "]";
+  const d = document.getElementById("swincorner");
+  if (d && d.getClientRects().length) {
+    const r = d.getBoundingClientRect();
+    out += " [swc:" + d.textContent.replace(/[[\],|]/g, "") + "," + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "]";
+  }
+  return out;
+}
+function wcCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl dropdown live";
+  d.id = "swincorner";
+  d.tabIndex = 0;
+  d.setAttribute("role", "button");
+  d.setAttribute("aria-haspopup", "menu");
+  d.textContent = wcLabel();
+  const open = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    closeMenu();
+    const m = document.createElement("div");
+    m.className = "ctxmenu"; m.dataset.menu = "wincorner";
+    for (const [k, label] of WC_MODES) {
+      const it = document.createElement("div");
+      it.textContent = label;
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => {
+        e.stopPropagation(); closeMenu();
+        wcSet = k; d.textContent = wcLabel();
+        wcPaint();                         // immediate: the corners follow the pick, no restart
+        fontSave = fontSave.then(() => inv("set_font", { kind: "corners", value: k })).catch(err => say("window corners not saved — " + errStr(err), "theme"));
       };
       m.appendChild(it);
     }
@@ -14741,6 +15402,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
+  if (r.key === "opensidianWindowCorners") return wcCtl();   // #439: Appearance > Window corners, Round / Edgy, applied live
   if (FONT_BY_KEY[r.key]) {                               // fontset REQ-1/2: chevron + live row value
     const d = document.createElement("div"); d.className = "sctl nav live";
     const v = fontRowValue(FONT_BY_KEY[r.key][0]);
@@ -14749,6 +15411,7 @@ function sctl(r) {                            // the control cell for one row, o
     return d;
   }
   if (r.key === "baseFontSize") return fszCtl();          // fontset REQ-16: the live slider
+  if (r.key === "accentColor") return accCtl();           // #416: stock [Restore default][input type=color], no colour name
   if (r.key === "baseFontSizeAction") {                   // fontwheel REQ-1: Obsidian's toggle, live
     const d = document.createElement("div");
     d.className = "sctl toggle" + (qfsAct ? " on" : ""); d.id = "sqfs";
@@ -14940,6 +15603,7 @@ function renderHk() {
   updateTitle();
 }
 function hkKey(e) {                          // keyboard while settings is open
+  if (accPk) return accPickKey(e);           // #416: the accent picker first (Escape reverts, not closes Settings)
   if (hkRec) {                               // recording: next non-modifier chord binds, Esc cancels
     e.preventDefault(); e.stopPropagation();
     if (e.key === "Escape") { hkRec = null; return renderHk(); }
@@ -15157,16 +15821,16 @@ async function wfBegin(dir, ev, el) {
      gate rigs depend on. When the path IS "wm"/"wayland", the compositor owns the
      position and our arithmetic is a 0 px no-op, so hand the press over and
      return: no anchor, no delta, no win_gesture, nothing for its drag to fight.
-     Resizes are NOT handed over — the eight grips are a different protocol edge
-     and are out of this goal's scope.
+     Resizes take the SAME path (winedge): the eight grips hand their edge over too,
+     or every grip that moves the top or left edge is dead where we cannot position.
      KNOWN, MEASURED COST of the handover (docs/recon-hdrdrag/B-ALT.log): the WM
      grabs the pointer for its move loop, so the webview never sees that press's
      release and the NEXT press can be swallowed. That is why the handover is
      spent only where the alternative moves the window 0 px every time. */
-  if (dir === "move" && wfProto !== "none") {
+  if (wfProto !== "none") {
     wfLog("h" + wfProto + "#" + ++wfSeq);
     wfLast = "handover:" + wfProto;
-    inv("win_drag_start").then(p => { wfProto = p; wfLast = "handover:" + p; wfTitleSafe(); }).catch(noteErr);
+    inv("win_drag_start", { dir }).then(p => { wfProto = p; wfLast = "handover:" + p; wfTitleSafe(); }).catch(noteErr);
     return updateTitle();
   }
   const seq = ++wfSeq;
@@ -15218,7 +15882,7 @@ function wfEnd() {
      is re-read HERE, after the drag, never in the press path (which must keep
      the timing the WM-less rigs are green with). On every session this repo
      gates, the answer is the same "none" it booted with. */
-  if (a && a.dir === "move" && wfProto === "none")
+  if (a && wfProto === "none")
     inv("win_move_proto").then(p => { if (p !== wfProto) { wfProto = p; wfLog("p" + p); } wfTitleSafe(); }).catch(noteErr);
 }
 /* R33.6b: THE PATH PROBES ARE ASYNC, AND THE FIRST ONE RESOLVES DURING BOOT.
@@ -15246,6 +15910,9 @@ function wfArm() {
   $("wf-min").onclick = () => inv("win_minimize").catch(noteErr);
   $("wf-close").onclick = () => inv("win_close").catch(noteErr);
   $("wf-max").onclick = wfToggleMax;
+  // winedge: the grips live OUTSIDE body. Round corners clip body (style.css #439) and
+  // clip-path clips hit-testing too, so a press in a rounded corner reached no grip at all.
+  document.documentElement.append($("wrz"));
   for (const g of document.querySelectorAll("#wrz i"))
     g.addEventListener("pointerdown", ev => wfBegin(g.dataset.d, ev, g));
   // capture phase: the press must be claimed before a tab bar handler sees it,
@@ -16068,6 +16735,12 @@ document.addEventListener("scroll", e => { if (nobProbe && e.target && e.target.
      vp=WxH  mode=main|create|open  theme=<data-theme>
      logo=<rect>,<naturalWidth>   title=<#ptname rect>   text=<#ptname text>
      card=<#pcard rect>
+     wm=<first family>,<weight>,<letter-spacing px>,<font-size px>,<loaded 0|1>,<cap top>,<cap height>
+         the wordmark (#ptname, start-modal #491): the FIRST family of its computed
+         font-family (the one that paints when loaded), whether that face is loaded
+         (document.fonts.check), and the cap band in client px: cap height = the ink
+         ascent of "H" in the computed font (canvas measureText), cap top = baseline
+         (a zero-size inline-block at the end of the line) minus the cap height
      btn=<button rect>@<.prow rect>/...      every visible .prow action button
      pb=<button rect>@<#p-btns rect>/...     every visible #p-btns button
      ovf=<n>,<first offenders>  elements in #picker whose content is wider
@@ -16081,6 +16754,19 @@ function psgR(e) {
   const r = e.getBoundingClientRect();
   if (!r.width && !r.height) return "-";
   return [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10).join(",");
+}
+function psgWm(e) {
+  if (!e || !e.getClientRects().length) return "-";
+  const s = getComputedStyle(e), fam = s.fontFamily.split(",")[0].trim().replace(/["']/g, "");
+  const fs = parseFloat(s.fontSize) || 0, ls = s.letterSpacing === "normal" ? 0 : parseFloat(s.letterSpacing) || 0;
+  const font = s.fontStyle + " " + s.fontWeight + " " + s.fontSize + " " + s.fontFamily;
+  let ld = 0; try { ld = document.fonts.check(font) ? 1 : 0; } catch (_) {}
+  const cx = (psgWm.c = psgWm.c || document.createElement("canvas")).getContext("2d");
+  cx.font = font; const cap = cx.measureText("H").actualBoundingBoxAscent || 0;
+  const b = document.createElement("span"); b.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+  e.appendChild(b); const base = b.getBoundingClientRect().bottom; b.remove();
+  const r2 = v => Math.round(v * 100) / 100;
+  return [fam.replace(/[[\];|@\/,]/g, " "), s.fontWeight, r2(ls), r2(fs), ld, r2(base - cap), r2(cap)].join(",");
 }
 function psgTok() {
   const pk = $("picker");
@@ -16108,7 +16794,7 @@ function psgTok() {
   return " [psg:vp=" + innerWidth + "x" + innerHeight + ";mode=" + mode +
     ";theme=" + (document.documentElement.getAttribute("data-theme") || "unset") +
     ";logo=" + (logo ? psgR(logo) + "," + (logo.naturalWidth || 0) : "-") +
-    ";title=" + psgR(name) + ";text=" + txt + ";card=" + psgR(card) +
+    ";title=" + psgR(name) + ";text=" + txt + ";card=" + psgR(card) + ";wm=" + psgWm(name) +
     ";btn=" + btn + ";pb=" + pb + ";ovf=" + bad.length + "," + bad.slice(0, 4).join(",").slice(0, 160) + "]";
 }
 function psgPublish() {

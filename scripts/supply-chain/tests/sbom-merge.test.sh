@@ -25,8 +25,10 @@ check "rust: every registry crate has the Cargo.lock sha256" "$t/rust.json" \
 grep -A4 '^name = "serde"$' "$root/src-tauri/Cargo.lock" | sed -n 's/^checksum = "\(.*\)"/\1/p' >"$t/serde.sum"
 check "rust: serde hash == Cargo.lock checksum" "$t/rust.json" \
   "[.components[] | select(.name == \"serde\") | .hashes[0].content] == [\"$(cat "$t/serde.sum")\"]"
-check "rust: glib explicit pkg:cargo/glib@0.18.5, sha256 233daaf6…0ee5, pedigree b5a4071e" "$t/rust.json" \
-  '[.components[] | select(.purl == "pkg:cargo/glib@0.18.5")] | length == 1 and .[0].hashes[0].content == "233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5" and (.[0].pedigree.patches[0].diff.url | test("b5a4071e"))'
+glib_ver=$(grep -A1 '^name = "glib"$' "$root/src-tauri/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p')
+glib_sum=$(grep -A3 '^name = "glib"$' "$root/src-tauri/Cargo.lock" | sed -n 's/^checksum = "\(.*\)"/\1/p')
+check "rust: glib $glib_ver is a plain registry crate (tauri 2.13 family, no path patch), Cargo.lock sha256" "$t/rust.json" \
+  "[.components[] | select(.name == \"glib\")] | length == 1 and .[0].purl == \"pkg:cargo/glib@$glib_ver\" and .[0].hashes[0].content == \"$glib_sum\" and (.[0].pedigree == null)"
 check "rust: root opensidian is metadata.component, not a component" "$t/rust.json" \
   '.metadata.component.name == "opensidian" and ([.components[] | select(.name == "opensidian")] | length == 0)'
 check "rust: every dependency ref resolves" "$t/rust.json" \
@@ -61,7 +63,7 @@ check "merge: brotli@1.2.1 once, both notes + flatpak sha256 kept" "$p" \
 check "merge: release root dependsOn the 4 sub-roots" "$p" \
   '[.dependencies[] | select(.ref == .ref and .ref == "opensidian-release@'"$v"'") | .dependsOn | length] == [4]'
 check "merge: glib + org.gnome.Platform + pdfjs-dist + webkit deb present" "$p" \
-  '[.components[].purl] as $u | ["pkg:cargo/glib@0.18.5","pkg:npm/pdfjs-dist@5.4.296"] | all(. as $x | $u | index($x))
+  '[.components[].purl] as $u | ["pkg:cargo/glib@'"$glib_ver"'","pkg:npm/pdfjs-dist@5.4.296"] | all(. as $x | $u | index($x))
    and ([$u[] | select(. != null and startswith("pkg:generic/org.gnome.Platform@49"))] | length == 1)'
 p2=$("$here/sbom-merge.sh" -o "$t/out2" "$t/vendor.json" "$t/rust.json" "$t/webkit.json" "$t/flatpak.json")
 [ "$(sha256sum <"$p")" = "$(sha256sum <"$p2")" ] && ok "merge: reproducible bytes (SOURCE_DATE_EPOCH)" || bad "merge not reproducible"
@@ -89,9 +91,9 @@ printf '\n[[package]]\nname = "opensidian"\nversion = "0.0.1"\nsource = "git+htt
 expect_fail "rust: git-sourced crate NAMED opensidian is not exempt" "opensidian@0.0.1 \[git+https" "$here/rust-sbom.sh" "$t/gitroot.lock"
 sed '0,/^checksum = /s/^checksum = .*/checksum = "nothex"/' "$root/src-tauri/Cargo.lock" >"$t/sum.lock"
 expect_fail "rust: registry crate with a bad checksum" "without a sha256" "$here/rust-sbom.sh" "$t/sum.lock"
-sed 's/^runtime-version:.*$//' "$root/packaging/flatpak/dev.koto.opensidian.yml" >"$t/m.yml"
+sed 's/^runtime-version:.*$//' "$root/packaging/flatpak/com.madewithtea.opensidian.yml" >"$t/m.yml"
 expect_fail "flatpak: no runtime-version" "runtime/runtime-version" "$here/flatpak-sbom.sh" "$t/m.yml"
-sed '/^        sha256: 98d3/d' "$root/packaging/flatpak/dev.koto.opensidian.yml" >"$t/m2.yml"
+sed '/^        sha256: 98d3/d' "$root/packaging/flatpak/com.madewithtea.opensidian.yml" >"$t/m2.yml"
 expect_fail "flatpak: archive without sha256" "without url/sha256" "$here/flatpak-sbom.sh" "$t/m2.yml"
 jq '.components[0].version = "1.2.0"' "$t/webkit.json" >"$t/wk-conflict.json"
 expect_fail "merge: same bom-ref, different version" "different purl/version/hashes" "$here/sbom-merge.sh" -o "$t/x" "$t/wk-conflict.json" "$t/flatpak.json"
@@ -131,7 +133,7 @@ n_vex=$(jq '[.vulnerabilities[] | select(.analysis.state != "exploitable") | [.i
 # exploitable (= VEX status affected, e.g. CVE-2024-43091) must stay a visible finding, never an ignore
 ! grep -q '43091' "$t/osv.toml" && ok "osv config: affected UBUNTU-CVE-2024-43091 / CVE-2024-43091 not ignored" || bad "osv config ignores an affected entry"
 jq '(.vulnerabilities[] | select(.id=="UBUNTU-CVE-2024-43091") | .analysis.state) = "not_affected"' "$root/supply-chain/vex.cdx.json" >"$t/vex-na.json"
-"$here/vex-osv-config.sh" "$t/vex-na.json" | grep -q '^id = "UBUNTU-CVE-2024-43091"$' \
+"$here/vex-osv-config.sh" "$t/vex-na.json" >"$t/osv-na.toml"; grep -q '^id = "UBUNTU-CVE-2024-43091"$' "$t/osv-na.toml" \
   && ok "osv config: the same entry as not_affected WOULD be ignored (filter is on the state)" || bad "osv config: state filter"
 [ "$(grep -c '^\[\[IgnoredVulns\]\]$' "$t/osv.toml")" -eq "$n_vex" ] && ok "osv config: $n_vex IgnoredVulns (ids + aliases)" || bad "osv config count"
 grep -q '^id = "RUSTSEC-2026-0543"$' "$t/osv.toml" && grep -q '^effectiveUntil = 2027-05-15T23:59:59Z$' "$t/osv.toml" \

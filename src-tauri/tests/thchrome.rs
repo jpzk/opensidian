@@ -194,11 +194,14 @@ fn i351_negative_other_outline_rows_are_unchanged() {
 }
 
 // ---------------------------------------------------------------- #322
+// operator #449: flat tabs, no default outline. Stock 1.13.7 rings its ROUNDED active tab (#322); ours are flat
+// (--tab-radius 0), where that ring reads as a stray hairline -> the width falls back to 0, the wiring stays.
 #[test]
 fn i322_active_tab_is_outlined_in_tab_outline_color() {
     let c = css();
     let r = rule(&c, ".tab.active");
-    assert!(r.contains("box-shadow: 0 0 0 var(--tab-outline-width, 1px) var(--tab-outline-color)"), "#322: the active tab does not draw --tab-outline-color: {r}");
+    assert!(r.contains("box-shadow: 0 0 0 var(--tab-outline-width, 0) var(--tab-outline-color)"), "#322/#449: the active tab must draw --tab-outline-color at --tab-outline-width (default 0): {r}");
+    assert!(!r.contains("var(--tab-outline-width, 1px)"), "operator #449: flat tabs, no default outline (a 1px fallback is the hairline): {r}");
     assert_eq!(decl_in(&c, "\nbody {", "--tab-outline-color"), "var(--background-modifier-border)", "#322: no stock default for --tab-outline-color");
 }
 #[test]

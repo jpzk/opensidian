@@ -13,7 +13,7 @@
 # Parts (the same four the former CI `sbom` job merged), each checked to be CycloneDX 1.6:
 #   rust     rust-sbom.sh src-tauri/Cargo.lock                    (offline)
 #   vendor   vendor-sbom.sh (runs vendor-verify.sh first)        (network: registry.npmjs.org)
-#   flatpak  flatpak-sbom.sh packaging/flatpak/dev.koto.opensidian.yml (offline; the manifest must exist)
+#   flatpak  flatpak-sbom.sh packaging/flatpak/com.madewithtea.opensidian.yml (offline; the manifest must exist)
 #   webkit   webkit-bundle-sbom.sh [--bin ELF]: the WebKitGTK closure of the PORTABLE AppImage, read
 #            from an rpm database that holds EXACTLY this arch's rows of packaging/ci/fedora-pkgset.lock.tsv
 #            (fedport 2026-11-28: the build env is Fedora 44, packaging/ci/fedora-env.sh):
@@ -192,7 +192,7 @@ for p in $ALL; do
   case $p in
     rust)    run_part rust rust_part ;;
     vendor)  run_part vendor bash "$here/vendor-sbom.sh" ;;
-    flatpak) m=packaging/flatpak/dev.koto.opensidian.yml
+    flatpak) m=packaging/flatpak/com.madewithtea.opensidian.yml
              [ -f "$m" ] || die "part flatpak: input $m missing (pass --skip flatpak to leave it out, recorded)"
              run_part flatpak bash "$here/flatpak-sbom.sh" "$m" ;;
     webkit)  run_part webkit webkit_part ;;

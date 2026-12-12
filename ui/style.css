@@ -613,6 +613,32 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
        /* the wasp ring: a THEME that declares --frame-width/--frame-color paints it here; every other theme resolves to 0 (colour irrelevant at 0 width) — docs/palette-wasp/SOURCE.md "The frame" */
        border: var(--frame-width, 0) solid var(--frame-color, currentColor);
        background: var(--bg-base); color: var(--text-chrome) }
+/* #439 Settings > Appearance > Window corners = Round (Linux; ui/main.js wcApply sets the class only
+   while round corners are EFFECTIVE: composited screen, not maximized / fullscreen / tiled). The
+   window is transparent (main.rs page_window), so what is not painted is see-through:
+   - html AND body lose their backgrounds: otherwise body's background propagates to the canvas
+     (the CSS root/body rule) and the canvas is not clipped by anything on body;
+   - body is clipped to a rounded rect; clip-path clips every descendant of its stacking context,
+     position: fixed ones (#wframe, menus, modals) included (the resize grips #wrz are moved out of body, ui/main.js);
+   - the theme background is repainted INSIDE the clip by body::before (fixed, behind everything:
+     z-index -1 inside the stacking context clip-path gives body).
+   Without html.os-wcomp (no compositor, macOS / Windows) nothing here applies and the
+   picture is byte-for-byte the old one. The radius follows GNOME Shell (operator decision, see the
+   line below), all four corners; tiled/maximized/fullscreen = 0 (os-wround off). libadwaita apps use
+   15px (>= 1.7) - not used here. */
+:root { --os-win-radius: 8px } /* operator decision 2026-12-07: GNOME Shell 51 $base_border_radius 8px, https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/gnome-51/data/theme/gnome-shell-sass/_common.scss#L33 */
+/* #439 live switch (Edgy -> Round, fullscreen/maximized -> restored): ADDING the clip to a body
+   that was painted without it clipped nothing on the box (wcbr6..wcbr8: [wcr:round,12,...]
+   computed, corners still opaque (24 24 37); a window LAUNCHED round was fine; will-change on the
+   class flip did not help). So the whole structure (transparent html/body, the clip, the composited
+   body, the theme background on body::before) is built ONCE, as soon as the screen is composited
+   (html.os-wcomp, ui/main.js wcPaint), and Round vs square is only the clip's RADIUS
+   (--os-wr: 0 = the full rect, every pixel painted = the old square picture). */
+html.os-wcomp, html.os-wcomp body { background: transparent }
+html.os-wcomp body { clip-path: inset(0 round var(--os-wr, 0px)); will-change: opacity }
+html.os-wround { --os-wr: var(--os-win-radius) }
+html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+                             background: var(--bg-base) }
 /* R9.1 ribbon: fixed 44px icon strip, survives sidebar collapse. overflow: hidden like stock 1.13.7
    .workspace-ribbon: icons that do not fit a short window are clipped at the strip (R22, OVF_CLIP) */
 #ribbon { width: var(--ribbon-width, 44px); background: var(--bg-ribbon); color: var(--text-muted);   /* #341: stock ribbon container ink = --text-muted */
@@ -928,7 +954,7 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
 /* #142: the tab is a click target (click = activate, double click = rename) -> the hand. Two classes so a theme's
    bare .workspace-tab-header { cursor: var(--cursor) } (AnuPpuccin, --cursor unset -> auto) cannot take it back. */
 .tab.workspace-tab-header { cursor: pointer }
-.tab.active { background: var(--tab-background-active); color: var(--tab-text-color-focused-active, var(--text-chrome)); border-radius: var(--tab-radius-active, var(--tab-radius, 0)); box-shadow: 0 0 0 var(--tab-outline-width, 1px) var(--tab-outline-color); }   /* themematch: active tab = the note surface */
+.tab.active { background: var(--tab-background-active); color: var(--tab-text-color-focused-active, var(--text-chrome)); border-radius: var(--tab-radius-active, var(--tab-radius, 0)); box-shadow: 0 0 0 var(--tab-outline-width, 0) var(--tab-outline-color); }   /* themematch: active tab = the note surface; #449: flat tabs, no default outline (a theme/snippet setting --tab-outline-width still gets it) */
 /* #59 x #84: stock Obsidian 1.13.7 tab ink — a FOCUSED window paints --tab-text-color-focused(-active) (rules above), an
    UNFOCUSED one --tab-text-color(-active). App-owned marker body.window-focused (main.js winFocus), NOT Obsidian's
    body.is-focused: that class would switch on theme rules keyed to it (AnuPpuccin: active title -> accent), off-stock. */
@@ -1085,11 +1111,18 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
          border-radius: 10px;
          padding: 28px; position: relative }
 /* startscr: logo LEFT of the name, the pair centred as one row (operator 2026-10-10) */
-#ptitle { display: flex; align-items: center; justify-content: center; gap: 12px;
+#ptitle { display: flex; align-items: center; justify-content: center; gap: 14px;   /* #491: ~0.75x the cap height */
           font-size: 26px; font-weight: var(--font-bold, 700); line-height: 36px;   /* #59: picker title = our titlebar title (stock --titlebar-text-weight) */
-          margin-bottom: 20px; letter-spacing: 0.5px }
-#plogo { width: 36px; height: 36px; flex-shrink: 0; display: block }   /* ~2x the cap height */
-#ptname { display: block; min-width: 0 }
+          margin-bottom: 20px }
+#plogo { width: 39px; height: 39px; flex-shrink: 0; display: block;   /* #491: ~2.05x the cap height (Inter cap 0.727em = 18.9px) */
+         transform: translateY(-0.75px) }
+/* #491: align-items: center puts the logo centre on the line-box centre. At 1280x800 the baseline lands on
+   326.5, so the nominal cap (18.9px) centres 0.45px above the line-box centre, and the rasterised cap (20px ink,
+   whole pixels) centres 1px above it. -0.75px puts the logo centre between the two, within 0.3px of each. */
+/* #491: the wordmark is set in the bundled Inter (OFL, ui/fonts/Inter-Variable.woff2), never the theme or
+   interface font. Inter's cap-height centre equals its ascent/descent box centre, so align-items: center
+   puts the logo's centre within a pixel of the middle of the "O" (#plogo above takes up the rest). Tracking -0.02em = Inter's own display tracking at 26px. */
+#ptname { display: block; min-width: 0; font-family: "Inter", sans-serif; font-weight: 700; letter-spacing: -0.02em }
 /* startscr: #p-actions spans 10px into the card padding on both sides (padding gives the rows back
    the content edges) so #p-recent, which reaches into that band, never overflows its parent */
 #p-actions { margin: 0 -10px; padding: 0 10px }
@@ -1546,6 +1579,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp .b { font-weight: var(--bold-weight); color: var(--bold-color, inherit); }
 .lp .i { font-style: italic; color: var(--italic-color, inherit); font-weight: var(--italic-weight, inherit); }
 .lp .bi { font-weight: var(--bold-weight); font-style: italic }
+.lp .mk.mkb { font-weight: var(--bold-weight) }   /* #424: a revealed `**` is bold, as stock's cm-formatting-strong.cm-strong (600) */
 .lp .s { text-decoration: line-through }
 /* #335: the LP ==marker== is stock's span.cm-highlight: --text-highlight-bg behind --text-normal ink (issue #47),
    under ONE bare class selector (0,1,0) so the theme's own highlight rules (Solarized .cm-s-obsidian
@@ -1568,7 +1602,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 :where(.lp a.tag) > .cm-hashtag-end { border-radius: 0 var(--tag-radius, 2em) var(--tag-radius, 2em) 0; border-left-width: 0; padding-right: var(--tag-padding-x, 7px) }
 :where(.lp a.tag:hover) > .cm-hashtag { background: var(--tag-background-hover, var(--tag-bg-hover)); border-color: var(--tag-border-color-hover, var(--tag-border-color, currentColor)) }
 .lp .task, .lp .hr, .lp .tbl { font-family: var(--font-monospace) }
-.lp .fence { display: block; font-family: var(--font-monospace); font-size: 13px; background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
+.lp .fence { display: block; font-family: var(--font-monospace); font-size: var(--os-fence-fs, 13px); background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
              padding: 0 8px; white-space: pre; overflow-x: auto }
 .lp .lprow.HyperMD-codeblock { background-color: var(--code-background) }   /* #331: every fence row (body + delimiters, Ed.lpFenceRows), not only the ``` rows */
 /* #372: Live Preview sets a fence row (body + delimiters) in the code face, as stock 1.13.7 does.
@@ -1580,6 +1614,12 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    pgdn2: L42, stock at the same geometry L35). Source mode is not changed. */
 .lp:not(.src) .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
   line-height: 1.5; padding-inline-start: 16px; letter-spacing: var(--os-code-ls, 0px) }   /* --os-code-ls: main.js codeAdvance */
+/* #424: source mode sets a fence row (body + ``` delimiters) in the code face too: stock 1.13.7 source mode
+   = 14px, line box 21px for the fences and the body (goal md424 obs1 S:146-148; harness 927 MF-12). Ours had
+   the body in the 16px text face (24px rows) and the fences at 13px. Stock's source padding is not recorded,
+   so the LP inset above stays LP-only. */
+.lp.src .lprow.HyperMD-codeblock { font-family: var(--font-monospace); font-size: var(--code-size, 0.875em);
+  line-height: 1.5; letter-spacing: var(--os-code-ls, 0px); --os-fence-fs: 1em }   /* fences take the row size: 1em = parent size = inherit; via a var so .fence keeps ONE rule (#331) */
 .lp .bq { color: var(--blockquote-color, inherit) }   /* geometry (border + padding) is R15.13 below */
 /* R14 settings modal (Ctrl+,) — setcenter R1/R2: centred on both axes by flex,
    sized by the viewport-relative rule below; recentres on resize with no JS.
@@ -1655,6 +1695,23 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .sctl.slider .trk::after { background-color: var(--slider-thumb-background, transparent); border-color: var(--slider-thumb-border-color, currentColor); border-width: var(--slider-thumb-border-width, medium); height: var(--slider-thumb-height, auto); border-radius: var(--slider-thumb-radius, 0); box-shadow: var(--slider-thumb-shadow, none); width: var(--slider-thumb-width, auto); top: var(--slider-thumb-y, auto) }
 .sctl.slider .trk:hover::after { background-color: var(--slider-thumb-background-hover, var(--slider-thumb-background, transparent)); box-shadow: var(--slider-thumb-shadow-hover, var(--slider-thumb-shadow, none)) }
 .sctl.color .sw { width: var(--swatch-width, 22px); height: var(--swatch-height, 22px); border-radius: var(--swatch-radius, 4px); background: var(--accent-mauve); display: inline-block; box-shadow: var(--swatch-shadow, none); }
+/* issue #416: the live Accent color row — stock's [Restore default][input type=color]
+   (docs/accent R1) and the in-page picker (R4: an SV field over a hue strip; never
+   the native dialog, which the census rig cannot see). */
+.sctl.color.live { display: flex; align-items: center; gap: 8px }
+.sctl.color .accsw { width: var(--swatch-width, 24px); height: var(--swatch-height, 24px); padding: 0; border: none; border-radius: var(--swatch-radius, 14px);
+                     background: none; cursor: var(--cursor, default); box-shadow: var(--swatch-shadow, none); }
+.sctl.color .accsw::-webkit-color-swatch-wrapper { padding: 0 }
+.sctl.color .accsw::-webkit-color-swatch { border: none; border-radius: var(--swatch-radius, 14px) }
+.accpk { position: fixed; z-index: var(--layer-menu, 60); padding: 8px; display: flex; flex-direction: column; gap: 8px;
+         background: var(--menu-background, var(--bg-base)); border: 1px solid var(--menu-border-color, var(--border)); border-radius: var(--menu-radius, 6px);
+         box-shadow: var(--menu-shadow, 0 4px 14px var(--shadow-popover)); }
+.accpk .accsv { position: relative; width: 200px; height: 140px; border-radius: 4px; cursor: crosshair }
+.accpk .acchue { position: relative; width: 200px; height: 14px; border-radius: 7px; cursor: pointer;
+                 background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.accpk .acck { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid #fff; border-radius: 50%;
+               box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); pointer-events: none; box-sizing: border-box }
+.accpk .acchue .acck { top: 50% }
 .sctl.nav { color: var(--text-chrome-faint) }
 /* goal fontset: the three live font rows (whole row opens the chooser), the
    live Font size slider, and the chooser sub-page (docs/fontset/recon.md
@@ -2334,7 +2391,7 @@ span.fmk.fcur { background: var(--tag-bg-hover); outline: 1px solid var(--accent
    reach (scripts/lint-colors.sh). The class name is the measurement's; the
    value is this app's yellow highlight token, the same one .fmk and .navflash
    use, so the flash follows every theme. */
-span.is-flashing { background: var(--highlight-yellow) }
+span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) }   /* #483: + the reading-view block */
 /* W4 (goal wsrestore): a leaf this app has no view for (canvas, pdf, a plugin's
    view) is kept in the layout as a placeholder tab, like Obsidian's
    unavailable-plugin view. The message fills the pane the editor would. */
@@ -2724,3 +2781,69 @@ html.os-mac #wframe, html.os-mac #wrz { display: none }
 html.os-mac #rtabs.wfinset, html.os-mac .tabbar.wfinset { padding-right: 0 }
 html.os-mac #ribbon { padding-top: 30px }
 html.os-mac #stabs { padding-top: 30px }
+
+/* goal fh098: the File recovery modal (ui/filerec.js), stock 1.13.7's layout (RECON A5, shots 03/06): one wide card
+   over the workspace (and over Settings, A3), left = "Choose a file..." picker + the file's snapshots newest first
+   (date, size below), right = file name, "Show changes" switch, Copy, Restore, then the snapshot text (editable,
+   throwaway, A13) or the inline line diff (A12: removed red, added green). Above Settings (55), below the notice (71). */
+.fr-container { position: fixed; inset: 0; z-index: 66; background: var(--scrim);
+                display: flex; align-items: center; justify-content: center }
+.fr-container[hidden] { display: none }
+.fr-confbox { z-index: 68 }
+#frcard { position: relative; display: flex; width: min(1100px, 100vw); height: min(677px, 86vh); box-sizing: border-box;
+          background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--border); border-radius: 10px;
+          box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome); overflow: hidden; padding: 0 }
+#frcard .fr-left { width: 250px; flex: none; display: flex; flex-direction: column; box-sizing: border-box; padding: 8px;
+                   border-right: 1px solid var(--border); background: var(--bg-surface); position: relative }
+#frcard .fr-input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 10px; border-radius: 6px; font-size: 13px;
+                    border: 1px solid var(--border); background: var(--bg-base); color: var(--text-chrome); outline: none }
+#frcard .fr-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
+#frcard .fr-pick { position: absolute; left: 8px; right: 8px; top: 42px; z-index: 2; max-height: 300px; overflow-y: auto;
+                   background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; padding: 4px;
+                   box-shadow: 0 4px 14px var(--shadow-modal) }
+#frcard .fr-pick[hidden] { display: none }
+#frcard .fr-pickrow { flex-shrink: 0; padding: 5px 8px; border-radius: 4px; font-size: 13px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#frcard .fr-pickrow.is-selected { background: var(--bg-hover, rgba(127,127,127,.18)) }
+#frcard .fr-list { flex: 1; overflow-y: auto; margin-top: 8px }
+#frcard .file-recovery-list-item-header { padding: 6px 8px; border-radius: 5px; cursor: pointer; margin-bottom: 2px }
+#frcard .file-recovery-list-item-header .fr-date { font-size: 13px }
+#frcard .file-recovery-list-item-header .fr-size { font-size: 11px; color: var(--text-quiet) }
+#frcard .file-recovery-list-item-header.is-active { background: var(--accent-mauve); color: var(--bg-base) }
+#frcard .file-recovery-list-item-header.is-active .fr-size { color: inherit; opacity: .85 }
+#frcard .fr-right { flex: 1; display: flex; flex-direction: column; min-width: 0 }
+#frcard .fr-head { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 44px 0 16px; border-bottom: 1px solid var(--border) }
+#frcard .fr-head[hidden] { display: none }
+#frcard .fr-title { flex: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#frcard .fr-ctl { display: flex; align-items: center; gap: 8px }
+#frcard .fr-difflabel { font-size: 13px; cursor: pointer }
+#frcard .fr-diff { width: 32px; height: 18px; border-radius: 9px; background: var(--border); position: relative; cursor: pointer; margin-right: 8px }
+#frcard .fr-diff::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-base); transition: left .1s }
+#frcard .fr-diff.is-enabled { background: var(--accent-mauve) }
+#frcard .fr-diff.is-enabled::after { left: 16px }
+#frcard .fr-ctl button { height: 28px; padding: 0 12px; border-radius: 5px; border: 1px solid var(--border); font-size: 13px;
+                         background: var(--interactive-normal, var(--bg-surface)); color: var(--text-chrome); cursor: pointer }
+#frcard .fr-ctl button:disabled { opacity: .5; cursor: default }
+#frcard .fr-close { position: absolute; top: 10px; right: 14px; font-size: 20px; line-height: 20px; cursor: pointer; color: var(--text-quiet) }
+#frcard .fr-body { flex: 1; overflow: auto; min-height: 0; display: flex }
+#frcard .file-recovery-text { flex: 1; resize: none; border: 0; outline: none; padding: 16px 24px; font: 14px/1.6 var(--font-text, inherit);
+                   background: transparent; color: var(--text-chrome); white-space: pre-wrap }
+#frcard .file-recovery-diff { flex: 1; display: flex; min-width: 0 }
+#frcard .diff-view { flex: 1; padding: 16px 24px; font: 14px/1.6 var(--font-text, inherit); white-space: pre-wrap; word-break: break-word }
+#frcard .diff-line.mod-left { background: rgba(233, 49, 71, .18); color: var(--accent-red) }
+#frcard .diff-line.mod-right { background: rgba(8, 185, 78, .18); color: var(--accent-green) }
+#frcard .file-recovery-list-item-header:focus { outline: none; box-shadow: inset 0 0 0 2px var(--border-focus-ring) }
+#frcard .diff-line .diff-word { border-radius: 2px }
+#frcard .diff-line.mod-left .diff-word { background: rgba(233, 49, 71, .35) }
+#frcard .diff-line.mod-right .diff-word { background: rgba(8, 185, 78, .35) }
+#frcard .fr-empty { padding: 48px 48px; font-size: 14px }
+#frcard .fr-empty[hidden] { display: none }
+#frconf .modal { width: 420px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated));
+                 border: 1px solid var(--border); border-radius: 8px; padding: 18px 20px 16px; color: var(--text-chrome);
+                 box-shadow: 0 8px 30px var(--shadow-modal) }
+#frconf .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 10px }
+#frconf .modal-content { font-size: 13px; line-height: 1.5 }
+#frconf .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px }
+#frconf button { height: 30px; min-width: 90px; border: 0; border-radius: 5px; font-size: 13px; cursor: pointer;
+                 background: var(--bg-button-plain); color: var(--bg-base) }
+#frconf button.mod-destructive { background: var(--text-banner-error) }
+.cpb-btn.fr-clear { color: var(--text-banner-error) }

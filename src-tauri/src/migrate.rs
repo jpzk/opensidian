@@ -1,17 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* rename migration (goal opensidian, operator 2026-09-30: "change all names
-   from rustidian to opensidian"). The product was called rustidian up to
-   v0.15; a user's data must survive the upgrade. THE ONE TABLE, old -> new:
+/* rename migration. THE ONE TABLE, old -> new (all rows: same rule below):
 
+   goal opensidian (operator 2026-09-30: "change all names from rustidian to
+   opensidian"; the product was called rustidian up to v0.15):
      ~/.rustidian.json                    -> ~/.opensidian.json
      <vault>/.rustidian-bookmarks         -> <vault>/.opensidian-bookmarks
-     ~/.local/share/dev.koto.rustidian    -> ~/.local/share/dev.koto.opensidian
+     ~/.local/share/dev.koto.rustidian    -> ~/.local/share/<APP_ID>
+
+   goal app-id (operator 2026-12-10: the app id is com.madewithtea.opensidian,
+   NOT dev.koto.opensidian, user data carried over; v0.9.8 and older used
+   OLD_ID). Per OS, every dir that holds user data under the old id
+   (rows_xdg / rows_macos / rows_windows; APP_ID = appid.rs):
+     Linux+mac ~/.local/share/dev.koto.opensidian -> ~/.local/share/<APP_ID>
+               (our own data dir: file history, lock fallback, and on Linux
+               tauri's webview data_directory = WebKitGTK localStorage +
+               IndexedDB + cookies — tauri resolves it as LocalData/<identifier>)
+     Linux     ~/.config/dev.koto.opensidian      -> ~/.config/<APP_ID>
+               (tauri app_config_dir; empty today, carried so nothing a
+               plugin/webview put there is lost)
+     macOS     ~/Library/Application Support/dev.koto.opensidian -> .../<APP_ID>
+               (tauri app_data/app_local_data_dir)
+               ~/Library/WebKit/dev.koto.opensidian -> ~/Library/WebKit/<APP_ID>
+               (WKWebView's default website data store is keyed by the bundle
+               id: localStorage/IndexedDB live here)
+     Windows   <LocalAppData>\dev.koto.opensidian -> <LocalAppData>\<APP_ID>
+               (tauri data_directory -> WebView2 EBWebView user data folder =
+               localStorage/IndexedDB; vault locks)
+   The OLD_ID rows come BEFORE the rustidian row for the same target: the most
+   recent install's data wins, the rustidian row then sees NewWins. Caches
+   (~/.cache/<id>, ~/Library/Caches/<id>) are NOT carried: regenerable.
+   Flatpak: the sandbox of the new app id cannot see ~/.var/app/dev.koto.opensidian
+   — see docs/app-id-migration.md for what a bundle user does.
 
    ONE RULE for every row (`carry`): the NEW path wins whenever it exists; if
    it is absent and the OLD one exists, the old one is COPIED to the new path
    (bytes for a file, recursively for a directory) and the new one is used
    from then on. The old path is never written, moved or deleted — a user who
-   downgrades still finds v0.15's files exactly as v0.15 left them.
+   downgrades still finds the old version's files exactly as it left them.
 
    Env vars are a CLEAN rename (RUSTIDIAN_* is not read at all; every switch is
    OPENSIDIAN_* now) — they are a developer/test surface, not user data.
@@ -51,8 +76,14 @@ pub const OLD_CFG: &str = ".rustidian.json";
 pub const NEW_CFG: &str = ".opensidian.json";
 pub const OLD_BM: &str = ".rustidian-bookmarks";
 pub const NEW_BM: &str = ".opensidian-bookmarks";
+/// the rustidian (<= v0.15) data dir, relative to $HOME
 pub const OLD_DATA: &str = ".local/share/dev.koto.rustidian";
-pub const NEW_DATA: &str = ".local/share/dev.koto.opensidian";
+/// our data dir, relative to $HOME: ".local/share/" + appid::APP_ID (pinned by a test)
+pub const NEW_DATA: &str = ".local/share/com.madewithtea.opensidian";
+/// the app id up to v0.9.8 (goal app-id, operator 2026-12-10) — read-only source of the carry rows
+pub const OLD_ID: &str = "dev.koto.opensidian";
+/// the rustidian app id (<= v0.15)
+pub const LEGACY_ID: &str = "dev.koto.rustidian";
 
 /// what `carry` did — the unit tests and the console line read this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,8 +106,14 @@ pub fn carry(old: &Path, new: &Path) -> io::Result<Carry> {
         // not leave a half-populated NEW dir that would "win" next start
         let part = new.with_extension(format!("part-{}", std::process::id()));
         let _ = fs::remove_dir_all(&part);
-        copy_dir(old, &part)?;
-        fs::rename(&part, new)?;
+        if let Err(e) = copy_dir(old, &part) {
+            let _ = fs::remove_dir_all(&part);
+            return Err(e);
+        }
+        if let Err(e) = fs::rename(&part, new) {
+            let _ = fs::remove_dir_all(&part);
+            return Err(e);
+        }
         return Ok(Carry::Copied);
     }
     if old.is_file() {
@@ -84,8 +121,14 @@ pub fn carry(old: &Path, new: &Path) -> io::Result<Carry> {
             fs::create_dir_all(d)?;
         }
         let part = new.with_extension(format!("part-{}", std::process::id()));
-        fs::copy(old, &part)?;
-        fs::rename(&part, new)?;
+        if let Err(e) = fs::copy(old, &part) {
+            let _ = fs::remove_file(&part);
+            return Err(e);
+        }
+        if let Err(e) = fs::rename(&part, new) {
+            let _ = fs::remove_file(&part);
+            return Err(e);
+        }
         return Ok(Carry::Copied);
     }
     Ok(Carry::Neither)
@@ -97,10 +140,28 @@ fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
         let e = e?;
         let (src, dst) = (e.path(), to.join(e.file_name()));
         let ft = e.file_type()?;
-        if ft.is_dir() {
-            copy_dir(&src, &dst)?;
-        } else if ft.is_symlink() {
+        // Symlink before is_dir: on Windows a directory reparse point reports both.
+        if ft.is_symlink() {
+            #[cfg(unix)]
             std::os::unix::fs::symlink(fs::read_link(&src)?, &dst)?;
+            #[cfg(windows)]
+            {
+                // Fail-closed: pick file vs dir by the target (or the link's own
+                // FILE_ATTRIBUTE_DIRECTORY when the target is missing), then
+                // propagate. Swallowing the error used to commit a partial tree
+                // as Copied; next start NewWins and the entry is gone for good.
+                let t = fs::read_link(&src)?;
+                let as_dir = fs::metadata(&t)
+                    .map(|m| m.is_dir())
+                    .unwrap_or_else(|_| fs::symlink_metadata(&src).map(|m| m.file_type().is_dir()).unwrap_or(false));
+                if as_dir {
+                    std::os::windows::fs::symlink_dir(&t, &dst)?;
+                } else {
+                    std::os::windows::fs::symlink_file(&t, &dst)?;
+                }
+            }
+        } else if ft.is_dir() {
+            copy_dir(&src, &dst)?;
         } else {
             fs::copy(&src, &dst)?;
         }
@@ -116,12 +177,84 @@ fn report(what: &str, old: &Path, new: &Path, r: io::Result<Carry>) {
     }
 }
 
-/// the two per-user rows. Called once, first thing in main().
+/// one row of THE TABLE for a per-user dir: (what, old, new)
+pub type Row = (&'static str, PathBuf, PathBuf);
+
+/// rows Linux + macOS share: our own data dir under $HOME (file history, lock
+/// fallback; on Linux also tauri's webview data_directory). OLD_ID first.
+#[allow(dead_code)] // the per-OS builders are compiled everywhere for the tests
+fn rows_home(home: &Path) -> Vec<Row> {
+    let s = home.join(".local/share");
+    vec![
+        ("data", s.join(OLD_ID), home.join(NEW_DATA)),
+        ("data", home.join(OLD_DATA), home.join(NEW_DATA)),
+    ]
+}
+
+/// Linux / BSD (XDG). Pure path builder: compiled on every OS so the unit
+/// tests pin it everywhere; run_home picks the one for this OS.
+#[allow(dead_code)]
+pub fn rows_xdg(home: &Path) -> Vec<Row> {
+    let mut r = rows_home(home);
+    r.push(("config", home.join(".config").join(OLD_ID), home.join(".config").join(crate::appid::APP_ID)));
+    r
+}
+
+/// macOS: tauri's app data dir + WKWebView's bundle-id keyed website data.
+#[allow(dead_code)]
+pub fn rows_macos(home: &Path) -> Vec<Row> {
+    let id = crate::appid::APP_ID;
+    let (asup, wk) = (home.join("Library/Application Support"), home.join("Library/WebKit"));
+    let mut r = rows_home(home);
+    r.push(("appdata", asup.join(OLD_ID), asup.join(id)));
+    r.push(("webkit", wk.join(OLD_ID), wk.join(id)));
+    r
+}
+
+/// Windows: `local` = token-resolved LocalAppData (09-F5; None = nothing
+/// trustworthy = no rows). WebView2 user data (EBWebView) + locks. No $HOME rows:
+/// as before the rename, nothing under a %USERPROFILE%/HOME-derived tree is copied.
+#[allow(dead_code)]
+pub fn rows_windows(local: Option<&Path>) -> Vec<Row> {
+    let id = crate::appid::APP_ID;
+    let mut r = Vec::new();
+    if let Some(base) = local {
+        r.push(("data", base.join(OLD_ID), base.join(id)));
+        r.push(("data", base.join(LEGACY_ID), base.join(id)));
+    }
+    r
+}
+
+/// THE TABLE's per-user rows for the OS we run on.
+pub fn home_rows(home: &Path) -> Vec<Row> {
+    #[cfg(windows)]
+    {
+        // 09-F5: token-resolved LocalAppData (drive-absolute env only as fallback), never a
+        // `HOME`/`.`-derived tree another user could pre-create; nothing trustworthy = no carry
+        let local = crate::vaultlock::win_local_app_data();
+        if local.is_none() {
+            eprintln!("migrate: data: no per-user LocalAppData; skipped");
+        }
+        let _ = home;
+        rows_windows(local.as_deref())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        rows_macos(home)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        rows_xdg(home)
+    }
+}
+
+/// the per-user rows (config file + every app dir). Called once, first thing in main().
 pub fn run_home(home: &Path) {
     let (o, n) = (home.join(OLD_CFG), home.join(NEW_CFG));
     report("config", &o, &n, carry(&o, &n));
-    let (o, n) = (home.join(OLD_DATA), home.join(NEW_DATA));
-    report("data", &o, &n, carry(&o, &n));
+    for (what, o, n) in home_rows(home) {
+        report(what, &o, &n, carry(&o, &n));
+    }
 }
 
 /// the per-vault row: returns the bookmark dotfile to read, if any.
@@ -157,7 +290,7 @@ fn carry_vault_file(vault: &Path, old: &str, new: &str) -> io::Result<Carry> {
     Ok(Carry::Copied)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -228,6 +361,91 @@ mod tests {
         fs::create_dir_all(h.join(NEW_DATA)).unwrap();
         run_home(&h);
         assert!(!h.join(NEW_DATA).join("old").exists(), "new wins: nothing copied into it");
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    // goal app-id: dev.koto.opensidian -> com.madewithtea.opensidian
+
+    #[test]
+    fn new_data_is_the_app_id_dir_and_old_id_is_not_it() {
+        assert_eq!(NEW_DATA, format!(".local/share/{}", crate::appid::APP_ID));
+        assert_eq!(crate::appid::APP_ID, "com.madewithtea.opensidian");
+        assert_ne!(OLD_ID, crate::appid::APP_ID);
+    }
+
+    #[test]
+    fn xdg_rows_are_the_linux_paths_old_id_before_rustidian() {
+        let h = Path::new("/home/u");
+        let r = rows_xdg(h);
+        let p = |s: &str| PathBuf::from(s);
+        assert_eq!(r, vec![
+            ("data", p("/home/u/.local/share/dev.koto.opensidian"), p("/home/u/.local/share/com.madewithtea.opensidian")),
+            ("data", p("/home/u/.local/share/dev.koto.rustidian"), p("/home/u/.local/share/com.madewithtea.opensidian")),
+            ("config", p("/home/u/.config/dev.koto.opensidian"), p("/home/u/.config/com.madewithtea.opensidian")),
+        ]);
+    }
+
+    #[test]
+    fn macos_rows_cover_app_support_and_webkit_store() {
+        let r = rows_macos(Path::new("/Users/u"));
+        let p = |s: &str| PathBuf::from(s);
+        assert_eq!(&r[..2], &rows_xdg(Path::new("/Users/u"))[..2], "same home data rows");
+        assert_eq!(&r[2..], &[
+            ("appdata", p("/Users/u/Library/Application Support/dev.koto.opensidian"), p("/Users/u/Library/Application Support/com.madewithtea.opensidian")),
+            ("webkit", p("/Users/u/Library/WebKit/dev.koto.opensidian"), p("/Users/u/Library/WebKit/com.madewithtea.opensidian")),
+        ]);
+    }
+
+    #[test]
+    fn windows_rows_are_local_app_data_only_and_none_without_a_trusted_base() {
+        let la = PathBuf::from("/LA");
+        assert_eq!(rows_windows(Some(&la)), vec![
+            ("data", la.join("dev.koto.opensidian"), la.join("com.madewithtea.opensidian")),
+            ("data", la.join("dev.koto.rustidian"), la.join("com.madewithtea.opensidian")),
+        ]);
+        assert!(rows_windows(None).is_empty(), "09-F5: no trusted LocalAppData = no carry");
+    }
+
+    #[test]
+    fn old_id_data_dir_is_carried_with_webkit_storage_and_left_untouched() {
+        let h = tmp("appid");
+        let od = h.join(".local/share").join(OLD_ID);
+        fs::create_dir_all(od.join("localstorage")).unwrap();
+        fs::write(od.join("localstorage/app_0.localstorage"), b"ls").unwrap();
+        fs::create_dir_all(od.join("history/v1")).unwrap();
+        fs::write(od.join("history/v1/n"), b"h").unwrap();
+        // an older rustidian dir too: the newer OLD_ID data must win
+        fs::create_dir_all(h.join(OLD_DATA)).unwrap();
+        fs::write(h.join(OLD_DATA).join("rust"), b"r").unwrap();
+        let oc = h.join(".config").join(OLD_ID);
+        fs::create_dir_all(&oc).unwrap();
+        fs::write(oc.join("c"), b"c").unwrap();
+        run_home(&h);
+        let nd = h.join(NEW_DATA);
+        assert_eq!(fs::read(nd.join("localstorage/app_0.localstorage")).unwrap(), b"ls".to_vec());
+        assert_eq!(fs::read(nd.join("history/v1/n")).unwrap(), b"h".to_vec());
+        assert!(!nd.join("rust").exists(), "OLD_ID row ran first; the rustidian row saw NewWins");
+        assert_eq!(fs::read(h.join(".config/com.madewithtea.opensidian/c")).unwrap(), b"c".to_vec());
+        // old dirs untouched, byte for byte, nothing added
+        assert_eq!(fs::read(od.join("localstorage/app_0.localstorage")).unwrap(), b"ls".to_vec());
+        assert_eq!(fs::read_dir(&od).unwrap().count(), 2);
+        assert_eq!(fs::read(oc.join("c")).unwrap(), b"c".to_vec());
+        // no scratch left: old id, rustidian, new
+        assert_eq!(fs::read_dir(h.join(".local/share")).unwrap().count(), 3);
+        // second start: everything NewWins, a change in old is not re-copied
+        fs::write(od.join("late"), b"x").unwrap();
+        run_home(&h);
+        assert!(!nd.join("late").exists());
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn rustidian_only_still_reaches_the_new_id() {
+        let h = tmp("rustonly");
+        fs::create_dir_all(h.join(OLD_DATA)).unwrap();
+        fs::write(h.join(OLD_DATA).join("rust"), b"r").unwrap();
+        run_home(&h);
+        assert_eq!(fs::read(h.join(NEW_DATA).join("rust")).unwrap(), b"r".to_vec());
         let _ = fs::remove_dir_all(&h);
     }
 
@@ -354,5 +572,75 @@ mod tests {
         fs::write(d.join("theme.css"), "body.theme-dark { --background-primary: #010203; }\n").unwrap();
         assert!(crate::themefs::themes_scan(&v).listed.iter().any(|l| l == "Wasp"));
         let _ = fs::remove_dir_all(&v);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests_windows {
+    use super::*;
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("opensidian-migrate-win-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// Plain directory carry still works (no symlink involved).
+    #[test]
+    fn carry_dir_plain_copies_and_cleans_scratch() {
+        let h = tmp("plain");
+        let old = h.join("olddata");
+        let new = h.join("newdata");
+        fs::create_dir_all(old.join("sub")).unwrap();
+        fs::write(old.join("sub/f.txt"), b"x").unwrap();
+        assert_eq!(carry(&old, &new).unwrap(), Carry::Copied);
+        assert_eq!(fs::read(new.join("sub/f.txt")).unwrap(), b"x");
+        let left: Vec<_> = fs::read_dir(&h).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+        assert_eq!(left.len(), 2, "old + new only, no .part left: {left:?}");
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    /// Fail-closed: a directory tree containing a symlink must not commit a
+    /// partial copy. If creating the fixture symlink needs a privilege we
+    /// don't have, the test is skipped (same environment the user lacks).
+    #[test]
+    fn carry_dir_with_symlink_is_fail_closed() {
+        let h = tmp("symlink");
+        let old = h.join("olddata");
+        let new = h.join("newdata");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("kept.txt"), b"k").unwrap();
+        let target = h.join("target-dir");
+        fs::create_dir_all(&target).unwrap();
+        let link = old.join("link-to-target");
+        match std::os::windows::fs::symlink_dir(&target, &link) {
+            Ok(()) => {}
+            Err(e) => {
+                eprintln!("skip: cannot create directory symlink ({e}); need Developer Mode or SeCreateSymbolicLinkPrivilege");
+                let _ = fs::remove_dir_all(&h);
+                return;
+            }
+        }
+        let r = carry(&old, &new);
+        // Either Copied with the symlink recreated, or Err with .part cleaned.
+        // The old "best effort" path returned Ok(Copied) while dropping the link.
+        match r {
+            Ok(Carry::Copied) => {
+                assert!(fs::symlink_metadata(new.join("link-to-target")).unwrap().file_type().is_symlink());
+                assert_eq!(fs::read(new.join("kept.txt")).unwrap(), b"k");
+            }
+            Ok(other) => panic!("unexpected carry result: {other:?}"),
+            Err(_) => {
+                assert!(!new.exists(), "failed carry must not leave the new path");
+                let parts: Vec<_> = fs::read_dir(&h)
+                    .unwrap()
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.file_name().to_string_lossy().contains(".part-"))
+                    .collect();
+                assert!(parts.is_empty(), "failed carry must remove .part: {parts:?}");
+            }
+        }
+        let _ = fs::remove_dir_all(&h);
     }
 }
