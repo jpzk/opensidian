@@ -62,6 +62,8 @@ pub const DEVICE_TITLE: &str = "opensidian: allow device access?";
 pub const ATTACH_TITLE: &str = "opensidian: attach file?";
 /// #251: the acknowledgement of plugin code that is new in a trusted vault or changed on disk
 pub const PLUGIN_ACK_TITLE: &str = "opensidian: allow plugin code?";
+/// the question before the plugin browser installs or updates a plugin (Cancel / Install, default Cancel)
+pub const STORE_INSTALL_TITLE: &str = "opensidian: install plugin?";
 /// #74: the third button of a plugin's spawn question (never on Trust / open)
 pub const ALWAYS_LABEL: &str = "Al_ways allow this program";
 
@@ -82,6 +84,8 @@ pub enum Kind {
     Attach,
     /// #251: plugins_pin_ack (plugin code new or changed on disk)
     PluginAck,
+    /// plugin_store::store_install: what an install / update from the plugin browser writes
+    StoreInstall,
 }
 
 /// F6: the most variables, and bytes (key + value + 2 each), a plugin may lay
@@ -639,6 +643,13 @@ pub fn plugin_ack_question(text: String) -> Question {
     Question { head: PLUGIN_ACK_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
+/// the plugin browser's install / update question. `head` and `text` = plugin_store::offer_head /
+/// offer_text: built in Rust from what was fetched and measured (page values Debug-quoted), in the
+/// UI language. Cancel / Install only, Cancel is the default.
+pub fn store_install_question(head: String, text: String) -> Question {
+    Question { head, log: text.clone(), text, remember: None, always: false }
+}
+
 /// R5: an open through the default opener. `sp` = the resolved opener Spec (no env)
 pub fn open_question(sp: &Spec, target: &str) -> Question {
     let text = open_text(sp, target);
@@ -712,6 +723,17 @@ fn ask_blocking(win: &tauri::Window, kind: Kind, q: Question) -> bool {
     })
 }
 
+/// ask() for a caller that is already on a blocking-pool thread (plugin_store::store_install asks
+/// between the fetch and the write, inside one spawn_blocking). Same question, same answer rules:
+/// true only for the yes button of THIS question. `slot` = admit()'s place, held until the answer.
+pub fn ask_now(slot: Slot, win: &tauri::Window, kind: Kind, q: Question) -> bool {
+    let _slot = slot;
+    eprintln!("[consent] {}: asking", kind_word(kind));
+    let yes = ask_blocking(win, kind, q);
+    eprintln!("[consent] {}: {}", kind_word(kind), if yes { "allowed" } else { "denied" });
+    yes
+}
+
 /// R2: the most questions in flight at once — the one on screen and the ones
 /// queued behind it (each holds a blocking-pool thread while it waits)
 pub const MAX_IN_FLIGHT: usize = 5;
@@ -739,12 +761,9 @@ pub fn admit() -> Result<Slot, String> {
         .inspect_err(|e| eprintln!("[consent] {e}"))
 }
 
-/// the async front door the commands await: Ok(true) only for Allow once /
-/// Trust; Ok(false) for every NO (any failure on the way included). BB2: `slot` = the place
-/// admit() gave the request before its resolve / pin / question building (R2's EBUSY is now
-/// admit's, at the top of the command: ask no longer admits itself)
-pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Result<bool, String> {
-    let what = match kind {
+/// the word the app log names a question by
+fn kind_word(kind: Kind) -> &'static str {
+    match kind {
         Kind::Trust => "trust",
         Kind::Spawn => "spawn",
         Kind::Security => "security",
@@ -753,7 +772,16 @@ pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Res
         Kind::Device(_) => "device",
         Kind::Attach => "attach",
         Kind::PluginAck => "plugin-ack",
-    };
+        Kind::StoreInstall => "store-install",
+    }
+}
+
+/// the async front door the commands await: Ok(true) only for Allow once /
+/// Trust; Ok(false) for every NO (any failure on the way included). BB2: `slot` = the place
+/// admit() gave the request before its resolve / pin / question building (R2's EBUSY is now
+/// admit's, at the top of the command: ask no longer admits itself)
+pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Result<bool, String> {
+    let what = kind_word(kind);
     eprintln!("[consent] {what}: asking");
     let yes = tauri::async_runtime::spawn_blocking(move || {
         let _slot = slot;
@@ -792,7 +820,7 @@ pub struct Presentation {
 pub fn presentation(kind: Kind) -> Presentation {
     match kind {
         Kind::Spawn => Presentation { modal: false, take_focus: false },
-        Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck => {
+        Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck | Kind::StoreInstall => {
             Presentation { modal: true, take_focus: true }
         }
     }
@@ -860,6 +888,7 @@ fn present(parent: Option<gtk::Window>, kind: Kind, q: &Question, on: impl FnOnc
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::StoreInstall => (STORE_INSTALL_TITLE, "_Cancel", "_Install"),
     };
     let head = q.head.as_str();
     // the head is ours; the body (page values) goes into a read-only TextView
@@ -968,6 +997,7 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::StoreInstall => (STORE_INSTALL_TITLE, "_Cancel", "_Install"),
     };
     // GTK mnemonics ("_Trust") have no meaning in AppKit
     let plain = |s: &str| s.replace('_', "");
@@ -1008,6 +1038,7 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::StoreInstall => (STORE_INSTALL_TITLE, "_Cancel", "_Install"),
     };
     eprintln!("[consent] dialog text: {:?}", q.log);
     let how = presentation(kind);
@@ -1048,7 +1079,7 @@ mod tests {
 
     #[test]
     fn the_questions_that_answer_a_user_action_stay_modal_and_focused() {
-        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck] {
+        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck, Kind::StoreInstall] {
             assert_eq!(presentation(k), Presentation { modal: true, take_focus: true }, "{k:?}");
         }
         assert_ne!(presentation(Kind::Spawn), presentation(Kind::Trust));

@@ -477,6 +477,32 @@ fn rel_in(root: &Path, id: &str, file: &str) -> Result<PathBuf, String> {
     Ok(Path::new(".obsidian").join("plugins").join(id).join(file))
 }
 
+/// plugin_io "load" / "save" (a plugin's data.json): only for a plugin that can run here — the vault
+/// trusted (restricted mode off) and `id` on this vault's enabled list. The rule plugin_vfs applies
+/// to plugin file access; a plugin that is off, or a vault in restricted mode, reads and writes no
+/// plugin settings through the page.
+pub fn data_io_gate(trusted: bool, root: &Path, id: &str) -> Result<(), String> {
+    if !trusted {
+        return Err("EPERM: restricted mode, plugin data access is off".into());
+    }
+    if !valid_id(id) || !enabled_ids(root).iter().any(|e| e == id) {
+        return Err(format!("EPERM: {id:?} is not an enabled plugin of this vault"));
+    }
+    Ok(())
+}
+
+/// read_data behind data_io_gate (main.rs plugin_io "load")
+pub fn read_data_gated(trusted: bool, root: &Path, id: &str) -> Result<serde_json::Value, String> {
+    data_io_gate(trusted, root, id)?;
+    read_data(root, id)
+}
+
+/// write_data behind data_io_gate (main.rs plugin_io "save")
+pub fn write_data_gated(trusted: bool, root: &Path, id: &str, data: &serde_json::Value) -> Result<(), String> {
+    data_io_gate(trusted, root, id)?;
+    write_data(root, id, data)
+}
+
 /// Plugin.loadData(): data.json parsed, or Null when absent or not valid JSON (Obsidian resolves null for both, so a
 /// plugin falls back to its defaults; the file is left as is)
 pub fn read_data(root: &Path, id: &str) -> Result<serde_json::Value, String> {
@@ -806,6 +832,36 @@ mod tests {
             assert!(write_data(&r, bad, &serde_json::json!(1)).is_err(), "{bad}");
             assert!(read_data(&r, bad).is_err(), "{bad}");
         }
+    }
+
+    /* plugin_io load / save: a plugin's data.json is read and written through the page only for
+       an enabled plugin of a trusted vault (plugin_vfs's rule). The settings of an enabled plugin
+       in a trusted vault load and save as before. */
+    #[test]
+    fn plugin_data_needs_a_trusted_vault_and_an_enabled_plugin() {
+        let r = vault("dataio");
+        fs::create_dir_all(r.join(".obsidian/plugins/off")).unwrap();
+        fs::write(r.join(".obsidian/plugins/off/main.js"), "module.exports=1;").unwrap();
+        fs::write(r.join(".obsidian/plugins/off/data.json"), r#"{"k":1}"#).unwrap();
+        // restricted mode: refused both ways, nothing written
+        assert!(read_data_gated(false, &r, "good").unwrap_err().contains("restricted mode"));
+        assert!(write_data_gated(false, &r, "good", &serde_json::json!({"a": 1})).unwrap_err().contains("restricted mode"));
+        assert!(!r.join(".obsidian/plugins/good/data.json").exists());
+        // trusted, but not enabled: refused both ways, its file untouched
+        assert!(read_data_gated(true, &r, "off").unwrap_err().contains("not an enabled plugin"));
+        assert!(write_data_gated(true, &r, "off", &serde_json::json!({"x": 2})).unwrap_err().contains("not an enabled plugin"));
+        assert_eq!(fs::read_to_string(r.join(".obsidian/plugins/off/data.json")).unwrap(), r#"{"k":1}"#);
+        assert!(read_data_gated(true, &r, "../good").is_err());
+        // trusted + enabled: load / save work as before
+        assert_eq!(read_data_gated(true, &r, "good").unwrap(), serde_json::Value::Null);
+        write_data_gated(true, &r, "good", &serde_json::json!({"a": 1})).unwrap();
+        assert_eq!(read_data_gated(true, &r, "good").unwrap(), serde_json::json!({"a": 1}));
+        // switched off again: refused
+        set_enabled(&r, "good", false).unwrap();
+        assert!(read_data_gated(true, &r, "good").unwrap_err().contains("not an enabled plugin"));
+        assert!(write_data_gated(true, &r, "good", &serde_json::json!({"a": 2})).is_err());
+        assert_eq!(read_data(&r, "good").unwrap(), serde_json::json!({"a": 1}));
+        let _ = fs::remove_dir_all(&r);
     }
 
     #[cfg(unix)]

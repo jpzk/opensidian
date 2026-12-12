@@ -15,8 +15,10 @@
               atomic rename, 0600); the generic Ops refuse the key (cfgstore::apply). The
               plugin_store sidecar (opensidian-install.json, in the vault) is never read here.
    who pins = exactly three places, never on sight:
-              (a) a store install / update the user started (plugin_store::install_pinned: the
-                  pin is of the bytes that were fetched and written);
+              (a) the Install answer of the native "install plugin?" question of a store install /
+                  update (plugin_store::install_consented): the question shows the repository,
+                  release tag, commit and the sha256 of each fetched file; Install writes exactly
+                  those bytes and pins them (with that source); Cancel writes and pins nothing;
               (b) the Allow answer of the native "allow plugin code?" dialog (main.rs
                   plugins_pin_ack): Rust measures the files, shows them, and on Allow writes
                   exactly what it measured. A plugin that changes again after that is refused.
@@ -56,6 +58,25 @@ pub struct Pin {
     /// unix seconds
     #[serde(default)]
     pub at: u64,
+    /// a store install / update: where the bytes came from (the community list's repository, the
+    /// release tag, the commit that tag pointed to when it was installed). Absent for a pin from the
+    /// native "allow plugin code?" / trust question and for every pin written before this field
+    /// existed; those still verify (the load gate compares only the three hashes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+}
+
+/// where a store-installed plugin came from, as the install question showed it (and Settings does)
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Source {
+    /// "owner/repo" on github.com
+    pub repo: String,
+    /// the release tag
+    pub tag: String,
+    /// the full 40-hex commit the tag pointed to; None = it could not be resolved ("unknown")
+    #[serde(default)]
+    pub commit: Option<String>,
 }
 
 /// the three files as they are on disk now, read once (the bytes that are hashed are the bytes
@@ -109,8 +130,21 @@ fn is_hash(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// a full git commit sha: 40 lowercase hex
+pub fn is_commit(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+pub(crate) fn valid_source(s: &Source) -> bool {
+    crate::plugin_store::valid_repo(&s.repo)
+        && !s.tag.is_empty()
+        && s.tag.len() <= 128
+        && !s.tag.chars().any(char::is_control)
+        && s.commit.as_deref().is_none_or(is_commit)
+}
+
 fn valid(p: &Pin) -> bool {
-    is_hash(&p.main) && is_hash(&p.manifest) && p.styles.as_deref().is_none_or(is_hash)
+    is_hash(&p.main) && is_hash(&p.manifest) && p.styles.as_deref().is_none_or(is_hash) && p.source.as_ref().is_none_or(valid_source)
 }
 
 /// read main.js, manifest.json and styles.css of <vault>/.obsidian/plugins/<id> through the
@@ -150,6 +184,7 @@ pub fn pin_of(f: &Files, by: &str, at: u64) -> Pin {
         version: version_of(&f.manifest),
         by: by.into(),
         at,
+        source: None,
     }
 }
 
@@ -514,6 +549,53 @@ mod tests {
         fs::remove_file(&main).unwrap();
         fs::write(&main, "module.exports=1;").unwrap();
         assert_eq!(read_files_with(&r, "good", &|_| {}).unwrap().main, b"module.exports=1;");
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    /* a pin written before pins recorded where a store install came from (no "source") still
+       verifies; one with a source round-trips through the store; a malformed source is a damaged
+       store like any other malformed pin (fail closed) */
+    #[test]
+    fn old_pins_without_a_source_still_verify() {
+        use serde_json::json;
+        let r = vault("oldpin");
+        let p = pin_of(&read_files(&r, "good").unwrap(), "store", 7);
+        // the exact shape an older build wrote: no "source" key
+        let old = json!({ "main": p.main, "manifest": p.manifest, "styles": p.styles, "version": p.version, "by": "store", "at": 7 });
+        let in_store = |x: &serde_json::Value| {
+            let mut c = json!({});
+            c[KEY] = json!({});
+            c[KEY][V] = json!({ "good": x });
+            c
+        };
+        let cfg = in_store(&old);
+        assert!(verify(&cfg, Some(V), &r, "good").is_ok(), "an older pin loads");
+        assert_eq!(status(&cfg, Some(V), &r, "good"), Status::Ok);
+        assert_eq!(pin(&cfg, Some(V), "good").unwrap().unwrap().source, None);
+        // a pin without a source serializes without the key (an older build reads it as before)
+        assert!(serde_json::to_value(&p).unwrap().get("source").is_none());
+        // with a source (a resolved commit, or an unknown one): kept and verified
+        for commit in [Some("0123456789abcdef0123456789abcdef01234567".to_string()), None] {
+            let mut s = p.clone();
+            s.source = Some(Source { repo: "own/good".into(), tag: "1.0.0".into(), commit });
+            let mut c2 = json!({});
+            apply_set(&mut c2, V, "good", &s);
+            assert!(verify(&c2, Some(V), &r, "good").is_ok());
+            assert_eq!(pin(&c2, Some(V), "good").unwrap().unwrap(), s);
+        }
+        // a source that is not one: damaged, nothing loads
+        for bad in [
+            json!({"repo": "own/good", "tag": "1.0.0", "commit": "xyz"}),
+            json!({"repo": "own/good", "tag": "1.0.0", "commit": "0123456789ABCDEF0123456789ABCDEF01234567"}),
+            json!({"repo": "../x", "tag": "1.0.0"}),
+            json!({"repo": "own/good", "tag": ""}),
+            json!({"repo": "own/good", "tag": "1\n0"}),
+            json!({"repo": "own/good", "tag": "1.0.0", "extra": 1}),
+        ] {
+            let mut x = old.clone();
+            x["source"] = bad.clone();
+            assert!(verify(&in_store(&x), Some(V), &r, "good").is_err(), "{bad}");
+        }
         let _ = fs::remove_dir_all(&r);
     }
 }

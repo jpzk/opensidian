@@ -652,7 +652,7 @@ mod tests {
 
     fn pin251(c: char) -> crate::plugin_pins::Pin {
         let h: String = std::iter::repeat_n(c, 64).collect();
-        crate::plugin_pins::Pin { main: h.clone(), manifest: h, styles: None, version: "1.0".into(), by: "ack".into(), at: 1 }
+        crate::plugin_pins::Pin { main: h.clone(), manifest: h, styles: None, version: "1.0".into(), by: "ack".into(), at: 1, source: None }
     }
 
     /// #251: a pin written through its Op persists (the next start reads only the file), the file is
