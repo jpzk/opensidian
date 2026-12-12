@@ -10377,6 +10377,21 @@ fn main() {
             if let Some(wc) = &page_conf {
                 page_window(app.handle(), wc)?;
             }
+            // goal ftree-fast: the vault-boot window is mapped as soon as it exists, like stock
+            // (~270 ms after launch), not when its page starts loading (the web process start is
+            // another 50-100 ms). Nothing is painted yet: the window is transparent on Linux and
+            // ui/boot.js puts its one-colour cover up with the first frame; the workspace still
+            // arrives in ONE step (#281). Main thread: flush so the map request leaves now
+            // instead of after the next busy main-loop turn. The page-load trigger stays as the
+            // backstop (the gate is taken once).
+            if BOOT_GATE.armed() {
+                let h = app.handle().clone();
+                reveal::ready(&BOOT_GATE, |why| boot_show(&h, why));
+                #[cfg(target_os = "linux")]
+                if let Some(d) = gdk::Display::default() {
+                    d.flush();
+                }
+            }
             spawn_watcher(app.handle().clone());
             #[cfg(feature = "devui")]
             devui::start(app.handle().clone()); // goal devui: no-op without OPENSIDIAN_DEV_UI
@@ -12267,6 +12282,9 @@ mod tests {
         let st = &pw[pw.find("PageLoadEvent::Started").expect("Started")..];
         let st = &st[..st.find("audiorec::page_started(").expect("page_started")];
         assert!(st.contains("BOOT_GATE.armed()") && st.contains(concat!("reveal::ready(&BOOT_", "GATE, |why| boot_show(&app, why))")), "the boot window is not shown at page start");
+        // ... and, first, as soon as setup created it
+        let su = &src[src.find(concat!("page_window(app.handle(), ", "wc)?;")).expect("setup page_window")..];
+        assert!(su[..1500].contains(concat!("reveal::ready(&BOOT_", "GATE, |why| boot_show(&h, why))")), "the boot window is not shown at creation");
         let ui = include_str!("../../ui/main.js");
         assert!(ui.contains(concat!("invoke(\"boot_", "progress\").catch(")), "the UI never reports progress (unawaited)");
         let ev = &ui[ui.find("async function enterVault()").expect("enterVault")..];
