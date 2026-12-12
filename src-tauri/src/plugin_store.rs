@@ -23,6 +23,14 @@
    a static fixture mirror answers. The allowlist still runs on the logical URL,
    which is what makes the negative cases testable against the mirror.
 
+   Install and update ask first (install_consented): everything is fetched and
+   checked into memory, then ONE native question (consent::Kind::StoreInstall,
+   Cancel is the default, page script cannot answer it) shows the plugin's name,
+   id and author, the repository and its URL, the release tag and date, the
+   commit the tag points to (or "unknown"), the version change of an update and
+   the sha256 of each file; only Install writes the files and pins exactly them.
+   Cancel writes nothing. One install at a time; a short pause after a Cancel.
+
    Install never trusts or enables anything: it writes main.js, manifest.json
    and (when the release has one) styles.css into <vault>/.obsidian/plugins/<id>/
    and a record of what it wrote (SIDECAR, sha256 per file). Restricted mode and
@@ -598,16 +606,208 @@ fn html_esc(t: &str) -> String {
     t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// install or update <id> from its store release (see release()). Nothing is written
-/// until every asset URL passed the allowlist and every file passed its check.
+/* --------------------------------------------- the commit behind a release */
+
+/// annotated tags pointing at annotated tags: at most this many hops before "unknown"
+const MAX_TAG_HOPS: usize = 4;
+
+/// the full commit sha the release tag `tag` of `repo` points to, through the GitHub API on the
+/// same fetch path (allowlist, redirects, caps) as every other store request: the tag ref, then
+/// annotated tag objects dereferenced until a commit. None = it could not be resolved (no such
+/// ref, an API error, an odd object, too many hops): the question then says "unknown", it never
+/// shows a guess.
+pub fn resolve_commit(fetch: Fetch, repo: &str, tag: &str) -> Option<String> {
+    if !valid_repo(repo) || !valid_tag(tag) {
+        return None;
+    }
+    let get = |u: String, what: &str| -> Option<Value> {
+        let b = fetch(&u, MAX_API_JSON, what).map_err(|e| eprintln!("[plugin-store] {repo} {tag}: commit not resolved: {e}")).ok()?;
+        serde_json::from_slice::<Value>(&b).ok().map(|v| v["object"].clone())
+    };
+    let mut obj = get(format!("https://api.github.com/repos/{repo}/git/ref/tags/{tag}"), "tag ref")?;
+    for _ in 0..MAX_TAG_HOPS {
+        let sha = s(&obj, "sha");
+        if !crate::plugin_pins::is_commit(&sha) {
+            return None;
+        }
+        match s(&obj, "type").as_str() {
+            "commit" => return Some(sha),
+            "tag" => obj = get(format!("https://api.github.com/repos/{repo}/git/tags/{sha}"), "annotated tag")?,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/* --------------------------------------- what one install would write */
+
+/// one install / update, fetched and checked, with NOTHING written yet: what the install question
+/// shows, and on Install exactly what write_offer writes and pins
+#[derive(Clone, Debug)]
+pub struct Offer {
+    pub id: String,
+    /// "name" / "author" of the manifest.json that was fetched
+    pub name: String,
+    pub author: String,
+    /// "owner/repo" of the community list entry the install used
+    pub repo: String,
+    /// the release: its tag and published date
+    pub tag: String,
+    pub published: String,
+    /// "version" of the fetched manifest.json
+    pub version: String,
+    /// the version installed in this vault now: Some = this is an update
+    pub installed: Option<String>,
+    /// the full commit the release tag points to; None = unknown
+    pub commit: Option<String>,
+    /// the bytes that will be written (and hashed, and pinned)
+    pub files: crate::plugin_pins::Files,
+    main_url: String,
+    manifest_url: String,
+    styles_url: Option<String>,
+}
+
+impl Offer {
+    pub fn repo_url(&self) -> String {
+        format!("https://github.com/{}", self.repo)
+    }
+
+    /// the pin of exactly these bytes, with where they came from (no source when the release tag
+    /// is not one a pin can hold: the pin of the bytes still stands)
+    pub fn pin(&self, at: u64) -> crate::plugin_pins::Pin {
+        let mut p = crate::plugin_pins::pin_of(&self.files, "store", at);
+        let src = crate::plugin_pins::Source { repo: self.repo.clone(), tag: self.tag.clone(), commit: self.commit.clone() };
+        p.source = crate::plugin_pins::valid_source(&src).then_some(src);
+        p
+    }
+}
+
+/// the install question's bold first line, in the UI language
+pub fn offer_head(lang: &str) -> String {
+    crate::i18n::tr(lang, "store-install-head", &[])
+}
+
+/// the install question's body, in the UI language: what is installed (manifest name, id, author),
+/// from where (the repository and its URL, the release tag and date, the commit or "unknown"), the
+/// version change on an update, and the sha256 of each file exactly as it will be written. Values
+/// that come from the network are Debug-quoted (a newline cannot fake a line of the question).
+pub fn offer_text(o: &Offer, lang: &str) -> String {
+    let t = |id: &str| crate::i18n::tr(lang, id, &[]);
+    let mut x = String::new();
+    x.push_str(&format!("{}: {:?}\n", t("store-install-plugin"), o.name));
+    x.push_str(&format!("{}: {:?}\n", t("store-install-id"), o.id));
+    x.push_str(&format!("{}: {:?}\n", t("store-install-author"), o.author));
+    x.push_str(&format!("{}: {}  {}\n", t("store-install-repo"), o.repo, o.repo_url()));
+    x.push_str(&format!("{}: {:?} ({} {:?})\n", t("store-install-release"), o.tag, t("store-install-published"), o.published));
+    match &o.installed {
+        Some(old) => x.push_str(&format!("{}: {old:?} -> {:?}\n", t("store-install-update"), o.version)),
+        None => x.push_str(&format!("{}: {:?}\n", t("store-install-version"), o.version)),
+    }
+    match &o.commit {
+        Some(c) => x.push_str(&format!("{}: {c}\n", t("store-install-commit"))),
+        None => x.push_str(&format!("{}: {} ({})\n", t("store-install-commit"), t("store-install-unknown"), t("store-install-unknown-why"))),
+    }
+    x.push_str(&format!("\n{}\n", t("store-install-files")));
+    x.push_str(&format!("    main.js        {}\n", sha256_hex(&o.files.main)));
+    x.push_str(&format!("    manifest.json  {}\n", sha256_hex(&o.files.manifest)));
+    x.push_str(&format!("    styles.css     {}\n", o.files.styles.as_deref().map(sha256_hex).unwrap_or_else(|| t("store-install-none"))));
+    x.push_str(&format!("\n{}\n\n{}", t("store-install-honesty"), t("store-install-effect")));
+    x
+}
+
+/* --------------------------------------------- one install question at a time */
+
+/// after a Cancel, further installs are refused this long (nothing fetched, nothing asked): a page
+/// calling store_install in a loop cannot put the question back in front of the user at once
+pub const COOLDOWN: Duration = Duration::from_secs(3);
+
+/// one install / update question at a time per process, and COOLDOWN after a Cancel
+pub struct Gate {
+    busy: std::sync::atomic::AtomicBool,
+    last_no: Mutex<Option<Instant>>,
+}
+
+/// held from the request to the end of its write (or Cancel); dropping it frees the gate
+pub struct GateGuard<'a>(&'a Gate);
+
+impl Drop for GateGuard<'_> {
+    fn drop(&mut self) {
+        self.0.busy.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Gate {
+    pub const fn new() -> Self {
+        Gate { busy: std::sync::atomic::AtomicBool::new(false), last_no: Mutex::new(None) }
+    }
+
+    /// a place for one install, or EBUSY at once: another install is in progress (its question may
+    /// be open), or the last one was cancelled less than COOLDOWN ago
+    pub fn enter(&self, now: Instant) -> Result<GateGuard<'_>, String> {
+        if let Some(t) = *self.last_no.lock().unwrap_or_else(|e| e.into_inner()) {
+            if now.saturating_duration_since(t) < COOLDOWN {
+                return Err(format!("EBUSY: a plugin install was just cancelled; refused for {}s, nothing asked", COOLDOWN.as_secs()));
+            }
+        }
+        if self.busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err("EBUSY: a plugin install or update is already in progress; refused, nothing asked".into());
+        }
+        Ok(GateGuard(self))
+    }
+
+    /// the question was answered Cancel (or not at all) at `now`
+    pub fn cancelled(&self, now: Instant) {
+        *self.last_no.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+    }
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+static STORE_GATE: Gate = Gate::new();
+
+/* -------------------------------------------------------------- install */
+
+/// THE store install / update: fetch and check everything (prepare), then ask the user the question
+/// that shows exactly that offer, and ONLY on Install write the files and hand their pin to
+/// `pin_set` (store_install: cfgstore Op::PluginPinSet). Cancel, or no answer, = Ok(None): nothing
+/// written, nothing pinned; on an update the installed files and their pin stay as they were.
+pub fn install_consented(
+    fetch: Fetch,
+    root: &Path,
+    id: &str,
+    ask: &mut dyn FnMut(&Offer) -> bool,
+    pin_set: &dyn Fn(&str, crate::plugin_pins::Pin),
+) -> Result<Option<Value>, String> {
+    let o = prepare(fetch, Some(root), id)?;
+    if !ask(&o) {
+        eprintln!("[plugin-store] {id}: not installed (cancelled), nothing written");
+        return Ok(None);
+    }
+    let (rec, pin) = write_offer(root, &o)?;
+    pin_set(id, pin);
+    Ok(Some(rec))
+}
+
+/// install or update <id> without a question: tests only (every install the app makes is asked,
+/// install_consented)
+#[cfg(test)]
 pub fn install(fetch: Fetch, root: &Path, id: &str) -> Result<Value, String> {
     install_pinned(fetch, root, id).map(|(rec, _)| rec)
 }
 
-/// #251: install / update and the pin of exactly the bytes fetched and written (main.js,
-/// manifest.json, styles.css or none). The caller (store_install, an explicit user action) writes
-/// the pin outside the vault (cfgstore Op::PluginPinSet); the sidecar in the vault is a record only.
+/// #251: install / update and the pin of exactly the bytes fetched and written; tests only
+#[cfg(test)]
 pub fn install_pinned(fetch: Fetch, root: &Path, id: &str) -> Result<(Value, crate::plugin_pins::Pin), String> {
+    write_offer(root, &prepare(fetch, Some(root), id)?)
+}
+
+/// <id>'s store release (see release()) fetched and checked, nothing written: every asset URL
+/// passed the allowlist, the manifest matches the list id, main.js has its declared size
+pub fn prepare(fetch: Fetch, root: Option<&Path>, id: &str) -> Result<Offer, String> {
     let e = entry(fetch, id)?;
     let repo = s(&e, "repo");
     let r = release(fetch, &repo)?;
@@ -634,6 +834,31 @@ pub fn install_pinned(fetch: Fetch, root: &Path, id: &str) -> Result<(Value, cra
         Some((u, _)) => Some(fetch(u, plugins::MAX_STYLES, "styles.css")?),
         None => None,
     };
+    let commit = resolve_commit(fetch, &repo, &r.tag);
+    let installed = root.and_then(|r| installed_manifest(r, id)).map(|m| s(&m, "version"));
+    Ok(Offer {
+        id: id.to_string(),
+        name: s(&m, "name"),
+        author: s(&m, "author"),
+        tag: r.tag.clone(),
+        published: r.published.clone(),
+        version: s(&m, "version"),
+        installed,
+        commit,
+        files: crate::plugin_pins::Files { main, manifest: man, styles },
+        main_url: main_u,
+        manifest_url: man_u,
+        styles_url: css.map(|c| c.0),
+        repo,
+    })
+}
+
+/// write what the user was asked about: main.js, manifest.json and styles.css (or remove an old
+/// styles.css the release dropped) into <vault>/.obsidian/plugins/<id>/, plus the sidecar record.
+/// Answers that record and the pin of exactly the bytes written (#251: the caller writes the pin
+/// outside the vault, cfgstore Op::PluginPinSet; the sidecar in the vault is a record only).
+pub fn write_offer(root: &Path, o: &Offer) -> Result<(Value, crate::plugin_pins::Pin), String> {
+    let id = o.id.as_str();
     let rel = Path::new(".obsidian").join("plugins").join(id);
     crate::vaultfs::mkdir_p(root, &rel).map_err(|e| format!("{id}: create plugin folder: {e}"))?;
     plugins::plugin_dir_in(root, id).ok_or("refused: plugin folder is not confined to the vault")?;
@@ -643,10 +868,10 @@ pub fn install_pinned(fetch: Fetch, root: &Path, id: &str) -> Result<(Value, cra
         files.insert(name.into(), json!({"sha256": sha256_hex(b), "bytes": b.len(), "url": url}));
         Ok(())
     };
-    put("manifest.json", &man, &man_u)?;
-    put("main.js", &main, &main_u)?;
-    match (&styles, &css) {
-        (Some(b), Some((u, _))) => put("styles.css", b, u)?,
+    put("manifest.json", &o.files.manifest, &o.manifest_url)?;
+    put("main.js", &o.files.main, &o.main_url)?;
+    match (&o.files.styles, &o.styles_url) {
+        (Some(b), Some(u)) => put("styles.css", b, u)?,
         _ => {
             // an update whose release dropped styles.css must not keep the old one
             if let Ok(Some(p)) = plugins::plugin_file_in(root, id, "styles.css", u64::MAX) {
@@ -656,14 +881,13 @@ pub fn install_pinned(fetch: Fetch, root: &Path, id: &str) -> Result<(Value, cra
     }
     let at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let rec = json!({
-        "by": "opensidian plugin browser", "id": id, "repo": repo, "version": s(&m, "version"),
-        "tag": r.tag, "installedAt": at, "files": files,
+        "by": "opensidian plugin browser", "id": id, "repo": o.repo, "version": o.version,
+        "tag": o.tag, "commit": o.commit, "installedAt": at, "files": files,
     });
     let body = serde_json::to_string_pretty(&rec).map_err(|e| e.to_string())?;
     crate::vaultfs::write_atomic(root, &rel.join(SIDECAR), body.as_bytes()).map_err(|e| format!("{id}/{SIDECAR}: {e}"))?;
-    eprintln!("[plugin-store] installed {id} {} from {repo}", s(&m, "version"));
-    let files = crate::plugin_pins::Files { main, manifest: man, styles };
-    Ok((rec, crate::plugin_pins::pin_of(&files, "store", at)))
+    eprintln!("[plugin-store] installed {id} {} from {} {} (commit {})", o.version, o.repo, o.tag, o.commit.as_deref().unwrap_or("unknown"));
+    Ok((rec, o.pin(at)))
 }
 
 /// remove <id>: off the enabled list first, then its (confined) folder
@@ -716,17 +940,41 @@ pub(crate) async fn store_detail(v: tauri::State<'_, crate::Vault>, id: String) 
 }
 
 #[tauri::command]
-pub(crate) async fn store_install(v: tauri::State<'_, crate::Vault>, id: String) -> Result<Value, String> {
+pub(crate) async fn store_install(win: tauri::Window, v: tauri::State<'_, crate::Vault>, id: String) -> Result<Value, String> {
     let root = crate::cur_vault(&v).ok_or("no vault open")?;
+    // one install at a time, and a pause after a Cancel: refused before anything is fetched or asked
+    let gate = STORE_GATE.enter(Instant::now())?;
+    // the place in the native question queue (bounded, consent::MAX_IN_FLIGHT) before any fetch
+    let slot = crate::consent::admit()?;
+    let lang = crate::ui_lang();
     blocking(move || {
-        let (rec, pin) = install_pinned(&live, &root, &id)?;
-        // #251: the user installed / updated THIS release: pin its bytes for this vault folder
-        // (no folder identity = no pin: such a vault is never trusted, nothing would load)
-        match plugins::trust_key(&root).id {
-            Some(vault) => crate::cfg_update(&[crate::cfgstore::Op::PluginPinSet { vault, plugin: id.clone(), pin }]),
-            None => eprintln!("[plugin-store] {id}: not pinned: {}", crate::plugin_pins::NO_IDENTITY),
+        let _gate = gate;
+        let mut slot = Some(slot);
+        let mut cancelled = false;
+        // install and update alike: the native question (Cancel is the default; page script cannot
+        // answer it) shows what was fetched; only Install writes the files and then their pin
+        let done = install_consented(
+            &live,
+            &root,
+            &id,
+            &mut |o: &Offer| {
+                let Some(slot) = slot.take() else { return false };
+                let q = crate::consent::store_install_question(offer_head(lang), offer_text(o, lang));
+                let yes = crate::consent::ask_now(slot, &win, crate::consent::Kind::StoreInstall, q);
+                cancelled = !yes;
+                yes
+            },
+            // #251: the user installed / updated THIS release: pin its bytes for this vault folder
+            // (no folder identity = no pin: such a vault is never trusted, nothing would load)
+            &|plugin: &str, pin: crate::plugin_pins::Pin| match plugins::trust_key(&root).id {
+                Some(vault) => crate::cfg_update(&[crate::cfgstore::Op::PluginPinSet { vault, plugin: plugin.to_string(), pin }]),
+                None => eprintln!("[plugin-store] {plugin}: not pinned: {}", crate::plugin_pins::NO_IDENTITY),
+            },
+        )?;
+        if cancelled {
+            STORE_GATE.cancelled(Instant::now());
         }
-        Ok(rec)
+        done.ok_or_else(|| format!("cancelled: {id} was not installed, nothing written"))
     })
     .await
 }
@@ -1241,7 +1489,11 @@ mod tests {
         assert_eq!(pin.main, sha256_hex(b"module.exports=class{};"));
         assert_eq!(Some(pin.main.as_str()), rec["files"]["main.js"]["sha256"].as_str());
         assert_eq!(pin.styles, None, "the release has no styles.css");
-        let on_disk = crate::plugin_pins::pin_of(&crate::plugin_pins::read_files(&root, "pin-plug").unwrap(), "store", pin.at);
+        let mut on_disk = crate::plugin_pins::pin_of(&crate::plugin_pins::read_files(&root, "pin-plug").unwrap(), "store", pin.at);
+        // where the bytes came from: this fixture's tag ref does not resolve, so no commit
+        let src = crate::plugin_pins::Source { repo: "o/pin-plug".into(), tag: "1.0.0".into(), commit: None };
+        assert_eq!(pin.source, Some(src));
+        on_disk.source = pin.source.clone();
         assert_eq!(pin, on_disk, "the pin is of the bytes on disk");
         let mut cfg = serde_json::json!({});
         crate::plugin_pins::apply_set(&mut cfg, "7:7", "pin-plug", &pin);
@@ -1256,5 +1508,284 @@ mod tests {
         // nothing pins without an install: a refused install returns no pin
         reset();
         assert!(install_pinned(&net("bad-plug", "other-id", 23, "github.com"), &root, "bad-plug").is_err());
+    }
+
+    /* ---- the install question: what it shows, and that nothing is written or pinned without it ---- */
+
+    const C1: &str = "1111111111111111111111111111111111111111";
+    const C2: &str = "2222222222222222222222222222222222222222";
+    const TAG_OBJ: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    /// a store with ONE plugin "cs" (repo own/cs-repo) at version `ver` whose main.js is `main`, with a
+    /// styles.css. The tag ref: "lightweight" names commit C1, "annotated" names a tag object that
+    /// names commit C2, anything else = the ref API answers 404.
+    fn consent_net(ver: &'static str, main: &'static str, refs: &'static str) -> impl Fn(&str, u64, &str) -> Result<Vec<u8>, String> {
+        move |u: &str, cap: u64, what: &str| {
+            check_url(u)?;
+            let api = "https://api.github.com/repos/own/cs-repo";
+            let dl = format!("https://github.com/own/cs-repo/releases/download/{ver}");
+            let body: String = if u.ends_with("community-plugins.json") {
+                r#"[{"id":"cs","name":"List name","author":"list","description":"d","repo":"own/cs-repo"}]"#.into()
+            } else if u.ends_with("community-plugin-stats.json") {
+                "{}".into()
+            } else if u == "https://raw.githubusercontent.com/own/cs-repo/HEAD/manifest.json" {
+                format!(r#"{{"id":"cs","version":"{ver}"}}"#)
+            } else if u == format!("{api}/releases/tags/{ver}") {
+                format!(
+                    r#"{{"tag_name":"{ver}","published_at":"2026-03-04T05:06:07Z","assets":[
+                    {{"name":"main.js","size":{},"browser_download_url":"{dl}/main.js"}},
+                    {{"name":"manifest.json","size":99,"browser_download_url":"{dl}/manifest.json"}},
+                    {{"name":"styles.css","size":8,"browser_download_url":"{dl}/styles.css"}}]}}"#,
+                    main.len()
+                )
+            } else if u == format!("{dl}/manifest.json") {
+                format!(r#"{{"id":"cs","name":"Consent Sample","author":"Ann Author","version":"{ver}","minAppVersion":"0.15.0"}}"#)
+            } else if u == format!("{dl}/main.js") {
+                main.into()
+            } else if u == format!("{dl}/styles.css") {
+                ".cs{x:1}".into()
+            } else if u == format!("{api}/git/ref/tags/{ver}") && refs == "lightweight" {
+                format!(r#"{{"ref":"refs/tags/{ver}","object":{{"type":"commit","sha":"{C1}"}}}}"#)
+            } else if u == format!("{api}/git/ref/tags/{ver}") && refs == "annotated" {
+                format!(r#"{{"ref":"refs/tags/{ver}","object":{{"type":"tag","sha":"{TAG_OBJ}"}}}}"#)
+            } else if u == format!("{api}/git/tags/{TAG_OBJ}") {
+                format!(r#"{{"sha":"{TAG_OBJ}","tag":"{ver}","object":{{"type":"commit","sha":"{C2}"}}}}"#)
+            } else {
+                return Err(format!("{what}: 404"));
+            };
+            if body.len() as u64 > cap {
+                return Err(format!("refused: {what} too big"));
+            }
+            Ok(body.into_bytes())
+        }
+    }
+
+    /// a fetch that answers every URL with `body` (after the allowlist)
+    fn answer(body: &'static str) -> impl Fn(&str, u64, &str) -> Result<Vec<u8>, String> {
+        move |u: &str, _cap: u64, _what: &str| {
+            check_url(u)?;
+            Ok(body.as_bytes().to_vec())
+        }
+    }
+
+    #[test]
+    fn the_release_tag_resolves_to_its_commit_or_unknown() {
+        assert_eq!(resolve_commit(&consent_net("1.0.0", "m", "lightweight"), "own/cs-repo", "1.0.0").as_deref(), Some(C1));
+        assert_eq!(
+            resolve_commit(&consent_net("1.0.0", "m", "annotated"), "own/cs-repo", "1.0.0").as_deref(),
+            Some(C2),
+            "an annotated tag is dereferenced to the commit it names, not its own object sha"
+        );
+        assert_eq!(resolve_commit(&consent_net("1.0.0", "m", "none"), "own/cs-repo", "1.0.0"), None, "no such ref: unknown");
+        // odd answers are unknown, never a guess
+        for b in [
+            r#"{"object":{"type":"commit","sha":"1234"}}"#,
+            r#"{"object":{"type":"commit","sha":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}"#,
+            r#"{"object":{"type":"tree","sha":"1111111111111111111111111111111111111111"}}"#,
+            r#"{"object":{"sha":"1111111111111111111111111111111111111111"}}"#,
+            r#"[{"object":{"type":"commit","sha":"1111111111111111111111111111111111111111"}}]"#,
+            "{}",
+            "not json",
+        ] {
+            assert_eq!(resolve_commit(&answer(b), "own/cs-repo", "1.0.0"), None, "{b}");
+        }
+        // a tag object naming a tag object, forever: bounded, unknown
+        assert_eq!(resolve_commit(&answer(r#"{"object":{"type":"tag","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#), "own/cs-repo", "1.0.0"), None);
+        // a tag or repo that cannot go into a URL path is never requested
+        let never = |_: &str, _: u64, _: &str| -> Result<Vec<u8>, String> { panic!("requested") };
+        assert_eq!(resolve_commit(&never, "own/cs-repo", "1.0/../x"), None);
+        assert_eq!(resolve_commit(&never, "own/../x", "1.0.0"), None);
+        // the requests stay on the store's allowlist: an API answer redirected elsewhere is refused by the same fetch path
+        let off = |u: &str, _: u64, _: &str| -> Result<Vec<u8>, String> {
+            check_url(u)?;
+            check_url("https://evil.example.net/x").map(|_| Vec::new())
+        };
+        assert_eq!(resolve_commit(&off, "own/cs-repo", "1.0.0"), None);
+    }
+
+    /* install and update ask FIRST: the question gets the fetched offer while nothing is on disk and
+       nothing is pinned; Cancel leaves nothing (an update keeps the installed files and pin); Install
+       writes exactly the bytes the question showed and pins them with repo, tag and commit */
+    #[test]
+    fn store_install_asks_before_it_writes_or_pins_and_cancel_leaves_nothing() {
+        let _g = STORE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let root = vault("consent");
+        let dir = root.join(".obsidian/plugins/cs");
+        reset();
+        let f = consent_net("1.0.0", "module.exports=class{};", "annotated");
+        let pins = std::cell::RefCell::new(Vec::<(String, crate::plugin_pins::Pin)>::new());
+        let pin_set = |id: &str, p: crate::plugin_pins::Pin| pins.borrow_mut().push((id.to_string(), p));
+
+        // Cancel: asked once, before anything was written or pinned; nothing afterwards either
+        let mut asked: Vec<(Offer, bool, usize)> = Vec::new();
+        let r = install_consented(&f, &root, "cs", &mut |o: &Offer| {
+            asked.push((o.clone(), dir.exists(), pins.borrow().len()));
+            false
+        }, &pin_set)
+        .unwrap();
+        assert!(r.is_none(), "Cancel installs nothing");
+        assert_eq!(asked.len(), 1, "one question");
+        let (o, existed, pinned) = &asked[0];
+        assert!(!*existed && *pinned == 0, "the question came before any write or pin");
+        assert!(!dir.exists(), "Cancel left no files");
+        assert!(pins.borrow().is_empty(), "Cancel left no pin");
+        assert_eq!((o.id.as_str(), o.name.as_str(), o.author.as_str()), ("cs", "Consent Sample", "Ann Author"), "name / author of the fetched manifest");
+        assert_eq!((o.repo.as_str(), o.repo_url().as_str()), ("own/cs-repo", "https://github.com/own/cs-repo"));
+        assert_eq!((o.tag.as_str(), o.published.as_str(), o.version.as_str()), ("1.0.0", "2026-03-04T05:06:07Z", "1.0.0"));
+        assert_eq!(o.commit.as_deref(), Some(C2));
+        assert_eq!(o.installed, None, "a fresh install");
+        assert_eq!(o.files.styles.as_deref(), Some(&b".cs{x:1}"[..]));
+
+        // Install: the files written are the bytes the question showed; their pin records the source
+        let mut seen: Option<Offer> = None;
+        let rec = install_consented(&f, &root, "cs", &mut |o: &Offer| {
+            assert!(!dir.exists() && pins.borrow().is_empty(), "asked before the write");
+            seen = Some(o.clone());
+            true
+        }, &pin_set)
+        .unwrap()
+        .expect("installed");
+        let o = seen.expect("asked");
+        let disk = crate::plugin_pins::read_files(&root, "cs").unwrap();
+        assert_eq!(disk, o.files, "written = what the question showed");
+        assert_eq!(pins.borrow().len(), 1, "one pin, set after the answer");
+        let (pid, pin) = pins.borrow()[0].clone();
+        assert_eq!(pid, "cs");
+        let mut want = crate::plugin_pins::pin_of(&disk, "store", pin.at);
+        want.source = Some(crate::plugin_pins::Source { repo: "own/cs-repo".into(), tag: "1.0.0".into(), commit: Some(C2.into()) });
+        assert_eq!(pin, want);
+        assert_eq!(rec["commit"], C2);
+        assert!(offer_text(&o, "en").contains(&pin.main), "the question showed the pinned main.js hash");
+        let mut cfg = json!({});
+        crate::plugin_pins::apply_set(&mut cfg, "7:7", "cs", &pin);
+        assert!(crate::plugin_pins::verify(&cfg, Some("7:7"), &root, "cs").is_ok());
+        assert_eq!(crate::plugin_pins::pin(&cfg, Some("7:7"), "cs").unwrap().unwrap().source, want.source, "the source is kept in the pin store");
+
+        // the update path: 1.1.0 is asked as 1.0.0 -> 1.1.0 with its own commit; Cancel keeps 1.0.0 and its pin
+        reset();
+        let f2 = consent_net("1.1.0", "module.exports=class{v2(){}};", "lightweight");
+        let mut up: Option<Offer> = None;
+        let r = install_consented(&f2, &root, "cs", &mut |o: &Offer| {
+            up = Some(o.clone());
+            false
+        }, &pin_set)
+        .unwrap();
+        assert!(r.is_none());
+        let up = up.expect("the update was asked");
+        assert_eq!((up.installed.as_deref(), up.version.as_str(), up.commit.as_deref()), (Some("1.0.0"), "1.1.0", Some(C1)));
+        assert!(offer_text(&up, "en").contains("Update: \"1.0.0\" -> \"1.1.0\"\n"), "{}", offer_text(&up, "en"));
+        assert_eq!(crate::plugin_pins::read_files(&root, "cs").unwrap(), o.files, "Cancel kept the installed files");
+        assert_eq!(pins.borrow().len(), 1, "Cancel set no pin");
+        assert!(crate::plugin_pins::verify(&cfg, Some("7:7"), &root, "cs").is_ok(), "the old pin still holds");
+        // Install the update: written, then pinned
+        install_consented(&f2, &root, "cs", &mut |_: &Offer| true, &pin_set).unwrap().expect("updated");
+        assert_eq!(pins.borrow().len(), 2);
+        assert_eq!(pins.borrow()[1].1.source.as_ref().and_then(|s| s.commit.as_deref()), Some(C1));
+        assert_eq!(fs::read(dir.join("main.js")).unwrap(), b"module.exports=class{v2(){}};");
+        // a refused release (manifest id mismatch) is never asked about
+        reset();
+        let mut asked_bad = false;
+        assert!(install_consented(&net("bad-plug", "other-id", 23, "github.com"), &root, "bad-plug", &mut |_: &Offer| {
+            asked_bad = true;
+            true
+        }, &pin_set)
+        .is_err());
+        assert!(!asked_bad && pins.borrow().len() == 2);
+        reset();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_install_question_shows_exactly_what_is_installed_in_every_language() {
+        let files = crate::plugin_pins::Files { main: b"m".to_vec(), manifest: b"{}".to_vec(), styles: Some(b"s".to_vec()) };
+        let mut o = Offer {
+            id: "cs".into(),
+            name: "Consent\nSample".into(),
+            author: "Ann".into(),
+            repo: "own/cs-repo".into(),
+            tag: "v1.2.0".into(),
+            published: "2026-03-04T05:06:07Z".into(),
+            version: "1.2.0".into(),
+            installed: Some("1.1.0".into()),
+            commit: Some(C1.into()),
+            files,
+            main_url: String::new(),
+            manifest_url: String::new(),
+            styles_url: None,
+        };
+        let (hm, hj, hs) = (sha256_hex(b"m"), sha256_hex(b"{}"), sha256_hex(b"s"));
+        for (lang, _, _) in crate::i18n::LANGS {
+            let t = offer_text(&o, lang);
+            let wants = [
+                "\"Consent\\nSample\"", "\"cs\"", "\"Ann\"", "own/cs-repo", "https://github.com/own/cs-repo", "\"v1.2.0\"",
+                "\"2026-03-04T05:06:07Z\"", "\"1.1.0\" -> \"1.2.0\"", C1, hm.as_str(), hj.as_str(), hs.as_str(),
+            ];
+            for want in wants {
+                assert!(t.contains(want), "{lang}: {want} missing in {t}");
+            }
+            assert!(!t.contains("Consent\nSample"), "{lang}: a raw newline from the network");
+            for id in ["store-install-plugin", "store-install-repo", "store-install-release", "store-install-update", "store-install-commit", "store-install-files", "store-install-honesty", "store-install-effect"] {
+                let label = crate::i18n::tr(lang, id, &[]);
+                assert_ne!(label, id, "{lang}: {id} has no text");
+                assert!(t.contains(&label), "{lang}: {id}");
+            }
+            let head = offer_head(lang);
+            assert!(!head.is_empty() && head != "store-install-head", "{lang}");
+        }
+        let en = offer_text(&o, "en");
+        assert!(en.contains(&format!("Commit: {C1}\n")), "{en}");
+        assert!(en.contains("Repository: own/cs-repo  https://github.com/own/cs-repo\n"), "{en}");
+        assert!(en.contains(&format!("    main.js        {hm}\n    manifest.json  {hj}\n    styles.css     {hs}\n")), "{en}");
+        assert!(en.contains("may not have been built from this commit"), "{en}");
+        // no resolved commit: said so, never a guess; no styles.css: "none"; a fresh install: its version
+        o.commit = None;
+        o.files.styles = None;
+        o.installed = None;
+        for (lang, _, _) in crate::i18n::LANGS {
+            let t = offer_text(&o, lang);
+            let tr = |id: &str| crate::i18n::tr(lang, id, &[]);
+            assert!(t.contains(&format!("{}: {} ({})\n", tr("store-install-commit"), tr("store-install-unknown"), tr("store-install-unknown-why"))), "{lang}: {t}");
+            assert!(!t.contains(C1), "{lang}");
+            assert!(t.contains(&format!("styles.css     {}\n", tr("store-install-none"))), "{lang}: {t}");
+            assert!(t.contains(&format!("{}: \"1.2.0\"\n", tr("store-install-version"))) && !t.contains(" -> "), "{lang}: {t}");
+        }
+        assert!(offer_text(&o, "en").contains("Commit: unknown (the release tag could not be resolved to a commit)\n"));
+    }
+
+    #[test]
+    fn one_install_question_at_a_time_and_a_pause_after_cancel() {
+        let g = Gate::new();
+        let t0 = Instant::now();
+        let held = g.enter(t0).expect("free");
+        assert!(g.enter(t0).err().expect("refused").contains("already in progress"), "a second invoke while the first is asking");
+        drop(held);
+        let again = g.enter(t0).expect("free again once the first is done");
+        g.cancelled(t0);
+        drop(again);
+        assert!(g.enter(t0 + Duration::from_millis(500)).err().expect("refused").contains("just cancelled"));
+        assert!(g.enter(t0 + COOLDOWN - Duration::from_millis(1)).is_err());
+        drop(g.enter(t0 + COOLDOWN).expect("after the pause"));
+        // an Install (no cancel) adds no pause
+        let g = Gate::new();
+        drop(g.enter(t0).unwrap());
+        drop(g.enter(t0).expect("no pause without a Cancel"));
+    }
+
+    /// the command: gate, question slot, then the consented install, whose native question comes
+    /// before the pin write; nothing in the command installs without it
+    #[test]
+    fn store_install_asks_natively_before_it_writes_or_pins() {
+        let src = include_str!("plugin_store.rs");
+        let a = src.find(concat!("pub(crate) async fn ", "store_install(")).expect("store_install");
+        let b = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        let gate = b.find("STORE_GATE.enter(").expect("no one-at-a-time gate");
+        let admit = b.find("consent::admit()").expect("no place in the question queue");
+        let call = b.find("install_consented(").expect("not the consented install");
+        let ask = b.find("consent::ask_now(").expect("no native question");
+        let pin = b.find("Op::PluginPinSet").expect("no pin");
+        assert!(gate < admit && admit < call && call < ask && ask < pin, "order: gate, slot, install_consented(ask, then pin)");
+        assert!(b.contains("consent::Kind::StoreInstall"));
+        assert!(b.contains("STORE_GATE.cancelled("), "no pause after a Cancel");
+        assert!(!b.contains(concat!("install_", "pinned(")), "an install without the question");
     }
 }

@@ -411,3 +411,21 @@ secmic-ask = Ask
 secmic-always = Always allow
 secmic-off = Off
 secmic-forced = Forced off by { $name }.
+
+## Plugin browser: the native question before an install or update (plugin_store::offer_text)
+store-install-head = Install this community plugin? Read all of it (scroll) before you answer.
+store-install-plugin = Plugin
+store-install-id = ID
+store-install-author = Author
+store-install-repo = Repository
+store-install-release = Release
+store-install-published = published
+store-install-version = Version
+store-install-update = Update
+store-install-commit = Commit
+store-install-unknown = unknown
+store-install-unknown-why = the release tag could not be resolved to a commit
+store-install-files = Files, sha256 of exactly the bytes that are written and allowed to run:
+store-install-none = none
+store-install-honesty = The release files are published by the plugin's author. They may not have been built from this commit.
+store-install-effect = Install writes these files into this vault and allows exactly them to run while the plugin is enabled and community plugins are on. Cancel writes nothing.

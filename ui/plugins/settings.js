@@ -289,8 +289,11 @@
         ? "Changed on disk since you allowed it (" + ((s.pinChanged || {})[id] || []).join(", ") + "). Not running: review and allow it."
         : pin === "damaged" ? "Not running: the record of allowed plugins is damaged" + (s.pinError ? " (" + s.pinError + ")" : "") + ". Review and allow it again."
         : "New in this vault, not allowed yet. Not running: review and allow it.";
+      // installed from the plugin browser and allowed as installed: where exactly the code came from
+      const src = pin === "ok" ? (s.pinSource || {})[id] : null;
       const desc = [
         "Version " + (m.version || "?") + (m.author ? " · By " + m.author : ""),
+        src ? "From " + String(src.url || "") + " · release " + String(src.tag || "") + " · commit " + String(src.commit || "unknown") : "",
         m.description || "",
         pinNote || (st && st.state === "failed" ? "Failed to load: " + String(st.error || "") : (restricted && on ? "Enabled, not running: restricted mode is on." : "")),
       ];

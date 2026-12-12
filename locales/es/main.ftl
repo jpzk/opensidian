@@ -408,3 +408,21 @@ secmic-ask = Preguntar
 secmic-always = Permitir siempre
 secmic-off = Desactivado
 secmic-forced = Desactivado a la fuerza por { $name }.
+
+## Plugin browser: the native question before an install or update (plugin_store::offer_text)
+store-install-head = ¿Instalar este plugin de la comunidad? Léelo entero (desplázate) antes de responder.
+store-install-plugin = Plugin
+store-install-id = ID
+store-install-author = Autor
+store-install-repo = Repositorio
+store-install-release = Versión publicada
+store-install-published = publicada el
+store-install-version = Versión
+store-install-update = Actualización
+store-install-commit = Commit
+store-install-unknown = desconocido
+store-install-unknown-why = la etiqueta de la versión no se pudo resolver a un commit
+store-install-files = Archivos, sha256 exactamente de los bytes que se escriben y se permite ejecutar:
+store-install-none = ninguno
+store-install-honesty = Los archivos de la versión los publica el autor del plugin. Puede que no se hayan compilado a partir de este commit.
+store-install-effect = Instalar escribe estos archivos en esta bóveda y permite que se ejecuten exactamente ellos mientras el plugin esté activado y los plugins de la comunidad estén activos. Cancelar no escribe nada.

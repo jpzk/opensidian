@@ -408,3 +408,21 @@ secmic-ask = 確認する
 secmic-always = 常に許可
 secmic-off = オフ
 secmic-forced = { $name } により強制的にオフになっています。
+
+## Plugin browser: the native question before an install or update (plugin_store::offer_text)
+store-install-head = このコミュニティプラグインをインストールしますか？回答する前に（スクロールして）すべて読んでください。
+store-install-plugin = プラグイン
+store-install-id = ID
+store-install-author = 作者
+store-install-repo = リポジトリ
+store-install-release = リリース
+store-install-published = 公開日
+store-install-version = バージョン
+store-install-update = 更新
+store-install-commit = コミット
+store-install-unknown = 不明
+store-install-unknown-why = リリースタグをコミットに解決できませんでした
+store-install-files = ファイル（書き込まれ、実行が許可されるバイトそのものの sha256）:
+store-install-none = なし
+store-install-honesty = リリースファイルはプラグインの作者が公開したものです。このコミットからビルドされたとは限りません。
+store-install-effect = インストールすると、これらのファイルがこの保管庫に書き込まれ、プラグインが有効でコミュニティプラグインがオンの間、これらのファイルだけが実行を許可されます。キャンセルすると何も書き込まれません。

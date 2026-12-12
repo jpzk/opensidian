@@ -6323,17 +6323,26 @@ fn plugins_state_of(root: &Path) -> serde_json::Value {
     })
 }
 
-/// #251: {status: {id: word}, changed: {id: [file]}, error: null | text} — re-measured from disk
+/// #251: {status: {id: word}, changed: {id: [file]}, source: {id: {repo, url, tag, commit}}, error: null | text}
+/// — re-measured from disk
 fn pins_state_of(root: &Path) -> serde_json::Value {
     let cfg = cfg_value();
     let vid = plugins::trust_key(root).id;
     let mut status = serde_json::Map::new();
     let mut changed = serde_json::Map::new();
+    let mut source = serde_json::Map::new();
     for p in plugins::installed(root) {
         let Some(id) = p["id"].as_str() else { continue };
         let s = plugin_pins::status(&cfg, vid.as_deref(), root, id);
         if let plugin_pins::Status::Changed(d) = &s {
             changed.insert(id.into(), serde_json::json!(d));
+        }
+        // a plugin running as installed from the plugin browser: the repository, release tag and
+        // commit its install question showed (Settings > Community plugins lists them)
+        if s == plugin_pins::Status::Ok {
+            if let Some(src) = plugin_pins::pin(&cfg, vid.as_deref(), id).ok().flatten().and_then(|p| p.source) {
+                source.insert(id.into(), serde_json::json!({ "repo": src.repo, "url": format!("https://github.com/{}", src.repo), "tag": src.tag, "commit": src.commit }));
+            }
         }
         status.insert(id.into(), serde_json::json!(s.word()));
     }
@@ -6342,7 +6351,7 @@ fn pins_state_of(root: &Path) -> serde_json::Value {
         (Ok(_), None) => serde_json::json!(plugin_pins::NO_IDENTITY),
         _ => serde_json::Value::Null,
     };
-    serde_json::json!({ "status": status, "changed": changed, "error": error })
+    serde_json::json!({ "status": status, "changed": changed, "source": source, "error": error })
 }
 
 /// #251: of `ids`, those installed in this vault whose files do not match a pin now (new / changed /
@@ -6539,8 +6548,9 @@ fn plugin_io(
 ) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     span_timed!(otel => "plugin_io", match op.as_str() {
-        "load" => plugins::read_data(&root, &id),
-        "save" => plugins::write_data(&root, &id, data.as_ref().unwrap_or(&serde_json::Value::Null))
+        // a plugin's settings are read / written only while it can run: trusted vault, enabled id
+        "load" => plugins::read_data_gated(plugins::is_trusted(&cfg_value(), &root), &root, &id),
+        "save" => plugins::write_data_gated(plugins::is_trusted(&cfg_value(), &root), &root, &id, data.as_ref().unwrap_or(&serde_json::Value::Null))
             .map(|_| serde_json::Value::Null),
         // #251: a plugin's css is applied only while the plugin matches its pin
         "styles" => plugins::read_styles_pinned(&root, &id, &cfg_value(), plugins::trust_key(&root).id.as_deref())
@@ -12619,6 +12629,18 @@ mod tests {
         assert!(measure < listed && listed < asked && asked < cancel && cancel < stale && stale < pin && pin < write);
         assert_eq!(ps.matches("cfgstore::Op::PluginPinSet").count(), 1);
         assert!(ps.contains("t && key.id.as_deref() == Some(vid.as_str())"), "pins only on ON, for the asked identity");
+    }
+
+    /// plugin_io "load" / "save" go through plugins::data_io_gate (trusted vault + enabled id, the
+    /// rule plugin_vfs applies); no ungated data.json path is left in the command
+    #[test]
+    fn plugin_io_data_goes_through_the_trust_and_enabled_gate() {
+        let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs")).unwrap();
+        let a = src.find("\nfn plugin_io(").expect("plugin_io");
+        let b = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        assert!(b.contains("plugins::read_data_gated(plugins::is_trusted(&cfg_value(), &root), &root, &id)"), "load is not gated");
+        assert!(b.contains("plugins::write_data_gated(plugins::is_trusted(&cfg_value(), &root), &root, &id,"), "save is not gated");
+        assert!(!b.contains(concat!("plugins::read_", "data(")) && !b.contains(concat!("plugins::write_", "data(")), "an ungated data path is left");
     }
 
     /// #144 toggle 12: lockdown's pieces outside the overlay are wired — every trust check reads

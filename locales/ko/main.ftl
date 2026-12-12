@@ -408,3 +408,21 @@ secmic-ask = 묻기
 secmic-always = 항상 허용
 secmic-off = 끄기
 secmic-forced = { $name }에 의해 강제로 꺼져 있습니다.
+
+## Plugin browser: the native question before an install or update (plugin_store::offer_text)
+store-install-head = 이 커뮤니티 플러그인을 설치할까요? 답하기 전에 (스크롤하여) 모두 읽어 주세요.
+store-install-plugin = 플러그인
+store-install-id = ID
+store-install-author = 작성자
+store-install-repo = 저장소
+store-install-release = 릴리스
+store-install-published = 게시일
+store-install-version = 버전
+store-install-update = 업데이트
+store-install-commit = 커밋
+store-install-unknown = 알 수 없음
+store-install-unknown-why = 릴리스 태그를 커밋으로 확인할 수 없었습니다
+store-install-files = 파일 (기록되고 실행이 허용되는 바이트 그대로의 sha256):
+store-install-none = 없음
+store-install-honesty = 릴리스 파일은 플러그인 작성자가 게시한 것입니다. 이 커밋에서 빌드되지 않았을 수도 있습니다.
+store-install-effect = 설치하면 이 파일들이 이 보관함에 기록되고, 플러그인이 켜져 있고 커뮤니티 플러그인이 켜져 있는 동안 정확히 이 파일들만 실행이 허용됩니다. 취소하면 아무것도 기록되지 않습니다.

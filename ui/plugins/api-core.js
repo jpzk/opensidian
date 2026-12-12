@@ -734,6 +734,7 @@
       const pn = s.pins || {};
       K.st.pins = Object.assign({}, pn.status || {});
       K.st.pinChanged = Object.assign({}, pn.changed || {});
+      K.st.pinSource = Object.assign({}, pn.source || {});   // store installs: {repo, url, tag, commit}
       K.st.pinError = pn.error || null;
       return s;
     }

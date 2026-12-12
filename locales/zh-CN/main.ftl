@@ -408,3 +408,21 @@ secmic-ask = 询问
 secmic-always = 始终允许
 secmic-off = 关闭
 secmic-forced = 已被 { $name } 强制关闭。
+
+## Plugin browser: the native question before an install or update (plugin_store::offer_text)
+store-install-head = 安装此社区插件？请在回答前（滚动）完整阅读。
+store-install-plugin = 插件
+store-install-id = ID
+store-install-author = 作者
+store-install-repo = 仓库
+store-install-release = 发行版
+store-install-published = 发布于
+store-install-version = 版本
+store-install-update = 更新
+store-install-commit = 提交
+store-install-unknown = 未知
+store-install-unknown-why = 无法将发行版标签解析为提交
+store-install-files = 文件（将被写入并允许运行的字节本身的 sha256）：
+store-install-none = 无
+store-install-honesty = 发行版文件由插件作者发布，不一定是从此提交构建的。
+store-install-effect = 安装会将这些文件写入此仓库，并在插件已启用且社区插件已开启时只允许这些文件运行。取消则不写入任何内容。
