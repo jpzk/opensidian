@@ -377,7 +377,8 @@
 
   /* census (OPENSIDIAN_CENSUS=1 only, ui/census.js), while the pane is open:
      [agentp:<enabled 1|0>/<mode>/<running 1|0>/<clients>/<tool rows>/<command rows>/<snippets>/<install>]
-     and [agentsw:x,y] (the master switch's centre) */
+     and [agentsw:x,y] (the master switch's centre), [agentacc:<read 1|0>,<write 1|0>] and
+     [agentacc<read|write|readwrite>:x,y] (the coarse switches' centres) */
   function tok() {
     if (!R || !open()) return "";
     const pg = document.getElementById("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
@@ -385,7 +386,12 @@
     const c = sw ? sw.getBoundingClientRect() : null;
     return " [agentp:" + (R.enabled ? 1 : 0) + "/" + R.mode + "/" + (R.running ? 1 : 0) + "/" + (R.clients || []).length + "/" +
       q("[data-agenttool]") + "/" + q("[data-agentcmd]") + "/" + q("pre.agentcode") + "/" + install + "]" +
-      (c ? " [agentsw:" + Math.round(c.left + c.width / 2) + "," + Math.round(c.top + c.height / 2) + "]" : "");
+      (c ? " [agentsw:" + Math.round(c.left + c.width / 2) + "," + Math.round(c.top + c.height / 2) + "]" : "") +
+      " [agentacc:" + (R.access && R.access.read ? 1 : 0) + "," + (R.access && R.access.write ? 1 : 0) + "]" +
+      ["read", "write", "readwrite"].map(k => {
+        const s = pg && pg.querySelector('[data-agentaccess="' + k + '"] .sctl.toggle'), b = s ? s.getBoundingClientRect() : null;
+        return b ? " [agentacc" + k + ":" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]" : "";
+      }).join("");
   }
   /* the status-bar badge and the activity feed (design §3). The badge shows while this
      vault's agent socket is listening: "idle", or "active" for ACTIVE_MS after an agent call;
