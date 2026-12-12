@@ -91,7 +91,7 @@ while IFS= read -r b; do
       (.name | sub("^@"; "%40")) as $pn
       | ("pkg:npm/\($pn)@\(.version)") as $purl
       | {type: "library", "bom-ref": $purl, name, version, purl: $purl,
-         licenses: (if .license then [{license: {id: .license}}] else [] end),
+         licenses: (if .license == null then [] elif (.license | test("[ ()]")) then [{expression: (.license | sub("^\\((?<e>.*)\\)$"; "\(.e)"))}] else [{license: {id: .license}}] end), # SPDX expression (e.g. pako "(MIT AND Zlib)") is an expression, not an id
          hashes: [{alg: "SHA-512", content: $hex}],
          externalReferences: [{type: "distribution", url: .resolved}],
          properties: [{name: "opensidian:source", value: $pl}]}' <<<"$p" >>"$tmp/comps"

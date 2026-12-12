@@ -10,6 +10,8 @@
       "reason": "tslib (TypeScript runtime helpers) bundled into ui/vendor/excalidraw/excalidraw.js; 0BSD is a public-domain-equivalent permissive license (no conditions at all), GPL-3.0-compatible; text in ui/vendor/excalidraw/THIRD-PARTY.md" },
     { "license": "CC0-1.0", "match": ["pkg:npm/fractional-indexing@3.2.0"],
       "reason": "fractional-indexing (element ordering) bundled into ui/vendor/excalidraw/excalidraw.js; CC0-1.0 public-domain dedication, GPL-3.0-compatible (FSF); code only, no patent clause needed for a pure-JS algorithm; text in ui/vendor/excalidraw/THIRD-PARTY.md" },
+    { "license": "Zlib", "match": ["pkg:npm/pako@2.0.3"],
+      "reason": "pako (zlib port: PNG scene embedding) bundled into ui/vendor/excalidraw/excalidraw.js is \"(MIT AND Zlib)\": MIT wrapper code plus ported zlib code under the zlib license; Zlib is permissive and GPL-3.0-compatible (FSF), MIT is already allowed; both texts (zlib notice taken from the verified pako tarball) in ui/vendor/excalidraw/THIRD-PARTY.md" },
     { "license": "LicenseRef-flathub-runtime", "match": ["flatpak-runtime:"],
       "reason": "the Flathub GNOME runtime is not shipped in our artifacts: the flatpak installs it from Flathub; it aggregates many projects whose per-package licenses are in the runtime vendor SBOM (see the component's opensidian:license-note)" },
     { "license": "LicenseRef-deb-copyright-unstructured", "match": ["pkg:deb/"],
