@@ -9206,6 +9206,34 @@ let CANVAS = null;
     } catch (e) { console.error("[canvas] core plugin:", e); CANVAS = null; }
   }
 }
+/* goal excal-core: the Excalidraw core plugin (ui/plugins/excalidraw.js), upstream @excalidraw/excalidraw 0.18.1
+   (MIT). Factory taken ONCE here and removed from window. OFF by default: on only by the Core plugins switch
+   (core-plugins.json "excalidraw", per vault; settings.js boot read). .excalidraw.md = a note (read_note /
+   write_note); plain .excalidraw through canvas_io (vault-confined). Network: deps.net, off unless the
+   per-vault toggle is on (goal item 12). */
+let EXCAL = null;
+{
+  const f = window.__osExcalFactory;
+  try { delete window.__osExcalFactory; } catch (_) {}
+  if (PLG && typeof f === "function") {
+    const ip = PLG.app.internalPlugins;
+    try {
+      EXCAL = f({
+        X: PLG.X, app: PLG.app, config: ip.config,
+        read: (p, kind) => kind === "excalidraw.md" ? inv("read_note", { name: String(p).replace(/\.md$/i, "") })
+                                                    : inv("canvas_io", { op: "read", path: p }),
+        theme: () => (document.body && document.body.classList.contains("theme-dark")) ? "dark" : "light",
+        lang: () => (window.I18N && I18N.lang && I18N.lang()) || "en",
+        net: { get: () => false },
+        notify: m => say(m, "excalidraw"),
+        changed: () => { updateTitle(); },
+        // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts OFF
+      });
+      ip.plugins.excalidraw = EXCAL.plugin;
+      EXCAL.plugin.load().catch(e => console.error("[excalidraw] load:", e));
+    } catch (e) { console.error("[excalidraw] core plugin:", e); EXCAL = null; }
+  }
+}
 /* goal cv-vault CV-108: the ribbon's "Create new canvas" button. Built here (not in index.html) and shown only
    while the canvas view type is registered (core plugin on); a click makes the canvas in the active file's
    folder, like the command. Visibility follows enable/disable through cvRibbonSync. */
