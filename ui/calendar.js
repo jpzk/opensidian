@@ -351,8 +351,8 @@ var CAL = null;
   /* ---- open / create ---- */
   async function readTpl(tpl, names) {
     if (!tpl) return "";
-    if (dnBadPath(tpl) || !names.includes(tpl)) { say(tk("cal-err-tpl", "Failed to read the template '" + tpl + "'", { tpl }), "calendar"); return ""; }
-    try { return await inv("read_note", { name: tpl }); } catch (_) { say(tk("cal-err-tpl", "Failed to read the template '" + tpl + "'", { tpl }), "calendar"); return ""; }
+    if (dnBadPath(tpl) || !names.includes(tpl)) { say(tk("cal-err-tpl", "Failed to read the template '" + tpl + "'", { file: tpl }), "calendar"); return ""; }
+    try { return await inv("read_note", { name: tpl }); } catch (_) { say(tk("cal-err-tpl", "Failed to read the template '" + tpl + "'", { file: tpl }), "calendar"); return ""; }
   }
   async function openNote(name, ev, heading, body) {
     if (!state || !on()) return null;
