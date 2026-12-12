@@ -3,10 +3,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* Settings › Agent access — the pane (design/mcp-design.md §3).
    The page holds NO agent-access state of its own: every row is drawn from agent_get
-   (src-tauri/src/mcp/cfg.rs report + the socket runtime's status) and every press goes
-   through agent_set, which asks in a NATIVE window before access goes on or the mode is
-   raised (consent.rs Kind::Agent, Cancel is the default). Switching off and lowering apply at
-   once. The vault is the window's own, derived in Rust; nothing here names a vault or a path
+   (src-tauri/src/mcp/cfg.rs report + the socket runtime's status) and every change goes
+   through agent_set, which asks in a NATIVE window (consent.rs, Cancel is the default) before
+   anything is stored: on AND off, up AND down, every field, shown as before -> after. On top:
+   the main switch and this vault's Read all / Write all / Read & write (one press = one
+   window). Advanced (collapsed): mode, tools, commands, folders, TCP, edited as a draft and
+   saved as ONE batch = one window. The TCP token never reaches this page: only whether it
+   exists and when it was made; Show is a native window (agent_token_show returns nothing).
+   The vault is the window's own, derived in Rust; nothing here names a vault or a path
    the backend trusts. Nothing here is an enforcement point: the policy is checked in Rust on
    every call (mcp-core).
    No toasts, no pop-ups: a refused change is shown inline under the switch.
@@ -16,7 +20,7 @@
   "use strict";
   let R = null;            // last agent_get / agent_set answer
   let busy = false, err = "", install = null;
-  let tokShown = null;     // this vault's TCP token, only while the user has pressed Show
+  let draft = null, advOpen = false;   // Advanced: the unsaved edits (redrawn from R after every answer), open or collapsed
   const T = window.__TAURI__;   // captured at load: plugins/loader.js deletes window.__TAURI__ before any plugin runs
   const I18 = window.I18N;      // captured at load, before any plugin script
   const inv = (c, a) => T.core.invoke(c, a);
@@ -30,7 +34,8 @@
   async function refresh() { R = await inv("agent_get"); return R; }
   async function set(change) {
     if (busy) return; busy = true; err = "";
-    try { R = await inv("agent_set", { change }); }
+    // an answer (Allow or Cancel) redraws from the stored settings: the draft is dropped
+    try { R = await inv("agent_set", { change }); draft = null; }
     catch (e) { err = String(e && e.message || e); console.error("[agent] set:", err); }
     busy = false;
     rebuild();
@@ -105,90 +110,117 @@
     r.appendChild(b);
   }
 
-  /* TCP (design §2): this vault's Streamable HTTP port. Rust decides everything (port clash,
-     address check, consent for opening the port or a network address); the page only sends
-     the wish. The token is fetched only on Show (agent_token), held in this closure while
-     shown, never logged, never put in a URL or a snippet. */
+  /* Advanced (design §3 "Coarse switches and Advanced"): mode, tools, commands, folders,
+     TCP. Edits here change only this page's draft; Save sends them as ONE
+     agent_set {"batch": [...]}, which Rust asks about in ONE native window listing every
+     change as before -> after. Nothing is stored before Allow there; the draft is dropped
+     after every answer from Rust (it is redrawn from agent_get). */
+  function freshDraft() {
+    const tcp = R.tcp || {};
+    return { mode: R.mode, toolsOff: new Set(R.toolsOff || []), commands: new Set(R.commands || []),
+      include: (R.include || []).join("\n"), exclude: (R.exclude || []).join("\n"),
+      tcp: !!tcp.on, port: tcp.port == null ? "auto" : String(tcp.port),
+      bind: String(tcp.bind || "127.0.0.1"), network: !!tcp.network };
+  }
+  const lines = s => s.split("\n").map(x => x.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean);
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const sameSet = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
   const loopback = a => /^127\./.test(a) || /^\[::1\]:/.test(a);
-  async function tokenShow(show) {
-    tokShown = null;
-    if (show) {
-      try { tokShown = await inv("agent_token"); }
-      catch (e) { err = String(e && e.message || e); }
+  const loopHost = a => /^127\./.test(a) || a === "::1" || a === "localhost";
+  /* the draft as a batch: only what differs from the stored settings ([] = nothing to save).
+     Throws a message for a malformed port or a network address without the network option;
+     Rust checks everything again. */
+  function batch(d) {
+    const out = [], tcp = R.tcp || {};
+    if (d.mode !== R.mode) out.push({ mode: d.mode });
+    const off0 = new Set(R.toolsOff || []);
+    for (const t of R.tools || []) if (off0.has(t.name) !== d.toolsOff.has(t.name)) out.push({ tool: t.name, on: !d.toolsOff.has(t.name) });
+    if (!sameSet(new Set(R.commands || []), d.commands)) out.push({ commands: [...d.commands] });
+    const inc = lines(d.include), exc = lines(d.exclude);
+    if (!same(inc, R.include || []) || !same(exc, R.exclude || [])) out.push({ include: inc, exclude: exc });
+    if (d.tcp !== !!tcp.on) out.push({ tcp: d.tcp });
+    const pv = d.port.trim().toLowerCase() || "auto", p0 = tcp.port == null ? "auto" : String(tcp.port);
+    if (pv !== p0) {
+      if (pv === "auto") out.push({ tcpPort: "auto" });
+      else if (!/^\d{1,5}$/.test(pv) || +pv < 1 || +pv > 65535) throw tr("agent-tcp-port-bad", "The port is a number from 1 to 65535, or auto.");
+      else out.push({ tcpPort: +pv });
     }
+    const addr = d.bind.trim() || "127.0.0.1";
+    if (addr !== String(tcp.bind || "127.0.0.1") || d.network !== !!tcp.network) {
+      if (d.network && loopHost(addr)) throw tr("agent-tcp-network-addr", "Enter the non-loopback address first (e.g. this machine's Tailscale address).");
+      if (!d.network && !loopHost(addr)) throw tr("agent-tcp-network-need", "A non-loopback address needs the network option.");
+      out.push({ tcpBind: addr, network: d.network });
+    }
+    return out;
+  }
+  function save() {
+    let b;
+    try { b = batch(draft); } catch (m) { err = String(m); return rebuild(); }
+    if (!b.length) { draft = null; return rebuild(); }
+    set({ batch: b });
+  }
+  const redraw = f => () => { f(); rebuild(); };
+
+  /* the token (design §2): the page only learns whether one exists and when it was made.
+     Show opens a NATIVE window (agent_token_show returns nothing) with a native Copy button;
+     Regenerate is a change like any other (a native window, before -> after). */
+  async function tokenShow() {
+    if (busy) return; busy = true; err = "";
+    try { await inv("agent_token_show"); }
+    catch (e) { err = String(e && e.message || e); console.error("[agent] token:", err); }
+    busy = false;
     rebuild();
   }
-  function tcpSection(pg) {
+  function tcpSection(pg, d) {
     const tcp = R.tcp || {}, addrs = R.tcpAddrs || [];
     const card = section(pg, "agent-section-tcp", "Network (TCP)");
     let [r, info] = row(card, tr("agent-tcp", "Offer this vault on a TCP port"),
-      tr("agent-tcp-desc", "For agents that connect by URL (MCP Streamable HTTP), e.g. a harness on another machine through Tailscale or an SSH tunnel. Off by default; the socket keeps working either way. Every request needs this vault's token, and every new connection still asks you in a system window. Opening the port asks in a system window."));
+      tr("agent-tcp-desc", "For agents that connect by URL (MCP Streamable HTTP), e.g. a harness on another machine through Tailscale or an SSH tunnel. Off by default; the socket keeps working either way. Every request needs this vault's token, and every new connection still asks you in a system window."));
     r.dataset.agent = "tcp";
     if (tcp.on && !addrs.length) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-closed", "On, but not listening (the main switch or this vault is off, or the port could not be opened: see the log).")));
     for (const a of addrs) {
-      const d = el("div", "sdesc agenttcpaddr" + (loopback(a) ? "" : " agentwarn"), tr("agent-tcp-listening", "Listening: http://" + a + "/mcp", { addr: a }));
-      if (!loopback(a)) d.title = tr("agent-tcp-net-warn", "Reachable from the network");
-      info.appendChild(d);
+      const x = el("div", "sdesc agenttcpaddr" + (loopback(a) ? "" : " agentwarn"), tr("agent-tcp-listening", "Listening: http://" + a + "/mcp", { addr: a }));
+      if (!loopback(a)) x.title = tr("agent-tcp-net-warn", "Reachable from the network");
+      info.appendChild(x);
     }
-    r.appendChild(toggle(!!tcp.on, () => set({ tcp: !tcp.on }), tr("agent-tcp", "Offer this vault on a TCP port")));
+    r.appendChild(toggle(d.tcp, redraw(() => { d.tcp = !d.tcp; }), tr("agent-tcp", "Offer this vault on a TCP port")));
 
-    // port: a number, or auto (the first free port of the documented range)
     const range = (tcp.autoRange || []).join("–");
     [r, info] = row(card, tr("agent-tcp-port", "Port"),
       tr("agent-tcp-port-desc", "A port number, or auto: the first free port in " + range + ". A port another vault uses is refused.", { range }));
-    const pi = el("input", "agenttcpport"); pi.type = "text"; pi.value = tcp.port == null ? "auto" : String(tcp.port);
+    const pi = el("input", "agenttcpport"); pi.type = "text"; pi.value = d.port;
     pi.spellcheck = false; pi.maxLength = 5; pi.size = 6; pi.setAttribute("aria-label", tr("agent-tcp-port", "Port"));
-    const ps = el("button", "sbtn", tr("agent-tcp-save", "Save"));
-    ps.onclick = ev => {
-      ev.stopPropagation();
-      const v = pi.value.trim().toLowerCase();
-      if (v === "" || v === "auto") return set({ tcpPort: "auto" });
-      if (!/^\d{1,5}$/.test(v) || +v < 1 || +v > 65535) { err = tr("agent-tcp-port-bad", "The port is a number from 1 to 65535, or auto."); return rebuild(); }
-      set({ tcpPort: +v });
-    };
-    const pc = el("div", "sctl"); pc.appendChild(pi); pc.appendChild(ps); r.appendChild(pc);
+    pi.oninput = () => { d.port = pi.value; };
+    r.appendChild(pi);
 
-    // address: loopback unless the network option is on (its own system-window question)
     [r, info] = row(card, tr("agent-tcp-bind", "Address"),
       tr("agent-tcp-bind-desc", "127.0.0.1 (this computer only) unless the network option is on. For a tailnet, prefer tailscale serve to the loopback port, or enter this machine's Tailscale address. Never a public interface: there is no TLS."));
-    const bi = el("input", "agenttcpbind"); bi.type = "text"; bi.value = String(tcp.bind || "127.0.0.1");
+    const bi = el("input", "agenttcpbind"); bi.type = "text"; bi.value = d.bind;
     bi.spellcheck = false; bi.maxLength = 64; bi.setAttribute("aria-label", tr("agent-tcp-bind", "Address"));
-    const bs = el("button", "sbtn", tr("agent-tcp-save", "Save"));
-    bs.onclick = ev => { ev.stopPropagation(); set({ tcpBind: bi.value.trim(), network: !!tcp.network }); };
-    const bc = el("div", "sctl"); bc.appendChild(bi); bc.appendChild(bs); r.appendChild(bc);
+    bi.oninput = () => { d.bind = bi.value; };
+    r.appendChild(bi);
 
     [r, info] = row(card, tr("agent-tcp-network", "Reachable from the network"),
-      tr("agent-tcp-network-desc", "Lets the address above be a non-loopback one (a Tailscale 100.x address, 0.0.0.0, …). Anyone who can reach it and has the token can ask to connect. Turning it on asks in a system window."));
+      tr("agent-tcp-network-desc", "Lets the address above be a non-loopback one (a Tailscale 100.x address, 0.0.0.0, …). Anyone who can reach it and has the token can ask to connect."));
     r.dataset.agent = "network";
     if (tcp.network) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-network-on", "On: this vault's port may be reachable from other machines.")));
-    r.appendChild(toggle(!!tcp.network, () => {
-      // off = back to loopback; on = the address typed above (a loopback one needs no option)
-      if (tcp.network) return set({ tcpBind: "127.0.0.1", network: false });
-      const a = bi.value.trim();
-      if (!a || /^127\./.test(a) || a === "::1") { err = tr("agent-tcp-network-addr", "Enter the non-loopback address first (e.g. this machine's Tailscale address)."); return rebuild(); }
-      set({ tcpBind: a, network: true });
-    }, tr("agent-tcp-network", "Reachable from the network")));
+    // off = back to loopback
+    r.appendChild(toggle(d.network, redraw(() => { d.network = !d.network; if (!d.network) d.bind = "127.0.0.1"; }), tr("agent-tcp-network", "Reachable from the network")));
 
-    // token: hidden until Show; Select for Ctrl+C / ⌘C (no programmatic clipboard in the app)
+    // token: whether one exists and when it was made; Show / Regenerate act at once, natively
+    const made = tcp.tokenCreated ? new Date(tcp.tokenCreated).toLocaleString() : "";
     [r, info] = row(card, tr("agent-tcp-token", "Token"),
-      tcp.tokenSet ? tr("agent-tcp-token-desc", "Send it as the Authorization: Bearer header. Keep it secret; Regenerate ends its use at once (connected TCP agents need the new one).")
-                   : tr("agent-tcp-token-none", "Made when TCP is first turned on."));
+      !tcp.tokenSet ? tr("agent-tcp-token-none", "Made when TCP is first turned on.")
+        : made ? tr("agent-tcp-token-made", "Set, made " + made + ". Send it as the Authorization: Bearer header. Show opens a system window with a Copy button; Regenerate ends its use at once.", { date: made })
+        : tr("agent-tcp-token-set", "Set. Send it as the Authorization: Bearer header. Show opens a system window with a Copy button; Regenerate ends its use at once."));
     r.dataset.agent = "token";
     const tc = el("div", "sctl");
     if (tcp.tokenSet) {
-      const pre = el("pre", "agenttoken", tokShown || "••••••••••••••••");
-      pre.style.userSelect = tokShown ? "text" : "none"; pre.style.whiteSpace = "pre-wrap"; pre.style.wordBreak = "break-all";
-      info.appendChild(pre);
-      const sh = el("button", "sbtn", tokShown ? tr("agent-tcp-hide", "Hide") : tr("agent-tcp-show", "Show"));
-      sh.onclick = ev => { ev.stopPropagation(); tokenShow(!tokShown); };
+      const sh = el("button", "sbtn", tr("agent-tcp-show", "Show"));
+      sh.onclick = ev => { ev.stopPropagation(); tokenShow(); };
       tc.appendChild(sh);
-      if (tokShown) {
-        const se = el("button", "sbtn", tr("agent-select", "Select"));
-        se.onclick = ev => { ev.stopPropagation(); const s = window.getSelection(), rg = document.createRange(); rg.selectNodeContents(pre); s.removeAllRanges(); s.addRange(rg); };
-        tc.appendChild(se);
-      }
       const rg = el("button", "sbtn mod-warning", tr("agent-tcp-regen", "Regenerate"));
-      rg.onclick = async ev => { ev.stopPropagation(); const was = !!tokShown; tokShown = null; await set({ tcpToken: "regenerate" }); if (was) tokenShow(true); };
+      rg.onclick = ev => { ev.stopPropagation(); set({ tcpToken: "regenerate" }); };
       tc.appendChild(rg);
     }
     r.appendChild(tc);
@@ -197,6 +229,26 @@
     const url = "http://" + (addrs.find(loopback) || addrs[0] || "127.0.0.1:" + (tcp.port == null ? "<port>" : tcp.port)) + "/mcp";
     codeBlock(card, tr("agent-snip-tcp", "Claude Code over TCP"),
       "claude mcp add --transport http opensidian " + url + " --header \"Authorization: Bearer <token>\"");
+  }
+
+  /* the three coarse switches for this vault (design §3): one press = one change
+     ({"access": {read, write}}) = one native window saying what it grants or removes.
+     Write implies Read: turning Write on turns Read on, turning Read off turns Write off. */
+  function coarse(card) {
+    const a = R.access || { read: false, write: false };
+    const rows = [
+      ["read", "agent-read-all", "Read all", "agent-read-all-desc", "Agents may read every note of this vault (within the folders in Advanced). Turns this vault on, mode Read.",
+        a.read, () => a.read ? { read: false, write: false } : { read: true, write: a.write }],
+      ["write", "agent-write-all", "Write all", "agent-write-all-desc", "Agents may also change notes directly (mode Edit; File recovery keeps every version). Includes Read all.",
+        a.write, () => a.write ? { read: true, write: false } : { read: true, write: true }],
+      ["readwrite", "agent-read-write", "Read & write", "agent-read-write-desc", "Both at once. Off removes all access to this vault.",
+        a.read && a.write, () => a.read && a.write ? { read: false, write: false } : { read: true, write: true }],
+    ];
+    for (const [k, id, en, did, den, on, next] of rows) {
+      const [r] = row(card, tr(id, en), tr(did, den));
+      r.dataset.agentaccess = k;
+      r.appendChild(toggle(on, () => set({ access: next() }), tr(id, en)));
+    }
   }
 
   function build(pg) {
@@ -211,33 +263,17 @@
       });
       return;
     }
-    // access
+    if (!draft) draft = freshDraft();
+    const d = draft;
+    // access: every switch here asks in a system window (Cancel changes nothing)
     let card = section(pg, "agent-section-access", "Access");
     let [r, info] = row(card, tr("agent-switch", "Agent access"),
-      tr("agent-switch-desc", "The main switch for every vault: lets AI agents on this computer (Claude Code, Codex, Gemini CLI, …) work with vaults that are served (below) through the opensidian --mcp bridge. Turning it on asks in a system window; turning it off closes every session at once."));
+      tr("agent-switch-desc", "The main switch for every vault: lets AI agents on this computer (Claude Code, Codex, Gemini CLI, …) work with vaults you open to them (below) through the opensidian --mcp bridge. Every change asks in a system window; turning it off closes every session at once."));
     r.dataset.agent = "enabled";
     const st = el("div", "sdesc agentstatus", status()); info.appendChild(st);
     if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
     r.appendChild(toggle(!!R.enabled, () => set({ enabled: !R.enabled }), tr("agent-switch", "Agent access")));
-
-    // this vault's own switch: every setting on this page is for this vault only
-    [r] = row(card, tr("agent-served", "Serve this vault"),
-      tr("agent-served-desc", "Agents reach this vault only while this is on (and the main switch too). Each vault has its own settings; turning one vault on never serves another. Turning it on asks in a system window."));
-    r.dataset.agent = "served";
-    r.appendChild(toggle(!!R.served, () => set({ served: !R.served }), tr("agent-served", "Serve this vault")));
-
-    [r] = row(card, tr("agent-mode", "Access mode"),
-      tr("agent-mode-desc", "Read: agents only read. Suggest: agents may also propose edits that you accept or reject; the note on disk does not change until you do. Edit: agents may change notes directly (File recovery keeps every version). Raising the mode asks in a system window."));
-    const seg = el("div", "sctl agentmodeseg");
-    seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", tr("agent-mode", "Access mode"));
-    for (const [v, id, en] of MODES) {
-      const b = el("button", "sbtn" + (v === R.mode ? " acc" : ""), tr(id, en));
-      b.dataset.agentmode = v;
-      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === R.mode ? "true" : "false");
-      b.onclick = ev => { ev.stopPropagation(); if (v !== R.mode) set({ mode: v }); };
-      seg.appendChild(b);
-    }
-    r.appendChild(seg);
+    coarse(card);
 
     // connected clients
     card = section(pg, "agent-section-clients", "Connected clients");
@@ -255,48 +291,68 @@
       r.appendChild(b);
     }
 
-    // per-tool switches
-    card = section(pg, "agent-section-tools", "Tools");
+    // Advanced: collapsed by default; one Save = one batch = one system window
+    const adv = el("details", "agentadv"); adv.open = advOpen;
+    adv.ontoggle = () => { advOpen = adv.open; };
+    const sum = el("summary", "ssec", tr("agent-advanced", "Advanced")); sum.dataset.agent = "advanced";
+    adv.appendChild(sum); pg.appendChild(adv);
+
+    card = section(adv, "agent-section-mode", "Access mode");
+    [r] = row(card, tr("agent-mode", "Access mode"),
+      tr("agent-mode-desc", "Read: agents only read. Suggest: agents may also propose edits that you accept or reject; the note on disk does not change until you do. Edit: agents may change notes directly (File recovery keeps every version)."));
+    const seg = el("div", "sctl agentmodeseg");
+    seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", tr("agent-mode", "Access mode"));
+    for (const [v, id, en] of MODES) {
+      const b = el("button", "sbtn" + (v === d.mode ? " acc" : ""), tr(id, en));
+      b.dataset.agentmode = v;
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === d.mode ? "true" : "false");
+      b.onclick = ev => { ev.stopPropagation(); d.mode = v; rebuild(); };
+      seg.appendChild(b);
+    }
+    r.appendChild(seg);
+
+    card = section(adv, "agent-section-tools", "Tools");
     row(card, null, tr("agent-tools-desc", "Turn single tools off for this vault. A tool is offered only when the mode allows it too."));
-    const off = new Set(R.toolsOff || []);
     for (const t of R.tools || []) {
       const need = t.need === "allowlist" ? tr("agent-need-allowlist", "needs an allowed command")
         : t.need === "always" ? tr("agent-need-always", "in every mode")
         : tr("agent-need", "needs " + modeName(t.need), { v: modeName(t.need) });
       [r] = row(card, t.name, need);
       r.dataset.agenttool = t.name;
-      r.appendChild(toggle(!off.has(t.name), () => set({ tool: t.name, on: off.has(t.name) }), t.name));
+      r.appendChild(toggle(!d.toolsOff.has(t.name), redraw(() => { if (d.toolsOff.has(t.name)) d.toolsOff.delete(t.name); else d.toolsOff.add(t.name); }), t.name));
     }
 
-    // command allowlist
-    card = section(pg, "agent-section-commands", "Allowed commands");
+    card = section(adv, "agent-section-commands", "Allowed commands");
     row(card, null, tr("agent-commands-desc", "Commands an agent may run with command_run. Only view commands that change no file are offered. None by default."));
-    const allowed = new Set(R.commands || []);
     for (const id of R.safeCommands || []) {
       [r] = row(card, id, null);
       r.dataset.agentcmd = id;
-      r.appendChild(toggle(allowed.has(id), () => {
-        const next = new Set(allowed); if (next.has(id)) next.delete(id); else next.add(id);
-        set({ commands: [...next] });
-      }, id));
+      r.appendChild(toggle(d.commands.has(id), redraw(() => { if (d.commands.has(id)) d.commands.delete(id); else d.commands.add(id); }), id));
     }
 
-    // folders
-    card = section(pg, "agent-section-folders", "Folders");
-    const area = (label, desc, list) => {
+    card = section(adv, "agent-section-folders", "Folders");
+    const area = (label, desc, k) => {
       const [, inf] = row(card, label, desc);
-      const t = el("textarea", "agentfolders"); t.rows = 3; t.value = (list || []).join("\n"); t.spellcheck = false;
-      t.style.width = "100%";
+      const t = el("textarea", "agentfolders"); t.rows = 3; t.value = d[k]; t.spellcheck = false;
+      t.style.width = "100%"; t.dataset.agentfolders = k;
+      t.oninput = () => { d[k] = t.value; };
       inf.appendChild(t);
-      return t;
     };
-    const inc = area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line, relative to the vault. Empty = the whole vault."), R.include);
-    const exc = area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. An excluded folder wins over an included one."), R.exclude);
-    [r] = row(card, null, null);
-    const sv = el("button", "sbtn mod-cta", tr("agent-folders-save", "Save folders"));
-    const lines = t => t.value.split("\n").map(s => s.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean);
-    sv.onclick = ev => { ev.stopPropagation(); set({ include: lines(inc), exclude: lines(exc) }); };
-    r.appendChild(sv);
+    area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line, relative to the vault. Empty = the whole vault."), "include");
+    area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. An excluded folder wins over an included one."), "exclude");
+
+    tcpSection(adv, d);
+
+    // Save / Discard: the whole draft as one request
+    card = section(adv, "agent-section-save", "Save");
+    [r, info] = row(card, null, tr("agent-save-desc", "Saves every change above at once. A system window lists each one (before -> after); Cancel there keeps everything as it was."));
+    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
+    const sc = el("div", "sctl");
+    const sv = el("button", "sbtn mod-cta", tr("agent-save", "Save")); sv.dataset.agent = "save";
+    sv.onclick = ev => { ev.stopPropagation(); save(); };
+    const dc = el("button", "sbtn", tr("agent-discard", "Discard")); dc.dataset.agent = "discard";
+    dc.onclick = ev => { ev.stopPropagation(); draft = null; err = ""; rebuild(); };
+    sc.appendChild(sv); sc.appendChild(dc); r.appendChild(sc);
 
     // connect snippets
     const kinds = [["linux", "agent-snip-linux", "Linux (package or AppImage)"], ["flatpak", "agent-snip-flatpak", "Flatpak"], ["macos", "agent-snip-macos", "macOS"]];
@@ -312,8 +368,6 @@
     r.appendChild(ks);
     for (const [id, en, text] of snippets(install)) codeBlock(card, tr(id, en), text);
     if (R.path) row(card, null, tr("agent-vault-note", "Several vaults open? Add --vault " + R.path + " after --mcp to reach this one.", { path: String(R.path) }));
-
-    tcpSection(pg);
 
     // claim hook (§11.9)
     card = section(pg, "agent-section-claim", "Claim hook");
@@ -423,12 +477,12 @@
     if (R) { on = !!R.running; tcpAddrs = R.tcpAddrs || []; try { feed = (await inv("agent_activity")) || []; } catch (_) {} badgePaint(); }
   })();
 
-  // opening the pane starts with the token hidden again
+  // opening the pane starts from the stored settings again (an unsaved draft is dropped)
   // setServed: the Core plugins row (ui/plugins/settings.js) flips THIS vault's served switch through agent_set,
   // the same native consent as this page; nothing here reads or writes .obsidian/core-plugins.json. Frozen and
   // non-writable so a plugin script cannot swap the functions the settings page calls.
   Object.defineProperty(window, "__osAgent", { writable: false, configurable: false, value: Object.freeze({
-    build: pg => { tokShown = null; build(pg); }, refresh, tok: () => tok() + btok(), get: () => R, feedShow,
+    build: pg => { draft = null; err = ""; build(pg); }, refresh, tok: () => tok() + btok(), get: () => R, feedShow,
     setServed: on => set({ served: !!on }), error: () => err,
   }) });
   // the runtime's session table changed (connect, revoke, access off): the open pane follows
