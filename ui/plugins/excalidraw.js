@@ -134,7 +134,20 @@
          (each harness step opens a drawing), so the switcher typing before the open does not mislead; plus the
          events that tell X/GTK loss from page-level loss: mousedown without pointerdown, selectstart / dragstart
          (a native selection or drag eats the drag), and window blur/focus (the webview losing keyboard focus) */
-      window.addEventListener("pointerdown", e => { stp.pd++; stp.pt = desc(e.target); if (inView(e.target)) stp.pdIn++; }, true);
+      window.addEventListener("pointerdown", e => {
+        stp.pd++; stp.pt = desc(e.target);
+        const v = inView(e.target); if (v) { stp.pdIn++; stp.pdt = v.toolOf(); }   // the tool Excalidraw had when this press arrived
+      }, true);
+      /* text-editor census (excnet A: a text-tool press left no text): Excalidraw's wysiwyg textarea created / focused /
+         blurred (wy=c/f/o) and what took the focus from it (wr = relatedTarget, "-" = nothing or the page itself) */
+      const isWy = el => !!(el && el.tagName === "TEXTAREA" && el.classList && el.classList.contains("excalidraw-wysiwyg"));
+      document.addEventListener("focusin", e => { if (isWy(e.target)) stp.wyf++; }, true);
+      document.addEventListener("focusout", e => { if (isWy(e.target)) { stp.wyo++; stp.wyr = desc(e.relatedTarget); } }, true);
+      try {
+        new MutationObserver(ms => {
+          for (const m of ms) for (const n of m.addedNodes) if (isWy(n) || (n.querySelector && n.querySelector("textarea.excalidraw-wysiwyg"))) { stp.wyc++; rep(); }
+        }).observe(document.body || document.documentElement, { childList: true, subtree: true });
+      } catch (_) {}
       window.addEventListener("mousedown", e => { stp.md++; if (!stp.pd) stp.mt = desc(e.target); }, true);
       window.addEventListener("keydown", e => {
         stp.kd++; stp.kt = desc(e.target); stp.ka = desc(document.activeElement);
@@ -153,10 +166,10 @@
       for (const ty of ["selectstart", "dragstart", "selectionchange"]) document.addEventListener(ty, rep, true);
       document.addEventListener("selectionchange", () => { stp.sc++; }, true);
     }
-    const stp0 = () => ({ sc: 0, pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0 });
+    const stp0 = () => ({ pdt: "-", wyc: 0, wyf: 0, wyo: 0, wyr: "-", sc: 0,pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0 });
     let stp = stp0();
     const stpTok = () => " [exis:pd=" + stp.pd + "/" + stp.pdIn + ",pt=" + stp.pt + ",md=" + stp.md + ",mt=" + stp.mt + ",kd=" + stp.kd + "/" + stp.kdIn +
-      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + "]";
+      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + ",pdt=" + stp.pdt + ",wy=" + stp.wyc + "/" + stp.wyf + "/" + stp.wyo + ",wr=" + stp.wyr + "]";
     const inpTok = () => " [exin:pd=" + inp.pd + "/" + inp.pdIn + ",pt=" + inp.pdT + ",kd=" + inp.kd + "/" + inp.kdIn + ",kt=" + inp.kdT +
       ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]";
     const loadLog = { n: 0, last: "-" };   // diagnostic: loads and the element count each one parsed from disk ([exld:] census)
