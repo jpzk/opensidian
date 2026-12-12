@@ -444,22 +444,28 @@ var CAL = null;
   /* ---- Ctrl/Cmd-hover preview + right-click file menu ---- */
   let hovEl = null;
   function hookNote(td, nameOf) {
-    td.addEventListener("mouseenter", ev => { hovEl = td; if (ev.ctrlKey || ev.metaKey) showPreview(td, nameOf()); });
+    td.addEventListener("mouseenter", ev => { hovEl = td; if (hov && hov.el === td) keepPreview(); if (ev.ctrlKey || ev.metaKey) showPreview(td, nameOf()); });
     td.addEventListener("mousemove", ev => { if ((ev.ctrlKey || ev.metaKey) && (!hov || hov.el !== td)) showPreview(td, nameOf()); });
-    td.addEventListener("mouseleave", ev => { if (hovEl === td) hovEl = null; if (hov && hov.el === td && !(ev.relatedTarget && hov.box.contains(ev.relatedTarget))) hidePreview(); });
+    td.addEventListener("mouseleave", () => { if (hovEl === td) hovEl = null; if (hov && hov.el === td) hideSoon(); });
     td.addEventListener("contextmenu", ev => {
       const n = nameOf();
       if (!exists(n)) return;   // a day without a note: no menu
       noteMenu(ev, n);
     });
   }
-  /* the preview goes with any other key (ctrl+, opening Settings), a press outside it, or the pointer leaving both
-     the cell and the preview; a repaint re-anchors it to the new cell of the same note, else drops it (a re-render
-     after a Ctrl-click split detached the hovered cell, no mouseleave ever came and the preview covered Settings) */
-  const inHov = t => !!(hov && t && t.nodeType === 1 && (hov.box.contains(t) || (hov.el.isConnected && hov.el.contains(t))));
+  /* dismissal as the app's hover popovers (plugins/views.js HoverPopover): the pointer leaving the day starts
+     hiding, HIDE_MS later it is gone, coming back cancels; a press anywhere or any other key (ctrl+, opening
+     Settings) ends it at once. The preview is a plain-text peek with nothing to click or scroll
+     (pointer-events: none), so it never catches the pointer, and it sits beside the calendar pane, not over its
+     days (over the grid it swallowed the pointer moving to the next day and stayed). A repaint re-anchors it to
+     the new cell of the same note, else drops it (a re-render after a Ctrl-click split detached the hovered cell). */
+  const HIDE_MS = 300;
+  const inHov = t => !!(hov && t && t.nodeType === 1 && hov.el.isConnected && hov.el.contains(t));
+  function keepPreview() { if (hov && hov.hideT) { clearTimeout(hov.hideT); hov.hideT = 0; } }
+  function hideSoon() { if (!hov || hov.hideT) return; const me = hov; me.hideT = setTimeout(() => { if (hov === me) hidePreview(); }, HIDE_MS); }
   document.addEventListener("keydown", ev => { if (hov && !["Control", "Meta", "Shift", "Alt"].includes(ev.key)) hidePreview(); }, true);
-  document.addEventListener("mousedown", ev => { if (hov && !hov.box.contains(ev.target)) hidePreview(); }, true);
-  document.addEventListener("mousemove", ev => { if (hov && !inHov(ev.target)) hidePreview(); }, true);
+  document.addEventListener("mousedown", () => { if (hov) hidePreview(); }, true);
+  document.addEventListener("mousemove", ev => { if (!hov) return; if (inHov(ev.target)) keepPreview(); else hideSoon(); }, true);
   function reanchor() {
     if (!hov || hov.el.isConnected) return;
     const c = cells.find(x => x.name === hov.name) || weeks.find(x => x.name === hov.name);
@@ -473,22 +479,29 @@ var CAL = null;
     const h = document.createElement("div"); h.className = "oscal-preview-title"; h.textContent = bn(name);
     const body = document.createElement("div"); body.className = "oscal-preview-body";
     box.append(h, body);
-    const me = hov = { el: td, box, name, chars: 0 };
-    box.addEventListener("mouseleave", ev => { if (!(ev.relatedTarget && td.contains(ev.relatedTarget))) hidePreview(); });
+    const me = hov = { el: td, box, name, chars: 0, hideT: 0 };
     let text = "";
     try { text = await inv("read_note", { name }); } catch (_) { text = ""; }
     if (hov !== me) return;
     text = String(text).replace(/^---\r?\n[\s\S]*?\r?\n---\s*(\r?\n|$)/, "");
     body.textContent = text.length > 4000 ? text.slice(0, 4000) + "…" : text;   // textContent only: a note never becomes markup here
     document.body.appendChild(box);
+    /* beside the calendar pane (left of it, level with the day); no room there: under the day (above if it does
+       not fit), as the app's popovers are placed */
     const r = td.getBoundingClientRect(), bw = Math.min(360, innerWidth - 16);
+    const pane = document.getElementById("rpane-cal"), pl = pane ? pane.getBoundingClientRect().left : r.left;
     box.style.width = bw + "px";
-    box.style.left = Math.max(8, Math.min(r.left - bw - 8, innerWidth - bw - 8)) + "px";
-    box.style.top = Math.max(8, Math.min(r.top, innerHeight - box.offsetHeight - 8)) + "px";
+    let x = pl - bw - 8, y = r.top;
+    if (x < 8) {
+      x = Math.max(8, Math.min(r.left, innerWidth - bw - 8)); y = r.bottom + 6;
+      if (y + box.offsetHeight > innerHeight - 8 && r.top - 6 - box.offsetHeight >= 8) y = r.top - 6 - box.offsetHeight;
+    }
+    box.style.left = Math.round(x) + "px";
+    box.style.top = Math.round(Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8))) + "px";
     me.chars = body.textContent.length;
     ut();
   }
-  function hidePreview() { if (hov) { hov.box.remove(); hov = null; ut(); } }
+  function hidePreview() { if (hov) { if (hov.hideT) clearTimeout(hov.hideT); hov.box.remove(); hov = null; ut(); } }
 
   /* ---- settings pane (Settings > Core plugins > Calendar, pane core-calendar) ---- */
   function menuFor(anchor, opts, cur, pick) {
