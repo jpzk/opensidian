@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), "../../.."));
 let n = 0, bad = 0;
-const t = (name, fn) => { n++; try { fn(); console.log("ok   " + name); } catch (e) { bad++; console.log("FAIL " + name + ": " + (e && e.stack || e)); } };
+const t = (name, fn) => { n++; try { fn(); console.log("ok   " + name); } catch (e) { bad++; console.log("FAIL " + name + ": " + short(e)); } };
 const is = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || "") + " got " + JSON.stringify(a) + " want " + JSON.stringify(b)); };
 const ok = (c, m) => { if (!c) throw new Error(m || "assertion failed"); };
 
@@ -32,12 +32,20 @@ function U() {
     apply: () => U(), construct: () => U(), has: () => true, set: () => true,
   });
 }
+/* a stand-in with some real fields (document.baseURI, ...): the bundle builds asset URLs from them at load */
+function W(fields) {
+  return new Proxy(fields, { get: (o, k) => (k in o ? o[k] : U()), has: () => true, set: (o, k, v) => { o[k] = v; return true; } });
+}
+/* a vm error stack quotes the minified source line: keep messages short */
+const short = e => String(e && e.stack || e).split("\n").map(l => (l.length > 300 ? l.slice(0, 300) + "..." : l)).slice(0, 12).join("\n");
 const store = new Map();
 const storage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k), clear: () => store.clear(), key: () => null, length: 0 };
 const base = {};
 for (const k of Object.getOwnPropertyNames(globalThis)) { try { base[k] = globalThis[k]; } catch (_) {} }
 Object.assign(base, {
-  document: U(), navigator: { userAgent: "Mozilla/5.0 (X11; Linux x86_64) node-unit", platform: "Linux x86_64", language: "en", languages: ["en"], maxTouchPoints: 0, clipboard: U() },
+  document: W({ baseURI: "http://localhost/ui/index.html", URL: "http://localhost/ui/index.html", readyState: "complete",
+    fonts: W({ status: "loaded", ready: Promise.resolve(), add() {}, check: () => true, load: async () => [] }) }),
+navigator: { userAgent: "Mozilla/5.0 (X11; Linux x86_64) node-unit", platform: "Linux x86_64", language: "en", languages: ["en"], maxTouchPoints: 0, clipboard: U() },
   location: new URL("http://localhost/ui/index.html"), localStorage: storage, sessionStorage: storage,
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }),
   devicePixelRatio: 1, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; },
@@ -63,7 +71,7 @@ await import(pathToFileURL(path.join(root, "ui/plugins/excalidraw.js")).href);
 const persist = window.__osExcalFactory && window.__osExcalFactory.persistAppState;
 
 t("the real vendored bundle evaluates and exposes upstream's serializeAsJSON / restore / restoreAppState", () => {
-  ok(!loadErr, "bundle threw: " + (loadErr && loadErr.stack || loadErr));
+  ok(!loadErr, "bundle threw: " + short(loadErr));
   for (const f of ["serializeAsJSON", "restore", "restoreAppState"]) ok(Ex && typeof Ex[f] === "function", "missing " + f);
   ok(typeof persist === "function", "plugin persistAppState not exposed");
 });
