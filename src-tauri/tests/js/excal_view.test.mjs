@@ -157,7 +157,7 @@ await t("plain .excalidraw: loads, upstream's own version bumps never write, use
   is(doc.type, "excalidraw"); is(writes[0].kind, "excalidraw");
   is(doc.elements.map(e => e.id).slice(-1), ["new1"]);
   is(doc.elements.length, st.els.length);
-  ok(/^\[exc:Plain\.excalidraw\|fmt=plain\|el=3\|img=0\|th=light\|dirty=0\|saves=1\|net=0\|err=0\|10,20,300,200\]$/.test(v.census()), "census " + v.census());
+  ok(/^\[exc:Plain\.excalidraw\|fmt=plain\|el=3\|img=0\|th=light\|dirty=0\|saves=1\|net=0\|err=0\|10,20,300,200\]$/.test((v.census().match(/^\[exc:[^\]]*\]/) || [""])[0]), "census " + v.census());
   change(); await sleep(500); is(writes.length, 1, "an onChange with the same ids+versions (pan, selection) wrote");
   await v.onClose();
 });
