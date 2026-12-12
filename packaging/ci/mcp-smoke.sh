@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # mcp-smoke.sh [binary] — end-to-end smoke of agent access (MCP), design/mcp-design.md §14.
 #
+# SMOKE_DISPLAY=:N uses an already running X display instead of starting Xvfb.
 # Run from the repo root after a build (needs Xvfb, xdotool, python3; on Fedora:
 # `sudo dnf install -y xorg-x11-server-Xvfb xdotool`):
 #   (cd src-tauri && cargo build --locked -j1) && packaging/ci/mcp-smoke.sh
@@ -23,7 +24,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 APP=$(realpath "${1:-$ROOT/src-tauri/target/debug/opensidian}")
 say() { echo "[$(date -u +%H:%M:%S)] mcp-smoke: $*"; }
 fail() { say "app output tail:"; tail -n 30 "$W/app.log" 2>/dev/null; echo "RESULT: FAIL $*"; exit 1; }
-for c in Xvfb xdotool python3; do command -v "$c" >/dev/null || { echo "RESULT: FAIL $c not installed"; exit 1; }; done
+for c in $([ -n "${SMOKE_DISPLAY:-}" ] || echo Xvfb) xdotool python3; do command -v "$c" >/dev/null || { echo "RESULT: FAIL $c not installed"; exit 1; }; done
 [ -x "$APP" ] || { echo "RESULT: FAIL no app binary at $APP"; exit 1; }
 
 # /tmp, not $TMPDIR: the vault picker refuses vaults under a dot directory
@@ -42,9 +43,11 @@ printf '{"agentAccess":{"enabled":true,"vaults":{"%s":{"served":true}}}}\n' "$VI
 export HOME="$W" XDG_RUNTIME_DIR="$W/run" XDG_CONFIG_HOME="$W/.config" XDG_DATA_HOME="$W/.local/share"
 unset WAYLAND_DISPLAY FLATPAK_ID
 
+if [ -n "${SMOKE_DISPLAY:-}" ]; then export DISPLAY="$SMOKE_DISPLAY"; else
 for n in $(seq 90 130); do [ -e "/tmp/.X11-unix/X$n" ] || [ -e "/tmp/.X$n-lock" ] || break; done
 export DISPLAY=":$n"
 Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp >"$W/xvfb.log" 2>&1 & XP=$!
+fi
 for i in $(seq 20); do xdotool getdisplaygeometry >/dev/null 2>&1 && break; sleep 0.5; done
 xdotool getdisplaygeometry >/dev/null 2>&1 || fail "Xvfb did not start on $DISPLAY"
 say "Xvfb on $DISPLAY, HOME=$W"
