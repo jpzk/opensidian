@@ -790,6 +790,42 @@ pub fn agent_connect_tcp_question(client: &str, remote: &str, vault: &str, mode:
     Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
+const AGENT_DENIED_HEAD: &str = "An agent tried something this vault does not allow.";
+
+/// agent access: a call of a connected agent that the vault's settings refused
+/// (mcp::denied). Every value is built by Rust; the agent's own strings (`client`, `tool`,
+/// `target`) are Debug-quoted here, `client` capped by the caller, so none can fake a line.
+/// `why` = the setting that blocked it, `lines` = what Allow always changes (before -> after,
+/// mcp::cfg::describe).
+pub fn agent_denied_text(vault: &str, client: &str, tool: &str, target: Option<&str>, why: &str, lines: &[String]) -> String {
+    let mut t = format!(
+        "Vault: {}\nClient: {} (self-reported)\nTool: {}\nTarget: {}\nBlocked by: {}\n\nAllow always changes the settings of this vault:\n",
+        shown(vault),
+        shown(client),
+        shown(tool),
+        target.map(shown).unwrap_or_else(|| "(none)".into()),
+        why
+    );
+    for l in lines {
+        t.push_str("  ");
+        t.push_str(l);
+        t.push('\n');
+    }
+    t.push_str(
+        "\nThe client's name is what the program says about itself. A note the agent read can ask it to \
+         try things you never asked for: allow only what you expected. Deny (the default) refuses this \
+         call as before. Allow once lets this one call through and stores nothing. Allow always stores \
+         the change above. Deny for this session asks nothing more until the agent reconnects. Always \
+         deny never asks about this again (Settings › Agent access lists it).",
+    );
+    t
+}
+
+pub fn agent_denied_question(vault: &str, client: &str, tool: &str, target: Option<&str>, why: &str, lines: &[String]) -> Question {
+    let text = agent_denied_text(vault, client, tool, target, why, lines);
+    Question { head: AGENT_DENIED_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
 /// the dialog's answer. Only answer_of() makes Once / Always — from a GTK response
 /// the user produced by pressing Allow once / Trust / Always allow this program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
