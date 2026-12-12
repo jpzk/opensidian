@@ -184,7 +184,7 @@ fn page_gate_is_not_the_shared_queue() {
     let set = &main[main.find("async fn agent_set(").unwrap()..];
     let set = &set[..set.find("\n}\n").unwrap()];
     assert!(!set.contains("consent::ask_sync(") && !set.contains("consent::admit("), "agent_set has its own limit");
-    assert!(set.contains("PAGE_GATE"), "agent_set takes the page gate");
+    assert!(set.contains("PageTicket::take()"), "agent_set takes the page gate");
     assert!(cfg.contains("pub static PAGE_GATE"));
 }
 
