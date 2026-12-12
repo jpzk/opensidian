@@ -397,7 +397,7 @@
   // #116: stock lists the core plugins a-z (Audio recorder above Canvas); its description is stock's
   const CORE_DESC = {
     "audio-recorder": ["Audio recorder", "Record audio notes and save them as attachments."],
-    calendar: ["Calendar", "A month calendar of your daily notes in the right sidebar: word-count dots, tasks, week numbers and weekly notes."],   // goal cal-core: a-z between Audio recorder and Canvas; off by default
+    calendar: ["Calendar", "Your daily notes on a month calendar in the right sidebar."],   // goal cal-core: a-z between Audio recorder and Canvas; off by default
     canvas: ["Canvas", "Open and edit .canvas files (JSON Canvas): text, note, link and group cards on a board."],
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
