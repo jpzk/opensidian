@@ -19,29 +19,29 @@
   var bg = de.getAttribute("data-theme") === "light" ? "#ffffff" : "#1e1e1e";
   try { var b = localStorage.getItem("os.bootbg"); if (b && /^rgba?\([0-9., ]+\)$/.test(b)) { bg = b; de.style.setProperty("--os-bootbg", b); } } catch (e) { /* no storage: the theme default */ }
   /* Linux (#439): the window is created TRANSPARENT and may end up Round, which is only known once
-     main.js has asked the backend (wcApply: compositor, maximized, the vault's setting). The cover
-     must therefore never paint the 4 corners: on a non-compositing screen a transparent pixel
-     keeps whatever was drawn there before (wincorner c1: an opaque square cover left its corners
-     behind under the round frame). So on Linux the cover is rounded (the default radius) and
-     html / body stay clear outside it until the cover goes; a window that ends up square then
-     paints its corners with the workspace, in the same single step. Elsewhere the window is
-     opaque and rounds natively: the inline colour on <html> as before. */
+     main.js has asked the backend (wcApply: compositor, maximized, the vault's setting). No boot
+     frame may therefore paint the 4 corners: on a non-compositing screen a transparent pixel keeps
+     whatever was drawn there before (wincorner c1). html.os-bootclr keeps html AND body clear (a
+     clear html alone hands body's background to the canvas, the CSS root/body rule, and the canvas
+     is clipped by nothing: (28 28 28) in the corners) and the cover is rounded; main.js wcPaint drops
+     the class once the corners are known (a square window then paints them, a Round one never did).
+     Elsewhere the window is opaque and rounds natively: the inline colour on <html> as before. */
   var lx = /Linux|X11|BSD/.test(navigator.platform) && !/Mac|Win/.test(navigator.platform);
   if (lx) {
     var st = document.createElement("style");
     st.id = "os-bootcss";
-    st.textContent = "html.os-boot{background:transparent!important}" +
-      "html.os-boot body{clip-path:inset(0 round var(--os-win-radius,8px))!important}" +
+    st.textContent = "html.os-bootclr,html.os-bootclr body{background:transparent!important}" +
+      "html.os-bootclr body{clip-path:inset(0 round var(--os-win-radius,8px))!important}" +
       "html.os-boot::after{content:\"\";position:fixed;inset:0;z-index:2147483647;pointer-events:none;" +
       "background:" + bg + ";border-radius:var(--os-win-radius,8px)!important}";
     (document.head || de).appendChild(st);
+    de.classList.add("os-bootclr");
   } else {
     de.style.backgroundColor = bg;
   }
   de.classList.add("os-boot");
   window.osUncover = function () {
     if (done) return; done = true; clearTimeout(tk); de.classList.remove("os-boot"); de.style.backgroundColor = "";
-    var s = document.getElementById("os-bootcss"); if (s) s.remove();
     try { var c = getComputedStyle(document.body).backgroundColor; if (/^rgb\(/.test(c)) localStorage.setItem("os.bootbg", c); } catch (e) { /* best effort */ }
   };
   window.osBeat = function () {
