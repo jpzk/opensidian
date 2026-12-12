@@ -1023,4 +1023,237 @@ mod tests {
         }}}))).unwrap();
         assert!(!a.rt.is_on(), "an entry of another folder does not serve this one");
     }
+
+    /* ---- TCP (Streamable HTTP) ---- */
+
+    const TOK: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
+
+    /// vault `t` served, TCP on (auto port, 127.0.0.1) with TOK
+    fn tcp_access(t: &T, tcp: Value) -> Access {
+        let mut e = json!({"folder": t.rt.conf.folder.clone().expect("folder identity"), "served": true, "mode": "suggest",
+            "tcp": {"on": true, "token": TOK}});
+        for (k, v) in tcp.as_object().unwrap() {
+            e["tcp"][k] = v.clone();
+        }
+        Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {t.rt.conf.vault_id.clone(): e}}}))
+    }
+
+    struct Resp {
+        status: u16,
+        head: String,
+        body: Vec<u8>,
+    }
+
+    impl Resp {
+        fn header(&self, name: &str) -> Option<String> {
+            self.head.lines().skip(1).find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+            })
+        }
+        fn json(&self) -> Value {
+            serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+        }
+    }
+
+    /// one request on a fresh connection (Connection: close); None = no answer at all
+    fn http(addr: std::net::SocketAddr, raw: &[u8]) -> Option<Resp> {
+        let mut s = std::net::TcpStream::connect(addr).ok()?;
+        s.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+        s.write_all(raw).ok()?;
+        let mut all = Vec::new();
+        let _ = s.read_to_end(&mut all);
+        let i = all.windows(4).position(|w| w == b"\r\n\r\n")?;
+        let head = String::from_utf8_lossy(&all[..i]).into_owned();
+        let status = head.split(' ').nth(1)?.parse().ok()?;
+        Some(Resp { status, head, body: all[i + 4..].to_vec() })
+    }
+
+    fn post(addr: std::net::SocketAddr, extra: &str, body: &Value) -> Resp {
+        let b = body.to_string();
+        let raw = format!(
+            "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nConnection: close\r\n{extra}Content-Length: {}\r\n\r\n{b}",
+            b.len()
+        );
+        http(addr, raw.as_bytes()).expect("an answer")
+    }
+
+    fn bearer() -> String {
+        format!("Authorization: Bearer {TOK}\r\n")
+    }
+
+    fn init_msg() -> Value {
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"Codex","version":"1"}}})
+    }
+
+    #[test]
+    fn mcp_tcp_listens_on_loopback_only_while_on_and_next_to_the_socket() {
+        let t = setup("tcplife", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let addrs = t.rt.tcp_addrs();
+        assert!(!addrs.is_empty(), "TCP on: listening");
+        for a in &addrs {
+            assert!(a.ip().is_loopback(), "{a}");
+            assert!(super::super::cfg::PORT_AUTO.contains(&a.port()), "auto port from the documented range: {a}");
+        }
+        assert!(!t.rt.sockets().is_empty(), "the socket is still served");
+        // TCP off, vault still served: the port closes, the socket stays
+        t.rt.apply(&tcp_access(&t, json!({"on": false}))).unwrap();
+        assert!(t.rt.tcp_addrs().is_empty());
+        assert!(std::net::TcpStream::connect(addrs[0]).is_err(), "nothing accepts on {}", addrs[0]);
+        assert!(!t.rt.sockets().is_empty());
+        // a user-set port
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        t.rt.apply(&tcp_access(&t, json!({"port": port}))).unwrap();
+        assert!(t.rt.tcp_addrs().iter().any(|a| a.port() == port), "{:?}", t.rt.tcp_addrs());
+        // no token stored: no listener (a port nobody can use is not opened)
+        t.rt.apply(&tcp_access(&t, json!({"token": ""}))).unwrap();
+        assert!(t.rt.tcp_addrs().is_empty());
+        // the master switch off closes the port too
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let a = t.rt.tcp_addrs()[0];
+        t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": false}}))).unwrap();
+        assert!(t.rt.tcp_addrs().is_empty() && std::net::TcpStream::connect(a).is_err());
+    }
+
+    #[test]
+    fn mcp_tcp_needs_the_token_before_anything_is_asked() {
+        let t = setup("tcpauth", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let a = t.rt.tcp_addrs()[0];
+        let r = post(a, "", &init_msg());
+        assert_eq!(r.status, 401);
+        assert!(r.header("WWW-Authenticate").unwrap_or_default().starts_with("Bearer"), "{}", r.head);
+        assert!(r.header("Mcp-Session-Id").is_none());
+        assert_eq!(post(a, &format!("Authorization: Bearer {}\r\n", "0".repeat(64)), &init_msg()).status, 401, "wrong token");
+        // the token in the URL is not taken
+        let b = init_msg().to_string();
+        let q = format!("POST /mcp?access_token={TOK} HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{b}", b.len());
+        assert_eq!(http(a, q.as_bytes()).unwrap().status, 401);
+        // a page in a browser: refused for its Origin, a rebound name for its Host
+        assert_eq!(post(a, &format!("{}Origin: https://evil.example\r\n", bearer()), &init_msg()).status, 403);
+        let rb = format!("POST /mcp HTTP/1.1\r\nHost: evil.example:{}\r\n{}Connection: close\r\nContent-Length: {}\r\n\r\n{b}", a.port(), bearer(), b.len());
+        assert_eq!(http(a, rb.as_bytes()).unwrap().status, 403);
+        assert!(t.asked.lock().unwrap().is_empty(), "nothing reached the user");
+        assert!(t.rt.clients().is_empty());
+    }
+
+    #[test]
+    fn mcp_tcp_token_then_consent_then_a_server_made_session() {
+        let t = setup("tcpok", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let a = t.rt.tcp_addrs()[0];
+        // the client does not pick the session id
+        assert_eq!(post(a, &format!("{}Mcp-Session-Id: mine\r\n", bearer()), &init_msg()).status, 400);
+        assert!(t.asked.lock().unwrap().is_empty());
+        let r = post(a, &bearer(), &init_msg());
+        assert_eq!(r.status, 200, "{}", r.head);
+        assert!(r.json()["result"]["protocolVersion"].is_string(), "{:?}", r.json());
+        assert!(r.head.to_ascii_lowercase().find("access-control-").is_none(), "no CORS: {}", r.head);
+        let sid = r.header("Mcp-Session-Id").expect("a session id");
+        assert_eq!(sid.len(), 64);
+        {
+            let asked = t.asked.lock().unwrap();
+            assert_eq!(asked.len(), 1, "one native question for the connection");
+            assert!(asked[0].starts_with("AgentConnect"), "{}", asked[0]);
+            assert!(asked[0].contains("Codex") && asked[0].contains("127.0.0.1") && asked[0].contains("TCP"), "names client and remote address: {}", asked[0]);
+            assert!(!asked[0].contains(TOK));
+        }
+        assert_eq!(t.rt.clients().len(), 1);
+        let s = format!("{}Mcp-Session-Id: {sid}\r\nMCP-Protocol-Version: 2025-06-18\r\n", bearer());
+        assert_eq!(post(a, &s, &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).status, 202);
+        let l = post(a, &s, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
+        assert_eq!(l.status, 200);
+        assert_eq!(l.json()["result"]["tools"].as_array().map(Vec::len), Some(20), "{:?}", l.json());
+        // every request wants the token, the session id alone is nothing
+        assert_eq!(post(a, &format!("Mcp-Session-Id: {sid}\r\n"), &json!({"jsonrpc":"2.0","id":3,"method":"tools/list"})).status, 401);
+        // an unknown session, another protocol version
+        assert_eq!(post(a, &format!("{}Mcp-Session-Id: {}\r\n", bearer(), "e".repeat(64)), &json!({"jsonrpc":"2.0","id":3,"method":"tools/list"})).status, 404);
+        assert_eq!(post(a, &format!("{}Mcp-Session-Id: {sid}\r\nMCP-Protocol-Version: 1999-01-01\r\n", bearer()), &json!({"jsonrpc":"2.0","id":3,"method":"tools/list"})).status, 400);
+        // a call before a session: no tool runs
+        assert_eq!(post(a, &bearer(), &json!({"jsonrpc":"2.0","id":4,"method":"tools/list"})).status, 400);
+        // DELETE ends the session
+        let d = format!("DELETE /mcp HTTP/1.1\r\nHost: {a}\r\n{s}Connection: close\r\n\r\n");
+        assert!(matches!(http(a, d.as_bytes()).unwrap().status, 200 | 204));
+        assert!(t.rt.clients().is_empty());
+        assert_eq!(post(a, &s, &json!({"jsonrpc":"2.0","id":5,"method":"tools/list"})).status, 404);
+        // revoking from Settings ends a TCP session like a socket one
+        let sid2 = post(a, &bearer(), &init_msg()).header("Mcp-Session-Id").unwrap();
+        let id = t.rt.clients()[0]["id"].as_u64().unwrap();
+        assert!(t.rt.revoke(id));
+        assert_eq!(post(a, &format!("{}Mcp-Session-Id: {sid2}\r\n", bearer()), &json!({"jsonrpc":"2.0","id":6,"method":"tools/list"})).status, 404);
+    }
+
+    #[test]
+    fn mcp_tcp_denied_consent_makes_no_session() {
+        let t = setup("tcpdeny", false);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let r = post(t.rt.tcp_addrs()[0], &bearer(), &init_msg());
+        assert_eq!(r.json()["error"]["code"], DENIED, "{:?}", r.json());
+        assert!(r.header("Mcp-Session-Id").is_none());
+        assert_eq!(t.asked.lock().unwrap().len(), 1);
+        assert!(t.rt.clients().is_empty());
+    }
+
+    #[test]
+    fn mcp_tcp_limits_questions_bodies_and_heads() {
+        let t = setup("tcplim", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let a = t.rt.tcp_addrs()[0];
+        // a flood of initializes: the native question is asked a bounded number of times
+        let mut codes = Vec::new();
+        for _ in 0..super::super::http::LIMITS.consent_per_min + 2 {
+            codes.push(post(a, &bearer(), &init_msg()).status);
+        }
+        assert!(codes.contains(&429), "{codes:?}");
+        assert!(t.asked.lock().unwrap().len() <= super::super::http::LIMITS.consent_per_min);
+        // a big body before a session; a big head
+        let big = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"pad": "x".repeat(super::super::http::LIMITS.body_init)}});
+        assert_eq!(post(a, &bearer(), &big).status, 413);
+        let head = format!("POST /mcp HTTP/1.1\r\nHost: {a}\r\nX-Pad: {}\r\n\r\n", "y".repeat(super::super::http::LIMITS.header_bytes));
+        assert_eq!(http(a, head.as_bytes()).map(|r| r.status), Some(431));
+        // other paths and methods
+        assert_eq!(http(a, format!("GET /other HTTP/1.1\r\nHost: {a}\r\n{}Connection: close\r\n\r\n", bearer()).as_bytes()).unwrap().status, 404);
+        assert_eq!(http(a, format!("PUT /mcp HTTP/1.1\r\nHost: {a}\r\n{}Connection: close\r\nContent-Length: 0\r\n\r\n", bearer()).as_bytes()).unwrap().status, 405);
+        // connections per vault: idle ones past the cap are not served
+        let held: Vec<_> = (0..super::super::http::LIMITS.conns).map(|_| std::net::TcpStream::connect(a).unwrap()).collect();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let over = http(a, format!("POST /mcp HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").as_bytes());
+        assert!(over.as_ref().map_or(true, |r| r.status == 503), "over the cap: {:?}", over.map(|r| r.status));
+        drop(held);
+    }
+
+    #[test]
+    fn mcp_tcp_network_bind_needs_its_flag() {
+        let t = setup("tcpnet", true);
+        // a non-loopback address without "network": stays on loopback
+        t.rt.apply(&tcp_access(&t, json!({"bind": "0.0.0.0"}))).unwrap();
+        let addrs = t.rt.tcp_addrs();
+        assert!(!addrs.is_empty() && addrs.iter().all(|a| a.ip().is_loopback()), "{addrs:?}");
+    }
+
+    /// vault A served with TCP, vault B not: B listens on no port, even with TCP on in its
+    /// own (unserved) entry, and its port is not A's
+    #[test]
+    fn mcp_tcp_serves_only_the_vaults_switched_on() {
+        let (a, b) = (setup("tcpisoA", true), setup("tcpisoB", true));
+        let mut v = json!({"agentAccess": {"enabled": true, "vaults": {
+            a.rt.conf.vault_id.clone(): {"folder": a.rt.conf.folder.clone().unwrap(), "served": true, "tcp": {"on": true, "token": TOK}},
+            b.rt.conf.vault_id.clone(): {"folder": b.rt.conf.folder.clone().unwrap(), "served": false, "tcp": {"on": true, "token": TOK}}
+        }}});
+        let acc = Access::from_cfg(&v);
+        a.rt.apply(&acc).unwrap();
+        b.rt.apply(&acc).unwrap();
+        assert!(!a.rt.tcp_addrs().is_empty());
+        assert!(b.rt.tcp_addrs().is_empty() && b.rt.sockets().is_empty() && !b.rt.is_on());
+        // an initialize on A's port is a question about A, never about B
+        let r = post(a.rt.tcp_addrs()[0], &bearer(), &init_msg());
+        assert_eq!(r.status, 200);
+        assert!(a.asked.lock().unwrap()[0].contains(&a.root.to_string_lossy().into_owned()));
+        assert!(b.asked.lock().unwrap().is_empty());
+        // the master switch on, B with no entry at all: nothing
+        v["agentAccess"]["vaults"].as_object_mut().unwrap().remove(&b.rt.conf.vault_id);
+        b.rt.apply(&Access::from_cfg(&v)).unwrap();
+        assert!(b.rt.tcp_addrs().is_empty());
+    }
 }
