@@ -80,7 +80,7 @@ while IFS= read -r b; do
          | ([$bp[] | select(.name == $n and .version == $v.version)][0] // {}) as $lp
          | {name: $n, version: $v.version, integrity: $v.integrity, resolved: $v.resolved,
             license: ($v.license // (if ($lp.license // "UNKNOWN") == "UNKNOWN" then null else $lp.license end)),
-            bundled: ($lp.bundled // true)}' "$pl" | sort -u >"$tmp/pkgs_all" # npm may nest one name+version at several paths
+            bundled: ($lp.bundled != false)}' "$pl" | sort -u >"$tmp/pkgs_all" # npm may nest one name+version at several paths
   jq -c 'select(.bundled == true)' "$tmp/pkgs_all" >"$tmp/pkgs"
   nb=$(jq -r 'select(.bundled == false) | "\(.name)@\(.version)"' "$tmp/pkgs_all" | sort -u | paste -sd' ' -)
   while IFS= read -r p; do
