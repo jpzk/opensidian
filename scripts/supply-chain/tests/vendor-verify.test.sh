@@ -28,6 +28,12 @@ fresh; jq '.packages["node_modules/crelt"].integrity="sha512-AAAA"' "$scratch/ve
   && mv "$scratch/l" "$scratch/vendor/codemirror/build/package-lock.json"; expect 1 "CodeMirror package-lock integrity tampered"
 fresh; jq '(.bundles[0].packages)|=.[1:]' "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
   && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "bundle package dropped from lock (CodeMirror)"
+# excalidraw bundle: assets[] (css, fonts, generated license files) are locked by sha256 and covered
+fresh; printf 'x' >>"$scratch/vendor/excalidraw/excalidraw.css"; expect 1 "excalidraw/excalidraw.css changed (bundle asset sha256)"
+fresh; rm "$scratch/vendor/excalidraw/fonts/Virgil/Virgil-Regular.woff2"; expect 1 "excalidraw font asset missing"
+fresh; printf 'x\n' >"$scratch/vendor/excalidraw/fonts/evil.woff2"; expect 1 "extra unlisted file excalidraw/fonts/evil.woff2"
+fresh; jq '(.bundles[]|select(.name=="excalidraw")|.assets)|=.[1:]' "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
+  && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "excalidraw asset dropped from the lock (no longer covered)"
 fresh; printf '# prose\n' >"$scratch/vendor/pdfjs/VENDOR.md"; expect 1 "VENDOR.md added back (pdfjs/VENDOR.md)"
 fresh; jq '(.libraries[]|select(.name=="prismjs")|.published)="2025-03-11T00:00:00.000Z"' "$scratch/vendor/vendor.lock.json" >"$scratch/l" \
   && mv "$scratch/l" "$scratch/vendor/vendor.lock.json"; expect 1 "lock publish date != registry time (prismjs)"
