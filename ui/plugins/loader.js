@@ -234,91 +234,217 @@
         Object.defineProperty(window, "electron", { get: () => pageReq("electron"), configurable: true, enumerable: false });
       } catch (e) { console.error("[plugin] page require:", e); }
     }
-    if (!window.i18next) {
+    /* window.i18next (stock parity, builds on #413): installed once, before the first plugin
+       script. Own-property check, not truthiness: an element with id="i18next" is reachable as
+       window.i18next through named access but is not an own property of window. The language
+       comes from the plugin API's getLanguage(), captured here so both always agree. */
+    if (!Object.prototype.hasOwnProperty.call(window, "i18next") || typeof window.i18next === "undefined") {
+      const getLanguage = host.api && typeof host.api.getLanguage === "function" ? host.api.getLanguage : null;
+      const appLang = () => { try { const l = getLanguage ? getLanguage() : ""; return typeof l === "string" && l ? l : "en"; } catch (_) { return "en"; } };
       try {
-        Object.defineProperty(window, "i18next", { value: makeI18next(), configurable: true, writable: true, enumerable: false });
+        Object.defineProperty(window, "i18next", { value: makeI18next(appLang), configurable: true, writable: true, enumerable: false });
       } catch (e) { console.error("[plugin] i18next:", e); }
     }
   }
 
-  function makeI18next() {
-    const createInstance = () => {
+  /* window.i18next: a minimal, clean-room stand-in for the i18next global that stock exposes
+     to plugins, written from i18next's public documentation and stock's observable behaviour
+     (no i18next or Obsidian code). Scope is what released plugins call: createInstance(options,
+     cb), init and changeLanguage (callback + promise), addResourceBundle / addResources /
+     addResource, getFixedT(lng, ns, keyPrefix), t and exists. t handles key arrays, "ns:key",
+     defaultValue, {{var}} / {{a.b}} / {{- var}} interpolation, count plurals (key_one,
+     key_other, ... via Intl.PluralRules, then key_plural) and $t(key) nesting.
+     Interpolated values are HTML-escaped (& < > " ') unless interpolation.escapeValue is false
+     (instance option or per call) or the placeholder is {{- var}}. That holds on the global
+     too. Lookups and interpolation read own properties only, stores have a null prototype,
+     resource keys __proto__ / constructor / prototype are dropped, and resources (depth, keys)
+     and nesting are capped. No eval, no Function.
+     Known limits: the app's own strings are not shipped (the "default" namespace is empty, so
+     keys such as interface.* come back as the key); no context, returnObjects, formatters,
+     backends or events; every createInstance() has its own store. */
+  function makeI18next(appLang) {
+    const own = (o, k) => o !== null && (typeof o === "object" || typeof o === "function") && Object.prototype.hasOwnProperty.call(o, k);
+    const BAD = new Set(["__proto__", "constructor", "prototype"]);
+    const MAX_DEPTH = 32, MAX_KEYS = 100000, MAX_NEST = 100, MAX_NEST_DEPTH = 5;
+    const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+    const escape = (s) => s.replace(/[&<>"']/g, (c) => ESC[c]);
+    const strs = (v) => (typeof v === "string" && v ? [v] : Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : []);
+    const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+    // copy a resource tree into null-prototype nodes: strings only, dangerous keys dropped, bounded
+    const put = (dst, src, keep, budget, depth) => {
+      if (depth > MAX_DEPTH) throw new RangeError("i18next: resources nested deeper than " + MAX_DEPTH);
+      for (const k of Object.keys(src)) {
+        if (BAD.has(k)) continue;
+        if (--budget.n < 0) throw new RangeError("i18next: more than " + MAX_KEYS + " resource keys");
+        const v = src[k];
+        if (isObj(v)) {
+          if (!(own(dst, k) && isObj(dst[k]))) { if (keep && own(dst, k)) continue; dst[k] = Object.create(null); }
+          put(dst[k], v, keep, budget, depth + 1);
+        } else if (typeof v === "string" && !(keep && own(dst, k))) dst[k] = v;
+      }
+    };
+    const plural = (lng, n) => { try { return new Intl.PluralRules(lng).select(n); } catch (_) { return n === 1 ? "one" : "other"; } };
+
+    function createInstance(options, cb) {
+      if (typeof options === "function") { cb = options; options = undefined; }
       const store = Object.create(null);
-      const inst = {
-        language: "en",
-        languages: ["en"],
-        isInitialized: false,
-        options: {},
-        createInstance,
-        init(opts, cb) {
-          inst.options = opts || {};
-          if (opts && opts.lng) inst.language = opts.lng;
-          if (opts && opts.resources) {
-            for (const lng of Object.keys(opts.resources)) {
-              const namespaces = opts.resources[lng] || {};
-              for (const ns of Object.keys(namespaces)) inst.addResourceBundle(lng, ns, namespaces[ns], true, true);
-            }
+      const opt = { fallbackLng: ["en"], defaultNS: "translation", interpolation: { escapeValue: true } };
+      let lngSet = "";
+      const order = (lng) => {
+        const out = [];
+        const add = (l) => { if (l && !out.includes(l)) out.push(l); };
+        add(lng);
+        if (lng && lng.includes("-")) add(lng.split("-")[0]);
+        let fb = opt.fallbackLng;
+        if (isObj(fb)) fb = own(fb, "default") ? fb.default : [];
+        for (const l of strs(fb)) add(l);
+        return out;
+      };
+      const setLanguage = (lng) => {
+        if (typeof lng === "string" && lng) lngSet = lng;
+        inst.language = lngSet || appLang();
+        inst.languages = order(inst.language);
+      };
+      const setOptions = (o) => {
+        if (!isObj(o)) return;
+        if (own(o, "fallbackLng")) { const f = o.fallbackLng; opt.fallbackLng = isObj(f) ? (own(f, "default") ? strs(f.default) : []) : strs(f); }
+        if (own(o, "defaultNS")) { const d = strs(o.defaultNS); if (d.length) opt.defaultNS = d[0]; }
+        if (own(o, "interpolation") && isObj(o.interpolation) && own(o.interpolation, "escapeValue")) opt.interpolation.escapeValue = o.interpolation.escapeValue !== false;
+        if (own(o, "lng")) setLanguage(o.lng); else setLanguage();
+        if (own(o, "resources") && isObj(o.resources)) {
+          const r = o.resources;
+          for (const l of Object.keys(r)) if (isObj(r[l])) for (const ns of Object.keys(r[l])) inst.addResourceBundle(l, ns, r[l][ns], true, true);
+        }
+      };
+      const find = (lngs, nss, cands) => {
+        for (const l of lngs) for (const ns of nss) for (const c of cands) {
+          let cur = own(store, l) && own(store[l], ns) ? store[l][ns] : undefined;
+          for (const p of c.split(".")) { if (!own(cur, p)) { cur = undefined; break; } cur = cur[p]; }
+          if (typeof cur === "string") return cur;
+        }
+        return undefined;
+      };
+      // resolve -> { val: string|undefined, path: the first key without its namespace }
+      const resolve = (key, o) => {
+        const lng = typeof o.lng === "string" && o.lng ? o.lng : inst.language;
+        const lngs = order(lng);
+        let nss = strs(o.ns);
+        if (!nss.length) nss = [opt.defaultNS];
+        let path0;
+        for (const k of Array.isArray(key) ? key : [key]) {
+          let path = k === undefined || k === null ? "" : String(k), ns = nss;
+          const c = path.indexOf(":");
+          if (c > 0) { ns = [path.slice(0, c)]; path = path.slice(c + 1); }
+          if (path0 === undefined) path0 = path;
+          const cands = [];
+          if (typeof o.count === "number") {
+            cands.push(path + "_" + plural(lng, o.count));
+            if (o.count !== 1) cands.push(path + "_plural");
           }
+          cands.push(path);
+          const val = find(lngs, ns, cands);
+          if (val !== undefined) return { val, path: path0 };
+        }
+        return { val: undefined, path: path0 === undefined ? "" : path0 };
+      };
+      const tr = (key, opts, nest, depth, raw) => {
+        if (typeof opts === "string") opts = { defaultValue: opts };
+        const o = opts !== null && typeof opts === "object" ? opts : {};
+        const r = resolve(key, o);
+        let val = r.val !== undefined ? r.val : o.defaultValue;
+        if (typeof val !== "string") return val !== undefined ? val : r.path;
+        // $t(key) / $t(key, {json}) first, so an interpolated value is never read as a nesting
+        if (depth < MAX_NEST_DEPTH) val = val.replace(/\$t\(([^()]*)\)/g, (m, inner) => {
+          if (++nest.n > MAX_NEST) return m;
+          const i = inner.indexOf(",");
+          const no = {};
+          for (const k of Object.keys(o)) if (!BAD.has(k) && k !== "defaultValue") no[k] = o[k];
+          if (i >= 0) { try { const p = JSON.parse(inner.slice(i + 1)); if (isObj(p)) for (const k of Object.keys(p)) if (!BAD.has(k)) no[k] = p[k]; } catch (_) {} }
+          const s = tr((i < 0 ? inner : inner.slice(0, i)).trim(), no, nest, depth + 1, true);
+          return typeof s === "string" ? s : m;
+        });
+        if (raw) return val;
+        const io = o.interpolation;
+        const esc = isObj(io) && own(io, "escapeValue") ? io.escapeValue !== false : opt.interpolation.escapeValue !== false;
+        return val.replace(/\{\{([^{}]*)\}\}/g, (m, inner) => {
+          let name = inner.trim(), e = esc;
+          if (name[0] === "-") { e = false; name = name.slice(1).trim(); }
+          const c = name.indexOf(",");
+          if (c >= 0) name = name.slice(0, c).trim();
+          let v = o;
+          for (const p of name.split(".")) { if (BAD.has(p) || !own(v, p)) return m; v = v[p]; }
+          if (v === undefined || v === null) return m;
+          let s;
+          try { s = String(v); } catch (_) { return m; }
+          return e ? escape(s) : s;
+        });
+      };
+      const t = (key, opts) => tr(key, opts, { n: 0 }, 0, false);
+      const inst = {
+        language: undefined,
+        languages: [],
+        isInitialized: false,
+        options: opt,
+        createInstance,
+        init(o, cb2) {
+          if (typeof o === "function") { cb2 = o; o = undefined; }
+          setOptions(o);
           inst.isInitialized = true;
-          if (typeof cb === "function") cb(null, inst.t);
-          return Promise.resolve(inst.t);
+          if (typeof cb2 === "function") cb2(null, t);
+          return Promise.resolve(t);
         },
-        changeLanguage(lng, cb) {
-          if (lng) inst.language = lng;
-          if (typeof cb === "function") cb(null, inst.t);
-          return Promise.resolve(inst.t);
+        changeLanguage(lng, cb2) {
+          if (typeof lng === "function") { cb2 = lng; lng = undefined; }
+          setLanguage(lng);
+          if (typeof cb2 === "function") cb2(null, t);
+          return Promise.resolve(t);
         },
-        addResourceBundle(lng, ns, resources) {
-          if (!lng || !ns || !resources || typeof resources !== "object") return inst;
-          if (!store[lng]) store[lng] = Object.create(null);
-          const merge = (dst, src) => {
-            for (const k of Object.keys(src)) {
-              const v = src[k];
-              if (v && typeof v === "object" && !Array.isArray(v) && dst[k] && typeof dst[k] === "object" && !Array.isArray(dst[k])) {
-                merge(dst[k], v);
-              } else {
-                dst[k] = (v && typeof v === "object" && !Array.isArray(v)) ? merge(Object.create(null), v) : v;
-              }
-            }
-            return dst;
-          };
-          store[lng][ns] = merge(store[lng][ns] || Object.create(null), resources);
+        addResourceBundle(lng, ns, res, deep, overwrite) {
+          if (typeof lng !== "string" || !lng || typeof ns !== "string" || !ns || BAD.has(lng) || BAD.has(ns) || !isObj(res)) return inst;
+          const L = own(store, lng) ? store[lng] : (store[lng] = Object.create(null));
+          const N = own(L, ns) ? L[ns] : (L[ns] = Object.create(null));
+          if (!deep) for (const k of Object.keys(res)) if (own(N, k)) delete N[k];
+          put(N, res, !!deep && !overwrite, { n: MAX_KEYS }, 0);
           return inst;
         },
-        addResources(lng, ns, resources) { return inst.addResourceBundle(lng, ns, resources); },
-        getFixedT(lng, ns) {
-          return (key, opts) => inst.t(key, Object.assign({ lng: lng || inst.language, ns }, opts || {}));
+        addResource(lng, ns, key, value) {
+          if (typeof key !== "string" || !key || typeof value !== "string") return inst;
+          const parts = key.split(".");
+          if (parts.length > MAX_DEPTH || parts.some((p) => BAD.has(p))) return inst;
+          const tree = Object.create(null);
+          let cur = tree;
+          parts.forEach((p, i) => { cur = cur[p] = i === parts.length - 1 ? value : Object.create(null); });
+          return inst.addResourceBundle(lng, ns, tree, true, true);
+        },
+        addResources(lng, ns, res) {
+          if (isObj(res)) for (const k of Object.keys(res).slice(0, MAX_KEYS)) inst.addResource(lng, ns, k, res[k]);
+          return inst;
+        },
+        getFixedT(lng, ns, keyPrefix) {
+          const pre = typeof keyPrefix === "string" && keyPrefix ? keyPrefix + "." : "";
+          const fixed = (key, opts) => {
+            if (typeof opts === "string") opts = { defaultValue: opts };
+            const o = {};
+            if (opts !== null && typeof opts === "object") for (const k of Object.keys(opts)) if (!BAD.has(k)) o[k] = opts[k];
+            if (typeof lng === "string" && lng && o.lng === undefined) o.lng = lng;
+            if (ns !== null && ns !== undefined && o.ns === undefined) o.ns = ns;
+            return t(Array.isArray(key) ? key.map((k) => pre + k) : pre + key, o);
+          };
+          return fixed;
         },
         exists(key, opts) {
-          const sentinel = Symbol("missing");
-          return inst.t(key, Object.assign({ defaultValue: sentinel }, opts || {})) !== sentinel;
+          return resolve(key, opts !== null && typeof opts === "object" ? opts : {}).val !== undefined;
         },
-        t(key, opts) {
-          const o = (opts && typeof opts === "object") ? opts : {};
-          const lng = o.lng || inst.language || "en";
-          const fallback = (o.defaultValue !== undefined) ? o.defaultValue : key;
-          let ns = o.ns || (inst.options && inst.options.defaultNS) || "translation";
-          let path = String(key || "");
-          const colon = path.indexOf(":");
-          if (colon !== -1) { ns = path.slice(0, colon); path = path.slice(colon + 1); }
-          const lookup = (l) => {
-            let cur = store[l] && store[l][ns];
-            for (const part of path.split(".")) {
-              if (cur == null || typeof cur !== "object") return undefined;
-              cur = cur[part];
-            }
-            return typeof cur === "string" ? cur : undefined;
-          };
-          const fbLng = (inst.options && typeof inst.options.fallbackLng === "string") ? inst.options.fallbackLng : "en";
-          let val = lookup(lng);
-          if (val === undefined && fbLng !== lng) val = lookup(fbLng);
-          if (val === undefined) return fallback;
-          return val.replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (_, k) => (o[k] !== undefined ? String(o[k]) : "{{" + k + "}}"));
-        },
+        t,
       };
+      setLanguage();
+      if (options !== undefined) setOptions(options);
+      if (typeof cb === "function") inst.init(undefined, cb);
       return inst;
-    };
-    return createInstance();
+    }
+    const g = createInstance({ defaultNS: "default", fallbackLng: ["en"] });
+    g.isInitialized = true;
+    return g;
   }
   // [pseal:<__TAURI__ still visible 0|1>,<public host keys>] — after the seal only
   const sealTok = () => " [pseal:" + (window.__TAURI__ ? 1 : 0) + "," + Object.keys(window.__osPluginHost || {}).length + "]";
