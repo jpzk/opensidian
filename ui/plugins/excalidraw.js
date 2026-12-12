@@ -589,7 +589,7 @@
     };
     /* the bytes of a new, empty plain drawing (upstream JSON envelope, via the codec) */
     const newFileText = async () => (await loadCodec()).serializeDrawing({ elements: [], appState: {}, files: {} }, null, "excalidraw");
-    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries };
+    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries };
   }
 
   Object.defineProperty(window, "__osExcalFactory", {

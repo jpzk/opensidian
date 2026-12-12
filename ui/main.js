@@ -6973,6 +6973,7 @@ async function switchTab(g, i) {
 
 async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED group (R6.3); via:"boot" = auto-open at startup (already inside the boot span)
   const g = fg();
+  if (via !== "boot" && await excalNoteOpen(name, "tab")) return;   // goal excal-core: a drawing note -> the core view
   if (via !== "boot" && PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: a plugin view may own this note (views.js PV.openAs)
   const lt = g.active >= 0 ? g.tabs[g.active] : null;
   if (lt && !lt.kind && lt.link != null && lt.name !== name) return navigate(g, name);  // R13.3: a linked member navigates in place
@@ -6995,6 +6996,7 @@ async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED gro
      IMMEDIATELY RIGHT of the active one, focused, never deduped (REQ-6..9,11,14).
    rowOpen is the one seam the two row kinds share. */
 async function openNewTab(name, g = fg(), end = false) {   // ggclick: a graph click passes the graph's own group; end: append at the END (qsOpenNote, pinned active tab)
+  if (await excalNoteOpen(name, "tab")) return;   // goal excal-core: a drawing note -> the core view
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: PV.openAs
   await act("note_open", { via: "newtab", tabs: g.tabs.length }, twOpen(async sp => {
     await flushSave(g);
@@ -7018,6 +7020,7 @@ async function rowOpen(name, ev) {
   return navigate(g, name);                                  // REQ-1/2/3 (+ R13.3 linked members follow)
 }
 async function navigate(g, name, anchor) { // wikilink / graph click: replace g's ACTIVE tab, push history
+  if (await excalNoteOpen(name, "replace")) return;   // goal excal-core: a drawing note -> the core view (in place)
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "replace")) return;   // top5-func: PV.openAs (the plugin view replaces the active note tab)
   navInfo = ""; nvRv = "";
   await act("note_open", { via: "link", tabs: g.tabs.length }, twOpen(async sp => {
@@ -9281,6 +9284,15 @@ async function openExcal(path, ev, how) {   // how: as openPdf — undefined = b
   const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
   await leaf.setViewState({ type: EXCAL.VIEW, state: { file: path }, active: true });
   return leaf;
+}
+/* goal excal-core: a drawing NOTE (name.excalidraw.md, or excalidraw-plugin frontmatter) opens in the core view from
+   every native note open (explorer, switcher, wikilink). Direct, like a plain .excalidraw: PV.openAs only runs once a
+   plugin host exists (PVHOST), which restricted mode never has. how: "replace" -> in place, else a new tab. */
+async function excalNoteOpen(name, how) {
+  if (!excalOn() || typeof EXCAL.isDrawingNote !== "function") return false;
+  const p = String(name) + ".md";
+  if (!EXCAL.isDrawingNote(p)) return false;
+  return !!(await openExcal(p, null, how === "replace" ? "here" : "tab"));
 }
 /* "Excalidraw: Create new drawing" (command + ribbon): a NEW plain Untitled[ N].excalidraw (upstream JSON, empty
    scene) in the active file's folder through excal_io create (O_EXCL: an existing name is never overwritten, the
