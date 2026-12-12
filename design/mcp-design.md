@@ -82,23 +82,58 @@ read from the vault's `.obsidian/core-plugins.json` (an `agent-access`
 key there is ignored) — it comes from the app config (below).
 
 - **Master switch**, default off: a kill switch for every vault.
-  Enabling asks a native confirm (same mechanism as `consent.rs`, Deny
-  default). Disabling is instant, no confirm.
+  Switching it on or off asks a native confirm (same mechanism as
+  `consent.rs`, Cancel default); off closes every session at once.
 - **Per-vault config**: every vault has its own entry — served on/off,
   mode, tools, commands, folders and transports. A vault with no entry
   is off. A vault is served only while the master switch and its own
   switch are both on, so turning on vault A never serves vault B. The
-  page shows and edits only the current window's vault. Turning a
-  vault on, raising its mode, opening its TCP port or binding a network
-  address each asks a native consent naming that vault; turning things
-  off is instant.
+  page shows and edits only the current window's vault.
+- **Every change asks natively.** Any change to agent access that comes
+  from the page (the settings pane, a plugin, the devtools: all the same
+  webview) is stored only after Allow in a native dialog that names the
+  vault and lists each change as `before -> after`. No exception by
+  kind or direction: on and off, mode up and down, folders added or
+  removed, tools, commands, every TCP field, the token. A request that
+  changes nothing asks nothing. One request = one dialog; a Save of
+  several fields is one request. Cancel (the default) stores nothing.
+  The page can ask but never answer, skip or pre-approve. Page questions
+  have their own limit, apart from the shared consent queue: one open at
+  a time (a second request is refused, not queued), a 10 s cooldown
+  after Cancel, at most 5 a minute. Every page change kind is listed in
+  `cfg::page_rule` by an exhaustive match, so a new kind does not
+  compile until it has a rule.
+- **Read all / Write all / Read & write** (top of the page, default off):
+  three switches per vault, so most users never meet the fine-grained
+  settings. Each press is one change (`{"access": {read, write}}`) and
+  one native dialog saying what it grants or removes. Mapping onto the
+  per-vault fields:
+  - Read all on: the vault is served (and the master switch on), mode
+    Read, every reading tool back on.
+  - Write all on: as Read all, plus mode Edit and every writing tool
+    back on. Writing needs reading, so it turns Read all on as well.
+  - Read & write on: both of the above.
+  - Write all off: mode back to Read (the vault stays served).
+  - Read all off / Read & write off: the vault is no longer served
+    (mode, tools, folders are kept for next time).
+  - Shown state: Read all = served, master on and no reading tool off;
+    Write all = that, mode Edit and no writing tool off. Suggest mode is
+    reachable only from Advanced (and then shows Read all, not Write all).
+- **Advanced** (collapsed): mode, single tools, command allowlist,
+  folder include/exclude and the TCP section. Edits here are a draft
+  on the page; Save sends them as one batch (`{"batch": [...]}`, at most
+  16), one native dialog listing every change with the cumulative
+  `before -> after`. Discard drops the draft.
 - **Network (TCP)**: on/off, port (a number, or auto = the first free
   port in 47210–47259; a port another vault uses is refused), bind
   address (127.0.0.1 by default; a non-loopback address needs the
-  separate "reachable from the network" option), and the vault's token
-  (hidden until shown, copy, regenerate). The badge shows
-  "TCP 127.0.0.1:<port>" while listening, a network address in the
-  warning colour.
+  separate "reachable from the network" option), and the vault's token.
+  The token never reaches the page: it shows only whether a token exists
+  and when it was made. Show opens a native window with the token and a
+  native Copy button (system clipboard written from Rust); the command
+  returns nothing. Regenerate is a change like any other (native
+  dialog). The badge shows "TCP 127.0.0.1:<port>" while listening, a
+  network address in the warning colour.
 - **Status**: stopped / listening / N agents connected.
 - **Connect snippet** with copy button, matched to the install type:
   - Linux native/AppImage: `claude mcp add opensidian -- opensidian --mcp`
