@@ -2847,3 +2847,49 @@ html.os-mac #stabs { padding-top: 30px }
                  background: var(--bg-button-plain); color: var(--bg-base) }
 #frconf button.mod-destructive { background: var(--text-banner-error) }
 .cpb-btn.fr-clear { color: var(--text-banner-error) }
+
+/* goal cal-core: the Calendar core plugin (ui/calendar.js) — right-sidebar month grid, its confirm modal and its
+   Ctrl-hover preview. Theme variables only (stock theme names first, ours as the fallback). */
+#rpane-cal { overflow-y: auto }
+.oscal { padding: 8px 10px; font-size: var(--sidebar-font-size, 13px); color: var(--text-normal, var(--text-chrome)); user-select: none }
+.oscal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px }
+.oscal-title { font-size: 1.4em; font-weight: 600; color: var(--text-normal, var(--text-chrome)) }
+.oscal-year { color: var(--text-accent, var(--text-chrome)) }
+.oscal-nav { display: flex; align-items: center; gap: 2px }
+.oscal-nav button { background: none; border: 0; border-radius: 4px; padding: 2px 6px; cursor: pointer; color: var(--text-muted, var(--text-chrome-muted)); font: inherit; display: flex; align-items: center }
+.oscal-nav button:hover { background: var(--background-modifier-hover, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.oscal-today { text-transform: uppercase; font-size: 0.8em; letter-spacing: 0.05em }
+.oscal-grid { width: 100%; border-collapse: collapse; table-layout: fixed }
+.oscal-grid th { font-size: 0.75em; font-weight: 600; text-transform: uppercase; color: var(--text-muted, var(--text-chrome-muted)); padding: 4px 0; text-align: center }
+.oscal-grid th.oscal-weekend { color: var(--text-faint, var(--text-chrome-muted)) }
+.oscal-grid td { text-align: center; vertical-align: top; padding: 3px 0 2px; border-radius: 4px; cursor: pointer; outline: none }
+.oscal-grid td:hover { background: var(--background-modifier-hover, var(--bg-surface)) }
+.oscal-grid td:focus-visible, .oscal-nav button:focus-visible { box-shadow: 0 0 0 2px var(--border-focus-ring) }
+.oscal-grid td.weekend { background: var(--background-secondary-alt, var(--bg-surface)) }
+.oscal-grid td.adjacent-month { opacity: 0.45 }
+.oscal-grid td.today .oscal-num { color: var(--text-accent, var(--text-chrome)); font-weight: 700 }
+.oscal-grid td.active { background: var(--interactive-accent, var(--bg-surface)); color: var(--text-on-accent, var(--text-chrome)) }
+.oscal-grid td.active .oscal-num { color: var(--text-on-accent, var(--text-chrome)) }
+.oscal-grid td.oscal-wn { color: var(--text-muted, var(--text-chrome-muted)); font-size: 0.85em; border-right: 1px solid var(--background-modifier-border, var(--border)) }
+.oscal-grid th.oscal-wn { border-right: 1px solid var(--background-modifier-border, var(--border)) }
+.oscal-num { line-height: 1.6 }
+.oscal-dots { display: flex; justify-content: center; gap: 2px; min-height: 6px; line-height: 0 }
+.oscal-dot { fill: var(--text-muted, var(--text-chrome-muted)); stroke: var(--text-muted, var(--text-chrome-muted)) }
+.oscal-grid td.active .oscal-dot { fill: var(--text-on-accent, var(--text-chrome)); stroke: var(--text-on-accent, var(--text-chrome)) }
+.oscal-dot.task { fill: none; stroke-width: 1 }
+.oscal-modal-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 120px }
+.oscal-modal { width: 420px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
+  border-radius: 8px; padding: 18px 20px 16px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome) }
+.oscal-modal .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 10px }
+.oscal-modal .modal-content { font-size: 13px; line-height: 1.5 }
+.oscal-modal .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px }
+.oscal-modal button { height: 30px; padding: 0 16px; border: 0; border-radius: 5px; cursor: pointer; font-size: 13px;
+  background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.oscal-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
+.oscal-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.oscal-preview { position: fixed; z-index: 65; max-height: 50vh; overflow: hidden; box-sizing: border-box; padding: 10px 12px; border-radius: 6px;
+  background: var(--background-primary, var(--bg-elevated)); border: 1px solid var(--background-modifier-border, var(--border)); box-shadow: 0 4px 14px var(--shadow-popover); color: var(--text-normal, var(--text-chrome)) }
+.oscal-preview-title { font-weight: 600; margin-bottom: 6px }
+.oscal-preview-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45 }
+.oscal-sh { font-weight: 600; margin: 14px 0 4px; color: var(--text-chrome) }
+.ctxmenu div.oscal-cur { font-weight: 600 }
