@@ -6973,7 +6973,7 @@ async function switchTab(g, i) {
 
 async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED group (R6.3); via:"boot" = auto-open at startup (already inside the boot span)
   const g = fg();
-  if (via !== "boot" && await excalNoteOpen(name, "tab")) return;   // goal excal-core: a drawing note -> the core view
+  { const xr = via !== "boot" ? excalNoteOpen(name, "tab") : null; if (xr && await xr) return; }   // goal excal-core: a drawing note -> the core view
   if (via !== "boot" && PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: a plugin view may own this note (views.js PV.openAs)
   const lt = g.active >= 0 ? g.tabs[g.active] : null;
   if (lt && !lt.kind && lt.link != null && lt.name !== name) return navigate(g, name);  // R13.3: a linked member navigates in place
@@ -6996,7 +6996,7 @@ async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED gro
      IMMEDIATELY RIGHT of the active one, focused, never deduped (REQ-6..9,11,14).
    rowOpen is the one seam the two row kinds share. */
 async function openNewTab(name, g = fg(), end = false) {   // ggclick: a graph click passes the graph's own group; end: append at the END (qsOpenNote, pinned active tab)
-  if (await excalNoteOpen(name, "tab")) return;   // goal excal-core: a drawing note -> the core view
+  { const xr = excalNoteOpen(name, "tab"); if (xr && await xr) return; }   // goal excal-core: a drawing note -> the core view
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: PV.openAs
   await act("note_open", { via: "newtab", tabs: g.tabs.length }, twOpen(async sp => {
     await flushSave(g);
@@ -7020,7 +7020,7 @@ async function rowOpen(name, ev) {
   return navigate(g, name);                                  // REQ-1/2/3 (+ R13.3 linked members follow)
 }
 async function navigate(g, name, anchor) { // wikilink / graph click: replace g's ACTIVE tab, push history
-  if (await excalNoteOpen(name, "replace")) return;   // goal excal-core: a drawing note -> the core view (in place)
+  { const xr = excalNoteOpen(name, "replace"); if (xr && await xr) return; }   // goal excal-core: a drawing note -> the core view (in place)
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "replace")) return;   // top5-func: PV.openAs (the plugin view replaces the active note tab)
   navInfo = ""; nvRv = "";
   await act("note_open", { via: "link", tabs: g.tabs.length }, twOpen(async sp => {
@@ -9288,21 +9288,24 @@ async function openExcal(path, ev, how) {   // how: as openPdf — undefined = b
 /* goal excal-core: a drawing NOTE (name.excalidraw.md, or excalidraw-plugin frontmatter) opens in the core view from
    every native note open (explorer, switcher, wikilink). Direct, like a plain .excalidraw: PV.openAs only runs once a
    plugin host exists (PVHOST), which restricted mode never has. how: "replace" -> in place, else a new tab. */
-async function excalNoteOpen(name, how) {
-  if (!excalOn() || typeof EXCAL.isDrawingNote !== "function") return false;
+/* SYNCHRONOUS decision: null = not routed, the caller goes on without an await yield (restricted mode has no PVHOST,
+   so these opens ran synchronously up to their own first await before this route existed; a yield here regressed
+   the reopen of a plain drawing). Only a routed open returns a Promise<bool>. */
+function excalNoteOpen(name, how) {
+  if (!excalOn() || typeof EXCAL.isDrawingNote !== "function") return null;
   const p = String(name) + ".md";
-  if (!EXCAL.isDrawingNote(p)) return false;
+  if (!EXCAL.isDrawingNote(p)) return null;
   /* only a drawing note that EXISTS: "X.excalidraw" is also the name a plain drawing's tab carries, and
      X.excalidraw.md must never be opened (or created) for it */
   /* existence from the native note list (list_notes): restricted mode has no populated plugin vault index */
   let f = Array.isArray(notesCache) && notesCache.includes(String(name));
   if (!f) { try { f = !!PLG.app.vault.getAbstractFileByPath(p); } catch (_) {} }
-  if (!f) { exNop.miss++; exNop.last = "miss:" + name; return false; }
+  if (!f) { exNop.miss++; exNop.last = "miss:" + name; return null; }
   /* already shown: never reload a live view in place (a reload would drop its unsaved scene) */
   let open = []; try { open = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW).filter(l => l && l.view && l.view.path === p); } catch (_) {}
-  if (open.length && how === "replace") { exNop.keep++; exNop.last = "keep:" + name; return true; }
+  if (open.length && how === "replace") { exNop.keep++; exNop.last = "keep:" + name; return Promise.resolve(true); }
   exNop.open++; exNop.last = how + ":" + name;
-  return !!(await openExcal(p, null, how === "replace" ? "here" : "tab"));
+  return openExcal(p, null, how === "replace" ? "here" : "tab").then(l => !!l);
 }
 const exNop = { open: 0, keep: 0, miss: 0, last: "-" };   // diagnostic counters of the drawing-note route
 CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" +

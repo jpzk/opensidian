@@ -473,7 +473,9 @@
         let th = "light"; try { th = this.api ? this.api.getAppState().theme : th; } catch (_) {}
         return "[exc:" + this.path + "|fmt=" + fmt + "|el=" + this.liveCount() + "|img=" + this.imgs + "|th=" + th +
           "|dirty=" + (this.dirty ? 1 : 0) + "|saves=" + this.saves + "|net=" + (netOn() ? 1 : 0) + "|err=" + (this.err ? 1 : 0) +
-          "|" + Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "," + Math.round(r.height) + "]" + this.libTok();
+          "|" + Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "," + Math.round(r.height) + "]" +
+          " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
+          ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) + "]" + this.libTok();
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
