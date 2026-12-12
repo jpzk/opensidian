@@ -273,7 +273,6 @@ var CAL = null;
         const num = document.createElement("div"); num.className = "oscal-num"; num.textContent = String(+loc(rs.clone()).format("w"));
         td.appendChild(num);
         const w = { row: r + 1, start: rs, name, el: td, wk: +loc(rs.clone()).format("w") };
-        td.addEventListener("click", ev => { openWeek(w.start, ev).catch(e => console.error("[calendar] week:", e)); });
         hookNote(td, () => w.name);
         weeks.push(w); tr.appendChild(td);
       }
@@ -285,7 +284,6 @@ var CAL = null;
         const num = document.createElement("div"); num.className = "oscal-num"; num.textContent = String(d.date());
         td.appendChild(num);
         const c = { d, ds, name, el: td, row: r + 1 };
-        td.addEventListener("click", ev => { fdate = ds; openDay(c.d, ev).catch(e => console.error("[calendar] day:", e)); });
         td.addEventListener("keydown", ev => keyNav(ev, c));
         hookNote(td, () => c.name);
         cells.push(c); tr.appendChild(td);
@@ -440,6 +438,22 @@ var CAL = null;
     document.removeEventListener("keydown", m.key, true);
     m.bg.remove(); m.res(!!ok); ut();
   }
+
+  /* ---- a press + release on the same day / week opens it ----
+     Matched by the cell's data-calf, not a click listener on the td: a repaint between press and release (the
+     debounced render after a vault event) replaces every cell, and the browser then fires no click at all, so
+     the press was silently lost (Ctrl-click split, a box run under load). */
+  let downF = "";
+  const calfOf = t => { const td = t && t.nodeType === 1 ? t.closest("#rpane-cal td[data-calf]") : null; return td ? td.dataset.calf : ""; };
+  document.addEventListener("mousedown", ev => { downF = ev.button === 0 ? calfOf(ev.target) : ""; }, true);
+  document.addEventListener("mouseup", ev => {
+    const f = downF; downF = "";
+    if (ev.button !== 0 || !f || calfOf(ev.target) !== f || !on()) return;
+    const w = weeks.find(x => x.el.dataset.calf === f);
+    if (w) { openWeek(w.start, ev).catch(e => console.error("[calendar] week:", e)); return; }
+    const c = cells.find(x => x.ds === f);
+    if (c) { fdate = c.ds; openDay(c.d, ev).catch(e => console.error("[calendar] day:", e)); }
+  });
 
   /* ---- Ctrl/Cmd-hover preview + right-click file menu ---- */
   let hovEl = null;
