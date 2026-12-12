@@ -9,7 +9,7 @@
 #
 # What it does, as a user would:
 #   1. temp HOME with a sample vault; agent access switched on in ~/.opensidian.json
-#      ({"agentAccess":{"enabled":true}} — no mode entry = Suggest, the default).
+#      (master switch on and this vault's own switch on — no mode entry = Suggest, the default).
 #   2. starts the app on that vault under Xvfb and waits for its agent socket.
 #   3. runs `opensidian --mcp` and sends initialize; the app asks the first-connect
 #      question in a native dialog, which this script answers by pressing Allow with
@@ -36,7 +36,9 @@ cleanup() {
 trap cleanup EXIT
 mkdir -m 700 "$W/run"; mkdir -p "$W/vault/.obsidian"
 printf '# Smoke\n\nThe agent reads this line.\n' > "$W/vault/smoke.md"
-printf '{"agentAccess":{"enabled":true}}\n' > "$W/.opensidian.json"
+# this vault's own switch on (vault id = first 16 bytes of sha256(canonical path), hex)
+VID=$(printf '%s' "$(realpath "$W/vault")" | sha256sum | cut -c1-32)
+printf '{"agentAccess":{"enabled":true,"vaults":{"%s":{"served":true}}}}\n' "$VID" > "$W/.opensidian.json"
 export HOME="$W" XDG_RUNTIME_DIR="$W/run" XDG_CONFIG_HOME="$W/.config" XDG_DATA_HOME="$W/.local/share"
 unset WAYLAND_DISPLAY FLATPAK_ID
 

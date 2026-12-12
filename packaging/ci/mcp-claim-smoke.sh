@@ -39,7 +39,9 @@ mkdir -m 700 "$W/run"; mkdir -p "$W/vault/.obsidian"
 # two notes no MCP tool will have touched before they are claimed
 printf '# Hooked\n\nThis line was here before.\n' > "$W/vault/hooked.md"
 printf '# Later\n\nThis line was here before.\n' > "$W/vault/later.md"
-printf '{"agentAccess":{"enabled":true}}\n' > "$W/.opensidian.json"
+# this vault's own switch on (vault id = first 16 bytes of sha256(canonical path), hex)
+VID=$(printf '%s' "$(realpath "$W/vault")" | sha256sum | cut -c1-32)
+printf '{"agentAccess":{"enabled":true,"vaults":{"%s":{"served":true}}}}\n' "$VID" > "$W/.opensidian.json"
 export HOME="$W" XDG_RUNTIME_DIR="$W/run" XDG_CONFIG_HOME="$W/.config" XDG_DATA_HOME="$W/.local/share"
 unset WAYLAND_DISPLAY FLATPAK_ID
 
