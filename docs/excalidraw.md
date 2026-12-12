@@ -63,11 +63,31 @@ requests:
 - Fonts and assets are served from the vendored bundle (`EXCALIDRAW_ASSET_PATH`
   points at our own origin; upstream's esm.sh font fallback is removed at build time).
 - None of these features are wired up: collaboration, export to a share link,
-  web embeds/iframes, AI / text-to-diagram, and image URL fetches.
-- Link clicks inside the editor are cancelled.
+  web embeds/iframes, AI / text-to-diagram, image URL fetches, and upstream's own
+  library-browser return flow (no return URL, no token, nothing fetched back).
+- Anchor clicks inside the editor never navigate the page (upstream's own "Browse
+  libraries" link, help and publish links included). Element links do nothing while
+  network access is off.
 - The app CSP is unchanged.
 
-"Allow network access" in the options pane is off by default. Turning it on asks for
-native consent, which names what it enables. Once granted, "Browse libraries" opens
-libraries.excalidraw.com in the system browser. A vault file alone cannot turn network
-access on: the grant also has to be recorded on the app side.
+"Allow network access" (Settings › Excalidraw) is off by default. Turning it on asks a
+native question (`opensidian: allow Excalidraw network access?`, Keep offline is the
+default) that names what it enables. Turning it off never asks. With it on:
+
+- a "Browse libraries" button in the drawing opens https://libraries.excalidraw.com in
+  the system browser through `open_external` (the app's one external-URL path, scheme
+  re-checked in Rust). A downloaded `.excalidrawlib` is imported from disk by the user;
+- an http(s) element link opens in the system browser the same way.
+
+The page itself still opens no socket: both are hand-offs to the system browser.
+
+Where it is stored: only in the app settings (`~/.opensidian.json`, key
+`excalidrawNet`), per vault folder, bound to the folder's identity like the vault trust
+entry (a vault re-created at the same path is offline again). Rust `excal_net_set` is the
+only writer (`src-tauri/src/excalnet.rs`). Nothing in a vault is read for it: a cloned
+vault carrying `.obsidian/excalidraw-core.json` `{"allowNetwork": true}` stays offline.
+
+The census token `[xnet:<n>|<kind>]` (while the plugin is on) counts every attempt by the
+page to leave the app's origin (fetch, XMLHttpRequest, WebSocket, EventSource, `<img>` /
+`<iframe>` src, `window.open`) and every hand-off to the system browser. It counts only;
+enforcement is that nothing networked is wired, plus the unchanged CSP.

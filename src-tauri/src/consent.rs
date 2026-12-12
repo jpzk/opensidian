@@ -62,6 +62,8 @@ pub const DEVICE_TITLE: &str = "opensidian: allow device access?";
 pub const ATTACH_TITLE: &str = "opensidian: attach file?";
 /// #251: the acknowledgement of plugin code that is new in a trusted vault or changed on disk
 pub const PLUGIN_ACK_TITLE: &str = "opensidian: allow plugin code?";
+/// goal excal-core: turning ON the Excalidraw core plugin's "Allow network access" (Keep offline / Allow network access)
+pub const EXCAL_NET_TITLE: &str = "opensidian: allow Excalidraw network access?";
 /// #74: the third button of a plugin's spawn question (never on Trust / open)
 pub const ALWAYS_LABEL: &str = "Al_ways allow this program";
 
@@ -82,6 +84,8 @@ pub enum Kind {
     Attach,
     /// #251: plugins_pin_ack (plugin code new or changed on disk)
     PluginAck,
+    /// goal excal-core: excal_net_set(on = true), the Excalidraw "Allow network access" switch
+    ExcalNet,
 }
 
 /// F6: the most variables, and bytes (key + value + 2 each), a plugin may lay
@@ -639,6 +643,22 @@ pub fn plugin_ack_question(text: String) -> Question {
     Question { head: PLUGIN_ACK_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
+/// goal excal-core: turning ON the Excalidraw core plugin's "Allow network access" for one vault.
+/// `vault` = the canonical vault path as Rust holds it (never page data), Debug-quoted. Names
+/// exactly what the switch enables; Keep offline is the default.
+pub const EXCAL_NET_HEAD: &str = "Allow the Excalidraw core plugin to use the network in this vault?";
+pub fn excal_net_text(vault: &str) -> String {
+    format!(
+        "Vault: {:?}\n\nThis enables one thing: a \"Browse libraries\" button in Excalidraw drawings that opens https://libraries.excalidraw.com in your system browser.\nEverything else stays offline: fonts and assets are local; no share link, no collaboration, no web embeds, no image URLs.\nThe choice is stored in this app's settings for this vault folder only; a file inside a vault cannot turn it on. Turn it off any time in Settings › Excalidraw.",
+        vault
+    )
+}
+
+pub fn excal_net_question(vault: &str) -> Question {
+    let text = excal_net_text(vault);
+    Question { head: EXCAL_NET_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
 /// R5: an open through the default opener. `sp` = the resolved opener Spec (no env)
 pub fn open_question(sp: &Spec, target: &str) -> Question {
     let text = open_text(sp, target);
@@ -753,6 +773,7 @@ pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Res
         Kind::Device(_) => "device",
         Kind::Attach => "attach",
         Kind::PluginAck => "plugin-ack",
+        Kind::ExcalNet => "excal-net",
     };
     eprintln!("[consent] {what}: asking");
     let yes = tauri::async_runtime::spawn_blocking(move || {
@@ -792,7 +813,7 @@ pub struct Presentation {
 pub fn presentation(kind: Kind) -> Presentation {
     match kind {
         Kind::Spawn => Presentation { modal: false, take_focus: false },
-        Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck => {
+        Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck | Kind::ExcalNet => {
             Presentation { modal: true, take_focus: true }
         }
     }
@@ -860,6 +881,7 @@ fn present(parent: Option<gtk::Window>, kind: Kind, q: &Question, on: impl FnOnc
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::ExcalNet => (EXCAL_NET_TITLE, "_Keep offline", "_Allow network access"),
     };
     let head = q.head.as_str();
     // the head is ours; the body (page values) goes into a read-only TextView
@@ -968,6 +990,7 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::ExcalNet => (EXCAL_NET_TITLE, "_Keep offline", "_Allow network access"),
     };
     // GTK mnemonics ("_Trust") have no meaning in AppKit
     let plain = |s: &str| s.replace('_', "");
@@ -1008,6 +1031,7 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::ExcalNet => (EXCAL_NET_TITLE, "_Keep offline", "_Allow network access"),
     };
     eprintln!("[consent] dialog text: {:?}", q.log);
     let how = presentation(kind);
@@ -1048,7 +1072,7 @@ mod tests {
 
     #[test]
     fn the_questions_that_answer_a_user_action_stay_modal_and_focused() {
-        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck] {
+        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck, Kind::ExcalNet] {
             assert_eq!(presentation(k), Presentation { modal: true, take_focus: true }, "{k:?}");
         }
         assert_ne!(presentation(Kind::Spawn), presentation(Kind::Trust));

@@ -9210,8 +9210,8 @@ let CANVAS = null;
 /* goal excal-core: the Excalidraw core plugin (ui/plugins/excalidraw.js), upstream @excalidraw/excalidraw 0.18.1
    (MIT). Factory taken ONCE here and removed from window. OFF by default: on only by the Core plugins switch
    (core-plugins.json "excalidraw", per vault; settings.js boot read). .excalidraw.md = a note (read_note /
-   write_note); plain .excalidraw through canvas_io (vault-confined). Network: deps.net, off unless the
-   per-vault toggle is on (goal item 12). */
+   write_note); plain .excalidraw through excal_io (vault-confined). Network: deps.net = the app-side grant (Rust
+   excalnet.rs, per vault folder, native consent on enable); ON adds only Browse libraries via open_external. */
 let EXCAL = null;
 {
   const f = window.__osExcalFactory;
@@ -9232,7 +9232,10 @@ let EXCAL = null;
         fileOf: p => { try { return PLG.app.vault.getAbstractFileByPath(p) || null; } catch (_) { return null; } },
         theme: () => (document.body && document.body.classList.contains("theme-dark")) ? "dark" : "light",
         lang: () => (window.I18N && I18N.lang && I18N.lang()) || "en",
-        net: { get: () => false },
+        // "Allow network access": the app-side grant only (Rust excalnet.rs); set(true) asks natively, set(false) never asks
+        net: { get: () => inv("excal_net_get"), set: on => inv("excal_net_set", { on: on === true }) },
+        // the one way out (Browse libraries / an element link, network ON only): open_external, scheme re-checked in Rust
+        openExternal: url => inv("open_external", { url }),
         // embedded vault images (ui/plugins/excalidraw/media.js): the existing image index + #144 Render media
         // switch; decode = the pixel-cap probe (an <img> on the opensidian-img: URL, never markup)
         listImages: () => inv("list_images"),

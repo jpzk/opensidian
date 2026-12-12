@@ -17,7 +17,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---- DOM / host stubs ---- */
 function el() {
   return {
-    h: {}, style: {}, hidden: false, className: "", dataset: {}, textContent: "",
+    h: {}, style: {}, hidden: false, className: "", dataset: {}, textContent: "", isConnected: true,
+    contains: () => true,
     classList: { add() {}, remove() {}, contains: () => false },
     addEventListener(t, f) { (this.h[t] = this.h[t] || []).push(f); },
     fire(t) { for (const f of this.h[t] || []) f({ type: t }); },
@@ -31,6 +32,8 @@ globalThis.document = {
   createElement: el, head: { appendChild() {} }, querySelector: () => null,
   body: { classList: { contains: () => false } },
 };
+/* no real network from a unit test: the probe wraps THIS fetch (installed before the plugin loads) */
+globalThis.fetch = async () => { throw new Error("no network in unit tests"); };
 let lastProps = null;
 window.OpensidianExcalidraw = {                      // the editor bundle, stubbed: render() records the props
   React: { createElement: (C, props) => ({ C, props }) },
@@ -66,13 +69,17 @@ const deps = {
   read: async p => { if (!disk.has(p)) throw new Error("ENOENT " + p); return disk.get(p); },
   write: async (p, kind, text) => { if (failWrites) throw new Error("EIO: disk full"); writes.push({ p, kind, text }); disk.set(p, text); },
   fileOf: p => files.get(p) || null,
-  theme: () => "light", lang: () => "en", net: { get: () => false },
+  theme: () => "light", lang: () => "en",
+  // the app-side grant (Rust excal_net_get / excal_net_set): set(true) = the native question, answer = its result
+  net: { v: false, answer: false, asked: 0, get() { return this.v; }, async set(on) { if (on) { this.asked++; if (!this.answer) return this.v; } this.v = on; return this.v; } },
+  openExternal: async u => { opened.push(u); },
   pref: { v: false, get() { return this.v; }, set(x) { this.v = x; } },
   config: {},
   listImages: async () => imgIndex.slice(), notify: m => notes.push(m),
 };
 let imgIndex = [];                                   // the backend image index (list_images)
 const notes = [];
+const opened = [];                                   // open_external hand-offs
 
 await import(pathToFileURL(path.join(root, "ui/plugins/excalidraw.js")).href);
 const EX = window.__osExcalFactory(deps);
@@ -319,6 +326,59 @@ await t("i18n: error strings get the { $error } argument the locales use", async
   is(v.err, "SAVE<EIO: disk full>");
   failWrites = false; delete window.I18N;
   await v.onClose();
+});
+
+await t("network default OFF: net=0, no Browse libraries, [xnet:0|-], anchors in the editor never navigate", async () => {
+  ok(EX.plugin.net && !EX.plugin.net.allowed(), "net allowed by default");
+  const v = await openView("Plain.excalidraw"); attach();
+  ok(/\|net=0\|/.test(v.census()), "census " + v.census());
+  ok(!/\[exlib:/.test(v.census()) && v.libEl === null, "Browse libraries shown while off");
+  ok(/\[xnet:0\|-\]/.test(EX.census()), "probe token " + EX.census());
+  is(EX.browseLibraries("light"), false, "browse works while off");
+  is(opened.length, 0, "opened while off");
+  lastProps.onLinkOpen({ link: "https://example.com/x" }, { preventDefault() {} });
+  is(opened.length, 0, "an element link opened while off");
+  let prevented = 0;
+  for (const f of v.hostEl.h.click || []) f({ target: { closest: () => ({ href: "?target=_blank" }) }, preventDefault() { prevented++; } });
+  is(prevented, 1, "an anchor click inside the editor was not swallowed");
+  is(EX.probe.n, 0, "probe moved while off");
+  await v.onClose();
+});
+
+await t("network switch: Keep offline stays off; Allow -> Browse libraries hands the library site to open_external and moves [xnet:]; off asks nothing", async () => {
+  deps.net.answer = false;
+  is(await EX.plugin.net.request(true), false, "Keep offline turned it on");
+  is(deps.net.asked, 1, "not asked");
+  const v = await openView("Plain.excalidraw"); attach();
+  ok(v.libEl === null && /\|net=0\|/.test(v.census()), "on after Keep offline: " + v.census());
+  deps.net.answer = true;
+  is(await EX.plugin.net.request(true), true, "Allow did not turn it on");
+  is(deps.net.asked, 2, "not asked again");
+  ok(/\|net=1\|/.test(v.census()), "census net " + v.census());
+  ok(/\[exlib:\d+,\d+\]/.test(v.census()), "no [exlib:] " + v.census());
+  const n0 = EX.probe.n;
+  for (const f of v.libEl.h.click || []) f({ preventDefault() {}, stopPropagation() {} });
+  await sleep(5);
+  is(opened.length, 1, "open_external calls"); ok(/^https:\/\/libraries\.excalidraw\.com\//.test(opened[0]), opened[0]);
+  ok(EX.probe.n === n0 + 1 && EX.probe.kind === "ext", "probe " + JSON.stringify(EX.probe));
+  lastProps.onLinkOpen({ link: "javascript:alert(1)" }, { preventDefault() {} });
+  await sleep(5); is(opened.length, 1, "a non-http element link was handed out");
+  const asked = deps.net.asked;
+  is(await EX.plugin.net.request(false), false, "off did not turn it off");
+  is(deps.net.asked, asked, "off asked");
+  ok(v.libEl === null && !/\[exlib:/.test(v.census()) && /\|net=0\|/.test(v.census()), "still on after off: " + v.census());
+  await v.onClose();
+  opened.length = 0;
+});
+
+await t("probe counts only calls that leave the app's origin (IPC and relative URLs are not network)", async () => {
+  const n0 = EX.probe.n;
+  if (typeof fetch === "function") {
+    await fetch("http://ipc.localhost/plugin:x").catch(() => {});
+    is(EX.probe.n, n0, "IPC counted");
+    await fetch("https://blocked.invalid/").catch(() => {});
+    ok(EX.probe.n === n0 + 1 && EX.probe.kind === "fetch", "external fetch not counted " + JSON.stringify(EX.probe));
+  }
 });
 
 await t("disable: unregistered, setViewState restored, drawing notes open as notes again", async () => {

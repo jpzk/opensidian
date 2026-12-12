@@ -27,8 +27,11 @@
    NETWORK: default = none. The editor is mounted with every networked feature
    unwired (no collaboration, no export-to-link backend, no embeddables, no
    library-browse return URL handling, no AI/TTD); fonts and assets come from
-   EXCALIDRAW_ASSET_PATH = our own origin. "Allow network access" (per vault,
-   native consent on enable) is the ONLY way any networked feature appears. */
+   EXCALIDRAW_ASSET_PATH = our own origin. "Allow network access" (per vault folder,
+   app-side grant, native consent on enable; never read from a vault file) is the ONLY
+   way a networked feature appears, and that feature is Browse libraries = a hand-off of
+   https://libraries.excalidraw.com to the system browser. Anchors inside the editor never
+   navigate; element links open only with network on. [xnet:] counts every attempt. */
 (function () {
   "use strict";
   const VIEW = "os-excalidraw";       // ours; never the community plugin's "excalidraw"
@@ -111,10 +114,106 @@
         isCollaborating: false,
         validateEmbeddable: false,            // no web embeds: nothing becomes an iframe
         renderEmbeddable: () => null,
+        /* element links never navigate the page; with network access on, an http(s) link goes to the system
+           browser through open_external (Rust re-checks the scheme); off: nothing happens */
+        onLinkOpen: (el, ev) => {
+          try { if (ev && ev.preventDefault) ev.preventDefault(); } catch (_) {}
+          const u = el && typeof el.link === "string" ? el.link : "";
+          if (netOn() && /^https?:\/\//i.test(u) && typeof deps.openExternal === "function") {
+            hit("ext", u);
+            Promise.resolve().then(() => deps.openExternal(u)).catch(e => console.error("[excalidraw] link:", e));
+          }
+        },
         UIOptions: { canvasActions: { export: { saveFileToDisk: false }, loadScene: false, saveToActiveFile: false }, tools: { image: true } },
       };
     }
-    const netOn = () => !!(deps.net && deps.net.get && deps.net.get() === true);
+    /* "Allow network access": the app-side grant (Rust excal_net_get / excal_net_set, bound to this vault
+       folder; set ON only after the native consent). netCache is what this window last heard from Rust; it
+       starts false and only a true from Rust makes it true. A vault file is never read for it. */
+    let netCache = false;
+    const netOn = () => netCache === true;
+    const netApply = v => {
+      const was = netCache; netCache = v === true;
+      if (was !== netCache) { for (const v2 of views) v2.netSync(); changed(); }
+      return netCache;
+    };
+    const netRefresh = () => {
+      if (!deps.net || typeof deps.net.get !== "function") return Promise.resolve(netApply(false));
+      return Promise.resolve().then(() => deps.net.get()).then(netApply, e => { console.error("[excalidraw] network state:", e); return netApply(false); });
+    };
+    const net = {
+      allowed: () => netOn(),
+      /* on = true: Rust asks the native question (Keep offline = stays off); on = false: never asks */
+      request: async on => {
+        if (!deps.net || typeof deps.net.set !== "function") return netApply(false);
+        try { return netApply(await deps.net.set(on === true)); }
+        catch (e) { console.error("[excalidraw] network switch:", e); return netRefresh(); }
+      },
+    };
+    /* the in-page network probe (harness 999-excnet secondary signal, census [xnet:<n>|<kind>]): counts every
+       attempt from this page to leave the app's origin — fetch, XMLHttpRequest, WebSocket, EventSource, <img> /
+       <iframe> src, window.open — and every hand-off to the system browser from this plugin. It only COUNTS
+       (the call proceeds unchanged into the CSP / Rust checks); enforcement is that nothing is wired. */
+    const probe = { n: 0, kind: "-" };
+    const external = u => {
+      try {
+        const x = new URL(String(u), (typeof document !== "undefined" && document.baseURI) || undefined);
+        if (!/^(https?|wss?|ftp):$/.test(x.protocol)) return false;
+        if (x.hostname === "ipc.localhost") return false;           // the app's own IPC transport
+        return typeof location === "undefined" || x.origin !== location.origin;
+      } catch (_) { return false; }
+    };
+    const hit = (kind, u) => { if (kind === "ext" || external(u)) { probe.n++; probe.kind = kind; changed(); } };
+    let probed = false;
+    function installProbe() {
+      if (probed || typeof window === "undefined") return;
+      probed = true;
+      const w = window;
+      try {
+        if (typeof w.fetch === "function") {
+          const f0 = w.fetch;
+          w.fetch = function (input, init) { try { hit("fetch", input && typeof input === "object" && "url" in input ? input.url : input); } catch (_) {} return f0.apply(this, arguments); };
+        }
+      } catch (_) {}
+      try {
+        const XP = w.XMLHttpRequest && w.XMLHttpRequest.prototype;
+        if (XP && typeof XP.open === "function") {
+          const o0 = XP.open;
+          XP.open = function (m, u) { try { hit("xhr", u); } catch (_) {} return o0.apply(this, arguments); };
+        }
+      } catch (_) {}
+      for (const [name, kind] of [["WebSocket", "ws"], ["EventSource", "es"]]) {
+        try {
+          const C = w[name];
+          if (typeof C === "function" && typeof Proxy === "function")
+            w[name] = new Proxy(C, { construct(t, args, nt) { try { hit(kind, args[0]); } catch (_) {} return Reflect.construct(t, args, nt); } });
+        } catch (_) {}
+      }
+      for (const [name, kind] of [["HTMLImageElement", "img"], ["HTMLIFrameElement", "iframe"]]) {
+        try {
+          const P = w[name] && w[name].prototype, d = P && Object.getOwnPropertyDescriptor(P, "src");
+          if (d && d.set && d.configurable)
+            Object.defineProperty(P, "src", Object.assign({}, d, { set(v) { try { hit(kind, v); } catch (_) {} return d.set.call(this, v); } }));
+        } catch (_) {}
+      }
+      try {
+        if (typeof w.open === "function") {
+          const op0 = w.open;
+          w.open = function (u) { try { hit("ext", u); } catch (_) {} return op0.apply(this, arguments); };
+        }
+      } catch (_) {}
+    }
+    /* Browse libraries (network ON only): the library site opens in the system browser through the app's one
+       external-URL choke point (open_external, scheme re-checked in Rust). Nothing comes back into the app:
+       no return URL, no token, no library fetch; a downloaded .excalidrawlib is imported from disk by the user. */
+    const LIBRARY_URL = "https://libraries.excalidraw.com/";
+    const browseLibraries = theme => {
+      if (!netOn()) return false;
+      const u = LIBRARY_URL + "?theme=" + (theme === "dark" ? "dark" : "light") + "&sort=default";
+      hit("ext", u);
+      if (typeof deps.openExternal === "function") Promise.resolve().then(() => deps.openExternal(u)).catch(e => console.error("[excalidraw] browse libraries:", e));
+      return true;
+    };
     /* one media binding per window: the backend image index (list_images, existing IPC) + the opensidian-img:
        scheme; nothing else is reachable from a drawing's image refs */
     let mediaP = null;
@@ -148,8 +247,27 @@
         for (const ev of ["pointerdown", "keydown", "paste", "drop"]) this.hostEl.addEventListener(ev, () => { this.touched = true; }, true);
         this.contentEl.style.position = "relative";
         this.contentEl.appendChild(this.hostEl);
-        this.errEl = null;
+        /* no anchor inside the editor navigates or opens anything (upstream's own "Browse libraries" link with an
+           empty library URL would navigate the app page; help/publish links open a window): swallowed here, in
+           every mode. The only way out is our Browse libraries control, network ON only */
+        this.hostEl.addEventListener("click", e => {
+          const a = e.target && e.target.closest && e.target.closest("a[href]");
+          if (a && this.hostEl.contains(a)) e.preventDefault();
+        }, true);
+        this.errEl = null; this.libEl = null;
         views.add(this);
+        this.netSync();
+      }
+      /* the Browse libraries control exists only while network access is on ([exlib:x,y]) */
+      netSync() {
+        if (netOn() && !this.libEl) {
+          const b = document.createElement("button");
+          b.className = "os-excalidraw-browse mod-cta"; b.type = "button";
+          b.textContent = tx("excal-browse", "Browse libraries");
+          b.style.cssText = "position:absolute;right:64px;bottom:16px;z-index:5";
+          b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); browseLibraries(this.theme); });
+          this.contentEl.appendChild(b); this.libEl = b;
+        } else if (!netOn() && this.libEl) { this.libEl.remove(); this.libEl = null; }
       }
       getViewType() { return VIEW; }
       getDisplayText() { return this.path ? baseName(this.path) : "Excalidraw"; }
@@ -353,7 +471,12 @@
         let th = "light"; try { th = this.api ? this.api.getAppState().theme : th; } catch (_) {}
         return "[exc:" + this.path + "|fmt=" + fmt + "|el=" + this.liveCount() + "|img=" + this.imgs + "|th=" + th +
           "|dirty=" + (this.dirty ? 1 : 0) + "|saves=" + this.saves + "|net=" + (netOn() ? 1 : 0) + "|err=" + (this.err ? 1 : 0) +
-          "|" + Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "," + Math.round(r.height) + "]";
+          "|" + Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "," + Math.round(r.height) + "]" + this.libTok();
+      }
+      libTok() {
+        if (!this.libEl || !this.libEl.isConnected) return "";
+        const b = this.libEl.getBoundingClientRect();
+        return b.width && b.height ? " [exlib:" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]" : "";
       }
       async onClose() {
         // a pending edit is written before the editor goes (close inside the debounce window)
@@ -363,6 +486,7 @@
         if (this.unTheme) { try { this.unTheme(); } catch (_) {} this.unTheme = null; }
         this._seq = (this._seq || 0) + 1;     // a pending image load for this view stops here
         const w = this.apiWait; this.apiWait = []; for (const f of w) f(null);
+        if (this.libEl) { this.libEl.remove(); this.libEl = null; }
         this.root = null; this.api = null; this.props = null;
       }
     }
@@ -447,7 +571,8 @@
       instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: false },
       views: { [VIEW]: coreTag(leaf => new ExcalidrawView(leaf)) },
       steppedAside: () => stepped,
-      async load() { this._on = true; if (this.enabled) register(); },
+      net,
+      async load() { this._on = true; if (this.enabled) { installProbe(); register(); netRefresh(); } },
       async unload() { unregister(); this._on = false; },
       async enable() { this.enabled = true; pref.set(true); sync(); await this.load(); changed(); },
       async disable() { this.enabled = false; pref.set(false); sync(); unregister(); changed(); },
@@ -455,10 +580,16 @@
     };
     const sync = () => { if (deps.config) deps.config.excalidraw = plugin.enabled; };
     sync();
-    const censusTok = () => { let t = ""; for (const v of views) { const c = v.census(); if (c) t += " " + c; } return t; };
+    /* [exc:..] per open view (+ [exlib:x,y]), and [xnet:<n>|<kind>] while the plugin is on (the probe) */
+    const censusTok = () => {
+      let t = "";
+      for (const v of views) { const c = v.census(); if (c) t += " " + c; }
+      if (probed && plugin.enabled) t += " [xnet:" + probe.n + "|" + probe.kind + "]";
+      return t;
+    };
     /* the bytes of a new, empty plain drawing (upstream JSON envelope, via the codec) */
     const newFileText = async () => (await loadCodec()).serializeDrawing({ elements: [], appState: {}, files: {} }, null, "excalidraw");
-    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText };
+    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries };
   }
 
   Object.defineProperty(window, "__osExcalFactory", {
