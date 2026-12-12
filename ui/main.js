@@ -367,7 +367,8 @@ async function cmdShowProps() {         // #119 "Properties view: Show all prope
    Active tab persisted as rside_tab in ~/.opensidian.json; census
    [side:l1r1:<tab>]. All panes follow the focused group's active note
    (rgFollow) and refresh 200ms after a save lands (rSchedule). */
-const RPANES = { bl: "rpane-bl", out: "rpane-out", tags: "rpane-tags", toc: "rpane-toc", props: "rpane-props" };   // #119 props: the Properties view (its tab shows once opened)
+const RPANES = { bl: "rpane-bl", out: "rpane-out", tags: "rpane-tags", toc: "rpane-toc", props: "rpane-props", cal: "rpane-cal" };   // goal cal-core: + the Calendar core plugin (its tab shows while it is on)
+// #119 props: the Properties view (its tab shows once opened)
 let rTab = "bl", rT = null, rpInfo = "";   // rpInfo -> census [rp:...]
 /* F1 (lostwrite-ui) repaint probe -> census [rpn:<n>]: how many times the
    backlinks pane has STARTED a paint. The pane's CONTENT cannot prove the
@@ -391,7 +392,7 @@ async function setRTab(t, persist = true) {
     $("rtab-" + k).classList.toggle("active", k === t);
   }
   if (PVHOST) PVHOST.sideHide("right");   // plugin-views: a plugin view's pane in the right sidebar hides
-  if (persist) inv("set_rside_tab", { tab: t }).catch(() => {});
+  if (persist && t !== "cal") inv("set_rside_tab", { tab: t }).catch(() => {});   // goal cal-core: the Calendar tab is never restored (its plugin is per vault)
   if (!rightOpen) return;
   await rPanesRefresh();
   updateTitle();
@@ -440,6 +441,7 @@ async function rPanesRefresh() {
     else if (rTab === "toc") await rOutline(n);
     else if (rTab === "tags") await rTags();
     else if (rTab === "props") await rPropsView();
+    else if (rTab === "cal" && CAL) CAL.render();   // goal cal-core: the active note's day follows
   });
   updateTitle();
 }
@@ -2806,6 +2808,7 @@ async function afterWrite(name) {           // bookkeeping shared by write + cre
      + ~75 ms layout, landing in the next keystroke's frame). Any other tab,
      any other note, a NEW note: refresh as before. */
   if (rightOpen && (fresh || rTab !== "bl" || name !== rpNote || rpNote === "-")) rSchedule();   // rsidebar: list panes refresh (200ms)
+  if (CAL) CAL.touched([name]);             // goal cal-core: this note's dots / task mark re-read (that note only)
 }
 
 /* F1 (dataloss-audit): a save that did not land must be VISIBLE and must not
@@ -8193,6 +8196,7 @@ async function refreshTree() {
   const [folders, notes, imgs] =
     await Promise.all([inv("list_folders"), inv("list_notes"), inv("list_images")]);
   notesCache = notes;
+  if (CAL) CAL.touched(null);                           // goal cal-core: the note list changed (create / delete / rename)
   const media = await mediaP;
   mediaCache = Array.isArray(media) ? media : [];       // #116: audio embeds resolve against this (set with imgsCache: same memo key)
   imgsCache = imgs;                                     // R29: LP resolves image embeds against this
@@ -9531,6 +9535,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
 }
 function dnOn() { return !!(DN && DN.plugin.enabled && DN.plugin._loaded); }
 function frOn() { return !!(typeof FR !== "undefined" && FR && FR.on()); }   // goal fh098: File recovery core plugin on (ui/filerec.js)
+function calOn() { return !!(typeof CAL !== "undefined" && CAL && CAL.on()); }   // goal cal-core: Calendar core plugin on (ui/calendar.js)
 /* the effective settings, read as obsidian-daily-notes-interface reads instance.options (format || default, trimmed
    folder / template); a folder / template is vault-relative ("/Daily/" = "Daily", "Templates/Daily.md" = the note
    "Templates/Daily") */
@@ -11897,6 +11902,10 @@ const CMDS = [
   ["daily-notes:goto-next",    "Daily notes: Open next daily note",   [],                       () => dnStep(1), dnOn],
   // goal fh098: the File recovery core plugin's one command (stock A4), offered only while it is on (ui/filerec.js)
   ["file-recovery:open",       "File recovery: Open local history",   [],                       () => FR && FR.openActive(), frOn],
+  // goal cal-core: the Calendar core plugin's three commands (ui/calendar.js), offered only while it is on; ids differ from the community plugin's calendar:*
+  ["calendar-core:open-view",          "Calendar: Open view",           [],             () => CAL && CAL.openView(), calOn],
+  ["calendar-core:open-weekly-note",   "Calendar: Open Weekly Note",    [],             () => CAL && CAL.openThisWeek(), calOn],
+  ["calendar-core:reveal-active-note", "Calendar: Reveal active note",  [],             () => CAL && CAL.reveal(), calOn],
   ["editor:delete-paragraph",  "Delete paragraph",                    ["ctrl+d"],               () => edLine(() => null)],
   ["editor:insert-attachment", "Insert attachment",                   [],                       cmdAttach],
   ["editor:follow-link",       "Follow link under cursor",            ["alt+enter"],            () => { const n = linkAtCaret(); if (n) navigate(fg(), n); }],
@@ -11973,6 +11982,7 @@ const CMDS = [
 // issue #115: a core plugin's command is not registered while the plugin is off (Hotkeys, app.commands, a bound chord)
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
+for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;
@@ -14293,6 +14303,8 @@ async function enterVault() {
   if (DN) { try { await DN.boot(); } catch (e) { console.error("[daily-notes] boot:", e); } }
   // goal fh098: File recovery reads core-plugins.json + file-recovery.json (on/off, interval, history length)
   if (FR) { try { await FR.boot(); } catch (e) { console.error("[file-recovery] boot:", e); } }
+  // goal cal-core: the Calendar core plugin reads this vault's record (on/off + options; none = off)
+  if (CAL) { try { await CAL.boot(); } catch (e) { console.error("[calendar] boot:", e); } }
   // plugin-loader: enabled community plugins load once the vault is on screen (after the boot
   // mark), unawaited. Restricted mode (the default) = one plugins_state call, no plugin code.
   if (window.__osPluginHost && __osPluginHost.boot) __osPluginHost.boot(vaultPath);
@@ -14464,6 +14476,7 @@ async function onVaultChanged(c) {
     const dg = await EdSync.follow(n, ext, null, !EdSync.held());   // R17.8: another process wrote it (a Restore runs with File recovery open)
     for (const h of dg) await EdSync.saveMerged(h, n);
   }
+  if (CAL) CAL.touched([...c.modified, ...c.removed, ...(c.added || []), ...c.renamed.flat()]);   // goal cal-core: before refreshTree repaints it
   await refreshTree();
   await refreshBm();
   for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
@@ -15615,6 +15628,7 @@ function hkKey(e) {                          // keyboard while settings is open
     renderHk();
     return $("hkfilter") && $("hkfilter").focus();
   }
+  if (e.key === "Escape" && menuEl && menuEl.dataset.mt === "calsp") { e.preventDefault(); return closeMenu(); }   // goal cal-core: a Calendar pane dropdown closes, Settings stays
   if (e.key === "Escape") { e.preventDefault(); return closeSettings(); }
   const c = keymap[chordOf(e)];
   if (c && c.id === "app:open-settings") { e.preventDefault(); closeSettings(); }
