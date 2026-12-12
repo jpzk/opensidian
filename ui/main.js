@@ -8976,6 +8976,7 @@ async function qsOpenNote(n, how) {
    Never while the inline title is open: the rename surface owns the keyboard. */
 function qsFocusEd() {
   if (titleEditing()) return;
+  if (excalFocusShown()) return;   // goal excal-core: an opened drawing (plain or note route) takes the keyboard like a note does
   const g = state && fg(); const t = g && g.active >= 0 ? g.tabs[g.active] : null;
   if (t && !t.kind && isLp(t.mode) && g.lp && g.lp.isConnected) g.lp.focus({ preventScroll: true });
 }
@@ -9307,6 +9308,16 @@ function excalNoteOpen(name, how) {
   if (open.length && how === "replace") { exNop.keep++; exNop.last = "keep:" + name; return Promise.resolve(true); }
   exNop.open++; exNop.last = how + ":" + name;
   return openExcal(p, null, how === "replace" ? "here" : "tab").then(l => !!l);
+}
+/* the drawing shown in the focused pane takes the keyboard (switcher / palette open path, qsFocusEd); true = handled */
+function excalFocusShown() {
+  if (!excalOn()) return false;
+  let ls = []; try { ls = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW); } catch (_) { return false; }
+  for (const l of ls) {
+    const v = l && l.view, h = v && v.hostEl;
+    if (h && h.isConnected && h.getClientRects().length && typeof v.grabFocus === "function") { v.grabFocus(); return true; }
+  }
+  return false;
 }
 const exNop = { open: 0, keep: 0, miss: 0, last: "-" };   // diagnostic counters of the drawing-note route
 CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" +
