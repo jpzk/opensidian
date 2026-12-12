@@ -5,29 +5,57 @@
    - Stored in the app config through cfgstore, NEVER in a vault's .obsidian/: a synced,
      shared or downloaded vault must not be able to switch agent access on or raise its
      mode. Nothing under a vault is read here.
-   - Shape: {"enabled": bool, "vaults": {"<vault id>": {"mode": "read"|"suggest"|"edit",
-     "toolsOff": [name...], "commands": [id...], "include": [folder...],
-     "exclude": [folder...]}}}. The vault id is filehist::vault_id (sha256 of the canonical
-     vault path, derived in Rust), so a page can never name another vault.
+   - Shape: {"enabled": bool, "vaults": {"<vault id>": {"folder": "<ino>:<birth ns>",
+     "served": bool, "mode": "read"|"suggest"|"edit", "toolsOff": [name...],
+     "commands": [id...], "include": [folder...], "exclude": [folder...],
+     "tcp": {"on": bool, "port": u16 (absent = auto), "bind": ip, "network": bool,
+     "token": "<64 hex>", "hosts": [name...], "origins": [origin...]}}}}.
+     The vault id is filehist::vault_id (sha256 of the canonical vault path, derived in
+     Rust), so a page can never name another vault.
+   - Each vault has its own entry and is served only when its own "served" is on (default
+     off) AND the master "enabled" is on. The master switch is a kill switch: turning it off
+     turns every vault off; turning it on serves no vault by itself.
+   - An entry is BOUND to the folder it was made for ("folder" = plugins::dir_identity:
+     inode + birth time), the way plugin trust is: another folder at the same path (same id)
+     inherits nothing, and a folder without an identity is never served. An entry from
+     before per-vault access (no "folder") is honoured as it was — served when the master
+     switch was on — and bound on the first boot of that vault (bind_legacy), like
+     plugins::bind_legacy.
    - Written only by cfgstore Op::Agent(Change) after `validate`; a generic write naming
      the key (Set / SetIn / MergeIn / InsertIn) is refused in cfgstore::apply, like the
      Security key and the spawn grants.
-   - Enabling access and raising a vault's mode LOWER a protection: `needs_consent` says
-     so, and `decide` lets such a change through only with the native dialog's answer.
-     Disabling and lowering are written at once, no dialog.
+   - Serving a vault, raising its mode, opening its TCP port, binding it to a network
+     address and allowing another Host/Origin LOWER a protection: `needs_consent` says so,
+     and `decide` lets such a change through only with the native dialog's answer, which
+     names the vault. Switching off and lowering are written at once, no dialog.
+   - The TCP token is made here from the OS RNG (new_token), kept only in the app config
+     (0600) and never printed: Secret's Debug is redacted.
    - Missing or malformed = the default: off, Suggest, every tool on, no commands, no
-     folder filter. */
+     folder filter, TCP off on 127.0.0.1 with an automatic port. */
 use crate::consent;
 use opensidian_mcp_core::paths::VaultPath;
 use opensidian_mcp_core::policy::{tool_spec, Mode, Policy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::net::IpAddr;
+use std::ops::RangeInclusive;
+use std::path::Path;
 
 pub const KEY: &str = "agentAccess";
 
 /// most entries in one list (commands, include, exclude, toolsOff)
 pub const LIST_MAX: usize = 64;
+
+/// most extra Host names / Origins one vault's TCP listener accepts
+pub const ALLOW_MAX: usize = 16;
+
+/// "auto": the TCP listener takes the first free port of this range (documented in
+/// design/mcp-design.md §2)
+pub const PORT_AUTO: RangeInclusive<u16> = 47210..=47259;
+
+/// the default (and the only non-network) bind address
+pub const LOOPBACK: &str = "127.0.0.1";
 
 /* command_run: a command id can be put on the allowlist only if it is here. Each one
    was reviewed (§12.6): it only moves the view or toggles a pane, never writes, starts a
@@ -41,15 +69,90 @@ pub const SAFE_COMMANDS: &[&str] = &[
     "markdown:toggle-preview",
 ];
 
+/// a credential: compared and stored, never printed (Debug is redacted). Serialised as
+/// the value: it travels only inside cfgstore Ops (the app's own spawner channel).
+#[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(s: String) -> Secret {
+        Secret(s)
+    }
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_empty() { "<none>" } else { "<redacted>" })
+    }
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// a new TCP token: 32 bytes (256 bits) from the OS RNG, lowercase hex. An RNG failure
+/// gives an empty token, which opens nothing (the listener needs a non-empty one).
+pub fn new_token() -> Secret {
+    let mut b = [0u8; 32];
+    match crate::vaultfs::os_random(&mut b) {
+        Ok(()) => Secret(hex(&b)),
+        Err(e) => {
+            eprintln!("[agent] no OS randomness for a token: {e}");
+            Secret::default()
+        }
+    }
+}
+
+fn token_ok(t: &str) -> bool {
+    t.len() == 64 && t.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// one vault's TCP transport (off by default)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tcp {
+    pub on: bool,
+    /// None = auto (first free in PORT_AUTO)
+    pub port: Option<u16>,
+    /// an IP address; non-loopback only together with `network`
+    pub bind: String,
+    /// the explicit "reachable from the network" option
+    pub network: bool,
+    #[serde(skip)]
+    pub token: Secret,
+    /// extra Host names accepted besides the bound address (e.g. a tailnet name)
+    pub hosts: Vec<String>,
+    /// Origins accepted (none by default: a request carrying an Origin is refused)
+    pub origins: Vec<String>,
+}
+
+impl Default for Tcp {
+    fn default() -> Tcp {
+        Tcp { on: false, port: None, bind: LOOPBACK.into(), network: false, token: Secret::default(), hosts: Vec::new(), origins: Vec::new() }
+    }
+}
+
 /// one vault's stored policy (the user-facing subset of mcp-core's Policy)
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultAccess {
+    /// this vault's own switch (default off)
+    pub served: bool,
+    /// the folder identity the entry is bound to (None = an entry from before binding)
+    pub folder: Option<String>,
     pub mode: String,
     pub tools_off: Vec<String>,
     pub commands: Vec<String>,
     pub include: Vec<String>,
     pub exclude: Vec<String>,
+    pub tcp: Tcp,
 }
 
 /// the whole stored state
@@ -59,15 +162,61 @@ pub struct Access {
     pub vaults: std::collections::BTreeMap<String, VaultAccess>,
 }
 
+/// which vault a process serves: its id (from the canonical path) and the identity of the
+/// folder (None = the filesystem gives none: never served)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Key {
+    pub id: String,
+    pub folder: Option<String>,
+}
+
+impl Key {
+    pub fn of(root: &Path) -> Key {
+        let canon = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        Key { id: crate::filehist::vault_id(root), folder: crate::plugins::dir_identity(&canon) }
+    }
+}
+
 /// One change, as the Settings page asks for it. The vault is filled in by Rust
 /// (the window's own vault id), never taken from the page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Change {
+    /// the master switch (off = every vault off)
     Enabled(bool),
+    /// this vault's own switch; on also turns the master switch on
+    Served { vault: String, on: bool },
+    /// bind the vault's entry to its folder identity (first boot / a new folder at the path)
+    Bind { vault: String, folder: String },
     Mode { vault: String, mode: String },
     Tool { vault: String, tool: String, on: bool },
     Commands { vault: String, ids: Vec<String> },
     Folders { vault: String, include: Vec<String>, exclude: Vec<String> },
+    TcpOn { vault: String, on: bool },
+    /// None = auto
+    TcpPort { vault: String, port: Option<u16> },
+    TcpBind { vault: String, addr: String, network: bool },
+    TcpToken { vault: String, token: Secret },
+    TcpAllow { vault: String, hosts: Vec<String>, origins: Vec<String> },
+}
+
+impl Change {
+    /// the vault a per-vault change is for (None = the master switch)
+    pub fn vault(&self) -> Option<&str> {
+        match self {
+            Change::Enabled(_) => None,
+            Change::Served { vault, .. }
+            | Change::Bind { vault, .. }
+            | Change::Mode { vault, .. }
+            | Change::Tool { vault, .. }
+            | Change::Commands { vault, .. }
+            | Change::Folders { vault, .. }
+            | Change::TcpOn { vault, .. }
+            | Change::TcpPort { vault, .. }
+            | Change::TcpBind { vault, .. }
+            | Change::TcpToken { vault, .. }
+            | Change::TcpAllow { vault, .. } => Some(vault.as_str()),
+        }
+    }
 }
 
 fn str_list(v: &Value) -> Vec<String> {
@@ -76,30 +225,111 @@ fn str_list(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn vault_of(v: &Value) -> VaultAccess {
+fn folder_ok(f: &str) -> bool {
+    let mut it = f.splitn(2, ':');
+    let num = |s: Option<&str>| s.is_some_and(|s| !s.is_empty() && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_digit()));
+    f.len() <= 82 && num(it.next()) && num(it.next())
+}
+
+/// a bind address as stored or asked for: (normalised address, network flag); Err when
+/// it is not an IP address or is non-loopback without the network option
+fn bind_of(addr: &str, network: bool) -> Result<(String, bool), String> {
+    let ip: IpAddr = addr.parse().map_err(|_| format!("agent access: bind address {addr:?} is not an IP address"))?;
+    if ip.is_loopback() {
+        return Ok((ip.to_string(), false));
+    }
+    if !network {
+        return Err(format!("agent access: {ip} is reachable from the network; it needs the network option"));
+    }
+    Ok((ip.to_string(), true))
+}
+
+fn host_ok(h: &str) -> bool {
+    !h.is_empty() && h.len() <= 253 && h.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+}
+
+fn origin_ok(o: &str) -> bool {
+    let rest = o.strip_prefix("https://").or_else(|| o.strip_prefix("http://"));
+    o.len() <= 255
+        && rest.is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b)))
+}
+
+fn tcp_of(v: &Value) -> Tcp {
+    let d = Tcp::default();
+    let (bind, network) = v["bind"]
+        .as_str()
+        .and_then(|b| bind_of(b, v["network"].as_bool() == Some(true)).ok())
+        .unwrap_or((d.bind.clone(), false));
+    let port = v["port"].as_u64().filter(|p| (1024..=65535).contains(p)).map(|p| p as u16);
+    let token = v["token"].as_str().filter(|t| token_ok(t)).map(|t| Secret(t.into())).unwrap_or_default();
+    let mut hosts: Vec<String> = str_list(&v["hosts"]).into_iter().map(|h| h.to_ascii_lowercase()).filter(|h| host_ok(h)).collect();
+    hosts.truncate(ALLOW_MAX);
+    let mut origins: Vec<String> = str_list(&v["origins"]).into_iter().filter(|o| origin_ok(o)).collect();
+    origins.truncate(ALLOW_MAX);
+    Tcp { on: v["on"].as_bool() == Some(true), port, bind, network, token, hosts, origins }
+}
+
+/// one stored entry; `enabled` = the master switch, which decides an old entry's
+/// "served" (one written before per-vault access, without "folder" or "served")
+fn vault_of(v: &Value, enabled: bool) -> VaultAccess {
     let mode = v["mode"].as_str().and_then(Mode::parse).unwrap_or_default();
+    // a malformed "folder" binds the entry to no folder at all (never honoured), not to every one
+    let folder = v.get("folder").map(|f| f.as_str().filter(|f| folder_ok(f)).unwrap_or("").to_string());
+    let served = match v["served"].as_bool() {
+        Some(s) => s,
+        None => v.is_object() && v.get("folder").is_none() && enabled,
+    };
     VaultAccess {
+        served,
+        folder,
         mode: mode.as_str().to_string(),
         tools_off: str_list(&v["toolsOff"]).into_iter().filter(|t| tool_spec(t).is_some()).collect(),
         commands: str_list(&v["commands"]).into_iter().filter(|c| SAFE_COMMANDS.contains(&c.as_str())).collect(),
         include: str_list(&v["include"]).into_iter().filter(|p| VaultPath::parse(p).is_ok()).collect(),
         exclude: str_list(&v["exclude"]).into_iter().filter(|p| VaultPath::parse(p).is_ok()).collect(),
+        tcp: tcp_of(&v["tcp"]),
     }
 }
 
 impl Access {
     pub fn from_cfg(cfg: &Value) -> Access {
         let a = &cfg[KEY];
+        let enabled = a["enabled"].as_bool() == Some(true);
         let vaults = a["vaults"]
             .as_object()
-            .map(|o| o.iter().map(|(k, v)| (k.clone(), vault_of(v))).collect())
+            .map(|o| o.iter().map(|(k, v)| (k.clone(), vault_of(v, enabled))).collect())
             .unwrap_or_default();
-        Access { enabled: a["enabled"].as_bool() == Some(true), vaults }
+        Access { enabled, vaults }
+    }
+
+    /// the state as the vault at `key` sees it: its entry is dropped (= the defaults) when
+    /// it was made for another folder, or is an unbound old entry and this folder has no
+    /// identity to bind it to
+    pub fn view(&self, key: &Key) -> Access {
+        let mut a = self.clone();
+        let keep = match a.vaults.get(&key.id) {
+            None => true,
+            Some(va) => match (&va.folder, &key.folder) {
+                (Some(f), Some(k)) => f == k,
+                (Some(_), None) => false,
+                (None, k) => k.is_some(),
+            },
+        };
+        if !keep {
+            a.vaults.remove(&key.id);
+        }
+        a
+    }
+
+    /// true when the vault at `key` is served: the master switch on, and its own entry,
+    /// bound to this folder, on
+    pub fn served(&self, key: &Key) -> bool {
+        self.enabled && self.view(key).vaults.get(&key.id).is_some_and(|va| va.served)
     }
 
     /// the stored policy of `vault` (defaults when none is stored)
     pub fn vault(&self, vault: &str) -> VaultAccess {
-        self.vaults.get(vault).cloned().unwrap_or_else(|| vault_of(&Value::Null))
+        self.vaults.get(vault).cloned().unwrap_or_else(|| vault_of(&Value::Null, false))
     }
 
     pub fn mode(&self, vault: &str) -> Mode {
@@ -115,6 +345,32 @@ impl Access {
         p.include = va.include.iter().filter_map(|s| VaultPath::parse(s).ok()).collect();
         p.exclude = va.exclude.iter().filter_map(|s| VaultPath::parse(s).ok()).collect();
         p
+    }
+
+    /// the vault (other than `vault`) whose TCP port is `port`, if any
+    fn port_owner(&self, vault: &str, port: u16) -> Option<&str> {
+        self.vaults.iter().find(|(id, va)| id.as_str() != vault && va.tcp.port == Some(port)).map(|(id, _)| id.as_str())
+    }
+}
+
+/// the first boot of a vault whose entry has no folder yet (written before per-vault
+/// access): the Bind that ties it to this folder. None when there is nothing to bind or
+/// the folder has no identity (then the entry is never honoured).
+pub fn bind_legacy(a: &Access, key: &Key) -> Option<Change> {
+    let va = a.vaults.get(&key.id)?;
+    match (&va.folder, &key.folder) {
+        (None, Some(f)) => Some(Change::Bind { vault: key.id.clone(), folder: f.clone() }),
+        _ => None,
+    }
+}
+
+/// a per-vault change is written only for a folder with an identity (else it could never
+/// be bound to it); switching off always goes through
+pub fn require_identity(key: &Key, c: &Change) -> Result<(), String> {
+    match c {
+        Change::Enabled(_) | Change::Served { on: false, .. } | Change::TcpOn { on: false, .. } => Ok(()),
+        _ if key.folder.is_some() => Ok(()),
+        _ => Err("agent access: this folder's filesystem gives no stable identity (no birth time), so agent access cannot be set for it".into()),
     }
 }
 
@@ -143,22 +399,46 @@ fn folders(list: &[String], what: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+fn allow_list(list: Vec<String>, what: &str, norm: fn(&str) -> String, ok: fn(&str) -> bool) -> Result<Vec<String>, String> {
+    if list.len() > ALLOW_MAX {
+        return Err(format!("agent access: more than {ALLOW_MAX} allowed {what}s"));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for s in list {
+        let n = norm(s.trim());
+        if !ok(&n) {
+            return Err(format!("agent access: {what} {s:?} is not valid"));
+        }
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    Ok(out)
+}
+
 /// a change the page asked for, checked and normalised; Err = refused, nothing written
 pub fn validate(c: Change) -> Result<Change, String> {
+    if let Some(v) = c.vault() {
+        valid_vault(v)?;
+    }
     Ok(match c {
         Change::Enabled(on) => Change::Enabled(on),
+        Change::Served { vault, on } => Change::Served { vault, on },
+        Change::Bind { vault, folder } => {
+            if !folder_ok(&folder) {
+                return Err(format!("agent access: bad folder identity {folder:?}"));
+            }
+            Change::Bind { vault, folder }
+        }
         Change::Mode { vault, mode } => {
-            valid_vault(&vault)?;
             let m = Mode::parse(&mode).ok_or_else(|| format!("agent access: unknown mode {mode:?}"))?;
             Change::Mode { vault, mode: m.as_str().into() }
         }
         Change::Tool { vault, tool, on } => {
-            valid_vault(&vault)?;
             let t = tool_spec(&tool).ok_or_else(|| format!("agent access: unknown tool {tool:?}"))?;
             Change::Tool { vault, tool: t.name.into(), on }
         }
         Change::Commands { vault, ids } => {
-            valid_vault(&vault)?;
             if ids.len() > LIST_MAX {
                 return Err(format!("agent access: more than {LIST_MAX} commands"));
             }
@@ -174,18 +454,53 @@ pub fn validate(c: Change) -> Result<Change, String> {
             Change::Commands { vault, ids: out }
         }
         Change::Folders { vault, include, exclude } => {
-            valid_vault(&vault)?;
             Change::Folders { vault, include: folders(&include, "include")?, exclude: folders(&exclude, "exclude")? }
         }
+        Change::TcpOn { vault, on } => Change::TcpOn { vault, on },
+        Change::TcpPort { vault, port } => {
+            if let Some(p) = port {
+                if p < 1024 {
+                    return Err(format!("agent access: port {p} is below 1024"));
+                }
+            }
+            Change::TcpPort { vault, port }
+        }
+        Change::TcpBind { vault, addr, network } => {
+            let (addr, network) = bind_of(&addr, network)?;
+            Change::TcpBind { vault, addr, network }
+        }
+        Change::TcpToken { vault, token } => {
+            if !token_ok(token.expose()) {
+                return Err("agent access: a token is 64 lowercase hex digits".into());
+            }
+            Change::TcpToken { vault, token }
+        }
+        Change::TcpAllow { vault, hosts, origins } => Change::TcpAllow {
+            vault,
+            hosts: allow_list(hosts, "host", |s| s.to_ascii_lowercase(), host_ok)?,
+            origins: allow_list(origins, "origin", str::to_string, origin_ok)?,
+        },
     })
 }
 
-/// true when `c` lowers a protection: switching access on, or raising a vault's mode
-/// (Read < Suggest < Edit). Such a change is written only after the native consent.
+/// true when `c` lowers a protection: serving a vault (or the master switch going on),
+/// raising a vault's mode (Read < Suggest < Edit), opening its TCP port, binding it to a
+/// network address, or allowing another Host/Origin. Such a change is written only after
+/// the native consent.
 pub fn needs_consent(stored: &Access, c: &Change) -> bool {
     match c {
         Change::Enabled(on) => *on && !stored.enabled,
+        Change::Served { vault, on } => *on && !(stored.enabled && stored.vault(vault).served),
         Change::Mode { vault, mode } => Mode::parse(mode).is_some_and(|m| m > stored.mode(vault)),
+        Change::TcpOn { vault, on } => *on && !stored.vault(vault).tcp.on,
+        Change::TcpBind { vault, addr, network } => {
+            let t = stored.vault(vault).tcp;
+            *network && !(t.network && t.bind == *addr)
+        }
+        Change::TcpAllow { vault, hosts, origins } => {
+            let t = stored.vault(vault).tcp;
+            hosts.iter().any(|h| !t.hosts.contains(h)) || origins.iter().any(|o| !t.origins.contains(o))
+        }
         _ => false,
     }
 }
@@ -199,6 +514,10 @@ pub fn decide(stored: &Access, c: Change, confirmed: bool) -> Option<Change> {
     Some(c)
 }
 
+fn port_words(p: Option<u16>) -> String {
+    p.map(|p| p.to_string()).unwrap_or_else(|| format!("auto ({}-{})", PORT_AUTO.start(), PORT_AUTO.end()))
+}
+
 /// the native question a change needs before it is written (None = it lowers nothing and
 /// is written at once). `vault_path` = the window's vault path as Rust holds it.
 pub fn question(stored: &Access, c: &Change, vault_path: &str, vault_id: &str) -> Option<(consent::Kind, consent::Question)> {
@@ -209,6 +528,20 @@ pub fn question(stored: &Access, c: &Change, vault_path: &str, vault_id: &str) -
         Change::Mode { vault, mode } => {
             (consent::Kind::Agent, consent::agent_mode_question(vault_path, stored.mode(vault).as_str(), mode))
         }
+        Change::TcpOn { vault, .. } => {
+            let t = stored.vault(vault).tcp;
+            (consent::Kind::Agent, consent::agent_tcp_question(vault_path, &t.bind, &port_words(t.port), t.network))
+        }
+        Change::TcpBind { vault, addr, network } => {
+            let t = stored.vault(vault).tcp;
+            (consent::Kind::Agent, consent::agent_tcp_question(vault_path, addr, &port_words(t.port), *network))
+        }
+        Change::TcpAllow { vault, hosts, origins } => {
+            let t = stored.vault(vault).tcp;
+            let new_h: Vec<String> = hosts.iter().filter(|h| !t.hosts.contains(h)).cloned().collect();
+            let new_o: Vec<String> = origins.iter().filter(|o| !t.origins.contains(o)).cloned().collect();
+            (consent::Kind::Agent, consent::agent_allow_question(vault_path, &new_h, &new_o))
+        }
         _ => (consent::Kind::Agent, consent::agent_enable_question(vault_path, stored.mode(vault_id).as_str())),
     })
 }
@@ -216,6 +549,7 @@ pub fn question(stored: &Access, c: &Change, vault_path: &str, vault_id: &str) -
 /// THE gate of agent_set: validate, then — when the change lowers a protection — ask the
 /// native question through `ask` (production: consent::ask_sync; nothing else answers it) and
 /// let the change through only on its Allow. Some(change) = write it; None = nothing written.
+/// A port another vault already uses is refused before anything is asked.
 pub fn set_with(
     stored: &Access,
     c: Change,
@@ -224,6 +558,11 @@ pub fn set_with(
     ask: impl FnOnce(consent::Kind, consent::Question) -> bool,
 ) -> Result<Option<Change>, String> {
     let c = validate(c)?;
+    if let Change::TcpPort { vault, port: Some(p) } = &c {
+        if stored.port_owner(vault, *p).is_some() {
+            return Err(format!("agent access: port {p} is already used by another vault"));
+        }
+    }
     let confirmed = match question(stored, &c, vault_path, vault_id) {
         Some((k, q)) => ask(k, q),
         None => false,
@@ -231,21 +570,27 @@ pub fn set_with(
     Ok(decide(stored, c, confirmed))
 }
 
-/// the page's request, with the vault filled in by Rust: {"enabled":b} | {"mode":m} |
-/// {"tool":t,"on":b} | {"commands":[..]} | {"include":[..],"exclude":[..]}
+/// the page's request, with the vault filled in by Rust: {"enabled":b} | {"served":b} |
+/// {"mode":m} | {"tool":t,"on":b} | {"commands":[..]} | {"include":[..],"exclude":[..]} |
+/// {"tcp":b} | {"tcpPort":n|"auto"} | {"tcpBind":ip,"network":b} | {"tcpToken":"regenerate"}
+/// | {"tcpAllow":{"hosts":[..],"origins":[..]}}. A "vault" field is never read.
 pub fn change_from_page(v: &Value, vault_id: &str) -> Result<Change, String> {
     let vault = vault_id.to_string();
-    let list = |k: &str| -> Result<Vec<String>, String> {
-        match &v[k] {
+    let list_in = |o: &Value, k: &str, max: usize| -> Result<Vec<String>, String> {
+        match &o[k] {
             Value::Null => Ok(Vec::new()),
-            Value::Array(a) if a.len() <= LIST_MAX => {
+            Value::Array(a) if a.len() <= max => {
                 a.iter().map(|x| x.as_str().map(str::to_string).ok_or_else(|| format!("agent access: {k} must be strings"))).collect()
             }
-            _ => Err(format!("agent access: {k} must be a list of at most {LIST_MAX}")),
+            _ => Err(format!("agent access: {k} must be a list of at most {max}")),
         }
     };
+    let list = |k: &str| list_in(v, k, LIST_MAX);
     if let Some(on) = v["enabled"].as_bool() {
         return Ok(Change::Enabled(on));
+    }
+    if let Some(on) = v["served"].as_bool() {
+        return Ok(Change::Served { vault, on });
     }
     if let Some(m) = v["mode"].as_str() {
         return Ok(Change::Mode { vault, mode: m.into() });
@@ -259,6 +604,29 @@ pub fn change_from_page(v: &Value, vault_id: &str) -> Result<Change, String> {
     if v.get("include").is_some() || v.get("exclude").is_some() {
         return Ok(Change::Folders { vault, include: list("include")?, exclude: list("exclude")? });
     }
+    if let Some(on) = v["tcp"].as_bool() {
+        return Ok(Change::TcpOn { vault, on });
+    }
+    if let Some(p) = v.get("tcpPort") {
+        let port = match p {
+            Value::String(s) if s == "auto" => None,
+            _ => Some(p.as_u64().and_then(|n| u16::try_from(n).ok()).ok_or("agent access: tcpPort is a port number or \"auto\"")?),
+        };
+        return Ok(Change::TcpPort { vault, port });
+    }
+    if let Some(addr) = v["tcpBind"].as_str() {
+        return Ok(Change::TcpBind { vault, addr: addr.into(), network: v["network"].as_bool() == Some(true) });
+    }
+    if v["tcpToken"].as_str() == Some("regenerate") {
+        let token = new_token();
+        if token.is_empty() {
+            return Err("agent access: no OS randomness for a new token".into());
+        }
+        return Ok(Change::TcpToken { vault, token });
+    }
+    if let Some(o) = v.get("tcpAllow") {
+        return Ok(Change::TcpAllow { vault, hosts: list_in(o, "hosts", ALLOW_MAX)?, origins: list_in(o, "origins", ALLOW_MAX)? });
+    }
     Err("agent access: unknown change".into())
 }
 
@@ -271,33 +639,69 @@ fn need_str(n: opensidian_mcp_core::policy::Need) -> &'static str {
     }
 }
 
-/// what the Settings page shows for one vault
+/// what the Settings page shows for one vault. `a` is the window's view (Access::view of
+/// its key); this is the only place the vault's token leaves Rust (to be shown and copied).
 pub fn report(a: &Access, vault_id: &str) -> Value {
     let va = a.vault(vault_id);
     json!({
         "enabled": a.enabled,
         "vault": vault_id,
+        "served": va.served,
         // the mode in force (a missing or unknown stored value reads as the default, Suggest)
         "mode": a.mode(vault_id).as_str(),
         "toolsOff": va.tools_off,
         "commands": va.commands,
         "include": va.include,
         "exclude": va.exclude,
+        "tcp": {
+            "on": va.tcp.on,
+            "port": va.tcp.port,
+            "bind": va.tcp.bind,
+            "network": va.tcp.network,
+            "token": va.tcp.token.expose(),
+            "hosts": va.tcp.hosts,
+            "origins": va.tcp.origins,
+            "autoRange": [PORT_AUTO.start(), PORT_AUTO.end()],
+        },
         "safeCommands": SAFE_COMMANDS,
         "tools": opensidian_mcp_core::policy::TOOLS.iter().map(|t| json!({"name": t.name, "need": need_str(t.need)})).collect::<Vec<_>>(),
     })
 }
 
-/// the record of one vault inside the key's object (created when absent or not an object)
+/// the record of one vault inside the key's object (created off when absent or not an object)
 fn vault_rec<'a>(a: &'a mut Value, id: &str) -> &'a mut Value {
     if !a["vaults"].is_object() {
         a["vaults"] = json!({});
     }
     let r = &mut a["vaults"][id];
     if !r.is_object() {
-        *r = json!({});
+        *r = json!({"served": false});
     }
     r
+}
+
+/// the "tcp" object of a vault record (created when absent or not an object)
+fn tcp_rec(r: &mut Value) -> &mut Value {
+    if !r["tcp"].is_object() {
+        r["tcp"] = json!({});
+    }
+    &mut r["tcp"]
+}
+
+/// every entry written before per-vault access gets the "served" it was read with (the
+/// master switch at that moment), so a later master-switch change cannot flip it
+fn freeze_legacy(a: &mut Value) {
+    let enabled = a["enabled"].as_bool() == Some(true);
+    if let Some(vs) = a["vaults"].as_object_mut() {
+        for r in vs.values_mut() {
+            if let Some(o) = r.as_object_mut() {
+                if !o.contains_key("served") {
+                    let s = !o.contains_key("folder") && enabled;
+                    o.insert("served".into(), json!(s));
+                }
+            }
+        }
+    }
 }
 
 /// cfgstore::apply's arm for Op::Agent: re-validated here, so even a forged Op cannot
@@ -307,16 +711,50 @@ pub fn apply(v: &mut Value, c: &Change) {
         Ok(c) => c,
         Err(e) => return eprintln!("[cfg] refused: {e}"),
     };
+    if let Change::TcpPort { vault, port: Some(p) } = &c {
+        if Access::from_cfg(v).port_owner(vault, *p).is_some() {
+            return eprintln!("[cfg] refused: agent access port {p} is already used by another vault");
+        }
+    }
     if !v[KEY].is_object() {
         v[KEY] = json!({});
     }
     let a = &mut v[KEY];
+    freeze_legacy(a);
     match c {
-        Change::Enabled(on) => a["enabled"] = json!(on),
-        Change::Mode { vault, mode } => {
-            let r = vault_rec(a, &vault);
-            r["mode"] = json!(mode);
+        Change::Enabled(on) => {
+            a["enabled"] = json!(on);
+            if !on {
+                if let Some(vs) = a["vaults"].as_object_mut() {
+                    for r in vs.values_mut().filter(|r| r.is_object()) {
+                        r["served"] = json!(false);
+                    }
+                }
+            }
         }
+        Change::Served { vault, on } => {
+            vault_rec(a, &vault)["served"] = json!(on);
+            if on {
+                a["enabled"] = json!(true);
+            }
+        }
+        Change::Bind { vault, folder } => {
+            if !a["vaults"].is_object() {
+                a["vaults"] = json!({});
+            }
+            let r = &mut a["vaults"][&vault];
+            // None = no entry; Some(None) = an entry not bound yet; Some(Some(same?))
+            let cur = r.as_object().map(|o| o.get("folder").map(|f| f.as_str() == Some(folder.as_str())));
+            match cur {
+                // bound to this folder already: nothing to do
+                Some(Some(true)) => {}
+                // an old entry: it keeps its settings (and the "served" frozen above)
+                Some(None) => r["folder"] = json!(folder),
+                // none, or another folder's: a fresh entry, off
+                None | Some(Some(false)) => *r = json!({"folder": folder, "served": false}),
+            }
+        }
+        Change::Mode { vault, mode } => vault_rec(a, &vault)["mode"] = json!(mode),
         Change::Tool { vault, tool, on } => {
             let r = vault_rec(a, &vault);
             let mut off: BTreeSet<String> = str_list(&r["toolsOff"]).into_iter().collect();
@@ -327,14 +765,34 @@ pub fn apply(v: &mut Value, c: &Change) {
             }
             r["toolsOff"] = json!(off.into_iter().collect::<Vec<_>>());
         }
-        Change::Commands { vault, ids } => {
-            let r = vault_rec(a, &vault);
-            r["commands"] = json!(ids);
-        }
+        Change::Commands { vault, ids } => vault_rec(a, &vault)["commands"] = json!(ids),
         Change::Folders { vault, include, exclude } => {
             let r = vault_rec(a, &vault);
             r["include"] = json!(include);
             r["exclude"] = json!(exclude);
+        }
+        Change::TcpOn { vault, on } => tcp_rec(vault_rec(a, &vault))["on"] = json!(on),
+        Change::TcpPort { vault, port } => {
+            let t = tcp_rec(vault_rec(a, &vault));
+            match port {
+                Some(p) => t["port"] = json!(p),
+                None => {
+                    if let Some(o) = t.as_object_mut() {
+                        o.remove("port");
+                    }
+                }
+            }
+        }
+        Change::TcpBind { vault, addr, network } => {
+            let t = tcp_rec(vault_rec(a, &vault));
+            t["bind"] = json!(addr);
+            t["network"] = json!(network);
+        }
+        Change::TcpToken { vault, token } => tcp_rec(vault_rec(a, &vault))["token"] = json!(token.expose()),
+        Change::TcpAllow { vault, hosts, origins } => {
+            let t = tcp_rec(vault_rec(a, &vault));
+            t["hosts"] = json!(hosts);
+            t["origins"] = json!(origins);
         }
     }
 }
