@@ -189,6 +189,7 @@ cmd-command-palette-open = コマンドパレットを開く
 cmd-file-explorer-new-file = 新しいノートを作成
 cmd-file-explorer-new-file-in-new-pane = 右側にノートを作成
 cmd-file-explorer-new-folder = 新しいフォルダーを作成
+cmd-file-explorer-move-file = 現在のファイルを別のフォルダーに移動
 cmd-audio-recorder-start = 録音: 録音を開始
 cmd-audio-recorder-stop = 録音: 録音を停止
 cmd-canvas-new-file = キャンバス: 新しいキャンバスを作成
