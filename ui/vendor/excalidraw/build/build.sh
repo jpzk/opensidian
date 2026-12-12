@@ -12,7 +12,7 @@
 #                                      lock locally, write <dir>/SHA256SUMS
 #   TGZ=<dir> OUT=<dir> sh build.sh build
 #                               [node] npm cache add <dir>/*.tgz, npm ci --offline (integrity from the
-#                                      lock), the one documented patch, esbuild -> OUT/excalidraw.js,
+#                                      lock), the two documented patches, esbuild -> OUT/excalidraw.js,
 #                                      excalidraw.css, fonts/, meta.json, SHA256SUMS
 #   OUT=<dir> sh build.sh bundled [jq] OUT/bundled.txt = name@version of every package in the bundle
 #                                      (metafile inputs mapped through package-lock.json)
@@ -69,7 +69,7 @@ build)
   npm ci --offline
   d=node_modules/@excalidraw/excalidraw/dist/prod
   grep -q '"version": "0.18.1"' node_modules/@excalidraw/excalidraw/package.json || { echo "EXC-VERSION-MISMATCH"; exit 1; }
-  # The ONE patch: upstream appends https://esm.sh/@excalidraw/excalidraw@<v>/dist/prod/ as a font
+  # Patch 1: upstream appends https://esm.sh/@excalidraw/excalidraw@<v>/dist/prod/ as a font
   # fallback after EXCALIDRAW_ASSET_PATH. Point it at a local, non-existent path so a missing font
   # can never leave the app origin. Exactly one hit before, zero after.
   n=$(cat $d/*.js $d/data/*.js $d/locales/*.js | grep -o 'https://esm\.sh/' | wc -l)
@@ -79,6 +79,24 @@ build)
   sed -i 's#https://esm\.sh/#./opensidian-no-remote-fallback/#' "$f"
   echo "EXC-PATCH $f after  $(sha256sum "$f" | cut -d' ' -f1)"
   [ "$(cat $d/*.js $d/data/*.js $d/locales/*.js | grep -c 'esm\.sh')" = 0 ] || { echo "EXC-PATCH esm.sh left"; exit 1; }
+  # Patch 2 (structural network-off): upstream bakes its hosted-service build env into dist/prod as one
+  # object literal (share-link backend json.excalidraw.com, library browse/publish, Excalidraw+ links,
+  # AI backend, collab websocket, and the excalidraw-room-persistence Firebase web config incl. its
+  # public apiKey). Blank every backend value so the shipped bundle names no collab/AI/share/Firebase
+  # endpoint and carries no API key; library browsing (network toggle ON) is opened by our plugin with
+  # its own URL through the existing openExternal IPC. Each key: exactly one definition before, blank after.
+  P2F=$(ls $d/*.js $d/data/*.js $d/locales/*.js)
+  for k in VITE_APP_BACKEND_V2_GET_URL VITE_APP_BACKEND_V2_POST_URL VITE_APP_LIBRARY_URL VITE_APP_LIBRARY_BACKEND \
+           VITE_APP_PLUS_LP VITE_APP_PLUS_APP VITE_APP_AI_BACKEND VITE_APP_WS_SERVER_URL VITE_APP_FIREBASE_CONFIG; do
+    re="$k: ?(\"(\\\\.|[^\"\\\\])*\"|'(\\\\.|[^'\\\\])*'|\`[^\`]*\`)"
+    n=$(cat $P2F | grep -oE "$re" | wc -l)
+    [ "$n" = 1 ] || { echo "EXC-PATCH2 $k expected 1 definition, got $n"; exit 1; }
+    v='""'; [ $k = VITE_APP_FIREBASE_CONFIG ] && v="'{}'"   # read as JSON where used: keep it parseable
+    for f in $(grep -lE "$re" $P2F); do sed -i -E "s#$re#$k:$v#" "$f"; echo "EXC-PATCH2 $k -> $v in ${f##*/}"; done
+  done
+  for h in AIza firebase excalidraw-room-persistence cloudfunctions oss-collab oss-ai json.excalidraw.com; do
+    [ "$(cat $P2F | grep -c "$h")" = 0 ] || { echo "EXC-PATCH2 $h left in dist/prod"; exit 1; }
+  done
   ${ESBUILD_WRAP:-} ./node_modules/.bin/esbuild --version
   ${ESBUILD_WRAP:-} ./node_modules/.bin/esbuild entry.js --bundle --format=iife --platform=browser \
     --target=es2022 --minify --charset=utf8 --legal-comments=none --conditions=production \
@@ -92,6 +110,9 @@ build)
   echo "EXC-HOSTS (literal URLs left in the bundle, for the security review):"
   grep -o 'https\?://[A-Za-z0-9.-]*' "$out/excalidraw.js" | sort | uniq -c | sort -rn
   echo "EXC-PROCESS-REFS $(grep -o 'process\.[a-z]*' "$out/excalidraw.js" | sort | uniq -c | tr '\n' ' ')"
+  for h in AIza firebase excalidraw-room-persistence cloudfunctions oss-collab oss-ai json.excalidraw.com; do
+    c=$(grep -ao "$h" "$out/excalidraw.js" | wc -l); echo "EXC-NOHOST $h=$c"; [ "$c" = 0 ] || { echo "EXC-PATCH2 $h in bundle"; exit 1; }
+  done
   if [ -n "${CMP:-}" ]; then
     c=$(sha256sum "$CMP" | cut -d' ' -f1); h=$(sha256sum "$out/excalidraw.js" | cut -d' ' -f1)
     [ "$h" = "$c" ] && echo "EXC-REBUILD IDENTICAL" || { echo "EXC-REBUILD DIFFERS $c"; exit 1; }

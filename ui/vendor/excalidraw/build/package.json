@@ -14,6 +14,10 @@
   },
   "overrides": {
     "react": "19.3.1",
-    "react-dom": "19.3.1"
-  }
+    "react-dom": "19.3.1",
+    "nanoid": "3.3.19",
+    "lodash-es": "4.18.1",
+    "katex": "0.18.2"
+  },
+  "overrides_reason": "OSV: nanoid 3.3.3 (bundled, pinned by @excalidraw/excalidraw) and 4.0.2 -> 3.3.19 (2026-09-10) fixes GHSA-mwcw-c2x4-8c55/-xwg4-73v4-xw9w/-28wg-ghj8-5hjv/-2v37-7h3g-55p8; lodash-es 4.17.21 -> 4.18.1 (2026-04-01) and katex 0.16.47 -> 0.18.2 (2026-08-08), mermaid tree, not bundled. All published before the cutoff."
 }

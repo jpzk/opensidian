@@ -1048,7 +1048,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 ```
 
-## nanoid@3.3.3 — MIT
+## nanoid@3.3.19 — MIT
 
 ```
 The MIT License (MIT)
@@ -1123,6 +1123,30 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+lib/zlib/* (port of zlib 1.2.8) is under the zlib license; notice verbatim from the header of
+package/lib/zlib/deflate.js in the integrity-verified npm tarball:
+
+```
+(C) 1995-2013 Jean-loup Gailly and Mark Adler
+(C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+  claim that you wrote the original software. If you use this software
+  in a product, an acknowledgment in the product documentation would be
+  appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+  misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
 ```
 
 ## path-data-parser@0.1.0 — MIT

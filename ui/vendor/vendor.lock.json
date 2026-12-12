@@ -842,12 +842,12 @@
     {
       "name": "excalidraw",
       "path": "excalidraw/excalidraw.js",
-      "sha256": "a0cbdf2143ee40902d037622c2dd262566ca0523d3a4c74db9225800e27fd643",
+      "sha256": "6fa68068d928b926a885ace7050b5834ea93ee06e41a1ab61f94dae910616210",
       "license": "MIT",
       "$comment": "esbuild IIFE of upstream @excalidraw/excalidraw 0.18.1 (MIT) + react/react-dom 19.3.1: no upstream file matches its bytes; components come from build/package-lock.json (bundled:true = in esbuild metafile inputs; bundled:false = resolved by npm but tree-shaken/stubbed, e.g. @excalidraw/mermaid-to-excalidraw and its mermaid deps, never shipped). Why a build: react/react-dom 19 and several deps (lodash.*, pica, png-chunks-*, ...) ship CommonJS only, so the prebuilt ESM dist/prod cannot load in WebKit without a CJS->ESM transform.",
       "build_dir": "excalidraw/build",
       "package_lock": "excalidraw/build/package-lock.json",
-      "bytes": 4435791,
+      "bytes": 4435130,
       "added": "2026-12-12",
       "loaded_by": "ui/plugins/excalidraw.js injects <script src=vendor/excalidraw/excalidraw.js> on the first open of a drawing (core plugin enabled only); classic IIFE publishing one frozen global window.OpensidianExcalidraw; window.EXCALIDRAW_ASSET_PATH = vendor/excalidraw/ (fonts same-origin)",
       "built_with": {
@@ -860,7 +860,7 @@
         "flags": "--bundle --format=iife --platform=browser --target=es2022 --minify --charset=utf8 --legal-comments=none --conditions=production --define:process.env.NODE_ENV=\"production\" --alias:@excalidraw/mermaid-to-excalidraw=./stub-mermaid.js + MIT banner; run under unshare -rn (no network)",
         "shipped": false
       },
-      "patch": "exactly one: the esm.sh font fallback URL (https://esm.sh/) in dist/prod is rewritten to ./opensidian-no-remote-fallback/ so a missing font never leaves the app origin; build.sh asserts 1 hit before, 0 after",
+      "patch": "two, both asserted by build.sh: (1) the esm.sh font fallback URL in dist/prod is rewritten to ./opensidian-no-remote-fallback/ so a missing font never leaves the app origin (1 hit before, 0 after); (2) every hosted-service VITE_APP_* backend value baked into dist/prod (BACKEND_V2_GET/POST, LIBRARY_URL/BACKEND, PLUS_LP/APP, AI_BACKEND, WS_SERVER_URL, FIREBASE_CONFIG) is blanked: no collab/AI/share/Firebase endpoint or API key in the bundle (one definition each before; 0 hits of AIza/firebase/oss-collab/oss-ai/json.excalidraw.com after)",
       "recipe": "ui/vendor/excalidraw/build/ (package.json, package-lock.json, entry.js, stub-mermaid.js, banner.txt, build.sh): lock (npm --before cutoff) | check (publish dates + integrity vs registry) | fetch (sha512-verified tarballs + SHA256SUMS) | build (offline npm ci from the verified tarballs, patch, esbuild) | bundled (metafile -> package list); CMP=ui/vendor/excalidraw/excalidraw.js asserts byte identity",
       "pin_rule": "every package exact, published on or before 2026-10-31T23:59:59Z (>= 6 weeks before added); lockfile generated with npm --before=2026-10-31T23:59:59Z, every entry re-checked against the registry (time + dist.integrity); @excalidraw/excalidraw pinned to its registry sha512",
       "license_file": "excalidraw/excalidraw.LICENSE (Excalidraw, MIT) + excalidraw/THIRD-PARTY.md (license texts of the 83 bundled packages, from their npm tarballs) + excalidraw/fonts/<Family>/LICENSE (OFL-1.1, Comic Shanns MIT)",
@@ -927,7 +927,7 @@
         },
         {
           "path": "excalidraw/THIRD-PARTY.md",
-          "sha256": "12ca61a63ab682d4ff3c967f83ead91d4315b246784ae6246ecd637d4aa86911"
+          "sha256": "45ea4cf9405b5736edef19b215abe1609235f0c2e0105f106872268b1d489cde"
         },
         {
           "path": "excalidraw/fonts/Excalifont/LICENSE",
@@ -3290,10 +3290,10 @@
         },
         {
           "name": "katex",
-          "version": "0.16.47",
-          "published": "2026-05-16",
+          "version": "0.18.2",
+          "published": "2026-08-08",
           "license": "MIT",
-          "integrity": "sha512-Eeo8Ys1doU1z+x8AZsPpQu+p/QcZBI5PeOo7QGQdy2x2m0MU/hYagBbGOmXwr5KVbEfVuWv9LpnQWeehogurjg==",
+          "integrity": "sha512-3snve4y0SXTMequLim1FMiPvLGElySam0blN5xQZBqEY3lOJz1TnuaaiugnBZBqHzlSAGmFTYL7MCQkORuLKCA==",
           "bundled": false
         },
         {
@@ -3331,10 +3331,10 @@
         },
         {
           "name": "lodash-es",
-          "version": "4.17.21",
-          "published": "2021-02-20",
+          "version": "4.18.1",
+          "published": "2026-04-01",
           "license": "MIT",
-          "integrity": "sha512-mKnC+QJ9pWVzv+C4/U3rRsHapFfHvQFoFB92e52xeyGMcX6/OlIl78je1u8vePzYZSkkogMPJ2yjxxsb89cxyw==",
+          "integrity": "sha512-J8xewKD/Gk22OZbhpOVSwcs60zhd95ESDwezOFuA3/099925PdHJ7OFHNTGtajL3AlZkykD32HykiMo+BIBI8A==",
           "bundled": false
         },
         {
@@ -3379,19 +3379,11 @@
         },
         {
           "name": "nanoid",
-          "version": "3.3.3",
-          "published": "2022-04-18",
+          "version": "3.3.19",
+          "published": "2026-09-10",
           "license": "MIT",
-          "integrity": "sha512-p1sjXuopFs0xg+fPASzQ28agW1oHD7xDsd9Xkf3T15H3c/cifrFHVwrh74PdoklAPi+i7MdRsE47vm2r6JoB+w==",
+          "integrity": "sha512-Y2tUNy4ouw6tq5oDSKeQYGOyhkUBhNOcGV/02KC+6kd9eDGqdZd++mjMiIDilrBYvjEnCYvVtsuHCuP+okSfug==",
           "bundled": true
-        },
-        {
-          "name": "nanoid",
-          "version": "4.0.2",
-          "published": "2023-03-26",
-          "license": "MIT",
-          "integrity": "sha512-7ZtY5KTCNheRGfEFxnedV5zFiORN1+Y1N6zvPTnHQd8ENUvfaDBeuJDZb2bN/oXwXxu3qkTXDzy57W5vAmDTBw==",
-          "bundled": false
         },
         {
           "name": "normalize-path",
@@ -3843,6 +3835,8 @@
     "codemirror/build/banner.txt",
     "codemirror/build/build.sh",
     "fluent/SHA256SUMS",
+    "excalidraw/build/bundled.txt",
+    "excalidraw/build/bundled.txt",
     "excalidraw/build/bundled.txt",
     "excalidraw/build/bundled.txt",
     "excalidraw/build/README.md",

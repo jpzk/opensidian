@@ -20,8 +20,10 @@ cannot be loaded by the WebKit view as-is.
 - `bundled.txt`: the 83 `name@version` actually inside the bundle (esbuild metafile inputs mapped
   through the lock). Packages resolved by npm but not bundled are `bundled:false` in vendor.lock.json.
 - `build.sh`: `lock | check | fetch | build | bundled`. `build` installs offline from sha512-verified
-  tarballs (`npm ci --offline`, no install scripts), applies the ONE patch (the `https://esm.sh/` font
-  fallback becomes a local non-existent path; asserted 1 hit before, 0 after) and runs esbuild under
+  tarballs (`npm ci --offline`, no install scripts), applies two patches (1: the `https://esm.sh/` font
+  fallback becomes a local non-existent path, asserted 1 hit before / 0 after; 2: every hosted-service
+  `VITE_APP_*` backend value (share/library/Plus/AI/collab websocket/Firebase config) is blanked, one
+  definition each before, 0 hits of AIza/firebase/oss-collab/oss-ai/json.excalidraw.com after) and runs esbuild under
   `unshare -rn` when available. `CMP=../excalidraw.js` asserts byte identity.
 
 Built with node v24.22.2 linux-x64 (tarball checked against nodejs.org SHASUMS256.txt).
