@@ -411,3 +411,36 @@ secmic-ask = Ask
 secmic-always = Always allow
 secmic-off = Off
 secmic-forced = Forced off by { $name }.
+
+# --- excalidraw core plugin ---
+## Core Excalidraw plugin (goal excal-core). All ids start with excal-; errors are excal-err-<code>
+## (<code> = MediaError.code in ui/plugins/excalidraw/media.js, or the view/codec error).
+excal-plugin-name = Excalidraw
+excal-plugin-desc = Draw and edit .excalidraw and .excalidraw.md drawings in the vault.
+excal-plugin-stepped-aside = Turned off while the community Excalidraw plugin is enabled.
+excal-settings-title = Excalidraw
+excal-settings-network = Allow network access
+excal-settings-network-desc = Off (default): the drawing editor never connects to the internet. On: “Browse libraries” opens libraries.excalidraw.com in your system browser. Nothing else is turned on: no sharing links, no collaboration, no embedded web content, no images from URLs.
+excal-consent-title = Allow Excalidraw network access?
+excal-consent-body = Excalidraw will be allowed to open libraries.excalidraw.com in your system browser when you choose “Browse libraries”. Nothing else is enabled: no sharing links, no collaboration, no embedded web content, no images from URLs. You can turn this off again in Settings › Excalidraw.
+excal-consent-allow = Allow network
+excal-consent-deny = Keep offline
+excal-cmd-new = Excalidraw: Create new drawing
+excal-ribbon-new = Create new drawing
+excal-new-name = Drawing { $n }
+excal-browse-libraries = Browse libraries
+excal-browse-off = Network access is off. Turn on “Allow network access” in Settings › Excalidraw to browse libraries.
+excal-link-blocked = Links are not opened while network access is off: { $url }
+excal-view-loading = Loading drawing…
+excal-err-open = Could not open { $file }: { $error }
+excal-err-save = Could not save { $file }: { $error }
+excal-err-parse = { $file } is not a valid Excalidraw drawing.
+excal-err-limits = { $file } is too large or too deeply nested to open.
+excal-err-export = Export failed: { $error }
+excal-err-library = The library { $file } could not be imported: { $error }
+excal-err-path = Image “{ $name }” was not loaded: the path is outside the vault or not allowed.
+excal-err-not-found = Image “{ $name }” could not be found in this vault.
+excal-err-too-large = Image “{ $name }” is too large to load.
+excal-err-type = Image “{ $name }” is not a supported image type (PNG, JPEG, GIF, WebP, SVG).
+excal-err-malformed = Image “{ $name }” is damaged and was not loaded.
+excal-err-media-off = Images are not shown: Settings › Security › Render media is off.
