@@ -284,8 +284,13 @@
       const bits = [];
       if (c.hint) bits.push(tr("agent-client-hint", "started from " + c.hint, { program: String(c.hint) }));
       if (c.last) bits.push(tr("agent-client-last", "last call: " + c.last, { name: String(c.last) }));
+      // refused calls of this session; "without a question" = refused silently (mcp::denied rationing)
+      const nr = Number(c.refused) || 0, ns = Number(c.suppressed) || 0;
+      if (nr) bits.push(tr("agent-client-refused", nr + " refused", { n: String(nr) }));
+      if (ns) bits.push(tr("agent-client-suppressed", ns + " without a question", { n: String(ns) }));
       [r] = row(card, name, bits.join(" · ") || null);
       r.dataset.agentclient = String(c.id);
+      r.dataset.agentrefused = String(nr);
       const b = el("button", "sbtn mod-warning", tr("agent-revoke", "Revoke"));
       b.onclick = ev => { ev.stopPropagation(); revoke(c.id); };
       r.appendChild(b);
@@ -340,6 +345,20 @@
     };
     area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line, relative to the vault. Empty = the whole vault."), "include");
     area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. An excluded folder wins over an included one."), "exclude");
+
+    // "Always deny" answers (mcp::denied): refused without a question. Removing one is a change
+    // like any other: agent_set {"askDeny": [...]} -> a native window (before -> after)
+    card = section(adv, "agent-section-askdeny", "Never ask about");
+    row(card, null, tr("agent-askdeny-desc", "Refused calls you answered with Always deny. They stay refused without a question and are only counted. Removing one asks in a system window."));
+    const nd = R.askDeny || [];
+    if (!nd.length) row(card, tr("agent-askdeny-none", "Nothing here."), null);
+    for (const k of nd) {
+      [r] = row(card, String(k), null);
+      r.dataset.agentaskdeny = String(k);
+      const b = el("button", "sbtn", tr("agent-askdeny-remove", "Remove"));
+      b.onclick = ev => { ev.stopPropagation(); set({ askDeny: nd.filter(x => x !== k) }); };
+      r.appendChild(b);
+    }
 
     tcpSection(adv, d);
 
@@ -402,12 +421,15 @@
   const ACTIVE_MS = 4000, FEED_MAX = 500;
   let feed = [], feedOpen = false, on = false, activeT = 0, badge = null, panel = null;
   let tcpAddrs = [];       // the TCP addresses this vault listens on (agent:sessions "tcp", agent_get "tcpAddrs")
+  let refusedN = 0;        // refused calls over the connected sessions (agent:sessions / agent_get "clients[].refused")
+  const refusedOf = cl => (cl || []).reduce((a, c) => a + (Number(c && c.refused) || 0), 0);
   function badgeEl() {
     if (badge) return badge;
     badge = el("div", "status-bar-item");
     badge.id = "agentbadge"; badge.hidden = true; badge.dataset.st = "idle";
     badge.appendChild(el("span", null, tr("agent-badge", "Agent")));
     badge.appendChild(el("span", "agenttcp"));   // "TCP <addr>", warning colour off loopback
+    badge.appendChild(el("span", "agentrefused"));   // "N refused" over every session (agent:sessions), hidden at 0
     badge.setAttribute("role", "button"); badge.tabIndex = 0;
     badge.onclick = ev => { ev.stopPropagation(); feedShow(!feedOpen); };
     badge.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); feedShow(!feedOpen); } };
@@ -422,6 +444,11 @@
     t.textContent = shown.length ? "TCP " + shown.join(", ") : "";
     t.hidden = !shown.length;
     t.classList.toggle("agentwarn", shown.some(a => !loopback(a)));
+    const rf = b.querySelector(".agentrefused"), nr = on ? refusedN : 0;
+    rf.textContent = nr ? tr("agent-badge-refused", nr + " refused", { n: String(nr) }) : "";
+    rf.hidden = !nr;
+    rf.classList.toggle("agentwarn", !!nr);
+    b.dataset.refused = String(nr);
     b.title = last ? tr("agent-badge-last", "Last agent call: " + last.tool + " by " + last.client + ". Click for the activity feed.", { name: String(last.tool || ""), program: String(last.client || "") })
       : tr("agent-badge-idle", "Agent access is on, no agent call yet. Click for the activity feed.");
     if (!on && feedOpen) feedShow(false);
@@ -467,20 +494,23 @@
     if (feedOpen) feedPaint();
     badgePaint();
   }
-  /* census (OPENSIDIAN_CENSUS=1 only): [agentb:<hidden|idle|active>/<feed open 1|0>/<feed rows>/<x>,<y>] */
+  /* census (OPENSIDIAN_CENSUS=1 only): [agentb:<hidden|idle|active>/<feed open 1|0>/<feed rows>/<x>,<y>]
+     [agentref:<refused shown on the badge>/<"Never ask about" rows in the open pane>] */
   function btok() {
     const b = badge; if (!b) return "";
     const r = b.hidden ? null : b.getBoundingClientRect();
-    return " [agentb:" + (b.hidden ? "hidden" : b.dataset.st) + "/" + (feedOpen && panel && !panel.hidden ? 1 : 0) + "/" +
+    const t = " [agentb:" + (b.hidden ? "hidden" : b.dataset.st) + "/" + (feedOpen && panel && !panel.hidden ? 1 : 0) + "/" +
       (panel ? panel.querySelectorAll("li.agentfeed-row").length : 0) +
       (r ? "/" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) : "") + "]";
+    const pg = open() ? document.getElementById("spage") : null;
+    return t + " [agentref:" + (b.dataset.refused || 0) + "/" + (pg ? pg.querySelectorAll("[data-agentaskdeny]").length : 0) + "]";
   }
   // boot: the runtime may have started before this page listened — ask once the vault is bound
   (async () => {
     for (let i = 0; i < 30 && !R; i++) {
       try { await refresh(); } catch (_) { await new Promise(r => setTimeout(r, 1000)); }
     }
-    if (R) { on = !!R.running; tcpAddrs = R.tcpAddrs || []; try { feed = (await inv("agent_activity")) || []; } catch (_) {} badgePaint(); }
+    if (R) { on = !!R.running; tcpAddrs = R.tcpAddrs || []; refusedN = refusedOf(R.clients); try { feed = (await inv("agent_activity")) || []; } catch (_) {} badgePaint(); }
   })();
 
   // opening the pane reads the stored settings again (a plugin may have changed them since; an unsaved draft is dropped)
@@ -492,6 +522,6 @@
     setServed: on => set({ served: !!on }), error: () => err,
   }) });
   // the runtime's session table changed (connect, revoke, access off): the open pane follows
-  try { T.event.listen("agent:sessions", e => { on = !!(e.payload && e.payload.on); tcpAddrs = (e.payload && e.payload.tcp) || []; badgePaint(); if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
+  try { T.event.listen("agent:sessions", e => { on = !!(e.payload && e.payload.on); tcpAddrs = (e.payload && e.payload.tcp) || []; refusedN = refusedOf(e.payload && e.payload.clients); badgePaint(); if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
   try { T.event.listen("agent:activity", e => onActivity(e.payload)); } catch (_) {}
 })();
