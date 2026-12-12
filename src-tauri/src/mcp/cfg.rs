@@ -482,4 +482,294 @@ mod tests {
             Ok(Change::Commands { vault: V.into(), ids: vec!["graph:open".into()] })
         );
     }
+
+    // ---- per-vault access (each vault its own config, default off) and its TCP transport ----
+
+    const W: &str = "fedcba9876543210fedcba9876543210";
+    const FA: &str = "11:22";
+    const FB: &str = "33:44";
+
+    fn key(id: &str, folder: Option<&str>) -> Key {
+        Key { id: id.into(), folder: folder.map(str::to_string) }
+    }
+
+    /// `ops` applied through cfgstore (the only writer), read back
+    fn write(tag: &str, start: Value, ops: &[Change]) -> Access {
+        let d = tmp(tag);
+        let (cfg, locks) = (d.join(".opensidian.json"), d.join("locks"));
+        fs::write(&cfg, start.to_string()).unwrap();
+        let ops: Vec<Op> = ops.iter().cloned().map(Op::Agent).collect();
+        update_in(&locks, &cfg, &ops).unwrap();
+        Access::from_cfg(&read_value_in(&locks, &cfg))
+    }
+
+    #[test]
+    fn agent_vault_without_a_stored_entry_is_not_served() {
+        let (a, b) = (key(V, Some(FA)), key(W, Some(FB)));
+        // the master switch alone serves no vault
+        let acc = Access::from_cfg(&json!({KEY: {"enabled": true}}));
+        assert!(!acc.served(&a) && !acc.served(&b));
+        assert!(!Access::default().served(&a));
+        assert_eq!(report(&acc.view(&a), V)["served"], false);
+        // vault A on: A is served, B (no entry) is not
+        let acc = Access::from_cfg(&json!({KEY: {"enabled": true, "vaults": {V: {"folder": FA, "served": true}}}}));
+        assert!(acc.served(&a));
+        assert!(!acc.served(&b), "enabling vault A must not serve vault B");
+        // the master switch off serves nothing, whatever a vault says
+        let acc = Access::from_cfg(&json!({KEY: {"enabled": false, "vaults": {V: {"folder": FA, "served": true}}}}));
+        assert!(!acc.served(&a));
+        // a stored entry that never said "served" (written by this version) is off
+        let acc = Access::from_cfg(&json!({KEY: {"enabled": true, "vaults": {V: {"folder": FA, "mode": "edit"}}}}));
+        assert!(!acc.served(&a));
+    }
+
+    #[test]
+    fn agent_enabling_vault_a_leaves_vault_b_off() {
+        let (a, b) = (key(V, Some(FA)), key(W, Some(FB)));
+        let on_a = [Change::Bind { vault: V.into(), folder: FA.into() }, Change::Served { vault: V.into(), on: true }];
+        // from nothing
+        let acc = write("iso1", json!({}), &on_a);
+        assert!(acc.enabled && acc.served(&a));
+        assert!(!acc.served(&b));
+        // B has an entry from before per-vault access while access was off: it stays off
+        let acc = write("iso2", json!({KEY: {"enabled": false, "vaults": {W: {"mode": "edit"}}}}), &on_a);
+        assert!(acc.served(&a));
+        assert!(!acc.served(&b), "a pre-upgrade entry of B is not switched on by A");
+        // B configured (mode, tools) but never switched on: still off
+        let acc = write(
+            "iso3",
+            json!({}),
+            &[
+                Change::Bind { vault: W.into(), folder: FB.into() },
+                Change::Mode { vault: W.into(), mode: "read".into() },
+                on_a[0].clone(),
+                on_a[1].clone(),
+            ],
+        );
+        assert!(acc.served(&a) && !acc.served(&b));
+        assert_eq!(acc.view(&b).mode(W), Mode::Read);
+        // the master switch off turns every vault off; switching A on again does not bring B back
+        let both = write(
+            "iso4",
+            json!({}),
+            &[
+                Change::Bind { vault: W.into(), folder: FB.into() },
+                Change::Served { vault: W.into(), on: true },
+                on_a[0].clone(),
+                on_a[1].clone(),
+                Change::Enabled(false),
+                on_a[1].clone(),
+            ],
+        );
+        assert!(both.served(&a));
+        assert!(!both.served(&b), "the kill switch turned B off; only B's own switch turns it on");
+        // switching a vault off is that vault only
+        let acc = write(
+            "iso5",
+            json!({}),
+            &[
+                Change::Bind { vault: W.into(), folder: FB.into() },
+                Change::Served { vault: W.into(), on: true },
+                on_a[0].clone(),
+                on_a[1].clone(),
+                Change::Served { vault: V.into(), on: false },
+            ],
+        );
+        assert!(!acc.served(&a) && acc.served(&b));
+    }
+
+    #[test]
+    fn agent_entry_is_bound_to_the_folder_identity() {
+        let stored = json!({KEY: {"enabled": true, "vaults": {V: {"folder": FA, "served": true, "mode": "edit", "commands": ["graph:open"],
+            "tcp": {"on": true, "port": 47300, "token": "ab".repeat(32)}}}}});
+        let acc = Access::from_cfg(&stored);
+        assert!(acc.served(&key(V, Some(FA))));
+        // another folder at the same path (same vault id) inherits nothing
+        let other = key(V, Some("99:1"));
+        assert!(!acc.served(&other));
+        let view = acc.view(&other);
+        assert_eq!(view.mode(V), Mode::Suggest);
+        assert!(view.vault(V).commands.is_empty());
+        assert!(!view.vault(V).tcp.on && view.vault(V).tcp.token.is_empty() && view.vault(V).tcp.port.is_none());
+        assert_eq!(report(&view, V)["mode"], "suggest");
+        // a folder without an identity (no birth time) is never served
+        assert!(!acc.served(&key(V, None)));
+        // the id is the canonical path's, the folder the directory's identity
+        let d = tmp("fid");
+        let k = Key::of(&d);
+        assert_eq!(k.id, crate::filehist::vault_id(&d));
+        assert_eq!(k.folder, crate::plugins::dir_identity(&d.canonicalize().unwrap()));
+        // binding to another folder replaces the old entry with a fresh, off one
+        let acc = write("rebind", stored, &[Change::Bind { vault: V.into(), folder: "99:1".into() }]);
+        assert!(!acc.served(&other));
+        assert_eq!(acc.view(&other).vault(V).commands, Vec::<String>::new());
+        assert!(acc.view(&other).vault(V).tcp.token.is_empty());
+        assert!(!acc.served(&key(V, Some(FA))), "the old folder's entry is gone");
+    }
+
+    #[test]
+    fn agent_legacy_entries_are_bound_on_first_boot() {
+        // before per-vault access: a vault entry with no folder, served by the global switch
+        let old = json!({KEY: {"enabled": true, "vaults": {V: {"mode": "edit"}}}});
+        let acc = Access::from_cfg(&old);
+        let a = key(V, Some(FA));
+        assert!(acc.served(&a), "honoured for a folder with an identity, until it is bound");
+        assert!(!acc.served(&key(V, None)), "never for a folder without one");
+        let bind = bind_legacy(&acc, &a).expect("the first boot binds it");
+        assert_eq!(bind, Change::Bind { vault: V.into(), folder: FA.into() });
+        assert!(bind_legacy(&acc, &key(V, None)).is_none());
+        let acc = write("legacy", old, &[bind]);
+        assert!(acc.served(&a));
+        assert_eq!(acc.view(&a).mode(V), Mode::Edit, "the settings are kept");
+        assert_eq!(acc.vault(V).folder.as_deref(), Some(FA));
+        assert!(bind_legacy(&acc, &a).is_none(), "bound once");
+        assert!(!acc.served(&key(V, Some("99:1"))), "after binding another folder at the path inherits nothing");
+        // access was off: the bound entry is off
+        let acc = write("legacy-off", json!({KEY: {"enabled": false, "vaults": {V: {"mode": "edit"}}}}), &[Change::Bind { vault: V.into(), folder: FA.into() }]);
+        assert!(!acc.served(&a));
+        let frozen = write("legacy-off2", json!({KEY: {"enabled": false, "vaults": {V: {}}}}), &[Change::Enabled(true)]);
+        assert!(!frozen.vault(V).served, "an old entry keeps the state it had when the master switch is turned on");
+        // nothing stored: nothing to bind
+        assert!(bind_legacy(&Access::default(), &a).is_none());
+    }
+
+    #[test]
+    fn agent_per_vault_changes_need_a_folder_identity() {
+        let none = key(V, None);
+        assert!(require_identity(&none, &Change::Served { vault: V.into(), on: true }).is_err());
+        assert!(require_identity(&none, &Change::TcpOn { vault: V.into(), on: true }).is_err());
+        assert!(require_identity(&none, &Change::Mode { vault: V.into(), mode: "edit".into() }).is_err());
+        // switching off never needs one
+        assert!(require_identity(&none, &Change::Served { vault: V.into(), on: false }).is_ok());
+        assert!(require_identity(&none, &Change::Enabled(false)).is_ok());
+        assert!(require_identity(&key(V, Some(FA)), &Change::Served { vault: V.into(), on: true }).is_ok());
+        // the folder a Bind records has the identity shape
+        assert!(validate(Change::Bind { vault: V.into(), folder: "x".into() }).is_err());
+        assert!(validate(Change::Bind { vault: V.into(), folder: FA.into() }).is_ok());
+    }
+
+    #[test]
+    fn agent_serving_a_vault_and_opening_a_port_need_consent_naming_the_vault() {
+        let off = Access::default();
+        let served = Access::from_cfg(&json!({KEY: {"enabled": true, "vaults": {V: {"folder": FA, "served": true}}}}));
+        let asked = |stored: &Access, c: Change| -> Option<String> {
+            let mut seen = None;
+            let out = set_with(stored, c, "/my/vault A", V, |_, q| {
+                seen = Some(q.body().to_string());
+                false
+            });
+            assert_eq!(out, Ok(None), "a change that asks writes nothing without the Allow");
+            seen
+        };
+        // serving: asks, names the vault; without Allow nothing is written
+        let on = Change::Served { vault: V.into(), on: true };
+        let q = asked(&off, on.clone()).expect("serving a vault asks");
+        assert!(q.contains("/my/vault A"), "{q}");
+        assert_eq!(set_with(&off, on.clone(), "/v", V, |_, _| false), Ok(None));
+        assert_eq!(set_with(&off, on.clone(), "/v", V, |_, _| true), Ok(Some(on.clone())));
+        // the master on but this vault off still asks
+        assert!(needs_consent(&Access { enabled: true, ..Access::default() }, &on));
+        // already served, or switching off: no question
+        assert!(!needs_consent(&served, &on));
+        assert!(!needs_consent(&served, &Change::Served { vault: V.into(), on: false }));
+        // raising the mode of the vault asks (existing rule, per vault)
+        assert!(needs_consent(&served, &Change::Mode { vault: V.into(), mode: "edit".into() }));
+        // opening the TCP port asks, naming the vault and the loopback address
+        let tcp = Change::TcpOn { vault: V.into(), on: true };
+        let q = asked(&served, tcp.clone()).expect("opening a port asks");
+        assert!(q.contains("/my/vault A") && q.contains("127.0.0.1"), "{q}");
+        assert!(!q.contains("reachable from the network"), "loopback is not network: {q}");
+        assert_eq!(set_with(&served, tcp.clone(), "/v", V, |_, _| false), Ok(None));
+        assert!(!needs_consent(&served, &Change::TcpOn { vault: V.into(), on: false }));
+        // a non-loopback address asks with its own text
+        let net = Change::TcpBind { vault: V.into(), addr: "100.64.1.2".into(), network: true };
+        let q = asked(&served, net.clone()).expect("a network address asks");
+        assert!(q.contains("/my/vault A") && q.contains("100.64.1.2") && q.contains("reachable from the network"), "{q}");
+        assert_eq!(set_with(&served, net, "/v", V, |_, _| false), Ok(None));
+        // back to loopback: no question
+        assert!(!needs_consent(&served, &Change::TcpBind { vault: V.into(), addr: "127.0.0.1".into(), network: false }));
+        // allowing another Host or Origin widens who may talk to it: asks
+        assert!(needs_consent(&served, &Change::TcpAllow { vault: V.into(), hosts: vec!["notes.tailnet.ts.net".into()], origins: vec![] }));
+        assert!(!needs_consent(&served, &Change::TcpAllow { vault: V.into(), hosts: vec![], origins: vec![] }));
+        // a new token or another port lowers nothing
+        assert!(!needs_consent(&served, &Change::TcpToken { vault: V.into(), token: new_token() }));
+        assert!(!needs_consent(&served, &Change::TcpPort { vault: V.into(), port: Some(47300) }));
+    }
+
+    #[test]
+    fn agent_non_loopback_bind_needs_the_network_option() {
+        let bind = |addr: &str, network: bool| validate(Change::TcpBind { vault: V.into(), addr: addr.into(), network });
+        assert!(bind("127.0.0.1", false).is_ok());
+        assert!(bind("::1", false).is_ok());
+        for addr in ["100.64.1.2", "0.0.0.0", "::", "192.168.1.5"] {
+            assert!(bind(addr, false).is_err(), "{addr} without the network option");
+            assert!(bind(addr, true).is_ok(), "{addr} with it");
+        }
+        // loopback never carries the network flag
+        assert_eq!(bind("127.0.0.1", true), Ok(Change::TcpBind { vault: V.into(), addr: "127.0.0.1".into(), network: false }));
+        for bad in ["localhost", "", "127.0.0.1:80", "1.2.3"] {
+            assert!(bind(bad, false).is_err(), "{bad:?}");
+        }
+        // stored: a non-loopback address without the flag is read as loopback
+        let acc = Access::from_cfg(&json!({KEY: {"vaults": {V: {"folder": FA, "tcp": {"bind": "0.0.0.0"}}}}}));
+        assert_eq!(acc.vault(V).tcp.bind, "127.0.0.1");
+        assert!(!acc.vault(V).tcp.network);
+        let acc = Access::from_cfg(&json!({KEY: {"vaults": {V: {"folder": FA, "tcp": {"bind": "100.64.1.2", "network": true}}}}}));
+        assert_eq!((acc.vault(V).tcp.bind.as_str(), acc.vault(V).tcp.network), ("100.64.1.2", true));
+        // the default
+        assert_eq!(Access::default().vault(V).tcp.bind, "127.0.0.1");
+    }
+
+    #[test]
+    fn agent_tcp_port_is_checked_and_not_shared_between_vaults() {
+        let port = |p: Option<u16>| validate(Change::TcpPort { vault: V.into(), port: p });
+        assert!(port(None).is_ok(), "auto");
+        assert!(port(Some(47300)).is_ok());
+        assert!(port(Some(80)).is_err() && port(Some(0)).is_err());
+        assert!(PORT_AUTO.contains(&47210) && PORT_AUTO.contains(&47259));
+        let other = Access::from_cfg(&json!({KEY: {"vaults": {W: {"folder": FB, "tcp": {"port": 47300}}}}}));
+        let r = set_with(&other, Change::TcpPort { vault: V.into(), port: Some(47300) }, "/v", V, |_, _| true);
+        assert!(r.is_err(), "{r:?}");
+        assert!(set_with(&other, Change::TcpPort { vault: V.into(), port: Some(47301) }, "/v", V, |_, _| true).is_ok());
+        // a forged op naming the other vault's port writes nothing
+        let mut v = json!({KEY: {"vaults": {W: {"folder": FB, "tcp": {"port": 47300}}, V: {"folder": FA, "served": true}}}});
+        crate::cfgstore::apply(&mut v, &[Op::Agent(Change::TcpPort { vault: V.into(), port: Some(47300) })]);
+        assert_eq!(Access::from_cfg(&v).vault(V).tcp.port, None);
+        crate::cfgstore::apply(&mut v, &[Op::Agent(Change::TcpPort { vault: V.into(), port: Some(47301) })]);
+        assert_eq!(Access::from_cfg(&v).vault(V).tcp.port, Some(47301));
+    }
+
+    #[test]
+    fn agent_tcp_token_is_random_hex_and_never_printed() {
+        let (t1, t2) = (new_token(), new_token());
+        assert_eq!(t1.expose().len(), 64, "256 bits");
+        assert!(t1.expose().bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert_ne!(t1, t2);
+        let c = Change::TcpToken { vault: V.into(), token: t1.clone() };
+        assert!(!format!("{c:?}").contains(t1.expose()), "Debug of a change hides the token");
+        let acc = write("tok", json!({}), &[Change::Bind { vault: V.into(), folder: FA.into() }, c]);
+        assert_eq!(acc.vault(V).tcp.token, t1);
+        assert!(!format!("{acc:?}").contains(t1.expose()), "Debug of the state hides the token");
+        // only a well-formed token is written
+        assert!(validate(Change::TcpToken { vault: V.into(), token: Secret::new("abc".into()) }).is_err());
+        // the page asks for a new one; Rust makes it
+        let Change::TcpToken { token, .. } = change_from_page(&json!({"tcpToken": "regenerate"}), V).unwrap() else { panic!() };
+        assert_eq!(token.expose().len(), 64);
+        // the Settings page of the vault sees its own token (to copy it), nothing else does
+        assert_eq!(report(&acc.view(&key(V, Some(FA))), V)["tcp"]["token"], t1.expose());
+    }
+
+    #[test]
+    fn agent_page_changes_are_for_the_window_vault() {
+        assert_eq!(change_from_page(&json!({"served": true}), V), Ok(Change::Served { vault: V.into(), on: true }));
+        assert_eq!(change_from_page(&json!({"tcp": true}), V), Ok(Change::TcpOn { vault: V.into(), on: true }));
+        assert_eq!(change_from_page(&json!({"tcpPort": 47301}), V), Ok(Change::TcpPort { vault: V.into(), port: Some(47301) }));
+        assert_eq!(change_from_page(&json!({"tcpPort": "auto"}), V), Ok(Change::TcpPort { vault: V.into(), port: None }));
+        assert_eq!(
+            change_from_page(&json!({"tcpBind": "100.64.1.2", "network": true}), V),
+            Ok(Change::TcpBind { vault: V.into(), addr: "100.64.1.2".into(), network: true })
+        );
+        // the page cannot name a vault: a "vault" field is ignored
+        assert_eq!(change_from_page(&json!({"served": true, "vault": W}), V), Ok(Change::Served { vault: V.into(), on: true }));
+    }
 }

@@ -656,6 +656,7 @@ mod tests {
         let conf = Conf {
             root: root.clone(),
             vault_id: crate::filehist::vault_id(&root),
+            folder: crate::plugins::dir_identity(&root),
             sock_dir: dir.clone(),
             uid: sock::uid(),
             ask: Arc::new(move |k, q: consent::Question| {
@@ -992,5 +993,34 @@ mod tests {
         fs::write(&f, "{not json").unwrap();
         let t3 = start("keep", true);
         assert!(t3.rt.tools.state().to_json()["proposals"]["proposals"].as_array().unwrap().is_empty());
+    }
+
+    /// vault A on, vault B off (each its own process in the app; here two runtimes): B serves
+    /// nothing, not its own socket and not the default one, and an initialize to A's works
+    #[test]
+    fn mcp_server_serves_only_the_vaults_switched_on() {
+        let (a, b) = (setup("isoA", true), setup("isoB", true));
+        let key_a = super::super::cfg::Key { id: a.rt.conf.vault_id.clone(), folder: a.rt.conf.folder.clone() };
+        assert!(key_a.folder.is_some(), "the test dir has a folder identity");
+        let both = Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {
+            a.rt.conf.vault_id.clone(): {"folder": key_a.folder.clone().unwrap(), "served": true}
+        }}}));
+        a.rt.apply(&both).unwrap();
+        b.rt.apply(&both).unwrap();
+        assert!(a.rt.is_on() && !a.rt.sockets().is_empty());
+        assert!(!b.rt.is_on(), "vault B was never switched on");
+        assert!(b.rt.sockets().is_empty());
+        assert!(!b.dir.join(sock::sock_name(Some(&b.rt.conf.vault_id))).exists());
+        assert!(!b.dir.join(sock::SOCK_NAME).exists());
+        let mut c = C::open(&a);
+        assert!(c.init()["result"]["protocolVersion"].is_string());
+        // the master switch on with no entry for B: still nothing
+        b.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true}}))).unwrap();
+        assert!(!b.rt.is_on());
+        // A's entry bound to another folder at A's path: A stops
+        a.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {
+            a.rt.conf.vault_id.clone(): {"folder": "1:1", "served": true}
+        }}}))).unwrap();
+        assert!(!a.rt.is_on(), "an entry of another folder does not serve this one");
     }
 }
