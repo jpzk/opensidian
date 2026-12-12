@@ -106,6 +106,33 @@
     const { X, app } = deps;
     const changed = () => { if (typeof deps.changed === "function") try { deps.changed(); } catch (_) {} };
     const views = new Set();
+    /* input census [exin:] (diagnostic, harness reads it on a FAIL): where the last pointerdown / keydown landed
+       (window capture = before anyone), which view's host it reached, what held focus, and whether the window
+       bubble saw it (b) and saw it defaultPrevented (dp). Descriptors are tag.class, census-safe, short */
+    const inp = { pd: 0, pdIn: 0, pdT: "-", kd: 0, kdIn: 0, kdT: "-", kdA: "-", kdK: "-", kdB: 0, kdDp: 0 };
+    const desc = el => {
+      if (!el || !el.tagName) return el === document ? "doc" : "-";
+      const c = typeof el.className === "string" ? el.className.trim().split(/\s+/)[0] : "";
+      return (el.tagName.toLowerCase() + (c ? "." + c : "")).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 28);
+    };
+    const inView = el => { for (const v of views) if (v.hostEl && el && v.hostEl.contains(el)) return v; return null; };
+    let inpOn = false;
+    function inpInstall() {
+      if (inpOn || typeof window === "undefined" || !window.addEventListener) return;
+      inpOn = true;
+      window.addEventListener("pointerdown", e => {
+        inp.pd++; inp.pdT = desc(e.target);
+        const v = inView(e.target); if (v) { inp.pdIn++; inp.pdT += "@" + (v.mid || 0); }
+      }, true);
+      window.addEventListener("keydown", e => {
+        inp.kd++; inp.kdT = desc(e.target); inp.kdA = desc(document.activeElement);
+        inp.kdK = String(e.key || "").length === 1 ? "c" : String(e.key || "-").slice(0, 8);
+        if (inView(e.target)) inp.kdIn++;
+      }, true);
+      window.addEventListener("keydown", e => { inp.kdB++; if (e.defaultPrevented) inp.kdDp++; }, false);
+    }
+    const inpTok = () => " [exin:pd=" + inp.pd + "/" + inp.pdIn + ",pt=" + inp.pdT + ",kd=" + inp.kd + "/" + inp.kdIn + ",kt=" + inp.kdT +
+      ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]";
     const loadLog = { n: 0, last: "-" };   // diagnostic: loads and the element count each one parsed from disk ([exld:] census)
 
     /* the props that keep the editor offline (see header). Network-on props are added in ONE place
@@ -258,6 +285,8 @@
         }, true);
         this.errEl = null; this.libEl = null;
         views.add(this);
+        inpInstall();
+        this.oc = 0; this.ocStale = 0;
         this.netSync();
       }
       /* the Browse libraries control exists only while network access is on ([exlib:x,y]) */
@@ -384,7 +413,7 @@
             this.grabFocus();
             changed();
           },
-          onChange: (els, st, files) => { if (mid === this.mid) this.onEdit(els, files); },
+          onChange: (els, st, files) => { if (mid === this.mid) { this.oc++; this.onEdit(els, files); } else this.ocStale++; },
         });
       }
       /* the parsed scene must be what the CURRENT instance shows: if initialData did not land (el0 = live count at
@@ -498,6 +527,9 @@
         try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
         changed();
       }
+      toolOf() { try { const s = this.api && this.api.getAppState(); return s && s.activeTool ? String(s.activeTool.type).slice(0, 10) : "-"; } catch (_) { return "?"; } }
+      /* views whose editor is still mounted (root) and whose container is in the DOM: must be the open tabs */
+      liveViews() { let n = 0; for (const v of views) if (v.root && v.containerEl && v.containerEl.isConnected) n++; return n; }
       liveCount() {
         const a = this.api; if (!a) return 0;
         try { return a.getSceneElements().length; } catch (_) { return 0; }
@@ -514,7 +546,8 @@
           "|" + Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "," + Math.round(r.height) + "]" +
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
           ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
-          ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",aid=" + (this.apiMid || 0) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + "]" + this.libTok();
+          ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",aid=" + (this.apiMid || 0) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
+          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "]" + inpTok() + this.libTok();
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";

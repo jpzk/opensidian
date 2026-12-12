@@ -6765,6 +6765,7 @@ async function loadActive(g) {
   if (g.unkEl) g.unkEl.hidden = !(t && t.kind === "unk");
   if (g.emptyEl) g.emptyEl.hidden = true;   // #242: shown again below only while this group is the empty leaf
   if (PVHOST) PVHOST.hide(g, t);   // plugin-views: another tab shows -> this pane's plugin views hide
+  if (PVHOST && PVHOST.sweepShown) try { PVHOST.sweepShown(); } catch (e) { console.error("[plugin] sweep:", e); }   // goal excal-core: a closed plugin-view tab closes its view (restricted mode has no focusTick sweep)
   if (t && t.kind === "unk") {      // W4: a kept leaf we have no view for — say so, keep it, touch nothing
     showEditor(g);                  // stops a graph sim this pane may have been running
     g.status.hidden = true;
