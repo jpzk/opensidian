@@ -36,7 +36,7 @@ use crate::consent;
 use crate::index::Index;
 use opensidian_mcp_core::exec::{VaultState, VaultTools};
 use opensidian_mcp_core::policy::Policy;
-use opensidian_mcp_core::protocol::{error_response, Server};
+use opensidian_mcp_core::protocol::{error_response, Decision, DeniedCall, DeniedHook, Server};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -50,6 +50,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 pub type Asker = Arc<dyn Fn(consent::Kind, consent::Question) -> bool + Send + Sync>;
 /// UI events (name, payload); production = the window's emit
 pub type Events = Arc<dyn Fn(&str, &Value) + Send + Sync>;
+/// the denied-call question (mcp::denied); production = consent::ask_denied_sync on the window
+pub type DeniedAsker = Arc<dyn Fn(consent::Question) -> super::denied::Reply + Send + Sync>;
+/// write what a denied-call answer stores (Allow always, Always deny) through the one config
+/// writer and bring the runtime in line; production = cfgstore + agent_sync
+pub type Persist = Arc<dyn Fn(Vec<super::cfg::Change>) -> Result<(), String> + Send + Sync>;
 
 /// the longest line a client may send (a note_edit of a big note fits)
 pub const LINE_MAX: u64 = 16 * 1024 * 1024;
@@ -71,6 +76,8 @@ pub struct Conf {
     pub sock_dir: PathBuf,
     pub uid: u32,
     pub ask: Asker,
+    pub ask_denied: DeniedAsker,
+    pub persist: Persist,
     pub events: Events,
     /// `<app data>/provenance/<vault id>/` (next to File recovery's history/): the
     /// proposal store and the provenance overlays are kept here; None = not kept
@@ -152,6 +159,8 @@ struct TSess {
     /// the protocol revision negotiated at initialize (MCP-Protocol-Version must match)
     proto: Option<String>,
     work: Arc<Mutex<Work>>,
+    /// the protocol session label (Server::session): the key of its refusal counts
+    label: String,
 }
 
 /// one accept loop of the TCP listener
@@ -190,6 +199,9 @@ struct State {
     tsess: BTreeMap<String, TSess>,
     activity: VecDeque<Value>,
     next_id: u64,
+    /// the stored settings as this vault sees them (Access::view), from the last apply: what a
+    /// denied-call question offers and extends
+    access: Access,
 }
 
 pub struct Runtime {
@@ -204,6 +216,8 @@ pub struct Runtime {
     slots: Slots,
     /// TCP connection questions of this vault (one open, LIMITS.consent_per_min a minute)
     budget: Mutex<Budget>,
+    /// the rationing of denied-call questions (mcp::denied): one per process, as the runtime
+    denied: Mutex<super::denied::Gate>,
 }
 
 fn now_ms() -> u64 {
@@ -257,6 +271,7 @@ impl Runtime {
             saved,
             slots: Slots::new(LIMITS.conns),
             budget: Mutex::new(Budget::new(LIMITS.consent_per_min, 1)),
+            denied: Mutex::new(super::denied::Gate::new()),
         })
     }
 
@@ -306,6 +321,7 @@ impl Runtime {
         // served only when the master switch is on AND this vault's own entry, bound to this
         // folder, is on: another vault's switch never serves this one
         let key = self.key();
+        self.st().access = access.view(&key);
         if !access.served(&key) {
             self.stop();
             return Ok(());
@@ -351,7 +367,7 @@ impl Runtime {
         };
         if let Some(l) = old {
             close_tcp(l);
-            drop(ended);
+            self.denied_end(ended.into_values().map(|s| s.label));
             self.emit_sessions(); // sessions ended and / or the badge drops the address
         }
         if !want {
@@ -470,16 +486,17 @@ impl Runtime {
 
     /// access off: stop accepting, close every session with DISABLED_MSG, remove the sockets
     pub fn stop(&self) {
-        let (socks, sessions, tcp) = {
+        let (socks, sessions, tcp, labels) = {
             let mut st = self.st();
             if !st.on {
                 return;
             }
             st.on = false;
             st.gen += 1;
-            st.tsess.clear();
-            (std::mem::take(&mut st.socks), std::mem::take(&mut st.sessions), st.tcp.take())
+            let labels: Vec<String> = std::mem::take(&mut st.tsess).into_values().map(|s| s.label).collect();
+            (std::mem::take(&mut st.socks), std::mem::take(&mut st.sessions), st.tcp.take(), labels)
         };
+        self.denied_end(labels);
         if let Some(l) = tcp {
             close_tcp(l);
         }
@@ -514,6 +531,54 @@ impl Runtime {
         }
     }
 
+    /// the hook a session's Server calls with a call the policy refused (mcp::denied). Weak: a
+    /// TCP session's Server lives in the runtime's own state, so a strong handle would keep it.
+    fn denied_hook(self: &Arc<Self>) -> DeniedHook {
+        let rt = Arc::downgrade(self);
+        Arc::new(move |c: &DeniedCall| match rt.upgrade() {
+            Some(rt) => rt.on_denied(c),
+            None => Decision::Deny,
+        })
+    }
+
+    /// a refused call: rationed and maybe asked (BLOCKS while the dialog is up; this session's
+    /// call waits, nothing else does), then what the answer stores is written through the one
+    /// config writer. A write that fails stores nothing and turns Allow always into Allow once
+    /// (the user did allow this call; the session's policy is not widened).
+    fn on_denied(&self, c: &DeniedCall) -> Decision {
+        let access = self.st().access.clone();
+        let vault = self.conf.root.to_string_lossy().into_owned();
+        let out = super::denied::decide(&self.denied, &access, &self.conf.vault_id, &vault, c, now_ms(), |q| (self.conf.ask_denied)(q));
+        let mut decision = out.decision;
+        if !out.persist.is_empty() {
+            match (self.conf.persist)(out.persist) {
+                Ok(()) => eprintln!("[agent] a refused {:?} call: the answer was stored", c.tool),
+                Err(e) => {
+                    eprintln!("[agent] a refused {:?} call: the answer was not stored: {e}", c.tool);
+                    if decision == Decision::AllowAlways {
+                        decision = Decision::AllowOnce;
+                    }
+                }
+            }
+        }
+        eprintln!("[agent] a refused {:?} call: {decision:?}", c.tool);
+        self.emit_sessions(); // the refusal counts changed
+        decision
+    }
+
+    /// sessions gone: their refusal counts and rationing state go with them
+    fn denied_end(&self, labels: impl IntoIterator<Item = String>) {
+        let mut g = self.denied.lock().unwrap_or_else(|e| e.into_inner());
+        for l in labels {
+            g.end_session(&l);
+        }
+    }
+
+    /// one session's refusal counts for the Settings page
+    fn denied_counts(&self, label: &str) -> super::denied::Counts {
+        self.denied.lock().unwrap_or_else(|e| e.into_inner()).counts(label)
+    }
+
     /// end one session (the Settings page's revoke); false = no such session
     pub fn revoke(&self, id: u64) -> bool {
         let s = {
@@ -521,6 +586,10 @@ impl Runtime {
             if let Some(sid) = st.tsess.iter().find(|(_, s)| s.id == id).map(|(k, _)| k.clone()) {
                 if let Some(s) = st.tsess.remove(&sid) {
                     eprintln!("[agent] revoked session {id} ({}, TCP)", s.client);
+                    drop(st);
+                    self.denied_end([s.label]);
+                    self.emit_sessions();
+                    return true;
                 }
                 drop(st);
                 self.emit_sessions();
@@ -537,16 +606,21 @@ impl Runtime {
         true
     }
 
-    /// the connected clients for the Settings page / the title suffix
+    /// the connected clients for the Settings page / the title suffix; "refused" = the session's
+    /// refused calls, "suppressed" = the ones refused without a question (mcp::denied)
     pub fn clients(&self) -> Vec<Value> {
         let st = self.st();
         let mut v: Vec<Value> = st
             .sessions
-            .values()
-            .map(|s| json!({"id": s.id, "client": s.client, "hint": s.hint, "since": s.since_ms, "last": s.last, "via": "socket"}))
+            .iter()
+            .map(|(t, s)| {
+                let n = self.denied_counts(t);
+                json!({"id": s.id, "client": s.client, "hint": s.hint, "since": s.since_ms, "last": s.last, "via": "socket", "refused": n.refused, "suppressed": n.suppressed})
+            })
             .collect();
         v.extend(st.tsess.values().map(|s| {
-            json!({"id": s.id, "client": s.client, "hint": format!("TCP {}", s.remote), "since": s.since_ms, "last": s.last, "via": "tcp"})
+            let n = self.denied_counts(&s.label);
+            json!({"id": s.id, "client": s.client, "hint": format!("TCP {}", s.remote), "since": s.since_ms, "last": s.last, "via": "tcp", "refused": n.refused, "suppressed": n.suppressed})
         }));
         v
     }
@@ -723,6 +797,7 @@ impl Runtime {
                 match self.admit(&client, hint.as_deref(), &conn, &out, &ready) {
                     Some(t) => {
                         server.session = t.clone();
+                        server.denied = Some(self.denied_hook());
                         token = Some(t);
                     }
                     None => {
@@ -777,6 +852,9 @@ impl Runtime {
             };
         }
         server.close();
+        if let Some(t) = token.clone() {
+            self.denied_end([t]);
+        }
         if let Some(t) = token {
             let gone = self.st().sessions.remove(&t);
             if let Some(s) = gone {
@@ -897,6 +975,7 @@ impl Runtime {
             return match gone {
                 Some(t) => {
                     eprintln!("[agent] session {} ({}, TCP) ended", t.id, t.client);
+                    self.denied_end([t.label]);
                     self.emit_sessions();
                     (200, None, Vec::new()) // not 204: every answer carries a Content-Length
                 }
@@ -993,6 +1072,7 @@ impl Runtime {
         // session label is another random value, so the handle never lands in any state
         let (Some(sid), Some(label)) = (http::session_id(), token()) else { return (503, None, Vec::new()) };
         let mut server = Server::for_vault(&label, policy, self.tools.clone());
+        server.denied = Some(self.denied_hook());
         let mut host = AppHost::new(self.conf.root.clone(), Arc::clone(&self.index), Arc::clone(&self.shared));
         let lines = server.handle_line(&mut host, &msg.to_string());
         let res = lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == msg.get("id"));
@@ -1010,7 +1090,7 @@ impl Runtime {
             let id = st.next_id;
             st.tsess.insert(
                 sid.clone(),
-                TSess { id, client: client.clone(), remote: peer, since_ms: now_ms(), last: None, proto, work: Arc::new(Mutex::new(Work { server, host, gen })) },
+                TSess { id, client: client.clone(), remote: peer, since_ms: now_ms(), last: None, proto, work: Arc::new(Mutex::new(Work { server, host, gen })), label },
             );
         }
         eprintln!("[agent] TCP connection of {client:?} (self-reported) from {} allowed", peer.ip());
@@ -1100,6 +1180,10 @@ mod tests {
         dir: PathBuf,
         asked: Arc<Mutex<Vec<String>>>,
         events: Arc<Mutex<Vec<(String, Value)>>>,
+        /// the denied-call questions asked, the answer they get, what was stored
+        denied: Arc<Mutex<Vec<String>>>,
+        reply: Arc<Mutex<crate::mcp::denied::Reply>>,
+        stored: Arc<Mutex<Vec<crate::mcp::cfg::Change>>>,
     }
 
     fn base(tag: &str) -> PathBuf {
@@ -1123,6 +1207,10 @@ mod tests {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let events = Arc::new(Mutex::new(Vec::new()));
         let (a, e) = (Arc::clone(&asked), Arc::clone(&events));
+        let denied = Arc::new(Mutex::new(Vec::new()));
+        let reply = Arc::new(Mutex::new(crate::mcp::denied::Reply::NotShown));
+        let stored = Arc::new(Mutex::new(Vec::new()));
+        let (dq, dr, ds) = (Arc::clone(&denied), Arc::clone(&reply), Arc::clone(&stored));
         let conf = Conf {
             root: root.clone(),
             vault_id: crate::filehist::vault_id(&root),
@@ -1134,10 +1222,18 @@ mod tests {
                 allow
             }),
             events: Arc::new(move |n: &str, v: &Value| e.lock().unwrap().push((n.to_string(), v.clone()))),
+            ask_denied: Arc::new(move |q: consent::Question| {
+                dq.lock().unwrap().push(q.body().to_string());
+                *dr.lock().unwrap()
+            }),
+            persist: Arc::new(move |c: Vec<crate::mcp::cfg::Change>| {
+                ds.lock().unwrap().extend(c);
+                Ok(())
+            }),
             state_dir: Some(state_dir(&base.join("data"), &crate::filehist::vault_id(&root))),
         };
         let rt = Runtime::new(conf, Arc::new(Mutex::new(Index::build(&root))), Arc::new(Shared::default()));
-        T { rt, root, dir, asked, events }
+        T { rt, root, dir, asked, events, denied, reply, stored }
     }
 
     fn access(t: &T, on: bool, mode: &str) -> Access {
@@ -1215,6 +1311,69 @@ mod tests {
         }
         assert!(t.rt.clients().is_empty());
         assert!(!t.rt.is_on());
+    }
+
+    /// a refused call goes through the runtime's hook: Allow once lets that one call through
+    /// and stores nothing, the next identical call is refused without a question (coalesced),
+    /// both are counted for the session; Allow always (a new session) stores the smallest
+    /// change and the session's later calls pass without a question
+    #[test]
+    fn mcp_server_a_refused_call_is_put_to_the_user() {
+        use crate::mcp::denied::{Answer, Reply};
+        drop(setup("refused", true));
+        let t = {
+            let root = base("refused").join("vault");
+            fs::create_dir_all(root.join("Private")).unwrap();
+            fs::write(root.join("Private/B.md"), "# B\n\nsecret words\n").unwrap();
+            start("refused", true)
+        };
+        let id = t.rt.conf.vault_id.clone();
+        let a = Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {id.clone(): {"mode": "suggest", "exclude": ["Private"]}}}}));
+        t.rt.apply(&a).unwrap();
+        let read = |c: &mut C, n: u64| {
+            c.send(json!({"jsonrpc":"2.0","id":n,"method":"tools/call","params":{"name":"note_read","arguments":{"path":"Private/B.md"}}}));
+            c.recv().unwrap()
+        };
+        // Deny (NotShown here): the refusal as before, nothing stored
+        let mut c0 = C::open(&t);
+        c0.init();
+        let r = read(&mut c0, 2);
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        assert_eq!(t.denied.lock().unwrap().len(), 1, "the refusal was put to the user");
+        assert!(t.stored.lock().unwrap().is_empty());
+        drop(c0);
+        // Allow once: exactly this call
+        *t.reply.lock().unwrap() = Reply::Answer(Answer::AllowOnce);
+        let mut c = C::open(&t);
+        c.init();
+        let r = read(&mut c, 2);
+        assert_ne!(r["result"]["isError"], true, "{r}");
+        assert!(r.to_string().contains("secret words"), "{r}");
+        let r = read(&mut c, 3);
+        assert_eq!(r["result"]["isError"], true, "Allow once covered one call only: {r}");
+        let asked = t.denied.lock().unwrap().clone();
+        assert_eq!(asked.len(), 2, "the identical refusal was not asked again: {asked:?}");
+        assert!(asked[1].contains("\"Codex\" (self-reported)"), "{asked:?}");
+        assert!(asked[1].contains("\"note_read\"") && asked[1].contains("\"Private/B.md\""), "{asked:?}");
+        assert!(t.stored.lock().unwrap().is_empty(), "Allow once stores nothing");
+        let cl = t.rt.clients();
+        let me = cl.iter().find(|x| x["refused"] == 2).unwrap_or_else(|| panic!("no session with 2 refusals: {cl:?}"));
+        assert_eq!(me["suppressed"], 1, "{me}");
+        drop(c);
+        // Allow always: the smallest change, stored; the session's next call needs no question
+        *t.reply.lock().unwrap() = Reply::Answer(Answer::AllowAlways);
+        let mut c2 = C::open(&t);
+        c2.init();
+        let r = read(&mut c2, 2);
+        assert_ne!(r["result"]["isError"], true, "{r}");
+        assert_eq!(
+            *t.stored.lock().unwrap(),
+            vec![crate::mcp::cfg::Change::Folders { vault: id.clone(), include: vec![], exclude: vec![] }]
+        );
+        let r = read(&mut c2, 3);
+        assert_ne!(r["result"]["isError"], true, "{r}");
+        assert_eq!(t.denied.lock().unwrap().len(), 3, "no further question");
+        t.rt.apply(&access(&t, false, "read")).unwrap();
     }
 
     #[test]

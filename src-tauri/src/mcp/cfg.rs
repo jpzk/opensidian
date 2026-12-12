@@ -156,6 +156,8 @@ pub struct VaultAccess {
     pub include: Vec<String>,
     pub exclude: Vec<String>,
     pub tcp: Tcp,
+    /// "Always deny": refusals never asked about again (see ask_key_ok), refused silently
+    pub ask_deny: Vec<String>,
 }
 
 /// the whole stored state
@@ -205,6 +207,9 @@ pub enum Change {
     /// Write needs Read (the writing tools work on notes the agent reads first): write on
     /// turns read on, read off turns write off (the vault is no longer served).
     Access { vault: String, read: bool, write: bool },
+    /// the "Always deny" list of refused calls (mcp::denied): written by the denied-call
+    /// dialog's Always deny, shortened from Settings
+    AskDeny { vault: String, keys: Vec<String> },
 }
 
 impl Change {
@@ -223,7 +228,8 @@ impl Change {
             | Change::TcpBind { vault, .. }
             | Change::TcpToken { vault, .. }
             | Change::TcpAllow { vault, .. }
-            | Change::Access { vault, .. } => Some(vault.as_str()),
+            | Change::Access { vault, .. }
+            | Change::AskDeny { vault, .. } => Some(vault.as_str()),
         }
     }
 }
@@ -232,6 +238,22 @@ fn str_list(v: &Value) -> Vec<String> {
     v.as_array()
         .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).take(LIST_MAX).collect())
         .unwrap_or_default()
+}
+
+/// the longest "Always deny" key
+pub const ASK_KEY_MAX: usize = 300;
+
+/// an "Always deny" key (mcp-core Policy::deny_key): a tool that exists, then optionally
+/// ":" and the command id / folder / path it is about, printable and bounded
+pub fn ask_key_ok(k: &str) -> bool {
+    let (tool, rest) = match k.split_once(':') {
+        Some((t, r)) => (t, Some(r)),
+        None => (k, None),
+    };
+    k.len() <= ASK_KEY_MAX
+        && tool_spec(tool).is_some()
+        && rest.is_none_or(|r| !r.is_empty())
+        && !k.chars().any(char::is_control)
 }
 
 fn folder_ok(f: &str) -> bool {
@@ -298,6 +320,7 @@ fn vault_of(v: &Value, enabled: bool) -> VaultAccess {
         include: str_list(&v["include"]).into_iter().filter(|p| VaultPath::parse(p).is_ok()).collect(),
         exclude: str_list(&v["exclude"]).into_iter().filter(|p| VaultPath::parse(p).is_ok()).collect(),
         tcp: tcp_of(&v["tcp"]),
+        ask_deny: str_list(&v["askDeny"]).into_iter().filter(|k| ask_key_ok(k)).collect(),
     }
 }
 
@@ -492,6 +515,21 @@ pub fn validate(c: Change) -> Result<Change, String> {
         },
         // write without read is read and write
         Change::Access { vault, read, write } => Change::Access { vault, read: read || write, write },
+        Change::AskDeny { vault, keys } => {
+            if keys.len() > LIST_MAX {
+                return Err(format!("agent access: more than {LIST_MAX} never-ask entries"));
+            }
+            let mut out: Vec<String> = Vec::new();
+            for k in keys {
+                if !ask_key_ok(&k) {
+                    return Err(format!("agent access: never-ask entry {k:?} is not valid"));
+                }
+                if !out.contains(&k) {
+                    out.push(k);
+                }
+            }
+            Change::AskDeny { vault, keys: out }
+        }
     })
 }
 
@@ -552,7 +590,8 @@ pub fn page_rule(c: &Change) -> PageRule {
         | Change::TcpBind { .. }
         | Change::TcpToken { .. }
         | Change::TcpAllow { .. }
-        | Change::Access { .. } => PageRule::Ask,
+        | Change::Access { .. }
+        | Change::AskDeny { .. } => PageRule::Ask,
     }
 }
 
@@ -598,7 +637,7 @@ fn to_cfg(a: &Access) -> Value {
             tcp["tokenCreated"] = json!(c);
         }
         let mut r = json!({"served": va.served, "mode": va.mode, "toolsOff": va.tools_off, "commands": va.commands,
-            "include": va.include, "exclude": va.exclude, "tcp": tcp});
+            "include": va.include, "exclude": va.exclude, "tcp": tcp, "askDeny": va.ask_deny});
         if let Some(f) = &va.folder {
             r["folder"] = json!(f);
         }
@@ -608,7 +647,7 @@ fn to_cfg(a: &Access) -> Value {
 }
 
 /// `stored` with the (validated) change applied, exactly as cfgstore would write it
-fn step(stored: &Access, c: &Change) -> Access {
+pub(super) fn step(stored: &Access, c: &Change) -> Access {
     let mut v = to_cfg(stored);
     apply(&mut v, c);
     Access::from_cfg(&v)
@@ -672,6 +711,9 @@ pub fn describe(a: &Access, b: &Access, id: &str) -> Vec<String> {
     }
     if va.exclude != vb.exclude {
         out.push(format!("Never these folders: {} -> {}", listed(&va.exclude), listed(&vb.exclude)));
+    }
+    if va.ask_deny != vb.ask_deny {
+        out.push(format!("Never ask about: {} -> {}", listed(&va.ask_deny), listed(&vb.ask_deny)));
     }
     let (ta, tb) = (&va.tcp, &vb.tcp);
     if ta.on != tb.on {
@@ -921,6 +963,9 @@ pub fn change_from_page(v: &Value, vault_id: &str) -> Result<Change, String> {
     if let Some(o) = v.get("tcpAllow") {
         return Ok(Change::TcpAllow { vault, hosts: list_in(o, "hosts", ALLOW_MAX)?, origins: list_in(o, "origins", ALLOW_MAX)? });
     }
+    if v.get("askDeny").is_some() {
+        return Ok(Change::AskDeny { vault, keys: list("askDeny")? });
+    }
     if let Some(o) = v.get("access") {
         let (Some(read), Some(write)) = (o["read"].as_bool(), o["write"].as_bool()) else {
             return Err("agent access: access is {\"read\": bool, \"write\": bool}".into());
@@ -985,6 +1030,7 @@ pub fn report(a: &Access, vault_id: &str) -> Value {
         "commands": va.commands,
         "include": va.include,
         "exclude": va.exclude,
+        "askDeny": va.ask_deny,
         "tcp": {
             "on": va.tcp.on,
             "port": va.tcp.port,
@@ -1149,6 +1195,7 @@ pub fn apply(v: &mut Value, c: &Change) {
             t["hosts"] = json!(hosts);
             t["origins"] = json!(origins);
         }
+        Change::AskDeny { vault, keys } => vault_rec(a, &vault)["askDeny"] = json!(keys),
     }
 }
 

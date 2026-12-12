@@ -30,6 +30,7 @@ fn samples() -> Vec<Change> {
         Change::TcpToken { vault: v(), token: new_token() },
         Change::TcpAllow { vault: v(), hosts: vec![], origins: vec![] },
         Change::Access { vault: v(), read: true, write: false },
+        Change::AskDeny { vault: v(), keys: vec![] },
     ]
 }
 
@@ -48,6 +49,7 @@ fn covered(c: &Change) -> usize {
         Change::TcpToken { .. } => 10,
         Change::TcpAllow { .. } => 11,
         Change::Access { .. } => 12,
+        Change::AskDeny { .. } => 13,
     }
 }
 
@@ -56,7 +58,7 @@ fn page_rule_is_stated_for_every_variant() {
     let s = samples();
     let mut seen: Vec<usize> = s.iter().map(covered).collect();
     seen.sort();
-    assert_eq!(seen, (0..13).collect::<Vec<_>>(), "one sample per variant");
+    assert_eq!(seen, (0..14).collect::<Vec<_>>(), "one sample per variant");
     for c in &s {
         let want = if matches!(c, Change::Bind { .. }) { PageRule::NotFromPage } else { PageRule::Ask };
         assert_eq!(page_rule(c), want, "{c:?}");

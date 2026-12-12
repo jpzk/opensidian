@@ -16,3 +16,6 @@ pub mod server;
 mod page_consent_red;
 #[cfg(test)]
 mod page_consent_tests;
+pub mod denied;
+#[cfg(test)]
+mod denied_tests;

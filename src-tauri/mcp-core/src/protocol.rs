@@ -20,7 +20,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Map, Value};
 
 use crate::host::{Host, HostError};
-use crate::policy::{Policy, RateLimiter, Refusal};
+use crate::paths::VaultPath;
+use crate::policy::{Grant, Policy, RateLimiter, Refusal};
 use crate::tools;
 
 /// Protocol revisions we speak, oldest first. The last one is offered
@@ -422,6 +423,50 @@ fn validate_at(schema: &Value, v: &Value, at: &str) -> Result<(), String> {
     Ok(())
 }
 
+// ---- a refused call put to the user ---------------------------------------------
+
+/// The user's answer to a refused call (see [`Server::denied`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// the normal refusal (also: timeout, dialog not shown, suppressed)
+    Deny,
+    /// run this one call with the grants; nothing stored
+    AllowOnce,
+    /// the app stored the grants; the session's policy takes them too
+    AllowAlways,
+}
+
+/// What the app is asked about: one refused `tools/call`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeniedCall {
+    pub session: String,
+    /// `clientInfo.name` exactly as the client sent it (self-reported;
+    /// the app quotes and caps it)
+    pub client: String,
+    pub tool: String,
+    /// the command id (`command_run`), the refused path, or the call's
+    /// `path` argument
+    pub target: Option<String>,
+    pub refusal: Refusal,
+    /// the smallest change that permits the call; never empty
+    pub grants: Vec<Grant>,
+    /// what "Always deny" stores
+    pub key: String,
+}
+
+/// Asks the user about a refused call. Blocks until the answer; the app
+/// bounds the wait and limits how often it asks.
+pub type DeniedHook = Arc<dyn Fn(&DeniedCall) -> Decision + Send + Sync>;
+
+/// The target the user is shown for a refused call.
+fn denied_target(name: &str, r: &Refusal, args: &Map<String, Value>) -> Option<String> {
+    match r {
+        Refusal::PathExcluded(p) => Some(p.clone()),
+        _ if name == "command_run" => args.get("id").and_then(Value::as_str).map(str::to_string),
+        _ => args.get("path").and_then(Value::as_str).map(str::to_string),
+    }
+}
+
 // ---- the server ---------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -445,6 +490,9 @@ pub struct Server<E: ToolExecutor> {
     /// `clientInfo` from `initialize`, for the activity feed
     pub client_info: Option<Value>,
     pub server_version: String,
+    /// Asks the user about a call the policy refused (None = refuse, the
+    /// behaviour without the app). Asked at most once per call.
+    pub denied: Option<DeniedHook>,
 }
 
 impl<E: ToolExecutor> Server<E> {
@@ -459,6 +507,7 @@ impl<E: ToolExecutor> Server<E> {
             protocol_version: None,
             client_info: None,
             server_version: env!("CARGO_PKG_VERSION").to_string(),
+            denied: None,
         }
     }
 
@@ -607,7 +656,36 @@ impl<E: ToolExecutor> Server<E> {
             .cloned();
 
         let mut outbox = Vec::new();
-        let result = self.run_tool(host, id, name, &def, args, progress_token, &mut outbox);
+        let mut result = self.run_tool(host, id, name, &def, args, progress_token.clone(), &mut outbox);
+        let refused = match &result {
+            Err(ToolError::Refused(r)) => Some(r.clone()),
+            _ => None,
+        };
+        if let Some(r) = refused {
+            if let Some(decision_call) = self.ask_denied(id, name, args, &r) {
+                let (decision, call) = decision_call;
+                match decision {
+                    Decision::Deny => {}
+                    Decision::AllowOnce => {
+                        // that one call: the grants for it alone, the stored policy back after
+                        let once_path = match &call.refusal {
+                            Refusal::PathExcluded(p) => VaultPath::parse(p).ok(),
+                            _ => None,
+                        };
+                        let once = self.policy.once_with(&call.grants, once_path.as_ref());
+                        let kept = std::mem::replace(&mut self.policy, once);
+                        result = self.run_tool(host, id, name, &def, args, progress_token, &mut outbox);
+                        self.policy = kept;
+                    }
+                    Decision::AllowAlways => {
+                        // the app stored it; this session has it at once (the
+                        // stored change reaches every session through set_policy)
+                        self.policy = self.policy.with_grants(&call.grants);
+                        result = self.run_tool(host, id, name, &def, args, progress_token, &mut outbox);
+                    }
+                }
+            }
+        }
         let cancelled = self.cancellations.is_cancelled(id);
         self.cancellations.forget(id);
         if cancelled {
@@ -660,6 +738,48 @@ impl<E: ToolExecutor> Server<E> {
             return Err(ToolError::Cancelled);
         }
         self.executor.call(host, &mut cx, name, args)
+    }
+
+    /// Put a refused call to the user through the hook, if it may be asked
+    /// at all: a refusal a setting causes, with a grant that would permit
+    /// it, a hook, and a client still waiting. None = refuse as usual.
+    fn ask_denied(
+        &mut self,
+        id: &Value,
+        name: &str,
+        args: &Map<String, Value>,
+        r: &Refusal,
+    ) -> Option<(Decision, DeniedCall)> {
+        let hook = self.denied.clone()?;
+        if !r.asks() || self.cancellations.is_cancelled(id) {
+            return None;
+        }
+        let command = if name == "command_run" { args.get("id").and_then(Value::as_str) } else { None };
+        let grants = self.policy.grants(r, name, command);
+        if grants.is_empty() {
+            return None;
+        }
+        let key = self.policy.deny_key(r, name, command)?;
+        let call = DeniedCall {
+            session: self.session.clone(),
+            client: self.client_name().to_string(),
+            tool: name.to_string(),
+            target: denied_target(name, r, args),
+            refusal: r.clone(),
+            grants,
+            key,
+        };
+        let decision = hook(&call);
+        Some((decision, call))
+    }
+
+    /// `clientInfo.name` as the client sent it ("unknown" if absent).
+    fn client_name(&self) -> &str {
+        self.client_info
+            .as_ref()
+            .and_then(|c| c.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
     }
 
     /// The connection closed: forget per-session state.
