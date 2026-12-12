@@ -608,6 +608,12 @@ body { --font-interface-override: "??"; --font-text-override: "??"; --font-monos
    is sized from the container alone: main size = html's height minus body's margins (grow 1),
    cross size = stretch minus margins. Same stretch-minus-margin noscroll geometry, no grid. */
 html { overflow: hidden; height: 100%; display: flex; flex-direction: column }
+/* goal ftree-fast (ui/boot.js): the window is mapped as soon as the page starts; until main.js has
+   the workspace in, ONE solid cover hides the boot (layout, tree, tabs arriving), so the workspace
+   still appears in one step (#281). Above everything, never hit-tested. */
+html.os-boot::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
+                      border-radius: var(--os-wr, 0px); background: var(--os-bootbg, #1e1e1e) }
+html.os-boot[data-theme="light"]::after { background: var(--os-bootbg, #ffffff) }
 body { overflow: hidden; flex: 1 1 0; min-width: 0; min-height: 0 }
 body { display: flex; font: 14px/1.5 var(--font-interface);
        /* the wasp ring: a THEME that declares --frame-width/--frame-color paints it here; every other theme resolves to 0 (colour irrelevant at 0 width) — docs/palette-wasp/SOURCE.md "The frame" */
@@ -793,6 +799,11 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 .trow.active { background: var(--nav-item-background-active); color: var(--nav-item-color-active); font-weight: var(--nav-item-weight-active, var(--nav-item-weight, inherit)); }
 .trow.is-selected:not(.active) { color: var(--nav-item-color-selected, var(--nav-item-color)) }
 .tkids.collapsed { display: none }   /* R20: collapsed folder = its .tkids box hidden, rows stay built */
+/* ftree-fast (b): an off-screen row skips style-dependent layout and paint (a 3k-row folder no longer relayouts every
+   row on collapse / show / hide / sidebar width change). Rows are a fixed 31px, so the placeholder size is exact and
+   scroll height, row geometry (drag and drop, scrollIntoView) and the a11y tree stay the same. */
+.trow { content-visibility: auto; contain-intrinsic-height: auto 31px }
+#tree.tfrz .trow.tfrz-off { display: none }   /* ftree-fast (c), main.js treeFreeze: off-screen rows sit out a left-sidebar drag */
 .tkids { margin-inline-start: var(--nav-item-children-margin-start, 0); padding-inline-start: var(--nav-item-children-padding-start, 0) }
 .trow .tn { flex: 1; min-width: 0; white-space: var(--nav-item-white-space, nowrap); overflow: hidden;
             text-overflow: ellipsis }
