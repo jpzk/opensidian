@@ -9312,6 +9312,7 @@ function excalNoteOpen(name, how) {
 /* the drawing shown in the focused pane takes the keyboard (switcher / palette open path, qsFocusEd); true = handled */
 function excalFocusShown() {
   if (!excalOn()) return false;
+  if (modalKind && !$("modal").hidden) { exFx.closed++; closeModal(); }   // a switcher/palette left open by the route: closed exactly as mdRun does
   let ls = []; try { ls = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW); } catch (_) { return false; }
   for (const l of ls) {
     const v = l && l.view, h = v && v.hostEl;
@@ -9320,6 +9321,24 @@ function excalFocusShown() {
   return false;
 }
 const exNop = { open: 0, keep: 0, miss: 0, last: "-" };   // diagnostic counters of the drawing-note route
+/* focus/modal census [exfx:] (diagnostic, harness item13): is any prompt/modal still in the DOM and shown, where
+   document focus is, whether it sits inside the shown drawing view, whether the page has OS focus at all, and the
+   live DOM selection (a native selection over the editor = the drag selected text instead of reaching the canvas) */
+const exFx = { closed: 0 };
+const exShown = el => !!(el && el.isConnected && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
+CENSUS.push(() => {
+  if (!excalOn()) return "";
+  const dsc = el => !el || !el.tagName ? "-" : (el.tagName.toLowerCase() + (typeof el.className === "string" && el.className.trim() ? "." + el.className.trim().split(/\s+/)[0] : "") + (el.id ? "#" + el.id : "")).replace(/[^A-Za-z0-9_.#-]/g, "_").slice(0, 32);
+  let mc = 0, pr = 0, aiv = 0, sel = "-";
+  try { for (const e of document.querySelectorAll(".modal-container")) if (exShown(e)) mc++; } catch (_) {}
+  try { for (const e of document.querySelectorAll(".prompt, .prompt-input")) if (exShown(e)) pr++; } catch (_) {}
+  const a = document.activeElement;
+  try { for (const h of document.querySelectorAll(".os-excalidraw-host")) if (exShown(h) && a && h.contains(a)) aiv = 1; } catch (_) {}
+  try { const s = getSelection(); sel = s ? s.rangeCount + "/" + Math.min(String(s).length, 9999) : "-"; } catch (_) {}
+  let hf = "-"; try { hf = document.hasFocus() ? 1 : 0; } catch (_) {}
+  return " [exfx:mk=" + (modalKind || "-") + ",mh=" + ($("modal").hidden ? 1 : 0) + ",mc=" + mc + ",pr=" + pr + ",ae=" + dsc(a) +
+    ",aiv=" + aiv + ",hf=" + hf + ",sel=" + sel + ",cl=" + exFx.closed + "]";
+});
 CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" +
   (EXCAL.loadLog ? " [exld:" + EXCAL.loadLog.n + "|" + String(EXCAL.loadLog.last).replace(/[|\]\[]/g, "_") + "]" : "") : "");
 /* "Excalidraw: Create new drawing" (command + ribbon): a NEW plain Untitled[ N].excalidraw (upstream JSON, empty

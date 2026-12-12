@@ -130,7 +130,26 @@
         if (inView(e.target)) inp.kdIn++;
       }, true);
       window.addEventListener("keydown", e => { inp.kdB++; if (e.defaultPrevented) inp.kdDp++; }, false);
+      /* per-step input census [exis:] (diagnostic): the same capture view, counted only SINCE THE LAST DRAWING LOAD
+         (each harness step opens a drawing), so the switcher typing before the open does not mislead; plus the
+         events that tell X/GTK loss from page-level loss: mousedown without pointerdown, selectstart / dragstart
+         (a native selection or drag eats the drag), and window blur/focus (the webview losing keyboard focus) */
+      window.addEventListener("pointerdown", e => { stp.pd++; stp.pt = desc(e.target); if (inView(e.target)) stp.pdIn++; }, true);
+      window.addEventListener("mousedown", e => { stp.md++; if (!stp.pd) stp.mt = desc(e.target); }, true);
+      window.addEventListener("keydown", e => {
+        stp.kd++; stp.kt = desc(e.target); stp.ka = desc(document.activeElement);
+        stp.kk = String(e.key || "").length === 1 ? "c" : String(e.key || "-").slice(0, 8);
+        if (inView(e.target)) stp.kdIn++;
+      }, true);
+      document.addEventListener("selectstart", e => { stp.ss++; stp.st = desc(e.target && e.target.nodeType === 3 ? e.target.parentNode : e.target); }, true);
+      document.addEventListener("dragstart", e => { stp.dg++; stp.dt = desc(e.target && e.target.nodeType === 3 ? e.target.parentNode : e.target); }, true);
+      window.addEventListener("blur", () => { stp.wb++; }, true);
+      window.addEventListener("focus", e => { if (e.target === window) stp.wf++; }, true);
     }
+    const stp0 = () => ({ pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0 });
+    let stp = stp0();
+    const stpTok = () => " [exis:pd=" + stp.pd + "/" + stp.pdIn + ",pt=" + stp.pt + ",md=" + stp.md + ",mt=" + stp.mt + ",kd=" + stp.kd + "/" + stp.kdIn +
+      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + "]";
     const inpTok = () => " [exin:pd=" + inp.pd + "/" + inp.pdIn + ",pt=" + inp.pdT + ",kd=" + inp.kd + "/" + inp.kdIn + ",kt=" + inp.kdT +
       ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]";
     const loadLog = { n: 0, last: "-" };   // diagnostic: loads and the element count each one parsed from disk ([exld:] census)
@@ -335,6 +354,7 @@
         if (seq !== this._seq) return;
         try { parsed = codec.parseDrawing(text, kind); }
         catch (e) { this.path = p; this.kind = kind; this.setError(tx("excal-err-parse", "This drawing could not be read; the file was left unchanged: " + errText(e), { error: errText(e) })); return; }
+        stp = stp0();   // [exis:] counts from this load on
         loadLog.n++; loadLog.last = String(p).split("/").pop() + "=" + ((parsed.scene && Array.isArray(parsed.scene.elements)) ? parsed.scene.elements.filter(e => e && !e.isDeleted).length : -1) + "/" + String(text).length;
         const m = await md;
         if (seq !== this._seq) return;
@@ -547,7 +567,7 @@
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
           ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
           ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",aid=" + (this.apiMid || 0) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
-          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "]" + inpTok() + this.libTok();
+          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "]" + inpTok() + stpTok() + this.libTok();
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
