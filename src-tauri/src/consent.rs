@@ -738,6 +738,24 @@ pub fn agent_connect_question(client: &str, hint: Option<&str>, vault: &str, mod
     Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
+/// agent access: a new connection over the vault's TCP port. `remote` is the peer address
+/// the app saw on the connection (not something the client says); it already passed the
+/// vault's access token.
+pub fn agent_connect_tcp_question(client: &str, remote: &str, vault: &str, mode: &str) -> Question {
+    let text = format!(
+        "Client: {} (self-reported)\nConnected over: TCP from {}\nVault: {}\nMode: {}\n\n\
+         The client's name is what the program says about itself. It sent this vault's access \
+         token, so it got the token from you or from this computer's app settings. Press Allow \
+         only if you started this agent yourself just now. The answer covers this one \
+         connection; a new connection asks again.",
+        shown(client),
+        shown(remote),
+        shown(vault),
+        mode_words(mode)
+    );
+    Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
 /// agent access: the confirm before a vault's TCP port is opened, or moved to a network
 /// address. `addr` / `port` come from mcp::cfg (validated), `network` = not loopback.
 pub fn agent_tcp_text(vault: &str, addr: &str, port: &str, network: bool) -> String {
