@@ -145,11 +145,18 @@
       document.addEventListener("dragstart", e => { stp.dg++; stp.dt = desc(e.target && e.target.nodeType === 3 ? e.target.parentNode : e.target); }, true);
       window.addEventListener("blur", () => { stp.wb++; }, true);
       window.addEventListener("focus", e => { if (e.target === window) stp.wf++; }, true);
+      /* the title census is event-driven (changed() -> updateTitle); input that the editor ignores never calls it, so
+         without this the [exis:]/[exin:] tokens are STALE (frozen at the last load/onChange). Republish, debounced */
+      let repT = 0;
+      const rep = () => { if (repT) return; repT = setTimeout(() => { repT = 0; changed(); }, 120); };
+      for (const ty of ["pointerdown", "pointerup", "mousedown", "keydown", "keyup", "blur", "focus"]) window.addEventListener(ty, rep, true);
+      for (const ty of ["selectstart", "dragstart", "selectionchange"]) document.addEventListener(ty, rep, true);
+      document.addEventListener("selectionchange", () => { stp.sc++; }, true);
     }
-    const stp0 = () => ({ pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0 });
+    const stp0 = () => ({ sc: 0, pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0 });
     let stp = stp0();
     const stpTok = () => " [exis:pd=" + stp.pd + "/" + stp.pdIn + ",pt=" + stp.pt + ",md=" + stp.md + ",mt=" + stp.mt + ",kd=" + stp.kd + "/" + stp.kdIn +
-      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + "]";
+      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + "]";
     const inpTok = () => " [exin:pd=" + inp.pd + "/" + inp.pdIn + ",pt=" + inp.pdT + ",kd=" + inp.kd + "/" + inp.kdIn + ",kt=" + inp.kdT +
       ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]";
     const loadLog = { n: 0, last: "-" };   // diagnostic: loads and the element count each one parsed from disk ([exld:] census)
