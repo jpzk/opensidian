@@ -14361,7 +14361,7 @@ async function enterVault() {
   perf.mark("boot", 0, { notes: names.length });   // perf: page start -> vault ready (first note rendered)
   Ed.fontWarm(fg());   // perfslow: the live preview's faces are built in idle time after boot, not inside the first note open that shows them
   if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the window was mapped at page start under one cover; the whole workspace appears now, in one step
-  switchReveal();   // item 14: a switch-started window shows itself only now, at the old window's rect
+  switchReveal().then(wcBootFix);   // item 14: a switch-started window shows itself only now, at the old window's rect (then: ftree-fast corners, wcBootFix)
   // #281 startup reveal: a vault-boot window is HIDDEN until here — layout, vault theme + snippets,
   // tree and restored tabs are in, so the first frame the user sees is the whole workspace, not
   // the parts arriving one by one. Unawaited, nothing after it waits on it. Community plugins load
@@ -15250,13 +15250,25 @@ function propsModeCtl() {
    clip-path>,<max>,<full>,<tiled>,<comp>] and, while the pane shows it, [swc:<label>,x,y]. */
 const wcLabel = () => (WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1];
 let wcOn = null;                           // the last painted effective round (null = nothing painted yet)
+/* goal ftree-fast: the vault-boot window is now mapped when its page STARTS loading (main.rs on_page_load),
+   before WebKit has drawn a frame, so on a non-compositing screen the first paint fills the 4 corner pixels
+   opaquely and the round frame later draws nothing there (wincorner c1: (28 28 28) under a Round window).
+   Same cure as a live square -> round switch (wcbr10): once the workspace is uncovered and the window is
+   placed (switchReveal), re-create its surface once if it is Round. A window that is not Round is untouched. */
+let wcBootRs = false;                      // the boot reshape is still owed (Round not known yet when the workspace came in)
+function wcBootFix() {
+  if (!OS_LINUX) return;
+  if (wcOn === null) { wcBootRs = true; return; }   // wcPaint pays it on the first paint
+  if (wcOn) requestAnimationFrame(() => requestAnimationFrame(() => inv("win_rect", { reshape: true }).catch(() => {})));
+}
 function wcPaint() {
   const on = OS_LINUX && wcSet === "round" && wcSt.comp && !wcSt.max && !wcSt.full && !wcSt.tiled;
   document.documentElement.classList.toggle("os-wcomp", OS_LINUX && wcSt.comp);   // #439: the structure, built once (style.css)
   document.documentElement.classList.toggle("os-wround", on);                    // the radius only
   // a LIVE square -> round switch: once the round frame is painted, have main.rs re-create the
   // window's surface (win_rect reshape) — the old opaque corner pixels survive otherwise (wcbr10)
-  if (on && wcOn === false) requestAnimationFrame(() => requestAnimationFrame(() => inv("win_rect", { reshape: true }).catch(() => {})));
+  if (on && (wcOn === false || (wcOn === null && wcBootRs))) requestAnimationFrame(() => requestAnimationFrame(() => inv("win_rect", { reshape: true }).catch(() => {})));
+  wcBootRs = false;
   wcOn = on;
   updateTitle();
 }
