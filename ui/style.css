@@ -2476,7 +2476,9 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 #agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint, #888) }
 #agentbadge[data-st="active"] { color: var(--text-normal, inherit); border-color: var(--interactive-accent, #7c5cff) }
 #agentbadge[data-st="active"]::before { background: var(--interactive-accent, #7c5cff) }
-#agentbadge[hidden], #agentfeed[hidden] { display: none }
+#agentbadge[hidden], #agentfeed[hidden], #agentbadge .agenttcp[hidden] { display: none }
+#agentbadge .agentwarn, .agentwarn { color: var(--text-warning, #e9973f) }
+.agenttoken { font-family: var(--font-monospace, monospace) }
 #agentfeed { position: fixed; right: 12px; bottom: 64px; width: 340px; max-width: calc(100vw - 24px); max-height: 50vh;
   z-index: 50; display: flex; flex-direction: column; background: var(--bg-sidebar, var(--bg-surface));
   border: 1px solid var(--bg-surface); border-radius: 8px; font-size: 12px; overflow: hidden }

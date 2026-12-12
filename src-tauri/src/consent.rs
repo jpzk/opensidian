@@ -664,6 +664,9 @@ pub fn open_question(sp: &Spec, target: &str) -> Question {
 const AGENT_HEAD: &str = "Let AI agents on this computer use this vault?";
 const AGENT_MODE_HEAD: &str = "Give agents more power in this vault?";
 const AGENT_CONNECT_HEAD: &str = "An agent wants to connect to this vault.";
+const AGENT_TCP_HEAD: &str = "Open a local TCP port for agents to this vault?";
+const AGENT_NET_HEAD: &str = "Make this vault's agent port reachable from the network?";
+const AGENT_ALLOW_HEAD: &str = "Let more names or web pages reach this vault's agent port?";
 
 /// what each mode lets an agent do, in the dialogs' words (Rust constants only)
 fn mode_words(mode: &str) -> &'static str {
@@ -733,6 +736,72 @@ pub fn agent_connect_text(client: &str, hint: Option<&str>, vault: &str, mode: &
 pub fn agent_connect_question(client: &str, hint: Option<&str>, vault: &str, mode: &str) -> Question {
     let text = agent_connect_text(client, hint, vault, mode);
     Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+/// agent access: a new connection over the vault's TCP port. `remote` is the peer address
+/// the app saw on the connection (not something the client says); it already passed the
+/// vault's access token.
+pub fn agent_connect_tcp_question(client: &str, remote: &str, vault: &str, mode: &str) -> Question {
+    let text = format!(
+        "Client: {} (self-reported)\nConnected over: TCP from {}\nVault: {}\nMode: {}\n\n\
+         The client's name is what the program says about itself. It sent this vault's access \
+         token, so it got the token from you or from this computer's app settings. Press Allow \
+         only if you started this agent yourself just now. The answer covers this one \
+         connection; a new connection asks again.",
+        shown(client),
+        shown(remote),
+        shown(vault),
+        mode_words(mode)
+    );
+    Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+/// agent access: the confirm before a vault's TCP port is opened, or moved to a network
+/// address. `addr` / `port` come from mcp::cfg (validated), `network` = not loopback.
+pub fn agent_tcp_text(vault: &str, addr: &str, port: &str, network: bool) -> String {
+    let reach = if network {
+        "This address is reachable from the network: any computer that can reach it can try to \
+         connect. Use it only on a private network you control (for example a Tailscale tailnet), \
+         never on a public interface. The connection is not encrypted by opensidian."
+    } else {
+        "Only programs on this computer can reach this address (loopback). To use it from another \
+         computer, forward it through Tailscale (tailscale serve) or an SSH tunnel."
+    };
+    format!(
+        "Vault: {}\nAddress: {} port {}\n\n{}\n\n\
+         Every request needs this vault's access token (Settings), and every new connection is \
+         asked about again here. Switching the TCP port off closes it at once.",
+        shown(vault),
+        shown(addr),
+        port,
+        reach
+    )
+}
+
+pub fn agent_tcp_question(vault: &str, addr: &str, port: &str, network: bool) -> Question {
+    let text = agent_tcp_text(vault, addr, port, network);
+    let head = if network { AGENT_NET_HEAD } else { AGENT_TCP_HEAD };
+    Question { head: head.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+/// agent access: the confirm before a vault's TCP port accepts another Host name or a
+/// browser Origin (values validated by mcp::cfg; only the new ones are listed)
+pub fn agent_allow_text(vault: &str, hosts: &[String], origins: &[String]) -> String {
+    let list = |l: &[String]| if l.is_empty() { "none".to_string() } else { l.iter().map(|s| shown(s)).collect::<Vec<_>>().join(", ") };
+    format!(
+        "Vault: {}\nNew host names: {}\nNew web origins: {}\n\n\
+         A host name lets requests addressed to that name in; a web origin lets a web page \
+         opened from that site send requests to this vault's port. Allow only names and sites \
+         you run yourself.",
+        shown(vault),
+        list(hosts),
+        list(origins)
+    )
+}
+
+pub fn agent_allow_question(vault: &str, hosts: &[String], origins: &[String]) -> Question {
+    let text = agent_allow_text(vault, hosts, origins);
+    Question { head: AGENT_ALLOW_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
 /// the dialog's answer. Only answer_of() makes Once / Always — from a GTK response

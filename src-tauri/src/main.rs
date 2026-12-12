@@ -6614,7 +6614,7 @@ async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_
 #[tauri::command]
 fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
-    let mut r = agent_report(&filehist::vault_id(&p));
+    let mut r = agent_report(&mcp::cfg::Key::of(&p));
     // for the connect snippets: this vault (--vault) and how this copy was installed
     r["path"] = serde_json::json!(p.to_string_lossy());
     r["install"] = serde_json::json!(if cfg!(target_os = "macos") {
@@ -6627,20 +6627,36 @@ fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
     Ok(r)
 }
 
-/// the stored state + what the runtime serves now (running, sockets, connected clients)
-fn agent_report(vault_id: &str) -> serde_json::Value {
-    let mut r = mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()), vault_id);
+/// the stored state as this folder sees it (an entry made for another folder at the same
+/// path reads as the defaults) + what the runtime serves now (running, sockets, clients)
+fn agent_report(key: &mcp::cfg::Key) -> serde_json::Value {
+    let mut r = mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()).view(key), &key.id);
     #[cfg(unix)]
     if let Some(rt) = mcp::server::RUNTIME.get() {
         r["running"] = serde_json::json!(rt.is_on());
         r["sockets"] = serde_json::json!(rt.sockets());
         r["clients"] = serde_json::json!(rt.clients());
+        r["tcpAddrs"] = serde_json::json!(rt.tcp_addrs().iter().map(|a| a.to_string()).collect::<Vec<_>>());
     }
     if r.get("running").is_none() {
         r["running"] = serde_json::json!(false);
         r["clients"] = serde_json::json!([]);
     }
+    if r.get("tcpAddrs").is_none() {
+        r["tcpAddrs"] = serde_json::json!([]);
+    }
     r
+}
+
+/* agent access: this window's vault's TCP token, for Settings › Agent access › Show. Kept out
+   of agent_get so the token is in the page only after the user asks for it.
+   gate: trust — read only; the vault is the window's own (Rust), never a page arg; an entry
+   made for another folder at the same path yields nothing. Never logged. */
+#[tauri::command]
+fn agent_token(v: tauri::State<'_, Vault>) -> Result<Option<String>, String> {
+    let p = cur_vault(&v).ok_or("no vault is open in this window")?;
+    let key = mcp::cfg::Key::of(&p);
+    Ok(mcp::cfg::page_token(&mcp::cfg::Access::from_cfg(&cfg_value()).view(&key), &key.id))
 }
 
 /* agent access: bring this process's agent socket server (mcp/server.rs) in line with the
@@ -6652,8 +6668,18 @@ fn agent_report(vault_id: &str) -> serde_json::Value {
 fn agent_sync(app: &tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     let Some(root) = cur_vault(&app.state::<Vault>()) else { return };
-    let access = mcp::cfg::Access::from_cfg(&cfg_value());
-    if mcp::server::RUNTIME.get().is_none() && !access.enabled {
+    let key = mcp::cfg::Key::of(&root);
+    let mut access = mcp::cfg::Access::from_cfg(&cfg_value());
+    // an entry written before per-vault access is tied to this folder on its first boot
+    // here, so a different folder later put at the same path inherits nothing
+    if let Some(b) = mcp::cfg::bind_legacy(&access, &key) {
+        match cfg_try_update(&[cfgstore::Op::Agent(b)]) {
+            Ok(()) => access = mcp::cfg::Access::from_cfg(&cfg_value()),
+            Err(e) => eprintln!("[agent] binding the entry to this folder: {e}"),
+        }
+    }
+    // only this vault's own switch (and the master switch) serves it
+    if mcp::server::RUNTIME.get().is_none() && !access.served(&key) {
         return;
     }
     let mut made = false;
@@ -6661,11 +6687,12 @@ fn agent_sync(app: &tauri::AppHandle) {
         made = true;
         let (ha, he, hu) = (app.clone(), app.clone(), app.clone());
         let env = mcp::sock::Env::current();
-        let vault_id = filehist::vault_id(&root);
+        let vault_id = key.id.clone();
         let conf = mcp::server::Conf {
             // next to File recovery's <app data>/history/<vault id>/, outside the vault
             state_dir: Some(mcp::server::state_dir(&Path::new(&user_home()).join(migrate::NEW_DATA), &vault_id)),
             vault_id,
+            folder: key.folder.clone(),
             root: root.canonicalize().unwrap_or_else(|_| root.clone()),
             sock_dir: mcp::sock::dir_for(&env),
             uid: env.uid,
@@ -6812,9 +6839,14 @@ fn agent_activity() -> Vec<serde_json::Value> {
 #[tauri::command]
 async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde_json::Value) -> Result<serde_json::Value, String> {
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
-    let id = filehist::vault_id(&p);
+    let key = mcp::cfg::Key::of(&p);
+    let id = key.id.clone();
     let c = mcp::cfg::change_from_page(&change, &id)?;
-    let stored = mcp::cfg::Access::from_cfg(&cfg_value());
+    mcp::cfg::require_identity(&key, &c)?;
+    // decided against this folder's view: an entry of another folder at this path counts
+    // as absent (off), so it cannot spare a question
+    let stored = mcp::cfg::Access::from_cfg(&cfg_value()).view(&key);
+    let token_missing = stored.vault(&id).tcp.token.is_empty();
     let (path, sid) = (p.to_string_lossy().into_owned(), id.clone());
     let app = tauri::Manager::app_handle(&win).clone();
     let out = tauri::async_runtime::spawn_blocking(move || {
@@ -6824,15 +6856,30 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     .map_err(|e| e.to_string())??;
     match out {
         Some(c) => {
-            cfg_try_update(&[cfgstore::Op::Agent(c.clone())])?;
-            eprintln!("[agent] set {c:?}");
+            let mut ops = Vec::new();
+            // every per-vault change is written to an entry bound to THIS folder (a Bind
+            // replaces an entry of another folder with a fresh, off one)
+            if let (Some(_), Some(folder)) = (c.vault(), key.folder.clone()) {
+                ops.push(cfgstore::Op::Agent(mcp::cfg::Change::Bind { vault: id.clone(), folder }));
+            }
+            ops.push(cfgstore::Op::Agent(c.clone()));
+            // the first time TCP goes on, the vault gets its token (OS RNG, config only)
+            if matches!(c, mcp::cfg::Change::TcpOn { on: true, .. }) && token_missing {
+                let token = mcp::cfg::new_token();
+                if token.is_empty() {
+                    return Err("agent access: no OS randomness for a token; TCP stays off".into());
+                }
+                ops.push(cfgstore::Op::Agent(mcp::cfg::Change::TcpToken { vault: id.clone(), token }));
+            }
+            cfg_try_update(&ops)?;
+            eprintln!("[agent] set {c:?}"); // a token prints redacted (cfg::Secret)
         }
         None => eprintln!("[agent] set: cancelled in the confirm, nothing written"),
     }
     // in force now: on binds, off closes every session and removes the socket, a policy
     // change reaches every live session (mcp/server.rs)
     agent_sync(&app);
-    Ok(agent_report(&id))
+    Ok(agent_report(&key))
 }
 
 #[tauri::command]
@@ -10751,7 +10798,7 @@ fn main() {
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,
-            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
+            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_token, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
             desk_http_request, desk_shell,
             plugin_store::store_list, plugin_store::store_detail, plugin_store::store_install, plugin_store::store_uninstall,

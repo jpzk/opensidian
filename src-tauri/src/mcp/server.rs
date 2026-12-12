@@ -16,12 +16,21 @@
      key of the session (inbox, proposals, revoke). Nothing is remembered per client name —
      names are claims.
    - Every tools/call lands in the activity log (and the `events` sink: the UI's feed).
+   - TCP (Streamable HTTP, http.rs), per vault, only while the vault is served and its TCP
+     switch is on with a token stored: a listener on 127.0.0.1 (+ ::1) or, with the network
+     option only, the chosen address. Every request passes the Gate (Host, Origin, bearer
+     token) before anything else; an `initialize` then gets the same native AgentConnect
+     question (client name + remote address), at most one open and a few a minute per vault.
+     Allow = a session id made here (OS RNG), pinned to the remote address; the token is still
+     wanted on every request. No server-to-client stream (GET answers 405): list changes are
+     seen on the next tools/list.
 
    No tauri here: the question (`Asker`) and the UI events (`Events`) are injected, so the
    tests drive real sockets. Production passes consent::ask_sync and the window's emit. */
 use super::bridge::{ClaimReq, CLAIM_KEY};
-use super::cfg::Access;
+use super::cfg::{Access, Key, Tcp};
 use super::host::{vault_rel, AppHost, Shared};
+use super::http::{self, Budget, Gate, Request, Slot, Slots, Timed, LIMITS};
 use super::sock;
 use crate::consent;
 use crate::index::Index;
@@ -31,6 +40,7 @@ use opensidian_mcp_core::protocol::{error_response, Server};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,6 +66,8 @@ pub const EV_SESSIONS: &str = "agent:sessions";
 pub struct Conf {
     pub root: PathBuf,
     pub vault_id: String,
+    /// the identity of the vault folder (plugins::dir_identity); None = never served
+    pub folder: Option<String>,
     pub sock_dir: PathBuf,
     pub uid: u32,
     pub ask: Asker,
@@ -121,6 +133,48 @@ struct Sess {
     ready: Arc<AtomicBool>,
 }
 
+/// what one TCP session runs on: its protocol state and its host (one request at a time)
+struct Work {
+    server: Server<VaultTools>,
+    host: AppHost,
+    /// the State::gen its policy was taken at
+    gen: u64,
+}
+
+/// a TCP (Streamable HTTP) session, keyed by its server-made session id
+struct TSess {
+    id: u64,
+    client: String,
+    /// the remote address of the connection that was allowed: the session is pinned to its IP
+    remote: SocketAddr,
+    since_ms: u64,
+    last: Option<String>,
+    /// the protocol revision negotiated at initialize (MCP-Protocol-Version must match)
+    proto: Option<String>,
+    work: Arc<Mutex<Work>>,
+}
+
+/// one accept loop of the TCP listener
+struct Accept {
+    /// where a connect wakes the blocked accept (the loopback for an unspecified bind)
+    wake: SocketAddr,
+    stop: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+/// the vault's TCP listener while it is open
+struct Listening {
+    /// the address bound and the port taken
+    bind: IpAddr,
+    port: u16,
+    addrs: Vec<SocketAddr>,
+    /// the checks in force: replaced in place when the token / names / origins change
+    gate: Arc<Mutex<Gate>>,
+    /// false once closed: a kept-alive connection takes no further request
+    live: Arc<AtomicBool>,
+    loops: Vec<Accept>,
+}
+
 #[derive(Default)]
 struct State {
     on: bool,
@@ -130,6 +184,10 @@ struct State {
     socks: Vec<(PathBuf, Arc<AtomicBool>)>,
     /// by token
     sessions: BTreeMap<String, Sess>,
+    /// the TCP port, when open
+    tcp: Option<Listening>,
+    /// TCP sessions by session id
+    tsess: BTreeMap<String, TSess>,
     activity: VecDeque<Value>,
     next_id: u64,
 }
@@ -142,6 +200,10 @@ pub struct Runtime {
     st: Mutex<State>,
     /// the last state written (a save that would not change the file is skipped)
     saved: Mutex<String>,
+    /// TCP connections of this vault (LIMITS.conns)
+    slots: Slots,
+    /// TCP connection questions of this vault (one open, LIMITS.consent_per_min a minute)
+    budget: Mutex<Budget>,
 }
 
 fn now_ms() -> u64 {
@@ -186,7 +248,16 @@ impl Runtime {
     pub fn new(conf: Conf, index: Arc<Mutex<Index>>, shared: Arc<Shared>) -> Arc<Runtime> {
         let tools = conf.state_dir.as_deref().map(load_state).unwrap_or_default();
         let saved = Mutex::new(tools.state().to_json().to_string());
-        Arc::new(Runtime { conf, index, shared, tools, st: Mutex::new(State::default()), saved })
+        Arc::new(Runtime {
+            conf,
+            index,
+            shared,
+            tools,
+            st: Mutex::new(State::default()),
+            saved,
+            slots: Slots::new(LIMITS.conns),
+            budget: Mutex::new(Budget::new(LIMITS.consent_per_min, 1)),
+        })
     }
 
     /// keep the proposal store and the overlays (best effort, like File recovery:
@@ -208,6 +279,11 @@ impl Runtime {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// the vault this runtime serves: its id and folder identity
+    pub fn key(&self) -> Key {
+        Key { id: self.conf.vault_id.clone(), folder: self.conf.folder.clone() }
+    }
+
     pub fn is_on(&self) -> bool {
         self.st().on
     }
@@ -217,22 +293,140 @@ impl Runtime {
         self.st().socks.iter().map(|(p, _)| p.clone()).collect()
     }
 
+    /// the TCP addresses listened on now (empty = the TCP port is closed)
+    pub fn tcp_addrs(&self) -> Vec<SocketAddr> {
+        self.st().tcp.as_ref().map(|l| l.addrs.clone()).unwrap_or_default()
+    }
+
     /// THE switch: bring the runtime in line with the stored settings. Off closes everything
-    /// at once; on binds (Err = could not serve: the reason, nothing left half bound); a
-    /// policy change while on reaches every session now.
+    /// at once; on binds (Err = could not serve: the reason, nothing left half bound; or the
+    /// TCP port could not be opened: the socket stays served, the port closed); a policy
+    /// change while on reaches every session now.
     pub fn apply(self: &Arc<Self>, access: &Access) -> Result<(), String> {
-        if !access.enabled {
+        // served only when the master switch is on AND this vault's own entry, bound to this
+        // folder, is on: another vault's switch never serves this one
+        let key = self.key();
+        if !access.served(&key) {
             self.stop();
             return Ok(());
         }
-        let policy = access.policy(&self.conf.vault_id);
+        let view = access.view(&key);
+        let policy = view.policy(&self.conf.vault_id);
         let was_on = self.st().on;
         if !was_on {
             self.start(policy)?;
+        } else {
+            self.set_policy(policy);
+        }
+        self.apply_tcp(&view.vault(&self.conf.vault_id).tcp)
+    }
+
+    /// the TCP port in line with this vault's (served) TCP settings: open only with TCP on
+    /// and a token stored; a non-loopback address only with the network option; a changed
+    /// address or port re-opens it (ending the TCP sessions), a changed token / name /
+    /// origin list is in force for the next request
+    fn apply_tcp(self: &Arc<Self>, tcp: &Tcp) -> Result<(), String> {
+        let want = tcp.on && !tcp.token.is_empty();
+        let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let bind = match (tcp.network, tcp.bind.parse::<IpAddr>()) {
+            (true, Ok(ip)) => ip,
+            _ => lo,
+        };
+        let gate_of = |bind: IpAddr, port: u16| Gate { bind, port, hosts: tcp.hosts.clone(), origins: tcp.origins.clone(), token: tcp.token.clone() };
+        let (old, ended) = {
+            let mut st = self.st();
+            if !st.on {
+                return Ok(());
+            }
+            if let Some(l) = st.tcp.as_ref() {
+                if want && l.bind == bind && tcp.port.map_or(true, |p| p == l.port) {
+                    *l.gate.lock().unwrap_or_else(|e| e.into_inner()) = gate_of(l.bind, l.port);
+                    l.live.store(true, Ordering::SeqCst);
+                    return Ok(());
+                }
+            }
+            let old = st.tcp.take();
+            let ended = if old.is_some() { std::mem::take(&mut st.tsess) } else { BTreeMap::new() };
+            (old, ended)
+        };
+        if let Some(l) = old {
+            close_tcp(l);
+            drop(ended);
+            self.emit_sessions(); // sessions ended and / or the badge drops the address
+        }
+        if !want {
             return Ok(());
         }
-        self.set_policy(policy);
+        let listeners = listen(bind, tcp.port)?;
+        let port = listeners[0].local_addr().map_err(|e| e.to_string())?.port();
+        let gate = Arc::new(Mutex::new(gate_of(bind, port)));
+        let live = Arc::new(AtomicBool::new(true));
+        let mut l = Listening { bind, port, addrs: Vec::new(), gate, live, loops: Vec::new() };
+        for tl in listeners {
+            let addr = tl.local_addr().map_err(|e| e.to_string())?;
+            match self.tcp_accept_loop(tl, addr, &l.gate, &l.live) {
+                Ok(a) => {
+                    l.addrs.push(addr);
+                    l.loops.push(a);
+                }
+                Err(e) => {
+                    close_tcp(l);
+                    return Err(e);
+                }
+            }
+        }
+        let shown: Vec<String> = l.addrs.iter().map(|a| a.to_string()).collect();
+        let mut st = self.st();
+        // switched off meanwhile, or another apply opened the port first: ours is not kept
+        if !st.on || st.tcp.is_some() {
+            drop(st);
+            close_tcp(l);
+            return Ok(());
+        }
+        eprintln!("[agent] TCP listening on {}{}", shown.join(", "), if bind.is_loopback() { "" } else { " (reachable from the network)" });
+        st.tcp = Some(l);
+        drop(st);
+        self.emit_sessions(); // the badge shows the address now
         Ok(())
+    }
+
+    fn tcp_accept_loop(self: &Arc<Self>, l: TcpListener, addr: SocketAddr, gate: &Arc<Mutex<Gate>>, live: &Arc<AtomicBool>) -> Result<Accept, String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (rt, flag, gate, live) = (Arc::clone(self), Arc::clone(&stop), Arc::clone(gate), Arc::clone(live));
+        let thread = std::thread::Builder::new()
+            .name("agent-tcp-accept".into())
+            .spawn(move || {
+                for c in l.incoming() {
+                    if flag.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let c = match c {
+                        Ok(c) => c,
+                        Err(_) => {
+                            // out of descriptors and the like: do not spin
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                            continue;
+                        }
+                    };
+                    let Some(slot) = rt.slots.take() else {
+                        // over the per-vault connection cap: a short answer, then closed
+                        let _ = c.set_write_timeout(Some(std::time::Duration::from_secs(1)));
+                        let mut c = c;
+                        let _ = c.write_all(&http::response(503, &[("Connection", "close")], b""));
+                        let _ = c.shutdown(std::net::Shutdown::Both);
+                        continue;
+                    };
+                    let (rt, gate, live) = (Arc::clone(&rt), Arc::clone(&gate), Arc::clone(&live));
+                    let _ = std::thread::Builder::new().name("agent-tcp-conn".into()).spawn(move || rt.tcp_conn(c, slot, gate, live));
+                }
+            })
+            .map_err(|e| format!("TCP accept thread: {e}"))?;
+        let wake = match addr.ip() {
+            IpAddr::V4(ip) if ip.is_unspecified() => SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), addr.port()),
+            IpAddr::V6(ip) if ip.is_unspecified() => SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), addr.port()),
+            _ => addr,
+        };
+        Ok(Accept { wake, stop, thread })
     }
 
     fn start(self: &Arc<Self>, policy: Policy) -> Result<(), String> {
@@ -276,15 +470,19 @@ impl Runtime {
 
     /// access off: stop accepting, close every session with DISABLED_MSG, remove the sockets
     pub fn stop(&self) {
-        let (socks, sessions) = {
+        let (socks, sessions, tcp) = {
             let mut st = self.st();
             if !st.on {
                 return;
             }
             st.on = false;
             st.gen += 1;
-            (std::mem::take(&mut st.socks), std::mem::take(&mut st.sessions))
+            st.tsess.clear();
+            (std::mem::take(&mut st.socks), std::mem::take(&mut st.sessions), st.tcp.take())
         };
+        if let Some(l) = tcp {
+            close_tcp(l);
+        }
         for (p, flag) in socks {
             flag.store(true, Ordering::SeqCst);
             let _ = UnixStream::connect(&p); // wakes the accept loop, which sees the flag
@@ -320,6 +518,14 @@ impl Runtime {
     pub fn revoke(&self, id: u64) -> bool {
         let s = {
             let mut st = self.st();
+            if let Some(sid) = st.tsess.iter().find(|(_, s)| s.id == id).map(|(k, _)| k.clone()) {
+                if let Some(s) = st.tsess.remove(&sid) {
+                    eprintln!("[agent] revoked session {id} ({}, TCP)", s.client);
+                }
+                drop(st);
+                self.emit_sessions();
+                return true;
+            }
             let Some(t) = st.sessions.iter().find(|(_, s)| s.id == id).map(|(t, _)| t.clone()) else { return false };
             st.sessions.remove(&t)
         };
@@ -333,11 +539,16 @@ impl Runtime {
 
     /// the connected clients for the Settings page / the title suffix
     pub fn clients(&self) -> Vec<Value> {
-        self.st()
+        let st = self.st();
+        let mut v: Vec<Value> = st
             .sessions
             .values()
-            .map(|s| json!({"id": s.id, "client": s.client, "hint": s.hint, "since": s.since_ms, "last": s.last}))
-            .collect()
+            .map(|s| json!({"id": s.id, "client": s.client, "hint": s.hint, "since": s.since_ms, "last": s.last, "via": "socket"}))
+            .collect();
+        v.extend(st.tsess.values().map(|s| {
+            json!({"id": s.id, "client": s.client, "hint": format!("TCP {}", s.remote), "since": s.since_ms, "last": s.last, "via": "tcp"})
+        }));
+        v
     }
 
     /// the activity log, oldest first
@@ -346,15 +557,20 @@ impl Runtime {
     }
 
     fn emit_sessions(&self) {
-        let v = json!({"on": self.is_on(), "clients": self.clients()});
+        // "tcp": the addresses listened on (the badge shows them; never the token)
+        let tcp: Vec<String> = self.tcp_addrs().iter().map(|a| a.to_string()).collect();
+        let v = json!({"on": self.is_on(), "clients": self.clients(), "tcp": tcp});
         (self.conf.events)(EV_SESSIONS, &v);
     }
 
     fn record(&self, token: &str, entry: Value) {
         {
             let mut st = self.st();
+            let last = entry["tool"].as_str().map(str::to_string);
             if let Some(s) = st.sessions.get_mut(token) {
-                s.last = entry["tool"].as_str().map(str::to_string);
+                s.last = last;
+            } else if let Some(s) = st.tsess.get_mut(token) {
+                s.last = last;
             }
             st.activity.push_back(entry.clone());
             while st.activity.len() > ACTIVITY_MAX {
@@ -598,6 +814,260 @@ impl Runtime {
         self.emit_sessions();
         Some(t)
     }
+
+    /// one TCP connection, on its own thread, holding one of the vault's slots: requests
+    /// one after another (HTTP/1.1 keep-alive) while the listener is live. The head has
+    /// LIMITS.head_time (a kept-alive connection LIMITS.idle_time for its next one), the
+    /// body LIMITS.body_time; the Gate runs on the head before a body byte is read.
+    fn tcp_conn(self: Arc<Self>, s: TcpStream, _slot: Slot, gate: Arc<Mutex<Gate>>, live: Arc<AtomicBool>) {
+        let Ok(peer) = s.peer_addr() else { return };
+        let _ = s.set_nodelay(true);
+        let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(30)));
+        let Ok(mut w) = s.try_clone() else { return };
+        let mut r = BufReader::new(Timed::new(s, LIMITS.head_time));
+        let mut first = true;
+        loop {
+            if !live.load(Ordering::SeqCst) {
+                break;
+            }
+            r.get_mut().reset(if first { LIMITS.head_time } else { LIMITS.idle_time });
+            first = false;
+            let mut req = match http::read_head(&mut r, &LIMITS) {
+                Ok(Some(q)) => q,
+                Ok(None) => break,
+                Err(code) => return fail(&mut w, &mut r, code),
+            };
+            if !live.load(Ordering::SeqCst) {
+                break;
+            }
+            let g = gate.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Err(code) = g.check(&req) {
+                return fail(&mut w, &mut r, code);
+            }
+            if req.route() != "/mcp" {
+                return fail(&mut w, &mut r, 404);
+            }
+            if !matches!(req.method.as_str(), "POST" | "DELETE") {
+                // no server-to-client stream is offered (GET), nothing else is defined
+                let _ = w.write_all(&http::response(405, &[("Allow", "POST, DELETE"), ("Connection", "close")], b""));
+                return drain_close(&mut w, &mut r);
+            }
+            // the full body size only inside a session this peer holds
+            let known = req.header("mcp-session-id").is_some_and(|sid| self.st().tsess.get(sid).is_some_and(|t| t.remote.ip() == peer.ip()));
+            r.get_mut().reset(LIMITS.body_time);
+            if let Err(code) = http::read_body(&mut r, &mut req, if known { LIMITS.body } else { LIMITS.body_init }) {
+                return fail(&mut w, &mut r, code);
+            }
+            let (code, sid, body) = self.tcp_request(&req, peer);
+            let close = code >= 400 || req.header("connection").is_some_and(|v| v.eq_ignore_ascii_case("close"));
+            let mut hs: Vec<(&str, &str)> = Vec::new();
+            if !body.is_empty() {
+                hs.push(("Content-Type", "application/json"));
+            }
+            if let Some(sid) = sid.as_deref() {
+                hs.push(("Mcp-Session-Id", sid));
+            }
+            if close {
+                hs.push(("Connection", "close"));
+            }
+            if w.write_all(&http::response(code, &hs, &body)).is_err() {
+                break;
+            }
+            if close {
+                return drain_close(&mut w, &mut r);
+            }
+        }
+        let _ = w.shutdown(std::net::Shutdown::Both);
+    }
+
+    /// one request that passed the Gate: (status, the session id to send back, JSON body)
+    fn tcp_request(self: &Arc<Self>, req: &Request, peer: SocketAddr) -> (u16, Option<String>, Vec<u8>) {
+        let sid = req.header("mcp-session-id");
+        if req.method == "DELETE" {
+            let Some(sid) = sid else { return (400, None, Vec::new()) };
+            let gone = {
+                let mut st = self.st();
+                let held = st.tsess.get(sid).is_some_and(|t| t.remote.ip() == peer.ip());
+                if held {
+                    st.tsess.remove(sid)
+                } else {
+                    None
+                }
+            };
+            return match gone {
+                Some(t) => {
+                    eprintln!("[agent] session {} ({}, TCP) ended", t.id, t.client);
+                    self.emit_sessions();
+                    (200, None, Vec::new()) // not 204: every answer carries a Content-Length
+                }
+                None => (404, None, Vec::new()),
+            };
+        }
+        let Ok(msg) = serde_json::from_slice::<Value>(&req.body) else { return (400, None, Vec::new()) };
+        if !msg.is_object() {
+            return (400, None, Vec::new()); // one message per POST (no batches)
+        }
+        let method = msg["method"].as_str().unwrap_or("");
+        let Some(sid) = sid else {
+            // no session yet: only an initialize request starts one
+            if method == "initialize" && msg.get("id").is_some() {
+                return self.tcp_init(&msg, peer);
+            }
+            return (400, None, Vec::new());
+        };
+        if method == "initialize" {
+            return (400, None, Vec::new()); // the server makes the session, never the client
+        }
+        let (work, proto) = {
+            let st = self.st();
+            match st.tsess.get(sid) {
+                Some(t) if t.remote.ip() == peer.ip() && st.on => (Arc::clone(&t.work), t.proto.clone()),
+                _ => return (404, None, Vec::new()),
+            }
+        };
+        if let Some(v) = req.header("mcp-protocol-version") {
+            if proto.as_deref() != Some(v) {
+                return (400, None, Vec::new());
+            }
+        }
+        let line = msg.to_string();
+        let tool = (method == "tools/call").then(|| clean(msg["params"]["name"].as_str().unwrap_or("?"), 64));
+        let t0 = now_ms();
+        let lines = {
+            let mut wk = work.lock().unwrap_or_else(|e| e.into_inner());
+            {
+                let st = self.st();
+                if !st.on || !st.tsess.contains_key(sid) {
+                    return (404, None, Vec::new()); // revoked or switched off meanwhile
+                }
+                if st.gen != wk.gen {
+                    wk.gen = st.gen;
+                    let _ = wk.server.set_policy(st.policy.clone());
+                }
+            }
+            let Work { server, host, .. } = &mut *wk;
+            server.handle_line(host, &line)
+        };
+        let id = msg.get("id");
+        let res = id.and_then(|id| lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == Some(id)));
+        if let Some(tool) = &tool {
+            let err = res.as_ref().and_then(|x| {
+                if x["result"]["isError"] == Value::Bool(true) {
+                    Some(x["result"]["content"][0]["text"].as_str().unwrap_or("error").chars().take(200).collect::<String>())
+                } else {
+                    x["error"]["message"].as_str().map(str::to_string)
+                }
+            });
+            let client = self.st().tsess.get(sid).map(|t| t.client.clone()).unwrap_or_default();
+            self.record(sid, json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "ok": err.is_none(), "error": err}));
+            self.save_state();
+        }
+        match (msg.get("method").is_some() && id.is_some(), res) {
+            (true, Some(r)) => (200, None, r.to_string().into_bytes()),
+            (true, None) => (500, None, Vec::new()),
+            // a notification or a response from the client
+            (false, _) => (202, None, Vec::new()),
+        }
+    }
+
+    /// an initialize without a session: the consent budget, the native question naming the
+    /// client and the remote address, then a session id made here
+    fn tcp_init(self: &Arc<Self>, msg: &Value, peer: SocketAddr) -> (u16, Option<String>, Vec<u8>) {
+        let client = clean(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), 64);
+        if !self.budget.lock().unwrap_or_else(|e| e.into_inner()).take(std::time::Instant::now()) {
+            eprintln!("[agent] TCP connection question of {client:?} not asked: too many");
+            return (429, None, Vec::new());
+        }
+        let (mode, policy, gen) = {
+            let st = self.st();
+            (st.policy.mode, st.policy.clone(), st.gen)
+        };
+        let q = consent::agent_connect_tcp_question(&client, &peer.to_string(), &self.conf.root.to_string_lossy(), mode.as_str());
+        let allowed = (self.conf.ask)(consent::Kind::AgentConnect, q);
+        self.budget.lock().unwrap_or_else(|e| e.into_inner()).release();
+        if !allowed {
+            eprintln!("[agent] TCP connection of {client:?} (self-reported) from {} denied", peer.ip());
+            return (200, None, error_response(&msg["id"], DENIED, DENIED_MSG).to_string().into_bytes());
+        }
+        // the session id is the client's handle (sent back on every request); the protocol
+        // session label is another random value, so the handle never lands in any state
+        let (Some(sid), Some(label)) = (http::session_id(), token()) else { return (503, None, Vec::new()) };
+        let mut server = Server::for_vault(&label, policy, self.tools.clone());
+        let mut host = AppHost::new(self.conf.root.clone(), Arc::clone(&self.index), Arc::clone(&self.shared));
+        let lines = server.handle_line(&mut host, &msg.to_string());
+        let res = lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == msg.get("id"));
+        let Some(res) = res else { return (500, None, Vec::new()) };
+        if server.phase == opensidian_mcp_core::protocol::Phase::New {
+            return (200, None, res.to_string().into_bytes()); // initialize refused (e.g. its arguments): no session
+        }
+        let proto = server.protocol_version.clone();
+        {
+            let mut st = self.st();
+            if !st.on || st.tcp.is_none() {
+                return (404, None, Vec::new()); // switched off while the question was up
+            }
+            st.next_id += 1;
+            let id = st.next_id;
+            st.tsess.insert(
+                sid.clone(),
+                TSess { id, client: client.clone(), remote: peer, since_ms: now_ms(), last: None, proto, work: Arc::new(Mutex::new(Work { server, host, gen })) },
+            );
+        }
+        eprintln!("[agent] TCP connection of {client:?} (self-reported) from {} allowed", peer.ip());
+        self.emit_sessions();
+        (200, Some(sid), res.to_string().into_bytes())
+    }
+}
+
+/// the TCP listeners for `bind` (the network address, or the loopback: 127.0.0.1 and,
+/// best effort, ::1 on the same port). `port` None = the first free port of PORT_AUTO.
+fn listen(bind: IpAddr, port: Option<u16>) -> Result<Vec<TcpListener>, String> {
+    let ports: Vec<u16> = match port {
+        Some(p) => vec![p],
+        None => super::cfg::PORT_AUTO.collect(),
+    };
+    for p in &ports {
+        match TcpListener::bind(SocketAddr::new(bind, *p)) {
+            Ok(l) => {
+                let mut v = vec![l];
+                if bind == IpAddr::V4(Ipv4Addr::LOCALHOST) {
+                    if let Ok(l6) = TcpListener::bind(SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), *p)) {
+                        v.push(l6);
+                    }
+                }
+                return Ok(v);
+            }
+            Err(e) if port.is_some() => return Err(format!("TCP {}: {e}", SocketAddr::new(bind, *p))),
+            Err(_) => continue,
+        }
+    }
+    Err(format!("TCP: no free port in {}-{}", super::cfg::PORT_AUTO.start(), super::cfg::PORT_AUTO.end()))
+}
+
+/// close the TCP port now: no further request on a kept-alive connection, every accept loop
+/// woken and joined (so nothing accepts on the port once this returns)
+fn close_tcp(l: Listening) {
+    l.live.store(false, Ordering::SeqCst);
+    for a in l.loops {
+        a.stop.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect_timeout(&a.wake, std::time::Duration::from_secs(1));
+        let _ = a.thread.join();
+    }
+    eprintln!("[agent] TCP closed");
+}
+
+/// answer `code` and close: the write side first, then what the client still sends is read
+/// and dropped (bounded), so the close does not reset the connection before it sees the answer
+fn fail(w: &mut TcpStream, r: &mut BufReader<Timed>, code: u16) {
+    let _ = w.write_all(&http::response(code, &[("Connection", "close")], b""));
+    drain_close(w, r)
+}
+
+fn drain_close(w: &mut TcpStream, r: &mut BufReader<Timed>) {
+    let _ = w.shutdown(std::net::Shutdown::Write);
+    r.get_mut().reset(std::time::Duration::from_secs(1));
+    let _ = std::io::copy(&mut r.by_ref().take(LIMITS.body as u64), &mut std::io::sink());
+    let _ = w.shutdown(std::net::Shutdown::Both);
 }
 
 /// the newest File recovery version of `p` that is not the text with hash `now` (None:
@@ -656,6 +1126,7 @@ mod tests {
         let conf = Conf {
             root: root.clone(),
             vault_id: crate::filehist::vault_id(&root),
+            folder: crate::plugins::dir_identity(&root),
             sock_dir: dir.clone(),
             uid: sock::uid(),
             ask: Arc::new(move |k, q: consent::Question| {
@@ -992,5 +1463,309 @@ mod tests {
         fs::write(&f, "{not json").unwrap();
         let t3 = start("keep", true);
         assert!(t3.rt.tools.state().to_json()["proposals"]["proposals"].as_array().unwrap().is_empty());
+    }
+
+    /// vault A on, vault B off (each its own process in the app; here two runtimes): B serves
+    /// nothing, not its own socket and not the default one, and an initialize to A's works
+    #[test]
+    fn mcp_server_serves_only_the_vaults_switched_on() {
+        let (a, b) = (setup("isoA", true), setup("isoB", true));
+        let key_a = super::super::cfg::Key { id: a.rt.conf.vault_id.clone(), folder: a.rt.conf.folder.clone() };
+        assert!(key_a.folder.is_some(), "the test dir has a folder identity");
+        let both = Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {
+            a.rt.conf.vault_id.clone(): {"folder": key_a.folder.clone().unwrap(), "served": true}
+        }}}));
+        a.rt.apply(&both).unwrap();
+        b.rt.apply(&both).unwrap();
+        assert!(a.rt.is_on() && !a.rt.sockets().is_empty());
+        assert!(!b.rt.is_on(), "vault B was never switched on");
+        assert!(b.rt.sockets().is_empty());
+        assert!(!b.dir.join(sock::sock_name(Some(&b.rt.conf.vault_id))).exists());
+        assert!(!b.dir.join(sock::SOCK_NAME).exists());
+        let mut c = C::open(&a);
+        assert!(c.init()["result"]["protocolVersion"].is_string());
+        // the master switch on with no entry for B: still nothing
+        b.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true}}))).unwrap();
+        assert!(!b.rt.is_on());
+        // A's entry bound to another folder at A's path: A stops
+        a.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {
+            a.rt.conf.vault_id.clone(): {"folder": "1:1", "served": true}
+        }}}))).unwrap();
+        assert!(!a.rt.is_on(), "an entry of another folder does not serve this one");
+    }
+
+    /* ---- TCP (Streamable HTTP) ---- */
+
+    const TOK: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
+
+    /// vault `t` served, TCP on (auto port, 127.0.0.1) with TOK
+    fn tcp_access(t: &T, tcp: Value) -> Access {
+        let mut e = json!({"folder": t.rt.conf.folder.clone().expect("folder identity"), "served": true, "mode": "suggest",
+            "tcp": {"on": true, "token": TOK}});
+        for (k, v) in tcp.as_object().unwrap() {
+            e["tcp"][k] = v.clone();
+        }
+        Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {t.rt.conf.vault_id.clone(): e}}}))
+    }
+
+    struct Resp {
+        status: u16,
+        head: String,
+        body: Vec<u8>,
+    }
+
+    impl Resp {
+        fn header(&self, name: &str) -> Option<String> {
+            self.head.lines().skip(1).find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+            })
+        }
+        fn json(&self) -> Value {
+            serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+        }
+    }
+
+    /// one request on a fresh connection (Connection: close); None = no answer at all
+    fn http(addr: std::net::SocketAddr, raw: &[u8]) -> Option<Resp> {
+        let mut s = std::net::TcpStream::connect(addr).ok()?;
+        s.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+        s.write_all(raw).ok()?;
+        let mut all = Vec::new();
+        let _ = s.read_to_end(&mut all);
+        let i = all.windows(4).position(|w| w == b"\r\n\r\n")?;
+        let head = String::from_utf8_lossy(&all[..i]).into_owned();
+        let status = head.split(' ').nth(1)?.parse().ok()?;
+        Some(Resp { status, head, body: all[i + 4..].to_vec() })
+    }
+
+    fn post(addr: std::net::SocketAddr, extra: &str, body: &Value) -> Resp {
+        let b = body.to_string();
+        let raw = format!(
+            "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nConnection: close\r\n{extra}Content-Length: {}\r\n\r\n{b}",
+            b.len()
+        );
+        http(addr, raw.as_bytes()).expect("an answer")
+    }
+
+    fn bearer() -> String {
+        format!("Authorization: Bearer {TOK}\r\n")
+    }
+
+    fn init_msg() -> Value {
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"Codex","version":"1"}}})
+    }
+
+    #[test]
+    fn mcp_tcp_listens_on_loopback_only_while_on_and_next_to_the_socket() {
+        let t = setup("tcplife", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let addrs = t.rt.tcp_addrs();
+        assert!(!addrs.is_empty(), "TCP on: listening");
+        for a in &addrs {
+            assert!(a.ip().is_loopback(), "{a}");
+            assert!(super::super::cfg::PORT_AUTO.contains(&a.port()), "auto port from the documented range: {a}");
+        }
+        assert!(!t.rt.sockets().is_empty(), "the socket is still served");
+        // TCP off, vault still served: the listener goes, the socket stays
+        t.rt.apply(&tcp_access(&t, json!({"on": false}))).unwrap();
+        assert!(t.rt.tcp_addrs().is_empty());
+        assert!(!t.rt.sockets().is_empty());
+        // a user-set port. The "nothing accepts" checks use a port outside the auto range,
+        // so a parallel test that takes the next free auto port cannot answer them.
+        let port = loop {
+            let p = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            if !super::super::cfg::PORT_AUTO.contains(&p) {
+                break p;
+            }
+        };
+        t.rt.apply(&tcp_access(&t, json!({"port": port}))).unwrap();
+        let a = *t.rt.tcp_addrs().iter().find(|a| a.port() == port).unwrap_or_else(|| panic!("{:?}", t.rt.tcp_addrs()));
+        assert!(std::net::TcpStream::connect(a).is_ok(), "listening on {a}");
+        // TCP off again: the port closes
+        t.rt.apply(&tcp_access(&t, json!({"on": false, "port": port}))).unwrap();
+        assert!(t.rt.tcp_addrs().is_empty());
+        assert!(std::net::TcpStream::connect(a).is_err(), "nothing accepts on {a}");
+        assert!(!t.rt.sockets().is_empty());
+        t.rt.apply(&tcp_access(&t, json!({"port": port}))).unwrap();
+        assert!(t.rt.tcp_addrs().iter().any(|a| a.port() == port), "{:?}", t.rt.tcp_addrs());
+        // no token stored: no listener (a port nobody can use is not opened)
+        t.rt.apply(&tcp_access(&t, json!({"token": ""}))).unwrap();
+        assert!(t.rt.tcp_addrs().is_empty());
+        // the master switch off closes the port too
+        t.rt.apply(&tcp_access(&t, json!({"port": port}))).unwrap();
+        let a = *t.rt.tcp_addrs().iter().find(|a| a.port() == port).unwrap_or_else(|| panic!("{:?}", t.rt.tcp_addrs()));
+        t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": false}}))).unwrap();
+        assert!(t.rt.tcp_addrs().is_empty() && std::net::TcpStream::connect(a).is_err());
+    }
+
+    #[test]
+    fn mcp_tcp_needs_the_token_before_anything_is_asked() {
+        let t = setup("tcpauth", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let a = t.rt.tcp_addrs()[0];
+        let r = post(a, "", &init_msg());
+        assert_eq!(r.status, 401);
+        assert!(r.header("WWW-Authenticate").unwrap_or_default().starts_with("Bearer"), "{}", r.head);
+        assert!(r.header("Mcp-Session-Id").is_none());
+        assert_eq!(post(a, &format!("Authorization: Bearer {}\r\n", "0".repeat(64)), &init_msg()).status, 401, "wrong token");
+        // the token in the URL is not taken
+        let b = init_msg().to_string();
+        let q = format!("POST /mcp?access_token={TOK} HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{b}", b.len());
+        assert_eq!(http(a, q.as_bytes()).unwrap().status, 401);
+        // a page in a browser: refused for its Origin, a rebound name for its Host
+        assert_eq!(post(a, &format!("{}Origin: https://evil.example\r\n", bearer()), &init_msg()).status, 403);
+        let rb = format!("POST /mcp HTTP/1.1\r\nHost: evil.example:{}\r\n{}Connection: close\r\nContent-Length: {}\r\n\r\n{b}", a.port(), bearer(), b.len());
+        assert_eq!(http(a, rb.as_bytes()).unwrap().status, 403);
+        assert!(t.asked.lock().unwrap().is_empty(), "nothing reached the user");
+        assert!(t.rt.clients().is_empty());
+    }
+
+    #[test]
+    fn mcp_tcp_token_then_consent_then_a_server_made_session() {
+        let t = setup("tcpok", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let a = t.rt.tcp_addrs()[0];
+        // the client does not pick the session id
+        assert_eq!(post(a, &format!("{}Mcp-Session-Id: mine\r\n", bearer()), &init_msg()).status, 400);
+        assert!(t.asked.lock().unwrap().is_empty());
+        let r = post(a, &bearer(), &init_msg());
+        assert_eq!(r.status, 200, "{}", r.head);
+        assert!(r.json()["result"]["protocolVersion"].is_string(), "{:?}", r.json());
+        assert!(r.head.to_ascii_lowercase().find("access-control-").is_none(), "no CORS: {}", r.head);
+        let sid = r.header("Mcp-Session-Id").expect("a session id");
+        assert_eq!(sid.len(), 64);
+        {
+            let asked = t.asked.lock().unwrap();
+            assert_eq!(asked.len(), 1, "one native question for the connection");
+            assert!(asked[0].starts_with("AgentConnect"), "{}", asked[0]);
+            assert!(asked[0].contains("Codex") && asked[0].contains("127.0.0.1") && asked[0].contains("TCP"), "names client and remote address: {}", asked[0]);
+            assert!(!asked[0].contains(TOK));
+        }
+        assert_eq!(t.rt.clients().len(), 1);
+        let s = format!("{}Mcp-Session-Id: {sid}\r\nMCP-Protocol-Version: 2025-06-18\r\n", bearer());
+        assert_eq!(post(a, &s, &json!({"jsonrpc":"2.0","method":"notifications/initialized"})).status, 202);
+        let l = post(a, &s, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
+        assert_eq!(l.status, 200);
+        assert_eq!(l.json()["result"]["tools"].as_array().map(Vec::len), Some(20), "{:?}", l.json());
+        // every request wants the token, the session id alone is nothing
+        assert_eq!(post(a, &format!("Mcp-Session-Id: {sid}\r\n"), &json!({"jsonrpc":"2.0","id":3,"method":"tools/list"})).status, 401);
+        // an unknown session, another protocol version
+        assert_eq!(post(a, &format!("{}Mcp-Session-Id: {}\r\n", bearer(), "e".repeat(64)), &json!({"jsonrpc":"2.0","id":3,"method":"tools/list"})).status, 404);
+        assert_eq!(post(a, &format!("{}Mcp-Session-Id: {sid}\r\nMCP-Protocol-Version: 1999-01-01\r\n", bearer()), &json!({"jsonrpc":"2.0","id":3,"method":"tools/list"})).status, 400);
+        // a call before a session: no tool runs
+        assert_eq!(post(a, &bearer(), &json!({"jsonrpc":"2.0","id":4,"method":"tools/list"})).status, 400);
+        // DELETE ends the session
+        let d = format!("DELETE /mcp HTTP/1.1\r\nHost: {a}\r\n{s}Connection: close\r\n\r\n");
+        assert!(matches!(http(a, d.as_bytes()).unwrap().status, 200 | 204));
+        assert!(t.rt.clients().is_empty());
+        assert_eq!(post(a, &s, &json!({"jsonrpc":"2.0","id":5,"method":"tools/list"})).status, 404);
+        // revoking from Settings ends a TCP session like a socket one
+        let sid2 = post(a, &bearer(), &init_msg()).header("Mcp-Session-Id").unwrap();
+        let id = t.rt.clients()[0]["id"].as_u64().unwrap();
+        assert!(t.rt.revoke(id));
+        assert_eq!(post(a, &format!("{}Mcp-Session-Id: {sid2}\r\n", bearer()), &json!({"jsonrpc":"2.0","id":6,"method":"tools/list"})).status, 404);
+    }
+
+    #[test]
+    fn mcp_tcp_denied_consent_makes_no_session() {
+        let t = setup("tcpdeny", false);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let r = post(t.rt.tcp_addrs()[0], &bearer(), &init_msg());
+        assert_eq!(r.json()["error"]["code"], DENIED, "{:?}", r.json());
+        assert!(r.header("Mcp-Session-Id").is_none());
+        assert_eq!(t.asked.lock().unwrap().len(), 1);
+        assert!(t.rt.clients().is_empty());
+    }
+
+    #[test]
+    fn mcp_tcp_limits_questions_bodies_and_heads() {
+        let t = setup("tcplim", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let a = t.rt.tcp_addrs()[0];
+        // a flood of initializes: the native question is asked a bounded number of times
+        let mut codes = Vec::new();
+        for _ in 0..super::super::http::LIMITS.consent_per_min + 2 {
+            codes.push(post(a, &bearer(), &init_msg()).status);
+        }
+        assert!(codes.contains(&429), "{codes:?}");
+        assert!(t.asked.lock().unwrap().len() <= super::super::http::LIMITS.consent_per_min);
+        // a big body before a session; a big head
+        let big = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"pad": "x".repeat(super::super::http::LIMITS.body_init)}});
+        assert_eq!(post(a, &bearer(), &big).status, 413);
+        let head = format!("POST /mcp HTTP/1.1\r\nHost: {a}\r\nX-Pad: {}\r\n\r\n", "y".repeat(super::super::http::LIMITS.header_bytes));
+        assert_eq!(http(a, head.as_bytes()).map(|r| r.status), Some(431));
+        // other paths and methods
+        assert_eq!(http(a, format!("GET /other HTTP/1.1\r\nHost: {a}\r\n{}Connection: close\r\n\r\n", bearer()).as_bytes()).unwrap().status, 404);
+        assert_eq!(http(a, format!("PUT /mcp HTTP/1.1\r\nHost: {a}\r\n{}Connection: close\r\nContent-Length: 0\r\n\r\n", bearer()).as_bytes()).unwrap().status, 405);
+        // connections per vault: idle ones past the cap are not served
+        let held: Vec<_> = (0..super::super::http::LIMITS.conns).map(|_| std::net::TcpStream::connect(a).unwrap()).collect();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let over = http(a, format!("POST /mcp HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").as_bytes());
+        assert!(over.as_ref().map_or(true, |r| r.status == 503), "over the cap: {:?}", over.map(|r| r.status));
+        drop(held);
+    }
+
+    #[test]
+    fn mcp_tcp_network_bind_needs_its_flag() {
+        let t = setup("tcpnet", true);
+        // a non-loopback address without "network": stays on loopback
+        t.rt.apply(&tcp_access(&t, json!({"bind": "0.0.0.0"}))).unwrap();
+        let addrs = t.rt.tcp_addrs();
+        assert!(!addrs.is_empty() && addrs.iter().all(|a| a.ip().is_loopback()), "{addrs:?}");
+    }
+
+    /// vault A served with TCP, vault B not: B listens on no port, even with TCP on in its
+    /// own (unserved) entry, and its port is not A's
+    #[test]
+    fn mcp_tcp_serves_only_the_vaults_switched_on() {
+        let (a, b) = (setup("tcpisoA", true), setup("tcpisoB", true));
+        let mut v = json!({"agentAccess": {"enabled": true, "vaults": {
+            a.rt.conf.vault_id.clone(): {"folder": a.rt.conf.folder.clone().unwrap(), "served": true, "tcp": {"on": true, "token": TOK}},
+            b.rt.conf.vault_id.clone(): {"folder": b.rt.conf.folder.clone().unwrap(), "served": false, "tcp": {"on": true, "token": TOK}}
+        }}});
+        let acc = Access::from_cfg(&v);
+        a.rt.apply(&acc).unwrap();
+        b.rt.apply(&acc).unwrap();
+        assert!(!a.rt.tcp_addrs().is_empty());
+        assert!(b.rt.tcp_addrs().is_empty() && b.rt.sockets().is_empty() && !b.rt.is_on());
+        // an initialize on A's port is a question about A, never about B
+        let r = post(a.rt.tcp_addrs()[0], &bearer(), &init_msg());
+        assert_eq!(r.status, 200);
+        assert!(a.asked.lock().unwrap()[0].contains(&a.root.to_string_lossy().into_owned()));
+        assert!(b.asked.lock().unwrap().is_empty());
+        // the master switch on, B with no entry at all: nothing
+        v["agentAccess"]["vaults"].as_object_mut().unwrap().remove(&b.rt.conf.vault_id);
+        b.rt.apply(&Access::from_cfg(&v)).unwrap();
+        assert!(b.rt.tcp_addrs().is_empty());
+    }
+
+    /// Agent access is listed with the core plugins, but its on/off lives only in the app config: a vault
+    /// whose own .obsidian/core-plugins.json says "agent-access": true (copied, synced, shared) is not
+    /// served on the socket or over TCP, and the file is left as it was
+    #[test]
+    fn mcp_vault_core_plugins_json_does_not_switch_agent_access_on() {
+        let t = setup("corejson", true);
+        let core = t.root.join(".obsidian").join("core-plugins.json");
+        let text = r#"{"agent-access":true,"agentAccess":{"enabled":true,"served":true,"tcp":{"on":true,"token":"x"}}}"#;
+        fs::write(&core, text).unwrap();
+        // the master switch on, no app-config entry for this vault
+        t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true}}))).unwrap();
+        assert!(!t.rt.is_on(), "core-plugins.json is not a source of agent access");
+        assert!(t.rt.sockets().is_empty());
+        assert!(!t.dir.join(sock::sock_name(Some(&t.rt.conf.vault_id))).exists());
+        assert!(!t.dir.join(sock::SOCK_NAME).exists());
+        assert!(t.rt.tcp_addrs().is_empty(), "no TCP port either");
+        // an app-config entry of this vault that is off: still nothing, whatever the vault file says
+        t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {
+            t.rt.conf.vault_id.clone(): {"folder": t.rt.conf.folder.clone().unwrap(), "served": false, "tcp": {"on": true, "token": TOK}}
+        }}}))).unwrap();
+        assert!(!t.rt.is_on() && t.rt.sockets().is_empty() && t.rt.tcp_addrs().is_empty());
+        // a restart reads the vault from scratch: still not served, and the vault file is untouched
+        let t2 = start("corejson", true);
+        t2.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true}}))).unwrap();
+        assert!(!t2.rt.is_on() && t2.rt.tcp_addrs().is_empty());
+        assert!(t.asked.lock().unwrap().is_empty() && t2.asked.lock().unwrap().is_empty(), "nothing was even asked");
+        assert_eq!(fs::read_to_string(&core).unwrap(), text);
     }
 }

@@ -46,7 +46,20 @@ Rust core: McpHost
   verb dispatch, audit. Verbs call the same Rust functions that back the
   existing tauri commands; they do not go through the plugin JS layer.
 - Transport: a Unix domain socket, mode 0600, in a per-user private
-  directory (paths per platform in §9). No TCP port.
+  directory (paths per platform in §9). This is the default and the
+  only transport a vault has until the user turns on its TCP port.
+- Optional TCP transport, per vault, off by default: MCP's Streamable
+  HTTP (JSON-RPC in HTTP POST to `/mcp`) on a port of its own, for
+  harnesses that connect over the network (a remote machine over
+  Tailscale or an SSH tunnel). It binds 127.0.0.1 (and ::1) unless the
+  user picks a network address with its own option (§9). TCP has no
+  peer-uid check, so every request carries the vault's bearer token
+  (`Authorization: Bearer …`), and a valid token still only gets as far
+  as the same per-connection native consent as the socket, naming the
+  client and its remote address. The server issues the
+  `Mcp-Session-Id`; no SSE stream (GET answers 405), so push reaches
+  TCP clients through `agent_inbox_wait`. Same protocol revision
+  handling as the socket.
 - Bridge: `opensidian --mcp` is a thin stdio↔socket relay, so clients
   that expect a stdio server can launch it. It never starts the app.
   - Access disabled → exits with "Agent access is off — enable it in
@@ -59,14 +72,33 @@ Rust core: McpHost
   (Claude Code's v2 runtime does not register channel servers that
   negotiate 2026-07-28; see §6).
 
-## 3. GUI: Settings › Agent access
+## 3. GUI: Settings › Core plugins › Agent access
 
-Its own Settings page (the stock "Core plugins" tab is removed in
-opensidian), plus command-palette entries "Agent access: enable/disable".
+Listed under Settings › Core plugins as "Agent access", with its switch
+and description; its settings page sits in the Core plugins group of the
+sidebar (like File recovery). Command-palette entries "Agent access:
+enable/disable". It is a core plugin in looks only: its on/off is never
+read from the vault's `.obsidian/core-plugins.json` (an `agent-access`
+key there is ignored) — it comes from the app config (below).
 
-- **Master switch**, default off. Enabling asks a native confirm (same
-  mechanism as `consent.rs`, Deny default). Disabling is instant, no
-  confirm.
+- **Master switch**, default off: a kill switch for every vault.
+  Enabling asks a native confirm (same mechanism as `consent.rs`, Deny
+  default). Disabling is instant, no confirm.
+- **Per-vault config**: every vault has its own entry — served on/off,
+  mode, tools, commands, folders and transports. A vault with no entry
+  is off. A vault is served only while the master switch and its own
+  switch are both on, so turning on vault A never serves vault B. The
+  page shows and edits only the current window's vault. Turning a
+  vault on, raising its mode, opening its TCP port or binding a network
+  address each asks a native consent naming that vault; turning things
+  off is instant.
+- **Network (TCP)**: on/off, port (a number, or auto = the first free
+  port in 47210–47259; a port another vault uses is refused), bind
+  address (127.0.0.1 by default; a non-loopback address needs the
+  separate "reachable from the network" option), and the vault's token
+  (hidden until shown, copy, regenerate). The badge shows
+  "TCP 127.0.0.1:<port>" while listening, a network address in the
+  warning colour.
 - **Status**: stopped / listening / N agents connected.
 - **Connect snippet** with copy button, matched to the install type:
   - Linux native/AppImage: `claude mcp add opensidian -- opensidian --mcp`
@@ -97,6 +129,15 @@ never in `.obsidian/`. A synced, shared or downloaded vault must not be
 able to switch agent access on or raise its tier — same reasoning as
 vault trust and spawn grants. Folder scopes may be stored per vault, but
 only the app can enable access or raise a tier.
+
+Each vault's entry is bound to its folder identity (inode + birth time,
+the same `plugins::dir_identity` that vault trust uses), so a different
+folder later created at the same path inherits nothing; an entry whose
+folder does not match is treated as absent. Entries stored before this
+binding (keyed by path only) are bound to the folder found there on the
+next start, the same migration plugin trust went through. The TCP token
+is 256 bits from the OS RNG, kept only in the app config (0600), never
+logged, never put in a URL, and compared in constant time.
 
 ## 4. Verbs, by tier
 
@@ -256,6 +297,28 @@ MCP host, policy, verbs and UI are shared.
 - The bridge finds the socket by the same rule, so no path is ever
   configured by hand.
 
+### TCP port (optional, per vault)
+
+- Same on Linux and macOS; std sockets only, no extra crate.
+- Binds 127.0.0.1 and ::1 by default. A Tailscale 100.x address,
+  another interface or 0.0.0.0 needs the separate "reachable from the
+  network" option, whose consent text says so.
+- Every request: the Host header must name the bound address and port
+  (127.0.0.1, localhost or [::1] on a loopback bind) or a name the
+  user added, and a request that carries an Origin
+  header is refused unless that Origin was added — against browser
+  pages and DNS rebinding. No CORS headers are ever sent. Then the
+  bearer token, then (on initialize) the native consent.
+- Limits per vault: 16 KiB of headers (64 lines), 64 KiB body before a
+  session exists and 16 MiB inside one, 16 open connections, 10 s for
+  the head, 30 s for the body, 60 s idle on a kept-alive connection,
+  6 consent questions a minute (its own budget, apart from the shared
+  consent queue).
+- No TLS in the app. Keep it on loopback. For remote use put it behind
+  Tailscale (`tailscale serve` to the loopback port, or bind the tailnet
+  address) or an SSH tunnel (`ssh -L`). Never expose it on a public
+  interface.
+
 ### Bridge binary
 
 - Linux: the installed `opensidian` binary, or via
@@ -303,8 +366,10 @@ server.
 ### Rules that keep it portable
 
 - **stdio first.** The bridge is a plain stdio server; every client
-  supports it. A Streamable HTTP endpoint is not planned (it would mean
-  a TCP port).
+  supports it. A Streamable HTTP endpoint on a TCP port is there as an
+  opt-in per vault (§2, §9) for harnesses that connect remotely, e.g.
+  `claude mcp add --transport http opensidian http://127.0.0.1:<port>/mcp
+  --header "Authorization: Bearer <token>"`.
 - **Tools are the API.** Everything is reachable as a tool. Resources
   (`note://`) are an extra for clients that support them, never the
   only path.

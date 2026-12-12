@@ -155,8 +155,14 @@ mod imp {
             }
         }
         let env = super::super::sock::Env::current();
+        let access = super::super::cfg::Access::from_cfg(cfg);
+        // a named vault: its own switch (an early, friendly answer; the app decides anyway)
+        let access_on = match vault.as_deref() {
+            Some(v) => access.served(&super::super::cfg::Key::of(v)),
+            None => access.enabled,
+        };
         let c = BridgeCfg {
-            access_on: super::super::cfg::Access::from_cfg(cfg).enabled,
+            access_on,
             sock: bridge_sock(&super::super::sock::dir_for(&env), vault.as_deref()),
             uid: env.uid,
         };
