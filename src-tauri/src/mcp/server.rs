@@ -20,7 +20,7 @@
    No tauri here: the question (`Asker`) and the UI events (`Events`) are injected, so the
    tests drive real sockets. Production passes consent::ask_sync and the window's emit. */
 use super::bridge::{ClaimReq, CLAIM_KEY};
-use super::cfg::Access;
+use super::cfg::{Access, Key};
 use super::host::{vault_rel, AppHost, Shared};
 use super::sock;
 use crate::consent;
@@ -56,6 +56,8 @@ pub const EV_SESSIONS: &str = "agent:sessions";
 pub struct Conf {
     pub root: PathBuf,
     pub vault_id: String,
+    /// the identity of the vault folder (plugins::dir_identity); None = never served
+    pub folder: Option<String>,
     pub sock_dir: PathBuf,
     pub uid: u32,
     pub ask: Asker,
@@ -208,6 +210,11 @@ impl Runtime {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// the vault this runtime serves: its id and folder identity
+    pub fn key(&self) -> Key {
+        Key { id: self.conf.vault_id.clone(), folder: self.conf.folder.clone() }
+    }
+
     pub fn is_on(&self) -> bool {
         self.st().on
     }
@@ -221,11 +228,14 @@ impl Runtime {
     /// at once; on binds (Err = could not serve: the reason, nothing left half bound); a
     /// policy change while on reaches every session now.
     pub fn apply(self: &Arc<Self>, access: &Access) -> Result<(), String> {
-        if !access.enabled {
+        // served only when the master switch is on AND this vault's own entry, bound to this
+        // folder, is on: another vault's switch never serves this one
+        let key = self.key();
+        if !access.served(&key) {
             self.stop();
             return Ok(());
         }
-        let policy = access.policy(&self.conf.vault_id);
+        let policy = access.view(&key).policy(&self.conf.vault_id);
         let was_on = self.st().on;
         if !was_on {
             self.start(policy)?;
