@@ -411,3 +411,31 @@ secmic-ask = Ask
 secmic-always = Always allow
 secmic-off = Off
 secmic-forced = Forced off by { $name }.
+
+# --- excalidraw core plugin ---
+## Core Excalidraw plugin. Keys requested by excal-core (coord/excal/strings-request.md); English byte-identical.
+## Placeables: $path / $error / $name only (the i18n test's argument set has no $err).
+excal-set-net = Allow network access
+excal-set-net-desc = Off: the plugin makes no network requests (fonts and assets are local; no library browser, share link, collaboration, web embeds or image URLs). On: "Browse libraries" opens libraries.excalidraw.com in your browser.
+excal-set-aside = Turned off while the community Excalidraw plugin is enabled
+excal-set-aside-desc = Its view opens Excalidraw files. Disable it to use this core plugin.
+excal-core-name = Excalidraw
+excal-core-desc = Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access.
+excal-cmd-create = Create new drawing
+excal-untitled = Untitled
+excal-err-type = Not an Excalidraw file: { $path }
+excal-err-open = This drawing could not be opened: { $error }
+excal-err-parse = This drawing could not be read; the file was left unchanged: { $error }
+excal-err-save = Drawing not saved: { $error }
+excal-browse = Browse libraries
+excal-consent-title = opensidian: allow Excalidraw network access?
+excal-consent-body = Excalidraw in this vault will be allowed to open libraries.excalidraw.com in your system browser ("Browse libraries"). Nothing else is enabled: no collaboration, share links, web embeds or remote images.
+excal-consent-allow = _Allow network access
+excal-consent-keep = _Keep offline
+## Embedded vault images (ui/plugins/excalidraw/media.js MediaError.key = "excal-img-" + code)
+excal-img-path = Image “{ $name }” was not loaded: the path is outside the vault or not allowed.
+excal-img-not-found = Image “{ $name }” could not be found in this vault.
+excal-img-too-large = Image “{ $name }” is too large to load.
+excal-img-type = Image “{ $name }” is not a supported image type (PNG, JPEG, GIF, WebP, SVG).
+excal-img-malformed = Image “{ $name }” is damaged and was not loaded.
+excal-img-media-off = Images are not shown: Settings › Security › Render media is off.
