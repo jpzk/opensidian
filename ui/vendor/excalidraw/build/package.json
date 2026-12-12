@@ -1,0 +1,19 @@
+{
+  "name": "opensidian-excalidraw-vendor",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Recipe for ui/vendor/excalidraw/excalidraw.js (upstream @excalidraw/excalidraw 0.18.1, MIT). Pins = exact, published at least 6 weeks before 2026-12-12 (cutoff 2026-10-31T23:59:59Z, also passed to npm as --before when the lockfile is generated).",
+  "license": "MIT",
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "overrides": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

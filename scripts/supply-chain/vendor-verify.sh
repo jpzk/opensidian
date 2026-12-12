@@ -33,6 +33,8 @@
 #   have version/integrity/resolved equal to the registry's version/dist.integrity/dist.tarball,
 #   and every shipped package's publish date must match the registry and obey the six-week rule.
 #   bundles[].files[] (codemirror/LICENSE) take only the commit-pinned source form above.
+#   bundles[].assets[] (excalidraw.css, fonts, generated THIRD-PARTY.md): build outputs with no upstream
+#   source; each is locked by its exact sha256 and counts as covered.
 #
 # Exit 0 = all proven; 1 = any mismatch (all problems are listed); 2 = usage.
 # Usage: scripts/supply-chain/vendor-verify.sh
@@ -247,8 +249,22 @@ for ((i = 0; i < nb; i++)); do
     jq -e 'has("source")' <<<"$F" >/dev/null || { err "bundle $bn: files[$j] $(jq -r .path <<<"$F"): a bundle file needs a commit-pinned source"; continue; }
     check_source "bundle $bn" "$F" "bundle$i.$j"
   done
+  # bundles[].assets[]: build outputs shipped next to the bundle (excalidraw/excalidraw.css,
+  # excalidraw/fonts/**): copied from the built package dir by the recipe, no commit-pinned source
+  # exists for them, so each one is locked by its exact sha256 (a missing or changed byte fails).
+  na=0
+  while IFS=$'\t' read -r ap ah; do
+    [ -n "$ap" ] || continue
+    na=$((na + 1)); printf '%s\n' "$ap" >>"$covered"
+    [[ "$ah" =~ ^[0-9a-f]{64}$ ]] || { err "bundle $bn: asset $ap has no sha256"; continue; }
+    if [ -f "$vd/$ap" ] && [ ! -L "$vd/$ap" ]; then
+      [ "$(sha256 "$vd/$ap")" = "$ah" ] || err "bundle $bn: asset $ap sha256 != lock"
+    else err "bundle $bn: asset $ap missing"; fi
+  done <<EOF_AS
+$(jq -r '.assets // [] | .[] | "\(.path)\t\(.sha256 // "")"' <<<"$B")
+EOF_AS
   # the lock's bundled-package list must be exactly the package-lock's non-dev packages
-  plset=$(jq -r '.packages|to_entries[]|select(.key!="" and (.value.dev|not))|"\(.key|sub("^.*node_modules/";"")) \(.value.version) \(.value.integrity)"' "$vd/$pl" | sort)
+  plset=$(jq -r '.packages|to_entries[]|select(.key!="" and (.value.dev|not))|"\(.key|sub("^.*node_modules/";"")) \(.value.version) \(.value.integrity)"' "$vd/$pl" | sort -u) # one entry per name+version+integrity: npm may nest the same package at several paths
   lkset=$(jq -r '.packages[]?|"\(.name) \(.version) \(.integrity)"' <<<"$B" | sort)
   if [ "$plset" != "$lkset" ]; then # temp files, not <(...): some sandboxes have no /dev/fd
     printf '%s\n' "$plset" >"$work/pl.set"; printf '%s\n' "$lkset" >"$work/lk.set"
@@ -264,7 +280,7 @@ for ((i = 0; i < nb; i++)); do
     if [ "$pd" = true ]; then # build tool (esbuild): integrity only, never shipped
       continue
     fi
-    lpub=$(jq -r --arg n "$pn" '.packages[]?|select(.name==$n)|.published' <<<"$B")
+    lpub=$(jq -r --arg n "$pn" --arg v "$pv" '.packages[]?|select(.name==$n and .version==$v)|.published' <<<"$B") # name+version: a bundle may ship two versions of one package
     [ "$lpub" = "${rtime:0:10}" ] || err "bundle $bn: $pn@$pv lock published '$lpub' != registry ${rtime:0:10}"
     if d=$(days "$rtime" "$badd"); then
       [ "$d" -ge "$MINDAYS" ] || { age_waiver_ok "$B" && [ "$d" -ge "$MINDAYS_WAIVER" ]; } \
@@ -273,7 +289,7 @@ for ((i = 0; i < nb; i++)); do
   done <<EOF_PL
 $(jq -r '.packages | to_entries[] | select(.key != "") | "\(.key) \(.value.version) \(.value.integrity) \(.value.resolved) \(.value.dev // false)"' "$vd/$pl")
 EOF_PL
-  [ "$bad" = "$nerr" ] && ok "bundle $bn: $p sha256, $nbf file(s), $n package-lock entries match the registry"
+  [ "$bad" = "$nerr" ] && ok "bundle $bn: $p sha256, $nbf file(s), $na asset(s), $n package-lock entries match the registry"
 done
 
 # d) the prose notes were retired for vendor.lock.json (#188): one coming back is an error by itself
