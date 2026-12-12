@@ -136,7 +136,14 @@
          (a native selection or drag eats the drag), and window blur/focus (the webview losing keyboard focus) */
       window.addEventListener("pointerdown", e => {
         stp.pd++; stp.pt = desc(e.target);
-        const v = inView(e.target); if (v) { stp.pdIn++; stp.pdt = v.toolOf(); }   // the tool Excalidraw had when this press arrived
+        const v = inView(e.target); if (v) { stp.pdIn++; stp.pdt = v.toolOf(); stp.pv = v; const s = stp; setTimeout(() => { s.pdS = v.stOf(); }, 0); }   // the tool Excalidraw had when this press arrived
+      }, true);
+      /* the release (excnet A: text-tool press, no editor): Excalidraw opens the text editor on pointerup when the
+         press left a new text element (startTextEditing autoEdit=false). pu = releases, then tool/newElement
+         type/editing at the release (capture, before Excalidraw); pa = the same one tick after Excalidraw ran */
+      window.addEventListener("pointerup", e => {
+        stp.pu++; const v = inView(e.target) || stp.pv; if (!v) return;
+        const s = stp; s.puS = v.stOf(); setTimeout(() => { s.paS = v.stOf(); rep(); }, 0);
       }, true);
       /* text-editor census (excnet A: a text-tool press left no text): Excalidraw's wysiwyg textarea created / focused /
          blurred (wy=c/f/o) and what took the focus from it (wr = relatedTarget, "-" = nothing or the page itself) */
@@ -166,10 +173,10 @@
       for (const ty of ["selectstart", "dragstart", "selectionchange"]) document.addEventListener(ty, rep, true);
       document.addEventListener("selectionchange", () => { stp.sc++; }, true);
     }
-    const stp0 = () => ({ pdt: "-", wyc: 0, wyf: 0, wyo: 0, wyr: "-", sc: 0,pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0 });
+    const stp0 = () => ({ pv: null, pdS: "-", pu: 0, puS: "-", paS: "-", pdt: "-", wyc: 0, wyf: 0, wyo: 0, wyr: "-", sc: 0,pd: 0, pdIn: 0, pt: "-", md: 0, mt: "-", kd: 0, kdIn: 0, kt: "-", ka: "-", kk: "-", ss: 0, st: "-", dg: 0, dt: "-", wb: 0, wf: 0 });
     let stp = stp0();
     const stpTok = () => " [exis:pd=" + stp.pd + "/" + stp.pdIn + ",pt=" + stp.pt + ",md=" + stp.md + ",mt=" + stp.mt + ",kd=" + stp.kd + "/" + stp.kdIn +
-      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + ",pdt=" + stp.pdt + ",wy=" + stp.wyc + "/" + stp.wyf + "/" + stp.wyo + ",wr=" + stp.wyr + "]";
+      ",kt=" + stp.kt + ",ka=" + stp.ka + ",kk=" + stp.kk + ",ss=" + stp.ss + ",sc=" + stp.sc + ",st=" + stp.st + ",dg=" + stp.dg + ",dt=" + stp.dt + ",wb=" + stp.wb + ",wf=" + stp.wf + ",pdt=" + stp.pdt + ">" + stp.pdS + ",wy=" + stp.wyc + "/" + stp.wyf + "/" + stp.wyo + ",wr=" + stp.wyr + ",pu=" + stp.pu + ":" + stp.puS + ",pa=" + stp.paS + "]";
     const inpTok = () => " [exin:pd=" + inp.pd + "/" + inp.pdIn + ",pt=" + inp.pdT + ",kd=" + inp.kd + "/" + inp.kdIn + ",kt=" + inp.kdT +
       ",ka=" + inp.kdA + ",kk=" + inp.kdK + ",kb=" + inp.kdB + ",kdp=" + inp.kdDp + "]";
     const loadLog = { n: 0, last: "-" };   // diagnostic: loads and the element count each one parsed from disk ([exld:] census)
@@ -566,6 +573,13 @@
         else { this.dirty = false; clearTimeout(this.tmr); this.tmr = null; this.setError(tx("excal-err-type", "Not an Excalidraw file: " + p, { path: p })); }
         try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
         changed();
+      }
+      /* census: tool / newElement type / editingTextElement (0|1) of this view's Excalidraw ("-" without an api) */
+      stOf() {
+        try {
+          const s = this.api && this.api.getAppState(); if (!s) return "-";
+          return String(s.activeTool ? s.activeTool.type : "-").slice(0, 10) + "/" + (s.newElement ? String(s.newElement.type).slice(0, 10) : "-") + "/" + (s.editingTextElement ? 1 : 0);
+        } catch (_) { return "?"; }
       }
       toolOf() { try { const s = this.api && this.api.getAppState(); return s && s.activeTool ? String(s.activeTool.type).slice(0, 10) : "-"; } catch (_) { return "?"; } }
       /* views whose editor is still mounted (root) and whose container is in the DOM: must be the open tabs */
