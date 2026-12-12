@@ -569,7 +569,7 @@ var CAL = null;
         set({ wordsPerDot: t !== "" && isFinite(x) ? x : undefined });
       }));
     r(tk("cal-set-ws", "Start week on"), tk("cal-set-ws-desc", "Choose what day of the week to start. Select 'Locale default' to use the default specified by moment.js"),
-      drop("ws", [[-1, tk("cal-ws-locale", "Locale default (" + dayL(lw) + ")", { day: dayL(lw) })]].concat(DAYS.map((_, i) => [i, dayL(i)])), cfg.weekStart, v => set({ weekStart: v })));
+      drop("ws", [[-1, tk("cal-ws-locale", "Locale default (" + dayL(lw) + ")", { name: dayL(lw) })]].concat(DAYS.map((_, i) => [i, dayL(i)])), cfg.weekStart, v => set({ weekStart: v })));
     r(tk("cal-set-conf", "Confirm before creating new note"), tk("cal-set-conf-desc", "Show a confirmation modal before creating a new note"), tog("conf", "shouldConfirmBeforeCreate"));
     r(tk("cal-set-wn", "Show week number"), tk("cal-set-wn-desc", "Enable this to add a column with the week number"), tog("wn", "showWeeklyNote"));
     if (cfg.showWeeklyNote) {
@@ -583,7 +583,7 @@ var CAL = null;
     }
     head(tk("cal-sh-advanced", "Advanced Settings"));
     const sys = (navigator.language || "en").toLowerCase();
-    const locs = [["system-default", tk("cal-loc-system", "Same as system (" + sys + ")", { loc: sys })]].concat((M && M.locales ? M.locales() : ["en"]).map(l => [l, l]));
+    const locs = [["system-default", tk("cal-loc-system", "Same as system (" + sys + ")", { lang: sys })]].concat((M && M.locales ? M.locales() : ["en"]).map(l => [l, l]));
     r(tk("cal-set-loc", "Override locale"), tk("cal-set-loc-desc", "Set this if you want to use a locale different from the default"),
       drop("loc", locs, cfg.localeOverride, v => set({ localeOverride: v })));
     return n;
