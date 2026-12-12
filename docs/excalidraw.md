@@ -22,6 +22,15 @@ contains no code from the community "obsidian-excalidraw-plugin".
 - `.excalidraw.md`: the markdown-wrapped format used by existing vaults. Files are read
   and written back in the format they came in (a ` ```json ` block or a
   ` ```compressed-json ` block). Frontmatter, Text Elements and Embedded Files are kept.
+- A note opens in the drawing view when its name ends in `.excalidraw.md` or its
+  frontmatter has the `excalidraw-plugin` key. With the plugin off it opens as a note.
+- Saving is automatic, a moment after the last change, and again when the tab closes.
+  Only edits you make count: opening and closing a drawing never rewrites the file.
+  Drawing notes are saved like any note. Plain `.excalidraw` files go through a narrow
+  backend call (`excal_io`) that can only read, replace or create `.excalidraw` files
+  inside the vault.
+- "Excalidraw: Create new drawing" (command palette, ribbon) makes `Untitled.excalidraw`
+  in the current folder, or `Untitled 1.excalidraw` and so on if the name is taken.
 
 ## Coexistence with the community Excalidraw plugin
 

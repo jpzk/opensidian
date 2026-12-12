@@ -36,7 +36,13 @@
   const EXTS = ["excalidraw"];
   const ASSET_PATH = "vendor/excalidraw/";
   const coreTag = f => Object.defineProperty(f, Symbol.for("opensidian.coreView"), { value: true });
-  const baseName = p => { const n = String(p).split("/").pop(); return n.replace(/\.excalidraw(\.md)?$/i, ""); };
+  /* the tab / header name: a .excalidraw.md drawing is a NOTE and shows as one ("Drawing.excalidraw": the stem keeps
+     its inner suffix, issue #239); a plain drawing shows its stem ("Untitled") */
+  const baseName = p => { const n = String(p).split("/").pop(); return /\.excalidraw\.md$/i.test(n) ? n.slice(0, -3) : n.replace(/\.excalidraw$/i, ""); };
+  const SAVE_MS = 400;                // autosave debounce after the last edit
+  /* the edit fingerprint: ids + versions of every element (deleted included) + the file count. Cheap enough for
+     every onChange; upstream bumps .version on each mutation */
+  const sigOf = (els, files) => { let s = ""; for (const e of els || []) s += e.id + ":" + e.version + ","; return s + "|" + Object.keys(files || {}).length; };
   const kindOf = p => /\.excalidraw\.md$/i.test(p) ? "excalidraw.md" : /\.excalidraw$/i.test(p) ? "excalidraw" : null;
   const errText = e => String(e && e.message || e);
 
@@ -104,10 +110,16 @@
         this.path = null; this.kind = null; this.kept = {};
         this.scene = null; this.meta = null; this.api = null; this.root = null;
         this.err = null; this.dirty = false; this.saves = 0; this.imgs = 0;
+        this.file = null;                   // the vault TFile (rename hook views.js armRename, bookmarks / tab title pvNoteName)
+        this.base = null; this.touched = false; this.tmr = null; this.saving = null; this.again = false; this.saveErr = false;
         this.contentEl.classList.add("os-excalidraw-view");
         this.hostEl = document.createElement("div");
         this.hostEl.className = "os-excalidraw-host";
         this.hostEl.style.cssText = "position:absolute;inset:0";
+        /* an edit is a version change AFTER user input in the editor. Upstream also mutates elements on its own
+           (text re-measured when a font arrives, bumping .version); those are absorbed into the baseline, so an
+           opened-and-closed drawing is never rewritten (harness excore steps 3/5/6: byte-identical) */
+        for (const ev of ["pointerdown", "keydown", "paste", "drop"]) this.hostEl.addEventListener(ev, () => { this.touched = true; }, true);
         this.contentEl.style.position = "relative";
         this.contentEl.appendChild(this.hostEl);
         this.errEl = null;
@@ -136,7 +148,9 @@
       }
       /* read + parse BEFORE letting go of what is shown; a drawing that does not parse is never written */
       async loadPath(p) {
-        const seq = this._seq = (this._seq || 0) + 1, kind = kindOf(p);
+        if (this.dirty || this.saving) await this.save();   // switching drawings in this tab: the edit lands first
+        // a note routed here by its excalidraw-plugin frontmatter (wrapOpen) is a drawing note whatever its name
+        const seq = this._seq = (this._seq || 0) + 1, kind = kindOf(p) || (/\.md$/i.test(p) ? "excalidraw.md" : null);
         if (!kind) { this.setError(tx("excal-err-type", "Not an Excalidraw file: " + p, { path: p })); return; }
         let text, codec, Ex, parsed;
         try { [text, codec, Ex] = await Promise.all([deps.read(p, kind), loadCodec(), loadBundle()]); }
@@ -145,7 +159,8 @@
         try { parsed = codec.parseDrawing(text, kind); }
         catch (e) { this.path = p; this.kind = kind; this.setError(tx("excal-err-parse", "This drawing could not be read; the file was left unchanged: " + errText(e), { err: errText(e) })); return; }
         this.path = p; this.kind = kind; this.scene = parsed.scene; this.meta = parsed.meta; this.lastText = text;
-        this.dirty = false; this.setError(null);
+        this.file = deps.fileOf ? deps.fileOf(p) : null;
+        this.dirty = false; this.base = null; this.touched = false; this.saveErr = false; this.setError(null);
         this.mount(Ex);
         try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
         changed();
@@ -159,11 +174,71 @@
           theme: deps.theme ? deps.theme() : "light",
           langCode: deps.lang ? deps.lang() : "en",
           excalidrawAPI: api => { this.api = api; changed(); },
-          onChange: () => this.onEdit(),
+          onChange: (els, st, files) => this.onEdit(els, files),
         });
         this.root.render(R.createElement(Ex.Excalidraw, props));
       }
-      onEdit() { /* item 10: dirty tracking + autosave through deps.write (format.js serializeDrawing) */ }
+      /* onChange fires on every scene / appState update (pointer moves, scroll, selection). Only an element or
+         file change after user input marks the drawing dirty and arms the debounced save; appState alone
+         (zoom, scroll, selection, theme) never writes */
+      onEdit(els, files) {
+        if (!this.path || this.err && !this.saveErr) return;
+        const s = sigOf(els, files);
+        if (this.base === null || !this.touched) { this.base = s; return; }
+        if (s === this.base) return;
+        this.base = s;
+        if (!this.dirty) { this.dirty = true; changed(); }
+        this.schedule();
+      }
+      schedule() { clearTimeout(this.tmr); this.tmr = setTimeout(() => { this.tmr = null; this.save(); }, SAVE_MS); }
+      /* the scene as upstream exports it: live elements, the saved appState subset (format.js sceneDoc), files */
+      snapshot() {
+        const a = this.api;
+        return { elements: a.getSceneElements(), appState: a.getAppState(), files: a.getFiles() };
+      }
+      /* serialize with the codec (same kind and block kind as the source, untouched parts byte-identical) and write
+         through the vault: .excalidraw.md = write_note, .excalidraw = excal_io write. One write at a time; an edit
+         during a write saves again after it. A failed write keeps dirty=1 and says so (err=1) */
+      async save() {
+        if (this.tmr) { clearTimeout(this.tmr); this.tmr = null; }
+        if (this.saving) { this.again = true; return this.saving; }
+        if (!this.dirty || !this.api || !this.path) return;
+        const path = this.path, kind = this.kind;
+        const run = (async () => {
+          let text;
+          try {
+            const codec = await loadCodec();
+            text = codec.serializeDrawing(this.snapshot(), this.meta, kind);
+          } catch (e) { this.saveErr = true; this.setError(tx("excal-err-save", "This drawing could not be saved: " + errText(e), { err: errText(e) })); return; }
+          this.dirty = false;
+          if (text === this.lastText) { changed(); return; }
+          try {
+            await deps.write(path, kind, text);
+            this.lastText = text; this.saves++;
+            if (this.saveErr) { this.saveErr = false; this.setError(null); }
+          } catch (e) {
+            this.dirty = true; this.saveErr = true;
+            this.setError(tx("excal-err-save", "This drawing could not be saved: " + errText(e), { err: errText(e) }));
+          }
+          changed();
+        })();
+        this.saving = run;
+        try { await run; } finally {
+          this.saving = null;
+          if (this.again) { this.again = false; if (this.dirty) await this.save(); }
+        }
+      }
+      onRename(f) {
+        if (!f || !f.path) return;
+        /* a renamed drawing note stays a note (Drawing.excalidraw.md -> Board.md keeps the excalidraw-plugin
+           frontmatter); a plain drawing renamed to another type is no longer ours: no further writes */
+        const p = String(f.path), k = kindOf(p) || (this.kind === "excalidraw.md" && /\.md$/i.test(p) ? "excalidraw.md" : null);
+        this.path = p; this.file = f;
+        if (k) this.kind = k;
+        else { this.dirty = false; clearTimeout(this.tmr); this.tmr = null; this.setError(tx("excal-err-type", "Not an Excalidraw file: " + p, { path: p })); }
+        try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
+        changed();
+      }
       liveCount() {
         const a = this.api; if (!a) return 0;
         try { return a.getSceneElements().length; } catch (_) { return 0; }
@@ -180,6 +255,8 @@
           "|" + Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "," + Math.round(r.height) + "]";
       }
       async onClose() {
+        // a pending edit is written before the editor goes (close inside the debounce window)
+        if (this.dirty || this.saving) { try { await this.save(); } catch (e) { console.error("[excalidraw] save on close:", e); } }
         views.delete(this);
         try { if (this.root) this.root.unmount(); } catch (e) { console.error("[excalidraw] unmount:", e); }
         this.root = null; this.api = null;
@@ -202,13 +279,44 @@
       if (!Object.prototype.hasOwnProperty.call(r.viewByType, VIEW)) r.registerView(VIEW, plugin.views[VIEW]);
       for (const e of EXTS) if (!r.isExtensionRegistered(e)) r.registerExtensions([e], VIEW);
       registered = true;
+      wrapOpen();
     }
     function unregister() {
       const r = reg();
       if (!registered) return;
       registered = false;
+      unwrapOpen();
       for (const e of EXTS) if (r.getTypeByExtension(e) === VIEW) r.unregisterExtensions([e]);
       if (r.viewByType[VIEW] === plugin.views[VIEW]) r.unregisterView(VIEW);
+    }
+    /* a drawing NOTE opens in our view: every open (explorer, switcher, wikilink: views.js PV.openAs probes the
+       wrapper chain; plugin leaf.openFile) reaches WorkspaceLeaf.prototype.setViewState as {type:"markdown",
+       state:{file}}, the seam stock plugins use. Only while we are registered (on, not stepped aside); the
+       wrapper is removed again on unregister unless something wrapped above it, in which case it stays inert. */
+    let wrapped = null;
+    function isDrawingNote(p) {
+      if (/\.excalidraw\.md$/i.test(p)) return true;
+      if (!/\.md$/i.test(p)) return false;
+      try {
+        const mc = app.metadataCache, f = app.vault.getAbstractFileByPath(p);
+        const fm = f && mc && mc.getFileCache && (mc.getFileCache(f) || {}).frontmatter;
+        return !!(fm && Object.prototype.hasOwnProperty.call(fm, "excalidraw-plugin"));
+      } catch (_) { return false; }
+    }
+    function wrapOpen() {
+      const WL = X.WorkspaceLeaf;
+      if (wrapped || !WL || !WL.prototype || typeof WL.prototype.setViewState !== "function") return;
+      const prev = WL.prototype.setViewState;
+      const mine = function (vs, eState) {
+        if (registered && vs && vs.type === "markdown" && vs.state && typeof vs.state.file === "string" && isDrawingNote(vs.state.file))
+          vs = Object.assign({}, vs, { type: VIEW });
+        return prev.call(this, vs, eState);
+      };
+      WL.prototype.setViewState = mine;
+      wrapped = { WL, mine, prev };
+    }
+    function unwrapOpen() {
+      if (wrapped && wrapped.WL.prototype.setViewState === wrapped.mine) { wrapped.WL.prototype.setViewState = wrapped.prev; wrapped = null; }
     }
     /* step aside: "view-registered" fires synchronously inside registerView, before the community plugin's
        registerExtensions(["excalidraw"]) — dropping ours there lets its registration succeed */
@@ -244,7 +352,9 @@
     const sync = () => { if (deps.config) deps.config.excalidraw = plugin.enabled; };
     sync();
     const censusTok = () => { let t = ""; for (const v of views) { const c = v.census(); if (c) t += " " + c; } return t; };
-    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps };
+    /* the bytes of a new, empty plain drawing (upstream JSON envelope, via the codec) */
+    const newFileText = async () => (await loadCodec()).serializeDrawing({ elements: [], appState: {}, files: {} }, null, "excalidraw");
+    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText };
   }
 
   Object.defineProperty(window, "__osExcalFactory", {

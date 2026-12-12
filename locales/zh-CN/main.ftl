@@ -192,6 +192,7 @@ cmd-file-explorer-new-folder = 新建文件夹
 cmd-audio-recorder-start = 录音机：开始录音
 cmd-audio-recorder-stop = 录音机：停止录音
 cmd-canvas-new-file = 白板：新建白板
+cmd-excalidraw-new-file = Excalidraw：新建绘图
 cmd-daily-notes = 日记：打开今天的日记
 cmd-daily-notes-goto-prev = 日记：打开上一篇日记
 cmd-daily-notes-goto-next = 日记：打开下一篇日记

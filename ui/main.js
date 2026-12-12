@@ -7678,8 +7678,8 @@ function fileRow(p, depth) {
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
   row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (#485: + Move file to..., Rename...)
-  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
-  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : null;
+  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
+  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
   return row;
 }
@@ -8774,6 +8774,7 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
    here) take their File recovery baseline, as opening them does in stock; a .txt / .json opens nothing. */
 let qsFiles = [];
 async function qsOpenFile(p, ev, how) {
+  if (/\.excalidraw$/i.test(p) && excalOn()) return openExcal(p, ev, how);   // goal excal-core: a plain drawing opens in the core view
   if (Ed.isPdf(p)) return openPdf(p, ev, how);
   if (Ed.isImg(p)) return openImage(p, ev, how);
   if (Ed.isAudio(p)) return openAudio(p, ev, how);
@@ -9221,12 +9222,19 @@ let EXCAL = null;
       EXCAL = f({
         X: PLG.X, app: PLG.app, config: ip.config,
         read: (p, kind) => kind === "excalidraw.md" ? inv("read_note", { name: String(p).replace(/\.md$/i, "") })
-                                                    : inv("canvas_io", { op: "read", path: p }),
+                                                    : inv("excal_io", { op: "read", path: p }),
+        // a drawing note is saved like a note (write_note: index + watcher + File recovery stay in step);
+        // a plain drawing through excal_io (an EXISTING .excalidraw leaf only, vault-confined)
+        write: async (p, kind, text) => {
+          if (kind === "excalidraw.md") { await writeNote(String(p).replace(/\.md$/i, ""), text); return; }
+          await inv("excal_io", { op: "write", path: p, data: text });
+        },
+        fileOf: p => { try { return PLG.app.vault.getAbstractFileByPath(p) || null; } catch (_) { return null; } },
         theme: () => (document.body && document.body.classList.contains("theme-dark")) ? "dark" : "light",
         lang: () => (window.I18N && I18N.lang && I18N.lang()) || "en",
         net: { get: () => false },
         notify: m => say(m, "excalidraw"),
-        changed: () => { updateTitle(); },
+        changed: () => { updateTitle(); exRibbonSync(); },
         // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts OFF
       });
       ip.plugins.excalidraw = EXCAL.plugin;
@@ -9251,6 +9259,36 @@ var cvRibbonBtn = (() => {   // var: canvasTok may run before this line
   return b;
 })();
 function cvRibbonSync() { if (cvRibbonBtn) cvRibbonBtn.hidden = !(CANVAS && CANVAS.isRegistered()); }
+/* goal excal-core: open / create drawings. The core view serves only while registered (on, and not stepped aside
+   for the community Excalidraw plugin); off -> a plain .excalidraw opens nothing, as any unknown type. */
+function excalOn() { try { return !!(EXCAL && EXCAL.isRegistered()); } catch (_) { return false; } }   // try: TDZ-safe if a row is built before EXCAL exists
+async function openExcal(path, ev, how) {   // how: as openPdf — undefined = by the event (plain in place, ctrl/middle new tab) | "tab" | "split"
+  if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  if (!how) how = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
+  const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
+  await leaf.setViewState({ type: EXCAL.VIEW, state: { file: path }, active: true });
+  return leaf;
+}
+/* "Excalidraw: Create new drawing" (command + ribbon): a NEW plain Untitled[ N].excalidraw (upstream JSON, empty
+   scene) in the active file's folder through excal_io create (O_EXCL: an existing name is never overwritten, the
+   next free name is taken), opened in a new tab. */
+async function cmdNewExcal(folder) {
+  if (!state) return null;
+  if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
+  let body;
+  try { body = await EXCAL.newFileText(); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
+  for (let i = 0; i < 100; i++) {
+    const p = dir + "Untitled" + (i ? " " + i : "") + ".excalidraw";
+    try { await inv("excal_io", { op: "create", path: p, data: body }); }
+    catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "excalidraw"); return null; }
+    await refreshTree();
+    await openExcal(p, null, "tab");
+    return p;
+  }
+  say("Could not find a free name for the new drawing", "excalidraw");
+  return null;
+}
 var wsmRibbonBtn = (() => {                 // after cvRibbonBtn in the strip: no existing button moves
   const rb = document.getElementById("ribbon");
   if (!rb) return null;
@@ -9270,6 +9308,21 @@ if (CANVAS) {
   }
   setTimeout(cvRibbonSync, 0);
 }
+var exRibbonBtn = (() => {                  // last in the strip, hidden while off: no existing button moves
+  const rb = document.getElementById("ribbon");
+  if (!rb || !EXCAL) return null;
+  const b = document.createElement("button");
+  b.id = "exribbonbtn";
+  b.title = "Create new drawing";
+  b.setAttribute("aria-label", "Create new drawing");
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>';
+  b.hidden = true;
+  b.addEventListener("click", () => cmdNewExcal(cvActiveFolder()));
+  rb.appendChild(b);
+  return b;
+})();
+function exRibbonSync() { if (typeof exRibbonBtn !== "undefined" && exRibbonBtn) exRibbonBtn.hidden = !excalOn(); }
+setTimeout(exRibbonSync, 0);
 /* #116 the Audio recorder core plugin (stock 1.13.7 "audio-recorder": ribbon lucide-mic "Start/stop recording",
    commands audio-recorder:start / :stop, Recording YYYYMMDDHHmmss in the attachment folder, embed at the cursor).
    ON by default (#139, operator 2026-11-16: absent core-plugins.json key => on, an explicit false is respected); exposed in app.internalPlugins (config["audio-recorder"]); the on/off persists
@@ -11918,6 +11971,7 @@ const CMDS = [
   ["audio-recorder:start",     "Audio recorder: Start recording audio", [],                     () => {} /* #295: wired by the Audio recorder block (no page-global start) */, () => !!(AREC && AREC.on() && !AREC.recording())],
   ["audio-recorder:stop",      "Audio recorder: Stop recording audio",  [],                     () => AREC && AREC.stop(), () => !!(AREC && AREC.on() && AREC.recording())],
   ["canvas:new-file",          "Canvas: Create new canvas",           [],                       () => cmdNewCanvas(cvNewCanvasFolder()), CV_PALETTE_HIDE_OFF ? () => !!(CANVAS && CANVAS.isRegistered()) : null],
+  ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(cvActiveFolder()), excalOn],   // goal excal-core: offered only while the core view serves
   // issue #115: the Daily notes core plugin's three commands (stock ids + names); offered only while it is on
   // (when = the palette; coreOff below = Hotkeys and app.commands), as stock registers / unregisters them
   ["daily-notes",              "Daily notes: Open today's daily note", [],                      () => dnOpenToday("cmd"), dnOn],
@@ -12001,6 +12055,7 @@ const CMDS = [
 // issue #115: a core plugin's command is not registered while the plugin is off (Hotkeys, app.commands, a bound chord)
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
+for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;
