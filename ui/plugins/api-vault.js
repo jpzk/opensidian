@@ -994,12 +994,58 @@
     };
     const vDate = v => v == null || v === "" || typeof v === "number" || (typeof v === "string" && isDateStr(v));
     const vStr = v => typeof v === "string", vList = v => typeof v === "string" || Array.isArray(v);
+    /* MultiSelect: the list value editor a list-type widget (tags, aliases, multitext)
+       hands out as .multiselect. Plugins subclass it through its constructor
+       (better-properties: Object.getPrototypeOf(w.multiselect).constructor at module
+       load). Own minimal component: string values as pills + one input, text only
+       (textContent, never HTML); Enter adds, Backspace on an empty input removes the last
+       pill, onChange(cb) gets a copy of the values. The rendered row itself stays
+       the app's widget; .multiselect is a detached instance holding the same values. */
+    class MultiSelect {
+      constructor(containerEl) {
+        if (!containerEl || typeof containerEl.appendChild !== "function") throw new TypeError("MultiSelect: containerEl is not an element");
+        this.containerEl = containerEl; this.values = []; this.changeCallback = null;
+        this.rootEl = containerEl.appendChild(document.createElement("div"));
+        this.rootEl.className = "multi-select-container";
+        this.inputEl = document.createElement("div");
+        this.inputEl.className = "multi-select-input"; this.inputEl.contentEditable = "true"; this.inputEl.tabIndex = 0;
+        this.inputEl.addEventListener("keydown", e => {
+          if (e.key === "Enter") { e.preventDefault(); const t = (this.inputEl.textContent || "").trim(); if (t) this.createOption(t); }
+          else if (e.key === "Backspace" && !this.inputEl.textContent && this.values.length) {
+            this.setValues(this.values.slice(0, -1)); this.renderValues(); this.triggerChange();
+          }
+        });
+        this.renderValues();
+      }
+      getValues() { return this.values.slice(); }
+      setValues(v) { this.values = Array.isArray(v) ? v.filter(x => typeof x === "string") : (typeof v === "string" && v ? [v] : []); return this; }
+      setInputText(t) { this.inputEl.textContent = t == null ? "" : String(t); return this; }
+      onChange(cb) { this.changeCallback = typeof cb === "function" ? cb : null; return this; }
+      triggerChange() { if (this.changeCallback) this.changeCallback(this.values.slice()); return this; }
+      createOption(t) {
+        if (typeof t === "string" && t && this.values.indexOf(t) < 0) { this.values = this.values.concat([t]); this.renderValues(); this.triggerChange(); }
+        this.setInputText("");
+      }
+      renderValues() {
+        this.rootEl.textContent = "";
+        for (const v of this.values) {
+          const p = this.rootEl.appendChild(document.createElement("div"));
+          p.className = "multi-select-pill"; p.textContent = v;
+          if (typeof this.setupInput === "function") this.setupInput(p);
+        }
+        this.rootEl.appendChild(this.inputEl);
+        return this;
+      }
+    }
+    const LIST_W = { aliases: 1, multitext: 1, tags: 1 };
     const widget = (type, icon, label, validate, extra) => Object.assign({
       type, icon, name: () => label, validate,
       render(containerEl, value, ctx) {
         if (!window.Props || typeof window.Props.renderWidget !== "function") throw unsupported(TYPES_WHY);
         if (!containerEl || typeof containerEl.appendChild !== "function") throw new TypeError("render: containerEl is not an element");
-        return window.Props.renderWidget(type, containerEl, value, ctx);
+        const r = window.Props.renderWidget(type, containerEl, value, ctx);
+        if (LIST_W[type] === 1 && r && typeof r === "object") r.multiselect = new MultiSelect(document.createElement("div")).setValues(value).renderValues();
+        return r;
       },
     }, extra);
     const UNKNOWN_W = widget("unknown", "lucide-file-question", "Unknown", () => false);
