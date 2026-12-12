@@ -42,7 +42,8 @@
   /* the tab / header name: a .excalidraw.md drawing is a NOTE and shows as one ("Drawing.excalidraw": the stem keeps
      its inner suffix, issue #239); a plain drawing shows its stem ("Untitled") */
   const baseName = p => { const n = String(p).split("/").pop(); return /\.excalidraw\.md$/i.test(n) ? n.slice(0, -3) : n.replace(/\.excalidraw$/i, ""); };
-  const SAVE_MS = 400;                // autosave debounce after the last edit
+  const EXPORT_APPSTATE = ["gridSize", "gridStep", "gridModeEnabled", "viewBackgroundColor"];
+  const SAVE_MS = 400;               // autosave debounce after the last edit
   /* the edit fingerprint: ids + versions of every element (deleted included) + the file count. Cheap enough for
      every onChange; upstream bumps .version on each mutation */
   /* vault images loaded for display (skip) are not part of the drawing's own files: they never mark it dirty */
@@ -455,6 +456,7 @@
            the same path is a real remount with its initialData), and only callbacks of the CURRENT mount reach the
            view: a late excalidrawAPI / onChange of an older instance can no longer replace the api or eat edits */
         const mid = this.mid = (this.mid || 0) + 1; this.mounts = (this.mounts || 0) + 1;
+        this.ild = (s.elements || []).filter(e => e && !e.isDeleted).length; this.elC = undefined; this.ocC = undefined; this.cn = undefined;
         return Object.assign(offlineProps(), {
           key: this.path + "#" + mid,
           initialData: { elements: s.elements || [], appState: Object.assign({}, s.appState, { theme }), files: s.files || {} },
@@ -477,6 +479,7 @@
         let loading = false; try { const s = api.getAppState(); loading = !!(s && s.isLoading === true); } catch (_) { loading = true; }
         if (loading) { if (n < 2000 && this.hostEl && this.hostEl.isConnected !== false) setTimeout(() => this.commitApi(mid, api, n + 1), 25); return; }
         this.api = api; this.apiMid = mid;
+        try { this.elC = api.getSceneElements().length; } catch (_) { this.elC = -2; } this.ocC = this.oc; this.cn = n;
         const w = this.apiWait; this.apiWait = []; for (const f of w) f(api);
         this.ensureScene(mid);
         this.grabFocus();
@@ -548,7 +551,12 @@
            images shown from "## Embedded Files" stay out of the JSON (the section keeps referencing them) */
         for (const id of Object.keys(this.rawFiles || {})) files[id] = this.rawFiles[id];
         for (const id of Object.keys(live)) if (!this.vaultIds.has(id) && !Object.prototype.hasOwnProperty.call(files, id)) files[id] = live[id];
-        return { elements: a.getSceneElements(), appState: a.getAppState(), files };
+        /* appState: the file's own keys as read, overlaid with ONLY the keys stock Excalidraw exports (export:true in
+           its APP_STATE_STORAGE_CONF). Runtime state (isLoading, collaborators, selection, width/offsets, dialogs)
+           never reaches the file: stock serializeAsJSON drops it too */
+        const live0 = a.getAppState() || {}, st = Object.assign({}, (this.scene && this.scene.appState) || {});
+        for (const k of EXPORT_APPSTATE) if (live0[k] !== undefined) st[k] = live0[k];
+        return { elements: a.getSceneElements(), appState: st, files };
       }
       /* serialize with the codec (same kind and block kind as the source, untouched parts byte-identical) and write
          through the vault: .excalidraw.md = write_note, .excalidraw = excal_io write. One write at a time; an edit
@@ -619,7 +627,7 @@
           "|" + Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "," + Math.round(r.height) + "]" +
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
           ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
-          ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",ac=" + (this.apiCands || 0) + ",aid=" + (this.apiMid || 0) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
+          ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",ac=" + (this.apiCands || 0) + ",aid=" + (this.apiMid || 0) + ",ild=" + (this.ild === undefined ? -1 : this.ild) + ",elC=" + (this.elC === undefined ? -1 : this.elC) + ",ocC=" + (this.ocC === undefined ? -1 : this.ocC) + ",cn=" + (this.cn === undefined ? -1 : this.cn) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
           ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "]" + inpTok() + stpTok() + this.libTok();
       }
       libTok() {
