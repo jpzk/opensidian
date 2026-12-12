@@ -173,7 +173,7 @@
         if (!this.path || this.containerEl.hidden) return "";
         const r = this.hostEl.getBoundingClientRect();
         if (!r.width || !r.height) return "";
-        const fmt = this.kind === "excalidraw" ? "plain" : this.meta && this.meta.compressed ? "cz" : "json";
+        const fmt = this.kind === "excalidraw" ? "plain" : this.meta && this.meta.blockKind === "compressed-json" ? "cz" : "json";
         let th = "light"; try { th = this.api ? this.api.getAppState().theme : th; } catch (_) {}
         return "[exc:" + this.path + "|fmt=" + fmt + "|el=" + this.liveCount() + "|img=" + this.imgs + "|th=" + th +
           "|dirty=" + (this.dirty ? 1 : 0) + "|saves=" + this.saves + "|net=" + (netOn() ? 1 : 0) + "|err=" + (this.err ? 1 : 0) +
