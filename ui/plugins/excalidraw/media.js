@@ -35,13 +35,13 @@ export const LIMITS = Object.freeze({
   maxSegments: 64,
 });
 
-/* Errors carry a code; the i18n key is "excal-err-" + code (locales block). */
+/* Errors carry a code; the i18n key is "excal-img-" + code (locales block). */
 export class MediaError extends Error {
   constructor(code, detail) {
     super(code + (detail ? ": " + detail : ""));
     this.name = "MediaError";
     this.code = code;
-    this.key = "excal-err-" + code;
+    this.key = "excal-img-" + code;
   }
 }
 

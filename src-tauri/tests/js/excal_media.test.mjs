@@ -227,7 +227,7 @@ await t("locales: excalidraw block, identical key sets in 6 locales", () => {
     if (refAll && !eq(all, refAll)) throw new Error(l + " key set differs from en");
     ref = ref || k; refAll = refAll || all;
   }
-  for (const c of ["path", "not-found", "too-large", "type", "malformed", "media-off"]) if (!ref.includes("excal-err-" + c)) throw new Error("no excal-err-" + c);
+  for (const c of ["path", "not-found", "too-large", "type", "malformed", "media-off"]) if (!ref.includes("excal-img-" + c)) throw new Error("no excal-img-" + c);
   console.log("     " + ref.length + " excalidraw keys x " + langs.length + " locales");
 });
 
