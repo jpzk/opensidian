@@ -15558,6 +15558,7 @@ function propsModeCtl() {
 const wcLabel = () => (WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1];
 let wcOn = null;                           // the last painted effective round (null = nothing painted yet)
 function wcPaint() {
+  wrzPaint();
   const on = OS_LINUX && wcSet === "round" && wcSt.comp && !wcSt.max && !wcSt.full && !wcSt.tiled;
   document.documentElement.classList.toggle("os-wcomp", OS_LINUX && wcSt.comp);   // #439: the structure, built once (style.css)
   document.documentElement.classList.toggle("os-wround", on);                    // the radius only
@@ -15571,7 +15572,7 @@ function wcPaint() {
   updateTitle();
 }
 async function wcApply() {
-  if (!OS_LINUX) return;
+  if (OS_MAC) return;                      // #444: Windows too (the resize grips); the corner CSS stays Linux-only (wcPaint)
   const seq = ++wcSeq;
   let r; try { r = await inv("win_rect"); } catch (_) { document.documentElement.classList.remove("os-bootclr"); return; }   // no answer: the old square picture
   if (seq !== wcSeq) return;               // a newer ask is in flight: it paints
@@ -15582,7 +15583,11 @@ function wcSoon() {                        // after a resize settles, and once m
   clearTimeout(wcT1); wcT1 = setTimeout(wcApply, 120);
   clearTimeout(wcT2); wcT2 = setTimeout(wcApply, 1000);
 }
-if (OS_LINUX) { addEventListener("resize", wcSoon); addEventListener("focus", wcSoon); setTimeout(wcApply, 0); }
+if (!OS_MAC) { addEventListener("resize", wcSoon); addEventListener("focus", wcSoon); setTimeout(wcApply, 0); }
+// #444: the WM changed the window state (maximize / fullscreen / restore by ANY path: our button, a double-click,
+// a keyboard chord, the WM itself) -> main.rs page_window emits "win-state" from GDK's window-state-event (Linux).
+// Asked at once: a maximize that does not change the size (a window already as big as the screen) fires no resize.
+if (!OS_MAC) TAURI.event.listen("win-state", () => wcApply()).catch(() => {});
 function wcLoad(v) { wcSet = v === "square" ? "square" : "round"; wcApply(); }   // vault entry (fontLoad)
 function wcTok() {
   const m = (getComputedStyle(document.body).clipPath || "").match(/round\s+([\d.]+)px/);
@@ -16199,6 +16204,9 @@ function wfFlush() {
 }
 async function wfBegin(dir, ev, el) {
   if (ev.button !== 0) return;
+  // #444: a maximized or fullscreen window has no edge to drag. wrzPaint already took the grips
+  // away (no hit, no resize cursor); this catches a press that raced the state change.
+  if (dir !== "move" && wrzOff()) { wfLog("r" + dir); return; }
   if (dir === "move") {       // second press on the strip inside 400ms = maximise/restore
     const now = Date.now(), near = Math.abs(ev.screenX - wfDownX) + Math.abs(ev.screenY - wfDownY) < 8;
     const dbl = now - wfDownT < 400 && near;
@@ -16382,6 +16390,26 @@ function wfArm() {
    and not just the outcome.
    `d` = the gesture listeners are armed; without them the window cannot be
    moved, and the smoke's move assertion is the thing that notices. */
+/* #444 "resize mouse appears even when maximized". The eight grips (#wrz) follow the REAL window
+   state (wcSt, from win_rect = GDK's window state, refreshed on every WM state change: "win-state",
+   resize, focus): maximized or fullscreen -> html.wf-nogrip hides them (style.css), so no grip takes
+   the press and no edge shows a resize cursor, like stock. Tiled keeps them: a tiled window still
+   has a free edge the WM lets the user drag. Restored -> back. */
+function wrzOff() { return wcSt.max || wcSt.full; }
+function wrzPaint() { document.documentElement.classList.toggle("wf-nogrip", wrzOff()); }
+/* census [wrz:<on|off>,<hits>]: on/off = the grips are armed; hits = how many of the 8 edge/corner
+   points (1 px inside the viewport) land on a grip or show a *-resize cursor (elementFromPoint +
+   the COMPUTED cursor), i.e. what the user's pointer meets there. Only built when the census is on. */
+function wrzTok() {
+  const W = innerWidth, H = innerHeight;
+  const pts = [[W >> 1, 1], [W >> 1, H - 2], [W - 2, H >> 1], [1, H >> 1], [1, 1], [W - 2, 1], [1, H - 2], [W - 2, H - 2]];
+  let n = 0;
+  for (const [x, y] of pts) {
+    const e = document.elementFromPoint(x, y);
+    if (e && (e.closest("#wrz") || /resize$/.test(getComputedStyle(e).cursor))) n++;
+  }
+  return " [wrz:" + (wrzOff() ? "off" : "on") + "," + n + "]";
+}
 function wfTok() {
   const b = document.querySelectorAll("#wframe button").length;
   const g = document.querySelectorAll("#wrz i").length;
