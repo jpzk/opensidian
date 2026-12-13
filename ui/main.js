@@ -6927,6 +6927,7 @@ async function loadActive(g) {
   if (g.unkEl) g.unkEl.hidden = !(t && t.kind === "unk");
   if (g.emptyEl) g.emptyEl.hidden = true;   // #242: shown again below only while this group is the empty leaf
   if (PVHOST) PVHOST.hide(g, t);   // plugin-views: another tab shows -> this pane's plugin views hide
+  if (PVHOST && PVHOST.sweepShown) try { PVHOST.sweepShown(); } catch (e) { console.error("[plugin] sweep:", e); }   // goal excal-core: a closed plugin-view tab closes its view (restricted mode has no focusTick sweep)
   if (t && t.kind === "unk") {      // W4: a kept leaf we have no view for — say so, keep it, touch nothing
     showEditor(g);                  // stops a graph sim this pane may have been running
     g.status.hidden = true;
@@ -7135,6 +7136,7 @@ async function switchTab(g, i) {
 
 async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED group (R6.3); via:"boot" = auto-open at startup (already inside the boot span)
   const g = fg();
+  { const xr = via !== "boot" ? excalNoteOpen(name, "tab") : null; if (xr && await xr) return; }   // goal excal-core: a drawing note -> the core view
   if (via !== "boot" && PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: a plugin view may own this note (views.js PV.openAs)
   const lt = g.active >= 0 ? g.tabs[g.active] : null;
   if (lt && !lt.kind && lt.link != null && lt.name !== name) return navigate(g, name);  // R13.3: a linked member navigates in place
@@ -7157,6 +7159,7 @@ async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED gro
      IMMEDIATELY RIGHT of the active one, focused, never deduped (REQ-6..9,11,14).
    rowOpen is the one seam the two row kinds share. */
 async function openNewTab(name, g = fg(), end = false) {   // ggclick: a graph click passes the graph's own group; end: append at the END (qsOpenNote, pinned active tab)
+  { const xr = excalNoteOpen(name, "tab"); if (xr && await xr) return; }   // goal excal-core: a drawing note -> the core view
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: PV.openAs
   await act("note_open", { via: "newtab", tabs: g.tabs.length }, twOpen(async sp => {
     await flushSave(g);
@@ -7180,6 +7183,7 @@ async function rowOpen(name, ev) {
   return navigate(g, name);                                  // REQ-1/2/3 (+ R13.3 linked members follow)
 }
 async function navigate(g, name, anchor) { // wikilink / graph click: replace g's ACTIVE tab, push history
+  { const xr = excalNoteOpen(name, "replace"); if (xr && await xr) return; }   // goal excal-core: a drawing note -> the core view (in place)
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "replace")) return;   // top5-func: PV.openAs (the plugin view replaces the active note tab)
   navInfo = ""; nvRv = "";
   await act("note_open", { via: "link", tabs: g.tabs.length }, twOpen(async sp => {
@@ -7874,8 +7878,8 @@ function fileRow(p, depth) {
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
   row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (#485: + Move file to..., Rename...)
-  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
-  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : null;
+  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
+  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
   return row;
 }
@@ -8972,6 +8976,7 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
    here) take their File recovery baseline, as opening them does in stock; a .txt / .json opens nothing. */
 let qsFiles = [];
 async function qsOpenFile(p, ev, how) {
+  if (/\.excalidraw$/i.test(p) && excalOn()) return openExcal(p, ev, how);   // goal excal-core: a plain drawing opens in the core view
   if (Ed.isPdf(p)) return openPdf(p, ev, how);
   if (Ed.isImg(p)) return openImage(p, ev, how);
   if (Ed.isAudio(p)) return openAudio(p, ev, how);
@@ -9169,6 +9174,7 @@ async function qsOpenNote(n, how) {
    Never while the inline title is open: the rename surface owns the keyboard. */
 function qsFocusEd() {
   if (titleEditing()) return;
+  if (excalFocusShown()) return;   // goal excal-core: an opened drawing (plain or note route) takes the keyboard like a note does
   const g = state && fg(); const t = g && g.active >= 0 ? g.tabs[g.active] : null;
   if (t && !t.kind && isLp(t.mode) && g.lp && g.lp.isConnected) g.lp.focus({ preventScroll: true });
 }
@@ -9404,6 +9410,54 @@ let CANVAS = null;
     } catch (e) { console.error("[canvas] core plugin:", e); CANVAS = null; }
   }
 }
+/* goal excal-core: the Excalidraw core plugin (ui/plugins/excalidraw.js), upstream @excalidraw/excalidraw 0.18.1
+   (MIT). Factory taken ONCE here and removed from window. OFF by default: on only by the Core plugins switch
+   (core-plugins.json "excalidraw", per vault; settings.js boot read). .excalidraw.md = a note (read_note /
+   write_note); plain .excalidraw through excal_io (vault-confined). Network: deps.net = the app-side grant (Rust
+   excalnet.rs, per vault folder, native consent on enable); ON adds only Browse libraries via open_external. */
+let EXCAL = null;
+{
+  const f = window.__osExcalFactory;
+  try { delete window.__osExcalFactory; } catch (_) {}
+  if (PLG && typeof f === "function") {
+    const ip = PLG.app.internalPlugins;
+    try {
+      EXCAL = f({
+        X: PLG.X, app: PLG.app, config: ip.config,
+        read: (p, kind) => kind === "excalidraw.md" ? inv("read_note", { name: String(p).replace(/\.md$/i, "") })
+                                                    : inv("excal_io", { op: "read", path: p }),
+        // a drawing note is saved like a note (write_note: index + watcher + File recovery stay in step);
+        // a plain drawing through excal_io (an EXISTING .excalidraw leaf only, vault-confined)
+        write: async (p, kind, text) => {
+          if (kind === "excalidraw.md") { await writeNote(String(p).replace(/\.md$/i, ""), text); return; }
+          await inv("excal_io", { op: "write", path: p, data: text });
+        },
+        fileOf: p => { try { return PLG.app.vault.getAbstractFileByPath(p) || null; } catch (_) { return null; } },
+        theme: () => (document.body && document.body.classList.contains("theme-dark")) ? "dark" : "light",
+        lang: () => (window.I18N && I18N.lang && I18N.lang()) || "en",
+        // "Allow network access": the app-side grant only (Rust excalnet.rs); set(true) asks natively, set(false) never asks
+        net: { get: () => inv("excal_net_get"), set: on => inv("excal_net_set", { on: on === true }) },
+        // the one way out (Browse libraries / an element link, network ON only): open_external, scheme re-checked in Rust
+        openExternal: url => inv("open_external", { url }),
+        // embedded vault images (ui/plugins/excalidraw/media.js): the existing image index + #144 Render media
+        // switch; decode = the pixel-cap probe (an <img> on the opensidian-img: URL, never markup)
+        listImages: () => inv("list_images"),
+        mediaOn: () => !!(typeof Ed !== "undefined" && Ed.mediaOn && Ed.mediaOn()),
+        decode: url => new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => res({ width: im.naturalWidth, height: im.naturalHeight });
+          im.onerror = () => rej(new Error("image did not decode"));
+          im.src = url;
+        }),
+        notify: m => say(m, "excalidraw"),
+        changed: () => { updateTitle(); exRibbonSync(); },
+        // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts OFF
+      });
+      ip.plugins.excalidraw = EXCAL.plugin;
+      EXCAL.plugin.load().catch(e => console.error("[excalidraw] load:", e));
+    } catch (e) { console.error("[excalidraw] core plugin:", e); EXCAL = null; }
+  }
+}
 /* goal cv-vault CV-108: the ribbon's "Create new canvas" button. Built here (not in index.html) and shown only
    while the canvas view type is registered (core plugin on); a click makes the canvas in the active file's
    folder, like the command. Visibility follows enable/disable through cvRibbonSync. */
@@ -9421,6 +9475,90 @@ var cvRibbonBtn = (() => {   // var: canvasTok may run before this line
   return b;
 })();
 function cvRibbonSync() { if (cvRibbonBtn) cvRibbonBtn.hidden = !(CANVAS && CANVAS.isRegistered()); }
+/* goal excal-core: open / create drawings. The core view serves only while registered (on, and not stepped aside
+   for the community Excalidraw plugin); off -> a plain .excalidraw opens nothing, as any unknown type. */
+function excalOn() { try { return !!(EXCAL && EXCAL.isRegistered()); } catch (_) { return false; } }   // try: TDZ-safe if a row is built before EXCAL exists
+async function openExcal(path, ev, how) {   // how: as openPdf — undefined = by the event (plain in place, ctrl/middle new tab) | "tab" | "split"
+  if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  if (!how) how = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
+  const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
+  await leaf.setViewState({ type: EXCAL.VIEW, state: { file: path }, active: true });
+  return leaf;
+}
+/* goal excal-core: a drawing NOTE (name.excalidraw.md, or excalidraw-plugin frontmatter) opens in the core view from
+   every native note open (explorer, switcher, wikilink). Direct, like a plain .excalidraw: PV.openAs only runs once a
+   plugin host exists (PVHOST), which restricted mode never has. how: "replace" -> in place, else a new tab. */
+/* SYNCHRONOUS decision: null = not routed, the caller goes on without an await yield (restricted mode has no PVHOST,
+   so these opens ran synchronously up to their own first await before this route existed; a yield here regressed
+   the reopen of a plain drawing). Only a routed open returns a Promise<bool>. */
+function excalNoteOpen(name, how) {
+  if (!excalOn() || typeof EXCAL.isDrawingNote !== "function") return null;
+  const p = String(name) + ".md";
+  if (!EXCAL.isDrawingNote(p)) return null;
+  /* only a drawing note that EXISTS: "X.excalidraw" is also the name a plain drawing's tab carries, and
+     X.excalidraw.md must never be opened (or created) for it */
+  /* existence from the native note list (list_notes): restricted mode has no populated plugin vault index */
+  let f = Array.isArray(notesCache) && notesCache.includes(String(name));
+  if (!f) { try { f = !!PLG.app.vault.getAbstractFileByPath(p); } catch (_) {} }
+  if (!f) { exNop.miss++; exNop.last = "miss:" + name; return null; }
+  /* already shown: never reload a live view in place (a reload would drop its unsaved scene) */
+  let open = []; try { open = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW).filter(l => l && l.view && l.view.path === p); } catch (_) {}
+  if (open.length && how === "replace") { exNop.keep++; exNop.last = "keep:" + name; return Promise.resolve(true); }
+  exNop.open++; exNop.last = how + ":" + name;
+  return openExcal(p, null, how === "replace" ? "here" : "tab").then(l => !!l);
+}
+/* the drawing shown in the focused pane takes the keyboard (switcher / palette open path, qsFocusEd); true = handled */
+function excalFocusShown() {
+  if (!excalOn()) return false;
+  if (modalKind && !$("modal").hidden) { exFx.closed++; closeModal(); }   // a switcher/palette left open by the route: closed exactly as mdRun does
+  let ls = []; try { ls = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW); } catch (_) { return false; }
+  for (const l of ls) {
+    const v = l && l.view, h = v && v.hostEl;
+    if (h && h.isConnected && h.getClientRects().length && typeof v.grabFocus === "function") { v.grabFocus(); return true; }
+  }
+  return false;
+}
+const exNop = { open: 0, keep: 0, miss: 0, last: "-" };   // diagnostic counters of the drawing-note route
+/* focus/modal census [exfx:] (diagnostic, harness item13): is any prompt/modal still in the DOM and shown, where
+   document focus is, whether it sits inside the shown drawing view, whether the page has OS focus at all, and the
+   live DOM selection (a native selection over the editor = the drag selected text instead of reaching the canvas) */
+const exFx = { closed: 0 };
+const exShown = el => !!(el && el.isConnected && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
+CENSUS.push(() => {
+  if (!excalOn()) return "";
+  const dsc = el => !el || !el.tagName ? "-" : (el.tagName.toLowerCase() + (typeof el.className === "string" && el.className.trim() ? "." + el.className.trim().split(/\s+/)[0] : "") + (el.id ? "#" + el.id : "")).replace(/[^A-Za-z0-9_.#-]/g, "_").slice(0, 32);
+  let mc = 0, pr = 0, aiv = 0, sel = "-";
+  try { for (const e of document.querySelectorAll(".modal-container")) if (exShown(e)) mc++; } catch (_) {}
+  try { for (const e of document.querySelectorAll(".prompt, .prompt-input")) if (exShown(e)) pr++; } catch (_) {}
+  const a = document.activeElement;
+  try { for (const h of document.querySelectorAll(".os-excalidraw-host")) if (exShown(h) && a && h.contains(a)) aiv = 1; } catch (_) {}
+  try { const s = getSelection(); sel = s ? s.rangeCount + "/" + Math.min(String(s).length, 9999) : "-"; } catch (_) {}
+  let hf = "-"; try { hf = document.hasFocus() ? 1 : 0; } catch (_) {}
+  return " [exfx:mk=" + (modalKind || "-") + ",mh=" + ($("modal").hidden ? 1 : 0) + ",mc=" + mc + ",pr=" + pr + ",ae=" + dsc(a) +
+    ",aiv=" + aiv + ",hf=" + hf + ",sel=" + sel + ",cl=" + exFx.closed + "]";
+});
+CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" +
+  (EXCAL.loadLog ? " [exld:" + EXCAL.loadLog.n + "|" + String(EXCAL.loadLog.last).replace(/[|\]\[]/g, "_") + "]" : "") : "");
+/* "Excalidraw: Create new drawing" (command + ribbon): a NEW plain Untitled[ N].excalidraw (upstream JSON, empty
+   scene) in the active file's folder through excal_io create (O_EXCL: an existing name is never overwritten, the
+   next free name is taken), opened in a new tab. */
+async function cmdNewExcal(folder) {
+  if (!state) return null;
+  if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
+  let body;
+  try { body = await EXCAL.newFileText(); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
+  for (let i = 0; i < 100; i++) {
+    const p = dir + "Untitled" + (i ? " " + i : "") + ".excalidraw";
+    try { await inv("excal_io", { op: "create", path: p, data: body }); }
+    catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "excalidraw"); return null; }
+    await refreshTree();
+    await openExcal(p, null, "tab");
+    return p;
+  }
+  say("Could not find a free name for the new drawing", "excalidraw");
+  return null;
+}
 var wsmRibbonBtn = (() => {                 // after cvRibbonBtn in the strip: no existing button moves
   const rb = document.getElementById("ribbon");
   if (!rb) return null;
@@ -9440,6 +9578,21 @@ if (CANVAS) {
   }
   setTimeout(cvRibbonSync, 0);
 }
+var exRibbonBtn = (() => {                  // last in the strip, hidden while off: no existing button moves
+  const rb = document.getElementById("ribbon");
+  if (!rb || !EXCAL) return null;
+  const b = document.createElement("button");
+  b.id = "exribbonbtn";
+  b.title = "Create new drawing";
+  b.setAttribute("aria-label", "Create new drawing");
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>';
+  b.hidden = true;
+  b.addEventListener("click", () => cmdNewExcal(cvActiveFolder()));
+  rb.appendChild(b);
+  return b;
+})();
+function exRibbonSync() { if (typeof exRibbonBtn !== "undefined" && exRibbonBtn) exRibbonBtn.hidden = !excalOn(); }
+setTimeout(exRibbonSync, 0);
 /* #116 the Audio recorder core plugin (stock 1.13.7 "audio-recorder": ribbon lucide-mic "Start/stop recording",
    commands audio-recorder:start / :stop, Recording YYYYMMDDHHmmss in the attachment folder, embed at the cursor).
    ON by default (#139, operator 2026-11-16: absent core-plugins.json key => on, an explicit false is respected); exposed in app.internalPlugins (config["audio-recorder"]); the on/off persists
@@ -12089,6 +12242,7 @@ const CMDS = [
   ["audio-recorder:start",     "Audio recorder: Start recording audio", [],                     () => {} /* #295: wired by the Audio recorder block (no page-global start) */, () => !!(AREC && AREC.on() && !AREC.recording())],
   ["audio-recorder:stop",      "Audio recorder: Stop recording audio",  [],                     () => AREC && AREC.stop(), () => !!(AREC && AREC.on() && AREC.recording())],
   ["canvas:new-file",          "Canvas: Create new canvas",           [],                       () => cmdNewCanvas(cvNewCanvasFolder()), CV_PALETTE_HIDE_OFF ? () => !!(CANVAS && CANVAS.isRegistered()) : null],
+  ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(cvActiveFolder()), excalOn],   // goal excal-core: offered only while the core view serves
   // issue #115: the Daily notes core plugin's three commands (stock ids + names); offered only while it is on
   // (when = the palette; coreOff below = Hotkeys and app.commands), as stock registers / unregisters them
   ["daily-notes",              "Daily notes: Open today's daily note", [],                      () => dnOpenToday("cmd"), dnOn],
@@ -12176,6 +12330,7 @@ const CMDS = [
 // issue #115: a core plugin's command is not registered while the plugin is off (Hotkeys, app.commands, a bound chord)
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
+for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
