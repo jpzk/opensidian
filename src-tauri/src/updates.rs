@@ -480,6 +480,8 @@ pub struct Host {
     pub appimage: Option<String>,
     pub debian: bool,
     pub rpm: bool,
+    /// Arch Linux / Omarchy (a package installed with `pacman -U <pkg.tar.zst>`)
+    pub archlinux: bool,
 }
 
 /// this process. Only picks which signed hash is SHOWN; never part of the verdict.
@@ -492,6 +494,7 @@ pub fn host() -> Host {
         appimage: std::env::var("APPIMAGE").ok().filter(|s| !s.is_empty()),
         debian: p("/etc/debian_version"),
         rpm: p("/etc/redhat-release") || p("/etc/fedora-release") || p("/etc/SuSE-release"),
+        archlinux: p("/etc/arch-release"),
     }
 }
 
@@ -513,6 +516,9 @@ pub fn platform_names(ver: &str, h: &Host) -> Vec<String> {
             }
             if v.is_empty() && h.rpm {
                 v.push(format!("{a}.rpm"));
+            }
+            if v.is_empty() && h.archlinux {
+                v.push(format!("{a}.pkg.tar.zst"));
             }
             if v.is_empty() {
                 v.push(format!("{a}-slim.AppImage"));
@@ -1182,6 +1188,11 @@ mod tests {
         assert_eq!(n(lx(|h| h.debian = true)), "opensidian-1.2.3-x86_64.deb");
         assert_eq!(n(lx(|h| h.rpm = true)), "opensidian-1.2.3-x86_64.rpm");
         assert_eq!(n(lx(|h| { h.rpm = true; h.arch = "aarch64".into() })), "opensidian-1.2.3-aarch64.rpm");
+        assert_eq!(n(lx(|h| h.archlinux = true)), "opensidian-1.2.3-x86_64.pkg.tar.zst");
+        assert_eq!(n(lx(|h| { h.archlinux = true; h.arch = "aarch64".into() })), "opensidian-1.2.3-aarch64.pkg.tar.zst");
+        // a package manager is never guessed ahead of the one the app actually runs from
+        assert_eq!(n(lx(|h| { h.archlinux = true; h.rpm = true })), "opensidian-1.2.3-x86_64.rpm");
+        assert_eq!(n(lx(|h| { h.archlinux = true; h.flatpak = true })), "opensidian-1.2.3-x86_64.flatpak");
         assert_eq!(n(Host { os: "macos".into(), arch: "aarch64".into(), ..Host::default() }), "opensidian-1.2.3-universal.dmg");
         assert!(platform_names("1.2.3", &Host { os: "windows".into(), ..Host::default() }).is_empty());
         // no file for this platform in the signed sums: still offered, with a warning, no hash

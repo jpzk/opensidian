@@ -134,9 +134,9 @@ against the VEX-derived config.
 
 ### WebKit bundle CVE gate (release.yml job appimage) — the WebKit the portable AppImage bundles
 
-Only the **portable** AppImage bundles WebKitGTK/GTK. The slim AppImage, the .deb and the flatpak
-use the system/runtime WebKit and are not covered here (the flatpak runtime is a component in the
-SBOM).
+Only the **portable** AppImage bundles WebKitGTK/GTK. The slim AppImage, the .deb, the .rpm, the
+pacman package and the flatpak use the system/runtime WebKit and are not covered here (the flatpak
+runtime is a component in the SBOM).
 
 The portable AppImage is built by `packaging/ci/appimage-build.sh` from `snapshot.ubuntu.com` at
 `SNAP` with every requested package pinned `pkg=version` (#189). The SBOM step runs INSIDE that build container
@@ -331,8 +331,9 @@ copy fails. CI confirmation on node 24.21.0 is recorded in the PR / goal progres
 permissions `contents: read` only, since no called job attests anything any more).
 `draft-release` needs `[appimage, sums, supply-chain]`, so EVERY remaining supply-chain gate and the
 appimage job's SBOM / license-policy / WebKit CVE gates must be green before a draft is staged.
-The draft has 15 CI assets: the ten packages, SHA256SUMS, and `opensidian-<ver>-<arch>.cdx.json` +
-`.sha256` per arch.
+The Linux part of the draft has 16 CI assets: the eleven packages, SHA256SUMS, and
+`opensidian-<ver>-<arch>.cdx.json` + `.sha256` per arch. The draft as a whole also carries the macOS
+and Windows files (31 assets in total, `docs/RELEASING.md` §3).
 
 **The SBOM is not listed in SHA256SUMS**; it has its own `.sha256` and attestation.
 
@@ -406,7 +407,7 @@ mutations that unpin one thing each in an all-green fixture tree).
 
 ### AppImage build environment (#189 item 1)
 
-The slim and portable AppImages (and the binary the rpm/deb wrap) are built by
+The slim and portable AppImages (and the binary the rpm/deb/pacman packages wrap) are built by
 `packaging/ci/appimage-build.sh` inside `ubuntu:resolute-20261105.1` pinned by its
 multi-arch manifest-list digest. apt reads only `snapshot.ubuntu.com` at `SNAP`
 (resolute, -updates, -security; main, universe), with the archive signatures still
