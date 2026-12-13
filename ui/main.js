@@ -14091,13 +14091,18 @@ async function startGraph(g, cfg) {
   // canvas resized (pane split / window): keep the bitmap crisp, keep the view centre (#521), redraw
   if (g.ro) g.ro.disconnect();
   if (window.ResizeObserver) {
+    let shown = false;                 // false until the first callback that sees the canvas laid out
     const ro = g.ro = new ResizeObserver(() => {
       if (!g.graphOn || g.simGen !== gen) { ro.disconnect(); return; }
       // #521: hidden is not the end of this view (it disconnected here on its first hidden callback,
       // so every later size change was missed); the size it comes back at is compared then
-      if (cv.hidden) return;
+      if (cv.hidden) { shown = false; return; }
       const fit = fitDpr();            // gh-graphdpr: backing = round(css x dpr)
-      if (keepCentre() || fit) redraw();
+      // #521: a tab coming back at another size (pane resized while it was away) drew its one
+      // settled frame before the compositor had the canvas again and stayed black; the first laid-out
+      // callback after a (re)show draws once more — one frame per show, not per resize
+      const first = !shown; shown = true;
+      if (keepCentre() || fit || first) redraw();
     });
     ro.observe(cv);
   }
