@@ -485,6 +485,9 @@ pub fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), Str
         ("canvas", "snapToGrid") | ("canvas", "snapToObjects") => v.is_boolean(),
         // #116: the Audio recorder on/off switch sits next to Canvas's, same shape
         ("core-plugins", "canvas") | ("core-plugins", "audio-recorder") | ("core-plugins", "daily-notes") | ("core-plugins", "file-recovery") => v.is_boolean(),
+        // goal excal-core: the Excalidraw core plugin switch (off unless true). Its "Allow network access" is NOT a
+        // vault key here: a vault file is attacker-shippable, so the network grant needs the app-side consent too
+        ("core-plugins", "excalidraw") => v.is_boolean(),
         // File recovery (RECON A2; gates FR-ENTRY-13, FR-STORE-08): numbers as the settings field parses them, never
         // strings: "1e2" = 100, a fraction ("0.25") as typed, and keepDays 0 = the BLANK History length stock writes
         // (read back as the 7 d default, filehist::Settings::from_json); negative / non-finite / over the cap = refused

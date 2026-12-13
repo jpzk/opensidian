@@ -89,6 +89,19 @@ pub struct Backend {
     cfg_store: Option<Box<dyn Vault>>,
 }
 
+/// desktop main.rs LS: the key of the per-vault records in the machine settings
+const LS: &str = "localStorage";
+
+/// a new vault id, 16 hex digits like the desktop's (8 random bytes there). It only has to differ from
+/// the ids of other vaults in the same machine settings, and on web there is one vault per origin; it is
+/// not a secret, so the clock through splitmix64 is enough.
+fn mint_vault_id() -> String {
+    let mut z = clock::now_ms().wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    format!("{:016x}", z ^ (z >> 31))
+}
+
 pub fn unsupported(cmd: &str) -> String {
     format!("{}{cmd}", table::UNSUPPORTED_PREFIX)
 }
@@ -531,6 +544,40 @@ impl Backend {
                 let w = args.get("w").and_then(Value::as_u64).ok_or("missing number argument `w`")?;
                 self.cfg_set("sidebar_w", json!(appcfg::sidebar_w_clamp(w))).await
             }
+            /* vault_id / ls_get / ls_set (desktop main.rs): the per-vault "localStorage" records in the machine
+               settings (here OPFS app/opensidian.json). The file explorer's folds and the Calendar core plugin
+               (develop #515/#522: ON unless this vault stored enabled:false) read them at boot; without them the
+               Calendar read failed and stayed off on web. One vault per origin: the id is keyed by its label. */
+            "vault_id" => {
+                let known = self.cfg_get("vault_ids").get(self.label.as_str()).and_then(Value::as_str).map(str::to_string);
+                if let Some(id) = known {
+                    return Ok(json!(id));
+                }
+                if !args.get("mint").and_then(Value::as_bool).unwrap_or(false) {
+                    return Ok(Value::Null);
+                }
+                let id = mint_vault_id();
+                let mut ids = self.cfg_get("vault_ids");
+                if !ids.is_object() {
+                    ids = json!({});
+                }
+                ids[self.label.as_str()] = json!(id);
+                self.cfg_set("vault_ids", ids).await?;
+                Ok(json!(id))
+            }
+            "ls_get" => Ok(self.cfg_get(LS).get(arg(args, "key")?).filter(|x| !x.is_null()).cloned().unwrap_or(Value::Null)),
+            "ls_set" => {
+                let key = arg(args, "key")?;
+                if key.is_empty() || key.len() > 256 {
+                    return Err("bad key".into());
+                }
+                let mut ls = self.cfg_get(LS);
+                if !ls.is_object() {
+                    ls = json!({});
+                }
+                ls[key] = args.get("value").cloned().unwrap_or(Value::Null);
+                self.cfg_set(LS, ls).await
+            }
             "get_rside_tab" => Ok(json!(self.cfg_get("rside_tab").as_str())),
             "set_rside_tab" => self.cfg_set("rside_tab", json!(arg(args, "tab")?)).await,
             "get_hotkeys" => Ok(appcfg::hotkeys_clean(self.cfg_get("hotkeys"))),
@@ -680,6 +727,12 @@ impl Backend {
                     self.bm_follow_path_rename(path, to).await;
                 }
                 r
+            }
+            // goal excal-core: the Excalidraw core plugin's plain .excalidraw I/O (crate::canvas::excal_op, desktop
+            // canvasfs::excal_op); its network grant (excal_net_get / excal_net_set) is desktop-only (table.rs)
+            "excal_io" => {
+                let (op, path) = (arg(args, "op")?, args.get("path").and_then(Value::as_str).unwrap_or(""));
+                canvas::excal_op(&*self.vault, op, path, args.get("data").and_then(Value::as_str)).await
             }
             "canvas_attach" => Ok(json!(canvas::attach(&*self.vault, arg(args, "path")?, arg(args, "dataB64")?).await?)),
             // File recovery core plugin (crate::filehist; store in the app store, outside the vault)
@@ -1137,8 +1190,22 @@ mod tests {
         assert_eq!(call(&b, "get_rside_tab", json!({})), Ok(json!("outline")));
         call(&b, "set_hotkeys", json!({"map": {"a": [{"modifiers": ["Mod"], "key": "G"}], "b": [{"key": ""}]}})).unwrap();
         assert_eq!(call(&b, "get_hotkeys", json!({})), Ok(json!({"a": [{"modifiers": ["Mod"], "key": "G"}]})));
+        // vault_id / ls_get / ls_set (the Calendar's on/off record, the explorer folds): read-only until minted,
+        // one stable id, records persisted to the cfg store under "localStorage"
+        assert_eq!(call(&b, "vault_id", json!({"mint": false})), Ok(Value::Null));
+        let id = call(&b, "vault_id", json!({"mint": true})).unwrap();
+        assert!(id.as_str().is_some_and(|s| s.len() == 16 && s.bytes().all(|c| c.is_ascii_hexdigit())), "{id}");
+        assert_eq!(call(&b, "vault_id", json!({"mint": true})), Ok(id.clone()));
+        assert_eq!(call(&b, "vault_id", json!({})), Ok(id.clone()));
+        let k = format!("{}-calendar", id.as_str().unwrap());
+        assert_eq!(call(&b, "ls_get", json!({"key": k})), Ok(Value::Null));
+        call(&b, "ls_set", json!({"key": k, "value": {"enabled": false, "settings": {}}})).unwrap();
+        assert_eq!(call(&b, "ls_get", json!({"key": k})), Ok(json!({"enabled": false, "settings": {}})));
+        assert_eq!(call(&b, "ls_set", json!({"key": "", "value": 1})), Err("bad key".into()));
+        assert!(call(&b, "ls_set", json!({"key": "x".repeat(257), "value": 1})).is_err());
         let saved: Value = serde_json::from_str(&block_ready(b.cfg_store.as_ref().unwrap().read_string(CFG_FILE)).unwrap()).unwrap();
         assert_eq!((saved["sidebar_w"].clone(), saved["rside_tab"].clone()), (json!(600), json!("outline")));
+        assert_eq!((saved["vault_ids"]["/opfs/vault"].clone(), saved["localStorage"][k.as_str()]["enabled"].clone()), (id, json!(false)));
     }
 
     #[test]

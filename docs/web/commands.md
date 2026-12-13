@@ -10,7 +10,7 @@ What each kind means:
 - stub (noop): a desktop lifecycle, probe or window hook. On web it returns a harmless default (false, null, empty or a constant) with no error, so the UI boot path stays the same.
 - stub: a desktop-only feature (processes, sockets, HTTP, keychain, audio recording, native pickers, multiple vault windows, updates, community plugin store/runtime, window chrome). On web, invoke rejects with a handled `unsupported on web` error and the UI hides or disables the entry.
 
-Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 188 lines. 187 of them are real attributes, listed below. The other one is inside a string literal in a test assertion (`src-tauri/src/main.rs`, `clip.matches("#[tauri::command]")`), so it is not a command. The check script prints both numbers and fails if they ever stop adding up.
+Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 200 lines. 197 of them are real attributes, listed below. The other three are not commands: one is inside a string literal in a test assertion (`src-tauri/src/main.rs`, `clip.matches("#[tauri::command]")`), two are in the agent-access consent test `src-tauri/src/mcp/page_consent_red.rs` (a doc comment and a string compare). The check script prints both numbers and fails if they ever stop adding up.
 
 
 ## src-tauri/src/clip.rs
@@ -197,6 +197,16 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 188 lines. 18
 - `vb_probe` -> stub (noop)
 - `nob_probe` -> stub (noop)
 - `psg_probe` -> stub (noop)
+- `excal_io` -> core
+- `excal_net_get` -> stub
+- `excal_net_set` -> stub
+- `move_file` -> stub
+- `tree_extra_files` -> stub
+- `agent_get` -> stub
+- `agent_token_show` -> stub
+- `agent_revoke` -> stub
+- `agent_activity` -> stub
+- `agent_set` -> stub
 
 ## src-tauri/src/mdtable.rs
 
@@ -223,10 +233,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 188 lines. 18
 
 ## Totals
 
-- core: 82
+- core: 83
 - vault: 26
 - stub (noop): 22
-- stub: 57
+- stub: 66
 
 ## UI on web
 
@@ -244,3 +254,5 @@ Where the UI offers a desktop-only feature, it asks `webOff(cmd)` (`ui/main.js`;
 - guard: clip_text. Ctrl+Shift+V is left to the browser (paste as plain text).
 - guard: plugins_state. Settings: the Community plugins entry is not shown.
 - guard: security_get. Settings: the Security entry is not shown.
+- guard: agent_get. Agent access (MCP, desktop-only: no server, socket, TCP port, token or native consent on web): `ui/agent.js` returns before it installs `__osAgent`, so the Agent access core plugin row, its Settings page and the activity badge are absent, and no `agent_*` command is ever sent.
+- guard: excal_net_set. Excalidraw: "Allow network access" needs the native consent, which the web has no equivalent of, so the plugin gets no network hooks (`ui/main.js`, network stays off) and the switch in Settings › Excalidraw is disabled.

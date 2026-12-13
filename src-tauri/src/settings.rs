@@ -387,6 +387,11 @@ mod tests {
         let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"audio-recorder": true})))).unwrap();
         assert_eq!(v, serde_json::json!({"canvas": false, "audio-recorder": true}));
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"audio-recorder": "on"})))).is_err());
+        // goal excal-core: the Excalidraw switch is a bool next to them; no network key lives in a vault file
+        let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"excalidraw": true})))).unwrap();
+        assert_eq!(v, serde_json::json!({"canvas": false, "audio-recorder": true, "excalidraw": true}));
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"excalidraw": "yes"})))).is_err());
+        assert!(vcfg_in(&root, &req("excalidraw", Some(serde_json::json!({"allowNetwork": true})))).is_err());
         // goal fhmig FR-MIG-05/06: a legacy ARRAY file (older stock) reads as stock reads it — listed = on, a legacy id
         // not listed = off, canvas (newer than the array format) at its default — and a switch writes it as an object
         std::fs::write(root.join(CORE_REL), "[\"file-explorer\",\"outline\"]").unwrap();

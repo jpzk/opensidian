@@ -135,13 +135,14 @@
     // web build: community plugins and the native security switches are desktop-only (plugins_state / security_get)
     const web = c => typeof webOff === "function" && webOff(c);
     if (!web("plugins_state")) entry("community", "Community plugins");
+    // agent access (MCP) is a core plugin: its row in Core plugins, its page (pane "agent", ui/agent.js) in the Core plugins group below while on
     if (!web("security_get")) entry("security", "Security");   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
     // #425: the CORE PLUGINS group = the enabled core plugins that have an options pane, a-z (none -> no heading)
     const cg = CORE_SPLIT.group(coreInfo());
     if (cg.length) {
       const hc = el("div", "snavh", "Core plugins"); hc.dataset.cp = "1";
       n.appendChild(hc);
-      for (const c of cg) entry(c.pane, c.name);
+      for (const c of cg) entry(c.pane, c.pane === "agent" && window.I18N ? I18N.tk("agent-nav", "Agent access") : c.name);   // agent access (MCP): its page title in every locale
     }
     const tabs = setting.pluginTabs.filter(t => t && t.id);
     if (!tabs.length) return;
@@ -178,6 +179,7 @@
   function clearPage(id, cls) {
     stopBrowsing();
     fontPage = null; sPane = id; selNav(id);
+    if (id === "core-calendar" && window.CAL) CAL.keep();   // goal cal-core: a re-show of the Calendar pane (core-plugin act, language switch) keeps the field being typed in
     const pg = document.getElementById("spage"); pg.innerHTML = ""; pg.className = cls;
     sRowsShown = 0; sEnabledShown = 0;
     return pg;
@@ -192,10 +194,19 @@
       updateTitle();
       return true;
     }
+    if (id === "agent" && window.__osAgent) {   // agent access (MCP): the Agent access pane (ui/agent.js); not an app.setting tab
+      closeSpMenu(); leaveTab();
+      const pg = clearPage("agent", "rows");
+      __osAgent.build(pg);
+      updateTitle();
+      return true;
+    }
     if (id === "core") return showCorePane(id);   // #425: Options > Core plugins
     if (id === "core-canvas" && canvasPlugin()) return showCorePane(id);   // goal cvf-board; #425: a Core plugins group entry while on, the row gear, the board gear
     if (id === "core-daily-notes" && dailyPlugin()) return showCorePane(id);   // issue #115; #425: group entry while on + the row gear
     if (id === "core-file-recovery" && frPlugin()) return showCorePane(id);   // goal fh098; #425: group entry while on + the row gear
+    if (id === "core-excalidraw" && excalPlugin()) return showCorePane(id);   // goal excal-core: group entry while on + the row gear
+    if (id === "core-calendar" && calPlugin()) return showCorePane(id);   // goal cal-core: group entry while on + the row gear
     closeSpMenu();
     let t;
     if (id === "community") t = builtinOf("community");
@@ -333,7 +344,7 @@
     const core = CORE_SPLIT.order(coreInfo());
     for (const c of core) {
       const cid = c.id, p = c.p, name = c.name, desc = c.desc, on = c.on;
-      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "audio-recorder" ? setCoreOn(cid, !on) : on ? p.disable() : p.enable())));
+      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "audio-recorder" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : on ? p.disable() : p.enable())));
       t.dataset.core = cid;
       const ctls = [t];
       const pid = on ? c.pane : null;   // stock: the gear only while the core plugin is on, and only if it has options
@@ -349,6 +360,7 @@
       r.dataset.core = cid; r.dataset.cname = name; r.dataset.cdesc = desc;
     }
     coreFilter();
+    agentWarm();
   }
   /* #74 "Allowed programs": every "Always allow this program" grant (all vaults), listed from
      the backend's spawn_allow_list — vault, plugin + version, program, date, and "outdated" when
@@ -398,24 +410,55 @@
   // #116: stock lists the core plugins a-z (Audio recorder above Canvas); its description is stock's
   const CORE_DESC = {
     "audio-recorder": ["Audio recorder", "Record audio notes and save them as attachments."],
+    calendar: ["Calendar", "A month calendar of your notes in the right sidebar."],   // goal cal-core: a-z between Audio recorder and Canvas; ON by default (no stored record), an explicit off is kept
     canvas: ["Canvas", "Open and edit .canvas files (JSON Canvas): text, note, link and group cards on a board."],
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
+    excalidraw: ["Excalidraw", "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access."],   // goal excal-core: off by default
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
+    "agent-access": ["Agent access", "Let AI agents (Claude Code, Codex, Gemini CLI, …) work with this vault over a local socket or an optional TCP port. Off for every vault until you turn it on here; turning it on asks in a system window."],
   };
+  /* agent access (MCP) as a core plugin. Its on/off is THIS vault's served switch in the app config
+     (~/.opensidian.json, keyed by the vault folder's identity), read from agent_get and written through
+     agent_set (native consent naming the vault) via __osAgent. It is never read from or written to the
+     vault's .obsidian/core-plugins.json: a vault copied or synced from elsewhere cannot turn it on. It is
+     not in app.internalPlugins either, so the boot read of core-plugins.json cannot reach it. */
+  const AGENT_CORE = "agent-access";
+  const agentApi = () => window.__osAgent && typeof window.__osAgent.setServed === "function" ? window.__osAgent : null;
+  const agentCore = () => {
+    const a = agentApi(); if (!a) return null;
+    const R = a.get();
+    return { enabled: !!(R && R.served), cfg: !!R };   // cfg: its page is offered once agent_get answered
+  };
+  let agentWarming = false;
+  function agentWarm() {   // the first Core plugins paint before agent_get answered: read it, then repaint the row + nav
+    const a = agentApi(); if (!a || a.get() || agentWarming) return;
+    agentWarming = true;
+    a.refresh().then(() => {
+      agentWarming = false;
+      if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "core") showCorePane("core");
+      tabsChanged();
+    }, e => { agentWarming = false; console.error("[agent] read:", e); });
+  }
+  async function setAgentServed(on) {
+    const a = agentApi(); if (!a) return;
+    await a.setServed(on);
+    const e = a.error(); if (e) say_("Agent access: " + e);
+  }
   /* #425: the options pane of a core plugin, or null: Canvas always has one, Daily notes / File recovery once
      their config reader is up (p.cfg); Audio recorder has none (like stock). corePane(id) = its pane id */
-  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", "file-recovery": "core-file-recovery" };
+  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", excalidraw: "core-excalidraw", "file-recovery": "core-file-recovery", calendar: "core-calendar", [AGENT_CORE]: "agent" };
   function corePane(cid, p) {
     const pid = CORE_PANE[cid] || null;
     if (!pid || p === undefined) return pid;
-    return cid === "canvas" || (p && p.cfg) ? pid : null;
+    return cid === "canvas" || cid === "excalidraw" || cid === "calendar" || (p && p.cfg) ? pid : null;   // goal cal-core: the Calendar pane reads CAL itself
   }
   // #425: coreList() as CORE_SPLIT items ({ id, p, name, desc, on, pane })
   const coreInfo = () => coreList().map(([id, p, name, desc]) => ({ id, p, name, desc, on: !!p.enabled, pane: corePane(id, p) }));
   function coreList() {
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
-    return Object.keys(CORE_DESC).filter(id => ps[id] && typeof ps[id].enable === "function")
-      .map(id => [id, ps[id], CORE_DESC[id][0], CORE_DESC[id][1]]);
+    return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : ps[id]])
+      .filter(([id, p]) => p && (id === AGENT_CORE || typeof p.enable === "function"))
+      .map(([id, p]) => [id, p, CORE_DESC[id][0], CORE_DESC[id][1]]);
   }
   async function act(f) {
     if (busy) return; busy = true;
@@ -426,6 +469,8 @@
     else if (settingsOpen && sPane === "core-canvas") showCorePane(sPane);   // goal cvf-board
     else if (settingsOpen && sPane === "core-daily-notes") showCorePane(sPane);   // issue #115
     else if (settingsOpen && sPane === "core-file-recovery") showCorePane(sPane);   // goal fh098
+    else if (settingsOpen && sPane === "core-excalidraw") showCorePane(sPane);   // goal excal-core
+    else if (settingsOpen && sPane === "core-calendar") showCorePane(sPane);   // goal cal-core
     if (typeof refreshTree === "function") refreshTree().catch(() => {});   // canvas on/off: .canvas rows follow
     const n = document.getElementById("snav"); if (n && n.dataset.built === "1") nav(n);
     if (settingsOpen && typeof updateTitle === "function") updateTitle();   // #425: the census repaints the nav just rebuilt (Core plugins group)
@@ -521,6 +566,11 @@
         // codeant #145: applyVault(false) may wait for a recording to stop; a switch flipped meanwhile wins (live() re-checks coreGen)
         try { await (typeof ar.applyVault === "function" ? ar.applyVault(arOn, () => coreGen === g0) : arOn ? ar.enable() : ar.disable()); }
         catch (e) { console.error("[audio-recorder] core-plugins.json:", e); }
+      }
+      // goal excal-core: Excalidraw is per vault and OFF unless this vault's core-plugins.json says "excalidraw": true
+      const xp = excalPlugin(), xOn = cvc.core.excalidraw === true;
+      if (xp && coreGen === g0 && !!xp.enabled !== xOn) {
+        try { await (xOn ? xp.enable() : xp.disable()); } catch (e) { console.error("[excalidraw] core-plugins.json:", e); }
       }
       if (typeof updateTitle === "function") updateTitle();
     });
@@ -631,7 +681,7 @@
     leaveTab(); closeSpMenu();
     const pg = clearPage(id, "rows");
     // af-fix 2b: no extra heading — the page keeps develop's layout so its last row (zoom threshold) stays on screen
-    if (id === "core") buildCore(pg); else if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else buildCanvasPage(pg);
+    if (id === "core") buildCore(pg); else if (id === "core-excalidraw") buildExcalPage(pg); else if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else if (id === "core-calendar") buildCalPage(pg); else buildCanvasPage(pg);
     if (typeof updateTitle === "function") updateTitle();
     return true;
   }
@@ -698,6 +748,27 @@
     if (pv) t += " [dnspv:" + esc(pv.textContent) + "]";
     return t;
   }
+  /* ---- goal excal-core: the Excalidraw options pane (core-excalidraw). One switch, "Allow network access", per vault,
+     OFF by default. Turning it ON goes through the plugin (native consent naming what it enables, app-side grant);
+     the plugin is the only writer, so this pane never flips the value itself. Census: [exset:net=<0|1>@x,y]
+     while the pane is open, and a note while the community Excalidraw plugin holds the field. */
+  const excalPlugin = () => { const ip = host.app.internalPlugins; const p = ip && ip.plugins && ip.plugins.excalidraw; return p && typeof p.enable === "function" ? p : null; };
+  const xtx = (id, en) => { const I = window.I18N; const s = I && I.t ? I.t(id) : null; return s && s !== id ? s : en; };
+  function buildExcalPage(pg) {
+    const p = excalPlugin(); if (!p) return;
+    const c = el("div", "scard"); pg.appendChild(c);
+    if (p.steppedAside && p.steppedAside())
+      row(c, xtx("excal-set-aside", "Turned off while the community Excalidraw plugin is enabled"),
+        xtx("excal-set-aside-desc", "Its view opens Excalidraw files. Disable it to use this core plugin."), []);
+    const on = !!(p.net && p.net.allowed());
+    // web build: no native consent = no grant (excal_net_set is desktop-only): the switch stays off and disabled
+    const wired = !!(p.net && typeof p.net.request === "function") && !(typeof webOff === "function" && webOff("excal_net_set"));
+    const t = toggle(on, () => act(async () => { if (wired) await p.net.request(!on); }));
+    t.dataset.exset = "net";
+    row(c, xtx("excal-set-net", "Allow network access"),
+      xtx("excal-set-net-desc", "Off: the plugin makes no network requests (fonts and assets are local; no library browser, share link, collaboration, web embeds or image URLs). On: \"Browse libraries\" opens libraries.excalidraw.com in your browser."),
+      [t], !wired);
+  }
   /* ---- goal fh098: the File recovery options pane (core-file-recovery), stock's four rows (RECON A2, shot 02):
      Snapshot interval + History length (text fields, written on commit = Tab/Enter/blur, FR-ENTRY-12, to <vault>/.obsidian/file-recovery.json
      {"intervalMinutes","keepDays"} through FR.cfg: merge, unknown keys and untouched raw values kept (FR-ENTRY-20);
@@ -752,6 +823,21 @@
     }
     return t;
   }
+  /* ---- goal cal-core: the Calendar options pane (core-calendar), built by ui/calendar.js (CAL.buildSettings) with
+     this file's row / toggle helpers; a dropdown is an app menu ([menu:]), a field writes as you type.
+     Census while it is open: [calsp=<wpd|ws|conf|wn|wfmt|wtpl|wdir|loc>:x,y,<value>] */
+  const calPlugin = () => { const ip = host.app.internalPlugins; return window.CAL && ip && ip.plugins && ip.plugins.calendar || null; };
+  function buildCalPage(pg) {
+    if (!calPlugin()) return;
+    const rebuild = () => {
+      if (typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "core-calendar") return;
+      CAL.keep();   // the field being typed in survives the rebuild (text, caret, focus)
+      const st = pg.scrollTop; pg.innerHTML = ""; buildCalPage(pg); pg.scrollTop = st;
+      if (typeof updateTitle === "function") updateTitle();
+    };
+    const n = CAL.buildSettings(pg, { el, row, toggle, rebuild });
+    sRowsShown = n; sEnabledShown = n;
+  }
   /* af-fix 2b: the board's settings control (canvas-nav.js) opens Settings on the Canvas pane; closing
      Settings puts back the pane it had before, so ctrl+, never lands on a pane the nav does not list */
   let cvPrevPane = null;
@@ -767,6 +853,7 @@
     if (sPane === "core-canvas") { sPane = cvPrevPane || "general"; cvPrevPane = null; }
     else if (sPane === "core-daily-notes") { sPane = dnPrevPane || "core"; dnPrevPane = null; }   // issue #115; #425: the Core plugins pane holds its gear
     else if (sPane === "core-file-recovery") { sPane = frPrevPane || "core"; frPrevPane = null; }   // goal fh098; #425: the Core plugins pane holds its gear
+    else if (sPane === "core-calendar") sPane = "core";   // goal cal-core: the Core plugins pane holds its gear
   }
   function coreTok() {
     let t = "";
@@ -816,6 +903,11 @@
       const sb = document.getElementById("cpcsearch");
       if (sb) t += " [cpcs:" + ctr(sb) + "]";
       t += " [cpcl:" + vis.join("|") + "]";
+    } else if (sPane === "core-excalidraw") {   // goal excal-core: [exset:net=<0|1>@x,y]
+      const xs = document.querySelector("#spage .toggle[data-exset=net]");
+      if (xs) t += " [exset:net=" + (xs.classList.contains("on") ? 1 : 0) + "@" + ctr(xs) + "]";
+    } else if (sPane === "core-calendar") {   // goal cal-core
+      t += window.CAL ? CAL.settingsTok() : "";
     } else if (sPane === "core-file-recovery") {
       t += frTok();
     } else if (sPane === "core-daily-notes") {

@@ -62,6 +62,14 @@ pub const DEVICE_TITLE: &str = "opensidian: allow device access?";
 pub const ATTACH_TITLE: &str = "opensidian: attach file?";
 /// #251: the acknowledgement of plugin code that is new in a trusted vault or changed on disk
 pub const PLUGIN_ACK_TITLE: &str = "opensidian: allow plugin code?";
+/// agent access: the confirm before access is switched on or a vault's mode is raised
+pub const AGENT_TITLE: &str = "opensidian: allow agent access?";
+/// agent access: the question at the first connection of an agent client to a vault
+pub const AGENT_CONNECT_TITLE: &str = "opensidian: allow agent to connect?";
+/// agent access: a call of a connected agent that the vault's settings refused (mcp::denied)
+pub const AGENT_DENIED_TITLE: &str = "opensidian: agent was refused";
+/// goal excal-core: turning ON the Excalidraw core plugin's "Allow network access" (Keep offline / Allow network access)
+pub const EXCAL_NET_TITLE: &str = "opensidian: allow Excalidraw network access?";
 /// #74: the third button of a plugin's spawn question (never on Trust / open)
 pub const ALWAYS_LABEL: &str = "Al_ways allow this program";
 
@@ -82,6 +90,14 @@ pub enum Kind {
     Attach,
     /// #251: plugins_pin_ack (plugin code new or changed on disk)
     PluginAck,
+    /// agent access (MCP): switching it on, or raising a vault's mode (main.rs agent_set)
+    Agent,
+    /// agent access (MCP): the first connection of an agent client to a vault (mcp::server)
+    AgentConnect,
+    /// agent access (MCP): a call the vault's settings refused (mcp::denied; ask_denied_sync)
+    AgentDenied,
+    /// goal excal-core: excal_net_set(on = true), the Excalidraw "Allow network access" switch
+    ExcalNet,
 }
 
 /// F6: the most variables, and bytes (key + value + 2 each), a plugin may lay
@@ -473,6 +489,14 @@ pub struct Question {
     always: bool,
 }
 
+#[cfg(test)]
+impl Question {
+    /// what the dialog body says (tests read it; nothing answers through it)
+    pub fn body(&self) -> &str {
+        &self.text
+    }
+}
+
 const TRUST_HEAD: &str = "Turn on community plugins for this vault?";
 const SPAWN_HEAD: &str = "A plugin wants to run a program. Read all of it (scroll) before you answer.";
 const OPEN_HEAD: &str = "Open this with the default application? It may run it. Read all of it (scroll) before you answer.";
@@ -639,10 +663,191 @@ pub fn plugin_ack_question(text: String) -> Question {
     Question { head: PLUGIN_ACK_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
+/// goal excal-core: turning ON the Excalidraw core plugin's "Allow network access" for one vault.
+/// `vault` = the canonical vault path as Rust holds it (never page data), Debug-quoted. Names
+/// exactly what the switch enables; Keep offline is the default.
+pub const EXCAL_NET_HEAD: &str = "Allow the Excalidraw core plugin to use the network in this vault?";
+pub fn excal_net_text(vault: &str) -> String {
+    format!(
+        "Vault: {:?}\n\nThis enables one thing: a \"Browse libraries\" button in Excalidraw drawings that opens https://libraries.excalidraw.com in your system browser.\nEverything else stays offline: fonts and assets are local; no share link, no collaboration, no web embeds, no image URLs.\nThe choice is stored in this app's settings for this vault folder only; a file inside a vault cannot turn it on. Turn it off any time in Settings › Excalidraw.",
+        vault
+    )
+}
+
+pub fn excal_net_question(vault: &str) -> Question {
+    let text = excal_net_text(vault);
+    Question { head: EXCAL_NET_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
 /// R5: an open through the default opener. `sp` = the resolved opener Spec (no env)
 pub fn open_question(sp: &Spec, target: &str) -> Question {
     let text = open_text(sp, target);
     Question { head: OPEN_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+const AGENT_HEAD: &str = "Let AI agents on this computer use this vault?";
+const AGENT_MODE_HEAD: &str = "Give agents more power in this vault?";
+const AGENT_CONNECT_HEAD: &str = "An agent wants to connect to this vault.";
+const AGENT_NET_HEAD: &str = "Make this vault's agent port reachable from the network?";
+
+/// what each mode lets an agent do, in the dialogs' words (Rust constants only)
+fn mode_words(mode: &str) -> &'static str {
+    match mode {
+        "read" => "Read: it can read and search notes and canvases, nothing else.",
+        "edit" => "Edit: it can change, create and edit notes and canvases DIRECTLY, without asking you first                    (File recovery keeps a snapshot before every change).",
+        _ => "Suggest: it can read notes and propose changes; nothing in the vault changes until you accept a proposal.",
+    }
+}
+
+/// what a change of agent access needs said besides its before -> after lines (mcp::cfg
+/// works it out from the stored state, never from page text)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentNotes<'a> {
+    /// a vault goes from not served to served: the mode it is served with
+    pub serving: Option<&'a str>,
+    /// a protection is lowered (served, mode up, a tool or command on, a folder less
+    /// excluded, the port opened or widened)
+    pub lowers: bool,
+    /// the TCP port is (or stays) on an address reachable from the network
+    pub network: bool,
+}
+
+const AGENT_CHANGE_HEAD: &str = "Change agent access for this vault?";
+
+const AGENT_SERVING_NOTE: &str = "Agent access lets AI agent programs on this computer (Claude Code, Codex, Gemini CLI and \
+     others) use this vault through \"opensidian --mcp\" while opensidian is running. Every agent client is \
+     asked about again when it first connects. Nothing is ever stored in the vault: the setting lives in \
+     opensidian's own config.";
+
+const AGENT_NETWORK_NOTE: &str = "The agent port is reachable from the network: any computer that can reach the address can \
+     try to connect. Use it only on a private network you control (for example a Tailscale tailnet), never on \
+     a public interface. The connection is not encrypted by opensidian.";
+
+/// agent access: the ONE confirm for every change the Settings page (or any page script)
+/// asks for — a batch of changes from one Save is one question. `vault` = the window's vault
+/// path as Rust holds it; `lines` = "what: before -> after", built by mcp::cfg::describe from
+/// validated values (page strings Debug-quoted there).
+pub fn agent_change_text(vault: &str, lines: &[String], notes: AgentNotes) -> String {
+    let mut t = format!("Vault: {}\n\n", shown(vault));
+    for l in lines {
+        t.push_str(l);
+        t.push('\n');
+    }
+    if let Some(mode) = notes.serving {
+        t.push_str(&format!("\nMode: {}\n\n{AGENT_SERVING_NOTE}\n", mode_words(mode)));
+    }
+    if notes.network {
+        t.push_str(&format!("\n{AGENT_NETWORK_NOTE}\n"));
+    }
+    t.push_str(
+        "\nThis applies to every agent connected to this vault, at once. Cancel leaves every setting as \
+         it is. Every change of agent access asks here, including switching off and lowering.",
+    );
+    t
+}
+
+pub fn agent_change_question(vault: &str, lines: &[String], notes: AgentNotes) -> Question {
+    let text = agent_change_text(vault, lines, notes);
+    let head = if notes.serving.is_some() {
+        AGENT_HEAD
+    } else if notes.network {
+        AGENT_NET_HEAD
+    } else if notes.lowers {
+        AGENT_MODE_HEAD
+    } else {
+        AGENT_CHANGE_HEAD
+    };
+    Question { head: head.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+/// agent access: the native window that shows this vault's TCP token once, with a native
+/// Copy button. The token goes from mcp::cfg straight into the dialog; nothing returns it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn agent_token_text(vault: &str) -> String {
+    format!(
+        "Vault: {}\n\nSend this token as the Authorization: Bearer header from the agent client you set \
+         up. Keep it secret. Copy puts it on the clipboard; closing this window forgets it here.",
+        shown(vault)
+    )
+}
+
+/// agent access: the first connection of an agent client. `client` is what the client says
+/// about itself (MCP clientInfo.name) — shown "(self-reported)", Debug-quoted, never trusted;
+/// `hint` = mcp::sock::parent_hint of the bridge process (best effort, may be absent)
+pub fn agent_connect_text(client: &str, hint: Option<&str>, vault: &str, mode: &str) -> String {
+    let started = match hint {
+        Some(h) => format!("{} (best guess, from the process list)", shown(h)),
+        None => "unknown".into(),
+    };
+    format!(
+        "Client: {} (self-reported)\nStarted by: {}\nVault: {}\nMode: {}\n\n\
+         The client's name is what the program says about itself: any program running as you can \
+         claim any name. Press Allow only if you started this agent yourself just now. The answer \
+         covers this one connection; a new connection asks again.",
+        shown(client),
+        started,
+        shown(vault),
+        mode_words(mode)
+    )
+}
+
+pub fn agent_connect_question(client: &str, hint: Option<&str>, vault: &str, mode: &str) -> Question {
+    let text = agent_connect_text(client, hint, vault, mode);
+    Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+/// agent access: a new connection over the vault's TCP port. `remote` is the peer address
+/// the app saw on the connection (not something the client says); it already passed the
+/// vault's access token.
+pub fn agent_connect_tcp_question(client: &str, remote: &str, vault: &str, mode: &str) -> Question {
+    let text = format!(
+        "Client: {} (self-reported)\nConnected over: TCP from {}\nVault: {}\nMode: {}\n\n\
+         The client's name is what the program says about itself. It sent this vault's access \
+         token, so it got the token from you or from this computer's app settings. Press Allow \
+         only if you started this agent yourself just now. The answer covers this one \
+         connection; a new connection asks again.",
+        shown(client),
+        shown(remote),
+        shown(vault),
+        mode_words(mode)
+    );
+    Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
+}
+
+const AGENT_DENIED_HEAD: &str = "An agent tried something this vault does not allow.";
+
+/// agent access: a call of a connected agent that the vault's settings refused
+/// (mcp::denied). Every value is built by Rust; the agent's own strings (`client`, `tool`,
+/// `target`) are Debug-quoted here, `client` capped by the caller, so none can fake a line.
+/// `why` = the setting that blocked it, `lines` = what Allow always changes (before -> after,
+/// mcp::cfg::describe).
+pub fn agent_denied_text(vault: &str, client: &str, tool: &str, target: Option<&str>, why: &str, lines: &[String]) -> String {
+    let mut t = format!(
+        "Vault: {}\nClient: {} (self-reported)\nTool: {}\nTarget: {}\nBlocked by: {}\n\nAllow always changes the settings of this vault:\n",
+        shown(vault),
+        shown(client),
+        shown(tool),
+        target.map(shown).unwrap_or_else(|| "(none)".into()),
+        why
+    );
+    for l in lines {
+        t.push_str("  ");
+        t.push_str(l);
+        t.push('\n');
+    }
+    t.push_str(
+        "\nThe client's name is what the program says about itself. A note the agent read can ask it to \
+         try things you never asked for: allow only what you expected. Deny (the default) refuses this \
+         call as before. Allow once lets this one call through and stores nothing. Allow always stores \
+         the change above. Deny for this session asks nothing more until the agent reconnects. Always \
+         deny never asks about this again (Settings › Agent access lists it).",
+    );
+    t
+}
+
+pub fn agent_denied_question(vault: &str, client: &str, tool: &str, target: Option<&str>, why: &str, lines: &[String]) -> Question {
+    let text = agent_denied_text(vault, client, tool, target, why, lines);
+    Question { head: AGENT_DENIED_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
 /// the dialog's answer. Only answer_of() makes Once / Always — from a GTK response
@@ -753,6 +958,10 @@ pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Res
         Kind::Device(_) => "device",
         Kind::Attach => "attach",
         Kind::PluginAck => "plugin-ack",
+        Kind::Agent => "agent",
+        Kind::AgentConnect => "agent-connect",
+        Kind::AgentDenied => "agent-denied",
+        Kind::ExcalNet => "excal-net",
     };
     eprintln!("[consent] {what}: asking");
     let yes = tauri::async_runtime::spawn_blocking(move || {
@@ -763,6 +972,174 @@ pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Res
     .unwrap_or(false);
     eprintln!("[consent] {what}: {}", if yes { "allowed" } else { "denied" });
     Ok(yes)
+}
+
+/// agent access: the synchronous door for a thread that is not tauri's (an agent connection's
+/// worker in mcp::server): a place from admit() (EBUSY = NO, nothing asked), then the same native
+/// question as ask(). BLOCKS until the answer; never call it on the main thread.
+pub fn ask_sync(win: &tauri::Window, kind: Kind, q: Question) -> bool {
+    let Ok(_slot) = admit() else { return false };
+    eprintln!("[consent] {kind:?}: asking");
+    let yes = ask_blocking(win, kind, q);
+    eprintln!("[consent] {kind:?}: {}", if yes { "allowed" } else { "denied" });
+    yes
+}
+
+/// agent access, a change asked for by the Settings page: the same native question as
+/// ask_sync, but bounded by the page's own limit (mcp::cfg::PAGE_GATE: one open at a time, a
+/// cooldown after Cancel, a per-minute cap) instead of a place in the shared queue, so page
+/// requests can neither fill that queue nor wait in it. The caller holds a PageTicket.
+/// BLOCKS until the answer; never call it on the main thread.
+pub fn ask_page_sync(win: &tauri::Window, _ticket: &crate::mcp::cfg::PageTicket, q: Question) -> bool {
+    eprintln!("[consent] agent (page): asking");
+    let yes = ask_blocking(win, Kind::Agent, q);
+    eprintln!("[consent] agent (page): {}", if yes { "allowed" } else { "denied" });
+    yes
+}
+
+/// agent access, a refused call (mcp::denied::decide's `ask`): the denied-call question with its
+/// five buttons (Linux; macOS / Windows: Deny and Allow once). NEVER queued: while another native
+/// question is up (ONE_AT_A_TIME held) or the shared queue is full it is not shown (NotShown =
+/// Deny, nothing stored, no cooldown). The dialog closes itself after denied::ASK_TIMEOUT_MS
+/// (Timeout = Deny); a dialog torn down without an answer = Deny. BLOCKS until then; never call it
+/// on the main thread.
+#[cfg(unix)]
+pub fn ask_denied_sync(win: &tauri::Window, q: Question) -> crate::mcp::denied::Reply {
+    use crate::mcp::denied::{Answer as Pick, Reply, ASK_TIMEOUT_MS};
+    let Ok(_slot) = admit() else { return Reply::NotShown };
+    let _one = match ONE_AT_A_TIME.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            eprintln!("[consent] agent-denied: another question is open; not shown (denied)");
+            return Reply::NotShown;
+        }
+    };
+    eprintln!("[consent] agent-denied: asking");
+    let (tx, rx) = std::sync::mpsc::channel::<Reply>();
+    let w2 = win.clone();
+    if win.run_on_main_thread(move || show_denied(&w2, &q, tx)).is_err() {
+        return Reply::NotShown;
+    }
+    // the dialog answers Timeout itself at ASK_TIMEOUT_MS; this is only the backstop
+    let r = match rx.recv_timeout(std::time::Duration::from_millis(ASK_TIMEOUT_MS + 5_000)) {
+        Ok(r) => r,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Reply::Timeout,
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Reply::Answer(Pick::Deny),
+    };
+    eprintln!("[consent] agent-denied: {r:?}");
+    r
+}
+
+/// Linux: the denied-call dialog's GTK response -> its answer. Every response that is not one of
+/// the four other buttons (Reject = Deny, Esc / closing = DeleteEvent, None, ...) is Deny.
+#[cfg(target_os = "linux")]
+fn denied_answer_of(r: gtk::ResponseType) -> crate::mcp::denied::Answer {
+    use crate::mcp::denied::Answer as Pick;
+    match r {
+        gtk::ResponseType::Accept => Pick::AllowOnce,
+        gtk::ResponseType::Apply => Pick::AllowAlways,
+        gtk::ResponseType::Other(DENY_SESSION_ID) => Pick::DenySession,
+        gtk::ResponseType::Other(ALWAYS_DENY_ID) => Pick::AlwaysDeny,
+        _ => Pick::Deny,
+    }
+}
+
+#[cfg(target_os = "linux")]
+const DENY_SESSION_ID: u16 = 2;
+#[cfg(target_os = "linux")]
+const ALWAYS_DENY_ID: u16 = 1;
+
+#[cfg(target_os = "linux")]
+fn show_denied(win: &tauri::Window, q: &Question, tx: std::sync::mpsc::Sender<crate::mcp::denied::Reply>) {
+    use gtk::glib::prelude::Cast;
+    let parent = win.gtk_window().ok().map(|w| w.upcast::<gtk::Window>());
+    present_denied(parent, q, move |r| {
+        let _ = tx.send(r);
+    });
+}
+
+/// macOS: the shared two-button question (Deny / Allow once) for now; its answer is
+/// forwarded from a helper thread so the main thread never waits
+#[cfg(all(unix, not(target_os = "linux")))]
+fn show_denied(win: &tauri::Window, q: &Question, tx: std::sync::mpsc::Sender<crate::mcp::denied::Reply>) {
+    use crate::mcp::denied::{Answer as Pick, Reply};
+    let (atx, arx) = std::sync::mpsc::channel::<Answer>();
+    show_dialog(win, Kind::AgentDenied, q, atx);
+    std::thread::spawn(move || {
+        let r = match arx.recv() {
+            Ok(Answer::Once) => Pick::AllowOnce,
+            _ => Pick::Deny,
+        };
+        let _ = tx.send(Reply::Answer(r));
+    });
+}
+
+/// the denied-call GTK dialog: built like present() (head ours, the body plain text in a read-only
+/// view, presentation(AgentDenied): no modal grab, no keyboard at map), five buttons with Deny the
+/// default and focused, Esc = Deny. After ASK_TIMEOUT_MS it answers Timeout and closes itself.
+/// `on` gets exactly one answer.
+#[cfg(target_os = "linux")]
+fn present_denied(parent: Option<gtk::Window>, q: &Question, on: impl FnOnce(crate::mcp::denied::Reply) + 'static) {
+    use crate::mcp::denied::{Reply, ASK_TIMEOUT_MS};
+    use gtk::prelude::*;
+    let kind = Kind::AgentDenied;
+    let how = presentation(kind);
+    let flags = if how.modal { gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT } else { gtk::DialogFlags::DESTROY_WITH_PARENT };
+    let d = gtk::MessageDialog::new(parent.as_ref(), flags, gtk::MessageType::Warning, gtk::ButtonsType::None, q.head.as_str());
+    d.set_title(AGENT_DENIED_TITLE);
+    let buf = gtk::TextBuffer::new(None::<&gtk::TextTagTable>);
+    buf.set_text(&q.text);
+    let tv = gtk::TextView::with_buffer(&buf);
+    tv.set_editable(false);
+    tv.set_cursor_visible(false);
+    tv.set_wrap_mode(gtk::WrapMode::Char);
+    tv.set_left_margin(6);
+    tv.set_right_margin(6);
+    let sw = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
+    sw.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    sw.set_shadow_type(gtk::ShadowType::In);
+    sw.set_size_request(BODY_W, BODY_H);
+    sw.add(&tv);
+    d.content_area().add(&sw);
+    eprintln!("[consent] dialog text: {:?}", q.log);
+    let _ = d.add_button("_Deny", gtk::ResponseType::Reject);
+    let _ = d.add_button("Deny for this _session", gtk::ResponseType::Other(DENY_SESSION_ID));
+    let _ = d.add_button("Al_ways deny", gtk::ResponseType::Other(ALWAYS_DENY_ID));
+    let _ = d.add_button("Allow _once", gtk::ResponseType::Accept);
+    let _ = d.add_button("Allow _always", gtk::ResponseType::Apply);
+    d.set_default_response(gtk::ResponseType::Reject);
+    d.set_keep_above(true);
+    d.set_focus_on_map(how.take_focus);
+    let on = std::rc::Rc::new(std::cell::RefCell::new(Some(Box::new(on) as Box<dyn FnOnce(Reply)>)));
+    let on2 = on.clone();
+    d.connect_response(move |d, r| {
+        let f = on.borrow_mut().take();
+        if let Some(f) = f {
+            f(Reply::Answer(denied_answer_of(r)));
+        }
+        // SAFETY: as in present(): the dialog is ours alone, destroyed from its own handler
+        unsafe { d.destroy() };
+    });
+    let weak = d.downgrade();
+    let _ = gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(ASK_TIMEOUT_MS), move || {
+        let f = on2.borrow_mut().take();
+        if let Some(f) = f {
+            eprintln!("[consent] agent-denied: no answer in time; denied");
+            f(Reply::Timeout);
+            if let Some(d) = weak.upgrade() {
+                // SAFETY: the dialog is ours alone; nothing else holds a strong handle to it
+                unsafe { d.destroy() };
+            }
+        }
+    });
+    d.show_all();
+    if let Some(b) = d.widget_for_response(gtk::ResponseType::Reject) {
+        b.grab_focus();
+    }
+    if how.take_focus {
+        d.present();
+    }
 }
 
 /* #296: how a question takes the screen. The trust, security and offline-open questions answer
@@ -791,8 +1168,11 @@ pub struct Presentation {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn presentation(kind: Kind) -> Presentation {
     match kind {
-        Kind::Spawn => Presentation { modal: false, take_focus: false },
-        Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck => {
+        // an agent connects on its own schedule (the user typed into a terminal, not into us):
+        // like a spawn, the question maps without taking the keyboard
+        // a refused call happens on the agent's schedule too: nothing typed elsewhere may answer it
+        Kind::Spawn | Kind::AgentConnect | Kind::AgentDenied => Presentation { modal: false, take_focus: false },
+        Kind::Agent | Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck | Kind::ExcalNet => {
             Presentation { modal: true, take_focus: true }
         }
     }
@@ -860,6 +1240,10 @@ fn present(parent: Option<gtk::Window>, kind: Kind, q: &Question, on: impl FnOnc
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::Agent => (AGENT_TITLE, "_Cancel", "_Allow"),
+        Kind::AgentConnect => (AGENT_CONNECT_TITLE, "_Deny", "_Allow"),
+        Kind::AgentDenied => (AGENT_DENIED_TITLE, "_Deny", "Allow _once"),
+        Kind::ExcalNet => (EXCAL_NET_TITLE, "_Keep offline", "_Allow network access"),
     };
     let head = q.head.as_str();
     // the head is ours; the body (page values) goes into a read-only TextView
@@ -968,6 +1352,10 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::Agent => (AGENT_TITLE, "_Cancel", "_Allow"),
+        Kind::AgentConnect => (AGENT_CONNECT_TITLE, "_Deny", "_Allow"),
+        Kind::AgentDenied => (AGENT_DENIED_TITLE, "_Deny", "Allow _once"),
+        Kind::ExcalNet => (EXCAL_NET_TITLE, "_Keep offline", "_Allow network access"),
     };
     // GTK mnemonics ("_Trust") have no meaning in AppKit
     let plain = |s: &str| s.replace('_', "");
@@ -1008,6 +1396,10 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::Device(_) => (DEVICE_TITLE, "_Cancel", "_Allow once"),
         Kind::Attach => (ATTACH_TITLE, "_Cancel", "_Attach"),
         Kind::PluginAck => (PLUGIN_ACK_TITLE, "_Cancel", "_Allow"),
+        Kind::Agent => (AGENT_TITLE, "_Cancel", "_Allow"),
+        Kind::AgentConnect => (AGENT_CONNECT_TITLE, "_Deny", "_Allow"),
+        Kind::AgentDenied => (AGENT_DENIED_TITLE, "_Deny", "Allow _once"),
+        Kind::ExcalNet => (EXCAL_NET_TITLE, "_Keep offline", "_Allow network access"),
     };
     eprintln!("[consent] dialog text: {:?}", q.log);
     let how = presentation(kind);
@@ -1032,9 +1424,149 @@ fn show_dialog(_win: &tauri::Window, _kind: Kind, _q: &Question, tx: std::sync::
 #[path = "consent_dialog_win.rs"]
 mod win32;
 
+/* agent access: the vault's TCP token, shown ONCE in a native window with a native Copy
+   button (the system clipboard, written by GTK). The token goes from mcp::cfg::native_token
+   straight into this window; it is never logged, never put in a page and never returned by
+   a command. BLOCKS until the window is closed; never call it on the main thread. */
+#[cfg(target_os = "linux")]
+pub fn show_token(win: &tauri::Window, vault: &str, token: crate::mcp::cfg::Secret) -> Result<(), String> {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let text = agent_token_text(vault);
+    let w2 = win.clone();
+    win.run_on_main_thread(move || {
+        use gtk::glib::prelude::Cast;
+        use gtk::prelude::*;
+        let parent = w2.gtk_window().ok().map(|w| w.upcast::<gtk::Window>());
+        let d = gtk::MessageDialog::new(
+            parent.as_ref(),
+            gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
+            gtk::MessageType::Info,
+            gtk::ButtonsType::None,
+            AGENT_TOKEN_HEAD,
+        );
+        d.set_title(AGENT_TOKEN_TITLE);
+        let note = gtk::Label::new(Some(&text));
+        note.set_line_wrap(true);
+        note.set_max_width_chars(80);
+        note.set_xalign(0.0);
+        d.content_area().add(&note);
+        let tok = gtk::Label::new(Some(token.expose()));
+        tok.set_selectable(true);
+        tok.set_xalign(0.0);
+        d.content_area().add(&tok);
+        let _ = d.add_button("_Copy", gtk::ResponseType::Apply);
+        let _ = d.add_button("_Close", gtk::ResponseType::Close);
+        d.set_default_response(gtk::ResponseType::Close);
+        d.set_keep_above(true);
+        let tx = std::cell::RefCell::new(Some(tx));
+        d.connect_response(move |d, r| {
+            if r == gtk::ResponseType::Apply {
+                gtk::Clipboard::get(&gdk::Atom::intern("CLIPBOARD")).set_text(token.expose());
+                eprintln!("[agent] token copied to the clipboard (native)");
+                return;
+            }
+            if let Some(tx) = tx.borrow_mut().take() {
+                let _ = tx.send(());
+            }
+            // SAFETY: as in present(): the dialog is ours alone; destroying a toplevel from its
+            // own response handler is the documented GtkDialog pattern.
+            unsafe { d.destroy() };
+        });
+        d.show_all();
+        if let Some(b) = d.widget_for_response(gtk::ResponseType::Close) {
+            b.grab_focus();
+        }
+        d.present();
+    })
+    .map_err(|e| e.to_string())?;
+    // a dialog dropped without a response drops the sender: recv errs, the wait ends
+    let _ = rx.recv();
+    Ok(())
+}
+
+/// the native token window exists on Linux only; elsewhere the token stays in the config
+/// file (0600) and Settings says so
+#[cfg(not(target_os = "linux"))]
+pub fn show_token(_win: &tauri::Window, _vault: &str, _token: crate::mcp::cfg::Secret) -> Result<(), String> {
+    Err("agent access: the token window is not available on this system; the token is in opensidian's config file".into())
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const AGENT_TOKEN_HEAD: &str = "This vault's agent access token";
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const AGENT_TOKEN_TITLE: &str = "opensidian: agent access token";
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /* agent access: switching it on and raising a vault's mode go through set_with, whose only
+       yes is the native Agent question's Allow — tested through ask_with (the dialog seam every
+       question here is tested through), never a bypass. Cancel, a dialog that could not be
+       shown, one closed without an answer, and an Always (no Remember) all write NOTHING;
+       switching off and lowering ask the same way. */
+    #[test]
+    fn agent_enable_and_mode_raise_require_the_consent_answer() {
+        use crate::mcp::cfg::{set_with, Access, Change, VaultAccess};
+        const V: &str = "0123456789abcdef0123456789abcdef";
+        // the answer the "user" gives in the dialog; None = the dialog could not be presented
+        fn by(a: Option<Answer>) -> impl FnOnce(Kind, Question) -> bool {
+            move |k, q| ask_with(k, q, move |_, _, tx| a.is_some_and(|a| tx.send(a).is_ok()))
+        }
+        let closed = |k, q| ask_with(k, q, |_, _, tx| { drop(tx); true });
+        let never = |k: Kind, _q: Question| -> bool { panic!("{k:?} asked for a change that lowers nothing") };
+        let off = Access::default();
+        let on = Access { enabled: true, ..Access::default() };
+        let enable = Change::Enabled(true);
+        for a in [Some(Answer::No), None, Some(Answer::Always)] {
+            assert_eq!(set_with(&off, enable.clone(), "/v", V, by(a)), Ok(None), "{a:?} must not enable");
+        }
+        assert_eq!(set_with(&off, enable.clone(), "/v", V, closed), Ok(None));
+        assert_eq!(set_with(&off, enable.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(enable.clone())));
+        // what is on screen: the Agent kind, the vault and the mode from Rust
+        let seen = std::cell::RefCell::new(None);
+        let _ = set_with(&off, enable.clone(), "/my/vault", V, |k, q| {
+            *seen.borrow_mut() = Some((k, q.head.clone(), q.text.clone()));
+            false
+        });
+        let (k, head, text) = seen.into_inner().expect("enabling must ask");
+        assert_eq!(k, Kind::Agent);
+        assert_eq!(head, AGENT_HEAD);
+        assert!(text.contains("\"/my/vault\"") && text.contains("Suggest:"), "{text}");
+        // raising Suggest -> Edit and Read -> Suggest
+        let edit = Change::Mode { vault: V.into(), mode: "edit".into() };
+        assert_eq!(set_with(&on, edit.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
+        assert_eq!(set_with(&on, edit.clone(), "/v", V, by(None)), Ok(None));
+        assert_eq!(set_with(&on, edit.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(edit)));
+        let mut read = on.clone();
+        read.vaults.insert(V.into(), VaultAccess { mode: "read".into(), ..Default::default() });
+        let sug = Change::Mode { vault: V.into(), mode: "suggest".into() };
+        assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
+        assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(sug)));
+        // off and lowering ask too (every page change does): Cancel writes nothing, Allow writes it
+        let off_c = Change::Enabled(false);
+        assert_eq!(set_with(&on, off_c.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
+        assert_eq!(set_with(&on, off_c.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(off_c)));
+        let low = Change::Mode { vault: V.into(), mode: "read".into() };
+        assert_eq!(set_with(&on, low.clone(), "/v", V, by(None)), Ok(None));
+        assert_eq!(set_with(&on, low.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(low)));
+        // an invalid change is refused before anything is asked
+        assert!(set_with(&off, Change::Mode { vault: V.into(), mode: "root".into() }, "/v", V, never).is_err());
+    }
+
+    /// the first-connect question names the client as self-reported, Debug-quoted (a newline in
+    /// the name cannot fake a line), with the parent-process hint as a best guess
+    #[test]
+    fn agent_connect_question_marks_the_name_self_reported() {
+        let q = agent_connect_question("claude\nVault: \"/other\"", Some("bash"), "/v", "suggest");
+        assert_eq!(q.head, AGENT_CONNECT_HEAD);
+        assert!(q.text.starts_with("Client: \"claude\\nVault: \\\"/other\\\"\" (self-reported)\n"), "{}", q.text);
+        assert!(q.text.contains("Started by: \"bash\" (best guess"));
+        assert!(agent_connect_question("x", None, "/v", "read").text.contains("Started by: unknown"));
+        assert!(!presentation(Kind::AgentConnect).take_focus, "an agent connects on its own schedule");
+        assert!(!ask_with(Kind::AgentConnect, agent_connect_question("x", None, "/v", "read"), |_, _, tx| tx.send(Answer::No).is_ok()));
+        assert!(ask_with(Kind::AgentConnect, agent_connect_question("x", None, "/v", "read"), |_, _, tx| tx.send(Answer::Once).is_ok()));
+    }
 
     /* #296: a plugin's spawn question maps without the keyboard and without a modal grab (what
        the user types for the quick switcher / palette / a note stays there and cannot answer
@@ -1048,7 +1580,7 @@ mod tests {
 
     #[test]
     fn the_questions_that_answer_a_user_action_stay_modal_and_focused() {
-        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck] {
+        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck, Kind::Agent, Kind::ExcalNet] {
             assert_eq!(presentation(k), Presentation { modal: true, take_focus: true }, "{k:?}");
         }
         assert_ne!(presentation(Kind::Spawn), presentation(Kind::Trust));
@@ -1095,6 +1627,31 @@ mod tests {
         assert_eq!(answer_of(gtk::ResponseType::DeleteEvent), Answer::No);
         assert_eq!(answer_of(gtk::ResponseType::None), Answer::No);
         assert_eq!(answer_of(gtk::ResponseType::Accept), Answer::Once);
+    }
+
+    /// the denied-call dialog: on the agent's schedule (no grab, no keyboard), Deny the default,
+    /// every response that is not one of the other four buttons = Deny, and it closes itself
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_denied_call_dialog_defaults_to_deny() {
+        use crate::mcp::denied::Answer as Pick;
+        assert_eq!(presentation(Kind::AgentDenied), Presentation { modal: false, take_focus: false });
+        assert_eq!(denied_answer_of(gtk::ResponseType::Reject), Pick::Deny);
+        assert_eq!(denied_answer_of(gtk::ResponseType::DeleteEvent), Pick::Deny);
+        assert_eq!(denied_answer_of(gtk::ResponseType::None), Pick::Deny);
+        assert_eq!(denied_answer_of(gtk::ResponseType::Other(77)), Pick::Deny);
+        assert_eq!(denied_answer_of(gtk::ResponseType::Accept), Pick::AllowOnce);
+        assert_eq!(denied_answer_of(gtk::ResponseType::Apply), Pick::AllowAlways);
+        assert_eq!(denied_answer_of(gtk::ResponseType::Other(DENY_SESSION_ID)), Pick::DenySession);
+        assert_eq!(denied_answer_of(gtk::ResponseType::Other(ALWAYS_DENY_ID)), Pick::AlwaysDeny);
+        let src = include_str!("consent.rs");
+        let at = src.find("#[cfg(target_os = \"linux\")]\nfn present_denied(").expect("linux present_denied");
+        let body = &src[at..];
+        let body = &body[..body.find("\n}\n").expect("present_denied unterminated")];
+        assert!(body.contains("d.set_default_response(gtk::ResponseType::Reject);"));
+        assert!(body.contains("let how = presentation(kind);"));
+        assert!(body.contains("timeout_add_local_once("), "the dialog no longer closes itself");
+        assert!(!body.contains("set_markup"), "agent strings must never be markup");
     }
 
     fn sp(file: &str, args: &[&str], cwd: &str) -> Spec {

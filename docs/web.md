@@ -126,7 +126,14 @@ Desktop-only features return a handled error whose message starts with
 `unsupported on web: <cmd>`, and the UI hides or disables them. These are
 process and shell plugins, desk_net/desk_http, the keychain, audio
 recording, native dialogs and pickers, updates, tray and OS-specific
-features. The full mapping is in docs/web/commands.md.
+features. Agent access (MCP: the local socket, TCP port, token and native
+consent) is desktop-only too: none of it is compiled into the web build
+(crates/web and crates/core do not depend on mcp-core), every `agent_*`
+command answers `unsupported on web`, and the Agent access core plugin is
+not offered. The Excalidraw core plugin works offline on the web; its
+"Allow network access" needs the native consent, so it stays off there
+(`excal_net_get` / `excal_net_set` are unsupported). The full mapping is in
+docs/web/commands.md.
 
 ## Import / export
 

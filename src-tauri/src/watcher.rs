@@ -42,7 +42,25 @@ pub struct Change {
     pub modified: Vec<String>,
     /// (old, new) pairs — excluded from added/removed
     pub renamed: Vec<(String, String)>,
+    /// agent access provenance feed (mcp-design §11.6 / §11.9): (note, text the
+    /// index had before, text now) of the added / modified notes, filled only by
+    /// `reconcile_with(.., feed: true)` within FEED_MAX_*; never sent to the UI
+    #[serde(skip)]
+    pub texts: Vec<Fed>,
 }
+
+/// one note change for the agent provenance feed: (note, before, after);
+/// before = None for a note the index did not have (a new file)
+pub type Fed = (String, Option<String>, String);
+
+/// the feed's bound per tick: a git checkout of thousands of notes must not
+/// turn the tick into a copy of the vault. Notes past it are simply not fed
+/// (agent access then diffs them lazily, from what it saw last, as before);
+/// a note over FEED_NOTE_MAX bytes (agent access does not read it either,
+/// mcp/host.rs READ_CAP) is never fed
+pub const FEED_MAX_NOTES: usize = 64;
+pub const FEED_MAX_BYTES: usize = 16 * 1024 * 1024;
+pub const FEED_NOTE_MAX: usize = 8 * 1024 * 1024;
 
 impl Change {
     pub fn is_empty(&self) -> bool {
@@ -214,7 +232,27 @@ pub fn diff(prev: &Snapshot, cur: &Snapshot) -> Diff {
 /// index lock for the whole call, so a concurrent write_note (which writes +
 /// upserts under that same lock) is either fully before or fully after us.
 pub fn reconcile(root: &Path, d: &Diff, ix: &mut Index) -> Change {
+    reconcile_with(root, d, ix, false)
+}
+
+/// `reconcile`, and with `feed` also the before/after texts of every external
+/// add/modify (Change::texts) for agent access. The "before" is the INDEX's
+/// copy, read here before upsert replaces it: it is in RAM, it is exactly the
+/// version the app last had (our own writes upsert it under this same lock, so
+/// they never show up as a change at all), and it costs one copy. File
+/// recovery's latest snapshot was the other candidate, but it is a disk read
+/// per note, and it only exists for notes with history (the plugin can be off).
+pub fn reconcile_with(root: &Path, d: &Diff, ix: &mut Index, feed: bool) -> Change {
     let mut c = Change::default();
+    let mut budget = (if feed { FEED_MAX_NOTES } else { 0 }, FEED_MAX_BYTES);
+    let mut keep = |c: &mut Change, n: &str, before: Option<&str>, after: &str| {
+        let size = before.map_or(0, str::len) + after.len();
+        if budget.0 == 0 || size > budget.1 || before.map_or(0, str::len).max(after.len()) > FEED_NOTE_MAX {
+            return;
+        }
+        budget = (budget.0 - 1, budget.1 - size);
+        c.texts.push((n.to_string(), before.map(str::to_string), after.to_string()));
+    };
     // #250: one vault fd per tick; every note is read by the no-follow fd walk
     // with the note cap on the opened fd. A note (or a parent) swapped for a
     // symlink after snapshot() is refused and skipped, like an unreadable one
@@ -225,6 +263,7 @@ pub fn reconcile(root: &Path, d: &Diff, ix: &mut Index) -> Change {
         if ix.content(n) == Some(s.as_str()) {
             continue; // own write (or a touch): index already has these bytes
         }
+        keep(&mut c, n, ix.content(n), &s);
         ix.upsert(n, &s);
         c.modified.push(n.clone());
     }
@@ -261,6 +300,7 @@ pub fn reconcile(root: &Path, d: &Diff, ix: &mut Index) -> Change {
             c.renamed.push((old, n.clone()));
             continue;
         }
+        keep(&mut c, n, ix.content(n), s);
         ix.upsert(n, s);
         c.added.push(n.clone());
     }
@@ -609,6 +649,33 @@ mod tests {
             assert_eq!(ix.content("Locked/n"), Some(""));
         }
         fs::set_permissions(root.join("Locked"), fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// agent access feed: the text BEFORE an external change is the index's copy, taken
+    /// before upsert replaces it; own writes are not in it; nothing kept unless asked,
+    /// and never serialized to the UI
+    #[test]
+    fn feed_keeps_before_and_after_of_external_changes_only() {
+        let root = tmp("feed");
+        w(&root, "A", "alpha\n");
+        w(&root, "B", "beta\n");
+        let (mut ix, mut ix2) = (Index::build(&root), Index::build(&root));
+        let s0 = snapshot(&root);
+        std::thread::sleep(Duration::from_millis(20));
+        w(&root, "A", "alpha outside\n");
+        w(&root, "B", "beta own\n");
+        ix.upsert("B", "beta own\n"); // our own write
+        ix2.upsert("B", "beta own\n");
+        w(&root, "C", "new\n");
+        let d = diff(&s0, &snapshot(&root));
+        assert!(reconcile(&root, &d, &mut ix2).texts.is_empty(), "not kept unless asked");
+        let c = reconcile_with(&root, &d, &mut ix, true);
+        assert_eq!(c.texts, vec![
+            ("A".to_string(), Some("alpha\n".to_string()), "alpha outside\n".to_string()),
+            ("C".to_string(), None, "new\n".to_string()),
+        ]);
+        assert!(!serde_json::to_string(&c).unwrap().contains("texts"), "not sent to the UI");
         let _ = fs::remove_dir_all(&root);
     }
 

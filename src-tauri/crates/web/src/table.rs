@@ -22,6 +22,14 @@ pub const UNSUPPORTED: &[&str] = &[
     "win_gesture", "win_move_proto", "win_drag_start", "win_minimize", "win_toggle_max", "win_close",
     "store_list", "store_detail", "store_install", "store_uninstall",
     "secrets_op", "update_check",
+    // Agent access (MCP, develop #527) is NATIVE-ONLY: no server, socket, TCP listener, token or consent on web;
+    // ui/agent.js installs nothing on web, so the Agent access core plugin and its page are absent
+    "agent_get", "agent_set", "agent_revoke", "agent_activity", "agent_token_show",
+    // Excalidraw "Allow network access" (develop #519) is an app-side grant behind a NATIVE consent: no web
+    // equivalent, so the network stays off on web (ui/main.js passes no deps.net; the pane switch is disabled)
+    "excal_net_get", "excal_net_set",
+    // #485 move a non-note file / "Detect all file extensions": not on web yet (operator 12-13: separate follow-up)
+    "move_file", "tree_extra_files",
 ];
 
 /// Desktop lifecycle hooks / probes: on web they resolve with the value the
@@ -64,7 +72,7 @@ mod tests {
     use super::*;
     #[test]
     fn classes_are_disjoint_and_complete() {
-        assert_eq!(UNSUPPORTED.len(), 57);
+        assert_eq!(UNSUPPORTED.len(), 66);
         assert_eq!(NOOP.len(), 22);
         for c in UNSUPPORTED {
             assert!(!NOOP.contains(c), "{c} in both");

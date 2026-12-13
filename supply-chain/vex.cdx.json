@@ -127,6 +127,13 @@
       "name": "dompurify",
       "version": "3.4.17",
       "purl": "pkg:npm/dompurify@3.4.17"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/cross-spawn@7.0.6",
+      "name": "cross-spawn",
+      "version": "7.0.6",
+      "purl": "pkg:npm/cross-spawn@7.0.6"
     }
   ],
   "vulnerabilities": [
@@ -453,7 +460,7 @@
       "analysis": {
         "state": "not_affected",
         "justification": "code_not_reachable",
-        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22).",
+        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22). Also resolved (bundled:false, never shipped) in ui/vendor/excalidraw/build/package-lock.json through the mermaid tree of @excalidraw/mermaid-to-excalidraw, which the excalidraw bundle replaces with a stub (esbuild --alias).",
         "response": [
           "update"
         ]
@@ -488,7 +495,7 @@
       "analysis": {
         "state": "not_affected",
         "justification": "code_not_reachable",
-        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22).",
+        "detail": "DOMPurify 3.4.17 is compiled into the vendored ui/vendor/mermaid/mermaid.min.js (mermaid 12.3.0) and is reached only through it. Both advisories are bypasses of the SAFE_FOR_TEMPLATES option (template expressions reassemble when sanitized output is reparsed). In the bundle every template-stripping branch is gated on one flag that is set only from the config key SAFE_FOR_TEMPLATES (default false); that key occurs exactly once in mermaid.min.js (the DOMPurify config read itself), so mermaid never sets it. opensidian initializes mermaid with dompurifyConfig {} (ui/plugins/api-functions.js configureMermaid, re-applied before every render) and dompurifyConfig is in the mermaid secure list, so a %%{init}%% directive or frontmatter cannot set it. The sanitized SVG is inserted into the DOM and never reparsed by a template engine (ui/ ships no Vue/Angular or other in-DOM template compiler; both GHSAs also require one). Fix = a mermaid release bundling DOMPurify >= 3.5.0 once >= 6 weeks old (dompurify 3.5.0 published 2026-11-22). Also resolved (bundled:false, never shipped) in ui/vendor/excalidraw/build/package-lock.json through the mermaid tree of @excalidraw/mermaid-to-excalidraw, which the excalidraw bundle replaces with a stub (esbuild --alias).",
         "response": [
           "update"
         ]
@@ -497,6 +504,111 @@
         {
           "name": "opensidian:expires",
           "value": "2027-01-15"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-ghv9-86vm-4v8m",
+      "source": {
+        "name": "GitHub Advisory Database",
+        "url": "https://github.com/advisories/GHSA-ghv9-86vm-4v8m"
+      },
+      "references": [
+        {
+          "id": "CVE-2026-137199",
+          "source": {
+            "name": "NVD",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-137199"
+          }
+        }
+      ],
+      "affects": [
+        {
+          "ref": "pkg:npm/cross-spawn@7.0.6"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_present",
+        "detail": "cross-spawn 7.0.6 is NOT shipped: it appears only in ui/vendor/excalidraw/build/package-lock.json because @excalidraw/excalidraw 0.18.1 declares cross-env (-> cross-spawn) as a runtime dependency, but nothing in the bundle imports it (absent from the esbuild metafile inputs; vendor.lock bundles[excalidraw] marks it bundled:false; not a component of the vendor SBOM). It is not executed during the box build either: build.sh runs npm ci --offline with scripts off and calls esbuild directly, never cross-env. All three advisories concern spawning processes on Windows; ui/ code cannot spawn processes. Fix = cross-spawn >= 7.1.1 once >= 6 weeks old (7.1.1 published 2026-11-28): bump the override in ui/vendor/excalidraw/build/package.json then.",
+        "response": [
+          "update"
+        ]
+      },
+      "properties": [
+        {
+          "name": "opensidian:expires",
+          "value": "2027-01-31"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-m6qr-m48x-3xhh",
+      "source": {
+        "name": "GitHub Advisory Database",
+        "url": "https://github.com/advisories/GHSA-m6qr-m48x-3xhh"
+      },
+      "references": [
+        {
+          "id": "CVE-2026-137198",
+          "source": {
+            "name": "NVD",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-137198"
+          }
+        }
+      ],
+      "affects": [
+        {
+          "ref": "pkg:npm/cross-spawn@7.0.6"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_present",
+        "detail": "cross-spawn 7.0.6 is NOT shipped: it appears only in ui/vendor/excalidraw/build/package-lock.json because @excalidraw/excalidraw 0.18.1 declares cross-env (-> cross-spawn) as a runtime dependency, but nothing in the bundle imports it (absent from the esbuild metafile inputs; vendor.lock bundles[excalidraw] marks it bundled:false; not a component of the vendor SBOM). It is not executed during the box build either: build.sh runs npm ci --offline with scripts off and calls esbuild directly, never cross-env. All three advisories concern spawning processes on Windows; ui/ code cannot spawn processes. Fix = cross-spawn >= 7.1.1 once >= 6 weeks old (7.1.1 published 2026-11-28): bump the override in ui/vendor/excalidraw/build/package.json then.",
+        "response": [
+          "update"
+        ]
+      },
+      "properties": [
+        {
+          "name": "opensidian:expires",
+          "value": "2027-01-31"
+        }
+      ]
+    },
+    {
+      "id": "GHSA-w3gc-668g-rf8f",
+      "source": {
+        "name": "GitHub Advisory Database",
+        "url": "https://github.com/advisories/GHSA-w3gc-668g-rf8f"
+      },
+      "references": [
+        {
+          "id": "CVE-2026-137197",
+          "source": {
+            "name": "NVD",
+            "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-137197"
+          }
+        }
+      ],
+      "affects": [
+        {
+          "ref": "pkg:npm/cross-spawn@7.0.6"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_present",
+        "detail": "cross-spawn 7.0.6 is NOT shipped: it appears only in ui/vendor/excalidraw/build/package-lock.json because @excalidraw/excalidraw 0.18.1 declares cross-env (-> cross-spawn) as a runtime dependency, but nothing in the bundle imports it (absent from the esbuild metafile inputs; vendor.lock bundles[excalidraw] marks it bundled:false; not a component of the vendor SBOM). It is not executed during the box build either: build.sh runs npm ci --offline with scripts off and calls esbuild directly, never cross-env. All three advisories concern spawning processes on Windows; ui/ code cannot spawn processes. Fix = cross-spawn >= 7.1.1 once >= 6 weeks old (7.1.1 published 2026-11-28): bump the override in ui/vendor/excalidraw/build/package.json then.",
+        "response": [
+          "update"
+        ]
+      },
+      "properties": [
+        {
+          "name": "opensidian:expires",
+          "value": "2027-01-31"
         }
       ]
     }

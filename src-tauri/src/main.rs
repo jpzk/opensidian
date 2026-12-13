@@ -30,12 +30,14 @@ mod census; // census-gate (#30): the window-title census is opt-in (OPENSIDIAN_
 use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;
+mod mcp; // Agent access (MCP): settings, socket + bridge, consent, the Host on vaultfs / index / File recovery
 mod migrate;
 #[cfg(windows)]
 mod pick_win; // the system folder dialog for choosing a vault (pick_folder)
 use opensidian_lib::outline;
 mod pdf;
 mod plugins;
+mod excalnet; // goal excal-core: the Excalidraw "Allow network access" grant (app-side, per vault identity)
 mod plugin_store;
 #[cfg(windows)]
 mod http_win; // the plugin store's HTTPS client on Windows (WinHTTP), see plugin_store::http_get
@@ -1801,6 +1803,48 @@ fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Str
     r
 }
 
+
+/// goal excal-core: the Excalidraw core plugin's file I/O for plain `.excalidraw` drawings
+/// (canvasfs::excal_op) — `.excalidraw` leaves only, vault-confined, read / write-existing /
+/// create-new; NOT gated on plugin trust (an app feature, same class as canvas_io).
+/// `.excalidraw.md` drawings are notes: read_note / write_note.
+#[tauri::command]
+fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    canvasfs::excal_op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref())
+}
+/// goal excal-core: is "Allow network access" on for the open vault? Only the app-side grant
+/// (excalnet::granted, bound to the folder's identity) counts; no vault file is read.
+#[tauri::command]
+fn excal_net_get(v: State<Vault>) -> Result<bool, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    Ok(excalnet::granted(&cfg_value(), &plugins::trust_key(&root)))
+}
+
+/// goal excal-core: the ONE writer of the grant. on = true asks the native question first
+/// (consent::Kind::ExcalNet; Keep offline / closed / any failure = nothing written, Ok(false));
+/// on = false clears it without asking. Returns the grant as it is afterwards.
+#[tauri::command]
+async fn excal_net_set(win: tauri::Window, v: State<'_, Vault>, on: bool) -> Result<bool, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let key = plugins::trust_key(&root);
+    if !on {
+        cfg_update(&[excalnet::op(&key, false)?]);
+        eprintln!("[excalidraw] network access off");
+        return Ok(false);
+    }
+    if excalnet::granted(&cfg_value(), &key) {
+        return Ok(true);
+    }
+    let op = excalnet::op(&key, true)?; // no identity: refused before anything is asked
+    let slot = consent::admit()?;
+    if !consent::ask(slot, win, consent::Kind::ExcalNet, consent::excal_net_question(&key.path)).await? {
+        return Ok(false);
+    }
+    cfg_update(&[op]);
+    eprintln!("[excalidraw] network access on");
+    Ok(excalnet::granted(&cfg_value(), &key))
+}
 /// canvas_attach (canvasfs::attach): a NEW png/jpg/jpeg/gif/webp file in the
 /// vault from base64 bytes — export as image, pasted images. Vault-confined,
 /// create-new only, NOT gated on plugin trust (same class as canvas_io).
@@ -2946,6 +2990,7 @@ fn pick_vault_inner(app: &tauri::AppHandle, win: &tauri::Window, v: &State<Vault
     }
     bind_vault(v, &p)?; // Err once bound: a live process is never re-rooted
     persist_vault(&p);
+    agent_sync(app);
     Ok(p.display().to_string())
 }
 
@@ -3012,6 +3057,7 @@ fn create_vault(app: tauri::AppHandle, win: tauri::Window, v: State<Vault>, pare
         }
         bind_vault(&v, &p)?;
         persist_vault(&p);
+        agent_sync(&app);
         Ok(p.display().to_string())
     })
 }
@@ -4988,6 +5034,36 @@ fn wframe_own_inset(w: &tauri::WebviewWindow) {
 #[cfg(not(target_os = "linux"))]
 fn wframe_own_inset(_w: &tauri::WebviewWindow) {}
 
+/// #444 "resize mouse appears even when maximized": ui/main.js hides its eight resize grips while
+/// the window is maximized or fullscreen (wrzPaint, from win_rect's GDK state). The page must hear
+/// EVERY state change, whoever made it (our button, a double-click on the strip, a keyboard chord,
+/// the WM's own keys or menu): GDK's window-state-event is that one place. A maximize that keeps
+/// the size (a window already as big as the screen) fires no DOM resize, so this is not optional.
+/// No payload: the page re-asks win_rect (the state it paints from stays one source).
+#[cfg(target_os = "linux")]
+fn win_state_events(w: &tauri::WebviewWindow) {
+    let w2 = w.clone();
+    let r = w.run_on_main_thread(move || {
+        use gtk::prelude::WidgetExt;
+        let Ok(gw) = w2.gtk_window() else {
+            eprintln!("[win_state] no GTK window: state changes reach the page only through resize/focus");
+            return;
+        };
+        let w3 = w2.clone();
+        gw.connect_window_state_event(move |_, e| {
+            use tauri::Emitter;
+            eprintln!("[win_state] changed={:?} now={:?}", e.changed_mask(), e.new_window_state());
+            let _ = w3.emit("win-state", ());
+            gtk::glib::Propagation::Proceed
+        });
+    });
+    if let Err(e) = r {
+        eprintln!("[win_state] could not wire window-state-event: {e}");
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn win_state_events(_w: &tauri::WebviewWindow) {}
+
 /// the response hook of the page window: an HTML page (the only responses
 /// Tauri gives a CSP header) gets the header of the vault's trust state
 fn page_csp(h: &tauri::AppHandle, res: &mut tauri::http::Response<std::borrow::Cow<'static, [u8]>>) {
@@ -5202,6 +5278,16 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
         // #281: a page load (started / finished) is a boot step for the fail-open reveal timer
         BOOT_GATE.progress();
         if p.event() == tauri::webview::PageLoadEvent::Started {
+            // goal ftree-fast: the hidden vault-boot window is mapped when its page STARTS loading,
+            // like stock (~270 ms after launch); ui/boot.js covers the page in one colour until the
+            // workspace is in, so the user still sees it arrive in one step (#281). Only the first
+            // load of an armed boot (the gate is taken once); boot.js / enterVault's boot_reveal are
+            // then no-ops.
+            if BOOT_GATE.armed() {
+                use tauri::Manager;
+                let app = w.app_handle().clone();
+                reveal::ready(&BOOT_GATE, |why| boot_show(&app, why));
+            }
             audiorec::page_started(w.label());
             use tauri::Manager;
             rec_close(w.app_handle(), w.label());
@@ -5220,6 +5306,8 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // R33 (T2 099 wmframe): the frame's resize grips are ours, not tauri's 5 px inset. FIRST
     // with_webview after build: it must run before sec_clip_gate connects its own press handler.
     wframe_own_inset(&w);
+    // #444: every WM state change (maximize / fullscreen / restore) reaches the page (resize grips)
+    win_state_events(&w);
     // #116: the microphone gate (audio-only, armed by the core recorder; audiorec.rs)
     audiorec::install(&w);
     // 09-F1: audiorec has no WebView2 hook; this gate answers every permission request
@@ -5597,6 +5685,333 @@ async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_
     winsize_save(&win, r, "restart");
     app.exit(0);
     Ok(pid)
+}
+
+/* agent access (MCP), Settings › Agent access: the stored state for this window's vault.
+   gate: trust — read only; the vault id is derived in Rust from the window's own vault
+   (filehist::vault_id of cur_vault), never taken from page args. */
+#[tauri::command]
+fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
+    let p = cur_vault(&v).ok_or("no vault is open in this window")?;
+    let mut r = agent_report(&mcp::cfg::Key::of(&p));
+    // for the connect snippets: this vault (--vault) and how this copy was installed
+    r["path"] = serde_json::json!(p.to_string_lossy());
+    r["install"] = serde_json::json!(if cfg!(target_os = "macos") {
+        "macos"
+    } else if std::env::var_os("FLATPAK_ID").is_some() {
+        "flatpak"
+    } else {
+        "linux"
+    });
+    Ok(r)
+}
+
+/// the stored state as this folder sees it (an entry made for another folder at the same
+/// path reads as the defaults) + what the runtime serves now (running, sockets, clients)
+fn agent_report(key: &mcp::cfg::Key) -> serde_json::Value {
+    let mut r = mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()).view(key), &key.id);
+    #[cfg(unix)]
+    if let Some(rt) = mcp::server::RUNTIME.get() {
+        r["running"] = serde_json::json!(rt.is_on());
+        r["sockets"] = serde_json::json!(rt.sockets());
+        r["clients"] = serde_json::json!(rt.clients());
+        r["tcpAddrs"] = serde_json::json!(rt.tcp_addrs().iter().map(|a| a.to_string()).collect::<Vec<_>>());
+    }
+    if r.get("running").is_none() {
+        r["running"] = serde_json::json!(false);
+        r["clients"] = serde_json::json!([]);
+    }
+    if r.get("tcpAddrs").is_none() {
+        r["tcpAddrs"] = serde_json::json!([]);
+    }
+    r
+}
+
+/* agent access: Settings › Agent access › Show token. The token is shown in a NATIVE window
+   (consent::show_token: the token once, a native Copy button writing the system clipboard);
+   the command returns nothing, so the token never reaches the page. Bounded by the page gate
+   like agent_set (one window at a time, the per-minute cap).
+   gate: the vault is the window's own (Rust), never a page arg; an entry made for another
+   folder at the same path has no token. Never logged. */
+#[tauri::command]
+async fn agent_token_show(win: tauri::Window, v: tauri::State<'_, Vault>) -> Result<(), String> {
+    let p = cur_vault(&v).ok_or("no vault is open in this window")?;
+    let key = mcp::cfg::Key::of(&p);
+    let token = mcp::cfg::native_token(&mcp::cfg::Access::from_cfg(&cfg_value()).view(&key), &key.id)
+        .ok_or("agent access: this vault has no token yet (switch the TCP port on first)")?;
+    let mut ticket = mcp::cfg::PageTicket::take()?;
+    let path = p.to_string_lossy().into_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = consent::show_token(&win, &path, token);
+        // closing the token window is not a Cancel: no cooldown
+        ticket.allowed();
+        drop(ticket);
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/* agent access: bring this process's agent socket server (mcp/server.rs) in line with the
+   stored settings — called once the vault is bound (boot, picker, create) and after every
+   agent_set. Not a command. The runtime is made the first time access is on (then the claim
+   spool is read); off stops it at once (sessions closed, sockets removed). The connect
+   question goes to this window through consent::ask_sync; nothing else answers it. */
+#[cfg(unix)]
+fn agent_sync(app: &tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    let Some(root) = cur_vault(&app.state::<Vault>()) else { return };
+    let key = mcp::cfg::Key::of(&root);
+    let mut access = mcp::cfg::Access::from_cfg(&cfg_value());
+    // an entry written before per-vault access is tied to this folder on its first boot
+    // here, so a different folder later put at the same path inherits nothing
+    if let Some(b) = mcp::cfg::bind_legacy(&access, &key) {
+        match cfg_try_update(&[cfgstore::Op::Agent(b)]) {
+            Ok(()) => access = mcp::cfg::Access::from_cfg(&cfg_value()),
+            Err(e) => eprintln!("[agent] binding the entry to this folder: {e}"),
+        }
+    }
+    // only this vault's own switch (and the master switch) serves it
+    if mcp::server::RUNTIME.get().is_none() && !access.served(&key) {
+        return;
+    }
+    let mut made = false;
+    let rt = mcp::server::RUNTIME.get_or_init(|| {
+        made = true;
+        let (ha, he, hu, hd, hp) = (app.clone(), app.clone(), app.clone(), app.clone(), app.clone());
+        let env = mcp::sock::Env::current();
+        let vault_id = key.id.clone();
+        let (persist_id, persist_folder) = (key.id.clone(), key.folder.clone());
+        let conf = mcp::server::Conf {
+            // next to File recovery's <app data>/history/<vault id>/, outside the vault
+            state_dir: Some(mcp::server::state_dir(&Path::new(&user_home()).join(migrate::NEW_DATA), &vault_id)),
+            vault_id,
+            folder: key.folder.clone(),
+            root: root.canonicalize().unwrap_or_else(|_| root.clone()),
+            sock_dir: mcp::sock::dir_for(&env),
+            uid: env.uid,
+            ask: Arc::new(move |k, q| match ha.webview_windows().values().next() {
+                Some(w) => consent::ask_sync(&w.as_ref().window(), k, q),
+                None => false, // no window to ask in: no
+            }),
+            // a refused call (mcp::denied): the same window, never queued behind another question
+            ask_denied: Arc::new(move |q| match hd.webview_windows().values().next() {
+                Some(w) => consent::ask_denied_sync(&w.as_ref().window(), q),
+                None => mcp::denied::Reply::NotShown,
+            }),
+            // what the user's answer stores (Allow always / Always deny): validated changes,
+            // written to this folder's entry through the one config writer, then in force
+            persist: Arc::new(move |changes: Vec<mcp::cfg::Change>| {
+                let mut ops = Vec::new();
+                if let Some(folder) = persist_folder.clone() {
+                    ops.push(cfgstore::Op::Agent(mcp::cfg::Change::Bind { vault: persist_id.clone(), folder }));
+                }
+                ops.extend(changes.iter().cloned().map(cfgstore::Op::Agent));
+                cfg_try_update(&ops)?;
+                eprintln!("[agent] set from a denied-call answer {changes:?}");
+                agent_sync(&hp);
+                Ok(())
+            }),
+            events: Arc::new(move |name: &str, payload: &serde_json::Value| {
+                // the title suffix follows the session table: on while >= 1 agent is connected
+                if name == mcp::server::EV_SESSIONS {
+                    let on = payload["clients"].as_array().is_some_and(|c| !c.is_empty());
+                    if audiorec::agent_set_on(on) {
+                        agent_indicator(&he);
+                    }
+                }
+                let _ = he.emit(name, payload.clone());
+            }),
+        };
+        let shared = Arc::new(mcp::host::Shared::default());
+        // ui_show / command_run: a typed agent:intent event, never text the page evaluates
+        *shared.ui.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(move |ev: &serde_json::Value| {
+            !hu.webview_windows().is_empty() && hu.emit("agent:intent", ev.clone()).is_ok()
+        }));
+        let v = app.state::<Vault>();
+        mcp::server::Runtime::new(conf, Arc::clone(&v.index), shared)
+    });
+    if made {
+        let n = rt.ingest_spool(&mcp::bridge::spool_dir(Path::new(&user_home())));
+        if n > 0 {
+            eprintln!("[agent] {n} spooled claim(s) submitted");
+        }
+    }
+    if let Err(e) = rt.apply(&access) {
+        eprintln!("[agent] {e}");
+    }
+}
+#[cfg(not(unix))]
+fn agent_sync(_app: &tauri::AppHandle) {}
+
+/* agent access: the window title suffix (audiorec::AGENT_MARK, "… — ● Agent connected") while an
+   agent is connected, set from Rust like the recording mark (rec_indicator): Linux = a GTK
+   notify::title hook per app window re-applies it on every title change, so the page's own
+   setTitle cannot drop it; removed with the mark when the last session ends. macOS / other = a
+   thread re-applies it every REC_MARK_TICK while connected. Not a command. */
+#[cfg(target_os = "linux")]
+thread_local! {
+    static AGENT_TITLE_HOOK: std::cell::RefCell<std::collections::HashMap<String, gtk::glib::SignalHandlerId>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(target_os = "linux")]
+fn agent_indicator(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    for w in app.webview_windows().into_values() {
+        let w2 = w.clone();
+        let r = w.run_on_main_thread(move || {
+            use gtk::glib::prelude::ObjectExt;
+            use gtk::prelude::GtkWindowExt;
+            let Ok(gw) = w2.gtk_window() else { return };
+            let lab = w2.label().to_string();
+            let l2 = lab.clone();
+            // title_with = all three marks in one order (recording, camera, agent suffix)
+            let fix = move |gw: &gtk::ApplicationWindow| {
+                let cur = gw.title().map(|t| t.to_string()).unwrap_or_default();
+                if let Some(t) = audiorec::title_with(&cur, audiorec::indicator_on(&l2), audiorec::cam_on(&l2)) {
+                    gw.set_title(&t);
+                }
+            };
+            let on = audiorec::agent_on();
+            AGENT_TITLE_HOOK.with(|h| {
+                let mut h = h.borrow_mut();
+                if let Some(id) = h.remove(&lab) {
+                    gw.disconnect(id);
+                }
+                fix(&gw);
+                if on {
+                    let id = gw.connect_notify_local(Some("title"), move |gw, _| fix(gw));
+                    h.insert(lab, id);
+                }
+            });
+        });
+        if let Err(e) = r {
+            eprintln!("[agent] title suffix not applied: {e}");
+        }
+    }
+    eprintln!("[agent] title suffix {}", if audiorec::agent_on() { "on" } else { "off" });
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn agent_indicator(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let fix = |app: &tauri::AppHandle| {
+        for w in app.webview_windows().into_values() {
+            if let Ok(cur) = w.title() {
+                if let Some(t) = audiorec::title_with(&cur, audiorec::indicator_on(w.label()), audiorec::cam_on(w.label())) {
+                    let _ = w.set_title(&t); // reason: a window being destroyed takes its title with it
+                }
+            }
+        }
+    };
+    fix(app);
+    if audiorec::agent_on() {
+        let a = app.clone();
+        std::thread::spawn(move || {
+            while audiorec::agent_on() {
+                fix(&a);
+                std::thread::sleep(audiorec::REC_MARK_TICK);
+            }
+            fix(&a); // the last session ended: take the suffix down
+        });
+    }
+    eprintln!("[agent] title suffix {}", if audiorec::agent_on() { "on" } else { "off" });
+}
+
+/* agent access: end one connected agent session (Settings › Agent access › Connected clients).
+   gate: trust — it only takes access away; the id names a session in Rust's own table of this
+   process's vault (nothing from the page reaches a path or a socket). */
+#[tauri::command]
+fn agent_revoke(id: u64) -> bool {
+    #[cfg(unix)]
+    if let Some(rt) = mcp::server::RUNTIME.get() {
+        return rt.revoke(id);
+    }
+    let _ = id;
+    false
+}
+
+/* agent access: the activity feed (every agent call of this process's vault, oldest first).
+   gate: trust — read only, Rust's own in-memory log; no page args. */
+#[tauri::command]
+fn agent_activity() -> Vec<serde_json::Value> {
+    #[cfg(unix)]
+    if let Some(rt) = mcp::server::RUNTIME.get() {
+        return rt.activity();
+    }
+    Vec::new()
+}
+
+/* agent access (MCP): one settings change, or one Save of several ({"batch": [...]}).
+   gate: consent — EVERY change asked for by a page (the Settings page, a plugin, the devtools:
+   switching on AND off, mode up AND down, tools, commands, folders, the TCP port, its address,
+   names and token, the Read all / Write all switches) is written only after the native Agent
+   dialog's Allow, which shows the vault and each change as before -> after (mcp::cfg::
+   page_question). One request = one dialog. The page gate (mcp::cfg::PAGE_GATE: one open, a
+   cooldown after Cancel, a per-minute cap) bounds the requests instead of the shared consent
+   queue. Cancel is the default and writes nothing; nothing answers it for the user. The vault
+   is the window's own (Rust), never a page arg; the state goes to cfgstore, never .obsidian/. */
+#[tauri::command]
+async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde_json::Value) -> Result<serde_json::Value, String> {
+    let p = cur_vault(&v).ok_or("no vault is open in this window")?;
+    let key = mcp::cfg::Key::of(&p);
+    let id = key.id.clone();
+    let changes = mcp::cfg::changes_from_page(&change, &id)?;
+    for c in &changes {
+        mcp::cfg::require_identity(&key, c)?;
+    }
+    // decided against this folder's view: an entry of another folder at this path counts
+    // as absent (off)
+    let stored = mcp::cfg::Access::from_cfg(&cfg_value()).view(&key);
+    let token_missing = stored.vault(&id).tcp.token.is_empty();
+    let path = p.to_string_lossy().into_owned();
+    let Some((changes, q)) = mcp::cfg::page_question(&stored, changes, &path, &id)? else {
+        // nothing would change: nothing asked, nothing written
+        return Ok(agent_report(&key));
+    };
+    // a second request while one is open, one during the cooldown or over the cap: refused
+    let mut ticket = mcp::cfg::PageTicket::take()?;
+    let app = tauri::Manager::app_handle(&win).clone();
+    let (yes, ticket) = tauri::async_runtime::spawn_blocking(move || {
+        let yes = consent::ask_page_sync(&win, &ticket, q);
+        if yes {
+            ticket.allowed();
+        }
+        (yes, ticket)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    drop(ticket);
+    if yes {
+        let mut ops = Vec::new();
+        // every per-vault change is written to an entry bound to THIS folder (a Bind
+        // replaces an entry of another folder with a fresh, off one)
+        if let Some(folder) = key.folder.clone() {
+            if changes.iter().any(|c| c.vault().is_some()) {
+                ops.push(cfgstore::Op::Agent(mcp::cfg::Change::Bind { vault: id.clone(), folder }));
+            }
+        }
+        let tcp_on = changes.iter().any(|c| matches!(c, mcp::cfg::Change::TcpOn { on: true, .. }));
+        let token_given = changes.iter().any(|c| matches!(c, mcp::cfg::Change::TcpToken { .. }));
+        ops.extend(changes.iter().cloned().map(cfgstore::Op::Agent));
+        // the first time TCP goes on, the vault gets its token (OS RNG, config only)
+        if tcp_on && token_missing && !token_given {
+            let token = mcp::cfg::new_token();
+            if token.is_empty() {
+                return Err("agent access: no OS randomness for a token; TCP stays off".into());
+            }
+            ops.push(cfgstore::Op::Agent(mcp::cfg::Change::TcpToken { vault: id.clone(), token }));
+        }
+        cfg_try_update(&ops)?;
+        eprintln!("[agent] set {changes:?}"); // a token prints redacted (cfg::Secret)
+    } else {
+        eprintln!("[agent] set: cancelled in the confirm, nothing written");
+    }
+    // in force now: on binds, off closes every session and removes the socket, a policy
+    // change reaches every live session (mcp/server.rs)
+    agent_sync(&app);
+    Ok(agent_report(&key))
 }
 
 #[tauri::command]
@@ -6550,8 +6965,9 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
                 watcher::Change::default()
             } else {
                 vault_hook("watch_tick:pre_lock");
+                let feed = agent_feed_on(); // decided before the index lock: it takes no lock under it
                 let mut ix = v.index.lock().unwrap();
-                let c = span_timed!("watcher_reconcile", watcher::reconcile(&root, &d, &mut ix));
+                let c = span_timed!("watcher_reconcile", watcher::reconcile_with(&root, &d, &mut ix, feed));
                 // #289 review: an added note whose read failed is retried next tick (no log:
                 // a note that stays unreadable would print on every tick)
                 watcher::forget_unread(&d, &ix, &mut cur);
@@ -6583,9 +6999,31 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
         }
     }
     FILEHIST.tick(&root);
+    agent_observe(&change);
     *prev = Some((root, cur));
     change
 }
+
+/* agent access provenance feed (mcp-design §11.6 / §11.9): the watcher hands its external
+   note changes, with the index's text from before each one, to the agent runtime while
+   access is on. Called with NO index lock held (the runtime's vault state lock is taken
+   by tool calls that then write through the index). */
+#[cfg(unix)]
+fn agent_feed_on() -> bool {
+    mcp::server::RUNTIME.get().is_some_and(|rt| rt.is_on())
+}
+#[cfg(not(unix))]
+fn agent_feed_on() -> bool {
+    false
+}
+#[cfg(unix)]
+fn agent_observe(c: &watcher::Change) {
+    if let Some(rt) = mcp::server::RUNTIME.get() {
+        rt.observe(c);
+    }
+}
+#[cfg(not(unix))]
+fn agent_observe(_c: &watcher::Change) {}
 
 /* File recovery external-edit capture: what the watcher reports as external
    (our own writes never reach a Change — reconcile drops them by content).
@@ -6949,6 +7387,12 @@ fn win_gesture(
     // gesture that never happened — an iteration was spent on that ambiguity, with
     // four resizes landing pixel-perfect while the census still showed the previous
     // one. This line is written by the process that actually moves the window.
+    // #444: never resize a maximized / fullscreen window (the page hides its grips then; this is the
+    // native backstop for a press that raced the state change). Its own line, so [win_gesture] stays the
+    // witness of a gesture that WAS applied.
+    if resize_refused(&win, &dir) {
+        return Ok(());
+    }
     eprintln!("[win_gesture] dir={dir} anchor={x},{y},{w}x{h} d={dx},{dy}");
     let (nx, ny, nw, nh) =
         gesture_rect(&dir, (x, y, w, h), dx, dy).ok_or_else(|| format!("unknown gesture direction: {dir}"))?;
@@ -7197,6 +7641,23 @@ fn drag_path_here(measured: &'static str) -> &'static str {
     }
 }
 
+/// #444: a RESIZE gesture is meaningless on a maximized or fullscreen window (it has no free edge;
+/// stock shows no resize cursor there). Pure, so the rule is unit-tested; a "move" is never blocked.
+fn resize_blocked(dir: &str, max: bool, full: bool) -> bool {
+    dir != "move" && (max || full)
+}
+
+/// #444: the native backstop of ui/main.js wrzPaint/wfBegin — true (and logged as
+/// `[win_resize] refused`) when `dir` would resize a maximized / fullscreen window.
+fn resize_refused(win: &tauri::Window, dir: &str) -> bool {
+    let (max, full) = (win.is_maximized().unwrap_or(false), win.is_fullscreen().unwrap_or(false));
+    if !resize_blocked(dir, max, full) {
+        return false;
+    }
+    eprintln!("[win_resize] refused dir={dir} max={max} full={full} (#444)");
+    true
+}
+
 /// winedge: give the press to the WM/compositor — a "move", or a resize from the edge/corner
 /// `dir` (the same n/s/e/w names as gesture_rect). Resizes take the SAME path as moves: where
 /// the window cannot position itself (native Wayland, XWayland), our own geometry can only
@@ -7249,14 +7710,20 @@ fn win_drag_start(win: tauri::Window, proto: tauri::State<'_, DragProto>, dir: S
             let honoured = proto.pos.lock().map(|p| p.honoured).unwrap_or(None);
             let p = drag_path_here(drag_path(proto.x11, proto.moveresize, honoured));
             taken = p;
+            // #444: a maximized / fullscreen window is never handed to the WM for a RESIZE
+            // (start_resize_dragging); a move is unchanged. The PATH is still returned as
+            // measured: the page stores it (wfProto), so a refusal must not rewrite it.
+            let refused = p != "none" && resize_refused(&win, &dir);
             // Written by the process that actually asks, for the same reason
             // win_gesture logs: a title census that stops updating looks exactly
             // like a handover that never happened.
-            eprintln!("[win_drag] proto={p} dir={dir} handover={}", p != "none");
+            if !refused {
+                eprintln!("[win_drag] proto={p} dir={dir} handover={}", p != "none");
+            }
             // no `?` inside the timed region on purpose: an early return would
             // jump over the measurement, so the FAILING handover — the slow one
             // worth seeing — would be the one case that emits no span.
-            if p != "none" {
+            if p != "none" && !refused {
                 let r = hand_over(&win, &dir).map(|()| p.to_string());
                 if r.is_ok() {
                     drag_release_guard(&win);
@@ -7842,6 +8309,18 @@ fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(spawner::ARG)) {
         std::process::exit(spawner::run(&LiveSpawner));
     }
+    // Agent access (MCP): `opensidian --mcp` (the stdio <-> socket byte relay) and
+    // `opensidian claim PATH` return HERE, before any tauri / GTK / AppKit setup: no
+    // window, no Dock icon, no webview, no migration, no banner (mcp/bridge.rs)
+    #[cfg(unix)]
+    {
+        let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        match argv.get(1).and_then(|a| a.to_str()) {
+            Some("--mcp") => std::process::exit(mcp::bridge::main_mcp(&cfg_value(), &argv[2..])),
+            Some("claim") => std::process::exit(mcp::bridge::main_claim(Path::new(&user_home()), &argv[2..])),
+            _ => {}
+        }
+    }
     // perf-console: state the rule on the console BEFORE anything can breach it.
     // ONE line, printed unconditionally (breach or not), so "unusually long" is a
     // number you can read off the console instead of a promise in a comment. It is
@@ -8021,6 +8500,7 @@ fn main() {
                 page_window(app.handle(), wc)?;
             }
             spawn_watcher(app.handle().clone());
+            agent_sync(app.handle()); // agent access: serve the socket when it is on (mcp/server.rs)
             #[cfg(feature = "devui")]
             devui::start(app.handle().clone()); // goal devui: no-op without OPENSIDIAN_DEV_UI
             install_term(app.handle().clone()); // tab-dataloss: SIGTERM flushes, bounded
@@ -8199,14 +8679,14 @@ fn main() {
             .map(std::borrow::Cow::Owned)
         })
         .invoke_handler(tauri::generate_handler![
-            list_notes, list_images, canvas_io, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
+            list_notes, list_images, canvas_io, excal_io, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,
-            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
+            plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_token_show, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
             desk_http_request, desk_shell,
             plugin_store::store_list, plugin_store::store_detail, plugin_store::store_install, plugin_store::store_uninstall,
@@ -9906,6 +10386,10 @@ mod tests {
         assert!(src.contains(concat!("boot_reveal, boot_", "progress, ")), "boot_progress is not registered");
         let pw = &src[src.find(concat!(".on_page_", "load(|w, p| {")).expect("on_page_load")..];
         assert!(pw[..200].contains("BOOT_GATE.progress();"), "a page load is not a boot step");
+        // goal ftree-fast: an armed boot window is mapped when its page starts loading (once)
+        let st = &pw[pw.find("PageLoadEvent::Started").expect("Started")..];
+        let st = &st[..st.find("audiorec::page_started(").expect("page_started")];
+        assert!(st.contains("BOOT_GATE.armed()") && st.contains(concat!("reveal::ready(&BOOT_", "GATE, |why| boot_show(&app, why))")), "the boot window is not shown at page start");
         let ui = include_str!("../../ui/main.js");
         assert!(ui.contains(concat!("invoke(\"boot_", "progress\").catch(")), "the UI never reports progress (unawaited)");
         let ev = &ui[ui.find("async function enterVault()").expect("enterVault")..];
@@ -13335,7 +13819,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn vaultarg_resolve_rules() {
-        let root = tmp_vault("vaultarg");
+        let mut root = tmp_vault("vaultarg");
+        // a $TMPDIR under a dot directory (e.g. ~/.tmp) is itself not allowed as a vault (S4):
+        // the rules under test need an allowed parent, so fall back to /tmp there
+        if !picker_allows(&fs::canonicalize(&root).unwrap()) {
+            let _ = fs::remove_dir_all(&root);
+            root = PathBuf::from("/tmp").join(format!("opensidian-vaultarg-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).unwrap();
+        }
         let sp = root.join("my vault ünï 🗒");
         fs::create_dir_all(&sp).unwrap();
         let canon = fs::canonicalize(&sp).unwrap();
@@ -14580,6 +15072,20 @@ mod tests {
     }
 
     // ---------- R33 frameless window ----------
+    /// #444: maximized / fullscreen refuse every RESIZE direction, never a move; a
+    /// restored window refuses nothing.
+    #[test]
+    fn a_maximized_or_fullscreen_window_refuses_resize_not_move() {
+        for d in ["n", "s", "e", "w", "ne", "nw", "se", "sw"] {
+            assert!(resize_blocked(d, true, false), "maximized must refuse {d}");
+            assert!(resize_blocked(d, false, true), "fullscreen must refuse {d}");
+            assert!(!resize_blocked(d, false, false), "restored must allow {d}");
+        }
+        for (m, f) in [(true, false), (false, true), (true, true), (false, false)] {
+            assert!(!resize_blocked("move", m, f), "a move is never refused (max={m} full={f})");
+        }
+    }
+
     /// The gesture math is the whole resize/move behaviour, and it is pure:
     /// anchor rect + cursor delta -> new outer rect. Every edge and corner is
     /// here because "resizable from every edge and corner" is the acceptance

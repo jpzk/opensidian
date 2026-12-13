@@ -608,6 +608,12 @@ body { --font-interface-override: "??"; --font-text-override: "??"; --font-monos
    is sized from the container alone: main size = html's height minus body's margins (grow 1),
    cross size = stretch minus margins. Same stretch-minus-margin noscroll geometry, no grid. */
 html { overflow: hidden; height: 100%; display: flex; flex-direction: column }
+/* goal ftree-fast (ui/boot.js): the window is mapped as soon as the page starts; until main.js has
+   the workspace in, ONE solid cover hides the boot (layout, tree, tabs arriving), so the workspace
+   still appears in one step (#281). Above everything, never hit-tested. */
+html.os-boot::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
+                      border-radius: var(--os-wr, 0px); background: var(--os-bootbg, #1e1e1e) }
+html.os-boot[data-theme="light"]::after { background: var(--os-bootbg, #ffffff) }
 body { overflow: hidden; flex: 1 1 0; min-width: 0; min-height: 0 }
 body { display: flex; font: 14px/1.5 var(--font-interface);
        /* the wasp ring: a THEME that declares --frame-width/--frame-color paints it here; every other theme resolves to 0 (colour irrelevant at 0 width) — docs/palette-wasp/SOURCE.md "The frame" */
@@ -712,7 +718,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 #fname { width: 100%; background: var(--bg-sidebar); color: var(--text-chrome);
          border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px;
          outline: none; font-size: 12px }
-#tree { flex: 1; overflow-y: auto }
+#tree { flex: 1; overflow-y: auto; contain: size layout paint }   /* paneresize (RECON M1): its box comes from #side (flex column), so a sidebar drag relayouts the tree alone */
 /* R9.3 search pane */
 #sbar { display: flex; gap: var(--size-2-2, 4px); padding: 6px }
 #sinput { flex: 1; min-width: 0; background: var(--bg-sidebar); color: var(--text-chrome);
@@ -792,7 +798,14 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 .trow:hover .ttag { color: var(--nav-tag-color-hover, var(--nav-tag-color, var(--text-chrome-dim))) }
 .trow.active { background: var(--nav-item-background-active); color: var(--nav-item-color-active); font-weight: var(--nav-item-weight-active, var(--nav-item-weight, inherit)); }
 .trow.is-selected:not(.active) { color: var(--nav-item-color-selected, var(--nav-item-color)) }
+/* paneresize (RECON M1): offscreen rows (2k-note vault) skip layout+paint, so a sidebar width change re-lays out only the visible ones. Row height is fixed (31px), so nothing moves. */
+.trow { content-visibility: auto; contain-intrinsic-size: auto 31px }
 .tkids.collapsed { display: none }   /* R20: collapsed folder = its .tkids box hidden, rows stay built */
+/* ftree-fast (b): an off-screen row skips style-dependent layout and paint (a 3k-row folder no longer relayouts every
+   row on collapse / show / hide / sidebar width change). Rows are a fixed 31px, so the placeholder size is exact and
+   scroll height, row geometry (drag and drop, scrollIntoView) and the a11y tree stay the same. */
+.trow { content-visibility: auto; contain-intrinsic-height: auto 31px }
+#tree.tfrz .trow.tfrz-off { display: none }   /* ftree-fast (c), main.js treeFreeze: off-screen rows sit out a left-sidebar drag */
 .tkids { margin-inline-start: var(--nav-item-children-margin-start, 0); padding-inline-start: var(--nav-item-children-padding-start, 0) }
 .trow .tn { flex: 1; min-width: 0; white-space: var(--nav-item-white-space, nowrap); overflow: hidden;
             text-overflow: ellipsis }
@@ -1208,6 +1221,8 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .ctxmenu div.del { color: var(--accent-red) }
 /* #345: a destructive row (.is-warning, the explorer note menu's Delete) is --text-error ink, as stock and ui/menu.css */
 .ctxmenu div.is-warning { color: var(--text-error, var(--accent-red)) }
+/* #471: the canvas connection menu's Remove, same ink (a separate rule: thchrome pins the #345 rule head above) */
+.canvas-edge-menu-item.is-warning { color: var(--text-error, var(--accent-red)) }
 /* #220 General > Language: the active language is accented, a check after its name (issue mock-up) */
 .ctxmenu div.langon { color: var(--text-accent) }
 .ctxmenu .langchk { display: inline-block; width: 12px; height: 12px; margin-left: 6px; vertical-align: -1px }
@@ -2354,6 +2369,8 @@ body.floorrelayout #main { padding-right: 1px }
 #wrz i[data-d="nw"] { top: 0; left: 0; width: 12px; height: 12px; cursor: nw-resize }
 #wrz i[data-d="se"] { bottom: 0; right: 0; width: 12px; height: 12px; cursor: se-resize }
 #wrz i[data-d="sw"] { bottom: 0; left: 0; width: 12px; height: 12px; cursor: sw-resize }
+/* #444: maximized / fullscreen = no edge to drag: no grip, no resize cursor (ui/main.js wrzPaint, from the WM state) */
+html.wf-nogrip #wrz { display: none }
 
 /* ---- R26 find bar (Ctrl+F), one per pane -----------------------------------
    Floats over the note column at the top right, the way Obsidian's does. It is a
@@ -2468,6 +2485,26 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
   border: 1px solid var(--color-red, #e5484d); pointer-events: auto; cursor: pointer }
 #arstatus::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-red, #e5484d) }
 #arstatus[hidden] { display: none }
+/* agent access: the status badge (idle / active, ui/agent.js) above the pane status bar, and its
+   activity feed (a side panel, closed by default) */
+#agentbadge { position: fixed; right: 12px; bottom: 36px; z-index: 50; display: flex; align-items: center; gap: 6px;
+  padding: 2px 10px; border-radius: 10px; background: var(--bg-surface); color: var(--text-muted, inherit); font-size: 12px;
+  border: 1px solid var(--bg-surface); pointer-events: auto; cursor: pointer }
+#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint, #888) }
+#agentbadge[data-st="active"] { color: var(--text-normal, inherit); border-color: var(--interactive-accent, #7c5cff) }
+#agentbadge[data-st="active"]::before { background: var(--interactive-accent, #7c5cff) }
+#agentbadge[hidden], #agentfeed[hidden], #agentbadge .agenttcp[hidden], #agentbadge .agentrefused[hidden] { display: none }
+#agentbadge .agentwarn, .agentwarn { color: var(--text-warning, #e9973f) }
+.agenttoken { font-family: var(--font-monospace, monospace) }
+#agentfeed { position: fixed; right: 12px; bottom: 64px; width: 340px; max-width: calc(100vw - 24px); max-height: 50vh;
+  z-index: 50; display: flex; flex-direction: column; background: var(--bg-sidebar, var(--bg-surface));
+  border: 1px solid var(--bg-surface); border-radius: 8px; font-size: 12px; overflow: hidden }
+#agentfeed .agentfeed-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-weight: 600 }
+#agentfeed ul { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto }
+#agentfeed li { display: flex; gap: 8px; padding: 2px 4px; white-space: nowrap }
+#agentfeed .agentfeed-tool { flex: 1; overflow: hidden; text-overflow: ellipsis }
+#agentfeed .agentfeed-client { color: var(--text-muted, inherit); overflow: hidden; text-overflow: ellipsis; max-width: 110px }
+#agentfeed li.refused .agentfeed-st { color: var(--color-red, #e5484d) }
 /* #144 toggle 12: the Lockdown marker (sidebar status item above the vault bar, security.js marker) and its confirm
    (the #delbox shape again, above the settings modal) */
 #seclock { position: fixed; left: 12px; bottom: 8px; z-index: 50; padding: 2px 10px; border-radius: 10px;
@@ -2851,3 +2888,49 @@ html.os-mac #stabs { padding-top: 30px }
                  background: var(--bg-button-plain); color: var(--bg-base) }
 #frconf button.mod-destructive { background: var(--text-banner-error) }
 .cpb-btn.fr-clear { color: var(--text-banner-error) }
+
+/* goal cal-core: the Calendar core plugin (ui/calendar.js) — right-sidebar month grid, its confirm modal and its
+   Ctrl-hover preview. Theme variables only (stock theme names first, ours as the fallback). */
+#rpane-cal { overflow-y: auto }
+.oscal { padding: 8px 10px; font-size: var(--sidebar-font-size, 13px); color: var(--text-normal, var(--text-chrome)); user-select: none }
+.oscal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px }
+.oscal-title { font-size: 1.4em; font-weight: 600; color: var(--text-normal, var(--text-chrome)) }
+.oscal-year { color: var(--text-accent, var(--text-chrome)) }
+.oscal-nav { display: flex; align-items: center; gap: 2px }
+.oscal-nav button { background: none; border: 0; border-radius: 4px; padding: 2px 6px; cursor: pointer; color: var(--text-muted, var(--text-chrome-muted)); font: inherit; display: flex; align-items: center }
+.oscal-nav button:hover { background: var(--background-modifier-hover, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.oscal-today { text-transform: uppercase; font-size: 0.8em; letter-spacing: 0.05em }
+.oscal-grid { width: 100%; border-collapse: collapse; table-layout: fixed }
+.oscal-grid th { font-size: 0.75em; font-weight: 600; text-transform: uppercase; color: var(--text-muted, var(--text-chrome-muted)); padding: 4px 0; text-align: center }
+.oscal-grid th.oscal-weekend { color: var(--text-faint, var(--text-chrome-muted)) }
+.oscal-grid td { text-align: center; vertical-align: top; padding: 3px 0 2px; border-radius: 4px; cursor: pointer; outline: none }
+.oscal-grid td:hover { background: var(--background-modifier-hover, var(--bg-surface)) }
+.oscal-grid td:focus-visible, .oscal-nav button:focus-visible { box-shadow: 0 0 0 2px var(--border-focus-ring) }
+.oscal-grid td.weekend { background: var(--background-secondary-alt, var(--bg-surface)) }
+.oscal-grid td.adjacent-month { opacity: 0.45 }
+.oscal-grid td.today .oscal-num { color: var(--text-accent, var(--text-chrome)); font-weight: 700 }
+.oscal-grid td.active { background: var(--interactive-accent, var(--bg-surface)); color: var(--text-on-accent, var(--text-chrome)) }
+.oscal-grid td.active .oscal-num { color: var(--text-on-accent, var(--text-chrome)) }
+.oscal-grid td.oscal-wn { color: var(--text-muted, var(--text-chrome-muted)); font-size: 0.85em; border-right: 1px solid var(--background-modifier-border, var(--border)) }
+.oscal-grid th.oscal-wn { border-right: 1px solid var(--background-modifier-border, var(--border)) }
+.oscal-num { line-height: 1.6 }
+.oscal-dots { display: flex; justify-content: center; gap: 2px; min-height: 6px; line-height: 0 }
+.oscal-dot { fill: var(--text-muted, var(--text-chrome-muted)); stroke: var(--text-muted, var(--text-chrome-muted)) }
+.oscal-grid td.active .oscal-dot { fill: var(--text-on-accent, var(--text-chrome)); stroke: var(--text-on-accent, var(--text-chrome)) }
+.oscal-dot.task { fill: none; stroke-width: 1 }
+.oscal-modal-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 120px }
+.oscal-modal { width: 420px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
+  border-radius: 8px; padding: 18px 20px 16px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome) }
+.oscal-modal .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 10px }
+.oscal-modal .modal-content { font-size: 13px; line-height: 1.5 }
+.oscal-modal .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px }
+.oscal-modal button { height: 30px; padding: 0 16px; border: 0; border-radius: 5px; cursor: pointer; font-size: 13px;
+  background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.oscal-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
+.oscal-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.oscal-preview { position: fixed; z-index: 65; pointer-events: none; max-height: 50vh; overflow: hidden; box-sizing: border-box; padding: 10px 12px; border-radius: 6px;
+  background: var(--background-primary, var(--bg-elevated)); border: 1px solid var(--background-modifier-border, var(--border)); box-shadow: 0 4px 14px var(--shadow-popover); color: var(--text-normal, var(--text-chrome)) }
+.oscal-preview-title { font-weight: 600; margin-bottom: 6px }
+.oscal-preview-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; max-height: calc(50vh - 48px); overflow: hidden }
+.oscal-sh { font-weight: 600; margin: 14px 0 4px; color: var(--text-chrome) }
+.ctxmenu div.oscal-cur { font-weight: 600 }

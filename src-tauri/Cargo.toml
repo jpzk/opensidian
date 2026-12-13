@@ -10,6 +10,10 @@
 # crates/web  = opensidian-web: wasm-bindgen front end. docs/web.md.
 [workspace]
 members = ["crates/core", "crates/web"]
+# mcp-core (Agent access, NATIVE-ONLY) is a path dependency of the desktop app but a standalone
+# crate with its own [workspace] and Cargo.lock (mcp-core/Cargo.toml): kept out of this workspace,
+# and neither crates/core nor crates/web depends on it, so it never reaches the wasm32 build.
+exclude = ["mcp-core"]
 
 [package]
 name = "opensidian"
@@ -96,6 +100,12 @@ ed25519-compact = { version = "=2.4.2", default-features = false }
 # thiserror were already locked. The system language comes from LC_ALL / LC_MESSAGES /
 # LANG directly (no locale crate).
 fluent-bundle = "=0.16.0"
+
+# Agent access (MCP), design/mcp-design.md §14 steps 2-4: the pure core (protocol,
+# policy, the 24 tools, provenance, proposals) is our own crate in mcp-core/, a path
+# dependency. Its dependencies are all ALREADY in Cargo.lock at the same `=` versions,
+# so the lock gains exactly one package entry (opensidian-mcp-core) and nothing else.
+opensidian-mcp-core = { path = "mcp-core", version = "=0.1.0" }
 
 # R33.6b — the POSITIVE session test behind the two-path drag (win_move_proto).
 # Both crates are ALREADY in Cargo.lock as tauri's own transitive deps (tauri ->

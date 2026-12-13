@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Pure, GUI-free core of opensidian's MCP feature (design/mcp-design.md
+# §14 step 1). Standalone on purpose: not a workspace member and not yet a
+# dependency of the app, so it builds and tests without tauri/webkit.
+# Every dependency is a crate already in ../Cargo.lock, pinned to exactly
+# the locked version; mcp-core's own Cargo.lock must stay a subset of it.
+[package]
+name = "opensidian-mcp-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "MCP protocol, policy, tools, provenance and proposals for opensidian (no GUI)"
+
+[lib]
+name = "opensidian_mcp_core"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+sha2 = "=0.10.9"
+icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
+
+[workspace]

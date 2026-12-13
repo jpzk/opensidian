@@ -30,6 +30,19 @@ pub fn is_media(n: &str) -> bool {
     n.rsplit_once('.').is_some_and(|(s, e)| !s.is_empty() && MEDIA_EXTS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/* goal excal-core (develop 85f5af0d): the Excalidraw core plugin's PLAIN `.excalidraw` files (upstream JSON).
+   The name rule and the size cap are shared: desktop canvasfs::excal_op (fd-based vaultfs) and the web
+   twin crates/web canvas::excal_op (OPFS) read / write-existing / create-new exactly these leaves.
+   `.excalidraw.md` drawings are notes (read_note / write_note). */
+pub const EXCAL_EXT: &str = ".excalidraw";
+/// the largest .excalidraw read or written (embedded images are data URLs inside the JSON)
+pub const EXCAL_MAX: u64 = 64 << 20;
+
+/// a leaf name that is a plain Excalidraw drawing: ends `.excalidraw` (any case) and has a stem
+pub fn is_excal_leaf(leaf: &str) -> bool {
+    leaf.to_ascii_lowercase().ends_with(EXCAL_EXT) && leaf.len() != EXCAL_EXT.len()
+}
+
 /// `text` with the "file" value of every file card (an object directly in the root's "nodes" array whose
 /// "type" is "file") equal to `from` replaced by `to`; None when the text is not JSON or nothing matched.
 /// A byte splice of those string tokens only: whitespace, key order, number spelling and every other
@@ -134,6 +147,8 @@ mod tests {
     fn names() {
         assert!(is_canvas("a/b.canvas") && !is_canvas(".canvas") && !is_canvas("a.md"));
         assert!(is_media("x/Song.MP3") && !is_media(".mp3") && !is_media("a.png"));
+        assert!(is_excal_leaf("A.excalidraw") && is_excal_leaf("B.Excalidraw") && !is_excal_leaf(".excalidraw"));
+        assert!(!is_excal_leaf("D.excalidraw.md") && !is_excal_leaf("C.canvas") && !is_excal_leaf("excalidraw"));
     }
 
     #[test]

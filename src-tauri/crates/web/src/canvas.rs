@@ -13,7 +13,7 @@
    form or dot component (desktop vaultfs::plugin_rel), no hidden component and
    a `.canvas` leaf (canvas_rel). The Vault trait creates parent folders on
    write; the desktop does not, so create / rename / attach check the parent. */
-use opensidian_core::canvas::{is_canvas, is_empty_doc, is_media, relink_text, ATTACH_EXT, ATTACH_MAX, CANVAS_MAX, EXT, TRASH};
+use opensidian_core::canvas::{is_canvas, is_empty_doc, is_excal_leaf, is_media, relink_text, ATTACH_EXT, ATTACH_MAX, CANVAS_MAX, EXCAL_MAX, EXT, TRASH};
 use opensidian_core::vault::parent;
 use opensidian_core::{b64, ErrKind, Vault, VaultError};
 use serde_json::{json, Value};
@@ -305,6 +305,80 @@ pub async fn attach(v: &dyn Vault, path: &str, data_b64: &str) -> Result<String,
     Ok(rel)
 }
 
+
+/* goal excal-core (develop 85f5af0d): excal_io, the web twin of desktop canvasfs::excal_op — the Excalidraw
+   core plugin's PLAIN `.excalidraw` drawings over the Vault trait (OPFS), same ops, same named errors:
+
+     read   <path>   the file's text (UTF-8, at most EXCAL_MAX bytes), byte-exact
+     write  <path>   replace of an EXISTING .excalidraw file
+     create <path>   a NEW .excalidraw file (EEXIST if anything is there); parent must exist
+
+   Path rules as desktop excal_rel: plugin_rel, no hidden component, a `.excalidraw` leaf (core
+   canvas::is_excal_leaf). `.excalidraw.md` drawings are notes (read_note / write_note). No network here:
+   the plugin's "Allow network access" (excal_net_get / excal_net_set) is desktop-only (table.rs UNSUPPORTED). */
+fn excal_err(op: &str, path: &str, why: &str) -> String {
+    format!("{why}, excalidraw {op} '{path}'")
+}
+
+/// vault path of a plain Excalidraw drawing, or the refusal (desktop canvasfs::excal_rel)
+pub fn excal_rel(op: &str, path: &str) -> Result<String, String> {
+    let rel = plugin_rel(op, path)?;
+    let Some(leaf) = rel.rsplit('/').next().filter(|l| !l.is_empty()) else {
+        return Err(excal_err(op, path, "EINVAL: not an .excalidraw path"));
+    };
+    if rel.split('/').any(|c| c.starts_with('.')) {
+        return Err(excal_err(op, path, "EPERM: hidden path component"));
+    }
+    if !is_excal_leaf(leaf) {
+        return Err(excal_err(op, path, "EINVAL: not an .excalidraw file"));
+    }
+    Ok(rel)
+}
+
+/// one excal_io op (desktop canvasfs::excal_op). Returns the desktop's value shapes.
+pub async fn excal_op(v: &dyn Vault, op: &str, path: &str, data: Option<&str>) -> Result<Value, String> {
+    let rel = excal_rel(op, path)?;
+    let body = || -> Result<&[u8], String> {
+        let d = data.ok_or_else(|| excal_err(op, path, "EINVAL: missing data"))?;
+        if d.len() as u64 > EXCAL_MAX {
+            return Err(excal_err(op, path, "EFBIG: drawing too large"));
+        }
+        Ok(d.as_bytes())
+    };
+    match op {
+        "read" => {
+            match v.stat(&rel).await {
+                Ok(Some(m)) if m.is_dir => return Err(excal_err(op, path, "EISDIR: not a file")),
+                Ok(Some(m)) if m.size > EXCAL_MAX => return Err(excal_err(op, path, "EFBIG: drawing too large")),
+                Ok(Some(_)) => {}
+                Ok(None) => return Err(excal_err(op, path, "ENOENT: no such file")),
+                Err(e) => return Err(verr(op, path, &e)),
+            }
+            let b = v.read(&rel).await.map_err(|e| verr(op, path, &e))?;
+            String::from_utf8(b).map(Value::String).map_err(|_| excal_err(op, path, "EILSEQ: not UTF-8 text"))
+        }
+        "write" => {
+            let b = body()?;
+            match v.stat(&rel).await {
+                Ok(Some(m)) if !m.is_dir => {}
+                Ok(Some(_)) => return Err(excal_err(op, path, "EISDIR: not a file")),
+                Ok(None) => return Err(excal_err(op, path, "ENOENT: no such file")),
+                Err(e) => return Err(verr(op, path, &e)),
+            }
+            v.write(&rel, b).await.map(|_| Value::Null).map_err(|e| verr(op, path, &e))
+        }
+        "create" => {
+            let b = body()?;
+            if exists(v, op, path, &rel).await? {
+                return Err(excal_err(op, path, "EEXIST: file already exists"));
+            }
+            need_parent(v, op, path, &rel).await?;
+            v.write(&rel, b).await.map(|_| Value::Null).map_err(|e| verr(op, path, &e))
+        }
+        _ => Err(format!("ENOSYS: excalidraw op {op:?} does not exist")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,6 +420,43 @@ mod tests {
         block_ready(v.write("b2.canvas", b"{}")).unwrap();
         assert_eq!(io(&v, "trash", "b2.canvas", None), Ok(json!(".trash/b2.1.canvas")));
         assert!(io(&v, "nope", "b.canvas", None).unwrap_err().starts_with("ENOSYS"));
+    }
+
+    // goal excal-core: excal_io on web = desktop canvasfs::excal_op (excalfs_* tests in src-tauri/src/canvasfs.rs)
+    #[test]
+    fn excal_ops_are_byte_exact_new_only_and_confined() {
+        let v = MemVault::default();
+        let x = |o: &str, p: &str, d: Option<&str>| block_ready(excal_op(&v, o, p, d));
+        let raw = "{\n  \"type\": \"excalidraw\",\n  \"elements\": [],\n  \"x\": \"h\u{e9}\"\n}\n";
+        block_ready(v.write("A.excalidraw", raw.as_bytes())).unwrap();
+        block_ready(v.write("Note.md", b"keep")).unwrap();
+        block_ready(v.write("D.excalidraw.md", b"keep")).unwrap();
+        block_ready(v.write("C.canvas", b"keep")).unwrap();
+        assert_eq!(x("read", "A.excalidraw", None), Ok(json!(raw)));
+        assert_eq!(x("write", "A.excalidraw", Some("{}")), Ok(Value::Null));
+        assert_eq!(block_ready(v.read("A.excalidraw")).unwrap(), b"{}");
+        // write never creates, create never overwrites
+        assert!(x("write", "Ghost.excalidraw", Some("{}")).unwrap_err().starts_with("ENOENT"));
+        assert!(block_ready(v.stat("Ghost.excalidraw")).unwrap().is_none());
+        assert!(x("create", "A.excalidraw", Some("pwn")).unwrap_err().starts_with("EEXIST"));
+        assert_eq!(block_ready(v.read("A.excalidraw")).unwrap(), b"{}");
+        assert_eq!(x("create", "Untitled.excalidraw", Some("{\"type\":\"excalidraw\"}")), Ok(Value::Null));
+        assert_eq!(block_ready(v.read("Untitled.excalidraw")).unwrap(), b"{\"type\":\"excalidraw\"}");
+        assert!(x("create", "nodir/U.excalidraw", Some("{}")).is_err());
+        assert!(x("write", "A.excalidraw", None).unwrap_err().starts_with("EINVAL: missing data"));
+        assert!(x("trash", "A.excalidraw", None).unwrap_err().starts_with("ENOSYS"));
+        // notes, drawing notes, canvases, hidden and escaping paths are refused and untouched
+        for p in ["Note.md", "D.excalidraw.md", "C.canvas", ".excalidraw", ".obsidian/x.excalidraw", ".h.excalidraw",
+                  "../outside/V.excalidraw", "/etc/x.excalidraw", "a/../B.excalidraw", "a\\b.excalidraw",
+                  "%2e%2e/x.excalidraw", "x.excalidraw\0", ""] {
+            assert!(x("read", p, None).is_err(), "read {p:?}");
+            assert!(x("write", p, Some("{}")).is_err(), "write {p:?}");
+            assert!(x("create", p, Some("{}")).is_err(), "create {p:?}");
+        }
+        for p in ["Note.md", "D.excalidraw.md", "C.canvas"] {
+            assert_eq!(block_ready(v.read(p)).unwrap(), b"keep");
+        }
+        assert!(block_ready(v.stat(".obsidian/x.excalidraw")).unwrap().is_none());
     }
 
     #[test]

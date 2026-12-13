@@ -1,0 +1,532 @@
+// opensidian, a vault-compatible markdown notes app.
+// Copyright (C) 2026 Jendrik Poloczek
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* Settings › Agent access — the pane (design/mcp-design.md §3).
+   The page holds NO agent-access state of its own: every row is drawn from agent_get
+   (src-tauri/src/mcp/cfg.rs report + the socket runtime's status) and every change goes
+   through agent_set, which asks in a NATIVE window (consent.rs, Cancel is the default) before
+   anything is stored: on AND off, up AND down, every field, shown as before -> after. On top:
+   the main switch and this vault's Read all / Write all / Read & write (one press = one
+   window). Advanced (collapsed): mode, tools, commands, folders, TCP, edited as a draft and
+   saved as ONE batch = one window. The TCP token never reaches this page: only whether it
+   exists and when it was made; Show is a native window (agent_token_show returns nothing).
+   The vault is the window's own, derived in Rust; nothing here names a vault or a path
+   the backend trusts. Nothing here is an enforcement point: the policy is checked in Rust on
+   every call (mcp-core).
+   No toasts, no pop-ups: a refused change is shown inline under the switch.
+   Markup = the settings pane's own rows (.ssec, .scard, .srow/.sinfo/.slabel/.sdesc,
+   .sctl.toggle, .sbtn), like ui/security.js. Strings: locales agent-*. */
+(() => {
+  "use strict";
+  /* web build (web/tauri-shim.js): Agent access (MCP) is NATIVE-ONLY — crates/web answers every agent_* command
+     "unsupported on web". Nothing below runs there: no __osAgent (so no Core plugins row, no Settings page, no
+     badge), no agent_get polling, no event listeners. */
+  const web = c => !!(window.__OS_WEB && typeof window.__OS_WEB.unsupported === "function" && window.__OS_WEB.unsupported(c));
+  if (web("agent_get")) return;
+  let R = null;            // last agent_get / agent_set answer
+  let busy = false, err = "", install = null;
+  let draft = null, advOpen = false;   // Advanced: the unsaved edits (redrawn from R after every answer), open or collapsed
+  const T = window.__TAURI__;   // captured at load: plugins/loader.js deletes window.__TAURI__ before any plugin runs
+  const I18 = window.I18N;      // captured at load, before any plugin script
+  const inv = (c, a) => T.core.invoke(c, a);
+  const tr = (id, en, args) => { try { if (I18 && typeof I18.tk === "function") return I18.tk(id, en, args); } catch (_) {} return en; };
+  const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
+  const open = () => typeof settingsOpen !== "undefined" && settingsOpen && typeof sPane !== "undefined" && sPane === "agent";
+  const rebuild = () => { if (open()) build(document.getElementById("spage")); };
+  const MODES = [["read", "agent-mode-read", "Read"], ["suggest", "agent-mode-suggest", "Suggest"], ["edit", "agent-mode-edit", "Edit"]];
+  const modeName = m => { const x = MODES.find(v => v[0] === m); return x ? tr(x[1], x[2]) : m; };
+
+  async function refresh() { R = await inv("agent_get"); return R; }
+  async function set(change) {
+    if (busy) return; busy = true; err = "";
+    // an answer (Allow or Cancel) redraws from the stored settings: the draft is dropped
+    try { R = await inv("agent_set", { change }); draft = null; }
+    catch (e) { err = String(e && e.message || e); console.error("[agent] set:", err); }
+    busy = false;
+    rebuild();
+    // the Core plugins nav group lists this page while the vault is served: it follows a switch flipped here
+    try { if (window.__osPluginSettings) window.__osPluginSettings.tabsChanged(); } catch (_) {}
+  }
+  async function revoke(id) {
+    try { await inv("agent_revoke", { id }); } catch (e) { console.error("[agent] revoke:", e); }
+    try { await refresh(); } catch (_) {}
+    rebuild();
+  }
+
+  function toggle(on, onclick, label) {
+    const t = el("div", "sctl toggle live" + (on ? " on" : ""));
+    t.appendChild(el("i"));
+    t.setAttribute("role", "switch"); t.setAttribute("aria-checked", on ? "true" : "false");
+    if (label) t.setAttribute("aria-label", label);
+    t.tabIndex = 0;
+    t.onclick = ev => { ev.stopPropagation(); onclick(); };
+    t.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); onclick(); } };
+    return t;
+  }
+  function row(card, label, desc) {
+    const r = el("div", "srow"), info = el("div", "sinfo");
+    info.appendChild(el("div", "slabel", label));
+    if (desc) info.appendChild(el("div", "sdesc", desc));
+    r.appendChild(info); card.appendChild(r);
+    return [r, info];
+  }
+  const section = (pg, id, en) => { pg.appendChild(el("div", "ssec", tr(id, en))); const c = el("div", "scard"); pg.appendChild(c); return c; };
+
+  function status() {
+    if (!R.enabled) return tr("agent-status-off", "Status: off");
+    if (!R.served) return tr("agent-status-not-served", "Status: on, but this vault is not served");
+    if (!R.running) return tr("agent-status-stopped", "Status: on, but not listening (see the log)");
+    const n = (R.clients || []).length;
+    return n ? tr("agent-status-connected", "Status: listening, agents connected: " + n, { n: String(n) })
+             : tr("agent-status-listening", "Status: listening, no agent connected");
+  }
+
+  /* connect snippets (§3): matched to the install type Rust reports, the others one click away */
+  const BIN = { linux: "opensidian", flatpak: "flatpak run --command=opensidian dev.koto.opensidian", macos: "/Applications/opensidian.app/Contents/MacOS/opensidian" };
+  function snippets(kind) {
+    const cmd = BIN[kind].split(" ");
+    const server = { command: cmd[0], args: cmd.slice(1).concat("--mcp") };
+    const json = JSON.stringify({ mcpServers: { opensidian: server } }, null, 2);
+    return [
+      ["agent-snip-claude", "Claude Code", "claude mcp add opensidian -- " + BIN[kind] + " --mcp"],
+      ["agent-snip-codex", "Codex", "codex mcp add opensidian -- " + BIN[kind] + " --mcp"],
+      ["agent-snip-gemini", "Gemini CLI (~/.gemini/settings.json)", json],
+      ["agent-snip-json", "Other clients (mcpServers JSON: Claude Desktop, Cursor, VS Code, Zed, …)", json],
+    ];
+  }
+  function claimHook(kind) {
+    const c = 'f=$(jq -r \'.tool_input.file_path // empty\'); [ -z "$f" ] || ' + BIN[kind] + ' claim "$f" --client claude-code; true';
+    return JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Write|Edit|MultiEdit", hooks: [{ type: "command", command: c }] }] } }, null, 2);
+  }
+  /* no programmatic clipboard write exists in the app (clipboard access only inside real copy
+     events): "Select" selects the block, the user copies it with Ctrl+C / ⌘C */
+  function codeBlock(card, label, text) {
+    const [r, info] = row(card, label, null);
+    r.classList.add("agentsnip");
+    const pre = el("pre", "agentcode", text);
+    pre.style.userSelect = "text"; pre.style.whiteSpace = "pre-wrap"; pre.style.wordBreak = "break-all";
+    info.appendChild(pre);
+    const b = el("button", "sbtn", tr("agent-select", "Select"));
+    b.onclick = ev => {
+      ev.stopPropagation();
+      const s = window.getSelection(), rg = document.createRange();
+      rg.selectNodeContents(pre); s.removeAllRanges(); s.addRange(rg);
+    };
+    r.appendChild(b);
+  }
+
+  /* Advanced (design §3 "Coarse switches and Advanced"): mode, tools, commands, folders,
+     TCP. Edits here change only this page's draft; Save sends them as ONE
+     agent_set {"batch": [...]}, which Rust asks about in ONE native window listing every
+     change as before -> after. Nothing is stored before Allow there; the draft is dropped
+     after every answer from Rust (it is redrawn from agent_get). */
+  function freshDraft() {
+    const tcp = R.tcp || {};
+    return { mode: R.mode, toolsOff: new Set(R.toolsOff || []), commands: new Set(R.commands || []),
+      include: (R.include || []).join("\n"), exclude: (R.exclude || []).join("\n"),
+      tcp: !!tcp.on, port: tcp.port == null ? "auto" : String(tcp.port),
+      bind: String(tcp.bind || "127.0.0.1"), network: !!tcp.network };
+  }
+  const lines = s => s.split("\n").map(x => x.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean);
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const sameSet = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
+  const loopback = a => /^127\./.test(a) || /^\[::1\]:/.test(a);
+  const loopHost = a => /^127\./.test(a) || a === "::1" || a === "localhost";
+  /* the draft as a batch: only what differs from the stored settings ([] = nothing to save).
+     Throws a message for a malformed port or a network address without the network option;
+     Rust checks everything again. */
+  function batch(d) {
+    const out = [], tcp = R.tcp || {};
+    if (d.mode !== R.mode) out.push({ mode: d.mode });
+    const off0 = new Set(R.toolsOff || []);
+    for (const t of R.tools || []) if (off0.has(t.name) !== d.toolsOff.has(t.name)) out.push({ tool: t.name, on: !d.toolsOff.has(t.name) });
+    if (!sameSet(new Set(R.commands || []), d.commands)) out.push({ commands: [...d.commands] });
+    const inc = lines(d.include), exc = lines(d.exclude);
+    if (!same(inc, R.include || []) || !same(exc, R.exclude || [])) out.push({ include: inc, exclude: exc });
+    if (d.tcp !== !!tcp.on) out.push({ tcp: d.tcp });
+    const pv = d.port.trim().toLowerCase() || "auto", p0 = tcp.port == null ? "auto" : String(tcp.port);
+    if (pv !== p0) {
+      if (pv === "auto") out.push({ tcpPort: "auto" });
+      else if (!/^\d{1,5}$/.test(pv) || +pv < 1 || +pv > 65535) throw tr("agent-tcp-port-bad", "The port is a number from 1 to 65535, or auto.");
+      else out.push({ tcpPort: +pv });
+    }
+    const addr = d.bind.trim() || "127.0.0.1";
+    if (addr !== String(tcp.bind || "127.0.0.1") || d.network !== !!tcp.network) {
+      if (d.network && loopHost(addr)) throw tr("agent-tcp-network-addr", "Enter the non-loopback address first (e.g. this machine's Tailscale address).");
+      if (!d.network && !loopHost(addr)) throw tr("agent-tcp-network-need", "A non-loopback address needs the network option.");
+      out.push({ tcpBind: addr, network: d.network });
+    }
+    return out;
+  }
+  function save() {
+    let b;
+    try { b = batch(draft); } catch (m) { err = String(m); return rebuild(); }
+    if (!b.length) { draft = null; return rebuild(); }
+    set({ batch: b });
+  }
+  const redraw = f => () => { f(); rebuild(); };
+
+  /* the token (design §2): the page only learns whether one exists and when it was made.
+     Show opens a NATIVE window (agent_token_show returns nothing) with a native Copy button;
+     Regenerate is a change like any other (a native window, before -> after). */
+  async function tokenShow() {
+    if (busy) return; busy = true; err = "";
+    try { await inv("agent_token_show"); }
+    catch (e) { err = String(e && e.message || e); console.error("[agent] token:", err); }
+    busy = false;
+    rebuild();
+  }
+  function tcpSection(pg, d) {
+    const tcp = R.tcp || {}, addrs = R.tcpAddrs || [];
+    const card = section(pg, "agent-section-tcp", "Network (TCP)");
+    let [r, info] = row(card, tr("agent-tcp", "Offer this vault on a TCP port"),
+      tr("agent-tcp-desc", "For agents that connect by URL (MCP Streamable HTTP), e.g. a harness on another machine through Tailscale or an SSH tunnel. Off by default; the socket keeps working either way. Every request needs this vault's token, and every new connection still asks you in a system window."));
+    r.dataset.agent = "tcp";
+    if (tcp.on && !addrs.length) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-closed", "On, but not listening (the main switch or this vault is off, or the port could not be opened: see the log).")));
+    for (const a of addrs) {
+      const x = el("div", "sdesc agenttcpaddr" + (loopback(a) ? "" : " agentwarn"), tr("agent-tcp-listening", "Listening: http://" + a + "/mcp", { addr: a }));
+      if (!loopback(a)) x.title = tr("agent-tcp-net-warn", "Reachable from the network");
+      info.appendChild(x);
+    }
+    r.appendChild(toggle(d.tcp, redraw(() => { d.tcp = !d.tcp; }), tr("agent-tcp", "Offer this vault on a TCP port")));
+
+    const range = (tcp.autoRange || []).join("–");
+    [r, info] = row(card, tr("agent-tcp-port", "Port"),
+      tr("agent-tcp-port-desc", "A port number, or auto: the first free port in " + range + ". A port another vault uses is refused.", { range }));
+    const pi = el("input", "agenttcpport"); pi.type = "text"; pi.value = d.port;
+    pi.spellcheck = false; pi.maxLength = 5; pi.size = 6; pi.setAttribute("aria-label", tr("agent-tcp-port", "Port"));
+    pi.oninput = () => { d.port = pi.value; };
+    r.appendChild(pi);
+
+    [r, info] = row(card, tr("agent-tcp-bind", "Address"),
+      tr("agent-tcp-bind-desc", "127.0.0.1 (this computer only) unless the network option is on. For a tailnet, prefer tailscale serve to the loopback port, or enter this machine's Tailscale address. Never a public interface: there is no TLS."));
+    const bi = el("input", "agenttcpbind"); bi.type = "text"; bi.value = d.bind;
+    bi.spellcheck = false; bi.maxLength = 64; bi.setAttribute("aria-label", tr("agent-tcp-bind", "Address"));
+    bi.oninput = () => { d.bind = bi.value; };
+    r.appendChild(bi);
+
+    [r, info] = row(card, tr("agent-tcp-network", "Reachable from the network"),
+      tr("agent-tcp-network-desc", "Lets the address above be a non-loopback one (a Tailscale 100.x address, 0.0.0.0, …). Anyone who can reach it and has the token can ask to connect."));
+    r.dataset.agent = "network";
+    if (tcp.network) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-network-on", "On: this vault's port may be reachable from other machines.")));
+    // off = back to loopback
+    r.appendChild(toggle(d.network, redraw(() => { d.network = !d.network; if (!d.network) d.bind = "127.0.0.1"; }), tr("agent-tcp-network", "Reachable from the network")));
+
+    // token: whether one exists and when it was made; Show / Regenerate act at once, natively
+    const made = tcp.tokenCreated ? new Date(tcp.tokenCreated).toLocaleString() : "";
+    [r, info] = row(card, tr("agent-tcp-token", "Token"),
+      !tcp.tokenSet ? tr("agent-tcp-token-none", "Made when TCP is first turned on.")
+        : made ? tr("agent-tcp-token-made", "Set, made " + made + ". Send it as the Authorization: Bearer header. Show opens a system window with a Copy button; Regenerate ends its use at once.", { date: made })
+        : tr("agent-tcp-token-set", "Set. Send it as the Authorization: Bearer header. Show opens a system window with a Copy button; Regenerate ends its use at once."));
+    r.dataset.agent = "token";
+    const tc = el("div", "sctl");
+    if (tcp.tokenSet) {
+      const sh = el("button", "sbtn", tr("agent-tcp-show", "Show"));
+      sh.onclick = ev => { ev.stopPropagation(); tokenShow(); };
+      tc.appendChild(sh);
+      const rg = el("button", "sbtn mod-warning", tr("agent-tcp-regen", "Regenerate"));
+      rg.onclick = ev => { ev.stopPropagation(); set({ tcpToken: "regenerate" }); };
+      tc.appendChild(rg);
+    }
+    r.appendChild(tc);
+
+    // connect by URL: the token stays a placeholder here (the user pastes it)
+    const url = "http://" + (addrs.find(loopback) || addrs[0] || "127.0.0.1:" + (tcp.port == null ? "<port>" : tcp.port)) + "/mcp";
+    codeBlock(card, tr("agent-snip-tcp", "Claude Code over TCP"),
+      "claude mcp add --transport http opensidian " + url + " --header \"Authorization: Bearer <token>\"");
+  }
+
+  /* the three coarse switches for this vault (design §3): one press = one change
+     ({"access": {read, write}}) = one native window saying what it grants or removes.
+     Write implies Read: turning Write on turns Read on, turning Read off turns Write off. */
+  function coarse(card) {
+    const a = R.access || { read: false, write: false };
+    const rows = [
+      ["read", "agent-read-all", "Read all", "agent-read-all-desc", "Agents may read every note of this vault (within the folders in Advanced). Turns this vault on, mode Read.",
+        a.read, () => a.read ? { read: false, write: false } : { read: true, write: a.write }],
+      ["write", "agent-write-all", "Write all", "agent-write-all-desc", "Agents may also change notes directly (mode Edit; File recovery keeps every version). Includes Read all.",
+        a.write, () => a.write ? { read: true, write: false } : { read: true, write: true }],
+      ["readwrite", "agent-read-write", "Read & write", "agent-read-write-desc", "Both at once. Off removes all access to this vault.",
+        a.read && a.write, () => a.read && a.write ? { read: false, write: false } : { read: true, write: true }],
+    ];
+    for (const [k, id, en, did, den, on, next] of rows) {
+      const [r] = row(card, tr(id, en), tr(did, den));
+      r.dataset.agentaccess = k;
+      r.appendChild(toggle(on, () => set({ access: next() }), tr(id, en)));
+    }
+  }
+
+  function build(pg) {
+    if (!pg) return;
+    pg.innerHTML = ""; pg.className = "rows";
+    if (!R) {
+      pg.appendChild(el("div", "sempty", tr("agent-loading", "Loading…")));
+      refresh().then(rebuild, e => {
+        pg.innerHTML = "";
+        const m = String(e && e.message || e);
+        pg.appendChild(el("div", "sempty", tr("agent-unavailable", "Agent access settings could not be read: " + m, { error: m })));
+      });
+      return;
+    }
+    if (!draft) draft = freshDraft();
+    const d = draft;
+    // access: every switch here asks in a system window (Cancel changes nothing)
+    let card = section(pg, "agent-section-access", "Access");
+    let [r, info] = row(card, tr("agent-switch", "Agent access"),
+      tr("agent-switch-desc", "The main switch for every vault: lets AI agents on this computer (Claude Code, Codex, Gemini CLI, …) work with vaults you open to them (below) through the opensidian --mcp bridge. Every change asks in a system window; turning it off closes every session at once."));
+    r.dataset.agent = "enabled";
+    const st = el("div", "sdesc agentstatus", status()); info.appendChild(st);
+    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
+    r.appendChild(toggle(!!R.enabled, () => set({ enabled: !R.enabled }), tr("agent-switch", "Agent access")));
+    coarse(card);
+
+    // connected clients
+    card = section(pg, "agent-section-clients", "Connected clients");
+    const cl = R.clients || [];
+    if (!cl.length) row(card, tr("agent-clients-none", "No agent is connected."), null);
+    for (const c of cl) {
+      const name = String(c.client || "?") + " " + tr("agent-client-self", "(self-reported)");
+      const bits = [];
+      if (c.hint) bits.push(tr("agent-client-hint", "started from " + c.hint, { program: String(c.hint) }));
+      if (c.last) bits.push(tr("agent-client-last", "last call: " + c.last, { name: String(c.last) }));
+      // refused calls of this session; "without a question" = refused silently (mcp::denied rationing)
+      const nr = Number(c.refused) || 0, ns = Number(c.suppressed) || 0;
+      if (nr) bits.push(tr("agent-client-refused", nr + " refused", { n: String(nr) }));
+      if (ns) bits.push(tr("agent-client-suppressed", ns + " without a question", { n: String(ns) }));
+      [r] = row(card, name, bits.join(" · ") || null);
+      r.dataset.agentclient = String(c.id);
+      r.dataset.agentrefused = String(nr);
+      const b = el("button", "sbtn mod-warning", tr("agent-revoke", "Revoke"));
+      b.onclick = ev => { ev.stopPropagation(); revoke(c.id); };
+      r.appendChild(b);
+    }
+
+    // Advanced: collapsed by default; one Save = one batch = one system window
+    const adv = el("details", "agentadv"); adv.open = advOpen;
+    adv.ontoggle = () => { advOpen = adv.open; };
+    const sum = el("summary", "ssec", tr("agent-advanced", "Advanced")); sum.dataset.agent = "advanced";
+    adv.appendChild(sum); pg.appendChild(adv);
+
+    card = section(adv, "agent-section-mode", "Access mode");
+    [r] = row(card, tr("agent-mode", "Access mode"),
+      tr("agent-mode-desc", "Read: agents only read. Suggest: agents may also propose edits that you accept or reject; the note on disk does not change until you do. Edit: agents may change notes directly (File recovery keeps every version)."));
+    const seg = el("div", "sctl agentmodeseg");
+    seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", tr("agent-mode", "Access mode"));
+    for (const [v, id, en] of MODES) {
+      const b = el("button", "sbtn" + (v === d.mode ? " acc" : ""), tr(id, en));
+      b.dataset.agentmode = v;
+      b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === d.mode ? "true" : "false");
+      b.onclick = ev => { ev.stopPropagation(); d.mode = v; rebuild(); };
+      seg.appendChild(b);
+    }
+    r.appendChild(seg);
+
+    card = section(adv, "agent-section-tools", "Tools");
+    row(card, null, tr("agent-tools-desc", "Turn single tools off for this vault. A tool is offered only when the mode allows it too."));
+    for (const t of R.tools || []) {
+      const need = t.need === "allowlist" ? tr("agent-need-allowlist", "needs an allowed command")
+        : t.need === "always" ? tr("agent-need-always", "in every mode")
+        : tr("agent-need", "needs " + modeName(t.need), { v: modeName(t.need) });
+      [r] = row(card, t.name, need);
+      r.dataset.agenttool = t.name;
+      r.appendChild(toggle(!d.toolsOff.has(t.name), redraw(() => { if (d.toolsOff.has(t.name)) d.toolsOff.delete(t.name); else d.toolsOff.add(t.name); }), t.name));
+    }
+
+    card = section(adv, "agent-section-commands", "Allowed commands");
+    row(card, null, tr("agent-commands-desc", "Commands an agent may run with command_run. Only view commands that change no file are offered. None by default."));
+    for (const id of R.safeCommands || []) {
+      [r] = row(card, id, null);
+      r.dataset.agentcmd = id;
+      r.appendChild(toggle(d.commands.has(id), redraw(() => { if (d.commands.has(id)) d.commands.delete(id); else d.commands.add(id); }), id));
+    }
+
+    card = section(adv, "agent-section-folders", "Folders");
+    const area = (label, desc, k) => {
+      const [, inf] = row(card, label, desc);
+      const t = el("textarea", "agentfolders"); t.rows = 3; t.value = d[k]; t.spellcheck = false;
+      t.style.width = "100%"; t.dataset.agentfolders = k;
+      t.oninput = () => { d[k] = t.value; };
+      inf.appendChild(t);
+    };
+    area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line, relative to the vault. Empty = the whole vault."), "include");
+    area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. An excluded folder wins over an included one."), "exclude");
+
+    // "Always deny" answers (mcp::denied): refused without a question. Removing one is a change
+    // like any other: agent_set {"askDeny": [...]} -> a native window (before -> after)
+    card = section(adv, "agent-section-askdeny", "Never ask about");
+    row(card, null, tr("agent-askdeny-desc", "Refused calls you answered with Always deny. They stay refused without a question and are only counted. Removing one asks in a system window."));
+    const nd = R.askDeny || [];
+    if (!nd.length) row(card, tr("agent-askdeny-none", "Nothing here."), null);
+    for (const k of nd) {
+      [r] = row(card, String(k), null);
+      r.dataset.agentaskdeny = String(k);
+      const b = el("button", "sbtn", tr("agent-askdeny-remove", "Remove"));
+      b.onclick = ev => { ev.stopPropagation(); set({ askDeny: nd.filter(x => x !== k) }); };
+      r.appendChild(b);
+    }
+
+    tcpSection(adv, d);
+
+    // Save / Discard: the whole draft as one request
+    card = section(adv, "agent-section-save", "Save");
+    [r, info] = row(card, null, tr("agent-save-desc", "Saves every change above at once. A system window lists each one (before -> after); Cancel there keeps everything as it was."));
+    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
+    const sc = el("div", "sctl");
+    const sv = el("button", "sbtn mod-cta", tr("agent-save", "Save")); sv.dataset.agent = "save";
+    sv.onclick = ev => { ev.stopPropagation(); save(); };
+    const dc = el("button", "sbtn", tr("agent-discard", "Discard")); dc.dataset.agent = "discard";
+    dc.onclick = ev => { ev.stopPropagation(); draft = null; err = ""; rebuild(); };
+    sc.appendChild(sv); sc.appendChild(dc); r.appendChild(sc);
+
+    // connect snippets
+    const kinds = [["linux", "agent-snip-linux", "Linux (package or AppImage)"], ["flatpak", "agent-snip-flatpak", "Flatpak"], ["macos", "agent-snip-macos", "macOS"]];
+    if (!install) install = BIN[R.install] ? R.install : "linux";
+    card = section(pg, "agent-section-connect", "Connect an agent");
+    [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once; the agent starts the bridge itself while this app is running. Pick how opensidian is installed."));
+    const ks = el("div", "sctl agentinstall");
+    for (const [k, id, en] of kinds) {
+      const b = el("button", "sbtn" + (k === install ? " acc" : ""), tr(id, en));
+      b.onclick = ev => { ev.stopPropagation(); install = k; rebuild(); };
+      ks.appendChild(b);
+    }
+    r.appendChild(ks);
+    for (const [id, en, text] of snippets(install)) codeBlock(card, tr(id, en), text);
+    if (R.path) row(card, null, tr("agent-vault-note", "Several vaults open? Add --vault " + R.path + " after --mcp to reach this one.", { path: String(R.path) }));
+
+    // claim hook (§11.9)
+    card = section(pg, "agent-section-claim", "Claim hook");
+    codeBlock(card, tr("agent-claim-desc", "Tells opensidian which file changes an agent made with its own tools, so they show as agent changes. Add this to Claude Code's settings.json (needs jq)."), claimHook(install));
+    if (typeof updateTitle === "function") updateTitle();
+  }
+
+  /* census (OPENSIDIAN_CENSUS=1 only, ui/census.js), while the pane is open:
+     [agentp:<enabled 1|0>/<mode>/<running 1|0>/<clients>/<tool rows>/<command rows>/<snippets>/<install>]
+     and [agentsw:x,y] (the master switch's centre), [agentacc:<read 1|0>,<write 1|0>] and
+     [agentacc<read|write|readwrite>:x,y] (the coarse switches' centres) */
+  function tok() {
+    if (!R || !open()) return "";
+    const pg = document.getElementById("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
+    const sw = pg && pg.querySelector('[data-agent="enabled"] .sctl.toggle');
+    const c = sw ? sw.getBoundingClientRect() : null;
+    return " [agentp:" + (R.enabled ? 1 : 0) + "/" + R.mode + "/" + (R.running ? 1 : 0) + "/" + (R.clients || []).length + "/" +
+      q("[data-agenttool]") + "/" + q("[data-agentcmd]") + "/" + q("pre.agentcode") + "/" + install + "]" +
+      (c ? " [agentsw:" + Math.round(c.left + c.width / 2) + "," + Math.round(c.top + c.height / 2) + "]" : "") +
+      " [agentacc:" + (R.access && R.access.read ? 1 : 0) + "," + (R.access && R.access.write ? 1 : 0) + "]" +
+      ["read", "write", "readwrite"].map(k => {
+        const s = pg && pg.querySelector('[data-agentaccess="' + k + '"] .sctl.toggle'), b = s ? s.getBoundingClientRect() : null;
+        return b ? " [agentacc" + k + ":" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]" : "";
+      }).join("");
+  }
+  /* the status-bar badge and the activity feed (design §3). The badge shows while this
+     vault's agent socket is listening: "idle", or "active" for ACTIVE_MS after an agent call;
+     its hover names the last call. A click opens/closes the feed: a side panel, CLOSED by
+     default, listing every call this process saw (agent_activity, Rust's in-memory log, then
+     the agent:activity events). No toast, no pop-up: nothing here appears unasked except the
+     small badge. */
+  const ACTIVE_MS = 4000, FEED_MAX = 500;
+  let feed = [], feedOpen = false, on = false, activeT = 0, badge = null, panel = null;
+  let tcpAddrs = [];       // the TCP addresses this vault listens on (agent:sessions "tcp", agent_get "tcpAddrs")
+  let refusedN = 0;        // refused calls over the connected sessions (agent:sessions / agent_get "clients[].refused")
+  const refusedOf = cl => (cl || []).reduce((a, c) => a + (Number(c && c.refused) || 0), 0);
+  function badgeEl() {
+    if (badge) return badge;
+    badge = el("div", "status-bar-item");
+    badge.id = "agentbadge"; badge.hidden = true; badge.dataset.st = "idle";
+    badge.appendChild(el("span", null, tr("agent-badge", "Agent")));
+    badge.appendChild(el("span", "agenttcp"));   // "TCP <addr>", warning colour off loopback
+    badge.appendChild(el("span", "agentrefused"));   // "N refused" over every session (agent:sessions), hidden at 0
+    badge.setAttribute("role", "button"); badge.tabIndex = 0;
+    badge.onclick = ev => { ev.stopPropagation(); feedShow(!feedOpen); };
+    badge.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); feedShow(!feedOpen); } };
+    document.body.appendChild(badge);
+    return badge;
+  }
+  function badgePaint() {
+    const b = badgeEl(), last = feed[feed.length - 1];
+    b.hidden = !on;
+    b.dataset.st = activeT ? "active" : "idle";
+    const t = b.querySelector(".agenttcp"), shown = on ? tcpAddrs : [];
+    t.textContent = shown.length ? "TCP " + shown.join(", ") : "";
+    t.hidden = !shown.length;
+    t.classList.toggle("agentwarn", shown.some(a => !loopback(a)));
+    const rf = b.querySelector(".agentrefused"), nr = on ? refusedN : 0;
+    rf.textContent = nr ? tr("agent-badge-refused", nr + " refused", { n: String(nr) }) : "";
+    rf.hidden = !nr;
+    rf.classList.toggle("agentwarn", !!nr);
+    b.dataset.refused = String(nr);
+    b.title = last ? tr("agent-badge-last", "Last agent call: " + last.tool + " by " + last.client + ". Click for the activity feed.", { name: String(last.tool || ""), program: String(last.client || "") })
+      : tr("agent-badge-idle", "Agent access is on, no agent call yet. Click for the activity feed.");
+    if (!on && feedOpen) feedShow(false);
+    if (typeof updateTitle === "function") updateTitle();
+  }
+  const hhmmss = ms => { const d = new Date(ms || 0), p = n => String(n).padStart(2, "0"); return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); };
+  function feedRow(e) {
+    const li = el("li", "agentfeed-row" + (e.ok ? "" : " refused"));
+    li.appendChild(el("span", "agentfeed-at", hhmmss(e.at)));
+    li.appendChild(el("span", "agentfeed-tool", String(e.tool || "")));
+    li.appendChild(el("span", "agentfeed-client", String(e.client || "")));
+    li.appendChild(el("span", "agentfeed-st", e.ok ? tr("agent-feed-ok", "ok") : tr("agent-feed-refused", "refused")));
+    if (!e.ok && e.error) li.title = String(e.error);
+    return li;
+  }
+  function feedPaint() {
+    if (!panel) return;
+    const ul = panel.querySelector("ul");
+    ul.textContent = "";
+    if (!feed.length) ul.appendChild(el("li", "agentfeed-empty", tr("agent-feed-empty", "No agent calls yet.")));
+    for (let i = feed.length - 1; i >= 0; i--) ul.appendChild(feedRow(feed[i]));   // newest first
+  }
+  async function feedShow(open) {
+    feedOpen = !!open;
+    if (feedOpen && !panel) {
+      panel = el("aside"); panel.id = "agentfeed"; panel.hidden = true;
+      const h = el("div", "agentfeed-head");
+      h.appendChild(el("span", null, tr("agent-feed-title", "Agent activity")));
+      const x = el("button", "sbtn", "×");
+      x.setAttribute("aria-label", tr("agent-feed-close", "Close")); x.title = x.getAttribute("aria-label");
+      x.onclick = ev => { ev.stopPropagation(); feedShow(false); };
+      h.appendChild(x); panel.appendChild(h); panel.appendChild(el("ul"));
+      document.body.appendChild(panel);
+    }
+    if (feedOpen) { try { feed = (await inv("agent_activity")) || []; } catch (e) { console.error("[agent] activity:", e); } feedPaint(); }
+    if (panel) panel.hidden = !feedOpen;
+    if (typeof updateTitle === "function") updateTitle();
+  }
+  function onActivity(e) {
+    feed.push(e || {}); while (feed.length > FEED_MAX) feed.shift();
+    clearTimeout(activeT);
+    activeT = setTimeout(() => { activeT = 0; badgePaint(); }, ACTIVE_MS);
+    if (feedOpen) feedPaint();
+    badgePaint();
+  }
+  /* census (OPENSIDIAN_CENSUS=1 only): [agentb:<hidden|idle|active>/<feed open 1|0>/<feed rows>/<x>,<y>]
+     [agentref:<refused shown on the badge>/<"Never ask about" rows in the open pane>] */
+  function btok() {
+    const b = badge; if (!b) return "";
+    const r = b.hidden ? null : b.getBoundingClientRect();
+    const t = " [agentb:" + (b.hidden ? "hidden" : b.dataset.st) + "/" + (feedOpen && panel && !panel.hidden ? 1 : 0) + "/" +
+      (panel ? panel.querySelectorAll("li.agentfeed-row").length : 0) +
+      (r ? "/" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) : "") + "]";
+    const pg = open() ? document.getElementById("spage") : null;
+    return t + " [agentref:" + (b.dataset.refused || 0) + "/" + (pg ? pg.querySelectorAll("[data-agentaskdeny]").length : 0) + "]";
+  }
+  // boot: the runtime may have started before this page listened — ask once the vault is bound
+  (async () => {
+    for (let i = 0; i < 30 && !R; i++) {
+      try { await refresh(); } catch (_) { await new Promise(r => setTimeout(r, 1000)); }
+    }
+    if (R) { on = !!R.running; tcpAddrs = R.tcpAddrs || []; refusedN = refusedOf(R.clients); try { feed = (await inv("agent_activity")) || []; } catch (_) {} badgePaint(); }
+  })();
+
+  // opening the pane reads the stored settings again (a plugin may have changed them since; an unsaved draft is dropped)
+  // setServed: the Core plugins row (ui/plugins/settings.js) flips THIS vault's served switch through agent_set,
+  // the same native consent as this page; nothing here reads or writes .obsidian/core-plugins.json. Frozen and
+  // non-writable so a plugin script cannot swap the functions the settings page calls.
+  Object.defineProperty(window, "__osAgent", { writable: false, configurable: false, value: Object.freeze({
+    build: pg => { draft = null; err = ""; R = null; build(pg); }, refresh, tok: () => tok() + btok(), get: () => R, feedShow,
+    setServed: on => set({ served: !!on }), error: () => err,
+  }) });
+  // the runtime's session table changed (connect, revoke, access off): the open pane follows
+  try { T.event.listen("agent:sessions", e => { on = !!(e.payload && e.payload.on); tcpAddrs = (e.payload && e.payload.tcp) || []; refusedN = refusedOf(e.payload && e.payload.clients); badgePaint(); if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
+  try { T.event.listen("agent:activity", e => onActivity(e.payload)); } catch (_) {}
+})();
