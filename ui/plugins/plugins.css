@@ -240,6 +240,8 @@ body.os-has-plugin-status #main .status { bottom: 30px }
    an icon column on every row, a check mark after a checked setting, disabled rows dimmed */
 .os-plugin-menu.canvas-card-menu-ctx .menu-item-icon { flex: 0 0 16px; display: inline-flex; justify-content: center; color: var(--text-muted, #aaa) }
 .os-plugin-menu.canvas-card-menu-ctx .menu-item-icon svg { width: 15px; height: 15px }
+/* #471: the Remove row's icon takes the row's --text-error ink (style.css .ctxmenu div.is-warning), as stock */
+.os-plugin-menu.canvas-card-menu-ctx .menu-item.is-warning .menu-item-icon { color: inherit }
 .os-plugin-menu.canvas-card-menu-ctx .menu-item-title { flex: 1 1 auto }
 .os-plugin-menu.canvas-card-menu-ctx .menu-item.dis { opacity: .5; cursor: default }
 /* goal cvf-zoom CVR-C-076: zoomed out past the threshold (canvas-perf.js sets .cvp-lod) a text or note card is drawn
