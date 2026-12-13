@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <component type="desktop-application">
-  <id>dev.koto.opensidian</id>
+  <id>com.madewithtea.opensidian</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Opensidian</name>
@@ -21,10 +21,21 @@
        itself a Flathub blocker — see docs/recon-flatpak/README.md, B6. -->
   <url type="homepage">https://github.com/jpzk/opensidian</url>
   <url type="bugtracker">https://github.com/jpzk/opensidian/issues</url>
-  <developer id="dev.koto">
-    <name>koto</name>
+  <developer id="com.madewithtea">
+    <name>madewithtea</name>
   </developer>
-  <launchable type="desktop-id">dev.koto.opensidian.desktop</launchable>
+  <launchable type="desktop-id">com.madewithtea.opensidian.desktop</launchable>
+  <!-- app id rename 2026-12-10 (operator): dev.koto.opensidian (<= 0.9.8) ->
+       com.madewithtea.opensidian. <replaces> tells AppStream consumers (GNOME
+       Software, KDE Discover, Flathub) this component supersedes the old id;
+       <provides> keeps the old desktop id resolvable for docks/favourites.
+       User data: docs/app-id-migration.md. -->
+  <replaces>
+    <id>dev.koto.opensidian</id>
+  </replaces>
+  <provides>
+    <id>dev.koto.opensidian.desktop</id>
+  </provides>
   <!-- Flathub requires at least one screenshot, fetched over the network from
        a URL that resolves. This one is the committed launch shot (packaging/flatpak/screenshots/); it resolves
        only once the repo is public and this branch is on main. -->

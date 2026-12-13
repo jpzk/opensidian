@@ -39,6 +39,7 @@ mod pick_win; // the system folder dialog for choosing a vault (pick_folder)
 use opensidian_lib::outline;
 mod pdf;
 mod plugins;
+mod excalnet; // goal excal-core: the Excalidraw "Allow network access" grant (app-side, per vault identity)
 mod plugin_store;
 #[cfg(windows)]
 mod http_win; // the plugin store's HTTPS client on Windows (WinHTTP), see plugin_store::http_get
@@ -1828,6 +1829,48 @@ fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Str
     r
 }
 
+
+/// goal excal-core: the Excalidraw core plugin's file I/O for plain `.excalidraw` drawings
+/// (canvasfs::excal_op) — `.excalidraw` leaves only, vault-confined, read / write-existing /
+/// create-new; NOT gated on plugin trust (an app feature, same class as canvas_io).
+/// `.excalidraw.md` drawings are notes: read_note / write_note.
+#[tauri::command]
+fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    canvasfs::excal_op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref())
+}
+/// goal excal-core: is "Allow network access" on for the open vault? Only the app-side grant
+/// (excalnet::granted, bound to the folder's identity) counts; no vault file is read.
+#[tauri::command]
+fn excal_net_get(v: State<Vault>) -> Result<bool, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    Ok(excalnet::granted(&cfg_value(), &plugins::trust_key(&root)))
+}
+
+/// goal excal-core: the ONE writer of the grant. on = true asks the native question first
+/// (consent::Kind::ExcalNet; Keep offline / closed / any failure = nothing written, Ok(false));
+/// on = false clears it without asking. Returns the grant as it is afterwards.
+#[tauri::command]
+async fn excal_net_set(win: tauri::Window, v: State<'_, Vault>, on: bool) -> Result<bool, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let key = plugins::trust_key(&root);
+    if !on {
+        cfg_update(&[excalnet::op(&key, false)?]);
+        eprintln!("[excalidraw] network access off");
+        return Ok(false);
+    }
+    if excalnet::granted(&cfg_value(), &key) {
+        return Ok(true);
+    }
+    let op = excalnet::op(&key, true)?; // no identity: refused before anything is asked
+    let slot = consent::admit()?;
+    if !consent::ask(slot, win, consent::Kind::ExcalNet, consent::excal_net_question(&key.path)).await? {
+        return Ok(false);
+    }
+    cfg_update(&[op]);
+    eprintln!("[excalidraw] network access on");
+    Ok(excalnet::granted(&cfg_value(), &key))
+}
 /// canvas_attach (canvasfs::attach): a NEW png/jpg/jpeg/gif/webp file in the
 /// vault from base64 bytes — export as image, pasted images. Vault-confined,
 /// create-new only, NOT gated on plugin trust (same class as canvas_io).
@@ -1860,12 +1903,17 @@ fn read_note(v: State<Vault>, name: String, otel: Option<perf::Ctx>) -> String {
    root is a OnceLock (a switch is refused) and the index mutex is taken before
    the bytes go down, exactly as before. */
 #[tauri::command]
-async fn write_note(app: tauri::AppHandle, name: String, content: String, expect: Option<String>, otel: Option<perf::Ctx>) -> Result<String, String> {
+async fn write_note(app: tauri::AppHandle, name: String, content: String, expect: Option<String>, otel: Option<perf::Ctx>) -> Result<WriteRes, String> {
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
         let v = app.state::<Vault>();
         let bytes = content.len();
-        span_timed!(otel => "write_note", write_note_inner(&v, &name, &content, expect.as_deref()), serde_json::json!({"bytes": bytes}))
+        span_timed!(otel => "write_note", write_note_inner(&v, &name, &content, expect.as_deref()), serde_json::json!({
+            "bytes": bytes,
+            // as-unlinked: cumulative lock waits behind an unlinked-mentions scan
+            "unlinked_waits": UNLINKED_WAITS.load(std::sync::atomic::Ordering::SeqCst),
+            "unlinked_wait_us": UNLINKED_WAIT_US.load(std::sync::atomic::Ordering::SeqCst)
+        })).map(|stamp| write_res(stamp, &content))
     })
     .await
     .map_err(|e| format!("write_note: {e}"))?
@@ -1880,6 +1928,20 @@ async fn write_note(app: tauri::AppHandle, name: String, content: String, expect
    STALE and the UI takes the full read + merge path, exactly as before. */
 const STALE: &str = "stale";
 
+/* as-encode (#474): the save result = the stamp above + the UTF-8 size of the bytes that went down.
+   The UI used to learn that size by TextEncoder-encoding the whole note on the main thread after
+   every autosave (O(note) per save, only to publish the census [svq:n,bytes]); the backend has it
+   for free: a Rust String is UTF-8 and `content.as_bytes()` is exactly what write_atomic wrote. */
+#[derive(Debug, PartialEq, serde::Serialize)]
+struct WriteRes {
+    stamp: String,
+    bytes: usize,
+}
+
+fn write_res(stamp: String, content: &str) -> WriteRes {
+    WriteRes { stamp, bytes: content.len() }
+}
+
 fn note_stamp(root: &Path, name: &str) -> Option<String> {
     let frel = note_rel(name)?;
     vaultfs::Vault::open(root).and_then(|v| v.note_stamp(&frel)).ok()
@@ -1891,7 +1953,13 @@ fn write_note_inner(v: &Vault, name: &str, content: &str, expect: Option<&str>) 
     write_delay();
     // R11: lock BEFORE the write — the watcher reads+compares under this
     // lock, so it never sees our bytes on disk without them in the index
+    let held = UNLINKED_HOLD.load(std::sync::atomic::Ordering::SeqCst);
+    let t = std::time::Instant::now();
     let mut ix = v.index.lock().unwrap();
+    if held {
+        UNLINKED_WAITS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        UNLINKED_WAIT_US.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::SeqCst);
+    }
     write_note_expect(&root, &mut ix, name, content, expect)
 }
 
@@ -2452,7 +2520,7 @@ fn rename_note(v: State<Vault>, old: String, new: String, otel: Option<perf::Ctx
 
    WHERE IT GOES. Obsidian says "moved to your system trash". This app cannot
    honestly say that: `sandbox.rs::write_roots` grants write access to /tmp,
-   /dev, /run, /var/tmp, ~/.cache, ~/.local/share/dev.koto.opensidian, the vault
+   /dev, /run, /var/tmp, ~/.cache, ~/.local/share/com.madewithtea.opensidian, the vault
    and the config file — and to nothing else. ~/.local/share/Trash is NOT in
    that set, so under an enforced Landlock ruleset (which the box enforces) an
    XDG trash move is EACCES, and widening the ruleset to reach a directory full
@@ -5399,17 +5467,59 @@ struct Mention {
 /// occurrences of this note's basename (case-insensitive), from the index
 #[tauri::command]
 fn unlinked_mentions(v: State<Vault>, name: String) -> Vec<Mention> {
-    span_timed!("unlinked_mentions", {
-        let ix = v.index.lock().unwrap();
-        unlinked_in(&ix, &name)
-    })
+    span_timed!("unlinked_mentions", unlinked_mentions_inner(&v, &name))
 }
 
-/// the pure core of `unlinked_mentions` (goal editordos: testable without Tauri)
+/* as-unlinked (#474): the Backlinks pane asks for unlinked mentions on every note
+   open, and the answer is a scan of every note's bytes. write_note (the autosave)
+   takes the same index lock, so any time the scan spends holding it is time the
+   save waits. UNLINKED_HOLD is up while this path holds the index lock; write_note
+   counts (UNLINKED_WAITS) and times (UNLINKED_WAIT_US) the lock waits that started
+   while it was up, and reports both on its span. */
+static UNLINKED_HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static UNLINKED_WAITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static UNLINKED_WAIT_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// UNLINKED_HOLD up for the guard's life (down on drop, also on panic)
+struct UnlinkedHold;
+impl UnlinkedHold {
+    fn up() -> Self {
+        UNLINKED_HOLD.store(true, std::sync::atomic::Ordering::SeqCst);
+        UnlinkedHold
+    }
+}
+impl Drop for UnlinkedHold {
+    fn drop(&mut self) {
+        UNLINKED_HOLD.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn unlinked_mentions_inner(v: &Vault, name: &str) -> Vec<Mention> {
+    // as-unlinked: under the lock only the O(notes) snapshot (refcount bumps, no
+    // byte copied); the O(vault bytes) scan runs with the lock free, so a save
+    // that arrives mid-scan is written at once instead of queueing behind it
+    let docs = {
+        let ix = v.index.lock().unwrap();
+        let _hold = UnlinkedHold::up();
+        ix.docs_snapshot()
+    };
+    vault_hook("unlinked_mentions:scan");
+    unlinked_docs(docs.iter().map(|(n, c)| (n.as_str(), &**c)), name)
+}
+
+/// the pure core of `unlinked_mentions` over the locked index (goal editordos: testable
+/// without Tauri); the command itself scans an unlocked snapshot, see unlinked_mentions_inner
+#[cfg(test)]
 fn unlinked_in(ix: &Index, name: &str) -> Vec<Mention> {
+    unlinked_docs(ix.docs().map(|(n, c, _)| (n, c)), name)
+}
+
+/// as-unlinked: the scan over any (name, content) stream in index order — the
+/// locked index (unlinked_in) and an unlocked snapshot give the same answer
+fn unlinked_docs<'a>(docs: impl Iterator<Item = (&'a str, &'a str)>, name: &str) -> Vec<Mention> {
     let base = name.rsplit('/').next().unwrap_or(name);
     let mut out = Vec::new();
-    for (n, c, _) in ix.docs() {
+    for (n, c) in docs {
         if n == name {
             continue;
         }
@@ -6211,6 +6321,16 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
         // #281: a page load (started / finished) is a boot step for the fail-open reveal timer
         BOOT_GATE.progress();
         if p.event() == tauri::webview::PageLoadEvent::Started {
+            // goal ftree-fast: the hidden vault-boot window is mapped when its page STARTS loading,
+            // like stock (~270 ms after launch); ui/boot.js covers the page in one colour until the
+            // workspace is in, so the user still sees it arrive in one step (#281). Only the first
+            // load of an armed boot (the gate is taken once); boot.js / enterVault's boot_reveal are
+            // then no-ops.
+            if BOOT_GATE.armed() {
+                use tauri::Manager;
+                let app = w.app_handle().clone();
+                reveal::ready(&BOOT_GATE, |why| boot_show(&app, why));
+            }
             audiorec::page_started(w.label());
             use tauri::Manager;
             rec_close(w.app_handle(), w.label());
@@ -10500,7 +10620,7 @@ fn main() {
         std::env::remove_var(WV2_ARGS_VAR);
         eprintln!("[webview2] {WV2_ARGS_VAR} asked for a remote debugging port: ignored");
     }
-    // wmclass: Wayland app_id + X11 WM_CLASS instance = dev.koto.opensidian, set
+    // wmclass: Wayland app_id + X11 WM_CLASS instance = com.madewithtea.opensidian, set
     // BEFORE GTK starts, so GNOME groups every window under the launcher; the X11
     // class follows after gtk_init via appid::plugin() (appid.rs).
     appid::apply();
@@ -10510,7 +10630,8 @@ fn main() {
     // RENAME MIGRATION (goal opensidian): old -> new table in migrate.rs —
     //   ~/.rustidian.json -> ~/.opensidian.json,
     //   <vault>/.rustidian-bookmarks -> <vault>/.opensidian-bookmarks (per vault, read_bm_tree),
-    //   ~/.local/share/dev.koto.rustidian -> ~/.local/share/dev.koto.opensidian.
+    //   ~/.local/share/<rustidian id> -> ~/.local/share/<APP_ID>; and (goal app-id) every per-OS
+    //   dir of the pre-0.9.9 app id -> the same dir under APP_ID (migrate::home_rows).
     // New wins; else the old is COPIED (never moved/deleted). BEFORE the first
     // cfg read (the vault list below) and before Landlock closes.
     // ENV VARS are a CLEAN rename — the old names are NOT read. Old -> new:
@@ -10844,7 +10965,7 @@ fn main() {
             .map(std::borrow::Cow::Owned)
         })
         .invoke_handler(tauri::generate_handler![
-            list_notes, list_images, canvas_io, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
+            list_notes, list_images, canvas_io, excal_io, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
@@ -12551,6 +12672,10 @@ mod tests {
         assert!(src.contains(concat!("boot_reveal, boot_", "progress, ")), "boot_progress is not registered");
         let pw = &src[src.find(concat!(".on_page_", "load(|w, p| {")).expect("on_page_load")..];
         assert!(pw[..200].contains("BOOT_GATE.progress();"), "a page load is not a boot step");
+        // goal ftree-fast: an armed boot window is mapped when its page starts loading (once)
+        let st = &pw[pw.find("PageLoadEvent::Started").expect("Started")..];
+        let st = &st[..st.find("audiorec::page_started(").expect("page_started")];
+        assert!(st.contains("BOOT_GATE.armed()") && st.contains(concat!("reveal::ready(&BOOT_", "GATE, |why| boot_show(&app, why))")), "the boot window is not shown at page start");
         let ui = include_str!("../../ui/main.js");
         assert!(ui.contains(concat!("invoke(\"boot_", "progress\").catch(")), "the UI never reports progress (unawaited)");
         let ev = &ui[ui.find("async function enterVault()").expect("enterVault")..];
@@ -14852,6 +14977,35 @@ mod tests {
         fs::remove_file(root.join("S.md")).unwrap();
         assert_eq!(write_note_expect(&root, &mut ix, "S", "four", Some(&s3)).unwrap_err(), STALE);
         assert!(!root.join("S.md").exists(), "a deleted note is not resurrected by the fast path");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// as-encode (#474): the save result carries the UTF-8 size of what landed on disk, so the UI's
+    /// census [svq:n,bytes] needs no whole-note TextEncoder pass per save. Same number the UI used to
+    /// compute (TextEncoder = UTF-8 = the file's size), for empty / multibyte+emoji / CRLF / 5k / 50k.
+    #[test]
+    fn write_res_bytes_is_the_utf8_size_on_disk() {
+        let root = tmp_vault("asenc-bytes");
+        let mut ix = Index::build(&root);
+        let big = |n: usize| (0..n).map(|i| format!("line {i} lorem ipsum dolor ü 🙂\n")).collect::<String>();
+        let cases: Vec<(&str, String)> = vec![
+            ("empty", String::new()),
+            ("emoji", "héllo wörld 🙂 👨‍👩‍👧 日本語 \u{200b}x\n".to_string()),
+            ("crlf", "a\r\nb  c\r\n\r\nd".to_string()),
+            ("n5k", big(5_000)),
+            ("n50k", big(50_000)),
+        ];
+        for (name, c) in &cases {
+            let stamp = write_note_expect(&root, &mut ix, name, c, None).unwrap();
+            let r = write_res(stamp.clone(), c);
+            let disk = fs::metadata(root.join(format!("{name}.md"))).unwrap().len() as usize;
+            assert_eq!(r.bytes, disk, "{name}: bytes == file size on disk");
+            assert_eq!(r.bytes, fs::read(root.join(format!("{name}.md"))).unwrap().len(), "{name}");
+            assert_eq!(serde_json::to_value(&r).unwrap(), serde_json::json!({"stamp": stamp, "bytes": disk}), "{name}: IPC shape");
+        }
+        // a multibyte note: UTF-8 bytes, not UTF-16 units (what String.length would have said)
+        let e = &cases[1].1;
+        assert!(write_res(String::new(), e).bytes > e.encode_utf16().count());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -17883,6 +18037,156 @@ mod vaultbleed_tests {
         assert_eq!(fs::read_to_string(a.join("onlyA-note.md")).unwrap(), "typed in A #onlyA\n");
         assert!(!b.join("onlyA-note.md").exists(), "write_note wrote A's note into B on disk");
         let _ = (fs::remove_dir_all(&a), fs::remove_dir_all(&b));
+    }
+}
+
+/// as-unlinked (#474): the autosave (write_note) must never wait for the Backlinks
+/// pane's unlinked-mentions scan. Deterministic, no timing: the scan is HELD at its
+/// start (vault_hook "unlinked_mentions:scan") while another thread saves a note.
+#[cfg(test)]
+mod as_unlinked_tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::sync::{mpsc, Arc};
+
+    fn vault(tag: &str, files: &[(&str, &str)]) -> (PathBuf, Arc<Vault>) {
+        let root = std::env::temp_dir().join(format!("opensidian-asu-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        for (n, c) in files {
+            fs::write(root.join(format!("{n}.md")), c).unwrap();
+        }
+        let v = Arc::new(Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) });
+        bind_vault(&v, &root).unwrap();
+        (root, v)
+    }
+
+    type Seen = Rc<RefCell<Option<(bool, Result<bool, mpsc::RecvTimeoutError>, std::thread::JoinHandle<()>)>>>;
+
+    #[test]
+    fn as_unlinked_write_note_does_not_wait_for_unlinked_scan() {
+        let (root, v) = vault("wn", &[("Target", "# Target\n"), ("A", "mentions Target here\n"), ("W", "old\n")]);
+        let w0 = UNLINKED_WAITS.load(SeqCst);
+        let seen: Seen = Rc::new(RefCell::new(None));
+        let (v2, seen2, mut fired) = (v.clone(), seen.clone(), false);
+        VAULT_HOOK.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |p| {
+                if p != "unlinked_mentions:scan" || fired {
+                    return;
+                }
+                fired = true;
+                // the scan is in flight (held right here): does it hold the index lock?
+                let holds = UNLINKED_HOLD.load(SeqCst);
+                let (tx, rx) = mpsc::channel();
+                let v3 = v2.clone();
+                let h = std::thread::spawn(move || {
+                    let r = write_note_inner(&v3, "W", "saved during the scan\n", None);
+                    let _ = tx.send(r.is_ok());
+                });
+                // a save that needs the lock the scan holds can never finish while the
+                // scan is held, however long we wait; a lock-free scan lets it through
+                let done = rx.recv_timeout(std::time::Duration::from_secs(20));
+                *seen2.borrow_mut() = Some((holds, done, h));
+            }));
+        });
+        let out = unlinked_mentions_inner(&v, "Target");
+        VAULT_HOOK.with(|h| *h.borrow_mut() = None);
+        let (holds, done, h) = seen.borrow_mut().take().expect("the scan reached its hook");
+        h.join().unwrap(); // the scan is over: a blocked save finishes now, nothing leaks
+        let waits = UNLINKED_WAITS.load(SeqCst) - w0;
+        eprintln!("[as-unlinked] scan held the index lock: {holds}; write_note during the scan: {done:?}; write_note lock waits behind the scan: {waits}");
+        assert_eq!(out.len(), 1, "the held scan still answers");
+        assert_eq!((out[0].note.as_str(), out[0].line, out[0].col, out[0].len), ("A", 0, 9, 6));
+        assert_eq!(fs::read_to_string(root.join("W.md")).unwrap(), "saved during the scan\n");
+        assert!(!holds, "the unlinked-mentions scan holds the index lock");
+        assert_eq!(done, Ok(true), "write_note did not complete while an unlinked-mentions scan was in flight");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /* the answer must not change: a matrix of vaults (case, aliases, already-linked,
+       code blocks, word edges, nested/unicode/punctuated names, leading space, long
+       lines, CRLF, three vault sizes) through the command path. ASU_DUMP=<file>
+       writes every answer as JSON lines, so the dump of the develop shape and the
+       dump of the fix can be diffed byte for byte; the FNV digest is printed. */
+    const ASU_NAMES: &[&str] = &["Target", "sub/Deep Note", "Ünïcode Straße", "C++", "a", "Aliased"];
+    const ASU_FRAGS: &[&str] = &[
+        "Target at the start",
+        "lower target, UPPER TARGET, mixed tArGeT",
+        "already [[Target]] linked, then Target plain",
+        "[[Target|shown]] alias link and [[Target#H]] heading link",
+        "```\nTarget inside a fence\n```",
+        "inline `Target` code span and Target after",
+        "Targets preTarget Target_x target.",
+        "    indented Target line",
+        "see deep note and [[Deep Note]] and [[sub/Deep Note]] and DEEP NOTE",
+        "Ünïcode Straße once, ünïcode strasse never, ÜNÏCODE STRASSE?",
+        "émoji 🦀 before Target and Ünïcode Straße",
+        "C++ and c++ and [[C++]] and C+++",
+        "a b a. (a) [[a]] aa",
+        "TG is the alias of Aliased, aliased and [[TG]]",
+        "---\naliases: [TG]\ntags: [x]\n---\nfront Aliased",
+        "# Target heading\n## sub/Deep Note",
+        "",
+    ];
+
+    fn asu_long() -> String {
+        format!("{} Target {} target", "x".repeat(230), "é".repeat(40))
+    }
+
+    /// deterministic vault of n notes: each note = 1..6 fragments picked by an LCG
+    fn asu_files(n: usize) -> Vec<(String, String)> {
+        let mut s: u64 = 0x9e37_79b9_7f4a_7c15 ^ n as u64;
+        let mut next = move || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (s >> 33) as usize
+        };
+        let mut files: Vec<(String, String)> = ASU_NAMES.iter().filter(|t| **t != "Aliased").map(|t| (t.to_string(), format!("# {t}\n"))).collect();
+        files.push(("Aliased".into(), "---\naliases: [TG]\n---\nbody\n".into()));
+        for i in 0..n {
+            let k = 1 + next() % 6;
+            let mut c = String::new();
+            for _ in 0..k {
+                let f = next() % (ASU_FRAGS.len() + 1);
+                c.push_str(if f == ASU_FRAGS.len() { asu_long() } else { ASU_FRAGS[f].to_string() }.as_str());
+                c.push_str(if next() % 5 == 0 { "\r\n" } else { "\n" });
+            }
+            files.push((format!("n/{i:05}"), c));
+        }
+        files
+    }
+
+    #[test]
+    fn as_unlinked_matrix_answer_unchanged() {
+        let mut dump = String::new();
+        for n in [1usize, 60, 1500] {
+            let files = asu_files(n);
+            let root = std::env::temp_dir().join(format!("opensidian-asu-mx{n}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            for (name, c) in &files {
+                let p = root.join(format!("{name}.md"));
+                fs::create_dir_all(p.parent().unwrap()).unwrap();
+                fs::write(p, c).unwrap();
+            }
+            let v = Vault { root: OnceLock::new(), index: Arc::new(Mutex::new(Index::default())), lock: OnceLock::new(), seed: Arc::new(Mutex::new(None)) };
+            bind_vault(&v, &root).unwrap();
+            let mut total = 0;
+            for name in ASU_NAMES.iter().chain(["n/00000", "TG", "nope"].iter()) {
+                let got = unlinked_mentions_inner(&v, name);
+                let want = unlinked_in(&v.index.lock().unwrap(), name);
+                assert_eq!(serde_json::to_string(&got).unwrap(), serde_json::to_string(&want).unwrap(), "n={n} name={name}");
+                total += got.len();
+                dump.push_str(&format!("{n}\t{name}\t{}\n", serde_json::to_string(&got).unwrap()));
+            }
+            assert!(total > 0, "n={n}: the matrix finds mentions");
+            let _ = fs::remove_dir_all(&root);
+        }
+        let fnv = dump.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        eprintln!("[as-unlinked] matrix dump {} bytes, {} lines, fnv64 {fnv:016x}", dump.len(), dump.lines().count());
+        if let Ok(p) = std::env::var("ASU_DUMP") {
+            fs::write(p, &dump).unwrap();
+        }
     }
 }
 

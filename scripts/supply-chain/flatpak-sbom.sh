@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # flatpak-sbom.sh — CycloneDX 1.6 SBOM of what the flatpak adds besides the Rust binary (#188).
-# bash + awk + jq only. Source of truth: packaging/flatpak/dev.koto.opensidian.yml.
+# bash + awk + jq only. Source of truth: packaging/flatpak/com.madewithtea.opensidian.yml.
 #   runtime: + runtime-version:  -> one "platform" component (org.gnome.Platform 49). The runtime's
 #                                   own contents (incl. its WebKitGTK) are Flathub's SBOM, not
 #                                   ours; this records WHICH runtime the app trusts.
@@ -22,7 +22,7 @@
 set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
-mf=${1:-$root/packaging/flatpak/dev.koto.opensidian.yml}
+mf=${1:-$root/packaging/flatpak/com.madewithtea.opensidian.yml}
 die() { echo "flatpak-sbom: $*" >&2; exit 1; }
 # module name -> SPDX license of the pinned upstream source. brotli v1.2.1: LICENSE = MIT.
 MODLIC='{"brotli":"MIT"}'
@@ -87,7 +87,7 @@ jq -R -s --arg ts "$ts" --arg applic "$applic" --arg rt "$rt" --arg rv "$rv" --a
       metadata: { timestamp: $ts,
         tools: { components: [{type: "application", name: "scripts/supply-chain/flatpak-sbom.sh"}] },
         component: { type: "application", "bom-ref": "opensidian-flatpak", name: $app, licenses: [{expression: $applic}],
-                     properties: [{name: "opensidian:source", value: "packaging/flatpak/dev.koto.opensidian.yml"}] } },
+                     properties: [{name: "opensidian:source", value: "packaging/flatpak/com.madewithtea.opensidian.yml"}] } },
       components: ([$runtime] + $mods),
       dependencies: [{ref: "opensidian-flatpak", dependsOn: ([$runtime] + $mods | map(."bom-ref"))}] }
 ' "$t/arch.tsv" >"$t/out" 2>"$t/err" || die "$(sed 's/^jq: error[^:]*: //' "$t/err")"

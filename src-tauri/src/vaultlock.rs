@@ -27,8 +27,8 @@
        flock is per inode, so two sandboxes contend correctly.
      * otherwise: $XDG_RUNTIME_DIR/opensidian/locks (tmpfs, per user, wiped at
        logout) when XDG_RUNTIME_DIR is an absolute dir; else
-       ~/.local/share/dev.koto.opensidian/locks. Both are inside landlock's write
-       roots (/run, ~/.local/share/dev.koto.opensidian — sandbox.rs), so a
+       ~/.local/share/com.madewithtea.opensidian/locks. Both are inside landlock's write
+       roots (/run, ~/.local/share/com.madewithtea.opensidian — sandbox.rs), so a
        confined process can take its lock.
      slim / portable / AppImage all take the non-flatpak path; a flatpak and a
      non-flatpak build on the same vault do NOT see each other (different dirs).
@@ -101,18 +101,18 @@ pub fn lock_dir(flatpak_id: Option<OsString>, xdg_runtime: Option<OsString>, hom
     match (flatpak_id.filter(|s| !s.is_empty()), rt) {
         (Some(id), Some(rt)) => rt.join("app").join(id).join("locks"),
         (None, Some(rt)) if rt.is_dir() => rt.join("opensidian").join("locks"),
-        _ => home.join(".local/share/dev.koto.opensidian/locks"),
+        _ => home.join(".local/share/com.madewithtea.opensidian/locks"),
     }
 }
 
-/// Windows: `<LocalAppData>\dev.koto.opensidian\locks` (no XDG / Flatpak). 09-F5: LocalAppData is
+/// Windows: `<LocalAppData>\com.madewithtea.opensidian\locks` (no XDG / Flatpak). 09-F5: LocalAppData is
 /// resolved from the TOKEN (SHGetKnownFolderPath), never from a stripped or MSYS environment;
 /// `%LOCALAPPDATA%` is only a fallback when it is a drive-absolute path, and the profile chain
 /// never ends in `HOME` or `.`. With nothing trustworthy the result is EMPTY, and `open` refuses
 /// an empty dir, so the vault is not bound rather than locked in a tree another user can plant.
 #[cfg(windows)]
 pub fn env_lock_dir() -> PathBuf {
-    win_local_app_data().map(|la| la.join("dev.koto.opensidian").join("locks")).unwrap_or_default()
+    win_local_app_data().map(|la| la.join("com.madewithtea.opensidian").join("locks")).unwrap_or_default()
 }
 
 #[cfg(not(windows))]
@@ -382,13 +382,13 @@ pub(crate) mod tests {
     fn vaultlock_dir_flatpak_uses_the_shared_per_app_runtime_dir() {
         let home = Path::new("/home/u");
         assert_eq!(
-            lock_dir(Some("dev.koto.opensidian".into()), Some("/run/user/1000".into()), home),
-            PathBuf::from("/run/user/1000/app/dev.koto.opensidian/locks")
+            lock_dir(Some("com.madewithtea.opensidian".into()), Some("/run/user/1000".into()), home),
+            PathBuf::from("/run/user/1000/app/com.madewithtea.opensidian/locks")
         );
         // no usable runtime dir -> under HOME (also inside landlock's write roots)
-        assert_eq!(lock_dir(None, None, home), PathBuf::from("/home/u/.local/share/dev.koto.opensidian/locks"));
-        assert_eq!(lock_dir(None, Some("relative".into()), home), PathBuf::from("/home/u/.local/share/dev.koto.opensidian/locks"));
-        assert_eq!(lock_dir(Some("".into()), Some("/nonexistent-rt-xyz".into()), home), PathBuf::from("/home/u/.local/share/dev.koto.opensidian/locks"));
+        assert_eq!(lock_dir(None, None, home), PathBuf::from("/home/u/.local/share/com.madewithtea.opensidian/locks"));
+        assert_eq!(lock_dir(None, Some("relative".into()), home), PathBuf::from("/home/u/.local/share/com.madewithtea.opensidian/locks"));
+        assert_eq!(lock_dir(Some("".into()), Some("/nonexistent-rt-xyz".into()), home), PathBuf::from("/home/u/.local/share/com.madewithtea.opensidian/locks"));
         let rt = std::env::temp_dir();
         assert_eq!(lock_dir(None, Some(rt.clone().into()), home), rt.join("opensidian/locks"));
     }
@@ -448,7 +448,7 @@ pub(crate) mod tests {
         assert!(disk_abs(&prof) && disk_abs(&la), "{prof:?} {la:?}");
         assert_eq!(win_profile().unwrap(), prof);
         assert_eq!(win_local_app_data().unwrap(), la);
-        assert_eq!(env_lock_dir(), la.join("dev.koto.opensidian").join("locks"));
+        assert_eq!(env_lock_dir(), la.join("com.madewithtea.opensidian").join("locks"));
     }
 
     /// 09-F5: with no trustworthy dir (empty), nothing is created or read relative to the CWD

@@ -26,7 +26,7 @@ IMG=docker.io/library/debian@$DIGEST
 SNAP=20260803T000000Z
 # libwebkit2gtk-4.1-0 is installed only so dpkg-shlibdeps can map sonames -> packages.
 TOOLS="dpkg-dev=1.22.22 lintian=2.122.0 libwebkit2gtk-4.1-0=2.52.3-2~deb13u1"
-APPID=dev.koto.opensidian
+APPID=com.madewithtea.opensidian
 ARCH=$(uname -m)
 case "$ARCH" in x86_64) DEBARCH=amd64 ;; aarch64) DEBARCH=arm64 ;; *) die "unsupported arch $ARCH (x86_64|aarch64)";; esac
 BIN=$T/src-tauri/target/release/opensidian; PD=$T/packaging/deb

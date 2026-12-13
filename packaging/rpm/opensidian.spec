@@ -43,7 +43,7 @@
 %global __brp_strip_comment_note %{nil}
 %global _build_id_links none
 
-%global appid dev.koto.opensidian
+%global appid com.madewithtea.opensidian
 
 Name:           opensidian
 Version:        %{ver}

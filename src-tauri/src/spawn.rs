@@ -378,7 +378,7 @@ mod tests {
         assert_eq!(p, OsString::from("flatpak-spawn"));
         assert_eq!(a, os(&["/app/bin/opensidian", "/home/u/B"]), "no --host: the portal spawns a new sandbox of the same app");
         // the path is the manifest's `command:` where the manifest installs it
-        let m = include_str!("../../packaging/flatpak/dev.koto.opensidian.yml");
+        let m = include_str!("../../packaging/flatpak/com.madewithtea.opensidian.yml");
         let name = Path::new(FLATPAK_COMMAND).file_name().unwrap().to_str().unwrap();
         assert!(m.lines().any(|l| l.trim() == format!("command: {name}")), "manifest command drifted");
         assert!(m.lines().any(|l| l.trim().starts_with("- install ") && l.trim().ends_with(&format!(" {FLATPAK_COMMAND}"))), "manifest install path drifted");

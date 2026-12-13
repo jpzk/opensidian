@@ -588,6 +588,13 @@ enum Disk {
     Skip(Skip),
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test-only counter (#474 S6): journal entries cloned out of the store by
+    /// [`Store::versions`] on this thread.
+    pub(crate) static ENTRY_CLONES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The history store of one vault.
 pub struct Store {
     root: PathBuf,
@@ -726,7 +733,10 @@ impl Store {
 
     /// Stored versions of `path` (records with bytes), newest first.
     pub fn versions(&self, path: &str) -> Vec<Entry> {
-        self.entries.iter().rev().filter(|e| e.path == path && e.sha.is_some()).cloned().collect()
+        let v: Vec<Entry> = self.entries.iter().rev().filter(|e| e.path == path && e.sha.is_some()).cloned().collect();
+        #[cfg(test)]
+        ENTRY_CLONES.with(|c| c.set(c.get() + v.len() as u64));
+        v
     }
 
     /// Bytes of a blob, hash-verified.

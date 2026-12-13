@@ -297,12 +297,23 @@
           // plugin's half-done onload. The pane stays blank (loadActive hid the rest); mountHeld builds it after.
           if (!r && holdMount && heldTypes.has(t.utype)) return true;
           if (!r) { const st = t.raw && t.raw.state; r = makeView(t, t.utype, st && st.state); if (!r) return false; }
+          r.shown = true;                 // sweepShown: this view was its tab's content once
           const ce = r.view.containerEl;
           if (ce.parentNode !== g.content) g.content.appendChild(ce);
           for (const x of g.content.querySelectorAll(":scope > .os-pv")) x.hidden = x !== ce;
           ce.hidden = false;
           d.touch();
           return true;
+        },
+        /* main.js loadActive: a plugin-view tab the app CLOSED (ctrl+w, close others, group collapse) closes its view
+           (onClose + unload) now. focusTick sweeps too, but only while the plugin model is on: in restricted mode
+           (core plugins only) a closed tab's view stayed mounted for good. Only recs that were shown: a view still
+           being opened (makeView before its tab is inserted) is never touched here */
+        sweepShown() {
+          if (!recs.size) return;
+          const live = new Set();
+          for (const g of M().groups()) for (const t of g.tabs) live.add(t);
+          for (const [t, r] of [...recs]) if (r.shown && !r.side && !live.has(t)) closeRec(r);
         },
         hide(g, t) {                    // main.js loadActive: whatever g shows next, other plugin views go
           if (!g || !g.content || !recs.size) return;

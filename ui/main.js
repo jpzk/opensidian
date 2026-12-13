@@ -36,11 +36,11 @@ const PLGVS = window.__osPluginHost && typeof __osPluginHost.vaultSync === "func
 const PLGNM = window.__osPluginHost && typeof __osPluginHost.noteMoved === "function" ? __osPluginHost.noteMoved : null;
 // CodeAnt #262/#283: the core media_rename (restricted-vault canvas Rename) reaches the file model (api-vault host.mediaMoved)
 const PLGMM = window.__osPluginHost && typeof __osPluginHost.mediaMoved === "function" ? __osPluginHost.mediaMoved : null;
-const inv = (c, a) => { const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
+const inv = (c, a) => { if (PZ && PZ.on) { PZ.c.ipc++; if (/^set_/.test(c)) PZ.c.set++; } const x = otel.ctx(); return TAURI.core.invoke(c, x ? Object.assign({ otel: x }, a) : a); };
 // #281: one boot stage is done -> the backend's fail-open reveal timer restarts its stall window
 // (reveal.rs): a slow boot that keeps moving keeps its ONE reveal, a stopped one is still shown.
 // Unawaited; a no-op once the window is shown.
-const bootStep = () => { TAURI.core.invoke("boot_progress").catch(() => {}); };
+const bootStep = () => { TAURI.core.invoke("boot_progress").catch(() => {}); if (window.osBeat) osBeat(); };   // ftree-fast: + the boot cover's stall timer (ui/boot.js)
 /* perf-spans shim over otel: mark(name, t0, extra) = a span that started at
    t0 and ends now; push(name, ms, extra) = an already-measured span (graph
    frames); both no-ops once the backend said telemetry is off. */
@@ -50,6 +50,104 @@ const perf = {
   push(name, ms, extra = {}) { otel.span(name, extra, ms); },
   flush() { otel.flush(); },
 };
+/* paneresize: per-drag census of the separator gestures (left sidebar l, right sidebar r,
+   split pane s). Counted from mousedown to mouseup: mv = pointer moves the handler saw,
+   wr = width/flex writes it made, fr = frames painted, ro = ResizeObserver callbacks (ANY
+   observer, CM6's included), lr = layout reads (getBoundingClientRect / offset* / client*),
+   ipc = backend invokes, set = settings writes (set_*), ut = census rebuilds, ms = handler
+   time. The counters are a census probe: the wraps are installed ONLY with the census on
+   (OPENSIDIAN_CENSUS=1) and count only while a drag is live; a shipped launch keeps the
+   native ResizeObserver / prototypes and still records the counts it can (mv wr fr ipc set
+   ut ms dt) on the pane_drag span. Published as [pdz:k|mv|wr|fr|ro|lr|ipc|set|ut|ms|sw|cr|dt|n] (the
+   last drag; sw = width/flex writes inside a mousemove dispatch, cr = ResizeObserver callbacks about a CM6
+   editor (its re-measure + re-wrap), both census runs only; dt = drag ms, so fr/dt is the drag's frame
+   rate; n = drags so far). */
+var PZ = { on: false, n: 0, last: "", c: null, raf: 0 };
+function pzBegin(k) {
+  PZ.c = { k, mv: 0, wr: 0, fr: 0, ro: 0, lr: 0, ipc: 0, set: 0, ut: 0, ms: 0, sw: 0, cr: 0, t0: performance.now() };
+  PZ.on = true;
+  const tick = () => { if (!PZ.on) return; PZ.c.fr++; PZ.raf = requestAnimationFrame(tick); };
+  PZ.raf = requestAnimationFrame(tick);
+}
+function pzEnd() {                     // BEFORE the release's own writes/census: those are the release, not the drag
+  if (!PZ.on) return;
+  PZ.on = false; cancelAnimationFrame(PZ.raf);
+  const c = PZ.c; PZ.n++;
+  c.ms = Math.round(c.ms * 10) / 10; c.dt = Math.round(performance.now() - c.t0);
+  PZ.last = [c.k, c.mv, c.wr, c.fr, c.ro, c.lr, c.ipc, c.set, c.ut, c.ms, PZ.swOK ? c.sw : "NA", PZ.roOK ? c.cr : "NA", c.dt, PZ.n].join("|");
+  perf.mark("pane_drag", c.t0, { kind: c.k, moves: c.mv, writes: c.wr, frames: c.fr, ro: c.ro, layout_reads: c.lr, ipc: c.ipc, settings: c.set, census: c.ut, handler_ms: c.ms, move_writes: c.sw, cm_ro: c.cr, drag_ms: c.dt });
+}
+/* paneresize fix: a separator drag applies the pointer at most ONCE PER FRAME. WebKit hit-tests
+   every mousemove against an up-to-date layout, so a width/flex write per move made each move
+   pay a full synchronous relayout (sidebar tree, every pane, CM6 re-measure) and a fast drag
+   queued moves behind those layouts. pzRaf(apply) keeps only the latest move and applies it in
+   the next animation frame; flush() applies a pending move at once (mouseup: the released
+   position is exactly the last move's, as before, and is persisted after it). */
+function pzRaf(apply) {
+  let last = null, id = 0;
+  const run = () => {
+    id = 0; const ev = last; last = null; if (!ev) return;
+    const t = performance.now();
+    try { apply(ev); } finally { if (PZ.on) PZ.c.ms += performance.now() - t; }
+  };
+  return {
+    move: ev => { if (PZ.on) PZ.c.mv++; last = { clientX: ev.clientX, clientY: ev.clientY }; if (!id) id = requestAnimationFrame(run); },
+    flush: () => { if (id) cancelAnimationFrame(id); run(); },
+  };
+}
+/* paneresize fix (RECON M2): while a separator is dragged, every CM6 editor it resizes is pinned to its size at
+   mousedown (inline min/max width+height; .lp.cmown clips it). CM6's ResizeObserver then stays quiet, so no editor
+   re-measures + re-wraps its 2k-line heightmap per frame; pzUnpin restores the exact inline values on release ->
+   ONE re-measure at the final size. Editors not laid out (hidden tabs, 0 width) are left alone. */
+function pzPin(root) {
+  const pins = [];
+  for (const ed of root.querySelectorAll(".cm-editor")) {
+    const w = ed.offsetWidth, h = ed.offsetHeight;
+    if (!w || !h) continue;
+    const s = ed.style;
+    pins.push([s, s.minWidth, s.maxWidth, s.minHeight, s.maxHeight]);
+    s.minWidth = s.maxWidth = w + "px"; s.minHeight = s.maxHeight = h + "px";
+  }
+  return pins;
+}
+function pzUnpin(pins) {
+  for (const [s, a, b, c, d] of pins) { s.minWidth = a; s.maxWidth = b; s.minHeight = c; s.maxHeight = d; }
+}
+/* RECON M4: the census rebuild after a release runs after the released frame is painted, not inside mouseup. */
+const pzLater = () => requestAnimationFrame(() => setTimeout(updateTitle, 0));
+const pzTok = () => PZ.last ? " [pdz:" + PZ.last + "]" : "";
+if (window.__OS_CENSUS === true) {     // census-gate: the counting wraps exist only in census runs
+  const RO = window.ResizeObserver;
+  if (RO) window.ResizeObserver = class extends RO {
+    constructor(cb) {
+      super((e, o) => {
+        if (PZ.on) { PZ.c.ro++; if (e.some(x => x.target.closest && x.target.closest(".cm-editor"))) PZ.c.cr++; }
+        return cb(e, o);
+      });
+    }
+  };
+  PZ.roOK = !!RO;
+  const E = Element.prototype, H = HTMLElement.prototype;
+  const gbcr = E.getBoundingClientRect;
+  E.getBoundingClientRect = function () { if (PZ.on) PZ.c.lr++; return gbcr.call(this); };
+  for (const [P, names] of [[H, ["offsetWidth", "offsetHeight", "offsetLeft", "offsetTop"]], [E, ["clientWidth", "clientHeight"]]]) {
+    for (const n of names) {
+      const d = Object.getOwnPropertyDescriptor(P, n);
+      if (d && d.get && d.configurable) Object.defineProperty(P, n, { ...d, get() { if (PZ.on) PZ.c.lr++; return d.get.call(this); } });
+    }
+  }
+  // sw: width/flex style writes made INSIDE a mousemove dispatch (window.event = that move). Each one dirties
+  // layout right before WebKit's next move hit-test, i.e. one forced relayout per move; 0 = writes wait for a frame.
+  // The accessors live on the style object's prototype chain (CSSStyleDeclaration / CSSStyleProperties by engine);
+  // a wrap that cannot be installed publishes sw = NA, never a false 0.
+  let swOK = 0;
+  for (const n of ["width", "flex"]) {
+    let S = Object.getPrototypeOf(document.documentElement.style), d = null;
+    while (S && !(d = Object.getOwnPropertyDescriptor(S, n))) S = Object.getPrototypeOf(S);
+    if (d && d.set && d.configurable) { Object.defineProperty(S, n, { ...d, set(v) { if (PZ.on && window.event && window.event.type === "mousemove") PZ.c.sw++; return d.set.call(this, v); } }); swOK++; }
+  }
+  PZ.swOK = swOK === 2;
+}
 /* R18 action span: act(name, attrs, fn) runs fn (sync or async) inside an
    open span and ends it at PAINT (otel.paint: double rAF). Backend calls made
    by fn nest under it (inv attaches the ctx). Returns fn's result. */
@@ -367,7 +465,8 @@ async function cmdShowProps() {         // #119 "Properties view: Show all prope
    Active tab persisted as rside_tab in ~/.opensidian.json; census
    [side:l1r1:<tab>]. All panes follow the focused group's active note
    (rgFollow) and refresh 200ms after a save lands (rSchedule). */
-const RPANES = { bl: "rpane-bl", out: "rpane-out", tags: "rpane-tags", toc: "rpane-toc", props: "rpane-props" };   // #119 props: the Properties view (its tab shows once opened)
+const RPANES = { bl: "rpane-bl", out: "rpane-out", tags: "rpane-tags", toc: "rpane-toc", props: "rpane-props", cal: "rpane-cal" };   // goal cal-core: + the Calendar core plugin (its tab shows while it is on)
+// #119 props: the Properties view (its tab shows once opened)
 let rTab = "bl", rT = null, rpInfo = "";   // rpInfo -> census [rp:...]
 /* F1 (lostwrite-ui) repaint probe -> census [rpn:<n>]: how many times the
    backlinks pane has STARTED a paint. The pane's CONTENT cannot prove the
@@ -391,7 +490,7 @@ async function setRTab(t, persist = true) {
     $("rtab-" + k).classList.toggle("active", k === t);
   }
   if (PVHOST) PVHOST.sideHide("right");   // plugin-views: a plugin view's pane in the right sidebar hides
-  if (persist) inv("set_rside_tab", { tab: t }).catch(() => {});
+  if (persist && t !== "cal") inv("set_rside_tab", { tab: t }).catch(() => {});   // goal cal-core: the Calendar tab is never restored (its plugin is per vault)
   if (!rightOpen) return;
   await rPanesRefresh();
   updateTitle();
@@ -440,6 +539,7 @@ async function rPanesRefresh() {
     else if (rTab === "toc") await rOutline(n);
     else if (rTab === "tags") await rTags();
     else if (rTab === "props") await rPropsView();
+    else if (rTab === "cal" && CAL) CAL.render();   // goal cal-core: the active note's day follows
   });
   updateTitle();
 }
@@ -931,34 +1031,87 @@ function tjxyTok() {
     : H && H.width ? c(H) : "-";
   return " [tjxy:toc=" + rows.join(";") + "|" + ps.join(";") + "|tree=" + tree + "]";
 }
+/* ftree-fast (c): during a left-sidebar drag every width change relayouted every tree row in flow (~2k rows:
+   22 fps, tree hidden 87 fps — coord panes RECON pane-fix3). For the drag only, rows outside #tree's viewport
+   (+2 rows) leave layout; #tree's padding keeps the visible rows, scrollTop and scroll height exactly where they
+   were, so nothing on screen moves. mouseup (or any scroll of the tree) puts every row back. */
+let treeFrz = null;
+function treeFreeze() {
+  const t = $("tree");
+  if (treeFrz || !t || !t.getClientRects().length) return;
+  const C = t.getBoundingClientRect(), s0 = t.scrollTop, H = t.scrollHeight, off = [];
+  let first = null;
+  for (const r of t.querySelectorAll(".trow")) {
+    const b = r.getBoundingClientRect();
+    if (!b.height) continue;                               // inside a collapsed folder: already out of layout
+    if (b.bottom < C.top - 62 || b.top > C.bottom + 62) off.push(r);
+    else if (!first) first = r;
+  }
+  if (off.length < 64 || !first) return;                   // a short tree: nothing worth skipping
+  const a = first.getBoundingClientRect().top - C.top + s0, cs = getComputedStyle(t);
+  const z = treeFrz = { s0, pt: t.style.paddingTop, pb: t.style.paddingBottom, onsc: null };
+  t.classList.add("tfrz");
+  for (const r of off) r.classList.add("tfrz-off");
+  t.scrollTop = 0;
+  const b = first.getBoundingClientRect().top - t.getBoundingClientRect().top;
+  t.style.paddingTop = (parseFloat(cs.paddingTop) || 0) + Math.max(0, a - b) + "px";
+  const h1 = t.scrollHeight;
+  if (H > h1) t.style.paddingBottom = (parseFloat(cs.paddingBottom) || 0) + (H - h1) + "px";
+  t.scrollTop = s0;
+  z.onsc = () => { if (Math.abs(t.scrollTop - z.s0) > 1) treeThaw(); };
+  t.addEventListener("scroll", z.onsc);
+}
+function treeThaw() {
+  const z = treeFrz, t = $("tree");
+  if (!z) return;
+  treeFrz = null;
+  t.removeEventListener("scroll", z.onsc);
+  const st = t.scrollTop;
+  t.classList.remove("tfrz");
+  for (const r of t.querySelectorAll(".tfrz-off")) r.classList.remove("tfrz-off");
+  t.style.paddingTop = z.pt; t.style.paddingBottom = z.pb;
+  t.scrollTop = st;                                        // padding-top stood in for the rows above: same coordinates
+}
 /* ux-4: left sidebar drag-resize (clamped 150-600, ribbon is 44px);
    width persisted as sidebar_w in ~/.opensidian.json on mouseup */
 $("ldiv").onmousedown = e => {
   e.preventDefault();
+  const pins = pzPin($("main"));
+  pzBegin("l");
+  treeFreeze();                            // ftree-fast (c): off-screen tree rows sit out the drag
   let w = 0;
-  const move = ev => {
+  const f = pzRaf(ev => {
     w = Math.max(150, Math.min(600, ev.clientX - 44 + 3));
     $("side").style.width = w + "px";
-  };
+    if (PZ.on) PZ.c.wr++;
+  }), move = f.move;
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
+    f.flush();                             // the last move lands before the width is persisted
+    treeThaw();
+    pzEnd(); pzUnpin(pins);
     if (w) inv("set_sidebar_w", { w }).catch(() => {});
-    updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
+    pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
 };
 $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600)
   e.preventDefault();
-  const move = ev => {
+  const pins = pzPin($("main"));
+  pzBegin("r");
+  const f = pzRaf(ev => {
     const w = Math.max(140, Math.min(600, window.innerWidth - ev.clientX - 3));
     $("rside").style.width = w + "px";
-  };
+    if (PZ.on) PZ.c.wr++;
+  }), move = f.move;
   const up = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
-    updateTitle();                         // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
+    f.flush();
+    pzEnd(); pzUnpin(pins);
+    pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
@@ -1994,6 +2147,7 @@ function bmPaneMenu(e) {                   // right-click the pane BACKGROUND ->
 
 function bmReveal(nm) {
   setPane("files");
+  treeBuildPath(nm);                            // perf/file-tree: the row may live in a folder that was never expanded
   document.querySelectorAll("#tree .trow.revealed").forEach(r => r.classList.remove("revealed"));
   const r = treeRows.get(nm) || [...document.querySelectorAll("#tree .trow.file")].find(e => e.dataset.file === nm);   // issue #44: PDF rows are not in treeRows (fileRow)
   if (r) { r.classList.add("revealed"); r.scrollIntoView({ block: "nearest" }); }
@@ -2779,13 +2933,18 @@ async function createNote(name, content) {
   return "ok";
 }
 
+// as-encode (#474) harness counter: running total of bytes TextEncoder-encoded on the main thread by saves.
+// Nothing on the save path encodes any more (the byte count comes from write_note), so it stays 0;
+// it is still emitted on every save span so the harness can tell 0 apart from a missing counter.
+const saveEncBytes = 0;
 async function writeNote(name, content, expect) {   // every save funnels here so graphs live-update
   const t0 = perf.now();
   // F1: REJECTS if the bytes did not land. pf-save: -> the file's stamp; `expect` = refuse "stale" unless the disk still has it
-  const st = await inv("write_note", expect ? { name, content, expect } : { name, content });
+  // as-encode (#474): -> { stamp, bytes } (bytes = the UTF-8 size the backend wrote, see WriteRes)
+  const r = await inv("write_note", expect ? { name, content, expect } : { name, content });
   await afterWrite(name);
-  perf.mark("save", t0, { bytes: content.length });
-  return st;
+  perf.mark("save", t0, { bytes: content.length, enc_bytes: saveEncBytes });
+  return r;
 }
 async function afterWrite(name) {           // bookkeeping shared by write + create
   markStale(name);                          // R20: inactive tabs on this note re-read on activation
@@ -2801,6 +2960,7 @@ async function afterWrite(name) {           // bookkeeping shared by write + cre
      + ~75 ms layout, landing in the next keystroke's frame). Any other tab,
      any other note, a NEW note: refresh as before. */
   if (rightOpen && (fresh || rTab !== "bl" || name !== rpNote || rpNote === "-")) rSchedule();   // rsidebar: list panes refresh (200ms)
+  if (CAL) CAL.touched([name]);             // goal cal-core: this note's dots / task mark re-read (that note only)
 }
 
 /* F1 (dataloss-audit): a save that did not land must be VISIBLE and must not
@@ -2853,11 +3013,14 @@ let svqN = 0, svqB = 0;
 function svqTok() { return " [svq:" + svqN + "," + svqB + "]"; }
 // truthy == the bytes are on disk (the stamp string when the backend sent one); with
 // `expect` (pf-save, saveBuf1 only) null == the disk is no longer that stamp, nothing written
+// as-encode (#474): svqB comes from the write result (the backend's UTF-8 byte count). It used to be
+// `new TextEncoder().encode(content).length` here: a whole-note encode on the main thread after
+// every autosave (50k lines = MBs per save), only to feed this census token.
 async function saveNote(name, content, expect) {
-  let st;
-  try { st = await writeNote(name, content, expect); }
+  let r, st;
+  try { r = await writeNote(name, content, expect); st = r && r.stamp; }
   catch (e) { if (expect && errStr(e) === "stale") return null; saveFailed(name, e); return false; }
-  svqN++; svqB = new TextEncoder().encode(content).length;
+  svqN++; svqB = r.bytes;
   requestAnimationFrame(updateTitle);         // publish [svq:] (one coalesced title per frame)
   saveCleared();
   return typeof st === "string" && st ? st : true;
@@ -3108,7 +3271,9 @@ function divider(node) {
     const f0 = node.fractions[i], f1 = node.fractions[i + 1];
     const p0 = row ? e.clientX : e.clientY;
     const min = 0.15 * total;
-    const move = ev => {
+    const pins = pzPin(box);
+    pzBegin("s");
+    const f = pzRaf(ev => {
       if (f0 + f1 < 2 * min || size <= 0) return;
       const df = ((row ? ev.clientX : ev.clientY) - p0) / size * total;
       const a = Math.min(Math.max(f0 + df, min), f0 + f1 - min);
@@ -3116,11 +3281,14 @@ function divider(node) {
       node.fractions[i + 1] = f0 + f1 - a;
       els[0].style.flex = a + " 1 0";
       els[1].style.flex = (f0 + f1 - a) + " 1 0";
-    };
+      if (PZ.on) PZ.c.wr += 2;
+    }), move = f.move;
     const up = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
-      updateTitle();                   // republish [fx:...] census for probes
+      f.flush();                       // the last move's fractions land before updateTitle (persisted by wsTouch)
+      pzEnd(); pzUnpin(pins);
+      pzLater();                       // republish [fx:...] census for probes
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
@@ -4202,7 +4370,7 @@ function feCollapseAll() {
     unfold.clear();
     for (const row of feFoldRows()) {
       const full = row.dataset.folder;
-      if (!shut) unfold.add(full);
+      if (!shut) { unfold.add(full); treeBuildKids(full); }   // perf/file-tree: Expand all builds every folder's file rows
       row.classList.toggle("open", !shut);
       const kids = row.nextElementSibling;
       if (kids && kids.classList.contains("tkids")) kids.classList.toggle("collapsed", shut);
@@ -4280,6 +4448,7 @@ function utArm() {
   if (!utRafT) utRafT = setTimeout(utFrame, 100);
 }
 function updateTitle() {
+  if (PZ && PZ.on) PZ.c.ut++;        // paneresize: a census rebuild requested mid-drag
   const now = performance.now();
   if (utCost > UT_HEAVY && now - utLast < UT_TRAIL && cvLive()) {   // heavy census under a LIVE canvas pan/drag: trail it
     utDue = true;
@@ -4882,6 +5051,7 @@ function utBuild() {             // pane/focus census in the window title (headl
             (rightOpen && rpInfo ? " [rp:" + rpInfo + "]" : "") +
             (rightOpen ? " [rpnote:" + rpNote + "]" : "") +      // lgpanes: the note the right panes render (- = none)
             " [rpn:" + rbN + "]" +                              // F1: backlink repaints ENTERED, so a skipped one is observable
+            pzTok() +                                           // paneresize: census of the last separator drag
             (rtInfo ? " [" + rtInfo + "]" : "") +
             (rightOpen ? " [stx:" + stabCentres() + "]" : "") +   // R33.13: the strip MOVED these — smoke reads them, never guesses
             (jsErr ? " [jserr:" + jsErr + "]" : "") +
@@ -6757,6 +6927,7 @@ async function loadActive(g) {
   if (g.unkEl) g.unkEl.hidden = !(t && t.kind === "unk");
   if (g.emptyEl) g.emptyEl.hidden = true;   // #242: shown again below only while this group is the empty leaf
   if (PVHOST) PVHOST.hide(g, t);   // plugin-views: another tab shows -> this pane's plugin views hide
+  if (PVHOST && PVHOST.sweepShown) try { PVHOST.sweepShown(); } catch (e) { console.error("[plugin] sweep:", e); }   // goal excal-core: a closed plugin-view tab closes its view (restricted mode has no focusTick sweep)
   if (t && t.kind === "unk") {      // W4: a kept leaf we have no view for — say so, keep it, touch nothing
     showEditor(g);                  // stops a graph sim this pane may have been running
     g.status.hidden = true;
@@ -6965,6 +7136,7 @@ async function switchTab(g, i) {
 
 async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED group (R6.3); via:"boot" = auto-open at startup (already inside the boot span)
   const g = fg();
+  { const xr = via !== "boot" ? excalNoteOpen(name, "tab") : null; if (xr && await xr) return; }   // goal excal-core: a drawing note -> the core view
   if (via !== "boot" && PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: a plugin view may own this note (views.js PV.openAs)
   const lt = g.active >= 0 ? g.tabs[g.active] : null;
   if (lt && !lt.kind && lt.link != null && lt.name !== name) return navigate(g, name);  // R13.3: a linked member navigates in place
@@ -6987,6 +7159,7 @@ async function openInTab(name, via = "tab") {   // explorer click -> FOCUSED gro
      IMMEDIATELY RIGHT of the active one, focused, never deduped (REQ-6..9,11,14).
    rowOpen is the one seam the two row kinds share. */
 async function openNewTab(name, g = fg(), end = false) {   // ggclick: a graph click passes the graph's own group; end: append at the END (qsOpenNote, pinned active tab)
+  { const xr = excalNoteOpen(name, "tab"); if (xr && await xr) return; }   // goal excal-core: a drawing note -> the core view
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "tab")) return;   // top5-func: PV.openAs
   await act("note_open", { via: "newtab", tabs: g.tabs.length }, twOpen(async sp => {
     await flushSave(g);
@@ -7010,6 +7183,7 @@ async function rowOpen(name, ev) {
   return navigate(g, name);                                  // REQ-1/2/3 (+ R13.3 linked members follow)
 }
 async function navigate(g, name, anchor) { // wikilink / graph click: replace g's ACTIVE tab, push history
+  { const xr = excalNoteOpen(name, "replace"); if (xr && await xr) return; }   // goal excal-core: a drawing note -> the core view (in place)
   if (PVHOST && PVHOST.openAs && await PVHOST.openAs(g, name, "replace")) return;   // top5-func: PV.openAs (the plugin view replaces the active note tab)
   navInfo = ""; nvRv = "";
   await act("note_open", { via: "link", tabs: g.tabs.length }, twOpen(async sp => {
@@ -7575,7 +7749,12 @@ function treeReconcile(box, want) {
   }
   while (c) { const nx = c.nextSibling; c.remove(); c = nx; }
 }
-function renderNode(node, prefix, depth, out, old, keep) {
+/* perf/file-tree: a folder's FILE rows (notes, canvases, other files) are built on its first expand, not at boot.
+   Folder rows stay eager (every folder count, fold record, drop zone and folder list reads them). `built` = this
+   box gets its file rows now: the root always, a folder once it is open or was ever built (kids._built), or on
+   demand (treeBuildKids: expand, Expand all, reveal, inline rename). An unbuilt file is still LISTED: its key is
+   kept with row null (treeKeep), so [tbuild:] counts entries made / listed exactly as before. */
+function renderNode(node, prefix, depth, out, old, keep, built = true) {
   const want = [];
   for (const d of [...node.dirs.keys()].sort()) {
     const full = prefix ? prefix + "/" + d : d;
@@ -7586,7 +7765,8 @@ function renderNode(node, prefix, depth, out, old, keep) {
       had.row.classList.toggle("open", open);
       had.kids.classList.toggle("collapsed", !open);
       keep.set("f:" + full, had);
-      renderNode(had.row._n, full, depth + 1, had.kids, old, keep);
+      if (open) had.kids._built = true;
+      renderNode(had.row._n, full, depth + 1, had.kids, old, keep, !!had.kids._built);
       want.push(had.row, had.kids);
       continue;
     }
@@ -7605,9 +7785,11 @@ function renderNode(node, prefix, depth, out, old, keep) {
     row.addEventListener("mousedown", e => treeDragStart(e, full, true));   // cv-drop CV-100: a folder row drags onto a board (plugin drop only, never a move)
     const kids = document.createElement("div");
     kids.className = "tkids" + (open ? "" : " collapsed");
+    kids._built = open;                         // perf/file-tree: file rows on the first expand (treeBuildKids)
     row._n = node.dirs.get(d);                  // pf-tree: the folder's CURRENT node (a kept row is re-pointed)
     row.onclick = () => treeClickEaten() ? undefined : act("folder_toggle", { depth: full.split("/").length, open: !unfold.has(full), notes: row._n.notes.length, rows: kids.childElementCount }, () => {
       const o = !unfold.has(full);              // o = it was collapsed, so it opens now
+      if (o) treeBuildKids(full);               // perf/file-tree: the first expand builds the file rows
       o ? unfold.add(full) : unfold.delete(full);
       lsTouch();
       row.classList.toggle("open", o);
@@ -7615,25 +7797,31 @@ function renderNode(node, prefix, depth, out, old, keep) {
       updateTitle();                            // collapseall: [fold:] moves with every folder toggle
     });
     keep.set("f:" + full, { row, kids });
-    renderNode(row._n, full, depth + 1, kids, old, keep);
+    renderNode(row._n, full, depth + 1, kids, old, keep, open);
     want.push(row, kids);
   }
   /* goal canvas-core: .canvas files sort in among the notes by their name without the extension
      (the notes keep exactly their old order; a tie puts the note first); a canvas row opens the canvas view, carries data-canvas
      (never data-note: no note verb addresses it) and a CANVAS tag after its name */
   // goal cv-journeys: the other files (kind 2) sort in the same way, by their name without the extension
+  if (!built) {                                 // perf/file-tree: listed, no element (and no sort) until the folder is built
+    for (const [ks, list] of [["n:", node.notes], ["c:", node.canvases || []], ["f:", node.others || []]])
+      for (const nm of list) { const k = ks + nm, had = old.get(k); if (!had) treeMade++; keep.set(k, had || { row: null }); }
+    treeReconcile(out, want);
+    return;
+  }
   const files = [...node.notes.map(n => [n, 0]), ...(node.canvases || []).map(p => [p, 1]), ...(node.others || []).map(p => [p, 2])]
     .map(([n, c]) => [n, c, c === 1 ? n.replace(/\.canvas$/i, "") : c === 2 ? n.replace(/\.[^./]+$/, "") : n])
     .sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : a[1] - b[1]);
   for (const [nm, isCanvas] of files) {
     const k = "ncf"[isCanvas] + ":" + nm, had = old.get(k);
-    if (had) {
+    if (had && had.row) {
       keep.set(k, had);
       if (isCanvas === 0) treeRows.set(nm, had.row);
       want.push(had.row);
       continue;
     }
-    treeMade++;
+    if (!had) treeMade++;                       // perf/file-tree: a listed entry's first element is not a new entry
     if (isCanvas) {
       const row = isCanvas === 1 ? canvasRow(nm, depth) : fileRow(nm, depth);
       keep.set(k, { row });
@@ -7656,6 +7844,26 @@ function renderNode(node, prefix, depth, out, old, keep) {
   treeReconcile(out, want);
 }
 
+/* perf/file-tree: build a folder's file rows now (its first expand, Expand all, or a consumer that needs a row in it).
+   Idempotent: a built box is left alone. The rows are made exactly as refreshTree would have made them at boot. */
+function treeBuildKids(full) {
+  const had = treeKeep.get("f:" + full);
+  if (!had || !had.kids || had.kids._built) return;
+  had.kids._built = true;
+  const n0 = treeMade;
+  renderNode(had.row._n, full, full.split("/").length, had.kids, treeKeep, treeKeep, true);
+  treeMade = n0;                                // a lazy build makes elements for entries already listed ([tbuild:] = the last tree change)
+  if (treeActive === null) {                    // the open note's row may just have been built (not treeHighlight: that ends a multi-select)
+    const r = treeRows.get(cvActName() || cur());
+    if (r) { r.classList.add("active"); treeActive = r; }
+  }
+}
+/* every folder on the way to a vault path (reveal, inline rename); the rows stay collapsed */
+function treeBuildPath(p) {
+  const parts = String(p || "").split("/");
+  for (let i = 1; i < parts.length; i++) treeBuildKids(parts.slice(0, i).join("/"));
+}
+
 /* goal cv-journeys: an image / PDF / audio / video row. Stock lists every file type it supports in the explorer,
    named without its extension and tagged with it (PNG, PDF, MP3, ...). Here the row is a DRAG SOURCE for a board
    (the file card): it carries data-file (never data-note: no note verb addresses it), opens no view for the
@@ -7670,8 +7878,8 @@ function fileRow(p, depth) {
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
   row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (#485: + Move file to..., Rename...)
-  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
-  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : null;
+  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
+  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
   return row;
 }
@@ -7731,6 +7939,7 @@ function pvHdrTok() {
   return out.length ? " [pvhdr:" + out.join("|") + "]" : "";
 }
 function exRenRow(kind, path) {
+  treeBuildPath(path);                          // perf/file-tree: inline rename of a row in a never-expanded folder
   if (kind === "note") return treeRows.get(path) || [...document.querySelectorAll("#tree .trow.note")].find(r => r.dataset.note === path) || null;
   if (kind === "file") return [...document.querySelectorAll("#tree .trow.file")].find(r => r.dataset.file === path) || null;   // #485
   return [...document.querySelectorAll("#tree .trow.cvfile")].find(r => r.dataset.canvas === path) || null;
@@ -8185,6 +8394,7 @@ async function refreshTree() {
   const [folders, notes, imgs] =
     await Promise.all([inv("list_folders"), inv("list_notes"), inv("list_images")]);
   notesCache = notes;
+  if (CAL) CAL.touched(null);                           // goal cal-core: the note list changed (create / delete / rename)
   const media = await mediaP;
   mediaCache = Array.isArray(media) ? media : [];       // #116: audio embeds resolve against this (set with imgsCache: same memo key)
   imgsCache = imgs;                                     // R29: LP resolves image embeds against this
@@ -8432,6 +8642,8 @@ function scheduleSave(g) {
   // an open bar re-scans. Guarded on `open` so the closed case — i.e. the whole
   // measured typing path (R18) — costs one property read and nothing else.
   if (g.find && g.find.open) fSync(g);
+  // flat-keys (#474): the counts follow the edit (O(1): Ed.WC + doc.length), not the save timer
+  if (g.stWc) stCounts(g);
   // R25.13d/f: the search flash has NO timer and survives typing and undo. The
   // rows it was painted on were just rebuilt, so it is repainted here, at the
   // same choke point, from offsets Ed.replace already mapped through the edit.
@@ -8469,6 +8681,22 @@ function scheduleSave(g) {
    the canvas scan on every save of a typing burst. Any other write, a new note, a tree / canvas
    change (cvLinkDirty) or a watcher event clears it -> the next status recounts as before. */
 function blInvalidate(keep) { for (const g of groups()) if (g.blFor !== keep) g.blFor = null; }
+/* flat-keys (#474): the word / char counts. A CM editor carries its word count (Ed.WC, O(changed) per
+   edit) and its length is the doc's, so they are set on EVERY edit (scheduleSave), in the same frame as
+   the typed character, instead of 250 ms later from the save timer: that deferred status repaint landed
+   inside the next keystroke's paint at 50k lines (the save of a big note takes 70-170 ms). stSet only
+   touches the DOM when the text changed, so the save's updateStatus repaints nothing the edit painted. */
+function stSet(g, w, len) {
+  const a = w + (w === 1 ? " word" : " words"), b = len + (len === 1 ? " char" : " chars");
+  if (g.stWc.textContent !== a) g.stWc.textContent = a;
+  if (g.stCc.textContent !== b) g.stCc.textContent = b;
+}
+function stCounts(g) {
+  const cm = typeof Ed !== "undefined" && Ed.WC ? Ed.cm(g) : null, wc = cm ? cm.state.field(Ed.WC, false) : undefined;
+  if (wc == null) return false;
+  stSet(g, wc, cm.state.doc.length);
+  return true;
+}
 async function updateStatus(g, own) {
   const t0 = g.active >= 0 ? g.tabs[g.active] : null, cvp = cvTabPath(t0);
   if (t0 && t0.kind === "unk" && !g.graphOn) {   // cvf-links CVR-A-097: a canvas tab's status bar = its backlink count
@@ -8484,10 +8712,7 @@ async function updateStatus(g, own) {
   const n = curOf(g);
   if (!n || g.graphOn) { g.status.hidden = true; return; }
   g.stWc.hidden = g.stCc.hidden = false;      // cvf-filecards: a board card note hid them (setCanvasActiveFile)
-  const v = g.editor.value;
-  const w = (v.match(/\S+/g) || []).length;
-  g.stWc.textContent = w + (w === 1 ? " word" : " words");
-  g.stCc.textContent = v.length + (v.length === 1 ? " char" : " chars");
+  if (!stCounts(g)) { const v = g.editor.value; stSet(g, (v.match(/\S+/g) || []).length, v.length); }
   if (own && g.blFor === n) { g.status.hidden = false; return; }
   g.blFor = n;                                // cleared by blInvalidate while the count below is in flight -> recounted next time
   // cvf-links CVR-A-099/100: the count is the linked MENTIONS (a source's link lines) + the canvases' links
@@ -8751,6 +8976,7 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
    here) take their File recovery baseline, as opening them does in stock; a .txt / .json opens nothing. */
 let qsFiles = [];
 async function qsOpenFile(p, ev, how) {
+  if (/\.excalidraw$/i.test(p) && excalOn()) return openExcal(p, ev, how);   // goal excal-core: a plain drawing opens in the core view
   if (Ed.isPdf(p)) return openPdf(p, ev, how);
   if (Ed.isImg(p)) return openImage(p, ev, how);
   if (Ed.isAudio(p)) return openAudio(p, ev, how);
@@ -8948,6 +9174,7 @@ async function qsOpenNote(n, how) {
    Never while the inline title is open: the rename surface owns the keyboard. */
 function qsFocusEd() {
   if (titleEditing()) return;
+  if (excalFocusShown()) return;   // goal excal-core: an opened drawing (plain or note route) takes the keyboard like a note does
   const g = state && fg(); const t = g && g.active >= 0 ? g.tabs[g.active] : null;
   if (t && !t.kind && isLp(t.mode) && g.lp && g.lp.isConnected) g.lp.focus({ preventScroll: true });
 }
@@ -9183,6 +9410,54 @@ let CANVAS = null;
     } catch (e) { console.error("[canvas] core plugin:", e); CANVAS = null; }
   }
 }
+/* goal excal-core: the Excalidraw core plugin (ui/plugins/excalidraw.js), upstream @excalidraw/excalidraw 0.18.1
+   (MIT). Factory taken ONCE here and removed from window. OFF by default: on only by the Core plugins switch
+   (core-plugins.json "excalidraw", per vault; settings.js boot read). .excalidraw.md = a note (read_note /
+   write_note); plain .excalidraw through excal_io (vault-confined). Network: deps.net = the app-side grant (Rust
+   excalnet.rs, per vault folder, native consent on enable); ON adds only Browse libraries via open_external. */
+let EXCAL = null;
+{
+  const f = window.__osExcalFactory;
+  try { delete window.__osExcalFactory; } catch (_) {}
+  if (PLG && typeof f === "function") {
+    const ip = PLG.app.internalPlugins;
+    try {
+      EXCAL = f({
+        X: PLG.X, app: PLG.app, config: ip.config,
+        read: (p, kind) => kind === "excalidraw.md" ? inv("read_note", { name: String(p).replace(/\.md$/i, "") })
+                                                    : inv("excal_io", { op: "read", path: p }),
+        // a drawing note is saved like a note (write_note: index + watcher + File recovery stay in step);
+        // a plain drawing through excal_io (an EXISTING .excalidraw leaf only, vault-confined)
+        write: async (p, kind, text) => {
+          if (kind === "excalidraw.md") { await writeNote(String(p).replace(/\.md$/i, ""), text); return; }
+          await inv("excal_io", { op: "write", path: p, data: text });
+        },
+        fileOf: p => { try { return PLG.app.vault.getAbstractFileByPath(p) || null; } catch (_) { return null; } },
+        theme: () => (document.body && document.body.classList.contains("theme-dark")) ? "dark" : "light",
+        lang: () => (window.I18N && I18N.lang && I18N.lang()) || "en",
+        // "Allow network access": the app-side grant only (Rust excalnet.rs); set(true) asks natively, set(false) never asks
+        net: { get: () => inv("excal_net_get"), set: on => inv("excal_net_set", { on: on === true }) },
+        // the one way out (Browse libraries / an element link, network ON only): open_external, scheme re-checked in Rust
+        openExternal: url => inv("open_external", { url }),
+        // embedded vault images (ui/plugins/excalidraw/media.js): the existing image index + #144 Render media
+        // switch; decode = the pixel-cap probe (an <img> on the opensidian-img: URL, never markup)
+        listImages: () => inv("list_images"),
+        mediaOn: () => !!(typeof Ed !== "undefined" && Ed.mediaOn && Ed.mediaOn()),
+        decode: url => new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => res({ width: im.naturalWidth, height: im.naturalHeight });
+          im.onerror = () => rej(new Error("image did not decode"));
+          im.src = url;
+        }),
+        notify: m => say(m, "excalidraw"),
+        changed: () => { updateTitle(); exRibbonSync(); },
+        // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts OFF
+      });
+      ip.plugins.excalidraw = EXCAL.plugin;
+      EXCAL.plugin.load().catch(e => console.error("[excalidraw] load:", e));
+    } catch (e) { console.error("[excalidraw] core plugin:", e); EXCAL = null; }
+  }
+}
 /* goal cv-vault CV-108: the ribbon's "Create new canvas" button. Built here (not in index.html) and shown only
    while the canvas view type is registered (core plugin on); a click makes the canvas in the active file's
    folder, like the command. Visibility follows enable/disable through cvRibbonSync. */
@@ -9200,6 +9475,90 @@ var cvRibbonBtn = (() => {   // var: canvasTok may run before this line
   return b;
 })();
 function cvRibbonSync() { if (cvRibbonBtn) cvRibbonBtn.hidden = !(CANVAS && CANVAS.isRegistered()); }
+/* goal excal-core: open / create drawings. The core view serves only while registered (on, and not stepped aside
+   for the community Excalidraw plugin); off -> a plain .excalidraw opens nothing, as any unknown type. */
+function excalOn() { try { return !!(EXCAL && EXCAL.isRegistered()); } catch (_) { return false; } }   // try: TDZ-safe if a row is built before EXCAL exists
+async function openExcal(path, ev, how) {   // how: as openPdf — undefined = by the event (plain in place, ctrl/middle new tab) | "tab" | "split"
+  if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  if (!how) how = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
+  const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
+  await leaf.setViewState({ type: EXCAL.VIEW, state: { file: path }, active: true });
+  return leaf;
+}
+/* goal excal-core: a drawing NOTE (name.excalidraw.md, or excalidraw-plugin frontmatter) opens in the core view from
+   every native note open (explorer, switcher, wikilink). Direct, like a plain .excalidraw: PV.openAs only runs once a
+   plugin host exists (PVHOST), which restricted mode never has. how: "replace" -> in place, else a new tab. */
+/* SYNCHRONOUS decision: null = not routed, the caller goes on without an await yield (restricted mode has no PVHOST,
+   so these opens ran synchronously up to their own first await before this route existed; a yield here regressed
+   the reopen of a plain drawing). Only a routed open returns a Promise<bool>. */
+function excalNoteOpen(name, how) {
+  if (!excalOn() || typeof EXCAL.isDrawingNote !== "function") return null;
+  const p = String(name) + ".md";
+  if (!EXCAL.isDrawingNote(p)) return null;
+  /* only a drawing note that EXISTS: "X.excalidraw" is also the name a plain drawing's tab carries, and
+     X.excalidraw.md must never be opened (or created) for it */
+  /* existence from the native note list (list_notes): restricted mode has no populated plugin vault index */
+  let f = Array.isArray(notesCache) && notesCache.includes(String(name));
+  if (!f) { try { f = !!PLG.app.vault.getAbstractFileByPath(p); } catch (_) {} }
+  if (!f) { exNop.miss++; exNop.last = "miss:" + name; return null; }
+  /* already shown: never reload a live view in place (a reload would drop its unsaved scene) */
+  let open = []; try { open = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW).filter(l => l && l.view && l.view.path === p); } catch (_) {}
+  if (open.length && how === "replace") { exNop.keep++; exNop.last = "keep:" + name; return Promise.resolve(true); }
+  exNop.open++; exNop.last = how + ":" + name;
+  return openExcal(p, null, how === "replace" ? "here" : "tab").then(l => !!l);
+}
+/* the drawing shown in the focused pane takes the keyboard (switcher / palette open path, qsFocusEd); true = handled */
+function excalFocusShown() {
+  if (!excalOn()) return false;
+  if (modalKind && !$("modal").hidden) { exFx.closed++; closeModal(); }   // a switcher/palette left open by the route: closed exactly as mdRun does
+  let ls = []; try { ls = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW); } catch (_) { return false; }
+  for (const l of ls) {
+    const v = l && l.view, h = v && v.hostEl;
+    if (h && h.isConnected && h.getClientRects().length && typeof v.grabFocus === "function") { v.grabFocus(); return true; }
+  }
+  return false;
+}
+const exNop = { open: 0, keep: 0, miss: 0, last: "-" };   // diagnostic counters of the drawing-note route
+/* focus/modal census [exfx:] (diagnostic, harness item13): is any prompt/modal still in the DOM and shown, where
+   document focus is, whether it sits inside the shown drawing view, whether the page has OS focus at all, and the
+   live DOM selection (a native selection over the editor = the drag selected text instead of reaching the canvas) */
+const exFx = { closed: 0 };
+const exShown = el => !!(el && el.isConnected && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
+CENSUS.push(() => {
+  if (!excalOn()) return "";
+  const dsc = el => !el || !el.tagName ? "-" : (el.tagName.toLowerCase() + (typeof el.className === "string" && el.className.trim() ? "." + el.className.trim().split(/\s+/)[0] : "") + (el.id ? "#" + el.id : "")).replace(/[^A-Za-z0-9_.#-]/g, "_").slice(0, 32);
+  let mc = 0, pr = 0, aiv = 0, sel = "-";
+  try { for (const e of document.querySelectorAll(".modal-container")) if (exShown(e)) mc++; } catch (_) {}
+  try { for (const e of document.querySelectorAll(".prompt, .prompt-input")) if (exShown(e)) pr++; } catch (_) {}
+  const a = document.activeElement;
+  try { for (const h of document.querySelectorAll(".os-excalidraw-host")) if (exShown(h) && a && h.contains(a)) aiv = 1; } catch (_) {}
+  try { const s = getSelection(); sel = s ? s.rangeCount + "/" + Math.min(String(s).length, 9999) : "-"; } catch (_) {}
+  let hf = "-"; try { hf = document.hasFocus() ? 1 : 0; } catch (_) {}
+  return " [exfx:mk=" + (modalKind || "-") + ",mh=" + ($("modal").hidden ? 1 : 0) + ",mc=" + mc + ",pr=" + pr + ",ae=" + dsc(a) +
+    ",aiv=" + aiv + ",hf=" + hf + ",sel=" + sel + ",cl=" + exFx.closed + "]";
+});
+CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" +
+  (EXCAL.loadLog ? " [exld:" + EXCAL.loadLog.n + "|" + String(EXCAL.loadLog.last).replace(/[|\]\[]/g, "_") + "]" : "") : "");
+/* "Excalidraw: Create new drawing" (command + ribbon): a NEW plain Untitled[ N].excalidraw (upstream JSON, empty
+   scene) in the active file's folder through excal_io create (O_EXCL: an existing name is never overwritten, the
+   next free name is taken), opened in a new tab. */
+async function cmdNewExcal(folder) {
+  if (!state) return null;
+  if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
+  let body;
+  try { body = await EXCAL.newFileText(); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
+  for (let i = 0; i < 100; i++) {
+    const p = dir + "Untitled" + (i ? " " + i : "") + ".excalidraw";
+    try { await inv("excal_io", { op: "create", path: p, data: body }); }
+    catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "excalidraw"); return null; }
+    await refreshTree();
+    await openExcal(p, null, "tab");
+    return p;
+  }
+  say("Could not find a free name for the new drawing", "excalidraw");
+  return null;
+}
 var wsmRibbonBtn = (() => {                 // after cvRibbonBtn in the strip: no existing button moves
   const rb = document.getElementById("ribbon");
   if (!rb) return null;
@@ -9219,6 +9578,21 @@ if (CANVAS) {
   }
   setTimeout(cvRibbonSync, 0);
 }
+var exRibbonBtn = (() => {                  // last in the strip, hidden while off: no existing button moves
+  const rb = document.getElementById("ribbon");
+  if (!rb || !EXCAL) return null;
+  const b = document.createElement("button");
+  b.id = "exribbonbtn";
+  b.title = "Create new drawing";
+  b.setAttribute("aria-label", "Create new drawing");
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>';
+  b.hidden = true;
+  b.addEventListener("click", () => cmdNewExcal(cvActiveFolder()));
+  rb.appendChild(b);
+  return b;
+})();
+function exRibbonSync() { if (typeof exRibbonBtn !== "undefined" && exRibbonBtn) exRibbonBtn.hidden = !excalOn(); }
+setTimeout(exRibbonSync, 0);
 /* #116 the Audio recorder core plugin (stock 1.13.7 "audio-recorder": ribbon lucide-mic "Start/stop recording",
    commands audio-recorder:start / :stop, Recording YYYYMMDDHHmmss in the attachment folder, embed at the cursor).
    ON by default (#139, operator 2026-11-16: absent core-plugins.json key => on, an explicit false is respected); exposed in app.internalPlugins (config["audio-recorder"]); the on/off persists
@@ -9508,6 +9882,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
 }
 function dnOn() { return !!(DN && DN.plugin.enabled && DN.plugin._loaded); }
 function frOn() { return !!(typeof FR !== "undefined" && FR && FR.on()); }   // goal fh098: File recovery core plugin on (ui/filerec.js)
+function calOn() { return !!(typeof CAL !== "undefined" && CAL && CAL.on()); }   // goal cal-core: Calendar core plugin on (ui/calendar.js)
 /* the effective settings, read as obsidian-daily-notes-interface reads instance.options (format || default, trimmed
    folder / template); a folder / template is vault-relative ("/Daily/" = "Daily", "Templates/Daily.md" = the note
    "Templates/Daily") */
@@ -11867,6 +12242,7 @@ const CMDS = [
   ["audio-recorder:start",     "Audio recorder: Start recording audio", [],                     () => {} /* #295: wired by the Audio recorder block (no page-global start) */, () => !!(AREC && AREC.on() && !AREC.recording())],
   ["audio-recorder:stop",      "Audio recorder: Stop recording audio",  [],                     () => AREC && AREC.stop(), () => !!(AREC && AREC.on() && AREC.recording())],
   ["canvas:new-file",          "Canvas: Create new canvas",           [],                       () => cmdNewCanvas(cvNewCanvasFolder()), CV_PALETTE_HIDE_OFF ? () => !!(CANVAS && CANVAS.isRegistered()) : null],
+  ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(cvActiveFolder()), excalOn],   // goal excal-core: offered only while the core view serves
   // issue #115: the Daily notes core plugin's three commands (stock ids + names); offered only while it is on
   // (when = the palette; coreOff below = Hotkeys and app.commands), as stock registers / unregisters them
   ["daily-notes",              "Daily notes: Open today's daily note", [],                      () => dnOpenToday("cmd"), dnOn],
@@ -11874,6 +12250,10 @@ const CMDS = [
   ["daily-notes:goto-next",    "Daily notes: Open next daily note",   [],                       () => dnStep(1), dnOn],
   // goal fh098: the File recovery core plugin's one command (stock A4), offered only while it is on (ui/filerec.js)
   ["file-recovery:open",       "File recovery: Open local history",   [],                       () => FR && FR.openActive(), frOn],
+  // goal cal-core: the Calendar core plugin's three commands (ui/calendar.js), offered only while it is on; ids differ from the community plugin's calendar:*
+  ["calendar-core:open-view",          "Calendar: Open view",           [],             () => CAL && CAL.openView(), calOn],
+  ["calendar-core:open-weekly-note",   "Calendar: Open Weekly Note",    [],             () => CAL && CAL.openThisWeek(), calOn],
+  ["calendar-core:reveal-active-note", "Calendar: Reveal active note",  [],             () => CAL && CAL.reveal(), calOn],
   ["editor:delete-paragraph",  "Delete paragraph",                    ["ctrl+d"],               () => edLine(() => null)],
   ["editor:insert-attachment", "Insert attachment",                   [],                       cmdAttach],
   ["editor:follow-link",       "Follow link under cursor",            ["alt+enter"],            () => { const n = linkAtCaret(); if (n) navigate(fg(), n); }],
@@ -11950,6 +12330,8 @@ const CMDS = [
 // issue #115: a core plugin's command is not registered while the plugin is off (Hotkeys, app.commands, a bound chord)
 for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes:")) c.coreOff = () => !dnOn();
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
+for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
+for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;
@@ -14023,6 +14405,7 @@ const VAULT_SEP_WIN = /Win/.test(navigator.platform);
 function vaultName(p) { return VAULT_SEP_WIN ? (p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p) : base(p); }
 
 function showPicker() {
+  if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the picker window was never hidden; no boot cover over it
   pmode = null;
   $("picker").hidden = false;
   // respinperf: the startscr logo loads when a picker SHOWS, not at every boot. As
@@ -14257,12 +14640,15 @@ async function enterVault() {
   wsmRefresh();                      // #94: the saved layouts of THIS vault, for the census and the manager (unawaited)
   perf.mark("boot", 0, { notes: names.length });   // perf: page start -> vault ready (first note rendered)
   Ed.fontWarm(fg());   // perfslow: the live preview's faces are built in idle time after boot, not inside the first note open that shows them
+  if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the window was mapped at page start under one cover; the whole workspace appears now, in one step
   switchReveal();   // item 14: a switch-started window shows itself only now, at the old window's rect
   // #281 startup reveal: a vault-boot window is HIDDEN until here — layout, vault theme + snippets,
   // tree and restored tabs are in, so the first frame the user sees is the whole workspace, not
   // the parts arriving one by one. Unawaited, nothing after it waits on it. Community plugins load
   // AFTER (below, unawaited): they never hold the reveal, and the backend shows the window anyway
   // at reveal::FALLBACK if this line is never reached (a throw above, a stalled webview).
+  // ftree-fast: ui/boot.js already asked for the map at page start (the cover above hid the boot);
+  // this call is the backstop when that early call never reached the backend.
   inv("boot_reveal").catch(() => {});
   // issue #115: the Daily notes core plugin reads the vault's core-plugins.json + daily-notes.json (on/off, options),
   // then autorun opens today's note — after the boot mark and the reveal, before community plugins load (Calendar /
@@ -14270,6 +14656,8 @@ async function enterVault() {
   if (DN) { try { await DN.boot(); } catch (e) { console.error("[daily-notes] boot:", e); } }
   // goal fh098: File recovery reads core-plugins.json + file-recovery.json (on/off, interval, history length)
   if (FR) { try { await FR.boot(); } catch (e) { console.error("[file-recovery] boot:", e); } }
+  // goal cal-core: the Calendar core plugin reads this vault's record (on/off + options; none = off)
+  if (CAL) { try { await CAL.boot(); } catch (e) { console.error("[calendar] boot:", e); } }
   // plugin-loader: enabled community plugins load once the vault is on screen (after the boot
   // mark), unawaited. Restricted mode (the default) = one plugins_state call, no plugin code.
   if (window.__osPluginHost && __osPluginHost.boot) __osPluginHost.boot(vaultPath);
@@ -14441,6 +14829,7 @@ async function onVaultChanged(c) {
     const dg = await EdSync.follow(n, ext, null, !EdSync.held());   // R17.8: another process wrote it (a Restore runs with File recovery open)
     for (const h of dg) await EdSync.saveMerged(h, n);
   }
+  if (CAL) CAL.touched([...c.modified, ...c.removed, ...(c.added || []), ...c.renamed.flat()]);   // goal cal-core: before refreshTree repaints it
   await refreshTree();
   await refreshBm();
   for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
@@ -15148,6 +15537,9 @@ function wcPaint() {
   const on = OS_LINUX && wcSet === "round" && wcSt.comp && !wcSt.max && !wcSt.full && !wcSt.tiled;
   document.documentElement.classList.toggle("os-wcomp", OS_LINUX && wcSt.comp);   // #439: the structure, built once (style.css)
   document.documentElement.classList.toggle("os-wround", on);                    // the radius only
+  // goal ftree-fast: ui/boot.js keeps html AND body clear (html.os-bootclr) from page start until the
+  // corners are known here, so no boot frame paints the 4 corner pixels (wincorner c1); square: painted now
+  document.documentElement.classList.remove("os-bootclr");
   // a LIVE square -> round switch: once the round frame is painted, have main.rs re-create the
   // window's surface (win_rect reshape) — the old opaque corner pixels survive otherwise (wcbr10)
   if (on && wcOn === false) requestAnimationFrame(() => requestAnimationFrame(() => inv("win_rect", { reshape: true }).catch(() => {})));
@@ -15157,7 +15549,7 @@ function wcPaint() {
 async function wcApply() {
   if (!OS_LINUX) return;
   const seq = ++wcSeq;
-  let r; try { r = await inv("win_rect"); } catch (_) { return; }
+  let r; try { r = await inv("win_rect"); } catch (_) { document.documentElement.classList.remove("os-bootclr"); return; }   // no answer: the old square picture
   if (seq !== wcSeq) return;               // a newer ask is in flight: it paints
   wcSt = { max: !!r.max, full: !!r.full, tiled: !!r.tiled, comp: !!r.comp };
   wcPaint();
@@ -15592,6 +15984,7 @@ function hkKey(e) {                          // keyboard while settings is open
     renderHk();
     return $("hkfilter") && $("hkfilter").focus();
   }
+  if (e.key === "Escape" && menuEl && menuEl.dataset.mt === "calsp") { e.preventDefault(); return closeMenu(); }   // goal cal-core: a Calendar pane dropdown closes, Settings stays
   if (e.key === "Escape") { e.preventDefault(); return closeSettings(); }
   const c = keymap[chordOf(e)];
   if (c && c.id === "app:open-settings") { e.preventDefault(); closeSettings(); }

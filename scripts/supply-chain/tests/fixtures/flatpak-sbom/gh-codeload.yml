@@ -1,4 +1,4 @@
-app-id: dev.koto.opensidian
+app-id: com.madewithtea.opensidian
 runtime: org.gnome.Platform
 runtime-version: '49'
 sdk: org.gnome.Sdk

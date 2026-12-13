@@ -16,7 +16,7 @@
 # packaging/flatpak/build.sh, which generates it and then builds. The build
 # itself needs NO network (flatpak-builder gives the build sandbox no network
 # unless --share=network is asked for, and we never ask).
-app-id: dev.koto.opensidian
+app-id: com.madewithtea.opensidian
 runtime: org.gnome.Platform
 runtime-version: '49'
 sdk: org.gnome.Sdk
@@ -106,13 +106,13 @@ modules:
       # launcher icon = the official logo (packaging/linux/render-icons.sh renders
       # the PNGs from opensidian.svg; the svg itself is the scalable icon)
       - for s in 128 256 512; do install -Dm644 packaging/linux/icons/$s.png
-        /app/share/icons/hicolor/${s}x${s}/apps/dev.koto.opensidian.png; done
+        /app/share/icons/hicolor/${s}x${s}/apps/com.madewithtea.opensidian.png; done
       - install -Dm644 packaging/linux/opensidian.svg
-        /app/share/icons/hicolor/scalable/apps/dev.koto.opensidian.svg
-      - install -Dm644 packaging/flatpak/dev.koto.opensidian.desktop
-        /app/share/applications/dev.koto.opensidian.desktop
-      - install -Dm644 packaging/flatpak/dev.koto.opensidian.metainfo.xml
-        /app/share/metainfo/dev.koto.opensidian.metainfo.xml
+        /app/share/icons/hicolor/scalable/apps/com.madewithtea.opensidian.svg
+      - install -Dm644 packaging/flatpak/com.madewithtea.opensidian.desktop
+        /app/share/applications/com.madewithtea.opensidian.desktop
+      - install -Dm644 packaging/flatpak/com.madewithtea.opensidian.metainfo.xml
+        /app/share/metainfo/com.madewithtea.opensidian.metainfo.xml
     sources:
       # The checkout being built. For a Flathub submission this becomes
       #   - type: git
