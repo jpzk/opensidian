@@ -63,6 +63,9 @@ async function navigate(g, name) { CALLS.push('navigate'); if (g.active < 0) { g
 async function openInTab(name) { CALLS.push('openInTab'); }
 async function splitWith() { CALLS.push('split'); }
 async function openCanvas() {} async function qsOpenFile() {}
+// goal excal-core (#519): openNewTab first asks excalNoteOpen; null = "not a drawing note" (its contract for every
+// non-drawing name, synchronous, no await yield) -> the note-tab path under test runs unchanged
+function excalNoteOpen(name, how) { CALLS.push('excalNoteOpen'); return null; }
 function qsFocusEd() {}
 function tord() { return G.tabs.map(function (t, i) { return t.name + (t.pinned ? '^' : '') + (i === G.active ? '*' : ''); }).join('|'); }
 function pick(n, ev) { var it = qsItems().find(function (x) { return x.label === n; }); DONE = ''; it.run(ev || {}).then(function () { DONE = 'ok'; }, function (e) { DONE = 'ERR ' + e; }); }
