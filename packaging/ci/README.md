@@ -46,6 +46,16 @@ binary and both AppImages are built inside a pinned Fedora 44 container.
   Requires must be met by the pinned set. Gates: portable AppImage on ubuntu-26.04 and
   Fedora 44, deb on ubuntu-26.04, rpm on Fedora 44 (installed binary sha256 == AppImage
   binary). Info only: ubuntu-24.04, debian-12 (glibc floor, digest-pinned image).
+- `mcp-smoke.sh [binary]`: agent access end to end on a debug or release binary (Xvfb,
+  xdotool, python3; temp HOME). PASS iff the first-connect dialog is answered, tools/list
+  has 20 tools in Suggest mode, note_read works, note_propose_edit leaves the note's bytes
+  unchanged and note_edit is refused naming Edit mode. See src-tauri/mcp-core/README.md.
+- `mcp-tcp-smoke.sh [binary]`: per-vault access and the optional TCP transport (Xvfb,
+  xdotool, curl; temp HOME, two vaults). PASS iff vault A's TCP port answers 401 without
+  or with a wrong token, 403 for a foreign Origin or Host, 405 for GET, and 200 with a
+  server-made session id only after the native connect question is answered Allow; and
+  vault B (own switch off, core-plugins.json saying on) has no socket, no open port, and
+  `--mcp --vault B` is refused.
 - `ubuntu-host-libs.sh` (ubuntu-26.04 rows only): the stock runner is headless, and the
   portable leaves the GL/X/font class (+ zlib, gpg-error, gssapi-krb5, libmount, sqlite3)
   to the host by policy. Before the PORTABLE launch it installs every `name=version` pin of
