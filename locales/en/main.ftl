@@ -478,6 +478,33 @@ agent-section-askdeny = Never ask about
 agent-askdeny-desc = Refused calls you answered with Always deny. They stay refused without a question and are only counted. Removing one asks in a system window.
 agent-askdeny-none = Nothing here.
 agent-askdeny-remove = Remove
+agent-advanced = Advanced
+agent-save = Save
+agent-discard = Discard
+agent-save-desc = Saves every change above at once. A system window lists each one (before -> after); Cancel there keeps everything as it was.
+agent-status-not-served = Status: on, but this vault is not served
+agent-snip-tcp = Claude Code over TCP
+agent-tcp = Offer this vault on a TCP port
+agent-tcp-desc = For agents that connect by URL (MCP Streamable HTTP), e.g. a harness on another machine through Tailscale or an SSH tunnel. Off by default; the socket keeps working either way. Every request needs this vault's token, and every new connection still asks you in a system window.
+agent-tcp-listening = Listening: http://{ $addr }/mcp
+agent-tcp-closed = On, but not listening (the main switch or this vault is off, or the port could not be opened: see the log).
+agent-tcp-port = Port
+agent-tcp-port-desc = A port number, or auto: the first free port in { $range }. A port another vault uses is refused.
+agent-tcp-port-bad = The port is a number from 1 to 65535, or auto.
+agent-tcp-bind = Address
+agent-tcp-bind-desc = 127.0.0.1 (this computer only) unless the network option is on. For a tailnet, prefer tailscale serve to the loopback port, or enter this machine's Tailscale address. Never a public interface: there is no TLS.
+agent-tcp-network = Reachable from the network
+agent-tcp-network-desc = Lets the address above be a non-loopback one (a Tailscale 100.x address, 0.0.0.0, …). Anyone who can reach it and has the token can ask to connect.
+agent-tcp-network-on = On: this vault's port may be reachable from other machines.
+agent-tcp-network-need = A non-loopback address needs the network option.
+agent-tcp-network-addr = Enter the non-loopback address first (e.g. this machine's Tailscale address).
+agent-tcp-net-warn = Reachable from the network
+agent-tcp-token = Token
+agent-tcp-token-none = Made when TCP is first turned on.
+agent-tcp-token-set = Set. Send it as the Authorization: Bearer header. Show opens a system window with a Copy button; Regenerate ends its use at once.
+agent-tcp-token-made = Set, made { $date }. Send it as the Authorization: Bearer header. Show opens a system window with a Copy button; Regenerate ends its use at once.
+agent-tcp-show = Show
+agent-tcp-regen = Regenerate
 
 # --- excalidraw core plugin ---
 ## Core Excalidraw plugin. Keys requested by excal-core (coord/excal/strings-request.md); English byte-identical.

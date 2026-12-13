@@ -395,7 +395,7 @@ mod tests {
             let Some((id, tail)) = part.split_once('"') else { continue };
             let id = format!("agent-{id}");
             n += 1;
-            let Some(want) = en(&id, &[]).or_else(|| format_in("en", &id, &[("n", "N"), ("error", "E"), ("program", "P"), ("name", "N"), ("v", "V"), ("path", "P")])) else {
+            let Some(want) = en(&id, &[]).or_else(|| format_in("en", &id, &[("n", "N"), ("error", "E"), ("program", "P"), ("name", "N"), ("v", "V"), ("path", "P"), ("addr", "A"), ("range", "R"), ("date", "D")])) else {
                 bad.push(format!("{id}: not in en"));
                 continue;
             };
