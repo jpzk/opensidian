@@ -471,7 +471,7 @@
     });
     const sep = () => { const l = m.items[m.items.length - 1]; if (l && titleOf(l) !== null) m.addSeparator(); };
     const zoom = () => item(I18N.m("Zoom to selection"), () => zoomSel(c));
-    const remove = (label) => { sep(); item(label || "Remove", () => c.deleteSelection(), { warn: true }); };
+    const remove = (label) => { sep(); item(label || "Remove", () => c.deleteSelection(), { warn: !label }); };   // #471: stock reds the card / group / connection Remove, not the selection menu's Delete
     let ev = "canvas:menu", arg = c, fix = null;
     if (n) {
       if (!c.selection.has(n)) c.select(n, false);
