@@ -13392,7 +13392,21 @@ async function startGraph(g, cfg) {
   // cv.onwheel is the ONLY writer of view.scale besides the two ggkeep restores (the tab's own
   // last view on a switch back, and graph.json scale snapped to a notch on a fresh open); no fit/reset button or key sets it,
   // and the local graph shares this startGraph, so the recon §1 bound there covers every view.
-  const view = { scale: 1, tx: cssW / 2, ty: cssH / 2, notch: 0, ax: null, ay: null, wx: 0, wy: 0 };
+  // cw/ch: the canvas CSS size tx/ty were last laid out for (#521, keepCentre below).
+  const view = { scale: 1, tx: cssW / 2, ty: cssH / 2, notch: 0, ax: null, ay: null, wx: 0, wy: 0, cw: cssW, ch: cssH };
+  // #521: the pane changed size (divider drag, a closed tab/split taking the room, Split down,
+  // a resize while the tab was hidden) — the world point at the view centre stays at the view
+  // centre, zoom untouched, as stock does: t moves by half the size change. 0 x 0 (hidden or
+  // collapsed) is not a size; the change lands when the canvas has one again. The wheel anchor is
+  // a canvas px, so it is dropped. true = the camera moved (caller redraws).
+  const keepCentre = () => {
+    if (!(cssW > 0 && cssH > 0)) return false;
+    const dw = view.cw > 0 ? cssW - view.cw : 0, dh = view.ch > 0 ? cssH - view.ch : 0;
+    view.cw = cssW; view.ch = cssH;
+    if (!dw && !dh) return false;
+    view.tx += dw / 2; view.ty += dh / 2; view.ax = null; view.ay = null;
+    return true;
+  };
   const GZ_OUT = 47, GZ_IN = -20, GZ_MIN = 1 / 128, GZ_MAX = 8;   // the wheel lattice, see cv.onwheel
   const notchScale = n => n === 0 ? 1 : Math.min(GZ_MAX, Math.max(GZ_MIN, Math.pow(0.9, n)));
   // Obsidian force defaults (R16.1) and the gains that turn a slider value into
@@ -13466,6 +13480,7 @@ async function startGraph(g, cfg) {
   if (prevK) {
     for (const p of N) { const o = prevK.pos.get(p.n); if (o) { p.x = o.x; p.y = o.y; p.vx = o.vx; p.vy = o.vy; kept++; } }
     Object.assign(view, prevK.v);
+    keepCentre();                      // #521: the pane changed size while the tab was away
   }
   const toWorld = (sx, sy) =>
     [(sx - view.tx) / view.scale, (sy - view.ty) / view.scale];
@@ -14073,12 +14088,16 @@ async function startGraph(g, cfg) {
     return N.map(p => ({ n: p.n, kind: p.kind, col: p.col, x: Math.round(r.left + p.x * view.scale + view.tx), y: Math.round(r.top + p.y * view.scale + view.ty) }));
   };
   running = true; step();
-  // canvas resized (pane split / window): keep the bitmap crisp, redraw (world unchanged)
+  // canvas resized (pane split / window): keep the bitmap crisp, keep the view centre (#521), redraw
   if (g.ro) g.ro.disconnect();
   if (window.ResizeObserver) {
     const ro = g.ro = new ResizeObserver(() => {
-      if (cv.hidden || !g.graphOn || g.simGen !== gen) { ro.disconnect(); return; }
-      if (fitDpr()) redraw();          // gh-graphdpr: backing = round(css x dpr)
+      if (!g.graphOn || g.simGen !== gen) { ro.disconnect(); return; }
+      // #521: hidden is not the end of this view (it disconnected here on its first hidden callback,
+      // so every later size change was missed); the size it comes back at is compared then
+      if (cv.hidden) return;
+      const fit = fitDpr();            // gh-graphdpr: backing = round(css x dpr)
+      if (keepCentre() || fit) redraw();
     });
     ro.observe(cv);
   }
