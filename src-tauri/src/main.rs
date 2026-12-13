@@ -6104,6 +6104,36 @@ fn wframe_own_inset(w: &tauri::WebviewWindow) {
 #[cfg(not(target_os = "linux"))]
 fn wframe_own_inset(_w: &tauri::WebviewWindow) {}
 
+/// #444 "resize mouse appears even when maximized": ui/main.js hides its eight resize grips while
+/// the window is maximized or fullscreen (wrzPaint, from win_rect's GDK state). The page must hear
+/// EVERY state change, whoever made it (our button, a double-click on the strip, a keyboard chord,
+/// the WM's own keys or menu): GDK's window-state-event is that one place. A maximize that keeps
+/// the size (a window already as big as the screen) fires no DOM resize, so this is not optional.
+/// No payload: the page re-asks win_rect (the state it paints from stays one source).
+#[cfg(target_os = "linux")]
+fn win_state_events(w: &tauri::WebviewWindow) {
+    let w2 = w.clone();
+    let r = w.run_on_main_thread(move || {
+        use gtk::prelude::WidgetExt;
+        let Ok(gw) = w2.gtk_window() else {
+            eprintln!("[win_state] no GTK window: state changes reach the page only through resize/focus");
+            return;
+        };
+        let w3 = w2.clone();
+        gw.connect_window_state_event(move |_, e| {
+            use tauri::Emitter;
+            eprintln!("[win_state] changed={:?} now={:?}", e.changed_mask(), e.new_window_state());
+            let _ = w3.emit("win-state", ());
+            gtk::glib::Propagation::Proceed
+        });
+    });
+    if let Err(e) = r {
+        eprintln!("[win_state] could not wire window-state-event: {e}");
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn win_state_events(_w: &tauri::WebviewWindow) {}
+
 /// the response hook of the page window: an HTML page (the only responses
 /// Tauri gives a CSP header) gets the header of the vault's trust state
 fn page_csp(h: &tauri::AppHandle, res: &mut tauri::http::Response<std::borrow::Cow<'static, [u8]>>) {
@@ -6346,6 +6376,8 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // R33 (T2 099 wmframe): the frame's resize grips are ours, not tauri's 5 px inset. FIRST
     // with_webview after build: it must run before sec_clip_gate connects its own press handler.
     wframe_own_inset(&w);
+    // #444: every WM state change (maximize / fullscreen / restore) reaches the page (resize grips)
+    win_state_events(&w);
     // #116: the microphone gate (audio-only, armed by the core recorder; audiorec.rs)
     audiorec::install(&w);
     // 09-F1: audiorec has no WebView2 hook; this gate answers every permission request
@@ -9349,6 +9381,12 @@ fn win_gesture(
     // gesture that never happened — an iteration was spent on that ambiguity, with
     // four resizes landing pixel-perfect while the census still showed the previous
     // one. This line is written by the process that actually moves the window.
+    // #444: never resize a maximized / fullscreen window (the page hides its grips then; this is the
+    // native backstop for a press that raced the state change). Its own line, so [win_gesture] stays the
+    // witness of a gesture that WAS applied.
+    if resize_refused(&win, &dir) {
+        return Ok(());
+    }
     eprintln!("[win_gesture] dir={dir} anchor={x},{y},{w}x{h} d={dx},{dy}");
     let (nx, ny, nw, nh) =
         gesture_rect(&dir, (x, y, w, h), dx, dy).ok_or_else(|| format!("unknown gesture direction: {dir}"))?;
@@ -9597,6 +9635,23 @@ fn drag_path_here(measured: &'static str) -> &'static str {
     }
 }
 
+/// #444: a RESIZE gesture is meaningless on a maximized or fullscreen window (it has no free edge;
+/// stock shows no resize cursor there). Pure, so the rule is unit-tested; a "move" is never blocked.
+fn resize_blocked(dir: &str, max: bool, full: bool) -> bool {
+    dir != "move" && (max || full)
+}
+
+/// #444: the native backstop of ui/main.js wrzPaint/wfBegin — true (and logged as
+/// `[win_resize] refused`) when `dir` would resize a maximized / fullscreen window.
+fn resize_refused(win: &tauri::Window, dir: &str) -> bool {
+    let (max, full) = (win.is_maximized().unwrap_or(false), win.is_fullscreen().unwrap_or(false));
+    if !resize_blocked(dir, max, full) {
+        return false;
+    }
+    eprintln!("[win_resize] refused dir={dir} max={max} full={full} (#444)");
+    true
+}
+
 /// winedge: give the press to the WM/compositor — a "move", or a resize from the edge/corner
 /// `dir` (the same n/s/e/w names as gesture_rect). Resizes take the SAME path as moves: where
 /// the window cannot position itself (native Wayland, XWayland), our own geometry can only
@@ -9649,14 +9704,20 @@ fn win_drag_start(win: tauri::Window, proto: tauri::State<'_, DragProto>, dir: S
             let honoured = proto.pos.lock().map(|p| p.honoured).unwrap_or(None);
             let p = drag_path_here(drag_path(proto.x11, proto.moveresize, honoured));
             taken = p;
+            // #444: a maximized / fullscreen window is never handed to the WM for a RESIZE
+            // (start_resize_dragging); a move is unchanged. The PATH is still returned as
+            // measured: the page stores it (wfProto), so a refusal must not rewrite it.
+            let refused = p != "none" && resize_refused(&win, &dir);
             // Written by the process that actually asks, for the same reason
             // win_gesture logs: a title census that stops updating looks exactly
             // like a handover that never happened.
-            eprintln!("[win_drag] proto={p} dir={dir} handover={}", p != "none");
+            if !refused {
+                eprintln!("[win_drag] proto={p} dir={dir} handover={}", p != "none");
+            }
             // no `?` inside the timed region on purpose: an early return would
             // jump over the measurement, so the FAILING handover — the slow one
             // worth seeing — would be the one case that emits no span.
-            if p != "none" {
+            if p != "none" && !refused {
                 let r = hand_over(&win, &dir).map(|()| p.to_string());
                 if r.is_ok() {
                     drag_release_guard(&win);
@@ -16984,6 +17045,20 @@ mod tests {
     }
 
     // ---------- R33 frameless window ----------
+    /// #444: maximized / fullscreen refuse every RESIZE direction, never a move; a
+    /// restored window refuses nothing.
+    #[test]
+    fn a_maximized_or_fullscreen_window_refuses_resize_not_move() {
+        for d in ["n", "s", "e", "w", "ne", "nw", "se", "sw"] {
+            assert!(resize_blocked(d, true, false), "maximized must refuse {d}");
+            assert!(resize_blocked(d, false, true), "fullscreen must refuse {d}");
+            assert!(!resize_blocked(d, false, false), "restored must allow {d}");
+        }
+        for (m, f) in [(true, false), (false, true), (true, true), (false, false)] {
+            assert!(!resize_blocked("move", m, f), "a move is never refused (max={m} full={f})");
+        }
+    }
+
     /// The gesture math is the whole resize/move behaviour, and it is pure:
     /// anchor rect + cursor delta -> new outer rect. Every edge and corner is
     /// here because "resizable from every edge and corner" is the acceptance

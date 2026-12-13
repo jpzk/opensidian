@@ -2367,6 +2367,8 @@ body.floorrelayout #main { padding-right: 1px }
 #wrz i[data-d="nw"] { top: 0; left: 0; width: 12px; height: 12px; cursor: nw-resize }
 #wrz i[data-d="se"] { bottom: 0; right: 0; width: 12px; height: 12px; cursor: se-resize }
 #wrz i[data-d="sw"] { bottom: 0; left: 0; width: 12px; height: 12px; cursor: sw-resize }
+/* #444: maximized / fullscreen = no edge to drag: no grip, no resize cursor (ui/main.js wrzPaint, from the WM state) */
+html.wf-nogrip #wrz { display: none }
 
 /* ---- R26 find bar (Ctrl+F), one per pane -----------------------------------
    Floats over the note column at the top right, the way Obsidian's does. It is a
