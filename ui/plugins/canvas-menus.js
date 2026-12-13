@@ -459,6 +459,7 @@
       i.setTitle(title);
       if (o.on !== undefined) i.setChecked(o.on);
       if (o.off) { i.setDisabled(true); if (o.why) i.dom.title = o.why; }
+      if (o.warn) i.dom.classList.add("is-warning");   // #471: the destructive row is --text-error ink, as stock (style.css .ctxmenu div.is-warning)
       i.onClick(() => {
         if (o.off || !fn) return;
         // the click on the menu row left the focus on <body>: give it back to the board first, so its
@@ -470,7 +471,7 @@
     });
     const sep = () => { const l = m.items[m.items.length - 1]; if (l && titleOf(l) !== null) m.addSeparator(); };
     const zoom = () => item(I18N.m("Zoom to selection"), () => zoomSel(c));
-    const remove = (label) => { sep(); item(label || "Remove", () => c.deleteSelection()); };
+    const remove = (label) => { sep(); item(label || "Remove", () => c.deleteSelection(), { warn: true }); };
     let ev = "canvas:menu", arg = c, fix = null;
     if (n) {
       if (!c.selection.has(n)) c.select(n, false);
