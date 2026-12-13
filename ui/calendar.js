@@ -57,7 +57,7 @@ var CAL = null;
     id: "calendar",
     enabled: false,
     _loaded: false,
-    instance: { id: "calendar", name: "Calendar", description: "A month calendar of your daily notes.", defaultOn: false },
+    instance: { id: "calendar", name: "Calendar", description: "A month calendar of your daily notes.", defaultOn: true },
     async load() { this._loaded = true; sync(); },
     async unload() { this._loaded = false; sync(); },
     async enable() { return setOn(true); },
@@ -88,15 +88,17 @@ var CAL = null;
     for (const k of ["weeklyNoteFormat", "weeklyNoteTemplate", "weeklyNoteFolder", "localeOverride"]) if (typeof s[k] === "string") c[k] = s[k].slice(0, 256);
     return c;
   }
-  async function boot() {   // enterVault: this vault's record (no record = off, defaults)
+  async function boot() {   // enterVault: this vault's record (no record = ON with the defaults; a stored enabled:false = off)
     const g = ++gen;
     vid = null; info.clear(); shown = null; fdate = "";
-    let rec = null;
-    try { vid = await inv("vault_id", { mint: false }); } catch (_) { vid = null; }
-    if (vid) { try { rec = await inv("ls_get", { key: vid + "-calendar" }); } catch (_) { rec = null; } }
+    let rec = null, unread = false;   // unread: the store could not be read -> stay off (never flip a vault the user switched off)
+    try { vid = await inv("vault_id", { mint: false }); } catch (_) { vid = null; unread = true; }
+    if (vid) { try { rec = await inv("ls_get", { key: vid + "-calendar" }); } catch (_) { rec = null; unread = true; } }
     if (g !== gen) return;
     cfg = clean(rec && rec.settings);
-    plugin.enabled = !!(rec && rec.enabled === true);
+    // operator 2026-12-13 (as the Audio recorder, #139): ON unless this vault stored an explicit enabled:false (the user
+    // switched it off; that choice survives restarts). Nothing is written at boot, so an untouched vault stays "no record".
+    plugin.enabled = !unread && !(rec && typeof rec === "object" && rec.enabled === false);
     if (plugin.enabled) { try { M = await dnMoment(); } catch (_) {} }
     await plugin.load();
     sync();
