@@ -140,7 +140,7 @@
     if (cg.length) {
       const hc = el("div", "snavh", "Core plugins"); hc.dataset.cp = "1";
       n.appendChild(hc);
-      for (const c of cg) entry(c.pane, c.name);
+      for (const c of cg) entry(c.pane, c.pane === "agent" && window.I18N ? I18N.tk("agent-nav", "Agent access") : c.name);   // agent access (MCP): its page title in every locale
     }
     const tabs = setting.pluginTabs.filter(t => t && t.id);
     if (!tabs.length) return;
