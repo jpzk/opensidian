@@ -34,7 +34,7 @@
 use super::bridge::{ClaimReq, CLAIM_KEY};
 use super::cfg::{Access, Key, Tcp};
 use super::host::{vault_rel, AppHost, Shared};
-use super::http::{self, Budget, Gate, Request, Slot, Slots, Timed, LIMITS};
+use super::http::{self, Budget, Gate, PreAuth, PreAuthSlot, Request, Slot, Slots, Timed, LIMITS};
 use super::sock;
 use crate::consent;
 use crate::index::Index;
@@ -248,6 +248,8 @@ pub struct Runtime {
     lane: Mutex<Lane>,
     /// TCP connections of this vault (LIMITS.conns)
     slots: Slots,
+    /// TCP connections of this vault that have not shown the token yet (LIMITS.preauth, per peer LIMITS.preauth_per_peer)
+    preauth: PreAuth,
     /// TCP connection questions of this vault (one open, LIMITS.consent_per_min a minute)
     budget: Mutex<Budget>,
     /// the rationing of denied-call questions (mcp::denied): one per process, as the runtime
@@ -417,6 +419,7 @@ impl Runtime {
             me: me.clone(),
             lane: Mutex::new(Lane::default()),
             slots: Slots::new(LIMITS.conns),
+            preauth: PreAuth::new(LIMITS.preauth, LIMITS.preauth_per_peer),
             budget: Mutex::new(Budget::new(LIMITS.consent_per_min, 1)),
             denied: Mutex::new(super::denied::Gate::new()),
         })
@@ -598,8 +601,11 @@ impl Runtime {
                             continue;
                         }
                     };
-                    let Some(slot) = rt.slots.take() else {
-                        // over the per-vault connection cap: a short answer, then closed
+                    // a place among the connections without the token (per peer address, fewer
+                    // than all), then one of the vault's slots; either missing: a short answer, closed
+                    let pre = c.peer_addr().ok().and_then(|p| rt.preauth.take(p.ip()));
+                    let slot = pre.as_ref().and_then(|_| rt.slots.take());
+                    let (Some(pre), Some(slot)) = (pre, slot) else {
                         let _ = c.set_write_timeout(Some(std::time::Duration::from_secs(1)));
                         let mut c = c;
                         let _ = c.write_all(&http::response(503, &[("Connection", "close")], b""));
@@ -607,7 +613,7 @@ impl Runtime {
                         continue;
                     };
                     let (rt, gate, live) = (Arc::clone(&rt), Arc::clone(&gate), Arc::clone(&live));
-                    let _ = std::thread::Builder::new().name("agent-tcp-conn".into()).spawn(move || rt.tcp_conn(c, slot, gate, live));
+                    let _ = std::thread::Builder::new().name("agent-tcp-conn".into()).spawn(move || rt.tcp_conn(c, slot, pre, gate, live));
                 }
             })
             .map_err(|e| format!("TCP accept thread: {e}"))?;
@@ -1104,21 +1110,22 @@ impl Runtime {
 
     /// one TCP connection, on its own thread, holding one of the vault's slots: requests
     /// one after another (HTTP/1.1 keep-alive) while the listener is live. The head has
-    /// LIMITS.head_time (a kept-alive connection LIMITS.idle_time for its next one), the
-    /// body LIMITS.body_time; the Gate runs on the head before a body byte is read.
-    fn tcp_conn(self: Arc<Self>, s: TcpStream, _slot: Slot, gate: Arc<Mutex<Gate>>, live: Arc<AtomicBool>) {
+    /// LIMITS.preauth_time until a head with the token passed the Gate (then the place among
+    /// the connections without the token is given back; a kept-alive connection has
+    /// LIMITS.idle_time for its next head), the body LIMITS.body_time; the Gate runs on the
+    /// head before a body byte is read.
+    fn tcp_conn(self: Arc<Self>, s: TcpStream, _slot: Slot, pre: PreAuthSlot, gate: Arc<Mutex<Gate>>, live: Arc<AtomicBool>) {
         let Ok(peer) = s.peer_addr() else { return };
         let _ = s.set_nodelay(true);
         let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(30)));
         let Ok(mut w) = s.try_clone() else { return };
         let mut r = BufReader::new(Timed::new(s, LIMITS.head_time));
-        let mut first = true;
+        let mut pre = Some(pre);
         loop {
             if !live.load(Ordering::SeqCst) {
                 break;
             }
-            r.get_mut().reset(if first { LIMITS.head_time } else { LIMITS.idle_time });
-            first = false;
+            r.get_mut().reset(if pre.is_some() { LIMITS.preauth_time } else { LIMITS.idle_time });
             let mut req = match http::read_head(&mut r, &LIMITS) {
                 Ok(Some(q)) => q,
                 Ok(None) => break,
@@ -1131,6 +1138,7 @@ impl Runtime {
             if let Err(code) = g.check(&req) {
                 return fail(&mut w, &mut r, code);
             }
+            pre = None; // the token was shown: no longer counted among the connections without it
             if req.route() != "/mcp" {
                 return fail(&mut w, &mut r, 404);
             }
@@ -2084,6 +2092,32 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(200));
         let over = http(a, format!("POST /mcp HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").as_bytes());
         assert!(over.as_ref().map_or(true, |r| r.status == 503), "over the cap: {:?}", over.map(|r| r.status));
+        drop(held);
+    }
+
+    #[test]
+    fn mcp_tcp_silent_connections_cannot_keep_an_agent_out() {
+        let t = setup("tcpsilent", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let a = t.rt.tcp_addrs()[0];
+        // connections that never show the token: as many as the vault has slots, one half
+        // silent, one half a head that never ends
+        let mut held: Vec<_> = (0..super::super::http::LIMITS.conns).map(|_| std::net::TcpStream::connect(a).unwrap()).collect();
+        for s in held.iter_mut().step_by(2) {
+            let _ = s.write_all(format!("POST /mcp HTTP/1.1\r\nHost: {a}\r\n").as_bytes());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        // the agent with the token gets in within a few seconds, while they are still open
+        let t0 = std::time::Instant::now();
+        let status = loop {
+            let s = post(a, &bearer(), &init_msg()).status;
+            if s != 503 || t0.elapsed() > std::time::Duration::from_secs(7) {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        };
+        assert_eq!(status, 200, "kept out for {:?}", t0.elapsed());
+        assert!(t0.elapsed() < std::time::Duration::from_secs(7));
         drop(held);
     }
 

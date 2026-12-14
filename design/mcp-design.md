@@ -386,10 +386,14 @@ MCP host, policy, verbs and UI are shared.
   pages and DNS rebinding. No CORS headers are ever sent. Then the
   bearer token, then (on initialize) the native consent.
 - Limits per vault: 16 KiB of headers (64 lines), 64 KiB body before a
-  session exists and 16 MiB inside one, 16 open connections, 10 s for
-  the head, 30 s for the body, 60 s idle on a kept-alive connection,
-  6 consent questions a minute (its own budget, apart from the shared
-  consent queue).
+  session exists and 16 MiB inside one, 16 open connections, 30 s for
+  the body, 60 s idle on a kept-alive connection, 6 consent questions a
+  minute (its own budget, apart from the shared consent queue).
+  Connections that have not shown the token yet: at most 8 of the 16,
+  at most 3 from one peer address (IPv6 by its /64), and their first
+  head must arrive within 3 s; a connection over these gets a 503 and
+  is closed. So a few peers holding connections open cannot keep an
+  agent with the token out.
 - No TLS in the app. Keep it on loopback. For remote use put it behind
   Tailscale (`tailscale serve` to the loopback port, or bind the tailnet
   address) or an SSH tunnel (`ssh -L`). Never expose it on a public
