@@ -39,6 +39,10 @@ pub const LANGS: &[(&str, &str, &str)] = &[
     ("id", "Bahasa Indonesia", include_str!("../../locales/id/main.ftl")),
     ("hi", "हिन्दी", include_str!("../../locales/hi/main.ftl")),
     ("pt-BR", "Português (Brasil)", include_str!("../../locales/pt-BR/main.ftl")),
+    ("ar", "العربية", include_str!("../../locales/ar/main.ftl")),
+    ("fa", "فارسی", include_str!("../../locales/fa/main.ftl")),
+    ("he", "עברית", include_str!("../../locales/he/main.ftl")),
+    ("ur", "اردو", include_str!("../../locales/ur/main.ftl")),
 ];
 
 /// the UI languages written right to left: their window gets <html dir="rtl">
@@ -117,6 +121,11 @@ pub fn match_tag(tag: &str) -> Option<&'static str> {
         "hi" => Some("hi"),
         // only Brazilian Portuguese ships; pt-PT and bare pt get it too (closer than English)
         "pt" => Some("pt-BR"),
+        "ar" => Some("ar"),
+        "fa" => Some("fa"),
+        // "iw" is the pre-1989 ISO 639 code for Hebrew; Java/Android still report iw_IL
+        "he" | "iw" => Some("he"),
+        "ur" => Some("ur"),
         _ => None,
     }
 }
@@ -482,7 +491,7 @@ mod tests {
             names,
             [
                 "English", "中文", "한국어", "Русский", "Español", "日本語", "Français", "Italiano", "Deutsch", "Türkçe",
-                "Tiếng Việt", "ไทย", "Bahasa Indonesia", "हिन्दी", "Português (Brasil)",
+                "Tiếng Việt", "ไทย", "Bahasa Indonesia", "हिन्दी", "Português (Brasil)", "العربية", "فارسی", "עברית", "اردو",
             ]
         );
     }
@@ -516,6 +525,13 @@ mod tests {
             ("hi_IN.UTF-8", "hi"),
             ("pt_BR.UTF-8", "pt-BR"),
             ("pt_PT.UTF-8", "pt-BR"),
+            ("ar_EG.UTF-8", "ar"),
+            ("ar_SA.UTF-8", "ar"),
+            ("fa_IR.UTF-8", "fa"),
+            ("he_IL.UTF-8", "he"),
+            ("iw_IL.UTF-8", "he"),
+            ("ur_PK.UTF-8", "ur"),
+            ("ur_IN.UTF-8", "ur"),
         ] {
             assert_eq!(lang_is(posix), code, "{posix}");
         }
@@ -532,6 +548,11 @@ mod tests {
             ("pt-BR", "pt-BR"),
             ("pt-PT", "pt-BR"),
             ("pt", "pt-BR"),
+            ("ar-AE", "ar"),
+            ("fa-AF", "fa"),
+            ("he-IL", "he"),
+            ("iw", "he"),
+            ("ur-PK", "ur"),
         ] {
             assert_eq!(match_tag(tag), Some(code), "{tag}");
         }
@@ -539,6 +560,8 @@ mod tests {
         assert_eq!(match_tag("hil_PH.UTF-8"), None);
         assert_eq!(match_tag("ti_ER"), None);
         assert_eq!(match_tag("ptx"), None); // whole subtag: not Portuguese
+        assert_eq!(match_tag("arz_EG"), None); // Egyptian Arabic (arz) is its own primary subtag, not ar
+        assert_eq!(match_tag("hil"), None);
         assert_eq!(system_lang_from(env(&[])), "en");
         assert_eq!(match_tag("zh-Hans-CN"), Some("zh-CN"));
         assert_eq!(match_tag("sr@latin"), None);
