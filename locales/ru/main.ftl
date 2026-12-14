@@ -619,8 +619,8 @@ sec-lockdown = Режим изоляции
 sec-lockdown-desc = Устанавливает для всех переключателей ниже самое строгое значение: плагины сообщества не запускаются ни в одном хранилище, нет сети, нет медиа, нет WebGL / canvas, нет JIT, нет отрисовки формул / кода / диаграмм. Ваши собственные значения сохраняются и вернутся, когда вы его выключите. Требуется перезапуск.
 sec-lockdownclipboard = Режим изоляции › также отключить буфер обмена
 # "Forced on / off by <sec-lockdown | sec-why-offline | sec-canvas | sec-why-restart>." (also secmic-forced's $name)
-sec-forced-on = Принудительно включено: { $name }.
-sec-forced-off = Принудительно выключено: { $name }.
+sec-forced-on = Принудительно включено, причина: { $name }.
+sec-forced-off = Принудительно выключено, причина: { $name }.
 sec-why-offline = Разрешить доступ к сети (выкл.)
 sec-why-restart = перезапуск
 sec-restart-applies = Применится после перезапуска.
