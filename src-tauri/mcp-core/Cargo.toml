@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Pure, GUI-free core of opensidian's MCP feature (design/mcp-design.md
-# §14 step 1). Standalone on purpose: not a workspace member and not yet a
-# dependency of the app, so it builds and tests without tauri/webkit.
+# §14 step 1). Not a workspace member; the app uses it as a path dependency,
+# so it builds and tests on its own without tauri/webkit (CI: linux-test.sh).
 # Every dependency is a crate already in ../Cargo.lock, pinned to exactly
 # the locked version; mcp-core's own Cargo.lock must stay a subset of it.
 [package]
