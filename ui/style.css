@@ -2940,3 +2940,14 @@ html.os-mac #stabs { padding-top: 30px }
 .oscal-preview-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; max-height: calc(50vh - 48px); overflow: hidden }
 .oscal-sh { font-weight: 600; margin: 14px 0 4px; color: var(--text-chrome) }
 .ctxmenu div.oscal-cur { font-weight: 600 }
+
+/* goal update-check: the automatic check's toast (ui/main.js updToast) — stock's inverted notice
+   card (#notice above), top right under the title bar, never modal, never steals focus. */
+#updtoast { position: fixed; right: 12px; top: 48px; z-index: 71; max-width: 420px;
+            display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: 6px;
+            background: var(--background-modifier-message); color: var(--text-on-message); font-size: 12px; line-height: 1.4 }
+#updtoast .updmsg { flex: 1 1 auto }
+#updtoast button { font: inherit; color: inherit; background: none; border: 1px solid currentColor; border-radius: 4px;
+                   padding: 2px 8px; cursor: pointer; opacity: .9 }
+#updtoast button:hover { opacity: 1 }
+#updtoast .updclose { border: 0; padding: 0 4px; font-size: 16px; line-height: 1 }
