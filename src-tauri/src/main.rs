@@ -6897,7 +6897,12 @@ fn agent_sync(app: &tauri::AppHandle) {
             vault_id,
             folder: key.folder.clone(),
             root: root.canonicalize().unwrap_or_else(|_| root.clone()),
-            sock_dir: mcp::sock::dir_for(&env),
+            // a fresh random dir when there is no per-user runtime dir (never a name
+            // someone else could make first)
+            sock_dir: mcp::sock::serve_dir(&env).unwrap_or_else(|e| {
+                eprintln!("[agent] {e}");
+                mcp::sock::dir_for(&env)
+            }),
             uid: env.uid,
             ask: Arc::new(move |k, q| match ha.webview_windows().values().next() {
                 Some(w) => consent::ask_sync(&w.as_ref().window(), k, q),

@@ -361,6 +361,12 @@ MCP host, policy, verbs and UI are shared.
   `/var/folders/...` directory, already private to the user. Keep the
   full path under macOS's 104-byte `sun_path` limit; if it would
   exceed it, refuse to start with a clear error rather than truncate.
+- No per-user runtime dir (ssh without a login session, `su`, some
+  containers): the app makes a new random `<tmp>/opensidian-<uid>-XXXXXX`
+  (mkdtemp, 0700) on each start and checks it is its own and 0700; a
+  fixed name in a shared tmp dir is never used. The bridge and
+  `opensidian claim` look in each such directory of the user's that is
+  0700, and old ones with no live socket are removed on the next start.
 - Both: parent dir 0700, socket 0600, and the server checks the peer's
   uid on every connection (`SO_PEERCRED` on Linux, `getpeereid` /
   `LOCAL_PEERCRED` on macOS) and drops anything that isn't the same user.

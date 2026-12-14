@@ -171,7 +171,12 @@ mod imp {
         };
         let c = BridgeCfg {
             access_on,
-            sock: bridge_sock(&super::super::sock::dir_for(&env), vault.as_deref()),
+            // the first dir that has this socket (a random tmp dir may be one of several)
+            sock: super::super::sock::dirs_to_try(&env)
+                .iter()
+                .map(|d| bridge_sock(d, vault.as_deref()))
+                .find(|p| std::fs::symlink_metadata(p).is_ok())
+                .unwrap_or_else(|| bridge_sock(&super::super::sock::dir_for(&env), vault.as_deref())),
             uid: env.uid,
         };
         bridge(&c, std::io::stdin(), &mut std::io::stdout().lock(), &mut std::io::stderr())
@@ -191,15 +196,17 @@ mod imp {
     /// offer `req` to every running opensidian (each answers for its own vault only);
     /// nobody takes it -> spool it
     pub fn claim(req: &ClaimReq, sock_dir: &Path, uid: u32, spool_dir: &Path) -> Result<ClaimOutcome, String> {
+        claim_in(req, &[sock_dir.to_path_buf()], uid, spool_dir)
+    }
+
+    /// `claim` over several socket dirs (the random tmp dirs of ours)
+    pub fn claim_in(req: &ClaimReq, sock_dirs: &[PathBuf], uid: u32, spool_dir: &Path) -> Result<ClaimOutcome, String> {
         let line = serde_json::json!({ CLAIM_KEY: req }).to_string() + "\n";
-        let mut socks: Vec<PathBuf> = std::fs::read_dir(sock_dir)
-            .map(|rd| {
-                rd.flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("mcp-") && n.ends_with(".sock")))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut socks: Vec<PathBuf> = sock_dirs
+            .iter()
+            .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("mcp-") && n.ends_with(".sock")))
+            .collect();
         socks.sort();
         for p in socks {
             if super::super::sock::check_owner(&p, uid).is_err() {
@@ -337,7 +344,7 @@ mod imp {
             at_ms: now_ms(),
         };
         let env = super::super::sock::Env::current();
-        match claim(&req, &super::super::sock::dir_for(&env), env.uid, &spool_dir(home)) {
+        match claim_in(&req, &super::super::sock::dirs_to_try(&env), env.uid, &spool_dir(home)) {
             Ok(ClaimOutcome::Sent) => 0,
             Ok(ClaimOutcome::Spooled(p)) => {
                 eprintln!("opensidian: no running opensidian has this vault open; claim kept in {} for its next start", p.display());
