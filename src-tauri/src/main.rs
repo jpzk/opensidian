@@ -7572,12 +7572,16 @@ fn set_quickfont(v: State<Vault>, size: Option<i64>, action: Option<bool>) -> Re
    #439: the same pair carries Appearance > Window corners, kind "corners" =
    appearance.json "opensidianWindowCorners" (themefs::window_corners: "round" |
    "square", absent = round) — one more small string of the same file, so no new
-   command (the command surface and its perf-coverage pin stay as they are). */
+   command (the command surface and its perf-coverage pin stay as they are).
+   #538: Appearance > Font "Cursor style" rides the same pair, kind "caret" =
+   appearance.json "opensidianCaretStyle" (themefs::caret_style: integer 0..6, absent /
+   unknown = 0 Default; set_caret_style accepts one digit "0".."6" only). */
 #[tauri::command]
 fn get_fonts(v: State<Vault>) -> Result<std::collections::BTreeMap<String, String>, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     let mut m: std::collections::BTreeMap<String, String> = themefs::fonts(&root).into_iter().map(|(k, s)| (k.to_string(), s)).collect();
     m.insert("corners".into(), themefs::window_corners(&root).into());
+    m.insert("caret".into(), themefs::caret_style(&root).to_string());
     Ok(m)
 }
 
@@ -7586,6 +7590,9 @@ fn set_font(v: State<Vault>, kind: String, value: String) -> Result<(), String> 
     let root = cur_vault(&v).ok_or("no vault open")?;
     if kind == "corners" {
         return themefs::set_window_corners(&root, &value);
+    }
+    if kind == "caret" {
+        return themefs::set_caret_style(&root, &value);
     }
     themefs::set_font(&root, &kind, &value)
 }
@@ -12850,6 +12857,28 @@ mod tests {
         for r in ["html.os-wcomp, html.os-wcomp body { background: transparent }", "html.os-wcomp body { clip-path: inset(0 round var(--os-wr, 0px)); will-change: opacity }", ":root { --os-win-radius: 8px }", "html.os-wround { --os-wr: var(--os-win-radius) }"] {
             assert!(css.contains(r), "style.css lacks {r}");
         }
+    }
+
+    /// #538 Cursor style: get_fonts carries the setting, set_font routes kind "caret" to the validating
+    /// setter, the row has its live control, the vault's choice is applied on entry, every editor view
+    /// carries the cursor-layer compartment (refreshed by each fresh state), the native caret is hidden
+    /// only on a view that draws one, and the census publishes [cst:]
+    #[test]
+    fn caret_style_is_wired_end_to_end() {
+        let src = include_str!("main.rs");
+        let gf = &src[src.find("fn get_fonts(v: State<Vault>)").expect("get_fonts")..];
+        assert!(gf[..gf.find("\n}\n").unwrap()].contains("m.insert(\"caret\".into(), themefs::caret_style(&root).to_string());"), "get_fonts does not carry the cursor style");
+        let sf = &src[src.find("fn set_font(v: State<Vault>").expect("set_font")..];
+        assert!(sf[..sf.find("\n}\n").unwrap()].contains("if kind == \"caret\" {\n        return themefs::set_caret_style(&root, &value);"), "set_font does not route kind caret");
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("if (r.key === \"opensidianCaretStyle\") return csCtl();"), "the row has no live control");
+        assert!(js.contains("inv(\"set_font\", { kind: \"caret\", value: String(n) })"), "a pick is not written");
+        assert!(js.contains("csLoad(cst);"), "the vault's choice is not loaded on entry");
+        let ed = include_str!("../../ui/editor.js");
+        assert!(ed.contains("v._csI = v._ext.length; v._ext.push(Ed.csMountExt());"), "editor views do not carry the cursor-style compartment");
+        assert_eq!(ed.matches("if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();").count() + include_str!("../../ui/editsync.js").matches("if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();").count(), 2, "a fresh state (Ed.setText / EdSync.fresh) drops the current cursor style");
+        assert!(include_str!("../../ui/census.js").contains("CENSUS.push(() => csTok());"), "no [cst:] census");
+        assert!(include_str!("../../ui/style.css").contains(".cm-editor.os-cst .cm-scroller .cm-content.cm-content { caret-color: transparent }"), "the native caret is not hidden under a drawn style");
     }
 
     /// #281: style.css paints the light palette in the BOOT state (html data-theme=light, no

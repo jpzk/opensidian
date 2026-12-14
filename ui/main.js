@@ -11769,10 +11769,11 @@ function fontApply() {
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
-  let wc = "round", acc = "";
-  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); wc = f.corners; acc = f.accent; } catch { }
+  let wc = "round", acc = "", cst = "0";
+  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); wc = f.corners; acc = f.accent; cst = f.caret; } catch { }
   wcLoad(wc);                        // #439: the same file carries opensidianWindowCorners
   accLoad(acc);                      // #416: accentColor rides the same read (themefs fonts())
+  csLoad(cst);                       // #538: opensidianCaretStyle rides the same read (themefs::caret_style)
   fontApply();
 }
 function fontSet(kind, names) {      // live apply + immediate write (REQ-10, REQ-13)
@@ -15700,6 +15701,61 @@ function wcCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
   return d;
 }
+/* ---- Appearance ▸ Font ▸ Cursor style (#538, Opensidian-only, all platforms). The vault's
+   .obsidian/appearance.json "opensidianCaretStyle" = 0..6, the DECSCUSR numbering (absent / unknown =
+   0 Default, themefs::caret_style; written through set_font kind "caret", main.rs, one digit only).
+   A pick applies AT ONCE to every open editor (ui/editor.js Ed.setCaretStyle: a cursor-only layer per
+   view, Default = no layer, the native caret as before). Option labels are translated
+   (set-appearance-cursor-style-o<N>, English fallback). Census [cst:] (Ed.cstTok) and, while the pane
+   shows it, [scs:<label>,x,y]. */
+const CS_MODES = ["Default", "Blinking block", "Steady block", "Blinking underline", "Steady underline", "Blinking bar", "Steady bar"];
+let csSet = 0;                             // the vault's opensidianCaretStyle (absent / unknown = 0)
+const csLabel = n => window.I18N ? I18N.tk("set-appearance-cursor-style-o" + n, CS_MODES[n]) : CS_MODES[n];
+function csApply() { if (typeof Ed !== "undefined" && Ed.setCaretStyle) Ed.setCaretStyle(csSet); }
+function csLoad(v) { const n = /^[0-6]$/.test(String(v)) ? +v : 0; csSet = n; csApply(); }   // vault entry (fontLoad)
+function csTok() {
+  let out = typeof Ed !== "undefined" && Ed.cstTok ? Ed.cstTok() : "";
+  const d = document.getElementById("scaretstyle");
+  if (d && d.getClientRects().length) {
+    const r = d.getBoundingClientRect();
+    out += " [scs:" + d.textContent.replace(/[[\],|]/g, "") + "," + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "]";
+  }
+  return out;
+}
+function csCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl dropdown live";
+  d.id = "scaretstyle";
+  d.tabIndex = 0;
+  d.setAttribute("role", "button");
+  d.setAttribute("aria-haspopup", "menu");
+  d.textContent = csLabel(csSet);
+  const open = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    closeMenu();
+    const m = document.createElement("div");
+    m.className = "ctxmenu"; m.dataset.menu = "caretstyle";
+    CS_MODES.forEach((_, n) => {
+      const it = document.createElement("div");
+      it.textContent = csLabel(n);
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => {
+        e.stopPropagation(); closeMenu();
+        csSet = n; d.textContent = csLabel(n);
+        csApply();                         // immediate: every open editor follows the pick, no restart
+        updateTitle();                     // census [scs:] reads the new label now (closeMenu refreshed it BEFORE the pick)
+        fontSave = fontSave.then(() => inv("set_font", { kind: "caret", value: String(n) })).catch(err => say("cursor style not saved — " + errStr(err), "theme"));
+      };
+      m.appendChild(it);
+    });
+    const b = d.getBoundingClientRect();
+    placeMenu(m, Math.round(b.left), Math.round(b.bottom + 4));
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = open;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
+  return d;
+}
 /* ---- General ▸ Language (#220). ~/.opensidian.json "language" = "auto" | a locales/ code
    (main.rs i18n_set). The list is Auto (system) followed by every language in ITS OWN name
    (English, 中文, 한국어, Русский, Español, 日本語 — never translated, so a user who cannot
@@ -15879,6 +15935,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
   if (r.key === "opensidianWindowCorners") return wcCtl();   // #439: Appearance > Window corners, Round / Edgy, applied live
+  if (r.key === "opensidianCaretStyle") return csCtl();      // #538: Appearance > Font > Cursor style, the 7 DECSCUSR styles, applied live
   if (FONT_BY_KEY[r.key]) {                               // fontset REQ-1/2: chevron + live row value
     const d = document.createElement("div"); d.className = "sctl nav live";
     const v = fontRowValue(FONT_BY_KEY[r.key][0]);
