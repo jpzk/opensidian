@@ -741,6 +741,13 @@ impl Backend {
             // web-only: the shim calls it for a drop on a file-explorer folder row (files land in that folder)
             "attach_files" => self.attach_files(arg(args, "note")?, arg(args, "ticket")?).await,
             "drop_into" => self.drop_into(arg(args, "dir")?, arg(args, "ticket")?).await,
+            // no PDF parser/renderer on web (desktop's is hayro on a worker thread): answer what desktop
+            // answers for missing/broken, None, so a ![[x.pdf]] embed (e.g. a dropped pdf) paints the one
+            // placeholder instead of an unhandled rejection. No vault byte is read.
+            "pdf_info" => {
+                arg(args, "path")?;
+                Ok(Value::Null)
+            }
             "canvas_attach" => Ok(json!(canvas::attach(&*self.vault, arg(args, "path")?, arg(args, "dataB64")?).await?)),
             // File recovery core plugin (crate::filehist; store in the app store, outside the vault)
             "filehist_opened" => {
@@ -1043,6 +1050,8 @@ mod tests {
         }
         assert_eq!(call(&b, "boot_progress", json!({})), Ok(Value::Null));
         assert!(call(&b, "no_such_cmd", json!({})).unwrap_err().starts_with("not implemented on web yet"));
+        // pdf_info: the placeholder answer (None), never a rejection
+        assert_eq!(call(&b, "pdf_info", json!({"path": "a.pdf"})), Ok(Value::Null));
     }
 
     #[test]
