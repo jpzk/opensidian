@@ -15709,6 +15709,11 @@ function langTok() {
     const row = k && k.closest("[data-lang]");
     s += " [langchk:" + (row ? row.dataset.lang : "-") + "]";
   }
+  // app-i18n phase B: [dir:<rtl|ltr>] = the page direction (<html dir>), [edir:<rtl|ltr>] = the
+  // COMPUTED direction of the focused pane's editor (follows the note, not the UI language)
+  s += " [dir:" + (document.documentElement.dir === "rtl" ? "rtl" : "ltr") + "]";
+  const ed = document.querySelector(".cm-editor.cm-focused") || document.querySelector("#main .pane.focused .cm-editor");
+  if (ed) s += " [edir:" + getComputedStyle(ed).direction + "]";
   return s;
 }
 /* live switch: the settings modal is built once per open, so a language change rebuilds its
