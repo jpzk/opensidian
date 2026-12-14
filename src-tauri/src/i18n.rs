@@ -246,7 +246,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -380,7 +380,7 @@ mod tests {
             names,
             [
                 "English", "中文", "한국어", "Русский", "Español", "日本語", "Français", "Italiano", "Deutsch", "Türkçe",
-                "Tiếng Việt", "ไทย", "Bahasa Indonesia", "हिन्दी",
+                "Tiếng Việt", "ไทย", "Bahasa Indonesia", "हिन्दी", "Português (Brasil)",
             ]
         );
     }
