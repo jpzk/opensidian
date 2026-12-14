@@ -15676,6 +15676,7 @@ function csCtl() {
         e.stopPropagation(); closeMenu();
         csSet = n; d.textContent = csLabel(n);
         csApply();                         // immediate: every open editor follows the pick, no restart
+        updateTitle();                     // census [scs:] reads the new label now (closeMenu refreshed it BEFORE the pick)
         fontSave = fontSave.then(() => inv("set_font", { kind: "caret", value: String(n) })).catch(err => say("cursor style not saved — " + errStr(err), "theme"));
       };
       m.appendChild(it);
