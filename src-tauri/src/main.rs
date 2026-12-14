@@ -4709,6 +4709,37 @@ impl<'a> TaskScan<'a> {
     }
 }
 
+/// #533: the note's frontmatter, blanked for the markdown parser: a "---" FIRST line up to the next "---"
+/// or "..." line (trailing spaces/tabs allowed, the rule of ui/props-model.js parse) becomes empty lines,
+/// so it renders to nothing and every later line keeps its number. pulldown-cmark's own metadata blocks
+/// (ENABLE_YAML_STYLE / PLUSES_DELIMITED) are OFF: they also opened at a "---" pair LATER in the note,
+/// which swallowed a thematic break, a setext heading's text and the break after it.
+/// An unclosed top "---" is not frontmatter: it stays a thematic break.
+fn blank_frontmatter(src: &str) -> std::borrow::Cow<'_, str> {
+    let is = |l: &str, m: &str| l.trim_end_matches(['\n', '\r', ' ', '\t']) == m;
+    let mut lines = src.split_inclusive('\n');
+    match lines.next() {
+        Some(first) if is(first, "---") => {}
+        _ => return std::borrow::Cow::Borrowed(src),
+    }
+    let mut n = 1usize;
+    for l in lines {
+        n += 1;
+        if is(l, "---") || is(l, "...") {
+            let mut end = 0usize;
+            for l in src.split_inclusive('\n').take(n) {
+                end += l.len();
+            }
+            let mut out = "\n".repeat(n);
+            if !src[..end].ends_with('\n') {
+                out.pop(); // the closer is the last line, without a newline
+            }
+            out.push_str(&src[end..]);
+            return std::borrow::Cow::Owned(out);
+        }
+    }
+    std::borrow::Cow::Borrowed(src)
+}
 /// deep-tasks QE16: Obsidian comments `%%...%%` (inline or across lines) render as
 /// nothing in the reading view and in a plugin's MarkdownRenderer.render — stock shows
 /// a tasks group heading "%%3%%Normal priority" as "Normal priority". The comment's
@@ -4966,6 +4997,8 @@ fn render_with_br(content: &str, notes: &[String], imgs: &[String], reading: boo
     // deep-tasks QE16: the reading render drops %%comments%% (newlines kept, so line maps hold)
     let stripped = if reading { strip_comments(content) } else { std::borrow::Cow::Borrowed(content) };
     let content: &str = &stripped;
+    let fm = blank_frontmatter(content);
+    let content: &str = &fm;
     // Security (docs/security-review.md H1): .md files are untrusted, so raw
     // HTML events are demoted to text (push_html escapes Text). Wikilinks are
     // linkified at the EVENT level — label and data-note attr escaped — so our
@@ -4982,6 +5015,10 @@ fn render_with_br(content: &str, notes: &[String], imgs: &[String], reading: boo
     // SMART_PUNCTUATION would curl quotes/apostrophes inside link targets,
     // breaking [[name]] -> filename fidelity
     let mut opts = Options::all();
+    // #533: frontmatter is blanked above (blank_frontmatter); pulldown's metadata blocks also opened at a
+    // "---" pair later in the note and swallowed it
+    opts.remove(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
+    opts.remove(Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS);
     opts.remove(Options::ENABLE_WIKILINKS);
     opts.remove(Options::ENABLE_SMART_PUNCTUATION);
     // #59: GFM "alerts" would eat a bare `> [!note]` line (5 types only, no fold, no
@@ -5266,7 +5303,11 @@ fn render_with_br(content: &str, notes: &[String], imgs: &[String], reading: boo
 /// renderer the first time either changed. Depth 0 only: a nested paragraph
 /// inside a list item is not a top-level element.
 fn block_lines_of(content: &str) -> Vec<u32> {
+    let fm = blank_frontmatter(content); // #533: as the renderer (no pulldown metadata blocks)
+    let content: &str = &fm;
     let mut opts = Options::all();
+    opts.remove(Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
+    opts.remove(Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS);
     opts.remove(Options::ENABLE_WIKILINKS);
     opts.remove(Options::ENABLE_SMART_PUNCTUATION);
     opts.remove(Options::ENABLE_GFM); // #59: same options as the renderer (callouts are ours)
@@ -11344,6 +11385,33 @@ mod tests {
         assert_eq!(reading_block_lines("%%hidden%%\n# Visible\n"), vec![2]);
         assert_eq!(reading_block_lines("a\n\n%%x\ny%%\n\nb\n"), vec![1, 6]);
         assert!(!render_with("%%hidden%%\n# Visible\n", &[], &[], true).contains("<p>"));
+    }
+
+    /// #533 (CommonMark 0.31.2 4.1 / 4.3, stock 1.13.7 black-box): only a "---" block on LINE 1 is
+    /// frontmatter. A "---" pair later in the note is a thematic break + a setext H2 + ..., not a hidden
+    /// metadata block; a "..." closer and an empty block still hide; an unclosed top "---" is a break.
+    #[test]
+    fn reading_view_metadata_only_at_line_one() {
+        let r = |s: &str| render_with_br(s, &[], &[], true, false);
+        let later = r("C:f05\n\n---\na: 1\n---\n\nafter\n");
+        assert!(later.contains("<hr"), "later pair lost its break: {later}");
+        assert!(later.contains(">a: 1</h2>"), "later pair lost its setext H2: {later}");
+        assert!(later.contains("after"), "{later}");
+        assert_eq!(block_lines_of("C:f05\n\n---\na: 1\n---\n\nafter\n"), vec![1, 3, 4, 7]);
+        // line-1 frontmatter: nothing rendered, later lines keep their numbers
+        for fm in ["---\na: 1\n---\nbody\n", "---\na: 1\n...\nbody\n", "---\n---\nbody\n", "---  \r\na: 1\r\n---\r\nbody\r\n"] {
+            let h = r(fm);
+            assert!(!h.contains("<hr") && !h.contains("a: 1") && h.contains("<p>body</p>"), "{fm:?} -> {h}");
+            assert_eq!(block_lines_of(fm), vec![fm.lines().position(|l| l == "body").unwrap() as u32 + 1], "{fm:?}");
+        }
+        let last = r("---\na: 1\n---");
+        assert!(!last.contains("a: 1") && !last.contains("<hr"), "a closer on the last line without a newline: {last}");
+        // unclosed top "---": a thematic break, the text stays
+        let open = r("---\n\nbody\n");
+        assert!(open.contains("<hr") && open.contains("<p>body</p>"), "{open}");
+        // a setext heading and a plain break elsewhere are unchanged
+        assert!(r("Title\n---\n").contains(">Title</h2>"));
+        assert_eq!(r("a\n\n---\n\nb\n").matches("<hr").count(), 1);
     }
 
     #[test]
