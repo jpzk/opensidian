@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 /// Desktop-only features: invoke rejects with `unsupported on web: <cmd>`.
 pub const UNSUPPORTED: &[&str] = &[
     "clip_text", "clip_has_text", "clip_set_text",
-    "attach_files", "attach_typed",
+    "attach_typed",
     "audio_token", "audio_rec_start", "audio_rec_go", "audio_rec_log", "audio_rec_started", "audio_rec_data", "audio_rec_stop",
     "pick_vault", "create_vault", "create_vault_dir", "open_vault_window", "pick_folder", "open_external", "list_dirs",
     "plugins_pin_ack", "plugins_state", "plugins_set", "plugin_io", "plugin_vfs",
@@ -72,7 +72,7 @@ mod tests {
     use super::*;
     #[test]
     fn classes_are_disjoint_and_complete() {
-        assert_eq!(UNSUPPORTED.len(), 66);
+        assert_eq!(UNSUPPORTED.len(), 65);
         assert_eq!(NOOP.len(), 22);
         for c in UNSUPPORTED {
             assert!(!NOOP.contains(c), "{c} in both");
