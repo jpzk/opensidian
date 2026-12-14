@@ -428,6 +428,7 @@ mod tests {
         rpc(s, h, 7, "tools/call", json!({"name": name, "arguments": args}))["result"].clone()
     }
 
+    #[cfg(unix)] // This fixture creates both file and directory links with std::os::unix.
     #[test]
     fn mcp_host_obsidian_refused_through_real_vaultfs() {
         let d = vault("obs");
