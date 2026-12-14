@@ -173,8 +173,8 @@ set-fileslinks-rebuild-vault-cache-desc = Recriar o cache pode levar de alguns s
 
 secsb-section = Sandbox
 secsb-label = Sandbox Landlock
-secsb-enforced = Aplicado
-secsb-not-enforced = Não aplicado
+secsb-enforced = Em vigor
+secsb-not-enforced = Não está em vigor
 secsb-off = Desligado
 secsb-desc-enforced = Esta janela só pode gravar dentro do seu cofre e das pastas de que o app precisa. Ativado na inicialização com OPENSIDIAN_LANDLOCK=1.
 secsb-desc-not-enforced = O sandbox está ativado, mas não está em vigor nesta janela; por isso, nenhum cofre é aberto aqui.
@@ -473,7 +473,7 @@ agent-client-refused = recusadas: { $n }
 agent-client-suppressed = sem pergunta: { $n }
 agent-badge-refused = recusadas: { $n }
 agent-section-askdeny = Nunca perguntar sobre
-agent-askdeny-desc = Chamadas recusadas que você respondeu com Sempre negar. Elas continuam recusadas sem pergunta e são apenas contadas. Remover uma delas é perguntado em uma janela do sistema.
+agent-askdeny-desc = Chamadas recusadas que você respondeu com “Always deny”. Elas continuam recusadas sem pergunta e são apenas contadas. Remover uma delas é perguntado em uma janela do sistema.
 agent-askdeny-none = Nada aqui.
 agent-askdeny-remove = Remover
 agent-advanced = Avançado
