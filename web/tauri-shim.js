@@ -262,6 +262,99 @@
     return true;
   }
 
+  /* ---- web-drop: files dropped from the OS onto the running app -----------
+     On desktop an OS file drop never reaches the DOM (xdnd.rs takes it at the GTK
+     layer, stores the paths under a one-shot ticket and emits `drop-files`
+     [{ticket, names}, x, y]; ui attachDrop -> attach_files). In a browser it IS a
+     DOM drop, and an unhandled one makes the browser NAVIGATE to the file. So:
+     window-level CAPTURE listeners, for "Files" drags only (text, links and the
+     ui's own drags are left alone):
+       dragenter/dragover  preventDefault everywhere (never a navigation)
+       drop                preventDefault + stopImmediatePropagation (the editor
+                           never pastes a dropped file's text), then the bytes
+                           are staged in Rust (drop_stage -> ticket) and the SAME
+                           event the desktop emits is emitted, so ui/ is unchanged
+     except inside the vault import dialog, whose drop zone keeps its own import.
+     A drop on a file-explorer row lands IN that folder (web-only drop_into; a note
+     row = its folder, the empty tree = the vault root) and the tree refreshes.
+     Folders are refused (desktop: "not a regular file"). Names, types, caps,
+     collisions and link text are Rust's (core drop.rs); this only moves bytes.
+     A file over its cap (drop_cap) or the drop's budget (drop_budget) is never
+     read into memory. docs/web/drop.md */
+  const isFileDrag = e => {
+    const dt = e.dataTransfer;
+    if (!dt) return false;
+    if (dt.types && Array.prototype.indexOf.call(dt.types, "Files") >= 0) return true;
+    return [...(dt.items || [])].some(i => i.kind === "file");
+  };
+  const inVaultDialog = e => !!(e.target && e.target.closest && e.target.closest("#os-web-vault"));
+  let dropT = 0;
+  function dropNotice(msg) {               // ui dropSay's banner (#dropmsg), for the explorer path ui never sees
+    const b = document.getElementById("dropmsg");
+    if (!b) { if (msg) console.warn("[web] drop:", msg); return; }
+    b.textContent = msg; b.hidden = !msg;
+    clearTimeout(dropT);
+    if (msg) dropT = setTimeout(() => { b.hidden = true; }, 4000);
+  }
+  function dropFolder(x, y) {              // the explorer folder under the point, or null (not over #tree)
+    const el = document.elementFromPoint(x, y);
+    const tree = el && el.closest ? el.closest("#tree") : null;
+    if (!tree) return null;
+    const row = el.closest(".trow");
+    if (!row) return "";
+    if (row.classList.contains("folder")) return row.dataset.folder || "";
+    const p = row.dataset.note || row.dataset.file || row.dataset.canvas || "";
+    return p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+  }
+  async function dropLand(list, x, y) {
+    const m = await ready, budget = m.drop_budget();
+    const names = [], sizes = [], dirs = [], datas = [];
+    let total = 0;
+    for (const { file, dir } of list) {
+      const name = String((file && file.name) || ""), size = file ? file.size : 0, cap = m.drop_cap(name);
+      let data = null;
+      if (file && !dir && cap > 0 && size <= cap && total + size <= budget) {
+        try { data = new Uint8Array(await file.arrayBuffer()); total += data.length; } catch (_) { data = null; }  // unreadable: refused
+      }
+      names.push(name); sizes.push(size); dirs.push(!!dir); datas.push(data);
+    }
+    const ticket = m.drop_stage(names, sizes, dirs, datas);
+    const dir = dropFolder(x, y);
+    if (dir === null) {                     // editor / canvas / anywhere else: the desktop's event, physical px
+      const k = window.devicePixelRatio || 1;
+      return emit("drop-files", [{ ticket, names }, x * k, y * k]);
+    }
+    const a = await invoke("drop_into", { dir, ticket });
+    if (a.copied.length) emit("vault-changed", { added: a.notes || [], removed: [], modified: [], renamed: [] });
+    document.documentElement.setAttribute("data-os-webdrop", a.copied.length + "/" + a.refused.length);
+    dropNotice(a.refused.join("\n"));
+  }
+  function onDragOver(e) {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    if (inVaultDialog(e)) return;
+    e.stopImmediatePropagation();
+    try { e.dataTransfer.dropEffect = "copy"; } catch (_) {}
+  }
+  function onDrop(e) {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();                     // never navigate to the dropped file
+    if (inVaultDialog(e)) return;
+    e.stopImmediatePropagation();
+    const dt = e.dataTransfer, list = [];
+    // the DataTransfer is readable only during this dispatch: take the File objects now
+    const items = [...(dt.items || [])].filter(i => i.kind === "file");
+    if (items.length) for (const i of items) {
+      const en = typeof i.webkitGetAsEntry === "function" ? i.webkitGetAsEntry() : null;
+      list.push({ file: i.getAsFile(), dir: !!(en && en.isDirectory) });
+    } else for (const f of dt.files || []) list.push({ file: f, dir: false });
+    if (!list.length) return;
+    dropLand(list, e.clientX, e.clientY).catch(err => dropNotice(String((err && err.message) || err)));
+  }
+  window.addEventListener("dragenter", onDragOver, true);
+  window.addEventListener("dragover", onDragOver, true);
+  window.addEventListener("drop", onDrop, true);
+
   /* ---- window ----------------------------------------------------------- */
   const win = {
     setTitle(t) { document.title = String(t); return Promise.resolve(); },

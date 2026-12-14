@@ -24,7 +24,7 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 200 lines. 19
 - `media_rename` -> vault
 - `media_read` -> vault
 - `pdf_info` -> core
-- `attach_files` -> stub
+- `attach_files` -> core
 - `attach_typed` -> stub
 - `paste_image` -> core
 - `audio_token` -> stub
@@ -233,10 +233,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 200 lines. 19
 
 ## Totals
 
-- core: 83
+- core: 84
 - vault: 26
 - stub (noop): 22
-- stub: 66
+- stub: 65
 
 ## UI on web
 
@@ -256,3 +256,9 @@ Where the UI offers a desktop-only feature, it asks `webOff(cmd)` (`ui/main.js`;
 - guard: security_get. Settings: the Security entry is not shown.
 - guard: agent_get. Agent access (MCP, desktop-only: no server, socket, TCP port, token or native consent on web): `ui/agent.js` returns before it installs `__osAgent`, so the Agent access core plugin row, its Settings page and the activity badge are absent, and no `agent_*` command is ever sent.
 - guard: excal_net_set. Excalidraw: "Allow network access" needs the native consent, which the web has no equivalent of, so the plugin gets no network hooks (`ui/main.js`, network stays off) and the switch in Settings › Excalidraw is disabled.
+
+## Web-only dispatch commands
+
+Not tauri commands (no desktop twin), so not counted above:
+
+- drop_into {dir, ticket}: an OS file drop on a file-explorer folder row lands the staged files in that folder (web-drop, `docs/web/drop.md`). Its staging half is the wasm export `drop_stage`; `attach_files` consumes the same tickets for the editor and canvas.

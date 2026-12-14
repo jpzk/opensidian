@@ -87,6 +87,8 @@ pub struct Backend {
     /// the front end binds one, else kept for the page's lifetime (tests).
     cfg: RefCell<Value>,
     cfg_store: Option<Box<dyn Vault>>,
+    /// OS file drops staged by the shim (drop_stage), consumed by attach_files / drop_into
+    drops: crate::drop::Drops,
 }
 
 /// desktop main.rs LS: the key of the per-vault records in the machine settings
@@ -163,7 +165,7 @@ impl Backend {
             let _ = vault.write(WELCOME_PATH, WELCOME.as_bytes()).await;
         }
         let ix = Index::build_from(&*vault).await;
-        Backend { vault, label: label.to_string(), index: RefCell::new(ix), changed: RefCell::default(), cfg: RefCell::new(json!({})), cfg_store: None }
+        Backend { vault, label: label.to_string(), index: RefCell::new(ix), changed: RefCell::default(), cfg: RefCell::new(json!({})), cfg_store: None, drops: Default::default() }
     }
 
     /// Re-walk the vault (after an import replaced its files).
@@ -734,6 +736,11 @@ impl Backend {
                 let (op, path) = (arg(args, "op")?, args.get("path").and_then(Value::as_str).unwrap_or(""));
                 canvas::excal_op(&*self.vault, op, path, args.get("data").and_then(Value::as_str)).await
             }
+            // web-drop (docs/web/drop.md): an OS file drop the shim staged (drop_stage). attach_files is the
+            // desktop command ui attachDrop calls (editor at the drop point, canvas file cards); drop_into is
+            // web-only: the shim calls it for a drop on a file-explorer folder row (files land in that folder)
+            "attach_files" => self.attach_files(arg(args, "note")?, arg(args, "ticket")?).await,
+            "drop_into" => self.drop_into(arg(args, "dir")?, arg(args, "ticket")?).await,
             "canvas_attach" => Ok(json!(canvas::attach(&*self.vault, arg(args, "path")?, arg(args, "dataB64")?).await?)),
             // File recovery core plugin (crate::filehist; store in the app store, outside the vault)
             "filehist_opened" => {
@@ -871,6 +878,71 @@ impl Backend {
     }
 
     /// a boolean of .obsidian/app.json (absent / unreadable / not a bool -> false)
+
+    /* ---- web-drop: OS file drops (crate::drop, rules in core::drop) ---------- */
+
+    /// Stage one drop the shim read (wasm drop_stage) -> its one-shot ticket.
+    pub fn drop_stage(&self, items: Vec<crate::drop::Item>) -> Result<String, String> {
+        self.drops.stage(items)
+    }
+
+    /// desktop attach_files: the ticket is consumed FIRST (single use, whatever happens
+    /// next, as desktop attach_ticket), then the requester is checked (desktop NoNote),
+    /// then the files land in the attachment folder of .obsidian/app.json.
+    async fn attach_files(&self, note: &str, ticket: &str) -> Result<Value, String> {
+        let items = self.drops.take(ticket)?;
+        if !self.drop_requester(note).await {
+            return Err("open a note first".into());
+        }
+        let app = self.vault.read_string(".obsidian/app.json").await.ok();
+        let (dir, notice) = opensidian_core::drop::attach_dir(app.as_deref());
+        if !dir.is_empty() {
+            match self.vault.stat(&dir).await {
+                Ok(Some(m)) if m.is_dir => {}
+                Ok(None) => self.vault.mkdir(&dir).await.map_err(|_| "the attachment folder is not inside the vault".to_string())?,
+                _ => return Err("the attachment folder is not inside the vault".into()),
+            }
+        }
+        Ok(self.landed(crate::drop::land(&*self.vault, &dir, items, notice).await).await)
+    }
+
+    /// the note (or board, canvas-drop's noteOf) a drop attaches to: an existing vault file
+    async fn drop_requester(&self, note: &str) -> bool {
+        let p = if note.ends_with(".canvas") {
+            match opensidian_core::drop::safe_dir(note) {
+                Some(p) if !p.is_empty() => p,
+                _ => return false,
+            }
+        } else {
+            match note_path(note) {
+                Ok((_, p)) => p,
+                Err(_) => return false,
+            }
+        };
+        matches!(self.vault.stat(&p).await, Ok(Some(m)) if !m.is_dir)
+    }
+
+    /// web-only: the files of a drop on a file-explorer folder row land IN that folder
+    /// (an existing, visible vault folder; "" = the root). No text is inserted anywhere.
+    async fn drop_into(&self, dir: &str, ticket: &str) -> Result<Value, String> {
+        let items = self.drops.take(ticket)?;
+        let d = opensidian_core::drop::safe_dir(dir).ok_or("the folder is not inside the vault")?;
+        if !d.is_empty() && !matches!(self.vault.stat(&d).await, Ok(Some(m)) if m.is_dir) {
+            return Err(format!("{d}: no such folder"));
+        }
+        Ok(self.landed(crate::drop::land(&*self.vault, &d, items, None).await).await)
+    }
+
+    /// the index learns what landed (both renderers resolve embeds against it, R29.11)
+    async fn landed(&self, l: crate::drop::Landed) -> Value {
+        if !l.copied.is_empty() {
+            self.reindex().await;
+        }
+        for n in &l.notes {
+            self.mark_written(n, false);
+        }
+        l.to_json()
+    }
     async fn app_bool(&self, key: &str) -> bool {
         self.app_value(key).await.and_then(|v| v.as_bool()).unwrap_or(false)
     }
@@ -1287,6 +1359,52 @@ mod tests {
         let png = opensidian_core::b64::b64_encode(b"\x89PNG\r\n\x1a\n");
         assert_eq!(call(&b, "canvas_attach", json!({"path": "sub/p.png", "dataB64": png})), Ok(json!("sub/p.png")));
         assert!(call(&b, "canvas_attach", json!({"path": "sub/p.png", "dataB64": png})).unwrap_err().starts_with("EEXIST"));
+    }
+
+    #[test]
+    fn web_drop_attach_files_and_drop_into() {
+        use crate::drop::Item;
+        let b = backend();
+        let it = |n: &str, d: &[u8]| Item { name: n.into(), size: d.len() as u64, dir: false, data: Some(d.to_vec()), over: None };
+        block_ready(b.vault().write(".obsidian/app.json", br#"{"attachmentFolderPath":"att"}"#)).unwrap();
+        block_ready(b.vault().write("att/i.png", b"old")).unwrap();
+        block_ready(b.vault().write("B.canvas", br#"{"nodes":[]}"#)).unwrap();
+        // editor: attachment folder per app.json, collision -> "i 1.png", md -> [[link]], index learns it
+        let t = b.drop_stage(vec![it("i.png", b"new"), it("r.md", b"# r"), it("../x.png", b"x")]).unwrap();
+        let a = call(&b, "attach_files", json!({"note": "A", "ticket": t})).unwrap();
+        assert_eq!(a["text"], "![[i 1.png]]\n[[r]]");
+        assert_eq!(a["copied"], json!(["att/i 1.png", "att/r.md"]));
+        assert_eq!(a["refused"], json!(["../x.png: unsafe file name"]));
+        assert_eq!(block_ready(b.vault().read("att/i.png")).unwrap(), b"old");
+        assert!(call(&b, "list_images", json!({})).unwrap().as_array().unwrap().iter().any(|v| v == "att/i 1.png"));
+        assert!(call(&b, "list_notes", json!({})).unwrap().as_array().unwrap().iter().any(|v| v == "att/r"));
+        assert_eq!(b.take_change().map(|c| c.added), Some(vec!["att/r".to_string()]));
+        // single use
+        assert!(call(&b, "attach_files", json!({"note": "A", "ticket": t})).unwrap_err().contains("no longer available"));
+        // no such note: refused, and the ticket is spent anyway (desktop attach_ticket order)
+        let t = b.drop_stage(vec![it("j.png", b"j")]).unwrap();
+        assert_eq!(call(&b, "attach_files", json!({"note": "../etc", "ticket": t})), Err("open a note first".into()));
+        assert!(call(&b, "attach_files", json!({"note": "A", "ticket": t})).is_err());
+        assert!(block_ready(b.vault().stat("att/j.png")).unwrap().is_none());
+        // canvas requester (canvas-drop noteOf = the board path)
+        let t = b.drop_stage(vec![it("c.pdf", b"%PDF-1.7")]).unwrap();
+        assert_eq!(call(&b, "attach_files", json!({"note": "B.canvas", "ticket": t})).unwrap()["copied"], json!(["att/c.pdf"]));
+        // explorer folder: into that folder, never a hidden / outside one
+        let t = b.drop_stage(vec![it("k.png", b"k")]).unwrap();
+        assert_eq!(call(&b, "drop_into", json!({"dir": "sub", "ticket": t})).unwrap()["copied"], json!(["sub/k.png"]));
+        for bad in [".obsidian", "../x", "sub/../..", ".trash"] {
+            let t = b.drop_stage(vec![it("k.png", b"k")]).unwrap();
+            assert!(call(&b, "drop_into", json!({"dir": bad, "ticket": t})).is_err(), "{bad}");
+        }
+        let t = b.drop_stage(vec![it("k.png", b"k")]).unwrap();
+        assert!(call(&b, "drop_into", json!({"dir": "nope", "ticket": t})).is_err());
+        // a hidden attachment folder in app.json falls back to the root, with the notice
+        block_ready(b.vault().write(".obsidian/app.json", br#"{"attachmentFolderPath":".obsidian"}"#)).unwrap();
+        let t = b.drop_stage(vec![it("m.png", b"m")]).unwrap();
+        let a = call(&b, "attach_files", json!({"note": "A", "ticket": t})).unwrap();
+        assert_eq!(a["copied"], json!(["m.png"]));
+        assert!(a["refused"][0].as_str().unwrap().contains("not supported"));
+        assert!(block_ready(b.vault().list(".obsidian")).unwrap().iter().all(|e| !e.name.ends_with(".png")));
     }
 
     #[test]

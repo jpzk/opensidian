@@ -13,12 +13,15 @@
      await import_zip(u8, replace) / import_files(paths, datas, replace)
        -> report JSON; await export_zip() -> Uint8Array (vault import/export)
      unsupported_cmds() -> JSON array of the desktop-only commands (the UI hides them)
+     drop_cap(name) -> byte cap (0 = refused) / drop_stage(names, sizes, dirs, datas)
+       -> one-shot ticket for attach_files / drop_into (web-drop, crate::drop)
      await dispatch(cmd, JSON.stringify(args))   resolves with the command's
        value, rejects with its error string (like a tauri command Result) */
 #![deny(unused_must_use)]
 
 pub mod backend;
 pub mod canvas;
+pub mod drop;
 pub mod embeds;
 pub mod filehist;
 pub mod table;
@@ -38,6 +41,21 @@ pub fn core_version() -> String {
 #[wasm_bindgen]
 pub fn unsupported_cmds() -> String {
     serde_json::to_string(table::UNSUPPORTED).unwrap_or_else(|_| "[]".into())
+}
+
+/// web-drop: what one drop may stage in memory in total (core drop::MAX_STAGED_BYTES); the
+/// shim stops reading bytes past it and those files are refused with the limit
+#[wasm_bindgen]
+pub fn drop_budget() -> f64 {
+    opensidian_core::drop::MAX_STAGED_BYTES as f64
+}
+
+/// web-drop: the byte cap for a dropped file name (core drop::cap_for): 0 = refused by
+/// name or type before anything is read. The shim reads a file's bytes only when
+/// 0 < size <= cap, so a 2 GB file is never pulled into memory.
+#[wasm_bindgen]
+pub fn drop_cap(name: &str) -> f64 {
+    opensidian_core::drop::cap_for(name) as f64
 }
 
 /// The page's i18n boot data (window.__OS_I18N, ui/i18n.js), as the desktop's
@@ -158,6 +176,27 @@ mod js {
         })
     }
 
+
+    /// web-drop: stage one OS drop -> its one-shot ticket (crate::drop). `names[i]`,
+    /// `sizes[i]` (File.size), `dirs[i]` (a folder entry), `datas[i]` = Uint8Array or
+    /// null (not read: a folder, or refused by drop_cap). attach_files / drop_into
+    /// consume the ticket; every rule is applied there, not here.
+    #[wasm_bindgen]
+    pub fn drop_stage(names: js_sys::Array, sizes: js_sys::Array, dirs: js_sys::Array, datas: js_sys::Array) -> Result<String, JsValue> {
+        let b = backend().ok_or_else(|| js_err("backend not initialised"))?;
+        let mut items = Vec::with_capacity(names.length() as usize);
+        for i in 0..names.length() {
+            let d = datas.get(i);
+            items.push(crate::drop::Item {
+                name: names.get(i).as_string().unwrap_or_default(),
+                size: sizes.get(i).as_f64().filter(|n| n.is_finite() && *n >= 0.0).unwrap_or(0.0) as u64,
+                dir: dirs.get(i).as_bool().unwrap_or(false),
+                data: if d.is_null() || d.is_undefined() { None } else { Some(js_sys::Uint8Array::new(&d).to_vec()) },
+                over: None,
+            });
+        }
+        b.drop_stage(items).map_err(js_err)
+    }
     /// The whole vault as a .zip: resolves with a Uint8Array.
     #[wasm_bindgen]
     pub fn export_zip() -> Promise {
