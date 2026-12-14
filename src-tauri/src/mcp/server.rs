@@ -42,6 +42,7 @@ use super::sock;
 use crate::consent;
 use crate::index::Index;
 use opensidian_mcp_core::exec::{VaultState, VaultTools};
+use opensidian_mcp_core::names::{shown_name, NAME_MAX};
 use opensidian_mcp_core::policy::Policy;
 use opensidian_mcp_core::protocol::{error_response, Decision, DeniedCall, DeniedHook, Server};
 use serde_json::{json, Value};
@@ -389,6 +390,17 @@ impl Pace {
 
 fn now_ms() -> u64 {
     crate::filehist::now_ms()
+}
+
+/// the error of a tool call as the activity feed keeps it: plain text, at most 200 characters
+/// (it can repeat what the agent sent, a tool name for one)
+fn call_error(x: &Value) -> Option<String> {
+    let t = if x["result"]["isError"] == Value::Bool(true) {
+        x["result"]["content"][0]["text"].as_str().unwrap_or("error")
+    } else {
+        x["error"]["message"].as_str()?
+    };
+    Some(shown_name(t, 200))
 }
 
 fn clean(s: &str, max: usize) -> String {
@@ -948,7 +960,7 @@ impl Runtime {
         if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
-        let name = format!("{}, {CLAIMED}", clean(&req.client, super::bridge::CLIENT_MAX));
+        let name = format!("{}, {CLAIMED}", shown_name(&req.client, super::bridge::CLIENT_MAX));
         let t0 = now_ms();
         let n = {
             let mut st = self.st();
@@ -1119,7 +1131,7 @@ impl Runtime {
                 st.claims_refused_win.1
             };
             if n <= CLAIMS_PER_MIN {
-                let name = format!("{}, {CLAIMED}", clean(&req.client, super::bridge::CLIENT_MAX));
+                let name = format!("{}, {CLAIMED}", shown_name(&req.client, super::bridge::CLIENT_MAX));
                 self.record(
                     "",
                     json!({"at": t0, "ms": 0, "client": name, "tool": "claim", "ok": false, "error": CLAIM_REFUSED_MSG,
@@ -1147,7 +1159,7 @@ impl Runtime {
             let msg: Value = serde_json::from_str(l.trim()).unwrap_or(Value::Null);
             let method = msg["method"].as_str().unwrap_or("");
             if token.is_none() && method == "initialize" && msg.get("id").is_some() {
-                client = clean(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), 64);
+                client = shown_name(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), NAME_MAX);
                 match self.admit(&client, hint.as_deref(), pid, &conn, &out, &ready) {
                     Admit::Allowed(t) => {
                         server.session = t.clone();
@@ -1176,7 +1188,7 @@ impl Runtime {
                     server.set_policy(st.policy.clone()); // list_changed went out from set_policy
                 }
             }
-            let tool = (method == "tools/call").then(|| clean(msg["params"]["name"].as_str().unwrap_or("?"), 64));
+            let tool = (method == "tools/call").then(|| shown_name(msg["params"]["name"].as_str().unwrap_or("?"), NAME_MAX));
             let t0 = now_ms();
             let lines = server.handle_line(&mut host, &l);
             if token.is_some() && server.phase != opensidian_mcp_core::protocol::Phase::New {
@@ -1184,13 +1196,7 @@ impl Runtime {
             }
             if let (Some(tool), Some(t)) = (&tool, &token) {
                 let res = lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == msg.get("id"));
-                let err = res.as_ref().and_then(|x| {
-                    if x["result"]["isError"] == Value::Bool(true) {
-                        Some(x["result"]["content"][0]["text"].as_str().unwrap_or("error").chars().take(200).collect::<String>())
-                    } else {
-                        x["error"]["message"].as_str().map(str::to_string)
-                    }
-                });
+                let err = res.as_ref().and_then(call_error);
                 self.record(
                     t,
                     json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "ok": err.is_none(), "error": err}),
@@ -1406,7 +1412,7 @@ impl Runtime {
             }
         }
         let line = msg.to_string();
-        let tool = (method == "tools/call").then(|| clean(msg["params"]["name"].as_str().unwrap_or("?"), 64));
+        let tool = (method == "tools/call").then(|| shown_name(msg["params"]["name"].as_str().unwrap_or("?"), NAME_MAX));
         let t0 = now_ms();
         let lines = {
             let mut wk = work.lock().unwrap_or_else(|e| e.into_inner());
@@ -1426,13 +1432,7 @@ impl Runtime {
         let id = msg.get("id");
         let res = id.and_then(|id| lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == Some(id)));
         if let Some(tool) = &tool {
-            let err = res.as_ref().and_then(|x| {
-                if x["result"]["isError"] == Value::Bool(true) {
-                    Some(x["result"]["content"][0]["text"].as_str().unwrap_or("error").chars().take(200).collect::<String>())
-                } else {
-                    x["error"]["message"].as_str().map(str::to_string)
-                }
-            });
+            let err = res.as_ref().and_then(call_error);
             let client = self.st().tsess.get(sid).map(|t| t.client.clone()).unwrap_or_default();
             self.record(sid, json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "ok": err.is_none(), "error": err}));
             self.save_state();
@@ -1448,7 +1448,7 @@ impl Runtime {
     /// an initialize without a session: the consent budget, the native question naming the
     /// client and the remote address, then a session id made here
     fn tcp_init(self: &Arc<Self>, msg: &Value, peer: SocketAddr) -> (u16, Option<String>, Vec<u8>) {
-        let client = clean(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), 64);
+        let client = shown_name(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), NAME_MAX);
         if !self.budget.lock().unwrap_or_else(|e| e.into_inner()).take(std::time::Instant::now()) {
             eprintln!("[agent] TCP connection question of {client:?} not asked: too many");
             return (429, None, Vec::new());
@@ -1708,6 +1708,39 @@ mod tests {
         }
         assert!(t.rt.clients().is_empty());
         assert!(!t.rt.is_on());
+    }
+
+    #[test]
+    fn mcp_client_and_tool_names_are_kept_and_shown_as_plain_text() {
+        let t = setup("names", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let mut c = C::open(&t);
+        let raw = "Claude\u{200b}\u{202e} Code\u{2066}\n  X\u{feff}";
+        c.send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":raw,"version":"1"}}}));
+        assert!(c.recv().unwrap()["result"].is_object());
+        c.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+        // a refused call (Suggest mode) and an unknown tool with a hidden direction mark
+        c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"note_edit","arguments":{"path":"A.md","base_hash":"x","edits":[]}}}));
+        assert_eq!(c.recv().unwrap()["result"]["isError"], true);
+        c.send(json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"note_read\u{202e}","arguments":{}}}));
+        assert!(c.recv().is_some());
+        let shown = "Claude Code X";
+        let asked = t.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].contains(&format!("{shown:?}")), "the connection question: {asked:?}");
+        for q in t.denied.lock().unwrap().iter() {
+            assert!(q.contains(&format!("{shown:?} (self-reported)")), "the refused-call question: {q}");
+        }
+        let cl = t.rt.clients();
+        assert_eq!(cl.len(), 1);
+        assert_eq!(cl[0]["client"], shown, "{cl:?}");
+        let act = t.rt.activity();
+        assert!(act.len() >= 2, "{act:?}");
+        for e in &act {
+            assert_eq!(e["client"], shown, "{e}");
+        }
+        assert_eq!(act.last().unwrap()["tool"], "note_read", "{act:?}");
+        assert!(t.rt.activity().iter().all(|e| !e.to_string().contains('\u{202e}')));
     }
 
     /// a refused call goes through the runtime's hook: Allow once lets that one call through
