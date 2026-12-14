@@ -30,7 +30,7 @@ pub const NAV_TSV: &str = include_str!("../data/settings-layout/nav.tsv");
 /// (themeone item 8: "palette" LEFT this list with its readers — main.rs no
 /// longer has a get_palette/set_palette, so the key would fail the test below.
 /// A stale key in an existing ~/.opensidian.json is round-tripped, not read.)
-pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language"];
+pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", "updateAuto"];
 
 /// (tab, label) -> config key. A row named here is the ONLY kind that renders
 /// enabled. Today: the Hotkeys tab, whose filter, scope chips and command rows
@@ -91,6 +91,10 @@ const BACKED: &[(&str, &str, &str)] = &[
     // locales/ code; main.rs lang_setting / i18n_set, CONFIG_KEYS above). Its control is
     // ui/main.js langCtl: Auto (system) + the six native names, switched live (ui/i18n.js).
     ("general", "Language", "language"),
+    // goal update-check: stock's General > "Automatic updates" row, relabelled AUTO_UPDATES_LABEL,
+    // is the live toggle of ~/.opensidian.json "updateAuto" (updates::AUTO_KEY, absent = on;
+    // update_auto_get / update_auto_set, CONFIG_KEYS above). Its control is ui/main.js updAutoCtl.
+    ("general", "Automatic updates", "updateAuto"),
     // issue #439: the Opensidian-only Appearance > Advanced "Window corners" overlay row (Round /
     // Edgy, Linux only — see WC_ROW below), the vault's appearance.json "opensidianWindowCorners"
     // (themefs::window_corners / set_window_corners, absent = round); VAULT_KEYS below.
@@ -151,8 +155,10 @@ pub const REMOVED_TABS: &[&str] = &["coreplugins", "community"];
        stock installer version in its description
      - a "Plugin API version" row right under it, read from the ONE source
        (plugin_store::COMPAT_APP_VERSION via compat_app_version!)
-     - Automatic updates: shown off and inert, deactivated for now; no
-       background update check exists anywhere
+     - Automatic updates (goal update-check): relabelled "Check for updates
+       automatically", a live toggle (default on) of the one automatic check
+       (updates.rs update_auto: after start, at most once per 24 h, the same
+       signed-release check as the button; nothing downloaded or installed)
      - Receive early access versions and Account > Commercial license: gone
      - Help: opens https://www.opensidian.org (an ACTION row, see ACTIONS)
    The description deliberately does not name the reference app: the nob probe
@@ -163,7 +169,9 @@ const VERSION_DESC: &str = "The Opensidian release you are running. Check for up
 /// the plugin API row, inserted right under the version row
 pub const API_LABEL: &str = concat!("Plugin API version ", crate::compat_app_version!());
 const API_DESC: &str = "Plugin API this build implements; plugins requiring a newer minAppVersion are refused.";
-const AUTO_UPDATES_DESC: &str = "Automatic updates are deactivated for now. Use Check for updates to look for a new signed release.";
+/// goal update-check: stock's "Automatic updates" row, relabelled (the app only checks, it never updates itself)
+pub const AUTO_UPDATES_LABEL: &str = "Check for updates automatically";
+const AUTO_UPDATES_DESC: &str = "After start, at most once a day, ask GitHub (api.github.com) anonymously for a newer signed release and show a notice. No identifier, no telemetry; nothing is downloaded or installed. Off: no automatic request at all.";
 const HELP_DESC: &str = "Learn how to use Opensidian and get help at www.opensidian.org.";
 /// the Help row's target, opened through open_external (xdg-open)
 pub const HELP_URL: &str = "https://www.opensidian.org";
@@ -318,8 +326,9 @@ fn parse_rows() -> Vec<Row> {
             row.action = action_for("general", VERSION_LABEL);
             row.enabled = row.key.is_some() || row.action.is_some();
         } else if f[0] == "general" && f[2] == "Automatic updates" {
+            row.label = AUTO_UPDATES_LABEL;
             row.desc = AUTO_UPDATES_DESC;
-            row.default_shown = "off"; // drawn off; keyless, so inert
+            row.default_shown = "on"; // updates::auto_on: absent = on (operator); the live control draws the stored value
         } else if f[0] == "general" && f[2] == "Help" {
             row.desc = HELP_DESC;
         }
@@ -673,7 +682,10 @@ mod tests {
         // 16 -> 17 on Linux (issue #439): Appearance > "Window corners" (Opensidian-only overlay row,
         // Linux only) is live on appearance.json opensidianWindowCorners, recorded in
         // /workspace/goal/win439/progress.md.
-        assert_eq!(enabled, 16 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 17 -> 18 (goal update-check): General > "Check for updates automatically" (formerly the
+        // keyless "Automatic updates" stock row) is live on ~/.opensidian.json updateAuto,
+        // recorded in /workspace/goal/update-check/progress.md.
+        assert_eq!(enabled, 17 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
     }
 
     /// issue #439: Appearance > Advanced carries "Window corners" right under "Custom app icon" on
@@ -697,10 +709,12 @@ mod tests {
         }
     }
 
-    /// a key is "real" only if main.rs actually reads or writes it
+    /// a key is "real" only if main.rs (or updates.rs, which owns the update keys of the
+    /// same ~/.opensidian.json through crate::cfg_value) actually reads or writes it
     #[test]
     fn config_keys_are_all_read_or_written_by_main() {
-        let src = include_str!("main.rs");
+        let src = concat!(include_str!("main.rs"), include_str!("updates.rs"));
+        assert_eq!(crate::updates::AUTO_KEY, "updateAuto");
         for k in CONFIG_KEYS {
             assert!(
                 src.contains(&format!("[\"{k}\"]")),
@@ -798,9 +812,17 @@ mod tests {
         assert_eq!(g[1].label, format!("Plugin API version {}", crate::plugin_store::COMPAT_APP_VERSION));
         assert_eq!(g[1].label, "Plugin API version 1.14.4");
         assert!(g[1].desc.contains("minAppVersion") && g[1].control == Control::None && !g[1].enabled);
-        let au = g.iter().find(|r| r.label == "Automatic updates").expect("Automatic updates row");
-        assert!(au.control == Control::Toggle && au.default_shown == "off" && !au.enabled, "auto-updates must be off and inert");
-        assert!(au.desc.contains("deactivated"));
+        // goal update-check: the automatic check is a live toggle on "updateAuto", default on,
+        // and its description carries the privacy note (anonymous, no telemetry, off = no request)
+        assert!(!g.iter().any(|r| r.label == "Automatic updates"), "the stock label promised self-updating");
+        let au = g.iter().find(|r| r.label == AUTO_UPDATES_LABEL).expect("Check for updates automatically row");
+        assert_eq!((au.control, au.key, au.enabled, au.default_shown), (Control::Toggle, Some("updateAuto"), true, "on"));
+        for w in ["api.github.com", "anonymously", "telemetry", "Off: no automatic request"] {
+            assert!(au.desc.contains(w), "privacy note lacks {w:?}: {}", au.desc);
+        }
+        assert!(CONFIG_KEYS.contains(&"updateAuto"));
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("r.key === \"updateAuto\""), "no live control for the updateAuto row");
         for gone in ["Receive early access versions", "Commercial license"] {
             assert!(!g.iter().any(|r| r.label == gone), "{gone} row survived");
         }
