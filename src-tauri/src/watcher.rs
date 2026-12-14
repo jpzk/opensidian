@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! R11 external edits: std-only vault watcher. A background thread walks the
-//! vault every TICK, snapshots (mtime, len) per note and diffs against the
+//! R11 external edits: a background thread checks the walk gate every tick.
+//! On a walk it snapshots (mtime, len) per note and diffs against the
 //! previous snapshot. Candidates are then RECONCILED against the in-RAM Index
 //! (index.rs) by content while holding the index lock: a file whose bytes
 //! already equal the index is one of our own writes (write_note upserts the
@@ -371,12 +371,13 @@ pub fn sweep_ghosts(root: &Path, cur: &Snapshot, ix: &mut Index) -> Vec<String> 
    A tick walks when:
      * the gate is new or bound to another root (watches added BEFORE that walk, so a
        change lands either in the walk or in an event),
-     * any event arrived for a non-dot name since the last tick (a new folder gets its
+     * on Windows, any matching subtree notification (including dot entries),
+     * on Linux, any event arrived for a non-dot name since the last tick (a new folder gets its
        watches before the walk that lists it), or the queue overflowed (re-armed),
-     * every SAFETY_TICKS idle ticks (a filesystem that does not deliver inotify,
+     * every SAFETY_TICKS idle ticks (a filesystem that does not deliver events,
        e.g. a network mount, still converges),
      * the S1 test hook is configured (its phases arm it on idle ticks), or
-       inotify is unavailable (other OSes, watch limit hit): plain polling as before.
+       notifications are unavailable (other OSes, watch limit hit): plain polling as before.
    What an idle tick used to retry for free (an added note whose read failed, see
    forget_unread) is retried by the event that changes it (chmod = IN_ATTRIB, a
    truncate = IN_MODIFY) or at the latest by the safety walk. */
@@ -396,6 +397,8 @@ pub struct Gate {
     root: Option<std::path::PathBuf>,
     #[cfg(target_os = "linux")]
     ino: Option<ino::Ino>,
+    #[cfg(windows)]
+    win: Option<win::Watch>,
     idle: u32,
 }
 
@@ -412,6 +415,9 @@ impl Gate {
         }
         self.idle += 1;
         if self.idle >= SAFETY_TICKS {
+            // A Windows handle can still point at an old, renamed root.
+            #[cfg(windows)]
+            self.arm(root);
             self.idle = 0;
             return true;
         }
@@ -423,7 +429,12 @@ impl Gate {
         self.ino = ino::Ino::watch(root);
         self.idle = 0;
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    fn arm(&mut self, root: &Path) {
+        self.win = win::Watch::new(root);
+        self.idle = 0;
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     fn arm(&mut self, _root: &Path) {}
 
     /// true = something moved (or the gate cannot tell: polling)
@@ -438,9 +449,72 @@ impl Gate {
             }
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    fn events(&mut self, root: &Path) -> bool {
+        let Some(w) = &self.win else { return true };
+        match w.changed() {
+            Some(changed) => changed,
+            None => {
+                self.arm(root);
+                true
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     fn events(&mut self, _root: &Path) -> bool {
         true
+    }
+}
+
+// One recursive notification handle on the watcher thread. The OS supplies
+// only a dirty bit: paths and deletions still come from the guarded walk.
+#[cfg(windows)]
+mod win {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
+        FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
+        FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SECURITY, FILE_NOTIFY_CHANGE_SIZE,
+    };
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
+    pub struct Watch(HANDLE);
+
+    impl Watch {
+        pub fn new(root: &Path) -> Option<Self> {
+            let mut path: Vec<u16> = root.as_os_str().encode_wide().collect();
+            if path.contains(&0) {
+                return None;
+            }
+            path.push(0);
+            let mask = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME
+                | FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SIZE
+                | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SECURITY;
+            // SAFETY: path is a live, NUL-terminated UTF-16 string for this call.
+            let h = unsafe { FindFirstChangeNotificationW(path.as_ptr(), 1, mask) };
+            (h != INVALID_HANDLE_VALUE).then(|| Self(h))
+        }
+
+        pub fn changed(&self) -> Option<bool> {
+            // SAFETY: this object owns a live notification handle. Never block
+            // the history tick. Re-arm before scanning to cover concurrent edits.
+            unsafe {
+                match WaitForSingleObject(self.0, 0) {
+                    WAIT_TIMEOUT => Some(false),
+                    WAIT_OBJECT_0 if FindNextChangeNotification(self.0) != 0 => Some(true),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            // SAFETY: exclusive owner, no outstanding waits.
+            unsafe { FindCloseChangeNotification(self.0) };
+        }
     }
 }
 
@@ -1053,6 +1127,45 @@ mod tests {
         let (c3, _) = tick(&s2, &mut ix);
         assert!(c3.is_empty(), "{c3:?}");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_gate_tracks_subtree_and_falls_back_to_polling() {
+        let root = tmp("gate-win");
+        let other = tmp("gate-other");
+        let mut g = Gate::default();
+        assert!(g.wants_walk(&root));
+        assert!(!g.wants_walk(&root), "idle tick walked");
+        let changed = |g: &mut Gate| {
+            // Allow delivery to finish, but never reach the periodic safety walk.
+            for _ in 0..10 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                if g.wants_walk(&root) {
+                    return;
+                }
+            }
+            panic!("missed subtree change");
+        };
+        w(&root, "sub/тест", "one");
+        changed(&mut g);
+        w(&root, "sub/тест", "two");
+        changed(&mut g);
+        fs::rename(root.join("sub"), root.join("renamed")).unwrap();
+        changed(&mut g);
+        fs::remove_file(note_file(&root, "renamed/тест")).unwrap();
+        changed(&mut g);
+        assert!(g.wants_walk(&other));
+        w(&root, "old", "old vault");
+        for _ in 1..SAFETY_TICKS {
+            assert!(!g.wants_walk(&other));
+        }
+        assert!(g.wants_walk(&other));
+        let missing = other.join("missing");
+        assert!(g.wants_walk(&missing));
+        assert!(g.wants_walk(&missing));
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(other).unwrap();
     }
 
     /* pf-index: THE WALK GATE. An idle vault is not walked; every kind of

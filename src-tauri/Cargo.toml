@@ -141,7 +141,7 @@ block2 = "=0.6.2"
 # NO NEW CRATE: windows-sys 0.61.2 is ALREADY in Cargo.lock (tauri -> muda, dirs-sys); `=` pins
 # the locked version and only these bindings are compiled in (features add no package).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Networking_WinHttp", "Win32_Security_Credentials"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Networking_WinHttp", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 # pick_win.rs: the system folder dialog (IFileOpenDialog) for choosing a vault. It is a COM
 # interface, which windows-sys does not model; `windows` is the same project's binding that does,
 # and the crate tauri itself uses for its window (the HWND tauri hands us is this crate's type).
