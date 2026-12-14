@@ -15,7 +15,10 @@
      vault and the mode. Deny (the default) answers the initialize with an error and closes.
      On Allow the connection gets a random token, kept in memory only, for its lifetime: the
      key of the session (inbox, proposals, revoke). Nothing is remembered per client name —
-     names are claims.
+     names are claims. Connection questions have their own lane (consent::place_for), bounded
+     here (Lane): CONNECT_OPEN up at once per vault, one per client (name + program) at a
+     time, CONNECT_PER_CLIENT / CONNECT_PER_MIN a minute (an Allow does not count); a connection left without a
+     question is answered CONNECT_BUSY (try again), never a No.
    - Every tools/call lands in the activity log (and the `events` sink: the UI's feed).
    - TCP (Streamable HTTP, http.rs), per vault, only while the vault is served and its TCP
      switch is on with a token stored: a listener on 127.0.0.1 (+ ::1) or, with the network
@@ -63,6 +66,15 @@ pub const LINE_MAX: u64 = 16 * 1024 * 1024;
 /// open socket connections per vault, each one worker thread (one more is answered BUSY_MSG)
 pub const SOCK_CONNS: usize = 32;
 pub const BUSY_MSG: &str = "too many agent connections to this vault; try again later";
+/// connection questions of one vault on the socket: at most this many up at once ...
+pub const CONNECT_OPEN: usize = 2;
+/// ... at most this many a minute for one client (its name and program) ...
+pub const CONNECT_PER_CLIENT: usize = 3;
+/// ... and this many a minute in all; an identical question already up is not asked again
+pub const CONNECT_PER_MIN: usize = 12;
+/// the answer to an initialize that gets no question (busy, not a No: try again later)
+pub const CONNECT_BUSY: i64 = -32002;
+pub const CONNECT_BUSY_MSG: &str = "busy: a connection question for this vault is already open or was asked too often; nothing was asked, try again later";
 /// a line before the connection is allowed (a claim, an initialize) is at most this long ...
 pub const FIRST_LINE_MAX: u64 = 64 * 1024;
 /// ... and must arrive whole within this
@@ -232,12 +244,69 @@ pub struct Runtime {
     sock_slots: Slots,
     /// this runtime, for the thread that writes a paced save a little later
     me: Weak<Runtime>,
+    /// connection questions of this vault's socket (CONNECT_OPEN, CONNECT_PER_CLIENT, CONNECT_PER_MIN)
+    lane: Mutex<Lane>,
     /// TCP connections of this vault (LIMITS.conns)
     slots: Slots,
     /// TCP connection questions of this vault (one open, LIMITS.consent_per_min a minute)
     budget: Mutex<Budget>,
     /// the rationing of denied-call questions (mcp::denied): one per process, as the runtime
     denied: Mutex<super::denied::Gate>,
+}
+
+/// the connection questions of one vault's socket: the clients with a question up now and
+/// when each question of the last minute was asked (a client = its name and program)
+#[derive(Default)]
+struct Lane {
+    open: Vec<String>,
+    asked: VecDeque<(Instant, String)>,
+}
+
+impl Lane {
+    /// room for a question of `client` at `now` (taken: give() it back when answered)
+    fn take(&mut self, client: &str, now: Instant) -> bool {
+        while self.asked.front().is_some_and(|(t, _)| now.saturating_duration_since(*t) >= Duration::from_secs(60)) {
+            self.asked.pop_front();
+        }
+        let theirs = self.asked.iter().filter(|(_, c)| c == client).count();
+        if self.open.len() >= CONNECT_OPEN || self.open.iter().any(|c| c == client) || theirs >= CONNECT_PER_CLIENT || self.asked.len() >= CONNECT_PER_MIN {
+            return false;
+        }
+        self.open.push(client.to_string());
+        self.asked.push_back((now, client.to_string()));
+        true
+    }
+    fn give(&mut self, client: &str) {
+        if let Some(i) = self.open.iter().position(|c| c == client) {
+            self.open.remove(i);
+        }
+    }
+    /// the user allowed `client`: that question does not count against its minute (an agent
+    /// the user lets in may reconnect; the rates are for questions left or refused)
+    fn allowed(&mut self, client: &str) {
+        if let Some(i) = self.asked.iter().rposition(|(_, c)| c == client) {
+            self.asked.remove(i);
+        }
+    }
+}
+
+/// a place taken from a Lane, given back on drop (the answer, or a panic on the way)
+struct LanePlace<'a> {
+    lane: &'a Mutex<Lane>,
+    client: String,
+}
+
+impl Drop for LanePlace<'_> {
+    fn drop(&mut self) {
+        self.lane.lock().unwrap_or_else(|e| e.into_inner()).give(&self.client);
+    }
+}
+
+/// what became of an initialize on the socket
+enum Admit {
+    Allowed(String),
+    Denied,
+    Busy,
 }
 
 /// state.json writes: `left` writes may go now (refilled one per STATE_GAP since `at`, up to
@@ -346,6 +415,7 @@ impl Runtime {
             pace: Mutex::new(Pace { left: STATE_BURST, at: Instant::now(), later: false }),
             sock_slots: Slots::new(SOCK_CONNS),
             me: me.clone(),
+            lane: Mutex::new(Lane::default()),
             slots: Slots::new(LIMITS.conns),
             budget: Mutex::new(Budget::new(LIMITS.consent_per_min, 1)),
             denied: Mutex::new(super::denied::Gate::new()),
@@ -916,14 +986,18 @@ impl Runtime {
             if token.is_none() && method == "initialize" && msg.get("id").is_some() {
                 client = clean(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), 64);
                 match self.admit(&client, hint.as_deref(), &conn, &out, &ready) {
-                    Some(t) => {
+                    Admit::Allowed(t) => {
                         server.session = t.clone();
                         host.set_agent(&client);
                         server.denied = Some(self.denied_hook());
                         token = Some(t);
                     }
-                    None => {
+                    Admit::Denied => {
                         let _ = send(&out, &[error_response(&msg["id"], DENIED, DENIED_MSG).to_string()]);
+                        break;
+                    }
+                    Admit::Busy => {
+                        let _ = send(&out, &[error_response(&msg["id"], CONNECT_BUSY, CONNECT_BUSY_MSG).to_string()]);
                         break;
                     }
                 }
@@ -989,21 +1063,32 @@ impl Runtime {
         let _ = conn.shutdown(std::net::Shutdown::Both);
     }
 
-    /// the native AgentConnect question; Allow -> a token, the session registered
-    fn admit(&self, client: &str, hint: Option<&str>, conn: &UnixStream, out: &Arc<Mutex<UnixStream>>, ready: &Arc<AtomicBool>) -> Option<String> {
+    /// a place in the vault's Lane, then the native AgentConnect question; Allow -> a token,
+    /// the session registered. No place = Busy: nothing asked, and not a No
+    fn admit(&self, client: &str, hint: Option<&str>, conn: &UnixStream, out: &Arc<Mutex<UnixStream>>, ready: &Arc<AtomicBool>) -> Admit {
+        let who = format!("{client}\u{0}{}", hint.unwrap_or(""));
+        if !self.lane.lock().unwrap_or_else(|e| e.into_inner()).take(&who, Instant::now()) {
+            eprintln!("[agent] connection question of {client:?} not asked: busy");
+            return Admit::Busy;
+        }
+        let place = LanePlace { lane: &self.lane, client: who.clone() };
         let mode = { self.st().policy.mode };
         let q = consent::agent_connect_question(client, hint, &self.conf.root.to_string_lossy(), mode.as_str());
-        if !(self.conf.ask)(consent::Kind::AgentConnect, q) {
-            eprintln!("[agent] connection of {client:?} (self-reported) denied");
-            return None;
+        let allowed = (self.conf.ask)(consent::Kind::AgentConnect, q);
+        drop(place);
+        if allowed {
+            self.lane.lock().unwrap_or_else(|e| e.into_inner()).allowed(&who);
         }
-        let t = token()?;
-        let conn = conn.try_clone().ok()?;
+        if !allowed {
+            eprintln!("[agent] connection of {client:?} (self-reported) denied");
+            return Admit::Denied;
+        }
+        let (Some(t), Ok(conn)) = (token(), conn.try_clone()) else { return Admit::Denied };
         {
             let mut st = self.st();
             // switched off while the question was up: nothing to admit to
             if !st.on {
-                return None;
+                return Admit::Denied;
             }
             st.next_id += 1;
             let id = st.next_id;
@@ -1014,7 +1099,7 @@ impl Runtime {
         }
         eprintln!("[agent] connection of {client:?} (self-reported) allowed");
         self.emit_sessions();
-        Some(t)
+        Admit::Allowed(t)
     }
 
     /// one TCP connection, on its own thread, holding one of the vault's slots: requests
@@ -2110,6 +2195,88 @@ mod tests {
         let v = c.init();
         assert!(v.get("result").is_some(), "a slot is free again: {v}");
         t.rt.stop();
+    }
+
+    /// connection questions of a vault are few at once: while a client's question is up the
+    /// same client again, and a third client while two are up, get a busy answer at once
+    /// (not the No of a denied connection) and nothing more is asked; once answered the client
+    /// may ask again, up to a few times a minute
+    #[test]
+    fn mcp_server_connection_questions_are_few_at_once_and_busy_is_not_a_no() {
+        use std::sync::atomic::AtomicUsize;
+        use std::time::{Duration as D, Instant as I};
+        let t = setup("lane", true);
+        let asked = Arc::new(AtomicUsize::new(0));
+        let (answer, held) = std::sync::mpsc::channel::<bool>();
+        let held = Arc::new(Mutex::new(held));
+        let (n, h) = (Arc::clone(&asked), Arc::clone(&held));
+        let conf = Conf {
+            root: t.root.clone(),
+            vault_id: t.rt.conf.vault_id.clone(),
+            folder: t.rt.conf.folder.clone(),
+            sock_dir: base("lane").join("s2"),
+            uid: sock::uid(),
+            // every question is held until the test answers it
+            ask: Arc::new(move |_: consent::Kind, _: consent::Question| {
+                n.fetch_add(1, Ordering::SeqCst);
+                h.lock().unwrap().recv().unwrap_or(false)
+            }),
+            ask_denied: Arc::new(|_: consent::Question| crate::mcp::denied::Reply::NotShown),
+            persist: Arc::new(|_: Vec<crate::mcp::cfg::Change>| Ok(())),
+            events: Arc::new(|_: &str, _: &Value| {}),
+            state_dir: None,
+        };
+        let rt = Runtime::new(conf, Arc::new(Mutex::new(Index::build(&t.root))), Arc::new(Shared::default()));
+        rt.apply(&access(&t, true, "suggest")).unwrap();
+        let open = |name: &str| {
+            let s = UnixStream::connect(&rt.sockets()[0]).unwrap();
+            s.set_read_timeout(Some(D::from_secs(3))).unwrap();
+            let mut c = C { w: s.try_clone().unwrap(), r: BufReader::new(s) };
+            c.send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":name,"version":"1"}}}));
+            c
+        };
+        let wait_asked = |k: usize| {
+            let t0 = I::now();
+            while asked.load(Ordering::SeqCst) < k && t0.elapsed() < D::from_secs(5) {
+                std::thread::sleep(D::from_millis(20));
+            }
+            assert_eq!(asked.load(Ordering::SeqCst), k, "questions asked");
+        };
+        let busy = |c: &mut C, why: &str| {
+            let t0 = I::now();
+            let r = c.recv().unwrap_or_else(|| panic!("{why}: no answer (still waiting for a question)"));
+            assert!(t0.elapsed() < D::from_secs(1), "{why}: answered at once");
+            assert_ne!(r["error"]["code"], DENIED, "{why}: busy is not a No: {r}");
+            assert!(r["error"]["code"].is_i64() && r.get("result").is_none(), "{why}: {r}");
+            assert!(r["error"]["message"].as_str().unwrap_or("").contains("busy"), "{why}: {r}");
+            assert!(c.recv().is_none(), "{why}: and closed");
+        };
+        let mut a = open("Codex");
+        wait_asked(1);
+        let mut b = open("Codex");
+        busy(&mut b, "the same client while its question is up");
+        let mut c = open("Claude");
+        wait_asked(2);
+        let mut d = open("Other");
+        busy(&mut d, "a third client while two questions are up");
+        std::thread::sleep(D::from_millis(200));
+        assert_eq!(asked.load(Ordering::SeqCst), 2, "nothing more was asked");
+        answer.send(true).unwrap();
+        answer.send(true).unwrap();
+        assert!(a.recv().unwrap().get("result").is_some(), "the held question was answered Allow");
+        assert!(c.recv().unwrap().get("result").is_some(), "the held question was answered Allow");
+        // answered: the client may ask again (an Allow does not count, a No does: three a minute)
+        for k in 3..=5 {
+            let mut e = open("Codex");
+            wait_asked(k);
+            answer.send(false).unwrap();
+            assert_eq!(e.recv().unwrap()["error"]["code"], DENIED, "a No stays a No");
+        }
+        let mut f = open("Codex");
+        busy(&mut f, "the same client after three Nos in a minute");
+        assert_eq!(asked.load(Ordering::SeqCst), 5);
+        drop((a, c));
+        rt.stop();
     }
 
     /// before a connection is allowed its lines are short (64 KiB, not the session's 16 MiB)

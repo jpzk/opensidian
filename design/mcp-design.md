@@ -240,6 +240,13 @@ Settings › Security, secrets/keychain, anything outside the vault.
   FIFOs and other entries, unreadable or oversized files, files over
   the count and claims no app took within 30 days are removed and
   logged.
+- Connection questions have their own lane: they never take a place in
+  the queue the app's other questions share. Per vault on the socket at
+  most 2 are up at once, one per client (its name and program) at a
+  time, and 3 refused or unanswered questions a minute per client, 12
+  in all (a question the user allowed does not count). A connection that
+  gets no question is told the app is busy (error -32002, try again
+  later); nothing is asked and it is not a No.
 - Note contents are untrusted input to the agent (prompt injection).
   With no network or spawn verbs, the worst case is a wrong edit, which
   is reviewed or snapshotted.
