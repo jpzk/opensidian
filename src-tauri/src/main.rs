@@ -128,15 +128,20 @@ static FILEHIST: filehist::FileHist = filehist::FileHist::new();
 /// kill switch OPENSIDIAN_HISTORY=0.
 #[cfg(not(test))]
 fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
-    if std::env::var("OPENSIDIAN_HISTORY").is_ok_and(|v| v == "0") {
-        return None;
-    }
-    let core = settings::vcfg_in(root, &settings::VaultCfg { file: "core-plugins".into(), patch: None }).unwrap_or_default();
-    if !filehist::plugin_on(&core) {
+    if !recovery_switched_on(root) {
         return None;
     }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some((home.join(migrate::NEW_DATA), filehist::vault_id(root)))
+}
+
+/// File recovery is switched on for `root`: its core plugin switch, and not the kill switch
+fn recovery_switched_on(root: &Path) -> bool {
+    if std::env::var("OPENSIDIAN_HISTORY").is_ok_and(|v| v == "0") {
+        return false;
+    }
+    let core = settings::vcfg_in(root, &settings::VaultCfg { file: "core-plugins".into(), patch: None }).unwrap_or_default();
+    filehist::plugin_on(&core)
 }
 
 /* Under `cargo test` the main.rs tests drive the writers against throwaway
@@ -147,9 +152,20 @@ fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
 thread_local! {
     static HIST_TEST_DATA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
+/* a test whose vault is written from other threads (agent access sessions) names its
+   app-data dir per vault root instead */
 #[cfg(test)]
-fn hist_locate(_root: &Path) -> Option<(PathBuf, String)> {
-    HIST_TEST_DATA.with(|d| d.borrow().clone()).map(|d| (d, "test-vault".to_string()))
+static HIST_TEST_VAULTS: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+#[cfg(test)]
+pub(crate) fn hist_test_vault(root: &Path, data: &Path) {
+    HIST_TEST_VAULTS.lock().unwrap_or_else(|e| e.into_inner()).push((root.to_path_buf(), data.to_path_buf()));
+}
+#[cfg(test)]
+fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
+    HIST_TEST_DATA
+        .with(|d| d.borrow().clone())
+        .or_else(|| HIST_TEST_VAULTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(v, _)| v == root).map(|(_, d)| d.clone()))
+        .map(|d| (d, "test-vault".to_string()))
 }
 
 /* vaultbleed: a named point INSIDE a root+index critical path, where a test
@@ -6783,7 +6799,7 @@ async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_
 #[tauri::command]
 fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
-    let mut r = agent_report(&mcp::cfg::Key::of(&p));
+    let mut r = agent_report(&mcp::cfg::Key::of(&p), &p);
     // for the connect snippets: this vault (--vault) and how this copy was installed
     r["path"] = serde_json::json!(p.to_string_lossy());
     r["install"] = serde_json::json!(if cfg!(target_os = "macos") {
@@ -6798,8 +6814,11 @@ fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
 
 /// the stored state as this folder sees it (an entry made for another folder at the same
 /// path reads as the defaults) + what the runtime serves now (running, sockets, clients)
-fn agent_report(key: &mcp::cfg::Key) -> serde_json::Value {
+/// "fileRecovery": whether File recovery is on for this vault (agent edits need it; the
+/// page says so next to the Edit mode)
+fn agent_report(key: &mcp::cfg::Key, root: &Path) -> serde_json::Value {
     let mut r = mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()).view(key), &key.id);
+    r["fileRecovery"] = serde_json::json!(recovery_switched_on(root));
     #[cfg(unix)]
     if let Some(rt) = mcp::server::RUNTIME.get() {
         r["running"] = serde_json::json!(rt.is_on());
@@ -7058,7 +7077,7 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     let path = p.to_string_lossy().into_owned();
     let Some((changes, q)) = mcp::cfg::page_question(&stored, changes, &path, &id)? else {
         // nothing would change: nothing asked, nothing written
-        return Ok(agent_report(&key));
+        return Ok(agent_report(&key, &p));
     };
     // a second request while one is open, one during the cooldown or over the cap: refused
     let mut ticket = mcp::cfg::PageTicket::take()?;
@@ -7101,7 +7120,7 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     // in force now: on binds, off closes every session and removes the socket, a policy
     // change reaches every live session (mcp/server.rs)
     agent_sync(&app);
-    Ok(agent_report(&key))
+    Ok(agent_report(&key, &p))
 }
 
 #[tauri::command]
@@ -18969,5 +18988,26 @@ mod read250_tests {
         for (i, (f, needle, why)) in allowed.iter().enumerate() {
             assert!(used[i] > 0, "stale allow-list entry {f}: {needle:?} ({why})");
         }
+    }
+}
+
+#[cfg(test)]
+mod agent_recovery_tests {
+    use super::*;
+
+    /// Settings › Agent access learns whether File recovery is on for this vault (agent
+    /// edits are refused while it is off; the page says so next to the Edit mode)
+    #[test]
+    fn agent_settings_say_whether_file_recovery_is_on_for_the_vault() {
+        let d = std::env::temp_dir().join(format!("agentfr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".obsidian")).unwrap();
+        let key = mcp::cfg::Key::of(&d);
+        assert_eq!(agent_report(&key, &d)["fileRecovery"], serde_json::json!(true), "on by default");
+        std::fs::write(d.join(settings::CORE_REL), r#"{"file-recovery":false}"#).unwrap();
+        assert_eq!(agent_report(&key, &d)["fileRecovery"], serde_json::json!(false));
+        std::fs::write(d.join(settings::CORE_REL), r#"{"file-recovery":true}"#).unwrap();
+        assert_eq!(agent_report(&key, &d)["fileRecovery"], serde_json::json!(true));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

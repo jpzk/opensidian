@@ -426,6 +426,7 @@ agent-mode-desc = 只读：智能体只能读取。建议：智能体还可以�
 agent-mode-read = 只读
 agent-mode-suggest = 建议
 agent-mode-edit = 编辑
+agent-edit-needs-recovery = 此仓库的文件恢复已关闭：在你开启文件恢复之前，智能体的编辑都会被拒绝。
 agent-section-clients = 已连接的客户端
 agent-clients-none = 没有已连接的智能体。
 agent-client-self = （自报名称）

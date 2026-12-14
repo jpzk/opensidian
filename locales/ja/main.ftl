@@ -426,6 +426,7 @@ agent-mode-desc = 読み取り: エージェントは読むだけです。提案
 agent-mode-read = 読み取り
 agent-mode-suggest = 提案
 agent-mode-edit = 編集
+agent-edit-needs-recovery = この保管庫ではファイル復元がオフです: ファイル復元をオンにするまで、エージェントによる編集は拒否されます。
 agent-section-clients = 接続中のクライアント
 agent-clients-none = 接続中のエージェントはありません。
 agent-client-self = （自己申告）

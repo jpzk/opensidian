@@ -426,6 +426,7 @@ agent-mode-desc = Lectura: los agentes solo leen. Sugerencia: los agentes tambi�
 agent-mode-read = Lectura
 agent-mode-suggest = Sugerencia
 agent-mode-edit = Edición
+agent-edit-needs-recovery = La recuperación de archivos está desactivada en esta bóveda: las ediciones de agentes se rechazan hasta que actives Recuperación de archivos.
 agent-section-clients = Clientes conectados
 agent-clients-none = Ningún agente está conectado.
 agent-client-self = (declarado por el cliente)

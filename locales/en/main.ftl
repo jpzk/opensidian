@@ -429,6 +429,7 @@ agent-mode-desc = Read: agents only read. Suggest: agents may also propose edits
 agent-mode-read = Read
 agent-mode-suggest = Suggest
 agent-mode-edit = Edit
+agent-edit-needs-recovery = File recovery is off for this vault: agent edits are refused until you turn File recovery on.
 agent-section-clients = Connected clients
 agent-clients-none = No agent is connected.
 agent-client-self = (self-reported)

@@ -426,6 +426,7 @@ agent-mode-desc = Чтение: агенты только читают. Пред
 agent-mode-read = Чтение
 agent-mode-suggest = Предложение
 agent-mode-edit = Правка
+agent-edit-needs-recovery = Восстановление файлов выключено для этого хранилища: правки агентов отклоняются, пока вы не включите Восстановление файлов.
 agent-section-clients = Подключённые клиенты
 agent-clients-none = Ни один агент не подключён.
 agent-client-self = (по словам клиента)

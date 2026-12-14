@@ -30,6 +30,13 @@ use std::sync::{Arc, Condvar, Mutex};
 /// the most bytes a tool reads of one file
 pub const READ_CAP: u64 = 8 * 1024 * 1024;
 
+/// the tool error of a direct agent write while File recovery is off for the vault
+pub const RECOVERY_OFF: &str = "File recovery must be on for agent edits in this vault; nothing was written";
+
+fn not_kept(path: &VaultPath, why: &str) -> String {
+    format!("File recovery could not keep the current version of {} ({why}); nothing was written", path.as_string())
+}
+
 /// where `agent:intent` events go (the app emits them to the window)
 pub type UiSink = Box<dyn Fn(&Value) -> bool + Send + Sync>;
 
@@ -138,6 +145,15 @@ impl AppHost {
         r
     }
 
+    /// every direct agent write needs File recovery on for this vault (the core also
+    /// takes a snapshot first; this holds for any writer that would skip it)
+    fn recovery_on(&self) -> Result<(), HostError> {
+        match crate::FILEHIST.with(&self.root, &crate::hist_locate, |_| ()) {
+            Some(()) => Ok(()),
+            None => Err(HostError::Refused(RECOVERY_OFF.to_string())),
+        }
+    }
+
     fn vfs(&self) -> Result<crate::vaultfs::Vault, HostError> {
         crate::vaultfs::Vault::open(&self.root).map_err(|e| HostError::Io(format!("vault: {e}")))
     }
@@ -151,6 +167,7 @@ impl AppHost {
     /// write an EXISTING note or canvas; the caller holds the index lock (`ix`)
     fn write_with(&self, ix: &mut Index, path: &VaultPath, text: &str) -> Result<(), HostError> {
         rel_of(path)?;
+        self.recovery_on()?;
         if let Some(k) = note_key(path) {
             if !self.exists(path) {
                 return Err(HostError::NotFound(path.as_string()));
@@ -235,6 +252,7 @@ impl Host for AppHost {
 
     fn create_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError> {
         rel_of(path)?;
+        self.recovery_on()?;
         let ix = self.index.clone();
         let mut g = ix.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(k) = note_key(path) {
@@ -251,16 +269,23 @@ impl Host for AppHost {
     }
 
     /// File recovery keeps the bytes on disk now (== `text`, the core just read them) as a
-    /// restorable version. Best effort like every history hook: a failure is logged and
-    /// the edit goes on (history off for this vault = nothing to keep).
+    /// restorable version. The core writes only after this returned Ok: File recovery off
+    /// for this vault, or the version not kept for any reason = the edit is refused.
     fn snapshot(&mut self, path: &VaultPath, _text: &str) -> Result<(), HostError> {
+        use crate::history::Outcome;
         let rel = rel_of(path)?;
-        let Some(k) = crate::filehist::key(&rel) else { return Ok(()) };
+        let k = crate::filehist::key(&rel).ok_or_else(|| HostError::Refused(not_kept(path, "not a path File recovery keeps")))?;
         let r = crate::FILEHIST.with(&self.root, &crate::hist_locate, |h| h.store.capture_row(&k, crate::history::Reason::PreWrite, now_ms()));
-        if let Some(Err(e)) = r {
-            eprintln!("[agent] snapshot {k}: {e}");
+        match r {
+            None => Err(HostError::Refused(RECOVERY_OFF.to_string())),
+            Some(Ok(Outcome::Stored(_) | Outcome::Unchanged)) => Ok(()),
+            Some(Ok(Outcome::Missing)) => Err(HostError::NotFound(path.as_string())),
+            Some(Ok(Outcome::Skipped(s))) => Err(HostError::Refused(not_kept(path, &format!("{s:?}")))),
+            Some(Err(e)) => {
+                eprintln!("[agent] snapshot {k}: {e}");
+                Err(HostError::Refused(not_kept(path, &e.to_string())))
+            }
         }
-        Ok(())
     }
 
     fn exists(&self, path: &VaultPath) -> bool {
@@ -455,6 +480,7 @@ mod tests {
     #[test]
     fn mcp_host_obsidian_refused_through_real_vaultfs() {
         let d = vault("obs");
+        let data = fr_on(&d);
         std::os::unix::fs::symlink(d.join(".obsidian"), d.join("cfg")).unwrap();
         std::os::unix::fs::symlink(d.join(".obsidian/app.json"), d.join("app.md")).unwrap();
         let outside = d.with_extension("outside");
@@ -484,13 +510,14 @@ mod tests {
         // nothing under .obsidian is ever listed
         let r = call(&mut s, &mut h, "vault_list", json!({}));
         assert!(!r.to_string().contains(".obsidian"), "{r}");
-        let _ = fs::remove_dir_all(&d);
+        fr_done(&d, &data);
         let _ = fs::remove_dir_all(&outside);
     }
 
     #[test]
     fn mcp_host_expected_hash_refused_and_disk_unchanged() {
         let d = vault("hash");
+        let data = fr_on(&d);
         let mut h = host(&d);
         let a = VaultPath::parse("A.md").unwrap();
         let before = fs::read_to_string(d.join("A.md")).unwrap();
@@ -509,7 +536,7 @@ mod tests {
         let r = call(&mut s, &mut h, "note_edit", json!({"path": "A.md", "base_hash": good, "hunks": [{"old_text": "new", "new_text": "old", "mode": "replace"}]}));
         assert_eq!(r["isError"], json!(true), "{r}");
         assert_eq!(fs::read_to_string(d.join("A.md")).unwrap(), "# A\n\nnew text\n");
-        let _ = fs::remove_dir_all(&d);
+        fr_done(&d, &data);
     }
 
     #[test]
@@ -655,5 +682,95 @@ mod tests {
         crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&data);
+    }
+
+    /// File recovery on for `d` on this thread; its app-data dir
+    fn fr_on(d: &Path) -> PathBuf {
+        let data = d.with_extension("data");
+        let _ = fs::remove_dir_all(&data);
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = Some(data.clone()));
+        data
+    }
+
+    fn fr_done(d: &Path, data: &Path) {
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
+        let _ = fs::remove_dir_all(d);
+        let _ = fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn mcp_host_direct_agent_write_refused_while_file_recovery_is_off() {
+        // File recovery off for this vault (no app-data dir on this thread)
+        let d = vault("froff");
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
+        let mut h = host(&d);
+        let mut s = server(Mode::Edit);
+        ready(&mut s, &mut h);
+        let before = fs::read(d.join("A.md")).unwrap();
+        let r = call(&mut s, &mut h, "note_read", json!({"path": "A.md"}));
+        let hash = r["structuredContent"]["content_hash"].as_str().unwrap().to_string();
+        let r = call(&mut s, &mut h, "note_edit", json!({"path": "A.md", "base_hash": hash, "hunks": [{"old_text": "apples", "new_text": "pears", "mode": "replace"}]}));
+        assert_eq!(r["isError"], json!(true), "{r}");
+        assert!(r.to_string().contains("File recovery must be on for agent edits in this vault"), "{r}");
+        assert_eq!(fs::read(d.join("A.md")).unwrap(), before, "nothing written");
+        let r = call(&mut s, &mut h, "note_create", json!({"path": "N.md", "content": "new"}));
+        assert_eq!(r["isError"], json!(true), "{r}");
+        assert!(r.to_string().contains("File recovery must be on"), "{r}");
+        assert!(!d.join("N.md").exists(), "nothing created");
+        let cbefore = fs::read(d.join("C.canvas")).unwrap();
+        let chash = opensidian_mcp_core::hunks::content_hash(&String::from_utf8(cbefore.clone()).unwrap());
+        let r = call(&mut s, &mut h, "canvas_edit", json!({"path": "C.canvas", "base_hash": chash, "ops": [{"kind": "add_text", "text": "t"}]}));
+        assert_eq!(r["isError"], json!(true), "{r}");
+        assert!(r.to_string().contains("File recovery must be on"), "{r}");
+        assert_eq!(fs::read(d.join("C.canvas")).unwrap(), cbefore, "nothing written");
+        // the host itself refuses a write that skipped the snapshot
+        let a = VaultPath::parse("A.md").unwrap();
+        assert!(h.write_text(&a, "x").is_err());
+        assert_eq!(fs::read(d.join("A.md")).unwrap(), before);
+        // Suggest mode is unaffected: a proposal still works
+        let mut s3 = server(Mode::Suggest);
+        ready(&mut s3, &mut h);
+        let r = call(&mut s3, &mut h, "note_propose_edit", json!({"path": "A.md", "base_hash": hash, "hunks": [{"old_text": "apples", "new_text": "pears", "mode": "replace"}], "rationale": "t"}));
+        assert_ne!(r["isError"], json!(true), "{r}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn mcp_host_direct_agent_write_refused_when_the_snapshot_fails() {
+        let d = vault("frfail");
+        let data = d.with_extension("data");
+        let _ = fs::remove_dir_all(&data);
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = Some(data.clone()));
+        let mut h = host(&d);
+        let mut s = server(Mode::Edit);
+        ready(&mut s, &mut h);
+        // the store opens, then cannot keep a version (its object dir is gone)
+        assert!(crate::FILEHIST.with(&d, &crate::hist_locate, |_| ()).is_some());
+        let objects = data.join("history").join("test-vault").join("objects");
+        assert!(objects.is_dir(), "{}", objects.display());
+        fs::remove_dir_all(&objects).unwrap();
+        fs::write(&objects, "not a dir").unwrap();
+        let before = fs::read(d.join("A.md")).unwrap();
+        let r = call(&mut s, &mut h, "note_read", json!({"path": "A.md"}));
+        let hash = r["structuredContent"]["content_hash"].as_str().unwrap().to_string();
+        let r = call(&mut s, &mut h, "note_edit", json!({"path": "A.md", "base_hash": hash, "hunks": [{"old_text": "apples", "new_text": "pears", "mode": "replace"}]}));
+        assert_eq!(r["isError"], json!(true), "{r}");
+        assert!(r.to_string().contains("File recovery could not keep the current version of A.md"), "{r}");
+        assert_eq!(fs::read(d.join("A.md")).unwrap(), before, "nothing written");
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn mcp_host_settings_say_edits_need_file_recovery() {
+        // Settings › Agent access: Edit mode with File recovery off shows a plain notice
+        // (from agent_get's "fileRecovery"); it never switches File recovery on itself
+        let js = include_str!("../../../ui/agent.js");
+        assert!(js.contains("R.fileRecovery === false"), "the page reads the vault's File recovery state");
+        assert!(js.contains("tr(\"agent-edit-needs-recovery\""), "the notice string");
+        let en = include_str!("../../../locales/en/main.ftl");
+        assert!(en.lines().any(|l| l.starts_with("agent-edit-needs-recovery = ")), "en has the notice");
+        assert!(!js.contains("\"file-recovery\": true") && !js.contains("'file-recovery'"), "no auto-enable");
     }
 }

@@ -198,6 +198,9 @@ Tiers are per vault and opt-in. Raising a tier goes through the native
    - `base_hash` mismatch (user edited since) → refused.
 4. **Direct edits** (separate native confirm to enable)
    - same verbs without review; a File recovery snapshot is taken first.
+     File recovery off for the vault, or the snapshot not kept = the edit is
+     refused with a tool error ("File recovery must be on for agent edits in
+     this vault") and nothing is written; Settings › Agent access says so.
 5. **Commands**
    - `command_run(id)` for allowlisted command-palette ids only.
 

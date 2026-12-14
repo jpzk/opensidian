@@ -207,7 +207,8 @@ pub trait Host {
     fn create_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError>;
 
     /// File recovery hook: keep `text` of `path` as a restorable snapshot
-    /// before the core replaces it with a direct agent edit.
+    /// before the core replaces it with a direct agent edit. An error refuses the
+    /// edit: the core writes only after this returned Ok.
     fn snapshot(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError>;
 
     fn exists(&self, path: &VaultPath) -> bool;

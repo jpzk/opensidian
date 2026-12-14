@@ -426,6 +426,7 @@ agent-mode-desc = 읽기: 에이전트는 읽기만 합니다. 제안: 에이전
 agent-mode-read = 읽기
 agent-mode-suggest = 제안
 agent-mode-edit = 편집
+agent-edit-needs-recovery = 이 보관소에서 파일 복구가 꺼져 있습니다: 파일 복구를 켤 때까지 에이전트의 편집은 거부됩니다.
 agent-section-clients = 연결된 클라이언트
 agent-clients-none = 연결된 에이전트가 없습니다.
 agent-client-self = (자체 보고)
