@@ -4716,7 +4716,7 @@ impl<'a> TaskScan<'a> {
 /// which swallowed a thematic break, a setext heading's text and the break after it.
 /// An unclosed top "---" is not frontmatter: it stays a thematic break.
 fn blank_frontmatter(src: &str) -> std::borrow::Cow<'_, str> {
-    let is = |l: &str, m: &str| l.trim_end_matches(['\r', ' ', '\t']) == m;
+    let is = |l: &str, m: &str| l.trim_end_matches(['\n', '\r', ' ', '\t']) == m;
     let mut lines = src.split_inclusive('\n');
     match lines.next() {
         Some(first) if is(first, "---") => {}

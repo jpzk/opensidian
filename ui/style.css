@@ -1621,7 +1621,10 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    hidden (the caret is off its token, .mk without .rv); with the marker shown, the row is its source text, as
    stock. The rule is the row's own ::after (absolute: no layout change, the line keeps its height and source). */
 .lp:not(.src) .lprow.HyperMD-hr { position: relative }
-.lp:not(.src) .lprow.HyperMD-hr:not(:has(.mk.rv))::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; pointer-events: none;
+.lp:not(.src) .lprow.HyperMD-hr::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; pointer-events: none }
+/* the rule itself only while the marker is hidden; the .lp.src twin (#278) never matches: a source row always has
+   its .mk, and the row has no ::after content in source mode */
+.lp .lprow.HyperMD-hr:not(:has(.mk.rv))::after, .lp.src .lprow.HyperMD-hr:not(:has(.mk))::after {
   border-top: var(--hr-thickness, 2px) solid var(--hr-color, var(--background-modifier-border, currentColor)) }
 .lp .fence { display: block; font-family: var(--font-monospace); font-size: var(--os-fence-fs, 13px); background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
              padding: 0 8px; white-space: pre; overflow-x: auto }

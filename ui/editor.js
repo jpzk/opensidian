@@ -104,24 +104,18 @@ const Ed = {
     // #533: what one line cannot tell (Ed.lpCx): "lit" = literal text (a fenced code body line, a frontmatter
     // line), "sxN" = a setext heading's text line, "sxuN" = its underline, shown as text (stock 1.13.7 classes)
     const cx = d === 0 ? Ed._cx : null;
-    if (cx) {
-      if (cx === "lit") { if (s) row.appendChild(Ed.t(s)); return; }
-      const n = cx[cx.length - 1];
-      if (cx.startsWith("sxu")) { row.classList.add("HyperMD-header-line", "HyperMD-header-line-" + n); if (s) row.appendChild(Ed.t(s)); return; }
-      row.classList.add("HyperMD-header", "HyperMD-header-" + n);
-      const box = Ed.el("span", "h h" + n);
-      Ed.inline(g, box, s);
-      row.appendChild(box);
-      return;
-    }
+    if (cx === "lit") { if (s) row.appendChild(Ed.t(s)); return; }
+    if (cx && cx.startsWith("sxu")) { const n = cx[cx.length - 1]; row.classList.add("HyperMD-header-line", "HyperMD-header-line-" + n); if (s) row.appendChild(Ed.t(s)); return; }
     const ind = s.match(/^[ \t]*/)[0], t = s.slice(ind.length);
-    const h = /^(#{1,6}) /.exec(t);
-    if (h && !ind) {
+    // a setext text line ("sxN") takes the ATX heading path below at level N (one writer of the line classes, #319)
+    const h = cx ? [cx, "#".repeat(+cx[cx.length - 1])] : /^(#{1,6}) /.exec(t);
+    if (h && (cx || !ind)) {
       // #319: a top-level heading LINE carries stock 1.13.7's line classes (DOM: "cm-line HyperMD-header
       // HyperMD-header-N"), so theme rules keyed on them (Minimal .cm-s-obsidian .cm-line.HyperMD-header) reach it.
       // d > 0 (a heading inside a quote): `row` is the quote box, not the line -> no line class.
       if (d === 0) row.classList.add("HyperMD-header", "HyperMD-header-" + h[1].length);
       const box = Ed.el("span", "h h" + h[1].length);
+      if (cx) { Ed.inline(g, box, s); row.appendChild(box); return; }   // #533 setext text: no "#" marker
       const m0 = Ed.mk(h[1]), m1 = Ed.mk(" ");
       box.appendChild(m0);
       box.appendChild(m1);
