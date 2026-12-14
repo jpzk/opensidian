@@ -60,6 +60,10 @@ pub struct AppHost {
     pub root: PathBuf,
     pub index: Arc<Mutex<Index>>,
     pub shared: Arc<Shared>,
+    /// `agent:<client name>`: every write through this host is an agent's (the app's own
+    /// writers never use it), so File recovery records it under this name and the change
+    /// feed and the modal show it. `agent:unknown` until the session is admitted.
+    pub agent: String,
 }
 
 fn now_ms() -> u64 {
@@ -113,7 +117,25 @@ fn kind_of(name: &str) -> EntryKind {
 
 impl AppHost {
     pub fn new(root: PathBuf, index: Arc<Mutex<Index>>, shared: Arc<Shared>) -> AppHost {
-        AppHost { root, index, shared }
+        AppHost { root, index, shared, agent: "agent:unknown".to_string() }
+    }
+
+    /// the writer File recovery records for this session (`agent:<name>`)
+    pub fn set_agent(&mut self, client: &str) {
+        self.agent = format!("agent:{client}");
+    }
+
+    /// a canvas write with the File recovery hooks the editor's canvas saves get
+    fn canvas_write(&self, op: &str, path: &VaultPath, text: &str) -> Result<Value, String> {
+        let rel = PathBuf::from(path.as_string());
+        if op == "write" {
+            crate::FILEHIST.pre_write(&self.root, &crate::hist_locate, &rel);
+        }
+        let r = crate::canvasfs::op(&self.root, op, &path.as_string(), Some(text));
+        if r.is_ok() {
+            crate::FILEHIST.agent_save(&self.root, &crate::hist_locate, &rel, &self.agent);
+        }
+        r
     }
 
     fn vfs(&self) -> Result<crate::vaultfs::Vault, HostError> {
@@ -133,10 +155,10 @@ impl AppHost {
             if !self.exists(path) {
                 return Err(HostError::NotFound(path.as_string()));
             }
-            return crate::write_note_in(&self.root, ix, &k, text).map_err(HostError::Refused);
+            return crate::write_note_in_by(&self.root, ix, &k, text, Some(self.agent.as_str())).map_err(HostError::Refused);
         }
         if ext_of(path).as_deref() == Some("canvas") {
-            return crate::canvasfs::op(&self.root, "write", &path.as_string(), Some(text)).map(|_| ()).map_err(HostError::Refused);
+            return self.canvas_write("write", path, text).map(|_| ()).map_err(HostError::Refused);
         }
         Err(HostError::Refused(format!("{}: agents write notes and canvases only", path.as_string())))
     }
@@ -168,6 +190,8 @@ impl AppHost {
                     _ => (ChangeKind::Modified, text(&e.sha)),
                 };
                 let origin = match e.reason {
+                    // a direct agent write names the agent, never "user"
+                    _ if e.by.is_some() => e.by.clone(),
                     Reason::External => Some("external".to_string()),
                     Reason::OwnSave | Reason::Idle | Reason::Restore | Reason::PreWrite => Some("user".to_string()),
                     Reason::Delete | Reason::Rename => None,
@@ -214,12 +238,12 @@ impl Host for AppHost {
         let ix = self.index.clone();
         let mut g = ix.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(k) = note_key(path) {
-            return crate::create_note_in(&self.root, &mut g, &k, text).map_err(|e| {
+            return crate::create_note_in_by(&self.root, &mut g, &k, text, Some(self.agent.as_str())).map_err(|e| {
                 if e == crate::EXISTS { HostError::AlreadyExists(path.as_string()) } else { HostError::Refused(e) }
             });
         }
         if ext_of(path).as_deref() == Some("canvas") {
-            return crate::canvasfs::op(&self.root, "create", &path.as_string(), Some(text)).map(|_| ()).map_err(|e| {
+            return self.canvas_write("create", path, text).map(|_| ()).map_err(|e| {
                 if e.contains("EEXIST") { HostError::AlreadyExists(path.as_string()) } else { HostError::Refused(e) }
             });
         }
@@ -541,6 +565,93 @@ mod tests {
         assert!(olds.iter().any(|b| String::from_utf8_lossy(b).contains("apples")), "snapshot before the edit");
         let (recs, newest) = h.changes(0, 50);
         assert!(newest > 0 && recs.iter().any(|c| c.path.as_string() == "A.md"), "{recs:?}");
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn mcp_host_feed_never_calls_a_direct_agent_write_the_users() {
+        let d = vault("notuser");
+        let data = d.with_extension("data");
+        let _ = fs::remove_dir_all(&data);
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = Some(data.clone()));
+        let mut h = host(&d);
+        let mut s = server(Mode::Edit);
+        ready(&mut s, &mut h);
+        // a second session watches the feed; it has no record of the first one's write
+        let mut s2 = Server::for_vault("s2", Policy::with_mode(Mode::Read), VaultTools::new());
+        let mut h2 = host(&d);
+        ready(&mut s2, &mut h2);
+        let c0 = call(&mut s2, &mut h2, "vault_changes", json!({}))["structuredContent"]["next_cursor"].clone();
+        let r = call(&mut s, &mut h, "note_read", json!({"path": "A.md"}));
+        let hash = r["structuredContent"]["content_hash"].as_str().unwrap().to_string();
+        let r = call(&mut s, &mut h, "note_edit", json!({"path": "A.md", "base_hash": hash, "hunks": [{"old_text": "apples", "new_text": "pears", "mode": "replace"}]}));
+        assert_ne!(r["isError"], json!(true), "{r}");
+        let r = call(&mut s2, &mut h2, "vault_changes", json!({"cursor": c0}));
+        let ch = r["structuredContent"]["changes"].as_array().cloned().unwrap_or_default();
+        // on a build without it the write is not in the feed at all (deferred, later a "user" save)
+        let w: Vec<_> = ch.iter().filter(|c| c["path"] == "A.md" && c["kind"] == "modified").collect();
+        assert!(!w.is_empty(), "{r}");
+        assert!(w.iter().all(|c| c["origin"]["kind"] == "agent"), "a direct agent write is the agent's: {r}");
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn mcp_host_direct_agent_writes_are_recorded_and_shown_as_the_agent() {
+        let d = vault("byagent");
+        let data = d.with_extension("data");
+        let _ = fs::remove_dir_all(&data);
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = Some(data.clone()));
+        let mut h = host(&d);
+        h.set_agent("claude-code");
+        let mut s = server(Mode::Edit);
+        ready(&mut s, &mut h);
+        let r = call(&mut s, &mut h, "note_read", json!({"path": "A.md"}));
+        let hash = r["structuredContent"]["content_hash"].as_str().unwrap().to_string();
+        let r = call(&mut s, &mut h, "note_edit", json!({"path": "A.md", "base_hash": hash, "hunks": [{"old_text": "apples", "new_text": "pears", "mode": "replace"}]}));
+        assert_ne!(r["isError"], json!(true), "{r}");
+        let canvas = VaultPath::parse("C.canvas").unwrap();
+        h.write_text(&canvas, "{\"nodes\":[{\"id\":\"n\",\"type\":\"text\",\"text\":\"t\",\"x\":0,\"y\":0,\"width\":1,\"height\":1}],\"edges\":[]}").unwrap();
+        // File recovery: the agent's version names the agent, the one before it does not
+        let rows = |p: &str| {
+            crate::FILEHIST
+                .with(&d, &crate::hist_locate, |hh| crate::filehist::version_rows(&hh.store, p))
+                .unwrap()
+                .into_iter()
+                .map(|r| (String::from_utf8(crate::FILEHIST.with(&d, &crate::hist_locate, |hh| hh.store.read_version(r.e.seq).unwrap()).unwrap()).unwrap(), r.e.by))
+                .collect::<Vec<_>>()
+        };
+        let a = rows("A.md");
+        assert!(a.iter().any(|(t, by)| t.contains("pears") && by.as_deref() == Some("agent:claude-code")), "{a:?}");
+        assert!(a.iter().any(|(t, by)| t.contains("apples") && by.is_none()), "{a:?}");
+        let c = rows("C.canvas");
+        assert!(c.iter().any(|(t, by)| t.contains("\"n\"") && by.as_deref() == Some("agent:claude-code")), "{c:?}");
+        // the modal's rows carry it to the page
+        let row = crate::FILEHIST.with(&d, &crate::hist_locate, |hh| crate::filehist::version_rows(&hh.store, "A.md")).unwrap();
+        let j = serde_json::to_value(&row).unwrap();
+        assert!(j.as_array().unwrap().iter().any(|r| r["by"] == "agent:claude-code"), "{j}");
+        // the feed: the journal names the agent, never "user"
+        let (recs, _) = h.changes(0, 50);
+        let agent: Vec<_> = recs.iter().filter(|c| c.new_text.as_deref().is_some_and(|t| t.contains("pears"))).collect();
+        assert!(!agent.is_empty(), "{recs:?}");
+        assert!(agent.iter().all(|c| c.origin.as_deref() == Some("agent:claude-code")), "{agent:?}");
+        // another session (no record of the write in its own state) sees the agent too
+        let mut s2 = Server::for_vault("s2", Policy::with_mode(Mode::Edit), VaultTools::new());
+        let mut h2 = host(&d);
+        ready(&mut s2, &mut h2);
+        let c0 = call(&mut s2, &mut h2, "vault_changes", json!({}))["structuredContent"]["next_cursor"].as_str().unwrap().to_string();
+        let r = call(&mut s2, &mut h2, "note_read", json!({"path": "A.md"}));
+        let hash = r["structuredContent"]["content_hash"].as_str().unwrap().to_string();
+        h.set_agent("codex");
+        let r = call(&mut s, &mut h, "note_edit", json!({"path": "A.md", "base_hash": hash, "hunks": [{"old_text": "pears", "new_text": "plums", "mode": "replace"}]}));
+        assert_ne!(r["isError"], json!(true), "{r}");
+        let r = call(&mut s2, &mut h2, "vault_changes", json!({"cursor": c0}));
+        let ch = r["structuredContent"]["changes"].as_array().cloned().unwrap_or_default();
+        assert!(!ch.is_empty(), "{r}");
+        assert!(ch.iter().all(|c| c["origin"] == json!({"kind": "agent", "client": "codex", "how": "direct"})), "{r}");
         crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&data);

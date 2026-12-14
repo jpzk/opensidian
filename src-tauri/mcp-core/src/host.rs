@@ -125,7 +125,8 @@ pub struct ChangeRecord {
     /// text after (None for deleted files or binary content)
     pub new_text: Option<String>,
     /// who the app knows made it: "user" for edits in the editor,
-    /// "external" for the watcher; None when the core wrote it (the core
+    /// "external" for the watcher, "agent:<name>" for a direct write of an
+    /// agent session; None when the core wrote it (the core
     /// then reports its own provenance)
     pub origin: Option<String>,
 }

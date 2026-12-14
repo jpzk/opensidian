@@ -1992,6 +1992,12 @@ fn write_delay() {
    error path are testable without Tauri. Every failure is RETURNED (F1) and
    the index is upserted only after the bytes are on disk (index == disk). */
 fn write_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Result<(), String> {
+    write_note_in_by(root, ix, name, content, None)
+}
+
+/// [`write_note_in`] for a writer other than the editor: `by` = `agent:<name>` for a
+/// direct agent write, so File recovery records (and shows) who wrote it
+pub(crate) fn write_note_in_by(root: &Path, ix: &mut Index, name: &str, content: &str, by: Option<&str>) -> Result<(), String> {
     let rel = safe_rel(name).ok_or("invalid name")?;
     let frel = note_rel(name).ok_or("invalid name")?;
     // F3 + audit #2/#4: durable replace through the vault dir fd — parents
@@ -2003,7 +2009,10 @@ fn write_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Resu
     // snapshotted before it is overwritten (filehist.rs pre_write)
     FILEHIST.pre_write(root, &hist_locate, &frel);
     vaultfs::write_atomic(root, &frel, content.as_bytes()).map_err(|e| e.to_string())?;
-    FILEHIST.own_save(root, &hist_locate, &frel);
+    match by {
+        Some(b) => FILEHIST.agent_save(root, &hist_locate, &frel, b),
+        None => FILEHIST.own_save(root, &hist_locate, &frel),
+    }
     // index == disk: reparse this note, patch its outgoing edges
     // (a NEW key triggers a full in-memory edge rebuild inside upsert)
     ix.upsert(&vaultfs::rel_slash(&rel), content);
@@ -2045,6 +2054,11 @@ fn create_note(v: State<Vault>, name: String, content: Option<String>, otel: Opt
 }
 
 fn create_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Result<(), String> {
+    create_note_in_by(root, ix, name, content, None)
+}
+
+/// [`create_note_in`] with the writer (see [`write_note_in_by`])
+pub(crate) fn create_note_in_by(root: &Path, ix: &mut Index, name: &str, content: &str, by: Option<&str>) -> Result<(), String> {
     use std::io::Write;
     let rel = safe_rel(name).ok_or("invalid name")?;
     let frel = note_rel(name).ok_or("invalid name")?;
@@ -2056,7 +2070,10 @@ fn create_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Res
         })?;
     f.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
     f.sync_all().map_err(|e| e.to_string())?;
-    FILEHIST.own_save(root, &hist_locate, &frel);
+    match by {
+        Some(b) => FILEHIST.agent_save(root, &hist_locate, &frel, b),
+        None => FILEHIST.own_save(root, &hist_locate, &frel),
+    }
     ix.upsert(&vaultfs::rel_slash(&rel), content);
     Ok(())
 }

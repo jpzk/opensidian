@@ -468,6 +468,7 @@ agent-feed-empty = 尚无智能体调用。
 agent-feed-close = 关闭
 agent-feed-ok = 成功
 agent-feed-refused = 已拒绝
+filerec-by-agent = 由智能体写入：{ $name }
 agent-client-refused = 已拒绝 { $n } 次
 agent-client-suppressed = { $n } 次未询问
 agent-badge-refused = 已拒绝 { $n } 次

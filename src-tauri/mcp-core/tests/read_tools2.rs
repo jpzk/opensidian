@@ -266,3 +266,16 @@ fn vault_changes_hides_text_of_notes_moved_out_or_deleted_since() {
     assert_eq!((ch[1]["path"].as_str(), ch[1]["kind"].as_str()), (Some("Notes/Gone.md"), Some("deleted")));
     assert!(ch.iter().all(|c| c.get("diff").is_none()), "{r}");
 }
+
+#[test]
+fn vault_changes_names_the_agent_of_a_direct_write_the_app_recorded() {
+    // a direct write of another agent session (or one before a restart): the app's
+    // history names the agent, the feed must not call it the user's
+    let mut a = Agent::new(Mode::Read, vault());
+    let c = a.ok("vault_changes", json!({}))["next_cursor"].as_str().unwrap().to_string();
+    a.host.edit_as("Welcome.md", "# Welcome\n\nby the other agent\n", "agent:codex");
+    let r = a.ok("vault_changes", json!({"cursor": c}));
+    let ch = r["changes"].as_array().unwrap();
+    assert_eq!(ch.len(), 1, "{r}");
+    assert_eq!(ch[0]["origin"], json!({"kind": "agent", "client": "codex", "how": "direct"}), "{r}");
+}

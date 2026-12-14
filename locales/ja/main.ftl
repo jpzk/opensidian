@@ -468,6 +468,7 @@ agent-feed-empty = エージェントの呼び出しはまだありません。
 agent-feed-close = 閉じる
 agent-feed-ok = 成功
 agent-feed-refused = 拒否
+filerec-by-agent = エージェントによる書き込み: { $name }
 agent-client-refused = { $n } 件拒否
 agent-client-suppressed = { $n } 件は確認なし
 agent-badge-refused = { $n } 件拒否

@@ -797,6 +797,7 @@ impl Runtime {
                 match self.admit(&client, hint.as_deref(), &conn, &out, &ready) {
                     Some(t) => {
                         server.session = t.clone();
+                        host.set_agent(&client);
                         server.denied = Some(self.denied_hook());
                         token = Some(t);
                     }
@@ -1074,6 +1075,7 @@ impl Runtime {
         let mut server = Server::for_vault(&label, policy, self.tools.clone());
         server.denied = Some(self.denied_hook());
         let mut host = AppHost::new(self.conf.root.clone(), Arc::clone(&self.index), Arc::clone(&self.shared));
+        host.set_agent(&client);
         let lines = server.handle_line(&mut host, &msg.to_string());
         let res = lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == msg.get("id"));
         let Some(res) = res else { return (500, None, Vec::new()) };
@@ -1824,6 +1826,17 @@ mod tests {
         let id = t.rt.clients()[0]["id"].as_u64().unwrap();
         assert!(t.rt.revoke(id));
         assert_eq!(post(a, &format!("{}Mcp-Session-Id: {sid2}\r\n", bearer()), &json!({"jsonrpc":"2.0","id":6,"method":"tools/list"})).status, 404);
+    }
+
+    #[test]
+    fn mcp_tcp_session_writes_under_the_agent_name() {
+        let t = setup("tcpby", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let r = post(t.rt.tcp_addrs()[0], &bearer(), &init_msg());
+        assert_eq!(r.status, 200, "{}", r.head);
+        let st = t.rt.st();
+        let agents: Vec<String> = st.tsess.values().map(|s| s.work.lock().unwrap().host.agent.clone()).collect();
+        assert_eq!(agents, vec!["agent:Codex".to_string()]);
     }
 
     #[test]

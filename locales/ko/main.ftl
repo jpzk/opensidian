@@ -468,6 +468,7 @@ agent-feed-empty = 아직 에이전트 호출이 없습니다.
 agent-feed-close = 닫기
 agent-feed-ok = 성공
 agent-feed-refused = 거부됨
+filerec-by-agent = 에이전트가 작성: { $name }
 agent-client-refused = { $n }건 거부됨
 agent-client-suppressed = { $n }건 묻지 않음
 agent-badge-refused = { $n }건 거부됨

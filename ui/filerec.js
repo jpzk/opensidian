@@ -147,6 +147,10 @@ var FR = null;
   /* ---- the modal ---- */
   let mo = null;   // { root, input, pick, list, title, body, diffT, files, file, vers, sel, text, diff, conf, picks }
   const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
+  const I18 = window.I18N;   // captured at load, before any plugin script
+  const tr = (id, en, args) => { try { if (I18 && typeof I18.tk === "function") return I18.tk(id, en, args); } catch (_) {} return en; };
+  /* a version an agent wrote directly names the agent (journal origin agent:<name>); as text, never markup */
+  const byAgent = v => (v && typeof v.by === "string" && v.by.startsWith("agent:") ? v.by.slice(6) : null);
   function build() {
     const root = el("div", "modal-container fr-container"); root.id = "frbox";
     /* FR-ENTRY-33: the class names themes / CSS snippets target (modal, rows, textarea, diff) are stock's; ours styles
@@ -270,7 +274,10 @@ var FR = null;
     mo.list.innerHTML = "";
     mo.vers.forEach((v, i) => {
       const r = el("div", "modal-sidebar-list-item file-recovery-list-item-header tappable");   // FR-ENTRY-33
-      r.append(el("div", "fr-date", fmtDate(v.ts_ms)), el("div", "fr-size", fmtSize(rowLen(v))));
+      const who = byAgent(v);
+      r.append(el("div", "fr-date", fmtDate(v.ts_ms)));
+      if (who !== null) r.append(el("div", "fr-by", tr("filerec-by-agent", "Written by agent: " + who, { name: who })));
+      r.append(el("div", "fr-size", fmtSize(rowLen(v))));
       r.dataset.seq = String(v.seq);
       r.tabIndex = -1;   // FR-ENTRY-28: focusable (the active row has focus on open), not a Tab stop
       r.onclick = () => select(i);

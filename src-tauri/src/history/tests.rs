@@ -924,3 +924,58 @@ fn note_over_64_mib_is_stored_in_full() {
     assert_eq!(e.size, n as u64);
     assert_eq!(s.read_version(e.seq).unwrap().len(), n);
 }
+
+// ---- who wrote a record (origin.log) -----------------------------------
+
+#[test]
+fn agent_rows_name_their_writer_across_reopen_and_purge() {
+    let f = fx("by");
+    let mut s = open(&f);
+    write(&f, "n.md", b"by the user");
+    let u = stored(s.capture_row("n.md", Reason::OwnSave, 1).unwrap());
+    write(&f, "n.md", b"by the agent");
+    let a = stored(s.capture_row_by("n.md", Reason::OwnSave, 2, "agent:claude-code").unwrap());
+    assert_eq!(u.by, None);
+    assert_eq!(a.by.as_deref(), Some("agent:claude-code"));
+    // the next plain capture is not attributed
+    write(&f, "n.md", b"user again");
+    assert_eq!(stored(s.capture_row("n.md", Reason::OwnSave, 3).unwrap()).by, None);
+    // index.log keeps its version 1 grammar: 7 fields per record
+    let log = fs::read_to_string(s.root().join("index.log")).unwrap();
+    assert!(log.lines().skip(1).all(|l| l.split('\t').count() == 7), "{log}");
+    assert!(!log.contains("agent:"), "{log}");
+    drop(s);
+    let mut s = open(&f);
+    let by: Vec<_> = s.entries().iter().map(|e| e.by.clone()).collect();
+    assert_eq!(by, vec![None, Some("agent:claude-code".to_string()), None]);
+    // a purge drops the record and its origin line; a reused seq with other bytes
+    // never inherits the writer
+    let last = s.entries().last().unwrap().seq;
+    s.purge_version(a.seq).unwrap();
+    s.purge_version(last).unwrap();
+    drop(s);
+    let mut s = open(&f);
+    assert!(s.entries().iter().all(|e| e.by.is_none()), "{:?}", s.entries());
+    write(&f, "n.md", b"another user save");
+    let e = stored(s.capture_row("n.md", Reason::OwnSave, 4).unwrap());
+    assert_eq!(e.by, None);
+    drop(s);
+    assert!(open(&f).entries().iter().all(|e| e.by.is_none()));
+}
+
+#[test]
+fn origin_lines_for_other_bytes_or_torn_are_ignored() {
+    let f = fx("bytorn");
+    let mut s = open(&f);
+    write(&f, "n.md", b"one");
+    let e = stored(s.capture_row("n.md", Reason::OwnSave, 1).unwrap());
+    let root = s.root().to_path_buf();
+    drop(s);
+    // a line naming the seq with other bytes, then a torn one for the right bytes
+    let other = "0".repeat(64);
+    fs::write(root.join("origin.log"), format!("{}\t{other}\tagent:x\n{}\t{}\tagent:y", e.seq, e.seq, e.sha.unwrap())).unwrap();
+    let s = open(&f);
+    assert_eq!(s.entries()[0].by, None);
+    // the torn tail was cut on open
+    assert!(fs::read_to_string(root.join("origin.log")).unwrap().ends_with('\n'));
+}

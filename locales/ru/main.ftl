@@ -468,6 +468,7 @@ agent-feed-empty = Вызовов агентов пока не было.
 agent-feed-close = Закрыть
 agent-feed-ok = ок
 agent-feed-refused = отклонён
+filerec-by-agent = Записано агентом: { $name }
 agent-client-refused = отклонено: { $n }
 agent-client-suppressed = без вопроса: { $n }
 agent-badge-refused = отклонено: { $n }

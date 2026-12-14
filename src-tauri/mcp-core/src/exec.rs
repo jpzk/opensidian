@@ -975,14 +975,14 @@ impl VaultTools {
             if gone_now {
                 continue;
             }
+            let core_write = || r.new_text.as_ref().and_then(|t| st.core_writes.get(&(r.path.clone(), content_hash(t)))).cloned();
             let origin = match &r.origin {
+                // the app's journal names the agent that wrote it directly
+                Some(o) if o.starts_with("agent:") => {
+                    core_write().unwrap_or_else(|| json!({"kind": "agent", "client": &o["agent:".len()..], "how": "direct"}))
+                }
                 Some(o) => json!({"kind": o}),
-                None => r
-                    .new_text
-                    .as_ref()
-                    .and_then(|t| st.core_writes.get(&(r.path.clone(), content_hash(t))))
-                    .cloned()
-                    .unwrap_or_else(|| json!({"kind": "agent"})),
+                None => core_write().unwrap_or_else(|| json!({"kind": "agent"})),
             };
             let mut v = json!({
                 "seq": r.seq, "at_ms": r.at_ms, "kind": r.kind.as_str(), "origin": origin,

@@ -471,6 +471,7 @@ agent-feed-empty = No agent calls yet.
 agent-feed-close = Close
 agent-feed-ok = ok
 agent-feed-refused = refused
+filerec-by-agent = Written by agent: { $name }
 agent-client-refused = { $n } refused
 agent-client-suppressed = { $n } without a question
 agent-badge-refused = { $n } refused
