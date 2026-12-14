@@ -739,6 +739,12 @@ mod tests {
         fn read_cfg(&self) -> serde_json::Value {
             crate::cfgstore::read_value_in(&self.locks, &self.cfg)
         }
+        fn upd_state(&self, ops: &[crate::cfgstore::Op]) -> Result<(), String> {
+            crate::cfgstore::update_state_in(&self.locks, &self.cfg.with_file_name(crate::updates::STATE_FILE), ops).map(|_| ())
+        }
+        fn read_upd_state(&self) -> serde_json::Value {
+            crate::cfgstore::read_value_in(&self.locks, &self.cfg.with_file_name(crate::updates::STATE_FILE))
+        }
         fn list_dirs(&self, path: &str) -> Vec<String> {
             let mut v: Vec<String> = fs::read_dir(path).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
             v.sort();
