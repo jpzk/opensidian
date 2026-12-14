@@ -530,7 +530,7 @@ excal-img-not-found = इमेज “{ $name }” इस वॉल्ट मे
 excal-img-too-large = इमेज “{ $name }” लोड करने के लिए बहुत बड़ी है।
 excal-img-type = इमेज “{ $name }” समर्थित इमेज टाइप नहीं है (PNG, JPEG, GIF, WebP, SVG)।
 excal-img-malformed = इमेज “{ $name }” खराब है और लोड नहीं हुई।
-excal-img-media-off = इमेज नहीं दिखाई जातीं: “Security › Render media” बंद है।
+excal-img-media-off = इमेज नहीं दिखाई जातीं: “सेटिंग्स › सुरक्षा › मीडिया रेंडर करें” बंद है।
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = कैलेंडर: व्यू खोलें
 cmd-calendar-core-open-weekly-note = कैलेंडर: साप्ताहिक नोट खोलें
@@ -577,3 +577,72 @@ cal-sh-advanced = एडवांस्ड सेटिंग्स
 cal-set-loc = लोकेल बदलें
 cal-set-loc-desc = अगर आप डिफ़ॉल्ट से अलग लोकेल इस्तेमाल करना चाहते हैं तो इसे सेट करें
 cal-loc-system = सिस्टम जैसा ({ $lang })
+
+## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
+## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.
+## Security-sensitive: keep exactly what each switch allows, what "Off" refuses and that a restart is needed.
+
+# the Settings window itself, as the first step of a path "Settings › Security › …"
+settings-name = सेटिंग्स
+snav-security = सुरक्षा
+snav-core = कोर प्लगइन
+snav-community = कम्युनिटी प्लगइन
+snavh-core-plugins = कोर प्लगइन
+snavh-community-plugins = कम्युनिटी प्लगइन
+sec-section-network = नेटवर्क
+sec-section-media = मीडिया और रेंडरिंग
+sec-section-plugins = प्लगइन और क्लिपबोर्ड
+sec-section-engine = इंजन
+sec-remotemedia = बाहरी रिसोर्स लोड करें
+sec-remotemedia-desc = नोट्स में https:// पतों से इमेज, ऑडियो और वीडियो दिखाएँ। बंद: एक प्लेसहोल्डर दिखता है और पता कभी पेज तक नहीं पहुँचता।
+sec-pluginnet = कम्युनिटी प्लगइन के लिए नेटवर्क की अनुमति दें
+sec-pluginnet-desc = कम्युनिटी प्लगइन अनुरोध कर सकते हैं और लिसनर खोल सकते हैं। बंद: उनके अनुरोध और लिसनर अस्वीकार किए जाते हैं, और इस स्विच का नाम बताया जाता है। “नेटवर्क की अनुमति दें” ज़रूरी है: जब तक वह बंद है (ऑफ़लाइन मोड), यह स्विच ज़बरदस्ती बंद रहता है; नेटवर्क की फिर से अनुमति मिलने पर आपकी वैल्यू वापस आ जाती है।
+sec-offline = नेटवर्क की अनुमति दें
+sec-offline-desc = ऐप नेटवर्क तक पहुँच सकता है: प्लगइन और थीम स्टोर, अपडेट की जाँच, प्लगइन के अनुरोध और लिसनर। बंद = ऑफ़लाइन मोड: ऐप में कुछ भी नेटवर्क तक नहीं पहुँचता (कम्युनिटी प्लगइन भी नहीं: नीचे उनका स्विच ज़बरदस्ती बंद रहता है); लिंक पुष्टि के बाद फिर भी आपके ब्राउज़र में खुलते हैं।
+sec-vaultmedia = मीडिया रेंडर करें
+sec-vaultmedia-desc = आपके वॉल्ट से इमेज, PDF, ऑडियो और वीडियो रेंडर करें। बंद: एक प्लेसहोल्डर दिखता है और कोई फ़ाइल किसी डिकोडर तक नहीं पहुँचती।
+sec-webgl = WebGL
+sec-webgl-desc = बंद: ग्राफ़ तुरंत अपने 2D रेंडरर पर चला जाता है; प्लगइन कोड को कोई नया WebGL कॉन्टेक्स्ट नहीं मिलता (पहले बना कॉन्टेक्स्ट रीलोड तक चलता रहता है)।
+sec-canvas = HTML canvas
+sec-canvas-desc = बंद: किसी भी पेज कोड के चलने से पहले हर फ़्रेम में <canvas> ड्रॉइंग और पिक्सेल पढ़ना अस्वीकार किया जाता है (ग्राफ़ व्यू, कैनवास इमेज एक्सपोर्ट और पेस्ट की गई इमेज की री-एन्कोडिंग रुक जाते हैं और यह बताते हैं)। इसे लागू करने के लिए पेज दोबारा लोड होता है। सीमा: यह हार्डनिंग है, दीवार नहीं: WebKit में कोई canvas स्विच नहीं है, इसलिए एक भरोसेमंद कम्युनिटी प्लगइन (उसके पास पहले से फ़ाइल और प्रोग्राम ऐक्सेस है) फिर भी same-origin वर्कर, अभी लोड हो रहे फ़्रेम या नेटिव कोड के ज़रिए ड्रॉ कर सकता है।
+sec-jit = JavaScript JIT
+sec-jit-desc = JavaScript JIT कंपाइलर। बंद: धीमा, लेकिन अटैक सरफ़ेस छोटा। रीस्टार्ट ज़रूरी है।
+sec-pluginclipboard = कम्युनिटी प्लगइन के लिए क्लिपबोर्ड
+sec-pluginclipboard-desc = कम्युनिटी प्लगइन कोड क्लिपबोर्ड पढ़ और लिख सकता है। बंद: पेज पर कोई प्लगइन लोड होते ही, उस पेज पर सभी के लिए प्रोग्राम से क्लिपबोर्ड पढ़ना और लिखना अस्वीकार किया जाता है; Ctrl+C / Ctrl+X / Ctrl+V और मेनू के “कॉपी करें” / “कट करें” काम करते रहते हैं, मेनू की पेस्ट पंक्तियाँ निष्क्रिय हो जाती हैं (Ctrl+V इस्तेमाल करें)। आप खुद जो पेस्ट करते हैं, वह प्लगइन को फिर भी दिखता है।
+sec-appclipboard = ऐप क्लिपबोर्ड
+sec-appclipboard-desc = ऐप का अपना कॉपी, कट और पेस्ट। बंद: Ctrl+C / Ctrl+X / Ctrl+V, Shift+Insert, मिडिल-क्लिक पेस्ट और मेनू की क्लिपबोर्ड पंक्तियाँ काम करना बंद कर देती हैं, ऐप और प्लगइन दोनों के लिए। तुरंत लागू होता है।
+sec-pluginspawn = कम्युनिटी प्लगइन प्रोग्राम शुरू कर सकते हैं
+sec-pluginspawn-desc = कम्युनिटी प्लगइन प्रोग्राम शुरू कर सकते हैं (हर बार चलाने से पहले फिर भी पूछा जाता है)। बंद: किसी भी डायलॉग से पहले अस्वीकार, सिस्टम ओपनर से फ़ाइलें या लिंक खोलना भी।
+sec-mathjax = MathJax
+sec-mathjax-desc = MathJax TeX पार्सर (ज़रूरत पर लोड होता है, जैसे loadMathJax कॉल करने वाले प्लगइन से)। बंद: उसकी फ़ाइलें अस्वीकार की जाती हैं, पार्सर कभी मेमोरी में नहीं आता और loadMathJax इस स्विच का नाम बताकर फ़ेल होता है; गणित सादा टेक्स्ट रहता है।
+sec-prism = Prism
+sec-prism-desc = Prism कोड टोकनाइज़र (ज़रूरत पर लोड होता है, जैसे loadPrism से)। बंद: उसकी फ़ाइलें अस्वीकार की जाती हैं, टोकनाइज़र कभी मेमोरी में नहीं आता और loadPrism इस स्विच का नाम बताकर फ़ेल होता है; कोड सादा टेक्स्ट रहता है।
+sec-mermaid = Mermaid
+sec-mermaid-desc = Mermaid डायग्राम इंजन (ज़रूरत पर लोड होता है: mermaid कोड ब्लॉक वाला नोट, या loadMermaid कॉल करने वाला प्लगइन)। बंद: उसकी फ़ाइलें अस्वीकार की जाती हैं, इंजन कभी मेमोरी में नहीं आता और loadMermaid इस स्विच का नाम बताकर फ़ेल होता है; डायग्राम सादा टेक्स्ट रहते हैं।
+sec-lockdown = लॉकडाउन मोड
+sec-lockdown-desc = नीचे के हर टॉगल को उसकी सबसे सख़्त वैल्यू पर सेट करता है: कम्युनिटी प्लगइन किसी भी वॉल्ट में नहीं चलते, कोई नेटवर्क नहीं, कोई मीडिया नहीं, कोई WebGL / canvas नहीं, कोई JIT नहीं, कोई गणित / कोड / डायग्राम रेंडरिंग नहीं। आपकी अपनी वैल्यू बनी रहती हैं और इसे बंद करने पर वापस आ जाती हैं। रीस्टार्ट ज़रूरी है।
+sec-lockdownclipboard = लॉकडाउन मोड › क्लिपबोर्ड भी बंद करें
+# "Forced on / off by <sec-lockdown | sec-why-offline | sec-canvas | sec-why-restart>." (also secmic-forced's $name)
+sec-forced-on = { $name } के कारण ज़बरदस्ती चालू।
+sec-forced-off = { $name } के कारण ज़बरदस्ती बंद।
+sec-why-offline = नेटवर्क की अनुमति दें (बंद)
+sec-why-restart = रीस्टार्ट
+sec-restart-applies = रीस्टार्ट के बाद लागू होता है।
+sec-restart-now = अभी रीस्टार्ट करें
+sec-restart-unsaved = रीस्टार्ट नहीं हो रहा: { $files } सहेजी नहीं जा सकीं।
+sec-restart-failed = रीस्टार्ट: { $error }
+sec-clip-also = क्लिपबोर्ड भी बंद करें
+sec-loading = लोड हो रहा है…
+sec-unreadable = सुरक्षा सेटिंग्स पढ़ी नहीं जा सकीं: { $error }
+sec-error = सुरक्षा: { $error }
+# the status-bar marker while the app runs in lockdown, and its tooltip
+sec-lockdown-marker = लॉकडाउन
+sec-lockdown-marker-title = लॉकडाउन मोड चालू है (सेटिंग्स › सुरक्षा › लॉकडाउन मोड)
+# the in-app confirm before Lockdown mode is turned on (Cancel = the default, Enter)
+sec-ld-title = लॉकडाउन मोड चालू करें?
+sec-ld-breaks = इसे बंद करने तक जान-बूझकर काम नहीं करते: कम्युनिटी प्लगइन (हर वॉल्ट में), ग्राफ़, PDF, इमेज, ऑडियो और वीडियो एम्बेड, गणित, कोड हाइलाइटिंग, Mermaid डायग्राम, प्लगइन / थीम स्टोर और अपडेट की जाँच। नोट्स, लिंक, खोज, बैकलिंक, कैनवास बोर्ड (टेक्स्ट कार्ड) और एडिटिंग काम करते रहते हैं। आपकी अपनी सुरक्षा वैल्यू बनी रहती हैं और लॉकडाउन बंद होने पर वापस आ जाती हैं।
+sec-ld-clip = क्लिपबोर्ड भी बंद करें (ऐप में भी कॉपी, कट और पेस्ट काम करना बंद कर देते हैं)
+sec-ld-restart = लॉकडाउन रीस्टार्ट के बाद लागू होता है: JavaScript JIT सिर्फ़ ऐप शुरू होने पर पढ़ा जाता है।
+sec-ld-cancel = रद्द करें
+sec-ld-later = चालू करें, बाद में रीस्टार्ट करें
+sec-ld-now = चालू करें और अभी रीस्टार्ट करें
