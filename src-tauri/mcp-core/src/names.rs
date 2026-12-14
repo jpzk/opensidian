@@ -9,7 +9,8 @@ pub const NAME_MAX: usize = 64;
 /// Characters that take no space or change the direction of the text around
 /// them (Unicode format characters, invisible fillers, variation selectors,
 /// line and paragraph separators). Control characters are handled apart.
-fn invisible(c: char) -> bool {
+/// The app's window title drops these too.
+pub fn invisible(c: char) -> bool {
     matches!(c as u32,
         0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180E | 0x3164 | 0xFFA0
         | 0x0600..=0x0605 | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2

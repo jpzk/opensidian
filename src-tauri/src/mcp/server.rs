@@ -90,6 +90,10 @@ pub const STATE_BURST: u32 = 8;
 pub const STATE_GAP: Duration = Duration::from_secs(1);
 /// activity entries kept for the feed
 pub const ACTIVITY_MAX: usize = 500;
+/// the notes (and searches) an "earlier calls" line of the feed names, per session; more are counted
+pub const EARLIER_TARGETS: usize = 200;
+/// sessions with an "earlier calls" line in the feed; the oldest goes first
+pub const EARLIER_MAX: usize = 32;
 /// how a claim names its claimer: any program of this user can send one and name itself
 pub const CLAIMED: &str = "claimed (unverified)";
 /// claims (socket lines and the spool) one vault takes per minute; more are refused
@@ -268,7 +272,10 @@ struct State {
     tcp: Option<Listening>,
     /// TCP sessions by session id
     tsess: BTreeMap<String, TSess>,
-    activity: VecDeque<Value>,
+    /// the feed: (the session it belongs to, "" = none; the entry), oldest first
+    activity: VecDeque<(String, Value)>,
+    /// per session: the calls that no longer fit into the feed, summed up
+    earlier: BTreeMap<String, Earlier>,
     next_id: u64,
     /// the stored settings as this vault sees them (Access::view), from the last apply: what a
     /// denied-call question offers and extends
@@ -401,6 +408,87 @@ fn call_error(x: &Value) -> Option<String> {
         x["error"]["message"].as_str()?
     };
     Some(shown_name(t, 200))
+}
+
+/// what a tool call works on, as the activity feed shows it: the note or folder path, or the
+/// search words; plain text, at most 200 characters
+fn call_target(msg: &Value) -> Option<String> {
+    let a = &msg["params"]["arguments"];
+    let t = ["path", "path_prefix", "query"].iter().find_map(|k| a[*k].as_str().filter(|s| !s.is_empty()).map(|s| (*k, s)))?;
+    Some(match t {
+        ("query", q) => format!("search: {}", shown_name(q, 200)),
+        (_, p) => shown_name(p, 200),
+    })
+}
+
+/// the calls of one session that no longer fit into the feed: counted, with the notes they named
+#[derive(Default)]
+struct Earlier {
+    client: String,
+    from: u64,
+    to: u64,
+    calls: u64,
+    refused: u64,
+    targets: std::collections::BTreeSet<String>,
+    more: u64,
+}
+
+impl Earlier {
+    fn take(&mut self, e: &Value) {
+        let at = e["at"].as_u64().unwrap_or(0);
+        if self.calls == 0 {
+            self.from = at;
+            self.client = e["client"].as_str().unwrap_or("").to_string();
+        }
+        self.from = self.from.min(at);
+        self.to = self.to.max(at);
+        self.calls += 1;
+        if e["ok"] != Value::Bool(true) {
+            self.refused += 1;
+        }
+        if let Some(t) = e["target"].as_str() {
+            if !self.targets.contains(t) {
+                if self.targets.len() < EARLIER_TARGETS {
+                    self.targets.insert(t.to_string());
+                } else {
+                    self.more += 1;
+                }
+            }
+        }
+    }
+
+    fn line(&self) -> Value {
+        json!({"at": self.from, "to": self.to, "ms": 0, "client": self.client, "tool": "earlier", "ok": true,
+               "calls": self.calls, "refused": self.refused, "targets": self.targets, "more": self.more})
+    }
+}
+
+/// the feed is over ACTIVITY_MAX: one entry leaves it. It comes from the session with the most
+/// entries (one agent cannot push out another's), a refused or failed call before one that
+/// went through; what leaves is summed up in that session's "earlier calls" line, so a note an
+/// agent read stays named in the feed however many calls follow
+fn feed_trim(st: &mut State) {
+    let mut n: BTreeMap<&str, usize> = BTreeMap::new();
+    for (k, _) in &st.activity {
+        *n.entry(k.as_str()).or_default() += 1;
+    }
+    let Some(top) = st.activity.iter().map(|(k, _)| k.as_str()).max_by_key(|k| n[*k]).map(str::to_string) else {
+        return;
+    };
+    let mine = |(k, _): &(String, Value)| *k == top;
+    let i = st
+        .activity
+        .iter()
+        .position(|x| mine(x) && x.1["ok"] != Value::Bool(true))
+        .or_else(|| st.activity.iter().position(mine))
+        .unwrap_or(0);
+    let Some((k, e)) = st.activity.remove(i) else { return };
+    if !st.earlier.contains_key(&k) && st.earlier.len() >= EARLIER_MAX {
+        if let Some(old) = st.earlier.iter().min_by_key(|(_, x)| x.to).map(|(k, _)| k.clone()) {
+            st.earlier.remove(&old);
+        }
+    }
+    st.earlier.entry(k).or_default().take(&e);
 }
 
 fn clean(s: &str, max: usize) -> String {
@@ -918,8 +1006,13 @@ impl Runtime {
     }
 
     /// the activity log, oldest first
+    /// (the "earlier calls" lines first: what no longer fits, per session)
     pub fn activity(&self) -> Vec<Value> {
-        self.st().activity.iter().cloned().collect()
+        let st = self.st();
+        let mut v: Vec<Value> = st.earlier.values().map(Earlier::line).collect();
+        v.sort_by_key(|e| e["at"].as_u64().unwrap_or(0));
+        v.extend(st.activity.iter().map(|(_, e)| e.clone()));
+        v
     }
 
     fn emit_sessions(&self) {
@@ -938,9 +1031,9 @@ impl Runtime {
             } else if let Some(s) = st.tsess.get_mut(token) {
                 s.last = last;
             }
-            st.activity.push_back(entry.clone());
+            st.activity.push_back((token.to_string(), entry.clone()));
             while st.activity.len() > ACTIVITY_MAX {
-                st.activity.pop_front();
+                feed_trim(&mut st);
             }
         }
         (self.conf.events)(EV_ACTIVITY, &entry);
@@ -1199,7 +1292,7 @@ impl Runtime {
                 let err = res.as_ref().and_then(call_error);
                 self.record(
                     t,
-                    json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "ok": err.is_none(), "error": err}),
+                    json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "target": call_target(&msg), "ok": err.is_none(), "error": err}),
                 );
             }
             if tool.is_some() {
@@ -1434,7 +1527,7 @@ impl Runtime {
         if let Some(tool) = &tool {
             let err = res.as_ref().and_then(call_error);
             let client = self.st().tsess.get(sid).map(|t| t.client.clone()).unwrap_or_default();
-            self.record(sid, json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "ok": err.is_none(), "error": err}));
+            self.record(sid, json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "target": call_target(&msg), "ok": err.is_none(), "error": err}));
             self.save_state();
         }
         match (msg.get("method").is_some() && id.is_some(), res) {
@@ -1741,6 +1834,88 @@ mod tests {
         }
         assert_eq!(act.last().unwrap()["tool"], "note_read", "{act:?}");
         assert!(t.rt.activity().iter().all(|e| !e.to_string().contains('\u{202e}')));
+    }
+
+    /// the agent badge and the activity feed are drawn in a closed shadow root on a host outside
+    /// the body element whose reachable properties are pinned inline with !important; the page's stylesheet
+    /// (and so a vault's CSS snippet aimed at the same ids) has no hold on them, and whether the
+    /// badge shows is read from Rust (agent_get), never from an event's payload
+    #[test]
+    fn agent_badge_and_feed_are_out_of_reach_of_vault_css() {
+        let js = include_str!("../../../ui/agent.js");
+        let css = include_str!("../../../ui/style.css");
+        assert!(js.contains(r#"attachShadow({ mode: "closed" })"#), "a closed shadow root");
+        assert!(js.contains("document.documentElement.appendChild(host)"), "its host sits outside <body>");
+        assert!(js.contains(r#"host.style.setProperty(k, v, "important")"#), "the host's properties are pinned");
+        for p in ["display", "visibility", "opacity", "transform", "clip-path", "filter"] {
+            assert!(js.contains(&format!(r#"["{p}", "#)), "{p} is pinned");
+        }
+        assert!(js.contains("presence().appendChild(badge)") && js.contains("presence().appendChild(panel)"));
+        assert!(!js.contains("document.body.appendChild(badge)") && !js.contains("document.body.appendChild(panel)"));
+        assert!(!css.contains("#agentbadge") && !css.contains("#agentfeed"), "no page rule styles them");
+        assert!(!js.contains("on = !!(e.payload && e.payload.on)"), "shown or not comes from agent_get");
+        assert!(js.contains("on = !!(r && r.running)"));
+    }
+
+    #[test]
+    fn feed_trim_takes_from_the_busiest_session_and_refused_calls_first() {
+        let mut st = State::default();
+        st.activity.push_back(("b".into(), json!({"at":1,"client":"B","tool":"note_read","target":"S.md","ok":true})));
+        st.activity.push_back(("a".into(), json!({"at":2,"client":"A","tool":"note_read","target":"A.md","ok":true})));
+        st.activity.push_back(("a".into(), json!({"at":3,"client":"A","tool":"x","ok":false})));
+        st.activity.push_back(("a".into(), json!({"at":4,"client":"A","tool":"x","ok":false})));
+        let ats = |st: &State| st.activity.iter().map(|(_, e)| e["at"].as_u64().unwrap()).collect::<Vec<_>>();
+        feed_trim(&mut st);
+        assert_eq!(ats(&st), vec![1, 2, 4]);
+        feed_trim(&mut st);
+        assert_eq!(ats(&st), vec![1, 2]);
+        feed_trim(&mut st);
+        assert_eq!(ats(&st), vec![1], "b's read stays");
+        let e = st.earlier["a"].line();
+        assert_eq!((e["calls"].as_u64(), e["refused"].as_u64()), (Some(3), Some(2)), "{e}");
+        assert_eq!(e["targets"], json!(["A.md"]));
+        assert_eq!((e["client"].as_str(), e["at"].as_u64(), e["to"].as_u64()), (Some("A"), Some(2), Some(4)));
+    }
+
+    /// the feed names what a call read, and a flood of calls from one agent neither pushes out
+    /// another agent's lines nor the note it read itself (kept, or summed up in an "earlier calls" line)
+    #[test]
+    fn mcp_feed_names_reads_and_keeps_every_agents_share() {
+        let t = setup("feedfair", true);
+        t.rt.apply(&access(&t, true, "read")).unwrap();
+        let (mut a, mut b) = (C::open(&t), C::open(&t));
+        a.init();
+        b.init();
+        let read = |c: &mut C, id: u64| {
+            c.send(json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"note_read","arguments":{"path":"A.md"}}}));
+            assert_ne!(c.recv().unwrap()["result"]["isError"], true);
+        };
+        read(&mut b, 2);
+        read(&mut a, 2);
+        let named = |t: &T| t.rt.activity().into_iter().filter(|e| e.to_string().contains("A.md")).collect::<Vec<_>>();
+        let n = named(&t);
+        assert_eq!(n.len(), 2, "both reads name the note: {:?}", t.rt.activity());
+        assert!(n.iter().all(|e| e["tool"] == "note_read" && e["target"] == "A.md"), "{n:?}");
+        // agent a: more calls than the feed keeps (past its read rate, so most of them are refused)
+        for i in 0..(ACTIVITY_MAX as u64 + 50) {
+            let (name, args) = ("vault_search", json!({"query": format!("apples {i}")}));
+            a.send(json!({"jsonrpc":"2.0","id":10 + i,"method":"tools/call","params":{"name":name,"arguments":args}}));
+            assert!(a.recv().is_some());
+        }
+        let act = t.rt.activity();
+        assert!(act.len() <= ACTIVITY_MAX + 2, "the feed stays bounded: {}", act.len());
+        // both reads of A.md are still named: as their own line or in an "earlier calls" line
+        let n = named(&t);
+        let lines = n.iter().filter(|e| e["tool"] == "note_read" && e["target"] == "A.md").count();
+        let summed = n.iter().filter(|e| e["tool"] == "earlier" && e["targets"].as_array().unwrap().iter().any(|x| x == "A.md")).count();
+        assert_eq!(lines + summed, 2, "both reads are still in the feed: {n:?}");
+        assert!(lines >= 1, "agent b's read keeps its own line: {n:?}");
+        // what no longer fits of agent a is summed up, not gone (refused calls leave first)
+        let e = act.iter().find(|e| e["tool"] == "earlier").expect("agent a's calls are summed up, not gone");
+        assert!(e["calls"].as_u64().unwrap() >= 50, "{e}");
+        assert!(e["refused"].as_u64().unwrap() >= 1, "{e}");
+        assert!(e["targets"].as_array().unwrap().iter().any(|x| x.as_str().is_some_and(|s| s.starts_with("search: apples"))), "{e}");
+        assert!(act.iter().any(|x| x["tool"] == "vault_search" && x["target"].as_str().is_some_and(|s| s.starts_with("search: apples"))));
     }
 
     /// a refused call goes through the runtime's hook: Allow once lets that one call through

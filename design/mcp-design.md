@@ -293,9 +293,14 @@ notifications. Nothing appears that the user has to dismiss.
 
 ### Presence
 
-- **Connected, idle**: a small neutral status-bar badge + window title
-  suffix "— agent connected" (set from Rust, so plugin CSS can't hide
-  it). No border, no colour, nothing animated.
+- **Connected, idle**: a small neutral status-bar badge + a window title
+  marker "● Agent connected — " at the START of the title (set from
+  Rust; a long note name cannot push it out of view, and direction or
+  format characters in the page's title are dropped). The badge and the
+  feed are drawn in a closed shadow root with their own styles, so
+  themes and CSS snippets do not reach them, and whether the badge shows
+  is read from Rust, not from page events. No border, no colour,
+  nothing animated.
 - **Acting on the GUI**: a thin (1 px), low-contrast agent-coloured
   workspace edge fades in when a GUI action starts and fades out ~1.5 s
   after the last one. The badge shows its active state.
@@ -321,6 +326,15 @@ A side panel, closed by default, opened from the badge or the command
 palette: every MCP call with time, client, verb, target, result, links
 to note / diff / snapshot, and a Disconnect button. It is the readable
 view of the audit log. It never opens by itself.
+
+The feed keeps the last 500 calls in memory and names what each call
+worked on (the note or folder path, or the search words). When it is
+full, the next call pushes out an entry of the agent with the most
+entries (refused or failed calls first), so one agent cannot push out
+another's lines. What leaves is summed up in one "Earlier calls" line
+per agent: how many calls, and the notes they named (up to 200, the
+rest counted). So the notes an agent read stay named in the feed however
+many calls follow.
 
 ### Pacing and focus
 

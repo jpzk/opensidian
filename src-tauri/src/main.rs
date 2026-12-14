@@ -6968,7 +6968,7 @@ fn agent_sync(app: &tauri::AppHandle) {
                 Ok(())
             }),
             events: Arc::new(move |name: &str, payload: &serde_json::Value| {
-                // the title suffix follows the session table: on while >= 1 agent is connected
+                // the title marker follows the session table: on while >= 1 agent is connected
                 if name == mcp::server::EV_SESSIONS {
                     let on = payload["clients"].as_array().is_some_and(|c| !c.is_empty());
                     if audiorec::agent_set_on(on) {
@@ -7007,7 +7007,7 @@ fn agent_sync(app: &tauri::AppHandle) {
 #[cfg(not(unix))]
 fn agent_sync(_app: &tauri::AppHandle) {}
 
-/* agent access: the window title suffix (audiorec::AGENT_MARK, "… — ● Agent connected") while an
+/* agent access: the window title marker (audiorec::AGENT_MARK, "● Agent connected — …", first) while an
    agent is connected, set from Rust like the recording mark (rec_indicator): Linux = a GTK
    notify::title hook per app window re-applies it on every title change, so the page's own
    setTitle cannot drop it; removed with the mark when the last session ends. macOS / other = a
@@ -7029,7 +7029,7 @@ fn agent_indicator(app: &tauri::AppHandle) {
             let Ok(gw) = w2.gtk_window() else { return };
             let lab = w2.label().to_string();
             let l2 = lab.clone();
-            // title_with = all three marks in one order (recording, camera, agent suffix)
+            // title_with = all three marks in one order (recording, camera, agent marker)
             let fix = move |gw: &gtk::ApplicationWindow| {
                 let cur = gw.title().map(|t| t.to_string()).unwrap_or_default();
                 if let Some(t) = audiorec::title_with(&cur, audiorec::indicator_on(&l2), audiorec::cam_on(&l2)) {
