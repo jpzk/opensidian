@@ -2975,6 +2975,10 @@ let saveErr = "";
    the R31 section further down. */
 let dropTok = "", dropT = null, dropAtTok = "";
 let pasteTok = "", pasteN = 0, pasteR = 0;   // gh-paste census (attachPaste), declared before updateTitle can run
+/* goal update-check: the automatic update check's state (updAutoStart, further down), declared up here
+   for the same reason — updateTitle publishes [updauto:] from load time on. */
+const UPD_AUTO_DELAY = 5000;
+const updAuto = { state: "idle", version: "", on: null };
 /* R24.6 explorer drag-to-move, declared here for the same reason as dropTok:
    updateTitle() reads both and runs from load-time code ABOVE the explorer
    section, where a `let` in its own section would be a temporal-dead-zone
@@ -4929,6 +4933,7 @@ function utBuild() {             // pane/focus census in the window title (headl
     : ($("rnbox") && !$("rnbox").hidden ? " [modal:rn]" : "")  // m5 fuzzy modal / rename prompt
     + ($("anew") && !$("anew").hidden ? " [modal:att]" : "")   // R31.7 Insert attachment prompt
     + (settingsOpen ? " [modal:settings]" + setTok() + hkInfo : "")   // R14 hotkeys + R30 settings probe
+    + (updAuto.state !== "idle" ? " [updauto:" + updAuto.state + ":" + updAuto.version + "]" : "")   // goal update-check: automatic check + toast
     + (ulPending ? " [modal:ul]" + ulTok() : "")                // R34.6 Update links prompt
     + (delPending ? " [modal:del]" + delTok() : "")             // R24.7 delete confirmation
     + (bmEdit ? " [modal:bmedit]" + bmEditTok() : "")           // R4X.7 Edit bookmark (the group MOVE route)
@@ -14675,6 +14680,9 @@ async function enterVault() {
   // ftree-fast: ui/boot.js already asked for the map at page start (the cover above hid the boot);
   // this call is the backstop when that early call never reached the backend.
   inv("boot_reveal").catch(() => {});
+  // goal update-check: the automatic update check, ONLY armed here (a timer; never awaited, nothing
+  // below waits on it). The vault is on screen and usable before it is even asked.
+  updAutoStart();
   // issue #115: the Daily notes core plugin reads the vault's core-plugins.json + daily-notes.json (on/off, options),
   // then autorun opens today's note — after the boot mark and the reveal, before community plugins load (Calendar /
   // Periodic Notes find instance.options filled)
@@ -15285,7 +15293,7 @@ const SACT = {
   check_updates: (r, d) => sCheckUpdates(d),
 };
 /* Check for updates (updates.rs update_check): ONE signed-release check per press,
-   never in the background. Rust fetches the GitHub release list + SHA256SUMS(.asc),
+   (the automatic check after start is updAutoStart below: same command core, toast only). Rust fetches the GitHub release list + SHA256SUMS(.asc),
    verifies the signature against the embedded pinned key(s) AND every release asset
    against the signed sums (#294), and hands back a verdict already worded in the UI
    language; the page only shows it. Under the verdict: the SIGNED sha256 of this
@@ -15404,7 +15412,64 @@ function buiTok() {
 function sactTok() {
   const k = Object.keys(sactN);
   return (k.length ? " [sact:" + k.map(a => a + ":" + sactN[a]).join(",") + "]" : "") +
-         (sUpd ? " [upd:" + sUpd.status + ":" + sUpd.latest + "]" : "");
+         (sUpd ? " [upd:" + sUpd.status + ":" + sUpd.latest + "]" : "") +
+         (updAuto.on === null ? "" : " [updautoset:" + (updAuto.on ? "on" : "off") + "]");
+}
+/* goal update-check (operator 2026-12-14: "on app start it should check for updates ASYNC (should not
+   block anything) and show a notification toast when there's a new version").
+   updAutoStart runs ONCE per window, from enterVault right after the reveal, as a plain call: it only
+   arms a timer, nothing on a boot path awaits it. UPD_AUTO_DELAY later it fires `update_auto`
+   (updates.rs: setting / Lockdown / offline / 24 h throttle decided in Rust BEFORE any request, the
+   check itself off the UI thread under a short timeout, errors silent) and draws the toast only for
+   the {version, url} Rust returns — a VERIFIED newer release (signed, every asset matches, not a
+   rollback, not dismissed). The toast: "Opensidian X is available", [View release] = open_external
+   on Rust's release-page URL (nothing is downloaded or installed), [x] = update_dismiss (that version
+   is not shown again). Census [updauto:<state>:<version>] (from the arm on), state = armed | asked |
+   none | shown | dismissed | opened | error; Settings adds [updautoset:on|off]. */
+function updAutoStart() {
+  if (updAuto.state !== "idle") return;
+  updAuto.state = "armed";
+  setTimeout(() => {
+    updAuto.state = "asked"; updateTitle();
+    inv("update_auto").then(t => {
+      if (t && t.version && t.url) updToast(String(t.version), String(t.url));
+      else { updAuto.state = "none"; updateTitle(); }
+    }).catch(err => { console.warn("update_auto:", err); updAuto.state = "error"; updateTitle(); });
+  }, UPD_AUTO_DELAY);
+}
+function updToast(version, url) {
+  let el = $("updtoast");
+  if (el) el.remove();
+  el = document.createElement("div"); el.id = "updtoast"; el.setAttribute("role", "status");
+  const msg = document.createElement("span"); msg.className = "updmsg";
+  msg.textContent = I18N.tk("update-toast", "Opensidian " + version + " is available", { version });
+  const open = document.createElement("button"); open.className = "updopen";
+  open.textContent = I18N.tk("update-toast-open", "View release");
+  const close = document.createElement("button"); close.className = "updclose";
+  close.textContent = "×"; close.title = I18N.tk("update-toast-close", "Dismiss");
+  close.setAttribute("aria-label", close.title);
+  open.onclick = () => { sOpenExt(url); updAuto.state = "opened"; el.remove(); updateTitle(); };
+  close.onclick = () => {
+    inv("update_dismiss", { version }).catch(err => console.warn("update_dismiss:", err));
+    updAuto.state = "dismissed"; el.remove(); updateTitle();
+  };
+  el.append(msg, open, close);
+  document.body.appendChild(el);
+  updAuto.state = "shown"; updAuto.version = version; updateTitle();
+}
+function updAutoCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live"; d.id = "supdauto";
+  d.appendChild(document.createElement("i"));
+  const paint = () => { d.classList.toggle("on", updAuto.on !== false); updateTitle(); };
+  inv("update_auto_get").then(on => { updAuto.on = !!on; paint(); }).catch(() => {});   // the stored value, read fresh per build
+  paint();
+  d.onclick = () => {
+    const on = updAuto.on === false;
+    updAuto.on = on; paint();
+    inv("update_auto_set", { on }).catch(err => say("Settings: " + String(err && err.message || err)));
+  };
+  return d;
 }
 /* THE PALETTE CONTROL IS DELETED (themeone item 7 / C1 / R1). A second live
    dropdown used to be built here for Appearance > Current community themes:
@@ -15856,6 +15921,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
+  if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
   if (r.key === "opensidianWindowCorners") return wcCtl();   // #439: Appearance > Window corners, Round / Edgy, applied live
   if (r.key === "opensidianCaretStyle") return csCtl();      // #538: Appearance > Font > Cursor style, the 7 DECSCUSR styles, applied live
   if (FONT_BY_KEY[r.key]) {                               // fontset REQ-1/2: chevron + live row value

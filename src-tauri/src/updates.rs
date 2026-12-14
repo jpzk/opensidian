@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* goal/settings-general: Settings > General > "Check for updates".
 
-   One button press = one check, nothing in the background (Automatic updates
-   is deactivated). The check:
+   One button press = one check; besides it, ONE automatic check after start (at most
+   once per 24 h, setting "Check for updates automatically", see update_auto below). The check:
      1. GET https://api.github.com/repos/jpzk/opensidian/releases (through
         plugin_store::http_get: https only, exact host allowlist, redirects
         re-checked by hand, byte caps, anonymous);
@@ -846,6 +846,211 @@ pub fn apply_seen(v: &mut Value, ver: &str) {
     }
 }
 
+/* goal update-check (operator 2026-12-14): "on app start it should check for updates ASYNC
+   (should not block anything) and show a notification toast when there's a new version".
+
+   The automatic check is the SAME check as the button (check_remembered: same host allowlist,
+   same pinned-key signature, same asset digests, same rollback memory). What is added here is
+   only WHEN it runs and what the page is told:
+     - ui/main.js fires `update_auto` once per window, a few seconds after the vault is usable,
+       and never awaits it on a boot path; this command runs off the UI thread (spawn_blocking)
+       and the check itself in its own thread under AUTO_TIMEOUT, so a hung network costs a
+       parked thread, never a frame.
+     - auto_gate decides BEFORE any request: the setting (AUTO_KEY, default on), Lockdown mode,
+       offline mode (Settings › Security › Allow network off) and the 24 h throttle
+       (AUTO_LAST_KEY). Any of them = no request at all, not a request whose answer is ignored.
+     - the throttle is CLAIMED before the request (a failed check counts too: no retry storm on a
+       flaky network) and read back, so of two windows starting together only one asks.
+     - toast_for: only a VERIFIED newer release ("available": signed, every asset matches, not a
+       rollback) yields a toast, and not for a version the user dismissed (DISMISSED_KEY, raised
+       by update_dismiss). unsigned / mismatch / rollback / errors: a log line, nothing on screen
+       (the button still shows them).
+   Every key lives in ~/.opensidian.json (cfgstore), outside any vault. Nothing is sent but the
+   anonymous GET the button makes; no identifier, no telemetry. */
+
+/// Settings › General › "Check for updates automatically" (absent = on)
+pub const AUTO_KEY: &str = "updateAuto";
+/// the last automatic check claimed: {"t": unix seconds, "id": claimant}
+pub const AUTO_LAST_KEY: &str = "updateAutoLast";
+/// the highest version whose toast the user dismissed
+pub const DISMISSED_KEY: &str = "updateDismissed";
+/// at most one automatic check per this many seconds (24 h)
+pub const AUTO_EVERY_S: u64 = 24 * 3600;
+/// the whole automatic check (list + up to MAX_TRIES sums pairs) gives up after this
+pub const AUTO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
+
+/// why an automatic check did not ask the network
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Skip {
+    /// the setting is off
+    Off,
+    Lockdown,
+    /// offline mode: updates have no network either
+    Offline,
+    /// one ran less than AUTO_EVERY_S ago
+    Throttled,
+}
+
+/// the stored setting; anything but an explicit false is on (operator: default ON)
+pub fn auto_on(cfg: &Value) -> bool {
+    cfg["updateAuto"].as_bool() != Some(false) // == AUTO_KEY (settings.rs CONFIG_KEYS test reads this source)
+}
+
+/// may an automatic check ask the network now? Pure: cfg, the EFFECTIVE security
+/// state and the clock in. A last-check time in the future (clock moved back) counts by
+/// distance, so a skewed clock cannot open a check per start either.
+pub fn auto_gate(cfg: &Value, eff: &crate::security::Eff, now: u64) -> Result<(), Skip> {
+    if !auto_on(cfg) {
+        return Err(Skip::Off);
+    }
+    if eff.lockdown || eff.sec.lockdown {
+        return Err(Skip::Lockdown);
+    }
+    if eff.sec.offline {
+        return Err(Skip::Offline);
+    }
+    if let Some(t) = cfg[AUTO_LAST_KEY]["t"].as_u64() {
+        if now.abs_diff(t) < AUTO_EVERY_S {
+            return Err(Skip::Throttled);
+        }
+    }
+    Ok(())
+}
+
+/// the dismissed version, if a valid one is stored
+pub fn dismissed(cfg: &Value) -> Option<String> {
+    cfg[DISMISSED_KEY].as_str().and_then(tag_version)
+}
+
+/// the toast for one check verdict, or None. ONLY status "available" (signed, every asset
+/// matched, not below the remembered version) with the release page Rust built, and only for
+/// a version above the one the user dismissed.
+pub fn toast_for(r: &Value, dismissed: Option<&str>) -> Option<Value> {
+    if r["status"].as_str() != Some("available") {
+        return None;
+    }
+    let v = r["latest"].as_str().and_then(tag_version)?;
+    let url = r["url"].as_str()?;
+    if !(url == release_page(&v) || url == release_page(&format!("v{v}"))) {
+        return None;
+    }
+    if dismissed.is_some_and(|d| !plugin_store::version_gt(&v, d)) {
+        return None;
+    }
+    Some(json!({"version": v, "url": url}))
+}
+
+/// cfgstore write of DISMISSED_KEY: raise to `ver`, never lower; a non-version is refused
+pub fn apply_dismissed(v: &mut Value, ver: &str) {
+    if tag_version(ver).as_deref() != Some(ver) || ver.starts_with('v') {
+        eprintln!("[cfg] refused {DISMISSED_KEY} {ver:?}");
+        return;
+    }
+    if dismissed(v).map_or(true, |d| plugin_store::version_gt(ver, &d)) {
+        v[DISMISSED_KEY] = json!(ver);
+    }
+}
+
+/// one automatic check, every side effect injected (tests): gate -> claim the throttle slot
+/// (false = another window holds it) -> check -> toast. `check` is not called at all unless
+/// the gate passed and the claim held.
+pub fn auto_run(cfg: &Value, eff: &crate::security::Eff, now: u64, claim: impl FnOnce(u64) -> bool, check: impl FnOnce() -> Result<Value, String>, dismissed_now: impl FnOnce() -> Option<String>) -> Option<Value> {
+    if let Err(s) = auto_gate(cfg, eff, now) {
+        eprintln!("[updates] automatic check skipped: {s:?}");
+        return None;
+    }
+    if !claim(now) {
+        eprintln!("[updates] automatic check skipped: another window claimed it");
+        return None;
+    }
+    match check() {
+        Err(e) => {
+            eprintln!("[updates] automatic check failed (silent): {e}");
+            None
+        }
+        Ok(r) => {
+            let t = toast_for(&r, dismissed_now().as_deref());
+            if t.is_none() {
+                eprintln!("[updates] automatic check: {} (no toast)", r["status"].as_str().unwrap_or("?"));
+            }
+            t
+        }
+    }
+}
+
+/// run `f` on its own thread and wait at most `d` for it. A late answer is dropped (the
+/// thread finishes on its own); the caller never waits longer than `d`.
+pub fn with_timeout<T: Send + 'static>(d: std::time::Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("update-auto".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .ok()?;
+    rx.recv_timeout(d).ok()
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// claim the throttle slot in ~/.opensidian.json and read it back: of two windows writing
+/// together the later write wins, and only its writer goes on
+fn claim_cfg(now: u64) -> bool {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    let id = format!("{}-{nanos}", std::process::id());
+    crate::cfg_update(&[crate::cfgstore::Op::UpdateAutoClaim(now, id.clone())]);
+    crate::cfg_value()[AUTO_LAST_KEY]["id"].as_str() == Some(id.as_str())
+}
+
+/// the automatic check of this process, real network + config
+fn auto_now() -> Option<Value> {
+    let cfg = crate::cfg_value();
+    let eff = crate::security::effective(&cfg);
+    let lang = crate::ui_lang();
+    auto_run(
+        &cfg,
+        &eff,
+        unix_now(),
+        claim_cfg,
+        || {
+            with_timeout(AUTO_TIMEOUT, move || check_remembered(&plugin_store::http_get, env!("CARGO_PKG_VERSION"), lang, host(), &CfgSeen))
+                .unwrap_or_else(|| Err(format!("timed out after {}s", AUTO_TIMEOUT.as_secs())))
+        },
+        || dismissed(&crate::cfg_value()),
+    )
+}
+
+/// the automatic check (ui/main.js fires it once per window after boot, never awaited on a
+/// boot path). null = nothing to show; else {"version","url"} for the toast. Never Err for a
+/// network problem: those are logged only.
+#[tauri::command]
+pub async fn update_auto() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| auto_now().unwrap_or(Value::Null)).await.map_err(|e| format!("update check: {e}"))
+}
+
+/// the toast's close: do not show this version (or a lower one) again
+#[tauri::command]
+pub fn update_dismiss(version: String) -> Result<(), String> {
+    if tag_version(&version).as_deref() != Some(version.as_str()) || version.starts_with('v') {
+        return Err(format!("not a version: {version:?}"));
+    }
+    crate::cfg_update(&[crate::cfgstore::Op::UpdateDismissed(version)]);
+    Ok(())
+}
+
+/// Settings › General › Check for updates automatically: the stored value (default on)
+#[tauri::command]
+pub fn update_auto_get() -> bool {
+    auto_on(&crate::cfg_value())
+}
+
+#[tauri::command]
+pub fn update_auto_set(on: bool) {
+    crate::cfg_update(&[crate::cfgstore::Op::Set(AUTO_KEY.into(), json!(on))]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1526,5 +1731,194 @@ mod tests {
         let s = RacingSeen { v: std::cell::RefCell::new(None), other: Some("0.5") };
         let r = check_remembered(&gh(l, ASC, SUMS), "0.6.0", "en", deb_host(), &s).unwrap();
         assert_eq!((r["status"].as_str(), s.get().as_deref()), (Some("available"), Some("0.6.1")), "{r}");
+    }
+
+    /* ------------------------------------------------- goal update-check tests */
+
+    fn eff(cfg: &Value) -> crate::security::Eff {
+        crate::security::effective_with(crate::security::Sec::from_cfg(cfg), None)
+    }
+
+    const NOW: u64 = 1_800_000_000;
+
+    #[test]
+    fn auto_setting_defaults_on_and_off_means_no_request_at_all() {
+        assert!(auto_on(&json!({})), "absent = on (operator default)");
+        assert!(auto_on(&json!({AUTO_KEY: true})));
+        assert!(auto_on(&json!({AUTO_KEY: "garbage"})), "only an explicit false turns it off");
+        let off = json!({AUTO_KEY: false});
+        assert!(!auto_on(&off));
+        assert_eq!(auto_gate(&off, &eff(&off), NOW), Err(Skip::Off));
+        let (claims, checks) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let r = auto_run(&off, &eff(&off), NOW, |_| { claims.set(claims.get() + 1); true }, || { checks.set(checks.get() + 1); Ok(json!({})) }, || None);
+        assert_eq!((r, claims.get(), checks.get()), (None, 0, 0), "off: no claim written, no request made");
+        // the command's real path: an off setting never reaches http_get (a fetch would panic here)
+        let r = auto_run(&off, &eff(&off), NOW, |_| true, || check(&|_: &str, _: u64, _: &str| -> Result<Vec<u8>, String> { panic!("network asked while off") }, "0.6.0"), || None);
+        assert_eq!(r, None);
+    }
+
+    #[test]
+    fn auto_never_runs_in_lockdown_or_offline() {
+        for (cfg, want) in [
+            (json!({"security": {"lockdown": true}}), Skip::Lockdown),
+            (json!({"security": {"offline": true}}), Skip::Offline),
+            (json!({"security": {"lockdown": true, "offline": false}}), Skip::Lockdown),
+        ] {
+            assert_eq!(auto_gate(&cfg, &eff(&cfg), NOW), Err(want), "{cfg}");
+            let n = std::cell::Cell::new(0);
+            assert_eq!(auto_run(&cfg, &eff(&cfg), NOW, |_| true, || { n.set(1); Ok(json!({})) }, || None), None);
+            assert_eq!(n.get(), 0, "{cfg}: no request");
+        }
+        // the boot latch decides lockdown (restart-bound): latched on, stored off = still lockdown
+        let cfg = json!({});
+        let latched = crate::security::Sec::from_cfg(&json!({"security": {"lockdown": true}}));
+        let e = crate::security::effective_with(crate::security::Sec::from_cfg(&cfg), Some(latched));
+        assert_eq!(auto_gate(&cfg, &e, NOW), Err(Skip::Lockdown));
+        assert_eq!(auto_gate(&cfg, &eff(&cfg), NOW), Ok(()));
+    }
+
+    #[test]
+    fn auto_is_throttled_to_one_per_24h() {
+        let at = |t: u64| json!({AUTO_LAST_KEY: {"t": t, "id": "1-1"}});
+        assert_eq!(auto_gate(&json!({}), &eff(&json!({})), NOW), Ok(()), "never checked = due");
+        for ago in [0, 1, 3600, AUTO_EVERY_S - 1] {
+            let c = at(NOW - ago);
+            assert_eq!(auto_gate(&c, &eff(&c), NOW), Err(Skip::Throttled), "{ago}s ago");
+        }
+        for ago in [AUTO_EVERY_S, AUTO_EVERY_S + 1, 30 * 86400] {
+            let c = at(NOW - ago);
+            assert_eq!(auto_gate(&c, &eff(&c), NOW), Ok(()), "{ago}s ago");
+        }
+        // a clock moved back: a "future" stamp still throttles within 24 h, not beyond
+        let c = at(NOW + 3600);
+        assert_eq!(auto_gate(&c, &eff(&c), NOW), Err(Skip::Throttled));
+        let c = at(NOW + 2 * AUTO_EVERY_S);
+        assert_eq!(auto_gate(&c, &eff(&c), NOW), Ok(()));
+        // the claim is written through its own Op only, and a lost claim = no request
+        use crate::cfgstore::{apply, Op};
+        let mut v = json!({});
+        apply(&mut v, &[Op::UpdateAutoClaim(NOW, "7-1".into())]);
+        assert_eq!(v[AUTO_LAST_KEY], json!({"t": NOW, "id": "7-1"}));
+        assert_eq!(auto_gate(&v, &eff(&v), NOW + 60), Err(Skip::Throttled), "the claim throttles the next start");
+        apply(&mut v, &[Op::Set(AUTO_LAST_KEY.into(), json!(null)), Op::SetIn(AUTO_LAST_KEY.into(), "t".into(), json!(0))]);
+        assert_eq!(v[AUTO_LAST_KEY], json!({"t": NOW, "id": "7-1"}), "no generic write resets the throttle");
+        let n = std::cell::Cell::new(0);
+        assert_eq!(auto_run(&json!({}), &eff(&json!({})), NOW, |_| false, || { n.set(1); Ok(json!({})) }, || None), None);
+        assert_eq!(n.get(), 0, "another window holds the slot: no request");
+    }
+
+    #[test]
+    fn toast_only_for_a_verified_newer_release() {
+        // available (signed, every asset matches) -> a toast with Rust's release page
+        let r = check_with(&gh(json!([genuine("v0.6.1")]), ASC, SUMS), "0.6.0", &ctx(None)).unwrap();
+        assert_eq!(toast_for(&r, None), Some(json!({"version": "0.6.1", "url": "https://github.com/jpzk/opensidian/releases/tag/v0.6.1"})));
+        // current -> none
+        let r = check_with(&gh(json!([genuine("v0.6.1")]), ASC, SUMS), "0.6.1", &ctx(None)).unwrap();
+        assert_eq!((r["status"].as_str(), toast_for(&r, None)), (Some("current"), None));
+        // unsigned (wrong key / no signature) -> none
+        let r = check_with(&gh(json!([genuine("v0.6.1")]), WRONG, SUMS), "0.6.0", &ctx(None)).unwrap();
+        assert_eq!((r["status"].as_str(), toast_for(&r, None)), (Some("unsigned"), None));
+        let r = check_with(&gh(json!([rel("v0.6.1", false, false, true, false)]), ASC, SUMS), "0.6.0", &ctx(None)).unwrap();
+        assert_eq!((r["status"].as_str(), toast_for(&r, None)), (Some("unsigned"), None));
+        // assets do not match the signed sums -> none
+        let mut g = genuine("v0.6.1");
+        g["assets"][0]["digest"] = json!(format!("sha256:{}", "0".repeat(64)));
+        let r = check_with(&gh(json!([g]), ASC, SUMS), "0.6.0", &ctx(None)).unwrap();
+        assert_eq!((r["status"].as_str(), toast_for(&r, None)), (Some("mismatch"), None));
+        // rollback (a newer version verified before) -> none
+        let r = check_with(&gh(json!([genuine("v0.6.1")]), ASC, SUMS), "0.6.0", &ctx(Some("0.7.0"))).unwrap();
+        assert_eq!((r["status"].as_str(), toast_for(&r, None)), (Some("rollback"), None));
+        // a forged "available" without Rust's release page, or with a foreign URL -> none
+        assert_eq!(toast_for(&json!({"status": "available", "latest": "9.0.0"}), None), None);
+        assert_eq!(toast_for(&json!({"status": "available", "latest": "9.0.0", "url": "https://evil.example/v9.0.0"}), None), None);
+        assert_eq!(toast_for(&json!({"status": "available", "latest": "../x", "url": release_page("v../x")}), None), None);
+        // the whole automatic path: a genuine newer release reaches the page as a toast
+        let c = json!({});
+        let t = auto_run(&c, &eff(&c), NOW, |_| true, || check_with(&gh(json!([genuine("v0.6.1")]), ASC, SUMS), "0.6.0", &ctx(None)), || None);
+        assert_eq!(t.unwrap()["version"], "0.6.1");
+        // and a network error is silent (no toast, no Err for the page)
+        let t = auto_run(&c, &eff(&c), NOW, |_| true, || check(&|_: &str, _: u64, _: &str| -> Result<Vec<u8>, String> { Err("no route".into()) }, "0.6.0"), || None);
+        assert_eq!(t, None);
+    }
+
+    #[test]
+    fn dismissed_version_is_remembered_and_not_shown_again() {
+        let r = check_with(&gh(json!([genuine("v0.6.1")]), ASC, SUMS), "0.6.0", &ctx(None)).unwrap();
+        assert!(toast_for(&r, Some("0.6.0")).is_some(), "an older dismissal does not hide a newer release");
+        assert_eq!(toast_for(&r, Some("0.6.1")), None, "dismissed: not again for the same version");
+        assert_eq!(toast_for(&r, Some("0.7")), None);
+        use crate::cfgstore::{apply, Op};
+        let mut v = json!({"last": "/v"});
+        apply(&mut v, &[Op::UpdateDismissed("0.6.1".into())]);
+        assert_eq!(dismissed(&v).as_deref(), Some("0.6.1"));
+        for bad in ["0.6.0", "v0.9", "../x", "1.0.0-rc1", ""] {
+            apply(&mut v, &[Op::UpdateDismissed(bad.into())]);
+            assert_eq!(v[DISMISSED_KEY], "0.6.1", "{bad:?} must not replace it");
+        }
+        apply(&mut v, &[Op::Set(DISMISSED_KEY.into(), json!("0.1")), Op::MergeIn(DISMISSED_KEY.into(), "x".into(), json!({}))]);
+        assert_eq!(v[DISMISSED_KEY], "0.6.1", "no generic write");
+        assert_eq!(v["last"], "/v");
+        // the run reads the dismissal AFTER the check (another window may have dismissed meanwhile)
+        let c = json!({});
+        let t = auto_run(&c, &eff(&c), NOW, |_| true, || Ok(r.clone()), || dismissed(&v));
+        assert_eq!(t, None);
+        apply(&mut v, &[Op::UpdateDismissed("0.6.2".into())]);
+        assert!(toast_for(&r, dismissed(&v).as_deref()).is_none());
+        // the command refuses a non-version before anything is written
+        assert!(update_dismiss("../x".into()).is_err());
+        assert!(update_dismiss("v1.0".into()).is_err());
+    }
+
+    /// boot never waits for the check: a check stubbed to take 10 s is started and the caller
+    /// is back at once; the automatic path gives up at its timeout instead of hanging
+    #[test]
+    fn auto_check_does_not_block_its_caller() {
+        let slow = || {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            Ok::<Value, String>(json!({"status": "available"}))
+        };
+        // the page's side: a fire-and-forget start (what `update_auto` is to the webview)
+        let t0 = std::time::Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let c = json!({});
+            let _ = tx.send(auto_run(&c, &eff(&c), NOW, |_| true, || with_timeout(std::time::Duration::from_millis(300), slow).unwrap_or_else(|| Err("timed out".into())), || None));
+        });
+        // "vault open + typing" while it runs: 50 keystroke-sized units of work, each prompt
+        let mut worst = std::time::Duration::ZERO;
+        for _ in 0..50 {
+            let k = std::time::Instant::now();
+            std::hint::black_box((0..1000).sum::<u64>());
+            worst = worst.max(k.elapsed());
+        }
+        assert!(t0.elapsed() < std::time::Duration::from_millis(250), "the caller waited {:?}", t0.elapsed());
+        assert!(worst < std::time::Duration::from_millis(50));
+        // the timeout fires long before the 10 s stub: silent, no toast
+        let r = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the automatic check must give up at its timeout");
+        assert_eq!(r, None);
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5));
+        assert!(AUTO_TIMEOUT <= std::time::Duration::from_secs(60), "a short total timeout");
+    }
+
+    /// the page side of "boot never waits": the automatic check is only ARMED on the boot path
+    /// (a plain call that sets a timer), the command is called from inside that timer and nothing
+    /// awaits it; the toast offers Rust's URL through open_external and the close dismisses
+    #[test]
+    fn page_arms_the_check_after_reveal_and_never_awaits_it() {
+        let js = include_str!("../../ui/main.js");
+        let enter = &js[js.find("async function enterVault()").expect("enterVault")..];
+        let enter = &enter[..enter.find("\n}\n").expect("enterVault end")];
+        let arm = enter.find("\n  updAutoStart();").expect("enterVault arms the automatic check");
+        assert!(enter.find("inv(\"boot_reveal\")").expect("reveal") < arm, "armed only after the window is revealed");
+        assert!(enter.find("perf.mark(\"boot\"").expect("boot mark") < arm, "armed only after the vault is ready");
+        assert!(!js.contains("await updAutoStart") && !js.contains("await inv(\"update_auto\")"), "something awaits the automatic check");
+        assert_eq!(js.matches("inv(\"update_auto\")").count(), 1, "one call site");
+        let start = &js[js.find("function updAutoStart()").expect("updAutoStart")..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(start.find("setTimeout(").unwrap() < start.find("inv(\"update_auto\")").unwrap(), "the command runs from the timer, not the boot path");
+        let toast = &js[js.find("function updToast(").expect("updToast")..];
+        let toast = &toast[..toast.find("\n}\n").unwrap()];
+        assert!(toast.contains("sOpenExt(url)") && toast.contains("inv(\"update_dismiss\", { version })"));
+        assert!(toast.contains("I18N.tk(\"update-toast\""), "toast text is a Fluent id");
     }
 }
