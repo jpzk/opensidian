@@ -31,7 +31,7 @@
         verdict say something about the files the release link leads to.
    The offered release is the highest that passes 3-6. Every higher one that
    failed is shown as a warning (unsigned / assets do not match). The highest
-   version that ever passed is remembered in ~/.opensidian.json (SEEN_KEY, a
+   version that ever passed is remembered in the update state file (SEEN_KEY, a
    monotonic cfgstore Op, outside any vault); a check whose best verified
    release is below it reports "rollback" and offers nothing (a hidden newer
    release, a frozen list). The verdict names the signer and shows the signed
@@ -64,7 +64,7 @@ pub const PINNED_FPR: &str = "A6E69ED6BC4779F3281721484CC1AFDE15B64EA3";
 /// (docs/RELEASING.md "Release key lifecycle"); no key material is ever generated
 /// here. Filled, a signature by EITHER key verifies, each pinned the same strict way.
 pub const SUCCESSOR: Option<(&str, &str)> = None;
-/// ~/.opensidian.json key: the highest version whose release fully verified (F-58)
+/// update state file key (state_path, dev-red3): the highest version whose release fully verified (F-58)
 pub const SEEN_KEY: &str = "updateSeen";
 const MAX_RELEASES_JSON: u64 = 2 * 1024 * 1024;
 const MAX_SUMS: u64 = 64 * 1024;
@@ -776,7 +776,7 @@ pub fn check_with(fetch: Fetch, current: &str, ctx: &Ctx) -> Result<Value, Strin
     Ok(out)
 }
 
-/// where SEEN_KEY lives: ~/.opensidian.json through cfgstore in the app
+/// where SEEN_KEY lives: the update state file (state_path) through cfgstore in the app
 pub trait SeenStore {
     /// the stored value, read fresh
     fn get(&self) -> Option<String>;
@@ -784,15 +784,101 @@ pub trait SeenStore {
     fn raise(&self, ver: &str);
 }
 
-struct CfgSeen;
+struct StateSeen;
 
-impl SeenStore for CfgSeen {
+impl SeenStore for StateSeen {
     fn get(&self) -> Option<String> {
-        crate::cfg_value()[SEEN_KEY].as_str().and_then(tag_version)
+        state()[SEEN_KEY].as_str().and_then(tag_version)
     }
     fn raise(&self, ver: &str) {
-        crate::cfg_update(&[crate::cfgstore::Op::UpdateSeen(ver.to_string())]);
+        crate::upd_state_update(&[crate::cfgstore::Op::UpdateSeen(ver.to_string())]);
     }
+}
+
+/* dev-red3: the update state file. The bookkeeping of the check (SEEN_KEY, AUTO_LAST_KEY,
+   DISMISSED_KEY) lives in ~/.opensidian-updates.json, NEXT TO the config (same directory, same
+   HOME rules), written by cfgstore::update_state_in: its own lock, locked read-modify-write, temp
+   + fsync + rename, 0600 (cfgstore::write_renamed). A confined window reaches it through the
+   unconfined spawner (Req::UpdState / Req::ReadUpdState), as it reaches the config. Only the
+   update-state Ops apply to it (cfgstore::apply_state) and the config refuses them
+   (cfgstore::apply), so ~/.opensidian.json holds user settings only ("updateAuto" stays there:
+   it IS a setting). A build before dev-red3 kept the three keys in the config: migrate moves
+   them over once, silently. */
+/// the update state file's name, in the config's directory
+pub const STATE_FILE: &str = ".opensidian-updates.json";
+
+/// the Ops that move the bookkeeping a pre-dev-red3 build left in the config into the state
+/// file. Pure: (config, state) in. Empty = nothing to migrate. Monotonic keys go through their
+/// monotonic Ops (a state value above the config's stays); the throttle claim only when the
+/// state has none (the state file's own claim is newer than anything a migration carries).
+pub fn migrate_ops(cfg: &Value, state: &Value) -> Vec<crate::cfgstore::Op> {
+    use crate::cfgstore::Op;
+    let mut ops = Vec::new();
+    if let Some(s) = cfg[SEEN_KEY].as_str() {
+        ops.push(Op::UpdateSeen(s.to_string()));
+    }
+    if let Some(d) = cfg[DISMISSED_KEY].as_str() {
+        ops.push(Op::UpdateDismissed(d.to_string()));
+    }
+    if let Some(t) = cfg[AUTO_LAST_KEY]["t"].as_u64() {
+        if state[AUTO_LAST_KEY]["t"].as_u64().is_none() {
+            ops.push(Op::UpdateAutoClaim(t, cfg[AUTO_LAST_KEY]["id"].as_str().unwrap_or("migrated").to_string()));
+        }
+    }
+    ops
+}
+
+/// does the config still carry any of the update bookkeeping keys?
+pub fn cfg_has_bookkeeping(cfg: &Value) -> bool {
+    [SEEN_KEY, AUTO_LAST_KEY, DISMISSED_KEY].iter().any(|k| cfg.get(*k).is_some())
+}
+
+/// one-time move config -> state file: the state is written FIRST, then the keys leave the
+/// config (a crash in between leaves them in both; the next start moves them again, every Op is
+/// idempotent). A config without them is never written. `write_state` / `forget` report success.
+pub fn migrate(cfg: &Value, state: &Value, write_state: impl FnOnce(&[crate::cfgstore::Op]) -> bool, forget: impl FnOnce() -> bool) -> bool {
+    if !cfg_has_bookkeeping(cfg) {
+        return false;
+    }
+    let ops = migrate_ops(cfg, state);
+    if !ops.is_empty() && !write_state(&ops) {
+        return false; // keep them in the config: nothing is lost
+    }
+    forget()
+}
+
+/// the update state as it is now, after a one-time migration out of the config if one is due
+fn state() -> Value {
+    let st = crate::upd_state_value();
+    let cfg = crate::cfg_value();
+    if cfg_has_bookkeeping(&cfg) {
+        let moved = migrate(
+            &cfg,
+            &st,
+            |ops| crate::upd_state_try_update(ops).map_err(|e| eprintln!("[updates] state write failed: {e}")).is_ok(),
+            || crate::cfg_try_update(&[crate::cfgstore::Op::UpdateForget]).map_err(|e| eprintln!("[updates] config cleanup failed: {e}")).is_ok(),
+        );
+        if moved {
+            eprintln!("[updates] moved the update bookkeeping from the config to {STATE_FILE}");
+        }
+        return crate::upd_state_value();
+    }
+    st
+}
+
+/// auto_gate's input: the user settings (config) with the bookkeeping of the STATE file laid
+/// over it. A bookkeeping key still in the config (not migrated yet) does not count.
+pub fn gate_view(cfg: &Value, state: &Value) -> Value {
+    let mut v = if cfg.is_object() { cfg.clone() } else { json!({}) };
+    if let Some(o) = v.as_object_mut() {
+        for k in [SEEN_KEY, AUTO_LAST_KEY, DISMISSED_KEY] {
+            o.remove(k);
+            if let Some(x) = state.get(k) {
+                o.insert(k.to_string(), x.clone());
+            }
+        }
+    }
+    v
 }
 
 /// one check plus remembering its result. #300 review: the stored value is read
@@ -828,7 +914,7 @@ fn hold_back(r: &mut Value, seen: &str, current: &str, lang: &str) {
 
 #[tauri::command]
 pub async fn update_check() -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(|| check_remembered(&plugin_store::http_get, env!("CARGO_PKG_VERSION"), crate::ui_lang(), host(), &CfgSeen))
+    tauri::async_runtime::spawn_blocking(|| check_remembered(&plugin_store::http_get, env!("CARGO_PKG_VERSION"), crate::ui_lang(), host(), &StateSeen))
         .await
         .map_err(|e| format!("update check: {e}"))?
 }
@@ -865,7 +951,9 @@ pub fn apply_seen(v: &mut Value, ver: &str) {
        rollback) yields a toast, and not for a version the user dismissed (DISMISSED_KEY, raised
        by update_dismiss). unsigned / mismatch / rollback / errors: a log line, nothing on screen
        (the button still shows them).
-   Every key lives in ~/.opensidian.json (cfgstore), outside any vault. Nothing is sent but the
+   Every bookkeeping key (AUTO_LAST_KEY, DISMISSED_KEY, SEEN_KEY) lives in the update state file
+   (state_path, dev-red3), outside any vault and outside the user config; only the setting AUTO_KEY
+   is in ~/.opensidian.json. Nothing is sent but the
    anonymous GET the button makes; no identifier, no telemetry. */
 
 /// Settings › General › "Check for updates automatically" (absent = on)
@@ -995,30 +1083,35 @@ fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// claim the throttle slot in ~/.opensidian.json and read it back: of two windows writing
-/// together the later write wins, and only its writer goes on
-fn claim_cfg(now: u64) -> bool {
+/// claim the throttle slot in the update state file (dev-red3: never the config) and read it
+/// back: of two windows writing together the later write wins, and only its writer goes on.
+/// A failed write claims nothing: no check (no retry storm through a broken state file).
+fn claim_state(now: u64) -> bool {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
     let id = format!("{}-{nanos}", std::process::id());
-    crate::cfg_update(&[crate::cfgstore::Op::UpdateAutoClaim(now, id.clone())]);
-    crate::cfg_value()[AUTO_LAST_KEY]["id"].as_str() == Some(id.as_str())
+    if let Err(e) = crate::upd_state_try_update(&[crate::cfgstore::Op::UpdateAutoClaim(now, id.clone())]) {
+        eprintln!("[updates] state write failed: {e}");
+        return false;
+    }
+    crate::upd_state_value()[AUTO_LAST_KEY]["id"].as_str() == Some(id.as_str())
 }
 
-/// the automatic check of this process, real network + config
+/// the automatic check of this process, real network + config (settings) + state (bookkeeping)
 fn auto_now() -> Option<Value> {
     let cfg = crate::cfg_value();
     let eff = crate::security::effective(&cfg);
     let lang = crate::ui_lang();
+    let view = gate_view(&cfg, &state());
     auto_run(
-        &cfg,
+        &view,
         &eff,
         unix_now(),
-        claim_cfg,
+        claim_state,
         || {
-            with_timeout(AUTO_TIMEOUT, move || check_remembered(&plugin_store::http_get, env!("CARGO_PKG_VERSION"), lang, host(), &CfgSeen))
+            with_timeout(AUTO_TIMEOUT, move || check_remembered(&plugin_store::http_get, env!("CARGO_PKG_VERSION"), lang, host(), &StateSeen))
                 .unwrap_or_else(|| Err(format!("timed out after {}s", AUTO_TIMEOUT.as_secs())))
         },
-        || dismissed(&crate::cfg_value()),
+        || dismissed(&crate::upd_state_value()),
     )
 }
 
@@ -1036,8 +1129,8 @@ pub fn update_dismiss(version: String) -> Result<(), String> {
     if tag_version(&version).as_deref() != Some(version.as_str()) || version.starts_with('v') {
         return Err(format!("not a version: {version:?}"));
     }
-    crate::cfg_update(&[crate::cfgstore::Op::UpdateDismissed(version)]);
-    Ok(())
+    let _ = state(); // a dismissed version a pre-dev-red3 build kept in the config moves first
+    crate::upd_state_try_update(&[crate::cfgstore::Op::UpdateDismissed(version)])
 }
 
 /// Settings › General › Check for updates automatically: the stored value (default on)
@@ -1357,7 +1450,7 @@ mod tests {
 
     #[test]
     fn seen_is_stored_monotonically_outside_the_vault() {
-        use crate::cfgstore::{apply, Op};
+        use crate::cfgstore::{apply_state as apply, Op}; // dev-red3: these Ops land in the update state file
         let mut v = json!({"last": "/v"});
         apply(&mut v, &[Op::UpdateSeen("0.9.6".into())]);
         assert_eq!(v[SEEN_KEY], "0.9.6");
@@ -1795,7 +1888,7 @@ mod tests {
         let c = at(NOW + 2 * AUTO_EVERY_S);
         assert_eq!(auto_gate(&c, &eff(&c), NOW), Ok(()));
         // the claim is written through its own Op only, and a lost claim = no request
-        use crate::cfgstore::{apply, Op};
+        use crate::cfgstore::{apply_state as apply, Op}; // dev-red3: these Ops land in the update state file
         let mut v = json!({});
         apply(&mut v, &[Op::UpdateAutoClaim(NOW, "7-1".into())]);
         assert_eq!(v[AUTO_LAST_KEY], json!({"t": NOW, "id": "7-1"}));
@@ -1847,7 +1940,7 @@ mod tests {
         assert!(toast_for(&r, Some("0.6.0")).is_some(), "an older dismissal does not hide a newer release");
         assert_eq!(toast_for(&r, Some("0.6.1")), None, "dismissed: not again for the same version");
         assert_eq!(toast_for(&r, Some("0.7")), None);
-        use crate::cfgstore::{apply, Op};
+        use crate::cfgstore::{apply_state as apply, Op}; // dev-red3: these Ops land in the update state file
         let mut v = json!({"last": "/v"});
         apply(&mut v, &[Op::UpdateDismissed("0.6.1".into())]);
         assert_eq!(dismissed(&v).as_deref(), Some("0.6.1"));
@@ -1867,6 +1960,70 @@ mod tests {
         // the command refuses a non-version before anything is written
         assert!(update_dismiss("../x".into()).is_err());
         assert!(update_dismiss("v1.0".into()).is_err());
+    }
+
+    /// dev-red3: a config written by a build before dev-red3 carries the bookkeeping. It moves to
+    /// the state file ONCE (state first, then the config forgets it); the throttle, the dismissal
+    /// and the rollback memory survive the move; a config without it is never written.
+    #[test]
+    fn bookkeeping_moves_out_of_the_config_once_and_survives() {
+        use crate::cfgstore::{apply, apply_state, Op};
+        let old = json!({"theme": "dark", "updateAuto": true, SEEN_KEY: "0.9.7", DISMISSED_KEY: "0.9.8", AUTO_LAST_KEY: {"t": NOW - 60, "id": "9-9"}});
+        let (mut cfg, mut st) = (old.clone(), json!({}));
+        let order = std::cell::RefCell::new(Vec::new());
+        let moved = migrate(
+            &cfg.clone(),
+            &st.clone(),
+            |ops| {
+                order.borrow_mut().push("state");
+                apply_state(&mut st, ops);
+                true
+            },
+            || {
+                order.borrow_mut().push("forget");
+                apply(&mut cfg, &[Op::UpdateForget]);
+                true
+            },
+        );
+        assert!(moved);
+        assert_eq!(*order.borrow(), ["state", "forget"], "the config forgets only after the state holds the values");
+        assert_eq!(cfg, json!({"theme": "dark", "updateAuto": true}), "the config keeps the user's settings only");
+        assert_eq!(st, json!({SEEN_KEY: "0.9.7", DISMISSED_KEY: "0.9.8", AUTO_LAST_KEY: {"t": NOW - 60, "id": "9-9"}}));
+        // the throttle and the dismissal hold across the move; setting + Lockdown still read from the config
+        let v = gate_view(&cfg, &st);
+        assert_eq!(auto_gate(&v, &eff(&cfg), NOW), Err(Skip::Throttled));
+        assert_eq!(dismissed(&v).as_deref(), Some("0.9.8"));
+        let off = json!({"updateAuto": false});
+        assert_eq!(auto_gate(&gate_view(&off, &json!({})), &eff(&off), NOW), Err(Skip::Off));
+        // once moved, nothing more: a config without the keys is never written
+        let n = std::cell::Cell::new(0);
+        assert!(!migrate(&cfg, &st, |_| { n.set(n.get() + 1); true }, || { n.set(n.get() + 1); true }));
+        assert_eq!(n.get(), 0, "a migrated (or fresh) config was written again");
+        // a failed state write keeps them in the config: nothing lost
+        let n = std::cell::Cell::new(0);
+        assert!(!migrate(&old, &json!({}), |_| false, || { n.set(1); true }));
+        assert_eq!(n.get(), 0, "the config forgot keys the state file did not take");
+        // the state's own (newer) claim wins over an old one; monotonic keys never go down
+        let st2 = json!({SEEN_KEY: "1.0.0", AUTO_LAST_KEY: {"t": NOW, "id": "1-1"}});
+        let mut s = st2.clone();
+        apply_state(&mut s, &migrate_ops(&old, &st2));
+        assert_eq!((s[SEEN_KEY].as_str(), s[AUTO_LAST_KEY]["t"].as_u64(), s[DISMISSED_KEY].as_str()), (Some("1.0.0"), Some(NOW), Some("0.9.8")));
+        // a bookkeeping key left in the config does not count for the gate (only the state does)
+        assert_eq!(auto_gate(&gate_view(&old, &json!({})), &eff(&old), NOW), Ok(()));
+        // the state file sits next to the config and is not the config
+        assert_eq!(STATE_FILE, ".opensidian-updates.json");
+    }
+
+    /// dev-red3: no update path writes the user config any more. Source pin: the only config Op
+    /// left in this file is the setting (update_auto_set) and the migration's UpdateForget.
+    #[test]
+    fn update_paths_write_the_state_file_not_the_config() {
+        let src = include_str!("updates.rs");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        let writes: Vec<&str> = body.lines().filter(|l| l.contains("crate::cfg_update(") || l.contains("crate::cfg_try_update(")).map(str::trim).collect();
+        assert_eq!(writes.len(), 2, "{writes:#?}");
+        assert!(writes.iter().any(|l| l.contains("Op::Set(AUTO_KEY.into()")), "{writes:#?}");
+        assert!(writes.iter().any(|l| l.contains("Op::UpdateForget")), "{writes:#?}");
     }
 
     /// boot never waits for the check: a check stubbed to take 10 s is started and the caller
