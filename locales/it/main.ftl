@@ -260,7 +260,7 @@ cmd-workspace-goto-tab-8 = Vai alla scheda n. 8
 menu-no-other-folder = (nessun'altra cartella)
 menu-no-other-tabs = (nessun'altra scheda)
 menu-vault-root = (radice del vault)
-menu-add-card = Aggiungi scheda
+menu-add-card = Aggiungi card
 menu-add-column-to-the-left = Aggiungi colonna a sinistra
 menu-add-column-to-the-right = Aggiungi colonna a destra
 menu-add-external-link = Aggiungi link esterno
@@ -530,7 +530,7 @@ excal-img-not-found = Impossibile trovare l'immagine «{ $name }» in questo vau
 excal-img-too-large = L'immagine «{ $name }» è troppo grande per essere caricata.
 excal-img-type = L'immagine «{ $name }» non è di un tipo supportato (PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = L'immagine «{ $name }» è danneggiata e non è stata caricata.
-excal-img-media-off = Le immagini non vengono mostrate: «Security › Render media» è disattivato.
+excal-img-media-off = Le immagini non vengono mostrate: «Impostazioni › Sicurezza › Visualizza media» è disattivato.
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = Calendario: Apri vista
 cmd-calendar-core-open-weekly-note = Calendario: Apri nota settimanale
@@ -577,3 +577,72 @@ cal-sh-advanced = Impostazioni avanzate
 cal-set-loc = Sovrascrivi impostazioni locali
 cal-set-loc-desc = Impostalo se vuoi usare impostazioni locali diverse da quelle predefinite
 cal-loc-system = Come il sistema ({ $lang })
+
+## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
+## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.
+## Security-sensitive: keep exactly what each switch allows, what "Off" refuses and that a restart is needed.
+
+# la finestra Impostazioni stessa, primo passo di un percorso «Impostazioni › Sicurezza › …»
+settings-name = Impostazioni
+snav-security = Sicurezza
+snav-core = Plugin principali
+snav-community = Plugin della community
+snavh-core-plugins = Plugin principali
+snavh-community-plugins = Plugin della community
+sec-section-network = Rete
+sec-section-media = Media e rendering
+sec-section-plugins = Plugin e appunti
+sec-section-engine = Motore
+sec-remotemedia = Carica risorse esterne
+sec-remotemedia-desc = Mostra nelle note immagini, audio e video da indirizzi https://. Disattivato: viene mostrato un segnaposto e l'indirizzo non raggiunge mai la pagina.
+sec-pluginnet = Consenti rete ai plugin della community
+sec-pluginnet-desc = I plugin della community possono effettuare richieste e aprire listener. Disattivato: le loro richieste e i loro listener vengono rifiutati, citando questo interruttore. Richiede Consenti rete: finché quello è disattivato (modalità offline) questo interruttore è disattivato forzatamente; il tuo valore torna quando la rete viene di nuovo consentita.
+sec-offline = Consenti rete
+sec-offline-desc = L'app può accedere alla rete: lo store di plugin e temi, il controllo aggiornamenti, le richieste e i listener dei plugin. Disattivato = modalità offline: nulla nell'app accede alla rete (plugin della community inclusi: il loro interruttore qui sotto è disattivato forzatamente); i link si aprono comunque nel browser dopo una conferma.
+sec-vaultmedia = Visualizza media
+sec-vaultmedia-desc = Visualizza immagini, PDF, audio e video dei tuoi vault. Disattivato: viene mostrato un segnaposto e nessun file raggiunge un decoder.
+sec-webgl = WebGL
+sec-webgl-desc = Disattivato: il grafo passa subito al suo renderer 2D; il codice dei plugin non ottiene nuovi contesti WebGL (uno creato prima continua a funzionare fino a un ricaricamento).
+sec-canvas = HTML canvas
+sec-canvas-desc = Disattivato: il disegno su <canvas> e la lettura dei pixel vengono rifiutati in ogni frame prima che venga eseguito qualsiasi codice della pagina (vista grafo, esportazione immagini del Canvas e ricodifica delle immagini incollate si fermano e lo segnalano). La pagina si ricarica per applicarlo. Limite: è un irrobustimento, non un muro: WebKit non ha un interruttore per il canvas, quindi un plugin della community attendibile (che ha già accesso a file e programmi) può ancora disegnare tramite un worker della stessa origine, un frame ancora in caricamento o codice nativo.
+sec-jit = JavaScript JIT
+sec-jit-desc = Il compilatore JavaScript JIT. Disattivato: più lento, superficie d'attacco più piccola. Richiede un riavvio.
+sec-pluginclipboard = Appunti per i plugin della community
+sec-pluginclipboard-desc = Il codice dei plugin della community può leggere e scrivere gli appunti. Disattivato: appena un plugin è stato caricato nella pagina, le letture e scritture programmatiche degli appunti vengono rifiutate per tutti in quella pagina; Ctrl+C / Ctrl+X / Ctrl+V e le voci di menu Copia / Taglia continuano a funzionare, le voci di menu Incolla sono disabilitate (usa Ctrl+V). Un plugin vede comunque un incolla fatto da te.
+sec-appclipboard = Appunti dell'app
+sec-appclipboard-desc = Copia, taglia e incolla propri dell'app. Disattivato: Ctrl+C / Ctrl+X / Ctrl+V, Shift+Insert, l'incolla con il clic centrale e le voci appunti dei menu smettono di funzionare, sia per l'app sia per i plugin. Si applica subito.
+sec-pluginspawn = I plugin della community possono avviare programmi
+sec-pluginspawn-desc = I plugin della community possono avviare programmi (ogni esecuzione viene comunque chiesta). Disattivato: rifiutato prima di qualsiasi finestra di dialogo, anche l'apertura di file o link con l'apertura di sistema.
+sec-mathjax = MathJax
+sec-mathjax-desc = Il parser TeX MathJax (caricato su richiesta, ad es. da un plugin che chiama loadMathJax). Disattivato: i suoi file vengono rifiutati, il parser non è mai in memoria e loadMathJax fallisce citando questo interruttore; le formule restano testo semplice.
+sec-prism = Prism
+sec-prism-desc = Il tokenizzatore di codice Prism (caricato su richiesta, ad es. da loadPrism). Disattivato: i suoi file vengono rifiutati, il tokenizzatore non è mai in memoria e loadPrism fallisce citando questo interruttore; il codice resta testo semplice.
+sec-mermaid = Mermaid
+sec-mermaid-desc = Il motore di diagrammi Mermaid (caricato su richiesta: una nota con un blocco di codice mermaid, o un plugin che chiama loadMermaid). Disattivato: i suoi file vengono rifiutati, il motore non è mai in memoria e loadMermaid fallisce citando questo interruttore; i diagrammi restano testo semplice.
+sec-lockdown = Modalità isolamento
+sec-lockdown-desc = Imposta ogni interruttore qui sotto sul valore più restrittivo: i plugin della community non vengono eseguiti in nessun vault, niente rete, niente media, niente WebGL / canvas, niente JIT, niente rendering di formule / codice / diagrammi. I tuoi valori vengono conservati e tornano quando la disattivi. Richiede un riavvio.
+sec-lockdownclipboard = Modalità isolamento › disattiva anche gli appunti
+# "Forced on / off by <sec-lockdown | sec-why-offline | sec-canvas | sec-why-restart>." (also secmic-forced's $name)
+sec-forced-on = Attivato forzatamente da { $name }.
+sec-forced-off = Disattivato forzatamente da { $name }.
+sec-why-offline = Consenti rete (disattivato)
+sec-why-restart = un riavvio
+sec-restart-applies = Si applica dopo il riavvio.
+sec-restart-now = Riavvia ora
+sec-restart-unsaved = Riavvio annullato: impossibile salvare { $files }.
+sec-restart-failed = Riavvio: { $error }
+sec-clip-also = Disattiva anche gli appunti
+sec-loading = Caricamento…
+sec-unreadable = Impossibile leggere le impostazioni di sicurezza: { $error }
+sec-error = Sicurezza: { $error }
+# l'indicatore nella barra di stato mentre l'app è in modalità isolamento, e il suo tooltip
+sec-lockdown-marker = Isolamento
+sec-lockdown-marker-title = La modalità isolamento è attiva (Impostazioni › Sicurezza › Modalità isolamento)
+# la conferma nell'app prima di attivare la modalità isolamento (Annulla = predefinito, Invio)
+sec-ld-title = Attivare la modalità isolamento?
+sec-ld-breaks = Smettono di funzionare di proposito finché non la disattivi: plugin della community (in ogni vault), il grafo, PDF, immagini, audio e video incorporati, formule, evidenziazione del codice, diagrammi Mermaid, lo store di plugin / temi e il controllo aggiornamenti. Note, link, ricerca, backlink, Canvas (card di testo) e modifica continuano a funzionare. I tuoi valori di Sicurezza vengono conservati e tornano quando l'isolamento viene disattivato.
+sec-ld-clip = Disattiva anche gli appunti (copia, taglia e incolla smettono di funzionare anche nell'app)
+sec-ld-restart = L'isolamento si applica dopo un riavvio: il JavaScript JIT viene letto solo all'avvio dell'app.
+sec-ld-cancel = Annulla
+sec-ld-later = Attiva, riavvia più tardi
+sec-ld-now = Attiva e riavvia ora
