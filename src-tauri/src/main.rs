@@ -9285,12 +9285,13 @@ fn bm_remove(v: State<Vault>, ix: usize) -> Result<Vec<BmRow>, String> {
     span_timed!("bm_remove", bm_apply(&v, |t| bm_remove_in(t, ix)))
 }
 
-/* R11 watcher thread: every TICK_MS walk the vault (stat only), diff against
+/* R11 watcher thread: every TICK_MS check the walk gate. On a walk, diff against
    the last snapshot, reconcile candidates with the Index under its lock
    (src/watcher.rs), emit `vault-changed` when anything external happened.
    The root is bound once (bind_vault); the first tick after the picker binds
    it just seeds the snapshot silently.
-   Idle cost = one read_dir walk + one stat per note per tick, no reads. */
+   On Linux and Windows, idle ticks skip the walk between safety checks
+   when filesystem notifications are available. */
 fn spawn_watcher(app: tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     std::thread::spawn(move || {
