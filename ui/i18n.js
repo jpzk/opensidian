@@ -30,6 +30,9 @@
   const FB = window.FluentBundle;
   const boot = window.__OS_I18N || {};
   const LANGS = Array.isArray(boot.langs) && boot.langs.length ? boot.langs : [["en", "English"]];
+  /* UI languages written right to left (src-tauri i18n::RTL, handed over in the boot data):
+     <html dir="rtl">; every other language keeps the page exactly as it was (no dir = LTR) */
+  const RTL = new Set(Array.isArray(boot.rtl) ? boot.rtl : []);
   const subs = [];
   const cache = Object.create(null);         // code -> ftl source we were handed
   if (typeof boot.en === "string") cache.en = boot.en;
@@ -125,6 +128,7 @@
     active = code === "en" ? en : mk(code, cache[code]);
     // lang= picks the right CJK glyphs (Han unification); English keeps the page as it was (no lang)
     if (code === "en") document.documentElement.removeAttribute("lang"); else document.documentElement.setAttribute("lang", code);
+    if (RTL.has(code)) document.documentElement.setAttribute("dir", "rtl"); else document.documentElement.removeAttribute("dir");
   }
   function emit() {
     apply(document);
@@ -158,6 +162,7 @@
   window.I18N = Object.freeze({
     t, tk, m, slug, set, apply, match,
     lang: () => lang,
+    dir: () => (RTL.has(lang) ? "rtl" : "ltr"),
     setting: () => setting,
     system: () => system,
     langs: () => LANGS.map(l => l.slice()),

@@ -35,6 +35,16 @@ pub const LANGS: &[(&str, &str, &str)] = &[
     ("pt-BR", "Português (Brasil)", include_str!("../../locales/pt-BR/main.ftl")),
 ];
 
+/// the UI languages written right to left: their window gets <html dir="rtl">
+/// (main.rs i18n_init_js before the first paint, ui/i18n.js on a live switch).
+/// Every other language keeps the page as it was (no dir attribute).
+pub const RTL: &[&str] = &["ar", "fa", "he", "ur"];
+
+/// is `lang` (a LANGS code) written right to left
+pub fn is_rtl(lang: &str) -> bool {
+    RTL.contains(&lang)
+}
+
 /// the persisted value meaning "follow the system"; also the default
 pub const AUTO: &str = "auto";
 
@@ -371,6 +381,23 @@ mod tests {
         }
         assert!(n > 150, "only {n} menu call sites found");
         assert!(bad.is_empty(), "menu titles not extracted: {bad:?}");
+    }
+
+    /// app-i18n phase B: the RTL set is exactly ar fa he ur; LTR languages never get dir=rtl;
+    /// the webview takes the set from the boot data (one source) and sets/clears <html dir>
+    #[test]
+    fn rtl_languages_get_dir_rtl_and_ltr_ones_none() {
+        for c in ["ar", "fa", "he", "ur"] {
+            assert!(is_rtl(c), "{c} must be RTL");
+        }
+        assert_eq!(RTL.len(), 4);
+        for (c, _, _) in LANGS.iter().filter(|l| !RTL.contains(&l.0)) {
+            assert!(!is_rtl(c), "{c} must stay LTR");
+        }
+        assert!(!is_rtl("auto") && !is_rtl("") && !is_rtl("arz") && !is_rtl("AR"));
+        let js = include_str!("../../ui/i18n.js");
+        assert!(js.contains("new Set(Array.isArray(boot.rtl) ? boot.rtl : [])"), "ui/i18n.js must take the RTL set from the boot data");
+        assert!(js.contains("setAttribute(\"dir\", \"rtl\")") && js.contains("removeAttribute(\"dir\")"), "ui/i18n.js must set AND clear <html dir>");
     }
 
     #[test]
