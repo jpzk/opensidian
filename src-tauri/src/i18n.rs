@@ -8,8 +8,14 @@
 //! source()).
 //!
 //! English is the source language and the fallback for every missing message.
-//! Placeables are NOT wrapped in Unicode isolation marks (use_isolating off on
-//! both sides) so the English UI stays byte-identical to the pre-i18n strings.
+//! Placeables are NOT wrapped in Unicode isolation marks in left-to-right
+//! languages (use_isolating off on both sides) so the English UI stays
+//! byte-identical to the pre-i18n strings. RTL languages (RTL below) DO isolate
+//! (U+2068 FSI .. U+2069 PDI around every placeable): a Latin file name or number
+//! inside Arabic text would otherwise reorder with its neighbours. Native consent
+//! dialogs never take Fluent output (consent.rs builds them from English
+//! constants; consent_dialog_win.rs shows bidi controls as visible escapes on
+//! purpose), see consent_text_never_goes_through_fluent.
 // tr()/ui_lang() get their first native callers with the consent dialog extraction
 #![cfg_attr(not(test), allow(dead_code))]
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
@@ -140,11 +146,15 @@ pub fn resolve(setting: &str) -> &'static str {
 }
 
 fn bundle(lang: &str) -> Option<FluentBundle<FluentResource>> {
-    let src = source(lang)?;
-    let res = FluentResource::try_new(src.into_owned()).ok()?;
+    bundle_of(lang, source(lang)?.into_owned())
+}
+
+/// isolation marks around placeables only for right-to-left languages (module doc)
+fn bundle_of(lang: &str, src: String) -> Option<FluentBundle<FluentResource>> {
+    let res = FluentResource::try_new(src).ok()?;
     let id = lang.parse().ok()?;
     let mut b = FluentBundle::new(vec![id]);
-    b.set_use_isolating(false);
+    b.set_use_isolating(is_rtl(lang));
     b.add_resource(res).ok()?;
     Some(b)
 }
@@ -398,6 +408,52 @@ mod tests {
         let js = include_str!("../../ui/i18n.js");
         assert!(js.contains("new Set(Array.isArray(boot.rtl) ? boot.rtl : [])"), "ui/i18n.js must take the RTL set from the boot data");
         assert!(js.contains("setAttribute(\"dir\", \"rtl\")") && js.contains("removeAttribute(\"dir\")"), "ui/i18n.js must set AND clear <html dir>");
+    }
+
+    /// app-i18n phase B (coordinator steer): placeables are bidi-isolated (FSI U+2068 .. PDI
+    /// U+2069) in RTL languages ONLY, on both sides; every LTR language (English first) formats
+    /// without a single isolation mark, so English stays byte-identical to its literals
+    #[test]
+    fn placeables_are_isolated_in_rtl_languages_only() {
+        let fmt = |lang: &str| {
+            let b = bundle_of(lang, "m = a { $n } b\n".to_string()).unwrap_or_else(|| panic!("{lang}"));
+            let mut fa = FluentArgs::new();
+            fa.set("n", FluentValue::from("x.md"));
+            let mut errs = vec![];
+            let s = b.format_pattern(b.get_message("m").unwrap().value().unwrap(), Some(&fa), &mut errs).into_owned();
+            assert!(errs.is_empty(), "{lang}: {errs:?}");
+            s
+        };
+        for c in RTL {
+            assert_eq!(fmt(*c), "a \u{2068}x.md\u{2069} b", "{c} must isolate placeables");
+        }
+        let marks = ['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'];
+        for (c, _, _) in LANGS.iter().filter(|l| !is_rtl(l.0)) {
+            assert_eq!(fmt(*c), "a x.md b", "{c} must not isolate");
+        }
+        // a real English message with a placeable, through tr(): byte-identical, no marks
+        let s = tr("en", "update-none", &[("v", "1.2.3")]);
+        assert!(s.contains("1.2.3") && !s.contains(marks), "{s:?}");
+        let js = include_str!("../../ui/i18n.js");
+        assert!(js.contains("new FB.FluentBundle(code, { useIsolating: RTL.has(code) })"), "ui/i18n.js must isolate exactly the RTL set");
+        assert!(!js.contains("useIsolating: false") && !js.contains("useIsolating: true"), "one useIsolating rule in ui/i18n.js");
+    }
+
+    /// the native consent dialogs are built from English constants and must stay that way while
+    /// RTL languages isolate placeables: consent_dialog_win.rs display_text deliberately shows
+    /// bidi controls as visible escapes (anti-spoofing), so Fluent output with FSI/PDI would reach
+    /// the user as "\u{2068}" garbage. Translating these dialogs needs a non-isolating path first.
+    #[test]
+    fn consent_text_never_goes_through_fluent() {
+        let srcs = [
+            ("consent.rs", include_str!("consent.rs")),
+            ("consent_dialog_win.rs", include_str!("consent_dialog_win.rs")),
+            // the Settings › Security weaken texts become consent bodies (consent::security_*_question)
+            ("security.rs", include_str!("security.rs")),
+        ];
+        for (name, src) in srcs {
+            assert!(!src.contains("i18n::"), "{name} calls i18n: see the module doc on isolation marks");
+        }
     }
 
     #[test]

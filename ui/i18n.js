@@ -9,9 +9,11 @@
    active language on window.__OS_I18N before any page script runs, so the first
    paint is already in the right language — no async gap, no flash of ids.
 
-   t(id, args): active language -> English -> the id itself. useIsolating is OFF:
-   no U+2068/U+2069 marks around placeables, so English output is byte-identical
-   to the literals it replaced.
+   t(id, args): active language -> English -> the id itself. useIsolating is OFF
+   for left-to-right languages: no U+2068/U+2069 marks around placeables, so English
+   output is byte-identical to the literals it replaced. RTL languages (boot.rtl)
+   isolate every placeable so Latin names/numbers keep their place in RTL text
+   (same rule as src-tauri i18n.rs bundle_of).
 
    Setting: ~/.opensidian.json "language" = "auto" | a code. Auto = the Rust side's
    LC_ALL > LC_MESSAGES > LANG answer when it names a language other than
@@ -41,7 +43,7 @@
 
   function mk(code, src) {
     if (!FB || typeof src !== "string") return null;
-    const b = new FB.FluentBundle(code, { useIsolating: false });
+    const b = new FB.FluentBundle(code, { useIsolating: RTL.has(code) });
     const errs = b.addResource(new FB.FluentResource(src));
     if (errs.length) console.warn("[i18n] " + code + ": " + errs.length + " ftl error(s): " + errs[0]);
     return b;
