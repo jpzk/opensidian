@@ -744,13 +744,19 @@ mod tests {
         let mut h = host(&d);
         let mut s = server(Mode::Edit);
         ready(&mut s, &mut h);
-        // the store opens, then cannot keep a version (its object dir is gone)
+        // the store opens, then cannot keep a version of A.md: the shard dir of its
+        // blob is taken by a plain file. The store itself still opens, so the result
+        // is the same when another test switched the process-wide store meanwhile.
         assert!(crate::FILEHIST.with(&d, &crate::hist_locate, |_| ()).is_some());
         let objects = data.join("history").join("test-vault").join("objects");
         assert!(objects.is_dir(), "{}", objects.display());
-        fs::remove_dir_all(&objects).unwrap();
-        fs::write(&objects, "not a dir").unwrap();
         let before = fs::read(d.join("A.md")).unwrap();
+        let shard = {
+            use sha2::Digest;
+            format!("{:02x}", sha2::Sha256::digest(&before)[0])
+        };
+        let _ = fs::remove_dir_all(objects.join(&shard));
+        fs::write(objects.join(&shard), "not a dir").unwrap();
         let r = call(&mut s, &mut h, "note_read", json!({"path": "A.md"}));
         let hash = r["structuredContent"]["content_hash"].as_str().unwrap().to_string();
         let r = call(&mut s, &mut h, "note_edit", json!({"path": "A.md", "base_hash": hash, "hunks": [{"old_text": "apples", "new_text": "pears", "mode": "replace"}]}));
