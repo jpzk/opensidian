@@ -410,6 +410,25 @@ mod tests {
         assert!(js.contains("setAttribute(\"dir\", \"rtl\")") && js.contains("removeAttribute(\"dir\")"), "ui/i18n.js must set AND clear <html dir>");
     }
 
+    /// app-i18n phase B: the editor's direction follows the NOTE text, never <html dir>: every
+    /// main editor carries Ed.bidiExt (editor dir from the note's first strong character, dir=auto
+    /// per line + per-line direction only for notes with RTL text, fence rows LTR); code, paths and
+    /// shortcuts stay LTR-isolated in style.css
+    #[test]
+    fn editor_direction_follows_the_note_not_the_ui() {
+        let ed = include_str!("../../ui/editor.js");
+        assert!(ed.contains("      Ed.bidiExt(),   //"), "the main editor extensions must include Ed.bidiExt()");
+        assert!(ed.contains("EditorView.editorAttributes.compute([\"doc\"], s => { const d = Ed.noteDir(s.doc);"), "editor dir from the note");
+        assert!(ed.contains("EditorView.perLineTextDirection.compute([\"doc\"], s => Ed.hasRtl(s.doc))"), "per-line direction for RTL notes");
+        assert!(ed.contains("Decoration.line({ attributes: { dir: \"auto\" } })") && ed.contains("(frs.has(ln.number) ? LTR : AUTO)"), "lines auto, fences ltr");
+        assert!(ed.contains("if (!Ed.hasRtl(doc)) return Decoration.none;"), "notes without RTL text get no line attribute (LTR unchanged)");
+        assert!(!ed.contains("documentElement.dir") && !ed.contains("getAttribute(\"dir\")"), "the editor must not read the UI direction");
+        let css = include_str!("../../ui/style.css");
+        assert!(css.contains("[dir=\"rtl\"] .mhint, [dir=\"rtl\"] .hkkey { direction: ltr; unicode-bidi: isolate }"), "shortcuts/paths isolated");
+        assert!(css.contains("[dir=\"rtl\"] #apath, [dir=\"rtl\"] #p-path, [dir=\"rtl\"] #bme-path { direction: ltr }"), "path fields LTR");
+        assert!(css.contains(".cm-editor[dir=\"rtl\"] .code, .cm-line[dir] .code { direction: ltr; unicode-bidi: isolate }"), "inline code isolated");
+    }
+
     /// app-i18n phase B (coordinator steer): placeables are bidi-isolated (FSI U+2068 .. PDI
     /// U+2069) in RTL languages ONLY, on both sides; every LTR language (English first) formats
     /// without a single isolation mark, so English stays byte-identical to its literals

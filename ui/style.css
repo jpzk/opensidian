@@ -2944,3 +2944,9 @@ html.os-mac #stabs { padding-top: 30px }
 [dir="rtl"] .tocrow:not(.open) .tc svg, [dir="rtl"] .tagrow:not(.open) .tc svg { transform: rotate(180deg) }
 [dir="rtl"] .ac .acb { float: left; margin-left: 0; margin-right: 14px }
 [dir="rtl"] .menu[data-om] .menu-item-icon.mod-submenu svg { transform: scaleX(-1) }
+/* Code, paths and shortcuts stay LTR-isolated in an RTL UI: palette/switcher hints (chords, note
+   paths), the hotkey chips, the path fields. In the editor, inline code is isolated wherever a line
+   carries a dir (the note contains RTL text, Ed.bidiExt); fence rows get dir="ltr" there. */
+[dir="rtl"] .mhint, [dir="rtl"] .hkkey { direction: ltr; unicode-bidi: isolate }
+[dir="rtl"] #apath, [dir="rtl"] #p-path, [dir="rtl"] #bme-path { direction: ltr }
+.cm-editor[dir="rtl"] .code, .cm-line[dir] .code { direction: ltr; unicode-bidi: isolate }
