@@ -225,6 +225,14 @@ Settings › Security, secrets/keychain, anything outside the vault.
   ones never: the call is refused). Open proposals expire after 30 days
   (the agent gets an `expired` outcome), resolved ones are forgotten
   after 7 days, outcomes are kept for the 64 most recent sessions.
+- Limits of the socket per vault: 32 open connections (one worker
+  thread each; one more gets a "too many agent connections" error and
+  is closed). Before a connection is allowed, a line is at most 64 KiB
+  and must arrive whole within 10 s; inside an allowed session a line
+  is up to 16 MiB and a session silent for 8 hours is closed. The
+  vault's agent state file is rewritten at most 8 times at once, then
+  once a second; a later change is written with the next write, and
+  switching off or quitting the app writes what is pending.
 - Note contents are untrusted input to the agent (prompt injection).
   With no network or spawn verbs, the worst case is a wrong edit, which
   is reviewed or snapshotted.

@@ -6,7 +6,8 @@
      the default mcp.sock: the first process wins), off -> stop accepting, close every session
      with "access disabled by user", remove the sockets. A policy change while on goes to every
      session at once (tools/list_changed) and is in force for the next call.
-   - Each connection gets a worker thread: the peer uid check first (another user is dropped
+   - Each connection gets a worker thread (at most SOCK_CONNS, its first line short and soon):
+     the peer uid check first (another user is dropped
      before a byte is read), then either ONE claim line (`opensidian claim`, answered
      {"ok":true} only for a file inside this vault) or an MCP session.
    - An MCP session is asked for through the native AgentConnect question when its
@@ -44,7 +45,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::{Duration, Instant};
 
 /// the native question; production = consent::ask_sync on the vault's window
 pub type Asker = Arc<dyn Fn(consent::Kind, consent::Question) -> bool + Send + Sync>;
@@ -58,6 +60,18 @@ pub type Persist = Arc<dyn Fn(Vec<super::cfg::Change>) -> Result<(), String> + S
 
 /// the longest line a client may send (a note_edit of a big note fits)
 pub const LINE_MAX: u64 = 16 * 1024 * 1024;
+/// open socket connections per vault, each one worker thread (one more is answered BUSY_MSG)
+pub const SOCK_CONNS: usize = 32;
+pub const BUSY_MSG: &str = "too many agent connections to this vault; try again later";
+/// a line before the connection is allowed (a claim, an initialize) is at most this long ...
+pub const FIRST_LINE_MAX: u64 = 64 * 1024;
+/// ... and must arrive whole within this
+pub const FIRST_LINE_TIME: Duration = Duration::from_millis(if cfg!(test) { 1500 } else { 10_000 });
+/// an allowed session that sends no line for this long is closed
+pub const SESSION_IDLE: Duration = Duration::from_secs(8 * 3600);
+/// state.json writes: this many at once, then one per STATE_GAP (the last change always lands)
+pub const STATE_BURST: u32 = 8;
+pub const STATE_GAP: Duration = Duration::from_secs(1);
 /// activity entries kept for the feed
 pub const ACTIVITY_MAX: usize = 500;
 /// JSON-RPC error code of a connection the user did not allow
@@ -212,12 +226,46 @@ pub struct Runtime {
     st: Mutex<State>,
     /// the last state written (a save that would not change the file is skipped)
     saved: Mutex<String>,
+    /// the pacing of state.json writes (STATE_BURST, then one per STATE_GAP)
+    pace: Mutex<Pace>,
+    /// socket connections of this vault (SOCK_CONNS)
+    sock_slots: Slots,
+    /// this runtime, for the thread that writes a paced save a little later
+    me: Weak<Runtime>,
     /// TCP connections of this vault (LIMITS.conns)
     slots: Slots,
     /// TCP connection questions of this vault (one open, LIMITS.consent_per_min a minute)
     budget: Mutex<Budget>,
     /// the rationing of denied-call questions (mcp::denied): one per process, as the runtime
     denied: Mutex<super::denied::Gate>,
+}
+
+/// state.json writes: `left` writes may go now (refilled one per STATE_GAP since `at`, up to
+/// STATE_BURST); `later` = a write is already due and will take the state as it is by then
+struct Pace {
+    left: u32,
+    at: Instant,
+    later: bool,
+}
+
+impl Pace {
+    /// Some(wait) = no write now: one is due after `wait` (None if one is already due)
+    fn take(&mut self, now: Instant) -> Result<(), Option<Duration>> {
+        let gaps = (now.saturating_duration_since(self.at).as_millis() / STATE_GAP.as_millis()) as u32;
+        if gaps > 0 {
+            self.left = self.left.saturating_add(gaps).min(STATE_BURST);
+            self.at = now;
+        }
+        if self.left > 0 {
+            self.left -= 1;
+            return Ok(());
+        }
+        if self.later {
+            return Err(None);
+        }
+        self.later = true;
+        Err(Some(STATE_GAP.saturating_sub(now.saturating_duration_since(self.at))))
+    }
 }
 
 fn now_ms() -> u64 {
@@ -235,15 +283,41 @@ fn token() -> Option<String> {
     Some(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-/// one line of at most LINE_MAX bytes; Ok(None) = EOF; an over-long line is an error
-fn read_line(r: &mut BufReader<UnixStream>) -> std::io::Result<Option<String>> {
+/// one line of at most `max` bytes that must arrive whole within `within`; Ok(None) = EOF;
+/// an over-long line or a line not done in time is an error (the connection is closed)
+fn read_line(r: &mut BufReader<UnixStream>, max: u64, within: Duration) -> std::io::Result<Option<String>> {
+    let deadline = Instant::now() + within;
     let mut buf = Vec::new();
-    let n = r.by_ref().take(LINE_MAX + 1).read_until(b'\n', &mut buf)?;
-    if n == 0 {
-        return Ok(None);
-    }
-    if buf.len() as u64 > LINE_MAX {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "line too long"));
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "no whole line in time"));
+        }
+        r.get_ref().set_read_timeout(Some(left))?;
+        let avail = match r.fill_buf() {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if avail.is_empty() {
+            if buf.is_empty() {
+                return Ok(None);
+            }
+            break;
+        }
+        let room = (max + 1).saturating_sub(buf.len() as u64) as usize;
+        let (n, end) = match avail.iter().position(|&b| b == b'\n') {
+            Some(i) if i < room => (i + 1, true),
+            _ => (avail.len().min(room), false),
+        };
+        buf.extend_from_slice(&avail[..n]);
+        r.consume(n);
+        if buf.len() as u64 > max {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "line too long"));
+        }
+        if end {
+            break;
+        }
     }
     Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
 }
@@ -262,13 +336,16 @@ impl Runtime {
     pub fn new(conf: Conf, index: Arc<Mutex<Index>>, shared: Arc<Shared>) -> Arc<Runtime> {
         let tools = conf.state_dir.as_deref().map(load_state).unwrap_or_default();
         let saved = Mutex::new(tools.state().to_json().to_string());
-        Arc::new(Runtime {
+        Arc::new_cyclic(|me| Runtime {
             conf,
             index,
             shared,
             tools,
             st: Mutex::new(State::default()),
             saved,
+            pace: Mutex::new(Pace { left: STATE_BURST, at: Instant::now(), later: false }),
+            sock_slots: Slots::new(SOCK_CONNS),
+            me: me.clone(),
             slots: Slots::new(LIMITS.conns),
             budget: Mutex::new(Budget::new(LIMITS.consent_per_min, 1)),
             denied: Mutex::new(super::denied::Gate::new()),
@@ -276,11 +353,38 @@ impl Runtime {
     }
 
     /// keep the proposal store and the overlays (best effort, like File recovery:
-    /// a failure is logged, never returned to the call that changed them)
+    /// a failure is logged, never returned to the call that changed them). Paced: STATE_BURST
+    /// writes at once, then one per STATE_GAP; a save over the pace is written by a short-lived
+    /// thread at the next slot with the state as it is then, so the last change always lands.
     pub fn save_state(&self) {
+        if self.conf.state_dir.is_none() {
+            return;
+        }
+        let due = self.pace.lock().unwrap_or_else(|e| e.into_inner()).take(Instant::now());
+        let wait = match due {
+            Ok(()) => return self.flush_state(),
+            Err(None) => return,
+            Err(Some(w)) => w,
+        };
+        let me = self.me.clone();
+        let later = std::thread::Builder::new().name("agent-state".into()).spawn(move || {
+            std::thread::sleep(wait);
+            if let Some(rt) = me.upgrade() {
+                rt.pace.lock().unwrap_or_else(|e| e.into_inner()).later = false;
+                rt.flush_state();
+            }
+        });
+        if later.is_err() {
+            self.pace.lock().unwrap_or_else(|e| e.into_inner()).later = false;
+            self.flush_state();
+        }
+    }
+
+    /// write the state now if it changed since the last write (stop, app exit, paced saves)
+    pub fn flush_state(&self) {
         let Some(dir) = self.conf.state_dir.as_deref() else { return };
-        let body = self.tools.state().to_json().to_string();
         let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        let body = self.tools.state().to_json().to_string();
         if *saved == body {
             return;
         }
@@ -476,9 +580,25 @@ impl Runtime {
                 if flag.load(Ordering::SeqCst) {
                     break;
                 }
-                let Ok(c) = c else { continue };
+                let c = match c {
+                    Ok(c) => c,
+                    Err(_) => {
+                        // out of descriptors and the like: do not spin
+                        std::thread::sleep(Duration::from_millis(50));
+                        continue;
+                    }
+                };
+                // one worker thread per connection, at most SOCK_CONNS of them
+                let Some(slot) = rt.sock_slots.take() else {
+                    let _ = c.set_write_timeout(Some(Duration::from_secs(1)));
+                    let mut c = c;
+                    let busy = error_response(&Value::Null, -32000, BUSY_MSG).to_string() + "\n";
+                    let _ = c.write_all(busy.as_bytes());
+                    let _ = c.shutdown(std::net::Shutdown::Both);
+                    continue;
+                };
                 let rt = Arc::clone(&rt);
-                let _ = std::thread::Builder::new().name("agent-conn".into()).spawn(move || rt.serve(c));
+                let _ = std::thread::Builder::new().name("agent-conn".into()).spawn(move || rt.serve(c, slot));
             }
         });
         stop
@@ -486,6 +606,7 @@ impl Runtime {
 
     /// access off: stop accepting, close every session with DISABLED_MSG, remove the sockets
     pub fn stop(&self) {
+        self.flush_state(); // a paced save is not left for later
         let (socks, sessions, tcp, labels) = {
             let mut st = self.st();
             if !st.on {
@@ -755,8 +876,8 @@ impl Runtime {
         n
     }
 
-    /// one connection, on its own thread
-    fn serve(self: Arc<Self>, c: UnixStream) {
+    /// one connection, on its own thread, holding one of the vault's socket slots until it ends
+    fn serve(self: Arc<Self>, c: UnixStream, _slot: Slot) {
         let pid = match sock::peer_check(&c, self.conf.uid) {
             Ok(pid) => pid,
             Err(e) => return eprintln!("[agent] {e}"),
@@ -765,7 +886,7 @@ impl Runtime {
         let (Ok(rd), Ok(wr)) = (c.try_clone(), c.try_clone()) else { return };
         let out = Arc::new(Mutex::new(wr));
         let mut r = BufReader::new(rd);
-        let first = match read_line(&mut r) {
+        let first = match read_line(&mut r, FIRST_LINE_MAX, FIRST_LINE_TIME) {
             Ok(Some(l)) => l,
             _ => return,
         };
@@ -844,7 +965,9 @@ impl Runtime {
             if !send(&out, &lines) {
                 break;
             }
-            line = match read_line(&mut r) {
+            // before the connection is allowed only short lines, and soon
+            let (max, within) = if token.is_some() { (LINE_MAX, SESSION_IDLE) } else { (FIRST_LINE_MAX, FIRST_LINE_TIME) };
+            line = match read_line(&mut r, max, within) {
                 Ok(l) => l,
                 Err(e) => {
                     eprintln!("[agent] connection closed: {e}");
@@ -1963,5 +2086,120 @@ mod tests {
         assert_eq!(last["ok"], false);
         assert!(last["error"].to_string().contains("File recovery must be on"), "{last}");
         t.rt.stop();
+    }
+
+    /* ---- limits of the socket transport (connections, lines before consent, state writes) ---- */
+
+    /// the vault's socket takes 32 connections; one more is answered at once with a busy error
+    /// and closed (no worker thread for it), and a slot is free again when a connection ends
+    #[test]
+    fn mcp_server_socket_connections_are_capped_with_a_busy_answer() {
+        let t = setup("conns", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let held: Vec<C> = (0..32).map(|_| C::open(&t)).collect();
+        let mut extra = C::open(&t);
+        let t0 = std::time::Instant::now();
+        let r = extra.recv().expect("the connection over the cap gets an answer");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(1), "answered at once");
+        assert_eq!(r["error"]["code"], -32000, "{r}");
+        assert!(r["error"]["message"].as_str().unwrap_or("").contains("too many agent connections"), "{r}");
+        assert!(extra.recv().is_none(), "and closed");
+        drop(held);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let mut c = C::open(&t);
+        let v = c.init();
+        assert!(v.get("result").is_some(), "a slot is free again: {v}");
+        t.rt.stop();
+    }
+
+    /// before a connection is allowed its lines are short (64 KiB, not the session's 16 MiB)
+    /// and must arrive whole soon: an over-long, a missing or a dribbled first line ends it
+    #[test]
+    fn mcp_server_lines_before_consent_are_short_and_soon() {
+        use std::io::{Read, Write};
+        let t = setup("prelim", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let open = || {
+            let s = UnixStream::connect(&t.rt.sockets()[0]).unwrap();
+            s.set_read_timeout(Some(std::time::Duration::from_secs(6))).unwrap();
+            s
+        };
+        // closed = EOF or reset; still open = the read times out
+        let closed = |s: &mut UnixStream| {
+            let mut b = [0u8; 64];
+            match s.read(&mut b) {
+                Ok(0) => true,
+                Ok(_) => false,
+                Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+            }
+        };
+        // over-long: 256 KiB without a newline
+        let mut s = open();
+        let _ = s.write_all(&vec![b'a'; 256 * 1024]);
+        assert!(closed(&mut s), "an over-long line before consent ends the connection");
+        // nothing sent at all
+        let mut s = open();
+        let t0 = std::time::Instant::now();
+        assert!(closed(&mut s), "a silent connection is closed");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(4), "soon: {:?}", t0.elapsed());
+        // a byte every 300 ms: the line has a deadline as a whole, not per read
+        let mut s = open();
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < std::time::Duration::from_secs(5) && s.write_all(b"{").is_ok() {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5), "a dribbled line is cut");
+        // an allowed session still takes long lines (a note_edit of a big note)
+        let mut c = C::open(&t);
+        c.init();
+        let big = "x".repeat(200 * 1024);
+        c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vault_search","arguments":{"query": big}}}));
+        let r = c.recv().expect("an answer to a 200 KiB line in a session");
+        assert_eq!(r["id"], 2, "{r}");
+        t.rt.stop();
+    }
+
+    /// a burst of state changes does not rewrite state.json each time: the first few go out,
+    /// the rest are written together a moment later, and the last change always lands (stop
+    /// writes a pending one at once)
+    #[test]
+    fn mcp_server_state_writes_are_paced_and_the_last_change_lands() {
+        let t = setup("pace", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let f = state_dir(&base("pace").join("data"), &t.rt.conf.vault_id).join(STATE_FILE);
+        let change = |i: usize| {
+            let path = format!("P{i}.md");
+            let p = opensidian_mcp_core::paths::VaultPath::parse(&path).unwrap();
+            let claim = opensidian_mcp_core::provenance::Claim {
+                id: String::new(), path, content_hash: super::super::bridge::sha256_hex(NEW.as_bytes()), ranges: None,
+                client: "hook".into(), session: "cli".into(), note: None, at_ms: 0,
+            };
+            let (_, status) = t.rt.tools.state().submit_claim_recovering(&p, Some(NEW), Some(OLD), claim, now_ms());
+            assert_eq!(status.as_str(), "matched");
+            t.rt.save_state();
+        };
+        let latest = || t.rt.tools.state().to_json().to_string();
+        let t0 = std::time::Instant::now();
+        for i in 0..20 {
+            change(i);
+        }
+        if t0.elapsed() < std::time::Duration::from_millis(800) {
+            assert_ne!(fs::read_to_string(&f).unwrap(), latest(), "20 saves at once are not 20 writes");
+        }
+        let mut landed = false;
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if fs::read_to_string(&f).unwrap() == latest() {
+                landed = true;
+                break;
+            }
+        }
+        assert!(landed, "the paced write lands within a few seconds");
+        // a burst cut short by stop: nothing is lost
+        for i in 20..40 {
+            change(i);
+        }
+        t.rt.stop();
+        assert_eq!(fs::read_to_string(&f).unwrap(), latest(), "stop writes what is pending");
     }
 }

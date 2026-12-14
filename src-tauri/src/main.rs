@@ -11110,6 +11110,10 @@ fn main() {
             // history captures still deferred by the snapshot interval are stored now, after
             // the UI's last writes, instead of dying with the process.
             if let tauri::RunEvent::Exit = &_ev {
+                #[cfg(unix)]
+                if let Some(rt) = mcp::server::RUNTIME.get() {
+                    rt.flush_state(); // an agent state save paced for later is written now
+                }
                 let n = FILEHIST.flush();
                 if n > 0 {
                     eprintln!("[history] exit: {n} deferred capture(s) stored");
