@@ -131,7 +131,7 @@ pub struct Segment {
 }
 
 impl Segment {
-    /// `{from, to, origin, client?, proposal?, how?}`; session ids and
+    /// `{from, to, origin, client?, proposal?, how?, verified?}`; session ids and
     /// claim notes stay out of what agents get.
     pub fn to_json(&self) -> Value {
         let mut v = json!({"from": self.from, "to": self.to, "origin": self.origin.kind()});
@@ -145,7 +145,9 @@ impl Segment {
                 m.insert("how".into(), serde_json::to_value(how).expect("how"));
             }
             Origin::AgentClaimed { client, .. } => {
+                // a claim names its sender as the sender likes: nothing checks who it is
                 m.insert("client".into(), json!(client));
+                m.insert("verified".into(), json!(false));
             }
             _ => {}
         }
@@ -1116,6 +1118,23 @@ mod tests {
         assert_eq!(w.len(), 2);
         assert_eq!((w[0].from, w[0].to, w[1].from, w[1].to), (7, 9, 9, 12));
         assert!(p.segments(20..30).is_empty());
+    }
+
+    #[test]
+    fn claimed_segments_say_they_are_unverified() {
+        let s = Segment {
+            from: 0,
+            to: 3,
+            origin: Origin::AgentClaimed { client: "codex".into(), session: "s".into(), note: Some("n".into()) },
+        };
+        let j = s.to_json();
+        assert_eq!(j["origin"], "agent_claimed");
+        assert_eq!(j["client"], "codex");
+        assert_eq!(j["verified"], false);
+        assert!(j.get("session").is_none() && j.get("note").is_none());
+        // text written through opensidian carries no such flag
+        let a = Segment { from: 0, to: 3, origin: Origin::agent("claude", "s", None, AgentHow::Direct) };
+        assert!(a.to_json().get("verified").is_none());
     }
 
     #[test]

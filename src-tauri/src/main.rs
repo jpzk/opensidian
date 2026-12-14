@@ -6945,8 +6945,12 @@ fn agent_sync(app: &tauri::AppHandle) {
         let v = app.state::<Vault>();
         mcp::server::Runtime::new(conf, Arc::clone(&v.index), shared)
     });
+    if let Err(e) = rt.apply(&access) {
+        eprintln!("[agent] {e}");
+    }
     if made {
-        // the spool is read on its own thread, never on the one that starts the app
+        // the spool is read on its own thread, never on the one that starts the app, and after
+        // apply: claims are taken only while access is on for this vault
         let (srt, dir) = (Arc::clone(rt), mcp::bridge::spool_dir(Path::new(&user_home())));
         let spawned = std::thread::Builder::new().name("agent-spool".into()).spawn(move || {
             let n = srt.ingest_spool(&dir);
@@ -6957,9 +6961,6 @@ fn agent_sync(app: &tauri::AppHandle) {
         if let Err(e) = spawned {
             eprintln!("[agent] spool: {e}");
         }
-    }
-    if let Err(e) = rt.apply(&access) {
-        eprintln!("[agent] {e}");
     }
 }
 #[cfg(not(unix))]

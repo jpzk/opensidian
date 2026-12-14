@@ -755,9 +755,19 @@ recovery's newest other version; without one it waits as usual.
    connected anyway.
 
 `opensidian claim` talks to the same socket as the bridge, with a tiny
-non-MCP request, same-user check and client token. If the app isn't
-running, the claim is spooled under `<app data>/provenance/spool/`
-and matched by hash on the next start.
+non-MCP request and the same-user check. There is no client token: any
+program running as the same user can send a claim and give any name,
+so a claim is a label, not proof. It is shown as
+"<name>, claimed (unverified)" (`verified: false` in the provenance
+segments agents read), and every claim the app takes is logged in the
+agent activity feed with the note and the process that sent it (pid
+and parent program from the socket's peer credentials where the OS
+gives them, else "the claim spool"). Claims are taken only while
+Agent access is on for that vault, and at most 240 per minute per
+vault (claim size and count limits as for `provenance_claim`). If the
+app isn't running, the claim is spooled under
+`<app data>/provenance/spool/` and matched by hash on the next start
+with access on; a spooled claim that is never taken expires.
 
 #### Rules that keep claims honest
 
@@ -766,8 +776,10 @@ and matched by hash on the next start.
   `user` (typed in the editor). User authorship can't be taken away or
   forged by a claim.
 - The worst a wrong claim can do is mark someone else's external change
-  (e.g. a git pull) as AI-written. That's visible ("claimed by X" on
-  hover) and reversible: the user can reset a span to `external`.
+  (e.g. a git pull) as AI-written. That's visible (the text shows as
+  "<name>, claimed (unverified)", and the claim is in the activity feed
+  with the process that sent it) and reversible: the user can reset a
+  span to `external`.
 - Claims are bound to the exact content hash, so a claim can't stretch
   over later changes.
 - Unclaimed external changes made while an agent is connected are

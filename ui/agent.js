@@ -470,6 +470,8 @@
     li.appendChild(el("span", "agentfeed-client", String(e.client || "")));
     li.appendChild(el("span", "agentfeed-st", e.ok ? tr("agent-feed-ok", "ok") : tr("agent-feed-refused", "refused")));
     if (!e.ok && e.error) li.title = String(e.error);
+    // a claim: the note it labels and the process that sent it, on hover
+    if (e.tool === "claim") li.title = [e.path, e.from, li.title].filter(Boolean).map(String).join("\n");
     return li;
   }
   function feedPaint() {

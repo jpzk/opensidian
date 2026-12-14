@@ -9,7 +9,9 @@
    - Each connection gets a worker thread (at most SOCK_CONNS, its first line short and soon):
      the peer uid check first (another user is dropped
      before a byte is read), then either ONE claim line (`opensidian claim`, answered
-     {"ok":true} only for a file inside this vault) or an MCP session.
+     {"ok":true} only while access is on and for a file inside this vault; shown as
+     "claimed (unverified)" and logged in the activity feed with the sending process) or an
+     MCP session.
    - An MCP session is asked for through the native AgentConnect question when its
      `initialize` arrives: the self-reported client name, a best-effort parent process, the
      vault and the mode. Deny (the default) answers the initialize with an error and closes.
@@ -86,6 +88,10 @@ pub const STATE_BURST: u32 = 8;
 pub const STATE_GAP: Duration = Duration::from_secs(1);
 /// activity entries kept for the feed
 pub const ACTIVITY_MAX: usize = 500;
+/// how a claim names its claimer: any program of this user can send one and name itself
+pub const CLAIMED: &str = "claimed (unverified)";
+/// claims (socket lines and the spool) one vault takes per minute; more are refused
+pub const CLAIMS_PER_MIN: usize = 240;
 /// JSON-RPC error code of a connection the user did not allow
 pub const DENIED: i64 = -32001;
 pub const DENIED_MSG: &str = "the user did not allow this connection in opensidian";
@@ -228,6 +234,8 @@ struct State {
     /// the stored settings as this vault sees them (Access::view), from the last apply: what a
     /// denied-call question offers and extends
     access: Access,
+    /// claims taken in the current minute: (minute start, count)
+    claims_win: (u64, usize),
 }
 
 pub struct Runtime {
@@ -345,6 +353,16 @@ fn now_ms() -> u64 {
 
 fn clean(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+/// the process a claim line came from, for the activity feed: its pid from the socket's peer
+/// credentials and the program that started it, when the OS tells
+fn claim_from(pid: Option<u32>) -> String {
+    match (pid, sock::parent_hint(pid)) {
+        (Some(p), Some(h)) => format!("process {p}, started by {h}"),
+        (Some(p), None) => format!("process {p}"),
+        _ => "a process of this user (unknown)".into(),
+    }
 }
 
 /// a fresh per-connection token (128 random bits, hex)
@@ -851,11 +869,36 @@ impl Runtime {
         (self.conf.events)(EV_ACTIVITY, &entry);
     }
 
-    /// a claim (socket line or spool): Some(status) when the file is inside this vault
-    pub fn claim(&self, req: &ClaimReq) -> Option<&'static str> {
+    /// a claim (socket line or spool): Some(status) when Agent access is on for this vault,
+    /// the file is inside it and the vault's claim rate (CLAIMS_PER_MIN) is not used up.
+    /// Any program of this user can send one, so the claimer's name is shown as
+    /// "<name>, claimed (unverified)" and every claim taken goes into the activity feed with
+    /// `from` (the process that sent it, or the spool).
+    pub fn claim(&self, req: &ClaimReq, from: &str) -> Option<&'static str> {
+        if !self.is_on() {
+            return None;
+        }
         let p = vault_rel(&self.conf.root, Path::new(&req.path))?;
         let hash = req.hash.trim().to_ascii_lowercase();
         if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let name = format!("{}, {CLAIMED}", clean(&req.client, super::bridge::CLIENT_MAX));
+        let t0 = now_ms();
+        let n = {
+            let mut st = self.st();
+            if t0.saturating_sub(st.claims_win.0) >= 60_000 {
+                st.claims_win = (t0, 0);
+            }
+            st.claims_win.1 += 1;
+            st.claims_win.1
+        };
+        if n > CLAIMS_PER_MIN {
+            eprintln!("[agent] claim for {} refused: more than {CLAIMS_PER_MIN} claims this minute", p.as_string());
+            if n == CLAIMS_PER_MIN + 1 {
+                let err = format!("more than {CLAIMS_PER_MIN} claims this minute; refused until the minute is over");
+                self.record("", json!({"at": t0, "ms": 0, "client": name, "tool": "claim", "ok": false, "error": err, "path": p.as_string(), "from": from}));
+            }
             return None;
         }
         use opensidian_mcp_core::host::Host;
@@ -866,7 +909,7 @@ impl Runtime {
             path: p.as_string(),
             content_hash: hash.clone(),
             ranges: None,
-            client: format!("{} (self-reported)", clean(&req.client, super::bridge::CLIENT_MAX)),
+            client: name.clone(),
             session: "cli".into(),
             note: req.note.as_deref().map(|n| clean(n, super::bridge::NOTE_MAX)),
             at_ms: req.at_ms,
@@ -891,7 +934,12 @@ impl Runtime {
         };
         let (id, status) =
             self.tools.state().submit_claim_recovering(&p, current.as_deref(), previous.as_deref(), claim, now_ms());
-        eprintln!("[agent] claim {id} {}: {}", p.as_string(), status.as_str());
+        eprintln!("[agent] claim {id} {} from {from}: {}", p.as_string(), status.as_str());
+        self.record(
+            "",
+            json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": name, "tool": "claim", "ok": true,
+                   "status": status.as_str(), "path": p.as_string(), "from": from}),
+        );
         self.save_state();
         Some(status.as_str())
     }
@@ -940,11 +988,15 @@ impl Runtime {
     }
 
     /// on start: every spooled claim for this vault is submitted and its file removed
-    /// (claims for other vaults stay for their own process)
+    /// (claims for other vaults stay for their own process). Only while access is on: else the
+    /// spool is left as it is for a later start
     pub fn ingest_spool(&self, spool_dir: &Path) -> usize {
         let mut n = 0;
+        if !self.is_on() {
+            return n;
+        }
         for (f, req) in super::bridge::read_spool(spool_dir) {
-            if self.claim(&req).is_some() {
+            if self.claim(&req, "the claim spool (sent while the app was closed)").is_some() {
                 let _ = std::fs::remove_file(&f);
                 n += 1;
             }
@@ -968,7 +1020,7 @@ impl Runtime {
         };
         let v: Value = serde_json::from_str(first.trim()).unwrap_or(Value::Null);
         if let Some(cl) = v.get(CLAIM_KEY) {
-            let ok = serde_json::from_value::<ClaimReq>(cl.clone()).ok().and_then(|req| self.claim(&req));
+            let ok = serde_json::from_value::<ClaimReq>(cl.clone()).ok().and_then(|req| self.claim(&req, &claim_from(pid)));
             let _ = send(&out, &[json!({"ok": ok.is_some(), "status": ok}).to_string()]);
             return;
         }
@@ -1655,10 +1707,59 @@ mod tests {
         let spool = t.dir.with_file_name("spool");
         let mine = super::super::bridge::spool(&req(&t.root.join("A.md"), b"# A\n\napples\n"), &spool).unwrap();
         let other = super::super::bridge::spool(&req(Path::new("/elsewhere/N.md"), b"n"), &spool).unwrap();
+        // access is off: nothing is taken, the spooled claims stay for later
+        assert_eq!(t.rt.ingest_spool(&spool), 0);
+        assert!(mine.exists() && other.exists());
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
         assert_eq!(t.rt.ingest_spool(&spool), 1);
         assert!(!mine.exists());
         assert!(other.exists());
         assert_eq!(t.rt.tools.state().claims.pending().len(), 1);
+        let feed = t.rt.activity();
+        assert_eq!(feed.len(), 1, "{feed:?}");
+        assert_eq!(feed[0]["tool"], "claim");
+        assert!(feed[0]["from"].as_str().unwrap().contains("spool"), "{feed:?}");
+        t.rt.stop();
+    }
+
+    #[test]
+    fn mcp_claims_show_unverified_go_into_the_feed_and_need_access_on() {
+        let t = setup("claimfeed", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        assert_eq!(claim_line(&t, &t.root.join("A.md"), b"# A\n\napples\n")["ok"], true);
+        let pending = t.rt.tools.state().claims.pending().to_vec();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].client, "hook, claimed (unverified)");
+        // the feed has the claim: who it says it is, the note, and the process that sent it
+        let feed = t.rt.activity();
+        let e = feed.iter().find(|e| e["tool"] == "claim").expect("a claim line in the activity feed");
+        assert_eq!(e["client"], "hook, claimed (unverified)");
+        assert_eq!(e["path"], "A.md");
+        assert_eq!(e["ok"], true);
+        let from = e["from"].as_str().unwrap();
+        assert!(from.starts_with(&format!("process {}", std::process::id())), "{from}");
+        // access off for the vault: claims are not taken
+        t.rt.apply(&access(&t, false, "suggest")).unwrap();
+        assert!(!t.rt.is_on());
+        assert_eq!(t.rt.claim(&req(&t.root.join("A.md"), b"# A\n\napples\n"), "test"), None);
+        assert_eq!(t.rt.tools.state().claims.pending().len(), 1, "nothing new");
+        t.rt.stop();
+    }
+
+    #[test]
+    fn mcp_claims_over_the_vault_rate_are_refused_and_noted_once() {
+        let t = setup("claimrate", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let r = req(&t.root.join("A.md"), b"# A\n\napples\n");
+        for i in 0..CLAIMS_PER_MIN {
+            assert!(t.rt.claim(&r, "test").is_some(), "claim {i}");
+        }
+        assert_eq!(t.rt.claim(&r, "test"), None);
+        assert_eq!(t.rt.claim(&r, "test"), None);
+        let feed = t.rt.activity();
+        assert_eq!(feed.iter().filter(|e| e["tool"] == "claim" && e["ok"] == true).count(), CLAIMS_PER_MIN);
+        assert_eq!(feed.iter().filter(|e| e["tool"] == "claim" && e["ok"] == false).count(), 1, "noted once");
+        t.rt.stop();
     }
 
     /* ---- the watcher's provenance feed (Runtime::observe, mcp-design §11.6 / §11.9) ---- */
