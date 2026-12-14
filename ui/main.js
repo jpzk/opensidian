@@ -15709,13 +15709,18 @@ function langTok() {
     const row = k && k.closest("[data-lang]");
     s += " [langchk:" + (row ? row.dataset.lang : "-") + "]";
   }
-  // app-i18n phase B: [dir:<rtl|ltr>] = the page direction (<html dir>), [edir:<rtl|ltr>] = the
-  // COMPUTED direction of the focused pane's editor (follows the note, not the UI language)
-  s += " [dir:" + (document.documentElement.dir === "rtl" ? "rtl" : "ltr") + "]";
+  return s;
+}
+// app-i18n phase B: [dir:<rtl|ltr>] = the page direction (<html dir>), [edir:<rtl|ltr>] = the
+// COMPUTED direction of the focused pane's editor (follows the note, not the UI language).
+// Published on every refresh, not only while settings is open: a phase asserts the main
+// window's and the editor's direction with no modal on screen.
+CENSUS.push(() => {
+  let s = " [dir:" + (document.documentElement.dir === "rtl" ? "rtl" : "ltr") + "]";
   const ed = document.querySelector(".cm-editor.cm-focused") || document.querySelector("#main .pane.focused .cm-editor");
   if (ed) s += " [edir:" + getComputedStyle(ed).direction + "]";
   return s;
-}
+});
 /* live switch: the settings modal is built once per open, so a language change rebuilds its
    nav and the pane on screen (the menus, the palette and other modals build on open) */
 if (window.I18N) I18N.onChange(() => {
