@@ -682,7 +682,10 @@ mod tests {
         // 16 -> 17 on Linux (issue #439): Appearance > "Window corners" (Opensidian-only overlay row,
         // Linux only) is live on appearance.json opensidianWindowCorners, recorded in
         // /workspace/goal/win439/progress.md.
-        assert_eq!(enabled, 16 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 17 -> 18 (goal update-check): General > "Check for updates automatically" (formerly the
+        // keyless "Automatic updates" stock row) is live on ~/.opensidian.json updateAuto,
+        // recorded in /workspace/goal/update-check/progress.md.
+        assert_eq!(enabled, 17 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
     }
 
     /// issue #439: Appearance > Advanced carries "Window corners" right under "Custom app icon" on
