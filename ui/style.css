@@ -1617,6 +1617,12 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 :where(.lp a.tag) > .cm-hashtag-end { border-radius: 0 var(--tag-radius, 2em) var(--tag-radius, 2em) 0; border-left-width: 0; padding-right: var(--tag-padding-x, 7px) }
 :where(.lp a.tag:hover) > .cm-hashtag { background: var(--tag-background-hover, var(--tag-bg-hover)); border-color: var(--tag-border-color-hover, var(--tag-border-color, currentColor)) }
 .lp .task, .lp .hr, .lp .tbl { font-family: var(--font-monospace) }
+/* #533: a thematic break row (Ed.block: .HyperMD-hr) draws its rule in live preview while its "---" marker is
+   hidden (the caret is off its token, .mk without .rv); with the marker shown, the row is its source text, as
+   stock. The rule is the row's own ::after (absolute: no layout change, the line keeps its height and source). */
+.lp:not(.src) .lprow.HyperMD-hr { position: relative }
+.lp:not(.src) .lprow.HyperMD-hr:not(:has(.mk.rv))::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; pointer-events: none;
+  border-top: var(--hr-thickness, 2px) solid var(--hr-color, var(--background-modifier-border, currentColor)) }
 .lp .fence { display: block; font-family: var(--font-monospace); font-size: var(--os-fence-fs, 13px); background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
              padding: 0 8px; white-space: pre; overflow-x: auto }
 .lp .lprow.HyperMD-codeblock { background-color: var(--code-background) }   /* #331: every fence row (body + delimiters, Ed.lpFenceRows), not only the ``` rows */

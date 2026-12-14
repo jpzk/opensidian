@@ -67,11 +67,12 @@ const Ed = {
     return list;
   },
 
-  row(g, line, i) {
+  row(g, line, i, cx) {
     const row = Ed.el("div", "lprow");
     row.dataset.l = i;
     const tk = Ed._tk = [];
-    try { Ed.block(g, row, line); } finally { Ed._tk = null; }
+    Ed._cx = cx || null;   // #533: the line's block context (Ed.lpCx), read by Ed.block at depth 0
+    try { Ed.block(g, row, line); } finally { Ed._tk = null; Ed._cx = null; }
     row._tok = Ed.tokRanges(row, tk);
     if (!row.firstChild) row.appendChild(document.createElement("br"));
     return row;
@@ -81,6 +82,11 @@ const Ed = {
   // nesting cap for "> > > ...": deeper markers render as plain text, so a
   // hostile 200k-">" line costs 32 frames, not 200k (audit #13)
   BQ_MAX: 32,
+  // #533: a thematic break (CommonMark 4.1): 0-3 spaces, then 3+ of ONE of - * _, spaces/tabs between and after.
+  // 4+ spaces or a tab in front is indented code; "- - -" / "* * *" are breaks, not list items.
+  HR_RE: /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/,
+  // a setext underline (CommonMark 4.3): 0-3 spaces, a run of = or -, trailing spaces/tabs
+  SX_RE: /^ {0,3}(=+|-+)[ \t]*$/,
   // #424: an ATX heading's text after "# ". A CLOSING sequence (CommonMark: spaces/tabs, then #s, then only
   // spaces/tabs to the end) is hideable markup, as in stock 1.13.7 live preview: "# trailing hashes ##" shows
   // "trailing hashes " with the "##" hidden off the caret line (harness 927-mdformat MF-06). The spaces before
@@ -95,6 +101,19 @@ const Ed = {
     Ed.tok([mc], [mc], "h");
   },
   block(g, row, s, d = 0) {
+    // #533: what one line cannot tell (Ed.lpCx): "lit" = literal text (a fenced code body line, a frontmatter
+    // line), "sxN" = a setext heading's text line, "sxuN" = its underline, shown as text (stock 1.13.7 classes)
+    const cx = d === 0 ? Ed._cx : null;
+    if (cx) {
+      if (cx === "lit") { if (s) row.appendChild(Ed.t(s)); return; }
+      const n = cx[cx.length - 1];
+      if (cx.startsWith("sxu")) { row.classList.add("HyperMD-header-line", "HyperMD-header-line-" + n); if (s) row.appendChild(Ed.t(s)); return; }
+      row.classList.add("HyperMD-header", "HyperMD-header-" + n);
+      const box = Ed.el("span", "h h" + n);
+      Ed.inline(g, box, s);
+      row.appendChild(box);
+      return;
+    }
     const ind = s.match(/^[ \t]*/)[0], t = s.slice(ind.length);
     const h = /^(#{1,6}) /.exec(t);
     if (h && !ind) {
@@ -111,8 +130,8 @@ const Ed = {
       row.appendChild(box);
       return;
     }
-    const tt = t.replace(/\s+$/, "");
-    if (tt.length >= 3 && /^(-+|\*+|_+)$/.test(tt)) {          // hr
+    if (Ed.HR_RE.test(s)) {                                     // hr (#533: CommonMark 4.1, see Ed.HR_RE)
+      if (d === 0) row.classList.add("HyperMD-hr");             // style.css draws the rule off the caret token
       const box = Ed.el("span", "hr"), m = Ed.mk(s);
       box.appendChild(m); Ed.tok([m], [m], "hr"); row.appendChild(box); return;
     }
@@ -3593,10 +3612,11 @@ Ed.flashLine = function (g, l) {
    the pane is in source mode (.lp.src). Parsed lines are cached by text. */
 Ed._lpc = new Map();
 Ed.lpBust = function () { Ed._lpc.clear(); };
-Ed.lpParse = function (g, text) {
-  let P = Ed._lpc.get(text);
+Ed.lpParse = function (g, text, cx) {   // cx: the line's block context (Ed.lpCx), part of the cache key
+  const key = cx ? cx + "\u0000" + text : text;
+  let P = Ed._lpc.get(key);
   if (P) return P;
-  const row = Ed.row(g, text, 0), els = [], wid = [], at = new Map();
+  const row = Ed.row(g, text, 0, cx), els = [], wid = [], at = new Map();
   const walk = (el, c) => {
     for (const n of el.childNodes) {
       if (n.nodeType === 3) { c += n.nodeValue.length; continue; }
@@ -3630,7 +3650,7 @@ Ed.lpParse = function (g, text) {
   }) };
   P.runs = Ed.lpRuns(keys);   // #278: source-mode span merge (Ed.lpRuns); keys (and their DOM refs) are not kept
   if (Ed._lpc.size > 4000) Ed._lpc.clear();
-  Ed._lpc.set(text, P);
+  Ed._lpc.set(key, P);
   return P;
 };
 Ed.lpLeaves = function (row) {            // the text-less leaves of a rendered row, in order
@@ -3743,7 +3763,7 @@ Ed.lpExt = function (v, G) {
         pos = ln.to + 1;
         if (ln.number <= last) continue;
         last = ln.number;
-        const P = Ed.lpParse(g, ln.text), ors = opq && opq.get(ln.number);
+        const P = Ed.lpParse(g, ln.text, Ed.lpCx(doc, ln, frs)), ors = opq && opq.get(ln.number);
         let rv = null;
         if (sel.from <= ln.to && sel.to >= ln.from) {
           const lo = Math.max(sel.from, ln.from) - ln.from, hi = Math.min(sel.to, ln.to) - ln.from;
@@ -3917,6 +3937,57 @@ Ed.cbFences = function (doc) {
   }
   Ed._cbDoc = doc; Ed._cbOut = out;
   return out;
+};
+/* #533: the block context of ONE line, for what Ed.block cannot see from the line alone (CommonMark 0.31.2 +
+   stock 1.13.7 black-box, jpzk/opensidian#533). Looked up per VISIBLE line at build time, no extra full-doc scan
+   per key (pf-eddeco): fence rows come from the carried Ed.lpFenceRows, the frontmatter end from Ed.lpFm (one
+   scan of the top block per doc, only when line 1 is "---"), a setext heading from a walk over its paragraph
+   (bounded by Ed.SX_CAP lines up and down).
+   -> "lit"  a fenced code body line (4.5: literal), or a line of the top "---" block (stock shows a top "---"
+             and a block it does not read as properties as plain text; a valid one is the Properties widget)
+      "sxN"  a text line of a setext heading (4.3), N = 1 ("===") or 2 ("---")
+      "sxuN" its underline
+      null   anything else: Ed.block decides from the line */
+Ed.SX_CAP = 200;
+Ed.lpFm = function (doc) {   // last line (1-based) of the top "---" block: 0 none, 1 an unclosed "---", else the closer
+  if (Ed._fmDoc === doc) return Ed._fmOut;
+  let e = 0;
+  if (doc.lines > 0 && /^---[ \t]*$/.test(doc.line(1).text)) {
+    e = 1;   // same opener/closer rule as ui/props-model.js parse
+    for (let i = 2; i <= doc.lines; i++) if (/^(---|\.\.\.)[ \t]*$/.test(doc.line(i).text)) { e = i; break; }
+  }
+  Ed._fmDoc = doc; Ed._fmOut = e;
+  return e;
+};
+// a line that can be paragraph text: not blank and no block start (heading, quote, list item, table row, fence, break)
+Ed.lpParaText = t => !!t.trim() && !/^ {0,3}(#{1,6}([ \t]|$)|>|[-*+]([ \t]|$)|\d{1,9}[.)]([ \t]|$)|\||```|~~~)/.test(t) && !Ed.HR_RE.test(t);
+Ed.lpCx = function (doc, ln, frs) {
+  const n = ln.number, fm = Ed.lpFm(doc);
+  if (n <= fm) return "lit";
+  if (frs.has(n)) return frs.has(n - 1) && !Ed.CB_FENCE.test(ln.text) ? "lit" : null;
+  // one walk answers for every text line of its paragraph: the next visible line of the same build reuses it
+  const M = Ed._sxm;
+  if (M && M.doc === doc && n >= M.a && n <= M.b) return M.r;
+  const P = k => k > fm && k >= 1 && k <= doc.lines && !frs.has(k) && Ed.lpParaText(doc.line(k).text);
+  let u = 0;
+  if (Ed.SX_RE.test(ln.text)) { if (!P(n - 1)) return null; u = n; }
+  else {
+    if (!P(n)) return null;
+    for (let k = n + 1; k <= doc.lines && k - n <= Ed.SX_CAP; k++) {
+      if (!frs.has(k) && Ed.SX_RE.test(doc.line(k).text)) { u = k; break; }
+      if (!P(k)) { Ed._sxm = { doc, a: n, b: k - 1, r: null }; return null; }
+    }
+    if (!u) return null;
+  }
+  let s0 = u - 1;
+  while (s0 - 1 >= 1 && u - s0 <= Ed.SX_CAP && P(s0 - 1)) s0--;
+  const lv = doc.line(u).text.trim()[0] === "=" ? "1" : "2";
+  let ok = !/^( {4}| {0,3}\t)/.test(doc.line(s0).text);   // 4+ columns: indented code, no paragraph
+  // the line above the paragraph is a list item / quote / table row: the text is its lazy continuation,
+  // and a setext underline cannot be one (4.3) -> "---" there is a break
+  if (ok && s0 - 1 > fm && s0 - 1 >= 1 && /^[ \t]*(>|[-*+]([ \t]|$)|\d{1,9}[.)]([ \t]|$)|\|)/.test(doc.line(s0 - 1).text)) ok = false;
+  Ed._sxm = { doc, a: s0, b: u - 1, r: ok ? "sx" + lv : null };
+  return ok ? (n === u ? "sxu" + lv : "sx" + lv) : null;
 };
 /* #331: the line numbers (1-based) of every row of every closed fence of doc, delimiters included
    (with or without a language). Live preview gives those rows the line class HyperMD-codeblock, which
