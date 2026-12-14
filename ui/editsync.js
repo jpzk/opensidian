@@ -69,6 +69,7 @@ const EdSync = {
     if (!d) return false;
     const sel = cm.state.selection.map(cm.state.changes(d));
     if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // the fresh state carries the CURRENT plugin extensions (Ed.setText)
+    if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
     cm.setState(CMs.EditorState.create({ doc: t, selection: sel, extensions: v._ext }));
     v._fresh = null; v._Ld = null; v._snap = null;
     return true;
