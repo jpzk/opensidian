@@ -369,14 +369,19 @@
      Its rows are not settings rows: sRowsShown / sEnabledShown stay what they were.
      Census: [cpa:<grants>,<outdated>,<seq>] on the community pane once the list answered, and
      [cpar:<x>,<y>] = the centre of the first Revoke button (the harness clicks it). */
-  let saList = null, saSeq = 0, saBusy = false;
+  /* dev-red3: every rebuild of the community pane (host.refresh after a native "allow plugin code"
+     answer, a Revoke) makes a NEW, empty card while saList still held the last answer: [cpa:] named
+     grants the page did not show and [cpar:] was missing until the list call came back (spawnconsent
+     red on develop fae97a01, JD1). The card now shows the last answer at once (saLast, no seq bump)
+     and the fresh answer replaces it, so the page and the census never disagree. */
+  let saList = null, saSeq = 0, saBusy = false, saLast = null;
   function buildAllowed(pg) {
     if (typeof inv !== "function") return;
     const sec = el("div", "ssec", "Allowed programs"); sec.id = "cpallowh";
     const note = el("div", "sdesc cpa-note"); note.id = "cpallownote";
     const card = el("div", "scard"); card.id = "cpallow";
     pg.append(sec, note, card);
-    const paint = r => {
+    const paint = (r, cached) => {
       if (!card.isConnected) return;
       note.textContent = String(r && r.note || "");
       card.innerHTML = "";
@@ -394,9 +399,10 @@
         r2.dataset.grant = String(g.plugin) + "|" + String(g.program);
         r2.dataset.status = String(g.status || "");
       }
-      saList = gs; saSeq++; updateTitle();
+      saList = gs; if (!cached) { saLast = r; saSeq++; } updateTitle();
     };
-    inv("spawn_allow_list").then(paint, e => { note.textContent = "Allowed programs: " + String(e && e.message || e); });
+    if (saLast) paint(saLast, true);
+    inv("spawn_allow_list").then(r => paint(r, false), e => { note.textContent = "Allowed programs: " + String(e && e.message || e); });
   }
   async function revokeAllowed(g) {
     if (saBusy) return; saBusy = true;

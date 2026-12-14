@@ -2777,6 +2777,37 @@ pub(crate) fn cfg_try_update(ops: &[cfgstore::Op]) -> Result<(), String> {
     }
 }
 
+/* dev-red3: the update check's bookkeeping file (updates.rs "the update state file"), next to
+   the config. Same shape as cfg_value / cfg_update: a confined window asks the spawner (it has no
+   rule on $HOME), an unconfined one does the locked RMW itself (cfgstore::update_state_in: only
+   the update-state Ops, atomic rename, 0600). */
+fn upd_state_path() -> PathBuf {
+    cfg_path().with_file_name(updates::STATE_FILE)
+}
+
+pub(crate) fn upd_state_value() -> serde_json::Value {
+    if let Some(c) = spawner::client() {
+        return c.read_upd_state().unwrap_or_else(|e| {
+            eprintln!("update state read failed: {e}");
+            serde_json::json!({})
+        });
+    }
+    cfgstore::read_value_in(&vaultlock::env_lock_dir(), &upd_state_path())
+}
+
+pub(crate) fn upd_state_try_update(ops: &[cfgstore::Op]) -> Result<(), String> {
+    match spawner::client() {
+        Some(c) => c.upd_state(ops),
+        None => cfgstore::update_state_in(&vaultlock::env_lock_dir(), &upd_state_path(), ops).map(|_| ()),
+    }
+}
+
+pub(crate) fn upd_state_update(ops: &[cfgstore::Op]) {
+    if let Err(e) = upd_state_try_update(ops) {
+        eprintln!("update state write failed: {e}");
+    }
+}
+
 /// #144 toggle 3: the network choke point (security::net_check) with the current config.
 /// Called first by every outbound path; `every_outbound_path_goes_through_the_choke_point` pins it.
 pub(crate) fn net_allowed(what: &str) -> Result<(), String> {
@@ -3514,6 +3545,12 @@ impl spawner::Handler for LiveSpawner {
     }
     fn read_cfg(&self) -> serde_json::Value {
         cfgstore::read_value_in(&vaultlock::env_lock_dir(), &cfg_path())
+    }
+    fn upd_state(&self, ops: &[cfgstore::Op]) -> Result<(), String> {
+        cfgstore::update_state_in(&vaultlock::env_lock_dir(), &upd_state_path(), ops).map(|_| ())
+    }
+    fn read_upd_state(&self) -> serde_json::Value {
+        cfgstore::read_value_in(&vaultlock::env_lock_dir(), &upd_state_path())
     }
     fn list_dirs(&self, path: &str) -> Vec<String> {
         list_dirs_here(path)
@@ -11221,6 +11258,18 @@ mod tests {
         assert!(cmds.iter().any(|l| l.contains("fn spawn_allow_list(")) && cmds.iter().any(|l| l.contains("fn spawn_allow_revoke(")));
         let reg = &src[src.find("generate_handler![").unwrap()..];
         assert!(reg.contains("spawn_allow_list, spawn_allow_revoke"), "the Settings commands are not registered");
+    }
+
+    /// dev-red3: a rebuilt Allowed programs card shows the last list at once (no empty card
+    /// whose census still claims [cpa:] grants without a [cpar:] Revoke), then the fresh answer
+    #[test]
+    fn allowed_programs_rebuild_shows_the_last_answer_at_once() {
+        let js = include_str!("../../ui/plugins/settings.js");
+        let f = &js[js.find("function buildAllowed(").expect("buildAllowed")..];
+        let f = &f[..f.find("async function revokeAllowed(").expect("revokeAllowed")];
+        let (cached, fresh) = (f.find("if (saLast) paint(saLast, true);").expect("cached paint"), f.find("inv(\"spawn_allow_list\")").expect("list call"));
+        assert!(cached < fresh, "the cached paint must come before the list call");
+        assert!(f.contains("if (!cached) { saLast = r; saSeq++; }"), "only a fresh answer is remembered and counted");
     }
 
     // tab-dataloss: the slow-write hook is inert unless set to a sane value
