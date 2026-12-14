@@ -10,8 +10,12 @@
    not owned by the current user.
 
    claim sends one line, {"opensidian_claim": {...}} (not MCP), to the app that has the
-   file's vault open: "the file at <path> with content hash H was written by me". When no
-   running app takes it, the claim is spooled as one 0600 file under
+   file's vault open: "the file at <path> with content hash H was written by me", with the
+   claim token of the agent that started it (a parent process of the claim command; the
+   app writes one per allowed connection, next to the socket, named for the program that
+   started the bridge). A running app takes claims for its vault only with that token and
+   only from a process that program started; one it refuses is not kept. When no running
+   app has the vault open, the claim is spooled as one 0600 file under
    <app data>/provenance/spool/ (0700) and matched by hash on the app's next start. A
    claim can only ever label text as agent-written (mcp-core provenance rules). */
 #[cfg(unix)]
@@ -201,7 +205,17 @@ mod imp {
 
     /// `claim` over several socket dirs (the random tmp dirs of ours)
     pub fn claim_in(req: &ClaimReq, sock_dirs: &[PathBuf], uid: u32, spool_dir: &Path) -> Result<ClaimOutcome, String> {
-        let line = serde_json::json!({ CLAIM_KEY: req }).to_string() + "\n";
+        // the claim token of the agent that started us (or a parent of ours), per socket
+        let lineage = super::super::sock::lineage(std::process::id());
+        let token_for = |sock: &Path| -> Option<String> {
+            let (dir, name) = (sock.parent()?, sock.file_name()?.to_str()?);
+            lineage.iter().map(|p| Some(*p)).chain([None]).find_map(|a| {
+                let t = super::super::sock::read_private(&dir.join(super::super::sock::claim_token_name(name, a)), uid, 256)?;
+                let t = t.trim();
+                (t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit())).then(|| t.to_string())
+            })
+        };
+        let mut refused = None;
         let mut socks: Vec<PathBuf> = sock_dirs
             .iter()
             .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
@@ -212,6 +226,11 @@ mod imp {
             if super::super::sock::check_owner(&p, uid).is_err() {
                 continue;
             }
+            let mut msg = serde_json::json!({ CLAIM_KEY: req });
+            if let Some(t) = token_for(&p) {
+                msg["token"] = t.into();
+            }
+            let line = msg.to_string() + "\n";
             let Ok(mut s) = UnixStream::connect(&p) else { continue };
             let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
             let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(5)));
@@ -222,9 +241,17 @@ mod imp {
             if BufReader::new(&s).take(4096).read_line(&mut ans).is_err() {
                 continue;
             }
-            if serde_json::from_str::<serde_json::Value>(&ans).ok().and_then(|v| v["ok"].as_bool()) == Some(true) {
+            let ans = serde_json::from_str::<serde_json::Value>(&ans).unwrap_or_default();
+            if ans["ok"].as_bool() == Some(true) {
                 return Ok(ClaimOutcome::Sent);
             }
+            if let Some(why) = ans["refused"].as_str() {
+                refused = Some(clean(why, 400));
+            }
+        }
+        // the app that has this vault open refused it: not kept for later either
+        if let Some(why) = refused {
+            return Err(why);
         }
         spool(req, spool_dir).map(ClaimOutcome::Spooled)
     }
@@ -493,6 +520,33 @@ mod tests {
             assert_eq!(serde_json::from_value::<ClaimReq>(v[CLAIM_KEY].clone()).unwrap(), req());
         }
         assert!(!spool.exists(), "nothing spooled");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn mcp_claim_sends_the_token_of_the_agent_above_it_and_a_refusal_is_not_spooled() {
+        use crate::mcp::sock;
+        let d = tmp("tok");
+        let socks = d.join("run");
+        fs::create_dir_all(&socks).unwrap();
+        let l = UnixListener::bind(socks.join("mcp-cccccccccccc.sock")).unwrap();
+        let srv = std::thread::spawn(move || {
+            let (s, _) = l.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&s).read_line(&mut line).unwrap();
+            (&s).write_all(b"{\"ok\":false,\"status\":null,\"refused\":\"connect the agent first\"}\n").unwrap();
+            line
+        });
+        // the token written for the program that started this process
+        let tok = "0123456789abcdef0123456789abcdef";
+        let f = socks.join(sock::claim_token_name("mcp-cccccccccccc.sock", sock::ppid(std::process::id())));
+        sock::write_private(&f, tok).unwrap();
+        let spool = d.join("spool");
+        assert_eq!(claim(&req(), &socks, sock::uid(), &spool), Err("connect the agent first".to_string()));
+        let v: serde_json::Value = serde_json::from_str(&srv.join().unwrap()).unwrap();
+        assert_eq!(v["token"], tok, "the token goes with the claim");
+        assert_eq!(serde_json::from_value::<ClaimReq>(v[CLAIM_KEY].clone()).unwrap(), req());
+        assert!(!spool.exists(), "a claim the app of the vault refused is not kept");
         let _ = fs::remove_dir_all(&d);
     }
 

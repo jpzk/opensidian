@@ -753,24 +753,40 @@ recovery's newest other version; without one it waits as usual.
    `PostToolUse` hook on Edit/Write/MultiEdit; other harnesses get the
    same CLI command for their own hook mechanisms.
 2. **CLI by the agent**: the agent runs `opensidian claim …` itself
-   (one shell call, no MCP session).
+   (one shell call, no MCP request of its own; the agent's connection
+   must be up, see below).
 3. **MCP tool** `provenance_claim(path, hash, …)` for clients that are
    connected anyway.
 
 `opensidian claim` talks to the same socket as the bridge, with a tiny
-non-MCP request and the same-user check. There is no client token: any
-program running as the same user can send a claim and give any name,
-so a claim is a label, not proof. It is shown as
-"<name>, claimed (unverified)" (`verified: false` in the provenance
-segments agents read), and every claim the app takes is logged in the
-agent activity feed with the note and the process that sent it (pid
-and parent program from the socket's peer credentials where the OS
-gives them, else "the claim spool"). Claims are taken only while
-Agent access is on for that vault, and at most 240 per minute per
-vault (claim size and count limits as for `provenance_claim`). If the
-app isn't running, the claim is spooled under
-`<app data>/provenance/spool/` and matched by hash on the next start
-with access on; a spooled claim that is never taken expires.
+non-MCP request and the same-user check. Any program running as the
+same user can reach the socket and give any name, so a claim is a
+label, not proof. It is shown as "<name>, claimed (unverified)"
+(`verified: false` in the provenance segments agents read), and every
+claim the app takes is logged in the agent activity feed with the note
+and the process that sent it (pid and parent program from the socket's
+peer credentials where the OS gives them, else "the claim spool").
+Claims are taken only while Agent access is on for that vault, and at
+most 240 per minute per vault (claim size and count limits as for
+`provenance_claim`).
+
+On top of that a running app wants a claim token. It is made when the
+user allows the agent's connection: 128 random bits, kept in memory and
+in a 0600 file next to the socket named for the program that started
+the bridge (the agent). `opensidian claim` looks for the file of each
+program above it and sends the token. A running app takes a claim for
+its vault only with the token of a live connection and only from a
+process the agent program started (its process line, from the socket's
+peer credentials); the file goes when the connection ends. Any other
+claim for that vault is refused with a clear message and is not
+spooled. The token only narrows which processes can claim while the
+agent is connected; a claim stays "claimed (unverified)". If the app
+isn't running, the claim is spooled under `<app data>/provenance/spool/`
+and matched by hash on the next start with access on; a spooled claim
+carries no token and a spooled claim that is never taken expires. Where
+the OS gives no process line (macOS today) the token is written for any
+program of the user, so there it only proves that an allowed connection
+is live.
 
 #### Rules that keep claims honest
 

@@ -12,11 +12,14 @@
 # What it does, as an agent harness with a post-edit hook would:
 #   1. temp HOME with a vault of two notes; agent access on (Suggest, the default).
 #   2. starts the app on that vault under Xvfb and waits for its agent socket.
-#   3. hooked.md: appends a line on disk from outside, then at once runs
-#      `opensidian claim <path> --client test` (the hook; before the watcher's tick).
+#   3. with no agent connected, `opensidian claim` for the vault is refused (rc != 0, a
+#      reason given) and nothing is spooled.
+#   4. `opensidian --mcp` (the first-connect question is answered Allow with xdotool, as
+#      in mcp-smoke.sh). Then, as the agent's hook (a process the agent started, as the
+#      bridge is): hooked.md: appends a line on disk, then at once runs
+#      `opensidian claim <path> --client test` (before the watcher's tick).
 #      later.md: appends a line, waits for the watcher to see it, then claims it.
-#   4. waits for the watcher, then `opensidian --mcp` (the first-connect question is
-#      answered Allow with xdotool, as in mcp-smoke.sh) and note_read provenance=true on
+#   5. note_read provenance=true on
 #      both notes: the appended text must be one agent_claimed segment (client "test"),
 #      everything before it unknown, nothing external.
 # Output: timestamped log; last line "RESULT: PASS" | "RESULT: FAIL <why>" (rc 0 / 1).
@@ -67,17 +70,14 @@ say "app pid $AP listening: $(stat -c '%a %n' "$W/run/opensidian" "$SOCK" | tr '
 
 # let the watcher take its first (seeding) walk before anything changes
 sleep 3
-printf 'Added by the agent with its own tool.\n' >> "$W/vault/hooked.md"
-"$APP" claim "$W/vault/hooked.md" --client test || fail "opensidian claim hooked.md failed"
-say "hooked.md: edited on disk and claimed at once (before the watcher's tick)"
-printf 'Added by the agent, claimed after the watcher saw it.\n' >> "$W/vault/later.md"
-sleep 3 # a few watcher ticks (1 s each): the outside edit of later.md is seen first
-"$APP" claim "$W/vault/later.md" --client test || fail "opensidian claim later.md failed"
-say "later.md: edited on disk, seen by the watcher, then claimed"
-sleep 3
-say "app log, agent lines:"; grep '^\[agent\]' "$W/app.log" | sed 's/^/    /'
+agent_lines() { say "app log, agent lines:"; grep '^\[agent\]' "$W/app.log" | sed 's/^/    /'; }
+# no agent connected: the running app refuses a claim for its vault, and it is not kept
+if "$APP" claim "$W/vault/hooked.md" --client test 2>"$W/claim0.err"; then fail "a claim without a connected agent was taken"; fi
+grep -q 'connected agent' "$W/claim0.err" || fail "refused claim without the reason: $(cat "$W/claim0.err")"
+[ -z "$(find "$W" -path '*provenance/spool/*' -type f)" ] || fail "a refused claim was spooled"
+say "a claim without a connected agent: refused ($(head -c 120 "$W/claim0.err")), nothing spooled"
 
-python3 - "$APP" "$W/vault" <<'PY' || fail "provenance checks failed (see above)"
+python3 - "$APP" "$W/vault" <<'PY' || { agent_lines; fail "provenance checks failed (see above)"; }
 import json, subprocess, sys, threading, time, queue
 app, vault = sys.argv[1], sys.argv[2]
 def log(m): print(time.strftime("[%H:%M:%S]"), "mcp-claim-smoke:", m, flush=True)
@@ -120,6 +120,22 @@ r = reply(send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {
 check("result" in r, "initialize accepted after Allow")
 send("notifications/initialized", notify=True)
 
+# the agent's hook (a process the agent started, as the bridge is): claims need the agent's
+# connection, so they come after the Allow
+def claim(name):
+    c = subprocess.run([app, "claim", f"{vault}/{name}", "--client", "test"], capture_output=True, text=True)
+    if c.returncode != 0: raise SystemExit(f"FAILED: opensidian claim {name} rc={c.returncode}: {c.stderr.strip()}")
+def append(name, line):
+    with open(f"{vault}/{name}", "a", encoding="utf-8") as f: f.write(line)
+append("hooked.md", "Added by the agent with its own tool.\n")
+claim("hooked.md")
+log("hooked.md: edited on disk and claimed at once (before the watcher's tick)")
+append("later.md", "Added by the agent, claimed after the watcher saw it.\n")
+time.sleep(3) # a few watcher ticks (1 s each): the outside edit of later.md is seen first
+claim("later.md")
+log("later.md: edited on disk, seen by the watcher, then claimed")
+time.sleep(3)
+
 old = "# {t}\n\nThis line was here before.\n"
 for name, title in (("hooked.md", "Hooked"), ("later.md", "Later")):
     text = open(f"{vault}/{name}", encoding="utf-8").read()
@@ -139,5 +155,6 @@ for name, title in (("hooked.md", "Hooked"), ("later.md", "Later")):
     check("claimed (unverified)" in b.get("client", "") and b.get("verified") is False, f"{name}: the claim is shown unverified ({b})")
 p.stdin.close(); p.wait(timeout=10)
 PY
+agent_lines
 say "app still alive: $(kill -0 "$AP" 2>/dev/null && echo yes || echo no)"
 echo "RESULT: PASS"
