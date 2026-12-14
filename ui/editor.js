@@ -2155,6 +2155,113 @@ Ed.caretRepaint = function (u) {
      DOM caret in the hidden mk once this listener has run (k5/k6 on a35fd3a: [crt:hid] 0.5 s later) */
   requestAnimationFrame(() => Ed.tcarFix(view)); setTimeout(() => Ed.tcarFix(view), 150);
 };
+/* #538: Appearance > Font "Cursor style" — the 7 DECSCUSR shapes. 0 Default = NOTHING here: no layer,
+   the native WebKit caret this editor always painted (above), byte-identical behaviour. 1..6 = a
+   cursor-ONLY CodeMirror layer (CMv.layer, like drawSelection's cursor layer but without replacing
+   the native selection painting) in a per-view Compartment, swapped live on every open view
+   (split panes included) by Ed.setCaretStyle; the native caret is hidden on that view only
+   (.cm-editor.os-cst, style.css). The marker is computed in CM's own measure phase from two
+   coordsAtPos reads at the main head (no layout pass of our own per keystroke):
+     block     the grapheme under the head (findClusterBreak: a CJK glyph / surrogate pair / combining
+               sequence is ONE cell of its real advance; RTL: min + |dx| of the two edges), line end
+               or a zero-width (hidden-markup) cell = defaultCharacterWidth; translucent caret colour
+               on top, so the glyph under it stays readable (theme colours, light + dark)
+     underline the same width, 2px at the bottom of the caret's line fragment
+     bar       2px wide, the caret's full height (the Default native caret is ~1px)
+   Blinking = a CSS animation on the layer, restarted on every selection change (the animation-name
+   flip CM uses); steady = none. Hidden while the editor has no focus, like the native caret.
+   prefers-reduced-motion is NOT applied: the user picks blinking explicitly and a steady twin of
+   every shape exists. Census [cst:] (Ed.cstTok, gate phase caretstyle). */
+Ed.CS_KIND = ["native", "block", "block", "underline", "underline", "bar", "bar"];
+Ed.CSTYLE = 0;
+Ed.CS_COMP = null;                        // the Compartment + tracker are made on the first mount (CMs/CMv load later in this file)
+Ed._csViews = new Set();
+Ed._csExt = [];
+Ed.csCell = function (view, head) {        // [left, right] x of the grapheme at head, or null (line end / no box)
+  const line = view.state.doc.lineAt(head);
+  if (head >= line.to) return null;
+  const next = line.from + CMs.findClusterBreak(line.text, head - line.from);
+  const a = view.coordsAtPos(head, 1), b = view.coordsAtPos(next, -1);
+  if (!a || !b || Math.abs(a.top - b.top) > 1) return null;
+  const l = Math.min(a.left, b.left), w = Math.abs(b.left - a.left);
+  return w >= 1 ? [l, l + w] : null;
+};
+Ed.csExt = function (n) {
+  if (!n) return [];
+  if (Ed._csExt[n]) return Ed._csExt[n];
+  const kind = Ed.CS_KIND[n], blink = n % 2 === 1, cls = "os-caret os-caret-" + kind;
+  const layer = CMv.layer({
+    above: true,
+    class: "os-caret-layer" + (blink ? " os-caret-blink" : " os-caret-steady"),
+    markers(view) {
+      const sel = view.state.selection.main, head = sel.head, as = sel.empty ? sel.assoc || 1 : (head > sel.anchor ? -1 : 1);
+      const m = CMv.RectangleMarker.forRange(view, cls, CMs.EditorSelection.cursor(head, as))[0];
+      if (!m) return [];
+      if (kind === "bar") return [new CMv.RectangleMarker(cls, m.left, m.top, 2, m.height)];
+      const p = view.coordsAtPos(head, as);
+      if (!p) return [];
+      const bx = p.left - m.left, by = p.top - m.top;     // the layer's origin in client coords
+      const c = Ed.csCell(view, head);
+      const left = c ? c[0] - bx : m.left, w = c ? c[1] - c[0] : view.defaultCharacterWidth;
+      return kind === "block" ? [new CMv.RectangleMarker(cls, left, m.top, w, m.height)]
+                              : [new CMv.RectangleMarker(cls, left, p.bottom - by - 2, w, 2)];
+    },
+    update(u, dom) {
+      if (blink && u.transactions.some(t => t.selection))
+        dom.style.animationName = dom.style.animationName === "os-cblink" ? "os-cblink2" : "os-cblink";
+      return u.docChanged || u.selectionSet;
+    },
+  });
+  return (Ed._csExt[n] = [layer, CMv.EditorView.editorAttributes.of({ class: "os-cst" })]);
+};
+// every editor view mounted here registers itself, so a pick reaches ALL of them (split panes, background tabs)
+Ed.csMountExt = function () {               // -> the two extensions every Ed.mount view carries
+  if (!Ed.CS_COMP) { Ed.CS_COMP = new CMs.Compartment(); Ed.csTrack = CMv.ViewPlugin.define(view => { Ed._csViews.add(view); return { destroy() { Ed._csViews.delete(view); } }; }); }
+  return [Ed.csTrack, Ed.CS_COMP.of(Ed.csExt(Ed.CSTYLE))];
+};
+Ed.setCaretStyle = function (n) {
+  n = Number.isInteger(n) && n >= 0 && n <= 6 ? n : 0;   // unknown -> Default (themefs::caret_style does the same)
+  if (n === Ed.CSTYLE) return;
+  Ed.CSTYLE = n;
+  for (const view of Ed._csViews) view.dispatch({ effects: Ed.CS_COMP.reconfigure(Ed.csExt(n)) });
+};
+/* census [cst:<setting>,<kind>,<w>,<h>,<blink>,<cw>,<lh>,<nat>,<on>/<views>] for the FOCUSED editor (none
+   focused = no token): kind/w/h/blink read off the drawn cursor element's COMPUTED style (native, 0,0,0 when
+   none is drawn); cw/lh = a DOM Range over the grapheme at the head (independent of the layer's
+   coordsAtPos maths; line end = a space cell); nat = the content's computed caret-color is not transparent;
+   on/views = connected views drawing a cursor layer / all connected editor views. */
+Ed.cstTok = function () {
+  let views = 0, on = 0, f = null;
+  for (const v of Ed._csViews) {
+    if (!v.dom.isConnected) continue;
+    views++;
+    if (v.scrollDOM.querySelector(":scope > .os-caret-layer")) on++;
+    if (v.hasFocus) f = v;
+  }
+  if (!f) return "";
+  const el = f.scrollDOM.querySelector(":scope > .os-caret-layer > .os-caret");
+  let kind = "native", w = 0, h = 0, bl = 0;
+  if (el) {
+    const cs = getComputedStyle(el), ls = getComputedStyle(el.parentNode);
+    kind = (el.className.match(/os-caret-(block|underline|bar)/) || [, "?"])[1];
+    w = Math.round(parseFloat(cs.width) || 0); h = Math.round(parseFloat(cs.height) || 0);
+    bl = [cs.animationName, ls.animationName].some(a => a && a !== "none") ? 1 : 0;
+  }
+  const head = f.state.selection.main.head, line = f.state.doc.lineAt(head);
+  let cw = f.defaultCharacterWidth, lh = f.defaultLineHeight;
+  if (head < line.to) {
+    const end = line.from + CMs.findClusterBreak(line.text, head - line.from);
+    const a = f.domAtPos(head, 1), b = f.domAtPos(end, -1);
+    try {
+      const r = document.createRange(); r.setStart(a.node, a.offset); r.setEnd(b.node, b.offset);
+      const rr = r.getBoundingClientRect();
+      if (rr.width >= 1) { cw = rr.width; lh = rr.height; }
+    } catch (_) { }
+  } else { const p = f.coordsAtPos(head, -1); if (p) lh = p.bottom - p.top; }
+  const cc = getComputedStyle(f.contentDOM).caretColor || "";
+  const nat = cc === "transparent" || /rgba\([^)]*,\s*0\)$/.test(cc) ? 0 : 1;
+  return " [cst:" + Ed.CSTYLE + "," + kind + "," + w + "," + h + "," + bl + "," + Math.round(cw) + "," + Math.round(lh) + "," + nat + "," + on + "/" + views + "]";
+};
 /* gh #75 / blankcaret H-typed (T2 099): "- [ ] " TYPED by hand leaves the native caret in the text node
    that took the last space, which is now inside the hidden "[ ] " mk (display:none, no box). Since
    @codemirror/view 6.44 (#448: "avoid re-reading entire lines from the DOM when changes happen at the
@@ -2543,6 +2650,7 @@ Object.assign(Ed, {
     // marks the state; render(full) skips its bust while the doc is still that state.
     if (load) Ed.lpBust();
     if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // editor-api: the fresh state carries the CURRENT plugin extensions
+    if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
     v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
     v._fresh = load ? v.cm.state : null;
     v._Ld = null; v._snap = null;
@@ -2922,6 +3030,7 @@ Object.assign(Ed, {
       Ed.hlExt(v),
     ];
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
+    v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
     const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc: (v.lines || [""]).join("\n"), extensions: v._ext }) });
     Ed.styleOnce();
     const lp = v.lp;

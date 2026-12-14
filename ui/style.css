@@ -2670,6 +2670,21 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .cm-editor .cm-scroller .cm-cursor.cm-cursor,
 .cm-editor .cm-scroller .cm-dropCursor.cm-dropCursor { border-left-color: var(--caret-color, var(--text-normal)) }
 :where(input, textarea, [contenteditable]:not([contenteditable="false"])) { caret-color: var(--caret-color, var(--text-normal)) }
+/* #538 Cursor style (ui/editor.js Ed.csExt): styles 1..6 draw the cursor in a cursor-only CM layer and the
+   view carries .os-cst; Default (0) adds neither, so every rule here is inert for it. On such a view the
+   native caret is transparent ((0,5,0), beats the (0,4,0) colour rule above). The drawn cursor is shown
+   only while the editor has focus, like the native one. Block: the caret colour, translucent, so the glyph
+   under it stays readable on light and dark themes. Blink: CM's own 1.2 s step cycle, restarted on every
+   selection change by flipping os-cblink / os-cblink2 (identical keyframes). */
+.cm-editor.os-cst .cm-scroller .cm-content.cm-content { caret-color: transparent }
+.cm-editor .cm-scroller > .os-caret-layer { pointer-events: none }
+.cm-editor:not(.cm-focused) .cm-scroller > .os-caret-layer { display: none }
+.os-caret-layer > .os-caret { position: absolute; background: var(--caret-color, var(--text-normal)) }
+.os-caret-layer > .os-caret-block { opacity: .45 }
+.os-caret-layer.os-caret-blink { animation: os-cblink 1.2s steps(1) infinite }
+.os-caret-layer.os-caret-steady { animation: none }
+@keyframes os-cblink { 0% { opacity: 1 } 50% { opacity: 0 } 100% { opacity: 1 } }
+@keyframes os-cblink2 { 0% { opacity: 1 } 50% { opacity: 0 } 100% { opacity: 1 } }
 /* gh-icons #20: inline monochrome glyph in an icon-only button (replaces a text pictograph);
    inline at 12px, on the text's middle, so the button keeps its line box */
 svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block; pointer-events: none }

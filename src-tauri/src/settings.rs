@@ -95,6 +95,10 @@ const BACKED: &[(&str, &str, &str)] = &[
     // Edgy, Linux only — see WC_ROW below), the vault's appearance.json "opensidianWindowCorners"
     // (themefs::window_corners / set_window_corners, absent = round); VAULT_KEYS below.
     ("appearance", WC_LABEL, "opensidianWindowCorners"),
+    // issue #538: the Opensidian-only Appearance > Font "Cursor style" overlay row (7 DECSCUSR
+    // styles, all platforms — see CS_LABEL below), the vault's appearance.json
+    // "opensidianCaretStyle" (themefs::caret_style / set_caret_style, absent = 0 Default).
+    ("appearance", CS_LABEL, "opensidianCaretStyle"),
 ];
 
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
@@ -116,6 +120,7 @@ pub const VAULT_KEYS: &[&str] = &[
     "monospaceFontFamily",
     "opensidianWindowCorners",
     "accentColor",
+    "opensidianCaretStyle",
 ];
 
 /// nav entry -> tab id used in structure.tsv's first column
@@ -178,6 +183,13 @@ pub const WC_LABEL: &str = "Window corners";
 const WC_DESC: &str = "Round the corners of the Opensidian window like other desktop apps. Corners are always square while the window is maximized, fullscreen or tiled.";
 /// rows the #439 overlay adds to the model on this platform (1 on Linux, 0 elsewhere)
 pub const WC_ROW: usize = if cfg!(target_os = "linux") { 1 } else { 0 };
+/* issue #538 (operator 2026-12-14: "in appearance settings create a new pull down that allows
+   changing the cursor from the existing caret. we want all of them"). An Opensidian-only OVERLAY
+   row (structure.tsv stays the untouched oracle), Appearance > Font right under "Quick font size
+   adjustment", ALL platforms. Live dropdown (ui/main.js csCtl: the app's .ctxmenu, the 7 DECSCUSR
+   styles) on appearance.json "opensidianCaretStyle" (BACKED above, themefs::caret_style). */
+pub const CS_LABEL: &str = "Cursor style";
+const CS_DESC: &str = "Shape of the text cursor in the editor: block, underline or bar, blinking or steady. Default keeps the standard cursor.";
 /// (tab, label) rows the model drops from a kept pane
 pub const REMOVED_ROWS: &[(&str, &str)] = &[
     ("general", "Receive early access versions"),
@@ -324,7 +336,23 @@ fn parse_rows() -> Vec<Row> {
             row.desc = HELP_DESC;
         }
         let icon_row = f[0] == "appearance" && f[2] == "Custom app icon";
+        let quickfont_row = f[0] == "appearance" && f[2] == "Quick font size adjustment";
         out.push(row);
+        if quickfont_row {
+            let key = key_for("appearance", CS_LABEL);
+            out.push(Row {
+                tab: "appearance",
+                section: Some(f[1]),
+                label: CS_LABEL,
+                desc: CS_DESC,
+                control: Control::Dropdown,
+                default_shown: "Default",
+                shot: f[6],
+                key,
+                action: None,
+                enabled: key.is_some(),
+            });
+        }
         if icon_row && WC_ROW == 1 {
             let key = key_for("appearance", WC_LABEL);
             out.push(Row {
@@ -602,9 +630,9 @@ mod tests {
         // and the General overlay (goal/settings-general): -2 dropped rows, +1 plugin API row
         let removed = data.iter().filter(|l| { let f: Vec<&str> = l.split('\t').collect(); REMOVED_ROWS.iter().any(|(t, r)| *t == f[0] && *r == f[2]) }).count();
         assert_eq!(removed, REMOVED_ROWS.len(), "a REMOVED_ROWS entry names no transcript row");
-        // + the #439 Window corners overlay row (Linux only, WC_ROW)
-        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW, rows().len(), "a transcript line was silently dropped");
-        assert_eq!(rows().len(), 70 + WC_ROW, "row count changed — update R30 and the smoke census");
+        // + the #439 Window corners overlay row (Linux only, WC_ROW) + the #538 Cursor style overlay row
+        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW + 1, rows().len(), "a transcript line was silently dropped");
+        assert_eq!(rows().len(), 71 + WC_ROW, "row count changed — update R30 and the smoke census");
     }
 
     #[test]
@@ -673,7 +701,27 @@ mod tests {
         // 16 -> 17 on Linux (issue #439): Appearance > "Window corners" (Opensidian-only overlay row,
         // Linux only) is live on appearance.json opensidianWindowCorners, recorded in
         // /workspace/goal/win439/progress.md.
-        assert_eq!(enabled, 16 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 17 -> 18 on Linux, 16 -> 17 elsewhere (issue #538): Appearance > Font "Cursor style"
+        // (Opensidian-only overlay row, all platforms) is live on appearance.json
+        // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
+        assert_eq!(enabled, 17 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// issue #538: Appearance > Font carries "Cursor style" right under "Quick font size
+    /// adjustment" on every platform (live dropdown, default Default, on the Opensidian-namespaced
+    /// appearance.json key); the oracle transcript does not name it
+    #[test]
+    fn cursor_style_row_is_an_overlay_under_quick_font_size() {
+        assert!(!STRUCTURE_TSV.contains(CS_LABEL), "the #538 row must be an overlay, not a transcript edit");
+        let a: Vec<&Row> = rows().iter().filter(|r| r.tab == "appearance").collect();
+        let i = a.iter().position(|r| r.label == CS_LABEL).expect("no Cursor style row");
+        assert_eq!(a[i - 1].label, "Quick font size adjustment", "Cursor style is not right under Quick font size adjustment");
+        let r = a[i];
+        assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Font"), Control::Dropdown, "Default", Some("opensidianCaretStyle"), true));
+        assert!(VAULT_KEYS.contains(&"opensidianCaretStyle"));
+        assert!(!r.desc.to_lowercase().contains("obsidian"), "the description names the reference app");
+        assert_eq!(rows().iter().filter(|r| r.label == CS_LABEL).count(), 1, "Cursor style row duplicated");
+        assert_eq!(a.len(), 12 + WC_ROW, "Appearance pane rows: 11 transcript + Cursor style (+ Window corners on Linux)");
     }
 
     /// issue #439: Appearance > Advanced carries "Window corners" right under "Custom app icon" on
@@ -691,7 +739,7 @@ mod tests {
             assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Advanced"), Control::Dropdown, "Round", Some("opensidianWindowCorners"), true));
             assert!(VAULT_KEYS.contains(&"opensidianWindowCorners"));
             assert!(!r.desc.replace("Opensidian", "").to_lowercase().contains("obsidian"), "the description names the reference app");
-            assert_eq!(a.len(), 12, "Appearance pane rows: 11 transcript + Window corners");
+            assert_eq!(a.len(), 13, "Appearance pane rows: 11 transcript + Cursor style + Window corners");
         } else {
             assert!(wc.is_none(), "the Window corners row is Linux-only (native rounding elsewhere)");
         }
