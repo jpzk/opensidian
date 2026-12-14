@@ -83,7 +83,7 @@
   // "ja-JP" / "zh-Hans-CN" / "ru" -> a code we ship, or null (mirrors i18n.rs match_tag)
   function match(tag) {
     const p = String(tag || "").split(/[.@]/)[0].replace(/_/g, "-").split("-")[0].toLowerCase();
-    const m = { en: "en", zh: "zh-CN", ko: "ko", ru: "ru", es: "es", ja: "ja" }[p];
+    const m = { en: "en", zh: "zh-CN", ko: "ko", ru: "ru", es: "es", ja: "ja", fr: "fr", it: "it", de: "de", tr: "tr", vi: "vi", th: "th", id: "id", in: "id", hi: "hi", pt: "pt-BR" }[p];  // in = legacy Indonesian
     return m && LANGS.some(l => l[0] === m) ? m : null;
   }
   function autoLang() {

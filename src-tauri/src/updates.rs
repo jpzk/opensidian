@@ -1194,7 +1194,8 @@ mod tests {
 
     #[test]
     fn verdict_is_translated() {
-        for lang in ["es", "ja", "ko", "ru", "zh-CN"] {
+        // every shipped translation (all of i18n::LANGS but the English source)
+        for lang in crate::i18n::LANGS.iter().map(|l| l.0).filter(|l| *l != "en") {
             let c = Ctx { lang, seen: None, host: deb_host() };
             let r = check_with(&gh(json!([genuine("v0.6.1")]), ASC, SUMS), "0.6.0", &c).unwrap();
             let t = r["text"].as_str().unwrap();
