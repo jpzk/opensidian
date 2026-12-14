@@ -370,15 +370,19 @@
      Its rows are not settings rows: sRowsShown / sEnabledShown stay what they were.
      Census: [cpa:<grants>,<outdated>,<seq>] on the community pane once the list answered, and
      [cpar:<x>,<y>] = the centre of the first Revoke button (the harness clicks it). */
-  let saList = null, saSeq = 0, saBusy = false;
+  let saList = null, saLast = null, saSeq = 0, saBusy = false;
   function buildAllowed(pg) {
     if (typeof inv !== "function") return;
     const sec = el("div", "ssec", "Allowed programs"); sec.id = "cpallowh";
     const note = el("div", "sdesc cpa-note"); note.id = "cpallownote";
     const card = el("div", "scard"); card.id = "cpallow";
     pg.append(sec, note, card);
-    const paint = r => {
-      if (!card.isConnected) return;
+    // draw = the rows of one spawn_allow_list answer. A rebuild of this page (plugin reload, revoke,
+    // language switch) first redraws the LAST answer synchronously, so the list and its Revoke buttons
+    // never blink out while the new answer is on its way (saSeq counts answers only; a Revoke on such
+    // a row revokes that exact grant in the backend, and the fresh answer replaces the rows).
+    const draw = r => {
+      if (!card.isConnected) return null;
       note.textContent = String(r && r.note || "");
       card.innerHTML = "";
       const gs = Array.isArray(r && r.grants) ? r.grants : [];
@@ -395,8 +399,10 @@
         r2.dataset.grant = String(g.plugin) + "|" + String(g.program);
         r2.dataset.status = String(g.status || "");
       }
-      saList = gs; saSeq++; updateTitle();
+      return gs;
     };
+    const paint = r => { const gs = draw(r); if (!gs) return; saList = gs; saLast = r; saSeq++; updateTitle(); };
+    if (saLast) draw(saLast);
     inv("spawn_allow_list").then(paint, e => { note.textContent = "Allowed programs: " + String(e && e.message || e); });
   }
   async function revokeAllowed(g) {
