@@ -2192,7 +2192,8 @@ Ed.csExt = function (n) {
   const kind = Ed.CS_KIND[n], blink = n % 2 === 1, cls = "os-caret os-caret-" + kind;
   const layer = CMv.layer({
     above: true,
-    class: "os-caret-layer" + (blink ? " os-caret-blink" : " os-caret-steady"),
+    class: "os-caret-layer",                // ONE token: CM does dom.classList.add(class), a space would throw
+    mount(dom) { dom.classList.add(blink ? "os-caret-blink" : "os-caret-steady"); },
     markers(view) {
       const sel = view.state.selection.main, head = sel.head, as = sel.empty ? sel.assoc || 1 : (head > sel.anchor ? -1 : 1);
       const m = CMv.RectangleMarker.forRange(view, cls, CMs.EditorSelection.cursor(head, as))[0];
