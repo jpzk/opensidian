@@ -1467,8 +1467,17 @@ impl VaultTools {
         if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(ToolError::Invalid("`content_hash` must be the 64-digit sha256 hex of the file".into()));
         }
+        use crate::provenance::{CLAIMS_PENDING_PER_SESSION, CLAIM_NOTE_MAX, CLAIM_RANGES_MAX};
+        if let Some(n) = a.str("note") {
+            if n.chars().count() > CLAIM_NOTE_MAX {
+                return Err(ToolError::Invalid(format!("`note` is longer than {CLAIM_NOTE_MAX} characters")));
+            }
+        }
         let ranges = match a.get("ranges").and_then(Value::as_array) {
             None => None,
+            Some(rs) if rs.len() > CLAIM_RANGES_MAX => {
+                return Err(ToolError::Invalid(format!("at most {CLAIM_RANGES_MAX} `ranges` per claim")));
+            }
             Some(rs) => {
                 let mut out = Vec::new();
                 for r in rs {
@@ -1484,6 +1493,12 @@ impl VaultTools {
             }
         };
         let now = host.now_ms();
+        if self.state().claims.waiting_for(cx.session, now) >= CLAIMS_PENDING_PER_SESSION {
+            return Err(ToolError::Invalid(format!(
+                "{CLAIMS_PENDING_PER_SESSION} claims of this session are still waiting for their file change; \
+                 claim after the write lands"
+            )));
+        }
         // the file as it is now (it may not be visible to the app yet)
         let current = if host.exists(&p) { Some(read_note(host, &p)?) } else { None };
         if let (Some(text), Some(rs)) = (&current, &ranges) {

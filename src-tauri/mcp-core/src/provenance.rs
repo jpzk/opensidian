@@ -39,6 +39,14 @@ use crate::hunks::content_hash;
 
 /// Claims and file changes are matched within this window, either order.
 pub const CLAIM_WINDOW_MS: u64 = 2 * 60 * 1000;
+/// Longest claim `note` (code points), as the spool keeps it.
+pub const CLAIM_NOTE_MAX: usize = 200;
+/// Most `ranges` one claim may list.
+pub const CLAIM_RANGES_MAX: usize = 1024;
+/// Claims one agent session may have waiting for their file change.
+pub const CLAIMS_PENDING_PER_SESSION: usize = 64;
+/// Claims waiting in one vault in all; past this the oldest is dropped.
+pub const CLAIMS_PENDING_MAX: usize = 1024;
 
 /// Overlay file format version written by [`NoteProvenance::to_json`].
 pub const OVERLAY_VERSION: u64 = 1;
@@ -718,6 +726,12 @@ impl ClaimBook {
         dropped
     }
 
+    /// Live claims of `session` still waiting (expired ones dropped first).
+    pub fn waiting_for(&mut self, session: &str, now_ms: u64) -> usize {
+        self.expire(now_ms);
+        self.pending.iter().filter(|c| c.session == session).count()
+    }
+
     /// Remove and return the oldest live claim for `path` + `hash`.
     pub fn take(&mut self, path: &str, hash: &str) -> Option<Claim> {
         let h = norm_hash(hash);
@@ -743,6 +757,9 @@ impl ClaimBook {
                     }
                 }
             }
+        }
+        if self.pending.len() >= CLAIMS_PENDING_MAX {
+            self.pending.remove(0);
         }
         self.pending.push(claim);
         ClaimStatus::Pending

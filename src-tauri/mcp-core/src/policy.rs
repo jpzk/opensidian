@@ -78,6 +78,9 @@ pub enum RateClass {
     /// Proposals, comments and direct edits: anything that asks the user
     /// to look at or live with a change.
     Proposal,
+    /// `provenance_claim`: cheap, but each one is held for the claim
+    /// window, so it has its own budget ([`CLAIM_LIMIT`]).
+    Claim,
     /// Not rate limited here (ui_show is paced by the UI, inbox waits by
     /// their timeout).
     None,
@@ -129,7 +132,7 @@ pub const TOOLS: [ToolSpec; 24] = [
     // §12.6 own allowlist (1)
     t("command_run", Allowlist, RateClass::None),
     // §12.7 every mode (2)
-    t("provenance_claim", Always, RateClass::None),
+    t("provenance_claim", Always, RateClass::Claim),
     t("agent_inbox_wait", Always, RateClass::None),
 ];
 
@@ -185,6 +188,7 @@ impl fmt::Display for Refusal {
                 let what = match class {
                     RateClass::Read => "reads",
                     RateClass::Proposal => "proposals",
+                    RateClass::Claim => "claims",
                     RateClass::None => "calls",
                 };
                 write!(
@@ -209,6 +213,10 @@ pub struct RateLimit {
 impl RateLimit {
     pub const UNLIMITED: RateLimit = RateLimit { max: 0, window_ms: 0 };
 }
+
+/// `provenance_claim` budget per session: a hook claims each write once,
+/// so this is far above real use.
+pub const CLAIM_LIMIT: RateLimit = RateLimit { max: 60, window_ms: 60_000 };
 
 /// One vault's agent-access policy, as set in Settings › Agent access.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -341,6 +349,7 @@ impl Policy {
         match class {
             RateClass::Read => self.read_limit,
             RateClass::Proposal => self.proposal_limit,
+            RateClass::Claim => CLAIM_LIMIT,
             RateClass::None => RateLimit::UNLIMITED,
         }
     }

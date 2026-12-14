@@ -50,6 +50,12 @@ pub const CLUSTER_CELL: i64 = 1200;
 pub const MAX_SIZE: i64 = 100_000;
 /// Largest text an op may put on a card, in code points.
 pub const MAX_TEXT: usize = 100_000;
+/// Ops one `canvas_propose` / `canvas_edit` call may carry.
+pub const OPS_MAX: usize = 256;
+/// Nodes and edges of a canvas the agent tools read or change; a bigger
+/// canvas is refused with an error (the user still edits it in the app).
+pub const NODES_MAX: usize = 4096;
+pub const EDGES_MAX: usize = 8192;
 /// Search rings around the anchor before falling back to free space
 /// below everything.
 const MAX_RINGS: i64 = 60;
@@ -123,6 +129,8 @@ pub enum CanvasError {
     BadNode { index: usize, reason: String },
     BadEdge { index: usize, reason: String },
     BadQuery(String),
+    /// More nodes or edges than the agent tools handle.
+    TooLarge { what: &'static str, count: usize, max: usize },
 }
 
 impl fmt::Display for CanvasError {
@@ -134,6 +142,9 @@ impl fmt::Display for CanvasError {
             CanvasError::BadNode { index, reason } => write!(f, "node {index}: {reason}"),
             CanvasError::BadEdge { index, reason } => write!(f, "edge {index}: {reason}"),
             CanvasError::BadQuery(e) => write!(f, "{e}"),
+            CanvasError::TooLarge { what, count, max } => {
+                write!(f, "canvas has {count} {what}; agent tools handle at most {max}")
+            }
         }
     }
 }
@@ -274,6 +285,12 @@ impl Canvas {
         };
         let node_maps = take("nodes")?;
         let edge_maps = take("edges")?;
+        if node_maps.len() > NODES_MAX {
+            return Err(CanvasError::TooLarge { what: "nodes", count: node_maps.len(), max: NODES_MAX });
+        }
+        if edge_maps.len() > EDGES_MAX {
+            return Err(CanvasError::TooLarge { what: "edges", count: edge_maps.len(), max: EDGES_MAX });
+        }
         for (index, m) in node_maps.iter().enumerate() {
             check_node(m).map_err(|reason| CanvasError::BadNode { index, reason })?;
         }
@@ -896,6 +913,12 @@ impl CanvasOp {
         let arr = v.as_array().ok_or(OpError { index: 0, message: "ops must be an array".into() })?;
         if arr.is_empty() {
             return Err(OpError { index: 0, message: "ops is empty".into() });
+        }
+        if arr.len() > OPS_MAX {
+            return Err(OpError {
+                index: OPS_MAX,
+                message: format!("at most {OPS_MAX} ops per call ({} given); split the change", arr.len()),
+            });
         }
         arr.iter()
             .enumerate()

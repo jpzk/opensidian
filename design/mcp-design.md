@@ -215,6 +215,16 @@ Settings › Security, secrets/keychain, anything outside the vault.
   as `plugins.rs`.
 - Read size caps (`read_checked` pattern), bounded in-flight queue
   (`MAX_IN_FLIGHT` pattern), per-client rate limit.
+- Limits for agent requests (mcp-core): `provenance_claim` has its own
+  rate budget (60/min), a 200-character `note`, at most 1024 `ranges`,
+  and at most 64 claims of a session waiting for their file change;
+  at most 256 hunks or canvas ops per call; agent tools refuse a canvas
+  with more than 4096 nodes or 8192 edges. The proposal store is
+  bounded: 200 open proposals per session, 2 MiB per proposal, 2000
+  proposals and 32 MiB per vault (resolved ones are dropped first, open
+  ones never: the call is refused). Open proposals expire after 30 days
+  (the agent gets an `expired` outcome), resolved ones are forgotten
+  after 7 days, outcomes are kept for the 64 most recent sessions.
 - Note contents are untrusted input to the agent (prompt injection).
   With no network or spawn verbs, the worst case is a wrong edit, which
   is reviewed or snapshotted.
