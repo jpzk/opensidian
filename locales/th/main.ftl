@@ -530,7 +530,7 @@ excal-img-not-found = ไม่พบรูปภาพ “{ $name }” ใน�
 excal-img-too-large = รูปภาพ “{ $name }” มีขนาดใหญ่เกินกว่าจะโหลดได้
 excal-img-type = รูปภาพ “{ $name }” ไม่ใช่ประเภทรูปภาพที่รองรับ (PNG / JPEG / GIF / WebP / SVG)
 excal-img-malformed = รูปภาพ “{ $name }” เสียหายและไม่ได้โหลด
-excal-img-media-off = ไม่แสดงรูปภาพ: “Security › Render media” ปิดอยู่
+excal-img-media-off = ไม่แสดงรูปภาพ: “การตั้งค่า › ความปลอดภัย › เรนเดอร์สื่อ” ปิดอยู่
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = ปฏิทิน: เปิดมุมมอง
 cmd-calendar-core-open-weekly-note = ปฏิทิน: เปิดโน้ตประจำสัปดาห์
@@ -577,3 +577,72 @@ cal-sh-advanced = การตั้งค่าขั้นสูง
 cal-set-loc = แทนที่ภาษา (locale)
 cal-set-loc-desc = ตั้งค่านี้หากต้องการใช้ภาษา (locale) ที่ต่างจากค่าเริ่มต้น
 cal-loc-system = เหมือนระบบ ({ $lang })
+
+## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
+## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.
+## Security-sensitive: keep exactly what each switch allows, what "Off" refuses and that a restart is needed.
+
+# the Settings window itself, as the first step of a path "Settings › Security › …"
+settings-name = การตั้งค่า
+snav-security = ความปลอดภัย
+snav-core = ปลั๊กอินหลัก
+snav-community = ปลั๊กอินชุมชน
+snavh-core-plugins = ปลั๊กอินหลัก
+snavh-community-plugins = ปลั๊กอินชุมชน
+sec-section-network = เครือข่าย
+sec-section-media = สื่อและการเรนเดอร์
+sec-section-plugins = ปลั๊กอินและคลิปบอร์ด
+sec-section-engine = เอนจิน
+sec-remotemedia = โหลดทรัพยากรภายนอก
+sec-remotemedia-desc = แสดงรูปภาพ เสียง และวิดีโอจากที่อยู่ https:// ในโน้ต ปิด: จะแสดงตัวยึดตำแหน่งแทน และที่อยู่นั้นจะไม่ถูกส่งถึงหน้าเลย
+sec-pluginnet = อนุญาตเครือข่ายสำหรับปลั๊กอินชุมชน
+sec-pluginnet-desc = ปลั๊กอินชุมชนอาจส่งคำขอและเปิดรอรับการเชื่อมต่อได้ ปิด: คำขอและการรอรับการเชื่อมต่อของปลั๊กอินจะถูกปฏิเสธ โดยระบุชื่อสวิตช์นี้ ต้องเปิด “อนุญาตเครือข่าย”: ขณะที่สวิตช์นั้นปิดอยู่ (โหมดออฟไลน์) สวิตช์นี้จะถูกบังคับปิด และค่าของคุณจะกลับมาเมื่ออนุญาตเครือข่ายอีกครั้ง
+sec-offline = อนุญาตเครือข่าย
+sec-offline-desc = แอปอาจเข้าถึงเครือข่ายได้: ร้านปลั๊กอินและธีม การตรวจหาอัปเดต คำขอของปลั๊กอินและการรอรับการเชื่อมต่อ ปิด = โหมดออฟไลน์: ไม่มีส่วนใดของแอปเข้าถึงเครือข่ายได้เลย (รวมถึงปลั๊กอินชุมชน: สวิตช์ของปลั๊กอินด้านล่างจะถูกบังคับปิด) ลิงก์ยังคงเปิดในเบราว์เซอร์ของคุณหลังจากยืนยัน
+sec-vaultmedia = เรนเดอร์สื่อ
+sec-vaultmedia-desc = เรนเดอร์รูปภาพ PDF เสียง และวิดีโอจากห้องนิรภัยของคุณ ปิด: จะแสดงตัวยึดตำแหน่งแทน และไม่มีไฟล์ใดถูกส่งถึงตัวถอดรหัสเลย
+sec-webgl = WebGL
+sec-webgl-desc = ปิด: กราฟจะเปลี่ยนไปใช้ตัวเรนเดอร์ 2D ทันที โค้ดของปลั๊กอินจะไม่ได้รับบริบท WebGL ใหม่ (บริบทที่สร้างไว้ก่อนหน้าจะยังทำงานต่อจนกว่าจะโหลดใหม่)
+sec-canvas = HTML canvas
+sec-canvas-desc = ปิด: การวาด <canvas> และการอ่านพิกเซลจะถูกปฏิเสธในทุกเฟรมก่อนที่โค้ดใด ๆ ของหน้าจะทำงาน (มุมมองกราฟ การส่งออกรูปภาพของ Canvas และการเข้ารหัสรูปภาพที่วางใหม่จะหยุดทำงานและแจ้งให้ทราบ) หน้าจะโหลดใหม่เพื่อให้มีผล ข้อจำกัด: นี่คือการเสริมความแข็งแกร่ง ไม่ใช่กำแพง: WebKit ไม่มีสวิตช์สำหรับ canvas ดังนั้นปลั๊กอินชุมชนที่เชื่อถือแล้ว (ซึ่งเข้าถึงไฟล์และโปรแกรมได้อยู่แล้ว) ยังวาดได้ผ่าน worker ที่มี origin เดียวกัน เฟรมที่ยังโหลดไม่เสร็จ หรือโค้ดเนทีฟ
+sec-jit = JavaScript JIT
+sec-jit-desc = คอมไพเลอร์ JavaScript JIT ปิด: ช้าลง แต่พื้นที่การโจมตีเล็กลง ต้องรีสตาร์ท
+sec-pluginclipboard = คลิปบอร์ดสำหรับปลั๊กอินชุมชน
+sec-pluginclipboard-desc = โค้ดของปลั๊กอินชุมชนอาจอ่านและเขียนคลิปบอร์ดได้ ปิด: เมื่อมีปลั๊กอินโหลดบนหน้าแล้ว การอ่านและเขียนคลิปบอร์ดผ่านโปรแกรมจะถูกปฏิเสธสำหรับทุกส่วนบนหน้านั้น Ctrl+C / Ctrl+X / Ctrl+V และ คัดลอก / ตัด ในเมนูยังใช้ได้ ส่วนแถว วาง ในเมนูจะถูกปิดใช้งาน (ใช้ Ctrl+V) ปลั๊กอินยังคงเห็นสิ่งที่คุณวางเอง
+sec-appclipboard = คลิปบอร์ดของแอป
+sec-appclipboard-desc = การคัดลอก ตัด และวางของแอปเอง ปิด: Ctrl+C / Ctrl+X / Ctrl+V, Shift+Insert การวางด้วยคลิกกลาง และแถวคลิปบอร์ดในเมนูจะหยุดทำงาน ทั้งสำหรับแอปและปลั๊กอิน มีผลทันที
+sec-pluginspawn = ปลั๊กอินชุมชนเริ่มโปรแกรมได้
+sec-pluginspawn-desc = ปลั๊กอินชุมชนอาจเริ่มโปรแกรมได้ (ทุกครั้งที่เรียกใช้ยังคงถูกถาม) ปิด: ถูกปฏิเสธก่อนแสดงหน้าต่างใด ๆ รวมถึงการเปิดไฟล์หรือลิงก์ด้วยตัวเปิดของระบบ
+sec-mathjax = MathJax
+sec-mathjax-desc = ตัวแยกวิเคราะห์ TeX ของ MathJax (โหลดเมื่อต้องการ เช่น โดยปลั๊กอินที่เรียก loadMathJax) ปิด: ไฟล์ของมันจะถูกปฏิเสธ ตัวแยกวิเคราะห์จะไม่อยู่ในหน่วยความจำเลย และ loadMathJax จะล้มเหลวโดยระบุชื่อสวิตช์นี้ คณิตศาสตร์จะคงเป็นข้อความธรรมดา
+sec-prism = Prism
+sec-prism-desc = ตัวแยกโทเค็นโค้ดของ Prism (โหลดเมื่อต้องการ เช่น โดย loadPrism) ปิด: ไฟล์ของมันจะถูกปฏิเสธ ตัวแยกโทเค็นจะไม่อยู่ในหน่วยความจำเลย และ loadPrism จะล้มเหลวโดยระบุชื่อสวิตช์นี้ โค้ดจะคงเป็นข้อความธรรมดา
+sec-mermaid = Mermaid
+sec-mermaid-desc = เอนจินไดอะแกรม Mermaid (โหลดเมื่อต้องการ: โน้ตที่มีบล็อกโค้ด mermaid หรือปลั๊กอินที่เรียก loadMermaid) ปิด: ไฟล์ของมันจะถูกปฏิเสธ เอนจินจะไม่อยู่ในหน่วยความจำเลย และ loadMermaid จะล้มเหลวโดยระบุชื่อสวิตช์นี้ ไดอะแกรมจะคงเป็นข้อความธรรมดา
+sec-lockdown = โหมดล็อกดาวน์
+sec-lockdown-desc = ตั้งค่าทุกสวิตช์ด้านล่างเป็นค่าที่เข้มงวดที่สุด: ปลั๊กอินชุมชนไม่ทำงานในห้องนิรภัยใดเลย ไม่มีเครือข่าย ไม่มีสื่อ ไม่มี WebGL / canvas ไม่มี JIT ไม่มีการเรนเดอร์คณิตศาสตร์ / โค้ด / ไดอะแกรม ค่าของคุณเองจะถูกเก็บไว้และกลับมาเมื่อคุณปิดโหมดนี้ ต้องรีสตาร์ท
+sec-lockdownclipboard = โหมดล็อกดาวน์ › ปิดคลิปบอร์ดด้วย
+# "Forced on / off by <sec-lockdown | sec-why-offline | sec-canvas | sec-why-restart>." (also secmic-forced's $name)
+sec-forced-on = ถูกบังคับเปิดโดย { $name }
+sec-forced-off = ถูกบังคับปิดโดย { $name }
+sec-why-offline = อนุญาตเครือข่าย (ปิด)
+sec-why-restart = การรีสตาร์ท
+sec-restart-applies = มีผลหลังรีสตาร์ท
+sec-restart-now = รีสตาร์ทเดี๋ยวนี้
+sec-restart-unsaved = ไม่รีสตาร์ท: บันทึก { $files } ไม่ได้
+sec-restart-failed = รีสตาร์ท: { $error }
+sec-clip-also = ปิดคลิปบอร์ดด้วย
+sec-loading = กำลังโหลด…
+sec-unreadable = อ่านการตั้งค่าความปลอดภัยไม่ได้: { $error }
+sec-error = ความปลอดภัย: { $error }
+# the status-bar marker while the app runs in lockdown, and its tooltip
+sec-lockdown-marker = ล็อกดาวน์
+sec-lockdown-marker-title = โหมดล็อกดาวน์เปิดอยู่ (การตั้งค่า › ความปลอดภัย › โหมดล็อกดาวน์)
+# the in-app confirm before Lockdown mode is turned on (Cancel = the default, Enter)
+sec-ld-title = เปิดโหมดล็อกดาวน์หรือไม่
+sec-ld-breaks = สิ่งต่อไปนี้จะใช้ไม่ได้โดยตั้งใจจนกว่าคุณจะปิดโหมดนี้: ปลั๊กอินชุมชน (ในทุกห้องนิรภัย) กราฟ PDF รูปภาพ การฝังเสียงและวิดีโอ คณิตศาสตร์ การไฮไลต์โค้ด ไดอะแกรม Mermaid ร้านปลั๊กอิน / ธีม และการตรวจหาอัปเดต ส่วนโน้ต ลิงก์ การค้นหา ลิงก์ย้อนกลับ บอร์ด Canvas (การ์ดข้อความ) และการแก้ไขยังใช้งานได้ ค่าความปลอดภัยของคุณเองจะถูกเก็บไว้และกลับมาเมื่อปิดล็อกดาวน์
+sec-ld-clip = ปิดคลิปบอร์ดด้วย (การคัดลอก ตัด และวางจะหยุดทำงานในแอปด้วย)
+sec-ld-restart = ล็อกดาวน์มีผลหลังรีสตาร์ท: JavaScript JIT จะถูกอ่านค่าเฉพาะตอนแอปเริ่มทำงานเท่านั้น
+sec-ld-cancel = ยกเลิก
+sec-ld-later = เปิด แล้วรีสตาร์ทภายหลัง
+sec-ld-now = เปิดและรีสตาร์ทเดี๋ยวนี้
