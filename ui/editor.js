@@ -1372,9 +1372,9 @@ const Ed = {
       } else {                                    // M19: a quote line drops '> ' AND opens a line
         L[a.l] = "";
         L.splice(a.l + 1, 0, "");
-        return Ed.after(g, a.l + 1, 0);
+        return Ed.after(g, a.l + 1, 0, true);
       }
-      return Ed.after(g, a.l, L[a.l].length);
+      return Ed.after(g, a.l, L[a.l].length, true);
     }
     // --- otherwise: split at the caret, the tail inherits the prefix
     let cont = "";
@@ -1388,7 +1388,7 @@ const Ed = {
     L.splice(a.l, b.l - a.l + 1, head, cont + tail);
     const ci = Ed.info(cont);
     if (ci.num !== null) Ed.renumber(L, a.l + 2, ci, ci.num + 1);
-    Ed.after(g, a.l + 1, cont.length);
+    Ed.after(g, a.l + 1, cont.length, true);     // #536: the view follows the caret, as stock
   },
   // M26 Shift+Enter: a soft break INSIDE the item — the marker's width in
   // spaces, no marker (tabs in the indent survive as tabs)
@@ -2550,9 +2550,9 @@ Object.assign(Ed, {
   },
   setAll(g, text) { Ed.snap(g, "cmd"); const v = g.view; v.lines = String(text).split("\n"); if (v.cm) v._Ld = v.cm.state.doc; Ed.render(g, -1, 0); },
   snap(g, kind) { g.view._snap = kind; },              // the next commit is its own undo step
-  after(g, l, c) {                                     // model changed -> doc + caret
+  after(g, l, c, scroll) {                             // model changed -> doc + caret (scroll: keep it in view, #536)
     Ed.commit(g);
-    Ed.place(g, l, c);
+    Ed.place(g, l, c, undefined, scroll);
   },
   render(g, caret, col, full) {
     const t0 = performance.now(), v = g.view;
@@ -2592,9 +2592,13 @@ Object.assign(Ed, {
   caret(g) { const s = Ed.sel(g); return s ? s.b : null; },
   caretLC(g) { const c = Ed.caret(g) || { l: 0, c: 0 }; return [c.l, c.c]; },
   focusPos(g) { const cm = Ed.cm(g); return cm ? Ed.lc(g, cm.state.selection.main.head) : null; },
-  place(g, l, c, focus) {                              // caret to (line,col); never scrolls (R17)
+  place(g, l, c, focus, scroll) {                      // caret to (line,col); never scrolls (R17) unless asked
     const cm = Ed.cm(g); if (!cm) return;
-    cm.dispatch({ selection: { anchor: Ed.off(g, l, c) } });
+    const at = Ed.off(g, l, c);
+    // #536: a keyboard edit (Enter) keeps the caret in view like stock: nearest edge, in the SAME
+    // transaction (no extra dispatch or layout pass); a caret already in view does not scroll
+    cm.dispatch(scroll ? { selection: { anchor: at }, effects: CMv.EditorView.scrollIntoView(at, { y: "nearest", yMargin: Ed.ENTER_YM }) }
+                       : { selection: { anchor: at } });
     if (focus !== false && !cm.hasFocus) cm.focus();
     Ed.mark(g, Ed.focusPos(g).l);
   },
@@ -3537,6 +3541,8 @@ Ed.revealAt = function (g, l, c) {
    pdf frame that grows after its first draw); ends at user input on the
    scroller, at a newer landing, or after REV_FR frames. */
 Ed.REV_FR = 40;
+/* #536: the caret's margin to the scroller edge after Enter (px) — stock's, measured black-box */
+Ed.ENTER_YM = 5;
 Ed.revealPos = function (cm, pos, y) {
   if (!cm || pos == null) return false;
   const seq = cm._landSeq = (cm._landSeq || 0) + 1, sc = cm.scrollDOM, evs = ["wheel", "keydown", "pointerdown", "touchstart"];
