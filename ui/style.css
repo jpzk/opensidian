@@ -1613,8 +1613,12 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    class specificity so a theme's .cm-hashtag.cm-hashtag-end rule (Solarized: border-radius unset) wins as in stock. */
 .lp a.tag, .lp a.tag:hover { background: none; border-width: 0; border-radius: 0; padding: 0 }
 :where(.lp a.tag) > .cm-hashtag { background: var(--tag-bg); border-color: var(--tag-border-color, currentColor); border-style: solid; border-width: var(--tag-border-width, 0); padding-top: var(--tag-padding-y, 0); padding-bottom: var(--tag-padding-y, 0) }
-:where(.lp a.tag) > .cm-hashtag-begin { border-radius: 0; border-start-start-radius: var(--tag-radius, 2em); border-end-start-radius: var(--tag-radius, 2em); border-inline-end-width: 0; padding-inline-start: var(--tag-padding-x, 7px) }
-:where(.lp a.tag) > .cm-hashtag-end { border-radius: 0; border-start-end-radius: var(--tag-radius, 2em); border-end-end-radius: var(--tag-radius, 2em); border-inline-start-width: 0; padding-inline-end: var(--tag-padding-x, 7px) }
+:where(.lp a.tag) > .cm-hashtag-begin { border-radius: var(--tag-radius, 2em) 0 0 var(--tag-radius, 2em); border-right-width: 0; padding-left: var(--tag-padding-x, 7px) }
+:where(.lp a.tag) > .cm-hashtag-end { border-radius: 0 var(--tag-radius, 2em) var(--tag-radius, 2em) 0; border-left-width: 0; padding-right: var(--tag-padding-x, 7px) }
+/* RTL: a tag on a right-to-left LINE (dir=auto resolves per line from the note text, not the UI language) mirrors
+   its pill: '#' sits on the right. Same :where() specificity, later in the file, so theme rules still win. */
+:where(.lp a.tag:dir(rtl)) > .cm-hashtag-begin { border-radius: 0 var(--tag-radius, 2em) var(--tag-radius, 2em) 0; border-right-width: var(--tag-border-width, 0); border-left-width: 0; padding-left: 0; padding-right: var(--tag-padding-x, 7px) }
+:where(.lp a.tag:dir(rtl)) > .cm-hashtag-end { border-radius: var(--tag-radius, 2em) 0 0 var(--tag-radius, 2em); border-left-width: var(--tag-border-width, 0); border-right-width: 0; padding-right: 0; padding-left: var(--tag-padding-x, 7px) }
 :where(.lp a.tag:hover) > .cm-hashtag { background: var(--tag-background-hover, var(--tag-bg-hover)); border-color: var(--tag-border-color-hover, var(--tag-border-color, currentColor)) }
 .lp .task, .lp .hr, .lp .tbl { font-family: var(--font-monospace) }
 /* #533: a thematic break row (Ed.block: .HyperMD-hr) draws its rule in live preview while its "---" marker is
