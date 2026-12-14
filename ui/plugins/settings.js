@@ -131,20 +131,21 @@
       n.appendChild(d);
     };
     // #425 (stock 1.13.7): Options ends "... Keychain, Core plugins, Community plugins"; ours' Security stays last
-    entry("core", "Core plugins");
-    entry("community", "Community plugins");
+    const nk = (id, en) => (window.I18N ? I18N.tk(id, en) : en);   // app-i18n: these nav labels are not in the settings table (snav-* / snavh-*)
+    entry("core", nk("snav-core", "Core plugins"));
+    entry("community", nk("snav-community", "Community plugins"));
     // agent access (MCP) is a core plugin: its row in Core plugins, its page (pane "agent", ui/agent.js) in the Core plugins group below while on
-    entry("security", "Security");   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
+    entry("security", nk("snav-security", "Security"));   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
     // #425: the CORE PLUGINS group = the enabled core plugins that have an options pane, a-z (none -> no heading)
     const cg = CORE_SPLIT.group(coreInfo());
     if (cg.length) {
-      const hc = el("div", "snavh", "Core plugins"); hc.dataset.cp = "1";
+      const hc = el("div", "snavh", nk("snavh-core-plugins", "Core plugins")); hc.dataset.cp = "1";
       n.appendChild(hc);
       for (const c of cg) entry(c.pane, c.pane === "agent" && window.I18N ? I18N.tk("agent-nav", "Agent access") : c.name);   // agent access (MCP): its page title in every locale
     }
     const tabs = setting.pluginTabs.filter(t => t && t.id);
     if (!tabs.length) return;
-    const h = el("div", "snavh", "Community plugins"); h.dataset.cp = "1";
+    const h = el("div", "snavh", nk("snavh-community-plugins", "Community plugins")); h.dataset.cp = "1";
     n.appendChild(h);
     for (const t of tabs.slice().sort((a, b) => String(a.name).localeCompare(String(b.name))))
       entry("plg:" + t.id, String(t.name || t.id), t.icon);
