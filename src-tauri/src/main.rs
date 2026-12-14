@@ -6941,9 +6941,16 @@ fn agent_sync(app: &tauri::AppHandle) {
         mcp::server::Runtime::new(conf, Arc::clone(&v.index), shared)
     });
     if made {
-        let n = rt.ingest_spool(&mcp::bridge::spool_dir(Path::new(&user_home())));
-        if n > 0 {
-            eprintln!("[agent] {n} spooled claim(s) submitted");
+        // the spool is read on its own thread, never on the one that starts the app
+        let (srt, dir) = (Arc::clone(rt), mcp::bridge::spool_dir(Path::new(&user_home())));
+        let spawned = std::thread::Builder::new().name("agent-spool".into()).spawn(move || {
+            let n = srt.ingest_spool(&dir);
+            if n > 0 {
+                eprintln!("[agent] {n} spooled claim(s) submitted");
+            }
+        });
+        if let Err(e) = spawned {
+            eprintln!("[agent] spool: {e}");
         }
     }
     if let Err(e) = rt.apply(&access) {

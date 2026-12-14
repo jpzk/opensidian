@@ -233,6 +233,13 @@ Settings › Security, secrets/keychain, anything outside the vault.
   vault's agent state file is rewritten at most 8 times at once, then
   once a second; a later change is written with the next write, and
   switching off or quitting the app writes what is pending.
+- The claim spool holds at most 1000 claims (`opensidian claim` gets
+  an error when it is full). The app reads it on its own thread at
+  start: each file is opened without following links and without
+  blocking, and only regular files of at most 16 KiB are read. Links,
+  FIFOs and other entries, unreadable or oversized files, files over
+  the count and claims no app took within 30 days are removed and
+  logged.
 - Note contents are untrusted input to the agent (prompt injection).
   With no network or spawn verbs, the worst case is a wrong edit, which
   is reviewed or snapshotted.
