@@ -74,6 +74,69 @@ pub struct VaultState {
     /// checked against the note: trusted on first sight only when the
     /// note's content hash is still the one they describe (§11.6)
     restored: HashMap<VaultPath, NoteProvenance>,
+    /// `vault_changes` cursors handed out, per session: a cursor is only
+    /// good in the session that got it, and never reaches back before
+    /// that session started watching
+    cursors: HashMap<String, CursorBook>,
+}
+
+/// `vault_changes` cursors one session may still use.
+#[derive(Debug, Default)]
+struct CursorBook {
+    /// newest change when the session first asked for the feed
+    floor: u64,
+    /// cursors handed out (token, change seq), oldest first
+    issued: std::collections::VecDeque<(String, u64)>,
+    minted: u64,
+    /// for dropping the least recently used book
+    used: u64,
+}
+
+/// Cursors a session keeps (older ones read as expired).
+pub const CURSORS_PER_SESSION: usize = 64;
+/// Sessions with cursors kept per vault (the least recently used goes).
+pub const CURSOR_SESSIONS: usize = 256;
+
+impl VaultState {
+    /// The book of `session`, made with `newest` as its floor on first use.
+    fn cursor_book(&mut self, session: &str, newest: u64) -> &mut CursorBook {
+        let tick = self.cursors.values().map(|b| b.used).max().unwrap_or(0) + 1;
+        if !self.cursors.contains_key(session) && self.cursors.len() >= CURSOR_SESSIONS {
+            if let Some(old) = self.cursors.iter().min_by_key(|(_, b)| b.used).map(|(k, _)| k.clone()) {
+                self.cursors.remove(&old);
+            }
+        }
+        let b = self.cursors.entry(session.to_string()).or_insert_with(|| CursorBook { floor: newest, ..CursorBook::default() });
+        b.used = tick;
+        b
+    }
+
+    /// A new opaque cursor for `session` standing at change `seq`.
+    fn mint_cursor(&mut self, session: &str, seq: u64, newest: u64) -> String {
+        let b = self.cursor_book(session, newest);
+        let seq = seq.max(b.floor);
+        if let Some((t, _)) = b.issued.iter().find(|(_, s)| *s == seq) {
+            return t.clone();
+        }
+        b.minted += 1;
+        let token = format!("c{}", &content_hash(&format!("{session}\u{0}{}\u{0}{seq}", b.minted))[..24]);
+        if b.issued.len() >= CURSORS_PER_SESSION {
+            b.issued.pop_front();
+        }
+        b.issued.push_back((token.clone(), seq));
+        token
+    }
+
+    /// The change seq of a cursor `session` got from [`Self::mint_cursor`].
+    fn cursor_seq(&mut self, session: &str, token: &str) -> Option<u64> {
+        let b = self.cursors.get(session)?;
+        let seq = b.issued.iter().find(|(t, _)| t == token).map(|(_, s)| (*s).max(b.floor))?;
+        let tick = self.cursors.values().map(|b| b.used).max().unwrap_or(0) + 1;
+        if let Some(b) = self.cursors.get_mut(session) {
+            b.used = tick;
+        }
+        Some(seq)
+    }
 }
 
 /// Version of the [`VaultState::to_json`] file.
@@ -877,17 +940,22 @@ fn ui_show(host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<Too
 impl VaultTools {
     fn vault_changes(&mut self, host: &mut dyn Host, cx: &mut CallCtx<'_>, a: Args<'_>) -> Result<ToolOutput, ToolError> {
         let scope = shared_scope(cx, a.str("path"))?;
+        let (_, newest) = host.changes(u64::MAX, 0);
         let Some(c) = a.str("cursor") else {
             // no cursor: start watching from now
-            let (_, newest) = host.changes(u64::MAX, 0);
-            return Ok(json!({"changes": [], "next_cursor": newest.to_string()}).into());
+            let token = self.state().mint_cursor(cx.session, newest, newest);
+            return Ok(json!({"changes": [], "next_cursor": token}).into());
         };
-        let after: u64 = c.parse().map_err(|_| ToolError::Invalid(format!("bad cursor `{c}`")))?;
+        // only cursors this session was given; they never reach back before
+        // the session started watching
+        let after = self.state().cursor_seq(cx.session, c).ok_or_else(|| {
+            ToolError::Invalid(format!("unknown or expired cursor `{c}`: call vault_changes without a cursor to start again"))
+        })?;
         let (recs, newest) = host.changes(after, CHANGES_PAGE);
         let full_page = recs.len() == CHANGES_PAGE;
         let mut last = after;
         let mut changes = Vec::new();
-        let st = self.state();
+        let mut st = self.state();
         for r in recs {
             last = r.seq;
             let from = match &r.kind {
@@ -898,6 +966,13 @@ impl VaultTools {
             let visible = cx.policy.path_visible(&r.path) && in_scope(&r.path);
             let from_visible = from.as_ref().is_some_and(|f| cx.policy.path_visible(f) && in_scope(f));
             if !visible && !from_visible {
+                continue;
+            }
+            // text is only shown for a note that is still there and shared
+            // now; one that was moved away or deleted since shows up once,
+            // as the move or deletion
+            let gone_now = visible && !matches!(r.kind, crate::host::ChangeKind::Deleted) && !host.exists(&r.path);
+            if gone_now {
                 continue;
             }
             let origin = match &r.origin {
@@ -937,9 +1012,10 @@ impl VaultTools {
             }
             changes.push(v);
         }
-        drop(st);
         let next = if full_page { last } else { newest.max(last) };
-        let mut out = json!({"changes": changes, "next_cursor": next.to_string()});
+        let token = st.mint_cursor(cx.session, next, newest);
+        drop(st);
+        let mut out = json!({"changes": changes, "next_cursor": token});
         if full_page && last < newest {
             out["more"] = json!(true);
         }

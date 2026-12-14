@@ -337,6 +337,16 @@ impl MemHost {
         }
     }
 
+    /// Simulate moving a file outside the core.
+    pub fn move_as(&mut self, from: &str, to: &str, origin: &str) {
+        let f = VaultPath::parse(from).expect("valid test path");
+        let t = VaultPath::parse(to).expect("valid test path");
+        if let Some(text) = self.files.remove(&f) {
+            self.files.insert(t.clone(), text.clone());
+            self.record(&t, ChangeKind::Moved(f), Some(text.clone()), Some(text), Some(origin));
+        }
+    }
+
     /// Queue a "Send to agent" item for `session`.
     pub fn send_to_agent(&mut self, session: &str, item: Value) {
         self.inbox.entry(session.to_string()).or_default().push(item);
