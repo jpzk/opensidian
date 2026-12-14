@@ -398,6 +398,11 @@ MCP host, policy, verbs and UI are shared.
   Tailscale (`tailscale serve` to the loopback port, or bind the tailnet
   address) or an SSH tunnel (`ssh -L`). Never expose it on a public
   interface.
+- A forwarder on this computer (`tailscale serve`, `ssh -L`, a reverse
+  proxy) connects from loopback, so the app cannot tell a local agent
+  from a forwarded one. The consent dialog therefore names a loopback
+  peer as "127.0.0.1:… (local or forwarded through a proxy)" and never
+  as plainly local. See docs/agent-access.md.
 
 ### Bridge binary
 
