@@ -52,10 +52,10 @@ pub const PROPOSAL_BYTES_MAX: usize = 2 * 1024 * 1024;
 /// Size of all stored proposals of a vault together.
 pub const STORE_BYTES_MAX: usize = 32 * 1024 * 1024;
 /// An open proposal the user has not acted on expires after this.
-pub const OPEN_TTL_MS: u64 = 30 * 24 * 3600 * 1000;
+pub const OPEN_TTL_MS: u64 = 90 * 24 * 3600 * 1000;
 /// A resolved (accepted, rejected, withdrawn, expired) proposal is
 /// forgotten after this.
-pub const RESOLVED_KEEP_MS: u64 = 7 * 24 * 3600 * 1000;
+pub const RESOLVED_KEEP_MS: u64 = 30 * 24 * 3600 * 1000;
 
 /// Store file format version written by [`ProposalStore::to_json`].
 pub const STORE_VERSION: u64 = 1;
@@ -471,12 +471,47 @@ fn map_anchor(
     Some(((start as isize + delta) as usize, (end as isize + delta) as usize))
 }
 
+/// Proposals removed by pruning: open ones that expired, resolved ones
+/// forgotten after [`RESOLVED_KEEP_MS`], and resolved ones dropped early to
+/// keep the vault under [`PROPOSALS_MAX`] / [`STORE_BYTES_MAX`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Pruned {
+    pub expired: usize,
+    pub forgotten: usize,
+    pub dropped: usize,
+}
+
+impl Pruned {
+    pub fn total(&self) -> usize {
+        self.expired + self.forgotten + self.dropped
+    }
+
+    /// Plain description for the activity feed.
+    pub fn describe(&self) -> String {
+        let days = |ms: u64| ms / (24 * 3600 * 1000);
+        let mut parts = Vec::new();
+        if self.expired > 0 {
+            parts.push(format!("{} open for more than {} days expired", self.expired, days(OPEN_TTL_MS)));
+        }
+        if self.forgotten > 0 {
+            parts.push(format!("{} done for more than {} days removed", self.forgotten, days(RESOLVED_KEEP_MS)));
+        }
+        if self.dropped > 0 {
+            parts.push(format!("{} done removed early to keep the vault's proposals under the limit", self.dropped));
+        }
+        format!("proposals: {}", parts.join("; "))
+    }
+}
+
 /// All proposals of a vault plus the per-session outcome queues.
 #[derive(Debug, Clone, Default)]
 pub struct ProposalStore {
     next_seq: u64,
     proposals: Vec<Proposal>,
     outcomes: HashMap<String, VecDeque<Outcome>>,
+    /// What pruning removed since the last [`ProposalStore::take_pruned`]
+    /// (not stored; the app turns it into a line in the activity feed).
+    pruned: Pruned,
 }
 
 impl ProposalStore {
@@ -1016,10 +1051,20 @@ impl ProposalStore {
             expired.push(out.id.clone());
             self.push_outcome(&session, out);
         }
+        let before = self.proposals.len();
         self.proposals.retain(|p| {
             p.state.is_open() || now_ms.saturating_sub(p.resolved_ms.unwrap_or(p.created_ms)) <= RESOLVED_KEEP_MS
         });
+        self.pruned.expired += expired.len();
+        self.pruned.forgotten += before - self.proposals.len();
         expired
+    }
+
+    /// What pruning removed since the last call (None when nothing), and
+    /// start counting again.
+    pub fn take_pruned(&mut self) -> Option<Pruned> {
+        let p = std::mem::take(&mut self.pruned);
+        (p.total() > 0).then_some(p)
     }
 
     /// Room for `p` (built, not stored yet)? Prunes first; then resolved
@@ -1049,6 +1094,7 @@ impl ProposalStore {
             };
             total -= stored_size(&self.proposals[i]);
             self.proposals.remove(i);
+            self.pruned.dropped += 1;
         }
         Ok(())
     }
@@ -1134,7 +1180,7 @@ impl ProposalStore {
             }
             outcomes.insert(s.to_string(), q);
         }
-        Ok(ProposalStore { next_seq, proposals, outcomes })
+        Ok(ProposalStore { next_seq, proposals, outcomes, pruned: Pruned::default() })
     }
 }
 
@@ -1755,6 +1801,7 @@ mod tests {
         assert!(st.get(&ids[0]).is_none());
         assert!(ids[1..].iter().all(|id| st.get(id).is_some()));
         assert!(st.to_json().to_string().len() <= STORE_BYTES_MAX + 64 * 1024);
+        assert_eq!(st.take_pruned().map(|p| p.dropped), Some(1), "dropping for room is reported");
     }
 
     #[test]
@@ -1789,5 +1836,38 @@ mod tests {
         assert_eq!(out[0].state, ProposalState::Expired);
         let back = ProposalStore::from_json(&st.to_json()).unwrap();
         assert_eq!(back.get(&id).unwrap().state, ProposalState::Expired);
+    }
+
+    #[test]
+    fn pruning_is_reported_once_and_proposals_are_kept_long() {
+        assert!(OPEN_TTL_MS >= 90 * 24 * 3600 * 1000);
+        assert!(RESOLVED_KEEP_MS >= 30 * 24 * 3600 * 1000);
+        let mut st = ProposalStore::new();
+        assert_eq!(st.take_pruned(), None);
+        let open = st.propose_other(&me(), ProposalKind::Props, "a.md", None, json!({}), None, 0).unwrap().id.clone();
+        let done = st.propose_other(&me(), ProposalKind::Props, "b.md", None, json!({}), None, 0).unwrap().id.clone();
+        st.withdraw(&done, "s1", 10).unwrap();
+        st.prune(10 + RESOLVED_KEEP_MS);
+        assert_eq!(st.take_pruned(), None, "nothing is due yet");
+        st.prune(11 + RESOLVED_KEEP_MS);
+        let p = st.take_pruned().expect("removal is reported");
+        assert_eq!(p, Pruned { expired: 0, forgotten: 1, dropped: 0 });
+        let text = p.describe();
+        assert!(text.contains("1 done for more than 30 days removed"), "{text}");
+        assert_eq!(st.take_pruned(), None, "reported once");
+        assert!(st.get(&done).is_none());
+        assert!(st.get(&open).unwrap().state.is_open());
+        st.prune(OPEN_TTL_MS);
+        assert_eq!(st.take_pruned(), None, "the open one is not due yet");
+        st.prune(OPEN_TTL_MS + 1);
+        let p = st.take_pruned().expect("expiry is reported");
+        assert_eq!(p, Pruned { expired: 1, forgotten: 0, dropped: 0 });
+        let text = p.describe();
+        assert!(text.contains("1 open for more than 90 days expired"), "{text}");
+        assert_eq!(st.take_pruned(), None, "reported once");
+        assert_eq!(st.get(&open).unwrap().state, ProposalState::Expired);
+        // not part of the stored state
+        let back = ProposalStore::from_json(&st.to_json()).unwrap();
+        assert_eq!(back.clone().take_pruned(), None);
     }
 }

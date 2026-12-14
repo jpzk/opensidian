@@ -107,8 +107,8 @@ fn open_proposals_per_session_are_capped_and_expire() {
     }
     let e = a.err("note_propose_create", json!({"path": "New/200.md", "content": "x", "rationale": "r"}));
     assert!(e.contains("still open"), "{e}");
-    // nobody reviewed them for 31 days: they expire, the agent is told
-    a.host.advance(31 * 24 * 3600 * 1000);
+    // nobody reviewed them for 91 days: they expire, the agent is told
+    a.host.advance(91 * 24 * 3600 * 1000);
     a.ok("note_propose_create", json!({"path": "New/200.md", "content": "x", "rationale": "r"}));
     let s = a.ok("proposal_status", json!({"ids": ["p1"]}));
     assert!(s.to_string().contains("\"expired\""), "{s}");

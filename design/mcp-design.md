@@ -222,9 +222,12 @@ Settings › Security, secrets/keychain, anything outside the vault.
   with more than 4096 nodes or 8192 edges. The proposal store is
   bounded: 200 open proposals per session, 2 MiB per proposal, 2000
   proposals and 32 MiB per vault (resolved ones are dropped first, open
-  ones never: the call is refused). Open proposals expire after 30 days
+  ones never: the call is refused). Open proposals expire after 90 days
   (the agent gets an `expired` outcome), resolved ones are forgotten
-  after 7 days, outcomes are kept for the 64 most recent sessions.
+  after 30 days, outcomes are kept for the 64 most recent sessions.
+  Whenever proposals are removed this way (expired, forgotten or
+  dropped to stay under the vault limit) the activity feed shows a
+  line with how many and why.
 - Limits of the socket per vault: 32 open connections (one worker
   thread each; one more gets a "too many agent connections" error and
   is closed). Before a connection is allowed, a line is at most 64 KiB

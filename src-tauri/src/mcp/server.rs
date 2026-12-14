@@ -448,6 +448,7 @@ impl Runtime {
     /// writes at once, then one per STATE_GAP; a save over the pace is written by a short-lived
     /// thread at the next slot with the state as it is then, so the last change always lands.
     pub fn save_state(&self) {
+        self.note_pruned();
         if self.conf.state_dir.is_none() {
             return;
         }
@@ -469,6 +470,23 @@ impl Runtime {
             self.pace.lock().unwrap_or_else(|e| e.into_inner()).later = false;
             self.flush_state();
         }
+    }
+
+    /// expire/forget old proposals now and put a line into the activity feed when any
+    /// were removed (open ones last proposals::OPEN_TTL_MS, done ones RESOLVED_KEEP_MS)
+    pub fn note_pruned(&self) {
+        let pruned = {
+            let mut st = self.tools.state();
+            st.proposals.prune(now_ms());
+            st.proposals.take_pruned()
+        };
+        let Some(p) = pruned else { return };
+        eprintln!("[agent] {}", p.describe());
+        self.record(
+            "",
+            json!({"at": now_ms(), "ms": 0, "client": "", "tool": "proposals", "ok": true, "pruned": p.total(),
+                   "expired": p.expired, "forgotten": p.forgotten, "dropped": p.dropped, "note": p.describe()}),
+        );
     }
 
     /// write the state now if it changed since the last write (stop, app exit, paced saves)
@@ -1698,6 +1716,41 @@ mod tests {
         }
         assert!(t.asked.lock().unwrap().is_empty(), "a claim is no session: nothing asked");
         assert_eq!(t.rt.tools.state().claims.pending().len(), 1);
+        t.rt.stop();
+    }
+
+    #[test]
+    fn mcp_pruned_proposals_get_a_line_in_the_activity_feed() {
+        use opensidian_mcp_core::proposals::{Owner, ProposalKind, ProposalState};
+        let t = setup("pruned", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        // one left open since long ago, one from now
+        let (old, new) = {
+            let mut st = t.rt.tools.state();
+            let who = Owner::new("Codex", "gone");
+            let old = st.proposals.propose_other(&who, ProposalKind::Props, "A.md", None, json!({}), None, 0).unwrap().id.clone();
+            let new = st.proposals.propose_other(&who, ProposalKind::Props, "B.md", None, json!({}), None, now_ms()).unwrap().id.clone();
+            (old, new)
+        };
+        let lines = |t: &T| t.rt.activity().into_iter().filter(|e| e["tool"] == "proposals").collect::<Vec<_>>();
+        assert!(lines(&t).is_empty());
+        t.rt.save_state();
+        let got = lines(&t);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0]["ok"], true);
+        assert_eq!(got[0]["pruned"], 1);
+        assert_eq!(got[0]["expired"], 1);
+        let note = got[0]["note"].as_str().unwrap();
+        assert!(note.contains("expired") && note.contains("90 days"), "{note}");
+        assert!(t.events.lock().unwrap().iter().any(|(n, v)| n == EV_ACTIVITY && v["tool"] == "proposals"), "the feed hears it");
+        {
+            let st = t.rt.tools.state();
+            assert_eq!(st.proposals.get(&old).unwrap().state, ProposalState::Expired);
+            assert!(st.proposals.get(&new).unwrap().state.is_open(), "a new one stays");
+        }
+        // nothing more removed, no further line
+        t.rt.save_state();
+        assert_eq!(lines(&t).len(), 1);
         t.rt.stop();
     }
 
