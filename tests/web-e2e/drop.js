@@ -152,7 +152,27 @@
       ok("S-traversal-refused", !all.some(p => /(^|\/)up\.png$/.test(p)));
       ok("S-overcap-refused", !all.some(p => /(^|\/)big( \d+)?\.png$/.test(p)));
       ok("S-html-refused", !all.some(p => /\.html$/.test(p)));
-      ok("S-nothing-outside-vault", same(all.filter(p => !p.startsWith("vault/")), root0), all.filter(p => !p.startsWith("vault/")).join(","));
+      {
+        // Outside vault/ the only legitimate writers are the app's own state stores (OPFS app/history/ = file
+        // recovery snapshots of the NOTE written on save, app/opensidian.json = settings; see crates/web
+        // filehist.rs / backend.rs cfg_store). Any other new path outside vault/ fails, and no file outside
+        // vault/ may carry the bytes or names of a dropped file.
+        const outside = all.filter(p => !p.startsWith("vault/"));
+        const appState = p => p === "app/" || p.startsWith("app/history/") || p === "app/opensidian.json";
+        const stray = outside.filter(p => !root0.includes(p) && !appState(p));
+        const names = /(up|\.hidden|big|page|evil|img|doc|ref)[^/]*\.(png|pdf|md|svg|html)$/;
+        const marks = ["\x89PNG", "%PDF-", "dropped markdown body", "<svg", "__webdropPwn"];
+        const carry = [];
+        for (const p of outside) {
+          if (p.endsWith("/")) continue;
+          if (names.test(p)) { carry.push(p + "(name)"); continue; }
+          const parts = p.split("/"), leaf = parts.pop();
+          const f = await (await (await opfsDir(parts)).getFileHandle(leaf)).getFile();
+          const s = new TextDecoder("latin1").decode(new Uint8Array(await f.arrayBuffer()));
+          for (const m of marks) if (s.includes(m)) carry.push(p + "(" + m.replace(/[^ -~]/g, "?") + ")");
+        }
+        ok("S-nothing-outside-vault", stray.length === 0 && carry.length === 0, "stray=" + stray.join(",") + " carry=" + carry.join(","));
+      }
       ok("S-nothing-into-config", !all.some(p => p.startsWith("vault/.obsidian/") && /\.(png|pdf|md|svg|html|canvas)$/.test(p)));
       ok("S-no-script-ran", window.__webdropPwn === undefined, "pwn=" + window.__webdropPwn);
       {
