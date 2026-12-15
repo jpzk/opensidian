@@ -6,6 +6,10 @@
 #                                        compiles into the binary; icons/icon.png is
 #                                        tauri-codegen's default_window_icon on Linux)
 #   packaging/linux/icons/{48,64,128,256,512}.png   hicolor launcher icons
+#   src-tauri/icons/macos-1024.png      1024x1024 RGBA macOS app icon (Dock/Finder), from
+#                                        packaging/macos/opensidian-macos.svg = the same logo on
+#                                        the gray Apple-grid tile; .github/workflows/macos.yml
+#                                        builds icon.icns from it (#275). Linux/Windows never use it.
 # Swapping the logo = replace opensidian.svg, re-run this, commit the outputs.
 #
 # PINNED RENDERER: rsvg-convert from librsvg2-tools-2.62.0-1.fc44, installed from the
@@ -54,8 +58,9 @@ podman run --rm --network=host -v "$R:/r:z" "$IMG" bash -euo pipefail -c '
   r(){ rsvg-convert -w $1 -h $1 -f png -o "$2" /r/packaging/linux/opensidian.svg; }
   for s in 48 64 128 256 512; do r $s /r/packaging/linux/icons/$s.png; done
   r 128 /r/src-tauri/icons/icon.png
+  rsvg-convert -w 1024 -h 1024 -f png -o /r/src-tauri/icons/macos-1024.png /r/packaging/macos/opensidian-macos.svg
 '
 cd "$R"
-for f in packaging/linux/icons/{48,64,128,256,512}.png src-tauri/icons/icon.png; do
+for f in packaging/linux/icons/{48,64,128,256,512}.png src-tauri/icons/icon.png src-tauri/icons/macos-1024.png; do
   say "$(sha256sum "$f" | cut -c1-64)  $f  $(file -b "$f" | cut -d, -f2,3,4 | tr -d ' ' )"
 done

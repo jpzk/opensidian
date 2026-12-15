@@ -30,7 +30,7 @@ pub const NAV_TSV: &str = include_str!("../data/settings-layout/nav.tsv");
 /// (themeone item 8: "palette" LEFT this list with its readers — main.rs no
 /// longer has a get_palette/set_palette, so the key would fail the test below.
 /// A stale key in an existing ~/.opensidian.json is round-tripped, not read.)
-pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language"];
+pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", "updateAuto"];
 
 /// (tab, label) -> config key. A row named here is the ONLY kind that renders
 /// enabled. Today: the Hotkeys tab, whose filter, scope chips and command rows
@@ -83,10 +83,26 @@ const BACKED: &[(&str, &str, &str)] = &[
     ("appearance", "Text font", "textFontFamily"),
     ("appearance", "Monospace font", "monospaceFontFamily"),
     ("appearance", "Font size", "baseFontSize"),
+    // issue #416: Appearance > "Accent color" is live on the vault's appearance.json
+    // "accentColor" ("#rrggbb", "" = theme default; themefs::fonts / set_font kind "accent",
+    // docs/accent R1-R10). Its control is ui/main.js accCtl: [Restore default][input type=color].
+    ("appearance", "Accent color", "accentColor"),
     // issue #220: General > Language is live on ~/.opensidian.json "language" ("auto" or a
     // locales/ code; main.rs lang_setting / i18n_set, CONFIG_KEYS above). Its control is
     // ui/main.js langCtl: Auto (system) + the six native names, switched live (ui/i18n.js).
     ("general", "Language", "language"),
+    // goal update-check: stock's General > "Automatic updates" row, relabelled AUTO_UPDATES_LABEL,
+    // is the live toggle of ~/.opensidian.json "updateAuto" (updates::AUTO_KEY, absent = on;
+    // update_auto_get / update_auto_set, CONFIG_KEYS above). Its control is ui/main.js updAutoCtl.
+    ("general", "Automatic updates", "updateAuto"),
+    // issue #439: the Opensidian-only Appearance > Advanced "Window corners" overlay row (Round /
+    // Edgy, Linux only — see WC_ROW below), the vault's appearance.json "opensidianWindowCorners"
+    // (themefs::window_corners / set_window_corners, absent = round); VAULT_KEYS below.
+    ("appearance", WC_LABEL, "opensidianWindowCorners"),
+    // issue #538: the Opensidian-only Appearance > Font "Cursor style" overlay row (7 DECSCUSR
+    // styles, all platforms — see CS_LABEL below), the vault's appearance.json
+    // "opensidianCaretStyle" (themefs::caret_style / set_caret_style, absent = 0 Default).
+    ("appearance", CS_LABEL, "opensidianCaretStyle"),
 ];
 
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
@@ -106,6 +122,9 @@ pub const VAULT_KEYS: &[&str] = &[
     "interfaceFontFamily",
     "textFontFamily",
     "monospaceFontFamily",
+    "opensidianWindowCorners",
+    "accentColor",
+    "opensidianCaretStyle",
 ];
 
 /// nav entry -> tab id used in structure.tsv's first column
@@ -141,8 +160,10 @@ pub const REMOVED_TABS: &[&str] = &["coreplugins", "community"];
        stock installer version in its description
      - a "Plugin API version" row right under it, read from the ONE source
        (plugin_store::COMPAT_APP_VERSION via compat_app_version!)
-     - Automatic updates: shown off and inert, deactivated for now; no
-       background update check exists anywhere
+     - Automatic updates (goal update-check): relabelled "Check for updates
+       automatically", a live toggle (default on) of the one automatic check
+       (updates.rs update_auto: after start, at most once per 24 h, the same
+       signed-release check as the button; nothing downloaded or installed)
      - Receive early access versions and Account > Commercial license: gone
      - Help: opens https://www.opensidian.org (an ACTION row, see ACTIONS)
    The description deliberately does not name the reference app: the nob probe
@@ -153,10 +174,36 @@ const VERSION_DESC: &str = "The Opensidian release you are running. Check for up
 /// the plugin API row, inserted right under the version row
 pub const API_LABEL: &str = concat!("Plugin API version ", crate::compat_app_version!());
 const API_DESC: &str = "Plugin API this build implements; plugins requiring a newer minAppVersion are refused.";
-const AUTO_UPDATES_DESC: &str = "Automatic updates are deactivated for now. Use Check for updates to look for a new signed release.";
+/// goal update-check: stock's "Automatic updates" row, relabelled (the app only checks, it never updates itself)
+pub const AUTO_UPDATES_LABEL: &str = "Check for updates automatically";
+const AUTO_UPDATES_DESC: &str = "After start, at most once a day, ask GitHub (api.github.com) anonymously for a newer signed release and show a notice. No identifier, no telemetry; nothing is downloaded or installed. Off: no automatic request at all.";
 const HELP_DESC: &str = "Learn how to use Opensidian and get help at www.opensidian.org.";
 /// the Help row's target, opened through open_external (xdg-open)
 pub const HELP_URL: &str = "https://www.opensidian.org";
+/* issue #439 (operator 2026-12-04: "make this an option round or edgy in appearance menu, make
+   round the default"). An Opensidian-only OVERLAY row like the Plugin API row: stock has no such
+   setting, structure.tsv stays the untouched oracle. Appearance > Advanced, right under "Custom
+   app icon" (the window-level card). Live dropdown (ui/main.js wcCtl: the app's .ctxmenu, Round /
+   Edgy) on appearance.json "opensidianWindowCorners" (BACKED above). LINUX ONLY: macOS (AppKit)
+   and Windows 11 (DWM) round the window natively and the frameless Linux window is the only one
+   with square corners, so elsewhere the row would be a no-op and is not in the model at all. */
+pub const WC_LABEL: &str = "Window corners";
+const WC_DESC: &str = "Round the corners of the Opensidian window like other desktop apps. Corners are always square while the window is maximized, fullscreen or tiled.";
+/// rows the #439 overlay adds to the model on this platform (1 on Linux, 0 elsewhere)
+pub const WC_ROW: usize = if cfg!(target_os = "linux") { 1 } else { 0 };
+/* app-i18n: the recon transcript marks a description Obsidian draws in its warning colour with a
+   trailing transcriber note. The note is NOT text the app shows (it was painted literally until
+   app-i18n, and translators carried it into the .ftl): the model drops it and sets Row.warn, and
+   ui/main.js paints that description in --text-warning. structure.tsv stays the untouched oracle. */
+/// the transcriber note on a warning-coloured description (structure.tsv column 4)
+pub const DESC_WARN_NOTE: &str = " (description rendered in WARNING ORANGE)";
+/* issue #538 (operator 2026-12-14: "in appearance settings create a new pull down that allows
+   changing the cursor from the existing caret. we want all of them"). An Opensidian-only OVERLAY
+   row (structure.tsv stays the untouched oracle), Appearance > Font right under "Quick font size
+   adjustment", ALL platforms. Live dropdown (ui/main.js csCtl: the app's .ctxmenu, the 7 DECSCUSR
+   styles) on appearance.json "opensidianCaretStyle" (BACKED above, themefs::caret_style). */
+pub const CS_LABEL: &str = "Cursor style";
+const CS_DESC: &str = "Shape of the text cursor in the editor: block, underline or bar, blinking or steady. Default keeps the standard cursor.";
 /// (tab, label) rows the model drops from a kept pane
 pub const REMOVED_ROWS: &[(&str, &str)] = &[
     ("general", "Receive early access versions"),
@@ -220,6 +267,8 @@ pub struct Row {
     /// enabled == key.is_some() || action.is_some(); carried explicitly so the frontend never
     /// re-derives the rule, and asserted in `enabled_iff_backed_by_a_real_key`
     pub enabled: bool,
+    /// the description is drawn in the warning colour (ui/main.js: .sdesc.mod-warning)
+    pub warn: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -281,13 +330,14 @@ fn parse_rows() -> Vec<Row> {
             tab: f[0],
             section: if f[1] == "-" { None } else { Some(f[1]) },
             label: f[2],
-            desc: f[3],
+            desc: f[3].strip_suffix(DESC_WARN_NOTE).unwrap_or(f[3]),
             control,
             default_shown: f[5],
             shot: f[6],
             key,
             action,
             enabled: key.is_some() || action.is_some(),
+            warn: f[3].ends_with(DESC_WARN_NOTE),
         };
         let version_row = f[0] == "general" && f[1] == "-" && f[2].starts_with("Version ");
         if version_row {
@@ -297,12 +347,47 @@ fn parse_rows() -> Vec<Row> {
             row.action = action_for("general", VERSION_LABEL);
             row.enabled = row.key.is_some() || row.action.is_some();
         } else if f[0] == "general" && f[2] == "Automatic updates" {
+            row.label = AUTO_UPDATES_LABEL;
             row.desc = AUTO_UPDATES_DESC;
-            row.default_shown = "off"; // drawn off; keyless, so inert
+            row.default_shown = "on"; // updates::auto_on: absent = on (operator); the live control draws the stored value
         } else if f[0] == "general" && f[2] == "Help" {
             row.desc = HELP_DESC;
         }
+        let icon_row = f[0] == "appearance" && f[2] == "Custom app icon";
+        let quickfont_row = f[0] == "appearance" && f[2] == "Quick font size adjustment";
         out.push(row);
+        if quickfont_row {
+            let key = key_for("appearance", CS_LABEL);
+            out.push(Row {
+                tab: "appearance",
+                section: Some(f[1]),
+                label: CS_LABEL,
+                desc: CS_DESC,
+                control: Control::Dropdown,
+                default_shown: "Default",
+                shot: f[6],
+                key,
+                action: None,
+                enabled: key.is_some(),
+                warn: false,
+            });
+        }
+        if icon_row && WC_ROW == 1 {
+            let key = key_for("appearance", WC_LABEL);
+            out.push(Row {
+                tab: "appearance",
+                section: Some(f[1]),
+                label: WC_LABEL,
+                desc: WC_DESC,
+                control: Control::Dropdown,
+                default_shown: "Round",
+                shot: f[6],
+                key,
+                action: None,
+                enabled: key.is_some(),
+                warn: false,
+            });
+        }
         if version_row {
             out.push(Row {
                 tab: "general",
@@ -315,6 +400,7 @@ fn parse_rows() -> Vec<Row> {
                 key: None,
                 action: None,
                 enabled: false,
+                warn: false,
             });
         }
     }
@@ -396,11 +482,16 @@ pub const CORE_REL: &str = ".obsidian/core-plugins.json";
 /// issue #115: the Daily notes core plugin's options — stock's file and keys (format / folder / template /
 /// autorun), read and merged like the two above (ui/main.js DN block, ui/plugins/settings.js pane)
 pub const DAILY_REL: &str = ".obsidian/daily-notes.json";
+/// File recovery core plugin (stock 1.13.7 RECON A2): {"intervalMinutes":N,"keepDays":N}, read by filehist.rs
+pub const FILE_RECOVERY_REL: &str = ".obsidian/file-recovery.json";
+/// FR-ENTRY-10: the vault's hotkeys.json ({"<command id>":[{"modifiers":[..],"key":".."}]}), READ-ONLY here:
+/// vcfg_key_ok accepts no key of it, so a patch is always refused (ours keeps edited chords in ~/.opensidian.json)
+pub const HOTKEYS_REL: &str = ".obsidian/hotkeys.json";
 
 /// one vault-config request from the frontend (ui/plugins/settings.js)
 #[derive(Debug, serde::Deserialize)]
 pub struct VaultCfg {
-    /// "canvas" | "core-plugins" | "daily-notes"
+    /// "canvas" | "core-plugins" | "daily-notes" | "file-recovery"
     pub file: String,
     /// None = read; Some(object) = merge these keys
     #[serde(default)]
@@ -412,6 +503,8 @@ fn vcfg_rel(file: &str) -> Result<&'static str, String> {
         "canvas" => Ok(CANVAS_REL),
         "core-plugins" => Ok(CORE_REL),
         "daily-notes" => Ok(DAILY_REL),
+        "file-recovery" => Ok(FILE_RECOVERY_REL),
+        "hotkeys" => Ok(HOTKEYS_REL),
         f => Err(format!("vault config {f:?} is not one of ours")),
     }
 }
@@ -428,7 +521,15 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         ("canvas", "zoomThreshold") => v.as_f64().is_some_and(|x| x.is_finite() && (0.0..=400.0).contains(&x)),
         ("canvas", "snapToGrid") | ("canvas", "snapToObjects") => v.is_boolean(),
         // #116: the Audio recorder on/off switch sits next to Canvas's, same shape
-        ("core-plugins", "canvas") | ("core-plugins", "audio-recorder") | ("core-plugins", "daily-notes") => v.is_boolean(),
+        ("core-plugins", "canvas") | ("core-plugins", "audio-recorder") | ("core-plugins", "daily-notes") | ("core-plugins", "file-recovery") => v.is_boolean(),
+        // goal excal-core: the Excalidraw core plugin switch (off unless true). Its "Allow network access" is NOT a
+        // vault key here: a vault file is attacker-shippable, so the network grant needs the app-side consent too
+        ("core-plugins", "excalidraw") => v.is_boolean(),
+        // File recovery (RECON A2; gates FR-ENTRY-13, FR-STORE-08): numbers as the settings field parses them, never
+        // strings: "1e2" = 100, a fraction ("0.25") as typed, and keepDays 0 = the BLANK History length stock writes
+        // (read back as the 7 d default, filehist::Settings::from_json); negative / non-finite / over the cap = refused
+        ("file-recovery", "intervalMinutes") => v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=crate::filehist::MAX_INTERVAL_MINUTES as f64).contains(&n)),
+        ("file-recovery", "keepDays") => v.as_f64().is_some_and(|n| n.is_finite() && (0.0..=crate::filehist::MAX_KEEP_DAYS as f64).contains(&n)),
         // issue #115: daily-notes.json. folder / template are vault-relative paths: no "..", no NUL, not absolute,
         // no hidden component (the note writer refuses those as well: main.rs safe_rel). The format is a moment
         // pattern; it may hold "/" (nested folders) and the note name it yields is checked again on create.
@@ -450,18 +551,42 @@ fn daily_rel_ok(s: &str) -> bool {
         && s.split('/').map(str::trim).filter(|c| !c.is_empty()).all(|c| c != ".." && !c.starts_with('.'))
 }
 
-/// the whole file as an object; absent / empty = {}; unparsable / not an object = Err (never replaced)
+/// goal fhmig (FR-MIG-05/06, stock 1.13.7 black box): an older Obsidian left core-plugins.json as an ARRAY of the
+/// enabled ids. Stock reads it as: a listed id = on, a legacy id not listed = off (so no "file-recovery" = File
+/// recovery OFF, [] = every legacy plugin off), plugins newer than the array format (canvas, properties, bookmarks,
+/// bases) keep their default. Read the same object here; a switch then writes it back as an object, as stock does.
+const CORE_LEGACY_IDS: &[&str] = &[
+    "file-explorer", "global-search", "switcher", "graph", "backlink", "outgoing-link", "tag-pane", "page-preview",
+    "daily-notes", "templates", "note-composer", "command-palette", "slash-command", "editor-status",
+    "markdown-importer", "zk-prefixer", "random-note", "outline", "word-count", "slides", "audio-recorder",
+    "workspaces", "file-recovery", "publish", "sync", "footnotes", "webviewer",
+];
+fn core_from_array(a: &[serde_json::Value]) -> serde_json::Value {
+    let mut o: serde_json::Map<String, serde_json::Value> = CORE_LEGACY_IDS.iter().map(|k| (k.to_string(), false.into())).collect();
+    for id in a.iter().filter_map(serde_json::Value::as_str) {
+        o.insert(id.to_string(), true.into());
+    }
+    serde_json::Value::Object(o)
+}
+
+/// the whole file as an object; absent / empty = {}; a legacy core-plugins.json array = core_from_array;
+/// unparsable / any other non-object = Err (never replaced)
 fn vcfg_load(root: &std::path::Path, rel: &str) -> Result<serde_json::Value, String> {
-    let p = root.join(rel);
-    let cur = match std::fs::symlink_metadata(&p) {
-        Ok(m) if m.len() > 1 << 20 => return Err(format!("{rel} is over 1 MiB — refusing it")),
-        Ok(_) => std::fs::read_to_string(&p).map_err(|e| format!("{rel}: {e}"))?,
-        Err(_) => String::new(),
+    // #250 (audit F-3): the vaultfs fd read — no symlink at any component, no
+    // FIFO / device, regular file by fstat, the 1 MiB cap on the opened fd
+    let cur = match crate::vaultfs::read_string(root, std::path::Path::new(rel), 1 << 20) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => return Err(format!("{rel} is over 1 MiB — refusing it")),
+        Err(e) => return Err(format!("{rel}: {e}")),
     };
     if cur.trim().is_empty() {
         return Ok(serde_json::json!({}));
     }
     let v: serde_json::Value = serde_json::from_str(&cur).map_err(|e| format!("{rel} is not JSON ({e}) — refusing to overwrite it"))?;
+    if let Some(a) = v.as_array().filter(|a| rel == CORE_REL && a.iter().all(serde_json::Value::is_string)) {
+        return Ok(core_from_array(a));
+    }
     if v.is_object() { Ok(v) } else { Err(format!("{rel} is not a JSON object — refusing to overwrite it")) }
 }
 
@@ -495,7 +620,12 @@ pub(crate) fn settings_model(v: tauri::State<crate::Vault>, vcfg: Option<VaultCf
         None => serde_json::to_value(model()).map_err(|e| e.to_string()),
         Some(req) => {
             let root = crate::cur_vault(&v).ok_or("no vault open")?;
-            vcfg_in(&root, &req)
+            let out = vcfg_in(&root, &req)?;
+            if req.patch.is_some() {
+                // File recovery: interval / history length / the plugin switch take effect now
+                crate::filehist_cfg_written(&root, &req.file);
+            }
+            Ok(out)
         }
     }
 }
@@ -521,8 +651,9 @@ mod tests {
         // and the General overlay (goal/settings-general): -2 dropped rows, +1 plugin API row
         let removed = data.iter().filter(|l| { let f: Vec<&str> = l.split('\t').collect(); REMOVED_ROWS.iter().any(|(t, r)| *t == f[0] && *r == f[2]) }).count();
         assert_eq!(removed, REMOVED_ROWS.len(), "a REMOVED_ROWS entry names no transcript row");
-        assert_eq!(data.len() - dropped - removed + 1, rows().len(), "a transcript line was silently dropped");
-        assert_eq!(rows().len(), 70, "row count changed — update R30 and the smoke census");
+        // + the #439 Window corners overlay row (Linux only, WC_ROW) + the #538 Cursor style overlay row
+        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW + 1, rows().len(), "a transcript line was silently dropped");
+        assert_eq!(rows().len(), 71 + WC_ROW, "row count changed — update R30 and the smoke census");
     }
 
     #[test]
@@ -586,13 +717,64 @@ mod tests {
         // propertiesInDocument, recorded in /workspace/goal/i119-props/progress.md.
         // 14 -> 15 (issue #220): General > "Language" is live on ~/.opensidian.json "language",
         // recorded in /workspace/goal/i220-i18n/progress.md.
-        assert_eq!(enabled, 15,"enabled-row count changed — say why in progress.md (R30)");
+        // 15 -> 16 (issue #416): Appearance > "Accent color" is live on appearance.json
+        // accentColor, recorded in /workspace/goal/acc416/progress.md.
+        // 16 -> 17 on Linux (issue #439): Appearance > "Window corners" (Opensidian-only overlay row,
+        // Linux only) is live on appearance.json opensidianWindowCorners, recorded in
+        // /workspace/goal/win439/progress.md.
+        // 17 -> 18 (goal update-check): General > "Check for updates automatically" (formerly the
+        // keyless "Automatic updates" stock row) is live on ~/.opensidian.json updateAuto,
+        // recorded in /workspace/goal/update-check/progress.md.
+        // 18 -> 19 on Linux, 17 -> 18 elsewhere (issue #538): Appearance > Font "Cursor style"
+        // (Opensidian-only overlay row, all platforms) is live on appearance.json
+        // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
+        assert_eq!(enabled, 18 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
     }
 
-    /// a key is "real" only if main.rs actually reads or writes it
+    /// issue #538: Appearance > Font carries "Cursor style" right under "Quick font size
+    /// adjustment" on every platform (live dropdown, default Default, on the Opensidian-namespaced
+    /// appearance.json key); the oracle transcript does not name it
+    #[test]
+    fn cursor_style_row_is_an_overlay_under_quick_font_size() {
+        assert!(!STRUCTURE_TSV.contains(CS_LABEL), "the #538 row must be an overlay, not a transcript edit");
+        let a: Vec<&Row> = rows().iter().filter(|r| r.tab == "appearance").collect();
+        let i = a.iter().position(|r| r.label == CS_LABEL).expect("no Cursor style row");
+        assert_eq!(a[i - 1].label, "Quick font size adjustment", "Cursor style is not right under Quick font size adjustment");
+        let r = a[i];
+        assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Font"), Control::Dropdown, "Default", Some("opensidianCaretStyle"), true));
+        assert!(VAULT_KEYS.contains(&"opensidianCaretStyle"));
+        assert!(!r.desc.to_lowercase().contains("obsidian"), "the description names the reference app");
+        assert_eq!(rows().iter().filter(|r| r.label == CS_LABEL).count(), 1, "Cursor style row duplicated");
+        assert_eq!(a.len(), 12 + WC_ROW, "Appearance pane rows: 11 transcript + Cursor style (+ Window corners on Linux)");
+    }
+
+    /// issue #439: Appearance > Advanced carries "Window corners" right under "Custom app icon" on
+    /// Linux (live dropdown, default Round, on the Opensidian-namespaced appearance.json key) and
+    /// nowhere else; the oracle transcript does not name it
+    #[test]
+    fn window_corners_row_is_a_linux_overlay_under_custom_app_icon() {
+        assert!(!STRUCTURE_TSV.contains(WC_LABEL), "the #439 row must be an overlay, not a transcript edit");
+        let a: Vec<&Row> = rows().iter().filter(|r| r.tab == "appearance").collect();
+        let wc = a.iter().position(|r| r.label == WC_LABEL);
+        if cfg!(target_os = "linux") {
+            let i = wc.expect("no Window corners row on Linux");
+            assert_eq!(a[i - 1].label, "Custom app icon", "Window corners is not right under Custom app icon");
+            let r = a[i];
+            assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Advanced"), Control::Dropdown, "Round", Some("opensidianWindowCorners"), true));
+            assert!(VAULT_KEYS.contains(&"opensidianWindowCorners"));
+            assert!(!r.desc.replace("Opensidian", "").to_lowercase().contains("obsidian"), "the description names the reference app");
+            assert_eq!(a.len(), 13, "Appearance pane rows: 11 transcript + Cursor style + Window corners");
+        } else {
+            assert!(wc.is_none(), "the Window corners row is Linux-only (native rounding elsewhere)");
+        }
+    }
+
+    /// a key is "real" only if main.rs (or updates.rs, which owns the update keys of the
+    /// same ~/.opensidian.json through crate::cfg_value) actually reads or writes it
     #[test]
     fn config_keys_are_all_read_or_written_by_main() {
-        let src = include_str!("main.rs");
+        let src = concat!(include_str!("main.rs"), include_str!("updates.rs"));
+        assert_eq!(crate::updates::AUTO_KEY, "updateAuto");
         for k in CONFIG_KEYS {
             assert!(
                 src.contains(&format!("[\"{k}\"]")),
@@ -680,6 +862,22 @@ mod tests {
         }
     }
 
+    /// app-i18n: a transcriber note is never shown; the warning colour is a row flag instead
+    #[test]
+    fn transcriber_notes_are_not_shown_and_warn_rows_are_flagged() {
+        let tsv_warn = STRUCTURE_TSV.lines().filter(|l| l.split('\t').nth(3).is_some_and(|d| d.ends_with(DESC_WARN_NOTE))).count();
+        assert!(tsv_warn >= 1, "the oracle lost its warning note: DESC_WARN_NOTE no longer matches structure.tsv");
+        for r in rows() {
+            for note in ["WARNING ORANGE", "(description ", "rendered in"] {
+                assert!(!r.desc.contains(note) && !r.label.contains(note), "row {}/{} shows a transcriber note: {:?}", r.tab, r.label, r.desc);
+            }
+        }
+        let rb = rows().iter().find(|r| r.tab == "fileslinks" && r.label == "Rebuild vault cache").expect("Rebuild vault cache row");
+        assert!(rb.warn, "Rebuild vault cache lost its warning colour");
+        assert!(rb.desc.ends_with("| Learn more"), "{:?}", rb.desc);
+        assert_eq!(rows().iter().filter(|r| r.warn).count(), tsv_warn, "warn must be set exactly on the noted rows");
+    }
+
     /// goal/settings-general: the General pane shows Opensidian, not the stock build
     #[test]
     fn general_shows_opensidian_version_and_plugin_api() {
@@ -690,9 +888,17 @@ mod tests {
         assert_eq!(g[1].label, format!("Plugin API version {}", crate::plugin_store::COMPAT_APP_VERSION));
         assert_eq!(g[1].label, "Plugin API version 1.14.4");
         assert!(g[1].desc.contains("minAppVersion") && g[1].control == Control::None && !g[1].enabled);
-        let au = g.iter().find(|r| r.label == "Automatic updates").expect("Automatic updates row");
-        assert!(au.control == Control::Toggle && au.default_shown == "off" && !au.enabled, "auto-updates must be off and inert");
-        assert!(au.desc.contains("deactivated"));
+        // goal update-check: the automatic check is a live toggle on "updateAuto", default on,
+        // and its description carries the privacy note (anonymous, no telemetry, off = no request)
+        assert!(!g.iter().any(|r| r.label == "Automatic updates"), "the stock label promised self-updating");
+        let au = g.iter().find(|r| r.label == AUTO_UPDATES_LABEL).expect("Check for updates automatically row");
+        assert_eq!((au.control, au.key, au.enabled, au.default_shown), (Control::Toggle, Some("updateAuto"), true, "on"));
+        for w in ["api.github.com", "anonymously", "telemetry", "Off: no automatic request"] {
+            assert!(au.desc.contains(w), "privacy note lacks {w:?}: {}", au.desc);
+        }
+        assert!(CONFIG_KEYS.contains(&"updateAuto"));
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("r.key === \"updateAuto\""), "no live control for the updateAuto row");
         for gone in ["Receive early access versions", "Commercial license"] {
             assert!(!g.iter().any(|r| r.label == gone), "{gone} row survived");
         }
@@ -721,6 +927,21 @@ mod tests {
         assert!(js.contains("inv(\"update_check\")"), "SACT.check_updates does not call the update_check command");
     }
 
+    /// issue #416: the backed Accent color row reaches a live control (not the static
+    /// "color" transcription that painted "(purple)"), writes through themefs' "accent"
+    /// kind, and the data row no longer carries a colour name (docs/accent R1).
+    #[test]
+    fn accent_row_is_live_and_nameless() {
+        let r = rows().into_iter().find(|r| r.tab == "appearance" && r.label == "Accent color").expect("row");
+        assert_eq!(r.key, Some("accentColor"));
+        assert!(r.enabled && !r.default_shown.contains("purple"), "{:?}", r.default_shown);
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("if (r.key === \"accentColor\") return accCtl();"), "sctl does not dispatch accentColor");
+        assert!(js.contains("inv(\"set_font\", { kind: \"accent\""), "accCtl does not write through set_font kind accent");
+        assert!(js.contains("i.type = \"color\""), "the swatch is not an <input type=color>");
+        assert_eq!(crate::themefs::ACCENT_KIND, ("accent", "accentColor"));
+    }
+
     /* goal cvf-board: canvas.json / core-plugins.json — merge keeps foreign keys, refuses what is not ours,
        never replaces an unparsable file, writes 2-space JSON */
     #[test]
@@ -747,7 +968,7 @@ mod tests {
         assert!(vcfg_in(&root, &req("canvas", Some(serde_json::json!({"newFileFolderPath": "../out"})))).is_err());
         assert!(vcfg_in(&root, &req("app", Some(serde_json::json!({"canvas": true})))).is_err());
         assert_eq!(std::fs::read_to_string(root.join(CANVAS_REL)).unwrap(), before);
-        // core-plugins.json: only "canvas", a bool; an array-format file (old stock) is refused, not replaced
+        // core-plugins.json: only our switches, each a bool
         let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"canvas": false})))).unwrap();
         assert_eq!(v, serde_json::json!({"canvas": false}));
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"graph": false})))).is_err());
@@ -755,9 +976,30 @@ mod tests {
         let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"audio-recorder": true})))).unwrap();
         assert_eq!(v, serde_json::json!({"canvas": false, "audio-recorder": true}));
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"audio-recorder": "on"})))).is_err());
-        std::fs::write(root.join(CORE_REL), "[\"canvas\"]").unwrap();
+        // goal excal-core: the Excalidraw switch is a bool next to them; no network key lives in a vault file
+        let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"excalidraw": true})))).unwrap();
+        assert_eq!(v, serde_json::json!({"canvas": false, "audio-recorder": true, "excalidraw": true}));
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"excalidraw": "yes"})))).is_err());
+        assert!(vcfg_in(&root, &req("excalidraw", Some(serde_json::json!({"allowNetwork": true})))).is_err());
+        // goal fhmig FR-MIG-05/06: a legacy ARRAY file (older stock) reads as stock reads it — listed = on, a legacy id
+        // not listed = off, canvas (newer than the array format) at its default — and a switch writes it as an object
+        std::fs::write(root.join(CORE_REL), "[\"file-explorer\",\"outline\"]").unwrap();
+        let v = vcfg_in(&root, &req("core-plugins", None)).unwrap();
+        assert_eq!((v["file-explorer"].clone(), v["outline"].clone(), v["file-recovery"].clone(), v.get("canvas")), (true.into(), true.into(), false.into(), None));
+        assert!(!crate::filehist::plugin_on(&v), "an array without file-recovery = File recovery off (stock)");
+        std::fs::write(root.join(CORE_REL), "[\"file-recovery\"]").unwrap();
+        assert!(crate::filehist::plugin_on(&vcfg_in(&root, &req("core-plugins", None)).unwrap()));
+        std::fs::write(root.join(CORE_REL), "[]").unwrap();
+        assert!(!crate::filehist::plugin_on(&vcfg_in(&root, &req("core-plugins", None)).unwrap()), "[] = every legacy plugin off");
+        std::fs::write(root.join(CORE_REL), "[\"file-recovery\",\"outline\"]").unwrap();
+        let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"file-recovery": false})))).unwrap();
+        let disk: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join(CORE_REL)).unwrap()).unwrap();
+        assert_eq!(disk, v);
+        assert_eq!((disk["file-recovery"].clone(), disk["outline"].clone(), disk["graph"].clone()), (false.into(), true.into(), false.into()));
+        // any other non-object (an array that is not all ids) is still refused, never replaced
+        std::fs::write(root.join(CORE_REL), "[1]").unwrap();
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"canvas": true})))).is_err());
-        assert_eq!(std::fs::read_to_string(root.join(CORE_REL)).unwrap(), "[\"canvas\"]");
+        assert_eq!(std::fs::read_to_string(root.join(CORE_REL)).unwrap(), "[1]");
         assert_eq!(vcfg_in(&root, &req("core-plugins", None)).unwrap(), serde_json::json!({}));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -803,5 +1045,39 @@ mod tests {
         assert!(vcfg_key_ok("canvas", "newFileLocation", &s("elsewhere")).is_err());
         assert!(vcfg_key_ok("canvas", "newFileFolderPath", &s("Projects/Deep")).is_ok());
         assert!(vcfg_key_ok("canvas", "newFileFolderPath", &s("../x")).is_err());
+    }
+
+    /// FR-ENTRY-13 / FR-ENTRY-20 / FR-STORE-08: what the File recovery settings field may store, and that a write
+    /// merges into the file (unknown keys and untouched raw values kept, 2-space JSON, no trailing newline)
+    #[test]
+    fn file_recovery_values_follow_the_settings_field() {
+        let j = |v: serde_json::Value| v;
+        for ok in [j(serde_json::json!(0)), j(serde_json::json!(100)), j(serde_json::json!(0.25)), j(serde_json::json!(1.5))] {
+            assert!(vcfg_key_ok("file-recovery", "intervalMinutes", &ok).is_ok(), "interval {ok}");
+            assert!(vcfg_key_ok("file-recovery", "keepDays", &ok).is_ok(), "keep {ok}");
+        }
+        for bad in [j(serde_json::json!(-1)), j(serde_json::json!(-0.5)), j(serde_json::json!("5")), j(serde_json::json!(null)), j(serde_json::json!(1e12))] {
+            assert!(vcfg_key_ok("file-recovery", "intervalMinutes", &bad).is_err(), "interval {bad}");
+            assert!(vcfg_key_ok("file-recovery", "keepDays", &bad).is_err(), "keep {bad}");
+        }
+        let root = std::env::temp_dir().join(format!("opensidian-vcfg-fr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        let req = |p: serde_json::Value| VaultCfg { file: "file-recovery".into(), patch: Some(p) };
+        vcfg_in(&root, &req(serde_json::json!({"intervalMinutes": 12, "keepDays": 7}))).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(FILE_RECOVERY_REL)).unwrap(), "{\n  \"intervalMinutes\": 12,\n  \"keepDays\": 7\n}");
+        vcfg_in(&root, &req(serde_json::json!({"keepDays": 0}))).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join(FILE_RECOVERY_REL)).unwrap(), "{\n  \"intervalMinutes\": 12,\n  \"keepDays\": 0\n}");
+        std::fs::write(root.join(FILE_RECOVERY_REL), r#"{"intervalMinutes":"abc","keepDays":-3,"foo":1}"#).unwrap();
+        let v = vcfg_in(&root, &req(serde_json::json!({"intervalMinutes": 6}))).unwrap();
+        assert_eq!(v, serde_json::json!({"intervalMinutes": 6, "keepDays": -3, "foo": 1}));
+        // FR-ENTRY-10: hotkeys.json is read as is, never written by a vcfg patch
+        let hk = r#"{"file-recovery:open":[{"modifiers":["Alt","Mod","Shift"],"key":"F7"}]}"#;
+        std::fs::write(root.join(HOTKEYS_REL), hk).unwrap();
+        let rd = vcfg_in(&root, &VaultCfg { file: "hotkeys".into(), patch: None }).unwrap();
+        assert_eq!(rd["file-recovery:open"][0]["key"], "F7");
+        assert!(vcfg_in(&root, &VaultCfg { file: "hotkeys".into(), patch: Some(serde_json::json!({"x:y": []})) }).is_err());
+        assert_eq!(std::fs::read_to_string(root.join(HOTKEYS_REL)).unwrap(), hk);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

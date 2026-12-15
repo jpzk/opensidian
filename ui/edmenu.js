@@ -53,11 +53,17 @@ const EdMenu = (() => {
     return [v.slice(0, a) + "[" + s + "]()" + v.slice(b), at, at];
   };
   /* a BLOCK at the caret's line: an empty line takes it in place, a line with
-     text gets it below after a blank line (stock Insert>Table, stock-actions.txt) */
-  const block = (text, at) => (v, a, b) => {
+     text gets it below after a blank line (stock Insert>Table, stock-actions.txt).
+     apart (#533): the block must not touch a text line above it — "---" in place on
+     the empty line directly under "Para" makes "Para" a setext H2 (CommonMark 4.3),
+     so it goes in after a blank line there */
+  const block = (text, at, apart) => (v, a, b) => {
     const l0 = v.lastIndexOf("\n", a - 1) + 1;
     let l1 = v.indexOf("\n", b); if (l1 < 0) l1 = v.length;
-    if (!v.slice(l0, l1).trim()) return [v.slice(0, l0) + text + v.slice(l1), l0 + at, l0 + at];
+    if (!v.slice(l0, l1).trim()) {
+      const up = l0 > 0 && apart && v.slice(v.lastIndexOf("\n", l0 - 2) + 1, l0 - 1).trim() ? "\n" : "";
+      return [v.slice(0, l0) + up + text + v.slice(l1), l0 + up.length + at, l0 + up.length + at];
+    }
     const ins = "\n\n" + text;
     return [v.slice(0, l1) + ins + v.slice(l1), l1 + 2 + at, l1 + 2 + at];
   };
@@ -108,7 +114,7 @@ const EdMenu = (() => {
       R(I18N.m("Footnote"), ed(footnote), "insert.basic"),
       R(I18N.m("Table"), ed(block(TABLE, 2)), "insert.basic"),
       R(I18N.m("Callout"), ed(block("> [!note]\n> ", 12)), "insert.basic"),
-      R(I18N.m("Horizontal rule"), ed(block("---", 3)), "insert.basic"),
+      R(I18N.m("Horizontal rule"), ed(block("---", 3, true)), "insert.basic"),
       "---",
       R(I18N.m("Code block"), ed(fence("```")), "insert.advanced"),
       R(I18N.m("Math block"), ed(fence("$$")), "insert.advanced"),

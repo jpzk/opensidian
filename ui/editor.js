@@ -67,11 +67,12 @@ const Ed = {
     return list;
   },
 
-  row(g, line, i) {
+  row(g, line, i, cx) {
     const row = Ed.el("div", "lprow");
     row.dataset.l = i;
     const tk = Ed._tk = [];
-    try { Ed.block(g, row, line); } finally { Ed._tk = null; }
+    Ed._cx = cx || null;   // #533: the line's block context (Ed.lpCx), read by Ed.block at depth 0
+    try { Ed.block(g, row, line); } finally { Ed._tk = null; Ed._cx = null; }
     row._tok = Ed.tokRanges(row, tk);
     if (!row.firstChild) row.appendChild(document.createElement("br"));
     return row;
@@ -81,21 +82,50 @@ const Ed = {
   // nesting cap for "> > > ...": deeper markers render as plain text, so a
   // hostile 200k-">" line costs 32 frames, not 200k (audit #13)
   BQ_MAX: 32,
+  // #533: a thematic break (CommonMark 4.1): 0-3 spaces, then 3+ of ONE of - * _, spaces/tabs between and after.
+  // 4+ spaces or a tab in front is indented code; "- - -" / "* * *" are breaks, not list items.
+  HR_RE: /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/,
+  // a setext underline (CommonMark 4.3): 0-3 spaces, a run of = or -, trailing spaces/tabs
+  SX_RE: /^ {0,3}(=+|-+)[ \t]*$/,
+  // #424: an ATX heading's text after "# ". A CLOSING sequence (CommonMark: spaces/tabs, then #s, then only
+  // spaces/tabs to the end) is hideable markup, as in stock 1.13.7 live preview: "# trailing hashes ##" shows
+  // "trailing hashes " with the "##" hidden off the caret line (harness 927-mdformat MF-06). The spaces before
+  // it stay heading text (stock keeps them in the header span); a text of only #s ("# ##") is an empty heading.
+  heading(g, box, s) {
+    const c = /(^|[ \t])(#+[ \t]*)$/.exec(s);
+    if (!c) { Ed.inline(g, box, s); return; }
+    const at = c.index + c[1].length;
+    Ed.inline(g, box, s.slice(0, at));
+    const mc = Ed.mk(c[2]);
+    box.appendChild(mc);
+    Ed.tok([mc], [mc], "h");
+  },
   block(g, row, s, d = 0) {
+    // #533: what one line cannot tell (Ed.lpCx): "lit" = literal text (a fenced code body line, a frontmatter
+    // line), "sxN" = a setext heading's text line, "sxuN" = its underline, shown as text (stock 1.13.7 classes)
+    const cx = d === 0 ? Ed._cx : null;
+    if (cx === "lit") { if (s) row.appendChild(Ed.t(s)); return; }
+    if (cx && cx.startsWith("sxu")) { const n = cx[cx.length - 1]; row.classList.add("HyperMD-header-line", "HyperMD-header-line-" + n); if (s) row.appendChild(Ed.t(s)); return; }
     const ind = s.match(/^[ \t]*/)[0], t = s.slice(ind.length);
-    const h = /^(#{1,6}) /.exec(t);
-    if (h && !ind) {
+    // a setext text line ("sxN") takes the ATX heading path below at level N (one writer of the line classes, #319)
+    const h = cx ? [cx, "#".repeat(+cx[cx.length - 1])] : /^(#{1,6}) /.exec(t);
+    if (h && (cx || !ind)) {
+      // #319: a top-level heading LINE carries stock 1.13.7's line classes (DOM: "cm-line HyperMD-header
+      // HyperMD-header-N"), so theme rules keyed on them (Minimal .cm-s-obsidian .cm-line.HyperMD-header) reach it.
+      // d > 0 (a heading inside a quote): `row` is the quote box, not the line -> no line class.
+      if (d === 0) row.classList.add("HyperMD-header", "HyperMD-header-" + h[1].length);
       const box = Ed.el("span", "h h" + h[1].length);
+      if (cx) { Ed.inline(g, box, s); row.appendChild(box); return; }   // #533 setext text: no "#" marker
       const m0 = Ed.mk(h[1]), m1 = Ed.mk(" ");
       box.appendChild(m0);
       box.appendChild(m1);
       Ed.tok([m0, m1], [m0, m1], "h");            // "## " is ONE token (R17.6)
-      Ed.inline(g, box, t.slice(h[1].length + 1));
+      Ed.heading(g, box, t.slice(h[1].length + 1));
       row.appendChild(box);
       return;
     }
-    const tt = t.replace(/\s+$/, "");
-    if (tt.length >= 3 && /^(-+|\*+|_+)$/.test(tt)) {          // hr
+    if (Ed.HR_RE.test(s)) {                                     // hr (#533: CommonMark 4.1, see Ed.HR_RE)
+      if (d === 0) row.classList.add("HyperMD-hr");             // style.css draws the rule off the caret token
       const box = Ed.el("span", "hr"), m = Ed.mk(s);
       box.appendChild(m); Ed.tok([m], [m], "hr"); row.appendChild(box); return;
     }
@@ -122,14 +152,29 @@ const Ed = {
     const lm = /^([-*+]|\d+\.) /.exec(t);
     if (lm) {
       const rest = t.slice(lm[0].length);
-      if (ind) row.appendChild(Ed.t(ind));
+      // #272: the item is TWO boxes, span.lpre (indent + marker [+ checkbox + "[ ] "]) and
+      // span.lbody (the text). style.css lays a row holding both side by side (flex), so a
+      // wrapped continuation line starts under the item TEXT (hanging indent), as stock does;
+      // without the split every wrapped line restarted at the row's left edge. Wrapping
+      // changes no textContent (token ranges, caret mapping and the census are per character).
+      const pre = Ed.el("span", "lpre");
+      if (ind) pre.appendChild(Ed.t(ind));
       // the marker glyphs and their trailing space are SEPARATE hidden spans:
       // R15.10 gives .lim a fixed marker advance as a box (bullet drawn
       // inside it), and the space must not sit in that box or a wide "10."
       // would push the text right by its width. textContent is unchanged.
       const li0 = Ed.mk(lm[1], "lim"), li1 = Ed.mk(" ", "lisp");
-      row.appendChild(li0);
-      row.appendChild(li1);
+      pre.appendChild(li0);
+      pre.appendChild(li1);
+      row.appendChild(pre);
+      // the body box; a body that renders no text (an embed-only item) stays unwrapped: a
+      // text-less span would become a CM6 widget leaf (lpParse), so that row keeps today's flow
+      const body = s => {
+        const b = Ed.el("span", "lbody");
+        Ed.inline(g, b, s);
+        if (b.textContent.length) row.appendChild(b);
+        else while (b.firstChild) row.appendChild(b.firstChild);
+      };
       row.classList.add("li");
       if (/\d/.test(lm[1])) row.classList.add("ord");
       // deep-tasks: any one status character is a task (Obsidian Tasks "[/]" "[-]" ...); only a BULLET
@@ -144,9 +189,9 @@ const Ed = {
         cb.type = "checkbox"; cb.checked = task[1] !== " ";
         cb.contentEditable = "false";
         Ed.taskBox(cb);
-        row.appendChild(cb);
+        pre.appendChild(cb);
         const tm = Ed.mk("[" + task[1] + "] ", "task");
-        row.appendChild(tm);
+        pre.appendChild(tm);
         // R17.6 lists "- [ ] " as ONE token: the bullet marker and the
         // checkbox are the same widget, so they reveal together.
         Ed.tok([li0, li1, cb, tm], [li0, li1, tm], "task");
@@ -158,12 +203,35 @@ const Ed = {
         // ln.from + t.e, side 1). Without it the caret at the marker end (#46 keeps the box
         // there) only maps into the hidden "[ ] " marker, which has no box, and WebKit paints
         // it at the row start, LEFT of the checkbox.
-        const body = rest.slice(4);
-        if (body) { const tt = Ed.el("span", "tkt"); Ed.inline(g, tt, body); row.appendChild(tt); }
+        const tb = rest.slice(4);
+        if (tb) {
+          // #272: the strike span IS the body box (one element, not two marks over the
+          // same range, whose nesting CM6 would be free to pick); text-less: plain tkt
+          const tt = Ed.el("span", "tkt");
+          // fixvars (themevars N2): stock 1.13.7 strikes the done task's LINE and the text sits in
+          // an inner span whose own computed text-decoration-line is none (the strike is propagated
+          // paint, issue-45 STOCK.md). Same here: tkt keeps the strike, the text gets span.tkb.
+          // tkb is added after tkt, so CM6 nests the equal-range mark INSIDE tkt (addActive order).
+          if (row.classList.contains("tkx")) { const tw = Ed.el("span", "tkb"); Ed.inline(g, tw, tb); if (tw.textContent.length) tt.appendChild(tw); }
+          else Ed.inline(g, tt, tb);
+          if (tt.textContent.length) tt.classList.add("lbody");
+          row.appendChild(tt);
+        }
         else row.appendChild(Ed.el("span", "tcar"));
       } else {
         Ed.tok([li0, li1], [li0, li1], "li");
-        Ed.inline(g, row, rest);
+        // #424: "- # text" is a heading INSIDE the item, as in stock 1.13.7 (live preview: the "# " is hidden
+        // markup and the text is heading-sized, cm-header-N in a HyperMD-list-line; reading view ul>li>h1;
+        // harness 927-mdformat MF-08). The row stays a list row: no HyperMD-header line class.
+        const lh = /^(#{1,6}) /.exec(rest);
+        if (lh) {
+          const b = Ed.el("span", "lbody"), hb = Ed.el("span", "h h" + lh[1].length);
+          const h0 = Ed.mk(lh[1]), h1 = Ed.mk(" ");
+          hb.appendChild(h0); hb.appendChild(h1);
+          Ed.tok([h0, h1], [h0, h1], "h");
+          Ed.heading(g, hb, rest.slice(lh[0].length));
+          b.appendChild(hb); row.appendChild(b);
+        } else body(rest);
       }
       return;
     }
@@ -234,11 +302,24 @@ const Ed = {
       const rest = s.slice(i);
       while (ti < tags.length && tags[ti][0] < i) ti++;
       const tg = ti < tags.length && tags[ti][0] === i ? tags[ti] : null;
+      // #424: a backslash escape (CommonMark: "\" + ASCII punctuation). Stock 1.13.7 live preview hides the
+      // backslash off the caret and shows the character literally ("\# escaped hash" -> "# escaped hash",
+      // harness 927-mdformat MF-07); the escaped character starts no construct (no tag, no emphasis).
+      if (rest[0] === "\\" && /^[!-\/:-@\[-`{-~]$/.test(rest[1] || "")) {
+        flush();
+        const me = Ed.mk("\\", "esc");
+        box.appendChild(me); Ed.tok([me], [me], "esc");
+        plain += rest[1]; i += 2; continue;
+      }
       if (tg) {                                                  // #tag pill
         flush();
         const a = Ed.el("a", "tag");
         a.href = "#"; a.dataset.tag = s.slice(tg[0] + 1, tg[1]);
-        a.appendChild(Ed.t(s.slice(tg[0], tg[1])));
+        // stock live preview splits a tag into .cm-hashtag-begin ('#') + .cm-hashtag-end (name):
+        // themes style those classes (Solarized squares them), so the pill box lives on them
+        const hb = Ed.el("span", "cm-hashtag cm-hashtag-begin"), he = Ed.el("span", "cm-hashtag cm-hashtag-end");
+        hb.appendChild(Ed.t(s.slice(tg[0], tg[0] + 1))); a.appendChild(hb);
+        if (tg[1] > tg[0] + 1) { he.appendChild(Ed.t(s.slice(tg[0] + 1, tg[1]))); a.appendChild(he); }
         a.addEventListener("mousedown", e => {
           e.preventDefault(); e.stopPropagation();
           if (typeof tagSearch === "function") tagSearch(a.dataset.tag);
@@ -274,7 +355,9 @@ const Ed = {
           eadd(Ed.mk("![["), true);
           eadd(Ed.mk(raw, "img"), true);                          // the whole inner text, folded
           eadd(Ed.mk("]]"), true);
-          eadd(Ed.imgEl(target, bar >= 0 ? label : target), false);  // alias is the alt (image_html)
+          // CodeAnt #262: image_html decides remote by url_scheme FIRST, so ![[https://h/x.svg]] is the
+          // remote banner in reading view; pass the same flag, or live preview looked it up locally
+          eadd(Ed.imgEl(target, bar >= 0 ? label : target, /^https?:/i.test(target)), false);  // alias is the alt (image_html)
           Ed.tok(em, emk, "img");
           i += wl[0].length; continue;
         }
@@ -323,7 +406,7 @@ const Ed = {
         const add = (el, isMk) => { parts.push(el); if (isMk) mks.push(el); box.appendChild(el); };
         add(Ed.mk(wl[1] + "[["), true);
         if (bar >= 0) add(Ed.mk(target + "|", "wl"), true);
-        const a = Ed.el("a", "wiki wl");
+        const a = Ed.el("a", "wiki wl cm-hmd-internal-link");   // #339: stock LP link class (AnuPpuccin scopes --link-decoration: none to it)
         a.href = "#";
         const note = hash >= 0 ? target.slice(0, hash) : target;
         if (note) a.dataset.note = note;
@@ -391,7 +474,7 @@ const Ed = {
       }
       let done = false;
       for (const [open, cls, tag] of [["***", "bi", "strong"], ["**", "b", "strong"],
-                                      ["~~", "s", "span"], ["==", "hl", "mark"],
+                                      ["~~", "s", "span"], ["==", "hl", "span"],
                                       ["*", "i", "em"], ["_", "i", "em"]]) {
         if (!rest.startsWith(open)) continue;
         if (open === "_" && i > 0 && !/\s/.test(s[i - 1])) break;  // intraword _ is plain
@@ -400,12 +483,16 @@ const Ed = {
         const j = s.indexOf(open, a0);
         if (j > a0 && /\S/.test(s[j - 1])) {
           flush();
-          const m0 = Ed.mk(open);
+          // #424: stock 1.13.7 gives a bold's own `**` marks the bold weight (cm-formatting-strong.cm-strong,
+          // computed 600 when revealed: caret inside it in live preview, always in source mode; harness 927 MF-11)
+          const mx = cls === "b" || cls === "bi" ? "mkb" : undefined;
+          const m0 = Ed.mk(open, mx);
           box.appendChild(m0);
           const e = Ed.el(tag, cls);
+          if (cls === "hl") e.classList.add("cm-highlight");   // #335: stock LP highlight is span.cm-highlight, so theme rules for it (Solarized .cm-s-obsidian span.cm-highlight, Gruvbox .cm-highlight) reach it
           Ed.inline(g, e, s.slice(a0, j));
           box.appendChild(e);
-          const m1 = Ed.mk(open);
+          const m1 = Ed.mk(open, mx);
           box.appendChild(m1);
           Ed.tok([m0, e, m1], [m0, m1], cls);
           i = j + open.length; done = true;
@@ -465,7 +552,7 @@ const Ed = {
      R29.7: reading view (Rust/pulldown-cmark) and live preview are separate
      engines, so every decision below mirrors ONE named function in
      src-tauri/src/main.rs and nothing else:
-       Ed.isImg     <- is_img_target        (index::IMG_EXTS, 5 extensions)
+       Ed.isImg     <- is_img_target        (index::IMG_EXTS, 6 extensions)
        Ed.pctDec    <- pct_decode           (strict: %XX or nothing)
        Ed.pctEnc    <- pct_encode           (unreserved + '/' survive)
        Ed.imgRel    <- index::resolve       (exact, else basename suffix)
@@ -475,7 +562,7 @@ const Ed = {
      non-symlinked vault members, so a traversal target resolves to nothing
      and gets no URL at all (the byte server re-checks containment anyway).
      An unresolved target is R29.4's banner in both engines. */
-  IMG_EXTS: ["png", "jpg", "jpeg", "gif", "webp"],
+  IMG_EXTS: ["png", "jpg", "jpeg", "gif", "webp", "svg"],
   IMG_SCHEME: "opensidian-img",
   isImg(t) {                                   // is this target an IMAGE embed, not a note embed?
     const i = t.lastIndexOf(".");
@@ -518,7 +605,9 @@ const Ed = {
   },
   imgSrc(target) {
     const rel = Ed.imgRel(target);
-    return rel === null ? null : Ed.IMG_SCHEME + "://localhost/" + Ed.pctEnc(rel);
+    return rel === null ? null : (typeof window.__osCustomSchemeUrl === "function"
+      ? window.__osCustomSchemeUrl(Ed.IMG_SCHEME, Ed.pctEnc(rel))
+      : Ed.IMG_SCHEME + "://localhost/" + Ed.pctEnc(rel));
   },
   // the ONE widget both syntaxes paint. Carries no TEXT node in either branch:
   // the row's textContent must stay === its source line (the token map walks
@@ -578,6 +667,12 @@ const Ed = {
       s.dataset.sec = "remoteMedia";
       s.dataset.why = on ? "(Settings › Security › Load external resources: only https:// addresses load)"
                          : "(Settings › Security › Load external resources is off)";
+      s.contentEditable = "false";
+      return s;
+    }
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target)) {   // image_html: any other url_scheme -> "remote image" could not be found
+      const s = Ed.el("span", "imgmiss");
+      s.dataset.miss = "remote image";
       s.contentEditable = "false";
       return s;
     }
@@ -938,7 +1033,9 @@ const Ed = {
             s.classList.add("is-loaded");
             if (typeof xiAgain === "function") xiAgain();
           };
-          im.setAttribute("src", Ed.IMG_SCHEME + "://localhost/" + s.dataset.pdf + "?page=" + im.dataset.n + "&w=" + px);
+          im.setAttribute("src", (typeof window.__osCustomSchemeUrl === "function"
+            ? window.__osCustomSchemeUrl(Ed.IMG_SCHEME, s.dataset.pdf + "?page=" + im.dataset.n + "&w=" + px)
+            : Ed.IMG_SCHEME + "://localhost/" + s.dataset.pdf + "?page=" + im.dataset.n + "&w=" + px));
         }
       }, { root: box, rootMargin: "100% 0px" });
       for (let i = 0; i < n; i++) {
@@ -982,7 +1079,8 @@ const Ed = {
     let c = 0, n;
     while ((n = w.nextNode())) {
       const m = n.parentElement.closest(".mk");
-      out.push({ n, c, len: n.nodeValue.length, hid: !!m && !m.classList.contains("rv") });
+      // #278: source mode (.lp.src) reveals every marker without the .rv class (Ed.lpMk)
+      out.push({ n, c, len: n.nodeValue.length, hid: !!m && !m.classList.contains("rv") && !(m.closest && m.closest(".lp.src")) });
       c += n.nodeValue.length;
     }
     return out;
@@ -1022,15 +1120,100 @@ const Ed = {
     const m = /^(\s*(?:> )*(?:[-*+] \[[ xX]\] |[-*+] |\d+\. ))/.exec(t) || /^(\s*(?:> )+)/.exec(t);
     return m ? m[0].length : 0;
   },
-  // one RAW column left/right, crossing the line edge (R17.5 M69-M71). Pure:
-  // covered by Ed.selfTest. null = the document edge, leave it to the browser.
+  /* #274: the next USER-PERCEIVED character boundary in line text t from column c
+     (a UTF-16 index), going back or forward. One step crosses a whole grapheme
+     cluster — a ZWJ emoji sequence (🤦‍♂️ is 5 code units), a flag (two regional
+     indicators), a skin-tone modifier, a base + combining marks — as stock 1.13.7
+     does. Intl.Segmenter (UAX #29) when the engine has it; otherwise one CODE
+     POINT, never half a surrogate pair. seg === null forces that fallback (selfTest).
+     Returns c itself only at the text edge. Pure. */
+  _gseg: undefined,
+  gseg() {
+    if (Ed._gseg === undefined) {
+      try { Ed._gseg = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null; }
+      catch (_) { Ed._gseg = null; }
+    }
+    return Ed._gseg;
+  },
+  cluster(t, c, back, seg) {
+    t = String(t || "");
+    const n = t.length;
+    c = Math.max(0, Math.min(c, n));
+    if (back ? c === 0 : c === n) return c;
+    const S = seg === undefined ? Ed.gseg() : seg;
+    if (S) {
+      try {
+        // #274 review: ask for the LOW half when the index is the high half of a pair (same code
+        // point, so the same segment by UAX #29). JSC's containing(i) for a high surrogate i
+        // reports the PREVIOUS cluster's start (box census [edt:fail3:inside:2:7]): a caret just
+        // after the high half then stepped back past the cluster and Backspace split it.
+        let q = back ? c - 1 : c;
+        const u0 = t.charCodeAt(q), u1 = t.charCodeAt(q + 1);
+        if (u0 >= 0xd800 && u0 <= 0xdbff && u1 >= 0xdc00 && u1 <= 0xdfff) q++;
+        const cur = S.segment(t).containing(q);
+        if (cur) {
+          const k = back ? cur.index : cur.index + cur.segment.length;
+          if (back ? k < c : k > c) return k;
+        }
+      } catch (_) { /* fall through to code points */ }
+    }
+    const hi = u => u >= 0xd800 && u <= 0xdbff, lo = u => u >= 0xdc00 && u <= 0xdfff;
+    if (back) return c >= 2 && lo(t.charCodeAt(c - 1)) && hi(t.charCodeAt(c - 2)) ? c - 2 : c - 1;
+    return c + 1 < n && hi(t.charCodeAt(c)) && lo(t.charCodeAt(c + 1)) ? c + 2 : c + 1;
+  },
+  /* #274: where ONE Backspace at column c stops. Stock 1.13.7 (black-box, goal
+     fix-274 evidence logs stock-1/4/5): the cluster goes whole (🤦‍♂️, family, flag,
+     ❤️, 🏳️‍🌈, 😀) UNLESS it carries a "stop" extender after its first code point — a
+     combining/enclosing mark (U+0301, keycap U+20E3) or a skin-tone modifier
+     (U+1F3FB..1F3FF); then Backspace removes from the LAST such extender to c
+     (é -> e, 👍🏽 -> 👍, 🤦🏽‍♂️ -> 🤦, 1️⃣ -> 1️). Variation selectors (U+FE00..FE0F)
+     and the joiner are not stops. Delete / arrows / Shift+arrows still take the
+     whole cluster (Ed.cluster). Never splits a surrogate pair. Pure. */
+  _mark: undefined,
+  isStop(u) {
+    if (u >= 0x1f3fb && u <= 0x1f3ff) return true;            // skin-tone modifier
+    if (u >= 0xfe00 && u <= 0xfe0f) return false;             // variation selector: never a stop
+    if (Ed._mark === undefined) {
+      try { Ed._mark = new RegExp("^\\p{M}$", "u"); } catch (_) { Ed._mark = null; }
+    }
+    if (Ed._mark) return Ed._mark.test(String.fromCodePoint(u));
+    return (u >= 0x300 && u <= 0x36f) || (u >= 0x1ab0 && u <= 0x1aff) || (u >= 0x1dc0 && u <= 0x1dff) ||
+           (u >= 0x20d0 && u <= 0x20ff) || (u >= 0xfe20 && u <= 0xfe2f);   // engines without \p{}: the common mark blocks
+  },
+  backDel(t, c, seg) {
+    t = String(t || "");
+    c = Math.max(0, Math.min(c, t.length));
+    const k = Ed.cluster(t, c, true, seg);
+    if (k >= c) return k;
+    let stop = -1;
+    for (let i = k, first = true; i < c; first = false) {
+      const u = t.codePointAt(i), w = u > 0xffff ? 2 : 1;
+      if (!first && Ed.isStop(u)) stop = i;
+      i += w;
+    }
+    return stop > k ? stop : k;
+  },
+  /* #274 review (CodeAnt 4654882322): a caret the editor API placed INSIDE a
+     cluster (setCursor accepts any UTF-16 ch). Returns [s, e] of the cluster that
+     strictly contains c (s < c < e), else null. Backspace and Delete then remove
+     that whole cluster instead of a part of it. Same segmenter / code-point
+     fallback as Ed.cluster, so the fallback only reports a split surrogate pair. Pure. */
+  inside(t, c, seg) {
+    t = String(t || "");
+    if (c <= 0 || c >= t.length) return null;
+    const s = Ed.cluster(t, c, true, seg), e = Ed.cluster(t, s, false, seg);
+    return s < c && e > c ? [s, e] : null;
+  },
+  // one CHARACTER left/right (a grapheme cluster, #274), crossing the line edge
+  // (R17.5 M69-M71). Pure: covered by Ed.selfTest. null = the document edge,
+  // leave it to the browser.
   step(g, l, c, back) {
-    const L = Ed.lines(g);
+    const L = Ed.lines(g), t = L[l] || "";
     if (back) {
-      if (c > 0) return { l, c: c - 1 };
+      if (c > 0) return { l, c: Ed.cluster(t, c, true) };
       return l > 0 ? { l: l - 1, c: L[l - 1].length } : null;
     }
-    if (c < (L[l] || "").length) return { l, c: c + 1 };
+    if (c < t.length) return { l, c: Ed.cluster(t, c, false) };
     return l < L.length - 1 ? { l: l + 1, c: 0 } : null;
   },
   /* R17.6 / R17.7 REVEAL — PER TOKEN, not per row.
@@ -1189,9 +1372,9 @@ const Ed = {
       } else {                                    // M19: a quote line drops '> ' AND opens a line
         L[a.l] = "";
         L.splice(a.l + 1, 0, "");
-        return Ed.after(g, a.l + 1, 0);
+        return Ed.after(g, a.l + 1, 0, true);
       }
-      return Ed.after(g, a.l, L[a.l].length);
+      return Ed.after(g, a.l, L[a.l].length, true);
     }
     // --- otherwise: split at the caret, the tail inherits the prefix
     let cont = "";
@@ -1205,7 +1388,7 @@ const Ed = {
     L.splice(a.l, b.l - a.l + 1, head, cont + tail);
     const ci = Ed.info(cont);
     if (ci.num !== null) Ed.renumber(L, a.l + 2, ci, ci.num + 1);
-    Ed.after(g, a.l + 1, cont.length);
+    Ed.after(g, a.l + 1, cont.length, true);     // #536: the view follows the caret, as stock
   },
   // M26 Shift+Enter: a soft break INSIDE the item — the marker's width in
   // spaces, no marker (tabs in the indent survive as tabs)
@@ -1217,9 +1400,11 @@ const Ed = {
   del(g, s, forward, word) {                     // Backspace / Delete
     if (!s.empty) return Ed.replace(g, s, "", "del");
     const L = Ed.lines(g), { l, c } = s.a;
+    const ins = word ? null : Ed.inside(L[l], c);       // #274 review: never leave part of a cluster
+    if (ins) return Ed.replace(g, { a: { l, c: ins[0] }, b: { l, c: ins[1] }, empty: false }, "", "del");
     if (!forward) {
       if (c > 0) {
-        let k = c - 1;
+        let k = Ed.backDel(L[l], c);                      // #274: a whole character, not one code unit
         if (word) { k = c; while (k > 0 && /\s/.test(L[l][k - 1])) k--; while (k > 0 && !/\s/.test(L[l][k - 1])) k--; }
         return Ed.replace(g, { a: { l, c: k }, b: { l, c }, empty: false }, "", "del");
       }
@@ -1227,7 +1412,7 @@ const Ed = {
       return Ed.replace(g, { a: { l: l - 1, c: L[l - 1].length }, b: { l, c: 0 }, empty: false }, "", "del");
     }
     if (c < L[l].length) {
-      let k = c + 1;
+      let k = Ed.cluster(L[l], c, false);                 // #274
       if (word) { k = c; while (k < L[l].length && /\s/.test(L[l][k])) k++; while (k < L[l].length && !/\s/.test(L[l][k])) k++; }
       return Ed.replace(g, { a: { l, c }, b: { l, c: k }, empty: false }, "", "del");
     }
@@ -1568,6 +1753,9 @@ const Ed = {
     // paints at the row start = LEFT of the box) whose left edge is >= the box's right edge.
     const c75 = Ed.caret75();
     if (c75) fail("dom75:" + c75);
+    // theme DOM classes on a live CM6 view (#333 active line ...): "" = every case holds
+    const thd = Ed.themeDom();
+    if (thd) fail("thdom:" + thd);
     // R17.7 link destinations: balanced parens survive whole (CommonMark), a
     // backslash escape stays literal, whitespace is still not a link, an empty
     // destination still is, and a bare URL leaves the enclosing prose's ')' out.
@@ -1589,6 +1777,53 @@ const Ed = {
     for (const [l, c, back, want] of sw) {
       const n = Ed.step(sg, l, c, back);
       if ((n ? n.l + "." + n.c : "-") !== want) fail("step:" + l + "." + c + (back ? "<" : ">"));
+    }
+    // #274: a step crosses a whole grapheme cluster. [text, col, back, want, seg]:
+    // seg null = the code-point fallback (no Intl.Segmenter), which never splits a
+    // surrogate pair; the cluster rows run only where the engine has a segmenter.
+    const FP = "\u{1F926}‍♂️", FAM = "\u{1F468}‍\u{1F469}‍\u{1F467}";
+    const gc = [["a\u{1F600}b", 3, true, 1, null], ["a\u{1F600}b", 1, false, 3, null],
+                ["a\uD83Db", 2, true, 1, null], ["a\uDE00b", 1, false, 2, null],          // lone surrogates: one unit
+                ["a" + FP + "b", 6, true, 5, null], ["ab", 0, true, 0, null], ["ab", 2, false, 2, null], ["", 0, false, 0, null]];
+    if (Ed.gseg()) gc.push(
+      ["a" + FP + "b", 6, true, 1], ["a" + FP + "b", 1, false, 6], ["a" + FP + "b", 3, true, 1], ["a" + FP + "b", 3, false, 6],
+      ["x" + FAM, 9, true, 1], ["x" + FAM, 1, false, 9],
+      ["\u{1F1E9}\u{1F1EA}\u{1F1EB}\u{1F1F7}", 8, true, 4], ["\u{1F1E9}\u{1F1EA}\u{1F1EB}\u{1F1F7}", 0, false, 4],
+      ["\u{1F44D}\u{1F3FD}", 4, true, 0], ["éx", 0, false, 2], ["éx", 2, true, 0],
+      ["ab", 0, true, 0], ["ab", 2, false, 2], ["ab", 1, false, 2],
+      // #274 review: c - 1 is the HIGH half of a pair (a caret inside it): still that cluster's edge
+      ["a\u{1F600}b", 2, true, 1], ["a" + FP + "b", 2, true, 1], ["x" + FAM, 8, true, 1]);
+    for (const [t, c, back, want, seg] of gc)
+      if (Ed.cluster(t, c, back, seg) !== want) fail("cluster:" + c + (back ? "<" : ">") + (seg === null ? "cp" : "") + ":" + t.length);
+    // #274 Backspace stop [text, col, want, seg] (stock 1.13.7 oracle): a cluster goes whole unless it
+    // carries a mark / skin-tone modifier, then from the last one; a surrogate pair whole on any engine
+    const bd = [["a\u{1F600}b", 3, 1, null], ["a" + FP + "b", 6, 5, null], ["ab", 0, 0, null], ["", 0, 0, null], ["a\uDE00", 2, 1, null]];
+    if (Ed.gseg()) bd.push(["a" + FP + "b", 6, 1], ["x" + FAM, 9, 1], ["a\u{1F1E9}\u{1F1EA}b", 5, 1],
+      ["\u{1F1E9}\u{1F1EA}\u{1F1EB}\u{1F1F7}", 8, 4], ["a\u{1F44D}\u{1F3FD}b", 5, 3], ["a\u{1F44D}\u{1F3FD}b", 3, 1],
+      ["a\u{1F600}b", 3, 1], ["ab", 1, 0],
+      ["a\u2764\uFE0Fb", 3, 1], ["a\u{1F926}\u{1F3FD}\u200D\u2642\uFE0Fb", 8, 3], ["ae\u0301b", 3, 2],
+      ["a1\uFE0F\u20E3b", 4, 3], ["a1\uFE0Fb", 3, 1], ["a\u{1F3F3}\uFE0F\u200D\u{1F308}b", 7, 1], ["ae\u0301\u0323b", 4, 3]);
+    bd.push(["ae\u0301b", 3, 2, null], ["a\u{1F44D}\u{1F3FD}b", 5, 3, null]);   // fallback: one code point
+    for (const [u, want] of [[0x1F3FB, true], [0x1F3FF, true], [0x0301, true], [0x20E3, true], [0xFE0F, false],
+                             [0xFE00, false], [0x200D, false], [0x41, false], [0x1F44D, false]])
+      if (Ed.isStop(u) !== want) fail("isStop:" + u.toString(16));
+    // #274 review: Ed.inside [text, col, want "s,e" | "-", seg] — only a caret strictly inside a cluster
+    const ia = [["a\u{1F600}b", 2, "1,3", null], ["a\u{1F600}b", 1, "-", null], ["a\u{1F600}b", 3, "-", null],
+                ["a\u{1F600}b", 0, "-", null], ["a\u{1F600}b", 4, "-", null], ["", 0, "-", null], ["ab", 1, "-", null]];
+    if (Ed.gseg()) ia.push(["a" + FP + "b", 3, "1,6"], ["a" + FP + "b", 2, "1,6"], ["a" + FP + "b", 5, "1,6"],
+      ["a" + FP + "b", 1, "-"], ["a" + FP + "b", 6, "-"], ["x" + FAM, 4, "1,9"], ["aéb", 2, "1,3"], ["ab", 1, "-"]);
+    for (const [t, c, want, seg] of ia) {
+      const r = Ed.inside(t, c, seg);
+      if ((r ? r.join(",") : "-") !== want) fail("inside:" + c + (seg === null ? "cp" : "") + ":" + t.length);
+    }
+    for (const [t, c, want, seg] of bd)
+      if (Ed.backDel(t, c, seg) !== want) fail("backDel:" + c + (seg === null ? "cp" : "") + ":" + t.length);
+    const eg2 = { view: { lines: ["a" + FP, "b"] } };
+    const sw2 = Ed.gseg() ? [[1, 0, true, "0.6"], [0, 6, true, "0.1"], [0, 1, false, "0.6"], [0, 6, false, "1.0"], [0, 0, true, "-"], [1, 1, false, "-"]]
+                          : [[1, 0, true, "0.6"], [0, 6, false, "1.0"], [0, 0, true, "-"], [1, 1, false, "-"]];
+    for (const [l, c, back, want] of sw2) {
+      const n = Ed.step(eg2, l, c, back);
+      if ((n ? n.l + "." + n.c : "-") !== want) fail("step274:" + l + "." + c + (back ? "<" : ">"));
     }
     // R17.1 Enter / Shift+Enter, asserted on the MODEL (no DOM, no view): each
     // case is [before, caret l.c, op, after, caret l.c] straight off the MUST
@@ -1672,6 +1907,26 @@ const Ed = {
         ["1. a", 0, 4, "ctrl-l", "1. [ ] a", 0, 8],                                      // M51 ordered marker kept
         ["- [/] doing", 0, 11, "ctrl-l", "- [ ] doing", 0, 11],                          // #153 custom status resets
         ["- [>] a", 0, 7, "ctrl-l", "- [ ] a", 0, 7],                                    // #153
+        // #274: Backspace / Delete remove a whole character, never one code unit of it
+        ...(Ed.gseg() ? [
+          ["a\u{1F926}‍♂️b", 0, 6, "bs", "ab", 0, 1],                     // ZWJ + VS16, 5 units
+          ["a\u{1F926}‍♂️b", 0, 1, "del", "ab", 0, 1],
+          ["\u{1F1E9}\u{1F1EA}\u{1F1EB}\u{1F1F7}", 0, 8, "bs", "\u{1F1E9}\u{1F1EA}", 0, 4], // one flag of two
+          ["\u{1F44D}\u{1F3FD}!", 0, 0, "del", "!", 0, 0],                               // skin tone
+          ["a\u{1F44D}\u{1F3FD}b", 0, 5, "bs", "a\u{1F44D}b", 0, 3],                     // Backspace: only the modifier (stock)
+        ] : []),
+        ["a\u{1F600}b", 0, 3, "bs", "ab", 0, 1],                                         // a surrogate pair, any engine
+        ["a\u{1F600}b", 0, 1, "del", "ab", 0, 1],
+        ["a\n\u{1F600}", 1, 0, "bs", "a\u{1F600}", 0, 1],                                // line join unchanged
+        // #274 review (CodeAnt 4654882322): a caret INSIDE a cluster (editor API) removes the whole cluster
+        ["a\u{1F600}b", 0, 2, "bs", "ab", 0, 1],                                         // inside a surrogate pair, any engine
+        ["a\u{1F600}b", 0, 2, "del", "ab", 0, 1],
+        ...(Ed.gseg() ? [
+          ["a\u{1F926}‍♂️b", 0, 3, "bs", "ab", 0, 1],                     // inside the ZWJ sequence
+          ["a\u{1F926}‍♂️b", 0, 3, "del", "ab", 0, 1],
+          ["a\u{1F926}‍♂️b", 0, 5, "bs", "ab", 0, 1],                     // before the VS16
+          ["x\u{1F468}‍\u{1F469}‍\u{1F467}y", 0, 4, "del", "xy", 0, 1],     // family
+        ] : []),
       ];
       for (const [src, l, c, op, want, wl, wc] of kc) {
         const eg = { view: { lines: src.split("\n") }, editor: {} };
@@ -1721,6 +1976,39 @@ const Ed = {
       c.classList.remove("is-collapsible");
       if (Ed.coFold(c)) fail("co:fold-nonfoldable");
     } catch (_) { fail("co:fold-throw"); }
+    // pf-eddeco: Ed.blkAdvance == a fresh scan. 400 seeded edits (typing, block syntax, newlines,
+    // deletes) on a note with callouts, tables, fences (list-indented, mermaid) and quotes; after each,
+    // every cache it carried over must equal what the scanner computes from scratch on the new doc.
+    const N = Ed.blkN, n0 = Object.assign({}, N), mm = window.Merm;
+    try {
+      if (!mm) window.Merm = {};   // Ed.cbMm scans only with the mermaid renderer loaded
+      let doc = CMs.EditorState.create({ doc: ["# t", "plain text", "> [!note] head", "> body", "", "| a | b |", "|---|---|",
+        "| 1 | 2 |", "", "- item", "  ```js", "  let x = 1;", "  ```", "", "```mermaid", "graph TD", "```", "> quote", "after",
+        "~~~", "code ~ | >", "~~~", "1. one", "   text", "a `code` span ~x~", "end"].join("\n") }).doc;
+      let s = 7;
+      const rnd = k => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s % k; };
+      const ins = ["x", "y z", "|", ">", "`", "~", "-", "- ", "\n", "\n\n", "  ", "mermaid", "> [!tip] t", "---", "```", "``", "~~"];
+      const J = x => JSON.stringify(x instanceof Set ? [...x].sort((p, q) => p - q) : x);
+      const scans = [["co", "_coDoc", "_coOut", Ed.coBlocks], ["tb", "_tbDoc", "_tbOut", Ed.tblBlocks], ["cb", "_cbDoc", "_cbOut", Ed.cbFences],
+                     ["mm", "_cbMmDoc", "_cbMmOut", Ed.cbMm], ["fr", "_frDoc", "_frOut", Ed.lpFenceRows]];
+      let carried = 0;
+      for (let i = 0; i < 400; i++) {
+        for (const [, kd, , f] of scans) { Ed[kd] = null; f(doc); }
+        const st = CMs.EditorState.create({ doc }), p = rnd(doc.length + 1), r = rnd(4);
+        const ch = r === 0 ? { from: p, to: Math.min(doc.length, p + 1 + rnd(12)) } : { from: p, insert: ins[r === 1 ? rnd(ins.length) : rnd(3)] };
+        const tr = st.update({ changes: ch });
+        Ed.blkAdvance(tr);
+        for (const [k, kd, ko, f] of scans) {
+          if (Ed[kd] !== tr.state.doc) continue;
+          carried++;
+          const got = J(Ed[ko]); Ed[kd] = null;
+          if (J(f(tr.state.doc)) !== got) { fail("blk:" + k + "@" + i); break; }
+        }
+        doc = tr.state.doc;
+      }
+      if (carried < 400) fail("blk:carried=" + carried);   // the neutral path must actually be taken
+    } catch (e) { fail("blk:throw " + (e && e.message)); }
+    finally { Object.assign(N, n0); if (!mm) delete window.Merm; }   // the test's own scans do not count in [blk:]
     return bad;
   },
   // gh #75 selfTest DOM case: a throwaway live-preview CM6 view holding one blank task, laid out
@@ -1752,6 +2040,56 @@ const Ed = {
       if (ae && ae !== document.body && ae.isConnected && ae.focus) ae.focus(); else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     }
   },
+  // theme DOM selfTest case: a throwaway, invisible live-preview CM6 view; reads back the line classes stock 1.13.7's
+  // DOM carries and theme selectors key on. "" = all hold, else a short token-safe reason.
+  //   #333 the caret line, and ONLY it, is .cm-line.cm-active (stock: "cm-line cm-active"); it follows the caret
+  //   #319 the editor root is .cm-s-obsidian; a top-level "# " line, and only it, is .HyperMD-header + .HyperMD-header-N
+  //   #324 a live-preview callout widget's p/ul/ol/... carry --p-spacing block margins (a list item's p does not)
+  themeDom() {
+    if (typeof CMv === "undefined" || typeof CMs === "undefined" || !document.body) return "nocm";
+    const w = Ed.el("div", "lp");
+    w.style.cssText = "position:fixed;left:0;top:0;width:480px;opacity:0;pointer-events:none;z-index:-1";
+    const v = { lp: w }, g = { view: v, lp: w };
+    const doc = "alpha\nbeta\n# Head\ngamma";
+    const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc, extensions: [Ed.lpExt(v, () => g)] }) });
+    w.appendChild(cm.dom);
+    document.body.appendChild(w);
+    const lines = () => [...cm.contentDOM.querySelectorAll(":scope > .cm-line")];
+    const act = () => lines().map((e, i) => e.classList.contains("cm-active") ? i : -1).filter(i => i >= 0).join(".") || "none";
+    try {
+      if (lines().length !== 4) return "rows" + lines().length;
+      // #324: a live-preview callout widget (stock DOM div.cm-embed-block.markdown-rendered.cm-callout) spaces its
+      // blocks by --p-spacing like the reading view; a list item's p, a plain LP row and the widget root stay 0
+      const co = Ed.el("div", "cm-embed-block markdown-rendered cm-callout"), pr = Ed.el("div", "");
+      co.innerHTML = '<div class="callout" data-callout="note"><div class="callout-title"><div class="callout-title-inner">N</div></div>' +
+        '<div class="callout-content"><p>a</p><p>b</p><ul><li><p>c</p></li></ul></div></div>';
+      pr.style.marginTop = "var(--p-spacing)";
+      w.appendChild(co); w.appendChild(pr);
+      const mt = e => getComputedStyle(e).marginTop, mb = e => getComputedStyle(e).marginBottom;
+      const ps = mt(pr), cp = co.querySelectorAll("p");
+      if (!ps || ps === "0px") return "cosp:" + ps;
+      if (mt(cp[0]) !== ps || mb(cp[1]) !== ps) return "cop:" + mt(cp[0]) + "-" + ps;
+      if (mt(co.querySelector("ul")) !== ps) return "coul";
+      if (mt(cp[2]) !== "0px") return "colip";                       // negatives
+      if (mt(co) !== "0px" || mt(lines()[0]) !== "0px") return "coneg";
+      // #319: the editor root is .cm-s-obsidian; ONLY the heading line is .HyperMD-header + .HyperMD-header-1
+      if (!cm.dom.classList.contains(Ed.EDITOR_ROOT)) return "root";
+      const hd = lines().map((e, i) => e.classList.contains("HyperMD-header") ? i + ":" + [...e.classList].filter(c => /^HyperMD-header-\d$/.test(c)).join("") : "").filter(Boolean).join(".");
+      if (hd !== "2:HyperMD-header-1") return "hdr:" + (hd || "none");
+      for (const [s, n] of [["###### six", "6"]]) if (!Ed.row(g, s, 0).classList.contains("HyperMD-header-" + n)) return "hdr" + n;
+      for (const s of ["> # quoted", "  # indented", "#nospace", "####### seven", "plain"])   // negatives: not a heading LINE
+        if (/HyperMD-header/.test(Ed.row(g, s, 0).className)) return "hdrneg";
+      cm.dispatch({ selection: { anchor: 8 } });                    // "be|ta" -> line 1
+      if (act() !== "1") return "act1:" + act();
+      if (!lines()[1].classList.contains("cur")) return "cur1";
+      cm.dispatch({ selection: { anchor: doc.length } });           // end of "gamma" -> line 3; line 1 drops it
+      if (act() !== "3") return "act3:" + act();
+      cm.dispatch({ selection: { anchor: 1, head: 8 } });           // a range alpha..beta: the HEAD's line only
+      if (act() !== "1") return "acth:" + act();
+      return "";
+    } catch (e) { return "err"; }
+    finally { cm.destroy(); w.remove(); }
+  },
 };
 
 /* ---------- textarea-shaped view of the model ----------
@@ -1759,13 +2097,27 @@ const Ed = {
    (edEdit: bold/italic/highlight...) were written against a <textarea>. They
    keep working through this shim: reads are model reads, writes go back
    through the model + a full patch, so nothing edits the DOM directly. */
+/* pf-edsync: built per keystroke (showAc -> acContext), so nothing here is O(note) until a caller
+   really reads .value: the selection comes straight from the CM6 offsets, the text is materialised lazily,
+   and lineBefore() hands acContext the caret line's text up to the caret (an unclosed [[ never spans lines). */
 Ed.field = function (g) {
-  const L = Ed.lines(g), s = Ed.sel(g) || { a: { l: 0, c: 0 }, b: { l: 0, c: 0 } };
-  const off = p => { let o = 0; for (let i = 0; i < p.l && i < L.length; i++) o += L[i].length + 1; return o + p.c; };
+  const cm = Ed.cm(g);
+  let ss = 0, se = 0;
+  if (cm) { const r = cm.state.selection.main; ss = r.from; se = r.to; }
+  else {
+    const L = Ed.lines(g), s = Ed.sel(g) || { a: { l: 0, c: 0 }, b: { l: 0, c: 0 } };
+    const off = p => { let o = 0; for (let i = 0; i < p.l && i < L.length; i++) o += L[i].length + 1; return o + p.c; };
+    ss = off(s.a); se = off(s.b);
+  }
   const f = {
-    _v: Ed.text(g),
-    selectionStart: off(s.a), selectionEnd: off(s.b),
-    get value() { return f._v; },
+    _v: null,
+    selectionStart: ss, selectionEnd: se,
+    get value() { if (f._v == null) f._v = Ed.text(g); return f._v; },
+    lineBefore() {
+      if (!cm || f._v != null) return null;
+      const ln = cm.state.doc.lineAt(f.selectionStart);
+      return { from: ln.from, text: ln.text.slice(0, f.selectionStart - ln.from) };
+    },
     set value(t) { f._v = t; Ed.setAll(g, t); },
     // #160: keep the END too, like a textarea — edEdit/edWrap hand back the wrapped text's range and
     // stock 1.13.7 leaves it selected (Toggle bold on 'word' -> '**word**', 'word' still selected),
@@ -1794,8 +2146,265 @@ Ed.caretRepaint = function (u) {
   if (!view.hasFocus || view.composing || !view.state.selection.main.empty) return;
   const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
   if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
-  const r = sel.getRangeAt(0).cloneRange();
+  let r = sel.getRangeAt(0).cloneRange();
+  const t = Ed.flexCaret(r.startContainer, r.startOffset) || Ed.tcarCaret(r.startContainer);
+  if (t) { r = document.createRange(); r.setStart(t.node, t.off); r.collapse(true); }
   sel.removeAllRanges(); sel.addRange(r);
+  /* the #75 re-place has to win AFTER the update cycle too: a typed space comes through nbspFix (#424),
+     whose own dispatch runs inside CM's DOM-change readout, and @codemirror/view 6.44 then leaves the
+     DOM caret in the hidden mk once this listener has run (k5/k6 on a35fd3a: [crt:hid] 0.5 s later) */
+  requestAnimationFrame(() => Ed.tcarFix(view)); setTimeout(() => Ed.tcarFix(view), 150);
+};
+/* #538: Appearance > Font "Cursor style" — the 7 DECSCUSR shapes. 0 Default = NOTHING here: no layer,
+   the native WebKit caret this editor always painted (above), byte-identical behaviour. 1..6 = a
+   cursor-ONLY CodeMirror layer (CMv.layer, like drawSelection's cursor layer but without replacing
+   the native selection painting) in a per-view Compartment, swapped live on every open view
+   (split panes included) by Ed.setCaretStyle; the native caret is hidden on that view only
+   (.cm-editor.os-cst, style.css). The marker is computed in CM's own measure phase from two
+   coordsAtPos reads at the main head (no layout pass of our own per keystroke):
+     block     the grapheme under the head (findClusterBreak: a CJK glyph / surrogate pair / combining
+               sequence is ONE cell of its real advance; RTL: min + |dx| of the two edges), line end
+               or a zero-width (hidden-markup) cell = defaultCharacterWidth; translucent caret colour
+               on top, so the glyph under it stays readable (theme colours, light + dark)
+     underline the same width, 2px at the bottom of the caret's line fragment
+     bar       2px wide, the caret's full height (the Default native caret is ~1px)
+   Blinking = a CSS animation on the layer, restarted on every selection change (the animation-name
+   flip CM uses); steady = none. Hidden while the editor has no focus, like the native caret.
+   prefers-reduced-motion is NOT applied: the user picks blinking explicitly and a steady twin of
+   every shape exists. Census [cst:] (Ed.cstTok, gate phase caretstyle). */
+Ed.CS_KIND = ["native", "block", "block", "underline", "underline", "bar", "bar"];
+Ed.CSTYLE = 0;
+Ed.CS_COMP = null;                        // the Compartment + tracker are made on the first mount (CMs/CMv load later in this file)
+Ed._csViews = new Set();
+Ed._csExt = [];
+Ed.csCell = function (view, head) {        // [left, right] x of the grapheme at head, or null (line end / no box)
+  const line = view.state.doc.lineAt(head);
+  if (head >= line.to) return null;
+  const next = line.from + CMs.findClusterBreak(line.text, head - line.from);
+  const a = view.coordsAtPos(head, 1), b = view.coordsAtPos(next, -1);
+  if (!a || !b || Math.abs(a.top - b.top) > 1) return null;
+  const l = Math.min(a.left, b.left), w = Math.abs(b.left - a.left);
+  return w >= 1 ? [l, l + w] : null;
+};
+Ed.csExt = function (n) {
+  if (!n) return [];
+  if (Ed._csExt[n]) return Ed._csExt[n];
+  const kind = Ed.CS_KIND[n], blink = n % 2 === 1, cls = "os-caret os-caret-" + kind;
+  const layer = CMv.layer({
+    above: true,
+    class: "os-caret-layer",                // ONE token: CM does dom.classList.add(class), a space would throw
+    mount(dom) { dom.classList.add(blink ? "os-caret-blink" : "os-caret-steady"); },
+    markers(view) {
+      const sel = view.state.selection.main, head = sel.head, as = sel.empty ? sel.assoc || 1 : (head > sel.anchor ? -1 : 1);
+      const m = CMv.RectangleMarker.forRange(view, cls, CMs.EditorSelection.cursor(head, as))[0];
+      if (!m) return [];
+      if (kind === "bar") return [new CMv.RectangleMarker(cls, m.left, m.top, 2, m.height)];
+      const p = view.coordsAtPos(head, as);
+      if (!p) return [];
+      const bx = p.left - m.left, by = p.top - m.top;     // the layer's origin in client coords
+      const c = Ed.csCell(view, head);
+      const left = c ? c[0] - bx : m.left, w = c ? c[1] - c[0] : view.defaultCharacterWidth;
+      return kind === "block" ? [new CMv.RectangleMarker(cls, left, m.top, w, m.height)]
+                              : [new CMv.RectangleMarker(cls, left, p.bottom - by - 2, w, 2)];
+    },
+    update(u, dom) {
+      if (blink && u.transactions.some(t => t.selection))
+        dom.style.animationName = dom.style.animationName === "os-cblink" ? "os-cblink2" : "os-cblink";
+      return u.docChanged || u.selectionSet;
+    },
+  });
+  return (Ed._csExt[n] = [layer, CMv.EditorView.editorAttributes.of({ class: "os-cst" })]);
+};
+// every editor view mounted here registers itself, so a pick reaches ALL of them (split panes, background tabs)
+Ed.csMountExt = function () {               // -> the two extensions every Ed.mount view carries
+  if (!Ed.CS_COMP) { Ed.CS_COMP = new CMs.Compartment(); Ed.csTrack = CMv.ViewPlugin.define(view => { Ed._csViews.add(view); return { destroy() { Ed._csViews.delete(view); } }; }); }
+  return [Ed.csTrack, Ed.CS_COMP.of(Ed.csExt(Ed.CSTYLE))];
+};
+Ed.setCaretStyle = function (n) {
+  n = Number.isInteger(n) && n >= 0 && n <= 6 ? n : 0;   // unknown -> Default (themefs::caret_style does the same)
+  if (n === Ed.CSTYLE) return;
+  Ed.CSTYLE = n;
+  for (const view of Ed._csViews) view.dispatch({ effects: Ed.CS_COMP.reconfigure(Ed.csExt(n)) });
+};
+/* census [cst:<setting>,<kind>,<w>,<h>,<blink>,<cw>,<lh>,<nat>,<on>/<views>] for the FOCUSED editor (none
+   focused = no token): kind/w/h/blink read off the drawn cursor element's COMPUTED style (native, 0,0,0 when
+   none is drawn); cw/lh = a DOM Range over the grapheme at the head (independent of the layer's
+   coordsAtPos maths; line end = a space cell); nat = the content's computed caret-color is not transparent;
+   on/views = connected views drawing a cursor layer / all connected editor views. */
+Ed.cstTok = function () {
+  let views = 0, on = 0, f = null;
+  for (const v of Ed._csViews) {
+    if (!v.dom.isConnected) continue;
+    views++;
+    if (v.scrollDOM.querySelector(":scope > .os-caret-layer")) on++;
+    if (v.hasFocus) f = v;
+  }
+  if (!f) return "";
+  const el = f.scrollDOM.querySelector(":scope > .os-caret-layer > .os-caret");
+  let kind = "native", w = 0, h = 0, bl = 0;
+  if (el) {
+    const cs = getComputedStyle(el), ls = getComputedStyle(el.parentNode);
+    kind = (el.className.match(/os-caret-(block|underline|bar)/) || [, "?"])[1];
+    w = Math.round(parseFloat(cs.width) || 0); h = Math.round(parseFloat(cs.height) || 0);
+    bl = [cs.animationName, ls.animationName].some(a => a && a !== "none") ? 1 : 0;
+  }
+  const head = f.state.selection.main.head, line = f.state.doc.lineAt(head);
+  let cw = f.defaultCharacterWidth, lh = f.defaultLineHeight;
+  if (head < line.to) {
+    const end = line.from + CMs.findClusterBreak(line.text, head - line.from);
+    const a = f.domAtPos(head, 1), b = f.domAtPos(end, -1);
+    try {
+      const r = document.createRange(); r.setStart(a.node, a.offset); r.setEnd(b.node, b.offset);
+      const rr = r.getBoundingClientRect();
+      if (rr.width >= 1) { cw = rr.width; lh = rr.height; }
+    } catch (_) { }
+  } else { const p = f.coordsAtPos(head, -1); if (p) lh = p.bottom - p.top; }
+  const cc = getComputedStyle(f.contentDOM).caretColor || "";
+  const nat = cc === "transparent" || /rgba\([^)]*,\s*0\)$/.test(cc) ? 0 : 1;
+  return " [cst:" + Ed.CSTYLE + "," + kind + "," + w + "," + h + "," + bl + "," + Math.round(cw) + "," + Math.round(lh) + "," + nat + "," + on + "/" + views + "]";
+};
+/* gh #75 / blankcaret H-typed (T2 099): "- [ ] " TYPED by hand leaves the native caret in the text node
+   that took the last space, which is now inside the hidden "[ ] " mk (display:none, no box). Since
+   @codemirror/view 6.44 (#448: "avoid re-reading entire lines from the DOM when changes happen at the
+   start or end of a line") CM6 keeps that DOM selection, because it already maps to the marker end, so
+   the caret never reaches the #75 anchor and WebKit paints it at the row start, LEFT of the checkbox
+   (rect 0,0,0 + a stray bar). 6.43.10 re-placed it on the row in front of span.tcar - the spot a
+   click / End / Down gets: that same spot here. -> { node, off } on the row, or null (caret rendered,
+   or no blank-task anchor on its row: unchanged). */
+Ed.tcarCaret = function (node) {
+  const el = node && (node.nodeType === 3 ? node.parentElement : node);
+  if (!el || !el.closest || el.getClientRects().length) return null;
+  const row = el.closest(".cm-line"), car = row && row.querySelector("span.tcar");
+  if (!car) return null;
+  let top = car;
+  while (top.parentNode && top.parentNode !== row) top = top.parentNode;
+  if (top.parentNode !== row) return null;
+  return { node: row, off: Array.prototype.indexOf.call(row.childNodes, top) };
+};
+/* the same re-place outside an update: focused view, empty selection, DOM caret collapsed in a node
+   without a box on a row carrying span.tcar -> onto the row in front of the anchor. Else a no-op. */
+Ed.tcarFix = function (view) {
+  if (!view || !view.hasFocus || view.composing || !view.state.selection.main.empty) return;
+  const sel = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  if (!sel || sel.rangeCount !== 1 || !sel.isCollapsed || !view.contentDOM.contains(sel.anchorNode)) return;
+  const t = Ed.tcarCaret(sel.anchorNode), m = view.state.selection.main;
+  if (!t) return;
+  /* k10..k13 traces (b72b337, 9d82774): CM6 draws a cursor at the blank task's line end on the side of its
+     assoc: the typed cursor (assoc -1) resolves into the hidden "[ ] " mk text, a right-leaning one (0 / 1)
+     onto the row in front of span.tcar. But CM6 skips its own DOM write while the DOM caret is an
+     EQUIVALENT spot (the mk text end and "row before span.tcar" are the same boundary), so a cursor that
+     already leans right never moves the caret out of the mk (k12/k13: assoc 0, [crt:hid]). Both halves:
+     the right-leaning cursor in the state (so CM6's next selection write keeps the row spot) AND the DOM
+     caret on the row. Only from the rAF / 150 ms re-run of a user edit: at most two re-places per edit. */
+  if (m.assoc < 0) view.dispatch({ selection: CMs.EditorSelection.cursor(m.head, 1) });
+  const s2 = view.root.getSelection ? view.root.getSelection() : document.getSelection();
+  const t2 = s2 && s2.rangeCount === 1 && s2.isCollapsed ? Ed.tcarCaret(s2.anchorNode) : null;
+  if (t2) { const r = document.createRange(); r.setStart(t2.node, t2.off); r.collapse(true); s2.removeAllRanges(); s2.addRange(r); }
+};
+/* fix/097-fixlist (#272 follow-up): a #272 split list row (span.lpre + span.lbody) is a FLEX row, and a
+   DOM caret ON the row element itself, between or after its flex items (.cm-line, k), is no caret spot
+   for WebKit: re-added as is (caretRepaint above), it canonicalises to the NEXT line's start. Typing a
+   task's first text char ("- [ ] " + "t": the #75 anchor span.tcar holding the caret is replaced by
+   span.lbody) left exactly such a caret, so the rest of the word went to the next line ("- [ ] t" /
+   "asktail line": edit M54, lp R8.5). The same spot inside a text node is unambiguous: the end of
+   the item before it, or the start of the body when the item before it is the marker box.
+   -> { node, off } of that text spot, or null (not a flex row's own element position: unchanged). */
+Ed.flexCaret = function (node, off) {
+  if (!node || node.nodeType !== 1 || !node.classList || !node.classList.contains("cm-line")) return null;
+  if (getComputedStyle(node).display !== "flex") return null;
+  const texts = n => {
+    if (!n) return [];
+    if (n.nodeType === 3) return n.nodeValue.length ? [n] : [];
+    if (n.nodeType !== 1 || n.contentEditable === "false") return [];
+    const out = [], w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+    for (let x = w.nextNode(); x; x = w.nextNode()) if (x.nodeValue.length) out.push(x);
+    return out;
+  };
+  const before = node.childNodes[off - 1], after = node.childNodes[off];
+  const marker = before && before.nodeType === 1 && before.classList.contains("lpre");
+  const b = texts(before), a = texts(after);
+  // #394: after the marker box with no body text (a BLANK task: lpre + the #75 span.tcar) the marker's
+  // last text is the hidden "[ ] " mk (display:none, no box) - no caret spot: leave the caret as is (gh #75 anchor)
+  if (marker && !a.length) return null;
+  if (b.length && !marker) { const x = b[b.length - 1]; return { node: x, off: x.nodeValue.length }; }
+  if (a.length) return { node: a[0], off: 0 };
+  return null;
+};
+/* fix/097-fixlist (#272 follow-up): WebKit's NATIVE Up/Down walks line boxes in DOM order, and the
+   flex items of a #272 split row are separate blocks, so from the marker box it steps into the body
+   box of the SAME row (Shift+Down x2 over "1. a" / "2. b" / "3. c" stopped on line 2: listtoggle Q4).
+   Next to such a row the vertical move is CM6's own measured one (stock 1.13.7's editor is CM6 and
+   moves every row this way); a move between plain rows stays native (gh #46 / PR #62 unchanged). */
+Ed.flexRow = function (cm, n) {
+  if (n < 1 || n > cm.state.doc.lines) return false;
+  let d = null;
+  try { d = cm.domAtPos(cm.state.doc.line(n).from); } catch (_) { return false; }
+  let el = d && d.node;
+  if (el && el.nodeType !== 1) el = el.parentElement;
+  el = el && el.closest ? el.closest(".cm-line") : null;
+  return !!(el && cm.contentDOM.contains(el) && getComputedStyle(el).display === "flex");
+};
+Ed.flexNear = function (cm, down) {
+  const n = cm.state.doc.lineAt(cm.state.selection.main.head).number;
+  return Ed.flexRow(cm, n) || Ed.flexRow(cm, n + (down ? 1 : -1));
+};
+/* fix/097-fixlist: the vertical move next to a #272 split row, measured on the RENDERED rows like
+   stock's CM6 (keep the caret's x, land on the visual line above / below), but by hit-testing the
+   row boxes directly: CM6's own cursorLineUp/Down estimated across these flex rows and skipped rows
+   (T2 lp R8.4: Up from line 5 landed on line 1). Visual lines inside the CURRENT row's body (a
+   wrapped item) are still the browser's native move; only a move that leaves the row, or starts in
+   the marker box, comes here. A hit that is not on the target line falls back to the same column
+   there (fail closed: never another line than the one above / below). -> true when it moved. */
+Ed.rowLines = function (row) {
+  const r = document.createRange(); r.selectNodeContents(row);
+  const ys = [];
+  for (const b of r.getClientRects()) {
+    if (!b.height) continue;
+    if (!ys.some(y => Math.abs(y.top - b.top) < b.height / 2 || Math.abs(y.bottom - b.bottom) < b.height / 2)) ys.push({ top: b.top, bottom: b.bottom });
+  }
+  return ys.sort((a, b) => a.top - b.top);
+};
+Ed.rowOf = function (cm, n) {
+  let d = null;
+  try { d = cm.domAtPos(cm.state.doc.line(n).from); } catch (_) { return null; }
+  let el = d && d.node;
+  if (el && el.nodeType !== 1) el = el.parentElement;
+  el = el && el.closest ? el.closest(".cm-line") : null;
+  return el && cm.contentDOM.contains(el) ? el : null;
+};
+Ed.flexMove = function (cm, down, extend) {
+  const st = cm.state, sel = st.selection.main, head = sel.head, ln = st.doc.lineAt(head);
+  const c = cm.coordsAtPos(head, down ? -1 : 1);
+  if (!c) return false;
+  const G = Ed._flexGoal, x = G && G.cm === cm && G.head === head ? G.x : c.left;
+  const row = Ed.rowOf(cm, ln.number);
+  // still inside this row (a wrapped body line above / below the caret's): native
+  if (row) {
+    const L = Ed.rowLines(row), mid = (c.top + c.bottom) / 2;
+    if (L.some(l => down ? l.top > mid : l.bottom < mid)) {
+      const inPre = (() => { const d = cm.domAtPos(head); let e = d && d.node; if (e && e.nodeType !== 1) e = e.parentElement; return !!(e && e.closest && e.closest(".lpre")); })();
+      if (!inPre) return false;
+    }
+  }
+  const n = ln.number + (down ? 1 : -1);
+  let to;
+  if (n < 1) to = 0;
+  else if (n > st.doc.lines) to = st.doc.length;
+  else {
+    const tl = st.doc.line(n), tr = Ed.rowOf(cm, n);
+    let p = null;
+    if (tr) {
+      const L = Ed.rowLines(tr);
+      const v = L.length ? (down ? L[0] : L[L.length - 1]) : null;
+      if (v) p = cm.posAtCoords({ x, y: (v.top + v.bottom) / 2 }, false);
+    }
+    if (p == null || p < tl.from || p > tl.to) p = tl.from + Math.min(head - ln.from, tl.length);
+    to = p;
+  }
+  cm.dispatch({ selection: extend ? CMs.EditorSelection.range(sel.anchor, to) : CMs.EditorSelection.cursor(to),
+                scrollIntoView: true, userEvent: "select" });
+  Ed._flexGoal = { cm, head: cm.state.selection.main.head, x };
+  return true;
 };
 /* The FIRST client rect of selectNodeContents(row).getClientRects(), without
    asking for all the others. A range's rects come in document order — a
@@ -1940,6 +2549,33 @@ Ed.EDIT_KIND = CMs && CMs.StateField.define({
   create: () => ({ k: "", t: 0 }),
   update: (v, tr) => !tr.docChanged ? v : { k: tr.annotation(Ed.PLUGIN_EDIT) ? "plugin" : tr.isUserEvent("input.type") ? "type" : "other", t: tr.annotation(CMs.Transaction.time) || Date.now() },
 });
+/* flat-keys (#474): the status bar's word count (updateStatus, main.js) was g.editor.value.match(/\S+/g)
+   over the whole note: one doc.toString() + one full regex pass per save of a typing burst, O(note).
+   A word never spans a line break, so the count is the sum of the per-line counts and a change only moves
+   the lines it touches: Ed.WC carries the count, subtracting the touched old lines and adding the new
+   ones (O(changed lines)). Ed.WCN counts full counts (create) and incremental updates (harness). */
+Ed.wcLine = t => { const m = t.match(/\S+/g); return m ? m.length : 0; };
+Ed.WCN = { full: 0, step: 0 };
+Ed.wcSpans = function (doc, R) {   // R: [[from, to]...] positions in doc -> words on the touched lines (each line once)
+  let w = 0, last = 0;
+  for (const [f, t] of R) {
+    let l = Math.max(doc.lineAt(f).number, last + 1);
+    const l1 = doc.lineAt(t).number;
+    for (; l <= l1; l++) w += Ed.wcLine(doc.line(l).text);
+    if (l1 > last) last = l1;
+  }
+  return w;
+};
+Ed.WC = CMs && CMs.StateField.define({
+  create: st => { Ed.WCN.full++; let w = 0; for (const it = st.doc.iterLines(); !it.next().done;) w += Ed.wcLine(it.value); return w; },
+  update(w, tr) {
+    if (!tr.docChanged) return w;
+    Ed.WCN.step++;
+    const A = [], B = [];
+    tr.changes.iterChanges((fa, ta, fb, tb) => { A.push([fa, ta]); B.push([fb, tb]); });
+    return w - Ed.wcSpans(tr.startState.doc, A) + Ed.wcSpans(tr.state.doc, B);
+  },
+});
 Object.assign(Ed, {
   cm(g) { return g && g.view && g.view.cm || null; },
   view(g) { return Ed.cm(g); },                        // the Obsidian Editor shim's accessor (ui/plugins/editor-api.js)
@@ -1957,7 +2593,18 @@ Object.assign(Ed, {
     return v.lines;
   },
   text(g) { const cm = Ed.cm(g); return cm ? cm.state.doc.toString() : Ed.lines(g).join("\n"); },
-  sync(g) { g.editor.value = Ed.text(g); },            // persistence bridge only
+  /* persistence bridge only. pf-edsync: the hidden textarea's value is LAZY (Ed.lazyValue): a change only marks
+     it stale, the full string is built when someone reads g.editor.value (save, status counts, outline). Building
+     doc.toString() + assigning a whole-note string to the textarea on every keystroke made typing O(note). */
+  sync(g) { const v = g.view; if (v && v._edLazy) v._edStale = true; else g.editor.value = Ed.text(g); },
+  lazyValue(v) {
+    const ta = v.editor, P = ta && Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ta), "value");
+    if (!P || !P.get || !P.set) return;
+    Object.defineProperty(ta, "value", { configurable: true,
+      get() { if (v._edStale) { v._edStale = false; P.set.call(ta, v.cm ? v.cm.state.doc.toString() : (v.lines || [""]).join("\n")); } return P.get.call(ta); },
+      set(t) { v._edStale = false; P.set.call(ta, t); } });
+    v._edLazy = true;
+  },
   off(g, l, c) {                                       // (line,col) -> doc offset, clamped
     if (!Ed.cm(g)) { const L = Ed.lines(g), n = Math.max(0, Math.min(l, L.length - 1)); let o = 0;   // a cm-less model (selfTest fixtures)
       for (let i = 0; i < n; i++) o += L[i].length + 1; return o + Math.max(0, Math.min(c, L[n].length)); }
@@ -2004,6 +2651,7 @@ Object.assign(Ed, {
     // marks the state; render(full) skips its bust while the doc is still that state.
     if (load) Ed.lpBust();
     if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // editor-api: the fresh state carries the CURRENT plugin extensions
+    if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
     v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
     v._fresh = load ? v.cm.state : null;
     v._Ld = null; v._snap = null;
@@ -2011,9 +2659,9 @@ Object.assign(Ed, {
   },
   setAll(g, text) { Ed.snap(g, "cmd"); const v = g.view; v.lines = String(text).split("\n"); if (v.cm) v._Ld = v.cm.state.doc; Ed.render(g, -1, 0); },
   snap(g, kind) { g.view._snap = kind; },              // the next commit is its own undo step
-  after(g, l, c) {                                     // model changed -> doc + caret
+  after(g, l, c, scroll) {                             // model changed -> doc + caret (scroll: keep it in view, #536)
     Ed.commit(g);
-    Ed.place(g, l, c);
+    Ed.place(g, l, c, undefined, scroll);
   },
   render(g, caret, col, full) {
     const t0 = performance.now(), v = g.view;
@@ -2053,9 +2701,13 @@ Object.assign(Ed, {
   caret(g) { const s = Ed.sel(g); return s ? s.b : null; },
   caretLC(g) { const c = Ed.caret(g) || { l: 0, c: 0 }; return [c.l, c.c]; },
   focusPos(g) { const cm = Ed.cm(g); return cm ? Ed.lc(g, cm.state.selection.main.head) : null; },
-  place(g, l, c, focus) {                              // caret to (line,col); never scrolls (R17)
+  place(g, l, c, focus, scroll) {                      // caret to (line,col); never scrolls (R17) unless asked
     const cm = Ed.cm(g); if (!cm) return;
-    cm.dispatch({ selection: { anchor: Ed.off(g, l, c) } });
+    const at = Ed.off(g, l, c);
+    // #536: a keyboard edit (Enter) keeps the caret in view like stock: nearest edge, in the SAME
+    // transaction (no extra dispatch or layout pass); a caret already in view does not scroll
+    cm.dispatch(scroll ? { selection: { anchor: at }, effects: CMv.EditorView.scrollIntoView(at, { y: "nearest", yMargin: Ed.ENTER_YM }) }
+                       : { selection: { anchor: at } });
     if (focus !== false && !cm.hasFocus) cm.focus();
     Ed.mark(g, Ed.focusPos(g).l);
   },
@@ -2217,7 +2869,73 @@ Object.assign(Ed, {
     try { md = String(h2m(html) || ""); } catch (_) { return false; }
     if (!md) return false;
     e.preventDefault();
-    view.dispatch(view.state.replaceSelection(md), { scrollIntoView: true, userEvent: "input.paste" });
+    // #415: the html's Markdown wins (a browser link copy pastes [t](url), stock H01); only when that
+    // Markdown is itself a bare URL does it wrap the selection like a plain URL paste (stock H06)
+    view.dispatch(Ed.linkPaste(view.state, md) || view.state.replaceSelection(md), { scrollIntoView: true, userEvent: "input.paste" });
+    return true;
+  },
+  /* #415: a URL pasted over selected text makes that text a link, as stock 1.13.7 (harness phase
+     pasteurl; black-box rows of the goal paste415 probes, live preview = source): every range of the
+     selection non-empty and on ONE line, and the pasted text a URL (Ed.isLinkUrl) -> each range S
+     becomes `[S](T)`, S and T byte for byte (no escaping, no trim), the whole `[S](T)` selected with
+     the range's direction kept, one "input.paste" undo step. Anything else returns null = the normal
+     paste ("When the pasted content is not a link, the default behavior is unchanged."). Mixed
+     selections (an empty or multi-line range among them) are left to the normal paste. */
+  linkPaste(st, text) {
+    const t = String(text == null ? "" : text);
+    if (!st || st.readOnly || !Ed.isLinkUrl(t)) return null;
+    const rs = st.selection.ranges;
+    if (!rs.length || rs.some(r => r.empty || st.doc.lineAt(r.from).number !== st.doc.lineAt(r.to).number)) return null;
+    return st.changeByRange(r => {
+      const ins = "[" + st.sliceDoc(r.from, r.to) + "](" + t + ")", end = r.from + ins.length;
+      return { changes: { from: r.from, to: r.to, insert: ins },
+               range: r.anchor <= r.head ? CMs.EditorSelection.range(r.from, end) : CMs.EditorSelection.range(end, r.from) };
+    });
+  },
+  /* #415: "is this pasted text a URL" exactly as far as stock was observed (goal paste415 rows C*, R*):
+     no space and no line feed anywhere (stock pastes `https://a b`, ` https://x`, `https://x\n` as text),
+     then an absolute URL in the WHATWG sense, checked here without the platform URL parser (WebKitGTK
+     and Chromium differ at the edges; this is pure and unit-tested in JavaScriptCore,
+     src-tauri/tests/pasteurl.rs): leading/trailing C0 controls stripped and tab/CR removed as the URL
+     parser does, a scheme = letter then letters/digits/+-. then ':' (so 1:2, a_b:c, git@host:x,
+     www.example.com, //host are text); for the special schemes http(s)/ws(s)/ftp a non-empty host
+     without forbidden host characters and a port <= 65535 (`https://`, `http://%%zz`, `:99999` are
+     text); every other scheme (mailto:, obsidian://, file:, tel:, urn:, foo:) is a URL as is. */
+  isLinkUrl(text) {
+    const t = String(text == null ? "" : text);
+    if (!t || /[ \n]/.test(t)) return false;
+    const s = t.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\r]/g, "");
+    const m = /^([A-Za-z][A-Za-z0-9+.\-]*):([\s\S]*)$/.exec(s);
+    if (!m) return false;
+    if (!/^(https?|wss?|ftp)$/i.test(m[1])) return true;
+    const auth = m[2].replace(/^[\/\\]+/, "").split(/[\/\\?#]/)[0];
+    const hp = auth.slice(auth.lastIndexOf("@") + 1);
+    let host = hp, port = "";
+    if (hp.startsWith("[")) {
+      const close = hp.indexOf("]");
+      if (close < 0 || !/^\[[0-9A-Fa-f:.]+\]$/.test(hp.slice(0, close + 1))) return false;
+      host = hp.slice(0, close + 1); port = hp.slice(close + 1);
+      if (port && !port.startsWith(":")) return false;
+      port = port.slice(1);
+    } else {
+      const c = hp.indexOf(":");
+      if (c >= 0) { host = hp.slice(0, c); port = hp.slice(c + 1); }
+      if (/[\u0000-\u001f#%\/:<>?@\[\\\]^|\u007f]/.test(host)) return false;
+    }
+    if (!host) return false;
+    return port === "" || (/^[0-9]+$/.test(port) && Number(port) <= 65535);
+  },
+  /* #415: Ctrl+V of a clipboard without text/html: the URL-over-selection link (Ed.linkPaste), else
+     false = CM6's own paste. Prec.low after Ed.htmlPaste, like it after attachPaste + plugin hooks. */
+  urlPaste(e, view) {
+    const dt = e && e.clipboardData;
+    if (!dt || !view || e.defaultPrevented) return false;
+    let text = "";
+    try { text = String(dt.getData("text/plain") || ""); } catch (_) { return false; }
+    const spec = Ed.linkPaste(view.state, text);
+    if (!spec) return false;
+    e.preventDefault();
+    view.dispatch(spec, { scrollIntoView: true, userEvent: "input.paste" });
     return true;
   },
   /* #143: Ctrl/Cmd+Shift+V pastes PLAIN text, as stock (Chromium's paste-as-plain-text). Not
@@ -2234,12 +2952,14 @@ Object.assign(Ed, {
     Promise.resolve(inv("clip_text")).then(t => {
       if (!t || view.state.readOnly) return;
       const st = view.state.doc === doc0 ? view.state.update({ selection: sel0 }).state : view.state;
-      view.dispatch(st.replaceSelection(String(t)), { scrollIntoView: true, userEvent: "input.paste" });
+      // #415: a URL over selected text links it here too (stock Ctrl+Shift+V rows K01/H04)
+      view.dispatch(Ed.linkPaste(st, String(t)) || st.replaceSelection(String(t)), { scrollIntoView: true, userEvent: "input.paste" });
     }, err => { console.warn("clip_text:", err); const m = String(err && err.message || err); if (/^EPERM: /.test(m) && typeof say === "function") say(m, "secclip"); });   // #144: the refusal names its toggle
     return true;
   },
   mount(v) {
     const G = () => Ed.G(v);
+    Ed.lazyValue(v);
     v._ext = [
       CMc.history({ newGroupDelay: Ed.UNDO_IDLE_MS }),
       // R17.8: only an uninterrupted TYPING burst coalesces; every other edit
@@ -2248,6 +2968,7 @@ Object.assign(Ed, {
       // PLUGIN_JOIN_MS (Obsidian's CM6 newGroupDelay) joins it, as in stock: templater's
       // insert + cursor jump undo as ONE step; typing after a plugin edit starts a new one
       Ed.EDIT_KIND,
+      Ed.WC,   // flat-keys: the status bar word count, carried per change
       CMs.EditorState.transactionExtender.of(tr => {
         if (!tr.docChanged || tr.isUserEvent("undo") || tr.isUserEvent("redo") || tr.annotation(CMc.isolateHistory) != null) return null;
         const last = tr.startState.field(Ed.EDIT_KIND, false), plug = !!tr.annotation(Ed.PLUGIN_EDIT);
@@ -2265,7 +2986,11 @@ Object.assign(Ed, {
       // every plugin keymap (Advanced Tables' Tab only indented).
       // #143: Ctrl/Cmd+Shift+V = paste as plain text (stock); ahead of Ed.onKey in the same keymap
       CMv.keymap.of([{ key: "Mod-Shift-v", run: view => Ed.plainPaste(view) },
-                     { any: (view, e) => { Ed.onKey(G(), e); return e.defaultPrevented; } }]),
+                     { any: (view, e) => { Ed.spaceKey(e); Ed.onKey(G(), e); return e.defaultPrevented; } }]),
+      // #424: WebKitGTK types the SPACE key as U+00A0 at a text-node boundary (after the "#" of a #dddd tag
+      // pill); CM6 reads it back verbatim, "#\u00a0dddd" is no heading and the NBSP was saved. Stock 1.13.7
+      // stores 0x20 (harness 927-mdformat MF-01). Ahead of wrapSel: same input, first claim wins.
+      CMv.EditorView.inputHandler.of((view, from, to, text) => Ed.nbspFix(view, from, to, text)),
       // gh #43: a pair char typed over a selection wraps it, as stock does (Settings > Editor
       // "Auto pair brackets" / "Auto pair Markdown syntax"): the selection stays on the inner
       // text, so [ then [ makes [[sel]] and * then * makes **sel** (harness docs/issue-43/STOCK.md)
@@ -2290,7 +3015,7 @@ Object.assign(Ed, {
       // #143: a paste carrying text/html pastes its Markdown, like stock (Ed.htmlPaste); same
       // Prec.low as the drop, so attachPaste (#19, image first) and plugin "editor-paste" go first
       CMs.Prec.low(CMv.EditorView.domEventHandlers({ drop: (e, view) => Ed.htmlDrop(e, view),
-                                                    paste: (e, view) => Ed.htmlPaste(e, view) })),
+                                                    paste: (e, view) => Ed.htmlPaste(e, view) || Ed.urlPaste(e, view) })),
       CMv.EditorView.lineWrapping,
       CMv.EditorView.contentAttributes.of({ spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
       Ed.viewTheme || (Ed.viewTheme = CMv.EditorView.theme({ "&.cm-focused": { outline: "none" }, ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
@@ -2308,8 +3033,10 @@ Object.assign(Ed, {
       CMv.EditorView.updateListener.of(u => Ed.caretRepaint(u)),
       Ed.lpExt ? Ed.lpExt(v, G) : [],
       Ed.hlExt(v),
+      Ed.bidiExt(),   // app-i18n phase B: the text direction follows the note, not the UI language
     ];
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
+    v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
     const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc: (v.lines || [""]).join("\n"), extensions: v._ext }) });
     Ed.styleOnce();
     const lp = v.lp;
@@ -2325,7 +3052,7 @@ Object.assign(Ed, {
   },
   onUpdate(g, v, u) {
     Ed.kroMap(u);
-    if (!g || g.view !== v) { if (u.docChanged && v.editor) v.editor.value = u.state.doc.toString(); return; }
+    if (!g || g.view !== v) { if (u.docChanged && v.editor) { if (v._edLazy) v._edStale = true; else v.editor.value = u.state.doc.toString(); } return; }
     if (u.docChanged) {
       const t0 = performance.now(), d = u.state.doc;
       g.lpLines = u.state.doc.lines;
@@ -2349,7 +3076,13 @@ Object.assign(Ed, {
         // lines it touched); "patched" = lines the change spans in the new doc.
         let n = 0;
         u.changes.iterChangedRanges((fa, ta, fb, tb) => { n += d.lineAt(tb).number - d.lineAt(fb).number + 1; });
-        perf.mark("ed_patch", t0, { lines: d.lines, patched: n, full: n >= d.lines && d.lines > 3 });
+        // flat-keys (#474): the O(note) recomputes a key must not trigger, as running totals (harness phase
+        // flatkeys diffs them across a typing burst): math full scans / carried changes, word count full / step;
+        // wc = the carried word count itself (checked against the bytes on disk)
+        const mn = typeof MathView !== "undefined" && MathView && MathView.n;
+        perf.mark("ed_patch", t0, { lines: d.lines, patched: n, full: n >= d.lines && d.lines > 3,
+          mv_scan: mn ? mn.scan : -1, mv_carry: mn ? mn.carry : -1, wc_full: Ed.WCN.full, wc_step: Ed.WCN.step,
+          wc: Ed.WC ? (u.state.field(Ed.WC, false) ?? -1) : -1 });
       }
     }
     // goal mt-fix: the caret Ed.home placed (note open, reading -> edit) opens no raw row: [mode:lp] stays bare
@@ -2362,6 +3095,24 @@ Object.assign(Ed, {
      deletes), Tab, Home/End, raw-column arrows, undo/redo, select-all — the
      R17 semantics, now on the CM6 selection */
   WRAP: { "[": "]", "(": ")", "{": "}", "*": "*", "_": "_", "~": "~", "=": "=", "`": "`", "$": "$", "\"": "\"", "'": "'" },
+  /* #424: the plain SPACE key (no AltGr/Ctrl/Alt/Meta: AltGr+Space is a deliberate NBSP on several layouts and
+     stays one) arms a short window; an input in it that inserts U+00A0 is that space as WebKit rendered it and
+     goes in as an ASCII space. Pastes and drops do not come through inputHandler, so an NBSP pasted stays. */
+  _spAt: 0,
+  SPACE_MS: 1000,
+  spaceKey(e) {
+    Ed._spAt = e && e.key === " " && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing
+      && !(e.getModifierState && e.getModifierState("AltGraph")) ? Date.now() : 0;
+  },
+  nbspFix(view, from, to, text) {
+    if (!Ed._spAt || view.composing || text.indexOf("\u00a0") < 0) return false;
+    if (Date.now() - Ed._spAt > Ed.SPACE_MS) { Ed._spAt = 0; return false; }
+    Ed._spAt = 0;
+    const ins = text.replace(/\u00a0/g, " ");
+    view.dispatch({ changes: { from, to, insert: ins }, selection: { anchor: from + ins.length },
+                    userEvent: "input.type", scrollIntoView: true });
+    return true;
+  },
   wrapSel(view, text) {
     const st = view.state, close = Object.prototype.hasOwnProperty.call(Ed.WRAP, text) ? Ed.WRAP[text] : null;
     if (close == null || view.composing || st.selection.ranges.some(r => r.empty)) return false;
@@ -2371,6 +3122,86 @@ Object.assign(Ed, {
       range: CMs.EditorSelection.range(r.anchor + n, r.head + n),
     })), { userEvent: "input.type", scrollIntoView: true });
     return true;
+  },
+  /* #291: document-navigation keys -> { to, extend } or null (null = not ours: the key goes on).
+     to: "docStart" | "docEnd" | "lineUp" | "lineDown". Measured on stock 1.13.7 (Linux, black box,
+     harness phase navkeysstock, 3200-line note, live preview + source):
+       Ctrl+Home / Ctrl+End    document start / end, scrolled into view   (+Shift: extend)
+       Ctrl+Up / Ctrl+Down     one SOURCE line up / down (not a wrapped row), same column
+                               clamped to the line, scrolled only when it leaves the view
+     macOS (platform convention, cannot run on the Linux box: unit-tested mapping only):
+       Cmd+Up / Cmd+Down       document start / end (+Shift: extend); Cmd+Home/End as before
+       Ctrl+Up / Ctrl+Down     not ours (the system's Mission Control / App windows)
+     PageDown / PageUp       one page down / up, the view scrolls with the caret (stock src: L1 -> L11
+                             -> L32, top L2 -> L13 -> L31), every platform (+Shift: extend); the
+                             native page move walks the rendered DOM as well (ours: L1 -> L2 -> L9)
+     Alt combinations and Ctrl+Shift+Up/Down are not ours (native/plugins, unchanged). */
+  navKey(e, mac) {
+    if (!e || e.altKey || e.isComposing) return null;
+    const k = e.key, ext = !!e.shiftKey, cmd = !!e.metaKey, ctl = !!e.ctrlKey;
+    if (k === "PageDown" || k === "PageUp") return ctl || cmd ? null : { to: k === "PageDown" ? "pageDown" : "pageUp", extend: ext };
+    if (k === "Home" || k === "End") {
+      // as before #291: either modifier is the document start / end, on every platform
+      return ctl || cmd ? { to: k === "End" ? "docEnd" : "docStart", extend: ext } : null;
+    }
+    if (k !== "ArrowUp" && k !== "ArrowDown") return null;
+    const down = k === "ArrowDown";
+    if (mac) return cmd && !ctl ? { to: down ? "docEnd" : "docStart", extend: ext } : null;
+    return ctl && !cmd && !ext ? { to: down ? "lineDown" : "lineUp", extend: false } : null;
+  },
+  isMac() { return typeof navigator !== "undefined" && /Mac/.test(navigator.platform || ""); },
+  /* 0.9.7 T2 taskcaretmod: Super+Up / Super+Down (no other modifier) do NOT move the caret on Linux /
+     Windows (stock 1.13.7 observed black box, harness probe tcmstock: from 1:0 under "- [ ] top task",
+     Super+Up stays at 1:0). WebKitGTK reports the X Super modifier (Mod4) as NO modifier on the arrow
+     key (metaKey false: GDK_SUPER_MASK is not GDK_META_MASK), so the webview ran it as a PLAIN Up:
+     the caret moved onto the task row and gh #46's taskSnap put it behind "- [ ] " (0:6).
+     held = the Super key itself is down (Ed.superHeld, tracked from its own keydown/keyup below),
+     for the WebKitGTK case; metaKey / getModifierState cover engines that do report it.
+     macOS: Cmd+Up/Down is Ed.navKey's (document start / end), never this. -> true = swallow the key. */
+  superStay(e, mac, held) {
+    if (!e || mac || e.isComposing || e.ctrlKey || e.altKey || e.shiftKey) return false;
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return false;
+    const ms = typeof e.getModifierState === "function" && ["Meta", "OS", "Super"].some(m => { try { return e.getModifierState(m); } catch (_) { return false; } });
+    return !!(e.metaKey || held || ms);
+  },
+  isSuperKey(e) { return !!e && (/^(Meta|OS|Super)$/.test(e.key || "") || /^(Meta|OS)(Left|Right)$/.test(e.code || "")); },
+  superHeld: false,
+  /* #291: the target of a navKey result in (line,col), from the caret's head f and the lines L.
+     lo = the first line the caret may stand on (live preview: the line after the Properties block,
+     stock lands Ctrl+Home there; 0 otherwise). goal = the column a run of Ctrl+Up/Down keeps
+     (stock: the column survives a shorter or empty line in between), default f.c. */
+  navTarget(nav, f, L, lo, goal) {
+    const last = L.length - 1, top = Math.max(0, Math.min(last, lo | 0));
+    if (nav.to === "docStart") return { l: top, c: 0 };
+    if (nav.to === "docEnd") return { l: last, c: L[last].length };
+    const l = Math.max(Math.min(top, f.l), Math.min(last, f.l + (nav.to === "lineDown" ? 1 : -1)));
+    if (l === f.l) return { l: f.l, c: f.c };            // first / last line: the caret stays
+    return { l, c: Math.min(goal == null ? f.c : goal, L[l].length) };
+  },
+  // #291: live preview's first caret line = the line after the atomic Properties block (0 = none)
+  navBodyStart(g) {
+    const cm = Ed.cm(g), F = g && g.view && g.view._propsF;
+    if (!cm || !F) return 0;
+    const d = cm.state.field(F, false); if (!d || !d.size) return 0;
+    let end = -1; d.between(0, 0, (a, b) => { end = b; });
+    return end < 0 || end >= cm.state.doc.length ? 0 : cm.state.doc.lineAt(end).number;   // 1-based line of the end = 0-based next line
+  },
+  navRun(g, nav) {
+    const cm = Ed.cm(g); if (!cm) return;
+    if (nav.to === "pageDown" || nav.to === "pageUp") {   // CM6's page commands measure the scroller and scroll it
+      Ed._navGoal = null;
+      const dn = nav.to === "pageDown";
+      (nav.extend ? (dn ? CMc.selectPageDown : CMc.selectPageUp) : (dn ? CMc.cursorPageDown : CMc.cursorPageUp))(cm);
+      return;
+    }
+    const f = Ed.focusPos(g), L = Ed.lines(g), head = cm.state.selection.main.head;
+    const line = nav.to === "lineUp" || nav.to === "lineDown";
+    const G = Ed._navGoal, goal = line && G && G.cm === cm && G.head === head ? G.col : f.c;
+    const t = Ed.navTarget(nav, f, L, Ed.navBodyStart(g), goal);
+    if (nav.extend) Ed.extendTo(g, t.l, t.c); else Ed.place(g, t.l, t.c);
+    Ed._navGoal = line ? { cm, head: cm.state.selection.main.head, col: goal } : null;
+    // the view follows the caret (stock): nearest edge, so a move inside the view does not scroll
+    cm.dispatch({ effects: CMv.EditorView.scrollIntoView(cm.state.selection.main.head, { y: "nearest" }) });
   },
   onKey(g, e) {
     if (!g || e.isComposing) return;
@@ -2392,10 +3223,26 @@ Object.assign(Ed, {
     if (k === "a" && mod) { e.preventDefault(); return Ed.selectAll(g); }
     if (k === "z" && mod) { e.preventDefault(); return e.shiftKey ? Ed.redo(g) : Ed.undo(g); }
     if (k === "y" && mod) { e.preventDefault(); return Ed.redo(g); }
+    // #291: the document-navigation keys run here, on the document (Ed.navKey), never as the
+    // webview's native caret move: that one only walks the RENDERED DOM, and CM6 renders a
+    // viewport, so on a note longer than it the caret stopped at the viewport edge
+    // T2 taskcaretmod: Super+Up/Down stays put (stock), see Ed.superStay
+    if (Ed.superStay(e, Ed.isMac(), Ed.superHeld)) { e.preventDefault(); Ed.cmT0 = -1; return; }
+    const nav = Ed.navKey(e, Ed.isMac());
+    if (nav) { e.preventDefault(); Ed.cmStart(); Ed.navRun(g, nav); return Ed.cmEnd(g); }
+    // fix/097-fixlist: Up/Down (+Shift) leaving / entering a #272 split list row -> Ed.flexMove
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !mod && !e.altKey) {
+      const cm = Ed.cm(g), down = e.key === "ArrowDown";
+      if (cm && Ed.flexNear(cm, down)) {
+        if (!e.shiftKey && g.view) g.view._vmove = Date.now();   // gh #46 taskSnap: a plain vertical move
+        Ed.cmStart();
+        if (Ed.flexMove(cm, down, e.shiftKey)) { e.preventDefault(); return Ed.cmEnd(g); }
+      }
+    }
     if (e.key === "Home" || e.key === "End" || e.key === "ArrowLeft" || e.key === "ArrowRight") Ed.cmStart();
     if (e.key === "Home" || e.key === "End") {
       e.preventDefault();
-      // Ctrl/Cmd+Home/End: document start / end; bare Home/End: the line's (smart) home / end
+      // bare Home/End: the line's (smart) home / end (Ctrl/Cmd+Home/End are Ed.navKey's)
       const f = Ed.focusPos(g) || s.b, L = Ed.lines(g), end = e.key === "End";
       const l = mod ? (end ? L.length - 1 : 0) : f.l;
       const c = mod ? (end ? L[l].length : 0) : end ? L[l].length : (f.c === Ed.homeCol(g, l) ? 0 : Ed.homeCol(g, l));
@@ -2482,6 +3329,10 @@ window.addEventListener("mousedown", e => {
   const cm = e.button === 0 ? Ed.kroView() : null, r = cm && cm.state.selection.main;
   Ed.kro.md = r && r.empty && typeof e.timeStamp === "number" && e.timeStamp > 0 ? { t: e.timeStamp, cm, pos: r.head, doc: cm.state.doc } : null;
 }, true);
+// T2 taskcaretmod: whether the Super key is down (WebKitGTK does not put it on the arrow key's event, Ed.superStay)
+window.addEventListener("keydown", e => { if (Ed.isSuperKey(e)) Ed.superHeld = true; }, true);
+window.addEventListener("keyup", e => { if (Ed.isSuperKey(e)) Ed.superHeld = false; }, true);
+window.addEventListener("blur", () => { Ed.superHeld = false; });
 window.addEventListener("keydown", e => {
   const now = performance.now(), m = Ed.kro.md;
   if (typeof e.timeStamp === "number" && e.timeStamp > 0 && e.timeStamp <= now + 1) Ed.kro.lag = Math.round(now - e.timeStamp);
@@ -2801,6 +3652,8 @@ Ed.revealAt = function (g, l, c) {
    pdf frame that grows after its first draw); ends at user input on the
    scroller, at a newer landing, or after REV_FR frames. */
 Ed.REV_FR = 40;
+/* #536: the caret's margin to the scroller edge after Enter (px) — stock's, measured black-box */
+Ed.ENTER_YM = 5;
 Ed.revealPos = function (cm, pos, y) {
   if (!cm || pos == null) return false;
   const seq = cm._landSeq = (cm._landSeq || 0) + 1, sc = cm.scrollDOM, evs = ["wheel", "keydown", "pointerdown", "touchstart"];
@@ -2870,10 +3723,11 @@ Ed.flashLine = function (g, l) {
    the pane is in source mode (.lp.src). Parsed lines are cached by text. */
 Ed._lpc = new Map();
 Ed.lpBust = function () { Ed._lpc.clear(); };
-Ed.lpParse = function (g, text) {
-  let P = Ed._lpc.get(text);
+Ed.lpParse = function (g, text, cx) {   // cx: the line's block context (Ed.lpCx), part of the cache key
+  const key = cx ? cx + "\u0000" + text : text;
+  let P = Ed._lpc.get(key);
   if (P) return P;
-  const row = Ed.row(g, text, 0), els = [], wid = [], at = new Map();
+  const row = Ed.row(g, text, 0, cx), els = [], wid = [], at = new Map();
   const walk = (el, c) => {
     for (const n of el.childNodes) {
       if (n.nodeType === 3) { c += n.nodeValue.length; continue; }
@@ -2898,13 +3752,16 @@ Ed.lpParse = function (g, text) {
   // (osdrop: six image rows pushed the pdf frame to y=737, below a 700 px window). style.css hides it.
   const BLK = ".vimg, .imgmiss, .pdf-embed";
   const blk = wid.some(w => w.el.matches && (w.el.matches(BLK) || !!w.el.querySelector(BLK)));
+  const keys = [];
   P = { cls: row.className + (blk ? " blk" : ""), toks, wid, els: els.map(x => {
     const sp = spec(x.el), d = CMv.Decoration.mark(sp);
     const isMk = x.el.classList.contains("mk");
+    keys.push({ s: x.s, e: x.e, pe: x.el.parentNode, k: JSON.stringify(sp) });
     return { s: x.s, e: x.e, d, rv: isMk ? CMv.Decoration.mark(Object.assign({}, sp, { class: sp.class + " rv" })) : d };
   }) };
+  P.runs = Ed.lpRuns(keys);   // #278: source-mode span merge (Ed.lpRuns); keys (and their DOM refs) are not kept
   if (Ed._lpc.size > 4000) Ed._lpc.clear();
-  Ed._lpc.set(text, P);
+  Ed._lpc.set(key, P);
   return P;
 };
 Ed.lpLeaves = function (row) {            // the text-less leaves of a rendered row, in order
@@ -2916,6 +3773,49 @@ Ed.lpLeaves = function (row) {            // the text-less leaves of a rendered 
 // a task row's marker prefix as Ed.block reads it: indent, any ">" quote levels (">  - [ ] x" is a
 // quoted list row too), a bullet or "N.", then "[c] ". m[0].length = the task text start (gh #46/#75)
 Ed.TASK_RE = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+\.) \[[^\]\n]\] /;
+/* #278 (selection lag in source mode): the mark decoration of one marker element x (Ed.lpParse els) on a
+   build. Live preview hides a marker (.lp .mk) until the selection touches its token, and shows it through
+   the .rv twin (.lp .mk.rv). In SOURCE mode every marker is already shown (.lp.src .mk, style.css: each
+   .mk.rv rule has an identical .lp.src twin), so the swap paints nothing — but CM6 still tore down and
+   re-created the span of every marker the selection entered or left: on the box (probe/278-sellag,
+   20x Shift+Down on the realistic note) 4-60 span.mk childList mutations per step and a 11-23 ms render
+   per key instead of 5-8 ms. Source mode keeps the plain decoration, so a selection-only rebuild leaves
+   the marker DOM alone. */
+Ed.lpSrc = v => !!(v && v.lp && v.lp.classList && v.lp.classList.contains("src"));
+Ed.lpMk = (x, rev, src) => (rev && !src ? x.rv : x.d);
+/* #278 (Ctrl+A in source mode): CM6 re-uses a mark span only for a range that CONTINUES across a line
+   break, so two ADJACENT element ranges with equal specs (heading "#" + " ", quote ">" + " ") become two
+   sibling spans with identical classes. In source mode nothing tells them apart (no .rv swap there, and
+   style.css gives source-mode markers no ::before/::after content: .lp.src ... ::before { content: none }),
+   so they are drawn as ONE span: fewer inline boxes for WebKit to resolve ::selection on (realistic note,
+   box census: 242 -> 228 elements, 209 -> 195 text nodes; screenshots at rest and after Ctrl+A identical
+   to the unmerged build). Live preview is untouched: there each marker keeps its own span (.rv per token).
+   Ed.lpRuns(keys): keys = [{s, e, pe, k}] in lpParse order (pe = parent element, k = the spec as JSON);
+   returns [{i, j, s, e}] (els i..j-1 drawn as one range s..e): consecutive keys merge only with the same
+   parent, the same spec and touching offsets (keys[n].s === previous e); everything else is its own run. */
+Ed.lpRuns = function (keys) {
+  const out = [];
+  for (let i = 0; i < keys.length;) {
+    const a = keys[i]; let e = a.e, j = i + 1;
+    while (j < keys.length && keys[j].pe === a.pe && keys[j].k === a.k && keys[j].s === e && keys[j].e > keys[j].s) { e = keys[j].e; j++; }
+    out.push({ i, j, s: a.s, e });
+    i = j;
+  }
+  return out;
+};
+/* #278: the lp decorations depend on source mode (Ed.lpMk), but applyMode flips .lp.src without a
+   transaction. Rebuild once when the mode differs from the one the current decorations were built for
+   (v._lpSrc, set by build) — and only then: a tab switch / re-apply in the same mode dispatches nothing. */
+Ed.lpSrcSync = function (g) {
+  const v = g && g.view, cm = v && v.cm;
+  if (!cm || !v._lpFx || v._lpSrc === undefined || v._lpSrc === Ed.lpSrc(v)) return false;
+  cm.dispatch({ effects: v._lpFx.of(null) });
+  return true;
+};
+// the caret line's line-decoration classes: `cur` (ours: geometry/census) + `cm-active` (#333, stock's class)
+Ed.ACTIVE_LINE = "cur cm-active";
+// #319: the class stock carries on the editor root, the ancestor theme line selectors key on
+Ed.EDITOR_ROOT = "cm-s-obsidian";
 Ed.lpExt = function (v, G) {
   const { Decoration, ViewPlugin, WidgetType, EditorView } = CMv;
   const bust = CMs.StateEffect.define();
@@ -2958,11 +3858,13 @@ Ed.lpExt = function (v, G) {
   const ld = c => { let d = lineDeco.get(c); if (!d) { d = Decoration.line({ class: c }); lineDeco.set(c, d); } return d; };
   const build = view => {
     const g = G(), st = view.state, doc = st.doc, sel = st.selection.main, out = [], labels = [];
+    const src = Ed.lpSrc(v); v._lpSrc = src;   // #278: source mode at this build (Ed.lpMk, Ed.lpSrcSync)
     const cur = doc.lineAt(sel.head).number;
     const tcrLeft = tcrRow !== cur ? tcrRow : -1, tp = " tcr" + (++tcrGen & 1);   // gh #75: see the tcr comment below
     let tcrNext = -1;
     // plugin overlay tokens (a Templater command) take no markdown decoration, as in Obsidian
     const opq = Ed.lpOpaque ? Ed.lpOpaque(view) : null;
+    const frs = Ed.lpFenceRows(doc);   // #331: fence rows take the stock line class HyperMD-codeblock
     const hit = (rs, s, e) => { for (const r of rs) if (s < r[1] && e > r[0]) return true; return false; };
     let last = -1;
     for (const { from, to } of view.visibleRanges) {
@@ -2972,7 +3874,7 @@ Ed.lpExt = function (v, G) {
         pos = ln.to + 1;
         if (ln.number <= last) continue;
         last = ln.number;
-        const P = Ed.lpParse(g, ln.text), ors = opq && opq.get(ln.number);
+        const P = Ed.lpParse(g, ln.text, Ed.lpCx(doc, ln, frs)), ors = opq && opq.get(ln.number);
         let rv = null;
         if (sel.from <= ln.to && sel.to >= ln.from) {
           const lo = Math.max(sel.from, ln.from) - ln.from, hi = Math.min(sel.to, ln.to) - ln.from;
@@ -2995,11 +3897,21 @@ Ed.lpExt = function (v, G) {
         const car = ln.number === cur && P.wid.some(w => w.el && w.el.classList && w.el.classList.contains("tcar"));
         if (car) tcrNext = cur;
         const tcr = car || ln.number === tcrLeft ? tp : "";
-        out.push(ld((whole ? Ed.lpParse(g, "x").cls : P.cls) + (ln.number === cur ? " cur" : "") + tcr + fl).range(ln.from));
-        for (let i = 0; i < P.els.length; i++) {
+        // #333: the caret line also carries `cm-active`, the class stock 1.13.7 puts on it (its DOM: "cm-line cm-active"),
+        // so a theme's active-line rule (Gruvbox `.cm-active`, Solarized `body:not(.disable-…)
+        // .cm-active`) has a target. Our own CSS paints nothing on it: with no theme rule the line looks as before.
+        out.push(ld((whole ? Ed.lpParse(g, "x").cls : P.cls) + (frs.has(ln.number) ? " HyperMD-codeblock" : "") + (ln.number === cur ? " " + Ed.ACTIVE_LINE : "") + tcr + fl).range(ln.from));
+        const emit = i => {
           const x = P.els[i];
-          if (x.e > x.s && !(ors && hit(ors, x.s, x.e))) out.push((rv && rv.has(i) ? x.rv : x.d).range(ln.from + x.s, ln.from + x.e));
+          if (x.e > x.s && !(ors && hit(ors, x.s, x.e))) out.push(Ed.lpMk(x, !!(rv && rv.has(i)), src).range(ln.from + x.s, ln.from + x.e));
+        };
+        // #278: source mode draws a merged run (Ed.lpRuns) as one span; a run an overlay touches falls back
+        // to its elements one by one (exactly the unmerged result), live preview always does
+        if (src && P.runs) for (const r of P.runs) {
+          if (r.j - r.i > 1 && r.e > r.s && !(ors && hit(ors, r.s, r.e))) out.push(Ed.lpMk(P.els[r.i], false, true).range(ln.from + r.s, ln.from + r.e));
+          else for (let i = r.i; i < r.j; i++) emit(i);
         }
+        else for (let i = 0; i < P.els.length; i++) emit(i);
         // leaves: checkbox, image, pdf frame, and the #75 blank-task caret anchor span.tcar (at t.e, side 1:
         // right of the box, so the caret at the marker end maps to a rendered spot after the checkbox)
         for (const w of P.wid) if (!(ors && ors.some(r => r[0] < w.pos && w.pos < r[1]))) out.push(Decoration.widget({ widget: new Leaf(ln.text, w.k, w.el), side: 1 }).range(ln.from + w.pos));
@@ -3086,7 +3998,9 @@ Ed.lpExt = function (v, G) {
     if (!m || s.main.head - ln.from >= m[0].length) return tr;
     return [tr, { selection: CMs.EditorSelection.cursor(ln.from + m[0].length), sequential: true }];
   });
-  return [plugin, clicks, vkeys, taskSnap, pointerSnap, Ed.cbField(v, G, bust), Ed.coField(v, G, bust), Ed.tblField(v, G, bust),
+  // #319: the editor root is .cm-s-obsidian as in stock (an ancestor of every .cm-line), which theme line rules
+  // (Minimal .cm-s-obsidian .cm-line.HyperMD-header) require; our CSS keys on it only for stock's heading-line spacing (ui/style.css #319)
+  return [EditorView.editorAttributes.of({ class: Ed.EDITOR_ROOT }), plugin, clicks, vkeys, taskSnap, pointerSnap, Ed.cbField(v, G, bust), Ed.coField(v, G, bust), Ed.tblField(v, G, bust),
           Ed.propsField ? Ed.propsField(v, G, bust) : [],   // #119: the Properties block (ui/props.js)
           Ed.cbHl ? Ed.cbHl(v, G) : [],   // #186: fence bodies coloured by Prism (ui/codehl.js)
           Ed.mathField ? Ed.mathField(v, G, bust) : []];   // #185: $..$ / $$..$$ typeset (ui/mathview.js)
@@ -3102,10 +4016,13 @@ Ed.lpExt = function (v, G) {
    decorations must come from a StateField (CM6 refuses them from a ViewPlugin). */
 Ed.cbHook = null;
 Ed.cbFx = null;
+// pf-eddeco: full doc scans per scanner, block-field builds and keeps (census [blk:], see Ed.blkAdvance)
+Ed.blkN = { co: 0, tb: 0, cb: 0, mm: 0, fr: 0, build: 0, keep: 0 };
 Ed.CB_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`{]*)(.*)$/;
 // every closed fence of doc -> [{from, to, lang, src}] (cached on the doc: a caret move re-scans nothing)
 Ed.cbFences = function (doc) {
   if (Ed._cbDoc === doc) return Ed._cbOut;
+  Ed.blkN.cb++;   // pf-eddeco: one full scan (census [blk:])
   const out = [];
   let open = null, li = -1;   // li: content column of the list item the following lines may belong to (-1: none)
   const LI = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)\S/;
@@ -3125,11 +4042,143 @@ Ed.cbFences = function (doc) {
     if (m && m[1][0] === open.ch && m[1].length >= open.n && !m[2] && !m[3].trim()) {
       let src = i - 1 > open.l0 ? doc.sliceString(doc.line(open.l0 + 1).from, doc.line(i - 1).to) : "";
       if (open.ind) src = src.split("\n").map(s => s.replace(new RegExp("^[ \\t]{0," + open.ind + "}"), "")).join("\n");
-      if (open.lang) out.push({ from: open.from, to: ln.to, lang: open.lang, src });
+      if (open.lang) out.push({ from: open.from, to: ln.to, lang: open.lang, src, ind: open.ind });
       open = null;
     }
   }
   Ed._cbDoc = doc; Ed._cbOut = out;
+  return out;
+};
+/* app-i18n phase B (RTL): the editor's text direction follows the NOTE, not the UI language
+   (html[dir=rtl] in ar fa he ur). A Latin note in an Arabic UI edits LTR, an Arabic/Hebrew note
+   in an English UI edits RTL:
+   - .cm-editor gets dir = the first strong character of the note (front matter skipped); a note
+     with no strong character yet keeps the inherited (UI) direction.
+   - only when the note contains a right-to-left character: every visible line gets dir="auto"
+     (each line takes the direction of its own text, so mixed notes work line by line), fence rows
+     of a code block get dir="ltr", and CM6 reads the direction per line (perLineTextDirection)
+     so cursor motion follows it. A note without any RTL character gets no line attribute and no
+     per-line measuring: Latin/CJK/Thai/Devanagari notes render and edit exactly as before.
+   Inline code is LTR-isolated by style.css (.cm-line[dir] .code). */
+Ed.RTL_CH = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
+Ed.STRONG_CH = /([\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC])|[A-Za-z\u00AA\u00B5\u00BA\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02B8\u0370-\u03FF\u0400-\u058F\u0900-\u0DFF\u0E01-\u0E30\u0E32\u0E33\u0E40-\u0E46\u0E81-\u0EB0\u1000-\u1FFF\u3041-\u3096\u30A1-\u30FA\u3400-\u9FFF\uAC00-\uD7A3\uF900-\uFAFF\uFF21-\uFF3A\uFF41-\uFF5A]/;
+Ed._rtlDocs = new WeakMap();
+Ed.hasRtl = function (doc) {
+  let r = Ed._rtlDocs.get(doc);
+  if (r === undefined) {
+    r = false;
+    for (const it = doc.iter(); !it.next().done;) if (Ed.RTL_CH.test(it.value)) { r = true; break; }
+    Ed._rtlDocs.set(doc, r);
+  }
+  return r;
+};
+// "rtl" | "ltr" | null (no strong character in the first 8 KB after the front matter)
+Ed.noteDir = function (doc) {
+  let s = doc.sliceString(0, Math.min(doc.length, 8192));
+  if (/^---\r?\n/.test(s)) { const e = s.search(/\n---[ \t]*(\r?\n|$)/); if (e > 0) s = s.slice(e + 4); }
+  const m = Ed.STRONG_CH.exec(s);
+  return !m ? null : m[1] ? "rtl" : "ltr";
+};
+Ed.bidiExt = function () {
+  if (Ed._bidiExt) return Ed._bidiExt;
+  const { Decoration, ViewPlugin, EditorView } = CMv;
+  const AUTO = Decoration.line({ attributes: { dir: "auto" } }), LTR = Decoration.line({ attributes: { dir: "ltr" } });
+  const build = view => {
+    const doc = view.state.doc;
+    if (!Ed.hasRtl(doc)) return Decoration.none;
+    const frs = Ed.lpFenceRows(doc), out = [];
+    let last = -1;
+    for (const { from, to } of view.visibleRanges) {
+      for (let pos = from; pos <= to;) {
+        const ln = doc.lineAt(pos);
+        pos = ln.to + 1;
+        if (ln.number <= last) continue;
+        last = ln.number;
+        out.push((frs.has(ln.number) ? LTR : AUTO).range(ln.from));
+      }
+    }
+    return Decoration.set(out);
+  };
+  const lines = ViewPlugin.fromClass(class {
+    constructor(view) { this.decorations = build(view); }
+    update(u) { if (u.docChanged || u.viewportChanged) this.decorations = build(u.view); }
+  }, { decorations: p => p.decorations });
+  Ed._bidiExt = [
+    EditorView.editorAttributes.compute(["doc"], s => { const d = Ed.noteDir(s.doc); return d ? { dir: d } : {}; }),
+    EditorView.perLineTextDirection.compute(["doc"], s => Ed.hasRtl(s.doc)),
+    lines,
+  ];
+  return Ed._bidiExt;
+};
+/* #533: the block context of ONE line, for what Ed.block cannot see from the line alone (CommonMark 0.31.2 +
+   stock 1.13.7 black-box, jpzk/opensidian#533). Looked up per VISIBLE line at build time, no extra full-doc scan
+   per key (pf-eddeco): fence rows come from the carried Ed.lpFenceRows, the frontmatter end from Ed.lpFm (one
+   scan of the top block per doc, only when line 1 is "---"), a setext heading from a walk over its paragraph
+   (bounded by Ed.SX_CAP lines up and down).
+   -> "lit"  a fenced code body line (4.5: literal), or a line of the top "---" block (stock shows a top "---"
+             and a block it does not read as properties as plain text; a valid one is the Properties widget)
+      "sxN"  a text line of a setext heading (4.3), N = 1 ("===") or 2 ("---")
+      "sxuN" its underline
+      null   anything else: Ed.block decides from the line */
+Ed.SX_CAP = 200;
+Ed.lpFm = function (doc) {   // last line (1-based) of the top "---" block: 0 none, 1 an unclosed "---", else the closer
+  if (Ed._fmDoc === doc) return Ed._fmOut;
+  let e = 0;
+  if (doc.lines > 0 && /^---[ \t]*$/.test(doc.line(1).text)) {
+    e = 1;   // same opener/closer rule as ui/props-model.js parse
+    for (let i = 2; i <= doc.lines; i++) if (/^(---|\.\.\.)[ \t]*$/.test(doc.line(i).text)) { e = i; break; }
+  }
+  Ed._fmDoc = doc; Ed._fmOut = e;
+  return e;
+};
+// a line that can be paragraph text: not blank and no block start (heading, quote, list item, table row, fence, break)
+Ed.lpParaText = t => !!t.trim() && !/^ {0,3}(#{1,6}([ \t]|$)|>|[-*+]([ \t]|$)|\d{1,9}[.)]([ \t]|$)|\||```|~~~)/.test(t) && !Ed.HR_RE.test(t);
+Ed.lpCx = function (doc, ln, frs) {
+  const n = ln.number, fm = Ed.lpFm(doc);
+  if (n <= fm) return "lit";
+  if (frs.has(n)) return frs.has(n - 1) && !Ed.CB_FENCE.test(ln.text) ? "lit" : null;
+  // one walk answers for every text line of its paragraph: the next visible line of the same build reuses it
+  const M = Ed._sxm;
+  if (M && M.doc === doc && n >= M.a && n <= M.b) return M.r;
+  const P = k => k > fm && k >= 1 && k <= doc.lines && !frs.has(k) && Ed.lpParaText(doc.line(k).text);
+  let u = 0;
+  if (Ed.SX_RE.test(ln.text)) { if (!P(n - 1)) return null; u = n; }
+  else {
+    if (!P(n)) return null;
+    for (let k = n + 1; k <= doc.lines && k - n <= Ed.SX_CAP; k++) {
+      if (!frs.has(k) && Ed.SX_RE.test(doc.line(k).text)) { u = k; break; }
+      if (!P(k)) { Ed._sxm = { doc, a: n, b: k - 1, r: null }; return null; }
+    }
+    if (!u) return null;
+  }
+  let s0 = u - 1;
+  while (s0 - 1 >= 1 && u - s0 <= Ed.SX_CAP && P(s0 - 1)) s0--;
+  const lv = doc.line(u).text.trim()[0] === "=" ? "1" : "2";
+  let ok = !/^( {4}| {0,3}\t)/.test(doc.line(s0).text);   // 4+ columns: indented code, no paragraph
+  // the line above the paragraph is a list item / quote / table row: the text is its lazy continuation,
+  // and a setext underline cannot be one (4.3) -> "---" there is a break
+  if (ok && s0 - 1 > fm && s0 - 1 >= 1 && /^[ \t]*(>|[-*+]([ \t]|$)|\d{1,9}[.)]([ \t]|$)|\|)/.test(doc.line(s0 - 1).text)) ok = false;
+  Ed._sxm = { doc, a: s0, b: u - 1, r: ok ? "sx" + lv : null };
+  return ok ? (n === u ? "sxu" + lv : "sx" + lv) : null;
+};
+/* #331: the line numbers (1-based) of every row of every closed fence of doc, delimiters included
+   (with or without a language). Live preview gives those rows the line class HyperMD-codeblock, which
+   style.css paints with --code-background as stock does: Ed.block marks only the ``` delimiter rows
+   (span.fence), the body rows were plain .lprow on the page background. Cached on the doc. */
+Ed.lpFenceRows = function (doc) {
+  if (Ed._frDoc === doc) return Ed._frOut;
+  Ed.blkN.fr++;
+  const out = new Set();
+  let open = null;
+  for (let i = 1; i <= doc.lines; i++) {
+    const m = Ed.CB_FENCE.exec(doc.line(i).text);
+    if (!open) { if (m && !(m[1][0] === "`" && m[3].includes("`"))) open = { ch: m[1][0], n: m[1].length, l0: i }; continue; }
+    if (m && m[1][0] === open.ch && m[1].length >= open.n && !m[2] && !m[3].trim()) {
+      for (let k = open.l0; k <= i; k++) out.add(k);
+      open = null;
+    }
+  }
+  Ed._frDoc = doc; Ed._frOut = out;
   return out;
 };
 // a processor was (un)registered: every editor rebuilds its code-block widgets
@@ -3151,6 +4200,7 @@ Ed.cbRebuild = function (v) {
 Ed.cbMm = doc => {
   if (!window.Merm) return false;
   if (Ed._cbMmDoc === doc) return Ed._cbMmOut;
+  Ed.blkN.mm++;
   let hit = false;
   for (const it = doc.iter(); !it.next().done;) if (it.value.indexOf("mermaid") >= 0) { hit = true; break; }
   Ed._cbMmDoc = doc; Ed._cbMmOut = hit;
@@ -3183,15 +4233,23 @@ Ed.cbField = function (v, G, bust) {
     destroy(dom) { if (dom && dom._cbOff) try { dom._cbOff(); } catch (e) { console.error(e); } }
     ignoreEvent() { return true; }
   }
-  const build = st => {
+  // everything build() reads besides the doc and the selection, as one key ("off": it renders none)
+  const ctx = st => {
     const h = Ed.cbHook;
-    if ((!h || !h.any()) && !Ed.cbMm(st.doc)) return Decoration.none;   // #187: no plugin processor: only a doc with a mermaid fence is scanned
+    if ((!h || !h.any()) && !Ed.cbMm(st.doc)) return "off";   // #187: no plugin processor: only a doc with a mermaid fence is scanned
     const g = G();
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;   // goal mt-fix: the lp a reading view keeps laid out renders none
-    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return Decoration.none;
-    const blocks = Ed.cbFences(st.doc);
-    if (!blocks.length) return Decoration.none;
-    const n = typeof curOf === "function" && g.view === v ? curOf(g) : v.note, path = n ? n + ".md" : "", gen = (h ? h.gen() : 0) + "/" + (v._cbRb || 0), out = [];
+    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return "off";
+    const n = typeof curOf === "function" && g.view === v ? curOf(g) : v.note;
+    return (n ? n + ".md" : "") + "\n" + (h ? h.gen() : 0) + "/" + (v._cbRb || 0) + "\n" + (window.Merm ? 1 : 0);
+  };
+  let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
+  const build = st => {
+    Ed.blkN.build++;
+    const c = ctx(st), blocks = c === "off" ? null : Ed.cbFences(st.doc);
+    last = { doc: st.doc, ctx: c, blocks };
+    if (!blocks || !blocks.length) return Decoration.none;
+    const h = Ed.cbHook, [path, gen] = c.split("\n"), out = [];
     for (const b of blocks) {
       if (!(h && h.has(b.lang)) && !Ed.cbOwn(b.lang)) continue;
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the fence: its source shows
@@ -3202,10 +4260,14 @@ Ed.cbField = function (v, G, bust) {
   const field = CMs.StateField.define({
     create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
     update(d, tr) {
-      if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
-      if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust) || e.is(Ed.cbFx)))
-        { const tt = Ed._tt ? performance.now() : 0; try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("cb_ms", tt); } }   // #128 sub-timing
-      return d;
+      const fx = tr.effects.some(e => e.is(bust) || e.is(Ed.cbFx));
+      if (!tr.docChanged && !tr.selection && !fx) return d;
+      const tt = Ed._tt ? performance.now() : 0;   // #128 sub-timing
+      try {
+        if (!fx) { const k = Ed.blkKeep(d, tr, last, ctx, Ed.cbFences); if (k) { last = k.last; return k.d; } }   // pf-eddeco
+        if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
+        return build(tr.state);
+      } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("cb_ms", tt); }
     },
     provide: f => EditorView.decorations.from(f),
   });
@@ -3243,6 +4305,7 @@ Ed.coScan = function (lines) {
 // every callout block of doc -> [{from, to, src}] (cached on the doc: a caret move re-scans nothing)
 Ed.coBlocks = function (doc) {
   if (Ed._coDoc === doc) return Ed._coOut;
+  Ed.blkN.co++;
   const lines = [];
   for (let i = 1; i <= doc.lines; i++) lines.push(doc.line(i).text);
   const out = Ed.coScan(lines).map(([a, b]) => {
@@ -3293,13 +4356,19 @@ Ed.coField = function (v, G, bust) {
     }
     ignoreEvent() { return true; }
   }
-  const build = st => {
+  const ctx = () => {
     const g = G();
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;
-    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return Decoration.none;
-    const blocks = Ed.coBlocks(st.doc);
-    if (!blocks.length) return Decoration.none;
-    const gen = typeof notesCache !== "undefined" && notesCache ? notesCache.length : 0, out = [];
+    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return "off";
+    return "" + (typeof notesCache !== "undefined" && notesCache ? notesCache.length : 0);
+  };
+  let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
+  const build = st => {
+    Ed.blkN.build++;
+    const c = ctx(), blocks = c === "off" ? null : Ed.coBlocks(st.doc);
+    last = { doc: st.doc, ctx: c, blocks };
+    if (!blocks || !blocks.length) return Decoration.none;
+    const gen = +c, out = [];
     for (const b of blocks) {
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the callout: its source shows
       out.push(Decoration.replace({ widget: new CO(b.src, gen), block: true }).range(b.from, b.to));
@@ -3309,10 +4378,14 @@ Ed.coField = function (v, G, bust) {
   return CMs.StateField.define({
     create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
     update(d, tr) {
-      if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
-      if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust)))
-        { const tt = Ed._tt ? performance.now() : 0; try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("co_ms", tt); } }   // #128 sub-timing
-      return d;
+      const fx = tr.effects.some(e => e.is(bust));
+      if (!tr.docChanged && !tr.selection && !fx) return d;
+      const tt = Ed._tt ? performance.now() : 0;   // #128 sub-timing
+      try {
+        if (!fx) { const k = Ed.blkKeep(d, tr, last, ctx, Ed.coBlocks); if (k) { last = k.last; return k.d; } }   // pf-eddeco
+        if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
+        return build(tr.state);
+      } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("co_ms", tt); }
     },
     provide: f => EditorView.decorations.from(f),
   });
@@ -3388,6 +4461,7 @@ Ed.tblCells = function (t) {
 // every table of doc -> [{from, to, l0, rows: [[{s, e}...]...], al: [left|center|right|""], hdr}] (cached on the doc)
 Ed.tblBlocks = function (doc) {
   if (Ed._tbDoc === doc) return Ed._tbOut;
+  Ed.blkN.tb++;
   const out = [];
   let fence = null;
   for (let i = 1; i <= doc.lines; i++) {
@@ -3463,24 +4537,37 @@ Ed.tblField = function (v, G, bust) {
     }
     ignoreEvent() { return true; }
   }
-  const build = st => {
+  const ctx = () => {
     const g = G();
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;
-    if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return Decoration.none;
+    return !g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading") ? "off" : "on";
+  };
+  let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
+  const build = st => {
+    Ed.blkN.build++;
+    const c = ctx(), blocks = c === "off" ? null : Ed.tblBlocks(st.doc);
+    last = { doc: st.doc, ctx: c, blocks };
+    if (!blocks) return Decoration.none;
     const out = [];
-    for (const b of Ed.tblBlocks(st.doc)) {
+    for (const b of blocks) {
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the table: its source shows
-      out.push(Decoration.replace({ widget: new TB(st.doc.sliceString(b.from, b.to), b), block: true }).range(b.from, b.to));
+      // the widget gets only what its source determines (rows/al/cols): a kept DecorationSet (Ed.blkKeep) maps the
+      // range but keeps the widget, so absolute from/to/l0/lines in it would go stale after an edit above the table
+      out.push(Decoration.replace({ widget: new TB(st.doc.sliceString(b.from, b.to), { rows: b.rows, al: b.al, cols: b.cols }), block: true }).range(b.from, b.to));
     }
     return Decoration.set(out, true);
   };
   return CMs.StateField.define({
     create: st => { try { return build(st); } catch (e) { console.error(e); return Decoration.none; } },
     update(d, tr) {
-      if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
-      if (tr.docChanged || tr.selection || tr.effects.some(e => e.is(bust)))
-        { const tt = Ed._tt ? performance.now() : 0; try { return build(tr.state); } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("tbl_ms", tt); } }   // #128 sub-timing
-      return d;
+      const fx = tr.effects.some(e => e.is(bust));
+      if (!tr.docChanged && !tr.selection && !fx) return d;
+      const tt = Ed._tt ? performance.now() : 0;   // #128 sub-timing
+      try {
+        if (!fx) { const k = Ed.blkKeep(d, tr, last, ctx, Ed.tblBlocks); if (k) { last = k.last; return k.d; } }   // pf-eddeco
+        if (tr.docChanged && !tr.selection) { const k = Ed.flipKeep(d, tr); if (k) return k; }   // #128: a task flip outside every block
+        return build(tr.state);
+      } catch (e) { console.error(e); return Decoration.none; } finally { if (tt) Ed.ttAdd("tbl_ms", tt); }
     },
     provide: f => EditorView.decorations.from(f),
   });
@@ -3637,3 +4724,119 @@ Ed.flipKeep = function (d, tr) {
   d.between(f.from, f.to, () => { hit = true; return false; });
   return hit ? null : d.map(tr.changes);
 };
+/* pf-eddeco: the block scans (Ed.coBlocks, Ed.tblBlocks, Ed.cbFences, Ed.cbMm, Ed.lpFenceRows) are
+   cached per doc, so every typed key rescanned the whole note in each of them (O(lines) per key), and
+   every caret move rebuilt the three block DecorationSets (a new widget per block). Ed.blkAdvance(tr)
+   carries each cache from tr.startState.doc to tr.state.doc when every line a change touches, before
+   and after, is NEUTRAL for that scanner: a line that can neither start, end, continue nor join one of
+   its blocks, whatever else it says. Then the blocks are the old ones moved through the changes:
+   O(changed lines + blocks). Anything else leaves the cache alone and the next call rescans, as
+   before. Ed.blkKeep then keeps a field's DecorationSet (mapped) when a build would make the same. */
+Ed.BLK_FENCE = /^ {0,3}(`{3,}|~{3,})/;
+Ed.BLK_LI = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)\S/;   // = the list-item test of Ed.cbFences
+Ed.blkCo = t => !Ed.CO_QUOTE.test(t) && !Ed.BLK_FENCE.test(t);
+Ed.blkTb = t => !t.includes("|") && !Ed.BLK_FENCE.test(t) && !(t.includes("-") && Ed.TBL_DELIM.test(t));
+// a fence line (Ed.CB_FENCE) holds 3+ backticks or tildes in a row: inline `code` and a lone ~ are neutral
+Ed.blkFe = t => !t.includes("```") && !t.includes("~~~");
+// Ed.cbFences' list-item state (li) after a run of fence-free lines is a function of the li before it;
+// equal signatures = equal functions: "l" + the li after the last list item, or "m" + the least indent
+// of the non-blank lines (an li deeper than that resets to -1, any other passes unchanged)
+Ed.blkLiSig = function (ts) {
+  let li = null, m = Infinity;
+  for (const t of ts) {
+    const lm = Ed.BLK_LI.exec(t);
+    if (lm) { li = lm[1].length + lm[2].length + lm[3].length; m = Infinity; continue; }
+    if (t.trim()) m = Math.min(m, /^[ \t]*/.exec(t)[0].length);
+  }
+  return li === null ? "m" + m : "l" + (m < li ? -1 : li);
+};
+// blocks ending before the first change stay as they are; the others are copies moved through ch
+// (fn: per-block fix-up). res._prev = the list it came from (one link: the older one is dropped).
+Ed.blkMove = function (out, ch, fn) {
+  let f0 = Infinity;
+  ch.iterChangedRanges(fa => { if (fa < f0) f0 = fa; });
+  const res = out.map(x => x.to < f0 ? x : fn(Object.assign({}, x, { from: ch.mapPos(x.from, 1), to: ch.mapPos(x.to, -1) })));
+  delete out._prev;
+  res._prev = out;
+  return res;
+};
+// a code block's source after a change inside its body (the slice + indent strip of Ed.cbFences)
+Ed.blkCbSrc = function (doc, x) {
+  const l0 = doc.lineAt(x.from).number, l1 = doc.lineAt(x.to).number;
+  let src = l1 - 1 > l0 ? doc.sliceString(doc.line(l0 + 1).from, doc.line(l1 - 1).to) : "";
+  if (x.ind) src = src.split("\n").map(s => s.replace(new RegExp("^[ \\t]{0," + x.ind + "}"), "")).join("\n");
+  x.src = src;
+  return x;
+};
+Ed.blkAdvance = function (tr) {
+  if (!tr.docChanged || Ed._blkTr === tr) return;
+  Ed._blkTr = tr;
+  const a = tr.startState.doc, b = tr.state.doc, ch = tr.changes;
+  const co = Ed._coDoc === a, tb = Ed._tbDoc === a, cb = Ed._cbDoc === a, fr = Ed._frDoc === a;
+  if (Ed._cbMmDoc === a) {   // "mermaid" can only appear or vanish where the text changed
+    const has = (d, x, y) => d.sliceString(Math.max(0, x - 6), Math.min(d.length, y + 6)).includes("mermaid");
+    let ok = true;
+    ch.iterChanges((fa, ta, fb, tb2) => { if (ok && (Ed._cbMmOut ? has(a, fa, ta) : has(b, fb, tb2))) ok = false; });
+    if (ok) Ed._cbMmDoc = b;
+  }
+  if (!co && !tb && !cb && !fr) return;
+  const T = [];   // per change: the touched line numbers and texts, old (la..lb, o) and new (ma..mb, n)
+  let big = false;
+  ch.iterChanges((fa, ta, fb, tb2) => {
+    if (big) return;
+    const la = a.lineAt(fa).number, lb = a.lineAt(ta).number, ma = b.lineAt(fb).number, mb = b.lineAt(tb2).number;
+    if (lb - la > 64 || mb - ma > 64) { big = true; return; }   // a paste / big replace: rescan
+    const o = [], n = [];
+    for (let i = la; i <= lb; i++) o.push(a.line(i).text);
+    for (let i = ma; i <= mb; i++) n.push(b.line(i).text);
+    T.push({ fb, tb: tb2, la, lb, ma, mb, o, n });
+  });
+  if (big) return;
+  const all = f => T.every(c => c.o.every(f) && c.n.every(f));
+  if (co && all(Ed.blkCo)) { Ed._coOut = Ed.blkMove(Ed._coOut, ch, x => x); Ed._coDoc = b; }
+  if (tb && all(Ed.blkTb)) {
+    Ed._tbOut = Ed.blkMove(Ed._tbOut, ch, x => { const d = b.lineAt(x.from).number - x.l0; if (d) { x.l0 += d; x.lines = x.lines.map(k => k + d); } return x; });
+    Ed._tbDoc = b;
+  }
+  if (!all(Ed.blkFe)) return;
+  if (cb && T.every(c => Ed.blkLiSig(c.o) === Ed.blkLiSig(c.n))) {
+    Ed._cbOut = Ed.blkMove(Ed._cbOut, ch, x => T.some(c => c.fb <= x.to && c.tb >= x.from) ? Ed.blkCbSrc(b, x) : x);
+    Ed._cbDoc = b;
+  }
+  if (fr) {
+    if (T.every(c => c.lb - c.la === c.mb - c.ma)) Ed._frDoc = b;   // no line moved: the same rows
+    else if (T.length === 1) {
+      const c = T[0], d = (c.mb - c.ma) - (c.lb - c.la), S = Ed._frOut, N = new Set();
+      for (const k of S) if (k < c.la) N.add(k); else if (k > c.lb) N.add(k + d);
+      if (S.has(c.la)) for (let k = c.ma; k <= c.mb; k++) N.add(k);   // the change sits in a fence body
+      Ed._frOut = N; Ed._frDoc = b;
+    }
+  }
+};
+/* a block field's update without a build: null, or {d, last}. The DecorationSet a build would make:
+   same context key (ctx), the very same blocks (a caret move) or the ones Ed.blkAdvance moved from
+   those of the last build, no block whose source changed, and no block that flipped between touched
+   by the selection (its source shows) and untouched (its widget). */
+Ed.blkKeep = function (d, tr, last, ctx, scan) {
+  Ed.blkAdvance(tr);
+  if (!last || last.doc !== tr.startState.doc) return null;
+  const c = ctx(tr.state);
+  if (c !== last.ctx) return null;
+  const nl = { doc: tr.state.doc, ctx: c, blocks: null };
+  if (c !== "off") {
+    const B = scan(tr.state.doc), P = last.blocks;
+    if (!P || (B !== P && B._prev !== P) || B.length !== P.length) return null;
+    const s0 = tr.startState.selection.ranges, s1 = tr.state.selection.ranges;
+    const hit = (s, x) => s.some(r => r.from <= x.to && r.to >= x.from);
+    for (let i = 0; i < B.length; i++) {
+      const x = P[i], y = B[i];
+      if (x !== y && x.src !== y.src) return null;
+      if (hit(s0, x) !== hit(s1, y)) return null;
+    }
+    nl.blocks = B;
+  }
+  Ed.blkN.keep++;
+  return { d: tr.docChanged ? d.map(tr.changes) : d, last: nl };
+};
+// [blk:co,tb,cb,mm,fr|build,keep] full doc scans per scanner, block-field builds and keeps since start
+Ed.blkTok = () => { const n = Ed.blkN; return " [blk:" + [n.co, n.tb, n.cb, n.mm, n.fr].join(",") + "|" + n.build + "," + n.keep + "]"; };

@@ -11,7 +11,10 @@
 # Several licenses[] entries on one component = all must pass.
 # Part roots (the release root's direct dependsOn that are opensidian-owned: bom-ref opensidian@<ver>
 # = the rust root crate, opensidian-* = the flatpak app) are opensidian's own and get the root
-# exceptions. NO component may lack a license (no license-note excuse; aggregate grouping nodes are
+# exceptions. First-party path crates (opensidian-mcp-core, #527) get the root exceptions too, ONLY
+# when BOTH hold: the component carries property opensidian:first-party (rust-sbom.sh, #549) AND its
+# purl is exactly pkg:cargo/<name>@<version> for a name in license-policy.json first_party; a
+# third-party crate, or the marker on any other name, gets nothing. NO component may lack a license (no license-note excuse; aggregate grouping nodes are
 # dropped by sbom-merge.sh instead, #249 item D); third-party libs the root dependsOn get no root exception.
 # FAILS CLOSED (exit 1, every violation listed) on: a component or the root without licenses, a
 # malformed licenses[] entry or expression, a license not allowed, a malformed policy (exception
@@ -73,7 +76,14 @@ jq -r --arg allow "$allow" --slurpfile pol "$policy" '
         (($root and .root == true))
         or (.match // [] | any(.[]; . as $m | (($c.purl // "") | startswith($m)) or (($c."bom-ref" // "") | startswith($m))))
       ) | .license ];
-  def check($A; $X; $root; $part): . as $c | okfor($A; $X; $root or $part) as $ok
+  # first-party path crate (#527/#549): rust-sbom.sh marks it with property opensidian:first-party;
+  # the marker alone is not enough, the purl must also be pkg:cargo/<a first_party name>@<its version>
+  def firstparty($F): . as $c
+    | ((.properties // []) | if type == "array" then any(.[]; type == "object" and .name == "opensidian:first-party"
+                                                           and (.value | type) == "string" and .value != "") else false end)
+      and ($F | any(.[]; .name as $n | $c.name == $n and ($c.version | type) == "string"
+                                     and ($c.purl // "") == "pkg:cargo/\($n)@\($c.version)"));
+  def check($A; $X; $F; $root; $part): . as $c | okfor($A; $X; $root or $part or firstparty($F)) as $ok
     | (if $root then "<root \(.name)>" else (."bom-ref" // .purl // .name // "?") end) as $id
     | if ((.licenses // []) | length) == 0 then
         "VIOL\t\($id)\tno license"
@@ -97,13 +107,23 @@ jq -r --arg allow "$allow" --slurpfile pol "$policy" '
            (if (.reason | type) != "string" or (.reason | length) < 10 then "exception #\($k) (\(.license)): no reason" else empty end),
            (if (.root != true) and ((.match // []) | length) == 0 then "exception #\($k) (\(.license)): matches nothing (no match prefixes, not root)" else empty end),
            (.match // [] | if type != "array" then "exception #\($k): match is not an array" else (.[] | select(type != "string" or . == "") | "exception #\($k) (\(.license)): empty match prefix") end)
+         ) end),
+       ($p.first_party // [] | if type != "array" then "first_party is not an array" else (to_entries[] | .key as $k | .value
+         | (if (.name | type) != "string" or (.name | test("^[A-Za-z0-9][A-Za-z0-9_-]*$") | not) then "first_party #\($k): bad crate name" else empty end),
+           (if (.reason | type) != "string" or (.reason | length) < 10 then "first_party #\($k) (\(.name)): no reason" else empty end)
          ) end) ] ) as $perr
   | if ($perr | length) > 0 then ($perr[] | "POLICY\t\(.)") else
     (($allow | split("\n") | map(select(length > 0))) + ($p.extra_allow // [])) as $A
-  | ($p.exceptions // []) as $X
+  | ($p.exceptions // []) as $X | ($p.first_party // []) as $F
   | ([.dependencies // [] | .[] | select(.ref == $c0."bom-ref") | .dependsOn // [] | .[] | select(test("^opensidian([-@]|$)"))]) as $parts
-  | (.metadata.component | check($A; $X; true; false)),
-    (.components // [] | .[] | check($A; $X; false; (."bom-ref" | IN($parts[]))))
+  # nested components (components[].components[], any depth; #306): checked with their OWN purl/bom-ref
+  # for exception scoping and never as a part (the exception of a part root does not reach its children)
+  | def nested: if has("components") then
+        if (.components | type) != "array" then "VIOL\t\(."bom-ref" // .name // "?")\tcomponents is not an array"
+        else .components[] | (check($A; $X; $F; false; false), nested) end
+      else empty end;
+    (.metadata.component | (check($A; $X; $F; true; false), nested)),
+    (.components // [] | .[] | (check($A; $X; $F; false; (."bom-ref" | IN($parts[]))), nested))
   end
 ' "$sbom" >"$t/res" 2>"$t/err" || die "jq failed: $(cat "$t/err")"
 
@@ -111,7 +131,8 @@ if grep -q '^POLICY' "$t/res"; then
   cut -f2- "$t/res" | sed "s|^|license-policy: $policy: |" >&2; exit 1
 fi
 n=$(grep -c . "$t/res" || true); [ "$n" -gt 0 ] || die "no license verdicts (empty result)"
-comps=$(jq '(.components // []) | length' "$sbom")
+comps=$(jq 'def all_c: .[] | ., (.components // [] | if type == "array" then all_c else empty end);
+             [.components // [] | all_c] + [.metadata.component.components // [] | all_c] | length' "$sbom")   # incl. nested
 if grep -q '^VIOL' "$t/res"; then
   grep '^VIOL' "$t/res" | cut -f2- | sed 's/\t/: /' | sed 's/^/license-policy: DENY /' >&2
   echo "license-policy: FAILED $(grep -c '^VIOL' "$t/res") violation(s) in $sbom ($comps components + root)" >&2

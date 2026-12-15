@@ -115,6 +115,8 @@ const CHECKS: &str = r##"(function () {
     "---\ntitle: a\n\tx: 1\n---\n",
     "---\ntitle: a\ntitle: b\n---\n",
     "---\n  indented: first\n---\n",
+    "---\nnot: yaml: here\n---\n",            // #533: a plain value holding ": " is no YAML mapping value
+    "---\nt: a: b # c\n---\nbody\n",
   ];
   for (const b of BAD) {
     const r = M.rows(b, {});
@@ -122,6 +124,9 @@ const CHECKS: &str = r##"(function () {
     for (const ch of [M.setValue(b, "title", "text", "z", {}), M.rename(b, "title", "z"), M.remove(b, "title"), M.add(b, "z", "text", null)])
       if (ch !== null) throw new Error("an edit of invalid frontmatter was not refused: " + J(b) + " -> " + J(ch));
   }
+  // #533: ":" without a space after it, a quoted ": " and one in a trailing comment stay valid YAML
+  { const ok = M.rows("---\nu: https://a.b/c\nt: '12: 30'\nq: \"x: y\"\nw: x # y: z\n---\n", {});
+    if (!ok || ok.invalid || ok.rows.length !== 4) throw new Error("valid colon values read as invalid: " + J(ok)); }
   // no frontmatter: rows null; add creates the block, body untouched
   const NONE = "# Just a body\n";
   eq(M.rows(NONE, {}), null, "no frontmatter");

@@ -44,7 +44,12 @@
 
   const extOf = p => { const n = String(p || "").split("/").pop(); const d = n.lastIndexOf("."); return d > 0 ? n.slice(d + 1).toLowerCase() : ""; };
   const nameOf = p => String(p || "").split("/").pop();
-  const mediaUrl = p => "opensidian-img://localhost/" + String(p).split("/").map(encodeURIComponent).join("/");
+  const mediaUrl = p => {
+    const path = String(p).split("/").map(encodeURIComponent).join("/");
+    return typeof window.__osCustomSchemeUrl === "function"
+      ? window.__osCustomSchemeUrl("opensidian-img", path)
+      : "opensidian-img://localhost/" + path;
+  };
   // goal cvf-mediasrv: WebKitGTK's media player reads http(s) and blob: only (no handler for the
   // image scheme), so an audio/video card gets a Blob built from bounded media_read slices.
   // Lazy: the bytes are read only once the card has been on screen for a moment (or on play),
@@ -63,9 +68,15 @@
     for (const [u, r] of MEDIA.live) {
       if (r.m.isConnected && r.m.getClientRects().length) continue;
       URL.revokeObjectURL(u); MEDIA.live.delete(u);
-      if (!r.m.isConnected || r.cc.blob !== u) continue;
+      if (r.cc.blob !== u) continue;
+      // T2 0910-dev media: a player whose element LEFT the document is released too. Since #519 a closed
+      // plugin-view tab closes its view (main.js loadActive -> PVHOST.sweepShown -> closeRec removes the
+      // board), so its media elements are detached, not merely hidden. Revoking the URL alone left each
+      // detached <video>/<audio> holding its WebKit/GStreamer pipeline (its queue threads): the threads of
+      // every board closed in a session piled up to RLIMIT_NPROC and the next fork/thread failed.
       try { r.m.pause(); r.m.removeAttribute("src"); r.m.load(); } catch (_) {}
-      r.cc.blob = ""; r.cc.state = ""; r.arm();
+      r.cc.blob = ""; r.cc.state = "";
+      if (r.m.isConnected) r.arm();   // still on a board (its tab hidden): the lazy read re-arms
     }
     if (!MEDIA.live.size && MEDIA.timer) { clearInterval(MEDIA.timer); MEDIA.timer = 0; }
   }

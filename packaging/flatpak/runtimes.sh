@@ -11,7 +11,7 @@
 # ARCH = FLATPAK_ARCH or uname -m (x86_64|aarch64). The runtime branch alone (//49) is NOT a pin:
 # flathub moves it on every runtime update. Each ref is pinned by its full ostree commit; flatpak
 # checks the commit's GPG signature against the pinned flathub key while pulling it.
-# The flathub submission of dev.koto.opensidian must build against the same commits.
+# The flathub submission of com.madewithtea.opensidian must build against the same commits.
 set -euo pipefail
 say(){ echo "[$(date +%H:%M:%S)] [flatpak-env] $*"; }
 die(){ say "FAIL: $*"; exit 1; }

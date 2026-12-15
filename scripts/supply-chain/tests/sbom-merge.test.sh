@@ -21,12 +21,23 @@ n_lock=$(grep -c '^\[\[package\]\]' "$root/src-tauri/Cargo.lock")
 check "rust: CycloneDX 1.6, one comp per non-root Cargo.lock package ($((n_lock-1)))" "$t/rust.json" \
   ".bomFormat == \"CycloneDX\" and .specVersion == \"1.6\" and (.components | length) == $((n_lock-1))"
 check "rust: every registry crate has the Cargo.lock sha256" "$t/rust.json" \
-  '[.components[] | select(.name != "glib") | .hashes[0].content | test("^[0-9a-f]{64}$")] | all'
+  '[.components[] | select(.name != "glib" and .name != "opensidian-mcp-core") | .hashes[0].content | test("^[0-9a-f]{64}$")] | all'
+# #527: the in-repo path crate is listed exactly once, as first-party: no hash, no crates.io link.
+mcp_ver=$(grep -A1 '^name = "opensidian-mcp-core"$' "$root/src-tauri/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p')
+check "rust: opensidian-mcp-core $mcp_ver is first-party (src-tauri/mcp-core), no hash, no download link" "$t/rust.json" \
+  "[.components[] | select(.name == \"opensidian-mcp-core\")] | length == 1
+   and .[0] == {type: \"library\", \"bom-ref\": \"pkg:cargo/opensidian-mcp-core@$mcp_ver\", name: \"opensidian-mcp-core\",
+                version: \"$mcp_ver\", purl: \"pkg:cargo/opensidian-mcp-core@$mcp_ver\",
+                properties: [{name: \"opensidian:first-party\", value: \"src-tauri/mcp-core\"}]}"
+check "rust: exactly one first-party component" "$t/rust.json" \
+  '[.components[] | select((.properties // []) | any(.name == "opensidian:first-party"))] | length == 1'
 grep -A4 '^name = "serde"$' "$root/src-tauri/Cargo.lock" | sed -n 's/^checksum = "\(.*\)"/\1/p' >"$t/serde.sum"
 check "rust: serde hash == Cargo.lock checksum" "$t/rust.json" \
   "[.components[] | select(.name == \"serde\") | .hashes[0].content] == [\"$(cat "$t/serde.sum")\"]"
-check "rust: glib explicit pkg:cargo/glib@0.18.5, sha256 233daaf6…0ee5, pedigree b5a4071e" "$t/rust.json" \
-  '[.components[] | select(.purl == "pkg:cargo/glib@0.18.5")] | length == 1 and .[0].hashes[0].content == "233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5" and (.[0].pedigree.patches[0].diff.url | test("b5a4071e"))'
+glib_ver=$(grep -A1 '^name = "glib"$' "$root/src-tauri/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p')
+glib_sum=$(grep -A3 '^name = "glib"$' "$root/src-tauri/Cargo.lock" | sed -n 's/^checksum = "\(.*\)"/\1/p')
+check "rust: glib $glib_ver is a plain registry crate (tauri 2.13 family, no path patch), Cargo.lock sha256" "$t/rust.json" \
+  "[.components[] | select(.name == \"glib\")] | length == 1 and .[0].purl == \"pkg:cargo/glib@$glib_ver\" and .[0].hashes[0].content == \"$glib_sum\" and (.[0].pedigree == null)"
 check "rust: root opensidian is metadata.component, not a component" "$t/rust.json" \
   '.metadata.component.name == "opensidian" and ([.components[] | select(.name == "opensidian")] | length == 0)'
 check "rust: every dependency ref resolves" "$t/rust.json" \
@@ -61,7 +72,7 @@ check "merge: brotli@1.2.1 once, both notes + flatpak sha256 kept" "$p" \
 check "merge: release root dependsOn the 4 sub-roots" "$p" \
   '[.dependencies[] | select(.ref == .ref and .ref == "opensidian-release@'"$v"'") | .dependsOn | length] == [4]'
 check "merge: glib + org.gnome.Platform + pdfjs-dist + webkit deb present" "$p" \
-  '[.components[].purl] as $u | ["pkg:cargo/glib@0.18.5","pkg:npm/pdfjs-dist@5.4.296"] | all(. as $x | $u | index($x))
+  '[.components[].purl] as $u | ["pkg:cargo/glib@'"$glib_ver"'","pkg:npm/pdfjs-dist@5.4.296"] | all(. as $x | $u | index($x))
    and ([$u[] | select(. != null and startswith("pkg:generic/org.gnome.Platform@49"))] | length == 1)'
 p2=$("$here/sbom-merge.sh" -o "$t/out2" "$t/vendor.json" "$t/rust.json" "$t/webkit.json" "$t/flatpak.json")
 [ "$(sha256sum <"$p")" = "$(sha256sum <"$p2")" ] && ok "merge: reproducible bytes (SOURCE_DATE_EPOCH)" || bad "merge not reproducible"
@@ -87,11 +98,22 @@ expect_fail "rust: git-sourced crate fails closed" "without a crates.io source" 
 cp "$root/src-tauri/Cargo.lock" "$t/gitroot.lock"
 printf '\n[[package]]\nname = "opensidian"\nversion = "0.0.1"\nsource = "git+https://example.invalid/opensidian#abc"\n' >>"$t/gitroot.lock"
 expect_fail "rust: git-sourced crate NAMED opensidian is not exempt" "opensidian@0.0.1 \[git+https" "$here/rust-sbom.sh" "$t/gitroot.lock"
+cp "$root/src-tauri/Cargo.lock" "$t/pathcrate.lock"
+printf '\n[[package]]\nname = "evil"\nversion = "0.1.0"\n' >>"$t/pathcrate.lock"
+expect_fail "rust: source-less crate not declared as a first-party path dep fails closed" "evil@0.1.0 \[\]" "$here/rust-sbom.sh" "$t/pathcrate.lock"
+sed '/^name = "opensidian-mcp-core"$/{n;s/^version = .*/version = "9.9.9"/}' "$root/src-tauri/Cargo.lock" >"$t/mcpver.lock"
+grep -A1 '^name = "opensidian-mcp-core"$' "$t/mcpver.lock" | grep -qx 'version = "9.9.9"' || bad "fixture: mcp-core version not planted"
+expect_fail "rust: first-party name with a version Cargo.toml does not pin fails closed" "opensidian-mcp-core@9.9.9 \[\]" "$here/rust-sbom.sh" "$t/mcpver.lock"
+sed '/^name = "opensidian-mcp-core"$/{n;a\
+source = "git+https://example.invalid/mcp#abc"
+}' "$root/src-tauri/Cargo.lock" >"$t/mcpgit.lock"
+grep -A2 '^name = "opensidian-mcp-core"$' "$t/mcpgit.lock" | grep -q '^source = "git+' || bad "fixture: mcp-core git source not planted"
+expect_fail "rust: first-party name from a git source is not exempt" "opensidian-mcp-core@0.1.0 \[git+https" "$here/rust-sbom.sh" "$t/mcpgit.lock"
 sed '0,/^checksum = /s/^checksum = .*/checksum = "nothex"/' "$root/src-tauri/Cargo.lock" >"$t/sum.lock"
 expect_fail "rust: registry crate with a bad checksum" "without a sha256" "$here/rust-sbom.sh" "$t/sum.lock"
-sed 's/^runtime-version:.*$//' "$root/packaging/flatpak/dev.koto.opensidian.yml" >"$t/m.yml"
+sed 's/^runtime-version:.*$//' "$root/packaging/flatpak/com.madewithtea.opensidian.yml" >"$t/m.yml"
 expect_fail "flatpak: no runtime-version" "runtime/runtime-version" "$here/flatpak-sbom.sh" "$t/m.yml"
-sed '/^        sha256: 98d3/d' "$root/packaging/flatpak/dev.koto.opensidian.yml" >"$t/m2.yml"
+sed '/^        sha256: 98d3/d' "$root/packaging/flatpak/com.madewithtea.opensidian.yml" >"$t/m2.yml"
 expect_fail "flatpak: archive without sha256" "without url/sha256" "$here/flatpak-sbom.sh" "$t/m2.yml"
 jq '.components[0].version = "1.2.0"' "$t/webkit.json" >"$t/wk-conflict.json"
 expect_fail "merge: same bom-ref, different version" "different purl/version/hashes" "$here/sbom-merge.sh" -o "$t/x" "$t/wk-conflict.json" "$t/flatpak.json"
@@ -127,7 +149,12 @@ expect_fail "merge: tag without v" "bad tag" "$here/sbom-merge.sh" -o "$t/x" -t 
 expect_fail "merge: tag with junk" "bad tag" "$here/sbom-merge.sh" -o "$t/x" -t 'v1.2.3;rm' "$t/rust.json"
 
 "$here/vex-osv-config.sh" >"$t/osv.toml"
-n_vex=$(jq '[.vulnerabilities[] | [.id] + [.references[]?.id] | unique[]] | length' "$root/supply-chain/vex.cdx.json")
+n_vex=$(jq '[.vulnerabilities[] | select(.analysis.state != "exploitable") | [.id] + [.references[]?.id] | unique[]] | length' "$root/supply-chain/vex.cdx.json")
+# exploitable (= VEX status affected, e.g. CVE-2024-43091) must stay a visible finding, never an ignore
+! grep -q '43091' "$t/osv.toml" && ok "osv config: affected UBUNTU-CVE-2024-43091 / CVE-2024-43091 not ignored" || bad "osv config ignores an affected entry"
+jq '(.vulnerabilities[] | select(.id=="UBUNTU-CVE-2024-43091") | .analysis.state) = "not_affected"' "$root/supply-chain/vex.cdx.json" >"$t/vex-na.json"
+"$here/vex-osv-config.sh" "$t/vex-na.json" >"$t/osv-na.toml"; grep -q '^id = "UBUNTU-CVE-2024-43091"$' "$t/osv-na.toml" \
+  && ok "osv config: the same entry as not_affected WOULD be ignored (filter is on the state)" || bad "osv config: state filter"
 [ "$(grep -c '^\[\[IgnoredVulns\]\]$' "$t/osv.toml")" -eq "$n_vex" ] && ok "osv config: $n_vex IgnoredVulns (ids + aliases)" || bad "osv config count"
 grep -q '^id = "RUSTSEC-2026-0543"$' "$t/osv.toml" && grep -q '^effectiveUntil = 2027-05-15T23:59:59Z$' "$t/osv.toml" \
   && ok "osv config: effectiveUntil = VEX expiry" || bad "osv config ignoreUntil"

@@ -15,12 +15,13 @@
 #   Actions remain pinned by full 40-hex commit SHA.
 on:
   workflow_dispatch: {}
-  # NO pull_request trigger (operator 2026-11-15): only develop, main, v* branches + schedule + dispatch
+  # NO pull_request trigger (operator 2026-11-15; 2026-12-04: no CI on non develop/main/release
+  # branches): only develop, main, v*-release branches + schedule + dispatch
   push:
     branches:
     - main
     - develop
-    - 'v*'  # release branches / drafts (v<ver>-release, see release.yml); no paths filter, so every push scans
+    - 'v*-release'  # release branches / drafts (see release.yml); was 'v*', which matched any v... branch (operator 2026-12-04); no paths filter, so every push scans
   schedule:
   # random HH:MM to avoid a load spike on GitHub Actions at 00:00
   - cron: 13 0 * * *

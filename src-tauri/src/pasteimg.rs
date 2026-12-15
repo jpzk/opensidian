@@ -204,6 +204,7 @@ pub fn write_into(
         let mut f = match vfs.create_new(&rel, false) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            #[cfg(unix)]
             Err(e) if e.raw_os_error() == Some(libc::ELOOP) => continue, // a symlink AT the name: skip it
             Err(e) => return Err(PasteErr::Io(e.to_string())),
         };
@@ -212,7 +213,7 @@ pub fn write_into(
             let _ = vfs.unlink(&rel); // reason: best effort — a half-written file must not stay; the error below is what matters
             return Err(PasteErr::Io(e.to_string()));
         }
-        let path = rel.to_string_lossy().to_string();
+        let path = crate::vaultfs::rel_slash(&rel);
         let target = if taken(&name) { path.clone() } else { name.clone() };
         let text = if md_links { format!("![]({})", enc_uri(&target)) } else { format!("![[{target}]]") };
         return Ok(Pasted { text, path });
@@ -222,7 +223,8 @@ pub fn write_into(
 
 /// app.json -> (attachmentFolderPath, useMarkdownLinks)
 pub fn app_cfg(root: &Path) -> (String, bool) {
-    let v = std::fs::read_to_string(root.join(".obsidian/app.json"))
+    // #250: vaultfs fd read (no symlink, regular file by fstat, capped on the fd)
+    let v = crate::vaultfs::read_string(root, Path::new(".obsidian/app.json"), crate::vaultfs::CFG_MAX)
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .unwrap_or_default();
@@ -303,6 +305,7 @@ mod tests {
         let _ = fs::remove_dir_all(&r); // reason: test cleanup
     }
 
+    #[cfg(unix)]
     #[test]
     fn ghpaste_symlink_refused() {
         let r = vault("sym");

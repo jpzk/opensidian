@@ -292,13 +292,28 @@
         mount(g, t) {                   // main.js loadActive: t (active, kind unk) -> true if a plugin view shows it
           if (!isPvTab(t)) return false;
           let r = recs.get(t);
+          // #277 (review): during the startup plugin load no restored view of a type registered in that load is
+          // built, however its tab came to show (a click on a background tab included) — it would run inside the
+          // plugin's half-done onload. The pane stays blank (loadActive hid the rest); mountHeld builds it after.
+          if (!r && holdMount && heldTypes.has(t.utype)) return true;
           if (!r) { const st = t.raw && t.raw.state; r = makeView(t, t.utype, st && st.state); if (!r) return false; }
+          r.shown = true;                 // sweepShown: this view was its tab's content once
           const ce = r.view.containerEl;
           if (ce.parentNode !== g.content) g.content.appendChild(ce);
           for (const x of g.content.querySelectorAll(":scope > .os-pv")) x.hidden = x !== ce;
           ce.hidden = false;
           d.touch();
           return true;
+        },
+        /* main.js loadActive: a plugin-view tab the app CLOSED (ctrl+w, close others, group collapse) closes its view
+           (onClose + unload) now. focusTick sweeps too, but only while the plugin model is on: in restricted mode
+           (core plugins only) a closed tab's view stayed mounted for good. Only recs that were shown: a view still
+           being opened (makeView before its tab is inserted) is never touched here */
+        sweepShown() {
+          if (!recs.size) return;
+          const live = new Set();
+          for (const g of M().groups()) for (const t of g.tabs) live.add(t);
+          for (const [t, r] of [...recs]) if (r.shown && !r.side && !live.has(t)) closeRec(r);
         },
         hide(g, t) {                    // main.js loadActive: whatever g shows next, other plugin views go
           if (!g || !g.content || !recs.size) return;
@@ -452,7 +467,14 @@
         }
         get direction() { if (this._k === "free") return this._n.direction; const n = this._k === "split" ? this._n : this._k === "root" ? (S() || {}).root : null; return n && n.dir === "col" ? "horizontal" : "vertical"; }
       }
+      /* stock: a workspace container (the main window's WorkspaceRoot, a popout's WorkspaceWindow) carries a
+         .component, a loaded Component that lives as long as the window; plugins hang per-window helpers on it
+         (ophidian PerWindowComponent, hover-editor 0.11.31 forContainer: f.component.addChild(...), T2 0910-dev
+         plgi18nreal hover=0). Popouts are design-gated, so every container here is the main window: ONE
+         Component, made and loaded on first read, kept across a new root object (changeLayout / newRoot). */
+      let mainComp = null;
       class WorkspaceContainer extends WorkspaceSplit {
+        get component() { if (!mainComp) { mainComp = new Component(); mainComp.load(); } return mainComp; }
         get doc() { const el = this.containerEl; return (el && el.ownerDocument) || document; }
         get win() { return this.doc.defaultView || window; }
       }
@@ -614,6 +636,7 @@
           if (svsProbe && svsProbe.leaf === this) { svsProbe.see(vs); return; }   // PV.openAs: the type the wrappers picked
           const type = vs && vs.type;
           if (type && types.has(type)) return openTyped(this, type, (vs && vs.state) || {}, vs.active);
+          if (type === "empty" && !this._side && this._t && this._t.kind === "unk") return emptyTab(this);
           if (this._side && (type === "empty" || !type)) return;
           const p = vs && vs.state && vs.state.file; const f = p && d.vault().getAbstractFileByPath(p);
           if (!(f instanceof d.TFile())) return;
@@ -725,6 +748,9 @@
         const split = leaf._split;
         // the leaf moves to the new tab: a pending leaf lands, a note/graph tab's leaf follows its view
         // (the note tab stays, as before; it gets a leaf of its own on next use); a stale group leaf mirrors
+        // #277: the note's own file, read while the leaf still IS the note tab (after bindLeaf it reads the new tab)
+        let noteFile0 = null;
+        if (t0 && !t0.kind) try { const ls = d.leafState(leaf); if (ls && ls.type === "markdown" && ls.state && typeof ls.state.file === "string") noteFile0 = ls.state.file; } catch (_) {}
         if (t0 || leaf._nt || split || !g.tabs.length) bindLeaf(leaf, t);
         const r = makeView(t, type, state, inst); if (!r) return;
         if (split && typeof splitWith === "function") {
@@ -758,15 +784,45 @@
           // (the insert shifts the tabs after `at`: the shown tab is re-found by identity BEFORE anything
           // renders, else a render in between sees the index on a neighbour and makes that the active leaf)
           const cur = activeTab(g), was = !cur || cur === t0;
+          // #277: a NOTE leaf switched to a view of its OWN file (Excalidraw turns a drawing's markdown leaf into its
+          // "excalidraw" view with setViewState and no active, on first open and again on every layout-ready) is that
+          // leaf changing view, as stock: the view takes the note's place and the note tab goes (one tab, not two).
+          // Kept the note would be restored next start as a markdown leaf, converted again, and the board shown would
+          // be a stale detached one. Data safety as the active branch: never a pinned note; a shown note goes only if
+          // saved and still clean at the switch; a hidden one only if it was never loaded (no buffer to lose).
+          const own = !t0.kind && !t0.pinned && !!state && typeof state.file === "string" && !!state.file && noteFile0 === state.file;
+          const saved = own && was ? await noteSaved(g, t0) : false;
           if (was && typeof flushSave === "function") try { await flushSave(g); } catch (_) {}
+          // the guard runs after the last await before the switch (nothing can type in between)
+          const drop = own && !t0.pinned && (was
+            ? saved && activeTab(g) === t0 && !(typeof bufDirty === "function" && bufDirty(g))
+            : t0.base === undefined && activeTab(g) !== t0);
           g.tabs.push(t);
           if (at < g.tabs.length - 1) { g.tabs.copyWithin(at + 1, at); g.tabs[at] = t; }
           g.active = g.tabs.indexOf(was ? t : cur);
           if (was && typeof loadActive === "function") await loadActive(g);
           else if (typeof renderTabs === "function") renderTabs(g);
+          if (drop) { const j = g.tabs.indexOf(t0); if (j >= 0 && typeof closeTab === "function") await closeTab(g, j, "plugin-detach", "plugin", true); }
         }
         else await openTabView(g, t, at, true);
         await r.opened;
+        d.touch();
+      }
+      /* #277: setViewState({type:"empty"}) on a plugin-view tab REPLACES its view with the empty view, as stock:
+         the old view is closed (onClose/unload) and the leaf keeps its tab. Excalidraw relies on it: a drawing
+         restored before layout-ready shows "waiting for Obsidian to initialize all of your plugins" and, once
+         layout is ready, rebuilds its leaf with setViewState empty -> excalidraw. Ignoring "empty" kept the
+         waiting view, the next same-type setViewState only re-set its state, and the board never painted. */
+      async function emptyTab(leaf) {
+        const t = leaf._t, g = groupOfTab(t);
+        const r = recs.get(t); if (r) closeRec(r);
+        t.utype = "empty";
+        if (!t.lid) t.lid = (t.raw && t.raw.id) || newId();
+        const raw = { id: t.lid, type: "leaf", state: { type: "empty", state: {}, icon: "lucide-file", title: "New tab" } };
+        if (t.raw && t.raw.group) raw.group = t.raw.group;
+        t.raw = raw; t.name = "New tab";
+        if (g && activeTab(g) === t && typeof loadActive === "function") await loadActive(g);
+        else if (g && typeof renderTabs === "function") renderTabs(g);
         d.touch();
       }
       async function reveal(leaf) {
@@ -841,10 +897,53 @@
         // main.js mounts a plugin-view tab only through PVHOST: a type registered here (by a plugin or straight
         // on the registry) arms it
         try { if (typeof PVHOST !== "undefined" && !PVHOST) PVHOST = PV; } catch (_) {}
-        // tabs restored from workspace.json (kind unk) of this type come alive; a SHOWING one re-mounts now
-        for (const g of M().groups()) { const t = activeTab(g); if (t && t.kind === "unk" && t.utype === type && typeof loadActive === "function") safe("remount " + type, () => loadActive(g)); }
+        // tabs restored from workspace.json (kind unk) of this type come alive; a SHOWING one re-mounts now —
+        // except during the startup plugin load (#277): stock builds the restored layout's views only after every
+        // enabled plugin's onload, so a view never runs inside its own plugin's half-done onload. holdMount
+        // (api-core.js boot) parks the remount; mountHeld() runs it once the load is done, before layout-ready.
+        if (holdMount) heldTypes.add(type);
+        if (!holdMount) for (const g of M().groups()) { const t = activeTab(g); if (t && t.kind === "unk" && t.utype === type && typeof loadActive === "function") safe("remount " + type, () => loadActive(g)); }
         viewRegistry.trigger("view-registered", type);
         d.touch();
+      }
+      /* #277: startup plugin load. holdRestore() parks addView's remount of showing restored tabs; mountHeld()
+         lifts the hold and mounts every group's SHOWING restored tab whose type is now registered (the views
+         stock builds when it loads the layout), awaiting each view's onOpen + setState so layout-ready fires
+         after them, as stock's does. A type nobody registered stays "No view for" (nothing to mount); a
+         background restored tab still mounts on its first show (switchTab -> loadActive). Fail closed: a
+         throwing remount is logged and the next group still mounts; the hold is lifted whatever happens. */
+      let holdMount = false;
+      /* #277 review: heldTypes = types registered while held (PV.mount defers their restored views too).
+         The onOpen wait is bounded: a view whose onOpen awaits workspace.onLayoutReady would otherwise
+         wait for layout-ready, which fires only after this wait. It ends at HOLD_OPEN_MS (one deadline
+         for all groups) or at once when anything queues an onLayoutReady callback meanwhile (lrKick);
+         boot then readies the layout and that callback runs. */
+      const HOLD_OPEN_MS = 10000, heldTypes = new Set();
+      let lrWakeRes = null;
+      function lrKick() { if (lrWakeRes) { const f = lrWakeRes; lrWakeRes = null; f(false); } }
+      function holdRestore() { holdMount = true; }
+      async function mountHeld() {
+        if (!holdMount) return 0;
+        holdMount = false; heldTypes.clear();
+        let n = 0; const until = Date.now() + HOLD_OPEN_MS;
+        const lrWake = new Promise(res => { lrWakeRes = res; });
+        try {
+          for (const g of M().groups()) {
+            const t = activeTab(g);
+            if (!(t && t.kind === "unk" && types.has(t.utype) && typeof loadActive === "function")) continue;
+            try { await loadActive(g); } catch (e) { console.error("[plugin] remount " + t.utype + ":", e); continue; }
+            const r = recs.get(t);
+            if (!(r && r.opened)) continue;
+            const done = (async () => { try { await r.opened; } catch (_) {} return true; })();
+            let tm = null;
+            const ok = await Promise.race([done, lrWake,
+              new Promise(res => { tm = setTimeout(() => res(false), Math.max(0, until - Date.now())); })]);
+            clearTimeout(tm);
+            if (ok) n++;
+            else console.warn("[plugin] restore views: " + t.utype + " onOpen still pending, layout goes ready");
+          }
+        } finally { lrWakeRes = null; }
+        return n;
       }
       function dropView(type) {         // the registry forgets now; the type's leaves detach after (Obsidian detaches them)
         type = String(type);
@@ -988,13 +1087,25 @@
           const ms = Number(waitTime) > 0 ? Number(waitTime) : 0;
           p.showT = setTimeout(() => popShow(this), ms);
         }
+        // hover-editor 0.11.31 (and any ophidian-style plugin) builds its popover WITHOUT this constructor:
+        // `class extends mixin(HoverPopover)` where the mixin returns Object.setPrototypeOf(new Component, new.target.prototype),
+        // then assigns this.hoverEl = createDiv(...) and reads it back. Stock's hoverEl / state are plain fields, so that
+        // works there; here the accessors had no record -> the write was dropped, hoverEl read undefined
+        // (J12g [pi18r-err] 'E.addEventListener', hover-editor main.js:14:24379). A write ADOPTS such an instance.
         get hoverEl() { const p = pops.get(this); return p ? p.el : undefined; }
-        set hoverEl(el) { const p = pops.get(this); if (p && el instanceof HTMLElement) p.el = el; }
+        set hoverEl(el) { const p = popRec(this); if (el instanceof HTMLElement) p.el = el; }
         get state() { const p = pops.get(this); return p ? p.state : undefined; }
-        set state(s) { const p = pops.get(this); if (p) p.state = s; }
+        set state(s) { popRec(this).state = s; }
         onShow() {}
         onHide() {}
         hide() { popHide(this); }
+      }
+      // the record of a popover that never ran the HoverPopover constructor (see hoverEl): no element, no timers,
+      // no target listeners of ours - the subclass owns all of that; popHide still releases it
+      function popRec(hp) {
+        let p = pops.get(hp);
+        if (!p) { p = { el: null, state: PopoverState.Showing, parent: null, target: null, pos: null, showT: null, hideT: null, off: [] }; pops.set(hp, p); }
+        return p;
       }
       function popShow(hp) {
         const p = pops.get(hp); if (!p) return;
@@ -1045,7 +1156,7 @@
         const shown = p.state !== PopoverState.Showing;
         p.state = PopoverState.Hidden;
         for (const f of p.off.splice(0)) try { f(); } catch (_) {}
-        p.el.remove();
+        if (p.el) p.el.remove();
         if (p.parent && p.parent.hoverPopover === hp) p.parent.hoverPopover = null;
         if (shown) safe("hover popover onHide", () => hp.onHide());
         safe("hover popover unload", () => hp.unload());
@@ -1061,7 +1172,7 @@
         const one = r => cs(r.type) + "@" + (r.side ? r.side[0] : "t" + gs.indexOf(groupOfTab(r.t))) + (r.view.containerEl.isConnected && !r.view.containerEl.hidden && r.view.containerEl.getClientRects().length ? "+" : "-");
         return " [pview:" + nt + "|" + [...recs.values(), ...sides].map(one).join(",") + "]";
       }
-      const host = { PV, sweep, censusTok, registerView, unregisterView, viewRegistry, leavesOfType, iterateLeaves, getLeaf, getSideLeaf,
+      const host = { PV, sweep, censusTok, registerView, unregisterView, holdRestore, mountHeld, lrKick, viewRegistry, leavesOfType, iterateLeaves, getLeaf, getSideLeaf,
                      reveal, leafOfGroup, leafOfTab, bindLeaf, activeTab, groupOfTab, typeOfTab, isPvTab, recs, types, sideHide, sideShowing,
                      mainRoot, newRoot() { rootGen++; }, dock, ribbon, floating };
       const layout = { WorkspaceItem, WorkspaceParent, WorkspaceSplit, WorkspaceContainer, WorkspaceRoot, WorkspaceWindow,
@@ -1337,6 +1448,14 @@
         await openInTab(name);
         const n = views.activeTab(g || focusedGroup()); if (empty && n && leaf) views.bindLeaf(leaf, n);
       }
+      // view state mode (stock: setViewState({type:"markdown", state:{file, mode:"preview"|"source", source}})):
+      // "preview" = the reading view, "source" = an editing mode (source:true = source mode, else live preview)
+      const vm = openState && openState.state && openState.state.mode, gm = (leaf && leaf._grp) || focusedGroup();
+      const tm = gm && gm.active >= 0 ? gm.tabs[gm.active] : null;
+      if (tm && !tm.kind && tm.name === name && typeof setMode === "function" && (vm === "preview" || vm === "source")) {
+        const want = vm === "preview" ? "reading" : openState.state.source === true ? "source" : openState.state.source === false ? "livepreview" : (tm.mode === "reading" ? "livepreview" : tm.mode);
+        if (tm.mode !== want) try { await setMode(gm, want); } catch (e) { console.error("[plugin] setViewState mode:", e); }
+      }
       const sub = openState && openState.eState && openState.eState.subpath;
       if (sub && typeof navAnchor === "function") try { await navAnchor(focusedGroup(), sub.replace(/^#/, "")); } catch (_) {}
       touch();
@@ -1461,7 +1580,7 @@
         if (name === "file-menu" || name === "editor-menu") try { PMENU = PM; } catch (_) {}
         return super.on(name, cb, ctx);
       }
-      onLayoutReady(cb) { if (K.st.layoutReady) queueMicrotask(() => { try { cb(); } catch (e) { console.error(e); } }); else this.on("layout-ready", cb); }
+      onLayoutReady(cb) { if (K.st.layoutReady) queueMicrotask(() => { try { cb(); } catch (e) { console.error(e); } }); else { views.lrKick(); this.on("layout-ready", cb); } }
       iterateAllLeaves(cb) { views.iterateLeaves(cb, true); }
       iterateRootLeaves(cb) { views.iterateLeaves(cb, false); }
       getLeavesOfType(t) { return views.leavesOfType(String(t)); }
@@ -1494,7 +1613,15 @@
         if (parent instanceof K.layout.WorkspaceSplit && parent._k === "free") { const l = new WorkspaceLeaf(K.app); parent.insertChild(index, l); return l; }
         return this.getLeaf("tab");
       }
-      setActiveLeaf(l) { if (l && (l._t || l._side)) { views.reveal(l); return; } if (l && l._grp && typeof focusGroup === "function") try { focusGroup(l._grp); } catch (_) {} }
+      // setActiveLeaf(leaf, {focus}) / legacy (leaf, pushHistory, focus): focus lands in the leaf's editor AFTER the tab
+      // switch attached its view (a background tab's editor is detached until then: focusing it earlier is a no-op, FR-CONC-08)
+      setActiveLeaf(l, o, f3) {
+        const foc = !!(o && typeof o === "object" ? o.focus : f3);
+        const ef = () => { if (!foc) return; try { const e = l.view && l.view.editor; if (e && e.focus) e.focus(); } catch (_) {} };
+        if (l && (l._t || l._side)) { Promise.resolve(views.reveal(l)).then(ef, ef); return; }
+        if (l && l._grp && typeof focusGroup === "function") try { focusGroup(l._grp); } catch (_) {}
+        ef();
+      }
       revealLeaf(l) { if (l && (l._t || l._side)) return views.reveal(l); this.setActiveLeaf(l); return Promise.resolve(); }
       async openLinkText(lt, src, newLeaf, openState) {
         const { path, subpath } = parseLinktext(lt);

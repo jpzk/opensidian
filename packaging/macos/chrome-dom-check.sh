@@ -1,0 +1,49 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# #275 DOM check, run on a macOS runner in WebKit (Safari via safaridriver = the engine of the
+# app's WKWebView): the REAL ui/style.css + the REAL #wframe markup from ui/index.html are put in
+# a page, then the computed styles are read with and without html.os-mac (the class main.js sets
+# when navigator.platform says Mac; Linux and Windows never get it).
+#   os-mac : #wframe display none (no gray block at the top right), the top row reserves
+#            nothing (padding-right 0px), the left traffic-light inset (30px) stays
+#   linux / windows (no class): #wframe shown at the top right, 140x32, its 3 buttons shown,
+#            the row reserves 140px - byte-for-byte the pre-#275 behaviour
+# Needs: safaridriver (macOS), curl, jq. Prints one line per platform + PASS/FAIL; rc 0 = PASS.
+set -euo pipefail
+R=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
+P=${PORT:-4445}; say(){ echo "[chrome-dom] $*"; }
+FRAME=$(sed -n '/^<div id="wframe">/,/^<\/div>/p' "$R/ui/index.html")
+[ -n "$FRAME" ] || { say "FAIL: no #wframe markup in ui/index.html"; exit 1; }
+safaridriver -p "$P" & SD=$!
+trap 'curl -s -X DELETE "http://127.0.0.1:$P/session/${SID:-x}" >/dev/null 2>&1 || true; kill $SD 2>/dev/null || true' EXIT
+for i in $(seq 1 30); do curl -sf "http://127.0.0.1:$P/status" >/dev/null && break; sleep 1; done
+SID=$(curl -sf -X POST "http://127.0.0.1:$P/session" -H 'Content-Type: application/json' \
+      -d '{"capabilities":{"alwaysMatch":{"browserName":"safari"}}}' | jq -r '.value.sessionId')
+[ -n "$SID" ] && [ "$SID" != null ] || { say "FAIL: no safaridriver session"; exit 1; }
+say "safaridriver session $SID"
+curl -sf -X POST "http://127.0.0.1:$P/session/$SID/url" -H 'Content-Type: application/json' -d '{"url":"about:blank"}' >/dev/null
+JS='const [css, frame, mac] = arguments;
+document.head.innerHTML = ""; const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
+document.body.innerHTML = "<div class=\"app-container\">" + frame +
+  "<div id=\"ribbon\"></div><div id=\"stabs\"></div>" +
+  "<div id=\"rtabs\" class=\"wfinset\" style=\"width:400px\"></div>" +
+  "<div class=\"tabbar wfinset\" style=\"width:400px\"></div></div>";
+document.documentElement.classList.toggle("os-mac", mac);
+const cs = s => getComputedStyle(document.querySelector(s));
+const f = document.getElementById("wframe"), r = f.getBoundingClientRect();
+return { cls: document.documentElement.className || "-", wframe: cs("#wframe").display,
+  wframe_rect: [Math.round(r.right - window.innerWidth), r.top, r.width, r.height].join(","),
+  wframe_bg: cs("#wframe").backgroundColor,
+  buttons_shown: [...f.querySelectorAll("button")].filter(b => getComputedStyle(b).display !== "none" && b.getBoundingClientRect().width > 0).length,
+  rtabs_pr: cs("#rtabs").paddingRight, tabbar_pr: cs(".tabbar.wfinset").paddingRight,
+  ribbon_pt: cs("#ribbon").paddingTop, stabs_pt: cs("#stabs").paddingTop };'
+run(){ jq -n --arg s "$JS" --rawfile css "$R/ui/style.css" --arg fr "$FRAME" --argjson m "$1" '{script:$s,args:[$css,$fr,$m]}' \
+  | curl -sf -X POST "http://127.0.0.1:$P/session/$SID/execute/sync" -H 'Content-Type: application/json' -d @- | jq -c '.value'; }
+MAC=$(run true); LIN=$(run false)
+say "macos         $MAC"; say "linux/windows $LIN"
+ok=1; chk(){ local j=$1 k=$2 want=$3 got; got=$(jq -r ".$k" <<<"$j"); if [ "$got" = "$want" ]; then say "  ok   $4 $k=$got"; else say "  FAIL $4 $k=$got want $want"; ok=0; fi; }
+chk "$MAC" wframe none macos; chk "$MAC" rtabs_pr 0px macos; chk "$MAC" tabbar_pr 0px macos
+chk "$MAC" ribbon_pt 30px macos; chk "$MAC" stabs_pt 30px macos; chk "$MAC" buttons_shown 0 macos
+chk "$LIN" cls - linux/windows; chk "$LIN" wframe block linux/windows; chk "$LIN" wframe_rect 0,0,140,32 linux/windows
+chk "$LIN" buttons_shown 3 linux/windows; chk "$LIN" rtabs_pr 140px linux/windows; chk "$LIN" tabbar_pr 140px linux/windows
+[ $ok = 1 ] && { say PASS; exit 0; } || { say FAIL; exit 1; }

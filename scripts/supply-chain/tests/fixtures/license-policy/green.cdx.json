@@ -171,7 +171,7 @@
     {
       "type": "application",
       "bom-ref": "opensidian-flatpak",
-      "name": "dev.koto.opensidian",
+      "name": "com.madewithtea.opensidian",
       "licenses": [
         {
           "expression": "GPL-3.0-or-later"

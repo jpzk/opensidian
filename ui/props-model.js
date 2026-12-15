@@ -135,6 +135,10 @@
         const key = keyName(m[1]);
         if (key == null || key === "") return { invalid: "bad key: line " + (i + 1) };
         if (seen.has(key)) return { invalid: "duplicate key " + key };
+        // #533: a plain value (not quoted, flow or block scalar) cannot hold ": " — "a: b: c" is no YAML
+        // mapping (stock shows such a block as text, no Properties); a trailing " #" comment is not the value
+        const iv = (m[2] || "").replace(/(^|[ \t])#.*$/, "");
+        if (iv && !/^["'\[{|>]/.test(iv) && /:([ \t]|$)/.test(iv)) return { invalid: "not valid YAML: line " + (i + 1) };
         seen.add(key);
         gap = [];
         cur = { key, keyRaw: m[1], inline: m[2] || "", first: l, lines: [l], indented: false, gapIn: false };

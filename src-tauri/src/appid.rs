@@ -7,7 +7,7 @@
 //! = prgname; WM_CLASS = prgname, program class) and, unset, the prgname is
 //! argv[0]'s basename: "opensidian". Measured on main f915d786
 //! (goal/wmclass evidence/measure-before.txt): app_id "opensidian", WM_CLASS
-//! "opensidian","Opensidian" != dev.koto.opensidian.desktop -> GNOME tracked
+//! "opensidian","Opensidian" != com.madewithtea.opensidian.desktop -> GNOME tracked
 //! every deb/rpm/AppImage window as "window:N" with the generic icon.
 //!
 //! Fix, in two steps because GTK owns the timing:
@@ -18,7 +18,7 @@
 //!    WM_CLASS class = APP_ID. It cannot go in step 1: GTK 3's gdk_pre_parse()
 //!    (run by gtk_init) overwrites the program class with the capitalised
 //!    prgname. Measured on ec78b73f, which set it pre-init: xprop WM_CLASS =
-//!    "dev.koto.opensidian", "Dev.koto.opensidian" (evidence/raw/after-ec78b73f).
+//!    "<APP_ID>", "<Capitalised APP_ID>" (evidence/raw/after-ec78b73f, measured under the pre-rename id).
 //!    main() registers it as a tauri plugin: tauri builds the runtime (gtk
 //!    init) first, then initialises plugins, then creates the config windows.
 //! Result: app_id == WM_CLASS instance == class == the desktop-file id == the
@@ -27,7 +27,7 @@
 //! changes single-instance behaviour.
 
 /// tauri.conf.json `identifier`, the desktop-file id, the flatpak app id.
-pub const APP_ID: &str = "dev.koto.opensidian";
+pub const APP_ID: &str = "com.madewithtea.opensidian";
 /// What the user reads (g_get_application_name).
 pub const APP_NAME: &str = "opensidian";
 
@@ -96,7 +96,7 @@ mod tests {
     use super::*;
 
     const CONF: &str = include_str!("../tauri.conf.json");
-    const DESKTOP: &str = include_str!("../../packaging/flatpak/dev.koto.opensidian.desktop");
+    const DESKTOP: &str = include_str!("../../packaging/flatpak/com.madewithtea.opensidian.desktop");
 
     #[test]
     fn app_id_is_the_tauri_identifier() {

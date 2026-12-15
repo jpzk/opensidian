@@ -5,7 +5,9 @@
    require() shim. Loaded by index.html BEFORE main.js and before any plugin.
 
    How a plugin's code gets in (the page CSP has no 'unsafe-eval', no blob:):
-     1. load(id) appends <script src="opensidian-plugin://localhost/<id>/main.js?n=K">;
+     1. load(id) appends <script src="…/<id>/main.js?n=K">. On Linux/macOS that is
+        opensidian-plugin://localhost/…; on WebView2 (Windows/Android) wry only
+        routes http(s)://opensidian-plugin.localhost/… (custom-scheme workaround).
         Rust (src-tauri/src/plugins.rs) serves it only when the vault is trusted,
         the id is enabled and the file is confined — wrapped as
           ;(function(){ __osPluginDefine("<id>", function(module,exports,require){ ...main.js... }) })();
@@ -42,7 +44,18 @@
   const T = window.__TAURI__;
   const invoke = T && T.core && T.core.invoke ? T.core.invoke.bind(T.core) : null;
   const listen = T && T.event && T.event.listen ? T.event.listen.bind(T.event) : null;   // item 5: vault-changed for the plugin vault model
-  const SCHEME = "opensidian-plugin://localhost/";
+  /* WebView2/Android: wry registers custom protocols as http(s)://<scheme>.localhost/
+     (WebView2Feedback#73). Linux/macOS keep <scheme>://localhost/. Detect the page
+     origin so one UI tree works on every host. Exposed for images (editor / canvas). */
+  function customSchemeUrl(scheme, path) {
+    const p = String(path).replace(/^\/+/, "");
+    try {
+      if (/^https?:$/i.test(location.protocol) && /\.localhost$/i.test(location.hostname || ""))
+        return location.protocol + "//" + scheme + ".localhost/" + p;
+    } catch (_) { /* ignore */ }
+    return scheme + "://localhost/" + p;
+  }
+  window.__osCustomSchemeUrl = customSchemeUrl;
   const NODE = window.__osNodeModules;   // captured at boot (index.html loads node-leaves.js first)
 
   const status = new Map();   // id -> {state: "loading"|"loaded"|"failed"|"unloaded", error?}
@@ -221,6 +234,217 @@
         Object.defineProperty(window, "electron", { get: () => pageReq("electron"), configurable: true, enumerable: false });
       } catch (e) { console.error("[plugin] page require:", e); }
     }
+    /* window.i18next (stock parity, builds on #413): installed once, before the first plugin
+       script. Own-property check, not truthiness: an element with id="i18next" is reachable as
+       window.i18next through named access but is not an own property of window. The language
+       comes from the plugin API's getLanguage(), captured here so both always agree. */
+    if (!Object.prototype.hasOwnProperty.call(window, "i18next") || typeof window.i18next === "undefined") {
+      const getLanguage = host.api && typeof host.api.getLanguage === "function" ? host.api.getLanguage : null;
+      const appLang = () => { try { const l = getLanguage ? getLanguage() : ""; return typeof l === "string" && l ? l : "en"; } catch (_) { return "en"; } };
+      try {
+        Object.defineProperty(window, "i18next", { value: makeI18next(appLang), configurable: true, writable: true, enumerable: false });
+      } catch (e) { console.error("[plugin] i18next:", e); }
+    }
+  }
+
+  /* window.i18next: a minimal, clean-room stand-in for the i18next global that stock exposes
+     to plugins, written from i18next's public documentation and stock's observable behaviour
+     (no i18next or Obsidian code). Scope is what released plugins call: createInstance(options,
+     cb), init and changeLanguage (callback + promise), addResourceBundle / addResources /
+     addResource, getFixedT(lng, ns, keyPrefix), t and exists. t handles key arrays, "ns:key",
+     defaultValue, {{var}} / {{a.b}} / {{- var}} interpolation, count plurals (key_one,
+     key_other, ... via Intl.PluralRules, then key_plural) and $t(key) nesting.
+     Interpolated values are HTML-escaped (& < > " ') unless interpolation.escapeValue is false
+     (instance option or per call) or the placeholder is {{- var}}. That holds on the global
+     too. Lookups and interpolation read own properties only, stores have a null prototype,
+     resource keys __proto__ / constructor / prototype are dropped, and resources (depth, keys)
+     and nesting are capped. No eval, no Function.
+     Known limits: the app's own strings are not shipped (the "default" namespace is empty, so
+     keys such as interface.* come back as the key); no context, returnObjects, formatters,
+     backends or events; every createInstance() has its own store. */
+  function makeI18next(appLang) {
+    const own = (o, k) => o !== null && (typeof o === "object" || typeof o === "function") && Object.prototype.hasOwnProperty.call(o, k);
+    const BAD = new Set(["__proto__", "constructor", "prototype"]);
+    const MAX_DEPTH = 32, MAX_KEYS = 100000, MAX_NEST = 100, MAX_NEST_DEPTH = 5;
+    const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+    const escape = (s) => s.replace(/[&<>"']/g, (c) => ESC[c]);
+    const strs = (v) => (typeof v === "string" && v ? [v] : Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : []);
+    const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+    // copy a resource tree into null-prototype nodes: strings only, dangerous keys dropped, bounded
+    const put = (dst, src, keep, budget, depth) => {
+      if (depth > MAX_DEPTH) throw new RangeError("i18next: resources nested deeper than " + MAX_DEPTH);
+      for (const k of Object.keys(src)) {
+        if (BAD.has(k)) continue;
+        if (--budget.n < 0) throw new RangeError("i18next: more than " + MAX_KEYS + " resource keys");
+        const v = src[k];
+        if (isObj(v)) {
+          if (!(own(dst, k) && isObj(dst[k]))) { if (keep && own(dst, k)) continue; dst[k] = Object.create(null); }
+          put(dst[k], v, keep, budget, depth + 1);
+        } else if (typeof v === "string" && !(keep && own(dst, k))) dst[k] = v;
+      }
+    };
+    const plural = (lng, n) => { try { return new Intl.PluralRules(lng).select(n); } catch (_) { return n === 1 ? "one" : "other"; } };
+
+    function createInstance(options, cb) {
+      if (typeof options === "function") { cb = options; options = undefined; }
+      const store = Object.create(null);
+      const opt = { fallbackLng: ["en"], defaultNS: "translation", interpolation: { escapeValue: true } };
+      let lngSet = "";
+      const order = (lng) => {
+        const out = [];
+        const add = (l) => { if (l && !out.includes(l)) out.push(l); };
+        add(lng);
+        if (lng && lng.includes("-")) add(lng.split("-")[0]);
+        let fb = opt.fallbackLng;
+        if (isObj(fb)) fb = own(fb, "default") ? fb.default : [];
+        for (const l of strs(fb)) add(l);
+        return out;
+      };
+      const setLanguage = (lng) => {
+        if (typeof lng === "string" && lng) lngSet = lng;
+        inst.language = lngSet || appLang();
+        inst.languages = order(inst.language);
+      };
+      const setOptions = (o) => {
+        if (!isObj(o)) return;
+        if (own(o, "fallbackLng")) { const f = o.fallbackLng; opt.fallbackLng = isObj(f) ? (own(f, "default") ? strs(f.default) : []) : strs(f); }
+        if (own(o, "defaultNS")) { const d = strs(o.defaultNS); if (d.length) opt.defaultNS = d[0]; }
+        if (own(o, "interpolation") && isObj(o.interpolation) && own(o.interpolation, "escapeValue")) opt.interpolation.escapeValue = o.interpolation.escapeValue !== false;
+        if (own(o, "lng")) setLanguage(o.lng); else setLanguage();
+        if (own(o, "resources") && isObj(o.resources)) {
+          const r = o.resources;
+          for (const l of Object.keys(r)) if (isObj(r[l])) for (const ns of Object.keys(r[l])) inst.addResourceBundle(l, ns, r[l][ns], true, true);
+        }
+      };
+      const find = (lngs, nss, cands) => {
+        for (const l of lngs) for (const ns of nss) for (const c of cands) {
+          let cur = own(store, l) && own(store[l], ns) ? store[l][ns] : undefined;
+          for (const p of c.split(".")) { if (!own(cur, p)) { cur = undefined; break; } cur = cur[p]; }
+          if (typeof cur === "string") return cur;
+        }
+        return undefined;
+      };
+      // resolve -> { val: string|undefined, path: the first key without its namespace }
+      const resolve = (key, o) => {
+        const lng = typeof o.lng === "string" && o.lng ? o.lng : inst.language;
+        const lngs = order(lng);
+        let nss = strs(o.ns);
+        if (!nss.length) nss = [opt.defaultNS];
+        let path0;
+        for (const k of Array.isArray(key) ? key : [key]) {
+          let path = k === undefined || k === null ? "" : String(k), ns = nss;
+          const c = path.indexOf(":");
+          if (c > 0) { ns = [path.slice(0, c)]; path = path.slice(c + 1); }
+          if (path0 === undefined) path0 = path;
+          const cands = [];
+          if (typeof o.count === "number") {
+            cands.push(path + "_" + plural(lng, o.count));
+            if (o.count !== 1) cands.push(path + "_plural");
+          }
+          cands.push(path);
+          const val = find(lngs, ns, cands);
+          if (val !== undefined) return { val, path: path0 };
+        }
+        return { val: undefined, path: path0 === undefined ? "" : path0 };
+      };
+      const tr = (key, opts, nest, depth, raw) => {
+        if (typeof opts === "string") opts = { defaultValue: opts };
+        const o = opts !== null && typeof opts === "object" ? opts : {};
+        const r = resolve(key, o);
+        let val = r.val !== undefined ? r.val : o.defaultValue;
+        if (typeof val !== "string") return val !== undefined ? val : r.path;
+        // $t(key) / $t(key, {json}) first, so an interpolated value is never read as a nesting
+        if (depth < MAX_NEST_DEPTH) val = val.replace(/\$t\(([^()]*)\)/g, (m, inner) => {
+          if (++nest.n > MAX_NEST) return m;
+          const i = inner.indexOf(",");
+          const no = {};
+          for (const k of Object.keys(o)) if (!BAD.has(k) && k !== "defaultValue") no[k] = o[k];
+          if (i >= 0) { try { const p = JSON.parse(inner.slice(i + 1)); if (isObj(p)) for (const k of Object.keys(p)) if (!BAD.has(k)) no[k] = p[k]; } catch (_) {} }
+          const s = tr((i < 0 ? inner : inner.slice(0, i)).trim(), no, nest, depth + 1, true);
+          return typeof s === "string" ? s : m;
+        });
+        if (raw) return val;
+        const io = o.interpolation;
+        const esc = isObj(io) && own(io, "escapeValue") ? io.escapeValue !== false : opt.interpolation.escapeValue !== false;
+        return val.replace(/\{\{([^{}]*)\}\}/g, (m, inner) => {
+          let name = inner.trim(), e = esc;
+          if (name[0] === "-") { e = false; name = name.slice(1).trim(); }
+          const c = name.indexOf(",");
+          if (c >= 0) name = name.slice(0, c).trim();
+          let v = o;
+          for (const p of name.split(".")) { if (BAD.has(p) || !own(v, p)) return m; v = v[p]; }
+          if (v === undefined || v === null) return m;
+          let s;
+          try { s = String(v); } catch (_) { return m; }
+          return e ? escape(s) : s;
+        });
+      };
+      const t = (key, opts) => tr(key, opts, { n: 0 }, 0, false);
+      const inst = {
+        language: undefined,
+        languages: [],
+        isInitialized: false,
+        options: opt,
+        createInstance,
+        init(o, cb2) {
+          if (typeof o === "function") { cb2 = o; o = undefined; }
+          setOptions(o);
+          inst.isInitialized = true;
+          if (typeof cb2 === "function") cb2(null, t);
+          return Promise.resolve(t);
+        },
+        changeLanguage(lng, cb2) {
+          if (typeof lng === "function") { cb2 = lng; lng = undefined; }
+          setLanguage(lng);
+          if (typeof cb2 === "function") cb2(null, t);
+          return Promise.resolve(t);
+        },
+        addResourceBundle(lng, ns, res, deep, overwrite) {
+          if (typeof lng !== "string" || !lng || typeof ns !== "string" || !ns || BAD.has(lng) || BAD.has(ns) || !isObj(res)) return inst;
+          const L = own(store, lng) ? store[lng] : (store[lng] = Object.create(null));
+          const N = own(L, ns) ? L[ns] : (L[ns] = Object.create(null));
+          if (!deep) for (const k of Object.keys(res)) if (own(N, k)) delete N[k];
+          put(N, res, !!deep && !overwrite, { n: MAX_KEYS }, 0);
+          return inst;
+        },
+        addResource(lng, ns, key, value) {
+          if (typeof key !== "string" || !key || typeof value !== "string") return inst;
+          const parts = key.split(".");
+          if (parts.length > MAX_DEPTH || parts.some((p) => BAD.has(p))) return inst;
+          const tree = Object.create(null);
+          let cur = tree;
+          parts.forEach((p, i) => { cur = cur[p] = i === parts.length - 1 ? value : Object.create(null); });
+          return inst.addResourceBundle(lng, ns, tree, true, true);
+        },
+        addResources(lng, ns, res) {
+          if (isObj(res)) for (const k of Object.keys(res).slice(0, MAX_KEYS)) inst.addResource(lng, ns, k, res[k]);
+          return inst;
+        },
+        getFixedT(lng, ns, keyPrefix) {
+          const pre = typeof keyPrefix === "string" && keyPrefix ? keyPrefix + "." : "";
+          const fixed = (key, opts) => {
+            if (typeof opts === "string") opts = { defaultValue: opts };
+            const o = {};
+            if (opts !== null && typeof opts === "object") for (const k of Object.keys(opts)) if (!BAD.has(k)) o[k] = opts[k];
+            if (typeof lng === "string" && lng && o.lng === undefined) o.lng = lng;
+            if (ns !== null && ns !== undefined && o.ns === undefined) o.ns = ns;
+            return t(Array.isArray(key) ? key.map((k) => pre + k) : pre + key, o);
+          };
+          return fixed;
+        },
+        exists(key, opts) {
+          return resolve(key, opts !== null && typeof opts === "object" ? opts : {}).val !== undefined;
+        },
+        t,
+      };
+      setLanguage();
+      if (options !== undefined) setOptions(options);
+      if (typeof cb === "function") inst.init(undefined, cb);
+      return inst;
+    }
+    const g = createInstance({ defaultNS: "default", fallbackLng: ["en"] });
+    g.isInitialized = true;
+    return g;
   }
   // [pseal:<__TAURI__ still visible 0|1>,<public host keys>] — after the seal only
   const sealTok = () => " [pseal:" + (window.__TAURI__ ? 1 : 0) + "," + Object.keys(window.__osPluginHost || {}).length + "]";
@@ -240,6 +464,14 @@
     if (pending.has(id)) return Promise.resolve(fail(id, new Error("already loading")));
     seal();   // item 7: no plugin script is ever requested while __TAURI__ / the full host are public
     status.set(id, { state: "loading" });
+    const w = syncWait();   // #296: the sync frame first (cspCheck), so a *Sync call at load is answered
+    if (w) {
+      pending.set(id, { resolve: () => {} });   // "already loading" for a second call meanwhile
+      return w.then(() => { pending.delete(id); return run(id); });
+    }
+    return run(id);
+  }
+  function run(id) {
     return new Promise(resolve => {
       const s = document.createElement("script");
       let done = false;
@@ -260,7 +492,7 @@
       // (e.g. require("@codemirror/..")) with "did not define" (plgprobe caught it)
       s.onerror = () => { if (!done) fin(fail(id, new Error("main.js refused or missing (restricted mode, not enabled, or not installed)"))); };
       s.onload = () => setTimeout(() => { if (!done) fin(fail(id, new Error("main.js did not define a plugin (syntax error?)"))); }, 0);
-      s.src = SCHEME + encodeURIComponent(id) + "/main.js?n=" + (++seq);
+      s.src = customSchemeUrl("opensidian-plugin", encodeURIComponent(id) + "/main.js?n=" + (++seq));
       document.head.appendChild(s);
     });
   }
@@ -303,10 +535,77 @@
       // node-desktop.js fs *Sync: a same-origin synchronous XHR ('self' is only in the trusted connect-src)
       || (/^connect-src/.test(d) && u.startsWith(location.origin + "/"))) cspReloadNow();
   });
+  /* #296: the sync frame (main.rs VFS_FRAME_PATH). While the vault is trusted but this page still has
+     the restricted CSP (evalWanted), an empty frame whose own header has connect-src 'self' is kept
+     in the page, and node-desktop.js's fs *Sync XHR is built from that frame's XMLHttpRequest (the
+     frame's CSP decides its connections). A plugin enabled right after the trust flip then reads the
+     vault at load the way stock does, instead of failing with EIO, reloading the page and running a
+     second time (obsidian-git asked for its programs twice). Eval and blob: workers still need the
+     trusted page: those keep the reload above. The frame goes as soon as the vault is not trusted
+     (vfs_sync refuses then anyway) or the page itself is trusted. */
+  const PageXHR = window.XMLHttpRequest;
+  const SYNC_FRAME = "/__os_vfs_frame", SYNC_FRAME_MAX_MS = 3000;
+  let syncFrame = null, syncReady = null, syncLoaded = false;
+  function syncFrameOn() {
+    if (syncFrame) return;
+    const f = document.createElement("iframe");
+    f.hidden = true;
+    f.tabIndex = -1;
+    f.setAttribute("aria-hidden", "true");
+    syncLoaded = false;
+    syncReady = new Promise(res => {
+      f.addEventListener("load", () => { if (syncFrame === f) syncLoaded = true; res(); }, { once: true });
+      f.addEventListener("error", () => res(), { once: true });
+      setTimeout(res, SYNC_FRAME_MAX_MS);   // never loaded: the plugin still loads, on the old path
+    });
+    f.src = location.origin + SYNC_FRAME;
+    (document.body || document.documentElement).appendChild(f);
+    syncFrame = f;
+  }
+  function syncFrameOff() {
+    if (!syncFrame) return;
+    const f = syncFrame;
+    syncFrame = null; syncReady = null; syncLoaded = false;
+    f.remove();
+  }
+  // node-desktop.js vioSync: the XHR for one synchronous fs request
+  function syncXHR() {
+    const w = evalWanted && syncLoaded && syncFrame && syncFrame.contentWindow;
+    return w && typeof w.XMLHttpRequest === "function" ? new w.XMLHttpRequest() : new PageXHR();
+  }
+  // evaluate(): a plugin's code runs only once the frame can answer (a readiness wait on the frame's
+  // load event; a frame that never loads leaves the old path: refused -> reload)
+  const syncWait = () => (evalWanted && syncFrame && !syncLoaded && syncReady ? syncReady : null);
+  /* t2r-dv (#296): a blob: worker on this page is the reload decided NOW, not after the fact.
+     dataview starts its indexer worker (blob:) inside load(). On the page that was open when the
+     vault became trusted (no blob: in worker-src) the refusal reached the securitypolicyviolation
+     listener only as a later task: the plugin had already reported loaded, the reload then took the
+     page away under whoever had seen "loaded" (a check right after it read state '' / a dead
+     page). While evalWanted, page Worker is a constructor that, for a blob: URL, starts the reload
+     synchronously and then builds the page's own Worker (refused as before: nothing is granted).
+     enable() asks cspReloading() after load() and keeps the plugin "loading" through the reload;
+     it loads once more on the trusted page (boot), as it did before, but is never reported loaded
+     on a page that is about to go. The CSP itself is unchanged: restricted vaults never get this
+     constructor (evalWanted needs the trust flag) and keep refusing blob: workers. */
+  const PageWorker = window.Worker;
+  function OsWorker(url, opts) {
+    if (!new.target) throw new TypeError("Failed to construct 'Worker': Please use the 'new' operator.");
+    if (evalWanted && /^blob:/i.test(String(url))) cspReloadNow();
+    return new PageWorker(url, opts);
+  }
+  if (typeof PageWorker === "function") OsWorker.prototype = PageWorker.prototype;
+  function workerSwap(on) {
+    if (typeof PageWorker !== "function") return;
+    const want = on ? OsWorker : PageWorker;
+    if (window.Worker === want) return;
+    try { Object.defineProperty(window, "Worker", { value: want, configurable: true, writable: true, enumerable: false }); } catch (_) {}
+  }
   function cspCheck(s) {
     if (!s || typeof s.pageEval !== "boolean") return s;
     const trusted = !!s.trusted;
     evalWanted = trusted && !s.pageEval;
+    if (evalWanted) syncFrameOn(); else syncFrameOff();
+    workerSwap(evalWanted);
     if (trusted === s.pageEval) { try { sessionStorage.removeItem("osCspReload"); } catch (_) {} return s; }
     if (!trusted) cspReloadNow();
     return s;
@@ -319,6 +618,7 @@
     tokenClassNodeProp,
     evaluate,
     fail,
+    cspReloading: () => cspReload,   // t2r-dv: enable() keeps a plugin "loading" while the page is reloading into the trusted CSP
     /* ONE call, by ui/plugins/api.js at boot (before any plugin can run): hands
        it the narrow backend calls the API needs. A second call (a plugin
        trying to get the handle) gets nothing. */
@@ -328,6 +628,8 @@
       fn({
         state: () => invoke("plugins_state").then(cspCheck),
         set: a => invoke("plugins_set", a).then(cspCheck),
+        // #251: the native "allow plugin code?" question for ids that are new / changed on disk (Rust measures + asks)
+        ack: ids => invoke("plugins_pin_ack", { ids }).then(cspCheck),
         io: (id, op, data) => invoke("plugin_io", data === undefined ? { id, op } : { id, op, data }),
         invoke,   // api.js's own vault calls (read/modify/...) — never handed to a plugin
         listen,   // api.js subscribes to vault-changed (Vault create/modify/delete/rename events)
@@ -335,6 +637,8 @@
       return true;
     },
     snapshot: () => [...status].map(([id, s]) => id + "=" + s.state).join(","),
+    // #296: node-desktop.js captures this at boot (before the seal) for its fs *Sync XHR (syncXHR above)
+    syncXHR,
     /* cp-unrestricted: node-desktop.js captures this at boot (before the seal) for
        the desktop builtins it backs with Rust (child_process, ...). Only desk_*
        commands pass; Rust gates each spawn on the vault's trust flip. */
