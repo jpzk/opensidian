@@ -30,7 +30,7 @@ pub const NAV_TSV: &str = include_str!("../data/settings-layout/nav.tsv");
 /// (themeone item 8: "palette" LEFT this list with its readers — main.rs no
 /// longer has a get_palette/set_palette, so the key would fail the test below.
 /// A stale key in an existing ~/.opensidian.json is round-tripped, not read.)
-pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language"];
+pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", "updateAuto"];
 
 /// (tab, label) -> config key. A row named here is the ONLY kind that renders
 /// enabled. Today: the Hotkeys tab, whose filter, scope chips and command rows
@@ -91,10 +91,18 @@ const BACKED: &[(&str, &str, &str)] = &[
     // locales/ code; main.rs lang_setting / i18n_set, CONFIG_KEYS above). Its control is
     // ui/main.js langCtl: Auto (system) + the six native names, switched live (ui/i18n.js).
     ("general", "Language", "language"),
+    // goal update-check: stock's General > "Automatic updates" row, relabelled AUTO_UPDATES_LABEL,
+    // is the live toggle of ~/.opensidian.json "updateAuto" (updates::AUTO_KEY, absent = on;
+    // update_auto_get / update_auto_set, CONFIG_KEYS above). Its control is ui/main.js updAutoCtl.
+    ("general", "Automatic updates", "updateAuto"),
     // issue #439: the Opensidian-only Appearance > Advanced "Window corners" overlay row (Round /
     // Edgy, Linux only — see WC_ROW below), the vault's appearance.json "opensidianWindowCorners"
     // (themefs::window_corners / set_window_corners, absent = round); VAULT_KEYS below.
     ("appearance", WC_LABEL, "opensidianWindowCorners"),
+    // issue #538: the Opensidian-only Appearance > Font "Cursor style" overlay row (7 DECSCUSR
+    // styles, all platforms — see CS_LABEL below), the vault's appearance.json
+    // "opensidianCaretStyle" (themefs::caret_style / set_caret_style, absent = 0 Default).
+    ("appearance", CS_LABEL, "opensidianCaretStyle"),
 ];
 
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
@@ -116,6 +124,7 @@ pub const VAULT_KEYS: &[&str] = &[
     "monospaceFontFamily",
     "opensidianWindowCorners",
     "accentColor",
+    "opensidianCaretStyle",
 ];
 
 /// nav entry -> tab id used in structure.tsv's first column
@@ -151,8 +160,10 @@ pub const REMOVED_TABS: &[&str] = &["coreplugins", "community"];
        stock installer version in its description
      - a "Plugin API version" row right under it, read from the ONE source
        (plugin_store::COMPAT_APP_VERSION via compat_app_version!)
-     - Automatic updates: shown off and inert, deactivated for now; no
-       background update check exists anywhere
+     - Automatic updates (goal update-check): relabelled "Check for updates
+       automatically", a live toggle (default on) of the one automatic check
+       (updates.rs update_auto: after start, at most once per 24 h, the same
+       signed-release check as the button; nothing downloaded or installed)
      - Receive early access versions and Account > Commercial license: gone
      - Help: opens https://www.opensidian.org (an ACTION row, see ACTIONS)
    The description deliberately does not name the reference app: the nob probe
@@ -163,7 +174,9 @@ const VERSION_DESC: &str = "The Opensidian release you are running. Check for up
 /// the plugin API row, inserted right under the version row
 pub const API_LABEL: &str = concat!("Plugin API version ", crate::compat_app_version!());
 const API_DESC: &str = "Plugin API this build implements; plugins requiring a newer minAppVersion are refused.";
-const AUTO_UPDATES_DESC: &str = "Automatic updates are deactivated for now. Use Check for updates to look for a new signed release.";
+/// goal update-check: stock's "Automatic updates" row, relabelled (the app only checks, it never updates itself)
+pub const AUTO_UPDATES_LABEL: &str = "Check for updates automatically";
+const AUTO_UPDATES_DESC: &str = "After start, at most once a day, ask GitHub (api.github.com) anonymously for a newer signed release and show a notice. No identifier, no telemetry; nothing is downloaded or installed. Off: no automatic request at all.";
 const HELP_DESC: &str = "Learn how to use Opensidian and get help at www.opensidian.org.";
 /// the Help row's target, opened through open_external (xdg-open)
 pub const HELP_URL: &str = "https://www.opensidian.org";
@@ -178,6 +191,19 @@ pub const WC_LABEL: &str = "Window corners";
 const WC_DESC: &str = "Round the corners of the Opensidian window like other desktop apps. Corners are always square while the window is maximized, fullscreen or tiled.";
 /// rows the #439 overlay adds to the model on this platform (1 on Linux, 0 elsewhere)
 pub const WC_ROW: usize = if cfg!(target_os = "linux") { 1 } else { 0 };
+/* app-i18n: the recon transcript marks a description Obsidian draws in its warning colour with a
+   trailing transcriber note. The note is NOT text the app shows (it was painted literally until
+   app-i18n, and translators carried it into the .ftl): the model drops it and sets Row.warn, and
+   ui/main.js paints that description in --text-warning. structure.tsv stays the untouched oracle. */
+/// the transcriber note on a warning-coloured description (structure.tsv column 4)
+pub const DESC_WARN_NOTE: &str = " (description rendered in WARNING ORANGE)";
+/* issue #538 (operator 2026-12-14: "in appearance settings create a new pull down that allows
+   changing the cursor from the existing caret. we want all of them"). An Opensidian-only OVERLAY
+   row (structure.tsv stays the untouched oracle), Appearance > Font right under "Quick font size
+   adjustment", ALL platforms. Live dropdown (ui/main.js csCtl: the app's .ctxmenu, the 7 DECSCUSR
+   styles) on appearance.json "opensidianCaretStyle" (BACKED above, themefs::caret_style). */
+pub const CS_LABEL: &str = "Cursor style";
+const CS_DESC: &str = "Shape of the text cursor in the editor: block, underline or bar, blinking or steady. Default keeps the standard cursor.";
 /// (tab, label) rows the model drops from a kept pane
 pub const REMOVED_ROWS: &[(&str, &str)] = &[
     ("general", "Receive early access versions"),
@@ -241,6 +267,8 @@ pub struct Row {
     /// enabled == key.is_some() || action.is_some(); carried explicitly so the frontend never
     /// re-derives the rule, and asserted in `enabled_iff_backed_by_a_real_key`
     pub enabled: bool,
+    /// the description is drawn in the warning colour (ui/main.js: .sdesc.mod-warning)
+    pub warn: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -302,13 +330,14 @@ fn parse_rows() -> Vec<Row> {
             tab: f[0],
             section: if f[1] == "-" { None } else { Some(f[1]) },
             label: f[2],
-            desc: f[3],
+            desc: f[3].strip_suffix(DESC_WARN_NOTE).unwrap_or(f[3]),
             control,
             default_shown: f[5],
             shot: f[6],
             key,
             action,
             enabled: key.is_some() || action.is_some(),
+            warn: f[3].ends_with(DESC_WARN_NOTE),
         };
         let version_row = f[0] == "general" && f[1] == "-" && f[2].starts_with("Version ");
         if version_row {
@@ -318,13 +347,31 @@ fn parse_rows() -> Vec<Row> {
             row.action = action_for("general", VERSION_LABEL);
             row.enabled = row.key.is_some() || row.action.is_some();
         } else if f[0] == "general" && f[2] == "Automatic updates" {
+            row.label = AUTO_UPDATES_LABEL;
             row.desc = AUTO_UPDATES_DESC;
-            row.default_shown = "off"; // drawn off; keyless, so inert
+            row.default_shown = "on"; // updates::auto_on: absent = on (operator); the live control draws the stored value
         } else if f[0] == "general" && f[2] == "Help" {
             row.desc = HELP_DESC;
         }
         let icon_row = f[0] == "appearance" && f[2] == "Custom app icon";
+        let quickfont_row = f[0] == "appearance" && f[2] == "Quick font size adjustment";
         out.push(row);
+        if quickfont_row {
+            let key = key_for("appearance", CS_LABEL);
+            out.push(Row {
+                tab: "appearance",
+                section: Some(f[1]),
+                label: CS_LABEL,
+                desc: CS_DESC,
+                control: Control::Dropdown,
+                default_shown: "Default",
+                shot: f[6],
+                key,
+                action: None,
+                enabled: key.is_some(),
+                warn: false,
+            });
+        }
         if icon_row && WC_ROW == 1 {
             let key = key_for("appearance", WC_LABEL);
             out.push(Row {
@@ -338,6 +385,7 @@ fn parse_rows() -> Vec<Row> {
                 key,
                 action: None,
                 enabled: key.is_some(),
+                warn: false,
             });
         }
         if version_row {
@@ -352,6 +400,7 @@ fn parse_rows() -> Vec<Row> {
                 key: None,
                 action: None,
                 enabled: false,
+                warn: false,
             });
         }
     }
@@ -602,9 +651,9 @@ mod tests {
         // and the General overlay (goal/settings-general): -2 dropped rows, +1 plugin API row
         let removed = data.iter().filter(|l| { let f: Vec<&str> = l.split('\t').collect(); REMOVED_ROWS.iter().any(|(t, r)| *t == f[0] && *r == f[2]) }).count();
         assert_eq!(removed, REMOVED_ROWS.len(), "a REMOVED_ROWS entry names no transcript row");
-        // + the #439 Window corners overlay row (Linux only, WC_ROW)
-        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW, rows().len(), "a transcript line was silently dropped");
-        assert_eq!(rows().len(), 70 + WC_ROW, "row count changed — update R30 and the smoke census");
+        // + the #439 Window corners overlay row (Linux only, WC_ROW) + the #538 Cursor style overlay row
+        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW + 1, rows().len(), "a transcript line was silently dropped");
+        assert_eq!(rows().len(), 71 + WC_ROW, "row count changed — update R30 and the smoke census");
     }
 
     #[test]
@@ -673,7 +722,30 @@ mod tests {
         // 16 -> 17 on Linux (issue #439): Appearance > "Window corners" (Opensidian-only overlay row,
         // Linux only) is live on appearance.json opensidianWindowCorners, recorded in
         // /workspace/goal/win439/progress.md.
-        assert_eq!(enabled, 16 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 17 -> 18 (goal update-check): General > "Check for updates automatically" (formerly the
+        // keyless "Automatic updates" stock row) is live on ~/.opensidian.json updateAuto,
+        // recorded in /workspace/goal/update-check/progress.md.
+        // 18 -> 19 on Linux, 17 -> 18 elsewhere (issue #538): Appearance > Font "Cursor style"
+        // (Opensidian-only overlay row, all platforms) is live on appearance.json
+        // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
+        assert_eq!(enabled, 18 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// issue #538: Appearance > Font carries "Cursor style" right under "Quick font size
+    /// adjustment" on every platform (live dropdown, default Default, on the Opensidian-namespaced
+    /// appearance.json key); the oracle transcript does not name it
+    #[test]
+    fn cursor_style_row_is_an_overlay_under_quick_font_size() {
+        assert!(!STRUCTURE_TSV.contains(CS_LABEL), "the #538 row must be an overlay, not a transcript edit");
+        let a: Vec<&Row> = rows().iter().filter(|r| r.tab == "appearance").collect();
+        let i = a.iter().position(|r| r.label == CS_LABEL).expect("no Cursor style row");
+        assert_eq!(a[i - 1].label, "Quick font size adjustment", "Cursor style is not right under Quick font size adjustment");
+        let r = a[i];
+        assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Font"), Control::Dropdown, "Default", Some("opensidianCaretStyle"), true));
+        assert!(VAULT_KEYS.contains(&"opensidianCaretStyle"));
+        assert!(!r.desc.to_lowercase().contains("obsidian"), "the description names the reference app");
+        assert_eq!(rows().iter().filter(|r| r.label == CS_LABEL).count(), 1, "Cursor style row duplicated");
+        assert_eq!(a.len(), 12 + WC_ROW, "Appearance pane rows: 11 transcript + Cursor style (+ Window corners on Linux)");
     }
 
     /// issue #439: Appearance > Advanced carries "Window corners" right under "Custom app icon" on
@@ -691,16 +763,18 @@ mod tests {
             assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Advanced"), Control::Dropdown, "Round", Some("opensidianWindowCorners"), true));
             assert!(VAULT_KEYS.contains(&"opensidianWindowCorners"));
             assert!(!r.desc.replace("Opensidian", "").to_lowercase().contains("obsidian"), "the description names the reference app");
-            assert_eq!(a.len(), 12, "Appearance pane rows: 11 transcript + Window corners");
+            assert_eq!(a.len(), 13, "Appearance pane rows: 11 transcript + Cursor style + Window corners");
         } else {
             assert!(wc.is_none(), "the Window corners row is Linux-only (native rounding elsewhere)");
         }
     }
 
-    /// a key is "real" only if main.rs actually reads or writes it
+    /// a key is "real" only if main.rs (or updates.rs, which owns the update keys of the
+    /// same ~/.opensidian.json through crate::cfg_value) actually reads or writes it
     #[test]
     fn config_keys_are_all_read_or_written_by_main() {
-        let src = include_str!("main.rs");
+        let src = concat!(include_str!("main.rs"), include_str!("updates.rs"));
+        assert_eq!(crate::updates::AUTO_KEY, "updateAuto");
         for k in CONFIG_KEYS {
             assert!(
                 src.contains(&format!("[\"{k}\"]")),
@@ -788,6 +862,22 @@ mod tests {
         }
     }
 
+    /// app-i18n: a transcriber note is never shown; the warning colour is a row flag instead
+    #[test]
+    fn transcriber_notes_are_not_shown_and_warn_rows_are_flagged() {
+        let tsv_warn = STRUCTURE_TSV.lines().filter(|l| l.split('\t').nth(3).is_some_and(|d| d.ends_with(DESC_WARN_NOTE))).count();
+        assert!(tsv_warn >= 1, "the oracle lost its warning note: DESC_WARN_NOTE no longer matches structure.tsv");
+        for r in rows() {
+            for note in ["WARNING ORANGE", "(description ", "rendered in"] {
+                assert!(!r.desc.contains(note) && !r.label.contains(note), "row {}/{} shows a transcriber note: {:?}", r.tab, r.label, r.desc);
+            }
+        }
+        let rb = rows().iter().find(|r| r.tab == "fileslinks" && r.label == "Rebuild vault cache").expect("Rebuild vault cache row");
+        assert!(rb.warn, "Rebuild vault cache lost its warning colour");
+        assert!(rb.desc.ends_with("| Learn more"), "{:?}", rb.desc);
+        assert_eq!(rows().iter().filter(|r| r.warn).count(), tsv_warn, "warn must be set exactly on the noted rows");
+    }
+
     /// goal/settings-general: the General pane shows Opensidian, not the stock build
     #[test]
     fn general_shows_opensidian_version_and_plugin_api() {
@@ -798,9 +888,17 @@ mod tests {
         assert_eq!(g[1].label, format!("Plugin API version {}", crate::plugin_store::COMPAT_APP_VERSION));
         assert_eq!(g[1].label, "Plugin API version 1.14.4");
         assert!(g[1].desc.contains("minAppVersion") && g[1].control == Control::None && !g[1].enabled);
-        let au = g.iter().find(|r| r.label == "Automatic updates").expect("Automatic updates row");
-        assert!(au.control == Control::Toggle && au.default_shown == "off" && !au.enabled, "auto-updates must be off and inert");
-        assert!(au.desc.contains("deactivated"));
+        // goal update-check: the automatic check is a live toggle on "updateAuto", default on,
+        // and its description carries the privacy note (anonymous, no telemetry, off = no request)
+        assert!(!g.iter().any(|r| r.label == "Automatic updates"), "the stock label promised self-updating");
+        let au = g.iter().find(|r| r.label == AUTO_UPDATES_LABEL).expect("Check for updates automatically row");
+        assert_eq!((au.control, au.key, au.enabled, au.default_shown), (Control::Toggle, Some("updateAuto"), true, "on"));
+        for w in ["api.github.com", "anonymously", "telemetry", "Off: no automatic request"] {
+            assert!(au.desc.contains(w), "privacy note lacks {w:?}: {}", au.desc);
+        }
+        assert!(CONFIG_KEYS.contains(&"updateAuto"));
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("r.key === \"updateAuto\""), "no live control for the updateAuto row");
         for gone in ["Receive early access versions", "Commercial license"] {
             assert!(!g.iter().any(|r| r.label == gone), "{gone} row survived");
         }

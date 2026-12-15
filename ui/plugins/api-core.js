@@ -702,6 +702,8 @@
       // plugin is not reported loaded on this page; it loads on the trusted one (boot)
       if (typeof host.cspReloading === "function" && host.cspReloading()) { host.status.set(id, { state: "loading" }); touch(); return { ok: true, id }; }
       host.status.set(id, { state: "loaded" });
+      // t2fix-b (plgtb): the core Calendar's default-on yields to the community Calendar (id "calendar") (calendar.js community())
+      if (id === "calendar" && typeof CAL !== "undefined" && CAL && CAL.community) CAL.community().catch(() => {});
       if (EA) EA.activate();   // editor-api: from the first loaded plugin on, note views carry editorInfoField + the editor-* hooks
       if (typeof hkLoad === "function") hkLoad().then(() => K.hotkeyManager.customKeys).catch(() => {});   // the user's chords for this plugin's ids (hkLoad drops unknown ids); customKeys re-syncs (keeps unsaved API sets)
       touch();
@@ -718,6 +720,7 @@
       if (rec.styleEl) rec.styleEl.remove();
       for (const m of openModals.slice()) m.close();      // a modal is not attributable to its plugin; close them all
       registry.delete(id);
+      if (id === "calendar" && typeof CAL !== "undefined" && CAL && CAL.community) CAL.community().catch(() => {});   // t2fix-b: the core default comes back
     }
     function disable(id) {
       if (!registry.has(id)) return { ok: true, id };
