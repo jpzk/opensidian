@@ -99,8 +99,8 @@ set-interface-zoom-level-desc = Mengatur tingkat zoom keseluruhan aplikasi.
 set-interface-native-menus = Menu native
 set-interface-native-menus-desc = Menu di seluruh aplikasi akan mengikuti sistem operasi. Menu tidak terpengaruh oleh tema Anda.
 set-interface-window-frame-style = Gaya bingkai jendela
-set-interface-window-frame-style-desc = Determines the styling of the title bar of Opensidian windows. Requires a full restart to take effect.
-set-interface-window-frame-style-opensidian = Bingkai Opensidian
+set-interface-window-frame-style-desc = 
+Menentukan gaya bilah judul jendela Opensidian. Memerlukan restart penuh untuk berlaku.
 set-interface-window-frame-style-native = Bingkai asli
 set-interface-window-frame-style-hidden = Tersembunyi (bawaan)
 set-interface-open-settings-in-new-window = Buka pengaturan di jendela baru
