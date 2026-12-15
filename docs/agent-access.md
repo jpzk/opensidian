@@ -21,3 +21,12 @@ With one of these set up, a loopback connection can be an agent on
 another machine. Press Allow only when you started the agent yourself
 just now, wherever it runs. If you forward the port, keep the access
 token private and turn the forwarder off when you no longer need it.
+
+## On X11, other programs can answer the dialog
+
+The Allow/Deny dialog is a normal window of your desktop session. On
+X11, any program running as your user can read other windows and send
+them clicks and key presses, so such a program could press Allow for
+you. Wayland keeps windows apart, and other programs cannot click into
+the dialog. Use a Wayland session when you turn Agent access on. On X11,
+turn it on only when you trust every program running as your user.

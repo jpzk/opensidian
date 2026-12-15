@@ -315,7 +315,7 @@ mod imp {
         let mut it = args.iter();
         while let Some(a) = it.next() {
             match a.to_str() {
-                Some("--client") => client = it.next().and_then(|s| s.to_str()).map(|s| clean(s, CLIENT_MAX)),
+                Some("--client") => client = it.next().and_then(|s| s.to_str()).map(|s| opensidian_mcp_core::names::shown_name(s, CLIENT_MAX)),
                 Some("--note") => note = it.next().and_then(|s| s.to_str()).map(|s| clean(s, NOTE_MAX)),
                 _ if path.is_none() => path = Some(PathBuf::from(a)),
                 _ => return usage(&format!("unexpected argument {a:?}")),

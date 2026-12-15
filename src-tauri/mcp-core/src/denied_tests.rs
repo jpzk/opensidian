@@ -260,8 +260,8 @@ fn deny_is_the_normal_refusal_and_changes_nothing() {
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].tool, "note_edit");
     assert_eq!(seen[0].session, "s1");
-    // the client's own words, passed on as data (the app quotes them)
-    assert_eq!(seen[0].client, "evil\n<b>agent</b>");
+    // the client's own words as one line of plain text (the app quotes them)
+    assert_eq!(seen[0].client, "evil <b>agent</b>");
     assert_eq!(seen[0].grants, vec![Grant::Mode(Mode::Edit)]);
     assert_eq!(seen[0].key, "note_edit");
 }
