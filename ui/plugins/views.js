@@ -1553,7 +1553,7 @@
       onLayoutReady(cb) { if (K.st.layoutReady) queueMicrotask(() => { try { cb(); } catch (e) { console.error(e); } }); else { views.lrKick(); this.on("layout-ready", cb); } }
       iterateAllLeaves(cb) { views.iterateLeaves(cb, true); }
       iterateRootLeaves(cb) { views.iterateLeaves(cb, false); }
-      getLeavesOfType(t) { return views.leavesOfType(String(t)); }
+      getLeavesOfType(t) { return t === "file-explorer" && typeof getExplorerLeaf === "function" ? [getExplorerLeaf()] : views.leavesOfType(String(t)); }
       detachLeavesOfType(t) { for (const l of views.leavesOfType(String(t))) l.detach(); }
       getRightLeaf() { return views.getSideLeaf("right"); }
       getLeftLeaf() { return views.getSideLeaf("left"); }
