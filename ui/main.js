@@ -7502,6 +7502,65 @@ function treeRowOf(kind, depth, html) {
   return t.cloneNode(true);
 }
 
+// Only build the Obsidian-compatible tree when a plugin asks for the explorer.
+// Preserve the native rows, click handlers and folder-row/children adjacency.
+class ExplorerView {
+  constructor() {
+    this.containerEl = $("pane-files");
+    this.rebuild();
+  }
+  getViewType() { return "file-explorer"; }
+  getSortedFolderItems(folder) { return this.byFolder.get(folder.path) || []; }
+  sort() {
+    for (const [path, list] of this.byFolder) {
+      const folder = path === "/" ? PLG.app.vault.root : this.fileItems[path]?.file;
+      if (!folder) continue;
+      const parent = list[0].el.parentNode;
+      if (!parent) continue;
+      let next = parent.firstElementChild;
+      for (const item of this.getSortedFolderItems(folder)) {
+        if (item.el.parentNode !== parent) continue;
+        if (next !== item.el) parent.insertBefore(item.el, next);
+        next = item.el.nextElementSibling;
+      }
+    }
+  }
+  rebuild() {
+    const old = this.fileItems, tree = $("tree"), root = document.createElement("div");
+    this.fileItems = Object.create(null); this.files = new Map(); this.byFolder = new Map();
+    this.files.set(root, PLG.app.vault.root);
+    while (tree.firstChild) root.appendChild(tree.firstChild);
+    tree.appendChild(root);
+    for (const row of root.querySelectorAll(".trow")) {
+      const d = row.dataset, path = d.folder || (d.note ? d.note + ".md" : d.canvas || d.file);
+      const file = PLG.app.vault.getAbstractFileByPath(path); if (!file) continue;
+      const kids = d.folder ? row.nextElementSibling : null, kind = kids ? "nav-folder" : "nav-file";
+      const prev = old?.[path], el = prev?.el || document.createElement("div");
+      if (!prev) el.className = "tree-item " + kind;
+      row.before(el); el.replaceChildren(row); if (kids) el.appendChild(kids);
+      row.classList.add("tree-item-self", kind + "-title");
+      const inner = row.querySelector(".tn"), title = prev?.titleEl || document.createElement("span");
+      inner.classList.add(kind + "-title-content"); title.dataset.path = path; title.style.display = "contents";
+      inner.before(title);
+      // Keep plugin-owned icons and indicators when a vault change replaces the native rows.
+      if (prev) prev.titleInnerEl.replaceWith(inner);
+      else title.appendChild(inner);
+      const coverEl = prev?.coverEl || document.createElement("span");
+      coverEl.style.display = "contents"; row.appendChild(coverEl);
+      const item = { file, el, titleEl: title, selfEl: row, titleInnerEl: inner, innerEl: inner, coverEl,
+        childrenEl: kids, setCollapsed: collapsed => { if (kids && row.classList.contains("open") === !!collapsed) row.click(); } };
+      this.fileItems[path] = item; this.files.set(el, file);
+      const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "/";
+      if (!this.byFolder.has(parent)) this.byFolder.set(parent, []);
+      this.byFolder.get(parent).push(item);
+    }
+  }
+}
+let explorerLeaf;
+$("pane-files").dataset.type = "file-explorer";
+$("tree").classList.add("nav-files-container");
+function getExplorerLeaf() { return explorerLeaf ||= { view: new ExplorerView(), loadIfDeferred: () => Promise.resolve() }; }
+
 function renderNode(node, prefix, depth, out) {
   for (const d of [...node.dirs.keys()].sort()) {
     const full = prefix ? prefix + "/" + d : d;
@@ -8038,6 +8097,10 @@ async function refreshTree() {
   treeSig = sig; treeRows = new Map(); treeActive = null; treeSel = [];
   tree.innerHTML = "";
   renderNode(buildTree(folders, notes, canvases, others), "", 0, tree);
+  if (explorerLeaf) {
+    explorerLeaf.view.rebuild();
+    try { explorerLeaf.view.sort(); } catch (e) { console.error("[plugin] explorer sort:", e); }
+  }
   treeHighlight();
 }
 

@@ -293,3 +293,25 @@ body.os-has-plugin-status #main .status { bottom: 30px }
    element specificity, so a plugin's own table styles (dataview's TABLE view) still win. */
 :where(.block-language-dataview, .block-language-dataviewjs) :where(table:not(.table-view-table)) :is(th, td) {
   border: 1px solid var(--border) }
+
+/* Hider sets flags on body, but its stylesheet expects separate tab and
+   navigation bars. Keep the active document title and navigation usable.
+   Gate the bridge on the plugin's live style element: its flags survive unload. */
+html:has(head style[data-plugin="obsidian-hider"]) :is(
+  body.hider-tabs #main .tab:not(.active),
+  body.hider-tabs #main .tab .x,
+  body.hider-file-nav-header #pane-files #bar,
+  body.hider-sidebar-buttons #collapsebtn,
+  body.hider-sidebar-buttons #rtoggle,
+  body.hider-vault #vbar,
+  body.hider-status #main .status,
+  body.hider-instructions #mfoot,
+  body.hider-search-counts #sresults .scount,
+  body.hider-meta #main .preview .metadata-container
+) { display: none !important; }
+html:has(head style[data-plugin="obsidian-hider"]) body.hider-tabs #main .tabs .tab.active {
+  flex: 1 1 auto; max-width: none; background: transparent; border: none; box-shadow: none;
+}
+html:has(head style[data-plugin="obsidian-hider"]) body.hider-scroll .app-container {
+  --scrollbar-width: 0px; --scrollbar-height: 0px; --scrollbar-native-width: none;
+}

@@ -330,7 +330,16 @@
          listing: dot dirs and names outside [A-Za-z0-9._-] are not plugin dirs here) */
       async loadManifests() { await K.refresh(); manifestsView(); },
       get plugins() { const o = {}; for (const [id, r] of registry) o[id] = r.plugin; return o; },
-      get enabledPlugins() { return new Set(registry.keys()); },
+      get enabledPlugins() {
+        const ids = new Set(registry.keys());
+        // During startup a manager such as Lazy Loader checks whether it needs
+        // to enable a later plugin. Report scheduled entries too, without
+        // publishing an instance before its turn or retrying a failed load.
+        if (K.st.trusted && !K.st.layoutReady) for (const id of K.st.enabledIds) {
+          if (K.st.manifests[id] && K.st.pins[id] === "ok" && !host.status.has(id)) ids.add(id);
+        }
+        return ids;
+      },
       getPlugin(id) { const r = registry.get(id); return r ? r.plugin : null; },
       isEnabled() { return K.st.trusted; },
       enablePlugin: id => K.enable(id), disablePlugin: id => K.disable(id),

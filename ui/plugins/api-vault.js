@@ -447,7 +447,9 @@
          is answered true/false; a path that leaves the vault rejects (EPERM vault-escape), never false.
          `sensitive` is accepted for the typings' shape: the vault's filesystem is case-sensitive. */
       exists(p, sensitive) { return adapter.exists(p, sensitive); },
+      root: vroot,   // file explorer plugins also walk the root through vault.root
       getRoot() { return vroot; },
+      getDirectParent(file) { return file?.parent || null; },
       getAbstractFileByPath(p) { const n = normalizePath(p); return n === "/" ? vroot : files.get(n) || null; },
       getFileByPath(p) { const f = vault.getAbstractFileByPath(p); return f instanceof TFile ? f : null; },
       getFolderByPath(p) { const f = vault.getAbstractFileByPath(p); return f instanceof TFolder ? f : null; },
