@@ -15,7 +15,9 @@
 # packaging/flatpak/gen-cargo-sources.sh into cargo-sources.json — run
 # packaging/flatpak/build.sh, which generates it and then builds. The build
 # itself needs NO network (flatpak-builder gives the build sandbox no network
-# unless --share=network is asked for, and we never ask).
+# unless a module's build-options ask for --share=network, and none does). The
+# --share=network in finish-args below is a RUNTIME permission of the
+# installed app only; it does not reach the build sandbox.
 app-id: com.madewithtea.opensidian
 runtime: org.gnome.Platform
 runtime-version: '49'
@@ -43,6 +45,20 @@ finish-args:
   # a recording the user started is starting (src-tauri/src/audiorec.rs).
   - --socket=pulseaudio
   - --filesystem=home
+  # NETWORK: a RUNTIME permission only (the build sandbox still gets none, see
+  # the header). Without it the app has its own network namespace with just
+  # loopback, so every outbound feature fails: the community plugin store
+  # (catalog + stats from raw.githubusercontent.com, releases from
+  # api.github.com / github.com, exact host allowlist in
+  # src-tauri/src/plugin_store.rs ALLOWED_HOSTS), Settings > General > Check
+  # for updates (src-tauri/src/updates.rs), remote https images/media when
+  # Settings > Security > Load external resources is on, and a trusted vault's
+  # plugin requestUrl / net.createServer. All of them still pass the in-app
+  # choke point first (Settings > Security > Allow network, off = offline
+  # mode). Opensidian's own landlock ruleset handles filesystem rights only
+  # (src-tauri/src/sandbox.rs enforce: AccessFs, no AccessNet), so it does not
+  # block any of this once the permission exists.
+  - --share=network
   # NOTE: --talk-name=org.freedesktop.portal.Desktop was REMOVED — the linter
   # calls it out ("finish-args-portal-talk-name") because every app already
   # has portal talk access; asking for it again is redundant, not extra power.
