@@ -1055,14 +1055,14 @@ mod tests {
         assert!(rb.find("refused_dialog(&body)").unwrap() < rb.find("std::process::exit(REFUSED_EXIT)").unwrap(), "exit after the dialog, always");
     }
 
-    /// Settings › Security shows the state Rust reports, in all six locales: every secsb-* key is
+    /// Settings › Security shows the state Rust reports, in every shipped locale: every secsb-* key is
     /// in every locale file, the English text is the page's fallback, and the page knows exactly
     /// the three states state_of() can answer
     #[test]
     fn ll293_settings_row_strings_in_every_locale_and_the_page_reads_rust() {
         let keys = ["secsb-section", "secsb-label", "secsb-enforced", "secsb-not-enforced", "secsb-off", "secsb-desc-enforced", "secsb-desc-not-enforced", "secsb-desc-off"];
         let ui = include_str!("../../ui/security.js");
-        for lang in ["en", "zh-CN", "ko", "ru", "es", "ja"] {
+        for lang in crate::i18n::LANGS.iter().map(|l| l.0) {
             let src = crate::i18n::ftl(lang).unwrap_or_else(|| panic!("{lang}"));
             for k in keys {
                 let line = src.lines().find(|l| l.starts_with(&format!("{k} = "))).unwrap_or_else(|| panic!("{lang} lacks {k}"));

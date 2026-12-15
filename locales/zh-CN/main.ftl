@@ -484,7 +484,7 @@ agent-client-refused = 已拒绝 { $n } 次
 agent-client-suppressed = { $n } 次未询问
 agent-badge-refused = 已拒绝 { $n } 次
 agent-section-askdeny = 不再询问
-agent-askdeny-desc = 你选择“始终拒绝”的被拒调用。它们会被直接拒绝且只计数。移除某项时会在系统窗口中确认。
+agent-askdeny-desc = 你选择“Always deny”的被拒调用。它们会被直接拒绝且只计数。移除某项时会在系统窗口中确认。
 agent-askdeny-none = 无。
 agent-askdeny-remove = 移除
 agent-advanced = 高级
@@ -538,7 +538,7 @@ excal-img-not-found = 在此仓库中找不到图片“{ $name }”。
 excal-img-too-large = 图片“{ $name }”过大，无法加载。
 excal-img-type = 图片“{ $name }”的格式不受支持（PNG、JPEG、GIF、WebP、SVG）。
 excal-img-malformed = 图片“{ $name }”已损坏，未加载。
-excal-img-media-off = 图片未显示：“Security › Render media”已关闭。
+excal-img-media-off = 图片未显示：“设置 › 安全 › 渲染媒体”已关闭。
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = 日历：打开视图
 cmd-calendar-core-open-weekly-note = 日历：打开周记
@@ -585,3 +585,72 @@ cal-sh-advanced = 高级设置
 cal-set-loc = 覆盖区域设置
 cal-set-loc-desc = 如需使用与默认不同的区域设置，请在此设置
 cal-loc-system = 与系统相同（{ $lang }）
+
+## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
+## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.
+## Security-sensitive: keep exactly what each switch allows, what "Off" refuses and that a restart is needed.
+
+# the Settings window itself, as the first step of a path "Settings › Security › …"
+settings-name = 设置
+snav-security = 安全
+snav-core = 核心插件
+snav-community = 社区插件
+snavh-core-plugins = 核心插件
+snavh-community-plugins = 社区插件
+sec-section-network = 网络
+sec-section-media = 媒体与渲染
+sec-section-plugins = 插件与剪贴板
+sec-section-engine = 引擎
+sec-remotemedia = 加载外部资源
+sec-remotemedia-desc = 在笔记中显示来自 https:// 地址的图片、音频和视频。关闭：显示占位符，该地址永远不会到达页面。
+sec-pluginnet = 允许社区插件访问网络
+sec-pluginnet-desc = 社区插件可以发出请求并开启监听。关闭：拒绝它们的请求和监听，并指明此开关。需要“允许网络访问”：该项关闭期间（离线模式）此开关被强制关闭；再次允许网络访问后，你的设置值会恢复。
+sec-offline = 允许网络访问
+sec-offline-desc = 应用可以访问网络：插件和主题市场、更新检查、插件请求和监听。关闭 = 离线模式：应用中的任何部分都不会访问网络（包括社区插件：下方它们的开关被强制关闭）；确认后，链接仍会在你的浏览器中打开。
+sec-vaultmedia = 渲染媒体
+sec-vaultmedia-desc = 渲染仓库中的图片、PDF、音频和视频。关闭：显示占位符，任何文件都不会到达解码器。
+sec-webgl = WebGL
+sec-webgl-desc = 关闭：关系图立即切换到 2D 渲染器；插件代码无法获得新的 WebGL 上下文（之前创建的上下文会继续运行，直到重新加载）。
+sec-canvas = HTML canvas
+sec-canvas-desc = 关闭：在每个框架中、任何页面代码运行之前，<canvas> 绘制和像素读取都会被拒绝（关系图、白板图片导出和粘贴图片的重新编码会停止并给出提示）。页面会重新加载以应用此设置。局限：这是加固措施，不是隔离墙：WebKit 没有 canvas 开关，因此受信任的社区插件（它本已拥有文件和程序访问权限）仍可通过同源 worker、仍在加载中的框架或原生代码进行绘制。
+sec-jit = JavaScript JIT
+sec-jit-desc = JavaScript JIT 编译器。关闭：速度更慢，攻击面更小。需要重启。
+sec-pluginclipboard = 社区插件的剪贴板
+sec-pluginclipboard-desc = 社区插件代码可以读写剪贴板。关闭：一旦有插件在页面上加载，该页面上所有代码的程序化剪贴板读写都会被拒绝；Ctrl+C / Ctrl+X / Ctrl+V 以及菜单中的“复制”/“剪切”仍可使用，菜单中的“粘贴”行被停用（请使用 Ctrl+V）。插件仍能看到你自己执行的粘贴。
+sec-appclipboard = 应用剪贴板
+sec-appclipboard-desc = 应用自身的复制、剪切和粘贴。关闭：Ctrl+C / Ctrl+X / Ctrl+V、Shift+Insert、中键粘贴以及菜单中的剪贴板行都会停止工作，应用和插件均如此。立即生效。
+sec-pluginspawn = 社区插件可以启动程序
+sec-pluginspawn-desc = 社区插件可以启动程序（每次运行仍会询问）。关闭：在出现任何对话框之前即被拒绝，用系统默认程序打开文件或链接也同样被拒绝。
+sec-mathjax = MathJax
+sec-mathjax-desc = MathJax TeX 解析器（按需加载，例如由调用 loadMathJax 的插件加载）。关闭：其文件被拒绝，解析器永远不会进入内存，loadMathJax 会失败并指明此开关；数学公式保持为纯文本。
+sec-prism = Prism
+sec-prism-desc = Prism 代码分词器（按需加载，例如通过 loadPrism）。关闭：其文件被拒绝，分词器永远不会进入内存，loadPrism 会失败并指明此开关；代码保持为纯文本。
+sec-mermaid = Mermaid
+sec-mermaid-desc = Mermaid 图表引擎（按需加载：含 mermaid 代码块的笔记，或调用 loadMermaid 的插件）。关闭：其文件被拒绝，引擎永远不会进入内存，loadMermaid 会失败并指明此开关；图表保持为纯文本。
+sec-lockdown = 锁定模式
+sec-lockdown-desc = 将下方每个开关设为最严格的值：社区插件在任何仓库中都不运行，无网络，无媒体，无 WebGL / canvas，无 JIT，无数学公式 / 代码 / 图表渲染。你自己的设置值会被保留，关闭锁定模式后恢复。需要重启。
+sec-lockdownclipboard = 锁定模式 › 同时关闭剪贴板
+# "Forced on / off by <sec-lockdown | sec-why-offline | sec-canvas | sec-why-restart>." (also secmic-forced's $name)
+sec-forced-on = 已被 { $name } 强制开启。
+sec-forced-off = 已被 { $name } 强制关闭。
+sec-why-offline = 允许网络访问（关闭）
+sec-why-restart = 重启
+sec-restart-applies = 重启后生效。
+sec-restart-now = 立即重启
+sec-restart-unsaved = 未重启：无法保存 { $files }。
+sec-restart-failed = 重启：{ $error }
+sec-clip-also = 同时关闭剪贴板
+sec-loading = 加载中…
+sec-unreadable = 无法读取安全设置：{ $error }
+sec-error = 安全：{ $error }
+# the status-bar marker while the app runs in lockdown, and its tooltip
+sec-lockdown-marker = 锁定
+sec-lockdown-marker-title = 锁定模式已开启（设置 › 安全 › 锁定模式）
+# the in-app confirm before Lockdown mode is turned on (Cancel = the default, Enter)
+sec-ld-title = 开启锁定模式？
+sec-ld-breaks = 以下功能会被有意停用，直到你关闭锁定模式：社区插件（在所有仓库中）、关系图、PDF、图片、音频和视频嵌入、数学公式、代码高亮、Mermaid 图表、插件 / 主题市场以及更新检查。笔记、链接、搜索、反向链接、白板（文本卡片）和编辑仍可正常使用。你自己的安全设置值会被保留，锁定模式关闭后恢复。
+sec-ld-clip = 同时关闭剪贴板（应用中的复制、剪切和粘贴也将停止工作）
+sec-ld-restart = 锁定模式在重启后生效：JavaScript JIT 仅在应用启动时读取。
+sec-ld-cancel = 取消
+sec-ld-later = 开启，稍后重启
+sec-ld-now = 开启并立即重启

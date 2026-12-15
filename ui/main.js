@@ -16032,7 +16032,7 @@ function buildSettingsRows(pg, rows, pane) {
     if (link) { lb.classList.add("slink"); row.classList.add("linkrow"); }
     info.appendChild(lb);
     if (!link && r.desc && r.desc !== "-") {
-      const ds = document.createElement("div"); ds.className = "sdesc";
+      const ds = document.createElement("div"); ds.className = "sdesc" + (r.warn ? " mod-warning" : "");   // app-i18n: settings.rs Row.warn (Obsidian draws this description in its warning colour)
       sDescT(r).split(" | ").forEach((p, i) => {   // " | " marks Obsidian's inline link tail (kept in every translation)
         const s = document.createElement("span");
         if (i) s.className = "slink";

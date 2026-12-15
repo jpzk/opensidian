@@ -1682,6 +1682,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .sinfo { flex: 1; min-width: 0 }
 .slabel { font-size: var(--font-ui-medium, 14px); line-height: 19px; color: var(--text-chrome) }
 .sdesc { font-size: 13px; line-height: 16px; color: var(--text-chrome-muted); margin-top: 2px }   /* #350: stock descriptions = --text-muted */
+.sdesc.mod-warning { color: var(--text-warning) }   /* app-i18n: settings.rs Row.warn (Files and links › Rebuild vault cache) */
 .slink { color: var(--accent-blue) }
 /* the ONE disabled treatment (R30): not focusable (no control is a form element),
    not clickable, aria-disabled in the DOM — grey paint is the least of it. */

@@ -181,7 +181,7 @@ set-fileslinks-override-config-folder-desc = Use a different config folder than 
 set-fileslinks-allow-uri-callbacks = Allow URI callbacks
 set-fileslinks-allow-uri-callbacks-desc = Enable the use of x-callback-url through x-success or x-error when handling Opensidian URIs. | Learn more
 set-fileslinks-rebuild-vault-cache = Rebuild vault cache
-set-fileslinks-rebuild-vault-cache-desc = Rebuilding the cache could take a few seconds to a few minutes depending on the size of your vault. | Learn more (description rendered in WARNING ORANGE)
+set-fileslinks-rebuild-vault-cache-desc = Rebuilding the cache could take a few seconds to a few minutes depending on the size of your vault. | Learn more
 
 ## Settings > Security > Sandbox (#293): the Landlock state of this window, read-only
 
@@ -591,3 +591,72 @@ cal-sh-advanced = Advanced Settings
 cal-set-loc = Override locale
 cal-set-loc-desc = Set this if you want to use a locale different from the default
 cal-loc-system = Same as system ({ $lang })
+
+## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
+## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.
+## Security-sensitive: keep exactly what each switch allows, what "Off" refuses and that a restart is needed.
+
+# the Settings window itself, as the first step of a path "Settings › Security › …"
+settings-name = Settings
+snav-security = Security
+snav-core = Core plugins
+snav-community = Community plugins
+snavh-core-plugins = Core plugins
+snavh-community-plugins = Community plugins
+sec-section-network = Network
+sec-section-media = Media and rendering
+sec-section-plugins = Plugins and clipboard
+sec-section-engine = Engine
+sec-remotemedia = Load external resources
+sec-remotemedia-desc = Show images, audio and video from https:// addresses in notes. Off: a placeholder is shown and the address never reaches the page.
+sec-pluginnet = Allow network for community plugins
+sec-pluginnet-desc = Community plugins may make requests and open listeners. Off: their requests and listeners are refused, naming this switch. Needs Allow network: while that is off (offline mode) this switch is forced off; your value comes back when the network is allowed again.
+sec-offline = Allow network
+sec-offline-desc = The app may reach the network: the plugin and theme store, the update check, plugin requests and listeners. Off = offline mode: nothing in the app reaches the network (community plugins included: their switch below is forced off); links still open in your browser after a confirm.
+sec-vaultmedia = Render media
+sec-vaultmedia-desc = Render images, PDFs, audio and video from your vaults. Off: a placeholder is shown and no file reaches a decoder.
+sec-webgl = WebGL
+sec-webgl-desc = Off: the graph switches to its 2D renderer at once; plugin code gets no new WebGL context (one made before keeps running until a reload).
+sec-canvas = HTML canvas
+sec-canvas-desc = Off: <canvas> drawing and pixel reads are refused in every frame before any page code runs (graph view, canvas image export and image paste re-encoding stop and say so). The page reloads to apply it. Limit: hardening, not a wall: WebKit has no canvas switch, so a trusted community plugin (it already has file and program access) can still draw through a same-origin worker, a frame that is still loading, or native code.
+sec-jit = JavaScript JIT
+sec-jit-desc = The JavaScript JIT compiler. Off: slower, a smaller attack surface. Needs a restart.
+sec-pluginclipboard = Clipboard for community plugins
+sec-pluginclipboard-desc = Community plugin code may read and write the clipboard. Off: once a plugin has loaded on the page, programmatic clipboard reads and writes are refused for everyone on that page; Ctrl+C / Ctrl+X / Ctrl+V and the menu Copy / Cut keep working, the menu Paste rows are disabled (use Ctrl+V). A plugin still sees a paste you make yourself.
+sec-appclipboard = App clipboard
+sec-appclipboard-desc = The app's own copy, cut and paste. Off: Ctrl+C / Ctrl+X / Ctrl+V, Shift+Insert, middle-click paste and the menu clipboard rows stop working, for the app and plugins alike. Applies at once.
+sec-pluginspawn = Community plugins may start programs
+sec-pluginspawn-desc = Community plugins may start programs (each run is still asked about). Off: refused before any dialog, also opening files or links with the system opener.
+sec-mathjax = MathJax
+sec-mathjax-desc = The MathJax TeX parser (loaded on demand, e.g. by a plugin calling loadMathJax). Off: its files are refused, the parser is never in memory and loadMathJax fails naming this switch; math stays plain text.
+sec-prism = Prism
+sec-prism-desc = The Prism code tokenizer (loaded on demand, e.g. by loadPrism). Off: its files are refused, the tokenizer is never in memory and loadPrism fails naming this switch; code stays plain text.
+sec-mermaid = Mermaid
+sec-mermaid-desc = The Mermaid diagram engine (loaded on demand: a note with a mermaid code block, or a plugin calling loadMermaid). Off: its files are refused, the engine is never in memory and loadMermaid fails naming this switch; diagrams stay plain text.
+sec-lockdown = Lockdown mode
+sec-lockdown-desc = Sets every toggle below to its strictest value: community plugins do not run in any vault, no network, no media, no WebGL / canvas, no JIT, no math / code / diagram rendering. Your own values are kept and come back when you turn it off. Needs a restart.
+sec-lockdownclipboard = Lockdown mode › also turn off the clipboard
+# "Forced on / off by <sec-lockdown | sec-why-offline | sec-canvas | sec-why-restart>." (also secmic-forced's $name)
+sec-forced-on = Forced on by { $name }.
+sec-forced-off = Forced off by { $name }.
+sec-why-offline = Allow network (off)
+sec-why-restart = a restart
+sec-restart-applies = Applies after restart.
+sec-restart-now = Restart now
+sec-restart-unsaved = Not restarting: { $files } could not be saved.
+sec-restart-failed = Restart: { $error }
+sec-clip-also = Also turn off the clipboard
+sec-loading = Loading…
+sec-unreadable = Security settings could not be read: { $error }
+sec-error = Security: { $error }
+# the status-bar marker while the app runs in lockdown, and its tooltip
+sec-lockdown-marker = Lockdown
+sec-lockdown-marker-title = Lockdown mode is on (Settings › Security › Lockdown mode)
+# the in-app confirm before Lockdown mode is turned on (Cancel = the default, Enter)
+sec-ld-title = Turn on Lockdown mode?
+sec-ld-breaks = Breaks on purpose until you turn it off: community plugins (in every vault), the graph, PDFs, images, audio and video embeds, math, code highlighting, Mermaid diagrams, the plugin / theme store and the update check. Notes, links, search, backlinks, canvas boards (text cards) and editing keep working. Your own Security values are kept and come back when lockdown is off.
+sec-ld-clip = Also turn off the clipboard (copy, cut and paste stop working in the app too)
+sec-ld-restart = Lockdown applies after a restart: the JavaScript JIT is read only when the app starts.
+sec-ld-cancel = Cancel
+sec-ld-later = Turn on, restart later
+sec-ld-now = Turn on and restart now

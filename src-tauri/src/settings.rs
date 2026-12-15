@@ -191,6 +191,12 @@ pub const WC_LABEL: &str = "Window corners";
 const WC_DESC: &str = "Round the corners of the Opensidian window like other desktop apps. Corners are always square while the window is maximized, fullscreen or tiled.";
 /// rows the #439 overlay adds to the model on this platform (1 on Linux, 0 elsewhere)
 pub const WC_ROW: usize = if cfg!(target_os = "linux") { 1 } else { 0 };
+/* app-i18n: the recon transcript marks a description Obsidian draws in its warning colour with a
+   trailing transcriber note. The note is NOT text the app shows (it was painted literally until
+   app-i18n, and translators carried it into the .ftl): the model drops it and sets Row.warn, and
+   ui/main.js paints that description in --text-warning. structure.tsv stays the untouched oracle. */
+/// the transcriber note on a warning-coloured description (structure.tsv column 4)
+pub const DESC_WARN_NOTE: &str = " (description rendered in WARNING ORANGE)";
 /* issue #538 (operator 2026-12-14: "in appearance settings create a new pull down that allows
    changing the cursor from the existing caret. we want all of them"). An Opensidian-only OVERLAY
    row (structure.tsv stays the untouched oracle), Appearance > Font right under "Quick font size
@@ -261,6 +267,8 @@ pub struct Row {
     /// enabled == key.is_some() || action.is_some(); carried explicitly so the frontend never
     /// re-derives the rule, and asserted in `enabled_iff_backed_by_a_real_key`
     pub enabled: bool,
+    /// the description is drawn in the warning colour (ui/main.js: .sdesc.mod-warning)
+    pub warn: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -322,13 +330,14 @@ fn parse_rows() -> Vec<Row> {
             tab: f[0],
             section: if f[1] == "-" { None } else { Some(f[1]) },
             label: f[2],
-            desc: f[3],
+            desc: f[3].strip_suffix(DESC_WARN_NOTE).unwrap_or(f[3]),
             control,
             default_shown: f[5],
             shot: f[6],
             key,
             action,
             enabled: key.is_some() || action.is_some(),
+            warn: f[3].ends_with(DESC_WARN_NOTE),
         };
         let version_row = f[0] == "general" && f[1] == "-" && f[2].starts_with("Version ");
         if version_row {
@@ -360,6 +369,7 @@ fn parse_rows() -> Vec<Row> {
                 key,
                 action: None,
                 enabled: key.is_some(),
+                warn: false,
             });
         }
         if icon_row && WC_ROW == 1 {
@@ -375,6 +385,7 @@ fn parse_rows() -> Vec<Row> {
                 key,
                 action: None,
                 enabled: key.is_some(),
+                warn: false,
             });
         }
         if version_row {
@@ -389,6 +400,7 @@ fn parse_rows() -> Vec<Row> {
                 key: None,
                 action: None,
                 enabled: false,
+                warn: false,
             });
         }
     }
@@ -848,6 +860,22 @@ mod tests {
             assert!(!r.shot.is_empty(), "row {}/{} has no source shot", r.tab, r.label);
             assert!(!r.label.is_empty() && !r.desc.is_empty());
         }
+    }
+
+    /// app-i18n: a transcriber note is never shown; the warning colour is a row flag instead
+    #[test]
+    fn transcriber_notes_are_not_shown_and_warn_rows_are_flagged() {
+        let tsv_warn = STRUCTURE_TSV.lines().filter(|l| l.split('\t').nth(3).is_some_and(|d| d.ends_with(DESC_WARN_NOTE))).count();
+        assert!(tsv_warn >= 1, "the oracle lost its warning note: DESC_WARN_NOTE no longer matches structure.tsv");
+        for r in rows() {
+            for note in ["WARNING ORANGE", "(description ", "rendered in"] {
+                assert!(!r.desc.contains(note) && !r.label.contains(note), "row {}/{} shows a transcriber note: {:?}", r.tab, r.label, r.desc);
+            }
+        }
+        let rb = rows().iter().find(|r| r.tab == "fileslinks" && r.label == "Rebuild vault cache").expect("Rebuild vault cache row");
+        assert!(rb.warn, "Rebuild vault cache lost its warning colour");
+        assert!(rb.desc.ends_with("| Learn more"), "{:?}", rb.desc);
+        assert_eq!(rows().iter().filter(|r| r.warn).count(), tsv_warn, "warn must be set exactly on the noted rows");
     }
 
     /// goal/settings-general: the General pane shows Opensidian, not the stock build

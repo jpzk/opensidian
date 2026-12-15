@@ -484,7 +484,7 @@ agent-client-refused = { $n } 件拒否
 agent-client-suppressed = { $n } 件は確認なし
 agent-badge-refused = { $n } 件拒否
 agent-section-askdeny = 確認しない項目
-agent-askdeny-desc = 「常に拒否」と答えた拒否済みの呼び出しです。確認なしで拒否され、件数だけが記録されます。削除するとシステムウィンドウで確認します。
+agent-askdeny-desc = 「Always deny」と答えた拒否済みの呼び出しです。確認なしで拒否され、件数だけが記録されます。削除するとシステムウィンドウで確認します。
 agent-askdeny-none = ありません。
 agent-askdeny-remove = 削除
 agent-advanced = 詳細設定
@@ -538,7 +538,7 @@ excal-img-not-found = 画像「{ $name }」がこの保管庫に見つかりま�
 excal-img-too-large = 画像「{ $name }」は大きすぎて読み込めません。
 excal-img-type = 画像「{ $name }」は対応していない形式です（PNG、JPEG、GIF、WebP、SVG）。
 excal-img-malformed = 画像「{ $name }」は破損しているため読み込まれませんでした。
-excal-img-media-off = 画像は表示されません: 「Security › Render media」がオフです。
+excal-img-media-off = 画像は表示されません: 「設定 › セキュリティ › メディアを表示」がオフです。
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = カレンダー: ビューを開く
 cmd-calendar-core-open-weekly-note = カレンダー: 週次ノートを開く
@@ -585,3 +585,72 @@ cal-sh-advanced = 詳細設定
 cal-set-loc = ロケールを上書き
 cal-set-loc-desc = 既定と異なるロケールを使う場合に設定します
 cal-loc-system = システムと同じ ({ $lang })
+
+## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
+## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.
+## Security-sensitive: keep exactly what each switch allows, what "Off" refuses and that a restart is needed.
+
+# the Settings window itself, as the first step of a path "Settings › Security › …"
+settings-name = 設定
+snav-security = セキュリティ
+snav-core = コアプラグイン
+snav-community = コミュニティプラグイン
+snavh-core-plugins = コアプラグイン
+snavh-community-plugins = コミュニティプラグイン
+sec-section-network = ネットワーク
+sec-section-media = メディアと描画
+sec-section-plugins = プラグインとクリップボード
+sec-section-engine = エンジン
+sec-remotemedia = 外部リソースを読み込む
+sec-remotemedia-desc = ノート内の https:// アドレスの画像、音声、動画を表示します。オフ: プレースホルダーが表示され、アドレスがページに渡ることは一切ありません。
+sec-pluginnet = コミュニティプラグインのネットワークを許可
+sec-pluginnet-desc = コミュニティプラグインがリクエストを送信し、待ち受けを開けるようにします。オフ: リクエストと待ち受けは、このスイッチ名を示して拒否されます。「ネットワークを許可」が必要です: それがオフ（オフラインモード）の間、このスイッチは強制的にオフになります。ネットワークが再び許可されると、あなたの設定値に戻ります。
+sec-offline = ネットワークを許可
+sec-offline-desc = アプリがネットワークに接続できるようにします: プラグインとテーマのストア、更新の確認、プラグインのリクエストと待ち受け。オフ = オフラインモード: アプリ内のものは一切ネットワークに接続しません（コミュニティプラグインも含みます: 下のスイッチは強制的にオフになります）。リンクは確認の後、引き続きブラウザーで開きます。
+sec-vaultmedia = メディアを表示
+sec-vaultmedia-desc = 保管庫内の画像、PDF、音声、動画を表示します。オフ: プレースホルダーが表示され、どのファイルもデコーダーに渡りません。
+sec-webgl = WebGL
+sec-webgl-desc = オフ: グラフはすぐに 2D レンダラーに切り替わります。プラグインのコードは新しい WebGL コンテキストを取得できません（以前に作成されたものは再読み込みまで動作し続けます）。
+sec-canvas = HTML canvas
+sec-canvas-desc = オフ: ページのコードが実行される前に、すべてのフレームで <canvas> による描画とピクセルの読み取りが拒否されます（グラフビュー、キャンバスの画像エクスポート、貼り付けた画像の再エンコードは停止し、その旨を表示します）。適用するためにページが再読み込みされます。限界: これは強化策であり、壁ではありません。WebKit には canvas のスイッチがないため、信頼済みのコミュニティプラグイン（すでにファイルとプログラムへのアクセス権を持っています）は、同一オリジンのワーカー、まだ読み込み中のフレーム、またはネイティブコードを通じて描画できてしまいます。
+sec-jit = JavaScript JIT
+sec-jit-desc = JavaScript の JIT コンパイラーです。オフ: 動作は遅くなりますが、攻撃対象領域が小さくなります。再起動が必要です。
+sec-pluginclipboard = コミュニティプラグインのクリップボード
+sec-pluginclipboard-desc = コミュニティプラグインのコードがクリップボードを読み書きできるようにします。オフ: ページでプラグインが一度読み込まれると、そのページではプログラムによるクリップボードの読み書きが誰に対しても拒否されます。Ctrl+C / Ctrl+X / Ctrl+V とメニューの「コピー」/「切り取り」は引き続き使えますが、メニューの「貼り付け」の項目は無効になります（Ctrl+V を使ってください）。あなた自身が行った貼り付けは、プラグインからも引き続き見えます。
+sec-appclipboard = アプリのクリップボード
+sec-appclipboard-desc = アプリ自体のコピー、切り取り、貼り付けです。オフ: Ctrl+C / Ctrl+X / Ctrl+V、Shift+Insert、中クリックでの貼り付け、メニューのクリップボード項目が、アプリでもプラグインでも動作しなくなります。すぐに適用されます。
+sec-pluginspawn = コミュニティプラグインによるプログラムの起動
+sec-pluginspawn-desc = コミュニティプラグインがプログラムを起動できます（実行のたびに引き続き確認されます）。オフ: ダイアログを出す前に拒否されます。システムの既定アプリでファイルやリンクを開くことも拒否されます。
+sec-mathjax = MathJax
+sec-mathjax-desc = MathJax の TeX パーサーです（必要なときに読み込まれます。例: プラグインが loadMathJax を呼び出したとき）。オフ: そのファイルは拒否され、パーサーがメモリに読み込まれることはなく、loadMathJax はこのスイッチ名を示して失敗します。数式はプレーンテキストのままです。
+sec-prism = Prism
+sec-prism-desc = Prism のコードトークナイザーです（必要なときに読み込まれます。例: loadPrism）。オフ: そのファイルは拒否され、トークナイザーがメモリに読み込まれることはなく、loadPrism はこのスイッチ名を示して失敗します。コードはプレーンテキストのままです。
+sec-mermaid = Mermaid
+sec-mermaid-desc = Mermaid の図エンジンです（必要なときに読み込まれます: mermaid コードブロックを含むノート、または loadMermaid を呼び出すプラグイン）。オフ: そのファイルは拒否され、エンジンがメモリに読み込まれることはなく、loadMermaid はこのスイッチ名を示して失敗します。図はプレーンテキストのままです。
+sec-lockdown = ロックダウンモード
+sec-lockdown-desc = 下のすべてのトグルを最も厳しい値に設定します: コミュニティプラグインはどの保管庫でも実行されず、ネットワークなし、メディアなし、WebGL / canvas なし、JIT なし、数式 / コード / 図の描画なし。あなた自身の設定値は保持され、オフにすると元に戻ります。再起動が必要です。
+sec-lockdownclipboard = ロックダウンモード › クリップボードもオフにする
+# "Forced on / off by <sec-lockdown | sec-why-offline | sec-canvas | sec-why-restart>." (also secmic-forced's $name)
+sec-forced-on = { $name } により強制的にオンになっています。
+sec-forced-off = { $name } により強制的にオフになっています。
+sec-why-offline = ネットワークを許可（オフ）
+sec-why-restart = 再起動
+sec-restart-applies = 再起動後に適用されます。
+sec-restart-now = 今すぐ再起動
+sec-restart-unsaved = 再起動しません: { $files } を保存できませんでした。
+sec-restart-failed = 再起動: { $error }
+sec-clip-also = クリップボードもオフにする
+sec-loading = 読み込み中…
+sec-unreadable = セキュリティ設定を読み込めませんでした: { $error }
+sec-error = セキュリティ: { $error }
+# the status-bar marker while the app runs in lockdown, and its tooltip
+sec-lockdown-marker = ロックダウン
+sec-lockdown-marker-title = ロックダウンモードがオンです（設定 › セキュリティ › ロックダウンモード）
+# the in-app confirm before Lockdown mode is turned on (Cancel = the default, Enter)
+sec-ld-title = ロックダウンモードをオンにしますか？
+sec-ld-breaks = オフにするまで、次の機能は意図的に動作しなくなります: コミュニティプラグイン（すべての保管庫）、グラフ、PDF、画像・音声・動画の埋め込み、数式、コードのハイライト、Mermaid 図、プラグイン / テーマのストア、更新の確認。ノート、リンク、検索、バックリンク、キャンバスボード（テキストカード）、編集は引き続き使えます。あなた自身のセキュリティの設定値は保持され、ロックダウンがオフになると元に戻ります。
+sec-ld-clip = クリップボードもオフにする（アプリ内でもコピー、切り取り、貼り付けが使えなくなります）
+sec-ld-restart = ロックダウンは再起動後に適用されます: JavaScript JIT の設定はアプリの起動時にしか読み取られません。
+sec-ld-cancel = キャンセル
+sec-ld-later = オンにして、後で再起動
+sec-ld-now = オンにして今すぐ再起動
