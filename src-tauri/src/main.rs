@@ -10685,8 +10685,12 @@ fn i18n_init_js() -> String {
         "langs": i18n::LANGS.iter().map(|l| [l.0, l.1]).collect::<Vec<_>>(),
         "en": i18n::ftl("en"),
         "ftl": i18n::source(lang),
+        "rtl": i18n::RTL,
     });
-    format!("window.__OS_I18N={v};")
+    // an RTL language is laid out right to left from the first paint (ui/i18n.js keeps
+    // the attribute in step on a live switch); LTR languages get no dir attribute at all
+    let dir = if i18n::is_rtl(lang) { "document.documentElement.setAttribute(\"dir\",\"rtl\");" } else { "" };
+    format!("window.__OS_I18N={v};{dir}")
 }
 
 /// S1: the one origin the window may navigate to. Tauri v2 on Linux serves

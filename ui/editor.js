@@ -3033,6 +3033,7 @@ Object.assign(Ed, {
       CMv.EditorView.updateListener.of(u => Ed.caretRepaint(u)),
       Ed.lpExt ? Ed.lpExt(v, G) : [],
       Ed.hlExt(v),
+      Ed.bidiExt(),   // app-i18n phase B: the text direction follows the note, not the UI language
     ];
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
     v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
@@ -4047,6 +4048,67 @@ Ed.cbFences = function (doc) {
   }
   Ed._cbDoc = doc; Ed._cbOut = out;
   return out;
+};
+/* app-i18n phase B (RTL): the editor's text direction follows the NOTE, not the UI language
+   (html[dir=rtl] in ar fa he ur). A Latin note in an Arabic UI edits LTR, an Arabic/Hebrew note
+   in an English UI edits RTL:
+   - .cm-editor gets dir = the first strong character of the note (front matter skipped); a note
+     with no strong character yet keeps the inherited (UI) direction.
+   - only when the note contains a right-to-left character: every visible line gets dir="auto"
+     (each line takes the direction of its own text, so mixed notes work line by line), fence rows
+     of a code block get dir="ltr", and CM6 reads the direction per line (perLineTextDirection)
+     so cursor motion follows it. A note without any RTL character gets no line attribute and no
+     per-line measuring: Latin/CJK/Thai/Devanagari notes render and edit exactly as before.
+   Inline code is LTR-isolated by style.css (.cm-line[dir] .code). */
+Ed.RTL_CH = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
+Ed.STRONG_CH = /([\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC])|[A-Za-z\u00AA\u00B5\u00BA\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02B8\u0370-\u03FF\u0400-\u058F\u0900-\u0DFF\u0E01-\u0E30\u0E32\u0E33\u0E40-\u0E46\u0E81-\u0EB0\u1000-\u1FFF\u3041-\u3096\u30A1-\u30FA\u3400-\u9FFF\uAC00-\uD7A3\uF900-\uFAFF\uFF21-\uFF3A\uFF41-\uFF5A]/;
+Ed._rtlDocs = new WeakMap();
+Ed.hasRtl = function (doc) {
+  let r = Ed._rtlDocs.get(doc);
+  if (r === undefined) {
+    r = false;
+    for (const it = doc.iter(); !it.next().done;) if (Ed.RTL_CH.test(it.value)) { r = true; break; }
+    Ed._rtlDocs.set(doc, r);
+  }
+  return r;
+};
+// "rtl" | "ltr" | null (no strong character in the first 8 KB after the front matter)
+Ed.noteDir = function (doc) {
+  let s = doc.sliceString(0, Math.min(doc.length, 8192));
+  if (/^---\r?\n/.test(s)) { const e = s.search(/\n---[ \t]*(\r?\n|$)/); if (e > 0) s = s.slice(e + 4); }
+  const m = Ed.STRONG_CH.exec(s);
+  return !m ? null : m[1] ? "rtl" : "ltr";
+};
+Ed.bidiExt = function () {
+  if (Ed._bidiExt) return Ed._bidiExt;
+  const { Decoration, ViewPlugin, EditorView } = CMv;
+  const AUTO = Decoration.line({ attributes: { dir: "auto" } }), LTR = Decoration.line({ attributes: { dir: "ltr" } });
+  const build = view => {
+    const doc = view.state.doc;
+    if (!Ed.hasRtl(doc)) return Decoration.none;
+    const frs = Ed.lpFenceRows(doc), out = [];
+    let last = -1;
+    for (const { from, to } of view.visibleRanges) {
+      for (let pos = from; pos <= to;) {
+        const ln = doc.lineAt(pos);
+        pos = ln.to + 1;
+        if (ln.number <= last) continue;
+        last = ln.number;
+        out.push((frs.has(ln.number) ? LTR : AUTO).range(ln.from));
+      }
+    }
+    return Decoration.set(out);
+  };
+  const lines = ViewPlugin.fromClass(class {
+    constructor(view) { this.decorations = build(view); }
+    update(u) { if (u.docChanged || u.viewportChanged) this.decorations = build(u.view); }
+  }, { decorations: p => p.decorations });
+  Ed._bidiExt = [
+    EditorView.editorAttributes.compute(["doc"], s => { const d = Ed.noteDir(s.doc); return d ? { dir: d } : {}; }),
+    EditorView.perLineTextDirection.compute(["doc"], s => Ed.hasRtl(s.doc)),
+    lines,
+  ];
+  return Ed._bidiExt;
 };
 /* #533: the block context of ONE line, for what Ed.block cannot see from the line alone (CommonMark 0.31.2 +
    stock 1.13.7 black-box, jpzk/opensidian#533). Looked up per VISIBLE line at build time, no extra full-doc scan

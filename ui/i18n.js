@@ -9,9 +9,11 @@
    active language on window.__OS_I18N before any page script runs, so the first
    paint is already in the right language — no async gap, no flash of ids.
 
-   t(id, args): active language -> English -> the id itself. useIsolating is OFF:
-   no U+2068/U+2069 marks around placeables, so English output is byte-identical
-   to the literals it replaced.
+   t(id, args): active language -> English -> the id itself. useIsolating is OFF
+   for left-to-right languages: no U+2068/U+2069 marks around placeables, so English
+   output is byte-identical to the literals it replaced. RTL languages (boot.rtl)
+   isolate every placeable so Latin names/numbers keep their place in RTL text
+   (same rule as src-tauri i18n.rs bundle_of).
 
    Setting: ~/.opensidian.json "language" = "auto" | a code. Auto = the Rust side's
    LC_ALL > LC_MESSAGES > LANG answer when it names a language other than
@@ -30,6 +32,9 @@
   const FB = window.FluentBundle;
   const boot = window.__OS_I18N || {};
   const LANGS = Array.isArray(boot.langs) && boot.langs.length ? boot.langs : [["en", "English"]];
+  /* UI languages written right to left (src-tauri i18n::RTL, handed over in the boot data):
+     <html dir="rtl">; every other language keeps the page exactly as it was (no dir = LTR) */
+  const RTL = new Set(Array.isArray(boot.rtl) ? boot.rtl : []);
   const subs = [];
   const cache = Object.create(null);         // code -> ftl source we were handed
   if (typeof boot.en === "string") cache.en = boot.en;
@@ -38,7 +43,7 @@
 
   function mk(code, src) {
     if (!FB || typeof src !== "string") return null;
-    const b = new FB.FluentBundle(code, { useIsolating: false });
+    const b = new FB.FluentBundle(code, { useIsolating: RTL.has(code) });
     const errs = b.addResource(new FB.FluentResource(src));
     if (errs.length) console.warn("[i18n] " + code + ": " + errs.length + " ftl error(s): " + errs[0]);
     return b;
@@ -83,7 +88,7 @@
   // "ja-JP" / "zh-Hans-CN" / "ru" -> a code we ship, or null (mirrors i18n.rs match_tag)
   function match(tag) {
     const p = String(tag || "").split(/[.@]/)[0].replace(/_/g, "-").split("-")[0].toLowerCase();
-    const m = { en: "en", zh: "zh-CN", ko: "ko", ru: "ru", es: "es", ja: "ja", fr: "fr", it: "it", de: "de", tr: "tr", vi: "vi", th: "th", id: "id", in: "id", hi: "hi", pt: "pt-BR" }[p];  // in = legacy Indonesian
+    const m = { en: "en", zh: "zh-CN", ko: "ko", ru: "ru", es: "es", ja: "ja", fr: "fr", it: "it", de: "de", tr: "tr", vi: "vi", th: "th", id: "id", in: "id", hi: "hi", pt: "pt-BR", ar: "ar", fa: "fa", he: "he", iw: "he", ur: "ur" }[p];  // in = legacy Indonesian, iw = legacy Hebrew
     return m && LANGS.some(l => l[0] === m) ? m : null;
   }
   function autoLang() {
@@ -125,6 +130,7 @@
     active = code === "en" ? en : mk(code, cache[code]);
     // lang= picks the right CJK glyphs (Han unification); English keeps the page as it was (no lang)
     if (code === "en") document.documentElement.removeAttribute("lang"); else document.documentElement.setAttribute("lang", code);
+    if (RTL.has(code)) document.documentElement.setAttribute("dir", "rtl"); else document.documentElement.removeAttribute("dir");
   }
   function emit() {
     apply(document);
@@ -158,6 +164,7 @@
   window.I18N = Object.freeze({
     t, tk, m, slug, set, apply, match,
     lang: () => lang,
+    dir: () => (RTL.has(lang) ? "rtl" : "ltr"),
     setting: () => setting,
     system: () => system,
     langs: () => LANGS.map(l => l.slice()),

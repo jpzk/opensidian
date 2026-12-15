@@ -785,7 +785,7 @@ async function rTags() {
     for (const k of list) {
       const row = document.createElement("div");
       row.className = "tagrow open"; row.dataset.tag = k.name; row.title = "#" + k.name;
-      row.style.paddingLeft = (6 + depth * 12) + "px";
+      row.style.paddingInlineStart = (6 + depth * 12) + "px";
       row.innerHTML = '<span class="tc"></span><span class="tn"></span><span class="scount"></span>';
       row.querySelector(".tn").textContent = "#" + k.name.split("/").pop();
       row.querySelector(".scount").textContent = k.total;
@@ -894,7 +894,7 @@ async function rOutline(n) {
       const h = tocHeads[i], lv = h.level;
       const row = document.createElement("div");
       row.className = "tocrow open"; row.dataset.line = h.line;
-      row.style.paddingLeft = (6 + (lv - 1) * 12) + "px";
+      row.style.paddingInlineStart = (6 + (lv - 1) * 12) + "px";
       row.innerHTML = '<span class="tc"></span><span class="tn"></span>';
       row.querySelector(".tn").textContent = h.text || "(untitled)";
       const kids = document.createElement("div");
@@ -1081,7 +1081,8 @@ $("ldiv").onmousedown = e => {
   treeFreeze();                            // ftree-fast (c): off-screen tree rows sit out the drag
   let w = 0;
   const f = pzRaf(ev => {
-    w = Math.max(150, Math.min(600, ev.clientX - 44 + 3));
+    const x = document.documentElement.dir === "rtl" ? window.innerWidth - ev.clientX : ev.clientX;   // RTL: the left sidebar sits on the right edge
+    w = Math.max(150, Math.min(600, x - 44 + 3));
     $("side").style.width = w + "px";
     if (PZ.on) PZ.c.wr++;
   }), move = f.move;
@@ -1102,7 +1103,8 @@ $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600
   const pins = pzPin($("main"));
   pzBegin("r");
   const f = pzRaf(ev => {
-    const w = Math.max(140, Math.min(600, window.innerWidth - ev.clientX - 3));
+    const x = document.documentElement.dir === "rtl" ? window.innerWidth - ev.clientX : ev.clientX;   // RTL: the right sidebar sits on the left edge
+    const w = Math.max(140, Math.min(600, window.innerWidth - x - 3));
     $("rside").style.width = w + "px";
     if (PZ.on) PZ.c.wr++;
   }), move = f.move;
@@ -1638,7 +1640,7 @@ function renderBm() {
     if (grp) row.dataset.bmk = key;
     if (grp && r.ctime) row.dataset.bmid = "item-" + r.ctime;   // treefold: stock's fold id, read by [tfold:]
     row.dataset.bmd = String(r.depth);
-    row.style.paddingLeft = (BM_PAD + r.depth * BM_INDENT) + "px";   // content shifts, background still spans the pane (14-saved.png)
+    row.style.paddingInlineStart = (BM_PAD + r.depth * BM_INDENT) + "px";   // content shifts, background still spans the pane (14-saved.png)
     row.title = r.name;
     const s = document.createElement("span");
     s.className = "bmic " + (grp ? "bmchev" : "bmstar");             // svg, not ★/▾ — headless fonts lack the glyphs
@@ -15830,6 +15832,16 @@ function langTok() {
   }
   return s;
 }
+// app-i18n phase B: [dir:<rtl|ltr>] = the page direction (<html dir>), [edir:<rtl|ltr>] = the
+// COMPUTED direction of the focused pane's editor (follows the note, not the UI language).
+// Published on every refresh, not only while settings is open: a phase asserts the main
+// window's and the editor's direction with no modal on screen.
+CENSUS.push(() => {
+  let s = " [dir:" + (document.documentElement.dir === "rtl" ? "rtl" : "ltr") + "]";
+  const ed = document.querySelector(".cm-editor.cm-focused") || document.querySelector("#main .pane.focused .cm-editor");
+  if (ed) s += " [edir:" + getComputedStyle(ed).direction + "]";
+  return s;
+});
 /* live switch: the settings modal is built once per open, so a language change rebuilds its
    nav and the pane on screen (the menus, the palette and other modals build on open) */
 if (window.I18N) I18N.onChange(() => {

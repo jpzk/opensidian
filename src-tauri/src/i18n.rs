@@ -8,8 +8,14 @@
 //! source()).
 //!
 //! English is the source language and the fallback for every missing message.
-//! Placeables are NOT wrapped in Unicode isolation marks (use_isolating off on
-//! both sides) so the English UI stays byte-identical to the pre-i18n strings.
+//! Placeables are NOT wrapped in Unicode isolation marks in left-to-right
+//! languages (use_isolating off on both sides) so the English UI stays
+//! byte-identical to the pre-i18n strings. RTL languages (RTL below) DO isolate
+//! (U+2068 FSI .. U+2069 PDI around every placeable): a Latin file name or number
+//! inside Arabic text would otherwise reorder with its neighbours. Native consent
+//! dialogs never take Fluent output (consent.rs builds them from English
+//! constants; consent_dialog_win.rs shows bidi controls as visible escapes on
+//! purpose), see consent_text_never_goes_through_fluent.
 // tr()/ui_lang() get their first native callers with the consent dialog extraction
 #![cfg_attr(not(test), allow(dead_code))]
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
@@ -33,7 +39,21 @@ pub const LANGS: &[(&str, &str, &str)] = &[
     ("id", "Bahasa Indonesia", include_str!("../../locales/id/main.ftl")),
     ("hi", "हिन्दी", include_str!("../../locales/hi/main.ftl")),
     ("pt-BR", "Português (Brasil)", include_str!("../../locales/pt-BR/main.ftl")),
+    ("ar", "العربية", include_str!("../../locales/ar/main.ftl")),
+    ("fa", "فارسی", include_str!("../../locales/fa/main.ftl")),
+    ("he", "עברית", include_str!("../../locales/he/main.ftl")),
+    ("ur", "اردو", include_str!("../../locales/ur/main.ftl")),
 ];
+
+/// the UI languages written right to left: their window gets <html dir="rtl">
+/// (main.rs i18n_init_js before the first paint, ui/i18n.js on a live switch).
+/// Every other language keeps the page as it was (no dir attribute).
+pub const RTL: &[&str] = &["ar", "fa", "he", "ur"];
+
+/// is `lang` (a LANGS code) written right to left
+pub fn is_rtl(lang: &str) -> bool {
+    RTL.contains(&lang)
+}
 
 /// the persisted value meaning "follow the system"; also the default
 pub const AUTO: &str = "auto";
@@ -101,6 +121,11 @@ pub fn match_tag(tag: &str) -> Option<&'static str> {
         "hi" => Some("hi"),
         // only Brazilian Portuguese ships; pt-PT and bare pt get it too (closer than English)
         "pt" => Some("pt-BR"),
+        "ar" => Some("ar"),
+        "fa" => Some("fa"),
+        // "iw" is the pre-1989 ISO 639 code for Hebrew; Java/Android still report iw_IL
+        "he" | "iw" => Some("he"),
+        "ur" => Some("ur"),
         _ => None,
     }
 }
@@ -130,11 +155,15 @@ pub fn resolve(setting: &str) -> &'static str {
 }
 
 fn bundle(lang: &str) -> Option<FluentBundle<FluentResource>> {
-    let src = source(lang)?;
-    let res = FluentResource::try_new(src.into_owned()).ok()?;
+    bundle_of(lang, source(lang)?.into_owned())
+}
+
+/// isolation marks around placeables only for right-to-left languages (module doc)
+fn bundle_of(lang: &str, src: String) -> Option<FluentBundle<FluentResource>> {
+    let res = FluentResource::try_new(src).ok()?;
     let id = lang.parse().ok()?;
     let mut b = FluentBundle::new(vec![id]);
-    b.set_use_isolating(false);
+    b.set_use_isolating(is_rtl(lang));
     b.add_resource(res).ok()?;
     Some(b)
 }
@@ -373,6 +402,88 @@ mod tests {
         assert!(bad.is_empty(), "menu titles not extracted: {bad:?}");
     }
 
+    /// app-i18n phase B: the RTL set is exactly ar fa he ur; LTR languages never get dir=rtl;
+    /// the webview takes the set from the boot data (one source) and sets/clears <html dir>
+    #[test]
+    fn rtl_languages_get_dir_rtl_and_ltr_ones_none() {
+        for c in ["ar", "fa", "he", "ur"] {
+            assert!(is_rtl(c), "{c} must be RTL");
+        }
+        assert_eq!(RTL.len(), 4);
+        for (c, _, _) in LANGS.iter().filter(|l| !RTL.contains(&l.0)) {
+            assert!(!is_rtl(c), "{c} must stay LTR");
+        }
+        assert!(!is_rtl("auto") && !is_rtl("") && !is_rtl("arz") && !is_rtl("AR"));
+        let js = include_str!("../../ui/i18n.js");
+        assert!(js.contains("new Set(Array.isArray(boot.rtl) ? boot.rtl : [])"), "ui/i18n.js must take the RTL set from the boot data");
+        assert!(js.contains("setAttribute(\"dir\", \"rtl\")") && js.contains("removeAttribute(\"dir\")"), "ui/i18n.js must set AND clear <html dir>");
+    }
+
+    /// app-i18n phase B: the editor's direction follows the NOTE text, never <html dir>: every
+    /// main editor carries Ed.bidiExt (editor dir from the note's first strong character, dir=auto
+    /// per line + per-line direction only for notes with RTL text, fence rows LTR); code, paths and
+    /// shortcuts stay LTR-isolated in style.css
+    #[test]
+    fn editor_direction_follows_the_note_not_the_ui() {
+        let ed = include_str!("../../ui/editor.js");
+        assert!(ed.contains("      Ed.bidiExt(),   //"), "the main editor extensions must include Ed.bidiExt()");
+        assert!(ed.contains("EditorView.editorAttributes.compute([\"doc\"], s => { const d = Ed.noteDir(s.doc);"), "editor dir from the note");
+        assert!(ed.contains("EditorView.perLineTextDirection.compute([\"doc\"], s => Ed.hasRtl(s.doc))"), "per-line direction for RTL notes");
+        assert!(ed.contains("Decoration.line({ attributes: { dir: \"auto\" } })") && ed.contains("(frs.has(ln.number) ? LTR : AUTO)"), "lines auto, fences ltr");
+        assert!(ed.contains("if (!Ed.hasRtl(doc)) return Decoration.none;"), "notes without RTL text get no line attribute (LTR unchanged)");
+        assert!(!ed.contains("documentElement.dir") && !ed.contains("getAttribute(\"dir\")"), "the editor must not read the UI direction");
+        let css = include_str!("../../ui/style.css");
+        assert!(css.contains("[dir=\"rtl\"] .mhint, [dir=\"rtl\"] .hkkey { direction: ltr; unicode-bidi: isolate }"), "shortcuts/paths isolated");
+        assert!(css.contains("[dir=\"rtl\"] #apath, [dir=\"rtl\"] #p-path, [dir=\"rtl\"] #bme-path { direction: ltr }"), "path fields LTR");
+        assert!(css.contains(".cm-editor[dir=\"rtl\"] .code, .cm-line[dir] .code { direction: ltr; unicode-bidi: isolate }"), "inline code isolated");
+    }
+
+    /// app-i18n phase B (coordinator steer): placeables are bidi-isolated (FSI U+2068 .. PDI
+    /// U+2069) in RTL languages ONLY, on both sides; every LTR language (English first) formats
+    /// without a single isolation mark, so English stays byte-identical to its literals
+    #[test]
+    fn placeables_are_isolated_in_rtl_languages_only() {
+        let fmt = |lang: &str| {
+            let b = bundle_of(lang, "m = a { $n } b\n".to_string()).unwrap_or_else(|| panic!("{lang}"));
+            let mut fa = FluentArgs::new();
+            fa.set("n", FluentValue::from("x.md"));
+            let mut errs = vec![];
+            let s = b.format_pattern(b.get_message("m").unwrap().value().unwrap(), Some(&fa), &mut errs).into_owned();
+            assert!(errs.is_empty(), "{lang}: {errs:?}");
+            s
+        };
+        for c in RTL {
+            assert_eq!(fmt(*c), "a \u{2068}x.md\u{2069} b", "{c} must isolate placeables");
+        }
+        let marks = ['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'];
+        for (c, _, _) in LANGS.iter().filter(|l| !is_rtl(l.0)) {
+            assert_eq!(fmt(*c), "a x.md b", "{c} must not isolate");
+        }
+        // a real English message with a placeable, through tr(): byte-identical, no marks
+        let s = tr("en", "update-none", &[("v", "1.2.3")]);
+        assert!(s.contains("1.2.3") && !s.contains(marks), "{s:?}");
+        let js = include_str!("../../ui/i18n.js");
+        assert!(js.contains("new FB.FluentBundle(code, { useIsolating: RTL.has(code) })"), "ui/i18n.js must isolate exactly the RTL set");
+        assert!(!js.contains("useIsolating: false") && !js.contains("useIsolating: true"), "one useIsolating rule in ui/i18n.js");
+    }
+
+    /// the native consent dialogs are built from English constants and must stay that way while
+    /// RTL languages isolate placeables: consent_dialog_win.rs display_text deliberately shows
+    /// bidi controls as visible escapes (anti-spoofing), so Fluent output with FSI/PDI would reach
+    /// the user as "\u{2068}" garbage. Translating these dialogs needs a non-isolating path first.
+    #[test]
+    fn consent_text_never_goes_through_fluent() {
+        let srcs = [
+            ("consent.rs", include_str!("consent.rs")),
+            ("consent_dialog_win.rs", include_str!("consent_dialog_win.rs")),
+            // the Settings › Security weaken texts become consent bodies (consent::security_*_question)
+            ("security.rs", include_str!("security.rs")),
+        ];
+        for (name, src) in srcs {
+            assert!(!src.contains("i18n::"), "{name} calls i18n: see the module doc on isolation marks");
+        }
+    }
+
     #[test]
     fn native_names_match_the_issue_list() {
         let names: Vec<_> = LANGS.iter().map(|l| l.1).collect();
@@ -380,7 +491,7 @@ mod tests {
             names,
             [
                 "English", "中文", "한국어", "Русский", "Español", "日本語", "Français", "Italiano", "Deutsch", "Türkçe",
-                "Tiếng Việt", "ไทย", "Bahasa Indonesia", "हिन्दी", "Português (Brasil)",
+                "Tiếng Việt", "ไทย", "Bahasa Indonesia", "हिन्दी", "Português (Brasil)", "العربية", "فارسی", "עברית", "اردو",
             ]
         );
     }
@@ -414,6 +525,13 @@ mod tests {
             ("hi_IN.UTF-8", "hi"),
             ("pt_BR.UTF-8", "pt-BR"),
             ("pt_PT.UTF-8", "pt-BR"),
+            ("ar_EG.UTF-8", "ar"),
+            ("ar_SA.UTF-8", "ar"),
+            ("fa_IR.UTF-8", "fa"),
+            ("he_IL.UTF-8", "he"),
+            ("iw_IL.UTF-8", "he"),
+            ("ur_PK.UTF-8", "ur"),
+            ("ur_IN.UTF-8", "ur"),
         ] {
             assert_eq!(lang_is(posix), code, "{posix}");
         }
@@ -430,6 +548,11 @@ mod tests {
             ("pt-BR", "pt-BR"),
             ("pt-PT", "pt-BR"),
             ("pt", "pt-BR"),
+            ("ar-AE", "ar"),
+            ("fa-AF", "fa"),
+            ("he-IL", "he"),
+            ("iw", "he"),
+            ("ur-PK", "ur"),
         ] {
             assert_eq!(match_tag(tag), Some(code), "{tag}");
         }
@@ -437,6 +560,8 @@ mod tests {
         assert_eq!(match_tag("hil_PH.UTF-8"), None);
         assert_eq!(match_tag("ti_ER"), None);
         assert_eq!(match_tag("ptx"), None); // whole subtag: not Portuguese
+        assert_eq!(match_tag("arz_EG"), None); // Egyptian Arabic (arz) is its own primary subtag, not ar
+        assert_eq!(match_tag("hil"), None);
         assert_eq!(system_lang_from(env(&[])), "en");
         assert_eq!(match_tag("zh-Hans-CN"), Some("zh-CN"));
         assert_eq!(match_tag("sr@latin"), None);
