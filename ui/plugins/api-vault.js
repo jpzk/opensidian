@@ -426,6 +426,9 @@
       static async readLocalFile(p) { const u = await core.read(p); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); }
       static async mkdir(p) { await core.mkdir(p, true); }
     }
+    // Plugins may patch both adapter prototypes at startup. Keep the mobile
+    // prototype distinct: desktop still uses FileSystemAdapter exclusively.
+    K.exportClasses.CapacitorAdapter = class CapacitorAdapter extends DataAdapter {};
     const adapter = new FileSystemAdapter();
 
     /* Vault: the typings' class; app.vault is its one instance. recurseChildren
@@ -447,6 +450,7 @@
          is answered true/false; a path that leaves the vault rejects (EPERM vault-escape), never false.
          `sensitive` is accepted for the typings' shape: the vault's filesystem is case-sensitive. */
       exists(p, sensitive) { return adapter.exists(p, sensitive); },
+      root: vroot,   // file explorer plugins also walk the root through vault.root
       getRoot() { return vroot; },
       getAbstractFileByPath(p) { const n = normalizePath(p); return n === "/" ? vroot : files.get(n) || null; },
       getFileByPath(p) { const f = vault.getAbstractFileByPath(p); return f instanceof TFile ? f : null; },

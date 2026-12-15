@@ -7556,10 +7556,41 @@ function renderNode(node, prefix, depth, out) {
   }
 }
 
-/* goal cv-journeys: an image / PDF / audio / video row. Stock lists every file type it supports in the explorer,
-   named without its extension and tagged with it (PNG, PDF, MP3, ...). Here the row is a DRAG SOURCE for a board
-   (the file card): it carries data-file (never data-note: no note verb addresses it), opens no view for the
-   types the app has none for (issue #44: a PDF opens the PDF view, openPdf) and is no move source (R24.6 moves notes). */
+// Only the plugin model knows about arbitrary vault files. A registration without
+// a live view cannot open a file: never let it fall through to the note editor.
+function pluginFileType(ext) {
+  if (!PLG || !ext || ext === "md" || ext === "canvas") return null;
+  const reg = PLG.app.viewRegistry;
+  if (!reg.isExtensionRegistered(ext)) return null;
+  const type = reg.getTypeByExtension(ext);
+  // Built-in lists are authoritative even if the plugin model still has a deleted attachment.
+  if (type === "image" || type === "pdf" || type === "audio") return null;
+  return typeof reg.getViewCreatorByType(type) === "function" ? type : null;
+}
+function explorerFiles(imgs, media) {
+  const paths = new Set([...imgs, ...media]);
+  // Don't walk the vault on every refresh when only built-in views are registered.
+  if (!PLG || !Object.keys(PLG.app.viewRegistry.typeByExtension).some(pluginFileType)) return [...paths];
+  for (const f of PLG.app.vault.getFiles()) {
+    if (!paths.has(f.path) && pluginFileType(f.extension) && !/(^|\/)\./.test(f.path)) paths.add(f.path);
+  }
+  return [...paths];
+}
+// Views can register after the initial tree paint, including on a delayed enable.
+function watchPluginFiles() {
+  if (!PLG) return;
+  let timer;
+  const repaint = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => refreshTree().catch(console.error), 0);
+  };
+  for (const event of ["extensions-updated", "view-registered", "view-unregistered"]) PLG.app.viewRegistry.on(event, repaint);
+  for (const event of ["create", "delete", "rename"]) PLG.app.vault.on(event, (f, old) => {
+    if (pluginFileType(f.extension) || (old && pluginFileType(old.split(".").pop().toLowerCase()))) repaint();
+  });
+}
+
+// A non-note row carries data-file, never data-note: no note verb addresses it.
 function fileRow(p, depth) {
   const row = document.createElement("div");
   row.className = "trow file";
@@ -7570,9 +7601,13 @@ function fileRow(p, depth) {
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
   row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (Bookmark, Open version history)
-  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view
-  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : null;
-  if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
+  row.onclick = e => {
+    if (treeClickEaten()) return;
+    if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row);
+    treeSelClear(); treeAnchor = p;
+    qsOpenFile(p, e);
+  };
+  row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); qsOpenFile(p, e); } };
   return row;
 }
 
@@ -8031,7 +8066,7 @@ async function refreshTree() {
   cvLinkDirty();                                        // cvf-links: the canvas link model re-reads after a tree change
   if (CANVAS && CANVAS.isRegistered()) { try { canvases = await inv("canvas_io", { op: "list", path: "" }); } catch (_) { canvases = []; } }
   // goal cv-journeys: images + PDFs (list_images) and audio / video (canvas_io media) are listed too, as stock does
-  const others =[...(imgs || []), ...(media || [])];
+  const others = explorerFiles(imgs || [], media || []);
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n");
   if (sig === treeSig && tree.childElementCount) { treeHighlight(); return; }
   if (PLGVS && others.join("\n") !== treeSig.split("\0")[3]) await PLGVS();   // a new image (a paste, a drop) is a TFile before its card paints
@@ -8568,12 +8603,22 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
   })));
 }
 /* FR-TYPES-11: a file row opens the view the app has for it (PDF / image / audio); "Up.MD" / "Data.base" (no view
-   here) take their File recovery baseline, as opening them does in stock; a .txt / .json opens nothing. */
+   here) take their File recovery baseline. Other formats need a registered plugin view. */
 let qsFiles = [];
 async function qsOpenFile(p, ev, how) {
   if (Ed.isPdf(p)) return openPdf(p, ev, how);
   if (Ed.isImg(p)) return openImage(p, ev, how);
   if (Ed.isAudio(p)) return openAudio(p, ev, how);
+  const file = PLG && PLG.app.vault.getFileByPath(p);
+  if (file && pluginFileType(file.extension)) {
+    const nt = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey);
+    const ws = PLG.app.workspace;
+    try {
+      const leaf = how === "split" ? ws.getLeaf("split", "vertical") : ws.getLeaf(how === "tab" || nt ? "tab" : false);
+      await leaf.openFile(file);
+    } catch (err) { say(String(err && err.message || err)); }
+    return;
+  }
   if (/\.(md|base)$/i.test(p) && typeof FR !== "undefined" && FR) return FR.opened(p);
 }
 /* CVR-A-067: the canvases the switcher offers, read when it opens (canvas_io list; empty while the Canvas
@@ -14091,6 +14136,7 @@ async function enterVault() {
   if (FR) { try { await FR.boot(); } catch (e) { console.error("[file-recovery] boot:", e); } }
   // plugin-loader: enabled community plugins load once the vault is on screen (after the boot
   // mark), unawaited. Restricted mode (the default) = one plugins_state call, no plugin code.
+  watchPluginFiles();
   if (window.__osPluginHost && __osPluginHost.boot) __osPluginHost.boot(vaultPath);
 }
 /* ---------- R11 external edits (backend watcher -> `vault-changed`) ---------- */
