@@ -482,6 +482,7 @@ agent-feed-empty = Aucun appel d'agent pour l'instant.
 agent-feed-close = Fermer
 agent-feed-ok = ok
 agent-feed-refused = refusé
+agent-feed-pruned = Anciennes propositions supprimées : { $n }
 filerec-by-agent = Écrit par l'agent : { $name }
 agent-client-refused = refusés : { $n }
 agent-client-suppressed = sans question : { $n }

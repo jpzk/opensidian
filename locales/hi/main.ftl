@@ -482,6 +482,7 @@ agent-feed-empty = अभी तक कोई एजेंट कॉल नह�
 agent-feed-close = बंद करें
 agent-feed-ok = ठीक
 agent-feed-refused = अस्वीकार
+agent-feed-pruned = पुराने सुझाव हटाए गए: { $n }
 filerec-by-agent = एजेंट ने लिखा: { $name }
 agent-client-refused = अस्वीकार: { $n }
 agent-client-suppressed = बिना पूछे: { $n }

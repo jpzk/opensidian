@@ -482,6 +482,7 @@ agent-feed-empty = Belum ada panggilan agen.
 agent-feed-close = Tutup
 agent-feed-ok = ok
 agent-feed-refused = ditolak
+agent-feed-pruned = Usulan lama dihapus: { $n }
 filerec-by-agent = Ditulis oleh agen: { $name }
 agent-client-refused = ditolak: { $n }
 agent-client-suppressed = tanpa pertanyaan: { $n }

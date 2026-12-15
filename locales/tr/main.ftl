@@ -482,6 +482,7 @@ agent-feed-empty = Henüz ajan çağrısı yok.
 agent-feed-close = Kapat
 agent-feed-ok = tamam
 agent-feed-refused = reddedildi
+agent-feed-pruned = Eski öneriler kaldırıldı: { $n }
 filerec-by-agent = Yazan ajan: { $name }
 agent-client-refused = reddedilen: { $n }
 agent-client-suppressed = sorusuz: { $n }
