@@ -445,7 +445,7 @@
     return badge;
   }
   function badgePaint() {
-    const b = badgeEl(), last = feed[feed.length - 1];
+    const b = badgeEl(), calls = feed.filter(x => x && x.tool !== "proposals"), last = calls[calls.length - 1];
     b.hidden = !on;
     b.dataset.st = activeT ? "active" : "idle";
     const t = b.querySelector(".agenttcp"), shown = on ? tcpAddrs : [];
@@ -470,6 +470,13 @@
     li.appendChild(el("span", "agentfeed-client", String(e.client || "")));
     li.appendChild(el("span", "agentfeed-st", e.ok ? tr("agent-feed-ok", "ok") : tr("agent-feed-refused", "refused")));
     if (!e.ok && e.error) li.title = String(e.error);
+    // a claim: the note it labels and the process that sent it, on hover
+    if (e.tool === "claim") li.title = [e.path, e.from, li.title].filter(Boolean).map(String).join("\n");
+    // the app removed old proposals (expiry or the vault's limit): how many, the details on hover
+    if (e.tool === "proposals" && e.pruned) {
+      li.querySelector(".agentfeed-client").textContent = tr("agent-feed-pruned", "Old proposals removed: " + e.pruned, { n: Number(e.pruned) || 0 });
+      li.title = String(e.note || "");
+    }
     return li;
   }
   function feedPaint() {

@@ -482,6 +482,7 @@ agent-feed-empty = لا توجد استدعاءات من وكلاء بعد.
 agent-feed-close = إغلاق
 agent-feed-ok = نجح
 agent-feed-refused = مرفوض
+agent-feed-pruned = أُزيلت مقترحات قديمة: { $n }
 filerec-by-agent = كتبه الوكيل: { $name }
 agent-client-refused = مرفوض: { $n }
 agent-client-suppressed = دون سؤال: { $n }

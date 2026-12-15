@@ -39,6 +39,14 @@ use crate::hunks::content_hash;
 
 /// Claims and file changes are matched within this window, either order.
 pub const CLAIM_WINDOW_MS: u64 = 2 * 60 * 1000;
+/// Longest claim `note` (code points), as the spool keeps it.
+pub const CLAIM_NOTE_MAX: usize = 200;
+/// Most `ranges` one claim may list.
+pub const CLAIM_RANGES_MAX: usize = 1024;
+/// Claims one agent session may have waiting for their file change.
+pub const CLAIMS_PENDING_PER_SESSION: usize = 64;
+/// Claims waiting in one vault in all; past this the oldest is dropped.
+pub const CLAIMS_PENDING_MAX: usize = 1024;
 
 /// Overlay file format version written by [`NoteProvenance::to_json`].
 pub const OVERLAY_VERSION: u64 = 1;
@@ -123,7 +131,7 @@ pub struct Segment {
 }
 
 impl Segment {
-    /// `{from, to, origin, client?, proposal?, how?}`; session ids and
+    /// `{from, to, origin, client?, proposal?, how?, verified?}`; session ids and
     /// claim notes stay out of what agents get.
     pub fn to_json(&self) -> Value {
         let mut v = json!({"from": self.from, "to": self.to, "origin": self.origin.kind()});
@@ -137,7 +145,9 @@ impl Segment {
                 m.insert("how".into(), serde_json::to_value(how).expect("how"));
             }
             Origin::AgentClaimed { client, .. } => {
+                // a claim names its sender as the sender likes: nothing checks who it is
                 m.insert("client".into(), json!(client));
+                m.insert("verified".into(), json!(false));
             }
             _ => {}
         }
@@ -718,6 +728,12 @@ impl ClaimBook {
         dropped
     }
 
+    /// Live claims of `session` still waiting (expired ones dropped first).
+    pub fn waiting_for(&mut self, session: &str, now_ms: u64) -> usize {
+        self.expire(now_ms);
+        self.pending.iter().filter(|c| c.session == session).count()
+    }
+
     /// Remove and return the oldest live claim for `path` + `hash`.
     pub fn take(&mut self, path: &str, hash: &str) -> Option<Claim> {
         let h = norm_hash(hash);
@@ -743,6 +759,9 @@ impl ClaimBook {
                     }
                 }
             }
+        }
+        if self.pending.len() >= CLAIMS_PENDING_MAX {
+            self.pending.remove(0);
         }
         self.pending.push(claim);
         ClaimStatus::Pending
@@ -1099,6 +1118,23 @@ mod tests {
         assert_eq!(w.len(), 2);
         assert_eq!((w[0].from, w[0].to, w[1].from, w[1].to), (7, 9, 9, 12));
         assert!(p.segments(20..30).is_empty());
+    }
+
+    #[test]
+    fn claimed_segments_say_they_are_unverified() {
+        let s = Segment {
+            from: 0,
+            to: 3,
+            origin: Origin::AgentClaimed { client: "codex".into(), session: "s".into(), note: Some("n".into()) },
+        };
+        let j = s.to_json();
+        assert_eq!(j["origin"], "agent_claimed");
+        assert_eq!(j["client"], "codex");
+        assert_eq!(j["verified"], false);
+        assert!(j.get("session").is_none() && j.get("note").is_none());
+        // text written through opensidian carries no such flag
+        let a = Segment { from: 0, to: 3, origin: Origin::agent("claude", "s", None, AgentHow::Direct) };
+        assert!(a.to_json().get("verified").is_none());
     }
 
     #[test]

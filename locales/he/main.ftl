@@ -482,6 +482,7 @@ agent-feed-empty = עדיין אין קריאות מסוכנים.
 agent-feed-close = סגירה
 agent-feed-ok = הצליח
 agent-feed-refused = נדחה
+agent-feed-pruned = הצעות ישנות הוסרו: { $n }
 filerec-by-agent = נכתב על ידי הסוכן: { $name }
 agent-client-refused = נדחו: { $n }
 agent-client-suppressed = ללא שאלה: { $n }

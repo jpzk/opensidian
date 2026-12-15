@@ -482,6 +482,7 @@ agent-feed-empty = Chưa có lệnh gọi nào từ agent.
 agent-feed-close = Đóng
 agent-feed-ok = ok
 agent-feed-refused = bị từ chối
+agent-feed-pruned = Đã xóa đề xuất cũ: { $n }
 filerec-by-agent = Được ghi bởi agent: { $name }
 agent-client-refused = bị từ chối: { $n }
 agent-client-suppressed = không hỏi: { $n }

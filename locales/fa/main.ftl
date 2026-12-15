@@ -482,6 +482,7 @@ agent-feed-empty = هنوز هیچ فراخوانی از سوی عامل‌ها 
 agent-feed-close = بستن
 agent-feed-ok = موفق
 agent-feed-refused = رد شد
+agent-feed-pruned = پیشنهادهای قدیمی حذف شد: { $n }
 filerec-by-agent = نوشته‌شده توسط عامل: { $name }
 agent-client-refused = رد‌شده: { $n }
 agent-client-suppressed = بدون پرسش: { $n }

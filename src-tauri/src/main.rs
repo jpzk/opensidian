@@ -6978,7 +6978,12 @@ fn agent_sync(app: &tauri::AppHandle) {
             vault_id,
             folder: key.folder.clone(),
             root: root.canonicalize().unwrap_or_else(|_| root.clone()),
-            sock_dir: mcp::sock::dir_for(&env),
+            // a fresh random dir when there is no per-user runtime dir (never a name
+            // someone else could make first)
+            sock_dir: mcp::sock::serve_dir(&env).unwrap_or_else(|e| {
+                eprintln!("[agent] {e}");
+                mcp::sock::dir_for(&env)
+            }),
             uid: env.uid,
             ask: Arc::new(move |k, q| match ha.webview_windows().values().next() {
                 Some(w) => consent::ask_sync(&w.as_ref().window(), k, q),
@@ -7021,14 +7026,22 @@ fn agent_sync(app: &tauri::AppHandle) {
         let v = app.state::<Vault>();
         mcp::server::Runtime::new(conf, Arc::clone(&v.index), shared)
     });
-    if made {
-        let n = rt.ingest_spool(&mcp::bridge::spool_dir(Path::new(&user_home())));
-        if n > 0 {
-            eprintln!("[agent] {n} spooled claim(s) submitted");
-        }
-    }
     if let Err(e) = rt.apply(&access) {
         eprintln!("[agent] {e}");
+    }
+    if made {
+        // the spool is read on its own thread, never on the one that starts the app, and after
+        // apply: claims are taken only while access is on for this vault
+        let (srt, dir) = (Arc::clone(rt), mcp::bridge::spool_dir(Path::new(&user_home())));
+        let spawned = std::thread::Builder::new().name("agent-spool".into()).spawn(move || {
+            let n = srt.ingest_spool(&dir);
+            if n > 0 {
+                eprintln!("[agent] {n} spooled claim(s) submitted");
+            }
+        });
+        if let Err(e) = spawned {
+            eprintln!("[agent] spool: {e}");
+        }
     }
 }
 #[cfg(not(unix))]
@@ -11227,6 +11240,10 @@ fn main() {
             // history captures still deferred by the snapshot interval are stored now, after
             // the UI's last writes, instead of dying with the process.
             if let tauri::RunEvent::Exit = &_ev {
+                #[cfg(unix)]
+                if let Some(rt) = mcp::server::RUNTIME.get() {
+                    rt.flush_state(); // an agent state save paced for later is written now
+                }
                 let n = FILEHIST.flush();
                 if n > 0 {
                     eprintln!("[history] exit: {n} deferred capture(s) stored");
