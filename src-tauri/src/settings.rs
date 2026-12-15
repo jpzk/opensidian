@@ -30,7 +30,7 @@ pub const NAV_TSV: &str = include_str!("../data/settings-layout/nav.tsv");
 /// (themeone item 8: "palette" LEFT this list with its readers — main.rs no
 /// longer has a get_palette/set_palette, so the key would fail the test below.
 /// A stale key in an existing ~/.opensidian.json is round-tripped, not read.)
-pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", "updateAuto"];
+pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", "updateAuto", "windowFrameStyle"];
 
 /// (tab, label) -> config key. A row named here is the ONLY kind that renders
 /// enabled. Today: the Hotkeys tab, whose filter, scope chips and command rows
@@ -103,6 +103,11 @@ const BACKED: &[(&str, &str, &str)] = &[
     // styles, all platforms — see CS_LABEL below), the vault's appearance.json
     // "opensidianCaretStyle" (themefs::caret_style / set_caret_style, absent = 0 Default).
     ("appearance", CS_LABEL, "opensidianCaretStyle"),
+    // Interface > Advanced > "Window frame style": ~/.opensidian.json "windowFrameStyle"
+    // (closed set opensidian | native | hidden, absent = hidden; main.rs frame_style /
+    // window_frame_style_get / window_frame_style_set). Requires a full restart: the
+    // decorations are chosen when page_window builds the window.
+    ("interface", "Window frame style", "windowFrameStyle"),
 ];
 
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
@@ -728,7 +733,9 @@ mod tests {
         // 18 -> 19 on Linux, 17 -> 18 elsewhere (issue #538): Appearance > Font "Cursor style"
         // (Opensidian-only overlay row, all platforms) is live on appearance.json
         // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
-        assert_eq!(enabled, 18 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 19 -> 20 on Linux, 18 -> 19 elsewhere: Interface > Advanced "Window frame style" (Opensidian frame /
+        // Native frame / Hidden) is live on ~/.opensidian.json windowFrameStyle, restart-scoped (main.rs).
+        assert_eq!(enabled, 19 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
     }
 
     /// issue #538: Appearance > Font carries "Cursor style" right under "Quick font size

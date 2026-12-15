@@ -46,9 +46,10 @@ fn linux_windows_keep_the_strip_and_its_reservation() {
     }
     assert!(rule(&css, "#rtabs.wfinset").contains("padding-right: min(140px, calc(100% - 6px))"));
     assert!(rule(&css, ".tabbar.wfinset").contains("padding-right: min(140px, 100%)"));
-    // every macOS-only rule is scoped to html.os-mac, which only a Mac platform sets
+    // every #wframe hide rule is scoped to macOS (html.os-mac) OR a non-opensidian data-frame style
     for l in css.lines().filter(|l| l.contains("#wframe") && l.contains("display: none")) {
-        assert!(l.starts_with("html.os-mac "), "unguarded #wframe hide: {l}");
+        assert!(l.starts_with("html.os-mac ") || l.starts_with("html:not([data-frame=\"opensidian\"]) "),
+                "unguarded #wframe hide: {l}");
     }
     let js = repo("ui/main.js");
     assert!(js.contains("const OS_MAC = /Mac/.test(navigator.platform);"));

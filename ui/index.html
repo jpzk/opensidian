@@ -15,11 +15,13 @@
 <link rel="stylesheet" href="plugins/plugins.css">
 </head>
 <body>
-<!-- R33 frameless window: the window ships with decorations:false, so THIS is the
-     title bar. The window controls sit INSIDE the top chrome row, as in Obsidian,
-     so this strip lies over the tab row, and the row underneath reserves its
-     width (.wfinset). The empty
-     part of the top row is the drag region; double-click it to maximise. -->
+<!-- R33 frameless window (selected by Window frame style: hidden default, opensidian custom
+     frame, native OS/compositor frame; macOS overlays its native traffic lights): in the
+     hidden and opensidian styles the window ships with decorations:false, so THIS is the
+     title bar (hidden draws no strip). The window controls sit INSIDE the top chrome row,
+     as in Obsidian, so this strip lies over the tab row, and the row underneath reserves
+     its width (.wfinset). The empty part of the top row is the drag region; double-click
+     it to maximise. -->
 <!-- census C4 make-md: the app chrome sits in one .app-container div, a child of body, as
      in stock; plugins (make-md loadSpaces) set attributes on it and themes target it.
      It is a real flex box filling body (style.css), laid out as body was; see goal cp-makemd3. -->

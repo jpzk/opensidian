@@ -10,6 +10,12 @@ const OS_MAC = /Mac/.test(navigator.platform);
 const OS_WIN = /Win/.test(navigator.platform);   // the vault picker uses the system folder dialog there (winFolderMode)
 // #439 window corners (Linux only; the state lives up here so the census can read it from the first title on)
 const OS_LINUX = !OS_MAC && !OS_WIN && /Linux|X11|BSD/.test(navigator.platform);
+// Interface > Advanced > Window frame style (main.rs frame_init_js sets <html data-frame> before
+// the first script): opensidian = app-drawn title bar (#wframe), native = OS/compositor frame,
+// hidden (default) = no visible title bar, draggable from the tab-bar headers.
+const FRAME_STYLE = document.documentElement.getAttribute("data-frame") || "hidden";
+const FRAME_CUSTOM = FRAME_STYLE === "opensidian";
+const FRAME_NATIVE = FRAME_STYLE === "native";
 const WC_MODES = [["round", "Round"], ["square", "Edgy"]];
 let wcSet = "round";                       // the vault's appearance.json opensidianWindowCorners (absent = round)
 let wcSt = { max: false, full: false, tiled: false, comp: false };   // win_rect: maximized / fullscreen / tiled / composited
@@ -426,9 +432,10 @@ function placeRToggle() {
   /* R33: the window controls are pinned to the window's TOP-RIGHT corner, which is
      the right end of exactly this row — the same end #rtoggle and .modebtn sit at.
      The row reserves their width instead of being covered by them: an invisible
-     #rtoggle is a control the user has lost. */
+     #rtoggle is a control the user has lost. Only the Opensidian frame (on Windows/Linux)
+     reserves this strip; Native frame uses OS decorations, Hidden has no title bar. */
   for (const el of document.querySelectorAll(".wfinset")) if (el !== host) el.classList.remove("wfinset");
-  if (host) host.classList.add("wfinset");
+  if (host && FRAME_CUSTOM && !OS_MAC) host.classList.add("wfinset");
   clearTimeout(rtT);
   rtT = setTimeout(() => {
     rtT = null;
@@ -15702,6 +15709,84 @@ function wcCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
   return d;
 }
+/* ---- Interface ▸ Advanced ▸ Window frame style. ~/.opensidian.json "windowFrameStyle"
+   (main.rs frame_style / window_frame_style_get / window_frame_style_set): closed set
+   hidden (default) | opensidian | native. A pick persists immediately; the window decorations
+   are chosen at creation, so while the stored style differs from FRAME_STYLE (the style this
+   process booted with) the row shows "Applies after restart." + "Restart now", the same
+   restart flow as Security › JIT/canvas (leaveVault flush then security_restart). */
+const FRAME_MODES = [["opensidian", "Opensidian frame"], ["native", "Native frame"], ["hidden", "Hidden (default)"]];
+let frameSet = FRAME_STYLE;
+const frameLabel = key => {
+  const m = FRAME_MODES.find(x => x[0] === key) || FRAME_MODES[2];
+  const localeKey = m[0] === "opensidian" ? "opensidian" : m[0];
+  return window.I18N ? I18N.tk("set-interface-window-frame-style-" + localeKey, m[1]) : m[1];
+};
+function framePendingPaint() {
+  const rp = $("swfrestart");
+  if (rp) rp.hidden = frameSet === FRAME_STYLE;
+}
+async function restartAppNow() {              // copied from Security › JIT/canvas restartNow()
+  try {
+    if (typeof leaveVault === "function") {
+      const lost = await leaveVault();
+      if (lost && lost.length) {
+        const files = lost.join(", ");
+        say(window.I18N ? I18N.tk("sec-restart-unsaved", "Not restarting: " + files + " could not be saved.", { files }) : "Not restarting: " + files + " could not be saved.");
+        return;
+      }
+    }
+    document.body.inert = true;
+    await inv("security_restart");
+  } catch (e) {
+    document.body.inert = false;
+    console.error("[settings] restart:", e);
+    const error = String(e && e.message || e);
+    say(window.I18N ? I18N.tk("sec-restart-failed", "Restart: " + error, { error }) : "Restart: " + error);
+  }
+}
+function frameCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl dropdown live";
+  d.id = "swframe";
+  d.tabIndex = 0;
+  d.setAttribute("role", "button");
+  d.setAttribute("aria-haspopup", "menu");
+  d.textContent = frameLabel(frameSet);
+  inv("window_frame_style_get").then(v => {
+    if (typeof v === "string" && FRAME_MODES.some(x => x[0] === v)) {
+      frameSet = v; d.textContent = frameLabel(frameSet); framePendingPaint(); updateTitle();
+    }
+  }).catch(() => {});
+  const open = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    closeMenu();
+    const m = document.createElement("div");
+    m.className = "ctxmenu"; m.dataset.menu = "windowframe";
+    for (const [k] of FRAME_MODES) {
+      const it = document.createElement("div");
+      it.textContent = frameLabel(k);
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => {
+        e.stopPropagation(); closeMenu();
+        const prev = frameSet;
+        frameSet = k; d.textContent = frameLabel(k); framePendingPaint(); updateTitle();
+        inv("window_frame_style_set", { value: k }).catch(err => {
+          frameSet = prev; d.textContent = frameLabel(prev); framePendingPaint(); updateTitle();
+          say("Window frame style: " + errStr(err));
+        });
+      };
+      m.appendChild(it);
+    }
+    const b = d.getBoundingClientRect();
+    placeMenu(m, Math.round(b.left), Math.round(b.bottom + 4));
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = open;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
+  return d;
+}
+
 /* ---- Appearance ▸ Font ▸ Cursor style (#538, Opensidian-only, all platforms). The vault's
    .obsidian/appearance.json "opensidianCaretStyle" = 0..6, the DECSCUSR numbering (absent / unknown =
    0 Default, themefs::caret_style; written through set_font kind "caret", main.rs, one digit only).
@@ -15935,6 +16020,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
+  if (r.key === "windowFrameStyle") return frameCtl();    // Interface > Advanced > Window frame style (restart-scoped)
   if (r.key === "opensidianWindowCorners") return wcCtl();   // #439: Appearance > Window corners, Round / Edgy, applied live
   if (r.key === "opensidianCaretStyle") return csCtl();      // #538: Appearance > Font > Cursor style, the 7 DECSCUSR styles, applied live
   if (FONT_BY_KEY[r.key]) {                               // fontset REQ-1/2: chevron + live row value
@@ -16055,6 +16141,19 @@ function buildSettingsRows(pg, rows, pane) {
       info.appendChild(ds);
     }
     row.appendChild(info);
+    // Window frame style: same restart notice as Security > JIT/canvas
+    if (r.key === "windowFrameStyle") {
+      const rp = document.createElement("div");
+      rp.className = "sdesc ssecrestart"; rp.id = "swfrestart"; rp.hidden = frameSet === FRAME_STYLE;
+      const tx = document.createElement("span");
+      tx.textContent = (window.I18N ? I18N.tk("sec-restart-applies", "Applies after restart.") : "Applies after restart.") + " ";
+      const rb = document.createElement("button");
+      rb.type = "button"; rb.id = "swfrestartbtn"; rb.className = "mod-cta ssecrestartbtn";
+      rb.textContent = window.I18N ? I18N.tk("sec-restart-now", "Restart now") : "Restart now";
+      rb.onclick = ev => { ev.stopPropagation(); restartAppNow(); };
+      rp.append(tx, rb);
+      info.appendChild(rp);
+    }
     const ic = sicons(r.default_shown || "");
     if (ic) row.appendChild(ic);
     const c = sctl(r);
@@ -16438,18 +16537,24 @@ function wfEnd() {
    async path callback republishes through THIS, never through updateTitle. */
 function wfTitleSafe() { if (typeof state !== "undefined" && state) updateTitle(); }
 function wfArm() {
+  if (FRAME_NATIVE) return;   // native frame: the OS/compositor owns move, resize and window buttons
   // R33.6b: ask ONCE who moves this window, then publish it as [wfp:] — a smoke
   // phase must be able to read the path that was taken instead of inferring it
   // from whether the window ended up somewhere.
   inv("win_move_proto").then(p => { wfProto = p; wfTitleSafe(); }).catch(noteErr);
-  // spelled out, one call per control: the cargo test greps for inv("win_...")
-  // in this file, which is the only thing that notices when a command is renamed
-  // in Rust and the button silently becomes a no-op (ui/ is not a cargo input)
-  $("wf-min").onclick = () => inv("win_minimize").catch(noteErr);
-  $("wf-close").onclick = () => inv("win_close").catch(noteErr);
-  $("wf-max").onclick = wfToggleMax;
+  // custom frame buttons exist visually only in Opensidian frame; hidden keeps the
+  // drag/resize gestures but no titlebar strip.
+  if (FRAME_CUSTOM) {
+    // spelled out, one call per control: the cargo test greps for inv("win_...")
+    // in this file, which is the only thing that notices when a command is renamed
+    // in Rust and the button silently becomes a no-op (ui/ is not a cargo input)
+    $("wf-min").onclick = () => inv("win_minimize").catch(noteErr);
+    $("wf-close").onclick = () => inv("win_close").catch(noteErr);
+    $("wf-max").onclick = wfToggleMax;
+  }
   // winedge: the grips live OUTSIDE body. Round corners clip body (style.css #439) and
   // clip-path clips hit-testing too, so a press in a rounded corner reached no grip at all.
+  // Hidden keeps them (invisible edges) so the frameless window still resizes; native hides #wrz in CSS.
   document.documentElement.append($("wrz"));
   for (const g of document.querySelectorAll("#wrz i"))
     g.addEventListener("pointerdown", ev => wfBegin(g.dataset.d, ev, g));
@@ -16462,6 +16567,7 @@ function wfArm() {
   // grab-broken -> lostpointercapture is the event that would clear the engine's
   // stuck button state for free if WebKit emits it; count it either way.
   addEventListener("lostpointercapture", () => { wfEv.lc++; }, true);
+  if (FRAME_CUSTOM) {
   // the census must be able to say WHICH control the keyboard is on (R33.4)
   for (const b of document.querySelectorAll("#wframe button")) {
     b.addEventListener("focus", updateTitle);
@@ -16511,6 +16617,7 @@ function wfArm() {
       wfRet = null;
     }
   }, true);
+  }
   wfArmed = true;
   /* wfArm() runs at top-level, BEFORE a vault is loaded, so `state` can still be
      null — and updateTitle() reads state.root unguarded. Calling it here threw
