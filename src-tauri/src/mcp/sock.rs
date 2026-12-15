@@ -16,6 +16,7 @@
    - Every accepted connection: the peer's uid (SO_PEERCRED / getpeereid) must be ours,
      or it is dropped. That stops other users; programs of the same user are gated by
      the native first-connect consent (§13.1).
+     Its pid (activity feed only, never a gate): SO_PEERCRED on Linux, LOCAL_PEERPID on macOS.
    - The bridge connects only to a socket owned by the current user. */
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -247,7 +248,7 @@ mod imp {
         Ok(l)
     }
 
-    /// the uid (and, on Linux, the pid) of the process at the other end
+    /// the uid (and, on Linux and macOS, the pid) of the process at the other end
     #[cfg(target_os = "linux")]
     pub fn peer(s: &UnixStream) -> io::Result<(u32, Option<u32>)> {
         let mut c = libc::ucred { pid: 0, uid: 0, gid: 0 };
@@ -268,7 +269,24 @@ mod imp {
         if r != 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok((uid, None))
+        Ok((uid, peer_pid(s)))
+    }
+
+    /// macOS: the pid of the process that connected (LOCAL_PEERPID, recorded at connect()
+    /// like SO_PEERCRED's pid on Linux), so the activity feed names the claim's process.
+    /// Best effort: the uid check above is what admits the peer; None on any doubt.
+    #[cfg(target_os = "macos")]
+    fn peer_pid(s: &UnixStream) -> Option<u32> {
+        let mut pid: libc::pid_t = 0;
+        let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+        // SAFETY: pid and len are valid for the duration of the call, len = size of pid
+        let r = unsafe { libc::getsockopt(s.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, &mut pid as *mut _ as *mut libc::c_void, &mut len) };
+        (r == 0 && len as usize == std::mem::size_of::<libc::pid_t>() && pid > 0).then_some(pid as u32)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn peer_pid(_s: &UnixStream) -> Option<u32> {
+        None
     }
 
     /// the accept-time check: Ok(peer pid) only for a peer running as `uid`
@@ -444,7 +462,7 @@ mod tests {
         let (s, _) = l.accept().unwrap();
         let (u, pid) = peer(&s).unwrap();
         assert_eq!(u, uid());
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         assert_eq!(pid, Some(std::process::id()));
         let _ = pid;
         assert!(peer_check(&s, uid()).is_ok());
