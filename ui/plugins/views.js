@@ -467,7 +467,14 @@
         }
         get direction() { if (this._k === "free") return this._n.direction; const n = this._k === "split" ? this._n : this._k === "root" ? (S() || {}).root : null; return n && n.dir === "col" ? "horizontal" : "vertical"; }
       }
+      /* stock: a workspace container (the main window's WorkspaceRoot, a popout's WorkspaceWindow) carries a
+         .component, a loaded Component that lives as long as the window; plugins hang per-window helpers on it
+         (ophidian PerWindowComponent, hover-editor 0.11.31 forContainer: f.component.addChild(...), T2 0910-dev
+         plgi18nreal hover=0). Popouts are design-gated, so every container here is the main window: ONE
+         Component, made and loaded on first read, kept across a new root object (changeLayout / newRoot). */
+      let mainComp = null;
       class WorkspaceContainer extends WorkspaceSplit {
+        get component() { if (!mainComp) { mainComp = new Component(); mainComp.load(); } return mainComp; }
         get doc() { const el = this.containerEl; return (el && el.ownerDocument) || document; }
         get win() { return this.doc.defaultView || window; }
       }
