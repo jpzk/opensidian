@@ -785,7 +785,7 @@ async function rTags() {
     for (const k of list) {
       const row = document.createElement("div");
       row.className = "tagrow open"; row.dataset.tag = k.name; row.title = "#" + k.name;
-      row.style.paddingLeft = (6 + depth * 12) + "px";
+      row.style.paddingInlineStart = (6 + depth * 12) + "px";
       row.innerHTML = '<span class="tc"></span><span class="tn"></span><span class="scount"></span>';
       row.querySelector(".tn").textContent = "#" + k.name.split("/").pop();
       row.querySelector(".scount").textContent = k.total;
@@ -894,7 +894,7 @@ async function rOutline(n) {
       const h = tocHeads[i], lv = h.level;
       const row = document.createElement("div");
       row.className = "tocrow open"; row.dataset.line = h.line;
-      row.style.paddingLeft = (6 + (lv - 1) * 12) + "px";
+      row.style.paddingInlineStart = (6 + (lv - 1) * 12) + "px";
       row.innerHTML = '<span class="tc"></span><span class="tn"></span>';
       row.querySelector(".tn").textContent = h.text || "(untitled)";
       const kids = document.createElement("div");
@@ -1081,7 +1081,8 @@ $("ldiv").onmousedown = e => {
   treeFreeze();                            // ftree-fast (c): off-screen tree rows sit out the drag
   let w = 0;
   const f = pzRaf(ev => {
-    w = Math.max(150, Math.min(600, ev.clientX - 44 + 3));
+    const x = document.documentElement.dir === "rtl" ? window.innerWidth - ev.clientX : ev.clientX;   // RTL: the left sidebar sits on the right edge
+    w = Math.max(150, Math.min(600, x - 44 + 3));
     $("side").style.width = w + "px";
     if (PZ.on) PZ.c.wr++;
   }), move = f.move;
@@ -1102,7 +1103,8 @@ $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600
   const pins = pzPin($("main"));
   pzBegin("r");
   const f = pzRaf(ev => {
-    const w = Math.max(140, Math.min(600, window.innerWidth - ev.clientX - 3));
+    const x = document.documentElement.dir === "rtl" ? window.innerWidth - ev.clientX : ev.clientX;   // RTL: the right sidebar sits on the left edge
+    const w = Math.max(140, Math.min(600, window.innerWidth - x - 3));
     $("rside").style.width = w + "px";
     if (PZ.on) PZ.c.wr++;
   }), move = f.move;
@@ -1638,7 +1640,7 @@ function renderBm() {
     if (grp) row.dataset.bmk = key;
     if (grp && r.ctime) row.dataset.bmid = "item-" + r.ctime;   // treefold: stock's fold id, read by [tfold:]
     row.dataset.bmd = String(r.depth);
-    row.style.paddingLeft = (BM_PAD + r.depth * BM_INDENT) + "px";   // content shifts, background still spans the pane (14-saved.png)
+    row.style.paddingInlineStart = (BM_PAD + r.depth * BM_INDENT) + "px";   // content shifts, background still spans the pane (14-saved.png)
     row.title = r.name;
     const s = document.createElement("span");
     s.className = "bmic " + (grp ? "bmchev" : "bmstar");             // svg, not ★/▾ — headless fonts lack the glyphs
@@ -2975,6 +2977,10 @@ let saveErr = "";
    the R31 section further down. */
 let dropTok = "", dropT = null, dropAtTok = "";
 let pasteTok = "", pasteN = 0, pasteR = 0;   // gh-paste census (attachPaste), declared before updateTitle can run
+/* goal update-check: the automatic update check's state (updAutoStart, further down), declared up here
+   for the same reason — updateTitle publishes [updauto:] from load time on. */
+const UPD_AUTO_DELAY = 5000;
+const updAuto = { state: "idle", version: "", on: null };
 /* R24.6 explorer drag-to-move, declared here for the same reason as dropTok:
    updateTitle() reads both and runs from load-time code ABOVE the explorer
    section, where a `let` in its own section would be a temporal-dead-zone
@@ -4929,6 +4935,7 @@ function utBuild() {             // pane/focus census in the window title (headl
     : ($("rnbox") && !$("rnbox").hidden ? " [modal:rn]" : "")  // m5 fuzzy modal / rename prompt
     + ($("anew") && !$("anew").hidden ? " [modal:att]" : "")   // R31.7 Insert attachment prompt
     + (settingsOpen ? " [modal:settings]" + setTok() + hkInfo : "")   // R14 hotkeys + R30 settings probe
+    + (updAuto.state !== "idle" ? " [updauto:" + updAuto.state + ":" + updAuto.version + "]" : "")   // goal update-check: automatic check + toast
     + (ulPending ? " [modal:ul]" + ulTok() : "")                // R34.6 Update links prompt
     + (delPending ? " [modal:del]" + delTok() : "")             // R24.7 delete confirmation
     + (bmEdit ? " [modal:bmedit]" + bmEditTok() : "")           // R4X.7 Edit bookmark (the group MOVE route)
@@ -10711,6 +10718,7 @@ function canvasTok() {
   const dirs = [...document.querySelectorAll("#tree .trow.folder")].filter(vis).slice(0, 8);   // where "New canvas" (folder menu) is right-clicked
   if (rows.length && dirs.length) t += " [cvdir:" + dirs.map(r => esc(r.dataset.folder) + "@" + c(r)).join("|") + "]";
   if (vis(cvRibbonBtn)) t += " [ribbon:canvas@" + c(cvRibbonBtn) + "]";   // cv-vault CV-108
+  if (typeof exRibbonBtn !== "undefined" && vis(exRibbonBtn)) t += " [ribbon:excal@" + c(exRibbonBtn) + "]";   // excore: the "Create new drawing" ribbon button
   t += cvEmbTok();                                                       // cv-vault CV-139
   t += cvGflTok();                                                       // cvf-links CVR-A-102
   let v = null;
@@ -11762,10 +11770,11 @@ function fontApply() {
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
-  let wc = "round", acc = "";
-  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); wc = f.corners; acc = f.accent; } catch { }
+  let wc = "round", acc = "", cst = "0";
+  try { const f = await inv("get_fonts"); for (const [k] of FONT_KINDS) fontVal[k] = String(f[k] || ""); wc = f.corners; acc = f.accent; cst = f.caret; } catch { }
   wcLoad(wc);                        // #439: the same file carries opensidianWindowCorners
   accLoad(acc);                      // #416: accentColor rides the same read (themefs fonts())
+  csLoad(cst);                       // #538: opensidianCaretStyle rides the same read (themefs::caret_style)
   fontApply();
 }
 function fontSet(kind, names) {      // live apply + immediate write (REQ-10, REQ-13)
@@ -14674,6 +14683,9 @@ async function enterVault() {
   // ftree-fast: ui/boot.js already asked for the map at page start (the cover above hid the boot);
   // this call is the backstop when that early call never reached the backend.
   inv("boot_reveal").catch(() => {});
+  // goal update-check: the automatic update check, ONLY armed here (a timer; never awaited, nothing
+  // below waits on it). The vault is on screen and usable before it is even asked.
+  updAutoStart();
   // issue #115: the Daily notes core plugin reads the vault's core-plugins.json + daily-notes.json (on/off, options),
   // then autorun opens today's note — after the boot mark and the reveal, before community plugins load (Calendar /
   // Periodic Notes find instance.options filled)
@@ -15284,7 +15296,7 @@ const SACT = {
   check_updates: (r, d) => sCheckUpdates(d),
 };
 /* Check for updates (updates.rs update_check): ONE signed-release check per press,
-   never in the background. Rust fetches the GitHub release list + SHA256SUMS(.asc),
+   (the automatic check after start is updAutoStart below: same command core, toast only). Rust fetches the GitHub release list + SHA256SUMS(.asc),
    verifies the signature against the embedded pinned key(s) AND every release asset
    against the signed sums (#294), and hands back a verdict already worded in the UI
    language; the page only shows it. Under the verdict: the SIGNED sha256 of this
@@ -15403,7 +15415,64 @@ function buiTok() {
 function sactTok() {
   const k = Object.keys(sactN);
   return (k.length ? " [sact:" + k.map(a => a + ":" + sactN[a]).join(",") + "]" : "") +
-         (sUpd ? " [upd:" + sUpd.status + ":" + sUpd.latest + "]" : "");
+         (sUpd ? " [upd:" + sUpd.status + ":" + sUpd.latest + "]" : "") +
+         (updAuto.on === null ? "" : " [updautoset:" + (updAuto.on ? "on" : "off") + "]");
+}
+/* goal update-check (operator 2026-12-14: "on app start it should check for updates ASYNC (should not
+   block anything) and show a notification toast when there's a new version").
+   updAutoStart runs ONCE per window, from enterVault right after the reveal, as a plain call: it only
+   arms a timer, nothing on a boot path awaits it. UPD_AUTO_DELAY later it fires `update_auto`
+   (updates.rs: setting / Lockdown / offline / 24 h throttle decided in Rust BEFORE any request, the
+   check itself off the UI thread under a short timeout, errors silent) and draws the toast only for
+   the {version, url} Rust returns — a VERIFIED newer release (signed, every asset matches, not a
+   rollback, not dismissed). The toast: "Opensidian X is available", [View release] = open_external
+   on Rust's release-page URL (nothing is downloaded or installed), [x] = update_dismiss (that version
+   is not shown again). Census [updauto:<state>:<version>] (from the arm on), state = armed | asked |
+   none | shown | dismissed | opened | error; Settings adds [updautoset:on|off]. */
+function updAutoStart() {
+  if (updAuto.state !== "idle") return;
+  updAuto.state = "armed";
+  setTimeout(() => {
+    updAuto.state = "asked"; updateTitle();
+    inv("update_auto").then(t => {
+      if (t && t.version && t.url) updToast(String(t.version), String(t.url));
+      else { updAuto.state = "none"; updateTitle(); }
+    }).catch(err => { console.warn("update_auto:", err); updAuto.state = "error"; updateTitle(); });
+  }, UPD_AUTO_DELAY);
+}
+function updToast(version, url) {
+  let el = $("updtoast");
+  if (el) el.remove();
+  el = document.createElement("div"); el.id = "updtoast"; el.setAttribute("role", "status");
+  const msg = document.createElement("span"); msg.className = "updmsg";
+  msg.textContent = I18N.tk("update-toast", "Opensidian " + version + " is available", { version });
+  const open = document.createElement("button"); open.className = "updopen";
+  open.textContent = I18N.tk("update-toast-open", "View release");
+  const close = document.createElement("button"); close.className = "updclose";
+  close.textContent = "×"; close.title = I18N.tk("update-toast-close", "Dismiss");
+  close.setAttribute("aria-label", close.title);
+  open.onclick = () => { sOpenExt(url); updAuto.state = "opened"; el.remove(); updateTitle(); };
+  close.onclick = () => {
+    inv("update_dismiss", { version }).catch(err => console.warn("update_dismiss:", err));
+    updAuto.state = "dismissed"; el.remove(); updateTitle();
+  };
+  el.append(msg, open, close);
+  document.body.appendChild(el);
+  updAuto.state = "shown"; updAuto.version = version; updateTitle();
+}
+function updAutoCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live"; d.id = "supdauto";
+  d.appendChild(document.createElement("i"));
+  const paint = () => { d.classList.toggle("on", updAuto.on !== false); updateTitle(); };
+  inv("update_auto_get").then(on => { updAuto.on = !!on; paint(); }).catch(() => {});   // the stored value, read fresh per build
+  paint();
+  d.onclick = () => {
+    const on = updAuto.on === false;
+    updAuto.on = on; paint();
+    inv("update_auto_set", { on }).catch(err => say("Settings: " + String(err && err.message || err)));
+  };
+  return d;
 }
 /* THE PALETTE CONTROL IS DELETED (themeone item 7 / C1 / R1). A second live
    dropdown used to be built here for Appearance > Current community themes:
@@ -15633,6 +15702,61 @@ function wcCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
   return d;
 }
+/* ---- Appearance ▸ Font ▸ Cursor style (#538, Opensidian-only, all platforms). The vault's
+   .obsidian/appearance.json "opensidianCaretStyle" = 0..6, the DECSCUSR numbering (absent / unknown =
+   0 Default, themefs::caret_style; written through set_font kind "caret", main.rs, one digit only).
+   A pick applies AT ONCE to every open editor (ui/editor.js Ed.setCaretStyle: a cursor-only layer per
+   view, Default = no layer, the native caret as before). Option labels are translated
+   (set-appearance-cursor-style-o<N>, English fallback). Census [cst:] (Ed.cstTok) and, while the pane
+   shows it, [scs:<label>,x,y]. */
+const CS_MODES = ["Default", "Blinking block", "Steady block", "Blinking underline", "Steady underline", "Blinking bar", "Steady bar"];
+let csSet = 0;                             // the vault's opensidianCaretStyle (absent / unknown = 0)
+const csLabel = n => window.I18N ? I18N.tk("set-appearance-cursor-style-o" + n, CS_MODES[n]) : CS_MODES[n];
+function csApply() { if (typeof Ed !== "undefined" && Ed.setCaretStyle) Ed.setCaretStyle(csSet); }
+function csLoad(v) { const n = /^[0-6]$/.test(String(v)) ? +v : 0; csSet = n; csApply(); }   // vault entry (fontLoad)
+function csTok() {
+  let out = typeof Ed !== "undefined" && Ed.cstTok ? Ed.cstTok() : "";
+  const d = document.getElementById("scaretstyle");
+  if (d && d.getClientRects().length) {
+    const r = d.getBoundingClientRect();
+    out += " [scs:" + d.textContent.replace(/[[\],|]/g, "") + "," + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "]";
+  }
+  return out;
+}
+function csCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl dropdown live";
+  d.id = "scaretstyle";
+  d.tabIndex = 0;
+  d.setAttribute("role", "button");
+  d.setAttribute("aria-haspopup", "menu");
+  d.textContent = csLabel(csSet);
+  const open = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    closeMenu();
+    const m = document.createElement("div");
+    m.className = "ctxmenu"; m.dataset.menu = "caretstyle";
+    CS_MODES.forEach((_, n) => {
+      const it = document.createElement("div");
+      it.textContent = csLabel(n);
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => {
+        e.stopPropagation(); closeMenu();
+        csSet = n; d.textContent = csLabel(n);
+        csApply();                         // immediate: every open editor follows the pick, no restart
+        updateTitle();                     // census [scs:] reads the new label now (closeMenu refreshed it BEFORE the pick)
+        fontSave = fontSave.then(() => inv("set_font", { kind: "caret", value: String(n) })).catch(err => say("cursor style not saved — " + errStr(err), "theme"));
+      };
+      m.appendChild(it);
+    });
+    const b = d.getBoundingClientRect();
+    placeMenu(m, Math.round(b.left), Math.round(b.bottom + 4));
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = open;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
+  return d;
+}
 /* ---- General ▸ Language (#220). ~/.opensidian.json "language" = "auto" | a locales/ code
    (main.rs i18n_set). The list is Auto (system) followed by every language in ITS OWN name
    (English, 中文, 한국어, Русский, Español, 日本語 — never translated, so a user who cannot
@@ -15709,6 +15833,16 @@ function langTok() {
   }
   return s;
 }
+// app-i18n phase B: [dir:<rtl|ltr>] = the page direction (<html dir>), [edir:<rtl|ltr>] = the
+// COMPUTED direction of the focused pane's editor (follows the note, not the UI language).
+// Published on every refresh, not only while settings is open: a phase asserts the main
+// window's and the editor's direction with no modal on screen.
+CENSUS.push(() => {
+  let s = " [dir:" + (document.documentElement.dir === "rtl" ? "rtl" : "ltr") + "]";
+  const ed = document.querySelector(".cm-editor.cm-focused") || document.querySelector("#main .pane.focused .cm-editor");
+  if (ed) s += " [edir:" + getComputedStyle(ed).direction + "]";
+  return s;
+});
 /* live switch: the settings modal is built once per open, so a language change rebuilds its
    nav and the pane on screen (the menus, the palette and other modals build on open) */
 if (window.I18N) I18N.onChange(() => {
@@ -15800,7 +15934,9 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
+  if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
   if (r.key === "opensidianWindowCorners") return wcCtl();   // #439: Appearance > Window corners, Round / Edgy, applied live
+  if (r.key === "opensidianCaretStyle") return csCtl();      // #538: Appearance > Font > Cursor style, the 7 DECSCUSR styles, applied live
   if (FONT_BY_KEY[r.key]) {                               // fontset REQ-1/2: chevron + live row value
     const d = document.createElement("div"); d.className = "sctl nav live";
     const v = fontRowValue(FONT_BY_KEY[r.key][0]);
@@ -15909,7 +16045,7 @@ function buildSettingsRows(pg, rows, pane) {
     if (link) { lb.classList.add("slink"); row.classList.add("linkrow"); }
     info.appendChild(lb);
     if (!link && r.desc && r.desc !== "-") {
-      const ds = document.createElement("div"); ds.className = "sdesc";
+      const ds = document.createElement("div"); ds.className = "sdesc" + (r.warn ? " mod-warning" : "");   // app-i18n: settings.rs Row.warn (Obsidian draws this description in its warning colour)
       sDescT(r).split(" | ").forEach((p, i) => {   // " | " marks Obsidian's inline link tail (kept in every translation)
         const s = document.createElement("span");
         if (i) s.className = "slink";

@@ -204,8 +204,7 @@ mod imp {
             }
             for p in &socks {
                 use std::os::unix::fs::FileTypeExt;
-                let claim_file = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains(".claim-"));
-                if fs::symlink_metadata(p).is_ok_and(|m| m.uid() == env.uid && (m.file_type().is_socket() || claim_file && m.file_type().is_file())) {
+                if fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_socket() && m.uid() == env.uid) {
                     let _ = fs::remove_file(p);
                 }
             }
@@ -292,88 +291,6 @@ mod imp {
             return Err(format!("{} is owned by uid {}, not by you", path.display(), m.uid()));
         }
         Ok(())
-    }
-
-    /// `body` as the file `path` (its directory private), mode 0600: written to a new
-    /// temp file next to it, then renamed over it (a link there is replaced, never followed)
-    pub fn write_private(path: &Path, body: &str) -> Result<(), String> {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return Err(format!("{}: no file name", path.display())) };
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp = dir.join(format!(".{}.{}-{n}", name.to_string_lossy(), std::process::id()));
-        let _ = fs::remove_file(&tmp);
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(&tmp)
-            .map_err(|e| format!("{}: {e}", tmp.display()))?;
-        let done = f.write_all(body.as_bytes()).and_then(|_| f.sync_all()).and_then(|_| fs::rename(&tmp, path));
-        if let Err(e) = done {
-            let _ = fs::remove_file(&tmp);
-            return Err(format!("{}: {e}", path.display()));
-        }
-        Ok(())
-    }
-
-    /// a small regular file of ours, read without following a link (None on any doubt)
-    pub fn read_private(path: &Path, uid: u32, max: u64) -> Option<String> {
-        use std::io::Read;
-        use std::os::unix::fs::OpenOptionsExt;
-        let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
-        let m = f.metadata().ok()?;
-        if !m.file_type().is_file() || m.uid() != uid || m.len() > max {
-            return None;
-        }
-        let mut s = String::new();
-        f.take(max).read_to_string(&mut s).ok()?;
-        Some(s)
-    }
-
-    /// the parent of `pid`. Linux only (/proc); None elsewhere or on any doubt.
-    pub fn ppid(pid: u32) -> Option<u32> {
-        #[cfg(target_os = "linux")]
-        {
-            let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-            // pid (comm) state ppid ... — comm may hold spaces and parens: split after the LAST ')'
-            stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = pid;
-            None
-        }
-    }
-
-    /// `pid` and the processes that started it, nearest first (at most 64; pid 1 and 0
-    /// are never listed). Only `pid` where the parents cannot be known.
-    pub fn lineage(pid: u32) -> Vec<u32> {
-        let mut v = vec![pid];
-        let mut p = pid;
-        while v.len() < 64 {
-            match ppid(p) {
-                Some(q) if q > 1 && !v.contains(&q) => {
-                    v.push(q);
-                    p = q;
-                }
-                _ => break,
-            }
-        }
-        v
-    }
-
-    /// the claim token file of the socket `sock_name` for the agent program `agent`
-    /// (the program that started the bridge): `<socket stem>.claim-<pid>`, or
-    /// `<socket stem>.claim-any` where the agent's process cannot be known
-    pub fn claim_token_name(sock_name: &str, agent: Option<u32>) -> String {
-        let stem = sock_name.strip_suffix(".sock").unwrap_or(sock_name);
-        match agent {
-            Some(p) => format!("{stem}.claim-{p}"),
-            None => format!("{stem}.claim-any"),
-        }
     }
 
     /// best effort hint for the consent dialog: the name of the program that started the
@@ -515,39 +432,6 @@ mod tests {
         assert!(!s.exists() && !s2.exists() && s3.exists());
         // what others made is left alone
         assert!(wide.exists() && elsewhere.exists() && fs::symlink_metadata(dir_for(&env)).is_ok());
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn mcp_claim_token_files_are_private_and_never_read_through_a_link() {
-        assert_eq!(claim_token_name("mcp-0123456789ab.sock", Some(42)), "mcp-0123456789ab.claim-42");
-        assert_eq!(claim_token_name("mcp-0123456789ab.sock", None), "mcp-0123456789ab.claim-any");
-        let d = tmp("tokf");
-        let f = d.join("a.claim-1");
-        write_private(&f, "abc").unwrap();
-        assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(read_private(&f, uid(), 256).as_deref(), Some("abc"));
-        assert!(read_private(&f, uid(), 2).is_none(), "over the size cap");
-        assert!(read_private(&f, uid() + 1, 256).is_none(), "not owned by that uid");
-        // a link is never read through
-        std::os::unix::fs::symlink(&f, d.join("b.claim-1")).unwrap();
-        assert!(read_private(&d.join("b.claim-1"), uid(), 256).is_none());
-        // a link where the file goes is replaced, the file it points to is left alone
-        let target = d.join("target");
-        fs::write(&target, "keep").unwrap();
-        std::os::unix::fs::symlink(&target, d.join("c.claim-1")).unwrap();
-        write_private(&d.join("c.claim-1"), "new").unwrap();
-        assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
-        assert!(fs::symlink_metadata(d.join("c.claim-1")).unwrap().file_type().is_file());
-        // a process and the ones that started it, nearest first
-        let me = std::process::id();
-        let line = lineage(me);
-        assert_eq!(line[0], me);
-        #[cfg(target_os = "linux")]
-        {
-            let parent = ppid(me).unwrap();
-            assert!(parent <= 1 || line.get(1) == Some(&parent), "{line:?}");
-        }
         let _ = fs::remove_dir_all(&d);
     }
 

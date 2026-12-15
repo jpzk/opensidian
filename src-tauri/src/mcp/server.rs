@@ -9,9 +9,8 @@
    - Each connection gets a worker thread (at most SOCK_CONNS, its first line short and soon):
      the peer uid check first (another user is dropped
      before a byte is read), then either ONE claim line (`opensidian claim`, answered
-     {"ok":true} only while access is on, for a file inside this vault, with the claim token
-     of a live session, from a process that session's agent program started: ClaimTok; shown
-     as "claimed (unverified)" and logged in the activity feed with the sending process) or an
+     {"ok":true} only while access is on and for a file inside this vault; shown as
+     "claimed (unverified)" and logged in the activity feed with the sending process) or an
      MCP session.
    - An MCP session is asked for through the native AgentConnect question when its
      `initialize` arrives: the self-reported client name, a best-effort parent process, the
@@ -102,8 +101,6 @@ pub const CLAIMS_PER_MIN: usize = 240;
 pub const DENIED: i64 = -32001;
 pub const DENIED_MSG: &str = "the user did not allow this connection in opensidian";
 pub const DISABLED_MSG: &str = "access disabled by user";
-/// the answer to a claim line for a note of this vault that does not come from a connected agent
-pub const CLAIM_REFUSED_MSG: &str = "claims for this vault are taken from a connected agent only: connect the agent (and allow it) first, then claim from a process it started";
 /// the event names the UI listens for
 pub const EV_ACTIVITY: &str = "agent:activity";
 pub const EV_SESSIONS: &str = "agent:sessions";
@@ -178,41 +175,6 @@ struct Sess {
     conn: UnixStream,
     out: Arc<Mutex<UnixStream>>,
     ready: Arc<AtomicBool>,
-    /// the session's claim token (None where none could be made)
-    claim: Option<ClaimTok>,
-}
-
-/// the claim token of one allowed socket session: 128 random bits, in memory and in a 0600
-/// file in the socket dir named for the agent program (the bridge's parent), where that
-/// program's hooks find it (bridge::claim_in). A claim line counts only with it, from a
-/// process the agent program started. The file goes with the session.
-struct ClaimTok {
-    token: String,
-    /// the agent program's pid (None where processes cannot be known: no check)
-    agent: Option<u32>,
-    file: PathBuf,
-}
-
-impl ClaimTok {
-    /// does a claim from `peer` (the claiming process: itself and its parents) with `token`
-    /// come from this session's agent?
-    fn admits(&self, token: &str, peer: &[u32]) -> bool {
-        same(self.token.as_bytes(), token.as_bytes()) && self.agent.is_none_or(|a| peer.contains(&a))
-    }
-}
-
-impl Drop for ClaimTok {
-    fn drop(&mut self) {
-        // a newer session of the same agent may have written its own token there since
-        if sock::read_private(&self.file, sock::uid(), 256).is_some_and(|t| t.trim() == self.token) {
-            let _ = std::fs::remove_file(&self.file);
-        }
-    }
-}
-
-/// constant-time equality of two tokens
-fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
 /// what one TCP session runs on: its protocol state and its host (one request at a time)
@@ -282,8 +244,6 @@ struct State {
     access: Access,
     /// claims taken in the current minute: (minute start, count)
     claims_win: (u64, usize),
-    /// claim lines refused for want of a claim token in the current minute (for the feed)
-    claims_refused_win: (u64, usize),
 }
 
 pub struct Runtime {
@@ -805,13 +765,6 @@ impl Runtime {
         sock::ensure_private_dir(&self.conf.sock_dir, self.conf.uid)?;
         let own = self.conf.sock_dir.join(sock::sock_name(Some(&self.conf.vault_id)));
         let l = sock::bind(&own, self.conf.uid)?;
-        // claim tokens of this socket left by a process that ended without cleaning up
-        let stale = format!("{}.claim-", sock::sock_name(Some(&self.conf.vault_id)).trim_end_matches(".sock"));
-        for e in std::fs::read_dir(&self.conf.sock_dir).into_iter().flatten().flatten() {
-            if e.file_name().to_str().is_some_and(|n| n.starts_with(&stale)) {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
         let mut st = self.st();
         st.on = true;
         st.policy = policy;
@@ -1190,51 +1143,11 @@ impl Runtime {
         };
         let v: Value = serde_json::from_str(first.trim()).unwrap_or(Value::Null);
         if let Some(cl) = v.get(CLAIM_KEY) {
-            let ans = self.claim_line(cl, v.get("token").and_then(Value::as_str), pid);
-            let _ = send(&out, &[ans.to_string()]);
+            let ok = serde_json::from_value::<ClaimReq>(cl.clone()).ok().and_then(|req| self.claim(&req, &claim_from(pid)));
+            let _ = send(&out, &[json!({"ok": ok.is_some(), "status": ok}).to_string()]);
             return;
         }
         self.session(c, r, out, pid, first);
-    }
-
-    /// a claim line on the socket from the process `peer`: taken only for a note of this
-    /// vault, with the claim token of a live session, from a process that session's agent
-    /// program started. The claim is labelled as the claimer names itself, "claimed
-    /// (unverified)", and shows in the activity feed with the sending process and the session
-    /// it came through. A refused claim line shows there too (at most CLAIMS_PER_MIN a minute).
-    fn claim_line(&self, cl: &Value, token: Option<&str>, peer: Option<u32>) -> Value {
-        let no = json!({"ok": false, "status": null});
-        let Ok(req) = serde_json::from_value::<ClaimReq>(cl.clone()) else { return no };
-        let Some(p) = vault_rel(&self.conf.root, Path::new(&req.path)) else { return no };
-        let lineage = peer.map(sock::lineage).unwrap_or_default();
-        let from = token.and_then(|t| {
-            let st = self.st();
-            let found = st.sessions.iter().find(|(_, s)| s.claim.as_ref().is_some_and(|c| c.admits(t, &lineage))).map(|(_, s)| s.client.clone());
-            found
-        });
-        let Some(client) = from else {
-            eprintln!("[agent] claim {}: refused, not from a connected agent", p.as_string());
-            let t0 = now_ms();
-            let n = {
-                let mut st = self.st();
-                if t0.saturating_sub(st.claims_refused_win.0) >= 60_000 {
-                    st.claims_refused_win = (t0, 0);
-                }
-                st.claims_refused_win.1 += 1;
-                st.claims_refused_win.1
-            };
-            if n <= CLAIMS_PER_MIN {
-                let name = format!("{}, {CLAIMED}", shown_name(&req.client, super::bridge::CLIENT_MAX));
-                self.record(
-                    "",
-                    json!({"at": t0, "ms": 0, "client": name, "tool": "claim", "ok": false, "error": CLAIM_REFUSED_MSG,
-                           "path": p.as_string(), "from": claim_from(peer)}),
-                );
-            }
-            return json!({"ok": false, "status": null, "refused": CLAIM_REFUSED_MSG});
-        };
-        let status = self.claim(&req, &format!("{}, through the connection of {client}", claim_from(peer)));
-        json!({"ok": status.is_some(), "status": status})
     }
 
     fn session(self: &Arc<Self>, conn: UnixStream, mut r: BufReader<UnixStream>, out: Arc<Mutex<UnixStream>>, pid: Option<u32>, first: String) {
@@ -1253,7 +1166,7 @@ impl Runtime {
             let method = msg["method"].as_str().unwrap_or("");
             if token.is_none() && method == "initialize" && msg.get("id").is_some() {
                 client = shown_name(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), NAME_MAX);
-                match self.admit(&client, hint.as_deref(), pid, &conn, &out, &ready) {
+                match self.admit(&client, hint.as_deref(), &conn, &out, &ready) {
                     Admit::Allowed(t) => {
                         server.session = t.clone();
                         host.set_agent(&client);
@@ -1327,7 +1240,7 @@ impl Runtime {
 
     /// a place in the vault's Lane, then the native AgentConnect question; Allow -> a token,
     /// the session registered. No place = Busy: nothing asked, and not a No
-    fn admit(&self, client: &str, hint: Option<&str>, pid: Option<u32>, conn: &UnixStream, out: &Arc<Mutex<UnixStream>>, ready: &Arc<AtomicBool>) -> Admit {
+    fn admit(&self, client: &str, hint: Option<&str>, conn: &UnixStream, out: &Arc<Mutex<UnixStream>>, ready: &Arc<AtomicBool>) -> Admit {
         let who = format!("{client}\u{0}{}", hint.unwrap_or(""));
         if !self.lane.lock().unwrap_or_else(|e| e.into_inner()).take(&who, Instant::now()) {
             eprintln!("[agent] connection question of {client:?} not asked: busy");
@@ -1346,7 +1259,6 @@ impl Runtime {
             return Admit::Denied;
         }
         let (Some(t), Ok(conn)) = (token(), conn.try_clone()) else { return Admit::Denied };
-        let claim = self.claim_token(pid);
         {
             let mut st = self.st();
             // switched off while the question was up: nothing to admit to
@@ -1357,33 +1269,12 @@ impl Runtime {
             let id = st.next_id;
             st.sessions.insert(
                 t.clone(),
-                Sess { id, client: client.to_string(), hint: hint.map(str::to_string), since_ms: now_ms(), last: None, conn, out: Arc::clone(out), ready: Arc::clone(ready), claim },
+                Sess { id, client: client.to_string(), hint: hint.map(str::to_string), since_ms: now_ms(), last: None, conn, out: Arc::clone(out), ready: Arc::clone(ready) },
             );
         }
         eprintln!("[agent] connection of {client:?} (self-reported) allowed");
         self.emit_sessions();
         Admit::Allowed(t)
-    }
-
-    /// a claim token for a session whose bridge is the process `bridge`, written for its
-    /// agent program (the bridge's parent). None where that program is unknown on a system
-    /// that should know it, or the file cannot be written: the session works, its claims
-    /// are refused.
-    fn claim_token(&self, bridge: Option<u32>) -> Option<ClaimTok> {
-        let agent = match bridge {
-            Some(b) => Some(sock::ppid(b).filter(|a| *a > 1)?),
-            None if cfg!(target_os = "linux") => return None,
-            None => None,
-        };
-        let token = token()?;
-        let file = self.conf.sock_dir.join(sock::claim_token_name(&sock::sock_name(Some(&self.conf.vault_id)), agent));
-        match sock::write_private(&file, &token) {
-            Ok(()) => Some(ClaimTok { token, agent, file }),
-            Err(e) => {
-                eprintln!("[agent] claim token not written: {e}");
-                None
-            }
-        }
     }
 
     /// one TCP connection, on its own thread, holding one of the vault's slots: requests
@@ -2025,104 +1916,15 @@ mod tests {
         t.rt.apply(&access(&t, true, "suggest")).unwrap();
         let ours = req(&t.root.join("A.md"), b"# A\n\napples\n");
         let theirs = req(Path::new("/etc/hostname"), b"x");
-        // the hook's agent is connected (its one question); the claims ask nothing more
-        let (_agent, tok) = agent(&t);
-        let asked = t.asked.lock().unwrap().len();
         for (r, ok) in [(ours, true), (theirs, false)] {
             let mut c = C::open(&t);
-            c.send(json!({ CLAIM_KEY: r, "token": tok }));
+            c.send(json!({ CLAIM_KEY: r }));
             assert_eq!(c.recv().unwrap()["ok"], ok);
             assert!(c.recv().is_none(), "one line, then closed");
         }
-        assert_eq!(t.asked.lock().unwrap().len(), asked, "a claim is no session: nothing asked");
+        assert!(t.asked.lock().unwrap().is_empty(), "a claim is no session: nothing asked");
         assert_eq!(t.rt.tools.state().claims.pending().len(), 1);
         t.rt.stop();
-    }
-
-    /// an allowed session of this test process, as the bridge of an agent program (our
-    /// parent), and the claim token written for it
-    fn agent(t: &T) -> (C, String) {
-        let mut c = C::open(t);
-        assert!(c.init().get("result").is_some(), "allowed");
-        let f = t.dir.join(sock::claim_token_name(&sock::sock_name(Some(&t.rt.conf.vault_id)), sock::ppid(std::process::id())));
-        let tok = fs::read_to_string(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
-        (c, tok)
-    }
-
-    #[test]
-    fn mcp_server_claim_lines_count_only_from_a_connected_agent() {
-        let t = setup("claimnone", true);
-        t.rt.apply(&access(&t, true, "suggest")).unwrap();
-        let ours = req(&t.root.join("A.md"), b"# A\n\napples\n");
-        let try_line = |line: Value| {
-            let mut c = C::open(&t);
-            c.send(line);
-            c.recv().unwrap()["ok"].clone()
-        };
-        // nobody connected: a claim counts neither bare nor with a made-up token
-        assert_eq!(try_line(json!({ CLAIM_KEY: ours })), false);
-        assert_eq!(try_line(json!({ CLAIM_KEY: ours, "token": "00112233445566778899aabbccddeeff" })), false);
-        // an agent connected: a bare claim line still does not count
-        let mut s = C::open(&t);
-        assert!(s.init().get("result").is_some(), "allowed");
-        assert_eq!(try_line(json!({ CLAIM_KEY: ours })), false);
-        assert!(t.rt.tools.state().claims.pending().is_empty(), "nothing claimed");
-        drop(s);
-        t.rt.stop();
-    }
-
-    #[test]
-    fn mcp_server_claim_token_is_made_on_allow_for_the_agent_and_goes_with_its_session() {
-        let t = setup("claimtok", true);
-        t.rt.apply(&access(&t, true, "suggest")).unwrap();
-        let (s, tok) = agent(&t);
-        let f = t.dir.join(sock::claim_token_name(&sock::sock_name(Some(&t.rt.conf.vault_id)), sock::ppid(std::process::id())));
-        assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600, "the token file is private");
-        assert!(tok.len() == 32 && tok.bytes().all(|b| b.is_ascii_hexdigit()), "128 random bits: {tok}");
-        let ours = req(&t.root.join("A.md"), b"# A\n\napples\n");
-        let line = |tok: &str| {
-            let mut c = C::open(&t);
-            c.send(json!({ CLAIM_KEY: ours, "token": tok }));
-            c.recv().unwrap()
-        };
-        // another token: refused, and the answer says why
-        let wrong: String = tok.chars().rev().collect();
-        let a = line(&wrong);
-        assert_eq!(a["ok"], false);
-        assert_eq!(a["refused"], CLAIM_REFUSED_MSG);
-        // the session's own token from a process its agent program started: taken, and the
-        // activity feed shows it unverified, with the sending process and the session it came
-        // through; the refused one is there too
-        assert_eq!(line(&tok)["ok"], true);
-        assert_eq!(t.rt.tools.state().claims.pending().len(), 1);
-        let feed = t.rt.activity();
-        assert!(
-            feed.iter().any(|e| e["tool"] == "claim" && e["ok"] == true && e["client"] == "hook, claimed (unverified)"
-                && e["from"].as_str().is_some_and(|f| f.ends_with("through the connection of Codex"))),
-            "{feed:?}"
-        );
-        assert!(feed.iter().any(|e| e["tool"] == "claim" && e["ok"] == false && e["error"] == CLAIM_REFUSED_MSG), "{feed:?}");
-        // the session ends: the file goes, the token counts no more
-        drop(s);
-        let end = Instant::now() + Duration::from_secs(5);
-        while f.exists() && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert!(!f.exists(), "the token file goes with the session");
-        assert_eq!(line(&tok)["ok"], false);
-        assert_eq!(t.rt.tools.state().claims.pending().len(), 1, "nothing more claimed");
-        t.rt.stop();
-    }
-
-    #[test]
-    fn mcp_claim_token_counts_only_from_the_agent_programs_processes() {
-        let tok = "ab".repeat(16);
-        let c = ClaimTok { token: tok.clone(), agent: Some(4242), file: PathBuf::from("/nonexistent/claim") };
-        assert!(c.admits(&tok, &[9, 4242, 7]), "a process the agent program started");
-        assert!(!c.admits(&tok, &[9, 7]), "not started by the agent program");
-        assert!(!c.admits(&"ac".repeat(16), &[4242]), "another token");
-        assert!(!c.admits("", &[4242]), "no token");
-        assert!(!c.admits(&tok[..31], &[4242]), "a shorter token");
     }
 
     #[test]
@@ -2255,11 +2057,9 @@ mod tests {
         vec![(0, a, "unknown".into()), (a, b, kind.into())]
     }
 
-    /// a claim line as the agent's hook sends it: with the token of a connected agent
     fn claim_line(t: &T, path: &Path, text: &[u8]) -> Value {
-        let (_agent, tok) = agent(t);
         let mut c = C::open(t);
-        c.send(json!({ CLAIM_KEY: req(path, text), "token": tok }));
+        c.send(json!({ CLAIM_KEY: req(path, text) }));
         c.recv().unwrap()
     }
 

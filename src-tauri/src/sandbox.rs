@@ -739,6 +739,12 @@ mod tests {
         fn read_cfg(&self) -> serde_json::Value {
             crate::cfgstore::read_value_in(&self.locks, &self.cfg)
         }
+        fn upd_state(&self, ops: &[crate::cfgstore::Op]) -> Result<(), String> {
+            crate::cfgstore::update_state_in(&self.locks, &self.cfg.with_file_name(crate::updates::STATE_FILE), ops).map(|_| ())
+        }
+        fn read_upd_state(&self) -> serde_json::Value {
+            crate::cfgstore::read_value_in(&self.locks, &self.cfg.with_file_name(crate::updates::STATE_FILE))
+        }
         fn list_dirs(&self, path: &str) -> Vec<String> {
             let mut v: Vec<String> = fs::read_dir(path).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
             v.sort();
@@ -1049,14 +1055,14 @@ mod tests {
         assert!(rb.find("refused_dialog(&body)").unwrap() < rb.find("std::process::exit(REFUSED_EXIT)").unwrap(), "exit after the dialog, always");
     }
 
-    /// Settings › Security shows the state Rust reports, in all six locales: every secsb-* key is
+    /// Settings › Security shows the state Rust reports, in every shipped locale: every secsb-* key is
     /// in every locale file, the English text is the page's fallback, and the page knows exactly
     /// the three states state_of() can answer
     #[test]
     fn ll293_settings_row_strings_in_every_locale_and_the_page_reads_rust() {
         let keys = ["secsb-section", "secsb-label", "secsb-enforced", "secsb-not-enforced", "secsb-off", "secsb-desc-enforced", "secsb-desc-not-enforced", "secsb-desc-off"];
         let ui = include_str!("../../ui/security.js");
-        for lang in ["en", "zh-CN", "ko", "ru", "es", "ja"] {
+        for lang in crate::i18n::LANGS.iter().map(|l| l.0) {
             let src = crate::i18n::ftl(lang).unwrap_or_else(|| panic!("{lang}"));
             for k in keys {
                 let line = src.lines().find(|l| l.starts_with(&format!("{k} = "))).unwrap_or_else(|| panic!("{lang} lacks {k}"));
