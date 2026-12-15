@@ -1087,13 +1087,25 @@
           const ms = Number(waitTime) > 0 ? Number(waitTime) : 0;
           p.showT = setTimeout(() => popShow(this), ms);
         }
+        // hover-editor 0.11.31 (and any ophidian-style plugin) builds its popover WITHOUT this constructor:
+        // `class extends mixin(HoverPopover)` where the mixin returns Object.setPrototypeOf(new Component, new.target.prototype),
+        // then assigns this.hoverEl = createDiv(...) and reads it back. Stock's hoverEl / state are plain fields, so that
+        // works there; here the accessors had no record -> the write was dropped, hoverEl read undefined
+        // (J12g [pi18r-err] 'E.addEventListener', hover-editor main.js:14:24379). A write ADOPTS such an instance.
         get hoverEl() { const p = pops.get(this); return p ? p.el : undefined; }
-        set hoverEl(el) { const p = pops.get(this); if (p && el instanceof HTMLElement) p.el = el; }
+        set hoverEl(el) { const p = popRec(this); if (el instanceof HTMLElement) p.el = el; }
         get state() { const p = pops.get(this); return p ? p.state : undefined; }
-        set state(s) { const p = pops.get(this); if (p) p.state = s; }
+        set state(s) { popRec(this).state = s; }
         onShow() {}
         onHide() {}
         hide() { popHide(this); }
+      }
+      // the record of a popover that never ran the HoverPopover constructor (see hoverEl): no element, no timers,
+      // no target listeners of ours - the subclass owns all of that; popHide still releases it
+      function popRec(hp) {
+        let p = pops.get(hp);
+        if (!p) { p = { el: null, state: PopoverState.Showing, parent: null, target: null, pos: null, showT: null, hideT: null, off: [] }; pops.set(hp, p); }
+        return p;
       }
       function popShow(hp) {
         const p = pops.get(hp); if (!p) return;
@@ -1144,7 +1156,7 @@
         const shown = p.state !== PopoverState.Showing;
         p.state = PopoverState.Hidden;
         for (const f of p.off.splice(0)) try { f(); } catch (_) {}
-        p.el.remove();
+        if (p.el) p.el.remove();
         if (p.parent && p.parent.hoverPopover === hp) p.parent.hoverPopover = null;
         if (shown) safe("hover popover onHide", () => hp.onHide());
         safe("hover popover unload", () => hp.unload());
