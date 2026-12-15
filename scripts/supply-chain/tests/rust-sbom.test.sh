@@ -70,4 +70,38 @@ echo '{}' >"$t/notmeta.json"
 expect_fail "--metadata that is not cargo metadata fails closed" "not cargo metadata" \
   "$R" --metadata "$t/notmeta.json" "$fx/Cargo.lock"
 
+# path-crate exception (rel-blockers F): a source-less crate in NO node/edge of the target graph
+# (libloading, winapi here) is listed unverified + excluded; everything else stays fail-closed.
+# pathify <lock> <name> [git]: drop source+checksum of <name> (or give it a git source)
+pathify() { awk -v n="$2" -v g="${3:-}" '
+  /^name = /   { cur = ($0 == "name = \"" n "\"") }
+  cur && /^source = / { if (g != "") print "source = \"git+https://example.invalid/x?rev=1#abc\""; next }
+  cur && /^checksum = / { next }
+  { print }' "$1"; }
+pathify "$fx/Cargo.lock" libloading >"$t/pl.lock"
+grep -A2 '^name = "libloading"' "$t/pl.lock" | grep -q '^source\|^checksum' && bad "fixture: libloading source not removed"
+"$R" --metadata "$fx/metadata.json" --resolve "$fx/resolve.json" --target x86_64-unknown-linux-gnu "$t/pl.lock" >"$t/pl.json" \
+  || bad "F: path crate outside the target graph refused"
+check "F: path crate outside the graph -> unverified-source, no hash, no download link, scope excluded" "$t/pl.json" \
+  '[.components[] | select(.name == "libloading")] as $c | ($c | length) == 1
+   and $c[0].hashes == null and $c[0].externalReferences == null and $c[0].scope == "excluded"
+   and any($c[0].properties[]; .name == "opensidian:unverified-source")'
+check "F: no other component carries unverified-source" "$t/pl.json" \
+  '[.components[] | select(any(.properties[]?; .name == "opensidian:unverified-source")) | .name] == ["libloading"]'
+"$R" --graph "$fx/resolve.json" "$t/pl.lock" >"$t/plg.json" || bad "F: --graph alone refused the outside path crate"
+check "F: --graph alone: exception applied, no scope added" "$t/plg.json" \
+  '[.components[] | select(any(.properties[]?; .name == "opensidian:unverified-source")) | .name] == ["libloading"]
+   and all(.components[]; .scope == null)'
+expect_fail "F (red): same path crate WITHOUT a graph fails closed" "without a crates.io source: libloading" "$R" "$t/pl.lock"
+pathify "$fx/Cargo.lock" glib >"$t/pg.lock"
+expect_fail "F (red): path crate IN the target graph (glib, required) fails closed" "without a crates.io source: glib" \
+  "$R" --resolve "$fx/resolve.json" "$t/pg.lock"
+expect_fail "F (red): path crate on a dev edge of the graph (sha2) fails closed" "without a crates.io source: sha2" \
+  "$R" --resolve "$fx/resolve.json" "$t/path.lock"
+pathify "$fx/Cargo.lock" winapi git >"$t/gw.lock"
+expect_fail "F (red): git crate outside the graph (winapi) still fails closed" "without a crates.io source: winapi" \
+  "$R" --resolve "$fx/resolve.json" "$t/gw.lock"
+expect_fail "F (red): --graph without a resolve graph fails closed" "no resolve graph" \
+  "$R" --graph "$t/nores.json" "$t/pl.lock"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "FAILURES"; exit 1; }
