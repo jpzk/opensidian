@@ -755,7 +755,19 @@
     };
     /* the bytes of a new, empty plain drawing (upstream JSON envelope, via the codec) */
     const newFileText = async () => (await loadCodec()).serializeDrawing({ elements: [], appState: {}, files: {} }, null, "excalidraw");
-    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, loadLog, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries, persistAppState };
+    /* goal excal-new: write every open drawing's pending edit NOW (a debounce timer still armed, or a write in
+       flight) — the app quit / vault switch flush (main.js leaveVault). -> the paths still dirty afterwards (the
+       write failed; each view already shows its "could not be saved" error) */
+    const flush = async () => {
+      const left = [];
+      for (const v of [...views]) {
+        if (!(v.dirty || v.saving || v.tmr)) continue;
+        try { await v.save(); } catch (e) { console.error("[excalidraw] flush:", e); }
+        if (v.dirty) left.push(v.path || "?");
+      }
+      return left;
+    };
+    return { plugin, flush, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, loadLog, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries, persistAppState };
   }
 
   /* the appState filter, pure (no host): unit-tested against the REAL vendored bundle (excal_bundle.test.mjs) */
