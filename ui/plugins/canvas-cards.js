@@ -68,9 +68,15 @@
     for (const [u, r] of MEDIA.live) {
       if (r.m.isConnected && r.m.getClientRects().length) continue;
       URL.revokeObjectURL(u); MEDIA.live.delete(u);
-      if (!r.m.isConnected || r.cc.blob !== u) continue;
+      if (r.cc.blob !== u) continue;
+      // T2 0910-dev media: a player whose element LEFT the document is released too. Since #519 a closed
+      // plugin-view tab closes its view (main.js loadActive -> PVHOST.sweepShown -> closeRec removes the
+      // board), so its media elements are detached, not merely hidden. Revoking the URL alone left each
+      // detached <video>/<audio> holding its WebKit/GStreamer pipeline (its queue threads): the threads of
+      // every board closed in a session piled up to RLIMIT_NPROC and the next fork/thread failed.
       try { r.m.pause(); r.m.removeAttribute("src"); r.m.load(); } catch (_) {}
-      r.cc.blob = ""; r.cc.state = ""; r.arm();
+      r.cc.blob = ""; r.cc.state = "";
+      if (r.m.isConnected) r.arm();   // still on a board (its tab hidden): the lazy read re-arms
     }
     if (!MEDIA.live.size && MEDIA.timer) { clearInterval(MEDIA.timer); MEDIA.timer = 0; }
   }

@@ -6364,6 +6364,9 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     let b = b.initialization_script(&i18n_init_js());
     // #281: the boot theme is on <html> before the first paint (style.css keys the pre-JS palette on it)
     let b = b.initialization_script(&theme_init_js(get_theme().as_deref()));
+    // t2fix-b links: is the screen composited, on <html data-oscomp> before ui/boot.js (Round needs a compositor)
+    let cj = comp_init_js(screen_composited());
+    let b = if cj.is_empty() { b } else { b.initialization_script(&cj) };
     // census-gate: the title census exists only when opted in (census.rs); off = no script, no flag
     let b = if census::on() { b.initialization_script(census::INIT_JS) } else { b };
     #[cfg(feature = "devui")]
@@ -10672,6 +10675,31 @@ fn theme_init_js(stored: Option<&str>) -> String {
     )
 }
 
+/* t2fix-b links (T2 0910-dev): ui/boot.js (#510) keeps html AND body clear and body clipped on Linux
+   until main.js knows the corners, because a Round window must never paint its 4 corner pixels. Round
+   needs a compositor (main.js wcPaint), and on an X11 screen WITHOUT one that clear start left the
+   editor pane see-through after the class went (old frames stayed in it: links' alias never read). So
+   the page learns at document start whether the screen is composited (gdk_screen_is_composited, the
+   same read as win_state / present_dmabuf_scope); boot.js stays opaque on "0". Unknown (no GDK
+   display, not Linux): no script, boot.js as before. The value is a closed set: "0" | "1". */
+fn comp_init_js(comp: Option<bool>) -> String {
+    match comp {
+        Some(c) => format!("document.documentElement.setAttribute(\"data-oscomp\",\"{}\");", u8::from(c)),
+        None => String::new(),
+    }
+}
+
+/// page_window runs in setup, on the main thread (GDK is main-thread only)
+#[cfg(target_os = "linux")]
+fn screen_composited() -> Option<bool> {
+    use gdk::prelude::*;
+    gdk::Display::default().map(|d| d.default_screen().is_composited())
+}
+#[cfg(not(target_os = "linux"))]
+fn screen_composited() -> Option<bool> {
+    None
+}
+
 /// #220: the window's i18n boot data, run before any page script (ui/i18n.js): the
 /// setting, the env's language, the list, and the English + resolved .ftl sources,
 /// so the first paint is already translated without an IPC round trip.
@@ -12807,6 +12835,21 @@ mod tests {
             assert!(js.starts_with("(function(){") && js.ends_with("})();"), "not one self-contained statement: {js}");
             assert!(!js.contains("document.body"), "body does not exist at document start: {js}");
         }
+    }
+
+    /// t2fix-b links: the compositor flag is a closed set on <html>, no script when unknown, and it is
+    /// added at creation (before build), so it is there before ui/boot.js reads it
+    #[test]
+    fn comp_init_js_marks_html_before_boot_js() {
+        assert_eq!(comp_init_js(Some(false)), "document.documentElement.setAttribute(\"data-oscomp\",\"0\");");
+        assert_eq!(comp_init_js(Some(true)), "document.documentElement.setAttribute(\"data-oscomp\",\"1\");");
+        assert_eq!(comp_init_js(None), "");
+        let src = include_str!("main.rs");
+        let a = src.find("fn page_window(").expect("page_window");
+        let pw = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        let init = pw.find(concat!("comp_init_js(screen_", "composited())")).expect("no compositor init script at creation");
+        assert!(init < pw.find(".build()?").expect("build"), "the compositor init script is added after the window is built");
+        assert!(include_str!("../../ui/boot.js").contains("de.getAttribute(\"data-oscomp\") !== \"0\""), "boot.js does not read it");
     }
 
     /// #281 negative: junk / hostile stored values never reach the script text (closed set)

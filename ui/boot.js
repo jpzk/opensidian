@@ -26,7 +26,13 @@
      is clipped by nothing: (28 28 28) in the corners) and the cover is rounded; main.js wcPaint drops
      the class once the corners are known (a square window then paints them, a Round one never did).
      Elsewhere the window is opaque and rounds natively: the inline colour on <html> as before. */
-  var lx = /Linux|X11|BSD/.test(navigator.platform) && !/Mac|Win/.test(navigator.platform);
+  /* ...but only a COMPOSITED screen can ever be Round (main.js wcPaint: round needs wcSt.comp). main.rs
+     page_window puts gdk_screen_is_composited on <html data-oscomp> before any script; on a screen without a
+     compositing manager ("0") the corners are always painted, so the boot is opaque like elsewhere. There the
+     clear html/body + clip-path start left the editor pane see-through after the class went: old frames
+     stayed in it (quick switcher, the previous note), so Live Preview's alias 'Nick' never read on the box
+     (T2 0910-dev links; J12 Lc: this branch off -> alias green). No attribute (an older backend): as before. */
+  var lx = /Linux|X11|BSD/.test(navigator.platform) && !/Mac|Win/.test(navigator.platform) && de.getAttribute("data-oscomp") !== "0";
   if (lx) {
     var st = document.createElement("style");
     st.id = "os-bootcss";
