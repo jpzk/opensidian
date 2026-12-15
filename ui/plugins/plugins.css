@@ -9,6 +9,8 @@
    element unless a plugin created it. */
 .notice-container { position: fixed; top: 38px; right: 12px; z-index: 80; display: flex;
   flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none }
+/* RTL UI (<html dir=rtl>): notices stack on the start edge, mirrored. */
+[dir=rtl] .notice-container { right: auto; left: 12px; align-items: flex-start }
 /* #344: stock's inverted notice — --background-modifier-message card, light ink, no frame, in both modes.
    :where() keeps it at one class (.notice), so a theme's own `.notice { color }` (AnuPpuccin) wins as in stock. */
 :where(.notice-container) .notice { pointer-events: auto; max-width: 360px; padding: 10px 14px;
@@ -25,7 +27,7 @@
   max-height: 76vh; overflow: auto; padding: 18px 20px; background: var(--bg-elevated);
   color: var(--text-chrome); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 8px 28px var(--shadow-popover) }
-.os-plugin-modal .modal-close-button { position: absolute; top: 8px; right: 10px; width: 20px;
+.os-plugin-modal .modal-close-button { position: absolute; top: 8px; inset-inline-end: 10px; width: 20px;
   height: 20px; cursor: pointer; color: var(--text-chrome-muted) }
 .os-plugin-modal .modal-close-button::before { content: "\2715"; font-size: 14px }
 .os-plugin-modal .modal-title { font-weight: 600; font-size: 15px; margin: 0 24px 10px 0 }
@@ -67,7 +69,7 @@
 .suggestion-item.mod-complex .suggestion-flair { display: flex; align-items: center; color: var(--text-faint) }
 .os-plugin-modal .prompt-instructions { display: flex; gap: 12px; padding: 6px 14px; font-size: 12px; color: var(--text-chrome-muted) }
 .os-plugin-modal .prompt-instructions:empty { display: none }
-.os-plugin-modal .prompt-instruction-command { font-weight: 600; margin-right: 4px }
+.os-plugin-modal .prompt-instruction-command { font-weight: 600; margin-inline-end: 4px }
 
 /* Setting / toggle / icon classes are Obsidian's names, and the app's own graph controls card reuses
    them (main.js gcSlider/gcToggle, style.css .graph-controls): unscoped, these rules leaked into the
@@ -88,7 +90,7 @@
 :where(#spage, .os-plugin-modal) .setting-item-description .mod-warning { color: var(--text-warning) }
 :where(#spage, .os-plugin-modal) .setting-item-control { flex: 0 0 auto; display: flex; align-items: center; gap: 8px }
 :where(#spage, .os-plugin-modal) .setting-item-control:has(> .setting-item-error) { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px }
-:where(#spage, .os-plugin-modal) .setting-item-error { flex: 1 0 100%; text-align: right; font-size: 12px; color: var(--text-warning) }
+:where(#spage, .os-plugin-modal) .setting-item-error { flex: 1 0 100%; text-align: end; font-size: 12px; color: var(--text-warning) }
 :where(#spage, .os-plugin-modal) .setting-item-heading .setting-item-name { font-weight: 600 }
 /* a SettingGroup heading (templater "Syntax highlighting", "User scripts", ...) is a section title above its rows, as in stock: larger and semibold */
 :where(#spage, .os-plugin-modal) .setting-group-heading-text { font-size: 16px; font-weight: 600; color: var(--text-chrome); padding-top: 12px }
@@ -96,7 +98,7 @@
 :where(#spage, .os-plugin-modal) .setting-group-heading:not([hidden]) { display: flex; align-items: center; gap: 8px; min-height: 28px }
 :where(#spage, .os-plugin-modal) .setting-group-heading-text { flex: 1 1 auto; min-width: 0 }
 :where(#spage, .os-plugin-modal) .setting-group-heading-text:empty { padding-top: 0 }
-:where(#spage, .os-plugin-modal) .setting-group-controls { display: flex; align-items: center; gap: 4px; margin-left: auto }
+:where(#spage, .os-plugin-modal) .setting-group-controls { display: flex; align-items: center; gap: 4px; margin-inline-start: auto }
 :where(#spage, .os-plugin-modal) .setting-item.is-disabled { opacity: .5; pointer-events: none }
 :where(#spage, .os-plugin-modal) .setting-item-control input[type=text], :where(#spage, .os-plugin-modal) .setting-item-control input[type=search],
 :where(#spage, .os-plugin-modal) .setting-item-control textarea, :where(#spage, .os-plugin-modal) .setting-item-control select.dropdown {
@@ -108,8 +110,8 @@
 /* a plugin <button class="dropdown"> (excalidraw's font picker opens a Menu from it) wears the select look:
    field background, left-aligned label, an up/down chevron at the right edge */
 :where(#spage, .os-plugin-modal) .setting-item-control button.dropdown { position: relative; background: var(--bg-base);
-  text-align: left; padding: 4px 26px 4px 8px; min-height: 28px }
-:where(#spage, .os-plugin-modal) .setting-item-control button.dropdown::after { content: ""; position: absolute; right: 7px;
+  text-align: start; padding: 4px 8px; padding-inline-end: 26px; min-height: 28px }
+:where(#spage, .os-plugin-modal) .setting-item-control button.dropdown::after { content: ""; position: absolute; inset-inline-end: 7px;
   top: 50%; width: 12px; height: 12px; margin-top: -6px; background: var(--text-chrome-muted);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center / contain no-repeat }
@@ -117,10 +119,10 @@
 :where(#spage, .os-plugin-modal) .setting-item-control button.mod-warning, .os-plugin-modal button.mod-warning { color: var(--text-error) }
 :where(#spage, .os-plugin-modal) .checkbox-container { position: relative; width: 34px; height: calc(var(--toggle-s-thumb-height, 14px) + 2 * var(--toggle-s-border-width, 2px)); border-radius: 9px;
   background: var(--border); cursor: pointer; flex: 0 0 auto }
-:where(#spage, .os-plugin-modal) .checkbox-container::after { content: ""; position: absolute; top: var(--toggle-s-border-width, 2px); left: var(--toggle-s-border-width, 2px); width: 14px;
+:where(#spage, .os-plugin-modal) .checkbox-container::after { content: ""; position: absolute; top: var(--toggle-s-border-width, 2px); inset-inline-start: var(--toggle-s-border-width, 2px); width: 14px;
   height: 14px; border-radius: 50%; background: var(--text-chrome-muted); transition: left .1s }
 :where(#spage, .os-plugin-modal) .checkbox-container.is-enabled { background: var(--interactive-accent) }
-:where(#spage, .os-plugin-modal) .checkbox-container.is-enabled::after { left: calc(var(--toggle-s-width, 34px) - var(--toggle-s-thumb-width, 14px) - var(--toggle-s-border-width, 2px)); background: var(--text-on-accent) }
+:where(#spage, .os-plugin-modal) .checkbox-container.is-enabled::after { inset-inline-start: calc(var(--toggle-s-width, 34px) - var(--toggle-s-thumb-width, 14px) - var(--toggle-s-border-width, 2px)); background: var(--text-on-accent) }
 :where(#spage) .checkbox-container:not(.is-disabled):active::after { opacity: var(--toggle-thumb-opacity-active, 1) }
 :where(#spage, .os-plugin-modal) .checkbox-container input { display: none }
 :where(#spage, .os-plugin-modal) .checkbox-container.is-disabled { opacity: .5; pointer-events: none }
@@ -130,9 +132,9 @@
 #ribbon .os-plugin-ribbon { cursor: pointer }
 #ribbon .os-plugin-ribbon svg { width: 18px; height: 18px; display: block; margin: 0 auto }
 
-.os-plugin-statusbar { position: fixed; right: 0; bottom: 0; z-index: 30; display: flex; gap: 10px;
+.os-plugin-statusbar { position: fixed; inset-inline-end: 0; bottom: 0; z-index: 30; display: flex; gap: 10px;
   padding: 2px 10px; font-size: 12px; color: var(--text-chrome-muted); background: var(--bg-sidebar);
-  border-top: 1px solid var(--border); border-left: 1px solid var(--border); border-top-left-radius: 6px }
+  border-top: 1px solid var(--border); border-inline-start: 1px solid var(--border); border-start-start-radius: 6px }
 .os-plugin-statusbar:empty { display: none }
 body.os-has-plugin-status #main .status { bottom: 30px }
 
@@ -214,7 +216,7 @@ body.os-has-plugin-status #main .status { bottom: 30px }
   background: color-mix(in srgb, var(--canvas-color) 8%, transparent) }  /* translucent even when coloured (.is-themed alone is opaque) */
 .canvas-node-group > .canvas-node-label { font-size: 16px }
 .canvas-file-embed { padding: 0 8px }
-.canvas-controls { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; z-index: 2 }
+.canvas-controls { position: absolute; inset-inline-end: 8px; top: 8px; display: flex; gap: 4px; z-index: 2 }
 .canvas-controls.cvn-stack.cvn-stack .canvas-control svg { width: var(--canvas-controls-icon-size, 16px); height: var(--canvas-controls-icon-size, 16px) }
 .canvas-controls .canvas-control svg.gi { stroke-width: var(--canvas-controls-icon-stroke, 1.6px) }
 .canvas-controls .canvas-control svg:not(.gi) { stroke-width: var(--canvas-controls-icon-stroke, 2px) }
@@ -234,7 +236,7 @@ body.os-has-plugin-status #main .status { bottom: 30px }
 .cvx-foot { display: flex; justify-content: flex-end; margin-top: 8px }
 .cvx-go { padding: 4px 16px; cursor: pointer }
 /* top5-func: a plugin setting tab's SettingTab.icon in the Settings sidebar (ui/plugins/settings.js nav) */
-.snavi-icon { display: inline-flex; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px }
+.snavi-icon { display: inline-flex; width: 14px; height: 14px; margin-inline-end: 6px; vertical-align: -2px }
 .snavi-icon > svg { width: 14px; height: 14px }
 /* goal cvf-menus1: the canvas context menus (canvas-menus.js tags them .canvas-card-menu-ctx):
    an icon column on every row, a check mark after a checked setting, disabled rows dimmed */
@@ -255,7 +257,7 @@ body.os-has-plugin-status #main .status { bottom: 30px }
 .canvas-control svg.gi, .canvas-selection-btn svg.gi { width: 14px; height: 14px; vertical-align: -2px; pointer-events: none }
 .sctl.cpgear svg.gi { width: 16px; height: 16px; display: block; pointer-events: none }
 .canvas-settings-check svg.gi, .cvsp-chk svg.gi { width: 12px; height: 12px; vertical-align: -2px; pointer-events: none }
-.cvsp-chk { margin-right: 6px }
+.cvsp-chk { margin-inline-end: 6px }
 /* plug-top5: an icon setIcon/getIcon made has a size of its own (an unsized inline svg fills its
    container: Obsidian Tasks' search-box filter icon is absolutely positioned and covered the pane).
    Zero specificity, so every sized icon rule above still wins. */
@@ -280,11 +282,11 @@ body.os-has-plugin-status #main .status { bottom: 30px }
 :where(.os-pv) :where(.tree-item-self.is-clickable) { cursor: pointer }
 :where(.os-pv) :where(.tree-item-self:hover) { background: var(--background-modifier-hover); color: var(--text-normal) }
 :where(.os-pv) :where(.tree-item-inner) { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-:where(.os-pv) :where(.tree-item-icon, .collapse-icon) { position: absolute; left: 6px; display: inline-flex; color: var(--text-faint) }
+:where(.os-pv) :where(.tree-item-icon, .collapse-icon) { position: absolute; inset-inline-start: 6px; display: inline-flex; color: var(--text-faint) }
 :where(.os-pv) :where(.tree-item-icon, .collapse-icon) :where(svg) { width: 12px; height: 12px; transition: transform .1s }
 :where(.os-pv) :where(.is-collapsed) > :where(.tree-item-self) :where(.collapse-icon svg) { transform: rotate(calc(var(--direction, 1) * -90deg)) }
 :where(.os-pv) :where(.tree-item-flair) { flex: 0 0 auto; color: var(--text-faint) }
-:where(.os-pv) :where(.tree-item-children) { padding-left: 12px }
+:where(.os-pv) :where(.tree-item-children) { padding-inline-start: 12px }
 :where(.os-pv) :where(.tree-item-self) :where(.buttons) :where(.clickable-icon) { padding: 2px }
 :where(.os-pv) :where(.tree-item-self) :where(.clickable-icon) > :where(svg) { width: 14px; height: 14px }
 :where(.os-pv) :where(textarea, input[type="text"], input[type="search"]) { box-sizing: border-box; width: 100%; padding: 4px 8px; font: inherit; font-size: 13px;

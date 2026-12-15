@@ -131,20 +131,21 @@
       n.appendChild(d);
     };
     // #425 (stock 1.13.7): Options ends "... Keychain, Core plugins, Community plugins"; ours' Security stays last
-    entry("core", "Core plugins");
-    entry("community", "Community plugins");
+    const nk = (id, en) => (window.I18N ? I18N.tk(id, en) : en);   // app-i18n: these nav labels are not in the settings table (snav-* / snavh-*)
+    entry("core", nk("snav-core", "Core plugins"));
+    entry("community", nk("snav-community", "Community plugins"));
     // agent access (MCP) is a core plugin: its row in Core plugins, its page (pane "agent", ui/agent.js) in the Core plugins group below while on
-    entry("security", "Security");   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
+    entry("security", nk("snav-security", "Security"));   // #144: Options > Security (ui/security.js), a recorded addition: stock has none
     // #425: the CORE PLUGINS group = the enabled core plugins that have an options pane, a-z (none -> no heading)
     const cg = CORE_SPLIT.group(coreInfo());
     if (cg.length) {
-      const hc = el("div", "snavh", "Core plugins"); hc.dataset.cp = "1";
+      const hc = el("div", "snavh", nk("snavh-core-plugins", "Core plugins")); hc.dataset.cp = "1";
       n.appendChild(hc);
       for (const c of cg) entry(c.pane, c.pane === "agent" && window.I18N ? I18N.tk("agent-nav", "Agent access") : c.name);   // agent access (MCP): its page title in every locale
     }
     const tabs = setting.pluginTabs.filter(t => t && t.id);
     if (!tabs.length) return;
-    const h = el("div", "snavh", "Community plugins"); h.dataset.cp = "1";
+    const h = el("div", "snavh", nk("snavh-community-plugins", "Community plugins")); h.dataset.cp = "1";
     n.appendChild(h);
     for (const t of tabs.slice().sort((a, b) => String(a.name).localeCompare(String(b.name))))
       entry("plg:" + t.id, String(t.name || t.id), t.icon);
@@ -369,14 +370,19 @@
      Its rows are not settings rows: sRowsShown / sEnabledShown stay what they were.
      Census: [cpa:<grants>,<outdated>,<seq>] on the community pane once the list answered, and
      [cpar:<x>,<y>] = the centre of the first Revoke button (the harness clicks it). */
-  let saList = null, saSeq = 0, saBusy = false;
+  /* dev-red3: every rebuild of the community pane (host.refresh after a native "allow plugin code"
+     answer, a Revoke) makes a NEW, empty card while saList still held the last answer: [cpa:] named
+     grants the page did not show and [cpar:] was missing until the list call came back (spawnconsent
+     red on develop fae97a01, JD1). The card now shows the last answer at once (saLast, no seq bump)
+     and the fresh answer replaces it, so the page and the census never disagree. */
+  let saList = null, saSeq = 0, saBusy = false, saLast = null;
   function buildAllowed(pg) {
     if (typeof inv !== "function") return;
     const sec = el("div", "ssec", "Allowed programs"); sec.id = "cpallowh";
     const note = el("div", "sdesc cpa-note"); note.id = "cpallownote";
     const card = el("div", "scard"); card.id = "cpallow";
     pg.append(sec, note, card);
-    const paint = r => {
+    const paint = (r, cached) => {
       if (!card.isConnected) return;
       note.textContent = String(r && r.note || "");
       card.innerHTML = "";
@@ -394,9 +400,10 @@
         r2.dataset.grant = String(g.plugin) + "|" + String(g.program);
         r2.dataset.status = String(g.status || "");
       }
-      saList = gs; saSeq++; updateTitle();
+      saList = gs; if (!cached) { saLast = r; saSeq++; } updateTitle();
     };
-    inv("spawn_allow_list").then(paint, e => { note.textContent = "Allowed programs: " + String(e && e.message || e); });
+    if (saLast) paint(saLast, true);
+    inv("spawn_allow_list").then(r => paint(r, false), e => { note.textContent = "Allowed programs: " + String(e && e.message || e); });
   }
   async function revokeAllowed(g) {
     if (saBusy) return; saBusy = true;

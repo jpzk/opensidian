@@ -70,8 +70,22 @@ pub enum Op {
     /// applied here only for a known field, so even a forged Op cannot write anything else.
     SecuritySet(String, bool),
     /// #294 F-58: raise "updateSeen" (updates::SEEN_KEY) to this version, never lower
-    /// it (updates::apply_seen). Sent ONLY by updates::update_check.
+    /// it (updates::apply_seen). Sent ONLY by updates::check_remembered (StateSeen).
+    /// dev-red3: an UPDATE-STATE Op (is_update_state): applied only to the update state file
+    /// (apply_state, updates::state_path), never to ~/.opensidian.json (apply refuses it).
     UpdateSeen(String),
+    /// goal update-check: claim the automatic check slot, "updateAutoLast" = {"t": unix seconds,
+    /// "id": claimant}. Sent ONLY by updates::claim_state (it reads the key back: the last writer
+    /// goes on) and by updates::migrate. Update-state Op, like UpdateSeen.
+    UpdateAutoClaim(u64, String),
+    /// goal update-check: raise "updateDismissed" (updates::DISMISSED_KEY), never lower it
+    /// (updates::apply_dismissed). Sent ONLY by updates::update_dismiss and updates::migrate.
+    /// Update-state Op, like UpdateSeen.
+    UpdateDismissed(String),
+    /// dev-red3: drop the update bookkeeping keys (SEEN_KEY, AUTO_LAST_KEY, DISMISSED_KEY) that a
+    /// build before dev-red3 kept in ~/.opensidian.json. Sent ONLY by updates::migrate, AFTER their
+    /// values are in the update state file. A config Op: it removes those keys, writes nothing.
+    UpdateForget,
     /// #295: Settings › Security › Microphone ("ask" | "always" | "off"). Sent ONLY by security_mic_set
     /// after security::mic_validate (and, for a weakening change — off -> ask, off / ask -> always —
     /// the native confirm); applied here only for a
@@ -102,22 +116,57 @@ pub fn push_recent(mut list: Vec<String>, path: &str) -> Vec<String> {
     list
 }
 
+/* dev-red3: the update check's bookkeeping (the 24 h throttle claim, the dismissed version, the
+   highest verified version) is NOT a user setting and does not live in ~/.opensidian.json. That
+   file is the user's settings; the automatic check runs on every start, and a config that changes
+   by itself a few seconds after start (a) is churn in a file people keep in dotfile repos and (b)
+   broke every "this did not touch the config" proof (harness agentdeny / agentconsent: the
+   consent Cancel / Deny paths must leave it byte-identical). These Ops go to the update state
+   file (updates::state_path, next to the config) through apply_state; apply (the config) refuses
+   them, so no caller — nor a forged Op from a confined window — can put them back there. */
+/// the Ops that belong to the update state file, not to the config
+pub fn is_update_state(op: &Op) -> bool {
+    matches!(op, Op::UpdateSeen(_) | Op::UpdateAutoClaim(..) | Op::UpdateDismissed(_))
+}
+
+/// the update state file's apply: ONLY the update-state Ops; anything else is refused
+pub fn apply_state(v: &mut Value, ops: &[Op]) {
+    if !v.is_object() {
+        *v = serde_json::json!({});
+    }
+    for op in ops {
+        match op {
+            Op::UpdateSeen(ver) => crate::updates::apply_seen(v, ver),
+            Op::UpdateAutoClaim(t, id) => v[crate::updates::AUTO_LAST_KEY] = serde_json::json!({"t": t, "id": id}),
+            Op::UpdateDismissed(ver) => crate::updates::apply_dismissed(v, ver),
+            other => eprintln!("[updstate] refused {other:?}"),
+        }
+    }
+}
+
 pub fn apply(v: &mut Value, ops: &[Op]) {
     if !v.is_object() {
         *v = serde_json::json!({});
     }
     for op in ops {
         match op {
+            Op::UpdateSeen(_) | Op::UpdateAutoClaim(..) | Op::UpdateDismissed(_) => eprintln!("[cfg] refused {op:?}: update bookkeeping lives in the update state file"),
+            Op::UpdateForget => {
+                if let Some(o) = v.as_object_mut() {
+                    for k in [crate::updates::SEEN_KEY, crate::updates::AUTO_LAST_KEY, crate::updates::DISMISSED_KEY] {
+                        o.remove(k);
+                    }
+                }
+            }
             // #74: the grants are written by their own Ops only — a generic write naming the
             // key (Set / SetIn / MergeIn / InsertIn) can neither add nor wipe one
             Op::Set(k, _) | Op::MergeIn(k, _, _) | Op::SetIn(k, _, _) | Op::InsertIn(k, _, _) if k == crate::spawn_allow::KEY || k == crate::security::KEY || k == crate::plugin_pins::KEY || k == crate::mcp::cfg::KEY => {
                 eprintln!("[cfg] refused a generic write of {k}");
             }
-            Op::Set(k, _) | Op::MergeIn(k, _, _) | Op::SetIn(k, _, _) | Op::InsertIn(k, _, _) if k == crate::updates::SEEN_KEY => {
+            Op::Set(k, _) | Op::MergeIn(k, _, _) | Op::SetIn(k, _, _) | Op::InsertIn(k, _, _) if k == crate::updates::SEEN_KEY || k == crate::updates::AUTO_LAST_KEY || k == crate::updates::DISMISSED_KEY => {
                 eprintln!("[cfg] refused a generic write of {k}");
             }
             Op::Agent(c) => crate::mcp::cfg::apply(v, c),
-            Op::UpdateSeen(ver) => crate::updates::apply_seen(v, ver),
             Op::SpawnAllowAdd(g) => crate::spawn_allow::apply_add(v, g),
             Op::SpawnAllowRevoke { vault, plugin, program } => crate::spawn_allow::apply_revoke(v, vault, plugin, program),
             Op::PluginPinSet { vault, plugin, pin } => crate::plugin_pins::apply_set(v, vault, plugin, pin),
@@ -345,6 +394,16 @@ fn write_in_place(t: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// read-modify-write `cfg` under the exclusive lock in `lock_dir`
 pub fn update_in(lock_dir: &Path, cfg: &Path, ops: &[Op]) -> Result<Wrote, String> {
+    update_with(lock_dir, cfg, ops, apply)
+}
+
+/// dev-red3: the same locked read-modify-write + atomic 0600 rename for the update state file
+/// (updates::state_path), applied with apply_state: only the update-state Ops land there
+pub fn update_state_in(lock_dir: &Path, state: &Path, ops: &[Op]) -> Result<Wrote, String> {
+    update_with(lock_dir, state, ops, apply_state)
+}
+
+fn update_with(lock_dir: &Path, cfg: &Path, ops: &[Op], apply: fn(&mut Value, &[Op])) -> Result<Wrote, String> {
     let lf = open_lock(lock_dir, cfg).map_err(|e| format!("cfg lock {}: {e}", lock_dir.display()))?;
     lf.lock().map_err(|e| format!("cfg lock: {e}"))?;
     let t = target(cfg);
@@ -767,6 +826,53 @@ mod tests {
         drop(held);
         replace_retrying(&tmpf, &t, 3, std::time::Duration::from_millis(5)).unwrap();
         assert_eq!(fs::read_to_string(&t).unwrap(), "new");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// dev-red3 (develop 57d9c2f4 RED: harness agentdeny "~/.opensidian.json changed in the burst",
+    /// agentconsent "changed after Cancel"): the update check's throttle / dismiss / seen bookkeeping
+    /// is not a user setting. Applied to the CONFIG its Ops change nothing; the config keeps only
+    /// what the user set.
+    #[test]
+    fn update_bookkeeping_never_lands_in_the_user_config() {
+        let mut v = serde_json::json!({"last": "/v", "theme": "dark", "updateAuto": true});
+        let before = v.clone();
+        apply(&mut v, &[Op::UpdateAutoClaim(1_765_700_000, "7-1".into()), Op::UpdateDismissed("0.9.7".into()), Op::UpdateSeen("0.9.7".into())]);
+        assert_eq!(v, before, "an update bookkeeping Op wrote into ~/.opensidian.json");
+    }
+
+    /// dev-red3: the bookkeeping file is written like the config (locked RMW, atomic rename, 0600),
+    /// takes ONLY the update Ops, and a write of it leaves the config file untouched
+    #[test]
+    fn update_state_file_is_its_own_owner_only_file_and_takes_only_update_ops() {
+        let d = tmp("updstate");
+        let (cfg, state, locks) = (d.join(".opensidian.json"), d.join(".opensidian-updates.json"), d.join("locks"));
+        let cfg_bytes = r#"{"theme":"light","list":["/a"]}"#;
+        fs::write(&cfg, cfg_bytes).unwrap();
+        let ops = [
+            Op::UpdateAutoClaim(1_765_700_000, "7-1".into()),
+            Op::UpdateDismissed("0.9.7".into()),
+            Op::UpdateSeen("0.9.7".into()),
+            Op::Set("theme".into(), serde_json::json!("dark")),
+            Op::PushRecent("/b".into()),
+            Op::UpdateForget,
+        ];
+        assert_eq!(update_state_in(&locks, &state, &ops), Ok(Wrote::Renamed));
+        assert_eq!(fs::read_to_string(&cfg).unwrap(), cfg_bytes, "writing the update state changed the config");
+        let s = read_value_in(&locks, &state);
+        assert_eq!(s, serde_json::json!({"updateAutoLast": {"t": 1_765_700_000u64, "id": "7-1"}, "updateDismissed": "0.9.7", "updateSeen": "0.9.7"}), "only the update Ops apply: {s}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&state).unwrap().permissions().mode() & 0o777, 0o600, "the update state file is not owner-only");
+        }
+        assert_ne!(lock_file(&locks, &cfg), lock_file(&locks, &state), "one lock for two files");
+        let strays: Vec<_> = fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).filter(|n| n.to_string_lossy().contains(".tmp.")).collect();
+        assert!(strays.is_empty(), "temp left behind: {strays:?}");
+        // the config Op that ends a migration drops exactly the three keys
+        let mut v = serde_json::json!({"theme": "dark", "updateAuto": false, "updateSeen": "0.9.6", "updateDismissed": "0.9.6", "updateAutoLast": {"t": 1, "id": "x"}});
+        apply(&mut v, &[Op::UpdateForget]);
+        assert_eq!(v, serde_json::json!({"theme": "dark", "updateAuto": false}));
         let _ = fs::remove_dir_all(&d);
     }
 }

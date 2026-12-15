@@ -48,7 +48,14 @@
       ["jit", false, "The JavaScript JIT compiler. Off: slower, a smaller attack surface. Needs a restart."],
     ]],
   ];
-  const WHY = { lockdown: "Lockdown mode", offline: "Allow network (off)", canvas: "HTML canvas", restart: "a restart" };
+  /* app-i18n: every painted string of this page goes through I18N (locales sec-*), the English literal
+     as the fallback; a toggle name is sec-<field lowercased> (i18n.rs pins each en one to security.rs FIELDS) */
+  const SEC_I18 = window.I18N;   // captured at load, before any plugin script
+  const st = (id, args, en) => { try { const s = SEC_I18 && SEC_I18.t(id, args); if (s && s !== id) return s; } catch (_) {} return en; };
+  const WHY_EN = { lockdown: ["sec-lockdown", "Lockdown mode"], offline: ["sec-why-offline", "Allow network (off)"], canvas: ["sec-canvas", "HTML canvas"], restart: ["sec-why-restart", "a restart"] };
+  const why = k => WHY_EN[k] ? st(WHY_EN[k][0], null, WHY_EN[k][1]) : k;
+  const SEC_HEAD = { "Network": "sec-section-network", "Media and rendering": "sec-section-media", "Plugins and clipboard": "sec-section-plugins", "Engine": "sec-section-engine" };
+  const fname = f => st("sec-" + String(f).toLowerCase(), null, (R && R.names && R.names[f]) || f);
   const shown = (f, inv0) => { const v = !!R.stored[f]; return inv0 ? !v : v; };
   const snap = () => { try { window.opensidianSecurity = Object.freeze(Object.assign({ lockdown: !!R.lockdown }, R.effective)); } catch (_) {} };
   function publish() {
@@ -104,14 +111,14 @@
     try {
       if (typeof leaveVault === "function") {
         const lost = await leaveVault();
-        if (lost && lost.length) { if (typeof say === "function") say("Not restarting: " + lost.join(", ") + " could not be saved."); return; }
+        if (lost && lost.length) { if (typeof say === "function") say(st("sec-restart-unsaved", { files: lost.join(", ") }, "Not restarting: " + lost.join(", ") + " could not be saved.")); return; }
       }
       document.body.inert = true;
       await inv("security_restart");
     } catch (e) {
       document.body.inert = false;
       console.error("[sec] restart:", e);
-      if (typeof say === "function") say("Restart: " + String(e && e.message || e));
+      if (typeof say === "function") say(st("sec-restart-failed", { error: String(e && e.message || e) }, "Restart: " + String(e && e.message || e)));
     }
   }
   function lockdownDialog() {
@@ -119,17 +126,17 @@
     ldOpen = true;
     const box = el("div"); box.id = "ldbox"; box.className = "modal-container";
     const card = el("div", "modal"); card.id = "ldcard"; box.appendChild(card);
-    card.appendChild(el("div", "ldtitle", "Turn on Lockdown mode?"));
-    card.appendChild(el("div", "ldq", LD_BREAKS));
+    card.appendChild(el("div", "ldtitle", st("sec-ld-title", null, "Turn on Lockdown mode?")));
+    card.appendChild(el("div", "ldq", st("sec-ld-breaks", null, LD_BREAKS)));
     const lab = el("label", "ldclip"); const cb = el("input"); cb.type = "checkbox"; cb.id = "ld-clip";
     cb.checked = !!(R && R.stored.lockdownClipboard);
-    lab.append(cb, document.createTextNode(" Also turn off the clipboard (copy, cut and paste stop working in the app too)"));
+    lab.append(cb, document.createTextNode(" " + st("sec-ld-clip", null, "Also turn off the clipboard (copy, cut and paste stop working in the app too)")));
     card.appendChild(lab);
-    card.appendChild(el("div", "ldsay", "Lockdown applies after a restart: the JavaScript JIT is read only when the app starts."));
+    card.appendChild(el("div", "ldsay", st("sec-ld-restart", null, "Lockdown applies after a restart: the JavaScript JIT is read only when the app starts.")));
     const btns = el("div", "ldbtns"); card.appendChild(btns);
-    const no = el("button", "mod-cancel", "Cancel"); no.id = "ld-no";
-    const later = el("button", "", "Turn on, restart later"); later.id = "ld-later";
-    const now = el("button", "mod-cta", "Turn on and restart now"); now.id = "ld-now";
+    const no = el("button", "mod-cancel", st("sec-ld-cancel", null, "Cancel")); no.id = "ld-no";
+    const later = el("button", "", st("sec-ld-later", null, "Turn on, restart later")); later.id = "ld-later";
+    const now = el("button", "mod-cta", st("sec-ld-now", null, "Turn on and restart now")); now.id = "ld-now";
     btns.append(no, later, now);
     /* PR #193 review: the dialog owns the keyboard while it is up. A WINDOW capture listener
        runs before every document handler — the settings modal's own (hkKey: Escape = close
@@ -172,8 +179,8 @@
     window.__osLockdown = !!R.lockdown;
     let m = document.getElementById("seclock");
     if (R.lockdown && !m) {
-      m = el("div", "status-bar-item", "Lockdown"); m.id = "seclock";
-      m.title = "Lockdown mode is on (Settings › Security › Lockdown mode)";
+      m = el("div", "status-bar-item", st("sec-lockdown-marker", null, "Lockdown")); m.id = "seclock";
+      m.title = st("sec-lockdown-marker-title", null, "Lockdown mode is on (Settings › Security › Lockdown mode)");
       // PR #193 review: a fixed pill painted over the vault name. It is its own row of the left
       // sidebar now, right above the vault bar, so the vault name keeps its full width (inside
       // the bar it squeezed the name to an ellipsis); body (fixed) only if the bar does not exist.
@@ -219,7 +226,7 @@
   async function set(f, on) {
     if (busy) return; busy = true;
     try { R = await inv("security_set", { field: f, on }); publish(); }
-    catch (e) { console.error("[sec] set " + f + ":", e); if (typeof say === "function") say("Security: " + String(e && e.message || e)); }
+    catch (e) { console.error("[sec] set " + f + ":", e); if (typeof say === "function") say(st("sec-error", { error: String(e && e.message || e) }, "Security: " + String(e && e.message || e))); }
     busy = false;
     if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "security") build(document.getElementById("spage"));
   }
@@ -238,14 +245,14 @@
     if (!pg) return;
     pg.innerHTML = ""; pg.className = "rows";
     if (!R) {
-      pg.appendChild(el("div", "sempty", "Loading…"));
+      pg.appendChild(el("div", "sempty", st("sec-loading", null, "Loading…")));
       refresh().then(() => { if (settingsOpen && sPane === "security") build(document.getElementById("spage")); },
-                     e => { pg.innerHTML = ""; pg.appendChild(el("div", "sempty", "Security settings could not be read: " + String(e && e.message || e))); });
+                     e => { pg.innerHTML = ""; pg.appendChild(el("div", "sempty", st("sec-unreadable", { error: String(e && e.message || e) }, "Security settings could not be read: " + String(e && e.message || e)))); });
       return;
     }
     nRows = 0; nForced = 0;
     for (const [sec, rows] of GROUPS) {
-      if (sec) pg.appendChild(el("div", "ssec", sec));
+      if (sec) pg.appendChild(el("div", "ssec", st(SEC_HEAD[sec], null, sec)));
       const card = el("div", "scard"); pg.appendChild(card);
       for (const [f, invert, desc] of rows) {
         // forced = security.rs forced_by: lockdown, canvas, and Allow network off (offline) for
@@ -256,12 +263,12 @@
         r.dataset.sec = f;
         if (lock) r.setAttribute("aria-disabled", "true");
         const info = el("div", "sinfo");
-        info.appendChild(el("div", "slabel", R.names[f] || f));
-        info.appendChild(el("div", "sdesc", desc));
-        if (lock) info.appendChild(el("div", "sdesc ssecforced", "Forced " + ((invert ? !R.effective[f] : R.effective[f]) ? "on" : "off") + " by " + (WHY[forced] || forced) + "."));
+        info.appendChild(el("div", "slabel", fname(f)));
+        info.appendChild(el("div", "sdesc", st("sec-" + f.toLowerCase() + "-desc", null, desc)));
+        if (lock) info.appendChild(el("div", "sdesc ssecforced", ((invert ? !R.effective[f] : R.effective[f]) ? st("sec-forced-on", { name: why(forced) }, "Forced on by " + why(forced) + ".") : st("sec-forced-off", { name: why(forced) }, "Forced off by " + why(forced) + "."))));
         if ((R.restartPending || []).includes(f)) {
-          const rp = el("div", "sdesc ssecrestart", "Applies after restart. ");
-          const rb = el("button", "mod-cta ssecrestartbtn", "Restart now"); rb.dataset.sec = f;
+          const rp = el("div", "sdesc ssecrestart", st("sec-restart-applies", null, "Applies after restart.") + " ");
+          const rb = el("button", "mod-cta ssecrestartbtn", st("sec-restart-now", null, "Restart now")); rb.dataset.sec = f;
           rb.onclick = ev => { ev.stopPropagation(); restartNow(); };
           rp.appendChild(rb);
           info.appendChild(rp);
@@ -270,7 +277,7 @@
           const cb = el("label", "sdesc ssecclip");
           const box = el("input"); box.type = "checkbox"; box.checked = !!R.stored.lockdownClipboard;
           box.onchange = () => set("lockdownClipboard", box.checked);
-          cb.append(box, document.createTextNode(" Also turn off the clipboard"));
+          cb.append(box, document.createTextNode(" " + st("sec-clip-also", null, "Also turn off the clipboard")));
           info.appendChild(cb);
         }
         r.appendChild(info);
@@ -325,7 +332,7 @@
   async function setMic(v) {
     if (busy) return; busy = true;
     try { R = await inv("security_mic_set", { value: v }); publish(); }
-    catch (e) { console.error("[sec] set microphone:", e); if (typeof say === "function") say("Security: " + String(e && e.message || e)); }
+    catch (e) { console.error("[sec] set microphone:", e); if (typeof say === "function") say(st("sec-error", { error: String(e && e.message || e) }, "Security: " + String(e && e.message || e))); }
     busy = false;
     if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "security") build(document.getElementById("spage"));
   }
@@ -342,7 +349,7 @@
     const info = el("div", "sinfo");
     info.appendChild(el("div", "slabel", tr("secmic-label", null, M.name || "Microphone")));
     info.appendChild(el("div", "sdesc", tr("secmic-desc", null, "Ask: the Audio recorder asks in a separate system window before every recording. Always allow: recordings start without that window (you confirm this choice once, in a system window). Off: every recording is refused and no window is shown. While the microphone is on, the window title starts with \"● Recording\".")));
-    if (lock) info.appendChild(el("div", "sdesc ssecforced", tr("secmic-forced", { name: WHY[M.forced] || M.forced }, "Forced off by " + (WHY[M.forced] || M.forced) + ".")));
+    if (lock) info.appendChild(el("div", "sdesc ssecforced", tr("secmic-forced", { name: why(M.forced) }, "Forced off by " + (why(M.forced)) + ".")));
     r.appendChild(info);
     const cur = lock ? M.effective : M.stored;
     const seg = el("div", "sctl ssecmicseg");
@@ -378,7 +385,7 @@
   async function setDev(f, v) {
     if (busy) return; busy = true;
     try { R = await inv("security_dev_set", { field: f, value: v }); publish(); }
-    catch (e) { console.error("[sec] set " + f + ":", e); if (typeof say === "function") say("Security: " + String(e && e.message || e)); }
+    catch (e) { console.error("[sec] set " + f + ":", e); if (typeof say === "function") say(st("sec-error", { error: String(e && e.message || e) }, "Security: " + String(e && e.message || e))); }
     busy = false;
     if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "security") build(document.getElementById("spage"));
   }
@@ -395,7 +402,7 @@
       const info = el("div", "sinfo");
       info.appendChild(el("div", "slabel", tr(t[0], null, t[1])));
       info.appendChild(el("div", "sdesc", tr(t[2], null, t[3]) + " " + tr("secdev-values", null, "Ask: every request is asked in a separate system window. Always allow: granted without that window (you confirm this choice once, in a system window). Off: every request is refused and no window is shown.")));
-      if (lock) info.appendChild(el("div", "sdesc ssecforced", tr("secmic-forced", { name: WHY[M.forced] || M.forced }, "Forced off by " + (WHY[M.forced] || M.forced) + ".")));
+      if (lock) info.appendChild(el("div", "sdesc ssecforced", tr("secmic-forced", { name: why(M.forced) }, "Forced off by " + (why(M.forced)) + ".")));
       r.appendChild(info);
       const cur = lock ? M.effective : M.stored;
       const seg = el("div", "sctl ssecmicseg");
