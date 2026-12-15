@@ -1127,7 +1127,7 @@ criteria = "safe-to-deploy"
 notes = "transitive via Mozilla fluent (fluent-bundle / intl-memoizer); no trusted published audit exists; temporary, revisit by 2027-02-19"
 
 [[exemptions.serde]]
-version = "1.0.229"
+version = "1.0.228"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde-untagged]]
@@ -1135,11 +1135,11 @@ version = "0.1.9"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_core]]
-version = "1.0.229"
+version = "1.0.228"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_derive]]
-version = "1.0.229"
+version = "1.0.228"
 criteria = "safe-to-deploy"
 
 [[exemptions.serde_derive_internals]]
