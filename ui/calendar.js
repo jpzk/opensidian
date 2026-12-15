@@ -8,7 +8,7 @@
      shared-core commands only, so it works in the desktop and the web build alike.
    - View: a right-sidebar tab (#rtab-cal / #rpane-cal), never a plugin-API view type, so the community plugin's
      "calendar" view type, its commands (calendar:*) and its CSS (#calendar-container) cannot clash with ours
-     (ours: calendar-core:*, .oscal-*). Ribbon icon + "Calendar: Open view" show it; a second call adds nothing.
+     (ours: calendar-core:*, .oscal-*). "Calendar: Open view" shows it (no ribbon icon since 2026-12-14); a second call adds nothing.
    - Cells: 6 rows x 7 days, adjacent-month days included; dots = clamp(floor(words / wordsPerDot), 1, 5) for a
      day with a note (none when wordsPerDot <= 0), one hollow dot for an unfinished "- [ ]" / "* [ ]" task.
      Only the <= 48 notes the grid shows are read (cached by name; a write / vault event drops that one entry):
@@ -130,20 +130,10 @@ var CAL = null;
     for (const d of paths) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); s.appendChild(p); }
     return s;
   };
-  const ICON = ["M8 2v4", "M16 2v4", "M3 10h18", "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M9 16l2 2 4-4"];
-  let btn = null;
+  /* No ribbon (left sidebar) icon, on or off (operator 2026-12-14): Calendar lives in the right sidebar tab and
+     "Calendar: Open view". btn stays null, so sync() and the census ([cal:rib=0], no [ribbon:calendar@]) follow. */
+  const btn = null;
   function chrome() {
-    if (!btn) {
-      const rb = document.getElementById("ribbon");
-      if (rb) {
-        btn = document.createElement("button");
-        btn.id = "calribbonbtn"; btn.hidden = true;
-        btn.appendChild(svg(ICON));
-        btn.addEventListener("click", () => { openView().catch(e => console.error("[calendar] ribbon:", e)); });
-        rb.appendChild(btn);
-      }
-    }
-    if (btn) { const t = tk("cal-ribbon", "Open calendar"); btn.title = t; btn.setAttribute("aria-label", t); }
     const tab = document.getElementById("rtab-cal");
     if (tab) { const t = tk("cal-name", "Calendar"); tab.title = t; tab.setAttribute("aria-label", t); }
   }

@@ -10718,6 +10718,7 @@ function canvasTok() {
   const dirs = [...document.querySelectorAll("#tree .trow.folder")].filter(vis).slice(0, 8);   // where "New canvas" (folder menu) is right-clicked
   if (rows.length && dirs.length) t += " [cvdir:" + dirs.map(r => esc(r.dataset.folder) + "@" + c(r)).join("|") + "]";
   if (vis(cvRibbonBtn)) t += " [ribbon:canvas@" + c(cvRibbonBtn) + "]";   // cv-vault CV-108
+  if (typeof exRibbonBtn !== "undefined" && vis(exRibbonBtn)) t += " [ribbon:excal@" + c(exRibbonBtn) + "]";   // excore: the "Create new drawing" ribbon button
   t += cvEmbTok();                                                       // cv-vault CV-139
   t += cvGflTok();                                                       // cvf-links CVR-A-102
   let v = null;
