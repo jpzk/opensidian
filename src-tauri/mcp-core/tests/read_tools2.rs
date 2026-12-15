@@ -212,3 +212,70 @@ fn ui_show_refuses_bad_targets() {
     assert!(a.err("ui_show", json!({"view": "search"})).contains("query"));
     assert!(a.host.ui_log.is_empty());
 }
+
+#[test]
+fn vault_changes_cursor_is_bound_to_the_session() {
+    let h = vault();
+    let tools = opensidian_mcp_core::exec::VaultTools::new();
+    let mut a = Agent::join(Policy::with_mode(Mode::Read), h.clone(), tools.clone(), "s1");
+    let mut b = Agent::join(Policy::with_mode(Mode::Read), h, tools, "s2");
+    let ca = a.ok("vault_changes", json!({}))["next_cursor"].as_str().unwrap().to_string();
+    // a cursor made up by the agent is refused, not read as a position
+    for forged in ["0", "1", "18446744073709551615", "c0000"] {
+        let e = a.err("vault_changes", json!({"cursor": forged}));
+        assert!(e.contains("cursor"), "{forged}: {e}");
+    }
+    // another session's cursor is refused too
+    let e = b.err("vault_changes", json!({"cursor": ca}));
+    assert!(e.contains("cursor"), "{e}");
+    // the session's own cursor still works
+    assert_eq!(a.ok("vault_changes", json!({"cursor": ca}))["changes"], json!([]));
+}
+
+#[test]
+fn vault_changes_never_returns_history_from_before_the_session() {
+    let mut h = vault();
+    h.edit_as("Welcome.md", "# Welcome\n\nold private words\n", "user");
+    h.delete_as("Projects/Plan.md", "user");
+    let mut a = Agent::new(Mode::Read, h);
+    // no cursor the agent can send reaches back before its session
+    let c = a.ok("vault_changes", json!({}))["next_cursor"].as_str().unwrap().to_string();
+    for cur in [c.as_str(), "0", "1", "2"] {
+        let r = a.call("vault_changes", json!({"cursor": cur}));
+        assert!(!r.to_string().contains("old private"), "{cur}: {r}");
+        assert!(!r.to_string().contains("Plan"), "{cur}: {r}");
+    }
+}
+
+#[test]
+fn vault_changes_hides_text_of_notes_moved_out_or_deleted_since() {
+    let mut a = excluding_private();
+    let c = a.ok("vault_changes", json!({}))["next_cursor"].as_str().unwrap().to_string();
+    a.host.edit_as("Welcome.md", "# Welcome\n\nmoved secret\n", "user");
+    a.host.move_as("Welcome.md", "Private/Welcome.md", "user");
+    a.host.edit_as("Notes/Gone.md", "deleted secret\n", "user");
+    a.host.delete_as("Notes/Gone.md", "user");
+    let r = a.ok("vault_changes", json!({"cursor": c}));
+    let s = r.to_string();
+    assert!(!s.contains("secret"), "{r}");
+    assert!(!s.contains("Private"), "{r}");
+    let ch = r["changes"].as_array().unwrap();
+    // each shows up once, as gone
+    assert_eq!(ch.len(), 2, "{r}");
+    assert_eq!((ch[0]["path"].as_str(), ch[0]["kind"].as_str()), (Some("Welcome.md"), Some("deleted")));
+    assert_eq!((ch[1]["path"].as_str(), ch[1]["kind"].as_str()), (Some("Notes/Gone.md"), Some("deleted")));
+    assert!(ch.iter().all(|c| c.get("diff").is_none()), "{r}");
+}
+
+#[test]
+fn vault_changes_names_the_agent_of_a_direct_write_the_app_recorded() {
+    // a direct write of another agent session (or one before a restart): the app's
+    // history names the agent, the feed must not call it the user's
+    let mut a = Agent::new(Mode::Read, vault());
+    let c = a.ok("vault_changes", json!({}))["next_cursor"].as_str().unwrap().to_string();
+    a.host.edit_as("Welcome.md", "# Welcome\n\nby the other agent\n", "agent:codex");
+    let r = a.ok("vault_changes", json!({"cursor": c}));
+    let ch = r["changes"].as_array().unwrap();
+    assert_eq!(ch.len(), 1, "{r}");
+    assert_eq!(ch[0]["origin"], json!({"kind": "agent", "client": "codex", "how": "direct"}), "{r}");
+}

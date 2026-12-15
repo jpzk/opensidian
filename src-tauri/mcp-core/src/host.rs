@@ -125,7 +125,8 @@ pub struct ChangeRecord {
     /// text after (None for deleted files or binary content)
     pub new_text: Option<String>,
     /// who the app knows made it: "user" for edits in the editor,
-    /// "external" for the watcher; None when the core wrote it (the core
+    /// "external" for the watcher, "agent:<name>" for a direct write of an
+    /// agent session; None when the core wrote it (the core
     /// then reports its own provenance)
     pub origin: Option<String>,
 }
@@ -206,7 +207,8 @@ pub trait Host {
     fn create_text(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError>;
 
     /// File recovery hook: keep `text` of `path` as a restorable snapshot
-    /// before the core replaces it with a direct agent edit.
+    /// before the core replaces it with a direct agent edit. An error refuses the
+    /// edit: the core writes only after this returned Ok.
     fn snapshot(&mut self, path: &VaultPath, text: &str) -> Result<(), HostError>;
 
     fn exists(&self, path: &VaultPath) -> bool;
@@ -334,6 +336,16 @@ impl MemHost {
         let p = VaultPath::parse(path).expect("valid test path");
         if let Some(old) = self.files.remove(&p) {
             self.record(&p, ChangeKind::Deleted, Some(old), None, Some(origin));
+        }
+    }
+
+    /// Simulate moving a file outside the core.
+    pub fn move_as(&mut self, from: &str, to: &str, origin: &str) {
+        let f = VaultPath::parse(from).expect("valid test path");
+        let t = VaultPath::parse(to).expect("valid test path");
+        if let Some(text) = self.files.remove(&f) {
+            self.files.insert(t.clone(), text.clone());
+            self.record(&t, ChangeKind::Moved(f), Some(text.clone()), Some(text), Some(origin));
         }
     }
 

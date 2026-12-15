@@ -2874,8 +2874,9 @@ html.os-mac #stabs { padding-top: 30px }
 #frcard .file-recovery-list-item-header { padding: 6px 8px; border-radius: 5px; cursor: pointer; margin-bottom: 2px }
 #frcard .file-recovery-list-item-header .fr-date { font-size: 13px }
 #frcard .file-recovery-list-item-header .fr-size { font-size: 11px; color: var(--text-quiet) }
+#frcard .file-recovery-list-item-header .fr-by { font-size: 11px; color: var(--text-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #frcard .file-recovery-list-item-header.is-active { background: var(--accent-mauve); color: var(--bg-base) }
-#frcard .file-recovery-list-item-header.is-active .fr-size { color: inherit; opacity: .85 }
+#frcard .file-recovery-list-item-header.is-active .fr-size, #frcard .file-recovery-list-item-header.is-active .fr-by { color: inherit; opacity: .85 }
 #frcard .fr-right { flex: 1; display: flex; flex-direction: column; min-width: 0 }
 #frcard .fr-head { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 44px 0 16px; border-bottom: 1px solid var(--border) }
 #frcard .fr-head[hidden] { display: none }

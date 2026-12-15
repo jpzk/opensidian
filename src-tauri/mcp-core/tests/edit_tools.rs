@@ -19,6 +19,7 @@ fn edit() -> Agent {
 #[test]
 fn note_edit_writes_snapshots_and_labels_agent() {
     let mut a = edit();
+    let c0 = a.ok("vault_changes", json!({}))["next_cursor"].clone();
     let before = a.text("Welcome.md");
     let h = a.hash("Welcome.md");
     let r = a.ok(
@@ -41,7 +42,7 @@ fn note_edit_writes_snapshots_and_labels_agent() {
     let agent = o["origins"]["agent"].as_f64().unwrap();
     assert!(agent > 0.0 && agent < 1.0, "{o}");
     // the change feed shows the write as a direct agent edit
-    let c = a.ok("vault_changes", json!({"cursor": "0"}));
+    let c = a.ok("vault_changes", json!({"cursor": c0}));
     let last = c["changes"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["path"], "Welcome.md");
     assert_eq!(last["origin"]["kind"], "agent");

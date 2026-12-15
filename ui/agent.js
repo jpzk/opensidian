@@ -274,6 +274,14 @@
     if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
     r.appendChild(toggle(!!R.enabled, () => set({ enabled: !R.enabled }), tr("agent-switch", "Agent access")));
     coarse(card);
+    // agent edits need File recovery for this vault (never switched on from here)
+    if (R.fileRecovery === false && (R.mode === "edit" || d.mode === "edit")) {
+      const n = el("div", "sdesc agentfrnote",
+        tr("agent-edit-needs-recovery", "File recovery is off for this vault: agent edits are refused until you turn File recovery on."));
+      n.dataset.agent = "recovery-off";
+      n.setAttribute("role", "note");
+      info.appendChild(n);
+    }
 
     // connected clients
     card = section(pg, "agent-section-clients", "Connected clients");

@@ -797,6 +797,7 @@ impl Runtime {
                 match self.admit(&client, hint.as_deref(), &conn, &out, &ready) {
                     Some(t) => {
                         server.session = t.clone();
+                        host.set_agent(&client);
                         server.denied = Some(self.denied_hook());
                         token = Some(t);
                     }
@@ -1074,6 +1075,7 @@ impl Runtime {
         let mut server = Server::for_vault(&label, policy, self.tools.clone());
         server.denied = Some(self.denied_hook());
         let mut host = AppHost::new(self.conf.root.clone(), Arc::clone(&self.index), Arc::clone(&self.shared));
+        host.set_agent(&client);
         let lines = server.handle_line(&mut host, &msg.to_string());
         let res = lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == msg.get("id"));
         let Some(res) = res else { return (500, None, Vec::new()) };
@@ -1536,6 +1538,7 @@ mod tests {
     #[test]
     fn mcp_watch_note_edit_seen_by_the_watcher_stays_agent() {
         let t = setup("wown", true);
+        crate::hist_test_vault(&t.root, &base("wown").join("hist"));
         t.rt.apply(&access(&t, true, "edit")).unwrap();
         let mut c = C::open(&t);
         c.init();
@@ -1827,6 +1830,17 @@ mod tests {
     }
 
     #[test]
+    fn mcp_tcp_session_writes_under_the_agent_name() {
+        let t = setup("tcpby", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let r = post(t.rt.tcp_addrs()[0], &bearer(), &init_msg());
+        assert_eq!(r.status, 200, "{}", r.head);
+        let st = t.rt.st();
+        let agents: Vec<String> = st.tsess.values().map(|s| s.work.lock().unwrap().host.agent.clone()).collect();
+        assert_eq!(agents, vec!["agent:Codex".to_string()]);
+    }
+
+    #[test]
     fn mcp_tcp_denied_consent_makes_no_session() {
         let t = setup("tcpdeny", false);
         t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
@@ -1926,5 +1940,28 @@ mod tests {
         assert!(!t2.rt.is_on() && t2.rt.tcp_addrs().is_empty());
         assert!(t.asked.lock().unwrap().is_empty() && t2.asked.lock().unwrap().is_empty(), "nothing was even asked");
         assert_eq!(fs::read_to_string(&core).unwrap(), text);
+    }
+
+    #[test]
+    fn mcp_edit_refused_without_file_recovery_is_told_and_in_the_feed() {
+        // File recovery is off for this vault: the edit is refused, the agent is told why,
+        // the feed has the refused call, and the note is untouched
+        let t = setup("froff", true);
+        t.rt.apply(&access(&t, true, "edit")).unwrap();
+        let mut c = C::open(&t);
+        c.init();
+        let h = super::super::bridge::sha256_hex(OLD.as_bytes());
+        c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"note_edit","arguments":{
+            "path":"A.md","base_hash":h,"hunks":[{"new_text":"pears from the agent\n","mode":"append"}]}}}));
+        let r = c.recv().unwrap();
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        assert!(r.to_string().contains("File recovery must be on for agent edits in this vault"), "{r}");
+        assert_eq!(fs::read_to_string(t.root.join("A.md")).unwrap(), OLD);
+        let act = t.rt.activity();
+        let last = act.last().unwrap();
+        assert_eq!(last["tool"], "note_edit");
+        assert_eq!(last["ok"], false);
+        assert!(last["error"].to_string().contains("File recovery must be on"), "{last}");
+        t.rt.stop();
     }
 }
