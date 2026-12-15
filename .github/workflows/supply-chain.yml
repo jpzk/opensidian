@@ -397,7 +397,13 @@ jobs:
     # unlisted ui/vendor file, yanked glib, ldd "not found", failed osv scan, ...): a gate that
     # silently stopped failing would leave every other job here green for the wrong reason.
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    # budget (measured, release runs 1-3 of 49584751876 + #519/#549): vendor-sbom.test.sh and
+    # vendor-verify.test.sh run vendor-verify.sh in full 59 times (17 + 42 red fixtures). Since the
+    # Excalidraw bundle (285 package-lock entries + 243 commit-pinned sources) one run takes
+    # 51.6 / 60.5 / 76.7 s (was 6-9 s on v0.9.8, whole job 8m36s). Worst case: 72 s before +
+    # 59 x 76.7 s + ~30 s after = ~77 min; +50% margin = 116 min. Follow-up: make these tests
+    # hermetic (record/replay the registry) and vendor-verify.sh cheaper per record, then lower this.
+    timeout-minutes: 116
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

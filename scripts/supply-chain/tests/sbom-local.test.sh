@@ -18,6 +18,10 @@ check() { local name=$1 f=$2 q=$3; if jq -e "$q" "$f" >/dev/null 2>&1; then ok "
 s=$t/tree; mkdir -p "$s/scripts/supply-chain" "$s/src-tauri" "$s/packaging/flatpak" "$s/packaging/ci"
 cp "$here/sbom-local.sh" "$here/rust-sbom.sh" "$here/flatpak-sbom.sh" "$here/sbom-merge.sh" "$here/sbom-validate.sh" "$s/scripts/supply-chain/"
 cp "$root/src-tauri/Cargo.lock" "$root/src-tauri/Cargo.toml" "$s/src-tauri/"
+# first-party path crate (#527): rust-sbom.sh accepts the source-less opensidian-mcp-core only when
+# src-tauri/Cargo.toml has the exact path dep AND src-tauri/mcp-core/Cargo.toml confirms name, version
+# and publish = false (fail closed otherwise), so the scratch tree needs that manifest as in the repo.
+mkdir -p "$s/src-tauri/mcp-core"; cp "$root/src-tauri/mcp-core/Cargo.toml" "$s/src-tauri/mcp-core/"
 cp "$root/packaging/flatpak/com.madewithtea.opensidian.yml" "$s/packaging/flatpak/"
 echo '{"version":"9.8.7"}' >"$s/src-tauri/tauri.conf.json"
 cat >"$s/scripts/supply-chain/vendor-sbom.sh" <<'STUB'
