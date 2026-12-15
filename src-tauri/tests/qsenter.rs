@@ -151,3 +151,47 @@ fn create_chords_place_like_enter() {
     ev(&c, "DONE=''; qsOpenHow('NewCtrl', 'tab').then(function(){DONE='ok'})");
     assert_eq!((ev(&c, "DONE"), ev(&c, "tord()")), ("ok".into(), "NewPlain|NewCtrl*|Beta|NewPinned".into()), "S20: Ctrl+Shift+Enter right of active");
 }
+
+#[test]
+fn registered_files_open_in_their_view_and_disappear_on_unload() {
+    let c = javascriptcore::Context::new();
+    let src = main_js();
+    for name in ["pluginFileType", "explorerFiles", "qsOpenFile"] {
+        ev(&c, &func(&src, name).unwrap_or_else(|| panic!("missing {name}")));
+    }
+    ev(&c, r#"
+        var entries = ['note.md','board.canvas','a.pdf','gone.pdf','clip.mp4','folder/lab.IPYNB','data.txt','.hidden/data.txt','x.xyz'];
+        var files = entries.map(path => ({path, extension: path.split('.').pop().toLowerCase()}));
+        var types = {md:'markdown', canvas:'canvas', pdf:'pdf', ipynb:'notebook', txt:'text'};
+        var opens = [], Ed = {isImg:()=>false, isPdf:p=>p.endsWith('.pdf'), isAudio:()=>false};
+        var PLG = {app: {
+            viewRegistry: {typeByExtension:types, isExtensionRegistered:e=>Object.hasOwn(types,e), getTypeByExtension:e=>types[e],
+                getViewCreatorByType:t=>t==='missing'?undefined:()=>{}},
+            vault: {getFiles:()=>files, getFileByPath:p=>files.find(f=>f.path===p)},
+            workspace: {getLeaf:how=>({openFile:f=>opens.push([how,f.path])})}
+        }};
+        function rows() { return explorerFiles(['a.pdf'], ['clip.mp4']).join(','); }
+        function openPdf() { opens.push('pdf'); }
+    "#);
+    assert_eq!(ev(&c, "rows()"), "a.pdf,clip.mp4,folder/lab.IPYNB,data.txt");
+    ev(&c, "qsOpenFile('folder/lab.IPYNB', {}); qsOpenFile('data.txt', {metaKey:true}); qsOpenFile('a.pdf', {});");
+    assert_eq!(ev(&c, "JSON.stringify(opens)"), r#"[[false,"folder/lab.IPYNB"],["tab","data.txt"],"pdf"]"#);
+    ev(&c, "delete types.ipynb; types.txt='missing'; qsOpenFile('data.txt', {}); qsOpenFile('x.xyz', {});");
+    assert_eq!(ev(&c, "rows()"), "a.pdf,clip.mp4");
+    assert_eq!(ev(&c, "opens.length"), "3");
+    assert_eq!(ev(&c, "PLG=null; rows()"), "a.pdf,clip.mp4");
+}
+
+#[test]
+fn plugins_can_walk_the_root_and_patch_the_mobile_adapter_separately() {
+    let c = javascriptcore::Context::new();
+    ev(&c, r#"
+        var window = {}, K = {Events: class {}, host: {}, exportClasses: {}};
+        class TextEncoder {} class TextDecoder {} class URL {} class URLSearchParams {}
+    "#);
+    ev(&c, include_str!("../../ui/plugins/api-vault.js"));
+    ev(&c, "window.__osApiParts['vault:model'](K)");
+    assert_eq!(ev(&c, "K.vault.root === K.vault.getRoot()"), "true");
+    ev(&c, "K.exportClasses.CapacitorAdapter.prototype.watchAndList = () => {}");
+    assert_eq!(ev(&c, "'watchAndList' in K.adapter"), "false");
+}
