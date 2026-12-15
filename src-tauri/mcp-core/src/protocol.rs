@@ -440,7 +440,7 @@ pub enum Decision {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeniedCall {
     pub session: String,
-    /// `clientInfo.name` exactly as the client sent it (self-reported;
+    /// `clientInfo.name` as plain text (`names::shown_name`; self-reported;
     /// the app quotes and caps it)
     pub client: String,
     pub tool: String,
@@ -487,7 +487,7 @@ pub struct Server<E: ToolExecutor> {
     pub cancellations: Cancellations,
     pub phase: Phase,
     pub protocol_version: Option<String>,
-    /// `clientInfo` from `initialize`, for the activity feed
+    /// `clientInfo` from `initialize` (its name as plain text), for the activity feed
     pub client_info: Option<Value>,
     pub server_version: String,
     /// Asks the user about a call the policy refused (None = refuse, the
@@ -616,7 +616,14 @@ impl<E: ToolExecutor> Server<E> {
         };
         let version = if SUPPORTED_VERSIONS.contains(&requested) { requested } else { LATEST_VERSION };
         self.protocol_version = Some(version.to_string());
-        self.client_info = params.get("clientInfo").cloned();
+        // the name is made plain text here, once; only this form is kept
+        let mut info = params.get("clientInfo").cloned();
+        if let Some(Value::Object(m)) = info.as_mut() {
+            let raw = m.get("name").and_then(Value::as_str).unwrap_or("unknown");
+            let name = crate::names::shown_name(raw, crate::names::NAME_MAX);
+            m.insert("name".into(), Value::String(name));
+        }
+        self.client_info = info;
         self.phase = Phase::Initializing;
         response(
             id,
@@ -773,7 +780,7 @@ impl<E: ToolExecutor> Server<E> {
         Some((decision, call))
     }
 
-    /// `clientInfo.name` as the client sent it ("unknown" if absent).
+    /// `clientInfo.name` as plain text ("unknown" if absent).
     fn client_name(&self) -> &str {
         self.client_info
             .as_ref()
@@ -904,6 +911,15 @@ mod tests {
         assert_eq!(s.phase, Phase::Ready);
         assert_eq!(s.client_info.as_ref().unwrap()["name"], "t");
         assert_eq!(s.protocol_version.as_deref(), Some("2025-11-25"));
+    }
+
+    #[test]
+    fn initialize_keeps_the_client_name_as_plain_text_only() {
+        let mut s = server(Mode::Read);
+        let mut h = MemHost::new();
+        let r = one(&mut s, &mut h, json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"Claude\u{200b} Code\u{202e}\n","version":"1"}}}));
+        assert!(r.get("result").is_some());
+        assert_eq!(s.client_info.as_ref().unwrap()["name"], "Claude Code");
     }
 
     #[test]

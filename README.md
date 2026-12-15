@@ -275,6 +275,16 @@ Secret Service: gnome-keyring, KWallet or KeePassXC. Secrets are never written t
 a running keyring, secret storage reports that it is unsupported and those plugins cannot save
 secrets.
 
+## Agent access
+Off by default. **Settings ▸ Agent access** lets a program you run (an AI agent, through the
+`opensidian mcp` bridge or the vault's TCP port) read one vault and, if you allow it, propose or
+make changes. Every new connection asks you in a native dialog: **Allow** or **Deny**.
+
+**X11.** On X11 any program running as your user can answer that dialog for you (it can send
+clicks and keys to other windows). Wayland keeps windows apart; use a Wayland session when you
+turn Agent access on. A TCP connection from `127.0.0.1` can also come through a forwarder such as
+`tailscale serve` or an SSH tunnel. Details: [docs/agent-access.md](docs/agent-access.md).
+
 ## Donate
 
 Donation makes it possible! 

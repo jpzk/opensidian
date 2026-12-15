@@ -128,15 +128,20 @@ static FILEHIST: filehist::FileHist = filehist::FileHist::new();
 /// kill switch OPENSIDIAN_HISTORY=0.
 #[cfg(not(test))]
 fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
-    if std::env::var("OPENSIDIAN_HISTORY").is_ok_and(|v| v == "0") {
-        return None;
-    }
-    let core = settings::vcfg_in(root, &settings::VaultCfg { file: "core-plugins".into(), patch: None }).unwrap_or_default();
-    if !filehist::plugin_on(&core) {
+    if !recovery_switched_on(root) {
         return None;
     }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some((home.join(migrate::NEW_DATA), filehist::vault_id(root)))
+}
+
+/// File recovery is switched on for `root`: its core plugin switch, and not the kill switch
+fn recovery_switched_on(root: &Path) -> bool {
+    if std::env::var("OPENSIDIAN_HISTORY").is_ok_and(|v| v == "0") {
+        return false;
+    }
+    let core = settings::vcfg_in(root, &settings::VaultCfg { file: "core-plugins".into(), patch: None }).unwrap_or_default();
+    filehist::plugin_on(&core)
 }
 
 /* Under `cargo test` the main.rs tests drive the writers against throwaway
@@ -147,9 +152,20 @@ fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
 thread_local! {
     static HIST_TEST_DATA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
+/* a test whose vault is written from other threads (agent access sessions) names its
+   app-data dir per vault root instead */
 #[cfg(test)]
-fn hist_locate(_root: &Path) -> Option<(PathBuf, String)> {
-    HIST_TEST_DATA.with(|d| d.borrow().clone()).map(|d| (d, "test-vault".to_string()))
+static HIST_TEST_VAULTS: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+#[cfg(test)]
+pub(crate) fn hist_test_vault(root: &Path, data: &Path) {
+    HIST_TEST_VAULTS.lock().unwrap_or_else(|e| e.into_inner()).push((root.to_path_buf(), data.to_path_buf()));
+}
+#[cfg(test)]
+fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
+    HIST_TEST_DATA
+        .with(|d| d.borrow().clone())
+        .or_else(|| HIST_TEST_VAULTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(v, _)| v == root).map(|(_, d)| d.clone()))
+        .map(|d| (d, "test-vault".to_string()))
 }
 
 /* vaultbleed: a named point INSIDE a root+index critical path, where a test
@@ -1992,6 +2008,12 @@ fn write_delay() {
    error path are testable without Tauri. Every failure is RETURNED (F1) and
    the index is upserted only after the bytes are on disk (index == disk). */
 fn write_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Result<(), String> {
+    write_note_in_by(root, ix, name, content, None)
+}
+
+/// [`write_note_in`] for a writer other than the editor: `by` = `agent:<name>` for a
+/// direct agent write, so File recovery records (and shows) who wrote it
+pub(crate) fn write_note_in_by(root: &Path, ix: &mut Index, name: &str, content: &str, by: Option<&str>) -> Result<(), String> {
     let rel = safe_rel(name).ok_or("invalid name")?;
     let frel = note_rel(name).ok_or("invalid name")?;
     // F3 + audit #2/#4: durable replace through the vault dir fd — parents
@@ -2003,7 +2025,10 @@ fn write_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Resu
     // snapshotted before it is overwritten (filehist.rs pre_write)
     FILEHIST.pre_write(root, &hist_locate, &frel);
     vaultfs::write_atomic(root, &frel, content.as_bytes()).map_err(|e| e.to_string())?;
-    FILEHIST.own_save(root, &hist_locate, &frel);
+    match by {
+        Some(b) => FILEHIST.agent_save(root, &hist_locate, &frel, b),
+        None => FILEHIST.own_save(root, &hist_locate, &frel),
+    }
     // index == disk: reparse this note, patch its outgoing edges
     // (a NEW key triggers a full in-memory edge rebuild inside upsert)
     ix.upsert(&vaultfs::rel_slash(&rel), content);
@@ -2045,6 +2070,11 @@ fn create_note(v: State<Vault>, name: String, content: Option<String>, otel: Opt
 }
 
 fn create_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Result<(), String> {
+    create_note_in_by(root, ix, name, content, None)
+}
+
+/// [`create_note_in`] with the writer (see [`write_note_in_by`])
+pub(crate) fn create_note_in_by(root: &Path, ix: &mut Index, name: &str, content: &str, by: Option<&str>) -> Result<(), String> {
     use std::io::Write;
     let rel = safe_rel(name).ok_or("invalid name")?;
     let frel = note_rel(name).ok_or("invalid name")?;
@@ -2056,7 +2086,10 @@ fn create_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Res
         })?;
     f.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
     f.sync_all().map_err(|e| e.to_string())?;
-    FILEHIST.own_save(root, &hist_locate, &frel);
+    match by {
+        Some(b) => FILEHIST.agent_save(root, &hist_locate, &frel, b),
+        None => FILEHIST.own_save(root, &hist_locate, &frel),
+    }
     ix.upsert(&vaultfs::rel_slash(&rel), content);
     Ok(())
 }
@@ -2774,6 +2807,37 @@ pub(crate) fn cfg_try_update(ops: &[cfgstore::Op]) -> Result<(), String> {
     match spawner::client() {
         Some(c) => c.cfg(ops), // confined: the unconfined spawner applies the Ops
         None => cfgstore::update_in(&vaultlock::env_lock_dir(), &cfg_path(), ops).map(|_| ()),
+    }
+}
+
+/* dev-red3: the update check's bookkeeping file (updates.rs "the update state file"), next to
+   the config. Same shape as cfg_value / cfg_update: a confined window asks the spawner (it has no
+   rule on $HOME), an unconfined one does the locked RMW itself (cfgstore::update_state_in: only
+   the update-state Ops, atomic rename, 0600). */
+fn upd_state_path() -> PathBuf {
+    cfg_path().with_file_name(updates::STATE_FILE)
+}
+
+pub(crate) fn upd_state_value() -> serde_json::Value {
+    if let Some(c) = spawner::client() {
+        return c.read_upd_state().unwrap_or_else(|e| {
+            eprintln!("update state read failed: {e}");
+            serde_json::json!({})
+        });
+    }
+    cfgstore::read_value_in(&vaultlock::env_lock_dir(), &upd_state_path())
+}
+
+pub(crate) fn upd_state_try_update(ops: &[cfgstore::Op]) -> Result<(), String> {
+    match spawner::client() {
+        Some(c) => c.upd_state(ops),
+        None => cfgstore::update_state_in(&vaultlock::env_lock_dir(), &upd_state_path(), ops).map(|_| ()),
+    }
+}
+
+pub(crate) fn upd_state_update(ops: &[cfgstore::Op]) {
+    if let Err(e) = upd_state_try_update(ops) {
+        eprintln!("update state write failed: {e}");
     }
 }
 
@@ -3514,6 +3578,12 @@ impl spawner::Handler for LiveSpawner {
     }
     fn read_cfg(&self) -> serde_json::Value {
         cfgstore::read_value_in(&vaultlock::env_lock_dir(), &cfg_path())
+    }
+    fn upd_state(&self, ops: &[cfgstore::Op]) -> Result<(), String> {
+        cfgstore::update_state_in(&vaultlock::env_lock_dir(), &upd_state_path(), ops).map(|_| ())
+    }
+    fn read_upd_state(&self) -> serde_json::Value {
+        cfgstore::read_value_in(&vaultlock::env_lock_dir(), &upd_state_path())
     }
     fn list_dirs(&self, path: &str) -> Vec<String> {
         list_dirs_here(path)
@@ -6327,6 +6397,9 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     let b = b.initialization_script(&i18n_init_js());
     // #281: the boot theme is on <html> before the first paint (style.css keys the pre-JS palette on it)
     let b = b.initialization_script(&theme_init_js(get_theme().as_deref()));
+    // t2fix-b links: is the screen composited, on <html data-oscomp> before ui/boot.js (Round needs a compositor)
+    let cj = comp_init_js(screen_composited());
+    let b = if cj.is_empty() { b } else { b.initialization_script(&cj) };
     // census-gate: the title census exists only when opted in (census.rs); off = no script, no flag
     let b = if census::on() { b.initialization_script(census::INIT_JS) } else { b };
     #[cfg(feature = "devui")]
@@ -6807,7 +6880,7 @@ async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_
 #[tauri::command]
 fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
-    let mut r = agent_report(&mcp::cfg::Key::of(&p));
+    let mut r = agent_report(&mcp::cfg::Key::of(&p), &p);
     // for the connect snippets: this vault (--vault) and how this copy was installed
     r["path"] = serde_json::json!(p.to_string_lossy());
     r["install"] = serde_json::json!(if cfg!(target_os = "macos") {
@@ -6822,8 +6895,11 @@ fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
 
 /// the stored state as this folder sees it (an entry made for another folder at the same
 /// path reads as the defaults) + what the runtime serves now (running, sockets, clients)
-fn agent_report(key: &mcp::cfg::Key) -> serde_json::Value {
+/// "fileRecovery": whether File recovery is on for this vault (agent edits need it; the
+/// page says so next to the Edit mode)
+fn agent_report(key: &mcp::cfg::Key, root: &Path) -> serde_json::Value {
     let mut r = mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()).view(key), &key.id);
+    r["fileRecovery"] = serde_json::json!(recovery_switched_on(root));
     #[cfg(unix)]
     if let Some(rt) = mcp::server::RUNTIME.get() {
         r["running"] = serde_json::json!(rt.is_on());
@@ -6902,7 +6978,12 @@ fn agent_sync(app: &tauri::AppHandle) {
             vault_id,
             folder: key.folder.clone(),
             root: root.canonicalize().unwrap_or_else(|_| root.clone()),
-            sock_dir: mcp::sock::dir_for(&env),
+            // a fresh random dir when there is no per-user runtime dir (never a name
+            // someone else could make first)
+            sock_dir: mcp::sock::serve_dir(&env).unwrap_or_else(|e| {
+                eprintln!("[agent] {e}");
+                mcp::sock::dir_for(&env)
+            }),
             uid: env.uid,
             ask: Arc::new(move |k, q| match ha.webview_windows().values().next() {
                 Some(w) => consent::ask_sync(&w.as_ref().window(), k, q),
@@ -6927,7 +7008,7 @@ fn agent_sync(app: &tauri::AppHandle) {
                 Ok(())
             }),
             events: Arc::new(move |name: &str, payload: &serde_json::Value| {
-                // the title suffix follows the session table: on while >= 1 agent is connected
+                // the title marker follows the session table: on while >= 1 agent is connected
                 if name == mcp::server::EV_SESSIONS {
                     let on = payload["clients"].as_array().is_some_and(|c| !c.is_empty());
                     if audiorec::agent_set_on(on) {
@@ -6945,20 +7026,28 @@ fn agent_sync(app: &tauri::AppHandle) {
         let v = app.state::<Vault>();
         mcp::server::Runtime::new(conf, Arc::clone(&v.index), shared)
     });
-    if made {
-        let n = rt.ingest_spool(&mcp::bridge::spool_dir(Path::new(&user_home())));
-        if n > 0 {
-            eprintln!("[agent] {n} spooled claim(s) submitted");
-        }
-    }
     if let Err(e) = rt.apply(&access) {
         eprintln!("[agent] {e}");
+    }
+    if made {
+        // the spool is read on its own thread, never on the one that starts the app, and after
+        // apply: claims are taken only while access is on for this vault
+        let (srt, dir) = (Arc::clone(rt), mcp::bridge::spool_dir(Path::new(&user_home())));
+        let spawned = std::thread::Builder::new().name("agent-spool".into()).spawn(move || {
+            let n = srt.ingest_spool(&dir);
+            if n > 0 {
+                eprintln!("[agent] {n} spooled claim(s) submitted");
+            }
+        });
+        if let Err(e) = spawned {
+            eprintln!("[agent] spool: {e}");
+        }
     }
 }
 #[cfg(not(unix))]
 fn agent_sync(_app: &tauri::AppHandle) {}
 
-/* agent access: the window title suffix (audiorec::AGENT_MARK, "… — ● Agent connected") while an
+/* agent access: the window title marker (audiorec::AGENT_MARK, "● Agent connected — …", first) while an
    agent is connected, set from Rust like the recording mark (rec_indicator): Linux = a GTK
    notify::title hook per app window re-applies it on every title change, so the page's own
    setTitle cannot drop it; removed with the mark when the last session ends. macOS / other = a
@@ -6980,7 +7069,7 @@ fn agent_indicator(app: &tauri::AppHandle) {
             let Ok(gw) = w2.gtk_window() else { return };
             let lab = w2.label().to_string();
             let l2 = lab.clone();
-            // title_with = all three marks in one order (recording, camera, agent suffix)
+            // title_with = all three marks in one order (recording, camera, agent marker)
             let fix = move |gw: &gtk::ApplicationWindow| {
                 let cur = gw.title().map(|t| t.to_string()).unwrap_or_default();
                 if let Some(t) = audiorec::title_with(&cur, audiorec::indicator_on(&l2), audiorec::cam_on(&l2)) {
@@ -7082,7 +7171,7 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     let path = p.to_string_lossy().into_owned();
     let Some((changes, q)) = mcp::cfg::page_question(&stored, changes, &path, &id)? else {
         // nothing would change: nothing asked, nothing written
-        return Ok(agent_report(&key));
+        return Ok(agent_report(&key, &p));
     };
     // a second request while one is open, one during the cooldown or over the cap: refused
     let mut ticket = mcp::cfg::PageTicket::take()?;
@@ -7125,7 +7214,7 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     // in force now: on binds, off closes every session and removes the socket, a policy
     // change reaches every live session (mcp/server.rs)
     agent_sync(&app);
-    Ok(agent_report(&key))
+    Ok(agent_report(&key, &p))
 }
 
 #[tauri::command]
@@ -7572,12 +7661,16 @@ fn set_quickfont(v: State<Vault>, size: Option<i64>, action: Option<bool>) -> Re
    #439: the same pair carries Appearance > Window corners, kind "corners" =
    appearance.json "opensidianWindowCorners" (themefs::window_corners: "round" |
    "square", absent = round) — one more small string of the same file, so no new
-   command (the command surface and its perf-coverage pin stay as they are). */
+   command (the command surface and its perf-coverage pin stay as they are).
+   #538: Appearance > Font "Cursor style" rides the same pair, kind "caret" =
+   appearance.json "opensidianCaretStyle" (themefs::caret_style: integer 0..6, absent /
+   unknown = 0 Default; set_caret_style accepts one digit "0".."6" only). */
 #[tauri::command]
 fn get_fonts(v: State<Vault>) -> Result<std::collections::BTreeMap<String, String>, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     let mut m: std::collections::BTreeMap<String, String> = themefs::fonts(&root).into_iter().map(|(k, s)| (k.to_string(), s)).collect();
     m.insert("corners".into(), themefs::window_corners(&root).into());
+    m.insert("caret".into(), themefs::caret_style(&root).to_string());
     Ok(m)
 }
 
@@ -7586,6 +7679,9 @@ fn set_font(v: State<Vault>, kind: String, value: String) -> Result<(), String> 
     let root = cur_vault(&v).ok_or("no vault open")?;
     if kind == "corners" {
         return themefs::set_window_corners(&root, &value);
+    }
+    if kind == "caret" {
+        return themefs::set_caret_style(&root, &value);
     }
     themefs::set_font(&root, &kind, &value)
 }
@@ -10628,6 +10724,31 @@ fn theme_init_js(stored: Option<&str>) -> String {
     )
 }
 
+/* t2fix-b links (T2 0910-dev): ui/boot.js (#510) keeps html AND body clear and body clipped on Linux
+   until main.js knows the corners, because a Round window must never paint its 4 corner pixels. Round
+   needs a compositor (main.js wcPaint), and on an X11 screen WITHOUT one that clear start left the
+   editor pane see-through after the class went (old frames stayed in it: links' alias never read). So
+   the page learns at document start whether the screen is composited (gdk_screen_is_composited, the
+   same read as win_state / present_dmabuf_scope); boot.js stays opaque on "0". Unknown (no GDK
+   display, not Linux): no script, boot.js as before. The value is a closed set: "0" | "1". */
+fn comp_init_js(comp: Option<bool>) -> String {
+    match comp {
+        Some(c) => format!("document.documentElement.setAttribute(\"data-oscomp\",\"{}\");", u8::from(c)),
+        None => String::new(),
+    }
+}
+
+/// page_window runs in setup, on the main thread (GDK is main-thread only)
+#[cfg(target_os = "linux")]
+fn screen_composited() -> Option<bool> {
+    use gdk::prelude::*;
+    gdk::Display::default().map(|d| d.default_screen().is_composited())
+}
+#[cfg(not(target_os = "linux"))]
+fn screen_composited() -> Option<bool> {
+    None
+}
+
 /// #220: the window's i18n boot data, run before any page script (ui/i18n.js): the
 /// setting, the env's language, the list, and the English + resolved .ftl sources,
 /// so the first paint is already translated without an IPC round trip.
@@ -10641,8 +10762,12 @@ fn i18n_init_js() -> String {
         "langs": i18n::LANGS.iter().map(|l| [l.0, l.1]).collect::<Vec<_>>(),
         "en": i18n::ftl("en"),
         "ftl": i18n::source(lang),
+        "rtl": i18n::RTL,
     });
-    format!("window.__OS_I18N={v};")
+    // an RTL language is laid out right to left from the first paint (ui/i18n.js keeps
+    // the attribute in step on a live switch); LTR languages get no dir attribute at all
+    let dir = if i18n::is_rtl(lang) { "document.documentElement.setAttribute(\"dir\",\"rtl\");" } else { "" };
+    format!("window.__OS_I18N={v};{dir}")
 }
 
 /// S1: the one origin the window may navigate to. Tauri v2 on Linux serves
@@ -11078,7 +11203,7 @@ fn main() {
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
             desk_http_request, desk_shell,
             plugin_store::store_list, plugin_store::store_detail, plugin_store::store_install, plugin_store::store_uninstall,
-            updates::update_check,
+            updates::update_check, updates::update_auto, updates::update_dismiss, updates::update_auto_get, updates::update_auto_set,
             themes_scan, theme_css, get_css_theme, set_css_theme, theme_seed_report, vault_css_watch,
             get_quickfont, set_quickfont, get_fonts, set_font, font_families,
             get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op,
@@ -11115,6 +11240,10 @@ fn main() {
             // history captures still deferred by the snapshot interval are stored now, after
             // the UI's last writes, instead of dying with the process.
             if let tauri::RunEvent::Exit = &_ev {
+                #[cfg(unix)]
+                if let Some(rt) = mcp::server::RUNTIME.get() {
+                    rt.flush_state(); // an agent state save paced for later is written now
+                }
                 let n = FILEHIST.flush();
                 if n > 0 {
                     eprintln!("[history] exit: {n} deferred capture(s) stored");
@@ -11214,6 +11343,18 @@ mod tests {
         assert!(cmds.iter().any(|l| l.contains("fn spawn_allow_list(")) && cmds.iter().any(|l| l.contains("fn spawn_allow_revoke(")));
         let reg = &src[src.find("generate_handler![").unwrap()..];
         assert!(reg.contains("spawn_allow_list, spawn_allow_revoke"), "the Settings commands are not registered");
+    }
+
+    /// dev-red3: a rebuilt Allowed programs card shows the last list at once (no empty card
+    /// whose census still claims [cpa:] grants without a [cpar:] Revoke), then the fresh answer
+    #[test]
+    fn allowed_programs_rebuild_shows_the_last_answer_at_once() {
+        let js = include_str!("../../ui/plugins/settings.js");
+        let f = &js[js.find("function buildAllowed(").expect("buildAllowed")..];
+        let f = &f[..f.find("async function revokeAllowed(").expect("revokeAllowed")];
+        let (cached, fresh) = (f.find("if (saLast) paint(saLast, true);").expect("cached paint"), f.find("inv(\"spawn_allow_list\")").expect("list call"));
+        assert!(cached < fresh, "the cached paint must come before the list call");
+        assert!(f.contains("if (!cached) { saLast = r; saSeq++; }"), "only a fresh answer is remembered and counted");
     }
 
     // tab-dataloss: the slow-write hook is inert unless set to a sane value
@@ -12749,6 +12890,21 @@ mod tests {
         }
     }
 
+    /// t2fix-b links: the compositor flag is a closed set on <html>, no script when unknown, and it is
+    /// added at creation (before build), so it is there before ui/boot.js reads it
+    #[test]
+    fn comp_init_js_marks_html_before_boot_js() {
+        assert_eq!(comp_init_js(Some(false)), "document.documentElement.setAttribute(\"data-oscomp\",\"0\");");
+        assert_eq!(comp_init_js(Some(true)), "document.documentElement.setAttribute(\"data-oscomp\",\"1\");");
+        assert_eq!(comp_init_js(None), "");
+        let src = include_str!("main.rs");
+        let a = src.find("fn page_window(").expect("page_window");
+        let pw = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        let init = pw.find(concat!("comp_init_js(screen_", "composited())")).expect("no compositor init script at creation");
+        assert!(init < pw.find(".build()?").expect("build"), "the compositor init script is added after the window is built");
+        assert!(include_str!("../../ui/boot.js").contains("de.getAttribute(\"data-oscomp\") !== \"0\""), "boot.js does not read it");
+    }
+
     /// #281 negative: junk / hostile stored values never reach the script text (closed set)
     #[test]
     fn theme_init_js_ignores_non_mode_values() {
@@ -12846,6 +13002,28 @@ mod tests {
         for r in ["html.os-wcomp, html.os-wcomp body { background: transparent }", "html.os-wcomp body { clip-path: inset(0 round var(--os-wr, 0px)); will-change: opacity }", ":root { --os-win-radius: 8px }", "html.os-wround { --os-wr: var(--os-win-radius) }"] {
             assert!(css.contains(r), "style.css lacks {r}");
         }
+    }
+
+    /// #538 Cursor style: get_fonts carries the setting, set_font routes kind "caret" to the validating
+    /// setter, the row has its live control, the vault's choice is applied on entry, every editor view
+    /// carries the cursor-layer compartment (refreshed by each fresh state), the native caret is hidden
+    /// only on a view that draws one, and the census publishes [cst:]
+    #[test]
+    fn caret_style_is_wired_end_to_end() {
+        let src = include_str!("main.rs");
+        let gf = &src[src.find("fn get_fonts(v: State<Vault>)").expect("get_fonts")..];
+        assert!(gf[..gf.find("\n}\n").unwrap()].contains("m.insert(\"caret\".into(), themefs::caret_style(&root).to_string());"), "get_fonts does not carry the cursor style");
+        let sf = &src[src.find("fn set_font(v: State<Vault>").expect("set_font")..];
+        assert!(sf[..sf.find("\n}\n").unwrap()].contains("if kind == \"caret\" {\n        return themefs::set_caret_style(&root, &value);"), "set_font does not route kind caret");
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("if (r.key === \"opensidianCaretStyle\") return csCtl();"), "the row has no live control");
+        assert!(js.contains("inv(\"set_font\", { kind: \"caret\", value: String(n) })"), "a pick is not written");
+        assert!(js.contains("csLoad(cst);"), "the vault's choice is not loaded on entry");
+        let ed = include_str!("../../ui/editor.js");
+        assert!(ed.contains("v._csI = v._ext.length; v._ext.push(Ed.csMountExt());"), "editor views do not carry the cursor-style compartment");
+        assert_eq!(ed.matches("if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();").count() + include_str!("../../ui/editsync.js").matches("if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();").count(), 2, "a fresh state (Ed.setText / EdSync.fresh) drops the current cursor style");
+        assert!(include_str!("../../ui/census.js").contains("CENSUS.push(() => csTok());"), "no [cst:] census");
+        assert!(include_str!("../../ui/style.css").contains(".cm-editor.os-cst .cm-scroller .cm-content.cm-content { caret-color: transparent }"), "the native caret is not hidden under a drawn style");
     }
 
     /// #281: style.css paints the light palette in the BOOT state (html data-theme=light, no
@@ -19020,5 +19198,26 @@ mod read250_tests {
         for (i, (f, needle, why)) in allowed.iter().enumerate() {
             assert!(used[i] > 0, "stale allow-list entry {f}: {needle:?} ({why})");
         }
+    }
+}
+
+#[cfg(test)]
+mod agent_recovery_tests {
+    use super::*;
+
+    /// Settings › Agent access learns whether File recovery is on for this vault (agent
+    /// edits are refused while it is off; the page says so next to the Edit mode)
+    #[test]
+    fn agent_settings_say_whether_file_recovery_is_on_for_the_vault() {
+        let d = std::env::temp_dir().join(format!("agentfr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".obsidian")).unwrap();
+        let key = mcp::cfg::Key::of(&d);
+        assert_eq!(agent_report(&key, &d)["fileRecovery"], serde_json::json!(true), "on by default");
+        std::fs::write(d.join(settings::CORE_REL), r#"{"file-recovery":false}"#).unwrap();
+        assert_eq!(agent_report(&key, &d)["fileRecovery"], serde_json::json!(false));
+        std::fs::write(d.join(settings::CORE_REL), r#"{"file-recovery":true}"#).unwrap();
+        assert_eq!(agent_report(&key, &d)["fileRecovery"], serde_json::json!(true));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

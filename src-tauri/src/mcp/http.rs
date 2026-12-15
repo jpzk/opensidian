@@ -11,6 +11,8 @@
      header is refused unless allowed, the bearer token is compared in constant time
    - Budget: native connection questions per vault, at most one open and a few a minute
    - Slots: connections per vault
+   - PreAuth: connections without the token yet, a few per peer address and fewer than
+     all slots, with a short deadline for their first head
    - response: no CORS headers, ever */
 
 
@@ -40,6 +42,12 @@ pub struct Limits {
     pub idle_time: Duration,
     /// native connection questions per vault and minute
     pub consent_per_min: usize,
+    /// connections per vault that have not shown the token yet (fewer than conns)
+    pub preauth: usize,
+    /// of those, per peer address (an IPv6 peer counts by its /64)
+    pub preauth_per_peer: usize,
+    /// the first head of a connection without the token must arrive within this
+    pub preauth_time: Duration,
 }
 
 pub const LIMITS: Limits = Limits {
@@ -52,6 +60,9 @@ pub const LIMITS: Limits = Limits {
     body_time: Duration::from_secs(30),
     idle_time: Duration::from_secs(60),
     consent_per_min: 6,
+    preauth: 8,
+    preauth_per_peer: 3,
+    preauth_time: Duration::from_secs(3),
 };
 
 /// one parsed request
@@ -424,6 +435,65 @@ impl Slots {
     }
 }
 
+/// connections of one vault that have not shown the token yet: at most `max`, at most
+/// `per_peer` from one peer address, so a few peers cannot hold every slot
+#[derive(Clone)]
+pub struct PreAuth {
+    held: Arc<Mutex<(usize, std::collections::HashMap<IpAddr, usize>)>>,
+    max: usize,
+    per_peer: usize,
+}
+
+/// one connection without the token yet, given back on drop (or once the token is shown)
+pub struct PreAuthSlot {
+    held: Arc<Mutex<(usize, std::collections::HashMap<IpAddr, usize>)>>,
+    peer: IpAddr,
+}
+
+impl Drop for PreAuthSlot {
+    fn drop(&mut self) {
+        let mut h = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        h.0 = h.0.saturating_sub(1);
+        if let Some(n) = h.1.get_mut(&self.peer) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                h.1.remove(&self.peer);
+            }
+        }
+    }
+}
+
+/// the address a peer is counted by: IPv4 as is (also when mapped into IPv6), IPv6 by its /64
+pub fn peer_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let s = v6.segments();
+                IpAddr::V6(std::net::Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+            }
+        },
+    }
+}
+
+impl PreAuth {
+    pub fn new(max: usize, per_peer: usize) -> PreAuth {
+        PreAuth { held: Arc::new(Mutex::new((0, Default::default()))), max, per_peer }
+    }
+    pub fn take(&self, peer: IpAddr) -> Option<PreAuthSlot> {
+        let peer = peer_key(peer);
+        let mut h = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = h.1.get(&peer).copied().unwrap_or(0);
+        if h.0 >= self.max || mine >= self.per_peer {
+            return None;
+        }
+        h.0 += 1;
+        h.1.insert(peer, mine + 1);
+        Some(PreAuthSlot { held: Arc::clone(&self.held), peer })
+    }
+}
+
 /// a session id: 32 bytes from the OS RNG, lowercase hex (None = the RNG failed: no session)
 pub fn session_id() -> Option<String> {
     let mut b = [0u8; 32];
@@ -631,6 +701,30 @@ mod tests {
         drop(a);
         assert!(s.take().is_some(), "a closed connection frees its slot");
         assert!(LIMITS.conns >= 2 && LIMITS.conns <= 64);
+    }
+
+    #[test]
+    fn http_connections_without_the_token_are_few_per_peer_and_fewer_than_all() {
+        // the defaults: a peer cannot take all unauthenticated places, and those leave room
+        assert!(LIMITS.preauth_per_peer < LIMITS.preauth && LIMITS.preauth < LIMITS.conns);
+        assert!(LIMITS.preauth_time < LIMITS.head_time && LIMITS.preauth_time <= Duration::from_secs(5));
+        let p = PreAuth::new(5, 2);
+        let one = IpAddr::V4(Ipv4Addr::new(100, 64, 0, 1));
+        let two = IpAddr::V4(Ipv4Addr::new(100, 64, 0, 2));
+        let a = p.take(one).unwrap();
+        let _b = p.take(one).unwrap();
+        assert!(p.take(one).is_none(), "a third connection of one peer waits for nothing: refused");
+        // the same peer as an IPv4-mapped IPv6 address counts as the same peer
+        assert!(p.take("::ffff:100.64.0.1".parse().unwrap()).is_none());
+        let _c = p.take(two).unwrap();
+        // IPv6 peers count by /64: other host bits are the same peer
+        let _d = p.take("fd7a:115c:a1e0:1::1".parse().unwrap()).unwrap();
+        let _e = p.take("fd7a:115c:a1e0:1::2".parse().unwrap()).unwrap();
+        assert!(p.take("fd7a:115c:a1e0:1::3".parse().unwrap()).is_none(), "same /64");
+        // the whole cap: a new peer is refused too once all places are held
+        assert!(p.take(IpAddr::V4(Ipv4Addr::new(100, 64, 0, 3))).is_none(), "five held");
+        drop(a);
+        assert!(p.take(one).is_some(), "a connection that shows the token or ends frees its place");
     }
 
     #[test]

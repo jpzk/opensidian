@@ -796,6 +796,24 @@ pub fn agent_connect_question(client: &str, hint: Option<&str>, vault: &str, mod
     Question { head: AGENT_CONNECT_HEAD.into(), log: text.clone(), text, remember: None, always: false }
 }
 
+/// how the dialog names the TCP peer. A loopback peer is marked "local or forwarded through a
+/// proxy": `tailscale serve`, an SSH tunnel or any other forwarder on this computer connects
+/// from loopback too, so a loopback address never says the agent runs on this computer.
+pub fn tcp_peer_words(remote: &str) -> String {
+    use std::net::{IpAddr, SocketAddr};
+    let ip = remote.parse::<SocketAddr>().map(|a| a.ip()).or_else(|_| remote.parse::<IpAddr>());
+    let loopback = match ip {
+        Ok(IpAddr::V6(v6)) => v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => false,
+    };
+    if loopback {
+        format!("{} (local or forwarded through a proxy)", shown(remote))
+    } else {
+        shown(remote)
+    }
+}
+
 /// agent access: a new connection over the vault's TCP port. `remote` is the peer address
 /// the app saw on the connection (not something the client says); it already passed the
 /// vault's access token.
@@ -807,7 +825,7 @@ pub fn agent_connect_tcp_question(client: &str, remote: &str, vault: &str, mode:
          only if you started this agent yourself just now. The answer covers this one \
          connection; a new connection asks again.",
         shown(client),
-        shown(remote),
+        tcp_peer_words(remote),
         shown(vault),
         mode_words(mode)
     );
@@ -974,11 +992,22 @@ pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Res
     Ok(yes)
 }
 
+/// the place a synchronous question needs before it is asked: an agent connection question has
+/// its own lane, bounded where it is asked (mcp::server CONNECT_OPEN and its rates, the TCP
+/// listener's Budget), so agent connections never take a place in the shared queue and can
+/// never make another question of the app EBUSY; every other kind takes a place from admit()
+pub fn place_for(kind: Kind) -> Result<Option<Slot>, String> {
+    match kind {
+        Kind::AgentConnect => Ok(None),
+        _ => admit().map(Some),
+    }
+}
+
 /// agent access: the synchronous door for a thread that is not tauri's (an agent connection's
-/// worker in mcp::server): a place from admit() (EBUSY = NO, nothing asked), then the same native
-/// question as ask(). BLOCKS until the answer; never call it on the main thread.
+/// worker in mcp::server): its place (place_for: EBUSY = NO, nothing asked), then the same
+/// native question as ask(). BLOCKS until the answer; never call it on the main thread.
 pub fn ask_sync(win: &tauri::Window, kind: Kind, q: Question) -> bool {
-    let Ok(_slot) = admit() else { return false };
+    let Ok(_slot) = place_for(kind) else { return false };
     eprintln!("[consent] {kind:?}: asking");
     let yes = ask_blocking(win, kind, q);
     eprintln!("[consent] {kind:?}: {}", if yes { "allowed" } else { "denied" });
@@ -1566,6 +1595,23 @@ mod tests {
         assert!(!presentation(Kind::AgentConnect).take_focus, "an agent connects on its own schedule");
         assert!(!ask_with(Kind::AgentConnect, agent_connect_question("x", None, "/v", "read"), |_, _, tx| tx.send(Answer::No).is_ok()));
         assert!(ask_with(Kind::AgentConnect, agent_connect_question("x", None, "/v", "read"), |_, _, tx| tx.send(Answer::Once).is_ok()));
+    }
+
+    /// a TCP connection from loopback may come through tailscale serve or an SSH tunnel: the
+    /// question says so instead of calling it local; other peers are named as they are
+    #[test]
+    fn agent_connect_tcp_question_says_loopback_may_be_forwarded() {
+        for remote in ["127.0.0.1:50123", "[::1]:50123", "[::ffff:127.0.0.1]:50123", "127.0.0.1"] {
+            let q = agent_connect_tcp_question("claude", remote, "/v", "read");
+            let want = format!("Connected over: TCP from {remote:?} (local or forwarded through a proxy)\n");
+            assert!(q.text.contains(&want), "{remote}: {}", q.text);
+            assert_eq!(q.log, q.text);
+        }
+        for remote in ["100.101.102.103:50123", "[fd7a:115c:a1e0::1]:50123", "192.168.1.5:50123"] {
+            let q = agent_connect_tcp_question("claude", remote, "/v", "read");
+            assert!(q.text.contains(&format!("Connected over: TCP from {remote:?}\n")), "{remote}: {}", q.text);
+            assert!(!q.text.contains("forwarded"), "{remote}: {}", q.text);
+        }
     }
 
     /* #296: a plugin's spawn question maps without the keyboard and without a modal grab (what
@@ -2393,6 +2439,22 @@ mod tests {
 
     /// R2/BB2: the tests that fill the question queue (IN_FLIGHT is process-wide) run one at a time
     static QUEUE: Mutex<()> = Mutex::new(());
+
+    /// agent connection questions have their own lane: with the shared queue full they still
+    /// get their place, and they take none of it (every other kind is EBUSY then)
+    #[test]
+    fn agent_connect_questions_take_no_place_in_the_shared_queue() {
+        let _q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        let held: Vec<Slot> = (0..MAX_IN_FLIGHT).map(|_| admit().expect("a place within the bound")).collect();
+        assert!(matches!(place_for(Kind::AgentConnect), Ok(None)), "an agent connection waited for the shared queue");
+        for k in [Kind::Spawn, Kind::Agent, Kind::AgentDenied, Kind::Trust] {
+            assert!(matches!(place_for(k), Err(ref e) if e.starts_with("EBUSY")), "{k:?} got a place in a full queue");
+        }
+        drop(held);
+        let lane: Vec<_> = (0..3 * MAX_IN_FLIGHT).map(|_| place_for(Kind::AgentConnect)).collect();
+        assert!(lane.iter().all(|p| matches!(p, Ok(None))));
+        assert!(admit().is_ok(), "agent connection questions filled the shared queue");
+    }
 
     /* BB2 (PR #42 round 11, CodeAnt): the place in the question queue is taken FIRST, before
        the target is looked up (shell_target: canonicalize, O_PATH open, fstat, readlink) and the

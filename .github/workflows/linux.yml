@@ -36,7 +36,8 @@
 #       would only prove exec + WebKit start, which T1 already proves on every release candidate.
 #     - both AppImages = a copy of the release `appimage` job (podman + appimagetool + a second,
 #       release-profile build) on every PR.
-#   Floors: TOTAL_MIN / LIB_MIN in linux-test.sh (box count for develop 3b46919). Raise them when the
+#   Floors: TOTAL_MIN / LIB_MIN in linux-test.sh (box count for develop 3b46919) and MCORE_MIN (the
+#   src-tauri/mcp-core suite, run as its own step: the app run never runs it). Raise them when the
 #   suite grows; never lower them to make a PR green.
 #
 # workflow_dispatch input `pr` (a PR number): test that PR's head (refs/pull/<pr>/head) with THIS
@@ -123,7 +124,7 @@ jobs:
           df -h /
       - name: Rust ${{ env.RUST_TOOLCHAIN }} dist manifest pin (scripts/supply-chain/rust-toolchain.sh)
         run: bash scripts/supply-chain/rust-toolchain.sh --manifest-only
-      - name: packaging/ci/linux-test.sh (cargo test --locked full + cargo build --locked devfast)
+      - name: packaging/ci/linux-test.sh (cargo test --locked full + mcp-core + cargo build --locked devfast)
         shell: bash
         env:
           OUT: ${{ runner.temp }}/linux-test
@@ -133,7 +134,7 @@ jobs:
           {
             echo '```'
             cat "$OUT/summary.txt" 2>/dev/null || echo "no summary (stage failed before the tests)"
-            grep -E '^test result:|^     Running' "$OUT/cargo-test.log" 2>/dev/null | head -80 || true
+            grep -hE '^test result:|^     Running' "$OUT/cargo-test.log" "$OUT/mcp-core-test.log" 2>/dev/null | head -100 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           df -h /
@@ -146,6 +147,7 @@ jobs:
           path: |
             ${{ runner.temp }}/linux-test/summary.txt
             ${{ runner.temp }}/linux-test/cargo-test.log
+            ${{ runner.temp }}/linux-test/mcp-core-test.log
             ${{ runner.temp }}/linux-test/cargo-build.log
             ${{ runner.temp }}/linux-test/rpm.log
             ${{ runner.temp }}/linux-test/pkgset.tsv

@@ -174,7 +174,7 @@ sums pair (`MAX_TRIES` in `updates.rs`, a bound on downloads per check). It offe
 the highest one of those that passes, warning about the higher ones that did not.
 If none of those 5 passes, nothing is offered, even when a lower release would
 pass: fix a broken release by publishing a new one. It remembers the highest version that
-passed (`updateSeen` in `~/.opensidian.json`) and offers nothing older than that.
+passed (`updateSeen` in `~/.opensidian-updates.json`, the update state file next to `~/.opensidian.json`) and offers nothing older than that.
 It never downloads or installs a release: it shows the signed sha256 of the user's
 platform file, and the user checks the download against it.
 A sums pair that cannot be downloaded ends the check as an error ("Could not check

@@ -7,7 +7,8 @@
        Flatpak: $XDG_RUNTIME_DIR/app/<app id>/     (the app's own runtime dir; the bridge
                 runs in the same sandbox through `flatpak run --command=opensidian`)
        macOS:   $TMPDIR/opensidian/                (per-user /var/folders/...)
-       no runtime dir: <tmp>/opensidian-<uid>/
+       no runtime dir: a new random <tmp>/opensidian-<uid>-XXXXXX/ (mkdtemp, checked ours
+                and 0700); the bridge and `opensidian claim` look in each such dir of ours
      An existing directory must be a real directory (not a symlink) owned by us; its mode
      is narrowed to 0700. Anything else is refused, never used.
    - Socket: mcp.sock (or mcp-<vault>.sock for one vault), mode 0600. A path longer than
@@ -15,6 +16,7 @@
    - Every accepted connection: the peer's uid (SO_PEERCRED / getpeereid) must be ours,
      or it is dropped. That stops other users; programs of the same user are gated by
      the native first-connect consent (§13.1).
+     Its pid (activity feed only, never a gate): SO_PEERCRED on Linux, LOCAL_PEERPID on macOS.
    - The bridge connects only to a socket owned by the current user. */
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -69,8 +71,22 @@ pub fn dir_for(env: &Env) -> PathBuf {
         // our own app id, not whatever the variable says: the path is fixed for the bridge
         (Some(_), Some(rt)) => rt.join("app").join(crate::appid::APP_ID),
         (None, Some(rt)) => rt.join("opensidian"),
-        _ => abs(&env.tmpdir).unwrap_or_else(|| PathBuf::from("/tmp")).join(format!("opensidian-{}", env.uid)),
+        _ => fallback_name(env),
     }
+}
+
+/// true when `dir_for` lies in a directory only this user can create names in (the
+/// per-user runtime dir, the Flatpak app dir, macOS's per-user TMPDIR). Otherwise it is
+/// a shared tmp dir, where a fixed name could be made first by someone else: the socket
+/// dir there is a fresh random one (`serve_dir`).
+pub fn private_base(env: &Env) -> bool {
+    dir_for(env) != fallback_name(env)
+}
+
+/// the fixed name in the shared tmp dir; random dirs are `<this>-XXXXXX`
+fn fallback_name(env: &Env) -> PathBuf {
+    let abs = |o: &Option<OsString>| o.as_ref().map(PathBuf::from).filter(|p| p.is_absolute());
+    abs(&env.tmpdir).unwrap_or_else(|| PathBuf::from("/tmp")).join(format!("opensidian-{}", env.uid))
 }
 
 /// socket file name: the default one, or one per vault (12 hex chars of its id)
@@ -132,6 +148,83 @@ mod imp {
         Ok(())
     }
 
+    /// a directory we may use as it is: a real directory (not a symlink), owned by `uid`,
+    /// mode exactly 0700. Nothing is created or changed.
+    pub fn check_private(dir: &Path, uid: u32) -> Result<(), String> {
+        let m = fs::symlink_metadata(dir).map_err(|e| format!("agent access: {}: {e}", dir.display()))?;
+        if !m.file_type().is_dir() || m.uid() != uid || m.mode() & 0o777 != 0o700 {
+            return Err(format!("agent access: {} is not a private directory of yours; refused", dir.display()));
+        }
+        Ok(())
+    }
+
+    /// the random socket dirs of ours in the shared tmp dir (`<tmp>/opensidian-<uid>-XXXXXX`,
+    /// each a real 0700 directory owned by us; anything else with that name is skipped)
+    fn random_dirs(env: &Env) -> Vec<PathBuf> {
+        let base = fallback_name(env);
+        let (Some(parent), Some(stem)) = (base.parent(), base.file_name().and_then(|s| s.to_str())) else { return Vec::new() };
+        let prefix = format!("{stem}-");
+        let mut v: Vec<PathBuf> = fs::read_dir(parent)
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.file_name().to_str().is_some_and(|n| n.strip_prefix(&prefix).is_some_and(|r| r.len() == 6 && r.chars().all(|c| c.is_ascii_alphanumeric()))))
+                    .map(|e| e.path())
+                    .filter(|p| check_private(p, env.uid).is_ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        v.sort();
+        v
+    }
+
+    /// where the bridge and the claim command look for sockets: the fixed per-user dir, or
+    /// every random dir of ours in the shared tmp dir
+    pub fn dirs_to_try(env: &Env) -> Vec<PathBuf> {
+        if private_base(env) {
+            vec![dir_for(env)]
+        } else {
+            random_dirs(env)
+        }
+    }
+
+    /// the socket dir the app serves in, made private here. In a per-user dir: `dir_for`.
+    /// In a shared tmp dir: a new random `<tmp>/opensidian-<uid>-XXXXXX` (mkdtemp, 0700),
+    /// checked to be ours and 0700; old random dirs of ours without a live socket are
+    /// removed first. A name someone else made first is never used.
+    pub fn serve_dir(env: &Env) -> Result<PathBuf, String> {
+        use std::os::unix::ffi::OsStrExt;
+        if private_base(env) {
+            let d = dir_for(env);
+            ensure_private_dir(&d, env.uid)?;
+            return Ok(d);
+        }
+        for old in random_dirs(env) {
+            let socks: Vec<PathBuf> = fs::read_dir(&old).map(|rd| rd.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+            if socks.iter().any(|p| UnixStream::connect(p).is_ok()) {
+                continue; // another opensidian serves there
+            }
+            for p in &socks {
+                use std::os::unix::fs::FileTypeExt;
+                if fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_socket() && m.uid() == env.uid) {
+                    let _ = fs::remove_file(p);
+                }
+            }
+            let _ = fs::remove_dir(&old); // only when empty
+        }
+        let template = format!("{}-XXXXXX", fallback_name(env).display());
+        let mut buf = std::ffi::CString::new(template.as_bytes()).map_err(|_| "agent access: tmp dir name has a NUL".to_string())?.into_bytes_with_nul();
+        // SAFETY: buf is a writable NUL-terminated template ending in XXXXXX, as mkdtemp needs
+        let r = unsafe { libc::mkdtemp(buf.as_mut_ptr() as *mut libc::c_char) };
+        if r.is_null() {
+            return Err(format!("agent access: make a private dir from {template}: {}", io::Error::last_os_error()));
+        }
+        buf.pop();
+        let d = PathBuf::from(std::ffi::OsStr::from_bytes(&buf));
+        check_private(&d, env.uid)?;
+        check_len(&d.join("mcp-000000000000.sock"))?;
+        Ok(d)
+    }
+
     /// bind the socket at `path` (its directory already private), mode 0600. A stale
     /// socket of ours (nobody answers) is replaced; a live one is refused (another
     /// opensidian process serves it); anything that is not our socket is refused.
@@ -155,7 +248,7 @@ mod imp {
         Ok(l)
     }
 
-    /// the uid (and, on Linux, the pid) of the process at the other end
+    /// the uid (and, on Linux and macOS, the pid) of the process at the other end
     #[cfg(target_os = "linux")]
     pub fn peer(s: &UnixStream) -> io::Result<(u32, Option<u32>)> {
         let mut c = libc::ucred { pid: 0, uid: 0, gid: 0 };
@@ -176,7 +269,24 @@ mod imp {
         if r != 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok((uid, None))
+        Ok((uid, peer_pid(s)))
+    }
+
+    /// macOS: the pid of the process that connected (LOCAL_PEERPID, recorded at connect()
+    /// like SO_PEERCRED's pid on Linux), so the activity feed names the claim's process.
+    /// Best effort: the uid check above is what admits the peer; None on any doubt.
+    #[cfg(target_os = "macos")]
+    fn peer_pid(s: &UnixStream) -> Option<u32> {
+        let mut pid: libc::pid_t = 0;
+        let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+        // SAFETY: pid and len are valid for the duration of the call, len = size of pid
+        let r = unsafe { libc::getsockopt(s.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, &mut pid as *mut _ as *mut libc::c_void, &mut len) };
+        (r == 0 && len as usize == std::mem::size_of::<libc::pid_t>() && pid > 0).then_some(pid as u32)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn peer_pid(_s: &UnixStream) -> Option<u32> {
+        None
     }
 
     /// the accept-time check: Ok(peer pid) only for a peer running as `uid`
@@ -310,6 +420,40 @@ mod tests {
     }
 
     #[test]
+    fn mcp_socket_tmp_fallback_is_a_random_private_dir_never_a_taken_name() {
+        let d = tmp("sq");
+        let env = Env { flatpak_id: None, xdg_runtime: None, tmpdir: Some(d.clone().into()), uid: uid(), macos: false };
+        assert!(!private_base(&env));
+        let run = Env { xdg_runtime: Some("/run/user/1000".into()), ..env.clone() };
+        assert!(private_base(&run));
+        // someone made the fixed name first (simulated: a link to elsewhere), and a dir with
+        // a random-looking name that is not private
+        let elsewhere = d.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, dir_for(&env)).unwrap();
+        let wide = d.join(format!("opensidian-{}-AAAAAA", uid()));
+        fs::create_dir(&wide).unwrap();
+        fs::set_permissions(&wide, fs::Permissions::from_mode(0o755)).unwrap();
+        // the app still gets a socket dir of its own: random, 0700, ours
+        let s = serve_dir(&env).unwrap();
+        assert!(s.starts_with(&d) && s != dir_for(&env) && s != wide, "{}", s.display());
+        assert_eq!(fs::symlink_metadata(&s).unwrap().mode() & 0o777, 0o700);
+        let l = bind(&s.join(sock_name(Some("0123456789abcdef"))), uid()).unwrap();
+        // the bridge and the claim command look there and only there
+        assert_eq!(dirs_to_try(&env), vec![s.clone()]);
+        // a second app keeps the live dir and makes its own
+        let s2 = serve_dir(&env).unwrap();
+        assert!(s2 != s && s.exists());
+        // with nobody serving, old dirs (and their stale sockets) go on the next start
+        drop(l);
+        let s3 = serve_dir(&env).unwrap();
+        assert!(!s.exists() && !s2.exists() && s3.exists());
+        // what others made is left alone
+        assert!(wide.exists() && elsewhere.exists() && fs::symlink_metadata(dir_for(&env)).is_ok());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn mcp_socket_peer_uid_checked_and_mismatch_refused() {
         let d = tmp("peer");
         let p = d.join(SOCK_NAME);
@@ -318,7 +462,7 @@ mod tests {
         let (s, _) = l.accept().unwrap();
         let (u, pid) = peer(&s).unwrap();
         assert_eq!(u, uid());
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         assert_eq!(pid, Some(std::process::id()));
         let _ = pid;
         assert!(peer_check(&s, uid()).is_ok());

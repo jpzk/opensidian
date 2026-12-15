@@ -6,15 +6,21 @@
      the default mcp.sock: the first process wins), off -> stop accepting, close every session
      with "access disabled by user", remove the sockets. A policy change while on goes to every
      session at once (tools/list_changed) and is in force for the next call.
-   - Each connection gets a worker thread: the peer uid check first (another user is dropped
+   - Each connection gets a worker thread (at most SOCK_CONNS, its first line short and soon):
+     the peer uid check first (another user is dropped
      before a byte is read), then either ONE claim line (`opensidian claim`, answered
-     {"ok":true} only for a file inside this vault) or an MCP session.
+     {"ok":true} only while access is on and for a file inside this vault; shown as
+     "claimed (unverified)" and logged in the activity feed with the sending process) or an
+     MCP session.
    - An MCP session is asked for through the native AgentConnect question when its
      `initialize` arrives: the self-reported client name, a best-effort parent process, the
      vault and the mode. Deny (the default) answers the initialize with an error and closes.
      On Allow the connection gets a random token, kept in memory only, for its lifetime: the
      key of the session (inbox, proposals, revoke). Nothing is remembered per client name —
-     names are claims.
+     names are claims. Connection questions have their own lane (consent::place_for), bounded
+     here (Lane): CONNECT_OPEN up at once per vault, one per client (name + program) at a
+     time, CONNECT_PER_CLIENT / CONNECT_PER_MIN a minute (an Allow does not count); a connection left without a
+     question is answered CONNECT_BUSY (try again), never a No.
    - Every tools/call lands in the activity log (and the `events` sink: the UI's feed).
    - TCP (Streamable HTTP, http.rs), per vault, only while the vault is served and its TCP
      switch is on with a token stored: a listener on 127.0.0.1 (+ ::1) or, with the network
@@ -30,11 +36,12 @@
 use super::bridge::{ClaimReq, CLAIM_KEY};
 use super::cfg::{Access, Key, Tcp};
 use super::host::{vault_rel, AppHost, Shared};
-use super::http::{self, Budget, Gate, Request, Slot, Slots, Timed, LIMITS};
+use super::http::{self, Budget, Gate, PreAuth, PreAuthSlot, Request, Slot, Slots, Timed, LIMITS};
 use super::sock;
 use crate::consent;
 use crate::index::Index;
 use opensidian_mcp_core::exec::{VaultState, VaultTools};
+use opensidian_mcp_core::names::{shown_name, NAME_MAX};
 use opensidian_mcp_core::policy::Policy;
 use opensidian_mcp_core::protocol::{error_response, Decision, DeniedCall, DeniedHook, Server};
 use serde_json::{json, Value};
@@ -44,7 +51,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::{Duration, Instant};
 
 /// the native question; production = consent::ask_sync on the vault's window
 pub type Asker = Arc<dyn Fn(consent::Kind, consent::Question) -> bool + Send + Sync>;
@@ -58,8 +66,37 @@ pub type Persist = Arc<dyn Fn(Vec<super::cfg::Change>) -> Result<(), String> + S
 
 /// the longest line a client may send (a note_edit of a big note fits)
 pub const LINE_MAX: u64 = 16 * 1024 * 1024;
+/// open socket connections per vault, each one worker thread (one more is answered BUSY_MSG)
+pub const SOCK_CONNS: usize = 32;
+pub const BUSY_MSG: &str = "too many agent connections to this vault; try again later";
+/// connection questions of one vault on the socket: at most this many up at once ...
+pub const CONNECT_OPEN: usize = 2;
+/// ... at most this many a minute for one client (its name and program) ...
+pub const CONNECT_PER_CLIENT: usize = 3;
+/// ... and this many a minute in all; an identical question already up is not asked again
+pub const CONNECT_PER_MIN: usize = 12;
+/// the answer to an initialize that gets no question (busy, not a No: try again later)
+pub const CONNECT_BUSY: i64 = -32002;
+pub const CONNECT_BUSY_MSG: &str = "busy: a connection question for this vault is already open or was asked too often; nothing was asked, try again later";
+/// a line before the connection is allowed (a claim, an initialize) is at most this long ...
+pub const FIRST_LINE_MAX: u64 = 64 * 1024;
+/// ... and must arrive whole within this
+pub const FIRST_LINE_TIME: Duration = Duration::from_millis(if cfg!(test) { 1500 } else { 10_000 });
+/// an allowed session that sends no line for this long is closed
+pub const SESSION_IDLE: Duration = Duration::from_secs(8 * 3600);
+/// state.json writes: this many at once, then one per STATE_GAP (the last change always lands)
+pub const STATE_BURST: u32 = 8;
+pub const STATE_GAP: Duration = Duration::from_secs(1);
 /// activity entries kept for the feed
 pub const ACTIVITY_MAX: usize = 500;
+/// the notes (and searches) an "earlier calls" line of the feed names, per session; more are counted
+pub const EARLIER_TARGETS: usize = 200;
+/// sessions with an "earlier calls" line in the feed; the oldest goes first
+pub const EARLIER_MAX: usize = 32;
+/// how a claim names its claimer: any program of this user can send one and name itself
+pub const CLAIMED: &str = "claimed (unverified)";
+/// claims (socket lines and the spool) one vault takes per minute; more are refused
+pub const CLAIMS_PER_MIN: usize = 240;
 /// JSON-RPC error code of a connection the user did not allow
 pub const DENIED: i64 = -32001;
 pub const DENIED_MSG: &str = "the user did not allow this connection in opensidian";
@@ -197,11 +234,16 @@ struct State {
     tcp: Option<Listening>,
     /// TCP sessions by session id
     tsess: BTreeMap<String, TSess>,
-    activity: VecDeque<Value>,
+    /// the feed: (the session it belongs to, "" = none; the entry), oldest first
+    activity: VecDeque<(String, Value)>,
+    /// per session: the calls that no longer fit into the feed, summed up
+    earlier: BTreeMap<String, Earlier>,
     next_id: u64,
     /// the stored settings as this vault sees them (Access::view), from the last apply: what a
     /// denied-call question offers and extends
     access: Access,
+    /// claims taken in the current minute: (minute start, count)
+    claims_win: (u64, usize),
 }
 
 pub struct Runtime {
@@ -212,20 +254,215 @@ pub struct Runtime {
     st: Mutex<State>,
     /// the last state written (a save that would not change the file is skipped)
     saved: Mutex<String>,
+    /// the pacing of state.json writes (STATE_BURST, then one per STATE_GAP)
+    pace: Mutex<Pace>,
+    /// socket connections of this vault (SOCK_CONNS)
+    sock_slots: Slots,
+    /// this runtime, for the thread that writes a paced save a little later
+    me: Weak<Runtime>,
+    /// connection questions of this vault's socket (CONNECT_OPEN, CONNECT_PER_CLIENT, CONNECT_PER_MIN)
+    lane: Mutex<Lane>,
     /// TCP connections of this vault (LIMITS.conns)
     slots: Slots,
+    /// TCP connections of this vault that have not shown the token yet (LIMITS.preauth, per peer LIMITS.preauth_per_peer)
+    preauth: PreAuth,
     /// TCP connection questions of this vault (one open, LIMITS.consent_per_min a minute)
     budget: Mutex<Budget>,
     /// the rationing of denied-call questions (mcp::denied): one per process, as the runtime
     denied: Mutex<super::denied::Gate>,
 }
 
+/// the connection questions of one vault's socket: the clients with a question up now and
+/// when each question of the last minute was asked (a client = its name and program)
+#[derive(Default)]
+struct Lane {
+    open: Vec<String>,
+    asked: VecDeque<(Instant, String)>,
+}
+
+impl Lane {
+    /// room for a question of `client` at `now` (taken: give() it back when answered)
+    fn take(&mut self, client: &str, now: Instant) -> bool {
+        while self.asked.front().is_some_and(|(t, _)| now.saturating_duration_since(*t) >= Duration::from_secs(60)) {
+            self.asked.pop_front();
+        }
+        let theirs = self.asked.iter().filter(|(_, c)| c == client).count();
+        if self.open.len() >= CONNECT_OPEN || self.open.iter().any(|c| c == client) || theirs >= CONNECT_PER_CLIENT || self.asked.len() >= CONNECT_PER_MIN {
+            return false;
+        }
+        self.open.push(client.to_string());
+        self.asked.push_back((now, client.to_string()));
+        true
+    }
+    fn give(&mut self, client: &str) {
+        if let Some(i) = self.open.iter().position(|c| c == client) {
+            self.open.remove(i);
+        }
+    }
+    /// the user allowed `client`: that question does not count against its minute (an agent
+    /// the user lets in may reconnect; the rates are for questions left or refused)
+    fn allowed(&mut self, client: &str) {
+        if let Some(i) = self.asked.iter().rposition(|(_, c)| c == client) {
+            self.asked.remove(i);
+        }
+    }
+}
+
+/// a place taken from a Lane, given back on drop (the answer, or a panic on the way)
+struct LanePlace<'a> {
+    lane: &'a Mutex<Lane>,
+    client: String,
+}
+
+impl Drop for LanePlace<'_> {
+    fn drop(&mut self) {
+        self.lane.lock().unwrap_or_else(|e| e.into_inner()).give(&self.client);
+    }
+}
+
+/// what became of an initialize on the socket
+enum Admit {
+    Allowed(String),
+    Denied,
+    Busy,
+}
+
+/// state.json writes: `left` writes may go now (refilled one per STATE_GAP since `at`, up to
+/// STATE_BURST); `later` = a write is already due and will take the state as it is by then
+struct Pace {
+    left: u32,
+    at: Instant,
+    later: bool,
+}
+
+impl Pace {
+    /// Some(wait) = no write now: one is due after `wait` (None if one is already due)
+    fn take(&mut self, now: Instant) -> Result<(), Option<Duration>> {
+        let gaps = (now.saturating_duration_since(self.at).as_millis() / STATE_GAP.as_millis()) as u32;
+        if gaps > 0 {
+            self.left = self.left.saturating_add(gaps).min(STATE_BURST);
+            self.at = now;
+        }
+        if self.left > 0 {
+            self.left -= 1;
+            return Ok(());
+        }
+        if self.later {
+            return Err(None);
+        }
+        self.later = true;
+        Err(Some(STATE_GAP.saturating_sub(now.saturating_duration_since(self.at))))
+    }
+}
+
 fn now_ms() -> u64 {
     crate::filehist::now_ms()
 }
 
+/// the error of a tool call as the activity feed keeps it: plain text, at most 200 characters
+/// (it can repeat what the agent sent, a tool name for one)
+fn call_error(x: &Value) -> Option<String> {
+    let t = if x["result"]["isError"] == Value::Bool(true) {
+        x["result"]["content"][0]["text"].as_str().unwrap_or("error")
+    } else {
+        x["error"]["message"].as_str()?
+    };
+    Some(shown_name(t, 200))
+}
+
+/// what a tool call works on, as the activity feed shows it: the note or folder path, or the
+/// search words; plain text, at most 200 characters
+fn call_target(msg: &Value) -> Option<String> {
+    let a = &msg["params"]["arguments"];
+    let t = ["path", "path_prefix", "query"].iter().find_map(|k| a[*k].as_str().filter(|s| !s.is_empty()).map(|s| (*k, s)))?;
+    Some(match t {
+        ("query", q) => format!("search: {}", shown_name(q, 200)),
+        (_, p) => shown_name(p, 200),
+    })
+}
+
+/// the calls of one session that no longer fit into the feed: counted, with the notes they named
+#[derive(Default)]
+struct Earlier {
+    client: String,
+    from: u64,
+    to: u64,
+    calls: u64,
+    refused: u64,
+    targets: std::collections::BTreeSet<String>,
+    more: u64,
+}
+
+impl Earlier {
+    fn take(&mut self, e: &Value) {
+        let at = e["at"].as_u64().unwrap_or(0);
+        if self.calls == 0 {
+            self.from = at;
+            self.client = e["client"].as_str().unwrap_or("").to_string();
+        }
+        self.from = self.from.min(at);
+        self.to = self.to.max(at);
+        self.calls += 1;
+        if e["ok"] != Value::Bool(true) {
+            self.refused += 1;
+        }
+        if let Some(t) = e["target"].as_str() {
+            if !self.targets.contains(t) {
+                if self.targets.len() < EARLIER_TARGETS {
+                    self.targets.insert(t.to_string());
+                } else {
+                    self.more += 1;
+                }
+            }
+        }
+    }
+
+    fn line(&self) -> Value {
+        json!({"at": self.from, "to": self.to, "ms": 0, "client": self.client, "tool": "earlier", "ok": true,
+               "calls": self.calls, "refused": self.refused, "targets": self.targets, "more": self.more})
+    }
+}
+
+/// the feed is over ACTIVITY_MAX: one entry leaves it. It comes from the session with the most
+/// entries (one agent cannot push out another's), a refused or failed call before one that
+/// went through; what leaves is summed up in that session's "earlier calls" line, so a note an
+/// agent read stays named in the feed however many calls follow
+fn feed_trim(st: &mut State) {
+    let mut n: BTreeMap<&str, usize> = BTreeMap::new();
+    for (k, _) in &st.activity {
+        *n.entry(k.as_str()).or_default() += 1;
+    }
+    let Some(top) = st.activity.iter().map(|(k, _)| k.as_str()).max_by_key(|k| n[*k]).map(str::to_string) else {
+        return;
+    };
+    let mine = |(k, _): &(String, Value)| *k == top;
+    let i = st
+        .activity
+        .iter()
+        .position(|x| mine(x) && x.1["ok"] != Value::Bool(true))
+        .or_else(|| st.activity.iter().position(mine))
+        .unwrap_or(0);
+    let Some((k, e)) = st.activity.remove(i) else { return };
+    if !st.earlier.contains_key(&k) && st.earlier.len() >= EARLIER_MAX {
+        if let Some(old) = st.earlier.iter().min_by_key(|(_, x)| x.to).map(|(k, _)| k.clone()) {
+            st.earlier.remove(&old);
+        }
+    }
+    st.earlier.entry(k).or_default().take(&e);
+}
+
 fn clean(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+/// the process a claim line came from, for the activity feed: its pid from the socket's peer
+/// credentials and the program that started it, when the OS tells
+fn claim_from(pid: Option<u32>) -> String {
+    match (pid, sock::parent_hint(pid)) {
+        (Some(p), Some(h)) => format!("process {p}, started by {h}"),
+        (Some(p), None) => format!("process {p}"),
+        _ => "a process of this user (unknown)".into(),
+    }
 }
 
 /// a fresh per-connection token (128 random bits, hex)
@@ -235,15 +472,41 @@ fn token() -> Option<String> {
     Some(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-/// one line of at most LINE_MAX bytes; Ok(None) = EOF; an over-long line is an error
-fn read_line(r: &mut BufReader<UnixStream>) -> std::io::Result<Option<String>> {
+/// one line of at most `max` bytes that must arrive whole within `within`; Ok(None) = EOF;
+/// an over-long line or a line not done in time is an error (the connection is closed)
+fn read_line(r: &mut BufReader<UnixStream>, max: u64, within: Duration) -> std::io::Result<Option<String>> {
+    let deadline = Instant::now() + within;
     let mut buf = Vec::new();
-    let n = r.by_ref().take(LINE_MAX + 1).read_until(b'\n', &mut buf)?;
-    if n == 0 {
-        return Ok(None);
-    }
-    if buf.len() as u64 > LINE_MAX {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "line too long"));
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "no whole line in time"));
+        }
+        r.get_ref().set_read_timeout(Some(left))?;
+        let avail = match r.fill_buf() {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if avail.is_empty() {
+            if buf.is_empty() {
+                return Ok(None);
+            }
+            break;
+        }
+        let room = (max + 1).saturating_sub(buf.len() as u64) as usize;
+        let (n, end) = match avail.iter().position(|&b| b == b'\n') {
+            Some(i) if i < room => (i + 1, true),
+            _ => (avail.len().min(room), false),
+        };
+        buf.extend_from_slice(&avail[..n]);
+        r.consume(n);
+        if buf.len() as u64 > max {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "line too long"));
+        }
+        if end {
+            break;
+        }
     }
     Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
 }
@@ -262,25 +525,75 @@ impl Runtime {
     pub fn new(conf: Conf, index: Arc<Mutex<Index>>, shared: Arc<Shared>) -> Arc<Runtime> {
         let tools = conf.state_dir.as_deref().map(load_state).unwrap_or_default();
         let saved = Mutex::new(tools.state().to_json().to_string());
-        Arc::new(Runtime {
+        Arc::new_cyclic(|me| Runtime {
             conf,
             index,
             shared,
             tools,
             st: Mutex::new(State::default()),
             saved,
+            pace: Mutex::new(Pace { left: STATE_BURST, at: Instant::now(), later: false }),
+            sock_slots: Slots::new(SOCK_CONNS),
+            me: me.clone(),
+            lane: Mutex::new(Lane::default()),
             slots: Slots::new(LIMITS.conns),
+            preauth: PreAuth::new(LIMITS.preauth, LIMITS.preauth_per_peer),
             budget: Mutex::new(Budget::new(LIMITS.consent_per_min, 1)),
             denied: Mutex::new(super::denied::Gate::new()),
         })
     }
 
     /// keep the proposal store and the overlays (best effort, like File recovery:
-    /// a failure is logged, never returned to the call that changed them)
+    /// a failure is logged, never returned to the call that changed them). Paced: STATE_BURST
+    /// writes at once, then one per STATE_GAP; a save over the pace is written by a short-lived
+    /// thread at the next slot with the state as it is then, so the last change always lands.
     pub fn save_state(&self) {
+        self.note_pruned();
+        if self.conf.state_dir.is_none() {
+            return;
+        }
+        let due = self.pace.lock().unwrap_or_else(|e| e.into_inner()).take(Instant::now());
+        let wait = match due {
+            Ok(()) => return self.flush_state(),
+            Err(None) => return,
+            Err(Some(w)) => w,
+        };
+        let me = self.me.clone();
+        let later = std::thread::Builder::new().name("agent-state".into()).spawn(move || {
+            std::thread::sleep(wait);
+            if let Some(rt) = me.upgrade() {
+                rt.pace.lock().unwrap_or_else(|e| e.into_inner()).later = false;
+                rt.flush_state();
+            }
+        });
+        if later.is_err() {
+            self.pace.lock().unwrap_or_else(|e| e.into_inner()).later = false;
+            self.flush_state();
+        }
+    }
+
+    /// expire/forget old proposals now and put a line into the activity feed when any
+    /// were removed (open ones last proposals::OPEN_TTL_MS, done ones RESOLVED_KEEP_MS)
+    pub fn note_pruned(&self) {
+        let pruned = {
+            let mut st = self.tools.state();
+            st.proposals.prune(now_ms());
+            st.proposals.take_pruned()
+        };
+        let Some(p) = pruned else { return };
+        eprintln!("[agent] {}", p.describe());
+        self.record(
+            "",
+            json!({"at": now_ms(), "ms": 0, "client": "", "tool": "proposals", "ok": true, "pruned": p.total(),
+                   "expired": p.expired, "forgotten": p.forgotten, "dropped": p.dropped, "note": p.describe()}),
+        );
+    }
+
+    /// write the state now if it changed since the last write (stop, app exit, paced saves)
+    pub fn flush_state(&self) {
         let Some(dir) = self.conf.state_dir.as_deref() else { return };
-        let body = self.tools.state().to_json().to_string();
         let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        let body = self.tools.state().to_json().to_string();
         if *saved == body {
             return;
         }
@@ -424,8 +737,11 @@ impl Runtime {
                             continue;
                         }
                     };
-                    let Some(slot) = rt.slots.take() else {
-                        // over the per-vault connection cap: a short answer, then closed
+                    // a place among the connections without the token (per peer address, fewer
+                    // than all), then one of the vault's slots; either missing: a short answer, closed
+                    let pre = c.peer_addr().ok().and_then(|p| rt.preauth.take(p.ip()));
+                    let slot = pre.as_ref().and_then(|_| rt.slots.take());
+                    let (Some(pre), Some(slot)) = (pre, slot) else {
                         let _ = c.set_write_timeout(Some(std::time::Duration::from_secs(1)));
                         let mut c = c;
                         let _ = c.write_all(&http::response(503, &[("Connection", "close")], b""));
@@ -433,7 +749,7 @@ impl Runtime {
                         continue;
                     };
                     let (rt, gate, live) = (Arc::clone(&rt), Arc::clone(&gate), Arc::clone(&live));
-                    let _ = std::thread::Builder::new().name("agent-tcp-conn".into()).spawn(move || rt.tcp_conn(c, slot, gate, live));
+                    let _ = std::thread::Builder::new().name("agent-tcp-conn".into()).spawn(move || rt.tcp_conn(c, slot, pre, gate, live));
                 }
             })
             .map_err(|e| format!("TCP accept thread: {e}"))?;
@@ -476,9 +792,25 @@ impl Runtime {
                 if flag.load(Ordering::SeqCst) {
                     break;
                 }
-                let Ok(c) = c else { continue };
+                let c = match c {
+                    Ok(c) => c,
+                    Err(_) => {
+                        // out of descriptors and the like: do not spin
+                        std::thread::sleep(Duration::from_millis(50));
+                        continue;
+                    }
+                };
+                // one worker thread per connection, at most SOCK_CONNS of them
+                let Some(slot) = rt.sock_slots.take() else {
+                    let _ = c.set_write_timeout(Some(Duration::from_secs(1)));
+                    let mut c = c;
+                    let busy = error_response(&Value::Null, -32000, BUSY_MSG).to_string() + "\n";
+                    let _ = c.write_all(busy.as_bytes());
+                    let _ = c.shutdown(std::net::Shutdown::Both);
+                    continue;
+                };
                 let rt = Arc::clone(&rt);
-                let _ = std::thread::Builder::new().name("agent-conn".into()).spawn(move || rt.serve(c));
+                let _ = std::thread::Builder::new().name("agent-conn".into()).spawn(move || rt.serve(c, slot));
             }
         });
         stop
@@ -486,6 +818,7 @@ impl Runtime {
 
     /// access off: stop accepting, close every session with DISABLED_MSG, remove the sockets
     pub fn stop(&self) {
+        self.flush_state(); // a paced save is not left for later
         let (socks, sessions, tcp, labels) = {
             let mut st = self.st();
             if !st.on {
@@ -626,8 +959,13 @@ impl Runtime {
     }
 
     /// the activity log, oldest first
+    /// (the "earlier calls" lines first: what no longer fits, per session)
     pub fn activity(&self) -> Vec<Value> {
-        self.st().activity.iter().cloned().collect()
+        let st = self.st();
+        let mut v: Vec<Value> = st.earlier.values().map(Earlier::line).collect();
+        v.sort_by_key(|e| e["at"].as_u64().unwrap_or(0));
+        v.extend(st.activity.iter().map(|(_, e)| e.clone()));
+        v
     }
 
     fn emit_sessions(&self) {
@@ -646,19 +984,44 @@ impl Runtime {
             } else if let Some(s) = st.tsess.get_mut(token) {
                 s.last = last;
             }
-            st.activity.push_back(entry.clone());
+            st.activity.push_back((token.to_string(), entry.clone()));
             while st.activity.len() > ACTIVITY_MAX {
-                st.activity.pop_front();
+                feed_trim(&mut st);
             }
         }
         (self.conf.events)(EV_ACTIVITY, &entry);
     }
 
-    /// a claim (socket line or spool): Some(status) when the file is inside this vault
-    pub fn claim(&self, req: &ClaimReq) -> Option<&'static str> {
+    /// a claim (socket line or spool): Some(status) when Agent access is on for this vault,
+    /// the file is inside it and the vault's claim rate (CLAIMS_PER_MIN) is not used up.
+    /// Any program of this user can send one, so the claimer's name is shown as
+    /// "<name>, claimed (unverified)" and every claim taken goes into the activity feed with
+    /// `from` (the process that sent it, or the spool).
+    pub fn claim(&self, req: &ClaimReq, from: &str) -> Option<&'static str> {
+        if !self.is_on() {
+            return None;
+        }
         let p = vault_rel(&self.conf.root, Path::new(&req.path))?;
         let hash = req.hash.trim().to_ascii_lowercase();
         if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let name = format!("{}, {CLAIMED}", shown_name(&req.client, super::bridge::CLIENT_MAX));
+        let t0 = now_ms();
+        let n = {
+            let mut st = self.st();
+            if t0.saturating_sub(st.claims_win.0) >= 60_000 {
+                st.claims_win = (t0, 0);
+            }
+            st.claims_win.1 += 1;
+            st.claims_win.1
+        };
+        if n > CLAIMS_PER_MIN {
+            eprintln!("[agent] claim for {} refused: more than {CLAIMS_PER_MIN} claims this minute", p.as_string());
+            if n == CLAIMS_PER_MIN + 1 {
+                let err = format!("more than {CLAIMS_PER_MIN} claims this minute; refused until the minute is over");
+                self.record("", json!({"at": t0, "ms": 0, "client": name, "tool": "claim", "ok": false, "error": err, "path": p.as_string(), "from": from}));
+            }
             return None;
         }
         use opensidian_mcp_core::host::Host;
@@ -669,7 +1032,7 @@ impl Runtime {
             path: p.as_string(),
             content_hash: hash.clone(),
             ranges: None,
-            client: format!("{} (self-reported)", clean(&req.client, super::bridge::CLIENT_MAX)),
+            client: name.clone(),
             session: "cli".into(),
             note: req.note.as_deref().map(|n| clean(n, super::bridge::NOTE_MAX)),
             at_ms: req.at_ms,
@@ -694,7 +1057,12 @@ impl Runtime {
         };
         let (id, status) =
             self.tools.state().submit_claim_recovering(&p, current.as_deref(), previous.as_deref(), claim, now_ms());
-        eprintln!("[agent] claim {id} {}: {}", p.as_string(), status.as_str());
+        eprintln!("[agent] claim {id} {} from {from}: {}", p.as_string(), status.as_str());
+        self.record(
+            "",
+            json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": name, "tool": "claim", "ok": true,
+                   "status": status.as_str(), "path": p.as_string(), "from": from}),
+        );
         self.save_state();
         Some(status.as_str())
     }
@@ -743,11 +1111,15 @@ impl Runtime {
     }
 
     /// on start: every spooled claim for this vault is submitted and its file removed
-    /// (claims for other vaults stay for their own process)
+    /// (claims for other vaults stay for their own process). Only while access is on: else the
+    /// spool is left as it is for a later start
     pub fn ingest_spool(&self, spool_dir: &Path) -> usize {
         let mut n = 0;
+        if !self.is_on() {
+            return n;
+        }
         for (f, req) in super::bridge::read_spool(spool_dir) {
-            if self.claim(&req).is_some() {
+            if self.claim(&req, "the claim spool (sent while the app was closed)").is_some() {
                 let _ = std::fs::remove_file(&f);
                 n += 1;
             }
@@ -755,8 +1127,8 @@ impl Runtime {
         n
     }
 
-    /// one connection, on its own thread
-    fn serve(self: Arc<Self>, c: UnixStream) {
+    /// one connection, on its own thread, holding one of the vault's socket slots until it ends
+    fn serve(self: Arc<Self>, c: UnixStream, _slot: Slot) {
         let pid = match sock::peer_check(&c, self.conf.uid) {
             Ok(pid) => pid,
             Err(e) => return eprintln!("[agent] {e}"),
@@ -765,13 +1137,13 @@ impl Runtime {
         let (Ok(rd), Ok(wr)) = (c.try_clone(), c.try_clone()) else { return };
         let out = Arc::new(Mutex::new(wr));
         let mut r = BufReader::new(rd);
-        let first = match read_line(&mut r) {
+        let first = match read_line(&mut r, FIRST_LINE_MAX, FIRST_LINE_TIME) {
             Ok(Some(l)) => l,
             _ => return,
         };
         let v: Value = serde_json::from_str(first.trim()).unwrap_or(Value::Null);
         if let Some(cl) = v.get(CLAIM_KEY) {
-            let ok = serde_json::from_value::<ClaimReq>(cl.clone()).ok().and_then(|req| self.claim(&req));
+            let ok = serde_json::from_value::<ClaimReq>(cl.clone()).ok().and_then(|req| self.claim(&req, &claim_from(pid)));
             let _ = send(&out, &[json!({"ok": ok.is_some(), "status": ok}).to_string()]);
             return;
         }
@@ -793,15 +1165,20 @@ impl Runtime {
             let msg: Value = serde_json::from_str(l.trim()).unwrap_or(Value::Null);
             let method = msg["method"].as_str().unwrap_or("");
             if token.is_none() && method == "initialize" && msg.get("id").is_some() {
-                client = clean(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), 64);
+                client = shown_name(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), NAME_MAX);
                 match self.admit(&client, hint.as_deref(), &conn, &out, &ready) {
-                    Some(t) => {
+                    Admit::Allowed(t) => {
                         server.session = t.clone();
+                        host.set_agent(&client);
                         server.denied = Some(self.denied_hook());
                         token = Some(t);
                     }
-                    None => {
+                    Admit::Denied => {
                         let _ = send(&out, &[error_response(&msg["id"], DENIED, DENIED_MSG).to_string()]);
+                        break;
+                    }
+                    Admit::Busy => {
+                        let _ = send(&out, &[error_response(&msg["id"], CONNECT_BUSY, CONNECT_BUSY_MSG).to_string()]);
                         break;
                     }
                 }
@@ -817,7 +1194,7 @@ impl Runtime {
                     server.set_policy(st.policy.clone()); // list_changed went out from set_policy
                 }
             }
-            let tool = (method == "tools/call").then(|| clean(msg["params"]["name"].as_str().unwrap_or("?"), 64));
+            let tool = (method == "tools/call").then(|| shown_name(msg["params"]["name"].as_str().unwrap_or("?"), NAME_MAX));
             let t0 = now_ms();
             let lines = server.handle_line(&mut host, &l);
             if token.is_some() && server.phase != opensidian_mcp_core::protocol::Phase::New {
@@ -825,16 +1202,10 @@ impl Runtime {
             }
             if let (Some(tool), Some(t)) = (&tool, &token) {
                 let res = lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == msg.get("id"));
-                let err = res.as_ref().and_then(|x| {
-                    if x["result"]["isError"] == Value::Bool(true) {
-                        Some(x["result"]["content"][0]["text"].as_str().unwrap_or("error").chars().take(200).collect::<String>())
-                    } else {
-                        x["error"]["message"].as_str().map(str::to_string)
-                    }
-                });
+                let err = res.as_ref().and_then(call_error);
                 self.record(
                     t,
-                    json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "ok": err.is_none(), "error": err}),
+                    json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "target": call_target(&msg), "ok": err.is_none(), "error": err}),
                 );
             }
             if tool.is_some() {
@@ -843,7 +1214,9 @@ impl Runtime {
             if !send(&out, &lines) {
                 break;
             }
-            line = match read_line(&mut r) {
+            // before the connection is allowed only short lines, and soon
+            let (max, within) = if token.is_some() { (LINE_MAX, SESSION_IDLE) } else { (FIRST_LINE_MAX, FIRST_LINE_TIME) };
+            line = match read_line(&mut r, max, within) {
                 Ok(l) => l,
                 Err(e) => {
                     eprintln!("[agent] connection closed: {e}");
@@ -865,21 +1238,32 @@ impl Runtime {
         let _ = conn.shutdown(std::net::Shutdown::Both);
     }
 
-    /// the native AgentConnect question; Allow -> a token, the session registered
-    fn admit(&self, client: &str, hint: Option<&str>, conn: &UnixStream, out: &Arc<Mutex<UnixStream>>, ready: &Arc<AtomicBool>) -> Option<String> {
+    /// a place in the vault's Lane, then the native AgentConnect question; Allow -> a token,
+    /// the session registered. No place = Busy: nothing asked, and not a No
+    fn admit(&self, client: &str, hint: Option<&str>, conn: &UnixStream, out: &Arc<Mutex<UnixStream>>, ready: &Arc<AtomicBool>) -> Admit {
+        let who = format!("{client}\u{0}{}", hint.unwrap_or(""));
+        if !self.lane.lock().unwrap_or_else(|e| e.into_inner()).take(&who, Instant::now()) {
+            eprintln!("[agent] connection question of {client:?} not asked: busy");
+            return Admit::Busy;
+        }
+        let place = LanePlace { lane: &self.lane, client: who.clone() };
         let mode = { self.st().policy.mode };
         let q = consent::agent_connect_question(client, hint, &self.conf.root.to_string_lossy(), mode.as_str());
-        if !(self.conf.ask)(consent::Kind::AgentConnect, q) {
-            eprintln!("[agent] connection of {client:?} (self-reported) denied");
-            return None;
+        let allowed = (self.conf.ask)(consent::Kind::AgentConnect, q);
+        drop(place);
+        if allowed {
+            self.lane.lock().unwrap_or_else(|e| e.into_inner()).allowed(&who);
         }
-        let t = token()?;
-        let conn = conn.try_clone().ok()?;
+        if !allowed {
+            eprintln!("[agent] connection of {client:?} (self-reported) denied");
+            return Admit::Denied;
+        }
+        let (Some(t), Ok(conn)) = (token(), conn.try_clone()) else { return Admit::Denied };
         {
             let mut st = self.st();
             // switched off while the question was up: nothing to admit to
             if !st.on {
-                return None;
+                return Admit::Denied;
             }
             st.next_id += 1;
             let id = st.next_id;
@@ -890,26 +1274,27 @@ impl Runtime {
         }
         eprintln!("[agent] connection of {client:?} (self-reported) allowed");
         self.emit_sessions();
-        Some(t)
+        Admit::Allowed(t)
     }
 
     /// one TCP connection, on its own thread, holding one of the vault's slots: requests
     /// one after another (HTTP/1.1 keep-alive) while the listener is live. The head has
-    /// LIMITS.head_time (a kept-alive connection LIMITS.idle_time for its next one), the
-    /// body LIMITS.body_time; the Gate runs on the head before a body byte is read.
-    fn tcp_conn(self: Arc<Self>, s: TcpStream, _slot: Slot, gate: Arc<Mutex<Gate>>, live: Arc<AtomicBool>) {
+    /// LIMITS.preauth_time until a head with the token passed the Gate (then the place among
+    /// the connections without the token is given back; a kept-alive connection has
+    /// LIMITS.idle_time for its next head), the body LIMITS.body_time; the Gate runs on the
+    /// head before a body byte is read.
+    fn tcp_conn(self: Arc<Self>, s: TcpStream, _slot: Slot, pre: PreAuthSlot, gate: Arc<Mutex<Gate>>, live: Arc<AtomicBool>) {
         let Ok(peer) = s.peer_addr() else { return };
         let _ = s.set_nodelay(true);
         let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(30)));
         let Ok(mut w) = s.try_clone() else { return };
         let mut r = BufReader::new(Timed::new(s, LIMITS.head_time));
-        let mut first = true;
+        let mut pre = Some(pre);
         loop {
             if !live.load(Ordering::SeqCst) {
                 break;
             }
-            r.get_mut().reset(if first { LIMITS.head_time } else { LIMITS.idle_time });
-            first = false;
+            r.get_mut().reset(if pre.is_some() { LIMITS.preauth_time } else { LIMITS.idle_time });
             let mut req = match http::read_head(&mut r, &LIMITS) {
                 Ok(Some(q)) => q,
                 Ok(None) => break,
@@ -922,6 +1307,7 @@ impl Runtime {
             if let Err(code) = g.check(&req) {
                 return fail(&mut w, &mut r, code);
             }
+            pre = None; // the token was shown: no longer counted among the connections without it
             if req.route() != "/mcp" {
                 return fail(&mut w, &mut r, 404);
             }
@@ -1010,7 +1396,7 @@ impl Runtime {
             }
         }
         let line = msg.to_string();
-        let tool = (method == "tools/call").then(|| clean(msg["params"]["name"].as_str().unwrap_or("?"), 64));
+        let tool = (method == "tools/call").then(|| shown_name(msg["params"]["name"].as_str().unwrap_or("?"), NAME_MAX));
         let t0 = now_ms();
         let lines = {
             let mut wk = work.lock().unwrap_or_else(|e| e.into_inner());
@@ -1030,15 +1416,9 @@ impl Runtime {
         let id = msg.get("id");
         let res = id.and_then(|id| lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == Some(id)));
         if let Some(tool) = &tool {
-            let err = res.as_ref().and_then(|x| {
-                if x["result"]["isError"] == Value::Bool(true) {
-                    Some(x["result"]["content"][0]["text"].as_str().unwrap_or("error").chars().take(200).collect::<String>())
-                } else {
-                    x["error"]["message"].as_str().map(str::to_string)
-                }
-            });
+            let err = res.as_ref().and_then(call_error);
             let client = self.st().tsess.get(sid).map(|t| t.client.clone()).unwrap_or_default();
-            self.record(sid, json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "ok": err.is_none(), "error": err}));
+            self.record(sid, json!({"at": t0, "ms": now_ms().saturating_sub(t0), "client": client, "tool": tool, "target": call_target(&msg), "ok": err.is_none(), "error": err}));
             self.save_state();
         }
         match (msg.get("method").is_some() && id.is_some(), res) {
@@ -1052,7 +1432,7 @@ impl Runtime {
     /// an initialize without a session: the consent budget, the native question naming the
     /// client and the remote address, then a session id made here
     fn tcp_init(self: &Arc<Self>, msg: &Value, peer: SocketAddr) -> (u16, Option<String>, Vec<u8>) {
-        let client = clean(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), 64);
+        let client = shown_name(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("unknown"), NAME_MAX);
         if !self.budget.lock().unwrap_or_else(|e| e.into_inner()).take(std::time::Instant::now()) {
             eprintln!("[agent] TCP connection question of {client:?} not asked: too many");
             return (429, None, Vec::new());
@@ -1074,6 +1454,7 @@ impl Runtime {
         let mut server = Server::for_vault(&label, policy, self.tools.clone());
         server.denied = Some(self.denied_hook());
         let mut host = AppHost::new(self.conf.root.clone(), Arc::clone(&self.index), Arc::clone(&self.shared));
+        host.set_agent(&client);
         let lines = server.handle_line(&mut host, &msg.to_string());
         let res = lines.iter().filter_map(|x| serde_json::from_str::<Value>(x).ok()).find(|x| x.get("id") == msg.get("id"));
         let Some(res) = res else { return (500, None, Vec::new()) };
@@ -1313,6 +1694,121 @@ mod tests {
         assert!(!t.rt.is_on());
     }
 
+    #[test]
+    fn mcp_client_and_tool_names_are_kept_and_shown_as_plain_text() {
+        let t = setup("names", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let mut c = C::open(&t);
+        let raw = "Claude\u{200b}\u{202e} Code\u{2066}\n  X\u{feff}";
+        c.send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":raw,"version":"1"}}}));
+        assert!(c.recv().unwrap()["result"].is_object());
+        c.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+        // a refused call (Suggest mode) and an unknown tool with a hidden direction mark
+        c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"note_edit","arguments":{"path":"A.md","base_hash":"x","edits":[]}}}));
+        assert_eq!(c.recv().unwrap()["result"]["isError"], true);
+        c.send(json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"note_read\u{202e}","arguments":{}}}));
+        assert!(c.recv().is_some());
+        let shown = "Claude Code X";
+        let asked = t.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].contains(&format!("{shown:?}")), "the connection question: {asked:?}");
+        for q in t.denied.lock().unwrap().iter() {
+            assert!(q.contains(&format!("{shown:?} (self-reported)")), "the refused-call question: {q}");
+        }
+        let cl = t.rt.clients();
+        assert_eq!(cl.len(), 1);
+        assert_eq!(cl[0]["client"], shown, "{cl:?}");
+        let act = t.rt.activity();
+        assert!(act.len() >= 2, "{act:?}");
+        for e in &act {
+            assert_eq!(e["client"], shown, "{e}");
+        }
+        assert_eq!(act.last().unwrap()["tool"], "note_read", "{act:?}");
+        assert!(t.rt.activity().iter().all(|e| !e.to_string().contains('\u{202e}')));
+    }
+
+    /// the agent badge and the activity feed are drawn in a closed shadow root on a host outside
+    /// the body element whose reachable properties are pinned inline with !important; the page's stylesheet
+    /// (and so a vault's CSS snippet aimed at the same ids) has no hold on them, and whether the
+    /// badge shows is read from Rust (agent_get), never from an event's payload
+    #[test]
+    fn agent_badge_and_feed_are_out_of_reach_of_vault_css() {
+        let js = include_str!("../../../ui/agent.js");
+        let css = include_str!("../../../ui/style.css");
+        assert!(js.contains(r#"attachShadow({ mode: "closed" })"#), "a closed shadow root");
+        assert!(js.contains("document.documentElement.appendChild(host)"), "its host sits outside <body>");
+        assert!(js.contains(r#"host.style.setProperty(k, v, "important")"#), "the host's properties are pinned");
+        for p in ["display", "visibility", "opacity", "transform", "clip-path", "filter"] {
+            assert!(js.contains(&format!(r#"["{p}", "#)), "{p} is pinned");
+        }
+        assert!(js.contains("presence().appendChild(badge)") && js.contains("presence().appendChild(panel)"));
+        assert!(!js.contains("document.body.appendChild(badge)") && !js.contains("document.body.appendChild(panel)"));
+        assert!(!css.contains("#agentbadge") && !css.contains("#agentfeed"), "no page rule styles them");
+        assert!(!js.contains("on = !!(e.payload && e.payload.on)"), "shown or not comes from agent_get");
+        assert!(js.contains("on = !!(r && r.running)"));
+    }
+
+    #[test]
+    fn feed_trim_takes_from_the_busiest_session_and_refused_calls_first() {
+        let mut st = State::default();
+        st.activity.push_back(("b".into(), json!({"at":1,"client":"B","tool":"note_read","target":"S.md","ok":true})));
+        st.activity.push_back(("a".into(), json!({"at":2,"client":"A","tool":"note_read","target":"A.md","ok":true})));
+        st.activity.push_back(("a".into(), json!({"at":3,"client":"A","tool":"x","ok":false})));
+        st.activity.push_back(("a".into(), json!({"at":4,"client":"A","tool":"x","ok":false})));
+        let ats = |st: &State| st.activity.iter().map(|(_, e)| e["at"].as_u64().unwrap()).collect::<Vec<_>>();
+        feed_trim(&mut st);
+        assert_eq!(ats(&st), vec![1, 2, 4]);
+        feed_trim(&mut st);
+        assert_eq!(ats(&st), vec![1, 2]);
+        feed_trim(&mut st);
+        assert_eq!(ats(&st), vec![1], "b's read stays");
+        let e = st.earlier["a"].line();
+        assert_eq!((e["calls"].as_u64(), e["refused"].as_u64()), (Some(3), Some(2)), "{e}");
+        assert_eq!(e["targets"], json!(["A.md"]));
+        assert_eq!((e["client"].as_str(), e["at"].as_u64(), e["to"].as_u64()), (Some("A"), Some(2), Some(4)));
+    }
+
+    /// the feed names what a call read, and a flood of calls from one agent neither pushes out
+    /// another agent's lines nor the note it read itself (kept, or summed up in an "earlier calls" line)
+    #[test]
+    fn mcp_feed_names_reads_and_keeps_every_agents_share() {
+        let t = setup("feedfair", true);
+        t.rt.apply(&access(&t, true, "read")).unwrap();
+        let (mut a, mut b) = (C::open(&t), C::open(&t));
+        a.init();
+        b.init();
+        let read = |c: &mut C, id: u64| {
+            c.send(json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"note_read","arguments":{"path":"A.md"}}}));
+            assert_ne!(c.recv().unwrap()["result"]["isError"], true);
+        };
+        read(&mut b, 2);
+        read(&mut a, 2);
+        let named = |t: &T| t.rt.activity().into_iter().filter(|e| e.to_string().contains("A.md")).collect::<Vec<_>>();
+        let n = named(&t);
+        assert_eq!(n.len(), 2, "both reads name the note: {:?}", t.rt.activity());
+        assert!(n.iter().all(|e| e["tool"] == "note_read" && e["target"] == "A.md"), "{n:?}");
+        // agent a: more calls than the feed keeps (past its read rate, so most of them are refused)
+        for i in 0..(ACTIVITY_MAX as u64 + 50) {
+            let (name, args) = ("vault_search", json!({"query": format!("apples {i}")}));
+            a.send(json!({"jsonrpc":"2.0","id":10 + i,"method":"tools/call","params":{"name":name,"arguments":args}}));
+            assert!(a.recv().is_some());
+        }
+        let act = t.rt.activity();
+        assert!(act.len() <= ACTIVITY_MAX + 2, "the feed stays bounded: {}", act.len());
+        // both reads of A.md are still named: as their own line or in an "earlier calls" line
+        let n = named(&t);
+        let lines = n.iter().filter(|e| e["tool"] == "note_read" && e["target"] == "A.md").count();
+        let summed = n.iter().filter(|e| e["tool"] == "earlier" && e["targets"].as_array().unwrap().iter().any(|x| x == "A.md")).count();
+        assert_eq!(lines + summed, 2, "both reads are still in the feed: {n:?}");
+        assert!(lines >= 1, "agent b's read keeps its own line: {n:?}");
+        // what no longer fits of agent a is summed up, not gone (refused calls leave first)
+        let e = act.iter().find(|e| e["tool"] == "earlier").expect("agent a's calls are summed up, not gone");
+        assert!(e["calls"].as_u64().unwrap() >= 50, "{e}");
+        assert!(e["refused"].as_u64().unwrap() >= 1, "{e}");
+        assert!(e["targets"].as_array().unwrap().iter().any(|x| x.as_str().is_some_and(|s| s.starts_with("search: apples"))), "{e}");
+        assert!(act.iter().any(|x| x["tool"] == "vault_search" && x["target"].as_str().is_some_and(|s| s.starts_with("search: apples"))));
+    }
+
     /// a refused call goes through the runtime's hook: Allow once lets that one call through
     /// and stores nothing, the next identical call is refused without a question (coalesced),
     /// both are counted for the session; Allow always (a new session) stores the smallest
@@ -1432,15 +1928,99 @@ mod tests {
     }
 
     #[test]
+    fn mcp_pruned_proposals_get_a_line_in_the_activity_feed() {
+        use opensidian_mcp_core::proposals::{Owner, ProposalKind, ProposalState};
+        let t = setup("pruned", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        // one left open since long ago, one from now
+        let (old, new) = {
+            let mut st = t.rt.tools.state();
+            let who = Owner::new("Codex", "gone");
+            let old = st.proposals.propose_other(&who, ProposalKind::Props, "A.md", None, json!({}), None, 0).unwrap().id.clone();
+            let new = st.proposals.propose_other(&who, ProposalKind::Props, "B.md", None, json!({}), None, now_ms()).unwrap().id.clone();
+            (old, new)
+        };
+        let lines = |t: &T| t.rt.activity().into_iter().filter(|e| e["tool"] == "proposals").collect::<Vec<_>>();
+        assert!(lines(&t).is_empty());
+        t.rt.save_state();
+        let got = lines(&t);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0]["ok"], true);
+        assert_eq!(got[0]["pruned"], 1);
+        assert_eq!(got[0]["expired"], 1);
+        let note = got[0]["note"].as_str().unwrap();
+        assert!(note.contains("expired") && note.contains("90 days"), "{note}");
+        assert!(t.events.lock().unwrap().iter().any(|(n, v)| n == EV_ACTIVITY && v["tool"] == "proposals"), "the feed hears it");
+        {
+            let st = t.rt.tools.state();
+            assert_eq!(st.proposals.get(&old).unwrap().state, ProposalState::Expired);
+            assert!(st.proposals.get(&new).unwrap().state.is_open(), "a new one stays");
+        }
+        // nothing more removed, no further line
+        t.rt.save_state();
+        assert_eq!(lines(&t).len(), 1);
+        t.rt.stop();
+    }
+
+    #[test]
     fn mcp_server_ingests_the_spool_for_its_vault_and_leaves_others() {
         let t = setup("spool", true);
         let spool = t.dir.with_file_name("spool");
         let mine = super::super::bridge::spool(&req(&t.root.join("A.md"), b"# A\n\napples\n"), &spool).unwrap();
         let other = super::super::bridge::spool(&req(Path::new("/elsewhere/N.md"), b"n"), &spool).unwrap();
+        // access is off: nothing is taken, the spooled claims stay for later
+        assert_eq!(t.rt.ingest_spool(&spool), 0);
+        assert!(mine.exists() && other.exists());
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
         assert_eq!(t.rt.ingest_spool(&spool), 1);
         assert!(!mine.exists());
         assert!(other.exists());
         assert_eq!(t.rt.tools.state().claims.pending().len(), 1);
+        let feed = t.rt.activity();
+        assert_eq!(feed.len(), 1, "{feed:?}");
+        assert_eq!(feed[0]["tool"], "claim");
+        assert!(feed[0]["from"].as_str().unwrap().contains("spool"), "{feed:?}");
+        t.rt.stop();
+    }
+
+    #[test]
+    fn mcp_claims_show_unverified_go_into_the_feed_and_need_access_on() {
+        let t = setup("claimfeed", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        assert_eq!(claim_line(&t, &t.root.join("A.md"), b"# A\n\napples\n")["ok"], true);
+        let pending = t.rt.tools.state().claims.pending().to_vec();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].client, "hook, claimed (unverified)");
+        // the feed has the claim: who it says it is, the note, and the process that sent it
+        let feed = t.rt.activity();
+        let e = feed.iter().find(|e| e["tool"] == "claim").expect("a claim line in the activity feed");
+        assert_eq!(e["client"], "hook, claimed (unverified)");
+        assert_eq!(e["path"], "A.md");
+        assert_eq!(e["ok"], true);
+        let from = e["from"].as_str().unwrap();
+        assert!(from.starts_with(&format!("process {}", std::process::id())), "{from}");
+        // access off for the vault: claims are not taken
+        t.rt.apply(&access(&t, false, "suggest")).unwrap();
+        assert!(!t.rt.is_on());
+        assert_eq!(t.rt.claim(&req(&t.root.join("A.md"), b"# A\n\napples\n"), "test"), None);
+        assert_eq!(t.rt.tools.state().claims.pending().len(), 1, "nothing new");
+        t.rt.stop();
+    }
+
+    #[test]
+    fn mcp_claims_over_the_vault_rate_are_refused_and_noted_once() {
+        let t = setup("claimrate", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let r = req(&t.root.join("A.md"), b"# A\n\napples\n");
+        for i in 0..CLAIMS_PER_MIN {
+            assert!(t.rt.claim(&r, "test").is_some(), "claim {i}");
+        }
+        assert_eq!(t.rt.claim(&r, "test"), None);
+        assert_eq!(t.rt.claim(&r, "test"), None);
+        let feed = t.rt.activity();
+        assert_eq!(feed.iter().filter(|e| e["tool"] == "claim" && e["ok"] == true).count(), CLAIMS_PER_MIN);
+        assert_eq!(feed.iter().filter(|e| e["tool"] == "claim" && e["ok"] == false).count(), 1, "noted once");
+        t.rt.stop();
     }
 
     /* ---- the watcher's provenance feed (Runtime::observe, mcp-design §11.6 / §11.9) ---- */
@@ -1536,6 +2116,7 @@ mod tests {
     #[test]
     fn mcp_watch_note_edit_seen_by_the_watcher_stays_agent() {
         let t = setup("wown", true);
+        crate::hist_test_vault(&t.root, &base("wown").join("hist"));
         t.rt.apply(&access(&t, true, "edit")).unwrap();
         let mut c = C::open(&t);
         c.init();
@@ -1827,6 +2408,17 @@ mod tests {
     }
 
     #[test]
+    fn mcp_tcp_session_writes_under_the_agent_name() {
+        let t = setup("tcpby", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let r = post(t.rt.tcp_addrs()[0], &bearer(), &init_msg());
+        assert_eq!(r.status, 200, "{}", r.head);
+        let st = t.rt.st();
+        let agents: Vec<String> = st.tsess.values().map(|s| s.work.lock().unwrap().host.agent.clone()).collect();
+        assert_eq!(agents, vec!["agent:Codex".to_string()]);
+    }
+
+    #[test]
     fn mcp_tcp_denied_consent_makes_no_session() {
         let t = setup("tcpdeny", false);
         t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
@@ -1862,6 +2454,32 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(200));
         let over = http(a, format!("POST /mcp HTTP/1.1\r\nHost: {a}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").as_bytes());
         assert!(over.as_ref().map_or(true, |r| r.status == 503), "over the cap: {:?}", over.map(|r| r.status));
+        drop(held);
+    }
+
+    #[test]
+    fn mcp_tcp_silent_connections_cannot_keep_an_agent_out() {
+        let t = setup("tcpsilent", true);
+        t.rt.apply(&tcp_access(&t, json!({}))).unwrap();
+        let a = t.rt.tcp_addrs()[0];
+        // connections that never show the token: as many as the vault has slots, one half
+        // silent, one half a head that never ends
+        let mut held: Vec<_> = (0..super::super::http::LIMITS.conns).map(|_| std::net::TcpStream::connect(a).unwrap()).collect();
+        for s in held.iter_mut().step_by(2) {
+            let _ = s.write_all(format!("POST /mcp HTTP/1.1\r\nHost: {a}\r\n").as_bytes());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        // the agent with the token gets in within a few seconds, while they are still open
+        let t0 = std::time::Instant::now();
+        let status = loop {
+            let s = post(a, &bearer(), &init_msg()).status;
+            if s != 503 || t0.elapsed() > std::time::Duration::from_secs(7) {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        };
+        assert_eq!(status, 200, "kept out for {:?}", t0.elapsed());
+        assert!(t0.elapsed() < std::time::Duration::from_secs(7));
         drop(held);
     }
 
@@ -1926,5 +2544,225 @@ mod tests {
         assert!(!t2.rt.is_on() && t2.rt.tcp_addrs().is_empty());
         assert!(t.asked.lock().unwrap().is_empty() && t2.asked.lock().unwrap().is_empty(), "nothing was even asked");
         assert_eq!(fs::read_to_string(&core).unwrap(), text);
+    }
+
+    #[test]
+    fn mcp_edit_refused_without_file_recovery_is_told_and_in_the_feed() {
+        // File recovery is off for this vault: the edit is refused, the agent is told why,
+        // the feed has the refused call, and the note is untouched
+        let t = setup("froff", true);
+        t.rt.apply(&access(&t, true, "edit")).unwrap();
+        let mut c = C::open(&t);
+        c.init();
+        let h = super::super::bridge::sha256_hex(OLD.as_bytes());
+        c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"note_edit","arguments":{
+            "path":"A.md","base_hash":h,"hunks":[{"new_text":"pears from the agent\n","mode":"append"}]}}}));
+        let r = c.recv().unwrap();
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        assert!(r.to_string().contains("File recovery must be on for agent edits in this vault"), "{r}");
+        assert_eq!(fs::read_to_string(t.root.join("A.md")).unwrap(), OLD);
+        let act = t.rt.activity();
+        let last = act.last().unwrap();
+        assert_eq!(last["tool"], "note_edit");
+        assert_eq!(last["ok"], false);
+        assert!(last["error"].to_string().contains("File recovery must be on"), "{last}");
+        t.rt.stop();
+    }
+
+    /* ---- limits of the socket transport (connections, lines before consent, state writes) ---- */
+
+    /// the vault's socket takes 32 connections; one more is answered at once with a busy error
+    /// and closed (no worker thread for it), and a slot is free again when a connection ends
+    #[test]
+    fn mcp_server_socket_connections_are_capped_with_a_busy_answer() {
+        let t = setup("conns", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let held: Vec<C> = (0..32).map(|_| C::open(&t)).collect();
+        let mut extra = C::open(&t);
+        let t0 = std::time::Instant::now();
+        let r = extra.recv().expect("the connection over the cap gets an answer");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(1), "answered at once");
+        assert_eq!(r["error"]["code"], -32000, "{r}");
+        assert!(r["error"]["message"].as_str().unwrap_or("").contains("too many agent connections"), "{r}");
+        assert!(extra.recv().is_none(), "and closed");
+        drop(held);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let mut c = C::open(&t);
+        let v = c.init();
+        assert!(v.get("result").is_some(), "a slot is free again: {v}");
+        t.rt.stop();
+    }
+
+    /// connection questions of a vault are few at once: while a client's question is up the
+    /// same client again, and a third client while two are up, get a busy answer at once
+    /// (not the No of a denied connection) and nothing more is asked; once answered the client
+    /// may ask again, up to a few times a minute
+    #[test]
+    fn mcp_server_connection_questions_are_few_at_once_and_busy_is_not_a_no() {
+        use std::sync::atomic::AtomicUsize;
+        use std::time::{Duration as D, Instant as I};
+        let t = setup("lane", true);
+        let asked = Arc::new(AtomicUsize::new(0));
+        let (answer, held) = std::sync::mpsc::channel::<bool>();
+        let held = Arc::new(Mutex::new(held));
+        let (n, h) = (Arc::clone(&asked), Arc::clone(&held));
+        let conf = Conf {
+            root: t.root.clone(),
+            vault_id: t.rt.conf.vault_id.clone(),
+            folder: t.rt.conf.folder.clone(),
+            sock_dir: base("lane").join("s2"),
+            uid: sock::uid(),
+            // every question is held until the test answers it
+            ask: Arc::new(move |_: consent::Kind, _: consent::Question| {
+                n.fetch_add(1, Ordering::SeqCst);
+                h.lock().unwrap().recv().unwrap_or(false)
+            }),
+            ask_denied: Arc::new(|_: consent::Question| crate::mcp::denied::Reply::NotShown),
+            persist: Arc::new(|_: Vec<crate::mcp::cfg::Change>| Ok(())),
+            events: Arc::new(|_: &str, _: &Value| {}),
+            state_dir: None,
+        };
+        let rt = Runtime::new(conf, Arc::new(Mutex::new(Index::build(&t.root))), Arc::new(Shared::default()));
+        rt.apply(&access(&t, true, "suggest")).unwrap();
+        let open = |name: &str| {
+            let s = UnixStream::connect(&rt.sockets()[0]).unwrap();
+            s.set_read_timeout(Some(D::from_secs(3))).unwrap();
+            let mut c = C { w: s.try_clone().unwrap(), r: BufReader::new(s) };
+            c.send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":name,"version":"1"}}}));
+            c
+        };
+        let wait_asked = |k: usize| {
+            let t0 = I::now();
+            while asked.load(Ordering::SeqCst) < k && t0.elapsed() < D::from_secs(5) {
+                std::thread::sleep(D::from_millis(20));
+            }
+            assert_eq!(asked.load(Ordering::SeqCst), k, "questions asked");
+        };
+        let busy = |c: &mut C, why: &str| {
+            let t0 = I::now();
+            let r = c.recv().unwrap_or_else(|| panic!("{why}: no answer (still waiting for a question)"));
+            assert!(t0.elapsed() < D::from_secs(1), "{why}: answered at once");
+            assert_ne!(r["error"]["code"], DENIED, "{why}: busy is not a No: {r}");
+            assert!(r["error"]["code"].is_i64() && r.get("result").is_none(), "{why}: {r}");
+            assert!(r["error"]["message"].as_str().unwrap_or("").contains("busy"), "{why}: {r}");
+            assert!(c.recv().is_none(), "{why}: and closed");
+        };
+        let mut a = open("Codex");
+        wait_asked(1);
+        let mut b = open("Codex");
+        busy(&mut b, "the same client while its question is up");
+        let mut c = open("Claude");
+        wait_asked(2);
+        let mut d = open("Other");
+        busy(&mut d, "a third client while two questions are up");
+        std::thread::sleep(D::from_millis(200));
+        assert_eq!(asked.load(Ordering::SeqCst), 2, "nothing more was asked");
+        answer.send(true).unwrap();
+        answer.send(true).unwrap();
+        assert!(a.recv().unwrap().get("result").is_some(), "the held question was answered Allow");
+        assert!(c.recv().unwrap().get("result").is_some(), "the held question was answered Allow");
+        // answered: the client may ask again (an Allow does not count, a No does: three a minute)
+        for k in 3..=5 {
+            let mut e = open("Codex");
+            wait_asked(k);
+            answer.send(false).unwrap();
+            assert_eq!(e.recv().unwrap()["error"]["code"], DENIED, "a No stays a No");
+        }
+        let mut f = open("Codex");
+        busy(&mut f, "the same client after three Nos in a minute");
+        assert_eq!(asked.load(Ordering::SeqCst), 5);
+        drop((a, c));
+        rt.stop();
+    }
+
+    /// before a connection is allowed its lines are short (64 KiB, not the session's 16 MiB)
+    /// and must arrive whole soon: an over-long, a missing or a dribbled first line ends it
+    #[test]
+    fn mcp_server_lines_before_consent_are_short_and_soon() {
+        use std::io::{Read, Write};
+        let t = setup("prelim", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let open = || {
+            let s = UnixStream::connect(&t.rt.sockets()[0]).unwrap();
+            s.set_read_timeout(Some(std::time::Duration::from_secs(6))).unwrap();
+            s
+        };
+        // closed = EOF or reset; still open = the read times out
+        let closed = |s: &mut UnixStream| {
+            let mut b = [0u8; 64];
+            match s.read(&mut b) {
+                Ok(0) => true,
+                Ok(_) => false,
+                Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+            }
+        };
+        // over-long: 256 KiB without a newline
+        let mut s = open();
+        let _ = s.write_all(&vec![b'a'; 256 * 1024]);
+        assert!(closed(&mut s), "an over-long line before consent ends the connection");
+        // nothing sent at all
+        let mut s = open();
+        let t0 = std::time::Instant::now();
+        assert!(closed(&mut s), "a silent connection is closed");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(4), "soon: {:?}", t0.elapsed());
+        // a byte every 300 ms: the line has a deadline as a whole, not per read
+        let mut s = open();
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < std::time::Duration::from_secs(5) && s.write_all(b"{").is_ok() {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5), "a dribbled line is cut");
+        // an allowed session still takes long lines (a note_edit of a big note)
+        let mut c = C::open(&t);
+        c.init();
+        let big = "x".repeat(200 * 1024);
+        c.send(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vault_search","arguments":{"query": big}}}));
+        let r = c.recv().expect("an answer to a 200 KiB line in a session");
+        assert_eq!(r["id"], 2, "{r}");
+        t.rt.stop();
+    }
+
+    /// a burst of state changes does not rewrite state.json each time: the first few go out,
+    /// the rest are written together a moment later, and the last change always lands (stop
+    /// writes a pending one at once)
+    #[test]
+    fn mcp_server_state_writes_are_paced_and_the_last_change_lands() {
+        let t = setup("pace", true);
+        t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        let f = state_dir(&base("pace").join("data"), &t.rt.conf.vault_id).join(STATE_FILE);
+        let change = |i: usize| {
+            let path = format!("P{i}.md");
+            let p = opensidian_mcp_core::paths::VaultPath::parse(&path).unwrap();
+            let claim = opensidian_mcp_core::provenance::Claim {
+                id: String::new(), path, content_hash: super::super::bridge::sha256_hex(NEW.as_bytes()), ranges: None,
+                client: "hook".into(), session: "cli".into(), note: None, at_ms: 0,
+            };
+            let (_, status) = t.rt.tools.state().submit_claim_recovering(&p, Some(NEW), Some(OLD), claim, now_ms());
+            assert_eq!(status.as_str(), "matched");
+            t.rt.save_state();
+        };
+        let latest = || t.rt.tools.state().to_json().to_string();
+        let t0 = std::time::Instant::now();
+        for i in 0..20 {
+            change(i);
+        }
+        if t0.elapsed() < std::time::Duration::from_millis(800) {
+            assert_ne!(fs::read_to_string(&f).unwrap(), latest(), "20 saves at once are not 20 writes");
+        }
+        let mut landed = false;
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if fs::read_to_string(&f).unwrap() == latest() {
+                landed = true;
+                break;
+            }
+        }
+        assert!(landed, "the paced write lands within a few seconds");
+        // a burst cut short by stop: nothing is lost
+        for i in 20..40 {
+            change(i);
+        }
+        t.rt.stop();
+        assert_eq!(fs::read_to_string(&f).unwrap(), latest(), "stop writes what is pending");
     }
 }
