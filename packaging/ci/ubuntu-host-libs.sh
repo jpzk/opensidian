@@ -6,11 +6,15 @@
 # to the host BY POLICY (never bundled). The stock GitHub ubuntu-26.04 runner is headless (no
 # libEGL), so before the PORTABLE launch the runner is made a desktop-like host:
 #   install  every pin in $HOST_LIBS ("name=version" per line, recorded in release.yml) that is NOT
-#            installed on the runner image is installed at exactly that version. Packages the image
+#            installed on the runner image is installed at exactly that version. A pin may carry ONE
+#            image condition, "name=version if:dep=depver": it applies only when the image has dep
+#            installed at exactly depver (the runner images move mesa under us; the mesa pins follow
+#            the image's own mesa build). Every package named by a conditional pin must end up with
+#            exactly one applying pin, else FAIL (no fallback, no unpinned install). Packages the image
 #            already has are never touched (no upgrade, no downgrade, never `apt upgrade`). Before
 #            installing, apt's simulation must show exactly the missing pins (no extra package, no
-#            upgrade, no removal), else FAIL. apt reads ONLY snapshot.ubuntu.com at $HOST_SNAP
-#            (release.yml) for this. Writes dist/host-libs-installed.txt.
+#            upgrade, no removal), else FAIL. apt reads ONLY snapshot.ubuntu.com at $HOST_SNAP (one or
+#            more timestamps, release.yml) for this. Writes dist/host-libs-installed.txt.
 #   check    extracts the AppImage and runs ldd on every bundled ELF (LD_LIBRARY_PATH = usr/lib, as
 #            AppRun does): any "not found" = FAIL with the missing sonames, BEFORE the launch.
 #   restore  purges exactly what `install` added and asserts the dpkg state equals the pre-install
@@ -24,28 +28,42 @@ state() { dpkg-query -W -f='${db:Status-Abbrev}\t${Package}:${Architecture}\t${V
 case "${1:-}" in
 install)
   [ -n "${HOST_LIBS:-}" ] || die "HOST_LIBS (name=version pins) is empty"
-  state > "$BEFORE"; MISS=() WANT=()
-  while read -r pin _; do
+  state > "$BEFORE"; MISS=() WANT=(); declare -A PINNED=() CONDNAME=()
+  while read -r pin cond _; do
     case "$pin" in ''|'#'*) continue;; esac
-    case "$pin" in *=*) ;; *) die "unpinned entry '$pin' (need name=version)";; esac
+    case "$pin" in ?*=?*) ;; *) die "unpinned entry '$pin' (need name=version)";; esac
     n=${pin%%=*} v=${pin#*=}
+    if [[ $cond == if:* ]]; then
+      c=${cond#if:}; [[ $c == ?*=?* ]] || die "bad image condition '$cond' on $pin (need if:name=version)"
+      cn=${c%%=*} cv=${c#*=}; CONDNAME[$n]=$cn
+      ch=absent
+      if hc=$(dpkg-query -W -f='${db:Status-Abbrev}|${Version}' "$cn:$DA" 2>/dev/null) && [[ $hc == ii* ]]; then ch=${hc#*|}; fi
+      [ "$ch" = "$cv" ] || { say "skip $n=$v (applies if $cn=$cv; image has $cn $ch)"; continue; }
+    fi
+    [ -z "${PINNED[$n]:-}" ] || die "two applying pins for $n (${PINNED[$n]} and $v): one exact version per package"
+    PINNED[$n]=$v
     have=$(dpkg-query -W -f='${db:Status-Abbrev}|${Version}' "$n:$DA" 2>/dev/null || true)
     if [[ $have == ii* ]]; then say "image has $n ${have#*|} (pin $v) - untouched"
     else say "missing $n -> install $n=$v"; MISS+=("$n=$v"); WANT+=("$n $v"); fi
   done <<< "$HOST_LIBS"
+  for n in "${!CONDNAME[@]}"; do [ -n "${PINNED[$n]:-}" ] || die "no HOST_LIBS pin of $n applies to this image (its ${CONDNAME[$n]} matches none of the if: conditions): add the pin set for this image's ${CONDNAME[$n]} version"; done
   : > "$ADDED"
   [ ${#MISS[@]} -gt 0 ] || { say "nothing to install"; exit 0; }
   # apt reads ONLY snapshot.ubuntu.com at $HOST_SNAP for this step (private sources + lists dir; the
   # runner's own sources/lists are not read or changed). The Ubuntu archive keeps only the newest
   # -updates version, so an exact pin vanishes from it at the next SRU; the snapshot keeps it forever.
   # Signed by the Ubuntu archive keyring (no trusted=yes); arm64 is in the primary archive for resolute.
-  [[ ${HOST_SNAP:-} =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "HOST_SNAP '${HOST_SNAP:-}' is not a snapshot timestamp (YYYYMMDDTHHMMSSZ)"
+  # HOST_SNAP may list several timestamps (one stanza each): two -updates mesa builds never coexist in
+  # one snapshot, and the conditional pins above may need either (exact name=version picks the file).
+  read -r -a SNAPS <<< "${HOST_SNAP:-}"; [ ${#SNAPS[@]} -gt 0 ] || die "HOST_SNAP is empty"
+  for s in "${SNAPS[@]}"; do [[ $s =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "HOST_SNAP '$s' is not a snapshot timestamp (YYYYMMDDTHHMMSSZ)"; done
   KR=/usr/share/keyrings/ubuntu-archive-keyring.gpg; [ -s "$KR" ] || die "no $KR"
   [ "$(. /etc/os-release; echo "$VERSION_CODENAME")" = resolute ] || die "not ubuntu resolute"
   AD=/var/lib/opensidian-host-apt
   sudo rm -rf "$AD"; sudo mkdir -p "$AD/sources.list.d" "$AD/lists/partial"; sudo chmod -R a+rX "$AD"
-  printf 'Types: deb\nURIs: https://snapshot.ubuntu.com/ubuntu/%s/\nSuites: resolute resolute-updates\nComponents: main universe\nArchitectures: %s\nSigned-By: %s\nCheck-Valid-Until: no\n' \
-    "$HOST_SNAP" "$DA" "$KR" | sudo tee "$AD/sources.list.d/snapshot.sources"
+  for s in "${SNAPS[@]}"; do
+    printf 'Types: deb\nURIs: https://snapshot.ubuntu.com/ubuntu/%s/\nSuites: resolute resolute-updates\nComponents: main universe\nArchitectures: %s\nSigned-By: %s\nCheck-Valid-Until: no\n\n' "$s" "$DA" "$KR"
+  done | sudo tee "$AD/sources.list.d/snapshot.sources"
   # Upgrade-By-Source-Package=false: the x86_64 image ships the amd64v3 builds of libglvnd/mesa
   # (Architecture-Variant: amd64v3, same version strings), this source lists only the baseline amd64
   # builds, and apt 3.2 ranks "same version, other variant" as a different version. By default apt's
