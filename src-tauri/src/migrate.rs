@@ -417,25 +417,54 @@ mod tests {
         // an older rustidian dir too: the newer OLD_ID data must win
         fs::create_dir_all(h.join(OLD_DATA)).unwrap();
         fs::write(h.join(OLD_DATA).join("rust"), b"r").unwrap();
-        let oc = h.join(".config").join(OLD_ID);
-        fs::create_dir_all(&oc).unwrap();
-        fs::write(oc.join("c"), b"c").unwrap();
+        // the rows of THIS OS after the shared data rows (run_home runs exactly home_rows):
+        // ~/.config on Linux/BSD, Application Support + WebKit on macOS. Their paths are
+        // pinned by xdg_rows_* / macos_rows_*; here each must really be carried.
+        let rows = home_rows(&h);
+        assert_eq!(&rows[..2], &rows_home(&h)[..], "shared data rows first");
+        let extra = rows[2..].to_vec();
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(extra, vec![("config", h.join(".config").join(OLD_ID), h.join(".config/com.madewithtea.opensidian"))]);
+        #[cfg(target_os = "macos")]
+        assert_eq!(extra.iter().map(|r| r.0).collect::<Vec<_>>(), vec!["appdata", "webkit"]);
+        for (_, o, _) in &extra {
+            fs::create_dir_all(o).unwrap();
+            fs::write(o.join("c"), b"c").unwrap();
+        }
         run_home(&h);
         let nd = h.join(NEW_DATA);
         assert_eq!(fs::read(nd.join("localstorage/app_0.localstorage")).unwrap(), b"ls".to_vec());
         assert_eq!(fs::read(nd.join("history/v1/n")).unwrap(), b"h".to_vec());
         assert!(!nd.join("rust").exists(), "OLD_ID row ran first; the rustidian row saw NewWins");
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(fs::read(h.join(".config/com.madewithtea.opensidian/c")).unwrap(), b"c".to_vec());
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(fs::read(h.join("Library/Application Support/com.madewithtea.opensidian/c")).unwrap(), b"c".to_vec());
+            assert_eq!(fs::read(h.join("Library/WebKit/com.madewithtea.opensidian/c")).unwrap(), b"c".to_vec());
+        }
+        for (w, _, n) in &extra {
+            assert_eq!(fs::read(n.join("c")).unwrap(), b"c".to_vec(), "{w} row carried");
+        }
         // old dirs untouched, byte for byte, nothing added
         assert_eq!(fs::read(od.join("localstorage/app_0.localstorage")).unwrap(), b"ls".to_vec());
         assert_eq!(fs::read_dir(&od).unwrap().count(), 2);
-        assert_eq!(fs::read(oc.join("c")).unwrap(), b"c".to_vec());
+        for (w, o, _) in &extra {
+            assert_eq!(fs::read(o.join("c")).unwrap(), b"c".to_vec(), "{w} old untouched");
+            assert_eq!(fs::read_dir(o).unwrap().count(), 1, "{w} old: nothing added");
+        }
         // no scratch left: old id, rustidian, new
         assert_eq!(fs::read_dir(h.join(".local/share")).unwrap().count(), 3);
         // second start: everything NewWins, a change in old is not re-copied
         fs::write(od.join("late"), b"x").unwrap();
+        for (_, o, _) in &extra {
+            fs::write(o.join("late"), b"x").unwrap();
+        }
         run_home(&h);
         assert!(!nd.join("late").exists());
+        for (w, _, n) in &extra {
+            assert!(!n.join("late").exists(), "{w}: NewWins on the second start");
+        }
         let _ = fs::remove_dir_all(&h);
     }
 
