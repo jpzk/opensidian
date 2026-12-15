@@ -10,7 +10,14 @@
     <p>
       opensidian is a local-first markdown editor for a folder of plain files (a
       vault): tabbed editing, wiki links, a graph view and themeable chrome. It
-      keeps your notes as files on disk and never needs a network connection.
+      keeps your notes as files on disk and never needs a network connection to
+      edit them.
+    </p>
+    <p>
+      The network is used only by optional features: browsing and installing
+      community plugins, the update check, and remote images when you allow
+      them. Settings › Security › Allow network turns all of it off (offline
+      mode).
     </p>
   </description>
   <!-- url + developer: added because appstreamcli 1.0.6 (org.gnome.Sdk//49)

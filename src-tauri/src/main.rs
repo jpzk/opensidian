@@ -128,15 +128,20 @@ static FILEHIST: filehist::FileHist = filehist::FileHist::new();
 /// kill switch OPENSIDIAN_HISTORY=0.
 #[cfg(not(test))]
 fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
-    if std::env::var("OPENSIDIAN_HISTORY").is_ok_and(|v| v == "0") {
-        return None;
-    }
-    let core = settings::vcfg_in(root, &settings::VaultCfg { file: "core-plugins".into(), patch: None }).unwrap_or_default();
-    if !filehist::plugin_on(&core) {
+    if !recovery_switched_on(root) {
         return None;
     }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some((home.join(migrate::NEW_DATA), filehist::vault_id(root)))
+}
+
+/// File recovery is switched on for `root`: its core plugin switch, and not the kill switch
+fn recovery_switched_on(root: &Path) -> bool {
+    if std::env::var("OPENSIDIAN_HISTORY").is_ok_and(|v| v == "0") {
+        return false;
+    }
+    let core = settings::vcfg_in(root, &settings::VaultCfg { file: "core-plugins".into(), patch: None }).unwrap_or_default();
+    filehist::plugin_on(&core)
 }
 
 /* Under `cargo test` the main.rs tests drive the writers against throwaway
@@ -147,9 +152,20 @@ fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
 thread_local! {
     static HIST_TEST_DATA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
+/* a test whose vault is written from other threads (agent access sessions) names its
+   app-data dir per vault root instead */
 #[cfg(test)]
-fn hist_locate(_root: &Path) -> Option<(PathBuf, String)> {
-    HIST_TEST_DATA.with(|d| d.borrow().clone()).map(|d| (d, "test-vault".to_string()))
+static HIST_TEST_VAULTS: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+#[cfg(test)]
+pub(crate) fn hist_test_vault(root: &Path, data: &Path) {
+    HIST_TEST_VAULTS.lock().unwrap_or_else(|e| e.into_inner()).push((root.to_path_buf(), data.to_path_buf()));
+}
+#[cfg(test)]
+fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
+    HIST_TEST_DATA
+        .with(|d| d.borrow().clone())
+        .or_else(|| HIST_TEST_VAULTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(v, _)| v == root).map(|(_, d)| d.clone()))
+        .map(|d| (d, "test-vault".to_string()))
 }
 
 /* vaultbleed: a named point INSIDE a root+index critical path, where a test
@@ -1992,6 +2008,12 @@ fn write_delay() {
    error path are testable without Tauri. Every failure is RETURNED (F1) and
    the index is upserted only after the bytes are on disk (index == disk). */
 fn write_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Result<(), String> {
+    write_note_in_by(root, ix, name, content, None)
+}
+
+/// [`write_note_in`] for a writer other than the editor: `by` = `agent:<name>` for a
+/// direct agent write, so File recovery records (and shows) who wrote it
+pub(crate) fn write_note_in_by(root: &Path, ix: &mut Index, name: &str, content: &str, by: Option<&str>) -> Result<(), String> {
     let rel = safe_rel(name).ok_or("invalid name")?;
     let frel = note_rel(name).ok_or("invalid name")?;
     // F3 + audit #2/#4: durable replace through the vault dir fd — parents
@@ -2003,7 +2025,10 @@ fn write_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Resu
     // snapshotted before it is overwritten (filehist.rs pre_write)
     FILEHIST.pre_write(root, &hist_locate, &frel);
     vaultfs::write_atomic(root, &frel, content.as_bytes()).map_err(|e| e.to_string())?;
-    FILEHIST.own_save(root, &hist_locate, &frel);
+    match by {
+        Some(b) => FILEHIST.agent_save(root, &hist_locate, &frel, b),
+        None => FILEHIST.own_save(root, &hist_locate, &frel),
+    }
     // index == disk: reparse this note, patch its outgoing edges
     // (a NEW key triggers a full in-memory edge rebuild inside upsert)
     ix.upsert(&vaultfs::rel_slash(&rel), content);
@@ -2045,6 +2070,11 @@ fn create_note(v: State<Vault>, name: String, content: Option<String>, otel: Opt
 }
 
 fn create_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Result<(), String> {
+    create_note_in_by(root, ix, name, content, None)
+}
+
+/// [`create_note_in`] with the writer (see [`write_note_in_by`])
+pub(crate) fn create_note_in_by(root: &Path, ix: &mut Index, name: &str, content: &str, by: Option<&str>) -> Result<(), String> {
     use std::io::Write;
     let rel = safe_rel(name).ok_or("invalid name")?;
     let frel = note_rel(name).ok_or("invalid name")?;
@@ -2056,7 +2086,10 @@ fn create_note_in(root: &Path, ix: &mut Index, name: &str, content: &str) -> Res
         })?;
     f.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
     f.sync_all().map_err(|e| e.to_string())?;
-    FILEHIST.own_save(root, &hist_locate, &frel);
+    match by {
+        Some(b) => FILEHIST.agent_save(root, &hist_locate, &frel, b),
+        None => FILEHIST.own_save(root, &hist_locate, &frel),
+    }
     ix.upsert(&vaultfs::rel_slash(&rel), content);
     Ok(())
 }
@@ -6847,7 +6880,7 @@ async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_
 #[tauri::command]
 fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
-    let mut r = agent_report(&mcp::cfg::Key::of(&p));
+    let mut r = agent_report(&mcp::cfg::Key::of(&p), &p);
     // for the connect snippets: this vault (--vault) and how this copy was installed
     r["path"] = serde_json::json!(p.to_string_lossy());
     r["install"] = serde_json::json!(if cfg!(target_os = "macos") {
@@ -6862,8 +6895,11 @@ fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
 
 /// the stored state as this folder sees it (an entry made for another folder at the same
 /// path reads as the defaults) + what the runtime serves now (running, sockets, clients)
-fn agent_report(key: &mcp::cfg::Key) -> serde_json::Value {
+/// "fileRecovery": whether File recovery is on for this vault (agent edits need it; the
+/// page says so next to the Edit mode)
+fn agent_report(key: &mcp::cfg::Key, root: &Path) -> serde_json::Value {
     let mut r = mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()).view(key), &key.id);
+    r["fileRecovery"] = serde_json::json!(recovery_switched_on(root));
     #[cfg(unix)]
     if let Some(rt) = mcp::server::RUNTIME.get() {
         r["running"] = serde_json::json!(rt.is_on());
@@ -6942,7 +6978,12 @@ fn agent_sync(app: &tauri::AppHandle) {
             vault_id,
             folder: key.folder.clone(),
             root: root.canonicalize().unwrap_or_else(|_| root.clone()),
-            sock_dir: mcp::sock::dir_for(&env),
+            // a fresh random dir when there is no per-user runtime dir (never a name
+            // someone else could make first)
+            sock_dir: mcp::sock::serve_dir(&env).unwrap_or_else(|e| {
+                eprintln!("[agent] {e}");
+                mcp::sock::dir_for(&env)
+            }),
             uid: env.uid,
             ask: Arc::new(move |k, q| match ha.webview_windows().values().next() {
                 Some(w) => consent::ask_sync(&w.as_ref().window(), k, q),
@@ -6967,7 +7008,7 @@ fn agent_sync(app: &tauri::AppHandle) {
                 Ok(())
             }),
             events: Arc::new(move |name: &str, payload: &serde_json::Value| {
-                // the title suffix follows the session table: on while >= 1 agent is connected
+                // the title marker follows the session table: on while >= 1 agent is connected
                 if name == mcp::server::EV_SESSIONS {
                     let on = payload["clients"].as_array().is_some_and(|c| !c.is_empty());
                     if audiorec::agent_set_on(on) {
@@ -6985,20 +7026,28 @@ fn agent_sync(app: &tauri::AppHandle) {
         let v = app.state::<Vault>();
         mcp::server::Runtime::new(conf, Arc::clone(&v.index), shared)
     });
-    if made {
-        let n = rt.ingest_spool(&mcp::bridge::spool_dir(Path::new(&user_home())));
-        if n > 0 {
-            eprintln!("[agent] {n} spooled claim(s) submitted");
-        }
-    }
     if let Err(e) = rt.apply(&access) {
         eprintln!("[agent] {e}");
+    }
+    if made {
+        // the spool is read on its own thread, never on the one that starts the app, and after
+        // apply: claims are taken only while access is on for this vault
+        let (srt, dir) = (Arc::clone(rt), mcp::bridge::spool_dir(Path::new(&user_home())));
+        let spawned = std::thread::Builder::new().name("agent-spool".into()).spawn(move || {
+            let n = srt.ingest_spool(&dir);
+            if n > 0 {
+                eprintln!("[agent] {n} spooled claim(s) submitted");
+            }
+        });
+        if let Err(e) = spawned {
+            eprintln!("[agent] spool: {e}");
+        }
     }
 }
 #[cfg(not(unix))]
 fn agent_sync(_app: &tauri::AppHandle) {}
 
-/* agent access: the window title suffix (audiorec::AGENT_MARK, "… — ● Agent connected") while an
+/* agent access: the window title marker (audiorec::AGENT_MARK, "● Agent connected — …", first) while an
    agent is connected, set from Rust like the recording mark (rec_indicator): Linux = a GTK
    notify::title hook per app window re-applies it on every title change, so the page's own
    setTitle cannot drop it; removed with the mark when the last session ends. macOS / other = a
@@ -7020,7 +7069,7 @@ fn agent_indicator(app: &tauri::AppHandle) {
             let Ok(gw) = w2.gtk_window() else { return };
             let lab = w2.label().to_string();
             let l2 = lab.clone();
-            // title_with = all three marks in one order (recording, camera, agent suffix)
+            // title_with = all three marks in one order (recording, camera, agent marker)
             let fix = move |gw: &gtk::ApplicationWindow| {
                 let cur = gw.title().map(|t| t.to_string()).unwrap_or_default();
                 if let Some(t) = audiorec::title_with(&cur, audiorec::indicator_on(&l2), audiorec::cam_on(&l2)) {
@@ -7122,7 +7171,7 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     let path = p.to_string_lossy().into_owned();
     let Some((changes, q)) = mcp::cfg::page_question(&stored, changes, &path, &id)? else {
         // nothing would change: nothing asked, nothing written
-        return Ok(agent_report(&key));
+        return Ok(agent_report(&key, &p));
     };
     // a second request while one is open, one during the cooldown or over the cap: refused
     let mut ticket = mcp::cfg::PageTicket::take()?;
@@ -7165,7 +7214,7 @@ async fn agent_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: serde
     // in force now: on binds, off closes every session and removes the socket, a policy
     // change reaches every live session (mcp/server.rs)
     agent_sync(&app);
-    Ok(agent_report(&key))
+    Ok(agent_report(&key, &p))
 }
 
 #[tauri::command]
@@ -11191,6 +11240,10 @@ fn main() {
             // history captures still deferred by the snapshot interval are stored now, after
             // the UI's last writes, instead of dying with the process.
             if let tauri::RunEvent::Exit = &_ev {
+                #[cfg(unix)]
+                if let Some(rt) = mcp::server::RUNTIME.get() {
+                    rt.flush_state(); // an agent state save paced for later is written now
+                }
                 let n = FILEHIST.flush();
                 if n > 0 {
                     eprintln!("[history] exit: {n} deferred capture(s) stored");
@@ -19145,5 +19198,26 @@ mod read250_tests {
         for (i, (f, needle, why)) in allowed.iter().enumerate() {
             assert!(used[i] > 0, "stale allow-list entry {f}: {needle:?} ({why})");
         }
+    }
+}
+
+#[cfg(test)]
+mod agent_recovery_tests {
+    use super::*;
+
+    /// Settings › Agent access learns whether File recovery is on for this vault (agent
+    /// edits are refused while it is off; the page says so next to the Edit mode)
+    #[test]
+    fn agent_settings_say_whether_file_recovery_is_on_for_the_vault() {
+        let d = std::env::temp_dir().join(format!("agentfr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join(".obsidian")).unwrap();
+        let key = mcp::cfg::Key::of(&d);
+        assert_eq!(agent_report(&key, &d)["fileRecovery"], serde_json::json!(true), "on by default");
+        std::fs::write(d.join(settings::CORE_REL), r#"{"file-recovery":false}"#).unwrap();
+        assert_eq!(agent_report(&key, &d)["fileRecovery"], serde_json::json!(false));
+        std::fs::write(d.join(settings::CORE_REL), r#"{"file-recovery":true}"#).unwrap();
+        assert_eq!(agent_report(&key, &d)["fileRecovery"], serde_json::json!(true));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

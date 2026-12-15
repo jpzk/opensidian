@@ -119,7 +119,7 @@ pub(crate) fn decode(line: &str) -> Result<Entry, String> {
     if from.is_some() != (reason == Reason::Rename) {
         return Err("from only on rename".into());
     }
-    Ok(Entry { seq, ts_ms, reason, sha, size, path, from })
+    Ok(Entry { seq, ts_ms, reason, sha, size, path, from, by: None })
 }
 
 /// Parse a whole journal. Returns the entries and the byte length of the

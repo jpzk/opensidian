@@ -198,6 +198,9 @@ Tiers are per vault and opt-in. Raising a tier goes through the native
    - `base_hash` mismatch (user edited since) → refused.
 4. **Direct edits** (separate native confirm to enable)
    - same verbs without review; a File recovery snapshot is taken first.
+     File recovery off for the vault, or the snapshot not kept = the edit is
+     refused with a tool error ("File recovery must be on for agent edits in
+     this vault") and nothing is written; Settings › Agent access says so.
 5. **Commands**
    - `command_run(id)` for allowlisted command-palette ids only.
 
@@ -212,6 +215,41 @@ Settings › Security, secrets/keychain, anything outside the vault.
   as `plugins.rs`.
 - Read size caps (`read_checked` pattern), bounded in-flight queue
   (`MAX_IN_FLIGHT` pattern), per-client rate limit.
+- Limits for agent requests (mcp-core): `provenance_claim` has its own
+  rate budget (60/min), a 200-character `note`, at most 1024 `ranges`,
+  and at most 64 claims of a session waiting for their file change;
+  at most 256 hunks or canvas ops per call; agent tools refuse a canvas
+  with more than 4096 nodes or 8192 edges. The proposal store is
+  bounded: 200 open proposals per session, 2 MiB per proposal, 2000
+  proposals and 32 MiB per vault (resolved ones are dropped first, open
+  ones never: the call is refused). Open proposals expire after 90 days
+  (the agent gets an `expired` outcome), resolved ones are forgotten
+  after 30 days, outcomes are kept for the 64 most recent sessions.
+  Whenever proposals are removed this way (expired, forgotten or
+  dropped to stay under the vault limit) the activity feed shows a
+  line with how many and why.
+- Limits of the socket per vault: 32 open connections (one worker
+  thread each; one more gets a "too many agent connections" error and
+  is closed). Before a connection is allowed, a line is at most 64 KiB
+  and must arrive whole within 10 s; inside an allowed session a line
+  is up to 16 MiB and a session silent for 8 hours is closed. The
+  vault's agent state file is rewritten at most 8 times at once, then
+  once a second; a later change is written with the next write, and
+  switching off or quitting the app writes what is pending.
+- The claim spool holds at most 1000 claims (`opensidian claim` gets
+  an error when it is full). The app reads it on its own thread at
+  start: each file is opened without following links and without
+  blocking, and only regular files of at most 16 KiB are read. Links,
+  FIFOs and other entries, unreadable or oversized files, files over
+  the count and claims no app took within 30 days are removed and
+  logged.
+- Connection questions have their own lane: they never take a place in
+  the queue the app's other questions share. Per vault on the socket at
+  most 2 are up at once, one per client (its name and program) at a
+  time, and 3 refused or unanswered questions a minute per client, 12
+  in all (a question the user allowed does not count). A connection that
+  gets no question is told the app is busy (error -32002, try again
+  later); nothing is asked and it is not a No.
 - Note contents are untrusted input to the agent (prompt injection).
   With no network or spawn verbs, the worst case is a wrong edit, which
   is reviewed or snapshotted.
@@ -255,9 +293,14 @@ notifications. Nothing appears that the user has to dismiss.
 
 ### Presence
 
-- **Connected, idle**: a small neutral status-bar badge + window title
-  suffix "— agent connected" (set from Rust, so plugin CSS can't hide
-  it). No border, no colour, nothing animated.
+- **Connected, idle**: a small neutral status-bar badge + a window title
+  marker "● Agent connected — " at the START of the title (set from
+  Rust; a long note name cannot push it out of view, and direction or
+  format characters in the page's title are dropped). The badge and the
+  feed are drawn in a closed shadow root with their own styles, so
+  themes and CSS snippets do not reach them, and whether the badge shows
+  is read from Rust, not from page events. No border, no colour,
+  nothing animated.
 - **Acting on the GUI**: a thin (1 px), low-contrast agent-coloured
   workspace edge fades in when a GUI action starts and fades out ~1.5 s
   after the last one. The badge shows its active state.
@@ -283,6 +326,15 @@ A side panel, closed by default, opened from the badge or the command
 palette: every MCP call with time, client, verb, target, result, links
 to note / diff / snapshot, and a Disconnect button. It is the readable
 view of the audit log. It never opens by itself.
+
+The feed keeps the last 500 calls in memory and names what each call
+worked on (the note or folder path, or the search words). When it is
+full, the next call pushes out an entry of the agent with the most
+entries (refused or failed calls first), so one agent cannot push out
+another's lines. What leaves is summed up in one "Earlier calls" line
+per agent: how many calls, and the notes they named (up to 200, the
+rest counted). So the notes an agent read stay named in the feed however
+many calls follow.
 
 ### Pacing and focus
 
@@ -326,6 +378,12 @@ MCP host, policy, verbs and UI are shared.
   `/var/folders/...` directory, already private to the user. Keep the
   full path under macOS's 104-byte `sun_path` limit; if it would
   exceed it, refuse to start with a clear error rather than truncate.
+- No per-user runtime dir (ssh without a login session, `su`, some
+  containers): the app makes a new random `<tmp>/opensidian-<uid>-XXXXXX`
+  (mkdtemp, 0700) on each start and checks it is its own and 0700; a
+  fixed name in a shared tmp dir is never used. The bridge and
+  `opensidian claim` look in each such directory of the user's that is
+  0700, and old ones with no live socket are removed on the next start.
 - Both: parent dir 0700, socket 0600, and the server checks the peer's
   uid on every connection (`SO_PEERCRED` on Linux, `getpeereid` /
   `LOCAL_PEERCRED` on macOS) and drops anything that isn't the same user.
@@ -345,14 +403,23 @@ MCP host, policy, verbs and UI are shared.
   pages and DNS rebinding. No CORS headers are ever sent. Then the
   bearer token, then (on initialize) the native consent.
 - Limits per vault: 16 KiB of headers (64 lines), 64 KiB body before a
-  session exists and 16 MiB inside one, 16 open connections, 10 s for
-  the head, 30 s for the body, 60 s idle on a kept-alive connection,
-  6 consent questions a minute (its own budget, apart from the shared
-  consent queue).
+  session exists and 16 MiB inside one, 16 open connections, 30 s for
+  the body, 60 s idle on a kept-alive connection, 6 consent questions a
+  minute (its own budget, apart from the shared consent queue).
+  Connections that have not shown the token yet: at most 8 of the 16,
+  at most 3 from one peer address (IPv6 by its /64), and their first
+  head must arrive within 3 s; a connection over these gets a 503 and
+  is closed. So a few peers holding connections open cannot keep an
+  agent with the token out.
 - No TLS in the app. Keep it on loopback. For remote use put it behind
   Tailscale (`tailscale serve` to the loopback port, or bind the tailnet
   address) or an SSH tunnel (`ssh -L`). Never expose it on a public
   interface.
+- A forwarder on this computer (`tailscale serve`, `ssh -L`, a reverse
+  proxy) connects from loopback, so the app cannot tell a local agent
+  from a forwarded one. The consent dialog therefore names a loopback
+  peer as "127.0.0.1:… (local or forwarded through a proxy)" and never
+  as plainly local. See docs/agent-access.md.
 
 ### Bridge binary
 
@@ -705,9 +772,19 @@ recovery's newest other version; without one it waits as usual.
    connected anyway.
 
 `opensidian claim` talks to the same socket as the bridge, with a tiny
-non-MCP request, same-user check and client token. If the app isn't
-running, the claim is spooled under `<app data>/provenance/spool/`
-and matched by hash on the next start.
+non-MCP request and the same-user check. There is no client token: any
+program running as the same user can send a claim and give any name,
+so a claim is a label, not proof. It is shown as
+"<name>, claimed (unverified)" (`verified: false` in the provenance
+segments agents read), and every claim the app takes is logged in the
+agent activity feed with the note and the process that sent it (pid
+and parent program from the socket's peer credentials where the OS
+gives them, else "the claim spool"). Claims are taken only while
+Agent access is on for that vault, and at most 240 per minute per
+vault (claim size and count limits as for `provenance_claim`). If the
+app isn't running, the claim is spooled under
+`<app data>/provenance/spool/` and matched by hash on the next start
+with access on; a spooled claim that is never taken expires.
 
 #### Rules that keep claims honest
 
@@ -716,8 +793,10 @@ and matched by hash on the next start.
   `user` (typed in the editor). User authorship can't be taken away or
   forged by a claim.
 - The worst a wrong claim can do is mark someone else's external change
-  (e.g. a git pull) as AI-written. That's visible ("claimed by X" on
-  hover) and reversible: the user can reset a span to `external`.
+  (e.g. a git pull) as AI-written. That's visible (the text shows as
+  "<name>, claimed (unverified)", and the claim is in the activity feed
+  with the process that sent it) and reversible: the user can reset a
+  span to `external`.
 - Claims are bound to the exact content hash, so a claim can't stretch
   over later changes.
 - Unclaimed external changes made while an agent is connected are

@@ -6,8 +6,10 @@ The pure, GUI-free core of opensidian's MCP feature: build-order step 1 of
 and no Tauri. It only uses crates that are already in `../Cargo.lock`,
 pinned to the exact locked version, and it has its own `Cargo.lock`.
 
-The crate is standalone on purpose. It is not a workspace member and the
-app does not depend on it yet, so it builds and tests on its own:
+The crate is GUI-free on purpose. It is not a workspace member; the app
+uses it as a path dependency, so the app's own `cargo test` builds it but
+does not run its tests. They run on their own (CI runs them as a separate
+step of `packaging/ci/linux-test.sh`, gated by `MCORE_MIN`):
 
     cd src-tauri/mcp-core
     cargo test --locked -j1
