@@ -10,6 +10,12 @@
 #   RUSTSEC-2024-0429 backport and emitted here with a pedigree; glib 0.22.x carries the fix
 #   upstream, so the patch, the vendor tree and that special case are gone.)
 #   opensidian     -> metadata.component (the workspace root), dependsOn its direct deps.
+#   first-party path crate (in-repo, publish = false; opensidian-mcp-core since #527)
+#                  -> component pkg:cargo/<name>@<ver> with NO hash and NO crates.io download link
+#                     (there is no registry artefact to hash), property opensidian:first-party =
+#                     src-tauri/<dir>. Accepted ONLY if src-tauri/Cargo.toml declares it exactly as
+#                     `<name> = { path = "<dir>", version = "=<ver>" }` AND <dir>/Cargo.toml has that
+#                     name, that version and publish = false (name AND version must match the lock).
 # Any OTHER crate without a crates.io source (git/path/other registry) fails closed: it would
 # otherwise enter the SBOM without a verifiable hash.
 #
@@ -76,14 +82,27 @@ awk '
   END { flush() }' "$lock" >"$t/pkgs.tsv"
 [ -s "$t/pkgs.tsv" ] || die "no [[package]] in $lock"
 
+# first-party path crates (name<TAB>version<TAB>dir): only the exact path-dep form in
+# src-tauri/Cargo.toml, each confirmed by its own Cargo.toml. Every other source-less crate stays bad.
+sed -nE 's/^([A-Za-z0-9_-]+) = \{ path = "([A-Za-z0-9_-]+)", version = "=([0-9A-Za-z.+-]+)" \}$/\1\t\3\t\2/p' \
+  "$root/src-tauri/Cargo.toml" | while IFS=$'\t' read -r n v d; do
+  m="$root/src-tauri/$d/Cargo.toml"
+  if [ -f "$m" ] && grep -qxF "name = \"$n\"" "$m" && grep -qxF "version = \"$v\"" "$m" \
+     && grep -qxF 'publish = false' "$m"; then printf '%s\t%s\tsrc-tauri/%s\n' "$n" "$v" "$d"; fi
+done >"$t/fp.tsv"
+
 ts=$(date -u -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y-%m-%dT%H:%M:%SZ)
-jq -R -s --arg ts "$ts" '
+jq -R -s --arg ts "$ts" --rawfile fp "$t/fp.tsv" '
   def reg: "registry+https://github.com/rust-lang/crates.io-index";
+  ($fp | split("\n") | map(select(length > 0) | split("\t") | {key: "\(.[0])@\(.[1])", value: .[2]})
+   | from_entries) as $fpd
+  | def fpdir($x): if $x.source == "" and $x.name != "opensidian" then $fpd["\($x.name)@\($x.version)"] else null end;
   [split("\n")[] | select(length > 0) | split("\t")
    | {name: .[0], version: .[1], source: .[2], checksum: .[3],
       deps: (.[4] | if . == "" then [] else split("|") end)}] as $p
   | ($p | map(select(.source == "" and .name == "opensidian"))) as $roots
-  | ($p | map(select(.source != reg and ((.name == "opensidian" and .source == "") | not)))) as $bad
+  | ($p | map(select(.source != reg and ((.name == "opensidian" and .source == "") | not)
+                     and fpdir(.) == null))) as $bad
   | if ($roots | length) != 1 then error("want exactly one source-less opensidian root, got \($roots | length)")
     elif ($bad | length) > 0 then error("crate(s) without a crates.io source: \($bad | map("\(.name)@\(.version) [\(.source)]") | join(", "))")
     elif ($p | map(select(.source == reg and (.checksum | test("^[0-9a-f]{64}$") | not))) | length) > 0
@@ -103,9 +122,14 @@ jq -R -s --arg ts "$ts" '
         component: { type: "application", "bom-ref": ref($root), name: "opensidian", version: $root.version,
                      properties: [{name: "opensidian:source", value: "src-tauri/Cargo.lock"}] } },
       components: [ $crates[] |
+          if fpdir(.) != null then
+          { type: "library", "bom-ref": ref(.), name, version, purl: ref(.),
+            properties: [{name: "opensidian:first-party", value: fpdir(.)}] }
+          else
           { type: "library", "bom-ref": ref(.), name, version, purl: ref(.),
             hashes: [{alg: "SHA-256", content: .checksum}],
             externalReferences: [{type: "distribution", url: "https://crates.io/api/v1/crates/\(.name)/\(.version)/download"}] }
+          end
         ] | sort_by(."bom-ref"),
       dependencies: [ $p[] | {ref: ref(.), dependsOn: ([.deps[] as $d | resolve($d)] | unique)} ] | sort_by(.ref) }
 ' "$t/pkgs.tsv" >"$t/out" 2>"$t/err" || die "$(sed 's/^jq: error[^:]*: //' "$t/err")"
