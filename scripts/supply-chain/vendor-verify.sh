@@ -36,6 +36,9 @@
 #   take only the commit-pinned source form above.
 #   bundles[].assets[] (excalidraw.css, generated THIRD-PARTY.md, fonts/Excalifont/LICENSE): files with no upstream
 #   source; each is locked by its exact sha256 and counts as covered.
+#   allowed_unlocked may not cover a bundle's shipped tree: an entry under a bundle's directory must lie
+#   in its build directory (the package_lock's directory: recipe inputs), so a shipped file next to a bundle
+#   (an asset or a font) that loses its sha256/source lock is uncovered and fails, never silently allowed.
 #
 # Exit 0 = all proven; 1 = any mismatch (all problems are listed); 2 = usage.
 # Usage: scripts/supply-chain/vendor-verify.sh
@@ -302,6 +305,17 @@ EOF_MD
 
 # d) coverage: nothing under ui/vendor escapes the lock
 jq -r '.allowed_unlocked[]' "$lock" >>"$covered"
+# a bundle's shipped files (bundle, files[], assets[]) are covered only by their own sha256/source lock:
+# allowed_unlocked may name a path under a bundle's directory only inside that bundle's build directory
+bu=$(jq -r '.allowed_unlocked as $u | .bundles[] | .name as $n | (.path|sub("/[^/]*$";"")) as $d
+  | (.package_lock|sub("/[^/]*$";"")) as $b | $u[] | select(startswith($d + "/") and (startswith($b + "/")|not))
+  | "\($n)\t\($d)\t\($b)\t\(.)"' "$lock") || { err "allowed_unlocked vs bundle directories: cannot evaluate the lock"; bu=; }
+while IFS=$'\t' read -r bn bd bb u; do
+  [ -n "$u" ] || continue
+  err "bundle $bn: allowed_unlocked $u lies in the bundle's shipped tree $bd/ (outside $bb/): a shipped file needs a sha256 (assets[]) or source (files[]) lock"
+done <<EOF_BU
+$bu
+EOF_BU
 unl=0
 while IFS= read -r f; do
   [ -n "$f" ] || continue
