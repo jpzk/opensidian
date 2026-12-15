@@ -10,7 +10,7 @@ What each kind means:
 - stub (noop): a desktop lifecycle, probe or window hook. On web it returns a harmless default (false, null, empty or a constant) with no error, so the UI boot path stays the same.
 - stub: a desktop-only feature (processes, sockets, HTTP, keychain, audio recording, native pickers, multiple vault windows, updates, community plugin store/runtime, window chrome). On web, invoke rejects with a handled `unsupported on web` error and the UI hides or disables the entry.
 
-Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 200 lines. 197 of them are real attributes, listed below. The other three are not commands: one is inside a string literal in a test assertion (`src-tauri/src/main.rs`, `clip.matches("#[tauri::command]")`), two are in the agent-access consent test `src-tauri/src/mcp/page_consent_red.rs` (a doc comment and a string compare). The check script prints both numbers and fails if they ever stop adding up.
+Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 204 lines. 201 of them are real attributes, listed below. The other three are not commands: one is inside a string literal in a test assertion (`src-tauri/src/main.rs`, `clip.matches("#[tauri::command]")`), two are in the agent-access consent test `src-tauri/src/mcp/page_consent_red.rs` (a doc comment and a string compare). The check script prints both numbers and fails if they ever stop adding up.
 
 
 ## src-tauri/src/clip.rs
@@ -230,13 +230,17 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 200 lines. 19
 ## src-tauri/src/updates.rs
 
 - `update_check` -> stub
+- `update_auto` -> stub
+- `update_dismiss` -> stub
+- `update_auto_get` -> stub
+- `update_auto_set` -> stub
 
 ## Totals
 
 - core: 84
 - vault: 26
 - stub (noop): 22
-- stub: 65
+- stub: 69
 
 ## UI on web
 
@@ -249,6 +253,7 @@ Where the UI offers a desktop-only feature, it asks `webOff(cmd)` (`ui/main.js`;
 - guard: pick_vault. The vault switcher and "Switch vault" open the web Vault panel (import/export) instead of the native picker.
 - guard: open_external. Clicked external links open in a new browser tab (http, https, mailto only).
 - guard: update_check. "Check for updates" says the web app updates itself on reload.
+- guard: update_auto. The automatic update check (develop #532/#545) is desktop-only: `updAutoStart` returns before it arms its timer (no `update_auto` call, no GitHub request, no update state file), and the Settings model has no "Check for updates automatically" row on web (core `settings::Overlay::auto_updates`), so `update_auto_get` / `update_auto_set` are never sent either; `update_dismiss` is only reachable from the toast, which never appears.
 - guard: clip_has_text. Editor menu: Cut / Copy use the browser's own copy, Paste rows are disabled and point at Ctrl+V.
 - guard: clip_set_text. "Copy URL" / "Copy" rows use the browser Clipboard API.
 - guard: clip_text. Ctrl+Shift+V is left to the browser (paste as plain text).
@@ -256,6 +261,11 @@ Where the UI offers a desktop-only feature, it asks `webOff(cmd)` (`ui/main.js`;
 - guard: security_get. Settings: the Security entry is not shown.
 - guard: agent_get. Agent access (MCP, desktop-only: no server, socket, TCP port, token or native consent on web): `ui/agent.js` returns before it installs `__osAgent`, so the Agent access core plugin row, its Settings page and the activity badge are absent, and no `agent_*` command is ever sent.
 - guard: excal_net_set. Excalidraw: "Allow network access" needs the native consent, which the web has no equivalent of, so the plugin gets no network hooks (`ui/main.js`, network stays off) and the switch in Settings › Excalidraw is disabled.
+
+Native init scripts the web build does not have (no command involved):
+
+- data-oscomp (develop #550 t2fix-b): the desktop's `page_window` adds an init script that puts `<html data-oscomp="0|1">` (is the X11 screen composited) before `ui/boot.js` runs. The web build has no such script, so the attribute is absent and `ui/boot.js` keeps its previous behaviour (`getAttribute("data-oscomp") !== "0"` is true: the same start as before #550, as on a desktop backend that cannot tell).
+- dir="rtl" (develop #542): the desktop's `i18n_init_js` sets it for Arabic, Persian, Hebrew and Urdu before the first paint; on web `i18n_boot` (crates/web lib.rs) returns the same `rtl` set plus `dir`, and `web/tauri-shim.js` sets the attribute before the deferred ui scripts run. `ui/i18n.js` keeps it in step on a live switch on both.
 
 ## Web-only dispatch commands
 

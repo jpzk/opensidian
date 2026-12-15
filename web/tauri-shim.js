@@ -51,6 +51,9 @@
     await m.init("vault");                    // OPFS:/vault, index built
     unsupported = new Set(JSON.parse(m.unsupported_cmds()));   // crates/web table.rs, before any ui script runs
     window.__OS_I18N = JSON.parse(m.i18n_boot(store.get(LANG_KEY) || "auto", JSON.stringify(navigator.languages || [navigator.language || "en"])));
+    // develop #542: an RTL language is laid out right to left before the first ui script (the desktop's
+    // i18n_init_js does the same); LTR keeps the page as it was (no dir). ui/i18n.js keeps it in step.
+    if (window.__OS_I18N.dir === "rtl") document.documentElement.setAttribute("dir", "rtl");
     log("backend ready, core " + m.core_version());
     return m;
   })();

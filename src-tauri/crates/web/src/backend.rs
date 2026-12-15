@@ -14,7 +14,7 @@ use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BY
 use opensidian_core::links::link_mention;
 use opensidian_core::bookmarks::{self as bm, BmNode};
 use opensidian_core::filerec::is_note;
-use opensidian_core::{appcfg, clock, datefmt, graphcfg, outline, props, query, settings, vaultzip, ErrKind};
+use opensidian_core::{appcfg, appearance, clock, datefmt, graphcfg, outline, props, query, settings, vaultzip, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -117,6 +117,7 @@ pub const WEB_OVERLAY: settings::Overlay = settings::Overlay {
     api_label: None,
     window_corners: false,
     keychain: false,
+    auto_updates: false, // the update check is native-only (goal wasm-merge3): no row, no command
 };
 
 /// the Settings pane model served by settings_model (parsed once)
@@ -687,6 +688,28 @@ impl Backend {
                 let fmt = self.obsidian_str("templates.json", key).await;
                 Ok(json!(datefmt::render(fmt.as_deref(), default, &tm)))
             }
+            /* Appearance > Font rows (desktop get_fonts / set_font, rules in core appearance): the font
+               families, the accent, Window corners and the #538 Cursor style on the vault's
+               .obsidian/appearance.json. A read never fails (unreadable = defaults); a write checks the
+               value first, refuses a file it cannot parse, merges one key, skips a no-change write. */
+            "get_fonts" => {
+                let body = self.vault.read_string(appearance::APPEARANCE_REL).await.ok();
+                Ok(Value::Object(appearance::fonts_of(&appearance::parse(body.as_deref()).unwrap_or_default())))
+            }
+            "set_font" => {
+                let (key, val) = appearance::check(arg(args, "kind")?, arg(args, "value")?)?;
+                let body = match self.vault.read_string(appearance::APPEARANCE_REL).await {
+                    Ok(s) => Some(s),
+                    Err(e) if e.kind == ErrKind::NotFound => None,
+                    Err(e) => return Err(format!("appearance.json unreadable: {e}")),
+                };
+                let mut m = appearance::parse(body.as_deref())?;
+                if appearance::merge(&mut m, key, val) {
+                    self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
+                    self.vault.write(appearance::APPEARANCE_REL, appearance::serialize(&m).as_bytes()).await.map_err(|e| e.to_string())?;
+                }
+                Ok(Value::Null)
+            }
             // R34.8 / linebreak: booleans of .obsidian/app.json, merged (never replaced)
             "link_consent" => Ok(json!(self.app_bool("alwaysUpdateLinks").await)),
             "set_link_consent" => self.set_app_key("alwaysUpdateLinks", Value::Bool(flag(args, "on")?)).await.map(|_| Value::Null),
@@ -1052,6 +1075,43 @@ mod tests {
         assert!(call(&b, "no_such_cmd", json!({})).unwrap_err().starts_with("not implemented on web yet"));
         // pdf_info: the placeholder answer (None), never a rejection
         assert_eq!(call(&b, "pdf_info", json!({"path": "a.pdf"})), Ok(Value::Null));
+    }
+
+    /// goal wasm-merge3: the update check (#532/#545) is native-only — every update command is a
+    /// handled rejection, and the Settings model has no automatic-check row
+    #[test]
+    fn update_check_is_unsupported_on_web() {
+        let b = backend();
+        for c in ["update_check", "update_auto", "update_dismiss", "update_auto_get", "update_auto_set"] {
+            assert!(table::is_unsupported(c), "{c} is not in UNSUPPORTED");
+            assert_eq!(call(&b, c, json!({})), Err(format!("unsupported on web: {c}")));
+        }
+        let m = call(&b, "settings_model", json!({})).unwrap();
+        let rows = m["rows"].as_array().unwrap();
+        assert!(!rows.iter().any(|r| r["key"] == "updateAuto" || r["label"] == settings::AUTO_UPDATES_LABEL), "the web model carries an update check row");
+        assert!(rows.iter().any(|r| r["label"] == settings::CS_LABEL && r["enabled"] == true), "Cursor style row missing on web");
+    }
+
+    /// #538 Cursor style (and the other Appearance > Font rows) persist on web in the vault's
+    /// .obsidian/appearance.json, like the desktop themefs get_fonts / set_font
+    #[test]
+    fn fonts_and_cursor_style_round_trip_in_appearance_json() {
+        let b = backend();
+        let f = call(&b, "get_fonts", json!({})).unwrap();
+        assert_eq!((f["caret"].as_str(), f["corners"].as_str(), f["text"].as_str()), (Some("0"), Some("round"), Some("")));
+        block_ready(b.vault.write(".obsidian/appearance.json", b"{\n  \"cssTheme\": \"Minimal\"\n}")).unwrap();
+        assert_eq!(call(&b, "set_font", json!({"kind": "caret", "value": "5"})), Ok(Value::Null));
+        assert_eq!(call(&b, "set_font", json!({"kind": "text", "value": "Inter"})), Ok(Value::Null));
+        let f = call(&b, "get_fonts", json!({})).unwrap();
+        assert_eq!((f["caret"].as_str(), f["text"].as_str()), (Some("5"), Some("Inter")));
+        let body = block_ready(b.vault.read_string(".obsidian/appearance.json")).unwrap();
+        assert_eq!(body, "{\n  \"cssTheme\": \"Minimal\",\n  \"opensidianCaretStyle\": 5,\n  \"textFontFamily\": \"Inter\"\n}");
+        assert!(call(&b, "set_font", json!({"kind": "caret", "value": "9"})).is_err());
+        assert!(call(&b, "set_font", json!({"kind": "accent", "value": "red"})).is_err());
+        block_ready(b.vault.write(".obsidian/appearance.json", b"[1]")).unwrap();
+        assert!(call(&b, "set_font", json!({"kind": "caret", "value": "1"})).is_err(), "a non-object appearance.json was written over");
+        assert_eq!(block_ready(b.vault.read_string(".obsidian/appearance.json")).unwrap(), "[1]");
+        assert_eq!(call(&b, "get_fonts", json!({})).unwrap()["caret"], "0");
     }
 
     #[test]

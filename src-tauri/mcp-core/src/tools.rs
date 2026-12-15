@@ -177,7 +177,7 @@ fn proposal_out() -> Value {
     out(
         &[
             ("proposal_id", string("Id to use with proposal_status / proposal_withdraw.")),
-            ("state", enumeration("Proposal state.", &["pending", "accepted", "accepted_modified", "rejected", "conflict", "withdrawn"])),
+            ("state", enumeration("Proposal state.", &["pending", "accepted", "accepted_modified", "rejected", "conflict", "withdrawn", "expired"])),
             ("revision", integer("Proposal revision.", Some(0), None)),
             ("path", string("Target path.")),
         ],
@@ -465,7 +465,7 @@ fn describe(name: &str) -> Option<(&'static str, String, Value, Value)> {
             object(&[
                 ("ids", strings("Proposal ids.")),
                 ("path", string("Only proposals for this path.")),
-                ("state", enumeration("Only this state.", &["pending", "accepted", "accepted_modified", "rejected", "conflict", "withdrawn"])),
+                ("state", enumeration("Only this state.", &["pending", "accepted", "accepted_modified", "rejected", "conflict", "withdrawn", "expired"])),
                 ("cursor", cursor()),
             ], &[]),
             out(&[

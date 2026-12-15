@@ -21,7 +21,11 @@ pub const UNSUPPORTED: &[&str] = &[
     "desk_http_request", "desk_shell",
     "win_gesture", "win_move_proto", "win_drag_start", "win_minimize", "win_toggle_max", "win_close",
     "store_list", "store_detail", "store_install", "store_uninstall",
-    "secrets_op", "update_check",
+    "secrets_op",
+    // the update check (signed-release check #294, automatic check after start #532, its state file #545) is
+    // NATIVE-ONLY: no GitHub request, no state file on web; the automatic-check Settings row is not in the web
+    // model (core settings Overlay::auto_updates) and ui/main.js updAutoStart returns before arming
+    "update_check", "update_auto", "update_dismiss", "update_auto_get", "update_auto_set",
     // Agent access (MCP, develop #527) is NATIVE-ONLY: no server, socket, TCP listener, token or consent on web;
     // ui/agent.js installs nothing on web, so the Agent access core plugin and its page are absent
     "agent_get", "agent_set", "agent_revoke", "agent_activity", "agent_token_show",
@@ -72,7 +76,7 @@ mod tests {
     use super::*;
     #[test]
     fn classes_are_disjoint_and_complete() {
-        assert_eq!(UNSUPPORTED.len(), 65);
+        assert_eq!(UNSUPPORTED.len(), 69); // 65 + the four update commands of develop #532/#545 (native-only)
         assert_eq!(NOOP.len(), 22);
         for c in UNSUPPORTED {
             assert!(!NOOP.contains(c), "{c} in both");

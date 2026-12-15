@@ -75,6 +75,10 @@ pub fn i18n_boot(setting: &str, langs_json: &str) -> String {
         "langs": i18n::LANGS.iter().map(|l| [l.0, l.1]).collect::<Vec<_>>(),
         "en": i18n::ftl("en"),
         "ftl": i18n::ftl(lang),
+        // develop #542: the right-to-left set (ui/i18n.js sets / clears <html dir> from it; the shim sets it
+        // before the first ui script, as the desktop init script does)
+        "rtl": i18n::RTL,
+        "dir": if i18n::is_rtl(lang) { "rtl" } else { "ltr" },
     })
     .to_string()
 }
@@ -231,7 +235,8 @@ mod tests {
     use super::*;
     #[test]
     fn i18n_boot_resolves_setting_and_navigator_languages() {
-        let v: serde_json::Value = serde_json::from_str(&i18n_boot("auto", r#"["fr-FR","ja-JP"]"#)).unwrap();
+        // the first navigator tag core maps decides ("nl" ships no table; "fr" did not before #531)
+        let v: serde_json::Value = serde_json::from_str(&i18n_boot("auto", r#"["nl-NL","ja-JP"]"#)).unwrap();
         assert_eq!(v["system"], "ja");
         assert_eq!(v["lang"], "ja");
         assert!(v["ftl"].as_str().is_some_and(|s| !s.is_empty()));
@@ -241,6 +246,20 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&i18n_boot("xx", "not json")).unwrap();
         assert_eq!((v["setting"].as_str(), v["lang"].as_str()), (Some("auto"), Some("en")));
         assert_eq!(v["langs"].as_array().map(Vec::len), Some(opensidian_core::i18n::LANGS.len()));
+        assert_eq!(v["langs"].as_array().map(Vec::len), Some(19), "all 19 UI languages on web");
+        assert_eq!(v["dir"], "ltr");
+    }
+    /// develop #531 / #542 on web: German and Arabic load from the same embedded tables, Arabic is
+    /// laid out right to left (dir + the RTL set ui/i18n.js keys on), German is not
+    #[test]
+    fn i18n_boot_carries_rtl_for_arabic_and_ltr_for_german() {
+        let ar: serde_json::Value = serde_json::from_str(&i18n_boot("auto", r#"["ar-EG"]"#)).unwrap();
+        assert_eq!((ar["lang"].as_str(), ar["dir"].as_str()), (Some("ar"), Some("rtl")));
+        assert_eq!(ar["rtl"], serde_json::json!(["ar", "fa", "he", "ur"]));
+        assert_eq!(ar["ftl"].as_str(), opensidian_core::i18n::ftl("ar"));
+        let de: serde_json::Value = serde_json::from_str(&i18n_boot("de", "[]")).unwrap();
+        assert_eq!((de["lang"].as_str(), de["dir"].as_str()), (Some("de"), Some("ltr")));
+        assert_ne!(de["ftl"], de["en"], "German must not be the English table");
     }
     #[test]
     fn unsupported_cmds_is_the_table() {

@@ -279,6 +279,14 @@
     if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
     r.appendChild(toggle(!!R.enabled, () => set({ enabled: !R.enabled }), tr("agent-switch", "Agent access")));
     coarse(card);
+    // agent edits need File recovery for this vault (never switched on from here)
+    if (R.fileRecovery === false && (R.mode === "edit" || d.mode === "edit")) {
+      const n = el("div", "sdesc agentfrnote",
+        tr("agent-edit-needs-recovery", "File recovery is off for this vault: agent edits are refused until you turn File recovery on."));
+      n.dataset.agent = "recovery-off";
+      n.setAttribute("role", "note");
+      info.appendChild(n);
+    }
 
     // connected clients
     card = section(pg, "agent-section-clients", "Connected clients");
@@ -428,6 +436,57 @@
   let tcpAddrs = [];       // the TCP addresses this vault listens on (agent:sessions "tcp", agent_get "tcpAddrs")
   let refusedN = 0;        // refused calls over the connected sessions (agent:sessions / agent_get "clients[].refused")
   const refusedOf = cl => (cl || []).reduce((a, c) => a + (Number(c && c.refused) || 0), 0);
+  /* the badge and the feed live in a closed shadow root on a host outside <body>: the vault's
+     CSS snippets and themes do not reach inside, and the few properties that do reach the host
+     are pinned inline with !important on every paint. Colours are system colours, not theme
+     variables, so a snippet cannot make the text invisible either. */
+  const PIN = [["display", "block"], ["visibility", "visible"], ["opacity", "1"], ["position", "fixed"], ["top", "auto"], ["left", "auto"],
+    ["right", "0"], ["bottom", "0"], ["width", "0"], ["height", "0"], ["overflow", "visible"], ["z-index", "2147483000"],
+    ["transform", "none"], ["translate", "none"], ["scale", "none"], ["rotate", "none"], ["filter", "none"], ["backdrop-filter", "none"],
+    ["clip-path", "none"], ["mask", "none"], ["contain", "none"], ["content-visibility", "visible"], ["mix-blend-mode", "normal"],
+    ["pointer-events", "none"], ["margin", "0"], ["padding", "0"], ["border", "0"], ["zoom", "1"], ["font-size", "12px"],
+    ["line-height", "normal"], ["font-family", "system-ui, sans-serif"], ["color", "CanvasText"], ["direction", "ltr"]];
+  const SHADOW_CSS = `
+#agentbadge { position: fixed; right: 12px; bottom: 36px; display: flex; align-items: center; gap: 6px;
+  padding: 2px 10px; border-radius: 10px; background: Canvas; color: CanvasText; font-size: 12px;
+  border: 1px solid GrayText; pointer-events: auto; cursor: pointer }
+#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: GrayText }
+#agentbadge[data-st="active"] { border-color: #7c5cff }
+#agentbadge[data-st="active"]::before { background: #7c5cff }
+[hidden] { display: none !important }
+.agentwarn { color: #e9973f }
+#agentfeed { position: fixed; right: 12px; bottom: 64px; width: 340px; max-width: calc(100vw - 24px); max-height: 50vh;
+  display: flex; flex-direction: column; background: Canvas; color: CanvasText; pointer-events: auto;
+  border: 1px solid GrayText; border-radius: 8px; font-size: 12px; overflow: hidden }
+#agentfeed .agentfeed-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-weight: 600 }
+#agentfeed button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer }
+#agentfeed ul { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto }
+#agentfeed li { display: flex; gap: 8px; padding: 2px 4px; white-space: nowrap }
+#agentfeed .agentfeed-tool { flex: 1; overflow: hidden; text-overflow: ellipsis }
+#agentfeed .agentfeed-target { overflow: hidden; text-overflow: ellipsis; max-width: 110px }
+#agentfeed .agentfeed-client { color: GrayText; overflow: hidden; text-overflow: ellipsis; max-width: 110px }
+#agentfeed li.refused .agentfeed-st { color: #e5484d }`;
+  let host = null, shadow = null, watch = null;
+  // the observer is off while pin() writes, so its own writes never call it again
+  function pin() {
+    if (!host) return;
+    if (watch) watch.disconnect();
+    for (const [k, v] of PIN) host.style.setProperty(k, v, "important");
+    const dark = document.body && document.body.classList.contains("theme-dark");
+    host.style.setProperty("color-scheme", dark ? "dark" : "light", "important");
+    if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
+    if (watch) watch.observe(host, { attributes: true });
+  }
+  function presence() {
+    if (shadow) return shadow;
+    host = document.createElement("div");
+    host.setAttribute("data-agent-presence", "");
+    shadow = host.attachShadow({ mode: "closed" });
+    const st = document.createElement("style"); st.textContent = SHADOW_CSS; shadow.appendChild(st);
+    try { watch = new MutationObserver(pin); } catch (_) {}
+    pin();
+    return shadow;
+  }
   function badgeEl() {
     if (badge) return badge;
     badge = el("div", "status-bar-item");
@@ -438,11 +497,12 @@
     badge.setAttribute("role", "button"); badge.tabIndex = 0;
     badge.onclick = ev => { ev.stopPropagation(); feedShow(!feedOpen); };
     badge.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); feedShow(!feedOpen); } };
-    document.body.appendChild(badge);
+    presence().appendChild(badge);
     return badge;
   }
   function badgePaint() {
-    const b = badgeEl(), last = feed[feed.length - 1];
+    const b = badgeEl(), calls = feed.filter(x => x && x.tool !== "proposals" && x.tool !== "earlier"), last = calls[calls.length - 1];
+    pin();
     b.hidden = !on;
     b.dataset.st = activeT ? "active" : "idle";
     const t = b.querySelector(".agenttcp"), shown = on ? tcpAddrs : [];
@@ -464,9 +524,25 @@
     const li = el("li", "agentfeed-row" + (e.ok ? "" : " refused"));
     li.appendChild(el("span", "agentfeed-at", hhmmss(e.at)));
     li.appendChild(el("span", "agentfeed-tool", String(e.tool || "")));
+    // what the call read or changed: the note, folder or search
+    if (e.target) { const tg = li.appendChild(el("span", "agentfeed-target", String(e.target))); tg.title = String(e.target); }
     li.appendChild(el("span", "agentfeed-client", String(e.client || "")));
     li.appendChild(el("span", "agentfeed-st", e.ok ? tr("agent-feed-ok", "ok") : tr("agent-feed-refused", "refused")));
     if (!e.ok && e.error) li.title = String(e.error);
+    // a claim: the note it labels and the process that sent it, on hover
+    if (e.tool === "claim") li.title = [e.path, e.from, li.title].filter(Boolean).map(String).join("\n");
+    // the app removed old proposals (expiry or the vault's limit): how many, the details on hover
+    if (e.tool === "proposals" && e.pruned) {
+      li.querySelector(".agentfeed-client").textContent = tr("agent-feed-pruned", "Old proposals removed: " + e.pruned, { n: Number(e.pruned) || 0 });
+      li.title = String(e.note || "");
+    }
+    // an agent's calls that no longer fit into the feed: counted, the notes they named on hover
+    if (e.tool === "earlier") {
+      li.querySelector(".agentfeed-tool").textContent = tr("agent-feed-earlier", "Earlier calls: " + e.calls, { n: Number(e.calls) || 0 });
+      const names = (Array.isArray(e.targets) ? e.targets : []).map(String);
+      if (Number(e.more) > 0) names.push(tr("agent-feed-earlier-more", "and " + e.more + " more", { n: Number(e.more) || 0 }));
+      li.title = names.join("\n");
+    }
     return li;
   }
   function feedPaint() {
@@ -486,14 +562,16 @@
       x.setAttribute("aria-label", tr("agent-feed-close", "Close")); x.title = x.getAttribute("aria-label");
       x.onclick = ev => { ev.stopPropagation(); feedShow(false); };
       h.appendChild(x); panel.appendChild(h); panel.appendChild(el("ul"));
-      document.body.appendChild(panel);
+      presence().appendChild(panel);
     }
     if (feedOpen) { try { feed = (await inv("agent_activity")) || []; } catch (e) { console.error("[agent] activity:", e); } feedPaint(); }
     if (panel) panel.hidden = !feedOpen;
     if (typeof updateTitle === "function") updateTitle();
   }
   function onActivity(e) {
-    feed.push(e || {}); while (feed.length > FEED_MAX) feed.shift();
+    feed.push(e || {});
+    // over the cap: read the feed again from Rust (it keeps every agent's share and sums up the rest)
+    if (feed.length > FEED_MAX) { feed = feed.slice(-FEED_MAX); inv("agent_activity").then(v => { feed = v || feed; if (feedOpen) feedPaint(); }, () => {}); }
     clearTimeout(activeT);
     activeT = setTimeout(() => { activeT = 0; badgePaint(); }, ACTIVE_MS);
     if (feedOpen) feedPaint();
@@ -527,6 +605,11 @@
     setServed: on => set({ served: !!on }), error: () => err,
   }) });
   // the runtime's session table changed (connect, revoke, access off): the open pane follows
-  try { T.event.listen("agent:sessions", e => { on = !!(e.payload && e.payload.on); tcpAddrs = (e.payload && e.payload.tcp) || []; refusedN = refusedOf(e.payload && e.payload.clients); badgePaint(); if (open()) refresh().then(rebuild, () => {}); }); } catch (_) {}
+  // whether the badge shows comes from agent_get (Rust), never from the event's payload: page
+  // script can emit an "agent:sessions" event too, and must not be able to hide the badge with it
+  try { T.event.listen("agent:sessions", e => {
+    tcpAddrs = (e.payload && e.payload.tcp) || []; refusedN = refusedOf(e.payload && e.payload.clients);
+    refresh().then(r => { on = !!(r && r.running); if (r) { tcpAddrs = r.tcpAddrs || []; refusedN = refusedOf(r.clients); } badgePaint(); rebuild(); }, () => badgePaint());
+  }); } catch (_) {}
   try { T.event.listen("agent:activity", e => onActivity(e.payload)); } catch (_) {}
 })();

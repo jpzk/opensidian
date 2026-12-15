@@ -693,7 +693,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 #side[hidden] { display: none }   /* R9.5: collapsed left sidebar (ribbon stays) */
 /* ux-4: left resize divider — overlaps #side's last 6px (negative margin,
    net 0 layout width) so #main keeps its x=200 edge for the smoke coords */
-#ldiv { flex: 0 0 6px; margin-left: -6px; z-index: var(--layer-cover, 3); cursor: col-resize; height: var(--divider-vertical-height, auto); }
+#ldiv { flex: 0 0 6px; margin-inline-start: -6px; z-index: var(--layer-cover, 3); cursor: col-resize; height: var(--divider-vertical-height, auto); }
 #ldiv:hover, #ldiv:active { background: var(--divider-color-hover, var(--border-strong)) }
 #ldiv[hidden] { display: none }
 /* collapseall R3: #bar is the explorer header; .hslot = a RESERVED header slot
@@ -737,7 +737,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
           cursor: pointer; white-space: nowrap; overflow: hidden;
           text-overflow: ellipsis }
 .sgroup:hover { background: var(--bg-surface) }
-.sgroup .scount { color: var(--text-chrome-dim); font-weight: 400; margin-left: 4px }
+.sgroup .scount { color: var(--text-chrome-dim); font-weight: 400; margin-inline-start: 4px }
 .shit { padding: 2px 8px 2px 16px; color: var(--text-chrome-muted); cursor: pointer;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background-color: var(--search-result-background, transparent); }
 .shit:hover { background: var(--bg-surface) }
@@ -761,7 +761,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 /* bmfolder: a GROUP row. The chevron sits in the same icon slot as a file row's
    bookmark glyph, so a group and a file at the same depth put their labels at
    the same x, as in Obsidian (docs/recon-bmfolder). The DEPTH
-   is painted as padding-left on the row itself (renderBm: 12px + 17px/level), so
+   is painted as padding-inline-start on the row itself (renderBm: 12px + 17px/level), so
    the content shifts while the row background still spans the whole pane. */
 .bmrow .bmchev { color: var(--text-chrome-dim); display: flex }
 .bmrow .bmchev svg { width: 13px; height: 13px }
@@ -815,7 +815,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
                border: 1px solid var(--border-focus-ring); border-radius: 3px; font: inherit; padding: 0 4px;
                outline: none; user-select: text; cursor: text }   /* #142: the field is a caret surface — not the tab/row hand it would inherit */
 .trow .tg { flex: 0 0 14px; align-self: stretch; position: relative }
-.trow .tg::before { content: ""; position: absolute; left: 7px; top: 0;
+.trow .tg::before { content: ""; position: absolute; inset-inline-start: 7px; top: 0;
                     bottom: 0; width: var(--nav-indentation-guide-width, 1px); background: var(--rule-faint) }
 .trow .tc { flex: 0 0 16px; display: flex; align-items: center;
             justify-content: center; color: var(--nav-collapse-icon-color, var(--text-chrome-dim)) }
@@ -826,7 +826,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 .trow .tfi svg { width: var(--icon-s, 14px); height: var(--icon-s, 14px) }
 .trow .tfi svg[stroke-width="2"] { stroke-width: var(--icon-s-stroke-width, 2) }
 .trow.folder { padding: var(--nav-item-parent-padding, var(--nav-item-padding, 0 4px)); }
-.trow .ttag { flex: 0 0 auto; margin-left: 6px; padding: 0 4px; border-radius: var(--nav-tag-radius, 3px);   /* goal canvas-core: the CANVAS tag on a .canvas row */
+.trow .ttag { flex: 0 0 auto; margin-inline-start: 6px; padding: 0 4px; border-radius: var(--nav-tag-radius, 3px);   /* goal canvas-core: the CANVAS tag on a .canvas row */
              font-size: 0.7em; letter-spacing: .04em; color: var(--nav-tag-color, var(--text-chrome-dim)); background: var(--nav-tag-background, var(--bg-surface)); font-weight: var(--nav-tag-weight, inherit); }
 .trow.active .ttag { color: var(--nav-tag-color-active, var(--nav-tag-color, var(--text-chrome-dim))) }
 /* settings-gear (#29): the footer row holds the switcher (flexes, ellipsizes) and the Settings gear (fixed 26px). */
@@ -834,7 +834,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 #vswitch { flex: 1 1 auto; min-width: 0; padding: 6px 4px 6px 12px; color: var(--text-chrome-muted);
            cursor: pointer; font-size: 12px; white-space: nowrap;
            overflow: hidden; text-overflow: ellipsis }
-#sgear { flex: 0 0 26px; width: 26px; height: 24px; margin-right: 6px; padding: 0; border: 0; border-radius: 4px;
+#sgear { flex: 0 0 26px; width: 26px; height: 24px; margin-inline-end: 6px; padding: 0; border: 0; border-radius: 4px;
          background: none; color: var(--text-chrome-muted); cursor: pointer; display: flex; align-items: center; justify-content: center }
 #sgear:hover { background: var(--bg-surface); color: var(--text-chrome) }
 #sgear:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
@@ -852,12 +852,12 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
          overflow: hidden; background: var(--bg-sidebar); display: flex;
          flex-direction: column }
 /* rsidebar: icon strip + panes (Backlinks / Outgoing / Outline / Local graph) */
-#rtabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 6px 6px 2px 7px; overflow: hidden }   /* R22: wrap+clip. NO right padding reserve: R20 put #rtoggle IN FLOW as a flex child (margin-left:auto), so the old 30px inboard reserve only opened a dead gap and shifted the toggle 30px left of where R20's rside phase clicks it */
+#rtabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 6px 6px 2px; padding-inline-start: 7px; overflow: hidden }   /* R22: wrap+clip. NO right padding reserve: R20 put #rtoggle IN FLOW as a flex child (margin-left:auto), so the old 30px inboard reserve only opened a dead gap and shifted the toggle 30px left of where R20's rside phase clicks it */
 #rpane-graph { display: flex; position: relative }
 #rpane-graph[hidden] { display: none }
 .rhead { padding: 6px 10px 4px; font-size: 12px; font-weight: var(--nav-heading-weight, 600); color: var(--nav-heading-color, var(--text-chrome)) }
 .rhead:hover { color: var(--nav-heading-color-hover, var(--nav-heading-color, var(--text-chrome))); font-weight: var(--nav-heading-weight-hover, var(--nav-heading-weight, 600)) }
-.rhead .scount { color: var(--text-chrome-dim); font-weight: 400; margin-left: 4px }
+.rhead .scount { color: var(--text-chrome-dim); font-weight: 400; margin-inline-start: 4px }
 .rlist { flex: 1; overflow-y: auto; font-size: var(--sidebar-font-size) }   /* sidefont: backlinks/outgoing/outline rows = Q1 (docs/recon-sidefont Q3) */
 .rempty { padding: 8px 10px; color: var(--text-chrome-dim) }
 .blnote { padding: 4px 8px; color: var(--nav-item-color-active); cursor: pointer; display: flex;   /* #341: stock backlink file title = the theme --nav-item-color-active (default = --text-normal) */
@@ -876,7 +876,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
           overflow: hidden; text-overflow: ellipsis }
 .outrow:hover { background: var(--bg-surface) }
 .outrow.unresolved { color: var(--text-chrome-dim); font-style: italic; cursor: default }
-.outrow.unresolved::after { content: "unresolved"; margin-left: 6px; font-size: 10px;
+.outrow.unresolved::after { content: "unresolved"; margin-inline-start: 6px; font-size: 10px;
                             color: var(--border-strong); font-style: normal }
 .tocrow { display: flex; align-items: center; gap: var(--size-2-1, 2px); padding: 3px 6px 3px 0;
           color: var(--text-chrome-muted); cursor: pointer; white-space: nowrap; overflow: hidden }
@@ -900,8 +900,8 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 .tagrow .scount { color: var(--text-chrome-dim) }
 /* R20 (#3): in flow — last item of #rtabs (sidebar open) or of the top-right
    pane's .tabbar after .modebtn (collapsed); placeRToggle() moves the node */
-#rtoggle { margin-left: auto; align-self: center; flex-shrink: 0; background: none;
-           border: 0; color: var(--text-chrome-muted); cursor: pointer; padding: 3px; margin-right: 6px;
+#rtoggle { margin-inline-start: auto; align-self: center; flex-shrink: 0; background: none;
+           border: 0; color: var(--text-chrome-muted); cursor: pointer; padding: 3px; margin-inline-end: 6px;
            border-radius: 4px }
 #rtoggle:hover { background: var(--bg-surface); color: var(--text-chrome) }
 #rtoggle svg { width: 17px; height: 17px; display: block }
@@ -937,7 +937,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
           max-height: calc(2 * var(--header-height, 32px)) }
 .tabbar > .tabs { min-width: min(48px, 100%); height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
 .tabbar > .modebtn, .tabbar > .morebtn { height: calc(var(--header-height, 32px) - var(--tab-outline-width, 0px)) }
-.tabbar > .modebtn:not([hidden]), .tabbar > .modebtn[hidden] + .morebtn { margin-left: auto }
+.tabbar > .modebtn:not([hidden]), .tabbar > .modebtn[hidden] + .morebtn { margin-inline-start: auto }
 /* ...except the row that carries the R33 window-control reservation: .tabbar.wfinset
    (R33 block below) keeps flex-wrap: nowrap, see there. */
 /* R4X.1 (navbtn): Back/Forward at the header's left edge (docs/recon-navbtn §1—§3).
@@ -963,7 +963,7 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 .morebtn svg { width: 16px; height: 16px; display: block }
 .tab { width: var(--tab-width, 120px); min-width: 0; flex-shrink: 1; overflow: hidden; display: flex; align-items: center;
        gap: 6px; padding: 0 8px; background: var(--bg-surface); color: var(--tab-text-color-focused, var(--text-chrome-muted));
-       cursor: pointer; font-size: var(--tab-font-size, 12px); border-right: 2px solid var(--tab-divider-color, var(--bg-ribbon)); max-width: var(--tab-max-width, none); border-radius: var(--tab-radius, 0); }   /* R22: overflow:hidden — the 16px close button + 16px padding cannot fit a 2px tab, so clip */
+       cursor: pointer; font-size: var(--tab-font-size, 12px); border-inline-end: 2px solid var(--tab-divider-color, var(--bg-ribbon)); max-width: var(--tab-max-width, none); border-radius: var(--tab-radius, 0); }   /* R22: overflow:hidden — the 16px close button + 16px padding cannot fit a 2px tab, so clip */
 /* #142: the tab is a click target (click = activate, double click = rename) -> the hand. Two classes so a theme's
    bare .workspace-tab-header { cursor: var(--cursor) } (AnuPpuccin, --cursor unset -> auto) cannot take it back. */
 .tab.workspace-tab-header { cursor: pointer }
@@ -999,7 +999,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .trow.drop-into { outline: 2px solid var(--accent-blue); outline-offset: -2px;
                   background: var(--bg-surface) }
 #tree.drop-into { outline: 2px solid var(--accent-blue); outline-offset: -2px }
-.pane.drop-edge::after { content: ""; position: absolute; top: 32px; right: 0;
+.pane.drop-edge::after { content: ""; position: absolute; top: 32px; inset-inline-end: 0;
                          bottom: 0; width: 40px; pointer-events: none;
                          background: var(--accent-blue-veil) }
 /* #17: the split-down zone — the pane's bottom 40px, same veil as the side zone. */
@@ -1104,7 +1104,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .ac div.sel, .ac div:hover { background: var(--border) }
 
 /* status bar */
-.status { position: var(--status-bar-position, absolute); right: 10px; bottom: 8px; display: flex;
+.status { position: var(--status-bar-position, absolute); inset-inline-end: 10px; bottom: 8px; display: flex;
           gap: var(--size-4-3, 12px); background: var(--status-bar-background, var(--bg-sidebar)); border: var(--status-bar-border-width, 1px) solid var(--status-bar-border-color, var(--bg-surface));
           border-radius: var(--status-bar-radius, 6px); padding: 3px 10px; font-size: var(--status-bar-font-size, 12px);
           /* R22: in a narrow pane the three counters wrap (bottom-anchored, so
@@ -1170,21 +1170,21 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-recent li:hover { background: var(--bg-surface) }
 #p-recent li span { color: var(--text-chrome-muted); font-size: 11px }
 /* vaultbleed: "open in new window" on a recent row (only in an open vault) */
-#p-recent .p-newwin { position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+#p-recent .p-newwin { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%);
             background: none; border: 0; color: var(--text-chrome-muted); cursor: pointer; font-size: 15px }
 #p-recent .p-newwin:hover { color: var(--text-chrome) }
 /* bug-ui #14: the picker close X is the same control as Settings' #sclose — same 12px stroked svg,
    same button box, same muted colour + hover, and the same place relative to its card's edge:
    #sclose sits 1px border + 12px header padding from the right, centred in the 35px header below the
    1px top border (centre 18.5px). #pcard has no border, so the numbers are written out. */
-#p-close { position: absolute; top: 18.5px; right: 13px; transform: translateY(-50%); background: none;
+#p-close { position: absolute; top: 18.5px; inset-inline-end: 13px; transform: translateY(-50%); background: none;
            border: 0; color: var(--text-chrome-muted); font-size: 14px; cursor: pointer;
            display: inline-flex; align-items: center; justify-content: center }
 #p-close svg { display: block }
 #p-close:hover { color: var(--text-chrome) }
 #bar button svg, #bmbar button svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; margin: 0 auto }
 #bar button svg[stroke-width="2"], #bmbar button svg[stroke-width="2"] { stroke-width: var(--icon-m-stroke-width, 2) }
-#vswitch svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 6px }
+#vswitch svg { width: 13px; height: 13px; vertical-align: -2px; margin-inline-end: 6px }
 
 /* tab context menu (M7 / R6.2): simple dark popup */
 .ctxmenu { position: fixed; z-index: var(--layer-menu, 60); background: var(--menu-background, var(--bg-base));
@@ -1209,13 +1209,13 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
    Obsidian's character for character while the radio state stays visible, and
    [menu:] (textContent) reads Obsidian's wording. The gutter is reserved on EVERY
    row of these two so the labels do not shift when the mark moves. */
-.ctxmenu div.chkrow { padding-left: 4px }
-.ctxmenu .chk { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -1px }
+.ctxmenu div.chkrow { padding-inline-start: 4px }
+.ctxmenu .chk { display: inline-block; width: 12px; height: 12px; margin-inline-end: 4px; vertical-align: -1px }
 .ctxmenu .chk svg { width: 12px; height: 12px; display: block }
 /* R4X.5 (navbtn): the history menu carries a file icon per row (recon-navbtn
    §4, 18-menu-crop.png) — an ELEMENT like .chk, so textContent and [menu:]
    stay the bare note labels. */
-.ctxmenu .mi { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; color: var(--text-chrome-muted) }
+.ctxmenu .mi { display: inline-block; width: 12px; height: 12px; margin-inline-end: 6px; vertical-align: -1px; color: var(--text-chrome-muted) }
 .ctxmenu .mi svg { width: 12px; height: 12px; display: block }
 /* R38.29: `Delete file` is the ONE non-default-coloured row in the menu (red, see docs/requirements.md R38.29) */
 .ctxmenu div.del { color: var(--accent-red) }
@@ -1225,22 +1225,22 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .canvas-edge-menu-item.is-warning { color: var(--text-error, var(--accent-red)) }
 /* #220 General > Language: the active language is accented, a check after its name (issue mock-up) */
 .ctxmenu div.langon { color: var(--text-accent) }
-.ctxmenu .langchk { display: inline-block; width: 12px; height: 12px; margin-left: 6px; vertical-align: -1px }
+.ctxmenu .langchk { display: inline-block; width: 12px; height: 12px; margin-inline-start: 6px; vertical-align: -1px }
 .ctxmenu .langchk svg { width: 12px; height: 12px; display: block }
 /* graphctx GC29 (recon-graphctx §6.1): the graph node menu opens with the file basename as an inert label row (stock .menu-item.is-label) */
 .ctxmenu div.mlbl { color: var(--text-chrome-muted); font-size: 12px; cursor: default; pointer-events: none }
 /* R38.7: the pin glyph rides in FRONT of a pinned tab's label (shots/m3-pinned-tabbar.png) */
-.tab .pin { flex: 0 0 auto; display: flex; align-items: center; color: var(--text-chrome-muted); margin-right: 3px }
+.tab .pin { flex: 0 0 auto; display: flex; align-items: center; color: var(--text-chrome-muted); margin-inline-end: 3px }
 .tab .pin svg { width: 11px; height: 11px; display: block }
 /* gh-icons #18: the linked-tab chain is a monochrome svg marker, sized like the pin */
-.tab .lk { flex: 0 0 auto; display: flex; align-items: center; color: var(--text-chrome-muted); margin-right: 4px }
+.tab .lk { flex: 0 0 auto; display: flex; align-items: center; color: var(--text-chrome-muted); margin-inline-end: 4px }
 .tab .lk svg { width: 12px; height: 12px; display: block }
 /* "Reveal file in navigation": a focus ring on the explorer row, no selection (recon 10-reveal.png) */
 .trow.revealed { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
 /* goal graphparity: the global graph's Forces card (docs/recon-graphpanel). Open: 240 wide,
    12px in from the view's top-right corner; closed (.is-close): a gear column. R22: never
    wider/taller than the pane it floats in — the body scrolls instead. */
-.graph-controls { position: absolute; top: 12px; right: 12px; z-index: 7; width: var(--graph-controls-width, 240px);
+.graph-controls { position: absolute; top: 12px; inset-inline-end: 12px; z-index: 7; width: var(--graph-controls-width, 240px);
   max-width: calc(100% - 24px); max-height: calc(100% - 24px); overflow-x: hidden; overflow-y: auto; box-sizing: border-box;
   background: var(--background-secondary); border: 1px solid var(--background-modifier-border-hover, var(--border)); border-radius: 8px;   /* #327 */
   padding: 6px 0 8px; font-size: 13px; color: var(--text-chrome) }
@@ -1253,7 +1253,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
    Painted after rest, the same one-off stall lands on a still graph. */
 .graph-controls.gf-lit { box-shadow: 0 4px 16px var(--shadow-drop) }
 /* graphctx GC2: reset + close float in the FIRST section's header row (stock), not a row of their own */
-.graph-controls .gf-btns { position: absolute; top: 6px; right: 6px; z-index: 1; display: flex; gap: 2px }
+.graph-controls .gf-btns { position: absolute; top: 6px; inset-inline-end: 6px; z-index: 1; display: flex; gap: 2px }
 .graph-controls .gf-btn { width: 26px; height: 26px; padding: 4px; border: 0; border-radius: 4px; background: none;
   color: var(--text-muted); cursor: pointer; line-height: 0; box-sizing: border-box }
 .graph-controls .gf-btn:hover { background: var(--border); color: var(--text-chrome) }
@@ -1270,7 +1270,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
    stroke so it reads as a solid arrowhead beside the 13 px section title. */
 .graph-controls .collapse-icon { line-height: 0; color: var(--text-muted) }
 .graph-controls .collapse-icon svg { width: 10px; height: 10px; margin: 2px; stroke-width: 4px; display: block; transition: transform 0.1s }
-.graph-controls .graph-control-section.is-collapsed .collapse-icon svg { transform: rotate(-90deg) }
+.graph-controls .graph-control-section.is-collapsed .collapse-icon svg { transform: rotate(calc(var(--direction, 1) * -90deg)) }
 .graph-controls .graph-control-section-header { font-weight: 600 }
 .graph-controls .graph-control-section.is-collapsed .gf-body { display: none }
 .graph-controls:not(.is-local) .gc-local { display: none }   /* local-only Filters rows (Depth, link directions: R§5.1) */
@@ -1289,10 +1289,10 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .graph-controls .mod-toggle .setting-item-name { margin-bottom: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .graph-controls .checkbox-container { flex: 0 0 auto; position: relative; width: var(--toggle-s-width, 34px); height: 18px; border-radius: 9px;
   background: var(--border); cursor: pointer; transition: background 0.1s }
-.graph-controls .checkbox-container::after { content: ""; position: absolute; top: 2px; left: 2px; width: var(--toggle-s-thumb-width, 14px); height: var(--toggle-s-thumb-height, 14px);
+.graph-controls .checkbox-container::after { content: ""; position: absolute; top: 2px; inset-inline-start: 2px; width: var(--toggle-s-thumb-width, 14px); height: var(--toggle-s-thumb-height, 14px);
   border-radius: 50%; background: var(--text-chrome); transition: transform 0.1s }
 .graph-controls .checkbox-container.is-enabled { background: var(--interactive-accent) }
-.graph-controls .checkbox-container.is-enabled::after { transform: translateX(16px) }
+.graph-controls .checkbox-container.is-enabled::after { transform: translateX(calc(var(--direction, 1) * 16px)) }
 /* graphctx Groups (R§3.1): one row per colour group — query input, round swatch, delete (x); "New group" below */
 .graph-controls .graph-color-group { display: flex; align-items: center; gap: 6px; padding: 3px 12px }
 .graph-controls .graph-color-group input[type=text] { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; box-sizing: border-box; font: inherit; font-size: 13px;
@@ -1347,7 +1347,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #mlist .mrow.sel, #mlist .mrow:hover { background: var(--background-modifier-hover) }   /* themematch: selected suggestion */
 /* #346: the matched characters of a suggestion (main.js fuzzyLabel) — stock bolds them (computed 700) */
 .suggestion-highlight { font-weight: 700 }   /* single class: a theme's .suggestion-highlight rule wins, as in stock */
-#mlist .mhint { color: var(--text-chrome-faint); font-size: 11px; margin-left: 12px; white-space: nowrap }
+#mlist .mhint { color: var(--text-chrome-faint); font-size: 11px; margin-inline-start: 12px; white-space: nowrap }
 #mlist .mempty { padding: 8px 14px; color: var(--text-chrome-faint); font-size: 12px }
 /* goal qscreate: stock's create hint is accent-coloured, and its static instructions
    row sits under the list (notes/stock.md r1 c00..c02), wrapping as needed */
@@ -1492,7 +1492,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    Both are hidden in Edit mode so R4X.7's card is unchanged. */
 #bmecard { position: relative }
 .bmerow[hidden], #bme-x[hidden] { display: none }
-#bme-x { position: absolute; top: 10px; right: 12px; width: 24px; height: 24px; border: 0; padding: 0;
+#bme-x { position: absolute; top: 10px; inset-inline-end: 12px; width: 24px; height: 24px; border: 0; padding: 0;
          background: none; color: var(--text-quiet); font-size: 18px; line-height: 24px; cursor: pointer }
 #bmecard #bme-title:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
 
@@ -1506,7 +1506,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
            border: 1px solid var(--border); border-radius: 8px; padding: 18px 20px 16px;
            box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome) }
 #wsmtitle { font-size: 17px; font-weight: 600; margin-bottom: 12px }
-#wsmx { position: absolute; top: 10px; right: 12px; width: 24px; height: 24px; border: 0; padding: 0;
+#wsmx { position: absolute; top: 10px; inset-inline-end: 12px; width: 24px; height: 24px; border: 0; padding: 0;
         background: none; color: var(--text-quiet); font-size: 18px; line-height: 24px; cursor: pointer }
 #wsmsaverow { display: flex; gap: 10px; align-items: center }
 #wsmname, .wsmren { flex: 1; min-width: 0; box-sizing: border-box; height: 28px; background: var(--bg-base);
@@ -1517,7 +1517,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
            background: var(--accent-blue); color: var(--bg-base); font-size: 13px; font-weight: 500; cursor: pointer }
 #wsmlist { margin-top: 12px; max-height: 260px; overflow-y: auto }
 .wsmrow { display: flex; align-items: center; gap: 4px; height: 32px; font-size: 13px }
-.wsmname { flex: 1; min-width: 0; height: 28px; text-align: left; border: 0; border-radius: 4px; padding: 0 6px;
+.wsmname { flex: 1; min-width: 0; height: 28px; text-align: start; border: 0; border-radius: 4px; padding: 0 6px;
            background: none; color: var(--text-chrome); font: inherit; cursor: pointer;
            overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .wsmrow.is-active .wsmname { font-weight: 600 }
@@ -1531,7 +1531,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    because it says the same kind of thing: what was refused and why. The census
    token it publishes does NOT expire with the banner (dropTok's lesson: "no
    refusal happened" and "a refusal whose banner faded" must not look alike). */
-#notice { position: fixed; right: 12px; bottom: 12px; z-index: 71; max-width: 420px;
+#notice { position: fixed; inset-inline-end: 12px; bottom: 12px; z-index: 71; max-width: 420px;
           padding: 8px 12px; border-radius: 6px; border: 0;
           background: var(--background-modifier-message); color: var(--text-on-message); font-size: 12px; line-height: 1.4;   /* #344: stock's inverted notice (dark card, light ink, both modes) */
           white-space: pre-line }
@@ -1539,7 +1539,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 #saveerr:not([hidden]) ~ #notice, #dropmsg:not([hidden]) ~ #notice { bottom: 58px }
 
 /* R10.3 block ids: grey superscript label in LP, hidden in reading view */
-.lp .blockid { font-size: var(--font-smallest, .7em); color: var(--text-chrome-dim); vertical-align: super; margin-left: 4px; user-select: none }
+.lp .blockid { font-size: var(--font-smallest, .7em); color: var(--text-chrome-dim); vertical-align: super; margin-inline-start: 4px; user-select: none }
 .preview .blockid { display: none }
 /* R10.2 navigation target flash (~2 s fade, yellow) */
 .navflash { background: var(--highlight-yellow) }
@@ -1615,8 +1615,21 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 :where(.lp a.tag) > .cm-hashtag { background: var(--tag-bg); border-color: var(--tag-border-color, currentColor); border-style: solid; border-width: var(--tag-border-width, 0); padding-top: var(--tag-padding-y, 0); padding-bottom: var(--tag-padding-y, 0) }
 :where(.lp a.tag) > .cm-hashtag-begin { border-radius: var(--tag-radius, 2em) 0 0 var(--tag-radius, 2em); border-right-width: 0; padding-left: var(--tag-padding-x, 7px) }
 :where(.lp a.tag) > .cm-hashtag-end { border-radius: 0 var(--tag-radius, 2em) var(--tag-radius, 2em) 0; border-left-width: 0; padding-right: var(--tag-padding-x, 7px) }
+/* RTL: a tag on a right-to-left LINE (dir=auto resolves per line from the note text, not the UI language) mirrors
+   its pill: '#' sits on the right. Same :where() specificity, later in the file, so theme rules still win. */
+:where(.lp a.tag:dir(rtl)) > .cm-hashtag-begin { border-radius: 0 var(--tag-radius, 2em) var(--tag-radius, 2em) 0; border-right-width: var(--tag-border-width, 0); border-left-width: 0; padding-left: 0; padding-right: var(--tag-padding-x, 7px) }
+:where(.lp a.tag:dir(rtl)) > .cm-hashtag-end { border-radius: var(--tag-radius, 2em) 0 0 var(--tag-radius, 2em); border-left-width: var(--tag-border-width, 0); border-right-width: 0; padding-right: 0; padding-left: var(--tag-padding-x, 7px) }
 :where(.lp a.tag:hover) > .cm-hashtag { background: var(--tag-background-hover, var(--tag-bg-hover)); border-color: var(--tag-border-color-hover, var(--tag-border-color, currentColor)) }
 .lp .task, .lp .hr, .lp .tbl { font-family: var(--font-monospace) }
+/* #533: a thematic break row (Ed.block: .HyperMD-hr) draws its rule in live preview while its "---" marker is
+   hidden (the caret is off its token, .mk without .rv); with the marker shown, the row is its source text, as
+   stock. The rule is the row's own ::after (absolute: no layout change, the line keeps its height and source). */
+.lp:not(.src) .lprow.HyperMD-hr { position: relative }
+.lp:not(.src) .lprow.HyperMD-hr::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; pointer-events: none }
+/* the rule itself only while the marker is hidden; the .lp.src twin (#278) never matches: a source row always has
+   its .mk, and the row has no ::after content in source mode */
+.lp .lprow.HyperMD-hr:not(:has(.mk.rv))::after, .lp.src .lprow.HyperMD-hr:not(:has(.mk))::after {
+  border-top: var(--hr-thickness, 2px) solid var(--hr-color, var(--background-modifier-border, currentColor)) }
 .lp .fence { display: block; font-family: var(--font-monospace); font-size: var(--os-fence-fs, 13px); background: var(--code-background);   /* #331: stock paints LP code rows with --code-background */
              padding: 0 8px; white-space: pre; overflow-x: auto }
 .lp .lprow.HyperMD-codeblock { background-color: var(--code-background) }   /* #331: every fence row (body + delimiters, Ed.lpFenceRows), not only the ``` rows */
@@ -1651,7 +1664,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 #sclose { background: none; border: 0; color: var(--text-chrome-muted); cursor: pointer; font-size: 14px }
 #sclose:hover { color: var(--text-chrome) }
 #sbody { flex: 1; display: flex; min-height: 0 }
-#snav { width: 180px; box-sizing: border-box; background: var(--bg-base); border-right: 1px solid var(--border);
+#snav { width: 180px; box-sizing: border-box; background: var(--bg-base); border-inline-end: 1px solid var(--border);
         padding: 8px 0; overflow-y: auto }
 .snavh { padding: 4px 14px; color: var(--text-chrome-faint); font-size: 11px; font-weight: 600; text-transform: uppercase }   /* #350: stock nav group heading weight 600, faint ink (#352) */
 .snavi { padding: 5px 14px; cursor: pointer; color: var(--text-chrome); --cursor: pointer }   /* #9 (bugui): nav items are click targets -> the hand. --cursor on the item so a theme .vertical-tab-nav-item { cursor: var(--cursor) } (AnuPpuccin; --cursor unset -> auto) resolves to it, same intent as #142 tabs */
@@ -1673,6 +1686,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .sinfo { flex: 1; min-width: 0 }
 .slabel { font-size: var(--font-ui-medium, 14px); line-height: 19px; color: var(--text-chrome) }
 .sdesc { font-size: 13px; line-height: 16px; color: var(--text-chrome-muted); margin-top: 2px }   /* #350: stock descriptions = --text-muted */
+.sdesc.mod-warning { color: var(--text-warning) }   /* app-i18n: settings.rs Row.warn (Files and links › Rebuild vault cache) */
 .slink { color: var(--accent-blue) }
 /* the ONE disabled treatment (R30): not focusable (no control is a form element),
    not clickable, aria-disabled in the DOM — grey paint is the least of it. */
@@ -1686,9 +1700,9 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .srow.dis .sicons { opacity: .5; pointer-events: none }
 .sctl { flex: none; display: flex; align-items: center; gap: 8px; color: var(--text-chrome); font-size: 13px }
 .sctl.toggle { width: var(--toggle-width, 40px); height: calc(var(--toggle-thumb-height, 16px) + 2 * (var(--toggle-border-width, 2px) + 1px)); border-radius: var(--toggle-radius, 999px); background: var(--border); padding: 0; position: relative }
-.sctl.toggle > i { position: absolute; top: calc(var(--toggle-border-width, 2px) + 1px); left: calc(var(--toggle-border-width, 2px) + 1px); width: var(--toggle-thumb-width, 16px); height: var(--toggle-thumb-height, 16px); border-radius: var(--toggle-thumb-radius, 50%); background: var(--toggle-thumb-color, var(--text-chrome)) }
+.sctl.toggle > i { position: absolute; top: calc(var(--toggle-border-width, 2px) + 1px); inset-inline-start: calc(var(--toggle-border-width, 2px) + 1px); width: var(--toggle-thumb-width, 16px); height: var(--toggle-thumb-height, 16px); border-radius: var(--toggle-thumb-radius, 50%); background: var(--toggle-thumb-color, var(--text-chrome)) }
 .sctl.toggle.on { background: var(--interactive-accent) }
-.sctl.toggle.on > i { left: calc(var(--toggle-width, 40px) - var(--toggle-thumb-width, 16px) - var(--toggle-border-width, 2px) - 1px); background: var(--bg-base) }
+.sctl.toggle.on > i { inset-inline-start: calc(var(--toggle-width, 40px) - var(--toggle-thumb-width, 16px) - var(--toggle-border-width, 2px) - 1px); background: var(--bg-base) }
 .sctl.toggle:active > i { opacity: var(--toggle-thumb-opacity-active, 1) }
 .sctl.dropdown { width: 141px; height: 24px; box-sizing: border-box; padding: var(--dropdown-padding, 0 8px); background: var(--dropdown-background, var(--bg-sidebar));
                  border: 0; box-shadow: var(--input-shadow, inset 0 0 0 1px var(--border)); border-radius: 4px;   /* #337: stock border-width 0 (frame = input shadow) */
@@ -1733,9 +1747,9 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    REQ-1..7, REQ-16). Same tokens as the rest of the pane. */
 .srow.live { cursor: pointer }
 .srow.live:hover { background: var(--bg-surface) }
-.sctl.nav.live .nv { margin-right: 4px; color: var(--text-chrome-muted) }
+.sctl.nav.live .nv { margin-inline-end: 4px; color: var(--text-chrome-muted) }
 .sctl.slider.live { gap: 10px }
-.sctl.slider.live .val { min-width: 18px; text-align: right; color: var(--text-chrome-muted); font-weight: var(--slider-value-font-weight, inherit); }
+.sctl.slider.live .val { min-width: 18px; text-align: end; color: var(--text-chrome-muted); font-weight: var(--slider-value-font-weight, inherit); }
 .sctl.slider .trk:active::after { height: var(--slider-thumb-height-active, var(--slider-thumb-height, auto)); opacity: var(--slider-thumb-opacity-active, 1); box-shadow: var(--slider-thumb-shadow-active, var(--slider-thumb-shadow, none)); width: var(--slider-thumb-width-active, var(--slider-thumb-width, auto)); top: var(--slider-thumb-y-active, var(--slider-thumb-y, auto)) }
 .frange { width: 150px; margin: 0; accent-color: var(--interactive-accent); cursor: pointer }
 .fbtn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
@@ -2032,8 +2046,8 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .preview tbody tr { background-color: var(--table-background, transparent) }
 :where(.preview) :where(th, td) { border-color: var(--table-border-color, currentColor) }
 .preview tbody tr > td:nth-child(2n+2), .preview thead tr > th:nth-child(2n+2) { background-color: var(--table-column-alt-background, var(--table-background, transparent)) }
-:where(.preview) :where(tbody tr > td:first-child, thead tr > th:first-child) { border-left-style: solid; border-left-width: var(--table-column-first-border-width, 0) }
-:where(.preview) :where(tbody tr > td:last-child, thead tr > th:last-child) { border-right-style: solid; border-right-width: var(--table-column-last-border-width, 0) }
+:where(.preview) :where(tbody tr > td:first-child, thead tr > th:first-child) { border-inline-start-style: solid; border-inline-start-width: var(--table-column-first-border-width, 0) }
+:where(.preview) :where(tbody tr > td:last-child, thead tr > th:last-child) { border-inline-end-style: solid; border-inline-end-width: var(--table-column-last-border-width, 0) }
 .preview thead tr { background-color: var(--table-header-background, var(--table-background, transparent)) }
 .preview thead tr:hover { background-color: var(--table-header-background-hover, var(--table-header-background, var(--table-background, transparent))) }
 :where(.preview) :where(thead tr > th) { border-top-style: solid; border-top-width: var(--table-header-border-width, 0) }
@@ -2240,7 +2254,7 @@ body.floorrelayout #main { padding-right: 1px }
    point of the finding is that a failed write used to be invisible. Bottom
    right, above the panes, non-blocking (the user keeps typing; the buffer is
    still dirty and every later save retries). */
-#saveerr { position: fixed; right: 12px; bottom: 12px; z-index: var(--layer-notice, 60); max-width: 420px;
+#saveerr { position: fixed; inset-inline-end: 12px; bottom: 12px; z-index: var(--layer-notice, 60); max-width: 420px;
            padding: 8px 12px; border-radius: 6px; border: 1px solid var(--accent-red);
            background: var(--bg-banner-error); color: var(--text-banner-error); font-size: 12px; line-height: 1.4 }
 #saveerr[hidden] { display: none }
@@ -2249,7 +2263,7 @@ body.floorrelayout #main { padding-right: 1px }
    can read ("remote images are disabled", "…is over the 32 MB limit"). Neutral
    border, because most of what it says is a decision, not a failure. It is
    transient (4 s): unlike a failed save nothing is left dirty behind it. */
-#dropmsg { position: fixed; right: 12px; bottom: 12px; z-index: var(--layer-notice, 60); max-width: 420px;
+#dropmsg { position: fixed; inset-inline-end: 12px; bottom: 12px; z-index: var(--layer-notice, 60); max-width: 420px;
            padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-strong);
            background: var(--bg-surface); color: var(--text-chrome); font-size: 12px; line-height: 1.4;
            white-space: pre-line }
@@ -2379,7 +2393,7 @@ html.wf-nogrip #wrz { display: none }
    bar inside the scroller would be row 0 for every caret computation.
    R22: max-width + overflow:hidden so the bar CLIPS in a narrow pane instead of
    reaching past the window edge (the fuzz phase counts any element that does). */
-.findbar { position: absolute; top: 8px; right: 16px; z-index: var(--layer-popover, 6);
+.findbar { position: absolute; top: 8px; inset-inline-end: 16px; z-index: var(--layer-popover, 6);
            display: flex; flex-direction: column; gap: 4px;
            max-width: calc(100% - 24px); overflow: hidden;
            padding: 5px 6px; border: 1px solid var(--border); border-radius: 6px;
@@ -2473,41 +2487,25 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .audio-embed > .audio-c2p { display: none }
 .audio-embed[data-c2p] > .audio-c2p { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 480px;
   height: 40px; padding: 0 16px; border: 1px solid var(--bg-surface); border-radius: 20px; cursor: pointer;
-  background: var(--bg-surface); color: var(--text-chrome-muted); font: inherit; font-size: 14px; text-align: left }
+  background: var(--bg-surface); color: var(--text-chrome-muted); font: inherit; font-size: 14px; text-align: start }
 .audio-embed[data-c2p][data-st="loading"] > .audio-c2p { cursor: progress; opacity: .7 }
 .audio-embed[data-c2p] > .audio-c2p::before { content: "\25B6"; font-size: 12px }
 .audio-embed[data-c2p] > .audio-c2p::after { content: "Play audio (restricted vault: read on click)" }
 /* #116 the Audio recorder's indicator while the mic is open (main.js AREC): ribbon button is-active + a
    status item bottom-right, red dot + "Recording" */
 #arribbonbtn.is-active { color: var(--color-red, #e5484d) }
-#arstatus { position: fixed; right: 12px; bottom: 8px; z-index: 50; display: flex; align-items: center; gap: 6px;
+#arstatus { position: fixed; inset-inline-end: 12px; bottom: 8px; z-index: 50; display: flex; align-items: center; gap: 6px;
   padding: 2px 10px; border-radius: 10px; background: var(--bg-surface); color: var(--text-normal, inherit); font-size: 12px;
   border: 1px solid var(--color-red, #e5484d); pointer-events: auto; cursor: pointer }
 #arstatus::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-red, #e5484d) }
 #arstatus[hidden] { display: none }
-/* agent access: the status badge (idle / active, ui/agent.js) above the pane status bar, and its
-   activity feed (a side panel, closed by default) */
-#agentbadge { position: fixed; right: 12px; bottom: 36px; z-index: 50; display: flex; align-items: center; gap: 6px;
-  padding: 2px 10px; border-radius: 10px; background: var(--bg-surface); color: var(--text-muted, inherit); font-size: 12px;
-  border: 1px solid var(--bg-surface); pointer-events: auto; cursor: pointer }
-#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint, #888) }
-#agentbadge[data-st="active"] { color: var(--text-normal, inherit); border-color: var(--interactive-accent, #7c5cff) }
-#agentbadge[data-st="active"]::before { background: var(--interactive-accent, #7c5cff) }
-#agentbadge[hidden], #agentfeed[hidden], #agentbadge .agenttcp[hidden], #agentbadge .agentrefused[hidden] { display: none }
-#agentbadge .agentwarn, .agentwarn { color: var(--text-warning, #e9973f) }
+/* agent access: the status badge and its activity feed are drawn inside a closed shadow root
+   (ui/agent.js SHADOW_CSS), out of reach of themes and CSS snippets; the settings pane keeps these */
+.agentwarn { color: var(--text-warning, #e9973f) }
 .agenttoken { font-family: var(--font-monospace, monospace) }
-#agentfeed { position: fixed; right: 12px; bottom: 64px; width: 340px; max-width: calc(100vw - 24px); max-height: 50vh;
-  z-index: 50; display: flex; flex-direction: column; background: var(--bg-sidebar, var(--bg-surface));
-  border: 1px solid var(--bg-surface); border-radius: 8px; font-size: 12px; overflow: hidden }
-#agentfeed .agentfeed-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-weight: 600 }
-#agentfeed ul { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto }
-#agentfeed li { display: flex; gap: 8px; padding: 2px 4px; white-space: nowrap }
-#agentfeed .agentfeed-tool { flex: 1; overflow: hidden; text-overflow: ellipsis }
-#agentfeed .agentfeed-client { color: var(--text-muted, inherit); overflow: hidden; text-overflow: ellipsis; max-width: 110px }
-#agentfeed li.refused .agentfeed-st { color: var(--color-red, #e5484d) }
 /* #144 toggle 12: the Lockdown marker (sidebar status item above the vault bar, security.js marker) and its confirm
    (the #delbox shape again, above the settings modal) */
-#seclock { position: fixed; left: 12px; bottom: 8px; z-index: 50; padding: 2px 10px; border-radius: 10px;
+#seclock { position: fixed; inset-inline-start: 12px; bottom: 8px; z-index: 50; padding: 2px 10px; border-radius: 10px;
   background: var(--bg-surface); color: var(--text-normal, inherit); font-size: 12px; font-weight: 600;
   border: 1px solid var(--text-banner-error, #e5484d); pointer-events: auto }
 #seclock[hidden] { display: none }
@@ -2529,7 +2527,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 #ldcard .ldbtns button { box-sizing: border-box; height: 30px; border: 0; border-radius: 5px; padding: 0 12px;
   background: var(--bg-button-plain); color: var(--bg-base); font-size: 13px; font-weight: 500; cursor: pointer }
 #ldcard .ldbtns button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
-.ssecrestartbtn { margin-left: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 4px; font-size: 12px; cursor: pointer }
+.ssecrestartbtn { margin-inline-start: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 4px; font-size: 12px; cursor: pointer }
 /* #295 Settings › Security › Microphone: ask | always allow | off (ui/security.js micRow) */
 .ssecmicseg { gap: 4px }
 .ssecmicseg .sbtn { font-size: 13px; color: var(--text-normal) }
@@ -2572,7 +2570,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .cpb-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px }
 .cpb-btn.cpb-back { border: 0; background: none; padding: 0 4px; color: var(--text-chrome-muted) }
 .cpb-btn.cpb-back:hover { color: var(--text-chrome) }
-.cpb-count { flex: 1; text-align: right; color: var(--text-chrome-faint); font-size: 12px }
+.cpb-count { flex: 1; text-align: end; color: var(--text-chrome-faint); font-size: 12px }
 .cpb-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap }
 .cpb-q { flex: 1 1 220px; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px; border-radius: 4px;
          border: 1px solid var(--border); background: var(--bg-sidebar); color: var(--text-chrome); font: inherit; font-size: 13px }
@@ -2588,7 +2586,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .cpb-name { font-size: 20px; font-weight: 600; color: var(--text-chrome); margin-bottom: 4px }
 .cpb-desc { margin-top: 8px; color: var(--text-chrome) }
 .cpb-facts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-bottom: 12px; font-size: 13px }
-.cpb-k { color: var(--text-chrome-faint); margin-right: 6px }
+.cpb-k { color: var(--text-chrome-faint); margin-inline-end: 6px }
 .cpb-v { color: var(--text-chrome) }
 .cpb-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px }
 .cpb-state { color: var(--text-chrome-muted); font-size: 13px }
@@ -2610,7 +2608,7 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .kc-add:disabled { opacity: .45; cursor: default }
 .kc-find { width: 100%; box-sizing: border-box; margin-bottom: 12px; padding: 6px 8px; border-radius: 4px;
            background: var(--bg-base); color: var(--text-chrome); border: 1px solid var(--border) }
-.kc-callout { border-left: 3px solid var(--text-error); background: var(--bg-surface); border-radius: 4px;
+.kc-callout { border-inline-start: 3px solid var(--text-error); background: var(--bg-surface); border-radius: 4px;
               padding: 10px 12px; margin-bottom: 12px; font-size: 13px; line-height: 18px; color: var(--text-chrome) }
 .kc-callout[hidden] { display: none }
 .kc-ctitle { font-weight: 600; color: var(--text-error); margin-bottom: 4px }
@@ -2661,6 +2659,21 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 .cm-editor .cm-scroller .cm-cursor.cm-cursor,
 .cm-editor .cm-scroller .cm-dropCursor.cm-dropCursor { border-left-color: var(--caret-color, var(--text-normal)) }
 :where(input, textarea, [contenteditable]:not([contenteditable="false"])) { caret-color: var(--caret-color, var(--text-normal)) }
+/* #538 Cursor style (ui/editor.js Ed.csExt): styles 1..6 draw the cursor in a cursor-only CM layer and the
+   view carries .os-cst; Default (0) adds neither, so every rule here is inert for it. On such a view the
+   native caret is transparent ((0,5,0), beats the (0,4,0) colour rule above). The drawn cursor is shown
+   only while the editor has focus, like the native one. Block: the caret colour, translucent, so the glyph
+   under it stays readable on light and dark themes. Blink: CM's own 1.2 s step cycle, restarted on every
+   selection change by flipping os-cblink / os-cblink2 (identical keyframes). */
+.cm-editor.os-cst .cm-scroller .cm-content.cm-content { caret-color: transparent }
+.cm-editor .cm-scroller > .os-caret-layer { pointer-events: none }
+.cm-editor:not(.cm-focused) .cm-scroller > .os-caret-layer { display: none }
+.os-caret-layer > .os-caret { position: absolute; background: var(--caret-color, var(--text-normal)) }
+.os-caret-layer > .os-caret-block { opacity: .45 }
+.os-caret-layer.os-caret-blink { animation: os-cblink 1.2s steps(1) infinite }
+.os-caret-layer.os-caret-steady { animation: none }
+@keyframes os-cblink { 0% { opacity: 1 } 50% { opacity: 0 } 100% { opacity: 1 } }
+@keyframes os-cblink2 { 0% { opacity: 1 } 50% { opacity: 0 } 100% { opacity: 1 } }
 /* gh-icons #20: inline monochrome glyph in an icon-only button (replaces a text pictograph);
    inline at 12px, on the text's middle, so the button keeps its line box */
 svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block; pointer-events: none }
@@ -2782,7 +2795,7 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
 .props-suggest .suggestion-item.is-selected, .props-suggest .suggestion-item:hover { background: var(--border); }
 /* #119 the Properties view (right sidebar) */
 #propshead { display: flex; align-items: center; }
-#propshead .props-sort { margin-left: auto; font-size: 11px; padding: 1px 6px; background: none; border: 1px solid var(--border); border-radius: 4px; color: var(--text-chrome-muted); cursor: pointer; }
+#propshead .props-sort { margin-inline-start: auto; font-size: 11px; padding: 1px 6px; background: none; border: 1px solid var(--border); border-radius: 4px; color: var(--text-chrome-muted); cursor: pointer; }
 .props-vrow { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px; cursor: pointer; font-size: 13px; }
 .props-vrow:hover { background: var(--bg-surface) }
 .props-vrow .props-vname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
@@ -2835,7 +2848,7 @@ html.os-mac #stabs { padding-top: 30px }
           background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--border); border-radius: 10px;
           box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome); overflow: hidden; padding: 0 }
 #frcard .fr-left { width: 250px; flex: none; display: flex; flex-direction: column; box-sizing: border-box; padding: 8px;
-                   border-right: 1px solid var(--border); background: var(--bg-surface); position: relative }
+                   border-inline-end: 1px solid var(--border); background: var(--bg-surface); position: relative }
 #frcard .fr-input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 10px; border-radius: 6px; font-size: 13px;
                     border: 1px solid var(--border); background: var(--bg-base); color: var(--text-chrome); outline: none }
 #frcard .fr-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring) }
@@ -2849,22 +2862,23 @@ html.os-mac #stabs { padding-top: 30px }
 #frcard .file-recovery-list-item-header { padding: 6px 8px; border-radius: 5px; cursor: pointer; margin-bottom: 2px }
 #frcard .file-recovery-list-item-header .fr-date { font-size: 13px }
 #frcard .file-recovery-list-item-header .fr-size { font-size: 11px; color: var(--text-quiet) }
+#frcard .file-recovery-list-item-header .fr-by { font-size: 11px; color: var(--text-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #frcard .file-recovery-list-item-header.is-active { background: var(--accent-mauve); color: var(--bg-base) }
-#frcard .file-recovery-list-item-header.is-active .fr-size { color: inherit; opacity: .85 }
+#frcard .file-recovery-list-item-header.is-active .fr-size, #frcard .file-recovery-list-item-header.is-active .fr-by { color: inherit; opacity: .85 }
 #frcard .fr-right { flex: 1; display: flex; flex-direction: column; min-width: 0 }
 #frcard .fr-head { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 44px 0 16px; border-bottom: 1px solid var(--border) }
 #frcard .fr-head[hidden] { display: none }
 #frcard .fr-title { flex: 1; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #frcard .fr-ctl { display: flex; align-items: center; gap: 8px }
 #frcard .fr-difflabel { font-size: 13px; cursor: pointer }
-#frcard .fr-diff { width: 32px; height: 18px; border-radius: 9px; background: var(--border); position: relative; cursor: pointer; margin-right: 8px }
-#frcard .fr-diff::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-base); transition: left .1s }
+#frcard .fr-diff { width: 32px; height: 18px; border-radius: 9px; background: var(--border); position: relative; cursor: pointer; margin-inline-end: 8px }
+#frcard .fr-diff::after { content: ""; position: absolute; top: 2px; inset-inline-start: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-base); transition: inset-inline-start .1s }
 #frcard .fr-diff.is-enabled { background: var(--accent-mauve) }
-#frcard .fr-diff.is-enabled::after { left: 16px }
+#frcard .fr-diff.is-enabled::after { inset-inline-start: 16px }
 #frcard .fr-ctl button { height: 28px; padding: 0 12px; border-radius: 5px; border: 1px solid var(--border); font-size: 13px;
                          background: var(--interactive-normal, var(--bg-surface)); color: var(--text-chrome); cursor: pointer }
 #frcard .fr-ctl button:disabled { opacity: .5; cursor: default }
-#frcard .fr-close { position: absolute; top: 10px; right: 14px; font-size: 20px; line-height: 20px; cursor: pointer; color: var(--text-quiet) }
+#frcard .fr-close { position: absolute; top: 10px; inset-inline-end: 14px; font-size: 20px; line-height: 20px; cursor: pointer; color: var(--text-quiet) }
 #frcard .fr-body { flex: 1; overflow: auto; min-height: 0; display: flex }
 #frcard .file-recovery-text { flex: 1; resize: none; border: 0; outline: none; padding: 16px 24px; font: 14px/1.6 var(--font-text, inherit);
                    background: transparent; color: var(--text-chrome); white-space: pre-wrap }
@@ -2911,8 +2925,8 @@ html.os-mac #stabs { padding-top: 30px }
 .oscal-grid td.today .oscal-num { color: var(--text-accent, var(--text-chrome)); font-weight: 700 }
 .oscal-grid td.active { background: var(--interactive-accent, var(--bg-surface)); color: var(--text-on-accent, var(--text-chrome)) }
 .oscal-grid td.active .oscal-num { color: var(--text-on-accent, var(--text-chrome)) }
-.oscal-grid td.oscal-wn { color: var(--text-muted, var(--text-chrome-muted)); font-size: 0.85em; border-right: 1px solid var(--background-modifier-border, var(--border)) }
-.oscal-grid th.oscal-wn { border-right: 1px solid var(--background-modifier-border, var(--border)) }
+.oscal-grid td.oscal-wn { color: var(--text-muted, var(--text-chrome-muted)); font-size: 0.85em; border-inline-end: 1px solid var(--background-modifier-border, var(--border)) }
+.oscal-grid th.oscal-wn { border-inline-end: 1px solid var(--background-modifier-border, var(--border)) }
 .oscal-num { line-height: 1.6 }
 .oscal-dots { display: flex; justify-content: center; gap: 2px; min-height: 6px; line-height: 0 }
 .oscal-dot { fill: var(--text-muted, var(--text-chrome-muted)); stroke: var(--text-muted, var(--text-chrome-muted)) }
@@ -2934,3 +2948,34 @@ html.os-mac #stabs { padding-top: 30px }
 .oscal-preview-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; max-height: calc(50vh - 48px); overflow: hidden }
 .oscal-sh { font-weight: 600; margin: 14px 0 4px; color: var(--text-chrome) }
 .ctxmenu div.oscal-cur { font-weight: 600 }
+/* app-i18n phase B (RTL): html[dir=rtl] is set for ar fa he ur (i18n.rs RTL / ui/i18n.js).
+   Layout above uses logical properties (inline-start/end), which resolve exactly to the old
+   left/right in LTR, so LTR is unchanged. What logical properties cannot express is mirrored here.
+   Deliberately NOT mirrored: window frame buttons and resize handles (#wframe, #wrz, .wfinset:
+   physical window chrome), JS-positioned popups/ghosts (viewport px), the editor caret, and
+   markdown table alignment (:--, --: are physical by spec). The editor content direction follows
+   the note text, not this attribute. */
+[dir="rtl"] { --direction: -1 }
+/* chevrons are drawn pointing right (collapsed); in RTL a collapsed row points left, open stays down */
+[dir="rtl"] .trow.folder:not(.open) .tc svg, [dir="rtl"] .blnote:not(.open) .tc svg,
+[dir="rtl"] .tocrow:not(.open) .tc svg, [dir="rtl"] .tagrow:not(.open) .tc svg { transform: rotate(180deg) }
+[dir="rtl"] .ac .acb { float: left; margin-left: 0; margin-right: 14px }
+[dir="rtl"] .menu[data-om] .menu-item-icon.mod-submenu svg { transform: scaleX(-1) }
+/* Code, paths and shortcuts stay LTR-isolated in an RTL UI: palette/switcher hints (chords, note
+   paths), the hotkey chips, the path fields. In the editor, inline code is isolated wherever a line
+   carries a dir (the note contains RTL text, Ed.bidiExt); fence rows get dir="ltr" there. */
+[dir="rtl"] .mhint, [dir="rtl"] .hkkey { direction: ltr; unicode-bidi: isolate }
+[dir="rtl"] #apath, [dir="rtl"] #p-path, [dir="rtl"] #bme-path { direction: ltr }
+.cm-editor[dir="rtl"] .code, .cm-line[dir] .code { direction: ltr; unicode-bidi: isolate }
+
+/* goal update-check: the automatic check's toast (ui/main.js updToast) — stock's inverted notice
+   card (#notice above), top right under the title bar, never modal, never steals focus. */
+#updtoast { position: fixed; right: 12px; top: 48px; z-index: 71; max-width: 420px;
+            display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: 6px;
+            background: var(--background-modifier-message); color: var(--text-on-message); font-size: 12px; line-height: 1.4 }
+#updtoast .updmsg { flex: 1 1 auto }
+#updtoast button { font: inherit; color: inherit; background: none; border: 1px solid currentColor; border-radius: 4px;
+                   padding: 2px 8px; cursor: pointer; opacity: .9 }
+#updtoast button:hover { opacity: 1 }
+#updtoast .updclose { border: 0; padding: 0 4px; font-size: 16px; line-height: 1 }
+[dir="rtl"] #updtoast { right: auto; left: 12px; padding: 8px 12px 8px 8px }   /* app-i18n RTL: the update toast sits on the start edge */

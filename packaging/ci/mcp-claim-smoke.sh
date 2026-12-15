@@ -136,6 +136,7 @@ for name, title in (("hooked.md", "Hooked"), ("later.md", "Later")):
     check(a["origin"] == "unknown" and a["from"] == 0 and a["to"] == n0, f"{name}: text from before is unknown ({a})")
     check(b["origin"] == "agent_claimed" and b["from"] == n0 and b["to"] == n1, f"{name}: the appended text is agent_claimed ({b})")
     check("test" in b.get("client", ""), f"{name}: claimed by client test ({b.get('client')})")
+    check("claimed (unverified)" in b.get("client", "") and b.get("verified") is False, f"{name}: the claim is shown unverified ({b})")
 p.stdin.close(); p.wait(timeout=10)
 PY
 say "app still alive: $(kill -0 "$AP" 2>/dev/null && echo yes || echo no)"

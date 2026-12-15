@@ -44,6 +44,14 @@ pub struct ClaimReq {
 pub const CLIENT_MAX: usize = 64;
 pub const NOTE_MAX: usize = 200;
 
+/// the spool keeps at most this many claims: more are refused when spooling and
+/// dropped when the spool is read
+pub const SPOOL_MAX: usize = 1000;
+/// largest spooled claim file
+pub const SPOOL_FILE_MAX: u64 = 16 * 1024;
+/// a spooled claim that no app took within this time is dropped
+pub const SPOOL_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+
 fn clean(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect()
 }
@@ -163,7 +171,12 @@ mod imp {
         };
         let c = BridgeCfg {
             access_on,
-            sock: bridge_sock(&super::super::sock::dir_for(&env), vault.as_deref()),
+            // the first dir that has this socket (a random tmp dir may be one of several)
+            sock: super::super::sock::dirs_to_try(&env)
+                .iter()
+                .map(|d| bridge_sock(d, vault.as_deref()))
+                .find(|p| std::fs::symlink_metadata(p).is_ok())
+                .unwrap_or_else(|| bridge_sock(&super::super::sock::dir_for(&env), vault.as_deref())),
             uid: env.uid,
         };
         bridge(&c, std::io::stdin(), &mut std::io::stdout().lock(), &mut std::io::stderr())
@@ -183,15 +196,17 @@ mod imp {
     /// offer `req` to every running opensidian (each answers for its own vault only);
     /// nobody takes it -> spool it
     pub fn claim(req: &ClaimReq, sock_dir: &Path, uid: u32, spool_dir: &Path) -> Result<ClaimOutcome, String> {
+        claim_in(req, &[sock_dir.to_path_buf()], uid, spool_dir)
+    }
+
+    /// `claim` over several socket dirs (the random tmp dirs of ours)
+    pub fn claim_in(req: &ClaimReq, sock_dirs: &[PathBuf], uid: u32, spool_dir: &Path) -> Result<ClaimOutcome, String> {
         let line = serde_json::json!({ CLAIM_KEY: req }).to_string() + "\n";
-        let mut socks: Vec<PathBuf> = std::fs::read_dir(sock_dir)
-            .map(|rd| {
-                rd.flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("mcp-") && n.ends_with(".sock")))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut socks: Vec<PathBuf> = sock_dirs
+            .iter()
+            .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("mcp-") && n.ends_with(".sock")))
+            .collect();
         socks.sort();
         for p in socks {
             if super::super::sock::check_owner(&p, uid).is_err() {
@@ -214,10 +229,22 @@ mod imp {
         spool(req, spool_dir).map(ClaimOutcome::Spooled)
     }
 
-    /// one claim as one new 0600 file in the 0700 spool dir
+    /// the `*.json` names in the spool dir, sorted
+    fn spool_names(spool_dir: &Path) -> Vec<std::ffi::OsString> {
+        let mut v: Vec<std::ffi::OsString> = std::fs::read_dir(spool_dir)
+            .map(|rd| rd.flatten().map(|e| e.file_name()).filter(|n| Path::new(n).extension().is_some_and(|x| x == "json")).collect())
+            .unwrap_or_default();
+        v.sort();
+        v
+    }
+
+    /// one claim as one new 0600 file in the 0700 spool dir (refused when the spool is full)
     pub fn spool(req: &ClaimReq, spool_dir: &Path) -> Result<PathBuf, String> {
         use std::os::unix::fs::OpenOptionsExt;
         super::super::sock::ensure_private_dir(spool_dir, super::super::sock::uid())?;
+        if spool_names(spool_dir).len() >= SPOOL_MAX {
+            return Err(format!("spool is full ({SPOOL_MAX} claims wait for an app to take them)"));
+        }
         let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
         for n in 0..100u32 {
             let p = spool_dir.join(format!("claim-{}-{}-{n}.json", req.at_ms, std::process::id()));
@@ -233,20 +260,51 @@ mod imp {
         Err("spool: no free file name".into())
     }
 
-    /// every spooled claim (path of its file, claim); unreadable files are skipped
+    /// every spooled claim (path of its file, claim), oldest first, at most SPOOL_MAX.
+    /// Each file is opened without following a link and without blocking, and must be a
+    /// regular file of at most SPOOL_FILE_MAX bytes. Anything else, unreadable files,
+    /// claims older than SPOOL_TTL and files over the count are removed and logged.
     pub fn read_spool(spool_dir: &Path) -> Vec<(PathBuf, ClaimReq)> {
-        let mut out: Vec<(PathBuf, ClaimReq)> = std::fs::read_dir(spool_dir)
-            .map(|rd| {
-                rd.flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.extension().is_some_and(|x| x == "json"))
-                    .filter_map(|p| {
-                        let b = std::fs::read(&p).ok().filter(|b| b.len() <= 16 * 1024)?;
-                        Some((p, serde_json::from_slice(&b).ok()?))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let names = spool_names(spool_dir);
+        if names.is_empty() {
+            return Vec::new();
+        }
+        let discard = |n: &std::ffi::OsStr, why: &str| {
+            eprintln!("[agent] spooled claim {}: {why}, dropped", Path::new(n).display());
+            let _ = std::fs::remove_file(spool_dir.join(n));
+        };
+        let v = match crate::vaultfs::Vault::open(spool_dir) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("[agent] spool {}: {e}", spool_dir.display());
+                return Vec::new();
+            }
+        };
+        let now = std::time::SystemTime::now();
+        let mut out = Vec::new();
+        for (i, n) in names.iter().map(|n| n.as_os_str()).enumerate() {
+            if i >= SPOOL_MAX {
+                discard(n, "over the spool limit");
+                continue;
+            }
+            let f = match v.open_read(Path::new(n)) {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    discard(n, &e.to_string());
+                    continue;
+                }
+            };
+            let old = f.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age > SPOOL_TTL);
+            if old {
+                discard(n, "expired unmatched");
+                continue;
+            }
+            match crate::vaultfs::read_fd(f, SPOOL_FILE_MAX).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice::<ClaimReq>(&b).map_err(|e| e.to_string())) {
+                Ok(c) => out.push((spool_dir.join(n), c)),
+                Err(e) => discard(n, &e),
+            }
+        }
         out.sort_by_key(|(_, c)| c.at_ms);
         out
     }
@@ -257,7 +315,7 @@ mod imp {
         let mut it = args.iter();
         while let Some(a) = it.next() {
             match a.to_str() {
-                Some("--client") => client = it.next().and_then(|s| s.to_str()).map(|s| clean(s, CLIENT_MAX)),
+                Some("--client") => client = it.next().and_then(|s| s.to_str()).map(|s| opensidian_mcp_core::names::shown_name(s, CLIENT_MAX)),
                 Some("--note") => note = it.next().and_then(|s| s.to_str()).map(|s| clean(s, NOTE_MAX)),
                 _ if path.is_none() => path = Some(PathBuf::from(a)),
                 _ => return usage(&format!("unexpected argument {a:?}")),
@@ -286,7 +344,7 @@ mod imp {
             at_ms: now_ms(),
         };
         let env = super::super::sock::Env::current();
-        match claim(&req, &super::super::sock::dir_for(&env), env.uid, &spool_dir(home)) {
+        match claim_in(&req, &super::super::sock::dirs_to_try(&env), env.uid, &spool_dir(home)) {
             Ok(ClaimOutcome::Sent) => 0,
             Ok(ClaimOutcome::Spooled(p)) => {
                 eprintln!("opensidian: no running opensidian has this vault open; claim kept in {} for its next start", p.display());
@@ -435,6 +493,71 @@ mod tests {
             assert_eq!(serde_json::from_value::<ClaimReq>(v[CLAIM_KEY].clone()).unwrap(), req());
         }
         assert!(!spool.exists(), "nothing spooled");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn mcp_claim_spool_reads_regular_files_only_and_never_hangs() {
+        use std::os::unix::ffi::OsStrExt;
+        // read_spool on another thread; None when it does not return within 5 s
+        let read_spool_within = |dir: &Path| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let s = dir.to_path_buf();
+            std::thread::spawn(move || {
+                let _ = tx.send(read_spool(&s));
+            });
+            rx.recv_timeout(std::time::Duration::from_secs(5)).ok()
+        };
+        let d = tmp("spoolfifo");
+        let sp = d.join("spool");
+        let good = spool(&req(), &sp).unwrap();
+        // a claim file outside the spool, reached through a link, is never read
+        let outside = d.join("outside.json");
+        let far = ClaimReq { path: "/v/far.md".into(), ..req() };
+        fs::write(&outside, serde_json::to_vec(&far).unwrap()).unwrap();
+        std::os::unix::fs::symlink(&outside, sp.join("link.json")).unwrap();
+        // a FIFO nobody writes to
+        let fifo = sp.join("fifo.json");
+        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let back = read_spool_within(&sp).expect("reading the spool must not hang");
+        assert_eq!(back, vec![(good.clone(), req())], "only the regular claim file");
+        assert!(outside.exists(), "the link target is left alone");
+        let again = read_spool_within(&sp).expect("second read must not hang");
+        assert_eq!(again.len(), 1);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn mcp_claim_spool_is_capped_in_count() {
+        let d = tmp("spoolcap");
+        let sp = d.join("spool");
+        for i in 0..1000u64 {
+            spool(&ClaimReq { at_ms: req().at_ms + i, ..req() }, &sp).unwrap();
+        }
+        assert!(spool(&req(), &sp).is_err(), "a full spool refuses one more claim");
+        assert_eq!(read_spool(&sp).len(), 1000);
+        // files put there by hand over the cap are not all read on start
+        for i in 0..200u64 {
+            fs::write(sp.join(format!("x-{i}.json")), serde_json::to_vec(&req()).unwrap()).unwrap();
+        }
+        assert_eq!(read_spool(&sp).len(), 1000);
+        let left = fs::read_dir(&sp).unwrap().count();
+        assert!(left <= 1000, "{left} files left in the spool");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn mcp_claim_spool_drops_claims_nobody_took_for_a_month() {
+        let d = tmp("spoolttl");
+        let sp = d.join("spool");
+        let fresh = spool(&req(), &sp).unwrap();
+        let stale = spool(&ClaimReq { path: "/v/old.md".into(), ..req() }, &sp).unwrap();
+        let t = std::time::SystemTime::now() - std::time::Duration::from_secs(31 * 24 * 3600);
+        fs::OpenOptions::new().write(true).open(&stale).unwrap().set_modified(t).unwrap();
+        assert_eq!(read_spool(&sp), vec![(fresh.clone(), req())]);
+        assert!(!stale.exists(), "the stale claim file is removed");
+        assert!(fresh.exists());
         let _ = fs::remove_dir_all(&d);
     }
 }

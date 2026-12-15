@@ -40,11 +40,27 @@ use std::ops::Range;
 
 /// Outcomes kept per session before the oldest are dropped.
 pub const OUTCOMES_MAX: usize = 256;
+/// Sessions whose outcomes are kept; past this the session with the
+/// oldest outcome is dropped (an agent that never came back).
+pub const OUTCOME_SESSIONS_MAX: usize = 64;
+/// Open (pending or conflict) proposals one agent session may have.
+pub const OPEN_PER_SESSION: usize = 200;
+/// Proposals kept per vault in any state; resolved ones go first.
+pub const PROPOSALS_MAX: usize = 2000;
+/// Size of one proposal as stored (bytes of its JSON form).
+pub const PROPOSAL_BYTES_MAX: usize = 2 * 1024 * 1024;
+/// Size of all stored proposals of a vault together.
+pub const STORE_BYTES_MAX: usize = 32 * 1024 * 1024;
+/// An open proposal the user has not acted on expires after this.
+pub const OPEN_TTL_MS: u64 = 90 * 24 * 3600 * 1000;
+/// A resolved (accepted, rejected, withdrawn, expired) proposal is
+/// forgotten after this.
+pub const RESOLVED_KEEP_MS: u64 = 30 * 24 * 3600 * 1000;
 
 /// Store file format version written by [`ProposalStore::to_json`].
 pub const STORE_VERSION: u64 = 1;
 
-/// Lifecycle state (§11.4; `expired` is not implemented: default never).
+/// Lifecycle state (§11.4; `expired` after [`OPEN_TTL_MS`] untouched).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProposalState {
     Pending,
@@ -53,6 +69,7 @@ pub enum ProposalState {
     Rejected,
     Conflict,
     Withdrawn,
+    Expired,
 }
 
 impl ProposalState {
@@ -64,6 +81,7 @@ impl ProposalState {
             ProposalState::Rejected => "rejected",
             ProposalState::Conflict => "conflict",
             ProposalState::Withdrawn => "withdrawn",
+            ProposalState::Expired => "expired",
         }
     }
 
@@ -75,6 +93,7 @@ impl ProposalState {
             "rejected" => ProposalState::Rejected,
             "conflict" => ProposalState::Conflict,
             "withdrawn" => ProposalState::Withdrawn,
+            "expired" => ProposalState::Expired,
             _ => return None,
         })
     }
@@ -325,6 +344,8 @@ pub enum ProposalError {
     /// Only the owning session may withdraw.
     NotOwner,
     BadInput(String),
+    /// A limit of the store was reached (count or size); nothing stored.
+    Full(String),
 }
 
 impl fmt::Display for ProposalError {
@@ -348,6 +369,7 @@ impl fmt::Display for ProposalError {
             }
             ProposalError::NotOwner => write!(f, "only the session that made a proposal can withdraw it"),
             ProposalError::BadInput(s) => write!(f, "{s}"),
+            ProposalError::Full(s) => write!(f, "{s}"),
         }
     }
 }
@@ -449,12 +471,47 @@ fn map_anchor(
     Some(((start as isize + delta) as usize, (end as isize + delta) as usize))
 }
 
+/// Proposals removed by pruning: open ones that expired, resolved ones
+/// forgotten after [`RESOLVED_KEEP_MS`], and resolved ones dropped early to
+/// keep the vault under [`PROPOSALS_MAX`] / [`STORE_BYTES_MAX`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Pruned {
+    pub expired: usize,
+    pub forgotten: usize,
+    pub dropped: usize,
+}
+
+impl Pruned {
+    pub fn total(&self) -> usize {
+        self.expired + self.forgotten + self.dropped
+    }
+
+    /// Plain description for the activity feed.
+    pub fn describe(&self) -> String {
+        let days = |ms: u64| ms / (24 * 3600 * 1000);
+        let mut parts = Vec::new();
+        if self.expired > 0 {
+            parts.push(format!("{} open for more than {} days expired", self.expired, days(OPEN_TTL_MS)));
+        }
+        if self.forgotten > 0 {
+            parts.push(format!("{} done for more than {} days removed", self.forgotten, days(RESOLVED_KEEP_MS)));
+        }
+        if self.dropped > 0 {
+            parts.push(format!("{} done removed early to keep the vault's proposals under the limit", self.dropped));
+        }
+        format!("proposals: {}", parts.join("; "))
+    }
+}
+
 /// All proposals of a vault plus the per-session outcome queues.
 #[derive(Debug, Clone, Default)]
 pub struct ProposalStore {
     next_seq: u64,
     proposals: Vec<Proposal>,
     outcomes: HashMap<String, VecDeque<Outcome>>,
+    /// What pruning removed since the last [`ProposalStore::take_pruned`]
+    /// (not stored; the app turns it into a line in the activity feed).
+    pruned: Pruned,
 }
 
 impl ProposalStore {
@@ -557,6 +614,7 @@ impl ProposalStore {
         p.base_hash = Some(hash.clone());
         p.anchor_hash = Some(hash);
         p.anchors = anchors;
+        self.admit(&p, now_ms)?;
         self.proposals.push(p);
         Ok(self.proposals.last().unwrap())
     }
@@ -601,6 +659,7 @@ impl ProposalStore {
             start: hits[0],
             end: hits[0] + anchor_text.chars().count(),
         }];
+        self.admit(&p, now_ms)?;
         self.proposals.push(p);
         Ok(self.proposals.last().unwrap())
     }
@@ -638,6 +697,7 @@ impl ProposalStore {
         p.rationale = rationale.map(Into::into);
         p.base_hash = base_hash.map(|h| h.trim().to_ascii_lowercase());
         p.payload = payload;
+        self.admit(&p, now_ms)?;
         self.proposals.push(p);
         Ok(self.proposals.last().unwrap())
     }
@@ -947,6 +1007,96 @@ impl ProposalStore {
         while q.len() > OUTCOMES_MAX {
             q.pop_front();
         }
+        while self.outcomes.len() > OUTCOME_SESSIONS_MAX {
+            // the session whose newest outcome is the oldest has not
+            // collected anything for the longest time
+            let stale = self
+                .outcomes
+                .iter()
+                .filter(|(s, _)| s.as_str() != session)
+                .min_by_key(|(s, q)| (q.back().map_or(0, |o| o.at_ms), (*s).clone()))
+                .map(|(s, _)| s.clone());
+            match stale {
+                Some(s) => self.outcomes.remove(&s),
+                None => break,
+            };
+        }
+    }
+
+    /// Expire open proposals older than [`OPEN_TTL_MS`] (the owner gets an
+    /// `expired` outcome) and forget resolved ones older than
+    /// [`RESOLVED_KEEP_MS`]. Returns the ids that expired.
+    pub fn prune(&mut self, now_ms: u64) -> Vec<String> {
+        let mut expired = Vec::new();
+        for i in 0..self.proposals.len() {
+            let p = &mut self.proposals[i];
+            if !p.state.is_open() || now_ms.saturating_sub(p.created_ms) <= OPEN_TTL_MS {
+                continue;
+            }
+            p.state = ProposalState::Expired;
+            p.revision += 1;
+            p.resolved_ms = Some(now_ms);
+            let out = Outcome {
+                id: p.id.clone(),
+                path: p.path.clone(),
+                kind: p.kind,
+                state: ProposalState::Expired,
+                at_ms: now_ms,
+                user_changed: false,
+                changes: Vec::new(),
+                reason: None,
+                conflict: None,
+            };
+            let session = p.owner.session.clone();
+            expired.push(out.id.clone());
+            self.push_outcome(&session, out);
+        }
+        let before = self.proposals.len();
+        self.proposals.retain(|p| {
+            p.state.is_open() || now_ms.saturating_sub(p.resolved_ms.unwrap_or(p.created_ms)) <= RESOLVED_KEEP_MS
+        });
+        self.pruned.expired += expired.len();
+        self.pruned.forgotten += before - self.proposals.len();
+        expired
+    }
+
+    /// What pruning removed since the last call (None when nothing), and
+    /// start counting again.
+    pub fn take_pruned(&mut self) -> Option<Pruned> {
+        let p = std::mem::take(&mut self.pruned);
+        (p.total() > 0).then_some(p)
+    }
+
+    /// Room for `p` (built, not stored yet)? Prunes first; then resolved
+    /// proposals go oldest first while a count or size limit would be
+    /// passed. Open proposals are never dropped to make room: the call is
+    /// refused instead.
+    fn admit(&mut self, p: &Proposal, now_ms: u64) -> Result<(), ProposalError> {
+        self.prune(now_ms);
+        let size = stored_size(p);
+        if size > PROPOSAL_BYTES_MAX {
+            return Err(ProposalError::Full(format!(
+                "proposal is {size} bytes; at most {PROPOSAL_BYTES_MAX} per proposal"
+            )));
+        }
+        let open_own = self.proposals.iter().filter(|q| q.state.is_open() && q.owner.session == p.owner.session).count();
+        if open_own >= OPEN_PER_SESSION {
+            return Err(ProposalError::Full(format!(
+                "{OPEN_PER_SESSION} proposals of this session are still open; wait for outcomes (agent_inbox_wait) or withdraw some"
+            )));
+        }
+        let mut total: usize = self.proposals.iter().map(stored_size).sum();
+        while self.proposals.len() >= PROPOSALS_MAX || total + size > STORE_BYTES_MAX {
+            let Some(i) = self.proposals.iter().position(|q| !q.state.is_open()) else {
+                return Err(ProposalError::Full(
+                    "too many open proposals in this vault; wait for the user to review them".into(),
+                ));
+            };
+            total -= stored_size(&self.proposals[i]);
+            self.proposals.remove(i);
+            self.pruned.dropped += 1;
+        }
+        Ok(())
     }
 
     /// Outcomes waiting for `session` (for `agent_inbox_wait`).
@@ -1030,7 +1180,7 @@ impl ProposalStore {
             }
             outcomes.insert(s.to_string(), q);
         }
-        Ok(ProposalStore { next_seq, proposals, outcomes })
+        Ok(ProposalStore { next_seq, proposals, outcomes, pruned: Pruned::default() })
     }
 }
 
@@ -1040,6 +1190,11 @@ fn opt_str(v: &Value, k: &str) -> Option<Option<String>> {
         Some(Value::String(s)) => Some(Some(s.clone())),
         _ => None,
     }
+}
+
+/// Bytes `p` takes in the store file.
+fn stored_size(p: &Proposal) -> usize {
+    proposal_to_json(p).to_string().len()
 }
 
 fn proposal_to_json(p: &Proposal) -> Value {
@@ -1618,5 +1773,101 @@ mod tests {
         let acc = st.accept(&id, 1, Some(&new), 0).unwrap();
         assert_eq!(acc.new_text.unwrap(), new.replace("日本語", "にほんご"));
         assert_eq!(acc.edits, vec![(14..17, 4)]); // 13 in the old text + the 👍
+    }
+
+    #[test]
+    fn store_size_is_bounded_and_resolved_go_first() {
+        let mut st = ProposalStore::new();
+        let blob = "x".repeat(1024 * 1024 + 512 * 1024); // 1.5 MiB each
+        let mut ids = Vec::new();
+        let mut refused = None;
+        for i in 0..40 {
+            let who = Owner::new("a", &format!("s{i}"));
+            match st.propose_other(&who, ProposalKind::Create, &format!("n{i}.md"), None, json!({"content": blob}), None, 0) {
+                Ok(p) => ids.push(p.id.clone()),
+                Err(e) => {
+                    refused = Some(e);
+                    break;
+                }
+            }
+        }
+        assert!(matches!(refused, Some(ProposalError::Full(_))), "{refused:?}");
+        let stored: usize = st.all().iter().map(stored_size).sum();
+        assert!(stored <= STORE_BYTES_MAX, "{stored}");
+        // a resolved proposal makes room; open ones are never dropped
+        st.reject(&ids[0], 1, None, 1).unwrap();
+        let who = Owner::new("a", "late");
+        st.propose_other(&who, ProposalKind::Create, "late.md", None, json!({"content": blob}), None, 2).unwrap();
+        assert!(st.get(&ids[0]).is_none());
+        assert!(ids[1..].iter().all(|id| st.get(id).is_some()));
+        assert!(st.to_json().to_string().len() <= STORE_BYTES_MAX + 64 * 1024);
+        assert_eq!(st.take_pruned().map(|p| p.dropped), Some(1), "dropping for room is reported");
+    }
+
+    #[test]
+    fn resolved_proposals_are_forgotten_and_outcome_sessions_bounded() {
+        let mut st = ProposalStore::new();
+        let id = st.propose_other(&me(), ProposalKind::Props, "a.md", None, json!({}), None, 0).unwrap().id.clone();
+        st.withdraw(&id, "s1", 10).unwrap();
+        st.prune(10 + RESOLVED_KEEP_MS);
+        assert!(st.get(&id).is_some());
+        st.prune(11 + RESOLVED_KEEP_MS);
+        assert!(st.get(&id).is_none());
+        for i in 0..(OUTCOME_SESSIONS_MAX + 10) {
+            let who = Owner::new("a", &format!("gone{i}"));
+            let id = st.propose_other(&who, ProposalKind::Props, &format!("n{i}.md"), None, json!({}), None, 0).unwrap().id.clone();
+            st.reject(&id, 1, None, 100 + i as u64).unwrap();
+        }
+        assert_eq!(st.to_json()["outcomes"].as_array().unwrap().len(), OUTCOME_SESSIONS_MAX);
+        let last = format!("gone{}", OUTCOME_SESSIONS_MAX + 9);
+        assert_eq!(st.outcome_count(&last), 1);
+        assert_eq!(st.outcome_count("gone0"), 0);
+    }
+
+    #[test]
+    fn open_proposals_expire_with_an_outcome() {
+        let mut st = ProposalStore::new();
+        let id = st.propose_other(&me(), ProposalKind::Props, "a.md", None, json!({}), None, 0).unwrap().id.clone();
+        assert!(st.prune(OPEN_TTL_MS).is_empty());
+        assert_eq!(st.prune(OPEN_TTL_MS + 1), vec![id.clone()]);
+        assert_eq!(st.get(&id).unwrap().state, ProposalState::Expired);
+        let out = st.take_outcomes("s1", 0);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].state, ProposalState::Expired);
+        let back = ProposalStore::from_json(&st.to_json()).unwrap();
+        assert_eq!(back.get(&id).unwrap().state, ProposalState::Expired);
+    }
+
+    #[test]
+    fn pruning_is_reported_once_and_proposals_are_kept_long() {
+        assert!(OPEN_TTL_MS >= 90 * 24 * 3600 * 1000);
+        assert!(RESOLVED_KEEP_MS >= 30 * 24 * 3600 * 1000);
+        let mut st = ProposalStore::new();
+        assert_eq!(st.take_pruned(), None);
+        let open = st.propose_other(&me(), ProposalKind::Props, "a.md", None, json!({}), None, 0).unwrap().id.clone();
+        let done = st.propose_other(&me(), ProposalKind::Props, "b.md", None, json!({}), None, 0).unwrap().id.clone();
+        st.withdraw(&done, "s1", 10).unwrap();
+        st.prune(10 + RESOLVED_KEEP_MS);
+        assert_eq!(st.take_pruned(), None, "nothing is due yet");
+        st.prune(11 + RESOLVED_KEEP_MS);
+        let p = st.take_pruned().expect("removal is reported");
+        assert_eq!(p, Pruned { expired: 0, forgotten: 1, dropped: 0 });
+        let text = p.describe();
+        assert!(text.contains("1 done for more than 30 days removed"), "{text}");
+        assert_eq!(st.take_pruned(), None, "reported once");
+        assert!(st.get(&done).is_none());
+        assert!(st.get(&open).unwrap().state.is_open());
+        st.prune(OPEN_TTL_MS);
+        assert_eq!(st.take_pruned(), None, "the open one is not due yet");
+        st.prune(OPEN_TTL_MS + 1);
+        let p = st.take_pruned().expect("expiry is reported");
+        assert_eq!(p, Pruned { expired: 1, forgotten: 0, dropped: 0 });
+        let text = p.describe();
+        assert!(text.contains("1 open for more than 90 days expired"), "{text}");
+        assert_eq!(st.take_pruned(), None, "reported once");
+        assert_eq!(st.get(&open).unwrap().state, ProposalState::Expired);
+        // not part of the stored state
+        let back = ProposalStore::from_json(&st.to_json()).unwrap();
+        assert_eq!(back.clone().take_pruned(), None);
     }
 }

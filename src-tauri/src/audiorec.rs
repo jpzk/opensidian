@@ -272,11 +272,12 @@ pub fn title_with(cur: &str, rec: bool, cam: bool) -> Option<String> {
 }
 
 /* agent access (MCP, design §3): while an agent session is connected to this process's vault,
-   every app window's NATIVE title ends with AGENT_MARK — set from Rust (main.rs agent_indicator,
-   driven by the socket runtime's session table), never by the page. A suffix, as the design asks:
-   the recording/camera marks stay first. Rebuilt by the same title_marks as those marks, so all
-   three title hooks aim at one title, and a page's copy of the mark is removed. */
-pub const AGENT_MARK: &str = " — ● Agent connected";
+   every app window's NATIVE title starts with AGENT_MARK (after the recording/camera marks) —
+   set from Rust (main.rs agent_indicator, driven by the socket runtime's session table), never
+   by the page. At the start, so a long note name cannot push it out of view. Rebuilt by the same
+   title_marks as those marks, so all three title hooks aim at one title, and a page's copy of the
+   mark is removed. */
+pub const AGENT_MARK: &str = "● Agent connected — ";
 static AGENT_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// the runtime's session table changed: is at least one agent connected now. Returns whether
@@ -290,12 +291,14 @@ pub fn agent_on() -> bool {
     AGENT_ON.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// the title with exactly the marks that are on: REC_MARK, CAM_MARK first (fixed order),
-/// AGENT_MARK last; every other copy of any mark is removed. Some(new) only when it differs.
+/// the title with exactly the marks that are on, first, in a fixed order (REC_MARK, CAM_MARK,
+/// AGENT_MARK); every other copy of any mark is removed, and so are control, direction and
+/// format characters in the page's part (plain text). Some(new) only when it differs.
 pub fn title_marks(cur: &str, rec: bool, cam: bool, agent: bool) -> Option<String> {
-    let bare = cur.replace(REC_MARK, "").replace(CAM_MARK, "").replace(AGENT_MARK, "");
+    let plain: String = cur.chars().filter(|c| !c.is_control() && !opensidian_mcp_core::names::invisible(*c)).collect();
+    let bare = plain.replace(REC_MARK, "").replace(CAM_MARK, "").replace(AGENT_MARK, "");
     let want = format!(
-        "{}{}{bare}{}",
+        "{}{}{}{bare}",
         if rec { REC_MARK } else { "" },
         if cam { CAM_MARK } else { "" },
         if agent { AGENT_MARK } else { "" }
@@ -1069,27 +1072,38 @@ mod tests {
         assert_eq!(indicator_title(t, true).as_deref(), Some(format!("{REC_MARK}{t}").as_str()));
     }
 
-    /// agent access: the connected-agent suffix — last, exactly once while on, gone when off
-    /// (a page's fake copy too), the recording/camera marks stay first, and a fixed point
+    /// agent access: the connected-agent marker — at the START of the title, after the
+    /// recording/camera marks, exactly once while on, gone when off (a page's fake copy too), a
+    /// fixed point; a long note name cannot push it out of view and hidden direction or format
+    /// characters in the page title are dropped (they cannot reorder or hide the marker)
     #[test]
-    fn agent_title_suffix_marks_a_connected_agent() {
+    fn agent_title_marker_is_first_and_the_title_is_plain_text() {
         let t = "Note - Vault - Opensidian";
-        assert_eq!(title_marks(t, false, false, true).as_deref(), Some(format!("{t}{AGENT_MARK}").as_str()));
-        let all = format!("{REC_MARK}{CAM_MARK}{t}{AGENT_MARK}");
+        assert_eq!(title_marks(t, false, false, true).as_deref(), Some(format!("{AGENT_MARK}{t}").as_str()));
+        let all = format!("{REC_MARK}{CAM_MARK}{AGENT_MARK}{t}");
         assert_eq!(title_marks(t, true, true, true).as_deref(), Some(all.as_str()));
         assert_eq!(title_marks(&all, true, true, true), None, "already right: no write");
         assert_eq!(title_marks(&all, true, true, false).as_deref(), Some(format!("{REC_MARK}{CAM_MARK}{t}").as_str()));
         let fake = format!("{AGENT_MARK}{t}{AGENT_MARK}");
         assert_eq!(title_marks(&fake, false, false, false).as_deref(), Some(t), "a page's fake mark is removed");
-        assert_eq!(title_marks(&fake, false, false, true).as_deref(), Some(format!("{t}{AGENT_MARK}").as_str()));
+        assert_eq!(title_marks(&fake, false, false, true).as_deref(), Some(format!("{AGENT_MARK}{t}").as_str()));
         for start in [t.to_string(), all.clone(), fake.clone(), String::new()] {
             for agent in [false, true] {
                 let once = title_marks(&start, false, true, agent).unwrap_or(start.clone());
                 assert_eq!(title_marks(&once, false, true, agent), None, "{start:?} agent={agent}");
                 assert_eq!(once.matches(AGENT_MARK).count(), agent as usize);
-                assert!(!agent || once.ends_with(AGENT_MARK));
+                assert!(!agent || once.starts_with(&format!("{CAM_MARK}{AGENT_MARK}")), "{once:?}");
             }
         }
+        // a 240-character note name: the marker is still the first thing in the title
+        let long = format!("{} - Vault - Opensidian", "a".repeat(240));
+        assert!(title_marks(&long, false, false, true).unwrap().starts_with(AGENT_MARK));
+        // direction and format characters in the page's title are dropped, the marker stays first
+        let bidi = "report\u{202e}dm.\u{2066}x\u{200b}\u{feff}\u{061c} - Vault - Opensidian";
+        let got = title_marks(bidi, false, false, true).unwrap();
+        assert_eq!(got, format!("{AGENT_MARK}reportdm.x - Vault - Opensidian"));
+        assert_eq!(title_marks(&got, false, false, true), None);
+        assert_eq!(title_marks(bidi, false, false, false).as_deref(), Some("reportdm.x - Vault - Opensidian"));
     }
 
     /// devaccess: the camera-live state per window

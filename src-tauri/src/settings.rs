@@ -28,6 +28,7 @@ pub const OVERLAY: Overlay = Overlay {
     api_label: Some(API_LABEL),
     window_corners: WC_ROW == 1,
     keychain: true,
+    auto_updates: true,
 };
 
 pub fn rows() -> &'static [Row] {
@@ -111,9 +112,9 @@ mod tests {
         // and the General overlay (goal/settings-general): -2 dropped rows, +1 plugin API row
         let removed = data.iter().filter(|l| { let f: Vec<&str> = l.split('\t').collect(); REMOVED_ROWS.iter().any(|(t, r)| *t == f[0] && *r == f[2]) }).count();
         assert_eq!(removed, REMOVED_ROWS.len(), "a REMOVED_ROWS entry names no transcript row");
-        // + the #439 Window corners overlay row (Linux only, WC_ROW)
-        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW, rows().len(), "a transcript line was silently dropped");
-        assert_eq!(rows().len(), 70 + WC_ROW, "row count changed — update R30 and the smoke census");
+        // + the #439 Window corners overlay row (Linux only, WC_ROW) + the #538 Cursor style overlay row
+        assert_eq!(data.len() - dropped - removed + 1 + WC_ROW + 1, rows().len(), "a transcript line was silently dropped");
+        assert_eq!(rows().len(), 71 + WC_ROW, "row count changed — update R30 and the smoke census");
     }
 
     #[test]
@@ -182,7 +183,30 @@ mod tests {
         // 16 -> 17 on Linux (issue #439): Appearance > "Window corners" (Opensidian-only overlay row,
         // Linux only) is live on appearance.json opensidianWindowCorners, recorded in
         // /workspace/goal/win439/progress.md.
-        assert_eq!(enabled, 16 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 17 -> 18 (goal update-check): General > "Check for updates automatically" (formerly the
+        // keyless "Automatic updates" stock row) is live on ~/.opensidian.json updateAuto,
+        // recorded in /workspace/goal/update-check/progress.md.
+        // 18 -> 19 on Linux, 17 -> 18 elsewhere (issue #538): Appearance > Font "Cursor style"
+        // (Opensidian-only overlay row, all platforms) is live on appearance.json
+        // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
+        assert_eq!(enabled, 18 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// issue #538: Appearance > Font carries "Cursor style" right under "Quick font size
+    /// adjustment" on every platform (live dropdown, default Default, on the Opensidian-namespaced
+    /// appearance.json key); the oracle transcript does not name it
+    #[test]
+    fn cursor_style_row_is_an_overlay_under_quick_font_size() {
+        assert!(!STRUCTURE_TSV.contains(CS_LABEL), "the #538 row must be an overlay, not a transcript edit");
+        let a: Vec<&Row> = rows().iter().filter(|r| r.tab == "appearance").collect();
+        let i = a.iter().position(|r| r.label == CS_LABEL).expect("no Cursor style row");
+        assert_eq!(a[i - 1].label, "Quick font size adjustment", "Cursor style is not right under Quick font size adjustment");
+        let r = a[i];
+        assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Font"), Control::Dropdown, "Default", Some("opensidianCaretStyle"), true));
+        assert!(VAULT_KEYS.contains(&"opensidianCaretStyle"));
+        assert!(!r.desc.to_lowercase().contains("obsidian"), "the description names the reference app");
+        assert_eq!(rows().iter().filter(|r| r.label == CS_LABEL).count(), 1, "Cursor style row duplicated");
+        assert_eq!(a.len(), 12 + WC_ROW, "Appearance pane rows: 11 transcript + Cursor style (+ Window corners on Linux)");
     }
 
     /// issue #439: Appearance > Advanced carries "Window corners" right under "Custom app icon" on
@@ -200,16 +224,18 @@ mod tests {
             assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Advanced"), Control::Dropdown, "Round", Some("opensidianWindowCorners"), true));
             assert!(VAULT_KEYS.contains(&"opensidianWindowCorners"));
             assert!(!r.desc.replace("Opensidian", "").to_lowercase().contains("obsidian"), "the description names the reference app");
-            assert_eq!(a.len(), 12, "Appearance pane rows: 11 transcript + Window corners");
+            assert_eq!(a.len(), 13, "Appearance pane rows: 11 transcript + Cursor style + Window corners");
         } else {
             assert!(wc.is_none(), "the Window corners row is Linux-only (native rounding elsewhere)");
         }
     }
 
-    /// a key is "real" only if main.rs actually reads or writes it
+    /// a key is "real" only if main.rs (or updates.rs, which owns the update keys of the
+    /// same ~/.opensidian.json through crate::cfg_value) actually reads or writes it
     #[test]
     fn config_keys_are_all_read_or_written_by_main() {
-        let src = include_str!("main.rs");
+        let src = concat!(include_str!("main.rs"), include_str!("updates.rs"));
+        assert_eq!(crate::updates::AUTO_KEY, "updateAuto");
         for k in CONFIG_KEYS {
             assert!(
                 src.contains(&format!("[\"{k}\"]")),
@@ -297,6 +323,22 @@ mod tests {
         }
     }
 
+    /// app-i18n: a transcriber note is never shown; the warning colour is a row flag instead
+    #[test]
+    fn transcriber_notes_are_not_shown_and_warn_rows_are_flagged() {
+        let tsv_warn = STRUCTURE_TSV.lines().filter(|l| l.split('\t').nth(3).is_some_and(|d| d.ends_with(DESC_WARN_NOTE))).count();
+        assert!(tsv_warn >= 1, "the oracle lost its warning note: DESC_WARN_NOTE no longer matches structure.tsv");
+        for r in rows() {
+            for note in ["WARNING ORANGE", "(description ", "rendered in"] {
+                assert!(!r.desc.contains(note) && !r.label.contains(note), "row {}/{} shows a transcriber note: {:?}", r.tab, r.label, r.desc);
+            }
+        }
+        let rb = rows().iter().find(|r| r.tab == "fileslinks" && r.label == "Rebuild vault cache").expect("Rebuild vault cache row");
+        assert!(rb.warn, "Rebuild vault cache lost its warning colour");
+        assert!(rb.desc.ends_with("| Learn more"), "{:?}", rb.desc);
+        assert_eq!(rows().iter().filter(|r| r.warn).count(), tsv_warn, "warn must be set exactly on the noted rows");
+    }
+
     /// goal/settings-general: the General pane shows Opensidian, not the stock build
     #[test]
     fn general_shows_opensidian_version_and_plugin_api() {
@@ -307,9 +349,17 @@ mod tests {
         assert_eq!(g[1].label, format!("Plugin API version {}", crate::plugin_store::COMPAT_APP_VERSION));
         assert_eq!(g[1].label, "Plugin API version 1.14.4");
         assert!(g[1].desc.contains("minAppVersion") && g[1].control == Control::None && !g[1].enabled);
-        let au = g.iter().find(|r| r.label == "Automatic updates").expect("Automatic updates row");
-        assert!(au.control == Control::Toggle && au.default_shown == "off" && !au.enabled, "auto-updates must be off and inert");
-        assert!(au.desc.contains("deactivated"));
+        // goal update-check: the automatic check is a live toggle on "updateAuto", default on,
+        // and its description carries the privacy note (anonymous, no telemetry, off = no request)
+        assert!(!g.iter().any(|r| r.label == "Automatic updates"), "the stock label promised self-updating");
+        let au = g.iter().find(|r| r.label == AUTO_UPDATES_LABEL).expect("Check for updates automatically row");
+        assert_eq!((au.control, au.key, au.enabled, au.default_shown), (Control::Toggle, Some("updateAuto"), true, "on"));
+        for w in ["api.github.com", "anonymously", "telemetry", "Off: no automatic request"] {
+            assert!(au.desc.contains(w), "privacy note lacks {w:?}: {}", au.desc);
+        }
+        assert!(CONFIG_KEYS.contains(&"updateAuto"));
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("r.key === \"updateAuto\""), "no live control for the updateAuto row");
         for gone in ["Receive early access versions", "Commercial license"] {
             assert!(!g.iter().any(|r| r.label == gone), "{gone} row survived");
         }

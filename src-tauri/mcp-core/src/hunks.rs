@@ -79,6 +79,12 @@ impl Hunk {
             index: None,
             reason: "`hunks` must be an array".into(),
         })?;
+        if arr.len() > HUNKS_MAX {
+            return Err(HunkError::Malformed {
+                index: None,
+                reason: format!("at most {HUNKS_MAX} hunks per call ({} given); split the change", arr.len()),
+            });
+        }
         let mut out = Vec::with_capacity(arr.len());
         for (i, h) in arr.iter().enumerate() {
             let bad = |reason: &str| HunkError::Malformed { index: Some(i), reason: reason.into() };
@@ -102,6 +108,9 @@ impl Hunk {
         Ok(out)
     }
 }
+
+/// Hunks one call may carry (`note_propose_edit`, `note_edit`).
+pub const HUNKS_MAX: usize = 256;
 
 /// Why a set of hunks was refused. Nothing is applied in any of these cases.
 #[derive(Debug, Clone, PartialEq, Eq)]

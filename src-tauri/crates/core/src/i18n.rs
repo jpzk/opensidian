@@ -16,7 +16,30 @@ pub const LANGS: &[(&str, &str, &str)] = &[
     ("ru", "Русский", include_str!("../../../../locales/ru/main.ftl")),
     ("es", "Español", include_str!("../../../../locales/es/main.ftl")),
     ("ja", "日本語", include_str!("../../../../locales/ja/main.ftl")),
+    ("fr", "Français", include_str!("../../../../locales/fr/main.ftl")),
+    ("it", "Italiano", include_str!("../../../../locales/it/main.ftl")),
+    ("de", "Deutsch", include_str!("../../../../locales/de/main.ftl")),
+    ("tr", "Türkçe", include_str!("../../../../locales/tr/main.ftl")),
+    ("vi", "Tiếng Việt", include_str!("../../../../locales/vi/main.ftl")),
+    ("th", "ไทย", include_str!("../../../../locales/th/main.ftl")),
+    ("id", "Bahasa Indonesia", include_str!("../../../../locales/id/main.ftl")),
+    ("hi", "हिन्दी", include_str!("../../../../locales/hi/main.ftl")),
+    ("pt-BR", "Português (Brasil)", include_str!("../../../../locales/pt-BR/main.ftl")),
+    ("ar", "العربية", include_str!("../../../../locales/ar/main.ftl")),
+    ("fa", "فارسی", include_str!("../../../../locales/fa/main.ftl")),
+    ("he", "עברית", include_str!("../../../../locales/he/main.ftl")),
+    ("ur", "اردو", include_str!("../../../../locales/ur/main.ftl")),
 ];
+
+/// the UI languages written right to left: their page gets <html dir="rtl"> (desktop main.rs
+/// i18n_init_js before the first paint, web tauri-shim.js from i18n_boot's "rtl", ui/i18n.js on a
+/// live switch). Every other language keeps the page as it was (no dir attribute).
+pub const RTL: &[&str] = &["ar", "fa", "he", "ur"];
+
+/// is `lang` (a LANGS code) written right to left
+pub fn is_rtl(lang: &str) -> bool {
+    RTL.contains(&lang)
+}
 
 /// the persisted value meaning "follow the system"; also the default
 pub const AUTO: &str = "auto";
@@ -43,6 +66,23 @@ pub fn match_tag(tag: &str) -> Option<&'static str> {
         "ru" => Some("ru"),
         "es" => Some("es"),
         "ja" => Some("ja"),
+        "fr" => Some("fr"),
+        "it" => Some("it"),
+        "de" => Some("de"),
+        "tr" => Some("tr"),
+        "vi" => Some("vi"),
+        "th" => Some("th"),
+        // "in" is the pre-1989 ISO 639 code for Indonesian; old Java/Android
+        // locales (in_ID) still report it
+        "id" | "in" => Some("id"),
+        "hi" => Some("hi"),
+        // only Brazilian Portuguese ships; pt-PT and bare pt get it too (closer than English)
+        "pt" => Some("pt-BR"),
+        "ar" => Some("ar"),
+        "fa" => Some("fa"),
+        // "iw" is the pre-1989 ISO 639 code for Hebrew; Java/Android still report iw_IL
+        "he" | "iw" => Some("he"),
+        "ur" => Some("ur"),
         _ => None,
     }
 }
@@ -92,7 +132,8 @@ mod tests {
     fn tables_and_settings() {
         assert_eq!(LANGS[0].0, "en");
         assert!(ftl("en").is_some_and(|s| !s.is_empty()));
-        assert!(ftl("de").is_none());
+        assert!(ftl("de").is_some_and(|s| !s.is_empty()) && ftl("nl").is_none() && ftl("pt").is_none());
+        assert_eq!(LANGS.len(), 19, "the 19 UI languages of develop #531 / #542");
         assert!(valid_setting(AUTO) && valid_setting("ja") && !valid_setting("xx"));
         assert_eq!(resolve_with("ko", || unreachable!()), "ko");
         assert_eq!(resolve_with("xx", || unreachable!()), "en");
@@ -103,9 +144,25 @@ mod tests {
     fn tags_and_slugs() {
         assert_eq!(match_tag("ja_JP.UTF-8"), Some("ja"));
         assert_eq!(match_tag("zh-Hant-TW"), Some("zh-CN"));
-        assert_eq!(match_tag("de-DE"), None);
+        assert_eq!(match_tag("de-DE"), Some("de"));
+        assert_eq!(match_tag("nl-NL"), None);
+        assert_eq!((match_tag("in_ID"), match_tag("iw_IL"), match_tag("pt-PT"), match_tag("ar-EG")), (Some("id"), Some("he"), Some("pt-BR"), Some("ar")));
         assert_eq!(system_lang_from(|k| (k == "LANG").then(|| "es_ES".to_string())), "es");
         assert_eq!(system_lang_from(|_| None), "en");
         assert_eq!(slug("Open settings..."), "open-settings-dots");
+    }
+
+    /// develop #542: exactly ar fa he ur are right to left, every RTL code is a shipped language,
+    /// every other language stays LTR (shared by the desktop init script and the web i18n_boot)
+    #[test]
+    fn rtl_set_is_the_four_shipped_rtl_languages() {
+        assert_eq!(RTL, &["ar", "fa", "he", "ur"]);
+        for c in RTL {
+            assert!(ftl(c).is_some_and(|s| !s.is_empty()), "{c} is not a shipped language");
+        }
+        for (c, _, _) in LANGS.iter().filter(|l| !RTL.contains(&l.0)) {
+            assert!(!is_rtl(c), "{c} must stay LTR");
+        }
+        assert!(!is_rtl("auto") && !is_rtl("AR") && !is_rtl(""));
     }
 }

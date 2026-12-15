@@ -36,7 +36,7 @@ pub const NAV_TSV: &str = include_str!("../../../data/settings-layout/nav.tsv");
 /// (themeone item 8: "palette" LEFT this list with its readers — main.rs no
 /// longer has a get_palette/set_palette, so the key would fail the test below.
 /// A stale key in an existing ~/.opensidian.json is round-tripped, not read.)
-pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language"];
+pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", "updateAuto"];
 
 /// (tab, label) -> config key. A row named here is the ONLY kind that renders
 /// enabled. Today: the Hotkeys tab, whose filter, scope chips and command rows
@@ -97,10 +97,19 @@ const BACKED: &[(&str, &str, &str)] = &[
     // locales/ code; main.rs lang_setting / i18n_set, CONFIG_KEYS above). Its control is
     // ui/main.js langCtl: Auto (system) + the six native names, switched live (ui/i18n.js).
     ("general", "Language", "language"),
+    // goal update-check: stock's General > "Automatic updates" row, relabelled AUTO_UPDATES_LABEL,
+    // is the live toggle of ~/.opensidian.json "updateAuto" (updates::AUTO_KEY, absent = on;
+    // update_auto_get / update_auto_set, CONFIG_KEYS above). Its control is ui/main.js updAutoCtl.
+    // Desktop only: the web overlay drops the row (Overlay::auto_updates, the check is native-only).
+    ("general", "Automatic updates", "updateAuto"),
     // issue #439: the Opensidian-only Appearance > Advanced "Window corners" overlay row (Round /
     // Edgy, Linux only — see Overlay::window_corners), the vault's appearance.json "opensidianWindowCorners"
     // (themefs::window_corners / set_window_corners, absent = round); VAULT_KEYS below.
     ("appearance", WC_LABEL, "opensidianWindowCorners"),
+    // issue #538: the Opensidian-only Appearance > Font "Cursor style" overlay row (7 DECSCUSR
+    // styles, all platforms — see CS_LABEL below), the vault's appearance.json
+    // "opensidianCaretStyle" (themefs::caret_style / set_caret_style, absent = 0 Default).
+    ("appearance", CS_LABEL, "opensidianCaretStyle"),
 ];
 
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
@@ -122,6 +131,7 @@ pub const VAULT_KEYS: &[&str] = &[
     "monospaceFontFamily",
     "opensidianWindowCorners",
     "accentColor",
+    "opensidianCaretStyle",
 ];
 
 /// nav entry -> tab id used in structure.tsv's first column
@@ -157,8 +167,11 @@ pub const REMOVED_TABS: &[&str] = &["coreplugins", "community"];
        stock installer version in its description
      - a "Plugin API version" row right under it, read from the ONE source
        (plugin_store::COMPAT_APP_VERSION via compat_app_version!)
-     - Automatic updates: shown off and inert, deactivated for now; no
-       background update check exists anywhere
+     - Automatic updates (goal update-check): relabelled "Check for updates
+       automatically", a live toggle (default on) of the one automatic check
+       (updates.rs update_auto: after start, at most once per 24 h, the same
+       signed-release check as the button; nothing downloaded or installed).
+       Desktop only: the web overlay drops the row (Overlay::auto_updates).
      - Receive early access versions and Account > Commercial license: gone
      - Help: opens https://www.opensidian.org (an ACTION row, see ACTIONS)
    The description deliberately does not name the reference app: the nob probe
@@ -171,7 +184,9 @@ pub const VERSION_DESC_WEB: &str = "The Opensidian release this web app runs. A 
 /// ACTIONS names the version row by this marker: its label is the front end's `Overlay::version_label`
 pub const VERSION_ROW: &str = "(version row)";
 const API_DESC: &str = "Plugin API this build implements; plugins requiring a newer minAppVersion are refused.";
-const AUTO_UPDATES_DESC: &str = "Automatic updates are deactivated for now. Use Check for updates to look for a new signed release.";
+/// goal update-check: stock's "Automatic updates" row, relabelled (the app only checks, it never updates itself)
+pub const AUTO_UPDATES_LABEL: &str = "Check for updates automatically";
+const AUTO_UPDATES_DESC: &str = "After start, at most once a day, ask GitHub (api.github.com) anonymously for a newer signed release and show a notice. No identifier, no telemetry; nothing is downloaded or installed. Off: no automatic request at all.";
 const HELP_DESC: &str = "Learn how to use Opensidian and get help at www.opensidian.org.";
 /// the Help row's target, opened through open_external (xdg-open)
 pub const HELP_URL: &str = "https://www.opensidian.org";
@@ -184,6 +199,19 @@ pub const HELP_URL: &str = "https://www.opensidian.org";
    with square corners, so elsewhere the row would be a no-op and is not in the model at all. */
 pub const WC_LABEL: &str = "Window corners";
 const WC_DESC: &str = "Round the corners of the Opensidian window like other desktop apps. Corners are always square while the window is maximized, fullscreen or tiled.";
+/* app-i18n: the recon transcript marks a description Obsidian draws in its warning colour with a
+   trailing transcriber note. The note is NOT text the app shows (it was painted literally until
+   app-i18n, and translators carried it into the .ftl): the model drops it and sets Row.warn, and
+   ui/main.js paints that description in --text-warning. structure.tsv stays the untouched oracle. */
+/// the transcriber note on a warning-coloured description (structure.tsv column 4)
+pub const DESC_WARN_NOTE: &str = " (description rendered in WARNING ORANGE)";
+/* issue #538 (operator 2026-12-14: "in appearance settings create a new pull down that allows
+   changing the cursor from the existing caret. we want all of them"). An Opensidian-only OVERLAY
+   row (structure.tsv stays the untouched oracle), Appearance > Font right under "Quick font size
+   adjustment", ALL platforms (web too). Live dropdown (ui/main.js csCtl: the app's .ctxmenu, the 7
+   DECSCUSR styles) on appearance.json "opensidianCaretStyle" (BACKED above, themefs::caret_style). */
+pub const CS_LABEL: &str = "Cursor style";
+const CS_DESC: &str = "Shape of the text cursor in the editor: block, underline or bar, blinking or steady. Default keeps the standard cursor.";
 /// (tab, label) rows the model drops from a kept pane
 pub const REMOVED_ROWS: &[(&str, &str)] = &[
     ("general", "Receive early access versions"),
@@ -207,6 +235,10 @@ pub struct Overlay {
     pub window_corners: bool,
     /// the Keychain pane (secrets_op over the OS keychain; none on the web)
     pub keychain: bool,
+    /// goal update-check (#532/#545): General > "Check for updates automatically" (the automatic
+    /// signed-release check after start). Native only: on the web no update check exists, the row is
+    /// not in the model at all.
+    pub auto_updates: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -262,6 +294,8 @@ pub struct Row {
     /// enabled == key.is_some() || action.is_some(); carried explicitly so the frontend never
     /// re-derives the rule, and asserted in `enabled_iff_backed_by_a_real_key`
     pub enabled: bool,
+    /// the description is drawn in the warning colour (ui/main.js: .sdesc.mod-warning)
+    pub warn: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -323,13 +357,14 @@ pub fn parse_rows(o: &Overlay) -> Vec<Row> {
             tab: f[0],
             section: if f[1] == "-" { None } else { Some(f[1]) },
             label: f[2],
-            desc: f[3],
+            desc: f[3].strip_suffix(DESC_WARN_NOTE).unwrap_or(f[3]),
             control,
             default_shown: f[5],
             shot: f[6],
             key,
             action,
             enabled: key.is_some() || action.is_some(),
+            warn: f[3].ends_with(DESC_WARN_NOTE),
         };
         let version_row = f[0] == "general" && f[1] == "-" && f[2].starts_with("Version ");
         if version_row {
@@ -339,13 +374,34 @@ pub fn parse_rows(o: &Overlay) -> Vec<Row> {
             row.action = action_for("general", VERSION_ROW);
             row.enabled = row.key.is_some() || row.action.is_some();
         } else if f[0] == "general" && f[2] == "Automatic updates" {
+            if !o.auto_updates {
+                continue; // web: no update check exists, so no row for it (goal wasm-merge3)
+            }
+            row.label = AUTO_UPDATES_LABEL;
             row.desc = AUTO_UPDATES_DESC;
-            row.default_shown = "off"; // drawn off; keyless, so inert
+            row.default_shown = "on"; // updates::auto_on: absent = on (operator); the live control draws the stored value
         } else if f[0] == "general" && f[2] == "Help" {
             row.desc = HELP_DESC;
         }
         let icon_row = f[0] == "appearance" && f[2] == "Custom app icon";
+        let quickfont_row = f[0] == "appearance" && f[2] == "Quick font size adjustment";
         out.push(row);
+        if quickfont_row {
+            let key = key_for("appearance", CS_LABEL);
+            out.push(Row {
+                tab: "appearance",
+                section: Some(f[1]),
+                label: CS_LABEL,
+                desc: CS_DESC,
+                control: Control::Dropdown,
+                default_shown: "Default",
+                shot: f[6],
+                key,
+                action: None,
+                enabled: key.is_some(),
+                warn: false,
+            });
+        }
         if icon_row && o.window_corners {
             let key = key_for("appearance", WC_LABEL);
             out.push(Row {
@@ -359,6 +415,7 @@ pub fn parse_rows(o: &Overlay) -> Vec<Row> {
                 key,
                 action: None,
                 enabled: key.is_some(),
+                warn: false,
             });
         }
         if let Some(api_label) = o.api_label.filter(|_| version_row) {
@@ -373,6 +430,7 @@ pub fn parse_rows(o: &Overlay) -> Vec<Row> {
                 key: None,
                 action: None,
                 enabled: false,
+                warn: false,
             });
         }
     }
@@ -570,11 +628,12 @@ pub fn vcfg_merge(mut v: serde_json::Value, patch: &serde_json::Map<String, serd
 mod tests {
     use super::*;
 
-    const DESK: Overlay = Overlay { version_label: "Version 9.9.9", version_desc: VERSION_DESC, api_label: Some("Plugin API version 1.0.0"), window_corners: true, keychain: true };
-    const WEB: Overlay = Overlay { version_label: "Version 9.9.9", version_desc: VERSION_DESC_WEB, api_label: None, window_corners: false, keychain: false };
+    const DESK: Overlay = Overlay { version_label: "Version 9.9.9", version_desc: VERSION_DESC, api_label: Some("Plugin API version 1.0.0"), window_corners: true, keychain: true, auto_updates: true };
+    const WEB: Overlay = Overlay { version_label: "Version 9.9.9", version_desc: VERSION_DESC_WEB, api_label: None, window_corners: false, keychain: false, auto_updates: false };
 
-    /// the web overlay drops exactly the Keychain pane (nav + rows), the plugin API row and the Window corners
-    /// row; everything else is the desktop table, and the version row still runs check_updates (the UI answers it)
+    /// the web overlay drops exactly the Keychain pane (nav + rows), the plugin API row, the Window corners
+    /// row and the automatic update check row (native-only); everything else is the desktop table, and the
+    /// version row still runs check_updates (the UI answers it)
     #[test]
     fn web_overlay_drops_keychain_api_and_window_corners_only() {
         let (dr, wr) = (parse_rows(&DESK), parse_rows(&WEB));
@@ -583,7 +642,10 @@ mod tests {
         assert_eq!(dn.len(), wn.len() + 1);
         let kc = dr.iter().filter(|r| r.tab == "keychain").count();
         assert!(kc > 0 && !wr.iter().any(|r| r.tab == "keychain"));
-        assert_eq!(dr.len(), wr.len() + kc + 2, "keychain rows + plugin API row + Window corners row");
+        assert_eq!(dr.len(), wr.len() + kc + 3, "keychain rows + plugin API row + Window corners row + automatic update check row");
+        assert!(dr.iter().any(|r| r.label == AUTO_UPDATES_LABEL && r.key == Some("updateAuto")), "desktop lost the automatic update check row");
+        assert!(!wr.iter().any(|r| r.label == AUTO_UPDATES_LABEL || r.label == "Automatic updates" || r.key == Some("updateAuto")), "the web model carries an update check row");
+        assert_eq!(wr.iter().filter(|r| r.label == CS_LABEL && r.enabled).count(), 1, "Cursor style is UI: live on web too");
         assert!(dr.iter().any(|r| r.label == WC_LABEL) && !wr.iter().any(|r| r.label == WC_LABEL));
         assert!(!wr.iter().any(|r| r.label.starts_with("Plugin API version")));
         let v = &wr[0];

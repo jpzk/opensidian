@@ -99,6 +99,21 @@ impl Hist {
         self.gate(k, now, Kind::OwnSave)
     }
 
+    /// An agent wrote `k` directly (call AFTER the write): every agent write is
+    /// a row now, not throttled like a typing user, and the row names the agent
+    /// (`by` = `agent:<name>`) in the journal, the change feed and the modal.
+    pub fn agent_save(&mut self, k: &str, now: u64, by: &str) -> Result<Outcome, HistoryError> {
+        if let Some(st) = self.extras.get_mut(k) {
+            *st = extra_stat(self.store.vault_root(), k);
+        }
+        if !is_note(k) {
+            return Ok(Outcome::Skipped(Skip::NotRegularFile));
+        }
+        // a user edit still waiting was captured by the snapshot before the write
+        self.pending.remove(k);
+        self.store.capture_row_by(k, Reason::OwnSave, now, by)
+    }
+
     /// The watcher saw `k` change (stock A8). A vanished file journals an
     /// internal tombstone (not a row, A9).
     pub fn external(&mut self, k: &str, now: u64) -> Result<Outcome, HistoryError> {
@@ -425,6 +440,10 @@ impl FileHist {
 
     pub fn own_save(&self, vault: &Path, locate: Locate, rel: &Path) {
         self.hook(vault, locate, "own-save", rel, |h, k, t| h.own_save(k, t));
+    }
+
+    pub fn agent_save(&self, vault: &Path, locate: Locate, rel: &Path, by: &str) {
+        self.hook(vault, locate, "agent-save", rel, |h, k, t| h.agent_save(k, t, by));
     }
 
     pub fn pre_delete(&self, vault: &Path, locate: Locate, rel: &Path) {

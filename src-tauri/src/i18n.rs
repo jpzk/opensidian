@@ -8,8 +8,14 @@
 //! source()).
 //!
 //! English is the source language and the fallback for every missing message.
-//! Placeables are NOT wrapped in Unicode isolation marks (use_isolating off on
-//! both sides) so the English UI stays byte-identical to the pre-i18n strings.
+//! Placeables are NOT wrapped in Unicode isolation marks in left-to-right
+//! languages (use_isolating off on both sides) so the English UI stays
+//! byte-identical to the pre-i18n strings. RTL languages (RTL below) DO isolate
+//! (U+2068 FSI .. U+2069 PDI around every placeable): a Latin file name or number
+//! inside Arabic text would otherwise reorder with its neighbours. Native consent
+//! dialogs never take Fluent output (consent.rs builds them from English
+//! constants; consent_dialog_win.rs shows bidi controls as visible escapes on
+//! purpose), see consent_text_never_goes_through_fluent.
 // tr()/ui_lang() get their first native callers with the consent dialog extraction
 #![cfg_attr(not(test), allow(dead_code))]
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
@@ -58,11 +64,15 @@ pub fn resolve(setting: &str) -> &'static str {
 }
 
 fn bundle(lang: &str) -> Option<FluentBundle<FluentResource>> {
-    let src = source(lang)?;
-    let res = FluentResource::try_new(src.into_owned()).ok()?;
+    bundle_of(lang, source(lang)?.into_owned())
+}
+
+/// isolation marks around placeables only for right-to-left languages (module doc)
+fn bundle_of(lang: &str, src: String) -> Option<FluentBundle<FluentResource>> {
+    let res = FluentResource::try_new(src).ok()?;
     let id = lang.parse().ok()?;
     let mut b = FluentBundle::new(vec![id]);
-    b.set_use_isolating(false);
+    b.set_use_isolating(is_rtl(lang));
     b.add_resource(res).ok()?;
     Some(b)
 }
@@ -112,6 +122,23 @@ pub fn keys(src: &str) -> Result<Vec<String>, String> {
 mod tests {
     use super::*;
 
+    /// app-i18n: transcriber / developer notes are never UI text, in any language
+    /// (the English source once showed "(description rendered in WARNING ORANGE)" literally)
+    #[test]
+    fn no_locale_string_carries_a_developer_note() {
+        const NOTES: &[&str] = &["WARNING ORANGE", "(description ", "rendered in", "TODO", "FIXME", "XXX", "(external link row)", crate::settings::DESC_WARN_NOTE];
+        for (code, _, src) in LANGS {
+            for (n, l) in src.lines().enumerate() {
+                if l.trim_start().starts_with('#') {
+                    continue; // comments are for translators
+                }
+                for note in NOTES {
+                    assert!(!l.contains(note), "{code}/main.ftl:{} shows a developer note {note:?}: {l}", n + 1);
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_locale_parses_and_has_the_english_key_set() {
         let en = keys(ftl("en").unwrap()).expect("en parses");
@@ -140,7 +167,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -267,10 +294,98 @@ mod tests {
         assert!(bad.is_empty(), "menu titles not extracted: {bad:?}");
     }
 
+    /// app-i18n phase B: the RTL set is exactly ar fa he ur; LTR languages never get dir=rtl;
+    /// the webview takes the set from the boot data (one source) and sets/clears <html dir>
+    #[test]
+    fn rtl_languages_get_dir_rtl_and_ltr_ones_none() {
+        for c in ["ar", "fa", "he", "ur"] {
+            assert!(is_rtl(c), "{c} must be RTL");
+        }
+        assert_eq!(RTL.len(), 4);
+        for (c, _, _) in LANGS.iter().filter(|l| !RTL.contains(&l.0)) {
+            assert!(!is_rtl(c), "{c} must stay LTR");
+        }
+        assert!(!is_rtl("auto") && !is_rtl("") && !is_rtl("arz") && !is_rtl("AR"));
+        let js = include_str!("../../ui/i18n.js");
+        assert!(js.contains("new Set(Array.isArray(boot.rtl) ? boot.rtl : [])"), "ui/i18n.js must take the RTL set from the boot data");
+        assert!(js.contains("setAttribute(\"dir\", \"rtl\")") && js.contains("removeAttribute(\"dir\")"), "ui/i18n.js must set AND clear <html dir>");
+    }
+
+    /// app-i18n phase B: the editor's direction follows the NOTE text, never <html dir>: every
+    /// main editor carries Ed.bidiExt (editor dir from the note's first strong character, dir=auto
+    /// per line + per-line direction only for notes with RTL text, fence rows LTR); code, paths and
+    /// shortcuts stay LTR-isolated in style.css
+    #[test]
+    fn editor_direction_follows_the_note_not_the_ui() {
+        let ed = include_str!("../../ui/editor.js");
+        assert!(ed.contains("      Ed.bidiExt(),   //"), "the main editor extensions must include Ed.bidiExt()");
+        assert!(ed.contains("EditorView.editorAttributes.compute([\"doc\"], s => { const d = Ed.noteDir(s.doc);"), "editor dir from the note");
+        assert!(ed.contains("EditorView.perLineTextDirection.compute([\"doc\"], s => Ed.hasRtl(s.doc))"), "per-line direction for RTL notes");
+        assert!(ed.contains("Decoration.line({ attributes: { dir: \"auto\" } })") && ed.contains("(frs.has(ln.number) ? LTR : AUTO)"), "lines auto, fences ltr");
+        assert!(ed.contains("if (!Ed.hasRtl(doc)) return Decoration.none;"), "notes without RTL text get no line attribute (LTR unchanged)");
+        assert!(!ed.contains("documentElement.dir") && !ed.contains("getAttribute(\"dir\")"), "the editor must not read the UI direction");
+        let css = include_str!("../../ui/style.css");
+        assert!(css.contains("[dir=\"rtl\"] .mhint, [dir=\"rtl\"] .hkkey { direction: ltr; unicode-bidi: isolate }"), "shortcuts/paths isolated");
+        assert!(css.contains("[dir=\"rtl\"] #apath, [dir=\"rtl\"] #p-path, [dir=\"rtl\"] #bme-path { direction: ltr }"), "path fields LTR");
+        assert!(css.contains(".cm-editor[dir=\"rtl\"] .code, .cm-line[dir] .code { direction: ltr; unicode-bidi: isolate }"), "inline code isolated");
+    }
+
+    /// app-i18n phase B (coordinator steer): placeables are bidi-isolated (FSI U+2068 .. PDI
+    /// U+2069) in RTL languages ONLY, on both sides; every LTR language (English first) formats
+    /// without a single isolation mark, so English stays byte-identical to its literals
+    #[test]
+    fn placeables_are_isolated_in_rtl_languages_only() {
+        let fmt = |lang: &str| {
+            let b = bundle_of(lang, "m = a { $n } b\n".to_string()).unwrap_or_else(|| panic!("{lang}"));
+            let mut fa = FluentArgs::new();
+            fa.set("n", FluentValue::from("x.md"));
+            let mut errs = vec![];
+            let s = b.format_pattern(b.get_message("m").unwrap().value().unwrap(), Some(&fa), &mut errs).into_owned();
+            assert!(errs.is_empty(), "{lang}: {errs:?}");
+            s
+        };
+        for c in RTL {
+            assert_eq!(fmt(*c), "a \u{2068}x.md\u{2069} b", "{c} must isolate placeables");
+        }
+        let marks = ['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'];
+        for (c, _, _) in LANGS.iter().filter(|l| !is_rtl(l.0)) {
+            assert_eq!(fmt(*c), "a x.md b", "{c} must not isolate");
+        }
+        // a real English message with a placeable, through tr(): byte-identical, no marks
+        let s = tr("en", "update-none", &[("v", "1.2.3")]);
+        assert!(s.contains("1.2.3") && !s.contains(marks), "{s:?}");
+        let js = include_str!("../../ui/i18n.js");
+        assert!(js.contains("new FB.FluentBundle(code, { useIsolating: RTL.has(code) })"), "ui/i18n.js must isolate exactly the RTL set");
+        assert!(!js.contains("useIsolating: false") && !js.contains("useIsolating: true"), "one useIsolating rule in ui/i18n.js");
+    }
+
+    /// the native consent dialogs are built from English constants and must stay that way while
+    /// RTL languages isolate placeables: consent_dialog_win.rs display_text deliberately shows
+    /// bidi controls as visible escapes (anti-spoofing), so Fluent output with FSI/PDI would reach
+    /// the user as "\u{2068}" garbage. Translating these dialogs needs a non-isolating path first.
+    #[test]
+    fn consent_text_never_goes_through_fluent() {
+        let srcs = [
+            ("consent.rs", include_str!("consent.rs")),
+            ("consent_dialog_win.rs", include_str!("consent_dialog_win.rs")),
+            // the Settings › Security weaken texts become consent bodies (consent::security_*_question)
+            ("security.rs", include_str!("security.rs")),
+        ];
+        for (name, src) in srcs {
+            assert!(!src.contains("i18n::"), "{name} calls i18n: see the module doc on isolation marks");
+        }
+    }
+
     #[test]
     fn native_names_match_the_issue_list() {
         let names: Vec<_> = LANGS.iter().map(|l| l.1).collect();
-        assert_eq!(names, ["English", "中文", "한국어", "Русский", "Español", "日本語"]);
+        assert_eq!(
+            names,
+            [
+                "English", "中文", "한국어", "Русский", "Español", "日本語", "Français", "Italiano", "Deutsch", "Türkçe",
+                "Tiếng Việt", "ไทย", "Bahasa Indonesia", "हिन्दी", "Português (Brasil)", "العربية", "فارسی", "עברית", "اردو",
+            ]
+        );
     }
 
     #[test]
@@ -284,7 +399,61 @@ mod tests {
         assert_eq!(system_lang_from(env(&[("LC_ALL", ""), ("LANG", "ko_KR.UTF-8")])), "ko");
         assert_eq!(system_lang_from(env(&[("LANG", "zh_CN.UTF-8")])), "zh-CN");
         assert_eq!(system_lang_from(env(&[("LANG", "C.UTF-8")])), "en");
-        assert_eq!(system_lang_from(env(&[("LANG", "de_DE.UTF-8")])), "en");
+        // a language we ship no table for (Portuguese) falls back to English
+        assert_eq!(system_lang_from(env(&[("LANG", "nl_NL.UTF-8")])), "en");
+        // the website languages added after the first six, by their usual POSIX locales
+        let lang_is = |v: &str| system_lang_from(|k: &str| (k == "LANG").then(|| v.to_string()));
+        for (posix, code) in [
+            ("fr_FR.UTF-8", "fr"),
+            ("fr_CA.UTF-8", "fr"),
+            ("it_IT.UTF-8", "it"),
+            ("de_DE.UTF-8", "de"),
+            ("de_AT.UTF-8", "de"),
+            ("tr_TR.UTF-8", "tr"),
+            ("vi_VN.UTF-8", "vi"),
+            ("th_TH.UTF-8", "th"),
+            ("id_ID.UTF-8", "id"),
+            ("in_ID.UTF-8", "id"),
+            ("hi_IN.UTF-8", "hi"),
+            ("pt_BR.UTF-8", "pt-BR"),
+            ("pt_PT.UTF-8", "pt-BR"),
+            ("ar_EG.UTF-8", "ar"),
+            ("ar_SA.UTF-8", "ar"),
+            ("fa_IR.UTF-8", "fa"),
+            ("he_IL.UTF-8", "he"),
+            ("iw_IL.UTF-8", "he"),
+            ("ur_PK.UTF-8", "ur"),
+            ("ur_IN.UTF-8", "ur"),
+        ] {
+            assert_eq!(lang_is(posix), code, "{posix}");
+        }
+        for (tag, code) in [
+            ("fr-CH", "fr"),
+            ("it-CH", "it"),
+            ("de-CH", "de"),
+            ("tr", "tr"),
+            ("vi-VN", "vi"),
+            ("th-TH", "th"),
+            ("id", "id"),
+            ("in", "id"),
+            ("hi-IN", "hi"),
+            ("pt-BR", "pt-BR"),
+            ("pt-PT", "pt-BR"),
+            ("pt", "pt-BR"),
+            ("ar-AE", "ar"),
+            ("fa-AF", "fa"),
+            ("he-IL", "he"),
+            ("iw", "he"),
+            ("ur-PK", "ur"),
+        ] {
+            assert_eq!(match_tag(tag), Some(code), "{tag}");
+        }
+        // whole primary subtag only: Hiligaynon (hil) and Tigrinya (ti) are not hi / th
+        assert_eq!(match_tag("hil_PH.UTF-8"), None);
+        assert_eq!(match_tag("ti_ER"), None);
+        assert_eq!(match_tag("ptx"), None); // whole subtag: not Portuguese
+        assert_eq!(match_tag("arz_EG"), None); // Egyptian Arabic (arz) is its own primary subtag, not ar
+        assert_eq!(match_tag("hil"), None);
         assert_eq!(system_lang_from(env(&[])), "en");
         assert_eq!(match_tag("zh-Hans-CN"), Some("zh-CN"));
         assert_eq!(match_tag("sr@latin"), None);
@@ -296,7 +465,11 @@ mod tests {
         assert_eq!(tr("xx", "language-auto", &[]), tr("en", "language-auto", &[]));
         assert_eq!(resolve("ja"), "ja");
         assert_eq!(resolve("xx"), "en");
-        assert!(valid_setting("auto") && valid_setting("zh-CN") && !valid_setting("de"));
+        assert!(valid_setting("auto") && valid_setting("zh-CN") && !valid_setting("pt"));
+        for (code, _, _) in LANGS {
+            assert!(valid_setting(code), "{code}");
+            assert_eq!(resolve(code), *code);
+        }
     }
 
     #[test]
@@ -347,5 +520,120 @@ mod tests {
         for t in ["say(", "Notice(", "Notification", "toast(", "notify("] {
             assert!(!js.contains(t), "ui/agent.js calls {t}");
         }
+    }
+    /* app-i18n (operator option A): Settings › Security paints every string through I18N
+       (ui/security.js st("sec-…", args, English)). Each toggle name sec-<field lowercased> is the
+       en text of security.rs FIELDS, each description sec-<field>-desc the en text of GROUPS,
+       each section heading and literal fallback the en message, so English stays as written. */
+    #[test]
+    fn security_page_strings_are_extracted() {
+        let js = include_str!("../../ui/security.js");
+        let mut bad = vec![];
+        for (f, _, _, name) in crate::security::FIELDS {
+            let id = format!("sec-{}", f.to_lowercase());
+            if en(&id, &[]).as_deref() != Some(*name) {
+                bad.push(format!("{id} != {name:?} (got {:?})", en(&id, &[])));
+            }
+        }
+        let g = js.find("  const GROUPS = [").expect("GROUPS");
+        let gb = &js[g..g + js[g..].find("\n  ];\n").expect("GROUPS end")];
+        let mut rows = 0;
+        for l in gb.lines() {
+            let l = l.trim_start().trim_start_matches("[null, [");
+            if let Some(h) = l.strip_prefix("[\"").and_then(|r| r.strip_suffix("\", [")) {
+                let sec = js.find(&format!("\"{h}\": \"sec-section-")).map(|i| &js[i + h.len() + 5..]).and_then(|r| r.split_once('"')).map(|x| x.0);
+                match sec {
+                    Some(id) if en(id, &[]).as_deref() == Some(h) => {}
+                    _ => bad.push(format!("section {h:?} has no sec-section-* id with that en text")),
+                }
+                continue;
+            }
+            let Some(r) = l.strip_prefix("[\"") else { continue };
+            let Some((f, r)) = r.split_once("\", ") else { continue };
+            let Some(desc) = r.split_once(", \"").and_then(|x| x.1.rsplit_once("\"]")).map(|x| x.0) else { continue };
+            rows += 1;
+            let id = format!("sec-{}-desc", f.to_lowercase());
+            if en(&id, &[]).as_deref() != Some(desc) {
+                bad.push(format!("{id} != GROUPS text {desc:?}"));
+            }
+        }
+        assert_eq!(rows, crate::security::FIELDS.len() - 1, "GROUPS rows parsed (every field but lockdownClipboard, a sub-option of lockdown)");
+        let mut n = 0;
+        for part in js.split("st(\"").skip(1) {
+            let Some((id, tail)) = part.split_once('"') else { continue };
+            if !id.starts_with("sec-") || id.ends_with('-') {
+                continue;
+            }
+            n += 1;
+            let Some(want) = en(id, &[]).or_else(|| format_in("en", id, &[("name", "N"), ("error", "E"), ("files", "F")])) else {
+                bad.push(format!("{id}: not in en"));
+                continue;
+            };
+            if let Some(lit) = tail.strip_prefix(", null, \"") {
+                if let Some((s, rest)) = lit.split_once('"') {
+                    if rest.starts_with(')') && s != want {
+                        bad.push(format!("{id}: {s:?} != {want:?}"));
+                    }
+                }
+            }
+        }
+        assert!(n >= 20, "only {n} sec-* strings found in ui/security.js");
+        // the constants that feed st(): the lockdown confirm and the "Forced … by <why>" names
+        let ld = en("sec-ld-breaks", &[]).unwrap();
+        assert!(js.contains(&format!("const LD_BREAKS = \"{ld}\";")), "LD_BREAKS is not the en sec-ld-breaks");
+        for id in ["sec-lockdown", "sec-why-offline", "sec-canvas", "sec-why-restart"] {
+            let want = en(id, &[]).unwrap();
+            assert!(js.contains(&format!("[\"{id}\", \"{want}\"]")), "WHY_EN {id} is not the en text {want:?}");
+        }
+        let nav = include_str!("../../ui/plugins/settings.js");
+        for (id, s) in [("snav-security", "Security"), ("snav-core", "Core plugins"), ("snav-community", "Community plugins"), ("snavh-core-plugins", "Core plugins"), ("snavh-community-plugins", "Community plugins")] {
+            assert!(nav.contains(&format!("nk(\"{id}\", \"{s}\")")), "settings.js nav does not paint {id}");
+            assert_eq!(en(id, &[]).as_deref(), Some(s), "{id}");
+        }
+        assert!(bad.is_empty(), "{} Security page strings not extracted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /* coordinator (08:43Z): a string that names a settings path (X › Y › Z) uses the SAME words
+       its own locale uses for X, Y and Z. PATHS declares, per message, the ids of its components;
+       every en message containing "›" must be declared here, and in every language the message
+       contains tr(component ids) joined by " › " (a translated page label = a translated path). */
+    const PATHS: &[(&str, &[&str])] = &[
+        ("excal-img-media-off", &["settings-name", "snav-security", "sec-vaultmedia"]),
+        ("sec-lockdown-marker-title", &["settings-name", "snav-security", "sec-lockdown"]),
+        // "Lockdown mode › also turn off the clipboard": a sub-option of Lockdown mode
+        ("sec-lockdownclipboard", &["sec-lockdown"]),
+    ];
+    #[test]
+    fn path_references_use_the_same_locale_labels_as_the_ids_they_name() {
+        let src = ftl("en").unwrap();
+        for l in src.lines().filter(|l| !l.starts_with('#') && l.contains(" = ") && l.contains('›')) {
+            let id = l.split(" = ").next().unwrap();
+            assert!(PATHS.iter().any(|p| p.0 == id), "en {id} names a settings path but is not in PATHS");
+        }
+        let mut bad = vec![];
+        for lang in LANGS.iter().map(|l| l.0) {
+            for (msg, comps) in PATHS {
+                let have = tr(lang, msg, &[]);
+                let want = comps.iter().map(|c| tr(lang, c, &[])).collect::<Vec<_>>().join(" › ");
+                let want = if comps.len() == 1 { format!("{want} › ") } else { want };
+                if !have.contains(&want) {
+                    bad.push(format!("{lang} {msg}: {have:?} lacks {want:?}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} path references disagree with their labels:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    #[test]
+    fn callout_comment_and_footnote_are_three_distinct_words_in_every_locale() {
+        // three different editor insertions; one shared word makes the Insert menu ambiguous
+        let mut bad = vec![];
+        for lang in LANGS.iter().map(|l| l.0) {
+            let w = ["menu-callout", "menu-comment", "menu-footnote"].map(|id| tr(lang, id, &[]));
+            if w[0] == w[1] || w[0] == w[2] || w[1] == w[2] {
+                bad.push(format!("{lang}: {w:?}"));
+            }
+        }
+        assert!(bad.is_empty(), "callout/comment/footnote collide:\n{}", bad.join("\n"));
     }
 }
