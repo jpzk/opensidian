@@ -100,7 +100,8 @@ set-interface-native-menus = Menus natifs
 set-interface-native-menus-desc = Les menus de l'application suivront le système d'exploitation. Ils ne seront pas affectés par votre thème.
 set-interface-window-frame-style = Style du cadre de fenêtre
 set-interface-window-frame-style-desc = 
-Détermine le style de la barre de titre des fenêtres Opensidian. Nécessite un redémarrage complet pour prendre effet.
+    Détermine le style de la barre de titre des fenêtres Opensidian. Nécessite un redémarrage complet pour prendre effet.
+set-interface-window-frame-style-opensidian = Cadre Opensidian
 set-interface-window-frame-style-native = Cadre natif
 set-interface-window-frame-style-hidden = Masqué (par défaut)
 set-interface-open-settings-in-new-window = Ouvrir les paramètres dans une nouvelle fenêtre

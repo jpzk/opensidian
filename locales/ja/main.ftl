@@ -99,7 +99,8 @@ set-interface-native-menus = ネイティブメニュー
 set-interface-native-menus-desc = アプリ内のメニューが OS の見た目になり、テーマの影響を受けなくなります。
 set-interface-window-frame-style = ウィンドウフレームのスタイル
 set-interface-window-frame-style-desc = 
-Opensidian ウィンドウのタイトルバーのスタイルを決定します。完全な再起動が必要です。
+    Opensidian ウィンドウのタイトルバーのスタイルを決定します。完全な再起動が必要です。
+set-interface-window-frame-style-opensidian = Opensidianフレーム
 set-interface-window-frame-style-native = ネイティブフレーム
 set-interface-window-frame-style-hidden = 非表示（デフォルト）
 set-interface-open-settings-in-new-window = 設定を新しいウィンドウで開く

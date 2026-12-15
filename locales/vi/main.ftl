@@ -100,7 +100,8 @@ set-interface-native-menus = Menu gốc của hệ thống
 set-interface-native-menus-desc = Menu trong toàn bộ ứng dụng sẽ theo hệ điều hành. Chúng sẽ không bị ảnh hưởng bởi chủ đề.
 set-interface-window-frame-style = Kiểu khung cửa sổ
 set-interface-window-frame-style-desc = 
-Xác định kiểu thanh tiêu đề của cửa sổ Opensidian. Yêu cầu khởi động lại hoàn toàn để có hiệu lực.
+    Xác định kiểu thanh tiêu đề của cửa sổ Opensidian. Yêu cầu khởi động lại hoàn toàn để có hiệu lực.
+set-interface-window-frame-style-opensidian = Khung Opensidian
 set-interface-window-frame-style-native = Khung hệ thống
 set-interface-window-frame-style-hidden = Ẩn (mặc định)
 set-interface-open-settings-in-new-window = Mở cài đặt trong cửa sổ mới

@@ -619,9 +619,6 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
        /* the wasp ring: a THEME that declares --frame-width/--frame-color paints it here; every other theme resolves to 0 (colour irrelevant at 0 width) — docs/palette-wasp/SOURCE.md "The frame" */
        border: var(--frame-width, 0) solid var(--frame-color, currentColor);
        background: var(--bg-base); color: var(--text-chrome) }
-/* #439 Settings > Appearance > Window corners = Round (Linux; ui/main.js wcApply sets the class only
-   while round corners are EFFECTIVE: composited screen, not maximized / fullscreen / tiled). The
-   window is transparent (main.rs page_window), so what is not painted is see-through:
 /* #439 app-level window corners/transparency retired: native toolkit/compositor owns frame shape.
    The window stays opaque in every frame style; no transparent html/body or clip-path. */
 /* R9.1 ribbon: fixed 44px icon strip, survives sidebar collapse. overflow: hidden like stock 1.13.7

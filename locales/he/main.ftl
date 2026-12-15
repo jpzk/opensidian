@@ -100,7 +100,8 @@ set-interface-native-menus = תפריטי מערכת
 set-interface-native-menus-desc = התפריטים בכל האפליקציה יתאימו למערכת ההפעלה. ערכת הנושא לא תשפיע עליהם.
 set-interface-window-frame-style = סגנון מסגרת החלון
 set-interface-window-frame-style-desc = 
-קובע את סגנון שורת הכותרת של חלונות Opensidian. דורש הפעלה מחדש מלאה כדי להיכנס לתוקף.
+    קובע את סגנון שורת הכותרת של חלונות Opensidian. דורש הפעלה מחדש מלאה כדי להיכנס לתוקף.
+set-interface-window-frame-style-opensidian = מסגרת Opensidian
 set-interface-window-frame-style-native = מסגרת מקורית
 set-interface-window-frame-style-hidden = מוסתר (ברירת מחדל)
 set-interface-open-settings-in-new-window = פתיחת ההגדרות בחלון חדש

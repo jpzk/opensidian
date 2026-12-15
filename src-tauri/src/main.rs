@@ -10736,8 +10736,7 @@ fn window_frame_style_get() -> String {
 fn window_frame_style_set(value: String) -> Result<(), String> {
     match value.as_str() {
         "hidden" | "opensidian" | "native" => {
-            cfg_set(WINDOW_FRAME_KEY, serde_json::json!(value));
-            Ok(())
+            cfg_try_update(&[cfgstore::Op::Set(WINDOW_FRAME_KEY.into(), serde_json::json!(value))])
         }
         _ => Err(format!("unknown window frame style {value:?}")),
     }
@@ -17932,7 +17931,7 @@ mod tests {
         for k in ["\"hidden\"", "\"opensidian\"", "\"native\""] {
             assert!(set.contains(k), "setter does not accept {k}");
         }
-        assert!(set.contains("cfg_set(WINDOW_FRAME_KEY"), "setter does not write windowFrameStyle");
+        assert!(set.contains("cfg_try_update(&[cfgstore::Op::Set(WINDOW_FRAME_KEY"), "setter does not write windowFrameStyle");
         assert!(src.contains("window_frame_style_get, window_frame_style_set,"), "frame style commands are not registered");
         let a = src.find("fn page_window(").expect("page_window");
         let pw = &src[a..a + src[a..].find("\n}\n").expect("end")];

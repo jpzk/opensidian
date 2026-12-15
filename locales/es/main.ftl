@@ -99,7 +99,8 @@ set-interface-native-menus = Menús nativos
 set-interface-native-menus-desc = Los menús de la aplicación seguirán el estilo del sistema operativo y no se verán afectados por el tema.
 set-interface-window-frame-style = Estilo del marco de ventana
 set-interface-window-frame-style-desc = 
-Determina el estilo de la barra de título de las ventanas de Opensidian. Requiere un reinicio completo para tener efecto.
+    Determina el estilo de la barra de título de las ventanas de Opensidian. Requiere un reinicio completo para tener efecto.
+set-interface-window-frame-style-opensidian = Marco de Opensidian
 set-interface-window-frame-style-native = Marco nativo
 set-interface-window-frame-style-hidden = Oculto (predeterminado)
 set-interface-open-settings-in-new-window = Abrir los ajustes en una ventana nueva

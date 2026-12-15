@@ -100,7 +100,8 @@ set-interface-native-menus = नेटिव मेनू
 set-interface-native-menus-desc = पूरे ऐप के मेनू ऑपरेटिंग सिस्टम जैसे दिखेंगे। आपकी थीम का उन पर असर नहीं होगा।
 set-interface-window-frame-style = विंडो फ़्रेम स्टाइल
 set-interface-window-frame-style-desc = 
-Opensidian विंडोज़ के शीर्षक बार की स्टाइल निर्धारित करता है। प्रभावी होने के लिए पूर्ण पुनरारंभ आवश्यक है।
+    Opensidian विंडोज़ के शीर्षक बार की स्टाइल निर्धारित करता है। प्रभावी होने के लिए पूर्ण पुनरारंभ आवश्यक है।
+set-interface-window-frame-style-opensidian = Opensidian फ़्रेम
 set-interface-window-frame-style-native = नेटिव फ़्रेम
 set-interface-window-frame-style-hidden = छिपा हुआ (डिफ़ॉल्ट)
 set-interface-open-settings-in-new-window = सेटिंग्स नई विंडो में खोलें

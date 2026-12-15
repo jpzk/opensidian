@@ -100,7 +100,8 @@ set-interface-native-menus = Native Menüs
 set-interface-native-menus-desc = Menüs in der ganzen App entsprechen dem Betriebssystem. Dein Theme wirkt sich nicht auf sie aus.
 set-interface-window-frame-style = Fensterrahmenstil
 set-interface-window-frame-style-desc = 
-Bestimmt den Stil der Titelleiste von Opensidian-Fenstern. Erfordert einen vollständigen Neustart, um wirksam zu werden.
+    Bestimmt den Stil der Titelleiste von Opensidian-Fenstern. Erfordert einen vollständigen Neustart, um wirksam zu werden.
+set-interface-window-frame-style-opensidian = Opensidian-Rahmen
 set-interface-window-frame-style-native = Nativer Rahmen
 set-interface-window-frame-style-hidden = Ausgeblendet (Standard)
 set-interface-open-settings-in-new-window = Einstellungen in neuem Fenster öffnen

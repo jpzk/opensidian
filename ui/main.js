@@ -15753,7 +15753,9 @@ function frameCtl() {
   d.setAttribute("role", "button");
   d.setAttribute("aria-haspopup", "menu");
   d.textContent = frameLabel(frameSet);
+  let userPicked = false;
   inv("window_frame_style_get").then(v => {
+    if (userPicked) return;
     if (typeof v === "string" && FRAME_MODES.some(x => x[0] === v)) {
       frameSet = v; d.textContent = frameLabel(frameSet); framePendingPaint(); updateTitle();
     }
@@ -15770,8 +15772,10 @@ function frameCtl() {
       it.onclick = e => {
         e.stopPropagation(); closeMenu();
         const prev = frameSet;
-        frameSet = k; d.textContent = frameLabel(k); framePendingPaint(); updateTitle();
-        inv("window_frame_style_set", { value: k }).catch(err => {
+        userPicked = true;
+        inv("window_frame_style_set", { value: k }).then(() => {
+          frameSet = k; d.textContent = frameLabel(k); framePendingPaint(); updateTitle();
+        }).catch(err => {
           frameSet = prev; d.textContent = frameLabel(prev); framePendingPaint(); updateTitle();
           say("Window frame style: " + errStr(err));
         });

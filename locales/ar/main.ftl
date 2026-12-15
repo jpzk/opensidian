@@ -100,7 +100,8 @@ set-interface-native-menus = القوائم الأصلية
 set-interface-native-menus-desc = ستطابق القوائم في أنحاء التطبيق نظام التشغيل، ولن تتأثر بالسمة.
 set-interface-window-frame-style = نمط إطار النافذة
 set-interface-window-frame-style-desc = 
-Determina lo stile della barra del titolo delle finestre di Opensidian. Richiede un riavvio completo per avere effetto.
+    يحدد نمط شريط عنوان نوافذ Opensidian. يتطلب إعادة تشغيل كاملة ليسري المفعول.
+set-interface-window-frame-style-opensidian = إطار Opensidian
 set-interface-window-frame-style-native = إطار النظام
 set-interface-window-frame-style-hidden = مخفي (افتراضي)
 set-interface-open-settings-in-new-window = فتح الإعدادات في نافذة جديدة

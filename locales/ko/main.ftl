@@ -99,7 +99,8 @@ set-interface-native-menus = 네이티브 메뉴
 set-interface-native-menus-desc = 앱의 메뉴가 운영 체제 스타일을 따르며 테마의 영향을 받지 않습니다.
 set-interface-window-frame-style = 창 테두리 스타일
 set-interface-window-frame-style-desc = 
-Opensidian 창의 타이틀바 스타일을 결정합니다. 전체 재시작 후 적용됩니다.
+    Opensidian 창의 타이틀바 스타일을 결정합니다. 전체 재시작 후 적용됩니다.
+set-interface-window-frame-style-opensidian = Opensidian 프레임
 set-interface-window-frame-style-native = 기본 프레임
 set-interface-window-frame-style-hidden = 숨김 (기본값)
 set-interface-open-settings-in-new-window = 설정을 새 창에서 열기
