@@ -477,6 +477,9 @@ mod tests {
         rpc(s, h, 7, "tools/call", json!({"name": name, "arguments": args}))["result"].clone()
     }
 
+    // symlinks via std::os::unix (the config-folder alias and the escape link
+    // are the point of this test), so unix only, like the other symlink tests
+    #[cfg(unix)]
     #[test]
     fn mcp_host_obsidian_refused_through_real_vaultfs() {
         let d = vault("obs");
