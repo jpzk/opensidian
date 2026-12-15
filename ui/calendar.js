@@ -34,6 +34,7 @@ var CAL = null;
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   let cfg = Object.assign({}, DEF);
   let vid = null, gen = 0, wq = Promise.resolve();
+  let stored = false, unreadNow = false;   // t2fix-b: this vault holds an explicit on/off; its store could not be read
   const info = new Map();          // note name -> { w, task, tags } (only notes the grid shows)
   const reading = new Set();
   let shown = null;                // moment: the first day of the shown month
@@ -68,6 +69,7 @@ var CAL = null;
 
   /* ---- persistence: one record per vault, {enabled, settings} ---- */
   async function save() {
+    stored = true;   // t2fix-b: the record written below is an explicit on/off from now on
     const g = gen;
     sd.save = performance.now();
     wq = wq.then(async () => {
@@ -98,13 +100,37 @@ var CAL = null;
     cfg = clean(rec && rec.settings);
     // operator 2026-12-13 (as the Audio recorder, #139): ON unless this vault stored an explicit enabled:false (the user
     // switched it off; that choice survives restarts). Nothing is written at boot, so an untouched vault stays "no record".
-    plugin.enabled = !unread && !(rec && typeof rec === "object" && rec.enabled === false);
+    // t2fix-b (plgtb): an explicit choice = a stored enabled flag. Without one the default is on, except while the
+    // community Calendar plugin (id "calendar") runs in this vault: the default yields to it (community()), so a vault
+    // that already uses it does not get a second calendar and a second "Calendar: Open Weekly Note" row.
+    unreadNow = unread;
+    stored = !unread && !!rec && typeof rec === "object" && typeof rec.enabled === "boolean";
+    plugin.enabled = !unread && (stored ? rec.enabled !== false : !commLive());
     if (plugin.enabled) { try { M = await dnMoment(); } catch (_) {} }
     await plugin.load();
     sync();
   }
+  /* t2fix-b (plgtb, T2 0910-dev): the core Calendar is on by default (operator 2026-12-13), and its commands carry
+     the community plugin's names ("Calendar: Open Weekly Note", ...). With the community Calendar loaded in the
+     same vault and no stored choice for the core one, both answered: the palette ran the core row first and the
+     core confirm modal came up instead of the community plugin's weekly note. The default now yields while the
+     community plugin is loaded (api-core.js enable/teardown call community()); a stored choice (Settings > Core
+     plugins toggle, any setting change) wins either way, so an explicit "on" still runs both side by side.
+     Nothing is written here: yielding is not a choice. */
+  function commLive() {
+    try { const a = host && host.app, p = a && a.plugins; return !!(p && typeof p.getPlugin === "function" && p.getPlugin("calendar")); } catch (_) { return false; }
+  }
+  async function community() {
+    if (stored || unreadNow) return;
+    const want = !commLive();
+    if (plugin.enabled === want) return;
+    plugin.enabled = want;
+    if (want && !M) { try { M = await dnMoment(); } catch (_) {} }
+    sync();
+  }
   async function setOn(v) {
     plugin.enabled = !!v;
+    stored = true;   // a user's toggle is a choice (save() below writes it)
     if (v) { try { M = await dnMoment(); } catch (_) {} }
     if (!plugin._loaded) await plugin.load();
     sync();
@@ -659,6 +685,6 @@ var CAL = null;
   }
 
   if (ip && ip.plugins) { ip.plugins.calendar = plugin; }
-  CAL = Object.freeze({ plugin, boot, on, openView, openThisWeek, reveal, render, touched, buildSettings, keep, settingsTok, tok,
+  CAL = Object.freeze({ plugin, boot, on, community, openView, openThisWeek, reveal, render, touched, buildSettings, keep, settingsTok, tok,
     cfg: () => Object.assign({}, cfg), set, facts, isModal: () => !!modal });
 }
