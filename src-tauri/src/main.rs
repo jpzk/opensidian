@@ -3164,6 +3164,237 @@ fn recent_shown(list: Vec<String>) -> Vec<String> {
     out
 }
 
+/* ---- #577 the intro screen's row menu + folder drop ----
+   Every command here acts on a path the page NAMES, so each one first checks that the path is
+   an entry of the recent list as recent_vaults shows it (the registry): the page cannot make
+   them reveal, forget or rename an arbitrary directory. Remove from List is a config edit
+   only. Show in Files hands the folder to the OS opener as ONE argv entry (no shell, no
+   string building). Rename renames the vault FOLDER inside its parent (READY §2: refusals
+   a-g); a refusal changes nothing on disk or in the config. A drop is a one-shot ticket
+   (dropticket.rs) — the page never names the dropped path — and drop_vault only answers
+   which folder it was, after the Open Folder rules; the page then opens it through the same
+   pick_vault / open_vault_window as Open Folder, which apply vault_rules again. */
+
+/// the recent-list entry the page named, or Err (not a vault of the list)
+fn recent_entry(path: &str) -> Result<PathBuf, String> {
+    if recent_shown(read_cfg().1).iter().any(|p| p == path) {
+        Ok(PathBuf::from(path))
+    } else {
+        Err(format!("not in the recent vaults: {path}"))
+    }
+}
+
+/// Remove from List: forget the entry, never touch the folder
+#[tauri::command]
+fn forget_vault(path: String) -> Result<(), String> {
+    recent_entry(&path)?;
+    eprintln!("[introscreen] forget {path}");
+    cfg_try_update(&[cfgstore::Op::ForgetRecent(path)])
+}
+
+/// Show in Files: the vault folder in the OS file manager
+#[tauri::command]
+fn reveal_vault(path: String) -> Result<(), String> {
+    let p = recent_entry(&path)?;
+    let c = fs::canonicalize(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    vault_rules(&c)?;
+    if !sandbox::allows(&c) {
+        return Err(format!("sandboxed to {} — Show in Files works for this window's vault only", sandbox::confined_to().map(|r| r.display().to_string()).unwrap_or_default()));
+    }
+    reveal_now(&c)
+}
+
+#[cfg(unix)]
+fn reveal_now(dir: &Path) -> Result<(), String> {
+    let opener = if cfg!(target_os = "macos") { "/usr/bin/open" } else { desk_proc::OPENER };
+    // the evidence line the introscreen phase reads: program + the one argv entry
+    eprintln!("[introscreen] reveal {opener} argv={:?}", [dir]);
+    std::process::Command::new(opener)
+        .arg(dir)
+        .current_dir(desk_proc::OPENER_CWD)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{opener}: {e}"))
+}
+
+/// Windows: ShellExecuteW "explore" with the folder as its one parameter (no cmd.exe)
+#[cfg(windows)]
+fn reveal_now(dir: &Path) -> Result<(), String> {
+    let d = shown_vault_path(dir.to_path_buf());
+    eprintln!("[introscreen] reveal ShellExecuteW explore {:?}", d);
+    win_shell_execute(d.as_os_str(), "explore")
+}
+
+/// READY §2 b: a new vault folder name — one path component a person can type everywhere
+fn vault_name_ok(name: &str) -> Result<(), String> {
+    let bad = |why: &str| Err(format!("not a valid folder name ({why}): {name:?}"));
+    if name.is_empty() {
+        return bad("empty");
+    }
+    if name.trim() != name {
+        return bad("leading or trailing space");
+    }
+    if name == "." || name == ".." || name.starts_with('.') {
+        return bad("hidden or dot name");
+    }
+    if name.len() > 255 {
+        return bad("longer than 255 bytes");
+    }
+    if name.chars().any(|c| c == '/' || c == '\\' || c.is_control()) {
+        return bad("slash, backslash or control character");
+    }
+    if cfg!(windows) {
+        if name.chars().any(|c| "<>:\"|?*".contains(c)) || name.ends_with('.') {
+            return bad("character Windows does not allow");
+        }
+        let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let dev = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+            || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit());
+        if dev {
+            return bad("reserved device name");
+        }
+    }
+    Ok(())
+}
+
+/// rename that never replaces: Linux renameat2(RENAME_NOREPLACE) (a taken name = EEXIST from the
+/// kernel, no window between check and rename). A filesystem without it (EINVAL) and other OSes:
+/// the caller's check, then rename (documented race, READY §2 c).
+#[cfg(target_os = "linux")]
+fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    let (a, b) = (c(from)?, c(to)?);
+    // SAFETY: two NUL-terminated paths that outlive the call
+    let r = unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_NOREPLACE) };
+    if r == 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    if e.raw_os_error() == Some(libc::EINVAL) && fs::symlink_metadata(to).is_err() {
+        return fs::rename(from, to);
+    }
+    Err(e)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+    }
+    fs::rename(from, to)
+}
+
+/// same device as its parent (not a mount point); unknown = refused
+#[cfg(unix)]
+fn same_dev(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    matches!((fs::metadata(a), fs::metadata(b)), (Ok(x), Ok(y)) if x.dev() == y.dev())
+}
+#[cfg(not(unix))]
+fn same_dev(_: &Path, _: &Path) -> bool {
+    true
+}
+
+/// Rename...: the vault folder, inside its parent. Ok = the new path (as the list shows it)
+#[tauri::command]
+fn rename_vault(path: String, name: String) -> Result<String, String> {
+    let r = rename_vault_in(&vaultlock::env_lock_dir(), &path, &name);
+    match &r {
+        Ok(to) => eprintln!("[introscreen] rename {path:?} -> {to:?}"),
+        Err(e) => eprintln!("[introscreen] rename refused {path:?} -> {name:?}: {e}"),
+    }
+    r
+}
+
+fn rename_vault_in(locks: &Path, path: &str, name: &str) -> Result<String, String> {
+    // g: a confined window (landlock) renames nothing outside its vault, and the spawner has no
+    // rename op on purpose (READY §2 g)
+    if let Some(root) = sandbox::confined_to() {
+        return Err(format!("sandboxed to {} — rename the vault from the start window (no vault open)", root.display()));
+    }
+    let p = recent_entry(path)?; // a
+    vault_name_ok(name)?; // b
+    let meta = fs::symlink_metadata(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("{} is a symlink — rename the folder it points to instead", p.display())); // e
+    }
+    let canon = fs::canonicalize(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    vault_rules(&canon)?; // f
+    let parent = canon.parent().ok_or_else(|| format!("{} has no parent folder", canon.display()))?;
+    if !same_dev(&canon, parent) {
+        return Err(format!("{} is a mount point — not renamed", canon.display())); // e
+    }
+    let to = parent.join(name);
+    if to.file_name() != Some(std::ffi::OsStr::new(name)) || to.parent() != Some(parent) {
+        return Err(format!("not a valid folder name: {name:?}"));
+    }
+    vault_rules_new(&to)?; // f, for the target
+    if fs::symlink_metadata(&to).is_ok() {
+        return Err(format!("already exists: {}", to.display())); // c
+    }
+    // d: hold the vault's own lock across the rename: no window has it open, and none can
+    // open it until the folder has its new name
+    let lock = vaultlock::acquire_in(locks, &canon).map_err(|e| match e {
+        vaultlock::LockErr::Busy(_) => format!("{} is open in a window — close it first", canon.display()),
+        e => e.to_string(),
+    })?;
+    let done = rename_noreplace(&canon, &to).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => format!("already exists: {}", to.display()),
+        _ => format!("rename failed: {e}"),
+    });
+    drop(lock);
+    done?;
+    let shown = shown_vault_path(to).display().to_string();
+    let mut ops = vec![cfgstore::Op::RenameRecent { from: path.to_string(), to: shown.clone() }];
+    if canon.display().to_string() != path {
+        ops.push(cfgstore::Op::RenameRecent { from: canon.display().to_string(), to: shown.clone() });
+    }
+    cfg_try_update(&ops).map_err(|e| format!("renamed on disk to {shown}, but the recent list was not updated: {e}"))?;
+    Ok(shown)
+}
+
+/// the vault rules for a path that does not exist yet (vault_rules wants a directory)
+fn vault_rules_new(p: &Path) -> Result<(), String> {
+    if !picker_allows(p) {
+        return Err(format!("not allowed as a vault: {}", p.display()));
+    }
+    Ok(())
+}
+
+/// a folder dropped onto the intro screen: the ticket's ONE path, a directory, canonical, under
+/// the Open Folder rules. Ok = the folder; the page opens it like Open Folder does.
+#[tauri::command]
+fn drop_vault(win: tauri::Window, ticket: String) -> Result<String, String> {
+    let paths = dropticket::take(win.label(), &ticket).map_err(|e| e.say())?;
+    let r = drop_vault_paths(&paths);
+    match &r {
+        Ok(p) => eprintln!("[introscreen] drop opens {p:?}"),
+        Err(e) => eprintln!("[introscreen] drop refused: {e}"),
+    }
+    r
+}
+
+fn drop_vault_paths(paths: &[PathBuf]) -> Result<String, String> {
+    let p = match paths {
+        [p] => p,
+        [] => return Err("nothing was dropped".into()),
+        _ => return Err(format!("{} items dropped — drop ONE folder to open it as a vault", paths.len())),
+    };
+    if !p.is_absolute() {
+        return Err("not a local folder".into());
+    }
+    let c = fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    if !c.is_dir() {
+        return Err(format!("{} is a file — drop a folder to open it as a vault", c.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
+    }
+    vault_rules(&c)?;
+    Ok(shown_vault_path(c).display().to_string())
+}
+
 /// the BOOT picker's one bind (vaultbleed: Err once this process has a vault —
 /// an open window opens other vaults with open_vault_window, a new process)
 #[tauri::command]
@@ -11546,7 +11777,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
@@ -11606,6 +11837,70 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #577 READY §2 b: the new name of a vault folder is one plain path component
+    #[test]
+    fn intro_rename_name_rules() {
+        for ok in ["Vault 07", "notes-2", "Ünïcødé", "a.b"] {
+            assert_eq!(vault_name_ok(ok), Ok(()), "{ok:?}");
+        }
+        for bad in ["", " x", "x ", ".", "..", ".hidden", "a/b", "a\\b", "a\0b", "a\nb", &"x".repeat(256)] {
+            assert!(vault_name_ok(bad).is_err(), "{bad:?} must be refused");
+        }
+    }
+
+    /// #577: a drop opens exactly ONE existing directory under the vault rules
+    #[test]
+    fn intro_drop_takes_one_folder_only() {
+        let d = std::env::temp_dir().join(format!("opensidian-introdrop-{}", std::process::id()));
+        let (a, b, f) = (d.join("A"), d.join("B"), d.join("note.md"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::write(&f, "x").unwrap();
+        assert_eq!(drop_vault_paths(std::slice::from_ref(&a)), Ok(fs::canonicalize(&a).unwrap().display().to_string()));
+        assert!(drop_vault_paths(&[]).is_err());
+        assert!(drop_vault_paths(&[a.clone(), b.clone()]).unwrap_err().contains("2 items"));
+        assert!(drop_vault_paths(&[f]).unwrap_err().contains("is a file"));
+        assert!(drop_vault_paths(&[d.join("gone")]).is_err());
+        assert!(drop_vault_paths(&[PathBuf::from("rel")]).is_err());
+        #[cfg(unix)]
+        assert!(drop_vault_paths(&[PathBuf::from("/etc")]).unwrap_err().contains("not allowed"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #577 READY §2 c: a taken name is refused by the rename itself, and nothing moves
+    #[test]
+    fn intro_rename_never_replaces() {
+        let d = std::env::temp_dir().join(format!("opensidian-introren-{}", std::process::id()));
+        let (a, b, c) = (d.join("A"), d.join("B"), d.join("C"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap(); // EMPTY: plain rename(2) would silently replace it
+        fs::write(a.join("n.md"), "keep").unwrap();
+        assert!(rename_noreplace(&a, &b).is_err(), "an existing (even empty) target must be refused");
+        assert_eq!(fs::read_to_string(a.join("n.md")).unwrap(), "keep");
+        assert!(b.read_dir().unwrap().next().is_none(), "the target is untouched");
+        rename_noreplace(&a, &c).unwrap();
+        assert!(!a.exists() && c.join("n.md").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #577: the row-menu commands are registered, and each one names the registry first
+    #[test]
+    fn intro_commands_registered_and_registry_gated() {
+        let src = include_str!("main.rs");
+        for c in ["forget_vault", "reveal_vault", "rename_vault", "drop_vault"] {
+            assert!(src.contains(&format!(" {c}, ")), "{c} must be in the invoke handler");
+        }
+        for (f, first) in [("fn forget_vault(", "recent_entry(&path)?"), ("fn reveal_vault(", "recent_entry(&path)?"), ("fn rename_vault_in(", "recent_entry(path)?"), ("fn drop_vault(", "dropticket::take(")] {
+            let body = &src[src.find(f).expect(f)..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            assert!(body.contains(first), "{f} must start from {first}");
+        }
+        // Show in Files: argv, never a shell
+        let rv = &src[src.find("#[cfg(unix)]\nfn reveal_now(").unwrap()..];
+        let rv = &rv[..rv.find("\n}\n").unwrap()];
+        assert!(rv.contains(".arg(dir)") && !rv.contains("\"sh\"") && !rv.contains("-c"));
+    }
 
     /// Windows: a PDF card's frame fills the card instead of following its width, or the
     /// 15 px WebView2 scrollbar makes it loop between two sizes (the card flickers). The
