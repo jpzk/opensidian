@@ -729,3 +729,28 @@ sec-ld-restart = لاک ڈاؤن ری اسٹارٹ کے بعد لاگو ہوتا
 sec-ld-cancel = منسوخ کریں
 sec-ld-later = آن کریں، بعد میں ری اسٹارٹ کریں
 sec-ld-now = آن کریں اور ابھی ری اسٹارٹ کریں
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = فولڈر بک مارک کوئی ٹیب نہیں کھولتا: فولڈر دکھانے کے لیے قطار پر کلک کریں
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = فولڈر کو خود اس میں یا اس کے کسی ذیلی فولڈر میں منتقل نہیں کیا جا سکتا:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = فولڈر کے نام میں سلیش، بیک سلیش یا کولن نہیں ہو سکتا، اور یہ نقطے سے شروع نہیں ہو سکتا
+menu-are-you-sure-you-want-to-delete = کیا آپ واقعی حذف کرنا چاہتے ہیں
+menu-copy-paths = پاتھ کاپی کریں
+menu-delete-stopped = حذف کرنا رک گیا:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = حذف ہو گیا۔ وہ فولڈر رکھے گئے جن میں اب بھی ایسی فائلیں ہیں جو یہ ایپ نہیں دکھاتی:
+menu-move-stopped = منتقلی رک گئی:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = منتقل ہو گیا۔ وہ فولڈر رکھے گئے جن میں اب بھی ایسی فائلیں ہیں جو یہ ایپ نہیں دکھاتی:
+menu-not-deleted-this-app-has-no-delete-for-these-files = حذف نہیں ہوا: یہ ایپ ان فائلوں کو حذف نہیں کر سکتی:
+menu-not-in-this-vault = اس والٹ میں نہیں:
+menu-remove-bookmark = بک مارک ہٹائیں
+menu-select-one-item-to-rename-it = نام بدلنے کے لیے صرف ایک آئٹم منتخب کریں
+menu-select-one-item-to-show-it = دکھانے کے لیے صرف ایک آئٹم منتخب کریں
+menu-the-target-is-not-a-folder-of-this-vault = ہدف اس والٹ کا فولڈر نہیں ہے
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = ہدف میں اسی نام کی فائل یا فولڈر پہلے سے موجود ہے:
+menu-they-will-be-moved-to-trash-in-this-vault = انہیں اس والٹ کے .trash میں منتقل کر دیا جائے گا۔
+menu-files = فائلیں
+menu-files-deleted = فائلیں حذف ہوئیں
+menu-files-moved = فائلیں منتقل ہوئیں
+menu-folders = فولڈر
+menu-items = آئٹم

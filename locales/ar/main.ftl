@@ -729,3 +729,28 @@ sec-ld-restart = يُطبَّق الإقفال بعد إعادة التشغيل:
 sec-ld-cancel = إلغاء
 sec-ld-later = تفعيل، وإعادة التشغيل لاحقًا
 sec-ld-now = تفعيل وإعادة التشغيل الآن
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = إشارة المجلد المرجعية لا تفتح تبويبًا: انقر على الصف لإظهار المجلد
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = لا يمكن نقل مجلد إلى نفسه أو إلى أحد مجلداته الفرعية:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = لا يمكن أن يحتوي اسم المجلد على شرطة مائلة أو شرطة مائلة عكسية أو نقطتين، ولا أن يبدأ بنقطة
+menu-are-you-sure-you-want-to-delete = هل أنت متأكد أنك تريد حذف
+menu-copy-paths = نسخ المسارات
+menu-delete-stopped = توقف الحذف:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = تم الحذف. احتُفظ بالمجلدات التي لا تزال تحتوي على ملفات لا يعرضها هذا التطبيق:
+menu-move-stopped = توقف النقل:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = تم النقل. احتُفظ بالمجلدات التي لا تزال تحتوي على ملفات لا يعرضها هذا التطبيق:
+menu-not-deleted-this-app-has-no-delete-for-these-files = لم يُحذف: لا يستطيع هذا التطبيق حذف هذه الملفات:
+menu-not-in-this-vault = ليس في هذا الخزنة:
+menu-remove-bookmark = إزالة الإشارة المرجعية
+menu-select-one-item-to-rename-it = حدد عنصرًا واحدًا لإعادة تسميته
+menu-select-one-item-to-show-it = حدد عنصرًا واحدًا لإظهاره
+menu-the-target-is-not-a-folder-of-this-vault = الهدف ليس مجلدًا في هذا الخزنة
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = يوجد بالفعل ملف أو مجلد بالاسم نفسه في الهدف:
+menu-they-will-be-moved-to-trash-in-this-vault = سيتم نقلها إلى .trash في هذا الخزنة.
+menu-files = ملفات
+menu-files-deleted = ملفات حُذفت
+menu-files-moved = ملفات نُقلت
+menu-folders = مجلدات
+menu-items = عناصر

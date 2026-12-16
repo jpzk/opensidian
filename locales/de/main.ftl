@@ -729,3 +729,28 @@ sec-ld-restart = Die Blockierung gilt nach einem Neustart: Der JavaScript-JIT wi
 sec-ld-cancel = Abbrechen
 sec-ld-later = Einschalten, später neu starten
 sec-ld-now = Einschalten und jetzt neu starten
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = Ein Ordner-Lesezeichen öffnet keinen Tab: Klicke auf die Zeile, um den Ordner anzuzeigen
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = Ein Ordner kann nicht in sich selbst oder in einen seiner Unterordner verschoben werden:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = Ein Ordnername darf keinen Schrägstrich, keinen Backslash und keinen Doppelpunkt enthalten und nicht mit einem Punkt beginnen
+menu-are-you-sure-you-want-to-delete = Möchtest du wirklich löschen:
+menu-copy-paths = Pfade kopieren
+menu-delete-stopped = Löschen abgebrochen:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Gelöscht. Ordner mit Dateien, die diese App nicht auflistet, wurden behalten:
+menu-move-stopped = Verschieben abgebrochen:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Verschoben. Ordner mit Dateien, die diese App nicht auflistet, wurden behalten:
+menu-not-deleted-this-app-has-no-delete-for-these-files = Nicht gelöscht: Diese App kann diese Dateien nicht löschen:
+menu-not-in-this-vault = Nicht in diesem Vault:
+menu-remove-bookmark = Lesezeichen entfernen
+menu-select-one-item-to-rename-it = Wähle ein einzelnes Element zum Umbenennen
+menu-select-one-item-to-show-it = Wähle ein einzelnes Element zum Anzeigen
+menu-the-target-is-not-a-folder-of-this-vault = Das Ziel ist kein Ordner dieses Vaults
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Im Ziel gibt es bereits eine Datei oder einen Ordner mit diesem Namen:
+menu-they-will-be-moved-to-trash-in-this-vault = Sie werden in den Ordner .trash dieses Vaults verschoben.
+menu-files = Dateien
+menu-files-deleted = Dateien gelöscht
+menu-files-moved = Dateien verschoben
+menu-folders = Ordner
+menu-items = Elemente

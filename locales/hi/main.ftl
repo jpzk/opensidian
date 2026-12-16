@@ -729,3 +729,28 @@ sec-ld-restart = लॉकडाउन रीस्टार्ट के बा
 sec-ld-cancel = रद्द करें
 sec-ld-later = चालू करें, बाद में रीस्टार्ट करें
 sec-ld-now = चालू करें और अभी रीस्टार्ट करें
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = फ़ोल्डर बुकमार्क कोई टैब नहीं खोलता: फ़ोल्डर दिखाने के लिए पंक्ति पर क्लिक करें
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = फ़ोल्डर को उसी में या उसके किसी सबफ़ोल्डर में नहीं ले जाया जा सकता:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = फ़ोल्डर के नाम में स्लैश, बैकस्लैश या कोलन नहीं हो सकता, और वह बिंदु से शुरू नहीं हो सकता
+menu-are-you-sure-you-want-to-delete = क्या आप सचमुच हटाना चाहते हैं
+menu-copy-paths = पाथ कॉपी करें
+menu-delete-stopped = हटाना रुका:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = हटा दिया गया। जिन फ़ोल्डरों में अब भी ऐसी फ़ाइलें हैं जिन्हें यह ऐप सूचीबद्ध नहीं करता, वे रखे गए:
+menu-move-stopped = ले जाना रुका:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = ले जाया गया। जिन फ़ोल्डरों में अब भी ऐसी फ़ाइलें हैं जिन्हें यह ऐप सूचीबद्ध नहीं करता, वे रखे गए:
+menu-not-deleted-this-app-has-no-delete-for-these-files = नहीं हटाया गया: यह ऐप इन फ़ाइलों को नहीं हटा सकता:
+menu-not-in-this-vault = इस वॉल्ट में नहीं:
+menu-remove-bookmark = बुकमार्क हटाएँ
+menu-select-one-item-to-rename-it = नाम बदलने के लिए केवल एक आइटम चुनें
+menu-select-one-item-to-show-it = दिखाने के लिए केवल एक आइटम चुनें
+menu-the-target-is-not-a-folder-of-this-vault = लक्ष्य इस वॉल्ट का फ़ोल्डर नहीं है
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = लक्ष्य में इसी नाम की फ़ाइल या फ़ोल्डर पहले से है:
+menu-they-will-be-moved-to-trash-in-this-vault = इन्हें इस वॉल्ट के .trash में ले जाया जाएगा।
+menu-files = फ़ाइलें
+menu-files-deleted = फ़ाइलें हटाई गईं
+menu-files-moved = फ़ाइलें ले जाई गईं
+menu-folders = फ़ोल्डर
+menu-items = आइटम

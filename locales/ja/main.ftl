@@ -725,3 +725,28 @@ sec-ld-restart = ロックダウンは再起動後に適用されます: JavaScr
 sec-ld-cancel = キャンセル
 sec-ld-later = オンにして、後で再起動
 sec-ld-now = オンにして今すぐ再起動
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = フォルダーのブックマークはタブを開きません: 行をクリックするとフォルダーを表示します
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = フォルダーをそれ自身またはそのサブフォルダーに移動することはできません:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = フォルダー名にスラッシュ、バックスラッシュ、コロンは使えず、ドットで始めることもできません
+menu-are-you-sure-you-want-to-delete = 本当に削除しますか:
+menu-copy-paths = パスをコピー
+menu-delete-stopped = 削除を中止しました:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = 削除しました。このアプリが一覧に表示しないファイルを含むフォルダーは残されました:
+menu-move-stopped = 移動を中止しました:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = 移動しました。このアプリが一覧に表示しないファイルを含むフォルダーは残されました:
+menu-not-deleted-this-app-has-no-delete-for-these-files = 削除されませんでした: このアプリはこれらのファイルを削除できません:
+menu-not-in-this-vault = この保管庫にありません:
+menu-remove-bookmark = ブックマークを削除
+menu-select-one-item-to-rename-it = 名前を変更するには項目を1つだけ選択してください
+menu-select-one-item-to-show-it = 表示するには項目を1つだけ選択してください
+menu-the-target-is-not-a-folder-of-this-vault = 移動先はこの保管庫のフォルダーではありません
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = 移動先に同じ名前のファイルまたはフォルダーが既にあります:
+menu-they-will-be-moved-to-trash-in-this-vault = この保管庫の .trash に移動されます。
+menu-files = ファイル
+menu-files-deleted = ファイルを削除しました
+menu-files-moved = ファイルを移動しました
+menu-folders = フォルダー
+menu-items = 項目

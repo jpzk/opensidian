@@ -729,3 +729,28 @@ sec-ld-restart = قفل کامل پس از راه‌اندازی مجدد اعم
 sec-ld-cancel = انصراف
 sec-ld-later = روشن کردن، راه‌اندازی مجدد بعداً
 sec-ld-now = روشن کردن و راه‌اندازی مجدد اکنون
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = نشانک پوشه زبانه‌ای باز نمی‌کند: برای نمایش پوشه روی ردیف کلیک کنید
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = پوشه را نمی‌توان به درون خودش یا یکی از زیرپوشه‌هایش منتقل کرد:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = نام پوشه نمی‌تواند اسلش، بک‌اسلش یا دونقطه داشته باشد یا با نقطه شروع شود
+menu-are-you-sure-you-want-to-delete = آیا مطمئن هستید که می‌خواهید حذف کنید
+menu-copy-paths = کپی مسیرها
+menu-delete-stopped = حذف متوقف شد:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = حذف شد. پوشه‌هایی که هنوز فایل‌هایی دارند که این برنامه نشان نمی‌دهد نگه داشته شدند:
+menu-move-stopped = انتقال متوقف شد:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = منتقل شد. پوشه‌هایی که هنوز فایل‌هایی دارند که این برنامه نشان نمی‌دهد نگه داشته شدند:
+menu-not-deleted-this-app-has-no-delete-for-these-files = حذف نشد: این برنامه نمی‌تواند این فایل‌ها را حذف کند:
+menu-not-in-this-vault = در این گاوصندوق نیست:
+menu-remove-bookmark = حذف نشانک
+menu-select-one-item-to-rename-it = برای تغییر نام فقط یک مورد را انتخاب کنید
+menu-select-one-item-to-show-it = برای نمایش فقط یک مورد را انتخاب کنید
+menu-the-target-is-not-a-folder-of-this-vault = مقصد پوشه‌ای از این گاوصندوق نیست
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = در مقصد فایل یا پوشه‌ای با همین نام وجود دارد:
+menu-they-will-be-moved-to-trash-in-this-vault = به .trash در این گاوصندوق منتقل می‌شوند.
+menu-files = فایل
+menu-files-deleted = فایل حذف شد
+menu-files-moved = فایل منتقل شد
+menu-folders = پوشه
+menu-items = مورد

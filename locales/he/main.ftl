@@ -729,3 +729,28 @@ sec-ld-restart = מצב הנעילה חל אחרי הפעלה מחדש: ה-JIT �
 sec-ld-cancel = ביטול
 sec-ld-later = להפעיל, הפעלה מחדש מאוחר יותר
 sec-ld-now = להפעיל ולהפעיל מחדש עכשיו
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = סימנייה של תיקייה לא פותחת כרטיסייה: לחצו על השורה כדי להציג את התיקייה
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = לא ניתן להעביר תיקייה לתוך עצמה או לתוך אחת מתתי־התיקיות שלה:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = שם תיקייה לא יכול להכיל לוכסן, לוכסן הפוך או נקודתיים, ולא להתחיל בנקודה
+menu-are-you-sure-you-want-to-delete = האם אתם בטוחים שברצונכם למחוק
+menu-copy-paths = העתקת נתיבים
+menu-delete-stopped = המחיקה נעצרה:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = נמחק. תיקיות שעדיין מכילות קבצים שהאפליקציה לא מציגה נשמרו:
+menu-move-stopped = ההעברה נעצרה:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = הועבר. תיקיות שעדיין מכילות קבצים שהאפליקציה לא מציגה נשמרו:
+menu-not-deleted-this-app-has-no-delete-for-these-files = לא נמחק: האפליקציה לא יכולה למחוק את הקבצים האלה:
+menu-not-in-this-vault = לא בכספת הזו:
+menu-remove-bookmark = הסרת סימנייה
+menu-select-one-item-to-rename-it = בחרו פריט אחד בלבד כדי לשנות את שמו
+menu-select-one-item-to-show-it = בחרו פריט אחד בלבד כדי להציג אותו
+menu-the-target-is-not-a-folder-of-this-vault = היעד אינו תיקייה בכספת הזו
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = כבר קיים ביעד קובץ או תיקייה באותו שם:
+menu-they-will-be-moved-to-trash-in-this-vault = הם יועברו אל .trash בכספת הזו.
+menu-files = קבצים
+menu-files-deleted = קבצים נמחקו
+menu-files-moved = קבצים הועברו
+menu-folders = תיקיות
+menu-items = פריטים

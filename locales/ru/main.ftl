@@ -725,3 +725,28 @@ sec-ld-restart = Изоляция применяется после переза
 sec-ld-cancel = Отмена
 sec-ld-later = Включить, перезапустить позже
 sec-ld-now = Включить и перезапустить сейчас
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = Закладка на папку не открывает вкладку: нажмите на строку, чтобы показать папку
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = Папку нельзя переместить в саму себя или в одну из её подпапок:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = Имя папки не может содержать косую черту, обратную косую черту или двоеточие и не может начинаться с точки
+menu-are-you-sure-you-want-to-delete = Вы действительно хотите удалить
+menu-copy-paths = Копировать пути
+menu-delete-stopped = Удаление остановлено:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Удалено. Папки, в которых остались файлы, не показываемые этим приложением, сохранены:
+menu-move-stopped = Перемещение остановлено:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Перемещено. Папки, в которых остались файлы, не показываемые этим приложением, сохранены:
+menu-not-deleted-this-app-has-no-delete-for-these-files = Не удалено: это приложение не может удалить эти файлы:
+menu-not-in-this-vault = Не в этом хранилище:
+menu-remove-bookmark = Удалить закладку
+menu-select-one-item-to-rename-it = Выберите один элемент, чтобы переименовать его
+menu-select-one-item-to-show-it = Выберите один элемент, чтобы показать его
+menu-the-target-is-not-a-folder-of-this-vault = Цель не является папкой этого хранилища
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = В цели уже есть файл или папка с таким именем:
+menu-they-will-be-moved-to-trash-in-this-vault = Они будут перемещены в .trash этого хранилища.
+menu-files = файлов
+menu-files-deleted = файлов удалено
+menu-files-moved = файлов перемещено
+menu-folders = папок
+menu-items = элементов

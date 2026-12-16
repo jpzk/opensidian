@@ -725,3 +725,28 @@ sec-ld-restart = 차단 모드는 다시 시작한 뒤 적용됩니다: JavaScri
 sec-ld-cancel = 취소
 sec-ld-later = 켜고 나중에 다시 시작
 sec-ld-now = 켜고 지금 다시 시작
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = 폴더 북마크는 탭을 열지 않습니다: 행을 클릭하면 폴더를 표시합니다
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = 폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = 폴더 이름에는 슬래시, 백슬래시, 콜론을 쓸 수 없으며 점으로 시작할 수 없습니다
+menu-are-you-sure-you-want-to-delete = 정말 삭제하시겠습니까:
+menu-copy-paths = 경로 복사
+menu-delete-stopped = 삭제 중단:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = 삭제했습니다. 이 앱이 목록에 표시하지 않는 파일이 남은 폴더는 유지했습니다:
+menu-move-stopped = 이동 중단:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = 이동했습니다. 이 앱이 목록에 표시하지 않는 파일이 남은 폴더는 유지했습니다:
+menu-not-deleted-this-app-has-no-delete-for-these-files = 삭제되지 않음: 이 앱은 다음 파일을 삭제할 수 없습니다:
+menu-not-in-this-vault = 이 보관함에 없음:
+menu-remove-bookmark = 북마크 제거
+menu-select-one-item-to-rename-it = 이름을 바꾸려면 항목 하나만 선택하세요
+menu-select-one-item-to-show-it = 표시하려면 항목 하나만 선택하세요
+menu-the-target-is-not-a-folder-of-this-vault = 대상이 이 보관함의 폴더가 아닙니다
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = 대상에 같은 이름의 파일 또는 폴더가 이미 있습니다:
+menu-they-will-be-moved-to-trash-in-this-vault = 이 보관함의 .trash로 이동됩니다.
+menu-files = 파일
+menu-files-deleted = 파일 삭제됨
+menu-files-moved = 파일 이동됨
+menu-folders = 폴더
+menu-items = 항목

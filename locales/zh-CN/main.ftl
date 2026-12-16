@@ -725,3 +725,28 @@ sec-ld-restart = 锁定模式在重启后生效：JavaScript JIT 仅在应用启
 sec-ld-cancel = 取消
 sec-ld-later = 开启，稍后重启
 sec-ld-now = 开启并立即重启
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = 文件夹书签不会打开标签页：点击该行即可显示文件夹
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = 文件夹不能移动到自身或其子文件夹中：
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = 文件夹名称不能包含斜杠、反斜杠或冒号，也不能以点开头
+menu-are-you-sure-you-want-to-delete = 确定要删除
+menu-copy-paths = 复制路径
+menu-delete-stopped = 删除已停止：
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = 已删除。仍包含本应用未列出文件的文件夹已保留：
+menu-move-stopped = 移动已停止：
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = 已移动。仍包含本应用未列出文件的文件夹已保留：
+menu-not-deleted-this-app-has-no-delete-for-these-files = 未删除：本应用无法删除这些文件：
+menu-not-in-this-vault = 不在此仓库中：
+menu-remove-bookmark = 移除书签
+menu-select-one-item-to-rename-it = 请只选择一项以重命名
+menu-select-one-item-to-show-it = 请只选择一项以显示
+menu-the-target-is-not-a-folder-of-this-vault = 目标不是此仓库中的文件夹
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = 目标中已存在同名的文件或文件夹：
+menu-they-will-be-moved-to-trash-in-this-vault = 它们将被移到此仓库的 .trash 中。
+menu-files = 个文件
+menu-files-deleted = 个文件已删除
+menu-files-moved = 个文件已移动
+menu-folders = 个文件夹
+menu-items = 项
