@@ -29,8 +29,12 @@ fn mac_hides_the_whole_right_window_strip() {
     assert!(r.contains("display: none"), "#wframe must not render on macOS: {r}");
     // the old rule hid only the buttons and left the painted 140x32 block behind
     assert!(!css.contains("html.os-mac #wframe > button"), "button-only hide is the #275 bug");
-    let r = rule(&css, "html.os-mac #rtabs.wfinset, html.os-mac .tabbar.wfinset");
+    let r = rule(&css, "html.os-mac .tabbar.wfinset");
     assert!(r.contains("padding-right: 0"), "no reserved right-side controls area on macOS: {r}");
+    // #580: the right sidebar tab row reserves the controls corner with a float (::before), not padding
+    let r = rule(&css, "html.os-mac #rtabs.wfinset::before");
+    assert!(r.contains("display: none"), "no reserved right-side controls corner on macOS: {r}");
+    assert!(!rule(&css, "#rtabs.wfinset").contains("padding-right"), "#580: padding would reserve 140px on EVERY wrapped row");
     // the left inset for the traffic lights stays
     assert!(rule(&css, "html.os-mac #ribbon").contains("padding-top: 30px"));
     assert!(rule(&css, "html.os-mac #stabs").contains("padding-top: 30px"));
@@ -44,7 +48,16 @@ fn linux_windows_keep_the_strip_and_its_reservation() {
               "background: var(--titlebar-bg, var(--tab-container-background))"] {
         assert!(w.contains(d), "#wframe lost `{d}`: {w}");
     }
-    assert!(rule(&css, "#rtabs.wfinset").contains("padding-right: min(140px, calc(100% - 6px))"));
+    // #580: the right sidebar tab row WRAPS; only its FIRST row is beside the 140x32 strip, so the
+    // reservation is a 134x26 float corner (the strip minus the row's 6px end/top padding), capped at
+    // the row width, that the floated tabs flow around (rows 2+ get the full width)
+    let r = rule(&css, "#rtabs.wfinset::before");
+    for d in ["content: \"\"", "float: right", "width: min(134px, 100%)", "height: 26px"] {
+        assert!(r.contains(d), "#rtabs.wfinset::before lost `{d}`: {r}");
+    }
+    assert!(rule(&css, "#rtabs.wfinset").contains("display: flow-root"), "the row must grow with its wrapped floats");
+    assert!(rule(&css, "#rtabs.wfinset > .stab").contains("float: left"));
+    assert!(rule(&css, "html[dir=rtl] #rtabs.wfinset::before").contains("display: none"), "RTL: the right sidebar is at the left edge, away from the strip");
     assert!(rule(&css, ".tabbar.wfinset").contains("padding-right: min(140px, 100%)"));
     // every macOS-only rule is scoped to html.os-mac, which only a Mac platform sets
     for l in css.lines().filter(|l| l.contains("#wframe") && l.contains("display: none")) {
