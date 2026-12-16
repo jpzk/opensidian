@@ -2444,6 +2444,10 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 /* themematch: text selection paints from --text-selection (the accent
    at .2 light / .33 dark, see the tokens); without this the engine default blue showed */
 ::selection { background-color: var(--text-selection) }
+/* gh #573: a WHOLE selected line (Ed lp build adds .selfull) is one band across the row, marker area and empty
+   lines included; its glyphs' own ::selection is cleared so the band is not painted twice */
+.lp .lprow.selfull { background-color: var(--text-selection) }
+.lp .lprow.selfull::selection, .lp .lprow.selfull ::selection { background-color: transparent }
 
 /* ---------- pdfembed: PDF EMBED FRAME (both engines, one element) ----------
    Stock geometry from recon (harness docs/recon-pdfembed/README.md): full

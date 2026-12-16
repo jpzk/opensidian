@@ -3929,7 +3929,11 @@ Ed.lpExt = function (v, G) {
         // #333: the caret line also carries `cm-active`, the class stock 1.13.7 puts on it (its DOM: "cm-line cm-active"),
         // so a theme's active-line rule (Gruvbox `.cm-active`, Solarized `body:not(.disable-…)
         // .cm-active`) has a target. Our own CSS paints nothing on it: with no theme rule the line looks as before.
-        out.push(ld((whole ? Ed.lpParse(g, "x").cls : P.cls) + (frs.has(ln.number) ? " HyperMD-codeblock" : "") + (ln.number === cur ? " " + Ed.ACTIVE_LINE : "") + tcr + fl).range(ln.from));
+        // gh #573: a line the selection covers WHOLE (an empty line inside it too) is painted as one full-width
+        // band (style.css .selfull); the native ::selection alone paints only the glyph runs: ragged right
+        // edge, nothing on an empty line or left of a list marker, and a gap between line boxes.
+        const sf = !sel.empty && sel.from <= ln.from && sel.to >= ln.to && (ln.length > 0 || sel.to > ln.to) ? " selfull" : "";
+        out.push(ld((whole ? Ed.lpParse(g, "x").cls : P.cls) + (frs.has(ln.number) ? " HyperMD-codeblock" : "") + (ln.number === cur ? " " + Ed.ACTIVE_LINE : "") + tcr + fl + sf).range(ln.from));
         const emit = i => {
           const x = P.els[i];
           if (x.e > x.s && !(ors && hit(ors, x.s, x.e))) out.push(Ed.lpMk(x, !!(rv && rv.has(i)), src).range(ln.from + x.s, ln.from + x.e));
