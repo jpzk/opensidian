@@ -244,6 +244,24 @@
       const t = fileAppState && typeof fileAppState === "object" ? fileAppState.theme : null;
       return t === "dark" ? "dark" : "light";
     };
+    /* the welcome screen of a new drawing: logo + heading + the three hints, no centre menu (see the children prop).
+       Built once per Excalidraw bundle so React sees the same component types on every render */
+    const welcomeMemo = new WeakMap();
+    const welcomeEl = Ex => {
+      const W = Ex && Ex.WelcomeScreen, R = Ex && Ex.React;
+      if (!W || !R || !W.Center || !W.Center.Logo || !W.Center.Heading) return undefined;
+      if (welcomeMemo.has(Ex)) return welcomeMemo.get(Ex);
+      const h = R.createElement, useT = typeof Ex.useI18n === "function" ? Ex.useI18n : null;
+      const Heading = () => h(W.Center.Heading, null, useT ? useT().t("welcomeScreen.defaults.center_heading") : "");
+      const hints = W.Hints || {};
+      const el = h(W, null,
+        h(W.Center, null, h(W.Center.Logo), h(Heading)),
+        hints.MenuHint ? h(hints.MenuHint) : null,
+        hints.ToolbarHint ? h(hints.ToolbarHint) : null,
+        hints.HelpHint ? h(hints.HelpHint) : null);
+      welcomeMemo.set(Ex, el);
+      return el;
+    };
     /* the options applied to a freshly mounted editor through updateScene (never in initialData: the editor gets
        only the file's persistent appState there), so the user can still switch mode / pen / export choices */
     const optAppState = theme => {
@@ -531,8 +549,11 @@
           initialData: { elements: s.elements || [], appState: Object.assign(persistAppState(this.Ex, s.appState), { theme }), files: s.files || {} },
           theme,
           langCode: deps.lang ? deps.lang() : "en",
-          // goal excal-settings: Show splash screen in new drawings = upstream's welcome screen (shown on an empty scene only)
-          children: opt("showSplashscreen") && this.Ex && this.Ex.WelcomeScreen ? this.Ex.React.createElement(this.Ex.WelcomeScreen) : undefined,
+          /* goal excal-settings: Show splash screen in new drawings = upstream's welcome screen (shown on an empty scene
+             only), WITHOUT its centre menu: "Load scene" opens a file picker outside the vault (file access stays
+             vault-confined, excal_io) and the clickable menu sits in the middle of the canvas, where a first click
+             to start drawing landed on it. Logo, heading and the hints stay; Help remains on "?" and the main menu */
+          children: opt("showSplashscreen") ? welcomeEl(this.Ex) : undefined,
           excalidrawAPI: api => {
             if (mid !== this.mid || !api) return;
             /* React's concurrent render may construct Excalidraw more than once and discard all but one instance:
@@ -739,10 +760,11 @@
         if (!s) return "";
         const b = v => (v ? 1 : 0);
         let ws = 0; try { ws = b(this.hostEl.querySelector && this.hostEl.querySelector(".welcome-screen-center")); } catch (_) {}
+        let wsm = 0; try { wsm = this.hostEl.querySelectorAll ? this.hostEl.querySelectorAll(".welcome-screen-menu-item").length : 0; } catch (_) {}   // centre menu items (none: no outside-vault Load scene)
         const z = s.zoom && typeof s.zoom.value === "number" ? Math.round(s.zoom.value * 100) / 100 : -1;
         return " [exopt:zen=" + b(s.zenModeEnabled) + "|view=" + b(s.viewModeEnabled) + "|pen=" + b(s.penMode) + "|emb=" + b(s.exportEmbedScene) +
           "|scale=" + (s.exportScale || 0) + "|bg=" + b(s.exportBackground) + "|dark=" + b(s.exportWithDarkMode) + "|zoom=" + z +
-          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "]";
+          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "|wsm=" + wsm + "]";
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
