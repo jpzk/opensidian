@@ -3196,6 +3196,7 @@ fn forget_vault(path: String) -> Result<(), String> {
 #[tauri::command]
 fn reveal_vault(path: String) -> Result<(), String> {
     let p = recent_entry(&path)?;
+    vault_rules(&p)?; // #504: gate the path AS LISTED — its canonical form hides a symlink from link_gate
     let c = fs::canonicalize(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     vault_rules(&c)?;
     if !sandbox::allows(&c) {
@@ -3322,6 +3323,7 @@ fn rename_vault_in(locks: &Path, path: &str, name: &str) -> Result<String, Strin
     if meta.file_type().is_symlink() {
         return Err(format!("{} is a symlink — rename the folder it points to instead", p.display())); // e
     }
+    vault_rules(&p)?; // f + #504: gate the path AS LISTED (an ancestor symlink is invisible once canonical)
     let canon = fs::canonicalize(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     vault_rules(&canon)?; // f
     let parent = canon.parent().ok_or_else(|| format!("{} has no parent folder", canon.display()))?;
@@ -3391,6 +3393,7 @@ fn drop_vault_paths(paths: &[PathBuf]) -> Result<String, String> {
     if !c.is_dir() {
         return Err(format!("{} is a file — drop a folder to open it as a vault", c.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
     }
+    vault_rules(p)?; // #504: gate the path AS DROPPED — its canonical form hides a symlink from link_gate
     vault_rules(&c)?;
     Ok(shown_vault_path(c).display().to_string())
 }
@@ -16904,6 +16907,29 @@ mod tests {
         assert_eq!(resolve_vault_arg(link.as_os_str()), Ok(canon.clone()));
         assert_eq!(last_vault_gate(link.clone()), Some(canon.clone()));
         assert!(list_dirs_here(&base.to_string_lossy()).contains(&"link".to_string()), "ON: link listed");
+        LINKED_TEST.with(|c| c.set(false));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// #577 x #504: a folder DROPPED on the intro screen through a symlink is gated like the picker:
+    /// OFF -> refused naming the setting (the drop canonicalizes, so the gate must see the path as dropped);
+    /// ON -> opens as the canonical target
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i577_dropped_symlink_obeys_the_linked_vaults_setting() {
+        let base = std::env::temp_dir().join(format!("opensidian-i577l-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("real/notes")).unwrap();
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        std::os::unix::fs::symlink(base.join("real/notes"), base.join("link")).unwrap();
+        let (link, canon) = (base.join("link"), base.join("real/notes").canonicalize().unwrap());
+        LINKED_TEST.with(|c| c.set(false));
+        let e = drop_vault_paths(std::slice::from_ref(&link)).unwrap_err();
+        assert!(e.starts_with("not allowed as a vault: ") && e.ends_with("Open symlinked or mounted vaults)"), "OFF: {e}");
+        assert_eq!(drop_vault_paths(std::slice::from_ref(&canon)), Ok(canon.display().to_string()), "a plain folder still opens");
+        LINKED_TEST.with(|c| c.set(true));
+        assert_eq!(drop_vault_paths(std::slice::from_ref(&link)), Ok(canon.display().to_string()), "ON: the canonical target");
         LINKED_TEST.with(|c| c.set(false));
         let _ = fs::remove_dir_all(&base);
     }
