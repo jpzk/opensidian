@@ -3824,6 +3824,33 @@ fn boot_progress() {
     BOOT_GATE.progress();
 }
 
+/// #577: the holder's side of the raise line (vaultlock.rs). One fstat of the
+/// held lock fd per 250 ms; before this window binds a vault there is no lock
+/// and nothing to raise. Showing + focusing runs on the main thread.
+fn raise_watch(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        use tauri::Manager;
+        let mut seen = 0u64;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            let st = app.state::<Vault>();
+            let Some(lk) = st.lock.get() else { continue };
+            if !lk.raise_pending(&mut seen) {
+                continue;
+            }
+            eprintln!("[vaultwin] raise: pid={} brings its window forward", std::process::id());
+            let h = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Some(w) = h.webview_windows().values().next() {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            });
+        }
+    });
+}
+
 /// vault_rules + the lock probe + spawn: the ONE path that starts a window on
 /// another vault, run in-process (unconfined) or by the spawner (confined).
 /// vaultbleed B: refuse up front instead of spawning a child that would refuse
@@ -3835,6 +3862,13 @@ fn spawn_checked(p: &Path, sw: Option<&spawn::Switch>) -> Result<u32, String> {
         // the lock; its child waits for it (boot) only while the pid the token names lives
         let restart = sw.and_then(|s| spawn::restart_of(&s.token)).is_some_and(spawn::alive);
         if !restart && vaultlock::held_in(&vaultlock::env_lock_dir(), &c) {
+            // #577: "Open in New Window" on a vault open elsewhere brings THAT window
+            // forward (vaultlock.rs, the raise line); pid 0 = no process started.
+            // A switch still refuses: this window must stay as it was.
+            if sw.is_none() && vaultlock::request_raise_in(&vaultlock::env_lock_dir(), &c).is_ok() {
+                eprintln!("[vaultwin] {} is {}: raise requested", c.display(), vaultlock::DUP_MSG);
+                return Ok(0);
+            }
             return Err(format!("{} is {}", p.display(), vaultlock::DUP_MSG));
         }
     }
@@ -11596,6 +11630,7 @@ fn main() {
                 page_window(app.handle(), wc)?;
             }
             spawn_watcher(app.handle().clone());
+            raise_watch(app.handle().clone()); // #577: another window asked us to come forward
             agent_sync(app.handle()); // agent access: serve the socket when it is on (mcp/server.rs)
             #[cfg(feature = "devui")]
             devui::start(app.handle().clone()); // goal devui: no-op without OPENSIDIAN_DEV_UI
