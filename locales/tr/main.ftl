@@ -207,6 +207,7 @@ cmd-audio-recorder-start = Ses kaydedici: Ses kaydını başlat
 cmd-audio-recorder-stop = Ses kaydedici: Ses kaydını durdur
 cmd-canvas-new-file = Tuval: Yeni tuval oluştur
 cmd-excalidraw-new-file = Excalidraw: Yeni çizim oluştur
+cmd-bookmarks-bookmark-current-view = Yer imleri: Yer imlerine ekle…
 cmd-daily-notes = Günlük notlar: Bugünün günlük notunu aç
 cmd-daily-notes-goto-prev = Günlük notlar: Önceki günlük notu aç
 cmd-daily-notes-goto-next = Günlük notlar: Sonraki günlük notu aç

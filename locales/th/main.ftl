@@ -207,6 +207,7 @@ cmd-audio-recorder-start = ตัวบันทึกเสียง: เริ
 cmd-audio-recorder-stop = ตัวบันทึกเสียง: หยุดบันทึกเสียง
 cmd-canvas-new-file = Canvas: สร้าง Canvas ใหม่
 cmd-excalidraw-new-file = Excalidraw: สร้างภาพวาดใหม่
+cmd-bookmarks-bookmark-current-view = บุ๊กมาร์ก: บุ๊กมาร์ก...
 cmd-daily-notes = โน้ตประจำวัน: เปิดโน้ตประจำวันของวันนี้
 cmd-daily-notes-goto-prev = โน้ตประจำวัน: เปิดโน้ตประจำวันก่อนหน้า
 cmd-daily-notes-goto-next = โน้ตประจำวัน: เปิดโน้ตประจำวันถัดไป

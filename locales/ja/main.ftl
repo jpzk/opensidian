@@ -206,6 +206,7 @@ cmd-audio-recorder-start = 録音: 録音を開始
 cmd-audio-recorder-stop = 録音: 録音を停止
 cmd-canvas-new-file = キャンバス: 新しいキャンバスを作成
 cmd-excalidraw-new-file = Excalidraw: 新しい図面を作成
+cmd-bookmarks-bookmark-current-view = ブックマーク: ブックマーク…
 cmd-daily-notes = デイリーノート: 今日のデイリーノートを開く
 cmd-daily-notes-goto-prev = デイリーノート: 前のデイリーノートを開く
 cmd-daily-notes-goto-next = デイリーノート: 次のデイリーノートを開く

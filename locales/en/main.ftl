@@ -209,6 +209,7 @@ cmd-audio-recorder-start = Audio recorder: Start recording audio
 cmd-audio-recorder-stop = Audio recorder: Stop recording audio
 cmd-canvas-new-file = Canvas: Create new canvas
 cmd-excalidraw-new-file = Excalidraw: Create new drawing
+cmd-bookmarks-bookmark-current-view = Bookmarks: Bookmark...
 cmd-daily-notes = Daily notes: Open today's daily note
 cmd-daily-notes-goto-prev = Daily notes: Open previous daily note
 cmd-daily-notes-goto-next = Daily notes: Open next daily note

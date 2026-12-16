@@ -207,6 +207,7 @@ cmd-audio-recorder-start = ضبط صوت: شروع ضبط صدا
 cmd-audio-recorder-stop = ضبط صوت: توقف ضبط صدا
 cmd-canvas-new-file = Canvas: ایجاد بوم جدید
 cmd-excalidraw-new-file = Excalidraw: ایجاد طرح جدید
+cmd-bookmarks-bookmark-current-view = نشانک‌ها: نشانک...
 cmd-daily-notes = روزنوشت‌ها: باز کردن روزنوشت امروز
 cmd-daily-notes-goto-prev = روزنوشت‌ها: باز کردن روزنوشت قبلی
 cmd-daily-notes-goto-next = روزنوشت‌ها: باز کردن روزنوشت بعدی

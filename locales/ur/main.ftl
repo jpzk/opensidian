@@ -207,6 +207,7 @@ cmd-audio-recorder-start = آڈیو ریکارڈر: آڈیو ریکارڈنگ ش
 cmd-audio-recorder-stop = آڈیو ریکارڈر: آڈیو ریکارڈنگ روکیں
 cmd-canvas-new-file = کینوس: نیا کینوس بنائیں
 cmd-excalidraw-new-file = Excalidraw: نئی ڈرائنگ بنائیں
+cmd-bookmarks-bookmark-current-view = بک مارکس: بک مارک...
 cmd-daily-notes = روزانہ نوٹس: آج کا روزانہ نوٹ کھولیں
 cmd-daily-notes-goto-prev = روزانہ نوٹس: پچھلا روزانہ نوٹ کھولیں
 cmd-daily-notes-goto-next = روزانہ نوٹس: اگلا روزانہ نوٹ کھولیں

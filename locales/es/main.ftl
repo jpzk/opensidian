@@ -206,6 +206,7 @@ cmd-audio-recorder-start = Grabadora: empezar a grabar audio
 cmd-audio-recorder-stop = Grabadora: detener la grabación
 cmd-canvas-new-file = Lienzo: crear lienzo nuevo
 cmd-excalidraw-new-file = Excalidraw: crear dibujo nuevo
+cmd-bookmarks-bookmark-current-view = Marcadores: Añadir a marcadores...
 cmd-daily-notes = Notas diarias: abrir la nota de hoy
 cmd-daily-notes-goto-prev = Notas diarias: abrir la nota anterior
 cmd-daily-notes-goto-next = Notas diarias: abrir la nota siguiente

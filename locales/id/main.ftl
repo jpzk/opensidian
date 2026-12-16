@@ -207,6 +207,7 @@ cmd-audio-recorder-start = Perekam audio: Mulai merekam audio
 cmd-audio-recorder-stop = Perekam audio: Hentikan perekaman audio
 cmd-canvas-new-file = Canvas: Buat kanvas baru
 cmd-excalidraw-new-file = Excalidraw: Buat gambar baru
+cmd-bookmarks-bookmark-current-view = Markah: Tandai...
 cmd-daily-notes = Catatan harian: Buka catatan harian hari ini
 cmd-daily-notes-goto-prev = Catatan harian: Buka catatan harian sebelumnya
 cmd-daily-notes-goto-next = Catatan harian: Buka catatan harian berikutnya

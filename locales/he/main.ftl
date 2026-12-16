@@ -207,6 +207,7 @@ cmd-audio-recorder-start = מקליט שמע: התחלת הקלטת שמע
 cmd-audio-recorder-stop = מקליט שמע: עצירת הקלטת שמע
 cmd-canvas-new-file = קנבס: יצירת קנבס חדש
 cmd-excalidraw-new-file = Excalidraw: יצירת ציור חדש
+cmd-bookmarks-bookmark-current-view = סימניות: הוספה לסימניות...
 cmd-daily-notes = הערות יומיות: פתיחת ההערה היומית של היום
 cmd-daily-notes-goto-prev = הערות יומיות: פתיחת ההערה היומית הקודמת
 cmd-daily-notes-goto-next = הערות יומיות: פתיחת ההערה היומית הבאה
