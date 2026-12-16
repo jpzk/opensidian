@@ -16130,6 +16130,41 @@ mod tests {
         assert!(list_dirs("/".into()).iter().any(|d| d == "tmp"));
     }
 
+    /// #504 probe: what TODAY's rules do with a vault reached through a symlink and with a vault on
+    /// another filesystem (a different st_dev; /dev/shm is a tmpfs). Records the behaviour the
+    /// issue's design has to start from.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_symlinked_and_other_fs_vaults_today() {
+        use std::os::unix::fs::MetadataExt;
+        let base = std::env::temp_dir().join(format!("opensidian-i504-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("real/notes")).unwrap();
+        std::os::unix::fs::symlink(base.join("real/notes"), base.join("link")).unwrap();
+        let canon = base.join("real/notes").canonicalize().unwrap();
+        assert!(vault_rules(&base.join("link")).is_ok(), "symlinked vault path passes vault_rules");
+        assert_eq!(resolve_vault_arg(base.join("link").as_os_str()).unwrap(), canon, "argv resolves to the canonical target");
+        assert!(list_dirs_here(&base.to_string_lossy()).contains(&"link".to_string()), "picker lists the symlinked dir");
+        for p in ["/run/media/u/mdfiles", "/media/u/disk", "/mnt/data/vault"] {
+            assert!(picker_allows(Path::new(p)), "{p} allowed");
+        }
+        let xrd = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/dev/shm"));
+        let shm = xrd.as_path();
+        if shm.is_dir() && fs::metadata(shm).unwrap().dev() != fs::metadata(&base).unwrap().dev() {
+            let v = shm.join(format!("opensidian-i504-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&v);
+            fs::create_dir_all(&v).unwrap();
+            std::os::unix::fs::symlink(&v, base.join("shmlink")).unwrap();
+            let r = vault_rules(&v);
+            let a = resolve_vault_arg(base.join("shmlink").as_os_str());
+            let _ = fs::remove_dir_all(&v);
+            eprintln!("[i504] other-fs vault {}: vault_rules={r:?} argv={a:?}", v.display());
+        } else {
+            eprintln!("[i504] /dev/shm not a separate fs here: other-fs arm skipped");
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
     /// Windows twin of the picker test: the system trees are the Windows ones (case-insensitive, with or
     /// without canonicalize's `\\?\` form), the user's own folders and other drives stay browsable.
     #[cfg(windows)]
