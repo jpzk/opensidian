@@ -3334,7 +3334,7 @@ fn rename_vault_in(locks: &Path, path: &str, name: &str) -> Result<String, Strin
     }
     vault_rules_new(&to)?; // f, for the target
     if fs::symlink_metadata(&to).is_ok() {
-        return Err(format!("already exists: {}", to.display())); // c
+        return Err(format!("a folder named {name:?} already exists next to this vault")); // c
     }
     // d: hold the vault's own lock across the rename: no window has it open, and none can
     // open it until the folder has its new name
@@ -3343,7 +3343,7 @@ fn rename_vault_in(locks: &Path, path: &str, name: &str) -> Result<String, Strin
         e => e.to_string(),
     })?;
     let done = rename_noreplace(&canon, &to).map_err(|e| match e.kind() {
-        std::io::ErrorKind::AlreadyExists => format!("already exists: {}", to.display()),
+        std::io::ErrorKind::AlreadyExists => format!("a folder named {name:?} already exists next to this vault"),
         _ => format!("rename failed: {e}"),
     });
     drop(lock);
