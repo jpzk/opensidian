@@ -111,12 +111,34 @@ pub fn lock_dir(flatpak_id: Option<OsString>, xdg_runtime: Option<OsString>, hom
 /// never ends in `HOME` or `.`. With nothing trustworthy the result is EMPTY, and `open` refuses
 /// an empty dir, so the vault is not bound rather than locked in a tree another user can plant.
 #[cfg(windows)]
-pub fn env_lock_dir() -> PathBuf {
+pub fn user_lock_dir() -> PathBuf {
     win_local_app_data().map(|la| la.join("com.madewithtea.opensidian").join("locks")).unwrap_or_default()
 }
 
-#[cfg(not(windows))]
+/// the lock dir the app uses (`user_lock_dir`). #509: under `cargo test` it is a per-process
+/// TEMP dir, never the per-user app dir — a test run on the machine where the app is
+/// installed used to create `<APP_ID>/locks` before the first start, and the app-id migration
+/// then saw the NEW dir as existing and skipped the copy. A test that needs a particular dir
+/// passes it to the `*_in` / `*_locked` functions.
 pub fn env_lock_dir() -> PathBuf {
+    #[cfg(test)]
+    {
+        test_lock_dir()
+    }
+    #[cfg(not(test))]
+    {
+        user_lock_dir()
+    }
+}
+
+/// #509: the `cargo test` lock dir (temp dir, per process; `open` creates it lazily)
+#[cfg(test)]
+pub fn test_lock_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("opensidian-test-locks-{}", std::process::id()))
+}
+
+#[cfg(not(windows))]
+pub fn user_lock_dir() -> PathBuf {
     let in_flatpak = Path::new("/.flatpak-info").exists();
     let id = if in_flatpak { std::env::var_os("FLATPAK_ID") } else { None };
     let home = user_home();
@@ -393,6 +415,25 @@ pub(crate) mod tests {
         assert_eq!(lock_dir(None, Some(rt.clone().into()), home), rt.join("opensidian/locks"));
     }
 
+    /// #509 (b): under `cargo test` every env_lock_dir() user (bind_vault, cfgstore, the boot
+    /// bind) locks in a temp dir, never in the per-user `<APP_ID>` dir the app-id migration
+    /// targets — on develop a test run created `<APP_ID>/locks` and the first start then
+    /// skipped the migration (NewWins)
+    #[test]
+    fn vaultlock_tests_never_lock_in_the_per_user_app_dir() {
+        let d = env_lock_dir();
+        assert!(d.starts_with(std::env::temp_dir()), "test lock dir outside the temp dir: {d:?}");
+        assert!(!d.components().any(|c| c.as_os_str() == crate::appid::APP_ID), "test lock dir inside an {} dir: {d:?}", crate::appid::APP_ID);
+        #[cfg(not(windows))]
+        assert!(!d.starts_with(user_home().join(".local/share")), "{d:?}");
+        #[cfg(windows)]
+        assert!(win_local_app_data().is_none_or(|la| !d.starts_with(la.join(crate::appid::APP_ID))), "{d:?}");
+        let v = tmp("b509");
+        let canon = fs::canonicalize(&v).unwrap();
+        let l = acquire_in(&env_lock_dir(), &canon).expect("lock in the test dir");
+        assert!(l.path.starts_with(std::env::temp_dir()), "{:?}", l.path);
+    }
+
     #[test]
     fn vaultlock_two_spellings_of_one_vault_key_one_lock() {
         let d = tmp("spell");
@@ -448,7 +489,7 @@ pub(crate) mod tests {
         assert!(disk_abs(&prof) && disk_abs(&la), "{prof:?} {la:?}");
         assert_eq!(win_profile().unwrap(), prof);
         assert_eq!(win_local_app_data().unwrap(), la);
-        assert_eq!(env_lock_dir(), la.join("com.madewithtea.opensidian").join("locks"));
+        assert_eq!(user_lock_dir(), la.join("com.madewithtea.opensidian").join("locks"));
     }
 
     /// 09-F5: with no trustworthy dir (empty), nothing is created or read relative to the CWD
