@@ -1032,7 +1032,6 @@ pub fn ask_page_sync(win: &tauri::Window, _ticket: &crate::mcp::cfg::PageTicket,
 /// Deny, nothing stored, no cooldown). The dialog closes itself after denied::ASK_TIMEOUT_MS
 /// (Timeout = Deny); a dialog torn down without an answer = Deny. BLOCKS until then; never call it
 /// on the main thread.
-#[cfg(unix)]
 pub fn ask_denied_sync(win: &tauri::Window, q: Question) -> crate::mcp::denied::Reply {
     use crate::mcp::denied::{Answer as Pick, Reply, ASK_TIMEOUT_MS};
     let Ok(_slot) = admit() else { return Reply::NotShown };
@@ -1088,9 +1087,9 @@ fn show_denied(win: &tauri::Window, q: &Question, tx: std::sync::mpsc::Sender<cr
     });
 }
 
-/// macOS: the shared two-button question (Deny / Allow once) for now; its answer is
-/// forwarded from a helper thread so the main thread never waits
-#[cfg(all(unix, not(target_os = "linux")))]
+/// macOS and Windows: the shared two-button question (Deny / Allow once) for now; its answer
+/// is forwarded from a helper thread so the main thread never waits
+#[cfg(not(target_os = "linux"))]
 fn show_denied(win: &tauri::Window, q: &Question, tx: std::sync::mpsc::Sender<crate::mcp::denied::Reply>) {
     use crate::mcp::denied::{Answer as Pick, Reply};
     let (atx, arx) = std::sync::mpsc::channel::<Answer>();

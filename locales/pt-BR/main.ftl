@@ -464,6 +464,7 @@ agent-connect-desc = Adicione o opensidian ao seu agente uma vez; o próprio age
 agent-snip-linux = Linux (pacote ou AppImage)
 agent-snip-flatpak = Flatpak
 agent-snip-macos = macOS
+agent-snip-windows = Windows
 agent-snip-claude = Claude Code
 agent-snip-codex = Codex
 agent-snip-gemini = Gemini CLI (~/.gemini/settings.json)

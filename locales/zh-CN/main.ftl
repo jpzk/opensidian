@@ -463,6 +463,7 @@ agent-connect-desc = 在智能体中添加一次 opensidian；在本应用运行
 agent-snip-linux = Linux（软件包或 AppImage）
 agent-snip-flatpak = Flatpak
 agent-snip-macos = macOS
+agent-snip-windows = Windows
 agent-snip-claude = Claude Code
 agent-snip-codex = Codex
 agent-snip-gemini = Gemini CLI（~/.gemini/settings.json）
