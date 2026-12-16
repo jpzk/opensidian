@@ -663,17 +663,17 @@
     const r = themeRefs(); if (!r) return "";
     const c = a => a ? a.join(".") : "-", bx = o => o ? [c(o.bg), c(o.fg), o.bdw, c(o.bdc)].join(",") : "",
       rect = e => { const q = e.getBoundingClientRect(); return [q.x, q.y, q.width, q.height].map(Math.round).join(",") + "," + (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? 1 : 0); },
-      toast = e => { const o = boxCols(e); return o ? c(o.bg) + "," + c(o.fg) + "," + (e.classList.contains("notice") ? 1 : 0) : ""; }, out = [];
+      ncard = e => { const o = boxCols(e); return o ? c(o.bg) + "," + c(o.fg) + "," + (e.classList.contains("notice") ? 1 : 0) : ""; }, out = [];
     if (badge && !badge.hidden) out.push("b=" + bx(boxCols(badge)) + "," + rect(badge));
     if (panel && !panel.hidden) out.push("f=" + bx(boxCols(panel)) + "," + rect(panel));
     out.push("sb=" + bx(r.b), "m=" + bx(r.f), "pn=" + (r.pn ? c(r.pn.bg) + "," + c(r.pn.fg) : ""));
-    const n = document.getElementById("notice"); if (n) out.push("n=" + toast(n));
+    const n = document.getElementById("notice"); if (n) out.push("n=" + ncard(n));
     let u = document.getElementById("updtoast");
-    if (u) out.push("u=" + toast(u));
+    if (u) out.push("u=" + ncard(u));
     else if (typeof updToastShell === "function" && document.body) {
       u = updToastShell(); u.style.cssText = "position:fixed!important;left:-10000px!important;visibility:hidden!important";
       document.body.appendChild(u);
-      try { out.push("u=" + toast(u)); } finally { u.remove(); }
+      try { out.push("u=" + ncard(u)); } finally { u.remove(); }
     }
     out.push("vw=" + innerWidth + "," + innerHeight);
     return " [agentsty:" + out.join("|") + "]";
