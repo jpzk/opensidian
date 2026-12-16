@@ -16585,9 +16585,6 @@ function langTok() {
   if (c && c.isConnected) {
     const b = c.getBoundingClientRect();
     s += " [slangxy:" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]";
-    // #569: the Language row's description — <a> count, .slink count, its text (only "Change the display language.")
-    const ds = c.closest(".srow") && c.closest(".srow").querySelector(".sdesc");
-    if (ds) s += " [langdesc:" + ds.querySelectorAll("a").length + "," + ds.querySelectorAll(".slink").length + "," + ds.textContent + "]";
   }
   if (menuEl && menuEl.dataset.menu === "language") {
     const k = menuEl.querySelector(".langchk");
@@ -16596,16 +16593,6 @@ function langTok() {
   }
   return s;
 }
-/* #566: [ui566:<lang>|<#collapsebtn title>|<#stab-files title>|<#rtab-toc title>|<#shead text>|<focused status
-   backlinks>|<first right-pane empty state>] — the main window chrome in the active language. Only while the UI is
-   NOT English, so no English phase's census changes. */
-CENSUS.push(() => {
-  if (!window.I18N || I18N.lang() === "en") return "";
-  const ti = id => { const e = document.getElementById(id); return e ? e.title : "-"; };
-  const g = fg(), sh = document.querySelector("#shead > span"), re = document.querySelector("#rside .rempty");
-  return " [ui566:" + I18N.lang() + "|" + ti("collapsebtn") + "|" + ti("stab-files") + "|" + ti("rtab-toc") + "|" +
-    (sh ? sh.textContent : "-") + "|" + (g && g.stBl ? g.stBl.textContent : "-") + "|" + (re ? re.textContent : "-") + "]";
-});
 // app-i18n phase B: [dir:<rtl|ltr>] = the page direction (<html dir>), [edir:<rtl|ltr>] = the
 // COMPUTED direction of the focused pane's editor (follows the note, not the UI language).
 // Published on every refresh, not only while settings is open: a phase asserts the main
