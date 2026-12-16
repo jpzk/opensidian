@@ -1,0 +1,174 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* #578 — the Excalidraw core plugin wears the app theme. Loaded by ui/plugins/excalidraw.js right AFTER the
+   vendored excalidraw.css (ui/vendor/excalidraw, byte-identical to upstream 0.18.x), so on equal specificity
+   ours wins; selectors are also one class more specific than upstream's (.excalidraw.theme--dark = 0,2,0).
+   1. every upstream chrome custom property is re-pointed at OUR theme variables (table: coord READY §5), in the
+      view root (.os-excalidraw-host) and in the two roots upstream portals into <body>: the modal container
+      (div.excalidraw.excalidraw-modal-container) and the tooltip (div.excalidraw-tooltip). The light/dark class
+      upstream toggles then only drives --theme-filter, i.e. the drawing CONTENT, which stays as shipped.
+   2. each surface is pinned to the reference element of our UI it stands for (READY §2):
+      toolbar / properties island / zoom + undo bar = the Canvas control column (.canvas-controls.cvn-stack),
+      hamburger dropdown + context menu = our menu (.menu[data-om]), dialogs = our modal card (#delcard),
+      library sidebar = #side, tooltip = .canvas-control-tip, canvas = the note background.
+   No colour literal (lint-colors): every colour is a token. Geometry vars stay upstream's. */
+.os-excalidraw-host .excalidraw,
+.os-excalidraw-host .excalidraw.theme--dark,
+body .excalidraw.excalidraw-modal-container,
+body .excalidraw.excalidraw-modal-container.theme--dark,
+body .excalidraw-tooltip {
+  --island-bg-color: var(--background-primary);
+  --sidebar-bg-color: var(--background-secondary);
+  --popup-bg-color: var(--menu-background, var(--background-secondary));
+  --popup-secondary-bg-color: var(--background-secondary-alt, var(--background-modifier-hover));
+  --popup-text-color: var(--text-normal);
+  --popup-text-inverted-color: var(--text-on-accent);
+  --default-bg-color: var(--background-primary);
+  --overlay-bg-color: var(--background-modifier-cover);
+  --text-primary-color: var(--text-normal);
+  --color-on-surface: var(--text-normal);
+  --icon-fill-color: var(--icon-color, var(--text-muted));
+  --keybinding-color: var(--text-faint);
+  --link-color: var(--text-accent);
+  --input-bg-color: var(--background-modifier-form-field, var(--background-primary));
+  --input-border-color: var(--background-modifier-border);
+  --input-hover-bg-color: var(--background-modifier-hover);
+  --input-label-color: var(--text-muted);
+  --color-surface-lowest: var(--background-primary);
+  --color-surface-low: var(--background-secondary);
+  --color-surface-mid: var(--background-secondary);
+  --color-surface-high: var(--background-modifier-hover);
+  --color-surface-primary-container: hsla(var(--color-accent-hsl), .2);
+  --color-on-primary-container: var(--text-accent, var(--interactive-accent));
+  --default-border-color: var(--background-modifier-border);
+  --sidebar-border-color: var(--background-modifier-border);
+  --dialog-border-color: var(--modal-border-color, var(--background-modifier-border));
+  --color-border-outline: var(--background-modifier-border-hover);
+  --color-border-outline-variant: var(--background-modifier-border);
+  --focus-highlight-color: var(--background-modifier-border-focus, var(--interactive-accent));
+  --select-highlight-color: var(--interactive-accent);
+  --border-radius-md: var(--radius-s, 4px);
+  --border-radius-lg: var(--canvas-controls-radius, 6px);
+  --shadow-island: none;
+  --modal-shadow: var(--shadow-l, 0 8px 30px var(--shadow-modal));
+  --sidebar-shadow: none;
+  --library-dropdown-shadow: var(--shadow-s, 0 4px 14px var(--shadow-popover));
+  --ui-font: var(--font-interface);
+  --button-hover-bg: var(--background-modifier-hover);
+  --button-active-bg: var(--background-modifier-active-hover, var(--background-modifier-hover));
+  --button-active-border: var(--interactive-accent);
+  --button-gray-1: var(--interactive-normal);
+  --button-gray-2: var(--interactive-hover);
+  --button-gray-3: var(--background-modifier-active-hover, var(--interactive-hover));
+  --button-destructive-bg-color: var(--background-modifier-error);
+  --button-destructive-color: var(--text-on-accent);
+  --button-special-active-bg-color: var(--background-modifier-success);
+  --color-primary: var(--interactive-accent);
+  --color-primary-darker: var(--interactive-accent-hover);
+  --color-primary-darkest: var(--interactive-accent-hover);
+  --color-primary-hover: var(--interactive-accent-hover);
+  --color-primary-light: hsla(var(--color-accent-hsl), .2);
+  --color-primary-light-darker: hsla(var(--color-accent-hsl), .3);
+  --color-brand-hover: var(--interactive-accent-hover);
+  --color-brand-active: var(--interactive-accent-hover);
+  --color-promo: var(--interactive-accent);
+  --color-logo-icon: var(--interactive-accent);
+  --color-logo-text: var(--text-normal);
+  --color-icon-white: var(--text-on-accent);
+  --color-slider-track: var(--background-modifier-border);
+  --color-slider-thumb: var(--interactive-accent);
+  --color-gray-10: var(--background-secondary);
+  --color-gray-20: var(--background-modifier-border);
+  --color-gray-30: var(--background-modifier-border-hover);
+  --color-gray-40: var(--text-faint);
+  --color-gray-50: var(--text-faint);
+  --color-gray-60: var(--text-muted);
+  --color-gray-70: var(--text-muted);
+  --color-gray-80: var(--text-normal);
+  --color-gray-85: var(--text-normal);
+  --color-gray-90: var(--text-normal);
+  --color-gray-100: var(--text-normal);
+  --color-disabled: var(--text-faint);
+  --color-muted: var(--background-modifier-border);
+  --color-muted-darker: var(--text-muted);
+  --color-muted-darkest: var(--text-normal);
+  --color-muted-background: var(--text-muted);
+  --color-muted-background-darker: var(--text-normal);
+  --scrollbar-thumb: var(--scrollbar-thumb-bg, var(--background-modifier-border));
+  --scrollbar-thumb-hover: var(--scrollbar-active-thumb-bg, var(--background-modifier-border-hover));
+  --color-warning: var(--background-modifier-hover);
+  --color-warning-dark: var(--text-warning);
+  --color-warning-darker: var(--text-warning);
+  --color-warning-darkest: var(--text-warning);
+  --color-text-warning: var(--text-warning);
+  --color-warning-background: color-mix(in srgb, var(--text-warning) 15%, var(--background-primary));
+  --color-warning-icon-background: var(--text-warning);
+  --color-warning-color: var(--text-normal);
+  --color-warning-icon-color: var(--text-on-accent);
+  --color-danger: var(--text-error);
+  --color-danger-dark: var(--text-error);
+  --color-danger-darker: var(--text-error);
+  --color-danger-darkest: var(--text-error);
+  --color-danger-text: var(--text-error);
+  --color-danger-background: var(--background-modifier-error);
+  --color-danger-icon-background: var(--background-modifier-error);
+  --color-danger-color: var(--text-on-accent);
+  --color-danger-icon-color: var(--text-on-accent);
+  --color-success: var(--background-modifier-success);
+  --color-success-darker: var(--background-modifier-success);
+  --color-success-darkest: var(--background-modifier-success);
+  --color-success-text: var(--text-success);
+  --color-success-contrast: var(--text-success);
+  --color-success-contrast-hover: var(--text-success);
+  --color-success-contrast-active: var(--text-success);
+  --color-badge: var(--text-success);
+  --background-color-badge: var(--background-modifier-success);
+  --icon-green-fill-color: var(--text-success);
+}
+
+/* the editor root = the note surface; a default-white drawing is shown with a transparent view background
+   (runtime only, ui/plugins/excalidraw.js bgShim), so this is what the empty canvas shows */
+.os-excalidraw-host .excalidraw,
+.os-excalidraw-host .excalidraw.theme--dark { background-color: var(--background-primary); color: var(--text-normal); font-family: var(--font-interface) }
+
+/* R-ISLAND: .canvas-wrapper .canvas-controls.cvn-stack (ui/plugins/canvas-nav.js + plugins.css) */
+.os-excalidraw-host .excalidraw .Island,
+.os-excalidraw-host .excalidraw .zoom-actions,
+.os-excalidraw-host .excalidraw .undo-redo-buttons {
+  background-color: var(--background-primary); color: var(--text-normal); font-family: var(--font-interface);
+  border: 1px solid var(--background-modifier-border); border-radius: var(--canvas-controls-radius, 6px); box-shadow: none }
+/* the zoom and undo groups are Islands inside an Island-less row: the inner buttons keep their own shape */
+.os-excalidraw-host .excalidraw .zoom-actions .Island,
+.os-excalidraw-host .excalidraw .undo-redo-buttons .Island { border: 0 }
+
+/* R-MENU: .menu[data-om] (ui/menu.css) — hamburger dropdown, library dropdown, canvas context menu */
+.os-excalidraw-host .excalidraw .dropdown-menu .dropdown-menu-container,
+.os-excalidraw-host .excalidraw .context-menu {
+  background-color: var(--background-secondary, var(--bg-base)); color: var(--text-normal, var(--text-chrome));
+  border: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border, var(--border)));
+  border-radius: var(--radius-m, 6px); box-shadow: var(--shadow-s, 0 4px 14px var(--shadow-popover));
+  font-family: var(--font-interface) }
+.os-excalidraw-host .excalidraw .context-menu-item:hover { background-color: var(--background-modifier-hover) }
+.os-excalidraw-host .excalidraw .context-menu-item:hover,
+.os-excalidraw-host .excalidraw .context-menu-item:hover .context-menu-item__label { color: var(--text-normal) }
+
+/* R-SIDE: #side (style.css) — the library sidebar */
+.os-excalidraw-host .excalidraw .sidebar {
+  background-color: var(--bg-sidebar, var(--background-secondary)); color: var(--text-chrome, var(--text-normal));
+  font-family: var(--font-interface); border: 0; border-inline-start: 1px solid var(--background-modifier-border); box-shadow: none; border-radius: 0 }
+
+/* R-MODAL: #delbox > #delcard (style.css; a theme-painted vault: --modal-background / --modal-border-*) */
+body .excalidraw.excalidraw-modal-container { font-family: var(--font-interface) }
+body .excalidraw.excalidraw-modal-container .Modal__content {
+  background: var(--bg-elevated); color: var(--text-chrome); font-family: var(--font-interface);
+  border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 30px var(--shadow-modal) }
+:root[data-vthemecompat] body .excalidraw.excalidraw-modal-container .Modal__content {
+  background-color: var(--modal-background, var(--background-primary, var(--bg-elevated)));
+  border-color: var(--modal-border-color, var(--border)); border-width: var(--modal-border-width, var(--border-width, 1px)) }
+/* the card's inner Island paints nothing of its own: the card is the surface */
+body .excalidraw.excalidraw-modal-container .Modal__content .Island { background: none; color: inherit; border: 0; box-shadow: none }
+body .excalidraw.excalidraw-modal-container .Modal__background { background-color: var(--background-modifier-cover, var(--overlay-bg-color)) }
+
+/* R-TIP: .canvas-control-tip (ui/plugins/canvas-nav.js) */
+body .excalidraw-tooltip {
+  background-color: var(--background-secondary); color: var(--text-normal); font-family: var(--font-interface);
+  border: 1px solid var(--background-modifier-border); border-radius: 4px; font-size: 13px; line-height: 1.3; padding: 4px 8px }

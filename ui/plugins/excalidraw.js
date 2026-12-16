@@ -90,6 +90,10 @@
         const l = document.createElement("link");
         l.rel = "stylesheet"; l.href = ASSET_PATH + "excalidraw.css"; l.dataset.osExcal = "1";
         document.head.appendChild(l);
+        /* #578: OUR theme mapping right after upstream's sheet (equal specificity: ours wins), ui/plugins/excalidraw/theme.css */
+        const t = document.createElement("link");
+        t.rel = "stylesheet"; t.href = "plugins/excalidraw/theme.css"; t.dataset.osExcal = "theme";
+        document.head.appendChild(t);
       }
       const s = document.createElement("script");
       s.src = ASSET_PATH + "excalidraw.js"; s.async = true; s.dataset.osExcal = "1";
@@ -548,6 +552,16 @@
         if (this.api) return Promise.resolve(this.api);
         return new Promise(res => { this.apiWait.push(api => res(seq === this._seq ? api : null)); });
       }
+      /* #578 D3: a drawing on upstream's DEFAULT white (#ffffff / #fff, also what an absent value restores to) is
+         shown on a transparent view background, so the editor root (= the note background of the theme) shows
+         through in light and dark. Runtime appState only: snapshot() writes the file's own value back, so no file
+         changes. A colour the user picked is content and shows as is. */
+      bgShimIn(ap) {
+        this.bgShim = null;
+        const v = ap.viewBackgroundColor == null ? "#ffffff" : String(ap.viewBackgroundColor);
+        if (/^#fff(fff)?$/i.test(v)) { this.bgShim = v; ap.viewBackgroundColor = "transparent"; }
+        return ap;
+      }
       props0(theme) {
         const s = this.scene || { elements: [], appState: {}, files: {} };
         /* ONE live Excalidraw instance per view: every mount gets a fresh id (also the React key, so a reload of
@@ -559,7 +573,7 @@
           key: this.path + "#" + mid,
           /* the file's appState through upstream's export filter first (persistAppState): runtime keys a file may
              carry (isLoading, collaborators, ...) must not reach the editor's restoreAppState */
-          initialData: { elements: s.elements || [], appState: Object.assign(persistAppState(this.Ex, s.appState), { theme }), files: s.files || {} },
+          initialData: { elements: s.elements || [], appState: Object.assign(this.bgShimIn(persistAppState(this.Ex, s.appState)), { theme }), files: s.files || {} },
           theme,
           langCode: deps.lang ? deps.lang() : "en",
           /* goal excal-settings: Show splash screen in new drawings = upstream's welcome screen (shown on an empty scene
@@ -696,6 +710,7 @@
         /* appState: stock parity, ONLY what upstream's serializeAsJSON exports from the live editor (persistAppState).
            The file's own runtime keys (an earlier build wrote them) are dropped as well, exactly as stock re-saves */
         const as = persistAppState(this.Ex, a.getAppState() || {});
+        if (this.bgShim && as.viewBackgroundColor === "transparent") as.viewBackgroundColor = this.bgShim;   // #578 D3
         // goal excal-settings: with "Existing drawings to match the app theme" OFF a drawing reopens in the theme it was
         // saved with, so that theme is kept in the file (the default, ON, writes stock's appState unchanged)
         if (!opt("matchThemeAlways") && (this.theme === "dark" || this.theme === "light")) as.theme = this.theme;
