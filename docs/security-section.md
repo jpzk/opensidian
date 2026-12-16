@@ -504,6 +504,28 @@ What (a) means concretely:
   (`data-secmicv`), strings `secmic-*` in all six `locales/*/main.ftl`, extra census
   `[secmicv:ask@x,y,always@x,y,off@x,y]`.
 
+### 14 — Open symlinked or mounted vaults (#504)
+
+- **Field** `linkedVaults`, default **off**, strict value off (lockdown forces it off). Turning it on
+  lowers a protection: `security_set` asks the native consent window (`weaken_text`, an English Rust
+  constant); turning it off asks nothing. Live: read on every vault open, picker listing and boot.
+- **Linux only.** A vault is *linked* when the path as named (picker, window open, argv, the last
+  vault in the config) differs from its canonical form (a symlink anywhere in it), *mounted* when the
+  canonical directory lies under `/run/media`, `/media` or `/mnt`. Off: refused with
+  `not allowed as a vault: <path> (Settings › Security › Open symlinked or mounted vaults)`, and the
+  picker does not list symlinked folders. macOS / Windows: `canonicalize()` rewrites ordinary paths
+  there (`/tmp` -> `/private/tmp`, `\\?\D:\`), so the gate does not apply and today's rules stand.
+- **On:** the path is resolved ONCE (`main.rs` `link_gate`); the canonical target must pass S4
+  (`picker_allows`: a link to `/etc` stays refused), be its own canonical form again (T1: no swap
+  between check and use) and pass the owner rule (T2: target owned by the user or root and not
+  world-writable; no ancestor owned by another user or world-writable without the sticky bit).
+  Everything after that — bind, vault lock, recent list, the spawned child's argv, Landlock
+  (`sandbox::enforce`) — gets the canonical path only; the symlink is never used again. Symlinks
+  INSIDE a vault keep vaultfs' rules (`O_NOFOLLOW`, no escape).
+- **Flatpak:** the manifest stays `--filesystem=home`. A vault on a drive needs
+  `flatpak override --user --filesystem=/run/media/$USER com.madewithtea.opensidian` plus this setting.
+- Residual: root, or the user themself, can still change the target; the same trust as `$HOME`.
+
 ## 2. Settings tab
 
 - A **Security** entry in the settings left nav, after "Community plugins" in the

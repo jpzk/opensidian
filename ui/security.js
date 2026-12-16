@@ -47,6 +47,9 @@
     ["Engine", [
       ["jit", false, "The JavaScript JIT compiler. Off: slower, a smaller attack surface. Needs a restart."],
     ]],
+    ["Vaults", [
+      ["linkedVaults", false, "Linux: open a vault reached through a symbolic link, or one on a mounted drive (/run/media, /media, /mnt). Off: such a vault is refused and symlinked folders are not listed when choosing a vault. On: the vault opens as the folder the link points to and only that folder is used and confined; it must not be writable by other users."],
+    ]],
   ];
   /* app-i18n: every painted string of this page goes through I18N (locales sec-*), the English literal
      as the fallback; a toggle name is sec-<field lowercased> (i18n.rs pins each en one to security.rs FIELDS) */
@@ -54,7 +57,7 @@
   const st = (id, args, en) => { try { const s = SEC_I18 && SEC_I18.t(id, args); if (s && s !== id) return s; } catch (_) {} return en; };
   const WHY_EN = { lockdown: ["sec-lockdown", "Lockdown mode"], offline: ["sec-why-offline", "Allow network (off)"], canvas: ["sec-canvas", "HTML canvas"], restart: ["sec-why-restart", "a restart"] };
   const why = k => WHY_EN[k] ? st(WHY_EN[k][0], null, WHY_EN[k][1]) : k;
-  const SEC_HEAD = { "Network": "sec-section-network", "Media and rendering": "sec-section-media", "Plugins and clipboard": "sec-section-plugins", "Engine": "sec-section-engine" };
+  const SEC_HEAD = { "Network": "sec-section-network", "Media and rendering": "sec-section-media", "Plugins and clipboard": "sec-section-plugins", "Engine": "sec-section-engine", "Vaults": "sec-section-vaults" };
   const fname = f => st("sec-" + String(f).toLowerCase(), null, (R && R.names && R.names[f]) || f);
   const shown = (f, inv0) => { const v = !!R.stored[f]; return inv0 ? !v : v; };
   const snap = () => { try { window.opensidianSecurity = Object.freeze(Object.assign({ lockdown: !!R.lockdown }, R.effective)); } catch (_) {} };
