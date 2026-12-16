@@ -770,3 +770,16 @@ intro-newwin = Open in new window
 intro-newwin-aria = Open { $name } in a new window
 intro-more = More options
 intro-more-aria = More options for { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Open
+intro-m-newwin = Open in New Window
+intro-m-reveal = Show in Files
+intro-m-copy = Copy Path
+intro-m-rename = Rename...
+intro-m-forget = Remove from List
+intro-menu-aria = Actions for { $name }
+intro-copied = Path copied
+intro-forgot = { $name } removed from the list. The folder was not changed.
+intro-rename-aria = New folder name for { $name }
+intro-renamed = Renamed to { $name }

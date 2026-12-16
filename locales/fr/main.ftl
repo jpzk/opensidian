@@ -768,3 +768,16 @@ intro-newwin = Ouvrir dans une nouvelle fenêtre
 intro-newwin-aria = Ouvrir { $name } dans une nouvelle fenêtre
 intro-more = Plus d’options
 intro-more-aria = Plus d’options pour { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Ouvrir
+intro-m-newwin = Ouvrir dans une nouvelle fenêtre
+intro-m-reveal = Afficher dans les fichiers
+intro-m-copy = Copier le chemin
+intro-m-rename = Renommer...
+intro-m-forget = Retirer de la liste
+intro-menu-aria = Actions pour { $name }
+intro-copied = Chemin copié
+intro-forgot = { $name } retiré de la liste. Le dossier n’a pas été modifié.
+intro-rename-aria = Nouveau nom de dossier pour { $name }
+intro-renamed = Renommé en { $name }

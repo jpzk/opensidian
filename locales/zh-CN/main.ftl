@@ -764,3 +764,16 @@ intro-newwin = 在新窗口中打开
 intro-newwin-aria = 在新窗口中打开 { $name }
 intro-more = 更多选项
 intro-more-aria = { $name } 的更多选项
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = 打开
+intro-m-newwin = 在新窗口中打开
+intro-m-reveal = 在文件管理器中显示
+intro-m-copy = 复制路径
+intro-m-rename = 重命名...
+intro-m-forget = 从列表中移除
+intro-menu-aria = { $name } 的操作
+intro-copied = 路径已复制
+intro-forgot = 已将 { $name } 从列表中移除。文件夹未被更改。
+intro-rename-aria = { $name } 的新文件夹名称
+intro-renamed = 已重命名为 { $name }

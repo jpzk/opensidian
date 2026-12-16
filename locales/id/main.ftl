@@ -768,3 +768,16 @@ intro-newwin = Buka di jendela baru
 intro-newwin-aria = Buka { $name } di jendela baru
 intro-more = Opsi lainnya
 intro-more-aria = Opsi lainnya untuk { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Buka
+intro-m-newwin = Buka di Jendela Baru
+intro-m-reveal = Tampilkan di File
+intro-m-copy = Salin Jalur
+intro-m-rename = Ganti Nama...
+intro-m-forget = Hapus dari Daftar
+intro-menu-aria = Tindakan untuk { $name }
+intro-copied = Jalur disalin
+intro-forgot = { $name } dihapus dari daftar. Folder tidak diubah.
+intro-rename-aria = Nama folder baru untuk { $name }
+intro-renamed = Diganti nama menjadi { $name }

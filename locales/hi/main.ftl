@@ -768,3 +768,16 @@ intro-newwin = नई विंडो में खोलें
 intro-newwin-aria = { $name } को नई विंडो में खोलें
 intro-more = और विकल्प
 intro-more-aria = { $name } के लिए और विकल्प
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = खोलें
+intro-m-newwin = नई विंडो में खोलें
+intro-m-reveal = फ़ाइलों में दिखाएँ
+intro-m-copy = पाथ कॉपी करें
+intro-m-rename = नाम बदलें...
+intro-m-forget = सूची से हटाएँ
+intro-menu-aria = { $name } के लिए कार्रवाइयाँ
+intro-copied = पाथ कॉपी हो गया
+intro-forgot = { $name } सूची से हटाया गया। फ़ोल्डर नहीं बदला गया।
+intro-rename-aria = { $name } के लिए नया फ़ोल्डर नाम
+intro-renamed = नाम बदलकर { $name } किया गया

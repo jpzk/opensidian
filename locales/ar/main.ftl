@@ -768,3 +768,16 @@ intro-newwin = فتح في نافذة جديدة
 intro-newwin-aria = فتح { $name } في نافذة جديدة
 intro-more = خيارات إضافية
 intro-more-aria = خيارات إضافية لـ { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = فتح
+intro-m-newwin = فتح في نافذة جديدة
+intro-m-reveal = إظهار في الملفات
+intro-m-copy = نسخ المسار
+intro-m-rename = إعادة التسمية...
+intro-m-forget = إزالة من القائمة
+intro-menu-aria = إجراءات لـ { $name }
+intro-copied = تم نسخ المسار
+intro-forgot = تمت إزالة { $name } من القائمة. لم يتغيّر المجلد.
+intro-rename-aria = اسم المجلد الجديد لـ { $name }
+intro-renamed = تمت إعادة التسمية إلى { $name }

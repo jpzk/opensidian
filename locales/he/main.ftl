@@ -768,3 +768,16 @@ intro-newwin = פתיחה בחלון חדש
 intro-newwin-aria = פתיחת { $name } בחלון חדש
 intro-more = אפשרויות נוספות
 intro-more-aria = אפשרויות נוספות עבור { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = פתיחה
+intro-m-newwin = פתיחה בחלון חדש
+intro-m-reveal = הצגה בקבצים
+intro-m-copy = העתקת נתיב
+intro-m-rename = שינוי שם...
+intro-m-forget = הסרה מהרשימה
+intro-menu-aria = פעולות עבור { $name }
+intro-copied = הנתיב הועתק
+intro-forgot = { $name } הוסר מהרשימה. התיקייה לא שונתה.
+intro-rename-aria = שם תיקייה חדש עבור { $name }
+intro-renamed = השם שונה ל-{ $name }

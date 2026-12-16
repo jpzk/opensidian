@@ -768,3 +768,16 @@ intro-newwin = باز کردن در پنجرهٔ جدید
 intro-newwin-aria = باز کردن { $name } در پنجرهٔ جدید
 intro-more = گزینه‌های بیشتر
 intro-more-aria = گزینه‌های بیشتر برای { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = باز کردن
+intro-m-newwin = باز کردن در پنجرهٔ جدید
+intro-m-reveal = نمایش در فایل‌ها
+intro-m-copy = کپی مسیر
+intro-m-rename = تغییر نام...
+intro-m-forget = حذف از فهرست
+intro-menu-aria = کارها برای { $name }
+intro-copied = مسیر کپی شد
+intro-forgot = { $name } از فهرست حذف شد. پوشه تغییری نکرد.
+intro-rename-aria = نام پوشهٔ جدید برای { $name }
+intro-renamed = نام به { $name } تغییر کرد

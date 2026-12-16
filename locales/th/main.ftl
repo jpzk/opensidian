@@ -768,3 +768,16 @@ intro-newwin = เปิดในหน้าต่างใหม่
 intro-newwin-aria = เปิด { $name } ในหน้าต่างใหม่
 intro-more = ตัวเลือกเพิ่มเติม
 intro-more-aria = ตัวเลือกเพิ่มเติมสำหรับ { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = เปิด
+intro-m-newwin = เปิดในหน้าต่างใหม่
+intro-m-reveal = แสดงในไฟล์
+intro-m-copy = คัดลอกเส้นทาง
+intro-m-rename = เปลี่ยนชื่อ...
+intro-m-forget = นำออกจากรายการ
+intro-menu-aria = การทำงานสำหรับ { $name }
+intro-copied = คัดลอกเส้นทางแล้ว
+intro-forgot = นำ { $name } ออกจากรายการแล้ว โฟลเดอร์ไม่ได้ถูกเปลี่ยนแปลง
+intro-rename-aria = ชื่อโฟลเดอร์ใหม่สำหรับ { $name }
+intro-renamed = เปลี่ยนชื่อเป็น { $name } แล้ว

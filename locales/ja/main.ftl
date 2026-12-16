@@ -764,3 +764,16 @@ intro-newwin = 新しいウィンドウで開く
 intro-newwin-aria = { $name } を新しいウィンドウで開く
 intro-more = その他のオプション
 intro-more-aria = { $name } のその他のオプション
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = 開く
+intro-m-newwin = 新しいウィンドウで開く
+intro-m-reveal = ファイルで表示
+intro-m-copy = パスをコピー
+intro-m-rename = 名前を変更...
+intro-m-forget = リストから削除
+intro-menu-aria = { $name } の操作
+intro-copied = パスをコピーしました
+intro-forgot = { $name } をリストから削除しました。フォルダーは変更されていません。
+intro-rename-aria = { $name } の新しいフォルダー名
+intro-renamed = { $name } に名前を変更しました

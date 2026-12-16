@@ -14891,7 +14891,7 @@ function vaultName(p) { return VAULT_SEP_WIN ? (p.replace(/[\\/]+$/, "").split(/
 /* #577 intro screen: errors and notices. #p-err is the sub-view's line (create / open browser);
    #p-note is the main screen's (row open refused, drop refused, rename refused, ...). One message
    goes to both, so whichever view is up shows it and the vargerr census keeps reading #p-err. */
-function pErr(msg) { $("p-err").textContent = msg; $("p-note").textContent = msg; }
+function pErr(msg) { $("p-err").textContent = msg; $("p-note").textContent = msg; delete $("p-note").dataset.kind; }
 /* #577: no vault THEME and no CSS SNIPPET paints the intro screen. While #picker shows, every vault
    sheet (theme, its bridge + derived defaults, each snippet) is switched off with media="not all"
    and switched back when it hides; a sheet injected meanwhile (hot reload) is caught by the head
@@ -15001,6 +15001,137 @@ async function pOpenNew(p) {
   pErr("");
   try { await inv("open_vault_window", { path: p, replace: false }); }
   catch (err) { pErr(String(err)); }
+}
+/* #577 the row menu: from the ⋮ button, a right-click on the row, or the Menu key / Shift+F10.
+   Open (Enter), Open in New Window, | Show in Files, Copy Path, | Rename... (F2), Remove from List.
+   Its own element inside #picker (the screen's colours, no theme); arrow keys walk it, Enter /
+   Space run an item, Escape / Tab / a click elsewhere close it and focus goes back where it was. */
+let pMenuEl = null, pMenuBack = null;
+function pMenuClose(refocus) {
+  if (!pMenuEl) return;
+  const back = pMenuBack;
+  pMenuEl.remove(); pMenuEl = null; pMenuBack = null;
+  for (const x of document.querySelectorAll("#p-recent .p-menu-on")) x.classList.remove("p-menu-on");
+  for (const x of document.querySelectorAll('#p-recent .p-more[aria-expanded="true"]')) x.setAttribute("aria-expanded", "false");
+  if (refocus && back && back.isConnected) back.focus();
+}
+function pRowMenu(li, btn, x, y) {
+  pMenuClose(false);
+  const p = li.dataset.path, nm = vaultName(p);
+  const m = document.createElement("div");
+  m.id = "p-menu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", I18N.t("intro-menu-aria", { name: nm }));
+  const item = (id, key, fn) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("role", "menuitem"); b.tabIndex = -1; b.dataset.act = id;
+    const t = document.createElement("span"); t.textContent = I18N.t("intro-m-" + id); b.appendChild(t);
+    if (key) { const k = document.createElement("kbd"); k.textContent = key; b.appendChild(k); b.setAttribute("aria-keyshortcuts", key); }
+    b.onclick = e => { e.stopPropagation(); pMenuClose(id !== "rename"); fn(); };
+    m.appendChild(b);
+  };
+  const sep = () => { const s = document.createElement("div"); s.className = "p-msep"; s.setAttribute("role", "separator"); m.appendChild(s); };
+  item("open", "Enter", () => openVault(p, true));
+  item("newwin", "", () => pOpenNew(p));
+  sep();
+  item("reveal", "", () => pReveal(p));
+  item("copy", "", () => pCopy(p));
+  sep();
+  item("rename", "F2", () => pRename(li));
+  item("forget", "", () => pForget(li));
+  m.addEventListener("keydown", e => {
+    const its = [...m.querySelectorAll('[role="menuitem"]')], i = its.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") its[(i + 1) % its.length].focus();
+    else if (e.key === "ArrowUp") its[(i - 1 + its.length) % its.length].focus();
+    else if (e.key === "Home") its[0].focus();
+    else if (e.key === "End") its[its.length - 1].focus();
+    else if (e.key === "Escape") pMenuClose(true);
+    else if (e.key === "Tab") pMenuClose(true);
+    else if (e.key === " " && i >= 0) its[i].click();
+    else if (e.key === "Enter") { if (i >= 0) its[i].click(); }
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  $("picker").appendChild(m);
+  pMenuEl = m; pMenuBack = btn || li;
+  li.classList.add("p-menu-on");
+  if (btn) btn.setAttribute("aria-expanded", "true");
+  // place: under the ⋮ button (end-aligned), at the pointer for a right-click; kept inside the window
+  const r = btn ? btn.getBoundingClientRect() : null, rtl = getComputedStyle($("picker")).direction === "rtl";
+  const mw = m.offsetWidth, mh = m.offsetHeight, W = innerWidth, H = innerHeight;
+  let left = r ? (rtl ? r.left : r.right - mw) : (rtl ? x - mw : x), top = r ? r.bottom + 4 : y;
+  if (top + mh > H - 8) top = Math.max(8, (r ? r.top - 4 : y) - mh);
+  left = Math.min(Math.max(8, left), W - mw - 8);
+  m.style.left = left + "px"; m.style.top = top + "px";
+  m.querySelector('[role="menuitem"]').focus();
+  if (vaultPath) { try { updateTitle(); } catch (_) {} }
+}
+document.addEventListener("pointerdown", e => { if (pMenuEl && !pMenuEl.contains(e.target)) pMenuClose(false); }, true);
+addEventListener("resize", () => pMenuClose(false));
+$("p-recent").addEventListener("scroll", () => pMenuClose(false), { passive: true });
+/* a notice under the list that is NOT an error (copy done, removed): the same live region */
+function pSay(msg) { $("p-note").textContent = msg; $("p-note").dataset.kind = "info"; }
+async function pReveal(p) {
+  pErr("");
+  try { await inv("reveal_vault", { path: p }); }
+  catch (err) { pErr(String(err)); }
+}
+async function pCopy(p) {
+  pErr("");
+  try { await inv("clip_set_text", { text: p }); pSay(I18N.t("intro-copied")); }
+  catch (err) { pErr(String(err)); }
+}
+/* Remove from List: the entry only (Rust forget_vault: a config edit; the folder is never touched) */
+async function pForget(li) {
+  const p = li.dataset.path, rows = pRows(), i = rows.indexOf(li);
+  pErr("");
+  try { await inv("forget_vault", { path: p }); }
+  catch (err) { pErr(String(err)); return; }
+  await loadRecent();
+  pSay(I18N.t("intro-forgot", { name: vaultName(p) }));
+  const left = pRows(); (left[Math.min(i, left.length - 1)] || $("p-search")).focus();
+}
+/* Rename...: an editor in place of the row's name; Enter renames the FOLDER (Rust rename_vault,
+   READY §2: refused = nothing changed + the reason here), Escape / leaving the field cancels */
+function pRename(li) {
+  pMenuClose(false);
+  const p = li.dataset.path, nm = vaultName(p), b = li.querySelector(".pr-t b");
+  if (!b || li.querySelector(".p-ren")) return;
+  const inp = document.createElement("input");
+  inp.className = "p-ren"; inp.value = nm; inp.spellcheck = false; inp.dir = "auto";
+  inp.setAttribute("aria-label", I18N.t("intro-rename-aria", { name: nm }));
+  b.hidden = true; b.after(inp);
+  let busy = false;
+  const end = refocus => { inp.remove(); b.hidden = false; if (refocus) li.focus(); };
+  inp.onclick = e => e.stopPropagation();
+  inp.onkeydown = async e => {
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); end(true); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      const to = inp.value;
+      if (to === nm) return end(true);
+      busy = true; pErr("");
+      let np;
+      try { np = await inv("rename_vault", { path: p, name: to }); }
+      catch (err) { busy = false; pErr(String(err)); inp.focus(); inp.select(); return; }
+      end(false);
+      await loadRecent();
+      pSay(I18N.t("intro-renamed", { name: vaultName(np) }));
+      const r = pRows(true).find(x => x.dataset.path === np); if (r) r.focus();
+    }
+  };
+  inp.onblur = () => { if (!busy) setTimeout(() => { if (inp.isConnected && document.activeElement !== inp && !busy) end(false); }, 0); };
+  inp.focus(); inp.select();
+}
+/* a folder dropped onto the screen (tip under the list): Rust takes the drop's one-shot ticket and
+   answers which ONE folder it was (files, 2+ items, system dirs refused); it then opens exactly
+   like Open Folder does — the same pick_vault / open_vault_window and their vault rules */
+async function pDrop(src) {
+  pErr("");
+  if (!src || !src.ticket) return pErr("drop a folder from your file manager");
+  let p;
+  try { p = await inv("drop_vault", { ticket: src.ticket }); }
+  catch (err) { pErr(String(err)); return; }
+  return openVault(p, true);
 }
 function pRows(all) { return [...$("p-recent").children].filter(li => all || !li.hidden); }
 function pRowKey(e, li) {
@@ -15436,7 +15567,7 @@ TAURI.event.listen("security-clip", e => say(String(e.payload || ""), "secclip")
 // R31.1: a real OS drop arrives here, from Rust, never from a DOM drop event.
 // osdrop: the payload is [offer, x, y] (xdnd.rs), x/y physical px in the webview; #280: the
 // offer is {ticket, names} — a one-shot ticket attach_files consumes, never the paths
-TAURI.event.listen("drop-files", e => { const p = e.payload || []; attachDrop(p[0] || {}, { x: p[1], y: p[2] }); });
+TAURI.event.listen("drop-files", e => { const p = e.payload || []; if (!$("picker").hidden) return pDrop(p[0]); attachDrop(p[0] || {}, { x: p[1], y: p[2] }); });   // #577: onto the intro screen = open the folder as a vault
 /* tab-dataloss: QUIT FLUSHES. The window close (button, Alt+F4, WM) and SIGTERM
    no longer destroy the page with a debounce timer still armed: the backend
    holds the quit and sends "app-quit" (main.rs QUIT_EVENT); this flushes every

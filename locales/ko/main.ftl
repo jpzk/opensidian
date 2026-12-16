@@ -764,3 +764,16 @@ intro-newwin = 새 창에서 열기
 intro-newwin-aria = 새 창에서 { $name } 열기
 intro-more = 추가 옵션
 intro-more-aria = { $name } 추가 옵션
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = 열기
+intro-m-newwin = 새 창에서 열기
+intro-m-reveal = 파일에서 보기
+intro-m-copy = 경로 복사
+intro-m-rename = 이름 바꾸기...
+intro-m-forget = 목록에서 제거
+intro-menu-aria = { $name } 작업
+intro-copied = 경로를 복사했습니다
+intro-forgot = { $name }을(를) 목록에서 제거했습니다. 폴더는 변경되지 않았습니다.
+intro-rename-aria = { $name }의 새 폴더 이름
+intro-renamed = { $name }(으)로 이름을 바꿨습니다

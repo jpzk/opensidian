@@ -768,3 +768,16 @@ intro-newwin = In neuem Fenster öffnen
 intro-newwin-aria = { $name } in neuem Fenster öffnen
 intro-more = Weitere Optionen
 intro-more-aria = Weitere Optionen für { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Öffnen
+intro-m-newwin = In neuem Fenster öffnen
+intro-m-reveal = Im Dateimanager zeigen
+intro-m-copy = Pfad kopieren
+intro-m-rename = Umbenennen...
+intro-m-forget = Aus der Liste entfernen
+intro-menu-aria = Aktionen für { $name }
+intro-copied = Pfad kopiert
+intro-forgot = { $name } aus der Liste entfernt. Der Ordner wurde nicht verändert.
+intro-rename-aria = Neuer Ordnername für { $name }
+intro-renamed = Umbenannt in { $name }

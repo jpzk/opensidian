@@ -768,3 +768,16 @@ intro-newwin = Mở trong cửa sổ mới
 intro-newwin-aria = Mở { $name } trong cửa sổ mới
 intro-more = Tùy chọn khác
 intro-more-aria = Tùy chọn khác cho { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Mở
+intro-m-newwin = Mở trong cửa sổ mới
+intro-m-reveal = Hiện trong Tệp
+intro-m-copy = Sao chép đường dẫn
+intro-m-rename = Đổi tên...
+intro-m-forget = Xóa khỏi danh sách
+intro-menu-aria = Thao tác cho { $name }
+intro-copied = Đã sao chép đường dẫn
+intro-forgot = Đã xóa { $name } khỏi danh sách. Thư mục không bị thay đổi.
+intro-rename-aria = Tên thư mục mới cho { $name }
+intro-renamed = Đã đổi tên thành { $name }

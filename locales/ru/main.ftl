@@ -764,3 +764,16 @@ intro-newwin = Открыть в новом окне
 intro-newwin-aria = Открыть { $name } в новом окне
 intro-more = Другие действия
 intro-more-aria = Другие действия для { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Открыть
+intro-m-newwin = Открыть в новом окне
+intro-m-reveal = Показать в файлах
+intro-m-copy = Копировать путь
+intro-m-rename = Переименовать...
+intro-m-forget = Убрать из списка
+intro-menu-aria = Действия для { $name }
+intro-copied = Путь скопирован
+intro-forgot = { $name } убрано из списка. Папка не изменена.
+intro-rename-aria = Новое имя папки для { $name }
+intro-renamed = Переименовано в { $name }
