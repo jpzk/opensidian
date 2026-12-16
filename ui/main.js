@@ -18049,9 +18049,74 @@ function psgTok() {
     ";title=" + psgR(name) + ";text=" + txt + ";card=" + psgR(card) + ";wm=" + psgWm(name) +
     ";btn=" + btn + ";pb=" + pb + ";ovf=" + bad.length + "," + bad.slice(0, 4).join(",").slice(0, 160) + "]";
 }
+/* #577 introscreen — [intro:] the intro screen's census (test-only, census builds only: the boot
+   picker publishes it with [psg:] under OPENSIDIAN_PSGPROBE=1, a picker over an open vault in the
+   pane census). Fields ';'-separated, rects client px "x,y,w,h", centres "x,y", "-" = absent:
+     vp=WxH pk=<#picker rect> fr=<frame: #pcard border px + shadow 0|1 + backdrop count>
+     col=<k:r.g.b/...>   painted colours (composited, alpha folded) of the screen's parts, theme-free
+     ff=<#ptname first font family>
+     lg=<logo rect>,<naturalWidth> t=<title text> st=<subtitle text> cr=<Create centre> op=<Open centre>
+     sv=<search centre>,<value> cnt=<count text> hd=<#p-rhead rect> ls=<list rect>,<scrollTop>,<scrollHeight>,<clientHeight>
+     rw=<row>/<row>...  row = <name>@<body centre>@<newwin centre>@<⋮ centre>, "h" filtered, "-" scrolled out
+     mn=<menu rect>@<act:centre,...>  rn=<rename field centre>,<value>  nt=<kind>:<text>  fo=<focused control>
+     fv=<focused control shows a ring 1|0>  vs=<vault sheets>,<switched off>,<ids>  (theme, bridge, snippets: all off while it shows)
+     sub=<sub-view mode>@<name field>@<path field>@<go button> err=<#p-err> dir=<ltr|rtl> */
+function introTok() {
+  const pk = $("picker");
+  if (!pk || pk.hidden) return "";
+  const q = s => String(s == null ? "" : s).replace(/[[\]|;@\/=]/g, " ").trim().slice(0, 80);
+  const vis = e => !!e && e.getClientRects().length > 0;
+  const R = e => vis(e) ? psgR(e) : "-";
+  const C = e => { if (!vis(e)) return "-"; const r = e.getBoundingClientRect(); return Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2); };
+  const cs = e => getComputedStyle(e);
+  const bg = e => { const L = []; for (let x = e; x && x.nodeType === 1; x = x.parentElement) { const m = (cs(x).backgroundColor || "").match(/[\d.]+/g) || []; if (m.length < 3) continue; const a = m.length > 3 ? +m[3] : 1; if (!a) continue; L.push([+m[0], +m[1], +m[2], a]); if (a >= 1) break; } if (!L.length) return "-"; let c = L[L.length - 1].slice(0, 3); for (let i = L.length - 2; i >= 0; i--) { const l = L[i]; c = c.map((v, j) => v * (1 - l[3]) + l[j] * l[3]); } return c.map(Math.round).join("."); };
+  const ink = e => { if (!vis(e)) return "-"; const m = (cs(e).color || "").match(/[\d.]+/g) || []; return m.slice(0, 3).map(v => Math.round(+v)).join("."); };
+  const bd = e => { if (!vis(e)) return "-"; const s = cs(e); return parseFloat(s.borderTopWidth) ? (s.borderTopColor.match(/[\d.]+/g) || []).slice(0, 3).map(v => Math.round(+v)).join(".") : "0"; };
+  const row0 = document.querySelector("#p-recent li:not([hidden])");
+  const col = [["bg", bg(pk)], ["tt", ink($("ptname"))], ["sub", ink($("psubt"))], ["cta", bg($("p-create"))], ["ctai", ink($("p-create"))],
+    ["opn", bg($("p-open"))], ["opni", ink($("p-open"))], ["opnb", bd($("p-open"))], ["srch", bg($("p-search"))], ["srchi", ink($("p-search"))],
+    ["list", bg($("p-recent"))], ["listb", bd($("p-recent"))], ["row", row0 ? bg(row0) : "-"], ["rown", row0 ? ink(row0.querySelector("b")) : "-"],
+    ["rowp", row0 ? ink(row0.querySelector(".pr-t span")) : "-"], ["tip", ink($("p-tip"))], ["wf", bg($("wframe"))], ["wfi", ink($("wf-close"))]]
+    .map(([k, v]) => k + ":" + v).join("/");
+  const card = $("pcard"), ccs = cs(card);
+  const back = [...document.querySelectorAll("body > *")].filter(e => e !== pk && vis(e) && /modal|backdrop|overlay/i.test(e.id + " " + e.className) && e.getBoundingClientRect().width >= innerWidth - 1).length;
+  const fr = (parseFloat(ccs.borderTopWidth) || 0) + "," + (ccs.boxShadow && ccs.boxShadow !== "none" ? 1 : 0) + "," + back;
+  const ul = $("p-recent"), ur = ul.getBoundingClientRect();
+  const rw = [...ul.children].map(li => {
+    if (li.hidden) return "h";
+    const r = li.getBoundingClientRect();
+    if (r.top < ur.top - 1 || r.bottom > ur.bottom + 1) return "-";
+    const t = li.querySelector(".pr-t") || li;
+    return q(li.dataset.path ? vaultName(li.dataset.path) : "") + "@" + C(t) + "@" + C(li.querySelector(".p-newwin")) + "@" + C(li.querySelector(".p-more"));
+  }).join("/") || "-";
+  const m = $("p-menu");
+  const mn = vis(m) ? psgR(m) + "@" + [...m.querySelectorAll('[role="menuitem"]')].map(b => b.dataset.act + ":" + C(b)).join(",") : "-";
+  const ren = document.querySelector("#p-recent .p-ren");
+  const nt = $("p-note");
+  const a = document.activeElement;
+  let fo = "-", fv = 0;
+  const vs = [...document.head.querySelectorAll(PICKER_CSS)];
+  if (a && a !== document.body) {
+    const li = a.closest && a.closest("#p-recent li"), i = li ? [...ul.children].indexOf(li) : -1;
+    fo = li ? "row" + i + (a === li ? "" : a.classList.contains("p-newwin") ? ".nw" : a.classList.contains("p-more") ? ".more" : a.classList.contains("p-ren") ? ".ren" : "." + a.tagName.toLowerCase())
+      : a.closest && a.closest("#p-menu") ? "menu." + (a.dataset.act || "-") : (a.id || a.tagName.toLowerCase());
+    const s = cs(a); fv = (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== "none") ? 1 : 0;
+  }
+  return " [intro:vp=" + innerWidth + "x" + innerHeight + ";pk=" + R(pk) + ";fr=" + fr + ";col=" + col +
+    ";ff=" + q(cs($("ptname")).fontFamily.split(",")[0].replace(/["']/g, "")) +
+    ";lg=" + R($("plogo")) + "," + (($("plogo") || {}).naturalWidth || 0) + ";t=" + q($("ptname").textContent) + ";st=" + q($("psubt").textContent) +
+    ";cr=" + C($("p-create")) + ";op=" + C($("p-open")) + ";sv=" + C($("p-search")) + "," + q($("p-search").value) +
+    ";cnt=" + ($("p-count").hidden ? "-" : q($("p-count").textContent.replace(/[^\d]/g, ""))) + ";hd=" + R($("p-rhead")) +
+    ";ls=" + (vis(ul) ? psgR(ul) + "," + Math.round(ul.scrollTop) + "," + ul.scrollHeight + "," + ul.clientHeight : "-") +
+    ";rw=" + rw + ";mn=" + mn + ";rn=" + (vis(ren) ? C(ren) + "," + q(ren.value) : "-") +
+    ";nt=" + (nt.textContent ? (nt.dataset.kind || "err") + ":" + q(nt.textContent) : "-") + ";fo=" + fo + ";fv=" + fv +
+    ";vs=" + vs.length + "," + vs.filter(e => e.getAttribute("media") === "not all").length + "," + (vs.map(e => e.id || "snip").join(" ") || "-") +
+    ";sub=" + ($("p-sub").hidden ? "-" : (pmode || "sub") + "@" + C($("p-name")) + "@" + C($("p-path")) + "@" + C($("p-go"))) + ";err=" + q($("p-err").textContent) + ";dir=" + cs(pk).direction + "]";
+}
+CENSUS.push(() => vaultPath ? introTok() : "");   // #577: the intro screen over an open vault (vault switcher) rides the pane census
 function psgPublish() {
   if (!CENSUS_ON || !psgProbe || vaultPath || $("picker").hidden) return;   // census-gate: a census title, never without OPENSIDIAN_CENSUS=1
-  const t = "Opensidian" + vargTok() + psgTok() + sbarTok();   // noscroll: the boot picker's root/element scrollbars too (the pane census never runs here)
+  const t = "Opensidian" + vargTok() + psgTok() + introTok() + sbarTok();   // #577 [intro:]; noscroll: the boot picker's root/element scrollbars too (the pane census never runs here)
   if (t === psgLast) return;
   psgLast = t; document.title = t; pushTitle(t);
 }
