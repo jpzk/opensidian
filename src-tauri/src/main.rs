@@ -3957,6 +3957,15 @@ fn type_probe() -> bool {
     std::env::var("OPENSIDIAN_TYPEPROBE").as_deref() == Ok("1")
 }
 
+/// #409 test-only hook, OFF unless OPENSIDIAN_MAC_CHROME=1: the UI then takes the macOS window-chrome path
+/// (html.os-mac: traffic-light insets, no own window buttons) on Linux, so a phase can measure that the
+/// Back arrow stays clear of the traffic-light rect with no mac in the rig. Inert unset, a shipped build
+/// never sets it; it changes the CLASS only (the Cmd keymap stays the platform's). Precedent: type_probe.
+#[tauri::command]
+fn mac_chrome_probe() -> bool {
+    std::env::var("OPENSIDIAN_MAC_CHROME").as_deref() == Ok("1")
+}
+
 /// themecsp RIG APPLICATOR — a test-only hook, OFF unless OPENSIDIAN_SMOKE_CSS=<path>.
 /// It returns the contents of the named CSS file so the smoke can inject it as an
 /// inline <style>: style-src 'unsafe-inline' means the STYLE is ALLOWED TO EXIST,
@@ -11816,7 +11825,7 @@ fn main() {
             list_notes, list_images, canvas_io, excal_io, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
-            get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
+            get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,

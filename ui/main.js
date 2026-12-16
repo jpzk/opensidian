@@ -407,6 +407,16 @@ async function rgFollow() {                // active note changed -> panes follo
    action span) is the headless overlap probe. */
 let rtInfo = "", rtT = null, rtBtn = null;
 function topRight(node) { return node.children ? topRight(node.children[node.dir === "row" ? node.children.length - 1 : 0]) : node; }
+function topLeft(node) { return node.children ? topLeft(node.children[0]) : node; }
+/* #409 census: [tl409:l<sideOpen>,inset<0|1>,back:<l>,<t>,<r>,<b>] for the top-left pane, ONLY under html.os-mac
+   (no other phase's census changes); a phase intersects the back rect with the traffic-light rect */
+function tl409Tok() {
+  if (!state || !document.documentElement.classList.contains("os-mac")) return "";
+  const p = topLeft(state.root).pane, b = p && p.querySelector(".navback");
+  const r = b ? b.getBoundingClientRect() : null, f = Math.round;
+  return " [tl409:l" + (sideOpen ? 1 : 0) + ",inset" + (p && p.querySelector(".tabbar.tlinset") ? 1 : 0) +
+    ",back:" + (r ? [f(r.left), f(r.top), f(r.right), f(r.bottom)].join(",") : "-") + "]";
+}
 function placeRToggle() {
   // The button is CACHED, never re-looked-up: while the right sidebar is closed it
   // lives in the top-right pane's tabbar, so collapseGroup's g.pane.remove() takes
@@ -5113,6 +5123,7 @@ function utBuild() {             // pane/focus census in the window title (headl
             (rightOpen ? " [rpnote:" + rpNote + "]" : "") +      // lgpanes: the note the right panes render (- = none)
             " [rpn:" + rbN + "]" +                              // F1: backlink repaints ENTERED, so a skipped one is observable
             pzTok() +                                           // paneresize: census of the last separator drag
+            tl409Tok() +                                        // #409: Back arrow rect vs the traffic lights (os-mac only)
             (rtInfo ? " [" + rtInfo + "]" : "") +
             (rightOpen ? " [stx:" + stabCentres() + "]" : "") +   // R33.13: the strip MOVED these — smoke reads them, never guesses
             (jsErr ? " [jserr:" + jsErr + "]" : "") +
@@ -6468,6 +6479,9 @@ const titleEditing = () => !!titling;
    perturbation chords. */
 let typeProbe = false;
 inv("type_probe").then(v => { typeProbe = !!v; if (typeProbe) tpInstall(); }).catch(() => {});
+// #409 test hook (main.rs mac_chrome_probe, OFF unless OPENSIDIAN_MAC_CHROME=1): the macOS window-chrome CLASS on
+// Linux so a phase can measure the traffic-light inset; the keymap (OS_MAC) is untouched
+inv("mac_chrome_probe").then(v => { if (v) { document.documentElement.classList.add("os-mac"); placeRToggle(); updateTitle(); } }).catch(() => {});
 /* ---------- themecsp RIG APPLICATOR (test-only, OPENSIDIAN_SMOKE_CSS=<path>) ---
    NOT a CSS loader. The threat model is attacker-controlled CSS living in the
    document; the CHEAPEST injector for that is an inline <style> (style-src
