@@ -7132,6 +7132,8 @@ async function switchTab(g, i) {
   try {
     await act("tab_switch", { kind: g.tabs[i].kind || "note", tabs: g.tabs.length }, async () => {
       await flushSave(g);
+      // goal excal-new: a drawing edit still inside its autosave debounce is written before the tab goes to the back
+      if (EXCAL && typeof EXCAL.flush === "function") { try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush on tab switch:", e); } }
       g.active = i;
       await loadActive(g);
     });

@@ -501,13 +501,19 @@
          api arrival < parsed), apply it once through updateScene on this api. An untouched view absorbs the
          resulting onChange into its baseline (onEdit), so this is never a write */
       ensureScene(mid) {
-        const want = this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.filter(e => e && !e.isDeleted).length : 0;
+        /* goal excal-new: count only what upstream's own load keeps (restoreElements drops selection boxes and
+           invisibly small shapes, e.g. a 0x0 shape saved mid-drag). Counting the raw file made the safety net
+           re-add a shape stock Excalidraw drops, and fire on a scene that had in fact landed in full */
+        let els = this.scene && Array.isArray(this.scene.elements) ? this.scene.elements : [];
+        try { if (this.Ex && typeof this.Ex.restoreElements === "function") els = this.Ex.restoreElements(els, null, { refreshDimensions: false, repairBindings: false }) || []; }
+        catch (e) { console.error("[excalidraw] restoreElements:", e); }
+        const want = els.filter(e => e && !e.isDeleted).length;
         const check = () => {
           if (mid !== this.mid || !this.api || this.apiMid !== mid || this.touched) return;
           let have = 0; try { have = this.api.getSceneElements().length; } catch (_) { return; }
           if (this.el0 === undefined) this.el0 = have;
           if (have >= want || !want) return;
-          try { this.api.updateScene({ elements: this.scene.elements }); this.fixes = (this.fixes || 0) + 1; changed(); }
+          try { this.api.updateScene({ elements: els }); this.fixes = (this.fixes || 0) + 1; changed(); }
           catch (e) { console.error("[excalidraw] updateScene:", e); }
         };
         this.el0 = undefined;
