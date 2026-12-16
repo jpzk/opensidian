@@ -3149,7 +3149,7 @@ fn pick_vault(app: tauri::AppHandle, win: tauri::Window, v: State<Vault>, path: 
 
 fn pick_vault_inner(app: &tauri::AppHandle, win: &tauri::Window, v: &State<Vault>, path: &str) -> Result<String, String> {
     let p = PathBuf::from(path.trim());
-    vault_rules(&p)?; // S4 + is_dir — shared with the argv boot (vaultarg)
+    let p = vault_rules(&p)?; // S4 + is_dir — shared with the argv boot (vaultarg)
     if let Some(cur) = cur_vault(v) {
         // checked BEFORE the restart decision: a bound process never restarts here
         return Err(BindErr::Bound(cur, p).to_string());
@@ -3259,7 +3259,7 @@ fn create_vault_dir(parent: String, name: String) -> Result<String, String> {
 #[tauri::command]
 async fn open_vault_window(app: tauri::AppHandle, win: tauri::Window, v: State<'_, Vault>, path: String, replace: bool) -> Result<u32, String> {
     let p = PathBuf::from(path.trim());
-    vault_rules(&p)?;
+    let p = vault_rules(&p)?; // #504: the canonical target for a linked vault
     if let Some(cur) = cur_vault(&v) {
         if p.canonicalize().ok() == cur.canonicalize().ok() {
             return Err(format!("{} is the vault of this window", p.display()));
@@ -3574,7 +3574,7 @@ fn boot_progress() {
 /// vaultbleed B: refuse up front instead of spawning a child that would refuse
 /// (and, for a switch, after this window had already exited).
 fn spawn_checked(p: &Path, sw: Option<&spawn::Switch>) -> Result<u32, String> {
-    vault_rules(p)?;
+    let p = &vault_rules(p)?; // #504: the canonical target for a linked vault
     if let Ok(c) = p.canonicalize() {
         // #144 toggle 12 "Restart now": the window restarting onto its own vault still holds
         // the lock; its child waits for it (boot) only while the pid the token names lives
@@ -4070,15 +4070,166 @@ fn win_system_trees() -> Vec<String> {
    then the SAME rules the picker's pick_vault applies (vault_rules). Resolved in
    main() BEFORE sandbox::enforce so landlock confines to the argument's vault. */
 
-/// the checks pick_vault applies to a path, shared with the argv boot (README §4)
-fn vault_rules(p: &Path) -> Result<(), String> {
+/// the checks pick_vault applies to a path, shared with the argv boot (README §4).
+/// Returns the path every later step uses: `p` itself for a plain vault, the CANONICAL
+/// target for a symlinked / mounted one (#504: only that is bound, locked, confined).
+fn vault_rules(p: &Path) -> Result<PathBuf, String> {
+    vault_rules_with(p, linked_vaults_allowed())
+}
+
+fn vault_rules_with(p: &Path, allow_linked: bool) -> Result<PathBuf, String> {
     if !picker_allows(p) {
         return Err(format!("not allowed as a vault: {}", p.display())); // S4
     }
     if !p.is_dir() {
         return Err(format!("not a directory: {}", p.display()));
     }
+    link_gate(p, allow_linked)
+}
+
+/* ---- #504: Settings › Security › Open symlinked or mounted vaults (security.rs linkedVaults,
+   default OFF). Linux only: there a vault reached through a symlink, or lying on a drive under
+   /run/media, /media or /mnt, is refused while the setting is off. On, the path is resolved ONCE
+   and the canonical target is what gets bound, locked and confined (sandbox::enforce, Landlock):
+   the symlink path itself is never used again, so swapping the link afterwards changes nothing.
+   Threats (READY-fs.txt #504): T1 swap between check and bind -> the target is re-resolved and
+   must be its own canonical form; T2 a target another user can change -> refused unless the
+   target is owned by us or root, not world-writable, and no ancestor is world-writable without
+   the sticky bit or owned by another user. Symlinks INSIDE a vault keep vaultfs' rules (O_NOFOLLOW).
+   macOS / Windows: canonicalize() rewrites ordinary paths there (/tmp -> /private/tmp, \\?\D:\),
+   so the gate is off and today's rules stand. */
+#[cfg(target_os = "linux")]
+const MOUNT_ROOTS: [&str; 3] = ["/run/media", "/media", "/mnt"];
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinkKind {
+    Plain,
+    /// the path as named differs from where it resolves (a symlink somewhere in it)
+    Linked,
+    /// the resolved directory lies under a mount root (/run/media, /media, /mnt)
+    Mounted,
+}
+
+/// `p` absolute, with `.` dropped and `..` taken lexically (no file system access)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn lexical_abs(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
+
+/// pure: how the named path `raw` relates to its canonical form `canon`
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn vault_link_kind(raw: &Path, canon: &Path) -> LinkKind {
+    if lexical_abs(raw) != canon {
+        return LinkKind::Linked;
+    }
+    #[cfg(target_os = "linux")]
+    if MOUNT_ROOTS.iter().any(|r| canon.starts_with(r)) {
+        return LinkKind::Mounted;
+    }
+    LinkKind::Plain
+}
+
+/// Inside a user namespace that does not map root (Flatpak, bwrap) a root-owned folder such as
+/// /run/media shows the kernel overflow uid (65534). Some(that uid) there, None in the initial
+/// namespace (uid_map "0 0 4294967295"). Operator decision #504 (B): it counts as root for
+/// PARENT folders only; the vault folder itself must still be ours (residual: an unmapped other
+/// user's parent folder looks the same — Flatpak exposes only what the user granted).
+#[cfg(target_os = "linux")]
+fn userns_overflow_uid() -> Option<u32> {
+    let map = fs::read_to_string("/proc/self/uid_map").ok()?;
+    if map.split_whitespace().collect::<Vec<_>>() == ["0", "0", "4294967295"] {
+        return None;
+    }
+    Some(fs::read_to_string("/proc/sys/kernel/overflowuid").ok().and_then(|s| s.trim().parse().ok()).unwrap_or(65534))
+}
+
+/// T2 owner rule (pure): the vault folder must be ours or root's; a PARENT may also show the
+/// namespace overflow uid (an unmapped owner, see userns_overflow_uid)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linked_owner_ok(owner: u32, euid: u32, ns_overflow: Option<u32>, is_parent: bool) -> bool {
+    owner == euid || owner == 0 || (is_parent && ns_overflow == Some(owner))
+}
+
+/// T2: may another (non-root) user change what `canon` is or holds? canon has no symlinks left.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linked_target_safe(canon: &Path, euid: u32, ns_overflow: Option<u32>) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(canon).map_err(|e| format!("{}: {e}", canon.display()))?;
+    if !linked_owner_ok(m.uid(), euid, ns_overflow, false) || m.mode() & 0o002 != 0 {
+        return Err(format!("not opened: {} can be changed by another user", canon.display()));
+    }
+    for a in canon.ancestors().skip(1) {
+        // tests: the dirs ABOVE the test's own temp base belong to the host (a CI or sandbox /tmp
+        // need not be root-owned); production always walks up to /
+        #[cfg(test)]
+        if LINKED_TRUST_ABOVE.with(|t| t.borrow().as_deref().is_some_and(|b| b.starts_with(a) && b != a)) {
+            break;
+        }
+        let m = fs::metadata(a).map_err(|e| format!("{}: {e}", a.display()))?;
+        let other_writable = m.mode() & 0o002 != 0 && m.mode() & 0o1000 == 0;
+        if !linked_owner_ok(m.uid(), euid, ns_overflow, true) || other_writable {
+            return Err(format!("not opened: {} (above {}) can be changed by another user", a.display(), canon.display()));
+        }
+    }
     Ok(())
+}
+
+/// the #504 gate on a path that passed S4 + is_dir: Ok(path to use) or the refusal
+fn link_gate(p: &Path, allow: bool) -> Result<PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let canon = p.canonicalize().map_err(|e| format!("{}: {e}", p.display()))?;
+        if vault_link_kind(p, &canon) == LinkKind::Plain {
+            return Ok(p.to_path_buf());
+        }
+        if !allow {
+            return Err(format!("not allowed as a vault: {} {}", p.display(), security::named("linkedVaults")));
+        }
+        // ON: the TARGET must pass the same S4 rules (a link to /etc stays refused)
+        if !picker_allows(&canon) || !canon.is_dir() {
+            return Err(format!("not allowed as a vault: {}", canon.display()));
+        }
+        // T1: resolve again; anything but a fixed point means the path moved under us
+        if canon.canonicalize().ok().as_deref() != Some(canon.as_path()) {
+            return Err(format!("not opened: {} changed while it was being opened", p.display()));
+        }
+        // SAFETY: geteuid has no preconditions and cannot fail
+        linked_target_safe(&canon, unsafe { libc::geteuid() }, userns_overflow_uid())?;
+        Ok(canon)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = allow;
+        Ok(p.to_path_buf())
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// tests: the linkedVaults value vault_rules sees (never the user's real config)
+    static LINKED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// tests: linked_target_safe checks the test's temp base and below, not the host's dirs above it
+    static LINKED_TRUST_ABOVE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// the EFFECTIVE linkedVaults value (lockdown forces it off)
+fn linked_vaults_allowed() -> bool {
+    #[cfg(test)]
+    return LINKED_TEST.with(|c| c.get());
+    #[cfg(not(test))]
+    security::effective(&cfg_value()).sec.linked_vaults
 }
 
 /// README §1: flags (leading '-') are ignored; the FIRST other arg is the
@@ -4110,11 +4261,31 @@ fn resolve_vault_arg(a: &std::ffi::OsStr) -> Result<PathBuf, String> {
         std::io::ErrorKind::NotFound => "does not exist".to_string(),
         _ => e.to_string(),
     })?;
-    vault_rules(&p)?;
+    vault_rules(&p)?; // S4 on the target, as before (+ #504: a mounted target)
+    // #504: the path as TYPED (a symlink anywhere in it) is gated before the canonical one is used
+    let raw = Path::new(s);
+    let raw = if raw.is_absolute() { raw.to_path_buf() } else { std::env::current_dir().map_err(|e| e.to_string())?.join(raw) };
+    link_gate(&raw, linked_vaults_allowed())?;
     if !sandbox::allows(&p) {
         return Err("outside the sandbox".into());
     }
     Ok(shown_vault_path(p)) // Windows: D:\notes, not \\?\D:\notes (the same directory)
+}
+
+/// #504: the last vault (config) passes the same link gate as a picked one; refused = the
+/// picker opens with the reason (an older build may have saved a symlinked path)
+fn last_vault_gate(p: PathBuf) -> Option<PathBuf> {
+    match link_gate(&p, linked_vaults_allowed()) {
+        Ok(c) => Some(c),
+        Err(r) => {
+            let m = format!("last vault not opened: {r}");
+            eprintln!("opensidian: {m}");
+            if let Ok(mut g) = BOOT_NOTICE.lock() {
+                *g = Some(m);
+            }
+            None
+        }
+    }
 }
 
 /// the one-shot in-app reason for a rejected vault argument (README §5)
@@ -4465,10 +4636,13 @@ fn list_dirs_here(path: &str) -> Vec<String> {
         if !picker_allows(Path::new(&path)) {
             return vec![]; // S4: the picker just shows ".." there
         }
+        // #504: a symlinked folder is listed only while Open symlinked or mounted vaults is on
+        let links = cfg!(not(target_os = "linux")) || linked_vaults_allowed();
         let mut v: Vec<String> = fs::read_dir(path)
             .into_iter()
             .flatten()
             .flatten()
+            .filter(|e| links || !e.file_type().is_ok_and(|t| t.is_symlink()))
             .filter(|e| e.path().is_dir())
             .filter_map(|e| e.file_name().into_string().ok())
             .filter(|n| !n.starts_with('.'))
@@ -10915,7 +11089,7 @@ fn main() {
     let arg_vault = argv_vault(&args, env_vault.is_some());
     let init = env_vault
         .or(arg_vault)
-        .or_else(|| read_cfg().0.map(PathBuf::from).filter(|p| p.is_dir()));
+        .or_else(|| read_cfg().0.map(PathBuf::from).filter(|p| p.is_dir()).and_then(last_vault_gate));
     // R18.1: open the telemetry sink BEFORE the sandbox closes. Landlock filters
     // path lookups, not open descriptors, and OPENSIDIAN_OTEL routinely names a
     // file outside the write roots (the gate's $OUT). Opening it after enforce()
@@ -16130,6 +16304,118 @@ mod tests {
         assert!(list_dirs("/".into()).iter().any(|d| d == "tmp"));
     }
 
+    /// #504: the pure classifier — a path that names something else than it resolves to is
+    /// Linked; a resolved directory under /run/media, /media or /mnt is Mounted
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_vault_link_kind_classifies_linked_and_mounted() {
+        let k = |r: &str, c: &str| vault_link_kind(Path::new(r), Path::new(c));
+        assert_eq!(k("/home/u/notes", "/home/u/notes"), LinkKind::Plain);
+        assert_eq!(k("/home/u/./x/../notes", "/home/u/notes"), LinkKind::Plain, "lexical . and .. are not a link");
+        assert_eq!(k("/home/u/notes", "/data/notes"), LinkKind::Linked);
+        assert_eq!(k("/home/u/notes", "/run/media/u/disk/notes"), LinkKind::Linked, "a link wins over the mount");
+        for p in ["/run/media/u/disk/notes", "/media/u/disk", "/mnt/data/vault"] {
+            assert_eq!(k(p, p), LinkKind::Mounted, "{p}");
+        }
+        assert_eq!(k("/mntx/notes", "/mntx/notes"), LinkKind::Plain, "component match, not a string prefix");
+    }
+
+    /// #504: setting OFF -> a symlinked vault is refused with the S4 text naming the setting (picker,
+    /// window open, argv) and the picker does not list the link; ON -> it opens as its CANONICAL target
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_symlinked_vault_off_refused_on_opens_the_canonical_target() {
+        let base = std::env::temp_dir().join(format!("opensidian-i504a-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("real/notes")).unwrap();
+        // private fixture root (0700); only the host dirs ABOVE it are out of scope (see LINKED_TRUST_ABOVE)
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        std::os::unix::fs::symlink(base.join("real/notes"), base.join("link")).unwrap();
+        let (link, canon) = (base.join("link"), base.join("real/notes").canonicalize().unwrap());
+        LINKED_TEST.with(|c| c.set(false));
+        let e = vault_rules(&link).unwrap_err();
+        assert!(e.starts_with("not allowed as a vault: ") && e.ends_with("(Settings › Security › Open symlinked or mounted vaults)"), "{e}");
+        assert!(resolve_vault_arg(link.as_os_str()).unwrap_err().ends_with("Open symlinked or mounted vaults)"), "argv OFF");
+        assert!(last_vault_gate(link.clone()).is_none(), "last vault OFF");
+        let ls = list_dirs_here(&base.to_string_lossy());
+        assert!(ls.contains(&"real".to_string()) && !ls.contains(&"link".to_string()), "OFF: link not listed: {ls:?}");
+        assert_eq!(vault_rules(&canon), Ok(canon.clone()), "a plain vault is untouched by the setting");
+        LINKED_TEST.with(|c| c.set(true));
+        assert_eq!(vault_rules(&link), Ok(canon.clone()), "ON: the canonical target, never the link");
+        assert_eq!(resolve_vault_arg(link.as_os_str()), Ok(canon.clone()));
+        assert_eq!(last_vault_gate(link.clone()), Some(canon.clone()));
+        assert!(list_dirs_here(&base.to_string_lossy()).contains(&"link".to_string()), "ON: link listed");
+        LINKED_TEST.with(|c| c.set(false));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// #504 T2 + S4 with the setting ON: a link to a system tree stays refused, a target any user
+    /// can write is refused, a target in a sticky world-writable parent (/tmp) is fine
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_on_still_refuses_system_and_other_user_writable_targets() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("opensidian-i504b-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        // private fixture root (0700); only the host dirs ABOVE it are out of scope (see LINKED_TRUST_ABOVE)
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        fs::create_dir_all(base.join("shared")).unwrap();
+        fs::set_permissions(base.join("shared"), fs::Permissions::from_mode(0o777)).unwrap();
+        std::os::unix::fs::symlink(base.join("shared"), base.join("to-shared")).unwrap();
+        std::os::unix::fs::symlink("/etc", base.join("to-etc")).unwrap();
+        fs::create_dir_all(base.join("open/v")).unwrap();
+        fs::set_permissions(base.join("open"), fs::Permissions::from_mode(0o777)).unwrap();
+        std::os::unix::fs::symlink(base.join("open/v"), base.join("to-v")).unwrap();
+        let r = |n: &str| vault_rules_with(&base.join(n), true);
+        assert!(r("to-etc").unwrap_err().starts_with("not allowed as a vault: /etc"), "S4 on the target");
+        assert!(r("to-shared").unwrap_err().contains("can be changed by another user"), "o+w target");
+        assert!(r("to-v").unwrap_err().contains("can be changed by another user"), "o+w parent without sticky");
+        fs::set_permissions(base.join("open"), fs::Permissions::from_mode(0o1777)).unwrap();
+        assert_eq!(r("to-v"), Ok(base.join("open/v").canonicalize().unwrap()), "sticky o+w parent (like /tmp) is fine");
+        // the fixture root itself is still checked: o+w without sticky there refuses too
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(r("to-v").unwrap_err().contains("can be changed by another user"), "o+w fixture root");
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// #504 decision B (Flatpak/bwrap user namespace): the overflow uid counts as root for a PARENT
+    /// folder only; the vault folder itself must still be ours or root's, and outside a user
+    /// namespace (None) nothing changes
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_userns_overflow_uid_trusted_for_parents_only() {
+        let (me, other, ofl) = (1000, 1001, 65534);
+        assert!(linked_owner_ok(me, me, None, false) && linked_owner_ok(0, me, None, true));
+        assert!(!linked_owner_ok(other, me, None, true), "another user's parent");
+        assert!(!linked_owner_ok(ofl, me, None, true), "initial namespace: 65534 is just another user");
+        assert!(linked_owner_ok(ofl, me, Some(ofl), true), "userns: unmapped root parent (/run/media)");
+        assert!(!linked_owner_ok(ofl, me, Some(ofl), false), "userns: the vault folder itself must be ours");
+        assert!(!linked_owner_ok(other, me, Some(ofl), true), "userns: a MAPPED other user stays refused");
+        // on disk: our own folder seen from a different euid is refused even when its uid is the overflow uid
+        let base = std::env::temp_dir().join(format!("opensidian-i504c-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("v")).unwrap();
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        let v = base.join("v").canonicalize().unwrap();
+        // SAFETY: geteuid has no preconditions and cannot fail
+        let real = unsafe { libc::geteuid() };
+        let fake = if real == 4242 { 4243 } else { 4242 };
+        assert!(linked_target_safe(&v, real, None).is_ok());
+        // (as root the folder is root-owned = trusted by design; the rule is only observable for a user)
+        if real != 0 {
+            assert!(linked_target_safe(&v, fake, Some(real)).unwrap_err().contains(&format!("{} can be changed", v.display())), "target owner rule ignores ns_overflow");
+            assert!(linked_target_safe(&v, fake, None).is_err());
+        }
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&base);
+    }
+
     /// Windows twin of the picker test: the system trees are the Windows ones (case-insensitive, with or
     /// without canonicalize's `\\?\` form), the user's own folders and other drives stay browsable.
     #[cfg(windows)]
@@ -17999,6 +18285,25 @@ fn vb_probe() -> Option<String> {
         errno,
         if errno == 13 { " (EACCES)" } else { "" }
     );
+    // #504: OPENSIDIAN_VBPROBE_WRITE=<file> also tries to CREATE <file> (removed again when it
+    // worked) and logs the errno — the write half of the confinement proof (stderr only)
+    if let Some(w) = std::env::var_os("OPENSIDIAN_VBPROBE_WRITE").filter(|w| !w.is_empty()) {
+        let w = std::path::PathBuf::from(w);
+        let we = match fs::OpenOptions::new().write(true).create_new(true).open(&w) {
+            Ok(_) => {
+                let _ = fs::remove_file(&w);
+                0
+            }
+            Err(e) => e.raw_os_error().unwrap_or(-1),
+        };
+        eprintln!(
+            "[vbprobe] pid={} create {}: errno {}{}",
+            std::process::id(),
+            w.display(),
+            we,
+            if we == 13 { " (EACCES)" } else { "" }
+        );
+    }
     Some(errno.to_string())
 }
 /// the reference-name goal, criterion 3 — the [nob:] user-facing-string census
@@ -19169,7 +19474,7 @@ mod read250_tests {
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 16] = [
+        let allowed: [(&str, &str, &str); 21] = [
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -19183,7 +19488,12 @@ mod read250_tests {
             ("main.rs", "std::fs::read_to_string(&path).ok()", "smoke_css: an operator-chosen absolute path from an env var (test rig)"),
             ("main.rs", "fs::read_dir(path)", "the vault picker lists folders BEFORE a vault exists (S4 picker_allows)"),
             ("main.rs", "std::fs::read_dir(&dir)", "vb_probe: test-rig probe of an env-named dir"),
+            ("main.rs", "fs::read_to_string(\"/proc/self/uid_map\")", "#504 userns_overflow_uid: own user-namespace map via /proc"),
+            ("main.rs", "fs::read_to_string(\"/proc/sys/kernel/overflowuid\")", "#504 userns_overflow_uid: kernel overflow uid via /proc"),
             ("migrate.rs", "fs::read_dir(from)", "per-user config/data dir migration (home), not a vault"),
+            ("migrate.rs", "match fs::read_dir(d)", "#509 only_artefacts: lists the per-user NEW data dir's locks/ + provenance/spool before migration, not a vault"),
+            ("migrate.rs", "let Ok(it) = fs::read_dir(d)", "#509 only_artefacts: walks the per-user NEW data dir (home), not a vault"),
+            ("migrate.rs", "fs::read_dir(src)?", "#509 overlay_files: per-user OLD data dir artefacts (locks/, spool) being carried over, not a vault"),
             ("plugin_store.rs", "s.read_to_string(&mut e)", "a child process's stderr pipe"),
             ("plugins.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(canon)", "Windows: a DIRECTORY handle for its file id (identity check), no content read"),
         ];
