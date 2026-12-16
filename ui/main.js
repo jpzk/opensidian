@@ -10683,7 +10683,7 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
   };
   item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));   // issue #31 (D3): stock's {type:"file",path} item
   sep();
-  item(I18N.m("Copy path"), () => fopsCopyPaths([dir]));   // #579: clip_set_text
+  item(I18N.m("Copy path"), () => fopsCopyPaths([p]));   // #579: clip_set_text
   sep();
   if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(p); });   // WIRED: goal fh098, the File recovery modal for this canvas (snapshots are taken of Markdown only, stock A1)
   sep();
