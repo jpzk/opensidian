@@ -4892,6 +4892,8 @@ function utBuild() {             // pane/focus census in the window title (headl
   if (dragTok) md += " [dragt:" + dragTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
   if (mvTok) md += " [mv:" + mvTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
   if (fopsTok) md += " [fops:" + fopsTok.replace(/[[\]]/g, "").slice(0, 160) + "]";   // #579: the last selection batch (fopsMove / fopsDelete)
+  { const ts = [...document.querySelectorAll("#tree .trow.is-selected")];   // #579: [tsel:<n>|<path>|...] the explorer selection, in row order — every view, not only while a board is up (was CanvasMenus.census)
+    if (ts.length) md += " [tsel:" + ts.length + "|" + ts.map(r => String(r.dataset.selp || "").replace(/[[\]|@]/g, "_")).join("|") + "]"; }
   md += " [zoom:" + zoomTok + "]" + qfsTok() + fontsTok() + accTok();   // fontwheel [qfs:] beside it. R36: always present — a probe must be able to read "still at 100%"
   // R15.2 font probe: bundled @font-face entries that actually LOADED (lazy: a face loads when text first uses it) -> [fonts:SourceCodePro/400/normal|...]
   { const fl = document.fonts ? [...document.fonts].filter(f => f.status === "loaded").map(f => f.family.replace(/[" ]/g, "") + "/" + f.weight + "/" + f.style) : [];
@@ -11120,6 +11122,8 @@ function canvasTok() {
   t += cvGflTok();                                                       // cvf-links CVR-A-102
   let v = null;
   try { v = PLG.app.workspace.getLeavesOfType("canvas").map(l => l.view).find(x => x && vis(x.containerEl)) || null; } catch (_) {}
+  { const nr = (rows.length || v) ? [...document.querySelectorAll("#tree .trow.note")].filter(vis).slice(0, 12) : [];   // [cvmrow:] (was CanvasMenus.census, board-only): #579 also while a .canvas row is listed, like [cvdir:]
+    if (nr.length) t += " [cvmrow:" + nr.map(r => esc(r.dataset.note) + "@" + c(r)).join("|") + "]"; }
   // rt-canvas: [cvfact:] is read with NO board on screen too (cvflinks CVR-A-099/100 read a note's status-bar count)
   const fa = cvfactTok(esc);
   if (!v) return t + fa;
