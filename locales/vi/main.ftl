@@ -207,6 +207,7 @@ cmd-audio-recorder-start = Trình ghi âm: Bắt đầu ghi âm
 cmd-audio-recorder-stop = Trình ghi âm: Dừng ghi âm
 cmd-canvas-new-file = Canvas: Tạo canvas mới
 cmd-excalidraw-new-file = Excalidraw: Tạo bản vẽ mới
+cmd-bookmarks-bookmark-current-view = Dấu trang: Đánh dấu trang...
 cmd-daily-notes = Ghi chú hàng ngày: Mở ghi chú hôm nay
 cmd-daily-notes-goto-prev = Ghi chú hàng ngày: Mở ghi chú hàng ngày trước
 cmd-daily-notes-goto-next = Ghi chú hàng ngày: Mở ghi chú hàng ngày tiếp theo

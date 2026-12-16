@@ -207,6 +207,7 @@ cmd-audio-recorder-start = ऑडियो रिकॉर्डर: ऑडि�
 cmd-audio-recorder-stop = ऑडियो रिकॉर्डर: ऑडियो रिकॉर्डिंग रोकें
 cmd-canvas-new-file = कैनवास: नया कैनवास बनाएँ
 cmd-excalidraw-new-file = Excalidraw: नई ड्रॉइंग बनाएँ
+cmd-bookmarks-bookmark-current-view = बुकमार्क: बुकमार्क करें…
 cmd-daily-notes = डेली नोट्स: आज का डेली नोट खोलें
 cmd-daily-notes-goto-prev = डेली नोट्स: पिछला डेली नोट खोलें
 cmd-daily-notes-goto-next = डेली नोट्स: अगला डेली नोट खोलें

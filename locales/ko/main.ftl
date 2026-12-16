@@ -206,6 +206,7 @@ cmd-audio-recorder-start = 녹음기: 녹음 시작
 cmd-audio-recorder-stop = 녹음기: 녹음 중지
 cmd-canvas-new-file = 캔버스: 새 캔버스 만들기
 cmd-excalidraw-new-file = Excalidraw: 새 드로잉 만들기
+cmd-bookmarks-bookmark-current-view = 북마크: 북마크...
 cmd-daily-notes = 데일리 노트: 오늘의 데일리 노트 열기
 cmd-daily-notes-goto-prev = 데일리 노트: 이전 데일리 노트 열기
 cmd-daily-notes-goto-next = 데일리 노트: 다음 데일리 노트 열기

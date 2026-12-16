@@ -207,6 +207,7 @@ cmd-audio-recorder-start = مسجّل الصوت: بدء تسجيل الصوت
 cmd-audio-recorder-stop = مسجّل الصوت: إيقاف تسجيل الصوت
 cmd-canvas-new-file = اللوحة: إنشاء لوحة جديدة
 cmd-excalidraw-new-file = Excalidraw: إنشاء رسم جديد
+cmd-bookmarks-bookmark-current-view = الإشارات المرجعية: إشارة مرجعية...
 cmd-daily-notes = الملاحظات اليومية: فتح ملاحظة اليوم
 cmd-daily-notes-goto-prev = الملاحظات اليومية: فتح الملاحظة اليومية السابقة
 cmd-daily-notes-goto-next = الملاحظات اليومية: فتح الملاحظة اليومية التالية

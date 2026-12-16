@@ -206,6 +206,7 @@ cmd-audio-recorder-start = Диктофон: начать запись
 cmd-audio-recorder-stop = Диктофон: остановить запись
 cmd-canvas-new-file = Холст: создать холст
 cmd-excalidraw-new-file = Excalidraw: создать рисунок
+cmd-bookmarks-bookmark-current-view = Закладки: В закладки...
 cmd-daily-notes = Ежедневные заметки: открыть заметку на сегодня
 cmd-daily-notes-goto-prev = Ежедневные заметки: открыть предыдущую
 cmd-daily-notes-goto-next = Ежедневные заметки: открыть следующую
