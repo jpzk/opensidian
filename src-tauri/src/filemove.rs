@@ -370,6 +370,9 @@ pub(crate) fn move_file_in(root: &Path, ix: &mut Index, old: &str, new: &str, up
     for (n, _, nc) in &plan {
         ix.upsert(n, nc);
     }
+    // #497: the explorer lists image/PDF rows from ix.images() (list_images) right after this
+    // returns — the moved file must already be under its new path, not one move behind
+    ix.move_image(&okey, &nkey);
     Ok(plan.len())
 }
 
@@ -418,5 +421,40 @@ mod tests {
     fn filemove_leaves_code_other_files_and_urls_alone() {
         let t = "`![[att/img.png]]`\n```\n![[att/img.png]]\n```\n[[att/doc.pdf]] [w](https://x/att/img.png)\n";
         assert_eq!(mv_text(t, "", V, "att/img.png", "dest/img.png", "shortest"), t);
+    }
+
+    /// #497: after move_file_in the image/PDF list the explorer reads (list_images ->
+    /// Index::images) is the post-move list — equal to a fresh Index::build — with
+    /// alwaysUpdateLinks on AND off, for a move into a subfolder and a rename
+    #[test]
+    fn filemove_images_follow_the_move_not_one_behind() {
+        for update in [true, false] {
+            let root = std::env::temp_dir().join(format!("opensidian-filemove497-{update}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("sub")).unwrap();
+            std::fs::write(root.join("pic.png"), b"\x89PNG").unwrap();
+            std::fs::write(root.join("report.pdf"), b"%PDF-1.4").unwrap();
+            std::fs::write(root.join("a.md"), "![[pic.png]] [[report.pdf]]\n").unwrap();
+            let mut ix = Index::build(&root);
+            move_file_in(&root, &mut ix, "pic.png", "sub/pic.png", update, "shortest").unwrap();
+            assert_eq!(ix.images(), ["report.pdf", "sub/pic.png"], "move into a subfolder (update={update})");
+            assert_eq!(ix.images(), Index::build(&root).images());
+            move_file_in(&root, &mut ix, "report.pdf", "report2.pdf", update, "shortest").unwrap();
+            assert_eq!(ix.images(), ["report2.pdf", "sub/pic.png"], "rename (update={update})");
+            assert_eq!(ix.images(), Index::build(&root).images());
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn index_move_image_matches_a_rebuild_policy() {
+        let mut ix = Index::default();
+        ix.add_image("a.png");
+        ix.move_image("a.png", ".hidden/a.png");   // a dot component is no member (walk skips it)
+        assert!(ix.images().is_empty());
+        ix.move_image("x.txt", "b.png");            // renamed to an image extension: a member now
+        assert_eq!(ix.images(), ["b.png"]);
+        ix.move_image("b.png", "b.txt");            // renamed away from one: gone
+        assert!(ix.images().is_empty());
     }
 }
