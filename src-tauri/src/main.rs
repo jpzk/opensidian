@@ -4150,6 +4150,12 @@ fn linked_target_safe(canon: &Path, euid: u32) -> Result<(), String> {
         return Err(format!("not opened: {} can be changed by another user", canon.display()));
     }
     for a in canon.ancestors().skip(1) {
+        // tests: the dirs ABOVE the test's own temp base belong to the host (a CI or sandbox /tmp
+        // need not be root-owned); production always walks up to /
+        #[cfg(test)]
+        if LINKED_TRUST_ABOVE.with(|t| t.borrow().as_deref().is_some_and(|b| b.starts_with(a) && b != a)) {
+            break;
+        }
         let m = fs::metadata(a).map_err(|e| format!("{}: {e}", a.display()))?;
         let other_writable = m.mode() & 0o002 != 0 && m.mode() & 0o1000 == 0;
         if (m.uid() != euid && m.uid() != 0) || other_writable {
@@ -4193,6 +4199,8 @@ fn link_gate(p: &Path, allow: bool) -> Result<PathBuf, String> {
 thread_local! {
     /// tests: the linkedVaults value vault_rules sees (never the user's real config)
     static LINKED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// tests: linked_target_safe checks the test's temp base and below, not the host's dirs above it
+    static LINKED_TRUST_ABOVE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 /// the EFFECTIVE linkedVaults value (lockdown forces it off)
@@ -16299,6 +16307,9 @@ mod tests {
         let base = std::env::temp_dir().join(format!("opensidian-i504a-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("real/notes")).unwrap();
+        // private fixture root (0700); only the host dirs ABOVE it are out of scope (see LINKED_TRUST_ABOVE)
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
         std::os::unix::fs::symlink(base.join("real/notes"), base.join("link")).unwrap();
         let (link, canon) = (base.join("link"), base.join("real/notes").canonicalize().unwrap());
         LINKED_TEST.with(|c| c.set(false));
@@ -16326,6 +16337,10 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let base = std::env::temp_dir().join(format!("opensidian-i504b-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        // private fixture root (0700); only the host dirs ABOVE it are out of scope (see LINKED_TRUST_ABOVE)
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
         fs::create_dir_all(base.join("shared")).unwrap();
         fs::set_permissions(base.join("shared"), fs::Permissions::from_mode(0o777)).unwrap();
         std::os::unix::fs::symlink(base.join("shared"), base.join("to-shared")).unwrap();
@@ -16339,6 +16354,11 @@ mod tests {
         assert!(r("to-v").unwrap_err().contains("can be changed by another user"), "o+w parent without sticky");
         fs::set_permissions(base.join("open"), fs::Permissions::from_mode(0o1777)).unwrap();
         assert_eq!(r("to-v"), Ok(base.join("open/v").canonicalize().unwrap()), "sticky o+w parent (like /tmp) is fine");
+        // the fixture root itself is still checked: o+w without sticky there refuses too
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(r("to-v").unwrap_err().contains("can be changed by another user"), "o+w fixture root");
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
         let _ = fs::remove_dir_all(&base);
     }
 
