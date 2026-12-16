@@ -141,7 +141,7 @@
     if (cg.length) {
       const hc = el("div", "snavh", nk("snavh-core-plugins", "Core plugins")); hc.dataset.cp = "1";
       n.appendChild(hc);
-      for (const c of cg) entry(c.pane, c.pane === "agent" && window.I18N ? I18N.tk("agent-nav", "Agent access") : c.name);   // agent access (MCP): its page title in every locale
+      for (const c of cg) entry(c.pane, c.pane === "agent" && window.I18N ? I18N.tk("agent-nav", "MCP") : c.name);   // agent access (MCP): its page title in every locale (#562: "MCP")
     }
     const tabs = setting.pluginTabs.filter(t => t && t.id);
     if (!tabs.length) return;
@@ -420,7 +420,7 @@
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
     excalidraw: ["Excalidraw", "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access."],   // goal excal-core: off by default
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
-    "agent-access": ["Agent access", "Let AI agents (Claude Code, Codex, Gemini CLI, …) work with this vault over a local socket or an optional TCP port. Off for every vault until you turn it on here; turning it on asks in a system window."],
+    "agent-access": ["MCP", "Let AI agents like Claude Code use this vault over MCP."],   // #562: named MCP, one-line description; localized in coreList (agent-nav, agent-core-desc)
   };
   /* agent access (MCP) as a core plugin. Its on/off is THIS vault's served switch in the app config
      (~/.opensidian.json, keyed by the vault folder's identity), read from agent_get and written through
@@ -463,7 +463,7 @@
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : ps[id]])
       .filter(([id, p]) => p && (id === AGENT_CORE || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, CORE_DESC[id][0], CORE_DESC[id][1]]);
+      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // #562: the MCP row in every locale
   }
   async function act(f) {
     if (busy) return; busy = true;
