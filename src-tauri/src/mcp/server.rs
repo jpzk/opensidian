@@ -48,7 +48,11 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
+// Windows: a named pipe with the same methods (sock.rs, pipe_win.rs)
+#[cfg(windows)]
+use super::sock::{SockListener as UnixListener, SockStream as UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -151,15 +155,10 @@ fn load_state(dir: &Path) -> VaultTools {
 
 /// write `body` to dir/STATE_FILE: private dir (0700), temp file 0600, rename
 fn write_state(dir: &Path, body: &str) -> Result<(), String> {
-    use std::os::unix::fs::OpenOptionsExt;
     sock::ensure_private_dir(dir, sock::uid())?;
     let tmp = dir.join(format!(".{STATE_FILE}.{}.tmp", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)
+    let mut f = sock::create_private(&tmp)
         .map_err(|e| format!("{}: {e}", tmp.display()))?;
     f.write_all(body.as_bytes()).and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, dir.join(STATE_FILE)).map_err(|e| format!("{}: {e}", dir.display()))
@@ -836,7 +835,7 @@ impl Runtime {
         for (p, flag) in socks {
             flag.store(true, Ordering::SeqCst);
             let _ = UnixStream::connect(&p); // wakes the accept loop, which sees the flag
-            let _ = std::fs::remove_file(&p);
+            sock::unlink(&p);
         }
         let note = opensidian_mcp_core::protocol::notification("notifications/message", json!({"level": "warning", "data": DISABLED_MSG}));
         for (_, s) in sessions {
@@ -1553,6 +1552,7 @@ pub static RUNTIME: std::sync::OnceLock<Arc<Runtime>> = std::sync::OnceLock::new
 mod tests {
     use super::*;
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     struct T {
@@ -1568,7 +1568,34 @@ mod tests {
     }
 
     fn base(tag: &str) -> PathBuf {
-        PathBuf::from("/tmp").join(format!("osv-{tag}-{}", std::process::id()))
+        #[cfg(unix)]
+        let tmp = PathBuf::from("/tmp");
+        #[cfg(windows)]
+        let tmp = std::env::temp_dir();
+        tmp.join(format!("osv-{tag}-{}", std::process::id()))
+    }
+
+    /// where the sockets go: the dir itself on Unix; on Windows a pipe prefix of this test
+    #[cfg(unix)]
+    fn sock_dir_of(dir: &Path, _tag: &str) -> PathBuf {
+        dir.to_path_buf()
+    }
+    #[cfg(windows)]
+    fn sock_dir_of(_dir: &Path, tag: &str) -> PathBuf {
+        PathBuf::from(format!(r"{}opensidian-test-{}-{tag}", super::super::pipe_win::PIPE_DIR, std::process::id()))
+    }
+
+    /// the socket at `p` is gone (Windows: a pipe goes with its last handle, closed by the
+    /// accept and session threads a moment after stop returns)
+    fn removed(p: &Path) -> bool {
+        #[cfg(windows)]
+        for _ in 0..100 {
+            if !sock::exists(p) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        !sock::exists(p)
     }
 
     fn setup(tag: &str, allow: bool) -> T {
@@ -1596,7 +1623,7 @@ mod tests {
             root: root.clone(),
             vault_id: crate::filehist::vault_id(&root),
             folder: crate::plugins::dir_identity(&root),
-            sock_dir: dir.clone(),
+            sock_dir: sock_dir_of(&dir, tag),
             uid: sock::uid(),
             ask: Arc::new(move |k, q: consent::Question| {
                 a.lock().unwrap().push(format!("{k:?}: {}", q.body()));
@@ -1654,9 +1681,11 @@ mod tests {
     fn mcp_server_serves_0600_sockets_in_a_0700_dir_and_off_closes_everything() {
         let t = setup("life", true);
         t.rt.apply(&access(&t, true, "suggest")).unwrap();
+        #[cfg(unix)]
         assert_eq!(fs::metadata(&t.dir).unwrap().permissions().mode() & 0o777, 0o700);
         let socks = t.rt.sockets();
         assert!(!socks.is_empty());
+        #[cfg(unix)]
         for s in &socks {
             assert_eq!(fs::metadata(s).unwrap().permissions().mode() & 0o777, 0o600, "{}", s.display());
         }
@@ -1688,7 +1717,7 @@ mod tests {
         assert_eq!(bye["params"]["data"], DISABLED_MSG);
         assert!(c.recv().is_none(), "the connection is closed");
         for s in &socks {
-            assert!(fs::symlink_metadata(s).is_err(), "{} removed", s.display());
+            assert!(removed(s), "{} removed", s.display());
         }
         assert!(t.rt.clients().is_empty());
         assert!(!t.rt.is_on());
@@ -2189,7 +2218,9 @@ mod tests {
         // kept outside the vault, private, under <app data>/provenance/<vault id>/
         let dir = state_dir(&base("keep").join("data"), &t.rt.conf.vault_id);
         let f = dir.join(STATE_FILE);
+        #[cfg(unix)]
         assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
         assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
         assert!(!t.root.join("provenance").exists());
         assert_eq!(fs::read(t.root.join("A.md")).unwrap(), before, "a proposal never writes");
@@ -2220,8 +2251,8 @@ mod tests {
         assert!(a.rt.is_on() && !a.rt.sockets().is_empty());
         assert!(!b.rt.is_on(), "vault B was never switched on");
         assert!(b.rt.sockets().is_empty());
-        assert!(!b.dir.join(sock::sock_name(Some(&b.rt.conf.vault_id))).exists());
-        assert!(!b.dir.join(sock::SOCK_NAME).exists());
+        assert!(removed(&b.rt.conf.sock_dir.join(sock::sock_name(Some(&b.rt.conf.vault_id)))));
+        assert!(removed(&b.rt.conf.sock_dir.join(sock::SOCK_NAME)));
         let mut c = C::open(&a);
         assert!(c.init()["result"]["protocolVersion"].is_string());
         // the master switch on with no entry for B: still nothing
@@ -2280,12 +2311,16 @@ mod tests {
     }
 
     fn post(addr: std::net::SocketAddr, extra: &str, body: &Value) -> Resp {
+        http(addr, &post_raw(addr, extra, body)).expect("an answer")
+    }
+
+    fn post_raw(addr: std::net::SocketAddr, extra: &str, body: &Value) -> Vec<u8> {
         let b = body.to_string();
-        let raw = format!(
+        format!(
             "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nConnection: close\r\n{extra}Content-Length: {}\r\n\r\n{b}",
             b.len()
-        );
-        http(addr, raw.as_bytes()).expect("an answer")
+        )
+        .into_bytes()
     }
 
     fn bearer() -> String {
@@ -2472,7 +2507,9 @@ mod tests {
         // the agent with the token gets in within a few seconds, while they are still open
         let t0 = std::time::Instant::now();
         let status = loop {
-            let s = post(a, &bearer(), &init_msg()).status;
+            // Windows: a refused connection may read as a reset rather than a 503 (a socket closed
+            // with the request unread is reset, and Windows drops what the peer had not read yet)
+            let s = http(a, &post_raw(a, &bearer(), &init_msg())).map_or(503, |r| r.status);
             if s != 503 || t0.elapsed() > std::time::Duration::from_secs(7) {
                 break s;
             }
@@ -2509,7 +2546,8 @@ mod tests {
         // an initialize on A's port is a question about A, never about B
         let r = post(a.rt.tcp_addrs()[0], &bearer(), &init_msg());
         assert_eq!(r.status, 200);
-        assert!(a.asked.lock().unwrap()[0].contains(&a.root.to_string_lossy().into_owned()));
+        // the question quotes the path (consent::shown, Debug form: a Windows path's \ doubled)
+        assert!(a.asked.lock().unwrap()[0].contains(&format!("{:?}", a.root.to_string_lossy())));
         assert!(b.asked.lock().unwrap().is_empty());
         // the master switch on, B with no entry at all: nothing
         v["agentAccess"]["vaults"].as_object_mut().unwrap().remove(&b.rt.conf.vault_id);
@@ -2530,8 +2568,8 @@ mod tests {
         t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true}}))).unwrap();
         assert!(!t.rt.is_on(), "core-plugins.json is not a source of agent access");
         assert!(t.rt.sockets().is_empty());
-        assert!(!t.dir.join(sock::sock_name(Some(&t.rt.conf.vault_id))).exists());
-        assert!(!t.dir.join(sock::SOCK_NAME).exists());
+        assert!(removed(&t.rt.conf.sock_dir.join(sock::sock_name(Some(&t.rt.conf.vault_id)))));
+        assert!(removed(&t.rt.conf.sock_dir.join(sock::SOCK_NAME)));
         assert!(t.rt.tcp_addrs().is_empty(), "no TCP port either");
         // an app-config entry of this vault that is off: still nothing, whatever the vault file says
         t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true, "vaults": {
@@ -2610,7 +2648,7 @@ mod tests {
             root: t.root.clone(),
             vault_id: t.rt.conf.vault_id.clone(),
             folder: t.rt.conf.folder.clone(),
-            sock_dir: base("lane").join("s2"),
+            sock_dir: sock_dir_of(&base("lane").join("s2"), "lane2"),
             uid: sock::uid(),
             // every question is held until the test answers it
             ask: Arc::new(move |_: consent::Kind, _: consent::Question| {

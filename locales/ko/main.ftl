@@ -463,6 +463,7 @@ agent-connect-desc = 에이전트에 opensidian을 한 번 추가하세요. 이 
 agent-snip-linux = Linux(패키지 또는 AppImage)
 agent-snip-flatpak = Flatpak
 agent-snip-macos = macOS
+agent-snip-windows = Windows
 agent-snip-claude = Claude Code
 agent-snip-codex = Codex
 agent-snip-gemini = Gemini CLI(~/.gemini/settings.json)
