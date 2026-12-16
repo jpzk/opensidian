@@ -18072,11 +18072,25 @@ function introTok() {
   const bg = e => { const L = []; for (let x = e; x && x.nodeType === 1; x = x.parentElement) { const m = (cs(x).backgroundColor || "").match(/[\d.]+/g) || []; if (m.length < 3) continue; const a = m.length > 3 ? +m[3] : 1; if (!a) continue; L.push([+m[0], +m[1], +m[2], a]); if (a >= 1) break; } if (!L.length) return "-"; let c = L[L.length - 1].slice(0, 3); for (let i = L.length - 2; i >= 0; i--) { const l = L[i]; c = c.map((v, j) => v * (1 - l[3]) + l[j] * l[3]); } return c.map(Math.round).join("."); };
   const ink = e => { if (!vis(e)) return "-"; const m = (cs(e).color || "").match(/[\d.]+/g) || []; return m.slice(0, 3).map(v => Math.round(+v)).join("."); };
   const bd = e => { if (!vis(e)) return "-"; const s = cs(e); return parseFloat(s.borderTopWidth) ? (s.borderTopColor.match(/[\d.]+/g) || []).slice(0, 3).map(v => Math.round(+v)).join(".") : "0"; };
+  /* what the controls strip actually paints: #wframe is not inside #picker, so walking its own
+     ancestors reaches body; composite the strip's bg over the topmost non-strip element under it,
+     just inside the first control */
+  const wfPaint = () => {
+    const w = $("wframe"); if (!vis(w)) return "-";
+    const r = w.getBoundingClientRect(), b = w.querySelector("button");
+    const x = Math.round(b ? b.getBoundingClientRect().left + 2 : r.left + 2), y = Math.round(r.top + r.height / 2);
+    const under = document.elementsFromPoint(x, y).find(e => !w.contains(e));
+    const base = under ? bg(under) : "-";
+    const m = (cs(w).backgroundColor || "").match(/[\d.]+/g) || [];
+    const a = m.length > 3 ? +m[3] : (m.length >= 3 ? 1 : 0);
+    if (!a || base === "-") return base;
+    return base.split(".").map((v, j) => Math.round(+v * (1 - a) + +m[j] * a)).join(".");
+  };
   const row0 = document.querySelector("#p-recent li:not([hidden])");
   const col = [["bg", bg(pk)], ["tt", ink($("ptname"))], ["sub", ink($("psubt"))], ["cta", bg($("p-create"))], ["ctai", ink($("p-create"))],
     ["opn", bg($("p-open"))], ["opni", ink($("p-open"))], ["opnb", bd($("p-open"))], ["srch", bg($("p-search"))], ["srchi", ink($("p-search"))],
     ["list", bg($("p-recent"))], ["listb", bd($("p-recent"))], ["row", row0 ? bg(row0) : "-"], ["rown", row0 ? ink(row0.querySelector("b")) : "-"],
-    ["rowp", row0 ? ink(row0.querySelector(".pr-t span")) : "-"], ["tip", ink($("p-tip"))], ["wf", bg($("wframe"))], ["wfi", ink($("wf-close"))]]
+    ["rowp", row0 ? ink(row0.querySelector(".pr-t span")) : "-"], ["tip", ink($("p-tip"))], ["wf", wfPaint()], ["wfi", ink($("wf-close"))]]
     .map(([k, v]) => k + ":" + v).join("/");
   const card = $("pcard"), ccs = cs(card);
   const back = [...document.querySelectorAll("body > *")].filter(e => e !== pk && vis(e) && /modal|backdrop|overlay/i.test(e.id + " " + e.className) && e.getBoundingClientRect().width >= innerWidth - 1).length;
