@@ -668,6 +668,12 @@
         m.appendChild(it);
       }
       document.body.appendChild(m); spMenu = m;
+      // goal excal-settings: a dropdown low in the window opened its list past the bottom edge, so the last options
+      // (Pen mode "Always") could not be clicked: open upwards when there is no room below, else keep it on screen
+      const mh = m.getBoundingClientRect().height, vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      if (vh && b.bottom + 2 + mh > vh - 4) {
+        m.style.top = Math.round(b.top - 2 - mh >= 4 ? b.top - 2 - mh : Math.max(4, vh - 4 - mh)) + "px";
+      }
       document.addEventListener("mousedown", spAway, true);
       if (typeof updateTitle === "function") updateTitle();
     };
