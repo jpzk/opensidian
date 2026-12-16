@@ -1224,7 +1224,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-dirs li:hover { background: var(--pk-hover) }
 #p-err { color: var(--accent-red, #e5484d); font-size: 12px; min-height: 18px }
 /* the close X (only when the screen was opened from an open vault): top corner, under the window controls */
-#p-close { position: absolute; top: 44px; inset-inline-end: 16px; width: 28px; height: 28px; border-radius: 14px;
+#p-close { position: absolute; top: 42px; inset-inline-end: 13px; width: 24px; height: 17px; padding: 0; border-radius: 4px;   /* bug-ui #14: #sclose's metrics, 10 px under the 32 px window-controls strip */
            background: none; border: 0; color: var(--pk-muted); cursor: pointer;
            display: inline-flex; align-items: center; justify-content: center }
 #p-close[hidden] { display: none }

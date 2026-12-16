@@ -4148,7 +4148,8 @@ function wsmTok() {
    reporting `#main` when the real culprit is a button in the tab strip costs
    an iteration every time. */
 const OVF_SCROLL = "#tree,#sresults,#bmlist,.rlist,.lp,.preview,.editor,.ac," +
-                   "#mlist,#p-dirs,#p-recent,#sbody,#snav,#spage,#hklist,#wsmlist";
+                   "#mlist,#p-dirs,#p-recent,#sbody,#snav,#spage,#hklist,#wsmlist," +
+                   "#picker";   /* #577: the intro screen FILLS the window (a page, like #spage): smaller than its content it scrolls, the root never does */
 /* OVF_CLIP: chrome boxes that CLIP by design, like stock 1.13.7 `.workspace-ribbon { overflow: hidden }` (app.css):
    when the window is shorter than the icon column, the icons that do not fit are cut off at the ribbon's own box,
    never a scrollbar, never a spill. The box itself is still checked (viewport bounds, and sh+ the moment its
@@ -16063,7 +16064,9 @@ function sactCtl(r) {
      bmsrc=<n>                  bookmark rows still carrying drag fills (.bmdrop-src/.bmdrop-into)
      pcx= / scx=                the vault picker's close button / Settings' close button, while shown:
                                 btn WxH, glyph (svg WxH or "txt"), path d, stroke-width, colour,
-                                glyph-centre offset from the button centre, right/top inset in its card */
+                                glyph-centre offset from the button centre, right/top inset in its card
+                                (#577: the picker close sits in the full-window #picker under the window-controls
+                                strip, so its card = #picker with the top edge at the strip's bottom) */
 let buiSelMax = 0, buiPress = 0;
 document.addEventListener("selectionchange", () => {
   if (!CENSUS_ON) return;        // census-gate: feeds [bui:sel=] only
@@ -16090,9 +16093,9 @@ function buiTok() {
   }
   out.push("sel=" + String(getSelection() || "").length + "," + buiSelMax + "," + buiPress);
   out.push("bmsrc=" + document.querySelectorAll("#bmlist .bmdrop-src, #bmlist .bmdrop-into").length);
-  const cx = (n, b, card) => {
+  const cx = (n, b, card, top) => {
     if (!vis(b) || !vis(card)) return;
-    const r = b.getBoundingClientRect(), k = card.getBoundingClientRect(), s = getComputedStyle(b), g = b.querySelector("svg");
+    const r = b.getBoundingClientRect(), k0 = card.getBoundingClientRect(), k = { right: k0.right, top: top == null ? k0.top : top }, s = getComputedStyle(b), g = b.querySelector("svg");
     let gl = "txt", d = "-", sw = "-", dx = "-", dy = "-";
     if (g && vis(g)) {
       const q = g.getBoundingClientRect(), p = g.querySelector("path");
@@ -16101,7 +16104,8 @@ function buiTok() {
     }
     out.push(n + "=" + Math.round(r.width) + "x" + Math.round(r.height) + ";" + gl + ";" + d + ";" + sw + ";" + s.color.replace(/\s+/g, "") + ";" + dx + "," + dy + ";" + Math.round(k.right - r.right) + "," + Math.round(r.top - k.top) + ";" + Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2));
   };
-  cx("pcx", $("p-close"), $("pcard"));
+  const wfr = vis($("wframe")) ? $("wframe").getBoundingClientRect().bottom : null;
+  cx("pcx", $("p-close"), $("picker"), wfr);
   cx("scx", $("sclose"), $("sbox"));
   return " [bui:" + out.join("|") + "]";
 }
@@ -18032,8 +18036,10 @@ function psgTok() {
   const logo = $("plogo"), name = $("ptname") || $("ptitle");
   const txt = (name.textContent || "").replace(/[[\]|;@\/]/g, " ").trim();
   const mode = $("p-sub").hidden ? "main" : (pmode || "sub");
-  const btn = [...document.querySelectorAll("#p-actions .prow")].map(row => {
-    const b = row.querySelector("button");
+  /* #577: Create Vault and Open Folder sit side by side in ONE row (#p-main); btn= lists each as <button>@<its row>,
+     Create first, as the two .prow rows did */
+  const btn = [...document.querySelectorAll("#p-main > button")].map(b => {
+    const row = b.parentElement;
     return vis(b) ? psgR(b) + "@" + psgR(row) : null;
   }).filter(Boolean).join("/") || "-";
   const pbw = $("p-btns");
