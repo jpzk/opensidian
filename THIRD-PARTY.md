@@ -1311,3 +1311,52 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
+
+## Calendar plugin by Liam Cain (setting and dialog wording)
+
+**Used in:** `ui/calendar.js` and the `cal-*` entries of `locales/en/main.ftl` — the
+Calendar core plugin's user-visible English wording only (translations in the other
+locales are ours). No code: the core plugin is an independent implementation
+written from the plugin's README and from running the released plugin as a black
+box (see the header of `ui/calendar.js`).
+**Upstream:** https://github.com/liamcain/obsidian-calendar-plugin
+**Licence:** MIT. GPL-compatible.
+
+These English strings were written to match the wording the released plugin shows
+(observed as a black box), so they are treated as taken from it and carry its notice:
+
+- Words per dot / "How many words should be represented by a single dot?"
+- Start week on
+- Confirm before creating new note / "Show a confirmation modal before creating a new note"
+- Show week number / "Enable this to add a column with the week number"
+- Weekly note format, Weekly note template / "Choose the file you want to use as the
+  template for your weekly notes", Weekly note folder / "New weekly notes will be placed here"
+- Override locale / "Set this if you want to use a locale different from the default"
+- Previous Month, Next Month, New Daily Note, New Weekly Note,
+  "File … does not exist. Would you like to create it?", Never mind, Create
+
+The Calendar settings tab credits the plugin and links its repository.
+
+```
+MIT License
+
+Copyright (c) 2021 Liam Cain
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

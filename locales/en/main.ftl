@@ -635,29 +635,30 @@ cal-day-wednesday = Wednesday
 cal-day-thursday = Thursday
 cal-day-friday = Friday
 cal-day-saturday = Saturday
-cal-sh-general = General Settings
+cal-sh-general = General
 cal-set-wpd = Words per dot
 cal-set-wpd-desc = How many words should be represented by a single dot?
 cal-set-ws = Start week on
-cal-set-ws-desc = Choose what day of the week to start. Select 'Locale default' to use the default specified by moment.js
+cal-set-ws-desc = Choose the first day of the week. Locale default uses your language's first day of the week.
 cal-ws-locale = Locale default ({ $name })
 cal-set-conf = Confirm before creating new note
 cal-set-conf-desc = Show a confirmation modal before creating a new note
 cal-set-wn = Show week number
 cal-set-wn-desc = Enable this to add a column with the week number
-cal-sh-weekly = Weekly Note Settings
+cal-sh-weekly = Weekly notes
 cal-set-wfmt = Weekly note format
-cal-set-wfmt-desc = For more syntax help, refer to the moment.js format reference
+cal-set-wfmt-desc = Date format of weekly note names, e.g. gggg-[W]ww (week-based year and week number).
 cal-set-wtpl = Weekly note template
 cal-set-wtpl-desc = Choose the file you want to use as the template for your weekly notes
 cal-set-wdir = Weekly note folder
 cal-set-wdir-desc = New weekly notes will be placed here
 cal-ph-tpl = Example: folder/note
 cal-ph-dir = Example: folder 1/folder 2
-cal-sh-advanced = Advanced Settings
+cal-sh-advanced = Advanced
 cal-set-loc = Override locale
 cal-set-loc-desc = Set this if you want to use a locale different from the default
 cal-loc-system = Same as system ({ $lang })
+cal-credit = Inspired by the Calendar plugin by { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

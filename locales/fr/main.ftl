@@ -633,29 +633,30 @@ cal-day-wednesday = Mercredi
 cal-day-thursday = Jeudi
 cal-day-friday = Vendredi
 cal-day-saturday = Samedi
-cal-sh-general = Paramètres généraux
+cal-sh-general = Général
 cal-set-wpd = Mots par point
 cal-set-wpd-desc = Combien de mots doit représenter un seul point ?
 cal-set-ws = Début de la semaine
-cal-set-ws-desc = Choisissez le jour de début de la semaine. Sélectionnez « Par défaut de la locale » pour utiliser la valeur par défaut définie par moment.js
+cal-set-ws-desc = Choisissez le premier jour de la semaine. « Valeur par défaut de la langue » utilise le premier jour de la semaine de votre langue.
 cal-ws-locale = Par défaut de la locale ({ $name })
 cal-set-conf = Confirmer avant de créer une note
 cal-set-conf-desc = Afficher une fenêtre de confirmation avant de créer une note
 cal-set-wn = Afficher le numéro de semaine
 cal-set-wn-desc = Activez cette option pour ajouter une colonne avec le numéro de semaine
-cal-sh-weekly = Paramètres des notes hebdomadaires
+cal-sh-weekly = Notes hebdomadaires
 cal-set-wfmt = Format des notes hebdomadaires
-cal-set-wfmt-desc = Pour plus d'aide sur la syntaxe, consultez la référence des formats de moment.js
+cal-set-wfmt-desc = Format de date des noms des notes hebdomadaires, p. ex. gggg-[W]ww (année basée sur les semaines et numéro de semaine).
 cal-set-wtpl = Modèle de note hebdomadaire
 cal-set-wtpl-desc = Choisissez le fichier à utiliser comme modèle pour vos notes hebdomadaires
 cal-set-wdir = Dossier des notes hebdomadaires
 cal-set-wdir-desc = Les nouvelles notes hebdomadaires seront placées ici
 cal-ph-tpl = Exemple : dossier/note
 cal-ph-dir = Exemple : dossier 1/dossier 2
-cal-sh-advanced = Paramètres avancés
+cal-sh-advanced = Avancé
 cal-set-loc = Remplacer la locale
 cal-set-loc-desc = Définissez ceci si vous voulez utiliser une locale différente de celle par défaut
 cal-loc-system = Identique au système ({ $lang })
+cal-credit = Inspiré du plugin Calendar de { $author } ({ $license }).
 
 ## Paramètres > Sécurité (#144, ui/security.js) : les options (security.rs FIELDS, id sec-<champ en minuscules>),
 ## leurs descriptions (-desc), titres de section, textes forcé / redémarrage et la confirmation du mode verrouillage.

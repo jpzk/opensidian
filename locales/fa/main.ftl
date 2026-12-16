@@ -633,29 +633,30 @@ cal-day-wednesday = چهارشنبه
 cal-day-thursday = پنجشنبه
 cal-day-friday = جمعه
 cal-day-saturday = شنبه
-cal-sh-general = تنظیمات عمومی
+cal-sh-general = عمومی
 cal-set-wpd = واژه در هر نقطه
 cal-set-wpd-desc = هر نقطه نمایانگر چند واژه باشد؟
 cal-set-ws = شروع هفته از
-cal-set-ws-desc = روزی را که هفته با آن شروع می‌شود انتخاب کنید. برای استفاده از پیش‌فرض تعیین‌شده در moment.js، «پیش‌فرض زبان محلی» را انتخاب کنید.
+cal-set-ws-desc = نخستین روز هفته را انتخاب کنید. «پیش‌فرض زبان» نخستین روز هفته را بر اساس زبان شما به کار می‌برد.
 cal-ws-locale = پیش‌فرض زبان محلی ({ $name })
 cal-set-conf = تأیید پیش از ایجاد یادداشت جدید
 cal-set-conf-desc = پیش از ایجاد یادداشت جدید، پنجرهٔ تأیید نمایش داده شود
 cal-set-wn = نمایش شمارهٔ هفته
 cal-set-wn-desc = این گزینه را فعال کنید تا ستونی با شمارهٔ هفته افزوده شود
-cal-sh-weekly = تنظیمات یادداشت هفتگی
+cal-sh-weekly = یادداشت‌های هفتگی
 cal-set-wfmt = قالب یادداشت هفتگی
-cal-set-wfmt-desc = برای راهنمایی بیشتر دربارهٔ نحو، به مرجع قالب moment.js مراجعه کنید
+cal-set-wfmt-desc = قالب تاریخ نام یادداشت‌های هفتگی، مثلاً gggg-[W]ww (سال بر پایهٔ هفته و شمارهٔ هفته).
 cal-set-wtpl = الگوی یادداشت هفتگی
 cal-set-wtpl-desc = فایلی را که می‌خواهید به‌عنوان الگوی یادداشت‌های هفتگی استفاده کنید انتخاب کنید
 cal-set-wdir = پوشهٔ یادداشت هفتگی
 cal-set-wdir-desc = یادداشت‌های هفتگی جدید اینجا قرار می‌گیرند
 cal-ph-tpl = مثال: پوشه/یادداشت
 cal-ph-dir = مثال: پوشه 1/پوشه 2
-cal-sh-advanced = تنظیمات پیشرفته
+cal-sh-advanced = پیشرفته
 cal-set-loc = جایگزینی زبان محلی
 cal-set-loc-desc = اگر می‌خواهید زبان محلی متفاوتی با پیش‌فرض استفاده کنید، این را تنظیم کنید
 cal-loc-system = همانند سیستم ({ $lang })
+cal-credit = الهام‌گرفته از افزونهٔ Calendar ساختهٔ { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

@@ -633,29 +633,30 @@ cal-day-wednesday = बुधवार
 cal-day-thursday = गुरुवार
 cal-day-friday = शुक्रवार
 cal-day-saturday = शनिवार
-cal-sh-general = सामान्य सेटिंग्स
+cal-sh-general = सामान्य
 cal-set-wpd = प्रति बिंदु शब्द
 cal-set-wpd-desc = एक बिंदु कितने शब्दों को दर्शाए?
 cal-set-ws = सप्ताह इस दिन से शुरू करें
-cal-set-ws-desc = चुनें कि सप्ताह किस दिन से शुरू हो। moment.js में तय डिफ़ॉल्ट इस्तेमाल करने के लिए ‘लोकेल डिफ़ॉल्ट’ चुनें
+cal-set-ws-desc = सप्ताह का पहला दिन चुनें। लोकेल डिफ़ॉल्ट आपकी भाषा के सप्ताह का पहला दिन इस्तेमाल करता है।
 cal-ws-locale = लोकेल डिफ़ॉल्ट ({ $name })
 cal-set-conf = नया नोट बनाने से पहले पुष्टि करें
 cal-set-conf-desc = नया नोट बनाने से पहले पुष्टि का डायलॉग दिखाएँ
 cal-set-wn = सप्ताह नंबर दिखाएँ
 cal-set-wn-desc = सप्ताह नंबर वाला कॉलम जोड़ने के लिए इसे चालू करें
-cal-sh-weekly = साप्ताहिक नोट सेटिंग्स
+cal-sh-weekly = साप्ताहिक नोट्स
 cal-set-wfmt = साप्ताहिक नोट फ़ॉर्मैट
-cal-set-wfmt-desc = सिंटैक्स की और मदद के लिए moment.js फ़ॉर्मैट रेफ़रेंस देखें
+cal-set-wfmt-desc = साप्ताहिक नोट के नामों का तारीख फ़ॉर्मेट, जैसे gggg-[W]ww (सप्ताह-आधारित वर्ष और सप्ताह संख्या)।
 cal-set-wtpl = साप्ताहिक नोट टेम्पलेट
 cal-set-wtpl-desc = वह फ़ाइल चुनें जिसे आप अपने साप्ताहिक नोट्स के टेम्पलेट के रूप में इस्तेमाल करना चाहते हैं
 cal-set-wdir = साप्ताहिक नोट फ़ोल्डर
 cal-set-wdir-desc = नए साप्ताहिक नोट्स यहाँ रखे जाएँगे
 cal-ph-tpl = उदाहरण: folder/note
 cal-ph-dir = उदाहरण: folder 1/folder 2
-cal-sh-advanced = एडवांस्ड सेटिंग्स
+cal-sh-advanced = उन्नत
 cal-set-loc = लोकेल बदलें
 cal-set-loc-desc = अगर आप डिफ़ॉल्ट से अलग लोकेल इस्तेमाल करना चाहते हैं तो इसे सेट करें
 cal-loc-system = सिस्टम जैसा ({ $lang })
+cal-credit = { $author } के Calendar प्लगइन से प्रेरित ({ $license })।
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

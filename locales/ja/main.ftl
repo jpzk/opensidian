@@ -629,29 +629,30 @@ cal-day-wednesday = 水曜日
 cal-day-thursday = 木曜日
 cal-day-friday = 金曜日
 cal-day-saturday = 土曜日
-cal-sh-general = 一般設定
+cal-sh-general = 一般
 cal-set-wpd = 1ドットあたりの単語数
 cal-set-wpd-desc = 1つのドットで表す単語数
 cal-set-ws = 週の始まり
-cal-set-ws-desc = 週の始まりの曜日を選びます。「ロケールの既定」は moment.js の既定値を使います
+cal-set-ws-desc = 週の始まりの曜日を選びます。「ロケールの既定」は使用言語の週の始まりの曜日を使います。
 cal-ws-locale = ロケールの既定 ({ $name })
 cal-set-conf = 新しいノートを作成する前に確認
 cal-set-conf-desc = 新しいノートを作成する前に確認ダイアログを表示します
 cal-set-wn = 週番号を表示
 cal-set-wn-desc = 週番号の列を追加します
-cal-sh-weekly = 週次ノートの設定
+cal-sh-weekly = 週次ノート
 cal-set-wfmt = 週次ノートの形式
-cal-set-wfmt-desc = 書式の詳細は moment.js のフォーマットリファレンスを参照してください
+cal-set-wfmt-desc = 週次ノート名の日付形式。例: gggg-[W]ww（週基準の年と週番号）。
 cal-set-wtpl = 週次ノートのテンプレート
 cal-set-wtpl-desc = 週次ノートのテンプレートとして使うファイルを選びます
 cal-set-wdir = 週次ノートのフォルダー
 cal-set-wdir-desc = 新しい週次ノートはここに作成されます
 cal-ph-tpl = 例: フォルダー/ノート
 cal-ph-dir = 例: フォルダー 1/フォルダー 2
-cal-sh-advanced = 詳細設定
+cal-sh-advanced = 詳細
 cal-set-loc = ロケールを上書き
 cal-set-loc-desc = 既定と異なるロケールを使う場合に設定します
 cal-loc-system = システムと同じ ({ $lang })
+cal-credit = { $author } による Calendar プラグインに着想を得ています（{ $license }）。
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

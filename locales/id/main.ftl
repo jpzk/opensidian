@@ -633,29 +633,30 @@ cal-day-wednesday = Rabu
 cal-day-thursday = Kamis
 cal-day-friday = Jumat
 cal-day-saturday = Sabtu
-cal-sh-general = Pengaturan umum
+cal-sh-general = Umum
 cal-set-wpd = Kata per titik
 cal-set-wpd-desc = Berapa banyak kata yang diwakili oleh satu titik?
 cal-set-ws = Minggu dimulai pada
-cal-set-ws-desc = Pilih hari awal minggu. Pilih ‘Bawaan lokal’ untuk memakai bawaan yang ditentukan oleh moment.js
+cal-set-ws-desc = Pilih hari pertama dalam seminggu. Bawaan lokal memakai hari pertama minggu sesuai bahasa Anda.
 cal-ws-locale = Bawaan lokal ({ $name })
 cal-set-conf = Konfirmasi sebelum membuat catatan baru
 cal-set-conf-desc = Tampilkan dialog konfirmasi sebelum membuat catatan baru
 cal-set-wn = Tampilkan nomor minggu
 cal-set-wn-desc = Aktifkan ini untuk menambahkan kolom berisi nomor minggu
-cal-sh-weekly = Pengaturan catatan mingguan
+cal-sh-weekly = Catatan mingguan
 cal-set-wfmt = Format catatan mingguan
-cal-set-wfmt-desc = Untuk bantuan sintaks lebih lanjut, lihat referensi format moment.js
+cal-set-wfmt-desc = Format tanggal nama catatan mingguan, mis. gggg-[W]ww (tahun berbasis minggu dan nomor minggu).
 cal-set-wtpl = Templat catatan mingguan
 cal-set-wtpl-desc = Pilih file yang ingin Anda pakai sebagai templat catatan mingguan
 cal-set-wdir = Folder catatan mingguan
 cal-set-wdir-desc = Catatan mingguan baru akan disimpan di sini
 cal-ph-tpl = Contoh: folder/catatan
 cal-ph-dir = Contoh: folder 1/folder 2
-cal-sh-advanced = Pengaturan lanjutan
+cal-sh-advanced = Lanjutan
 cal-set-loc = Ganti lokal
 cal-set-loc-desc = Atur ini jika Anda ingin memakai lokal yang berbeda dari bawaan
 cal-loc-system = Sama dengan sistem ({ $lang })
+cal-credit = Terinspirasi dari plugin Calendar oleh { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

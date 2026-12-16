@@ -633,29 +633,30 @@ cal-day-wednesday = Mittwoch
 cal-day-thursday = Donnerstag
 cal-day-friday = Freitag
 cal-day-saturday = Samstag
-cal-sh-general = Allgemeine Einstellungen
+cal-sh-general = Allgemein
 cal-set-wpd = Wörter pro Punkt
 cal-set-wpd-desc = Wie viele Wörter soll ein einzelner Punkt darstellen?
 cal-set-ws = Woche beginnt am
-cal-set-ws-desc = Wähle, mit welchem Wochentag die Woche beginnt. Wähle „Gebietsschema-Standard“, um den von moment.js vorgegebenen Standard zu verwenden
+cal-set-ws-desc = Wähle den ersten Tag der Woche. „Gebietsschema-Standard“ verwendet den ersten Wochentag deiner Sprache.
 cal-ws-locale = Gebietsschema-Standard ({ $name })
 cal-set-conf = Vor dem Erstellen einer neuen Notiz bestätigen
 cal-set-conf-desc = Vor dem Erstellen einer neuen Notiz einen Bestätigungsdialog anzeigen
 cal-set-wn = Kalenderwoche anzeigen
 cal-set-wn-desc = Aktiviere dies, um eine Spalte mit der Kalenderwoche hinzuzufügen
-cal-sh-weekly = Einstellungen für Wochennotizen
+cal-sh-weekly = Wochennotizen
 cal-set-wfmt = Format der Wochennotiz
-cal-set-wfmt-desc = Weitere Hilfe zur Syntax findest du in der Formatreferenz von moment.js
+cal-set-wfmt-desc = Datumsformat der Namen von Wochennotizen, z. B. gggg-[W]ww (wochenbasiertes Jahr und Kalenderwoche).
 cal-set-wtpl = Vorlage für Wochennotizen
 cal-set-wtpl-desc = Wähle die Datei, die du als Vorlage für deine Wochennotizen verwenden möchtest
 cal-set-wdir = Ordner für Wochennotizen
 cal-set-wdir-desc = Neue Wochennotizen werden hier abgelegt
 cal-ph-tpl = Beispiel: Ordner/Notiz
 cal-ph-dir = Beispiel: Ordner 1/Ordner 2
-cal-sh-advanced = Erweiterte Einstellungen
+cal-sh-advanced = Erweitert
 cal-set-loc = Gebietsschema überschreiben
 cal-set-loc-desc = Lege dies fest, wenn du ein anderes Gebietsschema als den Standard verwenden möchtest
 cal-loc-system = Wie System ({ $lang })
+cal-credit = Inspiriert vom Calendar-Plugin von { $author } ({ $license }).
 
 ## Einstellungen > Sicherheit (#144, ui/security.js): die Schalter (security.rs FIELDS, id sec-<field lowercased>),
 ## ihre Beschreibungen (-desc), Abschnittsüberschriften, Zwangs-/Neustart-Texte und die Blockierungsmodus-Bestätigung.
