@@ -750,6 +750,11 @@ menu-files-deleted = ファイルを削除しました
 menu-files-moved = ファイルを移動しました
 menu-folders = フォルダー
 menu-items = 項目
+menu-new-folder-with-selection-n = 選択項目で新規フォルダー（{ $n } 項目）
+menu-move-n-items-to = { $n } 項目を移動…
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = 選択範囲にはまだ使えません：ファイルを1つずつ移動してください
+menu-canvas-move-refused = キャンバスの移動が拒否されました
+menu-file-move-refused = ファイルの移動が拒否されました
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Opensidian へようこそ

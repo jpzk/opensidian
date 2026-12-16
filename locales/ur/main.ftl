@@ -754,6 +754,11 @@ menu-files-deleted = فائلیں حذف ہوئیں
 menu-files-moved = فائلیں منتقل ہوئیں
 menu-folders = فولڈر
 menu-items = آئٹم
+menu-new-folder-with-selection-n = انتخاب کے ساتھ نیا فولڈر ({ $n } آئٹمز)
+menu-move-n-items-to = { $n } آئٹمز منتقل کریں...
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = انتخاب کے لیے ابھی دستیاب نہیں: فائلیں ایک ایک کر کے منتقل کریں
+menu-canvas-move-refused = کینوس کی منتقلی مسترد
+menu-file-move-refused = فائل کی منتقلی مسترد
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Opensidian میں خوش آمدید

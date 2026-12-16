@@ -750,6 +750,11 @@ menu-files-deleted = archivos eliminados
 menu-files-moved = archivos movidos
 menu-folders = carpetas
 menu-items = elementos
+menu-new-folder-with-selection-n = Nueva carpeta con la selección ({ $n } elementos)
+menu-move-n-items-to = Mover { $n } elementos a…
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Aún no disponible para una selección: mueve los archivos uno a uno
+menu-canvas-move-refused = movimiento del lienzo rechazado
+menu-file-move-refused = movimiento del archivo rechazado
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Te damos la bienvenida a Opensidian

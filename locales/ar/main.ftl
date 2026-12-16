@@ -754,6 +754,11 @@ menu-files-deleted = ملفات حُذفت
 menu-files-moved = ملفات نُقلت
 menu-folders = مجلدات
 menu-items = عناصر
+menu-new-folder-with-selection-n = مجلد جديد بالتحديد ({ $n } عناصر)
+menu-move-n-items-to = نقل { $n } عناصر إلى...
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = غير متاح للتحديد بعد: انقل الملفات واحدًا تلو الآخر
+menu-canvas-move-refused = رُفض نقل اللوحة
+menu-file-move-refused = رُفض نقل الملف
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = مرحبًا بك في Opensidian

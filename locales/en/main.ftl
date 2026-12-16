@@ -756,6 +756,11 @@ menu-files-deleted = files deleted
 menu-files-moved = files moved
 menu-folders = folders
 menu-items = items
+menu-new-folder-with-selection-n = New folder with selection ({ $n } items)
+menu-move-n-items-to = Move { $n } items to...
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Not available for a selection yet: move the files one by one
+menu-canvas-move-refused = canvas move refused
+menu-file-move-refused = file move refused
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Welcome to Opensidian

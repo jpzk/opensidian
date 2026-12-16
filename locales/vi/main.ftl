@@ -754,6 +754,11 @@ menu-files-deleted = tệp đã xóa
 menu-files-moved = tệp đã di chuyển
 menu-folders = thư mục
 menu-items = mục
+menu-new-folder-with-selection-n = Thư mục mới từ vùng chọn ({ $n } mục)
+menu-move-n-items-to = Di chuyển { $n } mục đến…
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Chưa hỗ trợ cho vùng chọn: hãy di chuyển từng tệp
+menu-canvas-move-refused = đã từ chối di chuyển canvas
+menu-file-move-refused = đã từ chối di chuyển tệp
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Chào mừng đến với Opensidian

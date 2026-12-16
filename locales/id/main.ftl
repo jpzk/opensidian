@@ -754,6 +754,11 @@ menu-files-deleted = file dihapus
 menu-files-moved = file dipindahkan
 menu-folders = folder
 menu-items = item
+menu-new-folder-with-selection-n = Folder baru dengan pilihan ({ $n } item)
+menu-move-n-items-to = Pindahkan { $n } item ke…
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Belum tersedia untuk pilihan: pindahkan file satu per satu
+menu-canvas-move-refused = pemindahan kanvas ditolak
+menu-file-move-refused = pemindahan file ditolak
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Selamat datang di Opensidian

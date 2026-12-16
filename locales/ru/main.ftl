@@ -750,6 +750,11 @@ menu-files-deleted = файлов удалено
 menu-files-moved = файлов перемещено
 menu-folders = папок
 menu-items = элементов
+menu-new-folder-with-selection-n = Новая папка из выделения (элементов: { $n })
+menu-move-n-items-to = Переместить элементы ({ $n }) в…
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Для выделения пока недоступно: перемещайте файлы по одному
+menu-canvas-move-refused = перемещение холста отклонено
+menu-file-move-refused = перемещение файла отклонено
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Добро пожаловать в Opensidian

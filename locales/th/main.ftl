@@ -754,6 +754,11 @@ menu-files-deleted = ไฟล์ที่ลบ
 menu-files-moved = ไฟล์ที่ย้าย
 menu-folders = โฟลเดอร์
 menu-items = รายการ
+menu-new-folder-with-selection-n = โฟลเดอร์ใหม่จากรายการที่เลือก ({ $n } รายการ)
+menu-move-n-items-to = ย้าย { $n } รายการไปยัง…
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = ยังใช้กับรายการที่เลือกไม่ได้: ย้ายไฟล์ทีละไฟล์
+menu-canvas-move-refused = การย้ายแคนวาสถูกปฏิเสธ
+menu-file-move-refused = การย้ายไฟล์ถูกปฏิเสธ
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = ยินดีต้อนรับสู่ Opensidian

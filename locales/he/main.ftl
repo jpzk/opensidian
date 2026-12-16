@@ -754,6 +754,11 @@ menu-files-deleted = קבצים נמחקו
 menu-files-moved = קבצים הועברו
 menu-folders = תיקיות
 menu-items = פריטים
+menu-new-folder-with-selection-n = תיקייה חדשה עם הבחירה ({ $n } פריטים)
+menu-move-n-items-to = העברת { $n } פריטים אל...
+menu-not-available-for-a-selection-yet-move-the-files-one-by-one = עדיין לא זמין לבחירה: העבירו את הקבצים אחד אחד
+menu-canvas-move-refused = העברת הקנבס נדחתה
+menu-file-move-refused = העברת הקובץ נדחתה
 
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = ברוכים הבאים ל-Opensidian
