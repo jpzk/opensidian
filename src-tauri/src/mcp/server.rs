@@ -2508,8 +2508,12 @@ mod tests {
         let t0 = std::time::Instant::now();
         let status = loop {
             // Windows: a refused connection may read as a reset rather than a 503 (a socket closed
-            // with the request unread is reset, and Windows drops what the peer had not read yet)
+            // with the request unread is reset, and Windows drops what the peer had not read yet).
+            // Elsewhere every refusal must be an answered 503: no answer at all fails the test.
+            #[cfg(windows)]
             let s = http(a, &post_raw(a, &bearer(), &init_msg())).map_or(503, |r| r.status);
+            #[cfg(not(windows))]
+            let s = post(a, &bearer(), &init_msg()).status;
             if s != 503 || t0.elapsed() > std::time::Duration::from_secs(7) {
                 break s;
             }
