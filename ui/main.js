@@ -7558,6 +7558,8 @@ function esaTok() {
   const as = g.emptyEl && !g.emptyEl.hidden ? [...g.emptyEl.querySelectorAll(".empty-state-action")] : [];
   s += " [esa:" + (as.length ? as.map(a => { const r = a.getBoundingClientRect();
     return a.dataset.act + "@" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2); }).join("|") : "-") + "]";
+  // #568: [escur:<act>=<computed cursor>|...] — the hover cursor of each empty-state action (want pointer, never auto/text)
+  s += " [escur:" + (as.length ? as.map(a => a.dataset.act + "=" + String(getComputedStyle(a).cursor || "?").replace(/[[\]|=]/g, "").slice(0, 24)).join("|") : "-") + "]";
   return s;
 }
 
