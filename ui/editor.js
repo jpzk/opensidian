@@ -3032,7 +3032,11 @@ Object.assign(Ed, {
       // to its state, so no transaction follows.
       CMv.EditorView.updateListener.of(u => Ed.caretRepaint(u)),
       Ed.lpExt ? Ed.lpExt(v, G) : [],
-      Ed.hlExt(v),
+      // #572: the find/search marks are an OVERLAY. A mark decoration with HIGHER precedence is drawn INSIDE and
+      // is split on the boundaries of lower-precedence ones; mounted after Ed.lpExt (= lower) the "sc"/"fd" span
+      // was the OUTER node and CM6 cut the live-preview <a>/<strong>/<em>/<code> it crossed in two (a bare URL
+      // became two links). Highest: the highlight nests inside every rendered element and splits only itself.
+      CMs.Prec.highest(Ed.hlExt(v)),
       Ed.bidiExt(),   // app-i18n phase B: the text direction follows the note, not the UI language
     ];
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
