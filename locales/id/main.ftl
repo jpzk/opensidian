@@ -725,3 +725,28 @@ sec-ld-restart = Penguncian berlaku setelah dimulai ulang: JavaScript JIT hanya 
 sec-ld-cancel = Batal
 sec-ld-later = Aktifkan, mulai ulang nanti
 sec-ld-now = Aktifkan dan mulai ulang sekarang
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = Penanda folder tidak membuka tab: klik barisnya untuk menampilkan folder
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = Folder tidak dapat dipindahkan ke dalam dirinya sendiri atau ke salah satu subfoldernya:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = Nama folder tidak boleh berisi garis miring, garis miring terbalik, atau titik dua, dan tidak boleh diawali titik
+menu-are-you-sure-you-want-to-delete = Yakin ingin menghapus
+menu-copy-paths = Salin semua jalur
+menu-delete-stopped = Penghapusan dihentikan:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Dihapus. Folder yang masih berisi file yang tidak dicantumkan aplikasi ini dipertahankan:
+menu-move-stopped = Pemindahan dihentikan:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Dipindahkan. Folder yang masih berisi file yang tidak dicantumkan aplikasi ini dipertahankan:
+menu-not-deleted-this-app-has-no-delete-for-these-files = Tidak dihapus: aplikasi ini tidak dapat menghapus file berikut:
+menu-not-in-this-vault = Tidak ada di brankas ini:
+menu-remove-bookmark = Hapus penanda
+menu-select-one-item-to-rename-it = Pilih satu item saja untuk mengganti namanya
+menu-select-one-item-to-show-it = Pilih satu item saja untuk menampilkannya
+menu-the-target-is-not-a-folder-of-this-vault = Tujuan bukan folder di brankas ini
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Sudah ada file atau folder dengan nama yang sama di tujuan:
+menu-they-will-be-moved-to-trash-in-this-vault = Semuanya akan dipindahkan ke .trash di brankas ini.
+menu-files = file
+menu-files-deleted = file dihapus
+menu-files-moved = file dipindahkan
+menu-folders = folder
+menu-items = item

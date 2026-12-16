@@ -2066,8 +2066,8 @@ function bmRowMenu(e, nm, ix) {             // right-click a FILE .bmrow -> Obsi
   // issue #31: a graph row (no file behind it) and a canvas / plugin-file row (a vault PATH) open through bmOpenRow
   const vr = bmTree[ix] && bmTree[ix].name === nm && !pdf && (bmTree[ix].graph || bmTree[ix].path || bmTree[ix].folder) ? bmTree[ix] : null;
   if (vr && vr.folder) {                   // #579: a folder bookmark opens nothing — its click reveals the folder
-    item(I18N.m("Open in new tab"), null, "A folder bookmark opens no tab: click the row to reveal the folder");
-    item(I18N.m("Open to the right"), null, "A folder bookmark opens no tab: click the row to reveal the folder");
+    item(I18N.m("Open in new tab"), null, I18N.m("A folder bookmark opens no tab: click the row to reveal the folder"));
+    item(I18N.m("Open to the right"), null, I18N.m("A folder bookmark opens no tab: click the row to reveal the folder"));
   } else if (vr) {
     item(I18N.m("Open in new tab"), () => bmOpenRow(vr, { ctrlKey: true, metaKey: true }));
     if (vr.path && Ed.isImg(vr.name)) item(I18N.m("Open to the right"), () => openImage(vr.name, null, "split"));   // issue #102: an image bookmark opens the image view to the right
@@ -8617,7 +8617,7 @@ $("rnbox").addEventListener("keydown", async e => {     // capture on the box: r
   fopsRenamePending = null;
   updateTitle();
   if (e.key === "Escape" || !nn || nn === old.split("/").pop()) return;
-  if (/[\\/:]/.test(nn) || nn.startsWith(".")) { say(I18N.m("A folder name cannot contain / \\ : or start with a dot"), "fops"); return; }
+  if (/[\\/:]/.test(nn) || nn.startsWith(".")) { say(I18N.m("A folder name cannot contain a slash, a backslash or a colon, or start with a dot"), "fops"); return; }
   await fopsMove([old], fopsPar(old), nn);
 }, true);
 /* F2 / Delete on the explorer's folder: the keys act on the folder row last clicked (treeAnchor) or the selection,

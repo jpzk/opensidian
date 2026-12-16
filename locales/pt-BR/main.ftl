@@ -725,3 +725,28 @@ sec-ld-restart = O bloqueio se aplica após reiniciar: o JavaScript JIT só é l
 sec-ld-cancel = Cancelar
 sec-ld-later = Ligar, reiniciar depois
 sec-ld-now = Ligar e reiniciar agora
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = Um favorito de pasta não abre aba: clique na linha para mostrar a pasta
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = Uma pasta não pode ser movida para dentro de si mesma nem de uma de suas subpastas:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = O nome de uma pasta não pode conter barra, barra invertida ou dois-pontos, nem começar com ponto
+menu-are-you-sure-you-want-to-delete = Tem certeza de que deseja excluir
+menu-copy-paths = Copiar caminhos
+menu-delete-stopped = Exclusão interrompida:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Excluído. Pastas que ainda contêm arquivos que este app não lista foram mantidas:
+menu-move-stopped = Movimentação interrompida:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Movido. Pastas que ainda contêm arquivos que este app não lista foram mantidas:
+menu-not-deleted-this-app-has-no-delete-for-these-files = Não excluído: este app não consegue excluir estes arquivos:
+menu-not-in-this-vault = Fora deste cofre:
+menu-remove-bookmark = Remover favorito
+menu-select-one-item-to-rename-it = Selecione um único item para renomeá-lo
+menu-select-one-item-to-show-it = Selecione um único item para mostrá-lo
+menu-the-target-is-not-a-folder-of-this-vault = O destino não é uma pasta deste cofre
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Já existe um arquivo ou pasta com o mesmo nome no destino:
+menu-they-will-be-moved-to-trash-in-this-vault = Eles serão movidos para .trash neste cofre.
+menu-files = arquivos
+menu-files-deleted = arquivos excluídos
+menu-files-moved = arquivos movidos
+menu-folders = pastas
+menu-items = itens

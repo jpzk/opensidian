@@ -725,3 +725,28 @@ sec-ld-restart = Phong tỏa có hiệu lực sau khi khởi động lại: Java
 sec-ld-cancel = Hủy
 sec-ld-later = Bật, khởi động lại sau
 sec-ld-now = Bật và khởi động lại ngay
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = Dấu trang thư mục không mở thẻ: nhấp vào hàng để hiển thị thư mục
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = Không thể di chuyển thư mục vào chính nó hoặc vào một thư mục con của nó:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = Tên thư mục không được chứa dấu gạch chéo, dấu gạch chéo ngược hoặc dấu hai chấm, và không được bắt đầu bằng dấu chấm
+menu-are-you-sure-you-want-to-delete = Bạn có chắc muốn xóa
+menu-copy-paths = Sao chép các đường dẫn
+menu-delete-stopped = Đã dừng xóa:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Đã xóa. Các thư mục vẫn chứa tệp mà ứng dụng này không liệt kê đã được giữ lại:
+menu-move-stopped = Đã dừng di chuyển:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Đã di chuyển. Các thư mục vẫn chứa tệp mà ứng dụng này không liệt kê đã được giữ lại:
+menu-not-deleted-this-app-has-no-delete-for-these-files = Chưa xóa: ứng dụng này không thể xóa các tệp sau:
+menu-not-in-this-vault = Không nằm trong kho này:
+menu-remove-bookmark = Xóa dấu trang
+menu-select-one-item-to-rename-it = Chỉ chọn một mục để đổi tên
+menu-select-one-item-to-show-it = Chỉ chọn một mục để hiển thị
+menu-the-target-is-not-a-folder-of-this-vault = Đích không phải là thư mục của kho này
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Trong đích đã có tệp hoặc thư mục cùng tên:
+menu-they-will-be-moved-to-trash-in-this-vault = Chúng sẽ được chuyển vào .trash trong kho này.
+menu-files = tệp
+menu-files-deleted = tệp đã xóa
+menu-files-moved = tệp đã di chuyển
+menu-folders = thư mục
+menu-items = mục

@@ -725,3 +725,28 @@ sec-ld-restart = Kilitleme yeniden başlatmadan sonra uygulanır: JavaScript JIT
 sec-ld-cancel = İptal
 sec-ld-later = Aç, sonra yeniden başlat
 sec-ld-now = Aç ve şimdi yeniden başlat
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = Klasör yer imi sekme açmaz: klasörü göstermek için satıra tıklayın
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = Bir klasör kendi içine veya alt klasörlerinden birine taşınamaz:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = Klasör adı eğik çizgi, ters eğik çizgi veya iki nokta içeremez ve nokta ile başlayamaz
+menu-are-you-sure-you-want-to-delete = Silmek istediğinizden emin misiniz:
+menu-copy-paths = Yolları kopyala
+menu-delete-stopped = Silme durduruldu:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Silindi. Bu uygulamanın listelemediği dosyaları hâlâ içeren klasörler korundu:
+menu-move-stopped = Taşıma durduruldu:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Taşındı. Bu uygulamanın listelemediği dosyaları hâlâ içeren klasörler korundu:
+menu-not-deleted-this-app-has-no-delete-for-these-files = Silinmedi: bu uygulama şu dosyaları silemez:
+menu-not-in-this-vault = Bu kasada değil:
+menu-remove-bookmark = Yer imini kaldır
+menu-select-one-item-to-rename-it = Yeniden adlandırmak için yalnızca bir öğe seçin
+menu-select-one-item-to-show-it = Göstermek için yalnızca bir öğe seçin
+menu-the-target-is-not-a-folder-of-this-vault = Hedef bu kasanın bir klasörü değil
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Hedefte aynı ada sahip bir dosya veya klasör zaten var:
+menu-they-will-be-moved-to-trash-in-this-vault = Bu kasadaki .trash klasörüne taşınacaklar.
+menu-files = dosya
+menu-files-deleted = dosya silindi
+menu-files-moved = dosya taşındı
+menu-folders = klasör
+menu-items = öğe

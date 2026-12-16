@@ -727,3 +727,28 @@ sec-ld-restart = Lockdown applies after a restart: the JavaScript JIT is read on
 sec-ld-cancel = Cancel
 sec-ld-later = Turn on, restart later
 sec-ld-now = Turn on and restart now
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = A folder bookmark opens no tab: click the row to reveal the folder
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = A folder cannot be moved into itself or into one of its subfolders:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = A folder name cannot contain a slash, a backslash or a colon, or start with a dot
+menu-are-you-sure-you-want-to-delete = Are you sure you want to delete
+menu-copy-paths = Copy paths
+menu-delete-stopped = Delete stopped:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Deleted. Folders that still hold files this app does not list were kept:
+menu-move-stopped = Move stopped:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Moved. Folders that still hold files this app does not list were kept:
+menu-not-deleted-this-app-has-no-delete-for-these-files = Not deleted: this app has no delete for these files:
+menu-not-in-this-vault = Not in this vault:
+menu-remove-bookmark = Remove bookmark
+menu-select-one-item-to-rename-it = Select one item to rename it
+menu-select-one-item-to-show-it = Select one item to show it
+menu-the-target-is-not-a-folder-of-this-vault = The target is not a folder of this vault
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = There's already a file or folder with the same name in the target:
+menu-they-will-be-moved-to-trash-in-this-vault = They will be moved to .trash in this vault.
+menu-files = files
+menu-files-deleted = files deleted
+menu-files-moved = files moved
+menu-folders = folders
+menu-items = items

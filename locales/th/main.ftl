@@ -725,3 +725,28 @@ sec-ld-restart = ล็อกดาวน์มีผลหลังรีสต
 sec-ld-cancel = ยกเลิก
 sec-ld-later = เปิด แล้วรีสตาร์ทภายหลัง
 sec-ld-now = เปิดและรีสตาร์ทเดี๋ยวนี้
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = บุ๊กมาร์กโฟลเดอร์ไม่เปิดแท็บ: คลิกที่แถวเพื่อแสดงโฟลเดอร์
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = ไม่สามารถย้ายโฟลเดอร์ไปไว้ในตัวเองหรือในโฟลเดอร์ย่อยของมันได้:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = ชื่อโฟลเดอร์ต้องไม่มีเครื่องหมายทับ ทับกลับ หรือทวิภาค และต้องไม่ขึ้นต้นด้วยจุด
+menu-are-you-sure-you-want-to-delete = แน่ใจหรือไม่ว่าต้องการลบ
+menu-copy-paths = คัดลอกพาธ
+menu-delete-stopped = หยุดการลบแล้ว:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = ลบแล้ว เก็บโฟลเดอร์ที่ยังมีไฟล์ที่แอปนี้ไม่ได้แสดงไว้:
+menu-move-stopped = หยุดการย้ายแล้ว:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = ย้ายแล้ว เก็บโฟลเดอร์ที่ยังมีไฟล์ที่แอปนี้ไม่ได้แสดงไว้:
+menu-not-deleted-this-app-has-no-delete-for-these-files = ไม่ได้ลบ: แอปนี้ลบไฟล์เหล่านี้ไม่ได้:
+menu-not-in-this-vault = ไม่อยู่ในห้องนิรภัยนี้:
+menu-remove-bookmark = ลบบุ๊กมาร์ก
+menu-select-one-item-to-rename-it = เลือกเพียงรายการเดียวเพื่อเปลี่ยนชื่อ
+menu-select-one-item-to-show-it = เลือกเพียงรายการเดียวเพื่อแสดง
+menu-the-target-is-not-a-folder-of-this-vault = ปลายทางไม่ใช่โฟลเดอร์ในห้องนิรภัยนี้
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = มีไฟล์หรือโฟลเดอร์ชื่อเดียวกันอยู่ในปลายทางแล้ว:
+menu-they-will-be-moved-to-trash-in-this-vault = รายการเหล่านี้จะถูกย้ายไปที่ .trash ในห้องนิรภัยนี้
+menu-files = ไฟล์
+menu-files-deleted = ไฟล์ที่ลบ
+menu-files-moved = ไฟล์ที่ย้าย
+menu-folders = โฟลเดอร์
+menu-items = รายการ

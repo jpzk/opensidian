@@ -725,3 +725,28 @@ sec-ld-restart = Le verrouillage s'applique après un redémarrage : le JIT Jav
 sec-ld-cancel = Annuler
 sec-ld-later = Activer, redémarrer plus tard
 sec-ld-now = Activer et redémarrer maintenant
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = Un signet de dossier n'ouvre aucun onglet : cliquez sur la ligne pour afficher le dossier
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = Un dossier ne peut pas être déplacé dans lui-même ni dans l'un de ses sous-dossiers :
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = Un nom de dossier ne peut contenir ni barre oblique, ni barre oblique inverse, ni deux-points, ni commencer par un point
+menu-are-you-sure-you-want-to-delete = Voulez-vous vraiment supprimer
+menu-copy-paths = Copier les chemins
+menu-delete-stopped = Suppression interrompue :
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Supprimé. Les dossiers qui contiennent encore des fichiers que cette app n'affiche pas ont été conservés :
+menu-move-stopped = Déplacement interrompu :
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Déplacé. Les dossiers qui contiennent encore des fichiers que cette app n'affiche pas ont été conservés :
+menu-not-deleted-this-app-has-no-delete-for-these-files = Non supprimé : cette app ne peut pas supprimer ces fichiers :
+menu-not-in-this-vault = Hors de ce coffre :
+menu-remove-bookmark = Retirer le signet
+menu-select-one-item-to-rename-it = Sélectionnez un seul élément pour le renommer
+menu-select-one-item-to-show-it = Sélectionnez un seul élément pour l'afficher
+menu-the-target-is-not-a-folder-of-this-vault = La cible n'est pas un dossier de ce coffre
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Un fichier ou un dossier du même nom existe déjà dans la cible :
+menu-they-will-be-moved-to-trash-in-this-vault = Ils seront déplacés dans .trash de ce coffre.
+menu-files = fichiers
+menu-files-deleted = fichiers supprimés
+menu-files-moved = fichiers déplacés
+menu-folders = dossiers
+menu-items = éléments

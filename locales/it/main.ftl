@@ -725,3 +725,28 @@ sec-ld-restart = L'isolamento si applica dopo un riavvio: il JavaScript JIT vien
 sec-ld-cancel = Annulla
 sec-ld-later = Attiva, riavvia più tardi
 sec-ld-now = Attiva e riavvia ora
+
+## File explorer: folders in a multi-selection (#579)
+
+menu-a-folder-bookmark-opens-no-tab-click-the-row-to-reveal-the-folder = Un segnalibro di cartella non apre schede: fai clic sulla riga per mostrare la cartella
+menu-a-folder-cannot-be-moved-into-itself-or-into-one-of-its-subfolders = Una cartella non può essere spostata in sé stessa o in una delle sue sottocartelle:
+menu-a-folder-name-cannot-contain-a-slash-a-backslash-or-a-colon-or-start-with-a-dot = Il nome di una cartella non può contenere barre, barre rovesciate o due punti, né iniziare con un punto
+menu-are-you-sure-you-want-to-delete = Vuoi davvero eliminare
+menu-copy-paths = Copia percorsi
+menu-delete-stopped = Eliminazione interrotta:
+menu-deleted-folders-that-still-hold-files-this-app-does-not-list-were-kept = Eliminato. Le cartelle che contengono ancora file non elencati da questa app sono state mantenute:
+menu-move-stopped = Spostamento interrotto:
+menu-moved-folders-that-still-hold-files-this-app-does-not-list-were-kept = Spostato. Le cartelle che contengono ancora file non elencati da questa app sono state mantenute:
+menu-not-deleted-this-app-has-no-delete-for-these-files = Non eliminato: questa app non può eliminare questi file:
+menu-not-in-this-vault = Non in questo vault:
+menu-remove-bookmark = Rimuovi segnalibro
+menu-select-one-item-to-rename-it = Seleziona un solo elemento per rinominarlo
+menu-select-one-item-to-show-it = Seleziona un solo elemento per mostrarlo
+menu-the-target-is-not-a-folder-of-this-vault = La destinazione non è una cartella di questo vault
+menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Esiste già un file o una cartella con lo stesso nome nella destinazione:
+menu-they-will-be-moved-to-trash-in-this-vault = Verranno spostati in .trash in questo vault.
+menu-files = file
+menu-files-deleted = file eliminati
+menu-files-moved = file spostati
+menu-folders = cartelle
+menu-items = elementi
