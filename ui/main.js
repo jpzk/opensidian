@@ -1179,6 +1179,16 @@ function scClear(g) {                      // R25.13f: a pointer click in that e
   scMarks(g);
   updateTitle();
 }
+/* #572: clearing the Search query ends the search, so its highlight goes too, in every group: the
+   live-preview set (scHl) and a reading-view block flash. A highlight is an overlay of an ACTIVE search;
+   with the query gone the note renders exactly as if it had never been searched. */
+function scClearAll() {
+  for (const g of groups()) {
+    const v = scView(g);
+    if (v && v.scHl && v.scHl.length) v.scHl = [];
+    scPaint(g);
+  }
+}
 /* R25.13d "a range that follows subsequent edits": the offsets are mapped
    through the splice at Ed.replace — the single edit choke point — the way a
    cm6 range is mapped, so typing above the match moves it and typing inside it
@@ -1419,7 +1429,7 @@ async function runSearch() {
   const seq = ++searchSeq;                  // stale-response guard
   const box = $("sresults");
   if (!q) {
-    searchCount = -1; box.textContent = ""; updateTitle();
+    searchCount = -1; box.textContent = ""; scClearAll(); updateTitle();
     otel.paint(searchSp, { hits: 0 }); searchSp = null; return;
   }
   const st0 = searchT0 >= 0 ? searchT0 : perf.now(); searchT0 = -1;
