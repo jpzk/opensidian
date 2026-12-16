@@ -1179,6 +1179,16 @@ function scClear(g) {                      // R25.13f: a pointer click in that e
   scMarks(g);
   updateTitle();
 }
+/* #572: clearing the Search query ends the search, so its highlight goes too, in every group: the
+   live-preview set (scHl) and a reading-view block flash. A highlight is an overlay of an ACTIVE search;
+   with the query gone the note renders exactly as if it had never been searched. */
+function scClearAll() {
+  for (const g of groups()) {
+    const v = scView(g);
+    if (v && v.scHl && v.scHl.length) v.scHl = [];
+    scPaint(g);
+  }
+}
 /* R25.13d "a range that follows subsequent edits": the offsets are mapped
    through the splice at Ed.replace — the single edit choke point — the way a
    cm6 range is mapped, so typing above the match moves it and typing inside it
@@ -1419,7 +1429,7 @@ async function runSearch() {
   const seq = ++searchSeq;                  // stale-response guard
   const box = $("sresults");
   if (!q) {
-    searchCount = -1; box.textContent = ""; updateTitle();
+    searchCount = -1; box.textContent = ""; scClearAll(); updateTitle();
     otel.paint(searchSp, { hits: 0 }); searchSp = null; return;
   }
   const st0 = searchT0 >= 0 ? searchT0 : perf.now(); searchT0 = -1;
@@ -8502,11 +8512,15 @@ async function wikiClick(e, a) {
   if (e.button) return;                      // #37: only the primary button navigates; a right-click is the context menu
                                              // (on an unresolved link it used to run createNote and leave a file behind)
   e.preventDefault(); e.stopPropagation();
+  return noteLinkOpen(e, a, wikiTarget(a), wikiAnchor(a), a.classList.contains("wiki-unresolved"));
+}
+// the note-link click shared by a [[wikilink]] and an internal [label](Note.md) link in live preview
+async function noteLinkOpen(e, a, tn, an, unresolved) {
   const g = gOf(a);
   if (!g) return;
-  const n = wikiTarget(a) || curOf(g), an = wikiAnchor(a);   // R10: [[#H]] = this note
+  const n = tn || curOf(g);                  // R10: [[#H]] = this note
   if (await cvLinkOpen(n, an)) return;      // cvf-links CVR-A-096: [[X.canvas]] opens the canvas, never makes X.canvas.md
-  if (a.classList.contains("wiki-unresolved")) await createNote(n);
+  if (unresolved) await createNote(n);
   if (modKey(e)) {                            // R6.4: new tab, same group
     await flushSave(g);
     // #171: the new tab goes DIRECTLY RIGHT of the active one (openNewTab's contract; stock 1.13.7 cfA*,cfB,cfC +
@@ -8517,6 +8531,29 @@ async function wikiClick(e, a) {
     await loadActive(g);
     if (an) await navAnchor(g, an);
   } else navigate(g, n, an);
+}
+/* #572: an internal markdown link [label](Note.md) in live preview opens its note on a plain click, as its
+   reading-view twin (Rust md_link_target / md_link_internal_ok renders it as a.wiki) does. Same target rules:
+   %XX decoded, a leading ./ and a trailing .md dropped; anything with a ':' (a scheme), an absolute path or a
+   '..' segment is NOT a note link and stays swallowed (S1: extClick never routes, the a.ext gate owns http(s)). */
+function ltTarget(u) {
+  let d = String(u || "");
+  if (!d || d.includes(":")) return null;
+  try { d = decodeURIComponent(d); } catch (_) { /* a stray % stays literal, as in Rust */ }
+  if (d.startsWith("./")) d = d.slice(2);
+  const i = d.indexOf("#");
+  let n = i >= 0 ? d.slice(0, i) : d;
+  const an = i >= 0 ? d.slice(i + 1) : "";
+  if (n.endsWith(".md")) n = n.slice(0, -3);
+  if (d.includes(":") || /^[/\\]/.test(n) || n.split(/[/\\]/).includes("..")) return null;
+  return { n, an };
+}
+function ltClick(e, a) {
+  if (e.button) return;                      // #37: primary button only
+  e.preventDefault(); e.stopPropagation();   // the raw row never opens under the link, the webview never navigates
+  const t = ltTarget(a.dataset.url);
+  if (!t) return;
+  return noteLinkOpen(e, a, t.n, t.an, !!t.n && !Ed.resolves(t.n));
 }
 // S1 external link, live-preview side: SWALLOW only. The mousedown must not
 // open the raw row under the link, and the webview must never navigate.
