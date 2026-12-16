@@ -131,8 +131,33 @@ fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
     if !recovery_switched_on(root) {
         return None;
     }
-    let home = PathBuf::from(std::env::var_os("HOME")?);
-    Some((home.join(migrate::NEW_DATA), filehist::vault_id(root)))
+    Some((hist_home()?.join(migrate::NEW_DATA), filehist::vault_id(root)))
+}
+
+/// the home dir the history store lives under (`<home>/.local/share/<APP_ID>`); None = off.
+/// Windows: the token-resolved profile (vaultlock::win_profile), since HOME is not set there.
+fn hist_home() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        vaultlock::win_profile()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod hist_home_tests {
+    /// Windows has no HOME (an app started from the Start menu or Explorer never sees one), so
+    /// File recovery must find its store from the profile, as the vault locks do (09-F5):
+    /// never from HOME (MSYS `/c/Users/x`) and never from `.` (the CWD)
+    #[test]
+    fn file_recovery_store_is_under_the_profile_on_windows() {
+        let p = crate::vaultlock::win_profile();
+        assert!(p.is_some(), "no profile dir resolved");
+        assert_eq!(super::hist_home(), p);
+    }
 }
 
 /// File recovery is switched on for `root`: its core plugin switch, and not the kill switch
