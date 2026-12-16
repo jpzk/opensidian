@@ -1665,6 +1665,8 @@ const Ed = {
     if (typeof wikiClick === "function") wikiClick(e, a);
   },
   extClick(e, a) {
+    // #572: an internal [label](Note.md) link (a.lt without .ext) opens its note; everything else is swallowed (S1)
+    if (a && a.classList.contains("lt") && !a.classList.contains("ext") && typeof ltClick === "function") return ltClick(e, a);
     if (typeof extClick === "function") extClick(e, a);
   },
 
