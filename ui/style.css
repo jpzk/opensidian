@@ -2917,6 +2917,10 @@ html.os-mac .tabbar.wfinset { padding-right: 0 }
 html.os-mac #rtabs.wfinset::before { display: none }   /* #580: no right-hand controls to clear */
 html.os-mac #ribbon { padding-top: 30px }
 html.os-mac #stabs { padding-top: 30px }
+/* #409: left sidebar closed -> the top-left pane's tabbar starts under the traffic lights; it reserves their
+   width (placeTlInset measures --tl-pad = --os-tl-w minus where the tabbar starts) so Back stays clickable */
+html.os-mac { --os-tl-w: 78px }
+html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
 
 /* goal fh098: the File recovery modal (ui/filerec.js), stock 1.13.7's layout (RECON A5, shots 03/06): one wide card
    over the workspace (and over Settings, A3), left = "Choose a file..." picker + the file's snapshots newest first

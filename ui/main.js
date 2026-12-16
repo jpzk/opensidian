@@ -364,6 +364,7 @@ function cmdToggleSide() {
     sideOpen = !sideOpen;
     $("side").hidden = $("ldiv").hidden = !sideOpen;
     $("collapsebtn").title = sideOpen ? "Collapse sidebar" : "Expand sidebar";
+    placeTlInset();   // #409
     updateTitle();
   });
 }
@@ -408,6 +409,21 @@ async function rgFollow() {                // active note changed -> panes follo
 let rtInfo = "", rtT = null, rtBtn = null;
 function topRight(node) { return node.children ? topRight(node.children[node.dir === "row" ? node.children.length - 1 : 0]) : node; }
 function topLeft(node) { return node.children ? topLeft(node.children[0]) : node; }
+/* #409: on macOS the traffic lights sit over the window's TOP-LEFT corner. With the left
+   sidebar open they cover the ribbon + #stabs top (style.css os-mac padding-top 30px); with it
+   closed the top-left pane's tabbar starts right after the ribbon and its Back arrow (first
+   .navbtn) sat under them. That tabbar then reserves the lights' width (--os-tl-w) as left
+   padding, measured from where it starts, so any ribbon width works. Called after every
+   layout change (placeRToggle) and on every left-sidebar toggle. */
+function placeTlInset() {
+  const de = document.documentElement;
+  const tb = de.classList.contains("os-mac") && !sideOpen && state ? topLeft(state.root).pane.querySelector(".tabbar") : null;
+  for (const el of document.querySelectorAll(".tlinset")) if (el !== tb) { el.classList.remove("tlinset"); el.style.removeProperty("--tl-pad"); }
+  if (!tb) return;
+  tb.classList.add("tlinset");
+  const tlw = parseFloat(getComputedStyle(de).getPropertyValue("--os-tl-w")) || 78;
+  tb.style.setProperty("--tl-pad", Math.max(0, Math.round(tlw - tb.getBoundingClientRect().left)) + "px");
+}
 /* #409 census: [tl409:l<sideOpen>,inset<0|1>,back:<l>,<t>,<r>,<b>] for the top-left pane, ONLY under html.os-mac
    (no other phase's census changes); a phase intersects the back rect with the traffic-light rect */
 function tl409Tok() {
@@ -429,6 +445,7 @@ function placeRToggle() {
     if (n.children) n.children.forEach((c, i) => markTop(c, top && (n.dir === "row" || i === 0)));
     else if (n.pane) n.pane.classList.toggle("mod-top", top);
   })(state.root, true);
+  placeTlInset();   // #409: the traffic-light inset follows the top-left pane
   const b = rtBtn || (rtBtn = $("rtoggle"));
   if (!b) return;
   const host = rightOpen ? $("rtabs") : (state ? topRight(state.root).pane.querySelector(".tabbar") : null);
@@ -3938,6 +3955,7 @@ function wsSidesIn(doc) {
     sideOpen = lOpen;
     $("side").hidden = $("ldiv").hidden = !sideOpen;
     $("collapsebtn").title = sideOpen ? "Collapse sidebar" : "Expand sidebar";
+    placeTlInset();   // #409
   }
   if (rOpen !== rightOpen) {
     rightOpen = rOpen;
