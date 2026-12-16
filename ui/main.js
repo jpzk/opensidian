@@ -9465,6 +9465,12 @@ let EXCAL = null;
         }),
         notify: m => say(m, "excalidraw"),
         changed: () => { updateTitle(); exRibbonSync(); },
+        // goal excal-settings: Settings > Core plugins > Excalidraw (settings.js, <vault>/.obsidian/excalidraw.json)
+        cfg: {
+          get: k => (window.__osExcalCfg ? __osExcalCfg.get(k) : undefined),
+          ready: () => (window.__osExcalCfg ? __osExcalCfg.ready() : Promise.resolve()),
+          on: f => { if (window.__osExcalCfg) __osExcalCfg.on(f); },
+        },
         // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts OFF
       });
       ip.plugins.excalidraw = EXCAL.plugin;
@@ -9561,10 +9567,20 @@ CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," +
 async function cmdNewExcal() {
   if (!state) return null;
   if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  /* goal excal-settings: Settings > Core plugins > Excalidraw: folder (created if missing, mkdir_p from the vault fd),
+     template, filename prefix + date (settings.js fileName; defaults keep "Drawing <id>" at the root) */
+  const xc = window.__osExcalCfg;
+  const folder = xc ? String(xc.get("folder") || "").replace(/^\/+|\/+$/g, "") : "";
   let body;
-  try { body = await EXCAL.newFileText(); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
+  try { body = await EXCAL.newFileText({ template: xc ? String(xc.get("templateFilePath") || "") : "" }); }
+  catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
+  if (folder) { try { await inv("create_dir", { name: folder }); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; } }
+  const dated = !!(xc && xc.get("drawingFilenameDateTime"));
   for (let i = 0; i < 100; i += i ? 1 : 2) {
-    const p = "Drawing " + newFileId(i) + ".excalidraw";
+    const id = newFileId(i);
+    // a date name repeats within its second: the retry appends "-<i>" to it, as New note does to its id
+    const base = xc ? xc.fileName(dated ? "" : id) + (dated && i ? "-" + i : "") : "Drawing " + id;
+    const p = (folder ? folder + "/" : "") + base + ".excalidraw";
     try { await inv("excal_io", { op: "create", path: p, data: body }); }
     catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "excalidraw"); return null; }
     await refreshTree();

@@ -484,6 +484,10 @@ pub const CORE_REL: &str = ".obsidian/core-plugins.json";
 pub const DAILY_REL: &str = ".obsidian/daily-notes.json";
 /// File recovery core plugin (stock 1.13.7 RECON A2): {"intervalMinutes":N,"keepDays":N}, read by filehist.rs
 pub const FILE_RECOVERY_REL: &str = ".obsidian/file-recovery.json";
+/// goal excal-settings: the Excalidraw core plugin's options (Settings > Core plugins > Excalidraw), keyed like the
+/// community plugin's own options, each with its type (vcfg_key_ok). NEVER a network key: "Allow network access"
+/// is the app-side grant (excalnet.rs), because a vault file is attacker-shippable
+pub const EXCAL_REL: &str = ".obsidian/excalidraw.json";
 /// FR-ENTRY-10: the vault's hotkeys.json ({"<command id>":[{"modifiers":[..],"key":".."}]}), READ-ONLY here:
 /// vcfg_key_ok accepts no key of it, so a patch is always refused (ours keeps edited chords in ~/.opensidian.json)
 pub const HOTKEYS_REL: &str = ".obsidian/hotkeys.json";
@@ -491,7 +495,7 @@ pub const HOTKEYS_REL: &str = ".obsidian/hotkeys.json";
 /// one vault-config request from the frontend (ui/plugins/settings.js)
 #[derive(Debug, serde::Deserialize)]
 pub struct VaultCfg {
-    /// "canvas" | "core-plugins" | "daily-notes" | "file-recovery"
+    /// "canvas" | "core-plugins" | "daily-notes" | "excalidraw" | "file-recovery"
     pub file: String,
     /// None = read; Some(object) = merge these keys
     #[serde(default)]
@@ -504,6 +508,7 @@ fn vcfg_rel(file: &str) -> Result<&'static str, String> {
         "core-plugins" => Ok(CORE_REL),
         "daily-notes" => Ok(DAILY_REL),
         "file-recovery" => Ok(FILE_RECOVERY_REL),
+        "excalidraw" => Ok(EXCAL_REL),
         "hotkeys" => Ok(HOTKEYS_REL),
         f => Err(format!("vault config {f:?} is not one of ours")),
     }
@@ -536,6 +541,20 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         ("daily-notes", "folder") | ("daily-notes", "template") => v.as_str().is_some_and(daily_rel_ok),
         ("daily-notes", "format") => v.as_str().is_some_and(|s| s.len() <= 256 && !s.contains('\0')),
         ("daily-notes", "autorun") => v.is_boolean(),
+        // goal excal-settings: the options of the community Excalidraw plugin that apply to the core plugin (same
+        // names). Folder / template: vault-relative paths, as daily-notes (no "..", hidden component, "\\", NUL);
+        // the new file itself is still created through excal_io (vault-confined, O_EXCL). Name parts: one path
+        // component's worth of text, no separator. No key here can name a URL or turn on network access.
+        ("excalidraw", "folder") | ("excalidraw", "templateFilePath") => v.as_str().is_some_and(daily_rel_ok),
+        ("excalidraw", "drawingFilenamePrefix") | ("excalidraw", "drawingFilenameDateTime") => v.as_str().is_some_and(excal_name_part_ok),
+        ("excalidraw", "showSplashscreen") | ("excalidraw", "disableContextMenu") | ("excalidraw", "matchTheme")
+        | ("excalidraw", "matchThemeAlways") | ("excalidraw", "matchThemeTrigger") | ("excalidraw", "zoomToFitOnOpen")
+        | ("excalidraw", "zoomToFitOnResize") | ("excalidraw", "exportEmbedScene") | ("excalidraw", "exportWithBackground")
+        | ("excalidraw", "exportWithTheme") => v.is_boolean(),
+        ("excalidraw", "defaultMode") => one_of(&["normal", "zen", "view", "view-mobile"]),
+        ("excalidraw", "defaultPenMode") => one_of(&["never", "mobile", "always"]),
+        ("excalidraw", "zoomToFitMaxLevel") => v.as_f64().is_some_and(|x| x.is_finite() && (0.5..=10.0).contains(&x)),
+        ("excalidraw", "pngExportScale") => v.as_f64().is_some_and(|x| x.is_finite() && (1.0..=5.0).contains(&x)),
         _ => return Err(format!("{file}.json: key {k:?} is not ours to write")),
     };
     if ok { Ok(()) } else { Err(format!("{file}.json: bad value for {k:?}")) }
@@ -549,6 +568,12 @@ fn daily_rel_ok(s: &str) -> bool {
         && !s.contains('\0')
         && !s.contains('\\')
         && s.split('/').map(str::trim).filter(|c| !c.is_empty()).all(|c| c != ".." && !c.starts_with('.'))
+}
+
+/// goal excal-settings: a filename prefix / date pattern of a new drawing: short, one name component's worth (no
+/// "/" or "\\"), no control character. The name it yields is created through excal_io, which checks it again
+fn excal_name_part_ok(s: &str) -> bool {
+    s.chars().count() <= 128 && !s.contains(['/', '\\']) && !s.chars().any(char::is_control)
 }
 
 /// goal fhmig (FR-MIG-05/06, stock 1.13.7 black box): an older Obsidian left core-plugins.json as an ARRAY of the
@@ -1001,6 +1026,44 @@ mod tests {
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"canvas": true})))).is_err());
         assert_eq!(std::fs::read_to_string(root.join(CORE_REL)).unwrap(), "[1]");
         assert_eq!(vcfg_in(&root, &req("core-plugins", None)).unwrap(), serde_json::json!({}));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /* goal excal-settings: excalidraw.json takes the community plugin's option names with their types, keeps
+       foreign keys, and never a network key or a path out of the vault */
+    #[test]
+    fn vault_cfg_excalidraw_options() {
+        let root = std::env::temp_dir().join(format!("opensidian-vcfg-excal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let req = |patch: Option<serde_json::Value>| VaultCfg { file: "excalidraw".into(), patch };
+        assert_eq!(vcfg_in(&root, &req(None)).unwrap(), serde_json::json!({}));
+        let all = serde_json::json!({
+            "showSplashscreen": false, "folder": "Drawings/2026", "templateFilePath": "Excalidraw/Template.excalidraw",
+            "drawingFilenamePrefix": "Sketch ", "drawingFilenameDateTime": "YYYY-MM-DD HH.mm.ss", "disableContextMenu": true,
+            "matchTheme": false, "matchThemeAlways": false, "matchThemeTrigger": false, "defaultMode": "view-mobile",
+            "zoomToFitOnOpen": false, "zoomToFitOnResize": true, "zoomToFitMaxLevel": 0.5, "defaultPenMode": "always",
+            "exportEmbedScene": true, "pngExportScale": 2.5, "exportWithBackground": false, "exportWithTheme": false,
+        });
+        assert_eq!(vcfg_in(&root, &req(Some(all.clone()))).unwrap(), all);
+        let disk: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join(EXCAL_REL)).unwrap()).unwrap();
+        assert_eq!(disk, all);
+        std::fs::write(root.join(EXCAL_REL), "{\"communityOnly\": 1}").unwrap();
+        let v = vcfg_in(&root, &req(Some(serde_json::json!({"defaultMode": "zen"})))).unwrap();
+        assert_eq!(v, serde_json::json!({"communityOnly": 1, "defaultMode": "zen"}));
+        let before = std::fs::read_to_string(root.join(EXCAL_REL)).unwrap();
+        for bad in [
+            serde_json::json!({"allowNetwork": true}), serde_json::json!({"net": true}), serde_json::json!({"communityOnly": 2}),
+            serde_json::json!({"folder": "../out"}), serde_json::json!({"folder": ".obsidian"}), serde_json::json!({"folder": "a\\b"}),
+            serde_json::json!({"templateFilePath": "x/../../t.excalidraw"}), serde_json::json!({"drawingFilenamePrefix": "a/b"}),
+            serde_json::json!({"drawingFilenameDateTime": "YYYY\nMM"}), serde_json::json!({"drawingFilenamePrefix": "x".repeat(129)}),
+            serde_json::json!({"defaultMode": "full"}), serde_json::json!({"defaultPenMode": true}), serde_json::json!({"showSplashscreen": "on"}),
+            serde_json::json!({"zoomToFitMaxLevel": 0.4}), serde_json::json!({"zoomToFitMaxLevel": 10.5}), serde_json::json!({"pngExportScale": 0}),
+            serde_json::json!({"pngExportScale": 6}), serde_json::json!({"exportWithTheme": 1}),
+        ] {
+            assert!(vcfg_in(&root, &req(Some(bad.clone()))).is_err(), "accepted {bad}");
+        }
+        assert_eq!(std::fs::read_to_string(root.join(EXCAL_REL)).unwrap(), before);
         let _ = std::fs::remove_dir_all(&root);
     }
 
