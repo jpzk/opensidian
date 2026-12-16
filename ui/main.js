@@ -13058,7 +13058,7 @@ document.addEventListener("keydown", e => {
       if (gf && gf.find && gf.find.open) { fClose(gf, false); return; }
     }
     closeMenu();
-    if (vaultPath && !$("picker").hidden) $("picker").hidden = true;
+    if (vaultPath && !$("picker").hidden) { $("picker").hidden = true; pkUnder(false); }
     if (!$("fnew").hidden) $("fnew").hidden = true;
     if (!$("anew").hidden) closeAttach();       // R31.7
     return;
@@ -14911,9 +14911,14 @@ function pickerCssGate(on) {
     }
   }
 }
+// #577: the full-window screen hides the workspace, so the workspace is inert under it: Tab, a screen
+// reader and a stray click reach only the screen (and the window controls in #wframe). Called in the
+// same task as every hidden flip (a focus() right after the flip must not hit an inert tree) and by
+// the observer below for any flip that does not.
+function pkUnder(on) { for (const id of ["ribbon", "side", "ldiv", "main", "rdiv", "rside"]) { const el = $(id); if (el) el.inert = !!on; } }
 {
   const pk = $("picker");
-  const sync = () => pickerCssGate(!pk.hidden);
+  const sync = () => { pickerCssGate(!pk.hidden); pkUnder(!pk.hidden); };
   new MutationObserver(sync).observe(pk, { attributes: true, attributeFilter: ["hidden"] });
   new MutationObserver(() => { if (!pk.hidden) pickerCssGate(true); }).observe(document.head, { childList: true });
   sync();
@@ -14930,7 +14935,7 @@ function pTilde(p) {
 function showPicker() {
   if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the picker window was never hidden; no boot cover over it
   pmode = null;
-  $("picker").hidden = false;
+  $("picker").hidden = false; pkUnder(true);
   // respinperf: the startscr logo loads when a picker SHOWS, not at every boot. As
   // <img src> in the hidden picker it was fetched during page load of every vault
   // window and delayed the first census title ~100 ms (perfhunt big win_ms,
@@ -15247,7 +15252,7 @@ $("p-create").onclick = () => enterMode("create");
 $("p-open").onclick = () => enterMode("open");
 $("p-back").onclick = showPicker;
 $("p-recent").addEventListener("scroll", () => { if (vaultPath) { try { updateTitle(); } catch (_) {} } }, { passive: true });   // item 14: [prow:] follows the list scroll
-$("p-close").onclick = () => { $("picker").hidden = true; try { updateTitle(); } catch (_) {} };   // bug-ui #14: the census (window title) drops [precent:] with the picker, as the Esc path does
+$("p-close").onclick = () => { $("picker").hidden = true; pkUnder(false); try { updateTitle(); } catch (_) {} };   // bug-ui #14: the census (window title) drops [precent:] with the picker, as the Esc path does
 $("p-path").onkeydown = e => { if (e.key === "Enter") browseTo($("p-path").value.trim()); };
 $("p-name").onkeydown = e => { if (e.key === "Enter") $("p-go").click(); };
 /* vaultbleed A — ONE VAULT PER PROCESS. The boot picker (no vault yet) binds
@@ -15261,7 +15266,7 @@ async function openVault(p, replace) {
   if (!vaultPath) {
     try { vaultPath = await inv("pick_vault", { path: p }); }
     catch (err) { pErr(String(err)); return; }
-    $("picker").hidden = true;
+    $("picker").hidden = true; pkUnder(false);
     await enterVault();
     return;
   }
@@ -15287,7 +15292,7 @@ async function openVault(p, replace) {
   // the flush above and die with the process.
   try { await inv("open_vault_window", { path: p, replace }); }
   catch (err) { document.body.inert = false; pErr(String(err)); return; }
-  $("picker").hidden = true;
+  $("picker").hidden = true; pkUnder(false);
 }
 async function pickerGo(replace) {
   let p = bpath;
@@ -15295,7 +15300,7 @@ async function pickerGo(replace) {
     try {
       if (!vaultPath) {                      // boot picker: create AND bind, once
         vaultPath = await inv("create_vault", { parent: bpath, name: $("p-name").value });
-        $("picker").hidden = true;
+        $("picker").hidden = true; pkUnder(false);
         await enterVault();
         return;
       }
@@ -18136,4 +18141,4 @@ function psgPublish() {
   if (t === psgLast) return;
   psgLast = t; document.title = t; pushTitle(t);
 }
-inv("psg_probe").then(v => { psgProbe = !!v; if (psgProbe) setInterval(psgPublish, 200); }).catch(() => {});
+inv("psg_probe").then(v => { psgProbe = !!v; if (psgProbe) { setInterval(psgPublish, 200); document.addEventListener("focusin", () => setTimeout(psgPublish, 0)); } }).catch(() => {});
