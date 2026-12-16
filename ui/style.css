@@ -2123,6 +2123,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    (docs/listlinks/recon.md REQ-n). .preview only; live preview untouched. */
 .preview ul > li::before { inset-inline-start: calc(-12.8px - var(--list-bullet-size) / 2) }   /* REQ-1: dot centre = text x - 12.8 */
 .preview li > p { margin-block: 0 }                                                         /* REQ-13: loose list == tight */
+.preview li:empty::after { content: "\200b" }   /* gh #571: an EMPTY item gets a line box of its own; with none the li was 0px and its absolute bullet sat on the next line */
 .preview ol > li::before { inset-inline-start: auto; inset-inline-end: calc(100% + 6px); font-variant-numeric: tabular-nums; white-space: nowrap }   /* REQ-11: right-aligned, tabular; "." ink right = text ink - 7 (native ::marker sits 5px further left in WebKitGTK) */
 .preview ul > li > input[type=checkbox] { margin-inline-start: calc(var(--checkbox-size) * -1.5);   /* REQ-12: -1.5 x size, end 0.6em — within 1px of the recon; see docs/listlinks/recon.md AFTER */
   margin-inline-end: 0.6em; top: calc(0.2em - 1px) }
@@ -2202,7 +2203,9 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp .li > .lpre > .mk.lim::before { content: ""; position: absolute; inset-inline-start: calc(17px - var(--list-bullet-size)); top: 0.6em;
   width: var(--list-bullet-size); height: var(--list-bullet-size);
   border-radius: var(--list-bullet-radius); background: var(--list-marker-color); border: var(--list-bullet-border, none); transform: var(--list-bullet-transform, none); }
-.lp .li.ord > .lpre > .mk.lim { min-width: 32px; padding-inline-start: 15px; color: var(--list-marker-color) }
+.lp .li.ord > .lpre > .mk.lim { min-width: 32px; padding-inline-start: 15px; color: var(--list-marker-color);
+  /* #581: every digit one advance and a floor gap to the text, so "2." sits like "1." at any font size */
+  font-variant-numeric: tabular-nums; padding-inline-end: 0.25em }
 .lp .li.ord > .lpre > .mk.lim::before { content: none }
 .lp .tk:not(.ord) > .lpre > .mk.lim { display: none }                           /* a task row draws a checkbox, not a bullet */
 .lp .tk > .lpre > .mk.lim::before { content: none }
@@ -2448,6 +2451,10 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
 /* themematch: text selection paints from --text-selection (the accent
    at .2 light / .33 dark, see the tokens); without this the engine default blue showed */
 ::selection { background-color: var(--text-selection) }
+/* gh #573: a WHOLE selected line (Ed lp build adds .selfull) is one band across the row, marker area and empty
+   lines included; its glyphs' own ::selection is cleared so the band is not painted twice */
+.lp .lprow.selfull { background-color: var(--text-selection) }
+.lp .lprow.selfull::selection, .lp .lprow.selfull ::selection { background-color: transparent }
 
 /* ---------- pdfembed: PDF EMBED FRAME (both engines, one element) ----------
    Stock geometry from recon (harness docs/recon-pdfembed/README.md): full

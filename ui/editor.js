@@ -220,6 +220,10 @@ const Ed = {
         else row.appendChild(Ed.el("span", "tcar"));
       } else {
         Ed.tok([li0, li1], [li0, li1], "li");
+        // gh #571: a BLANK item ("- ", Enter at the end of an item) keeps its bullet with the caret at its
+        // END, as a blank task keeps its checkbox (#46/#75): the caret is always there, so a closed range
+        // showed the raw "-" until the first character was typed, then the bullet jumped in.
+        if (!rest && Ed._tk && Ed._tk.length) Ed._tk[Ed._tk.length - 1].blank = true;
         // #424: "- # text" is a heading INSIDE the item, as in stock 1.13.7 (live preview: the "# " is hidden
         // markup and the text is heading-sized, cm-header-N in a HyperMD-list-line; reading view ul>li>h1;
         // harness 927-mdformat MF-08). The row stays a list row: no HyperMD-header line class.
@@ -231,7 +235,11 @@ const Ed = {
           Ed.tok([h0, h1], [h0, h1], "h");
           Ed.heading(g, hb, rest.slice(lh[0].length));
           b.appendChild(hb); row.appendChild(b);
-        } else body(rest);
+        } else if (rest) body(rest);
+        // gh #571: a BLANK item gets the #75 caret anchor too: with its marker kept (blank token above) the
+        // caret at the marker end otherwise lives in the marker's text, and the first typed character
+        // landed INSIDE the marker ("-z " instead of "- z")
+        else row.appendChild(Ed.el("span", "tcar"));
       }
       return;
     }
@@ -1270,7 +1278,7 @@ const Ed = {
   tokAt(toks, lo, hi) {
     // gh #46: a task marker "- [ ] " stays a checkbox with the caret at its END (the task text
     // start, stock 1.13.7); only a caret strictly inside it reveals the raw marker.
-    const touch = lo === hi ? (t => lo >= t.s && (t.kind === "task" ? lo < t.e : lo <= t.e)) : (t => lo < t.e && hi > t.s);
+    const touch = lo === hi ? (t => lo >= t.s && (t.kind === "task" || t.blank ? lo < t.e : lo <= t.e)) : (t => lo < t.e && hi > t.s);
     return toks.filter(touch);
   },
   mark(g, l) {                                   // census + autocomplete state
@@ -1367,6 +1375,14 @@ const Ed = {
       Ed.snap(g, "enter");
       if (it.mk && it.ind) {                      // M13: nested -> outdent one level
         L[a.l] = Ed.outdentStr(it.ind) + it.qt + it.mk;
+        // #581: an ordered item continues the PARENT run it joins (3., not the
+        // nested 5.), and the parent's following siblings step after it
+        const up = Ed.info(L[a.l]);
+        if (up.num !== null) {
+          const n = Ed.startNum(L, a.l, up);
+          L[a.l] = up.ind + up.qt + n + ". " + Ed.mkTail(up);
+          Ed.renumber(L, a.l + 1, up, n + 1);
+        }
       } else if (it.mk) {                         // M14/M16/M17: drop the marker, keep the line
         L[a.l] = it.ind + it.qt;
       } else {                                    // M19: a quote line drops '> ' AND opens a line
@@ -1750,6 +1766,11 @@ const Ed = {
     // collapsed caret at t.e reveals nothing)
     const bt = Ed.row(g, "- [ ] ", 0)._tok, bset = Ed.tokAt(bt, 6, 6).map(t => t.s + "-" + t.e + ":" + t.kind).join(",") || "-";
     if (bset !== "-") fail("rv75:" + bset);
+    // gh #571: same for a BLANK bullet/numbered item; a non-blank one still opens at its end
+    for (const [s, c, w] of [["- ", 2, "-"], ["\t1. ", 4, "-"], ["- a", 2, "0-2:li"]]) {
+      const v = Ed.tokAt(Ed.row(g, s, 0)._tok, c, c).map(t => t.s + "-" + t.e + ":" + t.kind).join(",") || "-";
+      if (v !== w) fail("rv571:" + JSON.stringify(s) + ":" + v);
+    }
     // and that caret has a RENDERED spot right of the checkbox: on a live CM6 view the DOM
     // selection at col 6 must have a client rect (not a display:none marker node, which WebKit
     // paints at the row start = LEFT of the box) whose left edge is >= the box's right edge.
@@ -1843,6 +1864,8 @@ const Ed = {
       ["- a\n  - b", 1, 5, 0, "- a\n  - b\n  - ", 2, 4],                                 // M11 indent verbatim
       ["1. a\n\t1. b\n2. c", 1, 5, 0, "1. a\n\t1. b\n\t2. \n2. c", 2, 4],                // M12 nested run
       ["- a\n\t- ", 1, 3, 0, "- a\n- ", 1, 2],                                           // M13 empty nested -> outdent
+      ["1. a\n2. b\n\t1. x\n\t2. ", 3, 4, 0, "1. a\n2. b\n\t1. x\n3. ", 3, 3],         // #581 outdent continues parent
+      ["1. a\n\t1. x\n\t2. \n2. c", 2, 4, 0, "1. a\n\t1. x\n2. \n3. c", 2, 3],         // #581 siblings step after it
       ["- a\n- ", 1, 2, 0, "- a\n", 1, 0],                                               // M14 empty -> drop marker
       ["- [ ] ", 0, 6, 0, "", 0, 0],                                                     // M16
       ["> quoted", 0, 8, 0, "> quoted\n> ", 1, 2],                                       // M18
@@ -2992,7 +3015,7 @@ Object.assign(Ed, {
       // #424: WebKitGTK types the SPACE key as U+00A0 at a text-node boundary (after the "#" of a #dddd tag
       // pill); CM6 reads it back verbatim, "#\u00a0dddd" is no heading and the NBSP was saved. Stock 1.13.7
       // stores 0x20 (harness 927-mdformat MF-01). Ahead of wrapSel: same input, first claim wins.
-      CMv.EditorView.inputHandler.of((view, from, to, text) => Ed.nbspFix(view, from, to, text)),
+      CMv.EditorView.inputHandler.of((view, from, to, text) => Ed.blankLiType(v, view, from, to, text) || Ed.nbspFix(view, from, to, text)),
       // gh #43: a pair char typed over a selection wraps it, as stock does (Settings > Editor
       // "Auto pair brackets" / "Auto pair Markdown syntax"): the selection stays on the inner
       // text, so [ then [ makes [[sel]] and * then * makes **sel** (harness docs/issue-43/STOCK.md)
@@ -3109,6 +3132,22 @@ Object.assign(Ed, {
   spaceKey(e) {
     Ed._spAt = e && e.key === " " && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing
       && !(e.getModifierState && e.getModifierState("AltGraph")) ? Date.now() : 0;
+  },
+  /* gh #571: on a BLANK item in live preview ("- ", "1. ") the caret sits at the line end, after the
+     marker, but its trailing space is a box-less .mk (display:none) and WebKit types at the nearest
+     rendered spot, INSIDE the marker text ("-z " instead of "- z"). The state's caret is where the user
+     sees it: the character goes there. A caret really inside the marker (raw "-" revealed) is untouched. */
+  blankLiType(v, view, from, to, text) {
+    if (!v || !v.lp || Ed.lpSrc(v) || view.composing || from !== to) return false;
+    const m = view.state.selection.main;
+    if (!m.empty || view.state.selection.ranges.length !== 1) return false;
+    const ln = view.state.doc.lineAt(m.head), b = /^(\s*)(?:[-*+]|\d+[.)]) $/.exec(ln.text);
+    if (!b || m.head !== ln.to || from <= ln.from + b[1].length || from >= ln.to) return false;
+    let ins = text;
+    if (Ed._spAt && ins.indexOf("\u00a0") >= 0) { ins = ins.replace(/\u00a0/g, " "); Ed._spAt = 0; }
+    view.dispatch({ changes: { from: ln.to, insert: ins }, selection: { anchor: ln.to + ins.length },
+                    userEvent: "input.type", scrollIntoView: true });
+    return true;
   },
   nbspFix(view, from, to, text) {
     if (!Ed._spAt || view.composing || text.indexOf("\u00a0") < 0) return false;
@@ -3745,7 +3784,7 @@ Ed.lpParse = function (g, text, cx) {   // cx: the line's block context (Ed.lpCx
     return c;
   };
   walk(row, 0);
-  const toks = (row._tok || []).map(t => ({ s: t.s, e: t.e, kind: t.kind,
+  const toks = (row._tok || []).map(t => ({ s: t.s, e: t.e, kind: t.kind, blank: !!t.blank,
     mk: t.mks.map(m => at.get(m)).filter(i => i != null) }));
   const spec = n => {
     const attributes = {};
@@ -3906,7 +3945,11 @@ Ed.lpExt = function (v, G) {
         // #333: the caret line also carries `cm-active`, the class stock 1.13.7 puts on it (its DOM: "cm-line cm-active"),
         // so a theme's active-line rule (Gruvbox `.cm-active`, Solarized `body:not(.disable-…)
         // .cm-active`) has a target. Our own CSS paints nothing on it: with no theme rule the line looks as before.
-        out.push(ld((whole ? Ed.lpParse(g, "x").cls : P.cls) + (frs.has(ln.number) ? " HyperMD-codeblock" : "") + (ln.number === cur ? " " + Ed.ACTIVE_LINE : "") + tcr + fl).range(ln.from));
+        // gh #573: a line the selection covers WHOLE (an empty line inside it too) is painted as one full-width
+        // band (style.css .selfull); the native ::selection alone paints only the glyph runs: ragged right
+        // edge, nothing on an empty line or left of a list marker, and a gap between line boxes.
+        const sf = !sel.empty && sel.from <= ln.from && sel.to >= ln.to && (ln.length > 0 || sel.to > ln.to) ? " selfull" : "";
+        out.push(ld((whole ? Ed.lpParse(g, "x").cls : P.cls) + (frs.has(ln.number) ? " HyperMD-codeblock" : "") + (ln.number === cur ? " " + Ed.ACTIVE_LINE : "") + tcr + fl + sf).range(ln.from));
         const emit = i => {
           const x = P.els[i];
           if (x.e > x.s && !(ors && hit(ors, x.s, x.e))) out.push(Ed.lpMk(x, !!(rv && rv.has(i)), src).range(ln.from + x.s, ln.from + x.e));
