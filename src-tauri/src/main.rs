@@ -1791,6 +1791,30 @@ fn create_dir(v: State<Vault>, name: String) -> Result<(), String> {
     })
 }
 
+/* #579: the explorer's folder Move / Rename / Delete (ui fops*) moves or trashes every file of a folder through its
+   own command first; what is left is an EMPTY folder, and this removes it. rmdir only: a folder that still holds
+   anything (a hidden file, a type the explorer does not list) stays and the caller reports it. safe_rel refuses an
+   absolute path, "..", and any dot component (.obsidian, .trash, .opensidian); p_remove works from the held parent
+   fd with no symlink followed, and the leaf must be a real directory (a symlink or a file is refused). */
+fn remove_empty_dir_in(root: &Path, name: &str) -> Result<(), String> {
+    let rel = safe_rel(name).ok_or("invalid folder name")?;
+    let vfs = vaultfs::Vault::open(root).map_err(|e| e.to_string())?;
+    match vfs.p_stat(&rel) {
+        Ok(st) if st.kind == "folder" => {}
+        Ok(_) => return Err(format!("{name}: not a folder")),
+        Err(e) => return Err(format!("{name}: {e}")),
+    }
+    vfs.p_remove(&rel, true).map_err(|e| format!("{name}: {e}"))
+}
+
+#[tauri::command]
+fn remove_empty_dir(v: State<Vault>, name: String) -> Result<(), String> {
+    span_timed!("remove_empty_dir", {
+        let root = cur_vault(&v).ok_or("no vault open")?;
+        remove_empty_dir_in(&root, &name)
+    })
+}
+
 #[tauri::command]
 fn list_notes(v: State<Vault>, otel: Option<perf::Ctx>) -> Vec<String> {
     span_timed!(otel => "list_notes", cur_notes(&v))
@@ -11211,7 +11235,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
-            create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, backlinks, search,
+            create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
@@ -11669,6 +11693,39 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("sub")).unwrap();
         root
+    }
+
+    /* #579: remove_empty_dir removes an EMPTY real folder only: a folder with a file left in it, a file, a dot
+       folder, "..", an absolute path and a symlinked folder (even one pointing at an empty dir) are refused and stay. */
+    #[test]
+    fn remove_empty_dir_removes_only_an_empty_real_folder() {
+        let root = tmp_vault("rmemptydir");
+        fs::create_dir_all(root.join("A/B")).unwrap();
+        fs::create_dir_all(root.join("Full")).unwrap();
+        fs::write(root.join("Full/.hidden"), "x").unwrap();
+        fs::write(root.join("f.md"), "x").unwrap();
+        fs::create_dir_all(root.join(".obsidian/e")).unwrap();
+        let outside = root.with_extension("out");
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&outside).unwrap();
+        assert!(remove_empty_dir_in(&root, "A").is_err(), "a folder holding a folder stays");
+        assert!(remove_empty_dir_in(&root, "Full").is_err(), "a hidden file keeps its folder");
+        assert!(remove_empty_dir_in(&root, "f.md").is_err(), "a file is never removed");
+        assert!(remove_empty_dir_in(&root, ".obsidian/e").is_err(), "a dot folder is refused");
+        assert!(remove_empty_dir_in(&root, "../x").is_err());
+        assert!(remove_empty_dir_in(&root, outside.to_str().unwrap()).is_err(), "an absolute path is refused");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("L")).unwrap();
+            assert!(remove_empty_dir_in(&root, "L").is_err(), "a symlink is not a folder of the vault");
+            assert!(outside.is_dir() && root.join("L").symlink_metadata().is_ok());
+        }
+        remove_empty_dir_in(&root, "A/B").unwrap();
+        remove_empty_dir_in(&root, "A").unwrap();
+        assert!(!root.join("A").exists());
+        assert!(root.join("Full/.hidden").is_file() && root.join("f.md").is_file() && root.join(".obsidian/e").is_dir());
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
     }
 
     /* FR-TYPES-11: the quick switcher's file rows = every regular file that is not a note / canvas, no dot entry,

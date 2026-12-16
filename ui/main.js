@@ -2765,16 +2765,15 @@ function treeMultiMenu(e, path) {
   const { item, sep } = bmMenuItems(m);
   item("New folder with selection (" + n + " items)", null, "Not available for a selection yet: move the files one by one");
   sep();
-  item("Move " + n + " items to...", null, "Not available for a selection yet: use each file's Move");
-  item("Bookmark...", async () => {
-    for (const p of sel) {
-      const nm = /\.md$/i.test(p) ? wsPathIn(p) : null;
-      if (nm != null && notesCache.includes(nm)) { if (!bmCache.includes(nm)) await toggleBm(nm); }
-      else if (!bmHasPath(p)) await toggleBmPath(p);
-    }
-  });
+  item("Move " + n + " items to...", () => openMoveManyModal(sel));   // #579: folders and files, all or nothing (fopsMove)
+  item("Bookmark...", () => fopsBookmark(sel));                        // #579: folders too
+  item(I18N.m("Copy paths"), () => fopsCopyPaths(sel));
   sep();
-  item("Delete", null, "One file at a time: use the file's own Delete");
+  // #579: the single-item rows stay visible, disabled, so a selection never silently acts on the clicked row
+  item(I18N.m("Rename..."), null, I18N.m("Select one item to rename it"));
+  item(I18N.m("Show in system explorer"), null, I18N.m("Select one item to show it"));
+  sep();
+  item("Delete", () => fopsAskDelete(sel));                            // #579: one confirmation with the count
   m.dataset.mt = "multi:" + n;
   placeMenu(m, e.clientX, e.clientY);
   return true;
@@ -4865,6 +4864,7 @@ function utBuild() {             // pane/focus census in the window title (headl
   // a drag is up, [mv:<old>><new>/<files linking in>] for the last completed move.
   if (dragTok) md += " [dragt:" + dragTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
   if (mvTok) md += " [mv:" + mvTok.replace(/[[\]|]/g, "").slice(0, 120) + "]";
+  if (fopsTok) md += " [fops:" + fopsTok.replace(/[[\]]/g, "").slice(0, 160) + "]";   // #579: the last selection batch (fopsMove / fopsDelete)
   md += " [zoom:" + zoomTok + "]" + qfsTok() + fontsTok() + accTok();   // fontwheel [qfs:] beside it. R36: always present — a probe must be able to read "still at 100%"
   // R15.2 font probe: bundled @font-face entries that actually LOADED (lazy: a face loads when text first uses it) -> [fonts:SourceCodePro/400/normal|...]
   { const fl = document.fonts ? [...document.fonts].filter(f => f.status === "loaded").map(f => f.family.replace(/[" ]/g, "") + "/" + f.weight + "/" + f.style) : [];
@@ -6873,8 +6873,10 @@ async function delAnswer(kind) {
   if (!delPending) return;
   const nm = delPending.name;
   const cv = !!delPending.canvas;             // cv-vault CV-148: a .canvas row asked (explorer menu Delete)
+  const batch = delPending.batch;              // #579: a selection asked once for all of its items (fopsAskDelete)
   closeDelete();
   if (kind !== "yes") return;                // Cancel: the vault is not touched at all
+  if (batch) { await fopsDeleteRun(batch); return; }
   if (cv) { await cvTrash(nm); return; }
   try { await inv("delete_note", { name: nm }); }
   catch (err) { say(String(err && err.message || err)); return; }
@@ -7817,7 +7819,11 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
     kids.className = "tkids" + (open ? "" : " collapsed");
     kids._built = open;                         // perf/file-tree: file rows on the first expand (treeBuildKids)
     row._n = node.dirs.get(d);                  // pf-tree: the folder's CURRENT node (a kept row is re-pointed)
-    row.onclick = () => treeClickEaten() ? undefined : act("folder_toggle", { depth: full.split("/").length, open: !unfold.has(full), notes: row._n.notes.length, rows: kids.childElementCount }, () => {
+    // #579: a folder row is a selection row too: Shift = the range (folders + files), Ctrl/Cmd = add / drop this folder
+    row.onclick = e => treeClickEaten() ? undefined
+      : e && e.shiftKey && !e.ctrlKey && !e.metaKey ? treeRange(row)
+      : e && (e.ctrlKey || e.metaKey) ? treeToggle(row)
+      : (treeSelClear(), treeAnchor = full, act("folder_toggle", { depth: full.split("/").length, open: !unfold.has(full), notes: row._n.notes.length, rows: kids.childElementCount }, () => {
       const o = !unfold.has(full);              // o = it was collapsed, so it opens now
       if (o) treeBuildKids(full);               // perf/file-tree: the first expand builds the file rows
       o ? unfold.add(full) : unfold.delete(full);
@@ -7825,7 +7831,7 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
       row.classList.toggle("open", o);
       kids.classList.toggle("collapsed", !o);
       updateTitle();                            // collapseall: [fold:] moves with every folder toggle
-    });
+    }));
     keep.set("f:" + full, { row, kids });
     renderNode(row._n, full, depth + 1, kids, old, keep, open);
     want.push(row, kids);
@@ -8110,22 +8116,24 @@ function treeClickEaten() {              // a completed drag must not also open/
    Ctrl+click still opens a new tab (opentab), SHIFT+click selects the RANGE of file rows from the active file's
    row (the anchor; none = the clicked row) to the clicked row and opens nothing; any plain click or a navigation
    clears it. A drag that starts on a selected row carries the whole selection (dragManager.dragFiles) — a board
-   lays one file card per file. Folder rows are never selected. */
+   lays one file card per file. #579: folder rows join it too (a range spans them, Ctrl/Cmd+click toggles one). */
 let treeSel = [];                        // vault paths, in row order
 let treeAnchor = null;                   // the last row plainly clicked (stock: the file it opened = the active file)
-const treeRowPath = r => r.dataset.note != null ? wsPathOut(r.dataset.note) : r.dataset.canvas != null ? r.dataset.canvas : r.dataset.file != null ? r.dataset.file : null;
+const treeRowPath = r => r.dataset.folder != null ? r.dataset.folder : r.dataset.note != null ? wsPathOut(r.dataset.note) : r.dataset.canvas != null ? r.dataset.canvas : r.dataset.file != null ? r.dataset.file : null;
 function treeSelClear() {
   if (!treeSel.length) return;
   treeSel = [];
   for (const r of document.querySelectorAll("#tree .trow.is-selected")) { r.classList.remove("is-selected"); delete r.dataset.selp; }
 }
+function treeSelCss() {                 // the row style (stock: .is-selected, the selection tint)
+  if (document.getElementById("tree-sel-css")) return;
+  const st = document.createElement("style"); st.id = "tree-sel-css";
+  st.textContent = "#tree .trow.is-selected { background: var(--nav-item-background-selected, var(--text-selection)) }";
+  document.head.appendChild(st);
+}
 function treeRange(row) {
-  if (!document.getElementById("tree-sel-css")) {   // the row style (stock: .is-selected, the selection tint)
-    const st = document.createElement("style"); st.id = "tree-sel-css";
-    st.textContent = "#tree .trow.is-selected { background: var(--nav-item-background-selected, var(--text-selection)) }";
-    document.head.appendChild(st);
-  }
-  const rows = [...document.querySelectorAll("#tree .trow.note, #tree .trow.cvfile, #tree .trow.file")].filter(r => r.getClientRects().length > 0);
+  treeSelCss();
+  const rows = [...document.querySelectorAll("#tree .trow.folder, #tree .trow.note, #tree .trow.cvfile, #tree .trow.file")].filter(r => r.getClientRects().length > 0);
   let af = null;
   try { af = PLG && PLG.app.workspace.getActiveFile && PLG.app.workspace.getActiveFile(); } catch (_) {}
   const ap = af ? af.path : (cur() ? wsPathOut(cur()) : null);
@@ -8137,6 +8145,25 @@ function treeRange(row) {
   treeSelClear();
   for (const r of rows.slice(Math.min(a, b), Math.max(a, b) + 1)) { const p = treeRowPath(r); if (p == null) continue; r.classList.add("is-selected"); r.dataset.selp = p; treeSel.push(p); }
   updateTitle();                         // census [tsel:]
+}
+/* #579: Ctrl/Cmd+click on a FOLDER row adds it to the selection (or drops it again). A file row keeps Ctrl+click =
+   open in a new tab (opentab). The selection stays in row order, so the menu and the census read it top to bottom. */
+function treeToggle(row) {
+  treeSelCss();
+  const p = treeRowPath(row);
+  if (p == null) return;
+  if (treeSel.includes(p)) { row.classList.remove("is-selected"); delete row.dataset.selp; treeSel = treeSel.filter(x => x !== p); }
+  else {
+    if (!treeSel.length && treeAnchor != null && treeAnchor !== p) {   // the row plainly clicked before is the first member
+      const ar = [...document.querySelectorAll("#tree .trow")].find(r => treeRowPath(r) === treeAnchor);
+      if (ar) { ar.classList.add("is-selected"); ar.dataset.selp = treeAnchor; treeSel.push(treeAnchor); }
+    }
+    row.classList.add("is-selected"); row.dataset.selp = p; treeSel.push(p);
+    const order = [...document.querySelectorAll("#tree .trow.is-selected")].map(treeRowPath);
+    treeSel.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  }
+  treeAnchor = p;
+  updateTitle();
 }
 /* top5-func: the explorer drag and the plugins. Stock drags a note with an HTML5
    drag whose payload is app.dragManager.draggable for as long as the drag is up
@@ -8204,7 +8231,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
   const sx = e.clientX, sy = e.clientY;
   const base = nm.split("/").pop();
   const par = nm.includes("/") ? nm.slice(0, nm.lastIndexOf("/")) : "";
-  let ghost = null, target = null, hl = null, zones = null, raf = 0, last = null, multi = null;
+  let ghost = null, target = null, hl = null, zones = null, raf = 0, last = null, multi = null, mtxt = "";
   let pz = null, pnd = null;               // issue #40: pane zones / the live pane decision (a note row only)
   const clearHl = () => { if (hl) { hl.classList.remove("drop-into"); hl = null; } };
   const step = () => {
@@ -8215,8 +8242,9 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
       ghost = document.createElement("div");
       ghost.id = "tabghost";
       // cv-journeys: a drag from a row of a multi-row selection carries the selection (no move: zones go)
-      multi = treeSel.length > 1 && treeSel.includes(dir === "file" ? nm : dir === true ? null : wsPathOut(nm)) ? treeSel.slice() : null;
-      ghost.textContent = multi ? multi.length + " files" : base;
+      multi = treeSel.length > 1 && treeSel.includes(dir === "file" || dir === true ? nm : wsPathOut(nm)) ? treeSel.slice() : null;
+      mtxt = multi ? multi.length + (multi.some(p => document.querySelector("#tree .trow.folder[data-folder=\"" + CSS.escape(p) + "\"]")) ? " items" : " files") : "";   // #579: a selection with a folder is "N items"
+      ghost.textContent = multi ? mtxt : base;
       document.body.appendChild(ghost);
       dragTok = "-:" + ghost.textContent;   // a drag is UP with no destination yet
       treePlgDrag = multi ? treePlgDragFiles(multi) : treePlgDragStart(nm, dir);
@@ -8239,7 +8267,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
         zones.push({ el: fz.get(f) || $("tree"), f, r });
       }
       zones.push({ el: $("tree"), f: "", r: $("tree").getBoundingClientRect() });   // the vault ROOT
-      if (dir === true) zones = [];      // cv-drop: a folder is no move source (R24.5) — only a plugin view takes it. #485: a file row and a selection are (stock)
+      if (dir === true && !multi) zones = zones.filter(z => z.f !== nm);   // #579: a folder row moves too (cv-drop R24.5 kept its plugin drop); its own row is no target
       if (!dir && !multi && !/\.canvas$/i.test(nm)) pz = nDropZones();   // issue #40: a note row can open on a pane
     }
     ghost.style.transform = "translate3d(" + (ev.clientX + 10) + "px," + (ev.clientY + 12) + "px,0)";
@@ -8258,7 +8286,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
       // R24.6: the chip NAMES THE DESTINATION — and the census carries the same
       // sentence, so a phase asserts what the chip says instead of OCR'ing it.
       // ASCII arrow on purpose: this string travels through the window title.
-      ghost.textContent = (multi ? multi.length + " files" : base) + (target ? " -> " + (target.f || "vault root") : "");
+      ghost.textContent = (multi ? mtxt : base) + (target ? " -> " + (target.f || "vault root") : "");
       dragTok = (target ? (target.f || "/") : "-") + ":" + ghost.textContent;
       updateTitle();                     // ONLY on a target change — never per frame
     }
@@ -8288,12 +8316,12 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
     }
     if (ghost && !t && pd && treePlgDrop(pd, ev)) { treeEat = 1; updateTitle(); return; }   // a plugin view took it
     if (pd) pd.end();
-    if (dir === true) { if (ghost) treeEat = performance.now(); updateTitle(); return; }   // cv-drop: a folder dropped on nothing moves nothing
     // issue #157: a drag released with no destination (its own row, a sibling row) must not ALSO click
     // the row it ends on — stock's HTML5 drag never clicks. A real timestamp: treeClickEaten() is 400 ms
     if (!ghost || !t) { if (ghost) treeEat = performance.now(); updateTitle(); return; }   // plain click, or dropped on nothing
     treeEat = 1;                                   // the mouseup's click is not an "open this note"
-    if (multi) await treeMoveMany(multi, t.f);            // #485: a selection drag moves every file of it (stock)
+    if (multi) await treeMoveMany(multi, t.f);            // #485: a selection drag moves every file of it (stock); #579: and every folder
+    else if (dir === true) await fopsMove([nm], t.f);     // #579: one folder row dragged onto a folder
     else if (/\.canvas$/i.test(nm)) await cvMoveTo(nm, t.f);   // CVR-A-090: a canvas row moves through canvas_io
     else if (dir === "file") await fileMoveTo(nm, t.f);   // #485: an image / PDF / audio / any other file
     else await moveNoteTo(nm, t.f);
@@ -8358,14 +8386,219 @@ async function movePathTo(p, folder) {   // one vault path into <folder> ("" = t
   if (/\.canvas$/i.test(p)) return cvMoveTo(p, folder);
   return fileMoveTo(p, folder);
 }
-async function treeMoveMany(paths, folder) {   // a selection drag: each file in turn (folders in it stay, files already there stay)
-  const dirs = new Set([...document.querySelectorAll("#tree .trow.folder")].map(el => el.dataset.folder));
-  for (const p of paths) {
-    if (dirs.has(p)) continue;
-    const par = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
-    if (par !== folder) await movePathTo(p, folder);
+/* ---------- #579 SELECTED FOLDER OPERATIONS ----------
+   A selection (treeSel) may hold folders, files, or both. Every batch op is COMPOSED from the backend commands a
+   single item already goes through — create_dir, move_note (+ update_links on the vault's link setting), canvas_io
+   rename, move_file, delete_note, canvas_io trash, remove_empty_dir — one call per item, each with its own vault
+   confinement (safe_rel / O_NOFOLLOW / O_EXCL). There is no new shell or fs shortcut on the JS side.
+   fopsPlan() checks the WHOLE batch before anything is touched: a folder into itself or one of its subfolders, a name
+   already taken in the target (or taken twice by the batch), a hidden / dot path, a target that is not a vault
+   folder — each refuses the batch with a notice and the disk is not written. A failure midway (another writer) stops
+   at that item: what moved stays moved (every item is whole), the notice names how many moved and which one failed.
+   [fops:<verb>|n=<items>|ok=<done>|err=<reason or ->] is the census token (updateTitle). */
+let fopsTok = "";
+const fopsPar = p => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+const fopsJoin = (dir, b) => dir ? dir + "/" + b : b;
+const fopsHidden = p => String(p).split("/").some(c => !c || c.startsWith(".") || c === "..");
+async function fopsListing() {             // fresh from disk, never the 1000 ms-stale tree caches
+  const [folders, notes, cvs] = await Promise.all([
+    inv("list_folders").catch(() => []), inv("list_notes").catch(() => []),
+    inv("canvas_io", { op: "list", path: "" }).catch(() => [])]);
+  const files = new Map();                 // vault path -> kind: "note" | "canvas" | "file"
+  for (const n of notes || []) files.set(wsPathOut(n), "note");
+  for (const c of cvs || []) files.set(c, "canvas");
+  for (const o of treeOthers || []) if (!files.has(o)) files.set(o, "file");
+  return { dirs: new Set(folders || []), files };
+}
+/* the selection without the items a selected folder already carries; folders first (deepest-first never matters:
+   a folder's contents are planned with it) */
+function fopsRoots(paths, dirs) {
+  const sel = [...new Set(paths.map(p => String(p).replace(/^\/+|\/+$/g, "")))].filter(p => p);
+  const sd = sel.filter(p => dirs.has(p));
+  return sel.filter(p => !sd.some(d => p !== d && p.startsWith(d + "/")));
+}
+async function fopsPlan(paths, folder, asName) {   // asName: a single folder renamed in place (Rename..., F2)
+  folder = String(folder || "").replace(/^\/+|\/+$/g, "");
+  const L = await fopsListing(), { dirs, files } = L;
+  const roots = fopsRoots(paths, dirs);
+  const err = m => ({ err: m, n: roots.length });
+  if (folder && (!dirs.has(folder) || fopsHidden(folder))) return err(I18N.m("The target is not a folder of this vault"));
+  const mk = [], ops = [], rm = [], taken = new Set();
+  const exists = p => dirs.has(p) || files.has(p) || [...files.keys()].some(f => f.toLowerCase() === p.toLowerCase());
+  for (const p of roots) {
+    if (fopsHidden(p) || (!dirs.has(p) && !files.has(p))) return err(I18N.m("Not in this vault:") + " " + p);
+    const dest = fopsJoin(folder, asName || p.split("/").pop());
+    if (dirs.has(p)) {
+      if (folder === p || folder.startsWith(p + "/")) return err(I18N.m("A folder cannot be moved into itself or into one of its subfolders:") + " " + p);
+      if (dest === p) continue;                      // already in the target: nothing to do for it
+      if (exists(dest) || taken.has(dest.toLowerCase())) return err(I18N.m("There's already a file or folder with the same name in the target:") + " " + dest);
+      taken.add(dest.toLowerCase());
+      mk.push(dest);
+      for (const d of [...dirs].filter(d => d.startsWith(p + "/")).sort()) mk.push(dest + d.slice(p.length));
+      for (const [f, kind] of files) if (f.startsWith(p + "/")) ops.push({ kind, old: f, new: dest + f.slice(p.length) });
+      rm.push(p, ...[...dirs].filter(d => d.startsWith(p + "/")));
+    } else {
+      if (fopsPar(p) === folder) continue;
+      if (exists(dest) || taken.has(dest.toLowerCase())) return err(I18N.m("There's already a file or folder with the same name in the target:") + " " + dest);
+      taken.add(dest.toLowerCase());
+      ops.push({ kind: files.get(p), old: p, new: dest });
+    }
   }
+  rm.sort((a, b) => b.split("/").length - a.split("/").length);   // the deepest folder is emptied and removed first
+  return { roots, mk, ops, rm, n: roots.length };
+}
+/* one file to its planned path, by its kind — the single-item paths (applyRename / cvRetarget / fileRetarget keep
+   tabs, history, recent files, bookmarks and canvas cards on the moved path) */
+async function fopsMoveOne(op, consent) {
+  if (op.kind === "note") {
+    const o = wsPathIn(op.old), n = wsPathIn(op.new);
+    try { await inv("move_note", { old: o, new: n }); } catch (err) { return String(err && err.message || err); }
+    await applyRename(o, n);
+    if (consent) try { await inv("update_links", { old: o, new: n }); } catch (err) { console.warn("[fops] update_links:", err); }
+    return null;
+  }
+  if (op.kind === "canvas") return (await cvRetarget(op.old, op.new)) ? null : "canvas move refused";
+  return (await fileRetarget(op.old, op.new)) ? null : "file move refused";
+}
+async function fopsMove(paths, folder, asName) {
+  const plan = await fopsPlan(paths, folder, asName);
+  if (plan.err) { fopsTok = "move|n=" + plan.n + "|ok=0|err=" + plan.err; say(plan.err, "fops"); return false; }
+  if (!plan.ops.length && !plan.mk.length) { fopsTok = "move|n=" + plan.n + "|ok=0|err=-"; treeSelClear(); updateTitle(); return true; }
+  for (const g of groups()) await flushSave(g);    // a debounced save must not land on an old path
+  let consent = false;
+  try { consent = !!(await inv("link_consent")); } catch (_) {}
+  let ok = 0, fail = null;
+  for (const d of plan.mk) {
+    try { await inv("create_dir", { name: d }); } catch (err) { fail = d + ": " + String(err && err.message || err); break; }
+  }
+  if (!fail) for (const op of plan.ops) {
+    const e = await fopsMoveOne(op, consent);
+    if (e) { fail = op.old + ": " + e; break; }
+    ok++;
+  }
+  let kept = 0;
+  if (!fail) for (const d of plan.rm) { try { await inv("remove_empty_dir", { name: d }); } catch (_) { kept++; } }
+  await refreshTree();
+  await refreshBm();
   treeSelClear();
+  fopsTok = "move|n=" + plan.n + "|ok=" + ok + "|err=" + (fail || (kept ? "kept " + kept : "-"));
+  if (fail) say(I18N.m("Move stopped:") + " " + fail + " — " + ok + "/" + plan.ops.length + " " + I18N.m("files moved"), "fops");
+  else if (kept) say(I18N.m("Moved. Folders that still hold files this app does not list were kept:") + " " + kept, "fops");
+  updateTitle();
+  return !fail;
+}
+/* Delete: ONE confirmation naming the count, then every file through its own delete path (delete_note -> .trash,
+   canvas_io trash -> .trash), then the emptied folders (remove_empty_dir: rmdir, never recursive). A file kind with no
+   delete path in this app (image, PDF, audio, drawing, ...) refuses the whole batch up front: nothing is deleted. */
+async function fopsDeletePlan(paths) {
+  const { dirs, files } = await fopsListing();
+  const roots = fopsRoots(paths, dirs);
+  const ops = [], rm = [];
+  for (const p of roots) {
+    if (fopsHidden(p) || (!dirs.has(p) && !files.has(p))) return { err: I18N.m("Not in this vault:") + " " + p, n: roots.length };
+    if (dirs.has(p)) {
+      for (const [f, kind] of files) if (f.startsWith(p + "/")) ops.push({ kind, old: f });
+      rm.push(p, ...[...dirs].filter(d => d.startsWith(p + "/")));
+    } else ops.push({ kind: files.get(p), old: p });
+  }
+  const nod = ops.filter(o => o.kind === "file");
+  if (nod.length) return { err: I18N.m("Not deleted: this app has no delete for these files:") + " " + nod.map(o => o.old).slice(0, 3).join(", ") + (nod.length > 3 ? " (+" + (nod.length - 3) + ")" : ""), n: roots.length };
+  rm.sort((a, b) => b.split("/").length - a.split("/").length);
+  return { roots, ops, rm, n: roots.length, nd: roots.filter(p => dirs.has(p)).length };
+}
+async function fopsAskDelete(paths) {
+  const plan = await fopsDeletePlan(paths);
+  if (plan.err) { fopsTok = "delete|n=" + plan.n + "|ok=0|err=" + plan.err; say(plan.err, "fops"); return; }
+  const label = plan.n + " " + I18N.m("items");
+  delPending = { name: label, files: 0, lines: 0, batch: plan };
+  $("delq").textContent = I18N.m("Are you sure you want to delete") + " " + label + " (" + plan.nd + " " + I18N.m("folders") + ", " + plan.ops.length + " " + I18N.m("files") + ")? " + I18N.m("They will be moved to .trash in this vault.");
+  $("delsay").textContent = "";
+  $("delsay").classList.remove("mod-warning");
+  $("delbox").hidden = false;
+  $("del-no").focus();                       // the DEFAULT is Cancel
+  updateTitle();
+}
+async function fopsDeleteRun(plan) {
+  for (const g of groups()) await flushSave(g);
+  let ok = 0, fail = null, kept = 0;
+  for (const op of plan.ops) {
+    if (op.kind === "canvas") {
+      await cvCloseLeaves(op.old);
+      try { await inv("canvas_io", { op: "trash", path: op.old }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+    } else {
+      const nm = wsPathIn(op.old);
+      try { await inv("delete_note", { name: nm }); } catch (err) { fail = op.old + ": " + String(err && err.message || err); break; }
+      await afterDelete(nm);
+    }
+    ok++;
+  }
+  if (!fail) for (const d of plan.rm) { try { await inv("remove_empty_dir", { name: d }); } catch (_) { kept++; } }
+  await refreshTree();
+  await refreshBm();
+  treeSelClear();
+  fopsTok = "delete|n=" + plan.n + "|ok=" + ok + "|err=" + (fail || (kept ? "kept " + kept : "-"));
+  if (fail) say(I18N.m("Delete stopped:") + " " + fail + " — " + ok + "/" + plan.ops.length + " " + I18N.m("files deleted"), "fops");
+  else if (kept) say(I18N.m("Deleted. Folders that still hold files this app does not list were kept:") + " " + kept, "fops");
+  updateTitle();
+}
+/* Bookmark: every selected item that is not bookmarked yet (a note by name, a folder / other file by path) */
+async function fopsBookmark(paths) {
+  const { dirs } = await fopsListing();
+  for (const p of paths) {
+    const nm = /\.md$/i.test(p) ? wsPathIn(p) : null;
+    try {
+      if (dirs.has(p)) { if (!bmTree.some(r => r.folder && r.name === p)) await inv("toggle_bookmark", { name: p, folder: true }); }
+      else if (nm != null && notesCache.includes(nm)) { if (!bmCache.includes(nm)) await inv("toggle_bookmark", { name: nm }); }
+      else if (!bmHasPath(p)) await inv("toggle_bookmark", { name: p, path: true });
+    } catch (err) { say(String(err && err.message || err), "fops"); }
+  }
+  await refreshBm();
+  fopsTok = "bookmark|n=" + paths.length + "|ok=" + paths.length + "|err=-";
+  updateTitle();
+}
+/* Copy path(s): the vault paths, one per line, through the app's clipboard command (clip_set_text) */
+let fopsClip = "";
+async function fopsCopyPaths(paths) {
+  const txt = paths.join("\n");
+  try { await inv("clip_set_text", { text: txt }); fopsClip = txt; fopsTok = "copy|n=" + paths.length + "|ok=" + paths.length + "|err=-"; }
+  catch (err) { fopsTok = "copy|n=" + paths.length + "|ok=0|err=" + String(err && err.message || err); say(String(err && err.message || err), "fops"); }
+  updateTitle();
+}
+/* Rename... / F2 on ONE folder: the rename prompt (#rnbox, as a canvas row uses it), then the same composed move into
+   its own parent under the new name (fopsMove: collision refused, every file through its own move command) */
+let fopsRenamePending = null;
+function fopsRename(dir) {
+  const inp = $("rninput");
+  fopsRenamePending = dir;
+  $("rnbox").hidden = false;
+  inp.value = dir.split("/").pop();
+  inp.focus();
+  inp.select();
+  updateTitle();
+}
+new MutationObserver(() => { if ($("rnbox").hidden) fopsRenamePending = null; }).observe($("rnbox"), { attributes: true, attributeFilter: ["hidden"] });
+$("rnbox").addEventListener("keydown", async e => {     // capture on the box: runs before #rninput's own (note) handler
+  if (!fopsRenamePending || e.target !== $("rninput")) return;
+  if (e.key !== "Enter" && e.key !== "Escape") return;
+  e.preventDefault(); e.stopPropagation();
+  const old = fopsRenamePending, nn = $("rninput").value.trim();
+  $("rnbox").hidden = true;
+  fopsRenamePending = null;
+  updateTitle();
+  if (e.key === "Escape" || !nn || nn === old.split("/").pop()) return;
+  if (/[\\/:]/.test(nn) || nn.startsWith(".")) { say(I18N.m("A folder name cannot contain / \\ : or start with a dot"), "fops"); return; }
+  await fopsMove([old], fopsPar(old), nn);
+}, true);
+async function treeMoveMany(paths, folder) { return fopsMove(paths, folder); }   // a selection drag (and #485's file selection)
+/* "Move N items to...": the folder prompt (openMoveModal's), minus every folder the batch cannot go into */
+async function openMoveManyModal(paths) {
+  let fl = [];
+  try { fl = await inv("list_folders"); } catch (_) { fl = []; }
+  const sd = paths.filter(p => fl.includes(p));
+  const ok = f => !sd.some(d => f === d || f.startsWith(d + "/"));
+  const items = [{ label: "/", hint: "", run: () => fopsMove(paths, "") }]
+    .concat(fl.filter(ok).map(f => ({ label: f, hint: "", run: () => fopsMove(paths, f) })));
+  openModal("mv", () => items);
 }
 /* stock's "Move file to" prompt: the folders, typed to filter, Return moves ("/" = the vault root) */
 async function openMoveModal(p) {
@@ -10398,7 +10631,7 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
   };
   item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));   // issue #31 (D3): stock's {type:"file",path} item
   sep();
-  item(I18N.m("Copy path"), null, "Missing subsystem: a programmatic clipboard write (clipboard access exists only inside real copy/paste events, ui/editor.js)");
+  item(I18N.m("Copy path"), () => fopsCopyPaths([dir]));   // #579: clip_set_text
   sep();
   if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(p); });   // WIRED: goal fh098, the File recovery modal for this canvas (snapshots are taken of Markdown only, stock A1)
   sep();
@@ -10931,23 +11164,24 @@ function folderMenuFull(item, sep, f) {
     await loadActive(g);
   });
   item(I18N.m("New folder"), () => { $("fnew").hidden = false; $("fname").value = dir ? dir + "/" : ""; $("fname").focus(); });
-  item(I18N.m("New canvas"), () => cmdNewCanvas(f));
+  if (CANVAS && CANVAS.isRegistered()) item(I18N.m("New canvas"), () => cmdNewCanvas(f));   // #579: the menu is there without Canvas too
   item(I18N.m("New base"), null, "Missing subsystem: bases (.base files) are not implemented");
   sep();
   item(I18N.m("Make a copy"), null, "Missing subsystem: no folder copy command in the backend");
-  item(I18N.m("Move folder to..."), null, "Missing subsystem: no folder move command in the backend");
+  item(I18N.m("Move folder to..."), () => openMoveManyModal([dir]));   // #579: composed from the per-file moves (fopsMove)
   item(I18N.m("Search in folder"), null, "Missing subsystem: the search pane has no path: scope from a menu");
   sep();
-  item(I18N.m("Bookmark"), null, "Bookmarks hold note names (.obsidian/bookmarks.json, R9.4); a folder is not a note");
-  item(I18N.m("Copy path"), null, "Missing subsystem: a programmatic clipboard write (clipboard access exists only inside real copy/paste events, ui/editor.js)");
+  if (bmTree.some(r => r.folder && r.name === dir)) item(I18N.m("Remove bookmark"), async () => { await inv("toggle_bookmark", { name: dir, folder: true }).catch(err => say(String(err && err.message || err), "fops")); await refreshBm(); });
+  else item(I18N.m("Bookmark"), () => fopsBookmark([dir]));   // #579: a folder item (stock {"type":"folder","path"})
+  item(I18N.m("Copy path"), () => fopsCopyPaths([dir]));   // #579: clip_set_text
   sep();
   item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
   sep();
-  item(I18N.m("Rename..."), null, "Missing subsystem: no folder rename command in the backend");
-  item(I18N.m("Delete"), null, "Missing subsystem: no folder delete command in the backend");
+  item(I18N.m("Rename..."), () => fopsRename(dir));        // #579
+  item(I18N.m("Delete"), () => fopsAskDelete([dir]));      // #579: one confirmation, files to .trash, emptied folders removed
 }
 function folderMenu(e, f) {                 // right-click an explorer folder row: New canvas in that folder
-  if (!CANVAS || !CANVAS.isRegistered()) return;   // no row to offer -> the browser's own (suppressed) menu stays as before
+  if (treeMultiMenu(e, f)) return;          // #579: a folder in a multi selection opens the SELECTION menu
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
