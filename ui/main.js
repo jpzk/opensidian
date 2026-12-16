@@ -18114,7 +18114,9 @@ function introTok() {
     const li = a.closest && a.closest("#p-recent li"), i = li ? [...ul.children].indexOf(li) : -1;
     fo = li ? "row" + i + (a === li ? "" : a.classList.contains("p-newwin") ? ".nw" : a.classList.contains("p-more") ? ".more" : a.classList.contains("p-ren") ? ".ren" : "." + a.tagName.toLowerCase())
       : a.closest && a.closest("#p-menu") ? "menu." + (a.dataset.act || "-") : (a.id || a.tagName.toLowerCase());
-    const s = cs(a); fv = (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== "none") ? 1 : 0;
+    // the search input draws its ring on its field wrapper (#p-find:focus-within), so measure the box that paints it
+    const s = cs(a === $("p-search") ? $("p-find") : a);
+    fv = (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== "none") ? 1 : 0;
   }
   return " [intro:vp=" + innerWidth + "x" + innerHeight + ";pk=" + R(pk) + ";fr=" + fr + ";col=" + col +
     ";ff=" + q(cs($("ptname")).fontFamily.split(",")[0].replace(/["']/g, "")) +
