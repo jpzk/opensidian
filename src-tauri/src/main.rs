@@ -4140,13 +4140,34 @@ fn vault_link_kind(raw: &Path, canon: &Path) -> LinkKind {
     LinkKind::Plain
 }
 
+/// Inside a user namespace that does not map root (Flatpak, bwrap) a root-owned folder such as
+/// /run/media shows the kernel overflow uid (65534). Some(that uid) there, None in the initial
+/// namespace (uid_map "0 0 4294967295"). Operator decision #504 (B): it counts as root for
+/// PARENT folders only; the vault folder itself must still be ours (residual: an unmapped other
+/// user's parent folder looks the same — Flatpak exposes only what the user granted).
+#[cfg(target_os = "linux")]
+fn userns_overflow_uid() -> Option<u32> {
+    let map = fs::read_to_string("/proc/self/uid_map").ok()?;
+    if map.split_whitespace().collect::<Vec<_>>() == ["0", "0", "4294967295"] {
+        return None;
+    }
+    Some(fs::read_to_string("/proc/sys/kernel/overflowuid").ok().and_then(|s| s.trim().parse().ok()).unwrap_or(65534))
+}
+
+/// T2 owner rule (pure): the vault folder must be ours or root's; a PARENT may also show the
+/// namespace overflow uid (an unmapped owner, see userns_overflow_uid)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linked_owner_ok(owner: u32, euid: u32, ns_overflow: Option<u32>, is_parent: bool) -> bool {
+    owner == euid || owner == 0 || (is_parent && ns_overflow == Some(owner))
+}
+
 /// T2: may another (non-root) user change what `canon` is or holds? canon has no symlinks left.
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn linked_target_safe(canon: &Path, euid: u32) -> Result<(), String> {
+fn linked_target_safe(canon: &Path, euid: u32, ns_overflow: Option<u32>) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     let m = fs::metadata(canon).map_err(|e| format!("{}: {e}", canon.display()))?;
-    if (m.uid() != euid && m.uid() != 0) || m.mode() & 0o002 != 0 {
+    if !linked_owner_ok(m.uid(), euid, ns_overflow, false) || m.mode() & 0o002 != 0 {
         return Err(format!("not opened: {} can be changed by another user", canon.display()));
     }
     for a in canon.ancestors().skip(1) {
@@ -4158,7 +4179,7 @@ fn linked_target_safe(canon: &Path, euid: u32) -> Result<(), String> {
         }
         let m = fs::metadata(a).map_err(|e| format!("{}: {e}", a.display()))?;
         let other_writable = m.mode() & 0o002 != 0 && m.mode() & 0o1000 == 0;
-        if (m.uid() != euid && m.uid() != 0) || other_writable {
+        if !linked_owner_ok(m.uid(), euid, ns_overflow, true) || other_writable {
             return Err(format!("not opened: {} (above {}) can be changed by another user", a.display(), canon.display()));
         }
     }
@@ -4185,7 +4206,7 @@ fn link_gate(p: &Path, allow: bool) -> Result<PathBuf, String> {
             return Err(format!("not opened: {} changed while it was being opened", p.display()));
         }
         // SAFETY: geteuid has no preconditions and cannot fail
-        linked_target_safe(&canon, unsafe { libc::geteuid() })?;
+        linked_target_safe(&canon, unsafe { libc::geteuid() }, userns_overflow_uid())?;
         Ok(canon)
     }
     #[cfg(not(target_os = "linux"))]
@@ -16362,6 +16383,39 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
     }
 
+    /// #504 decision B (Flatpak/bwrap user namespace): the overflow uid counts as root for a PARENT
+    /// folder only; the vault folder itself must still be ours or root's, and outside a user
+    /// namespace (None) nothing changes
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_userns_overflow_uid_trusted_for_parents_only() {
+        let (me, other, ofl) = (1000, 1001, 65534);
+        assert!(linked_owner_ok(me, me, None, false) && linked_owner_ok(0, me, None, true));
+        assert!(!linked_owner_ok(other, me, None, true), "another user's parent");
+        assert!(!linked_owner_ok(ofl, me, None, true), "initial namespace: 65534 is just another user");
+        assert!(linked_owner_ok(ofl, me, Some(ofl), true), "userns: unmapped root parent (/run/media)");
+        assert!(!linked_owner_ok(ofl, me, Some(ofl), false), "userns: the vault folder itself must be ours");
+        assert!(!linked_owner_ok(other, me, Some(ofl), true), "userns: a MAPPED other user stays refused");
+        // on disk: our own folder seen from a different euid is refused even when its uid is the overflow uid
+        let base = std::env::temp_dir().join(format!("opensidian-i504c-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("v")).unwrap();
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        let v = base.join("v").canonicalize().unwrap();
+        // SAFETY: geteuid has no preconditions and cannot fail
+        let real = unsafe { libc::geteuid() };
+        let fake = if real == 4242 { 4243 } else { 4242 };
+        assert!(linked_target_safe(&v, real, None).is_ok());
+        // (as root the folder is root-owned = trusted by design; the rule is only observable for a user)
+        if real != 0 {
+            assert!(linked_target_safe(&v, fake, Some(real)).unwrap_err().contains(&format!("{} can be changed", v.display())), "target owner rule ignores ns_overflow");
+            assert!(linked_target_safe(&v, fake, None).is_err());
+        }
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&base);
+    }
+
     /// Windows twin of the picker test: the system trees are the Windows ones (case-insensitive, with or
     /// without canonicalize's `\\?\` form), the user's own folders and other drives stay browsable.
     #[cfg(windows)]
@@ -18231,6 +18285,25 @@ fn vb_probe() -> Option<String> {
         errno,
         if errno == 13 { " (EACCES)" } else { "" }
     );
+    // #504: OPENSIDIAN_VBPROBE_WRITE=<file> also tries to CREATE <file> (removed again when it
+    // worked) and logs the errno — the write half of the confinement proof (stderr only)
+    if let Some(w) = std::env::var_os("OPENSIDIAN_VBPROBE_WRITE").filter(|w| !w.is_empty()) {
+        let w = std::path::PathBuf::from(w);
+        let we = match fs::OpenOptions::new().write(true).create_new(true).open(&w) {
+            Ok(_) => {
+                let _ = fs::remove_file(&w);
+                0
+            }
+            Err(e) => e.raw_os_error().unwrap_or(-1),
+        };
+        eprintln!(
+            "[vbprobe] pid={} create {}: errno {}{}",
+            std::process::id(),
+            w.display(),
+            we,
+            if we == 13 { " (EACCES)" } else { "" }
+        );
+    }
     Some(errno.to_string())
 }
 /// the reference-name goal, criterion 3 — the [nob:] user-facing-string census

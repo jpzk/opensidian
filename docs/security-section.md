@@ -524,6 +524,16 @@ What (a) means concretely:
   INSIDE a vault keep vaultfs' rules (`O_NOFOLLOW`, no escape).
 - **Flatpak:** the manifest stays `--filesystem=home`. A vault on a drive needs
   `flatpak override --user --filesystem=/run/media/$USER com.madewithtea.opensidian` plus this setting.
+- **User namespaces (Flatpak, bwrap):** root is not mapped there, so a root-owned parent such as
+  `/run/media` shows the kernel overflow uid (65534). Operator decision #504 (B): inside a
+  non-initial user namespace (`/proc/self/uid_map` is not `0 0 4294967295`) that uid counts as root
+  for PARENT folders only (`linked_owner_ok`); the vault folder itself must still be the user's or
+  root's, and the world-writable rules are unchanged. Residual: an unmapped OTHER user's parent folder
+  looks the same; Flatpak only exposes what the user granted with `flatpak override`.
+- **Census (harness):** `[seclv:<stored><effective>@cx,cy]` while the Security pane is open — the
+  switch centre (below the fold). `OPENSIDIAN_VBPROBE_WRITE=<file>` (test-only, with
+  `OPENSIDIAN_VBPROBE=1`) logs `[vbprobe] pid=N create <file>: errno E` — the write half of the
+  confinement proof.
 - Residual: root, or the user themself, can still change the target; the same trust as `$HOME`.
 
 ## 2. Settings tab

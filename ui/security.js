@@ -318,7 +318,10 @@
     }).join(",");
     const nt = document.querySelector('#spage .srow[data-sec="offline"] .sctl.toggle'), nb = nt && nt.getBoundingClientRect();
     const sn = nb ? " [secn:" + Math.round(nb.x + nb.width / 2) + "," + Math.round(nb.y + nb.height / 2) + "]" : "";
-    return " [secp:" + nRows + "/" + nForced + "/" + (R.restartPending || []).length + "] [secv:" + v + "] [secf:" + fr + "]" + sn + geo() + micTok() + devTok() + ld;
+    // #504 [seclv:<stored><effective>@<cx>,<cy>] the Open symlinked or mounted vaults switch (below the fold)
+    const lt = document.querySelector('#spage .srow[data-sec="linkedVaults"] .sctl.toggle'), lb = lt && lt.getBoundingClientRect();
+    const lv = lb ? " [seclv:" + (R.stored.linkedVaults ? 1 : 0) + (R.effective.linkedVaults ? 1 : 0) + "@" + Math.round(lb.x + lb.width / 2) + "," + Math.round(lb.y + lb.height / 2) + "]" : "";
+    return " [secp:" + nRows + "/" + nForced + "/" + (R.restartPending || []).length + "] [secv:" + v + "] [secf:" + fr + "]" + sn + lv + geo() + micTok() + devTok() + ld;
   }
   /* #295 (audit F-8) Microphone: "ask" (default) | "always" (#295 follow-up) | "off". Not one of the
      boolean switches above (security.rs keeps it apart; [secp:]/[secv:]/[secf:] stay theirs): its
