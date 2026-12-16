@@ -7,7 +7,9 @@
 #   os-mac : #wframe display none (no gray block at the top right), the top row reserves
 #            nothing (padding-right 0px), the left traffic-light inset (30px) stays
 #   linux / windows (no class): #wframe shown at the top right, 140x32, its 3 buttons shown,
-#            the row reserves 140px - byte-for-byte the pre-#275 behaviour
+#            the row reserves 140px - byte-for-byte the pre-#275 behaviour. #580: the right sidebar
+#            tab row (#rtabs) wraps, so it reserves the corner with a 134x26 float (::before) beside
+#            its first row only (none on macOS); the pane tab bar keeps its 140px padding
 # Needs: safaridriver (macOS), curl, jq. Prints one line per platform + PASS/FAIL; rc 0 = PASS.
 set -euo pipefail
 R=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
@@ -36,6 +38,7 @@ return { cls: document.documentElement.className || "-", wframe: cs("#wframe").d
   wframe_bg: cs("#wframe").backgroundColor,
   buttons_shown: [...f.querySelectorAll("button")].filter(b => getComputedStyle(b).display !== "none" && b.getBoundingClientRect().width > 0).length,
   rtabs_pr: cs("#rtabs").paddingRight, tabbar_pr: cs(".tabbar.wfinset").paddingRight,
+  rtabs_res: (b => b.display === "none" ? "none" : [b.cssFloat, b.width, b.height].join(","))(getComputedStyle(document.querySelector("#rtabs"), "::before")),
   ribbon_pt: cs("#ribbon").paddingTop, stabs_pt: cs("#stabs").paddingTop };'
 run(){ jq -n --arg s "$JS" --rawfile css "$R/ui/style.css" --arg fr "$FRAME" --argjson m "$1" '{script:$s,args:[$css,$fr,$m]}' \
   | curl -sf -X POST "http://127.0.0.1:$P/session/$SID/execute/sync" -H 'Content-Type: application/json' -d @- | jq -c '.value'; }
@@ -45,5 +48,6 @@ ok=1; chk(){ local j=$1 k=$2 want=$3 got; got=$(jq -r ".$k" <<<"$j"); if [ "$got
 chk "$MAC" wframe none macos; chk "$MAC" rtabs_pr 0px macos; chk "$MAC" tabbar_pr 0px macos
 chk "$MAC" ribbon_pt 30px macos; chk "$MAC" stabs_pt 30px macos; chk "$MAC" buttons_shown 0 macos
 chk "$LIN" cls - linux/windows; chk "$LIN" wframe block linux/windows; chk "$LIN" wframe_rect 0,0,140,32 linux/windows
-chk "$LIN" buttons_shown 3 linux/windows; chk "$LIN" rtabs_pr 140px linux/windows; chk "$LIN" tabbar_pr 140px linux/windows
+chk "$MAC" rtabs_res none macos
+chk "$LIN" buttons_shown 3 linux/windows; chk "$LIN" rtabs_res right,134px,26px linux/windows; chk "$LIN" tabbar_pr 140px linux/windows
 [ $ok = 1 ] && { say PASS; exit 0; } || { say FAIL; exit 1; }
