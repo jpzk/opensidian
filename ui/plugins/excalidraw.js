@@ -202,6 +202,9 @@
       const rep = () => { if (repT) return; repT = setTimeout(() => { repT = 0; changed(); }, 120); };
       for (const ty of ["pointerdown", "pointerup", "mousedown", "keydown", "keyup", "blur", "focus"]) window.addEventListener(ty, rep, true);
       for (const ty of ["selectstart", "dragstart", "selectionchange"]) document.addEventListener(ty, rep, true);
+      /* #578: Excalidraw's tooltip appears on a React pointerenter (no onChange), so a hover alone never republished
+         [xth:] tt. Census builds only (the shipped title has no tokens): republish on hover in/out, same debounce */
+      if (window.__OS_CENSUS === true) for (const ty of ["pointerover", "pointerout"]) window.addEventListener(ty, rep, true);
       document.addEventListener("selectionchange", () => { stp.sc++; }, true);
       /* per-step page errors (je=count:last message, 48 chars, [],| stripped): a throw inside an Excalidraw handler
          (e.g. the font registry) aborts the action silently; [jserr:] latches only the session's FIRST error */
