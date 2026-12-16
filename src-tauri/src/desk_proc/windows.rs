@@ -401,7 +401,7 @@ fn final_path(f: &File) -> std::io::Result<PathBuf> {
 
 /// `\\?\C:\x` -> `C:\x`, `\\?\UNC\h\s` -> `\\h\s` (what canonicalize returns is verbatim; child
 /// programs, PATH lists and the comparisons below want the plain form)
-pub(super) fn plain(p: &Path) -> PathBuf {
+pub fn plain(p: &Path) -> PathBuf {
     let s = p.to_string_lossy();
     if let Some(r) = s.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{r}"));

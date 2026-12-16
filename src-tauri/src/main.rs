@@ -6982,7 +6982,13 @@ fn agent_sync(app: &tauri::AppHandle) {
             state_dir: Some(mcp::server::state_dir(&Path::new(&user_home()).join(migrate::NEW_DATA), &vault_id)),
             vault_id,
             folder: key.folder.clone(),
-            root: root.canonicalize().unwrap_or_else(|_| root.clone()),
+            // Windows: without canonicalize's \\?\ prefix, the path the questions show
+            root: {
+                let r = root.canonicalize().unwrap_or_else(|_| root.clone());
+                #[cfg(windows)]
+                let r = desk_proc::plain(&r);
+                r
+            },
             // a fresh random dir when there is no per-user runtime dir (never a name
             // someone else could make first)
             sock_dir: mcp::sock::serve_dir(&env).unwrap_or_else(|e| {
