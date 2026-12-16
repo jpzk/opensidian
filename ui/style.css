@@ -2369,7 +2369,23 @@ body.floorrelayout #main { padding-right: 1px }
    reservation it is at the window's right edge, i.e. under the close button), so
    the clamp gives up nothing the reservation would have saved. With the clamp:
    fuzz PASSES 352 assertions over 44 sizes x 8 states, [ovf:0,0,0] everywhere. */
-#rtabs.wfinset { padding-right: min(140px, calc(100% - 6px)); flex-wrap: nowrap; min-width: 0 }   /* nowrap: wrapping would DOUBLE the row height instead of clipping (R22) */
+/* #580: the icon tabs WRAP onto the next row when the sidebar is too narrow (was nowrap + shrinkable
+   buttons: at ~350px with the window controls on, every icon was squeezed to a clipped sliver). Only the
+   FIRST row sits beside the 140x32 window controls; rows 2+ are below the strip and get the full width.
+   A flex row cannot reserve space on one line only, so the reserved corner is a float (::before, 134px =
+   the strip's 140 minus this row's 6px end padding, 26px = the strip's 32 minus the 6px top padding) and
+   the tabs float after it: they fill row 1 up to the strip, then wrap under it at the same size and 3px
+   gap. min(…, 100%): a sidebar narrower than the strip is covered by it on row 1, so all tabs start on
+   row 2 instead of under the buttons. flow-root contains the floats, so the row grows and the pane below
+   moves down. #rtoggle floats to the end of the row it lands on (row 1 beside the strip, as before). */
+#rtabs.wfinset { display: flow-root; min-width: 0 }
+#rtabs.wfinset::before { content: ""; float: right; width: min(134px, 100%); height: 26px }
+#rtabs.wfinset > .stab { float: left; margin: 0 3px 3px 0 }
+#rtabs.wfinset > #rtoggle { float: right; margin: 0 6px 3px 0 }
+/* RTL: the right sidebar sits on the LEFT edge, away from the controls (no reservation); tabs start right */
+html[dir=rtl] #rtabs.wfinset::before { display: none }
+html[dir=rtl] #rtabs.wfinset > .stab { float: right; margin: 0 0 3px 3px }
+html[dir=rtl] #rtabs.wfinset > #rtoggle { float: left; margin: 0 0 3px 6px }
 .tabbar.wfinset { padding-right: min(140px, 100%); min-width: 0; flex-wrap: nowrap }   /* #397: never wraps (top-right pane, right sidebar closed): the 140px padding counts against the tabs and would wrap a 293px pane (1100x700 at zoom 1.728, phase zoom), growing the tab row at zoom instead of scaling it */
 /* R33.3 resize: eight invisible grips. The layer is pointer-events:none so only
    the grips themselves take a press; they paint nothing, so no screenshot
@@ -2839,7 +2855,8 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
    its width (.wfinset padding). Stock Obsidian on macOS has no right-side controls area.
    Linux/Windows (no html.os-mac) keep #wframe + the reservation unchanged. */
 html.os-mac #wframe, html.os-mac #wrz { display: none }
-html.os-mac #rtabs.wfinset, html.os-mac .tabbar.wfinset { padding-right: 0 }
+html.os-mac .tabbar.wfinset { padding-right: 0 }
+html.os-mac #rtabs.wfinset::before { display: none }   /* #580: no right-hand controls to clear */
 html.os-mac #ribbon { padding-top: 30px }
 html.os-mac #stabs { padding-top: 30px }
 
