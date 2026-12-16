@@ -750,6 +750,7 @@ menu-files-deleted = ファイルを削除しました
 menu-files-moved = ファイルを移動しました
 menu-folders = フォルダー
 menu-items = 項目
+
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Opensidian へようこそ
 intro-subtitle = ノートはあなたのフォルダーに、プレーンな Markdown のまま保存されます。

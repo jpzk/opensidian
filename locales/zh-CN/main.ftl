@@ -750,6 +750,7 @@ menu-files-deleted = 个文件已删除
 menu-files-moved = 个文件已移动
 menu-folders = 个文件夹
 menu-items = 项
+
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = 欢迎使用 Opensidian
 intro-subtitle = 你的笔记始终是纯 Markdown，保存在你自己的文件夹中。

@@ -754,6 +754,7 @@ menu-files-deleted = ไฟล์ที่ลบ
 menu-files-moved = ไฟล์ที่ย้าย
 menu-folders = โฟลเดอร์
 menu-items = รายการ
+
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = ยินดีต้อนรับสู่ Opensidian
 intro-subtitle = โน้ตของคุณยังคงเป็น Markdown ธรรมดา ในโฟลเดอร์ที่คุณเป็นเจ้าของ

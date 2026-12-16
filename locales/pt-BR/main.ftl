@@ -754,6 +754,7 @@ menu-files-deleted = arquivos excluídos
 menu-files-moved = arquivos movidos
 menu-folders = pastas
 menu-items = itens
+
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Boas-vindas ao Opensidian
 intro-subtitle = Suas notas continuam em Markdown simples, em uma pasta que é sua.

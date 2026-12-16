@@ -754,6 +754,7 @@ menu-files-deleted = dosya silindi
 menu-files-moved = dosya taşındı
 menu-folders = klasör
 menu-items = öğe
+
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Opensidian’a hoş geldiniz
 intro-subtitle = Notlarınız size ait bir klasörde düz Markdown olarak kalır.

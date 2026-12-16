@@ -754,6 +754,7 @@ menu-files-deleted = tệp đã xóa
 menu-files-moved = tệp đã di chuyển
 menu-folders = thư mục
 menu-items = mục
+
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Chào mừng đến với Opensidian
 intro-subtitle = Ghi chú của bạn vẫn là Markdown thuần, trong một thư mục của chính bạn.

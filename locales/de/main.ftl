@@ -754,6 +754,7 @@ menu-files-deleted = Dateien gelöscht
 menu-files-moved = Dateien verschoben
 menu-folders = Ordner
 menu-items = Elemente
+
 ## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
 intro-welcome = Willkommen bei Opensidian
 intro-subtitle = Deine Notizen bleiben einfaches Markdown, in einem Ordner, der dir gehört.
