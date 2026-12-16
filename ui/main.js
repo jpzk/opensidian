@@ -15448,10 +15448,16 @@ function updAutoStart() {
     }).catch(err => { console.warn("update_auto:", err); updAuto.state = "error"; updateTitle(); });
   }, UPD_AUTO_DELAY);
 }
+/* #561: the toast's card is a .notice like a plugin's Notice, so a theme's .notice rules reach it;
+   the census builds one (hidden, for one read) to report its colours */
+function updToastShell() {
+  const el = document.createElement("div"); el.id = "updtoast"; el.className = "notice"; el.setAttribute("role", "status");
+  return el;
+}
 function updToast(version, url) {
   let el = $("updtoast");
   if (el) el.remove();
-  el = document.createElement("div"); el.id = "updtoast"; el.setAttribute("role", "status");
+  el = updToastShell();
   const msg = document.createElement("span"); msg.className = "updmsg";
   msg.textContent = I18N.tk("update-toast", "Opensidian " + version + " is available", { version });
   const open = document.createElement("button"); open.className = "updopen";
