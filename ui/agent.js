@@ -337,7 +337,7 @@
       const b = el("button", "sbtn" + (v === d.mode ? " acc" : ""), tr(id, en));
       b.dataset.agentmode = v;
       b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === d.mode ? "true" : "false");
-      b.onclick = ev => { ev.stopPropagation(); d.mode = v; rebuild(); };
+      b.onclick = ev => { ev.stopPropagation(); b.focus({ preventScroll: true }); d.mode = v; rebuild(); };   // #564: same as the install choice
       seg.appendChild(b);
     }
     r.appendChild(seg);
