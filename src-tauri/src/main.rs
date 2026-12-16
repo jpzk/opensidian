@@ -19474,7 +19474,7 @@ mod read250_tests {
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 16] = [
+        let allowed: [(&str, &str, &str); 21] = [
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -19488,7 +19488,12 @@ mod read250_tests {
             ("main.rs", "std::fs::read_to_string(&path).ok()", "smoke_css: an operator-chosen absolute path from an env var (test rig)"),
             ("main.rs", "fs::read_dir(path)", "the vault picker lists folders BEFORE a vault exists (S4 picker_allows)"),
             ("main.rs", "std::fs::read_dir(&dir)", "vb_probe: test-rig probe of an env-named dir"),
+            ("main.rs", "fs::read_to_string(\"/proc/self/uid_map\")", "#504 userns_overflow_uid: own user-namespace map via /proc"),
+            ("main.rs", "fs::read_to_string(\"/proc/sys/kernel/overflowuid\")", "#504 userns_overflow_uid: kernel overflow uid via /proc"),
             ("migrate.rs", "fs::read_dir(from)", "per-user config/data dir migration (home), not a vault"),
+            ("migrate.rs", "match fs::read_dir(d)", "#509 only_artefacts: lists the per-user NEW data dir's locks/ + provenance/spool before migration, not a vault"),
+            ("migrate.rs", "let Ok(it) = fs::read_dir(d)", "#509 only_artefacts: walks the per-user NEW data dir (home), not a vault"),
+            ("migrate.rs", "fs::read_dir(src)?", "#509 overlay_files: per-user OLD data dir artefacts (locks/, spool) being carried over, not a vault"),
             ("plugin_store.rs", "s.read_to_string(&mut e)", "a child process's stderr pipe"),
             ("plugins.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(canon)", "Windows: a DIRECTORY handle for its file id (identity check), no content read"),
         ];
