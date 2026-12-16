@@ -141,7 +141,7 @@
     if (cg.length) {
       const hc = el("div", "snavh", nk("snavh-core-plugins", "Core plugins")); hc.dataset.cp = "1";
       n.appendChild(hc);
-      for (const c of cg) entry(c.pane, c.pane === "agent" && window.I18N ? I18N.tk("agent-nav", "Agent access") : c.name);   // agent access (MCP): its page title in every locale
+      for (const c of cg) entry(c.pane, c.pane === "agent" && window.I18N ? I18N.tk("agent-nav", "MCP") : c.name);   // agent access (MCP): its page title in every locale (#562: "MCP")
     }
     const tabs = setting.pluginTabs.filter(t => t && t.id);
     if (!tabs.length) return;
@@ -420,7 +420,7 @@
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
     excalidraw: ["Excalidraw", "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access."],   // goal excal-core: off by default
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
-    "agent-access": ["Agent access", "Let AI agents (Claude Code, Codex, Gemini CLI, …) work with this vault over a local socket or an optional TCP port. Off for every vault until you turn it on here; turning it on asks in a system window."],
+    "agent-access": ["MCP", "Let AI agents like Claude Code use this vault over MCP."],   // #562: named MCP, one-line description; localized in coreList (agent-nav, agent-core-desc)
   };
   /* agent access (MCP) as a core plugin. Its on/off is THIS vault's served switch in the app config
      (~/.opensidian.json, keyed by the vault folder's identity), read from agent_get and written through
@@ -463,7 +463,7 @@
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : ps[id]])
       .filter(([id, p]) => p && (id === AGENT_CORE || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, CORE_DESC[id][0], CORE_DESC[id][1]]);
+      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // #562: the MCP row in every locale
   }
   async function act(f) {
     if (busy) return; busy = true;
@@ -526,6 +526,45 @@
     on(f) { if (typeof f === "function") cvc.subs.push(f); },
   }), writable: false, configurable: false });
 
+  /* goal excal-settings: <vault>/.obsidian/excalidraw.json, the Excalidraw core plugin's options under the community
+     plugin's own names (INVENTORY.md, class a). Defaults = what the community plugin 2.29.0 showed, except folder ""
+     (vault root) and drawingFilenameDateTime "" ("Drawing <id>", goal excal-new). Read at vault boot, written per
+     change through settings_model vcfg (settings.rs validates every key; a network key is refused there). */
+  const EX_DEF = Object.freeze({
+    showSplashscreen: true, folder: "", templateFilePath: "Excalidraw/Template.excalidraw", drawingFilenamePrefix: "Drawing ",
+    drawingFilenameDateTime: "", disableContextMenu: false, matchTheme: true, matchThemeAlways: true, matchThemeTrigger: true,
+    defaultMode: "normal", zoomToFitOnOpen: true, zoomToFitOnResize: false, zoomToFitMaxLevel: 2, defaultPenMode: "never",
+    exportEmbedScene: false, pngExportScale: 1, exportWithBackground: true, exportWithTheme: true,
+  });
+  const exc = { cfg: {}, loaded: false, subs: [] };
+  let exReady; const exReadyP = new Promise(r => { exReady = r; });   // a drawing restored at startup waits for the read
+  const exGet = k => {
+    const v = Object.prototype.hasOwnProperty.call(exc.cfg, k) ? exc.cfg[k] : undefined;
+    return v != null && typeof v === typeof EX_DEF[k] ? v : EX_DEF[k];   // a hand-edited wrong type reads as the default
+  };
+  let exQ = Promise.resolve();
+  function exSet(patch) {
+    const keys = Object.keys(patch || {}).filter(k => k in EX_DEF);
+    if (!keys.length) return Promise.resolve();
+    const p = {}; for (const k of keys) p[k] = patch[k];
+    Object.assign(exc.cfg, p);
+    for (const f of exc.subs) { try { f(keys); } catch (e) { console.error("[excalidraw] cfg listener:", e); } }
+    exQ = exQ.then(() => vinv("excalidraw", p)).then(v => { if (v && typeof v === "object") exc.cfg = v; },
+      e => {   // refused (settings.rs): say why and show what the file still holds
+        try { if (typeof say === "function") say("Excalidraw settings: " + String(e && e.message || e), "excalidraw"); } catch (_) {}
+        return vinv("excalidraw").then(v => { exc.cfg = v && typeof v === "object" ? v : {}; rebuildExcalPage(); }, () => {});
+      });
+    return exQ;
+  }
+  const exLoad = () => vinv("excalidraw").catch(() => ({})).then(v => {
+    exc.cfg = v && typeof v === "object" ? v : {}; exc.loaded = true; exReady();
+    for (const f of exc.subs) { try { f(Object.keys(EX_DEF)); } catch (e) { console.error("[excalidraw] cfg listener:", e); } }
+  });
+  Object.defineProperty(window, "__osExcalCfg", { value: Object.freeze({
+    get: exGet, set: exSet, loaded: () => exc.loaded, ready: () => exReadyP, defaults: EX_DEF, fileName: (id, now) => exFileName(id, now),
+    on(f) { if (typeof f === "function") exc.subs.push(f); },
+  }), writable: false, configurable: false });
+
   const canvasPlugin = () => { const ip = host.app.internalPlugins; return ip && ip.plugins && ip.plugins.canvas || null; };
   /* the Canvas switch: the plugin's enable()/disable() (view type, .canvas rows, ribbon follow) and the
      vault's core-plugins.json, written at once like stock */
@@ -552,6 +591,7 @@
   (function waitVault() {
     const vp = typeof vaultPath !== "undefined" ? vaultPath : null;
     if (!vp) { setTimeout(waitVault, 150); return; }
+    exLoad();   // goal excal-settings: this vault's Excalidraw options (a vault switch is a new process)
     const g0 = coreGen;
     Promise.all([vinv("canvas").catch(() => ({})), vinv("core-plugins").catch(() => ({}))]).then(async ([cv, core]) => {
       cvc.canvas = cv && typeof cv === "object" ? cv : {};
@@ -595,15 +635,17 @@
   let spMenu = null;
   function closeSpMenu() { if (spMenu) { spMenu.remove(); spMenu = null; document.removeEventListener("mousedown", spAway, true); } }
   function spAway(ev) { if (spMenu && !spMenu.contains(ev.target)) closeSpMenu(); }
-  function dropdown(ctl, key, opts) {
+  function dropdown(ctl, key, opts, st) {
+    // goal excal-settings: st = another options store (get / set / norm / rebuild / ds = the census data key); default Canvas
+    st = st || { get: cvGet, set: cvSet, norm: cvNorm, rebuild: () => rebuildCanvasPage(), ds: "cvsp" };
     const d = el("div", "sctl dropdown live");
     // an option may carry a stored value apart from its id: [id, label, stored] (cvf-create: loc "same" is written "current")
     const sv = o => (o.length > 2 ? o[2] : o[0]);
-    const curV = String(cvGet(key));
-    const cur = (opts.find(o => cvNorm(key, sv(o)) === curV) || [curV])[0];
+    const curV = String(st.get(key));
+    const cur = (opts.find(o => String(st.norm(key, sv(o))) === curV) || [curV])[0];
     const lab = (opts.find(o => o[0] === cur) || opts[0])[1];
     d.textContent = lab; d.title = lab; d.style.width = "220px";
-    d.dataset.cvsp = ctl; d.dataset.val = cur; d.tabIndex = 0;
+    d.dataset[st.ds] = ctl; d.dataset.val = cur; d.tabIndex = 0;
     d.setAttribute("role", "button"); d.setAttribute("aria-haspopup", "listbox");
     const open = ev => {
       ev.preventDefault(); ev.stopPropagation();
@@ -622,10 +664,16 @@
         it.onmouseenter = () => { it.style.background = "var(--bg-surface)"; };
         it.onmouseleave = () => { it.style.background = ""; };
         it.onmousedown = e => e.stopPropagation();
-        it.onclick = e => { e.stopPropagation(); closeSpMenu(); cvSet({ [key]: sv(o) }); rebuildCanvasPage(); };
+        it.onclick = e => { e.stopPropagation(); closeSpMenu(); st.set({ [key]: sv(o) }); st.rebuild(); };
         m.appendChild(it);
       }
       document.body.appendChild(m); spMenu = m;
+      // goal excal-settings: a dropdown low in the window opened its list past the bottom edge, so the last options
+      // (Pen mode "Always") could not be clicked: open upwards when there is no room below, else keep it on screen
+      const mh = m.getBoundingClientRect().height, vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      if (vh && b.bottom + 2 + mh > vh - 4) {
+        m.style.top = Math.round(b.top - 2 - mh >= 4 ? b.top - 2 - mh : Math.max(4, vh - 4 - mh)) + "px";
+      }
       document.addEventListener("mousedown", spAway, true);
       if (typeof updateTitle === "function") updateTitle();
     };
@@ -772,6 +820,102 @@
     row(c, xtx("excal-set-net", "Allow network access"),
       xtx("excal-set-net-desc", "Off: the plugin makes no network requests (fonts and assets are local; no library browser, share link, collaboration, web embeds or image URLs). On: \"Browse libraries\" opens libraries.excalidraw.com in your browser."),
       [t], !wired);
+    buildExcalOptions(pg);
+  }
+  /* goal excal-settings: the community Excalidraw plugin's options that apply here (INVENTORY.md class a), under its
+     section names, with its labels and observed defaults (EX_DEF). Each writes excalidraw.json on change (a toggle /
+     dropdown / slider at once, a text field on commit = Enter / Tab / blur). Census while open:
+     [exopt=<key>:x,y,<value>] per control, [exoptopt=<value>:x,y] for an open dropdown, [exoptpv:<file name>] */
+  const exStore = { get: exGet, set: exSet, norm: (k, v) => v, rebuild: () => rebuildExcalPage(), ds: "exopt" };
+  function rebuildExcalPage() {
+    if (typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "core-excalidraw") return;
+    const pg = document.getElementById("spage"); if (!pg) return;
+    const st = pg.scrollTop; pg.innerHTML = ""; buildExcalPage(pg); pg.scrollTop = st;
+    if (typeof updateTitle === "function") updateTitle();
+  }
+  function buildExcalOptions(pg) {
+    let c = null;
+    const sec = (id, en) => { pg.appendChild(el("div", "ssec", xtx(id, en))); c = el("div", "scard"); pg.appendChild(c); };
+    const r = (id, label, desc, ctl) => row(c, xtx("excal-opt-" + id, label), xtx("excal-opt-" + id + "-desc", desc), [ctl]);
+    const tg = key => { const t = toggle(!!exGet(key), () => { exSet({ [key]: !exGet(key) }); rebuildExcalPage(); }); t.dataset.exopt = key; return t; };
+    const dd = (key, opts) => dropdown(key, key, opts.map(([v, id, en]) => [v, xtx("excal-opt-" + id, en)]), exStore);
+    const text = (key, ph, norm) => {
+      const f = el("input", "sctl text live");
+      f.type = "text"; f.spellcheck = false; f.autocomplete = "off"; f.placeholder = ph;
+      f.value = String(exGet(key)); f.dataset.exopt = key;
+      f.style.cssText = "width:220px;color:var(--text-chrome);background:var(--bg-surface)";
+      f.onmousedown = ev => ev.stopPropagation();
+      f.onkeydown = ev => { if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };   // Escape still closes Settings
+      f.oninput = () => { if (typeof updateTitle === "function") updateTitle(); };
+      f.onchange = () => { exSet({ [key]: norm ? norm(f.value) : f.value }).then(() => { if (key.startsWith("drawingFilename")) rebuildExcalPage(); }); };
+      return f;
+    };
+    const slider = (key, min, max, step, fmt) => {
+      const s = el("input", "cvsp-range"); s.type = "range"; s.min = String(min); s.max = String(max); s.step = String(step);
+      s.value = String(exGet(key)); s.dataset.exopt = key; s.title = fmt(s.value);
+      s.style.cssText = "width:160px;accent-color:var(--accent-mauve, currentColor);cursor:pointer";
+      const val = el("span", "cvsp-val", fmt(s.value)); val.style.cssText = "min-width:42px;text-align:end;font-variant-numeric:tabular-nums";
+      s.onmousedown = ev => ev.stopPropagation();
+      s.onkeydown = ev => { if (ev.key !== "Escape") ev.stopPropagation(); };
+      s.oninput = () => { val.textContent = fmt(s.value); s.title = fmt(s.value); exSet({ [key]: Number(s.value) }); if (typeof updateTitle === "function") updateTitle(); };
+      const box = el("div", "sctl"); box.append(val, s); return box;
+    };
+    const path = v => v.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    sec("excal-sec-files", "Files and folders");
+    r("folder", "Excalidraw folder (CAsE sEnsITive!)", "Default location for new drawings. If empty, drawings are created in the vault root. A missing folder is created with the first drawing.", text("folder", "Excalidraw", path));
+    r("template", "Excalidraw template file (caSe SenSiTive!)", "Full path of an .excalidraw drawing whose content every new drawing starts with. If the file does not exist, new drawings start empty.", text("templateFilePath", "Excalidraw/Template.excalidraw", path));
+    sec("excal-sec-filename", "Filename");
+    r("prefix", "Filename prefix", "The first part of the filename.", text("drawingFilenamePrefix", "Drawing "));
+    r("date", "Filename Date", "The last part of the filename, a date pattern with YYYY MM DD HH mm ss. Leave empty for a short number, as New note does.", text("drawingFilenameDateTime", "YYYY-MM-DD HH.mm.ss"));
+    const pv = el("b", "exopt-pv", exFileName("1234") + ".excalidraw");
+    const pd = el("div", "sdesc"); pd.append(xtx("excal-opt-preview", "Filename preview:") + " ", pv);
+    c.lastChild.querySelector(".sinfo").appendChild(pd);
+    sec("excal-sec-startup", "Updates and startup");
+    r("splash", "Show splash screen in new drawings", "An empty drawing shows the Excalidraw welcome screen with hints to the tools and the menu.", tg("showSplashscreen"));
+    sec("excal-sec-editing", "Editing and previews");
+    r("ctxmenu", "Disable Excalidraw context menu", "Right-click and long-press on the canvas do not open the Excalidraw context menu. Useful on touch devices where it pops up at unwanted moments.", tg("disableContextMenu"));
+    sec("excal-sec-theme", "Theme and styling");
+    r("matchtheme", "New drawing to match Opensidian theme", "On: a new drawing starts in the app's light or dark theme. Off: it starts light, or in its template's theme. Only matters while existing drawings do not follow the app theme.", tg("matchTheme"));
+    r("matchalways", "Existing drawings to match Opensidian theme", "On: a drawing opens in the app's theme. Off: it opens in the theme it was last saved with (light if it has none).", tg("matchThemeAlways"));
+    r("follow", "Excalidraw to follow when Opensidian theme changes", "On: open drawings switch to light or dark when the app theme changes. Off: they keep their theme.", tg("matchThemeTrigger"));
+    r("mode", "Default mode when opening Excalidraw", "The mode a drawing opens in: normal, zen (tools hidden) or view (read only).",
+      dd("defaultMode", [["normal", "mode-normal", "Always in normal-mode"], ["zen", "mode-zen", "Always in zen-mode"], ["view", "mode-view", "Always in view-mode"], ["view-mobile", "mode-viewmobile", "Usually normal, but view-mode on Phone"]]));
+    sec("excal-sec-zoom", "Zoom and Pan");
+    r("fitopen", "Zoom to fit on file open", "Zoom to fit the drawing when it is opened.", tg("zoomToFitOnOpen"));
+    r("fitresize", "Zoom to fit on view resize", "Zoom to fit the drawing when its pane is resized.", tg("zoomToFitOnResize"));
+    r("fitmax", "Zoom to fit max ZOOM level", "The largest zoom that zoom to fit may use, from 0.5 (50%) to 10 (1000%).", slider("zoomToFitMaxLevel", 0.5, 10, 0.5, v => Math.round(Number(v) * 100) + "%"));
+    sec("excal-sec-pen", "Pen");
+    r("pen", "Pen mode", "Turn on pen mode (a stylus draws, a finger pans) when a drawing opens.",
+      dd("defaultPenMode", [["never", "pen-never", "Never"], ["mobile", "pen-mobile", "On mobile"], ["always", "pen-always", "Always"]]));
+    sec("excal-sec-export", "Export Settings");
+    r("embedscene", "Embed scene in exported image", "Preselects \"Embed scene\" in the export dialog, so an exported PNG or SVG can be opened as a drawing again. Applies to drawings opened after the change.", tg("exportEmbedScene"));
+    r("pngscale", "PNG export image scale", "The scale preselected in the export dialog. The dialog offers 1x, 2x and 3x: the closest one is used.", slider("pngExportScale", 1, 5, 0.5, v => Number(v) + "x"));
+    r("exportbg", "Export image with background", "If turned off, the exported image is transparent.", tg("exportWithBackground"));
+    r("exporttheme", "Export image with theme", "Export the image in the dark or light theme of the drawing. If turned off, a dark drawing is exported as it looks in light mode.", tg("exportWithTheme"));
+    sRowsShown = pg.querySelectorAll(".srow").length; sEnabledShown = pg.querySelectorAll(".srow:not(.dis)").length;
+  }
+  /* a new drawing's file name (without ".excalidraw"): prefix + the date pattern, else prefix + id (goal excal-new's
+     "Drawing <id>"). Tokens YYYY MM DD HH mm ss; a character a file or link name cannot hold becomes "-" */
+  function exFileName(id, now) {
+    const d = now || new Date(), z = n => String(n).padStart(2, "0");
+    const T = { YYYY: String(d.getFullYear()), MM: z(d.getMonth() + 1), DD: z(d.getDate()), HH: z(d.getHours()), mm: z(d.getMinutes()), ss: z(d.getSeconds()) };
+    const fmt = String(exGet("drawingFilenameDateTime") || "");
+    const tail = fmt ? fmt.replace(/YYYY|MM|DD|HH|mm|ss/g, t => T[t]) : String(id);
+    const s = (String(exGet("drawingFilenamePrefix")) + tail).replace(/[\\/:*?"<>|#^[\]\x00-\x1f]/g, "-").trim();
+    return s && !s.startsWith(".") ? s : "Drawing " + id;
+  }
+  function exTok() {
+    let t = "";
+    const esc = v => String(v).replace(/[\]|]/g, "");
+    for (const d of document.querySelectorAll("#spage [data-exopt]")) {
+      const k = d.dataset.exopt;
+      const v = d.tagName === "INPUT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? 1 : 0) : d.dataset.val;
+      t += " [exopt=" + k + ":" + ctr(d) + "," + esc(v) + "]";
+    }
+    if (spMenu && spMenu.isConnected) for (const it of spMenu.querySelectorAll(".cvsp-opt")) t += " [exoptopt=" + it.dataset.v + ":" + ctr(it) + "]";
+    const pv = document.querySelector("#spage .exopt-pv");
+    if (pv) t += " [exoptpv:" + esc(pv.textContent) + "]";
+    return t;
   }
   /* ---- goal fh098: the File recovery options pane (core-file-recovery), stock's four rows (RECON A2, shot 02):
      Snapshot interval + History length (text fields, written on commit = Tab/Enter/blur, FR-ENTRY-12, to <vault>/.obsidian/file-recovery.json
@@ -910,6 +1054,7 @@
     } else if (sPane === "core-excalidraw") {   // goal excal-core: [exset:net=<0|1>@x,y]
       const xs = document.querySelector("#spage .toggle[data-exset=net]");
       if (xs) t += " [exset:net=" + (xs.classList.contains("on") ? 1 : 0) + "@" + ctr(xs) + "]";
+      t += exTok();   // goal excal-settings
     } else if (sPane === "core-calendar") {   // goal cal-core
       t += window.CAL ? CAL.settingsTok() : "";
     } else if (sPane === "core-file-recovery") {

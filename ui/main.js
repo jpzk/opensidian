@@ -2307,6 +2307,13 @@ async function bmOpenPath(p, ev) {
   if (Ed.isImg(p)) return Array.isArray(imgsCache) && imgsCache.includes(p) ? openImage(p, ev) : gone();
   // issue #140: a recording likewise — checked against the media list (canvas_io media, what the explorer paints)
   if (Ed.isAudio(p)) return Array.isArray(mediaCache) && mediaCache.includes(p) ? openAudio(p, ev) : gone();
+  // excal-ux B3: a plain drawing opens in the core Excalidraw view (it is no vault TFile without the file model);
+  // existence from excal_io list, what the explorer paints. Excalidraw off: openExcal says so, nothing opens.
+  if (/\.excalidraw$/i.test(p) && excalOn()) {
+    let ls = [];
+    try { ls = (await inv("excal_io", { op: "list" })) || []; } catch (_) {}
+    return ls.includes(p) ? openExcal(p, ev) : gone();
+  }
   let f = null;
   try { f = PLG && PLG.app.vault.getAbstractFileByPath(p); } catch (_) {}
   if (!f) return gone();
@@ -2652,6 +2659,11 @@ function bmEditTok() {
    bmAdd is its own state (not bmEdit) so R4X.7's [modal:bmedit] census stays
    exactly what it was; the add census is one ui/census.js line (bmAddTok). */
 let bmAdd = null;                          // the open Add bookmark modal: {name, opts}
+/* excal-ux B3: the palette's "Bookmarks: Bookmark..." is offered while the active tab has something openBmAdd bookmarks */
+function bmCmdOn() {
+  const t = state ? rTrack() : null;
+  return !!t && (t.kind === "gg" || !!fileTabPath(t) || (t.kind ? !!pvNoteName(t) : !!t.name));
+}
 function openBmAdd(gix, vt) {            // vt: the tab whose own menu asked (issue #31), else the active tab
   const t = vt || rTrack();
   if (!t) return;                          // a pane with no tab = Obsidian's empty tab: no-op (108-emptyitem)
@@ -5577,6 +5589,8 @@ function tabMenu(e, g, i, hdr) {
     else if ((tab.kind === "gg" || tab.kind === "lg") && !hdr) item(I18N.m("Bookmark..."), () => { closeMenu(); openBmAdd(null, tab); });
     else if (!hdr || tab.kind !== "lg")
       item(I18N.m("Bookmark..."), null, "Not bookmarkable: this view has no file behind it (stock offers no bookmark for it either)");
+    // excal-ux B2: a plain drawing renames like a note's tab: the inline editor in its tab (tabRenStart)
+    if (exTabPath(tab)) item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); tabRenStart(g, tab); });
     place();
     return;
   }
@@ -6127,6 +6141,9 @@ async function tabRenStart(g, tab) {
   // that note; the name keeps its inner suffix and only the stem is selected (Drawing|.excalidraw)
   let pv = false;
   if (!kind) { const pn = pvNoteName(tab); if (pn) { kind = "note"; path = pn; pv = true; } }
+  // excal-ux B2: a core Excalidraw tab on a plain drawing renames as that FILE (the explorer file row's editor:
+  // the name without its extension, which the commit keeps; move_file, links follow like any file move)
+  if (!kind) { const xp = exTabPath(tab); if (xp) { kind = "file"; path = xp; } }
   if (!kind) return false;
   const d = g.tabsEl.children[i], tn = d && d.querySelector(".t");
   if (!tn) return false;
@@ -7541,6 +7558,8 @@ function esaTok() {
   const as = g.emptyEl && !g.emptyEl.hidden ? [...g.emptyEl.querySelectorAll(".empty-state-action")] : [];
   s += " [esa:" + (as.length ? as.map(a => { const r = a.getBoundingClientRect();
     return a.dataset.act + "@" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2); }).join("|") : "-") + "]";
+  // #568: [escur:<act>=<computed cursor>|...] — the hover cursor of each empty-state action (want pointer, never auto/text)
+  s += " [escur:" + (as.length ? as.map(a => a.dataset.act + "=" + String(getComputedStyle(a).cursor || "?").replace(/[[\]|=]/g, "").slice(0, 24)).join("|") : "-") + "]";
   return s;
 }
 
@@ -8006,6 +8025,9 @@ function exRenCheck() {                    // the inline title's refusals (title
   let msg = "";
   if (t && TITLE_ILLEGAL.test(t)) msg = 'File name cannot contain any of these characters: \\ / : * ? " < > |';
   else if (t && t !== exRen.orig && exRen.kind === "note" && notesCache.includes(exRenDir(exRen.path) + t)) msg = "There's already a file with the same name";
+  // excal-ux B2: a file keeps its extension; the taken name is checked against the listed files (move_file's O_EXCL
+  // is what actually refuses, against any other writer too)
+  else if (t && t !== exRen.orig && exRen.kind === "file" && treeOthers.includes(exRenDir(exRen.path) + t + exRen.path.slice(exRenDir(exRen.path).length + fileStem(exRen.path).length))) msg = "There's already a file with the same name";
   if (msg) { if (msg !== noticeTxt) say(msg, "exren"); return false; }
   if (noticeSrc === "exren") say("", "exren");
   return true;
@@ -8315,9 +8337,14 @@ async function moveNoteTo(nm, folder) {
 async function fileRetarget(old, np) {
   if (!np || np === old) return false;
   for (const g of groups()) await flushSave(g);   // a pending save must not land over a rewritten link
+  const isEx = /\.excalidraw$/i.test(old);
+  // excal-ux B2: an open drawing's pending edit lands on the OLD path before the move (else it is written nowhere:
+  // excal_io write refuses a path that no longer exists)
+  if (isEx && EXCAL && typeof EXCAL.flush === "function") try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before move:", e); }
   try { await inv("move_file", { old, new: np }); }
   catch (err) { say(String(err && err.message || err)); await refreshTree(); return false; }
   if (PLGMM) try { PLGMM(old, np); } catch (e) { console.error("[plugin] mediaMoved:", e); }   // the file model + open views follow
+  if (isEx) exRetarget(old, np);           // excal-ux B2: without the file model, the open drawing views follow here
   if (window.__osCanvasFiles) try { await window.__osCanvasFiles.relink(old, np, { inv, app: PLG && PLG.app }); } catch (err) { say("Canvas file cards not updated — " + String(err && err.message || err)); }
   if (treeFileFocus && treeFileFocus.p === old) treeFileFocus.p = np;
   await refreshTree();
@@ -8370,6 +8397,8 @@ function cmdMoveFile() {
 // .active highlight. R20: treeHighlight() is the zero-IPC half (tab switch /
 // focus change); refreshTree() re-lists the vault (watcher, create, rename).
 let treeSig = "", treeRows = new Map(), treeActive = null;
+let exTreeOn = false;                    // excal-ux B1: was the Excalidraw core plugin serving at the last listing (refreshTree)
+let treeOthers = [];                     // excal-ux B2: the non-note, non-canvas files the explorer lists (a rename checks a taken name against it)
 /* goal cvf-filecards CVR-B-037 (seam, coordinator grant 2026-10-26; cvf-media reuses it): a canvas file card that is the
    lone selection makes ITS file the active file while its board tab is the one showing — the explorer highlights its
    row and the status bar counts its backlinks. setCanvasActiveFile(vault path | null); the board hands it back with null.
@@ -8392,7 +8421,7 @@ function setCanvasActiveFile(p) {
   } else if (t && t.kind === "unk") g.status.hidden = true;   // back to the board: no status line (loadActive)
 }
 function treeHighlight() {
-  const r = treeRows.get(cvActName() || cur()) || null;
+  const r = treeRows.get(cvActName() || cur()) || exActRow();   // excal-ux B1: a drawing tab highlights its file row
   if (r === treeActive) return;
   treeSelClear();                        // cv-journeys: a navigation ends a multi-row selection (stock)
   if (treeActive) treeActive.classList.remove("active");
@@ -8402,6 +8431,10 @@ function treeHighlight() {
 async function refreshTree() {
   const mediaP = inv("canvas_io", { op: "media", path: "" }).catch(() => []);   // goal cv-journeys: audio / video rows, in parallel
   const extraP = inv("tree_extra_files").catch(() => []);   // #485: "Detect all file extensions" on = every other file too (stock)
+  // goal excal-ux B1: plain drawings are listed while the Excalidraw core plugin serves them (off = a type nothing
+  // opens, as .canvas with Canvas off); a row opens the core view (fileRow)
+  exTreeOn = excalOn();
+  const excalP = exTreeOn ? inv("excal_io", { op: "list" }).catch(() => []) : Promise.resolve([]);
   const [folders, notes, imgs] =
     await Promise.all([inv("list_folders"), inv("list_notes"), inv("list_images")]);
   notesCache = notes;
@@ -8416,7 +8449,9 @@ async function refreshTree() {
   cvLinkDirty();                                        // cvf-links: the canvas link model re-reads after a tree change
   if (CANVAS && CANVAS.isRegistered()) { try { canvases = await inv("canvas_io", { op: "list", path: "" }); } catch (_) { canvases = []; } }
   // goal cv-journeys: images + PDFs (list_images) and audio / video (canvas_io media) are listed too, as stock does
-  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP)])];
+  const excals = await excalP;
+  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : [])])];
+  treeOthers = others;
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n");
   if (sig === treeSig && tree.childElementCount) { treeHighlight(); return; }
   if (PLGVS && others.join("\n") !== treeSig.split("\0")[3]) await PLGVS();   // a new image (a paste, a drop) is a TFile before its card paints
@@ -9464,7 +9499,13 @@ let EXCAL = null;
           im.src = url;
         }),
         notify: m => say(m, "excalidraw"),
-        changed: () => { updateTitle(); exRibbonSync(); },
+        changed: () => { updateTitle(); exRibbonSync(); if (excalOn() !== exTreeOn) refreshTree().catch(() => {}); },   // excal-ux B1: on/off re-lists the drawings
+        // goal excal-settings: Settings > Core plugins > Excalidraw (settings.js, <vault>/.obsidian/excalidraw.json)
+        cfg: {
+          get: k => (window.__osExcalCfg ? __osExcalCfg.get(k) : undefined),
+          ready: () => (window.__osExcalCfg ? __osExcalCfg.ready() : Promise.resolve()),
+          on: f => { if (window.__osExcalCfg) __osExcalCfg.on(f); },
+        },
         // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts OFF
       });
       ip.plugins.excalidraw = EXCAL.plugin;
@@ -9551,6 +9592,20 @@ CENSUS.push(() => {
   return " [exfx:mk=" + (modalKind || "-") + ",mh=" + ($("modal").hidden ? 1 : 0) + ",mc=" + mc + ",pr=" + pr + ",ae=" + dsc(a) +
     ",aiv=" + aiv + ",hf=" + hf + ",sel=" + sel + ",cl=" + exFx.closed + "]";
 });
+/* excal-ux census [exrow:<path>[*]@x,y|...] (harness phase excalux): the File explorer rows of plain drawings that are
+   on screen, "*" = the active (highlighted) row, x,y = a point on the row name; "-" = none. Off = no token. */
+CENSUS.push(() => {
+  if (!excalOn()) return "";
+  const out = [];
+  for (const r of document.querySelectorAll("#tree .trow.file")) {
+    const p = r.dataset.file || "";
+    if (!/\.excalidraw$/i.test(p) || !r.getClientRects().length) continue;
+    const b = r.getBoundingClientRect(), n = r.querySelector(".tn"), nb = n ? n.getBoundingClientRect() : b;
+    out.push(p.replace(/[|\]\[@*]/g, "_") + (r.classList.contains("active") ? "*" : "") + "@" + Math.round(nb.left + Math.min(nb.width / 2, 40)) + "," + Math.round(b.top + b.height / 2));
+    if (out.length >= 12) break;
+  }
+  return " [exrow:" + (out.join("|") || "-") + "]";
+});
 CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" +
   (EXCAL.loadLog ? " [exld:" + EXCAL.loadLog.n + "|" + String(EXCAL.loadLog.last).replace(/[|\]\[]/g, "_") + "]" : "") : "");
 /* "Excalidraw: Create new drawing" (command + ribbon), goal excal-new (operator 2026-12-15): one click = a NEW plain
@@ -9561,14 +9616,28 @@ CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," +
 async function cmdNewExcal() {
   if (!state) return null;
   if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
+  /* goal excal-settings: Settings > Core plugins > Excalidraw: folder (created if missing, mkdir_p from the vault fd),
+     template, filename prefix + date (settings.js fileName; defaults keep "Drawing <id>" at the root) */
+  const xc = window.__osExcalCfg;
+  const folder = xc ? String(xc.get("folder") || "").replace(/^\/+|\/+$/g, "") : "";
   let body;
-  try { body = await EXCAL.newFileText(); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
+  try { body = await EXCAL.newFileText({ template: xc ? String(xc.get("templateFilePath") || "") : "" }); }
+  catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
+  if (folder) { try { await inv("create_dir", { name: folder }); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; } }
+  const dated = !!(xc && xc.get("drawingFilenameDateTime"));
   for (let i = 0; i < 100; i += i ? 1 : 2) {
-    const p = "Drawing " + newFileId(i) + ".excalidraw";
+    const id = newFileId(i);
+    // a date name repeats within its second: the retry appends "-<i>" to it, as New note does to its id
+    const base = xc ? xc.fileName(dated ? "" : id) + (dated && i ? "-" + i : "") : "Drawing " + id;
+    const p = (folder ? folder + "/" : "") + base + ".excalidraw";
     try { await inv("excal_io", { op: "create", path: p, data: body }); }
     catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "excalidraw"); return null; }
     await refreshTree();
     if (await openExcal(p, null, "tab")) { try { excalFocusShown(); } catch (_) {} }   // the new drawing takes the keyboard, like a new note
+    // excal-ux B1: its explorer row is the active one and is scrolled into view, as a new note's
+    treeHighlight();
+    try { if (treeActive && treeActive.dataset.file === p) treeActive.scrollIntoView({ block: "nearest" }); } catch (_) {}
+    updateTitle();
     return p;
   }
   say("Could not find a free name for the new drawing", "excalidraw");
@@ -10217,7 +10286,42 @@ function vfTabPath(t) {
   try { const f = t.raw && t.raw.state && t.raw.state.state && t.raw.state.state.file; if (f) return String(f); } catch (_) {}
   return null;
 }
-const fileTabPath = t => cvTabPath(t) || vfTabPath(t);   // a canvas or a viewer tab: bookmarked by its PATH
+/* goal excal-ux: the PLAIN drawing ("X.excalidraw") a core Excalidraw tab shows, else null. A drawing NOTE
+   (X.excalidraw.md) in the same view is a note (pvNoteName) and is never returned here. Bookmarked by its path
+   (fileTabPath), renamed as a file (tabRenStart / cmdRename -> fileRetarget), the explorer highlights its row. */
+function exTabPath(t) {
+  if (!t || t.kind !== "unk" || !PLG) return null;
+  let vt = null; try { vt = EXCAL && EXCAL.VIEW; } catch (_) { return null; }   // try: TDZ-safe before EXCAL exists
+  if (!vt || t.utype !== vt) return null;
+  let p = null;
+  try {
+    const l = PLG.app.workspace.getLeavesOfType(vt).find(x => x && x._t === t);
+    if (l && l.view && l.view.path) p = String(l.view.path);
+  } catch (_) {}
+  if (!p) try { const f = t.raw && t.raw.state && t.raw.state.state && t.raw.state.state.file; if (f) p = String(f); } catch (_) {}
+  return p && /\.excalidraw$/i.test(p) ? p : null;
+}
+const fileTabPath = t => cvTabPath(t) || vfTabPath(t) || exTabPath(t);   // a canvas, a viewer or a drawing tab: bookmarked by its PATH
+/* the open core views of a plain drawing follow its move / rename (excal-ux B2): the file model's own "rename"
+   (PLGMM, only while it is up) already retargeted them; any view still on the old path is retargeted here, its tab
+   label + persisted state following through updateHeader (views.js syncTab) */
+function exRetarget(old, np) {
+  let ls = []; try { ls = PLG.app.workspace.getLeavesOfType(EXCAL.VIEW); } catch (_) { return; }
+  for (const l of ls) {
+    const v = l && l.view;
+    if (!v || v.path !== old || typeof v.onRename !== "function") continue;
+    let f = null; try { f = PLG.app.vault.getAbstractFileByPath(np); } catch (_) {}
+    try { v.onRename(f && f.path === np ? f : { path: np, name: np.split("/").pop() }); } catch (e) { console.error("[excalidraw] retarget:", e); }
+  }
+}
+/* the explorer row of the drawing the focused tab shows (treeHighlight), or null */
+function exActRow() {
+  const g = state && fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null, p = exTabPath(t);
+  if (!p) return null;
+  treeBuildPath(p);
+  for (const r of document.querySelectorAll("#tree .trow.file")) if (r.dataset.file === p) return r;
+  return null;
+}
 function audvTok() {           // issue #140: [audv:<path>|<state>|x,y,w,h|rs,ns,err] the audio view on screen (state: the embed's st, c2p, idle, miss)
   const esc = s => String(s).replace(/[[\]|@]/g, "_"), vis = e => !!e && e.getClientRects().length > 0;
   let v = null;
@@ -12260,6 +12364,9 @@ const CMDS = [
   ["audio-recorder:stop",      "Audio recorder: Stop recording audio",  [],                     () => AREC && AREC.stop(), () => !!(AREC && AREC.on() && AREC.recording())],
   ["canvas:new-file",          "Canvas: Create new canvas",           [],                       () => cmdNewCanvas(cvNewCanvasFolder()), CV_PALETTE_HIDE_OFF ? () => !!(CANVAS && CANVAS.isRegistered()) : null],
   ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(), excalOn],   // goal excal-core: offered only while the core view serves
+  // excal-ux B3: "Bookmark..." for the active tab (stock's Add bookmark modal, the tab menu's "Bookmark the active tab..."): a
+  // note, a drawing note, a plain drawing / canvas / image / PDF / audio file (by path) or the global graph
+  ["bookmarks:bookmark-current-view", "Bookmarks: Bookmark...",       [],                       () => openBmAdd(null), bmCmdOn],
   // issue #115: the Daily notes core plugin's three commands (stock ids + names); offered only while it is on
   // (when = the palette; coreOff below = Hotkeys and app.commands), as stock registers / unregisters them
   ["daily-notes",              "Daily notes: Open today's daily note", [],                      () => dnOpenToday("cmd"), dnOn],
@@ -12515,6 +12622,14 @@ async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRena
 function cmdRename() {
   const g = fg();
   const t = g && g.active >= 0 ? g.tabs[g.active] : null;
+  // excal-ux B2: a plain drawing renames in place — in its explorer row when that is listed (the row's Rename...),
+  // else in its tab (the tab double click's editor)
+  const xp = exTabPath(t);
+  if (xp) {
+    const row = exRenRow("file", xp);
+    if (!(row && row.getClientRects().length && exRenStart("file", xp))) tabRenStart(g, t);   // a row in a collapsed folder is not shown
+    return;
+  }
   if (!t || t.kind) return;                 // notes only, no graph tabs
   const inp = $("rninput");
   $("rnbox").hidden = false;
@@ -15448,10 +15563,16 @@ function updAutoStart() {
     }).catch(err => { console.warn("update_auto:", err); updAuto.state = "error"; updateTitle(); });
   }, UPD_AUTO_DELAY);
 }
+/* #561: the toast's card is a .notice like a plugin's Notice, so a theme's .notice rules reach it;
+   the census builds one (hidden, for one read) to report its colours */
+function updToastShell() {
+  const el = document.createElement("div"); el.id = "updtoast"; el.className = "notice"; el.setAttribute("role", "status");
+  return el;
+}
 function updToast(version, url) {
   let el = $("updtoast");
   if (el) el.remove();
-  el = document.createElement("div"); el.id = "updtoast"; el.setAttribute("role", "status");
+  el = updToastShell();
   const msg = document.createElement("span"); msg.className = "updmsg";
   msg.textContent = I18N.tk("update-toast", "Opensidian " + version + " is available", { version });
   const open = document.createElement("button"); open.className = "updopen";

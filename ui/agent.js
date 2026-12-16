@@ -27,7 +27,21 @@
   const tr = (id, en, args) => { try { if (I18 && typeof I18.tk === "function") return I18.tk(id, en, args); } catch (_) {} return en; };
   const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
   const open = () => typeof settingsOpen !== "undefined" && settingsOpen && typeof sPane !== "undefined" && sPane === "agent";
-  const rebuild = () => { if (open()) build(document.getElementById("spage")); };
+  /* #564: a repaint (install choice, mode, any switch, the periodic refresh) emptied the page, so every
+     scrolling ancestor clamped to the top and the pressed control lost focus. Keep both: the scroll
+     offsets of #spage and its ancestors, and the focused control, found again by tag + aria-label + text
+     and its index among its twins in the new page (preventScroll: the offsets are restored as they were). */
+  const focusKey = e => e.tagName + "|" + (e.getAttribute("aria-label") || "") + "|" + e.textContent;   // not the class: a pressed choice gains "acc"
+  const rebuild = () => {
+    if (!open()) return;
+    const pg = document.getElementById("spage"); if (!pg) return;
+    const sc = []; for (let e = pg; e && e !== document.documentElement; e = e.parentElement) if (e.scrollTop || e.scrollLeft) sc.push([e, e.scrollTop, e.scrollLeft]);
+    const a = document.activeElement; let fk = null, fi = -1;
+    if (a && a !== pg && pg.contains(a)) { fk = focusKey(a); fi = [...pg.querySelectorAll(a.tagName)].filter(e => focusKey(e) === fk).indexOf(a); }
+    build(pg);
+    for (const [e, t, l] of sc) { e.scrollTop = t; e.scrollLeft = l; }
+    if (fk != null && fi >= 0) { const b = [...pg.querySelectorAll(fk.split("|")[0])].filter(e => focusKey(e) === fk)[fi]; if (b) b.focus({ preventScroll: true }); }
+  };
   const MODES = [["read", "agent-mode-read", "Read"], ["suggest", "agent-mode-suggest", "Suggest"], ["edit", "agent-mode-edit", "Edit"]];
   const modeName = m => { const x = MODES.find(v => v[0] === m); return x ? tr(x[1], x[2]) : m; };
 
@@ -179,7 +193,7 @@
     const tcp = R.tcp || {}, addrs = R.tcpAddrs || [];
     const card = section(pg, "agent-section-tcp", "Network (TCP)");
     let [r, info] = row(card, tr("agent-tcp", "Offer this vault on a TCP port"),
-      tr("agent-tcp-desc", "For agents that connect by URL (MCP Streamable HTTP), e.g. a harness on another machine through Tailscale or an SSH tunnel. Off by default; the socket keeps working either way. Every request needs this vault's token, and every new connection still asks you in a system window."));
+      tr("agent-tcp-desc", "Lets agents connect by URL. Each request needs the token."));
     r.dataset.agent = "tcp";
     if (tcp.on && !addrs.length) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-closed", "On, but not listening (the main switch or this vault is off, or the port could not be opened: see the log).")));
     for (const a of addrs) {
@@ -191,21 +205,21 @@
 
     const range = (tcp.autoRange || []).join("–");
     [r, info] = row(card, tr("agent-tcp-port", "Port"),
-      tr("agent-tcp-port-desc", "A port number, or auto: the first free port in " + range + ". A port another vault uses is refused.", { range }));
+      tr("agent-tcp-port-desc", "A port, or auto (first free in " + range + ").", { range }));
     const pi = el("input", "agenttcpport"); pi.type = "text"; pi.value = d.port;
     pi.spellcheck = false; pi.maxLength = 5; pi.size = 6; pi.setAttribute("aria-label", tr("agent-tcp-port", "Port"));
     pi.oninput = () => { d.port = pi.value; };
     r.appendChild(pi);
 
     [r, info] = row(card, tr("agent-tcp-bind", "Address"),
-      tr("agent-tcp-bind-desc", "127.0.0.1 (this computer only) unless the network option is on. For a tailnet, prefer tailscale serve to the loopback port, or enter this machine's Tailscale address. Never a public interface: there is no TLS."));
+      tr("agent-tcp-bind-desc", "127.0.0.1 unless the network option is on. No TLS."));
     const bi = el("input", "agenttcpbind"); bi.type = "text"; bi.value = d.bind;
     bi.spellcheck = false; bi.maxLength = 64; bi.setAttribute("aria-label", tr("agent-tcp-bind", "Address"));
     bi.oninput = () => { d.bind = bi.value; };
     r.appendChild(bi);
 
     [r, info] = row(card, tr("agent-tcp-network", "Reachable from the network"),
-      tr("agent-tcp-network-desc", "Lets the address above be a non-loopback one (a Tailscale 100.x address, 0.0.0.0, …). Anyone who can reach it and has the token can ask to connect."));
+      tr("agent-tcp-network-desc", "Allows a non-loopback address. The token is still needed."));
     r.dataset.agent = "network";
     if (tcp.network) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-network-on", "On: this vault's port may be reachable from other machines.")));
     // off = back to loopback
@@ -241,11 +255,11 @@
   function coarse(card) {
     const a = R.access || { read: false, write: false };
     const rows = [
-      ["read", "agent-read-all", "Read all", "agent-read-all-desc", "Agents may read every note of this vault (within the folders in Advanced). Turns this vault on, mode Read.",
+      ["read", "agent-read-all", "Read all", "agent-read-all-desc", "Agents may read the notes of this vault.",
         a.read, () => a.read ? { read: false, write: false } : { read: true, write: a.write }],
-      ["write", "agent-write-all", "Write all", "agent-write-all-desc", "Agents may also change notes directly (mode Edit; File recovery keeps every version). Includes Read all.",
+      ["write", "agent-write-all", "Write all", "agent-write-all-desc", "Agents may also edit the notes of this vault.",
         a.write, () => a.write ? { read: true, write: false } : { read: true, write: true }],
-      ["readwrite", "agent-read-write", "Read & write", "agent-read-write-desc", "Both at once. Off removes all access to this vault.",
+      ["readwrite", "agent-read-write", "Read & write", "agent-read-write-desc", "Both. Off removes all access to this vault.",
         a.read && a.write, () => a.read && a.write ? { read: false, write: false } : { read: true, write: true }],
     ];
     for (const [k, id, en, did, den, on, next] of rows) {
@@ -272,7 +286,7 @@
     // access: every switch here asks in a system window (Cancel changes nothing)
     let card = section(pg, "agent-section-access", "Access");
     let [r, info] = row(card, tr("agent-switch", "Agent access"),
-      tr("agent-switch-desc", "The main switch for every vault: lets AI agents on this computer (Claude Code, Codex, Gemini CLI, …) work with vaults you open to them (below) through the opensidian --mcp bridge. Every change asks in a system window; turning it off closes every session at once."));
+      tr("agent-switch-desc", "Main switch for all vaults; turn each vault on below."));
     r.dataset.agent = "enabled";
     const st = el("div", "sdesc agentstatus", status()); info.appendChild(st);
     if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
@@ -316,20 +330,20 @@
 
     card = section(adv, "agent-section-mode", "Access mode");
     [r] = row(card, tr("agent-mode", "Access mode"),
-      tr("agent-mode-desc", "Read: agents only read. Suggest: agents may also propose edits that you accept or reject; the note on disk does not change until you do. Edit: agents may change notes directly (File recovery keeps every version)."));
+      tr("agent-mode-desc", "Read, Suggest edits for your review, or Edit directly."));
     const seg = el("div", "sctl agentmodeseg");
     seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", tr("agent-mode", "Access mode"));
     for (const [v, id, en] of MODES) {
       const b = el("button", "sbtn" + (v === d.mode ? " acc" : ""), tr(id, en));
       b.dataset.agentmode = v;
       b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === d.mode ? "true" : "false");
-      b.onclick = ev => { ev.stopPropagation(); d.mode = v; rebuild(); };
+      b.onclick = ev => { ev.stopPropagation(); b.focus({ preventScroll: true }); d.mode = v; rebuild(); };   // #564: same as the install choice
       seg.appendChild(b);
     }
     r.appendChild(seg);
 
     card = section(adv, "agent-section-tools", "Tools");
-    row(card, null, tr("agent-tools-desc", "Turn single tools off for this vault. A tool is offered only when the mode allows it too."));
+    row(card, null, tr("agent-tools-desc", "Turn single tools off for this vault."));
     for (const t of R.tools || []) {
       const need = t.need === "allowlist" ? tr("agent-need-allowlist", "needs an allowed command")
         : t.need === "always" ? tr("agent-need-always", "in every mode")
@@ -340,7 +354,7 @@
     }
 
     card = section(adv, "agent-section-commands", "Allowed commands");
-    row(card, null, tr("agent-commands-desc", "Commands an agent may run with command_run. Only view commands that change no file are offered. None by default."));
+    row(card, null, tr("agent-commands-desc", "View commands agents may run. None by default."));
     for (const id of R.safeCommands || []) {
       [r] = row(card, id, null);
       r.dataset.agentcmd = id;
@@ -355,13 +369,13 @@
       t.oninput = () => { d[k] = t.value; };
       inf.appendChild(t);
     };
-    area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line, relative to the vault. Empty = the whole vault."), "include");
-    area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. An excluded folder wins over an included one."), "exclude");
+    area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line. Empty = the whole vault."), "include");
+    area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. Wins over the list above."), "exclude");
 
     // "Always deny" answers (mcp::denied): refused without a question. Removing one is a change
     // like any other: agent_set {"askDeny": [...]} -> a native window (before -> after)
     card = section(adv, "agent-section-askdeny", "Never ask about");
-    row(card, null, tr("agent-askdeny-desc", "Refused calls you answered with Always deny. They stay refused without a question and are only counted. Removing one asks in a system window."));
+    row(card, null, tr("agent-askdeny-desc", "Refused calls you set to Always deny. Removal asks first."));
     const nd = R.askDeny || [];
     if (!nd.length) row(card, tr("agent-askdeny-none", "Nothing here."), null);
     for (const k of nd) {
@@ -376,7 +390,7 @@
 
     // Save / Discard: the whole draft as one request
     card = section(adv, "agent-section-save", "Save");
-    [r, info] = row(card, null, tr("agent-save-desc", "Saves every change above at once. A system window lists each one (before -> after); Cancel there keeps everything as it was."));
+    [r, info] = row(card, null, tr("agent-save-desc", "Saves the changes above. A system window asks first."));
     if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
     const sc = el("div", "sctl");
     const sv = el("button", "sbtn mod-cta", tr("agent-save", "Save")); sv.dataset.agent = "save";
@@ -389,11 +403,13 @@
     const kinds = [["linux", "agent-snip-linux", "Linux (package or AppImage)"], ["flatpak", "agent-snip-flatpak", "Flatpak"], ["macos", "agent-snip-macos", "macOS"], ["windows", "agent-snip-windows", "Windows"]];
     if (!install) install = BIN[R.install] || R.install === "windows" ? R.install : "linux";
     card = section(pg, "agent-section-connect", "Connect an agent");
-    [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once; the agent starts the bridge itself while this app is running. Pick how opensidian is installed."));
+    [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once. Pick your install."));
+    r.classList.add("agentconnect");   // #563: the install choice drops below when line + choice do not fit, the line stays one line
     const ks = el("div", "sctl agentinstall");
     for (const [k, id, en] of kinds) {
       const b = el("button", "sbtn" + (k === install ? " acc" : ""), tr(id, en));
-      b.onclick = ev => { ev.stopPropagation(); install = k; rebuild(); };
+      b.dataset.agentinstall = k;
+      b.onclick = ev => { ev.stopPropagation(); b.focus({ preventScroll: true }); install = k; rebuild(); };   // #564: focus it (a click may not), rebuild keeps it
       ks.appendChild(b);
     }
     r.appendChild(ks);
@@ -402,7 +418,7 @@
 
     // claim hook (§11.9)
     card = section(pg, "agent-section-claim", "Claim hook");
-    codeBlock(card, tr("agent-claim-desc", "Tells opensidian which file changes an agent made with its own tools, so they show as agent changes. Add this to Claude Code's settings.json (needs jq)."), claimHook(install));
+    codeBlock(card, tr("agent-claim-desc", "Claude Code hook, needs jq: marks its edits as agent edits."), claimHook(install));
     if (typeof updateTitle === "function") updateTitle();
   }
 
@@ -437,8 +453,11 @@
   const refusedOf = cl => (cl || []).reduce((a, c) => a + (Number(c && c.refused) || 0), 0);
   /* the badge and the feed live in a closed shadow root on a host outside <body>: the vault's
      CSS snippets and themes do not reach inside, and the few properties that do reach the host
-     are pinned inline with !important on every paint. Colours are system colours, not theme
-     variables, so a snippet cannot make the text invisible either. */
+     are pinned inline with !important on every paint. #561: the colours are the theme's, taken
+     from the element of the same kind (the badge paints as a pane status bar item, "0 backlinks";
+     the feed as a menu), see themeCols(). They reach the shadow as host custom properties
+     resolved to rgb, never the raw variable text, and a pair whose ink hardly differs from its
+     background falls back to the system colours, so a snippet cannot make the text invisible. */
   const PIN = [["display", "block"], ["visibility", "visible"], ["opacity", "1"], ["position", "fixed"], ["top", "auto"], ["left", "auto"],
     ["right", "0"], ["bottom", "0"], ["width", "0"], ["height", "0"], ["overflow", "visible"], ["z-index", "2147483000"],
     ["transform", "none"], ["translate", "none"], ["scale", "none"], ["rotate", "none"], ["filter", "none"], ["backdrop-filter", "none"],
@@ -447,25 +466,75 @@
     ["line-height", "normal"], ["font-family", "system-ui, sans-serif"], ["color", "CanvasText"], ["direction", "ltr"]];
   const SHADOW_CSS = `
 #agentbadge { position: fixed; right: 12px; bottom: 36px; display: flex; align-items: center; gap: 6px;
-  padding: 2px 10px; border-radius: 10px; background: Canvas; color: CanvasText; font-size: 12px;
-  border: 1px solid GrayText; pointer-events: auto; cursor: pointer }
-#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: GrayText }
-#agentbadge[data-st="active"] { border-color: #7c5cff }
-#agentbadge[data-st="active"]::before { background: #7c5cff }
+  padding: 2px 10px; border-radius: var(--ab-rad, 10px); background: var(--ab-bg, Canvas); color: var(--ab-fg, CanvasText); font-size: 12px;
+  border: var(--ab-bdw, 1px) solid var(--ab-bdc, GrayText); pointer-events: auto; cursor: pointer }
+#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ab-muted, GrayText) }
+#agentbadge[data-st="active"]::before { background: var(--ab-acc, Highlight) }
 [hidden] { display: none !important }
-.agentwarn { color: #e9973f }
+.agentwarn { color: var(--ab-warn, Mark) }
 #agentfeed { position: fixed; right: 12px; bottom: 64px; width: 340px; max-width: calc(100vw - 24px); max-height: 50vh;
-  display: flex; flex-direction: column; background: Canvas; color: CanvasText; pointer-events: auto;
-  border: 1px solid GrayText; border-radius: 8px; font-size: 12px; overflow: hidden }
+  display: flex; flex-direction: column; background: var(--af-bg, Canvas); color: var(--af-fg, CanvasText); pointer-events: auto;
+  border: var(--af-bdw, 1px) solid var(--af-bdc, GrayText); border-radius: var(--af-rad, 8px); font-size: 12px; overflow: hidden }
 #agentfeed .agentfeed-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-weight: 600 }
 #agentfeed button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer }
 #agentfeed ul { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto }
 #agentfeed li { display: flex; gap: 8px; padding: 2px 4px; white-space: nowrap }
 #agentfeed .agentfeed-tool { flex: 1; overflow: hidden; text-overflow: ellipsis }
 #agentfeed .agentfeed-target { overflow: hidden; text-overflow: ellipsis; max-width: 110px }
-#agentfeed .agentfeed-client { color: GrayText; overflow: hidden; text-overflow: ellipsis; max-width: 110px }
-#agentfeed li.refused .agentfeed-st { color: #e5484d }`;
-  let host = null, shadow = null, watch = null;
+#agentfeed .agentfeed-client { color: var(--af-muted, GrayText); overflow: hidden; text-overflow: ellipsis; max-width: 110px }
+#agentfeed li.refused .agentfeed-st { color: var(--ab-err, Mark) }`;
+  let host = null, shadow = null, watch = null, themeWatch = null, cols = null, colsDirty = true;
+  /* #561 what the theme paints for the element of the same kind: the badge <- the pane's status bar
+     (.status, "0 backlinks"), the feed <- the menu surface (.ctxmenu), the toasts' reference <- a plugin
+     Notice (.notice-container > .notice). Background as PAINTED (translucent layers composited down to
+     the first opaque ancestor, the census [tlr:] rule), ink and border composited over it, all rgb
+     arrays: no variable text crosses into the shadow (a var holding url() would load it there). Read
+     from the pane's own status bar when one shows, else from probes of the same classes that live
+     only for this one synchronous read (so nothing else ever finds a stray .status/.ctxmenu). */
+  const rgba = s => { const m = (s || "").match(/[\d.]+/g) || []; if (m.length < 3) return null; const k = /^color\(/.test(s) ? 255 : 1; return [+m[0] * k, +m[1] * k, +m[2] * k, m.length > 3 ? +m[3] : 1]; };
+  function painted(e) {
+    const L = [];
+    for (let x = e; x && x.nodeType === 1; x = x.parentElement) { const c = rgba(getComputedStyle(x).backgroundColor); if (!c || c[3] === 0) continue; L.push(c); if (c[3] >= 1) break; }
+    if (!L.length) return null;
+    let c = L[L.length - 1].slice(0, 3);
+    for (let i = L.length - 2; i >= 0; i--) { const l = L[i]; c = c.map((v, j) => v * (1 - l[3]) + l[j] * l[3]); }
+    return c.map(Math.round);
+  }
+  const over = (s, bg) => { const c = rgba(s); return c && bg ? c.slice(0, 3).map((v, j) => Math.round(v * c[3] + bg[j] * (1 - c[3]))) : null; };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  function boxCols(e) {   // { bg, fg, bdw, bdc, rad } as painted, or null when it paints nothing
+    const bg = painted(e); if (!bg) return null;
+    const cs = getComputedStyle(e), rad = cs.borderTopLeftRadius;
+    return { bg, fg: over(cs.color, bg), bdw: Math.round(parseFloat(cs.borderTopWidth)) || 0, bdc: over(cs.borderTopColor, bg) || bg,
+      rad: /^\d+(\.\d+)?px$/.test(rad) ? rad : "" };
+  }
+  function themeRefs() {
+    const B = document.body; if (!B) return null;
+    const P = el("div"); P.setAttribute("aria-hidden", "true");
+    P.style.cssText = "position:fixed!important;left:-10000px!important;top:0!important;visibility:hidden!important;pointer-events:none!important";
+    const mk = (cls, par) => (par || P).appendChild(el("div", cls));
+    const ink = k => { const s = mk(null); s.style.color = "var(" + k + ")"; return s; };
+    const st = [...document.querySelectorAll("#main .pane .status")].find(e => e.getClientRects().length) || mk("status");
+    const mn = mk("ctxmenu"), nt = mk("notice", mk("notice-container"));
+    const w = ink("--text-warning"), er = ink("--text-error"), ac = ink("--interactive-accent"), mu = ink("--text-muted");
+    B.appendChild(P);
+    try {
+      const b = boxCols(st), f = boxCols(mn);
+      return { b, f, pn: boxCols(nt),
+        warn: b && over(getComputedStyle(w).color, b.bg), acc: b && over(getComputedStyle(ac).color, b.bg),
+        err: f && over(getComputedStyle(er).color, f.bg), muted: f && over(getComputedStyle(mu).color, f.bg) };
+    } finally { P.remove(); }
+  }
+  function themeCols() {
+    if (cols && !colsDirty) return cols;
+    const r = themeRefs(); if (!r) return null;
+    // a pair the user could not read (ink within 2:1 of its background) keeps the system colours
+    if (r.b && !(r.b.fg && contrast(r.b.fg, r.b.bg) >= 2)) r.b = null;
+    if (r.f && !(r.f.fg && contrast(r.f.fg, r.f.bg) >= 2)) r.f = null;
+    cols = r; colsDirty = false;
+    return cols;
+  }
   // the observer is off while pin() writes, so its own writes never call it again
   function pin() {
     if (!host) return;
@@ -473,9 +542,17 @@
     for (const [k, v] of PIN) host.style.setProperty(k, v, "important");
     const dark = document.body && document.body.classList.contains("theme-dark");
     host.style.setProperty("color-scheme", dark ? "dark" : "light", "important");
+    const c = themeCols() || {}, b = c.b, f = c.f, rgb = a => a ? "rgb(" + a.join(",") + ")" : "",
+      set = (k, v) => { if (v !== "" && v != null) host.style.setProperty(k, String(v), "important"); else host.style.removeProperty(k); };
+    set("--ab-bg", b && rgb(b.bg)); set("--ab-fg", b && rgb(b.fg)); set("--ab-bdw", b ? b.bdw + "px" : ""); set("--ab-bdc", b && rgb(b.bdc));
+    set("--ab-rad", b && b.rad); set("--ab-muted", b && rgb(b.fg)); set("--ab-acc", b && rgb(c.acc)); set("--ab-warn", b && rgb(c.warn));
+    set("--af-bg", f && rgb(f.bg)); set("--af-fg", f && rgb(f.fg)); set("--af-bdw", f ? f.bdw + "px" : ""); set("--af-bdc", f && rgb(f.bdc));
+    set("--af-rad", f && f.rad); set("--af-muted", f && rgb(c.muted)); set("--ab-err", f && rgb(c.err));
     if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
     if (watch) watch.observe(host, { attributes: true });
   }
+  // a theme, snippet, light/dark or translucency change: read the colours again on the next frame
+  function themeDirty() { if (colsDirty) return; colsDirty = true; requestAnimationFrame(pin); }
   function presence() {
     if (shadow) return shadow;
     host = document.createElement("div");
@@ -483,6 +560,12 @@
     shadow = host.attachShadow({ mode: "closed" });
     const st = document.createElement("style"); st.textContent = SHADOW_CSS; shadow.appendChild(st);
     try { watch = new MutationObserver(pin); } catch (_) {}
+    try {
+      themeWatch = new MutationObserver(themeDirty);
+      themeWatch.observe(document.head, { childList: true, subtree: true, characterData: true });
+      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+      if (document.body) themeWatch.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+    } catch (_) {}
     pin();
     return shadow;
   }
@@ -585,7 +668,31 @@
       (panel ? panel.querySelectorAll("li.agentfeed-row").length : 0) +
       (r ? "/" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) : "") + "]";
     const pg = open() ? document.getElementById("spage") : null;
-    return t + " [agentref:" + (b.dataset.refused || 0) + "/" + (pg ? pg.querySelectorAll("[data-agentaskdeny]").length : 0) + "]";
+    return t + " [agentref:" + (b.dataset.refused || 0) + "/" + (pg ? pg.querySelectorAll("[data-agentaskdeny]").length : 0) + "]" + stok();
+  }
+  /* census (OPENSIDIAN_CENSUS=1 only), #561: what the badge, the open feed and the app's toasts paint
+     next to what their theme reference paints, read fresh (not the cached copy the badge uses):
+     [agentsty:b=<bg>,<fg>,<bdw>,<bdc>,<x>,<y>,<w>,<h>,<ovf>|f=<same, the open feed>|sb=<bg>,<fg>,<bdw>,<bdc> (.status)
+     |m=<same, .ctxmenu>|pn=<bg>,<fg> (plugin .notice)|n=<bg>,<fg>,<has class notice> (#notice)
+     |u=<same, #updtoast as updToastShell builds it>|vw=<innerWidth>,<innerHeight>]  colours r.g.b, bdw px, ovf 1 = overflows */
+  function stok() {
+    const r = themeRefs(); if (!r) return "";
+    const c = a => a ? a.join(".") : "-", bx = o => o ? [c(o.bg), c(o.fg), o.bdw, c(o.bdc)].join(",") : "",
+      rect = e => { const q = e.getBoundingClientRect(); return [q.x, q.y, q.width, q.height].map(Math.round).join(",") + "," + (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? 1 : 0); },
+      ncard = e => { const o = boxCols(e); return o ? c(o.bg) + "," + c(o.fg) + "," + (e.classList.contains("notice") ? 1 : 0) : ""; }, out = [];
+    if (badge && !badge.hidden) out.push("b=" + bx(boxCols(badge)) + "," + rect(badge));
+    if (panel && !panel.hidden) out.push("f=" + bx(boxCols(panel)) + "," + rect(panel));
+    out.push("sb=" + bx(r.b), "m=" + bx(r.f), "pn=" + (r.pn ? c(r.pn.bg) + "," + c(r.pn.fg) : ""));
+    const n = document.getElementById("notice"); if (n) out.push("n=" + ncard(n));
+    let u = document.getElementById("updtoast");
+    if (u) out.push("u=" + ncard(u));
+    else if (typeof updToastShell === "function" && document.body) {
+      u = updToastShell(); u.style.cssText = "position:fixed!important;left:-10000px!important;visibility:hidden!important";
+      document.body.appendChild(u);
+      try { out.push("u=" + ncard(u)); } finally { u.remove(); }
+    }
+    out.push("vw=" + innerWidth + "," + innerHeight);
+    return " [agentsty:" + out.join("|") + "]";
   }
   // boot: the runtime may have started before this page listened — ask once the vault is bound
   (async () => {
