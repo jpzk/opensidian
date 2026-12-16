@@ -3047,3 +3047,14 @@ html.os-mac #stabs { padding-top: 30px }
 #updtoast button:hover { opacity: 1 }
 #updtoast .updclose { border: 0; padding: 0 4px; font-size: 16px; line-height: 1 }
 [dir="rtl"] #updtoast { right: auto; left: 12px; padding: 8px 12px 8px 8px }   /* app-i18n RTL: the update toast sits on the start edge */
+/* #577 intro screen: the window-controls strip sits on the screen's own background (no titlebar box),
+   colours = the picker's literal light/dark palette, never a theme var (html.pk-on set by main.js pickerCssGate) */
+html.pk-on #wframe { background: transparent; z-index: 210 }
+html.pk-on #wframe button { color: #b3b3b3 }
+html.pk-on #wframe button:hover { background: rgba(255, 255, 255, .067); color: #dadada }
+html.pk-on #wframe button:focus-visible, html.pk-on #wframe button:focus { outline-color: hsl(var(--accent-h, 258), var(--accent-s, 88%), var(--accent-l, 66%)); color: #dadada }
+html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
+:root[data-theme="light"].pk-on #wframe button { color: #5c5c5c }
+:root[data-theme="light"].pk-on #wframe button:hover { background: rgba(0, 0, 0, .045); color: #222222 }
+:root[data-theme="light"].pk-on #wframe button:focus-visible, :root[data-theme="light"].pk-on #wframe button:focus { color: #222222 }
+:root[data-theme="light"].pk-on #wf-close:hover { background: #e93147; color: #ffffff }

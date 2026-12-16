@@ -14899,6 +14899,7 @@ function pErr(msg) { $("p-err").textContent = msg; $("p-note").textContent = msg
    reads only :root[data-theme] — the app/system light/dark choice — and our accent. */
 const PICKER_CSS = "#vault-theme, #vault-bridge, #vault-derivdef, style[data-snip]";
 function pickerCssGate(on) {
+  document.documentElement.classList.toggle("pk-on", !!on);   // #577: window controls sit on the screen bg (style.css html.pk-on #wframe)
   for (const el of document.head.querySelectorAll(PICKER_CSS)) {
     if (on && !el.hasAttribute("data-pgate")) {
       el.setAttribute("data-pgate", el.getAttribute("media") ?? "\u0000");
@@ -14969,7 +14970,7 @@ async function loadRecent() {
     const li = document.createElement("li"), nm = vaultName(p);
     li.dataset.path = p; li.tabIndex = 0;
     li.innerHTML = '<div class="pr-t"><b></b><span></span></div>';
-    li.querySelector("b").textContent = nm;
+    li.querySelector("b").textContent = nm; li.querySelector("b").dir = "auto";
     const sp = li.querySelector("span");
     sp.textContent = pTilde(p); sp.title = p; sp.dir = "ltr";
     li.setAttribute("aria-label", nm + ", " + p);
