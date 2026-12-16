@@ -18098,10 +18098,10 @@ function introTok() {
   const ul = $("p-recent"), ur = ul.getBoundingClientRect();
   const rw = [...ul.children].map(li => {
     if (li.hidden) return "h";
-    const r = li.getBoundingClientRect();
-    if (r.top < ur.top - 1 || r.bottom > ur.bottom + 1) return "-";
+    const r = li.getBoundingClientRect(), nm = q(li.dataset.path ? vaultName(li.dataset.path) : "");
+    if (r.top < ur.top - 1 || r.bottom > ur.bottom + 1) return nm + "@-";   // shown by the filter, scrolled out of the card
     const t = li.querySelector(".pr-t") || li;
-    return q(li.dataset.path ? vaultName(li.dataset.path) : "") + "@" + C(t) + "@" + C(li.querySelector(".p-newwin")) + "@" + C(li.querySelector(".p-more"));
+    return nm + "@" + C(t) + "@" + C(li.querySelector(".p-newwin")) + "@" + C(li.querySelector(".p-more"));
   }).join("/") || "-";
   const m = $("p-menu");
   const mn = vis(m) ? psgR(m) + "@" + [...m.querySelectorAll('[role="menuitem"]')].map(b => b.dataset.act + ":" + C(b)).join(",") : "-";
