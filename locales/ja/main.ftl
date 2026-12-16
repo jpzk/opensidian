@@ -424,7 +424,8 @@ secmic-off = オフ
 secmic-forced = { $name } により強制的にオフになっています。
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = エージェントアクセス
+agent-nav = MCP
+agent-core-desc = Claude Code などの AI エージェントが MCP でこの保管庫を使えます。
 agent-section-access = アクセス
 agent-switch = エージェントアクセス
 agent-switch-desc = すべての保管庫に共通のメインスイッチです。このコンピューター上の AI エージェント（Claude Code、Codex、Gemini CLI など）が opensidian --mcp ブリッジを通じて、あなたが開放した保管庫（下記）を扱えるようにします。変更のたびにシステムウィンドウで確認し、オフにするとすべてのセッションがすぐに閉じられます。

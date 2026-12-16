@@ -425,7 +425,8 @@ secmic-off = ปิด
 secmic-forced = ถูกบังคับปิดโดย { $name }
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = การเข้าถึงของเอเจนต์
+agent-nav = MCP
+agent-core-desc = ให้เอเจนต์ AI เช่น Claude Code ใช้ห้องนิรภัยนี้ผ่าน MCP
 agent-section-access = การเข้าถึง
 agent-switch = การเข้าถึงของเอเจนต์
 agent-switch-desc = สวิตช์หลักสำหรับทุกห้องนิรภัย: ให้เอเจนต์ AI บนคอมพิวเตอร์เครื่องนี้ (Claude Code / Codex / Gemini CLI …) ทำงานกับห้องนิรภัยที่คุณเปิดให้ (ด้านล่าง) ผ่านบริดจ์ opensidian --mcp การเปลี่ยนแปลงทุกครั้งจะถามในหน้าต่างระบบ การปิดสวิตช์จะปิดทุกเซสชันทันที

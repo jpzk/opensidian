@@ -424,7 +424,8 @@ secmic-off = 끄기
 secmic-forced = { $name }에 의해 강제로 꺼져 있습니다.
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = 에이전트 액세스
+agent-nav = MCP
+agent-core-desc = Claude Code 같은 AI 에이전트가 MCP로 이 보관소를 사용합니다.
 agent-section-access = 액세스
 agent-switch = 에이전트 액세스
 agent-switch-desc = 모든 보관소에 적용되는 기본 스위치입니다. 이 컴퓨터의 AI 에이전트(Claude Code, Codex, Gemini CLI 등)가 opensidian --mcp 브리지를 통해 허용한 보관소(아래)를 사용할 수 있게 합니다. 변경할 때마다 시스템 창에서 확인하며, 끄면 모든 세션이 즉시 종료됩니다.

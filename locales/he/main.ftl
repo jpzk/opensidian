@@ -425,7 +425,8 @@ secmic-off = כבוי
 secmic-forced = כובה בכפייה על ידי { $name }.
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = גישת סוכנים
+agent-nav = MCP
+agent-core-desc = מאפשר לסוכני AI כמו Claude Code להשתמש בכספת הזו דרך MCP.
 agent-section-access = גישה
 agent-switch = גישת סוכנים
 agent-switch-desc = המתג הראשי לכל הכספות: מאפשר לסוכני AI במחשב זה (Claude Code, Codex, Gemini CLI, …) לעבוד עם הכספות שפתחתם עבורם (למטה) דרך הגשר opensidian --mcp. כל שינוי נשאל בחלון מערכת; כיבוי המתג סוגר מיד את כל ההפעלות.

@@ -425,7 +425,8 @@ secmic-off = Aus
 secmic-forced = Durch { $name } zwangsweise aus.
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = Agentenzugriff
+agent-nav = MCP
+agent-core-desc = Lässt KI-Agenten wie Claude Code diesen Vault über MCP nutzen.
 agent-section-access = Zugriff
 agent-switch = Agentenzugriff
 agent-switch-desc = Der Hauptschalter für alle Vaults: Lässt KI-Agenten auf diesem Computer (Claude Code, Codex, Gemini CLI, …) über die opensidian --mcp-Bridge mit den Vaults arbeiten, die du für sie freigibst (unten). Jede Änderung wird in einem Systemfenster erfragt; Ausschalten beendet sofort alle Sitzungen.

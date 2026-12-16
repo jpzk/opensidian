@@ -424,7 +424,8 @@ secmic-off = 关闭
 secmic-forced = 已被 { $name } 强制关闭。
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = 智能体访问
+agent-nav = MCP
+agent-core-desc = 让 Claude Code 等 AI 智能体通过 MCP 使用此仓库。
 agent-section-access = 访问
 agent-switch = 智能体访问
 agent-switch-desc = 适用于所有仓库的总开关：允许本机上的 AI 智能体（Claude Code、Codex、Gemini CLI 等）通过 opensidian --mcp 桥接使用你向它们开放的仓库（见下方）。每次更改都会在系统窗口中询问；关闭会立即结束所有会话。

@@ -424,7 +424,8 @@ secmic-off = Выкл.
 secmic-forced = Принудительно выключено: { $name }.
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = Доступ агентов
+agent-nav = MCP
+agent-core-desc = ИИ-агенты вроде Claude Code работают с этим хранилищем через MCP.
 agent-section-access = Доступ
 agent-switch = Доступ агентов
 agent-switch-desc = Главный переключатель для всех хранилищ: позволяет ИИ-агентам на этом компьютере (Claude Code, Codex, Gemini CLI, …) работать с открытыми для них хранилищами (ниже) через мост opensidian --mcp. Каждое изменение запрашивается в системном окне; выключение сразу закрывает все сеансы.

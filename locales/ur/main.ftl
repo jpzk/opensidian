@@ -425,7 +425,8 @@ secmic-off = بند
 secmic-forced = { $name } کی وجہ سے زبردستی بند۔
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = ایجنٹ رسائی
+agent-nav = MCP
+agent-core-desc = Claude Code جیسے AI ایجنٹ MCP کے ذریعے یہ والٹ استعمال کر سکیں۔
 agent-section-access = رسائی
 agent-switch = ایجنٹ رسائی
 agent-switch-desc = ہر والٹ کے لیے مرکزی سوئچ: اس کمپیوٹر پر موجود AI ایجنٹس (Claude Code، Codex، Gemini CLI، …) کو opensidian --mcp برج کے ذریعے ان والٹس کے ساتھ کام کرنے دیتا ہے جو آپ ان کے لیے کھولتے ہیں (نیچے)۔ ہر تبدیلی پر سسٹم ونڈو میں پوچھا جاتا ہے؛ اسے بند کرنے سے تمام سیشنز فوراً بند ہو جاتے ہیں۔

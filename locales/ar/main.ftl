@@ -425,7 +425,8 @@ secmic-off = إيقاف
 secmic-forced = متوقف إجباريًا بسبب { $name }.
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = وصول الوكلاء
+agent-nav = MCP
+agent-core-desc = تتيح لوكلاء الذكاء الاصطناعي مثل Claude Code استخدام هذه الخزنة عبر MCP.
 agent-section-access = الوصول
 agent-switch = وصول الوكلاء
 agent-switch-desc = المفتاح الرئيسي لكل الخزنات: يسمح لوكلاء الذكاء الاصطناعي على هذا الحاسوب (Claude Code، Codex، Gemini CLI، …) بالعمل مع الخزنات التي تفتحها لهم (أدناه) عبر جسر opensidian --mcp. كل تغيير يُسأل عنه في نافذة نظام؛ وإيقافه يغلق كل الجلسات فورًا.

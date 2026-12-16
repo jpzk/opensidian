@@ -425,7 +425,8 @@ secmic-off = Désactivé
 secmic-forced = Désactivé de force par { $name }.
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = Accès des agents
+agent-nav = MCP
+agent-core-desc = Les agents IA comme Claude Code utilisent ce coffre via MCP.
 agent-section-access = Accès
 agent-switch = Accès des agents
 agent-switch-desc = L'interrupteur principal pour tous les coffres : permet aux agents IA de cet ordinateur (Claude Code, Codex, Gemini CLI, …) de travailler avec les coffres que vous leur ouvrez (ci-dessous) via le pont opensidian --mcp. Chaque modification est demandée dans une fenêtre système ; le désactiver ferme toutes les sessions d'un coup.

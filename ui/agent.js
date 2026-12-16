@@ -27,7 +27,21 @@
   const tr = (id, en, args) => { try { if (I18 && typeof I18.tk === "function") return I18.tk(id, en, args); } catch (_) {} return en; };
   const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
   const open = () => typeof settingsOpen !== "undefined" && settingsOpen && typeof sPane !== "undefined" && sPane === "agent";
-  const rebuild = () => { if (open()) build(document.getElementById("spage")); };
+  /* #564: a repaint (install choice, mode, any switch, the periodic refresh) emptied the page, so every
+     scrolling ancestor clamped to the top and the pressed control lost focus. Keep both: the scroll
+     offsets of #spage and its ancestors, and the focused control, found again by tag + aria-label + text
+     and its index among its twins in the new page (preventScroll: the offsets are restored as they were). */
+  const focusKey = e => e.tagName + "|" + (e.getAttribute("aria-label") || "") + "|" + e.textContent;   // not the class: a pressed choice gains "acc"
+  const rebuild = () => {
+    if (!open()) return;
+    const pg = document.getElementById("spage"); if (!pg) return;
+    const sc = []; for (let e = pg; e && e !== document.documentElement; e = e.parentElement) if (e.scrollTop || e.scrollLeft) sc.push([e, e.scrollTop, e.scrollLeft]);
+    const a = document.activeElement; let fk = null, fi = -1;
+    if (a && a !== pg && pg.contains(a)) { fk = focusKey(a); fi = [...pg.querySelectorAll(a.tagName)].filter(e => focusKey(e) === fk).indexOf(a); }
+    build(pg);
+    for (const [e, t, l] of sc) { e.scrollTop = t; e.scrollLeft = l; }
+    if (fk != null && fi >= 0) { const b = [...pg.querySelectorAll(fk.split("|")[0])].filter(e => focusKey(e) === fk)[fi]; if (b) b.focus({ preventScroll: true }); }
+  };
   const MODES = [["read", "agent-mode-read", "Read"], ["suggest", "agent-mode-suggest", "Suggest"], ["edit", "agent-mode-edit", "Edit"]];
   const modeName = m => { const x = MODES.find(v => v[0] === m); return x ? tr(x[1], x[2]) : m; };
 
@@ -179,7 +193,7 @@
     const tcp = R.tcp || {}, addrs = R.tcpAddrs || [];
     const card = section(pg, "agent-section-tcp", "Network (TCP)");
     let [r, info] = row(card, tr("agent-tcp", "Offer this vault on a TCP port"),
-      tr("agent-tcp-desc", "For agents that connect by URL (MCP Streamable HTTP), e.g. a harness on another machine through Tailscale or an SSH tunnel. Off by default; the socket keeps working either way. Every request needs this vault's token, and every new connection still asks you in a system window."));
+      tr("agent-tcp-desc", "Lets agents connect by URL. Each request needs the token."));
     r.dataset.agent = "tcp";
     if (tcp.on && !addrs.length) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-closed", "On, but not listening (the main switch or this vault is off, or the port could not be opened: see the log).")));
     for (const a of addrs) {
@@ -191,21 +205,21 @@
 
     const range = (tcp.autoRange || []).join("–");
     [r, info] = row(card, tr("agent-tcp-port", "Port"),
-      tr("agent-tcp-port-desc", "A port number, or auto: the first free port in " + range + ". A port another vault uses is refused.", { range }));
+      tr("agent-tcp-port-desc", "A port, or auto (first free in " + range + ").", { range }));
     const pi = el("input", "agenttcpport"); pi.type = "text"; pi.value = d.port;
     pi.spellcheck = false; pi.maxLength = 5; pi.size = 6; pi.setAttribute("aria-label", tr("agent-tcp-port", "Port"));
     pi.oninput = () => { d.port = pi.value; };
     r.appendChild(pi);
 
     [r, info] = row(card, tr("agent-tcp-bind", "Address"),
-      tr("agent-tcp-bind-desc", "127.0.0.1 (this computer only) unless the network option is on. For a tailnet, prefer tailscale serve to the loopback port, or enter this machine's Tailscale address. Never a public interface: there is no TLS."));
+      tr("agent-tcp-bind-desc", "127.0.0.1 unless the network option is on. No TLS."));
     const bi = el("input", "agenttcpbind"); bi.type = "text"; bi.value = d.bind;
     bi.spellcheck = false; bi.maxLength = 64; bi.setAttribute("aria-label", tr("agent-tcp-bind", "Address"));
     bi.oninput = () => { d.bind = bi.value; };
     r.appendChild(bi);
 
     [r, info] = row(card, tr("agent-tcp-network", "Reachable from the network"),
-      tr("agent-tcp-network-desc", "Lets the address above be a non-loopback one (a Tailscale 100.x address, 0.0.0.0, …). Anyone who can reach it and has the token can ask to connect."));
+      tr("agent-tcp-network-desc", "Allows a non-loopback address. The token is still needed."));
     r.dataset.agent = "network";
     if (tcp.network) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-network-on", "On: this vault's port may be reachable from other machines.")));
     // off = back to loopback
@@ -241,11 +255,11 @@
   function coarse(card) {
     const a = R.access || { read: false, write: false };
     const rows = [
-      ["read", "agent-read-all", "Read all", "agent-read-all-desc", "Agents may read every note of this vault (within the folders in Advanced). Turns this vault on, mode Read.",
+      ["read", "agent-read-all", "Read all", "agent-read-all-desc", "Agents may read the notes of this vault.",
         a.read, () => a.read ? { read: false, write: false } : { read: true, write: a.write }],
-      ["write", "agent-write-all", "Write all", "agent-write-all-desc", "Agents may also change notes directly (mode Edit; File recovery keeps every version). Includes Read all.",
+      ["write", "agent-write-all", "Write all", "agent-write-all-desc", "Agents may also edit the notes of this vault.",
         a.write, () => a.write ? { read: true, write: false } : { read: true, write: true }],
-      ["readwrite", "agent-read-write", "Read & write", "agent-read-write-desc", "Both at once. Off removes all access to this vault.",
+      ["readwrite", "agent-read-write", "Read & write", "agent-read-write-desc", "Both. Off removes all access to this vault.",
         a.read && a.write, () => a.read && a.write ? { read: false, write: false } : { read: true, write: true }],
     ];
     for (const [k, id, en, did, den, on, next] of rows) {
@@ -272,7 +286,7 @@
     // access: every switch here asks in a system window (Cancel changes nothing)
     let card = section(pg, "agent-section-access", "Access");
     let [r, info] = row(card, tr("agent-switch", "Agent access"),
-      tr("agent-switch-desc", "The main switch for every vault: lets AI agents on this computer (Claude Code, Codex, Gemini CLI, …) work with vaults you open to them (below) through the opensidian --mcp bridge. Every change asks in a system window; turning it off closes every session at once."));
+      tr("agent-switch-desc", "Main switch for all vaults; turn each vault on below."));
     r.dataset.agent = "enabled";
     const st = el("div", "sdesc agentstatus", status()); info.appendChild(st);
     if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
@@ -316,7 +330,7 @@
 
     card = section(adv, "agent-section-mode", "Access mode");
     [r] = row(card, tr("agent-mode", "Access mode"),
-      tr("agent-mode-desc", "Read: agents only read. Suggest: agents may also propose edits that you accept or reject; the note on disk does not change until you do. Edit: agents may change notes directly (File recovery keeps every version)."));
+      tr("agent-mode-desc", "Read, Suggest edits for your review, or Edit directly."));
     const seg = el("div", "sctl agentmodeseg");
     seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", tr("agent-mode", "Access mode"));
     for (const [v, id, en] of MODES) {
@@ -329,7 +343,7 @@
     r.appendChild(seg);
 
     card = section(adv, "agent-section-tools", "Tools");
-    row(card, null, tr("agent-tools-desc", "Turn single tools off for this vault. A tool is offered only when the mode allows it too."));
+    row(card, null, tr("agent-tools-desc", "Turn single tools off for this vault."));
     for (const t of R.tools || []) {
       const need = t.need === "allowlist" ? tr("agent-need-allowlist", "needs an allowed command")
         : t.need === "always" ? tr("agent-need-always", "in every mode")
@@ -340,7 +354,7 @@
     }
 
     card = section(adv, "agent-section-commands", "Allowed commands");
-    row(card, null, tr("agent-commands-desc", "Commands an agent may run with command_run. Only view commands that change no file are offered. None by default."));
+    row(card, null, tr("agent-commands-desc", "View commands agents may run. None by default."));
     for (const id of R.safeCommands || []) {
       [r] = row(card, id, null);
       r.dataset.agentcmd = id;
@@ -355,13 +369,13 @@
       t.oninput = () => { d[k] = t.value; };
       inf.appendChild(t);
     };
-    area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line, relative to the vault. Empty = the whole vault."), "include");
-    area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. An excluded folder wins over an included one."), "exclude");
+    area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line. Empty = the whole vault."), "include");
+    area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. Wins over the list above."), "exclude");
 
     // "Always deny" answers (mcp::denied): refused without a question. Removing one is a change
     // like any other: agent_set {"askDeny": [...]} -> a native window (before -> after)
     card = section(adv, "agent-section-askdeny", "Never ask about");
-    row(card, null, tr("agent-askdeny-desc", "Refused calls you answered with Always deny. They stay refused without a question and are only counted. Removing one asks in a system window."));
+    row(card, null, tr("agent-askdeny-desc", "Refused calls you set to Always deny. Removal asks first."));
     const nd = R.askDeny || [];
     if (!nd.length) row(card, tr("agent-askdeny-none", "Nothing here."), null);
     for (const k of nd) {
@@ -376,7 +390,7 @@
 
     // Save / Discard: the whole draft as one request
     card = section(adv, "agent-section-save", "Save");
-    [r, info] = row(card, null, tr("agent-save-desc", "Saves every change above at once. A system window lists each one (before -> after); Cancel there keeps everything as it was."));
+    [r, info] = row(card, null, tr("agent-save-desc", "Saves the changes above. A system window asks first."));
     if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
     const sc = el("div", "sctl");
     const sv = el("button", "sbtn mod-cta", tr("agent-save", "Save")); sv.dataset.agent = "save";
@@ -389,11 +403,12 @@
     const kinds = [["linux", "agent-snip-linux", "Linux (package or AppImage)"], ["flatpak", "agent-snip-flatpak", "Flatpak"], ["macos", "agent-snip-macos", "macOS"], ["windows", "agent-snip-windows", "Windows"]];
     if (!install) install = BIN[R.install] || R.install === "windows" ? R.install : "linux";
     card = section(pg, "agent-section-connect", "Connect an agent");
-    [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once; the agent starts the bridge itself while this app is running. Pick how opensidian is installed."));
+    [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once. Pick your install."));
     const ks = el("div", "sctl agentinstall");
     for (const [k, id, en] of kinds) {
       const b = el("button", "sbtn" + (k === install ? " acc" : ""), tr(id, en));
-      b.onclick = ev => { ev.stopPropagation(); install = k; rebuild(); };
+      b.dataset.agentinstall = k;
+      b.onclick = ev => { ev.stopPropagation(); b.focus({ preventScroll: true }); install = k; rebuild(); };   // #564: focus it (a click may not), rebuild keeps it
       ks.appendChild(b);
     }
     r.appendChild(ks);
@@ -402,7 +417,7 @@
 
     // claim hook (§11.9)
     card = section(pg, "agent-section-claim", "Claim hook");
-    codeBlock(card, tr("agent-claim-desc", "Tells opensidian which file changes an agent made with its own tools, so they show as agent changes. Add this to Claude Code's settings.json (needs jq)."), claimHook(install));
+    codeBlock(card, tr("agent-claim-desc", "Claude Code hook, needs jq: marks its edits as agent edits."), claimHook(install));
     if (typeof updateTitle === "function") updateTitle();
   }
 

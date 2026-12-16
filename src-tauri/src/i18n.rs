@@ -624,7 +624,11 @@ mod tests {
         assert!(n > 30, "only {n} strings found in ui/agent.js");
         assert!(bad.is_empty(), "{bad:?}");
         let nav = include_str!("../../ui/plugins/settings.js");
-        assert!(nav.contains("I18N.tk(\"agent-nav\", \"Agent access\")") && en("agent-nav", &[]).as_deref() == Some("Agent access"));
+        // #562: the core plugin is named "MCP" (Core plugins row + settings tab) with a one-line description
+        assert!(nav.contains("I18N.tk(\"agent-nav\", \"MCP\")") && en("agent-nav", &[]).as_deref() == Some("MCP"));
+        let desc = en("agent-core-desc", &[]).expect("agent-core-desc in en");
+        assert!(nav.contains(&format!("I18N.tk(\"agent-core-desc\", CORE_DESC[id][1])")) && nav.contains(&format!("[\"MCP\", \"{desc}\"]")));
+        assert!(desc.chars().count() <= 60, "{desc}");
         for t in ["say(", "Notice(", "Notification", "toast(", "notify("] {
             assert!(!js.contains(t), "ui/agent.js calls {t}");
         }

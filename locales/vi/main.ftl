@@ -425,7 +425,8 @@ secmic-off = Tắt
 secmic-forced = Bị buộc tắt bởi { $name }.
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = Quyền truy cập của agent
+agent-nav = MCP
+agent-core-desc = Cho agent AI như Claude Code dùng kho này qua MCP.
 agent-section-access = Quyền truy cập
 agent-switch = Quyền truy cập của agent
 agent-switch-desc = Công tắc chính cho mọi kho: cho phép các agent AI trên máy tính này (Claude Code, Codex, Gemini CLI, …) làm việc với các kho bạn mở cho chúng (bên dưới) qua cầu nối opensidian --mcp. Mọi thay đổi đều được hỏi trong một cửa sổ hệ thống; tắt công tắc sẽ đóng mọi phiên ngay lập tức.

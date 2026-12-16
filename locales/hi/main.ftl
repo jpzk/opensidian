@@ -425,7 +425,8 @@ secmic-off = बंद
 secmic-forced = { $name } ने ज़बरदस्ती बंद किया।
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = एजेंट ऐक्सेस
+agent-nav = MCP
+agent-core-desc = Claude Code जैसे AI एजेंट MCP से इस वॉल्ट का उपयोग कर सकें।
 agent-section-access = ऐक्सेस
 agent-switch = एजेंट ऐक्सेस
 agent-switch-desc = सभी वॉल्ट के लिए एक ही मुख्य स्विच: इस कंप्यूटर के AI एजेंट (Claude Code, Codex, Gemini CLI, …) opensidian --mcp ब्रिज के ज़रिए उन वॉल्ट के साथ काम कर सकते हैं जिन्हें आप उनके लिए खोलते हैं (नीचे)। हर बदलाव के लिए सिस्टम विंडो में पूछा जाता है; इसे बंद करने पर सभी सेशन तुरंत बंद हो जाते हैं।

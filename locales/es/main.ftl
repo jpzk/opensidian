@@ -424,7 +424,8 @@ secmic-off = Desactivado
 secmic-forced = Desactivado a la fuerza por { $name }.
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = Acceso de agentes
+agent-nav = MCP
+agent-core-desc = Permite que agentes de IA como Claude Code usen esta bóveda vía MCP.
 agent-section-access = Acceso
 agent-switch = Acceso de agentes
 agent-switch-desc = El interruptor principal para todas las bóvedas: permite que los agentes de IA de este equipo (Claude Code, Codex, Gemini CLI, …) trabajen con las bóvedas que les abras (abajo) a través del puente opensidian --mcp. Cada cambio se pregunta en una ventana del sistema; al desactivarlo se cierran todas las sesiones al instante.

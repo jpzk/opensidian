@@ -425,7 +425,8 @@ secmic-off = Nonaktif
 secmic-forced = Dipaksa nonaktif oleh { $name }.
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = Akses agen
+agent-nav = MCP
+agent-core-desc = Agen AI seperti Claude Code dapat memakai brankas ini lewat MCP.
 agent-section-access = Akses
 agent-switch = Akses agen
 agent-switch-desc = Sakelar utama untuk semua brankas: mengizinkan agen AI di komputer ini (Claude Code, Codex, Gemini CLI, …) bekerja dengan brankas yang Anda buka untuk mereka (di bawah) melalui jembatan opensidian --mcp. Setiap perubahan ditanyakan di jendela sistem; menonaktifkannya langsung menutup semua sesi.

@@ -425,7 +425,8 @@ secmic-off = خاموش
 secmic-forced = به‌اجبار خاموش (به‌دلیل { $name }).
 
 # Settings › Agent access (ui/agent.js)
-agent-nav = دسترسی عامل‌ها
+agent-nav = MCP
+agent-core-desc = عامل‌های هوش مصنوعی مانند Claude Code با MCP از این گاوصندوق استفاده کنند.
 agent-section-access = دسترسی
 agent-switch = دسترسی عامل‌ها
 agent-switch-desc = کلید اصلی برای همهٔ گاوصندوق‌ها: به عامل‌های هوش مصنوعی روی این رایانه (Claude Code، Codex، Gemini CLI، …) اجازه می‌دهد از طریق پل opensidian --mcp با گاوصندوق‌هایی که برایشان باز می‌کنید (پایین) کار کنند. هر تغییر در یک پنجرهٔ سیستمی پرسیده می‌شود؛ خاموش کردن آن همهٔ نشست‌ها را یک‌جا می‌بندد.

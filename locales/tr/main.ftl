@@ -425,7 +425,8 @@ secmic-off = Kapalı
 secmic-forced = { $name } nedeniyle zorla kapalı.
 
 # Ayarlar › Ajan erişimi (ui/agent.js)
-agent-nav = Ajan erişimi
+agent-nav = MCP
+agent-core-desc = Claude Code gibi yapay zekâ ajanları bu kasayı MCP ile kullanır.
 agent-section-access = Erişim
 agent-switch = Ajan erişimi
 agent-switch-desc = Tüm kasalar için ana anahtar: bu bilgisayardaki yapay zekâ ajanlarının (Claude Code, Codex, Gemini CLI, …) opensidian --mcp köprüsü üzerinden onlara açtığın kasalarla (aşağıda) çalışmasına izin verir. Her değişiklik bir sistem penceresinde sorulur; kapatmak tüm oturumları anında kapatır.
