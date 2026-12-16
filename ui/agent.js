@@ -437,8 +437,11 @@
   const refusedOf = cl => (cl || []).reduce((a, c) => a + (Number(c && c.refused) || 0), 0);
   /* the badge and the feed live in a closed shadow root on a host outside <body>: the vault's
      CSS snippets and themes do not reach inside, and the few properties that do reach the host
-     are pinned inline with !important on every paint. Colours are system colours, not theme
-     variables, so a snippet cannot make the text invisible either. */
+     are pinned inline with !important on every paint. #561: the colours are the theme's, taken
+     from the element of the same kind (the badge paints as a pane status bar item, "0 backlinks";
+     the feed as a menu), see themeCols(). They reach the shadow as host custom properties
+     resolved to rgb, never the raw variable text, and a pair whose ink hardly differs from its
+     background falls back to the system colours, so a snippet cannot make the text invisible. */
   const PIN = [["display", "block"], ["visibility", "visible"], ["opacity", "1"], ["position", "fixed"], ["top", "auto"], ["left", "auto"],
     ["right", "0"], ["bottom", "0"], ["width", "0"], ["height", "0"], ["overflow", "visible"], ["z-index", "2147483000"],
     ["transform", "none"], ["translate", "none"], ["scale", "none"], ["rotate", "none"], ["filter", "none"], ["backdrop-filter", "none"],
@@ -447,25 +450,75 @@
     ["line-height", "normal"], ["font-family", "system-ui, sans-serif"], ["color", "CanvasText"], ["direction", "ltr"]];
   const SHADOW_CSS = `
 #agentbadge { position: fixed; right: 12px; bottom: 36px; display: flex; align-items: center; gap: 6px;
-  padding: 2px 10px; border-radius: 10px; background: Canvas; color: CanvasText; font-size: 12px;
-  border: 1px solid GrayText; pointer-events: auto; cursor: pointer }
-#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: GrayText }
-#agentbadge[data-st="active"] { border-color: #7c5cff }
-#agentbadge[data-st="active"]::before { background: #7c5cff }
+  padding: 2px 10px; border-radius: var(--ab-rad, 10px); background: var(--ab-bg, Canvas); color: var(--ab-fg, CanvasText); font-size: 12px;
+  border: var(--ab-bdw, 1px) solid var(--ab-bdc, GrayText); pointer-events: auto; cursor: pointer }
+#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ab-muted, GrayText) }
+#agentbadge[data-st="active"]::before { background: var(--ab-acc, Highlight) }
 [hidden] { display: none !important }
-.agentwarn { color: #e9973f }
+.agentwarn { color: var(--ab-warn, Mark) }
 #agentfeed { position: fixed; right: 12px; bottom: 64px; width: 340px; max-width: calc(100vw - 24px); max-height: 50vh;
-  display: flex; flex-direction: column; background: Canvas; color: CanvasText; pointer-events: auto;
-  border: 1px solid GrayText; border-radius: 8px; font-size: 12px; overflow: hidden }
+  display: flex; flex-direction: column; background: var(--af-bg, Canvas); color: var(--af-fg, CanvasText); pointer-events: auto;
+  border: var(--af-bdw, 1px) solid var(--af-bdc, GrayText); border-radius: var(--af-rad, 8px); font-size: 12px; overflow: hidden }
 #agentfeed .agentfeed-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-weight: 600 }
 #agentfeed button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer }
 #agentfeed ul { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto }
 #agentfeed li { display: flex; gap: 8px; padding: 2px 4px; white-space: nowrap }
 #agentfeed .agentfeed-tool { flex: 1; overflow: hidden; text-overflow: ellipsis }
 #agentfeed .agentfeed-target { overflow: hidden; text-overflow: ellipsis; max-width: 110px }
-#agentfeed .agentfeed-client { color: GrayText; overflow: hidden; text-overflow: ellipsis; max-width: 110px }
-#agentfeed li.refused .agentfeed-st { color: #e5484d }`;
-  let host = null, shadow = null, watch = null;
+#agentfeed .agentfeed-client { color: var(--af-muted, GrayText); overflow: hidden; text-overflow: ellipsis; max-width: 110px }
+#agentfeed li.refused .agentfeed-st { color: var(--ab-err, Mark) }`;
+  let host = null, shadow = null, watch = null, themeWatch = null, cols = null, colsDirty = true;
+  /* #561 what the theme paints for the element of the same kind: the badge <- the pane's status bar
+     (.status, "0 backlinks"), the feed <- the menu surface (.ctxmenu), the toasts' reference <- a plugin
+     Notice (.notice-container > .notice). Background as PAINTED (translucent layers composited down to
+     the first opaque ancestor, the census [tlr:] rule), ink and border composited over it, all rgb
+     arrays: no variable text crosses into the shadow (a var holding url() would load it there). Read
+     from the pane's own status bar when one shows, else from probes of the same classes that live
+     only for this one synchronous read (so nothing else ever finds a stray .status/.ctxmenu). */
+  const rgba = s => { const m = (s || "").match(/[\d.]+/g) || []; if (m.length < 3) return null; const k = /^color\(/.test(s) ? 255 : 1; return [+m[0] * k, +m[1] * k, +m[2] * k, m.length > 3 ? +m[3] : 1]; };
+  function painted(e) {
+    const L = [];
+    for (let x = e; x && x.nodeType === 1; x = x.parentElement) { const c = rgba(getComputedStyle(x).backgroundColor); if (!c || c[3] === 0) continue; L.push(c); if (c[3] >= 1) break; }
+    if (!L.length) return null;
+    let c = L[L.length - 1].slice(0, 3);
+    for (let i = L.length - 2; i >= 0; i--) { const l = L[i]; c = c.map((v, j) => v * (1 - l[3]) + l[j] * l[3]); }
+    return c.map(Math.round);
+  }
+  const over = (s, bg) => { const c = rgba(s); return c && bg ? c.slice(0, 3).map((v, j) => Math.round(v * c[3] + bg[j] * (1 - c[3]))) : null; };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  function boxCols(e) {   // { bg, fg, bdw, bdc, rad } as painted, or null when it paints nothing
+    const bg = painted(e); if (!bg) return null;
+    const cs = getComputedStyle(e), rad = cs.borderTopLeftRadius;
+    return { bg, fg: over(cs.color, bg), bdw: Math.round(parseFloat(cs.borderTopWidth)) || 0, bdc: over(cs.borderTopColor, bg) || bg,
+      rad: /^\d+(\.\d+)?px$/.test(rad) ? rad : "" };
+  }
+  function themeRefs() {
+    const B = document.body; if (!B) return null;
+    const P = el("div"); P.setAttribute("aria-hidden", "true");
+    P.style.cssText = "position:fixed!important;left:-10000px!important;top:0!important;visibility:hidden!important;pointer-events:none!important";
+    const mk = (cls, par) => (par || P).appendChild(el("div", cls));
+    const ink = k => { const s = mk(null); s.style.color = "var(" + k + ")"; return s; };
+    const st = [...document.querySelectorAll("#main .pane .status")].find(e => e.getClientRects().length) || mk("status");
+    const mn = mk("ctxmenu"), nt = mk("notice", mk("notice-container"));
+    const w = ink("--text-warning"), er = ink("--text-error"), ac = ink("--interactive-accent"), mu = ink("--text-muted");
+    B.appendChild(P);
+    try {
+      const b = boxCols(st), f = boxCols(mn);
+      return { b, f, pn: boxCols(nt),
+        warn: b && over(getComputedStyle(w).color, b.bg), acc: b && over(getComputedStyle(ac).color, b.bg),
+        err: f && over(getComputedStyle(er).color, f.bg), muted: f && over(getComputedStyle(mu).color, f.bg) };
+    } finally { P.remove(); }
+  }
+  function themeCols() {
+    if (cols && !colsDirty) return cols;
+    const r = themeRefs(); if (!r) return null;
+    // a pair the user could not read (ink within 2:1 of its background) keeps the system colours
+    if (r.b && !(r.b.fg && contrast(r.b.fg, r.b.bg) >= 2)) r.b = null;
+    if (r.f && !(r.f.fg && contrast(r.f.fg, r.f.bg) >= 2)) r.f = null;
+    cols = r; colsDirty = false;
+    return cols;
+  }
   // the observer is off while pin() writes, so its own writes never call it again
   function pin() {
     if (!host) return;
@@ -473,9 +526,17 @@
     for (const [k, v] of PIN) host.style.setProperty(k, v, "important");
     const dark = document.body && document.body.classList.contains("theme-dark");
     host.style.setProperty("color-scheme", dark ? "dark" : "light", "important");
+    const c = themeCols() || {}, b = c.b, f = c.f, rgb = a => a ? "rgb(" + a.join(",") + ")" : "",
+      set = (k, v) => { if (v !== "" && v != null) host.style.setProperty(k, String(v), "important"); else host.style.removeProperty(k); };
+    set("--ab-bg", b && rgb(b.bg)); set("--ab-fg", b && rgb(b.fg)); set("--ab-bdw", b ? b.bdw + "px" : ""); set("--ab-bdc", b && rgb(b.bdc));
+    set("--ab-rad", b && b.rad); set("--ab-muted", b && rgb(b.fg)); set("--ab-acc", b && rgb(c.acc)); set("--ab-warn", b && rgb(c.warn));
+    set("--af-bg", f && rgb(f.bg)); set("--af-fg", f && rgb(f.fg)); set("--af-bdw", f ? f.bdw + "px" : ""); set("--af-bdc", f && rgb(f.bdc));
+    set("--af-rad", f && f.rad); set("--af-muted", f && rgb(c.muted)); set("--ab-err", f && rgb(c.err));
     if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
     if (watch) watch.observe(host, { attributes: true });
   }
+  // a theme, snippet, light/dark or translucency change: read the colours again on the next frame
+  function themeDirty() { if (colsDirty) return; colsDirty = true; requestAnimationFrame(pin); }
   function presence() {
     if (shadow) return shadow;
     host = document.createElement("div");
@@ -483,6 +544,12 @@
     shadow = host.attachShadow({ mode: "closed" });
     const st = document.createElement("style"); st.textContent = SHADOW_CSS; shadow.appendChild(st);
     try { watch = new MutationObserver(pin); } catch (_) {}
+    try {
+      themeWatch = new MutationObserver(themeDirty);
+      themeWatch.observe(document.head, { childList: true, subtree: true, characterData: true });
+      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+      if (document.body) themeWatch.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+    } catch (_) {}
     pin();
     return shadow;
   }
@@ -585,7 +652,31 @@
       (panel ? panel.querySelectorAll("li.agentfeed-row").length : 0) +
       (r ? "/" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) : "") + "]";
     const pg = open() ? document.getElementById("spage") : null;
-    return t + " [agentref:" + (b.dataset.refused || 0) + "/" + (pg ? pg.querySelectorAll("[data-agentaskdeny]").length : 0) + "]";
+    return t + " [agentref:" + (b.dataset.refused || 0) + "/" + (pg ? pg.querySelectorAll("[data-agentaskdeny]").length : 0) + "]" + stok();
+  }
+  /* census (OPENSIDIAN_CENSUS=1 only), #561: what the badge, the open feed and the app's toasts paint
+     next to what their theme reference paints, read fresh (not the cached copy the badge uses):
+     [agentsty:b=<bg>,<fg>,<bdw>,<bdc>,<x>,<y>,<w>,<h>,<ovf>|f=<same, the open feed>|sb=<bg>,<fg>,<bdw>,<bdc> (.status)
+     |m=<same, .ctxmenu>|pn=<bg>,<fg> (plugin .notice)|n=<bg>,<fg>,<has class notice> (#notice)
+     |u=<same, #updtoast as updToastShell builds it>|vw=<innerWidth>,<innerHeight>]  colours r.g.b, bdw px, ovf 1 = overflows */
+  function stok() {
+    const r = themeRefs(); if (!r) return "";
+    const c = a => a ? a.join(".") : "-", bx = o => o ? [c(o.bg), c(o.fg), o.bdw, c(o.bdc)].join(",") : "",
+      rect = e => { const q = e.getBoundingClientRect(); return [q.x, q.y, q.width, q.height].map(Math.round).join(",") + "," + (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? 1 : 0); },
+      ncard = e => { const o = boxCols(e); return o ? c(o.bg) + "," + c(o.fg) + "," + (e.classList.contains("notice") ? 1 : 0) : ""; }, out = [];
+    if (badge && !badge.hidden) out.push("b=" + bx(boxCols(badge)) + "," + rect(badge));
+    if (panel && !panel.hidden) out.push("f=" + bx(boxCols(panel)) + "," + rect(panel));
+    out.push("sb=" + bx(r.b), "m=" + bx(r.f), "pn=" + (r.pn ? c(r.pn.bg) + "," + c(r.pn.fg) : ""));
+    const n = document.getElementById("notice"); if (n) out.push("n=" + ncard(n));
+    let u = document.getElementById("updtoast");
+    if (u) out.push("u=" + ncard(u));
+    else if (typeof updToastShell === "function" && document.body) {
+      u = updToastShell(); u.style.cssText = "position:fixed!important;left:-10000px!important;visibility:hidden!important";
+      document.body.appendChild(u);
+      try { out.push("u=" + ncard(u)); } finally { u.remove(); }
+    }
+    out.push("vw=" + innerWidth + "," + innerHeight);
+    return " [agentsty:" + out.join("|") + "]";
   }
   // boot: the runtime may have started before this page listened — ask once the vault is bound
   (async () => {

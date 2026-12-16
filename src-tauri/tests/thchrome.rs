@@ -397,8 +397,13 @@ fn i344_notices_are_stock_inverted_cards() {
     assert_eq!(decl_in(&c, "LAYER 4", "--background-modifier-message"), "rgba(0,0,0,0.9)", "#344: stock default message background (oklch(0 0 0 / .9))");
     assert_eq!(decl_in(&c, "LAYER 4", "--text-on-message"), "#fafafa", "#344: stock notice ink is 250 in both modes");
     let n = rule(&c, "#notice");
-    assert!(n.contains("background: var(--background-modifier-message)") && n.contains("color: var(--text-on-message)") && n.contains("border: 0"),
-        "#344: the app's own notice is not the inverted card: {n}");
+    assert!(n.contains("border: 0"), "#344: the app's own notice grew a border: {n}");
+    // #561: the colours sit at zero specificity (shared with #updtoast) so a theme's .notice wins
+    let w = rule(&c, ":where(#notice, #updtoast)");
+    assert!(w.contains("background: var(--background-modifier-message)") && w.contains("color: var(--text-on-message)"),
+        "#344: the app's own notice is not the inverted card: {w}");
+    assert!(!n.contains("background") && !rule(&c, "#updtoast").contains("background"),
+        "#561: an id rule paints the notice/update toast and outranks theme .notice rules");
     let p = ui("plugins/plugins.css");
     let pn = rule(&p, ":where(.notice-container) .notice");
     assert!(pn.contains("background: var(--background-modifier-message)") && pn.contains("color: var(--text-on-message)") && pn.contains("border: 0"),

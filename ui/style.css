@@ -1532,9 +1532,12 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    token it publishes does NOT expire with the banner (dropTok's lesson: "no
    refusal happened" and "a refusal whose banner faded" must not look alike). */
 #notice { position: fixed; inset-inline-end: 12px; bottom: 12px; z-index: 71; max-width: 420px;
-          padding: 8px 12px; border-radius: 6px; border: 0;
-          background: var(--background-modifier-message); color: var(--text-on-message); font-size: 12px; line-height: 1.4;   /* #344: stock's inverted notice (dark card, light ink, both modes) */
+          padding: 8px 12px; border-radius: 6px; border: 0; font-size: 12px; line-height: 1.4;
           white-space: pre-line }
+/* #344: stock's inverted notice (dark card, light ink, both modes). #561: #notice and #updtoast carry
+   class "notice" like a plugin Notice; their colours sit at zero specificity, so a theme's own .notice
+   rules win over them exactly as over a plugin's Notice (plugins.css :where(.notice-container) .notice). */
+:where(#notice, #updtoast) { background: var(--background-modifier-message); color: var(--text-on-message) }
 #notice[hidden] { display: none }
 #saveerr:not([hidden]) ~ #notice, #dropmsg:not([hidden]) ~ #notice { bottom: 58px }
 
@@ -2968,7 +2971,7 @@ html.os-mac #stabs { padding-top: 30px }
    card (#notice above), top right under the title bar, never modal, never steals focus. */
 #updtoast { position: fixed; right: 12px; top: 48px; z-index: 71; max-width: 420px;
             display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: 6px;
-            background: var(--background-modifier-message); color: var(--text-on-message); font-size: 12px; line-height: 1.4 }
+            font-size: 12px; line-height: 1.4 }   /* colours: :where(#notice, #updtoast) above (#561) */
 #updtoast .updmsg { flex: 1 1 auto }
 #updtoast button { font: inherit; color: inherit; background: none; border: 1px solid currentColor; border-radius: 4px;
                    padding: 2px 8px; cursor: pointer; opacity: .9 }
