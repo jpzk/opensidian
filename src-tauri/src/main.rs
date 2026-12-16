@@ -147,6 +147,21 @@ fn hist_home() -> Option<PathBuf> {
     }
 }
 
+/// the home dir agent access keeps its state and the claim spool under, next to File
+/// recovery's store (hist_home); None = none. Windows: the token-resolved profile, never
+/// HOME and never `.` — `opensidian claim` and `--mcp` run with whatever environment the
+/// agent gives them, and those files would otherwise land in the CWD with its inherited ACL.
+fn agent_home() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        hist_home()
+    }
+    #[cfg(not(windows))]
+    {
+        Some(PathBuf::from(user_home()))
+    }
+}
+
 #[cfg(all(test, windows))]
 mod hist_home_tests {
     /// Windows has no HOME (an app started from the Start menu or Explorer never sees one), so
@@ -157,6 +172,23 @@ mod hist_home_tests {
         let p = crate::vaultlock::win_profile();
         assert!(p.is_some(), "no profile dir resolved");
         assert_eq!(super::hist_home(), p);
+    }
+
+    /// agent access state + the claim spool: the same token-resolved profile, not the env
+    #[test]
+    fn agent_state_and_claim_spool_are_under_the_profile_on_windows() {
+        let p = crate::vaultlock::win_profile();
+        assert!(p.is_some(), "no profile dir resolved");
+        assert_eq!(super::agent_home(), p);
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod agent_home_tests {
+    /// Linux / macOS: agent access keeps using HOME, exactly as before
+    #[test]
+    fn agent_state_and_claim_spool_stay_under_home_off_windows() {
+        assert_eq!(super::agent_home(), Some(std::path::PathBuf::from(super::user_home())));
     }
 }
 
@@ -7004,7 +7036,7 @@ fn agent_sync(app: &tauri::AppHandle) {
         let (persist_id, persist_folder) = (key.id.clone(), key.folder.clone());
         let conf = mcp::server::Conf {
             // next to File recovery's <app data>/history/<vault id>/, outside the vault
-            state_dir: Some(mcp::server::state_dir(&Path::new(&user_home()).join(migrate::NEW_DATA), &vault_id)),
+            state_dir: agent_home().map(|h| mcp::server::state_dir(&h.join(migrate::NEW_DATA), &vault_id)),
             vault_id,
             folder: key.folder.clone(),
             // Windows: without canonicalize's \\?\ prefix, the path the questions show
@@ -7068,7 +7100,9 @@ fn agent_sync(app: &tauri::AppHandle) {
     if made {
         // the spool is read on its own thread, never on the one that starts the app, and after
         // apply: claims are taken only while access is on for this vault
-        let (srt, dir) = (Arc::clone(rt), mcp::bridge::spool_dir(Path::new(&user_home())));
+        // no home (Windows: no profile resolved) = no spool to read
+        let Some(home) = agent_home() else { return };
+        let (srt, dir) = (Arc::clone(rt), mcp::bridge::spool_dir(&home));
         let spawned = std::thread::Builder::new().name("agent-spool".into()).spawn(move || {
             let n = srt.ingest_spool(&dir);
             if n > 0 {
@@ -10848,7 +10882,13 @@ fn main() {
         let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
         match argv.get(1).and_then(|a| a.to_str()) {
             Some("--mcp") => std::process::exit(mcp::bridge::main_mcp(&cfg_value(), &argv[2..])),
-            Some("claim") => std::process::exit(mcp::bridge::main_claim(Path::new(&user_home()), &argv[2..])),
+            Some("claim") => std::process::exit(match agent_home() {
+                Some(h) => mcp::bridge::main_claim(&h, &argv[2..]),
+                None => {
+                    eprintln!("opensidian: your profile folder cannot be found; the claim is not kept");
+                    1
+                }
+            }),
             _ => {}
         }
     }
