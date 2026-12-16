@@ -754,3 +754,17 @@ menu-files-deleted = ไฟล์ที่ลบ
 menu-files-moved = ไฟล์ที่ย้าย
 menu-folders = โฟลเดอร์
 menu-items = รายการ
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = ยินดีต้อนรับสู่ Opensidian
+intro-subtitle = โน้ตของคุณยังคงเป็น Markdown ธรรมดา ในโฟลเดอร์ที่คุณเป็นเจ้าของ
+intro-create = สร้างคลัง
+intro-open = เปิดโฟลเดอร์...
+intro-recent = คลังล่าสุด
+intro-search = ค้นหาคลัง
+intro-none = ไม่มีคลังที่ตรงกัน
+intro-tip = เคล็ดลับ: ลากโฟลเดอร์ใดก็ได้มาวางบนหน้าต่างนี้เพื่อเปิดเป็นคลัง
+intro-close = ปิด
+intro-newwin = เปิดในหน้าต่างใหม่
+intro-newwin-aria = เปิด { $name } ในหน้าต่างใหม่
+intro-more = ตัวเลือกเพิ่มเติม
+intro-more-aria = ตัวเลือกเพิ่มเติมสำหรับ { $name }

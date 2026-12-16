@@ -750,3 +750,17 @@ menu-files-deleted = файлов удалено
 menu-files-moved = файлов перемещено
 menu-folders = папок
 menu-items = элементов
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Добро пожаловать в Opensidian
+intro-subtitle = Ваши заметки остаются простым Markdown в папке, которая принадлежит вам.
+intro-create = Создать хранилище
+intro-open = Открыть папку...
+intro-recent = Недавние хранилища
+intro-search = Поиск хранилищ
+intro-none = Нет подходящих хранилищ.
+intro-tip = Совет: перетащите любую папку в это окно, чтобы открыть её как хранилище.
+intro-close = Закрыть
+intro-newwin = Открыть в новом окне
+intro-newwin-aria = Открыть { $name } в новом окне
+intro-more = Другие действия
+intro-more-aria = Другие действия для { $name }

@@ -754,3 +754,17 @@ menu-files-deleted = file dihapus
 menu-files-moved = file dipindahkan
 menu-folders = folder
 menu-items = item
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Selamat datang di Opensidian
+intro-subtitle = Catatan Anda tetap berupa Markdown biasa, di folder milik Anda.
+intro-create = Buat Vault
+intro-open = Buka Folder...
+intro-recent = Vault Terbaru
+intro-search = Cari vault
+intro-none = Tidak ada vault yang cocok.
+intro-tip = Tips: jatuhkan folder apa pun ke jendela ini untuk membukanya sebagai vault.
+intro-close = Tutup
+intro-newwin = Buka di jendela baru
+intro-newwin-aria = Buka { $name } di jendela baru
+intro-more = Opsi lainnya
+intro-more-aria = Opsi lainnya untuk { $name }

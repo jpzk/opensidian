@@ -754,3 +754,17 @@ menu-files-deleted = Dateien gelöscht
 menu-files-moved = Dateien verschoben
 menu-folders = Ordner
 menu-items = Elemente
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Willkommen bei Opensidian
+intro-subtitle = Deine Notizen bleiben einfaches Markdown, in einem Ordner, der dir gehört.
+intro-create = Tresor erstellen
+intro-open = Ordner öffnen...
+intro-recent = Zuletzt verwendete Tresore
+intro-search = Tresore durchsuchen
+intro-none = Kein Tresor passt.
+intro-tip = Tipp: Zieh einen beliebigen Ordner auf dieses Fenster, um ihn als Tresor zu öffnen.
+intro-close = Schließen
+intro-newwin = In neuem Fenster öffnen
+intro-newwin-aria = { $name } in neuem Fenster öffnen
+intro-more = Weitere Optionen
+intro-more-aria = Weitere Optionen für { $name }

@@ -754,3 +754,17 @@ menu-files-deleted = फ़ाइलें हटाई गईं
 menu-files-moved = फ़ाइलें ले जाई गईं
 menu-folders = फ़ोल्डर
 menu-items = आइटम
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian में आपका स्वागत है
+intro-subtitle = आपके नोट्स सादे Markdown में रहते हैं, आपके अपने फ़ोल्डर में।
+intro-create = वॉल्ट बनाएँ
+intro-open = फ़ोल्डर खोलें...
+intro-recent = हाल के वॉल्ट
+intro-search = वॉल्ट खोजें
+intro-none = कोई वॉल्ट मेल नहीं खाता।
+intro-tip = सुझाव: किसी भी फ़ोल्डर को वॉल्ट के रूप में खोलने के लिए उसे इस विंडो पर छोड़ें।
+intro-close = बंद करें
+intro-newwin = नई विंडो में खोलें
+intro-newwin-aria = { $name } को नई विंडो में खोलें
+intro-more = और विकल्प
+intro-more-aria = { $name } के लिए और विकल्प

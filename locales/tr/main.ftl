@@ -754,3 +754,17 @@ menu-files-deleted = dosya silindi
 menu-files-moved = dosya taşındı
 menu-folders = klasör
 menu-items = öğe
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian’a hoş geldiniz
+intro-subtitle = Notlarınız size ait bir klasörde düz Markdown olarak kalır.
+intro-create = Kasa oluştur
+intro-open = Klasör aç...
+intro-recent = Son kasalar
+intro-search = Kasalarda ara
+intro-none = Eşleşen kasa yok.
+intro-tip = İpucu: Bir klasörü kasa olarak açmak için bu pencereye bırakın.
+intro-close = Kapat
+intro-newwin = Yeni pencerede aç
+intro-newwin-aria = { $name } kasasını yeni pencerede aç
+intro-more = Diğer seçenekler
+intro-more-aria = { $name } için diğer seçenekler

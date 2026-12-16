@@ -754,3 +754,17 @@ menu-files-deleted = فائلیں حذف ہوئیں
 menu-files-moved = فائلیں منتقل ہوئیں
 menu-folders = فولڈر
 menu-items = آئٹم
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian میں خوش آمدید
+intro-subtitle = آپ کے نوٹس سادہ Markdown میں رہتے ہیں، آپ کے اپنے فولڈر میں۔
+intro-create = والٹ بنائیں
+intro-open = فولڈر کھولیں...
+intro-recent = حالیہ والٹس
+intro-search = والٹس تلاش کریں
+intro-none = کوئی والٹ مماثل نہیں۔
+intro-tip = مشورہ: کسی بھی فولڈر کو والٹ کے طور پر کھولنے کے لیے اسے اس ونڈو پر چھوڑیں۔
+intro-close = بند کریں
+intro-newwin = نئی ونڈو میں کھولیں
+intro-newwin-aria = { $name } کو نئی ونڈو میں کھولیں
+intro-more = مزید اختیارات
+intro-more-aria = { $name } کے لیے مزید اختیارات

@@ -88,32 +88,39 @@
   <div id="rpane-props" class="spane" hidden><div class="rhead" id="propshead"></div><div id="propslist" class="rlist"></div></div>
   <div id="rpane-cal" class="spane" hidden></div>
 </div>
-<div id="picker" hidden>
-  <div id="pcard" class="modal">
-    <button id="p-close" title="Close" hidden><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
-    <div id="ptitle"><img id="plogo" data-src="logo.svg" alt="" width="36" height="36"><span id="ptname">Opensidian</span></div>
+<div id="picker" hidden role="region" aria-labelledby="ptname">
+  <!-- #577 intro screen: the picker FILLS the window (no card, no backdrop). Colours are its own (base light/dark
+       tokens written out, keyed off :root[data-theme]); while it shows, vault themes + CSS snippets are switched
+       off (main.js pickerCssGate). -->
+  <button id="p-close" data-i18n-title="intro-close" data-i18n-aria-label="intro-close" title="Close" aria-label="Close" hidden><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
+  <div id="pcard">
+    <div id="ptitle"><img id="plogo" data-src="logo.svg" alt="" width="96" height="96"><h1 id="ptname" data-i18n="intro-welcome">Welcome to Opensidian</h1></div>
+    <p id="psubt" data-i18n="intro-subtitle">Your notes stay plain Markdown, in a folder you own.</p>
     <div id="p-actions">
-      <div class="prow">
-        <div class="ptext"><b>Create new vault</b><span>Create a new vault under a folder.</span></div>
-        <button id="p-create" class="mod-cta">Create</button>
+      <div id="p-main">
+        <button id="p-create" class="mod-cta" type="button"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span data-i18n="intro-create">Create Vault</span></button>
+        <button id="p-open" type="button"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 3.5h4l1.5 1.6h6.9v7.4H1.8z"/></svg><span data-i18n="intro-open">Open Folder...</span></button>
       </div>
-      <div class="prow">
-        <div class="ptext"><b>Open folder as vault</b><span>Choose an existing folder of Markdown files.</span></div>
-        <button id="p-open">Open</button>
+      <div id="p-rhead">
+        <h2 id="p-rtitle"><span data-i18n="intro-recent">Recent Vaults</span><span id="p-count" hidden></span></h2>
+        <label id="p-find"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input id="p-search" type="search" spellcheck="false" autocomplete="off" data-i18n-placeholder="intro-search" data-i18n-aria-label="intro-search" placeholder="Search vaults" aria-label="Search vaults" aria-controls="p-recent"></label>
       </div>
-      <ul id="p-recent"></ul>
+      <ul id="p-recent" aria-labelledby="p-rtitle"></ul>
+      <p id="p-none" data-i18n="intro-none" hidden>No vaults match.</p>
+      <div id="p-note" role="status" aria-live="polite"></div>
     </div>
     <div id="p-sub" hidden>
       <input id="p-name" placeholder="Vault name" hidden>
       <input id="p-path" spellcheck="false" title="location">
       <ul id="p-dirs"></ul>
-      <div id="p-err"></div>
+      <div id="p-err" role="alert"></div>
       <div id="p-btns">
         <button id="p-back">Back</button>
         <button id="p-go"></button>
         <button id="p-gonew" hidden></button>
       </div>
     </div>
+    <p id="p-tip" data-i18n="intro-tip">Tip: drop any folder onto this window to open it as a vault.</p>
   </div>
 </div>
 <div id="saveerr" hidden></div><!-- F1 dataloss: a save that did not land is never silent -->

@@ -750,3 +750,17 @@ menu-files-deleted = ファイルを削除しました
 menu-files-moved = ファイルを移動しました
 menu-folders = フォルダー
 menu-items = 項目
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian へようこそ
+intro-subtitle = ノートはあなたのフォルダーに、プレーンな Markdown のまま保存されます。
+intro-create = 保管庫を作成
+intro-open = フォルダーを開く...
+intro-recent = 最近の保管庫
+intro-search = 保管庫を検索
+intro-none = 一致する保管庫はありません。
+intro-tip = ヒント: フォルダーをこのウィンドウにドロップすると、保管庫として開けます。
+intro-close = 閉じる
+intro-newwin = 新しいウィンドウで開く
+intro-newwin-aria = { $name } を新しいウィンドウで開く
+intro-more = その他のオプション
+intro-more-aria = { $name } のその他のオプション

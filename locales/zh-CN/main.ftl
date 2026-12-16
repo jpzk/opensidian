@@ -750,3 +750,17 @@ menu-files-deleted = 个文件已删除
 menu-files-moved = 个文件已移动
 menu-folders = 个文件夹
 menu-items = 项
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = 欢迎使用 Opensidian
+intro-subtitle = 你的笔记始终是纯 Markdown，保存在你自己的文件夹中。
+intro-create = 创建仓库
+intro-open = 打开文件夹...
+intro-recent = 最近的仓库
+intro-search = 搜索仓库
+intro-none = 没有匹配的仓库。
+intro-tip = 提示：将任意文件夹拖放到此窗口，即可将其作为仓库打开。
+intro-close = 关闭
+intro-newwin = 在新窗口中打开
+intro-newwin-aria = 在新窗口中打开 { $name }
+intro-more = 更多选项
+intro-more-aria = { $name } 的更多选项

@@ -754,3 +754,17 @@ menu-files-deleted = ملفات حُذفت
 menu-files-moved = ملفات نُقلت
 menu-folders = مجلدات
 menu-items = عناصر
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = مرحبًا بك في Opensidian
+intro-subtitle = تبقى ملاحظاتك بصيغة Markdown بسيطة، في مجلد تملكه.
+intro-create = إنشاء خزنة
+intro-open = فتح مجلد...
+intro-recent = الخزائن الأخيرة
+intro-search = البحث في الخزائن
+intro-none = لا توجد خزنة مطابقة.
+intro-tip = نصيحة: أفلِت أي مجلد على هذه النافذة لفتحه كخزنة.
+intro-close = إغلاق
+intro-newwin = فتح في نافذة جديدة
+intro-newwin-aria = فتح { $name } في نافذة جديدة
+intro-more = خيارات إضافية
+intro-more-aria = خيارات إضافية لـ { $name }

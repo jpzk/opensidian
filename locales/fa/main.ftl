@@ -754,3 +754,17 @@ menu-files-deleted = فایل حذف شد
 menu-files-moved = فایل منتقل شد
 menu-folders = پوشه
 menu-items = مورد
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = به Opensidian خوش آمدید
+intro-subtitle = یادداشت‌های شما به‌صورت Markdown ساده، در پوشه‌ای که مال شماست، می‌مانند.
+intro-create = ساخت گاوصندوق
+intro-open = باز کردن پوشه...
+intro-recent = گاوصندوق‌های اخیر
+intro-search = جست‌وجوی گاوصندوق‌ها
+intro-none = هیچ گاوصندوقی مطابقت ندارد.
+intro-tip = نکته: هر پوشه‌ای را روی این پنجره رها کنید تا به‌عنوان گاوصندوق باز شود.
+intro-close = بستن
+intro-newwin = باز کردن در پنجرهٔ جدید
+intro-newwin-aria = باز کردن { $name } در پنجرهٔ جدید
+intro-more = گزینه‌های بیشتر
+intro-more-aria = گزینه‌های بیشتر برای { $name }

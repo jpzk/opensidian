@@ -754,3 +754,17 @@ menu-files-deleted = arquivos excluídos
 menu-files-moved = arquivos movidos
 menu-folders = pastas
 menu-items = itens
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Boas-vindas ao Opensidian
+intro-subtitle = Suas notas continuam em Markdown simples, em uma pasta que é sua.
+intro-create = Criar cofre
+intro-open = Abrir pasta...
+intro-recent = Cofres recentes
+intro-search = Pesquisar cofres
+intro-none = Nenhum cofre corresponde.
+intro-tip = Dica: solte qualquer pasta nesta janela para abri-la como cofre.
+intro-close = Fechar
+intro-newwin = Abrir em nova janela
+intro-newwin-aria = Abrir { $name } em nova janela
+intro-more = Mais opções
+intro-more-aria = Mais opções para { $name }

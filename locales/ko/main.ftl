@@ -750,3 +750,17 @@ menu-files-deleted = 파일 삭제됨
 menu-files-moved = 파일 이동됨
 menu-folders = 폴더
 menu-items = 항목
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian에 오신 것을 환영합니다
+intro-subtitle = 노트는 내가 소유한 폴더에 일반 Markdown으로 남습니다.
+intro-create = 보관소 만들기
+intro-open = 폴더 열기...
+intro-recent = 최근 보관소
+intro-search = 보관소 검색
+intro-none = 일치하는 보관소가 없습니다.
+intro-tip = 팁: 폴더를 이 창에 끌어다 놓으면 보관소로 열 수 있습니다.
+intro-close = 닫기
+intro-newwin = 새 창에서 열기
+intro-newwin-aria = 새 창에서 { $name } 열기
+intro-more = 추가 옵션
+intro-more-aria = { $name } 추가 옵션

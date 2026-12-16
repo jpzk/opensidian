@@ -754,3 +754,17 @@ menu-files-deleted = קבצים נמחקו
 menu-files-moved = קבצים הועברו
 menu-folders = תיקיות
 menu-items = פריטים
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = ברוכים הבאים ל-Opensidian
+intro-subtitle = הפתקים שלך נשארים Markdown פשוט, בתיקייה שבבעלותך.
+intro-create = יצירת כספת
+intro-open = פתיחת תיקייה...
+intro-recent = כספות אחרונות
+intro-search = חיפוש כספות
+intro-none = אין כספת תואמת.
+intro-tip = טיפ: גררו תיקייה כלשהי לחלון הזה כדי לפתוח אותה ככספת.
+intro-close = סגירה
+intro-newwin = פתיחה בחלון חדש
+intro-newwin-aria = פתיחת { $name } בחלון חדש
+intro-more = אפשרויות נוספות
+intro-more-aria = אפשרויות נוספות עבור { $name }

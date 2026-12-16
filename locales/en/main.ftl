@@ -756,3 +756,17 @@ menu-files-deleted = files deleted
 menu-files-moved = files moved
 menu-folders = folders
 menu-items = items
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Welcome to Opensidian
+intro-subtitle = Your notes stay plain Markdown, in a folder you own.
+intro-create = Create Vault
+intro-open = Open Folder...
+intro-recent = Recent Vaults
+intro-search = Search vaults
+intro-none = No vaults match.
+intro-tip = Tip: drop any folder onto this window to open it as a vault.
+intro-close = Close
+intro-newwin = Open in new window
+intro-newwin-aria = Open { $name } in a new window
+intro-more = More options
+intro-more-aria = More options for { $name }

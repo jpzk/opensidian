@@ -754,3 +754,17 @@ menu-files-deleted = fichiers supprimés
 menu-files-moved = fichiers déplacés
 menu-folders = dossiers
 menu-items = éléments
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Bienvenue dans Opensidian
+intro-subtitle = Vos notes restent du Markdown simple, dans un dossier qui vous appartient.
+intro-create = Créer un coffre
+intro-open = Ouvrir un dossier...
+intro-recent = Coffres récents
+intro-search = Rechercher des coffres
+intro-none = Aucun coffre ne correspond.
+intro-tip = Astuce : déposez un dossier sur cette fenêtre pour l’ouvrir comme coffre.
+intro-close = Fermer
+intro-newwin = Ouvrir dans une nouvelle fenêtre
+intro-newwin-aria = Ouvrir { $name } dans une nouvelle fenêtre
+intro-more = Plus d’options
+intro-more-aria = Plus d’options pour { $name }

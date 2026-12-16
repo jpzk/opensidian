@@ -754,3 +754,17 @@ menu-files-deleted = tệp đã xóa
 menu-files-moved = tệp đã di chuyển
 menu-folders = thư mục
 menu-items = mục
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Chào mừng đến với Opensidian
+intro-subtitle = Ghi chú của bạn vẫn là Markdown thuần, trong một thư mục của chính bạn.
+intro-create = Tạo kho
+intro-open = Mở thư mục...
+intro-recent = Kho gần đây
+intro-search = Tìm kho
+intro-none = Không có kho nào khớp.
+intro-tip = Mẹo: thả bất kỳ thư mục nào vào cửa sổ này để mở nó như một kho.
+intro-close = Đóng
+intro-newwin = Mở trong cửa sổ mới
+intro-newwin-aria = Mở { $name } trong cửa sổ mới
+intro-more = Tùy chọn khác
+intro-more-aria = Tùy chọn khác cho { $name }

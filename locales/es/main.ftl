@@ -750,3 +750,17 @@ menu-files-deleted = archivos eliminados
 menu-files-moved = archivos movidos
 menu-folders = carpetas
 menu-items = elementos
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Te damos la bienvenida a Opensidian
+intro-subtitle = Tus notas siguen siendo Markdown simple, en una carpeta que es tuya.
+intro-create = Crear bóveda
+intro-open = Abrir carpeta...
+intro-recent = Bóvedas recientes
+intro-search = Buscar bóvedas
+intro-none = Ninguna bóveda coincide.
+intro-tip = Consejo: suelta cualquier carpeta en esta ventana para abrirla como bóveda.
+intro-close = Cerrar
+intro-newwin = Abrir en una ventana nueva
+intro-newwin-aria = Abrir { $name } en una ventana nueva
+intro-more = Más opciones
+intro-more-aria = Más opciones para { $name }

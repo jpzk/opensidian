@@ -14888,6 +14888,44 @@ function base(p) { return p.replace(/\/+$/, "").split("/").pop() || p; }
 const VAULT_SEP_WIN = /Win/.test(navigator.platform);
 function vaultName(p) { return VAULT_SEP_WIN ? (p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p) : base(p); }
 
+/* #577 intro screen: errors and notices. #p-err is the sub-view's line (create / open browser);
+   #p-note is the main screen's (row open refused, drop refused, rename refused, ...). One message
+   goes to both, so whichever view is up shows it and the vargerr census keeps reading #p-err. */
+function pErr(msg) { $("p-err").textContent = msg; $("p-note").textContent = msg; }
+/* #577: no vault THEME and no CSS SNIPPET paints the intro screen. While #picker shows, every vault
+   sheet (theme, its bridge + derived defaults, each snippet) is switched off with media="not all"
+   and switched back when it hides; a sheet injected meanwhile (hot reload) is caught by the head
+   observer. The screen's own colours are written out per base mode (style.css #picker), so it
+   reads only :root[data-theme] — the app/system light/dark choice — and our accent. */
+const PICKER_CSS = "#vault-theme, #vault-bridge, #vault-derivdef, style[data-snip]";
+function pickerCssGate(on) {
+  for (const el of document.head.querySelectorAll(PICKER_CSS)) {
+    if (on && !el.hasAttribute("data-pgate")) {
+      el.setAttribute("data-pgate", el.getAttribute("media") ?? "\u0000");
+      el.setAttribute("media", "not all");
+    } else if (!on && el.hasAttribute("data-pgate")) {
+      const m = el.getAttribute("data-pgate");
+      if (m === "\u0000") el.removeAttribute("media"); else el.setAttribute("media", m);
+      el.removeAttribute("data-pgate");
+    }
+  }
+}
+{
+  const pk = $("picker");
+  const sync = () => pickerCssGate(!pk.hidden);
+  new MutationObserver(sync).observe(pk, { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(() => { if (!pk.hidden) pickerCssGate(true); }).observe(document.head, { childList: true });
+  sync();
+}
+/* home shortened to "~" for DISPLAY only; every action uses the full path (row dataset.path) */
+let pHome = null;
+function pTilde(p) {
+  const h = (pHome || "").replace(/[\\/]+$/, "");
+  if (!h) return p;
+  if (p === h) return "~";
+  const sep = p.charAt(h.length);
+  return p.startsWith(h) && (sep === "/" || (VAULT_SEP_WIN && sep === "\\")) ? "~" + p.slice(h.length) : p;
+}
 function showPicker() {
   if (window.osUncover) osUncover();   // ftree-fast (ui/boot.js): the picker window was never hidden; no boot cover over it
   pmode = null;
@@ -14900,7 +14938,7 @@ function showPicker() {
   if (lg && !lg.getAttribute("src")) lg.src = lg.dataset.src;
   $("p-actions").style.display = "";
   $("p-sub").hidden = true;
-  $("p-err").textContent = "";
+  pErr("");
   $("p-close").hidden = !vaultPath;
   loadRecent();
 }
@@ -14910,33 +14948,100 @@ function showPicker() {
 // updateTitle() in that window published a partial [precent:] (the vaultbleed "X not in the recent
 // rows" flake). While a load is in flight #p-recent carries data-loading and census.js publishes
 // [precent:~loading] / [prow:~loading] instead of a list; a newer call supersedes an older one.
+// #577: a row = name + "~"-shortened path (full path in li.dataset.path and the tooltip), an
+// "open in new window" button and a "⋮" row-menu button. Click / Enter opens; right-click,
+// the Menu key or Shift+F10 opens the row menu; F2 renames; Up/Down walk the visible rows.
+const P_NEWWIN_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="9" height="9" rx="1.5"/><path d="M5 5V3.5A1.5 1.5 0 0 1 6.5 2h6A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H11"/></svg>';
+const P_MORE_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3.5" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="8" cy="12.5" r="1.4"/></svg>';
 let recentGen = 0;
 async function loadRecent() {
   const ul = $("p-recent"), gen = ++recentGen;
   ul.dataset.loading = "1";
   let ps;
-  try { ps = await inv("recent_vaults"); }
+  try {
+    if (pHome == null) pHome = await inv("home_dir").catch(() => "");
+    ps = await inv("recent_vaults");
+  }
   catch (e) { if (gen === recentGen) delete ul.dataset.loading; throw e; }
   if (gen !== recentGen) return;           // a newer loadRecent owns the list
   const frag = document.createDocumentFragment();
   for (const p of ps) {
-    const li = document.createElement("li");
-    li.innerHTML = "<b></b><span></span>";
-    li.querySelector("b").textContent = vaultName(p);
-    li.querySelector("span").textContent = p;
+    const li = document.createElement("li"), nm = vaultName(p);
+    li.dataset.path = p; li.tabIndex = 0;
+    li.innerHTML = '<div class="pr-t"><b></b><span></span></div>';
+    li.querySelector("b").textContent = nm;
+    const sp = li.querySelector("span");
+    sp.textContent = pTilde(p); sp.title = p; sp.dir = "ltr";
+    li.setAttribute("aria-label", nm + ", " + p);
     li.onclick = () => openVault(p, true);  // boot picker: bind; open window: SWITCH (new process)
-    if (vaultPath) {                         // vaultbleed: "open in new window" keeps this one
-      const nw = document.createElement("button");
-      nw.className = "p-newwin"; nw.title = "Open in new window"; nw.textContent = "⧉";
-      nw.onclick = e => { e.stopPropagation(); openVault(p, false); };
-      li.appendChild(nw);
-    }
+    const nw = document.createElement("button");
+    nw.type = "button"; nw.className = "p-newwin"; nw.innerHTML = P_NEWWIN_SVG;
+    nw.title = I18N.t("intro-newwin"); nw.setAttribute("aria-label", I18N.t("intro-newwin-aria", { name: nm }));
+    nw.onclick = e => { e.stopPropagation(); pOpenNew(p); };
+    const mb = document.createElement("button");
+    mb.type = "button"; mb.className = "p-more"; mb.innerHTML = P_MORE_SVG;
+    mb.title = I18N.t("intro-more"); mb.setAttribute("aria-label", I18N.t("intro-more-aria", { name: nm }));
+    mb.setAttribute("aria-haspopup", "menu"); mb.setAttribute("aria-expanded", "false");
+    mb.onclick = e => { e.stopPropagation(); if (typeof pRowMenu === "function") pRowMenu(li, mb); };
+    li.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); if (typeof pRowMenu === "function") pRowMenu(li, null, e.clientX, e.clientY); };
+    li.onkeydown = e => pRowKey(e, li);
+    li.append(nw, mb);
     frag.appendChild(li);
   }
   ul.replaceChildren(frag);
   delete ul.dataset.loading;
+  pFilter();
   if (vaultPath) { try { updateTitle(); } catch (_) {} }   // brand: publish [precent:] once the rows exist (async); never at the boot picker, whose window must stay untitled by the census
 }
+/* a second window for a recent vault, from the boot picker too: this window stays where it is.
+   The backend keeps one window per vault (focuses the one that has it). */
+async function pOpenNew(p) {
+  if (vaultPath) return openVault(p, false);
+  pErr("");
+  try { await inv("open_vault_window", { path: p, replace: false }); }
+  catch (err) { pErr(String(err)); }
+}
+function pRows(all) { return [...$("p-recent").children].filter(li => all || !li.hidden); }
+function pRowKey(e, li) {
+  if (e.target !== li) return;             // the row's own buttons keep their keys
+  const rows = pRows(), i = rows.indexOf(li);
+  if (e.key === "Enter") { e.preventDefault(); li.click(); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const n = rows[i + (e.key === "ArrowDown" ? 1 : -1)];
+    if (n) n.focus(); else if (e.key === "ArrowUp") $("p-search").focus();
+  }
+  else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); if (typeof pRowMenu === "function") pRowMenu(li, li.querySelector(".p-more")); }
+  else if (e.key === "F2") { e.preventDefault(); if (typeof pRename === "function") pRename(li); }
+  else if (e.key === "Delete") { e.preventDefault(); if (typeof pForget === "function") pForget(li); }
+  if (e.defaultPrevented) e.stopPropagation();   // handled here: no app hotkey (F2 = rename note, ...) behind the picker
+}
+/* the search field filters by name AND by full path, case-insensitive, as you type */
+function pFilter() {
+  const q = $("p-search").value.trim().toLocaleLowerCase();
+  const rows = pRows(true);
+  let shown = 0;
+  for (const li of rows) {
+    const p = li.dataset.path, hit = !q || vaultName(p).toLocaleLowerCase().includes(q) || p.toLocaleLowerCase().includes(q) || pTilde(p).toLocaleLowerCase().includes(q);
+    li.hidden = !hit; if (hit) shown++;
+  }
+  $("p-none").hidden = !(q && rows.length && !shown);
+  $("p-recent").hidden = !shown;
+  pCount();
+}
+/* "Recent Vaults · N": the count shows once the list is long enough to scroll inside its card */
+function pCount() {
+  const ul = $("p-recent"), c = $("p-count"), n = pRows(true).length;
+  c.textContent = " · " + n;
+  c.hidden = !(n && (ul.scrollHeight > ul.clientHeight + 1 || $("p-search").value.trim()));
+}
+$("p-search").addEventListener("input", pFilter);
+$("p-search").addEventListener("keydown", e => {
+  if (e.key === "ArrowDown") { const r = pRows()[0]; if (r) { e.preventDefault(); r.focus(); } }
+  else if (e.key === "Enter") { const r = pRows(); if (r.length === 1) { e.preventDefault(); r[0].click(); } }
+  else if (e.key === "Escape" && $("p-search").value) { e.preventDefault(); e.stopPropagation(); $("p-search").value = ""; pFilter(); }
+});
+new ResizeObserver(() => { if (!$("picker").hidden) pCount(); }).observe($("p-recent"));
 async function browseTo(p) {
   const dirs = await inv("list_dirs", { path: p });
   bpath = p;
@@ -14962,7 +15067,7 @@ async function enterMode(m) {
   $("p-go").textContent = m === "create" ? "Create vault" : "Open this folder";
   $("p-gonew").hidden = !vaultPath;          // vaultbleed: open/create in a NEW window, keep this one
   $("p-gonew").textContent = m === "create" ? "Create in new window" : "Open in new window";
-  $("p-err").textContent = "";
+  pErr("");
   await browseTo(await inv("home_dir"));
   if (OS_WIN) return winFolderMode(m);
   (m === "create" ? $("p-name") : $("p-path")).focus();
@@ -14984,8 +15089,8 @@ async function enterMode(m) {
 async function winBrowse() {
   let p = null;
   try { p = await inv("pick_folder", { title: pmode === "create" ? "Choose where to create the vault" : "Open folder as vault", start: bpath || null }); }
-  catch (err) { $("p-err").textContent = String(err); return null; }
-  if (p) { bpath = p; $("p-path").value = p; $("p-err").textContent = ""; }
+  catch (err) { pErr(String(err)); return null; }
+  if (p) { bpath = p; $("p-path").value = p; pErr(""); }
   return p;
 }
 async function winFolderMode(m) {
@@ -15020,10 +15125,10 @@ $("p-name").onkeydown = e => { if (e.key === "Enter") $("p-go").click(); };
    then the backend spawns the new process and exits this one. On a refused
    spawn nothing was lost (the flush is harmless) and the window stays. */
 async function openVault(p, replace) {
-  $("p-err").textContent = "";
+  pErr("");
   if (!vaultPath) {
     try { vaultPath = await inv("pick_vault", { path: p }); }
-    catch (err) { $("p-err").textContent = String(err); return; }
+    catch (err) { pErr(String(err)); return; }
     $("picker").hidden = true;
     await enterVault();
     return;
@@ -15040,7 +15145,7 @@ async function openVault(p, replace) {
     if (lost.length) {
       document.body.inert = false;
       console.error("[vaultwin] switch refused: unsaved " + lost.join(", "));
-      $("p-err").textContent = "Not switching: " + lost.join(", ") + " could not be saved to this vault (see the banner). This window stays open with the edit.";
+      pErr("Not switching: " + lost.join(", ") + " could not be saved to this vault (see the banner). This window stays open with the edit.");
       return;
     }
   }
@@ -15049,7 +15154,7 @@ async function openVault(p, replace) {
   // stays on screen but takes no input: an edit typed now would land after
   // the flush above and die with the process.
   try { await inv("open_vault_window", { path: p, replace }); }
-  catch (err) { document.body.inert = false; $("p-err").textContent = String(err); return; }
+  catch (err) { document.body.inert = false; pErr(String(err)); return; }
   $("picker").hidden = true;
 }
 async function pickerGo(replace) {
@@ -15063,7 +15168,7 @@ async function pickerGo(replace) {
         return;
       }
       p = await inv("create_vault_dir", { parent: bpath, name: $("p-name").value });
-    } catch (err) { $("p-err").textContent = String(err); return; }
+    } catch (err) { pErr(String(err)); return; }
   }
   await openVault(p, replace);
 }
@@ -15404,7 +15509,7 @@ function sgearTok() {
     // the BOOT picker's window stays untitled by the census (no 'panes:', see
     // loadRecent) — so the reason is published as "opensidian [vault:-]
     // [vargerr:...]" only, never the pane census
-    $("p-err").textContent = bootNote; const pt = CENSUS_ON ? "Opensidian" + vargTok() : "Opensidian"; /* census-gate */ document.title = pt; pushTitle(pt); } }
+    pErr(bootNote); const pt = CENSUS_ON ? "Opensidian" + vargTok() : "Opensidian"; /* census-gate */ document.title = pt; pushTitle(pt); } }
   // R30 / T2: the table AND the nav DOM are warmed off the open path — the nav is
   // 19 entries that never change, so building it at boot into the hidden modal
   // takes the only unavoidable DOM work out of the open keystroke. The pane stays
