@@ -18070,6 +18070,7 @@ function introTok() {
   const pk = $("picker");
   if (!pk || pk.hidden) return "";
   const q = s => String(s == null ? "" : s).replace(/[[\]|;@\/=]/g, " ").trim().slice(0, 80);
+  const qn = s => String(s == null ? "" : s).replace(/[[\]|;]/g, " ").slice(0, 160);   // the notice verbatim (paths keep their "/"): only the token's own delimiters [ ] | ; are blanked
   const vis = e => !!e && e.getClientRects().length > 0;
   const R = e => vis(e) ? psgR(e) : "-";
   const C = e => { if (!vis(e)) return "-"; const r = e.getBoundingClientRect(); return Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2); };
@@ -18130,7 +18131,7 @@ function introTok() {
     ";cnt=" + ($("p-count").hidden ? "-" : q($("p-count").textContent.replace(/[^\d]/g, ""))) + ";hd=" + R($("p-rhead")) +
     ";ls=" + (vis(ul) ? psgR(ul) + "," + Math.round(ul.scrollTop) + "," + ul.scrollHeight + "," + ul.clientHeight : "-") +
     ";rw=" + rw + ";mn=" + mn + ";rn=" + (vis(ren) ? C(ren) + "," + q(ren.value) : "-") +
-    ";nt=" + (nt.textContent ? (nt.dataset.kind || "err") + ":" + q(nt.textContent) : "-") + ";fo=" + fo + ";fv=" + fv +
+    ";nt=" + (nt.textContent ? (nt.dataset.kind || "err") + ":" + qn(nt.textContent) : "-") + ";fo=" + fo + ";fv=" + fv +
     ";vs=" + vs.length + "," + vs.filter(e => e.getAttribute("media") === "not all").length + "," + (vs.map(e => e.id || "snip").join(" ") || "-") +
     ";sub=" + ($("p-sub").hidden ? "-" : (pmode || "sub") + "@" + C($("p-name")) + "@" + C($("p-path")) + "@" + C($("p-go"))) + ";err=" + q($("p-err").textContent) + ";dir=" + cs(pk).direction + "]";
 }
