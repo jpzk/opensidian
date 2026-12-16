@@ -1610,7 +1610,7 @@ function bmIndentTok() {
 const bmRenTok = () => (bmRenaming === null ? "" :
   " [bmren:" + String(($("bmren") && $("bmren").value) || "").replace(/[|\]]/g, "") + "]");
 function bmSync() {                        // the flat view every non-pane caller uses
-  bmCache = bmTree.filter(r => r.kind === "f" && !r.path && !r.graph).map(r => r.name);   // issue #44/#31: a PDF, canvas, plugin-file or graph row is no note name (== list_bookmarks)
+  bmCache = bmTree.filter(r => r.kind === "f" && !r.path && !r.graph && !r.folder).map(r => r.name);   // issue #44/#31: a PDF, canvas, plugin-file or graph row is no note name (== list_bookmarks)
 }
 const BM_ICON_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>';
 // a group row carries a CHEVRON where a file row carries its bookmark glyph, at
@@ -2064,8 +2064,11 @@ function bmRowMenu(e, nm, ix) {             // right-click a FILE .bmrow -> Obsi
   // never through a note tab (openNewTab/mkTab would read "<path>.md"); its Remove toggles that path (rust drops the Pdf node)
   const pdf = !!(bmTree[ix] && bmTree[ix].pdf && bmTree[ix].name === nm);
   // issue #31: a graph row (no file behind it) and a canvas / plugin-file row (a vault PATH) open through bmOpenRow
-  const vr = bmTree[ix] && bmTree[ix].name === nm && !pdf && (bmTree[ix].graph || bmTree[ix].path) ? bmTree[ix] : null;
-  if (vr) {
+  const vr = bmTree[ix] && bmTree[ix].name === nm && !pdf && (bmTree[ix].graph || bmTree[ix].path || bmTree[ix].folder) ? bmTree[ix] : null;
+  if (vr && vr.folder) {                   // #579: a folder bookmark opens nothing — its click reveals the folder
+    item(I18N.m("Open in new tab"), null, "A folder bookmark opens no tab: click the row to reveal the folder");
+    item(I18N.m("Open to the right"), null, "A folder bookmark opens no tab: click the row to reveal the folder");
+  } else if (vr) {
     item(I18N.m("Open in new tab"), () => bmOpenRow(vr, { ctrlKey: true, metaKey: true }));
     if (vr.path && Ed.isImg(vr.name)) item(I18N.m("Open to the right"), () => openImage(vr.name, null, "split"));   // issue #102: an image bookmark opens the image view to the right
     else if (vr.path && Ed.isAudio(vr.name)) item(I18N.m("Open to the right"), () => openAudio(vr.name, null, "split"));   // issue #140: a recording, the audio view
@@ -2081,6 +2084,7 @@ function bmRowMenu(e, nm, ix) {             // right-click a FILE .bmrow -> Obsi
        hasGrp ? null : "Edit bookmark chooses a GROUP and this pane has none — right-click the pane background to create one");
   sep();
   if (vr && vr.graph) item(I18N.m("Reveal file in navigation"), null, "A graph bookmark has no file behind it");   // issue #31
+  else if (vr && vr.folder) item(I18N.m("Reveal file in navigation"), () => bmRevealFolder(nm));   // #579
   else item(I18N.m("Reveal file in navigation"), () => bmReveal(nm));              // WIRED: bmReveal — setPane("files") + the explorer row's focus ring (R9.3 pane switch, treeRows)
   sep();
   item(I18N.m("Remove"), () => { if (vr) bmApply("bm_remove", { ix }); else if (pdf) toggleBm(nm, true); else if (bmCache.includes(nm)) toggleBm(nm); });   // issue #31: a graph / canvas row is removed BY ROW (bm_remove)
@@ -2156,6 +2160,28 @@ function bmReveal(nm) {
   revealInfo = r ? nm.replace(/[|\]:]/g, "") : "";
   updateTitle();
 }
+/* #579: a FOLDER bookmark's click / Reveal: the Files pane, every ancestor unfolded (as a folder click would), the
+   ring on the folder row. A folder that is gone is a notice, never a create. [bmrv:<path>] as bmReveal. */
+function bmRevealFolder(p) {
+  setPane("files");
+  treeBuildPath(p + "/_");                     // builds the folder's own level and every ancestor's
+  const rowOf = d => [...document.querySelectorAll("#tree .trow.folder")].find(e => e.dataset.folder === d);
+  const parts = p.split("/");
+  for (let i = 1; i < parts.length; i++) {
+    const a = parts.slice(0, i).join("/"), ar = rowOf(a);
+    if (!ar || unfold.has(a)) continue;
+    unfold.add(a);
+    ar.classList.add("open");
+    if (ar.nextElementSibling && ar.nextElementSibling.classList.contains("tkids")) ar.nextElementSibling.classList.remove("collapsed");
+  }
+  lsTouch();
+  document.querySelectorAll("#tree .trow.revealed").forEach(r => r.classList.remove("revealed"));
+  const r = rowOf(p);
+  if (r) { r.classList.add("revealed"); r.scrollIntoView({ block: "nearest" }); }
+  else say(I18N.m("Not in this vault:") + " " + p, "fops");
+  revealInfo = r ? p.replace(/[|\]:]/g, "") : "";
+  updateTitle();
+}
 async function refreshBm() { bmTree = await inv("bookmark_rows"); lsBmResolve(); bmSync(); renderBm(); }
 async function toggleBm(nm, pdf) {
   await inv("toggle_bookmark", pdf ? { name: nm, pdf: true } : { name: nm });   // by NAME (R9.4/R20.4): ON appends at the top level, OFF removes at any depth
@@ -2205,6 +2231,7 @@ async function toggleBmPath(p) {           // a canvas / plugin file: ON appends
    its own view (canvas -> the canvas view, a registered extension -> its view); a path that
    is gone is a notice, never a create. */
 async function bmOpenRow(r, ev) {
+  if (r.folder) return bmRevealFolder(r.name);   // #579: a folder bookmark reveals its folder in the explorer
   if (r.graph) return bmOpenGraph(r, ev);
   if (r.pdf) return openPdf(r.name, ev);
   if (r.path) return bmOpenPath(r.name, ev);
@@ -8423,7 +8450,7 @@ async function fopsPlan(paths, folder, asName) {   // asName: a single folder re
   const roots = fopsRoots(paths, dirs);
   const err = m => ({ err: m, n: roots.length });
   if (folder && (!dirs.has(folder) || fopsHidden(folder))) return err(I18N.m("The target is not a folder of this vault"));
-  const mk = [], ops = [], rm = [], taken = new Set();
+  const mk = [], ops = [], rm = [], fm = [], taken = new Set();
   const exists = p => dirs.has(p) || files.has(p) || [...files.keys()].some(f => f.toLowerCase() === p.toLowerCase());
   for (const p of roots) {
     if (fopsHidden(p) || (!dirs.has(p) && !files.has(p))) return err(I18N.m("Not in this vault:") + " " + p);
@@ -8434,6 +8461,7 @@ async function fopsPlan(paths, folder, asName) {   // asName: a single folder re
       if (exists(dest) || taken.has(dest.toLowerCase())) return err(I18N.m("There's already a file or folder with the same name in the target:") + " " + dest);
       taken.add(dest.toLowerCase());
       mk.push(dest);
+      fm.push([p, dest]);                            // its folder bookmarks follow (bm_folder_moved)
       for (const d of [...dirs].filter(d => d.startsWith(p + "/")).sort()) mk.push(dest + d.slice(p.length));
       for (const [f, kind] of files) if (f.startsWith(p + "/")) ops.push({ kind, old: f, new: dest + f.slice(p.length) });
       rm.push(p, ...[...dirs].filter(d => d.startsWith(p + "/")));
@@ -8445,7 +8473,7 @@ async function fopsPlan(paths, folder, asName) {   // asName: a single folder re
     }
   }
   rm.sort((a, b) => b.split("/").length - a.split("/").length);   // the deepest folder is emptied and removed first
-  return { roots, mk, ops, rm, n: roots.length };
+  return { roots, mk, ops, rm, fm, n: roots.length };
 }
 /* one file to its planned path, by its kind — the single-item paths (applyRename / cvRetarget / fileRetarget keep
    tabs, history, recent files, bookmarks and canvas cards on the moved path) */
@@ -8478,6 +8506,7 @@ async function fopsMove(paths, folder, asName) {
   }
   let kept = 0;
   if (!fail) for (const d of plan.rm) { try { await inv("remove_empty_dir", { name: d }); } catch (_) { kept++; } }
+  if (!fail) for (const [o, n] of plan.fm) { try { await inv("bm_folder_moved", { old: o, new: n }); } catch (err) { console.warn("[fops] bm_folder_moved:", err); } }
   await refreshTree();
   await refreshBm();
   treeSelClear();
@@ -8589,6 +8618,29 @@ $("rnbox").addEventListener("keydown", async e => {     // capture on the box: r
   if (/[\\/:]/.test(nn) || nn.startsWith(".")) { say(I18N.m("A folder name cannot contain / \\ : or start with a dot"), "fops"); return; }
   await fopsMove([old], fopsPar(old), nn);
 }, true);
+/* F2 / Delete on the explorer's folder: the keys act on the folder row last clicked (treeAnchor) or the selection,
+   ONLY while the explorer owns the keyboard — the last press landed in #tree and nothing editable holds focus — and
+   only when a folder is among the targets (a note keeps its own F2 = the active tab's rename). F2 is single-only. */
+let fopsKeyOwn = false;
+document.addEventListener("mousedown", e => { fopsKeyOwn = !!(e.target && e.target.closest && e.target.closest("#tree")); }, true);
+function fopsKeyTargets() {
+  if (!fopsKeyOwn) return null;
+  const a = document.activeElement;
+  if (a && a !== document.body && !$("tree").contains(a)) return null;
+  if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return null;
+  const t = treeSel.length ? treeSel.slice() : treeAnchor != null ? [treeAnchor] : [];
+  const isDir = p => [...document.querySelectorAll("#tree .trow.folder")].some(r => r.dataset.folder === p);
+  return t.some(isDir) ? t : null;
+}
+function fopsKey(e) {                      // from the global keydown, before the keymap; true = the key was ours
+  if ((e.key !== "F2" && e.key !== "Delete") || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
+  const t = fopsKeyTargets();
+  if (!t) return false;
+  e.preventDefault();
+  if (e.key === "F2") { if (t.length === 1) fopsRename(t[0]); }   // Rename is single-only: F2 on a multi-selection does nothing
+  else fopsAskDelete(t);
+  return true;
+}
 async function treeMoveMany(paths, folder) { return fopsMove(paths, folder); }   // a selection drag (and #485's file selection)
 /* "Move N items to...": the folder prompt (openMoveModal's), minus every folder the batch cannot go into */
 async function openMoveManyModal(paths) {
@@ -12975,6 +13027,7 @@ document.addEventListener("keydown", e => {
   if (modalKind && c && c.id !== "switcher:open" && c.id !== "command-palette:open") return;  // modal traps the keymap
   if (!$("rnbox").hidden) return;    // rename prompt traps the keymap too
   if (!$("anew").hidden) return;     // R31.7: so does the attachment prompt — a path contains characters that are chords
+  if (!modalKind && !menuEl && fopsKey(e)) return;   // #579: F2 / Delete on the explorer's folder (selection)
   if (c) { e.preventDefault(); c.run(); }
 });
 
