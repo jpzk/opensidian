@@ -13120,7 +13120,7 @@ $("apath").onkeydown = async e => {
    docs/recon-graphctx, docs/graphctx-requirements.md) ----------
    ONE `.graph-controls` card per graph leaf, global AND local (GC1) — the old local-graph
    gear + popover (.lggear/.lgpop) is gone, it was the second menu the operator saw on a
-   global graph opened in a pane that had shown a local graph. Stock shell: open by default,
+   global graph opened in a pane that had shown a local graph. Collapsed by default (issue #565, local AND global graph; a stored open/closed choice wins),
    x closes it to a gear, reset + close float in the FIRST section's header row, four
    collapsible sections in stock order Filters, Groups, Display, Forces (GC2), each collapse
    state stored (GC3). The card is bound to a SCOPE:
@@ -13159,7 +13159,7 @@ const GC_DROWS = [  // Display sliders (R§4.2-4.4): [d key, settings key, label
 ];
 const GC_DDEF = { arrow: false, fade: 0, size: 1, line: 1 };   // Display defaults (R§4.6): what an unbound graph draws with
 function gcParse(o) {              // settings object (graph.json / local options) -> card state, clamped, stock defaults
-  const st = { close: o.close === true, cs: {}, v: {}, f: { search: typeof o.search === "string" ? o.search : "" } };
+  const st = { close: o.close !== false, cs: {}, v: {}, f: { search: typeof o.search === "string" ? o.search : "" } };
   st.scale = typeof o.scale === "number" && isFinite(o.scale) && o.scale > 0 ? o.scale : 1;   // ggkeep: the zoom a fresh graph view opens at (stock writes it on every zoom)
   for (const [k, , def] of GC_FTOG) st.f[k] = typeof o[k] === "boolean" ? o[k] : def;
   // colorGroups (R§3.3): kept as stored, rows in order; a malformed row is dropped
