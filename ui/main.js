@@ -3051,6 +3051,8 @@ async function leaveVault() {
     finally { clearTimeout(h.saveT); h.saveT = null; }
     if (bufDirty(h)) lost.push(curOf(h) || "?");
   }
+  // goal excal-new: an open drawing's pending edit (excalidraw.js debounce) is written too, like a note buffer
+  if (EXCAL && typeof EXCAL.flush === "function") { try { lost.push(...await EXCAL.flush()); } catch (e) { /* counted dirty by the view */ } }
   // R28: the LAYOUT timer is process-wide, so the loop above cannot reach it.
   // Same rule as the buffers — flush into the vault we are leaving, then make
   // sure nothing from it can still fire into the next one.
@@ -7130,6 +7132,8 @@ async function switchTab(g, i) {
   try {
     await act("tab_switch", { kind: g.tabs[i].kind || "note", tabs: g.tabs.length }, async () => {
       await flushSave(g);
+      // goal excal-new: a drawing edit still inside its autosave debounce is written before the tab goes to the back
+      if (EXCAL && typeof EXCAL.flush === "function") { try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush on tab switch:", e); } }
       g.active = i;
       await loadActive(g);
     });
@@ -8894,6 +8898,9 @@ function acKeydown(g, e) {
 }
 
 /* ---------- commands + keymap (target the focused group) ---------- */
+/* the id New note names its file with ("Untitled-<id>"); a new drawing takes the same ("Drawing <id>", goal
+   excal-new). i = the collision retry: 0 = the plain id, 2.. = "<id>-<i>" (the name was taken, create refused) */
+function newFileId(i) { return Date.now() % 10000 + (i ? "-" + i : ""); }
 async function cmdNewNote() {                // new note in a NEW tab of the focused group
   if (!state) return;
   const g = fg();
@@ -8901,10 +8908,10 @@ async function cmdNewNote() {                // new note in a NEW tab of the foc
   // F4: "Untitled-" + Date.now() % 10000 repeats exactly every 10s, so the old
   // create could silently eat a note from ten seconds ago. create_note REFUSES;
   // on a collision we pick another name instead of clobbering.
-  let name = "Untitled-" + Date.now() % 10000;
+  let name = "Untitled-" + newFileId(0);
   let r = await createNote(name);
   for (let i = 2; r === "exists" && i < 100; i++) {
-    name = "Untitled-" + Date.now() % 10000 + "-" + i;
+    name = "Untitled-" + newFileId(i);
     r = await createNote(name);
   }
   if (r !== "ok") return;                    // no tab for a note that is not on disk
@@ -9546,21 +9553,22 @@ CENSUS.push(() => {
 });
 CENSUS.push(() => excalOn() ? " [exnop:" + exNop.open + "," + exNop.keep + "," + exNop.miss + "|" + String(exNop.last).replace(/[|\]\[]/g, "_") + "]" +
   (EXCAL.loadLog ? " [exld:" + EXCAL.loadLog.n + "|" + String(EXCAL.loadLog.last).replace(/[|\]\[]/g, "_") + "]" : "") : "");
-/* "Excalidraw: Create new drawing" (command + ribbon): a NEW plain Untitled[ N].excalidraw (upstream JSON, empty
-   scene) in the active file's folder through excal_io create (O_EXCL: an existing name is never overwritten, the
-   next free name is taken), opened in a new tab. */
-async function cmdNewExcal(folder) {
+/* "Excalidraw: Create new drawing" (command + ribbon), goal excal-new (operator 2026-12-15): one click = a NEW plain
+   "Drawing <id>.excalidraw" (upstream JSON, empty scene), named and placed exactly like New note ("Untitled-<id>",
+   newFileId; the vault root, where cmdNewNote creates), through excal_io create (O_EXCL: an existing name is never
+   overwritten; EEXIST -> "Drawing <id>-<i>", the same retry as New note), opened + focused in a new tab. Edits are
+   written back by the view itself (excalidraw.js debounced save; flushed on close, vault switch and quit). */
+async function cmdNewExcal() {
   if (!state) return null;
   if (!excalOn()) { say("Excalidraw is turned off (Settings › Core plugins)", "excalidraw"); return null; }
-  const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
   let body;
   try { body = await EXCAL.newFileText(); } catch (e) { say(String(e && e.message || e), "excalidraw"); return null; }
-  for (let i = 0; i < 100; i++) {
-    const p = dir + "Untitled" + (i ? " " + i : "") + ".excalidraw";
+  for (let i = 0; i < 100; i += i ? 1 : 2) {
+    const p = "Drawing " + newFileId(i) + ".excalidraw";
     try { await inv("excal_io", { op: "create", path: p, data: body }); }
     catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "excalidraw"); return null; }
     await refreshTree();
-    await openExcal(p, null, "tab");
+    if (await openExcal(p, null, "tab")) { try { excalFocusShown(); } catch (_) {} }   // the new drawing takes the keyboard, like a new note
     return p;
   }
   say("Could not find a free name for the new drawing", "excalidraw");
@@ -9594,7 +9602,7 @@ var exRibbonBtn = (() => {                  // last in the strip, hidden while o
   b.setAttribute("aria-label", "Create new drawing");
   b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>';
   b.hidden = true;
-  b.addEventListener("click", () => cmdNewExcal(cvActiveFolder()));
+  b.addEventListener("click", () => cmdNewExcal());
   rb.appendChild(b);
   return b;
 })();
@@ -12251,7 +12259,7 @@ const CMDS = [
   ["audio-recorder:start",     "Audio recorder: Start recording audio", [],                     () => {} /* #295: wired by the Audio recorder block (no page-global start) */, () => !!(AREC && AREC.on() && !AREC.recording())],
   ["audio-recorder:stop",      "Audio recorder: Stop recording audio",  [],                     () => AREC && AREC.stop(), () => !!(AREC && AREC.on() && AREC.recording())],
   ["canvas:new-file",          "Canvas: Create new canvas",           [],                       () => cmdNewCanvas(cvNewCanvasFolder()), CV_PALETTE_HIDE_OFF ? () => !!(CANVAS && CANVAS.isRegistered()) : null],
-  ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(cvActiveFolder()), excalOn],   // goal excal-core: offered only while the core view serves
+  ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(), excalOn],   // goal excal-core: offered only while the core view serves
   // issue #115: the Daily notes core plugin's three commands (stock ids + names); offered only while it is on
   // (when = the palette; coreOff below = Hotkeys and app.commands), as stock registers / unregisters them
   ["daily-notes",              "Daily notes: Open today's daily note", [],                      () => dnOpenToday("cmd"), dnOn],
