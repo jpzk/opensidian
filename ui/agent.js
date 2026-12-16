@@ -404,6 +404,7 @@
     if (!install) install = BIN[R.install] || R.install === "windows" ? R.install : "linux";
     card = section(pg, "agent-section-connect", "Connect an agent");
     [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once. Pick your install."));
+    r.classList.add("agentconnect");   // #563: the install choice drops below when line + choice do not fit, the line stays one line
     const ks = el("div", "sctl agentinstall");
     for (const [k, id, en] of kinds) {
       const b = el("button", "sbtn" + (k === install ? " acc" : ""), tr(id, en));
