@@ -2387,12 +2387,9 @@ html[dir=rtl] #rtabs.wfinset::before { display: none }
 html[dir=rtl] #rtabs.wfinset > .stab { float: right; margin: 0 0 3px 3px }
 html[dir=rtl] #rtabs.wfinset > #rtoggle { float: left; margin: 0 0 3px 6px }
 /* #580 RTL: the LEFT sidebar is mirrored to the right edge, so ITS tab row is the one under the window
-   controls (#wframe stays top-right). Same first-row-only reservation: the strip's 140px minus the ribbon
-   and this row's 6px right padding (default 44px ribbon: 140-44-6 = 90px). */
-html[dir=rtl]:not(.os-mac) #stabs { display: flow-root }
-html[dir=rtl]:not(.os-mac) #stabs::before { content: ""; float: right;
-  width: min(calc(134px - var(--ribbon-width, 44px)), 100%); height: 26px }
-html[dir=rtl]:not(.os-mac) #stabs > .stab { float: right; margin: 0 0 3px 3px }
+   controls (#wframe stays top-right, 32px tall). The row starts below the strip, like html.os-mac #stabs
+   clears the traffic lights: every wrapped row then starts at the same (right) edge as the first one. */
+html[dir=rtl]:not(.os-mac) #stabs { padding-top: 32px }
 .tabbar.wfinset { padding-right: min(140px, 100%); min-width: 0; flex-wrap: nowrap }   /* #397: never wraps (top-right pane, right sidebar closed): the 140px padding counts against the tabs and would wrap a 293px pane (1100x700 at zoom 1.728, phase zoom), growing the tab row at zoom instead of scaling it */
 /* R33.3 resize: eight invisible grips. The layer is pointer-events:none so only
    the grips themselves take a press; they paint nothing, so no screenshot
