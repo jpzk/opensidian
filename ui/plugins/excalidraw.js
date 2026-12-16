@@ -124,6 +124,15 @@
        (window capture = before anyone), which view's host it reached, what held focus, and whether the window
        bubble saw it (b) and saw it defaultPrevented (dp). Descriptors are tag.class, census-safe, short */
     const inp = { pd: 0, pdIn: 0, pdT: "-", kd: 0, kdIn: 0, kdT: "-", kdA: "-", kdK: "-", kdB: 0, kdDp: 0 };
+    /* timeline census [xtl:] (diagnostic, harness reads it on a FAIL; excore step-4 flake): the last 48 input / tool
+       events with ms offsets. K/k = keydown capture/bubble (key CLASS only, never the typed character: c = printable;
+       a K without its k = stopped, e.g. a handled tool key), D/U = pointer down/up, T = tool change seen by onChange,
+       M = mount, C = api commit poll, O = options applied, G = focus grab. State after ':' = tool + S selection box,
+       N new element, L loading, w welcome screen. In memory only, never written or sent */
+    const xtl = []; let xt0 = 0;
+    const xtp = s => { const n = Date.now(); if (!xt0) xt0 = n; xtl.push(s + "@" + (n - xt0)); if (xtl.length > 48) xtl.shift(); };
+    const xkc = e => String(e.key || "").length === 1 ? "c" : String(e.key || "-").slice(0, 3);
+    const xst = v => { try { const s = v.api.getAppState(); return (s.activeTool ? String(s.activeTool.type).slice(0, 4) : "-") + (s.selectionElement ? "S" : "") + (s.newElement ? "N" : "") + (s.isLoading ? "L" : "") + (s.showWelcomeScreen ? "w" : ""); } catch (_) { return "?"; } };
     const desc = el => {
       if (!el || !el.tagName) return el === document ? "doc" : "-";
       const c = typeof el.className === "string" ? el.className.trim().split(/\s+/)[0] : "";
@@ -134,6 +143,10 @@
     function inpInstall() {
       if (inpOn || typeof window === "undefined" || !window.addEventListener) return;
       inpOn = true;
+      window.addEventListener("keydown", e => { const v = inView(e.target); xtp("K" + xkc(e) + ":" + (v ? xst(v) : "-")); }, true);
+      window.addEventListener("keydown", e => { xtp("k" + xkc(e) + (e.defaultPrevented ? "P" : "")); }, false);
+      window.addEventListener("pointerdown", e => { const v = inView(e.target); xtp("D" + (v ? xst(v) : "-")); }, true);
+      window.addEventListener("pointerup", e => { const v = inView(e.target); xtp("U" + (v ? xst(v) : "-")); }, true);
       window.addEventListener("pointerdown", e => {
         inp.pd++; inp.pdT = desc(e.target);
         const v = inView(e.target); if (v) { inp.pdIn++; inp.pdT += "@" + (v.mid || 0); }
@@ -540,7 +553,7 @@
         /* ONE live Excalidraw instance per view: every mount gets a fresh id (also the React key, so a reload of
            the same path is a real remount with its initialData), and only callbacks of the CURRENT mount reach the
            view: a late excalidrawAPI / onChange of an older instance can no longer replace the api or eat edits */
-        const mid = this.mid = (this.mid || 0) + 1; this.mounts = (this.mounts || 0) + 1;
+        const mid = this.mid = (this.mid || 0) + 1; this.mounts = (this.mounts || 0) + 1; xtp("M" + mid);
         this.ild = (s.elements || []).filter(e => e && !e.isDeleted).length; this.elC = undefined; this.ocC = undefined; this.cn = undefined;
         return Object.assign(offlineProps(), {
           key: this.path + "#" + mid,
@@ -563,10 +576,16 @@
             this.apiCand = api; this.apiCands = (this.apiCands || 0) + 1;
             this.commitApi(mid, api, 0);
           },
-          onChange: (els, st, files) => { if (mid === this.mid) { this.oc++; this.onEdit(els, files); } else this.ocStale++; },
+          onChange: (els, st, files) => {
+            if (mid !== this.mid) { this.ocStale++; return; }
+            this.oc++;
+            try { const ty = st && st.activeTool ? String(st.activeTool.type).slice(0, 4) : "-"; if (ty !== this.xtT) { this.xtT = ty; xtp("T" + ty + (st.showWelcomeScreen ? "w" : "")); } } catch (_) {}
+            this.onEdit(els, files);
+          },
         });
       }
       commitApi(mid, api, n) {
+        xtp("C" + n);
         if (mid !== this.mid || this.apiCand !== api) return;
         let loading = false; try { const s = api.getAppState(); loading = !!(s && s.isLoading === true); } catch (_) { loading = true; }
         if (loading) { if (n < 2000 && this.hostEl && this.hostEl.isConnected !== false) setTimeout(() => this.commitApi(mid, api, n + 1), 25); return; }
@@ -581,6 +600,7 @@
       /* goal excal-settings: default mode, pen mode and the export dialog presets on the new editor (appState only:
          an untouched drawing is never written), then Zoom to fit on file open */
       applyOpts(mid, api) {
+        xtp("O");
         if (typeof api.updateScene === "function") {
           try { api.updateScene({ appState: optAppState(this.theme) }); this.optsAt = mid; } catch (e) { console.error("[excalidraw] options:", e); }
         }
@@ -621,6 +641,7 @@
       /* keyboard input belongs to the editor once the user points into it: a focused editor outside this view (the
          note editor a drawing note replaced in place keeps focus while hidden) would otherwise take the tool keys */
       grabFocus() {
+        xtp("G");
         try {
           const a = document.activeElement;
           if (a && a !== document.body && !this.hostEl.contains(a)) a.blur();
@@ -750,7 +771,7 @@
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
           ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
           ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",ac=" + (this.apiCands || 0) + ",aid=" + (this.apiMid || 0) + ",ild=" + (this.ild === undefined ? -1 : this.ild) + ",elC=" + (this.elC === undefined ? -1 : this.elC) + ",ocC=" + (this.ocC === undefined ? -1 : this.ocC) + ",cn=" + (this.cn === undefined ? -1 : this.cn) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
-          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "]" + inpTok() + stpTok() + this.libTok() + this.optTok();
+          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "] [xtl:" + xtl.join(",") + "]" + inpTok() + stpTok() + this.libTok() + this.optTok();
       }
       /* goal excal-settings census [exopt:zen=|view=|pen=|emb=|scale=|bg=|dark=|zoom=|fit=|ctx=|ws=] (harness excalset):
          the live editor's mode / pen / export presets, its zoom, zoom-to-fit and blocked context menus so far, and
