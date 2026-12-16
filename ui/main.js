@@ -538,7 +538,6 @@ function chTitle(el, id, en) {
   const s = chT(id, en);
   if (el.title !== s) el.title = s;
 }
-const REMPTY_ID = { "No backlinks found.": "ui-no-backlinks", "No outgoing links.": "ui-no-outgoing", "No tags.": "ui-no-tags", "No headings.": "ui-no-headings" };
 // one id per form (<id>-one / <id>-other, { $count }): the locale tables stay one "id = value" line each
 function stTxt(id, k, one, many) { return chT(id + (k === 1 ? "-one" : "-other"), k + (k === 1 ? one : many), { count: String(k) }); }
 function stBlSet(g, k) { g.stBlN = k; g.stBl.textContent = stTxt("ui-st-backlinks", k, " backlink", " backlinks"); }
@@ -549,6 +548,7 @@ function stRetr() {               // language switch: the counted status texts i
   }
 }
 function rEmpty(box, msg) {
+  const REMPTY_ID = { "No backlinks found.": "ui-no-backlinks", "No outgoing links.": "ui-no-outgoing", "No tags.": "ui-no-tags", "No headings.": "ui-no-headings" };
   const d = document.createElement("div");
   d.className = "rempty"; d.textContent = msg;
   const id = REMPTY_ID[msg];            // #566: live with the language (I18N.apply re-renders data-i18n)
