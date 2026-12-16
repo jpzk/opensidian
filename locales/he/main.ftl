@@ -625,29 +625,30 @@ cal-day-wednesday = יום רביעי
 cal-day-thursday = יום חמישי
 cal-day-friday = יום שישי
 cal-day-saturday = שבת
-cal-sh-general = הגדרות כלליות
+cal-sh-general = כללי
 cal-set-wpd = מילים לכל נקודה
 cal-set-wpd-desc = כמה מילים תייצג נקודה אחת?
 cal-set-ws = תחילת השבוע ביום
-cal-set-ws-desc = בחרו באיזה יום בשבוע להתחיל. בחרו "ברירת המחדל של האזור" כדי להשתמש בברירת המחדל שנקבעה ב-moment.js
+cal-set-ws-desc = בחרו את היום הראשון בשבוע. ברירת המחדל של האזור משתמשת ביום הראשון בשבוע לפי השפה שלכם.
 cal-ws-locale = ברירת המחדל של האזור ({ $name })
 cal-set-conf = אישור לפני יצירת הערה חדשה
 cal-set-conf-desc = הצגת חלון אישור לפני יצירת הערה חדשה
 cal-set-wn = הצגת מספר השבוע
 cal-set-wn-desc = הפעילו כדי להוסיף עמודה עם מספר השבוע
-cal-sh-weekly = הגדרות הערה שבועית
+cal-sh-weekly = פתקים שבועיים
 cal-set-wfmt = תבנית שם ההערה השבועית
-cal-set-wfmt-desc = לעזרה נוספת בתחביר, עיינו במדריך תבניות התאריך של moment.js
+cal-set-wfmt-desc = תבנית התאריך של שמות הפתקים השבועיים, למשל gggg-[W]ww (שנה לפי שבועות ומספר שבוע).
 cal-set-wtpl = תבנית ההערה השבועית
 cal-set-wtpl-desc = בחרו את הקובץ שישמש כתבנית להערות השבועיות שלכם
 cal-set-wdir = תיקיית ההערות השבועיות
 cal-set-wdir-desc = הערות שבועיות חדשות ימוקמו כאן
 cal-ph-tpl = לדוגמה: תיקייה/הערה
 cal-ph-dir = לדוגמה: תיקייה 1/תיקייה 2
-cal-sh-advanced = הגדרות מתקדמות
+cal-sh-advanced = מתקדם
 cal-set-loc = עקיפת הגדרות האזור
 cal-set-loc-desc = הגדירו זאת אם ברצונכם להשתמש בהגדרות אזור שונות מברירת המחדל
 cal-loc-system = כמו במערכת ({ $lang })
+cal-credit = בהשראת התוסף Calendar מאת { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

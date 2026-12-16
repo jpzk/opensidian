@@ -625,29 +625,30 @@ cal-day-wednesday = بدھ
 cal-day-thursday = جمعرات
 cal-day-friday = جمعہ
 cal-day-saturday = ہفتہ
-cal-sh-general = عمومی سیٹنگز
+cal-sh-general = عمومی
 cal-set-wpd = فی نقطہ الفاظ
 cal-set-wpd-desc = ایک نقطہ کتنے الفاظ کی نمائندگی کرے؟
 cal-set-ws = ہفتے کا آغاز
-cal-set-ws-desc = منتخب کریں کہ ہفتہ کس دن سے شروع ہو۔ moment.js کا مقرر کردہ ڈیفالٹ استعمال کرنے کے لیے ‘لوکیل ڈیفالٹ’ منتخب کریں
+cal-set-ws-desc = ہفتے کا پہلا دن منتخب کریں۔ مقامی ڈیفالٹ آپ کی زبان کے مطابق ہفتے کا پہلا دن استعمال کرتا ہے۔
 cal-ws-locale = لوکیل ڈیفالٹ ({ $name })
 cal-set-conf = نیا نوٹ بنانے سے پہلے تصدیق کریں
 cal-set-conf-desc = نیا نوٹ بنانے سے پہلے تصدیقی ونڈو دکھائیں
 cal-set-wn = ہفتے کا نمبر دکھائیں
 cal-set-wn-desc = ہفتے کے نمبر والا کالم شامل کرنے کے لیے اسے فعال کریں
-cal-sh-weekly = ہفتہ وار نوٹ کی سیٹنگز
+cal-sh-weekly = ہفتہ وار نوٹس
 cal-set-wfmt = ہفتہ وار نوٹ کا فارمیٹ
-cal-set-wfmt-desc = سنٹیکس کی مزید مدد کے لیے moment.js فارمیٹ ریفرنس دیکھیں
+cal-set-wfmt-desc = ہفتہ وار نوٹس کے ناموں کا تاریخ فارمیٹ، مثلاً gggg-[W]ww (ہفتوں پر مبنی سال اور ہفتے کا نمبر)۔
 cal-set-wtpl = ہفتہ وار نوٹ کا ٹیمپلیٹ
 cal-set-wtpl-desc = وہ فائل منتخب کریں جسے آپ اپنے ہفتہ وار نوٹس کے ٹیمپلیٹ کے طور پر استعمال کرنا چاہتے ہیں
 cal-set-wdir = ہفتہ وار نوٹ کا فولڈر
 cal-set-wdir-desc = نئے ہفتہ وار نوٹس یہاں رکھے جائیں گے
 cal-ph-tpl = مثال: فولڈر/نوٹ
 cal-ph-dir = مثال: فولڈر 1/فولڈر 2
-cal-sh-advanced = ایڈوانسڈ سیٹنگز
+cal-sh-advanced = اعلیٰ
 cal-set-loc = لوکیل تبدیل کریں
 cal-set-loc-desc = اگر آپ ڈیفالٹ سے مختلف لوکیل استعمال کرنا چاہتے ہیں تو یہ سیٹ کریں
 cal-loc-system = سسٹم جیسا ({ $lang })
+cal-credit = { $author } کے Calendar پلگ اِن سے متاثر ({ $license })۔
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

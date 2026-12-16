@@ -621,29 +621,30 @@ cal-day-wednesday = Среда
 cal-day-thursday = Четверг
 cal-day-friday = Пятница
 cal-day-saturday = Суббота
-cal-sh-general = Общие настройки
+cal-sh-general = Общие
 cal-set-wpd = Слов на точку
 cal-set-wpd-desc = Сколько слов обозначает одна точка?
 cal-set-ws = Начало недели
-cal-set-ws-desc = Выберите день начала недели. «По умолчанию для языка» использует значение moment.js
+cal-set-ws-desc = Выберите первый день недели. «По умолчанию для языка» использует первый день недели вашего языка.
 cal-ws-locale = По умолчанию для языка ({ $name })
 cal-set-conf = Подтверждать создание новой заметки
 cal-set-conf-desc = Показывать подтверждение перед созданием новой заметки
 cal-set-wn = Показывать номер недели
 cal-set-wn-desc = Добавляет столбец с номером недели
-cal-sh-weekly = Настройки недельных заметок
+cal-sh-weekly = Еженедельные заметки
 cal-set-wfmt = Формат недельной заметки
-cal-set-wfmt-desc = Подробнее о синтаксисе — в справке по форматам moment.js
+cal-set-wfmt-desc = Формат даты в названиях еженедельных заметок, например gggg-[W]ww (год по неделям и номер недели).
 cal-set-wtpl = Шаблон недельной заметки
 cal-set-wtpl-desc = Выберите файл-шаблон для недельных заметок
 cal-set-wdir = Папка недельных заметок
 cal-set-wdir-desc = Новые недельные заметки будут создаваться здесь
 cal-ph-tpl = Пример: папка/заметка
 cal-ph-dir = Пример: папка 1/папка 2
-cal-sh-advanced = Дополнительные настройки
+cal-sh-advanced = Дополнительно
 cal-set-loc = Переопределить язык
 cal-set-loc-desc = Укажите, если нужен язык, отличный от языка по умолчанию
 cal-loc-system = Как в системе ({ $lang })
+cal-credit = Вдохновлено плагином Calendar от { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

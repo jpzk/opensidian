@@ -625,29 +625,30 @@ cal-day-wednesday = Çarşamba
 cal-day-thursday = Perşembe
 cal-day-friday = Cuma
 cal-day-saturday = Cumartesi
-cal-sh-general = Genel ayarlar
+cal-sh-general = Genel
 cal-set-wpd = Nokta başına kelime
 cal-set-wpd-desc = Tek bir nokta kaç kelimeyi temsil etmeli?
 cal-set-ws = Haftanın ilk günü
-cal-set-ws-desc = Haftanın hangi günle başlayacağını seç. moment.js'in belirttiği varsayılanı kullanmak için “Yerel ayar varsayılanı” seçeneğini seç
+cal-set-ws-desc = Haftanın ilk gününü seçin. Yerel ayar varsayılanı, dilinizin haftanın ilk gününü kullanır.
 cal-ws-locale = Yerel ayar varsayılanı ({ $name })
 cal-set-conf = Yeni not oluşturmadan önce onayla
 cal-set-conf-desc = Yeni bir not oluşturmadan önce onay penceresi göster
 cal-set-wn = Hafta numarasını göster
 cal-set-wn-desc = Hafta numarasını içeren bir sütun eklemek için bunu etkinleştir
-cal-sh-weekly = Haftalık not ayarları
+cal-sh-weekly = Haftalık notlar
 cal-set-wfmt = Haftalık not biçimi
-cal-set-wfmt-desc = Daha fazla söz dizimi yardımı için moment.js biçim başvurusuna bak
+cal-set-wfmt-desc = Haftalık not adlarının tarih biçimi, ör. gggg-[W]ww (haftaya dayalı yıl ve hafta numarası).
 cal-set-wtpl = Haftalık not şablonu
 cal-set-wtpl-desc = Haftalık notların için şablon olarak kullanmak istediğin dosyayı seç
 cal-set-wdir = Haftalık not klasörü
 cal-set-wdir-desc = Yeni haftalık notlar buraya yerleştirilir
 cal-ph-tpl = Örnek: klasör/not
 cal-ph-dir = Örnek: klasör 1/klasör 2
-cal-sh-advanced = Gelişmiş ayarlar
+cal-sh-advanced = Gelişmiş
 cal-set-loc = Yerel ayarı geçersiz kıl
 cal-set-loc-desc = Varsayılandan farklı bir yerel ayar kullanmak istiyorsan bunu ayarla
 cal-loc-system = Sistemle aynı ({ $lang })
+cal-credit = { $author } tarafından geliştirilen Calendar eklentisinden esinlenilmiştir ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

@@ -621,29 +621,30 @@ cal-day-wednesday = 星期三
 cal-day-thursday = 星期四
 cal-day-friday = 星期五
 cal-day-saturday = 星期六
-cal-sh-general = 常规设置
+cal-sh-general = 常规
 cal-set-wpd = 每个点的字数
 cal-set-wpd-desc = 一个点代表多少个词？
 cal-set-ws = 每周开始于
-cal-set-ws-desc = 选择一周从哪一天开始。“区域默认”使用 moment.js 的默认值
+cal-set-ws-desc = 选择每周的第一天。“区域默认”使用你所用语言的每周第一天。
 cal-ws-locale = 区域默认（{ $name }）
 cal-set-conf = 新建笔记前确认
 cal-set-conf-desc = 新建笔记前显示确认对话框
 cal-set-wn = 显示周数
 cal-set-wn-desc = 添加一列显示周数
-cal-sh-weekly = 周记设置
+cal-sh-weekly = 周记
 cal-set-wfmt = 周记格式
-cal-set-wfmt-desc = 更多语法请参阅 moment.js 格式参考
+cal-set-wfmt-desc = 周记名称的日期格式，例如 gggg-[W]ww（按周计的年份和周数）。
 cal-set-wtpl = 周记模板
 cal-set-wtpl-desc = 选择用作周记模板的文件
 cal-set-wdir = 周记文件夹
 cal-set-wdir-desc = 新的周记将放在这里
 cal-ph-tpl = 示例：文件夹/笔记
 cal-ph-dir = 示例：文件夹 1/文件夹 2
-cal-sh-advanced = 高级设置
+cal-sh-advanced = 高级
 cal-set-loc = 覆盖区域设置
 cal-set-loc-desc = 如需使用与默认不同的区域设置，请在此设置
 cal-loc-system = 与系统相同（{ $lang }）
+cal-credit = 灵感来自 { $author } 的 Calendar 插件（{ $license }）。
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

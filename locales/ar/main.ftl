@@ -625,29 +625,30 @@ cal-day-wednesday = الأربعاء
 cal-day-thursday = الخميس
 cal-day-friday = الجمعة
 cal-day-saturday = السبت
-cal-sh-general = الإعدادات العامة
+cal-sh-general = عام
 cal-set-wpd = كلمات لكل نقطة
 cal-set-wpd-desc = كم كلمة يجب أن تمثّلها نقطة واحدة؟
 cal-set-ws = بداية الأسبوع
-cal-set-ws-desc = اختر اليوم الذي يبدأ به الأسبوع. اختر «الافتراضي حسب اللغة المحلية» لاستخدام القيمة الافتراضية المحددة في moment.js
+cal-set-ws-desc = اختر أول يوم في الأسبوع. يستخدم «الافتراضي حسب اللغة المحلية» أول يوم في الأسبوع بحسب لغتك.
 cal-ws-locale = الافتراضي حسب اللغة المحلية ({ $name })
 cal-set-conf = التأكيد قبل إنشاء ملاحظة جديدة
 cal-set-conf-desc = اعرض نافذة تأكيد قبل إنشاء ملاحظة جديدة
 cal-set-wn = إظهار رقم الأسبوع
 cal-set-wn-desc = فعّل هذا الخيار لإضافة عمود برقم الأسبوع
-cal-sh-weekly = إعدادات الملاحظة الأسبوعية
+cal-sh-weekly = الملاحظات الأسبوعية
 cal-set-wfmt = صيغة الملاحظة الأسبوعية
-cal-set-wfmt-desc = لمزيد من المساعدة في الصيغة، راجع مرجع تنسيقات moment.js
+cal-set-wfmt-desc = تنسيق التاريخ لأسماء الملاحظات الأسبوعية، مثل gggg-[W]ww (السنة حسب الأسابيع ورقم الأسبوع).
 cal-set-wtpl = قالب الملاحظة الأسبوعية
 cal-set-wtpl-desc = اختر الملف الذي تريد استخدامه قالبًا لملاحظاتك الأسبوعية
 cal-set-wdir = مجلد الملاحظات الأسبوعية
 cal-set-wdir-desc = ستوضع الملاحظات الأسبوعية الجديدة هنا
 cal-ph-tpl = مثال: مجلد/ملاحظة
 cal-ph-dir = مثال: مجلد 1/مجلد 2
-cal-sh-advanced = الإعدادات المتقدّمة
+cal-sh-advanced = متقدّم
 cal-set-loc = تجاوز اللغة المحلية
 cal-set-loc-desc = عيّن هذا الخيار إذا أردت استخدام لغة محلية مختلفة عن الافتراضية
 cal-loc-system = مثل النظام ({ $lang })
+cal-credit = مستوحى من إضافة Calendar من تأليف { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

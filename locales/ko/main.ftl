@@ -621,29 +621,30 @@ cal-day-wednesday = 수요일
 cal-day-thursday = 목요일
 cal-day-friday = 금요일
 cal-day-saturday = 토요일
-cal-sh-general = 일반 설정
+cal-sh-general = 일반
 cal-set-wpd = 점당 단어 수
 cal-set-wpd-desc = 점 하나가 나타내는 단어 수
 cal-set-ws = 주 시작 요일
-cal-set-ws-desc = 한 주가 시작되는 요일을 고릅니다. ‘로캘 기본값’은 moment.js의 기본값을 사용합니다
+cal-set-ws-desc = 한 주의 첫 요일을 선택하세요. 로캘 기본값은 사용 중인 언어의 주 첫 요일을 사용합니다.
 cal-ws-locale = 로캘 기본값 ({ $name })
 cal-set-conf = 새 노트를 만들기 전에 확인
 cal-set-conf-desc = 새 노트를 만들기 전에 확인 창을 표시합니다
 cal-set-wn = 주 번호 표시
 cal-set-wn-desc = 주 번호 열을 추가합니다
-cal-sh-weekly = 주간 노트 설정
+cal-sh-weekly = 주간 노트
 cal-set-wfmt = 주간 노트 형식
-cal-set-wfmt-desc = 자세한 문법은 moment.js 형식 참조를 확인하세요
+cal-set-wfmt-desc = 주간 노트 이름의 날짜 형식, 예: gggg-[W]ww(주 기준 연도와 주 번호).
 cal-set-wtpl = 주간 노트 템플릿
 cal-set-wtpl-desc = 주간 노트 템플릿으로 쓸 파일을 고릅니다
 cal-set-wdir = 주간 노트 폴더
 cal-set-wdir-desc = 새 주간 노트가 이 폴더에 만들어집니다
 cal-ph-tpl = 예: 폴더/노트
 cal-ph-dir = 예: 폴더 1/폴더 2
-cal-sh-advanced = 고급 설정
+cal-sh-advanced = 고급
 cal-set-loc = 로캘 재정의
 cal-set-loc-desc = 기본값과 다른 로캘을 쓰려면 설정합니다
 cal-loc-system = 시스템과 같음 ({ $lang })
+cal-credit = { $author }의 Calendar 플러그인에서 영감을 받았습니다({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

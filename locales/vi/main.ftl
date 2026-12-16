@@ -625,29 +625,30 @@ cal-day-wednesday = Thứ tư
 cal-day-thursday = Thứ năm
 cal-day-friday = Thứ sáu
 cal-day-saturday = Thứ bảy
-cal-sh-general = Cài đặt chung
+cal-sh-general = Chung
 cal-set-wpd = Số từ mỗi chấm
 cal-set-wpd-desc = Mỗi dấu chấm đại diện cho bao nhiêu từ?
 cal-set-ws = Tuần bắt đầu vào
-cal-set-ws-desc = Chọn ngày bắt đầu tuần. Chọn “Mặc định theo ngôn ngữ” để dùng giá trị mặc định do moment.js quy định
+cal-set-ws-desc = Chọn ngày đầu tiên của tuần. Mặc định theo ngôn ngữ dùng ngày đầu tuần của ngôn ngữ bạn chọn.
 cal-ws-locale = Mặc định theo ngôn ngữ ({ $name })
 cal-set-conf = Xác nhận trước khi tạo ghi chú mới
 cal-set-conf-desc = Hiện hộp thoại xác nhận trước khi tạo ghi chú mới
 cal-set-wn = Hiện số tuần
 cal-set-wn-desc = Bật tùy chọn này để thêm một cột hiển thị số tuần
-cal-sh-weekly = Cài đặt ghi chú hàng tuần
+cal-sh-weekly = Ghi chú hằng tuần
 cal-set-wfmt = Định dạng ghi chú hàng tuần
-cal-set-wfmt-desc = Để được trợ giúp thêm về cú pháp, xem tài liệu tham khảo định dạng của moment.js
+cal-set-wfmt-desc = Định dạng ngày của tên ghi chú hằng tuần, ví dụ gggg-[W]ww (năm theo tuần và số tuần).
 cal-set-wtpl = Mẫu ghi chú hàng tuần
 cal-set-wtpl-desc = Chọn tệp bạn muốn dùng làm mẫu cho các ghi chú hàng tuần
 cal-set-wdir = Thư mục ghi chú hàng tuần
 cal-set-wdir-desc = Ghi chú hàng tuần mới sẽ được đặt ở đây
 cal-ph-tpl = Ví dụ: thư mục/ghi chú
 cal-ph-dir = Ví dụ: thư mục 1/thư mục 2
-cal-sh-advanced = Cài đặt nâng cao
+cal-sh-advanced = Nâng cao
 cal-set-loc = Ghi đè ngôn ngữ vùng
 cal-set-loc-desc = Đặt mục này nếu bạn muốn dùng ngôn ngữ vùng khác với mặc định
 cal-loc-system = Giống hệ thống ({ $lang })
+cal-credit = Lấy cảm hứng từ plugin Calendar của { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

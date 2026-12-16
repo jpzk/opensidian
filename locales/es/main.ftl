@@ -621,29 +621,30 @@ cal-day-wednesday = Miércoles
 cal-day-thursday = Jueves
 cal-day-friday = Viernes
 cal-day-saturday = Sábado
-cal-sh-general = Ajustes generales
+cal-sh-general = General
 cal-set-wpd = Palabras por punto
 cal-set-wpd-desc = ¿Cuántas palabras representa un solo punto?
 cal-set-ws = La semana empieza el
-cal-set-ws-desc = Elige el día en que empieza la semana. «Predeterminado del idioma» usa el valor de moment.js
+cal-set-ws-desc = Elige el primer día de la semana. «Predeterminado de la configuración regional» usa el primer día de la semana de tu idioma.
 cal-ws-locale = Predeterminado del idioma ({ $name })
 cal-set-conf = Confirmar antes de crear una nota
 cal-set-conf-desc = Mostrar una confirmación antes de crear una nota nueva
 cal-set-wn = Mostrar número de semana
 cal-set-wn-desc = Añade una columna con el número de semana
-cal-sh-weekly = Ajustes de notas semanales
+cal-sh-weekly = Notas semanales
 cal-set-wfmt = Formato de la nota semanal
-cal-set-wfmt-desc = Para más sintaxis, consulta la referencia de formatos de moment.js
+cal-set-wfmt-desc = Formato de fecha de los nombres de las notas semanales, p. ej. gggg-[W]ww (año basado en semanas y número de semana).
 cal-set-wtpl = Plantilla de la nota semanal
 cal-set-wtpl-desc = Elige el archivo que se usará como plantilla de tus notas semanales
 cal-set-wdir = Carpeta de notas semanales
 cal-set-wdir-desc = Las notas semanales nuevas se guardarán aquí
 cal-ph-tpl = Ejemplo: carpeta/nota
 cal-ph-dir = Ejemplo: carpeta 1/carpeta 2
-cal-sh-advanced = Ajustes avanzados
+cal-sh-advanced = Avanzado
 cal-set-loc = Sustituir idioma
 cal-set-loc-desc = Úsalo si quieres un idioma distinto del predeterminado
 cal-loc-system = Igual que el sistema ({ $lang })
+cal-credit = Inspirado en el plugin Calendar de { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

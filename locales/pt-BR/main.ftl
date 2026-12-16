@@ -625,29 +625,30 @@ cal-day-wednesday = Quarta-feira
 cal-day-thursday = Quinta-feira
 cal-day-friday = Sexta-feira
 cal-day-saturday = Sábado
-cal-sh-general = Configurações gerais
+cal-sh-general = Geral
 cal-set-wpd = Palavras por ponto
 cal-set-wpd-desc = Quantas palavras um único ponto deve representar?
 cal-set-ws = Começar a semana em
-cal-set-ws-desc = Escolha em que dia a semana começa. Selecione 'Padrão da localidade' para usar o padrão especificado pelo moment.js
+cal-set-ws-desc = Escolha o primeiro dia da semana. O padrão da localidade usa o primeiro dia da semana do seu idioma.
 cal-ws-locale = Padrão da localidade ({ $name })
 cal-set-conf = Confirmar antes de criar nova nota
 cal-set-conf-desc = Mostra uma janela de confirmação antes de criar uma nova nota
 cal-set-wn = Mostrar número da semana
 cal-set-wn-desc = Ative para adicionar uma coluna com o número da semana
-cal-sh-weekly = Configurações da nota semanal
+cal-sh-weekly = Notas semanais
 cal-set-wfmt = Formato da nota semanal
-cal-set-wfmt-desc = Para mais ajuda com a sintaxe, consulte a referência de formatos do moment.js
+cal-set-wfmt-desc = Formato de data dos nomes das notas semanais, ex.: gggg-[W]ww (ano baseado em semanas e número da semana).
 cal-set-wtpl = Modelo da nota semanal
 cal-set-wtpl-desc = Escolha o arquivo que você quer usar como modelo das suas notas semanais
 cal-set-wdir = Pasta das notas semanais
 cal-set-wdir-desc = As novas notas semanais serão colocadas aqui
 cal-ph-tpl = Exemplo: pasta/nota
 cal-ph-dir = Exemplo: pasta 1/pasta 2
-cal-sh-advanced = Configurações avançadas
+cal-sh-advanced = Avançado
 cal-set-loc = Substituir localidade
 cal-set-loc-desc = Defina isto se quiser usar uma localidade diferente da padrão
 cal-loc-system = Igual ao sistema ({ $lang })
+cal-credit = Inspirado no plugin Calendar de { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

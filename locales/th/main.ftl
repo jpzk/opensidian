@@ -625,29 +625,30 @@ cal-day-wednesday = พุธ
 cal-day-thursday = พฤหัสบดี
 cal-day-friday = ศุกร์
 cal-day-saturday = เสาร์
-cal-sh-general = การตั้งค่าทั่วไป
+cal-sh-general = ทั่วไป
 cal-set-wpd = จำนวนคำต่อจุด
 cal-set-wpd-desc = จุดหนึ่งจุดควรแทนจำนวนคำเท่าใด
 cal-set-ws = เริ่มสัปดาห์ในวัน
-cal-set-ws-desc = เลือกวันที่เริ่มต้นสัปดาห์ เลือก “ค่าเริ่มต้นของภาษา” เพื่อใช้ค่าเริ่มต้นที่ moment.js กำหนด
+cal-set-ws-desc = เลือกวันแรกของสัปดาห์ ค่าเริ่มต้นตามภาษาจะใช้วันแรกของสัปดาห์ตามภาษาของคุณ
 cal-ws-locale = ค่าเริ่มต้นของภาษา ({ $name })
 cal-set-conf = ยืนยันก่อนสร้างโน้ตใหม่
 cal-set-conf-desc = แสดงหน้าต่างยืนยันก่อนสร้างโน้ตใหม่
 cal-set-wn = แสดงหมายเลขสัปดาห์
 cal-set-wn-desc = เปิดตัวเลือกนี้เพื่อเพิ่มคอลัมน์หมายเลขสัปดาห์
-cal-sh-weekly = การตั้งค่าโน้ตประจำสัปดาห์
+cal-sh-weekly = บันทึกรายสัปดาห์
 cal-set-wfmt = รูปแบบโน้ตประจำสัปดาห์
-cal-set-wfmt-desc = ดูความช่วยเหลือด้านไวยากรณ์เพิ่มเติมได้ในเอกสารอ้างอิงรูปแบบของ moment.js
+cal-set-wfmt-desc = รูปแบบวันที่ของชื่อบันทึกรายสัปดาห์ เช่น gggg-[W]ww (ปีแบบนับสัปดาห์และหมายเลขสัปดาห์)
 cal-set-wtpl = เทมเพลตโน้ตประจำสัปดาห์
 cal-set-wtpl-desc = เลือกไฟล์ที่ต้องการใช้เป็นเทมเพลตสำหรับโน้ตประจำสัปดาห์
 cal-set-wdir = โฟลเดอร์โน้ตประจำสัปดาห์
 cal-set-wdir-desc = โน้ตประจำสัปดาห์ใหม่จะถูกวางไว้ที่นี่
 cal-ph-tpl = ตัวอย่าง: โฟลเดอร์/โน้ต
 cal-ph-dir = ตัวอย่าง: โฟลเดอร์ 1/โฟลเดอร์ 2
-cal-sh-advanced = การตั้งค่าขั้นสูง
+cal-sh-advanced = ขั้นสูง
 cal-set-loc = แทนที่ภาษา (locale)
 cal-set-loc-desc = ตั้งค่านี้หากต้องการใช้ภาษา (locale) ที่ต่างจากค่าเริ่มต้น
 cal-loc-system = เหมือนระบบ ({ $lang })
+cal-credit = ได้แรงบันดาลใจจากปลั๊กอิน Calendar โดย { $author } ({ $license })
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.

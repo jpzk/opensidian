@@ -625,29 +625,30 @@ cal-day-wednesday = Mercoledì
 cal-day-thursday = Giovedì
 cal-day-friday = Venerdì
 cal-day-saturday = Sabato
-cal-sh-general = Impostazioni generali
+cal-sh-general = Generali
 cal-set-wpd = Parole per punto
 cal-set-wpd-desc = Quante parole deve rappresentare un singolo punto?
 cal-set-ws = Inizio settimana
-cal-set-ws-desc = Scegli il giorno di inizio della settimana. Seleziona «Predefinito della lingua» per usare quello indicato da moment.js
+cal-set-ws-desc = Scegli il primo giorno della settimana. «Predefinito della lingua» usa il primo giorno della settimana della tua lingua.
 cal-ws-locale = Predefinito della lingua ({ $name })
 cal-set-conf = Conferma prima di creare una nuova nota
 cal-set-conf-desc = Mostra una finestra di conferma prima di creare una nuova nota
 cal-set-wn = Mostra numero della settimana
 cal-set-wn-desc = Abilita per aggiungere una colonna con il numero della settimana
-cal-sh-weekly = Impostazioni note settimanali
+cal-sh-weekly = Note settimanali
 cal-set-wfmt = Formato nota settimanale
-cal-set-wfmt-desc = Per altri dettagli sulla sintassi, consulta il riferimento dei formati di moment.js
+cal-set-wfmt-desc = Formato data dei nomi delle note settimanali, ad es. gggg-[W]ww (anno basato sulle settimane e numero della settimana).
 cal-set-wtpl = Modello nota settimanale
 cal-set-wtpl-desc = Scegli il file da usare come modello per le tue note settimanali
 cal-set-wdir = Cartella note settimanali
 cal-set-wdir-desc = Le nuove note settimanali verranno salvate qui
 cal-ph-tpl = Esempio: cartella/nota
 cal-ph-dir = Esempio: cartella 1/cartella 2
-cal-sh-advanced = Impostazioni avanzate
+cal-sh-advanced = Avanzate
 cal-set-loc = Sovrascrivi impostazioni locali
 cal-set-loc-desc = Impostalo se vuoi usare impostazioni locali diverse da quelle predefinite
 cal-loc-system = Come il sistema ({ $lang })
+cal-credit = Ispirato al plugin Calendar di { $author } ({ $license }).
 
 ## Settings > Security (#144, ui/security.js): the toggles (security.rs FIELDS, id sec-<field lowercased>),
 ## their descriptions (-desc), section headings, forced / restart texts and the Lockdown confirm.
