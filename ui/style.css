@@ -1178,8 +1178,8 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-recent li:focus-visible { outline-offset: -2px }
 #p-recent li.p-menu-on { background: var(--pk-hover) }
 #p-recent .pr-t { flex: 1; min-width: 0; display: flex; flex-direction: column }
-#p-recent .pr-t b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-#p-recent .pr-t span { color: var(--pk-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+#p-recent .pr-t b { font-weight: 600; overflow-wrap: anywhere }
+#p-recent .pr-t span { color: var(--pk-muted); font-size: 11.5px; overflow-wrap: anywhere;
                        unicode-bidi: isolate; text-align: start }
 #p-recent :is(.p-newwin, .p-more) { flex: 0 0 30px; width: 30px; height: 30px; border: 0; border-radius: 15px; background: none;
             color: var(--pk-muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0 }
@@ -1224,12 +1224,12 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-dirs li:hover { background: var(--pk-hover) }
 #p-err { color: var(--accent-red, #e5484d); font-size: 12px; min-height: 18px }
 /* the close X (only when the screen was opened from an open vault): top corner, under the window controls */
-#p-close { position: absolute; top: 42px; inset-inline-end: 13px; width: 24px; height: 17px; padding: 0; border-radius: 4px;   /* bug-ui #14: #sclose's metrics, 10 px under the 32 px window-controls strip */
+#picker #p-close { position: absolute; top: 42px; inset-inline-end: 13px; width: 24px; height: 17px; padding: 0; border-radius: 4px;   /* bug-ui #14 (#picker-scoped: the #picker :is(button, input) reset, specificity 1,0,1, would otherwise force color: inherit = ink): #sclose's metrics, 10 px under the 32 px window-controls strip */
            background: none; border: 0; color: var(--pk-muted); cursor: pointer;
            display: inline-flex; align-items: center; justify-content: center }
-#p-close[hidden] { display: none }
+#picker #p-close[hidden] { display: none }
 #p-close svg { display: block }
-#p-close:hover { color: var(--pk-ink); background: var(--pk-hover) }
+#picker #p-close:hover { color: var(--pk-ink); background: var(--pk-hover) }
 #bar button svg, #bmbar button svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; margin: 0 auto }
 #bar button svg[stroke-width="2"], #bmbar button svg[stroke-width="2"] { stroke-width: var(--icon-m-stroke-width, 2) }
 #vswitch svg { width: 13px; height: 13px; vertical-align: -2px; margin-inline-end: 6px }
