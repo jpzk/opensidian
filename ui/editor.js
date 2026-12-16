@@ -1375,6 +1375,14 @@ const Ed = {
       Ed.snap(g, "enter");
       if (it.mk && it.ind) {                      // M13: nested -> outdent one level
         L[a.l] = Ed.outdentStr(it.ind) + it.qt + it.mk;
+        // #581: an ordered item continues the PARENT run it joins (3., not the
+        // nested 5.), and the parent's following siblings step after it
+        const up = Ed.info(L[a.l]);
+        if (up.num !== null) {
+          const n = Ed.startNum(L, a.l, up);
+          L[a.l] = up.ind + up.qt + n + ". " + Ed.mkTail(up);
+          Ed.renumber(L, a.l + 1, up, n + 1);
+        }
       } else if (it.mk) {                         // M14/M16/M17: drop the marker, keep the line
         L[a.l] = it.ind + it.qt;
       } else {                                    // M19: a quote line drops '> ' AND opens a line
@@ -1854,6 +1862,8 @@ const Ed = {
       ["- a\n  - b", 1, 5, 0, "- a\n  - b\n  - ", 2, 4],                                 // M11 indent verbatim
       ["1. a\n\t1. b\n2. c", 1, 5, 0, "1. a\n\t1. b\n\t2. \n2. c", 2, 4],                // M12 nested run
       ["- a\n\t- ", 1, 3, 0, "- a\n- ", 1, 2],                                           // M13 empty nested -> outdent
+      ["1. a\n2. b\n\t1. x\n\t2. ", 3, 4, 0, "1. a\n2. b\n\t1. x\n3. ", 3, 3],         // #581 outdent continues parent
+      ["1. a\n\t1. x\n\t2. \n2. c", 2, 4, 0, "1. a\n\t1. x\n2. \n3. c", 2, 3],         // #581 siblings step after it
       ["- a\n- ", 1, 2, 0, "- a\n", 1, 0],                                               // M14 empty -> drop marker
       ["- [ ] ", 0, 6, 0, "", 0, 0],                                                     // M16
       ["> quoted", 0, 8, 0, "> quoted\n> ", 1, 2],                                       // M18
