@@ -552,7 +552,7 @@ function rEmpty(box, msg) {
   const d = document.createElement("div");
   d.className = "rempty"; d.textContent = msg;
   const id = REMPTY_ID[msg];            // #566: live with the language (I18N.apply re-renders data-i18n)
-  if (id) { d.setAttribute("data-i18n", id); d.textContent = chT(id, msg); }
+  if (id) { d.dataset.i18n = id; d.textContent = chT(id, msg); }
   box.appendChild(d);
 }
 const CHEV = '<svg viewBox="0 0 10 10" fill="currentColor"><path d="M3 1l4 4-4 4z"/></svg>';
