@@ -220,6 +220,44 @@
         UIOptions: { canvasActions: { export: { saveFileToDisk: false }, loadScene: false, saveToActiveFile: false }, tools: { image: true } },
       };
     }
+    /* goal excal-settings: Settings > Core plugins > Excalidraw (deps.cfg = settings.js __osExcalCfg, the vault's
+       .obsidian/excalidraw.json). Without deps.cfg (unit tests) every option reads its default. None of them can
+       reach the network: they pick a theme, a mode, a zoom, export dialog presets and new-file naming. */
+    const CFG_DEF = Object.freeze({ showSplashscreen: true, disableContextMenu: false, matchTheme: true, matchThemeAlways: true,
+      matchThemeTrigger: true, defaultMode: "normal", zoomToFitOnOpen: true, zoomToFitOnResize: false, zoomToFitMaxLevel: 2,
+      defaultPenMode: "never", exportEmbedScene: false, pngExportScale: 1, exportWithBackground: true, exportWithTheme: true });
+    const opt = k => {
+      let v; try { v = deps.cfg && typeof deps.cfg.get === "function" ? deps.cfg.get(k) : undefined; } catch (_) { v = undefined; }
+      return v === undefined || v === null || typeof v !== typeof CFG_DEF[k] ? CFG_DEF[k] : v;
+    };
+    // the vault's options are read at boot: a drawing restored with the workspace waits for them (never longer than 2 s)
+    const cfgReady = () => Promise.race([
+      Promise.resolve().then(() => (deps.cfg && typeof deps.cfg.ready === "function" ? deps.cfg.ready() : null)).catch(() => null),
+      new Promise(r => setTimeout(r, 2000)),
+    ]);
+    const mq = q => { try { return typeof matchMedia === "function" && matchMedia(q).matches; } catch (_) { return false; } };
+    const isMobile = () => mq("(hover: none) and (pointer: coarse)");
+    const isPhone = () => { try { return isMobile() && Math.min(screen.width, screen.height) < 600; } catch (_) { return false; } };
+    /* Theme and styling: matchThemeAlways ON = the app theme; OFF = the theme the file was saved with (light if none) */
+    const themeOf = (appTheme, fileAppState) => {
+      if (opt("matchThemeAlways")) return appTheme === "dark" ? "dark" : "light";
+      const t = fileAppState && typeof fileAppState === "object" ? fileAppState.theme : null;
+      return t === "dark" ? "dark" : "light";
+    };
+    /* the options applied to a freshly mounted editor through updateScene (never in initialData: the editor gets
+       only the file's persistent appState there), so the user can still switch mode / pen / export choices */
+    const optAppState = theme => {
+      const mode = opt("defaultMode"), pen = opt("defaultPenMode");
+      const scale = Math.min(3, Math.max(1, Math.round(Number(opt("pngExportScale")) || 1)));   // the dialog offers 1x 2x 3x
+      const o = {
+        zenModeEnabled: mode === "zen",
+        viewModeEnabled: mode === "view" || (mode === "view-mobile" && isPhone()),
+        exportEmbedScene: !!opt("exportEmbedScene"), exportScale: scale, exportBackground: !!opt("exportWithBackground"),
+        exportWithDarkMode: !!opt("exportWithTheme") && theme === "dark",
+      };
+      if (pen === "always" || (pen === "mobile" && isMobile())) { o.penMode = true; o.penDetected = true; }
+      return o;
+    };
     /* "Allow network access": the app-side grant (Rust excal_net_get / excal_net_set, bound to this vault
        folder; set ON only after the native consent). netCache is what this window last heard from Rust; it
        starts false and only a true from Rust makes it true. A vault file is never read for it. */
@@ -348,6 +386,25 @@
           const a = e.target && e.target.closest && e.target.closest("a[href]");
           if (a && this.hostEl.contains(a)) e.preventDefault();
         }, true);
+        /* goal excal-settings: Disable Excalidraw context menu. Captured on the view before it reaches the editor
+           (upstream opens its menu from the canvas' contextmenu event, mouse right-click and touch long-press) */
+        this.contentEl.addEventListener("contextmenu", e => {
+          if (!opt("disableContextMenu")) return;
+          try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
+          this.ctxBlocked = (this.ctxBlocked || 0) + 1; changed();
+        }, true);
+        /* goal excal-settings: Zoom to fit on view resize (debounced; a hidden tab's 0x0 is not a resize to fit) */
+        if (typeof ResizeObserver === "function") {
+          let rt = null, last = "";
+          this.resizeObs = new ResizeObserver(() => {
+            const r = this.hostEl.getBoundingClientRect(), k = Math.round(r.width) + "x" + Math.round(r.height);
+            if (!r.width || !r.height || k === last) return;
+            const first = !last; last = k;
+            if (first || !opt("zoomToFitOnResize")) return;
+            clearTimeout(rt); rt = setTimeout(() => this.fit(this.mid), 150);
+          });
+          try { this.resizeObs.observe(this.hostEl); } catch (_) {}
+        }
         this.errEl = null; this.libEl = null;
         views.add(this);
         inpInstall();
@@ -395,7 +452,7 @@
         let text, codec, Ex, parsed;
         // the media helpers are optional for opening: without them the drawing shows, its images do not
         const md = media().catch(e => { console.error("[excalidraw] media:", e); return null; });
-        try { [text, codec, Ex] = await Promise.all([deps.read(p, kind), loadCodec(), loadBundle()]); }
+        try { [text, codec, Ex] = await Promise.all([deps.read(p, kind), loadCodec(), loadBundle(), cfgReady()]); }
         catch (e) { if (seq === this._seq) this.setError(tx("excal-err-open", "This drawing could not be opened: " + errText(e), { error: errText(e) })); return; }
         if (seq !== this._seq) return;
         try { parsed = codec.parseDrawing(text, kind); }
@@ -474,6 +531,8 @@
           initialData: { elements: s.elements || [], appState: Object.assign(persistAppState(this.Ex, s.appState), { theme }), files: s.files || {} },
           theme,
           langCode: deps.lang ? deps.lang() : "en",
+          // goal excal-settings: Show splash screen in new drawings = upstream's welcome screen (shown on an empty scene only)
+          children: opt("showSplashscreen") && this.Ex && this.Ex.WelcomeScreen ? this.Ex.React.createElement(this.Ex.WelcomeScreen) : undefined,
           excalidrawAPI: api => {
             if (mid !== this.mid || !api) return;
             /* React's concurrent render may construct Excalidraw more than once and discard all but one instance:
@@ -494,8 +553,27 @@
         try { this.elC = api.getSceneElements().length; } catch (_) { this.elC = -2; } this.ocC = this.oc; this.cn = n;
         const w = this.apiWait; this.apiWait = []; for (const f of w) f(api);
         this.ensureScene(mid);
+        this.applyOpts(mid, api);
         this.grabFocus();
         changed();
+      }
+      /* goal excal-settings: default mode, pen mode and the export dialog presets on the new editor (appState only:
+         an untouched drawing is never written), then Zoom to fit on file open */
+      applyOpts(mid, api) {
+        if (typeof api.updateScene === "function") {
+          try { api.updateScene({ appState: optAppState(this.theme) }); this.optsAt = mid; } catch (e) { console.error("[excalidraw] options:", e); }
+        }
+        if (opt("zoomToFitOnOpen")) { this.fit(mid); setTimeout(() => this.fit(mid), 300); }   // again after a late scene repair
+      }
+      /* Zoom to fit: the whole scene into the view, never above Zoom to fit max ZOOM level */
+      fit(mid) {
+        const api = this.api;
+        if (!api || mid !== this.mid || this.apiMid !== mid || typeof api.scrollToContent !== "function") return;
+        let els = []; try { els = api.getSceneElements(); } catch (_) { return; }
+        if (!els.length) return;
+        const max = Number(opt("zoomToFitMaxLevel")) || 2;
+        try { api.scrollToContent(els, { fitToViewport: true, viewportZoomFactor: 0.9, maxZoom: max, minZoom: 0.1 }); this.fits = (this.fits || 0) + 1; changed(); }
+        catch (e) { console.error("[excalidraw] zoom to fit:", e); }
       }
       /* the parsed scene must be what the CURRENT instance shows: if initialData did not land (el0 = live count at
          api arrival < parsed), apply it once through updateScene on this api. An untouched view absorbs the
@@ -532,7 +610,8 @@
       mount(Ex, m) {
         if (!this.root) this.root = Ex.createRoot(this.hostEl);
         this.Ex = Ex; this.api = null; this.apiCand = null;
-        this.theme = deps.theme ? deps.theme() : "light";
+        // goal excal-settings: Existing drawings to match the app theme (ON) or the theme the file was saved with (OFF)
+        this.theme = themeOf(deps.theme ? deps.theme() : "light", this.scene && this.scene.appState);
         this.props = this.props0(this.theme);
         this.root.render(Ex.React.createElement(Ex.Excalidraw, this.props));
         /* follow the app's light/dark switch live (body.theme-dark / :root[data-theme]); the theme prop is
@@ -542,11 +621,14 @@
         }
       }
       applyTheme(t) {
+        if (!opt("matchThemeTrigger")) return;   // goal excal-settings: Excalidraw to follow when the app theme changes
         t = t === "dark" ? "dark" : "light";
         if (t === this.theme || !this.root || !this.Ex || !this.props) { this.theme = t; return; }
         this.theme = t;
         this.props = Object.assign({}, this.props, { theme: t });
         this.root.render(this.Ex.React.createElement(this.Ex.Excalidraw, this.props));
+        // the export preset follows: "Export image with theme" = the drawing's theme
+        try { if (this.api && typeof this.api.updateScene === "function") this.api.updateScene({ appState: { exportWithDarkMode: !!opt("exportWithTheme") && t === "dark" } }); } catch (_) {}
         changed();
       }
       /* onChange fires on every scene / appState update (pointer moves, scroll, selection). Only an element or
@@ -571,7 +653,11 @@
         for (const id of Object.keys(live)) if (!this.vaultIds.has(id) && !Object.prototype.hasOwnProperty.call(files, id)) files[id] = live[id];
         /* appState: stock parity, ONLY what upstream's serializeAsJSON exports from the live editor (persistAppState).
            The file's own runtime keys (an earlier build wrote them) are dropped as well, exactly as stock re-saves */
-        return { elements: a.getSceneElements(), appState: persistAppState(this.Ex, a.getAppState() || {}), files };
+        const as = persistAppState(this.Ex, a.getAppState() || {});
+        // goal excal-settings: with "Existing drawings to match the app theme" OFF a drawing reopens in the theme it was
+        // saved with, so that theme is kept in the file (the default, ON, writes stock's appState unchanged)
+        if (!opt("matchThemeAlways") && (this.theme === "dark" || this.theme === "light")) as.theme = this.theme;
+        return { elements: a.getSceneElements(), appState: as, files };
       }
       /* serialize with the codec (same kind and block kind as the source, untouched parts byte-identical) and write
          through the vault: .excalidraw.md = write_note, .excalidraw = excal_io write. One write at a time; an edit
@@ -643,7 +729,20 @@
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
           ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
           ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",ac=" + (this.apiCands || 0) + ",aid=" + (this.apiMid || 0) + ",ild=" + (this.ild === undefined ? -1 : this.ild) + ",elC=" + (this.elC === undefined ? -1 : this.elC) + ",ocC=" + (this.ocC === undefined ? -1 : this.ocC) + ",cn=" + (this.cn === undefined ? -1 : this.cn) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
-          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "]" + inpTok() + stpTok() + this.libTok();
+          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "]" + inpTok() + stpTok() + this.libTok() + this.optTok();
+      }
+      /* goal excal-settings census [exopt:zen=|view=|pen=|emb=|scale=|bg=|dark=|zoom=|fit=|ctx=|ws=] (harness excalset):
+         the live editor's mode / pen / export presets, its zoom, zoom-to-fit and blocked context menus so far, and
+         whether the welcome screen is shown */
+      optTok() {
+        let s = null; try { s = this.api ? this.api.getAppState() : null; } catch (_) { s = null; }
+        if (!s) return "";
+        const b = v => (v ? 1 : 0);
+        let ws = 0; try { ws = b(this.hostEl.querySelector && this.hostEl.querySelector(".welcome-screen-center")); } catch (_) {}
+        const z = s.zoom && typeof s.zoom.value === "number" ? Math.round(s.zoom.value * 100) / 100 : -1;
+        return " [exopt:zen=" + b(s.zenModeEnabled) + "|view=" + b(s.viewModeEnabled) + "|pen=" + b(s.penMode) + "|emb=" + b(s.exportEmbedScene) +
+          "|scale=" + (s.exportScale || 0) + "|bg=" + b(s.exportBackground) + "|dark=" + b(s.exportWithDarkMode) + "|zoom=" + z +
+          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "]";
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
@@ -656,6 +755,7 @@
         views.delete(this);
         try { if (this.root) this.root.unmount(); } catch (e) { console.error("[excalidraw] unmount:", e); }
         if (this.unTheme) { try { this.unTheme(); } catch (_) {} this.unTheme = null; }
+        if (this.resizeObs) { try { this.resizeObs.disconnect(); } catch (_) {} this.resizeObs = null; }
         this._seq = (this._seq || 0) + 1;     // a pending image load for this view stops here
         const w = this.apiWait; this.apiWait = []; for (const f of w) f(null);
         if (this.libEl) { this.libEl.remove(); this.libEl = null; }
@@ -760,7 +860,30 @@
       return t;
     };
     /* the bytes of a new, empty plain drawing (upstream JSON envelope, via the codec) */
-    const newFileText = async () => (await loadCodec()).serializeDrawing({ elements: [], appState: {}, files: {} }, null, "excalidraw");
+    /* goal excal-settings: o.template = Settings' "Excalidraw template file" (a vault path). An existing .excalidraw /
+       .excalidraw.md there seeds the new drawing (its elements, inline images and persistent appState, its theme);
+       a missing or unreadable one = the empty scene, as before. Read through deps.read (excal_io / read_note: vault
+       only). "New drawing to match the app theme" writes the app theme into a template-less new drawing, which
+       only shows while existing drawings do not follow the app theme (they always open in it otherwise). */
+    const newFileText = async o => {
+      const codec = await loadCodec();
+      const tp = o && typeof o.template === "string" ? o.template.replace(/^\/+/, "") : "";
+      const tk = tp ? kindOf(tp) : null;
+      let scene = { elements: [], appState: {}, files: {} };
+      if (tk) {
+        try {
+          const t = codec.parseDrawing(await deps.read(tp, tk), tk).scene;
+          const as = persistAppState(await loadBundle(), t.appState);
+          if (t.appState && (t.appState.theme === "dark" || t.appState.theme === "light")) as.theme = t.appState.theme;
+          scene = { elements: Array.isArray(t.elements) ? t.elements.filter(e => e && !e.isDeleted) : [], appState: as,
+            files: t.files && typeof t.files === "object" ? t.files : {} };
+        } catch (e) { if (!/not ?found|ENOENT|No such file/i.test(String(e && e.message || e))) console.error("[excalidraw] template " + tp + ":", e); }
+      }
+      if (!tk || !scene.elements.length && !Object.keys(scene.appState).length) {
+        if (opt("matchTheme") && !opt("matchThemeAlways") && deps.theme && deps.theme() === "dark") scene.appState = { theme: "dark" };
+      }
+      return codec.serializeDrawing(scene, null, "excalidraw");
+    };
     /* goal excal-new: write every open drawing's pending edit NOW (a debounce timer still armed, or a write in
        flight) — the app quit / vault switch flush (main.js leaveVault). -> the paths still dirty afterwards (the
        write failed; each view already shows its "could not be saved" error) */
