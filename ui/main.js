@@ -363,7 +363,7 @@ function cmdToggleSide() {
   return act("pane_toggle_left", { open: !sideOpen, tabs: groups().reduce((a, g) => a + g.tabs.length, 0) }, () => {
     sideOpen = !sideOpen;
     $("side").hidden = $("ldiv").hidden = !sideOpen;
-    $("collapsebtn").title = sideOpen ? "Collapse sidebar" : "Expand sidebar";
+    chTitle($("collapsebtn"), sideOpen ? "ui-side-collapse" : "ui-side-expand", sideOpen ? "Collapse sidebar" : "Expand sidebar");
     placeTlInset();   // #409
     updateTitle();
   });
@@ -473,7 +473,7 @@ async function cmdToggleRight() {
   await act("pane_toggle_right", { open: !rightOpen, rtab: rTab }, () => {
     rightOpen = !rightOpen;
     $("rside").hidden = $("rdiv").hidden = !rightOpen;
-    $("rtoggle").title = rightOpen ? "Collapse right sidebar" : "Expand right sidebar";
+    chTitle($("rtoggle"), rightOpen ? "ui-rside-collapse" : "ui-rside-expand", rightOpen ? "Collapse right sidebar" : "Expand right sidebar");
     placeRToggle();
     if (rightOpen && !(PVHOST && PVHOST.sideShowing("right"))) setRTab(rTab, false);   // pane content fills in AFTER the toggle paints (not awaited); a plugin pane that was showing stays
     updateTitle();
@@ -527,9 +527,33 @@ function rSchedule() {                     // debounced refresh after edits
   clearTimeout(rT);
   rT = setTimeout(() => { rT = null; rPanesRefresh(); }, 200);
 }
+/* #566: the main window chrome goes through I18N and switches LIVE. A static string carries its id
+   (data-i18n / data-i18n-title, ui/index.html), so I18N.apply() re-renders it on every switch; a
+   counted one (status bar) keeps its number on the node and stRetr() re-renders it. English stays
+   byte-identical (the en messages equal the literals, src-tauri/src/i18n.rs main_window_chrome_*). */
+const chT = (id, en, args) => window.I18N ? I18N.tk(id, en, args) : en;
+function chTitle(el, id, en) {
+  if (!el) return;
+  el.setAttribute("data-i18n-title", id);
+  const s = chT(id, en);
+  if (el.title !== s) el.title = s;
+}
+const REMPTY_ID = { "No backlinks found.": "ui-no-backlinks", "No outgoing links.": "ui-no-outgoing", "No tags.": "ui-no-tags", "No headings.": "ui-no-headings" };
+// one id per form (<id>-one / <id>-other, { $count }): the locale tables stay one "id = value" line each
+function stTxt(id, k, one, many) { return chT(id + (k === 1 ? "-one" : "-other"), k + (k === 1 ? one : many), { count: String(k) }); }
+function stBlSet(g, k) { g.stBlN = k; g.stBl.textContent = stTxt("ui-st-backlinks", k, " backlink", " backlinks"); }
+function stRetr() {               // language switch: the counted status texts in their new language
+  for (const g of groups()) {
+    if (g.stBl && g.stBlN != null) stBlSet(g, g.stBlN);
+    if (g.stWc && g.stWcN != null) stSet(g, g.stWcN, g.stCcN);
+  }
+}
 function rEmpty(box, msg) {
   const d = document.createElement("div");
-  d.className = "rempty"; d.textContent = msg; box.appendChild(d);
+  d.className = "rempty"; d.textContent = msg;
+  const id = REMPTY_ID[msg];            // #566: live with the language (I18N.apply re-renders data-i18n)
+  if (id) { d.setAttribute("data-i18n", id); d.textContent = chT(id, msg); }
+  box.appendChild(d);
 }
 const CHEV = '<svg viewBox="0 0 10 10" fill="currentColor"><path d="M3 1l4 4-4 4z"/></svg>';
 /* issue #315: a right pane never paints EMPTY between two refreshes. Every pane used to
@@ -3954,13 +3978,13 @@ function wsSidesIn(doc) {
   if (lOpen !== sideOpen) {
     sideOpen = lOpen;
     $("side").hidden = $("ldiv").hidden = !sideOpen;
-    $("collapsebtn").title = sideOpen ? "Collapse sidebar" : "Expand sidebar";
+    chTitle($("collapsebtn"), sideOpen ? "ui-side-collapse" : "ui-side-expand", sideOpen ? "Collapse sidebar" : "Expand sidebar");
     placeTlInset();   // #409
   }
   if (rOpen !== rightOpen) {
     rightOpen = rOpen;
     $("rside").hidden = $("rdiv").hidden = !rightOpen;
-    $("rtoggle").title = rightOpen ? "Collapse right sidebar" : "Expand right sidebar";
+    chTitle($("rtoggle"), rightOpen ? "ui-rside-collapse" : "ui-rside-expand", rightOpen ? "Collapse right sidebar" : "Expand right sidebar");
     placeRToggle();
     if (rightOpen) setRTab(rTab, false);
   }
@@ -4409,7 +4433,7 @@ const CA_OUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 function caFace(btn, lab) {
   if (!btn || btn.dataset.ca === lab) return;
   btn.dataset.ca = lab;
-  btn.title = lab === "C" ? "Collapse all" : "Expand all";
+  chTitle(btn, lab === "C" ? "ui-collapse-all" : "ui-expand-all", lab === "C" ? "Collapse all" : "Expand all");
   btn.innerHTML = lab === "C" ? CA_IN : CA_OUT;
 }
 /* [fecab:x0-x1,y] / [bmcab:x0-x1,y] — the toggle's PAINTED rect (x span, centre y),
@@ -8745,7 +8769,7 @@ function setCanvasActiveFile(p) {
     g.stWc.hidden = g.stCc.hidden = true;      // a board has no words of its own: the line is the card note's backlinks
     inv("backlinks", { name: nm }).then(bl => {
       if (cvActName() !== nm) return;
-      g.stBl.textContent = bl.length + (bl.length === 1 ? " backlink" : " backlinks");
+      stBlSet(g, bl.length);
       g.status.hidden = false;
     }).catch(() => {});
   } else if (t && t.kind === "unk") g.status.hidden = true;   // back to the board: no status line (loadActive)
@@ -9090,7 +9114,8 @@ function blInvalidate(keep) { for (const g of groups()) if (g.blFor !== keep) g.
    inside the next keystroke's paint at 50k lines (the save of a big note takes 70-170 ms). stSet only
    touches the DOM when the text changed, so the save's updateStatus repaints nothing the edit painted. */
 function stSet(g, w, len) {
-  const a = w + (w === 1 ? " word" : " words"), b = len + (len === 1 ? " char" : " chars");
+  g.stWcN = w; g.stCcN = len;     // #566: stRetr re-renders them on a language switch (a property: no DOM write per keystroke)
+  const a = stTxt("ui-st-words", w, " word", " words"), b = stTxt("ui-st-chars", len, " char", " chars");
   if (g.stWc.textContent !== a) g.stWc.textContent = a;
   if (g.stCc.textContent !== b) g.stCc.textContent = b;
 }
@@ -9107,7 +9132,7 @@ async function updateStatus(g, own) {
     g.stWc.style.display = g.stCc.style.display = "none";
     const k = (await cvCanvasBacklinks(cvp)).reduce((s, b) => s + b.n, 0);
     if (g.tabs[g.active] !== t0) return;
-    g.stBl.textContent = k + (k === 1 ? " backlink" : " backlinks");
+    stBlSet(g, k);
     g.status.hidden = false;
     return;
   }
@@ -9121,7 +9146,7 @@ async function updateStatus(g, own) {
   // cvf-links CVR-A-099/100: the count is the linked MENTIONS (a source's link lines) + the canvases' links
   const [bl, cvb] = await Promise.all([inv("backlinks_ctx", { name: n }), cvBacklinks(n)]);
   const k = bl.reduce((s, b) => s + Math.max(1, b.lines.length), 0) + cvb.reduce((s, c) => s + c.cards, 0);
-  g.stBl.textContent = k + (k === 1 ? " backlink" : " backlinks");
+  stBlSet(g, k);
   g.status.hidden = false;
 }
 
@@ -16560,6 +16585,9 @@ function langTok() {
   if (c && c.isConnected) {
     const b = c.getBoundingClientRect();
     s += " [slangxy:" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]";
+    // #569: the Language row's description — <a> count, .slink count, its text (only "Change the display language.")
+    const ds = c.closest(".srow") && c.closest(".srow").querySelector(".sdesc");
+    if (ds) s += " [langdesc:" + ds.querySelectorAll("a").length + "," + ds.querySelectorAll(".slink").length + "," + ds.textContent + "]";
   }
   if (menuEl && menuEl.dataset.menu === "language") {
     const k = menuEl.querySelector(".langchk");
@@ -16568,6 +16596,16 @@ function langTok() {
   }
   return s;
 }
+/* #566: [ui566:<lang>|<#collapsebtn title>|<#stab-files title>|<#rtab-toc title>|<#shead text>|<focused status
+   backlinks>|<first right-pane empty state>] — the main window chrome in the active language. Only while the UI is
+   NOT English, so no English phase's census changes. */
+CENSUS.push(() => {
+  if (!window.I18N || I18N.lang() === "en") return "";
+  const ti = id => { const e = document.getElementById(id); return e ? e.title : "-"; };
+  const g = fg(), sh = document.querySelector("#shead > span"), re = document.querySelector("#rside .rempty");
+  return " [ui566:" + I18N.lang() + "|" + ti("collapsebtn") + "|" + ti("stab-files") + "|" + ti("rtab-toc") + "|" +
+    (sh ? sh.textContent : "-") + "|" + (g && g.stBl ? g.stBl.textContent : "-") + "|" + (re ? re.textContent : "-") + "]";
+});
 // app-i18n phase B: [dir:<rtl|ltr>] = the page direction (<html dir>), [edir:<rtl|ltr>] = the
 // COMPUTED direction of the focused pane's editor (follows the note, not the UI language).
 // Published on every refresh, not only while settings is open: a phase asserts the main
@@ -16584,6 +16622,7 @@ if (window.I18N) I18N.onChange(() => {
   const nav = $("snav");
   if (nav) nav.dataset.built = "0";
   if (settingsOpen && SMODEL) { buildSettingsNav(); showSettingsPage(sPane); }
+  stRetr();                       // #566: the status bar counts (static chrome: I18N.apply, data-i18n*)
   updateTitle();
 });
 function themeCtl() {
