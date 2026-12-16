@@ -126,9 +126,23 @@ body .excalidraw-tooltip {
 }
 
 /* the editor root = the note surface; a default-white drawing is shown with a transparent view background
-   (runtime only, ui/plugins/excalidraw.js bgShim), so this is what the empty canvas shows */
+   (runtime only, ui/plugins/excalidraw.js bgShim). The root paints NOTHING itself, exactly like the note's
+   .lp: the empty canvas shows whatever the pane shows behind a note - the theme background on an opaque
+   window, the composited body::before on a translucent one (style.css html.os-wcomp; xb5: an opaque
+   --background-primary here differed from the see-through note in every translucent case) */
 .os-excalidraw-host .excalidraw,
-.os-excalidraw-host .excalidraw.theme--dark { background-color: var(--background-primary); color: var(--text-normal); font-family: var(--font-interface) }
+.os-excalidraw-host .excalidraw.theme--dark { background-color: transparent; color: var(--text-normal); font-family: var(--font-interface) }
+
+/* a narrow pane (a split): Excalidraw switches to its phone layout (.excalidraw--mobile) by the editor's
+   width, but caps that toolbar at 98vw (the WINDOW), so in a 186px pane it spilled 447px over its
+   neighbours (xb5, LTR and RTL). Cap it at the editor and let the tool row WRAP (no scroller: the extra-tools
+   dropdown is positioned inside the island and must not be clipped). Wide panes: unchanged. */
+.os-excalidraw-host .excalidraw.excalidraw--mobile .App-top-bar > .Stack,
+.os-excalidraw-host .excalidraw.excalidraw--mobile .App-toolbar-container { max-width: 100%; min-width: 0 }
+.os-excalidraw-host .excalidraw.excalidraw--mobile .App-toolbar-container { grid-auto-columns: auto }
+.os-excalidraw-host .excalidraw.excalidraw--mobile .App-toolbar--mobile { max-width: 100%; min-width: 0; box-sizing: border-box }
+.os-excalidraw-host .excalidraw.excalidraw--mobile .App-toolbar--mobile .Stack_horizontal {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center }
 
 /* R-ISLAND: .canvas-wrapper .canvas-controls.cvn-stack (ui/plugins/canvas-nav.js + plugins.css) */
 .os-excalidraw-host .excalidraw .Island,
