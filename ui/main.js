@@ -2800,17 +2800,17 @@ function treeMultiMenu(e, path) {
   const m = document.createElement("div");
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
-  item("New folder with selection (" + n + " items)", null, "Not available for a selection yet: move the files one by one");
+  item(I18N.tk("menu-new-folder-with-selection-n", "New folder with selection (" + n + " items)", { n: String(n) }), null, I18N.m("Not available for a selection yet: move the files one by one"));
   sep();
-  item("Move " + n + " items to...", () => openMoveManyModal(sel));   // #579: folders and files, all or nothing (fopsMove)
-  item("Bookmark...", () => fopsBookmark(sel));                        // #579: folders too
+  item(I18N.tk("menu-move-n-items-to", "Move " + n + " items to...", { n: String(n) }), () => openMoveManyModal(sel));   // #579: folders and files, all or nothing (fopsMove)
+  item(I18N.m("Bookmark..."), () => fopsBookmark(sel));                 // #579: folders too
   item(I18N.m("Copy paths"), () => fopsCopyPaths(sel));
   sep();
   // #579: the single-item rows stay visible, disabled, so a selection never silently acts on the clicked row
   item(I18N.m("Rename..."), null, I18N.m("Select one item to rename it"));
   item(I18N.m("Show in system explorer"), null, I18N.m("Select one item to show it"));
   sep();
-  item("Delete", () => fopsAskDelete(sel));                            // #579: one confirmation with the count
+  item(I18N.m("Delete"), () => fopsAskDelete(sel));                     // #579: one confirmation with the count
   m.dataset.mt = "multi:" + n;
   placeMenu(m, e.clientX, e.clientY);
   return true;
@@ -8282,7 +8282,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
       ghost.id = "tabghost";
       // cv-journeys: a drag from a row of a multi-row selection carries the selection (no move: zones go)
       multi = treeSel.length > 1 && treeSel.includes(dir === "file" || dir === true ? nm : wsPathOut(nm)) ? treeSel.slice() : null;
-      mtxt = multi ? multi.length + (multi.some(p => document.querySelector("#tree .trow.folder[data-folder=\"" + CSS.escape(p) + "\"]")) ? " items" : " files") : "";   // #579: a selection with a folder is "N items"
+      mtxt = multi ? multi.length + " " + (multi.some(p => document.querySelector("#tree .trow.folder[data-folder=\"" + CSS.escape(p) + "\"]")) ? I18N.m("items") : I18N.m("files")) : "";   // #579: a selection with a folder is "N items"
       ghost.textContent = multi ? mtxt : base;
       document.body.appendChild(ghost);
       dragTok = "-:" + ghost.textContent;   // a drag is UP with no destination yet
@@ -8325,7 +8325,7 @@ function treeDragStart(e, nm, dir) {         // dir: true = a folder row, "file"
       // R24.6: the chip NAMES THE DESTINATION — and the census carries the same
       // sentence, so a phase asserts what the chip says instead of OCR'ing it.
       // ASCII arrow on purpose: this string travels through the window title.
-      ghost.textContent = (multi ? mtxt : base) + (target ? " -> " + (target.f || "vault root") : "");
+      ghost.textContent = (multi ? mtxt : base) + (target ? " -> " + (target.f || I18N.m("(vault root)")) : "");
       dragTok = (target ? (target.f || "/") : "-") + ":" + ghost.textContent;
       updateTitle();                     // ONLY on a target change — never per frame
     }
@@ -8497,8 +8497,8 @@ async function fopsMoveOne(op, consent) {
     if (consent) try { await inv("update_links", { old: o, new: n }); } catch (err) { console.warn("[fops] update_links:", err); }
     return null;
   }
-  if (op.kind === "canvas") return (await cvRetarget(op.old, op.new)) ? null : "canvas move refused";
-  return (await fileRetarget(op.old, op.new)) ? null : "file move refused";
+  if (op.kind === "canvas") return (await cvRetarget(op.old, op.new)) ? null : I18N.m("canvas move refused");
+  return (await fileRetarget(op.old, op.new)) ? null : I18N.m("file move refused");
 }
 async function fopsMove(paths, folder, asName) {
   const plan = await fopsPlan(paths, folder, asName);
