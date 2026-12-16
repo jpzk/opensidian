@@ -466,6 +466,7 @@ agent-connect-desc = Add opensidian to your agent once; the agent starts the bri
 agent-snip-linux = Linux (package or AppImage)
 agent-snip-flatpak = Flatpak
 agent-snip-macos = macOS
+agent-snip-windows = Windows
 agent-snip-claude = Claude Code
 agent-snip-codex = Codex
 agent-snip-gemini = Gemini CLI (~/.gemini/settings.json)

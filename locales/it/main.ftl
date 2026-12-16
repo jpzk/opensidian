@@ -464,6 +464,7 @@ agent-connect-desc = Aggiungi opensidian al tuo agente una sola volta; l'agente 
 agent-snip-linux = Linux (pacchetto o AppImage)
 agent-snip-flatpak = Flatpak
 agent-snip-macos = macOS
+agent-snip-windows = Windows
 agent-snip-claude = Claude Code
 agent-snip-codex = Codex
 agent-snip-gemini = Gemini CLI (~/.gemini/settings.json)

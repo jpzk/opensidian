@@ -78,19 +78,23 @@
 
   /* connect snippets (§3): matched to the install type Rust reports, the others one click away */
   const BIN = { linux: "opensidian", flatpak: "flatpak run --command=opensidian dev.koto.opensidian", macos: "/Applications/opensidian.app/Contents/MacOS/opensidian" };
+  // Windows: the exe this copy runs from (agent_get "exe"), not a name on the PATH; quoted in a
+  // command line when it has a space ("C:\Program Files\...")
+  const binOf = kind => kind === "windows" ? [String((R && R.exe) || "opensidian.exe")] : BIN[kind].split(" ");
+  const lineOf = kind => binOf(kind).map(a => /\s/.test(a) ? '"' + a + '"' : a).join(" ");
   function snippets(kind) {
-    const cmd = BIN[kind].split(" ");
+    const cmd = binOf(kind);
     const server = { command: cmd[0], args: cmd.slice(1).concat("--mcp") };
     const json = JSON.stringify({ mcpServers: { opensidian: server } }, null, 2);
     return [
-      ["agent-snip-claude", "Claude Code", "claude mcp add opensidian -- " + BIN[kind] + " --mcp"],
-      ["agent-snip-codex", "Codex", "codex mcp add opensidian -- " + BIN[kind] + " --mcp"],
+      ["agent-snip-claude", "Claude Code", "claude mcp add opensidian -- " + lineOf(kind) + " --mcp"],
+      ["agent-snip-codex", "Codex", "codex mcp add opensidian -- " + lineOf(kind) + " --mcp"],
       ["agent-snip-gemini", "Gemini CLI (~/.gemini/settings.json)", json],
       ["agent-snip-json", "Other clients (mcpServers JSON: Claude Desktop, Cursor, VS Code, Zed, …)", json],
     ];
   }
   function claimHook(kind) {
-    const c = 'f=$(jq -r \'.tool_input.file_path // empty\'); [ -z "$f" ] || ' + BIN[kind] + ' claim "$f" --client claude-code; true';
+    const c = 'f=$(jq -r \'.tool_input.file_path // empty\'); [ -z "$f" ] || ' + lineOf(kind) + ' claim "$f" --client claude-code; true';
     return JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Write|Edit|MultiEdit", hooks: [{ type: "command", command: c }] }] } }, null, 2);
   }
   /* no programmatic clipboard write exists in the app (clipboard access only inside real copy
@@ -382,8 +386,8 @@
     sc.appendChild(sv); sc.appendChild(dc); r.appendChild(sc);
 
     // connect snippets
-    const kinds = [["linux", "agent-snip-linux", "Linux (package or AppImage)"], ["flatpak", "agent-snip-flatpak", "Flatpak"], ["macos", "agent-snip-macos", "macOS"]];
-    if (!install) install = BIN[R.install] ? R.install : "linux";
+    const kinds = [["linux", "agent-snip-linux", "Linux (package or AppImage)"], ["flatpak", "agent-snip-flatpak", "Flatpak"], ["macos", "agent-snip-macos", "macOS"], ["windows", "agent-snip-windows", "Windows"]];
+    if (!install) install = BIN[R.install] || R.install === "windows" ? R.install : "linux";
     card = section(pg, "agent-section-connect", "Connect an agent");
     [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once; the agent starts the bridge itself while this app is running. Pick how opensidian is installed."));
     const ks = el("div", "sctl agentinstall");

@@ -131,8 +131,33 @@ fn hist_locate(root: &Path) -> Option<(PathBuf, String)> {
     if !recovery_switched_on(root) {
         return None;
     }
-    let home = PathBuf::from(std::env::var_os("HOME")?);
-    Some((home.join(migrate::NEW_DATA), filehist::vault_id(root)))
+    Some((hist_home()?.join(migrate::NEW_DATA), filehist::vault_id(root)))
+}
+
+/// the home dir the history store lives under (`<home>/.local/share/<APP_ID>`); None = off.
+/// Windows: the token-resolved profile (vaultlock::win_profile), since HOME is not set there.
+fn hist_home() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        vaultlock::win_profile()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod hist_home_tests {
+    /// Windows has no HOME (an app started from the Start menu or Explorer never sees one), so
+    /// File recovery must find its store from the profile, as the vault locks do (09-F5):
+    /// never from HOME (MSYS `/c/Users/x`) and never from `.` (the CWD)
+    #[test]
+    fn file_recovery_store_is_under_the_profile_on_windows() {
+        let p = crate::vaultlock::win_profile();
+        assert!(p.is_some(), "no profile dir resolved");
+        assert_eq!(super::hist_home(), p);
+    }
 }
 
 /// File recovery is switched on for `root`: its core plugin switch, and not the kill switch
@@ -6883,8 +6908,15 @@ fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
     let mut r = agent_report(&mcp::cfg::Key::of(&p), &p);
     // for the connect snippets: this vault (--vault) and how this copy was installed
     r["path"] = serde_json::json!(p.to_string_lossy());
+    // Windows: the snippets name this exe by its path (an installer puts no `opensidian` on the PATH)
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        r["exe"] = serde_json::json!(exe.to_string_lossy());
+    }
     r["install"] = serde_json::json!(if cfg!(target_os = "macos") {
         "macos"
+    } else if cfg!(windows) {
+        "windows"
     } else if std::env::var_os("FLATPAK_ID").is_some() {
         "flatpak"
     } else {
@@ -6900,7 +6932,6 @@ fn agent_get(v: tauri::State<'_, Vault>) -> Result<serde_json::Value, String> {
 fn agent_report(key: &mcp::cfg::Key, root: &Path) -> serde_json::Value {
     let mut r = mcp::cfg::report(&mcp::cfg::Access::from_cfg(&cfg_value()).view(key), &key.id);
     r["fileRecovery"] = serde_json::json!(recovery_switched_on(root));
-    #[cfg(unix)]
     if let Some(rt) = mcp::server::RUNTIME.get() {
         r["running"] = serde_json::json!(rt.is_on());
         r["sockets"] = serde_json::json!(rt.sockets());
@@ -6947,7 +6978,6 @@ async fn agent_token_show(win: tauri::Window, v: tauri::State<'_, Vault>) -> Res
    agent_set. Not a command. The runtime is made the first time access is on (then the claim
    spool is read); off stops it at once (sessions closed, sockets removed). The connect
    question goes to this window through consent::ask_sync; nothing else answers it. */
-#[cfg(unix)]
 fn agent_sync(app: &tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     let Some(root) = cur_vault(&app.state::<Vault>()) else { return };
@@ -6977,7 +7007,13 @@ fn agent_sync(app: &tauri::AppHandle) {
             state_dir: Some(mcp::server::state_dir(&Path::new(&user_home()).join(migrate::NEW_DATA), &vault_id)),
             vault_id,
             folder: key.folder.clone(),
-            root: root.canonicalize().unwrap_or_else(|_| root.clone()),
+            // Windows: without canonicalize's \\?\ prefix, the path the questions show
+            root: {
+                let r = root.canonicalize().unwrap_or_else(|_| root.clone());
+                #[cfg(windows)]
+                let r = desk_proc::plain(&r);
+                r
+            },
             // a fresh random dir when there is no per-user runtime dir (never a name
             // someone else could make first)
             sock_dir: mcp::sock::serve_dir(&env).unwrap_or_else(|e| {
@@ -7044,8 +7080,6 @@ fn agent_sync(app: &tauri::AppHandle) {
         }
     }
 }
-#[cfg(not(unix))]
-fn agent_sync(_app: &tauri::AppHandle) {}
 
 /* agent access: the window title marker (audiorec::AGENT_MARK, "● Agent connected — …", first) while an
    agent is connected, set from Rust like the recording mark (rec_indicator): Linux = a GTK
@@ -7096,7 +7130,7 @@ fn agent_indicator(app: &tauri::AppHandle) {
     eprintln!("[agent] title suffix {}", if audiorec::agent_on() { "on" } else { "off" });
 }
 
-#[cfg(all(unix, not(target_os = "linux")))]
+#[cfg(not(target_os = "linux"))]
 fn agent_indicator(app: &tauri::AppHandle) {
     use tauri::Manager;
     let fix = |app: &tauri::AppHandle| {
@@ -7127,23 +7161,14 @@ fn agent_indicator(app: &tauri::AppHandle) {
    process's vault (nothing from the page reaches a path or a socket). */
 #[tauri::command]
 fn agent_revoke(id: u64) -> bool {
-    #[cfg(unix)]
-    if let Some(rt) = mcp::server::RUNTIME.get() {
-        return rt.revoke(id);
-    }
-    let _ = id;
-    false
+    mcp::server::RUNTIME.get().is_some_and(|rt| rt.revoke(id))
 }
 
 /* agent access: the activity feed (every agent call of this process's vault, oldest first).
    gate: trust — read only, Rust's own in-memory log; no page args. */
 #[tauri::command]
 fn agent_activity() -> Vec<serde_json::Value> {
-    #[cfg(unix)]
-    if let Some(rt) = mcp::server::RUNTIME.get() {
-        return rt.activity();
-    }
-    Vec::new()
+    mcp::server::RUNTIME.get().map(|rt| rt.activity()).unwrap_or_default()
 }
 
 /* agent access (MCP): one settings change, or one Save of several ({"batch": [...]}).
@@ -9492,22 +9517,14 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
    note changes, with the index's text from before each one, to the agent runtime while
    access is on. Called with NO index lock held (the runtime's vault state lock is taken
    by tool calls that then write through the index). */
-#[cfg(unix)]
 fn agent_feed_on() -> bool {
     mcp::server::RUNTIME.get().is_some_and(|rt| rt.is_on())
 }
-#[cfg(not(unix))]
-fn agent_feed_on() -> bool {
-    false
-}
-#[cfg(unix)]
 fn agent_observe(c: &watcher::Change) {
     if let Some(rt) = mcp::server::RUNTIME.get() {
         rt.observe(c);
     }
 }
-#[cfg(not(unix))]
-fn agent_observe(_c: &watcher::Change) {}
 
 /* File recovery external-edit capture: what the watcher reports as external
    (our own writes never reach a Change — reconcile drops them by content).
@@ -10824,8 +10841,9 @@ fn main() {
     }
     // Agent access (MCP): `opensidian --mcp` (the stdio <-> socket byte relay) and
     // `opensidian claim PATH` return HERE, before any tauri / GTK / AppKit setup: no
-    // window, no Dock icon, no webview, no migration, no banner (mcp/bridge.rs)
-    #[cfg(unix)]
+    // window, no Dock icon, no webview, no migration, no banner (mcp/bridge.rs). Windows:
+    // the release exe is a GUI one (no console), and its standard handles are the pipes the
+    // agent started it with, which is all the relay needs
     {
         let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
         match argv.get(1).and_then(|a| a.to_str()) {
@@ -11240,7 +11258,6 @@ fn main() {
             // history captures still deferred by the snapshot interval are stored now, after
             // the UI's last writes, instead of dying with the process.
             if let tauri::RunEvent::Exit = &_ev {
-                #[cfg(unix)]
                 if let Some(rt) = mcp::server::RUNTIME.get() {
                     rt.flush_state(); // an agent state save paced for later is written now
                 }
