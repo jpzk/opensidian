@@ -714,7 +714,7 @@ pub struct AgentNotes<'a> {
 
 const AGENT_CHANGE_HEAD: &str = "Change agent access for this vault?";
 
-const AGENT_SERVING_NOTE: &str = "Agent access lets AI agent programs on this computer (Claude Code, Codex, Gemini CLI and \
+const AGENT_SERVING_NOTE: &str = "MCP for this vault lets AI agent programs on this computer (Claude Code, Codex, Gemini CLI and \
      others) use this vault through \"opensidian --mcp\" while opensidian is running. Every agent client is \
      asked about again when it first connects. Nothing is ever stored in the vault: the setting lives in \
      opensidian's own config.";
@@ -858,7 +858,7 @@ pub fn agent_denied_text(vault: &str, client: &str, tool: &str, target: Option<&
          try things you never asked for: allow only what you expected. Deny (the default) refuses this \
          call as before. Allow once lets this one call through and stores nothing. Allow always stores \
          the change above. Deny for this session asks nothing more until the agent reconnects. Always \
-         deny never asks about this again (Settings › Agent access lists it).",
+         deny never asks about this again (Settings › MCP lists it).",
     );
     t
 }
