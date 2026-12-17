@@ -440,7 +440,9 @@
   /* census (OPENSIDIAN_CENSUS=1 only, ui/census.js), while the pane is open:
      [agentp:<this vault's switch 1|0>/<mode>/<running 1|0>/<clients>/<tool rows>/<command rows>/<snippets>/<install>]
      and [agentsw:x,y] (this vault's switch centre, #563), [agentacc:<read 1|0>,<write 1|0>] and
-     [agentacc<read|write|readwrite>:x,y] (the coarse switches' centres) */
+     [agentacc<read|write|readwrite>:x,y] (the coarse switches' centres),
+     [agentrv:<client id>@x,y;...] (each connected-client row's Revoke centre, in row order) and
+     [agentfoc:rv=<client id>|clients-head|other|none] (where the keyboard focus is, bot review #575) */
   function tok() {
     if (!R || !open()) return "";
     const pg = document.getElementById("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
@@ -453,7 +455,18 @@
       ["read", "write", "readwrite"].map(k => {
         const s = pg && pg.querySelector('[data-agentaccess="' + k + '"] .sctl.toggle'), b = s ? s.getBoundingClientRect() : null;
         return b ? " [agentacc" + k + ":" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]" : "";
-      }).join("");
+      }).join("") +
+      " [agentrv:" + (pg ? [...pg.querySelectorAll("[data-agentclient] button")].map(b => {
+        const r = b.getBoundingClientRect();
+        return b.closest("[data-agentclient]").dataset.agentclient + "@" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2);
+      }).join(";") : "") + "]" +
+      " [agentfoc:" + (() => {
+        const a = document.activeElement;
+        if (!pg || !a || a === document.body || !pg.contains(a)) return "none";
+        const rw = a.closest("[data-agentclient]");
+        if (rw) return "rv=" + rw.dataset.agentclient;
+        return a.dataset.agent === "clients-head" ? "clients-head" : "other";
+      })() + "]";
   }
   /* the status-bar badge and the activity feed (design §3). The badge shows while this
      vault's agent socket is listening: "idle", or "active" for ACTIVE_MS after an agent call;
