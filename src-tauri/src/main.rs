@@ -4523,6 +4523,8 @@ thread_local! {
     static LINKED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// tests: linked_target_safe checks the test's temp base and below, not the host's dirs above it
     static LINKED_TRUST_ABOVE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    /// tests: Some(b) = is the folder's group the user's own private group (instead of the NSS lookup)
+    static LINKED_GROUP_PRIVATE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// the EFFECTIVE linkedVaults value (lockdown forces it off)
@@ -17017,6 +17019,51 @@ mod tests {
             assert!(linked_target_safe(&v, fake, Some(real)).unwrap_err().contains(&format!("{} can be changed", v.display())), "target owner rule ignores ns_overflow");
             assert!(linked_target_safe(&v, fake, None).is_err());
         }
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// bot review #585 (locales main.ftl:693 "it must not be writable by other users"): a GROUP-
+    /// writable vault folder, or a group-writable parent without the sticky bit, is refused like a
+    /// world-writable one, unless the group is the user's own private group (UPG: named like the
+    /// user, no other member; Fedora/Debian umask 002 makes every folder g+w for it)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i585_group_writable_target_or_parent_refused_unless_own_private_group() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("opensidian-i585g-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("p/v")).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        let (p, v) = (base.join("p"), base.join("p/v").canonicalize().unwrap());
+        let set = |d: &Path, m: u32| fs::set_permissions(d, fs::Permissions::from_mode(m)).unwrap();
+        // SAFETY: geteuid has no preconditions and cannot fail
+        let me = unsafe { libc::geteuid() };
+        let chk = || linked_target_safe(&v, me, None);
+        set(&p, 0o700);
+        set(&v, 0o700);
+        LINKED_GROUP_PRIVATE.with(|c| c.set(Some(false))); // the folder's group has other members
+        assert!(chk().is_ok(), "owner-only");
+        set(&v, 0o750);
+        assert!(chk().is_ok(), "group may read");
+        set(&v, 0o770);
+        assert!(chk().unwrap_err().contains(&format!("{} can be changed by another user", v.display())), "g+w vault folder");
+        set(&v, 0o700);
+        set(&p, 0o770);
+        assert!(chk().unwrap_err().contains(&format!("{} (above {}) can be changed", p.display(), v.display())), "g+w parent");
+        set(&p, 0o1770);
+        assert!(chk().is_ok(), "sticky g+w parent: others cannot rename or replace the vault");
+        // UPG: the user's own private group writing is the user writing
+        LINKED_GROUP_PRIVATE.with(|c| c.set(Some(true)));
+        set(&p, 0o770);
+        set(&v, 0o770);
+        assert!(chk().is_ok(), "own private group (umask 002)");
+        set(&v, 0o777);
+        assert!(chk().is_err(), "world-writable stays refused");
+        set(&v, 0o700);
+        set(&p, 0o700);
+        LINKED_GROUP_PRIVATE.with(|c| c.set(None));
         LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
         let _ = fs::remove_dir_all(&base);
     }

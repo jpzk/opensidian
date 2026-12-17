@@ -940,6 +940,57 @@ mod tests_509 {
         let _ = fs::remove_dir_all(&h);
     }
 
+    /// bot review #585 (migrate.rs:158): OLD holds a symlink where an artefact dir / file
+    /// goes (`locks -> <outside>`, `locks/<f> -> <outside file>`, `provenance -> <outside>`).
+    /// The overlay must not write through any of them: the outside tree stays byte-identical
+    /// and the migrated dir gets real dirs / regular files holding NEW's artefacts.
+    #[cfg(unix)]
+    #[test]
+    fn overlay_never_follows_a_symlink_from_old_at_the_destination() {
+        use std::os::unix::fs::symlink;
+        for tag in ["dirlink", "filelink", "provlink"] {
+            let h = tmp(&format!("olink-{tag}"));
+            let (old, new, out) = (old_dir(&h), h.join("new"), h.join("outside"));
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join("vault-1.lock"), b"victim").unwrap();
+            fs::write(out.join("r1"), b"victim").unwrap();
+            match tag {
+                "dirlink" => symlink(&out, old.join("locks")).unwrap(),
+                "filelink" => {
+                    fs::create_dir_all(old.join("locks")).unwrap();
+                    symlink(out.join("vault-1.lock"), old.join("locks/vault-1.lock")).unwrap();
+                }
+                _ => {
+                    fs::create_dir_all(out.join("spool")).unwrap();
+                    fs::write(out.join("spool/r1"), b"victim").unwrap();
+                    symlink(&out, old.join("provenance")).unwrap();
+                }
+            }
+            fs::create_dir_all(new.join("locks")).unwrap();
+            fs::write(new.join("locks/vault-1.lock"), b"new").unwrap();
+            fs::create_dir_all(new.join(crate::mcp::bridge::SPOOL_DIR)).unwrap();
+            fs::write(new.join(crate::mcp::bridge::SPOOL_DIR).join("r1"), b"rec").unwrap();
+            assert_eq!(carry(&old, &new).unwrap(), Carry::Copied, "{tag}");
+            assert_eq!(fs::read(out.join("vault-1.lock")).unwrap(), b"victim".to_vec(), "{tag}: written through a symlink");
+            assert_eq!(fs::read(out.join("r1")).unwrap(), b"victim".to_vec(), "{tag}");
+            if tag == "provlink" {
+                assert_eq!(fs::read(out.join("spool/r1")).unwrap(), b"victim".to_vec(), "{tag}: spool written through provenance link");
+            }
+            assert_eq!(fs::read_dir(&out).unwrap().count(), if tag == "provlink" { 3 } else { 2 }, "{tag}: nothing added outside");
+            for p in ["locks", "provenance", crate::mcp::bridge::SPOOL_DIR] {
+                assert!(fs::symlink_metadata(new.join(p)).unwrap().is_dir(), "{tag}: {p} is a real dir");
+            }
+            for (f, want) in [("locks/vault-1.lock", &b"new"[..])] {
+                let m = fs::symlink_metadata(new.join(f)).unwrap();
+                assert!(m.file_type().is_file(), "{tag}: {f} is a regular file");
+                assert_eq!(fs::read(new.join(f)).unwrap(), want.to_vec(), "{tag}");
+            }
+            assert_eq!(fs::read(new.join(crate::mcp::bridge::SPOOL_DIR).join("r1")).unwrap(), b"rec".to_vec(), "{tag}");
+            assert!(fs::symlink_metadata(old.join(if tag == "provlink" { "provenance" } else { "locks" })).is_ok(), "{tag}: old untouched");
+            let _ = fs::remove_dir_all(&h);
+        }
+    }
+
     /// (c) the console line of each outcome; a NewWins skip is stated only for the per-user
     /// rows and only when there was something to skip
     #[test]
