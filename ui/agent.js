@@ -30,17 +30,28 @@
   /* #564: a repaint (install choice, mode, any switch, the periodic refresh) emptied the page, so every
      scrolling ancestor clamped to the top and the pressed control lost focus. Keep both: the scroll
      offsets of #spage and its ancestors, and the focused control, found again by tag + aria-label + text
-     and its index among its twins in the new page (preventScroll: the offsets are restored as they were). */
+     and its index among its twins in the new page (preventScroll: the offsets are restored as they were).
+     Bot review #575: a control inside a connected-client row (Revoke) is found again only in the row of
+     the SAME client (data-agentclient = the session id), never by position: rows are ordered by session
+     token, so a client that disconnects or connects shifts the others, and index matching put the focus on
+     ANOTHER client's Revoke (a 2nd Enter revoked the wrong session). Row gone (revoked, disconnected): the
+     focus goes to the "Connected clients" heading (tabIndex -1, Enter does nothing there). Twins are only
+     counted among controls with the same row id, so a control outside every row never lands in one. */
   const focusKey = e => e.tagName + "|" + (e.getAttribute("aria-label") || "") + "|" + e.textContent;   // not the class: a pressed choice gains "acc"
+  const rowOf = e => { const r = e.closest("[data-agentclient]"); return r ? r.dataset.agentclient : null; };
+  const twins = (pg, tag, fk, fr) => [...pg.querySelectorAll(tag)].filter(e => focusKey(e) === fk && rowOf(e) === fr);
   const rebuild = () => {
     if (!open()) return;
     const pg = document.getElementById("spage"); if (!pg) return;
     const sc = []; for (let e = pg; e && e !== document.documentElement; e = e.parentElement) if (e.scrollTop || e.scrollLeft) sc.push([e, e.scrollTop, e.scrollLeft]);
-    const a = document.activeElement; let fk = null, fi = -1;
-    if (a && a !== pg && pg.contains(a)) { fk = focusKey(a); fi = [...pg.querySelectorAll(a.tagName)].filter(e => focusKey(e) === fk).indexOf(a); }
+    const a = document.activeElement; let fk = null, fi = -1, fr = null;
+    if (a && a !== pg && pg.contains(a)) { fk = focusKey(a); fr = rowOf(a); fi = twins(pg, a.tagName, fk, fr).indexOf(a); }
     build(pg);
     for (const [e, t, l] of sc) { e.scrollTop = t; e.scrollLeft = l; }
-    if (fk != null && fi >= 0) { const b = [...pg.querySelectorAll(fk.split("|")[0])].filter(e => focusKey(e) === fk)[fi]; if (b) b.focus({ preventScroll: true }); }
+    if (fk != null && fi >= 0) {
+      const b = twins(pg, fk.split("|")[0], fk, fr)[fi] || (fr != null ? pg.querySelector("[data-agent=clients-head]") : null);
+      if (b) b.focus({ preventScroll: true });
+    }
   };
   const MODES = [["read", "agent-mode-read", "Read"], ["suggest", "agent-mode-suggest", "Suggest"], ["edit", "agent-mode-edit", "Edit"]];
   const modeName = m => { const x = MODES.find(v => v[0] === m); return x ? tr(x[1], x[2]) : m; };
@@ -305,6 +316,8 @@
 
     // connected clients
     card = section(pg, "agent-section-clients", "Connected clients");
+    // the neutral focus target of rebuild() when the focused client row is gone (bot review #575)
+    { const h = card.previousElementSibling; h.dataset.agent = "clients-head"; h.tabIndex = -1; }
     const cl = R.clients || [];
     if (!cl.length) row(card, tr("agent-clients-none", "No agent is connected."), null);
     for (const c of cl) {
