@@ -558,12 +558,20 @@
       /* #578 D3: a drawing on upstream's DEFAULT white (#ffffff / #fff, also what an absent value restores to) is
          shown on a transparent view background, so the editor root (= the note background of the theme) shows
          through in light and dark. Runtime appState only: snapshot() writes the file's own value back, so no file
-         changes. A colour the user picked is content and shows as is. */
+         changes. A colour the user picked is content and shows as is: the first background the user picks on this
+         mount (bgShimOut, from onChange) drops the shim, so a later pick of "transparent" is saved as transparent */
       bgShimIn(ap) {
         this.bgShim = null;
         const v = ap.viewBackgroundColor == null ? "#ffffff" : String(ap.viewBackgroundColor);
         if (/^#fff(fff)?$/i.test(v)) { this.bgShim = v; ap.viewBackgroundColor = "transparent"; }
         return ap;
+      }
+      /* #589 follow-up: once the loaded editor of THIS mount shows any background other than the shimmed
+         "transparent", the user changed it (load-time states are skipped: isLoading, or an api not yet committed),
+         so the value on screen is the user's and is saved as is. A theme switch never touches viewBackgroundColor */
+      bgShimOut(mid, st) {
+        if (!this.bgShim || !st || st.isLoading || this.apiMid !== mid || mid !== this.mid) return;
+        if (st.viewBackgroundColor !== "transparent") this.bgShim = null;
       }
       props0(theme) {
         const s = this.scene || { elements: [], appState: {}, files: {} };
@@ -597,6 +605,7 @@
             if (mid !== this.mid) { this.ocStale++; return; }
             this.oc++;
             try { const ty = st && st.activeTool ? String(st.activeTool.type).slice(0, 4) : "-"; if (ty !== this.xtT) { this.xtT = ty; xtp("T" + ty + (st.showWelcomeScreen ? "w" : "")); } } catch (_) {}
+            this.bgShimOut(mid, st);
             this.onEdit(els, files);
           },
         });
