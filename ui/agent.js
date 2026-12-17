@@ -1,12 +1,12 @@
 // opensidian, a vault-compatible markdown notes app.
 // Copyright (C) 2026 Jendrik Poloczek
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* Settings › Agent access — the pane (design/mcp-design.md §3).
+/* Settings › MCP — the pane (design/mcp-design.md §3).
    The page holds NO agent-access state of its own: every row is drawn from agent_get
    (src-tauri/src/mcp/cfg.rs report + the socket runtime's status) and every change goes
    through agent_set, which asks in a NATIVE window (consent.rs, Cancel is the default) before
    anything is stored: on AND off, up AND down, every field, shown as before -> after. On top:
-   the main switch and this vault's Read all / Write all / Read & write (one press = one
+   this vault's MCP switch (#563: per vault, no switch for all vaults) and its Read all / Write all / Read & write (one press = one
    window). Advanced (collapsed): mode, tools, commands, folders, TCP, edited as a draft and
    saved as ONE batch = one window. The TCP token never reaches this page: only whether it
    exists and when it was made; Show is a native window (agent_token_show returns nothing).
@@ -82,8 +82,8 @@
   const section = (pg, id, en) => { pg.appendChild(el("div", "ssec", tr(id, en))); const c = el("div", "scard"); pg.appendChild(c); return c; };
 
   function status() {
-    if (!R.enabled) return tr("agent-status-off", "Status: off");
-    if (!R.served) return tr("agent-status-not-served", "Status: on, but this vault is not served");
+    // #563: one switch per vault (R.served = this vault's), no master switch any more
+    if (!R.served) return tr("agent-status-off", "Status: off");
     if (!R.running) return tr("agent-status-stopped", "Status: on, but not listening (see the log)");
     const n = (R.clients || []).length;
     return n ? tr("agent-status-connected", "Status: listening, agents connected: " + n, { n: String(n) })
@@ -195,7 +195,7 @@
     let [r, info] = row(card, tr("agent-tcp", "Offer this vault on a TCP port"),
       tr("agent-tcp-desc", "Lets agents connect by URL. Each request needs the token."));
     r.dataset.agent = "tcp";
-    if (tcp.on && !addrs.length) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-closed", "On, but not listening (the main switch or this vault is off, or the port could not be opened: see the log).")));
+    if (tcp.on && !addrs.length) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-closed", "On, but not listening (MCP is off for this vault, or the port could not be opened: see the log).")));
     for (const a of addrs) {
       const x = el("div", "sdesc agenttcpaddr" + (loopback(a) ? "" : " agentwarn"), tr("agent-tcp-listening", "Listening: http://" + a + "/mcp", { addr: a }));
       if (!loopback(a)) x.title = tr("agent-tcp-net-warn", "Reachable from the network");
@@ -277,7 +277,7 @@
       refresh().then(rebuild, e => {
         pg.innerHTML = "";
         const m = String(e && e.message || e);
-        pg.appendChild(el("div", "sempty", tr("agent-unavailable", "Agent access settings could not be read: " + m, { error: m })));
+        pg.appendChild(el("div", "sempty", tr("agent-unavailable", "MCP settings could not be read: " + m, { error: m })));
       });
       return;
     }
@@ -285,12 +285,14 @@
     const d = draft;
     // access: every switch here asks in a system window (Cancel changes nothing)
     let card = section(pg, "agent-section-access", "Access");
-    let [r, info] = row(card, tr("agent-switch", "Agent access"),
-      tr("agent-switch-desc", "Main switch for all vaults; turn each vault on below."));
+    // #563: THIS vault's switch (stored per vault in the app config, asked in the native window
+    // that names the vault); data-agent="enabled" kept so the census/harness hooks still find it
+    let [r, info] = row(card, tr("agent-vault-switch", "MCP for this vault"),
+      tr("agent-vault-switch-desc", "Lets agents use this vault over MCP. Each vault has its own switch."));
     r.dataset.agent = "enabled";
     const st = el("div", "sdesc agentstatus", status()); info.appendChild(st);
-    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
-    r.appendChild(toggle(!!R.enabled, () => set({ enabled: !R.enabled }), tr("agent-switch", "Agent access")));
+    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change MCP settings: " + err, { error: err })));
+    r.appendChild(toggle(!!R.served, () => set({ served: !R.served }), tr("agent-vault-switch", "MCP for this vault")));
     coarse(card);
     // agent edits need File recovery for this vault (never switched on from here)
     if (R.fileRecovery === false && (R.mode === "edit" || d.mode === "edit")) {
@@ -391,7 +393,7 @@
     // Save / Discard: the whole draft as one request
     card = section(adv, "agent-section-save", "Save");
     [r, info] = row(card, null, tr("agent-save-desc", "Saves the changes above. A system window asks first."));
-    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
+    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change MCP settings: " + err, { error: err })));
     const sc = el("div", "sctl");
     const sv = el("button", "sbtn mod-cta", tr("agent-save", "Save")); sv.dataset.agent = "save";
     sv.onclick = ev => { ev.stopPropagation(); save(); };
@@ -423,15 +425,15 @@
   }
 
   /* census (OPENSIDIAN_CENSUS=1 only, ui/census.js), while the pane is open:
-     [agentp:<enabled 1|0>/<mode>/<running 1|0>/<clients>/<tool rows>/<command rows>/<snippets>/<install>]
-     and [agentsw:x,y] (the master switch's centre), [agentacc:<read 1|0>,<write 1|0>] and
+     [agentp:<this vault's switch 1|0>/<mode>/<running 1|0>/<clients>/<tool rows>/<command rows>/<snippets>/<install>]
+     and [agentsw:x,y] (this vault's switch centre, #563), [agentacc:<read 1|0>,<write 1|0>] and
      [agentacc<read|write|readwrite>:x,y] (the coarse switches' centres) */
   function tok() {
     if (!R || !open()) return "";
     const pg = document.getElementById("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
     const sw = pg && pg.querySelector('[data-agent="enabled"] .sctl.toggle');
     const c = sw ? sw.getBoundingClientRect() : null;
-    return " [agentp:" + (R.enabled ? 1 : 0) + "/" + R.mode + "/" + (R.running ? 1 : 0) + "/" + (R.clients || []).length + "/" +
+    return " [agentp:" + (R.served ? 1 : 0) + "/" + R.mode + "/" + (R.running ? 1 : 0) + "/" + (R.clients || []).length + "/" +
       q("[data-agenttool]") + "/" + q("[data-agentcmd]") + "/" + q("pre.agentcode") + "/" + install + "]" +
       (c ? " [agentsw:" + Math.round(c.left + c.width / 2) + "," + Math.round(c.top + c.height / 2) + "]" : "") +
       " [agentacc:" + (R.access && R.access.read ? 1 : 0) + "," + (R.access && R.access.write ? 1 : 0) + "]" +
@@ -597,7 +599,7 @@
     rf.classList.toggle("agentwarn", !!nr);
     b.dataset.refused = String(nr);
     b.title = last ? tr("agent-badge-last", "Last agent call: " + last.tool + " by " + last.client + ". Click for the activity feed.", { name: String(last.tool || ""), program: String(last.client || "") })
-      : tr("agent-badge-idle", "Agent access is on, no agent call yet. Click for the activity feed.");
+      : tr("agent-badge-idle", "MCP is on for this vault, no agent call yet. Click for the activity feed.");
     if (!on && feedOpen) feedShow(false);
     if (typeof updateTitle === "function") updateTitle();
   }

@@ -1791,6 +1791,30 @@ fn create_dir(v: State<Vault>, name: String) -> Result<(), String> {
     })
 }
 
+/* #579: the explorer's folder Move / Rename / Delete (ui fops*) moves or trashes every file of a folder through its
+   own command first; what is left is an EMPTY folder, and this removes it. rmdir only: a folder that still holds
+   anything (a hidden file, a type the explorer does not list) stays and the caller reports it. safe_rel refuses an
+   absolute path, "..", and any dot component (.obsidian, .trash, .opensidian); p_remove works from the held parent
+   fd with no symlink followed, and the leaf must be a real directory (a symlink or a file is refused). */
+fn remove_empty_dir_in(root: &Path, name: &str) -> Result<(), String> {
+    let rel = safe_rel(name).ok_or("invalid folder name")?;
+    let vfs = vaultfs::Vault::open(root).map_err(|e| e.to_string())?;
+    match vfs.p_stat(&rel) {
+        Ok(st) if st.kind == "folder" => {}
+        Ok(_) => return Err(format!("{name}: not a folder")),
+        Err(e) => return Err(format!("{name}: {e}")),
+    }
+    vfs.p_remove(&rel, true).map_err(|e| format!("{name}: {e}"))
+}
+
+#[tauri::command]
+fn remove_empty_dir(v: State<Vault>, name: String) -> Result<(), String> {
+    span_timed!("remove_empty_dir", {
+        let root = cur_vault(&v).ok_or("no vault open")?;
+        remove_empty_dir_in(&root, &name)
+    })
+}
+
 #[tauri::command]
 fn list_notes(v: State<Vault>, otel: Option<perf::Ctx>) -> Vec<String> {
     span_timed!(otel => "list_notes", cur_notes(&v))
@@ -3140,6 +3164,240 @@ fn recent_shown(list: Vec<String>) -> Vec<String> {
     out
 }
 
+/* ---- #577 the intro screen's row menu + folder drop ----
+   Every command here acts on a path the page NAMES, so each one first checks that the path is
+   an entry of the recent list as recent_vaults shows it (the registry): the page cannot make
+   them reveal, forget or rename an arbitrary directory. Remove from List is a config edit
+   only. Show in Files hands the folder to the OS opener as ONE argv entry (no shell, no
+   string building). Rename renames the vault FOLDER inside its parent (READY §2: refusals
+   a-g); a refusal changes nothing on disk or in the config. A drop is a one-shot ticket
+   (dropticket.rs) — the page never names the dropped path — and drop_vault only answers
+   which folder it was, after the Open Folder rules; the page then opens it through the same
+   pick_vault / open_vault_window as Open Folder, which apply vault_rules again. */
+
+/// the recent-list entry the page named, or Err (not a vault of the list)
+fn recent_entry(path: &str) -> Result<PathBuf, String> {
+    if recent_shown(read_cfg().1).iter().any(|p| p == path) {
+        Ok(PathBuf::from(path))
+    } else {
+        Err(format!("not in the recent vaults: {path}"))
+    }
+}
+
+/// Remove from List: forget the entry, never touch the folder
+#[tauri::command]
+fn forget_vault(path: String) -> Result<(), String> {
+    recent_entry(&path)?;
+    eprintln!("[introscreen] forget {path}");
+    cfg_try_update(&[cfgstore::Op::ForgetRecent(path)])
+}
+
+/// Show in Files: the vault folder in the OS file manager
+#[tauri::command]
+fn reveal_vault(path: String) -> Result<(), String> {
+    let p = recent_entry(&path)?;
+    vault_rules(&p)?; // #504: gate the path AS LISTED — its canonical form hides a symlink from link_gate
+    let c = fs::canonicalize(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    vault_rules(&c)?;
+    if !sandbox::allows(&c) {
+        return Err(format!("sandboxed to {} — Show in Files works for this window's vault only", sandbox::confined_to().map(|r| r.display().to_string()).unwrap_or_default()));
+    }
+    reveal_now(&c)
+}
+
+#[cfg(unix)]
+fn reveal_now(dir: &Path) -> Result<(), String> {
+    let opener = if cfg!(target_os = "macos") { "/usr/bin/open" } else { desk_proc::OPENER };
+    // the evidence line the introscreen phase reads: program + the one argv entry
+    eprintln!("[introscreen] reveal {opener} argv={:?}", [dir]);
+    std::process::Command::new(opener)
+        .arg(dir)
+        .current_dir(desk_proc::OPENER_CWD)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("{opener}: {e}"))
+}
+
+/// Windows: ShellExecuteW "explore" with the folder as its one parameter (no cmd.exe)
+#[cfg(windows)]
+fn reveal_now(dir: &Path) -> Result<(), String> {
+    let d = shown_vault_path(dir.to_path_buf());
+    eprintln!("[introscreen] reveal ShellExecuteW explore {:?}", d);
+    win_shell_execute(d.as_os_str(), "explore")
+}
+
+/// READY §2 b: a new vault folder name — one path component a person can type everywhere
+fn vault_name_ok(name: &str) -> Result<(), String> {
+    let bad = |why: &str| Err(format!("not a valid folder name ({why}): {name:?}"));
+    if name.is_empty() {
+        return bad("empty");
+    }
+    if name.trim() != name {
+        return bad("leading or trailing space");
+    }
+    if name == "." || name == ".." || name.starts_with('.') {
+        return bad("hidden or dot name");
+    }
+    if name.len() > 255 {
+        return bad("longer than 255 bytes");
+    }
+    if name.chars().any(|c| c == '/' || c == '\\' || c.is_control()) {
+        return bad("slash, backslash or control character");
+    }
+    if cfg!(windows) {
+        if name.chars().any(|c| "<>:\"|?*".contains(c)) || name.ends_with('.') {
+            return bad("character Windows does not allow");
+        }
+        let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let dev = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+            || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit());
+        if dev {
+            return bad("reserved device name");
+        }
+    }
+    Ok(())
+}
+
+/// rename that never replaces: Linux renameat2(RENAME_NOREPLACE) (a taken name = EEXIST from the
+/// kernel, no window between check and rename). A filesystem without it (EINVAL) and other OSes:
+/// the caller's check, then rename (documented race, READY §2 c).
+#[cfg(target_os = "linux")]
+fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    let (a, b) = (c(from)?, c(to)?);
+    // SAFETY: two NUL-terminated paths that outlive the call
+    let r = unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_NOREPLACE) };
+    if r == 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    if e.raw_os_error() == Some(libc::EINVAL) && fs::symlink_metadata(to).is_err() {
+        return fs::rename(from, to);
+    }
+    Err(e)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+    }
+    fs::rename(from, to)
+}
+
+/// same device as its parent (not a mount point); unknown = refused
+#[cfg(unix)]
+fn same_dev(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    matches!((fs::metadata(a), fs::metadata(b)), (Ok(x), Ok(y)) if x.dev() == y.dev())
+}
+#[cfg(not(unix))]
+fn same_dev(_: &Path, _: &Path) -> bool {
+    true
+}
+
+/// Rename...: the vault folder, inside its parent. Ok = the new path (as the list shows it)
+#[tauri::command]
+fn rename_vault(path: String, name: String) -> Result<String, String> {
+    let r = rename_vault_in(&vaultlock::env_lock_dir(), &path, &name);
+    match &r {
+        Ok(to) => eprintln!("[introscreen] rename {path:?} -> {to:?}"),
+        Err(e) => eprintln!("[introscreen] rename refused {path:?} -> {name:?}: {e}"),
+    }
+    r
+}
+
+fn rename_vault_in(locks: &Path, path: &str, name: &str) -> Result<String, String> {
+    // g: a confined window (landlock) renames nothing outside its vault, and the spawner has no
+    // rename op on purpose (READY §2 g)
+    if let Some(root) = sandbox::confined_to() {
+        return Err(format!("sandboxed to {} — rename the vault from the start window (no vault open)", root.display()));
+    }
+    let p = recent_entry(path)?; // a
+    vault_name_ok(name)?; // b
+    let meta = fs::symlink_metadata(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("{} is a symlink — rename the folder it points to instead", p.display())); // e
+    }
+    vault_rules(&p)?; // f + #504: gate the path AS LISTED (an ancestor symlink is invisible once canonical)
+    let canon = fs::canonicalize(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    vault_rules(&canon)?; // f
+    let parent = canon.parent().ok_or_else(|| format!("{} has no parent folder", canon.display()))?;
+    if !same_dev(&canon, parent) {
+        return Err(format!("{} is a mount point — not renamed", canon.display())); // e
+    }
+    let to = parent.join(name);
+    if to.file_name() != Some(std::ffi::OsStr::new(name)) || to.parent() != Some(parent) {
+        return Err(format!("not a valid folder name: {name:?}"));
+    }
+    vault_rules_new(&to)?; // f, for the target
+    if fs::symlink_metadata(&to).is_ok() {
+        return Err(format!("a folder named {name:?} already exists next to this vault")); // c
+    }
+    // d: hold the vault's own lock across the rename: no window has it open, and none can
+    // open it until the folder has its new name
+    let lock = vaultlock::acquire_in(locks, &canon).map_err(|e| match e {
+        vaultlock::LockErr::Busy(_) => format!("{} is open in a window — close it first", canon.display()),
+        e => e.to_string(),
+    })?;
+    let done = rename_noreplace(&canon, &to).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => format!("a folder named {name:?} already exists next to this vault"),
+        _ => format!("rename failed: {e}"),
+    });
+    drop(lock);
+    done?;
+    let shown = shown_vault_path(to).display().to_string();
+    let mut ops = vec![cfgstore::Op::RenameRecent { from: path.to_string(), to: shown.clone() }];
+    if canon.display().to_string() != path {
+        ops.push(cfgstore::Op::RenameRecent { from: canon.display().to_string(), to: shown.clone() });
+    }
+    cfg_try_update(&ops).map_err(|e| format!("renamed on disk to {shown}, but the recent list was not updated: {e}"))?;
+    Ok(shown)
+}
+
+/// the vault rules for a path that does not exist yet (vault_rules wants a directory)
+fn vault_rules_new(p: &Path) -> Result<(), String> {
+    if !picker_allows(p) {
+        return Err(format!("not allowed as a vault: {}", p.display()));
+    }
+    Ok(())
+}
+
+/// a folder dropped onto the intro screen: the ticket's ONE path, a directory, canonical, under
+/// the Open Folder rules. Ok = the folder; the page opens it like Open Folder does.
+#[tauri::command]
+fn drop_vault(win: tauri::Window, ticket: String) -> Result<String, String> {
+    let paths = dropticket::take(win.label(), &ticket).map_err(|e| e.say())?;
+    let r = drop_vault_paths(&paths);
+    match &r {
+        Ok(p) => eprintln!("[introscreen] drop opens {p:?}"),
+        Err(e) => eprintln!("[introscreen] drop refused: {e}"),
+    }
+    r
+}
+
+fn drop_vault_paths(paths: &[PathBuf]) -> Result<String, String> {
+    let p = match paths {
+        [p] => p,
+        [] => return Err("nothing was dropped".into()),
+        _ => return Err(format!("{} items dropped — drop ONE folder to open it as a vault", paths.len())),
+    };
+    if !p.is_absolute() {
+        return Err("not a local folder".into());
+    }
+    let c = fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    if !c.is_dir() {
+        return Err(format!("{} is a file — drop a folder to open it as a vault", c.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
+    }
+    vault_rules(p)?; // #504: gate the path AS DROPPED — its canonical form hides a symlink from link_gate
+    vault_rules(&c)?;
+    Ok(shown_vault_path(c).display().to_string())
+}
+
 /// the BOOT picker's one bind (vaultbleed: Err once this process has a vault —
 /// an open window opens other vaults with open_vault_window, a new process)
 #[tauri::command]
@@ -3149,7 +3407,7 @@ fn pick_vault(app: tauri::AppHandle, win: tauri::Window, v: State<Vault>, path: 
 
 fn pick_vault_inner(app: &tauri::AppHandle, win: &tauri::Window, v: &State<Vault>, path: &str) -> Result<String, String> {
     let p = PathBuf::from(path.trim());
-    vault_rules(&p)?; // S4 + is_dir — shared with the argv boot (vaultarg)
+    let p = vault_rules(&p)?; // S4 + is_dir — shared with the argv boot (vaultarg)
     if let Some(cur) = cur_vault(v) {
         // checked BEFORE the restart decision: a bound process never restarts here
         return Err(BindErr::Bound(cur, p).to_string());
@@ -3259,7 +3517,7 @@ fn create_vault_dir(parent: String, name: String) -> Result<String, String> {
 #[tauri::command]
 async fn open_vault_window(app: tauri::AppHandle, win: tauri::Window, v: State<'_, Vault>, path: String, replace: bool) -> Result<u32, String> {
     let p = PathBuf::from(path.trim());
-    vault_rules(&p)?;
+    let p = vault_rules(&p)?; // #504: the canonical target for a linked vault
     if let Some(cur) = cur_vault(&v) {
         if p.canonicalize().ok() == cur.canonicalize().ok() {
             return Err(format!("{} is the vault of this window", p.display()));
@@ -3569,17 +3827,51 @@ fn boot_progress() {
     BOOT_GATE.progress();
 }
 
+/// #577: the holder's side of the raise line (vaultlock.rs). One fstat of the
+/// held lock fd per 250 ms; before this window binds a vault there is no lock
+/// and nothing to raise. Showing + focusing runs on the main thread.
+fn raise_watch(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        use tauri::Manager;
+        let mut seen = 0u64;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            let st = app.state::<Vault>();
+            let Some(lk) = st.lock.get() else { continue };
+            if !lk.raise_pending(&mut seen) {
+                continue;
+            }
+            eprintln!("[vaultwin] raise: pid={} brings its window forward", std::process::id());
+            let h = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Some(w) = h.webview_windows().values().next() {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            });
+        }
+    });
+}
+
 /// vault_rules + the lock probe + spawn: the ONE path that starts a window on
 /// another vault, run in-process (unconfined) or by the spawner (confined).
 /// vaultbleed B: refuse up front instead of spawning a child that would refuse
 /// (and, for a switch, after this window had already exited).
 fn spawn_checked(p: &Path, sw: Option<&spawn::Switch>) -> Result<u32, String> {
-    vault_rules(p)?;
+    let p = &vault_rules(p)?; // #504: the canonical target for a linked vault
     if let Ok(c) = p.canonicalize() {
         // #144 toggle 12 "Restart now": the window restarting onto its own vault still holds
         // the lock; its child waits for it (boot) only while the pid the token names lives
         let restart = sw.and_then(|s| spawn::restart_of(&s.token)).is_some_and(spawn::alive);
         if !restart && vaultlock::held_in(&vaultlock::env_lock_dir(), &c) {
+            // #577: "Open in New Window" on a vault open elsewhere brings THAT window
+            // forward (vaultlock.rs, the raise line); pid 0 = no process started.
+            // A switch still refuses: this window must stay as it was.
+            if sw.is_none() && vaultlock::request_raise_in(&vaultlock::env_lock_dir(), &c).is_ok() {
+                eprintln!("[vaultwin] {} is {}: raise requested", c.display(), vaultlock::DUP_MSG);
+                return Ok(0);
+            }
             return Err(format!("{} is {}", p.display(), vaultlock::DUP_MSG));
         }
     }
@@ -3663,6 +3955,15 @@ fn graph_renderer_pref() -> serde_json::Value {
 #[tauri::command]
 fn type_probe() -> bool {
     std::env::var("OPENSIDIAN_TYPEPROBE").as_deref() == Ok("1")
+}
+
+/// #409 test-only hook, OFF unless OPENSIDIAN_MAC_CHROME=1: the UI then takes the macOS window-chrome path
+/// (html.os-mac: traffic-light insets, no own window buttons) on Linux, so a phase can measure that the
+/// Back arrow stays clear of the traffic-light rect with no mac in the rig. Inert unset, a shipped build
+/// never sets it; it changes the CLASS only (the Cmd keymap stays the platform's). Precedent: type_probe.
+#[tauri::command]
+fn mac_chrome_probe() -> bool {
+    std::env::var("OPENSIDIAN_MAC_CHROME").as_deref() == Ok("1")
 }
 
 /// themecsp RIG APPLICATOR — a test-only hook, OFF unless OPENSIDIAN_SMOKE_CSS=<path>.
@@ -4070,15 +4371,166 @@ fn win_system_trees() -> Vec<String> {
    then the SAME rules the picker's pick_vault applies (vault_rules). Resolved in
    main() BEFORE sandbox::enforce so landlock confines to the argument's vault. */
 
-/// the checks pick_vault applies to a path, shared with the argv boot (README §4)
-fn vault_rules(p: &Path) -> Result<(), String> {
+/// the checks pick_vault applies to a path, shared with the argv boot (README §4).
+/// Returns the path every later step uses: `p` itself for a plain vault, the CANONICAL
+/// target for a symlinked / mounted one (#504: only that is bound, locked, confined).
+fn vault_rules(p: &Path) -> Result<PathBuf, String> {
+    vault_rules_with(p, linked_vaults_allowed())
+}
+
+fn vault_rules_with(p: &Path, allow_linked: bool) -> Result<PathBuf, String> {
     if !picker_allows(p) {
         return Err(format!("not allowed as a vault: {}", p.display())); // S4
     }
     if !p.is_dir() {
         return Err(format!("not a directory: {}", p.display()));
     }
+    link_gate(p, allow_linked)
+}
+
+/* ---- #504: Settings › Security › Open symlinked or mounted vaults (security.rs linkedVaults,
+   default OFF). Linux only: there a vault reached through a symlink, or lying on a drive under
+   /run/media, /media or /mnt, is refused while the setting is off. On, the path is resolved ONCE
+   and the canonical target is what gets bound, locked and confined (sandbox::enforce, Landlock):
+   the symlink path itself is never used again, so swapping the link afterwards changes nothing.
+   Threats (READY-fs.txt #504): T1 swap between check and bind -> the target is re-resolved and
+   must be its own canonical form; T2 a target another user can change -> refused unless the
+   target is owned by us or root, not world-writable, and no ancestor is world-writable without
+   the sticky bit or owned by another user. Symlinks INSIDE a vault keep vaultfs' rules (O_NOFOLLOW).
+   macOS / Windows: canonicalize() rewrites ordinary paths there (/tmp -> /private/tmp, \\?\D:\),
+   so the gate is off and today's rules stand. */
+#[cfg(target_os = "linux")]
+const MOUNT_ROOTS: [&str; 3] = ["/run/media", "/media", "/mnt"];
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinkKind {
+    Plain,
+    /// the path as named differs from where it resolves (a symlink somewhere in it)
+    Linked,
+    /// the resolved directory lies under a mount root (/run/media, /media, /mnt)
+    Mounted,
+}
+
+/// `p` absolute, with `.` dropped and `..` taken lexically (no file system access)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn lexical_abs(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
+
+/// pure: how the named path `raw` relates to its canonical form `canon`
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn vault_link_kind(raw: &Path, canon: &Path) -> LinkKind {
+    if lexical_abs(raw) != canon {
+        return LinkKind::Linked;
+    }
+    #[cfg(target_os = "linux")]
+    if MOUNT_ROOTS.iter().any(|r| canon.starts_with(r)) {
+        return LinkKind::Mounted;
+    }
+    LinkKind::Plain
+}
+
+/// Inside a user namespace that does not map root (Flatpak, bwrap) a root-owned folder such as
+/// /run/media shows the kernel overflow uid (65534). Some(that uid) there, None in the initial
+/// namespace (uid_map "0 0 4294967295"). Operator decision #504 (B): it counts as root for
+/// PARENT folders only; the vault folder itself must still be ours (residual: an unmapped other
+/// user's parent folder looks the same — Flatpak exposes only what the user granted).
+#[cfg(target_os = "linux")]
+fn userns_overflow_uid() -> Option<u32> {
+    let map = fs::read_to_string("/proc/self/uid_map").ok()?;
+    if map.split_whitespace().collect::<Vec<_>>() == ["0", "0", "4294967295"] {
+        return None;
+    }
+    Some(fs::read_to_string("/proc/sys/kernel/overflowuid").ok().and_then(|s| s.trim().parse().ok()).unwrap_or(65534))
+}
+
+/// T2 owner rule (pure): the vault folder must be ours or root's; a PARENT may also show the
+/// namespace overflow uid (an unmapped owner, see userns_overflow_uid)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linked_owner_ok(owner: u32, euid: u32, ns_overflow: Option<u32>, is_parent: bool) -> bool {
+    owner == euid || owner == 0 || (is_parent && ns_overflow == Some(owner))
+}
+
+/// T2: may another (non-root) user change what `canon` is or holds? canon has no symlinks left.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linked_target_safe(canon: &Path, euid: u32, ns_overflow: Option<u32>) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(canon).map_err(|e| format!("{}: {e}", canon.display()))?;
+    if !linked_owner_ok(m.uid(), euid, ns_overflow, false) || m.mode() & 0o002 != 0 {
+        return Err(format!("not opened: {} can be changed by another user", canon.display()));
+    }
+    for a in canon.ancestors().skip(1) {
+        // tests: the dirs ABOVE the test's own temp base belong to the host (a CI or sandbox /tmp
+        // need not be root-owned); production always walks up to /
+        #[cfg(test)]
+        if LINKED_TRUST_ABOVE.with(|t| t.borrow().as_deref().is_some_and(|b| b.starts_with(a) && b != a)) {
+            break;
+        }
+        let m = fs::metadata(a).map_err(|e| format!("{}: {e}", a.display()))?;
+        let other_writable = m.mode() & 0o002 != 0 && m.mode() & 0o1000 == 0;
+        if !linked_owner_ok(m.uid(), euid, ns_overflow, true) || other_writable {
+            return Err(format!("not opened: {} (above {}) can be changed by another user", a.display(), canon.display()));
+        }
+    }
     Ok(())
+}
+
+/// the #504 gate on a path that passed S4 + is_dir: Ok(path to use) or the refusal
+fn link_gate(p: &Path, allow: bool) -> Result<PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let canon = p.canonicalize().map_err(|e| format!("{}: {e}", p.display()))?;
+        if vault_link_kind(p, &canon) == LinkKind::Plain {
+            return Ok(p.to_path_buf());
+        }
+        if !allow {
+            return Err(format!("not allowed as a vault: {} {}", p.display(), security::named("linkedVaults")));
+        }
+        // ON: the TARGET must pass the same S4 rules (a link to /etc stays refused)
+        if !picker_allows(&canon) || !canon.is_dir() {
+            return Err(format!("not allowed as a vault: {}", canon.display()));
+        }
+        // T1: resolve again; anything but a fixed point means the path moved under us
+        if canon.canonicalize().ok().as_deref() != Some(canon.as_path()) {
+            return Err(format!("not opened: {} changed while it was being opened", p.display()));
+        }
+        // SAFETY: geteuid has no preconditions and cannot fail
+        linked_target_safe(&canon, unsafe { libc::geteuid() }, userns_overflow_uid())?;
+        Ok(canon)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = allow;
+        Ok(p.to_path_buf())
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// tests: the linkedVaults value vault_rules sees (never the user's real config)
+    static LINKED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// tests: linked_target_safe checks the test's temp base and below, not the host's dirs above it
+    static LINKED_TRUST_ABOVE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// the EFFECTIVE linkedVaults value (lockdown forces it off)
+fn linked_vaults_allowed() -> bool {
+    #[cfg(test)]
+    return LINKED_TEST.with(|c| c.get());
+    #[cfg(not(test))]
+    security::effective(&cfg_value()).sec.linked_vaults
 }
 
 /// README §1: flags (leading '-') are ignored; the FIRST other arg is the
@@ -4110,11 +4562,31 @@ fn resolve_vault_arg(a: &std::ffi::OsStr) -> Result<PathBuf, String> {
         std::io::ErrorKind::NotFound => "does not exist".to_string(),
         _ => e.to_string(),
     })?;
-    vault_rules(&p)?;
+    vault_rules(&p)?; // S4 on the target, as before (+ #504: a mounted target)
+    // #504: the path as TYPED (a symlink anywhere in it) is gated before the canonical one is used
+    let raw = Path::new(s);
+    let raw = if raw.is_absolute() { raw.to_path_buf() } else { std::env::current_dir().map_err(|e| e.to_string())?.join(raw) };
+    link_gate(&raw, linked_vaults_allowed())?;
     if !sandbox::allows(&p) {
         return Err("outside the sandbox".into());
     }
     Ok(shown_vault_path(p)) // Windows: D:\notes, not \\?\D:\notes (the same directory)
+}
+
+/// #504: the last vault (config) passes the same link gate as a picked one; refused = the
+/// picker opens with the reason (an older build may have saved a symlinked path)
+fn last_vault_gate(p: PathBuf) -> Option<PathBuf> {
+    match link_gate(&p, linked_vaults_allowed()) {
+        Ok(c) => Some(c),
+        Err(r) => {
+            let m = format!("last vault not opened: {r}");
+            eprintln!("opensidian: {m}");
+            if let Ok(mut g) = BOOT_NOTICE.lock() {
+                *g = Some(m);
+            }
+            None
+        }
+    }
 }
 
 /// the one-shot in-app reason for a rejected vault argument (README §5)
@@ -4465,10 +4937,13 @@ fn list_dirs_here(path: &str) -> Vec<String> {
         if !picker_allows(Path::new(&path)) {
             return vec![]; // S4: the picker just shows ".." there
         }
+        // #504: a symlinked folder is listed only while Open symlinked or mounted vaults is on
+        let links = cfg!(not(target_os = "linux")) || linked_vaults_allowed();
         let mut v: Vec<String> = fs::read_dir(path)
             .into_iter()
             .flatten()
             .flatten()
+            .filter(|e| links || !e.file_type().is_ok_and(|t| t.is_symlink()))
             .filter(|e| e.path().is_dir())
             .filter_map(|e| e.file_name().into_string().ok())
             .filter(|n| !n.starts_with('.'))
@@ -6983,6 +7458,14 @@ fn agent_sync(app: &tauri::AppHandle) {
     let Some(root) = cur_vault(&app.state::<Vault>()) else { return };
     let key = mcp::cfg::Key::of(&root);
     let mut access = mcp::cfg::Access::from_cfg(&cfg_value());
+    // a config from before the per-vault switch (#563): store what the old master switch
+    // gave each vault (never more) and the marker, once, under the config lock
+    if !access.per_vault {
+        match cfg_try_update(&[cfgstore::Op::Agent(mcp::cfg::Change::Migrate)]) {
+            Ok(()) => access = mcp::cfg::Access::from_cfg(&cfg_value()),
+            Err(e) => eprintln!("[agent] storing the per-vault switches: {e}"),
+        }
+    }
     // an entry written before per-vault access is tied to this folder on its first boot
     // here, so a different folder later put at the same path inherits nothing
     if let Some(b) = mcp::cfg::bind_legacy(&access, &key) {
@@ -6991,7 +7474,7 @@ fn agent_sync(app: &tauri::AppHandle) {
             Err(e) => eprintln!("[agent] binding the entry to this folder: {e}"),
         }
     }
-    // only this vault's own switch (and the master switch) serves it
+    // only this vault's own switch serves it
     if mcp::server::RUNTIME.get().is_none() && !access.served(&key) {
         return;
     }
@@ -8181,6 +8664,10 @@ enum BmNode {
     /// key for a local graph (D2). `options`/`local` ride in `x.keys`, in file order, so a
     /// stock item is re-emitted byte-for-byte; the pane reads them off `graph_spec`.
     Graph { title: Option<String>, x: BmExtra },
+    /// issue #579: stock's `{"type":"folder","ctime","path"}` — a bookmarked FOLDER. `path` is the
+    /// vault-relative folder path (no trailing slash). Painted with `folder: true`; a click reveals it
+    /// in the explorer; a moved folder takes it along (bm_folder_moved).
+    Folder { path: String, title: Option<String>, x: BmExtra },
     Group { title: String, items: Vec<BmNode>, x: BmExtra },
     /// an entry our model cannot express — Obsidian's `search`, a non-.md path,
     /// a future type. Not painted, not addressable, written back verbatim.
@@ -8225,6 +8712,9 @@ struct BmRow {
     /// issue #31: a GRAPH row — `{options, local}` off the item, what the click reopens
     #[serde(skip_serializing_if = "Option::is_none")]
     graph: Option<serde_json::Value>,
+    /// issue #579: a FOLDER row — `name` is the folder's vault path, the click reveals it
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    folder: bool,
 }
 
 /* the ONE parser, and it is TOLERANT by construction: a body that is not
@@ -8279,6 +8769,26 @@ fn bm_node_of(v: &serde_json::Value) -> BmNode {
                 None => BmNode::Path { path: path.to_string(), title, x },
             }
         }
+        "folder" => {
+            // issue #579: a folder path we can address (safe_rel: no "..", no dot component, not
+            // absolute) is a Folder node; anything else is carried verbatim, never painted
+            let path = match obj.get("path").and_then(|p| p.as_str()) {
+                Some(p) if bm_is_folder_path(p) => p.to_string(),
+                _ => return BmNode::Opaque(v.clone()),
+            };
+            let title = obj.get("title").and_then(|t| t.as_str()).map(str::to_string);
+            let keys = obj
+                .iter()
+                .filter(|(k, _)| {
+                    !(k.as_str() == "type"
+                        || k.as_str() == "path"
+                        || (k.as_str() == "ctime" && ctime.is_some())
+                        || (k.as_str() == "title" && title.is_some()))
+                })
+                .map(|(k, val)| (k.clone(), val.clone()))
+                .collect();
+            BmNode::Folder { path, title, x: BmExtra { ctime, keys } }
+        }
         "group" => {
             // a group whose title is not a string or whose items is not an
             // array is not ours to reshape: carry it whole
@@ -8331,6 +8841,12 @@ fn bm_node_of(v: &serde_json::Value) -> BmNode {
 fn bm_is_file_path(path: &str) -> bool {
     let base = path.rsplit('/').next().unwrap_or(path);
     matches!(base.rfind('.'), Some(i) if i > 0 && i + 1 < base.len()) && !path.ends_with(".md")
+}
+
+/// issue #579: a folder bookmark's path — vault-relative, every component a plain non-dot name
+/// (the same rule safe_rel enforces for every vault write), no trailing slash
+fn bm_is_folder_path(path: &str) -> bool {
+    !path.ends_with('/') && !path.contains('\\') && safe_rel(path).is_some()
 }
 
 /// issue #31: the default label stock gives a graph bookmark (recon-bmactive Q4, s1-bookmarks.json)
@@ -8441,6 +8957,22 @@ fn bm_value_of(n: &BmNode) -> serde_json::Value {
             }
             Value::Object(m)
         }
+        BmNode::Folder { path, title, x } => {
+            // stock's key order: type, ctime, path, title, then ours/unknown keys as read
+            let mut m = Map::new();
+            m.insert("type".into(), Value::String("folder".into()));
+            if let Some(c) = &x.ctime {
+                m.insert("ctime".into(), Value::Number(c.clone()));
+            }
+            m.insert("path".into(), Value::String(path.clone()));
+            if let Some(t) = title {
+                m.insert("title".into(), Value::String(t.clone()));
+            }
+            for (k, v) in &x.keys {
+                m.insert(k.clone(), v.clone());
+            }
+            Value::Object(m)
+        }
         BmNode::Graph { title, x } => {
             // stock's key order: type, ctime, title, options (s1-bookmarks.json), then ours/unknown keys as read
             let mut m = Map::new();
@@ -8509,7 +9041,7 @@ fn bm_names(nodes: &[BmNode], out: &mut Vec<String>) {
         match n {
             BmNode::File { name, .. } => out.push(name.clone()),
             BmNode::Group { items, .. } => bm_names(items, out),
-            BmNode::Opaque(_) | BmNode::Path { .. } | BmNode::Graph { .. } => {} // not a name — carried, not listed
+            BmNode::Opaque(_) | BmNode::Path { .. } | BmNode::Graph { .. } | BmNode::Folder { .. } => {} // not a name — carried, not listed
         }
     }
 }
@@ -8550,6 +9082,14 @@ fn bm_rows_in(nodes: &[BmNode], depth: usize, out: &mut Vec<BmRow>) {
                     .filter(|t| !t.is_empty())
                     .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string());
                 out.push(BmRow { kind: "f".into(), depth, name: path.clone(), label, pdf: is_pdf_target(path), path: true, ..Default::default() });
+            }
+            BmNode::Folder { path, title, .. } => {
+                // issue #579: title when typed, else the folder's own name
+                let label = title
+                    .clone()
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string());
+                out.push(BmRow { kind: "f".into(), depth, name: path.clone(), label, folder: true, ..Default::default() });
             }
             BmNode::Group { title, items, x } => {
                 let ctime = x.ctime.as_ref().map(|c| c.to_string());
@@ -8685,7 +9225,10 @@ fn bm_title_in(tree: &mut Vec<BmNode>, ix: usize, title: &str) -> Result<(), Str
     let t = title.trim();
     let new = if t.is_empty() { None } else { Some(t.to_string()) };
     match bm_at_mut(tree, &p) {
-        Some(BmNode::File { title: tt, .. }) | Some(BmNode::Path { title: tt, .. }) | Some(BmNode::Graph { title: tt, .. }) => {
+        Some(BmNode::File { title: tt, .. })
+        | Some(BmNode::Path { title: tt, .. })
+        | Some(BmNode::Folder { title: tt, .. })
+        | Some(BmNode::Graph { title: tt, .. }) => {
             *tt = new;
             Ok(())
         }
@@ -8968,6 +9511,8 @@ fn bm_node_path(n: &BmNode) -> Option<String> {
     match n {
         BmNode::File { name, .. } => Some(format!("{name}.md")),
         BmNode::Path { path, .. } => Some(path.clone()),
+        // issue #579: a folder keys with a trailing "/" so it never equals a file of the same name
+        BmNode::Folder { path, .. } => Some(format!("{path}/")),
         _ => None,
     }
 }
@@ -9180,7 +9725,7 @@ fn bm_rename_walk(tree: &mut Vec<BmNode>, old: &str, new: &str) -> bool {
                         }
                     }
                 }
-                BmNode::Opaque(_) | BmNode::Path { .. } => {} // not a name; never followed, never dropped
+                BmNode::Opaque(_) | BmNode::Path { .. } | BmNode::Folder { .. } => {} // not a name; never followed, never dropped
             }
             if drop {
                 nodes.remove(i);
@@ -9234,6 +9779,77 @@ fn bm_toggle_in(tree: &mut Vec<BmNode>, name: &str) {
     }
 }
 
+/* issue #579: the explorer's folder "Bookmark" / "Remove bookmark". OFF drops the first Folder node
+   with that path at any depth; ON appends one at the top level. The path must be an addressable
+   vault folder path (bm_is_folder_path) — nothing outside the vault, no dot folder. */
+fn bm_toggle_folder_in(tree: &mut Vec<BmNode>, path: &str) -> Result<(), String> {
+    fn drop(nodes: &mut Vec<BmNode>, path: &str) -> bool {
+        for i in 0..nodes.len() {
+            if matches!(&nodes[i], BmNode::Folder { path: p, .. } if p == path) {
+                nodes.remove(i);
+                return true;
+            }
+            if let BmNode::Group { items, .. } = &mut nodes[i] {
+                if drop(items, path) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    if drop(tree, path) {
+        return Ok(());
+    }
+    if !bm_is_folder_path(path) {
+        return Err("not a vault folder path".to_string());
+    }
+    tree.push(BmNode::Folder { path: path.to_string(), title: None, x: BmExtra::now() });
+    Ok(())
+}
+
+/* issue #579: a folder that moved from `old` to `new` takes its folder bookmarks along — the
+   folder itself and every bookmarked folder below it — IN PLACE (position and group kept), like
+   rename_bookmark_path_in does for a file. The notes/files inside follow through their own move
+   commands (move_note / move_file / canvas_io), one by one. Returns whether anything changed. */
+fn bm_folder_moved_walk(nodes: &mut [BmNode], old: &str, new: &str) -> bool {
+    let mut hit = false;
+    let pre = format!("{old}/");
+    for n in nodes.iter_mut() {
+        match n {
+            BmNode::Folder { path, .. } if path == old => {
+                *path = new.to_string();
+                hit = true;
+            }
+            BmNode::Folder { path, .. } if path.starts_with(&pre) => {
+                *path = format!("{new}/{}", &path[pre.len()..]);
+                hit = true;
+            }
+            BmNode::Group { items, .. } => hit |= bm_folder_moved_walk(items, old, new),
+            _ => {}
+        }
+    }
+    hit
+}
+
+#[tauri::command]
+fn bm_folder_moved(v: State<Vault>, old: String, new: String) -> Result<bool, String> {
+    span_timed!("bm_folder_moved", {
+        let root = cur_vault(&v).ok_or("no vault open")?;
+        if !bm_is_folder_path(&old) || !bm_is_folder_path(&new) {
+            return Err("not a vault folder path".to_string());
+        }
+        if old == new || !root.join(BM_FILE).is_file() {
+            return Ok(false);
+        }
+        let mut tree = read_bm_tree(&root);
+        if !bm_folder_moved_walk(&mut tree, &old, &new) {
+            return Ok(false); // nothing bookmarked under it: no write
+        }
+        write_bm_tree(&root, &tree)?;
+        Ok(true)
+    })
+}
+
 fn bm_drop_first_path(nodes: &mut Vec<BmNode>, path: &str) -> bool {
     for i in 0..nodes.len() {
         if matches!(&nodes[i], BmNode::Path { path: p, .. } if p == path) {
@@ -9276,7 +9892,7 @@ fn bookmark_rows(v: State<Vault>) -> Vec<BmRow> {
 }
 
 #[tauri::command]
-fn toggle_bookmark(v: State<Vault>, name: String, pdf: Option<bool>, path: Option<bool>) -> Result<Vec<String>, String> {
+fn toggle_bookmark(v: State<Vault>, name: String, pdf: Option<bool>, path: Option<bool>, folder: Option<bool>) -> Result<Vec<String>, String> {
     span_timed!("toggle_bookmark", {
         let root = cur_vault(&v).ok_or("no vault open")?;
         let mut tree = read_bm_tree(&root);
@@ -9284,7 +9900,10 @@ fn toggle_bookmark(v: State<Vault>, name: String, pdf: Option<bool>, path: Optio
         // (`pdf: true`) and drops ONLY the Pdf node with that path — a note bookmark of the same
         // logical name (note "x.pdf.md" = File{name:"x.pdf"}) is never touched. Every other caller
         // omits the flag and keeps the by-NAME toggle unchanged.
-        if path == Some(true) {
+        if folder == Some(true) {
+            // issue #579: a folder toggles by its vault folder path (Folder node)
+            bm_toggle_folder_in(&mut tree, &name)?;
+        } else if path == Some(true) {
             // issue #31: a canvas / plugin file toggles by its vault PATH (Path node, never a note name)
             bm_toggle_path_in(&mut tree, &name)?;
         } else if pdf == Some(true) {
@@ -10915,7 +11534,7 @@ fn main() {
     let arg_vault = argv_vault(&args, env_vault.is_some());
     let init = env_vault
         .or(arg_vault)
-        .or_else(|| read_cfg().0.map(PathBuf::from).filter(|p| p.is_dir()));
+        .or_else(|| read_cfg().0.map(PathBuf::from).filter(|p| p.is_dir()).and_then(last_vault_gate));
     // R18.1: open the telemetry sink BEFORE the sandbox closes. Landlock filters
     // path lookups, not open descriptors, and OPENSIDIAN_OTEL routinely names a
     // file outside the write roots (the gate's $OUT). Opening it after enforce()
@@ -11031,6 +11650,7 @@ fn main() {
                 page_window(app.handle(), wc)?;
             }
             spawn_watcher(app.handle().clone());
+            raise_watch(app.handle().clone()); // #577: another window asked us to come forward
             agent_sync(app.handle()); // agent access: serve the socket when it is on (mcp/server.rs)
             #[cfg(feature = "devui")]
             devui::start(app.handle().clone()); // goal devui: no-op without OPENSIDIAN_DEV_UI
@@ -11211,9 +11831,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
-            create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
-            get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, nob_probe, psg_probe, vb_probe, smoke_css,
+            create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
+            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,
@@ -11272,6 +11892,70 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #577 READY §2 b: the new name of a vault folder is one plain path component
+    #[test]
+    fn intro_rename_name_rules() {
+        for ok in ["Vault 07", "notes-2", "Ünïcødé", "a.b"] {
+            assert_eq!(vault_name_ok(ok), Ok(()), "{ok:?}");
+        }
+        for bad in ["", " x", "x ", ".", "..", ".hidden", "a/b", "a\\b", "a\0b", "a\nb", &"x".repeat(256)] {
+            assert!(vault_name_ok(bad).is_err(), "{bad:?} must be refused");
+        }
+    }
+
+    /// #577: a drop opens exactly ONE existing directory under the vault rules
+    #[test]
+    fn intro_drop_takes_one_folder_only() {
+        let d = std::env::temp_dir().join(format!("opensidian-introdrop-{}", std::process::id()));
+        let (a, b, f) = (d.join("A"), d.join("B"), d.join("note.md"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::write(&f, "x").unwrap();
+        assert_eq!(drop_vault_paths(std::slice::from_ref(&a)), Ok(fs::canonicalize(&a).unwrap().display().to_string()));
+        assert!(drop_vault_paths(&[]).is_err());
+        assert!(drop_vault_paths(&[a.clone(), b.clone()]).unwrap_err().contains("2 items"));
+        assert!(drop_vault_paths(&[f]).unwrap_err().contains("is a file"));
+        assert!(drop_vault_paths(&[d.join("gone")]).is_err());
+        assert!(drop_vault_paths(&[PathBuf::from("rel")]).is_err());
+        #[cfg(unix)]
+        assert!(drop_vault_paths(&[PathBuf::from("/etc")]).unwrap_err().contains("not allowed"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #577 READY §2 c: a taken name is refused by the rename itself, and nothing moves
+    #[test]
+    fn intro_rename_never_replaces() {
+        let d = std::env::temp_dir().join(format!("opensidian-introren-{}", std::process::id()));
+        let (a, b, c) = (d.join("A"), d.join("B"), d.join("C"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap(); // EMPTY: plain rename(2) would silently replace it
+        fs::write(a.join("n.md"), "keep").unwrap();
+        assert!(rename_noreplace(&a, &b).is_err(), "an existing (even empty) target must be refused");
+        assert_eq!(fs::read_to_string(a.join("n.md")).unwrap(), "keep");
+        assert!(b.read_dir().unwrap().next().is_none(), "the target is untouched");
+        rename_noreplace(&a, &c).unwrap();
+        assert!(!a.exists() && c.join("n.md").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #577: the row-menu commands are registered, and each one names the registry first
+    #[test]
+    fn intro_commands_registered_and_registry_gated() {
+        let src = include_str!("main.rs");
+        for c in ["forget_vault", "reveal_vault", "rename_vault", "drop_vault"] {
+            assert!(src.contains(&format!(" {c}, ")), "{c} must be in the invoke handler");
+        }
+        for (f, first) in [("fn forget_vault(", "recent_entry(&path)?"), ("fn reveal_vault(", "recent_entry(&path)?"), ("fn rename_vault_in(", "recent_entry(path)?"), ("fn drop_vault(", "dropticket::take(")] {
+            let body = &src[src.find(f).expect(f)..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            assert!(body.contains(first), "{f} must start from {first}");
+        }
+        // Show in Files: argv, never a shell
+        let rv = &src[src.find("#[cfg(unix)]\nfn reveal_now(").unwrap()..];
+        let rv = &rv[..rv.find("\n}\n").unwrap()];
+        assert!(rv.contains(".arg(dir)") && !rv.contains("\"sh\"") && !rv.contains("-c"));
+    }
 
     /// Windows: a PDF card's frame fills the card instead of following its width, or the
     /// 15 px WebView2 scrollbar makes it loop between two sizes (the card flickers). The
@@ -11669,6 +12353,39 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("sub")).unwrap();
         root
+    }
+
+    /* #579: remove_empty_dir removes an EMPTY real folder only: a folder with a file left in it, a file, a dot
+       folder, "..", an absolute path and a symlinked folder (even one pointing at an empty dir) are refused and stay. */
+    #[test]
+    fn remove_empty_dir_removes_only_an_empty_real_folder() {
+        let root = tmp_vault("rmemptydir");
+        fs::create_dir_all(root.join("A/B")).unwrap();
+        fs::create_dir_all(root.join("Full")).unwrap();
+        fs::write(root.join("Full/.hidden"), "x").unwrap();
+        fs::write(root.join("f.md"), "x").unwrap();
+        fs::create_dir_all(root.join(".obsidian/e")).unwrap();
+        let outside = root.with_extension("out");
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&outside).unwrap();
+        assert!(remove_empty_dir_in(&root, "A").is_err(), "a folder holding a folder stays");
+        assert!(remove_empty_dir_in(&root, "Full").is_err(), "a hidden file keeps its folder");
+        assert!(remove_empty_dir_in(&root, "f.md").is_err(), "a file is never removed");
+        assert!(remove_empty_dir_in(&root, ".obsidian/e").is_err(), "a dot folder is refused");
+        assert!(remove_empty_dir_in(&root, "../x").is_err());
+        assert!(remove_empty_dir_in(&root, outside.to_str().unwrap()).is_err(), "an absolute path is refused");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("L")).unwrap();
+            assert!(remove_empty_dir_in(&root, "L").is_err(), "a symlink is not a folder of the vault");
+            assert!(outside.is_dir() && root.join("L").symlink_metadata().is_ok());
+        }
+        remove_empty_dir_in(&root, "A/B").unwrap();
+        remove_empty_dir_in(&root, "A").unwrap();
+        assert!(!root.join("A").exists());
+        assert!(root.join("Full/.hidden").is_file() && root.join("f.md").is_file() && root.join(".obsidian/e").is_dir());
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
     }
 
     /* FR-TYPES-11: the quick switcher's file rows = every regular file that is not a note / canvas, no dot entry,
@@ -14042,7 +14759,8 @@ mod tests {
 
     /// issue #31 (docs/recon-bm31 D1-D3): stock's graph item, our local-graph item and a canvas
     /// / base file item are PAINTED rows, and a write gives every one back byte-for-byte per item
-    /// (stock layout, key order, unknown keys); search + folder stay opaque and unpainted.
+    /// (stock layout, key order, unknown keys); search stays opaque and unpainted.
+    /// issue #579: a folder item is a painted Folder row (`folder: true`), round-tripped the same.
     #[test]
     fn issue31_graph_canvas_items_paint_and_round_trip() {
         let body = r#"{"items": [
@@ -14058,12 +14776,13 @@ mod tests {
         let t = parse_bm_tree(body);
         let rows = bm_rows_of(&t);
         assert_eq!(rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(),
-                   vec!["Untitled Graph", "B (local)", "Board.canvas", "Notes.base", "P"]);
+                   vec!["Untitled Graph", "B (local)", "Board.canvas", "Notes.base", "F", "P"]);
         assert_eq!(rows[0].graph.as_ref().unwrap()["options"]["repelStrength"], 13);
         assert_eq!(rows[0].graph.as_ref().unwrap()["local"], serde_json::Value::Null);
         assert_eq!(rows[1].graph.as_ref().unwrap()["local"]["file"], "B.md");
         assert_eq!(rows.iter().map(|r| (r.path, r.pdf)).collect::<Vec<_>>(),
-                   vec![(false, false), (false, false), (true, false), (true, false), (false, false)]);
+                   vec![(false, false), (false, false), (true, false), (true, false), (false, false), (false, false)]);
+        assert_eq!(rows.iter().map(|r| r.folder).collect::<Vec<_>>(), vec![false, false, false, false, true, false]);
         let mut names = Vec::new();
         bm_names(&t, &mut names);
         assert_eq!(names, vec!["P"], "a graph / canvas row is no note name");
@@ -14152,6 +14871,39 @@ mod tests {
         assert!(bm_remove_in(&mut t2, 1).is_err(), "a group is not removed by row");
         bm_remove_in(&mut t2, 0).unwrap();
         assert_eq!(bm_rows_of(&t2).iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(), vec!["g"]);
+    }
+
+    /// issue #579: a folder bookmark toggles by its folder path (never a note / file of the same
+    /// name), refuses a path outside the vault or into a dot folder, and follows a moved folder in
+    /// place — the folder itself and every bookmarked folder below it, nothing else.
+    #[test]
+    fn issue579_folder_bookmark_toggle_and_follow() {
+        let mut t = parse_bm_tree(r#"{"items": [
+                {"type": "file", "ctime": 1, "path": "A.md"},
+                {"type": "group", "ctime": 2, "title": "G", "items": [{"type": "folder", "ctime": 3, "path": "A/Sub"}]},
+                {"type": "folder", "ctime": 4, "path": "AB"},
+                {"type": "folder", "ctime": 5, "path": "../out"},
+                {"type": "folder", "ctime": 6, "path": ".obsidian"}
+            ]}"#);
+        assert!(matches!(&t[3], BmNode::Opaque(_)), "an escaping folder path is carried, never painted");
+        assert!(matches!(&t[4], BmNode::Opaque(_)), "a dot folder is carried, never painted");
+        bm_toggle_folder_in(&mut t, "A").unwrap();
+        let rows = bm_rows_of(&t);
+        assert_eq!(rows.last().map(|r| (r.name.as_str(), r.label.as_str(), r.folder)), Some(("A", "A", true)));
+        assert!(rows.iter().any(|r| r.name == "A" && !r.folder), "the note A stays bookmarked");
+        for bad in ["../x", "/abs", ".trash", "a/.opensidian", "x/", ""] {
+            assert!(bm_toggle_folder_in(&mut t, bad).is_err(), "{bad} refused");
+        }
+        assert!(bm_folder_moved_walk(&mut t, "A", "Z/A"));
+        assert!(!bm_folder_moved_walk(&mut t, "Q", "R"), "nothing under Q");
+        let v: serde_json::Value = serde_json::from_str(&bm_emit(&t, &[])).unwrap();
+        assert_eq!(v["items"][0]["path"], "A.md", "a note named like the folder is not a folder");
+        assert_eq!(v["items"][1]["items"][0], serde_json::json!({"type": "folder", "ctime": 3, "path": "Z/A/Sub"}), "a nested bookmark follows in its group");
+        assert_eq!(v["items"][2]["path"], "AB", "a sibling with the same prefix stays");
+        assert_eq!(v["items"][3]["path"], "../out", "opaque carried verbatim");
+        assert_eq!(v["items"][5]["path"], "Z/A");
+        bm_toggle_folder_in(&mut t, "Z/A").unwrap();
+        assert!(!bm_rows_of(&t).iter().any(|r| r.name == "Z/A"), "toggled off");
     }
 
     /// issue #31 (D2/D3): every local-graph bookmark follows its renamed centre (none dropped),
@@ -15242,9 +15994,13 @@ mod tests {
         let l = push_recent(l, "/a");    // re-open dedups + promotes
         assert_eq!(l, vec!["/a", "/b"]);
         let mut l = l;
-        for i in 0..10 { l = push_recent(l, &format!("/v{i}")); }
-        assert_eq!(l.len(), 8);          // capped
-        assert_eq!(l[0], "/v9");
+        // #577 raised the cap 8 -> cfgstore::RECENT_MAX (32): the intro screen lists 12+ vaults
+        assert_eq!(cfgstore::RECENT_MAX, 32);
+        let n = cfgstore::RECENT_MAX + 2;
+        for i in 0..n { l = push_recent(l, &format!("/v{i}")); }
+        assert_eq!(l.len(), cfgstore::RECENT_MAX); // capped
+        assert_eq!(l[0], format!("/v{}", n - 1));
+        assert_eq!(l[cfgstore::RECENT_MAX - 1], format!("/v{}", n - cfgstore::RECENT_MAX)); // oldest dropped
     }
 
     /// audit #1: the consented link rewrite writes fd-relative and skips a
@@ -16128,6 +16884,141 @@ mod tests {
         assert_eq!(list_dirs("/etc".into()), Vec::<String>::new());
         assert_eq!(list_dirs("/proc".into()), Vec::<String>::new());
         assert!(list_dirs("/".into()).iter().any(|d| d == "tmp"));
+    }
+
+    /// #504: the pure classifier — a path that names something else than it resolves to is
+    /// Linked; a resolved directory under /run/media, /media or /mnt is Mounted
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_vault_link_kind_classifies_linked_and_mounted() {
+        let k = |r: &str, c: &str| vault_link_kind(Path::new(r), Path::new(c));
+        assert_eq!(k("/home/u/notes", "/home/u/notes"), LinkKind::Plain);
+        assert_eq!(k("/home/u/./x/../notes", "/home/u/notes"), LinkKind::Plain, "lexical . and .. are not a link");
+        assert_eq!(k("/home/u/notes", "/data/notes"), LinkKind::Linked);
+        assert_eq!(k("/home/u/notes", "/run/media/u/disk/notes"), LinkKind::Linked, "a link wins over the mount");
+        for p in ["/run/media/u/disk/notes", "/media/u/disk", "/mnt/data/vault"] {
+            assert_eq!(k(p, p), LinkKind::Mounted, "{p}");
+        }
+        assert_eq!(k("/mntx/notes", "/mntx/notes"), LinkKind::Plain, "component match, not a string prefix");
+    }
+
+    /// #504: setting OFF -> a symlinked vault is refused with the S4 text naming the setting (picker,
+    /// window open, argv) and the picker does not list the link; ON -> it opens as its CANONICAL target
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_symlinked_vault_off_refused_on_opens_the_canonical_target() {
+        let base = std::env::temp_dir().join(format!("opensidian-i504a-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("real/notes")).unwrap();
+        // private fixture root (0700); only the host dirs ABOVE it are out of scope (see LINKED_TRUST_ABOVE)
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        std::os::unix::fs::symlink(base.join("real/notes"), base.join("link")).unwrap();
+        let (link, canon) = (base.join("link"), base.join("real/notes").canonicalize().unwrap());
+        LINKED_TEST.with(|c| c.set(false));
+        let e = vault_rules(&link).unwrap_err();
+        assert!(e.starts_with("not allowed as a vault: ") && e.ends_with("(Settings › Security › Open symlinked or mounted vaults)"), "{e}");
+        assert!(resolve_vault_arg(link.as_os_str()).unwrap_err().ends_with("Open symlinked or mounted vaults)"), "argv OFF");
+        assert!(last_vault_gate(link.clone()).is_none(), "last vault OFF");
+        let ls = list_dirs_here(&base.to_string_lossy());
+        assert!(ls.contains(&"real".to_string()) && !ls.contains(&"link".to_string()), "OFF: link not listed: {ls:?}");
+        assert_eq!(vault_rules(&canon), Ok(canon.clone()), "a plain vault is untouched by the setting");
+        LINKED_TEST.with(|c| c.set(true));
+        assert_eq!(vault_rules(&link), Ok(canon.clone()), "ON: the canonical target, never the link");
+        assert_eq!(resolve_vault_arg(link.as_os_str()), Ok(canon.clone()));
+        assert_eq!(last_vault_gate(link.clone()), Some(canon.clone()));
+        assert!(list_dirs_here(&base.to_string_lossy()).contains(&"link".to_string()), "ON: link listed");
+        LINKED_TEST.with(|c| c.set(false));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// #577 x #504: a folder DROPPED on the intro screen through a symlink is gated like the picker:
+    /// OFF -> refused naming the setting (the drop canonicalizes, so the gate must see the path as dropped);
+    /// ON -> opens as the canonical target
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i577_dropped_symlink_obeys_the_linked_vaults_setting() {
+        let base = std::env::temp_dir().join(format!("opensidian-i577l-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("real/notes")).unwrap();
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        std::os::unix::fs::symlink(base.join("real/notes"), base.join("link")).unwrap();
+        let (link, canon) = (base.join("link"), base.join("real/notes").canonicalize().unwrap());
+        LINKED_TEST.with(|c| c.set(false));
+        let e = drop_vault_paths(std::slice::from_ref(&link)).unwrap_err();
+        assert!(e.starts_with("not allowed as a vault: ") && e.ends_with("Open symlinked or mounted vaults)"), "OFF: {e}");
+        assert_eq!(drop_vault_paths(std::slice::from_ref(&canon)), Ok(canon.display().to_string()), "a plain folder still opens");
+        LINKED_TEST.with(|c| c.set(true));
+        assert_eq!(drop_vault_paths(std::slice::from_ref(&link)), Ok(canon.display().to_string()), "ON: the canonical target");
+        LINKED_TEST.with(|c| c.set(false));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// #504 T2 + S4 with the setting ON: a link to a system tree stays refused, a target any user
+    /// can write is refused, a target in a sticky world-writable parent (/tmp) is fine
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_on_still_refuses_system_and_other_user_writable_targets() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("opensidian-i504b-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        // private fixture root (0700); only the host dirs ABOVE it are out of scope (see LINKED_TRUST_ABOVE)
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        fs::create_dir_all(base.join("shared")).unwrap();
+        fs::set_permissions(base.join("shared"), fs::Permissions::from_mode(0o777)).unwrap();
+        std::os::unix::fs::symlink(base.join("shared"), base.join("to-shared")).unwrap();
+        std::os::unix::fs::symlink("/etc", base.join("to-etc")).unwrap();
+        fs::create_dir_all(base.join("open/v")).unwrap();
+        fs::set_permissions(base.join("open"), fs::Permissions::from_mode(0o777)).unwrap();
+        std::os::unix::fs::symlink(base.join("open/v"), base.join("to-v")).unwrap();
+        let r = |n: &str| vault_rules_with(&base.join(n), true);
+        assert!(r("to-etc").unwrap_err().starts_with("not allowed as a vault: /etc"), "S4 on the target");
+        assert!(r("to-shared").unwrap_err().contains("can be changed by another user"), "o+w target");
+        assert!(r("to-v").unwrap_err().contains("can be changed by another user"), "o+w parent without sticky");
+        fs::set_permissions(base.join("open"), fs::Permissions::from_mode(0o1777)).unwrap();
+        assert_eq!(r("to-v"), Ok(base.join("open/v").canonicalize().unwrap()), "sticky o+w parent (like /tmp) is fine");
+        // the fixture root itself is still checked: o+w without sticky there refuses too
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(r("to-v").unwrap_err().contains("can be changed by another user"), "o+w fixture root");
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// #504 decision B (Flatpak/bwrap user namespace): the overflow uid counts as root for a PARENT
+    /// folder only; the vault folder itself must still be ours or root's, and outside a user
+    /// namespace (None) nothing changes
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i504_userns_overflow_uid_trusted_for_parents_only() {
+        let (me, other, ofl) = (1000, 1001, 65534);
+        assert!(linked_owner_ok(me, me, None, false) && linked_owner_ok(0, me, None, true));
+        assert!(!linked_owner_ok(other, me, None, true), "another user's parent");
+        assert!(!linked_owner_ok(ofl, me, None, true), "initial namespace: 65534 is just another user");
+        assert!(linked_owner_ok(ofl, me, Some(ofl), true), "userns: unmapped root parent (/run/media)");
+        assert!(!linked_owner_ok(ofl, me, Some(ofl), false), "userns: the vault folder itself must be ours");
+        assert!(!linked_owner_ok(other, me, Some(ofl), true), "userns: a MAPPED other user stays refused");
+        // on disk: our own folder seen from a different euid is refused even when its uid is the overflow uid
+        let base = std::env::temp_dir().join(format!("opensidian-i504c-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("v")).unwrap();
+        std::fs::set_permissions(&base, <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        let v = base.join("v").canonicalize().unwrap();
+        // SAFETY: geteuid has no preconditions and cannot fail
+        let real = unsafe { libc::geteuid() };
+        let fake = if real == 4242 { 4243 } else { 4242 };
+        assert!(linked_target_safe(&v, real, None).is_ok());
+        // (as root the folder is root-owned = trusted by design; the rule is only observable for a user)
+        if real != 0 {
+            assert!(linked_target_safe(&v, fake, Some(real)).unwrap_err().contains(&format!("{} can be changed", v.display())), "target owner rule ignores ns_overflow");
+            assert!(linked_target_safe(&v, fake, None).is_err());
+        }
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&base);
     }
 
     /// Windows twin of the picker test: the system trees are the Windows ones (case-insensitive, with or
@@ -17999,6 +18890,25 @@ fn vb_probe() -> Option<String> {
         errno,
         if errno == 13 { " (EACCES)" } else { "" }
     );
+    // #504: OPENSIDIAN_VBPROBE_WRITE=<file> also tries to CREATE <file> (removed again when it
+    // worked) and logs the errno — the write half of the confinement proof (stderr only)
+    if let Some(w) = std::env::var_os("OPENSIDIAN_VBPROBE_WRITE").filter(|w| !w.is_empty()) {
+        let w = std::path::PathBuf::from(w);
+        let we = match fs::OpenOptions::new().write(true).create_new(true).open(&w) {
+            Ok(_) => {
+                let _ = fs::remove_file(&w);
+                0
+            }
+            Err(e) => e.raw_os_error().unwrap_or(-1),
+        };
+        eprintln!(
+            "[vbprobe] pid={} create {}: errno {}{}",
+            std::process::id(),
+            w.display(),
+            we,
+            if we == 13 { " (EACCES)" } else { "" }
+        );
+    }
     Some(errno.to_string())
 }
 /// the reference-name goal, criterion 3 — the [nob:] user-facing-string census
@@ -19169,7 +20079,7 @@ mod read250_tests {
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 16] = [
+        let allowed: [(&str, &str, &str); 21] = [
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -19183,7 +20093,12 @@ mod read250_tests {
             ("main.rs", "std::fs::read_to_string(&path).ok()", "smoke_css: an operator-chosen absolute path from an env var (test rig)"),
             ("main.rs", "fs::read_dir(path)", "the vault picker lists folders BEFORE a vault exists (S4 picker_allows)"),
             ("main.rs", "std::fs::read_dir(&dir)", "vb_probe: test-rig probe of an env-named dir"),
+            ("main.rs", "fs::read_to_string(\"/proc/self/uid_map\")", "#504 userns_overflow_uid: own user-namespace map via /proc"),
+            ("main.rs", "fs::read_to_string(\"/proc/sys/kernel/overflowuid\")", "#504 userns_overflow_uid: kernel overflow uid via /proc"),
             ("migrate.rs", "fs::read_dir(from)", "per-user config/data dir migration (home), not a vault"),
+            ("migrate.rs", "match fs::read_dir(d)", "#509 only_artefacts: lists the per-user NEW data dir's locks/ + provenance/spool before migration, not a vault"),
+            ("migrate.rs", "let Ok(it) = fs::read_dir(d)", "#509 only_artefacts: walks the per-user NEW data dir (home), not a vault"),
+            ("migrate.rs", "fs::read_dir(src)?", "#509 overlay_files: per-user OLD data dir artefacts (locks/, spool) being carried over, not a vault"),
             ("plugin_store.rs", "s.read_to_string(&mut e)", "a child process's stderr pipe"),
             ("plugins.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(canon)", "Windows: a DIRECTORY handle for its file id (identity check), no content read"),
         ];

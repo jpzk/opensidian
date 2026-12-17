@@ -26,7 +26,18 @@ pub const EXIT_NOT_RUNNING: i32 = 3;
 pub const EXIT_REFUSED: i32 = 4;
 pub const EXIT_USAGE: i32 = 64;
 
-pub const OFF_MSG: &str = "opensidian: Agent access is off — enable it in opensidian Settings › Agent access.";
+/// #563: MCP is switched per vault (Settings › MCP › "MCP for this vault"); the refusal names the
+/// vault the agent asked for (or says no vault is on) and the real place to turn it on
+pub fn off_msg(vault: Option<&Path>) -> String {
+    const WHERE: &str = "open that vault in opensidian and turn on Settings › MCP › \"MCP for this vault\".";
+    match vault {
+        Some(v) => {
+            let name = v.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| v.display().to_string());
+            format!("opensidian: MCP is off for the vault \"{name}\" ({}) — {WHERE}", v.display())
+        }
+        None => format!("opensidian: MCP is off for every vault — open a vault in opensidian and turn on Settings › MCP › \"MCP for this vault\"."),
+    }
+}
 
 /// a claim as the CLI sends it and the spool keeps it
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -79,6 +90,8 @@ mod imp {
     /// What the bridge needs to know, read by main before anything else.
     pub struct BridgeCfg {
         pub access_on: bool,
+        /// the vault named with --vault (None = any served vault); named in the refusal
+        pub vault: Option<PathBuf>,
         pub sock: PathBuf,
         pub uid: u32,
     }
@@ -119,7 +132,7 @@ mod imp {
     /// `opensidian --mcp`: the exit code (0 = the server closed the session)
     pub fn bridge(c: &BridgeCfg, stdin: impl Read + Send + 'static, stdout: &mut dyn Write, err: &mut dyn Write) -> i32 {
         if !c.access_on {
-            let _ = writeln!(err, "{OFF_MSG}");
+            let _ = writeln!(err, "{}", off_msg(c.vault.as_deref()));
             return EXIT_OFF;
         }
         if !super::super::sock::exists(&c.sock) {
@@ -168,10 +181,11 @@ mod imp {
         // a named vault: its own switch (an early, friendly answer; the app decides anyway)
         let access_on = match vault.as_deref() {
             Some(v) => access.served(&super::super::cfg::Key::of(v)),
-            None => access.enabled,
+            None => access.any_served(),
         };
         let c = BridgeCfg {
             access_on,
+            vault: vault.clone(),
             // the first dir that has this socket (a random tmp dir may be one of several)
             sock: super::super::sock::dirs_to_try(&env)
                 .iter()
@@ -383,7 +397,7 @@ mod tests {
     #[test]
     fn mcp_bridge_exits_when_access_is_off() {
         let d = tmp("off");
-        let c = BridgeCfg { access_on: false, sock: d.join("mcp.sock"), uid: crate::mcp::sock::uid() };
+        let c = BridgeCfg { access_on: false, vault: None, sock: d.join("mcp.sock"), uid: crate::mcp::sock::uid() };
         // a listening socket does not matter: access off is checked first
         let _l = UnixListener::bind(&c.sock).unwrap();
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -391,7 +405,18 @@ mod tests {
         assert_eq!(rc, EXIT_OFF);
         assert!(out.is_empty());
         let e = String::from_utf8(err).unwrap();
-        assert!(e.contains("Agent access is off") && e.contains("Settings › Agent access"), "{e}");
+        // #563: the refusal names the real place (Settings › MCP › "MCP for this vault"), no stale name
+        assert!(e.contains("MCP is off for every vault") && e.contains("Settings › MCP › \"MCP for this vault\""), "{e}");
+        assert!(!e.contains("Agent access"), "{e}");
+        // a named vault (--vault): the refusal names that vault
+        let v = d.join("Work Notes");
+        let c = BridgeCfg { vault: Some(v.clone()), ..c };
+        let mut err = Vec::new();
+        assert_eq!(bridge(&c, std::io::empty(), &mut out, &mut err), EXIT_OFF);
+        let e = String::from_utf8(err).unwrap();
+        assert!(e.contains("MCP is off for the vault \"Work Notes\"") && e.contains(&v.display().to_string()), "{e}");
+        assert!(e.contains("Settings › MCP › \"MCP for this vault\"") && !e.contains("Agent access"), "{e}");
+        assert!(out.is_empty());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -399,7 +424,7 @@ mod tests {
     fn mcp_bridge_exits_when_app_not_running_or_socket_foreign() {
         let d = tmp("norun");
         let uid = crate::mcp::sock::uid();
-        let c = BridgeCfg { access_on: true, sock: d.join("mcp.sock"), uid };
+        let c = BridgeCfg { access_on: true, vault: None, sock: d.join("mcp.sock"), uid };
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(bridge(&c, std::io::empty(), &mut out, &mut err), EXIT_NOT_RUNNING);
         assert!(String::from_utf8(err).unwrap().contains("not running"));
@@ -432,7 +457,7 @@ mod tests {
             s.write_all(&back).unwrap();
             got
         });
-        let c = BridgeCfg { access_on: true, sock: p, uid: crate::mcp::sock::uid() };
+        let c = BridgeCfg { access_on: true, vault: None, sock: p, uid: crate::mcp::sock::uid() };
         let input: &'static [u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\nnot json at all\n";
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(bridge(&c, input, &mut out, &mut err), 0, "{}", String::from_utf8_lossy(&err));
@@ -589,11 +614,11 @@ mod win_tests {
     fn mcp_bridge_on_windows_off_and_not_running() {
         let p = pipes("off").join("mcp.sock");
         let _l = Listener::bind(&p).unwrap();
-        let c = BridgeCfg { access_on: false, sock: p.clone(), uid: 0 };
+        let c = BridgeCfg { access_on: false, vault: None, sock: p.clone(), uid: 0 };
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(bridge(&c, std::io::empty(), &mut out, &mut err), EXIT_OFF);
-        assert!(String::from_utf8(err).unwrap().contains("Agent access is off"));
-        let c = BridgeCfg { access_on: true, sock: pipes("off").join("none.sock"), uid: 0 };
+        assert!(String::from_utf8(err).unwrap().contains("MCP is off for every vault"));
+        let c = BridgeCfg { access_on: true, vault: None, sock: pipes("off").join("none.sock"), uid: 0 };
         let mut err = Vec::new();
         assert_eq!(bridge(&c, std::io::empty(), &mut out, &mut err), EXIT_NOT_RUNNING);
         assert!(String::from_utf8(err).unwrap().contains("not running"));
@@ -614,7 +639,7 @@ mod win_tests {
             (&s).write_all(&back).unwrap();
             got
         });
-        let c = BridgeCfg { access_on: true, sock: p, uid: 0 };
+        let c = BridgeCfg { access_on: true, vault: None, sock: p, uid: 0 };
         let input: &'static [u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n";
         // stdin stays open (a pipe has no half close): the server closing ends the relay
         let stdin = std::io::Read::chain(input, BlockForever);
