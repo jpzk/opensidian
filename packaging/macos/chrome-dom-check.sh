@@ -39,7 +39,7 @@ return { cls: document.documentElement.className || "-", wframe: cs("#wframe").d
   wframe_rect: [Math.round(r.right - window.innerWidth), r.top, r.width, r.height].join(","),
   wframe_bg: cs("#wframe").backgroundColor,
   buttons_shown: [...f.querySelectorAll("button")].filter(b => getComputedStyle(b).display !== "none" && b.getBoundingClientRect().width > 0).length,
-  rtabs_pr: cs("#rtabs").paddingRight, tabbar_pr: cs(".tabbar.wfinset").paddingRight,
+  rtabs_pr: cs("#rtabs").paddingRight, rtabs_pl: cs("#rtabs").paddingLeft, tabbar_pr: cs(".tabbar.wfinset").paddingRight,
   rtabs_reserve: Math.round((t => (t.clientWidth - parseFloat(cs("#rtabs").paddingLeft) - parseFloat(cs("#rtabs").paddingRight)) - document.getElementById("rprobe").getBoundingClientRect().width)(document.getElementById("rtabs"))) + "px",
   rtabs_res: (b => b.display === "none" ? "none" : [b.cssFloat, b.width, b.height].join(","))(getComputedStyle(document.querySelector("#rtabs"), "::before")),
   ribbon_pt: cs("#ribbon").paddingTop, stabs_pt: cs("#stabs").paddingTop };'
@@ -48,11 +48,18 @@ run(){ jq -n --arg s "$JS" --rawfile css "$R/ui/style.css" --arg fr "$FRAME" --a
 MAC=$(run true); LIN=$(run false)
 say "macos         $MAC"; say "linux/windows $LIN"
 ok=1; chk(){ local j=$1 k=$2 want=$3 got; got=$(jq -r ".$k" <<<"$j"); if [ "$got" = "$want" ]; then say "  ok   $4 $k=$got"; else say "  FAIL $4 $k=$got want $want"; ok=0; fi; }
+# padding-right <= padding-left (numeric px): the row keeps its own small padding, never a padding-sized
+# reserve for the window controls - a shared padding-right of e.g. 140px fails here on BOTH platforms
+chk_pad(){ local j=$1 pr pl; pr=$(jq -r .rtabs_pr <<<"$j"); pl=$(jq -r .rtabs_pl <<<"$j")
+  if awk -v r="${pr%px}" -v l="${pl%px}" 'BEGIN{exit !(r ~ /^[0-9.]+$/ && l ~ /^[0-9.]+$/ && r+0 <= l+0)}'
+  then say "  ok   $2 rtabs_pr=$pr <= rtabs_pl=$pl"; else say "  FAIL $2 rtabs_pr=$pr > rtabs_pl=$pl (padding reserve)"; ok=0; fi; }
 chk "$MAC" wframe none macos; chk "$MAC" tabbar_pr 0px macos
 # bot review #587: #rtabs keeps its base padding (6px) on macOS too, so the reservation is proven gone by
-# what it takes away from the row, not by a zero padding: the right padding is the SAME as on Linux (no
-# padding-based reserve on either) and a BFC probe block in the row gets its whole content width
+# what it takes away from the row, not by a zero padding: the right padding is the SAME as on Linux and
+# no larger than the left one (no padding-based reserve on either, review of #600), and a BFC probe block
+# in the row gets its whole content width
 chk "$MAC" rtabs_pr "$(jq -r .rtabs_pr <<<"$LIN")" macos; chk "$MAC" rtabs_reserve 0px macos
+chk_pad "$MAC" macos; chk_pad "$LIN" linux/windows
 chk "$MAC" ribbon_pt 30px macos; chk "$MAC" stabs_pt 30px macos; chk "$MAC" buttons_shown 0 macos
 chk "$LIN" cls - linux/windows; chk "$LIN" wframe block linux/windows; chk "$LIN" wframe_rect 0,0,140,32 linux/windows
 chk "$MAC" rtabs_res none macos
