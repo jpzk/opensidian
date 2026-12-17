@@ -524,6 +524,9 @@ async function setRTab(t, persist = true) {
   updateTitle();
 }
 for (const k of Object.keys(RPANES)) $("rtab-" + k).onclick = () => setRTab(k);
+/* the Properties tab's glyph is Lucide's `tags` (the shared registry, ui/icons.js) —
+   the ONE icon source, so the geometry lives nowhere else. */
+$("rtab-props").innerHTML = svgIcon("lucide-tags");
 function rSchedule() {                     // debounced refresh after edits
   clearTimeout(rT);
   rT = setTimeout(() => { rT = null; rPanesRefresh(); }, 200);
@@ -2099,9 +2102,15 @@ function bmGeom() {
    Separators are real children (div.sep) so the census reads the list EXACTLY as
    the README writes it: [menu:…|Open in new window|---|Rename|…]. */
 function bmMenuItems(m) {
-  const item = (label, fn, why) => {       // why != null -> disabled, with the reason as the tooltip
+  const item = (label, fn, why, icon) => {  // why != null -> disabled, with the reason as the tooltip
     const d = document.createElement("div");
     d.textContent = label;
+    if (icon) {                              // the ONE menu glyph: the shared Lucide wrapper (ui/icons.js)
+      const s = document.createElement("span");
+      s.className = "menu-item-icon os-menu-icon";
+      s.innerHTML = menuIcon(icon);
+      d.insertBefore(s, d.firstChild);
+    }
     if (why != null) { d.className = "dis"; d.setAttribute("aria-disabled", "true"); d.title = why; }
     else { d.onmousedown = ev => ev.stopPropagation(); d.onclick = () => { closeMenu(); fn(); }; }
     m.appendChild(d);
@@ -2129,28 +2138,28 @@ function bmRowMenu(e, nm, ix) {             // right-click a FILE .bmrow -> Obsi
   // issue #31: a graph row (no file behind it) and a canvas / plugin-file row (a vault PATH) open through bmOpenRow
   const vr = bmTree[ix] && bmTree[ix].name === nm && !pdf && (bmTree[ix].graph || bmTree[ix].path || bmTree[ix].folder) ? bmTree[ix] : null;
   if (vr && vr.folder) {                   // #579: a folder bookmark opens nothing — its click reveals the folder
-    item(I18N.m("Open in new tab"), null, I18N.m("A folder bookmark opens no tab: click the row to reveal the folder"));
-    item(I18N.m("Open to the right"), null, I18N.m("A folder bookmark opens no tab: click the row to reveal the folder"));
+    item(I18N.m("Open in new tab"), null, I18N.m("A folder bookmark opens no tab: click the row to reveal the folder"), "openInNewTab");
+    item(I18N.m("Open to the right"), null, I18N.m("A folder bookmark opens no tab: click the row to reveal the folder"), "openToRight");
   } else if (vr) {
-    item(I18N.m("Open in new tab"), () => bmOpenRow(vr, { ctrlKey: true, metaKey: true }));
-    if (vr.path && Ed.isImg(vr.name)) item(I18N.m("Open to the right"), () => openImage(vr.name, null, "split"));   // issue #102: an image bookmark opens the image view to the right
-    else if (vr.path && Ed.isAudio(vr.name)) item(I18N.m("Open to the right"), () => openAudio(vr.name, null, "split"));   // issue #140: a recording, the audio view
-    else item(I18N.m("Open to the right"), null, "Not wired for a graph / canvas / plugin-file bookmark: click the row, then Split right");
+    item(I18N.m("Open in new tab"), () => bmOpenRow(vr, { ctrlKey: true, metaKey: true }), null, "openInNewTab");
+    if (vr.path && Ed.isImg(vr.name)) item(I18N.m("Open to the right"), () => openImage(vr.name, null, "split"), null, "openToRight");   // issue #102: an image bookmark opens the image view to the right
+    else if (vr.path && Ed.isAudio(vr.name)) item(I18N.m("Open to the right"), () => openAudio(vr.name, null, "split"), null, "openToRight");   // issue #140: a recording, the audio view
+    else item(I18N.m("Open to the right"), null, "Not wired for a graph / canvas / plugin-file bookmark: click the row, then Split right", "openToRight");
   } else {
-  item(I18N.m("Open in new tab"),   () => (pdf ? openPdf(nm, null, "tab") : openNewTab(nm)));                         // WIRED: openNewTab — right of the active tab, focused, never deduped (opentab REQ-8/9/14, Obsidian c20)
-  item(I18N.m("Open to the right"), () => (pdf ? openPdf(nm, null, "split") : splitWith(fg(), "row", mkTab(nm))));      // WIRED: splitWith — the verb behind the tab menu's "Split right" (M7/R6.2), carrying a fresh tab of this note
+  item(I18N.m("Open in new tab"),   () => (pdf ? openPdf(nm, null, "tab") : openNewTab(nm)), null, "openInNewTab");                         // WIRED: openNewTab — right of the active tab, focused, never deduped (opentab REQ-8/9/14, Obsidian c20)
+  item(I18N.m("Open to the right"), () => (pdf ? openPdf(nm, null, "split") : splitWith(fg(), "row", mkTab(nm))), null, "openToRight");      // WIRED: splitWith — the verb behind the tab menu's "Split right" (M7/R6.2), carrying a fresh tab of this note
   }
-  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into");   // NOT WIRED
+  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into", "openNewWindow");   // NOT WIRED
   sep();
-  item(I18N.m("Rename"),  () => bmGroupRenameStart(ix));                          // WIRED (issue #101): the inline editor in the row edits the bookmark TITLE, never the file (06-rename.png -> 08-rename-enter.png)
+  item(I18N.m("Rename"),  () => bmGroupRenameStart(ix), null, "rename");                          // WIRED (issue #101): the inline editor in the row edits the bookmark TITLE, never the file (06-rename.png -> 08-rename-enter.png)
   item(I18N.m("Edit..."), hasGrp ? () => openBmEdit(ix) : null,                    // WIRED (R4X.7) once a group exists: the move route, in and out
        hasGrp ? null : "Edit bookmark chooses a GROUP and this pane has none — right-click the pane background to create one");
   sep();
-  if (vr && vr.graph) item(I18N.m("Reveal file in navigation"), null, "A graph bookmark has no file behind it");   // issue #31
-  else if (vr && vr.folder) item(I18N.m("Reveal file in navigation"), () => bmRevealFolder(nm));   // #579
-  else item(I18N.m("Reveal file in navigation"), () => bmReveal(nm));              // WIRED: bmReveal — setPane("files") + the explorer row's focus ring (R9.3 pane switch, treeRows)
+  if (vr && vr.graph) item(I18N.m("Reveal file in navigation"), null, "A graph bookmark has no file behind it", "revealFileInNavigation");   // issue #31
+  else if (vr && vr.folder) item(I18N.m("Reveal file in navigation"), () => bmRevealFolder(nm), null, "revealFileInNavigation");   // #579
+  else item(I18N.m("Reveal file in navigation"), () => bmReveal(nm), null, "revealFileInNavigation");              // WIRED: bmReveal — setPane("files") + the explorer row's focus ring (R9.3 pane switch, treeRows)
   sep();
-  item(I18N.m("Remove"), () => { if (vr) bmApply("bm_remove", { ix }); else if (pdf) toggleBm(nm, true); else if (bmCache.includes(nm)) toggleBm(nm); });   // issue #31: a graph / canvas row is removed BY ROW (bm_remove)
+  item(I18N.m("Remove"), () => { if (vr) bmApply("bm_remove", { ix }); else if (pdf) toggleBm(nm, true); else if (bmCache.includes(nm)) toggleBm(nm); }, null, "remove");   // issue #31: a graph / canvas row is removed BY ROW (bm_remove)
   // WIRED: toggleBm — the same toggle the explorer-row / tab menus use (R9.4 / R20.4); guarded so it can only REMOVE. A PDF row removes its Pdf entry EXPLICITLY (pdf:true) so a same-named note bookmark ("x.pdf.md") is never the one dropped (PR #57 qodo High)
   placeMenu(m, e.clientX, e.clientY);      // R22: viewport-clamped by measured size — the same seam as noteMenu/tabMenu
 }
@@ -2168,15 +2177,15 @@ function bmGroupMenu(e, ix, title) {
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
   const OPEN_WHY = "A group holds NAMES, not a note (R9.4) — there is nothing behind this row to open; the behaviour to match here is UNMEASURED (docs/recon-bmfolder/README.md)";
-  item(I18N.m("Open in new tab"),    null, OPEN_WHY);                              // NOT WIRED
-  item(I18N.m("Open to the right"),  null, OPEN_WHY);                              // NOT WIRED
-  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into");   // NOT WIRED
+  item(I18N.m("Open in new tab"),    null, OPEN_WHY, "openInNewTab");                              // NOT WIRED
+  item(I18N.m("Open to the right"),  null, OPEN_WHY, "openToRight");                              // NOT WIRED
+  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into", "openNewWindow");   // NOT WIRED
   sep();
-  item(I18N.m("Rename"), () => bmGroupRenameStart(ix));                            // WIRED: inline editor in the row (07-nest-named.png -> 08-nest-commit.png)
-  item(I18N.m("Bookmark the active tab..."), () => openBmAdd(ix));                // WIRED (bmactive): Obsidian's "Add bookmark" modal, docs/recon-bmactive F1/F2
-  item(I18N.m("New group"), () => bmGroupNew(ix));                                 // WIRED: nests INSIDE this group (04-groupmenu.png -> 05-nest.png)
+  item(I18N.m("Rename"), () => bmGroupRenameStart(ix), null, "rename");                            // WIRED: inline editor in the row (07-nest-named.png -> 08-nest-commit.png)
+  item(I18N.m("Bookmark the active tab..."), () => openBmAdd(ix), null, "bookmark");                // WIRED (bmactive): Obsidian's "Add bookmark" modal, docs/recon-bmactive F1/F2
+  item(I18N.m("New group"), () => bmGroupNew(ix), null, "newGroup");                                 // WIRED: nests INSIDE this group (04-groupmenu.png -> 05-nest.png)
   sep();
-  item(I18N.m("Remove"), () => bmGroupDelete(ix));                                 // WIRED: takes the SUBTREE, no confirmation (23-del-menu.png -> 24-deleted.png)
+  item(I18N.m("Remove"), () => bmGroupDelete(ix), null, "remove");                                 // WIRED: takes the SUBTREE, no confirmation (23-del-menu.png -> 24-deleted.png)
   // [mt:bmgroup:<title>] — WHICH row the browser's hit test handed us (R20.8's
   // lesson): "Remove" on a group drops its whole subtree, so an OCR/geometry
   // miss followed by Remove would delete a group nobody named and still look green.
@@ -2194,7 +2203,7 @@ function bmEmptyMenu(e) {                  // right-click the "No bookmarks." LI
      exact line and criterion 8 forbids editing it, so THIS line keeps its
      committed answer. The affordance is not lost: the same right-click anywhere
      else in the pane background creates a group (bmPaneMenu), empty list or not. */
-  bmMenuItems(m).item(I18N.m("New group"), null, "Not from the empty-state line — right-click the pane background below it to create a group");
+  bmMenuItems(m).item(I18N.m("New group"), null, "Not from the empty-state line — right-click the pane background below it to create a group", "newGroup");
   placeMenu(m, e.clientX, e.clientY);
 }
 function bmPaneMenu(e) {                   // right-click the pane BACKGROUND -> Obsidian's one-item "New group" (02-emptymenu.png)
@@ -2203,7 +2212,7 @@ function bmPaneMenu(e) {                   // right-click the pane BACKGROUND ->
   closeMenu();
   const m = document.createElement("div");
   m.className = "ctxmenu";
-  bmMenuItems(m).item(I18N.m("New group"), () => bmGroupNew(null));                // WIRED: appends at the END of the top level, titled "Untitled group" (03-newgroup.png)
+  bmMenuItems(m).item(I18N.m("New group"), () => bmGroupNew(null), null, "newGroup");                // WIRED: appends at the END of the top level, titled "Untitled group" (03-newgroup.png)
   m.dataset.mt = "bmpane:";
   placeMenu(m, e.clientX, e.clientY);
 }
@@ -2853,17 +2862,17 @@ function treeMultiMenu(e, path) {
   const m = document.createElement("div");
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
-  item(I18N.tk("menu-new-folder-with-selection-n", "New folder with selection (" + n + " items)", { n: String(n) }), null, I18N.m("Not available for a selection yet: move the files one by one"));
+  item(I18N.tk("menu-new-folder-with-selection-n", "New folder with selection (" + n + " items)", { n: String(n) }), null, I18N.m("Not available for a selection yet: move the files one by one"), "newFolder");
   sep();
-  item(I18N.tk("menu-move-n-items-to", "Move " + n + " items to...", { n: String(n) }), () => openMoveManyModal(sel));   // #579: folders and files, all or nothing (fopsMove)
-  item(I18N.m("Bookmark..."), () => fopsBookmark(sel));                 // #579: folders too
-  item(I18N.m("Copy paths"), () => fopsCopyPaths(sel));
+  item(I18N.tk("menu-move-n-items-to", "Move " + n + " items to...", { n: String(n) }), () => openMoveManyModal(sel), null, "moveFileTo");   // #579: folders and files, all or nothing (fopsMove)
+  item(I18N.m("Bookmark..."), () => fopsBookmark(sel), null, "bookmark");                 // #579: folders too
+  item(I18N.m("Copy paths"), () => fopsCopyPaths(sel), null, "copyPaths");
   sep();
   // #579: the single-item rows stay visible, disabled, so a selection never silently acts on the clicked row
-  item(I18N.m("Rename..."), null, I18N.m("Select one item to rename it"));
-  item(I18N.m("Show in system explorer"), null, I18N.m("Select one item to show it"));
+  item(I18N.m("Rename..."), null, I18N.m("Select one item to rename it"), "rename");
+  item(I18N.m("Show in system explorer"), null, I18N.m("Select one item to show it"), "showInSystemExplorer");
   sep();
-  item(I18N.m("Delete"), () => fopsAskDelete(sel));                     // #579: one confirmation with the count
+  item(I18N.m("Delete"), () => fopsAskDelete(sel), null, "delete");                     // #579: one confirmation with the count
   m.dataset.mt = "multi:" + n;
   placeMenu(m, e.clientX, e.clientY);
   return true;
@@ -2878,11 +2887,11 @@ function otherFileMenu(e, p) {
   const m = document.createElement("div");
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
-  item(I18N.m("Move file to..."), () => openMoveModal(p));   // #485: stock's folder prompt
-  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));
-  if (frOn()) { sep(); item(I18N.m("Open version history"), () => FR.open(p)); }
+  item(I18N.m("Move file to..."), () => openMoveModal(p), null, "moveFileTo");   // #485: stock's folder prompt
+  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p), null, bmHasPath(p) ? "removeBookmark" : "bookmark");
+  if (frOn()) { sep(); item(I18N.m("Open version history"), () => FR.open(p), null, "fileVersionHistory"); }
   sep();
-  item(I18N.m("Rename..."), () => exRenStart("file", p));   // #485: inline in the row, the extension kept
+  item(I18N.m("Rename..."), () => exRenStart("file", p), null, "rename");   // #485: inline in the row, the extension kept
   m.dataset.mt = "file:" + p.replace(/[|\]]/g, "");
   placeMenu(m, e.clientX, e.clientY);
 }
@@ -2893,9 +2902,15 @@ function noteMenu(e, nm) {                 // right-click a tree note row
   closeMenu();
   const m = document.createElement("div");
   m.className = "ctxmenu";
-  const mkItem = (label, fn, warn) => {     // warn: stock's destructive row (.is-warning = --text-error ink, #345)
+  const mkItem = (label, fn, warn, icon) => {     // warn: stock's destructive row (.is-warning = --text-error ink, #345)
     const d = document.createElement("div");
     d.textContent = label;
+    if (icon) {                                // the ONE menu glyph: the shared Lucide wrapper (ui/icons.js)
+      const s = document.createElement("span");
+      s.className = "menu-item-icon os-menu-icon";
+      s.innerHTML = menuIcon(icon);
+      d.insertBefore(s, d.firstChild);
+    }
     if (warn) d.className = "is-warning";
     d.onmousedown = ev => ev.stopPropagation();
     d.onclick = () => { closeMenu(); fn(); };
@@ -2903,15 +2918,15 @@ function noteMenu(e, nm) {                 // right-click a tree note row
   };
   /* opentab REQ-10/11/12/16: Obsidian 1.13.7's file menu opens with this group (recon c07-b.json) */
   { const { item, sep } = bmMenuItems(m);
-    item(I18N.m("Open in new tab"),    () => openNewTab(nm));                     // WIRED: REQ-11
-    item(I18N.m("Open to the right"),  () => splitWith(fg(), "row", mkTab(nm)));  // WIRED: REQ-12, the bookmark menu's verb
-    item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into");   // REQ-16 EXCEPTION
+    item(I18N.m("Open in new tab"),    () => openNewTab(nm), null, "openInNewTab");                     // WIRED: REQ-11
+    item(I18N.m("Open to the right"),  () => splitWith(fg(), "row", mkTab(nm)), null, "openToRight");  // WIRED: REQ-12, the bookmark menu's verb
+    item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into", "openNewWindow");   // REQ-16 EXCEPTION
     sep(); }
-  mkItem(bmCache.includes(nm) ? "Remove bookmark" : "Bookmark", () => toggleBm(nm));
+  mkItem(bmCache.includes(nm) ? "Remove bookmark" : "Bookmark", () => toggleBm(nm), false, bmCache.includes(nm) ? "removeBookmark" : "bookmark");
   /* goal fh098 / stock A16: the file menu's "Open version history" opens the File recovery modal for this note (stock
      routes it through the Sync modal's "Open local history"; this build has no Sync, RESULT.md DEVIATIONS). Absent while
      File recovery is off: there is nothing to open (stock A17 shows no row without its history provider). */
-  if (frOn()) mkItem(I18N.m("Open version history"), () => FR.open(nm + ".md"));
+  if (frOn()) mkItem(I18N.m("Open version history"), () => FR.open(nm + ".md"), false, "fileVersionHistory");
   /* CVR-A-087 / issue #101: the row names the note, so its menu renames it — IN THE ROW, as stock
      (exRenStart): no tab is opened or navigated, no modal. The disk move and the link prompt stay
      renameThenAsk's. Only a row that is not painted (never, from its own menu) falls back to F2's prompt. */
@@ -2920,12 +2935,12 @@ function noteMenu(e, nm) {                 // right-click a tree note row
     await rowOpen(nm);
     const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null;
     if (t && !t.kind && t.name === nm) cmdRename();
-  });
+  }, false, "rename");
   /* R24.7: Delete lives HERE, on the explorer row, because that is where the
      user is when they decide a note is finished — and it opens a question, not
      a deletion. askDelete does no I/O of its own beyond counting the inbound
      links the confirmation has to state. */
-  mkItem("Delete", () => askDelete(nm), true);   // #345: .is-warning, like stock's file-menu Delete
+  mkItem("Delete", () => askDelete(nm), true, "delete");   // #345: .is-warning, like stock's file-menu Delete
   /* [mt:note:<name>] — WHICH ROW the browser's hit test actually handed us. The
      explorer row is found by OCR in the harness, and R20.8's lesson applies
      harder here than it did for tabs: an OCR row miss followed by "Delete" would
@@ -2964,11 +2979,11 @@ function graphNodeMenu(e, hit, scope) {
   label();
   const groupsOf = [];
   if (note) {
-    groupsOf.push([["Open in new tab", () => openNewTab(nm)]]);                       // WIRED: openNewTab (opentab REQ-8/9)
-    groupsOf.push([["Move file to...", null],                                          // WIRED below: moveNoteTo behind the in-place folder list (R38.16)
-                   [bmCache.includes(nm) ? "Remove bookmark" : "Bookmark...", () => toggleBm(nm)]]);   // WIRED: toggleBm (R20.4)
-    groupsOf.push([["Reveal file in navigation", () => bmReveal(nm)]]);                // WIRED: bmReveal (R38.28)
-    groupsOf.push([["Delete file", () => askDelete(nm), "del"]]);                      // WIRED: askDelete, the link-counting confirmation (R38.29)
+    groupsOf.push([["Open in new tab", () => openNewTab(nm), "openInNewTab"]]);                       // WIRED: openNewTab (opentab REQ-8/9)
+    groupsOf.push([["Move file to...", null, "moveFileTo"],                                          // WIRED below: moveNoteTo behind the in-place folder list (R38.16)
+                   [bmCache.includes(nm) ? "Remove bookmark" : "Bookmark...", () => toggleBm(nm), bmCache.includes(nm) ? "removeBookmark" : "bookmark"]]);   // WIRED: toggleBm (R20.4)
+    groupsOf.push([["Reveal file in navigation", () => bmReveal(nm), "revealFileInNavigation"]]);                // WIRED: bmReveal (R38.28)
+    groupsOf.push([["Delete file", () => askDelete(nm), "del", "delete"]]);                      // WIRED: askDelete, the link-counting confirmation (R38.29)
   }
   const pickFolder = async () => {
     let fl = [];
@@ -2986,16 +3001,20 @@ function graphNodeMenu(e, hit, scope) {
   };
   for (const grp of groupsOf) {
     sep();
-    for (const [l, fn, cls] of grp) {
+    for (const [l, fn, cls, icon] of grp) {
       if (l === "Move file to...") {
         const d = document.createElement("div");
         d.textContent = l;
+        const s = document.createElement("span");
+        s.className = "menu-item-icon os-menu-icon";
+        s.innerHTML = menuIcon(icon);
+        d.insertBefore(s, d.firstChild);
         d.onmousedown = ev => ev.stopPropagation();
         d.onclick = () => pickFolder();          // the menu stays open and becomes the folder list
         m.appendChild(d);
         continue;
       }
-      item(l, fn);
+      item(l, fn, null, icon);
       if (cls) m.lastChild.className = cls;
     }
   }
@@ -5611,9 +5630,11 @@ function tabMenu(e, g, i, hdr) {
   };
   /* item(label, fn) wires a row; item(label, null, why) renders it DISABLED with
      `why` (the missing subsystem) as the hover title; chk adds the radio marker
-     as an ELEMENT so textContent — and therefore [menu:] — stays Obsidian's label. */
-  const item = (label, fn, why, chk, warn) =>   // chk: a RADIO row — true puts the check mark after the title (#214: no reserved gutter)
-    B.item({ title: label, fn: fn || undefined, why: why == null ? undefined : why, chk, warn });
+     as an ELEMENT so textContent — and therefore [menu:] — stays Obsidian's label.
+     icon is a SEMANTIC key of the shared icon registry (ui/icons.js): the row's
+     glyph is drawn by the one shared Lucide wrapper, at the shared size. */
+  const item = (label, fn, why, chk, warn, icon) =>   // chk: a RADIO row — true puts the check mark after the title (#214: no reserved gutter)
+    B.item({ title: label, fn: fn || undefined, why: why == null ? undefined : why, chk, warn, icon });
   const sep = () => B.sep();
   const inPlace = fill => {              // the ctxmenu's ONE submenu seam: rebuild in place (R13.1's pick list)
     B.clear();
@@ -5676,65 +5697,65 @@ function tabMenu(e, g, i, hdr) {
       sep();
       item(I18N.m("Move to new window"), null, DIS_WIN);
     }
-    item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); });
-    item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); });
+    item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");
+    item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");
     sep();
     item(I18N.m("Copy screenshot"), null, "Missing subsystem: canvas-to-clipboard — no programmatic clipboard write exists in this tree (ui/editor.js writes only inside real copy events) and the graph view has no canvas-to-PNG step");
     const pvn = pvNoteName(tab);          // issue-48: a board backed by a note bookmarks that note (STOCK.md S2/S3/S5)
     const cvp = fileTabPath(tab);         // issue #31 (D3): a canvas bookmarks its path, as stock; #140: so does an image / PDF / audio viewer tab
-    if (pvn) item(bmCache.includes(pvn) ? "Remove bookmark" : "Bookmark...", () => { closeMenu(); toggleBm(pvn); });
-    else if (cvp) item(bmHasPath(cvp) ? "Remove bookmark" : "Bookmark...", () => { closeMenu(); toggleBmPath(cvp); });
+    if (pvn) item(bmCache.includes(pvn) ? "Remove bookmark" : "Bookmark...", () => { closeMenu(); toggleBm(pvn); }, undefined, undefined, undefined, bmCache.includes(pvn) ? "removeBookmark" : "bookmark");
+    else if (cvp) item(bmHasPath(cvp) ? "Remove bookmark" : "Bookmark...", () => { closeMenu(); toggleBmPath(cvp); }, undefined, undefined, undefined, bmHasPath(cvp) ? "removeBookmark" : "bookmark");
     // issue #31 (D1/D2): a graph TAB opens stock's Add bookmark modal ("Untitled Graph"); the ⋮ header keeps its
     // pinned shape (graphhdr REQ-10: global inert row, local no row) — the tab menu carries the verb
-    else if ((tab.kind === "gg" || tab.kind === "lg") && !hdr) item(I18N.m("Bookmark..."), () => { closeMenu(); openBmAdd(null, tab); });
+    else if ((tab.kind === "gg" || tab.kind === "lg") && !hdr) item(I18N.m("Bookmark..."), () => { closeMenu(); openBmAdd(null, tab); }, undefined, undefined, undefined, "bookmark");
     else if (!hdr || tab.kind !== "lg")
       item(I18N.m("Bookmark..."), null, "Not bookmarkable: this view has no file behind it (stock offers no bookmark for it either)");
     // excal-ux B2: a plain drawing renames like a note's tab: the inline editor in its tab (tabRenStart)
-    if (exTabPath(tab)) item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); tabRenStart(g, tab); });
+    if (exTabPath(tab)) item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); tabRenStart(g, tab); }, undefined, undefined, undefined, "rename");
     place();
     return;
   }
   // ---- group 2 (5 rows) ----
   if (!hdr) { pinRow(); linkRow(); }
-  item(I18N.m("Backlinks in document"), null, "Missing subsystem: an in-document backlinks section, appended to the BOTTOM OF THE NOTE PANE; ours is a right-sidebar pane (R27), a different surface");
+  item(I18N.m("Backlinks in document"), null, "Missing subsystem: an in-document backlinks section, appended to the BOTTOM OF THE NOTE PANE; ours is a right-sidebar pane (R27), a different surface", undefined, undefined, "backlinksInDocument");
   // #179: both rows are TOGGLES, as stock 1.13.7: the checked Reading view goes back to editing in the
   // sub-mode it left from (tab.src untouched), the checked Source mode goes back to Live Preview.
-  item(I18N.m("Reading view"), () => { closeMenu(); setMode(g, tab.mode === "reading" ? (tab.src ? "source" : "livepreview") : "reading"); }, null, tab.mode === "reading");     // WIRED: setMode (R38.10)
-  item(I18N.m("Source mode"),  () => { closeMenu(); setMode(g, tab.mode === "source" ? "livepreview" : "source"); },  null, tab.mode === "source");      // WIRED: setMode — the ✓ is the R12.4 radio, now a marker element
+  item(I18N.m("Reading view"), () => { closeMenu(); setMode(g, tab.mode === "reading" ? (tab.src ? "source" : "livepreview") : "reading"); }, null, tab.mode === "reading", undefined, "readingView");     // WIRED: setMode (R38.10)
+  item(I18N.m("Source mode"),  () => { closeMenu(); setMode(g, tab.mode === "source" ? "livepreview" : "source"); },  null, tab.mode === "source", undefined, "sourceMode");      // WIRED: setMode — the ✓ is the R12.4 radio, now a marker element
   // ---- group 3 (4 rows) ----
   sep();
   if (!hdr) item(I18N.m("Move to new window"), null, DIS_WIN);
-  item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); });         // WIRED: R6.2 — row 11 now, not row 1 (R38.12)
-  item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); });         // WIRED: R6.2 (R38.13)
+  item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");         // WIRED: R6.2 — row 11 now, not row 1 (R38.12)
+  item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");         // WIRED: R6.2 (R38.13)
   item(I18N.m("Open in new window"), null, DIS_WIN + " — and this row COPIES the tab where the one above MOVES it (measured), so the two stay distinct");
   // ---- group 4 (6 rows) ----
   sep();
-  item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); cmdRename(); });        // WIRED: R24.2/R34 rename + the prompted link update
-  item(I18N.m("Move file to..."), pickFolder);                                          // WIRED: moveNoteTo behind the in-place folder list (R38.16)
+  item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); cmdRename(); }, undefined, undefined, undefined, "rename");        // WIRED: R24.2/R34 rename + the prompted link update
+  item(I18N.m("Move file to..."), pickFolder, undefined, undefined, undefined, "moveFileTo");                                          // WIRED: moveNoteTo behind the in-place folder list (R38.16)
   item(bmCache.includes(tab.name) ? "Remove bookmark" : "Bookmark...",          // WIRED: toggleBm — Obsidian's wording, our flat-list toggle (R38.17/R20.4)
-    () => { closeMenu(); toggleBm(tab.name); });
-  item(I18N.m("Merge entire file with..."), null, "Missing subsystem: file merge — no command concatenates one note into another (a suggester with four modifier behaviours)");
-  item(I18N.m("Add file property"), async () => { closeMenu(); focusGroup(g); if (tab.mode === "reading") await setMode(g, "lp"); if (window.Props) Props.addCommand(g); });   // WIRED: #119 ui/props.js, the Ctrl+; command
-  item(I18N.m("Export to PDF..."), null, "Missing subsystem: a PDF pipeline — no renderer and no page-size/margin model; PDF export is an explicit project non-goal");
+    () => { closeMenu(); toggleBm(tab.name); }, undefined, undefined, undefined, bmCache.includes(tab.name) ? "removeBookmark" : "bookmark");
+  item(I18N.m("Merge entire file with..."), null, "Missing subsystem: file merge — no command concatenates one note into another (a suggester with four modifier behaviours)", undefined, undefined, "mergeFile");
+  item(I18N.m("Add file property"), async () => { closeMenu(); focusGroup(g); if (tab.mode === "reading") await setMode(g, "lp"); if (window.Props) Props.addCommand(g); }, undefined, undefined, undefined, "addFileProperty");   // WIRED: #119 ui/props.js, the Ctrl+; command
+  item(I18N.m("Export to PDF..."), null, "Missing subsystem: a PDF pipeline — no renderer and no page-size/margin model; PDF export is an explicit project non-goal", undefined, undefined, "exportPdf");
   // ---- group 5 (2 rows) ----
   sep();
-  item(I18N.m("Find..."),    () => { closeMenu(); fOpen(g); });                         // WIRED: R26 find bar
-  item(I18N.m("Replace..."), () => { closeMenu(); fOpenRep(g); });                      // WIRED: R26 replace row
+  item(I18N.m("Find..."),    () => { closeMenu(); fOpen(g); }, undefined, undefined, undefined, "find");                         // WIRED: R26 find bar
+  item(I18N.m("Replace..."), () => { closeMenu(); fOpenRep(g); }, undefined, undefined, undefined, "replace");                      // WIRED: R26 replace row
   // ---- group 6 (1 row) ----
   sep();
-  item(I18N.m("Copy path"), null, "Missing subsystems: submenu panels in ctxmenu (the parent menu stays OPEN beside a child panel; ours can only rebuild itself in place) and a programmatic clipboard write (the only clipboard access in the tree is inside real copy/paste events, ui/editor.js)");
+  item(I18N.m("Copy path"), null, "Missing subsystems: submenu panels in ctxmenu (the parent menu stays OPEN beside a child panel; ours can only rebuild itself in place) and a programmatic clipboard write (the only clipboard access in the tree is inside real copy/paste events, ui/editor.js)", undefined, undefined, "copyPath");
   // ---- group 7 (2 rows) ----
   sep();
-  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(tab.name + ".md"); });   // WIRED: goal fh098, the File recovery modal for this note (stock A16 ends there; no Sync modal, RESULT.md DEVIATIONS)
-  item(I18N.m("Open linked view"), null, "Missing subsystem: submenu panels in ctxmenu — four of its five children already have backends here (R7 local graph, backlinks, outgoing, outline), so this is the highest-value row in this list");
+  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(tab.name + ".md"); }, undefined, undefined, undefined, "fileVersionHistory");   // WIRED: goal fh098, the File recovery modal for this note (stock A16 ends there; no Sync modal, RESULT.md DEVIATIONS)
+  item(I18N.m("Open linked view"), null, "Missing subsystem: submenu panels in ctxmenu — four of its five children already have backends here (R7 local graph, backlinks, outgoing, outline), so this is the highest-value row in this list", undefined, undefined, "openLinkedView");
   // ---- group 8 (3 rows) ----
   sep();
-  item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path");
-  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler — no command reveals a path in a file manager");
-  item(I18N.m("Reveal file in navigation"), () => { closeMenu(); bmReveal(tab.name); });  // WIRED: bmReveal — the identical verb bmRowMenu wires, publishes [bmrv:] (R38.28)
+  item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path", undefined, undefined, "openInDefaultApp");
+  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler — no command reveals a path in a file manager", undefined, undefined, "showInSystemExplorer");
+  item(I18N.m("Reveal file in navigation"), () => { closeMenu(); bmReveal(tab.name); }, undefined, undefined, undefined, "revealFileInNavigation");  // WIRED: bmReveal — the identical verb bmRowMenu wires, publishes [bmrv:] (R38.28)
   // ---- group 9 (1 row) ----
   sep();
-  item(I18N.m("Delete file"), () => { closeMenu(); askDelete(tab.name); }, null, undefined, true);   // .is-warning (stock). WIRED: askDelete — Obsidian's row is the link-COUNTING confirmation, not an unlink (R38.29)
+  item(I18N.m("Delete file"), () => { closeMenu(); askDelete(tab.name); }, null, undefined, true, "delete");   // .is-warning (stock). WIRED: askDelete — Obsidian's row is the link-COUNTING confirmation, not an unlink (R38.29)
   place();   /* R22: viewport-clamped by MEASURED size */
 }
 async function togglePin(g, tab) {      // R38.7: the flag + the tab-bar glyph; Close stays enabled on a pinned tab (measured)
@@ -7500,8 +7521,8 @@ function navHistMenu(e, g, dir, btn) {
   for (const i of idx) {
     const d = document.createElement("div");
     const s = document.createElement("span");
-    s.className = "mi";                           // file icon per row (recon §4, 18-menu-crop.png)
-    s.innerHTML = BM_ICON_FILE;
+    s.className = "os-menu-icon";                     // file icon per row (recon §4, 18-menu-crop.png), drawn by the ONE shared wrapper
+    s.innerHTML = menuIcon("file");
     d.appendChild(s);
     d.appendChild(document.createTextNode(String(tab.hist[i].n).split("/").pop()));
     d.onmousedown = ev => ev.stopPropagation();
@@ -10765,13 +10786,17 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
   const here = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
-  item(I18N.m("Open in new tab"),    () => openCanvas(p));
-  item(I18N.m("Open to the right"),  () => openCanvas(p, "split"));
-  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into");
+  item(I18N.m("Open in new tab"),    () => openCanvas(p), null, "openInNewTab");
+  item(I18N.m("Open to the right"),  () => openCanvas(p, "split"), null, "openToRight");
+  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into", "openNewWindow");
   sep();
-  item(I18N.m("Make a copy"), () => cvCopy(p));
+  item(I18N.m("Make a copy"), () => cvCopy(p), null, "makeCopy");
   const mv = document.createElement("div");
   mv.textContent = "Move file to...";
+  const mvi = document.createElement("span");
+  mvi.className = "menu-item-icon os-menu-icon";
+  mvi.innerHTML = menuIcon("moveFileTo");
+  mv.insertBefore(mvi, mv.firstChild);
   m.appendChild(mv);
   mv.onmousedown = ev => ev.stopPropagation();
   mv.onclick = async () => {                // the menu stays open and becomes the folder list (the note menu's in-place picker)
@@ -10785,17 +10810,17 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
     setTimeout(() => { clampMenu(m); updateTitle(); }, 0);   // late layout (fonts/async rows) re-clamps AND re-publishes
     updateTitle();
   };
-  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));   // issue #31 (D3): stock's {type:"file",path} item
+  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p), null, bmHasPath(p) ? "removeBookmark" : "bookmark");   // issue #31 (D3): stock's {type:"file",path} item
   sep();
-  item(I18N.m("Copy path"), () => fopsCopyPaths([p]));   // #579: clip_set_text
+  item(I18N.m("Copy path"), () => fopsCopyPaths([p]), null, "copyPath");   // #579: clip_set_text
   sep();
-  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(p); });   // WIRED: goal fh098, the File recovery modal for this canvas (snapshots are taken of Markdown only, stock A1)
+  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(p); }, null, "fileVersionHistory");   // WIRED: goal fh098, the File recovery modal for this canvas (snapshots are taken of Markdown only, stock A1)
   sep();
-  item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path");
-  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
+  item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path", "openInDefaultApp");
+  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler", "showInSystemExplorer");
   sep();
-  item(I18N.m("Rename..."), () => { if (!exRenStart("canvas", p)) cvRename(p); });   // issue #101 / CVR-A-085: inline in the row (cv-vault CV-147's prompt only if the row is not painted)
-  item(I18N.m("Delete"), () => cvDelete(p));       // cv-vault CV-148
+  item(I18N.m("Rename..."), () => { if (!exRenStart("canvas", p)) cvRename(p); }, null, "rename");   // issue #101 / CVR-A-085: inline in the row (cv-vault CV-147's prompt only if the row is not painted)
+  item(I18N.m("Delete"), () => cvDelete(p), null, "delete");       // cv-vault CV-148
   m.dataset.mt = "canvas:" + p.replace(/[|\]]/g, "");
   placeMenu(m, e.clientX, e.clientY);
 }
@@ -11320,23 +11345,23 @@ function folderMenuFull(item, sep, f) {
     g.tabs.push(mkTab(name));
     g.active = g.tabs.length - 1;
     await loadActive(g);
-  });
-  item(I18N.m("New folder"), () => { $("fnew").hidden = false; $("fname").value = dir ? dir + "/" : ""; $("fname").focus(); });
-  if (CANVAS && CANVAS.isRegistered()) item(I18N.m("New canvas"), () => cmdNewCanvas(f));   // #579: the menu is there without Canvas too
-  item(I18N.m("New base"), null, "Missing subsystem: bases (.base files) are not implemented");
+  }, null, "newNote");
+  item(I18N.m("New folder"), () => { $("fnew").hidden = false; $("fname").value = dir ? dir + "/" : ""; $("fname").focus(); }, null, "newFolder");
+  if (CANVAS && CANVAS.isRegistered()) item(I18N.m("New canvas"), () => cmdNewCanvas(f), null, "newCanvas");   // #579: the menu is there without Canvas too
+  item(I18N.m("New base"), null, "Missing subsystem: bases (.base files) are not implemented", "newBase");
   sep();
-  item(I18N.m("Make a copy"), null, "Missing subsystem: no folder copy command in the backend");
-  item(I18N.m("Move folder to..."), () => openMoveManyModal([dir]));   // #579: composed from the per-file moves (fopsMove)
-  item(I18N.m("Search in folder"), null, "Missing subsystem: the search pane has no path: scope from a menu");
+  item(I18N.m("Make a copy"), null, "Missing subsystem: no folder copy command in the backend", "makeCopy");
+  item(I18N.m("Move folder to..."), () => openMoveManyModal([dir]), null, "moveFolderTo");   // #579: composed from the per-file moves (fopsMove)
+  item(I18N.m("Search in folder"), null, "Missing subsystem: the search pane has no path: scope from a menu", "search");
   sep();
-  if (bmTree.some(r => r.folder && r.name === dir)) item(I18N.m("Remove bookmark"), async () => { await inv("toggle_bookmark", { name: dir, folder: true }).catch(err => say(String(err && err.message || err), "fops")); await refreshBm(); });
-  else item(I18N.m("Bookmark"), () => fopsBookmark([dir]));   // #579: a folder item (stock {"type":"folder","path"})
-  item(I18N.m("Copy path"), () => fopsCopyPaths([dir]));   // #579: clip_set_text
+  if (bmTree.some(r => r.folder && r.name === dir)) item(I18N.m("Remove bookmark"), async () => { await inv("toggle_bookmark", { name: dir, folder: true }).catch(err => say(String(err && err.message || err), "fops")); await refreshBm(); }, null, "removeBookmark");
+  else item(I18N.m("Bookmark"), () => fopsBookmark([dir]), null, "bookmark");   // #579: a folder item (stock {"type":"folder","path"})
+  item(I18N.m("Copy path"), () => fopsCopyPaths([dir]), null, "copyPath");   // #579: clip_set_text
   sep();
-  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
+  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler", "showInSystemExplorer");
   sep();
-  item(I18N.m("Rename..."), () => fopsRename(dir));        // #579
-  item(I18N.m("Delete"), () => fopsAskDelete([dir]));      // #579: one confirmation, files to .trash, emptied folders removed
+  item(I18N.m("Rename..."), () => fopsRename(dir), null, "rename");        // #579
+  item(I18N.m("Delete"), () => fopsAskDelete([dir]), null, "delete");      // #579: one confirmation, files to .trash, emptied folders removed
 }
 function folderMenu(e, f) {                 // right-click an explorer folder row: New canvas in that folder
   if (treeMultiMenu(e, f)) return;          // #579: a folder in a multi selection opens the SELECTION menu

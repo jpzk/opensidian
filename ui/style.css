@@ -1260,11 +1260,14 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .ctxmenu div.chkrow { padding-inline-start: 4px }
 .ctxmenu .chk { display: inline-block; width: 12px; height: 12px; margin-inline-end: 4px; vertical-align: -1px }
 .ctxmenu .chk svg { width: 12px; height: 12px; display: block }
-/* R4X.5 (navbtn): the history menu carries a file icon per row (recon-navbtn
-   §4, 18-menu-crop.png) — an ELEMENT like .chk, so textContent and [menu:]
-   stay the bare note labels. */
-.ctxmenu .mi { display: inline-block; width: 12px; height: 12px; margin-inline-end: 6px; vertical-align: -1px; color: var(--text-chrome-muted) }
-.ctxmenu .mi svg { width: 12px; height: 12px; display: block }
+/* ONE icon column for the legacy .ctxmenu rows: the shared Lucide wrapper
+   (ui/icons.js) at the shared 16 px box and 1.75 stroke, the same alignment as
+   the stock-shaped OMenu rows and the plugin menus. The glyph is an ELEMENT,
+   so textContent — and the census [menu:] — stays the row's bare title.
+   (R4X.5 / navbtn: the history menu's per-row file icon lives here too.) */
+.ctxmenu .os-menu-icon { display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-inline-end: 6px; vertical-align: -4px; color: var(--text-chrome-muted) }
+.ctxmenu .os-menu-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
 /* R38.29: `Delete file` is the ONE non-default-coloured row in the menu (red, see docs/requirements.md R38.29) */
 .ctxmenu div.del { color: var(--accent-red) }
 /* #345: a destructive row (.is-warning, the explorer note menu's Delete) is --text-error ink, as stock and ui/menu.css */

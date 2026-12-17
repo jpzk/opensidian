@@ -1286,9 +1286,17 @@ checksums in `src-tauri/Cargo.lock`.
 
 ## Lucide icons (glyph geometry)
 
-**Used in:** `ui/icons.js` — the `settings`, `rotate-ccw`, `x` and `chevron-down`
-path data (the graph settings card, the vault bar's Settings gear, the plugin
-API's `setIcon("settings")` and the canvas settings button all draw from it).
+**Used in:** `ui/icons.js` — the shared icon source: the `settings`, `rotate-ccw`,
+`x` and `chevron-down` path data (the graph settings card, the vault bar's
+Settings gear, the plugin API's `setIcon("settings")` and the canvas settings
+button all draw from it), plus the menu registry's glyphs — the Lucide 24x24
+stroke paths behind every menu row's icon (the tab, editor, explorer, bookmark,
+history, folder, canvas and plugin menus all draw them through the one shared
+wrapper, `menuIcon()`).
+**Pinned version:** `lucide-static` 1.94.0 (the npm tarball
+`lucide-static-1.94.0.tgz`, sha256
+`87657154b89374c1d11842cfe2e86f128d5a0991ef28324e6442d8b1ec8fe124`); the
+geometry is vendored as path data, so nothing is fetched at run time.
 **Upstream:** https://github.com/lucide-icons/lucide
 **Licence:** ISC (the Feather-derived portions MIT). GPL-compatible.
 
