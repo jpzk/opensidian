@@ -16,7 +16,7 @@
 
    Census (settings.js tok(), only while the browser is on screen):
      [cpb:<W|L|D|E>,<rows shown>,<matches>,<total>,<sort>,<list loads>]   W loading, L list, D detail, E failed
-     [cpbq:<x>,<y>,<query length>]   the search box      [cpbs=<sort>:<x>,<y>,<1 selected|0>]
+     [cpbq:<x>,<y>,<applied query length>]   the search box (the length the rows are filtered by)      [cpbs=<sort>:<x>,<y>,<1 selected|0>]
      [cpbr=<id>:<x>,<y>]             the first 12 rows    [cpbk:<x>,<y>]   the Back control
      [cpbf:<x>,<y>]                  Refresh (list + releases fetched again)
      [cpbd=<id>:<installed|->,<latest|->,<update 0|1>,<enabled 0|1>,<loaded 0|1>,<readme chars>,<intact -|0|1>]
@@ -302,7 +302,9 @@
     let t = " [cpb:" + view + "," + (view === "L" ? shown : 0) + "," + (view === "L" ? matches : 0) + "," + (rows ? rows.length : 0) + "," + sort + "," + loads + "]";
     const b = pg.querySelector("#cpbback"); if (b) t += " [cpbk:" + ctr(b) + "]";
     if (view === "L") {
-      const i = pg.querySelector("#cpbq"); if (i) t += " [cpbq:" + ctr(i) + "," + i.value.length + "]";
+      // the APPLIED query (q, set by the 120 ms debounce right before renderRows): while keys are still debouncing the
+      // rows are the unfiltered list, so the typed length would announce a filtered list that is not on screen yet
+      const i = pg.querySelector("#cpbq"); if (i) t += " [cpbq:" + ctr(i) + "," + q.length + "]";
       const f = pg.querySelector("#cpbrefresh"); if (f) t += " [cpbf:" + ctr(f) + "]";
       for (const s of pg.querySelectorAll(".cpb-sortb")) t += " [cpbs=" + s.dataset.sort + ":" + ctr(s) + "," + (s.classList.contains("on") ? 1 : 0) + "]";
       let n = 0;
