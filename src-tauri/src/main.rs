@@ -11912,7 +11912,12 @@ mod tests {
         fs::create_dir_all(&a).unwrap();
         fs::create_dir_all(&b).unwrap();
         fs::write(&f, "x").unwrap();
-        assert_eq!(drop_vault_paths(std::slice::from_ref(&a)), Ok(fs::canonicalize(&a).unwrap().display().to_string()));
+        // the folder comes back as shown everywhere else (shown_vault_path): on Windows the plain
+        // form, never canonicalize's verbatim \\?\ one, which made the recent list show it twice
+        let shown = drop_vault_paths(std::slice::from_ref(&a)).unwrap();
+        assert_eq!(shown, shown_vault_path(fs::canonicalize(&a).unwrap()).display().to_string());
+        #[cfg(windows)]
+        assert!(!shown.starts_with(r"\\?\"), "{shown}");
         assert!(drop_vault_paths(&[]).is_err());
         assert!(drop_vault_paths(&[a.clone(), b.clone()]).unwrap_err().contains("2 items"));
         assert!(drop_vault_paths(&[f]).unwrap_err().contains("is a file"));
