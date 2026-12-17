@@ -424,12 +424,12 @@ secmic-always = Всегда разрешать
 secmic-off = Выкл.
 secmic-forced = Принудительно выключено: { $name }.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = ИИ-агенты вроде Claude Code работают с этим хранилищем через MCP.
 agent-section-access = Доступ
-agent-switch = Доступ агентов
-agent-switch-desc = Главный переключатель всех хранилищ; каждое включается ниже.
+agent-vault-switch = MCP для этого хранилища
+agent-vault-switch-desc = Разрешает агентам использовать это хранилище через MCP. У каждого хранилища свой переключатель.
 agent-read-all = Читать всё
 agent-read-all-desc = Агенты могут читать заметки этого хранилища.
 agent-write-all = Писать всё
@@ -505,12 +505,11 @@ agent-advanced = Дополнительно
 agent-save = Сохранить
 agent-discard = Отменить изменения
 agent-save-desc = Сохраняет изменения выше. Спросит системное окно.
-agent-status-not-served = Состояние: включено, но это хранилище не предоставляется
 agent-snip-tcp = Claude Code по TCP
 agent-tcp = Предоставлять это хранилище на TCP-порту
 agent-tcp-desc = Агенты подключаются по URL. Каждый запрос требует токен.
 agent-tcp-listening = Слушает: http://{ $addr }/mcp
-agent-tcp-closed = Включено, но не слушает (главный переключатель или это хранилище выключены, либо порт не удалось открыть: см. журнал).
+agent-tcp-closed = Включено, но не слушает (MCP для этого хранилища выключен, либо порт не удалось открыть: см. журнал).
 agent-tcp-port = Порт
 agent-tcp-port-desc = Порт или auto (первый свободный из { $range }).
 agent-tcp-port-bad = Порт — число от 1 до 65535 или auto.

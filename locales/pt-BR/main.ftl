@@ -425,12 +425,12 @@ secmic-always = Sempre permitir
 secmic-off = Desligado
 secmic-forced = Desligado à força por { $name }.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Agentes de IA como o Claude Code usam este cofre via MCP.
 agent-section-access = Acesso
-agent-switch = Acesso de agentes
-agent-switch-desc = Chave geral de todos os cofres; ative cada cofre abaixo.
+agent-vault-switch = MCP para este cofre
+agent-vault-switch-desc = Permite que agentes usem este cofre via MCP. Cada cofre tem seu próprio interruptor.
 agent-read-all = Ler tudo
 agent-read-all-desc = Agentes podem ler as notas deste cofre.
 agent-write-all = Escrever tudo
@@ -506,12 +506,11 @@ agent-advanced = Avançado
 agent-save = Salvar
 agent-discard = Descartar
 agent-save-desc = Salva as mudanças acima. Uma janela do sistema pergunta.
-agent-status-not-served = Status: ligado, mas este cofre não é servido
 agent-snip-tcp = Claude Code via TCP
 agent-tcp = Oferecer este cofre em uma porta TCP
 agent-tcp-desc = Agentes conectam por URL. Cada requisição exige o token.
 agent-tcp-listening = Aguardando conexões: http://{ $addr }/mcp
-agent-tcp-closed = Ligado, mas não aguardando conexões (o interruptor principal ou este cofre está desligado, ou a porta não pôde ser aberta: veja o log).
+agent-tcp-closed = Ligado, mas não aguardando conexões (o MCP está desligado para este cofre, ou a porta não pôde ser aberta: veja o log).
 agent-tcp-port = Porta
 agent-tcp-port-desc = Uma porta ou auto (a primeira livre em { $range }).
 agent-tcp-port-bad = A porta é um número de 1 a 65535, ou auto.

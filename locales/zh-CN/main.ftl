@@ -424,12 +424,12 @@ secmic-always = 始终允许
 secmic-off = 关闭
 secmic-forced = 已被 { $name } 强制关闭。
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = 让 Claude Code 等 AI 智能体通过 MCP 使用此仓库。
 agent-section-access = 访问
-agent-switch = 智能体访问
-agent-switch-desc = 所有仓库的总开关；在下方逐个开启仓库。
+agent-vault-switch = 此仓库的 MCP
+agent-vault-switch-desc = 允许智能体通过 MCP 使用此仓库。每个仓库有自己的开关。
 agent-read-all = 全部读取
 agent-read-all-desc = 智能体可以读取此仓库的笔记。
 agent-write-all = 全部写入
@@ -505,12 +505,11 @@ agent-advanced = 高级
 agent-save = 保存
 agent-discard = 放弃
 agent-save-desc = 保存上方的更改。系统窗口会先询问。
-agent-status-not-served = 状态：已开启，但未提供此仓库
 agent-snip-tcp = 通过 TCP 的 Claude Code
 agent-tcp = 在 TCP 端口上提供此仓库
 agent-tcp-desc = 智能体通过 URL 连接。每个请求都需要令牌。
 agent-tcp-listening = 正在监听：http://{ $addr }/mcp
-agent-tcp-closed = 已开启，但未在监听（主开关或此仓库已关闭，或无法打开端口：请查看日志）。
+agent-tcp-closed = 已开启，但未在监听（此仓库的 MCP 已关闭，或无法打开端口：请查看日志）。
 agent-tcp-port = 端口
 agent-tcp-port-desc = 端口号或 auto（{ $range } 中第一个空闲端口）。
 agent-tcp-port-bad = 端口是 1 到 65535 之间的数字，或 auto。

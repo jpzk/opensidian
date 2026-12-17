@@ -425,12 +425,12 @@ secmic-always = ہمیشہ اجازت دیں
 secmic-off = بند
 secmic-forced = { $name } کی وجہ سے زبردستی بند۔
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Claude Code جیسے AI ایجنٹ MCP کے ذریعے یہ والٹ استعمال کر سکیں۔
 agent-section-access = رسائی
-agent-switch = ایجنٹ رسائی
-agent-switch-desc = تمام والٹ کا مرکزی سوئچ؛ ہر والٹ نیچے آن کریں۔
+agent-vault-switch = اس والٹ کے لیے MCP
+agent-vault-switch-desc = ایجنٹس کو MCP کے ذریعے یہ والٹ استعمال کرنے دیتا ہے۔ ہر والٹ کا اپنا سوئچ ہے۔
 agent-read-all = سب پڑھیں
 agent-read-all-desc = ایجنٹ اس والٹ کے نوٹس پڑھ سکتے ہیں۔
 agent-write-all = سب لکھیں
@@ -506,12 +506,11 @@ agent-advanced = ایڈوانسڈ
 agent-save = محفوظ کریں
 agent-discard = ترک کریں
 agent-save-desc = اوپر کی تبدیلیاں محفوظ کرتا ہے۔ سسٹم ونڈو پوچھے گی۔
-agent-status-not-served = حالت: آن، لیکن یہ والٹ پیش نہیں کیا جا رہا
 agent-snip-tcp = TCP کے ذریعے Claude Code
 agent-tcp = یہ والٹ TCP پورٹ پر پیش کریں
 agent-tcp-desc = ایجنٹ URL سے جڑتے ہیں۔ ہر درخواست کو ٹوکن چاہیے۔
 agent-tcp-listening = کنکشنز کا انتظار: http://{ $addr }/mcp
-agent-tcp-closed = آن، لیکن کنکشنز کا انتظار نہیں کر رہا (مرکزی سوئچ یا یہ والٹ بند ہے، یا پورٹ کھولا نہیں جا سکا: لاگ دیکھیں)۔
+agent-tcp-closed = آن، لیکن کنکشنز کا انتظار نہیں کر رہا (اس والٹ کے لیے MCP بند ہے، یا پورٹ کھولا نہیں جا سکا: لاگ دیکھیں)۔
 agent-tcp-port = پورٹ
 agent-tcp-port-desc = ایک پورٹ، یا auto ({ $range } میں پہلا خالی)۔
 agent-tcp-port-bad = پورٹ 1 سے 65535 تک کا نمبر ہوتا ہے، یا auto۔

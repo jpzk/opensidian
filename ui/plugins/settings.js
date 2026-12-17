@@ -193,7 +193,7 @@
       updateTitle();
       return true;
     }
-    if (id === "agent" && window.__osAgent) {   // agent access (MCP): the Agent access pane (ui/agent.js); not an app.setting tab
+    if (id === "agent" && window.__osAgent) {   // MCP: the Settings › MCP pane (ui/agent.js); not an app.setting tab
       closeSpMenu(); leaveTab();
       const pg = clearPage("agent", "rows");
       __osAgent.build(pg);
@@ -447,7 +447,7 @@
   async function setAgentServed(on) {
     const a = agentApi(); if (!a) return;
     await a.setServed(on);
-    const e = a.error(); if (e) say_("Agent access: " + e);
+    const e = a.error(); if (e) say_("MCP: " + e);
   }
   /* #425: the options pane of a core plugin, or null: Canvas always has one, Daily notes / File recovery once
      their config reader is up (p.cfg); Audio recorder has none (like stock). corePane(id) = its pane id */

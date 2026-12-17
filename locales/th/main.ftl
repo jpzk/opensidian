@@ -425,12 +425,12 @@ secmic-always = อนุญาตเสมอ
 secmic-off = ปิด
 secmic-forced = ถูกบังคับปิดโดย { $name }
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = ให้เอเจนต์ AI เช่น Claude Code ใช้ห้องนิรภัยนี้ผ่าน MCP
 agent-section-access = การเข้าถึง
-agent-switch = การเข้าถึงของเอเจนต์
-agent-switch-desc = สวิตช์หลักของทุกห้องนิรภัย เปิดแต่ละห้องด้านล่าง
+agent-vault-switch = MCP สำหรับห้องนิรภัยนี้
+agent-vault-switch-desc = ให้เอเจนต์ใช้ห้องนิรภัยนี้ผ่าน MCP แต่ละห้องนิรภัยมีสวิตช์ของตัวเอง
 agent-read-all = อ่านทั้งหมด
 agent-read-all-desc = เอเจนต์อ่านโน้ตของห้องนิรภัยนี้ได้
 agent-write-all = เขียนทั้งหมด
@@ -506,12 +506,11 @@ agent-advanced = ขั้นสูง
 agent-save = บันทึก
 agent-discard = ละทิ้ง
 agent-save-desc = บันทึกการเปลี่ยนแปลงด้านบน หน้าต่างระบบจะถามก่อน
-agent-status-not-served = สถานะ: เปิด แต่ไม่ได้ให้บริการห้องนิรภัยนี้
 agent-snip-tcp = Claude Code ผ่าน TCP
 agent-tcp = ให้บริการห้องนิรภัยนี้บนพอร์ต TCP
 agent-tcp-desc = เอเจนต์เชื่อมต่อผ่าน URL ทุกคำขอต้องใช้โทเค็น
 agent-tcp-listening = รอรับการเชื่อมต่อ: http://{ $addr }/mcp
-agent-tcp-closed = เปิด แต่ไม่ได้รอรับการเชื่อมต่อ (สวิตช์หลักหรือห้องนิรภัยนี้ปิดอยู่ หรือเปิดพอร์ตไม่ได้: ดูล็อก)
+agent-tcp-closed = เปิด แต่ไม่ได้รอรับการเชื่อมต่อ (MCP ของห้องนิรภัยนี้ปิดอยู่ หรือเปิดพอร์ตไม่ได้: ดูล็อก)
 agent-tcp-port = พอร์ต
 agent-tcp-port-desc = พอร์ต หรือ auto (พอร์ตว่างแรกใน { $range })
 agent-tcp-port-bad = พอร์ตต้องเป็นตัวเลขตั้งแต่ 1 ถึง 65535 หรือ auto

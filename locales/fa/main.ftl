@@ -425,12 +425,12 @@ secmic-always = همیشه مجاز
 secmic-off = خاموش
 secmic-forced = به‌اجبار خاموش (به‌دلیل { $name }).
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = عامل‌های هوش مصنوعی مانند Claude Code با MCP از این گاوصندوق استفاده کنند.
 agent-section-access = دسترسی
-agent-switch = دسترسی عامل‌ها
-agent-switch-desc = کلید اصلی همهٔ گاوصندوق‌ها؛ هر گاوصندوق را پایین روشن کنید.
+agent-vault-switch = MCP برای این گاوصندوق
+agent-vault-switch-desc = به عامل‌ها اجازه می‌دهد از این گاوصندوق از طریق MCP استفاده کنند. هر گاوصندوق کلید خودش را دارد.
 agent-read-all = خواندن همه
 agent-read-all-desc = عامل‌ها می‌توانند یادداشت‌های این گاوصندوق را بخوانند.
 agent-write-all = نوشتن همه
@@ -506,12 +506,11 @@ agent-advanced = پیشرفته
 agent-save = ذخیره
 agent-discard = دور انداختن
 agent-save-desc = تغییرات بالا را ذخیره می‌کند. پنجرهٔ سیستم می‌پرسد.
-agent-status-not-served = وضعیت: روشن، اما این گاوصندوق ارائه نمی‌شود
 agent-snip-tcp = Claude Code از طریق TCP
 agent-tcp = ارائهٔ این گاوصندوق روی یک پورت TCP
 agent-tcp-desc = عامل‌ها با URL وصل می‌شوند. هر درخواست توکن می‌خواهد.
 agent-tcp-listening = در انتظار اتصال: http://{ $addr }/mcp
-agent-tcp-closed = روشن، اما در انتظار اتصال نیست (کلید اصلی یا این گاوصندوق خاموش است، یا پورت باز نشد: گزارش را ببینید).
+agent-tcp-closed = روشن، اما در انتظار اتصال نیست (MCP برای این گاوصندوق خاموش است، یا پورت باز نشد: گزارش را ببینید).
 agent-tcp-port = پورت
 agent-tcp-port-desc = یک پورت یا auto (اولین پورت آزاد در { $range }).
 agent-tcp-port-bad = پورت عددی از 1 تا 65535 است، یا auto.

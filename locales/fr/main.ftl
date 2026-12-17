@@ -425,12 +425,12 @@ secmic-always = Toujours autoriser
 secmic-off = Désactivé
 secmic-forced = Désactivé de force par { $name }.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Les agents IA comme Claude Code utilisent ce coffre via MCP.
 agent-section-access = Accès
-agent-switch = Accès des agents
-agent-switch-desc = Interrupteur de tous les coffres ; activez-les ci-dessous.
+agent-vault-switch = MCP pour ce coffre
+agent-vault-switch-desc = Permet aux agents d'utiliser ce coffre via MCP. Chaque coffre a son propre interrupteur.
 agent-read-all = Tout lire
 agent-read-all-desc = Les agents peuvent lire les notes de ce coffre.
 agent-write-all = Tout écrire
@@ -506,12 +506,11 @@ agent-advanced = Avancé
 agent-save = Enregistrer
 agent-discard = Abandonner
 agent-save-desc = Enregistre les changements. Une fenêtre système demande.
-agent-status-not-served = État : activé, mais ce coffre n'est pas servi
 agent-snip-tcp = Claude Code via TCP
 agent-tcp = Proposer ce coffre sur un port TCP
 agent-tcp-desc = Les agents se connectent par URL. Le jeton est exigé.
 agent-tcp-listening = À l'écoute : http://{ $addr }/mcp
-agent-tcp-closed = Activé, mais pas à l'écoute (l'interrupteur principal ou ce coffre est désactivé, ou le port n'a pas pu être ouvert : voir le journal).
+agent-tcp-closed = Activé, mais pas à l'écoute (MCP est désactivé pour ce coffre, ou le port n'a pas pu être ouvert : voir le journal).
 agent-tcp-port = Port
 agent-tcp-port-desc = Un port ou auto (premier libre dans { $range }).
 agent-tcp-port-bad = Le port est un nombre de 1 à 65535, ou auto.

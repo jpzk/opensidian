@@ -425,12 +425,12 @@ secmic-always = Selalu izinkan
 secmic-off = Nonaktif
 secmic-forced = Dipaksa nonaktif oleh { $name }.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Agen AI seperti Claude Code dapat memakai brankas ini lewat MCP.
 agent-section-access = Akses
-agent-switch = Akses agen
-agent-switch-desc = Sakelar utama semua brankas; aktifkan tiap brankas di bawah.
+agent-vault-switch = MCP untuk brankas ini
+agent-vault-switch-desc = Izinkan agen memakai brankas ini lewat MCP. Tiap brankas punya sakelarnya sendiri.
 agent-read-all = Baca semua
 agent-read-all-desc = Agen boleh membaca catatan brankas ini.
 agent-write-all = Tulis semua
@@ -506,12 +506,11 @@ agent-advanced = Lanjutan
 agent-save = Simpan
 agent-discard = Buang
 agent-save-desc = Menyimpan perubahan di atas. Jendela sistem akan bertanya.
-agent-status-not-served = Status: aktif, tetapi brankas ini tidak dilayani
 agent-snip-tcp = Claude Code melalui TCP
 agent-tcp = Tawarkan brankas ini di port TCP
 agent-tcp-desc = Agen terhubung lewat URL. Tiap permintaan perlu token.
 agent-tcp-listening = Menunggu koneksi: http://{ $addr }/mcp
-agent-tcp-closed = Aktif, tetapi tidak menunggu koneksi (sakelar utama atau brankas ini nonaktif, atau port tidak dapat dibuka: lihat log).
+agent-tcp-closed = Aktif, tetapi tidak menunggu koneksi (MCP nonaktif untuk brankas ini, atau port tidak dapat dibuka: lihat log).
 agent-tcp-port = Port
 agent-tcp-port-desc = Port, atau auto (port bebas pertama di { $range }).
 agent-tcp-port-bad = Port adalah angka dari 1 sampai 65535, atau auto.
