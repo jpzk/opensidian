@@ -10,9 +10,13 @@
 #   opensidian-<ver>-<arch>.flatpak            packaging/flatpak/build.sh
 #   opensidian-<ver>-<arch>.rpm                packaging/ci/rpm-build.sh (fedora:44 GA by digest, per arch)
 #   opensidian-<ver>-<arch>.deb                packaging/ci/deb-build.sh (debian:trixie multi-arch index digest)
+#   opensidian-<ver>-x86_64.pkg.tar.zst        packaging/ci/arch-build.sh (archlinux base by index digest).
+#                                              x86_64 ONLY: the official Arch image has no arm64 manifest, so
+#                                              an aarch64 package could be neither built nor checked here (Arch
+#                                              Linux ARM builds from the tag with the AUR PKGBUILD)
 #   SHA256SUMS                                 sha256sum of EVERY other release asset (scripts/supply-chain/
-#                                              release-sums.sh): the ten Linux packages first in scripts/release.sh
-#                                              order (x86_64 five, then aarch64), then every other asset (macOS
+#                                              release-sums.sh): the eleven Linux packages first in scripts/release.sh
+#                                              order (x86_64 six, then aarch64 five), then every other asset (macOS
 #                                              zips + dmg, all SBOMs, all .sha256 files) in C name order.
 #                                              draft-release checks the uploaded draft: asset names minus
 #                                              SHA256SUMS == SHA256SUMS entries, each hash == the GitHub digest
@@ -41,7 +45,7 @@
 #                                              external OS component + MSVC CRT linkage + Inno Setup version)
 # The recipe is the one releases are cut with today (harness scripts/release.sh +
 # bin/hz/release-build.sh): ONE cargo build PER ARCH, both AppImages from that binary,
-# rpm + deb wrap the SAME binary (each stage refuses unless its /usr/bin/opensidian
+# rpm, deb and the pacman package wrap the SAME binary (each stage refuses unless its /usr/bin/opensidian
 # sha256 equals the slim AppImage's of the same arch). The flatpak compiles inside its own sandbox.
 #
 # DRY RUN: workflow_dispatch with dry_run (default true) builds, attests and uploads
@@ -260,12 +264,16 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # ext = the file's suffix (kind == the stage script's name, ext == the package's own
+      # extension: they differ only for pacman)
       matrix:
-        kind: [rpm, deb]
-        arch: [x86_64, aarch64]
         include:
-          - { arch: x86_64,  runner: ubuntu-26.04 }
-          - { arch: aarch64, runner: ubuntu-26.04-arm }
+          - { kind: rpm,  ext: rpm,         arch: x86_64,  runner: ubuntu-26.04 }
+          - { kind: deb,  ext: deb,         arch: x86_64,  runner: ubuntu-26.04 }
+          # pacman: x86_64 only (no official arm64 Arch image; see the header)
+          - { kind: arch, ext: pkg.tar.zst, arch: x86_64,  runner: ubuntu-26.04 }
+          - { kind: rpm,  ext: rpm,         arch: aarch64, runner: ubuntu-26.04-arm }
+          - { kind: deb,  ext: deb,         arch: aarch64, runner: ubuntu-26.04-arm }
     permissions:
       contents: read
       id-token: write
@@ -292,14 +300,14 @@ jobs:
           podman --version
           export RPM_OCI_CACHE="$RUNNER_TEMP/fedora44"
           bash packaging/ci/${{ matrix.kind }}-build.sh "$PWD" "$V" "dist/opensidian-$V-$ARCH-slim.AppImage" dist
-          ls -l dist/opensidian-$V-$ARCH.${{ matrix.kind }}; sha256sum dist/opensidian-$V-$ARCH.${{ matrix.kind }}
+          ls -l dist/opensidian-$V-$ARCH.${{ matrix.ext }}; sha256sum dist/opensidian-$V-$ARCH.${{ matrix.ext }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/opensidian-${{ env.V }}-${{ matrix.arch }}.${{ matrix.kind }}
+          subject-path: dist/opensidian-${{ env.V }}-${{ matrix.arch }}.${{ matrix.ext }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: opensidian-${{ env.V }}-${{ matrix.arch }}.${{ matrix.kind }}
-          path: dist/opensidian-${{ env.V }}-${{ matrix.arch }}.${{ matrix.kind }}
+          name: opensidian-${{ env.V }}-${{ matrix.arch }}.${{ matrix.ext }}
+          path: dist/opensidian-${{ env.V }}-${{ matrix.arch }}.${{ matrix.ext }}
           retention-days: 7
           if-no-files-found: error
 
@@ -307,9 +315,13 @@ jobs:
   # iff the "Opensidian" window maps and the process stays alive), per arch, plus the install checks
   # of the wraps: the deb with apt on stock ubuntu-26.04 (that test IS "do its Depends resolve"), the
   # rpm with plain `rpm -i` (no dnf, no repo) into the pinned Fedora 44 env (fedora-env.sh, same OCI
-  # as rpm-build.sh), each /usr/bin/opensidian == the AppImage binary (sha256) and launches. The X
-  # server (Xvfb + xwininfo) is the pinned Fedora 44 lock's, in a --network=host container.
+  # as rpm-build.sh), the pacman package with `pacman -U` into the pinned Arch base image after a
+  # `pacman -Syu` (Arch is rolling: that test IS "do its Depends resolve today"), each
+  # /usr/bin/opensidian == the AppImage binary (sha256) and launches. The X server (Xvfb + xwininfo)
+  # is the pinned Fedora 44 lock's, in a --network=host container.
   # gate=false rows (ubuntu-24.04, debian-12 = the glibc floor) record the outcome, never fail.
+  # archlinux has no aarch64 row because there is no aarch64 .pkg.tar.zst at all: the official Arch
+  # image publishes an amd64 manifest only, and Arch Linux ARM builds from the tag (AUR PKGBUILD).
   smoke:
     name: launch smoke ${{ matrix.target }} ${{ matrix.arch }}${{ !matrix.gate && ' (info)' || '' }}
     needs: [appimage, wrap]
@@ -324,6 +336,7 @@ jobs:
           - { target: ubuntu-26.04, arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
           - { target: fedora-44,    arch: x86_64,  runner: ubuntu-26.04,     gate: true }
           - { target: fedora-44,    arch: aarch64, runner: ubuntu-26.04-arm, gate: true }
+          - { target: archlinux,    arch: x86_64,  runner: ubuntu-26.04,     gate: true }
           - { target: ubuntu-24.04, arch: x86_64,  runner: ubuntu-24.04,     gate: false }
           - { target: ubuntu-24.04, arch: aarch64, runner: ubuntu-24.04-arm, gate: false }
           - { target: debian-12,    arch: x86_64,  runner: ubuntu-26.04,     gate: false }
@@ -355,6 +368,11 @@ jobs:
         if: ${{ matrix.target == 'fedora-44' }}
         with:
           name: opensidian-${{ env.V }}-${{ matrix.arch }}.rpm
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ matrix.target == 'archlinux' }}
+        with:
+          name: opensidian-${{ env.V }}-${{ matrix.arch }}.pkg.tar.zst
           path: dist
       # ubuntu-26.04 only: the stock runner is HEADLESS (no libEGL). The portable leaves the GL/X/font
       # class (+ zlib, gpg-error, gssapi-krb5, libmount, sqlite3) to the host by policy, so the runner
@@ -439,6 +457,7 @@ jobs:
           PKG=''
           [ "$TARGET" = ubuntu-26.04 ] && PKG=dist/opensidian-$V-$ARCH.deb
           [ "$TARGET" = fedora-44 ] && PKG=dist/opensidian-$V-$ARCH.rpm
+          [ "$TARGET" = archlinux ] && PKG=dist/opensidian-$V-$ARCH.pkg.tar.zst
           rc=0; bash packaging/ci/smoke-run.sh "$TARGET" "$P" "$B" $PKG || rc=$?
           {
             echo "### launch smoke $TARGET $ARCH (gate ${{ matrix.gate }})"
@@ -603,9 +622,11 @@ jobs:
           sha256sum -c "$WP.sha256"
           rm "$WP.sha256"
           sha256sum -c "opensidian-$V-windows-x86_64.cdx.json.sha256"
-          # exactly the 29 release files: 10 Linux + 2 zips + dmg + dmg.sha256 + setup.exe + setup.exe.sha256
+          # exactly the 30 release files: 11 Linux + 2 zips + dmg + dmg.sha256 + setup.exe + setup.exe.sha256
           # + portable exe + 6 SBOMs + their .sha256
           W=()
+          # the pacman package is x86_64 only (release-sums.sh lists it the same way)
+          W+=(opensidian-$V-x86_64.pkg.tar.zst)
           for A in x86_64 aarch64; do
             W+=(opensidian-$V-$A-slim.AppImage opensidian-$V-$A-portable.AppImage \
                 opensidian-$V-$A.flatpak opensidian-$V-$A.rpm opensidian-$V-$A.deb \
@@ -615,10 +636,10 @@ jobs:
           done
           W+=("$D" "$D.sha256" opensidian-$V-macos-universal.cdx.json opensidian-$V-macos-universal.cdx.json.sha256)
           W+=("$WS" "$WS.sha256" "$WP" opensidian-$V-windows-x86_64.cdx.json opensidian-$V-windows-x86_64.cdx.json.sha256)
-          [ "${#W[@]}" -eq 29 ] || { echo "W lists ${#W[@]}, want 29"; exit 1; }
-          [ "$(printf '%s\n' "${W[@]}" | sort)" = "$(ls -1A | sort)" ] || { ls -l; echo "dist != the 29 expected release files"; exit 1; }
+          [ "${#W[@]}" -eq 30 ] || { echo "W lists ${#W[@]}, want 30"; exit 1; }
+          [ "$(printf '%s\n' "${W[@]}" | sort)" = "$(ls -1A | sort)" ] || { ls -l; echo "dist != the 30 expected release files"; exit 1; }
           bash "$GITHUB_WORKSPACE/scripts/supply-chain/release-sums.sh" make . "$V"
-          [ "$(wc -l < SHA256SUMS)" -eq 29 ] || { echo "SHA256SUMS must list exactly 29 files"; exit 1; }
+          [ "$(wc -l < SHA256SUMS)" -eq 30 ] || { echo "SHA256SUMS must list exactly 30 files"; exit 1; }
           # same check draft-release runs against the uploaded draft, here on the local files (dry runs too)
           for f in "${W[@]}"; do echo "$f sha256:$(sha256sum "$f" | cut -c1-64)"; done > "$RUNNER_TEMP/assets.txt"
           echo "SHA256SUMS sha256:$(sha256sum SHA256SUMS | cut -c1-64)" >> "$RUNNER_TEMP/assets.txt"
@@ -719,7 +740,7 @@ jobs:
           path: assets
           merge-multiple: true
       # the per-arch SBOMs, generated in the appimage job's build container (+ their .sha256)
-      - name: check the 30 assets (29 files listed in SHA256SUMS + SHA256SUMS)
+      - name: check the 31 assets (30 files listed in SHA256SUMS + SHA256SUMS)
         working-directory: assets
         run: |
           set -euo pipefail
@@ -729,7 +750,7 @@ jobs:
           rm "opensidian-$V-windows-x86_64-unsigned.exe.sha256"
           ls -l
           sha256sum -c SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" -eq 29 ] || { echo "SHA256SUMS must list exactly 29 files"; exit 1; }
+          [ "$(wc -l < SHA256SUMS)" -eq 30 ] || { echo "SHA256SUMS must list exactly 30 files"; exit 1; }
           sha256sum -c "opensidian-$V-universal.dmg.sha256"
           sha256sum -c "opensidian-$V-windows-x86_64-unsigned-setup.exe.sha256"
           sha256sum -c "opensidian-$V-windows-x86_64.cdx.json.sha256"
@@ -738,7 +759,7 @@ jobs:
             sha256sum -c "opensidian-$V-macos-$A.cdx.json.sha256"
           done
           sha256sum -c "opensidian-$V-macos-universal.cdx.json.sha256"
-          [ "$(ls -1 | wc -l)" -eq 30 ] || { echo "expected exactly 30 assets"; exit 1; }
+          [ "$(ls -1 | wc -l)" -eq 31 ] || { echo "expected exactly 31 assets"; exit 1; }
           # every file here except SHA256SUMS is in SHA256SUMS, and nothing else is
           for f in *; do echo "$f sha256:$(sha256sum "$f" | cut -c1-64)"; done > "$RUNNER_TEMP/local-assets.txt"
           bash ../scripts/supply-chain/release-sums.sh check SHA256SUMS "$RUNNER_TEMP/local-assets.txt"
@@ -761,6 +782,7 @@ jobs:
             P="assets/opensidian-$V-$A"
             FILES+=("$P-slim.AppImage" "$P-portable.AppImage" "$P.flatpak" "$P.rpm" "$P.deb")
           done
+          FILES+=("assets/opensidian-$V-x86_64.pkg.tar.zst")   # pacman: x86_64 only
           for A in x86_64 aarch64; do FILES+=("assets/opensidian-$V-macos-$A-unsigned.app.zip"); done
           FILES+=("assets/opensidian-$V-universal.dmg" "assets/opensidian-$V-universal.dmg.sha256")
           FILES+=(assets/SHA256SUMS)
@@ -770,7 +792,7 @@ jobs:
           WS="assets/opensidian-$V-windows-x86_64-unsigned-setup.exe"
           FILES+=("$WS" "$WS.sha256" "assets/opensidian-$V-windows-x86_64-unsigned.exe")
           FILES+=("assets/opensidian-$V-windows-x86_64.cdx.json" "assets/opensidian-$V-windows-x86_64.cdx.json.sha256")
-          [ "${#FILES[@]}" -eq 30 ] || { echo "FILES lists ${#FILES[@]}, want 30"; exit 1; }
+          [ "${#FILES[@]}" -eq 31 ] || { echo "FILES lists ${#FILES[@]}, want 31"; exit 1; }
           {
             if [ -f ".github/release-notes/v$V.md" ]; then
               cat ".github/release-notes/v$V.md"
@@ -815,7 +837,7 @@ jobs:
             gh release create "$TAG" --draft --latest=false --title "$TITLE" --notes-file notes.md "${EXTRA[@]}" "${FILES[@]}"
           fi
 
-          # prove the result: exactly one release for TAG, still a draft, exactly 30 CI assets (10 Linux
+          # prove the result: exactly one release for TAG, still a draft, exactly 31 CI assets (11 Linux
           # + 2 macOS zips + the universal dmg and its .sha256 + SHA256SUMS + opensidian-<ver>-<arch>.cdx.json
           # and .sha256 and opensidian-<ver>-macos-<arch>.cdx.json and .sha256 for both arches +
           # opensidian-<ver>-macos-universal.cdx.json and .sha256 + the Windows setup.exe and its .sha256
@@ -824,9 +846,9 @@ jobs:
             --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) draft=\(.draft) assets=\(.assets | length) \(.html_url)\"" > after.txt
           cat after.txt
           [ "$(wc -l < after.txt)" -eq 1 ] || { echo "::error::expected exactly one release for $TAG"; exit 1; }
-          grep -q ' draft=true assets=30 ' after.txt || { echo "::error::release is not a draft with 30 CI assets"; exit 1; }
+          grep -q ' draft=true assets=31 ' after.txt || { echo "::error::release is not a draft with 31 CI assets"; exit 1; }
           gh api "repos/$GH_REPO/releases/$(cut -d' ' -f1 after.txt)" --jq '.assets[].name' | sort | tee got.txt
-          printf '%s\n' "${FILES[@]##*/}" | sort | cmp -s - got.txt || { echo "::error::draft asset names != this run's 30 files"; exit 1; }
+          printf '%s\n' "${FILES[@]##*/}" | sort | cmp -s - got.txt || { echo "::error::draft asset names != this run's 31 files"; exit 1; }
           # SHA256SUMS == the draft's assets, checked against what GitHub STORED: every asset except
           # SHA256SUMS is listed, nothing else is, and each listed sha256 == the asset's GitHub digest
           # (an asset without a digest is downloaded by id and hashed). Fail closed.

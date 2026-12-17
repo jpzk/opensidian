@@ -1,8 +1,9 @@
 # packaging/ci — release build environment
 
 The Linux release (`.github/workflows/release.yml`) compiles ONE binary per arch
-(x86_64, aarch64) and wraps it five ways. The GitHub runner is only a host: the
-binary and both AppImages are built inside a pinned Fedora 44 container.
+(x86_64, aarch64) and wraps it six ways (slim + portable AppImage, flatpak, rpm, deb,
+pacman — the last one x86_64 only). The GitHub runner is only a host: the binary and both
+AppImages are built inside a pinned Fedora 44 container.
 
 ## Portable build env (job `appimage`)
 - `appimage-build.sh <tree> <ver>` — entry point (also usable on a box with podman).
@@ -38,14 +39,35 @@ binary and both AppImages are built inside a pinned Fedora 44 container.
 ## Wraps and smoke
 - `rpm-build.sh` (Fedora 44 base) and `deb-build.sh` (debian:trixie) wrap the SAME
   binary; each refuses unless its `/usr/bin/opensidian` sha256 equals the AppImage's.
+- `arch-build.sh` (archlinux:base-20261011 by index digest) writes the pacman package
+  `opensidian-<ver>-x86_64.pkg.tar.zst` around the same binary: files + `.PKGINFO`
+  (`packaging/arch/PKGINFO.in`) + `.MTREE`, the tar layout libalpm reads, assembled by
+  `bsdtar`/`zstd` instead of `makepkg` (a PKGBUILD would rebuild the binary; that path is
+  the AUR package `opensidian`, which also covers aarch64). x86_64 only: the official Arch
+  image publishes an amd64 manifest, so there is no Arch environment to build and check an
+  aarch64 package in. Same-binary gate, `pacman -Qip/-Qlp` and a namcap `E:` gate
+  (ustar, not restricted-pax: pax writes a per-entry `ctime=`, which made the same commit
+  hash differently every run). Reproducible metadata: every timestamp is the packaged
+  commit's (SOURCE_DATE_EPOCH), `.MTREE` is gzipped with `-n`, the file list is sorted
+  before tar. DELTA, stated openly: the Arch repos are rolling, so the tooling
+  (libarchive, zstd, namcap) and the packages namcap maps sonames against are synced at
+  build time instead of pinned to versions like the Fedora lock; the package content
+  (binary + reviewed `.PKGINFO`) does not float. `.BUILDINFO` is deliberately absent:
+  there was no build to describe, and provenance is the release attestation + SBOM.
 - `smoke-run.sh` + `launch-smoke.sh` (job `smoke`): PASS iff the Opensidian window maps
   and the process stays alive. The X server is Xvfb + xwininfo from the pinned lock, run
   in the pinned Fedora 44 env (`--network=host`, shared `/tmp/.X11-unix`); nothing is
   installed from a floating repo except `apt-get install ./<deb>` on stock ubuntu-26.04,
   which is the point of that test. The rpm goes in with plain `rpm -i` (no dnf): its
-  Requires must be met by the pinned set. Gates: portable AppImage on ubuntu-26.04 and
-  Fedora 44, deb on ubuntu-26.04, rpm on Fedora 44 (installed binary sha256 == AppImage
-  binary). Info only: ubuntu-24.04, debian-12 (glibc floor, digest-pinned image).
+  Requires must be met by the pinned set. The pacman package goes in with `pacman -Syu`
+  then `pacman -U` in the digest-pinned Arch base image (x86_64 only: the official image
+  has no arm64 manifest); the base image is bare, so the PORTABLE launch first gets the
+  X/GL/font host class from the package's own `Depends` (the Arch counterpart of
+  `ubuntu-host-libs.sh`). Arch is rolling, so that test is exactly "do its Depends resolve
+  against today's repos". Gates: portable AppImage on ubuntu-26.04 and
+  Fedora 44, deb on ubuntu-26.04, rpm on Fedora 44, pacman on Arch (installed binary
+  sha256 == AppImage binary). Info only: ubuntu-24.04, debian-12 (glibc floor,
+  digest-pinned image).
 - `mcp-smoke.sh [binary]`: agent access end to end on a debug or release binary (Xvfb,
   xdotool, python3; temp HOME). PASS iff the first-connect dialog is answered, tools/list
   has 20 tools in Suggest mode, note_read works, note_propose_edit leaves the note's bytes
