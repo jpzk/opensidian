@@ -8898,7 +8898,7 @@ function ltDecode(s) {
     if (b[i] === 37 && i + 2 < b.length) { const h = hx(b[i + 1]), l = hx(b[i + 2]); if (h >= 0 && l >= 0) { v.push(h * 16 + l); i += 2; continue; } }
     v.push(b[i]);
   }
-  return new TextDecoder().decode(new Uint8Array(v));   // invalid UTF-8 -> U+FFFD, as String::from_utf8_lossy
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array(v));   // invalid UTF-8 -> U+FFFD and a leading U+FEFF kept, as String::from_utf8_lossy
 }
 function ltTarget(u) {
   let d = String(u || "");

@@ -4482,7 +4482,9 @@ fn private_group_rule(user: &[u8], group: &[u8], members: &[&[u8]]) -> bool {
 }
 
 /// is `gid` the private group of user `euid` (NSS: passwd + group)? Any lookup failure = no.
-/// Residual: another account whose PRIMARY gid is this group is not listed in the group's members.
+/// The user's own primary gid must be `gid` (a UPG is the user's primary group). Residual: another
+/// account whose PRIMARY gid is this group is not listed in its members; finding it needs a full
+/// passwd enumeration (getpwent: not thread-safe, unreliable over LDAP/SSSD) and setting it up takes root.
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn user_private_group(gid: u32, euid: u32) -> bool {
@@ -4498,7 +4500,7 @@ fn user_private_group(gid: u32, euid: u32) -> bool {
     // buffers, which outlive every use; gr_mem is a NULL-terminated array (POSIX).
     unsafe {
         let (mut pw, mut pr): (libc::passwd, *mut libc::passwd) = (std::mem::zeroed(), std::ptr::null_mut());
-        if libc::getpwuid_r(euid, &mut pw, pbuf.as_mut_ptr(), pbuf.len(), &mut pr) != 0 || pr.is_null() || pw.pw_name.is_null() {
+        if libc::getpwuid_r(euid, &mut pw, pbuf.as_mut_ptr(), pbuf.len(), &mut pr) != 0 || pr.is_null() || pw.pw_name.is_null() || pw.pw_gid != gid {
             return false;
         }
         let (mut gr, mut grp): (libc::group, *mut libc::group) = (std::mem::zeroed(), std::ptr::null_mut());
