@@ -7458,6 +7458,14 @@ fn agent_sync(app: &tauri::AppHandle) {
     let Some(root) = cur_vault(&app.state::<Vault>()) else { return };
     let key = mcp::cfg::Key::of(&root);
     let mut access = mcp::cfg::Access::from_cfg(&cfg_value());
+    // a config from before the per-vault switch (#563): store what the old master switch
+    // gave each vault (never more) and the marker, once, under the config lock
+    if !access.per_vault {
+        match cfg_try_update(&[cfgstore::Op::Agent(mcp::cfg::Change::Migrate)]) {
+            Ok(()) => access = mcp::cfg::Access::from_cfg(&cfg_value()),
+            Err(e) => eprintln!("[agent] storing the per-vault switches: {e}"),
+        }
+    }
     // an entry written before per-vault access is tied to this folder on its first boot
     // here, so a different folder later put at the same path inherits nothing
     if let Some(b) = mcp::cfg::bind_legacy(&access, &key) {
@@ -7466,7 +7474,7 @@ fn agent_sync(app: &tauri::AppHandle) {
             Err(e) => eprintln!("[agent] binding the entry to this folder: {e}"),
         }
     }
-    // only this vault's own switch (and the master switch) serves it
+    // only this vault's own switch serves it
     if mcp::server::RUNTIME.get().is_none() && !access.served(&key) {
         return;
     }

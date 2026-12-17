@@ -630,8 +630,8 @@ impl Runtime {
     /// TCP port could not be opened: the socket stays served, the port closed); a policy
     /// change while on reaches every session now.
     pub fn apply(self: &Arc<Self>, access: &Access) -> Result<(), String> {
-        // served only when the master switch is on AND this vault's own entry, bound to this
-        // folder, is on: another vault's switch never serves this one
+        // served only when this vault's OWN entry, bound to this folder, is on (#563): another
+        // vault's switch never serves this one, and off stops it here at once
         let key = self.key();
         self.st().access = access.view(&key);
         if !access.served(&key) {
@@ -2255,7 +2255,7 @@ mod tests {
         assert!(removed(&b.rt.conf.sock_dir.join(sock::SOCK_NAME)));
         let mut c = C::open(&a);
         assert!(c.init()["result"]["protocolVersion"].is_string());
-        // the master switch on with no entry for B: still nothing
+        // the old master switch on (a config from before #563) with no entry for B: still nothing
         b.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true}}))).unwrap();
         assert!(!b.rt.is_on());
         // A's entry bound to another folder at A's path: A stops
@@ -2367,10 +2367,10 @@ mod tests {
         // no token stored: no listener (a port nobody can use is not opened)
         t.rt.apply(&tcp_access(&t, json!({"token": ""}))).unwrap();
         assert!(t.rt.tcp_addrs().is_empty());
-        // the master switch off closes the port too
+        // this vault switched off (its own switch) closes the port too
         t.rt.apply(&tcp_access(&t, json!({"port": port}))).unwrap();
         let a = *t.rt.tcp_addrs().iter().find(|a| a.port() == port).unwrap_or_else(|| panic!("{:?}", t.rt.tcp_addrs()));
-        t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": false}}))).unwrap();
+        t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"perVault": true, "vaults": {t.rt.conf.vault_id.clone(): {"folder": t.rt.conf.folder.clone(), "served": false, "tcp": {"on": true, "token": TOK}}}}}))).unwrap();
         assert!(t.rt.tcp_addrs().is_empty() && std::net::TcpStream::connect(a).is_err());
     }
 
@@ -2553,7 +2553,7 @@ mod tests {
         // the question quotes the path (consent::shown, Debug form: a Windows path's \ doubled)
         assert!(a.asked.lock().unwrap()[0].contains(&format!("{:?}", a.root.to_string_lossy())));
         assert!(b.asked.lock().unwrap().is_empty());
-        // the master switch on, B with no entry at all: nothing
+        // the old master switch on (before #563), B with no entry at all: nothing
         v["agentAccess"]["vaults"].as_object_mut().unwrap().remove(&b.rt.conf.vault_id);
         b.rt.apply(&Access::from_cfg(&v)).unwrap();
         assert!(b.rt.tcp_addrs().is_empty());
@@ -2568,7 +2568,7 @@ mod tests {
         let core = t.root.join(".obsidian").join("core-plugins.json");
         let text = r#"{"agent-access":true,"agentAccess":{"enabled":true,"served":true,"tcp":{"on":true,"token":"x"}}}"#;
         fs::write(&core, text).unwrap();
-        // the master switch on, no app-config entry for this vault
+        // the old master switch on (before #563), no app-config entry for this vault
         t.rt.apply(&Access::from_cfg(&json!({"agentAccess": {"enabled": true}}))).unwrap();
         assert!(!t.rt.is_on(), "core-plugins.json is not a source of agent access");
         assert!(t.rt.sockets().is_empty());

@@ -1544,8 +1544,8 @@ mod tests {
         let closed = |k, q| ask_with(k, q, |_, _, tx| { drop(tx); true });
         let never = |k: Kind, _q: Question| -> bool { panic!("{k:?} asked for a change that lowers nothing") };
         let off = Access::default();
-        let on = Access { enabled: true, ..Access::default() };
-        let enable = Change::Enabled(true);
+        let on = Access::from_cfg(&serde_json::json!({crate::mcp::cfg::KEY: {"perVault": true, "vaults": {V: {"served": true}}}}));
+        let enable = Change::Served { vault: V.into(), on: true };
         for a in [Some(Answer::No), None, Some(Answer::Always)] {
             assert_eq!(set_with(&off, enable.clone(), "/v", V, by(a)), Ok(None), "{a:?} must not enable");
         }
@@ -1572,7 +1572,7 @@ mod tests {
         assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
         assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(sug)));
         // off and lowering ask too (every page change does): Cancel writes nothing, Allow writes it
-        let off_c = Change::Enabled(false);
+        let off_c = Change::Served { vault: V.into(), on: false };
         assert_eq!(set_with(&on, off_c.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
         assert_eq!(set_with(&on, off_c.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(off_c)));
         let low = Change::Mode { vault: V.into(), mode: "read".into() };

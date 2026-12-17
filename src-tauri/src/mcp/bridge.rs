@@ -168,7 +168,7 @@ mod imp {
         // a named vault: its own switch (an early, friendly answer; the app decides anyway)
         let access_on = match vault.as_deref() {
             Some(v) => access.served(&super::super::cfg::Key::of(v)),
-            None => access.enabled,
+            None => access.any_served(),
         };
         let c = BridgeCfg {
             access_on,
