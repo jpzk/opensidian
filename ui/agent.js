@@ -677,8 +677,28 @@
      [agentsty:b=<bg>,<fg>,<bdw>,<bdc>,<x>,<y>,<w>,<h>,<ovf>|f=<same, the open feed>|sb=<bg>,<fg>,<bdw>,<bdc> (.status)
      |m=<same, .ctxmenu>|pn=<bg>,<fg> (plugin .notice)|n=<bg>,<fg>,<has class notice> (#notice)
      |u=<same, #updtoast as updToastShell builds it>|vw=<innerWidth>,<innerHeight>]  colours r.g.b, bdw px, ovf 1 = overflows */
+  /* #570 read the references fresh by building them: a hidden .notice (themeRefs, updToastShell) appended to
+     document.body and removed again on EVERY census read (each updateTitle, so each keystroke). A plugin watching
+     body for notices (stock-legal: Notice cards are body descendants) saw an empty .notice per title update
+     (T2 top10func copilot:log-file: the harness notice log filled up with them, the real "Copilot log cleared."
+     never made it in), and every read forced a style recalc + layout per key. The references only change when
+     the theme does: build them once per theme generation (a head / html / body class-or-style change bumps it),
+     so a census read inserts nothing while the theme stands still. */
+  let stokGen = 0, stokAt = -1, stokRefs = null, stokU = null, stokMo = null;
+  function stokWatch() {
+    if (stokMo) return;
+    try {
+      const mo = new MutationObserver(() => { stokGen++; });
+      mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+      if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+      stokMo = mo;
+    } catch (_) {}
+  }
   function stok() {
-    const r = themeRefs(); if (!r) return "";
+    stokWatch();
+    if (!stokMo || !stokRefs || stokAt !== stokGen) { stokRefs = themeRefs(); stokU = null; stokAt = stokGen; }
+    const r = stokRefs; if (!r) return "";
     const c = a => a ? a.join(".") : "-", bx = o => o ? [c(o.bg), c(o.fg), o.bdw, c(o.bdc)].join(",") : "",
       rect = e => { const q = e.getBoundingClientRect(); return [q.x, q.y, q.width, q.height].map(Math.round).join(",") + "," + (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? 1 : 0); },
       ncard = e => { const o = boxCols(e); return o ? c(o.bg) + "," + c(o.fg) + "," + (e.classList.contains("notice") ? 1 : 0) : ""; }, out = [];
@@ -688,10 +708,11 @@
     const n = document.getElementById("notice"); if (n) out.push("n=" + ncard(n));
     let u = document.getElementById("updtoast");
     if (u) out.push("u=" + ncard(u));
+    else if (stokU != null) { if (stokU) out.push(stokU); }
     else if (typeof updToastShell === "function" && document.body) {
       u = updToastShell(); u.style.cssText = "position:fixed!important;left:-10000px!important;visibility:hidden!important";
       document.body.appendChild(u);
-      try { out.push("u=" + ncard(u)); } finally { u.remove(); }
+      try { stokU = "u=" + ncard(u); out.push(stokU); } finally { u.remove(); }
     }
     out.push("vw=" + innerWidth + "," + innerHeight);
     return " [agentsty:" + out.join("|") + "]";
