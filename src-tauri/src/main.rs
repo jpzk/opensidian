@@ -11963,12 +11963,19 @@ mod tests {
     /// #577: a drop opens exactly ONE existing directory under the vault rules
     #[test]
     fn intro_drop_takes_one_folder_only() {
-        let d = std::env::temp_dir().join(format!("opensidian-introdrop-{}", std::process::id()));
+        // the fixture lives under the temp dir's REAL spelling: on macOS temp_dir() is
+        // /var/folders/.. and /var is a symlink to /private/var, so the path as dropped is refused
+        // (S4 denies /var; on Linux a symlinked TMPDIR would hit the #504 link gate). shown_vault_path
+        // drops the \\?\ that canonicalize() adds on Windows: a dropped path is the plain form.
+        let tmp = shown_vault_path(fs::canonicalize(std::env::temp_dir()).unwrap());
+        let d = tmp.join(format!("opensidian-introdrop-{}", std::process::id()));
         let (a, b, f) = (d.join("A"), d.join("B"), d.join("note.md"));
         fs::create_dir_all(&a).unwrap();
         fs::create_dir_all(&b).unwrap();
         fs::write(&f, "x").unwrap();
-        assert_eq!(drop_vault_paths(std::slice::from_ref(&a)), Ok(fs::canonicalize(&a).unwrap().display().to_string()));
+        // drop_vault_paths returns the SHOWN form (Windows: no \\?\ prefix), the same helper here
+        let want = shown_vault_path(fs::canonicalize(&a).unwrap()).display().to_string();
+        assert_eq!(drop_vault_paths(std::slice::from_ref(&a)), Ok(want));
         assert!(drop_vault_paths(&[]).is_err());
         assert!(drop_vault_paths(&[a.clone(), b.clone()]).unwrap_err().contains("2 items"));
         assert!(drop_vault_paths(&[f]).unwrap_err().contains("is a file"));
