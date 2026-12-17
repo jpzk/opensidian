@@ -8890,17 +8890,31 @@ async function noteLinkOpen(e, a, tn, an, unresolved) {
 /* #572: an internal markdown link [label](Note.md) in live preview opens its note on a plain click, as its
    reading-view twin (Rust md_link_target / md_link_internal_ok renders it as a.wiki) does. Same target rules:
    %XX decoded, a leading ./ and a trailing .md dropped; anything with a ':' (a scheme), an absolute path or a
-   '..' segment is NOT a note link and stays swallowed (S1: extClick never routes, the a.ext gate owns http(s)). */
+   '..' segment is NOT a note link and stays swallowed (S1: extClick never routes, the a.ext gate owns http(s)).
+   Bot review #583: the rules run on the WHOLE decoded "note#anchor" (as Rust does: [x](Note.md#/../x) is not a
+   link there, so it must not open here), and %XX is decoded byte by byte like md_link_target: each valid %XX
+   becomes its byte, an invalid one stays literal (decodeURIComponent threw on ONE bad escape and kept the whole
+   string undecoded: "%2e%2e/x%ZZ.md" passed the '..' test and a click created a note in a folder "%2e%2e"). */
+function ltDecode(s) {
+  const b = new TextEncoder().encode(s), v = [];
+  const hx = c => c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1;
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] === 37 && i + 2 < b.length) { const h = hx(b[i + 1]), l = hx(b[i + 2]); if (h >= 0 && l >= 0) { v.push(h * 16 + l); i += 2; continue; } }
+    v.push(b[i]);
+  }
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array(v));   // invalid UTF-8 -> U+FFFD and a leading U+FEFF kept, as String::from_utf8_lossy
+}
 function ltTarget(u) {
   let d = String(u || "");
   if (!d || d.includes(":")) return null;
-  try { d = decodeURIComponent(d); } catch (_) { /* a stray % stays literal, as in Rust */ }
+  d = ltDecode(d);
   if (d.startsWith("./")) d = d.slice(2);
   const i = d.indexOf("#");
   let n = i >= 0 ? d.slice(0, i) : d;
   const an = i >= 0 ? d.slice(i + 1) : "";
   if (n.endsWith(".md")) n = n.slice(0, -3);
-  if (d.includes(":") || /^[/\\]/.test(n) || n.split(/[/\\]/).includes("..")) return null;
+  const t = i >= 0 ? n + "#" + an : n;          // = Rust md_link_target(dest)
+  if (t.includes(":") || /^[/\\]/.test(t) || t.split(/[/\\]/).includes("..")) return null;
   return { n, an };
 }
 function ltClick(e, a) {

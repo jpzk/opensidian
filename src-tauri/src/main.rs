@@ -4462,13 +4462,68 @@ fn linked_owner_ok(owner: u32, euid: u32, ns_overflow: Option<u32>, is_parent: b
     owner == euid || owner == 0 || (is_parent && ns_overflow == Some(owner))
 }
 
+/// T2 mode rule (pure), bot review #585: "it must not be writable by other users" (locales
+/// sec-linkedvaults-desc). World write is refused; GROUP write too, unless the group is the
+/// user's own private group (`group_private`, see user_private_group). A PARENT with the sticky
+/// bit is fine either way: other writers cannot rename or replace an entry they do not own.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linked_mode_ok(mode: u32, group_private: impl FnOnce() -> bool, is_parent: bool) -> bool {
+    if is_parent && mode & 0o1000 != 0 {
+        return true;
+    }
+    mode & 0o002 == 0 && (mode & 0o020 == 0 || group_private())
+}
+
+/// UPG rule (pure): a group only the user can be in — named like the user, no other member.
+/// (Fedora's /etc/profile and Debian's USERGROUPS_ENAB set umask 002 exactly for such a group.)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn private_group_rule(user: &[u8], group: &[u8], members: &[&[u8]]) -> bool {
+    !user.is_empty() && group == user && members.iter().all(|m| *m == user)
+}
+
+/// is `gid` the private group of user `euid` (NSS: passwd + group)? Any lookup failure = no.
+/// The user's own primary gid must be `gid` (a UPG is the user's primary group). Residual: another
+/// account whose PRIMARY gid is this group is not listed in its members; finding it needs a full
+/// passwd enumeration (getpwent: not thread-safe, unreliable over LDAP/SSSD) and setting it up takes root.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn user_private_group(gid: u32, euid: u32) -> bool {
+    #[cfg(test)]
+    if let Some(b) = LINKED_GROUP_PRIVATE.with(|c| c.get()) {
+        return b;
+    }
+    use std::ffi::CStr;
+    let mut pbuf = vec![0 as libc::c_char; 16 * 1024];
+    let mut gbuf = vec![0 as libc::c_char; 256 * 1024];
+    // SAFETY: zeroed passwd/group are valid out-params; the _r calls write only into them and the
+    // buffers (lengths passed); the pointers read below come from those calls and point into the
+    // buffers, which outlive every use; gr_mem is a NULL-terminated array (POSIX).
+    unsafe {
+        let (mut pw, mut pr): (libc::passwd, *mut libc::passwd) = (std::mem::zeroed(), std::ptr::null_mut());
+        if libc::getpwuid_r(euid, &mut pw, pbuf.as_mut_ptr(), pbuf.len(), &mut pr) != 0 || pr.is_null() || pw.pw_name.is_null() || pw.pw_gid != gid {
+            return false;
+        }
+        let (mut gr, mut grp): (libc::group, *mut libc::group) = (std::mem::zeroed(), std::ptr::null_mut());
+        if libc::getgrgid_r(gid, &mut gr, gbuf.as_mut_ptr(), gbuf.len(), &mut grp) != 0 || grp.is_null() || gr.gr_name.is_null() {
+            return false;
+        }
+        let mut members: Vec<&[u8]> = Vec::new();
+        let mut m = gr.gr_mem;
+        while !m.is_null() && !(*m).is_null() {
+            members.push(CStr::from_ptr(*m).to_bytes());
+            m = m.add(1);
+        }
+        private_group_rule(CStr::from_ptr(pw.pw_name).to_bytes(), CStr::from_ptr(gr.gr_name).to_bytes(), &members)
+    }
+}
+
 /// T2: may another (non-root) user change what `canon` is or holds? canon has no symlinks left.
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn linked_target_safe(canon: &Path, euid: u32, ns_overflow: Option<u32>) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     let m = fs::metadata(canon).map_err(|e| format!("{}: {e}", canon.display()))?;
-    if !linked_owner_ok(m.uid(), euid, ns_overflow, false) || m.mode() & 0o002 != 0 {
+    if !linked_owner_ok(m.uid(), euid, ns_overflow, false) || !linked_mode_ok(m.mode(), || user_private_group(m.gid(), euid), false) {
         return Err(format!("not opened: {} can be changed by another user", canon.display()));
     }
     for a in canon.ancestors().skip(1) {
@@ -4479,8 +4534,7 @@ fn linked_target_safe(canon: &Path, euid: u32, ns_overflow: Option<u32>) -> Resu
             break;
         }
         let m = fs::metadata(a).map_err(|e| format!("{}: {e}", a.display()))?;
-        let other_writable = m.mode() & 0o002 != 0 && m.mode() & 0o1000 == 0;
-        if !linked_owner_ok(m.uid(), euid, ns_overflow, true) || other_writable {
+        if !linked_owner_ok(m.uid(), euid, ns_overflow, true) || !linked_mode_ok(m.mode(), || user_private_group(m.gid(), euid), true) {
             return Err(format!("not opened: {} (above {}) can be changed by another user", a.display(), canon.display()));
         }
     }
@@ -4523,6 +4577,8 @@ thread_local! {
     static LINKED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// tests: linked_target_safe checks the test's temp base and below, not the host's dirs above it
     static LINKED_TRUST_ABOVE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    /// tests: Some(b) = is the folder's group the user's own private group (instead of the NSS lookup)
+    static LINKED_GROUP_PRIVATE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// the EFFECTIVE linkedVaults value (lockdown forces it off)
@@ -17021,6 +17077,80 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
     }
 
+    /// bot review #585 (locales main.ftl:693 "it must not be writable by other users"): a GROUP-
+    /// writable vault folder, or a group-writable parent without the sticky bit, is refused like a
+    /// world-writable one, unless the group is the user's own private group (UPG: named like the
+    /// user, no other member; Fedora/Debian umask 002 makes every folder g+w for it)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i585_group_writable_target_or_parent_refused_unless_own_private_group() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("opensidian-i585g-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("p/v")).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        let (p, v) = (base.join("p"), base.join("p/v").canonicalize().unwrap());
+        let set = |d: &Path, m: u32| fs::set_permissions(d, fs::Permissions::from_mode(m)).unwrap();
+        // SAFETY: geteuid has no preconditions and cannot fail
+        let me = unsafe { libc::geteuid() };
+        let chk = || linked_target_safe(&v, me, None);
+        set(&p, 0o700);
+        set(&v, 0o700);
+        LINKED_GROUP_PRIVATE.with(|c| c.set(Some(false))); // the folder's group has other members
+        assert!(chk().is_ok(), "owner-only");
+        set(&v, 0o750);
+        assert!(chk().is_ok(), "group may read");
+        set(&v, 0o770);
+        assert!(chk().unwrap_err().contains(&format!("{} can be changed by another user", v.display())), "g+w vault folder");
+        set(&v, 0o700);
+        set(&p, 0o770);
+        assert!(chk().unwrap_err().contains(&format!("{} (above {}) can be changed", p.display(), v.display())), "g+w parent");
+        set(&p, 0o1770);
+        assert!(chk().is_ok(), "sticky g+w parent: others cannot rename or replace the vault");
+        // UPG: the user's own private group writing is the user writing
+        LINKED_GROUP_PRIVATE.with(|c| c.set(Some(true)));
+        set(&p, 0o770);
+        set(&v, 0o770);
+        assert!(chk().is_ok(), "own private group (umask 002)");
+        set(&v, 0o777);
+        assert!(chk().is_err(), "world-writable stays refused");
+        set(&v, 0o700);
+        set(&p, 0o700);
+        LINKED_GROUP_PRIVATE.with(|c| c.set(None));
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// bot review #585: the mode + UPG rules themselves (pure), and the NSS lookup on this host
+    #[cfg(unix)]
+    #[test]
+    fn i585_mode_and_private_group_rules() {
+        for (mode, priv_ok, parent, want) in [
+            (0o700, false, false, true), (0o750, false, false, true), (0o755, false, false, true),
+            (0o770, false, false, false), (0o770, true, false, true), (0o775, true, false, true),
+            (0o777, true, false, false), (0o1777, true, false, false), (0o1770, false, false, false),
+            (0o770, false, true, false), (0o1770, false, true, true), (0o1777, false, true, true),
+            (0o777, true, true, false), (0o2775, false, true, false), (0o2775, true, true, true),
+        ] {
+            assert_eq!(linked_mode_ok(mode, move || priv_ok, parent), want, "mode {mode:o} private={priv_ok} parent={parent}");
+        }
+        // the group lookup is only paid for a group-writable folder
+        assert!(linked_mode_ok(0o755, || panic!("looked up"), false));
+        let me: &[u8] = b"alice";
+        assert!(private_group_rule(me, b"alice", &[]));
+        assert!(private_group_rule(me, b"alice", &[b"alice"]));
+        assert!(!private_group_rule(me, b"alice", &[b"alice", b"bob"]), "another member");
+        assert!(!private_group_rule(me, b"users", &[]), "a shared group (openSUSE users, /mnt root:users)");
+        assert!(!private_group_rule(b"", b"", &[]));
+        // SAFETY: geteuid has no preconditions and cannot fail
+        let euid = unsafe { libc::geteuid() };
+        if euid != 0 {
+            assert!(!user_private_group(0, euid), "gid 0 (root) is never a user's private group");
+        }
+        assert!(!user_private_group(u32::MAX - 7, euid), "unknown gid: no");
+    }
+
     /// Windows twin of the picker test: the system trees are the Windows ones (case-insensitive, with or
     /// without canonicalize's `\\?\` form), the user's own folders and other drives stay browsable.
     #[cfg(windows)]
@@ -20079,7 +20209,7 @@ mod read250_tests {
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 21] = [
+        let allowed: [(&str, &str, &str); 22] = [
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -20099,6 +20229,7 @@ mod read250_tests {
             ("migrate.rs", "match fs::read_dir(d)", "#509 only_artefacts: lists the per-user NEW data dir's locks/ + provenance/spool before migration, not a vault"),
             ("migrate.rs", "let Ok(it) = fs::read_dir(d)", "#509 only_artefacts: walks the per-user NEW data dir (home), not a vault"),
             ("migrate.rs", "fs::read_dir(src)?", "#509 overlay_files: per-user OLD data dir artefacts (locks/, spool) being carried over, not a vault"),
+            ("migrate.rs", "let mut r = fs::File::open(e.path())?", "#585 overlay_files: reads one carried-over artefact file of the per-user OLD data dir (read_dir said regular file), not a vault"),
             ("plugin_store.rs", "s.read_to_string(&mut e)", "a child process's stderr pipe"),
             ("plugins.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(canon)", "Windows: a DIRECTORY handle for its file id (identity check), no content read"),
         ];

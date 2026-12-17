@@ -2586,6 +2586,8 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
    (ui/agent.js SHADOW_CSS), out of reach of themes and CSS snippets; the settings pane keeps these */
 .agentwarn { color: var(--text-warning, #e9973f) }
 .agenttoken { font-family: var(--font-monospace, monospace) }
+/* bot review #575: the Connected clients heading takes the focus when the focused client row is gone */
+[data-agent="clients-head"]:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 2px }
 /* #563 Connect an agent: description keeps its one line; the 4 install choices wrap below it when both do not fit */
 .srow.agentconnect { flex-wrap: wrap; row-gap: 10px }
 .srow.agentconnect > .sinfo { flex: 1 1 auto }
