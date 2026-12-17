@@ -1088,6 +1088,39 @@ THE SOFTWARE.
 
 ---
 
+## Excalidraw (core plugin, vendored drawing editor)
+
+**Used in:** `ui/vendor/excalidraw/` (`excalidraw.js`, `excalidraw.css`, `fonts/`), loaded by
+`ui/plugins/excalidraw.js` on the first open of a drawing. `excalidraw.js` is our esbuild bundle of 83 npm packages, led by
+`@excalidraw/excalidraw@0.18.1` and React 19 (recipe in
+`ui/vendor/excalidraw/build/`); `excalidraw.css` is that tarball's `dist/prod/index.css`, unchanged.
+Versions, integrity, sha256 sums and the provenance of every file live in `ui/vendor/vendor.lock.json`.
+**Upstream:** https://github.com/excalidraw/excalidraw (tag v0.18.1)
+**Licence:** MIT (Copyright (c) 2020 Excalidraw), full text in `ui/vendor/excalidraw/excalidraw.LICENSE`.
+The licence texts of the 83 packages bundled into `excalidraw.js` are in
+`ui/vendor/excalidraw/THIRD-PARTY.md` (all permissive: 78 MIT, 2 Apache-2.0, 1 0BSD, 1 CC0-1.0, 1 MIT AND Zlib).
+GPL-3.0 compatible.
+
+**Fonts** (shipped as woff2 next to the bundle, each family's licence in `ui/vendor/excalidraw/fonts/<Family>/LICENSE`):
+
+- Excalifont — SIL OFL 1.1, Copyright (c) 2024 by Excalidraw. Upstream ships no licence file for it:
+  `fonts/Excalifont/LICENSE` is the copyright line, OFL notice and full OFL 1.1 text cut verbatim
+  from the font's name-table comment in `packages/excalidraw/fonts/Excalifont/index.ts` at v0.18.1.
+- Virgil — SIL OFL 1.1, Copyright (c) 2021 - Present, Ellinor Rapp (Reserved Font Name Virgil).
+- Cascadia Code — SIL OFL 1.1, Copyright (c) 2019 - Present, Microsoft Corporation.
+- Assistant — SIL OFL 1.1, The Assistant Project Authors; The Source Sans Pro Authors.
+- Liberation Sans — SIL OFL 1.1, Google Corporation; Red Hat, Inc.
+- Lilita One — SIL OFL 1.1, Juan Montoreano.
+- Nunito — SIL OFL 1.1, The Nunito Project Authors.
+- Xiaolai — SIL OFL 1.1, LXGW; Nozomi Seto.
+- Comic Shanns — MIT, Copyright (c) 2018 Shannon Miwa.
+
+The OFL lets the fonts be bundled and redistributed with software, provided the licence and
+copyright notice travel with them (they do, in the files above) and the fonts are not sold by
+themselves. The fonts are not GPL-licensed; bundling them does not change that or the app's licence.
+
+---
+
 ## Plugin-API libraries (vendored, loaded only for community plugins)
 
 These files are unmodified upstream bytes under `ui/vendor/`, served from 'self'
