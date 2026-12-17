@@ -9,14 +9,17 @@
    crash included — no stale-lock cleanup, no pid files). std opens with
    O_CLOEXEC, so a window we spawn never inherits our lock.
 
-   Behaviour on contention, chosen: REFUSE. The argv/last-vault boot prints
-   "already open in another window" and exits with DUP_EXIT; the boot picker
-   and open_vault_window return the same message as an Err and the window stays
-   as it was. Raising the existing window was rejected: it needs a cross-process
-   channel (a socket per vault + an X11/Wayland activation token), i.e. a second
-   piece of IPC that every sandbox (landlock, flatpak) must allow — more surface
-   than the bug is worth. The user sees the message and the other window is
-   still there.
+   Behaviour on contention, chosen: REFUSE a second backend. The argv/last-vault
+   boot prints "already open in another window" and exits with DUP_EXIT; a
+   switch (open_vault_window replace=true) returns the same message as an Err
+   and the window stays as it was. #577 "Open in New Window" (no switch) on a
+   held vault RAISES the holder instead: it appends the fixed line `raise` to
+   the lock file (request_raise_in) and the holder, which polls its own fd
+   (raise_pending, one fstat per 250 ms), shows + focuses its window. No new
+   IPC: the lock dir is already inside every sandbox's write roots, the line
+   carries no data, and only this user can write the dir. Known limit, stated:
+   on Wayland the compositor may refuse focus without an activation token and
+   mark the window urgent instead; X11 / Windows / macOS bring it forward.
 
    Where the lock lives (lock_dir):
      * flatpak: $XDG_RUNTIME_DIR/app/$FLATPAK_ID/locks. Inside a sandbox
@@ -40,7 +43,7 @@
    written into the file for humans (`cat` tells you which vault it is). */
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// exit status of a boot that found its vault already open elsewhere
@@ -93,6 +96,48 @@ pub fn ready_in(dir: &Path, canon: &Path, token: &str) -> bool {
     }
     let want = format!("ready {token}");
     fs::read_to_string(lock_file(dir, canon)).map(|s| s.lines().any(|l| l == want)).unwrap_or(false)
+}
+
+
+/// #577 "Open in New Window" on a vault that is already open: the one line a
+/// NON-holder may append to the lock file. Fixed content, no argument: it can
+/// only ask the holder to bring its own window forward. A line can never be
+/// mistaken for `ready <token>` (ready_in compares whole lines) or for the
+/// label (an absolute path).
+pub const RAISE_LINE: &str = "raise";
+
+/// ask the holder of `canon`'s lock to raise its window. No lock file = nobody
+/// holds it: nothing is created (append without create).
+pub fn request_raise_in(dir: &Path, canon: &Path) -> std::io::Result<()> {
+    if dir.as_os_str().is_empty() {
+        return Err(std::io::Error::other("no lock dir"));
+    }
+    let mut f = OpenOptions::new().append(true).open(lock_file(dir, canon))?;
+    f.write_all(format!("{RAISE_LINE}\n").as_bytes())?;
+    f.flush()
+}
+
+impl VaultLock {
+    /// the holder's poll (one fstat; the file is read only when it grew):
+    /// has a `raise` line been appended past `seen` bytes? Advances `seen`.
+    pub fn raise_pending(&self, seen: &mut u64) -> bool {
+        let len = match self.f.metadata() {
+            Ok(m) => m.len(),
+            Err(_) => return false,
+        };
+        if len <= *seen {
+            *seen = len;
+            return false;
+        }
+        // read the new tail through the HELD handle: no path re-open, so the lock file cannot be swapped under us
+        let mut r = &self.f;
+        let mut b = Vec::new();
+        if r.seek(SeekFrom::Start(*seen)).and_then(|_| r.read_to_end(&mut b)).is_err() {
+            return false;
+        }
+        *seen += b.len() as u64;
+        b.split(|c| *c == b'\n').any(|l| l == RAISE_LINE.as_bytes())
+    }
 }
 
 /// directory the lock files live in (pure: the caller reads the environment)
@@ -465,6 +510,31 @@ pub(crate) mod tests {
         drop(l);
         let _l2 = acquire_eventually(&locks, &canon).unwrap();
         assert!(!ready_in(&locks, &canon, "t1"), "a new holder truncates the old ready line");
+    }
+
+    /// #577: a non-holder's `raise` reaches the holder exactly once; ready lines and the label
+    /// never read as a raise; a raise line never satisfies ready_in; no lock file = nothing created
+    #[test]
+    fn vaultlock_raise_line_reaches_the_holder_once() {
+        let d = tmp("raise");
+        let v = d.join("R");
+        fs::create_dir_all(&v).unwrap();
+        let canon = v.canonicalize().unwrap();
+        let locks = d.join("locks");
+        fs::create_dir_all(&locks).unwrap();
+        assert!(request_raise_in(&locks, &canon).is_err(), "nobody holds it");
+        assert!(!lock_file(&locks, &canon).exists(), "a raise must not create the lock file");
+        let l = acquire_in(&locks, &canon).unwrap();
+        let mut seen = 0u64;
+        assert!(!l.raise_pending(&mut seen), "the label is not a raise");
+        l.mark_ready("t1").unwrap();
+        assert!(!l.raise_pending(&mut seen), "a ready line is not a raise");
+        request_raise_in(&locks, &canon).unwrap();
+        assert!(l.raise_pending(&mut seen));
+        assert!(!l.raise_pending(&mut seen), "seen once");
+        assert!(ready_in(&locks, &canon, "t1"), "the ready line survives a raise");
+        assert!(!ready_in(&locks, &canon, RAISE_LINE));
+        assert!(request_raise_in(Path::new(""), &canon).is_err());
     }
 
     /// 09-F5: only drive-absolute paths are accepted as a fallback home / app-data dir

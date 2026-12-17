@@ -759,3 +759,31 @@ menu-move-n-items-to = Sposta { $n } elementi in…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Non ancora disponibile per una selezione: sposta i file uno alla volta
 menu-canvas-move-refused = spostamento del canvas rifiutato
 menu-file-move-refused = spostamento del file rifiutato
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Benvenuto in Opensidian
+intro-subtitle = Le tue note restano semplice Markdown, in una cartella che è tua.
+intro-create = Crea vault
+intro-open = Apri cartella...
+intro-recent = Vault recenti
+intro-search = Cerca vault
+intro-none = Nessun vault corrisponde.
+intro-tip = Suggerimento: trascina una cartella su questa finestra per aprirla come vault.
+intro-close = Chiudi
+intro-newwin = Apri in una nuova finestra
+intro-newwin-aria = Apri { $name } in una nuova finestra
+intro-more = Altre opzioni
+intro-more-aria = Altre opzioni per { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Apri
+intro-m-newwin = Apri in una nuova finestra
+intro-m-reveal = Mostra nei file
+intro-m-copy = Copia percorso
+intro-m-rename = Rinomina...
+intro-m-forget = Rimuovi dall’elenco
+intro-menu-aria = Azioni per { $name }
+intro-copied = Percorso copiato
+intro-forgot = { $name } rimosso dall’elenco. La cartella non è stata modificata.
+intro-rename-aria = Nuovo nome della cartella per { $name }
+intro-renamed = Rinominato in { $name }

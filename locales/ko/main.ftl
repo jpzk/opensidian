@@ -755,3 +755,31 @@ menu-move-n-items-to = { $n }개 항목 이동…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = 선택 항목에는 아직 사용할 수 없습니다: 파일을 하나씩 이동하세요
 menu-canvas-move-refused = 캔버스 이동이 거부됨
 menu-file-move-refused = 파일 이동이 거부됨
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian에 오신 것을 환영합니다
+intro-subtitle = 노트는 내가 소유한 폴더에 일반 Markdown으로 남습니다.
+intro-create = 보관소 만들기
+intro-open = 폴더 열기...
+intro-recent = 최근 보관소
+intro-search = 보관소 검색
+intro-none = 일치하는 보관소가 없습니다.
+intro-tip = 팁: 폴더를 이 창에 끌어다 놓으면 보관소로 열 수 있습니다.
+intro-close = 닫기
+intro-newwin = 새 창에서 열기
+intro-newwin-aria = 새 창에서 { $name } 열기
+intro-more = 추가 옵션
+intro-more-aria = { $name } 추가 옵션
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = 열기
+intro-m-newwin = 새 창에서 열기
+intro-m-reveal = 파일에서 보기
+intro-m-copy = 경로 복사
+intro-m-rename = 이름 바꾸기...
+intro-m-forget = 목록에서 제거
+intro-menu-aria = { $name } 작업
+intro-copied = 경로를 복사했습니다
+intro-forgot = { $name }을(를) 목록에서 제거했습니다. 폴더는 변경되지 않았습니다.
+intro-rename-aria = { $name }의 새 폴더 이름
+intro-renamed = { $name }(으)로 이름을 바꿨습니다

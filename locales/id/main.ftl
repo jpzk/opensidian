@@ -759,3 +759,31 @@ menu-move-n-items-to = Pindahkan { $n } item ke…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Belum tersedia untuk pilihan: pindahkan file satu per satu
 menu-canvas-move-refused = pemindahan kanvas ditolak
 menu-file-move-refused = pemindahan file ditolak
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Selamat datang di Opensidian
+intro-subtitle = Catatan Anda tetap berupa Markdown biasa, di folder milik Anda.
+intro-create = Buat Vault
+intro-open = Buka Folder...
+intro-recent = Vault Terbaru
+intro-search = Cari vault
+intro-none = Tidak ada vault yang cocok.
+intro-tip = Tips: jatuhkan folder apa pun ke jendela ini untuk membukanya sebagai vault.
+intro-close = Tutup
+intro-newwin = Buka di jendela baru
+intro-newwin-aria = Buka { $name } di jendela baru
+intro-more = Opsi lainnya
+intro-more-aria = Opsi lainnya untuk { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Buka
+intro-m-newwin = Buka di Jendela Baru
+intro-m-reveal = Tampilkan di File
+intro-m-copy = Salin Jalur
+intro-m-rename = Ganti Nama...
+intro-m-forget = Hapus dari Daftar
+intro-menu-aria = Tindakan untuk { $name }
+intro-copied = Jalur disalin
+intro-forgot = { $name } dihapus dari daftar. Folder tidak diubah.
+intro-rename-aria = Nama folder baru untuk { $name }
+intro-renamed = Diganti nama menjadi { $name }

@@ -761,3 +761,31 @@ menu-move-n-items-to = Move { $n } items to...
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Not available for a selection yet: move the files one by one
 menu-canvas-move-refused = canvas move refused
 menu-file-move-refused = file move refused
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Welcome to Opensidian
+intro-subtitle = Your notes stay plain Markdown, in a folder you own.
+intro-create = Create Vault
+intro-open = Open Folder...
+intro-recent = Recent Vaults
+intro-search = Search vaults
+intro-none = No vaults match.
+intro-tip = Tip: drop any folder onto this window to open it as a vault.
+intro-close = Close
+intro-newwin = Open in new window
+intro-newwin-aria = Open { $name } in a new window
+intro-more = More options
+intro-more-aria = More options for { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Open
+intro-m-newwin = Open in New Window
+intro-m-reveal = Show in Files
+intro-m-copy = Copy Path
+intro-m-rename = Rename...
+intro-m-forget = Remove from List
+intro-menu-aria = Actions for { $name }
+intro-copied = Path copied
+intro-forgot = { $name } removed from the list. The folder was not changed.
+intro-rename-aria = New folder name for { $name }
+intro-renamed = Renamed to { $name }

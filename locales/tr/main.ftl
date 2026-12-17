@@ -759,3 +759,31 @@ menu-move-n-items-to = { $n } öğeyi şuraya taşı…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Seçim için henüz kullanılamıyor: dosyaları tek tek taşıyın
 menu-canvas-move-refused = tuval taşıma reddedildi
 menu-file-move-refused = dosya taşıma reddedildi
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian’a hoş geldiniz
+intro-subtitle = Notlarınız size ait bir klasörde düz Markdown olarak kalır.
+intro-create = Kasa oluştur
+intro-open = Klasör aç...
+intro-recent = Son kasalar
+intro-search = Kasalarda ara
+intro-none = Eşleşen kasa yok.
+intro-tip = İpucu: Bir klasörü kasa olarak açmak için bu pencereye bırakın.
+intro-close = Kapat
+intro-newwin = Yeni pencerede aç
+intro-newwin-aria = { $name } kasasını yeni pencerede aç
+intro-more = Diğer seçenekler
+intro-more-aria = { $name } için diğer seçenekler
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Aç
+intro-m-newwin = Yeni pencerede aç
+intro-m-reveal = Dosyalarda göster
+intro-m-copy = Yolu kopyala
+intro-m-rename = Yeniden adlandır...
+intro-m-forget = Listeden kaldır
+intro-menu-aria = { $name } için eylemler
+intro-copied = Yol kopyalandı
+intro-forgot = { $name } listeden kaldırıldı. Klasör değiştirilmedi.
+intro-rename-aria = { $name } için yeni klasör adı
+intro-renamed = { $name } olarak yeniden adlandırıldı

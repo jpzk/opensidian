@@ -755,3 +755,31 @@ menu-move-n-items-to = Переместить элементы ({ $n }) в…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Для выделения пока недоступно: перемещайте файлы по одному
 menu-canvas-move-refused = перемещение холста отклонено
 menu-file-move-refused = перемещение файла отклонено
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Добро пожаловать в Opensidian
+intro-subtitle = Ваши заметки остаются простым Markdown в папке, которая принадлежит вам.
+intro-create = Создать хранилище
+intro-open = Открыть папку...
+intro-recent = Недавние хранилища
+intro-search = Поиск хранилищ
+intro-none = Нет подходящих хранилищ.
+intro-tip = Совет: перетащите любую папку в это окно, чтобы открыть её как хранилище.
+intro-close = Закрыть
+intro-newwin = Открыть в новом окне
+intro-newwin-aria = Открыть { $name } в новом окне
+intro-more = Другие действия
+intro-more-aria = Другие действия для { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Открыть
+intro-m-newwin = Открыть в новом окне
+intro-m-reveal = Показать в файлах
+intro-m-copy = Копировать путь
+intro-m-rename = Переименовать...
+intro-m-forget = Убрать из списка
+intro-menu-aria = Действия для { $name }
+intro-copied = Путь скопирован
+intro-forgot = { $name } убрано из списка. Папка не изменена.
+intro-rename-aria = Новое имя папки для { $name }
+intro-renamed = Переименовано в { $name }

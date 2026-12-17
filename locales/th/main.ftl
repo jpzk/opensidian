@@ -759,3 +759,31 @@ menu-move-n-items-to = ย้าย { $n } รายการไปยัง…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = ยังใช้กับรายการที่เลือกไม่ได้: ย้ายไฟล์ทีละไฟล์
 menu-canvas-move-refused = การย้ายแคนวาสถูกปฏิเสธ
 menu-file-move-refused = การย้ายไฟล์ถูกปฏิเสธ
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = ยินดีต้อนรับสู่ Opensidian
+intro-subtitle = โน้ตของคุณยังคงเป็น Markdown ธรรมดา ในโฟลเดอร์ที่คุณเป็นเจ้าของ
+intro-create = สร้างคลัง
+intro-open = เปิดโฟลเดอร์...
+intro-recent = คลังล่าสุด
+intro-search = ค้นหาคลัง
+intro-none = ไม่มีคลังที่ตรงกัน
+intro-tip = เคล็ดลับ: ลากโฟลเดอร์ใดก็ได้มาวางบนหน้าต่างนี้เพื่อเปิดเป็นคลัง
+intro-close = ปิด
+intro-newwin = เปิดในหน้าต่างใหม่
+intro-newwin-aria = เปิด { $name } ในหน้าต่างใหม่
+intro-more = ตัวเลือกเพิ่มเติม
+intro-more-aria = ตัวเลือกเพิ่มเติมสำหรับ { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = เปิด
+intro-m-newwin = เปิดในหน้าต่างใหม่
+intro-m-reveal = แสดงในไฟล์
+intro-m-copy = คัดลอกเส้นทาง
+intro-m-rename = เปลี่ยนชื่อ...
+intro-m-forget = นำออกจากรายการ
+intro-menu-aria = การทำงานสำหรับ { $name }
+intro-copied = คัดลอกเส้นทางแล้ว
+intro-forgot = นำ { $name } ออกจากรายการแล้ว โฟลเดอร์ไม่ได้ถูกเปลี่ยนแปลง
+intro-rename-aria = ชื่อโฟลเดอร์ใหม่สำหรับ { $name }
+intro-renamed = เปลี่ยนชื่อเป็น { $name } แล้ว

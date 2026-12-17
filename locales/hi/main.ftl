@@ -759,3 +759,31 @@ menu-move-n-items-to = { $n } आइटम यहाँ ले जाएँ…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = चयन के लिए अभी उपलब्ध नहीं: फ़ाइलें एक-एक करके ले जाएँ
 menu-canvas-move-refused = कैनवस ले जाना अस्वीकृत
 menu-file-move-refused = फ़ाइल ले जाना अस्वीकृत
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian में आपका स्वागत है
+intro-subtitle = आपके नोट्स सादे Markdown में रहते हैं, आपके अपने फ़ोल्डर में।
+intro-create = वॉल्ट बनाएँ
+intro-open = फ़ोल्डर खोलें...
+intro-recent = हाल के वॉल्ट
+intro-search = वॉल्ट खोजें
+intro-none = कोई वॉल्ट मेल नहीं खाता।
+intro-tip = सुझाव: किसी भी फ़ोल्डर को वॉल्ट के रूप में खोलने के लिए उसे इस विंडो पर छोड़ें।
+intro-close = बंद करें
+intro-newwin = नई विंडो में खोलें
+intro-newwin-aria = { $name } को नई विंडो में खोलें
+intro-more = और विकल्प
+intro-more-aria = { $name } के लिए और विकल्प
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = खोलें
+intro-m-newwin = नई विंडो में खोलें
+intro-m-reveal = फ़ाइलों में दिखाएँ
+intro-m-copy = पाथ कॉपी करें
+intro-m-rename = नाम बदलें...
+intro-m-forget = सूची से हटाएँ
+intro-menu-aria = { $name } के लिए कार्रवाइयाँ
+intro-copied = पाथ कॉपी हो गया
+intro-forgot = { $name } सूची से हटाया गया। फ़ोल्डर नहीं बदला गया।
+intro-rename-aria = { $name } के लिए नया फ़ोल्डर नाम
+intro-renamed = नाम बदलकर { $name } किया गया

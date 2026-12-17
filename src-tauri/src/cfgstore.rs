@@ -38,8 +38,9 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-/// MRU cap of the recent-vaults list
-pub const RECENT_MAX: usize = 8;
+/// MRU cap of the recent-vaults list. #577: 8 -> 32 — the intro screen lists the recent vaults
+/// in a card that scrolls and filters (search), so a long list is usable now (mock: 12)
+pub const RECENT_MAX: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Op {
@@ -47,6 +48,15 @@ pub enum Op {
     Set(String, Value),
     /// "last" = path, and path moved to the front of "list" (dedup, capped)
     PushRecent(String),
+    /// #577 "Remove from List": the entry leaves "list" (and "last" if it named it). The
+    /// folder is never touched; nothing else in the config changes.
+    ForgetRecent(String),
+    /// #577 "Rename...": the vault folder was renamed on disk (rename_vault) — its recent-list
+    /// entry and "last" are replaced IN PLACE, and the machine-scoped records keyed by its path
+    /// ("windows" rect, "vault_ids" id) move to the new path. The security records (trust,
+    /// spawn grants, plugin pins, agent access) are NOT moved: they are written by their own
+    /// Ops only, so the renamed vault asks again (fail closed).
+    RenameRecent { from: String, to: String },
     /// winsize: v[key][subkey] gets the FIELDS of the object (it must be one);
     /// every other field of that record, every other subkey and every other key
     /// stay as they are on disk. Two windows on two vaults never drop each
@@ -109,6 +119,17 @@ pub enum Op {
 }
 
 /// MRU push: dedup, newest first, capped — pure for testability
+/// the strings of a JSON array (anything else = empty)
+fn str_list(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+/// #577: one recent-list entry, as the screen shows it or as an older Windows build recorded it
+/// (the verbatim `\\?\D:\notes` form of `D:\notes`, main.rs shown_vault_path)
+fn same_entry(x: &str, p: &str) -> bool {
+    x == p || x.strip_prefix(r"\\?\") == Some(p)
+}
+
 pub fn push_recent(mut list: Vec<String>, path: &str) -> Vec<String> {
     list.retain(|x| x != path);
     list.insert(0, path.to_string());
@@ -206,6 +227,37 @@ pub fn apply(v: &mut Value, ops: &[Op]) {
                     .unwrap_or_default();
                 v["last"] = serde_json::json!(p);
                 v["list"] = serde_json::json!(push_recent(list, p));
+            }
+            Op::ForgetRecent(p) => {
+                let list: Vec<String> = str_list(&v["list"]).into_iter().filter(|x| !same_entry(x, p)).collect();
+                v["list"] = serde_json::json!(list);
+                if v["last"].as_str().is_some_and(|l| same_entry(l, p)) {
+                    if let Some(o) = v.as_object_mut() {
+                        o.remove("last");
+                    }
+                }
+            }
+            Op::RenameRecent { from, to } => {
+                let mut list: Vec<String> = Vec::new();
+                for x in str_list(&v["list"]) {
+                    let y = if same_entry(&x, from) { to.clone() } else { x };
+                    if !list.contains(&y) {
+                        list.push(y);
+                    }
+                }
+                v["list"] = serde_json::json!(list);
+                if v["last"].as_str().is_some_and(|l| same_entry(l, from)) {
+                    v["last"] = serde_json::json!(to);
+                }
+                for k in [crate::winsize::KEY, "vault_ids"] {
+                    if let Some(o) = v[k].as_object_mut() {
+                        if !o.contains_key(to.as_str()) {
+                            if let Some(rec) = o.remove(from.as_str()) {
+                                o.insert(to.clone(), rec);
+                            }
+                        }
+                    }
+                }
             }
             Op::MergeIn(k, sub, obj) => {
                 if !v[k.as_str()].is_object() {
@@ -425,6 +477,36 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
+
+    /// #577 Remove from List: only that entry (and "last" if it named it) goes
+    #[test]
+    fn forget_recent_drops_the_entry_only() {
+        let mut v = serde_json::json!({"last": "/v/b", "list": ["/v/a", "/v/b", "/v/c"], "windows": {"/v/b": {"w": 1}}, "theme": "dark"});
+        apply(&mut v, &[Op::ForgetRecent("/v/b".into())]);
+        assert_eq!(v, serde_json::json!({"list": ["/v/a", "/v/c"], "windows": {"/v/b": {"w": 1}}, "theme": "dark"}));
+        apply(&mut v, &[Op::ForgetRecent("/v/zz".into())]);
+        assert_eq!(v["list"], serde_json::json!(["/v/a", "/v/c"]));
+        let mut w = serde_json::json!({"list": [r"\\?\D:\n", "/x"]});
+        apply(&mut w, &[Op::ForgetRecent(r"D:\n".into())]);
+        assert_eq!(w["list"], serde_json::json!(["/x"]));
+    }
+
+    /// #577 Rename: the entry is replaced in place; window rect + vault id follow; security
+    /// records stay where they were (the renamed vault asks again)
+    #[test]
+    fn rename_recent_moves_entry_rect_and_id() {
+        let mut v = serde_json::json!({
+            "last": "/v/b", "list": ["/v/a", "/v/b", "/v/c"],
+            "windows": {"/v/b": {"w": 1}}, "vault_ids": {"/v/b": "id-b"},
+            "spawnAllow": {"/v/b": {"x": 1}}
+        });
+        apply(&mut v, &[Op::RenameRecent { from: "/v/b".into(), to: "/v/B2".into() }]);
+        assert_eq!(v["list"], serde_json::json!(["/v/a", "/v/B2", "/v/c"]));
+        assert_eq!(v["last"], "/v/B2");
+        assert_eq!(v["windows"], serde_json::json!({"/v/B2": {"w": 1}}));
+        assert_eq!(v["vault_ids"], serde_json::json!({"/v/B2": "id-b"}));
+        assert_eq!(v[crate::spawn_allow::KEY], serde_json::json!({"/v/b": {"x": 1}}));
+    }
 
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("cfgst-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));

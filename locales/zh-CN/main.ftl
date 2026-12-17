@@ -755,3 +755,31 @@ menu-move-n-items-to = 移动 { $n } 项到…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = 暂不支持多选：请逐个移动文件
 menu-canvas-move-refused = 画布移动被拒绝
 menu-file-move-refused = 文件移动被拒绝
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = 欢迎使用 Opensidian
+intro-subtitle = 你的笔记始终是纯 Markdown，保存在你自己的文件夹中。
+intro-create = 创建仓库
+intro-open = 打开文件夹...
+intro-recent = 最近的仓库
+intro-search = 搜索仓库
+intro-none = 没有匹配的仓库。
+intro-tip = 提示：将任意文件夹拖放到此窗口，即可将其作为仓库打开。
+intro-close = 关闭
+intro-newwin = 在新窗口中打开
+intro-newwin-aria = 在新窗口中打开 { $name }
+intro-more = 更多选项
+intro-more-aria = { $name } 的更多选项
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = 打开
+intro-m-newwin = 在新窗口中打开
+intro-m-reveal = 在文件管理器中显示
+intro-m-copy = 复制路径
+intro-m-rename = 重命名...
+intro-m-forget = 从列表中移除
+intro-menu-aria = { $name } 的操作
+intro-copied = 路径已复制
+intro-forgot = 已将 { $name } 从列表中移除。文件夹未被更改。
+intro-rename-aria = { $name } 的新文件夹名称
+intro-renamed = 已重命名为 { $name }

@@ -755,3 +755,31 @@ menu-move-n-items-to = { $n } 項目を移動…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = 選択範囲にはまだ使えません：ファイルを1つずつ移動してください
 menu-canvas-move-refused = キャンバスの移動が拒否されました
 menu-file-move-refused = ファイルの移動が拒否されました
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian へようこそ
+intro-subtitle = ノートはあなたのフォルダーに、プレーンな Markdown のまま保存されます。
+intro-create = 保管庫を作成
+intro-open = フォルダーを開く...
+intro-recent = 最近の保管庫
+intro-search = 保管庫を検索
+intro-none = 一致する保管庫はありません。
+intro-tip = ヒント: フォルダーをこのウィンドウにドロップすると、保管庫として開けます。
+intro-close = 閉じる
+intro-newwin = 新しいウィンドウで開く
+intro-newwin-aria = { $name } を新しいウィンドウで開く
+intro-more = その他のオプション
+intro-more-aria = { $name } のその他のオプション
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = 開く
+intro-m-newwin = 新しいウィンドウで開く
+intro-m-reveal = ファイルで表示
+intro-m-copy = パスをコピー
+intro-m-rename = 名前を変更...
+intro-m-forget = リストから削除
+intro-menu-aria = { $name } の操作
+intro-copied = パスをコピーしました
+intro-forgot = { $name } をリストから削除しました。フォルダーは変更されていません。
+intro-rename-aria = { $name } の新しいフォルダー名
+intro-renamed = { $name } に名前を変更しました

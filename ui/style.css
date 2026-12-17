@@ -1116,72 +1116,120 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .status > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .status[hidden] { display: none }
 
-/* vault picker */
-#picker { position: fixed; inset: 0; background: var(--bg-base); z-index: 10;
-          display: flex; align-items: center; justify-content: center }
+/* vault picker = #577 INTRO SCREEN: it fills the window (no card, no backdrop: #picker IS the screen and
+   tracks every resize through inset:0). NO THEMES: its colours are OUR base light/dark tokens written out
+   as literals (light block / dark block of this sheet: background-secondary, background-primary,
+   modifier-border, text-normal/muted/faint, secondary-alt), keyed only off :root[data-theme]; vault
+   theme + snippet sheets are switched off while it shows (main.js pickerCssGate). Accent = ours. */
+#picker { --pk-bg: #1c1c1c; --pk-card: #282828; --pk-line: #333333; --pk-ink: #dadada; --pk-muted: #b3b3b3;
+          --pk-faint: #8a8a8a; --pk-btn: #333333; --pk-btn-hover: #3d3d3d; --pk-field: #282828;
+          --pk-hover: rgba(255, 255, 255, .067); --pk-menu: #2a2a2a; --pk-shadow: rgba(0, 0, 0, .5);
+          --pk-accent: hsl(var(--accent-h, 258), var(--accent-s, 88%), var(--accent-l, 66%));
+          --pk-focus: var(--pk-accent);
+          position: fixed; inset: 0; z-index: 10; margin: 0; overflow: auto;
+          background: var(--pk-bg); color: var(--pk-ink);
+          font: 14px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: normal; text-align: start;
+          display: flex; align-items: safe center; justify-content: center }
+:root[data-theme="light"] #picker { --pk-bg: #f6f6f6; --pk-card: #ffffff; --pk-line: #e4e4e4; --pk-ink: #222222;
+          --pk-muted: #5c5c5c; --pk-faint: #8a8a8a; --pk-btn: #e5e5e5; --pk-btn-hover: #dadada; --pk-field: #ebebeb;
+          --pk-hover: rgba(0, 0, 0, .045); --pk-menu: #ffffff; --pk-shadow: rgba(0, 0, 0, .16) }
 #picker[hidden] { display: none }
-#pcard { width: 480px; max-width: calc(100% - 24px); background: var(--bg-elevated);   /* R22: never wider than the window */
-         border-radius: 10px;
-         padding: 28px; position: relative }
-/* startscr: logo LEFT of the name, the pair centred as one row (operator 2026-10-10) */
-#ptitle { display: flex; align-items: center; justify-content: center; gap: 14px;   /* #491: ~0.75x the cap height */
-          font-size: 26px; font-weight: var(--font-bold, 700); line-height: 36px;   /* #59: picker title = our titlebar title (stock --titlebar-text-weight) */
-          margin-bottom: 20px }
-#plogo { width: 39px; height: 39px; flex-shrink: 0; display: block;   /* #491: ~2.05x the cap height (Inter cap 0.727em = 18.9px) */
-         transform: translateY(-0.75px) }
-/* #491: align-items: center puts the logo centre on the line-box centre. At 1280x800 the baseline lands on
-   326.5, so the nominal cap (18.9px) centres 0.45px above the line-box centre, and the rasterised cap (20px ink,
-   whole pixels) centres 1px above it. -0.75px puts the logo centre between the two, within 0.3px of each. */
-/* #491: the wordmark is set in the bundled Inter (OFL, ui/fonts/Inter-Variable.woff2), never the theme or
-   interface font. Inter's cap-height centre equals its ascent/descent box centre, so align-items: center
-   puts the logo's centre within a pixel of the middle of the "O" (#plogo above takes up the rest). Tracking -0.02em = Inter's own display tracking at 26px. */
-#ptname { display: block; min-width: 0; font-family: "Inter", sans-serif; font-weight: 700; letter-spacing: -0.02em }
-/* startscr: #p-actions spans 10px into the card padding on both sides (padding gives the rows back
-   the content edges) so #p-recent, which reaches into that band, never overflows its parent */
-#p-actions { margin: 0 -10px; padding: 0 10px }
-.prow { display: flex; align-items: center; gap: 12px; padding: 14px 0;
-        border-top: 1px solid var(--bg-surface) }
-.ptext { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere }   /* long text wraps, never squeezes the button */
-.ptext span { color: var(--text-chrome-muted); font-size: 12px }
-.prow button, #p-go, #p-gonew { background: var(--bg-button-primary); color: var(--text-on-accent); border: 0;
-        border-radius: 5px; padding: 8px 6px; cursor: pointer }
-/* startscr: every action button one fixed width -> right edges on one line, centred on the row */
-.prow button { width: 100px; flex: 0 0 100px }
+#picker :is(button, input) { font: inherit; color: inherit; letter-spacing: normal; text-transform: none; box-shadow: none }
+#picker :focus { outline: none }
+#picker :focus-visible { outline: 2px solid var(--pk-focus); outline-offset: 2px }
+/* the centred column: logo, title, subtitle, buttons, Recent Vaults header, the list, the tip. It never
+   grows past the window: the LIST shrinks and scrolls inside its card while everything else stays. */
+#pcard { width: 520px; max-width: calc(100% - 48px); max-height: 100%; box-sizing: border-box;
+         padding: 40px 0 20px; display: flex; flex-direction: column; align-items: stretch; min-height: 0;
+         background: none; border: 0; border-radius: 0; position: static }
+#ptitle { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 0; flex: 0 0 auto }
+#plogo { width: 96px; height: 96px; display: block; flex-shrink: 0 }
+#ptname { margin: 0; font-size: 28px; line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; text-align: center;
+          font-family: "Inter", sans-serif; color: var(--pk-ink) }
+#psubt { margin: 8px 0 0; text-align: center; color: var(--pk-muted); font-size: 15px; flex: 0 0 auto }
+#p-actions { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; margin: 0; padding: 0 }
+#p-main { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 26px 0 34px; flex: 0 0 auto }
+#p-main button { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 20px; border: 0;
+                 border-radius: 18px; font-weight: 600; font-size: 14px; cursor: pointer; white-space: nowrap;
+                 background: var(--pk-btn); color: var(--pk-ink) }
+#p-main button:hover { background: var(--pk-btn-hover) }
+#p-main #p-create { background: var(--pk-accent); color: #ffffff }
+#p-main #p-create:hover { filter: brightness(1.08) }
+#p-main svg { flex-shrink: 0; display: block }
+#p-rhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; flex: 0 0 auto }
+#p-rtitle { margin: 0; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--pk-ink) }
+#p-count { font-weight: 400; color: var(--pk-muted) }
+#p-find { display: flex; align-items: center; gap: 6px; width: 190px; max-width: 50%; height: 28px; box-sizing: border-box;
+          padding: 0 8px; border-radius: 6px; background: var(--pk-field); color: var(--pk-muted) }
+#p-find:focus-within { outline: 2px solid var(--pk-focus); outline-offset: 0 }
+#p-find svg { flex-shrink: 0 }
+#p-search { flex: 1; min-width: 0; background: none; border: 0; padding: 0; height: 100%; font-size: 13px; color: var(--pk-ink) }
+#p-search:focus-visible { outline: none }
+#p-search::placeholder { color: var(--pk-muted); opacity: 1 }
+/* the card: rows separated by rules, the card scrolls (its header, the buttons and the tip do not) */
+#p-recent { list-style: none; margin: 0; padding: 0; flex: 0 1 auto; min-height: 58px; overflow-y: auto; overscroll-behavior: contain;
+            background: var(--pk-card); border: 1px solid var(--pk-line); border-radius: 8px }
+#p-recent[hidden] { display: none }
+#p-recent li { display: flex; align-items: center; gap: 4px; padding: 9px 8px 9px 16px; padding-inline: 16px 8px; cursor: pointer;
+               border-top: 1px solid var(--pk-line); position: relative; font-size: 13px; min-height: 56px; box-sizing: border-box }
+#p-recent li:first-child { border-top: 0 }
+#p-recent li[hidden] { display: none }
+#p-recent li:hover { background: var(--pk-hover) }
+#p-recent li:focus-visible { outline-offset: -2px }
+#p-recent li.p-menu-on { background: var(--pk-hover) }
+#p-recent .pr-t { flex: 1; min-width: 0; display: flex; flex-direction: column }
+#p-recent .pr-t b { font-weight: 600; overflow-wrap: anywhere }
+#p-recent .pr-t span { color: var(--pk-muted); font-size: 11.5px; overflow-wrap: anywhere;
+                       unicode-bidi: isolate; text-align: start }
+#p-recent :is(.p-newwin, .p-more) { flex: 0 0 30px; width: 30px; height: 30px; border: 0; border-radius: 15px; background: none;
+            color: var(--pk-muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0 }
+#p-recent :is(.p-newwin, .p-more):hover, #p-recent .p-more[aria-expanded="true"] { background: var(--pk-hover); color: var(--pk-ink) }
+#p-recent :is(.p-newwin, .p-more) svg { display: block }
+#p-none { margin: 0; padding: 18px; text-align: center; color: var(--pk-muted); font-size: 13px;
+          background: var(--pk-card); border: 1px solid var(--pk-line); border-radius: 8px }
+#p-none[hidden] { display: none }
+#p-note { min-height: 0; margin: 8px 0 0; color: var(--accent-red, #e5484d); font-size: 12px; text-align: center; flex: 0 0 auto }
+#p-note:empty { display: none }
+#p-note[data-kind="info"] { color: var(--pk-muted) }
+/* the row menu (main.js pRowMenu): fixed at the ⋮ button / the pointer, the screen's colours */
+#p-menu { position: fixed; z-index: 11; min-width: 210px; padding: 4px; box-sizing: border-box; display: flex; flex-direction: column;
+          background: var(--pk-menu); color: var(--pk-ink); border: 1px solid var(--pk-line); border-radius: 8px;
+          box-shadow: 0 8px 24px var(--pk-shadow); font-size: 13px }
+#p-menu [role="menuitem"] { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%;
+          padding: 5px 10px; border: 0; border-radius: 4px; background: none; cursor: pointer; text-align: start; white-space: nowrap }
+#p-menu [role="menuitem"]:is(:hover, :focus) { background: var(--pk-hover) }
+#p-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--pk-focus); outline-offset: -2px }
+#p-menu [data-act="forget"] { color: var(--accent-red, #e5484d) }
+#p-menu kbd { font: inherit; font-size: 11.5px; color: var(--pk-faint); background: none; border: 0; padding: 0; box-shadow: none }
+#p-menu .p-msep { height: 1px; margin: 4px 6px; background: var(--pk-line) }
+/* Rename...: the editor that takes the name's place in the row */
+#p-recent .p-ren { font: inherit; font-weight: 600; font-size: 13px; color: var(--pk-ink); background: var(--pk-field);
+          border: 1px solid var(--pk-focus); border-radius: 4px; padding: 1px 6px; margin: -2px 0 1px; min-width: 0; box-sizing: border-box }
+#p-tip { margin: 16px 0 0; text-align: center; color: var(--pk-muted); font-size: 12px; flex: 0 0 auto }
+/* the Create / Open sub-view (folder browser) keeps its controls, in the screen's colours */
+#p-sub { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; margin-top: 26px;
+         background: var(--pk-card); border: 1px solid var(--pk-line); border-radius: 8px; padding: 16px }
+#p-sub[hidden] { display: none }
+#p-go, #p-gonew { background: var(--pk-accent); color: #ffffff; border: 0; border-radius: 5px; padding: 8px 6px; cursor: pointer }
 #p-btns button { width: 132px; flex: 0 0 132px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-#p-back { background: var(--bg-surface); color: var(--text-chrome); border: 0; border-radius: 5px;
+#p-back, #p-browse { background: var(--pk-btn); color: var(--pk-ink); border: 0; border-radius: 5px;
           padding: 8px 6px; cursor: pointer }
-#p-btns { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px }
-#p-name, #p-path { width: 100%; background: var(--bg-sidebar); color: var(--text-chrome);
-        border: 1px solid var(--border); border-radius: 5px; padding: 8px;
+#p-btns { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap }
+#p-name, #p-path { width: 100%; box-sizing: border-box; background: var(--pk-field); color: var(--pk-ink);
+        border: 1px solid var(--pk-line); border-radius: 5px; padding: 8px;
         margin: 6px 0; outline: none; font-size: 13px }
-#p-dirs { list-style: none; height: 180px; overflow-y: auto;
-          border: 1px solid var(--bg-surface); border-radius: 5px; margin: 6px 0 }
+#p-dirs { list-style: none; height: 180px; min-height: 60px; flex: 0 1 180px; overflow-y: auto; padding: 0;
+          border: 1px solid var(--pk-line); border-radius: 5px; margin: 6px 0 }
 #p-dirs li { padding: 4px 10px; cursor: pointer; font-size: 13px }
-#p-dirs li:hover { background: var(--bg-surface) }
-#p-err { color: var(--accent-red); font-size: 12px; min-height: 18px }
-/* R1.6 recent-vault rows: empty list collapses to just the top border */
-/* startscr: the list box reaches 10px into the card padding so its rows' TEXT sits on the .prow text column */
-#p-recent { list-style: none; margin: 0 -10px; padding: 5px 0 4px;
-            /* the top rule stays on the card content edges, like the .prow rules */
-            background: linear-gradient(var(--bg-surface), var(--bg-surface)) 10px 0 / calc(100% - 20px) 1px no-repeat;
-            max-height: 150px; overflow-y: auto }
-#p-recent li { padding: 6px 10px; cursor: pointer; border-radius: 5px; position: relative;
-               display: flex; flex-direction: column; font-size: 13px }
-#p-recent li:hover { background: var(--bg-surface) }
-#p-recent li span { color: var(--text-chrome-muted); font-size: 11px }
-/* vaultbleed: "open in new window" on a recent row (only in an open vault) */
-#p-recent .p-newwin { position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%);
-            background: none; border: 0; color: var(--text-chrome-muted); cursor: pointer; font-size: 15px }
-#p-recent .p-newwin:hover { color: var(--text-chrome) }
-/* bug-ui #14: the picker close X is the same control as Settings' #sclose — same 12px stroked svg,
-   same button box, same muted colour + hover, and the same place relative to its card's edge:
-   #sclose sits 1px border + 12px header padding from the right, centred in the 35px header below the
-   1px top border (centre 18.5px). #pcard has no border, so the numbers are written out. */
-#p-close { position: absolute; top: 18.5px; inset-inline-end: 13px; transform: translateY(-50%); background: none;
-           border: 0; color: var(--text-chrome-muted); font-size: 14px; cursor: pointer;
+#p-dirs li:hover { background: var(--pk-hover) }
+#p-err { color: var(--accent-red, #e5484d); font-size: 12px; min-height: 18px }
+/* the close X (only when the screen was opened from an open vault): top corner, under the window controls */
+#picker #p-close { position: absolute; top: 42px; inset-inline-end: 13px; width: 24px; height: 17px; padding: 0; border-radius: 4px;   /* bug-ui #14 (#picker-scoped: the #picker :is(button, input) reset, specificity 1,0,1, would otherwise force color: inherit = ink): #sclose's metrics, 10 px under the 32 px window-controls strip */
+           background: none; border: 0; color: var(--pk-muted); cursor: pointer;
            display: inline-flex; align-items: center; justify-content: center }
+#picker #p-close[hidden] { display: none }
 #p-close svg { display: block }
-#p-close:hover { color: var(--text-chrome) }
+#picker #p-close:hover { color: var(--pk-ink); background: var(--pk-hover) }
 #bar button svg, #bmbar button svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; margin: 0 auto }
 #bar button svg[stroke-width="2"], #bmbar button svg[stroke-width="2"] { stroke-width: var(--icon-m-stroke-width, 2) }
 #vswitch svg { width: 13px; height: 13px; vertical-align: -2px; margin-inline-end: 6px }
@@ -1434,10 +1482,9 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
    default an empty cssTheme falls back to (#96: "" and "Use theme: <default>" paint one look), so only the base
    sheet (no theme painting at all) does not move. #pcard gets no border:
    it has none, and its geometry is pinned (see #pcard above). */
-:root[data-vthemecompat] :is(#picker > #pcard, .rnmc > #rnbox, #ulbox > #ulcard, #delbox > #delcard) { background-color: var(--modal-background, var(--background-primary, var(--bg-elevated))) }
+:root[data-vthemecompat] :is(.rnmc > #rnbox, #ulbox > #ulcard, #delbox > #delcard) { background-color: var(--modal-background, var(--background-primary, var(--bg-elevated))) }
 :root[data-vthemecompat] :is(.rnmc > #rnbox, #ulbox > #ulcard, #delbox > #delcard) { border-color: var(--modal-border-color, var(--border)); border-width: var(--modal-border-width, var(--border-width, 1px)) }
 :root[data-vthemecompat] :is(#ulbtns button, #del-no) { background-color: var(--interactive-normal, var(--bg-button-plain)); color: var(--text-normal, var(--bg-base)) }
-:root[data-vthemecompat] #p-create.mod-cta { background-color: var(--interactive-accent, var(--bg-button-primary)); color: var(--text-on-accent) }
 :root[data-vthemecompat] #del-yes.mod-cta.mod-destructive { background-color: var(--background-modifier-error, var(--text-banner-error)); color: var(--text-on-accent, var(--bg-base)) }
 :root[data-vthemecompat] #delsay.mod-warning { color: var(--text-warning, var(--text-quiet)) }
 /* #59 slice 2 (tabs) stock derivation, same SCOPE as the dialog rules above: stock app.css derives the tab strip
@@ -3001,6 +3048,7 @@ html.os-mac #stabs { padding-top: 30px }
    carries a dir (the note contains RTL text, Ed.bidiExt); fence rows get dir="ltr" there. */
 [dir="rtl"] .mhint, [dir="rtl"] .hkkey { direction: ltr; unicode-bidi: isolate }
 [dir="rtl"] #apath, [dir="rtl"] #p-path, [dir="rtl"] #bme-path { direction: ltr }
+[dir="rtl"] #p-recent .pr-t span { text-align: right }   /* #577: the LTR-isolated path sits on the row's start (right) edge, under the name */
 .cm-editor[dir="rtl"] .code, .cm-line[dir] .code { direction: ltr; unicode-bidi: isolate }
 
 /* goal update-check: the automatic check's toast (ui/main.js updToast) — stock's inverted notice
@@ -3014,3 +3062,14 @@ html.os-mac #stabs { padding-top: 30px }
 #updtoast button:hover { opacity: 1 }
 #updtoast .updclose { border: 0; padding: 0 4px; font-size: 16px; line-height: 1 }
 [dir="rtl"] #updtoast { right: auto; left: 12px; padding: 8px 12px 8px 8px }   /* app-i18n RTL: the update toast sits on the start edge */
+/* #577 intro screen: the window-controls strip sits on the screen's own background (no titlebar box),
+   colours = the picker's literal light/dark palette, never a theme var (html.pk-on set by main.js pickerCssGate) */
+html.pk-on #wframe { background: transparent; z-index: 210 }
+html.pk-on #wframe button { color: #b3b3b3 }
+html.pk-on #wframe button:hover { background: rgba(255, 255, 255, .067); color: #dadada }
+html.pk-on #wframe button:focus-visible, html.pk-on #wframe button:focus { outline-color: hsl(var(--accent-h, 258), var(--accent-s, 88%), var(--accent-l, 66%)); color: #dadada }
+html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
+:root[data-theme="light"].pk-on #wframe button { color: #5c5c5c }
+:root[data-theme="light"].pk-on #wframe button:hover { background: rgba(0, 0, 0, .045); color: #222222 }
+:root[data-theme="light"].pk-on #wframe button:focus-visible, :root[data-theme="light"].pk-on #wframe button:focus { color: #222222 }
+:root[data-theme="light"].pk-on #wf-close:hover { background: #e93147; color: #ffffff }

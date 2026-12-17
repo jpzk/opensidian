@@ -759,3 +759,31 @@ menu-move-n-items-to = Déplacer { $n } éléments vers…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Pas encore disponible pour une sélection : déplacez les fichiers un par un
 menu-canvas-move-refused = déplacement du canevas refusé
 menu-file-move-refused = déplacement du fichier refusé
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Bienvenue dans Opensidian
+intro-subtitle = Vos notes restent du Markdown simple, dans un dossier qui vous appartient.
+intro-create = Créer un coffre
+intro-open = Ouvrir un dossier...
+intro-recent = Coffres récents
+intro-search = Rechercher des coffres
+intro-none = Aucun coffre ne correspond.
+intro-tip = Astuce : déposez un dossier sur cette fenêtre pour l’ouvrir comme coffre.
+intro-close = Fermer
+intro-newwin = Ouvrir dans une nouvelle fenêtre
+intro-newwin-aria = Ouvrir { $name } dans une nouvelle fenêtre
+intro-more = Plus d’options
+intro-more-aria = Plus d’options pour { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Ouvrir
+intro-m-newwin = Ouvrir dans une nouvelle fenêtre
+intro-m-reveal = Afficher dans les fichiers
+intro-m-copy = Copier le chemin
+intro-m-rename = Renommer...
+intro-m-forget = Retirer de la liste
+intro-menu-aria = Actions pour { $name }
+intro-copied = Chemin copié
+intro-forgot = { $name } retiré de la liste. Le dossier n’a pas été modifié.
+intro-rename-aria = Nouveau nom de dossier pour { $name }
+intro-renamed = Renommé en { $name }

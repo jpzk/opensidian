@@ -759,3 +759,31 @@ menu-move-n-items-to = نقل { $n } عناصر إلى...
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = غير متاح للتحديد بعد: انقل الملفات واحدًا تلو الآخر
 menu-canvas-move-refused = رُفض نقل اللوحة
 menu-file-move-refused = رُفض نقل الملف
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = مرحبًا بك في Opensidian
+intro-subtitle = تبقى ملاحظاتك بصيغة Markdown بسيطة، في مجلد تملكه.
+intro-create = إنشاء خزنة
+intro-open = فتح مجلد...
+intro-recent = الخزائن الأخيرة
+intro-search = البحث في الخزائن
+intro-none = لا توجد خزنة مطابقة.
+intro-tip = نصيحة: أفلِت أي مجلد على هذه النافذة لفتحه كخزنة.
+intro-close = إغلاق
+intro-newwin = فتح في نافذة جديدة
+intro-newwin-aria = فتح { $name } في نافذة جديدة
+intro-more = خيارات إضافية
+intro-more-aria = خيارات إضافية لـ { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = فتح
+intro-m-newwin = فتح في نافذة جديدة
+intro-m-reveal = إظهار في الملفات
+intro-m-copy = نسخ المسار
+intro-m-rename = إعادة التسمية...
+intro-m-forget = إزالة من القائمة
+intro-menu-aria = إجراءات لـ { $name }
+intro-copied = تم نسخ المسار
+intro-forgot = تمت إزالة { $name } من القائمة. لم يتغيّر المجلد.
+intro-rename-aria = اسم المجلد الجديد لـ { $name }
+intro-renamed = تمت إعادة التسمية إلى { $name }

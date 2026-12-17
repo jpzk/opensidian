@@ -759,3 +759,31 @@ menu-move-n-items-to = انتقال { $n } مورد به...
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = هنوز برای انتخاب در دسترس نیست: فایل‌ها را یکی‌یکی منتقل کنید
 menu-canvas-move-refused = انتقال بوم رد شد
 menu-file-move-refused = انتقال فایل رد شد
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = به Opensidian خوش آمدید
+intro-subtitle = یادداشت‌های شما به‌صورت Markdown ساده، در پوشه‌ای که مال شماست، می‌مانند.
+intro-create = ساخت گاوصندوق
+intro-open = باز کردن پوشه...
+intro-recent = گاوصندوق‌های اخیر
+intro-search = جست‌وجوی گاوصندوق‌ها
+intro-none = هیچ گاوصندوقی مطابقت ندارد.
+intro-tip = نکته: هر پوشه‌ای را روی این پنجره رها کنید تا به‌عنوان گاوصندوق باز شود.
+intro-close = بستن
+intro-newwin = باز کردن در پنجرهٔ جدید
+intro-newwin-aria = باز کردن { $name } در پنجرهٔ جدید
+intro-more = گزینه‌های بیشتر
+intro-more-aria = گزینه‌های بیشتر برای { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = باز کردن
+intro-m-newwin = باز کردن در پنجرهٔ جدید
+intro-m-reveal = نمایش در فایل‌ها
+intro-m-copy = کپی مسیر
+intro-m-rename = تغییر نام...
+intro-m-forget = حذف از فهرست
+intro-menu-aria = کارها برای { $name }
+intro-copied = مسیر کپی شد
+intro-forgot = { $name } از فهرست حذف شد. پوشه تغییری نکرد.
+intro-rename-aria = نام پوشهٔ جدید برای { $name }
+intro-renamed = نام به { $name } تغییر کرد

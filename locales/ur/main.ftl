@@ -759,3 +759,31 @@ menu-move-n-items-to = { $n } آئٹمز منتقل کریں...
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = انتخاب کے لیے ابھی دستیاب نہیں: فائلیں ایک ایک کر کے منتقل کریں
 menu-canvas-move-refused = کینوس کی منتقلی مسترد
 menu-file-move-refused = فائل کی منتقلی مسترد
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Opensidian میں خوش آمدید
+intro-subtitle = آپ کے نوٹس سادہ Markdown میں رہتے ہیں، آپ کے اپنے فولڈر میں۔
+intro-create = والٹ بنائیں
+intro-open = فولڈر کھولیں...
+intro-recent = حالیہ والٹس
+intro-search = والٹس تلاش کریں
+intro-none = کوئی والٹ مماثل نہیں۔
+intro-tip = مشورہ: کسی بھی فولڈر کو والٹ کے طور پر کھولنے کے لیے اسے اس ونڈو پر چھوڑیں۔
+intro-close = بند کریں
+intro-newwin = نئی ونڈو میں کھولیں
+intro-newwin-aria = { $name } کو نئی ونڈو میں کھولیں
+intro-more = مزید اختیارات
+intro-more-aria = { $name } کے لیے مزید اختیارات
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = کھولیں
+intro-m-newwin = نئی ونڈو میں کھولیں
+intro-m-reveal = فائلوں میں دکھائیں
+intro-m-copy = پاتھ کاپی کریں
+intro-m-rename = نام تبدیل کریں...
+intro-m-forget = فہرست سے ہٹائیں
+intro-menu-aria = { $name } کے لیے اقدامات
+intro-copied = پاتھ کاپی ہو گیا
+intro-forgot = { $name } فہرست سے ہٹا دیا گیا۔ فولڈر تبدیل نہیں ہوا۔
+intro-rename-aria = { $name } کے لیے نیا فولڈر نام
+intro-renamed = نام بدل کر { $name } کر دیا گیا

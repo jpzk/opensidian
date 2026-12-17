@@ -755,3 +755,31 @@ menu-move-n-items-to = Mover { $n } elementos a…
 menu-not-available-for-a-selection-yet-move-the-files-one-by-one = Aún no disponible para una selección: mueve los archivos uno a uno
 menu-canvas-move-refused = movimiento del lienzo rechazado
 menu-file-move-refused = movimiento del archivo rechazado
+
+## #577 intro screen (ui/index.html #picker, ui/main.js loadRecent)
+intro-welcome = Te damos la bienvenida a Opensidian
+intro-subtitle = Tus notas siguen siendo Markdown simple, en una carpeta que es tuya.
+intro-create = Crear bóveda
+intro-open = Abrir carpeta...
+intro-recent = Bóvedas recientes
+intro-search = Buscar bóvedas
+intro-none = Ninguna bóveda coincide.
+intro-tip = Consejo: suelta cualquier carpeta en esta ventana para abrirla como bóveda.
+intro-close = Cerrar
+intro-newwin = Abrir en una ventana nueva
+intro-newwin-aria = Abrir { $name } en una ventana nueva
+intro-more = Más opciones
+intro-more-aria = Más opciones para { $name }
+
+## #577 intro screen row menu (ui/main.js pRowMenu / pRename / pForget)
+intro-m-open = Abrir
+intro-m-newwin = Abrir en una ventana nueva
+intro-m-reveal = Mostrar en archivos
+intro-m-copy = Copiar ruta
+intro-m-rename = Renombrar...
+intro-m-forget = Quitar de la lista
+intro-menu-aria = Acciones para { $name }
+intro-copied = Ruta copiada
+intro-forgot = { $name } se quitó de la lista. La carpeta no se modificó.
+intro-rename-aria = Nuevo nombre de carpeta para { $name }
+intro-renamed = Renombrado a { $name }
