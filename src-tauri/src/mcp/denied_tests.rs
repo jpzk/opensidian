@@ -302,7 +302,10 @@ fn always_deny_persists_exactly_the_key() {
     assert_eq!(after.vault(V).ask_deny, vec!["note_read:Private".to_string()]);
     let mut same = after.clone();
     same.vaults.get_mut(V).unwrap().ask_deny.clear();
-    assert_eq!(same, before);
+    // #563: every write runs the per-vault migration first, so the marker is set; the
+    // entries themselves (served included: global ON + served = on) are unchanged
+    assert!(!before.per_vault && after.per_vault);
+    assert_eq!(same.vaults, before.vaults);
 }
 
 #[test]

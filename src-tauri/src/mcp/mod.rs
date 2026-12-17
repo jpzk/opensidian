@@ -8,12 +8,14 @@ pub mod cfg;
 pub mod sock;
 pub mod bridge;
 pub mod host;
-#[cfg(unix)]
 pub mod http;
-#[cfg(unix)]
 pub mod server;
+#[cfg(windows)]
+pub mod pipe_win;
 #[cfg(test)]
 mod page_consent_red;
+#[cfg(test)]
+mod pervault_red;
 #[cfg(test)]
 mod page_consent_tests;
 pub mod denied;

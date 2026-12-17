@@ -5,7 +5,7 @@
    - Stored in the app config through cfgstore, NEVER in a vault's .obsidian/: a synced,
      shared or downloaded vault must not be able to switch agent access on or raise its
      mode. Nothing under a vault is read here.
-   - Shape: {"enabled": bool, "vaults": {"<vault id>": {"folder": "<ino>:<birth ns>",
+   - Shape: {"perVault": true, "enabled": bool (legacy), "vaults": {"<vault id>": {"folder": "<ino>:<birth ns>",
      "served": bool, "mode": "read"|"suggest"|"edit", "toolsOff": [name...],
      "commands": [id...], "include": [folder...], "exclude": [folder...],
      "tcp": {"on": bool, "port": u16 (absent = auto), "bind": ip, "network": bool,
@@ -13,13 +13,22 @@
      The vault id is filehist::vault_id (sha256 of the canonical vault path, derived in
      Rust), so a page can never name another vault.
    - Each vault has its own entry and is served only when its own "served" is on (default
-     off) AND the master "enabled" is on. The master switch is a kill switch: turning it off
-     turns every vault off; turning it on serves no vault by itself.
+     off). There is no master switch any more (#563): the Settings switch is the open
+     vault's own, and turning vault A on never serves vault B.
+   - MIGRATION (never widen): a config without the marker "perVault": true was written by a
+     build with the master switch "enabled", where a vault was served only when BOTH the
+     master switch and its own "served" were on. Such a config is read with exactly that
+     rule (Access::from_cfg, migrate), so each vault keeps what it had and nothing more:
+     master on + vault switched on (consented) -> on; master on + vault never switched on ->
+     off; master off -> every vault off. The first write (agent_sync makes one at boot:
+     Change::Migrate) stores that result as each vault's "served" and sets the marker; from
+     then on "enabled" is never read. It stays on disk unchanged, so an older build (which
+     reads enabled && served) still serves at most what this one does.
    - An entry is BOUND to the folder it was made for ("folder" = plugins::dir_identity:
      inode + birth time), the way plugin trust is: another folder at the same path (same id)
      inherits nothing, and a folder without an identity is never served. An entry from
      before per-vault access (no "folder") is honoured as it was — served when the master
-     switch was on — and bound on the first boot of that vault (bind_legacy), like
+     switch was on (MIGRATION) — and bound on the first boot of that vault (bind_legacy), like
      plugins::bind_legacy.
    - Written only by cfgstore Op::Agent(Change) after `validate`; a generic write naming
      the key (Set / SetIn / MergeIn / InsertIn) is refused in cfgstore::apply, like the
@@ -163,7 +172,10 @@ pub struct VaultAccess {
 /// the whole stored state
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Access {
-    pub enabled: bool,
+    /// the marker "perVault" was on disk: the stored "served" values are per vault already
+    /// (false = read through the old master switch; Change::Migrate stores the result)
+    pub per_vault: bool,
+    /// each vault's entry; its "served" is the ONLY switch that serves it
     pub vaults: std::collections::BTreeMap<String, VaultAccess>,
 }
 
@@ -186,9 +198,10 @@ impl Key {
 /// (the window's own vault id), never taken from the page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Change {
-    /// the master switch (off = every vault off)
-    Enabled(bool),
-    /// this vault's own switch; on also turns the master switch on
+    /// store the per-vault result of the old master switch (MIGRATION) and the marker; Rust's
+    /// own bookkeeping at boot, never from a page. Changes nothing a vault is served.
+    Migrate,
+    /// this vault's own switch (the Settings top switch): on serves this vault and no other
     Served { vault: String, on: bool },
     /// bind the vault's entry to its folder identity (first boot / a new folder at the path)
     Bind { vault: String, folder: String },
@@ -213,10 +226,10 @@ pub enum Change {
 }
 
 impl Change {
-    /// the vault a per-vault change is for (None = the master switch)
+    /// the vault a per-vault change is for (None = Migrate, which is for none)
     pub fn vault(&self) -> Option<&str> {
         match self {
-            Change::Enabled(_) => None,
+            Change::Migrate => None,
             Change::Served { vault, .. }
             | Change::Bind { vault, .. }
             | Change::Mode { vault, .. }
@@ -301,16 +314,36 @@ fn tcp_of(v: &Value) -> Tcp {
     Tcp { on: v["on"].as_bool() == Some(true), port, bind, network, token, token_created, hosts, origins }
 }
 
-/// one stored entry; `enabled` = the master switch, which decides an old entry's
-/// "served" (one written before per-vault access, without "folder" or "served")
-fn vault_of(v: &Value, enabled: bool) -> VaultAccess {
+/// THE migration rule (pure): whether a stored entry is served. `legacy` = Some(the old
+/// master switch "enabled") for a config without the "perVault" marker, None after it.
+/// Before the marker a vault was served only with the master switch AND its own "served"
+/// on (an entry from before per-vault access, with neither "folder" nor "served", counted
+/// as on), so that is what it keeps: never more. After the marker only its own "served"
+/// counts, and an entry without one is off.
+pub fn served_of(v: &Value, legacy: Option<bool>) -> bool {
+    match legacy {
+        None => v["served"].as_bool() == Some(true),
+        Some(enabled) => {
+            let own = match v["served"].as_bool() {
+                Some(s) => s,
+                None => v.is_object() && v.get("folder").is_none(),
+            };
+            enabled && own
+        }
+    }
+}
+
+/// the marker: the stored "served" values are per vault (written by Change::Migrate)
+fn per_vault_of(a: &Value) -> bool {
+    a["perVault"].as_bool() == Some(true)
+}
+
+/// one stored entry; `legacy` as in served_of
+fn vault_of(v: &Value, legacy: Option<bool>) -> VaultAccess {
     let mode = v["mode"].as_str().and_then(Mode::parse).unwrap_or_default();
     // a malformed "folder" binds the entry to no folder at all (never honoured), not to every one
     let folder = v.get("folder").map(|f| f.as_str().filter(|f| folder_ok(f)).unwrap_or("").to_string());
-    let served = match v["served"].as_bool() {
-        Some(s) => s,
-        None => v.is_object() && v.get("folder").is_none() && enabled,
-    };
+    let served = served_of(v, legacy);
     VaultAccess {
         served,
         folder,
@@ -327,12 +360,14 @@ fn vault_of(v: &Value, enabled: bool) -> VaultAccess {
 impl Access {
     pub fn from_cfg(cfg: &Value) -> Access {
         let a = &cfg[KEY];
-        let enabled = a["enabled"].as_bool() == Some(true);
+        let per_vault = per_vault_of(a);
+        // the old master switch is read only for a config from before the marker (MIGRATION)
+        let legacy = (!per_vault).then(|| a["enabled"].as_bool() == Some(true));
         let vaults = a["vaults"]
             .as_object()
-            .map(|o| o.iter().map(|(k, v)| (k.clone(), vault_of(v, enabled))).collect())
+            .map(|o| o.iter().map(|(k, v)| (k.clone(), vault_of(v, legacy))).collect())
             .unwrap_or_default();
-        Access { enabled, vaults }
+        Access { per_vault, vaults }
     }
 
     /// the state as the vault at `key` sees it: its entry is dropped (= the defaults) when
@@ -354,15 +389,20 @@ impl Access {
         a
     }
 
-    /// true when the vault at `key` is served: the master switch on, and its own entry,
-    /// bound to this folder, on
+    /// true when the vault at `key` is served: its OWN entry, bound to this folder, is on.
+    /// No other vault's switch counts (#563).
     pub fn served(&self, key: &Key) -> bool {
-        self.enabled && self.view(key).vaults.get(&key.id).is_some_and(|va| va.served)
+        self.view(key).vaults.get(&key.id).is_some_and(|va| va.served)
+    }
+
+    /// true when any vault is served (the bridge's early answer when no vault is named)
+    pub fn any_served(&self) -> bool {
+        self.vaults.values().any(|va| va.served)
     }
 
     /// the stored policy of `vault` (defaults when none is stored)
     pub fn vault(&self, vault: &str) -> VaultAccess {
-        self.vaults.get(vault).cloned().unwrap_or_else(|| vault_of(&Value::Null, false))
+        self.vaults.get(vault).cloned().unwrap_or_else(|| vault_of(&Value::Null, None))
     }
 
     pub fn mode(&self, vault: &str) -> Mode {
@@ -401,7 +441,7 @@ pub fn bind_legacy(a: &Access, key: &Key) -> Option<Change> {
 /// be bound to it); switching off always goes through
 pub fn require_identity(key: &Key, c: &Change) -> Result<(), String> {
     match c {
-        Change::Enabled(_) | Change::Served { on: false, .. } | Change::TcpOn { on: false, .. } => Ok(()),
+        Change::Migrate | Change::Served { on: false, .. } | Change::TcpOn { on: false, .. } => Ok(()),
         _ if key.folder.is_some() => Ok(()),
         _ => Err("agent access: this folder's filesystem gives no stable identity (no birth time), so agent access cannot be set for it".into()),
     }
@@ -455,7 +495,7 @@ pub fn validate(c: Change) -> Result<Change, String> {
         valid_vault(v)?;
     }
     Ok(match c {
-        Change::Enabled(on) => Change::Enabled(on),
+        Change::Migrate => Change::Migrate,
         Change::Served { vault, on } => Change::Served { vault, on },
         Change::Bind { vault, folder } => {
             if !folder_ok(&folder) {
@@ -533,7 +573,7 @@ pub fn validate(c: Change) -> Result<Change, String> {
     })
 }
 
-/// true when `c` lowers a protection: serving a vault (or the master switch going on),
+/// true when `c` lowers a protection: serving a vault (its own switch going on),
 /// raising a vault's mode (Read < Suggest < Edit), turning a switched-off tool on, allowing
 /// another command, opening its TCP port, binding it to a network address, allowing another
 /// Host/Origin, or a coarse switch going on. EVERY page change is asked about (page_rule);
@@ -549,8 +589,7 @@ pub fn needs_consent(stored: &Access, c: &Change) -> bool {
             let (r, w) = stored.read_write(vault);
             (*read && !r) || (*write && !w)
         }
-        Change::Enabled(on) => *on && !stored.enabled,
-        Change::Served { vault, on } => *on && !(stored.enabled && stored.vault(vault).served),
+        Change::Served { vault, on } => *on && !stored.vault(vault).served,
         Change::Mode { vault, mode } => Mode::parse(mode).is_some_and(|m| m > stored.mode(vault)),
         Change::TcpOn { vault, on } => *on && !stored.vault(vault).tcp.on,
         Change::TcpBind { vault, addr, network } => {
@@ -578,9 +617,8 @@ pub enum PageRule {
 
 pub fn page_rule(c: &Change) -> PageRule {
     match c {
-        Change::Bind { .. } => PageRule::NotFromPage,
-        Change::Enabled(_)
-        | Change::Served { .. }
+        Change::Bind { .. } | Change::Migrate => PageRule::NotFromPage,
+        Change::Served { .. }
         | Change::Mode { .. }
         | Change::Tool { .. }
         | Change::Commands { .. }
@@ -643,7 +681,8 @@ fn to_cfg(a: &Access) -> Value {
         }
         vaults.insert(id.clone(), r);
     }
-    json!({KEY: {"enabled": a.enabled, "vaults": vaults}})
+    // the "served" values in memory are per vault already (from_cfg applied the old rule)
+    json!({KEY: {"perVault": true, "vaults": vaults}})
 }
 
 /// `stored` with the (validated) change applied, exactly as cfgstore would write it
@@ -669,7 +708,7 @@ impl Access {
         let off = |f: fn(&opensidian_mcp_core::policy::ToolSpec) -> bool| {
             opensidian_mcp_core::policy::TOOLS.iter().any(|t| f(t) && va.tools_off.iter().any(|o| o == t.name))
         };
-        let read = self.enabled && va.served && !off(reading_tool);
+        let read = va.served && !off(reading_tool);
         (read, read && self.mode(vault) == Mode::Edit && !off(writing_tool))
     }
 }
@@ -686,10 +725,7 @@ pub fn describe(a: &Access, b: &Access, id: &str) -> Vec<String> {
     if rwa.1 != rwb.1 {
         out.push(format!("Write all: {} -> {}", on_off(rwa.1), on_off(rwb.1)));
     }
-    if a.enabled != b.enabled {
-        out.push(format!("Agent access (every vault): {} -> {}", on_off(a.enabled), on_off(b.enabled)));
-    }
-    let (sa, sb) = (a.enabled && va.served, b.enabled && vb.served);
+    let (sa, sb) = (va.served, vb.served);
     if sa != sb {
         let yn = |s: bool| if s { "yes" } else { "no" };
         out.push(format!("This vault served to agents: {} -> {}", yn(sa), yn(sb)));
@@ -779,8 +815,8 @@ pub fn page_question(
     if lines.is_empty() {
         return Ok(None);
     }
-    let (was, now) = (stored.enabled && stored.vault(vault_id).served, cur.enabled && cur.vault(vault_id).served);
-    if (!stored.enabled && cur.enabled) || (!was && now) {
+    let (was, now) = (stored.vault(vault_id).served, cur.vault(vault_id).served);
+    if !was && now {
         notes.serving = Some(cur.mode(vault_id).as_str());
     }
     let t = cur.vault(vault_id).tcp;
@@ -906,7 +942,8 @@ impl Drop for PageTicket {
     }
 }
 
-/// the page's request, with the vault filled in by Rust: {"enabled":b} | {"served":b} |
+/// the page's request, with the vault filled in by Rust: {"served":b} (this vault only; the
+/// old master switch {"enabled":b} is refused) |
 /// {"mode":m} | {"tool":t,"on":b} | {"commands":[..]} | {"include":[..],"exclude":[..]} |
 /// {"tcp":b} | {"tcpPort":n|"auto"} | {"tcpBind":ip,"network":b} | {"tcpToken":"regenerate"}
 /// | {"tcpAllow":{"hosts":[..],"origins":[..]}}. A "vault" field is never read.
@@ -922,8 +959,9 @@ pub fn change_from_page(v: &Value, vault_id: &str) -> Result<Change, String> {
         }
     };
     let list = |k: &str| list_in(v, k, LIST_MAX);
-    if let Some(on) = v["enabled"].as_bool() {
-        return Ok(Change::Enabled(on));
+    // there is no master switch any more (#563): one page cannot switch every vault
+    if v.get("enabled").is_some() {
+        return Err("agent access: there is no switch for every vault; switch this vault with {\"served\": bool}".into());
     }
     if let Some(on) = v["served"].as_bool() {
         return Ok(Change::Served { vault, on });
@@ -1019,7 +1057,6 @@ pub fn native_token(a: &Access, vault_id: &str) -> Option<Secret> {
 pub fn report(a: &Access, vault_id: &str) -> Value {
     let va = a.vault(vault_id);
     json!({
-        "enabled": a.enabled,
         "vault": vault_id,
         "served": va.served,
         // the mode in force (a missing or unknown stored value reads as the default, Suggest)
@@ -1067,20 +1104,23 @@ fn tcp_rec(r: &mut Value) -> &mut Value {
     &mut r["tcp"]
 }
 
-/// every entry written before per-vault access gets the "served" it was read with (the
-/// master switch at that moment), so a later master-switch change cannot flip it
-fn freeze_legacy(a: &mut Value) {
-    let enabled = a["enabled"].as_bool() == Some(true);
+/// MIGRATION (pure; see the header): a config from before the "perVault" marker gets each
+/// entry's "served" as the old master switch rule read it (served_of), then the marker. The
+/// old "enabled" key is left as it is (an older build reads enabled && served, which is never
+/// more than what is stored here). A config with the marker is not touched, so this runs
+/// once and a later write cannot re-read "enabled".
+pub fn migrate(a: &mut Value) {
+    if !a.is_object() || per_vault_of(a) {
+        return;
+    }
+    let legacy = Some(a["enabled"].as_bool() == Some(true));
     if let Some(vs) = a["vaults"].as_object_mut() {
-        for r in vs.values_mut() {
-            if let Some(o) = r.as_object_mut() {
-                if !o.contains_key("served") {
-                    let s = !o.contains_key("folder") && enabled;
-                    o.insert("served".into(), json!(s));
-                }
-            }
+        for r in vs.values_mut().filter(|r| r.is_object()) {
+            let s = served_of(r, legacy);
+            r["served"] = json!(s);
         }
     }
+    a["perVault"] = json!(true);
 }
 
 /// cfgstore::apply's arm for Op::Agent: re-validated here, so even a forged Op cannot
@@ -1099,24 +1139,12 @@ pub fn apply(v: &mut Value, c: &Change) {
         v[KEY] = json!({});
     }
     let a = &mut v[KEY];
-    freeze_legacy(a);
+    migrate(a);
     match c {
-        Change::Enabled(on) => {
-            a["enabled"] = json!(on);
-            if !on {
-                if let Some(vs) = a["vaults"].as_object_mut() {
-                    for r in vs.values_mut().filter(|r| r.is_object()) {
-                        r["served"] = json!(false);
-                    }
-                }
-            }
-        }
-        Change::Served { vault, on } => {
-            vault_rec(a, &vault)["served"] = json!(on);
-            if on {
-                a["enabled"] = json!(true);
-            }
-        }
+        // the migration above is all it does
+        Change::Migrate => {}
+        // this vault only: no other vault, and the old master key stays as it is
+        Change::Served { vault, on } => vault_rec(a, &vault)["served"] = json!(on),
         Change::Bind { vault, folder } => {
             if !a["vaults"].is_object() {
                 a["vaults"] = json!({});
@@ -1127,7 +1155,7 @@ pub fn apply(v: &mut Value, c: &Change) {
             match cur {
                 // bound to this folder already: nothing to do
                 Some(Some(true)) => {}
-                // an old entry: it keeps its settings (and the "served" frozen above)
+                // an old entry: it keeps its settings (and the "served" migrated above)
                 Some(None) => r["folder"] = json!(folder),
                 // none, or another folder's: a fresh entry, off
                 None | Some(Some(false)) => *r = json!({"folder": folder, "served": false}),
@@ -1173,21 +1201,16 @@ pub fn apply(v: &mut Value, c: &Change) {
             t["tokenCreated"] = json!(now_ms());
         }
         Change::Access { vault, read, write } => {
-            {
-                let r = vault_rec(a, &vault);
-                r["served"] = json!(read);
-                if read {
-                    let mode = if write { Mode::Edit } else { Mode::Read };
-                    r["mode"] = json!(mode.as_str());
-                    let mut off: BTreeSet<String> = str_list(&r["toolsOff"]).into_iter().collect();
-                    for t in opensidian_mcp_core::policy::TOOLS.iter().filter(|t| reading_tool(t) || (write && writing_tool(t))) {
-                        off.remove(t.name);
-                    }
-                    r["toolsOff"] = json!(off.into_iter().collect::<Vec<_>>());
-                }
-            }
+            let r = vault_rec(a, &vault);
+            r["served"] = json!(read);
             if read {
-                a["enabled"] = json!(true);
+                let mode = if write { Mode::Edit } else { Mode::Read };
+                r["mode"] = json!(mode.as_str());
+                let mut off: BTreeSet<String> = str_list(&r["toolsOff"]).into_iter().collect();
+                for t in opensidian_mcp_core::policy::TOOLS.iter().filter(|t| reading_tool(t) || (write && writing_tool(t))) {
+                    off.remove(t.name);
+                }
+                r["toolsOff"] = json!(off.into_iter().collect::<Vec<_>>());
             }
         }
         Change::TcpAllow { vault, hosts, origins } => {
@@ -1237,7 +1260,7 @@ mod tests {
     #[test]
     fn agent_access_defaults_off_suggest_twenty_tools() {
         let a = Access::from_cfg(&json!({}));
-        assert!(!a.enabled);
+        assert!(!a.any_served());
         assert_eq!(a.mode(V), Mode::Suggest);
         let p = a.policy(V);
         assert!(p.command_allowlist.is_empty() && p.include.is_empty() && p.exclude.is_empty());
@@ -1247,7 +1270,7 @@ mod tests {
         assert_eq!(report(&a, V)["tools"].as_array().map(Vec::len), Some(opensidian_mcp_core::policy::TOOLS.len()));
         // malformed values read as the defaults
         let a = Access::from_cfg(&json!({KEY: {"enabled": "yes", "vaults": {V: {"mode": "root", "commands": ["rm"], "toolsOff": ["nope"]}}}}));
-        assert!(!a.enabled);
+        assert!(!a.any_served());
         assert_eq!(a.vault(V), Access::default().vault(V));
     }
 
@@ -1260,7 +1283,7 @@ mod tests {
         fs::write(vault.join("a.md"), "# a\n").unwrap();
         let before = tree(&vault);
         let ops = [
-            Op::Agent(Change::Enabled(true)),
+            Op::Agent(Change::Served { vault: V.into(), on: true }),
             Op::Agent(Change::Mode { vault: V.into(), mode: "edit".into() }),
             Op::Agent(Change::Tool { vault: V.into(), tool: "ui_show".into(), on: false }),
             Op::Agent(Change::Commands { vault: V.into(), ids: vec!["graph:open".into()] }),
@@ -1269,7 +1292,7 @@ mod tests {
         update_in(&locks, &cfg, &ops).unwrap();
         let v = read_value_in(&locks, &cfg);
         let a = Access::from_cfg(&v);
-        assert!(a.enabled);
+        assert!(a.vault(V).served && a.per_vault);
         assert_eq!(a.mode(V), Mode::Edit);
         let va = a.vault(V);
         assert_eq!(va.tools_off, vec!["ui_show"]);
@@ -1288,13 +1311,13 @@ mod tests {
         crate::cfgstore::apply(
             &mut v,
             &[
-                Op::Set(KEY.into(), json!({"enabled": true})),
-                Op::SetIn(KEY.into(), "enabled".into(), json!(true)),
+                Op::Set(KEY.into(), json!({"perVault": true, "vaults": {V: {"served": true}}})),
+                Op::SetIn(KEY.into(), "vaults".into(), json!({V: {"served": true}})),
                 Op::MergeIn(KEY.into(), "vaults".into(), json!({V: {"mode": "edit"}})),
-                Op::InsertIn(KEY.into(), "enabled".into(), json!(true)),
+                Op::InsertIn(KEY.into(), "perVault".into(), json!(true)),
             ],
         );
-        assert!(!Access::from_cfg(&v).enabled);
+        assert!(!Access::from_cfg(&v).any_served());
         assert_eq!(Access::from_cfg(&v).mode(V), Mode::Suggest);
         // a forged Op with an invalid field is re-validated in apply
         crate::cfgstore::apply(&mut v, &[Op::Agent(Change::Mode { vault: V.into(), mode: "root".into() })]);
@@ -1306,16 +1329,18 @@ mod tests {
     #[test]
     fn agent_access_enable_and_mode_raise_need_the_consent_answer() {
         let off = Access::default();
-        let on = Access { enabled: true, ..Access::default() };
+        // this vault switched on (its own switch; there is no master switch)
+        let on = Access::from_cfg(&json!({KEY: {"perVault": true, "vaults": {V: {"served": true}}}}));
         let ans = |stored: &Access, c: Change, yes: bool| set_with(stored, c, "/v", V, move |_, _| yes);
+        let (en, dis) = (Change::Served { vault: V.into(), on: true }, Change::Served { vault: V.into(), on: false });
         // enabling lowers a protection; without the Allow answer nothing is written
-        assert!(needs_consent(&off, &Change::Enabled(true)));
-        assert_eq!(ans(&off, Change::Enabled(true), false), Ok(None));
-        assert_eq!(ans(&off, Change::Enabled(true), true), Ok(Some(Change::Enabled(true))));
+        assert!(needs_consent(&off, &en));
+        assert_eq!(ans(&off, en.clone(), false), Ok(None));
+        assert_eq!(ans(&off, en.clone(), true), Ok(Some(en)));
         // disabling lowers nothing, and is asked about all the same (every page change is)
-        assert!(!needs_consent(&on, &Change::Enabled(false)));
-        assert_eq!(ans(&on, Change::Enabled(false), false), Ok(None));
-        assert_eq!(ans(&on, Change::Enabled(false), true), Ok(Some(Change::Enabled(false))));
+        assert!(!needs_consent(&on, &dis));
+        assert_eq!(ans(&on, dis.clone(), false), Ok(None));
+        assert_eq!(ans(&on, dis.clone(), true), Ok(Some(dis)));
         // raising the mode (Suggest default -> Edit, Read -> Suggest) lowers a protection
         let raise = Change::Mode { vault: V.into(), mode: "edit".into() };
         assert!(needs_consent(&on, &raise));
@@ -1391,7 +1416,7 @@ mod tests {
         let on_a = [Change::Bind { vault: V.into(), folder: FA.into() }, Change::Served { vault: V.into(), on: true }];
         // from nothing
         let acc = write("iso1", json!({}), &on_a);
-        assert!(acc.enabled && acc.served(&a));
+        assert!(acc.served(&a));
         assert!(!acc.served(&b));
         // B has an entry from before per-vault access while access was off: it stays off
         let acc = write("iso2", json!({KEY: {"enabled": false, "vaults": {W: {"mode": "edit"}}}}), &on_a);
@@ -1410,7 +1435,7 @@ mod tests {
         );
         assert!(acc.served(&a) && !acc.served(&b));
         assert_eq!(acc.view(&b).mode(W), Mode::Read);
-        // the master switch off turns every vault off; switching A on again does not bring B back
+        // B switched off is that vault only; switching A on again does not bring B back
         let both = write(
             "iso4",
             json!({}),
@@ -1419,12 +1444,12 @@ mod tests {
                 Change::Served { vault: W.into(), on: true },
                 on_a[0].clone(),
                 on_a[1].clone(),
-                Change::Enabled(false),
+                Change::Served { vault: W.into(), on: false },
                 on_a[1].clone(),
             ],
         );
         assert!(both.served(&a));
-        assert!(!both.served(&b), "the kill switch turned B off; only B's own switch turns it on");
+        assert!(!both.served(&b), "B's own switch turned it off; only B's own switch turns it on");
         // switching a vault off is that vault only
         let acc = write(
             "iso5",
@@ -1489,8 +1514,8 @@ mod tests {
         // access was off: the bound entry is off
         let acc = write("legacy-off", json!({KEY: {"enabled": false, "vaults": {V: {"mode": "edit"}}}}), &[Change::Bind { vault: V.into(), folder: FA.into() }]);
         assert!(!acc.served(&a));
-        let frozen = write("legacy-off2", json!({KEY: {"enabled": false, "vaults": {V: {}}}}), &[Change::Enabled(true)]);
-        assert!(!frozen.vault(V).served, "an old entry keeps the state it had when the master switch is turned on");
+        let frozen = write("legacy-off2", json!({KEY: {"enabled": false, "vaults": {V: {}}}}), &[Change::Served { vault: W.into(), on: true }]);
+        assert!(!frozen.vault(V).served, "an old entry keeps the state it had when another vault is switched on");
         // nothing stored: nothing to bind
         assert!(bind_legacy(&Access::default(), &a).is_none());
     }
@@ -1503,7 +1528,7 @@ mod tests {
         assert!(require_identity(&none, &Change::Mode { vault: V.into(), mode: "edit".into() }).is_err());
         // switching off never needs one
         assert!(require_identity(&none, &Change::Served { vault: V.into(), on: false }).is_ok());
-        assert!(require_identity(&none, &Change::Enabled(false)).is_ok());
+        assert!(require_identity(&none, &Change::Migrate).is_ok());
         assert!(require_identity(&key(V, Some(FA)), &Change::Served { vault: V.into(), on: true }).is_ok());
         // the folder a Bind records has the identity shape
         assert!(validate(Change::Bind { vault: V.into(), folder: "x".into() }).is_err());
@@ -1529,8 +1554,8 @@ mod tests {
         assert!(q.contains("/my/vault A"), "{q}");
         assert_eq!(set_with(&off, on.clone(), "/v", V, |_, _| false), Ok(None));
         assert_eq!(set_with(&off, on.clone(), "/v", V, |_, _| true), Ok(Some(on.clone())));
-        // the master on but this vault off still asks
-        assert!(needs_consent(&Access { enabled: true, ..Access::default() }, &on));
+        // another vault on but this vault off still asks
+        assert!(needs_consent(&Access::from_cfg(&json!({KEY: {"perVault": true, "vaults": {W: {"served": true}}}})), &on));
         // already served, or switching off: no question
         assert!(!needs_consent(&served, &on));
         assert!(!needs_consent(&served, &Change::Served { vault: V.into(), on: false }));
@@ -1638,5 +1663,70 @@ mod tests {
         );
         // the page cannot name a vault: a "vault" field is ignored
         assert_eq!(change_from_page(&json!({"served": true, "vault": W}), V), Ok(Change::Served { vault: V.into(), on: true }));
+    }
+
+    // ---- #563: the per-vault switch and the migration from the old master switch ----
+
+    #[test]
+    fn agent_migration_rule_never_widens() {
+        // (old master switch, stored entry) -> served after the migration
+        let rows = [
+            (true, json!({"folder": FA, "served": true}), true),
+            (true, json!({"folder": FA, "served": false}), false),
+            (true, json!({"folder": FA}), false),
+            (true, json!({"mode": "edit"}), true),
+            (false, json!({"folder": FA, "served": true}), false),
+            (false, json!({"mode": "edit"}), false),
+            (true, json!("junk"), false),
+        ];
+        for (enabled, entry, want) in rows {
+            assert_eq!(served_of(&entry, Some(enabled)), want, "enabled={enabled} {entry}");
+            // never more than the old rule gave
+            let mut a = json!({"enabled": enabled, "vaults": {V: entry.clone()}});
+            migrate(&mut a);
+            assert_eq!(a["perVault"], json!(true));
+            assert_eq!(a["enabled"], json!(enabled), "the old key is left as it was");
+            if entry.is_object() {
+                assert_eq!(a["vaults"][V]["served"], json!(want), "enabled={enabled} {entry}");
+            } else {
+                assert_eq!(a["vaults"][V], entry, "a malformed entry is left alone (read as off)");
+            }
+            // after the marker only the vault's own value counts: migrating again changes nothing
+            let again = a.clone();
+            migrate(&mut a);
+            assert_eq!(a, again, "runs once");
+        }
+        // with the marker: own "served" only, a missing one is off
+        assert!(served_of(&json!({"folder": FA, "served": true}), None));
+        assert!(!served_of(&json!({"mode": "edit"}), None));
+    }
+
+    #[test]
+    fn agent_migrate_change_is_stored_once_at_boot() {
+        let old = json!({KEY: {"enabled": true, "vaults": {V: {"folder": FA, "served": true}, W: {"folder": FB}}}});
+        let before = Access::from_cfg(&old);
+        assert!(!before.per_vault, "a config from before #563 needs the migration");
+        let acc = write("migrate", old, &[Change::Migrate]);
+        assert!(acc.per_vault);
+        assert!(acc.served(&key(V, Some(FA))) && !acc.served(&key(W, Some(FB))));
+        assert_eq!(acc.vaults, before.vaults, "the migration changes what is stored, not what is served");
+        // it is Rust's own bookkeeping: a page cannot send it, and it needs no question
+        assert_eq!(page_rule(&Change::Migrate), PageRule::NotFromPage);
+        assert!(!needs_consent(&before, &Change::Migrate));
+        assert!(set_with(&before, Change::Migrate, "/v", V, |_, _| panic!("never asked")).is_err());
+        // the bridge's early answer without a vault: any vault on
+        assert!(acc.any_served() && !Access::default().any_served());
+    }
+
+    #[test]
+    fn agent_served_question_names_this_vault_only() {
+        let off = Access::from_cfg(&json!({KEY: {"perVault": true, "vaults": {W: {"folder": FB, "served": true}}}}));
+        let mut body = String::new();
+        let _ = set_with(&off, Change::Served { vault: V.into(), on: true }, "/my/vault A", V, |_, q| {
+            body = q.body().to_string();
+            false
+        });
+        assert!(body.contains("/my/vault A") && body.contains("This vault served to agents: no -> yes"), "{body}");
+        assert!(!body.contains("every vault"), "no line about every vault: {body}");
     }
 }

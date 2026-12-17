@@ -714,7 +714,7 @@ pub struct AgentNotes<'a> {
 
 const AGENT_CHANGE_HEAD: &str = "Change agent access for this vault?";
 
-const AGENT_SERVING_NOTE: &str = "Agent access lets AI agent programs on this computer (Claude Code, Codex, Gemini CLI and \
+const AGENT_SERVING_NOTE: &str = "MCP for this vault lets AI agent programs on this computer (Claude Code, Codex, Gemini CLI and \
      others) use this vault through \"opensidian --mcp\" while opensidian is running. Every agent client is \
      asked about again when it first connects. Nothing is ever stored in the vault: the setting lives in \
      opensidian's own config.";
@@ -858,7 +858,7 @@ pub fn agent_denied_text(vault: &str, client: &str, tool: &str, target: Option<&
          try things you never asked for: allow only what you expected. Deny (the default) refuses this \
          call as before. Allow once lets this one call through and stores nothing. Allow always stores \
          the change above. Deny for this session asks nothing more until the agent reconnects. Always \
-         deny never asks about this again (Settings › Agent access lists it).",
+         deny never asks about this again (Settings › MCP lists it).",
     );
     t
 }
@@ -1032,7 +1032,6 @@ pub fn ask_page_sync(win: &tauri::Window, _ticket: &crate::mcp::cfg::PageTicket,
 /// Deny, nothing stored, no cooldown). The dialog closes itself after denied::ASK_TIMEOUT_MS
 /// (Timeout = Deny); a dialog torn down without an answer = Deny. BLOCKS until then; never call it
 /// on the main thread.
-#[cfg(unix)]
 pub fn ask_denied_sync(win: &tauri::Window, q: Question) -> crate::mcp::denied::Reply {
     use crate::mcp::denied::{Answer as Pick, Reply, ASK_TIMEOUT_MS};
     let Ok(_slot) = admit() else { return Reply::NotShown };
@@ -1088,9 +1087,9 @@ fn show_denied(win: &tauri::Window, q: &Question, tx: std::sync::mpsc::Sender<cr
     });
 }
 
-/// macOS: the shared two-button question (Deny / Allow once) for now; its answer is
-/// forwarded from a helper thread so the main thread never waits
-#[cfg(all(unix, not(target_os = "linux")))]
+/// macOS and Windows: the shared two-button question (Deny / Allow once) for now; its answer
+/// is forwarded from a helper thread so the main thread never waits
+#[cfg(not(target_os = "linux"))]
 fn show_denied(win: &tauri::Window, q: &Question, tx: std::sync::mpsc::Sender<crate::mcp::denied::Reply>) {
     use crate::mcp::denied::{Answer as Pick, Reply};
     let (atx, arx) = std::sync::mpsc::channel::<Answer>();
@@ -1545,8 +1544,8 @@ mod tests {
         let closed = |k, q| ask_with(k, q, |_, _, tx| { drop(tx); true });
         let never = |k: Kind, _q: Question| -> bool { panic!("{k:?} asked for a change that lowers nothing") };
         let off = Access::default();
-        let on = Access { enabled: true, ..Access::default() };
-        let enable = Change::Enabled(true);
+        let on = Access::from_cfg(&serde_json::json!({crate::mcp::cfg::KEY: {"perVault": true, "vaults": {V: {"served": true}}}}));
+        let enable = Change::Served { vault: V.into(), on: true };
         for a in [Some(Answer::No), None, Some(Answer::Always)] {
             assert_eq!(set_with(&off, enable.clone(), "/v", V, by(a)), Ok(None), "{a:?} must not enable");
         }
@@ -1573,7 +1572,7 @@ mod tests {
         assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
         assert_eq!(set_with(&read, sug.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(sug)));
         // off and lowering ask too (every page change does): Cancel writes nothing, Allow writes it
-        let off_c = Change::Enabled(false);
+        let off_c = Change::Served { vault: V.into(), on: false };
         assert_eq!(set_with(&on, off_c.clone(), "/v", V, by(Some(Answer::No))), Ok(None));
         assert_eq!(set_with(&on, off_c.clone(), "/v", V, by(Some(Answer::Once))), Ok(Some(off_c)));
         let low = Change::Mode { vault: V.into(), mode: "read".into() };
