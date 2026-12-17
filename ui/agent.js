@@ -688,7 +688,17 @@
   function stokWatch() {
     if (stokMo) return;
     try {
-      const mo = new MutationObserver(() => { stokGen++; });
+      /* the census itself publishes through document.title (<title> text in head): those mutations are not a
+         theme change, and counting them rebuilt the references on every read again (g1 top10func still RED) */
+      const inTitle = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest("title")); };
+      const onlyTitle = l => { for (const n of l) if (!(n.nodeType === 1 && n.tagName === "TITLE") && !inTitle(n)) return false; return true; };
+      const mo = new MutationObserver(recs => {
+        for (const r of recs) {
+          if (inTitle(r.target)) continue;
+          if (r.type === "childList" && onlyTitle(r.addedNodes) && onlyTitle(r.removedNodes)) continue;
+          stokGen++; return;
+        }
+      });
       mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
