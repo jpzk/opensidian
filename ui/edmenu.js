@@ -87,43 +87,43 @@ const EdMenu = (() => {
     const go = fn => () => { closeMenu(); if (fg() !== g) focusGroup(g); Ed.focus(g); fn(); };
     const ed = f => go(() => edEdit(f));
     const line = f => go(() => edLine(f));
-    const R = (title, fn, section, why) => ({ title, fn, section, why });
+    const R = (title, fn, section, why, icon) => ({ title, fn, section, why, icon });
     const FORMAT = [
-      R(I18N.m("Bold"), go(() => edWrap("**")), "selection.format.basic"),
-      R(I18N.m("Italic"), go(() => edWrap("*")), "selection.format.basic"),
-      R(I18N.m("Strikethrough"), go(() => edWrap("~~")), "selection.format.basic"),
-      R(I18N.m("Highlight"), go(() => edWrap("==")), "selection.format.basic"),
+      R(I18N.m("Bold"), go(() => edWrap("**")), "selection.format.basic", undefined, "bold"),
+      R(I18N.m("Italic"), go(() => edWrap("*")), "selection.format.basic", undefined, "italic"),
+      R(I18N.m("Strikethrough"), go(() => edWrap("~~")), "selection.format.basic", undefined, "strikethrough"),
+      R(I18N.m("Highlight"), go(() => edWrap("==")), "selection.format.basic", undefined, "highlight"),
       "---",
-      R(I18N.m("Code"), go(() => edWrap("`", "code")), "selection.format.advanced"),
-      R(I18N.m("Math"), go(() => edWrap("$", "math")), "selection.format.advanced"),
-      R(I18N.m("Comment"), go(() => edWrap("%%", "comment")), "selection.format.advanced"),
+      R(I18N.m("Code"), go(() => edWrap("`", "code")), "selection.format.advanced", undefined, "code"),
+      R(I18N.m("Math"), go(() => edWrap("$", "math")), "selection.format.advanced", undefined, "math"),
+      R(I18N.m("Comment"), go(() => edWrap("%%", "comment")), "selection.format.advanced", undefined, "comment"),
       "---",
-      R(I18N.m("Clear formatting"), ed(clearFmt), "selection.format.danger"),
+      R(I18N.m("Clear formatting"), ed(clearFmt), "selection.format.danger", undefined, "clearFormatting"),
     ];
     const PARAGRAPH = [
-      R(I18N.m("Bullet list"), go(() => edList("bullet")), "paragraph.list"),
-      R(I18N.m("Numbered list"), go(() => edList("numbered")), "paragraph.list"),
-      R(I18N.m("Task list"), line(task), "paragraph.list"),
+      R(I18N.m("Bullet list"), go(() => edList("bullet")), "paragraph.list", undefined, "bulletList"),
+      R(I18N.m("Numbered list"), go(() => edList("numbered")), "paragraph.list", undefined, "numberedList"),
+      R(I18N.m("Task list"), line(task), "paragraph.list", undefined, "taskList"),
       "---",
-      ...[1, 2, 3, 4, 5, 6].map(n => R("Heading " + n, line(heading(n)), "paragraph.heading")),
-      R(I18N.m("Body"), line(heading(0)), "paragraph.heading"),
+      ...[1, 2, 3, 4, 5, 6].map(n => R(I18N.tk("menu-heading-" + n, "Heading " + n), line(heading(n)), "paragraph.heading", undefined, "heading" + n)),
+      R(I18N.m("Body"), line(heading(0)), "paragraph.heading", undefined, "bodyText"),
       "---",
-      R(I18N.m("Quote"), line(quote), "paragraph.block"),
+      R(I18N.m("Quote"), line(quote), "paragraph.block", undefined, "quote"),
     ];
     const INSERT = [
-      R(I18N.m("Footnote"), ed(footnote), "insert.basic"),
-      R(I18N.m("Table"), ed(block(TABLE, 2)), "insert.basic"),
-      R(I18N.m("Callout"), ed(block("> [!note]\n> ", 12)), "insert.basic"),
-      R(I18N.m("Horizontal rule"), ed(block("---", 3, true)), "insert.basic"),
+      R(I18N.m("Footnote"), ed(footnote), "insert.basic", undefined, "footnote"),
+      R(I18N.m("Table"), ed(block(TABLE, 2)), "insert.basic", undefined, "table"),
+      R(I18N.m("Callout"), ed(block("> [!note]\n> ", 12)), "insert.basic", undefined, "callout"),
+      R(I18N.m("Horizontal rule"), ed(block("---", 3, true)), "insert.basic", undefined, "horizontalRule"),
       "---",
-      R(I18N.m("Code block"), ed(fence("```")), "insert.advanced"),
-      R(I18N.m("Math block"), ed(fence("$$")), "insert.advanced"),
-      R(I18N.m("New base"), null, "insert.advanced", NO_BASE),
+      R(I18N.m("Code block"), ed(fence("```")), "insert.advanced", undefined, "codeBlock"),
+      R(I18N.m("Math block"), ed(fence("$$")), "insert.advanced", undefined, "mathBlock"),
+      R(I18N.m("New base"), null, "insert.advanced", NO_BASE, "newBase"),
     ];
     const none = sel ? undefined : "";      // disabled with no hover reason: stock greys them the same way
     const ADD = [
-      R(I18N.m("Add link"), ed(link("[[", "]]")), "selection-link"),
-      R(I18N.m("Add external link"), ed(extLink), "selection-link"),
+      R(I18N.m("Add link"), ed(link("[[", "]]")), "selection-link", undefined, "addLink"),
+      R(I18N.m("Add external link"), ed(extLink), "selection-link", undefined, "addExternalLink"),
       "---",
     ];
     const PAR = { title: I18N.m("Paragraph"), sub: PARAGRAPH, section: "" }, INS = { title: I18N.m("Insert"), sub: INSERT, section: "" };
@@ -135,11 +135,11 @@ const EdMenu = (() => {
     const pasteWhy = appOff ? off : off ? off + " — use " + (/Mac/.test(navigator.platform) ? "Cmd" : "Ctrl") + "+V" : clip ? undefined : "";
     const viaKey = off && !appOff ? cmd => go(() => { if (!document.execCommand(cmd)) say(off, "secclip"); }) : null;
     const CLIP = [
-      R(I18N.m("Cut"), viaKey ? viaKey("cut") : go(() => clipCut(g)), "clipboard", appOff ? off : none),
-      R(I18N.m("Copy"), viaKey ? viaKey("copy") : go(() => clipCopy(g)), "clipboard", appOff ? off : none),
-      R(I18N.m("Paste"), go(() => clipPaste(g)), "clipboard", pasteWhy),
-      R(I18N.m("Paste as plain text"), go(() => clipPaste(g)), "clipboard", pasteWhy),
-      R(I18N.m("Select all"), go(() => Ed.selectAll(g)), "clipboard"),
+      R(I18N.m("Cut"), viaKey ? viaKey("cut") : go(() => clipCut(g)), "clipboard", appOff ? off : none, "cut"),
+      R(I18N.m("Copy"), viaKey ? viaKey("copy") : go(() => clipCopy(g)), "clipboard", appOff ? off : none, "copy"),
+      R(I18N.m("Paste"), go(() => clipPaste(g)), "clipboard", pasteWhy, "paste"),
+      R(I18N.m("Paste as plain text"), go(() => clipPaste(g)), "clipboard", pasteWhy, "pasteAsPlainText"),
+      R(I18N.m("Select all"), go(() => Ed.selectAll(g)), "clipboard", undefined, "selectAll"),
     ];
     /* C3-4: a right-click ON a link / embed (hit = linkHit(), the source span under
        the pointer) gets stock's target menus (RECON §A1 lp-link-internal / -external / lp-image) */
@@ -158,7 +158,7 @@ const EdMenu = (() => {
     if (sel) out.push(
       R("Search for “" + sel + "”", go(() => searchFor(sel)), "selection"),
       R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT));
-    out.push({ title: I18N.m("Format"), sub: FORMAT, section: "selection.format" }, PAR, INS, "---", ...CLIP);
+    out.push({ title: I18N.m("Format"), sub: FORMAT, section: "selection.format", icon: "format" }, PAR, INS, "---", ...CLIP);
     return out;
   }
 
@@ -172,7 +172,7 @@ const EdMenu = (() => {
   const NO_SWAP = "Missing subsystem: an attachment picker (a modal file suggester for the embed's new target)";
   const NO_IMGFILE = "Missing subsystem: attachment file operations — rename/move/delete here work on notes (.md) only";
   const WIN = () => (typeof DIS_WIN === "string" ? DIS_WIN : "Missing subsystem: a second OS window");
-  const R = (title, fn, section, why) => ({ title, fn, section, why });
+  const R = (title, fn, section, why, icon) => ({ title, fn, section, why, icon });
 
   /* the note name a link target resolves to (notesCache = vault names without .md, main.js refreshTree) */
   function noteName(n) {

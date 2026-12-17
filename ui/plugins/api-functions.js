@@ -146,9 +146,15 @@
     };
     const custom = new Map();           // addIcon: name -> svg inner content (viewBox 0 0 100 100)
     const DEFAULT_ICON = P('<rect x="4" y="4" width="16" height="16" rx="3"/>');
+    /* ONE icon source: a name the shared registry knows (ui/icons.js — Lucide
+       geometry, pinned) is drawn by the shared wrapper, so a plugin row's glyph
+       is the same 16 px box at the same 1.75 stroke as every core menu row.
+       A plugin-specific name (its own addIcon, or a name only the fallback
+       registry has) keeps the fallback registry. */
     function iconSvg(name) {
       name = String(name || "").replace(/^lucide-/, "");
       if (custom.has(name)) return '<svg viewBox="0 0 100 100" width="100%" height="100%" fill="currentColor">' + custom.get(name) + "</svg>";
+      if (SVG_ICON["lucide-" + name]) return lucideIcon(name);
       return ICONS[name] || DEFAULT_ICON;
     }
     function setIcon(el, name) {
