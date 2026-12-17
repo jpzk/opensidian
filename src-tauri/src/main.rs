@@ -15977,9 +15977,13 @@ mod tests {
         let l = push_recent(l, "/a");    // re-open dedups + promotes
         assert_eq!(l, vec!["/a", "/b"]);
         let mut l = l;
-        for i in 0..10 { l = push_recent(l, &format!("/v{i}")); }
-        assert_eq!(l.len(), 8);          // capped
-        assert_eq!(l[0], "/v9");
+        // #577 raised the cap 8 -> cfgstore::RECENT_MAX (32): the intro screen lists 12+ vaults
+        assert_eq!(cfgstore::RECENT_MAX, 32);
+        let n = cfgstore::RECENT_MAX + 2;
+        for i in 0..n { l = push_recent(l, &format!("/v{i}")); }
+        assert_eq!(l.len(), cfgstore::RECENT_MAX); // capped
+        assert_eq!(l[0], format!("/v{}", n - 1));
+        assert_eq!(l[cfgstore::RECENT_MAX - 1], format!("/v{}", n - cfgstore::RECENT_MAX)); // oldest dropped
     }
 
     /// audit #1: the consented link rewrite writes fd-relative and skips a

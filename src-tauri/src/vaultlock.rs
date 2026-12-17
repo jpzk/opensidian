@@ -43,7 +43,7 @@
    written into the file for humans (`cat` tells you which vault it is). */
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// exit status of a boot that found its vault already open elsewhere
@@ -129,10 +129,14 @@ impl VaultLock {
             *seen = len;
             return false;
         }
-        let Ok(b) = fs::read(&self.path) else { return false };
-        let from = (*seen as usize).min(b.len());
-        *seen = b.len() as u64;
-        b[from..].split(|c| *c == b'\n').any(|l| l == RAISE_LINE.as_bytes())
+        // read the new tail through the HELD handle: no path re-open, so the lock file cannot be swapped under us
+        let mut r = &self.f;
+        let mut b = Vec::new();
+        if r.seek(SeekFrom::Start(*seen)).and_then(|_| r.read_to_end(&mut b)).is_err() {
+            return false;
+        }
+        *seen += b.len() as u64;
+        b.split(|c| *c == b'\n').any(|l| l == RAISE_LINE.as_bytes())
     }
 }
 
