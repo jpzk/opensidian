@@ -20207,7 +20207,7 @@ mod read250_tests {
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 21] = [
+        let allowed: [(&str, &str, &str); 22] = [
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -20227,6 +20227,7 @@ mod read250_tests {
             ("migrate.rs", "match fs::read_dir(d)", "#509 only_artefacts: lists the per-user NEW data dir's locks/ + provenance/spool before migration, not a vault"),
             ("migrate.rs", "let Ok(it) = fs::read_dir(d)", "#509 only_artefacts: walks the per-user NEW data dir (home), not a vault"),
             ("migrate.rs", "fs::read_dir(src)?", "#509 overlay_files: per-user OLD data dir artefacts (locks/, spool) being carried over, not a vault"),
+            ("migrate.rs", "let mut r = fs::File::open(e.path())?", "#585 overlay_files: reads one carried-over artefact file of the per-user OLD data dir (read_dir said regular file), not a vault"),
             ("plugin_store.rs", "s.read_to_string(&mut e)", "a child process's stderr pipe"),
             ("plugins.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(canon)", "Windows: a DIRECTORY handle for its file id (identity check), no content read"),
         ];
