@@ -363,7 +363,8 @@ function cmdToggleSide() {
   return act("pane_toggle_left", { open: !sideOpen, tabs: groups().reduce((a, g) => a + g.tabs.length, 0) }, () => {
     sideOpen = !sideOpen;
     $("side").hidden = $("ldiv").hidden = !sideOpen;
-    $("collapsebtn").title = sideOpen ? "Collapse sidebar" : "Expand sidebar";
+    chTitle($("collapsebtn"), sideOpen ? "ui-side-collapse" : "ui-side-expand", sideOpen ? "Collapse sidebar" : "Expand sidebar");
+    placeTlInset();   // #409
     updateTitle();
   });
 }
@@ -407,6 +408,31 @@ async function rgFollow() {                // active note changed -> panes follo
    action span) is the headless overlap probe. */
 let rtInfo = "", rtY = 0, rtT = null, rtBtn = null;
 function topRight(node) { return node.children ? topRight(node.children[node.dir === "row" ? node.children.length - 1 : 0]) : node; }
+function topLeft(node) { return node.children ? topLeft(node.children[0]) : node; }
+/* #409: on macOS the traffic lights sit over the window's TOP-LEFT corner. With the left
+   sidebar open they cover the ribbon + #stabs top (style.css os-mac padding-top 30px); with it
+   closed the top-left pane's tabbar starts right after the ribbon and its Back arrow (first
+   .navbtn) sat under them. That tabbar then reserves the lights' width (--os-tl-w) as left
+   padding, measured from where it starts, so any ribbon width works. Called after every
+   layout change (placeRToggle) and on every left-sidebar toggle. */
+function placeTlInset() {
+  const de = document.documentElement;
+  const tb = de.classList.contains("os-mac") && !sideOpen && state ? topLeft(state.root).pane.querySelector(".tabbar") : null;
+  for (const el of document.querySelectorAll(".tlinset")) if (el !== tb) { el.classList.remove("tlinset"); el.style.removeProperty("--tl-pad"); }
+  if (!tb) return;
+  tb.classList.add("tlinset");
+  const tlw = parseFloat(getComputedStyle(de).getPropertyValue("--os-tl-w")) || 78;
+  tb.style.setProperty("--tl-pad", Math.max(0, Math.round(tlw - tb.getBoundingClientRect().left)) + "px");
+}
+/* #409 census: [tl409:l<sideOpen>,inset<0|1>,back:<l>,<t>,<r>,<b>] for the top-left pane, ONLY under html.os-mac
+   (no other phase's census changes); a phase intersects the back rect with the traffic-light rect */
+function tl409Tok() {
+  if (!state || !document.documentElement.classList.contains("os-mac")) return "";
+  const p = topLeft(state.root).pane, b = p && p.querySelector(".navback");
+  const r = b ? b.getBoundingClientRect() : null, f = Math.round;
+  return " [tl409:l" + (sideOpen ? 1 : 0) + ",inset" + (p && p.querySelector(".tabbar.tlinset") ? 1 : 0) +
+    ",back:" + (r ? [f(r.left), f(r.top), f(r.right), f(r.bottom)].join(",") : "-") + "]";
+}
 function placeRToggle() {
   // The button is CACHED, never re-looked-up: while the right sidebar is closed it
   // lives in the top-right pane's tabbar, so collapseGroup's g.pane.remove() takes
@@ -419,6 +445,7 @@ function placeRToggle() {
     if (n.children) n.children.forEach((c, i) => markTop(c, top && (n.dir === "row" || i === 0)));
     else if (n.pane) n.pane.classList.toggle("mod-top", top);
   })(state.root, true);
+  placeTlInset();   // #409: the traffic-light inset follows the top-left pane
   const b = rtBtn || (rtBtn = $("rtoggle"));
   if (!b) return;
   const host = rightOpen ? $("rtabs") : (state ? topRight(state.root).pane.querySelector(".tabbar") : null);
@@ -447,7 +474,7 @@ async function cmdToggleRight() {
   await act("pane_toggle_right", { open: !rightOpen, rtab: rTab }, () => {
     rightOpen = !rightOpen;
     $("rside").hidden = $("rdiv").hidden = !rightOpen;
-    $("rtoggle").title = rightOpen ? "Collapse right sidebar" : "Expand right sidebar";
+    chTitle($("rtoggle"), rightOpen ? "ui-rside-collapse" : "ui-rside-expand", rightOpen ? "Collapse right sidebar" : "Expand right sidebar");
     placeRToggle();
     if (rightOpen && !(PVHOST && PVHOST.sideShowing("right"))) setRTab(rTab, false);   // pane content fills in AFTER the toggle paints (not awaited); a plugin pane that was showing stays
     updateTitle();
@@ -501,9 +528,33 @@ function rSchedule() {                     // debounced refresh after edits
   clearTimeout(rT);
   rT = setTimeout(() => { rT = null; rPanesRefresh(); }, 200);
 }
+/* #566: the main window chrome goes through I18N and switches LIVE. A static string carries its id
+   (data-i18n / data-i18n-title, ui/index.html), so I18N.apply() re-renders it on every switch; a
+   counted one (status bar) keeps its number on the node and stRetr() re-renders it. English stays
+   byte-identical (the en messages equal the literals, src-tauri/src/i18n.rs main_window_chrome_*). */
+const chT = (id, en, args) => window.I18N ? I18N.tk(id, en, args) : en;
+function chTitle(el, id, en) {
+  if (!el) return;
+  el.setAttribute("data-i18n-title", id);
+  const s = chT(id, en);
+  if (el.title !== s) el.title = s;
+}
+// one id per form (<id>-one / <id>-other, { $count }): the locale tables stay one "id = value" line each
+function stTxt(id, k, one, many) { return chT(id + (k === 1 ? "-one" : "-other"), k + (k === 1 ? one : many), { count: String(k) }); }
+function stBlSet(g, k) { g.stBlN = k; g.stBl.textContent = stTxt("ui-st-backlinks", k, " backlink", " backlinks"); }
+function stRetr() {               // language switch: the counted status texts in their new language
+  for (const g of groups()) {
+    if (g.stBl && g.stBlN != null) stBlSet(g, g.stBlN);
+    if (g.stWc && g.stWcN != null) stSet(g, g.stWcN, g.stCcN);
+  }
+}
 function rEmpty(box, msg) {
+  const REMPTY_ID = { "No backlinks found.": "ui-no-backlinks", "No outgoing links.": "ui-no-outgoing", "No tags.": "ui-no-tags", "No headings.": "ui-no-headings" };
   const d = document.createElement("div");
-  d.className = "rempty"; d.textContent = msg; box.appendChild(d);
+  d.className = "rempty"; d.textContent = msg;
+  const id = REMPTY_ID[msg];            // #566: live with the language (I18N.apply re-renders data-i18n)
+  if (id) { d.dataset.i18n = id; d.textContent = chT(id, msg); }
+  box.appendChild(d);
 }
 const CHEV = '<svg viewBox="0 0 10 10" fill="currentColor"><path d="M3 1l4 4-4 4z"/></svg>';
 /* issue #315: a right pane never paints EMPTY between two refreshes. Every pane used to
@@ -3929,12 +3980,13 @@ function wsSidesIn(doc) {
   if (lOpen !== sideOpen) {
     sideOpen = lOpen;
     $("side").hidden = $("ldiv").hidden = !sideOpen;
-    $("collapsebtn").title = sideOpen ? "Collapse sidebar" : "Expand sidebar";
+    chTitle($("collapsebtn"), sideOpen ? "ui-side-collapse" : "ui-side-expand", sideOpen ? "Collapse sidebar" : "Expand sidebar");
+    placeTlInset();   // #409
   }
   if (rOpen !== rightOpen) {
     rightOpen = rOpen;
     $("rside").hidden = $("rdiv").hidden = !rightOpen;
-    $("rtoggle").title = rightOpen ? "Collapse right sidebar" : "Expand right sidebar";
+    chTitle($("rtoggle"), rightOpen ? "ui-rside-collapse" : "ui-rside-expand", rightOpen ? "Collapse right sidebar" : "Expand right sidebar");
     placeRToggle();
     if (rightOpen) setRTab(rTab, false);
   }
@@ -4386,7 +4438,7 @@ const CA_OUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 function caFace(btn, lab) {
   if (!btn || btn.dataset.ca === lab) return;
   btn.dataset.ca = lab;
-  btn.title = lab === "C" ? "Collapse all" : "Expand all";
+  chTitle(btn, lab === "C" ? "ui-collapse-all" : "ui-expand-all", lab === "C" ? "Collapse all" : "Expand all");
   btn.innerHTML = lab === "C" ? CA_IN : CA_OUT;
 }
 /* [fecab:x0-x1,y] / [bmcab:x0-x1,y] — the toggle's PAINTED rect (x span, centre y),
@@ -5118,6 +5170,7 @@ function utBuild() {             // pane/focus census in the window title (headl
             (rightOpen ? " [rpnote:" + rpNote + "]" : "") +      // lgpanes: the note the right panes render (- = none)
             " [rpn:" + rbN + "]" +                              // F1: backlink repaints ENTERED, so a skipped one is observable
             pzTok() +                                           // paneresize: census of the last separator drag
+            tl409Tok() +                                        // #409: Back arrow rect vs the traffic lights (os-mac only)
             (rtInfo ? " [" + rtInfo + "]" : "") +
             (rtInfo ? " [rty:" + rtY + "]" : "") +              // #580: #rtoggle's vertical centre (it can sit on a wrapped 2nd row)
             (rightOpen ? " [stx:" + stabCentres() + "]" : "") +   // R33.13: the strip MOVED these — smoke reads them, never guesses
@@ -6475,6 +6528,9 @@ const titleEditing = () => !!titling;
    perturbation chords. */
 let typeProbe = false;
 inv("type_probe").then(v => { typeProbe = !!v; if (typeProbe) tpInstall(); }).catch(() => {});
+// #409 test hook (main.rs mac_chrome_probe, OFF unless OPENSIDIAN_MAC_CHROME=1): the macOS window-chrome CLASS on
+// Linux so a phase can measure the traffic-light inset; the keymap (OS_MAC) is untouched
+inv("mac_chrome_probe").then(v => { if (v) { document.documentElement.classList.add("os-mac"); placeRToggle(); updateTitle(); } }).catch(() => {});
 /* ---------- themecsp RIG APPLICATOR (test-only, OPENSIDIAN_SMOKE_CSS=<path>) ---
    NOT a CSS loader. The threat model is attacker-controlled CSS living in the
    document; the CHEAPEST injector for that is an inline <style> (style-src
@@ -8720,7 +8776,7 @@ function setCanvasActiveFile(p) {
     g.stWc.hidden = g.stCc.hidden = true;      // a board has no words of its own: the line is the card note's backlinks
     inv("backlinks", { name: nm }).then(bl => {
       if (cvActName() !== nm) return;
-      g.stBl.textContent = bl.length + (bl.length === 1 ? " backlink" : " backlinks");
+      stBlSet(g, bl.length);
       g.status.hidden = false;
     }).catch(() => {});
   } else if (t && t.kind === "unk") g.status.hidden = true;   // back to the board: no status line (loadActive)
@@ -9065,7 +9121,8 @@ function blInvalidate(keep) { for (const g of groups()) if (g.blFor !== keep) g.
    inside the next keystroke's paint at 50k lines (the save of a big note takes 70-170 ms). stSet only
    touches the DOM when the text changed, so the save's updateStatus repaints nothing the edit painted. */
 function stSet(g, w, len) {
-  const a = w + (w === 1 ? " word" : " words"), b = len + (len === 1 ? " char" : " chars");
+  g.stWcN = w; g.stCcN = len;     // #566: stRetr re-renders them on a language switch (a property: no DOM write per keystroke)
+  const a = stTxt("ui-st-words", w, " word", " words"), b = stTxt("ui-st-chars", len, " char", " chars");
   if (g.stWc.textContent !== a) g.stWc.textContent = a;
   if (g.stCc.textContent !== b) g.stCc.textContent = b;
 }
@@ -9082,7 +9139,7 @@ async function updateStatus(g, own) {
     g.stWc.style.display = g.stCc.style.display = "none";
     const k = (await cvCanvasBacklinks(cvp)).reduce((s, b) => s + b.n, 0);
     if (g.tabs[g.active] !== t0) return;
-    g.stBl.textContent = k + (k === 1 ? " backlink" : " backlinks");
+    stBlSet(g, k);
     g.status.hidden = false;
     return;
   }
@@ -9096,7 +9153,7 @@ async function updateStatus(g, own) {
   // cvf-links CVR-A-099/100: the count is the linked MENTIONS (a source's link lines) + the canvases' links
   const [bl, cvb] = await Promise.all([inv("backlinks_ctx", { name: n }), cvBacklinks(n)]);
   const k = bl.reduce((s, b) => s + Math.max(1, b.lines.length), 0) + cvb.reduce((s, c) => s + c.cards, 0);
-  g.stBl.textContent = k + (k === 1 ? " backlink" : " backlinks");
+  stBlSet(g, k);
   g.status.hidden = false;
 }
 
@@ -13127,7 +13184,7 @@ $("apath").onkeydown = async e => {
    docs/recon-graphctx, docs/graphctx-requirements.md) ----------
    ONE `.graph-controls` card per graph leaf, global AND local (GC1) — the old local-graph
    gear + popover (.lggear/.lgpop) is gone, it was the second menu the operator saw on a
-   global graph opened in a pane that had shown a local graph. Stock shell: open by default,
+   global graph opened in a pane that had shown a local graph. Collapsed by default (issue #565, local AND global graph; a stored open/closed choice wins),
    x closes it to a gear, reset + close float in the FIRST section's header row, four
    collapsible sections in stock order Filters, Groups, Display, Forces (GC2), each collapse
    state stored (GC3). The card is bound to a SCOPE:
@@ -13166,7 +13223,7 @@ const GC_DROWS = [  // Display sliders (R§4.2-4.4): [d key, settings key, label
 ];
 const GC_DDEF = { arrow: false, fade: 0, size: 1, line: 1 };   // Display defaults (R§4.6): what an unbound graph draws with
 function gcParse(o) {              // settings object (graph.json / local options) -> card state, clamped, stock defaults
-  const st = { close: o.close === true, cs: {}, v: {}, f: { search: typeof o.search === "string" ? o.search : "" } };
+  const st = { close: o.close !== false, cs: {}, v: {}, f: { search: typeof o.search === "string" ? o.search : "" } };
   st.scale = typeof o.scale === "number" && isFinite(o.scale) && o.scale > 0 ? o.scale : 1;   // ggkeep: the zoom a fresh graph view opens at (stock writes it on every zoom)
   for (const [k, , def] of GC_FTOG) st.f[k] = typeof o[k] === "boolean" ? o[k] : def;
   // colorGroups (R§3.3): kept as stored, rows in order; a malformed row is dropped
@@ -16559,6 +16616,7 @@ if (window.I18N) I18N.onChange(() => {
   const nav = $("snav");
   if (nav) nav.dataset.built = "0";
   if (settingsOpen && SMODEL) { buildSettingsNav(); showSettingsPage(sPane); }
+  stRetr();                       // #566: the status bar counts (static chrome: I18N.apply, data-i18n*)
   updateTitle();
 });
 function themeCtl() {

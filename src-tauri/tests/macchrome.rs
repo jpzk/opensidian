@@ -66,7 +66,16 @@ fn linux_windows_keep_the_strip_and_its_reservation() {
     let js = repo("ui/main.js");
     assert!(js.contains("const OS_MAC = /Mac/.test(navigator.platform);"));
     assert!(js.contains("if (OS_MAC) document.documentElement.classList.add(\"os-mac\");"));
-    assert_eq!(js.matches("classList.add(\"os-mac\")").count(), 1);
+    // exactly two setters: the platform line above, and the #409 test hook, which sets the class only when
+    // main.rs mac_chrome_probe says OPENSIDIAN_MAC_CHROME=1 (a shipped build never sets it). Nothing else.
+    let adds: Vec<&str> = js.lines().filter(|l| l.contains("classList.add(\"os-mac\")")).collect();
+    assert_eq!(adds.len(), 2, "os-mac setters: {adds:?}");
+    assert_eq!(js.matches("classList.add(\"os-mac\")").count(), 2, "one setter per line");
+    assert!(adds[0].starts_with("if (OS_MAC) document.documentElement.classList.add(\"os-mac\");"), "{}", adds[0]);
+    assert!(adds[1].starts_with("inv(\"mac_chrome_probe\").then(v => { if (v) { document.documentElement.classList.add(\"os-mac\");"), "{}", adds[1]);
+    let rs = repo("src-tauri/src/main.rs");
+    assert!(rs.contains("fn mac_chrome_probe() -> bool {\n    std::env::var(\"OPENSIDIAN_MAC_CHROME\").as_deref() == Ok(\"1\")\n}"),
+            "the hook is env-gated and nothing else");
     let html = repo("ui/index.html");
     for id in ["id=\"wframe\"", "id=\"wf-min\"", "id=\"wf-max\"", "id=\"wf-close\""] {
         assert!(html.contains(id), "index.html lost {id}");
