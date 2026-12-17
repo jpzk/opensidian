@@ -629,10 +629,12 @@ var CAL = null;
       drop("loc", locs, cfg.localeOverride, v => set({ localeOverride: v })));
     /* #574: credit to the original. An a.ext never navigates the webview: main.js's capture-phase gate (S1) swallows
        the click and hands the href to open_external, which re-checks the scheme in Rust and opens the system
-       browser. Nothing remote is loaded here; the name and the licence are Fluent variables (kept in every locale). */
-    const cr = h.el("div", "sdesc oscal-credit", tk("cal-credit", "Inspired by the Calendar plugin by Liam Cain (MIT License).", { author: "Liam Cain", license: "MIT License" }) + " ");
-    const a = h.el("a", "ext slink", "github.com/liamcain/obsidian-calendar-plugin");
-    a.href = CREDIT_URL; a.rel = "noopener noreferrer"; a.dir = "ltr";
+       browser. Nothing remote is loaded here; the name and the licence are Fluent variables (kept in every locale).
+       The credit sentence itself is the link text: the href keeps the attribution, but no rendered string spells the
+       upstream URL (its repo name names the stock app, which the noobsidian gate forbids on screen). */
+    const cr = h.el("div", "sdesc oscal-credit");
+    const a = h.el("a", "ext slink", tk("cal-credit", "Inspired by the Calendar plugin by Liam Cain (MIT License).", { author: "Liam Cain", license: "MIT License" }));
+    a.href = CREDIT_URL; a.rel = "noopener noreferrer";
     cr.appendChild(a); pg.appendChild(cr);
     if (back) { try { back.focus({ preventScroll: true }); back.setSelectionRange(k.s, k.e); } catch (_) {} }
     return n;

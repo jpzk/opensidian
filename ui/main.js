@@ -405,7 +405,7 @@ async function rgFollow() {                // active note changed -> panes follo
    the two can never overlap at any width. Called after every layout change.
    [rt:x0-x1|mb:x0-x1] census (rects, read 60ms after paint = outside every
    action span) is the headless overlap probe. */
-let rtInfo = "", rtT = null, rtBtn = null;
+let rtInfo = "", rtY = 0, rtT = null, rtBtn = null;
 function topRight(node) { return node.children ? topRight(node.children[node.dir === "row" ? node.children.length - 1 : 0]) : node; }
 function placeRToggle() {
   // The button is CACHED, never re-looked-up: while the right sidebar is closed it
@@ -438,6 +438,7 @@ function placeRToggle() {
     const m = mb ? mb.getBoundingClientRect() : null;
     const f = x => Math.round(x);
     rtInfo = "rt:" + f(r.left) + "-" + f(r.right) + (m ? "|mb:" + f(m.left) + "-" + f(m.right) : "");
+    rtY = f(r.top + r.height / 2);   // [rty:], same snapshot as [rt:]
     updateTitle();
   }, 60);
 }
@@ -1114,6 +1115,7 @@ $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600
     f.flush();
     pzEnd(); pzUnpin(pins);
     pzLater();                             // gh-icons #21: republish the sidebar geometry ([ghw:]) the drag changed
+    placeRToggle();                        // #580: the width decides which row #rtoggle wraps to -> re-measure [rt:]/[rty:]
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
@@ -4182,10 +4184,13 @@ function ovfCause(el, why) {         // "<child" = the child that makes el overf
    on the new CLOSE button and shut the app down mid-phase, which the harness
    reported as "APP DIED ... OOM-kill is the usual cause". So the app publishes
    where they actually are and smoke clicks THAT: re-measured, not suppressed,
-   and it cannot rot the next time something shifts the row. */
-function stabCentres() {
+   and it cannot rot the next time something shifts the row.
+   #580 (#587): the tabs now WRAP onto a second row when the sidebar is too narrow, so an
+   x alone no longer locates a tab (the 4th tab's x can equal the 1st's, one row down).
+   stabCentres("y") is the matching [sty:] list: same tabs, same order, vertical centres. */
+function stabCentres(axis) {
   return [...document.querySelectorAll("#rtabs .stab:not([hidden])")]
-    .map(b => { const r = b.getBoundingClientRect(); return Math.round(r.left + r.width / 2); })
+    .map(b => { const r = b.getBoundingClientRect(); return Math.round(axis === "y" ? r.top + r.height / 2 : r.left + r.width / 2); })
     .join(",");
 }
 function ovfScan() {
@@ -5114,7 +5119,9 @@ function utBuild() {             // pane/focus census in the window title (headl
             " [rpn:" + rbN + "]" +                              // F1: backlink repaints ENTERED, so a skipped one is observable
             pzTok() +                                           // paneresize: census of the last separator drag
             (rtInfo ? " [" + rtInfo + "]" : "") +
+            (rtInfo ? " [rty:" + rtY + "]" : "") +              // #580: #rtoggle's vertical centre (it can sit on a wrapped 2nd row)
             (rightOpen ? " [stx:" + stabCentres() + "]" : "") +   // R33.13: the strip MOVED these — smoke reads them, never guesses
+            (rightOpen ? " [sty:" + stabCentres("y") + "]" : "") +   // #580: ...and since the tabs wrap, their rows too
             (jsErr ? " [jserr:" + jsErr + "]" : "") +
             (saveErr ? " [saveerr:" + saveErr + "]" : "") +             // F1: a save that did not land
             " [armed:" + groups().filter(h => h.saveT).length + "]" +   // F2: groups holding a live save timer
