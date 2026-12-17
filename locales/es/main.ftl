@@ -424,12 +424,12 @@ secmic-always = Permitir siempre
 secmic-off = Desactivado
 secmic-forced = Desactivado a la fuerza por { $name }.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Permite que agentes de IA como Claude Code usen esta bóveda vía MCP.
 agent-section-access = Acceso
-agent-switch = Acceso de agentes
-agent-switch-desc = Interruptor de todas las bóvedas; activa cada una abajo.
+agent-vault-switch = MCP para esta bóveda
+agent-vault-switch-desc = Permite que los agentes usen esta bóveda por MCP. Cada bóveda tiene su propio interruptor.
 agent-read-all = Leer todo
 agent-read-all-desc = Los agentes pueden leer las notas de esta bóveda.
 agent-write-all = Escribir todo
@@ -505,12 +505,11 @@ agent-advanced = Avanzado
 agent-save = Guardar
 agent-discard = Descartar
 agent-save-desc = Guarda los cambios de arriba. Una ventana del sistema pregunta.
-agent-status-not-served = Estado: activado, pero esta bóveda no se ofrece
 agent-snip-tcp = Claude Code por TCP
 agent-tcp = Ofrecer esta bóveda en un puerto TCP
 agent-tcp-desc = Los agentes se conectan por URL. Cada petición exige el token.
 agent-tcp-listening = Escuchando: http://{ $addr }/mcp
-agent-tcp-closed = Activado, pero sin escuchar (el interruptor principal o esta bóveda están desactivados, o no se pudo abrir el puerto: consulta el registro).
+agent-tcp-closed = Activado, pero sin escuchar (MCP está desactivado para esta bóveda, o no se pudo abrir el puerto: consulta el registro).
 agent-tcp-port = Puerto
 agent-tcp-port-desc = Un puerto o auto (el primero libre en { $range }).
 agent-tcp-port-bad = El puerto es un número de 1 a 65535, o auto.

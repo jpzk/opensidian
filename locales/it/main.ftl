@@ -425,12 +425,12 @@ secmic-always = Consenti sempre
 secmic-off = Disattivato
 secmic-forced = Disattivato forzatamente da { $name }.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Gli agenti IA come Claude Code usano questo vault tramite MCP.
 agent-section-access = Accesso
-agent-switch = Accesso agli agenti
-agent-switch-desc = Interruttore di tutti i vault; attiva ogni vault sotto.
+agent-vault-switch = MCP per questo vault
+agent-vault-switch-desc = Consente agli agenti di usare questo vault tramite MCP. Ogni vault ha il proprio interruttore.
 agent-read-all = Leggi tutto
 agent-read-all-desc = Gli agenti possono leggere le note di questo vault.
 agent-write-all = Scrivi tutto
@@ -506,12 +506,11 @@ agent-advanced = Avanzate
 agent-save = Salva
 agent-discard = Scarta
 agent-save-desc = Salva le modifiche sopra. Una finestra di sistema chiede.
-agent-status-not-served = Stato: attivato, ma questo vault non è servito
 agent-snip-tcp = Claude Code via TCP
 agent-tcp = Offri questo vault su una porta TCP
 agent-tcp-desc = Gli agenti si collegano via URL. Ogni richiesta vuole il token.
 agent-tcp-listening = In ascolto: http://{ $addr }/mcp
-agent-tcp-closed = Attivato, ma non in ascolto (l'interruttore principale o questo vault è disattivato, oppure non è stato possibile aprire la porta: vedi il log).
+agent-tcp-closed = Attivato, ma non in ascolto (MCP è disattivato per questo vault, oppure non è stato possibile aprire la porta: vedi il log).
 agent-tcp-port = Porta
 agent-tcp-port-desc = Una porta o auto (la prima libera in { $range }).
 agent-tcp-port-bad = La porta è un numero da 1 a 65535, oppure auto.

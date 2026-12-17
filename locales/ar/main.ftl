@@ -425,12 +425,12 @@ secmic-always = السماح دائمًا
 secmic-off = إيقاف
 secmic-forced = متوقف إجباريًا بسبب { $name }.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = تتيح لوكلاء الذكاء الاصطناعي مثل Claude Code استخدام هذه الخزنة عبر MCP.
 agent-section-access = الوصول
-agent-switch = وصول الوكلاء
-agent-switch-desc = المفتاح الرئيسي لكل الخزائن؛ فعّل كل خزنة أدناه.
+agent-vault-switch = MCP لهذه الخزنة
+agent-vault-switch-desc = يسمح للوكلاء باستخدام هذه الخزنة عبر MCP. لكل خزنة مفتاحها الخاص.
 agent-read-all = قراءة الكل
 agent-read-all-desc = يمكن للوكلاء قراءة ملاحظات هذه الخزنة.
 agent-write-all = كتابة الكل
@@ -506,12 +506,11 @@ agent-advanced = متقدّم
 agent-save = حفظ
 agent-discard = تجاهل التغييرات
 agent-save-desc = يحفظ التغييرات أعلاه. تسأل نافذة النظام أولًا.
-agent-status-not-served = الحالة: مفعّل، لكن هذه الخزنة لا تُقدَّم للوكلاء
 agent-snip-tcp = Claude Code عبر TCP
 agent-tcp = إتاحة هذه الخزنة على منفذ TCP
 agent-tcp-desc = يتصل الوكلاء عبر URL. كل طلب يحتاج الرمز المميز.
 agent-tcp-listening = ينتظر الاتصالات: http://{ $addr }/mcp
-agent-tcp-closed = مفعّل، لكنه لا ينتظر الاتصالات (المفتاح الرئيسي أو هذه الخزنة غير مفعّل، أو تعذّر فتح المنفذ: راجع السجل).
+agent-tcp-closed = مفعّل، لكنه لا ينتظر الاتصالات (MCP غير مفعّل لهذه الخزنة، أو تعذّر فتح المنفذ: راجع السجل).
 agent-tcp-port = المنفذ
 agent-tcp-port-desc = منفذ أو auto (أول منفذ حر في { $range }).
 agent-tcp-port-bad = المنفذ رقم من 1 إلى 65535، أو auto.

@@ -425,12 +425,12 @@ secmic-always = हमेशा अनुमति दें
 secmic-off = बंद
 secmic-forced = { $name } ने ज़बरदस्ती बंद किया।
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Claude Code जैसे AI एजेंट MCP से इस वॉल्ट का उपयोग कर सकें।
 agent-section-access = ऐक्सेस
-agent-switch = एजेंट ऐक्सेस
-agent-switch-desc = सभी वॉल्ट का मुख्य स्विच; हर वॉल्ट नीचे चालू करें।
+agent-vault-switch = इस वॉल्ट के लिए MCP
+agent-vault-switch-desc = एजेंट को MCP से यह वॉल्ट इस्तेमाल करने देता है। हर वॉल्ट का अपना स्विच है।
 agent-read-all = सब पढ़ें
 agent-read-all-desc = एजेंट इस वॉल्ट के नोट पढ़ सकते हैं।
 agent-write-all = सब लिखें
@@ -506,12 +506,11 @@ agent-advanced = एडवांस्ड
 agent-save = सेव करें
 agent-discard = छोड़ दें
 agent-save-desc = ऊपर के बदलाव सेव करता है। सिस्टम विंडो पूछेगी।
-agent-status-not-served = स्टेटस: चालू, लेकिन यह वॉल्ट उपलब्ध नहीं कराया जा रहा
 agent-snip-tcp = TCP पर Claude Code
 agent-tcp = यह वॉल्ट एक TCP पोर्ट पर उपलब्ध कराएँ
 agent-tcp-desc = एजेंट URL से जुड़ते हैं। हर अनुरोध को टोकन चाहिए।
 agent-tcp-listening = कनेक्शन का इंतज़ार: http://{ $addr }/mcp
-agent-tcp-closed = चालू, लेकिन कनेक्शन का इंतज़ार नहीं कर रहा (मुख्य स्विच या यह वॉल्ट बंद है, या पोर्ट नहीं खुल सका: लॉग देखें)।
+agent-tcp-closed = चालू, लेकिन कनेक्शन का इंतज़ार नहीं कर रहा (इस वॉल्ट के लिए MCP बंद है, या पोर्ट नहीं खुल सका: लॉग देखें)।
 agent-tcp-port = पोर्ट
 agent-tcp-port-desc = एक पोर्ट, या auto ({ $range } में पहला खाली)।
 agent-tcp-port-bad = पोर्ट 1 से 65535 तक की कोई संख्या है, या auto।

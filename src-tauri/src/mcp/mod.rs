@@ -15,6 +15,8 @@ pub mod pipe_win;
 #[cfg(test)]
 mod page_consent_red;
 #[cfg(test)]
+mod pervault_red;
+#[cfg(test)]
 mod page_consent_tests;
 pub mod denied;
 #[cfg(test)]

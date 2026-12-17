@@ -425,12 +425,12 @@ secmic-always = Luôn cho phép
 secmic-off = Tắt
 secmic-forced = Bị buộc tắt bởi { $name }.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Cho agent AI như Claude Code dùng kho này qua MCP.
 agent-section-access = Quyền truy cập
-agent-switch = Quyền truy cập của agent
-agent-switch-desc = Công tắc chính cho mọi kho; bật từng kho ở bên dưới.
+agent-vault-switch = MCP cho kho này
+agent-vault-switch-desc = Cho phép agent dùng kho này qua MCP. Mỗi kho có công tắc riêng.
 agent-read-all = Đọc tất cả
 agent-read-all-desc = Agent được đọc ghi chú của kho này.
 agent-write-all = Ghi tất cả
@@ -506,12 +506,11 @@ agent-advanced = Nâng cao
 agent-save = Lưu
 agent-discard = Hủy thay đổi
 agent-save-desc = Lưu các thay đổi ở trên. Một cửa sổ hệ thống sẽ hỏi.
-agent-status-not-served = Trạng thái: bật, nhưng kho này không được phục vụ
 agent-snip-tcp = Claude Code qua TCP
 agent-tcp = Cung cấp kho này trên một cổng TCP
 agent-tcp-desc = Agent kết nối qua URL. Mỗi yêu cầu cần token.
 agent-tcp-listening = Đang chờ kết nối: http://{ $addr }/mcp
-agent-tcp-closed = Bật, nhưng không chờ kết nối (công tắc chính hoặc kho này đang tắt, hoặc không mở được cổng: xem nhật ký).
+agent-tcp-closed = Bật, nhưng không chờ kết nối (MCP đang tắt cho kho này, hoặc không mở được cổng: xem nhật ký).
 agent-tcp-port = Cổng
 agent-tcp-port-desc = Một cổng, hoặc auto (cổng trống đầu tiên trong { $range }).
 agent-tcp-port-bad = Cổng phải là một số từ 1 đến 65535, hoặc auto.

@@ -425,12 +425,12 @@ secmic-always = לאפשר תמיד
 secmic-off = כבוי
 secmic-forced = כובה בכפייה על ידי { $name }.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = מאפשר לסוכני AI כמו Claude Code להשתמש בכספת הזו דרך MCP.
 agent-section-access = גישה
-agent-switch = גישת סוכנים
-agent-switch-desc = המתג הראשי לכל הכספות; הפעילו כל כספת למטה.
+agent-vault-switch = MCP לכספת הזו
+agent-vault-switch-desc = מאפשר לסוכנים להשתמש בכספת הזו דרך MCP. לכל כספת מתג משלה.
 agent-read-all = קריאת הכול
 agent-read-all-desc = סוכנים רשאים לקרוא את הפתקים בכספת הזו.
 agent-write-all = כתיבת הכול
@@ -506,12 +506,11 @@ agent-advanced = מתקדם
 agent-save = שמירה
 agent-discard = ביטול השינויים
 agent-save-desc = שומר את השינויים למעלה. חלון מערכת שואל קודם.
-agent-status-not-served = מצב: פועל, אך הכספת הזו אינה מוגשת
 agent-snip-tcp = Claude Code דרך TCP
 agent-tcp = הצעת הכספת הזו ביציאת TCP
 agent-tcp-desc = סוכנים מתחברים דרך URL. כל בקשה דורשת את הטוקן.
 agent-tcp-listening = ממתין לחיבורים: http://{ $addr }/mcp
-agent-tcp-closed = פועל, אך אינו ממתין לחיבורים (המתג הראשי או הכספת הזו כבויים, או שלא ניתן היה לפתוח את היציאה: ראו את היומן).
+agent-tcp-closed = פועל, אך אינו ממתין לחיבורים (MCP כבוי לכספת הזו, או שלא ניתן היה לפתוח את היציאה: ראו את היומן).
 agent-tcp-port = יציאה
 agent-tcp-port-desc = פורט, או auto (הפנוי הראשון ב-{ $range }).
 agent-tcp-port-bad = היציאה היא מספר בין 1 ל-65535, או auto.

@@ -424,12 +424,12 @@ secmic-always = 항상 허용
 secmic-off = 끄기
 secmic-forced = { $name }에 의해 강제로 꺼져 있습니다.
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Claude Code 같은 AI 에이전트가 MCP로 이 보관소를 사용합니다.
 agent-section-access = 액세스
-agent-switch = 에이전트 액세스
-agent-switch-desc = 모든 보관소의 메인 스위치. 각 보관소는 아래에서 켭니다.
+agent-vault-switch = 이 보관소의 MCP
+agent-vault-switch-desc = 에이전트가 MCP로 이 보관소를 사용하게 합니다. 보관소마다 스위치가 따로 있습니다.
 agent-read-all = 모두 읽기
 agent-read-all-desc = 에이전트가 이 보관소의 노트를 읽을 수 있습니다.
 agent-write-all = 모두 쓰기
@@ -505,12 +505,11 @@ agent-advanced = 고급
 agent-save = 저장
 agent-discard = 취소
 agent-save-desc = 위 변경 사항을 저장합니다. 시스템 창이 묻습니다.
-agent-status-not-served = 상태: 켜졌지만 이 보관소는 제공되지 않음
 agent-snip-tcp = Claude Code(TCP)
 agent-tcp = 이 보관소를 TCP 포트로 제공
 agent-tcp-desc = 에이전트는 URL로 연결. 모든 요청에 토큰 필요.
 agent-tcp-listening = 대기 중: http://{ $addr }/mcp
-agent-tcp-closed = 켜졌지만 대기 중이 아님(기본 스위치나 이 보관소가 꺼져 있거나 포트를 열 수 없음: 로그 확인).
+agent-tcp-closed = 켜졌지만 대기 중이 아님(이 보관소의 MCP가 꺼져 있거나 포트를 열 수 없음: 로그 확인).
 agent-tcp-port = 포트
 agent-tcp-port-desc = 포트 번호 또는 auto({ $range } 중 첫 빈 포트).
 agent-tcp-port-bad = 포트는 1부터 65535까지의 숫자 또는 auto입니다.

@@ -424,12 +424,12 @@ secmic-always = 常に許可
 secmic-off = オフ
 secmic-forced = { $name } により強制的にオフになっています。
 
-# Settings › Agent access (ui/agent.js)
+# Settings › MCP (ui/agent.js)
 agent-nav = MCP
 agent-core-desc = Claude Code などの AI エージェントが MCP でこの保管庫を使えます。
 agent-section-access = アクセス
-agent-switch = エージェントアクセス
-agent-switch-desc = すべての保管庫のメインスイッチ。各保管庫は下でオン。
+agent-vault-switch = この保管庫の MCP
+agent-vault-switch-desc = エージェントが MCP でこの保管庫を使えるようにします。保管庫ごとに個別のスイッチです。
 agent-read-all = すべて読み取り
 agent-read-all-desc = エージェントはこの保管庫のノートを読めます。
 agent-write-all = すべて書き込み
@@ -505,12 +505,11 @@ agent-advanced = 詳細設定
 agent-save = 保存
 agent-discard = 破棄
 agent-save-desc = 上の変更を保存します。システムウィンドウで確認。
-agent-status-not-served = 状態: オンですが、この保管庫は提供されていません
 agent-snip-tcp = Claude Code（TCP 経由）
 agent-tcp = この保管庫を TCP ポートで提供
 agent-tcp-desc = エージェントは URL で接続。各リクエストにトークンが必要。
 agent-tcp-listening = 待ち受け中: http://{ $addr }/mcp
-agent-tcp-closed = オンですが待ち受けていません（メインスイッチかこの保管庫がオフ、またはポートを開けませんでした。ログを確認）。
+agent-tcp-closed = オンですが待ち受けていません（この保管庫の MCP がオフ、またはポートを開けませんでした。ログを確認）。
 agent-tcp-port = ポート
 agent-tcp-port-desc = ポート番号、または auto（{ $range } の最初の空き）。
 agent-tcp-port-bad = ポートは 1 から 65535 の数値、または auto です。
