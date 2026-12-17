@@ -149,6 +149,7 @@ function cvBacklinks(n) { return Promise.resolve([]); }
 function cvCanvasBacklinks(n) { return Promise.resolve([]); }
 function cvBacklinkRows(box, cvb) {}
 function sideRow() {} function tocSync() {} function tocGo() {} function tagSearch() {} function updateTitle() {}
+function chT(id, en) { return en; }   // #566 i18n lookup (ui/main.js const chT): English here, as with no I18N loaded
 function saveFailed() {} function saveCleared() {} function groups() { return []; }
 function run(p) { DONE = 'pending'; p.then(function () { DONE = 'ok'; }, function (e) { DONE = 'err:' + e.message; }); }
 "#;

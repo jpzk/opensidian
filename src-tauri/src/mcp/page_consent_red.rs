@@ -34,8 +34,6 @@ fn with_tcp(on: bool, bind: &str, network: bool) -> Access {
 fn cases() -> Vec<(&'static str, Access, Change, Vec<&'static str>)> {
     let v = || V.to_string();
     vec![
-        ("master on", Access::default(), Change::Enabled(true), vec!["off -> on"]),
-        ("master off", full(), Change::Enabled(false), vec!["on -> off"]),
         ("served on", Access::default(), Change::Served { vault: v(), on: true }, vec!["no -> yes"]),
         ("served off", full(), Change::Served { vault: v(), on: false }, vec!["yes -> no"]),
         ("mode up", full(), Change::Mode { vault: v(), mode: "edit".into() }, vec!["Suggest -> Edit"]),

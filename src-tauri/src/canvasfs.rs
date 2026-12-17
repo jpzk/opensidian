@@ -352,6 +352,8 @@ pub fn op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value
      read   <path>   the file's text (UTF-8, at most EXCAL_MAX bytes), byte-exact
      write  <path>   atomic replace of an EXISTING .excalidraw file
      create <path>   a NEW .excalidraw file (EEXIST if anything is there, a symlink included); parent must exist
+     list            every plain .excalidraw file in the vault, sorted vault paths (the canvas list walk: no hidden
+                     component, no symlink); the File explorer lists drawings with it (goal excal-ux B1). No path.
 
    The path goes through vaultfs::plugin_rel and must name a `.excalidraw` leaf with no hidden component, so
    this can never touch a note, a config file, a canvas or anything outside the vault. `.excalidraw.md`
@@ -359,6 +361,17 @@ pub fn op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value
 pub const EXCAL_EXT: &str = ".excalidraw";
 /// the largest .excalidraw read or written (embedded images are data URLs inside the JSON)
 pub const EXCAL_MAX: u64 = 64 << 20;
+
+/// a plain drawing leaf: ends in .excalidraw (any case, as excal_rel) and is not the bare extension; a
+/// .excalidraw.md drawing note is a note (listed with the notes), never this
+fn is_excal(n: &str) -> bool {
+    n.len() > EXCAL_EXT.len() && n.to_ascii_lowercase().ends_with(EXCAL_EXT)
+}
+
+/// every plain .excalidraw file in the vault, sorted (same walk as the canvas list)
+pub fn excal_list(root: &Path) -> Vec<String> {
+    list_by(root, is_excal)
+}
 
 fn excal_err(op: &str, path: &str, why: &str) -> String {
     format!("{why}, excalidraw {op} '{path}'")
@@ -380,6 +393,9 @@ pub fn excal_rel(op: &str, path: &str) -> Result<PathBuf, String> {
 }
 
 pub fn excal_op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value, String> {
+    if op == "list" {
+        return Ok(json!(excal_list(root)));
+    }
     let rel = excal_rel(op, path)?;
     let e = |x: io::Error| vaultfs::plugin_err(op, path, &x);
     let v = Vault::open(root).map_err(e)?;
@@ -619,6 +635,26 @@ mod tests {
         assert!(excal_op(&root, "create", "d/U.excalidraw", Some("pwn")).is_err());
         assert_eq!(fs::read_to_string(out.join("T.excalidraw")).unwrap(), "outside");
         assert!(!out.join("U.excalidraw").exists());
+    }
+
+    #[test]
+    fn excalfs_list_finds_plain_drawings_only() {
+        let (root, out) = fresh("exclist");
+        fs::create_dir_all(root.join("b/c")).unwrap();
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        for p in ["Drawing 1.excalidraw", "b/c/Y.EXCALIDRAW", "b/n.md", "D.excalidraw.md", "C.canvas",
+                  ".obsidian/x.excalidraw", "b/.h.excalidraw", ".excalidraw"] {
+            fs::write(root.join(p), "{}").unwrap();
+        }
+        fs::create_dir_all(root.join("dir.excalidraw")).unwrap();
+        fs::write(out.join("T.excalidraw"), "outside").unwrap();
+        #[cfg(unix)]
+        symlink(out.join("T.excalidraw"), root.join("L.excalidraw")).unwrap();
+        let want = json!(["Drawing 1.excalidraw", "b/c/Y.EXCALIDRAW"]);
+        assert_eq!(json!(excal_list(&root)), want);
+        assert_eq!(excal_op(&root, "list", "", None).unwrap(), want);
+        // list takes no path: whatever is passed is ignored, never resolved or read
+        assert_eq!(excal_op(&root, "list", "../outside/T.excalidraw", None).unwrap(), want);
     }
 
     #[test]

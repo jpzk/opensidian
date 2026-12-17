@@ -9,14 +9,17 @@
    crash included — no stale-lock cleanup, no pid files). std opens with
    O_CLOEXEC, so a window we spawn never inherits our lock.
 
-   Behaviour on contention, chosen: REFUSE. The argv/last-vault boot prints
-   "already open in another window" and exits with DUP_EXIT; the boot picker
-   and open_vault_window return the same message as an Err and the window stays
-   as it was. Raising the existing window was rejected: it needs a cross-process
-   channel (a socket per vault + an X11/Wayland activation token), i.e. a second
-   piece of IPC that every sandbox (landlock, flatpak) must allow — more surface
-   than the bug is worth. The user sees the message and the other window is
-   still there.
+   Behaviour on contention, chosen: REFUSE a second backend. The argv/last-vault
+   boot prints "already open in another window" and exits with DUP_EXIT; a
+   switch (open_vault_window replace=true) returns the same message as an Err
+   and the window stays as it was. #577 "Open in New Window" (no switch) on a
+   held vault RAISES the holder instead: it appends the fixed line `raise` to
+   the lock file (request_raise_in) and the holder, which polls its own fd
+   (raise_pending, one fstat per 250 ms), shows + focuses its window. No new
+   IPC: the lock dir is already inside every sandbox's write roots, the line
+   carries no data, and only this user can write the dir. Known limit, stated:
+   on Wayland the compositor may refuse focus without an activation token and
+   mark the window urgent instead; X11 / Windows / macOS bring it forward.
 
    Where the lock lives (lock_dir):
      * flatpak: $XDG_RUNTIME_DIR/app/$FLATPAK_ID/locks. Inside a sandbox
@@ -40,7 +43,7 @@
    written into the file for humans (`cat` tells you which vault it is). */
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// exit status of a boot that found its vault already open elsewhere
@@ -95,6 +98,48 @@ pub fn ready_in(dir: &Path, canon: &Path, token: &str) -> bool {
     fs::read_to_string(lock_file(dir, canon)).map(|s| s.lines().any(|l| l == want)).unwrap_or(false)
 }
 
+
+/// #577 "Open in New Window" on a vault that is already open: the one line a
+/// NON-holder may append to the lock file. Fixed content, no argument: it can
+/// only ask the holder to bring its own window forward. A line can never be
+/// mistaken for `ready <token>` (ready_in compares whole lines) or for the
+/// label (an absolute path).
+pub const RAISE_LINE: &str = "raise";
+
+/// ask the holder of `canon`'s lock to raise its window. No lock file = nobody
+/// holds it: nothing is created (append without create).
+pub fn request_raise_in(dir: &Path, canon: &Path) -> std::io::Result<()> {
+    if dir.as_os_str().is_empty() {
+        return Err(std::io::Error::other("no lock dir"));
+    }
+    let mut f = OpenOptions::new().append(true).open(lock_file(dir, canon))?;
+    f.write_all(format!("{RAISE_LINE}\n").as_bytes())?;
+    f.flush()
+}
+
+impl VaultLock {
+    /// the holder's poll (one fstat; the file is read only when it grew):
+    /// has a `raise` line been appended past `seen` bytes? Advances `seen`.
+    pub fn raise_pending(&self, seen: &mut u64) -> bool {
+        let len = match self.f.metadata() {
+            Ok(m) => m.len(),
+            Err(_) => return false,
+        };
+        if len <= *seen {
+            *seen = len;
+            return false;
+        }
+        // read the new tail through the HELD handle: no path re-open, so the lock file cannot be swapped under us
+        let mut r = &self.f;
+        let mut b = Vec::new();
+        if r.seek(SeekFrom::Start(*seen)).and_then(|_| r.read_to_end(&mut b)).is_err() {
+            return false;
+        }
+        *seen += b.len() as u64;
+        b.split(|c| *c == b'\n').any(|l| l == RAISE_LINE.as_bytes())
+    }
+}
+
 /// directory the lock files live in (pure: the caller reads the environment)
 pub fn lock_dir(flatpak_id: Option<OsString>, xdg_runtime: Option<OsString>, home: &Path) -> PathBuf {
     let rt = xdg_runtime.map(PathBuf::from).filter(|p| p.is_absolute());
@@ -111,12 +156,34 @@ pub fn lock_dir(flatpak_id: Option<OsString>, xdg_runtime: Option<OsString>, hom
 /// never ends in `HOME` or `.`. With nothing trustworthy the result is EMPTY, and `open` refuses
 /// an empty dir, so the vault is not bound rather than locked in a tree another user can plant.
 #[cfg(windows)]
-pub fn env_lock_dir() -> PathBuf {
+pub fn user_lock_dir() -> PathBuf {
     win_local_app_data().map(|la| la.join("com.madewithtea.opensidian").join("locks")).unwrap_or_default()
 }
 
-#[cfg(not(windows))]
+/// the lock dir the app uses (`user_lock_dir`). #509: under `cargo test` it is a per-process
+/// TEMP dir, never the per-user app dir — a test run on the machine where the app is
+/// installed used to create `<APP_ID>/locks` before the first start, and the app-id migration
+/// then saw the NEW dir as existing and skipped the copy. A test that needs a particular dir
+/// passes it to the `*_in` / `*_locked` functions.
 pub fn env_lock_dir() -> PathBuf {
+    #[cfg(test)]
+    {
+        test_lock_dir()
+    }
+    #[cfg(not(test))]
+    {
+        user_lock_dir()
+    }
+}
+
+/// #509: the `cargo test` lock dir (temp dir, per process; `open` creates it lazily)
+#[cfg(test)]
+pub fn test_lock_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("opensidian-test-locks-{}", std::process::id()))
+}
+
+#[cfg(not(windows))]
+pub fn user_lock_dir() -> PathBuf {
     let in_flatpak = Path::new("/.flatpak-info").exists();
     let id = if in_flatpak { std::env::var_os("FLATPAK_ID") } else { None };
     let home = user_home();
@@ -393,6 +460,25 @@ pub(crate) mod tests {
         assert_eq!(lock_dir(None, Some(rt.clone().into()), home), rt.join("opensidian/locks"));
     }
 
+    /// #509 (b): under `cargo test` every env_lock_dir() user (bind_vault, cfgstore, the boot
+    /// bind) locks in a temp dir, never in the per-user `<APP_ID>` dir the app-id migration
+    /// targets — on develop a test run created `<APP_ID>/locks` and the first start then
+    /// skipped the migration (NewWins)
+    #[test]
+    fn vaultlock_tests_never_lock_in_the_per_user_app_dir() {
+        let d = env_lock_dir();
+        assert!(d.starts_with(std::env::temp_dir()), "test lock dir outside the temp dir: {d:?}");
+        assert!(!d.components().any(|c| c.as_os_str() == crate::appid::APP_ID), "test lock dir inside an {} dir: {d:?}", crate::appid::APP_ID);
+        #[cfg(not(windows))]
+        assert!(!d.starts_with(user_home().join(".local/share")), "{d:?}");
+        #[cfg(windows)]
+        assert!(win_local_app_data().is_none_or(|la| !d.starts_with(la.join(crate::appid::APP_ID))), "{d:?}");
+        let v = tmp("b509");
+        let canon = fs::canonicalize(&v).unwrap();
+        let l = acquire_in(&env_lock_dir(), &canon).expect("lock in the test dir");
+        assert!(l.path.starts_with(std::env::temp_dir()), "{:?}", l.path);
+    }
+
     #[test]
     fn vaultlock_two_spellings_of_one_vault_key_one_lock() {
         let d = tmp("spell");
@@ -426,6 +512,31 @@ pub(crate) mod tests {
         assert!(!ready_in(&locks, &canon, "t1"), "a new holder truncates the old ready line");
     }
 
+    /// #577: a non-holder's `raise` reaches the holder exactly once; ready lines and the label
+    /// never read as a raise; a raise line never satisfies ready_in; no lock file = nothing created
+    #[test]
+    fn vaultlock_raise_line_reaches_the_holder_once() {
+        let d = tmp("raise");
+        let v = d.join("R");
+        fs::create_dir_all(&v).unwrap();
+        let canon = v.canonicalize().unwrap();
+        let locks = d.join("locks");
+        fs::create_dir_all(&locks).unwrap();
+        assert!(request_raise_in(&locks, &canon).is_err(), "nobody holds it");
+        assert!(!lock_file(&locks, &canon).exists(), "a raise must not create the lock file");
+        let l = acquire_in(&locks, &canon).unwrap();
+        let mut seen = 0u64;
+        assert!(!l.raise_pending(&mut seen), "the label is not a raise");
+        l.mark_ready("t1").unwrap();
+        assert!(!l.raise_pending(&mut seen), "a ready line is not a raise");
+        request_raise_in(&locks, &canon).unwrap();
+        assert!(l.raise_pending(&mut seen));
+        assert!(!l.raise_pending(&mut seen), "seen once");
+        assert!(ready_in(&locks, &canon, "t1"), "the ready line survives a raise");
+        assert!(!ready_in(&locks, &canon, RAISE_LINE));
+        assert!(request_raise_in(Path::new(""), &canon).is_err());
+    }
+
     /// 09-F5: only drive-absolute paths are accepted as a fallback home / app-data dir
     #[cfg(windows)]
     #[test]
@@ -448,7 +559,7 @@ pub(crate) mod tests {
         assert!(disk_abs(&prof) && disk_abs(&la), "{prof:?} {la:?}");
         assert_eq!(win_profile().unwrap(), prof);
         assert_eq!(win_local_app_data().unwrap(), la);
-        assert_eq!(env_lock_dir(), la.join("com.madewithtea.opensidian").join("locks"));
+        assert_eq!(user_lock_dir(), la.join("com.madewithtea.opensidian").join("locks"));
     }
 
     /// 09-F5: with no trustworthy dir (empty), nothing is created or read relative to the CWD

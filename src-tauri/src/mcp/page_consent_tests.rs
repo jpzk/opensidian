@@ -17,7 +17,7 @@ const PATH: &str = "/my/vault A";
 fn samples() -> Vec<Change> {
     let v = || V.to_string();
     vec![
-        Change::Enabled(true),
+        Change::Migrate,
         Change::Served { vault: v(), on: true },
         Change::Bind { vault: v(), folder: FA.into() },
         Change::Mode { vault: v(), mode: "read".into() },
@@ -36,7 +36,7 @@ fn samples() -> Vec<Change> {
 
 fn covered(c: &Change) -> usize {
     match c {
-        Change::Enabled(_) => 0,
+        Change::Migrate => 0,
         Change::Served { .. } => 1,
         Change::Bind { .. } => 2,
         Change::Mode { .. } => 3,
@@ -60,7 +60,7 @@ fn page_rule_is_stated_for_every_variant() {
     seen.sort();
     assert_eq!(seen, (0..14).collect::<Vec<_>>(), "one sample per variant");
     for c in &s {
-        let want = if matches!(c, Change::Bind { .. }) { PageRule::NotFromPage } else { PageRule::Ask };
+        let want = if matches!(c, Change::Bind { .. } | Change::Migrate) { PageRule::NotFromPage } else { PageRule::Ask };
         assert_eq!(page_rule(c), want, "{c:?}");
     }
 }
@@ -197,7 +197,7 @@ fn rw(a: &Access) -> (bool, bool) {
 
 /// `c` applied through the same path the app writes with
 fn applied(a: &Access, c: &Change) -> Access {
-    let mut v = json!({KEY: {"enabled": a.enabled, "vaults": {}}});
+    let mut v = json!({KEY: {"perVault": true, "vaults": {}}});
     for (id, va) in &a.vaults {
         let mut r = serde_json::to_value(va).unwrap();
         r["folder"] = json!(va.folder);
@@ -229,7 +229,7 @@ fn page_access_switches_one_question_each() {
     assert!(body.contains("Read all: off -> on") && body.contains("-> Read"), "{body:?}");
     let read = applied(&off, &out.unwrap()[0]);
     assert_eq!(rw(&read), (true, false));
-    assert!(read.enabled && read.vault(V).served && read.mode(V) == Mode::Read);
+    assert!(read.vault(V).served && read.mode(V) == Mode::Read);
     // Write all (from Read): Edit mode, every reading and writing tool on
     let (n, body, out) = ask(&read, true, true);
     assert_eq!(n, 1);
