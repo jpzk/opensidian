@@ -146,19 +146,63 @@ fn only_artefacts(new: &Path) -> bool {
     fs::symlink_metadata(new).is_ok_and(|m| m.is_dir()) && walk(new, Path::new(""))
 }
 
-/// copy `src`'s regular files into `dst` (created), overwriting same-named ones
-fn overlay_files(src: &Path, dst: &Path) -> io::Result<()> {
+/// copy `src`'s regular files into `dst` (created), overwriting same-named ones.
+/// `root` is the scratch copy `dst` lies in (carry_over_artefacts' `part`, a copy of OLD):
+/// OLD may hold a symlink (or a file) where an artefact dir or file goes. Nothing at or
+/// below `root` is ever followed: a non-dir component between `root` and `dst` and a
+/// non-regular entry at a target name are unlinked (the link itself, never its target),
+/// and every file is written with create_new (O_CREAT|O_EXCL: fails on a symlink instead
+/// of writing through it). bot review #585 / migrate.rs:158.
+fn overlay_files(src: &Path, root: &Path, dst: &Path) -> io::Result<()> {
     if !src.is_dir() {
         return Ok(());
     }
-    mkdir_private(dst)?;
-    for e in fs::read_dir(src)? {
-        let e = e?;
-        if e.file_type()?.is_file() {
-            fs::copy(e.path(), dst.join(e.file_name()))?;
+    let rel = dst.strip_prefix(root).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "overlay dst outside root"))?;
+    if !fs::symlink_metadata(root)?.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "overlay root is not a real dir"));
+    }
+    let mut d = root.to_path_buf();
+    for c in rel.components() {
+        d.push(c);
+        match fs::symlink_metadata(&d) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => {
+                unlink_entry(&d)?;
+                mkdir_private(&d)?;
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => mkdir_private(&d)?,
+            Err(e) => return Err(e),
         }
     }
+    for e in fs::read_dir(src)? {
+        let e = e?;
+        if !e.file_type()?.is_file() {
+            continue;
+        }
+        let to = dst.join(e.file_name());
+        match fs::symlink_metadata(&to) {
+            Ok(m) if m.is_dir() => fs::remove_dir_all(&to)?, // a real dir in our scratch copy
+            Ok(_) => unlink_entry(&to)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let mut r = fs::File::open(e.path())?;
+        let mut w = fs::OpenOptions::new().write(true).create_new(true).open(&to)?;
+        io::copy(&mut r, &mut w)?;
+        w.set_permissions(r.metadata()?.permissions())?;
+    }
     Ok(())
+}
+
+/// remove a non-directory entry without following it (a symlink: the link itself; on
+/// Windows a directory symlink/junction needs remove_dir, which also does not follow)
+fn unlink_entry(p: &Path) -> io::Result<()> {
+    match fs::remove_file(p) {
+        Ok(()) => Ok(()),
+        #[cfg(windows)]
+        Err(_) if fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) => fs::remove_dir(p),
+        Err(e) => Err(e),
+    }
 }
 
 /// create `d` and its missing parents 0700 (unix): a dir copy_dir later chmods to its
@@ -225,7 +269,7 @@ fn carry_over_artefacts(old: &Path, new: &Path) -> io::Result<Carry> {
     let swap = || -> io::Result<()> {
         copy_dir(old, &part)?;
         for a in PRE_MIGRATION {
-            overlay_files(&new.join(a), &part.join(a))?;
+            overlay_files(&new.join(a), &part, &part.join(a))?;
         }
         // Windows: fails while another process has a file in `new` open (a held lock);
         // nothing moved yet, so the error path below leaves `new` as it was
@@ -938,6 +982,57 @@ mod tests_509 {
         assert_eq!(carry(&old, &new).unwrap(), Carry::NewWins);
         assert!(!h.join("elsewhere/EBWebView").exists());
         let _ = fs::remove_dir_all(&h);
+    }
+
+    /// bot review #585 (migrate.rs:158): OLD holds a symlink where an artefact dir / file
+    /// goes (`locks -> <outside>`, `locks/<f> -> <outside file>`, `provenance -> <outside>`).
+    /// The overlay must not write through any of them: the outside tree stays byte-identical
+    /// and the migrated dir gets real dirs / regular files holding NEW's artefacts.
+    #[cfg(unix)]
+    #[test]
+    fn overlay_never_follows_a_symlink_from_old_at_the_destination() {
+        use std::os::unix::fs::symlink;
+        for tag in ["dirlink", "filelink", "provlink"] {
+            let h = tmp(&format!("olink-{tag}"));
+            let (old, new, out) = (old_dir(&h), h.join("new"), h.join("outside"));
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join("vault-1.lock"), b"victim").unwrap();
+            fs::write(out.join("r1"), b"victim").unwrap();
+            match tag {
+                "dirlink" => symlink(&out, old.join("locks")).unwrap(),
+                "filelink" => {
+                    fs::create_dir_all(old.join("locks")).unwrap();
+                    symlink(out.join("vault-1.lock"), old.join("locks/vault-1.lock")).unwrap();
+                }
+                _ => {
+                    fs::create_dir_all(out.join("spool")).unwrap();
+                    fs::write(out.join("spool/r1"), b"victim").unwrap();
+                    symlink(&out, old.join("provenance")).unwrap();
+                }
+            }
+            fs::create_dir_all(new.join("locks")).unwrap();
+            fs::write(new.join("locks/vault-1.lock"), b"new").unwrap();
+            fs::create_dir_all(new.join(crate::mcp::bridge::SPOOL_DIR)).unwrap();
+            fs::write(new.join(crate::mcp::bridge::SPOOL_DIR).join("r1"), b"rec").unwrap();
+            assert_eq!(carry(&old, &new).unwrap(), Carry::Copied, "{tag}");
+            assert_eq!(fs::read(out.join("vault-1.lock")).unwrap(), b"victim".to_vec(), "{tag}: written through a symlink");
+            assert_eq!(fs::read(out.join("r1")).unwrap(), b"victim".to_vec(), "{tag}");
+            if tag == "provlink" {
+                assert_eq!(fs::read(out.join("spool/r1")).unwrap(), b"victim".to_vec(), "{tag}: spool written through provenance link");
+            }
+            assert_eq!(fs::read_dir(&out).unwrap().count(), if tag == "provlink" { 3 } else { 2 }, "{tag}: nothing added outside");
+            for p in ["locks", "provenance", crate::mcp::bridge::SPOOL_DIR] {
+                assert!(fs::symlink_metadata(new.join(p)).unwrap().is_dir(), "{tag}: {p} is a real dir");
+            }
+            for (f, want) in [("locks/vault-1.lock", &b"new"[..])] {
+                let m = fs::symlink_metadata(new.join(f)).unwrap();
+                assert!(m.file_type().is_file(), "{tag}: {f} is a regular file");
+                assert_eq!(fs::read(new.join(f)).unwrap(), want.to_vec(), "{tag}");
+            }
+            assert_eq!(fs::read(new.join(crate::mcp::bridge::SPOOL_DIR).join("r1")).unwrap(), b"rec".to_vec(), "{tag}");
+            assert!(fs::symlink_metadata(old.join(if tag == "provlink" { "provenance" } else { "locks" })).is_ok(), "{tag}: old untouched");
+            let _ = fs::remove_dir_all(&h);
+        }
     }
 
     /// (c) the console line of each outcome; a NewWins skip is stated only for the per-user
