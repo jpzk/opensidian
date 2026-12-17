@@ -254,6 +254,10 @@ const curOf = g => (g.active >= 0 ? g.tabs[g.active].name : null);
    written to workspace.json as Obsidian's `empty` leaf (restored as such on the next start). Opening
    a note there fills it, as stock replaces its empty leaf. Before boot the window has no leaf yet. */
 let leafBoot = false;
+// t2fix-boot: true once enterVault reached the reveal (layout restored, focus on the restored group, vault theme,
+// tree and tabs in). Census [boot:0|1] (ui/census.js): a harness reading the boot state waits for 1, never for the
+// FIRST census title, which the boot renderLayout publishes long before the restore. Test-only signal.
+let bootDone = false;
 const emptyLeaf = g => leafBoot && !!g && !g.tabs.length;
 const cur = () => (state && fg() ? curOf(fg()) : null);
 // R18: is this group's active tab showing the READING pane? (the only pane the
@@ -15440,6 +15444,7 @@ async function enterVault() {
   // at reveal::FALLBACK if this line is never reached (a throw above, a stalled webview).
   // ftree-fast: ui/boot.js already asked for the map at page start (the cover above hid the boot);
   // this call is the backstop when that early call never reached the backend.
+  bootDone = true; updateTitle();   // t2fix-boot: [boot:1] = the census now describes the booted workspace
   inv("boot_reveal").catch(() => {});
   // goal update-check: the automatic update check, ONLY armed here (a timer; never awaited, nothing
   // below waits on it). The vault is on screen and usable before it is even asked.
