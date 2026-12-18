@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = Bật/tắt bình luận
 cmd-editor-toggle-italics = Bật/tắt in nghiêng
 cmd-markdown-toggle-preview = Bật/tắt chế độ đọc
 cmd-editor-toggle-source = Chuyển Xem trước trực tiếp/Chế độ nguồn
+cmd-editor-fold-all = Thu gọn tất cả tiêu đề và danh sách
+cmd-editor-unfold-all = Mở rộng tất cả tiêu đề và danh sách
+cmd-editor-fold-more = Thu gọn thêm
+cmd-editor-fold-less = Thu gọn bớt
 cmd-workspace-undo-close-pane = Mở lại tab vừa đóng
 cmd-workspace-split-vertical = Chia sang phải
 cmd-workspace-split-horizontal = Chia xuống dưới
@@ -615,6 +619,8 @@ excal-img-too-large = Hình ảnh “{ $name }” quá lớn để tải.
 excal-img-type = Hình ảnh “{ $name }” không thuộc loại hình ảnh được hỗ trợ (PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = Hình ảnh “{ $name }” bị hỏng và không được tải.
 excal-img-media-off = Hình ảnh không được hiển thị: Cài đặt › Bảo mật › Hiển thị đa phương tiện đang tắt.
+excal-export-done = Đã xuất ra { $path }
+excal-export-failed = Không xuất được hình ảnh: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = Lịch: Mở chế độ xem
 cmd-calendar-core-open-weekly-note = Lịch: Mở ghi chú hàng tuần
@@ -751,6 +757,7 @@ menu-not-in-this-vault = Không nằm trong kho này:
 menu-remove-bookmark = Xóa dấu trang
 menu-select-one-item-to-rename-it = Chỉ chọn một mục để đổi tên
 menu-select-one-item-to-show-it = Chỉ chọn một mục để hiển thị
+menu-this-file-type-has-no-view-in-this-app = Loại tệp này không có chế độ xem trong ứng dụng này
 menu-the-target-is-not-a-folder-of-this-vault = Đích không phải là thư mục của kho này
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Trong đích đã có tệp hoặc thư mục cùng tên:
 menu-they-will-be-moved-to-trash-in-this-vault = Chúng sẽ được chuyển vào .trash trong kho này.
@@ -833,3 +840,12 @@ ui-st-words-one = { $count } từ
 ui-st-words-other = { $count } từ
 ui-st-chars-one = { $count } ký tự
 ui-st-chars-other = { $count } ký tự
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Thu gọn tiêu đề
+edfold-unfold = Mở rộng tiêu đề
+edfold-folded = Phần đã thu gọn, nhấp để mở rộng
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Phông chữ
+ui-graph-font-default = Mặc định

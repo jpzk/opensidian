@@ -1897,12 +1897,19 @@ fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Str
 
 /// goal excal-core: the Excalidraw core plugin's file I/O for plain `.excalidraw` drawings
 /// (canvasfs::excal_op) — `.excalidraw` leaves only, vault-confined, read / write-existing /
-/// create-new; NOT gated on plugin trust (an app feature, same class as canvas_io).
+/// create-new, plus export = a NEW .png / .svg (canvasfs::export, goal excal-export);
+/// NOT gated on plugin trust (an app feature, same class as canvas_io).
 /// `.excalidraw.md` drawings are notes: read_note / write_note.
 #[tauri::command]
 fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    canvasfs::excal_op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref())
+    let r = canvasfs::excal_op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref());
+    // goal excal-export (#606): an exported image joins the image index at once, so the
+    // explorer (list_images) lists it and embeds resolve it without a re-walk
+    if let (true, Ok(serde_json::Value::String(p))) = (op == "export", &r) {
+        v.index.lock().unwrap().learn_image(p);
+    }
+    r
 }
 /// goal excal-core: is "Allow network access" on for the open vault? Only the app-side grant
 /// (excalnet::granted, bound to the folder's identity) counts; no vault file is read.
@@ -1935,6 +1942,16 @@ async fn excal_net_set(win: tauri::Window, v: State<'_, Vault>, on: bool) -> Res
     cfg_update(&[op]);
     eprintln!("[excalidraw] network access on");
     Ok(excalnet::granted(&cfg_value(), &key))
+}
+/// goal excal-export (#606): the bytes of ONE bundled Excalidraw font (vendor/excalidraw/fonts/<Family>/<file>.woff2,
+/// canvasfs::font_asset), for the SVG export, which inlines the fonts a drawing uses as data: URLs. The page's CSP
+/// (connect-src ipc: only) blocks upstream's fetch of its own font files, so the export used to fall back to a
+/// font URL. Read-only, the app's own embedded assets only (never a vault or disk path), no network.
+#[tauri::command]
+fn excal_font(app: tauri::AppHandle, path: String) -> Result<tauri::ipc::Response, String> {
+    let key = canvasfs::font_asset(&path)?;
+    let a = app.asset_resolver().get(key).ok_or_else(|| format!("ENOENT: no bundled font, excalidraw font '{path}'"))?;
+    Ok(tauri::ipc::Response::new(a.bytes().to_vec()))
 }
 /// canvas_attach (canvasfs::attach): a NEW png/jpg/jpeg/gif/webp file in the
 /// vault from base64 bytes — export as image, pasted images. Vault-confined,
@@ -2296,6 +2313,81 @@ fn tree_extra_files(v: State<Vault>) -> Vec<String> {
     cur_vault(&v).map(|r| filemove::extra_files_in(&r)).unwrap_or_default()
 }
 
+/* #611: "Make a copy" on a file row of ANY type (filemove::copy_file_in: binary-safe, O_EXCL target, stock's
+   "<name> 1.<ext>"). A canvas keeps cvCopy (canvas_io) in the UI; this is every other file. Ok(new vault path). */
+#[tauri::command]
+fn copy_file(v: State<Vault>, path: String) -> Result<String, String> {
+    span_timed!("copy_file", (|| {
+        let root = cur_vault(&v).ok_or("no vault open")?;
+        let mut ix = v.index.lock().unwrap();
+        filemove::copy_file_in(&root, &mut ix, &path)
+    })())
+}
+
+/* #611 "Show in system explorer" on a file row: the file's folder in the OS file manager — the SAME opener
+   as the vault switcher's "Show in Files" (reveal_vault -> reveal_now: the OS opener with ONE argument, a
+   directory, no shell, cwd "/"). The file is resolved by desk_proc::vault_open_target (vault paths only,
+   ".." / absolute / NUL refused, symlinks resolved and confined to the vault) and the folder must be in this
+   window's sandbox. A directory is never run, so nothing is asked (as reveal_vault). */
+#[tauri::command]
+fn file_reveal(v: State<Vault>, path: String) -> Result<(), String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    spawn_allowed("reveal", None)?; // #144 lockdown: no program start at all when spawning is locked down
+    let real = desk_proc::vault_open_target(&root, &path)?;
+    let dir = if real.is_dir() { real } else { real.parent().map(Path::to_path_buf).ok_or("no folder")? };
+    if !sandbox::allows(&dir) {
+        return Err("sandboxed: Show in system explorer works for this window's vault only".into());
+    }
+    reveal_now(&dir)
+}
+
+/* #611 "Open in default app" on a file row (operator decision 2026-12-18: a core command, the consent dialog on
+   EVERY open). The path is the plugin shell's op "vault" (desk_shell) with everything but the plugin trust gate:
+   desk_proc::shell_prepare (vault-confined target via vault_open_target, symlinks resolved, the opener resolved
+   and pinned by fd), the native open question naming the file and saying opening it may run it (Deny =
+   nothing started), the identity recheck right before the exec (shell_open), cwd "/" and a cleaned PATH. It is
+   a user's click in the core menu, not a plugin, so restricted mode does not refuse it; the #144 spawn lockdown
+   (toggle 10) still does. The trust closure is constant: no trust is consulted for a core open. */
+#[tauri::command]
+async fn file_open_default(win: tauri::Window, v: State<'_, Vault>, path: String) -> Result<(), String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    spawn_allowed("shell vault", None)?;
+    desk_proc::vault_open_target(&root, &path)?; // vault paths only, before any question is queued
+    #[cfg(windows)]
+    win_shell_gate(&root, "vault", &path)?;
+    let desk_proc::ShellPrep { slot, opener, target: t, ask } = desk_proc::shell_prepare(&root, "vault", &path)?;
+    if !ask {
+        return Err("EINVAL: not a vault file".into()); // op "vault" always asks; anything else is refused
+    }
+    if !consent::ask(slot, win, consent::Kind::Spawn, consent::open_question(&opener, &t.arg)).await? {
+        eprintln!("[file] open default {:?}: denied by the user", t.arg);
+        return Err(format!("EPERM: open {} denied by the user", t.arg));
+    }
+    let opener_path = desk_proc::opener_path(std::env::var_os("PATH"), &root);
+    let seen = desk_proc::trust_epoch_now();
+    eprintln!("[file] open default {}", t.arg);
+    #[cfg(windows)]
+    let r = desk_proc::shell_open(seen, &t, &opener, opener_path, || true, |_l| {
+        win_exec_target_ok(&t.arg)?;
+        win_shell_execute(std::ffi::OsStr::new(&t.arg), "open")
+    });
+    #[cfg(unix)]
+    let r = desk_proc::shell_open(seen, &t, &opener, opener_path, || true, |l| {
+        let mut cmd = std::process::Command::new(l.program());
+        l.apply(&mut cmd).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        cmd.spawn().map_err(|e| desk_proc::opener_err(&opener.file, &e))
+    })
+    .map(|mut c| {
+        std::thread::spawn(move || {
+            let _ = c.wait(); // reap it, no zombie
+        });
+    });
+    if let Err(e) = &r {
+        eprintln!("[file] open default {}: {e}", t.arg);
+    }
+    r
+}
+
 /* R34.8 — CONSENT IS REMEMBERED IN THE VAULT, not in the session. Measured on
    Obsidian: answering `Always update` wrote `.obsidian/app.json` =
    {"alwaysUpdateLinks": true} (31 bytes, committed as
@@ -2395,6 +2487,32 @@ fn strict_line_breaks(v: State<Vault>) -> bool {
 fn set_strict_line_breaks(v: State<Vault>, on: bool) -> Result<(), String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     set_app_bool_in(&root, "strictLineBreaks", on)
+}
+
+/* goal fold-heading (RECON R4) — Settings > Editor > Display "Fold heading". The VAULT's
+   `.obsidian/app.json` "foldHeading", DEFAULT TRUE ("Folding is turned on by default"): absent,
+   unparsable or not a bool = on, so this is the one app.json bool that cannot use app_bool_in
+   (whose fallback is false). Only a real JSON `false` turns it off. Written by the same merge
+   (set_app_bool_in: refuses a non-object app.json, temp+fsync+rename), and the UI only ever
+   sends a bool — the Tauri arg is typed `bool`, so a non-boolean value is rejected at the
+   boundary before it can reach the file. */
+fn fold_heading_in(root: &Path) -> bool {
+    let cfg = vcfg_read(root, ".obsidian/app.json").unwrap_or_default();
+    serde_json::from_str::<serde_json::Value>(&cfg)
+        .ok()
+        .and_then(|v| v.get("foldHeading").and_then(|b| b.as_bool()))
+        .unwrap_or(true)
+}
+
+#[tauri::command]
+fn fold_heading(v: State<Vault>) -> bool {
+    cur_vault(&v).is_none_or(|r| fold_heading_in(&r))
+}
+
+#[tauri::command]
+fn set_fold_heading(v: State<Vault>, on: bool) -> Result<(), String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    set_app_bool_in(&root, "foldHeading", on)
 }
 
 /* issue #119 — Properties (src-tauri/src/props.rs). "Properties in document" is
@@ -2509,6 +2627,19 @@ const GRAPH_BOOL_KEYS: [&str; 10] = [
     "close", "collapse-filter", "collapse-color-groups", "collapse-display", "collapse-forces",
     "showTags", "showAttachments", "hideUnresolved", "showOrphans", "showArrow",
 ];
+/// issue #603: the graph label font — OUR key in stock's graph.json, prefixed like appearance.json's
+/// opensidianWindowCorners so it can never collide with a stock option. One font-family NAME;
+/// "" / absent = Default (follow the interface font). Strict charset because the UI quotes the
+/// value into ctx.font: nothing stored may close a string, end a declaration, open a block or
+/// spell url(…) — quotes, ; { } ( ) \ < > and every control char are refused.
+const GRAPH_FONT_KEY: &str = "opensidianGraphFont";
+const GRAPH_FONT_MAX: usize = 200;
+fn graph_font_ok(v: &serde_json::Value) -> bool {
+    v.as_str().is_some_and(|s| {
+        s.chars().count() <= GRAPH_FONT_MAX
+            && s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | ','))
+    })
+}
 /// colorGroups (R§3.3): `[{query: string, color: {a: number, rgb: 24-bit int}}]`
 fn graph_groups_ok(v: &serde_json::Value) -> bool {
     v.as_array().is_some_and(|a| {
@@ -2543,6 +2674,8 @@ fn set_graph_settings_in(root: &Path, patch: &serde_json::Value) -> Result<(), S
             val.is_string()
         } else if k == "colorGroups" {
             graph_groups_ok(val)
+        } else if k == GRAPH_FONT_KEY {
+            graph_font_ok(val)
         } else {
             return Err(format!("graph.json: key {k:?} is not ours to write"));
         };
@@ -4462,13 +4595,68 @@ fn linked_owner_ok(owner: u32, euid: u32, ns_overflow: Option<u32>, is_parent: b
     owner == euid || owner == 0 || (is_parent && ns_overflow == Some(owner))
 }
 
+/// T2 mode rule (pure), bot review #585: "it must not be writable by other users" (locales
+/// sec-linkedvaults-desc). World write is refused; GROUP write too, unless the group is the
+/// user's own private group (`group_private`, see user_private_group). A PARENT with the sticky
+/// bit is fine either way: other writers cannot rename or replace an entry they do not own.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linked_mode_ok(mode: u32, group_private: impl FnOnce() -> bool, is_parent: bool) -> bool {
+    if is_parent && mode & 0o1000 != 0 {
+        return true;
+    }
+    mode & 0o002 == 0 && (mode & 0o020 == 0 || group_private())
+}
+
+/// UPG rule (pure): a group only the user can be in — named like the user, no other member.
+/// (Fedora's /etc/profile and Debian's USERGROUPS_ENAB set umask 002 exactly for such a group.)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn private_group_rule(user: &[u8], group: &[u8], members: &[&[u8]]) -> bool {
+    !user.is_empty() && group == user && members.iter().all(|m| *m == user)
+}
+
+/// is `gid` the private group of user `euid` (NSS: passwd + group)? Any lookup failure = no.
+/// The user's own primary gid must be `gid` (a UPG is the user's primary group). Residual: another
+/// account whose PRIMARY gid is this group is not listed in its members; finding it needs a full
+/// passwd enumeration (getpwent: not thread-safe, unreliable over LDAP/SSSD) and setting it up takes root.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn user_private_group(gid: u32, euid: u32) -> bool {
+    #[cfg(test)]
+    if let Some(b) = LINKED_GROUP_PRIVATE.with(|c| c.get()) {
+        return b;
+    }
+    use std::ffi::CStr;
+    let mut pbuf = vec![0 as libc::c_char; 16 * 1024];
+    let mut gbuf = vec![0 as libc::c_char; 256 * 1024];
+    // SAFETY: zeroed passwd/group are valid out-params; the _r calls write only into them and the
+    // buffers (lengths passed); the pointers read below come from those calls and point into the
+    // buffers, which outlive every use; gr_mem is a NULL-terminated array (POSIX).
+    unsafe {
+        let (mut pw, mut pr): (libc::passwd, *mut libc::passwd) = (std::mem::zeroed(), std::ptr::null_mut());
+        if libc::getpwuid_r(euid, &mut pw, pbuf.as_mut_ptr(), pbuf.len(), &mut pr) != 0 || pr.is_null() || pw.pw_name.is_null() || pw.pw_gid != gid {
+            return false;
+        }
+        let (mut gr, mut grp): (libc::group, *mut libc::group) = (std::mem::zeroed(), std::ptr::null_mut());
+        if libc::getgrgid_r(gid, &mut gr, gbuf.as_mut_ptr(), gbuf.len(), &mut grp) != 0 || grp.is_null() || gr.gr_name.is_null() {
+            return false;
+        }
+        let mut members: Vec<&[u8]> = Vec::new();
+        let mut m = gr.gr_mem;
+        while !m.is_null() && !(*m).is_null() {
+            members.push(CStr::from_ptr(*m).to_bytes());
+            m = m.add(1);
+        }
+        private_group_rule(CStr::from_ptr(pw.pw_name).to_bytes(), CStr::from_ptr(gr.gr_name).to_bytes(), &members)
+    }
+}
+
 /// T2: may another (non-root) user change what `canon` is or holds? canon has no symlinks left.
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn linked_target_safe(canon: &Path, euid: u32, ns_overflow: Option<u32>) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     let m = fs::metadata(canon).map_err(|e| format!("{}: {e}", canon.display()))?;
-    if !linked_owner_ok(m.uid(), euid, ns_overflow, false) || m.mode() & 0o002 != 0 {
+    if !linked_owner_ok(m.uid(), euid, ns_overflow, false) || !linked_mode_ok(m.mode(), || user_private_group(m.gid(), euid), false) {
         return Err(format!("not opened: {} can be changed by another user", canon.display()));
     }
     for a in canon.ancestors().skip(1) {
@@ -4479,8 +4667,7 @@ fn linked_target_safe(canon: &Path, euid: u32, ns_overflow: Option<u32>) -> Resu
             break;
         }
         let m = fs::metadata(a).map_err(|e| format!("{}: {e}", a.display()))?;
-        let other_writable = m.mode() & 0o002 != 0 && m.mode() & 0o1000 == 0;
-        if !linked_owner_ok(m.uid(), euid, ns_overflow, true) || other_writable {
+        if !linked_owner_ok(m.uid(), euid, ns_overflow, true) || !linked_mode_ok(m.mode(), || user_private_group(m.gid(), euid), true) {
             return Err(format!("not opened: {} (above {}) can be changed by another user", a.display(), canon.display()));
         }
     }
@@ -4523,6 +4710,8 @@ thread_local! {
     static LINKED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// tests: linked_target_safe checks the test's temp base and below, not the host's dirs above it
     static LINKED_TRUST_ABOVE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    /// tests: Some(b) = is the folder's group the user's own private group (instead of the NSS lookup)
+    static LINKED_GROUP_PRIVATE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// the EFFECTIVE linkedVaults value (lockdown forces it off)
@@ -11830,9 +12019,9 @@ fn main() {
             .map(std::borrow::Cow::Owned)
         })
         .invoke_handler(tauri::generate_handler![
-            list_notes, list_images, canvas_io, excal_io, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
+            list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
@@ -11907,12 +12096,19 @@ mod tests {
     /// #577: a drop opens exactly ONE existing directory under the vault rules
     #[test]
     fn intro_drop_takes_one_folder_only() {
-        let d = std::env::temp_dir().join(format!("opensidian-introdrop-{}", std::process::id()));
+        // the fixture lives under the temp dir's REAL spelling: on macOS temp_dir() is
+        // /var/folders/.. and /var is a symlink to /private/var, so the path as dropped is refused
+        // (S4 denies /var; on Linux a symlinked TMPDIR would hit the #504 link gate). shown_vault_path
+        // drops the \\?\ that canonicalize() adds on Windows: a dropped path is the plain form.
+        let tmp = shown_vault_path(fs::canonicalize(std::env::temp_dir()).unwrap());
+        let d = tmp.join(format!("opensidian-introdrop-{}", std::process::id()));
         let (a, b, f) = (d.join("A"), d.join("B"), d.join("note.md"));
         fs::create_dir_all(&a).unwrap();
         fs::create_dir_all(&b).unwrap();
         fs::write(&f, "x").unwrap();
-        assert_eq!(drop_vault_paths(std::slice::from_ref(&a)), Ok(fs::canonicalize(&a).unwrap().display().to_string()));
+        // drop_vault_paths returns the SHOWN form (Windows: no \\?\ prefix), the same helper here
+        let want = shown_vault_path(fs::canonicalize(&a).unwrap()).display().to_string();
+        assert_eq!(drop_vault_paths(std::slice::from_ref(&a)), Ok(want));
         assert!(drop_vault_paths(&[]).is_err());
         assert!(drop_vault_paths(&[a.clone(), b.clone()]).unwrap_err().contains("2 items"));
         assert!(drop_vault_paths(&[f]).unwrap_err().contains("is a file"));
@@ -15909,6 +16105,56 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join(GRAPH_REL)).unwrap(), "{}");
     }
 
+    /// issue #603: the graph font key — good family names merge into a stock-written
+    /// graph.json (every stock key and its type survives, also across later stock-key
+    /// writes), "" (= Default) is accepted, injection characters / non-strings / an
+    /// oversized name are refused before anything is written
+    #[test]
+    fn graph_font_key_validates_and_round_trips_stock_keys() {
+        let root = r34_vault("graphfont");
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        let stock = r#"{"collapse-filter":true,"search":"path:a","showTags":false,"showAttachments":false,"hideUnresolved":false,"showOrphans":true,"collapse-color-groups":true,"colorGroups":[{"query":"tag:#x","color":{"a":1,"rgb":14701138}}],"collapse-display":true,"showArrow":false,"textFadeMultiplier":0,"nodeSizeMultiplier":1,"lineSizeMultiplier":1,"collapse-forces":true,"centerStrength":0.518713248970312,"repelStrength":10,"linkStrength":1,"linkDistance":250,"scale":1,"close":true,"someFutureStockKey":{"nested":[1,"two",null]}}"#;
+        fs::write(root.join(GRAPH_REL), stock).unwrap();
+        let before = graph_settings_in(&root);
+        for good in ["DejaVu Sans Mono", "Noto Serif", "Source Code Pro", "IBM Plex Sans", "Noto Sans CJK JP", "文泉驿微米黑", "Font_1.0-Beta", "A, B", ""] {
+            set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: good })).unwrap_or_else(|e| panic!("{good:?} refused: {e}"));
+            let v = graph_settings_in(&root);
+            assert_eq!(v[GRAPH_FONT_KEY], serde_json::json!(good));
+            for (k, x) in before.as_object().unwrap() {
+                assert_eq!(&v[k], x, "stock key {k} changed by the font write");
+            }
+        }
+        // a later stock-key write keeps our key, and ours keeps theirs
+        set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: "Noto Serif" })).unwrap();
+        set_graph_settings_in(&root, &serde_json::json!({"repelStrength": 12, "showArrow": true})).unwrap();
+        let v = graph_settings_in(&root);
+        assert_eq!((v[GRAPH_FONT_KEY].clone(), v["repelStrength"].clone(), v["showArrow"].clone()), (serde_json::json!("Noto Serif"), serde_json::json!(12), serde_json::json!(true)));
+        assert_eq!(v["someFutureStockKey"], serde_json::json!({"nested": [1, "two", null]}), "unknown stock key round-trips");
+        assert_eq!(v["colorGroups"], before["colorGroups"]);
+        // refused: every character that could escape the quoted family in ctx.font / CSS
+        let on_disk = fs::read_to_string(root.join(GRAPH_REL)).unwrap();
+        let long = "a".repeat(GRAPH_FONT_MAX + 1);
+        let bad_strs = [
+            "Inter\"; x", "Inter'", "a;b", "a{b", "a}b", "a(b", "a)b", "url(x)", "a\\b", "a<b", "a>b",
+            "a\nb", "a\rb", "a\tb", "a\u{0}b", "a\u{7f}b", "a\u{1b}b", "a\u{2028}b", "12px/1 serif", "a:b", "a!b", "a@b", "a*b",
+            long.as_str(),
+        ];
+        for bad in bad_strs {
+            assert!(set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: bad })).is_err(), "{bad:?} must be refused");
+        }
+        for bad in [serde_json::json!(1), serde_json::json!(true), serde_json::json!(null), serde_json::json!(["Inter"]), serde_json::json!({"f": "Inter"})] {
+            assert!(set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: bad })).is_err(), "non-string {bad} must be refused");
+        }
+        // a bad font in a patch refuses the WHOLE patch: the good key beside it is not written either
+        assert!(set_graph_settings_in(&root, &serde_json::json!({"repelStrength": 3, GRAPH_FONT_KEY: "x;y"})).is_err());
+        assert_eq!(fs::read_to_string(root.join(GRAPH_REL)).unwrap(), on_disk, "file untouched by refused patches");
+        // exactly the cap is fine
+        set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: "b".repeat(GRAPH_FONT_MAX) })).unwrap();
+        // the font is a vault-wide view preference: it never leaks into a graph bookmark
+        let kept = bm_graph_keep("options", &serde_json::json!({ GRAPH_FONT_KEY: "Noto Serif", "scale": 1 }));
+        assert_eq!(kept, serde_json::json!({"scale": 1}));
+    }
+
     /// goal/linebreak REQ-1: strictLineBreaks lives in app.json, default false,
     /// and writing it MERGES (other keys survive, the key stays on false)
     #[test]
@@ -15925,6 +16171,32 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(root.join(".obsidian/app.json")).unwrap()).unwrap();
         assert_eq!(v["strictLineBreaks"], serde_json::Value::Bool(false), "Obsidian keeps the key on false");
         assert_eq!(v["alwaysUpdateLinks"], serde_json::Value::Bool(true));
+    }
+
+    /// goal fold-heading R4: foldHeading lives in app.json, default TRUE (absent, unparsable
+    /// or non-bool = on), only a JSON false turns it off, and the write merges
+    #[test]
+    fn fold_heading_round_trips_in_app_json_default_on() {
+        let root = r34_vault("foldhead");
+        assert!(fold_heading_in(&root), "no app.json: folding is on by default");
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        for (body, want) in [("{}", true), ("not json", true), (r#"{"foldHeading":"false"}"#, true), (r#"{"foldHeading":0}"#, true), (r#"{"foldHeading":null}"#, true), (r#"{"foldHeading":false}"#, false), (r#"{"foldHeading":true}"#, true)] {
+            fs::write(root.join(".obsidian/app.json"), body).unwrap();
+            assert_eq!(fold_heading_in(&root), want, "app.json {body}");
+        }
+        fs::write(root.join(".obsidian/app.json"), r#"{"alwaysUpdateLinks":true}"#).unwrap();
+        set_app_bool_in(&root, "foldHeading", false).unwrap();
+        assert!(!fold_heading_in(&root));
+        assert!(link_consent_in(&root), "the other key survived");
+        let v: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(".obsidian/app.json")).unwrap()).unwrap();
+        assert_eq!(v["foldHeading"], serde_json::Value::Bool(false), "the key stays on false");
+        set_app_bool_in(&root, "foldHeading", true).unwrap();
+        assert!(fold_heading_in(&root));
+        // a non-object app.json is refused, not replaced
+        fs::write(root.join(".obsidian/app.json"), "[1]").unwrap();
+        assert!(set_app_bool_in(&root, "foldHeading", false).is_err());
+        assert_eq!(fs::read_to_string(root.join(".obsidian/app.json")).unwrap(), "[1]");
     }
 
     /// issue #119: "Properties in document" lives in app.json, default visible, written by
@@ -17019,6 +17291,80 @@ mod tests {
         }
         LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// bot review #585 (locales main.ftl:693 "it must not be writable by other users"): a GROUP-
+    /// writable vault folder, or a group-writable parent without the sticky bit, is refused like a
+    /// world-writable one, unless the group is the user's own private group (UPG: named like the
+    /// user, no other member; Fedora/Debian umask 002 makes every folder g+w for it)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn i585_group_writable_target_or_parent_refused_unless_own_private_group() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("opensidian-i585g-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("p/v")).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = Some(base.canonicalize().unwrap()));
+        let (p, v) = (base.join("p"), base.join("p/v").canonicalize().unwrap());
+        let set = |d: &Path, m: u32| fs::set_permissions(d, fs::Permissions::from_mode(m)).unwrap();
+        // SAFETY: geteuid has no preconditions and cannot fail
+        let me = unsafe { libc::geteuid() };
+        let chk = || linked_target_safe(&v, me, None);
+        set(&p, 0o700);
+        set(&v, 0o700);
+        LINKED_GROUP_PRIVATE.with(|c| c.set(Some(false))); // the folder's group has other members
+        assert!(chk().is_ok(), "owner-only");
+        set(&v, 0o750);
+        assert!(chk().is_ok(), "group may read");
+        set(&v, 0o770);
+        assert!(chk().unwrap_err().contains(&format!("{} can be changed by another user", v.display())), "g+w vault folder");
+        set(&v, 0o700);
+        set(&p, 0o770);
+        assert!(chk().unwrap_err().contains(&format!("{} (above {}) can be changed", p.display(), v.display())), "g+w parent");
+        set(&p, 0o1770);
+        assert!(chk().is_ok(), "sticky g+w parent: others cannot rename or replace the vault");
+        // UPG: the user's own private group writing is the user writing
+        LINKED_GROUP_PRIVATE.with(|c| c.set(Some(true)));
+        set(&p, 0o770);
+        set(&v, 0o770);
+        assert!(chk().is_ok(), "own private group (umask 002)");
+        set(&v, 0o777);
+        assert!(chk().is_err(), "world-writable stays refused");
+        set(&v, 0o700);
+        set(&p, 0o700);
+        LINKED_GROUP_PRIVATE.with(|c| c.set(None));
+        LINKED_TRUST_ABOVE.with(|t| *t.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// bot review #585: the mode + UPG rules themselves (pure), and the NSS lookup on this host
+    #[cfg(unix)]
+    #[test]
+    fn i585_mode_and_private_group_rules() {
+        for (mode, priv_ok, parent, want) in [
+            (0o700, false, false, true), (0o750, false, false, true), (0o755, false, false, true),
+            (0o770, false, false, false), (0o770, true, false, true), (0o775, true, false, true),
+            (0o777, true, false, false), (0o1777, true, false, false), (0o1770, false, false, false),
+            (0o770, false, true, false), (0o1770, false, true, true), (0o1777, false, true, true),
+            (0o777, true, true, false), (0o2775, false, true, false), (0o2775, true, true, true),
+        ] {
+            assert_eq!(linked_mode_ok(mode, move || priv_ok, parent), want, "mode {mode:o} private={priv_ok} parent={parent}");
+        }
+        // the group lookup is only paid for a group-writable folder
+        assert!(linked_mode_ok(0o755, || panic!("looked up"), false));
+        let me: &[u8] = b"alice";
+        assert!(private_group_rule(me, b"alice", &[]));
+        assert!(private_group_rule(me, b"alice", &[b"alice"]));
+        assert!(!private_group_rule(me, b"alice", &[b"alice", b"bob"]), "another member");
+        assert!(!private_group_rule(me, b"users", &[]), "a shared group (openSUSE users, /mnt root:users)");
+        assert!(!private_group_rule(b"", b"", &[]));
+        // SAFETY: geteuid has no preconditions and cannot fail
+        let euid = unsafe { libc::geteuid() };
+        if euid != 0 {
+            assert!(!user_private_group(0, euid), "gid 0 (root) is never a user's private group");
+        }
+        assert!(!user_private_group(u32::MAX - 7, euid), "unknown gid: no");
     }
 
     /// Windows twin of the picker test: the system trees are the Windows ones (case-insensitive, with or
@@ -20079,7 +20425,7 @@ mod read250_tests {
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 21] = [
+        let allowed: [(&str, &str, &str); 22] = [
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -20099,6 +20445,7 @@ mod read250_tests {
             ("migrate.rs", "match fs::read_dir(d)", "#509 only_artefacts: lists the per-user NEW data dir's locks/ + provenance/spool before migration, not a vault"),
             ("migrate.rs", "let Ok(it) = fs::read_dir(d)", "#509 only_artefacts: walks the per-user NEW data dir (home), not a vault"),
             ("migrate.rs", "fs::read_dir(src)?", "#509 overlay_files: per-user OLD data dir artefacts (locks/, spool) being carried over, not a vault"),
+            ("migrate.rs", "let mut r = fs::File::open(e.path())?", "#585 overlay_files: reads one carried-over artefact file of the per-user OLD data dir (read_dir said regular file), not a vault"),
             ("plugin_store.rs", "s.read_to_string(&mut e)", "a child process's stderr pipe"),
             ("plugins.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(canon)", "Windows: a DIRECTORY handle for its file id (identity check), no content read"),
         ];

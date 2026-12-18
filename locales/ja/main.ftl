@@ -246,6 +246,10 @@ cmd-editor-toggle-comments = コメントを切り替え
 cmd-editor-toggle-italics = 斜体を切り替え
 cmd-markdown-toggle-preview = 閲覧ビューを切り替え
 cmd-editor-toggle-source = ライブプレビュー/ソースモードを切り替え
+cmd-editor-fold-all = すべての見出しとリストを折りたたむ
+cmd-editor-unfold-all = すべての見出しとリストを展開
+cmd-editor-fold-more = さらに折りたたむ
+cmd-editor-fold-less = 折りたたみを減らす
 cmd-workspace-undo-close-pane = 閉じたタブを元に戻す
 cmd-workspace-split-vertical = 右に分割
 cmd-workspace-split-horizontal = 下に分割
@@ -611,6 +615,8 @@ excal-img-too-large = 画像「{ $name }」は大きすぎて読み込めませ�
 excal-img-type = 画像「{ $name }」は対応していない形式です（PNG、JPEG、GIF、WebP、SVG）。
 excal-img-malformed = 画像「{ $name }」は破損しているため読み込まれませんでした。
 excal-img-media-off = 画像は表示されません: 「設定 › セキュリティ › メディアを表示」がオフです。
+excal-export-done = { $path } にエクスポートしました
+excal-export-failed = 画像をエクスポートできませんでした: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = カレンダー: ビューを開く
 cmd-calendar-core-open-weekly-note = カレンダー: 週次ノートを開く
@@ -747,6 +753,7 @@ menu-not-in-this-vault = この保管庫にありません:
 menu-remove-bookmark = ブックマークを削除
 menu-select-one-item-to-rename-it = 名前を変更するには項目を1つだけ選択してください
 menu-select-one-item-to-show-it = 表示するには項目を1つだけ選択してください
+menu-this-file-type-has-no-view-in-this-app = このファイル形式はこのアプリで表示できません
 menu-the-target-is-not-a-folder-of-this-vault = 移動先はこの保管庫のフォルダーではありません
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = 移動先に同じ名前のファイルまたはフォルダーが既にあります:
 menu-they-will-be-moved-to-trash-in-this-vault = この保管庫の .trash に移動されます。
@@ -829,3 +836,12 @@ ui-st-words-one = { $count } 語
 ui-st-words-other = { $count } 語
 ui-st-chars-one = { $count } 文字
 ui-st-chars-other = { $count } 文字
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = 見出しを折りたたむ
+edfold-unfold = 見出しを展開
+edfold-folded = 折りたたまれたセクション、クリックして展開
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = フォント
+ui-graph-font-default = デフォルト

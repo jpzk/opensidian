@@ -90,10 +90,13 @@ fn jsc(funcs: &[&str], prelude: &str) -> javascriptcore::Context {
 // ---------------------------------------------------------------- #345
 #[test]
 fn i345_explorer_delete_is_a_warning_row() {
-    let nm = func(&ui("main.js"), "noteMenu");
-    assert!(nm.contains("const mkItem = (label, fn, warn, icon) =>") && nm.contains("if (warn || menuIsDanger(icon)) d.className = \"is-warning\";"),
-        "#345: noteMenu's mkItem cannot mark a row .is-warning");
-    assert!(nm.contains("mkItem(I18N.m(\"Delete\"), () => askDelete(nm), true, \"delete\")"), "#345: the explorer Delete row is not .is-warning");
+    // #611: the explorer menu is fileMenuRows (one builder for every file type) on bmMenuItems' rows
+    let src = ui("main.js");
+    let it = func(&src, "bmMenuItems");
+    assert!(it.contains("const item = (label, fn, why, icon, warn) =>") && it.contains("if (warn || menuIsDanger(icon)) d.className = \"is-warning\";"),
+        "#345: the explorer menu's item() cannot mark a row .is-warning");
+    let fr = func(&src, "fileMenuRows");
+    assert!(fr.contains("askDelete(nm)") && fr.contains("null, \"delete\");   // #345: danger, every type"), "#345: the explorer Delete row is not .is-warning");
     let c = css();
     let r = rule(&c, ".ctxmenu div.is-warning");
     assert!(r.contains("color: var(--text-error"), "#345: .ctxmenu .is-warning is not --text-error ink: {r}");
@@ -103,10 +106,9 @@ fn i345_explorer_delete_is_a_warning_row() {
 }
 #[test]
 fn i345_negative_only_delete_warns_and_plain_rows_keep_their_ink() {
-    let nm = func(&ui("main.js"), "noteMenu");
-    // exactly ONE warn row in the note menu: Bookmark / Rename... stay plain
-    let warn_rows = nm.split("mkItem(").skip(1).filter(|c| c.split(";").next().unwrap_or("").contains(", true,")).count();
-    assert_eq!(warn_rows, 1, "#345: a non-destructive explorer row was marked .is-warning");
+    let fr = func(&ui("main.js"), "fileMenuRows");
+    // exactly ONE warn row in the file menu (Delete / Delete file): Bookmark / Rename... stay plain
+    assert_eq!(fr.matches(", null, \"delete\");").count(), 1, "#345: a non-destructive file-menu row was marked .is-warning");
     let base = rule(&css(), ".ctxmenu div");
     assert!(!base.contains("--text-error"), "#345: the plain menu row must not be warning ink: {base}");
 }

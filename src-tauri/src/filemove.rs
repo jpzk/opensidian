@@ -385,6 +385,59 @@ pub(crate) fn extra_files_in(root: &Path) -> Vec<String> {
     vault_files(root).into_iter().filter(|p| !is_md(p) && !p.to_ascii_lowercase().ends_with(".canvas")).collect()
 }
 
+/// #611 "Make a copy" for every file type (stock 1.13.7 shows it on every file row): the copy's name is
+/// stock's "<name> <n>.<ext>" next to the original (the last extension is kept: "a.excalidraw.md" ->
+/// "a.excalidraw 1.md", "clip.webm" -> "clip 1.webm", "Makefile" -> "Makefile 1")
+pub(crate) fn copy_name(key: &str, n: u32) -> String {
+    let (dir, lf) = match key.rfind('/') { Some(i) => (&key[..=i], &key[i + 1..]), None => ("", key) };
+    match lf.rfind('.') {
+        Some(d) if d > 0 => format!("{dir}{} {n}{}", &lf[..d], &lf[d..]),
+        _ => format!("{dir}{lf} {n}"),
+    }
+}
+
+/// #611: copy ONE vault file byte for byte (binary-safe: images, audio, video, PDF, notes, canvases) to the
+/// first free copy_name. Data-loss rules: the source is opened through the vault fd walk (no symlink, regular
+/// file only — vaultfs open_read), the target is claimed O_EXCL|O_NOFOLLOW (create_new: an existing name is
+/// skipped, never overwritten), the bytes stream (no size cap, no whole-file buffer) and are fsynced; a failed
+/// copy removes its partial target. Ok(the new vault path). The index learns the copy (a note is parsed, an
+/// image/PDF joins the embed list) so the explorer lists it right away.
+pub(crate) fn copy_file_in(root: &Path, ix: &mut Index, path: &str) -> Result<String, String> {
+    if path.contains('\0') {
+        return Err("invalid name".into());
+    }
+    let rel = crate::safe_rel(path).ok_or("invalid name")?;
+    let key = vaultfs::rel_slash(&rel);
+    if key.split('/').any(|c| c.starts_with('.')) {
+        return Err("invalid name".into());
+    }
+    let vfs = vaultfs::Vault::open(root).map_err(|e| e.to_string())?;
+    let mut src = vfs.open_read(&rel).map_err(|e| e.to_string())?;
+    for n in 1..100 {
+        let nk = copy_name(&key, n);
+        let nrel = crate::safe_rel(&nk).ok_or("invalid name")?;
+        let mut dst = match vfs.create_new(&nrel, false) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        if let Err(e) = std::io::copy(&mut src, &mut dst).and_then(|_| dst.sync_all()) {
+            drop(dst);
+            let _ = vfs.unlink(&nrel);
+            return Err(format!("Could not copy {key}: {e}"));
+        }
+        if let Some(name) = nk.strip_suffix(".md") {
+            if let Some(text) = crate::note_rel(name).and_then(|r| crate::read_capped_in(root, &r)) {
+                ix.upsert(name, &text);
+            }
+        } else {
+            ix.move_image("", &nk); // joins only when a rebuild would list it (image/PDF, no dot component)
+        }
+        return Ok(nk);
+    }
+    Err("Could not find a free name for the copy".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,5 +509,45 @@ mod tests {
         assert_eq!(ix.images(), ["b.png"]);
         ix.move_image("b.png", "b.txt");            // renamed away from one: gone
         assert!(ix.images().is_empty());
+    }
+
+    #[test]
+    fn i611_copy_name_keeps_the_last_extension() {
+        assert_eq!(copy_name("clip.webm", 1), "clip 1.webm");
+        assert_eq!(copy_name("att/pic.png", 2), "att/pic 2.png");
+        assert_eq!(copy_name("d/Draw.excalidraw.md", 1), "d/Draw.excalidraw 1.md");
+        assert_eq!(copy_name("Makefile", 1), "Makefile 1");
+        assert_eq!(copy_name("d.x/.rc", 1), "d.x/.rc 1");
+    }
+
+    #[test]
+    fn i611_make_a_copy_is_binary_safe_and_never_overwrites() {
+        let root = std::env::temp_dir().join(format!("opensidian-copy611-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("att")).unwrap();
+        let bin: Vec<u8> = (0..=255u8).cycle().take(70_000).collect(); // NUL, 0xFF, invalid UTF-8, > one buffer
+        std::fs::write(root.join("att/pic.png"), &bin).unwrap();
+        std::fs::write(root.join("att/pic 1.png"), b"keep me").unwrap(); // the first name is taken: skipped, not replaced
+        std::fs::write(root.join("Note.md"), "[[Other]] body\n").unwrap();
+        let mut ix = Index::build(&root);
+        assert_eq!(copy_file_in(&root, &mut ix, "att/pic.png").unwrap(), "att/pic 2.png");
+        assert_eq!(std::fs::read(root.join("att/pic 2.png")).unwrap(), bin);
+        assert_eq!(std::fs::read(root.join("att/pic 1.png")).unwrap(), b"keep me");
+        assert!(ix.images().contains(&"att/pic 2.png".to_string()));
+        assert_eq!(ix.images(), Index::build(&root).images());
+        assert_eq!(copy_file_in(&root, &mut ix, "Note.md").unwrap(), "Note 1.md");
+        assert_eq!(std::fs::read_to_string(root.join("Note 1.md")).unwrap(), "[[Other]] body\n");
+        assert_eq!(ix.content("Note 1"), Some("[[Other]] body\n"));
+        // refused: escapes, hidden paths, missing files, a symlink (never followed out of the vault)
+        for bad in ["../x.png", ".obsidian/app.json", "nope.png", "", "a\0b.png"] {
+            assert!(copy_file_in(&root, &mut ix, bad).is_err(), "copied {bad:?}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/etc/hostname", root.join("ln.txt")).unwrap();
+            assert!(copy_file_in(&root, &mut ix, "ln.txt").is_err(), "followed a symlink");
+            assert!(!root.join("ln 1.txt").exists());
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
