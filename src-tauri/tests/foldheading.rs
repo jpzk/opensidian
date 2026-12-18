@@ -245,3 +245,24 @@ fn fold_heading_commands_are_wired() {
     // the gate closes over a const declared before the registry is built (no TDZ at load)
     assert!(m.find("const hfCmdOn").unwrap() < m.find("\nconst CMDS = [\n").unwrap(), "hfCmdOn after CMDS");
 }
+
+/// gate phase foldhead reads the fold state through ONE census token: registered as its own
+/// append-only line in ui/census.js (test/dev probe; shipped launches never build it), and the token
+/// publishes numbers and states only — never note text, never markup.
+#[test]
+fn fold_heading_census_token_is_registered_and_text_free() {
+    let c = std::fs::read_to_string(root().join("ui/census.js")).unwrap();
+    let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
+    assert_eq!(c.lines().filter(|l| l.starts_with("CENSUS.push(() => Ed.hfTok());")).count(), 1, "one hfTok census line");
+    let a = ed.find("Ed.hfTok = function () {").expect("Ed.hfTok");
+    let b = a + ed[a..].find("\n};\n").expect("end of Ed.hfTok");
+    let t = &ed[a..b];
+    for bad in ["textContent", "innerText", "innerHTML", "sliceString", ".text(", "doc.toString"] {
+        assert!(!t.contains(bad), "Ed.hfTok must not read note text / markup: {bad}");
+    }
+    for needle in ["\" [hfold:on=\"", "\"|ed=\"", "\"|eh=\"", "\"|rv=\"", "\"|rh=\"", "(b.dataset.hfl | 0)"] {
+        assert!(t.contains(needle), "Ed.hfTok lacks {needle}");
+    }
+    // defined after Ed.setFoldHeading inside the fold block (keeps the no-innerHTML block check meaningful)
+    assert!(ed.find("Ed.setFoldHeading = function").unwrap() < a);
+}

@@ -2347,6 +2347,35 @@ Ed.setFoldHeading = function (on) {       // the Settings toggle, live on every 
     if (on && view._osv) Ed.hfRestore(view._osv);
   }
 };
+/* census token (test/dev probe only, ui/census.js; gate phase foldhead):
+   [hfold:on=<0|1>|ed=<line><E|C>@x,y;...|eh=<folded ranges>|rv=<line><E|C>@x,y;...|rh=<hidden blocks>]
+   line = 0-based source line of the heading, E = expanded, C = collapsed, x,y = painted arrow centre
+   (client px). Read off the DOM of the focused pane only; numbers only, never note text. */
+Ed.hfTok = function () {
+  const P = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
+  if (!P) return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "]";
+  const vis = e => e.getClientRects().length > 0, xy = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
+  const ed = [], rv = [];
+  let eh = 0;
+  for (const c of P.querySelectorAll(".cm-editor")) {
+    if (!vis(c)) continue;
+    let view = null; try { view = CMv.EditorView.findFromDOM(c); } catch (e) { view = null; }
+    if (!view) continue;
+    const CMl = CM6["@codemirror/language"], fs = view.state.field(CMl.foldState, false);
+    if (fs) fs.between(0, view.state.doc.length, () => { eh++; });
+    for (const b of c.querySelectorAll("button.hfold")) {
+      let ln = -1; try { ln = view.state.doc.lineAt(view.posAtDOM(b)).number - 1; } catch (e) { ln = -1; }
+      ed.push(ln + (b.classList.contains("is-folded") ? "C" : "E") + "@" + xy(b));
+    }
+  }
+  let rh = 0;
+  for (const p of P.querySelectorAll(".preview")) {
+    if (!vis(p)) continue;
+    rh += p.querySelectorAll(":scope > .hf-hid").length;
+    for (const b of p.querySelectorAll(":scope > * > button.hfold")) rv.push((b.dataset.hfl | 0) + (b.classList.contains("is-folded") ? "C" : "E") + "@" + xy(b));
+  }
+  return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "|ed=" + ed.join(";") + "|eh=" + eh + "|rv=" + rv.join(";") + "|rh=" + rh + "]";
+};
 /* fold-heading commands (RECON R5): "Fold more" / "Fold less" act on the section that contains the text
    cursor, the innermost one still in the other state, so repeating "Fold more" climbs to the parent
    heading (the first fold parks the caret on its heading, which is inside the parent's section).
