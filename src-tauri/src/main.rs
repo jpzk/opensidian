@@ -2509,6 +2509,19 @@ const GRAPH_BOOL_KEYS: [&str; 10] = [
     "close", "collapse-filter", "collapse-color-groups", "collapse-display", "collapse-forces",
     "showTags", "showAttachments", "hideUnresolved", "showOrphans", "showArrow",
 ];
+/// issue #603: the graph label font — OUR key in stock's graph.json, prefixed like appearance.json's
+/// opensidianWindowCorners so it can never collide with a stock option. One font-family NAME;
+/// "" / absent = Default (follow the interface font). Strict charset because the UI quotes the
+/// value into ctx.font: nothing stored may close a string, end a declaration, open a block or
+/// spell url(…) — quotes, ; { } ( ) \ < > and every control char are refused.
+const GRAPH_FONT_KEY: &str = "opensidianGraphFont";
+const GRAPH_FONT_MAX: usize = 200;
+fn graph_font_ok(v: &serde_json::Value) -> bool {
+    v.as_str().is_some_and(|s| {
+        s.chars().count() <= GRAPH_FONT_MAX
+            && s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | ','))
+    })
+}
 /// colorGroups (R§3.3): `[{query: string, color: {a: number, rgb: 24-bit int}}]`
 fn graph_groups_ok(v: &serde_json::Value) -> bool {
     v.as_array().is_some_and(|a| {
@@ -2543,6 +2556,8 @@ fn set_graph_settings_in(root: &Path, patch: &serde_json::Value) -> Result<(), S
             val.is_string()
         } else if k == "colorGroups" {
             graph_groups_ok(val)
+        } else if k == GRAPH_FONT_KEY {
+            graph_font_ok(val)
         } else {
             return Err(format!("graph.json: key {k:?} is not ours to write"));
         };
@@ -15970,6 +15985,56 @@ mod tests {
         assert!(set_graph_settings_in(&root, &serde_json::json!({"linkDistance": "250"})).is_err(), "number as string");
         assert!(set_graph_settings_in(&root, &serde_json::json!({"close": 1})).is_err(), "bool as number");
         assert_eq!(fs::read_to_string(root.join(GRAPH_REL)).unwrap(), "{}");
+    }
+
+    /// issue #603: the graph font key — good family names merge into a stock-written
+    /// graph.json (every stock key and its type survives, also across later stock-key
+    /// writes), "" (= Default) is accepted, injection characters / non-strings / an
+    /// oversized name are refused before anything is written
+    #[test]
+    fn graph_font_key_validates_and_round_trips_stock_keys() {
+        let root = r34_vault("graphfont");
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        let stock = r#"{"collapse-filter":true,"search":"path:a","showTags":false,"showAttachments":false,"hideUnresolved":false,"showOrphans":true,"collapse-color-groups":true,"colorGroups":[{"query":"tag:#x","color":{"a":1,"rgb":14701138}}],"collapse-display":true,"showArrow":false,"textFadeMultiplier":0,"nodeSizeMultiplier":1,"lineSizeMultiplier":1,"collapse-forces":true,"centerStrength":0.518713248970312,"repelStrength":10,"linkStrength":1,"linkDistance":250,"scale":1,"close":true,"someFutureStockKey":{"nested":[1,"two",null]}}"#;
+        fs::write(root.join(GRAPH_REL), stock).unwrap();
+        let before = graph_settings_in(&root);
+        for good in ["DejaVu Sans Mono", "Noto Serif", "Source Code Pro", "IBM Plex Sans", "Noto Sans CJK JP", "文泉驿微米黑", "Font_1.0-Beta", "A, B", ""] {
+            set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: good })).unwrap_or_else(|e| panic!("{good:?} refused: {e}"));
+            let v = graph_settings_in(&root);
+            assert_eq!(v[GRAPH_FONT_KEY], serde_json::json!(good));
+            for (k, x) in before.as_object().unwrap() {
+                assert_eq!(&v[k], x, "stock key {k} changed by the font write");
+            }
+        }
+        // a later stock-key write keeps our key, and ours keeps theirs
+        set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: "Noto Serif" })).unwrap();
+        set_graph_settings_in(&root, &serde_json::json!({"repelStrength": 12, "showArrow": true})).unwrap();
+        let v = graph_settings_in(&root);
+        assert_eq!((v[GRAPH_FONT_KEY].clone(), v["repelStrength"].clone(), v["showArrow"].clone()), (serde_json::json!("Noto Serif"), serde_json::json!(12), serde_json::json!(true)));
+        assert_eq!(v["someFutureStockKey"], serde_json::json!({"nested": [1, "two", null]}), "unknown stock key round-trips");
+        assert_eq!(v["colorGroups"], before["colorGroups"]);
+        // refused: every character that could escape the quoted family in ctx.font / CSS
+        let on_disk = fs::read_to_string(root.join(GRAPH_REL)).unwrap();
+        let long = "a".repeat(GRAPH_FONT_MAX + 1);
+        let bad_strs = [
+            "Inter\"; x", "Inter'", "a;b", "a{b", "a}b", "a(b", "a)b", "url(x)", "a\\b", "a<b", "a>b",
+            "a\nb", "a\rb", "a\tb", "a\u{0}b", "a\u{7f}b", "a\u{1b}b", "a\u{2028}b", "12px/1 serif", "a:b", "a!b", "a@b", "a*b",
+            long.as_str(),
+        ];
+        for bad in bad_strs {
+            assert!(set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: bad })).is_err(), "{bad:?} must be refused");
+        }
+        for bad in [serde_json::json!(1), serde_json::json!(true), serde_json::json!(null), serde_json::json!(["Inter"]), serde_json::json!({"f": "Inter"})] {
+            assert!(set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: bad })).is_err(), "non-string {bad} must be refused");
+        }
+        // a bad font in a patch refuses the WHOLE patch: the good key beside it is not written either
+        assert!(set_graph_settings_in(&root, &serde_json::json!({"repelStrength": 3, GRAPH_FONT_KEY: "x;y"})).is_err());
+        assert_eq!(fs::read_to_string(root.join(GRAPH_REL)).unwrap(), on_disk, "file untouched by refused patches");
+        // exactly the cap is fine
+        set_graph_settings_in(&root, &serde_json::json!({ GRAPH_FONT_KEY: "b".repeat(GRAPH_FONT_MAX) })).unwrap();
+        // the font is a vault-wide view preference: it never leaks into a graph bookmark
+        let kept = bm_graph_keep("options", &serde_json::json!({ GRAPH_FONT_KEY: "Noto Serif", "scale": 1 }));
+        assert_eq!(kept, serde_json::json!({"scale": 1}));
     }
 
     /// goal/linebreak REQ-1: strictLineBreaks lives in app.json, default false,
