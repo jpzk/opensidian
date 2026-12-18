@@ -88,8 +88,8 @@
       ".canvas-wrapper .canvas-node-file > .canvas-node-label { font-size: calc(13px / var(--cvn-z, 1)); padding-bottom: calc(3px / var(--cvn-z, 1)) }\n" +
       ".canvas-wrapper.cvn-names-never .canvas-node-file > .canvas-node-label { display: none }\n" +
       ".canvas-wrapper.cvn-names-hover .canvas-node-file:not(:hover) > .canvas-node-label { visibility: hidden }\n" +
-      // below the zoom threshold a card's content is not drawn (CVR-A-016)
-      ".canvas-wrapper.cvn-hide-content .canvas-node:not(.canvas-node-group):not(.is-editing) > .canvas-node-container { visibility: hidden }\n" +
+      // below the zoom threshold a card's content is not drawn (CVR-A-016); an image card (.cc-img) keeps its picture (#608)
+      ".canvas-wrapper.cvn-hide-content .canvas-node:not(.canvas-node-group):not(.cc-img):not(.is-editing) > .canvas-node-container { visibility: hidden }\n" +
       // the Ctrl+drag rectangle (CVR-A-014)
       ".cvn-cdrag-box { position: fixed; z-index: 5; pointer-events: none; box-sizing: border-box; border: 1px dashed var(--interactive-accent, #7f6df2);\n" +
       "  background: color-mix(in srgb, var(--interactive-accent, #7f6df2) 10%, transparent) }\n";

@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = สลับความคิดเห็น
 cmd-editor-toggle-italics = สลับตัวเอียง
 cmd-markdown-toggle-preview = สลับมุมมองการอ่าน
 cmd-editor-toggle-source = สลับแสดงตัวอย่างแบบสด/โหมดซอร์ส
+cmd-editor-fold-all = พับหัวข้อและรายการทั้งหมด
+cmd-editor-unfold-all = คลี่หัวข้อและรายการทั้งหมด
+cmd-editor-fold-more = พับเพิ่ม
+cmd-editor-fold-less = พับน้อยลง
 cmd-workspace-undo-close-pane = เลิกทำการปิดแท็บ
 cmd-workspace-split-vertical = แบ่งทางขวา
 cmd-workspace-split-horizontal = แบ่งลงล่าง
@@ -745,6 +749,8 @@ menu-not-in-this-vault = ไม่อยู่ในห้องนิรภั�
 menu-remove-bookmark = ลบบุ๊กมาร์ก
 menu-select-one-item-to-rename-it = เลือกเพียงรายการเดียวเพื่อเปลี่ยนชื่อ
 menu-select-one-item-to-show-it = เลือกเพียงรายการเดียวเพื่อแสดง
+menu-this-file-type-has-no-view-in-this-app = ไฟล์ประเภทนี้ไม่มีมุมมองในแอปนี้
+menu-only-a-canvas-can-be-copied-in-this-build = ในรุ่นนี้คัดลอกได้เฉพาะ Canvas เท่านั้น
 menu-the-target-is-not-a-folder-of-this-vault = ปลายทางไม่ใช่โฟลเดอร์ในห้องนิรภัยนี้
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = มีไฟล์หรือโฟลเดอร์ชื่อเดียวกันอยู่ในปลายทางแล้ว:
 menu-they-will-be-moved-to-trash-in-this-vault = รายการเหล่านี้จะถูกย้ายไปที่ .trash ในห้องนิรภัยนี้
@@ -827,3 +833,12 @@ ui-st-words-one = { $count } คำ
 ui-st-words-other = { $count } คำ
 ui-st-chars-one = { $count } อักขระ
 ui-st-chars-other = { $count } อักขระ
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = พับหัวข้อ
+edfold-unfold = คลี่หัวข้อ
+edfold-folded = ส่วนที่พับไว้ คลิกเพื่อคลี่
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = ฟอนต์
+ui-graph-font-default = ค่าเริ่มต้น

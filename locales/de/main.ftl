@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = Kommentar umschalten
 cmd-editor-toggle-italics = Kursiv umschalten
 cmd-markdown-toggle-preview = Leseansicht umschalten
 cmd-editor-toggle-source = Live-Vorschau/Quellmodus umschalten
+cmd-editor-fold-all = Alle Überschriften und Listen einklappen
+cmd-editor-unfold-all = Alle Überschriften und Listen ausklappen
+cmd-editor-fold-more = Mehr einklappen
+cmd-editor-fold-less = Weniger einklappen
 cmd-workspace-undo-close-pane = Tab wieder öffnen
 cmd-workspace-split-vertical = Rechts teilen
 cmd-workspace-split-horizontal = Unten teilen
@@ -745,6 +749,8 @@ menu-not-in-this-vault = Nicht in diesem Vault:
 menu-remove-bookmark = Lesezeichen entfernen
 menu-select-one-item-to-rename-it = Wähle ein einzelnes Element zum Umbenennen
 menu-select-one-item-to-show-it = Wähle ein einzelnes Element zum Anzeigen
+menu-this-file-type-has-no-view-in-this-app = Für diesen Dateityp gibt es in dieser App keine Ansicht
+menu-only-a-canvas-can-be-copied-in-this-build = In dieser Version kann nur ein Canvas kopiert werden
 menu-the-target-is-not-a-folder-of-this-vault = Das Ziel ist kein Ordner dieses Vaults
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Im Ziel gibt es bereits eine Datei oder einen Ordner mit diesem Namen:
 menu-they-will-be-moved-to-trash-in-this-vault = Sie werden in den Ordner .trash dieses Vaults verschoben.
@@ -827,3 +833,12 @@ ui-st-words-one = { $count } Wort
 ui-st-words-other = { $count } Wörter
 ui-st-chars-one = { $count } Zeichen
 ui-st-chars-other = { $count } Zeichen
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Überschrift einklappen
+edfold-unfold = Überschrift ausklappen
+edfold-folded = Eingeklappter Abschnitt, zum Ausklappen klicken
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Schrift
+ui-graph-font-default = Standard
