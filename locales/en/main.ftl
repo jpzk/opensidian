@@ -754,7 +754,6 @@ menu-remove-bookmark = Remove bookmark
 menu-select-one-item-to-rename-it = Select one item to rename it
 menu-select-one-item-to-show-it = Select one item to show it
 menu-this-file-type-has-no-view-in-this-app = This file type has no view in this app
-menu-only-a-canvas-can-be-copied-in-this-build = Only a canvas can be copied in this build
 menu-the-target-is-not-a-folder-of-this-vault = The target is not a folder of this vault
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = There's already a file or folder with the same name in the target:
 menu-they-will-be-moved-to-trash-in-this-vault = They will be moved to .trash in this vault.

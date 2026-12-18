@@ -752,7 +752,6 @@ menu-remove-bookmark = Lesezeichen entfernen
 menu-select-one-item-to-rename-it = Wähle ein einzelnes Element zum Umbenennen
 menu-select-one-item-to-show-it = Wähle ein einzelnes Element zum Anzeigen
 menu-this-file-type-has-no-view-in-this-app = Für diesen Dateityp gibt es in dieser App keine Ansicht
-menu-only-a-canvas-can-be-copied-in-this-build = In dieser Version kann nur ein Canvas kopiert werden
 menu-the-target-is-not-a-folder-of-this-vault = Das Ziel ist kein Ordner dieses Vaults
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Im Ziel gibt es bereits eine Datei oder einen Ordner mit diesem Namen:
 menu-they-will-be-moved-to-trash-in-this-vault = Sie werden in den Ordner .trash dieses Vaults verschoben.

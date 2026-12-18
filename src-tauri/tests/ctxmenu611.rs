@@ -20,8 +20,12 @@ fn ui(f: &str) -> String {
 
 /// Source of top-level `function NAME(...) { ... }`: brace-matched, skipping strings and comments.
 fn func(src: &str, name: &str) -> String {
-    let head = format!("\nfunction {name}(");
-    let start = src.find(&head).unwrap_or_else(|| panic!("function {name} not in ui/main.js")) + 1;
+    // top-level `function NAME(` or `async function NAME(` (fmCopy is async)
+    let start = [format!("\nfunction {name}("), format!("\nasync function {name}(")]
+        .iter()
+        .find_map(|h| src.find(h.as_str()))
+        .unwrap_or_else(|| panic!("function {name} not in ui/main.js"))
+        + 1;
     let b = src.as_bytes();
     let (mut i, mut depth, mut q, mut seen) = (start, 0i32, 0u8, false);
     while i < b.len() {
@@ -177,10 +181,14 @@ fn i611_rows_without_a_backend_are_disabled_never_missing() {
         let got = ev(&c, &format!("rows({p:?}, 'explorer', true, false)"));
         assert_eq!(got.starts_with("Open in new tab ; Open to the right ;"), open, "#611: {p} Open rows: {got}");
         assert_eq!(got.starts_with("Open in new tab{d} ; Open to the right{d} ;"), !open, "#611: {p} Open rows: {got}");
-        // Make a copy: canvas_io's copy is the only copy backend; default app / system explorer: none (RESULT.md)
-        assert_eq!(got.contains("Make a copy{d}"), !p.ends_with(".canvas"), "#611: {p} Make a copy: {got}");
-        assert!(got.contains("Open in new window{d}") && got.contains("Open in default app{d}") && got.contains("Show in system explorer{d}"), "{p}: {got}");
-        for on in ["Move file to... ;", "Copy path ;", "Open version history ;", "Rename... ;"] {
+        // Make a copy for every type (copy_file, binary-safe; a canvas keeps cvCopy), Open in default app (consent on
+        // every open) and Show in system explorer are wired; only a second window has no backend (one window per vault)
+        assert!(got.contains("Open in new window{d}"), "#611: {p}: {got}");
+        // and Merge (md only): no merge backend in this build
+        let extra = if open { 0 } else { 2 } + usize::from(p.ends_with(".md"));
+        assert_eq!(got.matches("{d}").count(), 1 + extra, "#611: {p}: a disabled row besides new window / merge: {got}");
+        assert_eq!(got.contains("Merge entire file with...{d}"), p.ends_with(".md"), "#611: {p}: {got}");
+        for on in ["Make a copy ;", "Open in default app ;", "Show in system explorer ;", "Move file to... ;", "Copy path ;", "Open version history ;", "Rename... ;"] {
             assert!(got.contains(on), "#611: {p}: {on} is not an enabled row: {got}");
         }
     }
@@ -258,4 +266,37 @@ fn i611_folder_and_selection_delete_is_danger_too() {
         "#611: the selection menu's Delete is not the danger row");
     assert!(func(&src, "folderMenuFull").contains("item(I18N.m(\"Delete\"), () => fopsAskDelete([dir]), null, true);"),
         "#611: the folder menu's Delete is not the danger row");
+}
+#[test]
+fn i611_copy_default_app_and_reveal_are_wired_to_core_commands() {
+    // follow-up of #611: the rows that were disabled have a core backend now (RESULT.md "Re-goal review")
+    let src = ui("main.js");
+    let fr = func(&src, "fileMenuRows");
+    assert!(fr.contains("run(() => k === \"canvas\" ? cvCopy(p) : fmCopy(p))"), "#611: Make a copy is not wired for every type");
+    assert!(fr.contains("fmShell(\"file_open_default\", p)") && fr.contains("fmShell(\"file_reveal\", p)"), "#611: default app / explorer not wired");
+    assert!(func(&src, "folderMenuFull").contains("fmShell(\"file_reveal\", dir)"), "#611: folder Show in system explorer not wired");
+    let fc = func(&src, "fmCopy");
+    assert!(fc.contains("inv(\"copy_file\", { path: p })"), "#611: fmCopy does not use copy_file");
+    // PR #616 review: the copy opens in a new tab (like cvCopy), and an unsaved drawing is not copied
+    assert!(fc.contains("openNewTab(np.replace(") && fc.contains("f(np, null, \"tab\")") && !fc.contains("rowOpen("), "#611: the copy replaces the active tab");
+    assert!(fc.contains("left.includes(p)") && fc.find("left.includes(p)") < fc.find("inv(\"copy_file\""), "#611: a drawing that failed to save is still copied");
+    assert!(!src.contains("Only a canvas can be copied"), "#611: the canvas-only copy reason is back");
+    let rs = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/main.rs")).unwrap();
+    for c in ["copy_file", "file_reveal", "file_open_default"] {
+        assert!(rs.contains(&format!(" {c}, ")), "#611: {c} is not in the invoke handler");
+    }
+    // Open in default app: lockdown first, vault confinement, then the native question BEFORE anything is started
+    let a = rs.find("async fn file_open_default(").expect("file_open_default");
+    let b = &rs[a..a + rs[a..].find("\n}\n").expect("end")];
+    let at = |s: &str| b.find(s).unwrap_or_else(|| panic!("file_open_default lacks {s}"));
+    assert!(at("spawn_allowed(\"shell vault\", None)?") < at("desk_proc::vault_open_target(&root, &path)?"));
+    assert!(at("desk_proc::shell_prepare(&root, \"vault\", &path)?") < at("consent::ask(slot, win, consent::Kind::Spawn"));
+    assert!(at("consent::ask(slot, win, consent::Kind::Spawn") < at("let r = desk_proc::shell_open("), "#611: opened before the user said yes");
+    assert!(at("if !ask {") < at("consent::ask("), "#611: an op that does not ask is not refused");
+    // Show in system explorer: lockdown, confinement, the window's sandbox, a folder only
+    let a = rs.find("fn file_reveal(").expect("file_reveal");
+    let b = &rs[a..a + rs[a..].find("\n}\n").expect("end")];
+    for s in ["spawn_allowed(\"reveal\", None)?", "desk_proc::vault_open_target(&root, &path)?", "sandbox::allows(&dir)", "reveal_now(&dir)"] {
+        assert!(b.contains(s), "#611: file_reveal lacks {s}");
+    }
 }

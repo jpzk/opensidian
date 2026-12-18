@@ -748,7 +748,6 @@ menu-remove-bookmark = 移除书签
 menu-select-one-item-to-rename-it = 请只选择一项以重命名
 menu-select-one-item-to-show-it = 请只选择一项以显示
 menu-this-file-type-has-no-view-in-this-app = 此应用中没有此文件类型的视图
-menu-only-a-canvas-can-be-copied-in-this-build = 此版本中只能复制白板
 menu-the-target-is-not-a-folder-of-this-vault = 目标不是此仓库中的文件夹
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = 目标中已存在同名的文件或文件夹：
 menu-they-will-be-moved-to-trash-in-this-vault = 它们将被移到此仓库的 .trash 中。
