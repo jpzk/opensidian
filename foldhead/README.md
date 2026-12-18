@@ -1,6 +1,6 @@
 # foldhead
 
-Screenshots for PR #610 "Editor: fold headings" (real build of feat/fold-heading @ b4f1a734).
+Screenshots for PR #610 "Editor: fold headings" (real build of feat/fold-heading @ c8d17c2f, incl. review fixes).
 
 - foldhead-1-hover-arrow.png: fold arrow shown on hover next to a heading
 - foldhead-2-folded.png: "Alpha" folded (hides up to the next same-or-higher heading), collapsed indicator
