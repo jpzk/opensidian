@@ -42,6 +42,9 @@
   const MENU_TYPES = ["text", "multitext", "number", "checkbox", "date", "datetime"];
   const ICON = { text: "≡", multitext: "☰", number: "#", checkbox: "☑", date: "\u{1F4C5}",
                  datetime: "\u{1F552}", tags: "\u{1F3F7}", aliases: "↪" };
+  /* the Property type rows use the one shared menu icon wrapper (ui/icons.js). */
+  const TYPE_ICON = { text: "propText", multitext: "propList", number: "propNumber", checkbox: "propCheckbox",
+                      date: "propDate", datetime: "propDateTime", tags: "propTags", aliases: "propAliases" };
   const inv0 = (c, a) => (typeof inv === "function" ? inv(c, a) : Promise.reject(new Error("no backend")));
   const notice = m => { if (typeof say === "function") say(m); else console.warn(m); };
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -178,14 +181,21 @@
   function keyMenu(cm, row, anchor, wrap) {
     if (typeof closeMenu === "function") closeMenu();
     const m = el("div", "ctxmenu props-menu"); m.dataset.menu = "props";
-    const item = (txt, on) => { const it = el("div", null, txt); it.onmousedown = e => e.stopPropagation(); it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); }; m.appendChild(it); };
+    const item = (txt, on, icon) => {
+      const it = el("div");
+      if (icon) it.appendChild(menuIconEl(icon));
+      it.appendChild(document.createTextNode(txt));
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); };
+      m.appendChild(it);
+    };
     const sep = () => m.appendChild(el("div", "sep"));
     const M = PM(), lc = row.key.toLowerCase();
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
-    for (const t of types) item((t === row.type ? "✓ " : "") + TYPE_LABEL[t], () => { if (t !== row.type) retype(cm, row, t); });
+    for (const t of types) item((t === row.type ? "✓ " : "") + TYPE_LABEL[t], () => { if (t !== row.type) retype(cm, row, t); }, TYPE_ICON[t]);
     sep();
-    item(I18N.m("Rename"), () => { const k = wrap.querySelector(".metadata-property-key-input"); if (k) { k.focus(); k.select(); } });
-    item(I18N.m("Delete"), () => remove(cm, row.key));
+    item(I18N.m("Rename"), () => { const k = wrap.querySelector(".metadata-property-key-input"); if (k) { k.focus(); k.select(); } }, "rename");
+    item(I18N.m("Delete"), () => remove(cm, row.key), "delete");
     const r = anchor.getBoundingClientRect();
     if (typeof placeMenu === "function") placeMenu(m, Math.round(r.left), Math.round(r.bottom + 4));
     else { m.style.left = r.left + "px"; m.style.top = r.bottom + "px"; document.body.appendChild(m); }
@@ -584,14 +594,21 @@
   function viewMenu(p, ty, row, nm, ev, hooks) {
     if (typeof closeMenu === "function") closeMenu();
     const m = el("div", "ctxmenu props-menu"); m.dataset.menu = "propsview";
-    const item = (txt, on) => { const it = el("div", null, txt); it.onmousedown = e => e.stopPropagation(); it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); }; m.appendChild(it); };
+    const item = (txt, on, icon) => {
+      const it = el("div");
+      if (icon) it.appendChild(menuIconEl(icon));
+      it.appendChild(document.createTextNode(txt));
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); };
+      m.appendChild(it);
+    };
     const M = PM(), lc = p.name.toLowerCase();
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
     for (const t of types) item((t === ty ? "✓ " : "") + TYPE_LABEL[t], async () => {
       if (t === ty) return;
       try { await Props.setType(p.name, t); } catch (e) { notice("Properties: " + String(e && e.message || e)); }
       hooks.refresh();
-    });
+    }, TYPE_ICON[t]);
     m.appendChild(el("div", "sep"));
     item(I18N.m("Rename"), () => {
       const ki = el("input", "props-vrename"); ki.type = "text"; ki.value = p.name;
@@ -607,7 +624,7 @@
       ki.addEventListener("blur", () => end(true));
       ki.addEventListener("mousedown", e => e.stopPropagation());
       ki.addEventListener("click", e => e.stopPropagation());
-    });
+    }, "rename");
     if (typeof placeMenu === "function") placeMenu(m, ev.clientX, ev.clientY);
     else { m.style.left = ev.clientX + "px"; m.style.top = ev.clientY + "px"; document.body.appendChild(m); }
   }

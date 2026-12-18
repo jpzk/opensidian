@@ -241,6 +241,7 @@
     "Copy": "copy", "Change URL": "changeUrl", "Open external link": "openExternalLink", "Copy URL": "copyUrl", "Reload page": "reload",
     "Edit label": "editLabel", "Set background": "background", "Replace background": "background", "Remove background": "remove",
     "Background style: Cover": "background", "Background style: Fit": "background", "Background style: Repeat": "background",
+    "Follow connection": "followConnection",
   };
   const titleOf = it => it && it.titleEl ? String(it.titleEl.textContent || "") : null;
   // a row shows its title in the UI language: is it the row whose English title is `en`? (#220 review)

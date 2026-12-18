@@ -91,9 +91,9 @@ fn jsc(funcs: &[&str], prelude: &str) -> javascriptcore::Context {
 #[test]
 fn i345_explorer_delete_is_a_warning_row() {
     let nm = func(&ui("main.js"), "noteMenu");
-    assert!(nm.contains("const mkItem = (label, fn, warn) =>") && nm.contains("if (warn) d.className = \"is-warning\";"),
+    assert!(nm.contains("const mkItem = (label, fn, warn, icon) =>") && nm.contains("if (warn) d.className = \"is-warning\";"),
         "#345: noteMenu's mkItem cannot mark a row .is-warning");
-    assert!(nm.contains("mkItem(\"Delete\", () => askDelete(nm), true)"), "#345: the explorer Delete row is not .is-warning");
+    assert!(nm.contains("mkItem(\"Delete\", () => askDelete(nm), true, \"delete\")"), "#345: the explorer Delete row is not .is-warning");
     let c = css();
     let r = rule(&c, ".ctxmenu div.is-warning");
     assert!(r.contains("color: var(--text-error"), "#345: .ctxmenu .is-warning is not --text-error ink: {r}");
@@ -102,7 +102,8 @@ fn i345_explorer_delete_is_a_warning_row() {
 fn i345_negative_only_delete_warns_and_plain_rows_keep_their_ink() {
     let nm = func(&ui("main.js"), "noteMenu");
     // exactly ONE warn row in the note menu: Bookmark / Rename... stay plain
-    assert_eq!(nm.matches("), true);").count(), 1, "#345: a non-destructive explorer row was marked .is-warning");
+    let warn_rows = nm.split("mkItem(").skip(1).filter(|c| c.split(";").next().unwrap_or("").contains(", true,")).count();
+    assert_eq!(warn_rows, 1, "#345: a non-destructive explorer row was marked .is-warning");
     let base = rule(&css(), ".ctxmenu div");
     assert!(!base.contains("--text-error"), "#345: the plain menu row must not be warning ink: {base}");
 }
