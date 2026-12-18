@@ -164,21 +164,21 @@ impl fmt::Display for Refusal {
             Refusal::UnknownTool(t) => write!(f, "unknown tool `{t}`"),
             Refusal::NeedsMode { tool, needs, current } => write!(
                 f,
-                "`{tool}` needs {} mode; this vault is in {} mode. Only the user can change the mode (Settings › Agent access).",
+                "`{tool}` needs {} mode; this vault is in {} mode. Only the user can change the mode (Settings › MCP).",
                 needs.label(),
                 current.label()
             ),
             Refusal::ToolDisabled(t) => write!(
                 f,
-                "`{t}` is switched off for this vault (Settings › Agent access)."
+                "`{t}` is switched off for this vault (Settings › MCP)."
             ),
             Refusal::NoCommandsAllowed => write!(
                 f,
-                "`command_run` needs commands on the allowlist; the allowlist is empty (Settings › Agent access)."
+                "`command_run` needs commands on the allowlist; the allowlist is empty (Settings › MCP)."
             ),
             Refusal::CommandNotAllowed(id) => write!(
                 f,
-                "command `{id}` is not on the allowlist (Settings › Agent access)."
+                "command `{id}` is not on the allowlist (Settings › MCP)."
             ),
             Refusal::PathExcluded(p) => write!(
                 f,

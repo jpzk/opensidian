@@ -7,7 +7,7 @@
 # matching wasm-bindgen-cli is >= 6 weeks old (docs/supply-chain.md "Web build").
 [package]
 name = "opensidian-web"
-version = "0.9.8"
+version = "0.9.9"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false

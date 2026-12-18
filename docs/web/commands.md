@@ -10,7 +10,7 @@ What each kind means:
 - stub (noop): a desktop lifecycle, probe or window hook. On web it returns a harmless default (false, null, empty or a constant) with no error, so the UI boot path stays the same.
 - stub: a desktop-only feature (processes, sockets, HTTP, keychain, audio recording, native pickers, multiple vault windows, updates, community plugin store/runtime, window chrome). On web, invoke rejects with a handled `unsupported on web` error and the UI hides or disables the entry.
 
-Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 204 lines. 201 of them are real attributes, listed below. The other three are not commands: one is inside a string literal in a test assertion (`src-tauri/src/main.rs`, `clip.matches("#[tauri::command]")`), two are in the agent-access consent test `src-tauri/src/mcp/page_consent_red.rs` (a doc comment and a string compare). The check script prints both numbers and fails if they ever stop adding up.
+Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 208 of them are real attributes, listed below. The other three are not commands: one is inside a string literal in a test assertion (`src-tauri/src/main.rs`, `clip.matches("#[tauri::command]")`), two are in the agent-access consent test `src-tauri/src/mcp/page_consent_red.rs` (a doc comment and a string compare). The check script prints both numbers and fails if they ever stop adding up.
 
 
 ## src-tauri/src/clip.rs
@@ -36,6 +36,7 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 204 lines. 20
 - `audio_rec_stop` -> stub
 - `list_folders` -> vault
 - `create_dir` -> vault
+- `remove_empty_dir` -> vault
 - `list_notes` -> vault
 - `list_images` -> core
 - `qs_files` -> core
@@ -79,6 +80,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 204 lines. 20
 - `wsm_get` -> core
 - `wsm_op` -> core
 - `recent_vaults` -> vault
+- `forget_vault` -> stub
+- `reveal_vault` -> stub
+- `rename_vault` -> stub
+- `drop_vault` -> stub
 - `pick_vault` -> stub
 - `create_vault` -> stub
 - `create_vault_dir` -> stub
@@ -90,6 +95,7 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 204 lines. 20
 - `log_spans` -> stub (noop)
 - `graph_renderer_pref` -> stub (noop)
 - `type_probe` -> stub (noop)
+- `mac_chrome_probe` -> stub (noop)
 - `smoke_css` -> stub (noop)
 - `save_debounce_ms` -> stub (noop)
 - `boot_notice` -> stub (noop)
@@ -167,6 +173,7 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 204 lines. 20
 - `list_bookmarks` -> core
 - `bookmark_rows` -> core
 - `toggle_bookmark` -> core
+- `bm_folder_moved` -> core
 - `bm_group_new` -> core
 - `bm_group_rename` -> core
 - `bm_title` -> core
@@ -250,7 +257,7 @@ Where the UI offers a desktop-only feature, it asks `webOff(cmd)` (`ui/main.js`;
 - guard: win_close. The "Close window" command is not registered, and `window.close` is not rerouted to the native close.
 - guard: audio_rec_start. The Audio recorder core plugin never turns on: no ribbon button, no start/stop commands.
 - guard: attach_typed. The "Insert attachment" command (a native file path) is not registered.
-- guard: pick_vault. The vault switcher and "Switch vault" open the web Vault panel (import/export) instead of the native picker.
+- guard: pick_vault. The vault switcher and "Switch vault" open the web Vault panel (import/export) instead of the native picker. The 0.9.9 intro screen (#577) is that picker: `showPicker` returns on this guard, so its row menu and folder drop (`reveal_vault`, `forget_vault`, `rename_vault`, `drop_vault`, all stubs) are never reached on web.
 - guard: open_external. Clicked external links open in a new browser tab (http, https, mailto only).
 - guard: update_check. "Check for updates" says the web app updates itself on reload.
 - guard: update_auto. The automatic update check (develop #532/#545) is desktop-only: `updAutoStart` returns before it arms its timer (no `update_auto` call, no GitHub request, no update state file), and the Settings model has no "Check for updates automatically" row on web (core `settings::Overlay::auto_updates`), so `update_auto_get` / `update_auto_set` are never sent either; `update_dismiss` is only reachable from the toast, which never appears.

@@ -14,7 +14,6 @@
    running app takes it, the claim is spooled as one 0600 file under
    <app data>/provenance/spool/ (0700) and matched by hash on the app's next start. A
    claim can only ever label text as agent-written (mcp-core provenance rules). */
-#[cfg(unix)]
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -27,7 +26,18 @@ pub const EXIT_NOT_RUNNING: i32 = 3;
 pub const EXIT_REFUSED: i32 = 4;
 pub const EXIT_USAGE: i32 = 64;
 
-pub const OFF_MSG: &str = "opensidian: Agent access is off — enable it in opensidian Settings › Agent access.";
+/// #563: MCP is switched per vault (Settings › MCP › "MCP for this vault"); the refusal names the
+/// vault the agent asked for (or says no vault is on) and the real place to turn it on
+pub fn off_msg(vault: Option<&Path>) -> String {
+    const WHERE: &str = "open that vault in opensidian and turn on Settings › MCP › \"MCP for this vault\".";
+    match vault {
+        Some(v) => {
+            let name = v.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| v.display().to_string());
+            format!("opensidian: MCP is off for the vault \"{name}\" ({}) — {WHERE}", v.display())
+        }
+        None => format!("opensidian: MCP is off for every vault — open a vault in opensidian and turn on Settings › MCP › \"MCP for this vault\"."),
+    }
+}
 
 /// a claim as the CLI sends it and the spool keeps it
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -70,14 +80,18 @@ pub fn bridge_sock(dir: &Path, vault: Option<&Path>) -> PathBuf {
     dir.join(super::sock::sock_name(vault.map(crate::filehist::vault_id).as_deref()))
 }
 
-#[cfg(unix)]
 mod imp {
     use super::*;
+    #[cfg(windows)]
+    use super::super::sock::SockStream as UnixStream;
+    #[cfg(unix)]
     use std::os::unix::net::UnixStream;
 
     /// What the bridge needs to know, read by main before anything else.
     pub struct BridgeCfg {
         pub access_on: bool,
+        /// the vault named with --vault (None = any served vault); named in the refusal
+        pub vault: Option<PathBuf>,
         pub sock: PathBuf,
         pub uid: u32,
     }
@@ -118,10 +132,10 @@ mod imp {
     /// `opensidian --mcp`: the exit code (0 = the server closed the session)
     pub fn bridge(c: &BridgeCfg, stdin: impl Read + Send + 'static, stdout: &mut dyn Write, err: &mut dyn Write) -> i32 {
         if !c.access_on {
-            let _ = writeln!(err, "{OFF_MSG}");
+            let _ = writeln!(err, "{}", off_msg(c.vault.as_deref()));
             return EXIT_OFF;
         }
-        if std::fs::symlink_metadata(&c.sock).is_err() {
+        if !super::super::sock::exists(&c.sock) {
             let _ = writeln!(
                 err,
                 "opensidian: the app is not running (no agent socket at {}). Start opensidian and open your vault, then connect again.",
@@ -167,15 +181,16 @@ mod imp {
         // a named vault: its own switch (an early, friendly answer; the app decides anyway)
         let access_on = match vault.as_deref() {
             Some(v) => access.served(&super::super::cfg::Key::of(v)),
-            None => access.enabled,
+            None => access.any_served(),
         };
         let c = BridgeCfg {
             access_on,
+            vault: vault.clone(),
             // the first dir that has this socket (a random tmp dir may be one of several)
             sock: super::super::sock::dirs_to_try(&env)
                 .iter()
                 .map(|d| bridge_sock(d, vault.as_deref()))
-                .find(|p| std::fs::symlink_metadata(p).is_ok())
+                .find(|p| super::super::sock::exists(p))
                 .unwrap_or_else(|| bridge_sock(&super::super::sock::dir_for(&env), vault.as_deref())),
             uid: env.uid,
         };
@@ -204,7 +219,7 @@ mod imp {
         let line = serde_json::json!({ CLAIM_KEY: req }).to_string() + "\n";
         let mut socks: Vec<PathBuf> = sock_dirs
             .iter()
-            .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
+            .flat_map(|d| super::super::sock::list(d))
             .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("mcp-") && n.ends_with(".sock")))
             .collect();
         socks.sort();
@@ -240,7 +255,6 @@ mod imp {
 
     /// one claim as one new 0600 file in the 0700 spool dir (refused when the spool is full)
     pub fn spool(req: &ClaimReq, spool_dir: &Path) -> Result<PathBuf, String> {
-        use std::os::unix::fs::OpenOptionsExt;
         super::super::sock::ensure_private_dir(spool_dir, super::super::sock::uid())?;
         if spool_names(spool_dir).len() >= SPOOL_MAX {
             return Err(format!("spool is full ({SPOOL_MAX} claims wait for an app to take them)"));
@@ -248,7 +262,7 @@ mod imp {
         let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
         for n in 0..100u32 {
             let p = spool_dir.join(format!("claim-{}-{}-{n}.json", req.at_ms, std::process::id()));
-            match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&p) {
+            match super::super::sock::create_private(&p) {
                 Ok(mut f) => {
                     f.write_all(&body).map_err(|e| format!("spool {}: {e}", p.display()))?;
                     return Ok(p);
@@ -358,7 +372,6 @@ mod imp {
     }
 }
 
-#[cfg(unix)]
 pub use imp::*;
 
 /// <app data>/provenance/spool
@@ -384,7 +397,7 @@ mod tests {
     #[test]
     fn mcp_bridge_exits_when_access_is_off() {
         let d = tmp("off");
-        let c = BridgeCfg { access_on: false, sock: d.join("mcp.sock"), uid: crate::mcp::sock::uid() };
+        let c = BridgeCfg { access_on: false, vault: None, sock: d.join("mcp.sock"), uid: crate::mcp::sock::uid() };
         // a listening socket does not matter: access off is checked first
         let _l = UnixListener::bind(&c.sock).unwrap();
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -392,7 +405,18 @@ mod tests {
         assert_eq!(rc, EXIT_OFF);
         assert!(out.is_empty());
         let e = String::from_utf8(err).unwrap();
-        assert!(e.contains("Agent access is off") && e.contains("Settings › Agent access"), "{e}");
+        // #563: the refusal names the real place (Settings › MCP › "MCP for this vault"), no stale name
+        assert!(e.contains("MCP is off for every vault") && e.contains("Settings › MCP › \"MCP for this vault\""), "{e}");
+        assert!(!e.contains("Agent access"), "{e}");
+        // a named vault (--vault): the refusal names that vault
+        let v = d.join("Work Notes");
+        let c = BridgeCfg { vault: Some(v.clone()), ..c };
+        let mut err = Vec::new();
+        assert_eq!(bridge(&c, std::io::empty(), &mut out, &mut err), EXIT_OFF);
+        let e = String::from_utf8(err).unwrap();
+        assert!(e.contains("MCP is off for the vault \"Work Notes\"") && e.contains(&v.display().to_string()), "{e}");
+        assert!(e.contains("Settings › MCP › \"MCP for this vault\"") && !e.contains("Agent access"), "{e}");
+        assert!(out.is_empty());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -400,7 +424,7 @@ mod tests {
     fn mcp_bridge_exits_when_app_not_running_or_socket_foreign() {
         let d = tmp("norun");
         let uid = crate::mcp::sock::uid();
-        let c = BridgeCfg { access_on: true, sock: d.join("mcp.sock"), uid };
+        let c = BridgeCfg { access_on: true, vault: None, sock: d.join("mcp.sock"), uid };
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(bridge(&c, std::io::empty(), &mut out, &mut err), EXIT_NOT_RUNNING);
         assert!(String::from_utf8(err).unwrap().contains("not running"));
@@ -433,7 +457,7 @@ mod tests {
             s.write_all(&back).unwrap();
             got
         });
-        let c = BridgeCfg { access_on: true, sock: p, uid: crate::mcp::sock::uid() };
+        let c = BridgeCfg { access_on: true, vault: None, sock: p, uid: crate::mcp::sock::uid() };
         let input: &'static [u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\nnot json at all\n";
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(bridge(&c, input, &mut out, &mut err), 0, "{}", String::from_utf8_lossy(&err));
@@ -558,6 +582,115 @@ mod tests {
         assert_eq!(read_spool(&sp), vec![(fresh.clone(), req())]);
         assert!(!stale.exists(), "the stale claim file is removed");
         assert!(fresh.exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+/// Windows: the bridge and the claim over named pipes (pipe_win.rs). The Unix module above
+/// covers what only exists there (socket owners, FIFOs, links in the spool).
+#[cfg(all(test, windows))]
+mod win_tests {
+    use super::*;
+    use crate::mcp::pipe_win::{Listener, PIPE_DIR};
+    use std::fs;
+
+    /// a pipe prefix of this test, like \\.\pipe\opensidian-<SID>
+    fn pipes(tag: &str) -> PathBuf {
+        PathBuf::from(format!("{PIPE_DIR}opensidian-btest-{}-{tag}", std::process::id()))
+    }
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("obr-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn req() -> ClaimReq {
+        ClaimReq { path: r"C:\v\a.md".into(), hash: sha256_hex(b"x"), client: "Claude Code".into(), note: None, at_ms: 1_800_000_000_000 }
+    }
+
+    #[test]
+    fn mcp_bridge_on_windows_off_and_not_running() {
+        let p = pipes("off").join("mcp.sock");
+        let _l = Listener::bind(&p).unwrap();
+        let c = BridgeCfg { access_on: false, vault: None, sock: p.clone(), uid: 0 };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(bridge(&c, std::io::empty(), &mut out, &mut err), EXIT_OFF);
+        assert!(String::from_utf8(err).unwrap().contains("MCP is off for every vault"));
+        let c = BridgeCfg { access_on: true, vault: None, sock: pipes("off").join("none.sock"), uid: 0 };
+        let mut err = Vec::new();
+        assert_eq!(bridge(&c, std::io::empty(), &mut out, &mut err), EXIT_NOT_RUNNING);
+        assert!(String::from_utf8(err).unwrap().contains("not running"));
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn mcp_bridge_on_windows_relays_bytes_unchanged_both_ways() {
+        let p = pipes("relay").join("mcp.sock");
+        let l = Listener::bind(&p).unwrap();
+        // the "server": reads one line, answers with it reversed + odd bytes, then closes
+        let srv = std::thread::spawn(move || {
+            let s = l.accept().unwrap();
+            let mut got = String::new();
+            BufReader::new(&s).read_line(&mut got).unwrap();
+            let mut back: Vec<u8> = got.bytes().rev().collect();
+            back.extend_from_slice(b"\x00\xff{\"x\":1}\n");
+            (&s).write_all(&back).unwrap();
+            got
+        });
+        let c = BridgeCfg { access_on: true, vault: None, sock: p, uid: 0 };
+        let input: &'static [u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n";
+        // stdin stays open (a pipe has no half close): the server closing ends the relay
+        let stdin = std::io::Read::chain(input, BlockForever);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(bridge(&c, stdin, &mut out, &mut err), 0, "{}", String::from_utf8_lossy(&err));
+        assert_eq!(srv.join().unwrap().as_bytes(), input, "client -> server byte for byte");
+        let mut want: Vec<u8> = input.iter().rev().copied().collect();
+        want.extend_from_slice(b"\x00\xff{\"x\":1}\n");
+        assert_eq!(out, want, "server -> client byte for byte");
+    }
+
+    /// a stdin that never ends (the agent keeps it open)
+    struct BlockForever;
+    impl Read for BlockForever {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn mcp_claim_on_windows_sent_to_the_app_that_takes_it() {
+        let dir = pipes("sent");
+        let mk = |name: &str, ok: bool| {
+            let l = Listener::bind(dir.join(name)).unwrap();
+            std::thread::spawn(move || {
+                let s = l.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&s).read_line(&mut line).unwrap();
+                (&s).write_all(format!("{{\"ok\":{ok}}}\n").as_bytes()).unwrap();
+                line
+            })
+        };
+        let other = mk("mcp-aaaaaaaaaaaa.sock", false); // another vault: says no
+        let mine = mk("mcp-bbbbbbbbbbbb.sock", true);
+        let spool = tmp("sent").join("spool");
+        assert_eq!(claim(&req(), &dir, 0, &spool), Ok(ClaimOutcome::Sent));
+        for h in [other, mine] {
+            let v: serde_json::Value = serde_json::from_str(&h.join().unwrap()).unwrap();
+            assert_eq!(serde_json::from_value::<ClaimReq>(v[CLAIM_KEY].clone()).unwrap(), req());
+        }
+        assert!(!spool.exists(), "nothing spooled");
+    }
+
+    #[test]
+    fn mcp_claim_on_windows_spooled_when_the_app_is_not_running() {
+        let d = tmp("spool");
+        let sp = d.join("spool");
+        let out = claim(&req(), &pipes("nobody"), 0, &sp).unwrap();
+        let ClaimOutcome::Spooled(f) = out else { panic!("{out:?}") };
+        assert_eq!(read_spool(&sp), vec![(f, req())]);
         let _ = fs::remove_dir_all(&d);
     }
 }

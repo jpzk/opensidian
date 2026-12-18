@@ -77,6 +77,10 @@ pub enum BmNode {
     /// key for a local graph (D2). `options`/`local` ride in `x.keys`, in file order, so a
     /// stock item is re-emitted byte-for-byte; the pane reads them off `graph_spec`.
     Graph { title: Option<String>, x: BmExtra },
+    /// issue #579: stock's `{"type":"folder","ctime","path"}` — a bookmarked FOLDER. `path` is the
+    /// vault-relative folder path (no trailing slash). Painted with `folder: true`; a click reveals it
+    /// in the explorer; a moved folder takes it along (bm_folder_moved).
+    Folder { path: String, title: Option<String>, x: BmExtra },
     Group { title: String, items: Vec<BmNode>, x: BmExtra },
     /// an entry our model cannot express — Obsidian's `search`, a non-.md path,
     /// a future type. Not painted, not addressable, written back verbatim.
@@ -121,6 +125,9 @@ pub struct BmRow {
     /// issue #31: a GRAPH row — `{options, local}` off the item, what the click reopens
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graph: Option<serde_json::Value>,
+    /// issue #579: a FOLDER row — `name` is the folder's vault path, the click reveals it
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub folder: bool,
 }
 
 /* the ONE parser, and it is TOLERANT by construction: a body that is not
@@ -175,6 +182,26 @@ pub fn bm_node_of(v: &serde_json::Value) -> BmNode {
                 None => BmNode::Path { path: path.to_string(), title, x },
             }
         }
+        "folder" => {
+            // issue #579: a folder path we can address (safe_rel: no "..", no dot component, not
+            // absolute) is a Folder node; anything else is carried verbatim, never painted
+            let path = match obj.get("path").and_then(|p| p.as_str()) {
+                Some(p) if bm_is_folder_path(p) => p.to_string(),
+                _ => return BmNode::Opaque(v.clone()),
+            };
+            let title = obj.get("title").and_then(|t| t.as_str()).map(str::to_string);
+            let keys = obj
+                .iter()
+                .filter(|(k, _)| {
+                    !(k.as_str() == "type"
+                        || k.as_str() == "path"
+                        || (k.as_str() == "ctime" && ctime.is_some())
+                        || (k.as_str() == "title" && title.is_some()))
+                })
+                .map(|(k, val)| (k.clone(), val.clone()))
+                .collect();
+            BmNode::Folder { path, title, x: BmExtra { ctime, keys } }
+        }
         "group" => {
             // a group whose title is not a string or whose items is not an
             // array is not ours to reshape: carry it whole
@@ -227,6 +254,25 @@ pub fn bm_node_of(v: &serde_json::Value) -> BmNode {
 pub fn bm_is_file_path(path: &str) -> bool {
     let base = path.rsplit('/').next().unwrap_or(path);
     matches!(base.rfind('.'), Some(i) if i > 0 && i + 1 < base.len()) && !path.ends_with(".md")
+}
+
+/// issue #579: a folder bookmark's path — vault-relative, every component a plain non-dot name
+/// (the same rule the desktop safe_rel enforces for every vault write), no trailing slash
+pub fn bm_is_folder_path(path: &str) -> bool {
+    !path.ends_with('/') && !path.contains('\\') && safe_rel_ok(path)
+}
+
+/// the desktop main.rs safe_rel rule as a predicate (core has no vault write): non-empty, every
+/// std::path component Normal and not starting with '.' — so no "..", no ".", no root, no prefix
+fn safe_rel_ok(name: &str) -> bool {
+    let mut any = false;
+    for c in std::path::Path::new(name).components() {
+        match c {
+            std::path::Component::Normal(s) if !s.to_string_lossy().starts_with('.') => any = true,
+            _ => return false,
+        }
+    }
+    any
 }
 
 /// issue #31: the default label stock gives a graph bookmark (recon-bmactive Q4, s1-bookmarks.json)
@@ -320,6 +366,22 @@ pub fn bm_value_of(n: &BmNode) -> serde_json::Value {
             }
             Value::Object(m)
         }
+        BmNode::Folder { path, title, x } => {
+            // stock's key order: type, ctime, path, title, then ours/unknown keys as read
+            let mut m = Map::new();
+            m.insert("type".into(), Value::String("folder".into()));
+            if let Some(c) = &x.ctime {
+                m.insert("ctime".into(), Value::Number(c.clone()));
+            }
+            m.insert("path".into(), Value::String(path.clone()));
+            if let Some(t) = title {
+                m.insert("title".into(), Value::String(t.clone()));
+            }
+            for (k, v) in &x.keys {
+                m.insert(k.clone(), v.clone());
+            }
+            Value::Object(m)
+        }
         BmNode::Graph { title, x } => {
             // stock's key order: type, ctime, title, options (s1-bookmarks.json), then ours/unknown keys as read
             let mut m = Map::new();
@@ -371,7 +433,7 @@ pub fn bm_names(nodes: &[BmNode], out: &mut Vec<String>) {
         match n {
             BmNode::File { name, .. } => out.push(name.clone()),
             BmNode::Group { items, .. } => bm_names(items, out),
-            BmNode::Opaque(_) | BmNode::Path { .. } | BmNode::Graph { .. } => {} // not a name — carried, not listed
+            BmNode::Opaque(_) | BmNode::Path { .. } | BmNode::Graph { .. } | BmNode::Folder { .. } => {} // not a name — carried, not listed
         }
     }
 }
@@ -398,6 +460,14 @@ pub fn bm_rows_in(nodes: &[BmNode], depth: usize, out: &mut Vec<BmRow>) {
                     .filter(|t| !t.is_empty())
                     .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string());
                 out.push(BmRow { kind: "f".into(), depth, name: path.clone(), label, pdf: is_pdf_target(path), path: true, ..Default::default() });
+            }
+            BmNode::Folder { path, title, .. } => {
+                // issue #579: title when typed, else the folder's own name
+                let label = title
+                    .clone()
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string());
+                out.push(BmRow { kind: "f".into(), depth, name: path.clone(), label, folder: true, ..Default::default() });
             }
             BmNode::Group { title, items, x } => {
                 let ctime = x.ctime.as_ref().map(|c| c.to_string());
@@ -533,7 +603,10 @@ pub fn bm_title_in(tree: &mut Vec<BmNode>, ix: usize, title: &str) -> Result<(),
     let t = title.trim();
     let new = if t.is_empty() { None } else { Some(t.to_string()) };
     match bm_at_mut(tree, &p) {
-        Some(BmNode::File { title: tt, .. }) | Some(BmNode::Path { title: tt, .. }) | Some(BmNode::Graph { title: tt, .. }) => {
+        Some(BmNode::File { title: tt, .. })
+        | Some(BmNode::Path { title: tt, .. })
+        | Some(BmNode::Folder { title: tt, .. })
+        | Some(BmNode::Graph { title: tt, .. }) => {
             *tt = new;
             Ok(())
         }
@@ -816,6 +889,8 @@ pub fn bm_node_path(n: &BmNode) -> Option<String> {
     match n {
         BmNode::File { name, .. } => Some(format!("{name}.md")),
         BmNode::Path { path, .. } => Some(path.clone()),
+        // issue #579: a folder keys with a trailing "/" so it never equals a file of the same name
+        BmNode::Folder { path, .. } => Some(format!("{path}/")),
         _ => None,
     }
 }
@@ -991,7 +1066,7 @@ pub fn bm_rename_walk(tree: &mut Vec<BmNode>, old: &str, new: &str) -> bool {
                         }
                     }
                 }
-                BmNode::Opaque(_) | BmNode::Path { .. } => {} // not a name; never followed, never dropped
+                BmNode::Opaque(_) | BmNode::Path { .. } | BmNode::Folder { .. } => {} // not a name; never followed, never dropped
             }
             if drop {
                 nodes.remove(i);
@@ -1034,6 +1109,58 @@ pub fn bm_toggle_in(tree: &mut Vec<BmNode>, name: &str) {
     if !bm_drop_first_name(tree, name) && !(is_pdf_target(name) && bm_drop_first_path(tree, name)) {
         tree.push(BmNode::file(name));
     }
+}
+
+/* issue #579: the explorer's folder "Bookmark" / "Remove bookmark". OFF drops the first Folder node
+   with that path at any depth; ON appends one at the top level. The path must be an addressable
+   vault folder path (bm_is_folder_path) — nothing outside the vault, no dot folder. */
+pub fn bm_toggle_folder_in(tree: &mut Vec<BmNode>, path: &str) -> Result<(), String> {
+    fn drop(nodes: &mut Vec<BmNode>, path: &str) -> bool {
+        for i in 0..nodes.len() {
+            if matches!(&nodes[i], BmNode::Folder { path: p, .. } if p == path) {
+                nodes.remove(i);
+                return true;
+            }
+            if let BmNode::Group { items, .. } = &mut nodes[i] {
+                if drop(items, path) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    if drop(tree, path) {
+        return Ok(());
+    }
+    if !bm_is_folder_path(path) {
+        return Err("not a vault folder path".to_string());
+    }
+    tree.push(BmNode::Folder { path: path.to_string(), title: None, x: BmExtra::now() });
+    Ok(())
+}
+
+/* issue #579: a folder that moved from `old` to `new` takes its folder bookmarks along — the
+   folder itself and every bookmarked folder below it — IN PLACE (position and group kept), like
+   rename_bookmark_path_in does for a file. The notes/files inside follow through their own move
+   commands (move_note / move_file / canvas_io), one by one. Returns whether anything changed. */
+pub fn bm_folder_moved_walk(nodes: &mut [BmNode], old: &str, new: &str) -> bool {
+    let mut hit = false;
+    let pre = format!("{old}/");
+    for n in nodes.iter_mut() {
+        match n {
+            BmNode::Folder { path, .. } if path == old => {
+                *path = new.to_string();
+                hit = true;
+            }
+            BmNode::Folder { path, .. } if path.starts_with(&pre) => {
+                *path = format!("{new}/{}", &path[pre.len()..]);
+                hit = true;
+            }
+            BmNode::Group { items, .. } => hit |= bm_folder_moved_walk(items, old, new),
+            _ => {}
+        }
+    }
+    hit
 }
 
 pub fn bm_drop_first_path(nodes: &mut Vec<BmNode>, path: &str) -> bool {

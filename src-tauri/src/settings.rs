@@ -465,6 +465,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /* goal excal-settings: excalidraw.json takes the community plugin's option names with their types, keeps
+       foreign keys, and never a network key or a path out of the vault */
+    #[test]
+    fn vault_cfg_excalidraw_options() {
+        let root = std::env::temp_dir().join(format!("opensidian-vcfg-excal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let req = |patch: Option<serde_json::Value>| VaultCfg { file: "excalidraw".into(), patch };
+        assert_eq!(vcfg_in(&root, &req(None)).unwrap(), serde_json::json!({}));
+        let all = serde_json::json!({
+            "showSplashscreen": false, "folder": "Drawings/2026", "templateFilePath": "Excalidraw/Template.excalidraw",
+            "drawingFilenamePrefix": "Sketch ", "drawingFilenameDateTime": "YYYY-MM-DD HH.mm.ss", "disableContextMenu": true,
+            "matchTheme": false, "matchThemeAlways": false, "matchThemeTrigger": false, "defaultMode": "view-mobile",
+            "zoomToFitOnOpen": false, "zoomToFitOnResize": true, "zoomToFitMaxLevel": 0.5, "defaultPenMode": "always",
+            "exportEmbedScene": true, "pngExportScale": 2.5, "exportWithBackground": false, "exportWithTheme": false,
+        });
+        assert_eq!(vcfg_in(&root, &req(Some(all.clone()))).unwrap(), all);
+        let disk: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join(EXCAL_REL)).unwrap()).unwrap();
+        assert_eq!(disk, all);
+        std::fs::write(root.join(EXCAL_REL), "{\"communityOnly\": 1}").unwrap();
+        let v = vcfg_in(&root, &req(Some(serde_json::json!({"defaultMode": "zen"})))).unwrap();
+        assert_eq!(v, serde_json::json!({"communityOnly": 1, "defaultMode": "zen"}));
+        let before = std::fs::read_to_string(root.join(EXCAL_REL)).unwrap();
+        for bad in [
+            serde_json::json!({"allowNetwork": true}), serde_json::json!({"net": true}), serde_json::json!({"communityOnly": 2}),
+            serde_json::json!({"folder": "../out"}), serde_json::json!({"folder": ".obsidian"}), serde_json::json!({"folder": "a\\b"}),
+            serde_json::json!({"templateFilePath": "x/../../t.excalidraw"}), serde_json::json!({"drawingFilenamePrefix": "a/b"}),
+            serde_json::json!({"drawingFilenameDateTime": "YYYY\nMM"}), serde_json::json!({"drawingFilenamePrefix": "x".repeat(129)}),
+            serde_json::json!({"defaultMode": "full"}), serde_json::json!({"defaultPenMode": true}), serde_json::json!({"showSplashscreen": "on"}),
+            serde_json::json!({"zoomToFitMaxLevel": 0.4}), serde_json::json!({"zoomToFitMaxLevel": 10.5}), serde_json::json!({"pngExportScale": 0}),
+            serde_json::json!({"pngExportScale": 6}), serde_json::json!({"exportWithTheme": 1}),
+        ] {
+            assert!(vcfg_in(&root, &req(Some(bad.clone()))).is_err(), "accepted {bad}");
+        }
+        assert_eq!(std::fs::read_to_string(root.join(EXCAL_REL)).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /* issue #115: daily-notes.json in stock's shape (a file Obsidian wrote round-trips, unknown keys kept),
        core-plugins.json takes "daily-notes" without dropping "canvas", and no folder / template we store can
        point outside the vault */

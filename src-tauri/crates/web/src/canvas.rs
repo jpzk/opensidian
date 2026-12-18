@@ -312,6 +312,7 @@ pub async fn attach(v: &dyn Vault, path: &str, data_b64: &str) -> Result<String,
      read   <path>   the file's text (UTF-8, at most EXCAL_MAX bytes), byte-exact
      write  <path>   replace of an EXISTING .excalidraw file
      create <path>   a NEW .excalidraw file (EEXIST if anything is there); parent must exist
+     list            every plain .excalidraw file in the vault, sorted vault paths (canvas list walk). No path.
 
    Path rules as desktop excal_rel: plugin_rel, no hidden component, a `.excalidraw` leaf (core
    canvas::is_excal_leaf). `.excalidraw.md` drawings are notes (read_note / write_note). No network here:
@@ -337,6 +338,11 @@ pub fn excal_rel(op: &str, path: &str) -> Result<String, String> {
 
 /// one excal_io op (desktop canvasfs::excal_op). Returns the desktop's value shapes.
 pub async fn excal_op(v: &dyn Vault, op: &str, path: &str, data: Option<&str>) -> Result<Value, String> {
+    // 0.9.9 excal-ux B1 (desktop canvasfs excal_list): every plain .excalidraw file, sorted vault paths, the
+    // canvas list walk (no hidden component). Takes no path: whatever is passed is ignored, never resolved
+    if op == "list" {
+        return Ok(json!(list_by(v, is_excal_leaf).await));
+    }
     let rel = excal_rel(op, path)?;
     let body = || -> Result<&[u8], String> {
         let d = data.ok_or_else(|| excal_err(op, path, "EINVAL: missing data"))?;
@@ -420,6 +426,24 @@ mod tests {
         block_ready(v.write("b2.canvas", b"{}")).unwrap();
         assert_eq!(io(&v, "trash", "b2.canvas", None), Ok(json!(".trash/b2.1.canvas")));
         assert!(io(&v, "nope", "b.canvas", None).unwrap_err().starts_with("ENOSYS"));
+    }
+
+    // 0.9.9 (#576 excal-ux B1): excal_io "list" on web = desktop canvasfs excalfs_list_finds_plain_drawings_only
+    #[test]
+    fn excal_list_finds_plain_drawings_only() {
+        let v = MemVault::default();
+        block_ready(v.mkdir("b")).unwrap();
+        block_ready(v.mkdir("b/c")).unwrap();
+        block_ready(v.mkdir(".obsidian")).unwrap();
+        for p in ["Drawing 1.excalidraw", "b/c/Y.EXCALIDRAW", "b/n.md", "D.excalidraw.md", "C.canvas",
+                  ".obsidian/x.excalidraw", "b/.h.excalidraw", ".excalidraw"] {
+            block_ready(v.write(p, b"{}")).unwrap();
+        }
+        block_ready(v.mkdir("dir.excalidraw")).unwrap();
+        let want = json!(["Drawing 1.excalidraw", "b/c/Y.EXCALIDRAW"]);
+        assert_eq!(block_ready(excal_op(&v, "list", "", None)), Ok(want.clone()));
+        // list takes no path: whatever is passed is ignored, never resolved or read
+        assert_eq!(block_ready(excal_op(&v, "list", "../outside/T.excalidraw", None)), Ok(want));
     }
 
     // goal excal-core: excal_io on web = desktop canvasfs::excal_op (excalfs_* tests in src-tauri/src/canvasfs.rs)

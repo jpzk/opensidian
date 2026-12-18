@@ -34,6 +34,10 @@ pub const UNSUPPORTED: &[&str] = &[
     "excal_net_get", "excal_net_set",
     // #485 move a non-note file / "Detect all file extensions": not on web yet (operator 12-13: separate follow-up)
     "move_file", "tree_extra_files",
+    // 0.9.9 #577 intro screen (full-window vault picker): the recent-vault row menu (Reveal in file manager, Remove
+    // from list, Rename vault folder) and dropping a folder onto it are desktop file-system / OS operations; on web
+    // the picker never shows (showPicker returns on the pick_vault guard: the web Vault panel opens instead)
+    "reveal_vault", "forget_vault", "rename_vault", "drop_vault",
 ];
 
 /// Desktop lifecycle hooks / probes: on web they resolve with the value the
@@ -43,6 +47,8 @@ pub const NOOP: &[&str] = &[
     "graph_renderer_pref", "type_probe", "smoke_css", "save_debounce_ms", "boot_notice",
     "home_dir", "font_families", "theme_seed_report", "vault_css_watch", "win_rect",
     "tab_removed", "quit_arm", "quit_ready", "zoom", "vb_probe", "nob_probe", "psg_probe",
+    // 0.9.9 #409 test-only hook (desktop: OPENSIDIAN_MAC_CHROME=1): false on web = no html.os-mac class
+    "mac_chrome_probe",
 ];
 
 pub const UNSUPPORTED_PREFIX: &str = "unsupported on web: ";
@@ -57,7 +63,7 @@ pub fn noop(cmd: &str) -> Option<Value> {
         "log_spans" => json!(true),
         // graph_renderer_pref: no env override, WebGL allowed -> renderer chosen by the UI
         "graph_renderer_pref" => json!({"renderer": null, "security": null, "lose_ctx": false, "settle_trace": false}),
-        "type_probe" | "nob_probe" | "psg_probe" => json!(false),
+        "type_probe" | "nob_probe" | "psg_probe" | "mac_chrome_probe" => json!(false),
         "save_debounce_ms" => json!(250), // the desktop default (OPENSIDIAN_SAVE_MS unset)
         "home_dir" => json!("/"),
         "font_families" => json!([]),
@@ -76,8 +82,8 @@ mod tests {
     use super::*;
     #[test]
     fn classes_are_disjoint_and_complete() {
-        assert_eq!(UNSUPPORTED.len(), 69); // 65 + the four update commands of develop #532/#545 (native-only)
-        assert_eq!(NOOP.len(), 22);
+        assert_eq!(UNSUPPORTED.len(), 73); // 65 + the four update commands of develop #532/#545 (native-only) + the four 0.9.9 intro-screen vault commands (#577)
+        assert_eq!(NOOP.len(), 23); // + mac_chrome_probe (0.9.9 #409 test hook)
         for c in UNSUPPORTED {
             assert!(!NOOP.contains(c), "{c} in both");
             assert!(noop(c).is_none());

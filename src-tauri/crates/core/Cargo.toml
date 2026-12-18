@@ -5,7 +5,7 @@
 # zero tauri crates; it must build for wasm32-unknown-unknown (docs/web.md).
 [package]
 name = "opensidian-core"
-version = "0.9.8"
+version = "0.9.9"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false

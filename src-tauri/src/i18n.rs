@@ -167,7 +167,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -516,7 +516,11 @@ mod tests {
         assert!(n > 30, "only {n} strings found in ui/agent.js");
         assert!(bad.is_empty(), "{bad:?}");
         let nav = include_str!("../../ui/plugins/settings.js");
-        assert!(nav.contains("I18N.tk(\"agent-nav\", \"Agent access\")") && en("agent-nav", &[]).as_deref() == Some("Agent access"));
+        // #562: the core plugin is named "MCP" (Core plugins row + settings tab) with a one-line description
+        assert!(nav.contains("I18N.tk(\"agent-nav\", \"MCP\")") && en("agent-nav", &[]).as_deref() == Some("MCP"));
+        let desc = en("agent-core-desc", &[]).expect("agent-core-desc in en");
+        assert!(nav.contains(&format!("I18N.tk(\"agent-core-desc\", CORE_DESC[id][1])")) && nav.contains(&format!("[\"MCP\", \"{desc}\"]")));
+        assert!(desc.chars().count() <= 60, "{desc}");
         for t in ["say(", "Notice(", "Notification", "toast(", "notify("] {
             assert!(!js.contains(t), "ui/agent.js calls {t}");
         }
@@ -635,5 +639,79 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "callout/comment/footnote collide:\n{}", bad.join("\n"));
+    }
+
+    /* #566: the main window chrome is extracted with English byte-identical. Every data-i18n* id in
+       ui/index.html exists and its English equals the literal on the same element; every chTitle /
+       REMPTY_ID literal in ui/main.js equals its en message; the counted status texts keep their
+       English singular/plural forms. */
+    fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+        let k = format!(" {name}=\"");
+        let i = tag.find(&k)? + k.len();
+        tag[i..].split('"').next()
+    }
+    #[test]
+    fn main_window_chrome_is_extracted() {
+        let html = include_str!("../../ui/index.html");
+        let (mut n, mut bad) = (0, vec![]);
+        for seg in html.split('<').skip(1) {
+            let (tag, text) = seg.split_once('>').unwrap_or((seg, ""));
+            for a in ["title", "placeholder", "aria-label"] {
+                if let Some(id) = attr(tag, &format!("data-i18n-{a}")) {
+                    n += 1;
+                    let lit = attr(tag, a).unwrap_or("");
+                    if en(id, &[]).as_deref() != Some(lit) {
+                        bad.push(format!("{id} != {a}={lit:?}"));
+                    }
+                }
+            }
+            if let Some(id) = attr(tag, "data-i18n") {
+                n += 1;
+                if en(id, &[]).as_deref() != Some(text) {
+                    bad.push(format!("{id} != text {text:?}"));
+                }
+            }
+        }
+        assert!(n >= 30, "only {n} extracted chrome strings in ui/index.html");
+        let js = include_str!("../../ui/main.js");
+        for l in js.lines().filter(|l| l.contains("chTitle(") && !l.trim_start().starts_with("function")) {
+            // chTitle(el, c ? "ui-a" : "ui-b", c ? "A" : "B") or chTitle(el, "ui-a", "A")
+            let q: Vec<&str> = l.split('"').skip(1).step_by(2).collect();
+            // the ids are the "ui-*" strings, the English literals are the LAST as many quoted strings
+            let ids: Vec<&str> = q.iter().copied().filter(|s| s.starts_with("ui-")).collect();
+            assert!(!ids.is_empty() && q.len() >= 2 * ids.len(), "unpaired chTitle literals: {l}");
+            let lits = &q[q.len() - ids.len()..];
+            for (id, lit) in ids.iter().zip(lits.iter()) {
+                n += 1;
+                if en(id, &[]).as_deref() != Some(*lit) {
+                    bad.push(format!("{id} != {lit:?} (main.js)"));
+                }
+            }
+        }
+        let re = js.split("const REMPTY_ID = {").nth(1).and_then(|s| s.split('}').next()).expect("REMPTY_ID");
+        for pair in re.split(',') {
+            let q: Vec<&str> = pair.split('"').skip(1).step_by(2).collect();
+            if let [lit, id] = q[..] {
+                if en(id, &[]).as_deref() != Some(lit) {
+                    bad.push(format!("{id} != {lit:?} (REMPTY_ID)"));
+                }
+            }
+        }
+        let b = bundle("en").unwrap();
+        for (id, one, many) in [("ui-st-backlinks", "backlink", "backlinks"), ("ui-st-words", "word", "words"), ("ui-st-chars", "char", "chars")] {
+            for k in [0u32, 1, 2, 1234] {
+                // ui/main.js stTxt: <id>-one for 1, <id>-other otherwise (one "id = value" line per form)
+                let form = format!("{id}-{}", if k == 1 { "one" } else { "other" });
+                let mut fa = FluentArgs::new();
+                fa.set("count", FluentValue::from(k.to_string()));
+                let mut errs = vec![];
+                let s = b.format_pattern(b.get_message(&form).unwrap().value().unwrap(), Some(&fa), &mut errs);
+                let want = format!("{k} {}", if k == 1 { one } else { many });
+                if !errs.is_empty() || s != want {
+                    bad.push(format!("{form} = {s:?}, want {want:?}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} main-window strings drift from English:\n{}", bad.len(), bad.join("\n"));
     }
 }

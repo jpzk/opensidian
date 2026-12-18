@@ -679,7 +679,7 @@
      [cvmm:n=<rows>|ico=<rows with an icon>|chk=<checked labels, ;-joined>]  goal cvf-menus1: the open canvas context menu
      [cvmrow:<note>@x,y|...]                the explorer's visible note rows (drag sources, at most 12)
      [cvfrow:<file>@x,y|...]                goal cv-journeys: the explorer's visible image / PDF / audio / video rows (at most 12)
-     [tsel:<n>|<path>|...]                  goal cv-journeys: the explorer's shift+click selection, in row order
+     [tsel:] the explorer selection: emitted by main.js updateTitle in every view (#579)
      [cvmodel:files=<n>|gapp=<0|1>]         goal cv-model: how many files the pickers can list
                                             (app.vault.getFiles()) and whether a global window.app exists
                                             (only a trusted vault running a plugin may define it) */
@@ -706,12 +706,8 @@
       t += " [cvmm:n=" + rows.length + "|ico=" + rows.filter(i => i.iconEl && i.iconEl.querySelector("svg")).length +
         "|chk=" + rows.filter(i => i.dom.classList.contains("mod-checked")).map(i => esc(titleOf(i)).replace(/;/g, "_")).join(";") + "]";
     }
-    const rows = [...document.querySelectorAll("#tree .trow.note")].filter(vis).slice(0, 12);
-    if (rows.length) t += " [cvmrow:" + rows.map(r => esc(r.dataset.note) + "@" + ctr(r)).join("|") + "]";
     const frs = [...document.querySelectorAll("#tree .trow.file")].filter(vis).slice(0, 12);   // goal cv-journeys
     if (frs.length) t += " [cvfrow:" + frs.map(r => esc(r.dataset.file) + "@" + ctr(r)).join("|") + "]";
-    const sel = [...document.querySelectorAll("#tree .trow.is-selected")];   // goal cv-journeys: the shift+click selection
-    if (sel.length) t += " [tsel:" + sel.length + "|" + sel.map(r => esc(r.dataset.selp || "")).join("|") + "]";
     if (s) {
       let n = -1;
       try { n = s.ctx.app.vault.getFiles().length; } catch (_) {}

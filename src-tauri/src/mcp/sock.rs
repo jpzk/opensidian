@@ -16,6 +16,7 @@
    - Every accepted connection: the peer's uid (SO_PEERCRED / getpeereid) must be ours,
      or it is dropped. That stops other users; programs of the same user are gated by
      the native first-connect consent (§13.1).
+     Its pid (activity feed only, never a gate): SO_PEERCRED on Linux, LOCAL_PEERPID on macOS.
    - The bridge connects only to a socket owned by the current user. */
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -25,11 +26,13 @@ pub const SOCK_NAME: &str = "mcp.sock";
 /// the bytes of sun_path, NUL included (Linux 108, macOS / BSD 104)
 #[cfg(target_os = "linux")]
 pub const SUN_PATH_MAX: usize = 108;
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 pub const SUN_PATH_MAX: usize = 104;
 
 /// What the socket directory is derived from (injected so tests need no real env).
 #[derive(Debug, Clone, Default)]
+// Windows: none of it is read (the pipe name comes from the user SID)
+#[cfg_attr(windows, allow(dead_code))]
 pub struct Env {
     pub flatpak_id: Option<OsString>,
     pub xdg_runtime: Option<OsString>,
@@ -59,6 +62,7 @@ impl Env {
 }
 
 /// the per-user socket directory for `env` (not created here)
+#[cfg(not(windows))]
 pub fn dir_for(env: &Env) -> PathBuf {
     let abs = |o: &Option<OsString>| o.as_ref().map(PathBuf::from).filter(|p| p.is_absolute());
     if env.macos {
@@ -78,11 +82,13 @@ pub fn dir_for(env: &Env) -> PathBuf {
 /// per-user runtime dir, the Flatpak app dir, macOS's per-user TMPDIR). Otherwise it is
 /// a shared tmp dir, where a fixed name could be made first by someone else: the socket
 /// dir there is a fresh random one (`serve_dir`).
+#[cfg(not(windows))]
 pub fn private_base(env: &Env) -> bool {
     dir_for(env) != fallback_name(env)
 }
 
 /// the fixed name in the shared tmp dir; random dirs are `<this>-XXXXXX`
+#[cfg(not(windows))]
 fn fallback_name(env: &Env) -> PathBuf {
     let abs = |o: &Option<OsString>| o.as_ref().map(PathBuf::from).filter(|p| p.is_absolute());
     abs(&env.tmpdir).unwrap_or_else(|| PathBuf::from("/tmp")).join(format!("opensidian-{}", env.uid))
@@ -97,6 +103,7 @@ pub fn sock_name(vault_id: Option<&str>) -> String {
 }
 
 /// refuse a path that does not fit sun_path (with its NUL): never truncate
+#[cfg(not(windows))]
 pub fn check_len(p: &Path) -> Result<(), String> {
     let n = p.as_os_str().len();
     if n + 1 > SUN_PATH_MAX {
@@ -247,7 +254,7 @@ mod imp {
         Ok(l)
     }
 
-    /// the uid (and, on Linux, the pid) of the process at the other end
+    /// the uid (and, on Linux and macOS, the pid) of the process at the other end
     #[cfg(target_os = "linux")]
     pub fn peer(s: &UnixStream) -> io::Result<(u32, Option<u32>)> {
         let mut c = libc::ucred { pid: 0, uid: 0, gid: 0 };
@@ -268,7 +275,24 @@ mod imp {
         if r != 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok((uid, None))
+        Ok((uid, peer_pid(s)))
+    }
+
+    /// macOS: the pid of the process that connected (LOCAL_PEERPID, recorded at connect()
+    /// like SO_PEERCRED's pid on Linux), so the activity feed names the claim's process.
+    /// Best effort: the uid check above is what admits the peer; None on any doubt.
+    #[cfg(target_os = "macos")]
+    fn peer_pid(s: &UnixStream) -> Option<u32> {
+        let mut pid: libc::pid_t = 0;
+        let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+        // SAFETY: pid and len are valid for the duration of the call, len = size of pid
+        let r = unsafe { libc::getsockopt(s.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, &mut pid as *mut _ as *mut libc::c_void, &mut len) };
+        (r == 0 && len as usize == std::mem::size_of::<libc::pid_t>() && pid > 0).then_some(pid as u32)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn peer_pid(_s: &UnixStream) -> Option<u32> {
+        None
     }
 
     /// the accept-time check: Ok(peer pid) only for a peer running as `uid`
@@ -315,6 +339,139 @@ mod imp {
 }
 
 #[cfg(unix)]
+pub use imp::*;
+
+/// a socket (Windows: a pipe) is there to connect to. Never opens it: on Windows opening a
+/// pipe's path, even for its metadata, is a connection.
+#[cfg(unix)]
+pub fn exists(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok()
+}
+
+/// the sockets in `dir`
+#[cfg(unix)]
+pub fn list(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect()
+}
+
+/// a new file (never an existing one) for writing, 0600 on Unix. Windows: the file inherits
+/// the ACL of its private dir (the agent state and the claim spool live under the profile)
+pub fn create_private(p: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(p)
+}
+
+/// remove the socket at `p` once nobody is served there (Windows: a pipe goes away with its
+/// last handle, there is nothing to remove)
+#[cfg(unix)]
+pub fn unlink(p: &Path) {
+    let _ = std::fs::remove_file(p);
+}
+
+/* Windows: the same functions over named pipes (pipe_win.rs). The "socket dir" is a pipe name
+   prefix, \\.\pipe\opensidian-<user SID>, and a socket is <prefix>\mcp[-<vault>].sock. There
+   is no directory to make private: each pipe carries its own DACL (this user only), and the
+   checks of a uid become checks of the user SID, made inside connect and peer_check. */
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use crate::mcp::pipe_win;
+    pub use pipe_win::{Listener as SockListener, Stream as SockStream};
+
+    /// unused on Windows (the SID is compared instead); kept so callers stay the same
+    pub fn uid() -> u32 {
+        0
+    }
+
+    impl Env {
+        pub fn current() -> Env {
+            Env::default()
+        }
+    }
+
+    /// \\.\pipe\opensidian-<SID>; never a shared name: the SID makes it per user
+    pub fn dir_for(_env: &Env) -> PathBuf {
+        PathBuf::from(format!("{}opensidian-{}", pipe_win::PIPE_DIR, pipe_win::current_sid().unwrap_or("unknown")))
+    }
+
+    pub fn dirs_to_try(env: &Env) -> Vec<PathBuf> {
+        vec![dir_for(env)]
+    }
+
+    pub fn serve_dir(env: &Env) -> Result<PathBuf, String> {
+        pipe_win::current_sid().ok_or("agent access: the current user's SID cannot be read; not serving")?;
+        Ok(dir_for(env))
+    }
+
+    fn is_pipe(p: &Path) -> bool {
+        p.as_os_str().to_string_lossy().get(..pipe_win::PIPE_DIR.len()).is_some_and(|h| h.eq_ignore_ascii_case(pipe_win::PIPE_DIR))
+    }
+
+    /// a pipe prefix: nothing to make. A real directory (the agent state, the claim spool, under
+    /// the user's profile, whose ACL is already the user's, SYSTEM's and Administrators'): made,
+    /// and refused if it is a link (a junction could point the files elsewhere).
+    pub fn ensure_private_dir(dir: &Path, _uid: u32) -> Result<(), String> {
+        if is_pipe(dir) {
+            return Ok(());
+        }
+        std::fs::create_dir_all(dir).map_err(|e| format!("agent access: create {}: {e}", dir.display()))?;
+        match std::fs::symlink_metadata(dir) {
+            Ok(m) if m.is_dir() => Ok(()),
+            Ok(_) => Err(format!("agent access: {} is not a plain directory; refused", dir.display())),
+            Err(e) => Err(format!("agent access: {}: {e}", dir.display())),
+        }
+    }
+
+    /// the pipe name must fit (CreateNamedPipeW: 256 characters); never truncated
+    pub fn check_len(p: &Path) -> Result<(), String> {
+        use std::os::windows::ffi::OsStrExt;
+        let n = p.as_os_str().encode_wide().count();
+        if n > pipe_win::PIPE_NAME_MAX {
+            return Err(format!("agent access: the pipe name {} is {n} characters, over {}; refusing to start", p.display(), pipe_win::PIPE_NAME_MAX));
+        }
+        Ok(())
+    }
+
+    /// create the pipe at `path` for this user only; a name already held (by anyone) is refused
+    pub fn bind(path: &Path, _uid: u32) -> Result<SockListener, String> {
+        check_len(path)?;
+        SockListener::bind(path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AddrInUse => format!("agent access: {} is already served by another process", path.display()),
+            _ => format!("agent access: create {}: {e}", path.display()),
+        })
+    }
+
+    /// Ok(pid of the client) only for a client running as this user
+    pub fn peer_check(c: &SockStream, _uid: u32) -> Result<Option<u32>, String> {
+        pipe_win::peer_check(c)
+    }
+
+    /// the owner check is made by connect (the serving process must run as this user)
+    pub fn check_owner(_path: &Path, _uid: u32) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn parent_hint(peer_pid: Option<u32>) -> Option<String> {
+        pipe_win::parent_hint(peer_pid)
+    }
+
+    pub fn exists(p: &Path) -> bool {
+        p.file_name().and_then(|n| n.to_str()).is_some_and(|n| list(p.parent().unwrap_or(p)).iter().any(|q| q.file_name().and_then(|m| m.to_str()).is_some_and(|m| m.eq_ignore_ascii_case(n))))
+    }
+
+    /// the pipes under the prefix `dir` (listing the pipe namespace connects to none of them)
+    pub fn list(dir: &Path) -> Vec<PathBuf> {
+        let Some(rel) = dir.as_os_str().to_str().and_then(|d| d.get(pipe_win::PIPE_DIR.len()..)) else { return Vec::new() };
+        pipe_win::list(&format!("{rel}\\"))
+    }
+
+    pub fn unlink(_p: &Path) {}
+}
+
+#[cfg(windows)]
 pub use imp::*;
 
 #[cfg(all(test, unix))]
@@ -444,7 +601,7 @@ mod tests {
         let (s, _) = l.accept().unwrap();
         let (u, pid) = peer(&s).unwrap();
         assert_eq!(u, uid());
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         assert_eq!(pid, Some(std::process::id()));
         let _ = pid;
         assert!(peer_check(&s, uid()).is_ok());

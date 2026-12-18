@@ -426,7 +426,10 @@ impl Backend {
                 let name = arg(args, "name")?;
                 let opt = |k: &str| args.get(k).and_then(Value::as_bool) == Some(true);
                 let mut t = self.bm_tree().await;
-                if opt("path") {
+                if opt("folder") {
+                    // 0.9.9 #579: a folder toggles by its vault folder path (core bm_toggle_folder_in)
+                    bm::bm_toggle_folder_in(&mut t, name)?;
+                } else if opt("path") {
                     bm::bm_toggle_path_in(&mut t, name)?;
                 } else if opt("pdf") {
                     bm::bm_drop_first_path(&mut t, name);
@@ -435,6 +438,23 @@ impl Backend {
                 }
                 self.bm_write(&t).await?;
                 Ok(json!(bm::names_of(&t)))
+            }
+            // 0.9.9 #579/#588: a moved folder takes its folder bookmarks along (desktop bm_folder_moved, core
+            // bm_folder_moved_walk); nothing bookmarked under it / no bookmarks file = false, no write
+            "bm_folder_moved" => {
+                let (old, new) = (arg(args, "old")?, arg(args, "new")?);
+                if !bm::bm_is_folder_path(old) || !bm::bm_is_folder_path(new) {
+                    return Err("not a vault folder path".to_string());
+                }
+                if old == new || !matches!(self.vault.stat(bm::BM_FILE).await, Ok(Some(m)) if !m.is_dir) {
+                    return Ok(json!(false));
+                }
+                let mut t = self.bm_tree().await;
+                if !bm::bm_folder_moved_walk(&mut t, old, new) {
+                    return Ok(json!(false));
+                }
+                self.bm_write(&t).await?;
+                Ok(json!(true))
             }
             "bm_group_new" => self.bm_apply(|t| bm::bm_group_new_in(t, opt_ix(args, "parent"))).await,
             "bm_group_rename" => {
@@ -585,6 +605,26 @@ impl Backend {
             "set_rside_tab" => self.cfg_set("rside_tab", json!(arg(args, "tab")?)).await,
             "get_hotkeys" => Ok(appcfg::hotkeys_clean(self.cfg_get("hotkeys"))),
             "set_hotkeys" => self.cfg_set("hotkeys", appcfg::hotkeys_clean(args.get("map").cloned().unwrap_or(Value::Null))).await,
+            // 0.9.9 #588 explorer folder operations: a moved folder's now-empty source is removed (desktop
+            // remove_empty_dir_in: safe_rel name, a folder, removed only when EMPTY — never recursive)
+            "remove_empty_dir" => {
+                let name = arg(args, "name")?;
+                let rel = norm(name).map_err(|_| "invalid folder name".to_string())?;
+                if rel.is_empty() || rel.split('/').any(|c| c.starts_with('.')) {
+                    return Err("invalid folder name".into());
+                }
+                match self.vault.stat(&rel).await {
+                    Ok(Some(m)) if m.is_dir => {}
+                    Ok(Some(_)) => return Err(format!("{name}: not a folder")),
+                    Ok(None) => return Err(format!("{name}: not found")),
+                    Err(e) => return Err(format!("{name}: {e}")),
+                }
+                if !self.vault.list(&rel).await.map_err(|e| format!("{name}: {e}"))?.is_empty() {
+                    return Err(format!("{name}: directory not empty"));
+                }
+                self.vault.delete(&rel).await.map_err(|e| format!("{name}: {e}"))?;
+                Ok(Value::Null)
+            }
             "create_dir" => {
                 let rel = norm(arg(args, "name")?).map_err(|_| "invalid folder name".to_string())?;
                 if rel.is_empty() {
@@ -1298,6 +1338,37 @@ mod tests {
         assert_eq!(call(&b, "list_bookmarks", json!({})), Ok(json!(["A2"])));
         assert_eq!(call(&b, "toggle_bookmark", json!({"name": "A2"})), Ok(json!([])));
         assert!(call(&b, "bm_title", json!({"ix": 99, "title": "x"})).is_err());
+    }
+
+    // 0.9.9 #579/#588 on web: folder bookmarks (toggle by path, follow a folder move) and remove_empty_dir
+    #[test]
+    fn folder_bookmarks_and_remove_empty_dir() {
+        let b = backend();
+        call(&b, "create_dir", json!({"name": "F/G"})).unwrap();
+        assert_eq!(call(&b, "toggle_bookmark", json!({"name": "F", "folder": true})), Ok(json!([])));
+        call(&b, "toggle_bookmark", json!({"name": "F/G", "folder": true})).unwrap();
+        let rows = call(&b, "bookmark_rows", json!({})).unwrap();
+        assert_eq!((rows[0]["name"].clone(), rows[0]["folder"].clone(), rows[0]["label"].clone()), (json!("F"), json!(true), json!("F")), "{rows}");
+        for bad in ["../x", ".obsidian", "a/", "a\\b"] {
+            assert!(call(&b, "toggle_bookmark", json!({"name": bad, "folder": true})).is_err(), "{bad} refused");
+            assert!(call(&b, "bm_folder_moved", json!({"old": bad, "new": "Z"})).is_err(), "{bad} refused");
+        }
+        assert_eq!(call(&b, "bm_folder_moved", json!({"old": "F", "new": "Z/F"})), Ok(json!(true)));
+        let v: Value = serde_json::from_str(&block_ready(b.vault().read_string(".obsidian/bookmarks.json")).unwrap()).unwrap();
+        assert_eq!((v["items"][0]["type"].clone(), v["items"][0]["path"].clone(), v["items"][1]["path"].clone()), (json!("folder"), json!("Z/F"), json!("Z/F/G")));
+        assert_eq!(call(&b, "bm_folder_moved", json!({"old": "Q", "new": "R"})), Ok(json!(false)));
+        assert_eq!(call(&b, "toggle_bookmark", json!({"name": "Z/F", "folder": true})), Ok(json!([])));
+        assert_eq!(call(&b, "bookmark_rows", json!({})).unwrap().as_array().map(Vec::len), Some(1));
+        // remove_empty_dir: only an empty folder, never a note, never recursive, never a hidden / escaping name
+        assert!(call(&b, "remove_empty_dir", json!({"name": "F"})).unwrap_err().contains("not empty"));
+        assert!(call(&b, "remove_empty_dir", json!({"name": "A.md"})).is_err());
+        for bad in ["", "../x", ".obsidian"] {
+            assert!(call(&b, "remove_empty_dir", json!({"name": bad})).is_err(), "{bad:?}");
+        }
+        assert_eq!(call(&b, "remove_empty_dir", json!({"name": "F/G"})), Ok(Value::Null));
+        assert!(block_ready(b.vault().stat("F/G")).unwrap().is_none());
+        assert!(block_ready(b.vault().stat("F")).unwrap().is_some_and(|m| m.is_dir));
+        assert!(block_ready(b.vault().stat(".obsidian/bookmarks.json")).unwrap().is_some());
     }
 
     #[test]

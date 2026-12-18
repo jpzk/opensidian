@@ -17,7 +17,7 @@ exclude = ["mcp-core"]
 
 [package]
 name = "opensidian"
-version = "0.9.8"
+version = "0.9.9"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
@@ -44,7 +44,7 @@ tauri-build = { version = "2.1", features = [] }
 tauri = { version = "2.5", features = [] }
 # goal wasm: the shared, tauri-free backend (crates/core). The desktop commands are
 # thin tauri wrappers over it; the web build (crates/web) uses the same code.
-opensidian-core = { path = "crates/core", version = "=0.9.8" }
+opensidian-core = { path = "crates/core", version = "=0.9.9" }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: unknown keys and opaque entries in .obsidian/bookmarks.json
 # must round-trip in FILE order (goal bmcompat, criterion 4) — indexmap 2.x

@@ -37,6 +37,11 @@
    (bytes for a file, recursively for a directory) and the new one is used
    from then on. The old path is never written, moved or deleted — a user who
    downgrades still finds the old version's files exactly as it left them.
+   #509: a NEW dir that holds nothing but our own pre-migration artefacts
+   (PRE_MIGRATION: locks/ and the MCP spool, written by `cargo test`, `opensidian
+   --mcp` or the lock fallback before the first start) does not win — the old dir
+   is copied in, keeping those artefacts. A row skipped because NEW wins says so
+   on stderr. Copied dirs keep their source mode (0700 stays 0700).
 
    Env vars are a CLEAN rename (RUSTIDIAN_* is not read at all; every switch is
    OPENSIDIAN_* now) — they are a developer/test surface, not user data.
@@ -71,6 +76,8 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 pub const OLD_CFG: &str = ".rustidian.json";
 pub const NEW_CFG: &str = ".opensidian.json";
@@ -96,9 +103,124 @@ pub enum Carry {
     Neither,
 }
 
+/// #509: what the app itself may create inside the NEW data dir BEFORE the first start's
+/// migration ran — the lock fallback (`locks/`, vaultlock::lock_dir: Windows always; Linux
+/// without XDG_RUNTIME_DIR; macOS) and the MCP bridge spool (`provenance/spool`,
+/// mcp/bridge.rs spool_dir; `opensidian --mcp` returns before migrate::run_home). A NEW dir
+/// holding nothing but these is not "the new install's data": the old dir is still copied in.
+pub const PRE_MIGRATION: [&str; 2] = ["locks", "provenance/spool"];
+
+/// #509: does `new` hold nothing but our own pre-migration artefacts (PRE_MIGRATION, each a
+/// real dir of regular files; empty parents allowed)? A symlink anywhere, any other entry,
+/// or an unreadable dir = no (the new dir wins, as before).
+fn only_artefacts(new: &Path) -> bool {
+    fn plain_files(d: &Path) -> bool {
+        match fs::read_dir(d) {
+            Ok(it) => it.into_iter().all(|e| e.and_then(|e| e.file_type()).is_ok_and(|t| t.is_file())),
+            Err(_) => false,
+        }
+    }
+    fn walk(d: &Path, rel: &Path) -> bool {
+        let Ok(it) = fs::read_dir(d) else { return false };
+        for e in it {
+            let Ok(e) = e else { return false };
+            let Ok(t) = e.file_type() else { return false };
+            let r = rel.join(e.file_name());
+            if !t.is_dir() {
+                return false; // a file, symlink or reparse point outside the artefact dirs
+            }
+            if PRE_MIGRATION.iter().any(|a| Path::new(a) == r) {
+                if !plain_files(&e.path()) {
+                    return false;
+                }
+            } else if PRE_MIGRATION.iter().any(|a| Path::new(a).starts_with(&r)) {
+                if !walk(&e.path(), &r) {
+                    return false; // a parent of an artefact dir (provenance/) with something else in it
+                }
+            } else {
+                return false;
+            }
+        }
+        true
+    }
+    fs::symlink_metadata(new).is_ok_and(|m| m.is_dir()) && walk(new, Path::new(""))
+}
+
+/// copy `src`'s regular files into `dst` (created), overwriting same-named ones.
+/// `root` is the scratch copy `dst` lies in (carry_over_artefacts' `part`, a copy of OLD):
+/// OLD may hold a symlink (or a file) where an artefact dir or file goes. Nothing at or
+/// below `root` is ever followed: a non-dir component between `root` and `dst` and a
+/// non-regular entry at a target name are unlinked (the link itself, never its target),
+/// and every file is written with create_new (O_CREAT|O_EXCL: fails on a symlink instead
+/// of writing through it). bot review #585 / migrate.rs:158.
+fn overlay_files(src: &Path, root: &Path, dst: &Path) -> io::Result<()> {
+    if !src.is_dir() {
+        return Ok(());
+    }
+    let rel = dst.strip_prefix(root).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "overlay dst outside root"))?;
+    if !fs::symlink_metadata(root)?.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "overlay root is not a real dir"));
+    }
+    let mut d = root.to_path_buf();
+    for c in rel.components() {
+        d.push(c);
+        match fs::symlink_metadata(&d) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => {
+                unlink_entry(&d)?;
+                mkdir_private(&d)?;
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => mkdir_private(&d)?,
+            Err(e) => return Err(e),
+        }
+    }
+    for e in fs::read_dir(src)? {
+        let e = e?;
+        if !e.file_type()?.is_file() {
+            continue;
+        }
+        let to = dst.join(e.file_name());
+        match fs::symlink_metadata(&to) {
+            Ok(m) if m.is_dir() => fs::remove_dir_all(&to)?, // a real dir in our scratch copy
+            Ok(_) => unlink_entry(&to)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let mut r = fs::File::open(e.path())?;
+        let mut w = fs::OpenOptions::new().write(true).create_new(true).open(&to)?;
+        io::copy(&mut r, &mut w)?;
+        w.set_permissions(r.metadata()?.permissions())?;
+    }
+    Ok(())
+}
+
+/// remove a non-directory entry without following it (a symlink: the link itself; on
+/// Windows a directory symlink/junction needs remove_dir, which also does not follow)
+fn unlink_entry(p: &Path) -> io::Result<()> {
+    match fs::remove_file(p) {
+        Ok(()) => Ok(()),
+        #[cfg(windows)]
+        Err(_) if fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) => fs::remove_dir(p),
+        Err(e) => Err(e),
+    }
+}
+
+/// create `d` and its missing parents 0700 (unix): a dir copy_dir later chmods to its
+/// source's mode is never wider than that in between
+fn mkdir_private(d: &Path) -> io::Result<()> {
+    let mut b = fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(d)
+}
+
 /// THE resolution rule, for a file or a directory.
 pub fn carry(old: &Path, new: &Path) -> io::Result<Carry> {
     if new.exists() {
+        if old.is_dir() && only_artefacts(new) {
+            return carry_over_artefacts(old, new);
+        }
         return Ok(Carry::NewWins);
     }
     if old.is_dir() {
@@ -134,8 +256,43 @@ pub fn carry(old: &Path, new: &Path) -> io::Result<Carry> {
     Ok(Carry::Neither)
 }
 
+/// #509: `new` holds only PRE_MIGRATION artefacts. Same atomicity as the plain dir carry: old
+/// is copied to a scratch sibling, the artefacts of `new` are copied over it (theirs win: a
+/// lock file or a queued spool record written under the new id), then the scratch replaces
+/// `new` (new -> `.pre-<pid>`, scratch -> new, the aside dir removed). A crash leaves the
+/// artefact-only dir (next start retries), no dir at all (next start does the plain copy) or
+/// the complete one — never a half-populated NEW dir. `old` is only read.
+fn carry_over_artefacts(old: &Path, new: &Path) -> io::Result<Carry> {
+    let pid = std::process::id();
+    let (part, aside) = (new.with_extension(format!("part-{pid}")), new.with_extension(format!("pre-{pid}")));
+    let _ = fs::remove_dir_all(&part);
+    let swap = || -> io::Result<()> {
+        copy_dir(old, &part)?;
+        for a in PRE_MIGRATION {
+            overlay_files(&new.join(a), &part, &part.join(a))?;
+        }
+        // Windows: fails while another process has a file in `new` open (a held lock);
+        // nothing moved yet, so the error path below leaves `new` as it was
+        fs::rename(new, &aside)?;
+        if let Err(e) = fs::rename(&part, new) {
+            let _ = fs::rename(&aside, new); // the artefacts back where they were
+            return Err(e);
+        }
+        Ok(())
+    };
+    if let Err(e) = swap() {
+        let _ = fs::remove_dir_all(&part);
+        return Err(e);
+    }
+    let _ = fs::remove_dir_all(&aside);
+    Ok(Carry::Copied)
+}
+
+/// recursive copy; every dir keeps its source's permission bits (sec099 M1: create_dir_all
+/// made them 0777 & ~umask, so the app-id carry turned a 0700 WebKit / history dir into 0755).
+/// Created 0700 (mkdir_private), chmod'ed to the source mode once its entries are in.
 fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
-    fs::create_dir_all(to)?;
+    mkdir_private(to)?;
     for e in fs::read_dir(from)? {
         let e = e?;
         let (src, dst) = (e.path(), to.join(e.file_name()));
@@ -166,15 +323,38 @@ fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
             fs::copy(&src, &dst)?;
         }
     }
+    #[cfg(unix)]
+    fs::set_permissions(to, fs::Permissions::from_mode(fs::metadata(from)?.permissions().mode() & 0o7777))?;
     Ok(())
 }
 
 fn report(what: &str, old: &Path, new: &Path, r: io::Result<Carry>) {
-    match r {
-        Ok(Carry::Copied) => eprintln!("migrate: {what} {} -> {}", old.display(), new.display()),
-        Ok(_) => {}
-        Err(e) => eprintln!("migrate: {what} {} -> {} FAILED ({e}); starting without it", old.display(), new.display()),
+    if let Some(l) = report_line(what, old, new, &r, false) {
+        eprintln!("{l}");
     }
+}
+
+/// the console line for one row, if any. #509 (c): `log_skip` (the per-user rows) also
+/// states a NewWins skip while the old path exists — a skipped copy used to be silent, so a
+/// NEW dir pre-created by something else looked exactly like a migration that never ran.
+fn report_line(what: &str, old: &Path, new: &Path, r: &io::Result<Carry>, log_skip: bool) -> Option<String> {
+    match r {
+        Ok(Carry::Copied) => Some(format!("migrate: {what} {} -> {}", old.display(), new.display())),
+        Ok(Carry::NewWins) if log_skip && fs::symlink_metadata(old).is_ok() => {
+            Some(format!("migrate: {what} {} not copied: {} already exists (new wins)", old.display(), new.display()))
+        }
+        Ok(_) => None,
+        Err(e) => Some(format!("migrate: {what} {} -> {} FAILED ({e}); starting without it", old.display(), new.display())),
+    }
+}
+
+/// a per-user row: carry + its line (skips included)
+fn carry_home(what: &str, old: &Path, new: &Path) -> Option<String> {
+    let l = report_line(what, old, new, &carry(old, new), true);
+    if let Some(l) = &l {
+        eprintln!("{l}");
+    }
+    l
 }
 
 /// one row of THE TABLE for a per-user dir: (what, old, new)
@@ -249,12 +429,14 @@ pub fn home_rows(home: &Path) -> Vec<Row> {
 }
 
 /// the per-user rows (config file + every app dir). Called once, first thing in main().
-pub fn run_home(home: &Path) {
+/// Returns the console lines it printed (the tests read them).
+pub fn run_home(home: &Path) -> Vec<String> {
     let (o, n) = (home.join(OLD_CFG), home.join(NEW_CFG));
-    report("config", &o, &n, carry(&o, &n));
+    let mut lines: Vec<String> = carry_home("config", &o, &n).into_iter().collect();
     for (what, o, n) in home_rows(home) {
-        report(what, &o, &n, carry(&o, &n));
+        lines.extend(carry_home(what, &o, &n));
     }
+    lines
 }
 
 /// the per-vault row: returns the bookmark dotfile to read, if any.
@@ -358,10 +540,106 @@ mod tests {
         let h = tmp("datanew");
         fs::create_dir_all(h.join(OLD_DATA)).unwrap();
         fs::write(h.join(OLD_DATA).join("old"), b"o").unwrap();
-        fs::create_dir_all(h.join(NEW_DATA)).unwrap();
-        run_home(&h);
+        // #509: a NEW dir with data of its own (not only our pre-migration artefacts) wins
+        fs::create_dir_all(h.join(NEW_DATA).join("locks")).unwrap();
+        fs::write(h.join(NEW_DATA).join("mine"), b"m").unwrap();
+        let lines = run_home(&h);
         assert!(!h.join(NEW_DATA).join("old").exists(), "new wins: nothing copied into it");
+        assert_eq!(fs::read(h.join(NEW_DATA).join("mine")).unwrap(), b"m".to_vec());
+        // #509 (c): the skip is on the console, naming both paths
+        let want = format!("migrate: data {} not copied: {} already exists (new wins)", h.join(OLD_DATA).display(), h.join(NEW_DATA).display());
+        assert!(lines.contains(&want), "{want:?} not in {lines:?}");
         let _ = fs::remove_dir_all(&h);
+    }
+
+    /// #509 (c): no old path = nothing skipped = no line (a fresh install / an old dir that
+    /// never existed stays quiet)
+    #[test]
+    fn a_skip_line_needs_an_old_path() {
+        let h = tmp("skipquiet");
+        fs::create_dir_all(h.join(NEW_DATA)).unwrap();
+        fs::write(h.join(NEW_DATA).join("mine"), b"m").unwrap();
+        fs::write(h.join(NEW_CFG), b"{}").unwrap();
+        assert_eq!(run_home(&h), Vec::<String>::new());
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    /// #509 (a), the reported case through run_home: `cargo test` / `opensidian --mcp` ran
+    /// before the first start and left `<APP_ID>/locks` + `provenance/spool` -> the old id's
+    /// data is still carried, the artefacts are kept, the old dir is untouched
+    #[test]
+    fn pre_created_locks_and_spool_do_not_block_the_app_id_migration() {
+        let h = tmp("prelocks");
+        let od = h.join(".local/share").join(OLD_ID);
+        fs::create_dir_all(od.join("localstorage")).unwrap();
+        fs::write(od.join("localstorage/app_0.localstorage"), b"ls").unwrap();
+        fs::create_dir_all(od.join("locks")).unwrap();
+        fs::write(od.join("locks/vault-old.lock"), b"/old\n").unwrap();
+        let nd = h.join(NEW_DATA);
+        fs::create_dir_all(nd.join("locks")).unwrap();
+        fs::write(nd.join("locks/cfg-1.lock"), b"").unwrap();
+        fs::write(nd.join("locks/vault-old.lock"), b"/new\n").unwrap();
+        fs::create_dir_all(nd.join(crate::mcp::bridge::SPOOL_DIR)).unwrap();
+        fs::write(nd.join(crate::mcp::bridge::SPOOL_DIR).join("r1"), b"rec").unwrap();
+        let before = snapshot(&od);
+        let lines = run_home(&h);
+        assert_eq!(fs::read(nd.join("localstorage/app_0.localstorage")).unwrap(), b"ls".to_vec(), "old data carried");
+        assert_eq!(fs::read(nd.join("locks/cfg-1.lock")).unwrap(), b"".to_vec(), "new artefact kept");
+        assert_eq!(fs::read(nd.join("locks/vault-old.lock")).unwrap(), b"/new\n".to_vec(), "the new artefact wins over the old file");
+        assert_eq!(fs::read(nd.join(crate::mcp::bridge::SPOOL_DIR).join("r1")).unwrap(), b"rec".to_vec(), "spool kept");
+        assert_eq!(snapshot(&od), before, "old dir changed");
+        let want = format!("migrate: data {} -> {}", od.display(), nd.display());
+        assert!(lines.contains(&want), "{want:?} not in {lines:?}");
+        // no scratch (.part-/.pre-) left: old id + new only
+        let left: Vec<_> = fs::read_dir(h.join(".local/share")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    /// #509 (d) / sec099 M1: every copied dir keeps its source's mode (0700 stays 0700, an odd
+    /// 0750 stays 0750), on the plain copy and on the artefact path alike
+    #[test]
+    fn copied_dirs_keep_their_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let set = |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        for (tag, pre) in [("mode-plain", false), ("mode-art", true)] {
+            let h = tmp(tag);
+            let (old, new) = (h.join("old"), h.join("new"));
+            fs::create_dir_all(old.join("WebKit/IndexedDB")).unwrap();
+            fs::create_dir_all(old.join("history")).unwrap();
+            fs::write(old.join("WebKit/IndexedDB/db"), b"x").unwrap();
+            set(&old.join("WebKit/IndexedDB"), 0o700);
+            set(&old.join("WebKit"), 0o700);
+            set(&old.join("history"), 0o750);
+            set(&old, 0o700);
+            if pre {
+                fs::create_dir_all(new.join("locks")).unwrap();
+            }
+            assert_eq!(carry(&old, &new).unwrap(), Carry::Copied, "{tag}");
+            assert_eq!(mode(&new), 0o700, "{tag}: top");
+            assert_eq!(mode(&new.join("WebKit")), 0o700, "{tag}: WebKit");
+            assert_eq!(mode(&new.join("WebKit/IndexedDB")), 0o700, "{tag}: IndexedDB");
+            assert_eq!(mode(&new.join("history")), 0o750, "{tag}: history");
+            let _ = fs::remove_dir_all(&h);
+        }
+    }
+
+    /// (path, bytes, mtime, mode) of every entry under `d`, sorted — "untouched" means equal
+    fn snapshot(d: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime, u32)> {
+        use std::os::unix::fs::PermissionsExt;
+        let mut out = Vec::new();
+        let mut todo = vec![d.to_path_buf()];
+        while let Some(p) = todo.pop() {
+            let m = fs::symlink_metadata(&p).unwrap();
+            let bytes = if m.is_file() { fs::read(&p).unwrap() } else { Vec::new() };
+            out.push((p.strip_prefix(d).unwrap().to_path_buf(), bytes, m.modified().unwrap(), m.permissions().mode()));
+            if m.is_dir() {
+                todo.extend(fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+            }
+        }
+        out.sort();
+        out
     }
 
     // goal app-id: dev.koto.opensidian -> com.madewithtea.opensidian
@@ -417,25 +695,54 @@ mod tests {
         // an older rustidian dir too: the newer OLD_ID data must win
         fs::create_dir_all(h.join(OLD_DATA)).unwrap();
         fs::write(h.join(OLD_DATA).join("rust"), b"r").unwrap();
-        let oc = h.join(".config").join(OLD_ID);
-        fs::create_dir_all(&oc).unwrap();
-        fs::write(oc.join("c"), b"c").unwrap();
+        // the rows of THIS OS after the shared data rows (run_home runs exactly home_rows):
+        // ~/.config on Linux/BSD, Application Support + WebKit on macOS. Their paths are
+        // pinned by xdg_rows_* / macos_rows_*; here each must really be carried.
+        let rows = home_rows(&h);
+        assert_eq!(&rows[..2], &rows_home(&h)[..], "shared data rows first");
+        let extra = rows[2..].to_vec();
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(extra, vec![("config", h.join(".config").join(OLD_ID), h.join(".config/com.madewithtea.opensidian"))]);
+        #[cfg(target_os = "macos")]
+        assert_eq!(extra.iter().map(|r| r.0).collect::<Vec<_>>(), vec!["appdata", "webkit"]);
+        for (_, o, _) in &extra {
+            fs::create_dir_all(o).unwrap();
+            fs::write(o.join("c"), b"c").unwrap();
+        }
         run_home(&h);
         let nd = h.join(NEW_DATA);
         assert_eq!(fs::read(nd.join("localstorage/app_0.localstorage")).unwrap(), b"ls".to_vec());
         assert_eq!(fs::read(nd.join("history/v1/n")).unwrap(), b"h".to_vec());
         assert!(!nd.join("rust").exists(), "OLD_ID row ran first; the rustidian row saw NewWins");
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(fs::read(h.join(".config/com.madewithtea.opensidian/c")).unwrap(), b"c".to_vec());
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(fs::read(h.join("Library/Application Support/com.madewithtea.opensidian/c")).unwrap(), b"c".to_vec());
+            assert_eq!(fs::read(h.join("Library/WebKit/com.madewithtea.opensidian/c")).unwrap(), b"c".to_vec());
+        }
+        for (w, _, n) in &extra {
+            assert_eq!(fs::read(n.join("c")).unwrap(), b"c".to_vec(), "{w} row carried");
+        }
         // old dirs untouched, byte for byte, nothing added
         assert_eq!(fs::read(od.join("localstorage/app_0.localstorage")).unwrap(), b"ls".to_vec());
         assert_eq!(fs::read_dir(&od).unwrap().count(), 2);
-        assert_eq!(fs::read(oc.join("c")).unwrap(), b"c".to_vec());
+        for (w, o, _) in &extra {
+            assert_eq!(fs::read(o.join("c")).unwrap(), b"c".to_vec(), "{w} old untouched");
+            assert_eq!(fs::read_dir(o).unwrap().count(), 1, "{w} old: nothing added");
+        }
         // no scratch left: old id, rustidian, new
         assert_eq!(fs::read_dir(h.join(".local/share")).unwrap().count(), 3);
         // second start: everything NewWins, a change in old is not re-copied
         fs::write(od.join("late"), b"x").unwrap();
+        for (_, o, _) in &extra {
+            fs::write(o.join("late"), b"x").unwrap();
+        }
         run_home(&h);
         assert!(!nd.join("late").exists());
+        for (w, _, n) in &extra {
+            assert!(!n.join("late").exists(), "{w}: NewWins on the second start");
+        }
         let _ = fs::remove_dir_all(&h);
     }
 
@@ -572,6 +879,197 @@ mod tests {
         fs::write(d.join("theme.css"), "body.theme-dark { --background-primary: #010203; }\n").unwrap();
         assert!(crate::themefs::themes_scan(&v).listed.iter().any(|l| l == "Wasp"));
         let _ = fs::remove_dir_all(&v);
+    }
+}
+
+/// #509 on every OS (Windows included): carry's artefact rule on temp paths only — never
+/// run_home, whose Windows rows are the real LocalAppData
+#[cfg(test)]
+mod tests_509 {
+    use super::*;
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("opensidian-migrate509-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn old_dir(h: &Path) -> PathBuf {
+        let o = h.join("old");
+        fs::create_dir_all(o.join("EBWebView/Default")).unwrap();
+        fs::write(o.join("EBWebView/Default/Local State"), b"ls").unwrap();
+        o
+    }
+
+    /// (a) the issue's Windows layout: `<APP_ID>\locks\vault-*.lock` + `cfg-*.lock` from a
+    /// test run -> EBWebView is carried, the locks stay, old is not written
+    #[test]
+    fn a_new_dir_of_only_locks_and_spool_gets_the_old_data() {
+        let h = tmp("art");
+        let (old, new) = (old_dir(&h), h.join("new"));
+        fs::create_dir_all(new.join("locks")).unwrap();
+        fs::write(new.join("locks/vault-0123.lock"), b"C:\\v\n").unwrap();
+        fs::write(new.join("locks/cfg-4567.lock"), b"").unwrap();
+        fs::create_dir_all(new.join(crate::mcp::bridge::SPOOL_DIR)).unwrap();
+        fs::write(new.join(crate::mcp::bridge::SPOOL_DIR).join("r1"), b"rec").unwrap();
+        assert_eq!(carry(&old, &new).unwrap(), Carry::Copied);
+        assert_eq!(fs::read(new.join("EBWebView/Default/Local State")).unwrap(), b"ls".to_vec());
+        assert_eq!(fs::read(new.join("locks/vault-0123.lock")).unwrap(), b"C:\\v\n".to_vec());
+        assert!(new.join("locks/cfg-4567.lock").is_file());
+        assert_eq!(fs::read(new.join(crate::mcp::bridge::SPOOL_DIR).join("r1")).unwrap(), b"rec".to_vec());
+        assert_eq!(fs::read_dir(&old).unwrap().count(), 1, "nothing added to old");
+        assert_eq!(fs::read(old.join("EBWebView/Default/Local State")).unwrap(), b"ls".to_vec());
+        let left: Vec<_> = fs::read_dir(&h).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left.len(), 2, "old + new only, no .part-/.pre- left: {left:?}");
+        // second start: the dir now holds data -> NewWins, nothing re-copied
+        fs::write(old.join("late"), b"x").unwrap();
+        assert_eq!(carry(&old, &new).unwrap(), Carry::NewWins);
+        assert!(!new.join("late").exists());
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    /// (a) an EMPTY new dir holds no data either: carried into
+    #[test]
+    fn an_empty_new_dir_gets_the_old_data() {
+        let h = tmp("empty");
+        let (old, new) = (old_dir(&h), h.join("new"));
+        fs::create_dir_all(new.join("provenance")).unwrap(); // the spool's parent, alone
+        assert_eq!(carry(&old, &new).unwrap(), Carry::Copied);
+        assert!(new.join("EBWebView/Default/Local State").is_file());
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    /// (a) the exception is narrow: anything that is not one of our artefacts (a file at the
+    /// top, another dir, a dir inside locks/, a file in provenance/ outside the spool) = the
+    /// new install's data = NewWins, nothing copied, nothing removed
+    #[test]
+    fn anything_else_in_the_new_dir_still_wins() {
+        let cases: [(&str, &[&str], &[&str]); 5] = [
+            ("file", &["locks"], &["locks/a.lock", "top"]),
+            ("dir", &["locks", "EBWebView"], &[]),
+            ("nested", &["locks/sub"], &[]),
+            ("prov", &["provenance/spool", "provenance/0123"], &[]),
+            ("provfile", &["provenance/spool"], &["provenance/state.json"]),
+        ];
+        for (tag, dirs, files) in cases {
+            let h = tmp(&format!("else-{tag}"));
+            let (old, new) = (old_dir(&h), h.join("new"));
+            for d in dirs {
+                fs::create_dir_all(new.join(d)).unwrap();
+            }
+            for f in files {
+                fs::write(new.join(f), b"n").unwrap();
+            }
+            assert_eq!(carry(&old, &new).unwrap(), Carry::NewWins, "{tag}");
+            assert!(!new.join("EBWebView/Default").exists(), "{tag}: nothing copied");
+            for f in files {
+                assert_eq!(fs::read(new.join(f)).unwrap(), b"n".to_vec(), "{tag}: {f} kept");
+            }
+            let _ = fs::remove_dir_all(&h);
+        }
+    }
+
+    /// (a) a symlinked artefact dir is not ours to trust: NewWins, the link is not followed
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_locks_dir_still_wins() {
+        let h = tmp("link");
+        let (old, new) = (old_dir(&h), h.join("new"));
+        fs::create_dir_all(h.join("elsewhere")).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        std::os::unix::fs::symlink(h.join("elsewhere"), new.join("locks")).unwrap();
+        assert_eq!(carry(&old, &new).unwrap(), Carry::NewWins);
+        assert!(!h.join("elsewhere/EBWebView").exists());
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    /// bot review #585 (migrate.rs:158): OLD holds a symlink where an artefact dir / file
+    /// goes (`locks -> <outside>`, `locks/<f> -> <outside file>`, `provenance -> <outside>`).
+    /// The overlay must not write through any of them: the outside tree stays byte-identical
+    /// and the migrated dir gets real dirs / regular files holding NEW's artefacts.
+    #[cfg(unix)]
+    #[test]
+    fn overlay_never_follows_a_symlink_from_old_at_the_destination() {
+        use std::os::unix::fs::symlink;
+        for tag in ["dirlink", "filelink", "provlink"] {
+            let h = tmp(&format!("olink-{tag}"));
+            let (old, new, out) = (old_dir(&h), h.join("new"), h.join("outside"));
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join("vault-1.lock"), b"victim").unwrap();
+            fs::write(out.join("r1"), b"victim").unwrap();
+            match tag {
+                "dirlink" => symlink(&out, old.join("locks")).unwrap(),
+                "filelink" => {
+                    fs::create_dir_all(old.join("locks")).unwrap();
+                    symlink(out.join("vault-1.lock"), old.join("locks/vault-1.lock")).unwrap();
+                }
+                _ => {
+                    fs::create_dir_all(out.join("spool")).unwrap();
+                    fs::write(out.join("spool/r1"), b"victim").unwrap();
+                    symlink(&out, old.join("provenance")).unwrap();
+                }
+            }
+            fs::create_dir_all(new.join("locks")).unwrap();
+            fs::write(new.join("locks/vault-1.lock"), b"new").unwrap();
+            fs::create_dir_all(new.join(crate::mcp::bridge::SPOOL_DIR)).unwrap();
+            fs::write(new.join(crate::mcp::bridge::SPOOL_DIR).join("r1"), b"rec").unwrap();
+            assert_eq!(carry(&old, &new).unwrap(), Carry::Copied, "{tag}");
+            assert_eq!(fs::read(out.join("vault-1.lock")).unwrap(), b"victim".to_vec(), "{tag}: written through a symlink");
+            assert_eq!(fs::read(out.join("r1")).unwrap(), b"victim".to_vec(), "{tag}");
+            if tag == "provlink" {
+                assert_eq!(fs::read(out.join("spool/r1")).unwrap(), b"victim".to_vec(), "{tag}: spool written through provenance link");
+            }
+            assert_eq!(fs::read_dir(&out).unwrap().count(), if tag == "provlink" { 3 } else { 2 }, "{tag}: nothing added outside");
+            for p in ["locks", "provenance", crate::mcp::bridge::SPOOL_DIR] {
+                assert!(fs::symlink_metadata(new.join(p)).unwrap().is_dir(), "{tag}: {p} is a real dir");
+            }
+            for (f, want) in [("locks/vault-1.lock", &b"new"[..])] {
+                let m = fs::symlink_metadata(new.join(f)).unwrap();
+                assert!(m.file_type().is_file(), "{tag}: {f} is a regular file");
+                assert_eq!(fs::read(new.join(f)).unwrap(), want.to_vec(), "{tag}");
+            }
+            assert_eq!(fs::read(new.join(crate::mcp::bridge::SPOOL_DIR).join("r1")).unwrap(), b"rec".to_vec(), "{tag}");
+            assert!(fs::symlink_metadata(old.join(if tag == "provlink" { "provenance" } else { "locks" })).is_ok(), "{tag}: old untouched");
+            let _ = fs::remove_dir_all(&h);
+        }
+    }
+
+    /// (c) the console line of each outcome; a NewWins skip is stated only for the per-user
+    /// rows and only when there was something to skip
+    #[test]
+    fn report_line_states_a_new_wins_skip() {
+        let h = tmp("line");
+        let (old, new) = (old_dir(&h), h.join("new"));
+        let skip = format!("migrate: data {} not copied: {} already exists (new wins)", old.display(), new.display());
+        assert_eq!(report_line("data", &old, &new, &Ok(Carry::NewWins), true), Some(skip));
+        assert_eq!(report_line("data", &old, &new, &Ok(Carry::NewWins), false), None, "per-vault row: quiet");
+        assert_eq!(report_line("data", &h.join("absent"), &new, &Ok(Carry::NewWins), true), None, "no old path: quiet");
+        assert_eq!(report_line("data", &old, &new, &Ok(Carry::Neither), true), None);
+        assert_eq!(report_line("data", &old, &new, &Ok(Carry::Copied), true), Some(format!("migrate: data {} -> {}", old.display(), new.display())));
+        let _ = fs::remove_dir_all(&h);
+    }
+
+    /// Windows: a lock file held open in the new dir makes the swap's first rename fail; the
+    /// carry then reports an error and leaves new exactly as it was (retried next start)
+    #[cfg(windows)]
+    #[test]
+    fn a_held_lock_fails_closed_on_windows() {
+        let h = tmp("held");
+        let (old, new) = (old_dir(&h), h.join("new"));
+        fs::create_dir_all(new.join("locks")).unwrap();
+        let held = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(new.join("locks/vault-1.lock")).unwrap();
+        match carry(&old, &new) {
+            Ok(Carry::Copied) => assert!(new.join("EBWebView").is_dir() && new.join("locks/vault-1.lock").is_file()),
+            Ok(o) => panic!("{o:?}"),
+            Err(_) => {
+                assert!(new.join("locks/vault-1.lock").is_file() && !new.join("EBWebView").exists());
+                let left: Vec<_> = fs::read_dir(&h).unwrap().map(|e| e.unwrap().file_name()).collect();
+                assert_eq!(left.len(), 2, "{left:?}");
+            }
+        }
+        drop(held);
+        let _ = fs::remove_dir_all(&h);
     }
 }
 

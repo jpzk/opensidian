@@ -1376,22 +1376,44 @@ struct SecurityAttributes {
     inherit: i32,
 }
 
+/// A security descriptor made from SDDL, freed on drop. `attrs()` is the SECURITY_ATTRIBUTES
+/// (not inheritable) a Create* call takes: the vault dirs here, the agent access pipe (mcp).
+pub struct Sddl {
+    sa: SecurityAttributes,
+}
+// SAFETY: the descriptor is only read after it is made, and freed once, on drop
+unsafe impl Send for Sddl {}
+unsafe impl Sync for Sddl {}
+
+impl Sddl {
+    pub fn new(sddl: &str) -> io::Result<Sddl> {
+        let s: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
+        let mut sd: *mut core::ffi::c_void = std::ptr::null_mut();
+        // SDDL_REVISION_1
+        if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(s.as_ptr(), 1, &mut sd, std::ptr::null_mut()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Sddl { sa: SecurityAttributes { n_length: std::mem::size_of::<SecurityAttributes>() as u32, sd, inherit: 0 } })
+    }
+    /// a pointer to the SECURITY_ATTRIBUTES, valid while `self` lives
+    pub fn attrs(&self) -> *const core::ffi::c_void {
+        &self.sa as *const SecurityAttributes as *const core::ffi::c_void
+    }
+}
+
+impl Drop for Sddl {
+    fn drop(&mut self) {
+        unsafe { LocalFree(self.sa.sd) };
+    }
+}
+
 fn create_dir_with_sddl(p: &Path, sddl: &str) -> io::Result<()> {
-    let s: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
-    let mut sd: *mut core::ffi::c_void = std::ptr::null_mut();
-    // SDDL_REVISION_1
-    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(s.as_ptr(), 1, &mut sd, std::ptr::null_mut()) } == 0 {
+    let sd = Sddl::new(sddl)?;
+    let w = wide_z(p);
+    if unsafe { CreateDirectoryW(w.as_ptr(), sd.attrs() as *const SecurityAttributes) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    let sa = SecurityAttributes { n_length: std::mem::size_of::<SecurityAttributes>() as u32, sd, inherit: 0 };
-    let w = wide_z(p);
-    let ok = unsafe { CreateDirectoryW(w.as_ptr(), &sa) };
-    let err = if ok == 0 { Some(io::Error::last_os_error()) } else { None };
-    unsafe { LocalFree(sd) };
-    match err {
-        Some(e) => Err(e),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 /// Create a NEW vault directory (parents as needed, with their inherited ACL) whose own DACL is
@@ -1413,7 +1435,8 @@ const BROAD_SIDS: [&str; 4] = ["S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-4"]
 /// | WRITE_DAC | WRITE_OWNER | GENERIC_ALL | GENERIC_WRITE.
 const WRITE_BITS: u32 = 0x2 | 0x4 | 0x40 | 0x4_0000 | 0x8_0000 | 0x1000_0000 | 0x4000_0000;
 
-fn sid_string(sid: *const core::ffi::c_void) -> Option<String> {
+/// the string form ("S-1-5-21-…") of a SID; also the agent access pipe's owner checks (mcp)
+pub fn sid_string(sid: *const core::ffi::c_void) -> Option<String> {
     let mut out: *mut u16 = std::ptr::null_mut();
     if unsafe { ConvertSidToStringSidW(sid, &mut out) } == 0 || out.is_null() {
         return None;

@@ -153,6 +153,22 @@ impl Index {
         }
     }
 
+    /// #497: a moved/renamed image or PDF follows the file in the list
+    /// `list_images` hands the explorer, without a re-walk. `old` leaves; `new`
+    /// joins only when a fresh `Index::build` would list it (image/PDF
+    /// extension, no dot component), so the list stays byte-identical to a
+    /// rebuild — before this, the explorer showed the pre-move list ("one move
+    /// behind").
+    pub fn move_image(&mut self, old: &str, new: &str) {
+        if let Ok(i) = self.images.binary_search(&old.to_string()) {
+            self.images.remove(i);
+        }
+        let member = is_embed_member(new) && new.split('/').all(|c| !c.is_empty() && !c.starts_with('.'));
+        if member {
+            self.add_image(new);
+        }
+    }
+
     /// R29.6: sorted vault-relative image paths (with extension)
     pub fn images(&self) -> &[String] {
         &self.images
