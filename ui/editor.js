@@ -2347,6 +2347,53 @@ Ed.setFoldHeading = function (on) {       // the Settings toggle, live on every 
     if (on && view._osv) Ed.hfRestore(view._osv);
   }
 };
+/* fold-heading commands (RECON R5): "Fold more" / "Fold less" act on the section that contains the text
+   cursor, the innermost one still in the other state, so repeating "Fold more" climbs to the parent
+   heading (the first fold parks the caret on its heading, which is inside the parent's section).
+   Upward walk with m = the lowest level met between j and the caret line: heading j contains the caret
+   iff j is the caret line or lv[j] < m. O(caret line), no hfRange rescans. */
+Ed.hfStep = function (view, want) {
+  const CMl = CM6["@codemirror/language"], st = view.state;
+  if (!Ed.FH_ON || st.field(CMl.foldState, false) === undefined) return false;
+  const lv = Ed.hfLv(st.doc), cur = st.doc.lineAt(st.selection.main.head).number - 1;
+  let m = Infinity;
+  for (let j = cur; j >= 0 && m > 1; j--) {
+    const k = lv[j];
+    if (!k) continue;
+    if ((j === cur || k < m) && Ed.hfHas(lv, j)) {
+      const sp = Ed.hfSpan(st, j);
+      if (sp && !!Ed.hfFolded(st, sp.from) !== want) return Ed.hfToggle(view, j, want);
+    }
+    m = Math.min(m, k);
+  }
+  return false;
+};
+Ed.hfAllLines = lv => { const a = []; for (let i = 0; i < lv.length; i++) if (Ed.hfHas(lv, i)) a.push(i); return a; };
+/* "Fold all headings and lists" / "Unfold all headings and lists" (R5; lists are not foldable here, so
+   headings only). One transaction; a caret that fold-all would hide is parked on the OUTERMOST folded
+   heading around it (the smallest `from` whose span holds it). */
+Ed.hfAll = function (view, want) {
+  const CMl = CM6["@codemirror/language"], st = view.state, d = st.doc;
+  if (!Ed.FH_ON || st.field(CMl.foldState, false) === undefined) return false;
+  const ef = [], tr = {};
+  if (!want) {
+    CMl.foldedRanges(st).between(0, d.length, (a, b) => { ef.push(CMl.unfoldEffect.of({ from: a, to: b })); });
+  } else {
+    const h = st.selection.main.head;
+    let park = -1;
+    for (const i of Ed.hfAllLines(Ed.hfLv(d))) {
+      const sp = Ed.hfSpan(st, i);
+      if (!sp) continue;
+      if (park < 0 && h > sp.from && h <= sp.to) park = sp.from;
+      if (!Ed.hfFolded(st, sp.from)) ef.push(CMl.foldEffect.of(sp));
+    }
+    if (park >= 0) tr.selection = { anchor: park };
+  }
+  if (!ef.length) return false;
+  tr.effects = ef;
+  view.dispatch(tr);
+  return true;
+};
 
 /* ---------- textarea-shaped view of the model ----------
    The [[ autocomplete (acContext/acInsert) and the palette's format commands

@@ -74,6 +74,48 @@ const CHECKS: &str = r########"(function () {
   eq("step marker old", step(S0, "# A\nx\ny\nB\nz", [[8, 11, 8, 8]]), "full");
   eq("step fence", step(S0, "# A\n```\ny\n## B\nz", [[4, 5, 4, 7]]), "full");
   eq("step two changes", step(S0, "# A\nqx\nyq\n## B\nz", [[4, 4, 4, 5], [7, 7, 8, 9]]), "full");
+  // commands (R5): Ed.hfStep "Fold more"/"Fold less" pick the innermost section around the caret still in the
+  // other state; Ed.hfAll folds every foldable heading in one transaction (caret parked on the outermost) or
+  // unfolds every fold. CM6 is a mock: foldState field = the list of folded [from, to], dispatch records the tr.
+  const CMx = { foldState: "FS",
+    foldedRanges: st => ({ between(a, b, f) { for (const [x, y] of st.folds) if (x <= b && y >= a && f(x, y) === false) return; } }),
+    foldEffect: { of: v => ({ fold: v }) }, unfoldEffect: { of: v => ({ unfold: v }) } };
+  CM6["@codemirror/language"] = CMx;   // editor.js: const CM6 = window.__osModules || {} (shared script scope)
+  const C = "# A\na\n## B\nb\n### C\nc\n## D\nd", CD = T(C);
+  CD.length = C.length;
+  Ed.HF_LV.set(CD, Ed.hfLevels(C.split("\n")));
+  const sp0 = i => Ed.hfSpan({ doc: CD }, i), fr = i => { const s = sp0(i); return [s.from, s.to]; };
+  const V = (line, folded) => ({ state: { doc: CD, selection: { main: { head: CD.line(line + 1).from } }, folds: folded.map(fr),
+    field(f) { return f === "FS" ? this.folds : undefined; } }, dispatch(tr) { this.tr = tr; } });
+  const lineOf = p => CD.lineAt(p).number - 1;
+  const stepR = (line, folded, want) => {
+    const v = V(line, folded), ok = Ed.hfStep(v, want);
+    if (!ok) return "-";
+    const e = v.tr.effects;
+    return (e.fold ? "F" : "U") + lineOf((e.fold || e.unfold).from);
+  };
+  eq("more in body", stepR(5, [], true), "F4");
+  eq("more climbs", stepR(4, [4], true), "F2");
+  eq("more climbs 2", stepR(2, [2, 4], true), "F0");
+  eq("more top done", stepR(0, [0], true), "-");
+  eq("more sibling", stepR(7, [], true), "F6");
+  eq("more h1 body", stepR(1, [], true), "F0");
+  eq("less on fold", stepR(2, [2], false), "U2");
+  eq("less none", stepR(5, [], false), "-");
+  eq("all lines", Ed.hfAllLines(Ed.hfLevels(C.split("\n"))).join(","), "0,2,4,6");
+  const allR = (line, folded, want) => {
+    const v = V(line, folded), ok = Ed.hfAll(v, want);
+    if (!ok) return "-";
+    const e = v.tr.effects;
+    return e.map(x => (x.fold ? "F" : "U") + lineOf((x.fold || x.unfold).from)).join(",") + (v.tr.selection ? " @" + lineOf(v.tr.selection.anchor) : "");
+  };
+  eq("fold all", allR(5, [], true), "F0,F2,F4,F6 @0");
+  eq("fold all rest", allR(0, [4], true), "F0,F2,F6");
+  eq("fold all done", allR(0, [0, 2, 4, 6], true), "-");
+  eq("unfold all", allR(0, [2, 4], false), "U2,U4");
+  Ed.FH_ON = false;
+  eq("off step", stepR(5, [], true), "-"); eq("off all", allR(5, [], true), "-");
+  Ed.FH_ON = true;
   // record: untrusted ls_get JSON in -> only string paths with ascending unique ints >= 0
   const m = Ed.hfClean({ "a/n": [5, 1, 1, -2, 2.5, "3", 0], "b": [], "c": "x", "": [1], "d": [7] });
   eq("clean keys", [...m.keys()].sort().join("|"), "a/n|d");
@@ -169,4 +211,37 @@ fn fold_heading_reading_view_is_wired() {
     let blk = &m[a..b];
     assert!(!blk.contains("innerHTML") && !blk.contains("textContent") && !blk.contains("insertAdjacentHTML"),
         "reading fold code must not touch markup or note text");
+}
+
+/// RECON R5: the four documented fold commands are registry rows (palette + Settings > Hotkeys), with NO
+/// default chord, English names pinned in locales/en, gated on the setting; Reading view only gets fold all /
+/// unfold all (no text cursor there). Not on the MCP command allowlist (a fold writes app-local state).
+#[test]
+fn fold_heading_commands_are_wired() {
+    let m = std::fs::read_to_string(root().join("ui/main.js")).unwrap();
+    let en = std::fs::read_to_string(root().join("locales/en/main.ftl")).unwrap();
+    let mcp = std::fs::read_to_string(root().join("src-tauri/src/mcp/cfg.rs")).unwrap();
+    for (id, name, run, when) in [
+        ("editor:fold-all", "Fold all headings and lists", "cmdFold(\"all\")", "hfCmdOn"),
+        ("editor:unfold-all", "Unfold all headings and lists", "cmdFold(\"none\")", "hfCmdOn"),
+        ("editor:fold-more", "Fold more", "cmdFold(\"more\")", "hfCmdCaret"),
+        ("editor:fold-less", "Fold less", "cmdFold(\"less\")", "hfCmdCaret"),
+    ] {
+        let row = m.lines().find(|l| l.trim_start().starts_with(&format!("[\"{id}\","))).unwrap_or_else(|| panic!("no CMDS row {id}"));
+        assert!(row.contains(&format!("\"{name}\"")) && row.contains("[],") && row.contains(&format!("() => {run}, {when}]")),
+            "{id}: name, no default chord, run + when: {row}");
+        let k = format!("cmd-{} = {name}\n", id.replace(':', "-"));
+        assert!(en.contains(&k), "locales/en lacks {k}");
+        assert!(!mcp.contains(&format!("\"{id}\"")), "{id} must not be MCP-runnable");
+    }
+    for needle in [
+        "const hfCmdOn = () => Ed.FH_ON && mdActive();",
+        "const hfCmdCaret = () => hfCmdOn() && edEditable();",
+        "if (!all || !n || !g.preview) return;",
+        "if (all) Ed.hfAll(cm, kind === \"all\"); else Ed.hfStep(cm, kind === \"more\");",
+    ] {
+        assert!(m.contains(needle), "ui/main.js lacks: {needle}");
+    }
+    // the gate closes over a const declared before the registry is built (no TDZ at load)
+    assert!(m.find("const hfCmdOn").unwrap() < m.find("\nconst CMDS = [\n").unwrap(), "hfCmdOn after CMDS");
 }
