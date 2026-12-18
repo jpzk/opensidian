@@ -91,12 +91,15 @@ fn jsc(funcs: &[&str], prelude: &str) -> javascriptcore::Context {
 #[test]
 fn i345_explorer_delete_is_a_warning_row() {
     let nm = func(&ui("main.js"), "noteMenu");
-    assert!(nm.contains("const mkItem = (label, fn, warn, icon) =>") && nm.contains("if (warn) d.className = \"is-warning\";"),
+    assert!(nm.contains("const mkItem = (label, fn, warn, icon) =>") && nm.contains("if (warn || menuIsDanger(icon)) d.className = \"is-warning\";"),
         "#345: noteMenu's mkItem cannot mark a row .is-warning");
-    assert!(nm.contains("mkItem(\"Delete\", () => askDelete(nm), true, \"delete\")"), "#345: the explorer Delete row is not .is-warning");
+    assert!(nm.contains("mkItem(I18N.m(\"Delete\"), () => askDelete(nm), true, \"delete\")"), "#345: the explorer Delete row is not .is-warning");
     let c = css();
     let r = rule(&c, ".ctxmenu div.is-warning");
     assert!(r.contains("color: var(--text-error"), "#345: .ctxmenu .is-warning is not --text-error ink: {r}");
+    // the trash GLYPH takes the row's ink: an icon with its own colour would stay grey
+    let g = rule(&c, ".ctxmenu div.is-warning .os-menu-icon");
+    assert!(g.contains("color: inherit"), "#345: the trash glyph does not take the row's red ink: {g}");
 }
 #[test]
 fn i345_negative_only_delete_warns_and_plain_rows_keep_their_ink() {

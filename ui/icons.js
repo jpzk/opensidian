@@ -10,7 +10,12 @@
    The SVG always carries os-lucide-icon, so the CSS gives every menu icon the same
    16 px box, 1.75 px stroke and alignment in legacy .ctxmenu rows, stock-shaped OMenu
    rows and plugin/canvas menus alike. svgIcon() remains the 24 px renderer for the
-   graph/settings/plugin API glyphs that are not menu rows. */
+   graph/settings/plugin API glyphs that are not menu rows.
+
+   TWO MORE TABLES live here, so the icon system stays in ONE place:
+     MENU_DANGER — the trash rows. Every menu surface asks it, so a destructive
+                   row is --text-error ink (text AND glyph) wherever it is drawn.
+     SNAV_ICON   — the settings left nav: pane id -> the glyph of its entry. */
 const SVG_ICON = {
   "lucide-settings": '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" />',
   "lucide-rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /> <path d="M3 3v5h5" />',
@@ -114,7 +119,25 @@ const SVG_ICON = {
   "lucide-arrow-down-z-a": '<path d="m3 16 4 4 4-4" /> <path d="M7 4v16" /> <path d="M15 4h5l-5 6h5" /> <path d="M15 20v-3.5a2.5 2.5 0 0 1 5 0V20" /> <path d="M20 18h-5" />',
   "lucide-unlink": '<path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13" /> <path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11" /> <path d="M17 20v2" /> <path d="M2 7h2" /> <path d="M20 17h2" /> <path d="M7 2v2" />',
   "lucide-pin": '<path d="M12 17v5" /> <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />',
-  "lucide-search": '<path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" />'
+  "lucide-search": '<path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" />',
+  "lucide-sticky-note": '<path d="M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z" /> <path d="M15 3v5a1 1 0 0 0 1 1h5" />',
+  "lucide-file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" />',
+  "lucide-file-image": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <circle cx="10" cy="12" r="2" /> <path d="m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22" />',
+  "lucide-pilcrow": '<path d="M13 4v16" /> <path d="M17 4v16" /> <path d="M19 4H9.5a4.5 4.5 0 0 0 0 9H13" />',
+  "lucide-list-plus": '<path d="M16 5H3" /> <path d="M11 12H3" /> <path d="M16 19H3" /> <path d="M18 9v6" /> <path d="M21 12h-6" />',
+  "lucide-picture-in-picture-2": '<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4" /> <rect width="10" height="7" x="12" y="13" rx="2" />',
+  "lucide-circle-user": '<circle cx="12" cy="12" r="10" /> <circle cx="12" cy="10" r="3" /> <path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662" />',
+  "lucide-palette": '<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z" /> <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /> <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /> <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /> <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />',
+  "lucide-folder-cog": '<path d="M10.3 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.98a2 2 0 0 1 1.69.9l.66 1.2A2 2 0 0 0 12 6h8a2 2 0 0 1 2 2v3.3" /> <path d="m14.305 19.53.923-.382" /> <path d="m15.228 16.852-.923-.383" /> <path d="m16.852 15.228-.383-.923" /> <path d="m16.852 20.772-.383.924" /> <path d="m19.148 15.228.383-.923" /> <path d="m19.53 21.696-.382-.924" /> <path d="m20.772 16.852.924-.383" /> <path d="m20.772 19.148.924.383" /> <circle cx="18" cy="18" r="3" />',
+  "lucide-command": '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" />',
+  "lucide-toy-brick": '<rect width="18" height="12" x="3" y="8" rx="1" /> <path d="M10 8V5c0-.6-.4-1-1-1H6a1 1 0 0 0-1 1v3" /> <path d="M19 8V5c0-.6-.4-1-1-1h-3a1 1 0 0 0-1 1v3" />',
+  "lucide-puzzle": '<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 1 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68-.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />',
+  "lucide-shield": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />',
+  "lucide-calendar-days": '<path d="M8 2v3" /> <path d="M16 2v3" /> <rect x="3" y="3" width="18" height="18" rx="2" /> <path d="M3 9h18" /> <path d="M8 13h.01" /> <path d="M12 13h.01" /> <path d="M16 13h.01" /> <path d="M8 17h.01" /> <path d="M12 17h.01" /> <path d="M16 17h.01" />',
+  "lucide-rotate-cw-clock": '<path d="M12 7v5l4 2" /> <path d="M16 8h5V3" /> <path d="m21 8-2.3-2.3A9.7 9.7 0 0 0 12 3a9 9 0 1 0 9 9" />',
+  "lucide-monitor": '<rect width="20" height="14" x="2" y="3" rx="2" /> <line x1="8" x2="16" y1="21" y2="21" /> <line x1="12" x2="12" y1="17" y2="21" />',
+  "lucide-key": '<path d="m2 21 9.6-9.6" /> <path d="m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19" /> <circle cx="15.5" cy="7.5" r="5.5" />',
+  "lucide-bot": '<path d="M12 8V4H8" /> <rect width="16" height="12" x="4" y="8" rx="2" /> <path d="M2 14h2" /> <path d="M20 14h2" /> <path d="M15 13v2" /> <path d="M9 13v2" />'
 };
 
 const MENU_ICON = Object.freeze({
@@ -123,7 +146,9 @@ const MENU_ICON = Object.freeze({
   newCanvas: "layout-dashboard",
   newBase: "layout-list",
   tag: "tag",
+  tags: "tags",
   properties: "tags",
+  addAnnotation: "sticky-note",
   openInNewTab: "file-plus",
   openToRight: "separator-vertical",
   bookmark: "bookmark",
@@ -149,6 +174,8 @@ const MENU_ICON = Object.freeze({
   addLink: "link-interlocked",
   addExternalLink: "external-link",
   format: "paintbrush",
+  paragraph: "pilcrow",
+  insert: "list-plus",
   bold: "bold",
   italic: "italic",
   strikethrough: "strikethrough",
@@ -177,8 +204,8 @@ const MENU_ICON = Object.freeze({
   pasteAsPlainText: "clipboard-type",
   selectAll: "square-dashed",
   canvasAddCard: "square-pen",
-  canvasAddNote: "file-plus",
-  canvasAddMedia: "image",
+  canvasAddNote: "file-text",
+  canvasAddMedia: "file-image",
   canvasAddWebPage: "external-link",
   canvasCreateGroup: "group",
   canvasMoreSettings: "settings",
@@ -207,7 +234,7 @@ const MENU_ICON = Object.freeze({
   swapFile: "arrow-left-right",
   narrowHeading: "heading-1",
   narrowBlock: "text",
-  openNewWindow: "app-window",
+  openNewWindow: "picture-in-picture-2",
   copy: "clipboard",
   changeUrl: "link-interlocked",
   openExternalLink: "external-link",
@@ -223,7 +250,7 @@ const MENU_ICON = Object.freeze({
   makeCopy: "copy",
   moveFolderTo: "folder-tree",
   copyPaths: "clipboard",
-  showInSystemExplorer: "folder-open",
+  showInSystemExplorer: "external-link",
   openInDefaultApp: "external-link",
   removeBookmark: "bookmark",
   propText: "text",
@@ -232,7 +259,7 @@ const MENU_ICON = Object.freeze({
   propCheckbox: "square-check",
   propDate: "calendar",
   propDateTime: "calendar-clock",
-  propTags: "tag",
+  propTags: "tags",
   propAliases: "corner-down-right",
   tableRow: "rows-3",
   tableColumn: "columns-3",
@@ -257,7 +284,27 @@ const MENU_ICON = Object.freeze({
   alignRight: "text-align-end",
   sortAsc: "arrow-down-a-z",
   sortDesc: "arrow-down-z-a",
-  search: "search"
+  search: "search",
+  /* the settings left nav: one Lucide glyph per entry, so the nav reads like the
+     menus it opens. The ids are the pane ids of the settings model (general,
+     appearance, ...) and of the plugin panes (core, community, security,
+     core-canvas, ...). */
+  settingsGeneral: "circle-user",
+  settingsAppearance: "palette",
+  settingsInterface: "monitor",
+  settingsEditor: "pen-line",
+  settingsFilesLinks: "folder-cog",
+  settingsHotkeys: "command",
+  settingsKeychain: "key",
+  settingsCorePlugins: "toy-brick",
+  settingsCommunityPlugins: "puzzle",
+  settingsSecurity: "shield",
+  settingsCalendar: "calendar-days",
+  settingsCanvas: "layout-dashboard",
+  settingsDailyNotes: "calendar",
+  settingsFileRecovery: "rotate-cw-clock",
+  settingsExcalidraw: "pencil",
+  settingsMcp: "bot"
 });
 
 const svgIcon = id => '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon ' + id + '">' + SVG_ICON[id] + '</svg>';
@@ -285,5 +332,32 @@ const menuIconEl = (key, cls) => {
 /* a plugin names a Lucide glyph itself ("lucide-file-plus"): the same wrapper, so
    a plugin row's glyph is the shared geometry at the shared size. */
 const menuLucideIcon = name => lucideIcon(String(name || "").replace(/^lucide-/, ""));
+/* a SETTINGS NAV row's glyph: the one shared Lucide wrapper in the nav's own
+   slot. Same 16 px box, same 1.75 stroke, same alignment as a menu row's (the
+   slot itself is styled once, in style.css .snavi-icon). */
+const navIconEl = key => {
+  const s = document.createElement("span");
+  s.className = "snavi-icon";
+  s.innerHTML = menuIcon(key);
+  return s;
+};
 /* the semantic key -> the Lucide name it carries (the mapping under test). */
 const menuIconName = key => MENU_ICON[key] || "";
+/* a DESTRUCTIVE row: the trash rows (Delete, Remove). Every menu surface asks
+   this ONE table, so a trash row is --text-error ink — its text AND its glyph —
+   wherever it is drawn (the glyph takes the row's ink: style.css / ui/menu.css). */
+const MENU_DANGER = Object.freeze(["delete", "remove"]);
+const menuIsDanger = key => MENU_DANGER.indexOf(String(key || "")) >= 0;
+/* the SETTINGS LEFT NAV: pane id -> the semantic key of its Lucide glyph. The
+   nav is built in two places (the app's own entries in main.js, the plugin
+   entries in ui/plugins/settings.js), so the table lives HERE, with the rest
+   of the icon system: both read the same map. */
+const SNAV_ICON = Object.freeze({
+  general: "settingsGeneral", appearance: "settingsAppearance", interface: "settingsInterface",
+  editor: "settingsEditor", fileslinks: "settingsFilesLinks", hotkeys: "settingsHotkeys",
+  keychain: "settingsKeychain",
+  core: "settingsCorePlugins", community: "settingsCommunityPlugins", security: "settingsSecurity",
+  "core-calendar": "settingsCalendar", "core-canvas": "settingsCanvas",
+  "core-daily-notes": "settingsDailyNotes", "core-file-recovery": "settingsFileRecovery",
+  "core-excalidraw": "settingsExcalidraw", agent: "settingsMcp",
+});

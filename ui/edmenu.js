@@ -126,7 +126,7 @@ const EdMenu = (() => {
       R(I18N.m("Add external link"), ed(extLink), "selection-link", undefined, "addExternalLink"),
       "---",
     ];
-    const PAR = { title: I18N.m("Paragraph"), sub: PARAGRAPH, section: "" }, INS = { title: I18N.m("Insert"), sub: INSERT, section: "" };
+    const PAR = { title: I18N.m("Paragraph"), sub: PARAGRAPH, section: "", icon: "paragraph" }, INS = { title: I18N.m("Insert"), sub: INSERT, section: "", icon: "insert" };
     /* #144 toggles 8 + 9: clip = true | false | { off: "<refusal naming the toggle>" } (clip_has_text
        refused). App clipboard off: every clipboard row disabled with the refusal as its reason.
        Plugin clipboard off (a plugin is on this page): Copy / Cut run WebKit's own copy inside this
@@ -214,7 +214,7 @@ const EdMenu = (() => {
   const noteFileRows = (h, go) => [
     R(I18N.m("Rename..."), null, "action", NO_RENAME, "rename"),
     R(I18N.m("Move file to..."), null, "action", NO_MOVE, "moveFileTo"),
-    R(bmCache.includes(h.name) ? "Remove bookmark" : "Bookmark...", go(() => toggleBm(h.name)), "action", undefined, bmCache.includes(h.name) ? "removeBookmark" : "bookmark"),
+    R(bmCache.includes(h.name) ? I18N.m("Remove bookmark") : I18N.m("Bookmark..."), go(() => toggleBm(h.name)), "action", undefined, bmCache.includes(h.name) ? "removeBookmark" : "bookmark"),
   ];
   const noteSysRows = (h, go) => [
     R(I18N.m("Open in default app"), null, "system", NO_FILEOPEN, "openInDefaultApp"),

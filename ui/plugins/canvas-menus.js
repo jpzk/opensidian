@@ -429,7 +429,11 @@
       i.setTitle(title);
       if (o.on !== undefined) i.setChecked(o.on);
       if (o.off) { i.setDisabled(true); if (o.why) i.dom.title = o.why; }
-      if (o.warn) i.dom.classList.add("is-warning");   // #471: the destructive row is --text-error ink, as stock (style.css .ctxmenu div.is-warning)
+      /* #471: the destructive row is --text-error ink, as stock (style.css .ctxmenu div.is-warning).
+         OUR rule (one icon system): EVERY trash row is red — the card / group / connection
+         Remove and the selection menu's Delete alike — so the glyph and the text always
+         agree. The glyph takes the row's ink (plugins.css .menu-item.is-warning .menu-item-icon). */
+      if (o.warn || menuIsDanger(ICON_OF[keyOf(title)])) i.dom.classList.add("is-warning");
       i.onClick(() => {
         if (o.off || !fn) return;
         // the click on the menu row left the focus on <body>: give it back to the board first, so its
@@ -441,7 +445,7 @@
     });
     const sep = () => { const l = m.items[m.items.length - 1]; if (l && titleOf(l) !== null) m.addSeparator(); };
     const zoom = () => item(I18N.m("Zoom to selection"), () => zoomSel(c));
-    const remove = (label) => { sep(); item(label || "Remove", () => c.deleteSelection(), { warn: !label }); };   // #471: stock reds the card / group / connection Remove, not the selection menu's Delete
+    const remove = (label) => { sep(); item(label || I18N.m("Remove"), () => c.deleteSelection(), { warn: !label }); };   // #471 + our one rule: every trash row is red (the card / group / connection Remove and the selection Delete)
     let ev = "canvas:menu", arg = c, fix = null;
     if (n) {
       if (!c.selection.has(n)) c.select(n, false);
@@ -453,7 +457,7 @@
         item(I18N.m("Cut"), () => { if (h && h.copy(c)) c.deleteSelection(); }, { off: !h });
         item(I18N.m("Copy"), () => h && h.copy(c), { off: !h });
         item(I18N.m("Paste"), () => h && h.paste(c), { off: !h });
-        remove("Delete");
+        remove(I18N.m("Delete"));
         ev = "canvas:selection-menu";
       } else {
         ev = "canvas:node-menu"; arg = n;
@@ -481,7 +485,7 @@
           sep();
           item(I18N.m("Rename"), () => renameFile(c, n));
           item(I18N.m("Move file to"), () => moveFile(c, n));
-          if (note) item(bookmarked(d.file) ? "Remove bookmark" : "Bookmark", () => { const b = G("toggleBm"); if (b) return b(noteName(d.file)); });
+          if (note) item(bookmarked(d.file) ? I18N.m("Remove bookmark") : I18N.m("Bookmark"), () => { const b = G("toggleBm"); if (b) return b(noteName(d.file)); });
           else item(I18N.m("Bookmark"), null, { off: true, why: "bookmarks hold note names; this card shows a " + k + " file" });
           if (note) item(I18N.m("Merge entire file with"), null, { off: true, why: "no note merge in opensidian" });
           sep();
