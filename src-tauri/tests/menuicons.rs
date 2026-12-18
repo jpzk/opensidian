@@ -76,7 +76,7 @@ fn menu_icon_registry_covers_every_requested_mapping() {
 
     let mappings: &[(&str, &str)] = &[
         ("newNote", "square-pen"), ("newFolder", "folder-open"), ("newCanvas", "layout-dashboard"),
-        ("newBase", "layout-list"), ("tag", "tag"), ("properties", "tags"),
+        ("newBase", "layout-list"), ("tag", "tag"), ("tags", "tags"), ("properties", "tags"),
         ("openInNewTab", "file-plus"), ("openToRight", "separator-vertical"), ("bookmark", "bookmark"),
         ("fileVersionHistory", "file-clock"), ("rename", "pen-line"), ("delete", "trash"),
         ("readingView", "book-open"), ("sourceMode", "code-xml"), ("splitRight", "separator-vertical"),
@@ -93,6 +93,18 @@ fn menu_icon_registry_covers_every_requested_mapping() {
         ("bodyText", "text-align-start"), ("quote", "quote"), ("footnote", "file-pen-line"),
         ("table", "table"), ("callout", "quote"), ("horizontalRule", "minus"), ("codeBlock", "code"),
         ("mathBlock", "square-sigma"), ("pasteAsPlainText", "clipboard-type"), ("selectAll", "square-dashed"),
+        // the newest requested mappings
+        ("addAnnotation", "sticky-note"), ("canvasAddNote", "file-text"), ("canvasAddMedia", "file-image"),
+        ("canvasCreateGroup", "group"), ("paragraph", "pilcrow"), ("insert", "list-plus"),
+        ("openNewWindow", "picture-in-picture-2"), ("showInSystemExplorer", "external-link"),
+        ("propTags", "tags"),
+        // the settings left nav
+        ("settingsGeneral", "circle-user"), ("settingsAppearance", "palette"), ("settingsInterface", "monitor"),
+        ("settingsEditor", "pen-line"), ("settingsFilesLinks", "folder-cog"), ("settingsHotkeys", "command"),
+        ("settingsKeychain", "key"), ("settingsCorePlugins", "toy-brick"), ("settingsCommunityPlugins", "puzzle"),
+        ("settingsSecurity", "shield"), ("settingsCalendar", "calendar-days"), ("settingsCanvas", "layout-dashboard"),
+        ("settingsDailyNotes", "calendar"), ("settingsFileRecovery", "rotate-cw-clock"),
+        ("settingsExcalidraw", "pencil"), ("settingsMcp", "bot"),
     ];
     for (key, want) in mappings {
         let got = ev(&ctx, &format!("menuIconName({})", serde_json::to_string(key).unwrap()));
@@ -202,4 +214,175 @@ fn menu_builders_use_the_one_shared_icon_builder() {
     assert!(main.contains("menuIconEl(icon)"), "ui/main.js menu row builders must use menuIconEl");
     let ed = read("ui/edmenu.js");
     assert!(ed.contains("menu-heading-\" + n"), "ui/edmenu.js heading rows must use the menu-heading-N ids");
+}
+
+// ---------------------------------------------------------------- the file-selection menus
+#[test]
+fn the_file_selection_menu_labels_are_localized_in_every_locale() {
+    let main = read("ui/main.js");
+    // the file-selection menus paint their labels through I18N.m, never a raw literal
+    for needle in [
+        r#"mkItem(I18N.m("Rename...")"#,
+        r#"mkItem(I18N.m("Delete")"#,
+        r#"I18N.m("Remove bookmark") : I18N.m("Bookmark")"#,
+        r#"I18N.m("Remove bookmark") : I18N.m("Bookmark...")"#,
+        r#"I18N.m("Delete file")"#,
+        r#"I18N.m("Move file to...")"#,
+        r#"I18N.m("Open in new tab")"#,
+        r#"I18N.m("Reveal file in navigation")"#,
+    ] {
+        assert!(main.contains(needle), "ui/main.js: a file-selection menu label is not localized ({needle})");
+    }
+    // ... and the labels they carry exist in EVERY locale
+    for lang in ["en", "zh-CN", "ko", "ru", "es", "ja", "fr", "it", "de", "tr", "vi", "th", "id", "hi", "pt-BR", "ar", "fa", "he", "ur"] {
+        let ftl = read(&format!("locales/{lang}/main.ftl"));
+        for id in ["menu-rename-dots", "menu-bookmark", "menu-bookmark-dots", "menu-remove-bookmark",
+                   "menu-delete", "menu-delete-file", "menu-move-file-to-dots", "menu-open-in-new-tab",
+                   "menu-reveal-file-in-navigation"] {
+            assert!(ftl.contains(&format!("\n{id} = ")), "{lang}: the {id} message is missing");
+        }
+    }
+    // the canvas file card menu speaks the UI language too
+    let canvas = read("ui/plugins/canvas-menus.js");
+    assert!(canvas.contains(r#"item(bookmarked(d.file) ? I18N.m("Remove bookmark") : I18N.m("Bookmark")"#),
+        "ui/plugins/canvas-menus.js: the canvas card menu's bookmark labels are not localized");
+}
+
+// ---------------------------------------------------------------- the danger rule
+#[test]
+fn every_trash_row_is_destructive_and_every_other_row_is_not() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } };");
+    ctx.evaluate(&read("ui/icons.js"));
+    if let Some(e) = ctx.exception() { panic!("ui/icons.js did not load: {}", e.to_str()); }
+
+    for key in ["delete", "remove"] {
+        assert_eq!(ev(&ctx, &format!("menuIsDanger({})", serde_json::to_string(key).unwrap())), "true",
+            "the {key} row must be a destructive row");
+    }
+    for key in ["rename", "bookmark", "removeBookmark", "newNote", "copyPath", "revert"] {
+        assert_eq!(ev(&ctx, &format!("menuIsDanger({})", serde_json::to_string(key).unwrap())), "false",
+            "the {key} row must not be a destructive row");
+    }
+    // the trash rows and only those carry the trash glyph
+    assert_eq!(ev(&ctx, "menuIconName('delete')"), "trash");
+    assert_eq!(ev(&ctx, "menuIconName('remove')"), "trash");
+}
+
+#[test]
+fn the_destructive_rows_are_red_and_their_glyph_takes_the_row_ink() {
+    // the row's TEXT is --text-error ink ...
+    let style = read("ui/style.css");
+    assert!(style.contains(".ctxmenu div.is-warning { color: var(--text-error, var(--accent-red)) }"),
+        "the .ctxmenu warning row is not --text-error ink");
+    // ... and so is its GLYPH (an icon with its own colour would stay grey)
+    assert!(style.contains(".ctxmenu div.is-warning .os-menu-icon { color: inherit }"),
+        "the .ctxmenu trash glyph does not take the row's red ink");
+    let menu = read("ui/menu.css");
+    assert!(menu.contains(".menu[data-om] .menu-item.is-warning { color: var(--text-error, var(--accent-red)) }"),
+        "the OMenu warning row is not --text-error ink");
+    assert!(menu.contains(".menu[data-om] .menu-item.is-warning .menu-item-icon { color: inherit }"),
+        "the OMenu trash glyph does not take the row's red ink");
+    // every surface asks the ONE table
+    for rel in ["ui/main.js", "ui/menu.js", "ui/props.js", "ui/plugins/canvas-menus.js"] {
+        assert!(read(rel).contains("menuIsDanger"), "{rel}: a menu surface does not ask the danger table");
+    }
+}
+
+// ---------------------------------------------------------------- the editor submenus
+#[test]
+fn the_editor_submenu_headers_carry_their_own_glyphs() {
+    let ctx = javascriptcore::Context::new();
+    install_dom(&ctx);
+    ctx.evaluate("var I18N = { m: s => s, tk: (id, fb) => fb }; var navigator = { platform: 'Linux' };");
+    ctx.evaluate(&read("ui/icons.js"));
+    ctx.evaluate(&read("ui/edmenu.js"));
+    if let Some(e) = ctx.exception() { panic!("edmenu.js did not load: {}", e.to_str()); }
+
+    let out = ev(&ctx, r#"(function () {
+      const rows = EdMenu.rows(null, "", false, null);
+      const pick = t => rows.find(r => r && r.title === t);
+      const par = pick("Paragraph"), ins = pick("Insert");
+      if (!par || !ins) return JSON.stringify({ err: "no Paragraph / Insert submenu" });
+      return JSON.stringify({
+        paragraph: { key: par.icon, lucide: menuIconName(par.icon) },
+        insert: { key: ins.icon, lucide: menuIconName(ins.icon) },
+      });
+    })()"#);
+    if let Some(e) = ctx.exception() { panic!("EdMenu rows check failed: {}", e.to_str()); }
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("bad JSON {out:?}: {e}"));
+    assert_eq!(v["paragraph"]["key"], "paragraph", "{v}");
+    assert_eq!(v["paragraph"]["lucide"], "pilcrow", "{v}");
+    assert_eq!(v["insert"]["key"], "insert", "{v}");
+    assert_eq!(v["insert"]["lucide"], "list-plus", "{v}");
+}
+
+// ---------------------------------------------------------------- the note properties
+#[test]
+fn the_note_properties_tags_use_the_shared_tags_glyph() {
+    let ctx = javascriptcore::Context::new();
+    install_dom(&ctx);
+    ctx.evaluate("var window = { addEventListener() {}, removeEventListener() {} }; var Ed = {}; var I18N = { m: s => s };");
+    ctx.evaluate(&read("ui/icons.js"));
+    ctx.evaluate(&read("ui/props-model.js"));
+    ctx.evaluate(&read("ui/props.js"));
+    if let Some(e) = ctx.exception() { panic!("props.js did not load: {}", e.to_str()); }
+
+    let out = ev(&ctx, r#"(function () {
+      const rows = [{ key: "tags", type: "tags", ok: true, value: ["one", "two"], raw: ": one" }];
+      const block = window.Props.block(null, rows, true);
+      const all = [];
+      const walk = e => { for (const c of (e.children || [])) { all.push(c); walk(c); } };
+      walk(block);
+      const cls = x => String(x.className || "");
+      const ic = all.find(x => cls(x).indexOf("metadata-property-icon") >= 0);
+      const pills = all.filter(x => cls(x).indexOf("multi-select-pill-icon") >= 0);
+      return JSON.stringify({
+        icon: ic ? ic.innerHTML : "",
+        pills: pills.map(p => p.innerHTML),
+        text: block.textContent,
+      });
+    })()"#);
+    if let Some(e) = ctx.exception() { panic!("props block check failed: {}", e.to_str()); }
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("bad JSON {out:?}: {e}"));
+    let icon = v["icon"].as_str().unwrap_or("");
+    assert!(icon.contains("lucide-tags"), "the property row's type glyph is not the shared tags glyph: {icon}");
+    assert!(icon.contains(r#"stroke-width="1.75""#), "{icon}");
+    let pills = v["pills"].as_array().expect("tag pills");
+    assert_eq!(pills.len(), 2, "one glyph per tag value: {v}");
+    for p in pills {
+        let p = p.as_str().unwrap_or("");
+        assert!(p.contains("lucide-tags"), "a tag value does not carry the shared tags glyph: {p}");
+    }
+    // the property menu's Delete row is a destructive row (red text AND red glyph)
+    let props = read("ui/props.js");
+    assert!(props.contains("if (menuIsDanger(icon)) it.className = \"is-warning\";"),
+        "the property menu's Delete row is not a warning row");
+}
+#[test]
+fn the_settings_nav_has_one_lucide_glyph_per_entry() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate("var window = {}; var document = { createElement() { throw new Error('DOM not expected'); } };");
+    ctx.evaluate(&read("ui/icons.js"));
+    if let Some(e) = ctx.exception() { panic!("ui/icons.js did not load: {}", e.to_str()); }
+
+    let panes: &[(&str, &str)] = &[
+        ("general", "circle-user"), ("appearance", "palette"), ("interface", "monitor"),
+        ("editor", "pen-line"), ("fileslinks", "folder-cog"), ("hotkeys", "command"),
+        ("keychain", "key"), ("core", "toy-brick"), ("community", "puzzle"), ("security", "shield"),
+        ("core-calendar", "calendar-days"), ("core-canvas", "layout-dashboard"),
+        ("core-daily-notes", "calendar"), ("core-file-recovery", "rotate-cw-clock"),
+        ("core-excalidraw", "pencil"), ("agent", "bot"),
+    ];
+    for (pane, glyph) in panes {
+        let out = ev(&ctx, &format!("menuIconName(SNAV_ICON[{}])", serde_json::to_string(pane).unwrap()));
+        assert_eq!(out, *glyph, "the settings nav entry {pane}");
+    }
+    // both nav builders read the ONE table
+    assert!(read("ui/main.js").contains("navIconEl(SNAV_ICON[e.id])"), "ui/main.js does not draw the nav glyphs");
+    assert!(read("ui/plugins/settings.js").contains("navIconEl(key)"), "ui/plugins/settings.js does not draw the nav glyphs");
+    // the nav slot is the shared 16 px box at the shared 1.75 stroke
+    let style = read("ui/style.css");
+    assert!(style.contains(".snavi-icon > svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }"),
+        "the settings nav icon slot is not the shared box");
 }

@@ -56,7 +56,7 @@ const OMenu = (() => {
         // #214: a radio row reserves NO leading column (its title lines up with every other row's), and
         // the checked one carries the mark AFTER its title, at the row's right end (stock 1.13.7, measured)
         if (r.chk) { d.classList.add("mod-checked"); d.appendChild(div("menu-item-icon mod-checked")).innerHTML = CHECK; }
-        if (r.warn) d.classList.add("is-warning");
+        if (r.warn || menuIsDanger(r.icon)) d.classList.add("is-warning");   // a trash row: --text-error ink, text and glyph
         if (r.sub) { d.classList.add("has-submenu"); d.appendChild(div("menu-item-icon mod-submenu")).innerHTML = CHEVRON; d._sub = r.sub; }
         if (r.why != null) {
           d.classList.add("is-disabled"); d.setAttribute("aria-disabled", "true");

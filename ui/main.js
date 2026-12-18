@@ -2102,12 +2102,17 @@ function bmGeom() {
    Separators are real children (div.sep) so the census reads the list EXACTLY as
    the README writes it: [menu:…|Open in new window|---|Rename|…]. */
 function bmMenuItems(m) {
-  const item = (label, fn, why, icon) => {  // why != null -> disabled, with the reason as the tooltip
+  const item = (label, fn, why, icon, warn) => {  // why != null -> disabled, with the reason as the tooltip
     const d = document.createElement("div");
     d.textContent = label;
     if (icon) d.insertBefore(menuIconEl(icon), d.firstChild);   // the ONE menu glyph: the shared Lucide wrapper (ui/icons.js)
     if (why != null) { d.className = "dis"; d.setAttribute("aria-disabled", "true"); d.title = why; }
-    else { d.onmousedown = ev => ev.stopPropagation(); d.onclick = () => { closeMenu(); fn(); }; }
+    else {
+      /* a destructive row (the trash rows): --text-error ink for the text AND the
+         glyph, in every .ctxmenu surface (style.css .ctxmenu div.is-warning) */
+      if (warn || menuIsDanger(icon)) d.className = "is-warning";
+      d.onmousedown = ev => ev.stopPropagation(); d.onclick = () => { closeMenu(); fn(); };
+    }
     m.appendChild(d);
   };
   const sep = () => { const d = document.createElement("div"); d.className = "sep"; m.appendChild(d); };
@@ -2883,7 +2888,7 @@ function otherFileMenu(e, p) {
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
   item(I18N.m("Move file to..."), () => openMoveModal(p), null, "moveFileTo");   // #485: stock's folder prompt
-  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p), null, bmHasPath(p) ? "removeBookmark" : "bookmark");
+  item(bmHasPath(p) ? I18N.m("Remove bookmark") : I18N.m("Bookmark"), () => toggleBmPath(p), null, bmHasPath(p) ? "removeBookmark" : "bookmark");
   if (frOn()) { sep(); item(I18N.m("Open version history"), () => FR.open(p), null, "fileVersionHistory"); }
   sep();
   item(I18N.m("Rename..."), () => exRenStart("file", p), null, "rename");   // #485: inline in the row, the extension kept
@@ -2901,7 +2906,9 @@ function noteMenu(e, nm) {                 // right-click a tree note row
     const d = document.createElement("div");
     d.textContent = label;
     if (icon) d.insertBefore(menuIconEl(icon), d.firstChild);   // the ONE menu glyph: the shared Lucide wrapper (ui/icons.js)
-    if (warn) d.className = "is-warning";
+    /* a destructive row (the trash rows): --text-error ink for the text AND the
+       glyph (the glyph takes the row's ink: style.css .ctxmenu div.is-warning) */
+    if (warn || menuIsDanger(icon)) d.className = "is-warning";
     d.onmousedown = ev => ev.stopPropagation();
     d.onclick = () => { closeMenu(); fn(); };
     m.appendChild(d);
@@ -2912,7 +2919,7 @@ function noteMenu(e, nm) {                 // right-click a tree note row
     item(I18N.m("Open to the right"),  () => splitWith(fg(), "row", mkTab(nm)), null, "openToRight");  // WIRED: REQ-12, the bookmark menu's verb
     item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into", "openNewWindow");   // REQ-16 EXCEPTION
     sep(); }
-  mkItem(bmCache.includes(nm) ? "Remove bookmark" : "Bookmark", () => toggleBm(nm), false, bmCache.includes(nm) ? "removeBookmark" : "bookmark");
+  mkItem(bmCache.includes(nm) ? I18N.m("Remove bookmark") : I18N.m("Bookmark"), () => toggleBm(nm), false, bmCache.includes(nm) ? "removeBookmark" : "bookmark");
   /* goal fh098 / stock A16: the file menu's "Open version history" opens the File recovery modal for this note (stock
      routes it through the Sync modal's "Open local history"; this build has no Sync, RESULT.md DEVIATIONS). Absent while
      File recovery is off: there is nothing to open (stock A17 shows no row without its history provider). */
@@ -2920,7 +2927,7 @@ function noteMenu(e, nm) {                 // right-click a tree note row
   /* CVR-A-087 / issue #101: the row names the note, so its menu renames it — IN THE ROW, as stock
      (exRenStart): no tab is opened or navigated, no modal. The disk move and the link prompt stay
      renameThenAsk's. Only a row that is not painted (never, from its own menu) falls back to F2's prompt. */
-  mkItem("Rename...", async () => {
+  mkItem(I18N.m("Rename..."), async () => {
     if (exRenStart("note", nm)) return;
     await rowOpen(nm);
     const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null;
@@ -2930,7 +2937,7 @@ function noteMenu(e, nm) {                 // right-click a tree note row
      user is when they decide a note is finished — and it opens a question, not
      a deletion. askDelete does no I/O of its own beyond counting the inbound
      links the confirmation has to state. */
-  mkItem("Delete", () => askDelete(nm), true, "delete");   // #345: .is-warning, like stock's file-menu Delete
+  mkItem(I18N.m("Delete"), () => askDelete(nm), true, "delete");   // #345: .is-warning, like stock's file-menu Delete
   /* [mt:note:<name>] — WHICH ROW the browser's hit test actually handed us. The
      explorer row is found by OCR in the harness, and R20.8's lesson applies
      harder here than it did for tabs: an OCR row miss followed by "Delete" would
@@ -2969,11 +2976,11 @@ function graphNodeMenu(e, hit, scope) {
   label();
   const groupsOf = [];
   if (note) {
-    groupsOf.push([["Open in new tab", () => openNewTab(nm), "openInNewTab"]]);                       // WIRED: openNewTab (opentab REQ-8/9)
-    groupsOf.push([["Move file to...", null, "moveFileTo"],                                          // WIRED below: moveNoteTo behind the in-place folder list (R38.16)
-                   [bmCache.includes(nm) ? "Remove bookmark" : "Bookmark...", () => toggleBm(nm), bmCache.includes(nm) ? "removeBookmark" : "bookmark"]]);   // WIRED: toggleBm (R20.4)
-    groupsOf.push([["Reveal file in navigation", () => bmReveal(nm), "revealFileInNavigation"]]);                // WIRED: bmReveal (R38.28)
-    groupsOf.push([["Delete file", () => askDelete(nm), "del", "delete"]]);                      // WIRED: askDelete, the link-counting confirmation (R38.29)
+    groupsOf.push([[I18N.m("Open in new tab"), () => openNewTab(nm), "openInNewTab"]]);                       // WIRED: openNewTab (opentab REQ-8/9)
+    groupsOf.push([[I18N.m("Move file to..."), null, "moveFileTo"],                                          // WIRED below: moveNoteTo behind the in-place folder list (R38.16)
+                   [bmCache.includes(nm) ? I18N.m("Remove bookmark") : I18N.m("Bookmark..."), () => toggleBm(nm), bmCache.includes(nm) ? "removeBookmark" : "bookmark"]]);   // WIRED: toggleBm (R20.4)
+    groupsOf.push([[I18N.m("Reveal file in navigation"), () => bmReveal(nm), "revealFileInNavigation"]]);                // WIRED: bmReveal (R38.28)
+    groupsOf.push([[I18N.m("Delete file"), () => askDelete(nm), "del", "delete"]]);                      // WIRED: askDelete, the link-counting confirmation (R38.29)
   }
   const pickFolder = async () => {
     let fl = [];
@@ -2992,7 +2999,7 @@ function graphNodeMenu(e, hit, scope) {
   for (const grp of groupsOf) {
     sep();
     for (const [l, fn, cls, icon] of grp) {
-      if (l === "Move file to...") {
+      if (icon === "moveFileTo") {          // the in-place folder picker (the label is localized)
         const d = document.createElement("div");
         d.textContent = l;
         if (icon) d.insertBefore(menuIconEl(icon), d.firstChild);
@@ -3002,7 +3009,7 @@ function graphNodeMenu(e, hit, scope) {
         continue;
       }
       item(l, fn, null, icon);
-      if (cls) m.lastChild.className = cls;
+      if (cls) m.lastChild.classList.add(cls);   // "del" joins .is-warning (the trash row's ink)
     }
   }
   m.dataset.mt = "gnode:" + scope + ":" + (note ? "note" : "att") + ":" + nm.replace(/[|\]:]/g, "");
@@ -5690,8 +5697,8 @@ function tabMenu(e, g, i, hdr) {
     item(I18N.m("Copy screenshot"), null, "Missing subsystem: canvas-to-clipboard — no programmatic clipboard write exists in this tree (ui/editor.js writes only inside real copy events) and the graph view has no canvas-to-PNG step", undefined, undefined, "copy");
     const pvn = pvNoteName(tab);          // issue-48: a board backed by a note bookmarks that note (STOCK.md S2/S3/S5)
     const cvp = fileTabPath(tab);         // issue #31 (D3): a canvas bookmarks its path, as stock; #140: so does an image / PDF / audio viewer tab
-    if (pvn) item(bmCache.includes(pvn) ? "Remove bookmark" : "Bookmark...", () => { closeMenu(); toggleBm(pvn); }, undefined, undefined, undefined, bmCache.includes(pvn) ? "removeBookmark" : "bookmark");
-    else if (cvp) item(bmHasPath(cvp) ? "Remove bookmark" : "Bookmark...", () => { closeMenu(); toggleBmPath(cvp); }, undefined, undefined, undefined, bmHasPath(cvp) ? "removeBookmark" : "bookmark");
+    if (pvn) item(bmCache.includes(pvn) ? I18N.m("Remove bookmark") : I18N.m("Bookmark..."), () => { closeMenu(); toggleBm(pvn); }, undefined, undefined, undefined, bmCache.includes(pvn) ? "removeBookmark" : "bookmark");
+    else if (cvp) item(bmHasPath(cvp) ? I18N.m("Remove bookmark") : I18N.m("Bookmark..."), () => { closeMenu(); toggleBmPath(cvp); }, undefined, undefined, undefined, bmHasPath(cvp) ? "removeBookmark" : "bookmark");
     // issue #31 (D1/D2): a graph TAB opens stock's Add bookmark modal ("Untitled Graph"); the ⋮ header keeps its
     // pinned shape (graphhdr REQ-10: global inert row, local no row) — the tab menu carries the verb
     else if ((tab.kind === "gg" || tab.kind === "lg") && !hdr) item(I18N.m("Bookmark..."), () => { closeMenu(); openBmAdd(null, tab); }, undefined, undefined, undefined, "bookmark");
@@ -5719,7 +5726,7 @@ function tabMenu(e, g, i, hdr) {
   sep();
   item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); cmdRename(); }, undefined, undefined, undefined, "rename");        // WIRED: R24.2/R34 rename + the prompted link update
   item(I18N.m("Move file to..."), pickFolder, undefined, undefined, undefined, "moveFileTo");                                          // WIRED: moveNoteTo behind the in-place folder list (R38.16)
-  item(bmCache.includes(tab.name) ? "Remove bookmark" : "Bookmark...",          // WIRED: toggleBm — Obsidian's wording, our flat-list toggle (R38.17/R20.4)
+  item(bmCache.includes(tab.name) ? I18N.m("Remove bookmark") : I18N.m("Bookmark..."),          // WIRED: toggleBm — Obsidian's wording, our flat-list toggle (R38.17/R20.4)
     () => { closeMenu(); toggleBm(tab.name); }, undefined, undefined, undefined, bmCache.includes(tab.name) ? "removeBookmark" : "bookmark");
   item(I18N.m("Merge entire file with..."), null, "Missing subsystem: file merge — no command concatenates one note into another (a suggester with four modifier behaviours)", undefined, undefined, "mergeFile");
   item(I18N.m("Add file property"), async () => { closeMenu(); focusGroup(g); if (tab.mode === "reading") await setMode(g, "lp"); if (window.Props) Props.addCommand(g); }, undefined, undefined, undefined, "addFileProperty");   // WIRED: #119 ui/props.js, the Ctrl+; command
@@ -10776,7 +10783,7 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
   sep();
   item(I18N.m("Make a copy"), () => cvCopy(p), null, "makeCopy");
   const mv = document.createElement("div");
-  mv.textContent = "Move file to...";
+  mv.textContent = I18N.m("Move file to...");
   mv.insertBefore(menuIconEl("moveFileTo"), mv.firstChild);
   m.appendChild(mv);
   mv.onmousedown = ev => ev.stopPropagation();
@@ -10791,7 +10798,7 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
     setTimeout(() => { clampMenu(m); updateTitle(); }, 0);   // late layout (fonts/async rows) re-clamps AND re-publishes
     updateTitle();
   };
-  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p), null, bmHasPath(p) ? "removeBookmark" : "bookmark");   // issue #31 (D3): stock's {type:"file",path} item
+  item(bmHasPath(p) ? I18N.m("Remove bookmark") : I18N.m("Bookmark"), () => toggleBmPath(p), null, bmHasPath(p) ? "removeBookmark" : "bookmark");   // issue #31 (D3): stock's {type:"file",path} item
   sep();
   item(I18N.m("Copy path"), () => fopsCopyPaths([p]), null, "copyPath");   // #579: clip_set_text
   sep();
@@ -15987,7 +15994,8 @@ function buildSettingsNav() {
     }
     const d = document.createElement("div");
     d.className = "snavi vertical-tab-nav-item";   /* #328: stock nav item classes, so theme .vertical-tab-nav-item(.is-active) rules match */
-    d.textContent = I18N.tk("snav-" + e.id, e.entry);
+    if (SNAV_ICON[e.id]) d.appendChild(navIconEl(SNAV_ICON[e.id]));   // the shared Lucide glyph, in the nav's icon slot
+    d.appendChild(document.createTextNode(I18N.tk("snav-" + e.id, e.entry)));
     d.dataset.pane = e.id; d.tabIndex = 0;
     d.onclick = () => showSettingsPage(e.id);
     d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); showSettingsPage(e.id); } };

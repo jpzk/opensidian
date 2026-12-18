@@ -1203,6 +1203,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-menu [role="menuitem"]:is(:hover, :focus) { background: var(--pk-hover) }
 #p-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--pk-focus); outline-offset: -2px }
 #p-menu [data-act="forget"] { color: var(--accent-red, #e5484d) }
+#p-menu [data-act="forget"] .os-menu-icon { color: inherit }   /* the trash glyph takes the row's red ink */
 #p-menu kbd { font: inherit; font-size: 11.5px; color: var(--pk-faint); background: none; border: 0; padding: 0; box-shadow: none }
 #p-menu .p-msep { height: 1px; margin: 4px 6px; background: var(--pk-line) }
 /* Rename...: the editor that takes the name's place in the row */
@@ -1275,6 +1276,10 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .ctxmenu div.del { color: var(--accent-red) }
 /* #345: a destructive row (.is-warning, the explorer note menu's Delete) is --text-error ink, as stock and ui/menu.css */
 .ctxmenu div.is-warning { color: var(--text-error, var(--accent-red)) }
+/* the destructive row's GLYPH takes the row's ink: the trash is red wherever it
+   is drawn, not the muted grey every other row's icon wears. */
+.ctxmenu div.is-warning .os-menu-icon { color: inherit }
+.ctxmenu div.is-warning .menu-item-icon { color: inherit }
 /* #471: the canvas connection menu's Remove, same ink (a separate rule: thchrome pins the #345 rule head above) */
 .canvas-edge-menu-item.is-warning { color: var(--text-error, var(--accent-red)) }
 /* #220 General > Language: the active language is accented, a check after its name (issue mock-up) */
@@ -1726,6 +1731,12 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .snavi { padding: 5px 14px; cursor: pointer; color: var(--text-chrome); --cursor: pointer }   /* #9 (bugui): nav items are click targets -> the hand. --cursor on the item so a theme .vertical-tab-nav-item { cursor: var(--cursor) } (AnuPpuccin; --cursor unset -> auto) resolves to it, same intent as #142 tabs */
 .snavi:where(:hover) { background: var(--bg-surface) }   /* #328: one class so theme .vertical-tab-nav-item:hover rules win; .sel below still beats it */
 .snavi:where(.sel) { background: var(--background-modifier-hover); color: var(--nav-item-color-active) }   /* #328: stock active settings nav item fill = --background-modifier-hover (Solarized L sets --nav-item-background-active = accent/.1, stock still paints 0,0,0/.07); one class (0,1,0 + :where) so theme .vertical-tab-nav-item.is-active rules win */
+/* the settings nav's icon slot: the ONE shared Lucide box (ui/icons.js) — the
+   same 16 px, the same 1.75 stroke and the same alignment as a menu row's glyph
+   (style.css .ctxmenu .os-menu-icon, ui/menu.css .menu-item-icon). */
+.snavi-icon { display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-inline-end: 6px; vertical-align: -3px; color: var(--text-chrome-muted) }
+.snavi-icon > svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
 #spage { flex: 1; min-width: 0; padding: var(--size-4-4, 16px); box-sizing: border-box; display: flex; flex-direction: column }
 /* R30 row panes: card inset, a fixed row height for a one-line description
    growing per extra line, a separator inset to the card, controls flush right
@@ -2861,7 +2872,11 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
 .metadata-properties-heading { font-weight: 600; color: var(--text-muted, var(--text-chrome)); padding: 2px 0 6px; }
 .metadata-property { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; min-height: 28px; }
 .metadata-property-key { display: flex; align-items: center; gap: 4px; flex: 0 0 34%; min-width: 0; }
-.metadata-property-icon { width: 20px; text-align: center; cursor: pointer; color: var(--text-muted, var(--text-chrome)); border-radius: 4px; user-select: none; }
+.metadata-property-icon { width: 20px; text-align: center; cursor: pointer; color: var(--text-muted, var(--text-chrome)); border-radius: 4px; user-select: none;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; }
+/* the property row's type glyph: the ONE shared Lucide box (ui/icons.js) — the
+   same 16 px and the same 1.75 stroke as every menu row's icon. */
+.metadata-property-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
 .metadata-property-icon:hover { background: var(--border); }
 .metadata-property-key-input, .metadata-input, .multi-select-input { font: inherit; color: inherit; background: transparent; border: 1px solid transparent;
   border-radius: 4px; padding: 2px 6px; min-width: 0; width: 100%; box-sizing: border-box; }
@@ -2871,6 +2886,10 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
 .metadata-input-checkbox { margin: 6px; }
 .multi-select-container { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; width: 100%; }
 .multi-select-pill { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 12px; background: var(--border); font-size: 13px; }
+/* a tag pill's glyph: the shared "tags" Lucide, the same 16 px box as every
+   other icon in the app (it wears the pill's own ink) */
+.multi-select-pill-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 16px; width: 16px; height: 16px; color: inherit }
+.multi-select-pill-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
 /* #334: a tags-property pill is a tag: stock paints it --tag-color on --tag-background (Gruvbox L ink
    rgb(76,122,93) on rgb(235,219,178)); other list pills (aliases) keep the neutral pill above. */
 .metadata-property[data-property-type="tags"] .multi-select-pill { color: var(--tag-color); background-color: var(--tag-background) }
