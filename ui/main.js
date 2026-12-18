@@ -2886,6 +2886,24 @@ function treeMultiMenu(e, path) {
    its header and moves through the in-place folder list, and adds its note-only rows). */
 const fmKind = p => /\.md$/i.test(p) ? "md" : /\.canvas$/i.test(p) ? "canvas" : "file";
 const fmOpener = p => Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
+/* #611 Make a copy for every non-canvas file (a canvas keeps cvCopy): copy_file = binary-safe copy to stock's
+   "<name> 1.<ext>" next to it; then the tree lists it and it opens where this app has a view for its type. */
+async function fmCopy(p) {
+  for (const g of groups()) await flushSave(g);   // a pending note edit lands before its bytes are copied
+  const isEx = /\.excalidraw(\.md)?$/i.test(p);
+  if (isEx && EXCAL && typeof EXCAL.flush === "function") try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before copy:", e); }
+  let np;
+  try { np = await inv("copy_file", { path: p }); } catch (err) { say(String(err && err.message || err)); return null; }
+  await refreshTree();
+  if (/\.md$/i.test(np)) await rowOpen(np.replace(/\.md$/i, ""));
+  else { const f = fmOpener(np); if (f) await f(np); }
+  return np;
+}
+/* #611 Open in default app (consent dialog on every open, Rust file_open_default) / Show in system explorer (the
+   file's folder, Rust file_reveal): a refusal or a Deny is shown, never swallowed */
+function fmShell(cmd, p) {
+  return inv(cmd, { path: p }).catch(err => say(String(err && err.message || err)));
+}
 function fileMenuRows(R, p, where, o) {
   o = o || {};
   const k = fmKind(p), nm = k === "md" ? wsPathIn(p) : null, tab = where === "tab";
@@ -2911,8 +2929,8 @@ function fileMenuRows(R, p, where, o) {
   const copyPath = () => item(I18N.m("Copy path"), run(() => fopsCopyPaths([p])));   // #579: clip_set_text
   const history = () => { if (frOn()) item(I18N.m("Open version history"), run(() => FR.open(p))); };   // goal fh098: File recovery (absent while it is off)
   const system = () => {
-    item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path");
-    item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler — no command reveals a path in a file manager");
+    item(I18N.m("Open in default app"), run(() => fmShell("file_open_default", p)));   // #611: consent dialog on every open
+    item(I18N.m("Show in system explorer"), run(() => fmShell("file_reveal", p)));      // #611: the file's folder (reveal_vault's opener)
   };
   if (!tab) {
     const ot = open("tab"), os = open("split"), why = I18N.m("This file type has no view in this app");
@@ -2920,7 +2938,7 @@ function fileMenuRows(R, p, where, o) {
     item(I18N.m("Open to the right"), os, os ? null : why);
     item(I18N.m("Open in new window"), null, DIS_WIN);
     sep();
-    item(I18N.m("Make a copy"), k === "canvas" ? run(() => cvCopy(p)) : null, k === "canvas" ? null : I18N.m("Only a canvas can be copied in this build"));
+    item(I18N.m("Make a copy"), run(() => k === "canvas" ? cvCopy(p) : fmCopy(p)));   // #611: every type (copy_file: binary-safe)
     move();
     bookmark();
     merge();
@@ -11440,7 +11458,7 @@ function folderMenuFull(item, sep, f) {
   else item(I18N.m("Bookmark"), () => fopsBookmark([dir]));   // #579: a folder item (stock {"type":"folder","path"})
   item(I18N.m("Copy path"), () => fopsCopyPaths([dir]));   // #579: clip_set_text
   sep();
-  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
+  item(I18N.m("Show in system explorer"), () => fmShell("file_reveal", dir));   // #611: file_reveal (the folder in the file manager)
   sep();
   item(I18N.m("Rename..."), () => fopsRename(dir));        // #579
   item(I18N.m("Delete"), () => fopsAskDelete([dir]), null, true);   // #579: one confirmation, files to .trash, emptied folders removed; #611: danger

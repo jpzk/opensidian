@@ -750,7 +750,6 @@ menu-remove-bookmark = बुकमार्क हटाएँ
 menu-select-one-item-to-rename-it = नाम बदलने के लिए केवल एक आइटम चुनें
 menu-select-one-item-to-show-it = दिखाने के लिए केवल एक आइटम चुनें
 menu-this-file-type-has-no-view-in-this-app = इस ऐप में इस फ़ाइल प्रकार का कोई दृश्य नहीं है
-menu-only-a-canvas-can-be-copied-in-this-build = इस संस्करण में केवल कैनवास की प्रतिलिपि बनाई जा सकती है
 menu-the-target-is-not-a-folder-of-this-vault = लक्ष्य इस वॉल्ट का फ़ोल्डर नहीं है
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = लक्ष्य में इसी नाम की फ़ाइल या फ़ोल्डर पहले से है:
 menu-they-will-be-moved-to-trash-in-this-vault = इन्हें इस वॉल्ट के .trash में ले जाया जाएगा।
