@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* #94 WORKSPACE MANAGER — named layouts, Obsidian 1.13.7 core plugin "Workspaces" parity.
-
-   THE FILE: <vault>/.obsidian/workspaces.json, stock's shape:
-     {"workspaces": {"<name>": {main, left, right, left-ribbon?, active, ...}}, "active": "<name>"}
-   Each entry is the layout object the R28 writer puts in workspace.json, MINUS `lastOpenFiles`
-   (stock's getLayout() does not carry it: the recent-files list is a property of the session,
-   not of a saved layout). Every key this module does not own — at the top level and inside an
-   entry (a plugin's own key) — rides through untouched (serde_json
-   preserve_order keeps the file order too).
+/* #94 WORKSPACE MANAGER, desktop file access — named layouts, Obsidian 1.13.7 core plugin "Workspaces" parity.
+   The model (file shape, name rule, the save/delete/rename/activate ops, WSS_CORRUPT / WSS_TOO_BIG, stock
+   round-trip) is platform-neutral and lives in crates/core/src/wsmgr.rs (goal wasm-wsm), shared with the web
+   build. THIS file keeps what is desktop file-system specific.
 
    workspace.json (the LAST-SESSION layout, main.rs WS_REL) is NOT touched here: a load makes the
    saved layout the live one, and the ordinary R28 writer then records it there exactly as it
@@ -21,47 +16,21 @@
      - the caller names the vault it serialized FROM and a disagreeing vault is refused (the
        vaultbleed rule of write_workspace): saved workspaces cannot leak between vaults;
      - a file that EXISTS but is not a workspaces document (corrupt, half-synced, hand-edited)
-       is never overwritten: a read shows it as empty, a mutation refuses with WSS_CORRUPT. A
-       user's saved layouts are not something a typo in a text editor may cost them;
+       is never overwritten: a read shows it as empty, a mutation refuses with WSS_CORRUPT (core);
      - the read refuses a symlinked `.obsidian` or file (never reads outside the vault) and
        caps the size.
    Read-modify-write is serialized by one process-wide lock: two mutations from one window can
    not interleave and lose one another. */
-use serde_json::{Map, Value};
+pub use opensidian_core::wsmgr::*;
+#[cfg(test)]
+use serde_json::Value;
 #[cfg(test)]
 use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 
-pub const WSS_REL: &str = ".obsidian/workspaces.json";
-/// a saved-layouts file bigger than this is not one this app wrote or will rewrite
-pub const WSS_MAX_BYTES: u64 = 8 << 20;
-/// the name is shown in a list and typed in a box; stock imposes no limit, a sane cap stops a paste accident
-pub const WSS_NAME_MAX: usize = 200;
-pub const WSS_CORRUPT: &str = "workspaces.json is not readable as a workspaces file; left untouched";
-pub const WSS_TOO_BIG: &str = "workspaces.json would exceed the size limit; layout not saved (delete some workspaces)";
-
 static LOCK: Mutex<()> = Mutex::new(());
-
-/// what is on disk. Absent = no file (fresh), Doc = a parsed workspaces document, Corrupt = a file
-/// that exists and must not be overwritten.
-#[derive(Debug)]
-pub enum OnDisk {
-    Absent,
-    Doc(Value),
-    Corrupt,
-}
-
-fn is_doc(v: &Value) -> bool {
-    match v {
-        Value::Object(m) => match m.get("workspaces") {
-            None => true, // stock writes {"workspaces":{}, ...}; a bare {} is an empty document too
-            Some(w) => w.is_object(),
-        },
-        _ => false,
-    }
-}
 
 /// read <root>/.obsidian/workspaces.json without following a symlink anywhere below the vault root
 /// (#250: by the vaultfs fd walk; the type and size checks are on the opened fd)
@@ -72,139 +41,14 @@ pub fn read_in(root: &Path) -> OnDisk {
         // a symlinked / non-dir .obsidian, a symlinked / non-regular / oversized leaf: not ours
         Err(_) => return OnDisk::Corrupt,
     };
-    match serde_json::from_str::<Value>(&s) {
-        Ok(v) if is_doc(&v) => OnDisk::Doc(v),
-        _ => OnDisk::Corrupt,
-    }
-}
-
-/// the name rule: trimmed, non-empty, <= WSS_NAME_MAX chars, no control characters
-pub fn clean_name(n: &str) -> Result<String, String> {
-    let t = n.trim();
-    if t.is_empty() {
-        return Err("workspace name is empty".into());
-    }
-    if t.chars().count() > WSS_NAME_MAX {
-        return Err(format!("workspace name is longer than {WSS_NAME_MAX} characters"));
-    }
-    if t.chars().any(char::is_control) {
-        return Err("workspace name contains a control character".into());
-    }
-    Ok(t.to_string())
-}
-
-fn wmap(doc: &mut Value) -> &mut Map<String, Value> {
-    let o = doc.as_object_mut().expect("is_doc checked");
-    let w = o.entry("workspaces").or_insert_with(|| Value::Object(Map::new()));
-    w.as_object_mut().expect("is_doc checked")
-}
-
-/// {"names": [...in file order], "active": "<name>" | ""} — `active` only if it names an entry
-pub fn list(doc: &OnDisk) -> Value {
-    let (names, active): (Vec<String>, String) = match doc {
-        OnDisk::Doc(v) => {
-            let names: Vec<String> = v
-                .get("workspaces")
-                .and_then(Value::as_object)
-                .map(|m| m.keys().cloned().collect())
-                .unwrap_or_default();
-            let a = v.get("active").and_then(Value::as_str).unwrap_or("");
-            let a = if names.iter().any(|n| n == a) { a.to_string() } else { String::new() };
-            (names, a)
-        }
-        _ => (Vec::new(), String::new()),
-    };
-    serde_json::json!({ "names": names, "active": active, "corrupt": matches!(doc, OnDisk::Corrupt) })
-}
-
-pub fn get(doc: &OnDisk, name: &str) -> Option<Value> {
-    match doc {
-        OnDisk::Doc(v) => v.get("workspaces")?.get(name).cloned().filter(Value::is_object),
-        _ => None,
-    }
-}
-
-/// the pure ops: each takes the document it read and returns the document to write
-pub fn op_save(mut doc: Value, name: &str, layout: &Value) -> Result<Value, String> {
-    let name = clean_name(name)?;
-    let Value::Object(lay) = layout else { return Err("layout is not an object".into()) };
-    if !lay.get("main").is_some_and(Value::is_object) {
-        return Err("layout has no main area".into());
-    }
-    let mut e = lay.clone();
-    e.shift_remove("lastOpenFiles"); // stock's getLayout() does not save it (session state, not layout)
-    // keys we do not own that an older save of this name carried (a plugin's key; a stale mtime is dropped)
-    // survive an overwrite: the new layout replaces the layout, not the entry's foreign keys
-    if let Some(Value::Object(old)) = wmap(&mut doc).get(&name) {
-        for (k, v) in old {
-            if !e.contains_key(k) && !matches!(k.as_str(), "main" | "left" | "right" | "left-ribbon" | "active" | "mtime") {
-                e.insert(k.clone(), v.clone());
-            }
-        }
-    }
-    wmap(&mut doc).insert(name.clone(), Value::Object(e)); // existing key: replaced IN PLACE (order kept)
-    doc.as_object_mut().unwrap().insert("active".into(), Value::String(name));
-    Ok(doc)
-}
-
-pub fn op_delete(mut doc: Value, name: &str) -> Result<Value, String> {
-    if wmap(&mut doc).shift_remove(name).is_none() {
-        return Err(format!("no workspace named {name:?}"));
-    }
-    let o = doc.as_object_mut().unwrap();
-    if o.get("active").and_then(Value::as_str) == Some(name) {
-        o.insert("active".into(), Value::String(String::new()));
-    }
-    Ok(doc)
-}
-
-pub fn op_rename(mut doc: Value, from: &str, to: &str) -> Result<Value, String> {
-    let to = clean_name(to)?;
-    if from == to {
-        return Ok(doc);
-    }
-    let w = wmap(&mut doc);
-    if !w.contains_key(from) {
-        return Err(format!("no workspace named {from:?}"));
-    }
-    if w.contains_key(&to) {
-        return Err(format!("a workspace named {to:?} already exists"));
-    }
-    // rebuild to keep the entry at its position (a rename is not a move to the end of the list)
-    let old = std::mem::take(w);
-    for (k, v) in old {
-        if k == from { w.insert(to.clone(), v); } else { w.insert(k, v); }
-    }
-    let o = doc.as_object_mut().unwrap();
-    if o.get("active").and_then(Value::as_str) == Some(from) {
-        o.insert("active".into(), Value::String(to));
-    }
-    Ok(doc)
-}
-
-pub fn op_activate(mut doc: Value, name: &str) -> Result<Value, String> {
-    if !wmap(&mut doc).contains_key(name) {
-        return Err(format!("no workspace named {name:?}"));
-    }
-    doc.as_object_mut().unwrap().insert("active".into(), Value::String(name.to_string()));
-    Ok(doc)
+    parse(&s)
 }
 
 /// read, apply `op`, write durably — under the process lock. A Corrupt file is refused, never replaced.
-pub fn mutate_in(root: &Path, op: impl FnOnce(Value) -> Result<Value, String>) -> Result<Value, String> {
+pub fn mutate_in(root: &Path, op: impl FnOnce(serde_json::Value) -> Result<serde_json::Value, String>) -> Result<serde_json::Value, String> {
     let _g = LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let doc = match read_in(root) {
-        OnDisk::Absent => serde_json::json!({ "workspaces": {}, "active": "" }),
-        OnDisk::Doc(v) => v,
-        OnDisk::Corrupt => return Err(WSS_CORRUPT.into()),
-    };
-    let out = op(doc)?;
-    let bytes = serde_json::to_vec_pretty(&out).map_err(|e| e.to_string())?;
-    // read_in treats a file over the cap as Corrupt and then refuses every op: never write one ourselves.
-    // The old file stays in place (still readable); delete/rename never grow it, so they keep working.
-    if bytes.len() as u64 > WSS_MAX_BYTES {
-        return Err(WSS_TOO_BIG.into());
-    }
+    let out = op(base(read_in(root))?)?;
+    let bytes = encode(&out)?;
     crate::vaultfs::write_atomic_durable(root, Path::new(WSS_REL), &bytes).map_err(|e| e.to_string())?;
     Ok(list(&OnDisk::Doc(out)))
 }

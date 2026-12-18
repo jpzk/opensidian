@@ -14,7 +14,7 @@ use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BY
 use opensidian_core::links::link_mention;
 use opensidian_core::bookmarks::{self as bm, BmNode};
 use opensidian_core::filerec::is_note;
-use opensidian_core::{appcfg, appearance, clock, datefmt, graphcfg, outline, props, query, settings, vaultzip, ErrKind};
+use opensidian_core::{appcfg, appearance, clock, datefmt, graphcfg, outline, props, query, settings, vaultzip, wsmgr, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -552,6 +552,19 @@ impl Backend {
                 self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
                 self.vault.write(WS_FILE, layout.to_string().as_bytes()).await.map_err(|e| e.to_string())?;
                 Ok(Value::Null)
+            }
+            // #94 Workspaces (named layouts) in .obsidian/workspaces.json: the desktop wsm_* commands over
+            // OPFS, same core wsmgr model + checks. Reads never fail (missing / corrupt = empty list, null).
+            "wsm_list" => Ok(wsmgr::list(&wsmgr::read_v(&*self.vault).await)),
+            "wsm_get" => Ok(wsmgr::get(&wsmgr::read_v(&*self.vault).await, arg(args, "name")?).unwrap_or(Value::Null)),
+            "wsm_op" => {
+                self.same_vault(args, "workspaces")?;
+                let op = wsmgr::Op::parse(
+                    arg(args, "op")?,
+                    args.get("to").and_then(Value::as_str),
+                    args.get("layout").filter(|v| !v.is_null()),
+                )?;
+                wsmgr::mutate_v(&*self.vault, op, arg(args, "name")?).await
             }
             // ---- P4 machine-scoped ui settings (desktop ~/.opensidian.json, rules in core appcfg)
             "get_theme" => Ok(json!(appcfg::theme_of(&self.cfg_get("theme")))),
@@ -1338,6 +1351,44 @@ mod tests {
         assert_eq!(call(&b, "list_bookmarks", json!({})), Ok(json!(["A2"])));
         assert_eq!(call(&b, "toggle_bookmark", json!({"name": "A2"})), Ok(json!([])));
         assert!(call(&b, "bm_title", json!({"ix": 99, "title": "x"})).is_err());
+    }
+
+    // #94 Workspaces on web (goal wasm-wsm): wsm_list / wsm_get / wsm_op over the vault, desktop shapes
+    #[test]
+    fn workspaces_save_list_load_rename_delete() {
+        let b = backend();
+        let empty = json!({"names": [], "active": "", "corrupt": false});
+        assert_eq!(call(&b, "wsm_list", json!({})), Ok(empty.clone()));
+        assert_eq!(call(&b, "wsm_get", json!({"name": "w1"})), Ok(Value::Null));
+        let lay = |f: &str| json!({"main": {"id": "m", "type": "split", "children": [{"id": "t", "type": "tabs", "children": [
+            {"id": "l", "type": "leaf", "state": {"type": "markdown", "state": {"file": f}}}]}]}, "active": "l", "lastOpenFiles": [f]});
+        let op = |o: &str, extra: Value| {
+            let mut a = json!({"vault": "/opfs/vault", "op": o});
+            a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            call(&b, "wsm_op", a)
+        };
+        assert!(call(&b, "wsm_op", json!({"vault": "/other", "op": "save", "name": "w1", "layout": lay("A.md")})).unwrap_err().contains("stale"));
+        assert_eq!(op("save", json!({"name": "w1", "layout": lay("A.md")})).unwrap(), json!({"names": ["w1"], "active": "w1", "corrupt": false}));
+        assert_eq!(op("save", json!({"name": "w2", "layout": lay("sub/B.md")})).unwrap()["names"], json!(["w1", "w2"]));
+        assert_eq!(call(&b, "wsm_list", json!({})).unwrap(), json!({"names": ["w1", "w2"], "active": "w2", "corrupt": false}));
+        let w1 = call(&b, "wsm_get", json!({"name": "w1"})).unwrap();
+        assert_eq!(w1["main"]["children"][0]["children"][0]["state"]["state"]["file"], "A.md");
+        assert!(w1.get("lastOpenFiles").is_none());
+        assert_eq!(op("activate", json!({"name": "w1"})).unwrap()["active"], "w1");
+        assert_eq!(op("save", json!({"name": "w3"})).unwrap_err(), "save: no layout");
+        assert_eq!(op("rename", json!({"name": "w1", "to": "one"})).unwrap()["names"], json!(["one", "w2"]));
+        assert!(op("rename", json!({"name": "one", "to": "w2"})).is_err());
+        let r = op("delete", json!({"name": "one"})).unwrap();
+        assert_eq!(r, json!({"names": ["w2"], "active": "", "corrupt": false}));
+        // persisted in the vault, in stock's shape
+        let v: Value = serde_json::from_str(&block_ready(b.vault().read_string(wsmgr::WSS_REL)).unwrap()).unwrap();
+        assert_eq!(v["active"], "");
+        assert!(v["workspaces"]["w2"]["main"].is_object());
+        // a corrupt file lists as empty (corrupt: true) and is never overwritten
+        block_ready(b.vault().write(wsmgr::WSS_REL, b"{half")).unwrap();
+        assert_eq!(call(&b, "wsm_list", json!({})).unwrap()["corrupt"], true);
+        assert_eq!(op("save", json!({"name": "w1", "layout": lay("A.md")})).unwrap_err(), wsmgr::WSS_CORRUPT);
+        assert_eq!(block_ready(b.vault().read_string(wsmgr::WSS_REL)).unwrap(), "{half");
     }
 
     // 0.9.9 #579/#588 on web: folder bookmarks (toggle by path, follow a folder move) and remove_empty_dir
