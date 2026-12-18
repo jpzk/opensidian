@@ -2117,6 +2117,70 @@ const Ed = {
   },
 };
 
+/* ---------- fold-heading: pure section logic (RECON R3, DESIGN D1/D4) ----------
+   Ed.hfLevels(lines) -> per line its ATX heading level 1..6, 0 = not a heading. Lines inside a
+   ``` / ~~~ fence or the leading frontmatter block are never headings (a "# comment" in a code
+   block must not open a section). Ed.hfRange(lines, i, lv?) -> [i, end] = the heading line and the
+   last line it folds: everything after it up to (not including) the next heading of the SAME OR
+   HIGHER level (#-count <= own), or EOF. null = line i is no heading or has nothing under it.
+   Nested headings fall inside the range and keep their own fold state. Pure: no DOM, no CM6. */
+Ed.HF_ATX = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
+Ed.HF_FENCE = /^ {0,3}(`{3,}|~{3,})/;
+Ed.hfLevels = function (lines) {
+  const n = lines.length, lv = new Array(n).fill(0);
+  let i = 0;
+  if (n && /^---[ \t]*$/.test(lines[0])) {          // frontmatter: only when it closes
+    let j = 1;
+    while (j < n && !/^(---|\.\.\.)[ \t]*$/.test(lines[j])) j++;
+    if (j < n) i = j + 1;
+  }
+  let fence = null;                                  // the opening run: ch + length
+  for (; i < n; i++) {
+    const s = String(lines[i]);
+    const f = Ed.HF_FENCE.exec(s);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && /^[`~]+[ \t]*$/.test(s.trim())) fence = null;
+      continue;
+    }
+    if (f && !(f[1][0] === "`" && s.slice(f.index + f[0].length).includes("`"))) { fence = f[1]; continue; }
+    const h = Ed.HF_ATX.exec(s);
+    if (h) lv[i] = h[1].length;
+  }
+  return lv;
+};
+Ed.hfRange = function (lines, i, lv) {
+  lv = lv || Ed.hfLevels(lines);
+  const k = lv[i];
+  if (!k) return null;
+  let j = i + 1;
+  while (j < lv.length && !(lv[j] && lv[j] <= k)) j++;
+  return j - 1 > i ? [i, j - 1] : null;
+};
+/* fold record (DESIGN D4): app-local, ls key "<vaultId>-fold-heading" = { "<vault path>": [heading
+   line numbers, ascending] }. Ed.hfClean validates what ls_get returned (any JSON) -> a Map of only
+   string paths with non-empty arrays of unique non-negative integers; anything else is dropped.
+   Ed.hfRec is the inverse for ls_set: paths sorted, empty entries left out. */
+Ed.HF_MAX = 5000;                                    // records kept (oldest-inserted dropped first)
+Ed.hfClean = function (v) {
+  const m = new Map();
+  if (!v || typeof v !== "object" || Array.isArray(v)) return m;
+  for (const p of Object.keys(v)) {
+    const a = v[p];
+    if (!p || !Array.isArray(a)) continue;
+    const ok = [...new Set(a.filter(x => Number.isInteger(x) && x >= 0))].sort((x, y) => x - y);
+    if (ok.length) m.set(p, ok);
+  }
+  return m;
+};
+Ed.hfRec = function (m) {
+  const o = Object.create(null), keys = [...m.keys()];   // null proto: a note named __proto__ stays a plain key
+  for (const p of keys.slice(Math.max(0, keys.length - Ed.HF_MAX)).sort()) {
+    const a = m.get(p);
+    if (Array.isArray(a) && a.length) o[p] = [...new Set(a)].sort((x, y) => x - y);
+  }
+  return o;
+};
+
 /* ---------- textarea-shaped view of the model ----------
    The [[ autocomplete (acContext/acInsert) and the palette's format commands
    (edEdit: bold/italic/highlight...) were written against a <textarea>. They

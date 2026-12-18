@@ -6996,6 +6996,7 @@ async function delAnswer(kind) {
    the user's answer was "delete", and honouring a 400 ms-old keystroke over it
    is the same data-loss shape in reverse. */
 async function afterDelete(nm) {
+  hfMove(nm, null);                     // fold-heading: a deleted note leaves no fold record
   for (const g of groups()) {
     for (let i = g.tabs.length - 1; i >= 0; i--) {
       const t = g.tabs[i];
@@ -7738,6 +7739,25 @@ let lsVid = null, lsOn = false, lsDirty = false, lsTimer = 0, lsLast = new Map()
 let lsBmPend = null, lsBmReady = false;
 const lsKeyFe = () => lsVid + "-file-explorer-unfold";
 const lsKeyBm = () => lsVid + "-bookmarks-folds";
+/* fold-heading (DESIGN D4, RECON R7): the folded heading LINES per note, app-local (never the vault),
+   same write-behind + vault id as the tree folds. hfold: vault path -> ascending line numbers. */
+let hfold = new Map();
+const lsKeyHf = () => lsVid + "-fold-heading";
+const hfGet = path => hfold.get(path) || [];
+function hfPut(path, lines) {
+  const a = [...new Set(lines)].filter(x => Number.isInteger(x) && x >= 0).sort((x, y) => x - y);
+  const was = JSON.stringify(hfGet(path));
+  hfold.delete(path);                  // re-insert = most recent last (Ed.HF_MAX keeps the newest)
+  if (a.length) hfold.set(path, a);
+  if (JSON.stringify(a) !== was) lsTouch();
+}
+function hfMove(from, to) {           // rename/move: the record follows the note; delete: to = null
+  const a = hfold.get(from);
+  if (!a) return;
+  hfold.delete(from);
+  if (to) hfold.set(to, a);
+  lsTouch();
+}
 // stock's record order: path components compared case-insensitively (its A11 expand-all
 // record ["a","a/b","a/b/c","Projects","x","Zettel"]), parent before child
 function lsPathCmp(a, b) {
@@ -7793,6 +7813,7 @@ async function lsFlush() {
   if (!lsVid) return;
   const recs = [[lsKeyFe(), lsFeRec()]];
   if (lsBmReady) recs.push([lsKeyBm(), lsBmRec()]);
+  recs.push([lsKeyHf(), Ed.hfRec(hfold)]);
   for (const [k, v] of recs) {
     const s = JSON.stringify(v);
     if (lsLast.get(k) === s) continue;
@@ -7806,6 +7827,7 @@ async function lsFlush() {
 async function lsLoad() {
   clearTimeout(lsTimer); lsTimer = 0; lsLast = new Map();
   unfold = new Set();
+  hfold = new Map();
   lsBmPend = null; lsBmReady = false;
   lsOn = false; lsDirty = false;
   try { lsVid = await inv("vault_id", { mint: false }); lsOn = true; } catch (e) { lsVid = null; }
@@ -7820,6 +7842,9 @@ async function lsLoad() {
     lsBmPend = new Set(bm.filter(x => typeof x === "string" && x));
     lsLast.set(lsKeyBm(), JSON.stringify(bm));
   }
+  const hf = await inv("ls_get", { key: lsKeyHf() }).catch(() => null);
+  hfold = Ed.hfClean(hf);              // any JSON in -> only string paths with int line lists
+  if (hf) lsLast.set(lsKeyHf(), JSON.stringify(Ed.hfRec(hfold)));
 }
 
 function buildTree(folders, notes, canvases, others) {
@@ -12977,6 +13002,7 @@ function cmdPalette() {
    consented link rewrite are renameThenAsk's (R24.3), the same tail the inline
    title uses, then tabs/hist/mru follow the name */
 async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRename, the R34 title rename, and R24.6's drag-move)
+  hfMove(old, nn);                      // fold-heading: the folded headings follow the note
   if (PLGNM) try { PLGNM(old, nn); } catch (e) { console.error("[plugin] noteMoved:", e); }   // cv-journeys: before the tree refresh repaints a board
   for (const h of groups()) for (const tb of h.tabs) {
     if (tb.kind) continue;
