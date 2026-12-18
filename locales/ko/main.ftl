@@ -609,6 +609,8 @@ excal-img-too-large = 이미지 “{ $name }”이(가) 너무 커서 불러올 
 excal-img-type = 이미지 “{ $name }”은(는) 지원하지 않는 형식입니다(PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = 이미지 “{ $name }”이(가) 손상되어 불러오지 않았습니다.
 excal-img-media-off = 이미지가 표시되지 않습니다: “설정 › 보안 › 미디어 렌더링”이 꺼져 있습니다.
+excal-export-done = { $path }(으)로 내보냈습니다
+excal-export-failed = 이미지를 내보내지 못했습니다: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = 캘린더: 보기 열기
 cmd-calendar-core-open-weekly-note = 캘린더: 주간 노트 열기
