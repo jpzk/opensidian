@@ -113,6 +113,7 @@
   // true = painted here; false = not ours (canvas-cards.js / canvas.js paint it)
   function file(node, ctx) {
     remember(ctx);
+    node.containerEl.classList.remove("cc-img", "cc-media");   // #608 review: PDF / canvas painters below skip cc.file; cc.file re-adds the mark
     if (window.CanvasMedia && !ctx._cvm && window.CanvasMedia.file(node, ctx, file)) return true;   // goal cvf-media: media / missing / canvas / PDF toolbar (canvas-media.js)
     const p = String(node.data.file || ""), ext = ctx.file && ctx.file.extension ? String(ctx.file.extension).toLowerCase() : extOf(p);
     node._cvfSeq = (node._cvfSeq || 0) + 1;

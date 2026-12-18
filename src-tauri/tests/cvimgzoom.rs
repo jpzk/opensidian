@@ -81,6 +81,22 @@ fn census_reports_image_cards_as_full_detail() {
 #[test]
 fn threshold_description_names_images() {
     let st = ui("plugins/settings.js");
-    assert!(st.contains("Below this zoom level text and note cards show only their outline; images stay visible (100% is the default)."));
+    assert!(st.contains("Below this zoom level text and note cards hide their content (an outline on boards under 200 cards, nothing on bigger ones); images stay visible (100% is the default)."));
     assert!(!st.contains("Below this zoom level cards show only their outline"));
+}
+
+#[test]
+fn painters_that_skip_cc_file_drop_a_stale_image_mark() {
+    // PR #609 review: a card repainted as missing / PDF / canvas preview must not keep an old image exemption
+    let media = ui("plugins/canvas-media.js");
+    let f = media.find("  function file(node, ctx, next) {").expect("canvas-media file()");
+    let body = &media[f..];
+    let rm = body.find(r#"classList.remove("cvm-pdf-card", "cc-img", "cc-media")"#).expect("canvas-media clears cc-img");
+    assert!(rm < body.find("return missing(node, ctx, p, ext)").expect("missing painter"));
+    assert!(rm < body.find("return preview(node, ctx, p)").expect("canvas preview painter"));
+    let files = ui("plugins/canvas-files.js");
+    let g = files.find("  function file(node, ctx) {").expect("canvas-files file()");
+    let fb = &files[g..];
+    let rm2 = fb.find(r#"classList.remove("cc-img", "cc-media")"#).expect("canvas-files clears cc-img");
+    assert!(rm2 < fb.find("window.CanvasMedia.file(node, ctx, file)").expect("dispatch"));
 }
