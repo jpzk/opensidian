@@ -20,8 +20,12 @@ fn ui(f: &str) -> String {
 
 /// Source of top-level `function NAME(...) { ... }`: brace-matched, skipping strings and comments.
 fn func(src: &str, name: &str) -> String {
-    let head = format!("\nfunction {name}(");
-    let start = src.find(&head).unwrap_or_else(|| panic!("function {name} not in ui/main.js")) + 1;
+    // top-level `function NAME(` or `async function NAME(` (fmCopy is async)
+    let start = [format!("\nfunction {name}("), format!("\nasync function {name}(")]
+        .iter()
+        .find_map(|h| src.find(h.as_str()))
+        .unwrap_or_else(|| panic!("function {name} not in ui/main.js"))
+        + 1;
     let b = src.as_bytes();
     let (mut i, mut depth, mut q, mut seen) = (start, 0i32, 0u8, false);
     while i < b.len() {
