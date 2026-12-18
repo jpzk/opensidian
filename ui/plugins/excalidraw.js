@@ -243,7 +243,7 @@
     /* goal excal-settings: Settings > Core plugins > Excalidraw (deps.cfg = settings.js __osExcalCfg, the vault's
        .obsidian/excalidraw.json). Without deps.cfg (unit tests) every option reads its default. None of them can
        reach the network: they pick a theme, a mode, a zoom, export dialog presets and new-file naming. */
-    const CFG_DEF = Object.freeze({ showSplashscreen: true, disableContextMenu: false, matchTheme: true, matchThemeAlways: true,
+    const CFG_DEF = Object.freeze({ showSplashscreen: false, disableContextMenu: false, matchTheme: true, matchThemeAlways: true,
       matchThemeTrigger: true, defaultMode: "normal", zoomToFitOnOpen: true, zoomToFitOnResize: false, zoomToFitMaxLevel: 2,
       defaultPenMode: "never", exportEmbedScene: false, pngExportScale: 1, exportWithBackground: true, exportWithTheme: true });
     const opt = k => {
