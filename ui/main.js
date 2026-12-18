@@ -7150,6 +7150,7 @@ async function loadActive(g) {
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
+    if (n) Ed.hfRestore(v);          // fold-heading (R7): the note's folded headings, from the app-local record
     if (t) { t.base = g.editor.value; t.stale = false; v.loaded = true; }  // R11: disk base
     if (m === "reading") { if (other) g.preview.scrollTop = 0; await preview(g); if (other) g.preview.scrollTop = 0; }
     else if (other && !isLp(m)) g.editor.scrollTop = 0;
@@ -7751,6 +7752,7 @@ function hfPut(path, lines) {
   if (a.length) hfold.set(path, a);
   if (JSON.stringify(a) !== was) lsTouch();
 }
+Ed.hfIO = { get: p => hfGet(p), put: (p, a) => hfPut(p, a) };   // the editor's fold plugin reads/writes through these
 function hfMove(from, to) {           // rename/move: the record follows the note; delete: to = null
   const a = hfold.get(from);
   if (!a) return;

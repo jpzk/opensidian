@@ -2181,6 +2181,172 @@ Ed.hfRec = function (m) {
   return o;
 };
 
+/* ---------- fold-heading: the CM6 wiring (RECON R1 R2 R4 R6 R8, DESIGN D2/D3/D7) ----------
+   Live Preview and Source share this one view, so both get it. Everything lives in ONE per-view
+   Compartment Ed.FH (made on the first mount, like Ed.CS_COMP): Ed.setFoldHeading(false) swaps it
+   to [] on every mounted view, which drops the fold state field too, so no section stays hidden with
+   no arrow to reveal it (R4); the app-local record is kept and re-applied when it is turned back on.
+     - foldService: a heading line folds Ed.hfRange (R3); also what CM6's foldCode/foldAll use.
+     - codeFolding: the fold state; its placeholder is our "…" button after a folded heading (R2),
+       a click on it unfolds. A selection moved into a fold unfolds it (CM6's own rule, R8).
+     - a ViewPlugin draws a <button class="hfold"> at the start of every heading line that has
+       something to fold: aria-expanded + aria-label, tabindex 0, Enter/Space toggle; CSS hides it
+       until the line is hovered, a folded one always shows (R1 R2). Built with createElement only:
+       no note text ever reaches the DOM through it.
+     - every change of the fold state is written back through Ed.hfIO.put (main.js hfPut: the
+       per-note list of folded heading lines, app-local, R7). */
+Ed.FH_ON = true;                          // app.json foldHeading (default true, R4); main.js sets it at vault load
+Ed.FH = null;
+Ed._hfExt = null;
+Ed.hfIO = null;                           // main.js: { get(path) -> [lines], put(path, [lines]) }
+Ed.HF_LV = new WeakMap();                 // CM6 Text -> Ed.hfLevels of it (a doc is immutable: one pass per doc)
+Ed.hfLv = function (doc) {
+  let lv = Ed.HF_LV.get(doc);
+  if (!lv) {
+    const L = [];
+    for (const it = doc.iterLines(); !it.next().done;) L.push(it.value);
+    lv = Ed.hfLevels(L);
+    Ed.HF_LV.set(doc, lv);
+  }
+  return lv;
+};
+/* flat-keys (#474) budget: a keystroke must not rescan the note. One change whose old AND new lines carry
+   no heading / fence / frontmatter marker cannot move any level: the new doc's levels are the old ones with
+   the touched lines (all 0) spliced to the new line count. Anything else falls back to Ed.hfLv's full pass. */
+Ed.HF_MARK = /^ {0,3}(#|`{3}|~{3})|^(---|\.\.\.)/;
+Ed.hfLvStep = function (u) {
+  const A = u.startState.doc, B = u.state.doc, old = Ed.HF_LV.get(A);
+  if (!old || Ed.HF_LV.has(B)) return;
+  let ch = null, n = 0;
+  u.changes.iterChangedRanges((fa, ta, fb, tb) => { n++; ch = [fa, ta, fb, tb]; });
+  if (n !== 1) return;
+  const a0 = A.lineAt(ch[0]).number, a1 = A.lineAt(ch[1]).number, b0 = B.lineAt(ch[2]).number, b1 = B.lineAt(ch[3]).number;
+  for (let l = a0; l <= a1; l++) if (Ed.HF_MARK.test(A.line(l).text)) return;
+  for (let l = b0; l <= b1; l++) if (Ed.HF_MARK.test(B.line(l).text)) return;
+  Ed.HF_LV.set(B, old.slice(0, a0 - 1).concat(new Array(b1 - b0 + 1).fill(0), old.slice(a1)));
+};
+Ed.hfHas = (lv, i) => !!lv[i] && i + 1 < lv.length && !(lv[i + 1] && lv[i + 1] <= lv[i]);   // == Ed.hfRange(.., i) != null, O(1)
+Ed.hfSpan = function (state, i) {         // 0-based heading line -> the CM6 fold range {from, to}, or null
+  const lv = Ed.hfLv(state.doc), r = Number.isInteger(i) && i >= 0 && i < lv.length ? Ed.hfRange(null, i, lv) : null;
+  if (!r) return null;
+  const d = state.doc;
+  return { from: d.line(r[0] + 1).to, to: d.line(r[1] + 1).to };
+};
+Ed.hfFolded = function (state, from) {    // the fold that starts at `from` (a heading line's end), or null
+  const CMl = CM6["@codemirror/language"];
+  let hit = null;
+  CMl.foldedRanges(state).between(from, from, (a, b) => { if (a === from) { hit = { from: a, to: b }; return false; } });
+  return hit;
+};
+Ed.hfLines = function (state) {            // the folded heading lines (0-based, ascending)
+  const CMl = CM6["@codemirror/language"], out = [], d = state.doc;
+  if (state.field(CMl.foldState, false) === undefined) return out;
+  CMl.foldedRanges(state).between(0, d.length, a => { out.push(d.lineAt(a).number - 1); });
+  return [...new Set(out)].sort((x, y) => x - y);
+};
+Ed.hfToggle = function (view, i, want) {   // fold / unfold heading line i; want: true fold, false unfold, undefined flip
+  const CMl = CM6["@codemirror/language"], st = view.state, sp = Ed.hfSpan(st, i);
+  if (!sp || st.field(CMl.foldState, false) === undefined) return false;
+  const f = Ed.hfFolded(st, sp.from);
+  if (want === undefined) want = !f;
+  if (!want) { if (!f) return false; view.dispatch({ effects: CMl.unfoldEffect.of(f) }); return true; }
+  if (f) return false;
+  const h = st.selection.main.head, tr = { effects: CMl.foldEffect.of(sp) };
+  if (h > sp.from && h <= sp.to) tr.selection = { anchor: sp.from };   // the caret would be hidden: park it on the heading
+  view.dispatch(tr);
+  return true;
+};
+Ed.hfTx = (id, en) => window.I18N && I18N.tk ? I18N.tk(id, en) : en;
+Ed.hfBuild = function () {
+  const CMl = CM6["@codemirror/language"];
+  class Arrow extends CMv.WidgetType {
+    constructor(open) { super(); this.open = open; }
+    eq(o) { return o.open === this.open; }
+    toDOM(view) {
+      const b = document.createElement("button"), lab = this.open ? Ed.hfTx("edfold-fold", "Fold heading") : Ed.hfTx("edfold-unfold", "Unfold heading");
+      b.type = "button";
+      b.className = this.open ? "hfold" : "hfold is-folded";
+      b.tabIndex = 0;
+      b.setAttribute("aria-expanded", this.open ? "true" : "false");
+      b.setAttribute("aria-label", lab);
+      b.title = lab;
+      const go = e => {
+        e.preventDefault(); e.stopPropagation();
+        let p; try { p = view.posAtDOM(b); } catch (x) { return; }
+        Ed.hfToggle(view, view.state.doc.lineAt(p).number - 1);
+      };
+      b.addEventListener("mousedown", e => e.preventDefault());   // the editor keeps focus + selection
+      b.addEventListener("click", go);
+      b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") go(e); });
+      return b;
+    }
+    ignoreEvent() { return true; }
+  }
+  const deco = view => {
+    const st = view.state, d = st.doc, lv = Ed.hfLv(d), B = new CMs.RangeSetBuilder();
+    let last = -1;
+    for (const { from, to } of view.visibleRanges) {
+      for (let p = from; p <= to;) {
+        const ln = d.lineAt(p), i = ln.number - 1;
+        if (i > last && ln.from >= from && Ed.hfHas(lv, i))
+          B.add(ln.from, ln.from, CMv.Decoration.widget({ widget: new Arrow(!Ed.hfFolded(st, ln.to)), side: -1 }));
+        last = Math.max(last, i);
+        p = ln.to + 1;
+      }
+    }
+    return B.finish();
+  };
+  const plug = CMv.ViewPlugin.fromClass(class {
+    constructor(view) { this.decorations = deco(view); }
+    update(u) {
+      const fs = u.startState.field(CMl.foldState, false) !== u.state.field(CMl.foldState, false);
+      if (u.docChanged) Ed.hfLvStep(u);
+      if (u.docChanged || u.viewportChanged || fs) this.decorations = deco(u.view);
+      if (fs) Ed.hfSave(u.view);
+    }
+  }, { decorations: p => p.decorations });
+  return [
+    CMl.codeFolding({
+      placeholderDOM(view, onclick) {
+        const b = document.createElement("button"), lab = Ed.hfTx("edfold-folded", "Folded section, click to unfold");
+        b.type = "button"; b.className = "hfold-more"; b.textContent = "…";
+        b.setAttribute("aria-label", lab); b.title = lab;
+        b.addEventListener("mousedown", e => e.preventDefault());
+        b.addEventListener("click", onclick);
+        return b;
+      },
+    }),
+    CMl.foldService.of((state, from) => Ed.hfSpan(state, state.doc.lineAt(from).number - 1)),
+    plug,
+  ];
+};
+Ed.hfExt = () => Ed.FH_ON ? (Ed._hfExt || (Ed._hfExt = Ed.hfBuild())) : [];
+Ed.fhMountExt = function () {             // -> the compartment every Ed.mount view carries (and every fresh state)
+  if (!Ed.FH) Ed.FH = new CMs.Compartment();
+  return Ed.FH.of(Ed.hfExt());
+};
+Ed.hfSave = function (view) {             // fold state changed -> the app-local record of this view's note
+  const v = view._osv;
+  if (!v || !v.name || !Ed.hfIO || !Ed.FH_ON) return;
+  Ed.hfIO.put(v.name, Ed.hfLines(view.state));
+};
+Ed.hfRestore = function (v) {              // note (re)loaded into v: fold its recorded headings (R7)
+  const view = v && v.cm, CMl = CM6["@codemirror/language"];
+  if (!view || !v.name || !Ed.hfIO || !Ed.FH_ON || view.state.field(CMl.foldState, false) === undefined) return;
+  const sp = Ed.hfIO.get(v.name).map(i => Ed.hfSpan(view.state, i)).filter(Boolean);
+  if (sp.length) view.dispatch({ effects: sp.map(s => CMl.foldEffect.of(s)) });
+};
+Ed.setFoldHeading = function (on) {       // the Settings toggle, live on every mounted view (split panes, background tabs)
+  on = on !== false;
+  if (on === Ed.FH_ON) return;
+  Ed.FH_ON = on;
+  if (!Ed.FH) return;
+  for (const view of Ed._csViews) {
+    view.dispatch({ effects: Ed.FH.reconfigure(Ed.hfExt()) });
+    if (on && view._osv) Ed.hfRestore(view._osv);
+  }
+};
+
 /* ---------- textarea-shaped view of the model ----------
    The [[ autocomplete (acContext/acInsert) and the palette's format commands
    (edEdit: bold/italic/highlight...) were written against a <textarea>. They
@@ -2741,6 +2907,7 @@ Object.assign(Ed, {
     if (load) Ed.lpBust();
     if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // editor-api: the fresh state carries the CURRENT plugin extensions
     if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
+    if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
     v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
     v._fresh = load ? v.cm.state : null;
     v._Ld = null; v._snap = null;
@@ -3130,10 +3297,12 @@ Object.assign(Ed, {
     ];
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
     v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
+    v._fhI = v._ext.length; v._ext.push(Ed.fhMountExt());   // fold-heading: arrows + fold state compartment (Ed.setFoldHeading swaps it live)
     const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc: (v.lines || [""]).join("\n"), extensions: v._ext }) });
     Ed.styleOnce();
     const lp = v.lp;
     v.cm = cm; v._Ld = null;
+    cm._osv = v;                                     // fold-heading: view -> its note (v.name) for the fold record
     lp.textContent = ""; lp.appendChild(cm.dom); lp._cm = cm;
     // #125/#137: cm.scrollDOM is THE scroller (style.css .lp.cmown); .lp is a layout box
     lp.classList.add("cmown");

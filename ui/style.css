@@ -2075,6 +2075,22 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .cm-s-obsidian .cm-line.HyperMD-header { padding-top: var(--p-spacing) }
 .cm-s-obsidian .cm-line.HyperMD-header + .cm-line:not(.HyperMD-header):not(:has(> br:only-child)) { padding-top: var(--p-spacing-empty) }
 .cm-s-obsidian .cm-line.HyperMD-header + .cm-line:not(.HyperMD-header):has(> br:only-child) + .cm-line.HyperMD-header { padding-top: 0 }
+/* fold-heading (RECON R1 R2, editor.js Ed.hfBuild): the arrow sits LEFT of the heading text, out of the line's flow
+   (absolute with no offsets = its static spot, pulled into the scroller's --file-margins by the negative margin),
+   hidden until the heading line is hovered or the arrow has keyboard focus; a folded heading's arrow always shows,
+   turned to point at the text. The "…" after a folded heading is a button too (click = unfold). */
+.cm-line .hfold { position: absolute; margin-inline-start: -22px; width: 18px; height: 1.2em; margin-top: .1em; padding: 0;
+  border: 0; background: none; color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px }
+.cm-line .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
+.cm-line .hfold.is-folded::before { transform: rotate(-45deg) }
+.cm-editor[dir="rtl"] .cm-line .hfold.is-folded::before, .cm-line[dir="rtl"] .hfold.is-folded::before { transform: rotate(135deg) }
+.cm-line:hover .hfold, .cm-line .hfold.is-folded, .cm-line .hfold:focus-visible { opacity: 1 }
+.cm-line .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
+.cm-line .hfold:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 0 }
+.cm-line .hfold-more { margin-inline-start: .4em; padding: 0 .35em; border: 0; border-radius: 4px; font: inherit; font-size: .8em; line-height: 1.2;
+  vertical-align: middle; color: var(--text-faint); background: var(--background-modifier-hover); cursor: pointer }
+.cm-line .hfold-more:hover { color: var(--text-normal) }
+.cm-line .hfold-more:focus-visible { outline: 2px solid var(--border-focus-ring) }
 /* SOURCE mode is raw markdown: stock 1.13.7 (box, AnuPpuccin dark) computes the H1 line padding-top 0px there (16px in
    live preview) and the next line sits flush under it. The three rules above stay as they are; source mode zeroes the
    spacing they read, so a heading row stays one tight row (phase src: ink cropped round the row centre). */

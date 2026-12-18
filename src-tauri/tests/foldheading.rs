@@ -45,6 +45,35 @@ const CHECKS: &str = r########"(function () {
   // a precomputed level array gives the same answer (fold-all path)
   const L = D.split("\n"), lv = Ed.hfLevels(L);
   eq("lv reuse", [0, 2, 4, 6, 8].map(i => Ed.hfRange(L, i, lv).join(",")).join(" "), "0,7 2,5 4,5 6,7 8,9");
+  // Ed.hfHas (the O(1) arrow test) agrees with Ed.hfRange on every line
+  for (const s of [D, F, "# a\n# b\nx", "## a\nx\n# b\ny", "# a"]) {
+    const SL = s.split("\n"), sv = Ed.hfLevels(SL);
+    SL.forEach((_, i) => eq("has " + i + " " + JSON.stringify(s), Ed.hfHas(sv, i), Ed.hfRange(SL, i, sv) !== null));
+  }
+  // Ed.hfLvStep: a one-change edit with no marker line on either side reuses the old levels (no rescan);
+  // a marker ('#', fence, '---') on a touched line leaves the new doc to the full pass
+  const T = s => {
+    const TL = s.split("\n"), st = [];
+    let p = 0;
+    for (const l of TL) { st.push(p); p += l.length + 1; }
+    const line = n => ({ number: n, from: st[n - 1], to: st[n - 1] + TL[n - 1].length, text: TL[n - 1] });
+    return { lines: TL.length, line, lineAt(pos) { let n = 1; while (n < TL.length && st[n] <= pos) n++; return line(n); } };
+  };
+  const step = (a, b, ch) => {
+    const A = T(a), B = T(b);
+    Ed.HF_LV.set(A, Ed.hfLevels(a.split("\n")));
+    Ed.hfLvStep({ startState: { doc: A }, state: { doc: B }, changes: { iterChangedRanges(f) { for (const c of ch) f(...c); } } });
+    const got = Ed.HF_LV.get(B);
+    return got ? got.join("") : "full";
+  };
+  const S0 = "# A\nx\ny\n## B\nz";
+  eq("step type", step(S0, "# A\nqx\ny\n## B\nz", [[4, 4, 4, 5]]), Ed.hfLevels("# A\nqx\ny\n## B\nz".split("\n")).join(""));
+  eq("step newline", step(S0, "# A\nx\nw\ny\n## B\nz", [[5, 5, 5, 7]]), "100020");
+  eq("step join", step(S0, "# A\nx\n## B\nz", [[5, 7, 5, 5]]), "1020");
+  eq("step marker new", step(S0, "# A\n#x\ny\n## B\nz", [[4, 4, 4, 5]]), "full");
+  eq("step marker old", step(S0, "# A\nx\ny\nB\nz", [[8, 11, 8, 8]]), "full");
+  eq("step fence", step(S0, "# A\n```\ny\n## B\nz", [[4, 5, 4, 7]]), "full");
+  eq("step two changes", step(S0, "# A\nqx\nyq\n## B\nz", [[4, 4, 4, 5], [7, 7, 8, 9]]), "full");
   // record: untrusted ls_get JSON in -> only string paths with ascending unique ints >= 0
   const m = Ed.hfClean({ "a/n": [5, 1, 1, -2, 2.5, "3", 0], "b": [], "c": "x", "": [1], "d": [7] });
   eq("clean keys", [...m.keys()].sort().join("|"), "a/n|d");
@@ -84,4 +113,30 @@ fn fold_heading_record_is_wired() {
     ] {
         assert!(m.contains(needle), "ui/main.js lacks: {needle}");
     }
+}
+
+/// the editor carries the fold compartment on every state it builds (mount, load, external rewrite),
+/// a loaded note gets its recorded folds back, and the arrow / "…" are createElement buttons with
+/// aria-expanded + aria-label (no innerHTML anywhere in the fold code).
+#[test]
+fn fold_heading_editor_is_wired() {
+    let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
+    let sy = std::fs::read_to_string(root().join("ui/editsync.js")).unwrap();
+    let m = std::fs::read_to_string(root().join("ui/main.js")).unwrap();
+    for needle in [
+        "v._fhI = v._ext.length; v._ext.push(Ed.fhMountExt());",
+        "if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();",
+        "cm._osv = v;",
+        "b.setAttribute(\"aria-expanded\", this.open ? \"true\" : \"false\");",
+        "b.tabIndex = 0;",
+        "CMl.foldService.of(",
+    ] {
+        assert!(ed.contains(needle), "ui/editor.js lacks: {needle}");
+    }
+    assert!(sy.contains("if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();") && sy.contains("Ed.hfRestore(v);"),
+        "EdSync.fresh must keep the fold compartment and re-apply the record");
+    assert!(m.contains("if (n) Ed.hfRestore(v);") && m.contains("Ed.hfIO = {"), "main.js must restore folds on load and wire Ed.hfIO");
+    let a = ed.find("/* ---------- fold-heading: the CM6 wiring").expect("fold wiring block");
+    let b = a + ed[a..].find("Ed.setFoldHeading = function").expect("Ed.setFoldHeading");
+    assert!(!ed[a..b].contains("innerHTML"), "fold-heading DOM must be built with createElement");
 }
