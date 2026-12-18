@@ -16460,11 +16460,15 @@ function fhCtl() {
   d.setAttribute("role", "switch");
   d.setAttribute("aria-checked", String(fhOn));
   d.appendChild(document.createElement("i"));
+  let busy = false;   // PR #610 review: a second activation while the IPC is in flight is dropped, not collapsed into the first
   const flip = async ev => {
     ev.preventDefault(); ev.stopPropagation();
+    if (busy) return;
+    busy = true;
     const want = !fhOn;
     try { await inv("set_fold_heading", { on: want }); }
     catch (err) { say("Fold heading: " + String(err && err.message || err)); return; }
+    finally { busy = false; }
     fhOn = want;
     d.classList.toggle("on", fhOn); d.setAttribute("aria-checked", String(fhOn));
     Ed.setFoldHeading(fhOn);

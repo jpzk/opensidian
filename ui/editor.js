@@ -2310,6 +2310,7 @@ Ed.hfBuild = function () {
       placeholderDOM(view, onclick) {
         const b = document.createElement("button"), lab = Ed.hfTx("edfold-folded", "Folded section, click to unfold");
         b.type = "button"; b.className = "hfold-more"; b.textContent = "…";
+        b.setAttribute("aria-expanded", "false");   // PR #610 review: same disclosure state as the folded heading arrow
         b.setAttribute("aria-label", lab); b.title = lab;
         b.addEventListener("mousedown", e => e.preventDefault());
         b.addEventListener("click", onclick);

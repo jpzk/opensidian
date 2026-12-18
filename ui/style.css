@@ -2097,11 +2097,14 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   border: 0; background: none; color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 1rem }
 .preview > * > .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
 .preview > * > .hfold.is-folded::before { transform: rotate(-45deg) }
-.preview[dir="rtl"] > * > .hfold.is-folded::before, .preview > [dir="rtl"] > .hfold.is-folded::before { transform: rotate(135deg) }
+[dir="rtl"] .preview > :not([dir="ltr"]) > .hfold.is-folded::before, .preview[dir="rtl"] > * > .hfold.is-folded::before,
+.preview > [dir="rtl"] > .hfold.is-folded::before { transform: rotate(135deg) }   /* PR #610 review: the UI sets dir on <html> only */
 .preview > :hover > .hfold, .preview > * > .hfold.is-folded, .preview > * > .hfold:focus-visible { opacity: 1 }
 .preview > * > .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
 .preview > * > .hfold:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 0 }
 .preview > .hf-hid { display: none !important }
+/* PR #610 review: no hover-capable pointer (touch-only screen) = the arrows stay visible at rest so they can be found and tapped */
+@media (hover: none) { .cm-line .hfold, .preview > * > .hfold { opacity: 1 } }
 @media print { .preview > .hf-hid { display: revert !important } .hfold, .hfold-more { display: none !important } }
 /* SOURCE mode is raw markdown: stock 1.13.7 (box, AnuPpuccin dark) computes the H1 line padding-top 0px there (16px in
    live preview) and the next line sits flush under it. The three #319 HyperMD-header rules above stay as they are; source mode zeroes the

@@ -266,3 +266,22 @@ fn fold_heading_census_token_is_registered_and_text_free() {
     // defined after Ed.setFoldHeading inside the fold block (keeps the no-innerHTML block check meaningful)
     assert!(ed.find("Ed.setFoldHeading = function").unwrap() < a);
 }
+
+/// PR #610 review fixes: the settings switch drops a second activation while its IPC is in flight,
+/// the "…" placeholder reports aria-expanded=false, the folded Reading-view arrow turns in an RTL UI
+/// (dir sits on <html> only), and a touch-only screen (no hover) shows the arrows at rest.
+#[test]
+fn fold_heading_review_fixes() {
+    let m = std::fs::read_to_string(root().join("ui/main.js")).unwrap();
+    let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
+    let css = std::fs::read_to_string(root().join("ui/style.css")).unwrap();
+    let a = m.find("function fhCtl() {").expect("fhCtl");
+    let b = a + m[a..].find("const want = !fhOn;").expect("want in fhCtl");
+    assert!(m[a..b].contains("if (busy) return;\n    busy = true;"), "fhCtl must guard the in-flight toggle");
+    assert!(m[b..].contains("finally { busy = false; }"), "fhCtl must release the guard on every path");
+    let p = ed.find("b.className = \"hfold-more\";").expect("placeholder button");
+    let q = ed[p..].find("b.setAttribute(\"aria-expanded\", \"false\");").expect("placeholder aria-expanded");
+    assert!(q < 200, "placeholder aria-expanded=false must sit on the placeholder button");
+    assert!(css.contains("[dir=\"rtl\"] .preview > :not([dir=\"ltr\"]) > .hfold.is-folded::before"), "RTL reading arrow via <html dir>");
+    assert!(css.contains("@media (hover: none) { .cm-line .hfold, .preview > * > .hfold { opacity: 1 } }"), "touch: arrows at rest");
+}
