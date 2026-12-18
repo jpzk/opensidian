@@ -15514,6 +15514,7 @@ async function enterVault() {
   $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + vaultName(vaultPath);
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
+  await fhRead();                    // goal fold-heading R4: app.json foldHeading BEFORE the first editor mounts (its arrows follow it)
   bootStep();                        // #281: each boot stage below restarts the reveal's stall window
   feCaFlag = "E"; bmCaFlag = "C";    // collapseall Q5: the empty-pane label flags start where Obsidian's do
   // R28.7: read the layout BEFORE the first render. renderLayout -> updateTitle
@@ -16044,6 +16045,7 @@ async function openSettings() {
   }
   if (!SMODEL) await smodelPrefetch();   // cold open only (prefetched at boot)
   try { slbOn = !!(await inv("strict_line_breaks")); } catch (err) { slbOn = false; }   // goal/linebreak: disk is the truth
+  await fhRead();                                                                          // goal fold-heading: so is foldHeading (a hand edit applies here)
   if (window.Props) try { const pm = String(await inv("props_mode")); if (pm !== Props.mode) { Props.mode = pm; Props.refresh(); } } catch (_) {}   // #119: so is propertiesInDocument
   settingsOpen = true; hkRec = null;
   closeModal();
@@ -16439,6 +16441,40 @@ function slbCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
   return d;
 }
+/* ---- Editor ▸ Display ▸ Fold heading (goal fold-heading, RECON R4). The VAULT's
+   .obsidian/app.json "foldHeading", default ON (absent / not a bool = on; main.rs fold_heading_in).
+   Read at vault entry and on every settings open (a hand edit shows up there); the toggle writes
+   it by merge and flips Ed.setFoldHeading live: every mounted editor (split panes, background
+   tabs) swaps its fold compartment, and Reading views resync through Ed.onFoldHeading. Off = no
+   arrows and every fold shown; the record stays, so turning it back on restores the folds. */
+let fhOn = true;
+async function fhRead() {
+  try { fhOn = (await inv("fold_heading")) !== false; } catch (err) { fhOn = true; }
+  Ed.setFoldHeading(fhOn);
+}
+function fhCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live" + (fhOn ? " on" : "");
+  d.id = "sfoldh";
+  d.tabIndex = 0;
+  d.setAttribute("role", "switch");
+  d.setAttribute("aria-checked", String(fhOn));
+  d.appendChild(document.createElement("i"));
+  const flip = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const want = !fhOn;
+    try { await inv("set_fold_heading", { on: want }); }
+    catch (err) { say("Fold heading: " + String(err && err.message || err)); return; }
+    fhOn = want;
+    d.classList.toggle("on", fhOn); d.setAttribute("aria-checked", String(fhOn));
+    Ed.setFoldHeading(fhOn);
+    updateTitle();
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = flip;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
+  return d;
+}
 /* [slb:<0|1>,<cx>,<cy>] — the toggle's state and centre while it is built
    (Editor pane open), so the smoke phase CLICKS its measured rect. */
 function slbTok() {
@@ -16821,6 +16857,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "cssTheme") return themeCtl();            // themefs R5: Obsidian's Themes row, Obsidian's semantics
   if (r.key === "enabledCssSnippets") return snipCtl();   // themefs R3, same live-control rule
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
+  if (r.key === "foldHeading") return fhCtl();            // goal fold-heading R4: Editor > Fold heading, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
