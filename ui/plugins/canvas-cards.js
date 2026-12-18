@@ -515,7 +515,7 @@
   function file(node, ctx) {
     wire(node, ctx);
     const p = String(node.data.file || ""), ext = ctx.file && ctx.file.extension ? String(ctx.file.extension).toLowerCase() : extOf(p);
-    node.containerEl.classList.remove("cc-media");
+    node.containerEl.classList.remove("cc-media", "cc-img");
     mediaRevoke(node._cc);
     // the vault model lists notes, canvases and images only: no TFile for an .mp3/.zip says nothing
     const tracked = ext === "md" || ext === "canvas" || IMG.has(ext);
@@ -537,6 +537,8 @@
       img.addEventListener("load", () => ping(ctx), { once: true });
       img.addEventListener("error", () => ping(ctx), { once: true });
       img.src = mediaUrl(p);
+      // #608: an image card keeps its picture at every zoom (canvas-nav .cvn-hide-content and plugins.css .cvp-lod skip .cc-img)
+      node.containerEl.classList.add("cc-img");
       node._cc = { kind: "image", img };
       return true;
     }

@@ -728,7 +728,7 @@
     });
     rs.dataset.cvsp = "zthreset";
     const box = el("div", "sctl"); box.append(val, s, rs);
-    r("Zoom threshold for hiding card content", "Below this zoom level cards show only their outline (100% is the default).", [box]);
+    r("Zoom threshold for hiding card content", "Below this zoom level text and note cards show only their outline; images stay visible (100% is the default).", [box]);
     sRowsShown = n; sEnabledShown = n;
   }
   function showCorePane(id) {
