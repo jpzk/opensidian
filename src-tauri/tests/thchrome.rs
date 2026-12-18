@@ -481,3 +481,73 @@ fn i337_negative_mono_rgb_is_a_bare_triplet_not_a_colour() {
         assert!(!v.contains('#') && !v.contains('(') && v.split(',').count() == 3, "#337: --mono-rgb-100 is not a bare triplet: {v}");
     }
 }
+
+// ---------------------------------------------------------------- menu/row geometry
+#[test]
+fn legacy_ctxmenu_rows_match_the_stock_omenu_geometry() {
+    // The sidebar context menus and the property menus (legacy .ctxmenu) must
+    // measure like the editor right-click menu and the top-right hamburger menu
+    // (.menu[data-om], ui/menu.css): same padding, row height, gap and radius.
+    let c = css();
+    let omcss = ui("menu.css");
+    let ctx = rule(&c, ".ctxmenu div");
+    let om = rule(&omcss, ".menu[data-om] .menu-item");
+    for needle in [
+        "display: flex",
+        "align-items: center",
+        "gap: var(--size-4-2, 8px)",
+        "padding: var(--size-4-1, 4px) var(--size-4-2, 8px)",
+        "min-height: 23px",
+        "border-radius: var(--radius-s, 4px)",
+    ] {
+        assert!(ctx.contains(needle), "legacy .ctxmenu row lacks `{needle}`: {ctx}");
+        assert!(om.contains(needle), "OMenu row lacks `{needle}`: {om}");
+    }
+    assert_eq!(decl_in(&c, "\nbody {", "--menu-padding"), "4px",
+        "the legacy menu shell must use the OMenu's 4px padding");
+    let sep = rule(&c, ".ctxmenu div.sep");
+    assert!(sep.contains("height: 1px") && sep.contains("min-height: 0")
+        && sep.contains("margin: var(--size-2-3, 4px) 0")
+        && sep.contains("background: var(--background-modifier-border, var(--border))"),
+        "legacy .ctxmenu separator geometry changed: {sep}");
+    assert!(rule(&c, ".ctxmenu").contains("overflow: hidden auto"),
+        "the legacy menu can show a horizontal scrollbar");
+    let ic = rule(&c, ".ctxmenu .os-menu-icon");
+    assert!(ic.contains("flex: 0 0 auto") && ic.contains("margin-inline-end: 0"),
+        "legacy .ctxmenu icon still carries its old inline margin: {ic}");
+}
+#[test]
+fn legacy_ctxmenu_negative_does_not_keep_the_old_6px_14px_rows() {
+    let ctx = rule(&css(), ".ctxmenu div");
+    assert!(!ctx.contains("padding: 6px 14px"), "the old oversized .ctxmenu row padding is back: {ctx}");
+}
+#[test]
+fn explorer_note_file_and_canvas_rows_reserve_the_folder_icon_slot() {
+    // A folder row is chevron slot + 18px folder icon + name, so every file row
+    // reserves the empty 18px .tfi slot too and their names line up.
+    let m = ui("main.js");
+    assert_eq!(m.matches("<span class=\"tfi\"></span>").count(), 3,
+        "note + file + canvas rows must all carry the empty .tfi icon slot");
+    assert!(m.contains("row.innerHTML = treeGuides(depth) + '<span class=\"tc\"></span><span class=\"tfi\"></span><span class=\"tn\"></span><span class=\"ttag\"></span>';"),
+        "file rows do not reserve the folder-icon slot");
+    assert!(m.contains("row.innerHTML = treeGuides(depth) + '<span class=\"tc\"></span><span class=\"tfi\"></span><span class=\"tn\"></span><span class=\"ttag\">CANVAS</span>';"),
+        "canvas rows do not reserve the folder-icon slot");
+}
+#[test]
+fn tags_property_row_is_compact_before_add_property() {
+    let c = css();
+    let r = rule(&c, ".metadata-property[data-property-type=\"tags\"]");
+    assert!(r.contains("min-height: 0") && r.contains("padding: 4px 0") && r.contains("align-items: flex-start"),
+        "the tags property row must align the key and tags at the top, with no tall box: {r}");
+    let v = rule(&c, ".metadata-property[data-property-type=\"tags\"] .metadata-property-value");
+    assert!(v.contains("min-height: 0"), "the tags value box keeps its min-height: {v}");
+    let mic = rule(&c, ".multi-select-input");
+    assert!(mic.contains("flex: 1 1 0") && mic.contains("min-width: 0"),
+        "the empty add-tag input can still wrap to a blank line: {mic}");
+    let add = rule(&c, ".metadata-add-button");
+    assert!(add.contains("margin: 4px 0 0 -6px"),
+        "\"+ Add property\" keeps its top gap and left alignment: {add}");
+    let cont = rule(&c, ".metadata-container");
+    assert!(cont.contains("margin: 4px -20px 14px 0") && cont.contains("padding: 6px 0"),
+        "the properties container is not a little longer and wider: {cont}");
+}

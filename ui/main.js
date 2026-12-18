@@ -7980,6 +7980,7 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
       continue;
     }
     const row = treeRowOf("n", depth, treeGuides(depth) + '<span class="tc"></span>' +
+      '<span class="tfi"></span>' +
       '<span class="tn"></span>');
     row.className = "trow note";                // .active: treeHighlight()
     row.querySelector(".tn").textContent = nm.split("/").pop();
@@ -8022,7 +8023,7 @@ function treeBuildPath(p) {
 function fileRow(p, depth) {
   const row = document.createElement("div");
   row.className = "trow file";
-  row.innerHTML = treeGuides(depth) + '<span class="tc"></span><span class="tn"></span><span class="ttag"></span>';
+  row.innerHTML = treeGuides(depth) + '<span class="tc"></span><span class="tfi"></span><span class="tn"></span><span class="ttag"></span>';
   const base = p.split("/").pop(), d = base.lastIndexOf(".");
   row.querySelector(".tn").textContent = d > 0 ? base.slice(0, d) : base;   // names never hit innerHTML
   row.querySelector(".ttag").textContent = d > 0 ? base.slice(d + 1).toUpperCase() : "";
@@ -8038,7 +8039,7 @@ function fileRow(p, depth) {
 function canvasRow(p, depth) {
   const row = document.createElement("div");
   row.className = "trow cvfile";   // NOT "canvas": that is the board element's class (plugins.css .canvas = absolute)
-  row.innerHTML = treeGuides(depth) + '<span class="tc"></span><span class="tn"></span><span class="ttag">CANVAS</span>';
+  row.innerHTML = treeGuides(depth) + '<span class="tc"></span><span class="tfi"></span><span class="tn"></span><span class="ttag">CANVAS</span>';
   row.querySelector(".tn").textContent = p.split("/").pop().replace(/\.canvas$/i, "");   // names never hit innerHTML
   row.dataset.canvas = p;
   /* #169: a PLAIN click opens the board in the ACTIVE tab (stock 1.13.7: cfA*,cfB -> canvas:cfBoard,cfB; a 2nd click adds
