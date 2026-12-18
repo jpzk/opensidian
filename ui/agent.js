@@ -710,7 +710,7 @@
      never made it in), and every read forced a style recalc + layout per key. The references only change when
      the theme does: build them once per theme generation (a head / html / body class-or-style change bumps it),
      so a census read inserts nothing while the theme stands still. */
-  let stokGen = 0, stokAt = -1, stokRefs = null, stokU = null, stokMo = null;
+  let stokGen = 0, stokAt = -1, stokRefs = null, stokU = null, stokMo = null, stokBump = null;
   function stokWatch() {
     if (stokMo) return;
     try {
@@ -718,13 +718,14 @@
          theme change, and counting them rebuilt the references on every read again (g1 top10func still RED) */
       const inTitle = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest("title")); };
       const onlyTitle = l => { for (const n of l) if (!(n.nodeType === 1 && n.tagName === "TITLE") && !inTitle(n)) return false; return true; };
-      const mo = new MutationObserver(recs => {
+      stokBump = recs => {
         for (const r of recs) {
           if (inTitle(r.target)) continue;
           if (r.type === "childList" && onlyTitle(r.addedNodes) && onlyTitle(r.removedNodes)) continue;
           stokGen++; return;
         }
-      });
+      };
+      const mo = new MutationObserver(stokBump);
       mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
       if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
@@ -733,6 +734,9 @@
   }
   function stok() {
     stokWatch();
+    /* the observer callback is a microtask: a theme change in the SAME task as this read (applyTheme() toggles the
+       body class, then updateTitle() publishes) is still queued. Drain it here so this read sees the new theme. */
+    if (stokMo && stokBump) try { stokBump(stokMo.takeRecords()); } catch (_) {}
     if (!stokMo || !stokRefs || stokAt !== stokGen) { stokRefs = themeRefs(); stokU = null; stokAt = stokGen; }
     const r = stokRefs; if (!r) return "";
     const c = a => a ? a.join(".") : "-", bx = o => o ? [c(o.bg), c(o.fg), o.bdw, c(o.bdc)].join(",") : "",
