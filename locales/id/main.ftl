@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = Alihkan komentar
 cmd-editor-toggle-italics = Alihkan miring
 cmd-markdown-toggle-preview = Alihkan tampilan baca
 cmd-editor-toggle-source = Alihkan Pratinjau langsung/Mode sumber
+cmd-editor-fold-all = Lipat semua judul dan daftar
+cmd-editor-unfold-all = Buka semua lipatan judul dan daftar
+cmd-editor-fold-more = Lipat lebih banyak
+cmd-editor-fold-less = Lipat lebih sedikit
 cmd-workspace-undo-close-pane = Batalkan penutupan tab
 cmd-workspace-split-vertical = Bagi ke kanan
 cmd-workspace-split-horizontal = Bagi ke bawah
@@ -827,3 +831,8 @@ ui-st-words-one = { $count } kata
 ui-st-words-other = { $count } kata
 ui-st-chars-one = { $count } karakter
 ui-st-chars-other = { $count } karakter
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Lipat judul
+edfold-unfold = Buka lipatan judul
+edfold-folded = Bagian terlipat, klik untuk membuka

@@ -6996,6 +6996,7 @@ async function delAnswer(kind) {
    the user's answer was "delete", and honouring a 400 ms-old keystroke over it
    is the same data-loss shape in reverse. */
 async function afterDelete(nm) {
+  hfMove(nm, null);                     // fold-heading: a deleted note leaves no fold record
   for (const g of groups()) {
     for (let i = g.tabs.length - 1; i >= 0; i--) {
       const t = g.tabs[i];
@@ -7149,6 +7150,7 @@ async function loadActive(g) {
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
+    if (n) Ed.hfRestore(v);          // fold-heading (R7): the note's folded headings, from the app-local record
     if (t) { t.base = g.editor.value; t.stale = false; v.loaded = true; }  // R11: disk base
     if (m === "reading") { if (other) g.preview.scrollTop = 0; await preview(g); if (other) g.preview.scrollTop = 0; }
     else if (other && !isLp(m)) g.editor.scrollTop = 0;
@@ -7738,6 +7740,26 @@ let lsVid = null, lsOn = false, lsDirty = false, lsTimer = 0, lsLast = new Map()
 let lsBmPend = null, lsBmReady = false;
 const lsKeyFe = () => lsVid + "-file-explorer-unfold";
 const lsKeyBm = () => lsVid + "-bookmarks-folds";
+/* fold-heading (DESIGN D4, RECON R7): the folded heading LINES per note, app-local (never the vault),
+   same write-behind + vault id as the tree folds. hfold: vault path -> ascending line numbers. */
+let hfold = new Map();
+const lsKeyHf = () => lsVid + "-fold-heading";
+const hfGet = path => hfold.get(path) || [];
+function hfPut(path, lines) {
+  const a = [...new Set(lines)].filter(x => Number.isInteger(x) && x >= 0).sort((x, y) => x - y);
+  const was = JSON.stringify(hfGet(path));
+  hfold.delete(path);                  // re-insert = most recent last (Ed.HF_MAX keeps the newest)
+  if (a.length) hfold.set(path, a);
+  if (JSON.stringify(a) !== was) lsTouch();
+}
+Ed.hfIO = { get: p => hfGet(p), put: (p, a) => hfPut(p, a) };   // the editor's fold plugin reads/writes through these
+function hfMove(from, to) {           // rename/move: the record follows the note; delete: to = null
+  const a = hfold.get(from);
+  if (!a) return;
+  hfold.delete(from);
+  if (to) hfold.set(to, a);
+  lsTouch();
+}
 // stock's record order: path components compared case-insensitively (its A11 expand-all
 // record ["a","a/b","a/b/c","Projects","x","Zettel"]), parent before child
 function lsPathCmp(a, b) {
@@ -7793,6 +7815,7 @@ async function lsFlush() {
   if (!lsVid) return;
   const recs = [[lsKeyFe(), lsFeRec()]];
   if (lsBmReady) recs.push([lsKeyBm(), lsBmRec()]);
+  recs.push([lsKeyHf(), Ed.hfRec(hfold)]);
   for (const [k, v] of recs) {
     const s = JSON.stringify(v);
     if (lsLast.get(k) === s) continue;
@@ -7806,6 +7829,7 @@ async function lsFlush() {
 async function lsLoad() {
   clearTimeout(lsTimer); lsTimer = 0; lsLast = new Map();
   unfold = new Set();
+  hfold = new Map();
   lsBmPend = null; lsBmReady = false;
   lsOn = false; lsDirty = false;
   try { lsVid = await inv("vault_id", { mint: false }); lsOn = true; } catch (e) { lsVid = null; }
@@ -7820,6 +7844,9 @@ async function lsLoad() {
     lsBmPend = new Set(bm.filter(x => typeof x === "string" && x));
     lsLast.set(lsKeyBm(), JSON.stringify(bm));
   }
+  const hf = await inv("ls_get", { key: lsKeyHf() }).catch(() => null);
+  hfold = Ed.hfClean(hf);              // any JSON in -> only string paths with int line lists
+  if (hf) lsLast.set(lsKeyHf(), JSON.stringify(Ed.hfRec(hfold)));
 }
 
 function buildTree(folders, notes, canvases, others) {
@@ -8955,6 +8982,72 @@ const pvQuiet = (P, fn) => {
   if (pvTouched(P, P._pvObs.takeRecords())) P._pvDirty = true;
   try { return fn(); } finally { P._pvObs.takeRecords(); }
 };
+/* fold-heading in Reading view (RECON R1 R2 R3 R6 R7). Top-level block k of #preview starts at source
+   line g.pvLines[k] (1-based), so a top-level h1-h6 maps to its 0-based source line i and uses the SAME
+   rules and record as the editor: an arrow only where Ed.hfHas(levels, i), a fold hides every following
+   top-level block up to Ed.hfRange's end, the record is hfGet/hfPut of the note's path. Idempotent: it
+   drops its own arrows + hidden marks first, so the retained reading DOM (modeswitch opt2) is resynced
+   from the record on every show and on the live Settings toggle (Ed.onFoldHeading). Fails safe: a map
+   out of step with the DOM (a plugin added blocks) = no arrows, nothing hidden. createElement only, the
+   heading's own text is never read or written. */
+function pvFold(g, P, src) {
+  for (const b of P.querySelectorAll(":scope > * > button.hfold")) b.remove();
+  for (const e of P.querySelectorAll(":scope > .hf-hid")) e.classList.remove("hf-hid");
+  const ch = P.children, bl = g.pvLines, n = curOf(g);
+  if (!Ed.FH_ON || !n || !bl || !ch.length || ch.length !== bl.length) return;
+  const lv = Ed.hfLevels(String(src).split("\n")), fo = new Set(hfGet(n));
+  let to = -1;                                  // last source line hidden by an enclosing fold
+  for (let k = 0; k < ch.length; k++) {
+    const el = ch[k], i = bl[k] - 1;
+    if (i <= to) el.classList.add("hf-hid");    // nested headings inside keep their own arrow + state (R3)
+    if (!/^H[1-6]$/.test(el.tagName) || !Ed.hfHas(lv, i)) continue;
+    const open = !fo.has(i);
+    el.insertBefore(pvFoldBtn(g, i, open), el.firstChild);
+    if (!open) to = Math.max(to, Ed.hfRange(null, i, lv)[1]);
+  }
+}
+function pvFoldBtn(g, i, open) {
+  const b = document.createElement("button"), lab = open ? Ed.hfTx("edfold-fold", "Fold heading") : Ed.hfTx("edfold-unfold", "Unfold heading");
+  b.type = "button";
+  b.className = open ? "hfold" : "hfold is-folded";
+  b.dataset.hfl = String(i);
+  b.setAttribute("aria-expanded", open ? "true" : "false");
+  b.setAttribute("aria-label", lab);
+  b.title = lab;
+  b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); pvFoldFlip(g, i); });   // a native button: Enter/Space click too
+  return b;
+}
+function pvFoldFlip(g, i) {
+  const n = curOf(g), P = g.preview, cm = g.view && g.view.cm;
+  if (!n || !P) return;
+  const cur = hfGet(n), want = !cur.includes(i);
+  // the hidden editor of this same note folds too (its Ed.hfSave writes the record); otherwise write it here
+  if (!(cm && g.view.name === n && Ed.hfToggle(cm, i, want))) hfPut(n, want ? cur.concat(i) : cur.filter(x => x !== i));
+  pvQuiet(P, () => pvFold(g, P, g.editor.value));   // the fold is view state: not a touch of the retained DOM
+  const b = P.querySelector('button.hfold[data-hfl="' + i + '"]');   // i is an integer: no selector injection
+  if (b) b.focus();
+}
+/* fold-heading commands (RECON R5). Editing modes: CM6 through Ed.hfAll / Ed.hfStep (their fold state change
+   writes the record via Ed.hfSave). Reading view has no text cursor, so only fold all / unfold all apply: the
+   hidden editor of the same note folds too when it is mounted, else the record is written here; then resync. */
+const hfCmdOn = () => Ed.FH_ON && mdActive();
+const hfCmdCaret = () => hfCmdOn() && edEditable();
+function cmdFold(kind) {             // "all" | "none" | "more" | "less"
+  if (!hfCmdOn()) return;
+  const g = fg(), n = curOf(g), all = kind === "all" || kind === "none";
+  if (isReading(g)) {
+    if (!all || !n || !g.preview) return;
+    const cm = g.view && g.view.cm, src = g.editor.value;
+    if (!(cm && g.view.name === n && Ed.hfAll(cm, kind === "all")))
+      hfPut(n, kind === "all" ? Ed.hfAllLines(Ed.hfLevels(String(src).split("\n"))) : []);
+    pvQuiet(g.preview, () => pvFold(g, g.preview, src));
+    return;
+  }
+  const cm = Ed.cm(g);
+  if (!cm) return;
+  if (all) Ed.hfAll(cm, kind === "all"); else Ed.hfStep(cm, kind === "more");
+}
+Ed.onFoldHeading = () => { for (const g of groups()) if (g.preview && isReading(g)) pvQuiet(g.preview, () => pvFold(g, g.preview, g.editor.value)); };
 async function preview(g, sw) {   // sw: called by setMode (the edit -> reading switch)
   const src = g.editor.value, P = g.preview;
   // modeswitch opt2: the reading DOM is RETAINED while the pane shows the edit
@@ -8969,6 +9062,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
       && k.pp === (PPOST ? PPOST.gen : 0) && k.pg === (window.Props ? Props.gen : 0)
       && !P._pvDirty && !pvTouched(P, P._pvObs.takeRecords())) {
     g.pvLines = k.lines;
+    pvQuiet(P, () => pvFold(g, P, src));   // fold-heading: the record may have moved while the DOM sat retained
     mswpMark("render"); mswpMark("html"); mswpMark("blines"); mswpMark("wire");
     return;
   }
@@ -9017,6 +9111,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   // #119: the Properties block, read-only, above the body (visible mode); it maps to line 1
   { const pb = window.Props && Props.readingBlock(src); if (pb) { g.preview.insertBefore(pb, g.preview.firstChild); pvL = [1].concat(pvL); } }
   g.pvLines = pvL;
+  pvFold(g, P, src);                         // fold-heading: arrows + recorded folds (before the observer is armed)
   mswpMark("blines");
   for (const a of g.preview.querySelectorAll("a.tag"))
     a.onclick = e => { e.preventDefault(); tagSearch(a.dataset.tag); };
@@ -12839,6 +12934,12 @@ const CMDS = [
   ["editor:toggle-italics",    "Toggle italic",                       ["ctrl+i"],               () => edWrap("*")],
   ["markdown:toggle-preview",  "Toggle reading view",                 ["ctrl+e"],               () => cmdToggleMode(), mdActive],   // graphhdr REQ-14: Obsidian offers it only on a markdown view
   ["editor:toggle-source",     "Toggle Live Preview/Source mode",     [],                       () => cmdToggleSource()],
+  // fold-heading RECON R5: the four documented fold commands, no default chord (assignable in Hotkeys).
+  // Headings only (lists are not foldable here); hidden while Settings > Editor > Fold heading is off.
+  ["editor:fold-all",          "Fold all headings and lists",         [],                       () => cmdFold("all"), hfCmdOn],
+  ["editor:unfold-all",        "Unfold all headings and lists",       [],                       () => cmdFold("none"), hfCmdOn],
+  ["editor:fold-more",         "Fold more",                           [],                       () => cmdFold("more"), hfCmdCaret],
+  ["editor:fold-less",         "Fold less",                           [],                       () => cmdFold("less"), hfCmdCaret],
   ["workspace:undo-close-pane","Undo close tab",                      ["ctrl+shift+t"],         async () => { await undoCloseTab(); }],
   ["workspace:split-vertical", "Split right",                         [],                       () => splitGroup(fg(), "row", fg().active)],
   ["workspace:split-horizontal","Split down",                         [],                       () => splitGroup(fg(), "col", fg().active)],
@@ -12977,6 +13078,7 @@ function cmdPalette() {
    consented link rewrite are renameThenAsk's (R24.3), the same tail the inline
    title uses, then tabs/hist/mru follow the name */
 async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRename, the R34 title rename, and R24.6's drag-move)
+  hfMove(old, nn);                      // fold-heading: the folded headings follow the note
   if (PLGNM) try { PLGNM(old, nn); } catch (e) { console.error("[plugin] noteMoved:", e); }   // cv-journeys: before the tree refresh repaints a board
   for (const h of groups()) for (const tb of h.tabs) {
     if (tb.kind) continue;
@@ -15412,6 +15514,7 @@ async function enterVault() {
   $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + vaultName(vaultPath);
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
+  await fhRead();                    // goal fold-heading R4: app.json foldHeading BEFORE the first editor mounts (its arrows follow it)
   bootStep();                        // #281: each boot stage below restarts the reveal's stall window
   feCaFlag = "E"; bmCaFlag = "C";    // collapseall Q5: the empty-pane label flags start where Obsidian's do
   // R28.7: read the layout BEFORE the first render. renderLayout -> updateTitle
@@ -15942,6 +16045,7 @@ async function openSettings() {
   }
   if (!SMODEL) await smodelPrefetch();   // cold open only (prefetched at boot)
   try { slbOn = !!(await inv("strict_line_breaks")); } catch (err) { slbOn = false; }   // goal/linebreak: disk is the truth
+  await fhRead();                                                                          // goal fold-heading: so is foldHeading (a hand edit applies here)
   if (window.Props) try { const pm = String(await inv("props_mode")); if (pm !== Props.mode) { Props.mode = pm; Props.refresh(); } } catch (_) {}   // #119: so is propertiesInDocument
   settingsOpen = true; hkRec = null;
   closeModal();
@@ -16338,6 +16442,44 @@ function slbCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
   return d;
 }
+/* ---- Editor ▸ Display ▸ Fold heading (goal fold-heading, RECON R4). The VAULT's
+   .obsidian/app.json "foldHeading", default ON (absent / not a bool = on; main.rs fold_heading_in).
+   Read at vault entry and on every settings open (a hand edit shows up there); the toggle writes
+   it by merge and flips Ed.setFoldHeading live: every mounted editor (split panes, background
+   tabs) swaps its fold compartment, and Reading views resync through Ed.onFoldHeading. Off = no
+   arrows and every fold shown; the record stays, so turning it back on restores the folds. */
+let fhOn = true;
+async function fhRead() {
+  try { fhOn = (await inv("fold_heading")) !== false; } catch (err) { fhOn = true; }
+  Ed.setFoldHeading(fhOn);
+}
+function fhCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live" + (fhOn ? " on" : "");
+  d.id = "sfoldh";
+  d.tabIndex = 0;
+  d.setAttribute("role", "switch");
+  d.setAttribute("aria-checked", String(fhOn));
+  d.appendChild(document.createElement("i"));
+  let busy = false;   // PR #610 review: a second activation while the IPC is in flight is dropped, not collapsed into the first
+  const flip = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (busy) return;
+    busy = true;
+    const want = !fhOn;
+    try { await inv("set_fold_heading", { on: want }); }
+    catch (err) { say("Fold heading: " + String(err && err.message || err)); return; }
+    finally { busy = false; }
+    fhOn = want;
+    d.classList.toggle("on", fhOn); d.setAttribute("aria-checked", String(fhOn));
+    Ed.setFoldHeading(fhOn);
+    updateTitle();
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = flip;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
+  return d;
+}
 /* [slb:<0|1>,<cx>,<cy>] — the toggle's state and centre while it is built
    (Editor pane open), so the smoke phase CLICKS its measured rect. */
 function slbTok() {
@@ -16720,6 +16862,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "cssTheme") return themeCtl();            // themefs R5: Obsidian's Themes row, Obsidian's semantics
   if (r.key === "enabledCssSnippets") return snipCtl();   // themefs R3, same live-control rule
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
+  if (r.key === "foldHeading") return fhCtl();            // goal fold-heading R4: Editor > Fold heading, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically

@@ -246,6 +246,10 @@ cmd-editor-toggle-comments = Alternar comentario
 cmd-editor-toggle-italics = Alternar cursiva
 cmd-markdown-toggle-preview = Alternar vista de lectura
 cmd-editor-toggle-source = Alternar vista previa en vivo/modo fuente
+cmd-editor-fold-all = Plegar todos los encabezados y listas
+cmd-editor-unfold-all = Desplegar todos los encabezados y listas
+cmd-editor-fold-more = Plegar más
+cmd-editor-fold-less = Plegar menos
 cmd-workspace-undo-close-pane = Reabrir la pestaña cerrada
 cmd-workspace-split-vertical = Dividir a la derecha
 cmd-workspace-split-horizontal = Dividir hacia abajo
@@ -823,3 +827,8 @@ ui-st-words-one = { $count } palabra
 ui-st-words-other = { $count } palabras
 ui-st-chars-one = { $count } carácter
 ui-st-chars-other = { $count } caracteres
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Plegar encabezado
+edfold-unfold = Desplegar encabezado
+edfold-folded = Sección plegada, haz clic para desplegar

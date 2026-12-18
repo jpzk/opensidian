@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = تبديل التعليق
 cmd-editor-toggle-italics = تبديل الخط المائل
 cmd-markdown-toggle-preview = تبديل عرض القراءة
 cmd-editor-toggle-source = التبديل بين المعاينة المباشرة/وضع المصدر
+cmd-editor-fold-all = طي جميع العناوين والقوائم
+cmd-editor-unfold-all = فك طي جميع العناوين والقوائم
+cmd-editor-fold-more = طي المزيد
+cmd-editor-fold-less = طي أقل
 cmd-workspace-undo-close-pane = التراجع عن إغلاق علامة التبويب
 cmd-workspace-split-vertical = تقسيم لليمين
 cmd-workspace-split-horizontal = تقسيم للأسفل
@@ -827,3 +831,8 @@ ui-st-words-one = الكلمات: { $count }
 ui-st-words-other = الكلمات: { $count }
 ui-st-chars-one = الأحرف: { $count }
 ui-st-chars-other = الأحرف: { $count }
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = طي العنوان
+edfold-unfold = فك طي العنوان
+edfold-folded = قسم مطوي، انقر لفك الطي
