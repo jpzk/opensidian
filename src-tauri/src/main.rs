@@ -1897,7 +1897,8 @@ fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Str
 
 /// goal excal-core: the Excalidraw core plugin's file I/O for plain `.excalidraw` drawings
 /// (canvasfs::excal_op) — `.excalidraw` leaves only, vault-confined, read / write-existing /
-/// create-new; NOT gated on plugin trust (an app feature, same class as canvas_io).
+/// create-new, plus export = a NEW .png / .svg (canvasfs::export, goal excal-export);
+/// NOT gated on plugin trust (an app feature, same class as canvas_io).
 /// `.excalidraw.md` drawings are notes: read_note / write_note.
 #[tauri::command]
 fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>) -> Result<serde_json::Value, String> {
@@ -1935,6 +1936,16 @@ async fn excal_net_set(win: tauri::Window, v: State<'_, Vault>, on: bool) -> Res
     cfg_update(&[op]);
     eprintln!("[excalidraw] network access on");
     Ok(excalnet::granted(&cfg_value(), &key))
+}
+/// goal excal-export (#606): the bytes of ONE bundled Excalidraw font (vendor/excalidraw/fonts/<Family>/<file>.woff2,
+/// canvasfs::font_asset), for the SVG export, which inlines the fonts a drawing uses as data: URLs. The page's CSP
+/// (connect-src ipc: only) blocks upstream's fetch of its own font files, so the export used to fall back to a
+/// font URL. Read-only, the app's own embedded assets only (never a vault or disk path), no network.
+#[tauri::command]
+fn excal_font(app: tauri::AppHandle, path: String) -> Result<tauri::ipc::Response, String> {
+    let key = canvasfs::font_asset(&path)?;
+    let a = app.asset_resolver().get(key).ok_or_else(|| format!("ENOENT: no bundled font, excalidraw font '{path}'"))?;
+    Ok(tauri::ipc::Response::new(a.bytes().to_vec()))
 }
 /// canvas_attach (canvasfs::attach): a NEW png/jpg/jpeg/gif/webp file in the
 /// vault from base64 bytes — export as image, pasted images. Vault-confined,
@@ -11886,7 +11897,7 @@ fn main() {
             .map(std::borrow::Cow::Owned)
         })
         .invoke_handler(tauri::generate_handler![
-            list_notes, list_images, canvas_io, excal_io, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
+            list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, tree_extra_files, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
