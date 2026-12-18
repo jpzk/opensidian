@@ -102,11 +102,11 @@ await t("cleanSvg: a non-inlined font face and a remote link go, data fonts / fr
     '@font-face { font-family: Excalifont; src: url(data:font/woff2;base64,d09G); }\n' +
     '@font-face { font-family: Nunito; src: url(http://tauri.localhost/opensidian-no-remote-fallback/fonts/Nunito/N.woff2); }\n' +
     '@font-face { font-family: Virgil; src: url("tauri://localhost/vendor/excalidraw/fonts/Virgil/V.woff2"); }</style></defs>' +
-    '<a href="https://example.org/x"><rect/></a><a xlink:href=\'#frag\'><rect/></a><text>see https://example.org</text></svg>';
+    '<a href="https://example.org/x"><rect/></a><a xlink:href=\'#frag\'><rect/></a><a href="data:text/html,x"><circle/></a><text>see https://example.org</text></svg>';
   const out = F.cleanSvg(svg);
   ok(out.includes("Excalifont; src: url(data:font/woff2;base64,d09G)"), "data font dropped: " + out);
   ok(!/Nunito|Virgil|tauri/.test(out), "remote font kept: " + out);
-  ok(out.includes("<a><rect/></a>") && out.includes("<a xlink:href='#frag'>"), "links: " + out);
+  ok(out.includes("<a><rect/></a>") && out.includes("<a xlink:href='#frag'>") && out.includes("<a><circle/></a>"), "links: " + out);
   ok(out.includes("<text>see https://example.org</text>"), "text changed: " + out);
   ok(out.includes('xmlns="http://www.w3.org/2000/svg"'), "namespace changed");
 });

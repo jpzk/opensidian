@@ -452,21 +452,77 @@ pub fn excal_op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result
 pub const EXPORT_MAX: u64 = 64 << 20;
 const PNG_SIG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-/// a local reference: a fragment (#id) or inline data (data:...)
-fn local_ref(v: &str) -> bool {
+/// a local reference: a fragment (#id), or (data_ok) inline image / font data (data:image/..., data:font/...).
+/// Any other data: type (text/html, ...) is not local: it is a document of its own.
+fn local_ref(v: &str, data_ok: bool) -> bool {
     let v = v.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'');
-    v.is_empty() || v.starts_with('#') || v.starts_with("data:")
+    if v.is_empty() || v.starts_with('#') {
+        return true;
+    }
+    let Some(d) = v.strip_prefix("data:") else { return false };
+    let mime = d.split([';', ',']).next().unwrap_or("").trim();
+    data_ok
+        && (mime.starts_with("image/") || mime.starts_with("font/") || mime.starts_with("application/font-")
+            || mime.starts_with("application/x-font"))
 }
 
-/// every url(...) target in css-ish text is local; the first offending target otherwise
+/// what an XML parser makes of an attribute value / element text: the five predefined entities and numeric
+/// character references decoded (any other entity is refused), ASCII-lowercased, and the tab / LF / CR a URL
+/// parser drops removed, so "&#104;ttps:", "&#47;&#47;host" or "ht&#9;tps:" read as what they are
+fn xml_text(s: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i + 1..];
+        let Some(j) = rest.find(';').filter(|&j| j <= 10) else { return Err("bare &".into()) };
+        let e = &rest[..j];
+        let c = match e {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => match e.strip_prefix("#x") {
+                Some(h) => u32::from_str_radix(h, 16).ok().and_then(char::from_u32),
+                None => e.strip_prefix('#').and_then(|d| d.parse::<u32>().ok()).and_then(char::from_u32),
+            },
+        };
+        let Some(c) = c else { return Err(format!("entity &{e};")) };
+        out.push(c);
+        rest = &rest[j + 1..];
+    }
+    out.push_str(rest);
+    out.retain(|c| !matches!(c, '\t' | '\n' | '\r'));
+    Ok(out.to_ascii_lowercase())
+}
+
+/// elements an exported drawing never holds and that run code, load a document or rewrite a reference later
+/// (SMIL): refused by (local) name, whatever namespace prefix they carry
+const SVG_DENY: &[&str] = &[
+    "script", "foreignobject", "handler", "listener", "animate", "animatemotion", "animatetransform", "animatecolor",
+    "set", "discard", "iframe", "object", "embed", "link", "base", "meta",
+];
+
+/// every url(...) target in css-ish text is local; the first offending target otherwise. CSS escapes (a
+/// backslash can spell "url" or a scheme) and the url-taking functions that accept a bare string (image-set(),
+/// image(), src()) are refused outright: an export never needs them.
 fn css_remote(css: &str) -> Option<String> {
     if css.contains("@import") {
         return Some("@import".into());
     }
+    if css.contains('\\') {
+        return Some("CSS escape".into());
+    }
+    for f in ["image-set(", "image(", "src("] {
+        if css.contains(f) {
+            return Some(f.into());
+        }
+    }
     let mut rest = css;
     while let Some(i) = rest.find("url(") {
         rest = &rest[i + 4..];
-        if !local_ref(rest) {
+        if !local_ref(rest, true) {
             return Some(format!("url({}", rest.chars().take(40).collect::<String>()));
         }
     }
@@ -478,6 +534,9 @@ fn css_remote(css: &str) -> Option<String> {
 /// url() that is not local; xmlns namespace names are names, not references) and the text of <style> elements
 /// (@import, non-local url()). Comments are skipped (upstream's embedded scene payload lives there). A DOCTYPE /
 /// ENTITY / unterminated markup is refused outright. Element text is the drawing's own words and is not a reference.
+/// Values are read as an XML parser reads them (xml_text: character references decoded) before any check; code
+/// and SMIL elements (SVG_DENY, any prefix) and on* event-handler attributes are refused; inline data: is local
+/// only as an image / font (an <image> / <feImage> href, a css url()), never as a link or a <use> target.
 pub fn svg_remote_ref(svg: &str) -> Option<String> {
     let low = svg.to_ascii_lowercase();
     let b = low.as_bytes();
@@ -508,8 +567,13 @@ pub fn svg_remote_ref(svg: &str) -> Option<String> {
         }
         if let Some(s) = style_from {
             if low[i..].starts_with("</style") {
-                if let Some(r) = css_remote(&low[s..i]) {
-                    return Some(r);
+                match xml_text(&low[s..i]) {
+                    Err(e) => return Some(format!("<style> {e}")),
+                    Ok(css) => {
+                        if let Some(r) = css_remote(&css) {
+                            return Some(r);
+                        }
+                    }
                 }
                 style_from = None;
             }
@@ -521,14 +585,19 @@ pub fn svg_remote_ref(svg: &str) -> Option<String> {
         while k < n && !b[k].is_ascii_whitespace() && b[k] != b'>' && b[k] != b'/' { k += 1; }
         let name = &low[ns..k];
         let closing = b.get(i + 1) == Some(&b'/');
-        loop {
+        let local = name.rsplit(':').next().unwrap_or(name);
+        if SVG_DENY.contains(&local) {
+            return Some(format!("<{name}> element"));
+        }
+        let self_closing = loop {
             while k < n && (b[k].is_ascii_whitespace() || b[k] == b'/' || b[k] == b'?') { k += 1; }
             if k >= n {
                 return Some("unterminated tag".into());
             }
             if b[k] == b'>' {
+                let sc = b[k - 1] == b'/';
                 k += 1;
-                break;
+                break sc;
             }
             let an = k;
             while k < n && !b[k].is_ascii_whitespace() && b[k] != b'=' && b[k] != b'>' { k += 1; }
@@ -551,23 +620,32 @@ pub fn svg_remote_ref(svg: &str) -> Option<String> {
                 while k < n && !b[k].is_ascii_whitespace() && b[k] != b'>' { k += 1; }
                 ve = k;
             }
-            let val = &low[vs..ve];
             if attr == "xmlns" || attr.starts_with("xmlns:") {
                 continue;
             }
-            let bad = if attr == "href" || attr == "src" || attr.ends_with(":href") {
-                !local_ref(val)
+            let al = attr.rsplit(':').next().unwrap_or(attr);
+            if al.starts_with("on") {
+                return Some(format!("<{name} {attr}=...> event handler"));
+            }
+            let val = match xml_text(&low[vs..ve]) {
+                Ok(v) => v,
+                Err(e) => return Some(format!("<{name} {attr}=...> {e}")),
+            };
+            let bad = if al == "href" || al == "src" {
+                // inline data only where it is drawn as an image (no scripts, no loads there)
+                !local_ref(&val, al == "href" && (local == "image" || local == "feimage"))
             } else {
-                val.contains("http:") || val.contains("https:") || val.contains("ftp:") || val.trim_start().starts_with("//")
+                ["http:", "https:", "ftp:", "file:", "javascript:"].iter().any(|s| val.contains(s))
+                    || val.trim_start().starts_with("//")
             };
             if bad {
                 return Some(format!("<{name} {attr}=\"{}\"", val.chars().take(40).collect::<String>()));
             }
-            if let Some(r) = css_remote(val) {
+            if let Some(r) = css_remote(&val) {
                 return Some(r);
             }
-        }
-        if name == "style" && !closing {
+        };
+        if local == "style" && !closing && !self_closing {
             style_from = Some(k);
         }
         i = k;
@@ -1092,8 +1170,35 @@ mod tests {
             ("doctype", format!("<!DOCTYPE svg [<!ENTITY x SYSTEM \"http://x.test\">]>{SVG_OK}")),
             ("cdata", SVG_OK.replace("<style class=\"style-fonts\">", "<style><![CDATA[@font-face{src:url(https://x.test/f)}]]></style><style>")),
             ("unterminated", SVG_OK.replace("</svg>", "<image href=\"data:x")),
+            // PR #615 review: code, handlers, encoded references, CSS escapes, non-image data
+            ("script", SVG_OK.replace("</svg>", "<script>fetch('https://x.test/x')</script></svg>")),
+            ("prefixed script", SVG_OK.replace("</svg>", "<h:script xmlns:h=\"http://www.w3.org/1999/xhtml\">1</h:script></svg>")),
+            ("onload", SVG_OK.replace("<svg version", "<svg onload=\"fetch('//x.test/x')\" version")),
+            ("prefixed handler", SVG_OK.replace("<rect x", "<rect ev:onclick=\"1\" x")),
+            ("smil", SVG_OK.replace("</use>", "<set attributeName=\"href\" to=\"#a\"/></use>")),
+            ("animate values", SVG_OK.replace("</use>", "<animate attributeName=\"href\" values=\"&#47;&#47;x.test/x\"/></use>")),
+            ("encoded //", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"&#47;&#x2F;x.test/p\"")),
+            ("encoded scheme", SVG_OK.replace("href=\"data:image/png;base64,iVBORw0KGgo=\"", "href=\"&#104;ttps://x.test/a.png\"")),
+            ("tab in scheme", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"ht&#9;tps://x.test/p\"")),
+            ("encoded url()", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"&#117;rl(https://x.test/p)\"")),
+            ("encoded style text", SVG_OK.replace("url(data:font/woff2;base64,d09GMgABAAAA)", "&#117;rl(https://x.test/f)")),
+            ("unknown entity", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"&nbsp;\"")),
+            ("css escape", SVG_OK.replace("url(data:font/woff2;base64,d09GMgABAAAA)", "\\75 rl(https://x.test/f)")),
+            ("image-set", SVG_OK.replace("style=\"white-space: pre;\"", "style=\"fill: image-set('https://x.test/p' 1x)\"")),
+            ("html data link", SVG_OK.replace("<use href=\"#image-1\"", "<a href=\"data:text/html,x\"><rect/></a><use href=\"#image-1\"")),
+            ("data use", SVG_OK.replace("<use href=\"#image-1\"", "<use href=\"data:image/svg+xml,x#a\"")),
+            ("html data image", SVG_OK.replace("href=\"data:image/png;base64,iVBORw0KGgo=\"", "href=\"data:text/html,x\"")),
+            ("foreignObject", SVG_OK.replace("</svg>", "<foreignObject><div>x</div></foreignObject></svg>")),
         ] {
             assert!(svg_remote_ref(&s).is_some(), "{why}: not found");
+        }
+        // read as a parser reads it, not over-refused: plain entities, a self-closing <style/>, a fragment link
+        for (why, s) in [
+            ("entities", SVG_OK.replace("Segoe UI Emoji", "Segoe UI Emoji &amp; &#65;")),
+            ("self-closing style", SVG_OK.replace("<defs>", "<defs><style/>")),
+            ("fragment link", SVG_OK.replace("<use href", "<a href=\"#image-1\"><rect/></a><use href")),
+        ] {
+            assert_eq!(svg_remote_ref(&s), None, "{why}: refused");
         }
     }
 

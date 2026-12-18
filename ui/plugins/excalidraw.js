@@ -85,8 +85,8 @@
   };
   /* an exported SVG never points anywhere: a font that could not be inlined leaves an @font-face with a URL
      (upstream's fallback) -> that rule is dropped (the text falls back to the viewer's fonts); an element link
-     (<a href="https://...">) loses its href (the shapes stay). Data URLs and #fragments are kept. Rust checks
-     the result again and refuses any remote reference that is left. */
+     (<a href="https://...">, or any href that is not a #fragment) loses its href (the shapes stay). Data URLs
+     (fonts, images) and #fragments are kept. Rust checks the result again and refuses any remote reference left. */
   const localUrl = v => /^\s*["']?\s*(#|data:)/i.test(v);
   function cleanSvg(svg) {
     let s = String(svg);
@@ -94,7 +94,7 @@
       const urls = r.match(/url\(([^)]*)\)/gi) || [];
       return urls.length && urls.every(u => localUrl(u.slice(4))) ? r : "";
     });
-    s = s.replace(/<a\b([^>]*)>/gi, (m, attrs) => "<a" + attrs.replace(/\s(?:xlink:)?href\s*=\s*("[^"]*"|'[^']*')/gi, (h, v) => (localUrl(v) ? h : "")) + ">");
+    s = s.replace(/<a\b([^>]*)>/gi, (m, attrs) => "<a" + attrs.replace(/\s(?:xlink:)?href\s*=\s*("[^"]*"|'[^']*')/gi, (h, v) => (/^["']\s*#/.test(v) ? h : "")) + ">");
     return s;
   }
   function b64Of(u8) {
