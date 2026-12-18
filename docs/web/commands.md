@@ -21,12 +21,12 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 
 ## src-tauri/src/main.rs
 
-- `media_rename` -> vault
-- `media_read` -> vault
+- `media_rename` -> stub
+- `media_read` -> stub
 - `pdf_info` -> core
 - `attach_files` -> core
 - `attach_typed` -> stub
-- `paste_image` -> core
+- `paste_image` -> stub
 - `audio_token` -> stub
 - `audio_rec_start` -> stub
 - `audio_rec_go` -> stub
@@ -79,7 +79,7 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 - `wsm_list` -> core
 - `wsm_get` -> core
 - `wsm_op` -> core
-- `recent_vaults` -> vault
+- `recent_vaults` -> stub
 - `forget_vault` -> stub
 - `reveal_vault` -> stub
 - `rename_vault` -> stub
@@ -107,7 +107,7 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 - `render` -> core
 - `render_view` -> core
 - `render_blocks` -> core
-- `highlight_blocks` -> core
+- `highlight_blocks` -> stub
 - `tags` -> core
 - `tag_counts` -> core
 - `backlinks` -> core
@@ -123,10 +123,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 - `set_rside_tab` -> vault
 - `get_theme` -> vault
 - `set_theme` -> vault
-- `snippets_scan` -> core
-- `snippets_enabled` -> core
-- `snippet_css` -> core
-- `set_snippet_enabled` -> core
+- `snippets_scan` -> stub
+- `snippets_enabled` -> stub
+- `snippet_css` -> stub
+- `set_snippet_enabled` -> stub
 - `plugins_pin_ack` -> stub
 - `plugins_state` -> stub
 - `plugins_set` -> stub
@@ -153,10 +153,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 - `desk_sock_destroy` -> stub
 - `desk_http_request` -> stub
 - `desk_shell` -> stub
-- `themes_scan` -> core
-- `theme_css` -> core
-- `get_css_theme` -> core
-- `set_css_theme` -> core
+- `themes_scan` -> stub
+- `theme_css` -> stub
+- `get_css_theme` -> stub
+- `set_css_theme` -> stub
 - `get_quickfont` -> core
 - `set_quickfont` -> core
 - `get_fonts` -> core
@@ -197,8 +197,8 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 - `quit_arm` -> stub (noop)
 - `quit_ready` -> stub (noop)
 - `zoom` -> stub (noop)
-- `zoom_get` -> vault
-- `i18n_state` -> core
+- `zoom_get` -> stub (noop)
+- `i18n_state` -> stub
 - `i18n_load` -> core
 - `i18n_set` -> core
 - `vb_probe` -> stub (noop)

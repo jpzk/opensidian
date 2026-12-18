@@ -135,38 +135,18 @@ pub fn set_snippet_enabled(root: &Path, label: &str, on: bool) -> Result<(), Str
 // (number, px; absent = 16) and "baseFontSizeAction" (bool). Obsidian's default
 // is OFF (key absent); OPERATOR EXCEPTION REQ-2: opensidian treats an ABSENT
 // key as ON, an explicit false is honoured.
-pub const BFS_DEFAULT: f64 = 16.0;
-pub const BFS_MIN: f64 = 10.0;
-pub const BFS_MAX: f64 = 30.0;
-
+// goal wasm-wsm: the rules live in crates/core appearance.rs (shared with the web backend);
+// this file keeps the fd-based read/write of the vault's appearance.json.
 /// (baseFontSize clamped 10..=30, baseFontSizeAction with absent = ON)
 pub fn quickfont(root: &Path) -> (f64, bool) {
-    let m = read_appearance(root).unwrap_or_default();
-    let bfs = m
-        .get("baseFontSize")
-        // Obsidian reads a numeric STRING as its number ("18" -> 18, recon S7);
-        // anything else non-numeric ("abc") is the default 16 (recon D5)
-        .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok())))
-        .filter(|f| f.is_finite())
-        .unwrap_or(BFS_DEFAULT)
-        .clamp(BFS_MIN, BFS_MAX);
-    let act = m.get("baseFontSizeAction").and_then(|v| v.as_bool()).unwrap_or(true);
-    (bfs, act)
+    opensidian_core::appearance::quickfont_of(&read_appearance(root).unwrap_or_default())
 }
 
 /// Write either key (None = leave it). Obsidian writes the size as an integer and
 /// the action as a bool; a write where nothing changes is skipped.
 pub fn set_quickfont(root: &Path, size: Option<i64>, action: Option<bool>) -> Result<(), String> {
     let mut m = read_appearance(root)?; // Err = refuse, never overwrite
-    let before = m.clone();
-    if let Some(s) = size {
-        let s = s.clamp(BFS_MIN as i64, BFS_MAX as i64);
-        m.insert("baseFontSize".into(), Value::from(s));
-    }
-    if let Some(a) = action {
-        m.insert("baseFontSizeAction".into(), Value::Bool(a));
-    }
-    if m == before {
+    if !opensidian_core::appearance::quickfont_set(&mut m, size, action) {
         return Ok(());
     }
     write_appearance(root, &m)

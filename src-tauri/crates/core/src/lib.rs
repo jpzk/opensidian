@@ -28,6 +28,7 @@ pub mod links;
 pub mod mdtable;
 pub mod outline;
 pub mod props;
+pub mod qscreate;
 pub mod query;
 pub mod render;
 pub mod settings;

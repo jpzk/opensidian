@@ -102,9 +102,56 @@ pub fn merge(m: &mut Map<String, Value>, key: &str, v: Value) -> bool {
     true
 }
 
+/* goal fontwheel (Obsidian "Quick font size adjustment"), moved here from the desktop
+   themefs.rs (goal wasm-wsm) so the desktop and the web read and write it the same way:
+   "baseFontSize" (number px, absent = 16, clamped 10..=30; a numeric STRING reads as its
+   number, anything else non-numeric = 16) and "baseFontSizeAction" (bool, OPERATOR EXCEPTION
+   REQ-2: absent = ON, an explicit false is honoured). */
+pub const BFS_DEFAULT: f64 = 16.0;
+pub const BFS_MIN: f64 = 10.0;
+pub const BFS_MAX: f64 = 30.0;
+
+/// (baseFontSize clamped 10..=30, baseFontSizeAction with absent = ON)
+pub fn quickfont_of(m: &Map<String, Value>) -> (f64, bool) {
+    let bfs = m
+        .get("baseFontSize")
+        .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok())))
+        .filter(|f| f.is_finite())
+        .unwrap_or(BFS_DEFAULT)
+        .clamp(BFS_MIN, BFS_MAX);
+    let act = m.get("baseFontSizeAction").and_then(|v| v.as_bool()).unwrap_or(true);
+    (bfs, act)
+}
+
+/// set either key (None = leave it): the size as a clamped integer, the action as a bool.
+/// false = nothing changed (the caller skips the write)
+pub fn quickfont_set(m: &mut Map<String, Value>, size: Option<i64>, action: Option<bool>) -> bool {
+    let before = m.clone();
+    if let Some(s) = size {
+        m.insert("baseFontSize".into(), Value::from(s.clamp(BFS_MIN as i64, BFS_MAX as i64)));
+    }
+    if let Some(a) = action {
+        m.insert("baseFontSizeAction".into(), Value::Bool(a));
+    }
+    *m != before
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quickfont_reads_clamped_and_writes_only_a_change() {
+        assert_eq!(quickfont_of(&parse(None).unwrap()), (16.0, true));
+        assert_eq!(quickfont_of(&parse(Some(r#"{"baseFontSize":"18","baseFontSizeAction":false}"#)).unwrap()), (18.0, false));
+        assert_eq!(quickfont_of(&parse(Some(r#"{"baseFontSize":99}"#)).unwrap()), (30.0, true));
+        assert_eq!(quickfont_of(&parse(Some(r#"{"baseFontSize":"abc"}"#)).unwrap()), (16.0, true));
+        let mut m = parse(Some(r#"{"x":1}"#)).unwrap();
+        assert!(quickfont_set(&mut m, Some(-4), Some(true)));
+        assert_eq!(serialize(&m), "{\n  \"x\": 1,\n  \"baseFontSize\": 10,\n  \"baseFontSizeAction\": true\n}");
+        assert!(!quickfont_set(&mut m, Some(10), None), "no change = no write");
+        assert!(!quickfont_set(&mut m, None, None));
+    }
 
     #[test]
     fn fonts_corners_and_caret_read_with_defaults() {
