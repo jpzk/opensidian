@@ -530,11 +530,12 @@
   }), writable: false, configurable: false });
 
   /* goal excal-settings: <vault>/.obsidian/excalidraw.json, the Excalidraw core plugin's options under the community
-     plugin's own names (INVENTORY.md, class a). Defaults = what the community plugin 2.29.0 showed, except folder ""
-     (vault root) and drawingFilenameDateTime "" ("Drawing <id>", goal excal-new). Read at vault boot, written per
-     change through settings_model vcfg (settings.rs validates every key; a network key is refused there). */
+     plugin's own names (INVENTORY.md, class a). Defaults = what the community plugin 2.29.0 showed, except
+     showSplashscreen false (operator choice: no welcome screen in new drawings), folder "" (vault root) and
+     drawingFilenameDateTime "" ("Drawing <id>", goal excal-new). Read at vault boot, written per change through
+     settings_model vcfg (settings.rs validates every key; a network key is refused there). */
   const EX_DEF = Object.freeze({
-    showSplashscreen: true, folder: "", templateFilePath: "Excalidraw/Template.excalidraw", drawingFilenamePrefix: "Drawing ",
+    showSplashscreen: false, folder: "", templateFilePath: "Excalidraw/Template.excalidraw", drawingFilenamePrefix: "Drawing ",
     drawingFilenameDateTime: "", disableContextMenu: false, matchTheme: true, matchThemeAlways: true, matchThemeTrigger: true,
     defaultMode: "normal", zoomToFitOnOpen: true, zoomToFitOnResize: false, zoomToFitMaxLevel: 2, defaultPenMode: "never",
     exportEmbedScene: false, pngExportScale: 1, exportWithBackground: true, exportWithTheme: true,
