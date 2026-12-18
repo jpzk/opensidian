@@ -10,7 +10,7 @@
 //! type are the harness phase filemenu's job.
 #![cfg(target_os = "linux")]
 
-use javascriptcore::{ContextExt, ValueExt};
+use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
 use std::path::PathBuf;
 
 fn ui(f: &str) -> String {
