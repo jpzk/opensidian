@@ -2105,12 +2105,7 @@ function bmMenuItems(m) {
   const item = (label, fn, why, icon) => {  // why != null -> disabled, with the reason as the tooltip
     const d = document.createElement("div");
     d.textContent = label;
-    if (icon) {                              // the ONE menu glyph: the shared Lucide wrapper (ui/icons.js)
-      const s = document.createElement("span");
-      s.className = "menu-item-icon os-menu-icon";
-      s.innerHTML = menuIcon(icon);
-      d.insertBefore(s, d.firstChild);
-    }
+    if (icon) d.insertBefore(menuIconEl(icon), d.firstChild);   // the ONE menu glyph: the shared Lucide wrapper (ui/icons.js)
     if (why != null) { d.className = "dis"; d.setAttribute("aria-disabled", "true"); d.title = why; }
     else { d.onmousedown = ev => ev.stopPropagation(); d.onclick = () => { closeMenu(); fn(); }; }
     m.appendChild(d);
@@ -2153,7 +2148,7 @@ function bmRowMenu(e, nm, ix) {             // right-click a FILE .bmrow -> Obsi
   sep();
   item(I18N.m("Rename"),  () => bmGroupRenameStart(ix), null, "rename");                          // WIRED (issue #101): the inline editor in the row edits the bookmark TITLE, never the file (06-rename.png -> 08-rename-enter.png)
   item(I18N.m("Edit..."), hasGrp ? () => openBmEdit(ix) : null,                    // WIRED (R4X.7) once a group exists: the move route, in and out
-       hasGrp ? null : "Edit bookmark chooses a GROUP and this pane has none — right-click the pane background to create one");
+       hasGrp ? null : "Edit bookmark chooses a GROUP and this pane has none — right-click the pane background to create one", "edit");
   sep();
   if (vr && vr.graph) item(I18N.m("Reveal file in navigation"), null, "A graph bookmark has no file behind it", "revealFileInNavigation");   // issue #31
   else if (vr && vr.folder) item(I18N.m("Reveal file in navigation"), () => bmRevealFolder(nm), null, "revealFileInNavigation");   // #579
@@ -2905,12 +2900,7 @@ function noteMenu(e, nm) {                 // right-click a tree note row
   const mkItem = (label, fn, warn, icon) => {     // warn: stock's destructive row (.is-warning = --text-error ink, #345)
     const d = document.createElement("div");
     d.textContent = label;
-    if (icon) {                                // the ONE menu glyph: the shared Lucide wrapper (ui/icons.js)
-      const s = document.createElement("span");
-      s.className = "menu-item-icon os-menu-icon";
-      s.innerHTML = menuIcon(icon);
-      d.insertBefore(s, d.firstChild);
-    }
+    if (icon) d.insertBefore(menuIconEl(icon), d.firstChild);   // the ONE menu glyph: the shared Lucide wrapper (ui/icons.js)
     if (warn) d.className = "is-warning";
     d.onmousedown = ev => ev.stopPropagation();
     d.onclick = () => { closeMenu(); fn(); };
@@ -3005,10 +2995,7 @@ function graphNodeMenu(e, hit, scope) {
       if (l === "Move file to...") {
         const d = document.createElement("div");
         d.textContent = l;
-        const s = document.createElement("span");
-        s.className = "menu-item-icon os-menu-icon";
-        s.innerHTML = menuIcon(icon);
-        d.insertBefore(s, d.firstChild);
+        if (icon) d.insertBefore(menuIconEl(icon), d.firstChild);
         d.onmousedown = ev => ev.stopPropagation();
         d.onclick = () => pickFolder();          // the menu stays open and becomes the folder list
         m.appendChild(d);
@@ -5663,19 +5650,19 @@ function tabMenu(e, g, i, hdr) {
     });
   };
   if (hdr && !tab) {                     // graphhdr REQ-11: the empty tab's ⋮ — a split of an empty pane is an empty pane
-    item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", -1); });
-    item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", -1); });
+    item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", -1); }, undefined, undefined, undefined, "splitRight");
+    item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", -1); }, undefined, undefined, undefined, "splitDown");
     place();
     return;
   }
   // ---- group 1, the close group. R38.31: the SET is the absence rule ----
   const n = g.tabs.length, rightmost = i === n - 1;
   if (!hdr) {
-  item(I18N.m("Close"), () => { closeMenu(); closeTab(g, i); });                        // WIRED: closeTab — flushes, focus to the NEXT tab (R38.3)
+  item(I18N.m("Close"), () => { closeMenu(); closeTab(g, i); }, undefined, undefined, undefined, "close");                        // WIRED: closeTab — flushes, focus to the NEXT tab (R38.3)
   if (n > 1) {
-    item(I18N.m("Close others"), () => { closeMenu(); closeOtherTabs(g, i); });         // WIRED (R38.4)
-    if (!rightmost) item(I18N.m("Close tabs after"), () => { closeMenu(); closeTabsAfter(g, i); });   // WIRED, absent when rightmost (R38.5)
-    item(I18N.m("Close all"), () => { closeMenu(); closeAllTabs(g); });                 // WIRED (R38.6)
+    item(I18N.m("Close others"), () => { closeMenu(); closeOtherTabs(g, i); }, undefined, undefined, undefined, "close");         // WIRED (R38.4)
+    if (!rightmost) item(I18N.m("Close tabs after"), () => { closeMenu(); closeTabsAfter(g, i); }, undefined, undefined, undefined, "close");   // WIRED, absent when rightmost (R38.5)
+    item(I18N.m("Close all"), () => { closeMenu(); closeAllTabs(g); }, undefined, undefined, undefined, "close");                 // WIRED (R38.6)
   }
   /* R38.31, the first absence rule: an INACTIVE tab's menu is the close group
      and NOTHING else (M5/M8, 4 rows not 28). Measured twice, and it is why
@@ -5684,10 +5671,10 @@ function tabMenu(e, g, i, hdr) {
   if (i !== g.active) { placeMenu(m, e.clientX, e.clientY); return; }
   sep();
   }                                      // !hdr: the close group is a TAB verb — Obsidian's ⋮ has none
-  const pinRow = () => item(tab.pinned ? "Unpin" : "Pin", () => { closeMenu(); togglePin(g, tab); });   // WIRED (R38.7)
+  const pinRow = () => item(tab.pinned ? "Unpin" : "Pin", () => { closeMenu(); togglePin(g, tab); }, undefined, undefined, undefined, tab.pinned ? "unpin" : "pin");   // WIRED (R38.7)
   const linkRow = () => isLinked(g, tab, i)
-    ? item(I18N.m("Unlink tab"), () => { closeMenu(); unlinkTab(g, tab); })             // WIRED: R6.8, unchanged — Obsidian's wording in Obsidian's slot
-    : item(I18N.m("Link with tab..."), pick);
+    ? item(I18N.m("Unlink tab"), () => { closeMenu(); unlinkTab(g, tab); }, undefined, undefined, undefined, "unlink")             // WIRED: R6.8, unchanged — Obsidian's wording in Obsidian's slot
+    : item(I18N.m("Link with tab..."), pick, undefined, undefined, undefined, "link");
   if (tab.kind) {
     /* ---- R38.30: a GRAPH tab gets a DIFFERENT menu, assembled from the view
        type — 11 rows with a second tab in the group, 8 alone. It drops every
@@ -5695,12 +5682,12 @@ function tabMenu(e, g, i, hdr) {
     if (!hdr) {
       pinRow(); linkRow();
       sep();
-      item(I18N.m("Move to new window"), null, DIS_WIN);
+      item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "openNewWindow");
     }
     item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");
     item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");
     sep();
-    item(I18N.m("Copy screenshot"), null, "Missing subsystem: canvas-to-clipboard — no programmatic clipboard write exists in this tree (ui/editor.js writes only inside real copy events) and the graph view has no canvas-to-PNG step");
+    item(I18N.m("Copy screenshot"), null, "Missing subsystem: canvas-to-clipboard — no programmatic clipboard write exists in this tree (ui/editor.js writes only inside real copy events) and the graph view has no canvas-to-PNG step", undefined, undefined, "copy");
     const pvn = pvNoteName(tab);          // issue-48: a board backed by a note bookmarks that note (STOCK.md S2/S3/S5)
     const cvp = fileTabPath(tab);         // issue #31 (D3): a canvas bookmarks its path, as stock; #140: so does an image / PDF / audio viewer tab
     if (pvn) item(bmCache.includes(pvn) ? "Remove bookmark" : "Bookmark...", () => { closeMenu(); toggleBm(pvn); }, undefined, undefined, undefined, bmCache.includes(pvn) ? "removeBookmark" : "bookmark");
@@ -5709,7 +5696,7 @@ function tabMenu(e, g, i, hdr) {
     // pinned shape (graphhdr REQ-10: global inert row, local no row) — the tab menu carries the verb
     else if ((tab.kind === "gg" || tab.kind === "lg") && !hdr) item(I18N.m("Bookmark..."), () => { closeMenu(); openBmAdd(null, tab); }, undefined, undefined, undefined, "bookmark");
     else if (!hdr || tab.kind !== "lg")
-      item(I18N.m("Bookmark..."), null, "Not bookmarkable: this view has no file behind it (stock offers no bookmark for it either)");
+      item(I18N.m("Bookmark..."), null, "Not bookmarkable: this view has no file behind it (stock offers no bookmark for it either)", undefined, undefined, "bookmark");
     // excal-ux B2: a plain drawing renames like a note's tab: the inline editor in its tab (tabRenStart)
     if (exTabPath(tab)) item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); tabRenStart(g, tab); }, undefined, undefined, undefined, "rename");
     place();
@@ -5724,10 +5711,10 @@ function tabMenu(e, g, i, hdr) {
   item(I18N.m("Source mode"),  () => { closeMenu(); setMode(g, tab.mode === "source" ? "livepreview" : "source"); },  null, tab.mode === "source", undefined, "sourceMode");      // WIRED: setMode — the ✓ is the R12.4 radio, now a marker element
   // ---- group 3 (4 rows) ----
   sep();
-  if (!hdr) item(I18N.m("Move to new window"), null, DIS_WIN);
+  if (!hdr) item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "openNewWindow");
   item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");         // WIRED: R6.2 — row 11 now, not row 1 (R38.12)
   item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");         // WIRED: R6.2 (R38.13)
-  item(I18N.m("Open in new window"), null, DIS_WIN + " — and this row COPIES the tab where the one above MOVES it (measured), so the two stay distinct");
+  item(I18N.m("Open in new window"), null, DIS_WIN + " — and this row COPIES the tab where the one above MOVES it (measured), so the two stay distinct", undefined, undefined, "openNewWindow");
   // ---- group 4 (6 rows) ----
   sep();
   item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); cmdRename(); }, undefined, undefined, undefined, "rename");        // WIRED: R24.2/R34 rename + the prompted link update
@@ -7520,10 +7507,7 @@ function navHistMenu(e, g, dir, btn) {
     String(tab.name).split("/").pop().replace(/[|\]:]/g, "");
   for (const i of idx) {
     const d = document.createElement("div");
-    const s = document.createElement("span");
-    s.className = "os-menu-icon";                     // file icon per row (recon §4, 18-menu-crop.png), drawn by the ONE shared wrapper
-    s.innerHTML = menuIcon("file");
-    d.appendChild(s);
+    d.appendChild(menuIconEl("file"));               // file icon per row (recon §4, 18-menu-crop.png), drawn by the ONE shared wrapper
     d.appendChild(document.createTextNode(String(tab.hist[i].n).split("/").pop()));
     d.onmousedown = ev => ev.stopPropagation();
     d.onclick = () => { closeMenu(); histGo(i - tab.hpos, h); };   // delta read at CLICK time
@@ -10793,10 +10777,7 @@ function canvasFileMenu(e, p) {             // right-click a .canvas row in the 
   item(I18N.m("Make a copy"), () => cvCopy(p), null, "makeCopy");
   const mv = document.createElement("div");
   mv.textContent = "Move file to...";
-  const mvi = document.createElement("span");
-  mvi.className = "menu-item-icon os-menu-icon";
-  mvi.innerHTML = menuIcon("moveFileTo");
-  mv.insertBefore(mvi, mv.firstChild);
+  mv.insertBefore(menuIconEl("moveFileTo"), mv.firstChild);
   m.appendChild(mv);
   mv.onmousedown = ev => ev.stopPropagation();
   mv.onclick = async () => {                // the menu stays open and becomes the folder list (the note menu's in-place picker)
@@ -11372,7 +11353,7 @@ function folderMenu(e, f) {                 // right-click an explorer folder ro
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
   if (CV_FOLDERMENU_FULL) folderMenuFull(item, sep, f);
-  else item(I18N.m("New canvas"), () => cmdNewCanvas(f));
+  else item(I18N.m("New canvas"), () => cmdNewCanvas(f), null, "newCanvas");
   m.dataset.mt = "folder:" + String(f).replace(/[|\]]/g, "");
   if (PMENU && PMENU.folderMenu) PMENU.folderMenu(m, f);   // plug-val: workspace "file-menu" rows for the TFolder, after a rule
   placeMenu(m, e.clientX, e.clientY);
@@ -15115,23 +15096,24 @@ function pRowMenu(li, btn, x, y) {
   const p = li.dataset.path, nm = vaultName(p);
   const m = document.createElement("div");
   m.id = "p-menu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", I18N.t("intro-menu-aria", { name: nm }));
-  const item = (id, key, fn) => {
+  const item = (id, key, fn, icon) => {
     const b = document.createElement("button");
     b.type = "button"; b.setAttribute("role", "menuitem"); b.tabIndex = -1; b.dataset.act = id;
+    if (icon) b.appendChild(menuIconEl(icon));
     const t = document.createElement("span"); t.textContent = I18N.t("intro-m-" + id); b.appendChild(t);
     if (key) { const k = document.createElement("kbd"); k.textContent = key; b.appendChild(k); b.setAttribute("aria-keyshortcuts", key); }
     b.onclick = e => { e.stopPropagation(); pMenuClose(id !== "rename"); fn(); };
     m.appendChild(b);
   };
   const sep = () => { const s = document.createElement("div"); s.className = "p-msep"; s.setAttribute("role", "separator"); m.appendChild(s); };
-  item("open", "Enter", () => openVault(p, true));
-  item("newwin", "", () => pOpenNew(p));
+  item("open", "Enter", () => openVault(p, true), "openInNewTab");
+  item("newwin", "", () => pOpenNew(p), "openNewWindow");
   sep();
-  item("reveal", "", () => pReveal(p));
-  item("copy", "", () => pCopy(p));
+  item("reveal", "", () => pReveal(p), "revealFileInNavigation");
+  item("copy", "", () => pCopy(p), "copyPath");
   sep();
-  item("rename", "F2", () => pRename(li));
-  item("forget", "", () => pForget(li));
+  item("rename", "F2", () => pRename(li), "rename");
+  item("forget", "", () => pForget(li), "delete");
   m.addEventListener("keydown", e => {
     const its = [...m.querySelectorAll('[role="menuitem"]')], i = its.indexOf(document.activeElement);
     if (e.key === "ArrowDown") its[(i + 1) % its.length].focus();

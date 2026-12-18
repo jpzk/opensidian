@@ -91,7 +91,10 @@
       ".canvas-edge-hex-input.is-invalid { outline: 1px solid var(--text-error, #e93147) }",
       ".canvas-edge-menu { position: absolute; z-index: 20; min-width: 170px; padding: 4px; background: var(--background-secondary, #262626);" +
         " border: 1px solid var(--background-modifier-border, #444); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.35) }",
-      ".canvas-edge-menu-item { padding: 4px 10px; border-radius: 4px; cursor: pointer; color: var(--text-normal, #ddd) }",
+      ".canvas-edge-menu-item { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 4px; cursor: pointer; color: var(--text-normal, #ddd) }",
+      ".canvas-edge-menu-item .os-menu-icon { flex: 0 0 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted, #aaa) }",
+      ".canvas-edge-menu-item .os-menu-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }",
+      ".canvas-edge-menu-item.is-warning .os-menu-icon { color: inherit }",
       ".canvas-edge-menu-item:hover { background: var(--background-modifier-hover, rgba(255,255,255,.08)) }",
     ].join("\n");
     document.head.appendChild(s);
@@ -521,14 +524,17 @@
     const m = el("div", "canvas-edge-menu", c.wrapperEl);
     m.dataset.kind = "drop";
     m.style.left = (q.x - r.left) + "px"; m.style.top = (q.y - r.top) + "px";
-    const item = (act, txt, fn) => {
-      const i = el("div", "canvas-edge-menu-item", m); i.dataset.act = act; i.textContent = txt;
+    const item = (act, txt, fn, icon) => {
+      const i = el("div", "canvas-edge-menu-item", m); i.dataset.act = act;
+      const ic = icon ? menuIconEl(icon) : null;
+      if (ic && ic.firstChild) i.appendChild(ic);
+      i.appendChild(document.createTextNode(txt));
       i.addEventListener("click", e => { e.stopPropagation(); closeMenu(c); fn(); });
     };
-    item("card", I18N.m("Add card"), () => add(c.createTextNode({ pos: place(250, 60), size: { width: 250, height: 60 }, save: false })));
+    item("card", I18N.m("Add card"), () => add(c.createTextNode({ pos: place(250, 60), size: { width: 250, height: 60 }, save: false })), "canvasAddCard");
     const pick = window.CanvasMenus && window.CanvasMenus.pickNote;
     if (pick) item("note", I18N.m("Add note from vault"), () => pick(c, path =>
-      add(c.createFileNode({ file: path, pos: place(400, 400), size: { width: 400, height: 400 }, save: false }))));
+      add(c.createFileNode({ file: path, pos: place(400, 400), size: { width: 400, height: 400 }, save: false }))), "canvasAddNote");
     for (const ty of ["pointerdown", "dblclick", "wheel"]) m.addEventListener(ty, e => e.stopPropagation());
     S.menu = m;
     ping(c);
@@ -552,15 +558,18 @@
     const p = pt(c, ev), w = c.wrapperEl, r = w.getBoundingClientRect();
     const m = el("div", "canvas-edge-menu", w);
     m.style.left = (ev.clientX - r.left) + "px"; m.style.top = (ev.clientY - r.top) + "px";
-    const item = (act, txt, fn) => {
-      const i = el("div", "canvas-edge-menu-item", m); i.dataset.act = act; i.textContent = txt;
+    const item = (act, txt, fn, icon) => {
+      const i = el("div", "canvas-edge-menu-item", m); i.dataset.act = act;
+      const ic = icon ? menuIconEl(icon) : null;
+      if (ic && ic.firstChild) i.appendChild(ic);
+      i.appendChild(document.createTextNode(txt));
       i.addEventListener("click", e => { e.stopPropagation(); closeMenu(c); fn(); });
       return i;
     };
     // edit first, navigation in the middle, the destructive action last
-    if (!c.readonly) item("label", I18N.m("Edit label"), () => { select(c, id); openLabel(c, id); });
-    item("follow", I18N.m("Follow connection"), () => follow(c, id, p));
-    if (!c.readonly) item("del", I18N.m("Remove"), () => removeEdge(c, id)).classList.add("is-warning");   // #471: red, as stock
+    if (!c.readonly) item("label", I18N.m("Edit label"), () => { select(c, id); openLabel(c, id); }, "editLabel");
+    item("follow", I18N.m("Follow connection"), () => follow(c, id, p), "followConnection");
+    if (!c.readonly) item("del", I18N.m("Remove"), () => removeEdge(c, id), "remove").classList.add("is-warning");   // #471: red, as stock
     for (const ty of ["pointerdown", "dblclick", "wheel"]) m.addEventListener(ty, e => e.stopPropagation());
     S.menu = m;
     select(c, id);

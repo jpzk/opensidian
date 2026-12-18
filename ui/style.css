@@ -1195,8 +1195,11 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-menu { position: fixed; z-index: 11; min-width: 210px; padding: 4px; box-sizing: border-box; display: flex; flex-direction: column;
           background: var(--pk-menu); color: var(--pk-ink); border: 1px solid var(--pk-line); border-radius: 8px;
           box-shadow: 0 8px 24px var(--pk-shadow); font-size: 13px }
-#p-menu [role="menuitem"] { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%;
+#p-menu [role="menuitem"] { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%;
           padding: 5px 10px; border: 0; border-radius: 4px; background: none; cursor: pointer; text-align: start; white-space: nowrap }
+#p-menu [role="menuitem"] > span:not(.os-menu-icon) { flex: 1 1 auto }
+#p-menu .os-menu-icon { flex: 0 0 16px; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--pk-muted) }
+#p-menu .os-menu-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
 #p-menu [role="menuitem"]:is(:hover, :focus) { background: var(--pk-hover) }
 #p-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--pk-focus); outline-offset: -2px }
 #p-menu [data-act="forget"] { color: var(--accent-red, #e5484d) }
