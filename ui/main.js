@@ -16000,6 +16000,7 @@ function buildSettingsNav() {
     const d = document.createElement("div");
     d.className = "snavi vertical-tab-nav-item";   /* #328: stock nav item classes, so theme .vertical-tab-nav-item(.is-active) rules match */
     d.textContent = I18N.tk("snav-" + e.id, e.entry);
+    d.insertBefore(snavIconEl(e.id), d.firstChild);   /* #604: its icon (ui/icons.js SNAV_ICON), span.snavi-icon on the inline-start side */
     d.dataset.pane = e.id; d.tabIndex = 0;
     d.onclick = () => showSettingsPage(e.id);
     d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); showSettingsPage(e.id); } };
