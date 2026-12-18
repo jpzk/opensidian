@@ -447,3 +447,99 @@ fn corpus_coverage() {
     println!("COVERAGE\taccepted {acc}/{total} = {:.1}%", acc as f64 * 100.0 / total.max(1) as f64);
     println!("RENDER\tdone {done} error {errs}");
 }
+
+/// Differential compat run against real Templater 2.26.0 (box only, ignored by default):
+/// TPL_ORACLE = the oracle's oracle-out dir (meta.tsv + <name>.out|.err), TPL_ORACLE_IN = its oracle-in.json.
+/// Same target note, template path, pinned clock, answers and file times as the oracle run (bin/oracle/main.js).
+/// MATCH = byte-identical output; BOTHERR = both fail visibly (nothing inserted); anything else is a MISMATCH.
+pub(crate) const ORACLE_TARGET: &str = "---\nstatus: draft\nn: 3\nlist:\n  - x\n  - y\n---\n#a body\n";
+pub(crate) fn oracle_ctx(vault_abs: &str, ctime: i64, mtime: i64) -> Ctx {
+    let mut c = ctx();
+    c.vault_abs = vault_abs.into();
+    c.target.content = ORACLE_TARGET.into();
+    c.target.ctime_ms = ctime;
+    c.target.mtime_ms = mtime;
+    c.selection = String::new();
+    c.run_mode = 1;
+    c
+}
+pub(crate) fn oracle_host(src: &str) -> MemHost {
+    let mut m = HashMap::new();
+    m.insert("Templates/T.md".to_string(), src.to_string());
+    m.insert("Inbox/My Note.md".to_string(), ORACLE_TARGET.to_string());
+    m.insert("Plugin host.md".to_string(), "# Plugin host\n".to_string());
+    MemHost(m)
+}
+/// render with the oracle's scripted answers (prompt k -> "answer<k>", suggester -> first item)
+pub(crate) fn render_answered(src: &str, mut c: Ctx, h: &MemHost) -> Outcome {
+    let mut res = render(src, &c, h);
+    for _ in 0..30 {
+        match &res {
+            Outcome::NeedInput(InputReq::Prompt { k, .. }) => c.answers.push(Answer::Text(Some(format!("answer{k}")))),
+            Outcome::NeedInput(InputReq::Suggest { multi: false, .. }) => c.answers.push(Answer::Pick(Some(0))),
+            Outcome::NeedInput(InputReq::Suggest { multi: true, .. }) => c.answers.push(Answer::Picks(Some(vec![0]))),
+            _ => break,
+        }
+        res = render(src, &c, h);
+    }
+    res
+}
+
+#[test]
+#[ignore]
+fn corpus_compare() {
+    let (Ok(odir), Ok(inp)) = (std::env::var("TPL_ORACLE"), std::env::var("TPL_ORACLE_IN")) else { return };
+    let input: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&inp).unwrap()).unwrap();
+    let meta = std::fs::read_to_string(format!("{odir}/meta.tsv")).unwrap();
+    let mut vault_abs = String::new();
+    let mut times: HashMap<String, (i64, i64)> = HashMap::new();
+    for l in meta.lines() {
+        let f: Vec<&str> = l.split('\t').collect();
+        if f[0] == "#vault_abs" {
+            vault_abs = f[1].to_string();
+        } else if !f[0].starts_with('#') && f.len() >= 4 {
+            times.insert(f[0].to_string(), (f[2].parse().unwrap_or(0), f[3].parse().unwrap_or(0)));
+        }
+    }
+    let lim = Limits::default();
+    let (mut n, mut matched, mut botherr, mut mism, mut refused) = (0, 0, 0, 0, 0);
+    for it in &input {
+        let name = it["name"].as_str().unwrap();
+        let src = it["src"].as_str().unwrap();
+        let Some(&(ct, mt)) = times.get(name) else {
+            println!("NOORACLE\t{name}");
+            continue;
+        };
+        let h = oracle_host(src);
+        if check(src, &h, &lim).is_err() {
+            refused += 1;
+            println!("REFUSED\t{name}");
+            continue;
+        }
+        n += 1;
+        let theirs_ok = std::fs::read(format!("{odir}/{name}.out")).ok().map(|b| String::from_utf8_lossy(&b).to_string());
+        let theirs_err = std::fs::read_to_string(format!("{odir}/{name}.err")).ok();
+        let c = oracle_ctx(&vault_abs, ct, mt);
+        let s2 = src.to_string();
+        let ours = with_big_stack(move || render_answered(&s2, c, &oracle_host(&s2)));
+        match (&ours, &theirs_ok, &theirs_err) {
+            (Outcome::Done { output, .. }, Some(t), _) if output == t => matched += 1,
+            (Outcome::Error { .. } | Outcome::Refused(_), None, Some(_)) => {
+                botherr += 1;
+                println!("BOTHERR\t{name}\tours={:?}\ttheirs={}", ours, theirs_err.as_deref().unwrap_or("").replace('\n', " "));
+            }
+            _ => {
+                mism += 1;
+                let o = match &ours {
+                    Outcome::Done { output, .. } => output.clone(),
+                    x => format!("<<{x:?}>>"),
+                };
+                let t = theirs_ok.clone().unwrap_or_else(|| format!("<<ERR {}>>", theirs_err.clone().unwrap_or_default()));
+                let (ol, tl): (Vec<&str>, Vec<&str>) = (o.split('\n').collect(), t.split('\n').collect());
+                let i = (0..ol.len().max(tl.len())).find(|&i| ol.get(i) != tl.get(i)).unwrap_or(0);
+                println!("MISMATCH\t{name}\tline{}\tours={:?}\ttheirs={:?}", i + 1, ol.get(i).unwrap_or(&"<EOF>"), tl.get(i).unwrap_or(&"<EOF>"));
+            }
+        }
+    }
+    println!("COMPAT\tchecked {n} match {matched} botherr {botherr} mismatch {mism} refused-now {refused}");
+}
