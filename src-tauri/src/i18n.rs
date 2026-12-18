@@ -402,6 +402,32 @@ mod tests {
         assert!(bad.is_empty(), "menu titles not extracted: {bad:?}");
     }
 
+    /// The editor Paragraph submenu's six headings are real translated rows, each
+    /// with its own id (menu-heading-1..6), in every supported locale, and the
+    /// six labels are distinct so the list never shows six identical words.
+    #[test]
+    fn heading_menu_rows_exist_and_are_distinct_in_every_locale() {
+        let mut bad = vec![];
+        for (lang, _, _) in LANGS {
+            let mut seen = Vec::new();
+            for n in 1..=6 {
+                let id = format!("menu-heading-{n}");
+                let got = tr(lang, &id, &[]);
+                if got == id || got.trim().is_empty() {
+                    bad.push(format!("{lang} {id}: missing or falls back to id ({got:?})"));
+                }
+                if *lang == "en" && got != format!("Heading {n}") {
+                    bad.push(format!("en {id}: {got:?} != Heading {n}"));
+                }
+                if seen.contains(&got) {
+                    bad.push(format!("{lang} {id}: duplicate label {got:?}"));
+                }
+                seen.push(got);
+            }
+        }
+        assert!(bad.is_empty(), "heading row translations:\n{}", bad.join("\n"));
+    }
+
     /// app-i18n phase B: the RTL set is exactly ar fa he ur; LTR languages never get dir=rtl;
     /// the webview takes the set from the boot data (one source) and sets/clears <html dir>
     #[test]

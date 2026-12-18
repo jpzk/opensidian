@@ -35,6 +35,13 @@
     edit: I('<path d="M10.6 2.7a1.6 1.6 0 0 1 2.3 2.3l-7.6 7.6-3 .9.9-3z"/>'),
     image: I('<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><circle cx="6" cy="6.8" r="1"/><path d="M13.5 10.5l-3-3-6.5 5"/>'),
   };
+  const ARRANGE_ICON = {
+    "align-left": "canvasAlignLeft", "align-centre": "canvasAlignCentre", "align-right": "canvasAlignRight",
+    "align-top": "canvasAlignTop", "align-middle": "canvasAlignMiddle", "align-bottom": "canvasAlignBottom",
+    "distribute-horizontal": "canvasDistributeHorizontal", "distribute-vertical": "canvasDistributeVertical",
+    "arrange-row": "canvasArrangeRow", "arrange-column": "canvasArrangeColumn", "arrange-grid": "canvasArrangeGrid",
+    "justify-horizontal": "canvasJustifyHorizontal", "justify-vertical": "canvasJustifyVertical",
+  };
   const IMG = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"]);
   const AUD = new Set(["mp3", "wav", "m4a", "ogg", "3gp", "flac"]);
   const VID = new Set(["mp4", "webm", "ogv", "mov", "mkv"]);
@@ -689,6 +696,7 @@
       const need = key.startsWith("distribute") ? 3 : 2;
       m.addItem(i => {
         i.setTitle(NAMES[key]);
+        if (ARRANGE_ICON[key]) i.setIcon(MENU_ICON[ARRANGE_ICON[key]]);
         if (kids.length < need) i.setDisabled(true);
         i.onClick(() => {
           if (kids.length < need) return;

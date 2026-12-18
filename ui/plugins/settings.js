@@ -118,19 +118,24 @@
   /* ---- nav: Options > Community plugins, then the per-plugin group ---- */
   function nav(n) {
     for (const d of [...n.querySelectorAll("[data-cp]")]) d.remove();
+    /* the row's glyph: the ONE shared Lucide wrapper (ui/icons.js). The settings
+       nav's table (SNAV_ICON, in ui/icons.js) gives every app entry its glyph; a
+       PLUGIN's own icon name (SettingTab.icon) keeps the plugin API's setIcon. */
     const entry = (pane, text, icon) => {
       const d = el("div", "snavi vertical-tab-nav-item", text);   /* #328: stock nav item class */
-      /* top5-func: a plugin tab that set SettingTab.icon shows it before its name (data-icon = the name).
-         #604: every other entry gets its own glyph from ui/icons.js SNAV_ICON (pane id -> static table); a
-         plugin tab without an icon gets the neutral SNAV_ICON_PLUGIN. Same span.snavi-icon either way. */
-      /* known = an id getIconIds lists (setIcon strips "lucide-" the same way); an unknown name would get setIcon's
-         default rectangle, so it takes the neutral fallback instead (PR #605 review) */
-      const api = host.api, nm = icon == null ? "" : String(icon).replace(/^lucide-/, "");
-      const known = nm !== "" && api && typeof api.setIcon === "function" && typeof api.getIconIds === "function" && api.getIconIds().includes(nm);
-      if (known) {
-        const i = el("span", "snavi-icon"); i.setAttribute("aria-hidden", "true"); api.setIcon(i, String(icon));
-        d.insertBefore(i, d.firstChild);
-      } else if (typeof snavIconEl === "function") d.insertBefore(snavIconEl(pane), d.firstChild);
+      const key = SNAV_ICON[pane];
+      if (key) d.insertBefore(navIconEl(key), d.firstChild);
+      else {
+        /* top5-func: a plugin tab that set SettingTab.icon shows it before its name (data-icon = the name).
+           #604/#605: an id getIconIds lists is drawn through setIcon; an unknown name takes the
+           neutral plugin glyph from our registry instead of setIcon's default rectangle. */
+        const api = host.api, nm = icon == null ? "" : String(icon).replace(/^lucide-/, "");
+        const known = nm !== "" && api && typeof api.setIcon === "function" && typeof api.getIconIds === "function" && api.getIconIds().includes(nm);
+        if (known) {
+          const i = el("span", "snavi-icon"); i.setAttribute("aria-hidden", "true"); api.setIcon(i, String(icon));
+          d.insertBefore(i, d.firstChild);
+        } else d.insertBefore(navIconEl("settingsCommunityPlugins"), d.firstChild);
+      }
       d.dataset.pane = pane; d.dataset.cp = "1"; d.tabIndex = 0;
       d.onclick = () => showSettingsPage(pane);
       d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); showSettingsPage(pane); } };
