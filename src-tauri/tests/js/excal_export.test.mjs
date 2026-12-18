@@ -116,7 +116,9 @@ const v = new EX.ExcalidrawView({ updateHeader() {} });
 v.path = "Drawings/Plan.excalidraw";
 v.containerEl.hidden = true;                          // its own [exc:] token is not under test here
 let dialogOpen = false;
-v.hostEl.querySelector = s => (s === ".ImageExportModal" && dialogOpen ? {} : null);
+// upstream portals the dialog to document.body: "open" is the editor state appState.openDialog (rB1 on the box)
+v.api = { getAppState: () => ({ openDialog: dialogOpen ? { name: "imageExport" } : null }) };
+v.hostEl.querySelector = () => null;      // never inside the host element
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const save = (bytes, type, name) => {                   // what upstream's legacy fileSave does
   const a = new HTMLAnchorElement();

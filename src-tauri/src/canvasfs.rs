@@ -1174,7 +1174,7 @@ mod tests {
         assert!(main_rs[main_rs.find("generate_handler![").unwrap()..].contains("excal_io, excal_font,"), "excal_font not registered");
         assert_eq!(js.matches("deps.exportImage(").count(), 1, "one writer");
         assert!(!js.contains("canvas_attach") && !js.contains("showSaveFilePicker"));
-        assert!(js.contains("v.hostEl.querySelector(\".ImageExportModal\")"), "capture not scoped to the dialog");
+        assert!(js.contains("s.openDialog && s.openDialog.name === \"imageExport\"") && js.contains("expOpen(v)) return v;"), "capture not scoped to the dialog");
         assert!(js.contains("installProbe(); installExport();"), "capture not installed with the probe");
         assert!(js.contains("if (ext === \".svg\") bytes = new TextEncoder().encode(cleanSvg("), "SVG not cleaned");
         assert!(js.contains("if (!/^EEXIST/.test(errText(e)) || i >= EXPORT_TRIES) throw e;"), "only EEXIST moves on to the next name");

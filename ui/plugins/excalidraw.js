@@ -422,7 +422,7 @@
       } catch (_) {}
     }
     /* goal excal-export (#606): see exportName above. Two global hooks, installed once with the probe and inert
-       unless an Excalidraw view of ours has its Export image dialog (.ImageExportModal) open:
+       unless an Excalidraw view of ours has its Export image dialog open (appState.openDialog, see expOpen):
        - URL.createObjectURL remembers a Blob made while such a dialog is open (at most 8, dropped on revoke);
        - HTMLAnchorElement.click on a <a download> whose href is one of those blob: URLs goes to that view's
          exportImage instead of the (unhandled) browser download. Every other click / URL is untouched.
@@ -431,8 +431,14 @@
          upstream could not inline the fonts of an SVG export. Read-only, never a vault file, never the network. */
     const expBlobs = new Map();
     const exp = { n: 0, last: "-" };
+    /* upstream renders its Modal through a portal into a <div class="excalidraw excalidraw-modal-container"> appended
+       to document.body (no parentSelector), NOT inside the editor's host element -> "is the Export image dialog open"
+       is the editor's own state (appState.openDialog.name === "imageExport"), per view */
+    const expOpen = v => {
+      try { const s = v && v.api ? v.api.getAppState() : null; return !!(s && s.openDialog && s.openDialog.name === "imageExport"); } catch (_) { return false; }
+    };
     const exportView = () => {
-      for (const v of views) { try { if (v.hostEl && v.hostEl.isConnected && v.hostEl.querySelector(".ImageExportModal")) return v; } catch (_) {} }
+      for (const v of views) { try { if (v.hostEl && v.hostEl.isConnected && expOpen(v)) return v; } catch (_) {} }
       return null;
     };
     let expHooked = false;
@@ -935,8 +941,9 @@
       /* goal excal-export census [exdlg:png@x,y|svg@x,y|clip@x,y] while this view's Export image dialog is open: the
          centres of its buttons in upstream order (PNG, SVG, then Copy to clipboard when the webview offers it) */
       expTok() {
-        let m = null; try { m = this.hostEl && this.hostEl.querySelector(".ImageExportModal"); } catch (_) { m = null; }
-        if (!m) return "";
+        if (!expOpen(this)) return "";
+        let m = null; try { m = document.querySelector(".excalidraw-modal-container .ImageExportModal"); } catch (_) { m = null; }
+        if (!m) return " [exdlg:]";
         const names = ["png", "svg", "clip"], out = [];
         const bs = m.querySelectorAll(".ImageExportModal__settings__buttons__button");
         for (let i = 0; i < bs.length && i < names.length; i++) {
