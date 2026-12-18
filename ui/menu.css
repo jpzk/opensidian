@@ -39,20 +39,22 @@
 .menu[data-om] .menu-item.mod-open:not(.selected) { background-color: var(--background-modifier-hover, var(--border)) }
 .menu[data-om] .menu-item.is-disabled { color: var(--text-faint, var(--text-chrome-muted)); cursor: default }
 .menu[data-om] .menu-item.is-warning { color: var(--text-error, var(--accent-red)) }
-/* the destructive row's GLYPH takes the row's ink: the trash is red wherever it
-   is drawn, not the muted grey every other row's icon wears. */
-.menu[data-om] .menu-item.is-warning .menu-item-icon { color: inherit }
 .menu[data-om] .menu-item-title { flex: 1 1 auto }
-/* ONE icon box for every menu row: 16 px, the shared Lucide stroke (1.75), the
-   same alignment. The glyph's own size comes from the shared wrapper (ui/icons.js),
-   so no row scales its icon on its own. */
+/* ONE icon box for every menu row: the 16 px icon token, the shared Lucide
+   stroke, the same alignment. The glyph's own size comes from the shared
+   wrapper (ui/icons.js), so no row scales its icon on its own. */
 .menu[data-om] .menu-item-icon {
   flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
-  width: 16px; height: 16px;
+  width: var(--icon-m, 16px); height: var(--icon-m, 16px);
   color: var(--icon-color, var(--text-muted, var(--text-chrome-muted)));
 }
-.menu[data-om] .menu-item-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
+.menu[data-om] .menu-item-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 .menu[data-om] .menu-item.is-disabled .menu-item-icon { color: var(--text-faint, var(--text-chrome-muted)) }
+/* the destructive row's GLYPH takes the row's ink: the trash is red wherever it
+   is drawn, not the muted grey every other row's icon wears. This rule must stay
+   AFTER the disabled-icon rule: a disabled Delete row is still a warning row, so
+   its glyph takes the row's warning ink too. */
+.menu[data-om] .menu-item.is-warning .menu-item-icon { color: inherit }
 .menu[data-om] .menu-item-icon.mod-submenu { margin-inline-start: auto }
 .menu[data-om] .menu-item-icon.mod-checked { margin-inline-start: auto }   /* #214: the radio mark sits at the row's right end */
 .menu[data-om] .menu-separator {
