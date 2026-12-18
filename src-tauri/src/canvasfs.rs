@@ -1169,7 +1169,7 @@ mod tests {
         let js = include_str!("../../ui/plugins/excalidraw.js");
         let main_js = include_str!("../../ui/main.js");
         let main_rs = include_str!("main.rs");
-        assert!(main_js.contains("exportImage: (p, dataB64) => inv(\"excal_io\", { op: \"export\", path: p, data: dataB64 }),"));
+        assert!(main_js.contains("exportImage: async (p, dataB64) => {\n          const wrote = await inv(\"excal_io\", { op: \"export\", path: p, data: dataB64 });\n          try { await refreshTree(); }"));
         assert!(main_js.contains("font: rel => inv(\"excal_font\", { path: rel }),"));
         assert!(main_rs[main_rs.find("generate_handler![").unwrap()..].contains("excal_io, excal_font,"), "excal_font not registered");
         assert_eq!(js.matches("deps.exportImage(").count(), 1, "one writer");

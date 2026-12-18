@@ -9895,7 +9895,11 @@ let EXCAL = null;
         net: { get: () => inv("excal_net_get"), set: on => inv("excal_net_set", { on: on === true }) },
         // goal excal-export (#606): Export image -> a NEW .png / .svg in the vault (excal_io export: create-new only,
         // vault-confined, SVG without remote references); font = a bundled font's bytes for the SVG (excal_font)
-        exportImage: (p, dataB64) => inv("excal_io", { op: "export", path: p, data: dataB64 }),
+        exportImage: async (p, dataB64) => {
+          const wrote = await inv("excal_io", { op: "export", path: p, data: dataB64 });
+          try { await refreshTree(); } catch (_) {}   // the new file shows in the explorer at once (as a new canvas)
+          return wrote;
+        },
         font: rel => inv("excal_font", { path: rel }),
         // the one way out (Browse libraries / an element link, network ON only): open_external, scheme re-checked in Rust
         openExternal: url => inv("open_external", { url }),
