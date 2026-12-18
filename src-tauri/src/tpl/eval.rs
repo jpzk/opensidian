@@ -238,6 +238,9 @@ pub struct Interp<'a> {
     progs: Vec<Rc<Vec<Stmt>>>,
     pub now: Dt,
     frontmatter: V,
+    /// target path as Templater sees it after pending rename/move ops (oracle 368/373:
+    /// tp.file.folder() after tp.file.move reports the NEW folder; the real move stays a pending op)
+    tpath: String,
 }
 
 impl<'a> Interp<'a> {
@@ -262,6 +265,7 @@ impl<'a> Interp<'a> {
             progs: Vec::new(),
             now,
             frontmatter,
+            tpath: ctx.target.path.clone(),
         }
     }
 
@@ -373,6 +377,11 @@ impl<'a> Interp<'a> {
             Sk::EmitText(t) => self.append_tr(env, V::str(t.as_str()), line),
             Sk::EmitExpr(e) => {
                 let v = self.eval_top(e, env)?;
+                // oracle D23:49: `<% moment(..) %>` emits moment's toString(), not valueOf()
+                let v = match v {
+                    V::Moment(_) => V::str(self.to_s(&v, line)?),
+                    v => v,
+                };
                 self.append_tr(env, v, line)
             }
             Sk::Expr(e) => {
@@ -2483,7 +2492,7 @@ impl<'a> Interp<'a> {
             ("tp.file", "content") => V::str(c.target.content.as_str()),
             ("tp.file", "tags") => V::arr(c.target.tags.iter().map(|t| V::str(t.as_str())).collect()),
             ("tp.config", "template_file") => V::File(Rc::new(FileRec { path: c.template_path.clone() })),
-            ("tp.config", "target_file") => V::File(Rc::new(FileRec { path: c.target.path.clone() })),
+            ("tp.config", "target_file") => V::File(Rc::new(FileRec { path: self.tpath.clone() })),
             ("tp.config", "active_file") => match &c.active_path {
                 Some(p) => V::File(Rc::new(FileRec { path: p.clone() })),
                 None => V::Undef,
@@ -2532,22 +2541,28 @@ impl<'a> Interp<'a> {
         })
     }
 
+    /// tp.date.now/weekday reference: moment(reference, reference_format) unconditionally
+    /// (no args = now; undefined ref + format = Invalid date, oracle D32/D34; ""/null = Invalid
+    /// date, D30/D31); only a TRUTHY reference that fails to parse is a visible error (D33/D36/D38).
+    fn date_reference(&mut self, r: V, f: V, line: u32) -> R<Dt> {
+        let check = r.truthy();
+        let d = match (&r, &f) {
+            (V::Str(s), _) if s.is_empty() => Dt::invalid(),
+            _ => self.moment_create(&[r, f], line)?,
+        };
+        if check && !d.is_valid() {
+            return Err(Fail::Throw(V::str("Invalid reference date format, try specifying one with the argument 'reference_format'"), line).into());
+        }
+        Ok(d)
+    }
+
     fn call_tp(&mut self, ns: &str, name: &str, args: Vec<V>, line: u32) -> R<V> {
         let a = |i: usize| args.get(i).cloned().unwrap_or(V::Undef);
         let c = self.ctx;
         Ok(match (ns, name) {
             ("tp.date", "now") => {
                 let fmt = self.date_fmt(&a(0), "YYYY-MM-DD", line)?;
-                let base = match (a(2), a(3)) {
-                    (V::Undef, _) => self.now,
-                    (r, f) => {
-                        let d = self.moment_create(&[r, f], line)?;
-                        if !d.is_valid() {
-                            return Err(Fail::Throw(V::str("Invalid reference date format, try specifying one with the argument 'reference_format'"), line).into());
-                        }
-                        d
-                    }
-                };
+                let base = self.date_reference(a(2), a(3), line)?;
                 let du = match a(1) {
                     V::Undef => Duration::default(),
                     V::Num(n) => Duration::of(n, "days"),
@@ -2565,7 +2580,7 @@ impl<'a> Interp<'a> {
                 let fmt = self.date_fmt(&a(0), "YYYY-MM-DD", line)?;
                 // moment(reference, reference_format) unconditionally: no reference = now, a format
                 // without a reference = Invalid date (oracle 566)
-                let base = self.moment_create(&[a(2), a(3)], line)?;
+                let base = self.date_reference(a(2), a(3), line)?;
                 let w = self.to_num(&a(1), line)?;
                 self.mkstr(base.set("weekday", w).format(&fmt))?
             }
@@ -2584,8 +2599,9 @@ impl<'a> Interp<'a> {
             }
             ("tp.file", "folder") => {
                 let abs = a(0).truthy();
-                let parent = match c.target.path.rfind('/') {
-                    Some(i) => &c.target.path[..i],
+                let tp = self.tpath.clone();
+                let parent = match tp.rfind('/') {
+                    Some(i) => &tp[..i],
                     None => "",
                 };
                 V::str(if abs {
@@ -2600,9 +2616,9 @@ impl<'a> Interp<'a> {
             }
             ("tp.file", "path") => {
                 if a(0).truthy() {
-                    V::str(c.target.path.as_str())
+                    V::str(self.tpath.as_str())
                 } else {
-                    V::str(format!("{}/{}", c.vault_abs, c.target.path))
+                    V::str(format!("{}/{}", c.vault_abs, self.tpath))
                 }
             }
             ("tp.file", "selection") => V::str(c.selection.as_str()),
@@ -2678,6 +2694,11 @@ impl<'a> Interp<'a> {
                 if t.is_empty() || t.contains('/') || !vault_path_ok(&t) {
                     return unsup(line, format!("invalid new title {t:?}"));
                 }
+                let ext = ext_of(&self.tpath).to_string();
+                self.tpath = match self.tpath.rfind('/') {
+                    Some(i) => format!("{}/{}{}", &self.tpath[..i], t, ext),
+                    None => format!("{t}{ext}"),
+                };
                 self.push_op(Op::Rename { new_title: t }, line)?;
                 // Templater's rename/move resolve to "" (oracle 066/107/291 print nothing)
                 V::str("")
@@ -2692,6 +2713,7 @@ impl<'a> Interp<'a> {
                 if !a(1).is_nullish() {
                     return unsup(line, "tp.file.move() of another file");
                 }
+                self.tpath = format!("{}{}", p, ext_of(&self.tpath));
                 self.push_op(Op::Move { new_path: p }, line)?;
                 V::str("")
             }
@@ -2971,4 +2993,13 @@ pub fn vault_path_ok(p: &str) -> bool {
         return false;
     }
     p.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != ".." && !seg.starts_with('.'))
+}
+
+/// ".md" part of a vault path ("" if none): Templater keeps the extension on rename/move
+fn ext_of(p: &str) -> &str {
+    let base = p.rsplit('/').next().unwrap_or(p);
+    match base.rfind('.') {
+        Some(i) if i > 0 => &base[i..],
+        _ => "",
+    }
 }

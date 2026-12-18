@@ -1383,9 +1383,9 @@ mod tests {
         assert_eq!(at(2024, 3, 31, 0, 0, 0, 0).subtract(1.0, "M").format(F), "2024-02-29 00:00:00.000");
         assert_eq!(at(2024, 2, 29, 0, 0, 0, 0).add(1.0, "y").format(F), "2025-02-28 00:00:00.000");
         assert_eq!(at(2024, 5, 31, 0, 0, 0, 0).add(1.0, "Q").format(F), "2024-08-31 00:00:00.000");
-        // days before months: Jan 30 + (1 month + 1 day) = Jan 31 -> Feb 29
+        // months before days (oracle: moment 2.31 via Templater): Jan 30 +1M = Feb 29, +1d = Mar 1
         let du = Duration { ms: 0.0, days: 1.0, months: 1.0 };
-        assert_eq!(at(2024, 1, 30, 0, 0, 0, 0).add_duration(&du, 1.0).format("YYYY-MM-DD"), "2024-02-29");
+        assert_eq!(at(2024, 1, 30, 0, 0, 0, 0).add_duration(&du, 1.0).format("YYYY-MM-DD"), "2024-03-01");
         // fractional days are rounded (half away from zero)
         assert_eq!(at(2024, 1, 1, 0, 0, 0, 0).add(1.5, "d").format("YYYY-MM-DD"), "2024-01-03");
         assert_eq!(at(2024, 1, 3, 0, 0, 0, 0).add(-1.5, "d").format("YYYY-MM-DD"), "2024-01-01");
@@ -1456,7 +1456,8 @@ mod tests {
     #[test]
     fn unsupported_parse_token_is_an_error() {
         let now = at(2026, 12, 18, 0, 0, 0, 0);
-        assert_eq!(Dt::parse("2024-W03", "GGGG-[W]WW", false, &now), Err("GGGG".to_string()));
+        assert_eq!(Dt::parse("2024-W03", "GGGG-[W]WW", false, &now).unwrap().format("YYYY-MM-DD"), "2024-01-15");
+        assert_eq!(Dt::parse("AD 2024", "NNNN YYYY", false, &now), Err("NNNN".to_string()));
         assert!(Dt::parse("2024-01-15", "YYYY-MM-DD", true, &now).unwrap().is_valid());
         assert!(!Dt::parse("2024-1-15", "YYYY-MM-DD", true, &now).unwrap().is_valid());
         assert!(!Dt::parse("2024-01-15x", "YYYY-MM-DD", true, &now).unwrap().is_valid());
