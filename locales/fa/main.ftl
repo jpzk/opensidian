@@ -827,3 +827,6 @@ ui-st-words-one = { $count } واژه
 ui-st-words-other = { $count } واژه
 ui-st-chars-one = { $count } نویسه
 ui-st-chars-other = { $count } نویسه
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = قلم
+ui-graph-font-default = پیش‌فرض

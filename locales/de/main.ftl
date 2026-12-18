@@ -827,3 +827,6 @@ ui-st-words-one = { $count } Wort
 ui-st-words-other = { $count } Wörter
 ui-st-chars-one = { $count } Zeichen
 ui-st-chars-other = { $count } Zeichen
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Schrift
+ui-graph-font-default = Standard

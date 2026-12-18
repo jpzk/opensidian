@@ -827,3 +827,6 @@ ui-st-words-one = { $count } คำ
 ui-st-words-other = { $count } คำ
 ui-st-chars-one = { $count } อักขระ
 ui-st-chars-other = { $count } อักขระ
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = ฟอนต์
+ui-graph-font-default = ค่าเริ่มต้น

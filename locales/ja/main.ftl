@@ -823,3 +823,6 @@ ui-st-words-one = { $count } 語
 ui-st-words-other = { $count } 語
 ui-st-chars-one = { $count } 文字
 ui-st-chars-other = { $count } 文字
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = フォント
+ui-graph-font-default = デフォルト

@@ -827,3 +827,6 @@ ui-st-words-one = { $count } מילה
 ui-st-words-other = { $count } מילים
 ui-st-chars-one = { $count } תו
 ui-st-chars-other = { $count } תווים
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = גופן
+ui-graph-font-default = ברירת מחדל

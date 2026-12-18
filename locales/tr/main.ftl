@@ -827,3 +827,6 @@ ui-st-words-one = { $count } kelime
 ui-st-words-other = { $count } kelime
 ui-st-chars-one = { $count } karakter
 ui-st-chars-other = { $count } karakter
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Yazı tipi
+ui-graph-font-default = Varsayılan

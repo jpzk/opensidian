@@ -827,3 +827,6 @@ ui-st-words-one = { $count } mot
 ui-st-words-other = { $count } mots
 ui-st-chars-one = { $count } caractère
 ui-st-chars-other = { $count } caractères
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Police
+ui-graph-font-default = Par défaut

@@ -823,3 +823,6 @@ ui-st-words-one = Слова: { $count }
 ui-st-words-other = Слова: { $count }
 ui-st-chars-one = Символы: { $count }
 ui-st-chars-other = Символы: { $count }
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Шрифт
+ui-graph-font-default = По умолчанию
