@@ -118,7 +118,8 @@ fn graph_card_font_selector_is_wired() {
     // the row lives in the Display section, between the sliders and Animate
     let disp = src.lines().find(|l| l.trim_start().starts_with("display: gcToggle(\"showArrow\"")).expect("display section");
     assert!(disp.contains("gcFontRow()"), "Font row not in Display: {disp}");
-    let row = src.lines().find(|l| l.starts_with("const gcFontRow = ")).expect("gcFontRow");
+    // the row template spans two source lines: take the whole statement up to its closing `;`
+    let row = src.split("\nconst gcFontRow = ").nth(1).expect("gcFontRow").split("</div></div>';").next().unwrap();
     assert!(row.contains("data-i18n=\"ui-graph-font\"") && row.contains("chT(\"ui-graph-font\", \"Font\")"), "Font label not translated: {row}");
     // the select is named for screen readers like its visible label, live across language switches
     assert!(row.contains("data-i18n-aria-label=\"ui-graph-font\""), "Font select has no accessible name: {row}");
