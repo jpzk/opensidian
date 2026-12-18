@@ -13387,7 +13387,7 @@ const gcSlider = (k, label, lo, hi, step, cls) => '<div class="setting-item mod-
   '<div class="gf-ctl"><span class="slider-value"></span><input class="slider" type="range" min="' + lo + '" max="' + hi + '" step="' + step + '"></div></div>';
 // #603: Display ▸ Font. The options are filled by gfFontOpts (textContent/value, never markup)
 const gcFontRow = () => '<div class="setting-item mod-dropdown" data-k="font"><div class="setting-item-name" data-i18n="ui-graph-font">' + chT("ui-graph-font", "Font") + '</div>' +
-  '<div class="gf-ctl"><select class="sctl dropdown live gf-font"></select></div></div>';
+  '<div class="gf-ctl"><select class="sctl dropdown live gf-font" data-i18n-aria-label="ui-graph-font"></select></div></div>';
 const gcToggle = (k, label, cls) => '<div class="setting-item mod-toggle' + (cls ? " " + cls : "") + '" data-k="' + k + '"><div class="setting-item-name">' + label + '</div>' +
   '<div class="checkbox-container" role="switch" tabindex="0"></div></div>';
 function gfPanel(g) {              // built once per group, lives in .content beside the canvas; gcBind points it at a scope
@@ -13484,6 +13484,7 @@ function gfPanel(g) {              // built once per group, lives in .content be
   { // #603 Font: one value per vault, so the global AND the local card write graph.json directly
     // (gfSave, not s.save: no bookmark write-back, no copy in the local tab's workspace.json options)
     const sel = q(".gf-font");
+    sel.setAttribute("aria-label", chT("ui-graph-font", "Font"));   // accessible name = the visible label (I18N.apply keeps it live)
     sel.onchange = async () => {
       const v = gfFontOk(sel.value) ? sel.value : "";
       const st = await gfLoad(); st.font = v;

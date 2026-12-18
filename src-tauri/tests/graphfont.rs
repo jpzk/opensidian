@@ -120,6 +120,9 @@ fn graph_card_font_selector_is_wired() {
     assert!(disp.contains("gcFontRow()"), "Font row not in Display: {disp}");
     let row = src.lines().find(|l| l.starts_with("const gcFontRow = ")).expect("gcFontRow");
     assert!(row.contains("data-i18n=\"ui-graph-font\"") && row.contains("chT(\"ui-graph-font\", \"Font\")"), "Font label not translated: {row}");
+    // the select is named for screen readers like its visible label, live across language switches
+    assert!(row.contains("data-i18n-aria-label=\"ui-graph-font\""), "Font select has no accessible name: {row}");
+    assert!(src.contains("sel.setAttribute(\"aria-label\", chT(\"ui-graph-font\", \"Font\"));"), "Font select aria-label not set at build");
     // the selector writes graph.json directly in BOTH cards (no s.save -> no bookmark / workspace.json copy)
     let h = src.split("sel.onchange = async () => {").nth(1).expect("Font onchange").split("};").next().unwrap();
     assert!(h.contains("gfSave({ opensidianGraphFont: v })") && !h.contains("s.save("), "Font save path: {h}");
