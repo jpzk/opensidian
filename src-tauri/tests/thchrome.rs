@@ -547,9 +547,9 @@ fn tags_property_row_is_compact_before_add_property() {
     assert!(mic.contains("flex: 1 1 0") && mic.contains("min-width: 0"),
         "the empty add-tag input can still wrap to a blank line: {mic}");
     let add = rule(&c, ".metadata-add-button");
-    assert!(add.contains("margin: 4px 0 0 -6px"),
-        "\"+ Add property\" keeps its top gap and left alignment: {add}");
+    assert!(add.contains("margin-block-start: 4px") && add.contains("margin-inline-start: -6px"),
+        "\"+ Add property\" keeps its top gap and start-side alignment in both directions: {add}");
     let cont = rule(&c, ".metadata-container");
-    assert!(cont.contains("margin: 4px -20px 14px 0") && cont.contains("padding: 6px 0"),
-        "the properties container is not a little longer and wider: {cont}");
+    assert!(cont.contains("margin-block: 4px 14px") && cont.contains("margin-inline: 0 -20px") && cont.contains("padding: 6px 0"),
+        "the properties container is not a little longer and wider, with logical margins: {cont}");
 }

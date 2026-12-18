@@ -140,7 +140,7 @@ body.os-has-plugin-status #main .status { bottom: 30px }
 
 .os-plugin-menu .menu-item { display: flex; align-items: center; gap: 6px }
 .os-plugin-menu .menu-item-icon:empty { display: none }
-.os-plugin-menu .menu-item-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
+.os-plugin-menu .menu-item-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 .os-plugin-menu .menu-item.is-label { cursor: default; color: var(--text-chrome-muted) }
 .os-plugin-menu .menu-item.mod-warning { color: var(--text-error) }
 /* MenuItem.setChecked(true) shows a check mark at the right edge in every plugin menu (excalidraw's font picker marks the current font) */
@@ -149,7 +149,7 @@ body.os-has-plugin-status #main .status { bottom: 30px }
 /* plug-val E43: plugin rows a plugin adds INTO a core file/folder menu (menuHook) get the same icon + title row */
 .ctxmenu > .menu-item { display: flex; align-items: center; gap: 6px }
 .ctxmenu > .menu-item .menu-item-icon:empty { display: none }
-.ctxmenu > .menu-item .menu-item-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
+.ctxmenu > .menu-item .menu-item-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 /* Settings > Community plugins (ui/plugins/settings.js): live toggles + the per-plugin gear */
 .sctl.toggle.live { cursor: pointer }
 .sctl.toggle.live:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 1px }
@@ -240,8 +240,8 @@ body.os-has-plugin-status #main .status { bottom: 30px }
    and 1.75 stroke every other icon in the app uses. */
 /* goal cvf-menus1: the canvas context menus (canvas-menus.js tags them .canvas-card-menu-ctx):
    an icon column on every row, a check mark after a checked setting, disabled rows dimmed */
-.os-plugin-menu.canvas-card-menu-ctx .menu-item-icon { flex: 0 0 16px; display: inline-flex; justify-content: center; color: var(--text-muted, #aaa) }
-.os-plugin-menu.canvas-card-menu-ctx .menu-item-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
+.os-plugin-menu.canvas-card-menu-ctx .menu-item-icon { flex: 0 0 var(--icon-m, 16px); display: inline-flex; justify-content: center; color: var(--text-muted, #aaa) }
+.os-plugin-menu.canvas-card-menu-ctx .menu-item-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 /* #471: the Remove row's icon takes the row's --text-error ink (style.css .ctxmenu div.is-warning), as stock */
 .os-plugin-menu.canvas-card-menu-ctx .menu-item.is-warning .menu-item-icon { color: inherit }
 .os-plugin-menu.canvas-card-menu-ctx .menu-item-title { flex: 1 1 auto }

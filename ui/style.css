@@ -1199,8 +1199,8 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-menu [role="menuitem"] { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%;
           padding: 5px 10px; border: 0; border-radius: 4px; background: none; cursor: pointer; text-align: start; white-space: nowrap }
 #p-menu [role="menuitem"] > span:not(.os-menu-icon) { flex: 1 1 auto }
-#p-menu .os-menu-icon { flex: 0 0 16px; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--pk-muted) }
-#p-menu .os-menu-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
+#p-menu .os-menu-icon { flex: 0 0 var(--icon-m, 16px); display: inline-flex; align-items: center; justify-content: center; width: var(--icon-m, 16px); height: var(--icon-m, 16px); color: var(--pk-muted) }
+#p-menu .os-menu-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 #p-menu [role="menuitem"]:is(:hover, :focus) { background: var(--pk-hover) }
 #p-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--pk-focus); outline-offset: -2px }
 #p-menu [data-act="forget"] { color: var(--accent-red, #e5484d) }
@@ -1276,8 +1276,8 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
    so textContent — and the census [menu:] — stays the row's bare title.
    (R4X.5 / navbtn: the history menu's per-row file icon lives here too.) */
 .ctxmenu .os-menu-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
-  width: 16px; height: 16px; margin-inline-end: 0; vertical-align: 0; color: var(--icon-color, var(--text-muted, var(--text-chrome-muted))) }
-.ctxmenu .os-menu-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
+  width: var(--icon-m, 16px); height: var(--icon-m, 16px); margin-inline-end: 0; vertical-align: 0; color: var(--icon-color, var(--text-muted, var(--text-chrome-muted))) }
+.ctxmenu .os-menu-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 /* R38.29: `Delete file` is the ONE non-default-coloured row in the menu (red, see docs/requirements.md R38.29) */
 .ctxmenu div.del { color: var(--accent-red) }
 /* #345: a destructive row (.is-warning, the explorer note menu's Delete) is --text-error ink, as stock and ui/menu.css */
@@ -2909,7 +2909,7 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
    drew 14px under CM6's height map (tDiag census: every lp row 14px below its
    map block, bin db87fe8c), so Ed.land / holdLand landed ~0.6 line high */
 .cm-props-block { display: flow-root; }
-.metadata-container { margin: 4px -20px 14px 0; padding: 6px 0; font-size: 14px; }
+.metadata-container { margin-block: 4px 14px; margin-inline: 0 -20px; padding: 6px 0; font-size: 14px; }
 .metadata-properties-heading { font-weight: 600; color: var(--text-muted, var(--text-chrome)); padding: 2px 0 10px; }
 .metadata-property { display: flex; align-items: flex-start; gap: 6px; padding: 4px 0; min-height: 28px; }
 /* a tags property is a compact pill row: the key and the first pill line share
@@ -2925,7 +2925,7 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; }
 /* the property row's type glyph: the ONE shared Lucide box (ui/icons.js) — the
    same 16 px and the same 1.75 stroke as every menu row's icon. */
-.metadata-property-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
+.metadata-property-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 .metadata-property-icon:hover { background: var(--border); }
 .metadata-property-key-input, .metadata-input, .multi-select-input { font: inherit; color: inherit; background: transparent; border: 1px solid transparent;
   border-radius: 4px; padding: 2px 6px; min-width: 0; width: 100%; box-sizing: border-box; }
@@ -2937,15 +2937,15 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
 .multi-select-pill { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 12px; background: var(--border); font-size: 13px; }
 /* a tag pill's glyph: the shared "tags" Lucide, the same 16 px box as every
    other icon in the app (it wears the pill's own ink) */
-.multi-select-pill-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 16px; width: 16px; height: 16px; color: inherit }
-.multi-select-pill-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }
+.multi-select-pill-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--icon-m, 16px); width: var(--icon-m, 16px); height: var(--icon-m, 16px); color: inherit }
+.multi-select-pill-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 /* #334: a tags-property pill is a tag: stock paints it --tag-color on --tag-background (Gruvbox L ink
    rgb(76,122,93) on rgb(235,219,178)); other list pills (aliases) keep the neutral pill above. */
 .metadata-property[data-property-type="tags"] .multi-select-pill { color: var(--tag-color); background-color: var(--tag-background) }
 .multi-select-pill-remove-button { cursor: pointer; opacity: .6; padding: 0 2px; }
 .multi-select-pill-remove-button:hover { opacity: 1; }
 .multi-select-input { flex: 1 1 0; min-width: 0; width: auto; }
-.metadata-add-button { display: inline-block; padding: 2px 6px; margin: 4px 0 0 -6px; cursor: pointer; color: var(--text-muted, var(--text-chrome)); border-radius: 4px; user-select: none; }
+.metadata-add-button { display: inline-block; padding: 2px 6px; margin-block-start: 4px; margin-inline-start: -6px; cursor: pointer; color: var(--text-muted, var(--text-chrome)); border-radius: 4px; user-select: none; }
 .metadata-add-button:hover { background: var(--border); }
 .metadata-container.is-readonly input { pointer-events: none; }
 .props-suggest { position: fixed; z-index: var(--layer-menu, 60); background: var(--suggestion-background, var(--bg-elevated, var(--bg-base)));

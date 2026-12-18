@@ -123,6 +123,8 @@ fn menu_icon_registry_covers_every_requested_mapping() {
 
     let missing = ev(&ctx, r#"Object.keys(MENU_ICON).filter(k => !SVG_ICON["lucide-" + MENU_ICON[k]]).join(",")"#);
     assert_eq!(missing, "", "MENU_ICON keys without registered Lucide geometry");
+    assert_eq!(ev(&ctx, "String(Object.isFrozen(SVG_ICON))"), "true",
+        "SVG_ICON must stay frozen so page code cannot swap or inject glyph geometry");
     let n = ev(&ctx, "Object.keys(MENU_ICON).length");
     assert!(n.parse::<u32>().unwrap() > 100, "only {n} semantic menu keys");
 }
@@ -281,8 +283,17 @@ fn the_destructive_rows_are_red_and_their_glyph_takes_the_row_ink() {
     let menu = read("ui/menu.css");
     assert!(menu.contains(".menu[data-om] .menu-item.is-warning { color: var(--text-error, var(--accent-red)) }"),
         "the OMenu warning row is not --text-error ink");
-    assert!(menu.contains(".menu[data-om] .menu-item.is-warning .menu-item-icon { color: inherit }"),
+    let warn_icon = ".menu[data-om] .menu-item.is-warning .menu-item-icon { color: inherit }";
+    let dis_icon = ".menu[data-om] .menu-item.is-disabled .menu-item-icon { color: var(--text-faint, var(--text-chrome-muted)) }";
+    assert!(menu.contains(warn_icon),
         "the OMenu trash glyph does not take the row's red ink");
+    let warn_pos = menu.find(warn_icon).expect("warning icon rule");
+    let dis_pos = menu.find(dis_icon).expect("disabled icon rule");
+    assert!(warn_pos > dis_pos,
+        "the warning glyph rule must come after the disabled glyph rule, so a disabled Delete row still gets the warning ink");
+    assert!(menu.contains("width: var(--icon-m, 16px); height: var(--icon-m, 16px);")
+        && menu.contains("stroke-width: var(--icon-m-stroke-width, 1.75)"),
+        "the OMenu icon slot must consume the shared icon tokens");
     // every surface asks the ONE table
     for rel in ["ui/main.js", "ui/menu.js", "ui/props.js", "ui/plugins/canvas-menus.js"] {
         assert!(read(rel).contains("menuIsDanger"), "{rel}: a menu surface does not ask the danger table");
