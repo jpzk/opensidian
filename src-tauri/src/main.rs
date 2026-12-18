@@ -1903,7 +1903,13 @@ fn canvas_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Str
 #[tauri::command]
 fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<String>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    canvasfs::excal_op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref())
+    let r = canvasfs::excal_op(&root, &op, path.as_deref().unwrap_or(""), data.as_deref());
+    // goal excal-export (#606): an exported image joins the image index at once, so the
+    // explorer (list_images) lists it and embeds resolve it without a re-walk
+    if let (true, Ok(serde_json::Value::String(p))) = (op == "export", &r) {
+        v.index.lock().unwrap().learn_image(p);
+    }
+    r
 }
 /// goal excal-core: is "Allow network access" on for the open vault? Only the app-side grant
 /// (excalnet::granted, bound to the folder's identity) counts; no vault file is read.
