@@ -1,0 +1,17 @@
+now=<% tp.date.now() %>
+nowf=<% tp.date.now("YYYY-MM-DDTHH:mm:ss.SSSZ") %>
+tomorrow=<% tp.date.tomorrow() %>
+yesterday=<% tp.date.yesterday("ddd D MMM") %>
+off=<% tp.date.now("YYYY-MM-DD", 3) %>
+offneg=<% tp.date.now("YYYY-MM-DD", -400) %>
+iso=<% tp.date.now("YYYY-MM-DD", "P1M") %>
+wd=<% tp.date.weekday("YYYY-MM-DD", 0) %>
+wd7=<% tp.date.weekday("YYYY-MM-DD", 7) %>
+ctime=<% tp.file.creation_date() %>
+ctimef=<% tp.file.creation_date("YYYY-MM-DD HH:mm:ss dddd") %>
+mtime=<% tp.file.last_modified_date() %>
+mtimef=<% tp.file.last_modified_date("dddd Do MMMM YYYY, HH:mm") %>
+refT=<% tp.date.now("YYYY-MM-DD", 0, "2026-07-04T10:20", "YYYY-MM-DDTHH:mm") %>
+refD=<% tp.date.now("YYYY-MM-DD HH:mm", 1, "04.07.2026", "DD.MM.YYYY") %>
+refT2=<% tp.date.now("dddd", 0, "20261218", "YYYYMMDD") %>
+refTitle=<% tp.date.now("YYYY-MM-DD", 1, "2026-02-28", "YYYY-MM-DD") %>

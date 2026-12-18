@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = تغییر وضعیت کامنت
 cmd-editor-toggle-italics = تغییر وضعیت کج
 cmd-markdown-toggle-preview = تغییر وضعیت نمای خواندن
 cmd-editor-toggle-source = جابه‌جایی پیش‌نمایش زنده/حالت منبع
+cmd-editor-fold-all = تا کردن همه سرفصل‌ها و فهرست‌ها
+cmd-editor-unfold-all = باز کردن همه سرفصل‌ها و فهرست‌ها
+cmd-editor-fold-more = تا کردن بیشتر
+cmd-editor-fold-less = تا کردن کمتر
 cmd-workspace-undo-close-pane = بازگرداندن زبانهٔ بسته‌شده
 cmd-workspace-split-vertical = تقسیم به راست
 cmd-workspace-split-horizontal = تقسیم به پایین
@@ -615,6 +619,8 @@ excal-img-too-large = تصویر «{ $name }» برای بارگذاری بیش 
 excal-img-type = تصویر «{ $name }» از نوع تصویری پشتیبانی‌شده نیست (PNG، JPEG، GIF، WebP، SVG).
 excal-img-malformed = تصویر «{ $name }» آسیب دیده است و بارگذاری نشد.
 excal-img-media-off = تصاویر نشان داده نمی‌شوند: «تنظیمات › امنیت › نمایش رسانه» خاموش است.
+excal-export-done = به { $path } صادر شد
+excal-export-failed = تصویر صادر نشد: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = تقویم: باز کردن نما
 cmd-calendar-core-open-weekly-note = تقویم: باز کردن یادداشت هفتگی
@@ -751,6 +757,7 @@ menu-not-in-this-vault = در این گاوصندوق نیست:
 menu-remove-bookmark = حذف نشانک
 menu-select-one-item-to-rename-it = برای تغییر نام فقط یک مورد را انتخاب کنید
 menu-select-one-item-to-show-it = برای نمایش فقط یک مورد را انتخاب کنید
+menu-this-file-type-has-no-view-in-this-app = این نوع فایل در این برنامه نمایی ندارد
 menu-the-target-is-not-a-folder-of-this-vault = مقصد پوشه‌ای از این گاوصندوق نیست
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = در مقصد فایل یا پوشه‌ای با همین نام وجود دارد:
 menu-they-will-be-moved-to-trash-in-this-vault = به .trash در این گاوصندوق منتقل می‌شوند.
@@ -833,3 +840,12 @@ ui-st-words-one = { $count } واژه
 ui-st-words-other = { $count } واژه
 ui-st-chars-one = { $count } نویسه
 ui-st-chars-other = { $count } نویسه
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = تا کردن سرفصل
+edfold-unfold = باز کردن سرفصل
+edfold-folded = بخش تاشده، برای باز کردن کلیک کنید
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = قلم
+ui-graph-font-default = پیش‌فرض

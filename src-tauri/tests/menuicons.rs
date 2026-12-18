@@ -222,14 +222,14 @@ fn the_file_selection_menu_labels_are_localized_in_every_locale() {
     let main = read("ui/main.js");
     // the file-selection menus paint their labels through I18N.m, never a raw literal
     for needle in [
-        r#"mkItem(I18N.m("Rename...")"#,
-        r#"mkItem(I18N.m("Delete")"#,
-        r#"I18N.m("Remove bookmark") : I18N.m("Bookmark")"#,
+        r#"item(I18N.m("Rename...")"#,
+        r#"del(I18N.m("Delete"))"#,
         r#"I18N.m("Remove bookmark") : I18N.m("Bookmark...")"#,
         r#"I18N.m("Delete file")"#,
         r#"I18N.m("Move file to...")"#,
         r#"I18N.m("Open in new tab")"#,
         r#"I18N.m("Reveal file in navigation")"#,
+        r#"I18N.m("Show in system explorer")"#,
     ] {
         assert!(main.contains(needle), "ui/main.js: a file-selection menu label is not localized ({needle})");
     }
@@ -383,6 +383,8 @@ fn the_settings_nav_has_one_lucide_glyph_per_entry() {
     assert!(read("ui/plugins/settings.js").contains("navIconEl(key)"), "ui/plugins/settings.js does not draw the nav glyphs");
     // the nav slot is the shared 16 px box at the shared 1.75 stroke
     let style = read("ui/style.css");
-    assert!(style.contains(".snavi-icon > svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }"),
+    assert!(style.contains(".snavi-icon { display: inline-flex; flex: 0 0 auto; width: var(--icon-m, 16px); height: var(--icon-m, 16px); margin-inline-end: 8px; color: var(--icon-color, var(--text-muted)) }"),
         "the settings nav icon slot is not the shared box");
+    assert!(style.contains(".snavi-icon > svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }"),
+        "the settings nav glyph is not the shared 16 px / 1.75 stroke box");
 }

@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = تبصرہ ٹوگل کریں
 cmd-editor-toggle-italics = اٹالک ٹوگل کریں
 cmd-markdown-toggle-preview = ریڈنگ ویو ٹوگل کریں
 cmd-editor-toggle-source = لائیو پریویو/سورس موڈ ٹوگل کریں
+cmd-editor-fold-all = تمام سرخیاں اور فہرستیں سمیٹیں
+cmd-editor-unfold-all = تمام سرخیاں اور فہرستیں پھیلائیں
+cmd-editor-fold-more = مزید سمیٹیں
+cmd-editor-fold-less = کم سمیٹیں
 cmd-workspace-undo-close-pane = بند کیا گیا ٹیب واپس کھولیں
 cmd-workspace-split-vertical = دائیں تقسیم کریں
 cmd-workspace-split-horizontal = نیچے تقسیم کریں
@@ -615,6 +619,8 @@ excal-img-too-large = تصویر “{ $name }” لوڈ کرنے کے لیے ب�
 excal-img-type = تصویر “{ $name }” معاون تصویری قسم نہیں ہے (PNG، JPEG، GIF، WebP، SVG)۔
 excal-img-malformed = تصویر “{ $name }” خراب ہے اور لوڈ نہیں کی گئی۔
 excal-img-media-off = تصاویر نہیں دکھائی جاتیں: “سیٹنگز › سیکیورٹی › میڈیا رینڈر کریں” بند ہے۔
+excal-export-done = { $path } میں ایکسپورٹ کیا گیا
+excal-export-failed = تصویر ایکسپورٹ نہیں ہوئی: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = کیلنڈر: ویو کھولیں
 cmd-calendar-core-open-weekly-note = کیلنڈر: ہفتہ وار نوٹ کھولیں
@@ -751,6 +757,7 @@ menu-not-in-this-vault = اس والٹ میں نہیں:
 menu-remove-bookmark = بک مارک ہٹائیں
 menu-select-one-item-to-rename-it = نام بدلنے کے لیے صرف ایک آئٹم منتخب کریں
 menu-select-one-item-to-show-it = دکھانے کے لیے صرف ایک آئٹم منتخب کریں
+menu-this-file-type-has-no-view-in-this-app = اس ایپ میں اس فائل کی قسم کا کوئی منظر نہیں ہے
 menu-the-target-is-not-a-folder-of-this-vault = ہدف اس والٹ کا فولڈر نہیں ہے
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = ہدف میں اسی نام کی فائل یا فولڈر پہلے سے موجود ہے:
 menu-they-will-be-moved-to-trash-in-this-vault = انہیں اس والٹ کے .trash میں منتقل کر دیا جائے گا۔
@@ -833,3 +840,12 @@ ui-st-words-one = { $count } الفاظ
 ui-st-words-other = { $count } الفاظ
 ui-st-chars-one = { $count } حروف
 ui-st-chars-other = { $count } حروف
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = سرخی سمیٹیں
+edfold-unfold = سرخی پھیلائیں
+edfold-folded = سمیٹا ہوا حصہ، پھیلانے کے لیے کلک کریں
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = فونٹ
+ui-graph-font-default = ڈیفالٹ
