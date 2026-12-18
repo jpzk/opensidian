@@ -3033,19 +3033,9 @@ fn wsm_op(
 }
 
 fn wsm_op_in(root: &Path, op: &str, name: &str, to: Option<&str>, layout: Option<&serde_json::Value>) -> Result<serde_json::Value, String> {
-    match op {
-        "save" => {
-            let l = layout.ok_or("save: no layout")?;
-            wsmgr::mutate_in(root, |d| wsmgr::op_save(d, name, l))
-        }
-        "delete" => wsmgr::mutate_in(root, |d| wsmgr::op_delete(d, name)),
-        "rename" => {
-            let t = to.ok_or("rename: no new name")?;
-            wsmgr::mutate_in(root, |d| wsmgr::op_rename(d, name, t))
-        }
-        "activate" => wsmgr::mutate_in(root, |d| wsmgr::op_activate(d, name)),
-        _ => Err(format!("wsm_op: unknown op {op:?}")),
-    }
+    // core wsmgr::Op (shared with the web backend): op + arguments checked before the file is read
+    let op = wsmgr::Op::parse(op, to, layout)?;
+    wsmgr::mutate_in(root, |d| op.apply(d, name))
 }
 #[tauri::command]
 fn recent_vaults() -> Vec<String> {

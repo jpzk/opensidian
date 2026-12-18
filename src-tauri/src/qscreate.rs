@@ -16,48 +16,11 @@
                                              else the vault root, never mkdir'd (r2z, r2)
    app.json is READ only: stock left it byte-identical (unknown keys
    included) in every run, and so do we. */
+// goal wasm-wsm: the pure rules (QsName, resolve, NOTICE_ILLEGAL) live in crates/core, shared with
+// the web backend; this file keeps the on-disk adapter (no-follow app.json read, confined folder probe)
 use std::path::Path;
 
-pub const NOTICE_ILLEGAL: &str = "File name cannot contain any of the following characters: \\ / :";
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum QsName {
-    /// vault-relative note name, no `.md` (`Projects/Foo`)
-    Create(String),
-    /// refused, with the notice stock shows
-    Refused(&'static str),
-    /// nothing left to create after the '#' cut
-    Empty,
-}
-
-/// the stock rules over an already-parsed app.json and a folder probe.
-pub fn resolve(cfg: &serde_json::Value, query: &str, active: Option<&str>, dir_exists: &dyn Fn(&str) -> bool) -> QsName {
-    let q = query.split('#').next().unwrap_or("").trim();
-    if q.is_empty() {
-        return QsName::Empty;
-    }
-    if q.contains('\\') || q.contains(':') {
-        return QsName::Refused(NOTICE_ILLEGAL);
-    }
-    if q.contains('/') {
-        let parts: Vec<&str> = q.split('/').map(str::trim).collect();
-        if parts.iter().any(|p| p.is_empty()) {
-            return QsName::Refused(NOTICE_ILLEGAL);   // "a//b", "/a", "a/": no empty path segment
-        }
-        return QsName::Create(parts.join("/"));
-    }
-    let dir = match cfg.get("newFileLocation").and_then(|v| v.as_str()) {
-        Some("current") => active
-            .and_then(|a| a.rsplit_once('/').map(|(d, _)| d.to_string()))
-            .unwrap_or_default(),
-        Some("folder") => {
-            let f = cfg.get("newFileFolderPath").and_then(|v| v.as_str()).unwrap_or("").trim().trim_matches('/');
-            if !f.is_empty() && dir_exists(f) { f.to_string() } else { String::new() }
-        }
-        _ => String::new(),
-    };
-    QsName::Create(if dir.is_empty() { q.to_string() } else { format!("{dir}/{q}") })
-}
+pub use opensidian_core::qscreate::*;
 
 /// resolve against a vault on disk: app.json read (never written), folders probed
 /// without following a symlink out of the vault.

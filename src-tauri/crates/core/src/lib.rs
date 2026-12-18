@@ -28,11 +28,13 @@ pub mod links;
 pub mod mdtable;
 pub mod outline;
 pub mod props;
+pub mod qscreate;
 pub mod query;
 pub mod render;
 pub mod settings;
 pub mod vault;
 pub mod vaultzip;
+pub mod wsmgr;
 pub use vault::{block_ready, Entry, ErrKind, MemVault, Meta, VResult, Vault, VaultError};
 #[cfg(not(target_arch = "wasm32"))]
 pub use vault::StdFsVault;

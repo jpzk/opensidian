@@ -14,13 +14,13 @@ use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BY
 use opensidian_core::links::link_mention;
 use opensidian_core::bookmarks::{self as bm, BmNode};
 use opensidian_core::filerec::is_note;
-use opensidian_core::{appcfg, appearance, clock, datefmt, graphcfg, outline, props, query, settings, vaultzip, ErrKind};
+use opensidian_core::{appcfg, appearance, clock, datefmt, graphcfg, outline, props, qscreate, query, settings, vaultzip, wsmgr, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
 
 use opensidian_core::i18n;
-use opensidian_core::render::{reading_block_lines, render_with_br};
+use opensidian_core::render::{reading_block_lines, render_with, render_with_br};
 
 use crate::canvas;
 use crate::embeds::WebEmbeds;
@@ -406,6 +406,15 @@ impl Backend {
                 let html = render_with_br(&WebEmbeds, content, ix.names(), ix.images(), true, soft_br);
                 Ok(if cmd == "render" { json!(html) } else { json!([html, reading_block_lines(content)]) })
             }
+            // goal wasm-wsm (strict check): the reading view's block map alone (desktop block_lines)
+            "block_lines" => Ok(json!(reading_block_lines(arg(args, "content")?))),
+            // live-preview batch render (desktop render_blocks): every block against the same note list
+            "render_blocks" => {
+                let blocks: Vec<String> = serde_json::from_value(args.get("blocks").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| format!("invalid argument `blocks`: {e}"))?;
+                let ix = self.index.borrow();
+                Ok(json!(blocks.iter().map(|b| render_with(&WebEmbeds, b, ix.names(), ix.images(), false)).collect::<Vec<_>>()))
+            }
             "i18n_load" => {
                 let lang = arg(args, "lang")?;
                 let src = i18n::ftl(lang).ok_or_else(|| format!("unknown language {lang:?}"))?;
@@ -552,6 +561,19 @@ impl Backend {
                 self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
                 self.vault.write(WS_FILE, layout.to_string().as_bytes()).await.map_err(|e| e.to_string())?;
                 Ok(Value::Null)
+            }
+            // #94 Workspaces (named layouts) in .obsidian/workspaces.json: the desktop wsm_* commands over
+            // OPFS, same core wsmgr model + checks. Reads never fail (missing / corrupt = empty list, null).
+            "wsm_list" => Ok(wsmgr::list(&wsmgr::read_v(&*self.vault).await)),
+            "wsm_get" => Ok(wsmgr::get(&wsmgr::read_v(&*self.vault).await, arg(args, "name")?).unwrap_or(Value::Null)),
+            "wsm_op" => {
+                self.same_vault(args, "workspaces")?;
+                let op = wsmgr::Op::parse(
+                    arg(args, "op")?,
+                    args.get("to").and_then(Value::as_str),
+                    args.get("layout").filter(|v| !v.is_null()),
+                )?;
+                wsmgr::mutate_v(&*self.vault, op, arg(args, "name")?).await
             }
             // ---- P4 machine-scoped ui settings (desktop ~/.opensidian.json, rules in core appcfg)
             "get_theme" => Ok(json!(appcfg::theme_of(&self.cfg_get("theme")))),
@@ -708,6 +730,26 @@ impl Backend {
                 v.truncate(QS_FILES_MAX);
                 Ok(json!(v))
             }
+            // goal wasm-wsm: where the quick switcher creates a note (core qscreate, the desktop
+            // qs_new_name rules). app.json is only read; the one folder `resolve` may probe
+            // (newFileLocation "folder") is stat'ed in OPFS first. Err "" = nothing to create.
+            "qs_new_name" => {
+                let cfg = self.vault.read_string(".obsidian/app.json").await.ok()
+                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                    .unwrap_or(Value::Null);
+                let dir = match qscreate::folder_path(&cfg) {
+                    Some(f) if !f.split('/').any(|c| c.is_empty() || c.starts_with('.')) => {
+                        matches!(self.vault.stat(f).await, Ok(Some(m)) if m.is_dir).then(|| f.to_string())
+                    }
+                    _ => None,
+                };
+                let active = args.get("active").and_then(Value::as_str);
+                match qscreate::resolve(&cfg, arg(args, "query")?, active, &|f| dir.as_deref() == Some(f)) {
+                    qscreate::QsName::Create(n) => Ok(json!(n)),
+                    qscreate::QsName::Refused(m) => Err(m.to_string()),
+                    qscreate::QsName::Empty => Err(String::new()),
+                }
+            }
             // ---- editor helpers (same core code as the desktop commands)
             "table_op" => {
                 let src = arg(args, "src")?;
@@ -745,6 +787,34 @@ impl Backend {
                 };
                 let mut m = appearance::parse(body.as_deref())?;
                 if appearance::merge(&mut m, key, val) {
+                    self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
+                    self.vault.write(appearance::APPEARANCE_REL, appearance::serialize(&m).as_bytes()).await.map_err(|e| e.to_string())?;
+                }
+                Ok(Value::Null)
+            }
+            // goal wasm-wsm: Quick font size adjustment (Ctrl+wheel), the same appearance.json keys
+            // through core appearance::quickfont_* (the desktop themefs delegates to them too)
+            "get_quickfont" => {
+                let body = self.vault.read_string(appearance::APPEARANCE_REL).await.ok();
+                let (size, action) = appearance::quickfont_of(&appearance::parse(body.as_deref()).unwrap_or_default());
+                Ok(json!({"size": size, "action": action}))
+            }
+            "set_quickfont" => {
+                let size = match args.get("size") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(v.as_i64().ok_or("invalid argument `size`: not an integer")?),
+                };
+                let action = match args.get("action") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(v.as_bool().ok_or("invalid argument `action`: not a boolean")?),
+                };
+                let body = match self.vault.read_string(appearance::APPEARANCE_REL).await {
+                    Ok(s) => Some(s),
+                    Err(e) if e.kind == ErrKind::NotFound => None,
+                    Err(e) => return Err(format!("appearance.json unreadable: {e}")),
+                };
+                let mut m = appearance::parse(body.as_deref())?;
+                if appearance::quickfont_set(&mut m, size, action) {
                     self.vault.mkdir(".obsidian").await.map_err(|e| e.to_string())?;
                     self.vault.write(appearance::APPEARANCE_REL, appearance::serialize(&m).as_bytes()).await.map_err(|e| e.to_string())?;
                 }
@@ -1338,6 +1408,89 @@ mod tests {
         assert_eq!(call(&b, "list_bookmarks", json!({})), Ok(json!(["A2"])));
         assert_eq!(call(&b, "toggle_bookmark", json!({"name": "A2"})), Ok(json!([])));
         assert!(call(&b, "bm_title", json!({"ix": 99, "title": "x"})).is_err());
+    }
+
+    // #94 Workspaces on web (goal wasm-wsm): wsm_list / wsm_get / wsm_op over the vault, desktop shapes
+    #[test]
+    fn workspaces_save_list_load_rename_delete() {
+        let b = backend();
+        let empty = json!({"names": [], "active": "", "corrupt": false});
+        assert_eq!(call(&b, "wsm_list", json!({})), Ok(empty.clone()));
+        assert_eq!(call(&b, "wsm_get", json!({"name": "w1"})), Ok(Value::Null));
+        let lay = |f: &str| json!({"main": {"id": "m", "type": "split", "children": [{"id": "t", "type": "tabs", "children": [
+            {"id": "l", "type": "leaf", "state": {"type": "markdown", "state": {"file": f}}}]}]}, "active": "l", "lastOpenFiles": [f]});
+        let op = |o: &str, extra: Value| {
+            let mut a = json!({"vault": "/opfs/vault", "op": o});
+            a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            call(&b, "wsm_op", a)
+        };
+        assert!(call(&b, "wsm_op", json!({"vault": "/other", "op": "save", "name": "w1", "layout": lay("A.md")})).unwrap_err().contains("stale"));
+        assert_eq!(op("save", json!({"name": "w1", "layout": lay("A.md")})).unwrap(), json!({"names": ["w1"], "active": "w1", "corrupt": false}));
+        assert_eq!(op("save", json!({"name": "w2", "layout": lay("sub/B.md")})).unwrap()["names"], json!(["w1", "w2"]));
+        assert_eq!(call(&b, "wsm_list", json!({})).unwrap(), json!({"names": ["w1", "w2"], "active": "w2", "corrupt": false}));
+        let w1 = call(&b, "wsm_get", json!({"name": "w1"})).unwrap();
+        assert_eq!(w1["main"]["children"][0]["children"][0]["state"]["state"]["file"], "A.md");
+        assert!(w1.get("lastOpenFiles").is_none());
+        assert_eq!(op("activate", json!({"name": "w1"})).unwrap()["active"], "w1");
+        assert_eq!(op("save", json!({"name": "w3"})).unwrap_err(), "save: no layout");
+        assert_eq!(op("rename", json!({"name": "w1", "to": "one"})).unwrap()["names"], json!(["one", "w2"]));
+        assert!(op("rename", json!({"name": "one", "to": "w2"})).is_err());
+        let r = op("delete", json!({"name": "one"})).unwrap();
+        assert_eq!(r, json!({"names": ["w2"], "active": "", "corrupt": false}));
+        // persisted in the vault, in stock's shape
+        let v: Value = serde_json::from_str(&block_ready(b.vault().read_string(wsmgr::WSS_REL)).unwrap()).unwrap();
+        assert_eq!(v["active"], "");
+        assert!(v["workspaces"]["w2"]["main"].is_object());
+        // a corrupt file lists as empty (corrupt: true) and is never overwritten
+        block_ready(b.vault().write(wsmgr::WSS_REL, b"{half")).unwrap();
+        assert_eq!(call(&b, "wsm_list", json!({})).unwrap()["corrupt"], true);
+        assert_eq!(op("save", json!({"name": "w1", "layout": lay("A.md")})).unwrap_err(), wsmgr::WSS_CORRUPT);
+        assert_eq!(block_ready(b.vault().read_string(wsmgr::WSS_REL)).unwrap(), "{half");
+    }
+
+    /// goal wasm-wsm: the commands the strict web-cmds-check found without an arm and that were
+    /// trivial to port answer like the desktop; zoom_get is the zoom idle value
+    #[test]
+    fn strict_check_ports_answer_like_the_desktop() {
+        let v = MemVault::default();
+        block_ready(v.write("A.md", b"# A")).unwrap();
+        block_ready(v.mkdir("Zettel")).unwrap();
+        block_ready(v.write(".obsidian/app.json", br#"{"newFileLocation":"folder","newFileFolderPath":"/Zettel/","k":1}"#)).unwrap();
+        let b = block_ready(Backend::open(Box::new(v), "/opfs/vault"));
+        // qs_new_name: core qscreate rules; the folder exists in OPFS -> created there
+        assert_eq!(call(&b, "qs_new_name", json!({"query": "N#h", "active": null})), Ok(json!("Zettel/N")));
+        assert_eq!(call(&b, "qs_new_name", json!({"query": "x/y"})), Ok(json!("x/y")));
+        assert_eq!(call(&b, "qs_new_name", json!({"query": "a:b"})), Err(qscreate::NOTICE_ILLEGAL.to_string()));
+        assert_eq!(call(&b, "qs_new_name", json!({"query": " # "})), Err(String::new()));
+        assert_eq!(block_ready(b.vault().read_string(".obsidian/app.json")).unwrap(),
+            r#"{"newFileLocation":"folder","newFileFolderPath":"/Zettel/","k":1}"#, "app.json is only read");
+        block_ready(b.vault().write(".obsidian/app.json", br#"{"newFileLocation":"folder","newFileFolderPath":"Inbox"}"#)).unwrap();
+        assert_eq!(call(&b, "qs_new_name", json!({"query": "N"})), Ok(json!("N")), "a missing folder = the vault root");
+        assert!(block_ready(b.vault().stat("Inbox")).unwrap().is_none(), "never mkdir'd");
+        block_ready(b.vault().write(".obsidian/app.json", br#"{"newFileLocation":"current"}"#)).unwrap();
+        assert_eq!(call(&b, "qs_new_name", json!({"query": "N", "active": "p/q/R"})), Ok(json!("p/q/N")));
+        // quickfont: absent file = (16, on); a write merges, clamps, and a no-change write keeps the bytes
+        assert_eq!(call(&b, "get_quickfont", json!({})), Ok(json!({"size": 16.0, "action": true})));
+        assert_eq!(call(&b, "set_quickfont", json!({"size": 99, "action": false})), Ok(Value::Null));
+        assert_eq!(call(&b, "get_quickfont", json!({})), Ok(json!({"size": 30.0, "action": false})));
+        let before = block_ready(b.vault().read_string(appearance::APPEARANCE_REL)).unwrap();
+        assert_eq!(before, "{\n  \"baseFontSize\": 30,\n  \"baseFontSizeAction\": false\n}");
+        assert_eq!(call(&b, "set_quickfont", json!({"size": 30})), Ok(Value::Null));
+        assert!(call(&b, "set_quickfont", json!({"size": "big"})).is_err());
+        block_ready(b.vault().write(appearance::APPEARANCE_REL, b"[1]")).unwrap();
+        assert!(call(&b, "set_quickfont", json!({"size": 12})).unwrap_err().contains("refusing"), "a non-object file is refused");
+        // block_lines / render_blocks: the core renderer, same as render_view's map
+        let content = "# H\n\npara\n";
+        let rv = call(&b, "render_view", json!({"content": content})).unwrap();
+        assert_eq!(call(&b, "block_lines", json!({"content": content})), Ok(rv[1].clone()));
+        let r = call(&b, "render_blocks", json!({"blocks": ["see [[A]]", "**b**"]})).unwrap();
+        assert_eq!(r.as_array().map(Vec::len), Some(2));
+        assert!(r[1].as_str().unwrap().contains("<strong>b</strong>"), "{r}");
+        assert!(call(&b, "render_blocks", json!({"blocks": 1})).is_err());
+        assert_eq!(call(&b, "zoom_get", json!({})), call(&b, "zoom", json!({})));
+        for c in ["themes_scan", "paste_image", "media_read", "recent_vaults", "highlight_blocks", "i18n_state"] {
+            assert_eq!(call(&b, c, json!({})), Err(format!("unsupported on web: {c}")));
+        }
     }
 
     // 0.9.9 #579/#588 on web: folder bookmarks (toggle by path, follow a folder move) and remove_empty_dir

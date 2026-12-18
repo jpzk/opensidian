@@ -58,5 +58,22 @@ while read -r g; do
   grep -qx "$g" "$tmp/t_stub" || { echo "FAIL: guard $g is not in table.rs UNSUPPORTED"; fail=1; }
   { grep -rqE --include="*.js" "(webOff|web)\(\"$g\"\)" ui || awk '/^const CMD_NEEDS = \{/ {p=1; next} p && /^\};/ {p=0} p' ui/main.js | grep -qF ": \"$g\""; } || { echo "FAIL: guard $g listed but ui/ never checks it"; fail=1; }
 done < "$tmp/guards"
-[ "$fail" -eq 0 ] && echo "OK: every command mapped once (core|vault|stub), stub tables match, UI web guards present"
+# STRICT (goal wasm-wsm): a command the doc calls core or vault must really be served on web, i.e. have
+# its own arm in the web dispatcher Backend::call (crates/web/src/backend.rs). Without one it falls to
+# `_ => Err("not implemented on web yet")` and the doc would be lying. Arms are the match patterns at
+# the dispatcher's own indentation (12 spaces) between `pub async fn call(` and that fallback arm, so a
+# nested match inside an arm is not counted. stub / stub (noop) are covered by the table.rs check above.
+be=src-tauri/crates/web/src/backend.rs
+awk '/^    pub async fn call\(/ {p=1; next} p && /not implemented on web yet/ {p=0} p' "$be" \
+  | grep -oE '^ {12}"[a-z_0-9]+"( *\| *"[a-z_0-9]+")* *(=>|\|)' | grep -oE '"[a-z_0-9]+"' | tr -d '"' | sort -u > "$tmp/arms"
+grep -qE '^ {12}_ => Err\(format!\("not implemented on web yet' "$be" || { echo "FAIL: dispatcher fallback arm not found in $be (check script out of date)"; fail=1; }
+grep -E '^- `[a-z_0-9]+` -> (core|vault)$' "$doc" | sed -E 's/^- `([a-z_0-9]+)`.*/\1/' | sort > "$tmp/d_served"
+echo "web dispatcher arms:  $(wc -l < "$tmp/arms") (doc core|vault: $(wc -l < "$tmp/d_served"))"
+m=$(comm -23 "$tmp/d_served" "$tmp/arms" | tr '\n' ' ')
+[ -z "${m// }" ] || { echo "FAIL: doc says core|vault but the web backend has no arm (falls to 'not implemented on web yet'): $m"; fail=1; }
+# and a command with an arm is not also a stub (the table answers first: the arm would be dead code)
+s=$(cat "$tmp/t_stub" "$tmp/t_noop" | sort | comm -12 - "$tmp/arms" | tr '\n' ' ')
+[ -z "${s// }" ] || { echo "FAIL: stub in table.rs but also dispatched (dead arm): $s"; fail=1; }
+
+[ "$fail" -eq 0 ] && echo "OK: every command mapped once (core|vault|stub), stub tables match, every core|vault command dispatched on web, UI web guards present"
 exit "$fail"

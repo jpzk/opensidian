@@ -38,6 +38,19 @@ pub const UNSUPPORTED: &[&str] = &[
     // from list, Rename vault folder) and dropping a folder onto it are desktop file-system / OS operations; on web
     // the picker never shows (showPicker returns on the pick_vault guard: the web Vault panel opens instead)
     "reveal_vault", "forget_vault", "rename_vault", "drop_vault",
+    // goal wasm-wsm, found by the STRICT scripts/web-cmds-check.sh: the doc called these core|vault but the
+    // web dispatcher had no arm (they fell to "not implemented on web yet"). Not trivial to port, so they are
+    // classified to the truth; every UI caller already handles the rejection (RESULT.md of goal wasm-wsm):
+    // vault CSS themes + snippets need the desktop themefs scan + CSS sanitizer (ui/main.js catches: Default look)
+    "themes_scan", "theme_css", "get_css_theme", "set_css_theme",
+    "snippets_scan", "snippets_enabled", "snippet_css", "set_snippet_enabled",
+    // source-mode highlighting (desktop srcmode.rs) and the language state (web: the shim owns the setting);
+    // neither has a ui/ caller
+    "highlight_blocks", "i18n_state",
+    // audio/video slices, the restricted-vault media rename and the image paste (desktop pasteimg.rs)
+    "media_read", "media_rename", "paste_image",
+    // the intro-screen recent list: the picker never shows on web (pick_vault guard)
+    "recent_vaults",
 ];
 
 /// Desktop lifecycle hooks / probes: on web they resolve with the value the
@@ -49,6 +62,8 @@ pub const NOOP: &[&str] = &[
     "tab_removed", "quit_arm", "quit_ready", "zoom", "vb_probe", "nob_probe", "psg_probe",
     // 0.9.9 #409 test-only hook (desktop: OPENSIDIAN_MAC_CHROME=1): false on web = no html.os-mac class
     "mac_chrome_probe",
+    // goal wasm-wsm: the zoom level the app STARTS at = the same idle value as `zoom` (the browser owns zoom)
+    "zoom_get",
 ];
 
 pub const UNSUPPORTED_PREFIX: &str = "unsupported on web: ";
@@ -71,7 +86,7 @@ pub fn noop(cmd: &str) -> Option<Value> {
         "theme_seed_report" => json!({"wrote": [], "kept": [], "failed": [], "default_theme": ""}),
         // the browser owns the window: report a plain, decorated, unmaximised one
         "win_rect" => json!({"x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0, "max": false, "dec": true, "full": false, "tiled": false, "comp": true}),
-        "zoom" => json!({"level": 0.0, "factor": 1.0, "clamped": false}),
+        "zoom" | "zoom_get" => json!({"level": 0.0, "factor": 1.0, "clamped": false}),
         c if NOOP.contains(&c) => Value::Null,
         _ => return None,
     })
@@ -82,8 +97,8 @@ mod tests {
     use super::*;
     #[test]
     fn classes_are_disjoint_and_complete() {
-        assert_eq!(UNSUPPORTED.len(), 73); // 65 + the four update commands of develop #532/#545 (native-only) + the four 0.9.9 intro-screen vault commands (#577)
-        assert_eq!(NOOP.len(), 23); // + mac_chrome_probe (0.9.9 #409 test hook)
+        assert_eq!(UNSUPPORTED.len(), 87); // 65 + the four update commands of develop #532/#545 (native-only) + the four 0.9.9 intro-screen vault commands (#577) + 14 reclassified by goal wasm-wsm
+        assert_eq!(NOOP.len(), 24); // + mac_chrome_probe (0.9.9 #409 test hook) + zoom_get (goal wasm-wsm)
         for c in UNSUPPORTED {
             assert!(!NOOP.contains(c), "{c} in both");
             assert!(noop(c).is_none());
