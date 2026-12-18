@@ -246,6 +246,10 @@ cmd-editor-toggle-comments = 切换注释
 cmd-editor-toggle-italics = 切换斜体
 cmd-markdown-toggle-preview = 切换阅读视图
 cmd-editor-toggle-source = 切换实时预览/源码模式
+cmd-editor-fold-all = 折叠所有标题和列表
+cmd-editor-unfold-all = 展开所有标题和列表
+cmd-editor-fold-more = 折叠更多
+cmd-editor-fold-less = 折叠更少
 cmd-workspace-undo-close-pane = 撤销关闭标签页
 cmd-workspace-split-vertical = 向右拆分
 cmd-workspace-split-horizontal = 向下拆分
@@ -825,3 +829,12 @@ ui-st-words-one = { $count } 个词
 ui-st-words-other = { $count } 个词
 ui-st-chars-one = { $count } 个字符
 ui-st-chars-other = { $count } 个字符
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = 折叠标题
+edfold-unfold = 展开标题
+edfold-folded = 已折叠的部分，点击展开
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = 字体
+ui-graph-font-default = 默认

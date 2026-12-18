@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = कमेंट टॉगल करें
 cmd-editor-toggle-italics = इटैलिक टॉगल करें
 cmd-markdown-toggle-preview = रीडिंग व्यू टॉगल करें
 cmd-editor-toggle-source = लाइव प्रीव्यू/सोर्स मोड टॉगल करें
+cmd-editor-fold-all = सभी शीर्षक और सूचियाँ समेटें
+cmd-editor-unfold-all = सभी शीर्षक और सूचियाँ फैलाएँ
+cmd-editor-fold-more = और समेटें
+cmd-editor-fold-less = कम समेटें
 cmd-workspace-undo-close-pane = बंद किया टैब वापस खोलें
 cmd-workspace-split-vertical = दाईं ओर स्प्लिट करें
 cmd-workspace-split-horizontal = नीचे स्प्लिट करें
@@ -829,3 +833,12 @@ ui-st-words-one = { $count } शब्द
 ui-st-words-other = { $count } शब्द
 ui-st-chars-one = { $count } अक्षर
 ui-st-chars-other = { $count } अक्षर
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = शीर्षक समेटें
+edfold-unfold = शीर्षक फैलाएँ
+edfold-folded = समेटा गया खंड, फैलाने के लिए क्लिक करें
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = फ़ॉन्ट
+ui-graph-font-default = डिफ़ॉल्ट

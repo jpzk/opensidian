@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = Yorumu aç/kapat
 cmd-editor-toggle-italics = İtaliği aç/kapat
 cmd-markdown-toggle-preview = Okuma görünümünü aç/kapat
 cmd-editor-toggle-source = Canlı Önizleme/Kaynak modu arasında geçiş yap
+cmd-editor-fold-all = Tüm başlıkları ve listeleri daralt
+cmd-editor-unfold-all = Tüm başlıkları ve listeleri genişlet
+cmd-editor-fold-more = Daha fazla daralt
+cmd-editor-fold-less = Daha az daralt
 cmd-workspace-undo-close-pane = Sekme kapatmayı geri al
 cmd-workspace-split-vertical = Sağa böl
 cmd-workspace-split-horizontal = Aşağı böl
@@ -829,3 +833,12 @@ ui-st-words-one = { $count } kelime
 ui-st-words-other = { $count } kelime
 ui-st-chars-one = { $count } karakter
 ui-st-chars-other = { $count } karakter
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Başlığı daralt
+edfold-unfold = Başlığı genişlet
+edfold-folded = Daraltılmış bölüm, genişletmek için tıklayın
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Yazı tipi
+ui-graph-font-default = Varsayılan

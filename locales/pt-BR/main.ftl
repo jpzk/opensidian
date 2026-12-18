@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = Alternar comentário
 cmd-editor-toggle-italics = Alternar itálico
 cmd-markdown-toggle-preview = Alternar modo de leitura
 cmd-editor-toggle-source = Alternar Visualização ao vivo/Modo de código-fonte
+cmd-editor-fold-all = Recolher todos os títulos e listas
+cmd-editor-unfold-all = Expandir todos os títulos e listas
+cmd-editor-fold-more = Recolher mais
+cmd-editor-fold-less = Recolher menos
 cmd-workspace-undo-close-pane = Desfazer fechamento de aba
 cmd-workspace-split-vertical = Dividir à direita
 cmd-workspace-split-horizontal = Dividir para baixo
@@ -829,3 +833,12 @@ ui-st-words-one = { $count } palavra
 ui-st-words-other = { $count } palavras
 ui-st-chars-one = { $count } caractere
 ui-st-chars-other = { $count } caracteres
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Recolher título
+edfold-unfold = Expandir título
+edfold-folded = Seção recolhida, clique para expandir
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Fonte
+ui-graph-font-default = Padrão

@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = Basculer commentaire
 cmd-editor-toggle-italics = Basculer italique
 cmd-markdown-toggle-preview = Basculer le mode lecture
 cmd-editor-toggle-source = Basculer Aperçu en direct/Mode source
+cmd-editor-fold-all = Replier tous les titres et listes
+cmd-editor-unfold-all = Déplier tous les titres et listes
+cmd-editor-fold-more = Replier davantage
+cmd-editor-fold-less = Replier moins
 cmd-workspace-undo-close-pane = Rouvrir l'onglet fermé
 cmd-workspace-split-vertical = Diviser à droite
 cmd-workspace-split-horizontal = Diviser en bas
@@ -829,3 +833,12 @@ ui-st-words-one = { $count } mot
 ui-st-words-other = { $count } mots
 ui-st-chars-one = { $count } caractère
 ui-st-chars-other = { $count } caractères
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Replier le titre
+edfold-unfold = Déplier le titre
+edfold-folded = Section repliée, cliquez pour déplier
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Police
+ui-graph-font-default = Par défaut
