@@ -271,7 +271,11 @@ fn i611_copy_default_app_and_reveal_are_wired_to_core_commands() {
     assert!(fr.contains("run(() => k === \"canvas\" ? cvCopy(p) : fmCopy(p))"), "#611: Make a copy is not wired for every type");
     assert!(fr.contains("fmShell(\"file_open_default\", p)") && fr.contains("fmShell(\"file_reveal\", p)"), "#611: default app / explorer not wired");
     assert!(func(&src, "folderMenuFull").contains("fmShell(\"file_reveal\", dir)"), "#611: folder Show in system explorer not wired");
-    assert!(func(&src, "fmCopy").contains("inv(\"copy_file\", { path: p })"), "#611: fmCopy does not use copy_file");
+    let fc = func(&src, "fmCopy");
+    assert!(fc.contains("inv(\"copy_file\", { path: p })"), "#611: fmCopy does not use copy_file");
+    // PR #616 review: the copy opens in a new tab (like cvCopy), and an unsaved drawing is not copied
+    assert!(fc.contains("openNewTab(np.replace(") && fc.contains("f(np, null, \"tab\")") && !fc.contains("rowOpen("), "#611: the copy replaces the active tab");
+    assert!(fc.contains("left.includes(p)") && fc.find("left.includes(p)") < fc.find("inv(\"copy_file\""), "#611: a drawing that failed to save is still copied");
     assert!(!src.contains("Only a canvas can be copied"), "#611: the canvas-only copy reason is back");
     let rs = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/main.rs")).unwrap();
     for c in ["copy_file", "file_reveal", "file_open_default"] {

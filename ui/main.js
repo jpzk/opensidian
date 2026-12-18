@@ -2891,12 +2891,19 @@ const fmOpener = p => Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAud
 async function fmCopy(p) {
   for (const g of groups()) await flushSave(g);   // a pending note edit lands before its bytes are copied
   const isEx = /\.excalidraw(\.md)?$/i.test(p);
-  if (isEx && EXCAL && typeof EXCAL.flush === "function") try { await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before copy:", e); }
+  if (isEx && EXCAL && typeof EXCAL.flush === "function") {
+    // flush() does not throw for a failed save: it returns the paths still dirty. A drawing that could not be saved
+    // is not copied (the copy would hold the stale bytes on disk); its view already shows the save error.
+    let left;
+    try { left = await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before copy:", e); left = [p]; }
+    if (Array.isArray(left) && left.includes(p)) { say("The drawing could not be saved, so it was not copied"); return null; }
+  }
   let np;
   try { np = await inv("copy_file", { path: p }); } catch (err) { say(String(err && err.message || err)); return null; }
   await refreshTree();
-  if (/\.md$/i.test(np)) await rowOpen(np.replace(/\.md$/i, ""));
-  else { const f = fmOpener(np); if (f) await f(np); }
+  // the copy opens in a NEW tab (as cvCopy -> openCanvas does), never replacing the tab the user is in
+  if (/\.md$/i.test(np)) await openNewTab(np.replace(/\.md$/i, ""));
+  else { const f = fmOpener(np); if (f) await f(np, null, "tab"); }
   return np;
 }
 /* #611 Open in default app (consent dialog on every open, Rust file_open_default) / Show in system explorer (the
