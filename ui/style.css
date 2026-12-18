@@ -1725,8 +1725,8 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
    span.snavi-icon on the inline-start side (margin-inline-end, so RTL mirrors it), muted ink from the theme
    (currentColor = --icon-color, falling back to --text-muted) and the entry's own ink while it is the active one.
    flex-shrink 0: a long or wrapped label (narrow sidebar, long locale) never squeezes the icon column. */
-.snavi-icon { display: inline-flex; flex: 0 0 auto; width: 16px; height: 16px; margin-inline-end: 8px; color: var(--icon-color, var(--text-muted)) }
-.snavi-icon > svg { width: 16px; height: 16px; stroke-width: 1.75 }
+.snavi-icon { display: inline-flex; flex: 0 0 auto; width: var(--icon-m, 16px); height: var(--icon-m, 16px); margin-inline-end: 8px; color: var(--icon-color, var(--text-muted)) }
+.snavi-icon > svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); stroke-width: var(--icon-m-stroke-width, 1.75) }
 .snavi:where(.sel, .is-active) > .snavi-icon { color: inherit }
 #spage { flex: 1; min-width: 0; padding: var(--size-4-4, 16px); box-sizing: border-box; display: flex; flex-direction: column }
 /* R30 row panes: card inset, a fixed row height for a one-line description
