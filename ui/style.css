@@ -2091,8 +2091,20 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   vertical-align: middle; color: var(--text-faint); background: var(--background-modifier-hover); cursor: pointer }
 .cm-line .hfold-more:hover { color: var(--text-normal) }
 .cm-line .hfold-more:focus-visible { outline: 2px solid var(--border-focus-ring) }
+/* fold-heading in Reading view (main.js pvFold): the same arrow left of a top-level heading of .preview,
+   same reveal rules; a folded section's blocks carry .hf-hid. Print / PDF shows everything (R8: folds are view state). */
+.preview > * > .hfold { position: absolute; margin-inline-start: -22px; width: 18px; height: 1.2em; margin-top: .1em; padding: 0;
+  border: 0; background: none; color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 1rem }
+.preview > * > .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
+.preview > * > .hfold.is-folded::before { transform: rotate(-45deg) }
+.preview[dir="rtl"] > * > .hfold.is-folded::before, .preview > [dir="rtl"] > .hfold.is-folded::before { transform: rotate(135deg) }
+.preview > :hover > .hfold, .preview > * > .hfold.is-folded, .preview > * > .hfold:focus-visible { opacity: 1 }
+.preview > * > .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
+.preview > * > .hfold:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 0 }
+.preview > .hf-hid { display: none !important }
+@media print { .preview > .hf-hid { display: revert !important } .hfold, .hfold-more { display: none !important } }
 /* SOURCE mode is raw markdown: stock 1.13.7 (box, AnuPpuccin dark) computes the H1 line padding-top 0px there (16px in
-   live preview) and the next line sits flush under it. The three rules above stay as they are; source mode zeroes the
+   live preview) and the next line sits flush under it. The three #319 HyperMD-header rules above stay as they are; source mode zeroes the
    spacing they read, so a heading row stays one tight row (phase src: ink cropped round the row centre). */
 .lp.src { --p-spacing: 0px; --p-spacing-empty: 0px }
 .lp h1, .preview h1, .lp h2, .preview h2, .lp h3, .preview h3, .lp h4, .preview h4, .lp h5, .preview h5, .lp h6, .preview h6 {

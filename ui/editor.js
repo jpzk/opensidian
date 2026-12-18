@@ -2340,6 +2340,7 @@ Ed.setFoldHeading = function (on) {       // the Settings toggle, live on every 
   on = on !== false;
   if (on === Ed.FH_ON) return;
   Ed.FH_ON = on;
+  if (Ed.onFoldHeading) try { Ed.onFoldHeading(on); } catch (e) { console.error("[fold-heading]", e); }   // main.js: Reading view arrows
   if (!Ed.FH) return;
   for (const view of Ed._csViews) {
     view.dispatch({ effects: Ed.FH.reconfigure(Ed.hfExt()) });

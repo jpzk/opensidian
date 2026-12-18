@@ -140,3 +140,33 @@ fn fold_heading_editor_is_wired() {
     let b = a + ed[a..].find("Ed.setFoldHeading = function").expect("Ed.setFoldHeading");
     assert!(!ed[a..b].contains("innerHTML"), "fold-heading DOM must be built with createElement");
 }
+
+/// Reading view: every render AND every retained-DOM re-show runs pvFold (arrows + recorded folds from the
+/// same record and Ed.hfHas / Ed.hfRange rules as the editor), a toggle there goes through the hidden
+/// editor or hfPut, the Settings toggle reaches it live, print shows folded blocks, and the reading fold
+/// code builds its DOM with createElement only (no innerHTML, no note text read).
+#[test]
+fn fold_heading_reading_view_is_wired() {
+    let m = std::fs::read_to_string(root().join("ui/main.js")).unwrap();
+    let ed = std::fs::read_to_string(root().join("ui/editor.js")).unwrap();
+    let css = std::fs::read_to_string(root().join("ui/style.css")).unwrap();
+    for needle in [
+        "pvQuiet(P, () => pvFold(g, P, src));",
+        "  g.pvLines = pvL;\n  pvFold(g, P, src);",
+        "if (!Ed.FH_ON || !n || !bl || !ch.length || ch.length !== bl.length) return;",
+        "if (!/^H[1-6]$/.test(el.tagName) || !Ed.hfHas(lv, i)) continue;",
+        "if (!(cm && g.view.name === n && Ed.hfToggle(cm, i, want))) hfPut(n,",
+        "b.setAttribute(\"aria-expanded\", open ? \"true\" : \"false\");",
+        "Ed.onFoldHeading = () =>",
+    ] {
+        assert!(m.contains(needle), "ui/main.js lacks: {needle}");
+    }
+    assert!(ed.contains("if (Ed.onFoldHeading) try { Ed.onFoldHeading(on); }"), "Ed.setFoldHeading must reach the Reading view");
+    assert!(css.contains(".preview > .hf-hid { display: none !important }")
+        && css.contains("@media print { .preview > .hf-hid { display: revert !important }"), "reading fold CSS + print shows all");
+    let a = m.find("/* fold-heading in Reading view").expect("reading fold block");
+    let b = a + m[a..].find("async function preview(g, sw)").expect("preview()");
+    let blk = &m[a..b];
+    assert!(!blk.contains("innerHTML") && !blk.contains("textContent") && !blk.contains("insertAdjacentHTML"),
+        "reading fold code must not touch markup or note text");
+}
