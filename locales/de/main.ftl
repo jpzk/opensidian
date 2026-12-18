@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = Kommentar umschalten
 cmd-editor-toggle-italics = Kursiv umschalten
 cmd-markdown-toggle-preview = Leseansicht umschalten
 cmd-editor-toggle-source = Live-Vorschau/Quellmodus umschalten
+cmd-editor-fold-all = Alle Überschriften und Listen einklappen
+cmd-editor-unfold-all = Alle Überschriften und Listen ausklappen
+cmd-editor-fold-more = Mehr einklappen
+cmd-editor-fold-less = Weniger einklappen
 cmd-workspace-undo-close-pane = Tab wieder öffnen
 cmd-workspace-split-vertical = Rechts teilen
 cmd-workspace-split-horizontal = Unten teilen
@@ -827,3 +831,8 @@ ui-st-words-one = { $count } Wort
 ui-st-words-other = { $count } Wörter
 ui-st-chars-one = { $count } Zeichen
 ui-st-chars-other = { $count } Zeichen
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Überschrift einklappen
+edfold-unfold = Überschrift ausklappen
+edfold-folded = Eingeklappter Abschnitt, zum Ausklappen klicken

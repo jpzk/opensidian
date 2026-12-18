@@ -246,6 +246,10 @@ cmd-editor-toggle-comments = 주석 전환
 cmd-editor-toggle-italics = 기울임 전환
 cmd-markdown-toggle-preview = 읽기 보기 전환
 cmd-editor-toggle-source = 실시간 미리 보기/소스 모드 전환
+cmd-editor-fold-all = 모든 제목과 목록 접기
+cmd-editor-unfold-all = 모든 제목과 목록 펼치기
+cmd-editor-fold-more = 더 접기
+cmd-editor-fold-less = 덜 접기
 cmd-workspace-undo-close-pane = 닫은 탭 다시 열기
 cmd-workspace-split-vertical = 오른쪽으로 분할
 cmd-workspace-split-horizontal = 아래로 분할
@@ -823,3 +827,8 @@ ui-st-words-one = { $count }단어
 ui-st-words-other = { $count }단어
 ui-st-chars-one = { $count }자
 ui-st-chars-other = { $count }자
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = 제목 접기
+edfold-unfold = 제목 펼치기
+edfold-folded = 접힌 섹션, 클릭하여 펼치기

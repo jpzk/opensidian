@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = Bật/tắt bình luận
 cmd-editor-toggle-italics = Bật/tắt in nghiêng
 cmd-markdown-toggle-preview = Bật/tắt chế độ đọc
 cmd-editor-toggle-source = Chuyển Xem trước trực tiếp/Chế độ nguồn
+cmd-editor-fold-all = Thu gọn tất cả tiêu đề và danh sách
+cmd-editor-unfold-all = Mở rộng tất cả tiêu đề và danh sách
+cmd-editor-fold-more = Thu gọn thêm
+cmd-editor-fold-less = Thu gọn bớt
 cmd-workspace-undo-close-pane = Mở lại tab vừa đóng
 cmd-workspace-split-vertical = Chia sang phải
 cmd-workspace-split-horizontal = Chia xuống dưới
@@ -827,3 +831,8 @@ ui-st-words-one = { $count } từ
 ui-st-words-other = { $count } từ
 ui-st-chars-one = { $count } ký tự
 ui-st-chars-other = { $count } ký tự
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Thu gọn tiêu đề
+edfold-unfold = Mở rộng tiêu đề
+edfold-folded = Phần đã thu gọn, nhấp để mở rộng

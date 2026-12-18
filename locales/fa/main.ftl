@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = تغییر وضعیت کامنت
 cmd-editor-toggle-italics = تغییر وضعیت کج
 cmd-markdown-toggle-preview = تغییر وضعیت نمای خواندن
 cmd-editor-toggle-source = جابه‌جایی پیش‌نمایش زنده/حالت منبع
+cmd-editor-fold-all = تا کردن همه سرفصل‌ها و فهرست‌ها
+cmd-editor-unfold-all = باز کردن همه سرفصل‌ها و فهرست‌ها
+cmd-editor-fold-more = تا کردن بیشتر
+cmd-editor-fold-less = تا کردن کمتر
 cmd-workspace-undo-close-pane = بازگرداندن زبانهٔ بسته‌شده
 cmd-workspace-split-vertical = تقسیم به راست
 cmd-workspace-split-horizontal = تقسیم به پایین
@@ -827,3 +831,8 @@ ui-st-words-one = { $count } واژه
 ui-st-words-other = { $count } واژه
 ui-st-chars-one = { $count } نویسه
 ui-st-chars-other = { $count } نویسه
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = تا کردن سرفصل
+edfold-unfold = باز کردن سرفصل
+edfold-folded = بخش تاشده، برای باز کردن کلیک کنید

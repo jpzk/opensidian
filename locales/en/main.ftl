@@ -833,3 +833,8 @@ ui-st-words-one = { $count } word
 ui-st-words-other = { $count } words
 ui-st-chars-one = { $count } char
 ui-st-chars-other = { $count } chars
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Fold heading
+edfold-unfold = Unfold heading
+edfold-folded = Folded section, click to unfold
