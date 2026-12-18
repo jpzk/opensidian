@@ -2867,7 +2867,7 @@ function treeMultiMenu(e, path) {
   item(I18N.m("Rename..."), null, I18N.m("Select one item to rename it"));
   item(I18N.m("Show in system explorer"), null, I18N.m("Select one item to show it"));
   sep();
-  item(I18N.m("Delete"), () => fopsAskDelete(sel));                     // #579: one confirmation with the count
+  item(I18N.m("Delete"), () => fopsAskDelete(sel), null, true);         // #579: one confirmation with the count; #611: danger, as stock
   m.dataset.mt = "multi:" + n;
   placeMenu(m, e.clientX, e.clientY);
   return true;
@@ -11348,7 +11348,7 @@ function folderMenuFull(item, sep, f) {
   item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
   sep();
   item(I18N.m("Rename..."), () => fopsRename(dir));        // #579
-  item(I18N.m("Delete"), () => fopsAskDelete([dir]));      // #579: one confirmation, files to .trash, emptied folders removed
+  item(I18N.m("Delete"), () => fopsAskDelete([dir]), null, true);   // #579: one confirmation, files to .trash, emptied folders removed; #611: danger
 }
 function folderMenu(e, f) {                 // right-click an explorer folder row: New canvas in that folder
   if (treeMultiMenu(e, f)) return;          // #579: a folder in a multi selection opens the SELECTION menu

@@ -250,3 +250,12 @@ fn i611_negative_folder_multi_and_bookmark_menus_stay_their_own() {
         assert!(!func(&src, f).contains("fileMenuRows("), "#611: {f} must not become the file menu");
     }
 }
+#[test]
+fn i611_folder_and_selection_delete_is_danger_too() {
+    // stock 1.13.7 (RECON.md §2b): the folder menu and the multi-selection menu end in a danger Delete as well
+    let src = ui("main.js");
+    assert!(func(&src, "treeMultiMenu").contains("item(I18N.m(\"Delete\"), () => fopsAskDelete(sel), null, true);"),
+        "#611: the selection menu's Delete is not the danger row");
+    assert!(func(&src, "folderMenuFull").contains("item(I18N.m(\"Delete\"), () => fopsAskDelete([dir]), null, true);"),
+        "#611: the folder menu's Delete is not the danger row");
+}
