@@ -463,9 +463,9 @@ function placeRToggle() {
   clearTimeout(rtT);
   rtT = setTimeout(() => {
     rtT = null;
-    // graphhdr: mb = the header action IMMEDIATELY left of #rtoggle — the ⋮ now (always
-    // shown); the mode toggle is hidden on graph/empty views and sits left of the ⋮.
-    const r = b.getBoundingClientRect(), mb = host && host.classList.contains("tabbar") ? host.querySelector(".morebtn") : null;
+    // graphhdr: mb = the header action IMMEDIATELY left of #rtoggle — the ⋮ now (shown
+    // on every view but the empty tab, #614); the mode toggle is hidden on graph/empty views and sits left of the ⋮.
+    const r = b.getBoundingClientRect(), mb = host && host.classList.contains("tabbar") ? host.querySelector(".morebtn:not([hidden])") : null;
     const m = mb ? mb.getBoundingClientRect() : null;
     const f = x => Math.round(x);
     rtInfo = "rt:" + f(r.left) + "-" + f(r.right) + (m ? "|mb:" + f(m.left) + "-" + f(m.right) : "");
@@ -5306,7 +5306,8 @@ function findParent(node, target, parent = null) {
 
 async function splitGroup(g, dir, ti) {  // duplicate g's tab ti into a new sibling group
   const src = g.tabs[ti];
-  if (src && src.kind === "unk") {         // W4: a kept leaf duplicates as itself under a NEW id (two leaves never share one)
+  if (!src) return;                        // #614: an empty tab (the "New tab" leaf, ti -1) has nothing to split — no entry point splits it
+  if (src.kind === "unk") {         // W4: a kept leaf duplicates as itself under a NEW id (two leaves never share one)
     const id = wsId(), raw = wsClone(src.raw);
     raw.id = id; delete raw.group;
     return splitWith(g, dir, { kind: "unk", name: src.name, utype: src.utype, raw, lid: id, mode: "source", hist: [], hpos: -1 });
@@ -5320,7 +5321,7 @@ async function splitGroup(g, dir, ti) {  // duplicate g's tab ti into a new sibl
   if (src && src.kind === "lg")
     return splitWith(g, dir, { kind: "lg", name: src.name, center: src.center, depth: src.depth,
                                inc: src.inc, out: src.out, inter: src.inter, opts: src.opts, mode: "source", hist: [], hpos: 0 });
-  const t = src ? Object.assign(mkTab(src.name), { src: !!src.src, mode: src.mode }) : null;   // #16: BOTH bits ride along (sub-mode survives a split of a reading tab)
+  const t = Object.assign(mkTab(src.name), { src: !!src.src, mode: src.mode });   // #16: BOTH bits ride along (sub-mode survives a split of a reading tab)
   await splitWith(g, dir, t);
 }
 
@@ -5357,7 +5358,7 @@ async function splitWith(g, dir, tab) {  // insert a new sibling group carrying 
   placeRToggle();
   updateTitle();
   focusGroup(ng);
-  if (ng.active >= 0) await loadActive(ng);
+  await loadActive(ng);                  // #614: a group born without a tab (Create note to the right) paints as the empty "New tab" leaf — header, ✕, empty state — never a bare pane nothing can close
   });
 }
 
@@ -5622,7 +5623,8 @@ async function closeAllTabs(g) {           // Close all: a split pane goes with 
    (close group, Pin, Link with tab..., Move to new window). Measured 1.13.7
    (docs/graphhdr/recon.md): markdown = the note rows; global graph = Split
    right, Split down, ---, Copy screenshot, Bookmark...; local graph = the same
-   without Bookmark...; empty tab = Split right, Split down. One builder for
+   without Bookmark...; empty tab = Split right, Split down (#614: not here —
+   no split from an empty tab, so its ⋮ is hidden). One builder for
    both menus, so a row wired (or disabled with a reason) in one is the same in
    the other. Census: [mt:hdr-<kind>:<label>] names the pane's view. */
 function hdrMenu(e, g) { tabMenu(e, g, g.active, true); }
@@ -5681,12 +5683,7 @@ function tabMenu(e, g, i, hdr) {
     item: (label, fn, why, warn) => item(label, fn, why, undefined, warn), sep,
     plugin: src => { if (!PMENU || !PMENU.filePathMenu) return; const s = document.createElement("div"); PMENU.filePathMenu(s, fp, src); B.plugin(s); },
   });
-  if (hdr && !tab) {                     // graphhdr REQ-11: the empty tab's ⋮ — a split of an empty pane is an empty pane
-    item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", -1); });
-    item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", -1); });
-    place();
-    return;
-  }
+  if (!tab) return;                      // #614: the empty tab has no rows — its only ones were Split right / Split down, and there is no split from an empty tab; the ⋮ itself is hidden (updateModeBtn)
   // ---- group 1, the close group. R38.31: the SET is the absence rule ----
   const n = g.tabs.length, rightmost = i === n - 1;
   if (!hdr) {
@@ -6016,6 +6013,7 @@ function updateModeBtn(g) {
   // graphhdr REQ-6/7/8: Obsidian renders the mode toggle ONLY for a markdown view — a
   // global graph, a local graph and an empty tab have no editing/reading mode.
   g.modebtn.hidden = !tb || !!tb.kind;
+  g.morebtn.hidden = !tb;                // #614: the empty tab's ⋮ held only the two splits; no split from an empty tab = no row = no button
   // graphhdr REQ-3: Obsidian's three-line tooltip for the CURRENT mode
   g.modebtn.title = m === "reading"
     ? "Current view: reading\nClick to edit\n" + MODNAME + "+Click to open to the right"
@@ -11515,6 +11513,11 @@ function edTask() {
   const s = Ed.sel(g);
   if (s) Ed.toggleCheck(g, s);
 }
+// #614: Split right / Split down need a tab to duplicate — false on the empty "New tab" leaf
+function splitOk() {
+  const g = state && fg();
+  return !!(g && g.active >= 0 && g.tabs[g.active]);
+}
 // listtoggle R1/R3: the note tab in an editing mode (LP or Source — the op is
 // text-only, R5 [Q15]); reading view is excluded [Q14]. Both the palette filter
 // and the run guard use it, so a user-bound chord is a no-op in reading view.
@@ -12937,8 +12940,9 @@ const CMDS = [
   ["editor:fold-more",         "Fold more",                           [],                       () => cmdFold("more"), hfCmdCaret],
   ["editor:fold-less",         "Fold less",                           [],                       () => cmdFold("less"), hfCmdCaret],
   ["workspace:undo-close-pane","Undo close tab",                      ["ctrl+shift+t"],         async () => { await undoCloseTab(); }],
-  ["workspace:split-vertical", "Split right",                         [],                       () => splitGroup(fg(), "row", fg().active)],
-  ["workspace:split-horizontal","Split down",                         [],                       () => splitGroup(fg(), "col", fg().active)],
+  // #614: hidden from the palette on an empty tab (when = splitOk) and inert there — a bound chord skips `when`, so run checks too
+  ["workspace:split-vertical", "Split right",                         [],                       () => splitOk() && splitGroup(fg(), "row", fg().active), splitOk],
+  ["workspace:split-horizontal","Split down",                         [],                       () => splitOk() && splitGroup(fg(), "col", fg().active), splitOk],
   ["app:toggle-left-sidebar",  "Toggle left sidebar",                 [],                       cmdToggleSide],
   ["app:toggle-right-sidebar", "Toggle right sidebar",                [],                       () => cmdToggleRight()],
   ["app:switch-vault",         "Switch vault",                        [],                       showPicker],
