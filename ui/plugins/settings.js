@@ -120,10 +120,13 @@
     for (const d of [...n.querySelectorAll("[data-cp]")]) d.remove();
     const entry = (pane, text, icon) => {
       const d = el("div", "snavi vertical-tab-nav-item", text);   /* #328: stock nav item class */
-      /* top5-func: a plugin tab that set SettingTab.icon shows it before its name (data-icon = the name) */
+      /* top5-func: a plugin tab that set SettingTab.icon shows it before its name (data-icon = the name).
+         #604: every other entry gets its own glyph from ui/icons.js SNAV_ICON (pane id -> static table); a
+         plugin tab without an icon gets the neutral SNAV_ICON_PLUGIN. Same span.snavi-icon either way. */
       if (icon != null && icon !== "" && host.api && typeof host.api.setIcon === "function") {
-        const i = el("span", "snavi-icon"); host.api.setIcon(i, String(icon)); d.insertBefore(i, d.firstChild);
-      }
+        const i = el("span", "snavi-icon"); i.setAttribute("aria-hidden", "true"); host.api.setIcon(i, String(icon));
+        d.insertBefore(i.firstChild || typeof snavIconEl !== "function" ? i : snavIconEl(pane), d.firstChild);   // an icon name setIcon does not know: the fallback
+      } else if (typeof snavIconEl === "function") d.insertBefore(snavIconEl(pane), d.firstChild);
       d.dataset.pane = pane; d.dataset.cp = "1"; d.tabIndex = 0;
       d.onclick = () => showSettingsPage(pane);
       d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); showSettingsPage(pane); } };
