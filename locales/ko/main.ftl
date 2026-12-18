@@ -246,6 +246,10 @@ cmd-editor-toggle-comments = 주석 전환
 cmd-editor-toggle-italics = 기울임 전환
 cmd-markdown-toggle-preview = 읽기 보기 전환
 cmd-editor-toggle-source = 실시간 미리 보기/소스 모드 전환
+cmd-editor-fold-all = 모든 제목과 목록 접기
+cmd-editor-unfold-all = 모든 제목과 목록 펼치기
+cmd-editor-fold-more = 더 접기
+cmd-editor-fold-less = 덜 접기
 cmd-workspace-undo-close-pane = 닫은 탭 다시 열기
 cmd-workspace-split-vertical = 오른쪽으로 분할
 cmd-workspace-split-horizontal = 아래로 분할
@@ -743,6 +747,8 @@ menu-not-in-this-vault = 이 보관함에 없음:
 menu-remove-bookmark = 북마크 제거
 menu-select-one-item-to-rename-it = 이름을 바꾸려면 항목 하나만 선택하세요
 menu-select-one-item-to-show-it = 표시하려면 항목 하나만 선택하세요
+menu-this-file-type-has-no-view-in-this-app = 이 파일 형식은 이 앱에서 볼 수 없습니다
+menu-only-a-canvas-can-be-copied-in-this-build = 이 버전에서는 캔버스만 복사할 수 있습니다
 menu-the-target-is-not-a-folder-of-this-vault = 대상이 이 보관함의 폴더가 아닙니다
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = 대상에 같은 이름의 파일 또는 폴더가 이미 있습니다:
 menu-they-will-be-moved-to-trash-in-this-vault = 이 보관함의 .trash로 이동됩니다.
@@ -825,3 +831,12 @@ ui-st-words-one = { $count }단어
 ui-st-words-other = { $count }단어
 ui-st-chars-one = { $count }자
 ui-st-chars-other = { $count }자
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = 제목 접기
+edfold-unfold = 제목 펼치기
+edfold-folded = 접힌 섹션, 클릭하여 펼치기
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = 글꼴
+ui-graph-font-default = 기본값

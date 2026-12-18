@@ -246,6 +246,10 @@ cmd-editor-toggle-comments = Переключить комментарий
 cmd-editor-toggle-italics = Переключить курсив
 cmd-markdown-toggle-preview = Переключить режим чтения
 cmd-editor-toggle-source = Переключить живой просмотр/исходный код
+cmd-editor-fold-all = Свернуть все заголовки и списки
+cmd-editor-unfold-all = Развернуть все заголовки и списки
+cmd-editor-fold-more = Свернуть больше
+cmd-editor-fold-less = Свернуть меньше
 cmd-workspace-undo-close-pane = Вернуть закрытую вкладку
 cmd-workspace-split-vertical = Разделить вправо
 cmd-workspace-split-horizontal = Разделить вниз
@@ -743,6 +747,8 @@ menu-not-in-this-vault = Не в этом хранилище:
 menu-remove-bookmark = Удалить закладку
 menu-select-one-item-to-rename-it = Выберите один элемент, чтобы переименовать его
 menu-select-one-item-to-show-it = Выберите один элемент, чтобы показать его
+menu-this-file-type-has-no-view-in-this-app = Для этого типа файлов в приложении нет представления
+menu-only-a-canvas-can-be-copied-in-this-build = В этой версии можно скопировать только холст
 menu-the-target-is-not-a-folder-of-this-vault = Цель не является папкой этого хранилища
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = В цели уже есть файл или папка с таким именем:
 menu-they-will-be-moved-to-trash-in-this-vault = Они будут перемещены в .trash этого хранилища.
@@ -825,3 +831,12 @@ ui-st-words-one = Слова: { $count }
 ui-st-words-other = Слова: { $count }
 ui-st-chars-one = Символы: { $count }
 ui-st-chars-other = Символы: { $count }
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Свернуть заголовок
+edfold-unfold = Развернуть заголовок
+edfold-folded = Свёрнутый раздел, нажмите, чтобы развернуть
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Шрифт
+ui-graph-font-default = По умолчанию

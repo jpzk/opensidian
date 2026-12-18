@@ -249,6 +249,10 @@ cmd-editor-toggle-comments = Toggle comment
 cmd-editor-toggle-italics = Toggle italic
 cmd-markdown-toggle-preview = Toggle reading view
 cmd-editor-toggle-source = Toggle Live Preview/Source mode
+cmd-editor-fold-all = Fold all headings and lists
+cmd-editor-unfold-all = Unfold all headings and lists
+cmd-editor-fold-more = Fold more
+cmd-editor-fold-less = Fold less
 cmd-workspace-undo-close-pane = Undo close tab
 cmd-workspace-split-vertical = Split right
 cmd-workspace-split-horizontal = Split down
@@ -749,6 +753,8 @@ menu-not-in-this-vault = Not in this vault:
 menu-remove-bookmark = Remove bookmark
 menu-select-one-item-to-rename-it = Select one item to rename it
 menu-select-one-item-to-show-it = Select one item to show it
+menu-this-file-type-has-no-view-in-this-app = This file type has no view in this app
+menu-only-a-canvas-can-be-copied-in-this-build = Only a canvas can be copied in this build
 menu-the-target-is-not-a-folder-of-this-vault = The target is not a folder of this vault
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = There's already a file or folder with the same name in the target:
 menu-they-will-be-moved-to-trash-in-this-vault = They will be moved to .trash in this vault.
@@ -831,3 +837,12 @@ ui-st-words-one = { $count } word
 ui-st-words-other = { $count } words
 ui-st-chars-one = { $count } char
 ui-st-chars-other = { $count } chars
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Fold heading
+edfold-unfold = Unfold heading
+edfold-folded = Folded section, click to unfold
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Font
+ui-graph-font-default = Default

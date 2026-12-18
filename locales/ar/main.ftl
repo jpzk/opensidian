@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = تبديل التعليق
 cmd-editor-toggle-italics = تبديل الخط المائل
 cmd-markdown-toggle-preview = تبديل عرض القراءة
 cmd-editor-toggle-source = التبديل بين المعاينة المباشرة/وضع المصدر
+cmd-editor-fold-all = طي جميع العناوين والقوائم
+cmd-editor-unfold-all = فك طي جميع العناوين والقوائم
+cmd-editor-fold-more = طي المزيد
+cmd-editor-fold-less = طي أقل
 cmd-workspace-undo-close-pane = التراجع عن إغلاق علامة التبويب
 cmd-workspace-split-vertical = تقسيم لليمين
 cmd-workspace-split-horizontal = تقسيم للأسفل
@@ -747,6 +751,8 @@ menu-not-in-this-vault = ليس في هذا الخزنة:
 menu-remove-bookmark = إزالة الإشارة المرجعية
 menu-select-one-item-to-rename-it = حدد عنصرًا واحدًا لإعادة تسميته
 menu-select-one-item-to-show-it = حدد عنصرًا واحدًا لإظهاره
+menu-this-file-type-has-no-view-in-this-app = لا يوجد عرض لهذا النوع من الملفات في هذا التطبيق
+menu-only-a-canvas-can-be-copied-in-this-build = في هذا الإصدار يمكن نسخ اللوحة فقط
 menu-the-target-is-not-a-folder-of-this-vault = الهدف ليس مجلدًا في هذا الخزنة
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = يوجد بالفعل ملف أو مجلد بالاسم نفسه في الهدف:
 menu-they-will-be-moved-to-trash-in-this-vault = سيتم نقلها إلى .trash في هذا الخزنة.
@@ -829,3 +835,12 @@ ui-st-words-one = الكلمات: { $count }
 ui-st-words-other = الكلمات: { $count }
 ui-st-chars-one = الأحرف: { $count }
 ui-st-chars-other = الأحرف: { $count }
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = طي العنوان
+edfold-unfold = فك طي العنوان
+edfold-folded = قسم مطوي، انقر لفك الطي
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = الخط
+ui-graph-font-default = الافتراضي

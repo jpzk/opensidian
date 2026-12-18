@@ -246,6 +246,10 @@ cmd-editor-toggle-comments = 切换注释
 cmd-editor-toggle-italics = 切换斜体
 cmd-markdown-toggle-preview = 切换阅读视图
 cmd-editor-toggle-source = 切换实时预览/源码模式
+cmd-editor-fold-all = 折叠所有标题和列表
+cmd-editor-unfold-all = 展开所有标题和列表
+cmd-editor-fold-more = 折叠更多
+cmd-editor-fold-less = 折叠更少
 cmd-workspace-undo-close-pane = 撤销关闭标签页
 cmd-workspace-split-vertical = 向右拆分
 cmd-workspace-split-horizontal = 向下拆分
@@ -743,6 +747,8 @@ menu-not-in-this-vault = 不在此仓库中：
 menu-remove-bookmark = 移除书签
 menu-select-one-item-to-rename-it = 请只选择一项以重命名
 menu-select-one-item-to-show-it = 请只选择一项以显示
+menu-this-file-type-has-no-view-in-this-app = 此应用中没有此文件类型的视图
+menu-only-a-canvas-can-be-copied-in-this-build = 此版本中只能复制白板
 menu-the-target-is-not-a-folder-of-this-vault = 目标不是此仓库中的文件夹
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = 目标中已存在同名的文件或文件夹：
 menu-they-will-be-moved-to-trash-in-this-vault = 它们将被移到此仓库的 .trash 中。
@@ -825,3 +831,12 @@ ui-st-words-one = { $count } 个词
 ui-st-words-other = { $count } 个词
 ui-st-chars-one = { $count } 个字符
 ui-st-chars-other = { $count } 个字符
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = 折叠标题
+edfold-unfold = 展开标题
+edfold-folded = 已折叠的部分，点击展开
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = 字体
+ui-graph-font-default = 默认
