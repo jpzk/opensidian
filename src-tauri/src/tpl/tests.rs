@@ -369,3 +369,81 @@ fn fuzz_random_programs_never_panic() {
         }
     });
 }
+
+/// Corpus coverage + render (box only): TPL_CORPUS=<dir of NNN.md> TPL_OUT=<dir>
+/// prints ACCEPT/REFUSE per file, a refusal histogram and writes our render of
+/// every accepted template to TPL_OUT/NNN.md (prompts answered deterministically:
+/// prompt k -> "answer<k>", suggesters -> first item) for the byte diff
+/// against Templater.
+#[test]
+#[ignore]
+fn corpus_coverage() {
+    let Ok(dir) = std::env::var("TPL_CORPUS") else { return };
+    let outdir = std::env::var("TPL_OUT").ok();
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md")).collect();
+    files.sort();
+    let h = MemHost(HashMap::new());
+    let lim = Limits::default();
+    let (mut acc, mut total) = (0, 0);
+    let mut classes: HashMap<String, usize> = HashMap::new();
+    let mut tops: HashMap<String, usize> = HashMap::new();
+    let (mut done, mut errs) = (0, 0);
+    for f in files {
+        total += 1;
+        let name = f.file_name().unwrap().to_string_lossy().to_string();
+        let src = String::from_utf8_lossy(&std::fs::read(&f).unwrap()).to_string();
+        match check(&src, &h, &lim) {
+            Err(rs) => {
+                let mut seen = std::collections::HashSet::new();
+                for r in &rs {
+                    if seen.insert(r.class) {
+                        *classes.entry(r.class.to_string()).or_default() += 1;
+                    }
+                    let key: String = r.construct.chars().take(60).collect();
+                    *tops.entry(format!("{} | {key}", r.class)).or_default() += 1;
+                }
+                let first = &rs[0];
+                println!("REFUSE\t{name}\t{}\t{}\tL{}", first.class, first.construct.replace('\n', " "), first.line);
+            }
+            Ok(()) => {
+                acc += 1;
+                println!("ACCEPT\t{name}");
+                let mut c = ctx();
+                let mut res = render(&src, &c, &h);
+                for _ in 0..30 {
+                    match &res {
+                        Outcome::NeedInput(InputReq::Prompt { k, .. }) => c.answers.push(Answer::Text(Some(format!("answer{k}")))),
+                        Outcome::NeedInput(InputReq::Suggest { multi: false, .. }) => c.answers.push(Answer::Pick(Some(0))),
+                        Outcome::NeedInput(InputReq::Suggest { multi: true, .. }) => c.answers.push(Answer::Picks(Some(vec![0]))),
+                        _ => break,
+                    }
+                    res = render(&src, &c, &h);
+                }
+                match res {
+                    Outcome::Done { output, .. } => {
+                        done += 1;
+                        if let Some(o) = &outdir {
+                            std::fs::write(format!("{o}/{name}"), output).unwrap();
+                        }
+                    }
+                    o => {
+                        errs += 1;
+                        println!("RERR\t{name}\t{o:?}");
+                    }
+                }
+            }
+        }
+    }
+    let mut cl: Vec<_> = classes.into_iter().collect();
+    cl.sort_by(|a, b| b.1.cmp(&a.1));
+    for (k, v) in cl {
+        println!("CLASS\t{k}\t{v}");
+    }
+    let mut tp: Vec<_> = tops.into_iter().collect();
+    tp.sort_by(|a, b| b.1.cmp(&a.1));
+    for (k, v) in tp.into_iter().take(60) {
+        println!("TOP\t{v}\t{k}");
+    }
+    println!("COVERAGE\taccepted {acc}/{total} = {:.1}%", acc as f64 * 100.0 / total.max(1) as f64);
+    println!("RENDER\tdone {done} error {errs}");
+}
