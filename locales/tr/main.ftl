@@ -609,6 +609,8 @@ excal-img-too-large = “{ $name }” görseli yüklenemeyecek kadar büyük.
 excal-img-type = “{ $name }” görseli desteklenen bir görsel türü değil (PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = “{ $name }” görseli bozuk ve yüklenmedi.
 excal-img-media-off = Görseller gösterilmiyor: “Ayarlar › Güvenlik › Medyayı göster” kapalı.
+excal-export-done = { $path } konumuna dışa aktarıldı
+excal-export-failed = Görsel dışa aktarılmadı: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = Takvim: Görünümü aç
 cmd-calendar-core-open-weekly-note = Takvim: Haftalık notu aç

@@ -609,6 +609,8 @@ excal-img-too-large = התמונה "{ $name }" גדולה מדי לטעינה.
 excal-img-type = התמונה "{ $name }" אינה מסוג תמונה נתמך (PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = התמונה "{ $name }" פגומה ולא נטענה.
 excal-img-media-off = התמונות אינן מוצגות: הגדרות › אבטחה › רינדור מדיה כבוי.
+excal-export-done = יוצא אל { $path }
+excal-export-failed = התמונה לא יוצאה: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = לוח שנה: פתיחת התצוגה
 cmd-calendar-core-open-weekly-note = לוח שנה: פתיחת ההערה השבועית

@@ -1160,4 +1160,28 @@ mod tests {
             assert!(font_asset(p).is_err(), "{p:?}");
         }
     }
+
+    /// goal excal-export (#606): the wiring. The view writes exports ONLY through excal_io export (never canvas_attach,
+    /// never a download), the capture is scoped to our Export image dialog, the font reader is registered, and the
+    /// two notices exist in every locale (i18n.rs checks the key set).
+    #[test]
+    fn excal_export_is_wired_through_excal_io_only() {
+        let js = include_str!("../../ui/plugins/excalidraw.js");
+        let main_js = include_str!("../../ui/main.js");
+        let main_rs = include_str!("main.rs");
+        assert!(main_js.contains("exportImage: (p, dataB64) => inv(\"excal_io\", { op: \"export\", path: p, data: dataB64 }),"));
+        assert!(main_js.contains("font: rel => inv(\"excal_font\", { path: rel }),"));
+        assert!(main_rs[main_rs.find("generate_handler![").unwrap()..].contains("excal_io, excal_font,"), "excal_font not registered");
+        assert_eq!(js.matches("deps.exportImage(").count(), 1, "one writer");
+        assert!(!js.contains("canvas_attach") && !js.contains("showSaveFilePicker"));
+        assert!(js.contains("v.hostEl.querySelector(\".ImageExportModal\")"), "capture not scoped to the dialog");
+        assert!(js.contains("installProbe(); installExport();"), "capture not installed with the probe");
+        assert!(js.contains("if (ext === \".svg\") bytes = new TextEncoder().encode(cleanSvg("), "SVG not cleaned");
+        assert!(js.contains("if (!/^EEXIST/.test(errText(e)) || i >= EXPORT_TRIES) throw e;"), "only EEXIST moves on to the next name");
+        // the English fallback in the view is en/main.ftl's text (i18n.rs checks every locale has the key set)
+        let en = include_str!("../../locales/en/main.ftl");
+        assert!(en.contains("\nexcal-export-done = Exported to { $path }\n") && en.contains("\nexcal-export-failed = Image not exported: { $error }\n"));
+        assert!(js.contains("tx(\"excal-export-done\", \"Exported to \" + wrote, { path: wrote })"));
+        assert!(js.contains("tx(\"excal-export-failed\", \"Image not exported: \" + m, { error: m })"));
+    }
 }

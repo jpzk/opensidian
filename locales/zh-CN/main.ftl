@@ -605,6 +605,8 @@ excal-img-too-large = 图片“{ $name }”过大，无法加载。
 excal-img-type = 图片“{ $name }”的格式不受支持（PNG、JPEG、GIF、WebP、SVG）。
 excal-img-malformed = 图片“{ $name }”已损坏，未加载。
 excal-img-media-off = 图片未显示：“设置 › 安全 › 渲染媒体”已关闭。
+excal-export-done = 已导出到 { $path }
+excal-export-failed = 图片未导出：{ $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = 日历：打开视图
 cmd-calendar-core-open-weekly-note = 日历：打开周记

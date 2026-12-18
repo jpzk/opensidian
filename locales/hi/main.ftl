@@ -609,6 +609,8 @@ excal-img-too-large = इमेज “{ $name }” लोड करने के
 excal-img-type = इमेज “{ $name }” समर्थित इमेज टाइप नहीं है (PNG, JPEG, GIF, WebP, SVG)।
 excal-img-malformed = इमेज “{ $name }” खराब है और लोड नहीं हुई।
 excal-img-media-off = इमेज नहीं दिखाई जातीं: “सेटिंग्स › सुरक्षा › मीडिया रेंडर करें” बंद है।
+excal-export-done = { $path } में एक्सपोर्ट किया गया
+excal-export-failed = इमेज एक्सपोर्ट नहीं हुई: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = कैलेंडर: व्यू खोलें
 cmd-calendar-core-open-weekly-note = कैलेंडर: साप्ताहिक नोट खोलें

@@ -9893,6 +9893,10 @@ let EXCAL = null;
         lang: () => (window.I18N && I18N.lang && I18N.lang()) || "en",
         // "Allow network access": the app-side grant only (Rust excalnet.rs); set(true) asks natively, set(false) never asks
         net: { get: () => inv("excal_net_get"), set: on => inv("excal_net_set", { on: on === true }) },
+        // goal excal-export (#606): Export image -> a NEW .png / .svg in the vault (excal_io export: create-new only,
+        // vault-confined, SVG without remote references); font = a bundled font's bytes for the SVG (excal_font)
+        exportImage: (p, dataB64) => inv("excal_io", { op: "export", path: p, data: dataB64 }),
+        font: rel => inv("excal_font", { path: rel }),
         // the one way out (Browse libraries / an element link, network ON only): open_external, scheme re-checked in Rust
         openExternal: url => inv("open_external", { url }),
         // embedded vault images (ui/plugins/excalidraw/media.js): the existing image index + #144 Render media

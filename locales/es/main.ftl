@@ -605,6 +605,8 @@ excal-img-too-large = La imagen «{ $name }» es demasiado grande para cargarla.
 excal-img-type = La imagen «{ $name }» no tiene un tipo admitido (PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = La imagen «{ $name }» está dañada y no se cargó.
 excal-img-media-off = Las imágenes no se muestran: «Ajustes › Seguridad › Mostrar multimedia» está desactivado.
+excal-export-done = Exportado a { $path }
+excal-export-failed = Imagen no exportada: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = Calendario: abrir vista
 cmd-calendar-core-open-weekly-note = Calendario: abrir nota semanal
