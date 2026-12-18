@@ -475,7 +475,11 @@ pub(crate) fn render_answered(src: &str, mut c: Ctx, h: &MemHost) -> Outcome {
     let mut res = render(src, &c, h);
     for _ in 0..30 {
         match &res {
-            Outcome::NeedInput(InputReq::Prompt { k, .. }) => c.answers.push(Answer::Text(Some(format!("answer{k}")))),
+            Outcome::NeedInput(InputReq::Prompt { .. }) => {
+                // the oracle numbers text prompts only (suggester picks do not count)
+                let np = c.answers.iter().filter(|a| matches!(a, Answer::Text(_))).count();
+                c.answers.push(Answer::Text(Some(format!("answer{np}"))))
+            }
             Outcome::NeedInput(InputReq::Suggest { multi: false, .. }) => c.answers.push(Answer::Pick(Some(0))),
             Outcome::NeedInput(InputReq::Suggest { multi: true, .. }) => c.answers.push(Answer::Picks(Some(vec![0]))),
             _ => break,

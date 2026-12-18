@@ -495,12 +495,22 @@ impl Dt {
         let days = abs_round(du.days);
         let months = abs_round(du.months);
         let mut r = *self;
-        if du.ms != 0.0 {
-            let t = (self.epoch_ms() as f64 + du.ms * sign).trunc();
-            if !t.is_finite() || t.abs() > EPOCH_MAX as f64 {
+        // order observed black-box on moment 2.31 (oracle D20: 2028-02-29 + "P1Y1M1D" = 2029-03-30):
+        // months first (with month-end clamp), then days, then the exact milliseconds
+        if months != 0.0 {
+            let mm = months * sign;
+            if !mm.is_finite() || mm.abs() > 4.0e6 {
                 return Dt::invalid();
             }
-            r.lms = t as i64 + r.off as i64 * 60_000;
+            let (y, mo, d, ..) = r.fields();
+            let m0 = mo as i64 - 1 + mm as i64;
+            let yy = y + m0.div_euclid(12);
+            let mo2 = (m0.rem_euclid(12) + 1) as u32;
+            let d2 = d.min(days_in_month(yy, mo2));
+            r = Dt::from_parts(yy, mo2 as i64 - 1, d2 as i64, r.tod(), r.off).checked();
+            if !r.valid {
+                return r;
+            }
         }
         if days != 0.0 {
             let dd = days * sign;
@@ -513,17 +523,12 @@ impl Dt {
                 return r;
             }
         }
-        if months != 0.0 {
-            let mm = months * sign;
-            if !mm.is_finite() || mm.abs() > 4.0e6 {
+        if du.ms != 0.0 {
+            let t = (r.epoch_ms() as f64 + du.ms * sign).trunc();
+            if !t.is_finite() || t.abs() > EPOCH_MAX as f64 {
                 return Dt::invalid();
             }
-            let (y, mo, d, ..) = r.fields();
-            let m0 = mo as i64 - 1 + mm as i64;
-            let yy = y + m0.div_euclid(12);
-            let mo2 = (m0.rem_euclid(12) + 1) as u32;
-            let d2 = d.min(days_in_month(yy, mo2));
-            r = Dt::from_parts(yy, mo2 as i64 - 1, d2 as i64, r.tod(), r.off);
+            r.lms = t as i64 + r.off as i64 * 60_000;
         }
         r.checked()
     }
@@ -871,6 +876,13 @@ struct PState {
     a: [Option<i64>; 7], // Y M(0-based) D h m s ms
     doy: Option<i64>,
     wd: Option<i64>,
+    /// week-based fields (moment's _w): locale w/gggg/gg/e and ISO W/GGGG/GG/E
+    w_loc: Option<i64>,
+    gy_loc: Option<i64>,
+    e_loc: Option<i64>,
+    w_iso: Option<i64>,
+    gy_iso: Option<i64>,
+    e_iso: Option<i64>,
     meridiem: Option<bool>, // Some(is_pm)
     instant: Option<f64>,
     empty: bool,
@@ -915,6 +927,21 @@ fn parse_fmt(input: &str, fmt: &str, strict: bool, now: &Dt) -> Result<Dt, Strin
                     }
                 }
                 "YYYY" => {
+                    if strict {
+                        find_digits(&s, 4, 4)
+                    } else {
+                        find_digits(&s, 1, 4)
+                    }
+                }
+                "w" | "W" | "e" | "E" | "gg" | "GG" => find_digits(&s, 1, 2),
+                "ww" | "WW" => {
+                    if strict {
+                        find_digits(&s, 2, 2)
+                    } else {
+                        find_digits(&s, 1, 2)
+                    }
+                }
+                "gggg" | "GGGG" => {
                     if strict {
                         find_digits(&s, 4, 4)
                     } else {
@@ -1089,6 +1116,14 @@ fn apply_token(st: &mut PState, tok: &str, txt: &str) {
         "D" | "DD" | "Do" => st.a[2] = Some(int(txt)),
         "DDD" | "DDDD" => st.doy = Some(int(txt)),
         "d" => st.wd = Some(int(txt)),
+        "w" | "ww" => st.w_loc = Some(int(txt)),
+        "W" | "WW" => st.w_iso = Some(int(txt)),
+        "gggg" => st.gy_loc = Some(int(txt)),
+        "GGGG" => st.gy_iso = Some(int(txt)),
+        "gg" => st.gy_loc = Some(two_digit_year(int(txt))),
+        "GG" => st.gy_iso = Some(two_digit_year(int(txt))),
+        "e" => st.e_loc = Some(int(txt)),
+        "E" => st.e_iso = Some(int(txt)),
         "dd" | "ddd" | "dddd" => match weekday_index(txt) {
             Some(i) => st.wd = Some(i as i64),
             None => st.invalid = true,
@@ -1119,6 +1154,51 @@ fn apply_token(st: &mut PState, tok: &str, txt: &str) {
 fn build(st: &mut PState, now: &Dt) -> Dt {
     let (ny, nm, nd, ..) = now.fields();
     let cur = [ny, nm as i64 - 1, nd as i64];
+    // week-based input (moment dayOfYearFromWeekInfo): only when neither month nor date was parsed
+    let mut week_based = false;
+    let iso = st.w_iso.is_some() || st.gy_iso.is_some() || st.e_iso.is_some();
+    let loc = st.wd.is_some() || st.w_loc.is_some() || st.gy_loc.is_some() || st.e_loc.is_some();
+    if (iso || loc) && st.a[1].is_none() && st.a[2].is_none() {
+        let tm = now.to_tm();
+        let (dow, doy, wy, wk, wd) = if iso {
+            let (_, cy) = datefmt::week_of_year(&tm, 1, 4);
+            let wd = st.e_iso.unwrap_or(1);
+            if !(1..=7).contains(&wd) {
+                return Dt::invalid();
+            }
+            (1, 4, st.gy_iso.or(st.a[0]).unwrap_or(cy), st.w_iso.unwrap_or(1), wd)
+        } else {
+            let (cw, cy) = datefmt::week_of_year(&tm, 0, 6);
+            let wd = if let Some(d) = st.wd {
+                d
+            } else if let Some(e) = st.e_loc {
+                e
+            } else {
+                0
+            };
+            if !(0..=6).contains(&wd) {
+                return Dt::invalid();
+            }
+            (0, 6, st.gy_loc.or(st.a[0]).unwrap_or(cy), st.w_loc.unwrap_or(cw), wd)
+        };
+        if wk < 1 || wk > datefmt::weeks_in_year(wy, dow, doy) {
+            return Dt::invalid();
+        }
+        // dayOfYearFromWeeks
+        let local_wd = (7 + wd - dow).rem_euclid(7);
+        let d0 = 1 + 7 * (wk - 1) + local_wd + datefmt::first_week_offset(wy, dow, doy);
+        let diy = |y: i64| if datefmt::leap(y) { 366 } else { 365 };
+        let (ry, rd) = if d0 <= 0 {
+            (wy - 1, diy(wy - 1) + d0)
+        } else if d0 > diy(wy) {
+            (wy + 1, d0 - diy(wy))
+        } else {
+            (wy, d0)
+        };
+        st.a[0] = Some(ry);
+        st.doy = Some(rd);
+        week_based = true;
+    }
     if let Some(doy) = st.doy {
         let y = st.a[0].unwrap_or(ny);
         let diy = if datefmt::leap(y) { 366 } else { 365 };
@@ -1128,27 +1208,6 @@ fn build(st: &mut PState, now: &Dt) -> Dt {
         let (_, m, d) = civil_from_days(datefmt::days_from_civil(y, 1, 1) + doy - 1);
         st.a[1] = Some(m as i64 - 1);
         st.a[2] = Some(d as i64);
-    }
-    // weekday only (no year/month/date): that weekday of the current locale week
-    let mut week_based = false;
-    if let Some(w) = st.wd {
-        if st.a[1].is_none() && st.a[2].is_none() {
-            if !(0..=6).contains(&w) {
-                return Dt::invalid();
-            }
-            let base = if st.a[0].is_some() {
-                // a year without month/date: moment uses that week year's current week;
-                // keep it simple and visible: invalid rather than guess
-                return Dt::invalid();
-            } else {
-                now.start_of("week").add(w as f64, "d")
-            };
-            let (y, m, d, ..) = base.fields();
-            st.a[0] = Some(y);
-            st.a[1] = Some(m as i64 - 1);
-            st.a[2] = Some(d as i64);
-            week_based = true;
-        }
     }
     let mut i = 0;
     while i < 3 && st.a[i].is_none() {
@@ -1196,6 +1255,24 @@ fn parse_iso(input: &str, now: &Dt) -> Result<Dt, String> {
             None
         }
     };
+    // ISO week dates (moment isoDates: GGGG-[W]WW-E, GGGG-[W]WW, GGGG[W]WWE, GGGG[W]WW), date only
+    let wk = |p: usize| b.get(p) == Some(&b'W') && b.len() >= p + 3 && b[p + 1].is_ascii_digit() && b[p + 2].is_ascii_digit();
+    if b.len() >= 4 && b[..4].iter().all(|c| c.is_ascii_digit()) {
+        let f = if b.len() == 10 && b[4] == b'-' && wk(5) && b[8] == b'-' && b[9].is_ascii_digit() {
+            Some("GGGG-[W]WW-E")
+        } else if b.len() == 8 && b[4] == b'-' && wk(5) {
+            Some("GGGG-[W]WW")
+        } else if b.len() == 8 && wk(4) && b[7].is_ascii_digit() {
+            Some("GGGG[W]WWE")
+        } else if b.len() == 7 && wk(4) {
+            Some("GGGG[W]WW")
+        } else {
+            None
+        };
+        if let Some(f) = f {
+            return parse_fmt(s, f, false, now);
+        }
+    }
     let (y, mo, d, mut i) = if b.len() >= 10 && b[4] == b'-' && b[7] == b'-' {
         match (num(0, 4), num(5, 2), num(8, 2)) {
             (Some(y), Some(m), Some(d)) => (y, m, d, 10),

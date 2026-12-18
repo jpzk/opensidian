@@ -128,19 +128,19 @@ fn day_of_year(y: i64, m: u32, d: u32) -> i64 {
 }
 
 /// moment firstWeekOffset(year, dow, doy)
-fn first_week_offset(y: i64, dow: i64, doy: i64) -> i64 {
+pub(crate) fn first_week_offset(y: i64, dow: i64, doy: i64) -> i64 {
     let fwd = 7 + dow - doy;
     let fwdlw = (7 + weekday(y, 1, fwd as u32) - dow) % 7;
     -fwdlw + fwd - 1
 }
 
-fn weeks_in_year(y: i64, dow: i64, doy: i64) -> i64 {
+pub(crate) fn weeks_in_year(y: i64, dow: i64, doy: i64) -> i64 {
     let days = if leap(y) { 366 } else { 365 };
     (days - first_week_offset(y, dow, doy) + first_week_offset(y + 1, dow, doy)) / 7
 }
 
 /// moment weekOfYear -> (week, weekYear)
-fn week_of_year(t: &Tm, dow: i64, doy: i64) -> (i64, i64) {
+pub(crate) fn week_of_year(t: &Tm, dow: i64, doy: i64) -> (i64, i64) {
     let off = first_week_offset(t.y, dow, doy);
     let week = (day_of_year(t.y, t.mo, t.d) - off - 1).div_euclid(7) + 1;
     if week < 1 {

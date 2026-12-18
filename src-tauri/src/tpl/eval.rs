@@ -2291,8 +2291,13 @@ impl<'a> Interp<'a> {
             (V::Moment(m), _) => *m.borrow(),
             (V::Num(n), V::Undef) => Dt::from_epoch(*n, self.now.offset()),
             (V::Null, _) => Dt::invalid(),
+            // moment(undefined, fmt): invalid (oracle 566 via tp.date.weekday)
+            (V::Undef, V::Str(_)) => Dt::invalid(),
             (V::Str(s), V::Undef) => match Dt::parse_iso(s, &self.now) {
                 Ok(d) => d,
+                // moment falls back to the browser's Date(string): a string without any digit is
+                // Invalid Date in every engine ("My Note"); anything else stays refused (engine-specific)
+                Err(_) if !s.chars().any(|c| c.is_ascii_digit()) => Dt::invalid(),
                 Err(_) => return unsup(line, format!("moment(\"{s}\") without a format (non-ISO date string)")),
             },
             (V::Str(s), V::Str(f)) => match Dt::parse(s, f, strict, &self.now) {
@@ -2535,7 +2540,13 @@ impl<'a> Interp<'a> {
                 let fmt = self.date_fmt(&a(0), "YYYY-MM-DD", line)?;
                 let base = match (a(2), a(3)) {
                     (V::Undef, _) => self.now,
-                    (r, f) => self.moment_create(&[r, f], line)?,
+                    (r, f) => {
+                        let d = self.moment_create(&[r, f], line)?;
+                        if !d.is_valid() {
+                            return Err(Fail::Throw(V::str("Invalid reference date format, try specifying one with the argument 'reference_format'"), line).into());
+                        }
+                        d
+                    }
                 };
                 let du = match a(1) {
                     V::Undef => Duration::default(),
@@ -2552,10 +2563,9 @@ impl<'a> Interp<'a> {
             }
             ("tp.date", "weekday") => {
                 let fmt = self.date_fmt(&a(0), "YYYY-MM-DD", line)?;
-                let base = match (a(2), a(3)) {
-                    (V::Undef, _) => self.now,
-                    (r, f) => self.moment_create(&[r, f], line)?,
-                };
+                // moment(reference, reference_format) unconditionally: no reference = now, a format
+                // without a reference = Invalid date (oracle 566)
+                let base = self.moment_create(&[a(2), a(3)], line)?;
                 let w = self.to_num(&a(1), line)?;
                 self.mkstr(base.set("weekday", w).format(&fmt))?
             }
@@ -2669,7 +2679,8 @@ impl<'a> Interp<'a> {
                     return unsup(line, format!("invalid new title {t:?}"));
                 }
                 self.push_op(Op::Rename { new_title: t }, line)?;
-                V::Undef
+                // Templater's rename/move resolve to "" (oracle 066/107/291 print nothing)
+                V::str("")
             }
             ("tp.file", "move") => {
                 let p = self.to_s(&a(0), line)?;
@@ -2682,7 +2693,7 @@ impl<'a> Interp<'a> {
                     return unsup(line, "tp.file.move() of another file");
                 }
                 self.push_op(Op::Move { new_path: p }, line)?;
-                V::Undef
+                V::str("")
             }
             ("tp.system", "prompt") => {
                 let prompt = self.opt_str(&a(0), line)?.unwrap_or_default();
