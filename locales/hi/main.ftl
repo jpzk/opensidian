@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } अक्षर
 edfold-fold = शीर्षक समेटें
 edfold-unfold = शीर्षक फैलाएँ
 edfold-folded = समेटा गया खंड, फैलाने के लिए क्लिक करें
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = फ़ॉन्ट
+ui-graph-font-default = डिफ़ॉल्ट

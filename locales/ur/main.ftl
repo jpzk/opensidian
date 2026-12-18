@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } حروف
 edfold-fold = سرخی سمیٹیں
 edfold-unfold = سرخی پھیلائیں
 edfold-folded = سمیٹا ہوا حصہ، پھیلانے کے لیے کلک کریں
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = فونٹ
+ui-graph-font-default = ڈیفالٹ

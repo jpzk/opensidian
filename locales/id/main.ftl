@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } karakter
 edfold-fold = Lipat judul
 edfold-unfold = Buka lipatan judul
 edfold-folded = Bagian terlipat, klik untuk membuka
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Font
+ui-graph-font-default = Bawaan

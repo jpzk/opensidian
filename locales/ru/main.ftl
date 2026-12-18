@@ -832,3 +832,7 @@ ui-st-chars-other = Символы: { $count }
 edfold-fold = Свернуть заголовок
 edfold-unfold = Развернуть заголовок
 edfold-folded = Свёрнутый раздел, нажмите, чтобы развернуть
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Шрифт
+ui-graph-font-default = По умолчанию

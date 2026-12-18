@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } karakter
 edfold-fold = Başlığı daralt
 edfold-unfold = Başlığı genişlet
 edfold-folded = Daraltılmış bölüm, genişletmek için tıklayın
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Yazı tipi
+ui-graph-font-default = Varsayılan

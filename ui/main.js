@@ -12159,6 +12159,7 @@ async function loadVaultCss() {
   } catch { vaultSnips = []; vaultSnipsOn = []; }
   for (const l of vaultSnipsOn) await snipInject(l);
   codeAdvance();                     // #372: the theme / snippets may set the code face or size
+  gfFontRedraw();                    // #603: Default graph labels follow the interface face the theme / snippets set
   armCssReload();
   if (state) updateTitle();
 }
@@ -12384,6 +12385,7 @@ function fontApply() {
     }
   }
   codeAdvance();                     // #372: a monospace override changes the face to measure
+  gfFontRedraw();                    // #603: Default graph labels follow the interface font
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
@@ -13350,6 +13352,7 @@ function gcParse(o) {              // settings object (graph.json / local option
   st.groups = Array.isArray(o.colorGroups) ? o.colorGroups.filter(r => r && typeof r === "object")
     .map(r => ({ query: typeof r.query === "string" ? r.query : "", rgb: r.color && Number.isInteger(r.color.rgb) ? r.color.rgb & 0xffffff : 0 })) : [];
   st.d = { arrow: o.showArrow === true };   // Display (GC22-GC25)
+  st.font = gfFontOk(o.opensidianGraphFont) ? o.opensidianGraphFont : "";   // #603: read from graph.json only (vault-wide); "" = Default
   for (const [k, jk, , lo, hi, , def] of GC_DROWS) { const x = o[jk]; st.d[k] = typeof x === "number" && isFinite(x) ? Math.min(hi, Math.max(lo, x)) : def; }
   for (const [k, , , ck] of GC_SECS) st.cs[k] = o[ck] !== false;   // every section collapsed by default (R§5 L0)
   for (const [k, jk, , lo, hi, , def] of GF_ROWS) {
@@ -13357,6 +13360,51 @@ function gcParse(o) {              // settings object (graph.json / local option
     st.v[k] = typeof x === "number" && isFinite(x) ? Math.min(hi, Math.max(lo, x)) : def;
   }
   return st;
+}
+/* #603: the graph's label font. graph.json opensidianGraphFont (ONE value per vault, both the global
+   and the local graph; written by gfSave only, never into workspace.json or a bookmark). "" = Default
+   = the interface font exactly as the body resolves it (Appearance override, else the theme's
+   --font-interface), so an interface-font or theme change re-styles the labels. The stored name is
+   checked by the backend (graph_font_ok: letters, digits, space - _ . , only, <= 200 chars) and
+   checked AGAIN here before it reaches ctx.font: anything outside that charset makes it "" (Default),
+   and the survivor is wrapped in "…" — no name can close its string or add a size/style. */
+const GF_FONT_RE = /^[\p{Alphabetic}\p{N} ._,-]{0,200}$/u;   // = Rust char::is_alphanumeric + the four, counted in code points
+const gfFontOk = n => typeof n === "string" && GF_FONT_RE.test(n);
+function gfFontFam(v, iface) {     // ctx.font family list: the chosen face first, the interface stack behind it
+  const base = String(iface || "").replace(/[;{}<>()[\]\\\u0000-\u001f\u007f]/g, "").trim() || "sans-serif";
+  const f = gfFontOk(v) ? v.replace(/\s+/g, " ").trim() : "";
+  return f ? '"' + f + '", ' + base : base;
+}
+var gfLfKey = null, gfLf = "12px sans-serif";   // var: fontApply may repaint before this line has run (no TDZ)
+function gfLabelFont() {           // per frame: cached on everything the answer depends on
+  const cur = gfCfg && gfCfg.vault === vaultPath;
+  if (!cur && vaultPath && !gfLoading) gfLoad().then(gfFontRedraw, () => {});   // a local graph opened before any global one
+  const v = cur ? gfCfg.font : "", ds = document.documentElement.dataset;
+  const key = v + "|" + (ds.theme || "") + "|" + (ds.vtheme || "") + "|" + document.body.style.getPropertyValue("--font-interface-override");
+  if (key !== gfLfKey) { gfLfKey = key; gfLf = "12px " + gfFontFam(v, getComputedStyle(document.body).fontFamily); }
+  return gfLf;
+}
+function gfFontOpts(g) {           // the card's Font list = "Default" + the Appearance font chooser's list (fontFams), no own enumeration
+  const sel = g.gfp && g.gfp.querySelector(".gf-font"); if (!sel) return;
+  if (!fontFams) {
+    if (!gfFontOpts.busy) gfFontOpts.busy = inv("font_families").then(r => { fontFams = r; }, () => { fontFams = ["Inter", "Source Code Pro"]; })
+      .then(() => { gfFontOpts.busy = null; for (const x of groups()) if (x.gfp) gfFontOpts(x); });
+  }
+  const cur = gfCfg && gfCfg.vault === vaultPath ? gfCfg.font : "";
+  const names = (fontFams || []).filter(gfFontOk);
+  if (cur && !names.includes(cur)) names.unshift(cur);   // a stored face this machine does not list still shows as chosen
+  const sig = names.join("\n");   // a language switch re-renders "Default" through data-i18n (I18N.apply)
+  if (g.gfFontSig !== sig) {         // rebuilt only when the list changes: a re-sync never closes an open dropdown
+    g.gfFontSig = sig; sel.textContent = "";
+    const d = document.createElement("option"); d.value = ""; d.dataset.i18n = "ui-graph-font-default"; d.textContent = chT("ui-graph-font-default", "Default");
+    sel.appendChild(d);
+    for (const n of names) { const o = document.createElement("option"); o.value = n; o.textContent = n; o.style.fontFamily = fontCss(n) || "inherit"; sel.appendChild(o); }
+  }
+  if (sel.value !== cur) sel.value = cur;
+}
+function gfFontRedraw() {          // the font changed (card, Appearance, file reread): every open graph repaints, cards re-sync
+  gfLfKey = null;
+  for (const g of groups()) { if (g.graphRedraw) g.graphRedraw(); if (g.gfp) gfSync(g); }
 }
 // gfCfg = the vault's graph.json as last read/written, keyed by vault so a switch rereads it
 let gfCfg = null, gfSaveT = null, gfPatch = {};
@@ -13439,6 +13487,9 @@ const gfFmt = (r, x) => r[7] ? x.toFixed(r[7]) : String(Math.round(x));
 const GF_ICON = { reset: svgIcon("lucide-rotate-ccw"), close: svgIcon("lucide-x"), gear: svgIcon("lucide-settings"), chev: svgIcon("right-triangle") };
 const gcSlider = (k, label, lo, hi, step, cls) => '<div class="setting-item mod-slider' + (cls ? " " + cls : "") + '" data-k="' + k + '"><div class="setting-item-name">' + label + '</div>' +
   '<div class="gf-ctl"><span class="slider-value"></span><input class="slider" type="range" min="' + lo + '" max="' + hi + '" step="' + step + '"></div></div>';
+// #603: Display ▸ Font. The options are filled by gfFontOpts (textContent/value, never markup)
+const gcFontRow = () => '<div class="setting-item mod-dropdown" data-k="font"><div class="setting-item-name" data-i18n="ui-graph-font">' + chT("ui-graph-font", "Font") + '</div>' +
+  '<div class="gf-ctl"><select class="sctl dropdown live gf-font" data-i18n-aria-label="ui-graph-font"></select></div></div>';
 const gcToggle = (k, label, cls) => '<div class="setting-item mod-toggle' + (cls ? " " + cls : "") + '" data-k="' + k + '"><div class="setting-item-name">' + label + '</div>' +
   '<div class="checkbox-container" role="switch" tabindex="0"></div></div>';
 function gfPanel(g) {              // built once per group, lives in .content beside the canvas; gcBind points it at a scope
@@ -13451,7 +13502,7 @@ function gfPanel(g) {              // built once per group, lives in .content be
             GC_LTOG.map(r => gcToggle(r[0], r[2], "gc-local")).join("") +
             GC_FTOG.map(r => gcToggle(r[0], r[1], r[3])).join(""),
     groups: '<div class="gc-groups"></div><div class="graph-color-button-container"><button class="mod-cta gc-newgroup">New group</button></div>',
-    display: gcToggle("showArrow", "Arrows") + GC_DROWS.map(r => gcSlider(r[0], r[2], r[3], r[4], r[5])).join("") +
+    display: gcToggle("showArrow", "Arrows") + GC_DROWS.map(r => gcSlider(r[0], r[2], r[3], r[4], r[5])).join("") + gcFontRow() +
              '<div class="setting-item gc-animate"><div class="setting-item-control"><button class="gc-animate-btn">Animate</button></div></div>',
     forces: GF_ROWS.map(r => gcSlider(r[0], r[2], r[3], r[4], r[5])).join(""),
   };
@@ -13488,6 +13539,7 @@ function gfPanel(g) {              // built once per group, lives in .content be
     s.st.groups = []; patch.colorGroups = [];   // R§3.9: reset removes every colour group
     s.st.d = Object.assign({}, GC_DDEF); patch.showArrow = false;   // R§4.6 (D9): arrows off, fade 0, node 1, link 1
     for (const r of GC_DROWS) patch[r[1]] = r[6];
+    if (s.kind === "gg" && s.st.font) { s.st.font = ""; patch.opensidianGraphFont = ""; queueMicrotask(gfFontRedraw); }   // #603: global reset -> Default (a local reset leaves the vault-wide font alone)
     if (s.kind === "lg") {
       s.t.depth = 1; s.t.inc = true; s.t.out = true; s.t.inter = false;
       Object.assign(patch, { localJumps: 1, localBacklinks: true, localForelinks: true, localInterlinks: false });
@@ -13530,6 +13582,17 @@ function gfPanel(g) {              // built once per group, lives in .content be
     };
     box.onclick = flip;
     box.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); } };
+  }
+  { // #603 Font: one value per vault, so the global AND the local card write graph.json directly
+    // (gfSave, not s.save: no bookmark write-back, no copy in the local tab's workspace.json options)
+    const sel = q(".gf-font");
+    sel.setAttribute("aria-label", chT("ui-graph-font", "Font"));   // accessible name = the visible label (I18N.apply keeps it live)
+    sel.onchange = async () => {
+      const v = gfFontOk(sel.value) ? sel.value : "";
+      const st = await gfLoad(); st.font = v;
+      gfSave({ opensidianGraphFont: v });
+      gfFontRedraw(); updateTitle();
+    };
   }
   q(".gc-animate-btn").onclick = () => { if (g.graphAnimate) g.graphAnimate(); };   // GC26: timelapse, not persisted
   { // local Depth (R§5.1/5.2): integer 1..5, re-filters the neighbourhood live
@@ -13688,6 +13751,7 @@ function gfSync(g) {               // controls + readouts <- the live sim's F (a
     row.querySelector(".slider-value").textContent = gfFmt(r, s.st.d[r[0]]);
   }
   p.querySelector('[data-k="showArrow"] .checkbox-container').classList.toggle("is-enabled", !!s.st.d.arrow);
+  gfFontOpts(g);                     // #603: the vault-wide Font, same in both cards
   for (const [k] of GC_FTOG) p.querySelector('[data-k="' + k + '"] .checkbox-container').classList.toggle("is-enabled", !!s.st.f[k]);
   if (s.kind === "lg") {
     const row = p.querySelector('[data-k="depth"]');
@@ -14524,7 +14588,7 @@ async function startGraph(g, cfg) {
     if (glr && eArr.length < gr.edges.length * EPE) eArr = new Float32Array(gr.edges.length * EPE + 800);
     if (hov >= 0) { edgePass(false, P.edge, 0.12); edgePass(true, P.hi, 1); }
     else edgePass(true, P.edge, 1);
-    ctx.textAlign = "center"; ctx.font = "12px sans-serif";
+    ctx.textAlign = "center"; ctx.font = "12px sans-serif"; ctx.font = gfLabelFont();   // #603: an unparsable family leaves the fallback set
     const cn = cfg.center();          // M8: center node larger + accent (R7.1)
     const groups = new Map();         // key -> { col, a, res, dr, idx: [] }
     const GS = g.gcScope ? g.gcScope.st.groups : null;   // graphctx GC19: p.col = first matching colour group (graph_view)

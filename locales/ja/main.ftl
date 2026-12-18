@@ -832,3 +832,7 @@ ui-st-chars-other = { $count } 文字
 edfold-fold = 見出しを折りたたむ
 edfold-unfold = 見出しを展開
 edfold-folded = 折りたたまれたセクション、クリックして展開
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = フォント
+ui-graph-font-default = デフォルト

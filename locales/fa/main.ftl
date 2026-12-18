@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } نویسه
 edfold-fold = تا کردن سرفصل
 edfold-unfold = باز کردن سرفصل
 edfold-folded = بخش تاشده، برای باز کردن کلیک کنید
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = قلم
+ui-graph-font-default = پیش‌فرض

@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } อักขระ
 edfold-fold = พับหัวข้อ
 edfold-unfold = คลี่หัวข้อ
 edfold-folded = ส่วนที่พับไว้ คลิกเพื่อคลี่
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = ฟอนต์
+ui-graph-font-default = ค่าเริ่มต้น

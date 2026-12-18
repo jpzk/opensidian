@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } caracteres
 edfold-fold = Recolher título
 edfold-unfold = Expandir título
 edfold-folded = Seção recolhida, clique para expandir
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Fonte
+ui-graph-font-default = Padrão

@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } תווים
 edfold-fold = קיפול כותרת
 edfold-unfold = פריסת כותרת
 edfold-folded = מקטע מקופל, לחצו לפריסה
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = גופן
+ui-graph-font-default = ברירת מחדל

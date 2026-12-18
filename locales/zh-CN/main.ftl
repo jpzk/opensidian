@@ -832,3 +832,7 @@ ui-st-chars-other = { $count } 个字符
 edfold-fold = 折叠标题
 edfold-unfold = 展开标题
 edfold-folded = 已折叠的部分，点击展开
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = 字体
+ui-graph-font-default = 默认

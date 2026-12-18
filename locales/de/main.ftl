@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } Zeichen
 edfold-fold = Überschrift einklappen
 edfold-unfold = Überschrift ausklappen
 edfold-folded = Eingeklappter Abschnitt, zum Ausklappen klicken
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Schrift
+ui-graph-font-default = Standard

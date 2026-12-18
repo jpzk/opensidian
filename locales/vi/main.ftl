@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } ký tự
 edfold-fold = Thu gọn tiêu đề
 edfold-unfold = Mở rộng tiêu đề
 edfold-folded = Phần đã thu gọn, nhấp để mở rộng
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Phông chữ
+ui-graph-font-default = Mặc định

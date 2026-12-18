@@ -836,3 +836,7 @@ ui-st-chars-other = الأحرف: { $count }
 edfold-fold = طي العنوان
 edfold-unfold = فك طي العنوان
 edfold-folded = قسم مطوي، انقر لفك الطي
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = الخط
+ui-graph-font-default = الافتراضي

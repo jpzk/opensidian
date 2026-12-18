@@ -832,3 +832,7 @@ ui-st-chars-other = { $count }자
 edfold-fold = 제목 접기
 edfold-unfold = 제목 펼치기
 edfold-folded = 접힌 섹션, 클릭하여 펼치기
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = 글꼴
+ui-graph-font-default = 기본값

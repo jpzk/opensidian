@@ -832,3 +832,7 @@ ui-st-chars-other = { $count } caracteres
 edfold-fold = Plegar encabezado
 edfold-unfold = Desplegar encabezado
 edfold-folded = Sección plegada, haz clic para desplegar
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Fuente
+ui-graph-font-default = Predeterminado

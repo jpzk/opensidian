@@ -836,3 +836,7 @@ ui-st-chars-other = { $count } caractères
 edfold-fold = Replier le titre
 edfold-unfold = Déplier le titre
 edfold-folded = Section repliée, cliquez pour déplier
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Police
+ui-graph-font-default = Par défaut
