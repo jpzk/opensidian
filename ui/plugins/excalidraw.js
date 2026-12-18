@@ -911,7 +911,7 @@
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
           ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
           ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",ac=" + (this.apiCands || 0) + ",aid=" + (this.apiMid || 0) + ",ild=" + (this.ild === undefined ? -1 : this.ild) + ",elC=" + (this.elC === undefined ? -1 : this.elC) + ",ocC=" + (this.ocC === undefined ? -1 : this.ocC) + ",cn=" + (this.cn === undefined ? -1 : this.cn) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
-          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "] [xtl:" + xtl.join(",") + "]" + inpTok() + stpTok() + this.libTok() + this.optTok();
+          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "] [xtl:" + xtl.join(",") + "]" + inpTok() + stpTok() + this.libTok() + this.optTok() + this.expTok();
       }
       /* goal excal-settings census [exopt:zen=|view=|pen=|emb=|scale=|bg=|dark=|zoom=|fit=|ctx=|ws=] (harness excalset):
          the live editor's mode / pen / export presets, its zoom, zoom-to-fit and blocked context menus so far, and
@@ -931,6 +931,19 @@
         if (!this.libEl || !this.libEl.isConnected) return "";
         const b = this.libEl.getBoundingClientRect();
         return b.width && b.height ? " [exlib:" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]" : "";
+      }
+      /* goal excal-export census [exdlg:png@x,y|svg@x,y|clip@x,y] while this view's Export image dialog is open: the
+         centres of its buttons in upstream order (PNG, SVG, then Copy to clipboard when the webview offers it) */
+      expTok() {
+        let m = null; try { m = this.hostEl && this.hostEl.querySelector(".ImageExportModal"); } catch (_) { m = null; }
+        if (!m) return "";
+        const names = ["png", "svg", "clip"], out = [];
+        const bs = m.querySelectorAll(".ImageExportModal__settings__buttons__button");
+        for (let i = 0; i < bs.length && i < names.length; i++) {
+          const b = bs[i].getBoundingClientRect();
+          if (b.width && b.height) out.push(names[i] + "@" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2));
+        }
+        return " [exdlg:" + out.join("|") + "]";
       }
       /* goal excal-export (#606): the Export image dialog's PNG / SVG bytes (installExport) -> a NEW file next to
          this drawing, named after the dialog's file name; a taken name moves on to "<name> 1.png", ... (Rust
