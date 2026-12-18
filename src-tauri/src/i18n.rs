@@ -633,6 +633,35 @@ mod tests {
             assert!(!js.contains(t), "ui/agent.js calls {t}");
         }
     }
+    /* fold-heading: the arrow's aria-label / title and the collapsed-section marker go through
+       Ed.hfTx(id, English) in ui/editor.js and ui/main.js. Every id is in en with the literal
+       fallback as its text (so English stays as written), every locale translates it (not the
+       English copied over) and the four fold commands are translated in every locale too. */
+    #[test]
+    fn fold_heading_strings_are_in_every_locale_and_match_the_english_fallback() {
+        let srcs = [include_str!("../../ui/editor.js"), include_str!("../../ui/main.js")];
+        let mut seen = std::collections::BTreeSet::new();
+        for js in srcs {
+            for part in js.split("Ed.hfTx(\"edfold-").skip(1) {
+                let (id, tail) = part.split_once('"').expect("id");
+                let id = format!("edfold-{id}");
+                let lit = tail.strip_prefix(", \"").and_then(|t| t.split_once("\")")).map(|(f, _)| f).expect("literal fallback");
+                assert_eq!(en(&id, &[]).as_deref(), Some(lit), "{id}");
+                seen.insert(id);
+            }
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["edfold-fold", "edfold-folded", "edfold-unfold"]);
+        let ids = ["edfold-fold", "edfold-unfold", "edfold-folded", "cmd-editor-fold-all", "cmd-editor-unfold-all", "cmd-editor-fold-more", "cmd-editor-fold-less"];
+        for (code, _, _) in LANGS {
+            for id in ids {
+                let t = format_in(code, id, &[]).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert!(!t.trim().is_empty(), "{code} {id} empty");
+                if *code != "en" {
+                    assert_ne!(Some(&t), en(id, &[]).as_ref(), "{code} {id} is the English text");
+                }
+            }
+        }
+    }
     /* app-i18n (operator option A): Settings › Security paints every string through I18N
        (ui/security.js st("sec-…", args, English)). Each toggle name sec-<field lowercased> is the
        en text of security.rs FIELDS, each description sec-<field>-desc the en text of GROUPS,

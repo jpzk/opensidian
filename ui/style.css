@@ -1718,9 +1718,16 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 #snav { width: 180px; box-sizing: border-box; background: var(--bg-base); border-inline-end: 1px solid var(--border);
         padding: 8px 0; overflow-y: auto }
 .snavh { padding: 4px 14px; color: var(--text-chrome-faint); font-size: 11px; font-weight: 600; text-transform: uppercase }   /* #350: stock nav group heading weight 600, faint ink (#352) */
-.snavi { padding: 5px 14px; cursor: pointer; color: var(--text-chrome); --cursor: pointer }   /* #9 (bugui): nav items are click targets -> the hand. --cursor on the item so a theme .vertical-tab-nav-item { cursor: var(--cursor) } (AnuPpuccin; --cursor unset -> auto) resolves to it, same intent as #142 tabs */
+.snavi { padding: 5px 14px; cursor: pointer; color: var(--text-chrome); --cursor: pointer; display: flex; align-items: center }   /* #9 (bugui): nav items are click targets -> the hand. --cursor on the item so a theme .vertical-tab-nav-item { cursor: var(--cursor) } (AnuPpuccin; --cursor unset -> auto) resolves to it, same intent as #142 tabs */
 .snavi:where(:hover) { background: var(--bg-surface) }   /* #328: one class so theme .vertical-tab-nav-item:hover rules win; .sel below still beats it */
 .snavi:where(.sel) { background: var(--background-modifier-hover); color: var(--nav-item-color-active) }   /* #328: stock active settings nav item fill = --background-modifier-hover (Solarized L sets --nav-item-background-active = accent/.1, stock still paints 0,0,0/.07); one class (0,1,0 + :where) so theme .vertical-tab-nav-item.is-active rules win */
+/* #604: the sidebar icons (ui/icons.js SNAV_ICON, a plugin tab's own SettingTab.icon): a 16px Lucide glyph in its own
+   span.snavi-icon on the inline-start side (margin-inline-end, so RTL mirrors it), muted ink from the theme
+   (currentColor = --icon-color, falling back to --text-muted) and the entry's own ink while it is the active one.
+   flex-shrink 0: a long or wrapped label (narrow sidebar, long locale) never squeezes the icon column. */
+.snavi-icon { display: inline-flex; flex: 0 0 auto; width: var(--icon-m, 16px); height: var(--icon-m, 16px); margin-inline-end: 8px; color: var(--icon-color, var(--text-muted)) }
+.snavi-icon > svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); stroke-width: var(--icon-m-stroke-width, 1.75) }
+.snavi:where(.sel, .is-active) > .snavi-icon { color: inherit }
 #spage { flex: 1; min-width: 0; padding: var(--size-4-4, 16px); box-sizing: border-box; display: flex; flex-direction: column }
 /* R30 row panes: card inset, a fixed row height for a one-line description
    growing per extra line, a separator inset to the card, controls flush right
@@ -2075,8 +2082,39 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .cm-s-obsidian .cm-line.HyperMD-header { padding-top: var(--p-spacing) }
 .cm-s-obsidian .cm-line.HyperMD-header + .cm-line:not(.HyperMD-header):not(:has(> br:only-child)) { padding-top: var(--p-spacing-empty) }
 .cm-s-obsidian .cm-line.HyperMD-header + .cm-line:not(.HyperMD-header):has(> br:only-child) + .cm-line.HyperMD-header { padding-top: 0 }
+/* fold-heading (RECON R1 R2, editor.js Ed.hfBuild): the arrow sits LEFT of the heading text, out of the line's flow
+   (absolute with no offsets = its static spot, pulled into the scroller's --file-margins by the negative margin),
+   hidden until the heading line is hovered or the arrow has keyboard focus; a folded heading's arrow always shows,
+   turned to point at the text. The "…" after a folded heading is a button too (click = unfold). */
+.cm-line .hfold { position: absolute; margin-inline-start: -22px; width: 18px; height: 1.2em; margin-top: .1em; padding: 0;
+  border: 0; background: none; color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px }
+.cm-line .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
+.cm-line .hfold.is-folded::before { transform: rotate(-45deg) }
+.cm-editor[dir="rtl"] .cm-line .hfold.is-folded::before, .cm-line[dir="rtl"] .hfold.is-folded::before { transform: rotate(135deg) }
+.cm-line:hover .hfold, .cm-line .hfold.is-folded, .cm-line .hfold:focus-visible { opacity: 1 }
+.cm-line .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
+.cm-line .hfold:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 0 }
+.cm-line .hfold-more { margin-inline-start: .4em; padding: 0 .35em; border: 0; border-radius: 4px; font: inherit; font-size: .8em; line-height: 1.2;
+  vertical-align: middle; color: var(--text-faint); background: var(--background-modifier-hover); cursor: pointer }
+.cm-line .hfold-more:hover { color: var(--text-normal) }
+.cm-line .hfold-more:focus-visible { outline: 2px solid var(--border-focus-ring) }
+/* fold-heading in Reading view (main.js pvFold): the same arrow left of a top-level heading of .preview,
+   same reveal rules; a folded section's blocks carry .hf-hid. Print / PDF shows everything (R8: folds are view state). */
+.preview > * > .hfold { position: absolute; margin-inline-start: -22px; width: 18px; height: 1.2em; margin-top: .1em; padding: 0;
+  border: 0; background: none; color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 1rem }
+.preview > * > .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
+.preview > * > .hfold.is-folded::before { transform: rotate(-45deg) }
+[dir="rtl"] .preview > :not([dir="ltr"]) > .hfold.is-folded::before, .preview[dir="rtl"] > * > .hfold.is-folded::before,
+.preview > [dir="rtl"] > .hfold.is-folded::before { transform: rotate(135deg) }   /* PR #610 review: the UI sets dir on <html> only */
+.preview > :hover > .hfold, .preview > * > .hfold.is-folded, .preview > * > .hfold:focus-visible { opacity: 1 }
+.preview > * > .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
+.preview > * > .hfold:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 0 }
+.preview > .hf-hid { display: none !important }
+/* PR #610 review: no hover-capable pointer (touch-only screen) = the arrows stay visible at rest so they can be found and tapped */
+@media (hover: none) { .cm-line .hfold, .preview > * > .hfold { opacity: 1 } }
+@media print { .preview > .hf-hid { display: revert !important } .hfold, .hfold-more { display: none !important } }
 /* SOURCE mode is raw markdown: stock 1.13.7 (box, AnuPpuccin dark) computes the H1 line padding-top 0px there (16px in
-   live preview) and the next line sits flush under it. The three rules above stay as they are; source mode zeroes the
+   live preview) and the next line sits flush under it. The three #319 HyperMD-header rules above stay as they are; source mode zeroes the
    spacing they read, so a heading row stays one tight row (phase src: ink cropped round the row centre). */
 .lp.src { --p-spacing: 0px; --p-spacing-empty: 0px }
 .lp h1, .preview h1, .lp h2, .preview h2, .lp h3, .preview h3, .lp h4, .preview h4, .lp h5, .preview h5, .lp h6, .preview h6 {

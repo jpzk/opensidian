@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = הפעלה/כיבוי של הערה נסתרת
 cmd-editor-toggle-italics = הפעלה/כיבוי של נטוי
 cmd-markdown-toggle-preview = מעבר לתצוגת קריאה וחזרה
 cmd-editor-toggle-source = מעבר בין תצוגה מקדימה חיה למצב מקור
+cmd-editor-fold-all = קיפול כל הכותרות והרשימות
+cmd-editor-unfold-all = פריסת כל הכותרות והרשימות
+cmd-editor-fold-more = קיפול נוסף
+cmd-editor-fold-less = פחות קיפול
 cmd-workspace-undo-close-pane = ביטול סגירת לשונית
 cmd-workspace-split-vertical = פיצול ימינה
 cmd-workspace-split-horizontal = פיצול למטה
@@ -827,3 +831,8 @@ ui-st-words-one = { $count } מילה
 ui-st-words-other = { $count } מילים
 ui-st-chars-one = { $count } תו
 ui-st-chars-other = { $count } תווים
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = קיפול כותרת
+edfold-unfold = פריסת כותרת
+edfold-folded = מקטע מקופל, לחצו לפריסה

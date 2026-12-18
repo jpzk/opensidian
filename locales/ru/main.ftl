@@ -246,6 +246,10 @@ cmd-editor-toggle-comments = Переключить комментарий
 cmd-editor-toggle-italics = Переключить курсив
 cmd-markdown-toggle-preview = Переключить режим чтения
 cmd-editor-toggle-source = Переключить живой просмотр/исходный код
+cmd-editor-fold-all = Свернуть все заголовки и списки
+cmd-editor-unfold-all = Развернуть все заголовки и списки
+cmd-editor-fold-more = Свернуть больше
+cmd-editor-fold-less = Свернуть меньше
 cmd-workspace-undo-close-pane = Вернуть закрытую вкладку
 cmd-workspace-split-vertical = Разделить вправо
 cmd-workspace-split-horizontal = Разделить вниз
@@ -823,3 +827,8 @@ ui-st-words-one = Слова: { $count }
 ui-st-words-other = Слова: { $count }
 ui-st-chars-one = Символы: { $count }
 ui-st-chars-other = Символы: { $count }
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Свернуть заголовок
+edfold-unfold = Развернуть заголовок
+edfold-folded = Свёрнутый раздел, нажмите, чтобы развернуть

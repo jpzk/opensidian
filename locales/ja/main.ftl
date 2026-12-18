@@ -246,6 +246,10 @@ cmd-editor-toggle-comments = コメントを切り替え
 cmd-editor-toggle-italics = 斜体を切り替え
 cmd-markdown-toggle-preview = 閲覧ビューを切り替え
 cmd-editor-toggle-source = ライブプレビュー/ソースモードを切り替え
+cmd-editor-fold-all = すべての見出しとリストを折りたたむ
+cmd-editor-unfold-all = すべての見出しとリストを展開
+cmd-editor-fold-more = さらに折りたたむ
+cmd-editor-fold-less = 折りたたみを減らす
 cmd-workspace-undo-close-pane = 閉じたタブを元に戻す
 cmd-workspace-split-vertical = 右に分割
 cmd-workspace-split-horizontal = 下に分割
@@ -823,3 +827,8 @@ ui-st-words-one = { $count } 語
 ui-st-words-other = { $count } 語
 ui-st-chars-one = { $count } 文字
 ui-st-chars-other = { $count } 文字
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = 見出しを折りたたむ
+edfold-unfold = 見出しを展開
+edfold-folded = 折りたたまれたセクション、クリックして展開

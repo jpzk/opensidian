@@ -247,6 +247,10 @@ cmd-editor-toggle-comments = تبصرہ ٹوگل کریں
 cmd-editor-toggle-italics = اٹالک ٹوگل کریں
 cmd-markdown-toggle-preview = ریڈنگ ویو ٹوگل کریں
 cmd-editor-toggle-source = لائیو پریویو/سورس موڈ ٹوگل کریں
+cmd-editor-fold-all = تمام سرخیاں اور فہرستیں سمیٹیں
+cmd-editor-unfold-all = تمام سرخیاں اور فہرستیں پھیلائیں
+cmd-editor-fold-more = مزید سمیٹیں
+cmd-editor-fold-less = کم سمیٹیں
 cmd-workspace-undo-close-pane = بند کیا گیا ٹیب واپس کھولیں
 cmd-workspace-split-vertical = دائیں تقسیم کریں
 cmd-workspace-split-horizontal = نیچے تقسیم کریں
@@ -827,3 +831,8 @@ ui-st-words-one = { $count } الفاظ
 ui-st-words-other = { $count } الفاظ
 ui-st-chars-one = { $count } حروف
 ui-st-chars-other = { $count } حروف
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = سرخی سمیٹیں
+edfold-unfold = سرخی پھیلائیں
+edfold-folded = سمیٹا ہوا حصہ، پھیلانے کے لیے کلک کریں

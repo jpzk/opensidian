@@ -235,9 +235,6 @@ body.os-has-plugin-status #main .status { bottom: 30px }
 .cvx-warn { min-height: 1.2em; color: var(--text-error, #e93147); font-size: 12px }
 .cvx-foot { display: flex; justify-content: flex-end; margin-top: 8px }
 .cvx-go { padding: 4px 16px; cursor: pointer }
-/* top5-func: a plugin setting tab's SettingTab.icon in the Settings sidebar (ui/plugins/settings.js nav) */
-.snavi-icon { display: inline-flex; width: 14px; height: 14px; margin-inline-end: 6px; vertical-align: -2px }
-.snavi-icon > svg { width: 14px; height: 14px }
 /* goal cvf-menus1: the canvas context menus (canvas-menus.js tags them .canvas-card-menu-ctx):
    an icon column on every row, a check mark after a checked setting, disabled rows dimmed */
 .os-plugin-menu.canvas-card-menu-ctx .menu-item-icon { flex: 0 0 16px; display: inline-flex; justify-content: center; color: var(--text-muted, #aaa) }
