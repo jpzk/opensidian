@@ -32,6 +32,10 @@ fn host() -> MemHost {
     m.insert("Templates/Self.md".to_string(), "<%* tR += await tp.file.include(\"[[Self]]\") %>".to_string());
     m.insert("Templates/Evil.md".to_string(), "<% tp.user.hack() %>".to_string());
     m.insert("Notes/Existing.md".to_string(), "x".to_string());
+    let five = |t: &str| format!("<% tp.file.include('[[{t}]]') %>").repeat(5);
+    m.insert("Templates/Fan1.md".to_string(), five("Fan2"));
+    m.insert("Templates/Fan2.md".to_string(), five("Fan3"));
+    m.insert("Templates/Fan3.md".to_string(), five("Footer"));
     MemHost(m)
 }
 
@@ -114,6 +118,11 @@ fn control_flow_subset() {
     assert_eq!(out("<% Math.max(1, 5, 3) %> <% Math.round(-2.5) %> <% parseInt('42px') %> <% Number('') %>"), "5 -2 42 0");
     assert_eq!(out("<% JSON.stringify({a: [1, 'x'], b: null}) %>"), "{\"a\":[1,\"x\"],\"b\":null}");
     assert_eq!(out("<% Object.keys({b: 1, 2: 0, a: 1}).join() %>"), "2,b,a");
+    // assignment targets are resolved once (PR #618 review): side effects in object/index run once
+    assert_eq!(out("<%* let a = [1, 2, 3]; let i = 0; a[i++]++; tR += a.join(',') + ' ' + i %>"), "2,2,3 1");
+    assert_eq!(out("<%* let a = [1, 2, 3]; let i = 0; a[i++] += 10; tR += a.join(',') + ' ' + i %>"), "11,2,3 1");
+    assert_eq!(out("<%* const o = {x: 1}; let c = 0; function f() { c++; return o } f().x += 5; tR += o.x + ' ' + c %>"), "6 1");
+    assert_eq!(out("<%* const o = {n: null}; let c = 0; function f() { c++; return o } f().n ??= 'd'; tR += o.n + ' ' + c %>"), "d 1");
 }
 
 #[test]
@@ -296,6 +305,9 @@ fn hostile_includes_cycles_and_paths() {
     // dynamic cycle: limited at runtime
     let (msg, limit) = error("<%* const n = 'Se' + 'lf'; tR += await tp.file.include('[[' + n + ']]') %>");
     assert!(limit && msg.contains("cycle"), "{msg}");
+    // static check fan-out (diamond includes) is bounded by lim.templates (PR #618 review)
+    let r = refused("<% tp.file.include('[[Fan1]]') %>");
+    assert!(r.iter().any(|x| x.contains("more than 64 templates")), "{r:?}");
     for src in [
         "<% tp.file.include('[[../../etc/passwd]]') %>",
         "<% tp.file.include('[[/etc/passwd]]') %>",

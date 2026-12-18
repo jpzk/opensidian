@@ -131,6 +131,12 @@ impl From<Fail> for Ctl {
 }
 pub type R<T> = Result<T, Ctl>;
 
+/// a resolved assignment target: variable, or (object, original key value, property key)
+enum Place {
+    Var(String),
+    Prop(V, V, String),
+}
+
 fn js<T>(line: u32, m: impl Into<String>) -> R<T> {
     Err(Ctl::F(Fail::Js(m.into(), line)))
 }
@@ -704,6 +710,52 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// Resolve an assignment target ONCE (object + key evaluated a single time), so `a[i++]++` and
+    /// `f().x += 1` run their side effects once and read/write the same slot, as in JS (PR #618 review).
+    fn place(&mut self, target: &Expr, env: &Env) -> R<Place> {
+        match &target.k {
+            Ek::Ident(n) => Ok(Place::Var(n.clone())),
+            Ek::Member(o, name, false) => {
+                let ov = self.eval(o, env)?;
+                Ok(Place::Prop(ov, V::Undef, name.clone()))
+            }
+            Ek::Index(o, k, false) => {
+                let ov = self.eval(o, env)?;
+                let kv = self.eval(k, env)?;
+                let key = self.to_key(&kv, target.line)?;
+                Ok(Place::Prop(ov, kv, key))
+            }
+            _ => unsup(target.line, "assignment target"),
+        }
+    }
+    fn place_get(&mut self, p: &Place, env: &Env, line: u32) -> R<V> {
+        self.tick()?;
+        match p {
+            Place::Var(n) => match lookup(env, n) {
+                Some(v) => Ok(v),
+                None => self.global(n, line),
+            },
+            Place::Prop(ov, kv, key) => {
+                if let (V::Arr(a), V::Num(n)) = (ov, kv) {
+                    if *n >= 0.0 && n.fract() == 0.0 {
+                        return Ok(a.borrow().get(*n as usize).cloned().unwrap_or(V::Undef));
+                    }
+                }
+                self.get_prop(ov, key, line)
+            }
+        }
+    }
+    fn place_set(&mut self, p: &Place, v: V, env: &Env, line: u32) -> R<()> {
+        match p {
+            Place::Var(n) => match assign_var(env, n, v) {
+                Ok(true) => Ok(()),
+                Ok(false) => js(line, format!("{n} is not defined")),
+                Err(()) => js(line, "Assignment to constant variable."),
+            },
+            Place::Prop(ov, _, key) => self.set_prop(ov, key, v, line),
+        }
+    }
+
     // ------------------------------------------------ expressions
 
     /// evaluate a full expression (optional chains short-circuit to undefined)
@@ -870,10 +922,11 @@ impl<'a> Interp<'a> {
                 }
             }
             Ek::Update(op, prefix, target) => {
-                let old = self.eval(target, env)?;
+                let p = self.place(target, env)?;
+                let old = self.place_get(&p, env, line)?;
                 let n = self.to_num(&old, line)?;
                 let nv = if *op == "++" { n + 1.0 } else { n - 1.0 };
-                self.assign_to(target, V::Num(nv), env)?;
+                self.place_set(&p, V::Num(nv), env, line)?;
                 V::Num(if *prefix { nv } else { n })
             }
             Ek::Binary(op, a, b) => {
@@ -912,7 +965,8 @@ impl<'a> Interp<'a> {
                     Pat::Id(n, l) => Expr { k: Ek::Ident(n.clone()), line: *l },
                     _ => return unsup(line, "compound assignment to a pattern"),
                 };
-                let cur = self.eval(&te, env)?;
+                let p = self.place(&te, env)?;
+                let cur = self.place_get(&p, env, line)?;
                 let nv = match *op {
                     "&&=" | "||=" | "??=" => {
                         let keep = match *op {
@@ -936,7 +990,7 @@ impl<'a> Interp<'a> {
                         return Err(Fail::Limit(format!("output larger than {} bytes", self.lim.output)).into());
                     }
                 }
-                self.assign_to(&te, nv.clone(), env)?;
+                self.place_set(&p, nv.clone(), env, line)?;
                 nv
             }
             Ek::Seq(xs) => {

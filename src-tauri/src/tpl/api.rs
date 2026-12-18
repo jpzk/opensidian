@@ -151,10 +151,13 @@ pub fn check(src: &str, host: &dyn Host, lim: &Limits) -> Result<(), Vec<Refusal
 }
 fn check_top(src: &str, host: &dyn Host, lim: &Limits) -> Result<(), Vec<Refusal>> {
     let mut seen = Vec::new();
-    check_rec(src, host, lim, &mut seen, 0)
+    let mut reads = 1u32;
+    check_rec(src, host, lim, &mut seen, 0, &mut reads)
 }
 
-fn check_rec(src: &str, host: &dyn Host, lim: &Limits, stack: &mut Vec<String>, depth: usize) -> Result<(), Vec<Refusal>> {
+/// `reads` counts every template the static walk loads (incl. the top one) against `lim.templates`, so
+/// diamond/repeated includes cannot multiply check work (PR #618 review); each is size-capped too.
+fn check_rec(src: &str, host: &dyn Host, lim: &Limits, stack: &mut Vec<String>, depth: usize, reads: &mut u32) -> Result<(), Vec<Refusal>> {
     let pieces = lex(src).map_err(|e| vec![Refusal { line: e.line, construct: e.msg, class: "SYNTAX" }])?;
     let prog = parse_program(&pieces).map_err(|e| {
         let class = if e.msg.contains("<%+") { "DYNAMIC" } else { "SYNTAX" };
@@ -176,9 +179,18 @@ fn check_rec(src: &str, host: &dyn Host, lim: &Limits, stack: &mut Vec<String>, 
             out.push(Refusal { line, construct: format!("include depth above {}", lim.include_depth), class: "UNSUPPORTED" });
             continue;
         }
+        *reads += 1;
+        if *reads > lim.templates {
+            out.push(Refusal { line, construct: format!("more than {} templates in one render", lim.templates), class: "UNSUPPORTED" });
+            break;
+        }
         if let Some(s) = host.read(&path) {
+            if s.len() > lim.template_size {
+                out.push(Refusal { line, construct: format!("included {path} larger than {} bytes", lim.template_size), class: "UNSUPPORTED" });
+                continue;
+            }
             stack.push(path.clone());
-            if let Err(rs) = check_rec(&s, host, lim, stack, depth + 1) {
+            if let Err(rs) = check_rec(&s, host, lim, stack, depth + 1, reads) {
                 for r in rs {
                     out.push(Refusal { line, construct: format!("in included {path} (line {}): {}", r.line, r.construct), class: r.class });
                 }
@@ -211,7 +223,7 @@ fn render_inner(src: &str, ctx: &Ctx, host: &dyn Host, lim: Limits) -> Outcome {
         Err(r) => return Outcome::Refused(r),
     };
     let mut seen = vec![ctx.template_path.clone()];
-    if let Err(r) = check_rec(src, host, &lim, &mut seen, 0) {
+    if let Err(r) = check_rec(src, host, &lim, &mut seen, 0, &mut 1u32) {
         return Outcome::Refused(r);
     }
     let mut it = Interp::new(ctx, host, lim);
