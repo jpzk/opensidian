@@ -65,6 +65,10 @@ const BACKED: &[(&str, &str, &str)] = &[
     // key, default off). main.rs reads it on every reading render and writes it
     // by merge (strict_line_breaks / set_strict_line_breaks); APP_KEYS below.
     ("editor", "Strict line breaks", "strictLineBreaks"),
+    // goal fold-heading (RECON R4): Editor > Display "Fold heading", the VAULT's app.json
+    // "foldHeading" (main.rs fold_heading_in / set_fold_heading, absent = ON). "Fold indent"
+    // one row below stays keyless (operator: only the fold heading); APP_KEYS below.
+    ("editor", "Fold heading", "foldHeading"),
     // issue #119: Obsidian's Editor > Display "Properties in document" dropdown (Visible /
     // Hidden / Source), the VAULT's app.json "propertiesInDocument" (main.rs props_mode /
     // set_props_mode, absent = Visible); APP_KEYS below.
@@ -113,7 +117,7 @@ const BACKED: &[(&str, &str, &str)] = &[
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
 /// read and merge-written by main.rs (app_bool_in / set_app_bool_in).
 /// `app_keys_are_all_touched_by_main` pins this list to the source.
-pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument"];
+pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument", "foldHeading"];
 
 /// Keys that back a settings row but live in the VAULT's .obsidian/appearance.json
 /// (Obsidian's file, byte-wise round-trip — src-tauri/src/themefs.rs), not in
@@ -758,9 +762,25 @@ mod tests {
         // 18 -> 19 on Linux, 17 -> 18 elsewhere (issue #538): Appearance > Font "Cursor style"
         // (Opensidian-only overlay row, all platforms) is live on appearance.json
         // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
-        // 19 -> 20 on Linux, 18 -> 19 elsewhere: Interface > Advanced "Window frame style" (Opensidian frame /
-        // Native frame / Hidden) is live on ~/.opensidian.json windowFrameStyle, restart-scoped (main.rs).
-        assert_eq!(enabled, 19 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 18 -> 20 on Linux, 17 -> 19 elsewhere: two live rows landed together — Editor > Display
+        // "Fold heading" (goal fold-heading, app.json foldHeading, default on; "Fold indent" stays
+        // keyless) and Interface > Advanced "Window frame style" (Opensidian frame / Native frame /
+        // Hidden on ~/.opensidian.json windowFrameStyle, restart-scoped, main.rs).
+        assert_eq!(enabled, 20 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// goal fold-heading (RECON R4): Editor > Display "Fold heading" is live on app.json foldHeading
+    /// (toggle, default on) through ui/main.js fhCtl; "Fold indent" stays keyless and disabled
+    #[test]
+    fn fold_heading_row_is_live_and_fold_indent_stays_a_placeholder() {
+        let r = rows().iter().find(|r| r.tab == "editor" && r.label == "Fold heading").expect("no Fold heading row");
+        assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Display"), Control::Toggle, "on", Some("foldHeading"), true));
+        assert!(APP_KEYS.contains(&"foldHeading"));
+        let i = rows().iter().find(|r| r.tab == "editor" && r.label == "Fold indent").expect("no Fold indent row");
+        assert_eq!((i.key, i.enabled), (None, false), "operator: only the fold heading — Fold indent stays a placeholder");
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (r.key === \"foldHeading\") return fhCtl();"), "the row's control is the live fhCtl toggle");
+        assert!(ui.contains("inv(\"set_fold_heading\", { on: want })") && ui.contains("Ed.setFoldHeading(fhOn)"), "fhCtl writes app.json and switches every view live");
     }
 
     /// issue #538: Appearance > Font carries "Cursor style" right under "Quick font size

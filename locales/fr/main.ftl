@@ -251,6 +251,10 @@ cmd-editor-toggle-comments = Basculer commentaire
 cmd-editor-toggle-italics = Basculer italique
 cmd-markdown-toggle-preview = Basculer le mode lecture
 cmd-editor-toggle-source = Basculer Aperçu en direct/Mode source
+cmd-editor-fold-all = Replier tous les titres et listes
+cmd-editor-unfold-all = Déplier tous les titres et listes
+cmd-editor-fold-more = Replier davantage
+cmd-editor-fold-less = Replier moins
 cmd-workspace-undo-close-pane = Rouvrir l'onglet fermé
 cmd-workspace-split-vertical = Diviser à droite
 cmd-workspace-split-horizontal = Diviser en bas
@@ -613,6 +617,8 @@ excal-img-too-large = L'image « { $name } » est trop volumineuse pour être 
 excal-img-type = L'image « { $name } » n'est pas d'un type d'image pris en charge (PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = L'image « { $name } » est endommagée et n'a pas été chargée.
 excal-img-media-off = Les images ne sont pas affichées : « Paramètres › Sécurité › Afficher les médias » est désactivé.
+excal-export-done = Exporté vers { $path }
+excal-export-failed = Image non exportée : { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = Calendrier : Ouvrir la vue
 cmd-calendar-core-open-weekly-note = Calendrier : Ouvrir la note hebdomadaire
@@ -749,6 +755,7 @@ menu-not-in-this-vault = Hors de ce coffre :
 menu-remove-bookmark = Retirer le signet
 menu-select-one-item-to-rename-it = Sélectionnez un seul élément pour le renommer
 menu-select-one-item-to-show-it = Sélectionnez un seul élément pour l'afficher
+menu-this-file-type-has-no-view-in-this-app = Ce type de fichier n'a pas de vue dans cette application
 menu-the-target-is-not-a-folder-of-this-vault = La cible n'est pas un dossier de ce coffre
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Un fichier ou un dossier du même nom existe déjà dans la cible :
 menu-they-will-be-moved-to-trash-in-this-vault = Ils seront déplacés dans .trash de ce coffre.
@@ -831,3 +838,12 @@ ui-st-words-one = { $count } mot
 ui-st-words-other = { $count } mots
 ui-st-chars-one = { $count } caractère
 ui-st-chars-other = { $count } caractères
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Replier le titre
+edfold-unfold = Déplier le titre
+edfold-folded = Section repliée, cliquez pour déplier
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Police
+ui-graph-font-default = Par défaut

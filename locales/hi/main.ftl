@@ -251,6 +251,10 @@ cmd-editor-toggle-comments = कमेंट टॉगल करें
 cmd-editor-toggle-italics = इटैलिक टॉगल करें
 cmd-markdown-toggle-preview = रीडिंग व्यू टॉगल करें
 cmd-editor-toggle-source = लाइव प्रीव्यू/सोर्स मोड टॉगल करें
+cmd-editor-fold-all = सभी शीर्षक और सूचियाँ समेटें
+cmd-editor-unfold-all = सभी शीर्षक और सूचियाँ फैलाएँ
+cmd-editor-fold-more = और समेटें
+cmd-editor-fold-less = कम समेटें
 cmd-workspace-undo-close-pane = बंद किया टैब वापस खोलें
 cmd-workspace-split-vertical = दाईं ओर स्प्लिट करें
 cmd-workspace-split-horizontal = नीचे स्प्लिट करें
@@ -613,6 +617,8 @@ excal-img-too-large = इमेज “{ $name }” लोड करने के
 excal-img-type = इमेज “{ $name }” समर्थित इमेज टाइप नहीं है (PNG, JPEG, GIF, WebP, SVG)।
 excal-img-malformed = इमेज “{ $name }” खराब है और लोड नहीं हुई।
 excal-img-media-off = इमेज नहीं दिखाई जातीं: “सेटिंग्स › सुरक्षा › मीडिया रेंडर करें” बंद है।
+excal-export-done = { $path } में एक्सपोर्ट किया गया
+excal-export-failed = इमेज एक्सपोर्ट नहीं हुई: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = कैलेंडर: व्यू खोलें
 cmd-calendar-core-open-weekly-note = कैलेंडर: साप्ताहिक नोट खोलें
@@ -749,6 +755,7 @@ menu-not-in-this-vault = इस वॉल्ट में नहीं:
 menu-remove-bookmark = बुकमार्क हटाएँ
 menu-select-one-item-to-rename-it = नाम बदलने के लिए केवल एक आइटम चुनें
 menu-select-one-item-to-show-it = दिखाने के लिए केवल एक आइटम चुनें
+menu-this-file-type-has-no-view-in-this-app = इस ऐप में इस फ़ाइल प्रकार का कोई दृश्य नहीं है
 menu-the-target-is-not-a-folder-of-this-vault = लक्ष्य इस वॉल्ट का फ़ोल्डर नहीं है
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = लक्ष्य में इसी नाम की फ़ाइल या फ़ोल्डर पहले से है:
 menu-they-will-be-moved-to-trash-in-this-vault = इन्हें इस वॉल्ट के .trash में ले जाया जाएगा।
@@ -831,3 +838,12 @@ ui-st-words-one = { $count } शब्द
 ui-st-words-other = { $count } शब्द
 ui-st-chars-one = { $count } अक्षर
 ui-st-chars-other = { $count } अक्षर
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = शीर्षक समेटें
+edfold-unfold = शीर्षक फैलाएँ
+edfold-folded = समेटा गया खंड, फैलाने के लिए क्लिक करें
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = फ़ॉन्ट
+ui-graph-font-default = डिफ़ॉल्ट

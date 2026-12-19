@@ -251,6 +251,10 @@ cmd-editor-toggle-comments = Attiva/disattiva commento
 cmd-editor-toggle-italics = Attiva/disattiva corsivo
 cmd-markdown-toggle-preview = Attiva/disattiva vista lettura
 cmd-editor-toggle-source = Alterna Anteprima dal vivo/Modalità sorgente
+cmd-editor-fold-all = Comprimi tutti i titoli e gli elenchi
+cmd-editor-unfold-all = Espandi tutti i titoli e gli elenchi
+cmd-editor-fold-more = Comprimi di più
+cmd-editor-fold-less = Comprimi di meno
 cmd-workspace-undo-close-pane = Annulla chiusura scheda
 cmd-workspace-split-vertical = Dividi a destra
 cmd-workspace-split-horizontal = Dividi in basso
@@ -613,6 +617,8 @@ excal-img-too-large = L'immagine «{ $name }» è troppo grande per essere caric
 excal-img-type = L'immagine «{ $name }» non è di un tipo supportato (PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = L'immagine «{ $name }» è danneggiata e non è stata caricata.
 excal-img-media-off = Le immagini non vengono mostrate: «Impostazioni › Sicurezza › Visualizza media» è disattivato.
+excal-export-done = Esportato in { $path }
+excal-export-failed = Immagine non esportata: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = Calendario: Apri vista
 cmd-calendar-core-open-weekly-note = Calendario: Apri nota settimanale
@@ -749,6 +755,7 @@ menu-not-in-this-vault = Non in questo vault:
 menu-remove-bookmark = Rimuovi segnalibro
 menu-select-one-item-to-rename-it = Seleziona un solo elemento per rinominarlo
 menu-select-one-item-to-show-it = Seleziona un solo elemento per mostrarlo
+menu-this-file-type-has-no-view-in-this-app = Questo tipo di file non ha una vista in questa app
 menu-the-target-is-not-a-folder-of-this-vault = La destinazione non è una cartella di questo vault
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Esiste già un file o una cartella con lo stesso nome nella destinazione:
 menu-they-will-be-moved-to-trash-in-this-vault = Verranno spostati in .trash in questo vault.
@@ -831,3 +838,12 @@ ui-st-words-one = { $count } parola
 ui-st-words-other = { $count } parole
 ui-st-chars-one = { $count } carattere
 ui-st-chars-other = { $count } caratteri
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Comprimi titolo
+edfold-unfold = Espandi titolo
+edfold-folded = Sezione compressa, fai clic per espandere
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Carattere
+ui-graph-font-default = Predefinito

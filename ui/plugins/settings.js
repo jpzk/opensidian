@@ -120,10 +120,17 @@
     for (const d of [...n.querySelectorAll("[data-cp]")]) d.remove();
     const entry = (pane, text, icon) => {
       const d = el("div", "snavi vertical-tab-nav-item", text);   /* #328: stock nav item class */
-      /* top5-func: a plugin tab that set SettingTab.icon shows it before its name (data-icon = the name) */
-      if (icon != null && icon !== "" && host.api && typeof host.api.setIcon === "function") {
-        const i = el("span", "snavi-icon"); host.api.setIcon(i, String(icon)); d.insertBefore(i, d.firstChild);
-      }
+      /* top5-func: a plugin tab that set SettingTab.icon shows it before its name (data-icon = the name).
+         #604: every other entry gets its own glyph from ui/icons.js SNAV_ICON (pane id -> static table); a
+         plugin tab without an icon gets the neutral SNAV_ICON_PLUGIN. Same span.snavi-icon either way. */
+      /* known = an id getIconIds lists (setIcon strips "lucide-" the same way); an unknown name would get setIcon's
+         default rectangle, so it takes the neutral fallback instead (PR #605 review) */
+      const api = host.api, nm = icon == null ? "" : String(icon).replace(/^lucide-/, "");
+      const known = nm !== "" && api && typeof api.setIcon === "function" && typeof api.getIconIds === "function" && api.getIconIds().includes(nm);
+      if (known) {
+        const i = el("span", "snavi-icon"); i.setAttribute("aria-hidden", "true"); api.setIcon(i, String(icon));
+        d.insertBefore(i, d.firstChild);
+      } else if (typeof snavIconEl === "function") d.insertBefore(snavIconEl(pane), d.firstChild);
       d.dataset.pane = pane; d.dataset.cp = "1"; d.tabIndex = 0;
       d.onclick = () => showSettingsPage(pane);
       d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); showSettingsPage(pane); } };
@@ -527,11 +534,12 @@
   }), writable: false, configurable: false });
 
   /* goal excal-settings: <vault>/.obsidian/excalidraw.json, the Excalidraw core plugin's options under the community
-     plugin's own names (INVENTORY.md, class a). Defaults = what the community plugin 2.29.0 showed, except folder ""
-     (vault root) and drawingFilenameDateTime "" ("Drawing <id>", goal excal-new). Read at vault boot, written per
-     change through settings_model vcfg (settings.rs validates every key; a network key is refused there). */
+     plugin's own names (INVENTORY.md, class a). Defaults = what the community plugin 2.29.0 showed, except
+     showSplashscreen false (operator choice: no welcome screen in new drawings), folder "" (vault root) and
+     drawingFilenameDateTime "" ("Drawing <id>", goal excal-new). Read at vault boot, written per change through
+     settings_model vcfg (settings.rs validates every key; a network key is refused there). */
   const EX_DEF = Object.freeze({
-    showSplashscreen: true, folder: "", templateFilePath: "Excalidraw/Template.excalidraw", drawingFilenamePrefix: "Drawing ",
+    showSplashscreen: false, folder: "", templateFilePath: "Excalidraw/Template.excalidraw", drawingFilenamePrefix: "Drawing ",
     drawingFilenameDateTime: "", disableContextMenu: false, matchTheme: true, matchThemeAlways: true, matchThemeTrigger: true,
     defaultMode: "normal", zoomToFitOnOpen: true, zoomToFitOnResize: false, zoomToFitMaxLevel: 2, defaultPenMode: "never",
     exportEmbedScene: false, pngExportScale: 1, exportWithBackground: true, exportWithTheme: true,
@@ -727,7 +735,7 @@
     });
     rs.dataset.cvsp = "zthreset";
     const box = el("div", "sctl"); box.append(val, s, rs);
-    r("Zoom threshold for hiding card content", "Below this zoom level cards show only their outline (100% is the default).", [box]);
+    r("Zoom threshold for hiding card content", "Below this zoom level text and note cards hide their content (an outline on boards under 200 cards, nothing on bigger ones); images stay visible (100% is the default).", [box]);
     sRowsShown = n; sEnabledShown = n;
   }
   function showCorePane(id) {

@@ -251,6 +251,10 @@ cmd-editor-toggle-comments = Alihkan komentar
 cmd-editor-toggle-italics = Alihkan miring
 cmd-markdown-toggle-preview = Alihkan tampilan baca
 cmd-editor-toggle-source = Alihkan Pratinjau langsung/Mode sumber
+cmd-editor-fold-all = Lipat semua judul dan daftar
+cmd-editor-unfold-all = Buka semua lipatan judul dan daftar
+cmd-editor-fold-more = Lipat lebih banyak
+cmd-editor-fold-less = Lipat lebih sedikit
 cmd-workspace-undo-close-pane = Batalkan penutupan tab
 cmd-workspace-split-vertical = Bagi ke kanan
 cmd-workspace-split-horizontal = Bagi ke bawah
@@ -613,6 +617,8 @@ excal-img-too-large = Gambar “{ $name }” terlalu besar untuk dimuat.
 excal-img-type = Gambar “{ $name }” bukan jenis gambar yang didukung (PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = Gambar “{ $name }” rusak dan tidak dimuat.
 excal-img-media-off = Gambar tidak ditampilkan: Pengaturan › Keamanan › Tampilkan media nonaktif.
+excal-export-done = Diekspor ke { $path }
+excal-export-failed = Gambar tidak diekspor: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = Kalender: Buka tampilan
 cmd-calendar-core-open-weekly-note = Kalender: Buka catatan mingguan
@@ -749,6 +755,7 @@ menu-not-in-this-vault = Tidak ada di brankas ini:
 menu-remove-bookmark = Hapus penanda
 menu-select-one-item-to-rename-it = Pilih satu item saja untuk mengganti namanya
 menu-select-one-item-to-show-it = Pilih satu item saja untuk menampilkannya
+menu-this-file-type-has-no-view-in-this-app = Jenis berkas ini tidak memiliki tampilan di aplikasi ini
 menu-the-target-is-not-a-folder-of-this-vault = Tujuan bukan folder di brankas ini
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = Sudah ada file atau folder dengan nama yang sama di tujuan:
 menu-they-will-be-moved-to-trash-in-this-vault = Semuanya akan dipindahkan ke .trash di brankas ini.
@@ -831,3 +838,12 @@ ui-st-words-one = { $count } kata
 ui-st-words-other = { $count } kata
 ui-st-chars-one = { $count } karakter
 ui-st-chars-other = { $count } karakter
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = Lipat judul
+edfold-unfold = Buka lipatan judul
+edfold-folded = Bagian terlipat, klik untuk membuka
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = Font
+ui-graph-font-default = Bawaan

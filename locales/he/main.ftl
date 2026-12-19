@@ -251,6 +251,10 @@ cmd-editor-toggle-comments = הפעלה/כיבוי של הערה נסתרת
 cmd-editor-toggle-italics = הפעלה/כיבוי של נטוי
 cmd-markdown-toggle-preview = מעבר לתצוגת קריאה וחזרה
 cmd-editor-toggle-source = מעבר בין תצוגה מקדימה חיה למצב מקור
+cmd-editor-fold-all = קיפול כל הכותרות והרשימות
+cmd-editor-unfold-all = פריסת כל הכותרות והרשימות
+cmd-editor-fold-more = קיפול נוסף
+cmd-editor-fold-less = פחות קיפול
 cmd-workspace-undo-close-pane = ביטול סגירת לשונית
 cmd-workspace-split-vertical = פיצול ימינה
 cmd-workspace-split-horizontal = פיצול למטה
@@ -613,6 +617,8 @@ excal-img-too-large = התמונה "{ $name }" גדולה מדי לטעינה.
 excal-img-type = התמונה "{ $name }" אינה מסוג תמונה נתמך (PNG, JPEG, GIF, WebP, SVG).
 excal-img-malformed = התמונה "{ $name }" פגומה ולא נטענה.
 excal-img-media-off = התמונות אינן מוצגות: הגדרות › אבטחה › רינדור מדיה כבוי.
+excal-export-done = יוצא אל { $path }
+excal-export-failed = התמונה לא יוצאה: { $error }
 ## goal cal-core: the Calendar core plugin (ui/calendar.js)
 cmd-calendar-core-open-view = לוח שנה: פתיחת התצוגה
 cmd-calendar-core-open-weekly-note = לוח שנה: פתיחת ההערה השבועית
@@ -749,6 +755,7 @@ menu-not-in-this-vault = לא בכספת הזו:
 menu-remove-bookmark = הסרת סימנייה
 menu-select-one-item-to-rename-it = בחרו פריט אחד בלבד כדי לשנות את שמו
 menu-select-one-item-to-show-it = בחרו פריט אחד בלבד כדי להציג אותו
+menu-this-file-type-has-no-view-in-this-app = לסוג קובץ זה אין תצוגה ביישום הזה
 menu-the-target-is-not-a-folder-of-this-vault = היעד אינו תיקייה בכספת הזו
 menu-there-s-already-a-file-or-folder-with-the-same-name-in-the-target = כבר קיים ביעד קובץ או תיקייה באותו שם:
 menu-they-will-be-moved-to-trash-in-this-vault = הם יועברו אל .trash בכספת הזו.
@@ -831,3 +838,12 @@ ui-st-words-one = { $count } מילה
 ui-st-words-other = { $count } מילים
 ui-st-chars-one = { $count } תו
 ui-st-chars-other = { $count } תווים
+
+## Editor + Reading view: the fold-heading arrow (ui/editor.js / ui/main.js Ed.hfTx), its aria-label and the collapsed-section marker
+edfold-fold = קיפול כותרת
+edfold-unfold = פריסת כותרת
+edfold-folded = מקטע מקופל, לחצו לפריסה
+
+# #603: graph view settings card, Display section: the label font selector and its first option
+ui-graph-font = גופן
+ui-graph-font-default = ברירת מחדל
