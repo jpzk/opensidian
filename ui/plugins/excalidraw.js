@@ -928,10 +928,11 @@
         const b = v => (v ? 1 : 0);
         let ws = 0; try { ws = b(this.hostEl.querySelector && this.hostEl.querySelector(".welcome-screen-center")); } catch (_) {}
         let wsm = 0; try { wsm = this.hostEl.querySelectorAll ? this.hostEl.querySelectorAll(".welcome-screen-menu-item").length : 0; } catch (_) {}   // centre menu items (none: no outside-vault Load scene)
+        let wsd = 0; try { wsd = this.hostEl.querySelectorAll ? this.hostEl.querySelectorAll(".welcome-screen-decor").length : 0; } catch (_) {}   // goal excal-on: the welcome hints (none while the splash is off)
         const z = s.zoom && typeof s.zoom.value === "number" ? Math.round(s.zoom.value * 100) / 100 : -1;
         return " [exopt:zen=" + b(s.zenModeEnabled) + "|view=" + b(s.viewModeEnabled) + "|pen=" + b(s.penMode) + "|emb=" + b(s.exportEmbedScene) +
           "|scale=" + (s.exportScale || 0) + "|bg=" + b(s.exportBackground) + "|dark=" + b(s.exportWithDarkMode) + "|zoom=" + z +
-          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "|wsm=" + wsm + "]";
+          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "|wsm=" + wsm + "|wsd=" + wsd + "]";
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
