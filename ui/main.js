@@ -5559,6 +5559,7 @@ document.addEventListener("contextmenu", e => {   // app-like: native menu never
   if (PMENU) PMENU.editorMenu(e);                   // plugin-views: workspace "editor-menu" (an editor EdMenu declines)
 });
 document.addEventListener("mousedown", e => {
+  if (menuEl && menuEl.dataset.fesort && e.target.closest && e.target.closest("#fesortbtn")) return;   // #626: the sort button's click toggles its own menu
   if (menuEl && !(menuEl.dataset.om ? OMenu.owns(menuEl, e.target) : menuEl.contains(e.target))) closeMenu();   // #37: an OMenu submenu is a SIBLING div.menu — a press in it is in the menu
 }, true);
 // S1 (docs/security-review.md): external links (a.ext from render) NEVER
@@ -7992,11 +7993,11 @@ function feSortSet(v, fromFile) {
   if (!fromFile) wsTouch();                         // the pick is persisted with the layout (the throttled writer)
 }
 async function feLoadTimes() {
-  let rows = [];
-  try { rows = await inv("explorer_times"); } catch (_) { rows = []; }
+  let rows = [], ok = true;   // a failed call leaves feTimesOk false, so the next tree refresh retries it (#629 review)
+  try { rows = await inv("explorer_times"); } catch (_) { rows = []; ok = false; }
   feTimes = new Map();
   for (const r of Array.isArray(rows) ? rows : []) if (Array.isArray(r) && typeof r[0] === "string") feTimes.set(r[0], [+r[1] || 0, +r[2] || 0]);
-  feTimesOk = true; feTimesGen++;
+  feTimesOk = ok; feTimesGen++;
 }
 // re-order the tree now (a pick, a changed time): the same reconcile as any tree change, only moved rows touch the DOM
 async function feResort() {
@@ -9017,7 +9018,7 @@ async function refreshTree() {
   const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : [])])];
   treeOthers = others;
   if (ExplorerSort.timeBased(feSort) && !feTimesOk) await feLoadTimes();   // #626: a time order needs the times before the rows
-  const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n") + "\0" + feSort;
+  const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n") + "\0" + feSort + "\0" + (feLang() || "");   // #626: the name collation follows the UI language
   if (sig === treeSig && tree.childElementCount) { treeHighlight(); return; }
   if (PLGVS && others.join("\n") !== treeSig.split("\0")[3]) await PLGVS();   // a new image (a paste, a drop) is a TFile before its card paints
   treeSig = sig; treeRows = new Map(); treeSelClear();
@@ -17027,6 +17028,7 @@ if (window.I18N) I18N.onChange(() => {
   if (settingsOpen && SMODEL) { buildSettingsNav(); showSettingsPage(sPane); }
   stRetr();                       // #566: the status bar counts (static chrome: I18N.apply, data-i18n*)
   updateTitle();
+  if (treeSig) refreshTree();     // #626: the explorer name order follows the UI language's collation
 });
 function themeCtl() {
   const d = document.createElement("div");
