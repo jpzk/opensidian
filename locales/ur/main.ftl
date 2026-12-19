@@ -845,9 +845,12 @@ ui-graph-font = فونٹ
 ui-graph-font-default = ڈیفالٹ
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = ٹیمپلیٹس: ٹیمپلیٹ داخل کریں
+cmd-templates-insert-template = ٹیمپلیٹس: ٹیمپلیٹ داخل کرنے کا موڈل کھولیں
+cmd-templates-replace-in-file-templater = ٹیمپلیٹس: فعال فائل میں ٹیمپلیٹس بدلیں
+cmd-templates-jump-to-next-cursor-location = ٹیمپلیٹس: اگلے کرسر مقام پر جائیں
 cmd-templates-create-new-note-from-template = ٹیمپلیٹس: ٹیمپلیٹ سے نیا نوٹ بنائیں
 tpl-name = ٹیمپلیٹس
+tpl-ribbon = ٹیمپلیٹ داخل کریں
 tpl-core-desc = فعال نوٹ میں ٹیمپلیٹس داخل کریں۔
 tpl-pick = کسی ٹیمپلیٹ کا نام لکھیں...
 tpl-none-match = کوئی مماثلت نہیں

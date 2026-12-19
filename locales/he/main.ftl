@@ -845,9 +845,12 @@ ui-graph-font = גופן
 ui-graph-font-default = ברירת מחדל
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = תבניות: הוספת תבנית
+cmd-templates-insert-template = תבניות: פתיחת חלון הוספת תבנית
+cmd-templates-replace-in-file-templater = תבניות: החלפת תבניות בקובץ הפעיל
+cmd-templates-jump-to-next-cursor-location = תבניות: מעבר למיקום הסמן הבא
 cmd-templates-create-new-note-from-template = תבניות: יצירת הערה חדשה מתבנית
 tpl-name = תבניות
+tpl-ribbon = הוספת תבנית
 tpl-core-desc = הוספת תבניות להערה הפעילה.
 tpl-pick = הקלידו שם של תבנית...
 tpl-none-match = אין התאמה

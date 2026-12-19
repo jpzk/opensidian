@@ -845,9 +845,12 @@ ui-graph-font = ฟอนต์
 ui-graph-font-default = ค่าเริ่มต้น
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = เทมเพลต: แทรกเทมเพลต
+cmd-templates-insert-template = เทมเพลต: เปิดหน้าต่างแทรกเทมเพลต
+cmd-templates-replace-in-file-templater = เทมเพลต: แทนที่เทมเพลตในไฟล์ที่ใช้งานอยู่
+cmd-templates-jump-to-next-cursor-location = เทมเพลต: ข้ามไปยังตำแหน่งเคอร์เซอร์ถัดไป
 cmd-templates-create-new-note-from-template = เทมเพลต: สร้างโน้ตใหม่จากเทมเพลต
 tpl-name = เทมเพลต
+tpl-ribbon = แทรกเทมเพลต
 tpl-core-desc = แทรกเทมเพลตลงในโน้ตที่ใช้งานอยู่
 tpl-pick = พิมพ์ชื่อเทมเพลต...
 tpl-none-match = ไม่พบรายการที่ตรงกัน

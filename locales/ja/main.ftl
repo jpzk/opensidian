@@ -841,9 +841,12 @@ ui-graph-font = フォント
 ui-graph-font-default = デフォルト
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = テンプレート: テンプレートを挿入
+cmd-templates-insert-template = テンプレート: テンプレート挿入モーダルを開く
+cmd-templates-replace-in-file-templater = テンプレート: アクティブなファイルのテンプレートを置換
+cmd-templates-jump-to-next-cursor-location = テンプレート: 次のカーソル位置へジャンプ
 cmd-templates-create-new-note-from-template = テンプレート: テンプレートから新しいノートを作成
 tpl-name = テンプレート
+tpl-ribbon = テンプレートを挿入
 tpl-core-desc = アクティブなノートにテンプレートを挿入します。
 tpl-pick = テンプレート名を入力...
 tpl-none-match = 一致なし

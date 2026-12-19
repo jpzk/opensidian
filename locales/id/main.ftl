@@ -845,9 +845,12 @@ ui-graph-font = Font
 ui-graph-font-default = Bawaan
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = Templat: Sisipkan templat
+cmd-templates-insert-template = Templat: Buka modal sisipkan templat
+cmd-templates-replace-in-file-templater = Templat: Ganti templat di file aktif
+cmd-templates-jump-to-next-cursor-location = Templat: Lompat ke lokasi kursor berikutnya
 cmd-templates-create-new-note-from-template = Templat: Buat catatan baru dari templat
 tpl-name = Templat
+tpl-ribbon = Sisipkan templat
 tpl-core-desc = Sisipkan templat ke catatan aktif.
 tpl-pick = Ketik nama templat...
 tpl-none-match = Tidak ada yang cocok

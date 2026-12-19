@@ -12973,7 +12973,11 @@ const CMDS = [
   ["templates:insert-current-time", "Templates: Insert current time", [],                     () => edInsertNow("time"), edInsertable],
   // goal tpl-ui: the Templates core plugin (ui/templates.js): "Insert template" (stock's id and name) and "Create new
   // note from template"; offered only while it is on (coreOff below), insert only on an editable note
-  ["templates:insert-template", "Templates: Insert template", [],                             () => TPL && TPL.insertTemplate(), () => tplOn() && edInsertable()],
+  // PARITY (tpl-uirecon run1, Templater 2.26.0 palette): its 4 commands, its wording after our core plugin's prefix,
+  // no default hotkeys. Our ids stay (hotkeys.json / harness); the two added ones use Templater's id words.
+  ["templates:insert-template", "Templates: Open insert template modal", [],                  () => TPL && TPL.insertTemplate(), () => tplOn() && edInsertable()],
+  ["templates:replace-in-file-templater", "Templates: Replace templates in the active file", [], () => TPL && TPL.replaceInFile(), () => tplOn() && edInsertable()],
+  ["templates:jump-to-next-cursor-location", "Templates: Jump to next cursor location", [],   () => TPL && TPL.jumpToNextCursor(), () => tplOn() && edInsertable()],
   ["templates:create-new-note-from-template", "Templates: Create new note from template", [],   () => TPL && TPL.createFromTemplate(), tplOn],
   ["editor:toggle-comments",   "Toggle comment",                      ["ctrl+/"],               () => edWrap("%%", "comment")],
   ["editor:toggle-italics",    "Toggle italic",                       ["ctrl+i"],               () => edWrap("*")],
@@ -13013,7 +13017,7 @@ for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
-for (const c of CMDS) if (c.id === "templates:insert-template" || c.id === "templates:create-new-note-from-template") c.coreOff = () => !tplOn();   // goal tpl-ui: same rule for Templates (insert current date / time stay as they were)
+for (const c of CMDS) if (c.id.startsWith("templates:") && !c.id.startsWith("templates:insert-current-")) c.coreOff = () => !tplOn();   // goal tpl-ui: same rule for Templates (insert current date / time stay as they were)
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;

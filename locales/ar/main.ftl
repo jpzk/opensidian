@@ -845,9 +845,12 @@ ui-graph-font = الخط
 ui-graph-font-default = الافتراضي
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = القوالب: إدراج قالب
+cmd-templates-insert-template = القوالب: فتح نافذة إدراج قالب
+cmd-templates-replace-in-file-templater = القوالب: استبدال القوالب في الملف النشط
+cmd-templates-jump-to-next-cursor-location = القوالب: الانتقال إلى موضع المؤشر التالي
 cmd-templates-create-new-note-from-template = القوالب: إنشاء ملاحظة جديدة من قالب
 tpl-name = القوالب
+tpl-ribbon = إدراج قالب
 tpl-core-desc = أدرج القوالب في الملاحظة النشطة.
 tpl-pick = اكتب اسم قالب...
 tpl-none-match = لا توجد نتائج

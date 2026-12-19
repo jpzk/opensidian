@@ -841,9 +841,12 @@ ui-graph-font = 字体
 ui-graph-font-default = 默认
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = 模板：插入模板
+cmd-templates-insert-template = 模板：打开插入模板对话框
+cmd-templates-replace-in-file-templater = 模板：替换当前文件中的模板
+cmd-templates-jump-to-next-cursor-location = 模板：跳转到下一个光标位置
 cmd-templates-create-new-note-from-template = 模板：从模板新建笔记
 tpl-name = 模板
+tpl-ribbon = 插入模板
 tpl-core-desc = 将模板插入当前笔记。
 tpl-pick = 输入模板名称...
 tpl-none-match = 无匹配项

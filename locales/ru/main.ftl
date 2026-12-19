@@ -841,9 +841,12 @@ ui-graph-font = Шрифт
 ui-graph-font-default = По умолчанию
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = Шаблоны: вставить шаблон
+cmd-templates-insert-template = Шаблоны: открыть окно вставки шаблона
+cmd-templates-replace-in-file-templater = Шаблоны: заменить шаблоны в активном файле
+cmd-templates-jump-to-next-cursor-location = Шаблоны: перейти к следующей позиции курсора
 cmd-templates-create-new-note-from-template = Шаблоны: создать заметку из шаблона
 tpl-name = Шаблоны
+tpl-ribbon = Вставить шаблон
 tpl-core-desc = Вставка шаблонов в активную заметку.
 tpl-pick = Введите название шаблона...
 tpl-none-match = Нет совпадений

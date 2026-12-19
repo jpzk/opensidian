@@ -845,9 +845,12 @@ ui-graph-font = Schrift
 ui-graph-font-default = Standard
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = Vorlagen: Vorlage einfügen
+cmd-templates-insert-template = Vorlagen: Modal zum Einfügen von Vorlagen öffnen
+cmd-templates-replace-in-file-templater = Vorlagen: Vorlagen in der aktiven Datei ersetzen
+cmd-templates-jump-to-next-cursor-location = Vorlagen: Zur nächsten Cursorposition springen
 cmd-templates-create-new-note-from-template = Vorlagen: Neue Notiz aus Vorlage erstellen
 tpl-name = Vorlagen
+tpl-ribbon = Vorlage einfügen
 tpl-core-desc = Vorlagen in die aktive Notiz einfügen.
 tpl-pick = Name einer Vorlage eingeben...
 tpl-none-match = Kein Treffer

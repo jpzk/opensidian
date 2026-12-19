@@ -845,9 +845,12 @@ ui-graph-font = Carattere
 ui-graph-font-default = Predefinito
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = Modelli: Inserisci modello
+cmd-templates-insert-template = Modelli: Apri la finestra di inserimento modello
+cmd-templates-replace-in-file-templater = Modelli: Sostituisci i modelli nel file attivo
+cmd-templates-jump-to-next-cursor-location = Modelli: Vai alla posizione successiva del cursore
 cmd-templates-create-new-note-from-template = Modelli: Crea nuova nota da modello
 tpl-name = Modelli
+tpl-ribbon = Inserisci modello
 tpl-core-desc = Inserisci modelli nella nota attiva.
 tpl-pick = Digita il nome di un modello...
 tpl-none-match = Nessuna corrispondenza

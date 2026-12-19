@@ -841,9 +841,12 @@ ui-graph-font = 글꼴
 ui-graph-font-default = 기본값
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = 템플릿: 템플릿 삽입
+cmd-templates-insert-template = 템플릿: 템플릿 삽입 창 열기
+cmd-templates-replace-in-file-templater = 템플릿: 활성 파일의 템플릿 바꾸기
+cmd-templates-jump-to-next-cursor-location = 템플릿: 다음 커서 위치로 이동
 cmd-templates-create-new-note-from-template = 템플릿: 템플릿으로 새 노트 만들기
 tpl-name = 템플릿
+tpl-ribbon = 템플릿 삽입
 tpl-core-desc = 활성 노트에 템플릿을 삽입합니다.
 tpl-pick = 템플릿 이름을 입력하세요...
 tpl-none-match = 일치 항목 없음

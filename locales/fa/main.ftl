@@ -845,9 +845,12 @@ ui-graph-font = قلم
 ui-graph-font-default = پیش‌فرض
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = الگوها: درج الگو
+cmd-templates-insert-template = الگوها: باز کردن پنجرهٔ درج الگو
+cmd-templates-replace-in-file-templater = الگوها: جایگزینی الگوها در فایل فعال
+cmd-templates-jump-to-next-cursor-location = الگوها: پرش به مکان بعدی مکان‌نما
 cmd-templates-create-new-note-from-template = الگوها: ایجاد یادداشت جدید از الگو
 tpl-name = الگوها
+tpl-ribbon = درج الگو
 tpl-core-desc = الگوها را در یادداشت فعال درج کنید.
 tpl-pick = نام یک الگو را بنویسید...
 tpl-none-match = موردی یافت نشد

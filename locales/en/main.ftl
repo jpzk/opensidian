@@ -847,9 +847,12 @@ ui-graph-font = Font
 ui-graph-font-default = Default
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = Templates: Insert template
+cmd-templates-insert-template = Templates: Open insert template modal
+cmd-templates-replace-in-file-templater = Templates: Replace templates in the active file
+cmd-templates-jump-to-next-cursor-location = Templates: Jump to next cursor location
 cmd-templates-create-new-note-from-template = Templates: Create new note from template
 tpl-name = Templates
+tpl-ribbon = Insert template
 tpl-core-desc = Insert templates into the active note.
 tpl-pick = Type the name of a template...
 tpl-none-match = No match

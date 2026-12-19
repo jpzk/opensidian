@@ -55,7 +55,25 @@ var TPL = null;
     async toggle(on) { return setOn(!!on); },
   };
   const on = () => !!(plugin.enabled && plugin._loaded);
-  function sync() { if (ip && ip.config) ip.config.templates = !!plugin.enabled; if (!on()) close(null); ut(); }
+  /* PARITY (Templater 2.26.0 run1): ONE ribbon icon, the "<%" glyph, last in the ribbon; a click opens the insert
+     template picker. Shown while the plugin is on and the community Templater is NOT running in the vault (it shows its
+     own). Built on first sync (the #ribbon element exists by then) and moved to the end on every sync. */
+  let rib = null;
+  function syncRib() {
+    const rb = document.getElementById("ribbon");
+    if (!rb) return;
+    if (!rib) {
+      rib = document.createElement("button");
+      rib.id = "tplribbonbtn"; rib.type = "button";
+      rib.innerHTML = '<svg class="templater-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6 3 12l6 6"/><circle cx="14" cy="8" r="1.6"/><circle cx="20" cy="16" r="1.6"/><path d="M21 6 13 18"/></svg>';
+      rib.addEventListener("click", () => { insertTemplate().catch(e => console.error("[templates] ribbon:", e)); });
+    }
+    const label = tk("tpl-ribbon", "Insert template");
+    rib.title = label; rib.setAttribute("aria-label", label);
+    rib.hidden = !on() || templaterLive();
+    if (rb.lastElementChild !== rib) rb.appendChild(rib);
+  }
+  function sync() { if (ip && ip.config) ip.config.templates = !!plugin.enabled; if (!on()) close(null); syncRib(); ut(); }
   async function setOn(v) {
     plugin.enabled = !!v; sync();
     if (!plugin._loaded) await plugin.load();
@@ -327,6 +345,57 @@ var TPL = null;
     Ed.placeOffset(g, at);
     st.cursor = at;
   }
+  /* PARITY (Templater 2.26.0 docs: "navigate between the different cursors using the configured hotkey"): the caret
+     goes to the FIRST cursor; every later tp.file.cursor stays in the text as its marker, so "Jump to next cursor
+     location" reaches it. r.cursors are UTF-16 offsets (= JS string indices) in jump order; markers go in from the
+     end so earlier offsets stay valid. Returns r with output/cursors rewritten (cursors = [first, shifted]). */
+  const mark = n => "<% tp.file.cursor(" + String(n == null ? "" : n) + ") %>";
+  function keepRest(r) {
+    const c = (r && r.cursors) || [];
+    if (c.length < 2) return r;
+    let out = String(r.output), first = c[0].at;
+    const rest = c.slice(1).map((x, i) => ({ at: x.at, n: x.n, i })).sort((x, y) => y.at - x.at || y.i - x.i);
+    for (const x of rest) {
+      out = out.slice(0, x.at) + mark(x.n) + out.slice(x.at);
+      if (x.at < first) first += mark(x.n).length;   // a marker AT the caret goes after it
+    }
+    return Object.assign({}, r, { output: out, cursors: [{ n: c[0].n, at: first }] });
+  }
+  const CUR_RE = /<%\s*tp\.file\.cursor\(\s*(\d*)\s*\)\s*%>/g;
+  /* "Templates: Jump to next cursor location": the lowest-order cursor marker in the active note (no order first, then
+     1, 2, ...; ties: first in the text) is removed and the caret placed there. None left: nothing happens. */
+  function jumpToNextCursor() {
+    if (!on() || typeof edInsertable !== "function" || !edInsertable()) return false;
+    const g = fg(); if (!Ed.cm(g)) return false;
+    const text = Ed.text(g); let best = null;
+    for (const m of text.matchAll(CUR_RE)) {
+      const o = m[1] === "" ? -1 : Number(m[1]);
+      if (!best || o < best.o) best = { o, at: m.index, len: m[0].length };
+    }
+    if (!best) return false;
+    Ed.replace(g, { a: Ed.lc(g, best.at), b: Ed.lc(g, best.at + best.len), empty: false }, "", "template");
+    Ed.placeOffset(g, best.at);
+    st.cursor = best.at; st.last = "jumped"; ut();
+    return true;
+  }
+  /* "Templates: Replace templates in the active file": the note itself is rendered (Templater's overwrite mode, as the
+     self-trigger) and replaces its whole text, saved first so the engine reads what the editor shows. */
+  async function replaceInFile() {
+    if (!on() || typeof edInsertable !== "function" || !edInsertable()) return;
+    const g = fg(), t = g.tabs[g.active], name = curOf(g);
+    if (!name || !Ed.cm(g)) return;
+    await flushSave(g);
+    const content = Ed.text(g);
+    let r = await render(name + ".md", name + ".md", content, "", 2, name + ".md");
+    if (!r) return;
+    if (!(await confirmAndApply(name + ".md", r.ops, "ask"))) return;
+    if (fg() !== g || g.tabs[g.active] !== t || Ed.text(g) !== content) { fail("stale", tk("tpl-stale", "The note changed while the template ran: nothing was inserted")); return; }
+    r = keepRest(r);
+    Ed.replace(g, { a: Ed.lc(g, 0), b: Ed.lc(g, content.length), empty: false }, r.output, "template");
+    placeCursor(g, 0, r.cursors);
+    st.last = "replaced"; st.why = "-"; st.n++; ut();
+    if (r.ops && r.ops.length) { await flushSave(g); await confirmAndApply(name + ".md", r.ops, "apply"); }
+  }
 
   async function pickTemplate() {
     const folder = String(cfg.get("folder") || "").trim().replace(/^\/+|\/+$/g, "");
@@ -351,10 +420,11 @@ var TPL = null;
     if (fg() !== g || g.tabs[g.active] !== t || !edInsertable()) return;
     const s = Ed.sel(g); if (!s) return;
     const content = Ed.text(g), selection = s.empty ? "" : Ed.slice(g, s);
-    const r = await render(tpl, name + ".md", content, selection, 1, name + ".md");
+    let r = await render(tpl, name + ".md", content, selection, 1, name + ".md");
     if (!r) return;
     if (!(await confirmAndApply(tpl, r.ops, "ask"))) return;
     if (fg() !== g || g.tabs[g.active] !== t || Ed.text(g) !== content) { fail("stale", tk("tpl-stale", "The note changed while the template ran: nothing was inserted")); return; }
+    r = keepRest(r);
     const base = Ed.offsetOf(g, s.a);
     Ed.replace(g, s, r.output, "template");
     placeCursor(g, base, r.cursors);
@@ -372,9 +442,10 @@ var TPL = null;
     const base = tk("tpl-untitled", "Untitled");
     let name = (dir ? dir + "/" : "") + base;
     for (let i = 1; notesCache.includes(name) && i < 1000; i++) name = (dir ? dir + "/" : "") + base + " " + i;
-    const r = await render(tpl, name + ".md", "", "", 0, cur ? cur + ".md" : null);
+    let r = await render(tpl, name + ".md", "", "", 0, cur ? cur + ".md" : null);
     if (!r) return;
     if (!(await confirmAndApply(tpl, r.ops, "ask"))) return;
+    r = keepRest(r);
     await flushSave(g);
     const c = await createNote(name, r.output);
     if (c === "exists") { fail("exists", tk("tpl-exists", "{ $name } already exists: nothing was created", { name })); return; }
@@ -400,9 +471,10 @@ var TPL = null;
     if (content.trim() === "" && d.mode === "folder") { tpl = d.template; mode = 0; }
     else if (content.includes("<%")) { tpl = name + ".md"; mode = 2; }
     else return;
-    const r = await render(tpl, name + ".md", content, "", mode, name + ".md");
+    let r = await render(tpl, name + ".md", content, "", mode, name + ".md");
     if (!r) return;
     if (!(await confirmAndApply(tpl, r.ops, "ask"))) return;
+    r = keepRest(r);
     const now = await inv("read_note", { name }).catch(() => null);
     if (now !== content) { fail("stale", tk("tpl-stale", "The note changed while the template ran: nothing was inserted")); return; }
     try { await writeNote(name, r.output); } catch (e) { fail("error", tk("tpl-error", "Template { $name } failed: { $error }", { name: label(tpl), error: errStr(e) })); return; }
@@ -532,6 +604,6 @@ var TPL = null;
   }
   if (typeof CENSUS !== "undefined" && Array.isArray(CENSUS)) CENSUS.push(() => (TPL ? TPL.tok() : ""));
   if (ip && ip.plugins) ip.plugins.templates = plugin;
-  TPL = Object.freeze({ plugin, cfg, boot, on, insertTemplate, createFromTemplate, onCreated, buildSettings, templaterLive, tok,
+  TPL = Object.freeze({ plugin, cfg, boot, on, insertTemplate, createFromTemplate, replaceInFile, jumpToNextCursor, keepRest, onCreated, buildSettings, templaterLive, tok,
     rec: () => cleanRec(rec), isModal: () => !!modal });
 }

@@ -845,9 +845,12 @@ ui-graph-font = Phông chữ
 ui-graph-font-default = Mặc định
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = Mẫu: Chèn mẫu
+cmd-templates-insert-template = Mẫu: Mở hộp thoại chèn mẫu
+cmd-templates-replace-in-file-templater = Mẫu: Thay thế mẫu trong tệp đang mở
+cmd-templates-jump-to-next-cursor-location = Mẫu: Nhảy tới vị trí con trỏ tiếp theo
 cmd-templates-create-new-note-from-template = Mẫu: Tạo ghi chú mới từ mẫu
 tpl-name = Mẫu
+tpl-ribbon = Chèn mẫu
 tpl-core-desc = Chèn mẫu vào ghi chú đang mở.
 tpl-pick = Nhập tên mẫu...
 tpl-none-match = Không có kết quả phù hợp

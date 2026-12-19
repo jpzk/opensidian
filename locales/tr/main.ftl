@@ -845,9 +845,12 @@ ui-graph-font = Yazı tipi
 ui-graph-font-default = Varsayılan
 
 ## goal tpl-ui: the Templates core plugin (ui/templates.js)
-cmd-templates-insert-template = Şablonlar: Şablon ekle
+cmd-templates-insert-template = Şablonlar: Şablon ekleme penceresini aç
+cmd-templates-replace-in-file-templater = Şablonlar: Etkin dosyadaki şablonları değiştir
+cmd-templates-jump-to-next-cursor-location = Şablonlar: Sonraki imleç konumuna atla
 cmd-templates-create-new-note-from-template = Şablonlar: Şablondan yeni not oluştur
 tpl-name = Şablonlar
+tpl-ribbon = Şablon ekle
 tpl-core-desc = Etkin nota şablon ekle.
 tpl-pick = Bir şablon adı yazın...
 tpl-none-match = Eşleşme yok
