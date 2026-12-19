@@ -428,7 +428,7 @@
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
     excalidraw: ["Excalidraw", "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access."],   // goal excal-core: off by default
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
-    templates: ["Templates", "Insert templates into the active note."],   // goal tpl-ui: a-z after File recovery; localized in coreList (tpl-name, tpl-core-desc)
+    templates: ["Templater", "Create and use templates."],   // goal tpl-ui/tpl-parity: named as the Templater plugin it matches; a-z after File recovery; localized in coreList (tpl-name, tpl-core-desc)
     "agent-access": ["MCP", "Let AI agents like Claude Code use this vault over MCP."],   // #562: named MCP, one-line description; localized in coreList (agent-nav, agent-core-desc)
   };
   /* agent access (MCP) as a core plugin. Its on/off is THIS vault's served switch in the app config
@@ -472,7 +472,7 @@
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : ps[id]])
       .filter(([id, p]) => p && (id === AGENT_CORE || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templates"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // #562: the MCP row in every locale
+      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // #562: the MCP row in every locale
   }
   async function act(f) {
     if (busy) return; busy = true;
@@ -1081,7 +1081,7 @@
       if (xs) t += " [exset:net=" + (xs.classList.contains("on") ? 1 : 0) + "@" + ctr(xs) + "]";
       t += exTok();   // goal excal-settings
     } else if (sPane === "core-templates") {   // goal tpl-ui: [tplsp=<ctl>:x,y,<value or on/off>]
-      for (const d of document.querySelectorAll("#spage [data-tplsp]")) t += " [tplsp=" + d.dataset.tplsp + ":" + ctr(d) + "," + String(d.tagName === "INPUT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? "on" : "off") : "").replace(/[\]|[]/g, "") + "]";
+      for (const d of document.querySelectorAll("#spage [data-tplsp]")) t += " [tplsp=" + d.dataset.tplsp + ":" + ctr(d) + "," + String(d.tagName === "INPUT" || d.tagName === "SELECT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? "on" : "off") : "").replace(/[\]|[]/g, "") + "]";
     } else if (sPane === "core-calendar") {   // goal cal-core
       t += window.CAL ? CAL.settingsTok() : "";
     } else if (sPane === "core-file-recovery") {

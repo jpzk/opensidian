@@ -11482,6 +11482,9 @@ function folderMenuFull(item, sep, f) {
   sep();
   item(I18N.m("Show in system explorer"), () => fmShell("file_reveal", dir));   // #611: file_reveal (the folder in the file manager)
   sep();
+  // goal tpl-parity (PARITY 2.2): Templater's folder entry, its own group before Rename / Delete: the picker, then
+  // "<folder>/Untitled.md" from the picked template
+  if (tplOn()) { item(I18N.tk("tpl-menu-create", "Create new note from template"), () => { TPL.createFromTemplate(null, dir).catch(e => console.error("[templater] folder menu:", e)); }); sep(); }
   item(I18N.m("Rename..."), () => fopsRename(dir));        // #579
   item(I18N.m("Delete"), () => fopsAskDelete([dir]), null, true);   // #579: one confirmation, files to .trash, emptied folders removed; #611: danger
 }
@@ -12971,14 +12974,14 @@ const CMDS = [
   // Obsidian hides them (reading view, graph, no note — REQ-10..12).
   ["templates:insert-current-date", "Templates: Insert current date", [],                     () => edInsertNow("date"), edInsertable],
   ["templates:insert-current-time", "Templates: Insert current time", [],                     () => edInsertNow("time"), edInsertable],
-  // goal tpl-ui: the Templates core plugin (ui/templates.js): "Insert template" (stock's id and name) and "Create new
-  // note from template"; offered only while it is on (coreOff below), insert only on an editable note
-  // PARITY (tpl-uirecon run1, Templater 2.26.0 palette): its 4 commands, its wording after our core plugin's prefix,
-  // no default hotkeys. Our ids stay (hotkeys.json / harness); the two added ones use Templater's id words.
-  ["templates:insert-template", "Templates: Open insert template modal", [],                  () => TPL && TPL.insertTemplate(), () => tplOn() && edInsertable()],
-  ["templates:replace-in-file-templater", "Templates: Replace templates in the active file", [], () => TPL && TPL.replaceInFile(), () => tplOn() && edInsertable()],
-  ["templates:jump-to-next-cursor-location", "Templates: Jump to next cursor location", [],   () => TPL && TPL.jumpToNextCursor(), () => tplOn() && edInsertable()],
-  ["templates:create-new-note-from-template", "Templates: Create new note from template", [],   () => TPL && TPL.createFromTemplate(), tplOn],
+  // goal tpl-ui + tpl-parity (PARITY 1.1 / 1.3, Templater 2.26.0 palette): its 4 commands under its own name
+  // ("Templater: ..."), no default hotkeys, ALL offered without an editor (insert opens the picker; replace / jump
+  // then show "Templater error: Active editor is null, can't overwrite content"). Our ids stay (hotkeys.json /
+  // harness). Hidden while the core plugin is off or the community Templater runs in the vault (coreOff below).
+  ["templates:insert-template", "Templater: Open insert template modal", [],                  () => TPL && TPL.insertTemplate(), tplOn],
+  ["templates:replace-in-file-templater", "Templater: Replace templates in the active file", [], () => TPL && TPL.replaceInFile(), tplOn],
+  ["templates:jump-to-next-cursor-location", "Templater: Jump to next cursor location", [],   () => TPL && TPL.jumpToNextCursor(), tplOn],
+  ["templates:create-new-note-from-template", "Templater: Create new note from template", [],   () => TPL && TPL.createFromTemplate(), tplOn],
   ["editor:toggle-comments",   "Toggle comment",                      ["ctrl+/"],               () => edWrap("%%", "comment")],
   ["editor:toggle-italics",    "Toggle italic",                       ["ctrl+i"],               () => edWrap("*")],
   ["markdown:toggle-preview",  "Toggle reading view",                 ["ctrl+e"],               () => cmdToggleMode(), mdActive],   // graphhdr REQ-14: Obsidian offers it only on a markdown view
@@ -13018,6 +13021,19 @@ for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !
 for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
 for (const c of CMDS) if (c.id.startsWith("templates:") && !c.id.startsWith("templates:insert-current-")) c.coreOff = () => !tplOn();   // goal tpl-ui: same rule for Templates (insert current date / time stay as they were)
+/* goal tpl-parity (PARITY 5.3): Templater's template hotkeys — one "Templater: Insert <path>" command per template
+   listed in its settings (ui/templates.js regHotkeys), bindable in Settings › Hotkeys like any registry row; the set
+   is replaced as a whole on every change, offered only while the core plugin is on */
+function tplHotkeyCmds(list) {
+  for (let i = CMDS.length - 1; i >= 0; i--) if (CMDS[i].tplHk) CMDS.splice(i, 1);
+  for (const x of (list || []).slice(0, 200)) {
+    if (!x || typeof x.id !== "string" || CMDS.some(c => c.id === x.id)) continue;
+    const c = cmdRow(x.id, String(x.name), [], x.run, tplOn);
+    c.tplHk = true; c.coreOff = () => !tplOn();
+    CMDS.push(c);
+  }
+  try { hkRebuild(); } catch (_) {}
+}
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;
