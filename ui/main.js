@@ -7984,7 +7984,7 @@ function treeRowOf(kind, depth, html) {
    File name (A to Z) and the menu checks nothing. feTimes: vault path -> [modified ms, created ms], loaded in ONE
    explorer_times call while a time order is on (never for the name orders). */
 let feSortRaw = ExplorerSort.DEFAULT, feSort = ExplorerSort.DEFAULT;
-let feTimes = new Map(), feTimesOk = false, feTimer = 0, feSortMs = -1;
+let feTimes = new Map(), feTimesOk = false, feTimer = 0, feSortMs = -1, feTimesGen = 0;
 const feLang = () => (window.I18N && I18N.lang && I18N.lang()) || undefined;
 function feSortSet(v, fromFile) {
   feSortRaw = typeof v === "string" ? v : ExplorerSort.DEFAULT;
@@ -7996,7 +7996,7 @@ async function feLoadTimes() {
   try { rows = await inv("explorer_times"); } catch (_) { rows = []; }
   feTimes = new Map();
   for (const r of Array.isArray(rows) ? rows : []) if (Array.isArray(r) && typeof r[0] === "string") feTimes.set(r[0], [+r[1] || 0, +r[2] || 0]);
-  feTimesOk = true;
+  feTimesOk = true; feTimesGen++;
 }
 // re-order the tree now (a pick, a changed time): the same reconcile as any tree change, only moved rows touch the DOM
 async function feResort() {
@@ -8035,7 +8035,31 @@ function feSortMenu(e) {
   placeMenu(m, Math.round(r.left), Math.round(r.bottom + 4));
 }
 // census [fesort:<stored value>/<effective>/<ms of the last re-sort>]
-const feSortTok = () => " [fesort:" + String(feSortRaw).replace(/[\]\s]/g, "_").slice(0, 40) + "/" + feSort + "/" + feSortMs + "]";
+const feSortTok = () => " [fesort:" + String(feSortRaw).replace(/[\]\s]/g, "_").slice(0, 40) + "/" + feSort + "/" + feSortMs + "]" + feRowsTok();
+/* census [ferows:<entries>,<fnv1a-32 hex>] = the WHOLE tree in explorer order (every folder as if expanded, depth
+   first, folders first; one NFC vault path per entry, joined by "\n", hashed over its UTF-8 bytes) — the same
+   renderNode ordering calls, so gate phase explorer-sort compares it with the reference dump without reading
+   rows off the screen. Cached per tree signature: a census tick never re-sorts. */
+let feTreeModel = null, feRowsSig = "", feRowsVal = "";
+function feRowsTok() {
+  if (!feTreeModel) return "";
+  if (feRowsSig !== treeSig + "\0" + feTimesGen) {
+    const out = [], lang = feLang();
+    (function walk(n, pre) {
+      for (const d of ExplorerSort.sortFolders([...n.dirs.keys()], lang)) { const p = pre ? pre + "/" + d : d; out.push(p); walk(n.dirs.get(d), p); }
+      const files = ExplorerSort.sortFiles(feSort, [...n.notes.map(x => x + ".md"), ...(n.canvases || []), ...(n.others || [])].map(path => {
+        const t = feTimes.get(path), base = path.split("/").pop(), dot = base.lastIndexOf(".");
+        return { path, name: dot > 0 ? base.slice(0, dot) : base, file: base, mtime: t ? t[0] : 0, ctime: t ? t[1] : 0 };
+      }), lang);
+      for (const f of files) out.push(f.path);
+    })(feTreeModel, "");
+    const b = new TextEncoder().encode(ExplorerSort.nfc(out.join("\n")));
+    let h = 0x811c9dc5;
+    for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619) >>> 0; }
+    feRowsSig = treeSig + "\0" + feTimesGen; feRowsVal = " [ferows:" + out.length + "," + h.toString(16).padStart(8, "0") + "]";
+  }
+  return feRowsVal;
+}
 
 let treeKeep = new Map(), treeMade = 0, treeLast = "";
 function treeReconcile(box, want) {
@@ -8991,7 +9015,8 @@ async function refreshTree() {
   treeActive = null;
   const old = tree.childElementCount ? treeKeep : new Map();   // pf-tree: keep the rows still listed (see treeReconcile)
   treeKeep = new Map(); treeMade = 0;
-  renderNode(buildTree(folders, notes, canvases, others), "", 0, tree, old, treeKeep);
+  feTreeModel = buildTree(folders, notes, canvases, others);   // #626: [ferows:] walks the same model
+  renderNode(feTreeModel, "", 0, tree, old, treeKeep);
   treeLast = treeMade + "/" + treeKeep.size;
   treeHighlight();
   updateTitle();
