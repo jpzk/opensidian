@@ -10026,8 +10026,9 @@ let CANVAS = null;
   }
 }
 /* goal excal-core: the Excalidraw core plugin (ui/plugins/excalidraw.js), upstream @excalidraw/excalidraw 0.18.1
-   (MIT). Factory taken ONCE here and removed from window. OFF by default: on only by the Core plugins switch
-   (core-plugins.json "excalidraw", per vault; settings.js boot read). .excalidraw.md = a note (read_note /
+   (MIT). Factory taken ONCE here and removed from window. ON by default (goal excal-on, operator 2026-12-19): no
+   core-plugins.json "excalidraw" key => on, an explicit false is respected (per vault; settings.js boot read
+   CORE_SPLIT.vaultOn; the Core plugins switch writes the key). .excalidraw.md = a note (read_note /
    write_note); plain .excalidraw through excal_io (vault-confined). Network: deps.net = the app-side grant (Rust
    excalnet.rs, per vault folder, native consent on enable); ON adds only Browse libraries via open_external. */
 let EXCAL = null;
@@ -10080,7 +10081,8 @@ let EXCAL = null;
           ready: () => (window.__osExcalCfg ? __osExcalCfg.ready() : Promise.resolve()),
           on: f => { if (window.__osExcalCfg) __osExcalCfg.on(f); },
         },
-        // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts OFF
+        // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts off
+        // until that read, which turns it ON unless the vault says "excalidraw": false (goal excal-on)
       });
       ip.plugins.excalidraw = EXCAL.plugin;
       EXCAL.plugin.load().catch(e => console.error("[excalidraw] load:", e));
