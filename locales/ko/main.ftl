@@ -101,7 +101,7 @@ set-interface-window-frame-style = 창 테두리 스타일
 set-interface-window-frame-style-desc = 
     Opensidian 창의 타이틀바 스타일을 결정합니다. 전체 재시작 후 적용됩니다.
 set-interface-window-frame-style-opensidian = Opensidian 프레임
-set-interface-window-frame-style-native = 기본 프레임
+set-interface-window-frame-style-native = 네이티브 프레임
 set-interface-window-frame-style-hidden = 숨김 (기본값)
 set-interface-open-settings-in-new-window = 설정을 새 창에서 열기
 set-interface-open-settings-in-new-window-desc = 설정을 앱 안에 넣지 않고 별도의 창으로 엽니다.

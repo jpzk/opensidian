@@ -423,7 +423,7 @@ function topLeft(node) { return node.children ? topLeft(node.children[0]) : node
    layout change (placeRToggle) and on every left-sidebar toggle. */
 function placeTlInset() {
   const de = document.documentElement;
-  const tb = de.classList.contains("os-mac") && !sideOpen && state ? topLeft(state.root).pane.querySelector(".tabbar") : null;
+  const tb = de.classList.contains("os-mac") && !FRAME_NATIVE && !sideOpen && state ? topLeft(state.root).pane.querySelector(".tabbar") : null;
   for (const el of document.querySelectorAll(".tlinset")) if (el !== tb) { el.classList.remove("tlinset"); el.style.removeProperty("--tl-pad"); }
   if (!tb) return;
   tb.classList.add("tlinset");
@@ -16497,6 +16497,9 @@ async function restartAppNow() {              // copied from Security › JIT/ca
   try {
     if (typeof leaveVault === "function") {
       const lost = await leaveVault();
+      // a save started just before its tab/pane closed is no longer in a group
+      // leaveVault walks; wait for every write still in flight before exit
+      try { while (savesInFlight.size) await Promise.all([...savesInFlight]); } catch (e) { /* each one already ate its error */ }
       if (lost && lost.length) {
         const files = lost.join(", ");
         say(window.I18N ? I18N.tk("sec-restart-unsaved", "Not restarting: " + files + " could not be saved.", { files }) : "Not restarting: " + files + " could not be saved.");
