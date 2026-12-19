@@ -246,7 +246,9 @@ var TPL = null;
     return new Promise(res => {
       const card = bg.firstElementChild;
       const key = ev => { if (!trapTab(card, ev)) key0(ev); };
-      modal = Object.assign({ kind, bg, key, done: res, prev: document.activeElement }, extra || {});
+      // census title falls back to the rendered .modal-title (trigger / ops / import dialogs pass none)
+      const ht = card.querySelector(".modal-title");
+      modal = Object.assign({ kind, bg, key, done: res, prev: document.activeElement, title: ht ? ht.textContent : "" }, extra || {});
       document.addEventListener("keydown", key, true);
       document.body.appendChild(bg);
       ut();
