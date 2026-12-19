@@ -770,7 +770,7 @@ function olxyTok() {
    - unresolved outgoing: created first, then the plain path (REQ-8);
    - no note leaf to follow: rowOpen semantics on the active leaf (REQ-10). */
 async function sideNav(name, ev, create) {
-  if (create && await createNote(name) === "err") return;    // "exists" = a racing create: just open it
+  if (create) { const r = await createNote(name); if (r === "err") return; if (r === "ok") await tplCreated(name); }    // "exists" = a racing create: just open it; goal tpl-ui: trigger
   if (ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey)) return openNewTab(name);
   const L = tocLeaf();
   if (!L) return rowOpen(name);
@@ -8962,7 +8962,7 @@ async function noteLinkOpen(e, a, tn, an, unresolved) {
   if (!g) return;
   const n = tn || curOf(g);                  // R10: [[#H]] = this note
   if (await cvLinkOpen(n, an)) return;      // cvf-links CVR-A-096: [[X.canvas]] opens the canvas, never makes X.canvas.md
-  if (unresolved) await createNote(n);
+  if (unresolved && await createNote(n) === "ok") await tplCreated(n);   // goal tpl-ui: the Templates trigger
   if (modKey(e)) {                            // R6.4: new tab, same group
     await flushSave(g);
     // #171: the new tab goes DIRECTLY RIGHT of the active one (openNewTab's contract; stock 1.13.7 cfA*,cfB,cfC +
@@ -9230,7 +9230,7 @@ async function pvWikiClick(a, e) {
   const n = wikiTarget(a) || curOf(g), an = wikiAnchor(a);  // R10: [[#H]] = this note
   if (await cvLinkOpen(n, an)) return;          // cvf-links CVR-A-096: [[X.canvas]] opens the canvas
   if (a.classList.contains("wiki-unresolved"))   // R3.5: click creates the note
-    await createNote(n);
+    if (await createNote(n) === "ok") await tplCreated(n);   // goal tpl-ui: the Templates trigger
   if (modKey(e)) {                               // R6.4: open in NEW TAB, same group
     await flushSave(g);
     // #171: the new tab goes DIRECTLY RIGHT of the active one (openNewTab's contract; stock 1.13.7 cfA*,cfB,cfC +
@@ -9512,6 +9512,7 @@ async function cmdNewNote() {                // new note in a NEW tab of the foc
     r = await createNote(name);
   }
   if (r !== "ok") return;                    // no tab for a note that is not on disk
+  await tplCreated(name);                    // goal tpl-ui: the Templates trigger (off unless the user turned it on)
   g.tabs.push(mkTab(name));
   g.active = g.tabs.length - 1;
   await loadActive(g);
@@ -9806,6 +9807,7 @@ async function qsCreateNote(name, how = "cur") {
   }
   const r = await createNote(target);
   if (r === "err") return;              // no tab for a note that is not on disk
+  if (r === "ok") await tplCreated(target);   // goal tpl-ui: the Templates trigger
   await qsOpenHow(target, how);         // "exists" (racing writer) -> open it, untouched
 }
 const QS_FOOT = [["↑↓", "to navigate"], ["↵", "to open"], ["ctrl ↵", "to open in new tab"],
@@ -9985,7 +9987,8 @@ if (PLG) {
     // anyway, as every core plugin is in stock enabled or not: plugins read .enabled and instance.options (empty:
     // a plugin falls back to its own defaults); Kanban's settings tab threw on plugins.templates.enabled.
     // daily-notes is the real core plugin (issue #115, the DN block below replaces this entry).
-    templates: { enabled: false, instance: { id: "templates", options: {} } },
+    // goal tpl-ui: the Templates core plugin is ui/templates.js (TPL); this stub only stands in if that file failed to load
+    templates: (typeof TPL !== "undefined" && TPL && TPL.plugin) || { enabled: false, instance: { id: "templates", options: {} } },
     "daily-notes": { enabled: false, instance: { id: "daily-notes", options: {} } },
   });
 }
@@ -10537,6 +10540,11 @@ var DN = null;   // var: the census (dnTok) may run before this line
 function dnOn() { return !!(DN && DN.plugin.enabled && DN.plugin._loaded); }
 function frOn() { return !!(typeof FR !== "undefined" && FR && FR.on()); }   // goal fh098: File recovery core plugin on (ui/filerec.js)
 function calOn() { return !!(typeof CAL !== "undefined" && CAL && CAL.on()); }   // goal cal-core: Calendar core plugin on (ui/calendar.js)
+function tplOn() { return !!(typeof TPL !== "undefined" && TPL && TPL.on()); }   // goal tpl-ui: Templates core plugin on (ui/templates.js)
+/* goal tpl-ui: a note THIS app just created through a user action (new note, folder menu, link click, quick switcher,
+   Daily notes open) -> the Templates trigger, which does nothing unless the user turned it on (ui/templates.js onCreated).
+   Never called for files the watcher / a sync client / git brought in, nor for the Daily notes autorun. */
+async function tplCreated(name) { if (tplOn()) { try { await TPL.onCreated(name); } catch (e) { console.error("[templates] trigger:", e); } } }
 /* the effective settings, read as obsidian-daily-notes-interface reads instance.options (format || default, trimmed
    folder / template); a folder / template is vault-relative ("/Daily/" = "Daily", "Templates/Daily.md" = the note
    "Templates/Daily") */
@@ -10589,7 +10597,7 @@ async function dnOpenToday(via) {
     }
     const r = await createNote(name, body);   // O_EXCL: "exists" = someone made it meanwhile -> open it, untouched
     if (r === "err") return null;
-    if (r === "ok") DN.st.created++;
+    if (r === "ok") { DN.st.created++; if (via !== "autorun") await tplCreated(name); }   // goal tpl-ui: the Templates trigger (user opens only)
   }
   await rowOpen(name);
   DN.st.opens++; DN.st.last = name;
@@ -11454,6 +11462,7 @@ function folderMenuFull(item, sep, f) {
     let name = (dir ? dir + "/" : "") + "Untitled", r = await createNote(name);
     for (let i = 1; r === "exists" && i < 100; i++) { name = (dir ? dir + "/" : "") + "Untitled " + i; r = await createNote(name); }
     if (r !== "ok") return;
+    await tplCreated(name);   // goal tpl-ui: the Templates trigger (folder templates)
     await refreshTree();
     g.tabs.push(mkTab(name));
     g.active = g.tabs.length - 1;
@@ -12962,6 +12971,10 @@ const CMDS = [
   // Obsidian hides them (reading view, graph, no note — REQ-10..12).
   ["templates:insert-current-date", "Templates: Insert current date", [],                     () => edInsertNow("date"), edInsertable],
   ["templates:insert-current-time", "Templates: Insert current time", [],                     () => edInsertNow("time"), edInsertable],
+  // goal tpl-ui: the Templates core plugin (ui/templates.js): "Insert template" (stock's id and name) and "Create new
+  // note from template"; offered only while it is on (coreOff below), insert only on an editable note
+  ["templates:insert-template", "Templates: Insert template", [],                             () => TPL && TPL.insertTemplate(), () => tplOn() && edInsertable()],
+  ["templates:create-new-note-from-template", "Templates: Create new note from template", [],   () => TPL && TPL.createFromTemplate(), tplOn],
   ["editor:toggle-comments",   "Toggle comment",                      ["ctrl+/"],               () => edWrap("%%", "comment")],
   ["editor:toggle-italics",    "Toggle italic",                       ["ctrl+i"],               () => edWrap("*")],
   ["markdown:toggle-preview",  "Toggle reading view",                 ["ctrl+e"],               () => cmdToggleMode(), mdActive],   // graphhdr REQ-14: Obsidian offers it only on a markdown view
@@ -13000,6 +13013,7 @@ for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
+for (const c of CMDS) if (c.id === "templates:insert-template" || c.id === "templates:create-new-note-from-template") c.coreOff = () => !tplOn();   // goal tpl-ui: same rule for Templates (insert current date / time stay as they were)
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;
@@ -15669,6 +15683,8 @@ async function enterVault() {
   if (FR) { try { await FR.boot(); } catch (e) { console.error("[file-recovery] boot:", e); } }
   // goal cal-core: the Calendar core plugin reads this vault's record (on/off + options; none = off)
   if (CAL) { try { await CAL.boot(); } catch (e) { console.error("[calendar] boot:", e); } }
+  // goal tpl-ui: the Templates core plugin reads core-plugins.json + templates.json + its app-side trigger record
+  if (typeof TPL !== "undefined" && TPL) { try { await TPL.boot(); } catch (e) { console.error("[templates] boot:", e); } }
   // plugin-loader: enabled community plugins load once the vault is on screen (after the boot
   // mark), unawaited. Restricted mode (the default) = one plugins_state call, no plugin code.
   if (window.__osPluginHost && __osPluginHost.boot) __osPluginHost.boot(vaultPath);

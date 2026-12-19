@@ -486,6 +486,8 @@ pub const CORE_REL: &str = ".obsidian/core-plugins.json";
 /// issue #115: the Daily notes core plugin's options — stock's file and keys (format / folder / template /
 /// autorun), read and merged like the two above (ui/main.js DN block, ui/plugins/settings.js pane)
 pub const DAILY_REL: &str = ".obsidian/daily-notes.json";
+/// goal tpl-ui: the Templates core plugin's options, stock's file and keys (folder, dateFormat, timeFormat)
+pub const TEMPLATES_REL: &str = ".obsidian/templates.json";
 /// File recovery core plugin (stock 1.13.7 RECON A2): {"intervalMinutes":N,"keepDays":N}, read by filehist.rs
 pub const FILE_RECOVERY_REL: &str = ".obsidian/file-recovery.json";
 /// goal excal-settings: the Excalidraw core plugin's options (Settings > Core plugins > Excalidraw), keyed like the
@@ -511,6 +513,7 @@ fn vcfg_rel(file: &str) -> Result<&'static str, String> {
         "canvas" => Ok(CANVAS_REL),
         "core-plugins" => Ok(CORE_REL),
         "daily-notes" => Ok(DAILY_REL),
+        "templates" => Ok(TEMPLATES_REL),
         "file-recovery" => Ok(FILE_RECOVERY_REL),
         "excalidraw" => Ok(EXCAL_REL),
         "hotkeys" => Ok(HOTKEYS_REL),
@@ -545,6 +548,13 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         ("daily-notes", "folder") | ("daily-notes", "template") => v.as_str().is_some_and(daily_rel_ok),
         ("daily-notes", "format") => v.as_str().is_some_and(|s| s.len() <= 256 && !s.contains('\0')),
         ("daily-notes", "autorun") => v.is_boolean(),
+        // goal tpl-ui: templates.json (stock keys). The folder is a vault-relative path like daily-notes' (no "..",
+        // hidden component, "\\", NUL); the formats are moment patterns. NOTHING that turns on automatic rendering
+        // lives in a vault file: the triggers are app-side (ls_set "<vault id>-templates"), so a synced vault cannot
+        // enable them.
+        ("templates", "folder") => v.as_str().is_some_and(daily_rel_ok),
+        ("templates", "dateFormat") | ("templates", "timeFormat") => v.as_str().is_some_and(|s| s.len() <= 256 && !s.contains('\0')),
+        ("core-plugins", "templates") => v.is_boolean(),
         // goal excal-settings: the options of the community Excalidraw plugin that apply to the core plugin (same
         // names). Folder / template: vault-relative paths, as daily-notes (no "..", hidden component, "\\", NUL);
         // the new file itself is still created through excal_io (vault-confined, O_EXCL). Name parts: one path

@@ -3070,6 +3070,28 @@ html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
   background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
 .oscal-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
 .oscal-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+/* goal tpl-ui: the Templates dialogs (ui/templates.js): template picker, prompt, suggester, file-operation confirmation */
+.ostpl-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 100px }
+.ostpl-modal { width: 520px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
+  border-radius: 8px; padding: 16px 18px 14px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome) }
+.ostpl-modal .modal-title { font-size: 16px; font-weight: 600; margin-bottom: 10px; overflow-wrap: anywhere }
+.ostpl-modal .modal-content { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere }
+.ostpl-modal .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px }
+.ostpl-modal button { height: 30px; padding: 0 16px; border: 0; border-radius: 5px; cursor: pointer; font-size: 13px;
+  background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.ostpl-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
+.ostpl-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.ostpl-input { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 6px 8px; font: inherit; font-size: 14px; border-radius: 5px;
+  border: 1px solid var(--background-modifier-border, var(--border)); background: var(--background-primary, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+textarea.ostpl-input { min-height: 90px; resize: vertical }
+.ostpl-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.ostpl-list { max-height: 320px; overflow-y: auto; margin-top: 8px }
+.ostpl-item { padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 14px; overflow-wrap: anywhere }
+.ostpl-item.is-selected, .ostpl-item:hover { background: var(--background-modifier-hover, var(--border)) }
+.ostpl-item.ostpl-picked { font-weight: 600 }
+.ostpl-empty { padding: 6px 10px; color: var(--text-muted, var(--text-chrome-muted)); font-size: 13px }
+.ostpl-ops { margin: 10px 0 0; padding-inline-start: 20px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto }
+.ostpl-coexist { padding: 8px 0 4px }
 .oscal-preview { position: fixed; z-index: 65; pointer-events: none; max-height: 50vh; overflow: hidden; box-sizing: border-box; padding: 10px 12px; border-radius: 6px;
   background: var(--background-primary, var(--bg-elevated)); border: 1px solid var(--background-modifier-border, var(--border)); box-shadow: 0 4px 14px var(--shadow-popover); color: var(--text-normal, var(--text-chrome)) }
 .oscal-preview-title { font-weight: 600; margin-bottom: 6px }

@@ -57,6 +57,7 @@ mod macos; // AppKit / WebKit / Security glue for the macOS port
 mod secrets;
 mod security; // #144: Settings › Security — the one reader of the "security" key (docs/security-section.md)
 mod settings;
+mod tplcmd; // goal tpl-ui: the Templates core plugin backend around the tpl engine (render, confirmed file ops, Templater import)
 mod spawn;
 mod spawner;
 mod spawn_allow; // #74: "Always allow this program" grants (key + plugin/program fingerprints) in ~/.opensidian.json
@@ -12039,7 +12040,9 @@ fn main() {
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets
             secrets::secrets_op,
-            settings::settings_model
+            settings::settings_model,
+            // goal tpl-ui: the Templates core plugin (tplcmd.rs)
+            tplcmd::tpl_list, tplcmd::tpl_render, tplcmd::tpl_apply_ops, tplcmd::tpl_templater_import, tplcmd::tpl_trigger
         ])
         .build(ctx)
         .expect("tauri build")
