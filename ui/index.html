@@ -48,8 +48,9 @@
     <div id="bar">
       <button id="newbtn" title="New note" data-i18n-title="ui-new-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15h6"/></svg></button>
       <button id="newfolderbtn" title="New folder" data-i18n-title="ui-new-folder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg></button>
-      <!-- collapseall R3: Obsidian's order (recon-collapseall Q1): New note, New folder, [Change sort order], [Auto-reveal current file], Collapse/Expand all. The two middle slots are RESERVED (out of scope, spec R3) so the toggle is the 5th slot, as in Obsidian. -->
-      <span class="hslot" aria-hidden="true"></span><span class="hslot" aria-hidden="true"></span>
+      <!-- collapseall R3: Obsidian's order (recon-collapseall Q1): New note, New folder, Change sort order (#626), [Auto-reveal current file], Collapse/Expand all. The auto-reveal slot stays RESERVED so the toggle is the 5th slot, as in Obsidian. -->
+      <!-- #626: Change sort order (3rd slot); glyph = Lucide arrow-up-narrow-wide (THIRD-PARTY.md) -->
+      <button id="fesortbtn" title="Change sort order" data-i18n-title="ui-change-sort-order"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/><path d="M11 12h4"/><path d="M11 16h7"/><path d="M11 20h10"/></svg></button><span class="hslot" aria-hidden="true"></span>
       <button id="fecabtn" class="cabtn" title="Collapse all"></button>
     </div>
     <div id="fnew" hidden><input id="fname" placeholder="folder name" data-i18n-placeholder="ui-folder-name" spellcheck="false"></div>
@@ -205,6 +206,7 @@
 <script src="icons.js"></script>
 <script src="census.js"></script>
 <script src="menu.js"></script>
+<script src="explorer-sort.js"></script>
 <script src="edmenu.js"></script>
 <script src="otel.js"></script>
 <script src="graph-gl.js"></script>

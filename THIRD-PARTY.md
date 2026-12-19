@@ -1325,7 +1325,8 @@ API's `setIcon("settings")` and the canvas settings button all draw from it),
 and the Settings sidebar icons (#604): `sliders-horizontal`, `contrast`,
 `panels-top-left`, `pencil-line`, `link`, `keyboard`, `key-round`, `package`,
 `plug`, `shield-check`, `calendar`, `layout-dashboard`, `file-text`,
-`pen-tool`, `rotate-ccw-clock`, `workflow` and `puzzle`, copied from Lucide
+`pen-tool`, `rotate-ccw-clock`, `workflow` and `puzzle`, and the file explorer's sort button
+(#626): `arrow-up-narrow-wide`, copied from Lucide
 release tag `1.66.0` (`icons/<name>.svg`).
 **Upstream:** https://github.com/lucide-icons/lucide
 **Licence:** ISC (the Feather-derived portions MIT). GPL-compatible.

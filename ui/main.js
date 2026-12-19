@@ -3110,6 +3110,7 @@ async function writeNote(name, content, expect) {   // every save funnels here s
   return r;
 }
 async function afterWrite(name) {           // bookkeeping shared by write + create
+  feTouch();                                // #626: under a time order the written file moves
   markStale(name);                          // R20: inactive tabs on this note re-read on activation
   const fresh = !notesCache.includes(name);
   blInvalidate(fresh ? null : name);        // pf-save: only a status bar showing THIS existing note keeps its backlink count
@@ -3638,7 +3639,8 @@ function wsSide(which) {
   // R28.11: a sidebar leaf carries its OWN view state, not just which pane is
   // showing. Obsidian's search leaf comes back still holding its query, so the
   // query travels in the leaf's state where Obsidian puts it.
-  const lst = which === "left" && sidePane === "search" ? { query: $("sinput").value } : {};
+  const lst = which === "left" && sidePane === "search" ? { query: $("sinput").value }
+    : view === "file-explorer" ? { sortOrder: feSortRaw } : {};   // #626: the explorer's order, where the reference app writes it
   if (wsSideRaw[which]) return wsSideKeep(which, view, open, lst);
   const o = { id: wsIdOf(wsIds, which), type: "split", direction: "horizontal",
               children: [{ id: wsIdOf(wsIds, which + "tabs"), type: "tabs",
@@ -3680,6 +3682,11 @@ function wsSideKeep(which, view, open, lst) {
   if (hit && lst.query !== undefined) {
     const ls = hit.tn.children[hit.i].state;
     ls.state = Object.assign({}, ls.state && typeof ls.state === "object" ? ls.state : {}, lst);
+  }
+  // #626: the file-explorer leaf carries the sort order whichever pane is showing; its other keys ride through
+  if (which === "left") for (const tn of wsSideTabs(o)) for (const l of tn.children) {
+    if (!l || !l.state || l.state.type !== "file-explorer") continue;
+    l.state.state = Object.assign({}, l.state.state && typeof l.state.state === "object" ? l.state.state : {}, { sortOrder: feSortRaw });
   }
   if (open) delete o.collapsed; else o.collapsed = true;
   return o;
@@ -4023,6 +4030,12 @@ function wsSidesIn(doc) {
   const lOpen = !(doc.left && doc.left.collapsed === true);
   const rOpen = !!(doc.right && doc.right.collapsed !== true);
   const ls = wsSideLeaf(doc.left), rs = wsSideLeaf(doc.right);
+  // #626: the explorer's sort order from its leaf (showing or not); absent = File name (A to Z)
+  let fso;
+  if (doc.left && Array.isArray(doc.left.children)) for (const tn of wsSideTabs(doc.left)) for (const l of tn.children || []) {
+    if (fso === undefined && l && l.state && l.state.type === "file-explorer" && l.state.state && typeof l.state.state === "object") fso = l.state.state.sortOrder;
+  }
+  if ((typeof fso === "string" ? fso : ExplorerSort.DEFAULT) !== feSortRaw) { feSortSet(fso, true); feResort(); }
   if (ls) {
     const p = WS_VIEW_L_IN[ls.type];
     if (p && p !== sidePane) setPane(p);
@@ -7965,6 +7978,65 @@ function treeRowOf(kind, depth, html) {
    then puts each box's children in order with one insert per new / moved element and one remove per
    gone one, so a single-file change is O(changed) DOM work instead of rebuilding all rows.
    [tbuild:<rows created>/<rows listed>] (census) = the last tree change. */
+/* #626 EXPLORER SORT (recon/explorer-sort/SPEC.md). feSortRaw = the file-explorer leaf's `sortOrder` exactly as
+   read from / written to .obsidian/workspace.json (where the reference app keeps it; app.json is untouched). An
+   unknown value is kept as read until the user picks an order (the reference app does the same): it sorts as
+   File name (A to Z) and the menu checks nothing. feTimes: vault path -> [modified ms, created ms], loaded in ONE
+   explorer_times call while a time order is on (never for the name orders). */
+let feSortRaw = ExplorerSort.DEFAULT, feSort = ExplorerSort.DEFAULT;
+let feTimes = new Map(), feTimesOk = false, feTimer = 0, feSortMs = -1;
+const feLang = () => (window.I18N && I18N.lang && I18N.lang()) || undefined;
+function feSortSet(v, fromFile) {
+  feSortRaw = typeof v === "string" ? v : ExplorerSort.DEFAULT;
+  feSort = ExplorerSort.effective(feSortRaw);
+  if (!fromFile) wsTouch();                         // the pick is persisted with the layout (the throttled writer)
+}
+async function feLoadTimes() {
+  let rows = [];
+  try { rows = await inv("explorer_times"); } catch (_) { rows = []; }
+  feTimes = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) if (Array.isArray(r) && typeof r[0] === "string") feTimes.set(r[0], [+r[1] || 0, +r[2] || 0]);
+  feTimesOk = true;
+}
+// re-order the tree now (a pick, a changed time): the same reconcile as any tree change, only moved rows touch the DOM
+async function feResort() {
+  const t0 = performance.now();
+  if (ExplorerSort.timeBased(feSort)) await feLoadTimes();
+  treeSig = "";
+  await refreshTree();
+  feSortMs = Math.round(performance.now() - t0);
+  updateTitle();
+}
+// a file was written / created / changed on disk: under a time order its row moves (debounced, one times call)
+function feTouch() {
+  if (!ExplorerSort.timeBased(feSort)) { feTimesOk = false; return; }
+  clearTimeout(feTimer);
+  feTimer = setTimeout(() => { feResort(); }, 120);
+}
+function feSortMenu(e) {
+  if (e) e.preventDefault();
+  const btn = $("fesortbtn");
+  if (menuEl && menuEl.dataset.fesort) { closeMenu(); return; }   // a second click on the button closes it
+  closeMenu();
+  const B = OMenu.shell(), m = B.el;
+  m.dataset.fesort = "1";
+  const on = ExplorerSort.checked(feSortRaw);
+  const L = {   // literal call sites: the i18n test checks each menu-<slug> against its English
+    alphabetical: I18N.m("File name (A to Z)"), alphabeticalReverse: I18N.m("File name (Z to A)"),
+    byModifiedTime: I18N.m("Modified time (new to old)"), byModifiedTimeReverse: I18N.m("Modified time (old to new)"),
+    byCreatedTime: I18N.m("Created time (new to old)"), byCreatedTimeReverse: I18N.m("Created time (old to new)"),
+  };
+  for (const row of ExplorerSort.MENU) {
+    if (!row) { B.sep(); continue; }
+    const v = row[0];
+    B.item({ title: L[v], chk: on === v, fn: () => { closeMenu(); feSortSet(v); feResort(); } });
+  }
+  const r = btn.getBoundingClientRect();
+  placeMenu(m, Math.round(r.left), Math.round(r.bottom + 4));
+}
+// census [fesort:<stored value>/<effective>/<ms of the last re-sort>]
+const feSortTok = () => " [fesort:" + String(feSortRaw).replace(/[\]\s]/g, "_").slice(0, 40) + "/" + feSort + "/" + feSortMs + "]";
+
 let treeKeep = new Map(), treeMade = 0, treeLast = "";
 function treeReconcile(box, want) {
   const keep = new Set(want);
@@ -7983,7 +8055,7 @@ function treeReconcile(box, want) {
    kept with row null (treeKeep), so [tbuild:] counts entries made / listed exactly as before. */
 function renderNode(node, prefix, depth, out, old, keep, built = true) {
   const want = [];
-  for (const d of [...node.dirs.keys()].sort()) {
+  for (const d of ExplorerSort.sortFolders([...node.dirs.keys()], feLang())) {   // #626: folders first, A to Z in every order
     const full = prefix ? prefix + "/" + d : d;
     const open = unfold.has(full);             // treefold: stock default = collapsed
     const had = old.get("f:" + full);
@@ -8041,9 +8113,14 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
     treeReconcile(out, want);
     return;
   }
-  const files = [...node.notes.map(n => [n, 0]), ...(node.canvases || []).map(p => [p, 1]), ...(node.others || []).map(p => [p, 2])]
-    .map(([n, c]) => [n, c, c === 1 ? n.replace(/\.canvas$/i, "") : c === 2 ? n.replace(/\.[^./]+$/, "") : n])
-    .sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : a[1] - b[1]);
+  /* #626: the rows follow the explorer's sort order (ui/explorer-sort.js): the compared name is the one the row
+     shows (no extension), a tie goes by the file name WITH its extension, times come from explorer_times */
+  const files = ExplorerSort.sortFiles(feSort, [...node.notes.map(n => [n, 0]), ...(node.canvases || []).map(p => [p, 1]), ...(node.others || []).map(p => [p, 2])]
+    .map(([n, c]) => {
+      const path = c === 0 ? n + ".md" : n, t = feTimes.get(path);
+      return { ref: [n, c], name: (c === 1 ? n.replace(/\.canvas$/i, "") : c === 2 ? n.replace(/\.[^./]+$/, "") : n).split("/").pop(),
+               file: path.split("/").pop(), mtime: t ? t[0] : 0, ctime: t ? t[1] : 0 };
+    }), feLang()).map(e => e.ref);
   for (const [nm, isCanvas] of files) {
     const k = "ncf"[isCanvas] + ":" + nm, had = old.get(k);
     if (had && had.row) {
@@ -8905,7 +8982,8 @@ async function refreshTree() {
   const excals = await excalP;
   const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : [])])];
   treeOthers = others;
-  const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n");
+  if (ExplorerSort.timeBased(feSort) && !feTimesOk) await feLoadTimes();   // #626: a time order needs the times before the rows
+  const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n") + "\0" + feSort;
   if (sig === treeSig && tree.childElementCount) { treeHighlight(); return; }
   if (PLGVS && others.join("\n") !== treeSig.split("\0")[3]) await PLGVS();   // a new image (a paste, a drop) is a TFile before its card paints
   treeSig = sig; treeRows = new Map(); treeSelClear();
@@ -13339,6 +13417,7 @@ $("sclear").onclick = () => {
   $("sinput").value = ""; clearTimeout(searchT); runSearch(); $("sinput").focus();
 };
 $("newbtn").onclick = cmdNewNote;
+$("fesortbtn").onclick = e => feSortMenu(e);   // #626: the explorer header sort menu
 $("fecabtn").onclick = () => feCollapseAll();   // collapseall R3/R4: explorer header, 5th slot
 $("bmcabtn").onclick = () => bmCollapseAll();   // collapseall R3/R4: bookmarks header, 3rd of 4
 $("bmaddbtn").onclick = () => openBmAdd(null);  // bmcollbtn: header icon 1 = "Bookmark the active tab...", top level preselected (bmactive modal)
@@ -15847,6 +15926,7 @@ async function dropTab(g, i, cause, via) {
 }
 let vcCount = 0;                               // census [vc:N] — events handled
 async function onVaultChanged(c) {
+  feTouch();                                 // #626: a change on disk can move rows under a time order
   vcCount++;
   blInvalidate(null);                        // pf-save: another process changed the vault -> status bars recount
   // tabclose: `gone` used to be one undifferentiated Set, so the log could not
