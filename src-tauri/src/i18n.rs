@@ -275,7 +275,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -743,6 +743,8 @@ mod tests {
         ("sec-lockdown-marker-title", &["settings-name", "snav-security", "sec-lockdown"]),
         // "Lockdown mode › also turn off the clipboard": a sub-option of Lockdown mode
         ("sec-lockdownclipboard", &["sec-lockdown"]),
+        // goal tpl-ui: the Templates notice "Set a template folder first: Settings › Core plugins › Templates"
+        ("tpl-no-folder", &["settings-name", "snav-core", "tpl-name"]),
     ];
     #[test]
     fn path_references_use_the_same_locale_labels_as_the_ids_they_name() {
