@@ -26,7 +26,7 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 - `pdf_info` -> core
 - `attach_files` -> core
 - `attach_typed` -> stub
-- `paste_image` -> stub
+- `paste_image` -> core
 - `audio_token` -> stub
 - `audio_rec_start` -> stub
 - `audio_rec_go` -> stub
@@ -123,10 +123,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 - `set_rside_tab` -> vault
 - `get_theme` -> vault
 - `set_theme` -> vault
-- `snippets_scan` -> stub
-- `snippets_enabled` -> stub
-- `snippet_css` -> stub
-- `set_snippet_enabled` -> stub
+- `snippets_scan` -> core
+- `snippets_enabled` -> core
+- `snippet_css` -> core
+- `set_snippet_enabled` -> core
 - `plugins_pin_ack` -> stub
 - `plugins_state` -> stub
 - `plugins_set` -> stub
@@ -153,10 +153,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 - `desk_sock_destroy` -> stub
 - `desk_http_request` -> stub
 - `desk_shell` -> stub
-- `themes_scan` -> stub
-- `theme_css` -> stub
-- `get_css_theme` -> stub
-- `set_css_theme` -> stub
+- `themes_scan` -> core
+- `theme_css` -> core
+- `get_css_theme` -> core
+- `set_css_theme` -> core
 - `get_quickfont` -> core
 - `set_quickfont` -> core
 - `get_fonts` -> core
@@ -244,10 +244,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 
 ## Totals
 
-- core: 84
-- vault: 26
-- stub (noop): 22
-- stub: 69
+- core: 83
+- vault: 23
+- stub (noop): 24
+- stub: 78
 
 ## UI on web
 

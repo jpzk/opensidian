@@ -211,6 +211,27 @@ mod js {
         })
     }
 
+    /// A vault image for an `<img data-web-media>` (reading view, WebEmbeds) or an editor
+    /// `opensidian-img://localhost/<pct path>` src: resolves with [mime, Uint8Array] or null.
+    /// The rules are core::imgserve (the desktop opensidian-img: handler's decode, containment,
+    /// type allowlist and cap); the MIME is from that table, never from the file. Not a tauri
+    /// command (the desktop serves these on its scheme), so the inventory is unchanged.
+    #[wasm_bindgen]
+    pub fn image_bytes(target: String) -> Promise {
+        future_to_promise(async move {
+            let b = backend().ok_or_else(|| js_err("backend not initialised"))?;
+            Ok(match opensidian_core::imgserve::image_bytes_v(b.vault(), &target).await {
+                Some((mime, body)) => {
+                    let a = js_sys::Array::new();
+                    a.push(&JsValue::from_str(mime));
+                    a.push(&js_sys::Uint8Array::from(&body[..]));
+                    a.into()
+                }
+                None => JsValue::NULL,
+            })
+        })
+    }
+
     #[wasm_bindgen]
     pub fn dispatch(cmd: String, args_json: Option<String>) -> Promise {
         future_to_promise(async move {

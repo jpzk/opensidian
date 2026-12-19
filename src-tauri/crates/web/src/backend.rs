@@ -14,7 +14,7 @@ use opensidian_core::index::{canvas_cards_naming, walk_vault, Index, MAX_NOTE_BY
 use opensidian_core::links::link_mention;
 use opensidian_core::bookmarks::{self as bm, BmNode};
 use opensidian_core::filerec::is_note;
-use opensidian_core::{appcfg, appearance, clock, datefmt, graphcfg, outline, props, qscreate, query, settings, vaultzip, wsmgr, ErrKind};
+use opensidian_core::{appcfg, appearance, clock, datefmt, graphcfg, outline, pasteimg, props, qscreate, query, settings, themes, vaultzip, wsmgr, ErrKind};
 use opensidian_core::vault::norm;
 use opensidian_core::Vault;
 use serde_json::{json, Value};
@@ -820,6 +820,22 @@ impl Backend {
                 }
                 Ok(Value::Null)
             }
+            /* goal wasm-gaps: vault CSS themes + snippets (desktop themefs commands) through core themes.rs,
+               the code the desktop uses: the same listing predicates, the same appearance.json key rules and
+               EVERY stylesheet through the shared sanitize_css before it reaches the page. Same argument
+               names (name / label / on) and answer shapes ({css, message, bridge, derivdef}) as desktop. */
+            "themes_scan" => Ok(json!(themes::themes_scan_v(&*self.vault).await)),
+            "theme_css" => Ok(json!(themes::theme_css_v(&*self.vault, arg(args, "name")?).await?)),
+            "get_css_theme" => Ok(json!(themes::css_theme_v(&*self.vault).await)),
+            "set_css_theme" => themes::set_css_theme_v(&*self.vault, arg(args, "name")?).await.map(|_| Value::Null),
+            "snippets_scan" => Ok(json!(themes::list_snippets_v(&*self.vault).await)),
+            "snippets_enabled" => Ok(json!(themes::enabled_snippets_v(&*self.vault).await)),
+            "snippet_css" => Ok(json!(themes::snippet_css_v(&*self.vault, arg(args, "label")?).await?)),
+            "set_snippet_enabled" => {
+                themes::set_snippet_enabled_v(&*self.vault, arg(args, "label")?, flag(args, "on")?).await.map(|_| Value::Null)
+            }
+            // goal wasm-gaps: image paste (desktop paste_image, rules in core pasteimg)
+            "paste_image" => self.paste_image(args).await,
             // R34.8 / linebreak: booleans of .obsidian/app.json, merged (never replaced)
             "link_consent" => Ok(json!(self.app_bool("alwaysUpdateLinks").await)),
             "set_link_consent" => self.set_app_key("alwaysUpdateLinks", Value::Bool(flag(args, "on")?)).await.map(|_| Value::Null),
@@ -1044,6 +1060,28 @@ impl Backend {
             }
         }
         Ok(self.landed(crate::drop::land(&*self.vault, &dir, items, notice).await).await)
+    }
+
+    /// goal wasm-gaps: desktop paste_image over OPFS. Same arguments (note, mime, data = base64, tm), same
+    /// order of checks (base64 cap before decoding, then core pasteimg: type, cap, magic, stamp, note, folder,
+    /// first free name), same answer {text, path}; the index learns the image so the embed resolves.
+    async fn paste_image(&self, args: &Value) -> Result<Value, String> {
+        let (note, mime, data) = (arg(args, "note")?, arg(args, "mime")?, arg(args, "data")?);
+        let tm: datefmt::Tm = serde_json::from_value(args.get("tm").cloned().unwrap_or(Value::Null))
+            .map_err(|e| format!("invalid argument `tm`: {e}"))?;
+        pasteimg::b64_cap(data.len()).map_err(|e| e.say())?;
+        let bytes = opensidian_core::b64::b64_decode(data).ok_or("the clipboard image is not valid base64")?;
+        let st = pasteimg::stamp(&tm).map_err(|e| e.say())?;
+        let app = self.vault.read_string(".obsidian/app.json").await.ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or(Value::Null);
+        let (cfg, md) = pasteimg::app_cfg_of(&app);
+        let imgs: Vec<String> = self.index.borrow().images().to_vec();
+        let taken = |n: &str| imgs.iter().any(|p| p.rsplit('/').next() == Some(n));
+        let rel = note_path(note).ok().map(|(_, p)| p);
+        let p = pasteimg::paste_v(&*self.vault, rel.as_deref(), mime, &bytes, &st, &cfg, md, &taken).await.map_err(|e| e.say())?;
+        self.index.borrow_mut().add_image(&p.path);
+        Ok(json!(p))
     }
 
     /// the note (or board, canvas-drop's noteOf) a drop attaches to: an existing vault file
@@ -1488,7 +1526,7 @@ mod tests {
         assert!(r[1].as_str().unwrap().contains("<strong>b</strong>"), "{r}");
         assert!(call(&b, "render_blocks", json!({"blocks": 1})).is_err());
         assert_eq!(call(&b, "zoom_get", json!({})), call(&b, "zoom", json!({})));
-        for c in ["themes_scan", "paste_image", "media_read", "recent_vaults", "highlight_blocks", "i18n_state"] {
+        for c in ["media_read", "recent_vaults", "highlight_blocks", "i18n_state"] {
             assert_eq!(call(&b, c, json!({})), Err(format!("unsupported on web: {c}")));
         }
     }
@@ -1782,5 +1820,64 @@ mod tests {
         call(&b, "settings_model", vc("core-plugins", Some(json!({"file-recovery": true})))).unwrap();
         let s = block_ready(filehist::config(b.vault())).unwrap();
         assert_eq!((s.interval_minutes, s.keep_days), (2.0, 3.0));
+    }
+
+    // goal wasm-gaps: vault CSS themes + snippets and image paste, served from core like the desktop
+    #[test]
+    fn themes_snippets_and_paste_like_the_desktop() {
+        let b = backend();
+        let w = |p: &str, s: &str| block_ready(b.vault().write(p, s.as_bytes())).unwrap();
+        // nothing there: silent normal, nothing created
+        assert_eq!(call(&b, "themes_scan", json!({})), Ok(json!({"listed": [], "excluded": []})));
+        assert_eq!(call(&b, "snippets_scan", json!({})), Ok(json!([])));
+        assert_eq!(call(&b, "get_css_theme", json!({})), Ok(json!("")));
+        assert_eq!(call(&b, "snippets_enabled", json!({})), Ok(json!([])));
+        w(".obsidian/themes/Ink/manifest.json", r#"{"name":"Ink","version":"1.0.0"}"#);
+        w(".obsidian/themes/Ink/theme.css", "body.theme-dark{--background-primary:#102030;-webkit-mask-image:url(m.svg)}");
+        w(".obsidian/themes/Bad/manifest.json", r#"{"name":"Other"}"#);
+        w(".obsidian/snippets/red.css", "@import url(\"https://example.invalid/x.css\");\n.markdown-rendered{color:red}");
+        w(".obsidian/snippets/wide.css", ".markdown-source-view{max-width:none}");
+        let s = call(&b, "themes_scan", json!({})).unwrap();
+        assert_eq!(s["listed"], json!(["Ink"]));
+        assert_eq!(s["excluded"][0]["message"], json!("theme Bad: name \"Other\" != directory \"Bad\""));
+        let t = call(&b, "theme_css", json!({"name": "Ink"})).unwrap();
+        assert_eq!(t["css"], json!("body.theme-dark{--background-primary:#102030;}"), "the shared sanitizer stripped the mask");
+        assert_eq!(t["message"], json!(themes::mask_strip_message("theme Ink", 1)));
+        assert!(t["bridge"].as_str().unwrap().contains("--bg-base: var(--background-primary);"));
+        assert!(t["derivdef"].as_str().unwrap().contains("--modal-background"));
+        assert!(call(&b, "theme_css", json!({"name": "../Ink"})).unwrap_err().contains("refused"));
+        assert_eq!(call(&b, "set_css_theme", json!({"name": "Ink"})), Ok(Value::Null));
+        assert_eq!(call(&b, "get_css_theme", json!({})), Ok(json!("Ink")));
+        assert_eq!(call(&b, "snippets_scan", json!({})), Ok(json!(["red", "wide"])));
+        let r = call(&b, "snippet_css", json!({"label": "red"})).unwrap();
+        assert_eq!(r, json!({"css": "@import url(\"https://example.invalid/x.css\");\n.markdown-rendered{color:red}", "message": null, "bridge": null, "derivdef": null}));
+        assert_eq!(call(&b, "set_snippet_enabled", json!({"label": "wide", "on": true})), Ok(Value::Null));
+        assert_eq!(call(&b, "set_snippet_enabled", json!({"label": "red", "on": true})), Ok(Value::Null));
+        assert_eq!(call(&b, "snippets_enabled", json!({})), Ok(json!(["wide", "red"])));
+        call(&b, "set_snippet_enabled", json!({"label": "wide", "on": false})).unwrap();
+        assert_eq!(block_ready(b.vault().read_string(appearance::APPEARANCE_REL)).unwrap(), "{\n  \"cssTheme\": \"Ink\",\n  \"enabledCssSnippets\": [\n    \"red\"\n  ]\n}");
+        assert!(call(&b, "set_snippet_enabled", json!({"label": "red"})).unwrap_err().contains("`on`"));
+        // paste: a PNG lands in the attachment folder, the embed comes back, the index knows it
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDRxyz";
+        let tm = json!({"y": 2026, "mo": 12, "d": 19, "h": 8, "mi": 5, "s": 9, "ms": 0, "off": 0, "epoch_ms": 0});
+        let data = opensidian_core::b64::b64_encode(png);
+        w(".obsidian/app.json", r#"{"attachmentFolderPath":"./att"}"#);
+        let p = call(&b, "paste_image", json!({"note": "sub/B", "mime": "image/png", "data": data, "tm": tm})).unwrap();
+        assert_eq!(p, json!({"text": "![[Pasted image 20261219080509.png]]", "path": "sub/att/Pasted image 20261219080509.png"}));
+        assert_eq!(block_ready(b.vault().read("sub/att/Pasted image 20261219080509.png")).unwrap(), png);
+        assert!(call(&b, "list_images", json!({})).unwrap().as_array().unwrap().contains(&json!("sub/att/Pasted image 20261219080509.png")));
+        let q = call(&b, "paste_image", json!({"note": "A", "mime": "image/png", "data": data, "tm": tm})).unwrap();
+        assert_eq!(q["path"], json!("att/Pasted image 20261219080509.png"));
+        assert_eq!(q["text"], json!("![[att/Pasted image 20261219080509.png]]"), "basename taken elsewhere: the full path");
+        // refusals: desktop sentences, nothing written
+        let bad = |note: &str, mime: &str, data: &str| call(&b, "paste_image", json!({"note": note, "mime": mime, "data": data, "tm": tm})).unwrap_err();
+        assert_eq!(bad("A", "image/jpeg", &data), "image/jpeg: not an image type Opensidian pastes");
+        assert_eq!(bad("A", "image/png", &opensidian_core::b64::b64_encode(b"<svg/>")), pasteimg::PasteErr::BadMagic.say());
+        assert_eq!(bad("Nope", "image/png", &data), "open a note first");
+        assert_eq!(bad("A", "image/png", "@@@"), "the clipboard image is not valid base64");
+        w(".obsidian/app.json", r#"{"attachmentFolderPath":"../out"}"#);
+        assert_eq!(bad("A", "image/png", &data), "the attachment folder is not inside the vault");
+        assert!(call(&b, "paste_image", json!({"note": "A", "mime": "image/png", "data": data, "tm": {"y": 2026, "mo": 13, "d": 1, "h": 0, "mi": 0, "s": 0, "ms": 0, "off": 0, "epoch_ms": 0}})).unwrap_err().contains("invalid clock"));
+        assert!(block_ready(b.vault().stat("out")).unwrap().is_none());
     }
 }

@@ -27,6 +27,7 @@ the feature) → mutate ONLY the key we author → pretty-print. Criterion 2.
 // theme picker (item 5). dead_code stands for helpers only tests call yet.
 #![allow(dead_code)]
 
+use opensidian_core::themes;
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -74,10 +75,8 @@ fn write_appearance(root: &Path, map: &Map<String, Value>) -> Result<(), String>
 /// `cssTheme`: the active theme's DIRECTORY name; `""` or absent = no choice
 /// recorded, which the frontend paints as its default theme (AnuPpuccin).
 pub fn css_theme(root: &Path) -> String {
-    read_appearance(root)
-        .ok()
-        .and_then(|m| m.get("cssTheme").and_then(|v| v.as_str().map(String::from)))
-        .unwrap_or_default()
+    // goal wasm-gaps: the key rules live in crates/core themes.rs (shared with the web backend)
+    themes::css_theme_of(&read_appearance(root).unwrap_or_default())
 }
 
 /// Write `cssTheme`. preserve_order's insert keeps an existing key's position
@@ -85,23 +84,14 @@ pub fn css_theme(root: &Path) -> String {
 /// (T2: keys appear in first-deviation order and stay put).
 pub fn set_css_theme(root: &Path, name: &str) -> Result<(), String> {
     let mut m = read_appearance(root)?; // Err = refuse, never overwrite
-    m.insert("cssTheme".into(), Value::String(name.into()));
+    themes::set_css_theme_in(&mut m, name);
     write_appearance(root, &m)
 }
 
 /// `enabledCssSnippets`: pane labels (basename minus `.css`), enable order.
 /// Absent key or absent file = nothing enabled (T3 RESULT 3).
 pub fn enabled_snippets(root: &Path) -> Vec<String> {
-    read_appearance(root)
-        .ok()
-        .and_then(|m| m.get("enabledCssSnippets").cloned())
-        .and_then(|v| match v {
-            Value::Array(a) => Some(
-                a.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
-            ),
-            _ => None,
-        })
-        .unwrap_or_default()
+    themes::enabled_snippets_of(&read_appearance(root).unwrap_or_default())
 }
 
 /// Toggle one snippet label. Measured semantics (T3 RESULT 3): enabling
@@ -113,19 +103,9 @@ pub fn enabled_snippets(root: &Path) -> Vec<String> {
 /// /srv/reference/obsidian.AppImage if a gate ever makes this matter).
 pub fn set_snippet_enabled(root: &Path, label: &str, on: bool) -> Result<(), String> {
     let mut m = read_appearance(root)?; // Err = refuse, never overwrite
-    let mut list: Vec<Value> = match m.get("enabledCssSnippets") {
-        Some(Value::Array(a)) => a.clone(),
-        _ => Vec::new(),
-    };
-    let present = list.iter().any(|v| v.as_str() == Some(label));
-    if on && !present {
-        list.push(Value::String(label.into()));
-    } else if !on {
-        list.retain(|v| v.as_str() != Some(label));
-    } else {
+    if !themes::snippet_toggle(&mut m, label, on) {
         return Ok(()); // already enabled: nothing to write
     }
-    m.insert("enabledCssSnippets".into(), Value::Array(list));
     write_appearance(root, &m)
 }
 
@@ -318,15 +298,8 @@ pub fn list_snippets(root: &Path) -> Vec<String> {
         Ok(r) => r,
         Err(_) => return Vec::new(), // absent = silent normal, never created here
     };
-    let mut out: Vec<String> = rd
-        .into_iter()
-        .filter(|(_, kind)| *kind == "file")
-        .map(|(n, _)| n)
-        .filter(|n| !n.starts_with('.'))
-        .filter_map(|n| n.strip_suffix(".css").map(str::to_string))
-        .collect();
-    out.sort();
-    out
+    // goal wasm-gaps: the listing rule is core themes::snippet_labels (shared with the web)
+    themes::snippet_labels(rd.into_iter().map(|(n, kind)| (n, kind == "file")))
 }
 
 /// The one path a label may name: `<vault>/.obsidian/snippets/<label>.css`.
@@ -334,16 +307,7 @@ pub fn list_snippets(root: &Path) -> Vec<String> {
 /// (separators, a leading dot, emptiness) is refused before the filesystem
 /// sees it, loudly, because a silent skip here would read as "snippet off".
 pub fn snippet_path(root: &Path, label: &str) -> Result<PathBuf, String> {
-    if label.is_empty()
-        || label.starts_with('.')
-        || label.contains('/')
-        || label.contains('\\')
-        || label.contains('\0')
-    {
-        return Err(format!(
-            "snippet label {label:?} refused: not a top-level snippet name"
-        ));
-    }
+    themes::check_snippet_label(label)?;
     Ok(root
         .join(".obsidian")
         .join("snippets")
@@ -356,12 +320,8 @@ pub fn snippet_path(root: &Path, label: &str) -> Result<PathBuf, String> {
 /// refusal), because Obsidian silently excludes and this loader must not.
 pub fn load_snippet(root: &Path, label: &str) -> Result<(String, Option<String>), String> {
     let p = snippet_path(root, label)?;
-    let origin = format!("snippet {label}.css");
-    let src =
-        vread_css(root, &p).map_err(|e| format!("{origin}: cannot read: {e}"))?;
-    let s = sanitize_css(&src).map_err(|e| format!("{origin}: {e}"))?;
-    let msg = (s.stripped > 0).then(|| mask_strip_message(&origin, s.stripped));
-    Ok((s.css, msg))
+    let src = vread_css(root, &p).map_err(|e| format!("{}: cannot read: {e}", themes::snippet_origin(label)))?;
+    themes::finish_snippet(label, &src)
 }
 
 // ---------------------------------------------------------------------------
@@ -383,41 +343,9 @@ pub fn load_snippet(root: &Path, label: &str) -> Result<(String, Option<String>)
 // nothing created. Obsidian silently excludes; we are LOUD (R6): every exclusion
 // carries a user-visible message naming the theme dir and the reason, the
 // five DESIGN §3 strings verbatim.
-
-/// One excluded theme directory: which dir, which file the reason is about,
-/// the oracle's reason string, and the R6 loud message shown to the user.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct ThemeExcluded {
-    pub dir: String,
-    pub file: String,
-    pub reason: String,
-    pub message: String,
-}
-
-/// The scan: what the picker lists (dir names, == manifest names by the
-/// predicate) and what it renders inert-with-reason (DESIGN §9).
-#[derive(Debug, Default, serde::Serialize)]
-pub struct ThemesScan {
-    pub listed: Vec<String>,
-    pub excluded: Vec<ThemeExcluded>,
-}
-
-/// The R6 message for one excluded theme dir, in ONE place (item 7 asserts
-/// these five distinctly; the reason names the file, the prefix the dir).
-fn theme_excluded_message(dir: &str, reason: &str) -> String {
-    format!("theme {dir}: {reason}")
-}
-
-/// jq's view of `.name` (the oracle's json_get): a string comes through
-/// as-is, any other value as its compact JSON (`tojson`); absent or empty
-/// is "no name". preserve_order's to_string is compact JSON, like tojson.
-fn manifest_name(m: &Map<String, Value>) -> Option<String> {
-    let s = match m.get("name")? {
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    };
-    (!s.is_empty()).then_some(s)
-}
+// goal wasm-gaps: the predicate, the strings and the scan types are core themes.rs
+// (shared with the web backend); this file keeps the fd-based, no-follow file access.
+pub use opensidian_core::themes::ThemesScan;
 
 /// List theme directories for a vault — the oracle's predicate, verbatim.
 /// `listed` and `excluded` are each sorted bytewise (deterministic; the
@@ -432,65 +360,27 @@ pub fn themes_scan(root: &Path) -> ThemesScan {
     };
     let mut scan = ThemesScan::default();
     for (b, kind) in rd {
-        if b.contains('\u{fffd}') {
-            continue; // not valid UTF-8: the glob-shaped tools never list it
-        }
-        if b.starts_with('.') {
-            continue; // sh glob: dotfiles are not candidates
-        }
-        // #250: only a REAL directory is a candidate (typed by fstatat on the
-        // held fd): a theme dir that is a symlink is not followed out of the vault
-        if kind != "folder" {
-            continue; // NOT A DIRECTORY -> silently not a candidate
+        // not valid UTF-8 / dotfile / not a REAL directory (#250: typed by fstatat on the held
+        // fd, a theme dir that is a symlink is not followed out of the vault) -> not a candidate
+        if !themes::theme_candidate(&b, kind == "folder") {
+            continue;
         }
         let m = td.join(&b).join("manifest.json");
         let c = td.join(&b).join("theme.css");
-        // first-reason-wins, the oracle's order: manifest shape, then name,
-        // then theme.css presence.
-        let mut why: Option<(&str, String)> = None; // (file, reason)
-        if !plain_file(root, &m) {
-            why = Some(("manifest.json", "no manifest.json".into()));
-        } else {
-            match crate::vaultfs::rel_of(root, &m).and_then(|r| crate::vaultfs::read_string(root, &r, crate::vaultfs::CFG_MAX))
-                .ok()
-                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                .and_then(|v| v.as_object().cloned())
-            {
-                None => why = Some(("manifest.json", "manifest.json does not parse".into())),
-                Some(obj) => match manifest_name(&obj) {
-                    None => why = Some(("manifest.json", "manifest has no \"name\"".into())),
-                    Some(name) if name != b => {
-                        why = Some((
-                            "manifest.json",
-                            format!("name \"{name}\" != directory \"{b}\""),
-                        ));
-                    }
-                    Some(_) => {}
-                },
-            }
-        }
-        if why.is_none() {
-            // #289 review: lstat, like the no-follow read load_theme does — a theme.css
-            // symlink is not offered in the picker as a theme that then cannot load
-            match fs::symlink_metadata(&c) {
-                Ok(m) if m.file_type().is_symlink() => why = Some(("theme.css", "theme.css is a symlink (not followed)".into())),
-                Ok(m) if m.is_file() => {}
-                _ => why = Some(("theme.css", "no theme.css".into())),
-            }
-        }
-        match why {
-            None => scan.listed.push(b),
-            Some((file, reason)) => scan.excluded.push(ThemeExcluded {
-                message: theme_excluded_message(&b, &reason),
-                dir: b,
-                file: file.into(),
-                reason,
-            }),
-        }
+        let manifest = plain_file(root, &m).then(|| {
+            crate::vaultfs::rel_of(root, &m).and_then(|r| crate::vaultfs::read_string(root, &r, crate::vaultfs::CFG_MAX)).ok()
+        });
+        // #289 review: lstat, like the no-follow read load_theme does — a theme.css
+        // symlink is not offered in the picker as a theme that then cannot load
+        let css = || match fs::symlink_metadata(&c) {
+            Ok(m) if m.file_type().is_symlink() => themes::CssAt::Symlink,
+            Ok(m) if m.is_file() => themes::CssAt::File,
+            _ => themes::CssAt::Missing,
+        };
+        let why = themes::theme_verdict(&b, manifest.as_ref().map(|o| o.as_deref()), css);
+        scan.add(b, why);
     }
-    scan.listed.sort();
-    scan.excluded.sort_by(|a, z| a.dir.cmp(&z.dir));
-    scan
+    scan.sorted()
 }
 
 /// The one path a theme name may reach: `.obsidian/themes/<name>/theme.css`.
@@ -498,14 +388,7 @@ pub fn themes_scan(root: &Path) -> ThemesScan {
 /// as a path; anything that could traverse is refused loudly (snippet_path's
 /// rule, same reason: a silent skip would read as "theme off").
 pub fn theme_path(root: &Path, name: &str) -> Result<PathBuf, String> {
-    if name.is_empty()
-        || name.starts_with('.')
-        || name.contains('/')
-        || name.contains('\\')
-        || name.contains('\0')
-    {
-        return Err(format!("theme name {name:?} refused: not a theme directory name"));
-    }
+    themes::check_theme_name(name)?;
     Ok(root
         .join(".obsidian")
         .join("themes")
@@ -523,528 +406,19 @@ pub fn theme_path(root: &Path, name: &str) -> Result<PathBuf, String> {
 /// and a notice on every fresh vault is noise. Any other bytes still speak.
 pub fn load_theme(root: &Path, name: &str) -> Result<(String, Option<String>), String> {
     let p = theme_path(root, name)?;
-    let file = format!("theme {name}/theme.css");
-    let src = vread_css(root, &p).map_err(|e| format!("{file}: cannot read: {e}"))?;
-    let s = sanitize_css(&src).map_err(|e| format!("{file}: {e}"))?;
-    let quiet = crate::builtins::is_pinned(name, &src);
-    let msg = (s.stripped > 0 && !quiet).then(|| mask_strip_message(&format!("theme {name}"), s.stripped));
-    Ok((s.css, msg))
+    let src = vread_css(root, &p).map_err(|e| format!("{}: cannot read: {e}", themes::theme_file(name)))?;
+    themes::finish_theme(name, &src, crate::builtins::is_pinned(name, &src))
 }
 
 // ---------------------------------------------------------------------------
-// item 8: the R4 MINIMAL alias bridge (DESIGN §7) — GENERATED, never static.
-//
-// A vault theme is Obsidian-format CSS: it declares Obsidian's custom properties
-// (`--background-primary`, ...) on `.theme-dark`/`.theme-light`. Our CHROME
-// paints from our own tokens (`--bg-base`, `--text-chrome`, ...), so without
-// a bridge such a theme moves the note column (which already reads those
-// names, R15.14) but never the chrome. The bridge is ONE generated <style>
-// (#vault-bridge, before #vault-theme — DESIGN §5) of alias rows
-// `--ours: var(--theirs)` scoped to `body.theme-dark, body.theme-light`.
-//
-// WHY GENERATED (DESIGN §7): a static alias whose source name the theme
-// never declares resolves the var() against OUR OWN `:root` values — at best
-// a no-op, at worst (`--background-primary: var(--bg-base)` lives in
-// style.css) a self-reference. So a row is emitted ONLY when the theme's
-// sanitized CSS textually DECLARES the source name. No declared names → empty
-// string → no element → the DOM is byte-identical to the palette baseline.
-//
-// WHY body AND NOT :root: the alias must LOSE to the theme for the source
-// name and WIN over the palette for ours. Declarations land on different
-// elements: palettes/`:root` set tokens on <html>; the bridge sets ours on
-// <body>. An element's OWN declaration always beats an inherited one, and an
-// inherited custom property arrives ALREADY RESOLVED (substitution happens
-// per element, computed values inherit) — so `--bg-base: var(--background-
-// primary)` on body cannot cycle through :root's `--background-primary:
-// var(--bg-base)` on html: if the theme did not declare the name for the
-// body's current class, the var() resolves to html's resolved value and the
-// pixels simply stay the palette's (fail-safe in the benign direction).
-//
-// The scan runs on SANITIZED css with its comments blanked (comment_free:
-// the sanitizer keeps style-settings `/* @settings */` blocks verbatim, and
-// their YAML must not read as a declaration), so a commented-out declaration
-// cannot match. A declaration inside a string
-// ("--text-normal:" as content) can false-positive — same benign direction:
-// the alias row resolves to the inherited palette value, no pixel moves.
-// Custom property names are CASE-SENSITIVE (CSS Variables 1 §2), so the
-// match is exact-case.
-
-/// Theme property name → our chrome token(s). The MINIMAL set (DESIGN §7): enough to
-/// make a real vault theme visibly move our chrome, each row a measured
-/// surface (T5 RESULT 1, and iter-8's census of what Minimal 9.0.2 declares).
-/// EVERY alias is a promise — the full T5 surface is a follow-up in
-/// docs/themefs/README.md, deliberately NOT promised here.
-pub const BRIDGE_ALIASES: &[(&str, &[&str])] = &[
-    // the theme's base surface → body/main background (style.css: body{background})
-    ("--background-primary", &["--bg-base"]),
-    // the theme's sidebar surface → our sidebar AND ribbon (both are "secondary"
-    // chrome surfaces; themes paint the ribbon from background-secondary too)
-    ("--background-secondary", &["--bg-sidebar", "--bg-ribbon"]),
-    // the theme's body ink → chrome ink (body{color:var(--text-chrome)})
-    ("--text-normal", &["--text-chrome"]),
-    ("--text-muted", &["--text-chrome-muted"]),
-    // the theme's accent → the primary button chrome (content already reads
-    // --interactive-accent directly; this moves the chrome side)
-    ("--interactive-accent", &["--bg-button-primary"]),
-    // the theme's titlebar → #wframe, via its dedicated hook: style.css paints
-    // #wframe with var(--titlebar-bg, var(--bg-ribbon)) — undefined without
-    // a bridge (fallback = the palette's ribbon), defined only here
-    ("--titlebar-background-focused", &["--titlebar-bg"]),
-];
-
-/// `css` with every comment replaced by one space; strings are copied through
-/// opaque (`content: "/*"` opens nothing). An unterminated comment blanks the
-/// rest — sanitized input never has one, and blanking can only make `declares`
-/// say no (the benign direction). Cut only at ASCII bytes: valid UTF-8 out.
-fn comment_free(css: &str) -> String {
-    let b = css.as_bytes();
-    let n = b.len();
-    let mut out: Vec<u8> = Vec::with_capacity(n);
-    let mut i = 0;
-    while i < n {
-        let c = b[i];
-        if c == b'/' && i + 1 < n && b[i + 1] == b'*' {
-            let mut j = i + 2;
-            while j + 1 < n && !(b[j] == b'*' && b[j + 1] == b'/') {
-                j += 1;
-            }
-            out.push(b' ');
-            i = if j + 1 < n { j + 2 } else { n };
-        } else if c == b'"' || c == b'\'' {
-            out.push(c);
-            let mut j = i + 1;
-            while j < n {
-                let d = b[j];
-                if d == b'\\' && j + 1 < n {
-                    out.push(d);
-                    out.push(b[j + 1]);
-                    j += 2;
-                    continue;
-                }
-                out.push(d);
-                j += 1;
-                if d == c || d == b'\n' {
-                    break;
-                }
-            }
-            i = j;
-        } else if c == b'\\' && i + 1 < n {
-            out.push(c);
-            out.push(b[i + 1]);
-            i += 2;
-        } else {
-            out.push(c);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).unwrap_or_default()
-}
-
-/// Does `css` DECLARE custom property `name` (exact case)? A declaration is
-/// the name at an identifier boundary followed by optional whitespace and
-/// `:` — `var(--x)` (no colon) and `--x-alt:` (longer identifier) do not
-/// match. Textual on purpose: both failure directions are benign (see above).
-fn declares(css: &str, name: &str) -> bool {
-    let css = &comment_free(css);
-    let b = css.as_bytes();
-    let ident = |c: u8| c == b'-' || c == b'_' || c == b'\\' || c.is_ascii_alphanumeric();
-    let mut from = 0;
-    while let Some(off) = css[from..].find(name) {
-        let p = from + off;
-        from = p + 1;
-        if p > 0 && ident(b[p - 1]) {
-            continue; // tail of a longer identifier
-        }
-        let mut j = p + name.len();
-        if j < b.len() && ident(b[j]) {
-            continue; // --background-primary-alt is not --background-primary
-        }
-        while j < b.len() && b[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        if j < b.len() && b[j] == b':' {
-            return true;
-        }
-    }
-    false
-}
-
-/// Generate the bridge for one theme's SANITIZED css. Empty string = no
-/// bridge element (the theme declares none of the aliased source names).
-pub fn bridge_css(sanitized: &str) -> String {
-    let mut rows = String::new();
-    for (name, ours) in BRIDGE_ALIASES {
-        if declares(sanitized, name) {
-            for o in *ours {
-                rows.push_str(&format!("  {o}: var({name});\n"));
-            }
-        }
-    }
-    if rows.is_empty() {
-        String::new()
-    } else {
-        format!("body.theme-dark, body.theme-light {{\n{rows}}}\n")
-    }
-}
-
-// ---------------------------------------------------------------------------
-// goal overlaytheme: DERIVED DEFAULTS (#vault-derivdef) — generated, never static.
-//
-// Layer 3 of style.css now reads a few theme property names that ours never declares
-// (docs/recon-overlaytheme R1 table, MAPPED rows): `--bg-elevated:
-// var(--modal-background, #26263a)`. Obsidian itself defines those names from its
-// base ramp — Q1 measured the chain `--modal-background` <- `--background-
-// primary` (a theme that sets only --background-primary repaints Obsidian's
-// palette, switcher, graph options and settings card). A third-party theme
-// therefore usually declares the SOURCE and never the derived name, so
-// without this sheet the var() falls back to our literal and nothing moves.
-//
-// This is NOT an alias row (the bridge's `--ours: var(--theirs)`): it declares
-// one theme property from another, the derivation the theme format implies.
-// It rides its own element so the bridge keeps meaning "alias rows" (census
-// [vbridge:<n>] counts the bridge's var()s — a derived default is not one).
-//
-// A row is emitted ONLY when the theme DECLARES the source AND does NOT
-// declare the target: a theme that sets --modal-background itself must win
-// with its own value, and a theme that never sets the source must leave the
-// fallback literal painting (R2: no theme -> no sheet -> DOM identical).
-// Same textual `declares` test and the same benign failure direction as the
-// bridge. Scope matches the bridge (body theme classes): the source resolves
-// on <body>, where the theme's `.theme-dark/.theme-light` rule lands.
-
-/// (target property, source property) — Q1 of docs/recon-overlaytheme.
-pub const DERIVED_DEFAULTS: &[(&str, &str)] = &[
-    // palette / switcher / graph options / settings card background
-    ("--modal-background", "--background-primary"),
-    // goal themematch: the tab strip and the title area paint from
-    // --tab-container-background, which the theme format derives from
-    // --background-secondary-alt (themelight audit: every theme that
-    // declares the source expects its tab strip to follow it).
-    ("--tab-container-background", "--background-secondary-alt"),
-];
-
-/// Generate the derived-default sheet for one theme's SANITIZED css. Empty
-/// string = no element.
-pub fn derived_defaults_css(sanitized: &str) -> String {
-    let mut rows = String::new();
-    for (target, source) in DERIVED_DEFAULTS {
-        if declares(sanitized, source) && !declares(sanitized, target) {
-            rows.push_str(&format!("  {target}: var({source});\n"));
-        }
-    }
-    if rows.is_empty() {
-        String::new()
-    } else {
-        format!("body.theme-dark, body.theme-light {{\n{rows}}}\n")
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Part 2 (ledger item 3): the CSS sanitizer — the mask policy, R4X.4.
-//
-// The brick finding (docs/themecsp/README.md): an unloadable
-// `-webkit-mask-image` makes ZERO network requests but silently composites
-// the masked subtree to blank — the CSP cannot see it, so the LOADER must.
-// Policy (DESIGN §6): any declaration whose property name, after comment
-// removal and CSS-escape decoding, case-insensitively is `mask`, starts
-// `mask-`, or starts `-webkit-mask`, is STRIPPED and counted; the caller
-// surfaces mask_strip_message(). If the scanner cannot tokenize confidently
-// (unclosed comment, unterminated string, unbalanced braces/parens, dangling
-// escape, mask-shaped prelude) the FILE is REFUSED with Err("cannot parse
-// safely: ...") — a parse we are not sure of is a strip we cannot promise.
-//
-// Scanner notes, each a deliberate decision:
-// - comments become ONE SPACE (spec: a comment is a token boundary), so
-//   `/*x*/mask-image` is still caught while `ma/**/sk-image` becomes the
-//   invalid `ma sk-image` — which no browser applies either.
-// - ONE exception: a style-settings block (`/*` + optional whitespace +
-//   `@settings`) is kept VERBATIM when nothing but whitespace is pending in
-//   the current segment, because obsidian-style-settings reads it back from
-//   the injected sheet's text. It is cut where a browser ends it (the first
-//   `*/`), so whatever follows a `*/` in its YAML is scanned as CSS like any
-//   other byte; it never joins a declaration, so the deny predicate sees what
-//   it saw before. Everywhere else a settings comment is a space, as above.
-// - `;` inside parentheses does NOT end a declaration (unquoted
-//   `url(data:image/svg+xml;base64,...)` is legal); a brace inside
-//   parentheses is refused.
-// - strings are opaque: `content: "}; mask: none"` strips nothing.
-// - bytes ≥ 0x80 (multibyte UTF-8) never equal an ASCII structural byte, so
-//   byte-wise scanning cannot split a code point; segments are cut only at
-//   ASCII bytes, so every emitted slice is valid UTF-8.
-
-/// Sanitizer output: the CSS to inject and how many declarations were cut.
-#[derive(Debug)]
-pub struct Sanitized {
-    pub css: String,
-    pub stripped: usize,
-}
-
-/// DESIGN §6's loud message, in ONE place. `origin` names the file for the
-/// user, e.g. `theme Minimal` or `snippet custom-checkbox.css`.
-pub fn mask_strip_message(origin: &str, n: usize) -> String {
-    format!(
-        "{origin}: stripped {n} mask declaration(s) — mask can blank the window (docs/themecsp R4X.4)"
-    )
-}
-
-fn refuse(reason: &str) -> String {
-    format!("cannot parse safely: {reason}")
-}
-
-/// The deny predicate, on a DECODED lower-cased property name.
-fn is_mask_prop(p: &str) -> bool {
-    p == "mask" || p.starts_with("mask-") || p.starts_with("-webkit-mask")
-}
-
-/// Decode CSS escapes in a property-name slice (`\6d ask` → `mask`,
-/// `m\61 sk` → `mask`). None = an escape we cannot decode confidently
-/// (dangling backslash, bad hex, invalid code point) — the caller refuses.
-/// Bytes ≥ 0x80 map through as-is; they can never match the ASCII predicate.
-fn decode_ident(raw: &[u8]) -> Option<String> {
-    let n = raw.len();
-    let mut out = String::new();
-    let mut i = 0;
-    while i < n {
-        let c = raw[i];
-        if c == b'\\' {
-            i += 1;
-            if i >= n {
-                return None; // dangling escape
-            }
-            let start = i;
-            while i < n && i - start < 6 && raw[i].is_ascii_hexdigit() {
-                i += 1;
-            }
-            if i > start {
-                let hex = std::str::from_utf8(&raw[start..i]).ok()?;
-                let cp = u32::from_str_radix(hex, 16).ok()?;
-                out.push(char::from_u32(cp)?);
-                // one whitespace terminates a hex escape and is consumed
-                if i < n && matches!(raw[i], b' ' | b'\t' | b'\n' | b'\r') {
-                    i += 1;
-                }
-            } else {
-                out.push(raw[i] as char); // literal escape: \m → m
-                i += 1;
-            }
-        } else {
-            out.push(c as char);
-            i += 1;
-        }
-    }
-    Some(out)
-}
-
-/// Property name of a candidate declaration segment: bytes before the first
-/// UNESCAPED `:`, trimmed, escape-decoded, lower-cased. None if the segment
-/// has no unescaped `:`. An escaped colon (`\:`) is identifier content, as in
-/// CSS tokenization — never the name/value delimiter. Tailwind writes every
-/// variant selector that way (`.hover\:tw-x:hover`); taking that `\:` as the
-/// delimiter left a dangling `\` in the "name" and refused the whole file.
-fn segment_prop(seg: &[u8]) -> Result<Option<String>, String> {
-    let mut ci = None;
-    let mut k = 0;
-    while k < seg.len() {
-        match seg[k] {
-            b'\\' => k += 2, // the escaped byte (a `:` too) belongs to the ident
-            b':' => {
-                ci = Some(k);
-                break;
-            }
-            _ => k += 1,
-        }
-    }
-    let ci = match ci {
-        Some(ci) => ci,
-        None => return Ok(None),
-    };
-    let mut a = 0;
-    let mut b = ci;
-    while a < b && seg[a].is_ascii_whitespace() {
-        a += 1;
-    }
-    while b > a && seg[b - 1].is_ascii_whitespace() {
-        b -= 1;
-    }
-    let decoded = decode_ident(&seg[a..b])
-        .ok_or_else(|| refuse("undecodable escape in property name"))?;
-    Ok(Some(decoded.to_ascii_lowercase()))
-}
-
-/// Is a comment body (between `/*` and `*/`) a style-settings block —
-/// optional whitespace, `@settings`, then whitespace or the end?
-fn is_settings_comment(body: &[u8]) -> bool {
-    let mut k = 0;
-    while k < body.len() && body[k].is_ascii_whitespace() {
-        k += 1;
-    }
-    let tag = b"@settings";
-    body[k..].starts_with(tag) && body.get(k + tag.len()).map_or(true, |c| c.is_ascii_whitespace())
-}
-
-/// Sanitize one CSS file (theme.css or a snippet). Ok = the bytes to inject
-/// plus the strip count (caller raises the loud message when > 0);
-/// Err = REFUSE the whole file, loudly, reason inside (DESIGN §6 fail-closed).
-pub fn sanitize_css(src: &str) -> Result<Sanitized, String> {
-    let b = src.as_bytes();
-    let n = b.len();
-    let mut out: Vec<u8> = Vec::with_capacity(n);
-    let mut seg: Vec<u8> = Vec::new(); // since the last { } or ;
-    let mut depth: u32 = 0; // brace depth
-    let mut paren: u32 = 0;
-    let mut stripped = 0usize;
-
-    // flush a candidate declaration: strip it (count) or emit it verbatim
-    let flush = |seg: &mut Vec<u8>,
-                 out: &mut Vec<u8>,
-                 depth: u32,
-                 stripped: &mut usize|
-     -> Result<(), String> {
-        if depth >= 1 {
-            if let Some(p) = segment_prop(seg)? {
-                if is_mask_prop(&p) {
-                    *stripped += 1;
-                    seg.clear();
-                    return Ok(());
-                }
-            }
-        }
-        out.append(seg);
-        Ok(())
-    };
-
-    let mut i = 0;
-    while i < n {
-        let c = b[i];
-        match c {
-            b'/' if i + 1 < n && b[i + 1] == b'*' => {
-                let mut j = i + 2;
-                let mut closed = false;
-                while j + 1 < n {
-                    if b[j] == b'*' && b[j + 1] == b'/' {
-                        closed = true;
-                        break;
-                    }
-                    j += 1;
-                }
-                if !closed {
-                    return Err(refuse("unclosed comment"));
-                }
-                if is_settings_comment(&b[i + 2..j]) && seg.iter().all(|c| c.is_ascii_whitespace()) {
-                    // a style-settings block between tokens: emitted verbatim. It
-                    // ends at the FIRST `*/`, exactly where a browser ends it, and
-                    // the pending segment holds only whitespace, so no declaration
-                    // the deny predicate must see is split around it.
-                    out.append(&mut seg);
-                    out.extend_from_slice(&b[i..j + 2]);
-                } else {
-                    seg.push(b' '); // a comment is a token boundary
-                }
-                i = j + 2;
-            }
-            b'"' | b'\'' => {
-                seg.push(c);
-                let mut j = i + 1;
-                loop {
-                    if j >= n {
-                        return Err(refuse("unterminated string"));
-                    }
-                    let d = b[j];
-                    if d == b'\\' {
-                        if j + 1 >= n {
-                            return Err(refuse("dangling escape in string"));
-                        }
-                        seg.push(d);
-                        seg.push(b[j + 1]);
-                        j += 2;
-                        continue;
-                    }
-                    if d == b'\n' {
-                        return Err(refuse("newline inside string"));
-                    }
-                    seg.push(d);
-                    j += 1;
-                    if d == c {
-                        break;
-                    }
-                }
-                i = j;
-            }
-            b'(' => {
-                paren += 1;
-                seg.push(c);
-                i += 1;
-            }
-            b')' => {
-                if paren == 0 {
-                    return Err(refuse("unbalanced parentheses: stray ')'"));
-                }
-                paren -= 1;
-                seg.push(c);
-                i += 1;
-            }
-            b'{' | b'}' | b';' if paren > 0 => {
-                // `;` legally appears in unquoted data: urls; braces do not.
-                if c == b';' {
-                    seg.push(c);
-                    i += 1;
-                } else {
-                    return Err(refuse("brace inside parentheses"));
-                }
-            }
-            b'{' => {
-                // prelude flush. FAIL CLOSED on a mask-shaped prelude
-                // (`mask: {`) — nesting ambiguity we will not guess at.
-                if let Some(p) = segment_prop(&seg)? {
-                    if is_mask_prop(&p) {
-                        return Err(refuse("ambiguous 'mask' before '{'"));
-                    }
-                }
-                out.append(&mut seg);
-                out.push(b'{');
-                depth += 1;
-                i += 1;
-            }
-            b'}' => {
-                if depth == 0 {
-                    return Err(refuse("unbalanced braces: stray '}'"));
-                }
-                flush(&mut seg, &mut out, depth, &mut stripped)?; // last decl may lack ';'
-                out.push(b'}');
-                depth -= 1;
-                i += 1;
-            }
-            b';' => {
-                seg.push(b';');
-                flush(&mut seg, &mut out, depth, &mut stripped)?;
-                i += 1;
-            }
-            b'\\' => {
-                if i + 1 >= n {
-                    return Err(refuse("dangling escape"));
-                }
-                seg.push(c);
-                seg.push(b[i + 1]);
-                i += 2;
-            }
-            _ => {
-                seg.push(c);
-                i += 1;
-            }
-        }
-    }
-    if depth != 0 {
-        return Err(refuse("unbalanced braces at EOF"));
-    }
-    if paren != 0 {
-        return Err(refuse("unbalanced parentheses at EOF"));
-    }
-    out.append(&mut seg); // depth-0 tail: whitespace/junk, applies to nothing
-    Ok(Sanitized {
-        css: String::from_utf8(out).map_err(|_| refuse("output not UTF-8"))?,
-        stripped,
-    })
-}
+// item 8 (the R4 alias bridge, DESIGN §7), goal overlaytheme (derived defaults) and
+// Part 2 / ledger item 3 (THE CSS SANITIZER, the mask policy R4X.4): goal wasm-gaps moved
+// them, unchanged, to crates/core themes.rs, so the desktop and the web build inject vault
+// CSS through ONE implementation. plugins.rs (community styles.css) uses it from here too.
+pub use opensidian_core::themes::sanitize_css;
+// the rest of the moved API is reached from this module's tests only
+#[cfg(test)]
+use opensidian_core::themes::{bridge_css, declares, derived_defaults_css, mask_strip_message, Sanitized};
 
 // ---------------------------------------------------------------------------
 // Part 5 (ledger item 6): hot reload — DESIGN §8, criterion 4.

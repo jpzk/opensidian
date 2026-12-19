@@ -435,14 +435,7 @@ fn note_path_in(root: &Path, name: &str, create: bool) -> Option<PathBuf> {
 ///     (default-src 'self'), and navigation to it is refused (nav_allowed);
 ///   - the SVG response itself carries `SVG_CSP` (below), a sandbox with no
 ///     script and no network, so even opened as a document it is inert.
-const IMG_TYPES: [(&str, &str); 6] = [
-    ("png", "image/png"),
-    ("jpg", "image/jpeg"),
-    ("jpeg", "image/jpeg"),
-    ("gif", "image/gif"),
-    ("webp", "image/webp"),
-    ("svg", "image/svg+xml"),
-];
+const IMG_TYPES: [(&str, &str); 6] = opensidian_core::imgserve::IMG_TYPES;
 
 /// The Content-Security-Policy every SVG response carries (see IMG_TYPES): no
 /// script, no network, no frames; only its own inline styles and data: images
@@ -512,21 +505,7 @@ fn drop_rule(ext: &str) -> Option<(u64, &'static [u8], bool)> {
 /// any containment check — decode-after-validate is exactly how `%2e%2e%2f`
 /// becomes the escape.
 fn pct_decode(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            let hi = (*b.get(i + 1)? as char).to_digit(16)?;
-            let lo = (*b.get(i + 2)? as char).to_digit(16)?;
-            out.push((hi * 16 + lo) as u8);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
+    opensidian_core::imgserve::pct_decode(s)
 }
 
 /// R29.5 containment: a vault-relative image target -> the canonical file to
@@ -1340,9 +1319,7 @@ async fn paste_image(
 ) -> Result<pasteimg::Pasted, String> {
     span_timed!("paste_image", (|| {
         let root = cur_vault(&v).ok_or("no vault open")?;
-        if data.len() as u64 > pasteimg::MAX_PASTE_BYTES / 3 * 4 + 8 {
-            return Err(pasteimg::PasteErr::TooBig(data.len() as u64 / 4 * 3).say());
-        }
+        opensidian_core::pasteimg::b64_cap(data.len()).map_err(|e| e.say())?; // CAP before decoding (core rule)
         let bytes = vaultfs::b64_decode(&data).ok_or("the clipboard image is not valid base64")?;
         let st = pasteimg::stamp(&tm).map_err(|e| e.say())?;
         let (cfg, md) = pasteimg::app_cfg(&root);
@@ -5236,20 +5213,15 @@ fn set_theme(theme: String) {
    banner) and names the file — R6: loud where Obsidian is silent. */
 
 
-/// what the frontend injects for one snippet or theme: the sanitized bytes
-/// plus the R4X.4 strip message when mask declarations were cut (None = none).
-/// `bridge` is the item-8 R4 alias sheet (themefs::bridge_css), GENERATED from
-/// the theme's sanitized css — themes only (None for snippets: one bridge per
-/// PAINTING theme, snippets compose on top and never re-alias the chrome).
-#[derive(serde::Serialize)]
-struct VaultCss {
-    css: String,
-    message: Option<String>,
-    bridge: Option<String>,
-    /// goal overlaytheme: the derived-default sheet (themefs::derived_defaults_css),
-    /// themes only — theme properties derived from theme properties (#vault-derivdef)
-    derivdef: Option<String>,
-}
+// what the frontend injects for one snippet or theme: the sanitized bytes
+// plus the R4X.4 strip message when mask declarations were cut (None = none).
+// `bridge` is the item-8 R4 alias sheet (themefs::bridge_css), GENERATED from
+// the theme's sanitized css — themes only (None for snippets: one bridge per
+// PAINTING theme, snippets compose on top and never re-alias the chrome).
+// goal overlaytheme: `derivdef` is the derived-default sheet (themefs::derived_defaults_css),
+// themes only. goal wasm-gaps: the type is core themes::VaultCss, the web backend answers
+// theme_css / snippet_css with the same one.
+use opensidian_core::themes::VaultCss;
 
 #[tauri::command]
 fn snippets_scan(v: State<Vault>, otel: Option<perf::Ctx>) -> Result<Vec<String>, String> {
@@ -5266,9 +5238,7 @@ fn snippets_enabled(v: State<Vault>) -> Result<Vec<String>, String> {
 #[tauri::command]
 fn snippet_css(v: State<Vault>, label: String, otel: Option<perf::Ctx>) -> Result<VaultCss, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    let (css, message) =
-        span_timed!(otel => "snippet_css", themefs::load_snippet(&root, &label))?;
-    Ok(VaultCss { css, message, bridge: None, derivdef: None })
+    Ok(VaultCss::snippet(span_timed!(otel => "snippet_css", themefs::load_snippet(&root, &label))?))
 }
 
 #[tauri::command]
@@ -7048,15 +7018,11 @@ fn themes_scan(v: State<Vault>, otel: Option<perf::Ctx>) -> Result<themefs::Them
 #[tauri::command]
 fn theme_css(v: State<Vault>, name: String, otel: Option<perf::Ctx>) -> Result<VaultCss, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    let (css, message) =
-        span_timed!(otel => "theme_css", themefs::load_theme(&root, &name))?;
     // item 8: the R4 alias bridge rides the same response — generated from
     // the SAME sanitized bytes the frontend is about to inject, so the bridge
-    // can never describe a different file than the one painting
-    let bridge = Some(themefs::bridge_css(&css));
-    // goal overlaytheme: derived defaults ride the same response, same bytes
-    let derivdef = Some(themefs::derived_defaults_css(&css));
-    Ok(VaultCss { css, message, bridge, derivdef })
+    // can never describe a different file than the one painting; goal overlaytheme:
+    // derived defaults ride the same response, same bytes (core VaultCss::theme)
+    Ok(VaultCss::theme(span_timed!(otel => "theme_css", themefs::load_theme(&root, &name))?))
 }
 
 #[tauri::command]
