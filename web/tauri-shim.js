@@ -119,23 +119,34 @@
      hands over: core::imgserve decides (desktop decode / containment / type
      allowlist / 32 MiB cap) and names the MIME from its own table, so a vault file
      cannot pick its type. img only: an <img> runs no script, fetches nothing (SVG
-     included). Small LRU of blob URLs; any vault-changed or import clears it. */
+     included). Small LRU of blob URLs; any vault-changed or import clears it.
+     SVG is the one document format in the set. The desktop's second fence is the
+     SVG_CSP sandbox header on its scheme response; a blob: URL carries no headers
+     and shares THIS origin (OPFS) if ever opened as a document. So an SVG gets a
+     data: URL instead: opaque origin when navigated, still allowed by img-src. */
   const IMG_PREFIX = "opensidian-img://localhost/";
   const blobs = new Map();                    // target -> Promise<url|null>, insertion order = LRU
   const BLOB_MAX = 64;
+  const revokeLater = u => { if (u && u.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(u), 10000); };
+  const dataUrl = b => new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => res(null); f.readAsDataURL(b); });
+  const imgUrl = r => {
+    if (!r) return null;
+    const b = new Blob([r[1]], { type: r[0] });
+    return r[0] === "image/svg+xml" ? dataUrl(b) : URL.createObjectURL(b);
+  };
   function dropBlobs() {
-    for (const p of blobs.values()) p.then(u => { if (u) setTimeout(() => URL.revokeObjectURL(u), 10000); });
+    for (const p of blobs.values()) p.then(revokeLater);
     blobs.clear();
   }
   function blobFor(target) {
     let p = blobs.get(target);
     if (p) { blobs.delete(target); blobs.set(target, p); return p; }
-    p = ready.then(m => m.image_bytes(target)).then(r => r ? URL.createObjectURL(new Blob([r[1]], { type: r[0] })) : null, () => null);
+    p = ready.then(m => m.image_bytes(target)).then(imgUrl).then(u => u, () => null);
     blobs.set(target, p);
     while (blobs.size > BLOB_MAX) {
       const [k, old] = blobs.entries().next().value;
       blobs.delete(k);
-      old.then(u => { if (u) setTimeout(() => URL.revokeObjectURL(u), 10000); });   // a still-painted img keeps its decoded frame
+      old.then(revokeLater);   // a still-painted img keeps its decoded frame
     }
     return p;
   }
@@ -152,7 +163,7 @@
     im.__osImg = t;
     blobFor(t).then(u => {
       if (im.__osImg !== t) return;            // retargeted meanwhile
-      if (u) im.setAttribute("src", u); else im.setAttribute("data-web-missing", "");
+      if (u) { im.__osUrl = u; im.setAttribute("src", u); } else im.setAttribute("data-web-missing", "");
     });
   }
   function scanImgs(root) {
@@ -163,7 +174,7 @@
   function watchImgs() {
     new MutationObserver(recs => {
       for (const r of recs) {
-        if (r.type === "attributes") { if (r.target.tagName === "IMG") { if (!(r.target.getAttribute("src") || "").startsWith("blob:")) r.target.__osImg = undefined; fillImg(r.target); } }
+        if (r.type === "attributes") { if (r.target.tagName === "IMG") { if (r.target.getAttribute("src") !== r.target.__osUrl) r.target.__osImg = undefined; fillImg(r.target); } }
         else for (const n of r.addedNodes) scanImgs(n);
       }
     }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["src", "data-web-media"] });

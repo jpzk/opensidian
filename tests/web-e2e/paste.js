@@ -8,6 +8,7 @@
    "assets/Pasted image <14 digits>.png" in OPFS, byte-equal to the clipboard PNG; ![[...]] inserted and
    saved; list_images knows it; the image RENDERS (reading view <img data-web-media> naturalWidth > 0);
    a fake PNG (wrong magic) is refused with the desktop sentence and writes nothing; reload.
+   An SVG gets a data: URL (opaque origin), a PNG a blob:.
    Phase 2: the file, the link and the render survive the reload.
    Report lines k=v POSTed to /cgi-bin/r; the last line is VERDICT=PASS | FAIL <checks>. */
 (function () {
@@ -22,6 +23,7 @@
   const enc = s => new TextEncoder().encode(s);
   const inv = (c, a) => window.__TAURI__.core.invoke(c, a || {});
   const NOTE = "line one\nline two\n";
+  const SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"5\" height=\"3\"><rect width=\"5\" height=\"3\" fill=\"red\"/><script>try{parent.__e2eSvgRan=1}catch(e){}</script></svg>";
   async function until(fn, ms) { const t = Date.now() + (ms || 15000); for (;;) { let v; try { v = await fn(); } catch (_) {} if (v) return v; if (Date.now() > t) return null; await sleep(250); } }
   async function opfsDir(path) {
     let d = await navigator.storage.getDirectory();
@@ -86,6 +88,7 @@
         const ir = await window.__OS_WEB.importFiles([
           { path: ".obsidian/app.json", bytes: enc('{"attachmentFolderPath":"assets"}') },
           { path: "Paste here.md", bytes: enc(NOTE) },
+          { path: "pic.svg", bytes: enc(SVG) },
         ], false);
         rep("seed", JSON.stringify(ir).slice(0, 200));
         await openNote();
@@ -111,6 +114,14 @@
         rep("lp-images", lp.join(",") || "none");
         const [img, any] = await rendered(rel);
         ok("renders", !!img, any);
+        ok("png-is-blob", !!img && (img.getAttribute("src") || "").startsWith("blob:"), img && (img.getAttribute("src") || "").slice(0, 20));
+        // an SVG (the one document format served) gets an opaque-origin data: URL, never a same-origin blob:
+        const sv = document.createElement("img"); sv.setAttribute("data-web-media", "pic.svg"); document.body.appendChild(sv);
+        const svOk = await until(() => sv.complete && sv.naturalWidth > 0 && sv, 10000);
+        const svSrc = sv.getAttribute("src") || "";
+        ok("svg-renders-as-data-url", !!svOk && svSrc.startsWith("data:image/svg+xml"), svSrc.slice(0, 30) + " w=" + sv.naturalWidth);
+        ok("svg-script-inert", window.__e2eSvgRan === undefined);
+        sv.remove();
         // a fake PNG (text bytes labelled image/png): refused with the desktop sentence, nothing written
         await setMode(g, "livepreview").catch(() => {});
         await sleep(300);
