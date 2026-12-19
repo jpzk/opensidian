@@ -404,6 +404,7 @@ menu-task-list = ٹاسک فہرست
 menu-undo = کالعدم کریں
 menu-unlink-tab = ٹیب کا لنک ختم کریں
 menu-zoom-to-selection = انتخاب تک زوم کریں
+menu-back-to-previous-view = پچھلے ویو پر واپس جائیں
 menu-as-obsidian-url = بطور Obsidian URL
 menu-from-system-root = سسٹم روٹ سے
 menu-from-vault-folder = والٹ فولڈر سے

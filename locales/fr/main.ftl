@@ -404,6 +404,7 @@ menu-task-list = Liste de tâches
 menu-undo = Annuler
 menu-unlink-tab = Délier l'onglet
 menu-zoom-to-selection = Zoomer sur la sélection
+menu-back-to-previous-view = Revenir à la vue précédente
 menu-as-obsidian-url = en URL Obsidian
 menu-from-system-root = depuis la racine du système
 menu-from-vault-folder = depuis le dossier du coffre

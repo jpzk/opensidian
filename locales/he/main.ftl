@@ -404,6 +404,7 @@ menu-task-list = רשימת משימות
 menu-undo = ביטול
 menu-unlink-tab = ניתוק הקישור ללשונית
 menu-zoom-to-selection = זום לבחירה
+menu-back-to-previous-view = חזרה לתצוגה הקודמת
 menu-as-obsidian-url = ככתובת URL של Obsidian
 menu-from-system-root = משורש המערכת
 menu-from-vault-folder = מתיקיית הכספת
