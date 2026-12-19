@@ -38,7 +38,7 @@ var TPL = null;
   let rec = { trigger: false, folderTemplates: [] };   // app-side trigger record (see header)
   let vid = null, gen = 0, onGen = 0, cfgGen = 0, wq = Promise.resolve(), cq = Promise.resolve();
   let modal = null;        // the open dialog: { kind, bg, done, ... }
-  const st = { last: "-", n: 0, cursor: -1, ops: "" };   // census: last outcome, renders done, caret offset placed
+  const st = { last: "-", n: 0, cursor: -1, ops: "", why: "-" };   // census: last outcome, renders done, caret offset placed
   let pendingCursor = null;   // a trigger-rendered note's caret, placed when that note is the active tab
 
   const vinv = (f, patch) => inv("settings_model", { vcfg: patch === undefined ? { file: f } : { file: f, patch } });
@@ -236,7 +236,7 @@ var TPL = null;
     const more = (r.refusals || []).length > 3 ? " …" : "";
     return tk("tpl-refused", "Template { $name } was not inserted: it uses features Opensidian does not run: { $list }", { name: label(tpl), list: rs.join("; ") + more });
   }
-  function fail(kind, msg) { st.last = kind; say(msg, "templates"); ut(); }
+  function fail(kind, msg, why) { st.last = kind; st.why = why || "-"; say(msg, "templates"); ut(); }
   async function render(tpl, target, content, selection, mode, active) {
     const tm = nowTm(), answers = [];   // the clock is pinned for the whole round trip: a replay sees the same "now"
     for (let i = 0; i < MAX_ROUNDS; i++) {
@@ -245,7 +245,7 @@ var TPL = null;
       catch (e) { fail("error", tk("tpl-error", "Template { $name } failed: { $error }", { name: label(tpl), error: errStr(e) })); return null; }
       if (!r || typeof r !== "object") { fail("error", tk("tpl-error", "Template { $name } failed: { $error }", { name: label(tpl), error: "?" })); return null; }
       if (r.kind === "done") return r;
-      if (r.kind === "refused") { fail("refused", refusedText(tpl, r)); return null; }
+      if (r.kind === "refused") { fail("refused", refusedText(tpl, r), (r.refusals || []).slice(0, 3).map(x => String(x.class) + "@" + String(x.line)).join(",")); return null; }
       if (r.kind === "error") {
         const m = r.line ? tk("tpl-error-line", "Template { $name } failed at line { $line }: { $error }", { name: label(tpl), line: String(r.line), error: String(r.msg) })
           : tk("tpl-error", "Template { $name } failed: { $error }", { name: label(tpl), error: String(r.msg) });
@@ -333,7 +333,7 @@ var TPL = null;
     const base = Ed.offsetOf(g, s.a);
     Ed.replace(g, s, r.output, "template");
     placeCursor(g, base, r.cursors);
-    st.last = "inserted"; st.n++; ut();
+    st.last = "inserted"; st.why = "-"; st.n++; ut();
     if (r.ops && r.ops.length) { await flushSave(g); await confirmAndApply(tpl, r.ops, "apply"); }
   }
   /* "Templates: Create new note from template": a new note "Untitled" (then "Untitled 1", ...) in the active note's
@@ -358,7 +358,7 @@ var TPL = null;
     g.tabs.push(mkTab(name)); g.active = g.tabs.length - 1;
     await loadActive(g);
     placeCursor(g, 0, r.cursors);
-    st.last = "created"; st.n++; ut();
+    st.last = "created"; st.why = "-"; st.n++; ut();
     if (r.ops && r.ops.length) await confirmAndApply(tpl, r.ops, "apply");
   }
   /* a note THIS app just created through a user action (main.js tplCreated): the trigger, if the user turned it on.
@@ -381,7 +381,7 @@ var TPL = null;
     const now = await inv("read_note", { name }).catch(() => null);
     if (now !== content) { fail("stale", tk("tpl-stale", "The note changed while the template ran: nothing was inserted")); return; }
     try { await writeNote(name, r.output); } catch (e) { fail("error", tk("tpl-error", "Template { $name } failed: { $error }", { name: label(tpl), error: errStr(e) })); return; }
-    st.last = "triggered"; st.n++;
+    st.last = "triggered"; st.why = "-"; st.n++;
     pendingCursor = r.cursors && r.cursors.length ? { name, at: r.cursors[0].at, text: r.output, t: Date.now() } : null;
     if (pendingCursor) setTimeout(noteShown, 150);
     ut();
@@ -486,12 +486,12 @@ var TPL = null;
     return p.then(x => x === true);
   }
 
-  /* census (gate phase tpl): [tpl:on=|trig=|ft=|live=|last=|n=|cur=|ops=] and, while a dialog is open,
+  /* census (gate phase tpl): [tpl:on=|trig=|ft=|live=|last=|n=|cur=|ops=|why=<class@line,..>] and, while a dialog is open,
      [modal:tpl<kind>] [tplm:<title>|<rows or lines>|sel=] [tplbtn:<class>@x,y ...] */
   const q = s => String(s == null ? "" : s).replace(/[[\]|]/g, "_").slice(0, 80);
   function tok() {
     let t = " [tpl:on=" + (on() ? 1 : 0) + "|trig=" + (rec.trigger ? 1 : 0) + "|ft=" + rec.folderTemplates.length + "|live=" + (templaterLive() ? 1 : 0) +
-      "|last=" + st.last + "|n=" + st.n + "|cur=" + st.cursor + "|ops=" + (st.ops || "-") + "|folder=" + q(cfg.get("folder")) + "]";
+      "|last=" + st.last + "|n=" + st.n + "|cur=" + st.cursor + "|ops=" + (st.ops || "-") + "|why=" + q(st.why) + "|folder=" + q(cfg.get("folder")) + "]";
     if (modal) {
       const rows = modal.rows ? modal.rows.slice(0, 12).map(q).join(";") : modal.lines ? modal.lines.map(q).join(";") : "";
       t += " [modal:tpl" + modal.kind + "] [tplm:" + q(modal.title) + "|" + rows + "|sel=" + (modal.sel == null ? "-" : modal.sel) + "|picked=" + (modal.picked ? modal.picked.join(",") : "-") + "]";
