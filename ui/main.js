@@ -8035,7 +8035,17 @@ function feSortMenu(e) {
   placeMenu(m, Math.round(r.left), Math.round(r.bottom + 4));
 }
 // census [fesort:<stored value>/<effective>/<ms of the last re-sort>]
-const feSortTok = () => " [fesort:" + String(feSortRaw).replace(/[\]\s]/g, "_").slice(0, 40) + "/" + feSort + "/" + feSortMs + "]" + feRowsTok();
+const feSortTok = () => " [fesort:" + String(feSortRaw).replace(/[\]\s]/g, "_").slice(0, 40) + "/" + feSort + "/" + feSortMs + "]" + feRowsTok() + cabTok("fesortbtn", "fesb") + feMenuTok();
+/* census [fesm:<x>,<y>,<checked 0|1>,<selected 0|1>;...] = the open sort menu's rows (centres, in menu order, separators
+   not listed) so gate phase explorer-sort clicks / checks them like a user; absent while the menu is closed */
+function feMenuTok() {
+  if (!menuEl || !menuEl.dataset.fesort || !menuEl.isConnected) return "";
+  const rows = [...menuEl.querySelectorAll(".menu-item")].map(d => {
+    const r = d.getBoundingClientRect();
+    return Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "," + (d.classList.contains("mod-checked") ? 1 : 0) + "," + (d.classList.contains("selected") ? 1 : 0);
+  });
+  return " [fesm:" + rows.join(";") + "]";
+}
 /* census [ferows:<entries>,<fnv1a-32 hex>] = the WHOLE tree in explorer order (every folder as if expanded, depth
    first, folders first; one NFC vault path per entry, joined by "\n", hashed over its UTF-8 bytes) — the same
    renderNode ordering calls, so gate phase explorer-sort compares it with the reference dump without reading
