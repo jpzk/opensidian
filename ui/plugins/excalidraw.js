@@ -997,7 +997,7 @@
     }
 
     /* ------------------------------------------------------------ the core plugin
-       app.internalPlugins.plugins.excalidraw. enabled (per vault, off by default) decides whether
+       app.internalPlugins.plugins.excalidraw. enabled (per vault, ON by default: goal excal-on) decides whether
        our view type and the .excalidraw extension are registered. _loaded = we actually serve
        (false while the community plugin's view type holds the field). */
     const reg = () => app.viewRegistry;
@@ -1070,10 +1070,10 @@
     const pref = deps.pref || { get: () => null, set() {} };
     const plugin = {
       id: "excalidraw",
-      enabled: pref.get() === true,           // OFF unless switched on
+      enabled: pref.get() === true,           // off until the vault is known: settings.js boot read turns it on (no key = on)
       _on: false,
       get _loaded() { return this._on && registered; },
-      instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: false },
+      instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: true },
       views: { [VIEW]: coreTag(leaf => new ExcalidrawView(leaf)) },
       steppedAside: () => stepped,
       net,
