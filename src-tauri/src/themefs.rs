@@ -415,9 +415,10 @@ pub fn load_theme(root: &Path, name: &str) -> Result<(String, Option<String>), S
 // Part 2 / ledger item 3 (THE CSS SANITIZER, the mask policy R4X.4): goal wasm-gaps moved
 // them, unchanged, to crates/core themes.rs, so the desktop and the web build inject vault
 // CSS through ONE implementation. plugins.rs (community styles.css) uses it from here too.
-pub use opensidian_core::themes::{
-    bridge_css, declares, derived_defaults_css, mask_strip_message, sanitize_css, Sanitized,
-};
+pub use opensidian_core::themes::sanitize_css;
+// the rest of the moved API is reached from this module's tests only
+#[cfg(test)]
+use opensidian_core::themes::{bridge_css, declares, derived_defaults_css, mask_strip_message, Sanitized};
 
 // ---------------------------------------------------------------------------
 // Part 5 (ledger item 6): hot reload — DESIGN §8, criterion 4.

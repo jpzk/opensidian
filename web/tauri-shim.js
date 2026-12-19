@@ -104,11 +104,71 @@
     return Promise.resolve(() => { const s = subs.get(name); if (s) s.delete(id); });
   }
   function emit(name, payload) {
+    if (name === "vault-changed") dropBlobs();   // an image may have been replaced (other tab, import)
     const s = subs.get(name);
     if (s) for (const [id, cb] of [...s]) queueMicrotask(() => cb({ event: name, id, payload }));
     return Promise.resolve();
   }
 
+
+  /* ---- vault images ---------------------------------------------------------
+     An OPFS file has no URL. The reading view (crates/web WebEmbeds) emits
+     <img class="vimg" data-web-media="<vault path>"> and the editor's live preview
+     sets src="opensidian-img://localhost/<pct path>" (the desktop scheme, which the
+     page CSP blocks here). Both get a blob: URL of the bytes the wasm image_bytes
+     hands over: core::imgserve decides (desktop decode / containment / type
+     allowlist / 32 MiB cap) and names the MIME from its own table, so a vault file
+     cannot pick its type. img only: an <img> runs no script, fetches nothing (SVG
+     included). Small LRU of blob URLs; any vault-changed or import clears it. */
+  const IMG_PREFIX = "opensidian-img://localhost/";
+  const blobs = new Map();                    // target -> Promise<url|null>, insertion order = LRU
+  const BLOB_MAX = 64;
+  function dropBlobs() {
+    for (const p of blobs.values()) p.then(u => { if (u) setTimeout(() => URL.revokeObjectURL(u), 10000); });
+    blobs.clear();
+  }
+  function blobFor(target) {
+    let p = blobs.get(target);
+    if (p) { blobs.delete(target); blobs.set(target, p); return p; }
+    p = ready.then(m => m.image_bytes(target)).then(r => r ? URL.createObjectURL(new Blob([r[1]], { type: r[0] })) : null, () => null);
+    blobs.set(target, p);
+    while (blobs.size > BLOB_MAX) {
+      const [k, old] = blobs.entries().next().value;
+      blobs.delete(k);
+      old.then(u => { if (u) setTimeout(() => URL.revokeObjectURL(u), 10000); });   // a still-painted img keeps its decoded frame
+    }
+    return p;
+  }
+  function imgTarget(im) {
+    const w = im.getAttribute("data-web-media");
+    if (w !== null) return w.replace(/%/g, "%25");   // a plain vault path; imgserve percent-decodes
+    const s = im.getAttribute("src") || "";
+    if (s.startsWith(IMG_PREFIX) && !s.includes("?")) return s.slice(IMG_PREFIX.length);   // pdf pages (?page=) are not served
+    return null;
+  }
+  function fillImg(im) {
+    const t = imgTarget(im);
+    if (t === null || im.__osImg === t) return;
+    im.__osImg = t;
+    blobFor(t).then(u => {
+      if (im.__osImg !== t) return;            // retargeted meanwhile
+      if (u) im.setAttribute("src", u); else im.setAttribute("data-web-missing", "");
+    });
+  }
+  function scanImgs(root) {
+    if (root.nodeType !== 1) return;
+    if (root.tagName === "IMG") fillImg(root);
+    else for (const im of root.querySelectorAll("img[data-web-media], img[src^='" + IMG_PREFIX + "']")) fillImg(im);
+  }
+  function watchImgs() {
+    new MutationObserver(recs => {
+      for (const r of recs) {
+        if (r.type === "attributes") { if (r.target.tagName === "IMG") { if (!(r.target.getAttribute("src") || "").startsWith("blob:")) r.target.__osImg = undefined; fillImg(r.target); } }
+        else for (const n of r.addedNodes) scanImgs(n);
+      }
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["src", "data-web-media"] });
+    scanImgs(document.documentElement);
+  }
 
   /* ---- vault import / export ----------------------------------------------
      OPFS is private to this origin: the user cannot reach the vault as a folder,
@@ -396,7 +456,7 @@
     b.appendChild(d);
   }
   const domReady = document.readyState === "loading" ? new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve();
-  Promise.all([ready, domReady]).then(() => { loadUi(); vaultPanel(); storageStatus(); }, fail);
+  Promise.all([ready, domReady]).then(() => { watchImgs(); loadUi(); vaultPanel(); storageStatus(); }, fail);
 
   /* ---- PWA: service worker + update prompt --------------------------------
      sw.js precaches the versioned shell (offline start). A new build installs

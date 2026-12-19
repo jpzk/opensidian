@@ -22,6 +22,7 @@ pub mod filerec;
 pub mod graphcfg;
 pub mod graphq;
 pub mod html;
+pub mod imgserve;
 pub mod i18n;
 pub mod index;
 pub mod links;

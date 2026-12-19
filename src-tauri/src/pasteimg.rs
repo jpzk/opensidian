@@ -38,7 +38,9 @@ use crate::{note_path_in, note_rel, safe_rel, vaultfs};
 // the file-system half: confinement by canonicalize, O_NOFOLLOW mkdir, O_CREAT|O_EXCL create.
 use opensidian_core::drop::cand_names;
 use opensidian_core::pasteimg as pcore;
-pub use opensidian_core::pasteimg::{stamp, PasteErr, Pasted, MAX_PASTE_BYTES};
+pub use opensidian_core::pasteimg::{stamp, PasteErr, Pasted};
+#[cfg(test)]
+use opensidian_core::pasteimg::MAX_PASTE_BYTES;
 
 /// attachmentFolderPath -> the vault-relative folder ("" = the vault root) for
 /// a note at `note_rel` (`sub/N.md`). None = a value we refuse (traversal,

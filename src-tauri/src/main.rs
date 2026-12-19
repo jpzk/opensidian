@@ -435,14 +435,7 @@ fn note_path_in(root: &Path, name: &str, create: bool) -> Option<PathBuf> {
 ///     (default-src 'self'), and navigation to it is refused (nav_allowed);
 ///   - the SVG response itself carries `SVG_CSP` (below), a sandbox with no
 ///     script and no network, so even opened as a document it is inert.
-const IMG_TYPES: [(&str, &str); 6] = [
-    ("png", "image/png"),
-    ("jpg", "image/jpeg"),
-    ("jpeg", "image/jpeg"),
-    ("gif", "image/gif"),
-    ("webp", "image/webp"),
-    ("svg", "image/svg+xml"),
-];
+const IMG_TYPES: [(&str, &str); 6] = opensidian_core::imgserve::IMG_TYPES;
 
 /// The Content-Security-Policy every SVG response carries (see IMG_TYPES): no
 /// script, no network, no frames; only its own inline styles and data: images
@@ -512,21 +505,7 @@ fn drop_rule(ext: &str) -> Option<(u64, &'static [u8], bool)> {
 /// any containment check — decode-after-validate is exactly how `%2e%2e%2f`
 /// becomes the escape.
 fn pct_decode(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            let hi = (*b.get(i + 1)? as char).to_digit(16)?;
-            let lo = (*b.get(i + 2)? as char).to_digit(16)?;
-            out.push((hi * 16 + lo) as u8);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
+    opensidian_core::imgserve::pct_decode(s)
 }
 
 /// R29.5 containment: a vault-relative image target -> the canonical file to
