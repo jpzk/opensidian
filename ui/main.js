@@ -6859,6 +6859,7 @@ let delPending = null;
 function say(msg, src) {                     // R34.12/R34.13: a refusal is VISIBLE
   const b = $("notice");
   b.textContent = msg;
+  b.classList.remove("ostpl-n");               // goal tpl-parity: only a Templater notice sits top right (templates.js terr)
   b.hidden = !msg;
   noticeTxt = msg || "";
   noticeSrc = msg ? (src || "") : "";

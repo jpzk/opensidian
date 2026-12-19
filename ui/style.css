@@ -3073,6 +3073,8 @@ html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
 /* goal tpl-ui: the Templates dialogs (ui/templates.js): template picker, prompt, suggester, file-operation confirmation */
 .ostpl-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: min(100px, 10vh);
   box-sizing: border-box; overflow-y: auto }
+/* PARITY sbs review: a stock .modal (prompt, multi suggester, confirm dialogs) sits centred in the window; a suggest .prompt (picker, suggester) stays near the top */
+.ostpl-bg.ostpl-center { padding: 8px 0 } .ostpl-bg.ostpl-center > .ostpl-modal { margin: auto 0 } /* auto margins: centred, yet a tall modal still scrolls from its top */
 /* PR #620 review: bounded to the viewport; the list / ops list shrink so the buttons stay reachable on short windows */
 .ostpl-modal { width: 520px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
   border-radius: 8px; padding: 16px 18px 14px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome);
@@ -3142,6 +3144,8 @@ textarea.templater-prompt-input { min-height: 0 }
 .ostpl-modal button:disabled { opacity: .5; cursor: default }
 /* the "Templater error" notice: bold head, one line per entry (#notice is a block; <br> breaks) */
 #notice .notice-message b { font-weight: 700 }
+/* PARITY sbs review (6.1/6.2): stock shows the Templater notice top right under the title bar, 13px (as #updtoast) */
+#notice.ostpl-n { top: 48px; bottom: auto !important; font-size: 13px }   /* !important: beats the 2-id "#saveerr ~ #notice" bottom offset */
 /* settings: drill-down rows, sub-pages, the disabled custom-JS sections, the credit line */
 .srow.ostpl-drill { cursor: pointer }
 .ostpl-chev { font-size: 20px; color: var(--text-muted, var(--text-chrome-muted)); padding: 0 6px }

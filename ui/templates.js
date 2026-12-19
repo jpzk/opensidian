@@ -183,7 +183,7 @@ var TPL = null;
   }
 
   /* ---- PARITY 4.7 / 6.1 / 6.2: ONE notice family. Bold "Templater error" + ":" then one line per entry (stock's
-     notice look, bottom right, about 6 s). The detail stock sends to the console goes to the console here too. ---- */
+     notice look, TOP right under the title bar like every stock notice, 13px, about 6 s). The detail stock sends to the console goes to the console here too. ---- */
   const L_PARSE = () => [tk("tpl-err-parse", "Template parsing error, aborting."), tk("tpl-err-console", "Check console for more information")];
   function terr(kind, lines, why, detail) {
     st.last = kind; st.why = why || "-";
@@ -196,7 +196,7 @@ var TPL = null;
       const s = document.createElement("b"); s.textContent = head;
       m.append(s, document.createTextNode(":"));
       for (const l of lines) m.append(document.createElement("br"), document.createTextNode(l));
-      b.replaceChildren(m);
+      b.replaceChildren(m); b.classList.add("ostpl-n");
     }
     try { clearTimeout(noticeT); noticeT = setTimeout(() => { const n = document.getElementById("notice"); if (n) n.hidden = true; }, 6000); } catch (_) {}
     ut();
@@ -228,7 +228,7 @@ var TPL = null;
   /* a stock .modal (title, x close button) or a stock suggest .prompt (no title), inside a dimmed container */
   function shell(kind, title, cls, prompt) {
     close(null);
-    const bg = document.createElement("div"); bg.className = "ostpl-bg modal-container mod-dim" + (cls ? " " + cls : "");
+    const bg = document.createElement("div"); bg.className = "ostpl-bg modal-container mod-dim" + (prompt ? "" : " ostpl-center") + (cls ? " " + cls : "");
     const card = document.createElement("div"); card.className = prompt ? "ostpl-modal ostpl-prompt prompt" : "ostpl-modal modal";
     card.setAttribute("role", "dialog"); card.setAttribute("aria-modal", "true"); card.dataset.tpl = kind;
     if (!prompt) {
