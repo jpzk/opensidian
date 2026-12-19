@@ -44,6 +44,49 @@ pub(crate) fn vault_files(root: &Path) -> Vec<String> {
     out
 }
 
+/// #626 explorer sort: (vault path, modified ms, created ms) of every non-hidden regular file — the same
+/// walk and boundary as vault_files (no symlink followed or listed, dot entries skipped). "Created" is the
+/// birth time the reference app sorts by (recon EXS: creation order, not st_ctime); where the filesystem has
+/// none it falls back to the change time (unix) or the modified time, as the reference's runtime does.
+/// Read-only: lstat of each listed entry, nothing opened.
+pub(crate) fn file_times_in(root: &Path) -> Vec<(String, f64, f64)> {
+    fn ms(t: std::io::Result<std::time::SystemTime>) -> Option<f64> {
+        let d = t.ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(d.as_secs_f64() * 1000.0)
+    }
+    let mut out = Vec::new();
+    vaultfs::walk_tree(root, vaultfs::MAX_WALK_DEPTH, |e, _| {
+        let Some(n) = e.name.to_str() else { return false };
+        if n.starts_with('.') {
+            return false;
+        }
+        let Some(ft) = e.ft else { return false };
+        if ft.is_dir() {
+            return true;
+        }
+        if !ft.is_file() || e.rel.to_str().is_none() {
+            return false;
+        }
+        let Ok(m) = std::fs::symlink_metadata(&e.path) else { return false };
+        if !m.file_type().is_file() {
+            return false; // swapped for a link / dir since the listing: not listed
+        }
+        let mt = ms(m.modified()).unwrap_or(0.0);
+        #[cfg(unix)]
+        let fallback = {
+            use std::os::unix::fs::MetadataExt;
+            m.ctime() as f64 * 1000.0 + (m.ctime_nsec() as f64 / 1e6)
+        };
+        #[cfg(not(unix))]
+        let fallback = mt;
+        let bt = ms(m.created()).unwrap_or(fallback);
+        out.push((vaultfs::rel_slash(&e.rel), mt, bt));
+        false
+    });
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
 fn is_md(p: &str) -> bool {
     p.ends_with(".md") // a note is exactly "x.md" (qs_files lists "Up.MD" as a file)
 }
@@ -548,6 +591,28 @@ mod tests {
             assert!(copy_file_in(&root, &mut ix, "ln.txt").is_err(), "followed a symlink");
             assert!(!root.join("ln 1.txt").exists());
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #626: every listed file with its modified and created time; hidden entries and links are not listed
+    #[test]
+    fn file_times_lists_files_with_times() {
+        let root = std::env::temp_dir().join(format!("opensidian-times626-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("sub/deep")).unwrap();
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        for p in ["a.md", "sub/b.png", "sub/deep/c.canvas", ".hidden.md", ".obsidian/app.json"] {
+            std::fs::write(root.join(p), "x").unwrap();
+        }
+        let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_780_000_000);
+        std::fs::File::options().write(true).open(root.join("a.md")).unwrap().set_modified(t).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("a.md"), root.join("ln.md")).unwrap();
+        let got = file_times_in(&root);
+        let names: Vec<&str> = got.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(names, ["a.md", "sub/b.png", "sub/deep/c.canvas"]);
+        assert_eq!(got[0].1, 1_780_000_000_000.0, "modified ms");
+        assert!(got.iter().all(|x| x.2 > 0.0), "a created time for every file");
         let _ = std::fs::remove_dir_all(&root);
     }
 }
