@@ -3070,6 +3070,107 @@ html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
   background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
 .oscal-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
 .oscal-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+/* goal tpl-ui: the Templates dialogs (ui/templates.js): template picker, prompt, suggester, file-operation confirmation */
+.ostpl-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: min(100px, 10vh);
+  box-sizing: border-box; overflow-y: auto }
+/* PARITY sbs review: a stock .modal (prompt, multi suggester, confirm dialogs) sits centred in the window; a suggest .prompt (picker, suggester) stays near the top */
+.ostpl-bg.ostpl-center { padding: 8px 0 } .ostpl-bg.ostpl-center > .ostpl-modal { margin: auto 0 } /* auto margins: centred, yet a tall modal still scrolls from its top */
+/* PR #620 review: bounded to the viewport; the list / ops list shrink so the buttons stay reachable on short windows */
+.ostpl-modal { width: 520px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
+  border-radius: 8px; padding: 16px 18px 14px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome);
+  max-height: calc(100vh - min(100px, 10vh) - 16px); display: flex; flex-direction: column; overflow: hidden }
+.ostpl-modal > * { flex-shrink: 0 }
+.ostpl-modal > .ostpl-list, .ostpl-modal > .ostpl-ops { flex: 0 1 auto; min-height: 0 }
+@media (max-height: 420px) { .ostpl-bg { padding-top: 8px } .ostpl-modal { max-height: calc(100vh - 16px) } }
+/* PR #620 review: folder-template rows wrap and shrink on narrow panes */
+.srow.ostpl-ftrow { flex-wrap: wrap }
+.srow.ostpl-ftrow > .sinfo { flex: 1 1 100% }
+.srow.ostpl-ftrow > input.sctl { flex: 1 1 120px; min-width: 0; width: auto !important }
+.ostpl-modal .modal-title { font-size: 16px; font-weight: 600; margin-bottom: 10px; overflow-wrap: anywhere }
+.ostpl-modal .modal-content { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere }
+.ostpl-modal .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px }
+.ostpl-modal button { height: 30px; padding: 0 16px; border: 0; border-radius: 5px; cursor: pointer; font-size: 13px;
+  background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.ostpl-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
+.ostpl-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.ostpl-input { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 6px 8px; font: inherit; font-size: 14px; border-radius: 5px;
+  border: 1px solid var(--background-modifier-border, var(--border)); background: var(--background-primary, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+textarea.ostpl-input { min-height: 90px; resize: vertical }
+.ostpl-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.ostpl-list { max-height: 320px; overflow-y: auto; margin-top: 8px }
+.ostpl-item { padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 14px; overflow-wrap: anywhere }
+.ostpl-item.is-selected, .ostpl-item:hover { background: var(--background-modifier-hover, var(--border)) }
+.ostpl-item.ostpl-picked { font-weight: 600 }
+.ostpl-empty { padding: 6px 10px; color: var(--text-muted, var(--text-chrome-muted)); font-size: 13px }
+.ostpl-ops { margin: 10px 0 0; padding-inline-start: 20px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto }
+.ostpl-coexist { padding: 8px 0 4px }
+/* goal tpl-parity (PARITY 3.1 / 4.1 / 4.4 / 4.6): Templater's dialogs. A stock .modal is 560px with an x close button
+   top right; the picker / suggester is a stock suggest .prompt (input with a clear button, results, no title, no
+   footer) — the same card as the quick switcher (#mbox) */
+.ostpl-modal.modal { width: 560px; position: relative; padding: 20px 24px 18px }
+.ostpl-modal .modal-close-button { position: absolute; top: 10px; inset-inline-end: 12px; width: 24px; height: 24px; line-height: 22px; text-align: center;
+  font-size: 20px; border-radius: 4px; cursor: pointer; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-modal .modal-close-button:hover { background: var(--background-modifier-hover, var(--border)); color: var(--text-normal, var(--text-chrome)) }
+.ostpl-modal.modal .modal-title { font-size: 20px; font-weight: 700; margin: 0 24px 14px 0 }
+.ostpl-modal.ostpl-prompt { width: 520px; padding: 0; border-color: var(--prompt-border-color, var(--border)) }
+.ostpl-prompt .prompt-input-container { position: relative; flex-shrink: 0 }
+.ostpl-prompt .prompt-input { margin: 0; border: 0; border-radius: 0; border-bottom: 1px solid var(--border); padding: 10px 34px 10px 14px; background: var(--bg-base) }
+.ostpl-prompt .prompt-input:focus { box-shadow: none; border-bottom-color: var(--border) }
+.ostpl-prompt .prompt-input::placeholder { color: var(--input-placeholder-color, var(--text-faint)) }
+.ostpl-prompt .search-input-clear-button { position: absolute; inset-inline-end: 10px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; cursor: pointer;
+  border-radius: 50%; background: var(--text-faint, var(--text-chrome-faint)); opacity: .6 }
+.ostpl-prompt .search-input-clear-button::before { content: "×"; display: block; text-align: center; line-height: 16px; font-size: 13px; color: var(--bg-base) }
+.ostpl-prompt .search-input-clear-button[hidden] { display: none }
+.ostpl-prompt .prompt-results { margin: 0; padding: 4px; max-height: 320px }
+.ostpl-prompt .suggestion-item { font-size: 13px; padding: 6px 10px; color: var(--text-chrome) }
+.ostpl-prompt .suggestion-item:hover:not(.is-selected) { background: none }
+.ostpl-prompt .suggestion-item.is-selected { background: var(--background-modifier-hover) }
+.ostpl-prompt .suggestion-highlight, .templater-multisuggester-modal .suggestion-highlight { font-weight: 700; color: var(--text-normal, var(--text-chrome)) }
+.ostpl-prompt .suggestion-empty { padding: 8px 14px; color: var(--text-muted, var(--text-chrome-muted)); font-size: 13px }
+.ostpl-modal .templater-prompt-input { margin-top: 0 }
+textarea.templater-prompt-input { min-height: 0 }
+.ostpl-chips { display: flex; flex-direction: column; gap: 4px }
+.ostpl-chip { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; border-radius: 4px; background: var(--background-modifier-hover, var(--border)); font-size: 13px }
+.ostpl-chip-x { cursor: pointer; padding: 0 4px; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-modal .setting-item.ostpl-field { display: flex; gap: 16px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--background-modifier-border, var(--border)) }
+.ostpl-field .setting-item-info { flex: 1 1 auto }
+.ostpl-field .setting-item-name { font-size: 14px }
+.ostpl-field .setting-item-description { font-size: 12px; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-field .ostpl-input { width: 214px; flex: 0 0 auto; margin-top: 0 }
+.ostpl-modal p { margin: 0 0 14px; font-size: 15px; line-height: 1.45 }
+.ostpl-warn, .ostpl-modal .mod-warning { color: var(--text-warning, rgb(236, 117, 0)) }
+.ostpl-trigfoot { align-items: center }
+.ostpl-trigfoot .ostpl-ack { margin-inline-end: auto; font-size: 15px; display: flex; align-items: center; gap: 8px }
+.ostpl-modal button:disabled { opacity: .5; cursor: default }
+/* the "Templater error" notice: bold head, one line per entry (#notice is a block; <br> breaks) */
+#notice .notice-message b { font-weight: 700 }
+/* PARITY sbs review (6.1/6.2): stock shows the Templater notice top right under the title bar, 13px (as #updtoast) */
+#notice.ostpl-n { top: 48px; bottom: auto !important; font-size: 13px }   /* !important: beats the 2-id "#saveerr ~ #notice" bottom offset */
+/* settings: drill-down rows, sub-pages, the disabled custom-JS sections, the credit line */
+.srow.ostpl-drill { cursor: pointer }
+.ostpl-chev { font-size: 20px; color: var(--text-muted, var(--text-chrome-muted)); padding: 0 6px }
+.ostpl-subhead { display: flex; align-items: center; gap: 10px; margin: 8px 0 12px }
+.ostpl-back, .ostpl-plus { cursor: pointer; font-size: 20px; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 4px; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-back:hover, .ostpl-plus:hover { background: var(--background-modifier-hover, var(--border)) }
+.ostpl-subtitle { font-weight: 600 }
+.ostpl-addbar { display: flex; justify-content: flex-end; margin-bottom: 8px }
+.ostpl-subempty { padding: 10px 0 }
+.ostpl-modes { margin: 4px 0 0; padding-inline-start: 18px }
+.ostpl-code { font-family: var(--font-monospace, monospace); font-size: .9em }
+.ostpl-credit { margin: 18px 0 8px; text-align: center }
+.ostpl-select { min-width: 120px }
+/* goal tpl-parity (PARITY 6.3): <% %> highlighting in edit mode, Templater 2.26.0's computed colours (light / dark).
+   Interpolation tags bold teal, execution tags bold amber, properties amber, strings green, operators red,
+   punctuation = the text colour; the command in the monospace stack on the editor background */
+.cm-templater-command { font-family: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); background-color: var(--background-primary, transparent) }
+.cm-templater-tag { font-weight: 700 }
+.cm-templater-interp-tag { color: rgb(0, 191, 188) }
+.cm-templater-exec-tag { color: rgb(224, 172, 0) }
+.cm-templater-property { color: rgb(224, 172, 0) }
+.cm-templater-string { color: rgb(8, 185, 78) }
+.cm-templater-operator { color: rgb(233, 49, 71) }
+body.theme-dark .cm-templater-interp-tag { color: rgb(83, 223, 221) }
+body.theme-dark .cm-templater-exec-tag, body.theme-dark .cm-templater-property { color: rgb(224, 222, 113) }
 .oscal-preview { position: fixed; z-index: 65; pointer-events: none; max-height: 50vh; overflow: hidden; box-sizing: border-box; padding: 10px 12px; border-radius: 6px;
   background: var(--background-primary, var(--bg-elevated)); border: 1px solid var(--background-modifier-border, var(--border)); box-shadow: 0 4px 14px var(--shadow-popover); color: var(--text-normal, var(--text-chrome)) }
 .oscal-preview-title { font-weight: 600; margin-bottom: 6px }

@@ -213,6 +213,7 @@
     if (id === "core-file-recovery" && frPlugin()) return showCorePane(id);   // goal fh098; #425: group entry while on + the row gear
     if (id === "core-excalidraw" && excalPlugin()) return showCorePane(id);   // goal excal-core: group entry while on + the row gear
     if (id === "core-calendar" && calPlugin()) return showCorePane(id);   // goal cal-core: group entry while on + the row gear
+    if (id === "core-templates" && tplPlugin()) return showCorePane(id);   // goal tpl-ui: group entry while on + the row gear
     closeSpMenu();
     let t;
     if (id === "community") t = builtinOf("community");
@@ -427,6 +428,7 @@
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
     excalidraw: ["Excalidraw", "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access."],   // goal excal-core: off by default
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
+    templates: ["Templater", "Create and use templates."],   // goal tpl-ui/tpl-parity: named as the Templater plugin it matches; a-z after File recovery; localized in coreList (tpl-name, tpl-core-desc)
     "agent-access": ["MCP", "Let AI agents like Claude Code use this vault over MCP."],   // #562: named MCP, one-line description; localized in coreList (agent-nav, agent-core-desc)
   };
   /* agent access (MCP) as a core plugin. Its on/off is THIS vault's served switch in the app config
@@ -458,11 +460,11 @@
   }
   /* #425: the options pane of a core plugin, or null: Canvas always has one, Daily notes / File recovery once
      their config reader is up (p.cfg); Audio recorder has none (like stock). corePane(id) = its pane id */
-  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", excalidraw: "core-excalidraw", "file-recovery": "core-file-recovery", calendar: "core-calendar", [AGENT_CORE]: "agent" };
+  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", excalidraw: "core-excalidraw", "file-recovery": "core-file-recovery", calendar: "core-calendar", templates: "core-templates", [AGENT_CORE]: "agent" };
   function corePane(cid, p) {
     const pid = CORE_PANE[cid] || null;
     if (!pid || p === undefined) return pid;
-    return cid === "canvas" || cid === "excalidraw" || cid === "calendar" || (p && p.cfg) ? pid : null;   // goal cal-core: the Calendar pane reads CAL itself
+    return cid === "canvas" || cid === "excalidraw" || cid === "calendar" || cid === "templates" || (p && p.cfg) ? pid : null;   // goal cal-core: the Calendar pane reads CAL itself
   }
   // #425: coreList() as CORE_SPLIT items ({ id, p, name, desc, on, pane })
   const coreInfo = () => coreList().map(([id, p, name, desc]) => ({ id, p, name, desc, on: !!p.enabled, pane: corePane(id, p) }));
@@ -470,7 +472,7 @@
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : ps[id]])
       .filter(([id, p]) => p && (id === AGENT_CORE || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // #562: the MCP row in every locale
+      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // #562: the MCP row in every locale
   }
   async function act(f) {
     if (busy) return; busy = true;
@@ -483,6 +485,7 @@
     else if (settingsOpen && sPane === "core-file-recovery") showCorePane(sPane);   // goal fh098
     else if (settingsOpen && sPane === "core-excalidraw") showCorePane(sPane);   // goal excal-core
     else if (settingsOpen && sPane === "core-calendar") showCorePane(sPane);   // goal cal-core
+    else if (settingsOpen && sPane === "core-templates") showCorePane(sPane);   // goal tpl-ui
     if (typeof refreshTree === "function") refreshTree().catch(() => {});   // canvas on/off: .canvas rows follow
     const n = document.getElementById("snav"); if (n && n.dataset.built === "1") nav(n);
     if (settingsOpen && typeof updateTitle === "function") updateTitle();   // #425: the census repaints the nav just rebuilt (Core plugins group)
@@ -742,7 +745,7 @@
     leaveTab(); closeSpMenu();
     const pg = clearPage(id, "rows");
     // af-fix 2b: no extra heading — the page keeps develop's layout so its last row (zoom threshold) stays on screen
-    if (id === "core") buildCore(pg); else if (id === "core-excalidraw") buildExcalPage(pg); else if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else if (id === "core-calendar") buildCalPage(pg); else buildCanvasPage(pg);
+    if (id === "core") buildCore(pg); else if (id === "core-excalidraw") buildExcalPage(pg); else if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else if (id === "core-calendar") buildCalPage(pg); else if (id === "core-templates") buildTplPage(pg); else buildCanvasPage(pg);
     if (typeof updateTitle === "function") updateTitle();
     return true;
   }
@@ -994,6 +997,19 @@
     const n = CAL.buildSettings(pg, { el, row, toggle, rebuild });
     sRowsShown = n; sEnabledShown = n;
   }
+  /* ---- goal tpl-ui: the Templates options pane (core-templates), built by ui/templates.js (TPL.buildSettings) with
+     this file's row / toggle helpers. Census while it is open: [tplsp=<ctl>:x,y,<value>] */
+  const tplPlugin = () => { const ip = host.app.internalPlugins; return window.TPL && ip && ip.plugins && ip.plugins.templates || null; };
+  function buildTplPage(pg) {
+    if (!tplPlugin()) return;
+    const rebuild = () => {
+      if (typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "core-templates") return;
+      const st = pg.scrollTop; pg.innerHTML = ""; buildTplPage(pg); pg.scrollTop = st;
+      if (typeof updateTitle === "function") updateTitle();
+    };
+    const n = TPL.buildSettings(pg, { el, row, toggle, rebuild });
+    sRowsShown = n; sEnabledShown = n;
+  }
   /* af-fix 2b: the board's settings control (canvas-nav.js) opens Settings on the Canvas pane; closing
      Settings puts back the pane it had before, so ctrl+, never lands on a pane the nav does not list */
   let cvPrevPane = null;
@@ -1010,6 +1026,7 @@
     else if (sPane === "core-daily-notes") { sPane = dnPrevPane || "core"; dnPrevPane = null; }   // issue #115; #425: the Core plugins pane holds its gear
     else if (sPane === "core-file-recovery") { sPane = frPrevPane || "core"; frPrevPane = null; }   // goal fh098; #425: the Core plugins pane holds its gear
     else if (sPane === "core-calendar") sPane = "core";   // goal cal-core: the Core plugins pane holds its gear
+    else if (sPane === "core-templates") sPane = "core";   // goal tpl-ui: same
   }
   function coreTok() {
     let t = "";
@@ -1063,6 +1080,13 @@
       const xs = document.querySelector("#spage .toggle[data-exset=net]");
       if (xs) t += " [exset:net=" + (xs.classList.contains("on") ? 1 : 0) + "@" + ctr(xs) + "]";
       t += exTok();   // goal excal-settings
+    } else if (sPane === "core-templates") {   // goal tpl-ui: [tplsp=<ctl>:x,y,<value or on/off>]
+      for (const d of document.querySelectorAll("#spage [data-tplsp]")) t += " [tplsp=" + d.dataset.tplsp + ":" + ctr(d) + "," + String(d.tagName === "INPUT" || d.tagName === "SELECT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? "on" : "off") : "").replace(/[\]|[]/g, "") + "]";
+      // goal tpl-parity (PARITY 5.1): the painted row labels and section heads in order, the sub-page title, the credit line
+      const cl = s => String(s || "").replace(/[\]|[;]/g, "_").slice(0, 60);
+      t += " [tplsl:" + [...document.querySelectorAll("#spage .slabel, #spage .ssec, #spage .ostpl-subtitle")].map(e => (e.classList.contains("ssec") ? "#" : "") + cl(e.textContent)).join(";") + "]";
+      const cr = document.querySelector("#spage .ostpl-credit"), om = document.querySelector("#spage .ostpl-omit .sdesc");
+      t += " [tplsx:credit=" + cl(cr && cr.textContent) + "|omit=" + cl(om && om.textContent) + "|omitn=" + document.querySelectorAll("#spage .ostpl-omit.dis").length + "]";
     } else if (sPane === "core-calendar") {   // goal cal-core
       t += window.CAL ? CAL.settingsTok() : "";
     } else if (sPane === "core-file-recovery") {

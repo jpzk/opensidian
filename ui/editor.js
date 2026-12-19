@@ -2917,6 +2917,14 @@ Object.assign(Ed, {
      built (mount, setText) and pushed to open views by PX.reconfigure */
   PX: CMs && CMs.Compartment ? new CMs.Compartment() : null,
   pxExt() { return []; },
+  /* goal tpl-parity (PARITY 6.3): the Templater core plugin's <% %> highlighting (ui/templates.js TPL.hlExt) in its own
+     compartment per view; TPL calls Ed.tplHlSync when the plugin or its "Syntax highlighting" settings change */
+  TPLC: CMs && CMs.Compartment ? new CMs.Compartment() : null,
+  tplHlExt() { try { return typeof TPL !== "undefined" && TPL && TPL.hlExt ? TPL.hlExt() : []; } catch (_) { return []; } },
+  tplHlSync() {
+    if (!Ed.TPLC || typeof groups !== "function") return;
+    for (const g of groups()) { const v = g && g.view; if (v && v.cm && v._tplI != null) { try { v.cm.dispatch({ effects: Ed.TPLC.reconfigure(Ed.tplHlExt()) }); } catch (_) {} } }
+  },
   /* ---------- model ---------- */
   lines(g) {
     const v = g.view, cm = v && v.cm;
@@ -2986,6 +2994,7 @@ Object.assign(Ed, {
     if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // editor-api: the fresh state carries the CURRENT plugin extensions
     if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
     if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
+    if (v._tplI != null) v._ext[v._tplI] = Ed.TPLC.of(Ed.tplHlExt());   // goal tpl-parity: and the CURRENT Templater highlighting
     v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
     v._fresh = load ? v.cm.state : null;
     v._Ld = null; v._snap = null;
@@ -3376,6 +3385,7 @@ Object.assign(Ed, {
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
     v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
     v._fhI = v._ext.length; v._ext.push(Ed.fhMountExt());   // fold-heading: arrows + fold state compartment (Ed.setFoldHeading swaps it live)
+    if (Ed.TPLC) { v._tplI = v._ext.length; v._ext.push(Ed.TPLC.of(Ed.tplHlExt())); }   // goal tpl-parity: <% %> highlighting (ui/templates.js), swapped live by Ed.tplHlSync
     const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc: (v.lines || [""]).join("\n"), extensions: v._ext }) });
     Ed.styleOnce();
     const lp = v.lp;
