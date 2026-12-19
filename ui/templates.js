@@ -426,7 +426,9 @@ var TPL = null;
     head(tk("tpl-sh-auto", "Automatic templates"));
     const live = templaterLive();
     if (live) { const d = h.el("div", "sdesc ostpl-coexist", tk("tpl-coexist", "The community Templater plugin is enabled in this vault, so it handles new notes. The automatic templates below stay off to avoid rendering a note twice.")); d.dataset.tplsp = "coexist"; c.appendChild(d); }
-    const tg = h.toggle(!!rec.trigger, () => { setRec({ trigger: !rec.trigger }).then(() => h.rebuild()); });
+    // coexistence: while the community Templater runs here the switch is inert (onCreated also refuses), so a click
+    // cannot arm a second renderer behind the user's back
+    const tg = h.toggle(!!rec.trigger && !live, () => { if (live) return; setRec({ trigger: !rec.trigger }).then(() => h.rebuild()); });
     tg.dataset.tplsp = "trigger";
     r(tk("tpl-set-trigger", "Trigger on new note creation"), tk("tpl-set-trigger-desc", "Render templates when you create a note in this app: a folder template for an empty note, or the note itself when it contains template commands. Off by default. Saved on this device only, never in the vault, and never applied to files that arrive by sync."), tg)
       .classList.toggle("dis", live);
