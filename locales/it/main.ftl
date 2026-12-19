@@ -99,7 +99,11 @@ set-interface-zoom-level-desc = Controlla il livello di zoom generale dell'app.
 set-interface-native-menus = Menu nativi
 set-interface-native-menus-desc = I menu di tutta l'app seguiranno il sistema operativo. Non saranno influenzati dal tuo tema.
 set-interface-window-frame-style = Stile della cornice della finestra
-set-interface-window-frame-style-desc = Determina lo stile della barra del titolo delle finestre di Opensidian. Richiede un riavvio completo per avere effetto.
+set-interface-window-frame-style-desc = 
+    Determina lo stile della barra del titolo delle finestre di Opensidian. Richiede un riavvio completo per avere effetto.
+set-interface-window-frame-style-opensidian = Cornice Opensidian
+set-interface-window-frame-style-native = Cornice nativa
+set-interface-window-frame-style-hidden = Nascosta (predefinita)
 set-interface-open-settings-in-new-window = Apri le impostazioni in una nuova finestra
 set-interface-open-settings-in-new-window-desc = Apri le impostazioni in una finestra separata invece che all'interno dell'app.
 set-editor-default-view-for-new-tabs = Vista predefinita per le nuove schede

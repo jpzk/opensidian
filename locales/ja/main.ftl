@@ -98,7 +98,11 @@ set-interface-zoom-level-desc = アプリ全体の拡大率を調整します。
 set-interface-native-menus = ネイティブメニュー
 set-interface-native-menus-desc = アプリ内のメニューが OS の見た目になり、テーマの影響を受けなくなります。
 set-interface-window-frame-style = ウィンドウフレームのスタイル
-set-interface-window-frame-style-desc = Opensidian のウィンドウのタイトルバーの見た目を決めます。反映するにはアプリの再起動が必要です。
+set-interface-window-frame-style-desc = 
+    Opensidian ウィンドウのタイトルバーのスタイルを決定します。完全な再起動が必要です。
+set-interface-window-frame-style-opensidian = Opensidianフレーム
+set-interface-window-frame-style-native = ネイティブフレーム
+set-interface-window-frame-style-hidden = 非表示（デフォルト）
 set-interface-open-settings-in-new-window = 設定を新しいウィンドウで開く
 set-interface-open-settings-in-new-window-desc = 設定をアプリ内ではなく専用のウィンドウで開きます。
 set-editor-default-view-for-new-tabs = 新しいタブの既定ビュー

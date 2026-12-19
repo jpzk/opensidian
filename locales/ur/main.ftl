@@ -99,7 +99,11 @@ set-interface-zoom-level-desc = ایپ کے مجموعی زوم لیول کو ک
 set-interface-native-menus = نیٹو مینو
 set-interface-native-menus-desc = پوری ایپ کے مینو آپریٹنگ سسٹم کے مطابق ہوں گے۔ ان پر آپ کی تھیم کا اثر نہیں ہوگا۔
 set-interface-window-frame-style = ونڈو فریم کا انداز
-set-interface-window-frame-style-desc = Opensidian ونڈوز کی ٹائٹل بار کا انداز طے کرتا ہے۔ اثر کے لیے مکمل ری اسٹارٹ ضروری ہے۔
+set-interface-window-frame-style-desc = 
+    Opensidian کی ونڈوز کے ٹائیٹل بار کا انداز متعین کرتا ہے۔ اثر کے لیے مکمل ری اسٹارٹ درکار ہے۔
+set-interface-window-frame-style-opensidian = Opensidian فریم
+set-interface-window-frame-style-native = مقامی فریم
+set-interface-window-frame-style-hidden = پوشیدہ (ڈیفالٹ)
 set-interface-open-settings-in-new-window = سیٹنگز نئی ونڈو میں کھولیں
 set-interface-open-settings-in-new-window-desc = سیٹنگز کو ایپ کے اندر کے بجائے الگ ونڈو میں کھولیں۔
 set-editor-default-view-for-new-tabs = نئے ٹیبز کا ڈیفالٹ ویو

@@ -99,7 +99,11 @@ set-interface-zoom-level-desc = سطح کلی بزرگ‌نمایی برنامه
 set-interface-native-menus = منوهای بومی
 set-interface-native-menus-desc = منوها در سراسر برنامه با سیستم‌عامل هماهنگ می‌شوند و از پوستهٔ شما تأثیر نمی‌پذیرند.
 set-interface-window-frame-style = سبک قاب پنجره
-set-interface-window-frame-style-desc = سبک نوار عنوان پنجره‌های Opensidian را تعیین می‌کند. برای اعمال، راه‌اندازی مجدد کامل لازم است.
+set-interface-window-frame-style-desc = 
+    سبک نوار عنوان پنجره‌های Opensidian را تعیین می‌کند. نیاز به راه‌اندازی مجدد کامل برای اعمال دارد.
+set-interface-window-frame-style-opensidian = قاب Opensidian
+set-interface-window-frame-style-native = قاب بومی
+set-interface-window-frame-style-hidden = پنهان (پیش‌فرض)
 set-interface-open-settings-in-new-window = باز کردن تنظیمات در پنجرهٔ جدید
 set-interface-open-settings-in-new-window-desc = تنظیمات به‌جای جاسازی در برنامه، در پنجرهٔ جداگانه‌ای باز شود.
 set-editor-default-view-for-new-tabs = نمای پیش‌فرض برای زبانه‌های جدید

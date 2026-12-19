@@ -99,7 +99,11 @@ set-interface-zoom-level-desc = يتحكم في مستوى تكبير التطب
 set-interface-native-menus = القوائم الأصلية
 set-interface-native-menus-desc = ستطابق القوائم في أنحاء التطبيق نظام التشغيل، ولن تتأثر بالسمة.
 set-interface-window-frame-style = نمط إطار النافذة
-set-interface-window-frame-style-desc = يحدد نمط شريط العنوان في نوافذ Opensidian. يتطلب إعادة تشغيل كاملة ليسري.
+set-interface-window-frame-style-desc = 
+    يحدد نمط شريط عنوان نوافذ Opensidian. يتطلب إعادة تشغيل كاملة ليسري المفعول.
+set-interface-window-frame-style-opensidian = إطار Opensidian
+set-interface-window-frame-style-native = إطار النظام
+set-interface-window-frame-style-hidden = مخفي (افتراضي)
 set-interface-open-settings-in-new-window = فتح الإعدادات في نافذة جديدة
 set-interface-open-settings-in-new-window-desc = افتح الإعدادات في نافذة مستقلة بدلًا من تضمينها في التطبيق.
 set-editor-default-view-for-new-tabs = العرض الافتراضي لعلامات التبويب الجديدة

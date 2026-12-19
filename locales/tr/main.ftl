@@ -99,7 +99,11 @@ set-interface-zoom-level-desc = Uygulamanın genel yakınlaştırma düzeyini de
 set-interface-native-menus = Yerel menüler
 set-interface-native-menus-desc = Uygulamadaki menüler işletim sistemine uyar. Temandan etkilenmezler.
 set-interface-window-frame-style = Pencere çerçevesi stili
-set-interface-window-frame-style-desc = Opensidian pencerelerinin başlık çubuğu stilini belirler. Etkili olması için uygulamanın tamamen yeniden başlatılması gerekir.
+set-interface-window-frame-style-desc = 
+    Opensidian pencerelerinin başlık çubuğu stilini belirler. Etkili olabilmesi için tam bir yeniden başlatma gerektirir.
+set-interface-window-frame-style-opensidian = Opensidian çerçevesi
+set-interface-window-frame-style-native = Yerel çerçeve
+set-interface-window-frame-style-hidden = Gizli (varsayılan)
 set-interface-open-settings-in-new-window = Ayarları yeni pencerede aç
 set-interface-open-settings-in-new-window-desc = Ayarları uygulamaya gömülü olarak değil, kendi penceresinde aç.
 set-editor-default-view-for-new-tabs = Yeni sekmeler için varsayılan görünüm
