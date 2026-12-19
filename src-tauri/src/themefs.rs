@@ -345,7 +345,7 @@ pub fn load_snippet(root: &Path, label: &str) -> Result<(String, Option<String>)
 // five DESIGN §3 strings verbatim.
 // goal wasm-gaps: the predicate, the strings and the scan types are core themes.rs
 // (shared with the web backend); this file keeps the fd-based, no-follow file access.
-pub use opensidian_core::themes::{ThemeExcluded, ThemesScan};
+pub use opensidian_core::themes::ThemesScan;
 
 /// List theme directories for a vault — the oracle's predicate, verbatim.
 /// `listed` and `excluded` are each sorted bytewise (deterministic; the
@@ -416,8 +416,7 @@ pub fn load_theme(root: &Path, name: &str) -> Result<(String, Option<String>), S
 // them, unchanged, to crates/core themes.rs, so the desktop and the web build inject vault
 // CSS through ONE implementation. plugins.rs (community styles.css) uses it from here too.
 pub use opensidian_core::themes::{
-    bridge_css, declares, derived_defaults_css, is_mask_prop, mask_strip_message, sanitize_css, Sanitized, BRIDGE_ALIASES,
-    DERIVED_DEFAULTS,
+    bridge_css, declares, derived_defaults_css, mask_strip_message, sanitize_css, Sanitized,
 };
 
 // ---------------------------------------------------------------------------
