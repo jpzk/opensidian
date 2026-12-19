@@ -31,93 +31,25 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::{cand_names, note_path_in, note_rel, safe_rel, vaultfs};
-
-/// the paste cap: the same 32 MB the image server and drops use
-pub const MAX_PASTE_BYTES: u64 = crate::MAX_IMG_BYTES;
-
-/// clipboard MIME -> (extension, magic). Stock pastes PNG only (module doc).
-const PASTE_TYPES: [(&str, &str, &[u8]); 1] = [("image/png", "png", b"\x89PNG\r\n\x1a\n")];
-
-#[derive(Debug, PartialEq, serde::Serialize)]
-pub struct Pasted {
-    /// the embed to insert at the cursor
-    pub text: String,
-    /// the vault-relative path that was written
-    pub path: String,
-}
-
-#[derive(Debug, PartialEq)]
-pub enum PasteErr {
-    NoNote,
-    NotImage(String),
-    BadMagic,
-    Empty,
-    TooBig(u64),
-    BadStamp,
-    BadAttachDir,
-    NoFreeName,
-    Io(String),
-}
-
-impl PasteErr {
-    pub fn say(&self) -> String {
-        match self {
-            PasteErr::NoNote => "open a note first".into(),
-            PasteErr::NotImage(m) => format!("{m}: not an image type Opensidian pastes"),
-            PasteErr::BadMagic => "the clipboard image is not a PNG (its content does not match its type)".into(),
-            PasteErr::Empty => "the clipboard image is empty".into(),
-            PasteErr::TooBig(n) => format!("the clipboard image ({} MB) is over the {} MB limit", n / 1048576, MAX_PASTE_BYTES / 1048576),
-            PasteErr::BadStamp => "invalid clock".into(),
-            PasteErr::BadAttachDir => "the attachment folder is not inside the vault".into(),
-            PasteErr::NoFreeName => "no free file name left in the attachment folder".into(),
-            PasteErr::Io(e) => format!("the pasted image could not be saved ({e})"),
-        }
-    }
-}
-
-/// the local wall clock as `YYYYMMDDHHmmss` (moment's format in stock's name).
-/// The Tm crosses the IPC, so every field is range-checked: the stamp becomes
-/// part of a file name and must be exactly 14 digits.
-pub fn stamp(t: &crate::datefmt::Tm) -> Result<String, PasteErr> {
-    let ok = (0..=9999).contains(&t.y) && (1..=12).contains(&t.mo) && (1..=31).contains(&t.d) && t.h < 24 && t.mi < 60 && t.s < 60;
-    if !ok {
-        return Err(PasteErr::BadStamp);
-    }
-    Ok(format!("{:04}{:02}{:02}{:02}{:02}{:02}", t.y, t.mo, t.d, t.h, t.mi, t.s))
-}
+use crate::{note_path_in, note_rel, safe_rel, vaultfs};
+// goal wasm-gaps: the rules (TYPE / CAP / magic / STAMP checks, the attachment folder forms,
+// the collision candidates, the link form, the refusal sentences) live in crates/core
+// pasteimg.rs + drop.rs, shared with the web backend's paste_image over OPFS. This file keeps
+// the file-system half: confinement by canonicalize, O_NOFOLLOW mkdir, O_CREAT|O_EXCL create.
+use opensidian_core::drop::cand_names;
+use opensidian_core::pasteimg as pcore;
+pub use opensidian_core::pasteimg::{stamp, PasteErr, Pasted, MAX_PASTE_BYTES};
 
 /// attachmentFolderPath -> the vault-relative folder ("" = the vault root) for
 /// a note at `note_rel` (`sub/N.md`). None = a value we refuse (traversal,
-/// hidden, absolute beyond the stock "/").
+/// hidden, absolute beyond the stock "/"). The core rule, then this platform's
+/// Path parse of the result (on Windows a `C:\x` or `\\host\x` is not relative).
 pub fn rel_dir(cfg: &str, note_rel: &Path) -> Option<PathBuf> {
-    let w = cfg.trim();
-    if w.is_empty() || w == "/" || w == "." {
+    let d = pcore::rel_dir(cfg, &vaultfs::rel_slash(note_rel))?;
+    if d.is_empty() {
         return Some(PathBuf::new());
     }
-    let (base, rest) = match w.strip_prefix("./") {
-        Some(r) => (note_rel.parent().map(Path::to_path_buf).unwrap_or_default(), r.trim_end_matches('/')),
-        None => (PathBuf::new(), w.trim_matches('/')),
-    };
-    if rest.is_empty() {
-        return Some(base);
-    }
-    let r = safe_rel(rest)?;
-    Some(base.join(r))
-}
-
-/// encodeURI for the markdown-link form (stock: `![](Pasted%20image%20….png)`),
-/// minus `(` `)` which would end the link target
-fn enc_uri(s: &str) -> String {
-    let mut o = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.!~*';/?:@&=+$,#".contains(&b) {
-            o.push(b as char);
-        } else {
-            o.push_str(&format!("%{b:02X}"));
-        }
-    }
-    o
+    safe_rel(&d)
 }
 
 /// THE function: write `bytes` (clipboard type `mime`) into the attachment
@@ -134,21 +66,7 @@ pub fn paste_into(
     md_links: bool,
     taken: &dyn Fn(&str) -> bool,
 ) -> Result<Pasted, PasteErr> {
-    let Some((_, ext, magic)) = PASTE_TYPES.iter().find(|(m, _, _)| *m == mime) else {
-        return Err(PasteErr::NotImage(mime.chars().filter(|c| !c.is_control()).take(64).collect()));
-    };
-    if bytes.is_empty() {
-        return Err(PasteErr::Empty);
-    }
-    if bytes.len() as u64 > MAX_PASTE_BYTES {
-        return Err(PasteErr::TooBig(bytes.len() as u64));
-    }
-    if !bytes.starts_with(magic) {
-        return Err(PasteErr::BadMagic);
-    }
-    if stamp.len() != 14 || !stamp.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(PasteErr::BadStamp);
-    }
+    let ext = pcore::check(mime, bytes, stamp)?;
     write_into(root, Some(note), &format!("Pasted image {stamp}"), ext, bytes, attach_cfg, md_links, taken)
 }
 
@@ -168,7 +86,7 @@ pub fn write_into(
     md_links: bool,
     taken: &dyn Fn(&str) -> bool,
 ) -> Result<Pasted, PasteErr> {
-    if base.is_empty() || base.contains(['/', '\0']) || ext.is_empty() || !ext.bytes().all(|b| b.is_ascii_alphanumeric()) {
+    if !pcore::name_ok(base, ext) {
         return Err(PasteErr::Io("bad attachment name".into()));
     }
     let nrel = match note {
@@ -214,9 +132,7 @@ pub fn write_into(
             return Err(PasteErr::Io(e.to_string()));
         }
         let path = crate::vaultfs::rel_slash(&rel);
-        let target = if taken(&name) { path.clone() } else { name.clone() };
-        let text = if md_links { format!("![]({})", enc_uri(&target)) } else { format!("![[{target}]]") };
-        return Ok(Pasted { text, path });
+        return Ok(Pasted { text: pcore::link_text(&name, &path, taken(&name), md_links), path });
     }
     Err(PasteErr::NoFreeName)
 }
@@ -228,10 +144,7 @@ pub fn app_cfg(root: &Path) -> (String, bool) {
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .unwrap_or_default();
-    (
-        v.get("attachmentFolderPath").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-        v.get("useMarkdownLinks").and_then(|x| x.as_bool()).unwrap_or(false),
-    )
+    pcore::app_cfg_of(&v)
 }
 
 #[cfg(test)]
