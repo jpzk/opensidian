@@ -982,7 +982,13 @@ var TPL = null;
     let t = " [tpl:on=" + (on() ? 1 : 0) + "|trig=" + (rec.trigger ? 1 : 0) + "|ft=" + tget("folder_templates").length + "|rt=" + tget("file_templates").length +
       "|ex=" + tget("ignore_folders_on_creation").length + "|hk=" + tget("enabled_templates_hotkeys").length + "|mode=" + tget("trigger_on_file_creation_mode") +
       "|aj=" + (tget("auto_jump_to_cursor") ? 1 : 0) + "|hl=" + (hlOn() ? 1 : 0) + "|live=" + (templaterLive() ? 1 : 0) +
-      "|last=" + st.last + "|n=" + st.n + "|cur=" + st.cursor + "|focus=" + (st.focus || "-") + "|ops=" + (st.ops || "-") + "|why=" + q(st.why) + "|folder=" + q(folder()) + "|sub=" + (sub || "-") + "]";
+      "|last=" + st.last + "|n=" + st.n + "|cur=" + st.cursor + "|focus=" + (st.focus || "-") + "|ops=" + (st.ops || "-") + "|why=" + q(st.why) + "|folder=" + q(folder()) + "|sub=" + (sub || "-") +
+      "|hlc=" + document.querySelectorAll(".cm-templater-command").length + "|il=" + document.querySelectorAll(".templater-inline").length + "]";
+    // PARITY 2.1: the ribbon button (centre, label, last in the ribbon or not)
+    if (rib && rib.isConnected && !rib.hidden) {
+      const rr = rib.getBoundingClientRect();
+      t += " [tplrib:" + Math.round(rr.left + rr.width / 2) + "," + Math.round(rr.top + rr.height / 2) + "," + q(rib.getAttribute("aria-label")) + "," + (rib.parentNode.lastElementChild === rib ? "last" : "notlast") + "]";
+    }
     if (modal) {
       const rows = modal.rows ? modal.rows.slice(0, 12).map(q).join(";") : modal.lines ? modal.lines.map(q).join(";") : "";
       t += " [modal:tpl" + modal.kind + "] [tplm:" + q(modal.title) + "|" + rows + "|sel=" + (modal.sel == null ? "-" : modal.sel) + "|picked=" + (modal.picked ? modal.picked.join(",") : "-") + "]";
