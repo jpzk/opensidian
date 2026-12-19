@@ -69,7 +69,9 @@ impl Host for VaultHost {
                 return true;
             }
         }
-        std::fs::symlink_metadata(self.root.join(rel)).is_ok()
+        // PR #620 review: walk the parents from the vault fd (no-follow per component) so a symlinked directory
+        // cannot reveal whether a file exists outside the vault
+        vaultfs::Vault::open(&self.root).and_then(|v| v.p_stat(&rel)).is_ok()
     }
 }
 
@@ -310,7 +312,7 @@ fn resolve_ops(host: &VaultHost, ctx: &Ctx, target: &str, ops: &[Op], lim: &Limi
                 cur = to;
             }
             Op::Move { new_path } => {
-                let to = format!("{}.md", new_path.trim_end_matches(".md"));
+                let to = format!("{}.md", new_path.strip_suffix(".md").unwrap_or(new_path.as_str()));
                 if !md_path_ok(&to) {
                     return Err(format!("file operation refused: move to {to:?}"));
                 }
@@ -319,11 +321,12 @@ fn resolve_ops(host: &VaultHost, ctx: &Ctx, target: &str, ops: &[Op], lim: &Limi
             }
             Op::CreateNew { template, content, filename, folder, open } => {
                 let fname = filename.clone().unwrap_or_else(|| "Untitled".into());
+                // PR #620 review: "Side.md" names Side.md (strip ONE suffix; "Side.md.md" stays Side.md.md)
+                let stem = fname.strip_suffix(".md").unwrap_or(&fname);
                 let to = match folder.as_deref().map(|f| f.trim_matches('/')) {
-                    Some(f) if !f.is_empty() => format!("{f}/{fname}.md"),
-                    _ => format!("{fname}.md"),
+                    Some(f) if !f.is_empty() => format!("{f}/{stem}.md"),
+                    _ => format!("{stem}.md"),
                 };
-                let to = if to.ends_with(".md.md") { to.trim_end_matches(".md").to_string() } else { to };
                 if !md_path_ok(&to) {
                     return Err(format!("file operation refused: create {to:?}"));
                 }
@@ -715,6 +718,37 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(root.join("Notes/Keep.md")).unwrap(), "KEEP");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /* PR #620 review: create_new("x", "Side.md") names Side.md, not a refused "Side" */
+    #[test]
+    fn create_new_with_an_md_filename_names_that_note() {
+        let root = vault("mdname");
+        fs::write(root.join("Templates/Md.md"), "<%* await tp.file.create_new(\"x\", \"Side.md\", false, \"Notes\") %>b").unwrap();
+        let v = render(&root, &req("Templates/Md.md", "Notes/N.md"));
+        assert_eq!(v["kind"], "done", "{v}");
+        assert_eq!(v["ops"][0]["to"], "Notes/Side.md", "{v}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /* threat (PR #620 review): tp.file.exists through a symlinked folder must not reveal files outside the vault */
+    #[cfg(unix)]
+    #[test]
+    fn exists_does_not_follow_a_symlinked_folder_out_of_the_vault() {
+        let root = vault("exlink");
+        let out = std::env::temp_dir().join(format!("opensidian-tplui-exout-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(&out).unwrap();
+        fs::write(out.join("secret.md"), "s").unwrap();
+        std::os::unix::fs::symlink(&out, root.join("Link")).unwrap();
+        fs::write(root.join("Notes/Here.md"), "h").unwrap();
+        let h = VaultHost::new(&root, vec!["Notes/Here".into()], &Limits::default());
+        assert!(!h.exists("Link/secret.md"));
+        assert!(!h.exists("Link/secret"));
+        assert!(h.exists("Notes/Here.md"));
+        assert!(h.exists("Notes"));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&out);
     }
 
     #[test]

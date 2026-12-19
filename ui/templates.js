@@ -38,6 +38,7 @@ var TPL = null;
   let rec = { trigger: false, folderTemplates: [] };   // app-side trigger record (see header)
   let vid = null, gen = 0, onGen = 0, cfgGen = 0, wq = Promise.resolve(), cq = Promise.resolve();
   let modal = null;        // the open dialog: { kind, bg, done, ... }
+  let uid = 0;             // element ids for aria wiring
   const st = { last: "-", n: 0, cursor: -1, ops: "", why: "-" };   // census: last outcome, renders done, caret offset placed
   let pendingCursor = null;   // a trigger-rendered note's caret, placed when that note is the active tab
 
@@ -123,20 +124,36 @@ var TPL = null;
     if (!modal) return;
     const m = modal; modal = null;
     document.removeEventListener("keydown", m.key, true);
-    m.bg.remove(); m.done(v); ut();
+    m.bg.remove();
+    // PR #620 review: give focus back to where it was before the dialog opened
+    try { if (m.prev && m.prev.isConnected && typeof m.prev.focus === "function") m.prev.focus(); } catch (_) {}
+    m.done(v); ut();
+  }
+  /* PR #620 review: Tab / Shift+Tab cycle inside the open dialog */
+  function trapTab(card, ev) {
+    if (ev.key !== "Tab") return false;
+    const f = [...card.querySelectorAll("input, textarea, button, select, [tabindex]:not([tabindex='-1'])")].filter(e => !e.disabled && e.offsetParent !== null);
+    ev.preventDefault(); ev.stopPropagation();
+    if (!f.length) return true;
+    const i = f.indexOf(document.activeElement);
+    const n = i < 0 ? 0 : (i + (ev.shiftKey ? f.length - 1 : 1)) % f.length;
+    f[n].focus();
+    return true;
   }
   function shell(kind, title) {
     close(null);
     const bg = document.createElement("div"); bg.className = "ostpl-bg modal-container";
-    const card = document.createElement("div"); card.className = "ostpl-modal modal"; card.setAttribute("role", "dialog"); card.dataset.tpl = kind;
-    if (title) { const h = document.createElement("div"); h.className = "modal-title"; h.textContent = title; card.appendChild(h); }
+    const card = document.createElement("div"); card.className = "ostpl-modal modal"; card.setAttribute("role", "dialog"); card.setAttribute("aria-modal", "true"); card.dataset.tpl = kind;
+    if (title) { const h = document.createElement("div"); h.className = "modal-title"; h.id = "ostpl-t" + (++uid); h.textContent = title; card.appendChild(h); card.setAttribute("aria-labelledby", h.id); }
     bg.appendChild(card);
     bg.addEventListener("mousedown", ev => { if (ev.target === bg) { ev.preventDefault(); close(null); } });
     return { bg, card };
   }
-  function open(kind, bg, key, extra) {
+  function open(kind, bg, key0, extra) {
     return new Promise(res => {
-      modal = Object.assign({ kind, bg, key, done: res }, extra || {});
+      const card = bg.firstElementChild;
+      const key = ev => { if (!trapTab(card, ev)) key0(ev); };
+      modal = Object.assign({ kind, bg, key, done: res, prev: document.activeElement }, extra || {});
       document.addEventListener("keydown", key, true);
       document.body.appendChild(bg);
       ut();
@@ -151,6 +168,11 @@ var TPL = null;
     const { bg, card } = shell(kind, title);
     const inp = document.createElement("input"); inp.type = "text"; inp.className = "ostpl-input prompt-input"; inp.placeholder = placeholder || ""; inp.spellcheck = false; inp.autocomplete = "off";
     const list = document.createElement("div"); list.className = "ostpl-list prompt-results";
+    // PR #620 review: listbox semantics for assistive technology
+    const lid = "ostpl-l" + (++uid);
+    list.id = lid; list.setAttribute("role", "listbox"); if (multi) list.setAttribute("aria-multiselectable", "true");
+    inp.setAttribute("role", "combobox"); inp.setAttribute("aria-expanded", "true"); inp.setAttribute("aria-controls", lid); inp.setAttribute("aria-autocomplete", "list");
+    inp.setAttribute("aria-label", title || placeholder || "");
     card.append(inp, list);
     const picked = new Set();
     let shown = [], sel = 0;
@@ -158,10 +180,13 @@ var TPL = null;
       const q = inp.value.trim();
       shown = items.map((it, i) => [q ? fuzzy(q, it.label) : 0, i]).filter(([s]) => s >= 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, i]) => i).slice(0, 200);
       if (sel >= shown.length) sel = Math.max(0, shown.length - 1);
-      list.replaceChildren();
+      list.replaceChildren(); inp.removeAttribute("aria-activedescendant");
       shown.forEach((i, j) => {
         const d = document.createElement("div"); d.className = "ostpl-item suggestion-item" + (j === sel ? " is-selected" : "") + (picked.has(i) ? " ostpl-picked" : "");
         d.textContent = (multi ? (picked.has(i) ? "✓ " : " ") : "") + items[i].label;
+        d.id = lid + "-" + j; d.setAttribute("role", "option");
+        d.setAttribute("aria-selected", String(multi ? picked.has(i) : j === sel));
+        if (j === sel) inp.setAttribute("aria-activedescendant", d.id);
         d.addEventListener("mousedown", ev => { ev.preventDefault(); sel = j; choose(); });
         list.appendChild(d);
       });
@@ -415,7 +440,7 @@ var TPL = null;
       f.onblur = commit;
       return f;
     };
-    const r = (label, desc, ctl) => { n++; return h.row(c, label, desc, [].concat(ctl || [])); };
+    const r = (label, desc, ctl, dis) => { n++; return h.row(c, label, desc, [].concat(ctl || []), !!dis); };
     head(tk("tpl-sh-general", "General"));
     r(tk("tpl-set-folder", "Template folder location"), tk("tpl-set-folder-desc", "Files in this folder will be available as templates."),
       text("folder", cfg.get("folder"), tk("tpl-ph-folder", "Example: folder 1/folder 2"), v => cfg.set({ folder: v })));
@@ -430,8 +455,9 @@ var TPL = null;
     // cannot arm a second renderer behind the user's back
     const tg = h.toggle(!!rec.trigger && !live, () => { if (live) return; setRec({ trigger: !rec.trigger }).then(() => h.rebuild()); });
     tg.dataset.tplsp = "trigger";
-    r(tk("tpl-set-trigger", "Trigger on new note creation"), tk("tpl-set-trigger-desc", "Render templates when you create a note in this app: a folder template for an empty note, or the note itself when it contains template commands. Off by default. Saved on this device only, never in the vault, and never applied to files that arrive by sync."), tg)
-      .classList.toggle("dis", live);
+    // PR #620 review: inert for keyboard and assistive technology too, not only visually
+    if (live) { tg.tabIndex = -1; tg.setAttribute("aria-disabled", "true"); tg.onkeydown = null; }
+    r(tk("tpl-set-trigger", "Trigger on new note creation"), tk("tpl-set-trigger-desc", "Render templates when you create a note in this app: a folder template for an empty note, or the note itself when it contains template commands. Off by default. Saved on this device only, never in the vault, and never applied to files that arrive by sync."), tg, live);
     head(tk("tpl-sh-folder", "Folder templates"));
     const ft = rec.folderTemplates;
     ft.forEach((x, i) => {
@@ -439,7 +465,8 @@ var TPL = null;
       const ti = text("ftt" + i, x.template, tk("tpl-ph-ftemplate", "Template file, e.g. Templates/Meeting.md"), v => { const a = rec.folderTemplates.slice(); a[i] = { folder: a[i].folder, template: v }; setRec({ folderTemplates: a }); }, 200);
       const del = h.el("button", "sbtn ostpl-del", tk("tpl-remove", "Remove")); del.type = "button"; del.dataset.tplsp = "ftdel" + i;
       del.onclick = () => { const a = rec.folderTemplates.slice(); a.splice(i, 1); setRec({ folderTemplates: a }).then(() => h.rebuild()); };
-      r(tk("tpl-set-ft", "Folder template { $n }", { n: String(i + 1) }), "", [fi, ti, del]);
+      // PR #620 review: the row wraps / shrinks its controls on narrow panes (.ostpl-ftrow)
+      r(tk("tpl-set-ft", "Folder template { $n }", { n: String(i + 1) }), "", [fi, ti, del]).classList.add("ostpl-ftrow");
     });
     const add = h.el("button", "sbtn mod-cta", tk("tpl-add-ft", "Add folder template")); add.type = "button"; add.dataset.tplsp = "ftadd";
     add.onclick = () => { setRec({ folderTemplates: rec.folderTemplates.concat([{ folder: "", template: "" }]) }).then(() => h.rebuild()); };
