@@ -1033,7 +1033,7 @@ agc-perm-declined = declined
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
 agc-nav = Agent
-agc-core-desc = Chat with an AI model that can use this vault's notes.
+agc-core-desc = Discutez avec un modèle d’IA qui peut utiliser les notes de ce coffre.
 acs-sec-endpoints = Endpoints
 acs-endpoints-desc = OpenAI-compatible servers. The API key is kept in the OS keyring, never in a file.
 acs-key = API key

@@ -992,7 +992,7 @@ tpl-trig-trust = Activa esto solo si confías en el contenido actual y futuro de
 tpl-unsupported = No compatible en Opensidian: ejecuta código arbitrario
 
 ## agent-core: the Agent sidebar view (ui/agentchat.js)
-agc-tab = Agent
+agc-tab = Agente
 agc-sessions = Agent sessions
 agc-new-session = New session
 agc-no-sessions = No sessions yet.
@@ -1028,8 +1028,8 @@ agc-perm-always = always allowed
 agc-perm-declined = declined
 
 ## agent-core: Settings › Agent (ui/agentchat-settings.js) and its Core plugins row
-agc-nav = Agent
-agc-core-desc = Chat with an AI model that can use this vault's notes.
+agc-nav = Agente
+agc-core-desc = Chatea con un modelo de IA que puede usar las notas de esta bóveda.
 acs-sec-endpoints = Endpoints
 acs-endpoints-desc = OpenAI-compatible servers. The API key is kept in the OS keyring, never in a file.
 acs-key = API key
