@@ -117,6 +117,7 @@ fn ev(c: &javascriptcore::Context, js: &str) -> String {
 #[test]
 fn modal_opens_with_reference_defaults_and_invokes_export() {
     let c = ctx();
+    ev(&c, "document.activeElement = __els['pdf-cancel']");
     ev(&c, r#"window.openPdfExport("folder/Nota di prova.md")"#);
     assert_eq!(ev(&c, "__els.pdfbox.hidden"), "false", "modal must open");
     assert_eq!(
@@ -159,6 +160,7 @@ fn modal_opens_with_reference_defaults_and_invokes_export() {
     // let await/resume run
     ev(&c, "0");
     assert_eq!(ev(&c, "__els.pdfbox.hidden"), "true", "modal closes on success");
+    assert_eq!(ev(&c, "document.activeElement === __els['pdf-cancel']"), "true", "focus returns to the opener after export");
     assert!(ev(&c, "window.__notice || ''").contains("folder/Nota di prova.pdf"), "success notice names the PDF");
 }
 

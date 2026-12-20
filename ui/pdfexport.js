@@ -141,14 +141,18 @@
     setTimeout(() => { const b = $("pdf-export"); if (b) b.focus(); }, 0);
   }
 
-  function closePdfExport() {
-    if (busy) return;
+  function hidePdfExport() {
     const box = $("pdfbox");
     if (!box) return;
     box.hidden = true;
     noteName = null;
     if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (_) {} }
     lastFocus = null;
+  }
+
+  function closePdfExport() {
+    if (busy) return;
+    hidePdfExport();
   }
 
   async function runExport() {
@@ -161,9 +165,7 @@
       setBusy(false);
       busy = false;
       if (path == null) return;
-      const box = $("pdfbox");
-      box.hidden = true;
-      noteName = null;
+      hidePdfExport();
       notice(t("pdf-export-done", { path: String(path) }, "Exported to " + path));
     } catch (e) {
       busy = false;

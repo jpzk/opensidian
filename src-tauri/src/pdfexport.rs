@@ -96,7 +96,8 @@ a { color: #7e00e6; text-decoration: underline; }
 .export-doc.neutral-colors .task-box.unchecked { border-color: #888888; }
 .export-doc.neutral-colors .task-box.checked { background: #333333; }
 .export-doc.neutral-colors li.task-item.checked { color: #333333; }
-.export-doc.neutral-colors blockquote { border-left-color: #888888; background: #f5f5f5; color: #333333; }
+.export-doc.neutral-colors blockquote { border-left-color: #888888; background: #f5f5f5; color: #333333;
+  padding: 9.375px 12px 9.375px 22.5px; }
 .export-doc.neutral-colors pre, .export-doc.neutral-colors code { background: #f5f5f5; color: #000; }
 .export-doc.neutral-colors th, .export-doc.neutral-colors td { border-color: #aaaaaa; color: #000; }
 .export-doc.neutral-colors th { background: #f0f0f0; }
@@ -1106,6 +1107,14 @@ pub fn fetch_remote(url: &str, cap: u64) -> Result<Vec<u8>, String> {
     sess.set_user_agent(concat!("opensidian/", env!("CARGO_PKG_VERSION"), " pdf-export"));
     let deadline = Instant::now() + Duration::from_secs(30);
     for _ in 0..=MAX_REMOTE_REDIRECTS {
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if rem.is_zero() {
+            return Err("PDF image: timed out".into());
+        }
+        // Bound each blocking send/read by the whole-request deadline (libsoup
+        // timeout is in whole seconds, so round up, capped at the base 15 s).
+        let secs = rem.as_secs().saturating_add(u64::from(rem.subsec_nanos() > 0));
+        sess.set_timeout(secs.clamp(1, 15) as u32);
         let msg = soup::Message::new("GET", cur.as_str()).map_err(|_| format!("PDF image: bad request URL {cur}"))?;
         msg.set_flags(soup::MessageFlags::NO_REDIRECT);
         let stream = sess
@@ -1572,5 +1581,13 @@ mod tests {
         assert!((m - (normal + 8.4667)).abs() < 0.01, "Normal footer space: {m}");
         let none = footer_margin_mm(0.0, 0, true);
         assert!((none * 72.0 / 25.4 / 2.0 - 9.6).abs() < 0.01, "reserved strip for no margin: {none}");
+    }
+
+    #[test]
+    fn neutral_blockquote_background_has_vertical_padding() {
+        let i = EXPORT_CSS.find(".export-doc.neutral-colors blockquote").expect("neutral blockquote rule");
+        let rule = &EXPORT_CSS[i..i + EXPORT_CSS[i..].find('}').unwrap()];
+        assert!(rule.contains("background: #f5f5f5"), "{rule}");
+        assert!(rule.contains("padding: 9.375px 12px 9.375px 22.5px"), "{rule}");
     }
 }

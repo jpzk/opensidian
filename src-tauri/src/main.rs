@@ -1080,8 +1080,17 @@ fn pdf_local_image(note_rel: &Path, images: &[String], url: &str) -> Option<Stri
             cands.push(n);
         }
     }
+    // Prefer an exact vault path over a suffix match, and an exact
+    // note-relative candidate over a vault-relative one; only then fall back
+    // to suffix matches in the same candidate order.
     for c in &cands {
-        if let Some(hit) = images.iter().find(|x| *x == c || x.ends_with(&format!("/{c}"))) {
+        if let Some(hit) = images.iter().find(|x| *x == c) {
+            return Some(hit.clone());
+        }
+    }
+    for c in &cands {
+        let suffix = format!("/{c}");
+        if let Some(hit) = images.iter().find(|x| x.ends_with(&suffix)) {
             return Some(hit.clone());
         }
     }
@@ -12332,6 +12341,19 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdf_local_image_prefers_exact_path_over_suffix() {
+        // exact vault path wins over an earlier suffix match
+        let images = vec!["other/img.png".to_string(), "img.png".to_string()];
+        assert_eq!(pdf_local_image(Path::new("note.md"), &images, "img.png").as_deref(), Some("img.png"));
+        // note-relative exact path wins over the vault-relative candidate
+        let images = vec!["img.png".to_string(), "sub/img.png".to_string()];
+        assert_eq!(pdf_local_image(Path::new("sub/note.md"), &images, "img.png").as_deref(), Some("sub/img.png"));
+        // suffix fallback still works when no exact path exists
+        let images = vec!["other/img.png".to_string()];
+        assert_eq!(pdf_local_image(Path::new("note.md"), &images, "img.png").as_deref(), Some("other/img.png"));
+    }
 
     /// #577 READY §2 b: the new name of a vault folder is one plain path component
     #[test]
