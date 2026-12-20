@@ -322,12 +322,19 @@ impl Transport for Os {
         {
             use soup::gio::prelude::*;
             let (gc, refused, url) = (gc.clone(), refused.clone(), url.clone());
-            msg.connect_network_event(move |_, ev, io| {
-                if ev != soup::gio::SocketClientEvent::Connected {
-                    return;
+            // raw "network-event" through glib Values, NOT soup-rs connect_network_event: its
+            // trampoline borrows the GIOStream argument as non-null, and libsoup passes NULL for
+            // some events (RESOLVING…), which aborted the app (panic in a function that cannot
+            // unwind, box run agm1). Option<IOStream> takes the NULL as None.
+            msg.connect_local("network-event", false, move |v| {
+                let ev = v.get(1).and_then(|x| x.get::<soup::gio::SocketClientEvent>().ok());
+                if ev != Some(soup::gio::SocketClientEvent::Connected) {
+                    return None;
                 }
+                let io = v.get(2).and_then(|x| x.get::<Option<soup::gio::IOStream>>().ok()).flatten();
                 let addr = io
-                    .downcast_ref::<soup::gio::SocketConnection>()
+                    .as_ref()
+                    .and_then(|s| s.downcast_ref::<soup::gio::SocketConnection>())
                     .and_then(|c| c.remote_address().ok())
                     .and_then(|a| a.downcast::<soup::gio::InetSocketAddress>().ok())
                     .map(|a| a.address().to_str().to_string());
@@ -335,6 +342,7 @@ impl Transport for Os {
                     *refused.borrow_mut() = Some(e);
                     gc.cancel();
                 }
+                None
             });
         }
         let out = (|| {
