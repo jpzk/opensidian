@@ -23,7 +23,7 @@
    its wheel listener; main.js canvasTok() appends census(view). */
 (function () {
   "use strict";
-  /* gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
+  /* BESPOKE glyphs (not Lucide) — gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
      text pictographs / emoji; class "gi" sizes them (style.css / plugins.css) */
   const I = d => '<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const GI = {
@@ -274,20 +274,20 @@
     ["Undo", "Ctrl+Z"],
     ["Redo", "Ctrl+Y or Ctrl+Shift+Z"],
   ];
-  // the control icons (24x24 strokes, drawn here)
+  // the control icons: 24x24 Lucide geometry from the ONE registry (ui/icons.js lucideBody, 1.70.0); only `add` is bespoke
   const SVG = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
   const ICON = {
-    gear: SVG(SVG_ICON["lucide-settings"]),   // #130: the one cog source (ui/icons.js)
-    lock: SVG('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
-    in: SVG('<path d="M12 5v14M5 12h14"/>'),
-    out: SVG('<path d="M5 12h14"/>'),
-    reset: SVG('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>'),
-    fit: SVG('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
-    undo: SVG('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
-    redo: SVG('<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>'),
-    help: SVG('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.2-2.4 3.7M12 17h.01"/>'),
-    add: SVG('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 9h6M12 9v6"/>'),
-    sel: SVG('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'),
+    gear: SVG(lucideBody("settings")),   // #130: the one cog source (ui/icons.js)
+    lock: SVG(lucideBody("lock")),
+    in: SVG(lucideBody("plus")),
+    out: SVG(lucideBody("minus")),
+    reset: SVG(lucideBody("rotate-ccw")),
+    fit: SVG(lucideBody("maximize")),
+    undo: SVG(lucideBody("undo-2")),
+    redo: SVG(lucideBody("redo-2")),
+    help: SVG(lucideBody("circle-help")),
+    add: SVG(/* BESPOKE glyph (not Lucide): add-card */ '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 9h6M12 9v6"/>'),
+    sel: SVG(lucideBody("circle-dot")),
   };
   function openHelp(c) {
     if (help || !X || !X.Modal) return;

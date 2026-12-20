@@ -274,6 +274,14 @@ const lucideBody = name => {
   const id = own(LUCIDE_ALIAS, n) ? LUCIDE_ALIAS[n] : n;
   return own(LUCIDE, id) ? LUCIDE[id] : "";
 };
+/* the d attributes of a path-only registry glyph, for the callers that build their svg with createElementNS
+   (no HTML sink). [] for an unknown name or a glyph that has non-path elements, so a caller never draws half
+   a glyph. Read from the frozen table only. */
+const lucidePaths = name => {
+  const body = lucideBody(name);
+  if (!/^(<path d="[^"<>]*" \/>)+$/.test(body)) return [];
+  return Object.freeze(body.split("/>").filter(Boolean).map(p => p.slice(9, -2)));
+};
 /* the public class-keyed view ("lucide-<name>" -> body) every renderer below and plugins/api-functions.js
    read. Derived from the frozen table above, never hand-edited. */
 const SVG_ICON = Object.freeze(Object.fromEntries(
