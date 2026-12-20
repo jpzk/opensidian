@@ -1319,15 +1319,25 @@ checksums in `src-tauri/Cargo.lock`.
 
 ## Lucide icons (glyph geometry)
 
-**Used in:** `ui/icons.js` — the `settings`, `rotate-ccw`, `x` and `chevron-down`
-path data (the graph settings card, the vault bar's Settings gear, the plugin
-API's `setIcon("settings")` and the canvas settings button all draw from it),
-and the Settings sidebar icons (#604): `sliders-horizontal`, `contrast`,
-`panels-top-left`, `pencil-line`, `link`, `keyboard`, `key-round`, `package`,
-`plug`, `shield-check`, `calendar`, `layout-dashboard`, `file-text`,
-`pen-tool`, `rotate-ccw-clock`, `workflow` and `puzzle`; and `ui/index.html` — the
-file explorer's sort button (#626, inline on `#fesortbtn`): `arrow-up-narrow-wide`. All copied
-from Lucide release tag `1.66.0` (`icons/<name>.svg`).
+**Used in:** `ui/icons.js` — the shared icon source: the `settings`, `rotate-ccw`,
+`x` and `chevron-down` path data (the graph settings card, the vault bar's
+Settings gear, the plugin API's `setIcon("settings")` and the canvas settings
+button all draw from it), the Settings sidebar icons (#604), and the menu
+registry's glyphs — the Lucide 24x24 stroke paths behind every menu row's icon
+(the tab, editor, explorer, bookmark, history, folder, canvas and plugin menus
+all draw them through the one shared wrapper, `menuIcon()`); and `ui/index.html`
+— the file explorer's sort button (#626, inline on `#fesortbtn`):
+`arrow-up-narrow-wide`.
+**Pinned version:** `lucide-static` 1.94.0 (the npm tarball
+`lucide-static-1.94.0.tgz`, sha256
+`87657154b89374c1d11842cfe2e86f128d5a0991ef28324e6442d8b1ec8fe124`); the
+geometry is vendored as path data, so nothing is fetched at run time. The
+#604 Settings sidebar names that predate that sweep (`sliders-horizontal`,
+`contrast`, `panels-top-left`, `pencil-line`, `link`, `keyboard`, `key-round`,
+`package`, `plug`, `shield-check`, `calendar`, `layout-dashboard`, `file-text`,
+`pen-tool`, `rotate-ccw-clock`, `workflow`, `puzzle`) and the explorer sort
+button's `arrow-up-narrow-wide` (#626) were copied from Lucide release tag
+`1.66.0` (`icons/<name>.svg`).
 **Upstream:** https://github.com/lucide-icons/lucide
 **Licence:** ISC (the Feather-derived portions MIT). GPL-compatible.
 

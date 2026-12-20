@@ -55,6 +55,14 @@
   const byX = (a, b) => a.data.x - b.data.x || a.data.y - b.data.y;
   const byY = (a, b) => a.data.y - b.data.y || a.data.x - b.data.x;
 
+  const ARRANGE_ICON = {
+    "align-left": "canvasAlignLeft", "align-centre": "canvasAlignCentre", "align-right": "canvasAlignRight",
+    "align-top": "canvasAlignTop", "align-middle": "canvasAlignMiddle", "align-bottom": "canvasAlignBottom",
+    "distribute-horizontal": "canvasDistributeHorizontal", "distribute-vertical": "canvasDistributeVertical",
+    "arrange-row": "canvasArrangeRow", "arrange-column": "canvasArrangeColumn", "arrange-grid": "canvasArrangeGrid",
+    "justify-horizontal": "canvasJustifyHorizontal", "justify-vertical": "canvasJustifyVertical",
+  };
+
   /* each op: (nodes, B) -> void; min = the fewest cards it means anything for */
   const OPS = {
     "align-left":   { name: "Align left",   min: 2, fn: (ns, B) => { for (const n of ns) mv(n, B.x, n.data.y); } },
@@ -211,6 +219,7 @@
       const op = OPS[key];
       m.addItem(i => {
         i.setTitle(op.name);
+        if (ARRANGE_ICON[key]) i.setIcon(MENU_ICON[ARRANGE_ICON[key]]);
         if (cards(c).length < op.min) i.setDisabled(true);
         i.onClick(() => { toBoard(c); run(c, key); });
       });
