@@ -1015,7 +1015,7 @@ async fn pdf_info(v: State<'_, Vault>, path: String, otel: Option<perf::Ctx>) ->
 /* ---- PDF export ----------------------------------------------------------
    The modal in ui/pdfexport.js calls `export_pdf`. The note is read through
    vaultfs; local images come from the vault and remote images are fetched
-   only for this explicit export (http/https, capped, net_allowed). Rendering
+   only for this explicit export (https only, no private/local hosts, capped, net_allowed). Rendering
    and printing live in pdfexport.rs; the result is written beside the note
    as <name>.pdf through vaultfs::write_atomic. */
 
@@ -1102,6 +1102,8 @@ struct PdfExportState<'a> {
     note_rel: &'a Path,
     images: &'a [String],
     cache: HashMap<String, Option<String>>,
+    // F1a/F1e: remoteMedia gate + per-export count/total byte caps
+    remote: pdfexport::RemoteBudget,
 }
 
 impl<'a> PdfExportState<'a> {
@@ -1119,7 +1121,7 @@ impl<'a> PdfExportState<'a> {
             return Some(url.to_string());
         }
         if url.starts_with("http://") || url.starts_with("https://") {
-            let bytes = pdfexport::fetch_remote(url, pdfexport::MAX_IMAGE_BYTES).map_err(|e| eprintln!("[pdf] {e}")).ok()?;
+            let bytes = self.remote.fetch(url, &mut |u: &str, cap: u64| pdfexport::fetch_remote(u, cap))?;
             let mime = pdfexport::image_mime(&bytes, url);
             return Some(format!("data:{mime};base64,{}", vaultfs::b64_encode(&bytes)));
         }
@@ -1158,8 +1160,46 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let (_, margin_mm, body_pad) = pdfexport::margin_setup(&margin);
     let footer_margin = pdfexport::footer_margin_mm(margin_mm, body_pad, page_numbers);
     let bottom_margin = if page_numbers { footer_margin } else { margin_mm };
-    let rendered = {
-        let mut st = PdfExportState { root: &root, note_rel: &rel, images: &images, cache: HashMap::new() };
+    // Ask where to save first (native dialog: XDG portal / GTK on Linux,
+    // IFileSaveDialog on Windows, NSSavePanel on macOS). Cancelling here does
+    // no print work and leaves the export modal open.
+    let dialog_title = i18n::tr(lang, "pdf-export-title", &[]);
+    let accept = i18n::tr(lang, "pdf-export-submit", &[]);
+    let default_name = format!("{title}.pdf");
+    // Start in the user's Downloads folder, not next to the note.
+    let default_dir = pdfsave::downloads_dir(app.path());
+    // F6: a name typed without ".pdf" gets the suffix, but if "<name>.pdf"
+    // already exists the dialog never confirmed overwriting it, so it is shown
+    // again with that exact name (its native overwrite prompt then asks).
+    let mut ask_dir = default_dir;
+    let mut ask_name = default_name;
+    let mut tries = 0;
+    let ask = || -> Result<Option<PathBuf>, String> {
+        loop {
+            let Some(answer) = pdfsave::save_dialog(win, &dialog_title, &accept, &ask_dir, &ask_name).map_err(|e| err("pdf-export-error-dialog", &e))? else {
+                return Ok(None);
+            };
+            match pdfsave::pdf_target(&answer) {
+                pdfsave::PdfTarget::Write(p) => return Ok(Some(p)),
+                pdfsave::PdfTarget::AskAgain { dir, name } => {
+                    tries += 1;
+                    if tries >= 5 {
+                        return Ok(None);
+                    }
+                    ask_dir = dir;
+                    ask_name = name;
+                }
+            }
+        }
+    };
+    // F1d: the note is rendered (local images read, remote ones fetched) only
+    // after the dialog returned a path; cancelling sends no request at all.
+    // F1a: remote images only under the EFFECTIVE remoteMedia setting (off by
+    // default, forced off by offline and lockdown in security::effective);
+    // off = no fetch, the image renders as its alt text.
+    let remote_ok = security::effective(&cfg_value()).sec.remote_media;
+    let render = || {
+        let mut st = PdfExportState { root: &root, note_rel: &rel, images: &images, cache: HashMap::new(), remote: pdfexport::RemoteBudget::new(remote_ok) };
         let mut img = |u: &str| st.resolve(u);
         let render_opts = pdfexport::RenderOptions {
             include_title,
@@ -1172,41 +1212,23 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
         };
         pdfexport::render_html_with(&content, &title, &mut img, &render_opts)
     };
-    let html = rendered.html;
-    // Ask where to save first (native dialog: XDG portal / GTK on Linux,
-    // IFileSaveDialog on Windows, NSSavePanel on macOS). Cancelling here does
-    // no print work and leaves the export modal open.
-    let dialog_title = i18n::tr(lang, "pdf-export-title", &[]);
-    let accept = i18n::tr(lang, "pdf-export-submit", &[]);
-    let default_name = format!("{title}.pdf");
-    // Start in the user's Downloads folder, not next to the note.
-    let default_dir = pdfsave::downloads_dir(app.path());
-    let Some(chosen) = pdfsave::save_dialog(win, &dialog_title, &accept, &default_dir, &default_name).map_err(|e| err("pdf-export-error-dialog", &e))? else {
+    let Some((chosen, rendered)) = pdfexport::render_after_dialog(ask, render)? else {
         return Ok(None);
     };
-    let chosen = pdfsave::ensure_pdf_extension(&chosen);
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let tmp = std::env::temp_dir().join(format!("opensidian-export-{}-{stamp}.pdf", std::process::id()));
-    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
-    let tmp_for_main = tmp.clone();
-    app.run_on_main_thread(move || {
-        pdfexport::start_print_on_main(html, tmp_for_main, paper, landscape, margin_mm, bottom_margin, Box::new(move |r| {
-            let _ = tx.send(r);
-        }));
+    let html = rendered.html;
+    // F4: the print writes into a private 0700 temp dir that is removed on
+    // every path, the timeout included (pdfexport::print_via_private_tmp).
+    let bytes = pdfexport::print_via_private_tmp(&std::env::temp_dir(), std::time::Duration::from_secs(35), |out, done| {
+        app.run_on_main_thread(move || {
+            pdfexport::start_print_on_main(html, out, paper, landscape, margin_mm, bottom_margin, done);
+        })
+        .map_err(|e| e.to_string())
     })
-    .map_err(|e| err("pdf-export-error-print", &e))?;
-    let print_res = rx
-        .recv_timeout(std::time::Duration::from_secs(35))
-        .map_err(|_| i18n::tr(lang, "pdf-export-error-timeout", &[]))?;
-    if let Err(e) = print_res {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err("pdf-export-error-print", &e));
-    }
-    let bytes = std::fs::read(&tmp).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        err("pdf-export-error-temp", &e)
+    .map_err(|e| match e {
+        pdfexport::PrintErr::Temp(e) => err("pdf-export-error-temp", &e),
+        pdfexport::PrintErr::Print(e) => err("pdf-export-error-print", &e),
+        pdfexport::PrintErr::Timeout => i18n::tr(lang, "pdf-export-error-timeout", &[]),
     })?;
-    let _ = std::fs::remove_file(&tmp);
     // Link annotations: the print paints each link box in an encoded colour,
     // pdflinks turns the boxes into /Link annotations. A failure here keeps
     // the PDF, just without clickable links.
@@ -1229,17 +1251,16 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     } else {
         bytes
     };
-    let saved = match chosen.strip_prefix(&root) {
-        Ok(rel_out)
-            if !rel_out.as_os_str().is_empty()
-                && rel_out.components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
-        {
-            vaultfs::write_atomic(&root, rel_out, &bytes).map_err(|e| err("pdf-export-error-save", &e))?;
-            vaultfs::rel_slash(rel_out)
+    // F7: in-vault vs outside is decided on canonical paths; outside the
+    // vault the write is atomic too (temp in the same dir, fsync, rename).
+    let saved = match pdfsave::save_dest(&root, &chosen).map_err(|e| err("pdf-export-error-save", &e))? {
+        pdfsave::SaveDest::InVault(rel_out) => {
+            vaultfs::write_atomic(&root, &rel_out, &bytes).map_err(|e| err("pdf-export-error-save", &e))?;
+            vaultfs::rel_slash(&rel_out)
         }
-        _ => {
-            std::fs::write(&chosen, &bytes).map_err(|e| err("pdf-export-error-save", &e))?;
-            chosen.to_string_lossy().into_owned()
+        pdfsave::SaveDest::Outside(out) => {
+            pdfsave::write_atomic_outside(&out, &bytes).map_err(|e| err("pdf-export-error-save", &e))?;
+            out.to_string_lossy().into_owned()
         }
     };
     Ok(Some(saved))
@@ -1249,10 +1270,13 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
 /// through vaultfs. The native Save dialog (pdfsave::save_dialog — XDG portal
 /// / GTK on Linux, IFileSaveDialog on Windows, NSSavePanel on macOS) picks the
 /// destination; that dialog is the user's consent to write exactly that file.
-/// A path inside the vault goes through vaultfs::write_atomic; a path outside
-/// the vault is written directly, only at the exact path the dialog returned
-/// (and cancelled = Ok(None), nothing written). Remote images in the note are
-/// fetched only for this explicit export, under net_allowed, with timeouts and
+/// The in-vault test runs on canonical paths (pdfsave::save_dest). A path
+/// inside the vault goes through vaultfs::write_atomic; a path outside the
+/// vault goes through pdfsave::write_atomic_outside (temp in the same dir,
+/// fsync, rename), only at the exact path the dialog returned
+/// (and cancelled = Ok(None), nothing written or fetched). Remote images are
+/// fetched only after the dialog, only while the effective remoteMedia is on,
+/// within per-export count/total caps, with timeouts and
 /// byte caps (pdfexport::fetch_remote).
 #[tauri::command]
 async fn export_pdf(app: tauri::AppHandle, win: tauri::Window, name: String, opts: serde_json::Value) -> Result<Option<String>, String> {
@@ -12397,6 +12421,30 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// F1a/F1d wiring: export_pdf_core renders (and so fetches) only inside
+    /// render_after_dialog, after the save dialog; remote images go through the
+    /// per-export RemoteBudget built from the EFFECTIVE remoteMedia value, and
+    /// fetch_remote is never called around it.
+    #[test]
+    fn pdf_export_fetches_after_the_dialog_under_effective_remote_media() {
+        let src = include_str!("main.rs");
+        let a = src.find("fn export_pdf_core(").expect("export_pdf_core");
+        let b = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        let dialog = b.find("pdfsave::save_dialog(").expect("dialog");
+        let render = b.find("pdfexport::render_html_with(").expect("render");
+        let gate = b.find("pdfexport::render_after_dialog(ask, render)?").expect("render_after_dialog");
+        assert!(dialog < render && render < gate, "render must be a closure handed to render_after_dialog");
+        assert_eq!(b.matches("render_html_with(").count(), 1);
+        assert!(b.contains("let remote_ok = security::effective(&cfg_value()).sec.remote_media;"));
+        assert!(b.contains("remote: pdfexport::RemoteBudget::new(remote_ok)"));
+        assert!(!b.contains("fetch_remote("));
+        let a = src.find("fn resolve_uncached(").expect("resolve_uncached");
+        let r = &src[a..a + src[a..].find("\n    }\n").expect("end")];
+        assert_eq!(r.matches("fetch_remote(").count(), 1);
+        assert!(r.contains("self.remote.fetch(url, &mut |u: &str, cap: u64| pdfexport::fetch_remote(u, cap))?"));
+        assert_eq!(src.matches(&format!("{}{}", "pdfexport::fetch_", "remote(")).count(), 2, "only resolve_uncached (+ this test's literal) call it");
+    }
+
     #[test]
     fn pdf_export_open_after_goes_through_spawn_toggle_and_consent() {
         let src = include_str!("main.rs");
@@ -20770,7 +20818,7 @@ mod read250_tests {
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 23] = [
+        let allowed: [(&str, &str, &str); 24] = [
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -20784,7 +20832,8 @@ mod read250_tests {
             ("main.rs", "std::fs::read_to_string(&path).ok()", "smoke_css: an operator-chosen absolute path from an env var (test rig)"),
             ("main.rs", "fs::read_dir(path)", "the vault picker lists folders BEFORE a vault exists (S4 picker_allows)"),
             ("main.rs", "std::fs::read_dir(&dir)", "vb_probe: test-rig probe of an env-named dir"),
-            ("main.rs", "let bytes = std::fs::read(&tmp)", "PDF export: reads the temp PDF written by the print backend in temp_dir (not a vault)"),
+            ("pdfexport.rs", "std::fs::read(tmp.pdf())", "PDF export (F4): reads the temp PDF the print backend wrote into our private 0700 temp dir (not a vault)"),
+            ("pdfsave.rs", "if let Ok(d) = std::fs::File::open(dir)", "PDF export (F7): fsync of the out-of-vault directory the save dialog chose, no content read (never a vault)"),
             ("main.rs", "fs::read_to_string(\"/proc/self/uid_map\")", "#504 userns_overflow_uid: own user-namespace map via /proc"),
             ("main.rs", "fs::read_to_string(\"/proc/sys/kernel/overflowuid\")", "#504 userns_overflow_uid: kernel overflow uid via /proc"),
             ("migrate.rs", "fs::read_dir(from)", "per-user config/data dir migration (home), not a vault"),
