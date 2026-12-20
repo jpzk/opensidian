@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/*! agent-core: the chat session commands (design §5, §2.1). A session is its markdown file in
+the vault's sessions folder; its id everywhere (Runs, perm, events) is the vault-relative path.
+
+Every command derives the vault from the calling window and checks the core plugin switch. A
+session path from the page is accepted only as a direct `.md` child of the CONFIGURED sessions
+folder (`session_rel`). Sending builds the run in Rust: model from the whitelist (the page's
+choice, else the file's model by display name, else the default), endpoint + key from config +
+keyring (the key never reaches the page or the file), system prompt (text or vault note) + the
+file's history + the new message. Events go to the window that sent; the md::Writer between the
+run and the window keeps the file. Nothing a session file says can grant anything: permissions
+come only from config + the inline answer (perm.rs).
+*/
+use super::{cfg, cmds, keys, md, net, perm, run, tools};
+use crate::{vaultfs, Vault};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+use std::sync::{Arc, LazyLock};
+
+/// a session file larger than this is not opened
+pub const FILE_MAX: u64 = 4 << 20;
+/// a system prompt note larger than this falls back to the default
+pub const PROMPT_NOTE_MAX: u64 = 256 << 10;
+
+static RUNS: LazyLock<Arc<run::Runs>> = LazyLock::new(|| Arc::new(run::Runs::new()));
+
+/// the runs of this process (app exit: cancel_all)
+pub fn runs() -> &'static Arc<run::Runs> {
+    &RUNS
+}
+
+/// a session path from the page -> the vault-relative path, only as a direct `.md` child of
+/// `folder` (no traversal, no hidden name, no separators but `/`)
+pub fn session_rel(folder: &str, path: &str) -> Result<String, String> {
+    let p = path.trim().trim_start_matches('/');
+    let bad = || format!("agent: {path:?} is not a session of the sessions folder {folder:?}");
+    let (dir, name) = p.rsplit_once('/').ok_or_else(bad)?;
+    if dir != folder || name.starts_with('.') || !name.ends_with(".md") || name.len() <= 3 || name.contains(['\\', ':', '\0']) || name.contains("..") {
+        return Err(bad());
+    }
+    Ok(p.to_string())
+}
+
+/// the model of a send: the page's choice (an entry id), else the file's model (display name),
+/// else the default, else the first entry — always one of the whitelist
+pub fn pick_model<'a>(c: &'a cfg::Cfg, chosen: Option<&str>, file_model: &str) -> Result<&'a cfg::ModelEntry, String> {
+    if let Some(id) = chosen.filter(|s| !s.is_empty()) {
+        return c.model(id).ok_or_else(|| "agent: that model is not in the Agent's model list".to_string());
+    }
+    c.models
+        .iter()
+        .find(|m| !file_model.is_empty() && m.name == file_model)
+        .or_else(|| c.default_model.as_deref().and_then(|id| c.model(id)))
+        .or_else(|| c.models.first())
+        .ok_or_else(|| "agent: no model is set up (Settings › Agent › Models)".to_string())
+}
+
+pub fn sha_hex(s: &str) -> String {
+    format!("{:x}", Sha256::digest(s.as_bytes()))
+}
+
+/// the system prompt in force + a warning when the configured note could not be used
+pub fn prompt_of(c: &cfg::Cfg, read_note: &dyn Fn(&str) -> Result<String, String>) -> (String, Option<String>) {
+    if !c.prompt.note_mode {
+        return (c.prompt_text().to_string(), None);
+    }
+    match read_note(&c.prompt.note) {
+        Ok(t) if !t.trim().is_empty() => (t, None),
+        Ok(_) => (cfg::DEFAULT_PROMPT.to_string(), Some(format!("The system prompt note {} is empty; the default prompt is used.", c.prompt.note))),
+        Err(e) => (cfg::DEFAULT_PROMPT.to_string(), Some(format!("The system prompt note {} cannot be read ({e}); the default prompt is used.", c.prompt.note))),
+    }
+}
+
+/// system prompt + the file's history + the new user message
+pub fn messages(system: &str, s: &md::Session, text: &str) -> Vec<Value> {
+    let mut m = vec![json!({"role": "system", "content": system})];
+    m.extend(md::history(s));
+    m.push(json!({"role": "user", "content": text}));
+    m
+}
+
+/// a session as the chat log shows it
+pub fn view(path: &str, s: &md::Session) -> Value {
+    let items: Vec<Value> = s
+        .items
+        .iter()
+        .map(|it| match it {
+            md::Item::User(t) => json!({"kind": "user", "text": t}),
+            md::Item::Assistant(t) => json!({"kind": "assistant", "text": t}),
+            md::Item::Tool { name, args, result, error } => json!({"kind": "tool", "name": name, "args": args, "result": result, "error": error}),
+            md::Item::Perm { tool, target, outcome } => json!({"kind": "perm", "tool": tool, "target": target, "outcome": outcome}),
+        })
+        .collect();
+    let m = &s.meta;
+    json!({
+        "path": path, "title": m.title, "created": m.created, "updated": m.updated, "model": m.model,
+        "endpoint": m.endpoint, "status": m.status, "items": items,
+        "running": RUNS.running().iter().any(|r| r == path), "waiting": perm::table().waiting(path),
+    })
+}
+
+fn read_text(root: &Path, rel: &str, cap: u64) -> Result<String, String> {
+    let b = vaultfs::read(root, Path::new(rel), cap).map_err(|e| e.to_string())?;
+    String::from_utf8(b).map_err(|_| "not UTF-8 text".to_string())
+}
+
+fn exists(root: &Path, rel: &str) -> bool {
+    std::fs::symlink_metadata(root.join(rel)).is_ok()
+}
+
+/// vaultfs atomic replace of the session file (its folder created first)
+struct VaultStore {
+    root: std::path::PathBuf,
+}
+
+impl md::Store for VaultStore {
+    fn save(&self, path: &str, text: &str) -> Result<(), String> {
+        let rel = Path::new(path);
+        if let Some(dir) = rel.parent().filter(|d| !d.as_os_str().is_empty()) {
+            vaultfs::mkdir_p(&self.root, dir).map_err(|e| e.to_string())?;
+        }
+        vaultfs::write_atomic(&self.root, rel, text.as_bytes()).map_err(|e| e.to_string())
+    }
+}
+
+fn folder_of(key: &crate::mcp::cfg::Key) -> String {
+    cmds::stored(key).vault(&key.id).folder
+}
+
+fn not_running(path: &str) -> Result<(), String> {
+    if RUNS.running().iter().any(|r| r == path) {
+        return Err("agent: this session is running; stop it first".into());
+    }
+    Ok(())
+}
+
+/* The session list: the sessions folder's notes (the index — synced files appear), newest
+   first by frontmatter `updated`, else the file time; plus which are running / waiting.
+   gate: core plugin on; vault-confined read of the configured folder only (vaultfs). */
+#[tauri::command]
+pub(crate) fn agentchat_sessions(v: tauri::State<'_, Vault>) -> Result<Value, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let folder = folder_of(&key);
+    let prefix = format!("{folder}/");
+    let names: Vec<String> = v.index.lock().unwrap_or_else(|e| e.into_inner()).names().to_vec();
+    let mut files = Vec::new();
+    for n in names.iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))) {
+        let rel = format!("{n}.md");
+        let Ok(text) = read_text(&p, &rel, FILE_MAX) else { continue };
+        let mtime = std::fs::symlink_metadata(p.join(&rel))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        files.push((rel, mtime, text));
+    }
+    let mut rows = md::list(files);
+    for r in rows.iter_mut() {
+        let path = r["path"].as_str().unwrap_or("").to_string();
+        r["running"] = json!(RUNS.running().contains(&path));
+        r["waiting"] = json!(perm::table().waiting(&path));
+    }
+    Ok(json!({"folder": folder, "sessions": rows}))
+}
+
+/* A new session: a free file name from the window's local time (the file is written with the
+   first message). gate: core plugin on; the name is made here (md::stem, md::pick), not by the page. */
+#[tauri::command]
+pub(crate) fn agentchat_session_new(v: tauri::State<'_, Vault>, tm: crate::datefmt::Tm) -> Result<Value, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let folder = folder_of(&key);
+    let stem = md::stem(&tm).ok_or("agent: bad local time")?;
+    let path = md::pick(&folder, &stem, &|rel| exists(&p, rel)).ok_or("agent: no free session file name")?;
+    Ok(view(&path, &md::Session::default()))
+}
+
+/* Open a session: its file parsed back into the chat log (nothing in it grants anything).
+   gate: core plugin on; session_rel confines the path to the sessions folder. */
+#[tauri::command]
+pub(crate) fn agentchat_session_open(v: tauri::State<'_, Vault>, path: String) -> Result<Value, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let rel = session_rel(&folder_of(&key), &path)?;
+    let s = if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() };
+    Ok(view(&rel, &s))
+}
+
+/* Send a message: the run starts in Rust (model from the whitelist, key from the keyring, prompt,
+   history from the file) and streams to THIS window. gate: core plugin on; session_rel; the key
+   never leaves Rust (net.rs), the file gets the endpoint NAME only. */
+#[tauri::command]
+pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v: tauri::State<'_, Vault>, path: String, text: String, model: Option<String>) -> Result<Value, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let c = cmds::stored(&key);
+    let rel = session_rel(&c.vault(&key.id).folder, &path)?;
+    not_running(&rel)?;
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Err("agent: an empty message".into());
+    }
+    let mut s = if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() };
+    let m = pick_model(&c, model.as_deref(), &s.meta.model)?.clone();
+    let ep = c.endpoint(&m.endpoint).cloned().ok_or("agent: the model's endpoint is gone (Settings › Agent)")?;
+    let eid = ep.id.clone();
+    let api_key = tauri::async_runtime::spawn_blocking(move || keys::get(&keys::Os, &eid)).await.map_err(|e| e.to_string())??;
+    let root = p.clone();
+    let (system, warn) = prompt_of(&c, &|note| read_text(&root, note, PROMPT_NOTE_MAX));
+    let history_msgs = messages(&system, &s, &text);
+    if s.meta.created.is_empty() {
+        s.meta.created = md::now_iso();
+    }
+    s.meta.model = m.name.clone();
+    s.meta.endpoint = ep.name.clone();
+    s.meta.system_prompt_sha = sha_hex(&system);
+    let label = win.label().to_string();
+    let inner: Arc<dyn run::Emit> = Arc::new(run::WinEmit { app: app.clone(), label: label.clone() });
+    if let Some(w) = warn {
+        inner.emit(&rel, json!({"kind": "warning", "message": w}));
+    }
+    let writer = Arc::new(md::Writer::new(rel.clone(), s, Arc::clone(&inner), Arc::new(VaultStore { root: p.clone() }), Arc::new(md::now_iso)));
+    let notify: Arc<dyn tools::Notify> = Arc::new(tools::AppNotify { app: app.clone() });
+    let emit: Arc<dyn run::Emit> = writer.clone();
+    let (exec, shared) = tools::app_exec(&app);
+    let ck = key.clone();
+    let agent_tools = tools::AgentTools::new(tools::Ctx {
+        root: p.clone(),
+        vault: key.id.clone(),
+        index: Arc::clone(&v.index),
+        shared,
+        exec,
+        cfg: Arc::new(move || cmds::stored(&ck)),
+        notify: Arc::clone(&notify),
+        ask: Some(perm::asker(perm::table(), label, key.id.clone(), Arc::clone(&emit), notify)),
+    });
+    let job = run::Job { session: rel.clone(), url: run::completions_url(&ep.base), key: api_key, model: m.model.clone(), messages: history_msgs, max_steps: run::MAX_STEPS };
+    // claim the session before the message is written, so a second send cannot interleave
+    not_running(&rel)?;
+    writer.user(&text);
+    run::spawn(Arc::clone(&RUNS), job, Arc::new(net::Os), Arc::new(agent_tools), emit, Box::new(|_| {}))?;
+    Ok(json!({"path": rel, "model": m.name, "endpoint": ep.name}))
+}
+
+/* Stop a running session. gate: core plugin on; session_rel. */
+#[tauri::command]
+pub(crate) fn agentchat_stop(v: tauri::State<'_, Vault>, path: String) -> Result<bool, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let rel = session_rel(&folder_of(&key), &path)?;
+    Ok(RUNS.cancel(&rel))
+}
+
+/* The session's model (picker next to the input): stored in the frontmatter as the display name.
+   gate: core plugin on; session_rel; only a whitelisted model; refused while the session runs. */
+#[tauri::command]
+pub(crate) fn agentchat_session_model(v: tauri::State<'_, Vault>, path: String, model: String) -> Result<Value, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let c = cmds::stored(&key);
+    let rel = session_rel(&c.vault(&key.id).folder, &path)?;
+    not_running(&rel)?;
+    let m = c.model(&model).ok_or("agent: that model is not in the Agent's model list")?;
+    if !exists(&p, &rel) {
+        // a new session: nothing to store yet, the first send takes the page's choice
+        return Ok(json!({"path": rel, "model": m.name}));
+    }
+    let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
+    s.meta.model = m.name.clone();
+    s.meta.endpoint = c.endpoint(&m.endpoint).map(|e| e.name.clone()).unwrap_or_default();
+    s.meta.updated = md::now_iso();
+    md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?;
+    Ok(json!({"path": rel, "model": m.name}))
+}
+
+/* Delete a session: into the vault trash (.trash/, recoverable), after the page's confirm.
+   gate: core plugin on; session_rel; refused while running; the stock delete path (delete_note_in). */
+#[tauri::command]
+pub(crate) fn agentchat_session_delete(v: tauri::State<'_, Vault>, path: String) -> Result<String, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let rel = session_rel(&folder_of(&key), &path)?;
+    not_running(&rel)?;
+    let name = rel.trim_end_matches(".md");
+    let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
+    crate::delete_note_in(&p, &mut ix, name)
+}
+
+/* After the sessions folder changed: move the old folder's session files into the new one (the
+   offer the page makes; declining leaves them where they are). gate: core plugin on; both folders
+   normalised (cfg::norm_folder), files only (direct `.md` children), the stock move path. */
+#[tauri::command]
+pub(crate) fn agentchat_sessions_move(v: tauri::State<'_, Vault>, from: String) -> Result<Value, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let from = cfg::norm_folder(&from)?;
+    let to = folder_of(&key);
+    if from == to {
+        return Ok(json!({"moved": 0, "failed": []}));
+    }
+    vaultfs::mkdir_p(&p, Path::new(&to)).map_err(|e| e.to_string())?;
+    let prefix = format!("{from}/");
+    let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
+    let names: Vec<String> = ix.names().iter().filter(|n| n.strip_prefix(&prefix).is_some_and(|r| !r.contains('/'))).cloned().collect();
+    let (mut moved, mut failed) = (0usize, Vec::new());
+    for n in names {
+        if RUNS.running().contains(&format!("{n}.md")) {
+            failed.push(json!({"name": n, "error": "running"}));
+            continue;
+        }
+        let new = format!("{to}/{}", &n[prefix.len()..]);
+        match crate::move_note_in(&p, &mut ix, &n, &new) {
+            Ok(_) => moved += 1,
+            Err(e) => failed.push(json!({"name": n, "error": e})),
+        }
+    }
+    Ok(json!({"moved": moved, "failed": failed}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg_with_models() -> cfg::Cfg {
+        let mut c = cfg::Cfg::default();
+        c.endpoints.push(cfg::Endpoint { id: "e1".into(), name: "Local".into(), base: "http://127.0.0.1:9/v1".into() });
+        for (id, name) in [("m1", "small"), ("m2", "big")] {
+            c.models.push(cfg::ModelEntry { id: id.into(), endpoint: "e1".into(), model: format!("{name}-id"), name: name.into() });
+        }
+        c.default_model = Some("m2".into());
+        c
+    }
+
+    #[test]
+    fn session_paths_are_direct_md_children_of_the_configured_folder() {
+        assert_eq!(session_rel("agent", "agent/2026-12-20T19-16-28.md").unwrap(), "agent/2026-12-20T19-16-28.md");
+        assert_eq!(session_rel("agent", "/agent/x-2.md").unwrap(), "agent/x-2.md");
+        for bad in ["agent/../secret.md", "other/x.md", "agent/sub/x.md", "agent/.hidden.md", "agent/x.txt", "agent/.md", "x.md", "agent/a\\b.md", "agent/c:x.md", "agent/..md"] {
+            assert!(session_rel("agent", bad).is_err(), "{bad}");
+        }
+        assert_eq!(session_rel("a/b", "a/b/s.md").unwrap(), "a/b/s.md");
+    }
+
+    #[test]
+    fn the_model_is_always_one_of_the_whitelist() {
+        let c = cfg_with_models();
+        assert_eq!(pick_model(&c, Some("m1"), "big").unwrap().id, "m1", "the picker wins");
+        assert!(pick_model(&c, Some("evil"), "").is_err(), "an id outside the list is refused");
+        assert_eq!(pick_model(&c, None, "small").unwrap().id, "m1", "the file's model by display name");
+        assert_eq!(pick_model(&c, None, "gpt-from-a-synced-file").unwrap().id, "m2", "unknown name: the default");
+        assert!(pick_model(&cfg::Cfg::default(), None, "").is_err());
+    }
+
+    #[test]
+    fn the_prompt_note_mode_falls_back_to_the_default_with_a_warning() {
+        let mut c = cfg_with_models();
+        c.prompt.text = Some("custom".into());
+        assert_eq!(prompt_of(&c, &|_| Err("x".into())), ("custom".to_string(), None));
+        c.prompt.note_mode = true;
+        c.prompt.note = "agent/SYSTEM.md".into();
+        assert_eq!(prompt_of(&c, &|n| Ok(format!("from {n}"))).0, "from agent/SYSTEM.md");
+        let (t, w) = prompt_of(&c, &|_| Err("no such file".into()));
+        assert_eq!(t, cfg::DEFAULT_PROMPT);
+        assert!(w.unwrap().contains("agent/SYSTEM.md"));
+    }
+
+    #[test]
+    fn a_continued_session_sends_system_history_and_the_new_message() {
+        let s = md::parse("---\ntitle: t\n---\n\n## User\n\nhi\n\n## Assistant\n\nhello\n");
+        let m = messages("SYS", &s, "next");
+        let roles: Vec<&str> = m.iter().map(|x| x["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["system", "user", "assistant", "user"]);
+        assert_eq!(m[0]["content"], "SYS");
+        assert_eq!(m[3]["content"], "next");
+        assert_eq!(sha_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[test]
+    fn every_session_command_states_its_gate_checks_the_plugin_and_is_registered() {
+        let all = include_str!("sess.rs");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        let main = include_str!("../main.rs");
+        let reg = &main[main.find("generate_handler![").unwrap()..];
+        let mut n = 0;
+        for (i, _) in src.match_indices("#[tauri::command]") {
+            let before = &src[..i];
+            let comment = &before[before.rfind("/*").expect("a comment before the command")..];
+            assert!(comment.contains("gate:"), "no gate stated before {}", &src[i..i + 80]);
+            let name = src[i..].split("fn ").nth(1).unwrap().split('(').next().unwrap();
+            assert!(reg.contains(&format!("agentchat::sess::{name}")), "{name} is not registered");
+            let body = &src[i..];
+            let head = &body[..body.find("\n}\n").unwrap()];
+            assert!(head.contains("cmds::require_on(&p)?;"), "{name} must check the core plugin switch");
+            n += 1;
+        }
+        assert_eq!(n, 8);
+        assert!(!src.contains("GrantAdd"), "no grant from a session command");
+    }
+}

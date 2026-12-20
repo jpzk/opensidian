@@ -87,6 +87,16 @@ fn civil(z: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
+/// days since 1970-01-01 of a civil date (Howard Hinnant's days_from_civil)
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
 /// seconds since the epoch as `2026-12-20T19:16:28Z`
 pub fn iso(secs: i64) -> String {
     let (y, m, d) = civil(secs.div_euclid(86_400));
@@ -124,7 +134,7 @@ pub fn parse_iso(s: &str) -> Option<i64> {
         }
         _ => return None,
     };
-    Some(crate::datefmt::days_from_civil(y, mo as u32, d as u32) * 86_400 + h * 3600 + mi * 60 + se - off)
+    Some(days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + se - off)
 }
 
 /// a session title from the first user message: its first non-empty line, one line, capped

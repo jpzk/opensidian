@@ -293,6 +293,16 @@ Done.
 - Never read from a session file: grants, nonces, pending permissions,
   endpoint URLs, keys. `status: waiting` in a file is shown, nothing else.
 - Delete = the vault trash (`.trash/`, recoverable), after a confirm.
+- Commands (sess.rs; the session id is the vault-relative path, accepted only as a direct
+  `.md` child of the configured folder): `agentchat_sessions` (list + running / waiting),
+  `agentchat_session_new(tm)` (free name from the window's local time; the file is written
+  with the first message), `agentchat_session_open(path)`, `agentchat_send(path, text,
+  model?)` (model: the picker's whitelist id, else the file's display name, else the
+  default), `agentchat_stop`, `agentchat_session_model` (frontmatter only, refused while
+  running), `agentchat_session_delete` (the stock delete → `.trash/`),
+  `agentchat_sessions_move(from)` (the offer after a folder change; stock move per file).
+- The writer (md::Writer) sits between the run and the window on the `Emit` seam; the
+  permission card's `perm` / `perm_end` events pass through it too, so outcomes are logged.
 
 ## 6. UI (ui/agentchat.js, ui/agentchat.css)
 
