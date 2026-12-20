@@ -14,6 +14,65 @@ use std::collections::HashMap;
 pub const MAX_IMAGE_BYTES: u64 = 12 * 1024 * 1024;
 const MAX_REMOTE_REDIRECTS: usize = 5;
 
+/// F1e: at most this many remote images are fetched per export (each costs
+/// requests and up to the per-request deadline).
+pub const MAX_REMOTE_IMAGES: usize = 50;
+/// F1e: total remote image bytes per export, on top of MAX_IMAGE_BYTES each.
+pub const MAX_REMOTE_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
+
+/// F1a/F1e: the remote-image policy of ONE export. `allowed` is the effective
+/// Settings > Security "Load external resources" (remoteMedia; off by default,
+/// forced off by offline and lockdown in security::effective). Off = the
+/// fetcher is never called and the image renders as its alt text. On = at most
+/// MAX_REMOTE_IMAGES fetch attempts and MAX_REMOTE_TOTAL_BYTES in total; each
+/// fetch gets the smaller of MAX_IMAGE_BYTES and the bytes left as its cap.
+pub struct RemoteBudget {
+    allowed: bool,
+    attempts: usize,
+    bytes: u64,
+}
+
+impl RemoteBudget {
+    pub fn new(allowed: bool) -> Self {
+        RemoteBudget { allowed, attempts: 0, bytes: 0 }
+    }
+
+    pub fn fetch(&mut self, url: &str, fetch: &mut dyn FnMut(&str, u64) -> Result<Vec<u8>, String>) -> Option<Vec<u8>> {
+        if !self.allowed {
+            eprintln!("[pdf] remote image skipped (Load external resources is off)");
+            return None;
+        }
+        if self.attempts >= MAX_REMOTE_IMAGES {
+            eprintln!("[pdf] remote image skipped: over {MAX_REMOTE_IMAGES} images per export");
+            return None;
+        }
+        let left = MAX_REMOTE_TOTAL_BYTES.saturating_sub(self.bytes);
+        if left == 0 {
+            eprintln!("[pdf] remote image skipped: over {MAX_REMOTE_TOTAL_BYTES} bytes per export");
+            return None;
+        }
+        self.attempts += 1;
+        let bytes = fetch(url, MAX_IMAGE_BYTES.min(left)).map_err(|e| eprintln!("[pdf] {e}")).ok()?;
+        // a fetcher that ignored its cap still cannot push the export past it
+        if bytes.len() as u64 > left {
+            self.bytes = MAX_REMOTE_TOTAL_BYTES;
+            return None;
+        }
+        self.bytes += bytes.len() as u64;
+        Some(bytes)
+    }
+}
+
+/// F1d: ask first, render after. `render` (which resolves images and so may
+/// fetch remote ones) runs only once the save dialog returned a path; a
+/// cancelled dialog (Ok(None)) or a dialog error renders and fetches nothing.
+pub fn render_after_dialog<P, R>(ask: impl FnOnce() -> Result<Option<P>, String>, render: impl FnOnce() -> R) -> Result<Option<(P, R)>, String> {
+    let Some(p) = ask()? else {
+        return Ok(None);
+    };
+    Ok(Some((p, render())))
+}
+
 /// Print CSS, written from our own measurements. It does not use ui/style.css
 /// so the exported document is stable and independent of the app theme.
 /* WebKitGTK lays out at 90dpi and writes PDF at 72pt/in: one layout CSS px
@@ -1834,5 +1893,103 @@ mod tests {
         done(Ok(()));
         assert_eq!(f4_entries(&base), 0);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn remote_media_off_fetches_nothing_and_renders_alt_text() {
+        let calls = std::cell::Cell::new(0usize);
+        let mut fetch = |_u: &str, _cap: u64| -> Result<Vec<u8>, String> {
+            calls.set(calls.get() + 1);
+            Ok(vec![0x89, b'P', b'N', b'G'])
+        };
+        let mut off = RemoteBudget::new(false);
+        let mut img = |u: &str| off.fetch(u, &mut fetch).map(|b| format!("data:image/png;base64,{}", b.len()));
+        let r = render_html_with("![logo](https://example.com/a.png) ![x](http://127.0.0.1/b.png)", "T", &mut img, &RenderOptions::default());
+        assert_eq!(calls.get(), 0, "remoteMedia off must not call the fetcher");
+        assert!(r.html.contains("<span class=\"img-alt\">logo</span>") && r.html.contains("<span class=\"img-alt\">x</span>"), "{}", r.html);
+        assert!(!r.html.contains("<img"), "{}", r.html);
+        // on: the same note does reach the fetcher
+        let mut on = RemoteBudget::new(true);
+        assert!(on.fetch("https://example.com/a.png", &mut fetch).is_some());
+        assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn remote_image_count_and_total_byte_caps_per_export() {
+        // count cap: only MAX_REMOTE_IMAGES fetch attempts, failures included
+        let calls = std::cell::Cell::new(0usize);
+        let mut fetch_small = |_u: &str, _cap: u64| -> Result<Vec<u8>, String> {
+            calls.set(calls.get() + 1);
+            if calls.get() % 2 == 0 { Err("boom".into()) } else { Ok(vec![1u8; 10]) }
+        };
+        let mut b = RemoteBudget::new(true);
+        for i in 0..MAX_REMOTE_IMAGES + 20 {
+            let _ = b.fetch(&format!("https://h/{i}.png"), &mut fetch_small);
+        }
+        assert_eq!(calls.get(), MAX_REMOTE_IMAGES);
+        // total cap: every fetch fills its cap; the cap shrinks to what is left
+        // and fetching stops once MAX_REMOTE_TOTAL_BYTES is reached
+        let caps = std::cell::RefCell::new(Vec::new());
+        let mut fetch_full = |_u: &str, cap: u64| -> Result<Vec<u8>, String> {
+            caps.borrow_mut().push(cap);
+            Ok(vec![0u8; cap as usize])
+        };
+        let mut b = RemoteBudget::new(true);
+        let mut got = 0u64;
+        for i in 0..10 {
+            if let Some(v) = b.fetch(&format!("https://h/{i}.png"), &mut fetch_full) {
+                got += v.len() as u64;
+            }
+        }
+        let caps = caps.into_inner();
+        assert!(caps.iter().all(|&c| c <= MAX_IMAGE_BYTES), "{caps:?}");
+        assert_eq!(got, MAX_REMOTE_TOTAL_BYTES);
+        assert_eq!(caps.iter().sum::<u64>(), MAX_REMOTE_TOTAL_BYTES, "{caps:?}");
+        assert_eq!(*caps.last().unwrap(), MAX_REMOTE_TOTAL_BYTES % MAX_IMAGE_BYTES, "{caps:?}");
+        // a fetcher that ignores its cap cannot exceed the total either
+        let mut fetch_liar = |_u: &str, _cap: u64| -> Result<Vec<u8>, String> { Ok(vec![0u8; (MAX_REMOTE_TOTAL_BYTES + 1) as usize]) };
+        let mut b = RemoteBudget::new(true);
+        assert!(b.fetch("https://h/x.png", &mut fetch_liar).is_none());
+        assert!(b.fetch("https://h/y.png", &mut fetch_full).is_none());
+    }
+
+    #[test]
+    fn remote_images_are_fetched_only_after_the_dialog_returned_a_path() {
+        let calls = std::cell::Cell::new(0usize);
+        let mut fetch = |_u: &str, _cap: u64| -> Result<Vec<u8>, String> {
+            calls.set(calls.get() + 1);
+            Ok(vec![1, 2, 3])
+        };
+        let md = "![a](https://example.com/a.png)";
+        // cancelled dialog: no render, no fetch
+        let mut budget = RemoteBudget::new(true);
+        let r = render_after_dialog(|| Ok(None::<String>), || {
+            let mut img = |u: &str| budget.fetch(u, &mut fetch).map(|_| "data:image/png;base64,AA==".to_string());
+            render_html_with(md, "T", &mut img, &RenderOptions::default())
+        });
+        assert!(matches!(r, Ok(None)));
+        assert_eq!(calls.get(), 0);
+        // dialog error: no render, no fetch
+        let r = render_after_dialog(|| Err::<Option<String>, _>("portal down".to_string()), || calls.set(calls.get() + 100));
+        assert!(r.is_err());
+        assert_eq!(calls.get(), 0);
+        // a path: the render runs, after the dialog, and fetches
+        let order = std::cell::RefCell::new(Vec::new());
+        let r = render_after_dialog(
+            || {
+                order.borrow_mut().push("dialog");
+                Ok(Some("/tmp/x.pdf".to_string()))
+            },
+            || {
+                order.borrow_mut().push("render");
+                let mut img = |u: &str| budget.fetch(u, &mut fetch).map(|_| "data:image/png;base64,AA==".to_string());
+                render_html_with(md, "T", &mut img, &RenderOptions::default())
+            },
+        );
+        let (p, rendered) = r.unwrap().unwrap();
+        assert_eq!(p, "/tmp/x.pdf");
+        assert!(rendered.html.contains("<img"), "{}", rendered.html);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(*order.borrow(), vec!["dialog", "render"]);
     }
 }

@@ -1102,6 +1102,8 @@ struct PdfExportState<'a> {
     note_rel: &'a Path,
     images: &'a [String],
     cache: HashMap<String, Option<String>>,
+    // F1a/F1e: remoteMedia gate + per-export count/total byte caps
+    remote: pdfexport::RemoteBudget,
 }
 
 impl<'a> PdfExportState<'a> {
@@ -1119,7 +1121,7 @@ impl<'a> PdfExportState<'a> {
             return Some(url.to_string());
         }
         if url.starts_with("http://") || url.starts_with("https://") {
-            let bytes = pdfexport::fetch_remote(url, pdfexport::MAX_IMAGE_BYTES).map_err(|e| eprintln!("[pdf] {e}")).ok()?;
+            let bytes = self.remote.fetch(url, &mut |u: &str, cap: u64| pdfexport::fetch_remote(u, cap))?;
             let mime = pdfexport::image_mime(&bytes, url);
             return Some(format!("data:{mime};base64,{}", vaultfs::b64_encode(&bytes)));
         }
@@ -1154,21 +1156,6 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let (_, margin_mm, body_pad) = pdfexport::margin_setup(&margin);
     let footer_margin = pdfexport::footer_margin_mm(margin_mm, body_pad, page_numbers);
     let bottom_margin = if page_numbers { footer_margin } else { margin_mm };
-    let rendered = {
-        let mut st = PdfExportState { root: &root, note_rel: &rel, images: &images, cache: HashMap::new() };
-        let mut img = |u: &str| st.resolve(u);
-        let render_opts = pdfexport::RenderOptions {
-            include_title,
-            scale,
-            body_pad,
-            font_size,
-            keep_headings,
-            neutral_colors,
-            page_numbers,
-        };
-        pdfexport::render_html_with(&content, &title, &mut img, &render_opts)
-    };
-    let html = rendered.html;
     // Ask where to save first (native dialog: XDG portal / GTK on Linux,
     // IFileSaveDialog on Windows, NSSavePanel on macOS). Cancelling here does
     // no print work and leaves the export modal open.
@@ -1183,22 +1170,48 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let mut ask_dir = default_dir;
     let mut ask_name = default_name;
     let mut tries = 0;
-    let chosen = loop {
-        let Some(answer) = pdfsave::save_dialog(win, &dialog_title, &accept, &ask_dir, &ask_name)? else {
-            return Ok(None);
-        };
-        match pdfsave::pdf_target(&answer) {
-            pdfsave::PdfTarget::Write(p) => break p,
-            pdfsave::PdfTarget::AskAgain { dir, name } => {
-                tries += 1;
-                if tries >= 5 {
-                    return Ok(None);
+    let ask = || -> Result<Option<PathBuf>, String> {
+        loop {
+            let Some(answer) = pdfsave::save_dialog(win, &dialog_title, &accept, &ask_dir, &ask_name)? else {
+                return Ok(None);
+            };
+            match pdfsave::pdf_target(&answer) {
+                pdfsave::PdfTarget::Write(p) => return Ok(Some(p)),
+                pdfsave::PdfTarget::AskAgain { dir, name } => {
+                    tries += 1;
+                    if tries >= 5 {
+                        return Ok(None);
+                    }
+                    ask_dir = dir;
+                    ask_name = name;
                 }
-                ask_dir = dir;
-                ask_name = name;
             }
         }
     };
+    // F1d: the note is rendered (local images read, remote ones fetched) only
+    // after the dialog returned a path; cancelling sends no request at all.
+    // F1a: remote images only under the EFFECTIVE remoteMedia setting (off by
+    // default, forced off by offline and lockdown in security::effective);
+    // off = no fetch, the image renders as its alt text.
+    let remote_ok = security::effective(&cfg_value()).sec.remote_media;
+    let render = || {
+        let mut st = PdfExportState { root: &root, note_rel: &rel, images: &images, cache: HashMap::new(), remote: pdfexport::RemoteBudget::new(remote_ok) };
+        let mut img = |u: &str| st.resolve(u);
+        let render_opts = pdfexport::RenderOptions {
+            include_title,
+            scale,
+            body_pad,
+            font_size,
+            keep_headings,
+            neutral_colors,
+            page_numbers,
+        };
+        pdfexport::render_html_with(&content, &title, &mut img, &render_opts)
+    };
+    let Some((chosen, rendered)) = pdfexport::render_after_dialog(ask, render)? else {
+        return Ok(None);
+    };
+    let html = rendered.html;
     // F4: the print writes into a private 0700 temp dir that is removed on
     // every path, the timeout included (pdfexport::print_via_private_tmp).
     let bytes = pdfexport::print_via_private_tmp(&std::env::temp_dir(), std::time::Duration::from_secs(35), |out, done| {
@@ -1252,8 +1265,9 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
 /// inside the vault goes through vaultfs::write_atomic; a path outside the
 /// vault goes through pdfsave::write_atomic_outside (temp in the same dir,
 /// fsync, rename), only at the exact path the dialog returned
-/// (and cancelled = Ok(None), nothing written). Remote images in the note are
-/// fetched only for this explicit export, under net_allowed, with timeouts and
+/// (and cancelled = Ok(None), nothing written or fetched). Remote images are
+/// fetched only after the dialog, only while the effective remoteMedia is on,
+/// within per-export count/total caps, with timeouts and
 /// byte caps (pdfexport::fetch_remote).
 #[tauri::command]
 async fn export_pdf(app: tauri::AppHandle, win: tauri::Window, name: String, opts: serde_json::Value) -> Result<Option<String>, String> {
@@ -12397,6 +12411,30 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F1a/F1d wiring: export_pdf_core renders (and so fetches) only inside
+    /// render_after_dialog, after the save dialog; remote images go through the
+    /// per-export RemoteBudget built from the EFFECTIVE remoteMedia value, and
+    /// fetch_remote is never called around it.
+    #[test]
+    fn pdf_export_fetches_after_the_dialog_under_effective_remote_media() {
+        let src = include_str!("main.rs");
+        let a = src.find("fn export_pdf_core(").expect("export_pdf_core");
+        let b = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        let dialog = b.find("pdfsave::save_dialog(").expect("dialog");
+        let render = b.find("pdfexport::render_html_with(").expect("render");
+        let gate = b.find("pdfexport::render_after_dialog(ask, render)?").expect("render_after_dialog");
+        assert!(dialog < render && render < gate, "render must be a closure handed to render_after_dialog");
+        assert_eq!(b.matches("render_html_with(").count(), 1);
+        assert!(b.contains("let remote_ok = security::effective(&cfg_value()).sec.remote_media;"));
+        assert!(b.contains("remote: pdfexport::RemoteBudget::new(remote_ok)"));
+        assert!(!b.contains("fetch_remote("));
+        let a = src.find("fn resolve_uncached(").expect("resolve_uncached");
+        let r = &src[a..a + src[a..].find("\n    }\n").expect("end")];
+        assert_eq!(r.matches("fetch_remote(").count(), 1);
+        assert!(r.contains("self.remote.fetch(url, &mut |u: &str, cap: u64| pdfexport::fetch_remote(u, cap))?"));
+        assert_eq!(src.matches(&format!("{}{}", "pdfexport::fetch_", "remote(")).count(), 2, "only resolve_uncached (+ this test's literal) call it");
+    }
 
     #[test]
     fn pdf_export_open_after_goes_through_spawn_toggle_and_consent() {
