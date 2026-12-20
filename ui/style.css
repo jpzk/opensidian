@@ -3383,6 +3383,11 @@ body:where(:root[data-theme="light"] > :not(.theme-dark), .theme-light) { --os-d
 .divider:not(:hover):not(:active) { background-color: transparent }
 .tabbar { background-color: var(--os-deco-strip) }
 .tabbar > .tabs { padding-top: 4px; box-sizing: border-box; align-items: stretch }
+/* the #397 wrap, raised for the card: the "+" lives inside .tabs and the gap narrows each pane, so at the 48px
+   threshold two side-by-side cards (m1, 233px) kept one row and squeezed each title to one letter. The view-header
+   actions now drop to their second row (as in the mockups, actions under the tabs) once the tabs + "+" would get
+   less than 160px; a pane narrower than that still clips (min() keeps R22). */
+.tabbar:not(.wfinset) > .tabs { min-width: min(160px, 100%) }
 .tab { background-color: transparent; border-inline-end-color: transparent }
 .tab:hover { color: var(--text-chrome) }
 .tab.active { background-color: var(--tab-background-active); border-radius: var(--tab-radius-active, var(--tab-radius, var(--os-deco-tab-radius) var(--os-deco-tab-radius) 0 0)) }

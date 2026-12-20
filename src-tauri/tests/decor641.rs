@@ -170,3 +170,12 @@ fn i641_plus_button_creates_a_new_note_in_a_new_tab_of_its_pane() {
     assert!(nn.contains("g.tabs.push(mkTab(name))") && nn.contains("g.active = g.tabs.length - 1"),
             "#641: cmdNewNote = a new note in a NEW tab");
 }
+
+#[test]
+fn i641_narrow_cards_wrap_the_actions_before_the_tab_titles_collapse() {
+    // m1 side by side: the "+" sits inside .tabs and the gap narrows each card, so the stock #397 48px wrap
+    // threshold left two 233px cards on one row with one-letter titles. The card raises it (R33 row excluded).
+    let d = deco();
+    let r = rule(&d, ".tabbar:not(.wfinset) > .tabs");
+    assert!(r.contains("min-width: min(160px, 100%)"), "#641: actions wrap once tabs + \"+\" get < 160px: {r}");
+}
