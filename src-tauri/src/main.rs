@@ -1176,7 +1176,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let accept = i18n::tr(ui_lang(), "pdf-export-submit", &[]);
     let default_name = format!("{title}.pdf");
     // Start in the user's Downloads folder, not next to the note.
-    let default_dir = pdfsave::downloads_dir();
+    let default_dir = pdfsave::downloads_dir(app.path());
     let Some(chosen) = pdfsave::save_dialog(win, &dialog_title, &accept, &default_dir, &default_name)? else {
         return Ok(None);
     };
