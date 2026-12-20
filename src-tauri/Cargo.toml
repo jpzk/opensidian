@@ -52,6 +52,10 @@ hayro = "=0.7.1"
 #        (was dev-only for builtins.rs; now also shipped). soup3: linux block below
 sha2 = "=0.10.9"
 url = "=2.5.9"
+# pdfexport link marks (pdflinks.rs): zlib inflate of WebKit's PDF content streams.
+# NO NEW CRATE: flate2 1.1.11 (2024-11-25, MIT OR Apache-2.0) and its three deps are
+# ALREADY in Cargo.lock as hayro's own dependencies; `=` pins the locked version.
+flate2 = "=1.1.11"
 
 # 098 file history (FR-STORE-04): history keys are NFC like stock ("Café.md" for an
 # NFD file name). NO NEW CRATE: icu_normalizer 2.3.0 (Unicode-3.0) and its data are

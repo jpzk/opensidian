@@ -12,6 +12,7 @@
    write `let _ = ...` WITH a reason next to it. */
 #![deny(unused_must_use)]
 use pulldown_cmark::{html, Event, LinkType, Options, Parser, Tag, TagEnd};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -38,6 +39,9 @@ mod migrate;
 mod pick_win; // the system folder dialog for choosing a vault (pick_folder)
 use opensidian_lib::outline;
 mod pdf;
+mod pdfexport;
+mod pdflinks; // clickable link annotations on the PDF WebKitGTK prints
+mod pdfsave; // native Save PDF dialog (GtkFileChooserNative / IFileSaveDialog / NSSavePanel)
 mod plugins;
 mod excalnet; // goal excal-core: the Excalidraw "Allow network access" grant (app-side, per vault identity)
 mod plugin_store;
@@ -1006,6 +1010,217 @@ async fn pdf_info(v: State<'_, Vault>, path: String, otel: Option<perf::Ctx>) ->
     }));
     span_timed!(otel => "pdf_info", tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten()).await)
         .map_err(|e| e.to_string())
+}
+
+/* ---- PDF export ----------------------------------------------------------
+   The modal in ui/pdfexport.js calls `export_pdf`. The note is read through
+   vaultfs; local images come from the vault and remote images are fetched
+   only for this explicit export (http/https, capped, net_allowed). Rendering
+   and printing live in pdfexport.rs; the result is written beside the note
+   as <name>.pdf through vaultfs::write_atomic. */
+
+fn pdf_opt_bool(o: &serde_json::Value, k: &str, d: bool) -> bool {
+    o.get(k).and_then(|v| v.as_bool()).unwrap_or(d)
+}
+
+fn pdf_opt_str(o: &serde_json::Value, k: &str, d: &str) -> String {
+    o.get(k).and_then(|v| v.as_str()).unwrap_or(d).to_string()
+}
+
+fn pdf_percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let h = |c: u8| (c as char).to_digit(16);
+            if let (Some(a), Some(c)) = (h(b[i + 1]), h(b[i + 2])) {
+                out.push((a * 16 + c) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn pdf_norm_rel(p: &Path) -> Option<String> {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::Normal(s) => out.push(s),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    (!out.as_os_str().is_empty()).then(|| vaultfs::rel_slash(&out))
+}
+
+/// Resolve a markdown image destination to a vault-relative image path. Local
+/// paths are tried relative to the note first, then as vault paths. Always
+/// confined to the vault; the read below goes through vaultfs.
+fn pdf_local_image(note_rel: &Path, images: &[String], url: &str) -> Option<String> {
+    let raw = url.split(['?', '#']).next().unwrap_or(url);
+    let decoded = pdf_percent_decode(raw);
+    let decoded = decoded.strip_prefix("./").unwrap_or(&decoded);
+    let mut cands: Vec<String> = Vec::new();
+    if let Some(rest) = decoded.strip_prefix('/') {
+        if let Some(n) = pdf_norm_rel(Path::new(rest)) {
+            cands.push(n);
+        }
+    } else {
+        if let Some(dir) = note_rel.parent() {
+            if let Some(n) = pdf_norm_rel(&dir.join(decoded)) {
+                cands.push(n);
+            }
+        }
+        if let Some(n) = pdf_norm_rel(Path::new(decoded)) {
+            cands.push(n);
+        }
+    }
+    for c in &cands {
+        if let Some(hit) = images.iter().find(|x| *x == c || x.ends_with(&format!("/{c}"))) {
+            return Some(hit.clone());
+        }
+    }
+    None
+}
+
+struct PdfExportState<'a> {
+    root: &'a Path,
+    note_rel: &'a Path,
+    images: &'a [String],
+    cache: HashMap<String, Option<String>>,
+}
+
+impl<'a> PdfExportState<'a> {
+    fn resolve(&mut self, url: &str) -> Option<String> {
+        if let Some(v) = self.cache.get(url) {
+            return v.clone();
+        }
+        let val = self.resolve_uncached(url);
+        self.cache.insert(url.to_string(), val.clone());
+        val
+    }
+
+    fn resolve_uncached(&mut self, url: &str) -> Option<String> {
+        if url.starts_with("data:image/") && url.len() <= 16 * 1024 * 1024 {
+            return Some(url.to_string());
+        }
+        if url.starts_with("http://") || url.starts_with("https://") {
+            let bytes = pdfexport::fetch_remote(url, pdfexport::MAX_IMAGE_BYTES).map_err(|e| eprintln!("[pdf] {e}")).ok()?;
+            let mime = pdfexport::image_mime(&bytes, url);
+            return Some(format!("data:{mime};base64,{}", vaultfs::b64_encode(&bytes)));
+        }
+        let rel = pdf_local_image(self.note_rel, self.images, url)?;
+        let bytes = vaultfs::read(self.root, Path::new(&rel), pdfexport::MAX_IMAGE_BYTES)
+            .map_err(|e| eprintln!("[pdf] image {rel}: {e}"))
+            .ok()?;
+        let mime = pdfexport::image_mime(&bytes, url);
+        Some(format!("data:{mime};base64,{}", vaultfs::b64_encode(&bytes)))
+    }
+}
+
+fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts: &serde_json::Value) -> Result<Option<String>, String> {
+    use tauri::Manager;
+    let v = app.state::<Vault>();
+    let root = cur_vault(&v).ok_or("Nessun vault aperto.")?;
+    let rel = note_rel(name).ok_or("Nome nota non valido.")?;
+    let content = vaultfs::read_string(&root, &rel, index::MAX_NOTE_BYTES).map_err(|e| format!("Lettura nota: {e}"))?;
+    let images = v.index.lock().unwrap_or_else(|e| e.into_inner()).images().to_vec();
+    let title = rel.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let title = title.strip_suffix(".md").unwrap_or(&title).to_string();
+    let include_title = pdf_opt_bool(opts, "include_title", true);
+    let page_size = pdf_opt_str(opts, "page_size", "A4");
+    let landscape = pdf_opt_bool(opts, "landscape", false);
+    let margin = pdf_opt_str(opts, "margin", "Normal");
+    let scale = opts.get("scale").and_then(|x| x.as_u64()).unwrap_or(100).clamp(10, 200) as u32;
+    let paper = pdfexport::paper_name(&page_size);
+    let (_, margin_mm, body_pad) = pdfexport::margin_setup(&margin);
+    let rendered = {
+        let mut st = PdfExportState { root: &root, note_rel: &rel, images: &images, cache: HashMap::new() };
+        let mut img = |u: &str| st.resolve(u);
+        pdfexport::render_html(&content, &title, include_title, scale, body_pad, &mut img)
+    };
+    let html = rendered.html;
+    // Ask where to save first (native dialog: XDG portal / GTK on Linux,
+    // IFileSaveDialog on Windows, NSSavePanel on macOS). Cancelling here does
+    // no print work and leaves the export modal open.
+    let dialog_title = i18n::tr(ui_lang(), "pdf-export-title", &[]);
+    let accept = i18n::tr(ui_lang(), "pdf-export-submit", &[]);
+    let default_name = format!("{title}.pdf");
+    let default_dir = match rel.parent() {
+        Some(p) if !p.as_os_str().is_empty() => root.join(p),
+        _ => root.clone(),
+    };
+    let Some(chosen) = pdfsave::save_dialog(win, &dialog_title, &accept, &default_dir, &default_name)? else {
+        return Ok(None);
+    };
+    let chosen = pdfsave::ensure_pdf_extension(&chosen);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("opensidian-export-{}-{stamp}.pdf", std::process::id()));
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    let tmp_for_main = tmp.clone();
+    app.run_on_main_thread(move || {
+        pdfexport::start_print_on_main(html, tmp_for_main, paper, landscape, margin_mm, Box::new(move |r| {
+            let _ = tx.send(r);
+        }));
+    })
+    .map_err(|e| format!("PDF export: {e}"))?;
+    let print_res = rx
+        .recv_timeout(std::time::Duration::from_secs(35))
+        .map_err(|_| "PDF export: timeout".to_string())?;
+    if let Err(e) = print_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    let bytes = std::fs::read(&tmp).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("PDF export: temp file: {e}")
+    })?;
+    let _ = std::fs::remove_file(&tmp);
+    // Link annotations: the print paints each link box in an encoded colour,
+    // pdflinks turns the boxes into /Link annotations. A failure here keeps
+    // the PDF, just without clickable links.
+    let bytes = match pdflinks::add(&bytes, &rendered.marks) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("[pdf] link annotations skipped: {e}");
+            bytes
+        }
+    };
+    let saved = match chosen.strip_prefix(&root) {
+        Ok(rel_out)
+            if !rel_out.as_os_str().is_empty()
+                && rel_out.components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
+        {
+            vaultfs::write_atomic(&root, rel_out, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
+            vaultfs::rel_slash(rel_out)
+        }
+        _ => {
+            std::fs::write(&chosen, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
+            chosen.to_string_lossy().into_owned()
+        }
+    };
+    Ok(Some(saved))
+}
+
+/// Gate: vault-confined + native consent. Reads the note and its local images
+/// through vaultfs. The native Save dialog (pdfsave::save_dialog — XDG portal
+/// / GTK on Linux, IFileSaveDialog on Windows, NSSavePanel on macOS) picks the
+/// destination; that dialog is the user's consent to write exactly that file.
+/// A path inside the vault goes through vaultfs::write_atomic; a path outside
+/// the vault is written directly, only at the exact path the dialog returned
+/// (and cancelled = Ok(None), nothing written). Remote images in the note are
+/// fetched only for this explicit export, under net_allowed, with timeouts and
+/// byte caps (pdfexport::fetch_remote).
+#[tauri::command]
+async fn export_pdf(app: tauri::AppHandle, win: tauri::Window, name: String, opts: serde_json::Value) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || export_pdf_core(&app, &win, &name, &opts))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /* ---- R31 drop-to-attach (feedback #18), MOVE since osdrop -----------------
@@ -12042,7 +12257,7 @@ fn main() {
             updates::update_check, updates::update_auto, updates::update_dismiss, updates::update_auto_get, updates::update_auto_set,
             themes_scan, theme_css, get_css_theme, set_css_theme, theme_seed_report, vault_css_watch,
             get_quickfont, set_quickfont, get_fonts, set_font, font_families,
-            get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op,
+            get_hotkeys, set_hotkeys, open_external, save_debounce_ms, attach_files, attach_typed, clip::clip_text, clip::clip_has_text, clip::clip_set_text, mdtable::table_op, export_pdf,
             win_rect, win_gesture, win_move_proto, win_drag_start, win_minimize, win_toggle_max, win_close, quit_arm, quit_ready,
             tab_removed, insert_datetime,
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
@@ -13616,7 +13831,7 @@ mod tests {
         }
         // WinHttpConnect: the Windows client (http_win.rs), reached only from plugin_store::http_get
         let net = ["soup::Session::", "TcpStream::connect", "TcpListener::bind", "UdpSocket::", "WinHttpConnect("];
-        let allowed = [("plugin_store.rs", "pub fn http_get("), ("http_win.rs", "pub fn get("), ("http_win.rs", "fn get_by("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen(")];
+        let allowed = [("plugin_store.rs", "pub fn http_get("), ("pdfexport.rs", "pub fn fetch_remote("), ("http_win.rs", "pub fn get("), ("http_win.rs", "fn get_by("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen(")];
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
         let mut files = 0;
         for ent in fs::read_dir(dir).unwrap().flatten() {
@@ -20436,7 +20651,7 @@ mod read250_tests {
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 22] = [
+        let allowed: [(&str, &str, &str); 23] = [
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -20450,6 +20665,7 @@ mod read250_tests {
             ("main.rs", "std::fs::read_to_string(&path).ok()", "smoke_css: an operator-chosen absolute path from an env var (test rig)"),
             ("main.rs", "fs::read_dir(path)", "the vault picker lists folders BEFORE a vault exists (S4 picker_allows)"),
             ("main.rs", "std::fs::read_dir(&dir)", "vb_probe: test-rig probe of an env-named dir"),
+            ("main.rs", "let bytes = std::fs::read(&tmp)", "PDF export: reads the temp PDF written by the print backend in temp_dir (not a vault)"),
             ("main.rs", "fs::read_to_string(\"/proc/self/uid_map\")", "#504 userns_overflow_uid: own user-namespace map via /proc"),
             ("main.rs", "fs::read_to_string(\"/proc/sys/kernel/overflowuid\")", "#504 userns_overflow_uid: kernel overflow uid via /proc"),
             ("migrate.rs", "fs::read_dir(from)", "per-user config/data dir migration (home), not a vault"),
