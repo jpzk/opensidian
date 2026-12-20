@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use jiff::tz::TimeZone;
 
-use super::collate::{cmp_text, cmp_values};
+use super::collate::{cmp_text, cmp_text_key, cmp_value_keys, value_key, TextKey, ValueKey};
 use super::expr::eval::{compile_formulas, loose_eq, Env, Ev, Formulas, R};
 use super::expr::parse::parse;
 use super::expr::value::{self, cell_text, list, s, DateStyle, Link, Value};
@@ -466,12 +466,13 @@ enum CFilter {
 }
 
 /// null/missing last in both directions, otherwise the value order (SEM-2..5)
-fn cmp_dir(tz: &TimeZone, a: &Value, b: &Value, desc: bool) -> Ordering {
+/// (over keys computed once per row, see collate::ValueKey)
+fn cmp_dir_key(a: &ValueKey, b: &ValueKey, desc: bool) -> Ordering {
     match (a.is_null(), b.is_null()) {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Greater,
         (false, true) => Ordering::Less,
-        _ => { let o = cmp_values(tz, a, b); if desc { o.reverse() } else { o } }
+        _ => { let o = cmp_value_keys(a, b); if desc { o.reverse() } else { o } }
     }
 }
 
@@ -498,20 +499,25 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     let name_of = |p: &str| -> String {
         match t.row(p) { Some(r) if r.md => value::file_basename(p).to_string(), _ => value::file_name(p).to_string() }
     };
+    // goal bases-p2b perf: every sort key (collation included) is computed once per row,
+    // not twice per comparison (5000 rows: ~10^4 keys instead of ~1.2·10^5)
     if view.sort.is_empty() {
-        rows.sort_by(|a, b| cmp_text(&name_of(a), &name_of(b)).then_with(|| a.cmp(b)));
+        let mut keyed: Vec<(TextKey, &str)> = rows.iter().map(|p| (TextKey::new(&name_of(p)), *p)).collect();
+        keyed.sort_by(|a, b| cmp_text_key(&a.0, &b.0).then_with(|| a.1.cmp(b.1)));
+        rows = keyed.into_iter().map(|(_, p)| p).collect();
     } else {
-        let keys: HashMap<&str, Vec<Value>> = rows.iter().map(|p| {
+        let mut keyed: Vec<(Vec<ValueKey>, &str)> = rows.iter().map(|p| {
             let mut ev = q.ev(p);
-            (*p, view.sort.iter().map(|s| q.prop(&mut ev, &s.property).unwrap_or(Value::Null)).collect())
+            (view.sort.iter().map(|s| value_key(&tz, &q.prop(&mut ev, &s.property).unwrap_or(Value::Null))).collect(), *p)
         }).collect();
-        rows.sort_by(|a, b| {
+        keyed.sort_by(|a, b| {
             for (i, s) in view.sort.iter().enumerate() {
-                let o = cmp_dir(&tz, &keys[a][i], &keys[b][i], s.desc);
+                let o = cmp_dir_key(&a.0[i], &b.0[i], s.desc);
                 if o != Ordering::Equal { return o; }
             }
-            a.cmp(b)
+            a.1.cmp(b.1)
         });
+        rows = keyed.into_iter().map(|(_, p)| p).collect();
     }
     if let Some(l) = view.limit { rows.truncate(l); }
     let count = rows.len();
@@ -645,6 +651,10 @@ fn cell_kind(t: &FileTable, row: &str, col: &str, v: &Value, txt: &str, err: boo
 }
 
 impl FileTable {
+    /// Move the evaluation clock (`now()`, relative dates) of a table that is reused across
+    /// queries (basescmd caches one per snapshot generation; goal bases-p2b perf).
+    pub fn set_now(&mut self, now_ms: f64) { self.now = now_ms; }
+
     /// Override the `file.size` of rows whose bytes the host did not load
     /// (non-md files are handed in stat-only; SPEC §4.5).
     pub fn set_size(&mut self, path: &str, size: f64) {

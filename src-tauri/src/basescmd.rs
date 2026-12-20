@@ -449,6 +449,30 @@ fn search_is_footer(r: &Rendered, keep: &[usize]) -> bool {
 }
 
 /// bases_query: one window of a view's rendered lines.
+/// The parsed table of the last (vault, snapshot generation, time zone), reused by every query
+/// until the snapshot changes (goal bases-p2b perf: parsing 5000 notes' frontmatter, tags and
+/// links was ~250 ms of EVERY open in the debug build). Thread-local because FileTable holds
+/// Rc values (not Send); the commands run on one thread, another thread just builds its own.
+struct TableCache { root: PathBuf, gen: u64, tz: String, t: FileTable }
+thread_local! {
+    static TABLE: std::cell::RefCell<Option<TableCache>> = const { std::cell::RefCell::new(None) };
+}
+
+fn with_table<R>(root: &Path, snap: &Snapshot, tz: &str, now_ms: f64, f: impl FnOnce(&FileTable) -> R) -> R {
+    TABLE.with(|c| {
+        let mut c = c.borrow_mut();
+        let hit = c.as_ref().is_some_and(|x| x.gen == snap.gen && x.tz == tz && x.root == root);
+        if !hit {
+            *c = None; // drop the old table before building the next (one in memory at a time)
+            let zone = jiff::tz::TimeZone::get(tz).unwrap_or(jiff::tz::TimeZone::UTC);
+            *c = Some(TableCache { root: root.to_path_buf(), gen: snap.gen, tz: tz.to_string(), t: snap.table(zone, now_ms) });
+        }
+        let x = c.as_mut().unwrap();
+        x.t.set_now(now_ms);
+        f(&x.t)
+    })
+}
+
 pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
     let mut st = lock();
     let State { snaps, handles, gen: counter, .. } = &mut *st;
@@ -481,10 +505,9 @@ pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
     };
     let key = Key { gen, def_gen: o.def_gen, view: view_ix, this: a.this.map(str::to_string), search: a.search.to_string(), tz: a.tz.to_string() };
     if o.cache.as_ref().map(|c| c.0 != key).unwrap_or(true) {
-        let tz = jiff::tz::TimeZone::get(a.tz).unwrap_or(jiff::tz::TimeZone::UTC);
-        let t = snap.table(tz, a.now_ms);
         let this = a.this.map(str::to_string).unwrap_or_else(|| o.path.clone());
-        let r = match run_view(&t, &def, view_ix, Some(&this), DateStyle::Locale) {
+        let r = with_table(root, snap, a.tz, a.now_ms, |t| run_view(t, &def, view_ix, Some(&this), DateStyle::Locale));
+        let r = match r {
             Ok(r) => r,
             Err(banner) => return Ok(json!({"error": {"banner": banner, "line": 1, "col": 1}, "view": def.views[view_ix].name, "viewIx": view_ix, "missing": missing})),
         };
@@ -523,6 +546,60 @@ mod tests {
         j["lines"].as_array().unwrap().iter().filter(|l| l["k"] == "row").map(|l| l["cells"][0]["v"].as_str().unwrap().to_string()).collect()
     }
 
+    /// goal bases-p2b: stage timings of the first window on a 5000-note vault shaped like the harness
+    /// mkvault.sh fixture (same folders, keys, mixed types). Not a gate: run with
+    /// `cargo test bases_perf_stages -- --ignored --nocapture` to see where the first-rows time goes.
+    #[test]
+    #[ignore]
+    fn bases_perf_stages() {
+        use std::time::Instant;
+        let d = vault("perf");
+        let fold = ["Projects", "People", "Journal", "Reading", "Archive/Old"];
+        for f in fold { fs::create_dir_all(d.join(f)).unwrap(); }
+        let stat = ["todo", "Todo", "TODO", "doing", "done", "", "blocked", "in progress", "Ärger", "zeta"];
+        let words = ["alpha", "beta", "Äpfel", "apfel", "Zebra", "zebra", "日本語", "émile", "Émile", "10", "9", "100", "-3"];
+        let mut s: u64 = 1337;
+        let mut r = |m: u64| { s = (s * 1103515245 + 12345) & 0x7fff_ffff; s % m };
+        for i in 0..5000u64 {
+            let fo = fold[r(5) as usize];
+            let mut b = String::from("---\n");
+            if r(10) != 0 { b += &format!("title: {} {i}\n", words[r(words.len() as u64) as usize]); }
+            b += &format!("rating: {}\nscore: {}\n", r(2001) as i64 - 1000, r(100));
+            b += &format!("due: {:04}-{:02}-{:02}\n", 2020 + r(6), r(12) + 1, r(28) + 1);
+            b += &format!("status: \"{}\"\n", stat[r(stat.len() as u64) as usize]);
+            if i % 6 == 3 { b += "mixed: [a, b]\n"; } else { b += "mixed: 42\n"; }
+            b += "tags:\n  - project\n  - area/work\n";
+            if r(4) == 0 { b += &format!("related: \"[[Note {:04}]]\"\n", (i * 7) % 5000); }
+            b += &format!("---\n# Note {i:04}\nBody links [[Note {:04}]] and #body/tag.\n", (i * 3 + 1) % 5000);
+            fs::write(d.join(fo).join(format!("Note {i:04}.md")), b).unwrap();
+        }
+        fs::write(d.join("files.base"), "views:\n  - type: table\n    name: Files\n    order:\n      - file.name\n      - file.folder\n      - status\n      - rating\n").unwrap();
+        fs::write(d.join("group-status.base"), "views:\n  - type: table\n    name: Grouped\n    groupBy:\n      property: note.status\n      direction: ASC\n    order:\n      - file.name\n      - status\n").unwrap();
+        fs::write(d.join("sort-title.base"), "views:\n  - type: table\n    name: Sorted\n    order:\n      - file.name\n      - title\n    sort:\n      - property: note.title\n        direction: ASC\n").unwrap();
+        fs::write(d.join("summ-a.base"), "views:\n  - type: table\n    name: Summ\n    order:\n      - file.name\n      - rating\n      - score\n    summaries:\n      rating: Average\n      score: Sum\n").unwrap();
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let (mut snap, mut c) = (Snapshot::default(), 0u64);
+        let t = Instant::now(); snap.refresh(&d, &mut c); eprintln!("BENCH refresh cold {:.1} ms", ms(t));
+        let t = Instant::now(); snap.refresh(&d, &mut c); eprintln!("BENCH refresh warm {:.1} ms", ms(t));
+        let t = Instant::now(); let _w = walk(&d); eprintln!("BENCH walk only {:.1} ms", ms(t));
+        let t = Instant::now(); let _ty = crate::props::types_in(&d); eprintln!("BENCH types_in {:.1} ms", ms(t));
+        let t = Instant::now(); let tb = snap.table(jiff::tz::TimeZone::UTC, 0.0); eprintln!("BENCH table {:.1} ms", ms(t));
+        for b in ["files.base", "group-status.base", "sort-title.base", "summ-a.base"] {
+            let def = read_base(&d, b).unwrap();
+            let t = Instant::now(); let rv = run_view(&tb, &def, 0, Some(b), DateStyle::Locale).unwrap(); let rvm = ms(t);
+            let t = Instant::now(); let keep = search_lines(&rv, ""); let slm = ms(t);
+            let t = Instant::now(); let wj = window_json(&rv, &keep, &def, 0, 0, 123, false); let wjm = ms(t);
+            let bytes = serde_json::to_string(&wj).unwrap().len();
+            let mut tot = Vec::new();
+            for _ in 0..3 {
+                let h = open(&d, b, None).unwrap()["handle"].as_u64().unwrap();
+                let t = Instant::now(); query(&d, &ask(h, None, 0, 123)).unwrap(); tot.push(ms(t));
+                close(h);
+            }
+            eprintln!("BENCH {b} run_view {rvm:.1} search {slm:.1} window {wjm:.1} ({bytes} B) query-fresh x3 {:.1}/{:.1}/{:.1} ms", tot[0], tot[1], tot[2]);
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
     #[test]
     fn bases_query_windowed_rows_and_cell_models() {
         let d = vault("win");
