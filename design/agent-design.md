@@ -86,10 +86,21 @@ One thread per running session; at most one run per session at a time.
 - Linux: `soup::Session` + `Message` (redirects OFF: a redirect is an error,
   the key must not follow it), body as bytes, `Authorization: Bearer <key>`
   added in Rust, response read chunk by chunk from the input stream into the
-  SSE parser. Windows: WinHTTP (http_win.rs) read loop. macOS: `/usr/bin/curl
-  -N` with the header passed on stdin (`-H @-`), never argv.
-- Caps: 60 s connect/first byte, 10 min per stream, 1 MiB per SSE line,
-  64 MiB per response.
+  SSE parser. Windows: WinHTTP (`http_win::agent_send`: redirects, cookies,
+  autologon and WPAD off, TLS 1.2+, answer believed only with a server
+  certificate) read loop. macOS: `/usr/bin/curl --no-buffer --max-redirs 0
+  --config -`: URL, headers (the key) and body go in a curl config on STDIN,
+  never argv (`ps` cannot see the key).
+- Caps: 120 s per I/O (connect, first byte, each read), 10 min per stream,
+  1 MiB per SSE line, 64 MiB per response, 8 MiB per request, 4 MiB per tool
+  call's arguments, 64 parallel calls; 16 KiB of an error body.
+- Offline switch (`net_allowed`) asked before every request; URL re-checked
+  (`net::check`). Refusals (offline, URL rule, redirect) are not retried.
+- Redaction: every error text that can reach a card, event, log or session
+  file passes `net::redact` (the endpoint's key and any `sk-…` token become
+  `<redacted>`): an endpoint that echoes the key in a 401 cannot leak it.
+- Cancel: `net::Cancel` = flag + an armed abort (GCancellable on Linux, kill
+  curl on macOS; Windows checks the flag between reads).
 
 ### 2.3 Tools (tools.rs)
 

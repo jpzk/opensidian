@@ -25,6 +25,10 @@ impl Key {
     pub fn expose(&self) -> &str {
         &self.0
     }
+    #[cfg(test)]
+    pub fn for_test(s: &str) -> Key {
+        Key(s.to_string())
+    }
 }
 
 impl std::fmt::Debug for Key {

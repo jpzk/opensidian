@@ -76,7 +76,7 @@ fn line(s: &str, max: usize, what: &str) -> Result<String, String> {
     Ok(t.to_string())
 }
 
-fn loopback(u: &url::Url) -> bool {
+pub(crate) fn loopback(u: &url::Url) -> bool {
     match u.host() {
         Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
         Some(url::Host::Ipv4(a)) => a.is_loopback(),

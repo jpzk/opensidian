@@ -9,7 +9,17 @@ Design and threat model: design/agent-design.md.
            sessions folder, the Agent's OWN tool policy in MCP's shape, chat grants), cfgstore only
 - keys.rs: the API key per endpoint, OS keyring only (secrets::run, vault attribute "agentchat")
 - cmds.rs: the tauri commands of Settings › Agent
+- net.rs:  the streaming HTTP client (libsoup / WinHTTP / curl), no redirects, key in Rust only
+- llm.rs:  chat-completions protocol: request body, SSE reader, tool_calls assembly, retries
+- run.rs:  the agent loop thread per session (steps cap, cancel, events "agentchat:ev")
 */
 pub mod cfg;
 pub mod cmds;
 pub mod keys;
+// the session commands (send / stop, md.rs) wire these up; until then parts are unused
+#[allow(dead_code)]
+pub mod llm;
+#[allow(dead_code)]
+pub mod net;
+#[allow(dead_code)]
+pub mod run;
