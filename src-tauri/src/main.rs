@@ -1229,17 +1229,16 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     } else {
         bytes
     };
-    let saved = match chosen.strip_prefix(&root) {
-        Ok(rel_out)
-            if !rel_out.as_os_str().is_empty()
-                && rel_out.components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
-        {
-            vaultfs::write_atomic(&root, rel_out, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
-            vaultfs::rel_slash(rel_out)
+    // F7: in-vault vs outside is decided on canonical paths; outside the
+    // vault the write is atomic too (temp in the same dir, fsync, rename).
+    let saved = match pdfsave::save_dest(&root, &chosen).map_err(|e| format!("PDF export: salvataggio: {e}"))? {
+        pdfsave::SaveDest::InVault(rel_out) => {
+            vaultfs::write_atomic(&root, &rel_out, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
+            vaultfs::rel_slash(&rel_out)
         }
-        _ => {
-            std::fs::write(&chosen, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
-            chosen.to_string_lossy().into_owned()
+        pdfsave::SaveDest::Outside(out) => {
+            pdfsave::write_atomic_outside(&out, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
+            out.to_string_lossy().into_owned()
         }
     };
     Ok(Some(saved))
@@ -1249,8 +1248,10 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
 /// through vaultfs. The native Save dialog (pdfsave::save_dialog — XDG portal
 /// / GTK on Linux, IFileSaveDialog on Windows, NSSavePanel on macOS) picks the
 /// destination; that dialog is the user's consent to write exactly that file.
-/// A path inside the vault goes through vaultfs::write_atomic; a path outside
-/// the vault is written directly, only at the exact path the dialog returned
+/// The in-vault test runs on canonical paths (pdfsave::save_dest). A path
+/// inside the vault goes through vaultfs::write_atomic; a path outside the
+/// vault goes through pdfsave::write_atomic_outside (temp in the same dir,
+/// fsync, rename), only at the exact path the dialog returned
 /// (and cancelled = Ok(None), nothing written). Remote images in the note are
 /// fetched only for this explicit export, under net_allowed, with timeouts and
 /// byte caps (pdfexport::fetch_remote).

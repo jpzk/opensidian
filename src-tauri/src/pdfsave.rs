@@ -54,6 +54,87 @@ pub fn pdf_target(chosen: &Path) -> PdfTarget {
     PdfTarget::AskAgain { dir, name }
 }
 
+/// Where the finished PDF is written (F7).
+#[derive(Debug, PartialEq, Eq)]
+pub enum SaveDest {
+    /// Inside the vault: this path relative to the vault root, written through
+    /// vaultfs::write_atomic.
+    InVault(PathBuf),
+    /// Outside the vault: canonical parent dir + the file name the dialog
+    /// returned, written by `write_atomic_outside`.
+    Outside(PathBuf),
+}
+
+fn invalid(what: &str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, what.to_string())
+}
+
+/// Decide in-vault vs outside on canonical paths: the vault root and the
+/// chosen parent dir are both resolved (symlinks, `..`) before the prefix
+/// test, so a symlinked dir that points into the vault counts as in-vault and
+/// `vault/../elsewhere` does not. The last component is kept as typed: if it
+/// is a symlink, the atomic rename replaces the link, it never follows it.
+pub fn save_dest(root: &Path, chosen: &Path) -> std::io::Result<SaveDest> {
+    let name = chosen.file_name().ok_or_else(|| invalid("no file name"))?;
+    let dir = chosen.parent().filter(|p| !p.as_os_str().is_empty()).ok_or_else(|| invalid("no parent dir"))?;
+    let dir = std::fs::canonicalize(dir)?;
+    let root = std::fs::canonicalize(root)?;
+    let target = dir.join(name);
+    match target.strip_prefix(&root) {
+        Ok(rel) if rel.as_os_str().is_empty() => Err(invalid("the vault root itself")),
+        Ok(rel) if rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) => Ok(SaveDest::InVault(rel.to_path_buf())),
+        Ok(_) => Err(invalid("odd path")),
+        Err(_) => Ok(SaveDest::Outside(target)),
+    }
+}
+
+/// Atomic write outside the vault: a fresh temp file in the same dir
+/// (unpredictable name, create_new so nothing planted is reused), all bytes,
+/// fsync, then rename over the target. A reader or a crash sees either the old
+/// file or the complete new one, never a truncated PDF. The temp file is
+/// removed on every error. An existing regular file keeps its permissions.
+pub fn write_atomic_outside(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = target.parent().filter(|p| !p.as_os_str().is_empty()).ok_or_else(|| invalid("no parent dir"))?;
+    let keep_perm = std::fs::symlink_metadata(target).ok().filter(|m| m.is_file()).map(|m| m.permissions());
+    let mut last = invalid("no temp name");
+    for _ in 0..8 {
+        let mut b = [0u8; 8];
+        crate::vaultfs::os_random(&mut b)?;
+        let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        let tmp = dir.join(format!(".opensidian-pdf-{hex}.tmp"));
+        let mut f = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                last = e;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        let res = (|| {
+            f.write_all(bytes)?;
+            if let Some(p) = &keep_perm {
+                f.set_permissions(p.clone())?;
+            }
+            f.sync_all()?;
+            drop(f);
+            std::fs::rename(&tmp, target)
+        })();
+        if let Err(e) = res {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        // persist the rename itself (best effort; opening a dir fails on Windows)
+        if cfg!(unix) {
+            if let Ok(d) = std::fs::File::open(dir) {
+                let _ = d.sync_all();
+            }
+        }
+        return Ok(());
+    }
+    Err(last)
+}
+
 /// The user's Downloads directory, resolved by Tauri (XDG user-dirs on Linux,
 /// the Known Folder on Windows, ~/Downloads on macOS). Falls back to the home
 /// directory, then to an empty path (the dialog then picks its own start).
@@ -361,6 +442,78 @@ mod tests {
         // a directory there too
         std::fs::create_dir(d.join("sub.pdf")).unwrap();
         assert!(matches!(pdf_target(&d.join("sub")), PdfTarget::AskAgain { .. }));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // F7: in-vault test on canonical paths.
+    #[cfg(unix)]
+    #[test]
+    fn save_dest_canonicalizes_root_and_dir_before_the_vault_test() {
+        let d = std::env::temp_dir().join(format!("opensidian-f7d-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let vault = d.join("vault");
+        std::fs::create_dir_all(vault.join("sub")).unwrap();
+        std::fs::create_dir_all(d.join("out")).unwrap();
+        // the vault opened through a symlink
+        std::os::unix::fs::symlink(&vault, d.join("vlink")).unwrap();
+        // a dir outside that points into the vault
+        std::os::unix::fs::symlink(vault.join("sub"), d.join("out/into")).unwrap();
+        let root_link = d.join("vlink");
+        assert_eq!(save_dest(&root_link, &vault.join("sub/a.pdf")).unwrap(), SaveDest::InVault(PathBuf::from("sub/a.pdf")));
+        assert_eq!(save_dest(&vault, &root_link.join("a.pdf")).unwrap(), SaveDest::InVault(PathBuf::from("a.pdf")));
+        assert_eq!(save_dest(&vault, &d.join("out/into/b.pdf")).unwrap(), SaveDest::InVault(PathBuf::from("sub/b.pdf")));
+        // `..` out of the vault is outside, with the canonical dir
+        let out = std::fs::canonicalize(d.join("out")).unwrap();
+        assert_eq!(save_dest(&vault, &vault.join("sub/../../out/c.pdf")).unwrap(), SaveDest::Outside(out.join("c.pdf")));
+        // a sibling whose name merely starts with the vault's is outside
+        std::fs::create_dir_all(d.join("vault2")).unwrap();
+        assert!(matches!(save_dest(&vault, &d.join("vault2/e.pdf")).unwrap(), SaveDest::Outside(_)));
+        // missing dir, no name, the root itself: refused
+        assert!(save_dest(&vault, &d.join("missing/x.pdf")).is_err());
+        assert!(save_dest(&vault, Path::new("/")).is_err());
+        assert!(save_dest(&vault, &d.join("vault")).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // F7: out-of-vault write is atomic (temp + fsync + rename), leaves no temp
+    // file, never truncates the old file in place and never follows a symlink.
+    #[cfg(unix)]
+    #[test]
+    fn out_of_vault_write_is_atomic_and_leaves_no_temp_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("opensidian-f7w-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let only_target = |d: &Path, want: &[&str]| {
+            let mut names: Vec<String> = std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            assert_eq!(names, want.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        };
+        // new file
+        let t = d.join("a.pdf");
+        write_atomic_outside(&t, b"%PDF-new").unwrap();
+        assert_eq!(std::fs::read(&t).unwrap(), b"%PDF-new");
+        only_target(&d, &["a.pdf"]);
+        // replace: a hard link to the old inode keeps the old bytes (renamed
+        // over, not truncated in place); permissions kept
+        std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::hard_link(&t, d.join("old")).unwrap();
+        write_atomic_outside(&t, b"%PDF-second").unwrap();
+        assert_eq!(std::fs::read(&t).unwrap(), b"%PDF-second");
+        assert_eq!(std::fs::read(d.join("old")).unwrap(), b"%PDF-new");
+        assert_eq!(std::fs::metadata(&t).unwrap().permissions().mode() & 0o777, 0o600);
+        only_target(&d, &["a.pdf", "old"]);
+        // a symlink at the target is replaced, its target is untouched
+        std::fs::write(d.join("victim"), b"keep").unwrap();
+        std::os::unix::fs::symlink(d.join("victim"), d.join("l.pdf")).unwrap();
+        write_atomic_outside(&d.join("l.pdf"), b"%PDF-l").unwrap();
+        assert_eq!(std::fs::read(d.join("victim")).unwrap(), b"keep");
+        assert!(std::fs::symlink_metadata(d.join("l.pdf")).unwrap().is_file());
+        // failure (a dir at the target): error, old dir intact, no temp left
+        std::fs::create_dir(d.join("dir.pdf")).unwrap();
+        assert!(write_atomic_outside(&d.join("dir.pdf"), b"x").is_err());
+        assert!(d.join("dir.pdf").is_dir());
+        only_target(&d, &["a.pdf", "dir.pdf", "l.pdf", "old", "victim"]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
