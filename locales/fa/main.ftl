@@ -1014,4 +1014,5 @@ pdf-export-font-size = اندازه قلم
 pdf-export-page-numbers = شماره صفحه‌ها
 pdf-export-keep-headings = نگه‌داشتن سرعنوان‌ها با محتوای بعدی
 pdf-export-neutral-colors = رنگ‌های خنثی
+pdf-export-open-after = باز کردن فایل صادرشده
 pdf-export-page-number = صفحه { $n } از { $count }

@@ -1010,4 +1010,5 @@ pdf-export-font-size = フォントサイズ
 pdf-export-page-numbers = ページ番号
 pdf-export-keep-headings = 見出しを後続の内容と一緒に保つ
 pdf-export-neutral-colors = ニュートラルカラー
+pdf-export-open-after = エクスポートしたファイルを開く
 pdf-export-page-number = ページ { $n } / { $count }

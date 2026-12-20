@@ -1010,4 +1010,5 @@ pdf-export-font-size = Размер шрифта
 pdf-export-page-numbers = Номера страниц
 pdf-export-keep-headings = Не отрывать заголовки от следующего содержимого
 pdf-export-neutral-colors = Нейтральные цвета
+pdf-export-open-after = Открыть экспортированный файл
 pdf-export-page-number = Страница { $n } из { $count }

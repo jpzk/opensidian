@@ -1016,4 +1016,5 @@ pdf-export-font-size = Font size
 pdf-export-page-numbers = Page numbers
 pdf-export-keep-headings = Keep headings with following content
 pdf-export-neutral-colors = Neutral colors
+pdf-export-open-after = Open the exported file
 pdf-export-page-number = Page { $n } of { $count }

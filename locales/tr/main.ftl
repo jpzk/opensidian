@@ -1014,4 +1014,5 @@ pdf-export-font-size = Yazı tipi boyutu
 pdf-export-page-numbers = Sayfa numaraları
 pdf-export-keep-headings = Başlıkları izleyen içerikle birlikte tut
 pdf-export-neutral-colors = Nötr renkler
+pdf-export-open-after = Dışa aktarılan dosyayı aç
 pdf-export-page-number = Sayfa { $n } / { $count }

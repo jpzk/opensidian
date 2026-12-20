@@ -1014,4 +1014,5 @@ pdf-export-font-size = حجم الخط
 pdf-export-page-numbers = أرقام الصفحات
 pdf-export-keep-headings = إبقاء العناوين مع المحتوى التالي
 pdf-export-neutral-colors = ألوان محايدة
+pdf-export-open-after = فتح الملف المُصدَّر
 pdf-export-page-number = الصفحة { $n } من { $count }

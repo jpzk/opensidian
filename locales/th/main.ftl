@@ -1014,4 +1014,5 @@ pdf-export-font-size = ขนาดตัวอักษร
 pdf-export-page-numbers = หมายเลขหน้า
 pdf-export-keep-headings = คงหัวข้อไว้กับเนื้อหาถัดไป
 pdf-export-neutral-colors = สีกลาง
+pdf-export-open-after = เปิดไฟล์ที่ส่งออก
 pdf-export-page-number = หน้า { $n } จาก { $count }

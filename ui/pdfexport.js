@@ -24,6 +24,7 @@
       page_numbers: true,
       keep_headings: true,
       neutral_colors: false,
+      open_after_export: false,
     };
   }
 
@@ -35,7 +36,7 @@
   function normalizeOpts(raw) {
     const o = defaultOpts();
     if (!raw || typeof raw !== "object") return o;
-    for (const k of ["include_title", "landscape", "page_numbers", "keep_headings", "neutral_colors"]) {
+    for (const k of ["include_title", "landscape", "page_numbers", "keep_headings", "neutral_colors", "open_after_export"]) {
       if (typeof raw[k] === "boolean") o[k] = raw[k];
     }
     if (SIZES.indexOf(raw.page_size) >= 0) o.page_size = raw.page_size;
@@ -56,6 +57,7 @@
       page_numbers: $("pdf-page-numbers").classList.contains("on"),
       keep_headings: $("pdf-keep-headings").classList.contains("on"),
       neutral_colors: $("pdf-neutral-colors").classList.contains("on"),
+      open_after_export: $("pdf-open-after").classList.contains("on"),
     });
   }
 
@@ -65,6 +67,7 @@
     setToggle($("pdf-page-numbers"), o.page_numbers);
     setToggle($("pdf-keep-headings"), o.keep_headings);
     setToggle($("pdf-neutral-colors"), o.neutral_colors);
+    setToggle($("pdf-open-after"), o.open_after_export);
     $("pdf-size").value = o.page_size;
     $("pdf-margin").value = o.margin;
     $("pdf-scale").value = String(o.scale);
@@ -116,7 +119,7 @@
     const card = $("pdfcard");
     if (!card) return;
     card.classList.toggle("busy", on);
-    for (const id of ["pdf-title", "pdf-size", "pdf-landscape", "pdf-margin", "pdf-scale", "pdf-more-toggle", "pdf-font-size", "pdf-page-numbers", "pdf-keep-headings", "pdf-neutral-colors", "pdf-cancel", "pdf-export", "pdfx"]) {
+    for (const id of ["pdf-title", "pdf-size", "pdf-landscape", "pdf-margin", "pdf-scale", "pdf-more-toggle", "pdf-font-size", "pdf-page-numbers", "pdf-keep-headings", "pdf-neutral-colors", "pdf-open-after", "pdf-cancel", "pdf-export", "pdfx"]) {
       const el = $(id);
       if (el) el.disabled = on;
     }
@@ -178,7 +181,7 @@
   function init() {
     const box = $("pdfbox");
     if (!box) return;
-    for (const id of ["pdf-title", "pdf-landscape", "pdf-page-numbers", "pdf-keep-headings", "pdf-neutral-colors"]) {
+    for (const id of ["pdf-title", "pdf-landscape", "pdf-page-numbers", "pdf-keep-headings", "pdf-neutral-colors", "pdf-open-after"]) {
       const b = $(id);
       if (b) b.addEventListener("click", () => {
         if (busy) return;

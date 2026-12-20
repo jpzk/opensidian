@@ -1014,4 +1014,5 @@ pdf-export-font-size = فونٹ سائز
 pdf-export-page-numbers = صفحہ نمبر
 pdf-export-keep-headings = سرخیوں کو اگلے مواد کے ساتھ رکھیں
 pdf-export-neutral-colors = غیر جانبدار رنگ
+pdf-export-open-after = برآمد شدہ فائل کھولیں
 pdf-export-page-number = صفحہ { $n } از { $count }

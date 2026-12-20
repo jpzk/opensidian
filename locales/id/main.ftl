@@ -1014,4 +1014,5 @@ pdf-export-font-size = Ukuran font
 pdf-export-page-numbers = Nomor halaman
 pdf-export-keep-headings = Pertahankan judul dengan konten berikutnya
 pdf-export-neutral-colors = Warna netral
+pdf-export-open-after = Buka file yang diekspor
 pdf-export-page-number = Halaman { $n } dari { $count }

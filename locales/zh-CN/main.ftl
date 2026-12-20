@@ -1010,4 +1010,5 @@ pdf-export-font-size = 字号
 pdf-export-page-numbers = 页码
 pdf-export-keep-headings = 标题与后续内容保持在同一页
 pdf-export-neutral-colors = 中性颜色
+pdf-export-open-after = 打开导出的文件
 pdf-export-page-number = 第 { $n } 页，共 { $count } 页

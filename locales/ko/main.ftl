@@ -1010,4 +1010,5 @@ pdf-export-font-size = 글꼴 크기
 pdf-export-page-numbers = 페이지 번호
 pdf-export-keep-headings = 제목을 다음 내용과 함께 유지
 pdf-export-neutral-colors = 중립 색상
+pdf-export-open-after = 내보낸 파일 열기
 pdf-export-page-number = 페이지 { $n } / { $count }

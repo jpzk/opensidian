@@ -1014,4 +1014,5 @@ pdf-export-font-size = Cỡ chữ
 pdf-export-page-numbers = Số trang
 pdf-export-keep-headings = Giữ tiêu đề cùng nội dung tiếp theo
 pdf-export-neutral-colors = Màu trung tính
+pdf-export-open-after = Mở tệp đã xuất
 pdf-export-page-number = Trang { $n } / { $count }

@@ -1014,4 +1014,5 @@ pdf-export-font-size = גודל גופן
 pdf-export-page-numbers = מספרי עמודים
 pdf-export-keep-headings = השארת כותרות עם התוכן הבא
 pdf-export-neutral-colors = צבעים ניטרליים
+pdf-export-open-after = פתיחת הקובץ המיוצא
 pdf-export-page-number = עמוד { $n } מתוך { $count }

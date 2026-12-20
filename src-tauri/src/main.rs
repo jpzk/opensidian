@@ -1252,9 +1252,60 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
 /// byte caps (pdfexport::fetch_remote).
 #[tauri::command]
 async fn export_pdf(app: tauri::AppHandle, win: tauri::Window, name: String, opts: serde_json::Value) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || export_pdf_core(&app, &win, &name, &opts))
+    use tauri::Manager;
+    let open_after = pdf_opt_bool(&opts, "open_after_export", false);
+    let app_core = app.clone();
+    let win_core = win.clone();
+    let saved = tauri::async_runtime::spawn_blocking(move || export_pdf_core(&app_core, &win_core, &name, &opts))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())??;
+    if open_after {
+        if let Some(path) = &saved {
+            let root = { let v = app.state::<Vault>(); cur_vault(&v) };
+            if let Some(root) = root {
+                if let Err(e) = pdf_open_exported(&win, &root, path).await {
+                    eprintln!("[pdf] open exported {path}: {e}");
+                }
+            }
+        }
+    }
+    Ok(saved)
+}
+
+/// Open the PDF that export_pdf just wrote with the OS opener, through the same
+/// native open consent as file_open_default (Deny = nothing started). The path
+/// comes from the save dialog, never from the page.
+async fn pdf_open_exported(win: &tauri::Window, root: &Path, path: &str) -> Result<(), String> {
+    spawn_allowed("shell path", None)?;
+    #[cfg(windows)]
+    win_shell_gate(root, "path", path)?;
+    let desk_proc::ShellPrep { slot, opener, target: t, ask } = desk_proc::shell_prepare(root, "path", path)?;
+    if !ask {
+        return Err("EINVAL: not a file".into());
+    }
+    if !consent::ask(slot, win.clone(), consent::Kind::Spawn, consent::open_question(&opener, &t.arg)).await? {
+        eprintln!("[pdf] open exported {:?}: denied by the user", t.arg);
+        return Err(format!("EPERM: open {} denied by the user", t.arg));
+    }
+    let opener_path = desk_proc::opener_path(std::env::var_os("PATH"), root);
+    let seen = desk_proc::trust_epoch_now();
+    #[cfg(windows)]
+    let r = desk_proc::shell_open(seen, &t, &opener, opener_path, || true, |_l| {
+        win_exec_target_ok(&t.arg)?;
+        win_shell_execute(std::ffi::OsStr::new(&t.arg), "open")
+    });
+    #[cfg(unix)]
+    let r = desk_proc::shell_open(seen, &t, &opener, opener_path, || true, |l| {
+        let mut cmd = std::process::Command::new(l.program());
+        l.apply(&mut cmd).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        cmd.spawn().map_err(|e| desk_proc::opener_err(&opener.file, &e))
+    })
+    .map(|mut c| {
+        std::thread::spawn(move || {
+            let _ = c.wait();
+        });
+    });
+    r
 }
 
 /* ---- R31 drop-to-attach (feedback #18), MOVE since osdrop -----------------
@@ -12341,6 +12392,22 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdf_export_open_after_goes_through_spawn_toggle_and_consent() {
+        let src = include_str!("main.rs");
+        let a = src.find("async fn export_pdf(").expect("export_pdf");
+        let b = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        assert!(b.contains("pdf_opt_bool(&opts, \"open_after_export\", false)"), "default is OFF");
+        assert!(b.contains("pdf_open_exported(&win, &root, path).await"), "open after export uses the helper");
+        let a = src.find("async fn pdf_open_exported(").expect("pdf_open_exported");
+        let b = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        let spawn = b.find("spawn_allowed(\"shell path\", None)?").expect("spawn toggle");
+        let prep = b.find("desk_proc::shell_prepare(").expect("prepare");
+        let ask = b.find("consent::ask(slot, win.clone(), consent::Kind::Spawn, consent::open_question(&opener, &t.arg))").expect("consent");
+        let open = b.find("desk_proc::shell_open(").expect("open");
+        assert!(spawn < prep && prep < ask && ask < open, "toggle, prepare, consent, then open");
+    }
 
     #[test]
     fn pdf_local_image_prefers_exact_path_over_suffix() {
