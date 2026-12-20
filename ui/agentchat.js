@@ -250,6 +250,7 @@
   function paint() {
     const pane = byId("pane-agent"); if (!pane) return;
     pane.textContent = "";
+    pane.dataset.session = view === "chat" && cur ? cur : "";   // the open session (harness phases read it; the page holds it anyway)
     if (view === "chat" && cur) paintChat(pane); else { pane.appendChild(listHead()); pane.appendChild(el("div", "agc-list")); paintList(); }
     census();
   }
@@ -386,7 +387,7 @@
     }
   }
   function permCard(c) {
-    const d = el("div", "agc-card"); d.dataset.nonce = c.nonce;
+    const d = el("div", "agc-card"); d.dataset.nonce = c.nonce; d.dataset.argsHash = c.argsHash || "";   // what answer() sends back (phase agent-perm replays it with other values)
     d.appendChild(el("div", "agc-ctitle", tr("agc-perm-title", "The agent wants to use { $name }", { name: c.tool })));
     if (c.target) d.appendChild(el("div", "agc-ctarget", c.target));
     if (c.diff) d.appendChild(el("pre", "agc-pre agc-diff", c.diff));
