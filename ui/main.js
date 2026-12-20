@@ -3149,6 +3149,7 @@ async function afterWrite(name) {           // bookkeeping shared by write + cre
      any other note, a NEW note: refresh as before. */
   if (rightOpen && (fresh || rTab !== "bl" || name !== rpNote || rpNote === "-")) rSchedule();   // rsidebar: list panes refresh (200ms)
   if (CAL) CAL.touched([name]);             // goal cal-core: this note's dots / task mark re-read (that note only)
+  basesTouched();                           // goal bases-p2: open bases re-query at once (in-app write, no tick wait, §4.5)
 }
 
 /* F1 (dataloss-audit): a save that did not land must be VISIBLE and must not
@@ -9038,6 +9039,7 @@ async function refreshTree() {
     await Promise.all([inv("list_folders"), inv("list_notes"), inv("list_images")]);
   notesCache = notes;
   if (CAL) CAL.touched(null);                           // goal cal-core: the note list changed (create / delete / rename)
+  basesTouched();                                       // goal bases-p2: in-app create / delete / rename / move -> open bases re-query
   const media = await mediaP;
   mediaCache = Array.isArray(media) ? media : [];       // #116: audio embeds resolve against this (set with imgsCache: same memo key)
   imgsCache = imgs;                                     // R29: LP resolves image embeds against this
@@ -10237,6 +10239,53 @@ let EXCAL = null;
     } catch (e) { console.error("[excalidraw] core plugin:", e); EXCAL = null; }
   }
 }
+/* goal bases-p2: the Bases core plugin (ui/plugins/bases.js + bases-table.js), a .base as a READ-ONLY table with
+   virtual scrolling and live updates. Factory taken ONCE here and removed from window. OFF by default (feature
+   flag until P5): core-plugins.json "os-bases": true (our key, not stock's default "bases") turns it on (settings.js boot read,
+   CORE_SPLIT.vaultOn(..., "os-bases", false)). All data comes from Rust (bases_open / bases_query / bases_close,
+   basescmd.rs, vaultfs only); remote images only with the app-side grant (bases_net_get / bases_net_set, D-1). */
+let BASES = null;
+{
+  const f = window.__osBasesFactory;
+  try { delete window.__osBasesFactory; } catch (_) {}
+  if (PLG && typeof f === "function") {
+    const ip = PLG.app.internalPlugins;
+    try {
+      BASES = f({
+        X: PLG.X, app: PLG.app, config: ip.config, inv,
+        fileOf: p => { try { return PLG.app.vault.getAbstractFileByPath(p) || null; } catch (_) { return null; } },
+        icon: n => lucideSvg(n),
+        imgSrc: p => (Ed.mediaOn && !Ed.mediaOn()) ? null : Ed.imgSrc(p),
+        // BASES-UI-45: click = this tab, Ctrl/Cmd (or middle) = new tab, Ctrl/Cmd+Alt = split right
+        open: (p, ev) => basesOpenPath(p, ev).catch(e => console.error("[bases] open:", e)),
+        changed: () => { updateTitle(); bsRibbonSync(); },
+      });
+      ip.plugins.bases = BASES.plugin;
+      BASES.plugin.load().catch(e => console.error("[bases] load:", e));
+    } catch (e) { console.error("[bases] core plugin:", e); BASES = null; }
+  }
+}
+function basesOn() { try { return !!(BASES && BASES.isRegistered()); } catch (_) { return false; } }   // try: TDZ-safe before BASES exists
+function basesTouched() { try { if (BASES) BASES.touched(); } catch (_) {} }
+async function openBase(path, ev, how) {   // how: as openPdf — undefined = by the event | "here" | "tab" | "split"
+  if (!basesOn()) { say(I18N.tk("bases-off", "Bases is turned off (Settings › Core plugins)"), "bases"); return null; }
+  if (!how) how = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
+  const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
+  await leaf.setViewState({ type: BASES.VIEW, state: { file: path }, active: true });
+  return leaf;
+}
+async function basesOpenPath(p, ev) {
+  const how = ev && (ev.ctrlKey || ev.metaKey) && ev.altKey ? "split" : ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
+  if (/\.md$/i.test(p)) {
+    const n = p.slice(0, -3);
+    if (how === "split") return splitWith(fg(), "row", mkTab(n));
+    return qsOpenNote(n, how === "tab" ? "tab" : "cur");
+  }
+  if (/\.base$/i.test(p)) return openBase(p, null, how);
+  return qsOpenFile(p, ev, how === "here" ? undefined : how);
+}
+CENSUS.push(() => (BASES && BASES.views.size ? BASES.census() : ""));
+function bsRibbonSync() { if (typeof bsRibbonBtn !== "undefined" && bsRibbonBtn) bsRibbonBtn.hidden = !basesOn(); }   // the ribbon button (item: creation entry points) follows on/off
 /* goal cv-vault CV-108: the ribbon's "Create new canvas" button. Built here (not in index.html) and shown only
    while the canvas view type is registered (core plugin on); a click makes the canvas in the active file's
    folder, like the command. Visibility follows enable/disable through cvRibbonSync. */
@@ -16033,6 +16082,7 @@ async function onVaultChanged(c) {
     for (const h of dg) await EdSync.saveMerged(h, n);
   }
   if (CAL) CAL.touched([...c.modified, ...c.removed, ...(c.added || []), ...c.renamed.flat()]);   // goal cal-core: before refreshTree repaints it
+  if (BASES) BASES.vaultChanged(c).catch(e => console.error("[bases] vault-changed:", e));   // goal bases-p2: live re-query + D-5 reapply of an open .base (not awaited: the tree repaints meanwhile)
   await refreshTree();
   await refreshBm();
   for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();

@@ -355,7 +355,8 @@ pub enum Line {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cell {
     Text,
-    Check(bool),
+    /// checkbox: Some(true / false); None = missing value (indeterminate, BASES-UI-23)
+    Check(Option<bool>),
     /// list members as chip texts (nested lists flattened, empty dropped)
     Chips(Vec<String>),
     /// link / file cell: the resolved vault path (None = unresolved target)
@@ -615,7 +616,11 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
 fn cell_kind(t: &FileTable, row: &str, col: &str, v: &Value, txt: &str, err: bool, tz: &TimeZone, st: DateStyle) -> Cell {
     if err { return Cell::Err; }
     if txt == "[x]" || txt == "[ ]" {
-        if matches!(v, Value::Bool(_) | Value::Null) { return Cell::Check(txt == "[x]"); }
+        match v {
+            Value::Bool(_) => return Cell::Check(Some(txt == "[x]")),
+            Value::Null => return Cell::Check(None),
+            _ => {}
+        }
     }
     match v {
         _ if col == "file.name" || col == "file.file" => Cell::Link(Some(row.to_string())),
