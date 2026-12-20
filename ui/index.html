@@ -201,6 +201,33 @@
   <div id="wsmlist"></div>
   <div id="wsmempty" hidden></div>
 </div></div>
+<!-- PDF export modal (ui/pdfexport.js): export options for the active note. -->
+<div id="pdfbox" hidden><div id="pdfcard" class="modal" role="dialog" aria-modal="true" aria-labelledby="pdftitle">
+  <div id="pdfhead">
+    <div id="pdftitle" data-i18n="pdf-export-title">Export to PDF</div>
+    <button id="pdfx" type="button" data-i18n-aria-label="ui-close" aria-label="Close"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
+  </div>
+  <div id="pdfdesc"></div>
+  <div class="pdfrow"><span id="pdf-title-lbl" class="pdflbl" data-i18n="pdf-export-include-title">Include file name as title</span><button id="pdf-title" class="pdf-toggle on" type="button" role="switch" aria-checked="true" aria-labelledby="pdf-title-lbl"><i></i></button></div>
+  <div class="pdfrow"><label class="pdflbl" for="pdf-size" data-i18n="pdf-export-page-size">Page size</label><select id="pdf-size" class="pdf-select"><option value="A4">A4</option><option value="A3">A3</option><option value="A5">A5</option><option value="Letter" data-i18n="pdf-export-page-size-letter">Letter</option><option value="Legal" data-i18n="pdf-export-page-size-legal">Legal</option></select></div>
+  <div class="pdfrow"><span id="pdf-landscape-lbl" class="pdflbl" data-i18n="pdf-export-landscape">Landscape</span><button id="pdf-landscape" class="pdf-toggle" type="button" role="switch" aria-checked="false" aria-labelledby="pdf-landscape-lbl"><i></i></button></div>
+  <div class="pdfrow"><label class="pdflbl" for="pdf-margin" data-i18n="pdf-export-margin">Margin</label><select id="pdf-margin" class="pdf-select"><option value="Normal" data-i18n="pdf-export-margin-normal">Normal</option><option value="Minimal" data-i18n="pdf-export-margin-minimal">Minimal</option><option value="None" data-i18n="pdf-export-margin-none">None</option></select></div>
+  <div class="pdfrow"><label class="pdflbl" for="pdf-scale" data-i18n="pdf-export-scale">Downscale in percent</label><div class="pdfscale"><input id="pdf-scale" type="range" min="10" max="200" step="1" value="100"><span id="pdf-scale-v">100</span></div></div>
+  <div id="pdf-more">
+    <button id="pdf-more-toggle" type="button" aria-expanded="false" aria-controls="pdf-more-body"><span data-i18n="pdf-export-more">More options</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+    <div id="pdf-more-body" hidden>
+      <div class="pdfrow"><label class="pdflbl" for="pdf-font-size" data-i18n="pdf-export-font-size">Font size</label><div class="pdfscale"><input id="pdf-font-size" type="range" min="8" max="24" step="1" value="14"><span id="pdf-font-size-v">14</span></div></div>
+      <div class="pdfrow"><span id="pdf-page-numbers-lbl" class="pdflbl" data-i18n="pdf-export-page-numbers">Page numbers</span><button id="pdf-page-numbers" class="pdf-toggle on" type="button" role="switch" aria-checked="true" aria-labelledby="pdf-page-numbers-lbl"><i></i></button></div>
+      <div class="pdfrow"><span id="pdf-keep-headings-lbl" class="pdflbl" data-i18n="pdf-export-keep-headings">Keep headings with following content</span><button id="pdf-keep-headings" class="pdf-toggle on" type="button" role="switch" aria-checked="true" aria-labelledby="pdf-keep-headings-lbl"><i></i></button></div>
+      <div class="pdfrow"><span id="pdf-neutral-colors-lbl" class="pdflbl" data-i18n="pdf-export-neutral-colors">Neutral colors</span><button id="pdf-neutral-colors" class="pdf-toggle" type="button" role="switch" aria-checked="false" aria-labelledby="pdf-neutral-colors-lbl"><i></i></button></div>
+      <div class="pdfrow"><span id="pdf-open-after-lbl" class="pdflbl" data-i18n="pdf-export-open-after">Open the exported file</span><button id="pdf-open-after" class="pdf-toggle" type="button" role="switch" aria-checked="false" aria-labelledby="pdf-open-after-lbl"><i></i></button></div>
+    </div>
+  </div>
+  <div id="pdfbtns">
+    <button id="pdf-cancel" type="button" class="mod-cancel" data-i18n="pdf-export-cancel">Cancel</button>
+    <button id="pdf-export" type="button" class="mod-cta" data-i18n="pdf-export-submit">Export to PDF</button>
+  </div>
+</div></div>
 <!-- R34.12/R34.13: a refusal is VISIBLE. Obsidian puts a notice on screen and
      renames nothing; a refusal nobody can see is indistinguishable from a
      rename that silently did nothing. -->
@@ -260,5 +287,6 @@
 <script src="calendar.js"></script>
 <script src="templates.js"></script>
 <script src="editsync.js"></script>
+<script src="pdfexport.js"></script>
 <script src="main.js"></script>
 </body></html>

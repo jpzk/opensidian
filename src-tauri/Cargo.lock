@@ -2552,6 +2552,7 @@ dependencies = [
  "block2",
  "dbus",
  "ed25519-compact",
+ "flate2",
  "fluent-bundle",
  "gdk",
  "gdkx11",
