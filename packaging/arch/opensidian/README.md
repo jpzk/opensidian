@@ -1,14 +1,15 @@
 # AUR package: opensidian (source build)
 
-Status: built and tested in a pinned clean Arch root (ALA 2026-10-25). See
-[TESTED.md](TESTED.md) for the pins, commands and results. **Not on the AUR yet:**
-publishing is the maintainer's step.
+Status: on the AUR as `opensidian` (maintainer jpzk; 0.9.8-1 published 2026-12-10).
+This directory tracks the latest release (0.9.9); pushing a bump to the AUR is the
+maintainer's step. Built and tested in a pinned clean Arch root (ALA 2026-10-25), see
+[TESTED.md](TESTED.md) for the pins, commands and results.
 
 ## Files
 - `PKGBUILD`: source build from the GitHub tag tarball. It runs plain `cargo build --release` in `src-tauri/` with crates locked by `Cargo.lock` and follows the Arch Rust guidelines (fetch --locked in prepare, --frozen build/test).
 - `.SRCINFO`: always regenerate it with `makepkg --printsrcinfo > .SRCINFO`.
 - `TESTED.md`: clean-root test record.
-- `test/`: the scripts used for that record (bwrap user-namespace root, no sudo).
+- `test/`: the scripts used for that record (bwrap user-namespace root, no sudo). Run them with `W=/var/tmp/<run>` (default `/var/tmp/aur-test`) after staging this PKGBUILD as `$W/pkg/PKGBUILD` and the verified bootstrap as `$W/bootstrap.tar.gz`; the package file name is read from the PKGBUILD.
 
 ## Test locally (clean environment)
     makepkg --verifysource

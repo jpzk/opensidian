@@ -13,6 +13,6 @@ echo "[$(date -u +%T)] makepkg -s -f (srcdir reused)"
 asuser bash -c 'cd opensidian && makepkg -s -f --noconfirm' > "$L/02b-makepkg.log" 2>&1; mk=$?
 tail -25 "$L/02b-makepkg.log"; echo "makepkg rc=$mk"
 sha256sum "$B"/*.pkg.tar.zst
-asuser bash -c 'cd opensidian && pacman -Qip opensidian-0.9.8-1-x86_64.pkg.tar.zst' | tee "$L/02b-pkginfo.txt"
+asuser bash -c 'cd opensidian && pacman -Qip '"$(pkgfile)"'' | tee "$L/02b-pkginfo.txt"
 echo "[$(date -u +%T)] REBUILD-END rc=$mk"; [ "$mk" = 0 ] || exit $mk
 bash "$(dirname "$0")/03-namcap.sh"

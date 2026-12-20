@@ -1,7 +1,7 @@
 #!/bin/bash
 # item 6a: pacman -U the built package in the pinned clean root, then static checks
 set -uo pipefail; . "$(dirname "$0")/common.sh"
-L=$W/logs; P=opensidian-0.9.8-1-x86_64.pkg.tar.zst; IP=/home/builder/opensidian/$P
+L=$W/logs; P=$(pkgfile); IP=/home/builder/opensidian/$P
 echo "[$(date -u +%T)] pkg sha256: $(sha256sum "$R$IP" | cut -c1-64)"
 asroot pacman -U --noconfirm "$IP"; echo "pacman -U rc=$?"
 asroot pacman -Qi opensidian | sed -n '1,4p;/^Depends/p;/^Installed Size/p'

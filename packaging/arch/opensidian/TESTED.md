@@ -1,5 +1,22 @@
 # Opensidian AUR package: clean-root test record
 
+## 0.9.9-1 (2026-12-20): NOT box-tested
+
+The `0.9.9-1` PKGBUILD has **not** been built, namcap'd, installed, launched or removed in a clean root. None of steps 01..04c ran for 0.9.9:
+
+- Run 1 (13:36Z) failed at step 01 because of a bug in the test harness (the bootstrap upload went to the wrong file name, and the log polling used the wrong path). The package was never reached.
+- Run 2 (14:26Z) could not get a box lease: `dial tcp 100.94.62.95:8443: connect: connection timed out` (the box coordinator could not be reached; it was still down at 14:29Z).
+
+What *was* checked for 0.9.9, without a build:
+
+- The tag `v0.9.9` points at `838cebb8` (the release commit). The tag archive was downloaded 3 times and all three sha256 sums match: `81f06e245b85eef34cdc143b831831ebe93a36a0557a04fca140f67c1180e8f0` (22964849 B).
+- `.SRCINFO` was edited by hand and checked field by field against the sourced PKGBUILD: all 21 fields match. `makepkg --printsrcinfo` was not run.
+- v0.9.8..v0.9.9 dependency review: no new `-sys` crates. `build.rs`, `profile.release` and `rust-toolchain.toml` are unchanged. The desktop file and icon paths used in `package()` (`com.madewithtea.*`) exist in the v0.9.9 tarball (checked from the tar listing). So `depends`/`makedepends` stay unchanged.
+
+The last real clean-root run is the 0.9.8-1 record below. Re-run `test/01..04c` (`W=/var/tmp/<dir>`; the version is read from the PKGBUILD) before relying on 0.9.9-1.
+
+---
+
 ## Artifact hashes (sha256)
 
 The local copies were deleted on 2026-12-10 to free disk space on the test VM, and the box scratch dir is gone too. Each one can be rebuilt or re-downloaded from the pins below.

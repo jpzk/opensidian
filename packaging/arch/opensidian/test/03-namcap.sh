@@ -1,7 +1,7 @@
 #!/bin/bash
 # namcap on PKGBUILD + built package in the pinned root; printsrcinfo of the box PKGBUILD
 set -uo pipefail; . "$(dirname "$0")/common.sh"
-L=$W/logs; B=$R/home/builder/opensidian; P=opensidian-0.9.8-1-x86_64.pkg.tar.zst
+L=$W/logs; B=$R/home/builder/opensidian; P=$(pkgfile)
 echo "[$(date -u +%T)] install namcap (ALA $ALA)"
 asroot pacman -S --noconfirm --needed --disable-download-timeout namcap desktop-file-utils 2>&1 | tail -5
 asroot pacman -Q namcap desktop-file-utils | tee "$L/03-tool-versions.txt"
