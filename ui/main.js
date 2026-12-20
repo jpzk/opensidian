@@ -5504,8 +5504,17 @@ function menuTok() {   // [menu:<labels>] + [mg:<left>,<first row centre y>,<row
   const cy = d => { const b = d.getBoundingClientRect(); return Math.round(b.top + b.height / 2); };
   const mgy = om || [...k].some(isSep) ? " [mgy:" + [...k].map(cy).join("|") + "]" : "";
   return " [menu:" + lbl + "] [mg:" + Math.round(menuEl.getBoundingClientRect().left) + "," +
-         Math.round(a.top + a.height / 2) + "," + Math.round(pitch) + "]" + mt + md + mgy + (om ? omSubTok() : "");
+         Math.round(a.top + a.height / 2) + "," + Math.round(pitch) + "]" + mt + md + mgy + miconTok(k, isSep) + (om ? omSubTok() : "");
 }
+/* pr619 all-menus: [micon:<n1>|<n2>|…] = the PUBLIC Lucide name of each row's glyph, in [menu:] order
+   ("---" a separator, "-" a row without a glyph). Read from the rendered svg class "lucide-<name>" (the
+   name a DevTools Elements view shows), never from path geometry, so a Lucide re-pin keeps it stable. */
+function miconName(d) {
+  const s = d.querySelector('svg[class*="lucide-"]');
+  const c = s ? [...s.classList].find(x => /^lucide-/.test(x)) : null;
+  return c ? c.slice(7) : "-";
+}
+function miconTok(k, isSep) { return " [micon:" + [...k].map(d => isSep(d) ? "---" : miconName(d)).join("|") + "]"; }
 /* #37 [menu2:<labels>] [mg2:<left>] [mgy2:<centres>] [mdis2:] — the OPEN submenu (a sibling
    div.menu, ui/menu.js), same grammar as the root's; [msel:<label>] the keyboard-selected row
    of the deepest open menu (Up/Down/Right/Left are asserted on it). */
@@ -5517,7 +5526,8 @@ function omSubTok() {
     const d2 = r.map((d, i) => d.classList.contains("is-disabled") ? i + 1 : 0).filter(Boolean);
     s += " [menu2:" + r.map(OMenu.census.label).join("|") + "] [mg2:" + Math.round(sub.getBoundingClientRect().left) + "]" +
       " [mgy2:" + r.map(d => { const b = d.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }).join("|") + "]" +
-      (d2.length ? " [mdis2:" + d2.join("|") + "]" : "");
+      (d2.length ? " [mdis2:" + d2.join("|") + "]" : "") +
+      " [micon2:" + r.map(d => d.classList.contains("menu-separator") ? "---" : miconName(d)).join("|") + "]";
   }
   const sel = OMenu.deepest(menuEl).querySelector(".menu-item.selected");
   return s + (sel ? " [msel:" + OMenu.census.label(sel).replace(/[|\]]/g, "") + "]" + omHoverTok(sel) : "");
