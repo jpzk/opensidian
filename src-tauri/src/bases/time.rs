@@ -330,3 +330,15 @@ mod tests {
         assert_eq!(parse_duration("10000y").unwrap().total_ms() / 3_600_000.0, 87_658_200.0);
     }
 }
+
+/// `YYYY-MM-DD…` whose month or day is out of range (`2024-13-01`,
+/// `2024-00-10`): `date()` turns it into an Invalid Date, not null
+/// (corpus 1142: `.format()` → `Invalid date`, input cell empty).
+pub fn bad_ymd(s: &str) -> bool {
+    let b = s.trim().as_bytes();
+    if b.len() < 10 || !b[..4].iter().all(u8::is_ascii_digit) || b[4] != b'-' || b[7] != b'-' { return false; }
+    if !b[5..7].iter().all(u8::is_ascii_digit) || !b[8..10].iter().all(u8::is_ascii_digit) { return false; }
+    let mo = (b[5] - b'0') * 10 + (b[6] - b'0');
+    let d = (b[8] - b'0') * 10 + (b[9] - b'0');
+    !(1..=12).contains(&mo) || !(1..=31).contains(&d)
+}

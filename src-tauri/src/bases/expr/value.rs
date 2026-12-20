@@ -316,6 +316,9 @@ pub enum DateStyle {
     /// 1.13.7 fzx goldens recorded before the extractor captured date inputs:
     /// a date value's input widget shows as empty text
     Blank,
+    /// 1.13.7 fmt goldens: the date input's value without the `<in:…>`
+    /// wrapper (`2024-03-31T03:30`; seconds only when ≠ 0) — case 181 Berlin
+    InputBare,
 }
 
 fn date_cell(tz: &TimeZone, ms: f64, with_time: bool, st: DateStyle) -> String {
@@ -334,6 +337,7 @@ fn date_cell(tz: &TimeZone, ms: f64, with_time: bool, st: DateStyle) -> String {
         }
         DateStyle::Iso => match c { Some(c) => iso_cell(&c, with_time, true), None => "Invalid date".into() },
         DateStyle::Blank => String::new(),
+        DateStyle::InputBare => match c { Some(c) if c.y >= 1 => iso_cell(&c, with_time, false), _ => String::new() },
         DateStyle::Locale => match c {
             Some(c) => {
                 let y = if c.y >= 0 { format!("{:04}", c.y) } else { format!("-{:06}", -c.y) };

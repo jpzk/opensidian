@@ -156,17 +156,25 @@ fn banner_key(b: &str) -> String {
 }
 
 /// Run one case; Err = human-readable diff.
-fn run_case(id: &str) -> Result<(), String> {
+fn run_case(id: &str) -> Result<(), String> { run_case_as(id, false) }
+
+/// `berlin181`: case 0181's second run (SPEC §6.1 rule 2) — Europe/Berlin
+/// against the 1.13.7 golden `0181.expected.tsv` (ISO cells). The default
+/// run of 0181 compares the 1.15.0 golden, which was recorded under TZ=UTC
+/// (§6.1 v2), so it runs in UTC.
+fn run_case_as(id: &str, berlin181: bool) -> Result<(), String> {
     let root = corpus();
     let row = index_row(id);
-    let golden_name = row.get(4).cloned().unwrap_or_else(|| format!("{id}.expected.tsv"));
-    let base = read(&root.join(format!("cases/{id}.base"))).unwrap_or_default();
+    let golden_name = if berlin181 { format!("{id}.expected.tsv") } else { row.get(4).cloned().unwrap_or_else(|| format!("{id}.expected.tsv")) };
+    // bytes, decoded lossily: a UTF-16 file (1188) is not UTF-8 text
+    let base = std::fs::read(root.join(format!("cases/{id}.base"))).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     let m = meta(id);
     let get = |k: &str| m.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
     // `tz:` is the zone name, optionally followed by a note (0181); the fzx
     // metas spell the IANA separator as `_` (`Europe_Berlin`)
     let tzname = get("tz").and_then(|t| t.split_whitespace().next().map(str::to_string)).unwrap_or_else(|| "UTC".into());
     let tzname = if tzname.contains('/') || tzname == "UTC" { tzname } else { tzname.replacen('_', "/", 1) };
+    let tzname = if id == "0181" && !berlin181 { "UTC".to_string() } else { tzname };
     let tz = jiff::tz::TimeZone::get(&tzname).map_err(|e| format!("tz {tzname}: {e}"))?;
     let (files, this) = world(id, &base);
     let mut table = FileTable::new(&files, tz, PROBED_MS);
@@ -182,7 +190,11 @@ fn run_case(id: &str) -> Result<(), String> {
         Some(o) => { if stock_err.as_deref() == Some(o.as_str()) { return Err("stale override: equals the stock banner".into()); } Some(o) }
         None => stock_err,
     };
-    let style = if golden_name.contains("1.15.0") { DateStyle::Locale } else if id.starts_with('1') { DateStyle::Input } else { DateStyle::Iso };
+    // fzx goldens: only cases 1123-1151 were recorded after the extractor
+    // learnt to read date inputs (`<in:date=…>`); earlier ones saw the date
+    // input as empty text
+    let num: u32 = id.parse().unwrap_or(0);
+    let style = if berlin181 { DateStyle::InputBare } else if golden_name.contains("1.15.0") { DateStyle::Locale } else if (1123..=1151).contains(&num) { DateStyle::Input } else if id.starts_with('1') { DateStyle::Blank } else { DateStyle::Iso };
     let ours = parsed.map_err(|e| e.banner).and_then(|d| run_view(&table, &d, 0, Some(&this), style));
     if let Some(eg) = err_golden {
         let ob = match &ours { Err(b) => b.clone(), Ok(_) => return Err(format!("expected banner {:?}, got a table", eg.lines().next().unwrap_or(""))) };
@@ -249,6 +261,15 @@ fn check(id: &str) {
 macro_rules! case { ($f:ident, $id:literal) => { #[test] fn $f() { check($id) } }; }
 macro_rules! waived { ($f:ident, $id:literal, $why:literal) => { #[test] #[ignore = $why] fn $f() { check($id) } }; }
 include!("bases_corpus/cases.in");
+
+/// Case 181 under Europe/Berlin (SPEC §6.1 rule 2; 1.13.7 golden, flagged
+/// in §6.1 v2 as lacking 1.15.0 evidence): DST gap moves 01:30 + 1h to 03:30,
+/// day spans 23 h / 25 h. Named outside the `bases_corpus` filter so the
+/// corpus count stays one test per INDEX row.
+#[test]
+fn bases_dst_181_berlin() {
+    if let Err(d) = run_case_as("0181", true) { panic!("corpus case 0181 (Europe/Berlin):\n{d}"); }
+}
 
 /// Development report over the whole corpus (not part of the 383): prints
 /// every failing case with its diff and a total. Run with

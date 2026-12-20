@@ -242,7 +242,7 @@ impl<'a> Ev<'a> {
                 };
                 Ok(Value::Num(x as f64))
             }
-            Value::Dur(d) => match dur_field(d, name) { Some(x) => Ok(Value::Num(x)), None => nf(&v) },
+            Value::Dur(d) => match dur_field(d, name, self.env.now_ms()) { Some(x) => Ok(Value::Num(x)), None => nf(&v) },
             _ => nf(&v),
         }
     }
@@ -251,12 +251,14 @@ impl<'a> Ev<'a> {
 /// Duration unit totals (BASES-FMT-52): months/years convert to days with the
 /// 146097/4800 days-per-month ratio rounded to whole days, the remaining
 /// fields are exact.
-pub fn dur_field(d: &Dur, name: &str) -> Option<f64> {
+/// `now` matters: the reference app measures a duration against now, so a
+/// span that pushes now past the JS date range is NaN (1155: "99999999d").
+pub fn dur_field(d: &Dur, name: &str, now: f64) -> Option<f64> {
     let months = d.y * 12.0 + d.mo;
     let days = d.w * 7.0 + d.d + (months * 146097.0 / 4800.0).round();
     let rest_ms = d.h * 3_600_000.0 + d.mi * 60_000.0 + d.s * 1000.0 + d.ms;
     let total_ms = days * time::DAY_MS + rest_ms;
-    if total_ms.abs() >= time::MS_MAX { return Some(f64::NAN); }
+    if !time::valid(now + total_ms) { return Some(f64::NAN); }
     Some(match name {
         "milliseconds" => total_ms,
         "seconds" => total_ms / 1000.0,

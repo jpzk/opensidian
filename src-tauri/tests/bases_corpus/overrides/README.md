@@ -24,3 +24,8 @@ override: case, row, reason, deviation id.
   `0.5 results`). D-8.
 - 1246 (`.expected.err`): flow nesting deeper than 256 → explicit depth-cap
   banner with its position (stock: `Maximum call stack size exceeded`). D-8.
+- 1083, extra line 3: the stock golden repeats the 12 formula cells of row
+  fx01 as a second line without a file name while its own count says
+  `1 result` — a recording artifact of the table extractor, not a row. The
+  override keeps header + the one row unchanged. Not a deviation; flagged
+  for review (no SPEC id).

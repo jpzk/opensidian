@@ -130,7 +130,11 @@ pub fn call_global(ev: &mut Ev, name: &str, a: &[Expr]) -> R {
         }
         "date" => Ok(match &v[0] {
             Value::Date { .. } => v[0].clone(),
-            Value::Str(s) => match time::parse_date(&tz, s) { Some((ms, t)) => Value::Date { ms, time: t }, None => Value::Null },
+            Value::Str(s) => match time::parse_date(&tz, s) {
+                Some((ms, t)) => Value::Date { ms, time: t },
+                None if time::bad_ymd(s) => Value::Date { ms: f64::NAN, time: false },
+                None => Value::Null,
+            },
             _ => Value::Null,
         }),
         "duration" => Ok(match &v[0] {
@@ -202,7 +206,8 @@ pub fn number(tz: &jiff::tz::TimeZone, v: &Value) -> R {
         Value::Num(_) => Ok(v.clone()),
         Value::Bool(b) => Ok(Value::Num(*b as u8 as f64)),
         Value::Date { ms, .. } => Ok(Value::Num(*ms)),
-        Value::Dur(d) => Ok(Value::Num(d.total_ms())),
+        // 1052: a duration does not convert (`Unable to convert "Duration"`)
+        Value::Dur(_) => Err("Unable to convert \"Duration\" to a number.".into()),
         Value::Str(s) => {
             let x = leading_number(s);
             match x {
@@ -569,10 +574,14 @@ fn num_method(x: f64, name: &str, v: &[Value]) -> R {
         "floor" => Ok(Value::Num(x.floor())),
         "round" => {
             let d = match v.first() { None | Some(Value::Null) => 0.0, Some(d) => num_arg("round", "digits", d)? };
-            let d = if d.is_nan() || d < 0.0 { 0.0 } else { d.trunc().min(100.0) };
+            // digits are NOT truncated: k = 10^d for any d ≥ 0 (1042:
+            // `(10).round(1.005)` = 9.984386256035085; 1047: d = 101)
+            let d = if d.is_nan() || d < 0.0 { 0.0 } else { d };
             let half_up = |y: f64| { let r = y.floor(); if y - r >= 0.5 { r + 1.0 } else { r } };
             if d == 0.0 { return Ok(Value::Num(half_up(x))); }
-            let k = 10f64.powi(d as i32);
+            // integral exponents via the decimal literal = the correctly
+            // rounded power (what JS 10 ** d gives), else powf
+            let k = if d.fract() == 0.0 && d <= 400.0 { format!("1e{}", d as u32).parse::<f64>().unwrap_or(f64::INFINITY) } else { 10f64.powf(d) };
             Ok(Value::Num(half_up(x * k) / k))
         }
         "toFixed" => to_fixed(x, num_arg("toFixed", "precision", &v[0])?),

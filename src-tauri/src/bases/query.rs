@@ -398,44 +398,51 @@ impl<'a> Q<'a> {
         Ok(self.t.note_prop(&ev.row.clone(), k).unwrap_or(Value::Null))
     }
 
-    /// The filter tree as ONE expression source, the way the reference app
-    /// evaluates it (observed, corpus 1094-1110, 1247-1254): leaves are
-    /// parenthesised, groups are NOT — `and` joins with ` && `, `or` with
-    /// ` || `, `not` prefixes every child with `!` and joins with ` && ` — so
-    /// operator precedence and short-circuiting apply across group borders,
-    /// and an error anywhere on the evaluated path excludes the row.
-    fn filter_src(f: &Filter, depth: usize, out: &mut String) {
-        if depth > 300 { out.push_str("false"); return; }
-        let join = |v: &[Filter], sep: &str, neg: bool, empty: &str, out: &mut String| {
-            if v.is_empty() { out.push_str(empty); return; }
-            for (i, x) in v.iter().enumerate() {
-                if i > 0 { out.push_str(sep); }
-                if neg { out.push('!'); }
-                Self::filter_src(x, depth + 1, out);
+    /// Row-wise filter evaluation (FMT-9 v2): each row walks its filter tree
+    /// left to right with short-circuit — `and` stops at the first falsy
+    /// item, `or` at the first truthy; an outermost `not` is NOR (none
+    /// truthy), a `not` nested at any depth inside another `not` is NAND
+    /// (NOT(AND(items))). null/missing is falsy. An error on the evaluated
+    /// path excludes the row (Err; `or` does not rescue it). Leaves that do
+    /// not parse are errors when reached. Depth is bounded by the schema
+    /// (filter nesting cap) and again here.
+    fn compile_filter(f: &Option<Filter>) -> Option<CFilter> {
+        fn go(f: &Filter, depth: usize) -> CFilter {
+            if depth > FILTER_DEPTH_MAX { return CFilter::Leaf(None); }
+            let all = |v: &[Filter]| v.iter().map(|x| go(x, depth + 1)).collect();
+            match f {
+                Filter::Expr { src, .. } => CFilter::Leaf(parse(src).ok()),
+                Filter::And(v) => CFilter::And(all(v)),
+                Filter::Or(v) => CFilter::Or(all(v)),
+                Filter::Not(v) => CFilter::Not(all(v)),
             }
-        };
-        match f {
-            Filter::Expr { src, .. } => { out.push('('); out.push_str(src); out.push(')'); }
-            Filter::And(v) => join(v, " && ", false, "true", out),
-            Filter::Or(v) => join(v, " || ", false, "false", out),
-            Filter::Not(v) => join(v, " && ", true, "true", out),
         }
+        f.as_ref().map(|f| go(f, 0))
     }
 
-    fn compile_filter(f: &Option<Filter>) -> Option<Option<super::expr::parse::Expr>> {
-        let f = f.as_ref()?;
-        let mut src = String::new();
-        Self::filter_src(f, 0, &mut src);
-        Some(parse(&src).ok())
-    }
-
-    fn filter(&self, ev: &mut Ev, f: &Option<Option<super::expr::parse::Expr>>) -> bool {
-        match f {
-            None => true,
-            Some(None) => false,
-            Some(Some(e)) => ev.eval(e).map(|v| v.truthy()).unwrap_or(false),
+    fn filter(&self, ev: &mut Ev, f: &Option<CFilter>) -> bool {
+        fn run(ev: &mut Ev, f: &CFilter, in_not: bool) -> Result<bool, ()> {
+            match f {
+                CFilter::Leaf(None) => Err(()),
+                CFilter::Leaf(Some(e)) => ev.eval(e).map(|v| v.truthy()).map_err(|_| ()),
+                CFilter::And(v) => { for x in v { if !run(ev, x, in_not)? { return Ok(false); } } Ok(true) }
+                CFilter::Or(v) => { for x in v { if run(ev, x, in_not)? { return Ok(true); } } Ok(false) }
+                CFilter::Not(v) if in_not => { for x in v { if !run(ev, x, true)? { return Ok(true); } } Ok(false) }
+                CFilter::Not(v) => { for x in v { if run(ev, x, true)? { return Ok(false); } } Ok(true) }
+            }
         }
+        match f { None => true, Some(f) => run(ev, f, false).unwrap_or(false) }
     }
+}
+
+const FILTER_DEPTH_MAX: usize = 300;
+
+/// a compiled filter tree (leaf = parsed expression, None = parse error)
+enum CFilter {
+    Leaf(Option<super::expr::parse::Expr>),
+    And(Vec<CFilter>),
+    Or(Vec<CFilter>),
+    Not(Vec<CFilter>),
 }
 
 /// null/missing last in both directions, otherwise the value order (SEM-2..5)
@@ -525,7 +532,9 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
         cells.push((p.to_string(), vals, txt));
     }
     let mut lines = Vec::new();
-    let summarise = !view.summaries.is_empty();
+    // a summary row only when a shown column has one (1238: `summaries:` as a
+    // list keys its entries "0", "1"… which match no column → no row)
+    let summarise = view.summaries.iter().any(|(k, _)| columns.iter().any(|c| c == k));
     match &view.group_by {
         None => {
             for (p, _, txt) in &cells { lines.push(Line::Row(p.clone(), txt.clone())); }
