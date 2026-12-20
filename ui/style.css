@@ -3373,7 +3373,7 @@ body {
   --os-deco-strip-mix: 55%;                                   /* strip = card tinted toward the window, so the card top reads */
   --os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));
 }
-body:where(.theme-light, :root[data-theme="light"] > :not(.theme-dark)) { --os-deco-ribbon-mix: 94% }
+body:where(:root[data-theme="light"] > :not(.theme-dark), .theme-light) { --os-deco-ribbon-mix: 94% }  /* same match as the light palette block, other text: that selector stays unique */
 #ribbon { background-color: var(--os-deco-ribbon) }
 #ribbon:has(~ #side[hidden]) { background-color: var(--ribbon-background-collapsed, var(--os-deco-ribbon)) }
 #main { background-color: var(--os-deco-window); padding: var(--os-deco-gap); box-sizing: border-box; min-height: 0 }
