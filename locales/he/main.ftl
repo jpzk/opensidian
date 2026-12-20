@@ -393,6 +393,7 @@ menu-reset-size = איפוס גודל
 menu-reveal-file-in-navigation = הצגת הקובץ בניווט
 menu-row = שורה
 menu-search-in-folder = חיפוש בתיקייה
+menu-search-for = חיפוש "{ $text }"
 menu-select-all = בחירת הכול
 menu-show-in-system-explorer = הצגה בסייר הקבצים של המערכת
 menu-snap-to-grid = הצמדה לרשת

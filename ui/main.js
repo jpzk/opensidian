@@ -2106,6 +2106,17 @@ function bmGeom() {
    itself has no disabled style to copy, and inventing a second one would be worse.
    Separators are real children (div.sep) so the census reads the list EXACTLY as
    the README writes it: [menu:…|Open in new window|---|Rename|…]. */
+/* #639: a menu row whose label is USER TEXT (a folder path, a tab's note name) shows it clipped
+   (OMenu.clip: whitespace collapsed, USER_ROW_MAX characters + "…"); a clipped row carries the
+   full text (capped) as its hover title. add(label) builds the row and returns it (or appends it
+   to `m`, as bmMenuItems' item does). */
+const USER_ROW_MAX = 60;
+function userRow(full, add, m) {
+  const s = String(full), shown = OMenu.clip(s, USER_ROW_MAX);
+  const d = add(shown) || (m && m.lastElementChild);
+  if (d && shown !== s) d.title = OMenu.clip(s, 200);
+  return d;
+}
 function bmMenuItems(m) {
   const item = (label, fn, why, icon, warn) => {  // why != null -> disabled, with the reason as the tooltip
     const d = document.createElement("div");
@@ -3028,7 +3039,9 @@ function graphNodeMenu(e, hit, scope) {
   const label = () => {
     const d = document.createElement("div");
     d.className = "mlbl";
-    d.textContent = nm.split("/").pop();
+    const base = nm.split("/").pop();          // #639: a long file name is clipped (OMenu.clip), the full name on hover
+    d.textContent = OMenu.clip(base, USER_ROW_MAX);
+    if (d.textContent !== base) d.title = OMenu.clip(base, 200);
     m.appendChild(d);
   };
   label();
@@ -3048,7 +3061,7 @@ function graphNodeMenu(e, hit, scope) {
     label();
     sep();
     if (here) item(I18N.m("(vault root)"), () => moveNoteTo(nm, ""));
-    for (const f of fl) if (f !== here) item(f, () => moveNoteTo(nm, f));
+    for (const f of fl) if (f !== here) userRow(f, s => item(s, () => moveNoteTo(nm, f)), m);
     if (m.children.length === 2) item(I18N.m("(no other folder)"), () => {});
     clampMenu(m);                        // re-clamp NOW: updateTitle() below must publish [mg:]/[mgy:] of the PLACED list
     setTimeout(() => { clampMenu(m); updateTitle(); }, 0);   // late layout (fonts/async rows) re-clamps AND re-publishes
@@ -5727,7 +5740,7 @@ function tabMenu(e, g, i, hdr) {
     for (const h of groups()) for (const t of h.tabs) {
       if (t === tab) continue;
       any = true;
-      item((t.kind === "gg" ? "Graph" : t.name.split("/").pop()), () => { closeMenu(); linkTabs(tab, t); });
+      userRow(t.kind === "gg" ? "Graph" : t.name.split("/").pop(), s => item(s, () => { closeMenu(); linkTabs(tab, t); }));
     }
     if (!any) item(I18N.m("(no other tabs)"));
   });
@@ -5737,7 +5750,7 @@ function tabMenu(e, g, i, hdr) {
     const here = tab.name.includes("/") ? tab.name.slice(0, tab.name.lastIndexOf("/")) : "";
     inPlace(() => {
       if (here) item(I18N.m("(vault root)"), () => { closeMenu(); moveNoteTo(tab.name, ""); });
-      for (const f of fl) if (f !== here) item(f, () => { closeMenu(); moveNoteTo(tab.name, f); });
+      for (const f of fl) if (f !== here) userRow(f, s => item(s, () => { closeMenu(); moveNoteTo(tab.name, f); }));
       if (!OMenu.census.rows(m).length) item(I18N.m("(no other folder)"));
     });
   };

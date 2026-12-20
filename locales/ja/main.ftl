@@ -392,6 +392,7 @@ menu-reset-size = サイズをリセット
 menu-reveal-file-in-navigation = ナビゲーションでファイルを表示
 menu-row = 行
 menu-search-in-folder = フォルダー内を検索
+menu-search-for = 「{ $text }」を検索
 menu-select-all = すべて選択
 menu-show-in-system-explorer = システムのファイルマネージャーで表示
 menu-snap-to-grid = グリッドに吸着

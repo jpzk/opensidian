@@ -393,6 +393,7 @@ menu-reset-size = Setel ulang ukuran
 menu-reveal-file-in-navigation = Tampilkan file di navigasi
 menu-row = Baris
 menu-search-in-folder = Cari di folder
+menu-search-for = Cari “{ $text }”
 menu-select-all = Pilih semua
 menu-show-in-system-explorer = Tampilkan di penjelajah sistem
 menu-snap-to-grid = Jepret ke kisi
