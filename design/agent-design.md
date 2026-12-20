@@ -163,8 +163,12 @@ agentChat: {
   defaultModel: <model entry id>,
   prompt:    {mode: "text"|"note", text?: string, note?: "agent/SYSTEM.md"},
   vaults: { <filehist::vault_id>: {
+      ident: "<dev>:<birth>",                // folder identity: a record of another folder at
+                                             // the same path reads as the defaults (no grants)
       folder: "agent",                       // sessions folder (§6)
-      policy: {mode, toolsOff, commands, include, exclude},   // same model as MCP
+      policy: {served, mode, toolsOff, commands, include, exclude},  // MCP's record shape,
+                                             // read/written by mcp::cfg code; served=false
+                                             // ("Read all" off) = every vault tool off
       ownFiles: false,                       // may the Agent write its session files
       grants: [ {grant, at} ] } } }
 ```
@@ -188,6 +192,18 @@ agentChat: {
   commands, folders) over the Agent's own policy; every change through the
   native confirm window like MCP; plus the list of permanent grants made
   from chat, each revocable.
+
+Commands (src/agentchat/cmds.rs): `agentchat_cfg_get` (read, vault from the
+window), `agentchat_cfg_set`, `agentchat_policy_set`, `agentchat_key_set`,
+`agentchat_key_clear`. Every write needs the core plugin on for the calling
+window's vault (Rust reads core-plugins.json). Native confirm
+(`consent::Kind::AgentChat`, title "opensidian: allow Agent change?", default
+Cancel) before: every tool-policy change (up and down, as MCP), "own session
+files" on, a key stored / replaced / cleared, a keyed endpoint pointed at
+another base URL or removed. Names, models, the default model, the prompt,
+the sessions folder and revoking a grant grant nothing and are written
+directly. Grants are never added from a page (only perm.rs, after its own
+native confirm).
 
 The core plugin switch (Settings › Core plugins, default off) is per vault in
 `.obsidian/core-plugins.json` like the other core plugins. Turning it on in a

@@ -33,6 +33,7 @@ use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;
 mod mcp; // Agent access (MCP): settings, socket + bridge, consent, the Host on vaultfs / index / File recovery
+mod agentchat; // agent-core: the Agent core plugin (BYOK tool-calling chat in the left sidebar), design/agent-design.md
 mod migrate;
 #[cfg(windows)]
 mod pick_win; // the system folder dialog for choosing a vault (pick_folder)
@@ -12048,6 +12049,7 @@ fn main() {
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets
             secrets::secrets_op,
+            agentchat::cmds::agentchat_cfg_get, agentchat::cmds::agentchat_cfg_set, agentchat::cmds::agentchat_policy_set, agentchat::cmds::agentchat_key_set, agentchat::cmds::agentchat_key_clear,
             settings::settings_model,
             // goal tpl-ui: the Templates core plugin (tplcmd.rs)
             tplcmd::tpl_list, tplcmd::tpl_render, tplcmd::tpl_apply_ops, tplcmd::tpl_templater_import, tplcmd::tpl_trigger

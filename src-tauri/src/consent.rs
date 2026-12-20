@@ -70,6 +70,8 @@ pub const AGENT_CONNECT_TITLE: &str = "opensidian: allow agent to connect?";
 pub const AGENT_DENIED_TITLE: &str = "opensidian: agent was refused";
 /// goal excal-core: turning ON the Excalidraw core plugin's "Allow network access" (Keep offline / Allow network access)
 pub const EXCAL_NET_TITLE: &str = "opensidian: allow Excalidraw network access?";
+/// agent-core: every native confirm of the Agent core plugin (agentchat), default Cancel
+pub const AGENTCHAT_TITLE: &str = "opensidian: allow Agent change?";
 /// #74: the third button of a plugin's spawn question (never on Trust / open)
 pub const ALWAYS_LABEL: &str = "Al_ways allow this program";
 
@@ -98,6 +100,9 @@ pub enum Kind {
     AgentDenied,
     /// goal excal-core: excal_net_set(on = true), the Excalidraw "Allow network access" switch
     ExcalNet,
+    /// agent-core: the Agent core plugin (agentchat): a change of its own tool policy, an API key
+    /// stored or cleared, a keyed endpoint pointed elsewhere, an "Always allow" from the chat
+    AgentChat,
 }
 
 /// F6: the most variables, and bytes (key + value + 2 each), a plugin may lay
@@ -863,6 +868,27 @@ pub fn agent_denied_text(vault: &str, client: &str, tool: &str, target: Option<&
     t
 }
 
+/// agent-core: the Agent core plugin's native confirm (agentchat). `head` is ours (a constant
+/// chosen by agentchat, never page data); `vault` is the window's vault as Rust holds it; `lines`
+/// are built by agentchat from validated values, page strings Debug-quoted there.
+pub fn agentchat_text(vault: &str, lines: &[String]) -> String {
+    let mut t = format!("Vault: {}\n\n", shown(vault));
+    for l in lines {
+        t.push_str(l);
+        t.push('\n');
+    }
+    t.push_str(
+        "\nThis is the Agent core plugin (the chat in the left sidebar), not MCP. Cancel leaves every \
+         setting as it is.",
+    );
+    t
+}
+
+pub fn agentchat_question(head: &'static str, vault: &str, lines: &[String]) -> Question {
+    let text = agentchat_text(vault, lines);
+    Question { head: head.into(), log: text.clone(), text, remember: None, always: false }
+}
+
 pub fn agent_denied_question(vault: &str, client: &str, tool: &str, target: Option<&str>, why: &str, lines: &[String]) -> Question {
     let text = agent_denied_text(vault, client, tool, target, why, lines);
     Question { head: AGENT_DENIED_HEAD.into(), log: text.clone(), text, remember: None, always: false }
@@ -980,6 +1006,7 @@ pub async fn ask(slot: Slot, win: tauri::Window, kind: Kind, q: Question) -> Res
         Kind::AgentConnect => "agent-connect",
         Kind::AgentDenied => "agent-denied",
         Kind::ExcalNet => "excal-net",
+        Kind::AgentChat => "agentchat",
     };
     eprintln!("[consent] {what}: asking");
     let yes = tauri::async_runtime::spawn_blocking(move || {
@@ -1200,7 +1227,7 @@ pub fn presentation(kind: Kind) -> Presentation {
         // like a spawn, the question maps without taking the keyboard
         // a refused call happens on the agent's schedule too: nothing typed elsewhere may answer it
         Kind::Spawn | Kind::AgentConnect | Kind::AgentDenied => Presentation { modal: false, take_focus: false },
-        Kind::Agent | Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck | Kind::ExcalNet => {
+        Kind::Agent | Kind::Trust | Kind::Security | Kind::OfflineOpen | Kind::Mic | Kind::Device(_) | Kind::Attach | Kind::PluginAck | Kind::ExcalNet | Kind::AgentChat => {
             Presentation { modal: true, take_focus: true }
         }
     }
@@ -1272,6 +1299,7 @@ fn present(parent: Option<gtk::Window>, kind: Kind, q: &Question, on: impl FnOnc
         Kind::AgentConnect => (AGENT_CONNECT_TITLE, "_Deny", "_Allow"),
         Kind::AgentDenied => (AGENT_DENIED_TITLE, "_Deny", "Allow _once"),
         Kind::ExcalNet => (EXCAL_NET_TITLE, "_Keep offline", "_Allow network access"),
+        Kind::AgentChat => (AGENTCHAT_TITLE, "_Cancel", "_Allow"),
     };
     let head = q.head.as_str();
     // the head is ours; the body (page values) goes into a read-only TextView
@@ -1384,6 +1412,7 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::AgentConnect => (AGENT_CONNECT_TITLE, "_Deny", "_Allow"),
         Kind::AgentDenied => (AGENT_DENIED_TITLE, "_Deny", "Allow _once"),
         Kind::ExcalNet => (EXCAL_NET_TITLE, "_Keep offline", "_Allow network access"),
+        Kind::AgentChat => (AGENTCHAT_TITLE, "_Cancel", "_Allow"),
     };
     // GTK mnemonics ("_Trust") have no meaning in AppKit
     let plain = |s: &str| s.replace('_', "");
@@ -1428,6 +1457,7 @@ fn show_dialog(win: &tauri::Window, kind: Kind, q: &Question, tx: std::sync::mps
         Kind::AgentConnect => (AGENT_CONNECT_TITLE, "_Deny", "_Allow"),
         Kind::AgentDenied => (AGENT_DENIED_TITLE, "_Deny", "Allow _once"),
         Kind::ExcalNet => (EXCAL_NET_TITLE, "_Keep offline", "_Allow network access"),
+        Kind::AgentChat => (AGENTCHAT_TITLE, "_Cancel", "_Allow"),
     };
     eprintln!("[consent] dialog text: {:?}", q.log);
     let how = presentation(kind);
@@ -1625,7 +1655,7 @@ mod tests {
 
     #[test]
     fn the_questions_that_answer_a_user_action_stay_modal_and_focused() {
-        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck, Kind::Agent, Kind::ExcalNet] {
+        for k in [Kind::Trust, Kind::Security, Kind::OfflineOpen, Kind::Mic, Kind::Device("camera"), Kind::Attach, Kind::PluginAck, Kind::Agent, Kind::ExcalNet, Kind::AgentChat] {
             assert_eq!(presentation(k), Presentation { modal: true, take_focus: true }, "{k:?}");
         }
         assert_ne!(presentation(Kind::Spawn), presentation(Kind::Trust));
