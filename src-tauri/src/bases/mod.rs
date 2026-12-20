@@ -11,6 +11,7 @@
    Vault data comes in through in-memory types only. */
 
 pub mod expr;
+pub mod html;
 pub mod jsnum;
 pub mod schema;
 pub mod time;
