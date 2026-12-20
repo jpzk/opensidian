@@ -65,6 +65,10 @@ const BACKED: &[(&str, &str, &str)] = &[
     // key, default off). main.rs reads it on every reading render and writes it
     // by merge (strict_line_breaks / set_strict_line_breaks); APP_KEYS below.
     ("editor", "Strict line breaks", "strictLineBreaks"),
+    // goal fold-heading (RECON R4): Editor > Display "Fold heading", the VAULT's app.json
+    // "foldHeading" (main.rs fold_heading_in / set_fold_heading, absent = ON). "Fold indent"
+    // one row below stays keyless (operator: only the fold heading); APP_KEYS below.
+    ("editor", "Fold heading", "foldHeading"),
     // issue #119: Obsidian's Editor > Display "Properties in document" dropdown (Visible /
     // Hidden / Source), the VAULT's app.json "propertiesInDocument" (main.rs props_mode /
     // set_props_mode, absent = Visible); APP_KEYS below.
@@ -108,7 +112,7 @@ const BACKED: &[(&str, &str, &str)] = &[
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
 /// read and merge-written by main.rs (app_bool_in / set_app_bool_in).
 /// `app_keys_are_all_touched_by_main` pins this list to the source.
-pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument"];
+pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument", "foldHeading"];
 
 /// Keys that back a settings row but live in the VAULT's .obsidian/appearance.json
 /// (Obsidian's file, byte-wise round-trip — src-tauri/src/themefs.rs), not in
@@ -482,6 +486,16 @@ pub const CORE_REL: &str = ".obsidian/core-plugins.json";
 /// issue #115: the Daily notes core plugin's options — stock's file and keys (format / folder / template /
 /// autorun), read and merged like the two above (ui/main.js DN block, ui/plugins/settings.js pane)
 pub const DAILY_REL: &str = ".obsidian/daily-notes.json";
+/// goal tpl-ui: the Templates core plugin's options, stock's file and keys (folder, dateFormat, timeFormat)
+pub const TEMPLATES_REL: &str = ".obsidian/templates.json";
+/// goal tpl-parity: the Templater core plugin's options — the community Templater 2.26.0 data.json keys (so its
+/// data.json imports 1:1), minus the keys of the unsupported custom-JS features (user scripts, system commands,
+/// startup templates). The trigger itself is NOT here: it is device-only (app store), as stock keeps it in localStorage.
+pub const TEMPLATER_REL: &str = ".obsidian/templater.json";
+/// the most rows a Templater list setting holds (folder / regex templates, hotkeys, excluded folders)
+pub const TEMPLATER_ROWS: usize = 200;
+/// the longest file regex we store (the matcher compiles it with size limits too: tplcmd::bounded_regex)
+pub const TEMPLATER_REGEX_MAX: usize = 1024;
 /// File recovery core plugin (stock 1.13.7 RECON A2): {"intervalMinutes":N,"keepDays":N}, read by filehist.rs
 pub const FILE_RECOVERY_REL: &str = ".obsidian/file-recovery.json";
 /// goal excal-settings: the Excalidraw core plugin's options (Settings > Core plugins > Excalidraw), keyed like the
@@ -507,6 +521,8 @@ fn vcfg_rel(file: &str) -> Result<&'static str, String> {
         "canvas" => Ok(CANVAS_REL),
         "core-plugins" => Ok(CORE_REL),
         "daily-notes" => Ok(DAILY_REL),
+        "templates" => Ok(TEMPLATES_REL),
+        "templater" => Ok(TEMPLATER_REL),
         "file-recovery" => Ok(FILE_RECOVERY_REL),
         "excalidraw" => Ok(EXCAL_REL),
         "hotkeys" => Ok(HOTKEYS_REL),
@@ -541,6 +557,42 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         ("daily-notes", "folder") | ("daily-notes", "template") => v.as_str().is_some_and(daily_rel_ok),
         ("daily-notes", "format") => v.as_str().is_some_and(|s| s.len() <= 256 && !s.contains('\0')),
         ("daily-notes", "autorun") => v.is_boolean(),
+        // goal tpl-ui: templates.json (stock keys). The folder is a vault-relative path like daily-notes' (no "..",
+        // hidden component, "\\", NUL); the formats are moment patterns. NOTHING that turns on automatic rendering
+        // lives in a vault file: the triggers are app-side (ls_set "<vault id>-templates"), so a synced vault cannot
+        // enable them.
+        ("templates", "folder") => v.as_str().is_some_and(daily_rel_ok),
+        ("templates", "dateFormat") | ("templates", "timeFormat") => v.as_str().is_some_and(|s| s.len() <= 256 && !s.contains('\0')),
+        ("core-plugins", "templates") => v.is_boolean(),
+        // goal tpl-parity: templater.json = Templater 2.26.0 data.json keys. Paths are vault-relative (daily_rel_ok);
+        // lists are capped at TEMPLATER_ROWS; a file regex is only stored text here (<= TEMPLATER_REGEX_MAX bytes) and
+        // compiled with size limits when a new note is matched. None of these keys can turn rendering on: the trigger
+        // is device-only (app store), and the unsupported custom-JS keys (user_scripts_folder, templates_pairs,
+        // startup_templates, shell_path, command_timeout, intellisense_render) are not ours to write.
+        ("templater", "templates_folder") => v.as_str().is_some_and(daily_rel_ok),
+        ("templater", "trigger_on_file_creation_mode") => one_of(&["none", "folder", "regex"]),
+        ("templater", "auto_jump_to_cursor") | ("templater", "jump_to_cursor_after_file_name")
+        | ("templater", "syntax_highlighting") | ("templater", "syntax_highlighting_mobile") => v.is_boolean(),
+        ("templater", "data_version") => v.as_u64() == Some(2),
+        ("templater", "enabled_templates_hotkeys") | ("templater", "ignore_folders_on_creation") => v
+            .as_array()
+            .is_some_and(|a| a.len() <= TEMPLATER_ROWS && a.iter().all(|x| x.as_str().is_some_and(daily_rel_ok))),
+        ("templater", "folder_templates") => v.as_array().is_some_and(|a| {
+            a.len() <= TEMPLATER_ROWS
+                && a.iter().all(|r| {
+                    r.as_object().is_some_and(|o| o.len() == 2)
+                        && r.get("folder").and_then(|x| x.as_str()).is_some_and(daily_rel_ok)
+                        && r.get("template").and_then(|x| x.as_str()).is_some_and(daily_rel_ok)
+                })
+        }),
+        ("templater", "file_templates") => v.as_array().is_some_and(|a| {
+            a.len() <= TEMPLATER_ROWS
+                && a.iter().all(|r| {
+                    r.as_object().is_some_and(|o| o.len() == 2)
+                        && r.get("regex").and_then(|x| x.as_str()).is_some_and(|s| s.len() <= TEMPLATER_REGEX_MAX && !s.contains('\0'))
+                        && r.get("template").and_then(|x| x.as_str()).is_some_and(daily_rel_ok)
+                })
+        }),
         // goal excal-settings: the options of the community Excalidraw plugin that apply to the core plugin (same
         // names). Folder / template: vault-relative paths, as daily-notes (no "..", hidden component, "\\", NUL);
         // the new file itself is still created through excal_io (vault-confined, O_EXCL). Name parts: one path
@@ -753,7 +805,24 @@ mod tests {
         // 18 -> 19 on Linux, 17 -> 18 elsewhere (issue #538): Appearance > Font "Cursor style"
         // (Opensidian-only overlay row, all platforms) is live on appearance.json
         // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
-        assert_eq!(enabled, 18 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 19 -> 20 on Linux, 18 -> 19 elsewhere (goal fold-heading): Editor > "Fold heading" is live on
+        // app.json foldHeading (default on); "Fold indent" stays keyless. Recorded in
+        // /workspace/goal/fold-heading/progress.md.
+        assert_eq!(enabled, 19 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// goal fold-heading (RECON R4): Editor > Display "Fold heading" is live on app.json foldHeading
+    /// (toggle, default on) through ui/main.js fhCtl; "Fold indent" stays keyless and disabled
+    #[test]
+    fn fold_heading_row_is_live_and_fold_indent_stays_a_placeholder() {
+        let r = rows().iter().find(|r| r.tab == "editor" && r.label == "Fold heading").expect("no Fold heading row");
+        assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Display"), Control::Toggle, "on", Some("foldHeading"), true));
+        assert!(APP_KEYS.contains(&"foldHeading"));
+        let i = rows().iter().find(|r| r.tab == "editor" && r.label == "Fold indent").expect("no Fold indent row");
+        assert_eq!((i.key, i.enabled), (None, false), "operator: only the fold heading — Fold indent stays a placeholder");
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (r.key === \"foldHeading\") return fhCtl();"), "the row's control is the live fhCtl toggle");
+        assert!(ui.contains("inv(\"set_fold_heading\", { on: want })") && ui.contains("Ed.setFoldHeading(fhOn)"), "fhCtl writes app.json and switches every view live");
     }
 
     /// issue #538: Appearance > Font carries "Cursor style" right under "Quick font size

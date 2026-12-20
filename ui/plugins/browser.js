@@ -16,7 +16,7 @@
 
    Census (settings.js tok(), only while the browser is on screen):
      [cpb:<W|L|D|E>,<rows shown>,<matches>,<total>,<sort>,<list loads>]   W loading, L list, D detail, E failed
-     [cpbq:<x>,<y>,<query length>]   the search box      [cpbs=<sort>:<x>,<y>,<1 selected|0>]
+     [cpbq:<x>,<y>,<applied query length|-1>]   the search box (the length the rows are filtered by; -1 while keys debounce)      [cpbs=<sort>:<x>,<y>,<1 selected|0>]
      [cpbr=<id>:<x>,<y>]             the first 12 rows    [cpbk:<x>,<y>]   the Back control
      [cpbf:<x>,<y>]                  Refresh (list + releases fetched again)
      [cpbd=<id>:<installed|->,<latest|->,<update 0|1>,<enabled 0|1>,<loaded 0|1>,<readme chars>,<intact -|0|1>]
@@ -33,6 +33,11 @@
   const SORTS = [["downloads", "Most downloaded"], ["name", "Name"], ["updated", "Recently updated"]];
   let ctx = null;              // {host, page(), back(), title()} from settings.js, per open()
   let view = "W", rows = null, listErr = "", q = "", sort = "downloads", matches = 0, shown = 0;
+  // typed = the text in the search box, q = the query the rows are filtered by (applied by a 120 ms debounce).
+  // Both live here, not in the input: a settings rebuild (a plugin adding its tab, host.refresh) re-renders
+  // the page mid-typing; the new box must keep what was typed and the pending debounce must filter the rows
+  // that are on screen, not the detached old ones.
+  let typed = "", qt = 0;
   let sel = null, det = null, detErr = "", busy = "", ok = "", err = "", note = "";
   let gen = 0;                 // a late reply for a page the user already left is dropped
   let loads = 0;               // list loads completed (census: a Refresh is seen to land)
@@ -132,6 +137,12 @@
     const c = box.parentNode && box.parentNode.querySelector(".cpb-count");
     if (c) c.textContent = fmt(matches) + (matches === 1 ? " plugin" : " plugins");
   }
+  function applyQuery() {
+    q = typed;
+    const pg = page(), box = pg && pg.querySelector(".cpb-rows");
+    if (box && view === "L") renderRows(box);
+    title();
+  }
   function renderList(pg) {
     const bar = el("div", "cpb-bar");
     const back = btn("← Community plugins", "cpb-back", () => ctx.back()); back.id = "cpbback";
@@ -144,14 +155,13 @@
     pg.appendChild(bar);
     const tools = el("div", "cpb-tools");
     const inp = el("input", "cpb-q"); inp.id = "cpbq"; inp.type = "search"; inp.placeholder = "Search by name, author or description";
-    inp.value = q; inp.spellcheck = false; inp.autocomplete = "off";
-    let t = 0;
-    inp.oninput = () => { clearTimeout(t); t = setTimeout(() => { q = inp.value; renderRows(box); title(); }, 120); };
+    inp.value = typed; inp.spellcheck = false; inp.autocomplete = "off";
+    inp.oninput = () => { typed = inp.value; clearTimeout(qt); qt = setTimeout(applyQuery, 120); };
     // typing stays in the box (the settings modal treats keys as chords); Esc clears it, then closes settings
     inp.onkeydown = ev => {
       if (ev.key === "Escape" && !inp.value) return;
       ev.stopPropagation();
-      if (ev.key === "Escape") { ev.preventDefault(); inp.value = ""; q = ""; renderRows(box); title(); }
+      if (ev.key === "Escape") { ev.preventDefault(); clearTimeout(qt); inp.value = ""; typed = ""; q = ""; renderRows(box); title(); }
     };
     tools.appendChild(inp);
     const seg = el("div", "cpb-sort");
@@ -289,11 +299,11 @@
   /* settings.js: the Browse button (a fresh visit to the list), and a rebuild while it is on screen */
   function open(c, fresh) {
     ctx = c;
-    if (fresh) { sel = null; det = null; ok = ""; err = ""; note = ""; q = ""; view = rows ? "L" : "W"; }
+    if (fresh) { clearTimeout(qt); sel = null; det = null; ok = ""; err = ""; note = ""; q = ""; typed = ""; view = rows ? "L" : "W"; }
     if (!rows && view !== "D") return loadList(false);
     render();
   }
-  function close() { gen++; ctx = null; }
+  function close() { gen++; clearTimeout(qt); q = typed; ctx = null; }
 
   const safe = s => String(s == null ? "" : s).replace(/[\[\]\n\r]/g, " ").slice(0, 200);
   const ctr = d => { const b = d.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
@@ -302,7 +312,10 @@
     let t = " [cpb:" + view + "," + (view === "L" ? shown : 0) + "," + (view === "L" ? matches : 0) + "," + (rows ? rows.length : 0) + "," + sort + "," + loads + "]";
     const b = pg.querySelector("#cpbback"); if (b) t += " [cpbk:" + ctr(b) + "]";
     if (view === "L") {
-      const i = pg.querySelector("#cpbq"); if (i) t += " [cpbq:" + ctr(i) + "," + i.value.length + "]";
+      // the APPLIED query (q, set by the 120 ms debounce right before renderRows): while keys are still debouncing the
+      // rows are the unfiltered list, so the typed length would announce a filtered list that is not on screen yet.
+      // -1 while typed != q: a same-length replacement (q "ab", typed "cd") must not read as settled either
+      const i = pg.querySelector("#cpbq"); if (i) t += " [cpbq:" + ctr(i) + "," + (q === typed ? q.length : -1) + "]";
       const f = pg.querySelector("#cpbrefresh"); if (f) t += " [cpbf:" + ctr(f) + "]";
       for (const s of pg.querySelectorAll(".cpb-sortb")) t += " [cpbs=" + s.dataset.sort + ":" + ctr(s) + "," + (s.classList.contains("on") ? 1 : 0) + "]";
       let n = 0;

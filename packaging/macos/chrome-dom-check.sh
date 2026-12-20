@@ -4,8 +4,10 @@
 # app's WKWebView): the REAL ui/style.css + the REAL #wframe markup from ui/index.html are put in
 # a page, then the computed styles are read with and without html.os-mac (the class main.js sets
 # when navigator.platform says Mac; Linux and Windows never get it).
-#   os-mac : #wframe display none (no gray block at the top right), the top row reserves
-#            nothing (padding-right 0px), the left traffic-light inset (30px) stays
+#   os-mac : #wframe display none (no gray block at the top right), no row reserves anything
+#            for it (.tabbar padding-right 0px; #rtabs keeps its own base padding - the same
+#            computed padding-right as on Linux - and a probe block in it gets the full content
+#            width: reserve 0px, no ::before float), the left traffic-light inset (30px) stays
 #   linux / windows (no class): #wframe shown at the top right, 140x32, its 3 buttons shown,
 #            the row reserves 140px - byte-for-byte the pre-#275 behaviour. #580: the right sidebar
 #            tab row (#rtabs) wraps, so it reserves the corner with a 134x26 float (::before) beside
@@ -28,7 +30,7 @@ JS='const [css, frame, mac] = arguments;
 document.head.innerHTML = ""; const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 document.body.innerHTML = "<div class=\"app-container\">" + frame +
   "<div id=\"ribbon\"></div><div id=\"stabs\"></div>" +
-  "<div id=\"rtabs\" class=\"wfinset\" style=\"width:400px\"></div>" +
+  "<div id=\"rtabs\" class=\"wfinset\" style=\"width:400px\"><div id=\"rprobe\" style=\"overflow:hidden;height:1px\"></div></div>" +
   "<div class=\"tabbar wfinset\" style=\"width:400px\"></div></div>";
 document.documentElement.classList.toggle("os-mac", mac);
 const cs = s => getComputedStyle(document.querySelector(s));
@@ -37,7 +39,8 @@ return { cls: document.documentElement.className || "-", wframe: cs("#wframe").d
   wframe_rect: [Math.round(r.right - window.innerWidth), r.top, r.width, r.height].join(","),
   wframe_bg: cs("#wframe").backgroundColor,
   buttons_shown: [...f.querySelectorAll("button")].filter(b => getComputedStyle(b).display !== "none" && b.getBoundingClientRect().width > 0).length,
-  rtabs_pr: cs("#rtabs").paddingRight, tabbar_pr: cs(".tabbar.wfinset").paddingRight,
+  rtabs_pr: cs("#rtabs").paddingRight, rtabs_pl: cs("#rtabs").paddingLeft, tabbar_pr: cs(".tabbar.wfinset").paddingRight,
+  rtabs_reserve: Math.round((t => (t.clientWidth - parseFloat(cs("#rtabs").paddingLeft) - parseFloat(cs("#rtabs").paddingRight)) - document.getElementById("rprobe").getBoundingClientRect().width)(document.getElementById("rtabs"))) + "px",
   rtabs_res: (b => b.display === "none" ? "none" : [b.cssFloat, b.width, b.height].join(","))(getComputedStyle(document.querySelector("#rtabs"), "::before")),
   ribbon_pt: cs("#ribbon").paddingTop, stabs_pt: cs("#stabs").paddingTop };'
 run(){ jq -n --arg s "$JS" --rawfile css "$R/ui/style.css" --arg fr "$FRAME" --argjson m "$1" '{script:$s,args:[$css,$fr,$m]}' \
@@ -45,9 +48,21 @@ run(){ jq -n --arg s "$JS" --rawfile css "$R/ui/style.css" --arg fr "$FRAME" --a
 MAC=$(run true); LIN=$(run false)
 say "macos         $MAC"; say "linux/windows $LIN"
 ok=1; chk(){ local j=$1 k=$2 want=$3 got; got=$(jq -r ".$k" <<<"$j"); if [ "$got" = "$want" ]; then say "  ok   $4 $k=$got"; else say "  FAIL $4 $k=$got want $want"; ok=0; fi; }
-chk "$MAC" wframe none macos; chk "$MAC" rtabs_pr 0px macos; chk "$MAC" tabbar_pr 0px macos
+# padding-right <= padding-left (numeric px): the row keeps its own small padding, never a padding-sized
+# reserve for the window controls - a shared padding-right of e.g. 140px fails here on BOTH platforms
+chk_pad(){ local j=$1 pr pl; pr=$(jq -r .rtabs_pr <<<"$j"); pl=$(jq -r .rtabs_pl <<<"$j")
+  if awk -v r="${pr%px}" -v l="${pl%px}" 'BEGIN{exit !(r ~ /^[0-9.]+$/ && l ~ /^[0-9.]+$/ && r+0 <= l+0)}'
+  then say "  ok   $2 rtabs_pr=$pr <= rtabs_pl=$pl"; else say "  FAIL $2 rtabs_pr=$pr > rtabs_pl=$pl (padding reserve)"; ok=0; fi; }
+chk "$MAC" wframe none macos; chk "$MAC" tabbar_pr 0px macos
+# bot review #587: #rtabs keeps its base padding (6px) on macOS too, so the reservation is proven gone by
+# what it takes away from the row, not by a zero padding: the right padding is the SAME as on Linux and
+# no larger than the left one (no padding-based reserve on either, review of #600), and a BFC probe block
+# in the row gets its whole content width
+chk "$MAC" rtabs_pr "$(jq -r .rtabs_pr <<<"$LIN")" macos; chk "$MAC" rtabs_reserve 0px macos
+chk_pad "$MAC" macos; chk_pad "$LIN" linux/windows
 chk "$MAC" ribbon_pt 30px macos; chk "$MAC" stabs_pt 30px macos; chk "$MAC" buttons_shown 0 macos
 chk "$LIN" cls - linux/windows; chk "$LIN" wframe block linux/windows; chk "$LIN" wframe_rect 0,0,140,32 linux/windows
 chk "$MAC" rtabs_res none macos
 chk "$LIN" buttons_shown 3 linux/windows; chk "$LIN" rtabs_res right,134px,26px linux/windows; chk "$LIN" tabbar_pr 140px linux/windows
+chk "$LIN" rtabs_reserve 134px linux/windows
 [ $ok = 1 ] && { say PASS; exit 0; } || { say FAIL; exit 1; }

@@ -16,4 +16,5 @@ pub mod datefmt;
 pub mod graphq;
 pub mod index;
 pub mod outline;
+pub mod tpl;
 pub mod vaultfs;

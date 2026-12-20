@@ -235,9 +235,6 @@ body.os-has-plugin-status #main .status { bottom: 30px }
 .cvx-warn { min-height: 1.2em; color: var(--text-error, #e93147); font-size: 12px }
 .cvx-foot { display: flex; justify-content: flex-end; margin-top: 8px }
 .cvx-go { padding: 4px 16px; cursor: pointer }
-/* top5-func: a plugin setting tab's SettingTab.icon in the Settings sidebar (ui/plugins/settings.js nav) */
-.snavi-icon { display: inline-flex; width: 14px; height: 14px; margin-inline-end: 6px; vertical-align: -2px }
-.snavi-icon > svg { width: 14px; height: 14px }
 /* goal cvf-menus1: the canvas context menus (canvas-menus.js tags them .canvas-card-menu-ctx):
    an icon column on every row, a check mark after a checked setting, disabled rows dimmed */
 .os-plugin-menu.canvas-card-menu-ctx .menu-item-icon { flex: 0 0 16px; display: inline-flex; justify-content: center; color: var(--text-muted, #aaa) }
@@ -247,12 +244,13 @@ body.os-has-plugin-status #main .status { bottom: 30px }
 .os-plugin-menu.canvas-card-menu-ctx .menu-item-title { flex: 1 1 auto }
 .os-plugin-menu.canvas-card-menu-ctx .menu-item.dis { opacity: .5; cursor: default }
 /* goal cvf-zoom CVR-C-076: zoomed out past the threshold (canvas-perf.js sets .cvp-lod) a text or note card is drawn
-   as its bare box — border and fill, no content (its name still reads above it); a media card keeps its picture.
+   as its bare box — border and fill, no content (its name still reads above it); an image card (.cc-img) keeps its
+   picture at every zoom (#608), also where .cvn-hide-content hides other cards.
    The box stays even where cvf-board's .cvn-hide-content would hide the whole container. Its content is hidden with
    visibility (paint only), not display: none — crossing the threshold must not tear down and relayout every card's
    content (cvperf CV-168: a fitted 500-card board crosses it during open). */
-.canvas-wrapper.cvp-lod.cvp-lod .canvas-node:not(.canvas-node-group):not(.cc-media):not(.is-editing) > .canvas-node-container { visibility: visible }
-.canvas-wrapper.cvp-lod.cvp-lod .canvas-node:not(.canvas-node-group):not(.cc-media):not(.is-editing) > .canvas-node-container > * { visibility: hidden }
+.canvas-wrapper.cvp-lod.cvp-lod .canvas-node:not(.canvas-node-group):not(.cc-media):not(.cc-img):not(.is-editing) > .canvas-node-container { visibility: visible }
+.canvas-wrapper.cvp-lod.cvp-lod .canvas-node:not(.canvas-node-group):not(.cc-media):not(.cc-img):not(.is-editing) > .canvas-node-container > * { visibility: hidden }
 /* gh-icons #20: inline monochrome svg icons that replaced text pictographs in canvas / plugin buttons */
 .canvas-control svg.gi, .canvas-selection-btn svg.gi { width: 14px; height: 14px; vertical-align: -2px; pointer-events: none }
 .sctl.cpgear svg.gi { width: 16px; height: 16px; display: block; pointer-events: none }

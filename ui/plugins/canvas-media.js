@@ -95,7 +95,7 @@
     node._cvmSeq = (node._cvmSeq || 0) + 1;
     node._cvmCtx = ctx;
     nodes.set(node.containerEl, node);
-    node.containerEl.classList.remove("cvm-pdf-card");
+    node.containerEl.classList.remove("cvm-pdf-card", "cc-img", "cc-media");   // #608 review: missing / PDF / canvas-preview painters skip cc.file, drop a stale image/media mark
     wire(node);
     if (!p) { node._cvm = null; return false; }
     const tracked = ext === "md" || ext === "canvas" || IMG.has(ext);

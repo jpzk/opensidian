@@ -1142,7 +1142,8 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #pcard { width: 520px; max-width: calc(100% - 48px); max-height: 100%; box-sizing: border-box;
          padding: 40px 0 20px; display: flex; flex-direction: column; align-items: stretch; min-height: 0;
          background: none; border: 0; border-radius: 0; position: static }
-#ptitle { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 0; flex: 0 0 auto }
+#ptitle { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 0; flex: 0 0 auto;
+          font-weight: var(--font-bold, 700) }   /* #59: picker title = our titlebar title (stock --titlebar-text-weight = var(--font-bold)); #591 dropped it. #ptname keeps its own 700 (wordmark, #577) */
 #plogo { width: 96px; height: 96px; display: block; flex-shrink: 0 }
 #ptname { margin: 0; font-size: 28px; line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; text-align: center;
           font-family: "Inter", sans-serif; color: var(--pk-ink) }
@@ -1329,6 +1330,7 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 .graph-controls .setting-item { padding: 6px 12px; min-width: 0 }
 .graph-controls .setting-item-name { margin-bottom: 4px }
 .graph-controls .gf-ctl { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.graph-controls select.gf-font { flex: 1 1 auto; width: 100%; min-width: 0 }   /* #603: Display ▸ Font, the card's width; (0,2,1) beats the later .sctl.dropdown 141px */
 .graph-controls .slider-value { flex: 0 0 auto; min-width: 28px; font-size: var(--slider-value-font-size, 12px); color: var(--text-muted); font-variant-numeric: tabular-nums; font-weight: var(--slider-value-font-weight, inherit); }
 /* R22: the range control paints its thumb past a 16px box — it clips its own internals */
 .graph-controls input.slider { flex: 1 1 auto; min-width: 0; height: 16px; margin: 0; overflow: hidden; accent-color: var(--interactive-accent) }
@@ -1717,9 +1719,16 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 #snav { width: 180px; box-sizing: border-box; background: var(--bg-base); border-inline-end: 1px solid var(--border);
         padding: 8px 0; overflow-y: auto }
 .snavh { padding: 4px 14px; color: var(--text-chrome-faint); font-size: 11px; font-weight: 600; text-transform: uppercase }   /* #350: stock nav group heading weight 600, faint ink (#352) */
-.snavi { padding: 5px 14px; cursor: pointer; color: var(--text-chrome); --cursor: pointer }   /* #9 (bugui): nav items are click targets -> the hand. --cursor on the item so a theme .vertical-tab-nav-item { cursor: var(--cursor) } (AnuPpuccin; --cursor unset -> auto) resolves to it, same intent as #142 tabs */
+.snavi { padding: 5px 14px; cursor: pointer; color: var(--text-chrome); --cursor: pointer; display: flex; align-items: center }   /* #9 (bugui): nav items are click targets -> the hand. --cursor on the item so a theme .vertical-tab-nav-item { cursor: var(--cursor) } (AnuPpuccin; --cursor unset -> auto) resolves to it, same intent as #142 tabs */
 .snavi:where(:hover) { background: var(--bg-surface) }   /* #328: one class so theme .vertical-tab-nav-item:hover rules win; .sel below still beats it */
 .snavi:where(.sel) { background: var(--background-modifier-hover); color: var(--nav-item-color-active) }   /* #328: stock active settings nav item fill = --background-modifier-hover (Solarized L sets --nav-item-background-active = accent/.1, stock still paints 0,0,0/.07); one class (0,1,0 + :where) so theme .vertical-tab-nav-item.is-active rules win */
+/* #604: the sidebar icons (ui/icons.js SNAV_ICON, a plugin tab's own SettingTab.icon): a 16px Lucide glyph in its own
+   span.snavi-icon on the inline-start side (margin-inline-end, so RTL mirrors it), muted ink from the theme
+   (currentColor = --icon-color, falling back to --text-muted) and the entry's own ink while it is the active one.
+   flex-shrink 0: a long or wrapped label (narrow sidebar, long locale) never squeezes the icon column. */
+.snavi-icon { display: inline-flex; flex: 0 0 auto; width: var(--icon-m, 16px); height: var(--icon-m, 16px); margin-inline-end: 8px; color: var(--icon-color, var(--text-muted)) }
+.snavi-icon > svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); stroke-width: var(--icon-m-stroke-width, 1.75) }
+.snavi:where(.sel, .is-active) > .snavi-icon { color: inherit }
 #spage { flex: 1; min-width: 0; padding: var(--size-4-4, 16px); box-sizing: border-box; display: flex; flex-direction: column }
 /* R30 row panes: card inset, a fixed row height for a one-line description
    growing per extra line, a separator inset to the card, controls flush right
@@ -2074,8 +2083,39 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .cm-s-obsidian .cm-line.HyperMD-header { padding-top: var(--p-spacing) }
 .cm-s-obsidian .cm-line.HyperMD-header + .cm-line:not(.HyperMD-header):not(:has(> br:only-child)) { padding-top: var(--p-spacing-empty) }
 .cm-s-obsidian .cm-line.HyperMD-header + .cm-line:not(.HyperMD-header):has(> br:only-child) + .cm-line.HyperMD-header { padding-top: 0 }
+/* fold-heading (RECON R1 R2, editor.js Ed.hfBuild): the arrow sits LEFT of the heading text, out of the line's flow
+   (absolute with no offsets = its static spot, pulled into the scroller's --file-margins by the negative margin),
+   hidden until the heading line is hovered or the arrow has keyboard focus; a folded heading's arrow always shows,
+   turned to point at the text. The "…" after a folded heading is a button too (click = unfold). */
+.cm-line .hfold { position: absolute; margin-inline-start: -22px; width: 18px; height: 1.2em; margin-top: .1em; padding: 0;
+  border: 0; background: none; color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px }
+.cm-line .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
+.cm-line .hfold.is-folded::before { transform: rotate(-45deg) }
+.cm-editor[dir="rtl"] .cm-line .hfold.is-folded::before, .cm-line[dir="rtl"] .hfold.is-folded::before { transform: rotate(135deg) }
+.cm-line:hover .hfold, .cm-line .hfold.is-folded, .cm-line .hfold:focus-visible { opacity: 1 }
+.cm-line .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
+.cm-line .hfold:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 0 }
+.cm-line .hfold-more { margin-inline-start: .4em; padding: 0 .35em; border: 0; border-radius: 4px; font: inherit; font-size: .8em; line-height: 1.2;
+  vertical-align: middle; color: var(--text-faint); background: var(--background-modifier-hover); cursor: pointer }
+.cm-line .hfold-more:hover { color: var(--text-normal) }
+.cm-line .hfold-more:focus-visible { outline: 2px solid var(--border-focus-ring) }
+/* fold-heading in Reading view (main.js pvFold): the same arrow left of a top-level heading of .preview,
+   same reveal rules; a folded section's blocks carry .hf-hid. Print / PDF shows everything (R8: folds are view state). */
+.preview > * > .hfold { position: absolute; margin-inline-start: -22px; width: 18px; height: 1.2em; margin-top: .1em; padding: 0;
+  border: 0; background: none; color: var(--text-faint); cursor: pointer; opacity: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 1rem }
+.preview > * > .hfold::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-1px, -1px) }
+.preview > * > .hfold.is-folded::before { transform: rotate(-45deg) }
+[dir="rtl"] .preview > :not([dir="ltr"]) > .hfold.is-folded::before, .preview[dir="rtl"] > * > .hfold.is-folded::before,
+.preview > [dir="rtl"] > .hfold.is-folded::before { transform: rotate(135deg) }   /* PR #610 review: the UI sets dir on <html> only */
+.preview > :hover > .hfold, .preview > * > .hfold.is-folded, .preview > * > .hfold:focus-visible { opacity: 1 }
+.preview > * > .hfold:hover { color: var(--text-normal); background: var(--background-modifier-hover) }
+.preview > * > .hfold:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 0 }
+.preview > .hf-hid { display: none !important }
+/* PR #610 review: no hover-capable pointer (touch-only screen) = the arrows stay visible at rest so they can be found and tapped */
+@media (hover: none) { .cm-line .hfold, .preview > * > .hfold { opacity: 1 } }
+@media print { .preview > .hf-hid { display: revert !important } .hfold, .hfold-more { display: none !important } }
 /* SOURCE mode is raw markdown: stock 1.13.7 (box, AnuPpuccin dark) computes the H1 line padding-top 0px there (16px in
-   live preview) and the next line sits flush under it. The three rules above stay as they are; source mode zeroes the
+   live preview) and the next line sits flush under it. The three #319 HyperMD-header rules above stay as they are; source mode zeroes the
    spacing they read, so a heading row stays one tight row (phase src: ink cropped round the row centre). */
 .lp.src { --p-spacing: 0px; --p-spacing-empty: 0px }
 .lp h1, .preview h1, .lp h2, .preview h2, .lp h3, .preview h3, .lp h4, .preview h4, .lp h5, .preview h5, .lp h6, .preview h6 {
@@ -2585,6 +2625,8 @@ span.is-flashing, .preview > .is-flashing { background: var(--highlight-yellow) 
    (ui/agent.js SHADOW_CSS), out of reach of themes and CSS snippets; the settings pane keeps these */
 .agentwarn { color: var(--text-warning, #e9973f) }
 .agenttoken { font-family: var(--font-monospace, monospace) }
+/* bot review #575: the Connected clients heading takes the focus when the focused client row is gone */
+[data-agent="clients-head"]:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: 2px }
 /* #563 Connect an agent: description keeps its one line; the 4 install choices wrap below it when both do not fit */
 .srow.agentconnect { flex-wrap: wrap; row-gap: 10px }
 .srow.agentconnect > .sinfo { flex: 1 1 auto }
@@ -3028,6 +3070,107 @@ html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
   background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
 .oscal-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
 .oscal-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+/* goal tpl-ui: the Templates dialogs (ui/templates.js): template picker, prompt, suggester, file-operation confirmation */
+.ostpl-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: min(100px, 10vh);
+  box-sizing: border-box; overflow-y: auto }
+/* PARITY sbs review: a stock .modal (prompt, multi suggester, confirm dialogs) sits centred in the window; a suggest .prompt (picker, suggester) stays near the top */
+.ostpl-bg.ostpl-center { padding: 8px 0 } .ostpl-bg.ostpl-center > .ostpl-modal { margin: auto 0 } /* auto margins: centred, yet a tall modal still scrolls from its top */
+/* PR #620 review: bounded to the viewport; the list / ops list shrink so the buttons stay reachable on short windows */
+.ostpl-modal { width: 520px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
+  border-radius: 8px; padding: 16px 18px 14px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome);
+  max-height: calc(100vh - min(100px, 10vh) - 16px); display: flex; flex-direction: column; overflow: hidden }
+.ostpl-modal > * { flex-shrink: 0 }
+.ostpl-modal > .ostpl-list, .ostpl-modal > .ostpl-ops { flex: 0 1 auto; min-height: 0 }
+@media (max-height: 420px) { .ostpl-bg { padding-top: 8px } .ostpl-modal { max-height: calc(100vh - 16px) } }
+/* PR #620 review: folder-template rows wrap and shrink on narrow panes */
+.srow.ostpl-ftrow { flex-wrap: wrap }
+.srow.ostpl-ftrow > .sinfo { flex: 1 1 100% }
+.srow.ostpl-ftrow > input.sctl { flex: 1 1 120px; min-width: 0; width: auto !important }
+.ostpl-modal .modal-title { font-size: 16px; font-weight: 600; margin-bottom: 10px; overflow-wrap: anywhere }
+.ostpl-modal .modal-content { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere }
+.ostpl-modal .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px }
+.ostpl-modal button { height: 30px; padding: 0 16px; border: 0; border-radius: 5px; cursor: pointer; font-size: 13px;
+  background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.ostpl-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
+.ostpl-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.ostpl-input { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 6px 8px; font: inherit; font-size: 14px; border-radius: 5px;
+  border: 1px solid var(--background-modifier-border, var(--border)); background: var(--background-primary, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+textarea.ostpl-input { min-height: 90px; resize: vertical }
+.ostpl-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.ostpl-list { max-height: 320px; overflow-y: auto; margin-top: 8px }
+.ostpl-item { padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 14px; overflow-wrap: anywhere }
+.ostpl-item.is-selected, .ostpl-item:hover { background: var(--background-modifier-hover, var(--border)) }
+.ostpl-item.ostpl-picked { font-weight: 600 }
+.ostpl-empty { padding: 6px 10px; color: var(--text-muted, var(--text-chrome-muted)); font-size: 13px }
+.ostpl-ops { margin: 10px 0 0; padding-inline-start: 20px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto }
+.ostpl-coexist { padding: 8px 0 4px }
+/* goal tpl-parity (PARITY 3.1 / 4.1 / 4.4 / 4.6): Templater's dialogs. A stock .modal is 560px with an x close button
+   top right; the picker / suggester is a stock suggest .prompt (input with a clear button, results, no title, no
+   footer) — the same card as the quick switcher (#mbox) */
+.ostpl-modal.modal { width: 560px; position: relative; padding: 20px 24px 18px }
+.ostpl-modal .modal-close-button { position: absolute; top: 10px; inset-inline-end: 12px; width: 24px; height: 24px; line-height: 22px; text-align: center;
+  font-size: 20px; border-radius: 4px; cursor: pointer; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-modal .modal-close-button:hover { background: var(--background-modifier-hover, var(--border)); color: var(--text-normal, var(--text-chrome)) }
+.ostpl-modal.modal .modal-title { font-size: 20px; font-weight: 700; margin: 0 24px 14px 0 }
+.ostpl-modal.ostpl-prompt { width: 520px; padding: 0; border-color: var(--prompt-border-color, var(--border)) }
+.ostpl-prompt .prompt-input-container { position: relative; flex-shrink: 0 }
+.ostpl-prompt .prompt-input { margin: 0; border: 0; border-radius: 0; border-bottom: 1px solid var(--border); padding: 10px 34px 10px 14px; background: var(--bg-base) }
+.ostpl-prompt .prompt-input:focus { box-shadow: none; border-bottom-color: var(--border) }
+.ostpl-prompt .prompt-input::placeholder { color: var(--input-placeholder-color, var(--text-faint)) }
+.ostpl-prompt .search-input-clear-button { position: absolute; inset-inline-end: 10px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; cursor: pointer;
+  border-radius: 50%; background: var(--text-faint, var(--text-chrome-faint)); opacity: .6 }
+.ostpl-prompt .search-input-clear-button::before { content: "×"; display: block; text-align: center; line-height: 16px; font-size: 13px; color: var(--bg-base) }
+.ostpl-prompt .search-input-clear-button[hidden] { display: none }
+.ostpl-prompt .prompt-results { margin: 0; padding: 4px; max-height: 320px }
+.ostpl-prompt .suggestion-item { font-size: 13px; padding: 6px 10px; color: var(--text-chrome) }
+.ostpl-prompt .suggestion-item:hover:not(.is-selected) { background: none }
+.ostpl-prompt .suggestion-item.is-selected { background: var(--background-modifier-hover) }
+.ostpl-prompt .suggestion-highlight, .templater-multisuggester-modal .suggestion-highlight { font-weight: 700; color: var(--text-normal, var(--text-chrome)) }
+.ostpl-prompt .suggestion-empty { padding: 8px 14px; color: var(--text-muted, var(--text-chrome-muted)); font-size: 13px }
+.ostpl-modal .templater-prompt-input { margin-top: 0 }
+textarea.templater-prompt-input { min-height: 0 }
+.ostpl-chips { display: flex; flex-direction: column; gap: 4px }
+.ostpl-chip { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; border-radius: 4px; background: var(--background-modifier-hover, var(--border)); font-size: 13px }
+.ostpl-chip-x { cursor: pointer; padding: 0 4px; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-modal .setting-item.ostpl-field { display: flex; gap: 16px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--background-modifier-border, var(--border)) }
+.ostpl-field .setting-item-info { flex: 1 1 auto }
+.ostpl-field .setting-item-name { font-size: 14px }
+.ostpl-field .setting-item-description { font-size: 12px; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-field .ostpl-input { width: 214px; flex: 0 0 auto; margin-top: 0 }
+.ostpl-modal p { margin: 0 0 14px; font-size: 15px; line-height: 1.45 }
+.ostpl-warn, .ostpl-modal .mod-warning { color: var(--text-warning, rgb(236, 117, 0)) }
+.ostpl-trigfoot { align-items: center }
+.ostpl-trigfoot .ostpl-ack { margin-inline-end: auto; font-size: 15px; display: flex; align-items: center; gap: 8px }
+.ostpl-modal button:disabled { opacity: .5; cursor: default }
+/* the "Templater error" notice: bold head, one line per entry (#notice is a block; <br> breaks) */
+#notice .notice-message b { font-weight: 700 }
+/* PARITY sbs review (6.1/6.2): stock shows the Templater notice top right under the title bar, 13px (as #updtoast) */
+#notice.ostpl-n { top: 48px; bottom: auto !important; font-size: 13px }   /* !important: beats the 2-id "#saveerr ~ #notice" bottom offset */
+/* settings: drill-down rows, sub-pages, the disabled custom-JS sections, the credit line */
+.srow.ostpl-drill { cursor: pointer }
+.ostpl-chev { font-size: 20px; color: var(--text-muted, var(--text-chrome-muted)); padding: 0 6px }
+.ostpl-subhead { display: flex; align-items: center; gap: 10px; margin: 8px 0 12px }
+.ostpl-back, .ostpl-plus { cursor: pointer; font-size: 20px; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 4px; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-back:hover, .ostpl-plus:hover { background: var(--background-modifier-hover, var(--border)) }
+.ostpl-subtitle { font-weight: 600 }
+.ostpl-addbar { display: flex; justify-content: flex-end; margin-bottom: 8px }
+.ostpl-subempty { padding: 10px 0 }
+.ostpl-modes { margin: 4px 0 0; padding-inline-start: 18px }
+.ostpl-code { font-family: var(--font-monospace, monospace); font-size: .9em }
+.ostpl-credit { margin: 18px 0 8px; text-align: center }
+.ostpl-select { min-width: 120px }
+/* goal tpl-parity (PARITY 6.3): <% %> highlighting in edit mode, Templater 2.26.0's computed colours (light / dark).
+   Interpolation tags bold teal, execution tags bold amber, properties amber, strings green, operators red,
+   punctuation = the text colour; the command in the monospace stack on the editor background */
+.cm-templater-command { font-family: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); background-color: var(--background-primary, transparent) }
+.cm-templater-tag { font-weight: 700 }
+.cm-templater-interp-tag { color: rgb(0, 191, 188) }
+.cm-templater-exec-tag { color: rgb(224, 172, 0) }
+.cm-templater-property { color: rgb(224, 172, 0) }
+.cm-templater-string { color: rgb(8, 185, 78) }
+.cm-templater-operator { color: rgb(233, 49, 71) }
+body.theme-dark .cm-templater-interp-tag { color: rgb(83, 223, 221) }
+body.theme-dark .cm-templater-exec-tag, body.theme-dark .cm-templater-property { color: rgb(224, 222, 113) }
 .oscal-preview { position: fixed; z-index: 65; pointer-events: none; max-height: 50vh; overflow: hidden; box-sizing: border-box; padding: 10px 12px; border-radius: 6px;
   background: var(--background-primary, var(--bg-elevated)); border: 1px solid var(--background-modifier-border, var(--border)); box-shadow: 0 4px 14px var(--shadow-popover); color: var(--text-normal, var(--text-chrome)) }
 .oscal-preview-title { font-weight: 600; margin-bottom: 6px }

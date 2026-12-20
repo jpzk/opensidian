@@ -1752,6 +1752,12 @@
         const f = files.get(name + ".md");
         return f instanceof TFile ? menuHook("file-menu", m, [f, source || "file-explorer-context-menu", null]) : 0;
       },
+      /* #611: any vault FILE by its path (a note, a canvas, an image, audio, PDF, an unknown attachment): the one
+         file menu (main.js fileMenuRows) fires "file-menu" once per menu with that TFile, for every type */
+      filePathMenu(m, path, source) {
+        const f = files.get(normalizePath(String(path || "")));
+        return f instanceof TFile ? menuHook("file-menu", m, [f, source || "file-explorer-context-menu", null]) : 0;
+      },
       /* an explorer FOLDER row: "file-menu" with its TFolder (templater "Create new note from template") */
       folderMenu(m, path) {
         const f = files.get(normalizePath(String(path || "")));

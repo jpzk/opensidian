@@ -55,8 +55,8 @@
     s.eoff.clear(); s.evis = s.gmap.size;
   }
   /* goal cvf-zoom CVR-C-076: level of detail. At or below the zoom threshold (Settings > Canvas, percent of 25 %;
-     100 = 25 %) the wrapper gets .cvp-lod and plugins.css draws text and note cards as their bare box (a media card
-     keeps its picture): nothing to read at that size, and nothing to lay out on a big board. */
+     100 = 25 %) the wrapper gets .cvp-lod and plugins.css draws text and note cards as their bare box (an image
+     card, .cc-img, keeps its picture at every zoom: #608): nothing to read at that size, and nothing to lay out on a big board. */
   function lodOf(c) {
     const g = window.__osCanvasCfg, th = g ? Number(g.get("zoomThreshold")) : 100;
     return isFinite(th) && th > 0 && (c.zoom || 1) <= 0.25 * th / 100 + 1e-9;
@@ -175,7 +175,7 @@
       if (k >= 16) break;
       const el = n.containerEl; if (!el || !el.isConnected || !el.getClientRects().length) continue;
       k++;
-      t += " [cvlod:" + String(n.id).replace(/[[\]|@]/g, "_") + "|lod=" + (n.data && n.data.type === "group" || el.classList.contains("cc-media") ? 0 : L);
+      t += " [cvlod:" + String(n.id).replace(/[[\]|@]/g, "_") + "|lod=" + (n.data && n.data.type === "group" || el.classList.contains("cc-media") || el.classList.contains("cc-img") ? 0 : L);
       if (n.data && n.data.type === "group" && n.labelEl && n.labelEl.getClientRects().length) t += "|lab=" + R(n.labelEl);
       t += "]";
     }

@@ -254,6 +254,10 @@ const curOf = g => (g.active >= 0 ? g.tabs[g.active].name : null);
    written to workspace.json as Obsidian's `empty` leaf (restored as such on the next start). Opening
    a note there fills it, as stock replaces its empty leaf. Before boot the window has no leaf yet. */
 let leafBoot = false;
+// t2fix-boot: true once enterVault reached the reveal (layout restored, focus on the restored group, vault theme,
+// tree and tabs in). Census [boot:0|1] (ui/census.js): a harness reading the boot state waits for 1, never for the
+// FIRST census title, which the boot renderLayout publishes long before the restore. Test-only signal.
+let bootDone = false;
 const emptyLeaf = g => leafBoot && !!g && !g.tabs.length;
 const cur = () => (state && fg() ? curOf(fg()) : null);
 // R18: is this group's active tab showing the READING pane? (the only pane the
@@ -459,9 +463,9 @@ function placeRToggle() {
   clearTimeout(rtT);
   rtT = setTimeout(() => {
     rtT = null;
-    // graphhdr: mb = the header action IMMEDIATELY left of #rtoggle — the ⋮ now (always
-    // shown); the mode toggle is hidden on graph/empty views and sits left of the ⋮.
-    const r = b.getBoundingClientRect(), mb = host && host.classList.contains("tabbar") ? host.querySelector(".morebtn") : null;
+    // graphhdr: mb = the header action IMMEDIATELY left of #rtoggle — the ⋮ now (shown
+    // on every view but the empty tab, #614); the mode toggle is hidden on graph/empty views and sits left of the ⋮.
+    const r = b.getBoundingClientRect(), mb = host && host.classList.contains("tabbar") ? host.querySelector(".morebtn:not([hidden])") : null;
     const m = mb ? mb.getBoundingClientRect() : null;
     const f = x => Math.round(x);
     rtInfo = "rt:" + f(r.left) + "-" + f(r.right) + (m ? "|mb:" + f(m.left) + "-" + f(m.right) : "");
@@ -766,7 +770,7 @@ function olxyTok() {
    - unresolved outgoing: created first, then the plain path (REQ-8);
    - no note leaf to follow: rowOpen semantics on the active leaf (REQ-10). */
 async function sideNav(name, ev, create) {
-  if (create && await createNote(name) === "err") return;    // "exists" = a racing create: just open it
+  if (create) { const r = await createNote(name); if (r === "err") return; if (r === "ok") await tplCreated(name); }    // "exists" = a racing create: just open it; goal tpl-ui: trigger
   if (ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey)) return openNewTab(name);
   const L = tocLeaf();
   if (!L) return rowOpen(name);
@@ -2099,11 +2103,11 @@ function bmGeom() {
    Separators are real children (div.sep) so the census reads the list EXACTLY as
    the README writes it: [menu:…|Open in new window|---|Rename|…]. */
 function bmMenuItems(m) {
-  const item = (label, fn, why) => {       // why != null -> disabled, with the reason as the tooltip
+  const item = (label, fn, why, warn) => { // why != null -> disabled, with the reason as the tooltip; warn: the danger row (.is-warning, #345/#611)
     const d = document.createElement("div");
     d.textContent = label;
     if (why != null) { d.className = "dis"; d.setAttribute("aria-disabled", "true"); d.title = why; }
-    else { d.onmousedown = ev => ev.stopPropagation(); d.onclick = () => { closeMenu(); fn(); }; }
+    else { if (warn) d.className = "is-warning"; d.onmousedown = ev => ev.stopPropagation(); d.onclick = () => { closeMenu(); fn(); }; }
     m.appendChild(d);
   };
   const sep = () => { const d = document.createElement("div"); d.className = "sep"; m.appendChild(d); };
@@ -2863,77 +2867,133 @@ function treeMultiMenu(e, path) {
   item(I18N.m("Rename..."), null, I18N.m("Select one item to rename it"));
   item(I18N.m("Show in system explorer"), null, I18N.m("Select one item to show it"));
   sep();
-  item(I18N.m("Delete"), () => fopsAskDelete(sel));                     // #579: one confirmation with the count
+  item(I18N.m("Delete"), () => fopsAskDelete(sel), null, true);         // #579: one confirmation with the count; #611: danger, as stock
   m.dataset.mt = "multi:" + n;
   placeMenu(m, e.clientX, e.clientY);
   return true;
 }
-/* goal fh098 FR-ENTRY-05: the explorer menu of a non-note, non-canvas file (image, PDF, audio, ...). Stock lists
-   "Open version history" there too (the modal then offers no snapshot: only Markdown is snapshotted). */
-function otherFileMenu(e, p) {
-  if (treeMultiMenu(e, p)) return;
+/* #611 — ONE FILE MENU for every file type. Before this there were three explorer builders picked by row type
+   (noteMenu / canvasFileMenu / otherFileMenu) and the tab / "More options" menu carried file rows for notes only,
+   so the same right-click gave a different list per type and the plugin "file-menu" event fired for notes only.
+   Stock 1.13.7 (black box, goal ctx-menu RECON.md §2) shows ONE list for every file type; only Markdown adds
+   "Merge entire file with...". fileMenuRows() is the single source of truth for that list: the rows, their
+   order, the separators, the labels (I18N.m), the handler of each row per file kind, the disabled reason of a
+   row this build cannot back, Delete's danger style, and the ONE place the "file-menu" plugin event is fired.
+   R: the host menu — item(label, fn, why, warn) (why != null = disabled with that reason), sep(), plugin(src).
+   where: "explorer" (the row menu) | "tab" (the file block of a tab / "More options" menu; stock's order there
+   is Rename / Move / Bookmark first, Delete file last, plus Reveal file in navigation).
+   o (tab only): { hdr, rename, move, typeRows, midRows } — the tab menu's own verbs for its view (a note tab renames in
+   its header and moves through the in-place folder list, and adds its note-only rows). */
+const fmKind = p => /\.md$/i.test(p) ? "md" : /\.canvas$/i.test(p) ? "canvas" : "file";
+const fmOpener = p => Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
+/* #611 Make a copy for every non-canvas file (a canvas keeps cvCopy): copy_file = binary-safe copy to stock's
+   "<name> 1.<ext>" next to it; then the tree lists it and it opens where this app has a view for its type. */
+async function fmCopy(p) {
+  for (const g of groups()) await flushSave(g);   // a pending note edit lands before its bytes are copied
+  const isEx = /\.excalidraw(\.md)?$/i.test(p);
+  if (isEx && EXCAL && typeof EXCAL.flush === "function") {
+    // flush() does not throw for a failed save: it returns the paths still dirty. A drawing that could not be saved
+    // is not copied (the copy would hold the stale bytes on disk); its view already shows the save error.
+    let left;
+    try { left = await EXCAL.flush(); } catch (e) { console.error("[excalidraw] flush before copy:", e); left = [p]; }
+    if (Array.isArray(left) && left.includes(p)) { say("The drawing could not be saved, so it was not copied"); return null; }
+  }
+  let np;
+  try { np = await inv("copy_file", { path: p }); } catch (err) { say(String(err && err.message || err)); return null; }
+  await refreshTree();
+  // the copy opens in a NEW tab (as cvCopy -> openCanvas does), never replacing the tab the user is in
+  if (/\.md$/i.test(np)) await openNewTab(np.replace(/\.md$/i, ""));
+  else { const f = fmOpener(np); if (f) await f(np, null, "tab"); }
+  return np;
+}
+/* #611 Open in default app (consent dialog on every open, Rust file_open_default) / Show in system explorer (the
+   file's folder, Rust file_reveal): a refusal or a Deny is shown, never swallowed */
+function fmShell(cmd, p) {
+  return inv(cmd, { path: p }).catch(err => say(String(err && err.message || err)));
+}
+function fileMenuRows(R, p, where, o) {
+  o = o || {};
+  const k = fmKind(p), nm = k === "md" ? wsPathIn(p) : null, tab = where === "tab";
+  const { item, sep } = R;
+  const run = fn => () => { closeMenu(); fn(); };
+  const open = how => {                   // how: "tab" | "split"
+    if (k === "md") return how === "split" ? run(() => splitWith(fg(), "row", mkTab(nm))) : run(() => openNewTab(nm));
+    if (k === "canvas") return run(() => openCanvas(p, how === "split" ? "split" : undefined));
+    const f = fmOpener(p);
+    return f ? run(() => f(p, null, how)) : null;
+  };
+  const bmOn = k === "md" ? bmCache.includes(nm) : bmHasPath(p);
+  const bookmark = () => item(bmOn ? I18N.m("Remove bookmark") : I18N.m("Bookmark..."), run(() => k === "md" ? toggleBm(nm) : toggleBmPath(p)));
+  const move = () => item(I18N.m("Move file to..."), o.move || run(() => openMoveModal(p)));   // #485: the folder prompt, by kind (movePathTo)
+  const rename = () => item(I18N.m("Rename..."), o.rename || run(() => {
+    if (k === "md") { if (!exRenStart("note", nm)) rowOpen(nm).then(() => { const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null; if (t && !t.kind && t.name === nm) cmdRename(); }); }
+    else if (k === "canvas") { if (!exRenStart("canvas", p)) cvRename(p); }
+    else exRenStart("file", p);
+  }));
+  const del = label => item(label,
+    run(() => k === "md" ? askDelete(nm) : k === "canvas" ? cvDelete(p) : fopsAskDelete([p])), null, true);   // #345: danger, every type
+  const merge = () => { if (k === "md") item(I18N.m("Merge entire file with..."), null, "Missing subsystem: file merge — no command concatenates one note into another (a suggester with four modifier behaviours)"); };
+  const copyPath = () => item(I18N.m("Copy path"), run(() => fopsCopyPaths([p])));   // #579: clip_set_text
+  const history = () => { if (frOn()) item(I18N.m("Open version history"), run(() => FR.open(p))); };   // goal fh098: File recovery (absent while it is off)
+  const system = () => {
+    item(I18N.m("Open in default app"), run(() => fmShell("file_open_default", p)));   // #611: consent dialog on every open
+    item(I18N.m("Show in system explorer"), run(() => fmShell("file_reveal", p)));      // #611: the file's folder (reveal_vault's opener)
+  };
+  if (!tab) {
+    const ot = open("tab"), os = open("split"), why = I18N.m("This file type has no view in this app");
+    item(I18N.m("Open in new tab"), ot, ot ? null : why);
+    item(I18N.m("Open to the right"), os, os ? null : why);
+    item(I18N.m("Open in new window"), null, DIS_WIN);
+    sep();
+    item(I18N.m("Make a copy"), run(() => k === "canvas" ? cvCopy(p) : fmCopy(p)));   // #611: every type (copy_file: binary-safe)
+    move();
+    bookmark();
+    merge();
+    sep();
+    copyPath();
+    sep();
+    if (frOn()) { history(); sep(); }
+    system();
+    R.plugin("file-explorer-context-menu");   // plugin rows: their own group before Rename / Delete (stock)
+    sep();
+    rename();
+    del(I18N.m("Delete"));
+    return;
+  }
+  rename();
+  move();
+  bookmark();
+  merge();
+  if (o.typeRows) o.typeRows();
+  sep();
+  if (o.midRows) { o.midRows(); sep(); }
+  copyPath();
+  sep();
+  history();
+  item(I18N.m("Open linked view"), null, "Missing subsystem: submenu panels in ctxmenu — four of its five children already have backends here (R7 local graph, backlinks, outgoing, outline), so this is the highest-value row in this list");
+  sep();
+  system();
+  item(I18N.m("Reveal file in navigation"), run(() => bmReveal(k === "md" ? nm : p)));   // WIRED: bmReveal (R38.28)
+  R.plugin(o.hdr ? "more-options" : "tab-header");
+  sep();
+  del(I18N.m("Delete file"));
+}
+/* the explorer row menu (note, canvas and every other file row): a multi selection keeps its own menu
+   (treeMultiMenu, as stock); otherwise fileMenuRows on a .ctxmenu. [mt:<kind>:<name>] as before. */
+function fileMenu(e, p) {
+  if (treeMultiMenu(e, p)) return;          // FR-ENTRY-04: a multi selection has its own menu
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
   const m = document.createElement("div");
   m.className = "ctxmenu";
   const { item, sep } = bmMenuItems(m);
-  item(I18N.m("Move file to..."), () => openMoveModal(p));   // #485: stock's folder prompt
-  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));
-  if (frOn()) { sep(); item(I18N.m("Open version history"), () => FR.open(p)); }
-  sep();
-  item(I18N.m("Rename..."), () => exRenStart("file", p));   // #485: inline in the row, the extension kept
-  m.dataset.mt = "file:" + p.replace(/[|\]]/g, "");
-  placeMenu(m, e.clientX, e.clientY);
-}
-function noteMenu(e, nm) {                 // right-click a tree note row
-  if (treeMultiMenu(e, wsPathOut(nm))) return;   // FR-ENTRY-04: a multi selection has its own menu
-  e.preventDefault();
-  e.stopPropagation();
-  closeMenu();
-  const m = document.createElement("div");
-  m.className = "ctxmenu";
-  const mkItem = (label, fn, warn) => {     // warn: stock's destructive row (.is-warning = --text-error ink, #345)
-    const d = document.createElement("div");
-    d.textContent = label;
-    if (warn) d.className = "is-warning";
-    d.onmousedown = ev => ev.stopPropagation();
-    d.onclick = () => { closeMenu(); fn(); };
-    m.appendChild(d);
-  };
-  /* opentab REQ-10/11/12/16: Obsidian 1.13.7's file menu opens with this group (recon c07-b.json) */
-  { const { item, sep } = bmMenuItems(m);
-    item(I18N.m("Open in new tab"),    () => openNewTab(nm));                     // WIRED: REQ-11
-    item(I18N.m("Open to the right"),  () => splitWith(fg(), "row", mkTab(nm)));  // WIRED: REQ-12, the bookmark menu's verb
-    item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into");   // REQ-16 EXCEPTION
-    sep(); }
-  mkItem(bmCache.includes(nm) ? "Remove bookmark" : "Bookmark", () => toggleBm(nm));
-  /* goal fh098 / stock A16: the file menu's "Open version history" opens the File recovery modal for this note (stock
-     routes it through the Sync modal's "Open local history"; this build has no Sync, RESULT.md DEVIATIONS). Absent while
-     File recovery is off: there is nothing to open (stock A17 shows no row without its history provider). */
-  if (frOn()) mkItem(I18N.m("Open version history"), () => FR.open(nm + ".md"));
-  /* CVR-A-087 / issue #101: the row names the note, so its menu renames it — IN THE ROW, as stock
-     (exRenStart): no tab is opened or navigated, no modal. The disk move and the link prompt stay
-     renameThenAsk's. Only a row that is not painted (never, from its own menu) falls back to F2's prompt. */
-  mkItem("Rename...", async () => {
-    if (exRenStart("note", nm)) return;
-    await rowOpen(nm);
-    const g = fg(), t = g && g.active >= 0 ? g.tabs[g.active] : null;
-    if (t && !t.kind && t.name === nm) cmdRename();
-  });
-  /* R24.7: Delete lives HERE, on the explorer row, because that is where the
-     user is when they decide a note is finished — and it opens a question, not
-     a deletion. askDelete does no I/O of its own beyond counting the inbound
-     links the confirmation has to state. */
-  mkItem("Delete", () => askDelete(nm), true);   // #345: .is-warning, like stock's file-menu Delete
-  /* [mt:note:<name>] — WHICH ROW the browser's hit test actually handed us. The
-     explorer row is found by OCR in the harness, and R20.8's lesson applies
-     harder here than it did for tabs: an OCR row miss followed by "Delete" would
-     delete a note nobody named and still look green. */
-  m.dataset.mt = "note:" + nm;
-  if (PMENU) PMENU.fileMenu(m, nm, "file-explorer-context-menu");   // plugin-views: workspace "file-menu" rows, after a rule
+  fileMenuRows({ item, sep, plugin: src => (PMENU && PMENU.filePathMenu ? PMENU.filePathMenu(m, p, src) : 0) }, p, "explorer");
+  const k = fmKind(p);
+  m.dataset.mt = k === "md" ? "note:" + wsPathIn(p) : (k === "canvas" ? "canvas:" : "file:") + p.replace(/[|\]]/g, "");
   placeMenu(m, e.clientX, e.clientY);   /* R22: viewport-clamped by measured size */
 }
+function noteMenu(e, nm) { fileMenu(e, wsPathOut(nm)); }   // calendar.js calls it with a note name
 
 /* graphctx GC29-GC31 (recon-graphctx §6): right-click a graph node. Stock opens its FILE
    menu at the pointer for a resolved note (global and local alike) and for an attachment
@@ -3050,6 +3110,7 @@ async function writeNote(name, content, expect) {   // every save funnels here s
   return r;
 }
 async function afterWrite(name) {           // bookkeeping shared by write + create
+  feTouch();                                // #626: under a time order the written file moves
   markStale(name);                          // R20: inactive tabs on this note re-read on activation
   const fresh = !notesCache.includes(name);
   blInvalidate(fresh ? null : name);        // pf-save: only a status bar showing THIS existing note keeps its backlink count
@@ -3578,7 +3639,8 @@ function wsSide(which) {
   // R28.11: a sidebar leaf carries its OWN view state, not just which pane is
   // showing. Obsidian's search leaf comes back still holding its query, so the
   // query travels in the leaf's state where Obsidian puts it.
-  const lst = which === "left" && sidePane === "search" ? { query: $("sinput").value } : {};
+  const lst = which === "left" && sidePane === "search" ? { query: $("sinput").value }
+    : view === "file-explorer" ? { sortOrder: feSortRaw } : {};   // #626: the explorer's order, where the reference app writes it
   if (wsSideRaw[which]) return wsSideKeep(which, view, open, lst);
   const o = { id: wsIdOf(wsIds, which), type: "split", direction: "horizontal",
               children: [{ id: wsIdOf(wsIds, which + "tabs"), type: "tabs",
@@ -3620,6 +3682,11 @@ function wsSideKeep(which, view, open, lst) {
   if (hit && lst.query !== undefined) {
     const ls = hit.tn.children[hit.i].state;
     ls.state = Object.assign({}, ls.state && typeof ls.state === "object" ? ls.state : {}, lst);
+  }
+  // #626: the file-explorer leaf carries the sort order whichever pane is showing; its other keys ride through
+  if (which === "left") for (const tn of wsSideTabs(o)) for (const l of tn.children) {
+    if (!l || !l.state || l.state.type !== "file-explorer") continue;
+    l.state.state = Object.assign({}, l.state.state && typeof l.state.state === "object" ? l.state.state : {}, { sortOrder: feSortRaw });
   }
   if (open) delete o.collapsed; else o.collapsed = true;
   return o;
@@ -3963,6 +4030,12 @@ function wsSidesIn(doc) {
   const lOpen = !(doc.left && doc.left.collapsed === true);
   const rOpen = !!(doc.right && doc.right.collapsed !== true);
   const ls = wsSideLeaf(doc.left), rs = wsSideLeaf(doc.right);
+  // #626: the explorer's sort order from its leaf (showing or not); absent = File name (A to Z)
+  let fso;
+  if (doc.left && Array.isArray(doc.left.children)) for (const tn of wsSideTabs(doc.left)) for (const l of tn.children || []) {
+    if (fso === undefined && l && l.state && l.state.type === "file-explorer" && l.state.state && typeof l.state.state === "object") fso = l.state.state.sortOrder;
+  }
+  if ((typeof fso === "string" ? fso : ExplorerSort.DEFAULT) !== feSortRaw) { feSortSet(fso, true); feResort(); }
   if (ls) {
     const p = WS_VIEW_L_IN[ls.type];
     if (p && p !== sidePane) setPane(p);
@@ -5271,7 +5344,8 @@ function findParent(node, target, parent = null) {
 
 async function splitGroup(g, dir, ti) {  // duplicate g's tab ti into a new sibling group
   const src = g.tabs[ti];
-  if (src && src.kind === "unk") {         // W4: a kept leaf duplicates as itself under a NEW id (two leaves never share one)
+  if (!src) return;                        // #614: an empty tab (the "New tab" leaf, ti -1) has nothing to split — no entry point splits it
+  if (src.kind === "unk") {         // W4: a kept leaf duplicates as itself under a NEW id (two leaves never share one)
     const id = wsId(), raw = wsClone(src.raw);
     raw.id = id; delete raw.group;
     return splitWith(g, dir, { kind: "unk", name: src.name, utype: src.utype, raw, lid: id, mode: "source", hist: [], hpos: -1 });
@@ -5285,7 +5359,7 @@ async function splitGroup(g, dir, ti) {  // duplicate g's tab ti into a new sibl
   if (src && src.kind === "lg")
     return splitWith(g, dir, { kind: "lg", name: src.name, center: src.center, depth: src.depth,
                                inc: src.inc, out: src.out, inter: src.inter, opts: src.opts, mode: "source", hist: [], hpos: 0 });
-  const t = src ? Object.assign(mkTab(src.name), { src: !!src.src, mode: src.mode }) : null;   // #16: BOTH bits ride along (sub-mode survives a split of a reading tab)
+  const t = Object.assign(mkTab(src.name), { src: !!src.src, mode: src.mode });   // #16: BOTH bits ride along (sub-mode survives a split of a reading tab)
   await splitWith(g, dir, t);
 }
 
@@ -5322,7 +5396,7 @@ async function splitWith(g, dir, tab) {  // insert a new sibling group carrying 
   placeRToggle();
   updateTitle();
   focusGroup(ng);
-  if (ng.active >= 0) await loadActive(ng);
+  await loadActive(ng);                  // #614: a group born without a tab (Create note to the right) paints as the empty "New tab" leaf — header, ✕, empty state — never a bare pane nothing can close
   });
 }
 
@@ -5485,6 +5559,7 @@ document.addEventListener("contextmenu", e => {   // app-like: native menu never
   if (PMENU) PMENU.editorMenu(e);                   // plugin-views: workspace "editor-menu" (an editor EdMenu declines)
 });
 document.addEventListener("mousedown", e => {
+  if (menuEl && menuEl.dataset.fesort && e.target.closest && e.target.closest("#fesortbtn")) return;   // #626: the sort button's click toggles its own menu
   if (menuEl && !(menuEl.dataset.om ? OMenu.owns(menuEl, e.target) : menuEl.contains(e.target))) closeMenu();   // #37: an OMenu submenu is a SIBLING div.menu — a press in it is in the menu
 }, true);
 // S1 (docs/security-review.md): external links (a.ext from render) NEVER
@@ -5587,7 +5662,8 @@ async function closeAllTabs(g) {           // Close all: a split pane goes with 
    (close group, Pin, Link with tab..., Move to new window). Measured 1.13.7
    (docs/graphhdr/recon.md): markdown = the note rows; global graph = Split
    right, Split down, ---, Copy screenshot, Bookmark...; local graph = the same
-   without Bookmark...; empty tab = Split right, Split down. One builder for
+   without Bookmark...; empty tab = Split right, Split down (#614: not here —
+   no split from an empty tab, so its ⋮ is hidden). One builder for
    both menus, so a row wired (or disabled with a reason) in one is the same in
    the other. Census: [mt:hdr-<kind>:<label>] names the pane's view. */
 function hdrMenu(e, g) { tabMenu(e, g, g.active, true); }
@@ -5641,12 +5717,12 @@ function tabMenu(e, g, i, hdr) {
       if (!OMenu.census.rows(m).length) item(I18N.m("(no other folder)"));
     });
   };
-  if (hdr && !tab) {                     // graphhdr REQ-11: the empty tab's ⋮ — a split of an empty pane is an empty pane
-    item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", -1); });
-    item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", -1); });
-    place();
-    return;
-  }
+  // #611: the file block of this menu is fileMenuRows (the one file menu); plugin rows join through OMenu's seam
+  const fmR = fp => ({
+    item: (label, fn, why, warn) => item(label, fn, why, undefined, warn), sep,
+    plugin: src => { if (!PMENU || !PMENU.filePathMenu) return; const s = document.createElement("div"); PMENU.filePathMenu(s, fp, src); B.plugin(s); },
+  });
+  if (!tab) return;                      // #614: the empty tab has no rows — its only ones were Split right / Split down, and there is no split from an empty tab; the ⋮ itself is hidden (updateModeBtn)
   // ---- group 1, the close group. R38.31: the SET is the absence rule ----
   const n = g.tabs.length, rightmost = i === n - 1;
   if (!hdr) {
@@ -5667,6 +5743,25 @@ function tabMenu(e, g, i, hdr) {
   const linkRow = () => isLinked(g, tab, i)
     ? item(I18N.m("Unlink tab"), () => { closeMenu(); unlinkTab(g, tab); })             // WIRED: R6.8, unchanged — Obsidian's wording in Obsidian's slot
     : item(I18N.m("Link with tab..."), pick);
+  const fpv = tab.kind ? pvNoteName(tab) : null;
+  const fp = tab.kind ? (fpv ? wsPathOut(fpv) : fileTabPath(tab)) : null;
+  if (fp) {
+    /* ---- #611: a view with a FILE behind it (canvas, drawing, image, audio, PDF, a board backed by a note) gets
+       the same file block as a note tab (stock 1.13.7: one block for every type, RECON.md §2), after its view rows ---- */
+    if (!hdr) {
+      pinRow(); linkRow();
+      sep();
+      item(I18N.m("Move to new window"), null, DIS_WIN);
+    }
+    item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); });
+    item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); });
+    item(I18N.m("Open in new window"), null, DIS_WIN);
+    sep();
+    // Rename: in the tab header (tabRenStart: note-backed board, canvas, drawing); a viewer tab renames its explorer row
+    fileMenuRows(fmR(fp), fp, "tab", { hdr, rename: () => { closeMenu(); focusGroup(g); tabRenStart(g, tab).then(ok => { if (!ok) exRenStart("file", fp); }); } });
+    place();
+    return;
+  }
   if (tab.kind) {
     /* ---- R38.30: a GRAPH tab gets a DIFFERENT menu, assembled from the view
        type — 11 rows with a second tab in the group, 8 alone. It drops every
@@ -5680,17 +5775,12 @@ function tabMenu(e, g, i, hdr) {
     item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); });
     sep();
     item(I18N.m("Copy screenshot"), null, "Missing subsystem: canvas-to-clipboard — no programmatic clipboard write exists in this tree (ui/editor.js writes only inside real copy events) and the graph view has no canvas-to-PNG step");
-    const pvn = pvNoteName(tab);          // issue-48: a board backed by a note bookmarks that note (STOCK.md S2/S3/S5)
-    const cvp = fileTabPath(tab);         // issue #31 (D3): a canvas bookmarks its path, as stock; #140: so does an image / PDF / audio viewer tab
-    if (pvn) item(bmCache.includes(pvn) ? "Remove bookmark" : "Bookmark...", () => { closeMenu(); toggleBm(pvn); });
-    else if (cvp) item(bmHasPath(cvp) ? "Remove bookmark" : "Bookmark...", () => { closeMenu(); toggleBmPath(cvp); });
+    // #611: every view with a file behind it took the file block above (fp); what is left has no file to bookmark
     // issue #31 (D1/D2): a graph TAB opens stock's Add bookmark modal ("Untitled Graph"); the ⋮ header keeps its
     // pinned shape (graphhdr REQ-10: global inert row, local no row) — the tab menu carries the verb
-    else if ((tab.kind === "gg" || tab.kind === "lg") && !hdr) item(I18N.m("Bookmark..."), () => { closeMenu(); openBmAdd(null, tab); });
+    if ((tab.kind === "gg" || tab.kind === "lg") && !hdr) item(I18N.m("Bookmark..."), () => { closeMenu(); openBmAdd(null, tab); });
     else if (!hdr || tab.kind !== "lg")
       item(I18N.m("Bookmark..."), null, "Not bookmarkable: this view has no file behind it (stock offers no bookmark for it either)");
-    // excal-ux B2: a plain drawing renames like a note's tab: the inline editor in its tab (tabRenStart)
-    if (exTabPath(tab)) item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); tabRenStart(g, tab); });
     place();
     return;
   }
@@ -5707,34 +5797,21 @@ function tabMenu(e, g, i, hdr) {
   item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); });         // WIRED: R6.2 — row 11 now, not row 1 (R38.12)
   item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); });         // WIRED: R6.2 (R38.13)
   item(I18N.m("Open in new window"), null, DIS_WIN + " — and this row COPIES the tab where the one above MOVES it (measured), so the two stay distinct");
-  // ---- group 4 (6 rows) ----
+  // ---- groups 4-9: the file block, #611 fileMenuRows (the same block every file tab gets) ----
   sep();
-  item(I18N.m("Rename..."), () => { closeMenu(); focusGroup(g); cmdRename(); });        // WIRED: R24.2/R34 rename + the prompted link update
-  item(I18N.m("Move file to..."), pickFolder);                                          // WIRED: moveNoteTo behind the in-place folder list (R38.16)
-  item(bmCache.includes(tab.name) ? "Remove bookmark" : "Bookmark...",          // WIRED: toggleBm — Obsidian's wording, our flat-list toggle (R38.17/R20.4)
-    () => { closeMenu(); toggleBm(tab.name); });
-  item(I18N.m("Merge entire file with..."), null, "Missing subsystem: file merge — no command concatenates one note into another (a suggester with four modifier behaviours)");
-  item(I18N.m("Add file property"), async () => { closeMenu(); focusGroup(g); if (tab.mode === "reading") await setMode(g, "lp"); if (window.Props) Props.addCommand(g); });   // WIRED: #119 ui/props.js, the Ctrl+; command
-  item(I18N.m("Export to PDF..."), null, "Missing subsystem: a PDF pipeline — no renderer and no page-size/margin model; PDF export is an explicit project non-goal");
-  // ---- group 5 (2 rows) ----
-  sep();
-  item(I18N.m("Find..."),    () => { closeMenu(); fOpen(g); });                         // WIRED: R26 find bar
-  item(I18N.m("Replace..."), () => { closeMenu(); fOpenRep(g); });                      // WIRED: R26 replace row
-  // ---- group 6 (1 row) ----
-  sep();
-  item(I18N.m("Copy path"), null, "Missing subsystems: submenu panels in ctxmenu (the parent menu stays OPEN beside a child panel; ours can only rebuild itself in place) and a programmatic clipboard write (the only clipboard access in the tree is inside real copy/paste events, ui/editor.js)");
-  // ---- group 7 (2 rows) ----
-  sep();
-  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(tab.name + ".md"); });   // WIRED: goal fh098, the File recovery modal for this note (stock A16 ends there; no Sync modal, RESULT.md DEVIATIONS)
-  item(I18N.m("Open linked view"), null, "Missing subsystem: submenu panels in ctxmenu — four of its five children already have backends here (R7 local graph, backlinks, outgoing, outline), so this is the highest-value row in this list");
-  // ---- group 8 (3 rows) ----
-  sep();
-  item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path");
-  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler — no command reveals a path in a file manager");
-  item(I18N.m("Reveal file in navigation"), () => { closeMenu(); bmReveal(tab.name); });  // WIRED: bmReveal — the identical verb bmRowMenu wires, publishes [bmrv:] (R38.28)
-  // ---- group 9 (1 row) ----
-  sep();
-  item(I18N.m("Delete file"), () => { closeMenu(); askDelete(tab.name); }, null, undefined, true);   // .is-warning (stock). WIRED: askDelete — Obsidian's row is the link-COUNTING confirmation, not an unlink (R38.29)
+  fileMenuRows(fmR(wsPathOut(tab.name)), wsPathOut(tab.name), "tab", {
+    hdr,
+    rename: () => { closeMenu(); focusGroup(g); cmdRename(); },                         // WIRED: R24.2/R34 rename + the prompted link update
+    move: pickFolder,                                                                    // WIRED: moveNoteTo behind the in-place folder list (R38.16)
+    typeRows: () => {                                                                    // the note-only rows after Merge (stock)
+      item(I18N.m("Add file property"), async () => { closeMenu(); focusGroup(g); if (tab.mode === "reading") await setMode(g, "lp"); if (window.Props) Props.addCommand(g); });   // WIRED: #119 ui/props.js, the Ctrl+; command
+      item(I18N.m("Export to PDF..."), null, "Missing subsystem: a PDF pipeline — no renderer and no page-size/margin model; PDF export is an explicit project non-goal");
+    },
+    midRows: () => {
+      item(I18N.m("Find..."),    () => { closeMenu(); fOpen(g); });                       // WIRED: R26 find bar
+      item(I18N.m("Replace..."), () => { closeMenu(); fOpenRep(g); });                    // WIRED: R26 replace row
+    },
+  });
   place();   /* R22: viewport-clamped by MEASURED size */
 }
 async function togglePin(g, tab) {      // R38.7: the flag + the tab-bar glyph; Close stays enabled on a pinned tab (measured)
@@ -5975,6 +6052,7 @@ function updateModeBtn(g) {
   // graphhdr REQ-6/7/8: Obsidian renders the mode toggle ONLY for a markdown view — a
   // global graph, a local graph and an empty tab have no editing/reading mode.
   g.modebtn.hidden = !tb || !!tb.kind;
+  g.morebtn.hidden = !tb;                // #614: the empty tab's ⋮ held only the two splits; no split from an empty tab = no row = no button
   // graphhdr REQ-3: Obsidian's three-line tooltip for the CURRENT mode
   g.modebtn.title = m === "reading"
     ? "Current view: reading\nClick to edit\n" + MODNAME + "+Click to open to the right"
@@ -6795,6 +6873,7 @@ let delPending = null;
 function say(msg, src) {                     // R34.12/R34.13: a refusal is VISIBLE
   const b = $("notice");
   b.textContent = msg;
+  b.classList.remove("ostpl-n");               // goal tpl-parity: only a Templater notice sits top right (templates.js terr)
   b.hidden = !msg;
   noticeTxt = msg || "";
   noticeSrc = msg ? (src || "") : "";
@@ -6992,6 +7071,7 @@ async function delAnswer(kind) {
    the user's answer was "delete", and honouring a 400 ms-old keystroke over it
    is the same data-loss shape in reverse. */
 async function afterDelete(nm) {
+  hfMove(nm, null);                     // fold-heading: a deleted note leaves no fold record
   for (const g of groups()) {
     for (let i = g.tabs.length - 1; i >= 0; i--) {
       const t = g.tabs[i];
@@ -7145,6 +7225,7 @@ async function loadActive(g) {
     Ed.setText(g, n ? await inv("read_note", { name: n }) : "", true);   // R17: load the MODEL (fresh parse, one LP build)
     if (n && FR) FR.opened(n);    // goal fh098 / stock A6: opening a note in an editor takes its baseline snapshot
     v.name = n;
+    if (n) Ed.hfRestore(v);          // fold-heading (R7): the note's folded headings, from the app-local record
     if (t) { t.base = g.editor.value; t.stale = false; v.loaded = true; }  // R11: disk base
     if (m === "reading") { if (other) g.preview.scrollTop = 0; await preview(g); if (other) g.preview.scrollTop = 0; }
     else if (other && !isLp(m)) g.editor.scrollTop = 0;
@@ -7734,6 +7815,26 @@ let lsVid = null, lsOn = false, lsDirty = false, lsTimer = 0, lsLast = new Map()
 let lsBmPend = null, lsBmReady = false;
 const lsKeyFe = () => lsVid + "-file-explorer-unfold";
 const lsKeyBm = () => lsVid + "-bookmarks-folds";
+/* fold-heading (DESIGN D4, RECON R7): the folded heading LINES per note, app-local (never the vault),
+   same write-behind + vault id as the tree folds. hfold: vault path -> ascending line numbers. */
+let hfold = new Map();
+const lsKeyHf = () => lsVid + "-fold-heading";
+const hfGet = path => hfold.get(path) || [];
+function hfPut(path, lines) {
+  const a = [...new Set(lines)].filter(x => Number.isInteger(x) && x >= 0).sort((x, y) => x - y);
+  const was = JSON.stringify(hfGet(path));
+  hfold.delete(path);                  // re-insert = most recent last (Ed.HF_MAX keeps the newest)
+  if (a.length) hfold.set(path, a);
+  if (JSON.stringify(a) !== was) lsTouch();
+}
+Ed.hfIO = { get: p => hfGet(p), put: (p, a) => hfPut(p, a) };   // the editor's fold plugin reads/writes through these
+function hfMove(from, to) {           // rename/move: the record follows the note; delete: to = null
+  const a = hfold.get(from);
+  if (!a) return;
+  hfold.delete(from);
+  if (to) hfold.set(to, a);
+  lsTouch();
+}
 // stock's record order: path components compared case-insensitively (its A11 expand-all
 // record ["a","a/b","a/b/c","Projects","x","Zettel"]), parent before child
 function lsPathCmp(a, b) {
@@ -7789,6 +7890,7 @@ async function lsFlush() {
   if (!lsVid) return;
   const recs = [[lsKeyFe(), lsFeRec()]];
   if (lsBmReady) recs.push([lsKeyBm(), lsBmRec()]);
+  recs.push([lsKeyHf(), Ed.hfRec(hfold)]);
   for (const [k, v] of recs) {
     const s = JSON.stringify(v);
     if (lsLast.get(k) === s) continue;
@@ -7802,6 +7904,7 @@ async function lsFlush() {
 async function lsLoad() {
   clearTimeout(lsTimer); lsTimer = 0; lsLast = new Map();
   unfold = new Set();
+  hfold = new Map();
   lsBmPend = null; lsBmReady = false;
   lsOn = false; lsDirty = false;
   try { lsVid = await inv("vault_id", { mint: false }); lsOn = true; } catch (e) { lsVid = null; }
@@ -7816,6 +7919,9 @@ async function lsLoad() {
     lsBmPend = new Set(bm.filter(x => typeof x === "string" && x));
     lsLast.set(lsKeyBm(), JSON.stringify(bm));
   }
+  const hf = await inv("ls_get", { key: lsKeyHf() }).catch(() => null);
+  hfold = Ed.hfClean(hf);              // any JSON in -> only string paths with int line lists
+  if (hf) lsLast.set(lsKeyHf(), JSON.stringify(Ed.hfRec(hfold)));
 }
 
 function buildTree(folders, notes, canvases, others) {
@@ -7873,6 +7979,99 @@ function treeRowOf(kind, depth, html) {
    then puts each box's children in order with one insert per new / moved element and one remove per
    gone one, so a single-file change is O(changed) DOM work instead of rebuilding all rows.
    [tbuild:<rows created>/<rows listed>] (census) = the last tree change. */
+/* #626 EXPLORER SORT (recon/explorer-sort/SPEC.md). feSortRaw = the file-explorer leaf's `sortOrder` exactly as
+   read from / written to .obsidian/workspace.json (where the reference app keeps it; app.json is untouched). An
+   unknown value is kept as read until the user picks an order (the reference app does the same): it sorts as
+   File name (A to Z) and the menu checks nothing. feTimes: vault path -> [modified ms, created ms], loaded in ONE
+   explorer_times call while a time order is on (never for the name orders). */
+let feSortRaw = ExplorerSort.DEFAULT, feSort = ExplorerSort.DEFAULT;
+let feTimes = new Map(), feTimesOk = false, feTimer = 0, feSortMs = -1, feTimesGen = 0;
+const feLang = () => (window.I18N && I18N.lang && I18N.lang()) || undefined;
+function feSortSet(v, fromFile) {
+  feSortRaw = typeof v === "string" ? v : ExplorerSort.DEFAULT;
+  feSort = ExplorerSort.effective(feSortRaw);
+  if (!fromFile) wsTouch();                         // the pick is persisted with the layout (the throttled writer)
+}
+async function feLoadTimes() {
+  let rows = [], ok = true;   // a failed call leaves feTimesOk false, so the next tree refresh retries it (#629 review)
+  try { rows = await inv("explorer_times"); } catch (_) { rows = []; ok = false; }
+  feTimes = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) if (Array.isArray(r) && typeof r[0] === "string") feTimes.set(r[0], [+r[1] || 0, +r[2] || 0]);
+  feTimesOk = ok; feTimesGen++;
+}
+// re-order the tree now (a pick, a changed time): the same reconcile as any tree change, only moved rows touch the DOM
+async function feResort() {
+  const t0 = performance.now();
+  if (ExplorerSort.timeBased(feSort)) await feLoadTimes();
+  treeSig = "";
+  await refreshTree();
+  feSortMs = Math.round(performance.now() - t0);
+  updateTitle();
+}
+// a file was written / created / changed on disk: under a time order its row moves (debounced, one times call)
+function feTouch() {
+  if (!ExplorerSort.timeBased(feSort)) { feTimesOk = false; return; }
+  clearTimeout(feTimer);
+  feTimer = setTimeout(() => { feResort(); }, 120);
+}
+function feSortMenu(e) {
+  if (e) e.preventDefault();
+  const btn = $("fesortbtn");
+  if (menuEl && menuEl.dataset.fesort) { closeMenu(); return; }   // a second click on the button closes it
+  closeMenu();
+  const B = OMenu.shell(), m = B.el;
+  m.dataset.fesort = "1";
+  const on = ExplorerSort.checked(feSortRaw);
+  const L = {   // literal call sites: the i18n test checks each menu-<slug> against its English
+    alphabetical: I18N.m("File name (A to Z)"), alphabeticalReverse: I18N.m("File name (Z to A)"),
+    byModifiedTime: I18N.m("Modified time (new to old)"), byModifiedTimeReverse: I18N.m("Modified time (old to new)"),
+    byCreatedTime: I18N.m("Created time (new to old)"), byCreatedTimeReverse: I18N.m("Created time (old to new)"),
+  };
+  for (const row of ExplorerSort.MENU) {
+    if (!row) { B.sep(); continue; }
+    const v = row[0];
+    B.item({ title: L[v], chk: on === v, fn: () => { closeMenu(); feSortSet(v); feResort(); } });
+  }
+  const r = btn.getBoundingClientRect();
+  placeMenu(m, Math.round(r.left), Math.round(r.bottom + 4));
+}
+// census [fesort:<stored value>/<effective>/<ms of the last re-sort>]
+const feSortTok = () => " [fesort:" + String(feSortRaw).replace(/[\]\s]/g, "_").slice(0, 40) + "/" + feSort + "/" + feSortMs + "]" + feRowsTok() + cabTok("fesortbtn", "fesb") + feMenuTok();
+/* census [fesm:<x>,<y>,<checked 0|1>,<selected 0|1>;...] = the open sort menu's rows (centres, in menu order, separators
+   not listed) so gate phase explorer-sort clicks / checks them like a user; absent while the menu is closed */
+function feMenuTok() {
+  if (!menuEl || !menuEl.dataset.fesort || !menuEl.isConnected) return "";
+  const rows = [...menuEl.querySelectorAll(".menu-item")].map(d => {
+    const r = d.getBoundingClientRect();
+    return Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "," + (d.classList.contains("mod-checked") ? 1 : 0) + "," + (d.classList.contains("selected") ? 1 : 0);
+  });
+  return " [fesm:" + rows.join(";") + "]";
+}
+/* census [ferows:<entries>,<fnv1a-32 hex>] = the WHOLE tree in explorer order (every folder as if expanded, depth
+   first, folders first; one NFC vault path per entry, joined by "\n", hashed over its UTF-8 bytes) — the same
+   renderNode ordering calls, so gate phase explorer-sort compares it with the reference dump without reading
+   rows off the screen. Cached per tree signature: a census tick never re-sorts. */
+let feTreeModel = null, feRowsSig = "", feRowsVal = "";
+function feRowsTok() {
+  if (!feTreeModel) return "";
+  if (feRowsSig !== treeSig + "\0" + feTimesGen) {
+    const out = [], lang = feLang();
+    (function walk(n, pre) {
+      for (const d of ExplorerSort.sortFolders([...n.dirs.keys()], lang)) { const p = pre ? pre + "/" + d : d; out.push(p); walk(n.dirs.get(d), p); }
+      const files = ExplorerSort.sortFiles(feSort, [...n.notes.map(x => x + ".md"), ...(n.canvases || []), ...(n.others || [])].map(path => {
+        const t = feTimes.get(path), base = path.split("/").pop(), dot = base.lastIndexOf(".");
+        return { path, name: dot > 0 ? base.slice(0, dot) : base, file: base, mtime: t ? t[0] : 0, ctime: t ? t[1] : 0 };
+      }), lang);
+      for (const f of files) out.push(f.path);
+    })(feTreeModel, "");
+    const b = new TextEncoder().encode(ExplorerSort.nfc(out.join("\n")));
+    let h = 0x811c9dc5;
+    for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619) >>> 0; }
+    feRowsSig = treeSig + "\0" + feTimesGen; feRowsVal = " [ferows:" + out.length + "," + h.toString(16).padStart(8, "0") + "]";
+  }
+  return feRowsVal;
+}
+
 let treeKeep = new Map(), treeMade = 0, treeLast = "";
 function treeReconcile(box, want) {
   const keep = new Set(want);
@@ -7891,7 +8090,7 @@ function treeReconcile(box, want) {
    kept with row null (treeKeep), so [tbuild:] counts entries made / listed exactly as before. */
 function renderNode(node, prefix, depth, out, old, keep, built = true) {
   const want = [];
-  for (const d of [...node.dirs.keys()].sort()) {
+  for (const d of ExplorerSort.sortFolders([...node.dirs.keys()], feLang())) {   // #626: folders first, A to Z in every order
     const full = prefix ? prefix + "/" + d : d;
     const open = unfold.has(full);             // treefold: stock default = collapsed
     const had = old.get("f:" + full);
@@ -7949,9 +8148,14 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
     treeReconcile(out, want);
     return;
   }
-  const files = [...node.notes.map(n => [n, 0]), ...(node.canvases || []).map(p => [p, 1]), ...(node.others || []).map(p => [p, 2])]
-    .map(([n, c]) => [n, c, c === 1 ? n.replace(/\.canvas$/i, "") : c === 2 ? n.replace(/\.[^./]+$/, "") : n])
-    .sort((a, b) => a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : a[1] - b[1]);
+  /* #626: the rows follow the explorer's sort order (ui/explorer-sort.js): the compared name is the one the row
+     shows (no extension), a tie goes by the file name WITH its extension, times come from explorer_times */
+  const files = ExplorerSort.sortFiles(feSort, [...node.notes.map(n => [n, 0]), ...(node.canvases || []).map(p => [p, 1]), ...(node.others || []).map(p => [p, 2])]
+    .map(([n, c]) => {
+      const path = c === 0 ? n + ".md" : n, t = feTimes.get(path);
+      return { ref: [n, c], name: (c === 1 ? n.replace(/\.canvas$/i, "") : c === 2 ? n.replace(/\.[^./]+$/, "") : n).split("/").pop(),
+               file: path.split("/").pop(), mtime: t ? t[0] : 0, ctime: t ? t[1] : 0 };
+    }), feLang()).map(e => e.ref);
   for (const [nm, isCanvas] of files) {
     const k = "ncf"[isCanvas] + ":" + nm, had = old.get(k);
     if (had && had.row) {
@@ -7974,7 +8178,7 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
     row.dataset.note = nm;
     row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = wsPathOut(nm); rowOpen(nm, e); };     // opentab REQ-1/3/5/7: replace in place; ctrl = new tab; cv-journeys: shift = range select
     row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); rowOpen(nm, e); } };   // opentab REQ-6: middle = new tab
-    row.oncontextmenu = e => noteMenu(e, nm);   // R9.4: bookmark toggle
+    row.oncontextmenu = e => fileMenu(e, wsPathOut(nm));   // #611: the one file menu (R9.4: bookmark toggle)
     row.addEventListener("mousedown", e => treeDragStart(e, nm));   // R24.6: drag onto a folder row = move
     treeRows.set(nm, row);
     keep.set(k, { row });
@@ -8016,7 +8220,7 @@ function fileRow(p, depth) {
   row.querySelector(".ttag").textContent = d > 0 ? base.slice(d + 1).toUpperCase() : "";
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
-  row.oncontextmenu = e => otherFileMenu(e, p);   // goal fh098 FR-ENTRY-05: the file menu (#485: + Move file to..., Rename...)
+  row.oncontextmenu = e => fileMenu(e, p);   // #611: the one file menu (goal fh098 FR-ENTRY-05)
   row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
   const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
@@ -8034,7 +8238,7 @@ function canvasRow(p, depth) {
      board row is a range anchor, never a shift target. */
   row.onclick = e => { if (treeClickEaten()) return; treeSelClear(); treeAnchor = p; openCanvas(p, e && (e.ctrlKey || e.metaKey) ? "tab" : "here"); };
   row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); openCanvas(p); } };
-  row.oncontextmenu = e => canvasFileMenu(e, p);
+  row.oncontextmenu = e => fileMenu(e, p);   // #611: the one file menu
   row.addEventListener("mousedown", e => treeDragStart(e, p));   // CVR-A-090: drag onto a folder row = move (cvMoveTo)
   return row;
 }
@@ -8813,7 +9017,8 @@ async function refreshTree() {
   const excals = await excalP;
   const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : [])])];
   treeOthers = others;
-  const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n");
+  if (ExplorerSort.timeBased(feSort) && !feTimesOk) await feLoadTimes();   // #626: a time order needs the times before the rows
+  const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n") + "\0" + feSort + "\0" + (feLang() || "");   // #626: the name collation follows the UI language
   if (sig === treeSig && tree.childElementCount) { treeHighlight(); return; }
   if (PLGVS && others.join("\n") !== treeSig.split("\0")[3]) await PLGVS();   // a new image (a paste, a drop) is a TFile before its card paints
   treeSig = sig; treeRows = new Map(); treeSelClear();
@@ -8821,7 +9026,8 @@ async function refreshTree() {
   treeActive = null;
   const old = tree.childElementCount ? treeKeep : new Map();   // pf-tree: keep the rows still listed (see treeReconcile)
   treeKeep = new Map(); treeMade = 0;
-  renderNode(buildTree(folders, notes, canvases, others), "", 0, tree, old, treeKeep);
+  feTreeModel = buildTree(folders, notes, canvases, others);   // #626: [ferows:] walks the same model
+  renderNode(feTreeModel, "", 0, tree, old, treeKeep);
   treeLast = treeMade + "/" + treeKeep.size;
   treeHighlight();
   updateTitle();
@@ -8871,7 +9077,7 @@ async function noteLinkOpen(e, a, tn, an, unresolved) {
   if (!g) return;
   const n = tn || curOf(g);                  // R10: [[#H]] = this note
   if (await cvLinkOpen(n, an)) return;      // cvf-links CVR-A-096: [[X.canvas]] opens the canvas, never makes X.canvas.md
-  if (unresolved) await createNote(n);
+  if (unresolved && await createNote(n) === "ok") await tplCreated(n);   // goal tpl-ui: the Templates trigger
   if (modKey(e)) {                            // R6.4: new tab, same group
     await flushSave(g);
     // #171: the new tab goes DIRECTLY RIGHT of the active one (openNewTab's contract; stock 1.13.7 cfA*,cfB,cfC +
@@ -8886,17 +9092,31 @@ async function noteLinkOpen(e, a, tn, an, unresolved) {
 /* #572: an internal markdown link [label](Note.md) in live preview opens its note on a plain click, as its
    reading-view twin (Rust md_link_target / md_link_internal_ok renders it as a.wiki) does. Same target rules:
    %XX decoded, a leading ./ and a trailing .md dropped; anything with a ':' (a scheme), an absolute path or a
-   '..' segment is NOT a note link and stays swallowed (S1: extClick never routes, the a.ext gate owns http(s)). */
+   '..' segment is NOT a note link and stays swallowed (S1: extClick never routes, the a.ext gate owns http(s)).
+   Bot review #583: the rules run on the WHOLE decoded "note#anchor" (as Rust does: [x](Note.md#/../x) is not a
+   link there, so it must not open here), and %XX is decoded byte by byte like md_link_target: each valid %XX
+   becomes its byte, an invalid one stays literal (decodeURIComponent threw on ONE bad escape and kept the whole
+   string undecoded: "%2e%2e/x%ZZ.md" passed the '..' test and a click created a note in a folder "%2e%2e"). */
+function ltDecode(s) {
+  const b = new TextEncoder().encode(s), v = [];
+  const hx = c => c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1;
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] === 37 && i + 2 < b.length) { const h = hx(b[i + 1]), l = hx(b[i + 2]); if (h >= 0 && l >= 0) { v.push(h * 16 + l); i += 2; continue; } }
+    v.push(b[i]);
+  }
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(new Uint8Array(v));   // invalid UTF-8 -> U+FFFD and a leading U+FEFF kept, as String::from_utf8_lossy
+}
 function ltTarget(u) {
   let d = String(u || "");
   if (!d || d.includes(":")) return null;
-  try { d = decodeURIComponent(d); } catch (_) { /* a stray % stays literal, as in Rust */ }
+  d = ltDecode(d);
   if (d.startsWith("./")) d = d.slice(2);
   const i = d.indexOf("#");
   let n = i >= 0 ? d.slice(0, i) : d;
   const an = i >= 0 ? d.slice(i + 1) : "";
   if (n.endsWith(".md")) n = n.slice(0, -3);
-  if (d.includes(":") || /^[/\\]/.test(n) || n.split(/[/\\]/).includes("..")) return null;
+  const t = i >= 0 ? n + "#" + an : n;          // = Rust md_link_target(dest)
+  if (t.includes(":") || /^[/\\]/.test(t) || t.split(/[/\\]/).includes("..")) return null;
   return { n, an };
 }
 function ltClick(e, a) {
@@ -8937,6 +9157,72 @@ const pvQuiet = (P, fn) => {
   if (pvTouched(P, P._pvObs.takeRecords())) P._pvDirty = true;
   try { return fn(); } finally { P._pvObs.takeRecords(); }
 };
+/* fold-heading in Reading view (RECON R1 R2 R3 R6 R7). Top-level block k of #preview starts at source
+   line g.pvLines[k] (1-based), so a top-level h1-h6 maps to its 0-based source line i and uses the SAME
+   rules and record as the editor: an arrow only where Ed.hfHas(levels, i), a fold hides every following
+   top-level block up to Ed.hfRange's end, the record is hfGet/hfPut of the note's path. Idempotent: it
+   drops its own arrows + hidden marks first, so the retained reading DOM (modeswitch opt2) is resynced
+   from the record on every show and on the live Settings toggle (Ed.onFoldHeading). Fails safe: a map
+   out of step with the DOM (a plugin added blocks) = no arrows, nothing hidden. createElement only, the
+   heading's own text is never read or written. */
+function pvFold(g, P, src) {
+  for (const b of P.querySelectorAll(":scope > * > button.hfold")) b.remove();
+  for (const e of P.querySelectorAll(":scope > .hf-hid")) e.classList.remove("hf-hid");
+  const ch = P.children, bl = g.pvLines, n = curOf(g);
+  if (!Ed.FH_ON || !n || !bl || !ch.length || ch.length !== bl.length) return;
+  const lv = Ed.hfLevels(String(src).split("\n")), fo = new Set(hfGet(n));
+  let to = -1;                                  // last source line hidden by an enclosing fold
+  for (let k = 0; k < ch.length; k++) {
+    const el = ch[k], i = bl[k] - 1;
+    if (i <= to) el.classList.add("hf-hid");    // nested headings inside keep their own arrow + state (R3)
+    if (!/^H[1-6]$/.test(el.tagName) || !Ed.hfHas(lv, i)) continue;
+    const open = !fo.has(i);
+    el.insertBefore(pvFoldBtn(g, i, open), el.firstChild);
+    if (!open) to = Math.max(to, Ed.hfRange(null, i, lv)[1]);
+  }
+}
+function pvFoldBtn(g, i, open) {
+  const b = document.createElement("button"), lab = open ? Ed.hfTx("edfold-fold", "Fold heading") : Ed.hfTx("edfold-unfold", "Unfold heading");
+  b.type = "button";
+  b.className = open ? "hfold" : "hfold is-folded";
+  b.dataset.hfl = String(i);
+  b.setAttribute("aria-expanded", open ? "true" : "false");
+  b.setAttribute("aria-label", lab);
+  b.title = lab;
+  b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); pvFoldFlip(g, i); });   // a native button: Enter/Space click too
+  return b;
+}
+function pvFoldFlip(g, i) {
+  const n = curOf(g), P = g.preview, cm = g.view && g.view.cm;
+  if (!n || !P) return;
+  const cur = hfGet(n), want = !cur.includes(i);
+  // the hidden editor of this same note folds too (its Ed.hfSave writes the record); otherwise write it here
+  if (!(cm && g.view.name === n && Ed.hfToggle(cm, i, want))) hfPut(n, want ? cur.concat(i) : cur.filter(x => x !== i));
+  pvQuiet(P, () => pvFold(g, P, g.editor.value));   // the fold is view state: not a touch of the retained DOM
+  const b = P.querySelector('button.hfold[data-hfl="' + i + '"]');   // i is an integer: no selector injection
+  if (b) b.focus();
+}
+/* fold-heading commands (RECON R5). Editing modes: CM6 through Ed.hfAll / Ed.hfStep (their fold state change
+   writes the record via Ed.hfSave). Reading view has no text cursor, so only fold all / unfold all apply: the
+   hidden editor of the same note folds too when it is mounted, else the record is written here; then resync. */
+const hfCmdOn = () => Ed.FH_ON && mdActive();
+const hfCmdCaret = () => hfCmdOn() && edEditable();
+function cmdFold(kind) {             // "all" | "none" | "more" | "less"
+  if (!hfCmdOn()) return;
+  const g = fg(), n = curOf(g), all = kind === "all" || kind === "none";
+  if (isReading(g)) {
+    if (!all || !n || !g.preview) return;
+    const cm = g.view && g.view.cm, src = g.editor.value;
+    if (!(cm && g.view.name === n && Ed.hfAll(cm, kind === "all")))
+      hfPut(n, kind === "all" ? Ed.hfAllLines(Ed.hfLevels(String(src).split("\n"))) : []);
+    pvQuiet(g.preview, () => pvFold(g, g.preview, src));
+    return;
+  }
+  const cm = Ed.cm(g);
+  if (!cm) return;
+  if (all) Ed.hfAll(cm, kind === "all"); else Ed.hfStep(cm, kind === "more");
+}
+Ed.onFoldHeading = () => { for (const g of groups()) if (g.preview && isReading(g)) pvQuiet(g.preview, () => pvFold(g, g.preview, g.editor.value)); };
 async function preview(g, sw) {   // sw: called by setMode (the edit -> reading switch)
   const src = g.editor.value, P = g.preview;
   // modeswitch opt2: the reading DOM is RETAINED while the pane shows the edit
@@ -8951,6 +9237,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
       && k.pp === (PPOST ? PPOST.gen : 0) && k.pg === (window.Props ? Props.gen : 0)
       && !P._pvDirty && !pvTouched(P, P._pvObs.takeRecords())) {
     g.pvLines = k.lines;
+    pvQuiet(P, () => pvFold(g, P, src));   // fold-heading: the record may have moved while the DOM sat retained
     mswpMark("render"); mswpMark("html"); mswpMark("blines"); mswpMark("wire");
     return;
   }
@@ -8999,6 +9286,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   // #119: the Properties block, read-only, above the body (visible mode); it maps to line 1
   { const pb = window.Props && Props.readingBlock(src); if (pb) { g.preview.insertBefore(pb, g.preview.firstChild); pvL = [1].concat(pvL); } }
   g.pvLines = pvL;
+  pvFold(g, P, src);                         // fold-heading: arrows + recorded folds (before the observer is armed)
   mswpMark("blines");
   for (const a of g.preview.querySelectorAll("a.tag"))
     a.onclick = e => { e.preventDefault(); tagSearch(a.dataset.tag); };
@@ -9057,7 +9345,7 @@ async function pvWikiClick(a, e) {
   const n = wikiTarget(a) || curOf(g), an = wikiAnchor(a);  // R10: [[#H]] = this note
   if (await cvLinkOpen(n, an)) return;          // cvf-links CVR-A-096: [[X.canvas]] opens the canvas
   if (a.classList.contains("wiki-unresolved"))   // R3.5: click creates the note
-    await createNote(n);
+    if (await createNote(n) === "ok") await tplCreated(n);   // goal tpl-ui: the Templates trigger
   if (modKey(e)) {                               // R6.4: open in NEW TAB, same group
     await flushSave(g);
     // #171: the new tab goes DIRECTLY RIGHT of the active one (openNewTab's contract; stock 1.13.7 cfA*,cfB,cfC +
@@ -9339,6 +9627,7 @@ async function cmdNewNote() {                // new note in a NEW tab of the foc
     r = await createNote(name);
   }
   if (r !== "ok") return;                    // no tab for a note that is not on disk
+  await tplCreated(name);                    // goal tpl-ui: the Templates trigger (off unless the user turned it on)
   g.tabs.push(mkTab(name));
   g.active = g.tabs.length - 1;
   await loadActive(g);
@@ -9633,6 +9922,7 @@ async function qsCreateNote(name, how = "cur") {
   }
   const r = await createNote(target);
   if (r === "err") return;              // no tab for a note that is not on disk
+  if (r === "ok") await tplCreated(target);   // goal tpl-ui: the Templates trigger
   await qsOpenHow(target, how);         // "exists" (racing writer) -> open it, untouched
 }
 const QS_FOOT = [["↑↓", "to navigate"], ["↵", "to open"], ["ctrl ↵", "to open in new tab"],
@@ -9812,7 +10102,8 @@ if (PLG) {
     // anyway, as every core plugin is in stock enabled or not: plugins read .enabled and instance.options (empty:
     // a plugin falls back to its own defaults); Kanban's settings tab threw on plugins.templates.enabled.
     // daily-notes is the real core plugin (issue #115, the DN block below replaces this entry).
-    templates: { enabled: false, instance: { id: "templates", options: {} } },
+    // goal tpl-ui: the Templates core plugin is ui/templates.js (TPL); this stub only stands in if that file failed to load
+    templates: (typeof TPL !== "undefined" && TPL && TPL.plugin) || { enabled: false, instance: { id: "templates", options: {} } },
     "daily-notes": { enabled: false, instance: { id: "daily-notes", options: {} } },
   });
 }
@@ -9849,8 +10140,9 @@ let CANVAS = null;
   }
 }
 /* goal excal-core: the Excalidraw core plugin (ui/plugins/excalidraw.js), upstream @excalidraw/excalidraw 0.18.1
-   (MIT). Factory taken ONCE here and removed from window. OFF by default: on only by the Core plugins switch
-   (core-plugins.json "excalidraw", per vault; settings.js boot read). .excalidraw.md = a note (read_note /
+   (MIT). Factory taken ONCE here and removed from window. ON by default (goal excal-on, operator 2026-12-19): no
+   core-plugins.json "excalidraw" key => on, an explicit false is respected (per vault; settings.js boot read
+   CORE_SPLIT.vaultOn; the Core plugins switch writes the key). .excalidraw.md = a note (read_note /
    write_note); plain .excalidraw through excal_io (vault-confined). Network: deps.net = the app-side grant (Rust
    excalnet.rs, per vault folder, native consent on enable); ON adds only Browse libraries via open_external. */
 let EXCAL = null;
@@ -9875,6 +10167,14 @@ let EXCAL = null;
         lang: () => (window.I18N && I18N.lang && I18N.lang()) || "en",
         // "Allow network access": the app-side grant only (Rust excalnet.rs); set(true) asks natively, set(false) never asks
         net: { get: () => inv("excal_net_get"), set: on => inv("excal_net_set", { on: on === true }) },
+        // goal excal-export (#606): Export image -> a NEW .png / .svg in the vault (excal_io export: create-new only,
+        // vault-confined, SVG without remote references); font = a bundled font's bytes for the SVG (excal_font)
+        exportImage: async (p, dataB64) => {
+          const wrote = await inv("excal_io", { op: "export", path: p, data: dataB64 });
+          try { await refreshTree(); } catch (_) {}   // the new file shows in the explorer at once (as a new canvas)
+          return wrote;
+        },
+        font: rel => inv("excal_font", { path: rel }),
         // the one way out (Browse libraries / an element link, network ON only): open_external, scheme re-checked in Rust
         openExternal: url => inv("open_external", { url }),
         // embedded vault images (ui/plugins/excalidraw/media.js): the existing image index + #144 Render media
@@ -9895,7 +10195,8 @@ let EXCAL = null;
           ready: () => (window.__osExcalCfg ? __osExcalCfg.ready() : Promise.resolve()),
           on: f => { if (window.__osExcalCfg) __osExcalCfg.on(f); },
         },
-        // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts OFF
+        // no app-wide pref: on/off is per vault only (core-plugins.json, settings.js boot read); a fresh window starts off
+        // until that read, which turns it ON unless the vault says "excalidraw": false (goal excal-on)
       });
       ip.plugins.excalidraw = EXCAL.plugin;
       EXCAL.plugin.load().catch(e => console.error("[excalidraw] load:", e));
@@ -10356,6 +10657,11 @@ var DN = null;   // var: the census (dnTok) may run before this line
 function dnOn() { return !!(DN && DN.plugin.enabled && DN.plugin._loaded); }
 function frOn() { return !!(typeof FR !== "undefined" && FR && FR.on()); }   // goal fh098: File recovery core plugin on (ui/filerec.js)
 function calOn() { return !!(typeof CAL !== "undefined" && CAL && CAL.on()); }   // goal cal-core: Calendar core plugin on (ui/calendar.js)
+function tplOn() { return !!(typeof TPL !== "undefined" && TPL && TPL.on()); }   // goal tpl-ui: Templates core plugin on (ui/templates.js)
+/* goal tpl-ui: a note THIS app just created through a user action (new note, folder menu, link click, quick switcher,
+   Daily notes open) -> the Templates trigger, which does nothing unless the user turned it on (ui/templates.js onCreated).
+   Never called for files the watcher / a sync client / git brought in, nor for the Daily notes autorun. */
+async function tplCreated(name) { if (tplOn()) { try { await TPL.onCreated(name); } catch (e) { console.error("[templates] trigger:", e); } } }
 /* the effective settings, read as obsidian-daily-notes-interface reads instance.options (format || default, trimmed
    folder / template); a folder / template is vault-relative ("/Daily/" = "Daily", "Templates/Daily.md" = the note
    "Templates/Daily") */
@@ -10408,7 +10714,7 @@ async function dnOpenToday(via) {
     }
     const r = await createNote(name, body);   // O_EXCL: "exists" = someone made it meanwhile -> open it, untouched
     if (r === "err") return null;
-    if (r === "ok") DN.st.created++;
+    if (r === "ok") { DN.st.created++; if (via !== "autorun") await tplCreated(name); }   // goal tpl-ui: the Templates trigger (user opens only)
   }
   await rowOpen(name);
   DN.st.opens++; DN.st.last = name;
@@ -10755,49 +11061,6 @@ async function cmdNewCanvas(folder) {
   }
   say("Could not find a free name for the new canvas", "canvas");
   return null;
-}
-function canvasFileMenu(e, p) {             // right-click a .canvas row in the explorer (CVR-A-083: the file menu, six groups)
-  if (treeMultiMenu(e, p)) return;          // FR-ENTRY-04: a multi selection has its own menu
-  e.preventDefault();
-  e.stopPropagation();
-  closeMenu();
-  const m = document.createElement("div");
-  m.className = "ctxmenu";
-  const { item, sep } = bmMenuItems(m);
-  const here = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
-  item(I18N.m("Open in new tab"),    () => openCanvas(p));
-  item(I18N.m("Open to the right"),  () => openCanvas(p, "split"));
-  item(I18N.m("Open in new window"), null, "Single-window app: there is no second window to open into");
-  sep();
-  item(I18N.m("Make a copy"), () => cvCopy(p));
-  const mv = document.createElement("div");
-  mv.textContent = "Move file to...";
-  m.appendChild(mv);
-  mv.onmousedown = ev => ev.stopPropagation();
-  mv.onclick = async () => {                // the menu stays open and becomes the folder list (the note menu's in-place picker)
-    let fl = [];
-    try { fl = await inv("list_folders"); } catch (_) { fl = []; }
-    m.innerHTML = "";
-    if (here) item(I18N.m("(vault root)"), () => cvMoveTo(p, ""));
-    for (const f of fl) if (f !== here) item(f, () => cvMoveTo(p, f));
-    if (!m.children.length) item(I18N.m("(no other folder)"), null, "The vault has no other folder");
-    clampMenu(m);                        // re-clamp NOW: updateTitle() below must publish [mg:]/[mgy:] of the PLACED list
-    setTimeout(() => { clampMenu(m); updateTitle(); }, 0);   // late layout (fonts/async rows) re-clamps AND re-publishes
-    updateTitle();
-  };
-  item(bmHasPath(p) ? "Remove bookmark" : "Bookmark", () => toggleBmPath(p));   // issue #31 (D3): stock's {type:"file",path} item
-  sep();
-  item(I18N.m("Copy path"), () => fopsCopyPaths([p]));   // #579: clip_set_text
-  sep();
-  if (frOn()) item(I18N.m("Open version history"), () => { closeMenu(); FR.open(p); });   // WIRED: goal fh098, the File recovery modal for this canvas (snapshots are taken of Markdown only, stock A1)
-  sep();
-  item(I18N.m("Open in default app"), null, "Missing subsystem: a file-path opener — open_external takes a URL, not a vault path");
-  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
-  sep();
-  item(I18N.m("Rename..."), () => { if (!exRenStart("canvas", p)) cvRename(p); });   // issue #101 / CVR-A-085: inline in the row (cv-vault CV-147's prompt only if the row is not painted)
-  item(I18N.m("Delete"), () => cvDelete(p));       // cv-vault CV-148
-  m.dataset.mt = "canvas:" + p.replace(/[|\]]/g, "");
-  placeMenu(m, e.clientX, e.clientY);
 }
 /* CVR-A-083 Make a copy: "<name> 1.canvas" (the next free number) beside the original, the same bytes,
    created O_EXCL through canvas_io, then opened. */
@@ -11316,6 +11579,7 @@ function folderMenuFull(item, sep, f) {
     let name = (dir ? dir + "/" : "") + "Untitled", r = await createNote(name);
     for (let i = 1; r === "exists" && i < 100; i++) { name = (dir ? dir + "/" : "") + "Untitled " + i; r = await createNote(name); }
     if (r !== "ok") return;
+    await tplCreated(name);   // goal tpl-ui: the Templates trigger (folder templates)
     await refreshTree();
     g.tabs.push(mkTab(name));
     g.active = g.tabs.length - 1;
@@ -11333,10 +11597,13 @@ function folderMenuFull(item, sep, f) {
   else item(I18N.m("Bookmark"), () => fopsBookmark([dir]));   // #579: a folder item (stock {"type":"folder","path"})
   item(I18N.m("Copy path"), () => fopsCopyPaths([dir]));   // #579: clip_set_text
   sep();
-  item(I18N.m("Show in system explorer"), null, "Missing subsystem: a file-manager handler");
+  item(I18N.m("Show in system explorer"), () => fmShell("file_reveal", dir));   // #611: file_reveal (the folder in the file manager)
   sep();
+  // goal tpl-parity (PARITY 2.2): Templater's folder entry, its own group before Rename / Delete: the picker, then
+  // "<folder>/Untitled.md" from the picked template
+  if (tplOn()) { item(I18N.tk("tpl-menu-create", "Create new note from template"), () => { TPL.createFromTemplate(null, dir).catch(e => console.error("[templater] folder menu:", e)); }); sep(); }
   item(I18N.m("Rename..."), () => fopsRename(dir));        // #579
-  item(I18N.m("Delete"), () => fopsAskDelete([dir]));      // #579: one confirmation, files to .trash, emptied folders removed
+  item(I18N.m("Delete"), () => fopsAskDelete([dir]), null, true);   // #579: one confirmation, files to .trash, emptied folders removed; #611: danger
 }
 function folderMenu(e, f) {                 // right-click an explorer folder row: New canvas in that folder
   if (treeMultiMenu(e, f)) return;          // #579: a folder in a multi selection opens the SELECTION menu
@@ -11407,6 +11674,11 @@ function edTask() {
   if (!g || !t || t.kind || t.mode === "reading") return;
   const s = Ed.sel(g);
   if (s) Ed.toggleCheck(g, s);
+}
+// #614: Split right / Split down need a tab to duplicate — false on the empty "New tab" leaf
+function splitOk() {
+  const g = state && fg();
+  return !!(g && g.active >= 0 && g.tabs[g.active]);
 }
 // listtoggle R1/R3: the note tab in an editing mode (LP or Source — the op is
 // text-only, R5 [Q15]); reading view is excluded [Q14]. Both the palette filter
@@ -12046,6 +12318,7 @@ async function loadVaultCss() {
   } catch { vaultSnips = []; vaultSnipsOn = []; }
   for (const l of vaultSnipsOn) await snipInject(l);
   codeAdvance();                     // #372: the theme / snippets may set the code face or size
+  gfFontRedraw();                    // #603: Default graph labels follow the interface face the theme / snippets set
   armCssReload();
   if (state) updateTitle();
 }
@@ -12271,6 +12544,7 @@ function fontApply() {
     }
   }
   codeAdvance();                     // #372: a monospace override changes the face to measure
+  gfFontRedraw();                    // #603: Default graph labels follow the interface font
 }
 async function fontLoad() {          // vault entry / switch (REQ-11)
   fontVal = { interface: "", text: "", monospace: "" };
@@ -12817,13 +13091,28 @@ const CMDS = [
   // Obsidian hides them (reading view, graph, no note — REQ-10..12).
   ["templates:insert-current-date", "Templates: Insert current date", [],                     () => edInsertNow("date"), edInsertable],
   ["templates:insert-current-time", "Templates: Insert current time", [],                     () => edInsertNow("time"), edInsertable],
+  // goal tpl-ui + tpl-parity (PARITY 1.1 / 1.3, Templater 2.26.0 palette): its 4 commands under its own name
+  // ("Templater: ..."), no default hotkeys, ALL offered without an editor (insert opens the picker; replace / jump
+  // then show "Templater error: Active editor is null, can't overwrite content"). Our ids stay (hotkeys.json /
+  // harness). Hidden while the core plugin is off or the community Templater runs in the vault (coreOff below).
+  ["templates:insert-template", "Templater: Open insert template modal", [],                  () => TPL && TPL.insertTemplate(), tplOn],
+  ["templates:replace-in-file-templater", "Templater: Replace templates in the active file", [], () => TPL && TPL.replaceInFile(), tplOn],
+  ["templates:jump-to-next-cursor-location", "Templater: Jump to next cursor location", [],   () => TPL && TPL.jumpToNextCursor(), tplOn],
+  ["templates:create-new-note-from-template", "Templater: Create new note from template", [],   () => TPL && TPL.createFromTemplate(), tplOn],
   ["editor:toggle-comments",   "Toggle comment",                      ["ctrl+/"],               () => edWrap("%%", "comment")],
   ["editor:toggle-italics",    "Toggle italic",                       ["ctrl+i"],               () => edWrap("*")],
   ["markdown:toggle-preview",  "Toggle reading view",                 ["ctrl+e"],               () => cmdToggleMode(), mdActive],   // graphhdr REQ-14: Obsidian offers it only on a markdown view
   ["editor:toggle-source",     "Toggle Live Preview/Source mode",     [],                       () => cmdToggleSource()],
+  // fold-heading RECON R5: the four documented fold commands, no default chord (assignable in Hotkeys).
+  // Headings only (lists are not foldable here); hidden while Settings > Editor > Fold heading is off.
+  ["editor:fold-all",          "Fold all headings and lists",         [],                       () => cmdFold("all"), hfCmdOn],
+  ["editor:unfold-all",        "Unfold all headings and lists",       [],                       () => cmdFold("none"), hfCmdOn],
+  ["editor:fold-more",         "Fold more",                           [],                       () => cmdFold("more"), hfCmdCaret],
+  ["editor:fold-less",         "Fold less",                           [],                       () => cmdFold("less"), hfCmdCaret],
   ["workspace:undo-close-pane","Undo close tab",                      ["ctrl+shift+t"],         async () => { await undoCloseTab(); }],
-  ["workspace:split-vertical", "Split right",                         [],                       () => splitGroup(fg(), "row", fg().active)],
-  ["workspace:split-horizontal","Split down",                         [],                       () => splitGroup(fg(), "col", fg().active)],
+  // #614: hidden from the palette on an empty tab (when = splitOk) and inert there — a bound chord skips `when`, so run checks too
+  ["workspace:split-vertical", "Split right",                         [],                       () => splitOk() && splitGroup(fg(), "row", fg().active), splitOk],
+  ["workspace:split-horizontal","Split down",                         [],                       () => splitOk() && splitGroup(fg(), "col", fg().active), splitOk],
   ["app:toggle-left-sidebar",  "Toggle left sidebar",                 [],                       cmdToggleSide],
   ["app:toggle-right-sidebar", "Toggle right sidebar",                [],                       () => cmdToggleRight()],
   ["app:switch-vault",         "Switch vault",                        [],                       showPicker],
@@ -12848,6 +13137,20 @@ for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
+for (const c of CMDS) if (c.id.startsWith("templates:") && !c.id.startsWith("templates:insert-current-")) c.coreOff = () => !tplOn();   // goal tpl-ui: same rule for Templates (insert current date / time stay as they were)
+/* goal tpl-parity (PARITY 5.3): Templater's template hotkeys — one "Templater: Insert <path>" command per template
+   listed in its settings (ui/templates.js regHotkeys), bindable in Settings › Hotkeys like any registry row; the set
+   is replaced as a whole on every change, offered only while the core plugin is on */
+function tplHotkeyCmds(list) {
+  for (let i = CMDS.length - 1; i >= 0; i--) if (CMDS[i].tplHk) CMDS.splice(i, 1);
+  for (const x of (list || []).slice(0, 200)) {
+    if (!x || typeof x.id !== "string" || CMDS.some(c => c.id === x.id)) continue;
+    const c = cmdRow(x.id, String(x.name), [], x.run, tplOn);
+    c.tplHk = true; c.coreOff = () => !tplOn();
+    CMDS.push(c);
+  }
+  try { hkRebuild(); } catch (_) {}
+}
 let hkUser = {};                            // id -> [chords] overrides ([] = removed default)
 let keymap = {};                            // chord -> cmd (rebuilt from CMDS + hkUser)
 const hkChords = c => hkUser[c.id] || c.def;
@@ -12959,6 +13262,7 @@ function cmdPalette() {
    consented link rewrite are renameThenAsk's (R24.3), the same tail the inline
    title uses, then tabs/hist/mru follow the name */
 async function applyRename(old, nn) {   // post-rename bookkeeping (F2 / cmdRename, the R34 title rename, and R24.6's drag-move)
+  hfMove(old, nn);                      // fold-heading: the folded headings follow the note
   if (PLGNM) try { PLGNM(old, nn); } catch (e) { console.error("[plugin] noteMoved:", e); }   // cv-journeys: before the tree refresh repaints a board
   for (const h of groups()) for (const tb of h.tabs) {
     if (tb.kind) continue;
@@ -13151,6 +13455,7 @@ $("sclear").onclick = () => {
   $("sinput").value = ""; clearTimeout(searchT); runSearch(); $("sinput").focus();
 };
 $("newbtn").onclick = cmdNewNote;
+$("fesortbtn").onclick = e => feSortMenu(e);   // #626: the explorer header sort menu
 $("fecabtn").onclick = () => feCollapseAll();   // collapseall R3/R4: explorer header, 5th slot
 $("bmcabtn").onclick = () => bmCollapseAll();   // collapseall R3/R4: bookmarks header, 3rd of 4
 $("bmaddbtn").onclick = () => openBmAdd(null);  // bmcollbtn: header icon 1 = "Bookmark the active tab...", top level preselected (bmactive modal)
@@ -13230,6 +13535,7 @@ function gcParse(o) {              // settings object (graph.json / local option
   st.groups = Array.isArray(o.colorGroups) ? o.colorGroups.filter(r => r && typeof r === "object")
     .map(r => ({ query: typeof r.query === "string" ? r.query : "", rgb: r.color && Number.isInteger(r.color.rgb) ? r.color.rgb & 0xffffff : 0 })) : [];
   st.d = { arrow: o.showArrow === true };   // Display (GC22-GC25)
+  st.font = gfFontOk(o.opensidianGraphFont) ? o.opensidianGraphFont : "";   // #603: read from graph.json only (vault-wide); "" = Default
   for (const [k, jk, , lo, hi, , def] of GC_DROWS) { const x = o[jk]; st.d[k] = typeof x === "number" && isFinite(x) ? Math.min(hi, Math.max(lo, x)) : def; }
   for (const [k, , , ck] of GC_SECS) st.cs[k] = o[ck] !== false;   // every section collapsed by default (R§5 L0)
   for (const [k, jk, , lo, hi, , def] of GF_ROWS) {
@@ -13237,6 +13543,51 @@ function gcParse(o) {              // settings object (graph.json / local option
     st.v[k] = typeof x === "number" && isFinite(x) ? Math.min(hi, Math.max(lo, x)) : def;
   }
   return st;
+}
+/* #603: the graph's label font. graph.json opensidianGraphFont (ONE value per vault, both the global
+   and the local graph; written by gfSave only, never into workspace.json or a bookmark). "" = Default
+   = the interface font exactly as the body resolves it (Appearance override, else the theme's
+   --font-interface), so an interface-font or theme change re-styles the labels. The stored name is
+   checked by the backend (graph_font_ok: letters, digits, space - _ . , only, <= 200 chars) and
+   checked AGAIN here before it reaches ctx.font: anything outside that charset makes it "" (Default),
+   and the survivor is wrapped in "…" — no name can close its string or add a size/style. */
+const GF_FONT_RE = /^[\p{Alphabetic}\p{N} ._,-]{0,200}$/u;   // = Rust char::is_alphanumeric + the four, counted in code points
+const gfFontOk = n => typeof n === "string" && GF_FONT_RE.test(n);
+function gfFontFam(v, iface) {     // ctx.font family list: the chosen face first, the interface stack behind it
+  const base = String(iface || "").replace(/[;{}<>()[\]\\\u0000-\u001f\u007f]/g, "").trim() || "sans-serif";
+  const f = gfFontOk(v) ? v.replace(/\s+/g, " ").trim() : "";
+  return f ? '"' + f + '", ' + base : base;
+}
+var gfLfKey = null, gfLf = "12px sans-serif";   // var: fontApply may repaint before this line has run (no TDZ)
+function gfLabelFont() {           // per frame: cached on everything the answer depends on
+  const cur = gfCfg && gfCfg.vault === vaultPath;
+  if (!cur && vaultPath && !gfLoading) gfLoad().then(gfFontRedraw, () => {});   // a local graph opened before any global one
+  const v = cur ? gfCfg.font : "", ds = document.documentElement.dataset;
+  const key = v + "|" + (ds.theme || "") + "|" + (ds.vtheme || "") + "|" + document.body.style.getPropertyValue("--font-interface-override");
+  if (key !== gfLfKey) { gfLfKey = key; gfLf = "12px " + gfFontFam(v, getComputedStyle(document.body).fontFamily); }
+  return gfLf;
+}
+function gfFontOpts(g) {           // the card's Font list = "Default" + the Appearance font chooser's list (fontFams), no own enumeration
+  const sel = g.gfp && g.gfp.querySelector(".gf-font"); if (!sel) return;
+  if (!fontFams) {
+    if (!gfFontOpts.busy) gfFontOpts.busy = inv("font_families").then(r => { fontFams = r; }, () => { fontFams = ["Inter", "Source Code Pro"]; })
+      .then(() => { gfFontOpts.busy = null; for (const x of groups()) if (x.gfp) gfFontOpts(x); });
+  }
+  const cur = gfCfg && gfCfg.vault === vaultPath ? gfCfg.font : "";
+  const names = (fontFams || []).filter(gfFontOk);
+  if (cur && !names.includes(cur)) names.unshift(cur);   // a stored face this machine does not list still shows as chosen
+  const sig = names.join("\n");   // a language switch re-renders "Default" through data-i18n (I18N.apply)
+  if (g.gfFontSig !== sig) {         // rebuilt only when the list changes: a re-sync never closes an open dropdown
+    g.gfFontSig = sig; sel.textContent = "";
+    const d = document.createElement("option"); d.value = ""; d.dataset.i18n = "ui-graph-font-default"; d.textContent = chT("ui-graph-font-default", "Default");
+    sel.appendChild(d);
+    for (const n of names) { const o = document.createElement("option"); o.value = n; o.textContent = n; o.style.fontFamily = fontCss(n) || "inherit"; sel.appendChild(o); }
+  }
+  if (sel.value !== cur) sel.value = cur;
+}
+function gfFontRedraw() {          // the font changed (card, Appearance, file reread): every open graph repaints, cards re-sync
+  gfLfKey = null;
+  for (const g of groups()) { if (g.graphRedraw) g.graphRedraw(); if (g.gfp) gfSync(g); }
 }
 // gfCfg = the vault's graph.json as last read/written, keyed by vault so a switch rereads it
 let gfCfg = null, gfSaveT = null, gfPatch = {};
@@ -13319,6 +13670,9 @@ const gfFmt = (r, x) => r[7] ? x.toFixed(r[7]) : String(Math.round(x));
 const GF_ICON = { reset: svgIcon("lucide-rotate-ccw"), close: svgIcon("lucide-x"), gear: svgIcon("lucide-settings"), chev: svgIcon("right-triangle") };
 const gcSlider = (k, label, lo, hi, step, cls) => '<div class="setting-item mod-slider' + (cls ? " " + cls : "") + '" data-k="' + k + '"><div class="setting-item-name">' + label + '</div>' +
   '<div class="gf-ctl"><span class="slider-value"></span><input class="slider" type="range" min="' + lo + '" max="' + hi + '" step="' + step + '"></div></div>';
+// #603: Display ▸ Font. The options are filled by gfFontOpts (textContent/value, never markup)
+const gcFontRow = () => '<div class="setting-item mod-dropdown" data-k="font"><div class="setting-item-name" data-i18n="ui-graph-font">' + chT("ui-graph-font", "Font") + '</div>' +
+  '<div class="gf-ctl"><select class="sctl dropdown live gf-font" data-i18n-aria-label="ui-graph-font"></select></div></div>';
 const gcToggle = (k, label, cls) => '<div class="setting-item mod-toggle' + (cls ? " " + cls : "") + '" data-k="' + k + '"><div class="setting-item-name">' + label + '</div>' +
   '<div class="checkbox-container" role="switch" tabindex="0"></div></div>';
 function gfPanel(g) {              // built once per group, lives in .content beside the canvas; gcBind points it at a scope
@@ -13331,7 +13685,7 @@ function gfPanel(g) {              // built once per group, lives in .content be
             GC_LTOG.map(r => gcToggle(r[0], r[2], "gc-local")).join("") +
             GC_FTOG.map(r => gcToggle(r[0], r[1], r[3])).join(""),
     groups: '<div class="gc-groups"></div><div class="graph-color-button-container"><button class="mod-cta gc-newgroup">New group</button></div>',
-    display: gcToggle("showArrow", "Arrows") + GC_DROWS.map(r => gcSlider(r[0], r[2], r[3], r[4], r[5])).join("") +
+    display: gcToggle("showArrow", "Arrows") + GC_DROWS.map(r => gcSlider(r[0], r[2], r[3], r[4], r[5])).join("") + gcFontRow() +
              '<div class="setting-item gc-animate"><div class="setting-item-control"><button class="gc-animate-btn">Animate</button></div></div>',
     forces: GF_ROWS.map(r => gcSlider(r[0], r[2], r[3], r[4], r[5])).join(""),
   };
@@ -13368,6 +13722,7 @@ function gfPanel(g) {              // built once per group, lives in .content be
     s.st.groups = []; patch.colorGroups = [];   // R§3.9: reset removes every colour group
     s.st.d = Object.assign({}, GC_DDEF); patch.showArrow = false;   // R§4.6 (D9): arrows off, fade 0, node 1, link 1
     for (const r of GC_DROWS) patch[r[1]] = r[6];
+    if (s.kind === "gg" && s.st.font) { s.st.font = ""; patch.opensidianGraphFont = ""; queueMicrotask(gfFontRedraw); }   // #603: global reset -> Default (a local reset leaves the vault-wide font alone)
     if (s.kind === "lg") {
       s.t.depth = 1; s.t.inc = true; s.t.out = true; s.t.inter = false;
       Object.assign(patch, { localJumps: 1, localBacklinks: true, localForelinks: true, localInterlinks: false });
@@ -13410,6 +13765,17 @@ function gfPanel(g) {              // built once per group, lives in .content be
     };
     box.onclick = flip;
     box.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); } };
+  }
+  { // #603 Font: one value per vault, so the global AND the local card write graph.json directly
+    // (gfSave, not s.save: no bookmark write-back, no copy in the local tab's workspace.json options)
+    const sel = q(".gf-font");
+    sel.setAttribute("aria-label", chT("ui-graph-font", "Font"));   // accessible name = the visible label (I18N.apply keeps it live)
+    sel.onchange = async () => {
+      const v = gfFontOk(sel.value) ? sel.value : "";
+      const st = await gfLoad(); st.font = v;
+      gfSave({ opensidianGraphFont: v });
+      gfFontRedraw(); updateTitle();
+    };
   }
   q(".gc-animate-btn").onclick = () => { if (g.graphAnimate) g.graphAnimate(); };   // GC26: timelapse, not persisted
   { // local Depth (R§5.1/5.2): integer 1..5, re-filters the neighbourhood live
@@ -13568,6 +13934,7 @@ function gfSync(g) {               // controls + readouts <- the live sim's F (a
     row.querySelector(".slider-value").textContent = gfFmt(r, s.st.d[r[0]]);
   }
   p.querySelector('[data-k="showArrow"] .checkbox-container').classList.toggle("is-enabled", !!s.st.d.arrow);
+  gfFontOpts(g);                     // #603: the vault-wide Font, same in both cards
   for (const [k] of GC_FTOG) p.querySelector('[data-k="' + k + '"] .checkbox-container').classList.toggle("is-enabled", !!s.st.f[k]);
   if (s.kind === "lg") {
     const row = p.querySelector('[data-k="depth"]');
@@ -14404,7 +14771,7 @@ async function startGraph(g, cfg) {
     if (glr && eArr.length < gr.edges.length * EPE) eArr = new Float32Array(gr.edges.length * EPE + 800);
     if (hov >= 0) { edgePass(false, P.edge, 0.12); edgePass(true, P.hi, 1); }
     else edgePass(true, P.edge, 1);
-    ctx.textAlign = "center"; ctx.font = "12px sans-serif";
+    ctx.textAlign = "center"; ctx.font = "12px sans-serif"; ctx.font = gfLabelFont();   // #603: an unparsable family leaves the fallback set
     const cn = cfg.center();          // M8: center node larger + accent (R7.1)
     const groups = new Map();         // key -> { col, a, res, dr, idx: [] }
     const GS = g.gcScope ? g.gcScope.st.groups : null;   // graphctx GC19: p.col = first matching colour group (graph_view)
@@ -15394,6 +15761,7 @@ async function enterVault() {
   $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + vaultName(vaultPath);
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
+  await fhRead();                    // goal fold-heading R4: app.json foldHeading BEFORE the first editor mounts (its arrows follow it)
   bootStep();                        // #281: each boot stage below restarts the reveal's stall window
   feCaFlag = "E"; bmCaFlag = "C";    // collapseall Q5: the empty-pane label flags start where Obsidian's do
   // R28.7: read the layout BEFORE the first render. renderLayout -> updateTitle
@@ -15440,6 +15808,7 @@ async function enterVault() {
   // at reveal::FALLBACK if this line is never reached (a throw above, a stalled webview).
   // ftree-fast: ui/boot.js already asked for the map at page start (the cover above hid the boot);
   // this call is the backstop when that early call never reached the backend.
+  bootDone = true; updateTitle();   // t2fix-boot: [boot:1] = the census now describes the booted workspace
   inv("boot_reveal").catch(() => {});
   // goal update-check: the automatic update check, ONLY armed here (a timer; never awaited, nothing
   // below waits on it). The vault is on screen and usable before it is even asked.
@@ -15452,6 +15821,8 @@ async function enterVault() {
   if (FR) { try { await FR.boot(); } catch (e) { console.error("[file-recovery] boot:", e); } }
   // goal cal-core: the Calendar core plugin reads this vault's record (on/off + options; none = off)
   if (CAL) { try { await CAL.boot(); } catch (e) { console.error("[calendar] boot:", e); } }
+  // goal tpl-ui: the Templates core plugin reads core-plugins.json + templates.json + its app-side trigger record
+  if (typeof TPL !== "undefined" && TPL) { try { await TPL.boot(); } catch (e) { console.error("[templates] boot:", e); } }
   // plugin-loader: enabled community plugins load once the vault is on screen (after the boot
   // mark), unawaited. Restricted mode (the default) = one plugins_state call, no plugin code.
   if (window.__osPluginHost && __osPluginHost.boot) __osPluginHost.boot(vaultPath);
@@ -15593,6 +15964,7 @@ async function dropTab(g, i, cause, via) {
 }
 let vcCount = 0;                               // census [vc:N] — events handled
 async function onVaultChanged(c) {
+  feTouch();                                 // #626: a change on disk can move rows under a time order
   vcCount++;
   blInvalidate(null);                        // pf-save: another process changed the vault -> status bars recount
   // tabclose: `gone` used to be one undifferentiated Set, so the log could not
@@ -15923,6 +16295,7 @@ async function openSettings() {
   }
   if (!SMODEL) await smodelPrefetch();   // cold open only (prefetched at boot)
   try { slbOn = !!(await inv("strict_line_breaks")); } catch (err) { slbOn = false; }   // goal/linebreak: disk is the truth
+  await fhRead();                                                                          // goal fold-heading: so is foldHeading (a hand edit applies here)
   if (window.Props) try { const pm = String(await inv("props_mode")); if (pm !== Props.mode) { Props.mode = pm; Props.refresh(); } } catch (_) {}   // #119: so is propertiesInDocument
   settingsOpen = true; hkRec = null;
   closeModal();
@@ -15981,6 +16354,7 @@ function buildSettingsNav() {
     const d = document.createElement("div");
     d.className = "snavi vertical-tab-nav-item";   /* #328: stock nav item classes, so theme .vertical-tab-nav-item(.is-active) rules match */
     d.textContent = I18N.tk("snav-" + e.id, e.entry);
+    d.insertBefore(snavIconEl(e.id), d.firstChild);   /* #604: its icon (ui/icons.js SNAV_ICON), span.snavi-icon on the inline-start side */
     d.dataset.pane = e.id; d.tabIndex = 0;
     d.onclick = () => showSettingsPage(e.id);
     d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); showSettingsPage(e.id); } };
@@ -16318,6 +16692,44 @@ function slbCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
   return d;
 }
+/* ---- Editor ▸ Display ▸ Fold heading (goal fold-heading, RECON R4). The VAULT's
+   .obsidian/app.json "foldHeading", default ON (absent / not a bool = on; main.rs fold_heading_in).
+   Read at vault entry and on every settings open (a hand edit shows up there); the toggle writes
+   it by merge and flips Ed.setFoldHeading live: every mounted editor (split panes, background
+   tabs) swaps its fold compartment, and Reading views resync through Ed.onFoldHeading. Off = no
+   arrows and every fold shown; the record stays, so turning it back on restores the folds. */
+let fhOn = true;
+async function fhRead() {
+  try { fhOn = (await inv("fold_heading")) !== false; } catch (err) { fhOn = true; }
+  Ed.setFoldHeading(fhOn);
+}
+function fhCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live" + (fhOn ? " on" : "");
+  d.id = "sfoldh";
+  d.tabIndex = 0;
+  d.setAttribute("role", "switch");
+  d.setAttribute("aria-checked", String(fhOn));
+  d.appendChild(document.createElement("i"));
+  let busy = false;   // PR #610 review: a second activation while the IPC is in flight is dropped, not collapsed into the first
+  const flip = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (busy) return;
+    busy = true;
+    const want = !fhOn;
+    try { await inv("set_fold_heading", { on: want }); }
+    catch (err) { say("Fold heading: " + String(err && err.message || err)); return; }
+    finally { busy = false; }
+    fhOn = want;
+    d.classList.toggle("on", fhOn); d.setAttribute("aria-checked", String(fhOn));
+    Ed.setFoldHeading(fhOn);
+    updateTitle();
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = flip;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
+  return d;
+}
 /* [slb:<0|1>,<cx>,<cy>] — the toggle's state and centre while it is built
    (Editor pane open), so the smoke phase CLICKS its measured rect. */
 function slbTok() {
@@ -16618,6 +17030,7 @@ if (window.I18N) I18N.onChange(() => {
   if (settingsOpen && SMODEL) { buildSettingsNav(); showSettingsPage(sPane); }
   stRetr();                       // #566: the status bar counts (static chrome: I18N.apply, data-i18n*)
   updateTitle();
+  if (treeSig) refreshTree();     // #626: the explorer name order follows the UI language's collation
 });
 function themeCtl() {
   const d = document.createElement("div");
@@ -16700,6 +17113,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "cssTheme") return themeCtl();            // themefs R5: Obsidian's Themes row, Obsidian's semantics
   if (r.key === "enabledCssSnippets") return snipCtl();   // themefs R3, same live-control rule
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
+  if (r.key === "foldHeading") return fhCtl();            // goal fold-heading R4: Editor > Fold heading, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
