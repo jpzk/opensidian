@@ -148,7 +148,7 @@ pub fn paper_name(size: &str) -> &'static str {
 pub fn margin_setup(margin: &str) -> (&'static str, f64, u32) {
     match margin.to_ascii_lowercase().as_str() {
         "none" => ("none", 0.0, 0),
-        "minimal" | "minimo" => ("minimal", 6.35, 24),
+        "minimal" => ("minimal", 6.35, 24),
         _ => ("normal", 27.75 * 25.4 / 72.0, 32),
     }
 }
