@@ -10,9 +10,11 @@
    `git mv` it into the shared core crate for the web/wasm build unchanged.
    Vault data comes in through in-memory types only. */
 
+pub mod collate;
 pub mod expr;
 pub mod html;
 pub mod jsnum;
+pub mod re;
 pub mod schema;
 pub mod time;
 pub mod yaml;

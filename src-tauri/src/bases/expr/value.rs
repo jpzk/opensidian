@@ -131,13 +131,12 @@ impl Value {
     pub fn as_num(&self) -> Option<f64> { if let Value::Num(x) = self { Some(*x) } else { None } }
 }
 
-/// display text of a link: alias, else the target without `.md` and folders
-/// are kept as written (BASES-FMT-59 uses the display text for comparisons).
+/// display text of a link: alias, else the target as written, `.md` and
+/// folders kept (`link("Fx/fx02.md")` shows `Fx/fx02.md`, corpus 0028;
+/// BASES-FMT-59 uses the display text for comparisons).
 pub fn link_display(l: &Link) -> String {
     if let Some(d) = &l.display { return d.clone(); }
-    let t = l.target.as_str();
-    let t = t.split('#').next().unwrap_or(t);
-    t.strip_suffix(".md").unwrap_or(t).to_string()
+    l.target.clone()
 }
 
 pub fn link_source(l: &Link) -> String {
@@ -372,9 +371,11 @@ fn scalar_cell(tz: &TimeZone, v: &Value, st: DateStyle, in_list: bool) -> String
 }
 
 /// List chips (FMT-58): scalars joined by a space, every nested list its own
-/// block (line break before and after), empty members dropped. A number chip
-/// followed by a non-number chip is separated by two spaces (observed chip
-/// spacing, corpus 0113). Iterative: deep nesting cannot overflow.
+/// block (line break before and after), empty members dropped. In a list
+/// that also holds a boolean (checkbox chip), a number chip is followed by
+/// an extra space (corpus 0029/0110/0113 fx04: `x y 3  {[x]}`, `3  x y {[x]}`;
+/// lists without a boolean are single-spaced: 0110 `9 10 a A b B`).
+/// Iterative: deep nesting cannot overflow.
 fn list_cell(tz: &TimeZone, v: &Value, st: DateStyle) -> String {
     // flatten into lines of chips; a nested list starts and ends a line
     let mut lines: Vec<Vec<(String, bool)>> = vec![Vec::new()];
@@ -397,11 +398,12 @@ fn list_cell(tz: &TimeZone, v: &Value, st: DateStyle) -> String {
             }
         }
     }
+    let has_bool = matches!(v, Value::List(l) if l.iter().any(|x| matches!(x, Value::Bool(_))));
     let mut out = Vec::new();
     for l in lines.into_iter().filter(|l| !l.is_empty()) {
         let mut s = String::new();
-        for (i, (t, isnum)) in l.iter().enumerate() {
-            if i > 0 { s.push(' '); if l[i - 1].1 && !*isnum { s.push(' '); } }
+        for (i, (t, _)) in l.iter().enumerate() {
+            if i > 0 { s.push(' '); if l[i - 1].1 && has_bool { s.push(' '); } }
             s.push_str(t);
         }
         out.push(s);

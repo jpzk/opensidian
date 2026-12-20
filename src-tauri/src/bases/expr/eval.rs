@@ -495,6 +495,8 @@ mod tests {
                 "basename" => s(value::file_basename(p)),
                 "ext" => s(p.rsplit('.').next().unwrap_or("")),
                 "folder" => s(p.rsplit_once('/').map(|x| x.0).unwrap_or("")),
+                "tags" => self.note_prop(p, "tags").unwrap_or(list(vec![])),
+                "links" => list(self.note_prop(p, "lnk").into_iter().collect()),
                 _ => return None,
             })
         }
@@ -612,6 +614,60 @@ mod tests {
         assert_eq!(c("fd"), r#"Cannot find "month" on type File"#);
         assert_eq!(c("lm"), "2 5");
         assert_eq!(c("ofl"), "{}");
+    }
+
+    #[test]
+    fn bases_funcs_strings_numbers() {
+        check(&[
+            (r#"str.replace("o", "0")"#, ["Hell0 World", "", "", ""]),
+            (r#"str.replace(/o/g, "0")"#, ["Hell0 W0rld", "", "", ""]),
+            (r#""2024-01-31".replace(/(\d+)-(\d+)-(\d+)/, "$3.$2.$1")"#, ["31.01.2024"; 4]),
+            (r#"str.replace(/(?=l)l/g, "_")"#, ["unsupported regular expression", "unsupported regular expression", "", ""]),
+            (r#""a,b,,c".split(",")"#, ["a b c"; 4]),
+            (r#""a,b,,c".split(",", 2)"#, ["a b"; 4]),
+            (r#""a1b22c".split(/\d+/)"#, ["a b c"; 4]),
+            (r#"str.split(/(l)/).length"#, ["7", "1", "", ""]),
+            (r#"str.containsAll("H", "W")"#, ["[x]", "[ ]", "", ""]),
+            (r#"str.containsAny("x", "W")"#, ["[x]", "[ ]", "", ""]),
+            (r#""".containsAll()"#, ["[x]"; 4]),
+            (r#""10".containsAll(1.005)"#, [r#"Type error in "containsAll", parameter "values". Expected String, given Number."#; 4]),
+            (r#""a".containsAll(["l"])"#, [r#"Type error in "containsAll", parameter "values". Expected String, given List."#; 4]),
+            ("flt.toFixed(2)", ["2.50", "-0.50", "", ""]),
+            ("(1.005).toFixed(2)", ["1.00"; 4]), ("(0.5).toFixed(0)", ["1"; 4]), ("(-2.5).toFixed(0)", ["-3"; 4]),
+            ("(2.675).toFixed(2)", ["2.67"; 4]), ("(0).toFixed(2)", ["0.00"; 4]), ("(9.99).toFixed(1)", ["10.0"; 4]),
+            ("(1).toFixed(101)", ["toFixed() digits argument must be between 0 and 100"; 4]),
+            (r#"(10).toFixed("x")"#, [r#"Type error in "toFixed", parameter "precision". Expected Number, given String."#; 4]),
+            ("/^h/i.matches(str)", ["[x]", "[ ]", "", ""]),
+            (r#"/\d/.matches("abc")"#, ["[ ]"; 4]), ("(/l+/g).matches(null)", [""; 4]),
+            ("(/l+/g).matches(0.5)", [r#"Type error in "matches", parameter "value". Expected String, given Number."#; 4]),
+            ("random() < 1 && random() >= 0", ["[x]"; 4]),
+        ]);
+    }
+
+    #[test]
+    fn bases_funcs_lists_dates_files() {
+        check(&[
+            (r#"["b", "a", "B", 10, 9, "A"].sort()"#, ["9 10 a A b B"; 4]),
+            ("([1, [2, [3, [4]]]]).sort().reverse()", ["2\n3\n4\n1"; 4]),
+            (r#"[1, 1, "1", 2].unique()"#, ["1 1 2"; 4]),
+            ("([lst, lst]).unique().length", ["1"; 4]),
+            ("([1, [2, [3, [4]]]]).unique().length", ["2"; 4]),
+            ("lst.containsAll(1, 2)", ["[x]", "[ ]", "", ""]),
+            ("lst.containsAny(9, 3)", ["[x]", "[ ]", "", ""]),
+            ("([1, [2, [3, [4]]]]).containsAny([1])", ["[x]"; 4]),
+            ("([]).containsAll([])", ["[x]"; 4]), ("([]).containsAll(null)", ["[ ]"; 4]),
+            (r#"day.format("YYYY/MM/DD dddd")"#, ["2024/01/31 Wednesday", "2024/02/29 Thursday", "", ""]),
+            (r#"date("2000-01-01").relative()"#, ["27 years ago"; 4]),
+            ("file.asLink()", ["Fx/fx01.md", "Fx/fx02.md", "Fx/fx03.md", "Fx/fx05.md"]),
+            (r#"file.asLink("go")"#, ["go"; 4]),
+            (r#"file.hasProperty("lst")"#, ["[x]", "[x]", "[ ]", "[ ]"]),
+            (r#"file.hasTag("b")"#, ["[x]", "[ ]", "[ ]", "[ ]"]),
+            (r##"file.hasTag("#A", "zz")"##, ["[x]", "[ ]", "[ ]", "[ ]"]),
+            (r#"file.inFolder("Fx")"#, ["[x]"; 4]), (r#"file.inFolder("Fx/sub")"#, ["[ ]"; 4]),
+            (r#"file.hasLink(file("Fx/fx02.md"))"#, ["[x]", "[ ]", "[ ]", "[ ]"]),
+            (r#"link("Fx/fx02.md")"#, ["Fx/fx02.md"; 4]),
+            (r#"lnk.linksTo(file("Fx/fx01.md"))"#, ["[ ]", "[x]", "", ""]),
+        ]);
     }
 
     #[test]

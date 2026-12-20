@@ -13,7 +13,7 @@
 
 use std::rc::Rc;
 
-use super::super::time;
+use super::super::{collate, re, time};
 use super::eval::{js_str_to_num, Ev, Frame, R};
 use super::parse::Expr;
 use super::value::{self, str_view, to_text, Link, Value};
@@ -157,8 +157,26 @@ pub fn call_global(ev: &mut Ev, name: &str, a: &[Expr]) -> R {
         "html" => Ok(match &v[0] { Value::Null => Value::Null, x => Value::Html(Rc::from(to_text(&tz, x).as_str())) }),
         "icon" => Ok(match &v[0] { Value::Null => Value::Null, x => Value::Icon(Rc::from(to_text(&tz, x).as_str())) }),
         "image" => Ok(match &v[0] { Value::Null => Value::Null, x => Value::Image(Rc::from(to_text(&tz, x).as_str())) }),
+        "random" => Ok(Value::Num(random())),
         _ => unimpl(name),
     }
+}
+
+/// uniform in [0, 1): std's per-process random hasher keys over a counter
+/// (no RNG crate; not for cryptographic use)
+fn random() -> f64 {
+    use std::cell::Cell;
+    use std::hash::{BuildHasher, Hasher};
+    thread_local! {
+        static STATE: (std::collections::hash_map::RandomState, Cell<u64>) =
+            (std::collections::hash_map::RandomState::new(), Cell::new(0));
+    }
+    STATE.with(|(rs, n)| {
+        n.set(n.get().wrapping_add(1));
+        let mut h = rs.build_hasher();
+        h.write_u64(n.get());
+        (h.finish() >> 11) as f64 / (1u64 << 53) as f64
+    })
 }
 
 /// `number(v)` (FMT-53)
@@ -259,6 +277,28 @@ pub fn call_method(ev: &mut Ev, recv: Value, name: &str, a: &[Expr]) -> R {
             "values" => Ok(value::list(o.iter().map(|(_, x)| x.clone()).collect())),
             _ => unimpl(name),
         },
+        Value::Regex(r) => {
+            // matches(value)
+            let s = match &v[0] {
+                Value::Null => return Ok(Value::Null),
+                Value::Str(s) => s.to_string(),
+                x => return Err(type_err("matches", "value", "String", x)),
+            };
+            let jr = re::compile(&r.src, &r.flags)?;
+            Ok(Value::Bool(re::is_match(&jr, &s)))
+        }
+        Value::File(p) => file_method(ev, p, name, &v),
+        Value::Date { ms, time: t } if matches!(name, "format" | "relative") => {
+            let _ = t;
+            if name == "relative" {
+                if !time::valid(*ms) { return Ok(value::s("Invalid date")); }
+                let d = ev.env.now_ms() - ms;
+                let h = time::humanize(d);
+                return Ok(value::s(&if d >= 0.0 { format!("{h} ago") } else { format!("in {h}") }));
+            }
+            let f = match &v[0] { Value::Str(s) => s.to_string(), x => return Err(type_err("format", "format", "String", x)) };
+            Ok(value::s(&format_date(&tz, *ms, &f)))
+        }
         Value::Date { ms, time: t } => match name {
             "date" => {
                 if !time::valid(*ms) { return Ok(Value::Null); }
@@ -276,8 +316,95 @@ pub fn call_method(ev: &mut Ev, recv: Value, name: &str, a: &[Expr]) -> R {
         },
         Value::Link(l) => match name {
             "asFile" => Ok(ev.env.resolve(&l.target, &ev.row).map(|p| Value::File(Rc::from(p.as_str()))).unwrap_or(Value::Null)),
+            "linksTo" => {
+                let me = ev.env.resolve(&l.target, &ev.row);
+                let other = target_path(ev, &v[0]);
+                Ok(Value::Bool(me.is_some() && me == other))
+            }
             _ => unimpl(name),
         },
+        _ => unimpl(name),
+    }
+}
+
+/// `date.format(fmt)` via the moment-token formatter; invalid → "Invalid date"
+pub fn format_date(tz: &jiff::tz::TimeZone, ms: f64, f: &str) -> String {
+    if !time::valid(ms) { return "Invalid date".into(); }
+    let c = time::to_local(tz, ms);
+    let tm = crate::datefmt::Tm {
+        y: c.y,
+        mo: c.mo as u32,
+        d: c.d as u32,
+        h: c.h as u32,
+        mi: c.mi as u32,
+        s: c.s as u32,
+        ms: c.ms as u32,
+        off: (time::offset_at(tz, ms) / 60_000.0).round() as i32,
+        epoch_ms: ms as i64,
+    };
+    crate::datefmt::format(f, &tm)
+}
+
+/// vault path a File / Link / String argument refers to
+fn target_path(ev: &Ev, x: &Value) -> Option<String> {
+    match x {
+        Value::File(p) => Some(p.to_string()),
+        Value::Link(l) => ev.env.resolve(&l.target, &ev.row),
+        Value::Str(s) if ev.env.exists(s) => Some(s.to_string()),
+        Value::Str(s) => {
+            let t = s.trim().trim_start_matches("[[").trim_end_matches("]]");
+            let t = t.split('|').next().unwrap_or(t);
+            ev.env.resolve(t, &ev.row)
+        }
+        _ => None,
+    }
+}
+
+fn file_method(ev: &Ev, p: &Rc<str>, name: &str, v: &[Value]) -> R {
+    let tz = ev.tz().clone();
+    match name {
+        "asLink" => {
+            let display = match v.first() { None | Some(Value::Null) => None, Some(d) => Some(to_text(&tz, d)) };
+            Ok(Value::Link(Rc::new(Link { target: p.to_string(), display })))
+        }
+        "hasProperty" => {
+            let k = str_arg("hasProperty", "name", &v[0])?;
+            Ok(Value::Bool(ev.env.note_props(p).iter().any(|(x, _)| *x == k)))
+        }
+        "inFolder" => {
+            let f = str_arg("inFolder", "folder", &v[0])?;
+            let f = f.trim_matches('/');
+            let folder = p.rsplit_once('/').map(|x| x.0).unwrap_or("");
+            Ok(Value::Bool(f.is_empty() || folder == f || folder.starts_with(&format!("{f}/"))))
+        }
+        "hasTag" => {
+            let mut want = Vec::with_capacity(v.len());
+            for x in v {
+                want.push(str_arg("hasTag", "tags", x)?.trim_start_matches('#').to_lowercase());
+            }
+            let tags = match ev.env.file_prop(p, "tags") { Some(Value::List(l)) => l, _ => return Ok(Value::Bool(false)) };
+            let has = tags.iter().any(|t| {
+                let t = str_view(&tz, t);
+                let t = t.trim_start_matches('#').to_lowercase();
+                want.iter().any(|w| !w.is_empty() && (t == *w || t.starts_with(&format!("{w}/"))))
+            });
+            Ok(Value::Bool(has))
+        }
+        "hasLink" => {
+            if v[0].is_null() { return Ok(Value::Bool(false)); }
+            let want = target_path(ev, &v[0]);
+            let links = match ev.env.file_prop(p, "links") { Some(Value::List(l)) => l, _ => return Ok(Value::Bool(false)) };
+            let raw = match &v[0] { Value::Str(s) => Some(s.to_string()), Value::Link(l) => Some(l.target.clone()), _ => None };
+            let has = links.iter().any(|x| match x {
+                Value::Link(l) => {
+                    let r = ev.env.resolve(&l.target, p);
+                    (want.is_some() && r == want) || (r.is_none() && raw.as_deref() == Some(l.target.as_str()))
+                }
+                Value::File(f) => want.as_deref() == Some(&**f),
+                _ => false,
+            });
+            Ok(Value::Bool(has))
+        }
         _ => unimpl(name),
     }
 }
@@ -312,7 +439,87 @@ fn str_method(tz: &jiff::tz::TimeZone, recv: &Value, name: &str, v: &[Value]) ->
             let (b, e) = slice_bounds(u.len(), v, "slice")?;
             Ok(value::s(&String::from_utf16_lossy(&u[b..e.max(b)])))
         }
+        "containsAll" | "containsAny" => {
+            let mut hits = Vec::with_capacity(v.len());
+            for x in v { hits.push(s.contains(&str_arg(name, "values", x)?)); }
+            Ok(Value::Bool(if name == "containsAll" { hits.iter().all(|h| *h) } else { hits.iter().any(|h| *h) }))
+        }
+        "replace" => {
+            let rep = str_arg("replace", "replacement", &v[1])?;
+            match &v[0] {
+                Value::Str(p) => Ok(value::s(&re::replace_str(&s, p, &rep))),
+                Value::Regex(r) => {
+                    let jr = re::compile(&r.src, &r.flags)?;
+                    Ok(value::s(&re::replace(&jr, &s, &rep)))
+                }
+                x => Err(type_err("replace", "pattern", "String or RegExp", x)),
+            }
+        }
+        "split" => {
+            let limit = match v.get(1) {
+                None | Some(Value::Null) => usize::MAX,
+                Some(x) => {
+                    let n = num_arg("split", "limit", x)?;
+                    // ToUint32
+                    if !n.is_finite() { 0 } else { (n.trunc().rem_euclid(4_294_967_296.0)) as usize }
+                }
+            };
+            let parts: Vec<Value> = match &v[0] {
+                Value::Str(sep) => {
+                    let it: Vec<String> = if sep.is_empty() {
+                        s.chars().map(|c| c.to_string()).collect()
+                    } else {
+                        s.split(&**sep).map(str::to_string).collect()
+                    };
+                    it.into_iter().take(limit).map(|x| value::s(&x)).collect()
+                }
+                Value::Regex(r) => {
+                    let jr = re::compile(&r.src, &r.flags)?;
+                    re::split(&jr, &s, limit).into_iter().map(|x| x.map(|y| value::s(&y)).unwrap_or(Value::Null)).collect()
+                }
+                x => return Err(type_err("split", "separator", "String or RegExp", x)),
+            };
+            Ok(value::list(parts))
+        }
         _ => unimpl(name),
+    }
+}
+
+/// Number.prototype.toFixed: exact decimal expansion of the binary value,
+/// half away from zero (BASES-FMT-27 v2)
+pub fn to_fixed(x: f64, digits: f64) -> R {
+    let d = if digits.is_nan() { 0.0 } else { digits.trunc() };
+    if !(0.0..=100.0).contains(&d) { return Err("toFixed() digits argument must be between 0 and 100".into()); }
+    let d = d as usize;
+    if !x.is_finite() || x.abs() >= 1e21 { return Ok(value::s(&value::num_text(x))); }
+    let neg = x < 0.0;
+    // 1100 fractional digits cover every f64 exactly, so this never rounds
+    let full = format!("{:.1100}", x.abs());
+    let (ip, fp) = full.split_once('.').unwrap_or((&full, ""));
+    let mut digs: Vec<u8> = ip.bytes().chain(fp.bytes().take(d)).collect();
+    if fp.as_bytes().get(d).is_some_and(|c| *c >= b'5') {
+        let mut i = digs.len();
+        loop {
+            if i == 0 { digs.insert(0, b'1'); break; }
+            i -= 1;
+            if digs[i] == b'9' { digs[i] = b'0'; } else { digs[i] += 1; break; }
+        }
+    }
+    let il = digs.len() - d;
+    let mut out = String::new();
+    if neg { out.push('-'); }
+    out.push_str(std::str::from_utf8(&digs[..il]).unwrap_or("0"));
+    if d > 0 { out.push('.'); out.push_str(std::str::from_utf8(&digs[il..]).unwrap_or("")); }
+    Ok(value::s(&out))
+}
+
+/// strict element identity for unique(): same type and deep-equal value
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Num(x), Value::Num(y)) => x == y || (x.is_nan() && y.is_nan()),
+        (Value::List(x), Value::List(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| same(p, q)),
+        (Value::Date { ms: x, .. }, Value::Date { ms: y, .. }) => x == y,
+        _ => a == b,
     }
 }
 
@@ -341,6 +548,7 @@ fn num_method(x: f64, name: &str, v: &[Value]) -> R {
             let k = 10f64.powi(d as i32);
             Ok(Value::Num(half_up(x * k) / k))
         }
+        "toFixed" => to_fixed(x, num_arg("toFixed", "precision", &v[0])?),
         _ => unimpl(name),
     }
 }
@@ -362,6 +570,24 @@ fn list_method(tz: &jiff::tz::TimeZone, l: &Rc<Vec<Value>>, name: &str, v: &[Val
             let mut st: Vec<&Value> = l.iter().rev().collect();
             while let Some(x) = st.pop() {
                 match x { Value::List(y) => st.extend(y.iter().rev()), y => out.push(y.clone()) }
+            }
+            Ok(value::list(out))
+        }
+        "containsAll" | "containsAny" => {
+            // a single list argument is spread (BASES-FMT-60)
+            let want: &[Value] = match v { [Value::List(x)] => x, _ => v };
+            let has = |w: &Value| l.iter().any(|x| super::eval::loose_eq(tz, x, w));
+            Ok(Value::Bool(if name == "containsAll" { want.iter().all(has) } else { want.iter().any(has) }))
+        }
+        "sort" => {
+            let mut out = l.to_vec();
+            out.sort_by(|a, b| collate::cmp_values(tz, a, b));
+            Ok(value::list(out))
+        }
+        "unique" => {
+            let mut out: Vec<Value> = Vec::with_capacity(l.len());
+            for x in l.iter() {
+                if !out.iter().any(|y| same(x, y)) { out.push(x.clone()); }
             }
             Ok(value::list(out))
         }
@@ -402,4 +628,31 @@ fn obj_lambda(ev: &mut Ev, o: Rc<Vec<(String, Value)>>, name: &str, body: &Expr)
         if name == "map" { out.push((k.clone(), r)); } else if r.truthy() { out.push((k.clone(), x.clone())); }
     }
     Ok(Value::Obj(Rc::new(out)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bases_reverse_code_points() {
+        // D-7: reverse by code point, never splitting a surrogate pair
+        let tz = jiff::tz::TimeZone::UTC;
+        let r = |x: &str| str_method(&tz, &value::s(x), "reverse", &[]).unwrap();
+        assert_eq!(r("abc"), value::s("cba"));
+        assert_eq!(r("a😀b"), value::s("b😀a"));
+        assert_eq!(r("日本🚀"), value::s("🚀本日"));
+        assert_eq!(r(""), value::s(""));
+    }
+
+    #[test]
+    fn bases_to_fixed_exact() {
+        let t = |x: f64, d: f64| match to_fixed(x, d).unwrap() { Value::Str(s) => s.to_string(), _ => unreachable!() };
+        assert_eq!(t(1.005, 2.0), "1.00");
+        assert_eq!(t(-0.0001, 2.0), "-0.00");
+        assert_eq!(t(0.30000000000000004, 2.0), "0.30");
+        assert_eq!(t(1e21, 2.0), "1e+21");
+        assert_eq!(t(f64::MIN_POSITIVE, 100.0).len(), 102);
+        assert!(to_fixed(1.0, -1.0).is_err());
+    }
 }
