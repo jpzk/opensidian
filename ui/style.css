@@ -2311,6 +2311,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   /* #581: every digit one advance and a floor gap to the text, so "2." sits like "1." at any font size */
   font-variant-numeric: tabular-nums; padding-inline-end: 0.25em }
 .lp .li.ord > .lpre > .mk.lim::before { content: none }
+.lp .li:not(.ord) > .lpre > .mk.lim { text-align: end }   /* gh #635: a blank item keeps its marker folded with the caret at its end; the transparent "-" glyph sits at the END of the bullet box, so that caret is drawn right of the bullet (WebKit paints it at the glyph end) */
 .lp .tk:not(.ord) > .lpre > .mk.lim { display: none }                           /* a task row draws a checkbox, not a bullet */
 .lp .tk > .lpre > .mk.lim::before { content: none }
 /* the selector must out-specify `.lp input[type=checkbox]` above (0,2,1): an
