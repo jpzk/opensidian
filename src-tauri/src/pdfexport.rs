@@ -1161,29 +1161,100 @@ pub fn image_mime(bytes: &[u8], url: &str) -> &'static str {
     }
 }
 
+/// F1c: an address a PDF-export image fetch must never reach — loopback,
+/// RFC1918, link-local, ULA, CGNAT, unspecified, multicast/broadcast/reserved,
+/// and every v4-mapped (or v4-compatible) v6 address. NAT64 (64:ff9b::/96)
+/// is judged by the IPv4 address it embeds. Pure, so it is unit-tested.
+pub fn ip_blocked(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    fn v4(a: std::net::Ipv4Addr) -> bool {
+        let o = a.octets();
+        o[0] == 0 // 0.0.0.0/8 incl. unspecified
+            || o[0] == 10
+            || o[0] == 127
+            || (o[0] == 100 && (o[1] & 0xc0) == 64) // CGNAT 100.64/10
+            || (o[0] == 169 && o[1] == 254)
+            || (o[0] == 172 && (o[1] & 0xf0) == 16)
+            || (o[0] == 192 && o[1] == 168)
+            || o[0] >= 224 // multicast 224/4, reserved 240/4, broadcast
+    }
+    match ip {
+        IpAddr::V4(a) => v4(a),
+        IpAddr::V6(a) => {
+            let s = a.segments();
+            a.is_unspecified()
+                || a.is_loopback()
+                || (s[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || (s[0] & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
+                || (s[0] & 0xfe00) == 0xfc00 // ULA fc00::/7
+                || (s[0] & 0xff00) == 0xff00 // multicast
+                || (s[..5] == [0; 5] && (s[5] == 0xffff || s[5] == 0)) // v4-mapped / v4-compatible
+                || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && v4(std::net::Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8)))
+        }
+    }
+}
+
+/// F1b/F1c per-hop URL check for an export image: https only, no URL
+/// credentials, a host, and no blocked IP literal (the url crate already
+/// normalises 2130706433 / 0x7f.1 / [::ffff:…] forms to typed hosts).
+pub fn remote_url_check(u: &str) -> Result<url::Url, String> {
+    let p = url::Url::parse(u).map_err(|_| format!("PDF image: not a URL: {u:?}"))?;
+    if p.scheme() != "https" {
+        return Err(format!("PDF image: refused non-https URL {u}"));
+    }
+    if !p.username().is_empty() || p.password().is_some() {
+        return Err("PDF image: refused credentials in URL".into());
+    }
+    let blocked = match p.host() {
+        None => return Err("PDF image: refused URL without host".into()),
+        Some(url::Host::Ipv4(a)) => ip_blocked(a.into()),
+        Some(url::Host::Ipv6(a)) => ip_blocked(a.into()),
+        Some(url::Host::Domain(d)) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            d == "localhost" || d.ends_with(".localhost")
+        }
+    };
+    if blocked {
+        return Err(format!("PDF image: refused private/local host {u}"));
+    }
+    Ok(p)
+}
+
+/// A redirect hop: resolve Location against the current URL and run the
+/// same check, so a public https URL cannot bounce to http or a local address.
+pub fn remote_redirect_hop(cur: &url::Url, location: Option<&str>) -> Result<url::Url, String> {
+    let loc = location.ok_or("PDF image: redirect without Location")?;
+    let next = cur.join(loc).map_err(|_| "PDF image: bad redirect".to_string())?;
+    remote_url_check(next.as_str())
+}
+
+/// The address a hop actually connected to (libsoup's remote address, as
+/// text). Unknown or blocked => refuse: DNS rebinding cannot pass a name
+/// check and then land on a private address.
+pub fn remote_connected_check(addr: Option<&str>) -> Result<(), String> {
+    let a = addr.ok_or("PDF image: connected address unknown")?;
+    let ip: std::net::IpAddr = a
+        .parse()
+        .or_else(|_| a.parse::<std::net::SocketAddr>().map(|s| s.ip()))
+        .map_err(|_| format!("PDF image: unparsable connected address {a:?}"))?;
+    if ip_blocked(ip) {
+        return Err(format!("PDF image: refused connection to private/local address {ip}"));
+    }
+    Ok(())
+}
+
 /// Fetch a remote image for an explicit PDF export. Linux/libsoup 3 only.
-/// Egress: only http/https, no URL credentials, redirects checked per hop,
+/// Egress: https only, no URL credentials, no private/local address (URL
+/// literal and the connected address, on every redirect hop),
 /// timeout per I/O, whole-request deadline, byte cap while reading.
 #[cfg(target_os = "linux")]
 pub fn fetch_remote(url: &str, cap: u64) -> Result<Vec<u8>, String> {
     use std::time::{Duration, Instant};
     use soup::glib::translate::IntoGlib;
     use soup::prelude::*;
+    use soup::gio::prelude::*;
     crate::net_allowed("PDF export image")?;
-    let check = |u: &str| -> Result<url::Url, String> {
-        let p = url::Url::parse(u).map_err(|_| format!("PDF image: not a URL: {u:?}"))?;
-        if !matches!(p.scheme(), "http" | "https") {
-            return Err(format!("PDF image: refused non-http(s) URL {u}"));
-        }
-        if !p.username().is_empty() || p.password().is_some() {
-            return Err("PDF image: refused credentials in URL".into());
-        }
-        if p.host_str().is_none() {
-            return Err("PDF image: refused URL without host".into());
-        }
-        Ok(p)
-    };
-    let mut cur = check(url)?;
+    let mut cur = remote_url_check(url)?;
     let sess = soup::Session::new();
     sess.set_timeout(15);
     sess.set_idle_timeout(15);
@@ -1200,15 +1271,47 @@ pub fn fetch_remote(url: &str, cap: u64) -> Result<Vec<u8>, String> {
         sess.set_timeout(secs.clamp(1, 15) as u32);
         let msg = soup::Message::new("GET", cur.as_str()).map_err(|_| format!("PDF image: bad request URL {cur}"))?;
         msg.set_flags(soup::MessageFlags::NO_REDIRECT);
-        let stream = sess
-            .send(&msg, soup::gio::Cancellable::NONE)
-            .map_err(|e| format!("PDF image: {} — {e}", cur.host_str().unwrap_or("?")))?;
+        // F1c: judge the address this hop actually connects to, at CONNECTED —
+        // before TLS and before a single request byte — and cancel the send if
+        // it is private/local (a DNS answer cannot rebind past this).
+        let cancel = soup::gio::Cancellable::new();
+        let refused: std::rc::Rc<std::cell::RefCell<Option<String>>> = Default::default();
+        {
+            let (cancel, refused) = (cancel.clone(), refused.clone());
+            msg.connect_network_event(move |_, ev, io| {
+                if ev != soup::gio::SocketClientEvent::Connected {
+                    return;
+                }
+                let addr = io
+                    .downcast_ref::<soup::gio::SocketConnection>()
+                    .and_then(|c| c.remote_address().ok())
+                    .and_then(|a| a.downcast::<soup::gio::InetSocketAddress>().ok())
+                    .map(|a| a.address().to_str().to_string());
+                if let Err(e) = remote_connected_check(addr.as_deref()) {
+                    *refused.borrow_mut() = Some(e);
+                    cancel.cancel();
+                }
+            });
+        }
+        let sent = sess.send(&msg, Some(&cancel));
+        if let Some(e) = refused.borrow_mut().take() {
+            return Err(e);
+        }
+        let stream = sent.map_err(|e| format!("PDF image: {} — {e}", cur.host_str().unwrap_or("?")))?;
+        // and again on the finished message (covers a reused keep-alive connection)
+        let ra = msg
+            .remote_address()
+            .and_then(|a| a.downcast::<soup::gio::InetSocketAddress>().ok())
+            .map(|a| a.address().to_str().to_string());
+        if let Err(e) = remote_connected_check(ra.as_deref()) {
+            let _ = stream.close(soup::gio::Cancellable::NONE);
+            return Err(e);
+        }
         let code = msg.status().into_glib() as u32;
         if (300..400).contains(&code) && code != 304 {
             let loc = msg.response_headers().and_then(|h| h.one("Location")).map(|s| s.to_string());
             let _ = stream.close(soup::gio::Cancellable::NONE);
-            let loc = loc.ok_or_else(|| format!("PDF image: HTTP {code} without Location"))?;
-            cur = check(&cur.join(&loc).map_err(|_| "PDF image: bad redirect".to_string())?.to_string())?;
+            cur = remote_redirect_hop(&cur, loc.as_deref())?;
             continue;
         }
         if code != 200 {
@@ -1941,7 +2044,7 @@ mod tests {
                 got += v.len() as u64;
             }
         }
-        let caps = caps.into_inner();
+        let caps = caps.borrow().clone();
         assert!(caps.iter().all(|&c| c <= MAX_IMAGE_BYTES), "{caps:?}");
         assert_eq!(got, MAX_REMOTE_TOTAL_BYTES);
         assert_eq!(caps.iter().sum::<u64>(), MAX_REMOTE_TOTAL_BYTES, "{caps:?}");
@@ -1951,6 +2054,73 @@ mod tests {
         let mut b = RemoteBudget::new(true);
         assert!(b.fetch("https://h/x.png", &mut fetch_liar).is_none());
         assert!(b.fetch("https://h/y.png", &mut fetch_full).is_none());
+    }
+
+    #[test]
+    fn remote_fetch_is_https_only() {
+        assert!(remote_url_check("https://img.example/a.png").is_ok());
+        for u in ["http://img.example/a.png", "ftp://img.example/a.png", "file:///etc/passwd", "data:image/png;base64,AA", "javascript:alert(1)", "//img.example/a.png"] {
+            assert!(remote_url_check(u).is_err(), "{u} must be refused");
+        }
+        assert!(remote_url_check("https://u:p@img.example/a.png").is_err(), "credentials");
+    }
+
+    #[test]
+    fn private_loopback_link_local_ula_cgnat_and_v4_mapped_addresses_are_blocked() {
+        let blocked = [
+            "127.0.0.1", "127.255.0.9", "0.0.0.0", "0.1.2.3", "10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.1.1",
+            "169.254.169.254", "100.64.0.1", "100.127.255.255", "224.0.0.1", "239.1.2.3", "240.0.0.1", "255.255.255.255",
+            "::", "::1", "fe80::1", "febf::1", "fec0::1", "fc00::1", "fd12:3456::1", "ff02::1",
+            "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::ffff:8.8.8.8", "::127.0.0.1", "64:ff9b::a9fe:a9fe",
+        ];
+        for a in blocked {
+            assert!(ip_blocked(a.parse().unwrap()), "{a} must be blocked");
+        }
+        let public = ["8.8.8.8", "1.1.1.1", "100.63.255.255", "100.128.0.1", "172.15.255.255", "172.32.0.1", "192.167.1.1", "169.253.1.1", "223.255.255.254", "2606:4700::1111", "2001:db8::1", "64:ff9b::808:808"];
+        for a in public {
+            assert!(!ip_blocked(a.parse().unwrap()), "{a} must be allowed");
+        }
+        // literal hosts in the URL, in every spelling the url crate normalises
+        for u in [
+            "https://127.0.0.1/a.png", "https://2130706433/a.png", "https://0x7f.1/a.png", "https://017700000001/a.png",
+            "https://[::1]/a.png", "https://[::ffff:7f00:1]/a.png", "https://[::ffff:192.168.0.1]/a.png", "https://[fe80::1]/a.png",
+            "https://[fd00::1]/a.png", "https://169.254.169.254/latest/meta-data", "https://100.64.1.1/a.png", "https://localhost/a.png",
+            "https://LOCALHOST./a.png", "https://x.localhost/a.png", "https://0/a.png",
+        ] {
+            assert!(remote_url_check(u).is_err(), "{u} must be refused");
+        }
+        // the connected address (what libsoup reports after connecting) decides, not the name
+        assert!(remote_connected_check(Some("93.184.216.34")).is_ok());
+        assert!(remote_connected_check(Some("2606:2800:220:1::1")).is_ok());
+        for a in ["127.0.0.1", "10.1.2.3", "::1", "::ffff:127.0.0.1", "fe80::1", "fd00::5", "169.254.169.254", "192.168.0.1:443", "[::1]:443"] {
+            assert!(remote_connected_check(Some(a)).is_err(), "{a} must be refused");
+        }
+        assert!(remote_connected_check(None).is_err(), "unknown address fails closed");
+        assert!(remote_connected_check(Some("not-an-ip")).is_err());
+    }
+
+    #[test]
+    fn a_redirect_hop_to_http_or_a_private_address_is_refused() {
+        let cur = url::Url::parse("https://img.example/a/b.png").unwrap();
+        assert_eq!(remote_redirect_hop(&cur, Some("/c.png")).unwrap().as_str(), "https://img.example/c.png");
+        assert_eq!(remote_redirect_hop(&cur, Some("https://cdn.example/x.png")).unwrap().as_str(), "https://cdn.example/x.png");
+        for loc in [
+            "http://cdn.example/x.png", "//127.0.0.1/x.png", "https://127.0.0.1/x.png", "https://169.254.169.254/latest/meta-data",
+            "https://[::ffff:10.0.0.1]/x.png", "https://[fe80::1]/", "https://[fc00::1]/", "https://192.168.1.1/", "https://100.64.0.1/",
+            "https://localhost:8080/", "file:///etc/passwd", "https://u:p@cdn.example/x.png",
+        ] {
+            assert!(remote_redirect_hop(&cur, Some(loc)).is_err(), "redirect to {loc} must be refused");
+        }
+        assert!(remote_redirect_hop(&cur, None).is_err(), "redirect without Location");
+        // the live path uses these helpers on every hop, plus the connected-address check
+        let src = include_str!("pdfexport.rs");
+        let f = &src[src.find("pub fn fetch_remote(url").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        assert!(f.contains("let mut cur = remote_url_check(url)?;"));
+        assert!(f.contains("cur = remote_redirect_hop(&cur, loc.as_deref())?;"));
+        assert!(f.contains("soup::gio::SocketClientEvent::Connected"));
+        assert_eq!(f.matches("remote_connected_check(").count(), 2, "checked at CONNECTED and on the finished message");
+        assert!(f.contains("msg.set_flags(soup::MessageFlags::NO_REDIRECT);"), "libsoup must not follow redirects on its own");
     }
 
     #[test]

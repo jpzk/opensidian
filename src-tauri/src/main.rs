@@ -1015,7 +1015,7 @@ async fn pdf_info(v: State<'_, Vault>, path: String, otel: Option<perf::Ctx>) ->
 /* ---- PDF export ----------------------------------------------------------
    The modal in ui/pdfexport.js calls `export_pdf`. The note is read through
    vaultfs; local images come from the vault and remote images are fetched
-   only for this explicit export (http/https, capped, net_allowed). Rendering
+   only for this explicit export (https only, no private/local hosts, capped, net_allowed). Rendering
    and printing live in pdfexport.rs; the result is written beside the note
    as <name>.pdf through vaultfs::write_atomic. */
 
