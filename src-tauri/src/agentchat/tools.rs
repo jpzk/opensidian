@@ -396,7 +396,8 @@ impl Notify for AppNotify {
 #[cfg(target_os = "linux")]
 pub fn os_notify(title: &str, message: &str) {
     use soup::gio;
-    use soup::gio::glib::{self, ToVariant};
+    use soup::gio::glib;
+    use soup::gio::prelude::*;
     let (t, m) = (title.to_string(), message.to_string());
     // never on the caller's thread: a missing notification daemon must not stall the loop
     let _ = std::thread::Builder::new().name("agentchat-notify".into()).spawn(move || {
