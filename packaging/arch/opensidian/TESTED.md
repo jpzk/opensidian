@@ -1,19 +1,20 @@
 # Opensidian AUR package: clean-root test record
 
-## 0.9.9-1 (2026-12-20): NOT box-tested
+## 0.9.9-1 (2026-12-20): box-tested, all steps pass
 
-The `0.9.9-1` PKGBUILD has **not** been built, namcap'd, installed, launched or removed in a clean root. None of steps 01..04c ran for 0.9.9:
+Clean-root run of `test/01..04c` on the shared box (2026-12-20 17:41Z–18:30Z) for the PKGBUILD from commit `a0a139c1`. It used the same bootstrap, ALA snapshot and toolchain pins as 0.9.8-1 below (rust 1:1.99.1-1, webkit2gtk-4.1 2.54.2-1, gtk3 1:3.24.52-2, namcap 3.6.0-3). The bootstrap was streamed again and checked against the sha256 pin `0c9c97b7…b45c10` and the GPG signature (EDDSA key `3E80CA1A…54449A5C`).
 
-- Run 1 (13:36Z) failed at step 01 because of a bug in the test harness (the bootstrap upload went to the wrong file name, and the log polling used the wrong path). The package was never reached.
-- Run 2 (14:26Z) could not get a box lease: `dial tcp 100.94.62.95:8443: connect: connection timed out` (the box coordinator could not be reached; it was still down at 14:29Z).
+- **Bootstrap:** `BOOTSTRAP-OK` (182 base packages).
+- **Build:** `opensidian-0.9.9.tar.gz ... Passed` (verifysource). `makepkg rc=0`, `Finished making: opensidian 0.9.9-1`. `check()`: 35 suites, 1309 passed, 0 failed.
+  - `opensidian-0.9.9-1-x86_64.pkg.tar.zst` sha256 `9b5cec788666e43993ab544cfbd627250a2873e08bfa625f7b3a66dfc876740d`
+  - `opensidian-0.9.9.tar.gz` sha256 `81f06e245b85eef34cdc143b831831ebe93a36a0557a04fca140f67c1180e8f0` (22964849 B, same as PKGBUILD `sha256sums`)
+- **namcap:** `namcap PKGBUILD rc=0`, `namcap pkg rc=0`, 0 `E:` lines in both logs. The only `W:` is the known ld-linux unused-library false positive.
+- **.SRCINFO:** `makepkg --printsrcinfo` (stderr empty) is byte-identical to the committed `.SRCINFO` (diff rc=0, empty diff).
+- **Install:** `pacman -U rc=0`. Depends: cairo dbus gdk-pixbuf2 glib2 glibc gtk3 hicolor-icon-theme libgcc libsoup3 webkit2gtk-4.1. The package owns 26 files and `pacman -Qkk` shows 0 altered. `/usr/bin/opensidian` is executable (45,186,560 B). `desktop-file-validate /usr/share/applications/com.madewithtea.opensidian.desktop` rc=0.
+- **Launch:** on a display lease, the "Opensidian" window (1100x700) was mapped in 0.78 s. The process was still running after 12 s, and the screenshot shows the "Welcome to Opensidian" vault picker. Same test-only WebKit env as 0.9.8-1.
+- **Remove:** `pacman -R rc=0`, `pacman -Q` rc=1, 0 owned files left, no `/usr/bin/opensidian`, no .desktop file.
 
-What *was* checked for 0.9.9, without a build:
-
-- The tag `v0.9.9` points at `838cebb8` (the release commit). The tag archive was downloaded 3 times and all three sha256 sums match: `81f06e245b85eef34cdc143b831831ebe93a36a0557a04fca140f67c1180e8f0` (22964849 B).
-- `.SRCINFO` was edited by hand and checked field by field against the sourced PKGBUILD: all 21 fields match. `makepkg --printsrcinfo` was not run.
-- v0.9.8..v0.9.9 dependency review: no new `-sys` crates. `build.rs`, `profile.release` and `rust-toolchain.toml` are unchanged. The desktop file and icon paths used in `package()` (`com.madewithtea.*`) exist in the v0.9.9 tarball (checked from the tar listing). So `depends`/`makedepends` stay unchanged.
-
-The last real clean-root run is the 0.9.8-1 record below. Re-run `test/01..04c` (`W=/var/tmp/<dir>`; the version is read from the PKGBUILD) before relying on 0.9.9-1.
+Earlier attempts the same day did not reach the package: run 1 (13:36Z) failed on test-harness bugs (bootstrap upload file name, and a quoting bug in the background-step wrapper), and run 2 (14:26Z) found the box coordinator unreachable.
 
 ---
 
