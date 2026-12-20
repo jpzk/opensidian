@@ -126,12 +126,12 @@
         const l = this.viewsItem && this.viewsItem.querySelector(".text-button-label"); if (l) l.textContent = this.viewLabel();
         const c = this.countItem && this.countItem.querySelector(".text-button-label"); if (c) c.textContent = this.q ? this.countLabel() : "";
       }
-      setError(e) {
+      setError(e, quiet) {   // quiet: the caller publishes the change itself (first paint: after the frame)
         this.err = e || null;
         this.errEl.hidden = !e;
         this.errEl.textContent = e ? (e.line ? tx("bases-err-at", e.banner + " (line " + e.line + ", column " + e.col + ")", { text: e.banner, line: String(e.line), n: String(e.col) }) : e.banner) : "";
         this.tableHost.hidden = !!e;
-        changed();
+        if (!quiet) changed();
       }
       setNotice(s) { this.notice = s || null; this.noticeEl.hidden = !s; this.noticeEl.textContent = s || ""; }
       async load(p) {
@@ -141,6 +141,7 @@
         let meta;
         try { meta = await inv("bases_open", this.handle ? { path: p, handle: this.handle } : { path: p }); }
         catch (e) { if (seq === this.seq) { this.path = p; this.setError({ banner: tx("bases-err-open", "This base could not be opened: " + errText(e), { error: errText(e) }) }); } return; }
+        this.tm = { open: Math.round(now() - this.t0) };
         if (seq !== this.seq) return;
         this.path = p; this.handle = meta.handle; this.meta = meta;
         this.file = typeof deps.fileOf === "function" ? deps.fileOf(p) : null;
@@ -167,7 +168,7 @@
           const h = 30, vh = (this.tableHost.clientHeight || 800);
           const a = Math.max(0, Math.floor(keepTop / h) - 48), b = a + Math.ceil(vh / h) + 96;
           let q;
-          try { q = await this.ask(a, b, fresh); }
+          try { q = await this.ask(a, b, fresh); if (first && this.tm) { this.tm.query = Math.round(now() - this.t0); this.tm.srv = q && q.ms; } }
           catch (e) { if (seq === this.seq) this.setError({ banner: tx("bases-err-query", "This base could not be queried: " + errText(e), { error: errText(e) }) }); return; }
           if (seq !== this.seq) return;
           if (q.error) { this.setError(q.error); this.paintToolbar(); return; }
@@ -178,15 +179,15 @@
           } else if (this.notice && !first) { /* keep the notice until the next open */ }
           else this.setNotice(null);
           if (!this.viewName) this.viewName = q.view;
-          this.setError(null);
+          this.setError(null, first);
           this.q = q;
-          if (first) this.table.set(q); else { this.table.refresh(q); this.table.scrollTop(keepTop); }
+          if (first) { this.table.set(q); if (this.tm) this.tm.set = Math.round(now() - this.t0); } else { this.table.refresh(q); this.table.scrollTop(keepTop); }
           this.paintToolbar();
           if (first) {
             const t0 = this.t0;
             requestAnimationFrame(() => { if (seq === this.seq && this.firstMs === null) { this.firstMs = Math.round(now() - t0); changed(); } });
           }
-          changed();
+          if (!first) changed();   // first: the rAF above publishes once the rows are painted (no census build before the frame)
         };
         this.busy = run().finally(() => { this.busy = null; });
         await this.busy;
@@ -242,7 +243,8 @@
           "|d2=" + q("script").length + "/" + q("iframe,object,embed,frame").length + "/" + on + "/" + js +
           "|rows=" + rows.join(";") + "|top=" + Math.round(this.table.scrollTop()) + "|hd=" + Math.round(hr.top - vr.top) +
           "|w=" + (s.widths || []).join("/") + "|cols=" + cols.join(";") +
-          "|xy=" + Math.round(cr.x) + "," + Math.round(cr.y) + "," + Math.round(cr.width) + "," + Math.round(cr.height) + "]";
+          "|xy=" + Math.round(cr.x) + "," + Math.round(cr.y) + "," + Math.round(cr.width) + "," + Math.round(cr.height) +
+          "|tm=" + (t => t ? [t.open, t.query, t.srv, t.set].map(v => v == null ? "-" : v).join("/") : "-")(this.tm) + "/" + (lastWarm ? lastWarm.ms + (lastWarm.built ? "b" : "h") : "-") + "]";
       }
       async onClose() {
         views.delete(this);
@@ -259,7 +261,27 @@
       if (!views.size || tTouch) return;
       tTouch = setTimeout(() => { tTouch = 0; for (const v of [...views]) v.requery(true, false).catch(e => console.error("[bases] live:", e)); }, 60);
     }
+    /* §4.7 warm index (goal bases-p2b): the parsed table of the vault is built at idle — once after the plugin
+       loads, and again a while after an external change — so opening a base pays only the query of its view.
+       Main thread work in Rust (bases_warm); never while a base is open (its own live re-query builds it). */
+    let tWarm = 0, warmRescan = false;
+    function warmSoon(rescan, ms) {
+      if (!registered) return;
+      warmRescan = warmRescan || !!rescan;
+      clearTimeout(tWarm);
+      tWarm = setTimeout(() => {
+        tWarm = 0;
+        const go = () => {
+          if (!registered || views.size) { warmRescan = false; return; }
+          const r = warmRescan; warmRescan = false;
+          inv("bases_warm", { tz: tz(), rescan: r }).then(w => { lastWarm = w; }).catch(() => {});
+        };
+        if (typeof requestIdleCallback === "function") requestIdleCallback(go, { timeout: 2000 }); else go();
+      }, ms == null ? 1500 : ms);
+    }
+    let lastWarm = null;
     async function vaultChanged(c) {
+      if (c && !views.size) warmSoon(true);
       if (!views.size || !c) return;
       const f = c.files || {};
       const ren = new Map((f.renamed || []).map(r => [r[0], r[1]]));
@@ -321,7 +343,7 @@
       instance: { id: "bases", name: "Bases", description: "Open .base files as a table of your notes and files (read-only).", defaultOn: false },
       views: { [VIEW]: coreTag(leaf => new BasesView(leaf)) },
       net,
-      async load() { this._on = true; if (this.enabled) { register(); net.refresh(); } },
+      async load() { this._on = true; if (this.enabled) { register(); net.refresh(); warmSoon(false, 800); } },
       async unload() { unregister(); this._on = false; },
       async enable() { this.enabled = true; pref.set(true); sync(); await this.load(); changed(); },
       async disable() { this.enabled = false; pref.set(false); sync(); unregister(); changed(); },

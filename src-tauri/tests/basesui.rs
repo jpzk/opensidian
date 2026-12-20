@@ -115,6 +115,7 @@ function mkBases(be, files) {
     }
     if (cmd === "bases_query") { const q = be.q(a.from, a.to); if (a.view && a.view !== defView) q.missing = a.view; q.view = defView; return q; }
     if (cmd === "bases_close") return null;
+    if (cmd === "bases_warm") return { gen: 1, built: true, ms: 5 };   // goal bases-p2b: idle table warm
     if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
     throw new Error("unexpected " + cmd);
   };
@@ -235,7 +236,7 @@ await test("view: open, live re-query keeps scroll, D-5 reapply same handle, mis
   ok(v.toolbar.byClass("bases-toolbar-result-count")[0].textContent.indexOf("300 results") >= 0, "count in toolbar");
   eq(v.toolbar.children.map(c => c.className.split(" ")[1] || c.className), ["bases-toolbar-views-menu", "bases-toolbar-results-menu", "bases-toolbar-spacer", "bases-toolbar-sort-menu", "bases-toolbar-group-menu", "bases-toolbar-filter-menu", "bases-toolbar-properties-menu", "bases-toolbar-search", "bases-toolbar-new-item-menu"], "toolbar order (UI-7)");
   ok(/\[bases:Lib\/b\.base,All,300,\d+,\d+,/.test(v.census()), v.census());
-  ok(/ \[bsx:Lib\/b\.base\|fr=0\/0\/0\/0\|img=0\/0\|ph=0\/0\/0\/0\|d2=0\/0\/0\/0\|rows=\|top=0\|hd=0\|w=\d+\/\d+\/\d+\|cols=file_name;n;done\|xy=0,0,0,0\]/.test(v.census()), "[bsx:] probe " + v.census());
+  ok(/ \[bsx:Lib\/b\.base\|fr=0\/0\/0\/0\|img=0\/0\|ph=0\/0\/0\/0\|d2=0\/0\/0\/0\|rows=\|top=0\|hd=0\|w=\d+\/\d+\/\d+\|cols=file_name;n;done\|xy=0,0,0,0\|tm=\d+\/\d+\/(\d+|-)\/\d+\/(\d+[bh]|-)\]/.test(v.census()), "[bsx:] probe " + v.census());
   v.table.el.scrollTop = 900;
   log.length = 0;
   await B.vaultChanged(Object.assign(ch({}), { added: ["x"] }));

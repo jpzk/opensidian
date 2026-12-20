@@ -473,7 +473,31 @@ fn with_table<R>(root: &Path, snap: &Snapshot, tz: &str, now_ms: f64, f: impl Fn
     })
 }
 
+/// bases_warm (goal bases-p2b perf, SPEC §4.7 "warm index"): rescan the vault when asked (or on the
+/// first call) and build the parsed table of the current snapshot now, at idle, so the next open of a
+/// base pays only run_view + the window. Same thread-local cache as query (both run on the command
+/// thread). Returns {gen, built, ms}.
+pub fn warm(root: &Path, tz: &str, now_ms: f64, rescan: bool) -> J {
+    let t0 = std::time::Instant::now();
+    let mut st = lock();
+    let State { snaps, gen: counter, .. } = &mut *st;
+    if !snaps.contains_key(root) {
+        if snaps.len() >= SNAPS_MAX {
+            snaps.clear();
+        }
+        snaps.insert(root.to_path_buf(), Snapshot::default());
+    }
+    let snap = snaps.get_mut(root).unwrap();
+    if rescan || snap.gen == 0 {
+        snap.refresh(root, counter);
+    }
+    let built = TABLE.with(|c| !c.borrow().as_ref().is_some_and(|x| x.gen == snap.gen && x.tz == tz && x.root == root));
+    with_table(root, snap, tz, now_ms, |_| ());
+    json!({"gen": snap.gen, "built": built, "ms": (t0.elapsed().as_secs_f64() * 1000.0).round()})
+}
+
 pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
+    let t0 = std::time::Instant::now(); // "ms" = server time of this window (census breakdown, goal bases-p2b)
     let mut st = lock();
     let State { snaps, handles, gen: counter, .. } = &mut *st;
     if !snaps.contains_key(root) {
@@ -521,6 +545,7 @@ pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
     j["viewType"] = json!(def.views[view_ix].kind);
     j["missing"] = json!(missing);
     j["gen"] = json!(gen);
+    j["ms"] = json!((t0.elapsed().as_secs_f64() * 1000.0).round());
     j["error"] = J::Null;
     Ok(j)
 }
@@ -669,6 +694,45 @@ mod tests {
         assert!(query(&d, &ask(h, None, 0, 10)).unwrap()["error"]["banner"].is_string());
         close(h);
         assert!(query(&d, &ask(h, None, 0, 10)).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// goal bases-p2b (baseslive folder-move): a folder rename is ONE directory event; every row
+    /// under the old prefix must leave and come back, with the parsed-table cache in between.
+    #[test]
+    fn bases_live_folder_rename_and_back() {
+        let d = vault("dirmv");
+        fs::create_dir_all(d.join("L")).unwrap();
+        for n in ["a", "b", "c"] { fs::write(d.join(format!("L/{n}.md")), "---\nstatus: todo\n---\n").unwrap(); }
+        fs::write(d.join("L/g.txt"), "plain\n").unwrap();
+        fs::write(d.join("v.base"), "filters:\n  and:\n    - file.inFolder(\"L\")\nviews:\n  - type: table\n    name: All\n    filters:\n      or:\n        - status == \"todo\"\n        - file.ext != \"md\"\n    order: [file.name, status]\n").unwrap();
+        let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 4);
+        for round in 0..3 {
+            fs::rename(d.join("L"), d.join("L2")).unwrap();
+            let q = query(&d, &ask(h, None, 0, 10)).unwrap();
+            assert_eq!(q["count"], 0, "round {round}: L -> L2 empties the view {q}");
+            fs::rename(d.join("L2"), d.join("L")).unwrap();
+            let q = query(&d, &ask(h, None, 0, 10)).unwrap();
+            assert_eq!(q["count"], 4, "round {round}: L2 -> L fills it again {q}");
+        }
+        // a move into a subfolder and out again (prefix changes, names do not)
+        fs::create_dir_all(d.join("M")).unwrap();
+        fs::rename(d.join("L"), d.join("M/L")).unwrap();
+        assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 0);
+        fs::rename(d.join("M/L"), d.join("L")).unwrap();
+        assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 4);
+        close(h);
+        // bases_warm: builds once per snapshot generation, a rescan after a change builds again
+        let w = warm(&d, "UTC", 0.0, true);
+        let w2 = warm(&d, "UTC", 0.0, false);
+        assert_eq!((w2["built"].as_bool(), w2["gen"].as_u64()), (Some(false), w["gen"].as_u64()), "{w} {w2}");
+        fs::rename(d.join("L"), d.join("L3")).unwrap();
+        let w3 = warm(&d, "UTC", 0.0, true);
+        assert!(w3["built"].as_bool().unwrap() && w3["gen"] != w2["gen"], "{w3}");
+        let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 0, "warm table is the current one");
+        close(h);
         let _ = fs::remove_dir_all(&d);
     }
 
