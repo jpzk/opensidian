@@ -29,3 +29,14 @@ override: case, row, reason, deviation id.
   `1 result` — a recording artifact of the table extractor, not a row. The
   override keeps header + the one row unchanged. Not a deviation; flagged
   for review (no SPEC id).
+
+## fzx probe world (runner, not an override)
+
+Cases 1189 1190 1218 1221 1223 list every vault file (`533 results`). During
+that recording run the vault held, besides the 218 fixture files and the case
+file, the run's own probe `.base` files. The golden viewport (22 rows) shows
+`a-sum.base`, `b-formula.base`, `c-sort.base`, `fm01.base`..`fm09.base`; the
+other 302 probe names and the case file's name were not recorded. The runner
+(`FZX_ALL_FILES` in tests/bases_corpus.rs) synthesises them as
+`fm10.base`..`fm311.base` and `fzz-case.base` (placeholder content, names
+sorting after the viewport), so 218 + 3 + 311 + 1 = 533. Goldens unchanged.

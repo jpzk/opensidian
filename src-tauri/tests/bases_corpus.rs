@@ -114,6 +114,9 @@ fn vault_files() -> Vec<VaultFile> {
 
 fn vf(p: &str, s: &str) -> VaultFile { VaultFile { path: p.into(), ctime_ms: PROBED_MS, mtime_ms: PROBED_MS, bytes: s.as_bytes().to_vec() } }
 
+/// fzx cases whose view lists every vault file (count 533 in the golden)
+const FZX_ALL_FILES: [&str; 5] = ["1189", "1190", "1218", "1221", "1223"];
+
 /// world of one case: (files, this-path)
 fn world(id: &str, base: &str) -> (Vec<VaultFile>, String) {
     let n = &id[1..];
@@ -127,6 +130,21 @@ fn world(id: &str, base: &str) -> (Vec<VaultFile>, String) {
             for i in 0..30 { f.push(vf(&format!("Ox/q{i:02}.base", ), "views: []\n")); }
             let this = format!("Ox/q00.base");
             (f, this)
+        }
+        "1" if FZX_ALL_FILES.contains(&id) => {
+            // "all files" fzx cases (533 results): during that run the stock vault
+            // also held the run's own probe .base files. The golden viewport shows
+            // a-sum, b-formula, c-sort, fm01..fm09; the names of the other 302 probe
+            // files and of the case file itself were not recorded. They are
+            // synthesised here as fm10..fm311 + `fzz-case.base` (names that sort
+            // after the viewport) so the world matches the recorded count; no
+            // golden value is changed. See overrides/README.md "fzx probe world".
+            let mut f = vault_files();
+            for p in ["a-sum", "b-formula", "c-sort"] { f.push(vf(&format!("_fz/{p}.base"), "views: []\n")); }
+            for i in 1..=311 { f.push(vf(&format!("_fz/fm{i:02}.base"), "views: []\n")); }
+            let p = "_fz/fzz-case.base".to_string();
+            f.push(vf(&p, base));
+            (f, p)
         }
         "1" => { let mut f = vault_files(); let p = format!("_fz/{n}.base"); f.push(vf(&p, base)); (f, p) }
         _ => { let mut f = vault_files(); let p = format!("_fmt/corpus/{n}.base"); f.push(vf(&p, base)); (f, p) }
