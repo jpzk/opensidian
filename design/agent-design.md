@@ -317,6 +317,14 @@ Done.
   Stop while running.
 - Leaving a session does not stop it.
 - Strings: Fluent, ids `agc-*` in every locale.
+- Implementation (item 7): `ui/agentchat.js` + `ui/agentchat.css`; tab `#stab-agent` (hidden
+  while the core plugin is off, `agentchat_cfg_get.enabled`), pane `#pane-agent`, main.js
+  `SPANES.agent` → `__osAgentChat.show()`. The page keeps per-session view state only (items,
+  live text, running / waiting / unread) built from `agentchat:ev`; every decision is Rust's.
+  Assistant markdown goes through the Rust `render` command (raw HTML demoted to text); a link in
+  the log never navigates the webview (a wiki link opens its note). Delete asks inline (row turns
+  into Delete / Cancel). Census `[agc:<on>|<view>|n<rows>|r<running>|w<waiting>|u<unread>|
+  c<cards>|m<msgs>|<model>]` (census.js) for the harness phases.
 
 ## 7. Tests
 

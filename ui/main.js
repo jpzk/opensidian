@@ -1179,7 +1179,7 @@ $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
 };
-const SPANES = { files: "pane-files", search: "pane-search", bm: "pane-bm" };
+const SPANES = { files: "pane-files", search: "pane-search", bm: "pane-bm", agent: "pane-agent" };   // agent-core: the Agent view (ui/agentchat.js)
 function setPane(p) {
   sidePane = p;
   if (revealInfo) {                        // bmmenu: the reveal ring is a pointer, not a selection — a pane switch drops it
@@ -1193,6 +1193,7 @@ function setPane(p) {
   if (PVHOST) PVHOST.sideHide("left");    // plugin-views: a plugin view's pane in the left sidebar hides
   if (p === "search") $("sinput").focus();
   if (p === "bm") refreshBm();               // re-read: disk is the truth
+  if (p === "agent" && window.__osAgentChat) window.__osAgentChat.show();   // agent-core: list (or a new session when there is none)
   updateTitle();
 }
 
@@ -13467,6 +13468,7 @@ $("stab-files").onclick = () => setPane("files");
 $("collapsebtn").onclick = cmdToggleSide;
 $("stab-search").onclick = () => setPane("search");
 $("stab-bm").onclick = () => setPane("bm");
+$("stab-agent").onclick = () => setPane("agent");   // agent-core
 $("sinput").oninput = () => {              // debounce 60ms (was 150: sized for the disk-walking search; the index answers in ~1ms, the DOM for ~400 hits in a few ms)
   if (searchT0 < 0) searchT0 = perf.now();  // perf: first keystroke of this query
   otel.cancel(searchSp);                    // R18: a keystroke before the last one painted supersedes it
