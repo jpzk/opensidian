@@ -1,0 +1,12 @@
+# corpus case 104 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lie: 'lst.isEmpty()'
+views:
+  - type: table
+    name: Case 104
+    order:
+      - file.name
+      - formula.lie

@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0248
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g02965: '[.5]'
+  g02966: '5.'
+  g02967: '5. + 1'
+  g02968: '(5.).toString()'
+  g02969: '(5.) * 1'
+  g02970: '(5.).toFixed(2)'
+  g02971: '[5.]'
+  g02972: '1.'
+  g02973: '1. + 1'
+  g02974: '(1.).toString()'
+  g02975: '(1.) * 1'
+  g02976: '(1.).toFixed(2)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g02965
+      - formula.g02966
+      - formula.g02967
+      - formula.g02968
+      - formula.g02969
+      - formula.g02970
+      - formula.g02971
+      - formula.g02972
+      - formula.g02973
+      - formula.g02974
+      - formula.g02975
+      - formula.g02976

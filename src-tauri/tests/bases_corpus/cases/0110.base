@@ -1,0 +1,14 @@
+# corpus case 110 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  ls1: 'lst.sort()'
+  ls2: '["b", "a", "B", 10, 9, "A"].sort()'
+views:
+  - type: table
+    name: Case 110
+    order:
+      - file.name
+      - formula.ls1
+      - formula.ls2

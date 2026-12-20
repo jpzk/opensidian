@@ -1,0 +1,18 @@
+# corpus case 072 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  rd: 'flt.round()'
+  rd2: '3.14159.round(2)'
+  rdh: '(2.5).round()'
+  rdm: '(-2.5).round()'
+views:
+  - type: table
+    name: Case 072
+    order:
+      - file.name
+      - formula.rd
+      - formula.rd2
+      - formula.rdh
+      - formula.rdm

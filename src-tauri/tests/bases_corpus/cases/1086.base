@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0047
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f00553: 'str.contains()'
+  f00554: 'str.contains(0.5)'
+  f00555: 'str.contains(",")'
+  f00556: 'str.contains(",")'
+  f00557: 'num.contains()'
+  f00558: 'num.contains(0)'
+  f00559: 'num.contains(1, 0)'
+  f00560: 'num.contains(/l/)'
+  f00561: '(10).containsAll()'
+  f00562: '(10).containsAll(1, 0)'
+  f00563: '(10).containsAll(1.005)'
+  f00564: '(10).containsAll("o")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f00553
+      - formula.f00554
+      - formula.f00555
+      - formula.f00556
+      - formula.f00557
+      - formula.f00558
+      - formula.f00559
+      - formula.f00560
+      - formula.f00561
+      - formula.f00562
+      - formula.f00563
+      - formula.f00564

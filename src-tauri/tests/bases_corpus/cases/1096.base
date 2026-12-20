@@ -1,0 +1,20 @@
+# bases-fzx filter fuzz ft0053
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - and:
+          - not:
+              - 'nope'
+              - 'file.hasTag("a")'
+          - not:
+              - 'day.year == 2024'
+          - or:
+              - 'num * 2 > 10'
+              - 'num + 1 > 5'
+    order:
+      - file.name

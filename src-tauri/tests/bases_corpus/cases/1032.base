@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0223
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f02665: 'duration("1d").filter()'
+  f02666: 'duration("1d").filter(NaN)'
+  f02667: 'duration("1d").filter(/l/)'
+  f02668: 'duration("1d").filter("number")'
+  f02669: '(/l+/g).filter()'
+  f02670: '(/l+/g).filter(acc + value, 0)'
+  f02671: '(/l+/g).filter(true)'
+  f02672: '(/l+/g).filter(["l", "o"])'
+  f02673: '({"k": 1}).filter()'
+  f02674: '({"k": 1}).filter(1, 0)'
+  f02675: '({"k": 1}).filter(101)'
+  f02676: '({"k": 1}).filter([])'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f02665
+      - formula.f02666
+      - formula.f02667
+      - formula.f02668
+      - formula.f02669
+      - formula.f02670
+      - formula.f02671
+      - formula.f02672
+      - formula.f02673
+      - formula.f02674
+      - formula.f02675
+      - formula.f02676

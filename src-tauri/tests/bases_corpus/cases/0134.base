@@ -1,0 +1,26 @@
+# corpus case 134 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  fct: 'file.ctime.isType("date")'
+  fmt: 'file.mtime > date("2020-01-01")'
+  fsz: 'file.size > 0'
+  ftg: 'file.tags'
+  fln: 'file.links'
+  fem: 'file.embeds'
+  fpr: 'file.properties.num'
+  ffi: 'file.file.name'
+views:
+  - type: table
+    name: Case 134
+    order:
+      - file.name
+      - formula.fct
+      - formula.fmt
+      - formula.fsz
+      - formula.ftg
+      - formula.fln
+      - formula.fem
+      - formula.fpr
+      - formula.ffi

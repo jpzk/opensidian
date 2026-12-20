@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0234
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g02797: '-(-false)'
+  g02798: '-null'
+  g02799: '!null'
+  g02800: '-(null)'
+  g02801: '!!null'
+  g02802: '- -null'
+  g02803: '-(-null)'
+  g02804: '-["a", 3]'
+  g02805: '![]'
+  g02806: '-([])'
+  g02807: '!!["a", 3]'
+  g02808: '- -[1, 2]'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g02797
+      - formula.g02798
+      - formula.g02799
+      - formula.g02800
+      - formula.g02801
+      - formula.g02802
+      - formula.g02803
+      - formula.g02804
+      - formula.g02805
+      - formula.g02806
+      - formula.g02807
+      - formula.g02808

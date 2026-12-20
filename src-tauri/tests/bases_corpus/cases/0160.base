@@ -1,0 +1,14 @@
+# corpus case 160 (bases-fmt, raw). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+views:
+  - type: table
+    name: Case 160
+    order:
+      - file.name
+      - num
+      - flt
+    summaries:
+      num: Average
+      flt: Sum

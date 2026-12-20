@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch d 0118
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d01405: 'date("1900-03-01")'
+  d01406: 'date("1900-03-01").year'
+  d01407: 'date("1900-03-01") + "1d"'
+  d01408: 'date("1900-03-01") - "1d"'
+  d01409: 'date("1900-03-01").format("YYYY-MM-DD dddd")'
+  d01410: 'date("2038-01-19 03:14:08")'
+  d01411: 'date("2038-01-19 03:14:08").year'
+  d01412: 'date("2038-01-19 03:14:08") + "1d"'
+  d01413: 'date("2038-01-19 03:14:08") - "1d"'
+  d01414: 'date("2038-01-19 03:14:08").format("YYYY-MM-DD dddd")'
+  d01415: 'date("1582-10-10")'
+  d01416: 'date("1582-10-10").year'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d01405
+      - formula.d01406
+      - formula.d01407
+      - formula.d01408
+      - formula.d01409
+      - formula.d01410
+      - formula.d01411
+      - formula.d01412
+      - formula.d01413
+      - formula.d01414
+      - formula.d01415
+      - formula.d01416

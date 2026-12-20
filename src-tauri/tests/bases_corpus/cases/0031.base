@@ -1,0 +1,16 @@
+# corpus case 031 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  nowt: 'now().isType("date")'
+  tdy: 'today().hour'
+  tdz: 'today() > date("2024-01-01")'
+views:
+  - type: table
+    name: Case 031
+    order:
+      - file.name
+      - formula.nowt
+      - formula.tdy
+      - formula.tdz

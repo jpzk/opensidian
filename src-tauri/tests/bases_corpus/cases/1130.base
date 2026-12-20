@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch d 0088
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d01045: '(date("2024-10-27 02:30") + "1h").format("YYYY-MM-DD HH:mm:ss")'
+  d01046: 'date("2024-10-27 02:30") + "1h"'
+  d01047: '(date("2024-10-27 02:30") + "-1h").format("YYYY-MM-DD HH:mm:ss")'
+  d01048: 'date("2024-10-27 02:30") + "-1h"'
+  d01049: '(date("2024-10-27 02:30") + "24h").format("YYYY-MM-DD HH:mm:ss")'
+  d01050: 'date("2024-10-27 02:30") + "24h"'
+  d01051: '(date("2024-10-27 02:30") + "-24h").format("YYYY-MM-DD HH:mm:ss")'
+  d01052: 'date("2024-10-27 02:30") + "-24h"'
+  d01053: '(date("2024-10-27 02:30") + "1d").format("YYYY-MM-DD HH:mm:ss")'
+  d01054: 'date("2024-10-27 02:30") + "1d"'
+  d01055: '(date("2024-10-27 02:30") + "-1d").format("YYYY-MM-DD HH:mm:ss")'
+  d01056: 'date("2024-10-27 02:30") + "-1d"'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d01045
+      - formula.d01046
+      - formula.d01047
+      - formula.d01048
+      - formula.d01049
+      - formula.d01050
+      - formula.d01051
+      - formula.d01052
+      - formula.d01053
+      - formula.d01054
+      - formula.d01055
+      - formula.d01056

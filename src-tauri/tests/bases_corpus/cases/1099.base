@@ -1,0 +1,21 @@
+# bases-fzx filter fuzz ft0188
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - or:
+          - 'num == 10'
+          - and:
+              - '-num < 0'
+              - and:
+                  - 'str == ""'
+              - 'file.name > "fx05"'
+          - or:
+              - not:
+                  - '!num'
+    order:
+      - file.name

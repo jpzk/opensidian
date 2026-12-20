@@ -1,0 +1,16 @@
+# bases-fzx filter fuzz ft0298
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - not:
+          - 'file.hasTag("fx")'
+          - and:
+              - 'day.year == 2024'
+              - 'file.name.startsWith("fx0")'
+    order:
+      - file.name

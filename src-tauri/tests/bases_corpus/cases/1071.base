@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0036
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f00421: 'lnk.isEmpty()'
+  f00422: 'lnk.isEmpty("x", "y")'
+  f00423: 'lnk.isEmpty(0.5)'
+  f00424: 'lnk.isEmpty(1)'
+  f00425: 'tags.isEmpty()'
+  f00426: 'tags.isEmpty(-1)'
+  f00427: 'tags.isEmpty(value > 1)'
+  f00428: 'tags.isEmpty(",")'
+  f00429: 'obj.isEmpty()'
+  f00430: 'obj.isEmpty("fx02")'
+  f00431: 'obj.isEmpty("l")'
+  f00432: 'obj.isEmpty(",")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f00421
+      - formula.f00422
+      - formula.f00423
+      - formula.f00424
+      - formula.f00425
+      - formula.f00426
+      - formula.f00427
+      - formula.f00428
+      - formula.f00429
+      - formula.f00430
+      - formula.f00431
+      - formula.f00432

@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0028
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00325: '"0"'
+  g00326: '((("a" < note["str"]).repeat([7, 42][0])).toString() >= [if(42, 100, "Hello"), max([0, 2], -2.5)] * (max(3, null) != 0.2))'
+  g00327: 'file.name'
+  g00328: '((lst.slice(1234567.891).isType(7.title("-1")) != 007 * [2, 7]) == ("42" + 0.5 / !2.5 + (3.upper() < 0.2))).title()'
+  g00329: '["0", note.num][1]'
+  g00330: '((null.round(10) / 0.25.endsWith(0.25)) / (if(10, null, 0.2)).round())'
+  g00331: '(if((-(nope + 10) >= 7 - str), ((max(1234567.891, "a b")).contains()).isTruthy(if("A" && 007, number(10))), min("Hello".ceil(lst) || "Hello", (min(10, null)).reverse())) * max(note.num, 0.5) + 3.sort(note.num) + true.startsWith(3))'
+  g00332: 'if((("Hello" / -2.5 <= 1.5) + (-str - null)), (-(null == note["str"]) == (0.5 + 2).ceil()))'
+  g00333: '([ok.isTruthy(null) || true, number(false) != null || 0.2][-1] || (null != 0.2 < -(0.1)))'
+  g00334: 'if(((if(0.25 < -2.5, 0.25.isTruthy(2)) - str || true >= flt && 100) || ((num % note["str"]).endsWith() >= (![10, 7] * num * nope))), if((if(null, nope, 2.5) + !(1.5)) - if([2, 2], 0.1, note.num), !(max(null || 0.2, false == false)), if(([3, 3] / 3 * 1.5.upper()), if(if("a b", 0.25, -3), null * null), if(min(day, true), "0".map(), number([10, 0])))), (((3 % 1.5).endsWith(min("abc", 1234567.891))).abs([nope.startsWith(), 1234567.891 >= true]) < (if("-1" >= "abc", if("a", [1, 0]), num.endsWith()) == ok.trim(true))))'
+  g00335: 'min(min((max(false, 3) == 42 * -3), list(true).replace()), ((if(-3, lst, 0.5) < [7, 3]) >= list(10.upper(file.name))))'
+  g00336: 'min((1234567.891 - 42 * null), !(007.abs())) % ([7, 2] || note.num).toString(([7, 2]).round(null))'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00325
+      - formula.g00326
+      - formula.g00327
+      - formula.g00328
+      - formula.g00329
+      - formula.g00330
+      - formula.g00331
+      - formula.g00332
+      - formula.g00333
+      - formula.g00334
+      - formula.g00335
+      - formula.g00336

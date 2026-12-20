@@ -1,0 +1,14 @@
+# corpus case 015 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  un: '-num'
+  un2: '-(-flt)'
+views:
+  - type: table
+    name: Case 015
+    order:
+      - file.name
+      - formula.un
+      - formula.un2

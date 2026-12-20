@@ -1,0 +1,15 @@
+# bases-fzx filter fuzz ft0297
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - or:
+          - or:
+              - '-num < 0'
+              - 'day > "2024-06-01"'
+    order:
+      - file.name

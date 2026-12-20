@@ -1,0 +1,13 @@
+# corpus case 170 (bases-fmt, raw): unknown top-level + view keys, comments everywhere
+xyzUnknownTop: {keep: me}
+filters:
+  and:
+    - file.inFolder("Fx") # trailing comment
+# comment between keys
+views:
+  - type: table
+    name: Case 170
+    zzUnknownViewKey: 7
+    order:
+      - file.name
+      - num

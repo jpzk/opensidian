@@ -1,0 +1,14 @@
+# corpus case 131 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  br: 'note["num"]'
+  brs: 'note["str"]'
+views:
+  - type: table
+    name: Case 131
+    order:
+      - file.name
+      - formula.br
+      - formula.brs

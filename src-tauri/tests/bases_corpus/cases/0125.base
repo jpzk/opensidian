@@ -1,0 +1,20 @@
+# corpus case 125 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  ok1: 'obj.keys()'
+  ov: 'obj.values()'
+  oie: 'obj.isEmpty()'
+  osub: 'obj.k'
+  obr: 'obj["s"]'
+views:
+  - type: table
+    name: Case 125
+    order:
+      - file.name
+      - formula.ok1
+      - formula.ov
+      - formula.oie
+      - formula.osub
+      - formula.obr

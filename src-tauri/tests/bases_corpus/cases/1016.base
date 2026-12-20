@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0004
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00037: '!(((''x'' + -3 / 7 % (note.num == ok).startsWith(!"10")) - max(false >= "10", if(true, 1.5, false))))'
+  g00038: '!1'
+  g00039: '-(!(0.2 < str)) + -"true"'
+  g00040: '(if(min(!(number(false)), if(3.reverse(), "10".unique(), max("a", flt))), number((0.1 || "a").toString()))).slice(!note["str"])'
+  g00041: 'if(2, 0.2, 0.1) != lst < "-1"'
+  g00042: '[0.5, true][-1]'
+  g00043: '(list((day < -2.5 != 42)) + if("42" * num, !0.2, "-1" && 0.1))'
+  g00044: 'list((min((false - false < 0.1), (true <= "true").ceil()) >= (if(100, day, file.name) / 2.5) < if(day.round(null), "a" && 7, note.num % null)))'
+  g00045: '(if((null >= -2.5 && lst < day), ([2, 1] && "Hello").ceil(ok.length()), (list(-2.5)).flat()) != -(ok == 1.5) != ("a".isTruthy(false) <= note.num) < [2, 2] == 2.5)'
+  g00046: '(-10 > if((1 == -2.5 && 10), (-3 % 42 || file.name % 2.5), (if(1234567.891, -3, [10, 0])).contains()))'
+  g00047: '(number(10 && "a b") || note.num == 1.5) && ((007 - "-1").split() || min("abc", lst))'
+  g00048: '0.2 != null'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00037
+      - formula.g00038
+      - formula.g00039
+      - formula.g00040
+      - formula.g00041
+      - formula.g00042
+      - formula.g00043
+      - formula.g00044
+      - formula.g00045
+      - formula.g00046
+      - formula.g00047
+      - formula.g00048

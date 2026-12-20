@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0431
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05161: 'if(file)'
+  f05162: 'if(lnk)'
+  f05163: 'if("fx02")'
+  f05164: 'if("https://example.invalid/a.png")'
+  f05165: 'if("lucide-star")'
+  f05166: 'if("[[fx02]]")'
+  f05167: 'if("Fx/fx02.md")'
+  f05168: 'list()'
+  f05169: 'list(null)'
+  f05170: 'list(1)'
+  f05171: 'list("")'
+  f05172: 'list("x")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05161
+      - formula.f05162
+      - formula.f05163
+      - formula.f05164
+      - formula.f05165
+      - formula.f05166
+      - formula.f05167
+      - formula.f05168
+      - formula.f05169
+      - formula.f05170
+      - formula.f05171
+      - formula.f05172

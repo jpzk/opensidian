@@ -1,0 +1,16 @@
+# corpus case 056 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  rp: '"ab".repeat(3)'
+  rp0: '"ab".repeat(0)'
+  rpn: '"ab".repeat(-1)'
+views:
+  - type: table
+    name: Case 056
+    order:
+      - file.name
+      - formula.rp
+      - formula.rp0
+      - formula.rpn

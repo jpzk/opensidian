@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch m 0056
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  m03365_0: '7 <= 1.5 + 2 2.5 || false'
+  m03365_1: '7 <= 1.5 + 2 * 2.5 || false.'
+  m03370_0: '0 > > 0.1 + - 0 && 3 >= 0 / 3 < false'
+  m03370_1: '0 > 0.1 + - 0 && 3 >= 0 / 3 < false /'
+  m03374_0: '3 < 3 3 == 0.5 > - 10'
+  m03374_1: '3 < 3 == 0.5 > - 10.'
+  m03380_0: '2.5 <= 2 / - 1 =='
+  m03380_1: '2.5 <= 2 / - 1,'
+  m03391_0: '10 || - 0.5 + true )'
+  m03391_1: '10 || - 0.5 + true,'
+  m03398_0: '0.1 <= 1 <='
+  m03398_1: '> 0.1 <= 1 <= 10'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.m03365_0
+      - formula.m03365_1
+      - formula.m03370_0
+      - formula.m03370_1
+      - formula.m03374_0
+      - formula.m03374_1
+      - formula.m03380_0
+      - formula.m03380_1
+      - formula.m03391_0
+      - formula.m03391_1
+      - formula.m03398_0
+      - formula.m03398_1

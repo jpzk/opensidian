@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0055
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00649: 'flt'
+  g00650: '((((if(2, 7) % 0.25 - 1.5) / [2, 0][-1] * nope != 0.25)).length(if((-2.5).abs(), ''x'' != "0", file.name * lst) != "A" - 7) / ((2 * "-1" > !("42")) - 100 % ''x'') >= !007)'
+  g00651: '-"true"'
+  g00652: 'number(1234567.891) - null + nope'
+  g00653: 'if(note["str"] >= ok + -2.5, 007.abs().repeat(false || 10))'
+  g00654: 'nope'
+  g00655: '((number(max(if(0.1, 2), min("true", "42")))).length((007 * 0 / [3, 7] + 0 && list(42 <= [1, 1]))) > ("A" * day > 0.25) % -3 - true)'
+  g00656: 'list((-((-2.5 + "10").slice(0 || 0)) % if("10".slice(), note["str"] / null, min(100, false)) / 7 % "0"))'
+  g00657: '((min("-1", [2, 0])).reverse() * 007.slice())'
+  g00658: '0.25'
+  g00659: '[(number("".startsWith(nope)) != false < 7), ((''x'' == str >= ok)).slice()][1]'
+  g00660: 'if(min((null - [2, 10] == "a b"), (-3 + str - note["str"] * "42")), ((note["str"] && 0.1 != "a" == 2.5) % (note["str"] / false > max(10, "42")))) * ((if(null, 0.2, [3, 2]) >= min(2.5, "42"))).lower() <= ((ok + 0.5 - "a b") >= -("true" * lst))'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00649
+      - formula.g00650
+      - formula.g00651
+      - formula.g00652
+      - formula.g00653
+      - formula.g00654
+      - formula.g00655
+      - formula.g00656
+      - formula.g00657
+      - formula.g00658
+      - formula.g00659
+      - formula.g00660

@@ -1,0 +1,16 @@
+# corpus case 040 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  tr: 'str.isTruthy()'
+  trn: 'num.isTruthy()'
+  trl: 'lst.isTruthy()'
+views:
+  - type: table
+    name: Case 040
+    order:
+      - file.name
+      - formula.tr
+      - formula.trn
+      - formula.trl

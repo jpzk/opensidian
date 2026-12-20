@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0208
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f02485: 'str.round()'
+  f02486: 'str.round("o")'
+  f02487: 'str.round(0)'
+  f02488: 'str.round("o")'
+  f02489: 'num.round()'
+  f02490: 'num.round("YYYY")'
+  f02491: 'num.round(1.005)'
+  f02492: 'num.round("a")'
+  f02493: '(10).toFixed()'
+  f02494: '(10).toFixed(/l/)'
+  f02495: '(10).toFixed(/l/)'
+  f02496: '(10).toFixed("fx02")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f02485
+      - formula.f02486
+      - formula.f02487
+      - formula.f02488
+      - formula.f02489
+      - formula.f02490
+      - formula.f02491
+      - formula.f02492
+      - formula.f02493
+      - formula.f02494
+      - formula.f02495
+      - formula.f02496

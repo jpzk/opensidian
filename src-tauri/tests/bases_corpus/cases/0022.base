@@ -1,0 +1,18 @@
+# corpus case 022 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dur1: 'duration("1d")'
+  dur2: 'duration("2 hours")'
+  dur3: 'duration("1d") * 2'
+  dur4: 'duration("bad")'
+views:
+  - type: table
+    name: Case 022
+    order:
+      - file.name
+      - formula.dur1
+      - formula.dur2
+      - formula.dur3
+      - formula.dur4

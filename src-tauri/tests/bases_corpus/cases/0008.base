@@ -1,0 +1,20 @@
+# corpus case 008 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  prec: '1 + 2 * 3'
+  par: '(1 + 2) * 3'
+  div: '7 / 2'
+  mod: '7 % 3'
+  chain: '10 - 2 - 3'
+views:
+  - type: table
+    name: Case 008
+    order:
+      - file.name
+      - formula.prec
+      - formula.par
+      - formula.div
+      - formula.mod
+      - formula.chain

@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch d 0122
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d01453: 'date("2024-01-05T10:00:00+02:00").format("YYYY-MM-DD HH:mm:ss")'
+  d01454: 'date("2024-01-05T10:00:00.123")'
+  d01455: 'date("2024-01-05T10:00:00.123").format("YYYY-MM-DD HH:mm:ss")'
+  d01456: 'date("2024-02-30")'
+  d01457: 'date("2024-02-30").format("YYYY-MM-DD HH:mm:ss")'
+  d01458: 'date("2024-13-01")'
+  d01459: 'date("2024-13-01").format("YYYY-MM-DD HH:mm:ss")'
+  d01460: 'date("2024-00-10")'
+  d01461: 'date("2024-00-10").format("YYYY-MM-DD HH:mm:ss")'
+  d01462: 'date("Jan 5 2024")'
+  d01463: 'date("Jan 5 2024").format("YYYY-MM-DD HH:mm:ss")'
+  d01464: 'date("5 January 2024")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d01453
+      - formula.d01454
+      - formula.d01455
+      - formula.d01456
+      - formula.d01457
+      - formula.d01458
+      - formula.d01459
+      - formula.d01460
+      - formula.d01461
+      - formula.d01462
+      - formula.d01463
+      - formula.d01464

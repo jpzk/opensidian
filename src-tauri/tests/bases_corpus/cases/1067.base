@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0089
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g01057: 'list(10)'
+  g01058: '("" < 100 <= 7.reverse(false))'
+  g01059: 'day'
+  g01060: 'min(!(null == note["str"]), -(note["str"] * "Hello"))'
+  g01061: 'file.name'
+  g01062: '-2.5 == 10'
+  g01063: '!(list(((num * 0.5).endsWith()).startsWith((lst / false * "10"))))'
+  g01064: '((((''x'').split() == 1) >= 1 * "Hello").contains(([day < false, ok <= "-1"][0]).unique((if(2.5, 10, "10") > true)))).upper(("" * num < 0.5 >= -2.5) % false.title(7) && (min("10" + nope, null - "true")).flat(if(min(007, "a"), 1 - nope)))'
+  g01065: '!007'
+  g01066: '2.5'
+  g01067: 'if(-(if(0 + 0.2, false || 42)), [([num, "-1"][1]).repeat(-2.5 != "10"), min(null.unique(3), note.num % [1, 0])][1])'
+  g01068: '-3'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g01057
+      - formula.g01058
+      - formula.g01059
+      - formula.g01060
+      - formula.g01061
+      - formula.g01062
+      - formula.g01063
+      - formula.g01064
+      - formula.g01065
+      - formula.g01066
+      - formula.g01067
+      - formula.g01068

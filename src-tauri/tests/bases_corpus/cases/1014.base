@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0237
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g02833: '-(-{"a": 1})'
+  g02834: '-num'
+  g02835: '!str'
+  g02836: '-(ok)'
+  g02837: '!!nope'
+  g02838: '- -nope'
+  g02839: '-(-lst)'
+  g02840: '0'
+  g02841: '0 + 1'
+  g02842: '(0).toString()'
+  g02843: '(0) * 1'
+  g02844: '(0).toFixed(2)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g02833
+      - formula.g02834
+      - formula.g02835
+      - formula.g02836
+      - formula.g02837
+      - formula.g02838
+      - formula.g02839
+      - formula.g02840
+      - formula.g02841
+      - formula.g02842
+      - formula.g02843
+      - formula.g02844

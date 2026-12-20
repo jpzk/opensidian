@@ -1,0 +1,12 @@
+# corpus case 033 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  rnd: 'random() < 1 && random() >= 0'
+views:
+  - type: table
+    name: Case 033
+    order:
+      - file.name
+      - formula.rnd

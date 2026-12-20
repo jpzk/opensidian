@@ -1,0 +1,13 @@
+# corpus case 151 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+    - {"or": ["num > 5", "ok"]}
+views:
+  - type: table
+    name: Case 151
+    order:
+      - file.name
+      - num
+      - ok
+      - str

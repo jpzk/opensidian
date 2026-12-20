@@ -1,0 +1,17 @@
+# corpus case 167 (bases-fmt, raw). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+summaries:
+  avg3: 'values.mean().round(3)'
+  cnt: 'values.length'
+views:
+  - type: table
+    name: Case 167
+    order:
+      - file.name
+      - flt
+      - num
+    summaries:
+      flt: avg3
+      num: cnt

@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0253
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f03025: 'lnk.flat()'
+  f03026: 'lnk.flat(1e21)'
+  f03027: 'lnk.flat("fx02")'
+  f03028: 'lnk.flat(/l/)'
+  f03029: 'tags.flat()'
+  f03030: 'tags.flat(-2, -1)'
+  f03031: 'tags.flat("l")'
+  f03032: 'tags.flat(-2.5)'
+  f03033: 'obj.flat()'
+  f03034: 'obj.flat(2.5)'
+  f03035: 'obj.flat("o")'
+  f03036: 'obj.flat("string")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f03025
+      - formula.f03026
+      - formula.f03027
+      - formula.f03028
+      - formula.f03029
+      - formula.f03030
+      - formula.f03031
+      - formula.f03032
+      - formula.f03033
+      - formula.f03034
+      - formula.f03035
+      - formula.f03036

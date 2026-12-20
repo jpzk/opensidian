@@ -1,0 +1,20 @@
+# corpus case 011 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  eqn: 'num == 10'
+  eqs: 'num == "10"'
+  neq: 'num != 0'
+  gt: 'num > 3'
+  le: 'flt <= 0.1'
+views:
+  - type: table
+    name: Case 011
+    order:
+      - file.name
+      - formula.eqn
+      - formula.eqs
+      - formula.neq
+      - formula.gt
+      - formula.le

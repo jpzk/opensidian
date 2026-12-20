@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0019
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00217: '("Hello" < num != 007)'
+  g00218: '-3 || 0'
+  g00219: 'max((!0).join() > ([note.num.map(), 2.5.slice("true")][-1] > 0.1 % 0), ([max(note.num > false, ''x'' >= -2.5), -10][-1]).lower((null.upper() < true && ok) / (-null * [1, 3])))'
+  g00220: '"abc".trim()'
+  g00221: '(((!0.2).isTruthy() || if(true, 0, "0"))).slice((if(false, 100, null) < false < if(!2.5, null > 10, "a b" % null))) + ("0".floor().toFixed(1234567.891.repeat()) + lst + 1)'
+  g00222: 'if(007 / 0.2, 10 >= day)'
+  g00223: '(10 * null != if(str, 2, "42"))'
+  g00224: '(-day != [0, 2] / 10)'
+  g00225: 'flt'
+  g00226: '[1, 0]'
+  g00227: '((if((if("A", -2.5)).split(), "a".sort(007).ceil(ok != false), (str < file.name <= 0.1.split(42))) < -((0.1 && 2).ceil(file.name - -3)))).endsWith()'
+  g00228: '1 <= [10, 7]'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00217
+      - formula.g00218
+      - formula.g00219
+      - formula.g00220
+      - formula.g00221
+      - formula.g00222
+      - formula.g00223
+      - formula.g00224
+      - formula.g00225
+      - formula.g00226
+      - formula.g00227
+      - formula.g00228

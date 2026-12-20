@@ -1,0 +1,18 @@
+# bases-fzx not-list minimal fn08
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      or:
+        - not:
+            - and:
+                - 'true'
+                - 'true'
+            - and:
+                - 'true'
+                - 'false'
+    order:
+      - file.name

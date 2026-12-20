@@ -1,0 +1,12 @@
+# corpus case 026 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  img: 'image("Fx/none.png")'
+views:
+  - type: table
+    name: Case 026
+    order:
+      - file.name
+      - formula.img

@@ -1,0 +1,14 @@
+# corpus case 027 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  ic: 'icon("star")'
+  icx: 'icon("no-such-icon-zz")'
+views:
+  - type: table
+    name: Case 027
+    order:
+      - file.name
+      - formula.ic
+      - formula.icx

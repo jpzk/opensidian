@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0441
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05281: 'number("abc")'
+  f05282: 'number(date("2024-01-31"))'
+  f05283: 'number(duration("1d"))'
+  f05284: 'number(1, 2)'
+  f05285: 'number(1, 2, 3)'
+  f05286: 'number("a", 1)'
+  f05287: 'number([1, 2], 3)'
+  f05288: 'number(nope)'
+  f05289: 'number(str)'
+  f05290: 'number(num)'
+  f05291: 'number(lst)'
+  f05292: 'number(ok)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05281
+      - formula.f05282
+      - formula.f05283
+      - formula.f05284
+      - formula.f05285
+      - formula.f05286
+      - formula.f05287
+      - formula.f05288
+      - formula.f05289
+      - formula.f05290
+      - formula.f05291
+      - formula.f05292

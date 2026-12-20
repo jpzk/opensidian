@@ -1,0 +1,12 @@
+# corpus case 111 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lu: '[1, 1, "1", 2].unique()'
+views:
+  - type: table
+    name: Case 111
+    order:
+      - file.name
+      - formula.lu

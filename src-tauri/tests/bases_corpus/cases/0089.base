@@ -1,0 +1,12 @@
+# corpus case 089 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dcs: 'day < "2024-06-01"'
+views:
+  - type: table
+    name: Case 089
+    order:
+      - file.name
+      - formula.dcs

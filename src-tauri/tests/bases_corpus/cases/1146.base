@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch d 0110
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d01309: '(date("2024-03-11") - date("2024-03-10")).hours'
+  d01310: '(date("2024-03-11") - date("2024-03-10")).minutes'
+  d01311: '(date("2024-03-11") - date("2024-03-10")).days'
+  d01312: '(date("2024-03-11") - date("2024-03-10")).seconds'
+  d01313: '(date("2024-03-11") - date("2024-03-10"))'
+  d01314: '(date("2024-03-10") - date("2024-03-11")).hours'
+  d01315: '(date("2024-11-04") - date("2024-11-03")).hours'
+  d01316: '(date("2024-11-04") - date("2024-11-03")).minutes'
+  d01317: '(date("2024-11-04") - date("2024-11-03")).days'
+  d01318: '(date("2024-11-04") - date("2024-11-03")).seconds'
+  d01319: '(date("2024-11-04") - date("2024-11-03"))'
+  d01320: '(date("2024-11-03") - date("2024-11-04")).hours'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d01309
+      - formula.d01310
+      - formula.d01311
+      - formula.d01312
+      - formula.d01313
+      - formula.d01314
+      - formula.d01315
+      - formula.d01316
+      - formula.d01317
+      - formula.d01318
+      - formula.d01319
+      - formula.d01320

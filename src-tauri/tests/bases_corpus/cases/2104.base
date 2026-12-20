@@ -1,0 +1,14 @@
+# corpus case 104 (bases-fzu Q-SORT-1, pair bool-empty, DESC). notes in Sx/p104: bool.md "sv: true", empty.md "sv:" (empty value)
+filters:
+  and:
+    - file.inFolder("Sx/p104")
+    - file.ext == "md"
+views:
+  - type: table
+    name: S
+    order:
+      - file.name
+      - sv
+    sort:
+      - property: sv
+        direction: DESC

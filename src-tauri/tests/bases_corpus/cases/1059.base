@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0576
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f06901: '(/a).toString()'
+  f06902: '(/a).isTruthy()'
+  f06903: 'str.replace(/a, "_")'
+  f06904: 'str.split(/a).length'
+  f06905: '(/).matches("Hello")'
+  f06906: '(/).matches(str)'
+  f06907: '(/).toString()'
+  f06908: '(/).isTruthy()'
+  f06909: 'str.replace(/, "_")'
+  f06910: 'str.split(/).length'
+  f06911: '(//).matches("Hello")'
+  f06912: '(//).matches(str)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f06901
+      - formula.f06902
+      - formula.f06903
+      - formula.f06904
+      - formula.f06905
+      - formula.f06906
+      - formula.f06907
+      - formula.f06908
+      - formula.f06909
+      - formula.f06910
+      - formula.f06911
+      - formula.f06912

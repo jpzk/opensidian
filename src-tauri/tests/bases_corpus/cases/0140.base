@@ -1,0 +1,14 @@
+# corpus case 140 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  syn: '1 +'
+  syn2: '"unterminated'
+views:
+  - type: table
+    name: Case 140
+    order:
+      - file.name
+      - formula.syn
+      - formula.syn2

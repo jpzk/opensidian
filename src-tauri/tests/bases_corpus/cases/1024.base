@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0247
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g02953: '[-Infinity]'
+  g02954: 'NaN'
+  g02955: 'NaN + 1'
+  g02956: '(NaN).toString()'
+  g02957: '(NaN) * 1'
+  g02958: '(NaN).toFixed(2)'
+  g02959: '[NaN]'
+  g02960: '.5'
+  g02961: '.5 + 1'
+  g02962: '(.5).toString()'
+  g02963: '(.5) * 1'
+  g02964: '(.5).toFixed(2)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g02953
+      - formula.g02954
+      - formula.g02955
+      - formula.g02956
+      - formula.g02957
+      - formula.g02958
+      - formula.g02959
+      - formula.g02960
+      - formula.g02961
+      - formula.g02962
+      - formula.g02963
+      - formula.g02964

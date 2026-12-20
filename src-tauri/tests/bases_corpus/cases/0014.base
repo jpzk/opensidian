@@ -1,0 +1,14 @@
+# corpus case 014 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  p1: '!ok == false'
+  p2: 'num > 1 && num < 20 || ok'
+views:
+  - type: table
+    name: Case 014
+    order:
+      - file.name
+      - formula.p1
+      - formula.p2

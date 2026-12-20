@@ -1,0 +1,28 @@
+# bases-fzx filter fuzz ft0132
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - not:
+          - and:
+              - or:
+                  - or:
+                      - 'day > "2024-06-01"'
+                      - 'num % 2 == 0'
+                  - or:
+                      - 'day.year == 2024'
+                      - 'num + 1 > 5'
+                      - 'str.contains("e")'
+              - and:
+                  - not:
+                      - '"x".foo()'
+                      - 'null'
+                      - 'day.year == 2024'
+          - '"x".foo()'
+          - 'flt == -2.5'
+    order:
+      - file.name

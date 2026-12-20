@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0121
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g01441: 'ok - {"a": 1}'
+  g01442: 'lst - flt'
+  g01443: '7 * 7'
+  g01444: '2.5 * "abc"'
+  g01445: '-3 * "2.5"'
+  g01446: '007 * false'
+  g01447: '7 * null'
+  g01448: '0.2 * []'
+  g01449: '0 * nope'
+  g01450: '-2.5 * date("2024-01-31")'
+  g01451: '10 * /a+/i'
+  g01452: '1 * {"a": 1}'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g01441
+      - formula.g01442
+      - formula.g01443
+      - formula.g01444
+      - formula.g01445
+      - formula.g01446
+      - formula.g01447
+      - formula.g01448
+      - formula.g01449
+      - formula.g01450
+      - formula.g01451
+      - formula.g01452

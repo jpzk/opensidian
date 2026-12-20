@@ -1,0 +1,18 @@
+# corpus case 010 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dz: '1 / 0'
+  mz: '-1 / 0'
+  modneg: '-7 % 3'
+  zz: '0 / 0'
+views:
+  - type: table
+    name: Case 010
+    order:
+      - file.name
+      - formula.dz
+      - formula.mz
+      - formula.modneg
+      - formula.zz

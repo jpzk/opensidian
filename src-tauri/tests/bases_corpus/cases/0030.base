@@ -1,0 +1,18 @@
+# corpus case 030 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  mx: 'max(1, 5, 3)'
+  mn: 'min(1, 5, 3)'
+  mxs: 'max(num, flt)'
+  mx0: 'max()'
+views:
+  - type: table
+    name: Case 030
+    order:
+      - file.name
+      - formula.mx
+      - formula.mn
+      - formula.mxs
+      - formula.mx0

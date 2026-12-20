@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0421
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05041: 'lnk.matches()'
+  f05042: 'lnk.matches(2.5)'
+  f05043: 'lnk.matches("o")'
+  f05044: 'lnk.matches(100)'
+  f05045: 'tags.matches()'
+  f05046: 'tags.matches(20)'
+  f05047: 'tags.matches(null)'
+  f05048: 'tags.matches("Fx")'
+  f05049: 'obj.matches()'
+  f05050: 'obj.matches(0.5)'
+  f05051: 'obj.matches("Fx")'
+  f05052: 'obj.matches([])'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05041
+      - formula.f05042
+      - formula.f05043
+      - formula.f05044
+      - formula.f05045
+      - formula.f05046
+      - formula.f05047
+      - formula.f05048
+      - formula.f05049
+      - formula.f05050
+      - formula.f05051
+      - formula.f05052

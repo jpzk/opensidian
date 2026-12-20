@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0309
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f03697: 'lnk.time()'
+  f03698: 'lnk.time(value * 2)'
+  f03699: 'lnk.time(100)'
+  f03700: 'lnk.time("Fx")'
+  f03701: 'tags.time()'
+  f03702: 'tags.time("YYYY")'
+  f03703: 'tags.time(2)'
+  f03704: 'tags.time(value * 2)'
+  f03705: 'obj.time()'
+  f03706: 'obj.time("l", "L")'
+  f03707: 'obj.time("list")'
+  f03708: 'obj.time(1, 0)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f03697
+      - formula.f03698
+      - formula.f03699
+      - formula.f03700
+      - formula.f03701
+      - formula.f03702
+      - formula.f03703
+      - formula.f03704
+      - formula.f03705
+      - formula.f03706
+      - formula.f03707
+      - formula.f03708

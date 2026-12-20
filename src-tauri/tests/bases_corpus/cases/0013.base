@@ -1,0 +1,20 @@
+# corpus case 013 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  not: '!ok'
+  and: 'ok && num > 5'
+  or: 'ok || num > 5'
+  andv: 'str && num'
+  orv: 'str || "fallback"'
+views:
+  - type: table
+    name: Case 013
+    order:
+      - file.name
+      - formula.not
+      - formula.and
+      - formula.or
+      - formula.andv
+      - formula.orv

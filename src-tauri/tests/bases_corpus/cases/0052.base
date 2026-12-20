@@ -1,0 +1,14 @@
+# corpus case 052 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  sw: 'str.startsWith("He")'
+  ew: 'str.endsWith("ld")'
+views:
+  - type: table
+    name: Case 052
+    order:
+      - file.name
+      - formula.sw
+      - formula.ew

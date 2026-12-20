@@ -1,0 +1,16 @@
+# corpus case 004 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lst: '[1, 2, 3]'
+  nest: '[[1, 2], [3]]'
+  emp: '[]'
+views:
+  - type: table
+    name: Case 004
+    order:
+      - file.name
+      - formula.lst
+      - formula.nest
+      - formula.emp

@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0120
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f01429: 'lnk.trim()'
+  f01430: 'lnk.trim(",")'
+  f01431: 'lnk.trim(/l/)'
+  f01432: 'lnk.trim(value * 2)'
+  f01433: 'tags.trim()'
+  f01434: 'tags.trim("a")'
+  f01435: 'tags.trim([])'
+  f01436: 'tags.trim("")'
+  f01437: 'obj.trim()'
+  f01438: 'obj.trim(100)'
+  f01439: 'obj.trim("x", "y")'
+  f01440: 'obj.trim(value * 2)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f01429
+      - formula.f01430
+      - formula.f01431
+      - formula.f01432
+      - formula.f01433
+      - formula.f01434
+      - formula.f01435
+      - formula.f01436
+      - formula.f01437
+      - formula.f01438
+      - formula.f01439
+      - formula.f01440

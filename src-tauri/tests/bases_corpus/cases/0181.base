@@ -1,0 +1,27 @@
+# corpus case 181 (bases-fmt). DST Europe/Berlin: 2024-03-31 02:00->03:00, 2024-10-27 03:00->02:00. Run with TZ=Europe/Berlin (181.expected.tsv) and TZ=UTC (181.UTC.expected.tsv).
+filters:
+  and:
+    - file.inFolder("Fx")
+    - file.name == "fx01"
+formulas:
+  a1: 'date("2024-03-30 12:00") + "1d"'
+  a2: 'date("2024-03-30 12:00") + "24h"'
+  a3: 'date("2024-03-31 01:30") + "1h"'
+  a4: '(date("2024-03-31") - date("2024-03-30")).hours'
+  a5: '(date("2024-04-01") - date("2024-03-31")).hours'
+  b1: 'date("2024-10-26 12:00") + "1d"'
+  b2: 'date("2024-10-26 12:00") + "24h"'
+  b3: '(date("2024-10-28") - date("2024-10-27")).hours'
+views:
+  - type: table
+    name: Case 181
+    order:
+      - file.name
+      - formula.a1
+      - formula.a2
+      - formula.a3
+      - formula.a4
+      - formula.a5
+      - formula.b1
+      - formula.b2
+      - formula.b3

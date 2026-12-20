@@ -1,0 +1,12 @@
+# corpus case 103 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lfl: '[[1, [2]], [3]].flat()'
+views:
+  - type: table
+    name: Case 103
+    order:
+      - file.name
+      - formula.lfl

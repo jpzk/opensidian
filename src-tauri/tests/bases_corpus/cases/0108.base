@@ -1,0 +1,12 @@
+# corpus case 108 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lrv: '[1, 2, 3].reverse()'
+views:
+  - type: table
+    name: Case 108
+    order:
+      - file.name
+      - formula.lrv

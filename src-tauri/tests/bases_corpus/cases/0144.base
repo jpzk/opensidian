@@ -1,0 +1,16 @@
+# corpus case 144 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  wa: 'str.repeat("x")'
+  wb: 'num.lower()'
+  wc: 'str.slice()'
+views:
+  - type: table
+    name: Case 144
+    order:
+      - file.name
+      - formula.wa
+      - formula.wb
+      - formula.wc

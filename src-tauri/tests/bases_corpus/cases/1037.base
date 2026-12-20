@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0133
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g01585: '"" / num'
+  g01586: '"10" / 100'
+  g01587: '"2.5" / "abc"'
+  g01588: '"10" / "10"'
+  g01589: '"10" / false'
+  g01590: '" 3 " / null'
+  g01591: '"2.5" / [1, 2]'
+  g01592: '"10" / nope'
+  g01593: '"10" / date("2024-01-31")'
+  g01594: '"10" / /a+/i'
+  g01595: '"2.5" / {"a": 1}'
+  g01596: '"2.5" / str'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g01585
+      - formula.g01586
+      - formula.g01587
+      - formula.g01588
+      - formula.g01589
+      - formula.g01590
+      - formula.g01591
+      - formula.g01592
+      - formula.g01593
+      - formula.g01594
+      - formula.g01595
+      - formula.g01596

@@ -1,0 +1,14 @@
+# corpus case 141 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  miss: 'nosuchprop'
+  missm: 'nosuchprop + 1'
+views:
+  - type: table
+    name: Case 141
+    order:
+      - file.name
+      - formula.miss
+      - formula.missm

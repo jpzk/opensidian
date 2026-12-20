@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch d 0073
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d00865: 'date("2100-08-31") + "1y"'
+  d00866: '(date("2100-08-31") + "1y").format("YYYY-MM-DD HH:mm:ss")'
+  d00867: 'date("2100-08-31") + "-1y"'
+  d00868: '(date("2100-08-31") + "-1y").format("YYYY-MM-DD HH:mm:ss")'
+  d00869: 'date("2100-08-31") + "1d"'
+  d00870: '(date("2100-08-31") + "1d").format("YYYY-MM-DD HH:mm:ss")'
+  d00871: 'date("2100-08-31") + "-1d"'
+  d00872: '(date("2100-08-31") + "-1d").format("YYYY-MM-DD HH:mm:ss")'
+  d00873: 'date("2100-08-31") + "1w"'
+  d00874: '(date("2100-08-31") + "1w").format("YYYY-MM-DD HH:mm:ss")'
+  d00875: 'date("2100-08-31") + "12M"'
+  d00876: '(date("2100-08-31") + "12M").format("YYYY-MM-DD HH:mm:ss")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d00865
+      - formula.d00866
+      - formula.d00867
+      - formula.d00868
+      - formula.d00869
+      - formula.d00870
+      - formula.d00871
+      - formula.d00872
+      - formula.d00873
+      - formula.d00874
+      - formula.d00875
+      - formula.d00876

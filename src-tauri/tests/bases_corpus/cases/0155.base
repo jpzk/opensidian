@@ -1,0 +1,13 @@
+# corpus case 155 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+    - 'file.name == "fx01"'
+views:
+  - type: table
+    name: Case 155
+    order:
+      - file.name
+      - num
+      - ok
+      - str

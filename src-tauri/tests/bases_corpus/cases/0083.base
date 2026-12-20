@@ -1,0 +1,12 @@
+# corpus case 083 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  rel: 'date("2000-01-01").relative()'
+views:
+  - type: table
+    name: Case 083
+    order:
+      - file.name
+      - formula.rel

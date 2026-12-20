@@ -1,0 +1,18 @@
+# corpus case 032 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  n1: 'number("3.5")'
+  n2: 'number(true)'
+  n3: 'number("abc")'
+  n4: 'number(date("1970-01-02"))'
+views:
+  - type: table
+    name: Case 032
+    order:
+      - file.name
+      - formula.n1
+      - formula.n2
+      - formula.n3
+      - formula.n4

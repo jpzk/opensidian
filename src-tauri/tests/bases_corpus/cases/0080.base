@@ -1,0 +1,24 @@
+# corpus case 080 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  y: 'ts.year'
+  mo: 'ts.month'
+  d: 'ts.day'
+  h: 'ts.hour'
+  mi: 'ts.minute'
+  s: 'ts.second'
+  ms: 'ts.millisecond'
+views:
+  - type: table
+    name: Case 080
+    order:
+      - file.name
+      - formula.y
+      - formula.mo
+      - formula.d
+      - formula.h
+      - formula.mi
+      - formula.s
+      - formula.ms

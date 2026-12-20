@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0281
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f03361: 'lnk.unique()'
+  f03362: 'lnk.unique(true)'
+  f03363: 'lnk.unique("YYYY")'
+  f03364: 'lnk.unique(-1)'
+  f03365: 'tags.unique()'
+  f03366: 'tags.unique(1.005)'
+  f03367: 'tags.unique("fx02")'
+  f03368: 'tags.unique("x", "y")'
+  f03369: 'obj.unique()'
+  f03370: 'obj.unique(acc + value, 0)'
+  f03371: 'obj.unique(value > 1)'
+  f03372: 'obj.unique("x", "y")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f03361
+      - formula.f03362
+      - formula.f03363
+      - formula.f03364
+      - formula.f03365
+      - formula.f03366
+      - formula.f03367
+      - formula.f03368
+      - formula.f03369
+      - formula.f03370
+      - formula.f03371
+      - formula.f03372

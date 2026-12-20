@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0440
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05269: 'number(1)'
+  f05270: 'number("")'
+  f05271: 'number("x")'
+  f05272: 'number("<b>&''\"</b>")'
+  f05273: 'number([1, 2])'
+  f05274: 'number(true)'
+  f05275: 'number("10")'
+  f05276: 'number("1e3")'
+  f05277: 'number(" 42 ")'
+  f05278: 'number("0x10")'
+  f05279: 'number("-0")'
+  f05280: 'number("Infinity")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05269
+      - formula.f05270
+      - formula.f05271
+      - formula.f05272
+      - formula.f05273
+      - formula.f05274
+      - formula.f05275
+      - formula.f05276
+      - formula.f05277
+      - formula.f05278
+      - formula.f05279
+      - formula.f05280

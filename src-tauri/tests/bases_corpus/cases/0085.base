@@ -1,0 +1,18 @@
+# corpus case 085 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  m1: 'day + "1M"'
+  m2: 'date(day) + "1 month"'
+  y1: 'date(day) + "1y"'
+  m3: 'date(day) - "1M"'
+views:
+  - type: table
+    name: Case 085
+    order:
+      - file.name
+      - formula.m1
+      - formula.m2
+      - formula.y1
+      - formula.m3

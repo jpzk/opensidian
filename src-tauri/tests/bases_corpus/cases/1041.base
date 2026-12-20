@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0204
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f02437: 'date("2024-01-31").round()'
+  f02438: 'date("2024-01-31").round(101)'
+  f02439: 'date("2024-01-31").round(1)'
+  f02440: 'date("2024-01-31").round(100)'
+  f02441: 'duration("1d").round()'
+  f02442: 'duration("1d").round(/l/)'
+  f02443: 'duration("1d").round("a")'
+  f02444: 'duration("1d").round(value * 2)'
+  f02445: '(/l+/g).round()'
+  f02446: '(/l+/g).round(["l", "o"])'
+  f02447: '(/l+/g).round("number")'
+  f02448: '(/l+/g).round(0)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f02437
+      - formula.f02438
+      - formula.f02439
+      - formula.f02440
+      - formula.f02441
+      - formula.f02442
+      - formula.f02443
+      - formula.f02444
+      - formula.f02445
+      - formula.f02446
+      - formula.f02447
+      - formula.f02448

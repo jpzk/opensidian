@@ -1,0 +1,14 @@
+# corpus case 132 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  fa: 'num * 2'
+  fb: 'formula.fa + 1'
+views:
+  - type: table
+    name: Case 132
+    order:
+      - file.name
+      - formula.fa
+      - formula.fb

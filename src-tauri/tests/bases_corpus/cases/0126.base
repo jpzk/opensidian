@@ -1,0 +1,14 @@
+# corpus case 126 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  rxm: '/^h/i.matches(str)'
+  rxm2: '/\d/.matches("abc")'
+views:
+  - type: table
+    name: Case 126
+    order:
+      - file.name
+      - formula.rxm
+      - formula.rxm2

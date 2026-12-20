@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0419
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05017: 'duration("1d").matches()'
+  f05018: 'duration("1d").matches("list")'
+  f05019: 'duration("1d").matches(-1)'
+  f05020: 'duration("1d").matches(2)'
+  f05021: '(/l+/g).matches()'
+  f05022: '(/l+/g).matches(null)'
+  f05023: '(/l+/g).matches("list")'
+  f05024: '(/l+/g).matches(0.5)'
+  f05025: '({"k": 1}).matches()'
+  f05026: '({"k": 1}).matches("YYYY")'
+  f05027: '({"k": 1}).matches(-1)'
+  f05028: '({"k": 1}).matches(101)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05017
+      - formula.f05018
+      - formula.f05019
+      - formula.f05020
+      - formula.f05021
+      - formula.f05022
+      - formula.f05023
+      - formula.f05024
+      - formula.f05025
+      - formula.f05026
+      - formula.f05027
+      - formula.f05028

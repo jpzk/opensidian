@@ -1,0 +1,15 @@
+# bases-fzx not-list minimal fn15
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      not:
+        - not:
+            - '!num'
+            - 'file.hasTag("fx")'
+            - 'num + 1 > 5'
+    order:
+      - file.name

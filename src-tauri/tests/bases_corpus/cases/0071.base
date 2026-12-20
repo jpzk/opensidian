@@ -1,0 +1,12 @@
+# corpus case 071 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  nie: 'num.isEmpty()'
+views:
+  - type: table
+    name: Case 071
+    order:
+      - file.name
+      - formula.nie

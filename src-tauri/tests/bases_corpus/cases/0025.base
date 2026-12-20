@@ -1,0 +1,16 @@
+# corpus case 025 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  if3: 'if(ok, "yes", "no")'
+  if2: 'if(num > 5, "big")'
+  ifn: 'if(null, 1, 2)'
+views:
+  - type: table
+    name: Case 025
+    order:
+      - file.name
+      - formula.if3
+      - formula.if2
+      - formula.ifn

@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0337
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f04033: 'lnk.asLink()'
+  f04034: 'lnk.asLink(",")'
+  f04035: 'lnk.asLink(null)'
+  f04036: 'lnk.asLink(1)'
+  f04037: 'tags.asLink()'
+  f04038: 'tags.asLink([])'
+  f04039: 'tags.asLink("o")'
+  f04040: 'tags.asLink(1, 0)'
+  f04041: 'obj.asLink()'
+  f04042: 'obj.asLink(/l/)'
+  f04043: 'obj.asLink(0, 2)'
+  f04044: 'obj.asLink(value * 2)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f04033
+      - formula.f04034
+      - formula.f04035
+      - formula.f04036
+      - formula.f04037
+      - formula.f04038
+      - formula.f04039
+      - formula.f04040
+      - formula.f04041
+      - formula.f04042
+      - formula.f04043
+      - formula.f04044

@@ -1,0 +1,12 @@
+# corpus case 109 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lsl: '[1, 2, 3, 4].slice(1, 3)'
+views:
+  - type: table
+    name: Case 109
+    order:
+      - file.name
+      - formula.lsl

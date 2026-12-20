@@ -1,0 +1,12 @@
+# corpus case 122 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  url: 'lnk.startsWith("https")'
+views:
+  - type: table
+    name: Case 122
+    order:
+      - file.name
+      - formula.url

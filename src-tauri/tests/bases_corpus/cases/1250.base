@@ -1,0 +1,19 @@
+# bases-fzx not-list minimal fn10
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      not:
+        - or:
+            - not:
+                - and:
+                    - 'str.contains("e")'
+                    - 'file.hasTag("a")'
+                - and:
+                    - 'file.hasTag("a")'
+                    - 'day > "2024-06-01"'
+    order:
+      - file.name

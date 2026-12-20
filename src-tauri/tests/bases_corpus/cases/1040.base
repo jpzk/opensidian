@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0199
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f02377: 'num.floor()'
+  f02378: 'num.floor(2.5)'
+  f02379: 'num.floor("a")'
+  f02380: 'num.floor(1)'
+  f02381: '(10).round()'
+  f02382: '(10).round(NaN)'
+  f02383: '(10).round("YYYY")'
+  f02384: '(10).round(",")'
+  f02385: '(-7.5).round()'
+  f02386: '(-7.5).round(null)'
+  f02387: '(-7.5).round(/l/)'
+  f02388: '(-7.5).round(20)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f02377
+      - formula.f02378
+      - formula.f02379
+      - formula.f02380
+      - formula.f02381
+      - formula.f02382
+      - formula.f02383
+      - formula.f02384
+      - formula.f02385
+      - formula.f02386
+      - formula.f02387
+      - formula.f02388

@@ -1,0 +1,12 @@
+# bases-fzx filter fuzz fe0049
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+        - '!(tags.contains("a"))'
+    order:
+      - file.name

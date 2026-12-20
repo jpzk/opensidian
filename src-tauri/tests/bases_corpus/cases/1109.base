@@ -1,0 +1,37 @@
+# bases-fzx filter fuzz ft0224
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+      - and:
+          - and:
+              - or:
+                  - or:
+                      - 'num * 2 > 10'
+                  - not:
+                      - 'lst.length > 1'
+                      - 'lst.length > 1'
+          - or:
+              - and:
+                  - and:
+                      - '"x".foo()'
+                      - 'flt == -2.5'
+                      - 'flt == -2.5'
+                  - and:
+                      - 'ok'
+              - and:
+                  - 'str.length > 10'
+          - and:
+              - 'flt > 0'
+              - or:
+                  - 'ok.isTruthy()'
+                  - and:
+                      - 'file.hasTag("a")'
+                      - 'ok == "true"'
+                      - '-num < 0'
+    order:
+      - file.name

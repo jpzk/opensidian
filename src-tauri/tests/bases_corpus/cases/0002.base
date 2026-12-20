@@ -1,0 +1,18 @@
+# corpus case 002 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  int: '42'
+  flt: '2.50'
+  neg: '-3'
+  exp: '1e3'
+views:
+  - type: table
+    name: Case 002
+    order:
+      - file.name
+      - formula.int
+      - formula.flt
+      - formula.neg
+      - formula.exp

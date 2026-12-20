@@ -1,0 +1,14 @@
+# corpus case 102 (bases-fzu Q-SORT-1, pair bool-num, DESC). notes in Sx/p102: bool.md "sv: true", num.md "5"
+filters:
+  and:
+    - file.inFolder("Sx/p102")
+    - file.ext == "md"
+views:
+  - type: table
+    name: S
+    order:
+      - file.name
+      - sv
+    sort:
+      - property: sv
+        direction: DESC

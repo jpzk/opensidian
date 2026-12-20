@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0439
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05257: 'min(num)'
+  f05258: 'min(lst)'
+  f05259: 'min(ok)'
+  f05260: 'min(file)'
+  f05261: 'min(lnk)'
+  f05262: 'min("fx02")'
+  f05263: 'min("https://example.invalid/a.png")'
+  f05264: 'min("lucide-star")'
+  f05265: 'min("[[fx02]]")'
+  f05266: 'min("Fx/fx02.md")'
+  f05267: 'number()'
+  f05268: 'number(null)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05257
+      - formula.f05258
+      - formula.f05259
+      - formula.f05260
+      - formula.f05261
+      - formula.f05262
+      - formula.f05263
+      - formula.f05264
+      - formula.f05265
+      - formula.f05266
+      - formula.f05267
+      - formula.f05268

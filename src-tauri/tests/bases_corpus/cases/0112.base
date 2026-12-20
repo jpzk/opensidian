@@ -1,0 +1,16 @@
+# corpus case 112 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  i0: 'lst[0]'
+  i9: 'lst[9]'
+  im: 'lst[-1]'
+views:
+  - type: table
+    name: Case 112
+    order:
+      - file.name
+      - formula.i0
+      - formula.i9
+      - formula.im

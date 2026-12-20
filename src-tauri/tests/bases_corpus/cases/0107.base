@@ -1,0 +1,14 @@
+# corpus case 107 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lr: '[1, 2, 3, 4].reduce(acc + value, 0)'
+  lr2: '["x", "y"].reduce(acc + value, "")'
+views:
+  - type: table
+    name: Case 107
+    order:
+      - file.name
+      - formula.lr
+      - formula.lr2

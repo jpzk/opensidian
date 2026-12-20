@@ -1,0 +1,16 @@
+# corpus case 086 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dst1: 'ts + "1d"'
+  dst2: 'ts + "24h"'
+  dst3: '(ts + "1d").format("YYYY-MM-DD HH:mm")'
+views:
+  - type: table
+    name: Case 086
+    order:
+      - file.name
+      - formula.dst1
+      - formula.dst2
+      - formula.dst3

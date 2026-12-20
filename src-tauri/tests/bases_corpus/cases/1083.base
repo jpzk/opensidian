@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0365
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f04369: 'lnk.hasProperty()'
+  f04370: 'lnk.hasProperty(/l/g, "L")'
+  f04371: 'lnk.hasProperty("list")'
+  f04372: 'lnk.hasProperty(value > 1)'
+  f04373: 'tags.hasProperty()'
+  f04374: 'tags.hasProperty(1.005)'
+  f04375: 'tags.hasProperty(true)'
+  f04376: 'tags.hasProperty(2)'
+  f04377: 'obj.hasProperty()'
+  f04378: 'obj.hasProperty("fx02")'
+  f04379: 'obj.hasProperty(NaN)'
+  f04380: 'obj.hasProperty(100)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f04369
+      - formula.f04370
+      - formula.f04371
+      - formula.f04372
+      - formula.f04373
+      - formula.f04374
+      - formula.f04375
+      - formula.f04376
+      - formula.f04377
+      - formula.f04378
+      - formula.f04379
+      - formula.f04380

@@ -1,0 +1,18 @@
+# corpus case 021 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  d1: 'date("2024-01-31")'
+  d2: 'date("2024-01-31 13:45:00")'
+  d3: 'date("nope")'
+  dp: 'date(day)'
+views:
+  - type: table
+    name: Case 021
+    order:
+      - file.name
+      - formula.d1
+      - formula.d2
+      - formula.d3
+      - formula.dp

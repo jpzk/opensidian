@@ -1,0 +1,18 @@
+# corpus case 029 (bases-fmt). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  li1: 'list(1)'
+  li2: 'list([1, 2])'
+  li3: 'list(null)'
+  li4: 'list(lst)'
+views:
+  - type: table
+    name: Case 029
+    order:
+      - file.name
+      - formula.li1
+      - formula.li2
+      - formula.li3
+      - formula.li4

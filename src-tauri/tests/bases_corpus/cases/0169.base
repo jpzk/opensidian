@@ -1,0 +1,18 @@
+# corpus case 169 (bases-fmt, raw). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dbl: 'num * 2'
+views:
+  - type: table
+    name: Case 169
+    groupBy:
+      property: ok
+      direction: DESC
+    order:
+      - file.name
+      - num
+      - formula.dbl
+    summaries:
+      formula.dbl: Sum

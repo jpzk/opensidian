@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0488
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05845: '(4503599627370495.5).round(2)'
+  f05846: '(4503599627370495.5).round(-1)'
+  f05847: '(4503599627370495.5).round(20)'
+  f05848: '(4503599627370495.5).round(101)'
+  f05849: '(4503599627370495.5).toFixed(0)'
+  f05850: '(4503599627370495.5).toFixed(1)'
+  f05851: '(4503599627370495.5).toFixed(2)'
+  f05852: '(4503599627370495.5).toFixed(20)'
+  f05853: '(4503599627370495.5).toFixed(-1)'
+  f05854: '(4503599627370495.5).ceil()'
+  f05855: '(4503599627370495.5).floor()'
+  f05856: '(4503599627370495.5).abs()'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05845
+      - formula.f05846
+      - formula.f05847
+      - formula.f05848
+      - formula.f05849
+      - formula.f05850
+      - formula.f05851
+      - formula.f05852
+      - formula.f05853
+      - formula.f05854
+      - formula.f05855
+      - formula.f05856

@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch g 0008
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00085: '(min(max(-(!1234567.891), 7 - [7, 7] != number(0.25)), ((["true", 2.5]).ceil(if(100, nope)) + "0" - 0.1)) % if(min(if(number(lst), "Hello" != 1.5), (!"42").upper()), ("abc" <= 1234567.891 > note["str"]) == if("10".lower(100), 1234567.891 / 2, list(true)), !10))'
+  g00086: 'min(1, ''x'')'
+  g00087: '(number(number("a")).isType() != ((1234567.891 && 0.2 / 1.5) / [num / 7, false.replace(true)][1])).replace((if(2.5, "10", "Hello")).trim() - (-3).split() && 3.abs() / "Hello")'
+  g00088: '(if((num - null).reverse(), (("-1").toFixed(null) + file.name), !(0.25 <= 0.2))).join() > ((if(0.5 && 007, ok && 007)).toString((10.lower(flt) * str)) > -("a" >= "a b"))'
+  g00089: 'ok'
+  g00090: 'number((if(null >= -2.5, 0.toString()) % (lst >= flt >= num.title(42))))'
+  g00091: '(((''x'' + ok > "abc") >= "abc" >= -3) / 7.title() + note["str"] > 3 < ((-2.5).isTruthy(nope)).toFixed())'
+  g00092: '(null.lower() != 100).endsWith()'
+  g00093: '(0.5 != "A" / num - 1234567.891) + min(if(false, 10, 100), "Hello" * 007)'
+  g00094: '((false && 0.2 && [1234567.891, -3]) + 007 == false)'
+  g00095: '[number(-1234567.891), 0.5.startsWith() >= "10"]'
+  g00096: '0.5 <= ok'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00085
+      - formula.g00086
+      - formula.g00087
+      - formula.g00088
+      - formula.g00089
+      - formula.g00090
+      - formula.g00091
+      - formula.g00092
+      - formula.g00093
+      - formula.g00094
+      - formula.g00095
+      - formula.g00096

@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0197
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f02353: 'lnk.floor()'
+  f02354: 'lnk.floor(/l/g, "L")'
+  f02355: 'lnk.floor(0.5)'
+  f02356: 'lnk.floor(-1)'
+  f02357: 'tags.floor()'
+  f02358: 'tags.floor(0, 2)'
+  f02359: 'tags.floor("")'
+  f02360: 'tags.floor(1.005)'
+  f02361: 'obj.floor()'
+  f02362: 'obj.floor("number")'
+  f02363: 'obj.floor(2.5)'
+  f02364: 'obj.floor(0, 2)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f02353
+      - formula.f02354
+      - formula.f02355
+      - formula.f02356
+      - formula.f02357
+      - formula.f02358
+      - formula.f02359
+      - formula.f02360
+      - formula.f02361
+      - formula.f02362
+      - formula.f02363
+      - formula.f02364

@@ -1,0 +1,34 @@
+# bases-fzx fuzz batch f 0577
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f06913: '(//).toString()'
+  f06914: '(//).isTruthy()'
+  f06915: 'str.replace(//, "_")'
+  f06916: 'str.split(//).length'
+  f06917: '(/l/gimsuyd).matches("Hello")'
+  f06918: '(/l/gimsuyd).matches(str)'
+  f06919: '(/l/gimsuyd).toString()'
+  f06920: '(/l/gimsuyd).isTruthy()'
+  f06921: 'str.replace(/l/gimsuyd, "_")'
+  f06922: 'str.split(/l/gimsuyd).length'
+  f06923: '(/l/x).matches("Hello")'
+  f06924: '(/l/x).matches(str)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f06913
+      - formula.f06914
+      - formula.f06915
+      - formula.f06916
+      - formula.f06917
+      - formula.f06918
+      - formula.f06919
+      - formula.f06920
+      - formula.f06921
+      - formula.f06922
+      - formula.f06923
+      - formula.f06924
