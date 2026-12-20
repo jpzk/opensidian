@@ -20,7 +20,7 @@
 
 use super::lex::{lex, Tok, Token};
 
-pub const NEST_MAX: usize = 200;
+pub const NEST_MAX: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinOp { Eq, Ne, Lt, Le, Gt, Ge, Add, Sub, Mul, Div, Mod }
@@ -261,7 +261,7 @@ mod tests {
         assert!(parse(&bangs).is_err());
         let calls = format!("x{}", ".a()".repeat(100_000));
         assert!(parse(&calls).is_err());
-        let ix = format!("x{}", "[0]".repeat(150));
+        let ix = format!("x{}", "[0]".repeat(60));
         assert!(parse(&ix).is_ok());
     }
 }

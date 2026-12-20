@@ -160,7 +160,10 @@ mod tests {
 
     #[test]
     fn bases_lex_numbers() {
-        assert_eq!(toks("42 2.50 .5 5. 00.5"), vec![Tok::Num(42.0), Tok::Num(2.5), Tok::Num(0.5), Tok::Num(5.0), Tok::Num(0.5)]);
+        for (s, v) in [("42", 42.0), ("2.50", 2.5), (".5", 0.5), ("5.", 5.0), ("00.5", 0.5)] {
+            assert_eq!(toks(s), vec![Tok::Num(v)], "{s}");
+        }
+        assert_eq!(toks("1 + .5"), vec![Tok::Num(1.0), Tok::P("+"), Tok::Num(0.5)]);
         assert!(lex("1e3").is_err());
         assert!(lex("0x10").is_err());
         assert!(lex("1_000").is_err());
