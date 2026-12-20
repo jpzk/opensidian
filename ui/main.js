@@ -2429,6 +2429,11 @@ async function bmOpenPath(p, ev) {
     try { ls = (await inv("excal_io", { op: "list" })) || []; } catch (_) {}
     return ls.includes(p) ? openExcal(p, ev) : gone();
   }
+  if (bsOpens(p)) {                        // goal bases-p2: a bookmarked .base opens the table view (bases_list = what the explorer paints)
+    let ls = [];
+    try { ls = (await inv("bases_list")) || []; } catch (_) {}
+    return ls.includes(p) ? openBase(p, ev) : gone();
+  }
   let f = null;
   try { f = PLG && PLG.app.vault.getAbstractFileByPath(p); } catch (_) {}
   if (!f) return gone();
@@ -2906,7 +2911,7 @@ function treeMultiMenu(e, path) {
    o (tab only): { hdr, rename, move, typeRows, midRows } — the tab menu's own verbs for its view (a note tab renames in
    its header and moves through the in-place folder list, and adds its note-only rows). */
 const fmKind = p => /\.md$/i.test(p) ? "md" : /\.canvas$/i.test(p) ? "canvas" : "file";
-const fmOpener = p => Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
+const fmOpener = p => Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : bsOpens(p) ? openBase : null;   // goal bases-p2: a .base opens the table view while Bases is on
 /* #611 Make a copy for every non-canvas file (a canvas keeps cvCopy): copy_file = binary-safe copy to stock's
    "<name> 1.<ext>" next to it; then the tree lists it and it opens where this app has a view for its type. */
 async function fmCopy(p) {
@@ -7315,6 +7320,18 @@ function showEmptyLeaf(g) {
     g.emptyEl.append(box);
     g.content.append(g.emptyEl);
   }
+  /* goal bases-p2 BASES-UI-54: "New base" right after the new-note action, only while Bases is on (built or
+     dropped on every show: an absent action is not in the DOM, so the [escur:] census and drivers see what is painted) */
+  const box = g.emptyEl.querySelector(".empty-state-container"), nb = box && box.querySelector('[data-act="newbase"]');
+  if (box && basesOn() && !nb) {
+    const a = document.createElement("div");
+    a.className = "empty-state-action";
+    a.dataset.act = "newbase";
+    a.textContent = I18N.m("New base");
+    a.onclick = e => { e.stopPropagation(); focusGroup(g); cmdNewBase().catch(err => console.error("[bases] new:", err)); };
+    const first = box.querySelector('[data-act="new"]');
+    if (first) first.after(a); else box.prepend(a);
+  } else if (nb && !basesOn()) nb.remove();
   g.emptyEl.hidden = false;
 }
 /* #242: closing the empty leaf (its close glyph, Ctrl+W, the empty state's Close). Stock leaves the
@@ -8256,8 +8273,8 @@ function fileRow(p, depth) {
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
   row.oncontextmenu = e => fileMenu(e, p);   // #611: the one file menu (goal fh098 FR-ENTRY-05)
-  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
-  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
+  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else if (bsOpens(p)) openBase(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
+  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : bsOpens(p) ? openBase : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
   return row;
 }
@@ -9035,6 +9052,9 @@ async function refreshTree() {
   // opens, as .canvas with Canvas off); a row opens the core view (fileRow)
   exTreeOn = excalOn();
   const excalP = exTreeOn ? inv("excal_io", { op: "list" }).catch(() => []) : Promise.resolve([]);
+  // goal bases-p2 BASES-UI-5: .base files are listed (BASE tag) while the Bases core plugin is on
+  bsTreeOn = basesOn();
+  const basesP = bsTreeOn ? inv("bases_list").catch(() => []) : Promise.resolve([]);
   const [folders, notes, imgs] =
     await Promise.all([inv("list_folders"), inv("list_notes"), inv("list_images")]);
   notesCache = notes;
@@ -9051,7 +9071,8 @@ async function refreshTree() {
   if (CANVAS && CANVAS.isRegistered()) { try { canvases = await inv("canvas_io", { op: "list", path: "" }); } catch (_) { canvases = []; } }
   // goal cv-journeys: images + PDFs (list_images) and audio / video (canvas_io media) are listed too, as stock does
   const excals = await excalP;
-  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : [])])];
+  const bss = await basesP;
+  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : []), ...(Array.isArray(bss) ? bss : [])])];
   treeOthers = others;
   if (ExplorerSort.timeBased(feSort) && !feTimesOk) await feLoadTimes();   // #626: a time order needs the times before the rows
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n") + "\0" + feSort + "\0" + (feLang() || "");   // #626: the name collation follows the UI language
@@ -9740,6 +9761,7 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
 let qsFiles = [];
 async function qsOpenFile(p, ev, how) {
   if (/\.excalidraw$/i.test(p) && excalOn()) return openExcal(p, ev, how);   // goal excal-core: a plain drawing opens in the core view
+  if (bsOpens(p)) return openBase(p, ev, how);   // goal bases-p2: a .base opens the table view while Bases is on (off: File recovery, below)
   if (Ed.isPdf(p)) return openPdf(p, ev, how);
   if (Ed.isImg(p)) return openImage(p, ev, how);
   if (Ed.isAudio(p)) return openAudio(p, ev, how);
@@ -10258,7 +10280,7 @@ let BASES = null;
         imgSrc: p => (Ed.mediaOn && !Ed.mediaOn()) ? null : Ed.imgSrc(p),
         // BASES-UI-45: click = this tab, Ctrl/Cmd (or middle) = new tab, Ctrl/Cmd+Alt = split right
         open: (p, ev) => basesOpenPath(p, ev).catch(e => console.error("[bases] open:", e)),
-        changed: () => { updateTitle(); bsRibbonSync(); },
+        changed: () => { updateTitle(); bsRibbonSync(); bsOnSync(); },
       });
       ip.plugins.bases = BASES.plugin;
       BASES.plugin.load().catch(e => console.error("[bases] load:", e));
@@ -10286,6 +10308,11 @@ async function basesOpenPath(p, ev) {
 }
 CENSUS.push(() => (BASES && BASES.views.size ? BASES.census() : ""));
 function bsRibbonSync() { if (typeof bsRibbonBtn !== "undefined" && bsRibbonBtn) bsRibbonBtn.hidden = !basesOn(); }   // the ribbon button (item: creation entry points) follows on/off
+/* BASES-UI-5: .base rows are listed (BASE tag, fileRow) only while Bases is on, as .canvas with Canvas: a toggle
+   re-lists the explorer once (bsTreeOn = what the last refreshTree listed). */
+var bsTreeOn = false;   // var: refreshTree may run before this line
+function bsOnSync() { if (state && basesOn() !== bsTreeOn) refreshTree().catch(e => console.error("[bases] tree:", e)); }
+function bsOpens(p) { return /\.base$/i.test(p) && basesOn(); }
 /* goal cv-vault CV-108: the ribbon's "Create new canvas" button. Built here (not in index.html) and shown only
    while the canvas view type is registered (core plugin on); a click makes the canvas in the active file's
    folder, like the command. Visibility follows enable/disable through cvRibbonSync. */
@@ -10450,6 +10477,67 @@ var exRibbonBtn = (() => {                  // last in the strip, hidden while o
 })();
 function exRibbonSync() { if (typeof exRibbonBtn !== "undefined" && exRibbonBtn) exRibbonBtn.hidden = !excalOn(); }
 setTimeout(exRibbonSync, 0);
+/* goal bases-p2 BASES-UI-1..6, UI-54: creating a base. Rust bases_create makes an EMPTY "Untitled[ N].base"
+   (O_EXCL through vaultfs, never an overwrite; 0 bytes = one table view, file name column, all vault files,
+   BASES-UI-4 / FMT-2). Every entry point is there only while Bases is on (off = nothing is created). */
+function BS_OFF() { return I18N.tk("bases-off", "Bases is turned off (Settings › Core plugins)"); }
+async function bsNewFolder() {            // the default new-file folder (app.json newFileLocation, as New note)
+  let n = "";
+  try { n = String(await inv("qs_new_name", { query: "Untitled", active: qsActiveNote() }) || ""); } catch (_) { n = ""; }
+  return n.includes("/") ? n.slice(0, n.lastIndexOf("/")) : "";
+}
+async function bsCreate(folder) {         // -> the new vault path, or null (refusal shown)
+  if (!state) return null;
+  if (!basesOn()) { say(BS_OFF(), "bases"); return null; }
+  let p;
+  try { p = await inv("bases_create", { folder: String(folder || "").replace(/^\/+|\/+$/g, "") }); }
+  catch (e) { say(String(e && e.message || e), "bases"); return null; }
+  await refreshTree();
+  return p;
+}
+/* BASES-UI-1 (palette), UI-2 (ribbon), UI-54 (empty tab): the base lands in the default new-file folder and opens
+   in the active tab. UI-3 (folder menu, `folder` given): <folder>/Untitled.base, opened, the explorer row's inline
+   rename active. */
+async function cmdNewBase(folder) {
+  const inFolder = folder !== undefined;
+  const p = await bsCreate(inFolder ? folder : await bsNewFolder());
+  if (!p) return null;
+  await openBase(p, null, "here");
+  treeHighlight();
+  if (inFolder) {
+    const dir = String(folder || "").replace(/^\/+|\/+$/g, "");
+    const fr = dir ? [...document.querySelectorAll("#tree .trow.folder")].find(r => r.dataset.folder === dir) : null;
+    if (fr && !fr.classList.contains("open")) fr.click();
+    try { exRenStart("file", p); } catch (e) { console.error("[bases] rename:", e); }
+  }
+  updateTitle();
+  return p;
+}
+/* BASES-UI-6: editor Insert > New base = a new base (default folder) embedded at the cursor as ![[<path>]]; the
+   note keeps the focus (the base does not open). */
+async function bsInsertNew() {
+  const g = fg();
+  const p = await bsCreate(await bsNewFolder());
+  if (!p || fg() !== g) return p;
+  const s = "![[" + p + "]]";
+  edEdit((v, a, b) => [v.slice(0, a) + s + v.slice(b), a + s.length, a + s.length]);
+  return p;
+}
+var bsRibbonBtn = (() => {                  // BASES-UI-2: "Create new base", the LAST ribbon action, hidden while off
+  const rb = document.getElementById("ribbon");
+  if (!rb || !BASES) return null;
+  const b = document.createElement("button");
+  b.id = "bsribbonbtn";
+  const t = I18N.tk("bases-create-new", "Create new base");
+  b.title = t;
+  b.setAttribute("aria-label", t);
+  b.innerHTML = lucideSvg("layout-list");
+  b.hidden = true;
+  b.addEventListener("click", () => { cmdNewBase().catch(e => console.error("[bases] new:", e)); });
+  rb.appendChild(b);
+  setTimeout(() => { if (b.parentNode === rb && rb.lastElementChild !== b) rb.appendChild(b); bsRibbonSync(); }, 0);   // after the strip's other built-ins
+  return b;
+})();
 /* #116 the Audio recorder core plugin (stock 1.13.7 "audio-recorder": ribbon lucide-mic "Start/stop recording",
    commands audio-recorder:start / :stop, Recording YYYYMMDDHHmmss in the attachment folder, embed at the cursor).
    ON by default (#139, operator 2026-11-16: absent core-plugins.json key => on, an explicit false is respected); exposed in app.internalPlugins (config["audio-recorder"]); the on/off persists
@@ -11670,7 +11758,8 @@ function folderMenuFull(item, sep, f) {
   }, null, "newNote");
   item(I18N.m("New folder"), () => { $("fnew").hidden = false; $("fname").value = dir ? dir + "/" : ""; $("fname").focus(); }, null, "newFolder");
   if (CANVAS && CANVAS.isRegistered()) item(I18N.m("New canvas"), () => cmdNewCanvas(f), null, "newCanvas");   // #579: the menu is there without Canvas too
-  item(I18N.m("New base"), null, "Missing subsystem: bases (.base files) are not implemented", "newBase");
+  if (basesOn()) item(I18N.m("New base"), () => { cmdNewBase(f).catch(e => console.error("[bases] new:", e)); }, null, "newBase");   // goal bases-p2 BASES-UI-3: right after New canvas
+  else item(I18N.m("New base"), null, BS_OFF(), "newBase");
   sep();
   item(I18N.m("Make a copy"), null, "Missing subsystem: no folder copy command in the backend", "makeCopy");
   item(I18N.m("Move folder to..."), () => openMoveManyModal([dir]), null, "moveFolderTo");   // #579: composed from the per-file moves (fopsMove)
@@ -13113,7 +13202,8 @@ const CMDS = [
   ["audio-recorder:start",     "Audio recorder: Start recording audio", [],                     () => {} /* #295: wired by the Audio recorder block (no page-global start) */, () => !!(AREC && AREC.on() && !AREC.recording())],
   ["audio-recorder:stop",      "Audio recorder: Stop recording audio",  [],                     () => AREC && AREC.stop(), () => !!(AREC && AREC.on() && AREC.recording())],
   ["canvas:new-file",          "Canvas: Create new canvas",           [],                       () => cmdNewCanvas(cvNewCanvasFolder()), CV_PALETTE_HIDE_OFF ? () => !!(CANVAS && CANVAS.isRegistered()) : null],
-  ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(), excalOn],   // goal excal-core: offered only while the core view serves
+  ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(), excalOn],
+  ["bases:new-file",           "Bases: Create new base",             [],                       () => cmdNewBase(), () => basesOn()],   // goal bases-p2 BASES-UI-1: no default hotkey, offered only while Bases is on   // goal excal-core: offered only while the core view serves
   // excal-ux B3: "Bookmark..." for the active tab (stock's Add bookmark modal, the tab menu's "Bookmark the active tab..."): a
   // note, a drawing note, a plain drawing / canvas / image / PDF / audio file (by path) or the global graph
   ["bookmarks:bookmark-current-view", "Bookmarks: Bookmark...",       [],                       () => openBmAdd(null), bmCmdOn],

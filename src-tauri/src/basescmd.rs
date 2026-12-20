@@ -261,6 +261,38 @@ pub fn open(root: &Path, path: &str, handle: Option<u64>) -> Result<J, String> {
     Ok(j)
 }
 
+/// bases_list: every `.base` in the vault (the explorer lists them with the
+/// BASE tag, BASES-UI-5, and the quick switcher offers them). Same walk as the
+/// dataset: no symlink, no dot segment. Sorted.
+pub fn list(root: &Path) -> Vec<String> {
+    let mut out: Vec<String> = walk(root).into_iter().map(|(p, _)| p).filter(|p| p.to_ascii_lowercase().ends_with(".base")).collect();
+    out.sort();
+    out
+}
+
+/// bases_create (BASES-UI-1..4): a new EMPTY `.base` (0 bytes: one table
+/// view, `file name` column, all vault files — FMT-2) in `folder` ("" = vault
+/// root), named `Untitled.base`, else the first free `Untitled N.base`.
+/// Created O_EXCL|O_NOFOLLOW through vaultfs, so an existing entry (a
+/// symlink included) is never overwritten; the folder must exist.
+pub fn create(root: &Path, folder: &str) -> Result<String, String> {
+    let dir = folder.trim_matches('/');
+    if !dir.is_empty() && dir.split('/').any(|s| s.is_empty() || s == "." || s == ".." || s.starts_with('.') || s.contains('\\') || s.contains('\0')) {
+        return Err(format!("not a vault folder: {folder}"));
+    }
+    let v = vaultfs::Vault::open(root).map_err(|e| e.to_string())?;
+    for i in 0..1000 {
+        let name = if i == 0 { "Untitled.base".to_string() } else { format!("Untitled {i}.base") };
+        let p = if dir.is_empty() { name } else { format!("{dir}/{name}") };
+        match v.create_new(Path::new(&p), false) {
+            Ok(_) => return Ok(p),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(vaultfs::plugin_err("create", &p, &e)),
+        }
+    }
+    Err("Could not find a free name for the new base".into())
+}
+
 /// drop a handle (the leaf closed)
 pub fn close(handle: u64) {
     lock().handles.remove(&handle);
@@ -653,5 +685,39 @@ mod tests {
         assert_eq!(names(&q), ["banana"]);
         assert_eq!(q["countText"], "1 result");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn bases_create_is_empty_exclusive_and_listed() {
+        let d = vault("create");
+        fs::create_dir_all(d.join("Projects")).unwrap();
+        fs::create_dir_all(d.join(".hid")).unwrap();
+        fs::write(d.join(".hid/x.base"), "").unwrap();
+        fs::write(d.join("a.md"), "").unwrap();
+        fs::write(d.join("pic.png"), [0u8; 9]).unwrap();
+        assert_eq!(create(&d, "").unwrap(), "Untitled.base");
+        assert_eq!(create(&d, "").unwrap(), "Untitled 1.base");
+        assert_eq!(create(&d, "/Projects/").unwrap(), "Projects/Untitled.base");
+        assert_eq!(fs::metadata(d.join("Untitled.base")).unwrap().len(), 0, "BASES-UI-4: written empty");
+        // an existing entry is never overwritten: a symlink squatting the next name is skipped, not followed
+        let out = d.with_extension("outside");
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(&out).unwrap();
+        fs::write(out.join("t"), "keep").unwrap();
+        std::os::unix::fs::symlink(out.join("t"), d.join("Untitled 2.base")).unwrap();
+        assert_eq!(create(&d, "").unwrap(), "Untitled 3.base");
+        assert_eq!(fs::read_to_string(out.join("t")).unwrap(), "keep");
+        for bad in ["..", "../x", ".obsidian", "a/.hid", "a//b", "nope"] {
+            assert!(create(&d, bad).is_err(), "folder {bad:?}");
+        }
+        assert_eq!(list(&d), ["Projects/Untitled.base", "Untitled 1.base", "Untitled 3.base", "Untitled.base"], "no dot path, no symlink");
+        // the new empty base opens as FMT-2: every vault file a row, one file name column
+        let o = open(&d, "Untitled.base", None).unwrap();
+        assert_eq!(o["error"], J::Null);
+        let h = o["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, None, 0, 50)).unwrap();
+        assert!(names(&q).len() >= 6, "{q}");
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&out);
     }
 }

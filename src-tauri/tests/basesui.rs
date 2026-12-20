@@ -280,3 +280,201 @@ fn bases_ui_table_view_and_live_updates() {
     eprintln!("{out}");
     assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":7"), "{out}");
 }
+
+/// Source of a top-level `function NAME(` / `async function NAME(` in `src`: brace-matched, skipping braces inside
+/// strings, template literals, // and /* */ comments (the same slicer as tests/qsenter.rs).
+fn func(src: &str, name: &str) -> String {
+    let start = [format!("\nasync function {name}("), format!("\nfunction {name}(")]
+        .iter().filter_map(|h| src.find(h.as_str())).min().unwrap_or_else(|| panic!("{name} not in ui/main.js")) + 1;
+    let b = src.as_bytes();
+    let (mut i, mut depth, mut q, mut seen) = (start, 0i32, 0u8, false);
+    while i < b.len() {
+        let c = b[i];
+        if q != 0 {
+            if c == b'\\' { i += 2; continue; }
+            if c == q { q = 0; }
+        } else if c == b'/' && b.get(i + 1) == Some(&b'/') {
+            while i < b.len() && b[i] != b'\n' { i += 1; }
+            continue;
+        } else if c == b'/' && b.get(i + 1) == Some(&b'*') {
+            i += 2;
+            while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') { i += 1; }
+            i += 2;
+            continue;
+        } else if c == b'"' || c == b'\'' || c == b'`' {
+            q = c;
+        } else if c == b'{' {
+            depth += 1; seen = true;
+        } else if c == b'}' {
+            depth -= 1;
+            if seen && depth == 0 { return src[start..=i].to_string(); }
+        }
+        i += 1;
+    }
+    panic!("unbalanced function {name}");
+}
+
+const ENTRY_STUB: &str = r###"
+var window = globalThis, __log = [], CALLS = [], __t = [];
+function setTimeout(f) { __t.push(f); return __t.length; }
+function __pump() { var q = __t; __t = []; for (var i = 0; i < q.length; i++) q[i](); return __t.length; }
+var console = { log: function () {}, error: function () { __log.push("E " + [].slice.call(arguments).join(" ")); } };
+var navigator = { platform: "Linux" };
+class N {
+  constructor(tag) { this.tagName = String(tag).toUpperCase(); this.children = []; this.parentNode = null; this.dataset = {}; this.hidden = false; this.textContent = ""; this.className = ""; this.style = {}; this.attrs = {}; }
+  append(...cs) { for (const c of cs) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); } }
+  prepend(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.unshift(c); }
+  after(c) { const p = this.parentNode, i = p.children.indexOf(this); if (c.parentNode) c.remove(); c.parentNode = p; p.children.splice(i + 1, 0, c); }
+  remove() { const p = this.parentNode; if (p) { p.children.splice(p.children.indexOf(this), 1); this.parentNode = null; } }
+  all(out = []) { for (const c of this.children) { out.push(c); c.all(out); } return out; }
+  querySelector(sel) {
+    const m = /^\[data-act="([^"]+)"\]$/.exec(sel);
+    return this.all().find(e => m ? e.dataset.act === m[1] : sel === "." + e.className) || null;
+  }
+}
+var TREE = [];
+var document = { createElement: t => new N(t), querySelectorAll: sel => sel === "#tree .trow.folder" ? TREE : [] };
+var I18N = { m: s => s, tk: (k, s) => s };
+var BASES_ON = false, state = { vault: "/v" }, G = { content: new N("div"), lp: { style: {} }, preview: { style: {} }, editor: { style: {} } };
+var CREATED = [], VAL = ["Hello world", 6, 6];
+function basesOn() { return BASES_ON; }
+function excalOn() { return false; }
+function say(m, src) { CALLS.push("say:" + m); }
+function fg() { return G; }
+function focusGroup() {}
+function qsActiveNote() { return "Notes/today"; }
+async function inv(cmd, a) {
+  CALLS.push(cmd + " " + JSON.stringify(a || {}));
+  if (cmd === "qs_new_name") return "Inbox/Untitled";
+  if (cmd === "bases_create") { const d = a.folder ? a.folder + "/" : "", n = CREATED.filter(p => p.startsWith(d) && !p.slice(d.length).includes("/")).length; const p = d + "Untitled" + (n ? " " + n : "") + ".base"; CREATED.push(p); return p; }
+  throw new Error("unexpected " + cmd);
+}
+async function refreshTree() { CALLS.push("refreshTree"); }
+async function openBase(p, ev, how) { CALLS.push("openBase " + p + " " + how); return {}; }
+async function openExcal() { CALLS.push("openExcal"); }
+async function openPdf() {} async function openImage() {} async function openAudio() {}
+var Ed = { isPdf: p => /\.pdf$/i.test(p), isImg: p => /\.png$/i.test(p), isAudio: () => false, focus() {}, cm() { return null; } };
+var FR = { opened: p => { CALLS.push("FR " + p); } };
+function treeHighlight() {} function updateTitle() {}
+function exRenStart(kind, p) { CALLS.push("rename " + kind + " " + p); return true; }
+function edEdit(fn) { VAL = fn(VAL[0], VAL[1], VAL[2]); }
+function closeMenu() {} function cmdNewNote() {} function cmdQuickSwitch() {} function closeEmptyLeaf() {}
+var CANVAS = null, bmTree = [];
+function tplOn() { return false; }
+function cmdNewCanvas() {} function openMoveManyModal() {} function fopsBookmark() {} function fopsCopyPaths() {} function fmShell() {} function fopsRename() {} function fopsAskDelete() {}
+"###;
+
+const ENTRY_TESTS: &str = r###"
+var __n = 0, __fails = [], __done = false;
+const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setTimeout(r)); };
+async function test(name, f) { CALLS = []; try { await f(); __n++; } catch (e) { __fails.push(name + ": " + (e && e.message || e)); } }
+function eq(a, b, m) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || "") + " got " + JSON.stringify(a) + " want " + JSON.stringify(b)); }
+function ok(c, m) { if (!c) throw new Error(m || "assertion failed"); }
+function menu(f) { const items = []; folderMenuFull((t, fn, why, id) => items.push({ t, fn, why, id }), () => items.push("---"), f); return items; }
+(async () => {
+await test("openers route .base to the table view only while Bases is on", async () => {
+  BASES_ON = false;
+  eq(bsOpens("a/X.base"), false);
+  ok(fmOpener("a/X.base") === null, "off: no view (File recovery path)");
+  await qsOpenFile("a/X.base", null);
+  ok(CALLS.includes("FR a/X.base") && !CALLS.some(c => c.startsWith("openBase")), CALLS.join(","));
+  BASES_ON = true; CALLS = [];
+  eq(bsOpens("a/X.BASE"), true); eq(bsOpens("a/X.base.md"), false);
+  ok(fmOpener("a/X.base") === openBase, "on: the table view");
+  ok(fmOpener("a/p.png") === openImage, "images unchanged");
+  await qsOpenFile("a/X.base", null, "tab");
+  eq(CALLS, ["openBase a/X.base tab"]);
+});
+await test("palette / ribbon create: default new-file folder, opened in the active tab", async () => {
+  BASES_ON = false; CREATED = [];
+  eq(await cmdNewBase(), null, "off: nothing created");
+  ok(CALLS.some(c => /^say:Bases is turned off/.test(c)) && !CALLS.some(c => c.startsWith("bases_create")), CALLS.join(","));
+  BASES_ON = true; CALLS = [];
+  eq(await cmdNewBase(), "Inbox/Untitled.base");
+  eq(CALLS, ['qs_new_name {"query":"Untitled","active":"Notes/today"}', 'bases_create {"folder":"Inbox"}', "refreshTree", "openBase Inbox/Untitled.base here"]);
+  eq(await cmdNewBase(), "Inbox/Untitled 1.base", "next free name");
+});
+await test("folder menu: New base right after New canvas, in that folder, inline rename", async () => {
+  BASES_ON = false;
+  let it = menu("Projects"), nb = it.find(x => x.id === "newBase");
+  ok(nb && !nb.fn && /turned off/.test(nb.why), "off: shown greyed with the reason " + JSON.stringify(nb));
+  BASES_ON = true; CANVAS = { isRegistered: () => true };
+  it = menu("Projects"); const ids = it.map(x => x.id || x);
+  eq(ids.slice(0, 4), ["newNote", "newFolder", "newCanvas", "newBase"]);
+  const fr = new N("div"); fr.className = "trow folder"; fr.dataset.folder = "Projects"; fr.classList = { contains: () => false }; let clicked = 0; fr.click = () => clicked++; TREE = [fr];
+  CREATED = []; CALLS = [];
+  it.find(x => x.id === "newBase").fn();
+  await settle();
+  eq(CALLS, ['bases_create {"folder":"Projects"}', "refreshTree", "openBase Projects/Untitled.base here", "rename file Projects/Untitled.base"]);
+  eq(clicked, 1, "the collapsed folder opens so the new row can be renamed");
+  CANVAS = null;
+});
+await test("editor Insert > New base embeds ![[path]] at the cursor", async () => {
+  BASES_ON = false;
+  let ins = EdMenu.rows(G, "", true, null).find(r => r && r.icon === "insert").sub.find(r => r && r.icon === "newBase");
+  ok(!ins.fn && /turned off/.test(ins.why), "off: greyed " + JSON.stringify(ins));
+  BASES_ON = true; CREATED = []; VAL = ["Hello world", 6, 6];
+  ins = EdMenu.rows(G, "", true, null).find(r => r && r.icon === "insert").sub.find(r => r && r.icon === "newBase");
+  ok(typeof ins.fn === "function" && !ins.why, "on: enabled");
+  ins.fn();
+  await settle();
+  eq(VAL, ["Hello ![[Inbox/Untitled.base]]world", 30, 30]);
+  ok(!CALLS.some(c => c.startsWith("openBase")), "the note keeps the focus: " + CALLS.join(","));
+});
+await test("empty tab lists New base after the new-note action only while Bases is on (UI-54)", async () => {
+  BASES_ON = false;
+  showEmptyLeaf(G);
+  const box = G.emptyEl.querySelector(".empty-state-container");
+  eq(box.children.map(a => a.dataset.act), ["new", "goto", "close"]);
+  BASES_ON = true; showEmptyLeaf(G);
+  eq(box.children.map(a => a.dataset.act), ["new", "newbase", "goto", "close"]);
+  eq(box.children[1].textContent, "New base");
+  showEmptyLeaf(G);
+  eq(box.children.length, 4, "not added twice");
+  CREATED = []; CALLS = [];
+  box.children[1].onclick({ stopPropagation() {} });
+  await settle();
+  ok(CALLS.includes("openBase Inbox/Untitled.base here"), CALLS.join(","));
+  BASES_ON = false; showEmptyLeaf(G);
+  eq(box.children.map(a => a.dataset.act), ["new", "goto", "close"]);
+});
+__done = true;
+})().catch(e => { __fails.push("harness: " + e); __done = true; });
+"###;
+
+/// goal bases-p2 item 6: the REAL opener and creation entry points out of ui/main.js + ui/edmenu.js (sliced by name,
+/// the rest stubbed): .base routed to the table view only while Bases is on (fmOpener, quick switcher), palette /
+/// ribbon create in the default new-file folder (BASES-UI-1, 2, 4), folder menu "New base" after "New canvas" with the
+/// inline rename (UI-3), editor Insert > New base embeds `![[path]]` (UI-6), the empty tab's "New base" (UI-54).
+/// Also: ui/main.js and ui/edmenu.js still compile as a whole (new Function = parse, nothing runs).
+#[test]
+fn bases_ui_open_and_create_entry_points() {
+    let main = read("ui/main.js");
+    let edm = read("ui/edmenu.js");
+    let ctx = javascriptcore::Context::new();
+    for (f, src) in [("ui/main.js", &main), ("ui/edmenu.js", &edm)] {
+        let j = format!("(function () {{ try {{ new Function({}); return 'ok'; }} catch (e) {{ return String(e); }} }})()", serde_json::to_string(src).unwrap());
+        assert_eq!(ctx.evaluate(&j).unwrap().to_str().as_str(), "ok", "{f} does not parse");
+    }
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate(ENTRY_STUB);
+    if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
+    let line = |head: &str| main.lines().find(|l| l.starts_with(head)).unwrap_or_else(|| panic!("{head} not in ui/main.js")).to_string();
+    let mut slice = vec![line("const fmOpener = "), line("const CV_FOLDERMENU_FULL = ")];
+    for f in ["bsOpens", "qsOpenFile", "BS_OFF", "bsNewFolder", "bsCreate", "cmdNewBase", "bsInsertNew", "folderMenuFull", "showEmptyLeaf"] {
+        slice.push(func(&main, f));
+    }
+    ctx.evaluate(&slice.join("\n"));
+    if let Some(e) = ctx.exception() { panic!("main.js slice did not load: {}", e.to_str()); }
+    ctx.evaluate(&edm);
+    if let Some(e) = ctx.exception() { panic!("edmenu.js did not load: {}", e.to_str()); }
+    ctx.evaluate(ENTRY_TESTS);
+    if let Some(e) = ctx.exception() { panic!("tests: {}", e.to_str()); }
+    for _ in 0..2000 {
+        if ctx.evaluate("__done").unwrap().to_str().as_str() == "true" { break; }
+        ctx.evaluate("__pump()");
+    }
+    let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
+    eprintln!("{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":5"), "{out}");
+}
