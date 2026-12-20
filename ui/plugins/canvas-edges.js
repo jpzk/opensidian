@@ -619,6 +619,8 @@
     if (S.label && vis(S.label.input)) t += " [cvelab:" + esc(S.label.id) + "]";
     if (S.hex && vis(S.hex.input)) t += " [cvehex:" + esc(S.hex.id) + "@" + ctr(S.hex.input) + "]";
     if (S.menu && vis(S.menu)) t += " [" + (S.menu.dataset.kind === "drop" ? "cvedrop" : "cvemenu") + ":" + [...S.menu.querySelectorAll(".canvas-edge-menu-item")].map(x => x.dataset.act + "@" + ctr(x)).join("|") + "]";
+    // pr619 all-menus: [cvemicon:<act>=<public Lucide name>|...] ("-" no glyph), read from the svg class like ui/main.js miconName
+    if (S.menu && vis(S.menu) && S.menu.dataset.kind !== "drop") t += " [cvemicon:" + [...S.menu.querySelectorAll(".canvas-edge-menu-item")].map(x => { const s = x.querySelector('svg[class*="lucide-"]'), k = s ? [...s.classList].find(y => /^lucide-/.test(y)) : null; return x.dataset.act + "=" + (k ? k.slice(7) : "-"); }).join("|") + "]";
     const fit = c.controlsEl && c.controlsEl.querySelector(".canvas-control.mod-zoom-fit");
     if (vis(fit)) t += " [cvefit:" + ctr(fit) + "]";
     return t;
