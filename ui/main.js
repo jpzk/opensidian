@@ -10307,6 +10307,15 @@ async function basesOpenPath(p, ev) {
   return qsOpenFile(p, ev, how === "here" ? undefined : how);
 }
 CENSUS.push(() => (BASES && BASES.views.size ? BASES.census() : ""));
+/* goal bases-p2 harness probe (phase basesui): [ribbon:bases@x,y] the "Create new base" ribbon button while shown,
+   [bsrow:<path>@x,y:<tag>|...] every painted explorer row of a .base file (centre + the tag it paints, UI-5) */
+CENSUS.push(() => {
+  const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
+  let t = typeof bsRibbonBtn !== "undefined" && bsRibbonBtn && !bsRibbonBtn.hidden && bsRibbonBtn.getClientRects().length ? " [ribbon:bases@" + c(bsRibbonBtn) + "]" : "";
+  const rows = [...document.querySelectorAll("#tree .trow.file")].filter(r => /\.base$/i.test(r.dataset.file || "") && r.getClientRects().length);
+  if (rows.length) t += " [bsrow:" + rows.map(r => String(r.dataset.file).replace(/[[\]|@:,]/g, "_") + "@" + c(r) + ":" + ((r.querySelector(".ttag") || {}).textContent || "-")).join("|") + "]";
+  return t;
+});
 function bsRibbonSync() { if (typeof bsRibbonBtn !== "undefined" && bsRibbonBtn) bsRibbonBtn.hidden = !basesOn(); }   // the ribbon button (item: creation entry points) follows on/off
 /* BASES-UI-5: .base rows are listed (BASE tag, fileRow) only while Bases is on, as .canvas with Canvas: a toggle
    re-lists the explorer once (bsTreeOn = what the last refreshTree listed). */

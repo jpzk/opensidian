@@ -58,6 +58,16 @@ class El {
   all(pred, out = []) { for (const c of this.children) { if (pred(c)) out.push(c); c.all(pred, out); } return out; }
   byClass(c) { return this.all(e => e._cls.has(c)); }
   querySelector(sel) { return this.byClass(sel.replace(/^\./, ""))[0] || null; }
+  get attributes() { return Object.keys(this.attrs).map(name => ({ name, value: this.attrs[name] })); }
+  getBoundingClientRect() { return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+  /* tag, .class, .class[data-x="v"], *, comma lists: enough for the [bsx:] census probe */
+  querySelectorAll(sel) {
+    const one = s => { s = s.trim(); if (s === "*") return () => true;
+      const m = s.match(/^([a-z]*)(?:\.([\w-]+))?(?:\[data-([\w-]+)="([^"]*)"\])?$/i); if (!m) throw new Error("stub selector " + s);
+      return e => (!m[1] || e.tagName === m[1].toUpperCase()) && (!m[2] || e._cls.has(m[2])) && (!m[3] || e.dataset[m[3]] === m[4]); };
+    const ps = sel.split(",").map(one);
+    return this.all(e => ps.some(p => p(e)));
+  }
 }
 var document = { createElement: t => t === "canvas" ? { getContext: () => ({ font: "", measureText: s => ({ width: String(s).length * 7 }) }) } : new El(t), body: new El("body") };
 function getComputedStyle() { return { getPropertyValue: k => k === "--bases-table-row-height" ? "30px" : "", fontSize: "15px", fontFamily: "sans-serif" }; }
@@ -225,6 +235,7 @@ await test("view: open, live re-query keeps scroll, D-5 reapply same handle, mis
   ok(v.toolbar.byClass("bases-toolbar-result-count")[0].textContent.indexOf("300 results") >= 0, "count in toolbar");
   eq(v.toolbar.children.map(c => c.className.split(" ")[1] || c.className), ["bases-toolbar-views-menu", "bases-toolbar-results-menu", "bases-toolbar-spacer", "bases-toolbar-sort-menu", "bases-toolbar-group-menu", "bases-toolbar-filter-menu", "bases-toolbar-properties-menu", "bases-toolbar-search", "bases-toolbar-new-item-menu"], "toolbar order (UI-7)");
   ok(/\[bases:Lib\/b\.base,All,300,\d+,\d+,/.test(v.census()), v.census());
+  ok(/ \[bsx:Lib\/b\.base\|fr=0\/0\/0\/0\|img=0\/0\|ph=0\/0\/0\/0\|d2=0\/0\/0\/0\|rows=\|top=0\|hd=0\|w=\d+\/\d+\/\d+\|cols=file_name;n;done\|xy=0,0,0,0\]/.test(v.census()), "[bsx:] probe " + v.census());
   v.table.el.scrollTop = 900;
   log.length = 0;
   await B.vaultChanged(Object.assign(ch({}), { added: ["x"] }));

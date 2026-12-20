@@ -80,6 +80,7 @@
           onLink: (p, ev) => { if (typeof deps.open === "function") deps.open(p, ev); },
           imgSrc: p => (typeof deps.imgSrc === "function" ? deps.imgSrc(p) : null),
           onError: e => console.error("[bases] query:", e),
+          onScrollIdle: () => changed(),
         });
         this.buildToolbar();
         views.add(this);
@@ -215,7 +216,33 @@
         const s = this.table.stats();
         const clean = v => String(v == null ? "-" : v).replace(/[\[\]|,\s]+/g, "_");
         return "[bases:" + clean(this.path) + "," + clean(this.q ? this.q.view : this.viewName) + "," + (this.q ? this.q.count : -1) + "," + s.dom + "," + s.maxDom +
-          "," + (this.firstMs === null ? -1 : this.firstMs) + "," + (this.err ? "err" : "ok") + "," + (this.reapplied || 0) + "," + (this.notice ? "miss" : "-") + "]";
+          "," + (this.firstMs === null ? -1 : this.firstMs) + "," + (this.err ? "err" : "ok") + "," + (this.reapplied || 0) + "," + (this.notice ? "miss" : "-") + "]" +
+          " " + (() => { try { return this.censusX(s, clean); } catch (e) { return "[bsx:" + clean(this.path) + "|err=" + clean(e && e.message) + "]"; } })();
+      }
+      /* harness probe (phases basesui / baseslive / basessec / basesperf), one token per open base:
+         [bsx:<path>|fr=<n>/<p95>/<max>/<frames over 50 ms>|img=<remote src>/<all img>|ph=<remote>/<outside>/<scheme>/<missing>
+              |d2=<script>/<iframe>/<on* attrs>/<javascript: urls>|rows=<visible row names ; separated>|top=<scrollTop>
+              |hd=<header top - scroller top>|w=<column px / separated>|cols=<header names ; separated>|xy=<x,y,w,h>] */
+      censusX(s, clean) {
+        const c = this.contentEl, q = sel => c.querySelectorAll(sel);
+        const nm = v => String(v).replace(/[\[\]|;,\s]+/g, "_");
+        const imgs = [...q("img")], remote = imgs.filter(i => /^(https?:)?\/\//i.test(i.getAttribute("src") || "")).length;
+        const ph = k => q('.bases-image-blocked[data-blocked="' + k + '"]').length;
+        let on = 0, js = 0;
+        for (const e of q("*")) for (const a of e.attributes) {
+          if (/^on/i.test(a.name)) on++;
+          if (/^\s*javascript:/i.test(a.value) && /^(href|src|action|formaction|xlink:href)$/i.test(a.name)) js++;
+        }
+        const vr = this.table.el.getBoundingClientRect(), hr = this.table.head.getBoundingClientRect(), cr = c.getBoundingClientRect();
+        const rows = this.table.visiblePaths().slice(0, 12).map(p => nm(String(p).split("/").pop().replace(/\.md$/i, "")));
+        const cols = this.q ? (this.q.headers || []).map(nm) : [];
+        const f = s.fr;
+        return "[bsx:" + clean(this.path) + "|fr=" + f.n + "/" + f.p95 + "/" + f.max + "/" + f.o50 + "|img=" + remote + "/" + imgs.length +
+          "|ph=" + ph("remote") + "/" + ph("outside") + "/" + ph("scheme") + "/" + ph("missing") +
+          "|d2=" + q("script").length + "/" + q("iframe,object,embed,frame").length + "/" + on + "/" + js +
+          "|rows=" + rows.join(";") + "|top=" + Math.round(this.table.scrollTop()) + "|hd=" + Math.round(hr.top - vr.top) +
+          "|w=" + (s.widths || []).join("/") + "|cols=" + cols.join(";") +
+          "|xy=" + Math.round(cr.x) + "," + Math.round(cr.y) + "," + Math.round(cr.width) + "," + Math.round(cr.height) + "]";
       }
       async onClose() {
         views.delete(this);

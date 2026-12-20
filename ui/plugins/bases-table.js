@@ -115,7 +115,31 @@
     let rowH = 30;
     const pool = [];          // recycled row nodes {node, ix, key}
     let raf = 0;
-    const st = { fetches: 0, renders: 0, maxDom: 0 };
+    const st = { fetches: 0, renders: 0, maxDom: 0, fr: [] };
+    /* frame meter (census builds only, harness phase basesperf §6.4): while the table scrolls,
+       every animation-frame interval is kept (last 2000) -> stats().fr = n / p95 / max / frames > 50 ms.
+       Off in shipped launches (window.__OS_CENSUS is injected only with OPENSIDIAN_CENSUS=1) */
+    const FR_ON = window.__OS_CENSUS === true;
+    let frLast = 0, frUntil = 0, frRaf = 0;
+    const frNow = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+    function frTick(t) {
+      frRaf = 0;
+      if (frLast) { st.fr.push(t - frLast); if (st.fr.length > 2000) st.fr.shift(); }
+      if (frNow() < frUntil) { frLast = t; frRaf = requestAnimationFrame(frTick); } else { frLast = 0; if (o.onScrollIdle) o.onScrollIdle(); }   // census: republish after a scroll burst
+    }
+    const frKick = () => { frUntil = frNow() + 250; if (!frRaf) frRaf = requestAnimationFrame(frTick); };
+    function frStats() {
+      const a = st.fr.slice().sort((x, y) => x - y), n = a.length;
+      if (!n) return { n: 0, p95: 0, max: 0, o50: 0 };
+      return { n, p95: Math.round(a[Math.min(n - 1, Math.ceil(n * 0.95) - 1)]), max: Math.round(a[n - 1]), o50: a.filter(v => v > 50).length };
+    }
+    /* the row paths painted inside the scroller's visible box, top to bottom (census: live checks) */
+    function visiblePaths() {
+      const vr = view.getBoundingClientRect(), hh = thead.getBoundingClientRect().height || 0;
+      return pool.filter(r => !r.node.hidden && r.node.dataset.path).map(r => [r.ix, r.node]).filter(([, n]) => {
+        const b = n.getBoundingClientRect(); return b.bottom > vr.top + hh + 1 && b.top < vr.bottom - 1;
+      }).sort((a, b) => a[0] - b[0]).map(([, n]) => n.dataset.path);
+    }
 
     const readRowH = () => {
       const v = parseFloat(getComputedStyle(view).getPropertyValue("--bases-table-row-height"));
@@ -265,6 +289,7 @@
 
     const schedule = () => { if (!raf) raf = requestAnimationFrame(render); };
     view.addEventListener("scroll", schedule, { passive: true });
+    if (FR_ON) view.addEventListener("scroll", frKick, { passive: true });
     let ro = null;
     if (typeof ResizeObserver === "function") { ro = new ResizeObserver(schedule); try { ro.observe(view); } catch (_) {} }
 
@@ -295,8 +320,10 @@
       refresh: q => set(q, true),
       window: () => { const [a, b] = range(); return [Math.max(0, a - MARGIN), Math.min(meta ? meta.total : 0, b + MARGIN)]; },
       scrollTop: v => { if (typeof v === "number") view.scrollTop = v; return view.scrollTop; },
-      stats: () => ({ dom: domRows(), maxDom: st.maxDom, fetches: st.fetches, renders: st.renders, total: meta ? meta.total : 0, rowH, widths: st.widths || [] }),
-      destroy() { epoch++; if (raf) cancelAnimationFrame(raf); if (ro) { try { ro.disconnect(); } catch (_) {} } view.remove(); pool.length = 0; },
+      stats: () => ({ dom: domRows(), maxDom: st.maxDom, fetches: st.fetches, renders: st.renders, total: meta ? meta.total : 0, rowH, widths: st.widths || [], fr: frStats() }),
+      visiblePaths,
+      head: thead,
+      destroy() { epoch++; if (raf) cancelAnimationFrame(raf); if (frRaf) cancelAnimationFrame(frRaf); if (ro) { try { ro.disconnect(); } catch (_) {} } view.remove(); pool.length = 0; },
     };
   }
 
