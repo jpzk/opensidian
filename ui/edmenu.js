@@ -145,7 +145,7 @@ const EdMenu = (() => {
        the pointer) gets stock's target menus (RECON §A1 lp-link-internal / -external / lp-image) */
     if (hit && hit.kind === "image") return imageRows(g, hit, go);
     if (hit) {
-      const editLink = R(I18N.m("Edit link"), go(() => { const cm = Ed.cm(g); if (cm) cm.dispatch({ selection: { anchor: hit.ea, head: hit.eb }, scrollIntoView: true }); }), "selection-link", undefined, "edit");
+      const editLink = R(I18N.m("Edit link"), go(() => { const cm = Ed.cm(g); if (cm) cm.dispatch({ selection: { anchor: hit.ea, head: hit.eb }, scrollIntoView: true }); }), "selection-link", undefined, "editLink");
       if (hit.kind === "ext") return [
         R(I18N.m("Open link in default browser"), go(() => openUrl(hit.url)), "open", undefined, "openLinkInDefaultBrowser"), "---",
         ...ADD, editLink, PAR, INS, "---", ...CLIP, "---",
@@ -231,7 +231,7 @@ const EdMenu = (() => {
     return [
       R(I18N.m("Copy image"), null, "clipboard", NO_IMGCLIP, "copy"),
       R(I18N.m("Swap file..."), null, "action", NO_SWAP, "swapFile"),
-      R(I18N.m("Remove image"), cut(() => ""), "action", undefined, "remove"),
+      R(I18N.m("Remove image"), cut(() => ""), "action", undefined, "removeImage"),
       R(I18N.m("Reset size"), sized ? cut(s => s.replace(/\|\s*\d+(?:x\d+)?\s*\]\]$/, "]]")) : null, "action", sized ? undefined : "", "resetSize"),
       "---",
       R(I18N.m("Open in new tab"), null, "open", NO_IMGTAB, "openInNewTab"),
