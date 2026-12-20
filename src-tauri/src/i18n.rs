@@ -877,4 +877,26 @@ mod tests {
         }
         assert!(bad.is_empty(), "{} main-window strings drift from English:\n{}", bad.len(), bad.join("\n"));
     }
+
+    /// PDF export errors reach the toast through tr(): every locale has its own
+    /// sentence for each, keeps the { $error } detail, and none falls back to
+    /// the id (the command once returned hardcoded Italian strings).
+    #[test]
+    fn pdf_export_errors_are_localized_in_every_language() {
+        const WITH_DETAIL: &[&str] = &["pdf-export-error-read", "pdf-export-error-dialog", "pdf-export-error-print", "pdf-export-error-temp", "pdf-export-error-save"];
+        const PLAIN: &[&str] = &["pdf-export-error-no-vault", "pdf-export-error-bad-name", "pdf-export-error-timeout", "pdf-export-page-size-letter", "pdf-export-page-size-legal"];
+        for (code, _, _) in LANGS {
+            for id in WITH_DETAIL {
+                let s = format_in(code, id, &[("error", "E-DETAIL")]).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert!(s.contains("E-DETAIL"), "{code} {id} drops the error detail: {s}");
+            }
+            for id in PLAIN {
+                let s = format_in(code, id, &[]).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert!(!s.trim().is_empty() && s != *id, "{code} {id}: {s:?}");
+            }
+            if *code != "it" {
+                assert_ne!(format_in(code, "pdf-export-error-no-vault", &[]).as_deref(), Some("Nessun vault aperto."), "{code}");
+            }
+        }
+    }
 }
