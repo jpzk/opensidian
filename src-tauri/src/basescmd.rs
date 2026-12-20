@@ -1,0 +1,657 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// opensidian, a vault-compatible markdown notes app.
+// Copyright (C) 2026 Jendrik Poloczek
+/* basescmd.rs — the host side of Bases P2 (SPEC §4.3, §4.5, §4.6): the vault
+   IO the pure engine in bases/ may not do, plus the open-base handles and the
+   windowed query the table view pulls rows from.
+
+   - Dataset (BASES-SEM-1, 41, 42): one walk of the vault through vaultfs
+     (fd-relative, O_NOFOLLOW: a symlinked file or directory is neither file
+     nor dir, so it is never a row and never followed — at launch and live
+     alike); dot segments (config dir included) are skipped. Notes (`.md`)
+     are read (capped, invalid UTF-8 → U+FFFD in the engine, a UTF-16 or a
+     zero-byte note is a row without properties); every other file is stat
+     only (size from the stat, no bytes held).
+   - The snapshot is refreshed incrementally: a rescan stats every file and
+     re-reads only notes whose size or mtime moved (SPEC §4.7 budget).
+   - Handles: `open` parses a `.base` (banner on error), `query` runs the view
+     once per (snapshot generation, view, this, search) and answers every
+     scroll from that cached result, returning only `lines[from..to]`
+     (IPC is O(visible), §4.6).
+   - BASES-UI-58: a requested view name that no longer exists falls back to
+     the first view and reports the missing name (one-line notice in the UI).
+   - BASES-FMT-67: `columnSize: {id: px}` is handed out as column widths.
+   - BASES-FMT-40 v2: date cells render as plain locale text (DateStyle::Locale).
+
+   No Tauri types in here: main.rs wraps these as commands, the unit tests
+   drive them directly. */
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use serde_json::{json, Value as J};
+
+use opensidian_lib::bases::expr::value::DateStyle;
+use opensidian_lib::bases::query::{count_text, run_view, Cell, FileTable, Line, Rendered, VaultFile};
+use opensidian_lib::bases::schema::{parse_base, BaseDef, BaseError};
+use crate::vaultfs;
+
+/// per-note read cap: SEM-42 asks for a 1 MB / 5000-key frontmatter to parse
+pub const NOTE_MAX: u64 = 8 << 20;
+/// a `.base` larger than this is refused with a banner
+pub const BASE_MAX: u64 = 4 << 20;
+/// dataset bound (the walk stops adding rows past this many files)
+pub const FILES_MAX: usize = 200_000;
+/// window bound per query (the UI asks for ≤ ~45 + overscan)
+pub const WINDOW_MAX: usize = 1000;
+/// vault snapshots kept at once (one per open vault root)
+const SNAPS_MAX: usize = 8;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Ent {
+    size: u64,
+    mtime: i64,
+    ctime: i64,
+    /// note bytes (md only); None for stat-only files
+    bytes: Option<Vec<u8>>,
+}
+
+#[derive(Default)]
+struct Snapshot {
+    files: BTreeMap<String, Ent>,
+    gen: u64,
+    types: HashMap<String, String>,
+}
+
+fn is_md(p: &str) -> bool {
+    p.rsplit_once('.').map(|(_, e)| e.eq_ignore_ascii_case("md")).unwrap_or(false)
+}
+
+/// every visible regular file of the vault, stat only: (vault path, size).
+/// Symlinks are neither file nor dir for walk_tree, so they are skipped and
+/// never descended (SEM-41); a dot segment is skipped (SEM-1, config dir).
+fn walk(root: &Path) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    vaultfs::walk_tree(root, vaultfs::MAX_WALK_DEPTH, |e, _| {
+        if out.len() >= FILES_MAX {
+            return false;
+        }
+        let Some(n) = e.name.to_str() else { return false };
+        if n.starts_with('.') {
+            return false;
+        }
+        let Some(ft) = e.ft else { return false };
+        if ft.is_dir() {
+            return true;
+        }
+        if ft.is_file() && e.rel.to_str().is_some() {
+            out.push((vaultfs::rel_slash(&e.rel), e.len));
+        }
+        false
+    });
+    out
+}
+
+impl Snapshot {
+    /// rescan `root`; when anything changed (or on the first scan) the
+    /// snapshot takes the next value of the process-wide `counter`, so a
+    /// generation never repeats across vaults. Returns whether it changed.
+    fn refresh(&mut self, root: &Path, counter: &mut u64) -> bool {
+        let first = self.gen == 0;
+        let Ok(v) = vaultfs::Vault::open(root) else {
+            let changed = !self.files.is_empty() || first;
+            self.files.clear();
+            if changed { *counter += 1; self.gen = *counter; }
+            return changed;
+        };
+        let mut next = BTreeMap::new();
+        let mut changed = false;
+        for (p, len) in walk(root) {
+            let rel = Path::new(&p);
+            let Ok(st) = v.p_stat(rel) else { continue };
+            if st.kind != "file" {
+                continue;
+            }
+            let old = self.files.remove(&p);
+            let same = old.as_ref().map(|o| o.size == st.size && o.mtime == st.mtime_ms && o.ctime == st.ctime_ms).unwrap_or(false);
+            let ent = if same {
+                old.unwrap()
+            } else {
+                changed = true;
+                let bytes = if is_md(&p) { Some(v.read(rel, NOTE_MAX).unwrap_or_default()) } else { None };
+                Ent { size: if st.size > 0 { st.size } else { len }, mtime: st.mtime_ms, ctime: st.ctime_ms, bytes }
+            };
+            next.insert(p, ent);
+        }
+        if !self.files.is_empty() {
+            changed = true; // removed files
+        }
+        self.files = next;
+        let types: HashMap<String, String> = crate::props::types_in(root).into_iter().collect();
+        if types != self.types {
+            self.types = types;
+            changed = true;
+        }
+        if changed || first {
+            *counter += 1;
+            self.gen = *counter;
+        }
+        changed
+    }
+
+    fn table(&self, tz: jiff::tz::TimeZone, now_ms: f64) -> FileTable {
+        let files: Vec<VaultFile> = self.files.iter().map(|(p, e)| VaultFile {
+            path: p.clone(),
+            ctime_ms: e.ctime as f64,
+            mtime_ms: e.mtime as f64,
+            bytes: e.bytes.clone().unwrap_or_default(),
+        }).collect();
+        let mut t = FileTable::new(&files, tz, now_ms);
+        for (p, e) in &self.files {
+            if e.bytes.is_none() {
+                t.set_size(p, e.size as f64);
+            }
+        }
+        t.set_types(self.types.clone());
+        t
+    }
+}
+
+/// query cache key: everything the rendered result depends on
+#[derive(Clone, Debug, PartialEq)]
+struct Key {
+    gen: u64,
+    def_gen: u64,
+    view: usize,
+    this: Option<String>,
+    search: String,
+    tz: String,
+}
+
+struct Open {
+    path: String,
+    def: Result<BaseDef, BaseError>,
+    def_gen: u64,
+    cache: Option<(Key, Rendered, Vec<usize>)>,
+}
+
+#[derive(Default)]
+struct State {
+    snaps: HashMap<PathBuf, Snapshot>,
+    gen: u64,
+    handles: HashMap<u64, Open>,
+    next: u64,
+}
+
+fn state() -> &'static Mutex<State> {
+    static S: OnceLock<Mutex<State>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(State { next: 1, ..Default::default() }))
+}
+
+fn lock() -> std::sync::MutexGuard<'static, State> {
+    state().lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// vault path of a `.base` (relative, '/'-separated, no `..`, no dot segment)
+fn base_rel(path: &str) -> Result<&str, String> {
+    let p = path.trim_start_matches('/');
+    if p.is_empty() || p.split('/').any(|s| s.is_empty() || s == "." || s == ".." || s.starts_with('.')) {
+        return Err(format!("not a vault path: {path}"));
+    }
+    if !p.to_ascii_lowercase().ends_with(".base") {
+        return Err(format!("not a .base file: {path}"));
+    }
+    Ok(p)
+}
+
+fn read_base(root: &Path, rel: &str) -> Result<BaseDef, BaseError> {
+    match vaultfs::read(root, Path::new(rel), BASE_MAX) {
+        Ok(b) => parse_base(&String::from_utf8_lossy(&b)),
+        Err(e) => Err(BaseError { banner: format!("Unable to read your base file: {e}"), line: 1, col: 1 }),
+    }
+}
+
+fn def_json(path: &str, def: &Result<BaseDef, BaseError>) -> J {
+    match def {
+        Ok(d) => json!({
+            "path": path,
+            "views": d.views.iter().map(|v| json!({"name": v.name, "type": v.kind})).collect::<Vec<_>>(),
+            "notices": d.notices,
+            "error": J::Null,
+        }),
+        Err(e) => json!({
+            "path": path,
+            "views": [],
+            "notices": [],
+            "error": {"banner": e.banner, "line": e.line, "col": e.col},
+        }),
+    }
+}
+
+/// bases_open: parse the `.base` at `path` and hand out a handle (or, with
+/// `handle`, re-read it into that handle: the D-5 external reapply path keeps
+/// the handle, its view and the UI's scroll).
+pub fn open(root: &Path, path: &str, handle: Option<u64>) -> Result<J, String> {
+    let rel = base_rel(path)?.to_string();
+    let def = read_base(root, &rel);
+    let mut st = lock();
+    let h = match handle.filter(|h| st.handles.contains_key(h)) {
+        Some(h) => {
+            let o = st.handles.get_mut(&h).unwrap();
+            if o.def != def {
+                o.def_gen += 1;
+                o.cache = None;
+            }
+            o.def = def;
+            o.path = rel.clone();
+            h
+        }
+        None => {
+            let h = st.next;
+            st.next += 1;
+            st.handles.insert(h, Open { path: rel.clone(), def, def_gen: 0, cache: None });
+            h
+        }
+    };
+    let o = &st.handles[&h];
+    let mut j = def_json(&o.path, &o.def);
+    j["handle"] = json!(h);
+    j["defGen"] = json!(o.def_gen);
+    Ok(j)
+}
+
+/// drop a handle (the leaf closed)
+pub fn close(handle: u64) {
+    lock().handles.remove(&handle);
+}
+
+/// what one query asks for
+pub struct Ask<'a> {
+    pub handle: u64,
+    pub view: Option<&'a str>,
+    pub this: Option<&'a str>,
+    pub from: usize,
+    pub to: usize,
+    pub search: &'a str,
+    pub tz: &'a str,
+    /// rescan the vault first (open, vault-changed); false = scroll
+    pub fresh: bool,
+    pub now_ms: f64,
+    /// D-1: basesnet::allowed (grant + remote media); false = placeholders only
+    pub remote_ok: bool,
+}
+
+/// indexes into `r.lines` of the lines a search keeps: data rows whose
+/// cells contain the needle (case-insensitive), the group headings that
+/// still have a kept row, and summary lines. Empty needle = every line.
+fn search_lines(r: &Rendered, needle: &str) -> Vec<usize> {
+    let n = needle.trim().to_lowercase();
+    if n.is_empty() {
+        return (0..r.lines.len()).collect();
+    }
+    let mut out = Vec::new();
+    let mut pending_group: Option<usize> = None;
+    for (i, l) in r.lines.iter().enumerate() {
+        match l {
+            Line::Group(_) => pending_group = Some(i),
+            Line::Summary(_) => {}
+            Line::Row(_, cells) => {
+                if cells.iter().any(|c| c.to_lowercase().contains(&n)) {
+                    if let Some(g) = pending_group.take() {
+                        out.push(g);
+                    }
+                    out.push(i);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// cell model JSON. D-1: an image cell carries a loadable source ONLY when it
+/// is an http(s) URL and the vault's remote grant + remote media are on
+/// (`remote_ok`), or a vault-relative path that stays inside the vault (the UI
+/// resolves it through the vault image resolver). Everything else is the
+/// placeholder: `blocked` = "remote" | "scheme" | "outside", no source at all.
+fn cell_json(text: &str, k: Option<&Cell>, remote_ok: bool) -> J {
+    match k {
+        None | Some(Cell::Text) => json!({"t": "text", "v": text}),
+        Some(Cell::Check(b)) => json!({"t": "check", "v": text, "on": b}),
+        Some(Cell::Chips(c)) => json!({"t": "chips", "v": text, "chips": c}),
+        Some(Cell::Link(p)) => json!({"t": "link", "v": text, "path": p}),
+        Some(Cell::Img(src)) => match img_source(src) {
+            Img::Web if remote_ok => json!({"t": "img", "v": text, "src": src.trim()}),
+            Img::Web => json!({"t": "img", "v": text, "blocked": "remote"}),
+            Img::Scheme => json!({"t": "img", "v": text, "blocked": "scheme"}),
+            Img::Outside => json!({"t": "img", "v": text, "blocked": "outside"}),
+            Img::Vault(p) => json!({"t": "img", "v": text, "path": p}),
+        },
+        Some(Cell::Err) => json!({"t": "err", "v": text}),
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Img {
+    /// http(s) or protocol-relative: a remote load (D-1)
+    Web,
+    /// any other scheme (file:, data:, javascript:, …): never loaded
+    Scheme,
+    /// a path escaping the vault or naming a hidden/config path: never loaded
+    Outside,
+    /// a vault-relative path
+    Vault(String),
+}
+
+fn img_source(src: &str) -> Img {
+    let s = src.trim();
+    let low = s.to_ascii_lowercase();
+    if low.starts_with("//") || low.starts_with("http://") || low.starts_with("https://") {
+        return Img::Web;
+    }
+    if is_remote(s) || low.starts_with("data:") || low.starts_with("blob:") || low.starts_with("app:") {
+        return Img::Scheme;
+    }
+    let p = s.trim_start_matches('/');
+    if p.is_empty() || s.contains('\\') || s.contains('\0') || (s.len() > 1 && s.as_bytes()[1] == b':') || p.split('/').any(|seg| seg == ".." || seg == "." || seg.starts_with('.')) {
+        return Img::Outside;
+    }
+    Img::Vault(p.to_string())
+}
+
+/// an image source that would leave the machine (D-1): anything with a
+/// scheme other than a vault-local one, or protocol-relative `//host`
+pub fn is_remote(src: &str) -> bool {
+    let s = src.trim().to_ascii_lowercase();
+    if s.starts_with("//") {
+        return true;
+    }
+    match s.split_once(':') {
+        Some((scheme, _)) => scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) && !matches!(scheme, "app" | "data" | "blob"),
+        None => false,
+    }
+}
+
+/// the JSON window of a rendered view
+fn window_json(r: &Rendered, keep: &[usize], def: &BaseDef, view_ix: usize, from: usize, to: usize, remote_ok: bool) -> J {
+    let view = &def.views[view_ix];
+    // a trailing summary line over all rows is the table footer, not a row
+    let (body, footer) = match keep.last().map(|&i| &r.lines[i]) {
+        Some(Line::Summary(c)) if !keep.is_empty() && search_is_footer(r, keep) => (&keep[..keep.len() - 1], Some(c.clone())),
+        _ => (keep, None),
+    };
+    let total = body.len();
+    let from = from.min(total);
+    let to = to.clamp(from, total).min(from + WINDOW_MAX);
+    let lines: Vec<J> = body[from..to].iter().map(|&i| match &r.lines[i] {
+        Line::Group(g) => json!({"k": "group", "text": g}),
+        Line::Summary(c) => json!({"k": "sum", "cells": c}),
+        Line::Row(p, cells) => {
+            let kinds = r.kinds.get(p);
+            json!({"k": "row", "path": p, "cells": cells.iter().enumerate().map(|(ci, t)| cell_json(t, kinds.and_then(|k| k.get(ci)), remote_ok)).collect::<Vec<_>>()})
+        }
+    }).collect();
+    let widths: Vec<J> = r.columns.iter().map(|c| match view.column_size.iter().find(|(k, _)| k == c) {
+        Some((_, px)) => json!(px),
+        None => J::Null,
+    }).collect();
+    let rows = body.iter().filter(|&&i| matches!(r.lines[i], Line::Row(..))).count();
+    json!({
+        "count": rows,
+        "countText": count_text(rows),
+        "headers": r.headers,
+        "columns": r.columns,
+        "formula": r.columns.iter().map(|c| c.starts_with("formula.")).collect::<Vec<_>>(),
+        "widths": widths,
+        "total": total,
+        "from": from,
+        "lines": lines,
+        "footer": footer,
+    })
+}
+
+/// the last kept line is the all-rows footer when the unfiltered result ends
+/// with a summary line (run_view appends the footer last in both layouts)
+fn search_is_footer(r: &Rendered, keep: &[usize]) -> bool {
+    matches!(r.lines.last(), Some(Line::Summary(_))) && keep.last() == Some(&(r.lines.len() - 1))
+}
+
+/// bases_query: one window of a view's rendered lines.
+pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
+    let mut st = lock();
+    let State { snaps, handles, gen: counter, .. } = &mut *st;
+    if !snaps.contains_key(root) {
+        if snaps.len() >= SNAPS_MAX {
+            snaps.clear();
+        }
+        snaps.insert(root.to_path_buf(), Snapshot::default());
+    }
+    let snap = snaps.get_mut(root).unwrap();
+    if a.fresh || snap.gen == 0 {
+        snap.refresh(root, counter);
+    }
+    let gen = snap.gen;
+    let o = handles.get_mut(&a.handle).ok_or("base handle closed")?;
+    let def = match &o.def {
+        Ok(d) => d.clone(),
+        Err(e) => return Ok(json!({"error": {"banner": e.banner, "line": e.line, "col": e.col}})),
+    };
+    if def.views.is_empty() {
+        return Ok(json!({"error": {"banner": "No views", "line": 1, "col": 1}}));
+    }
+    // BASES-UI-58: a missing view name falls back to the first view
+    let (view_ix, missing) = match a.view {
+        None | Some("") => (0, None),
+        Some(n) => match def.views.iter().position(|v| v.name == n) {
+            Some(i) => (i, None),
+            None => (0, Some(n.to_string())),
+        },
+    };
+    let key = Key { gen, def_gen: o.def_gen, view: view_ix, this: a.this.map(str::to_string), search: a.search.to_string(), tz: a.tz.to_string() };
+    if o.cache.as_ref().map(|c| c.0 != key).unwrap_or(true) {
+        let tz = jiff::tz::TimeZone::get(a.tz).unwrap_or(jiff::tz::TimeZone::UTC);
+        let t = snap.table(tz, a.now_ms);
+        let this = a.this.map(str::to_string).unwrap_or_else(|| o.path.clone());
+        let r = match run_view(&t, &def, view_ix, Some(&this), DateStyle::Locale) {
+            Ok(r) => r,
+            Err(banner) => return Ok(json!({"error": {"banner": banner, "line": 1, "col": 1}, "view": def.views[view_ix].name, "viewIx": view_ix, "missing": missing})),
+        };
+        let keep = search_lines(&r, a.search);
+        o.cache = Some((key, r, keep));
+    }
+    let (_, r, keep) = o.cache.as_ref().unwrap();
+    let mut j = window_json(r, keep, &def, view_ix, a.from, a.to, a.remote_ok);
+    j["view"] = json!(def.views[view_ix].name);
+    j["viewIx"] = json!(view_ix);
+    j["viewType"] = json!(def.views[view_ix].kind);
+    j["missing"] = json!(missing);
+    j["gen"] = json!(gen);
+    j["error"] = J::Null;
+    Ok(j)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn vault(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("opensidian-basescmd-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join(".obsidian")).unwrap();
+        d
+    }
+
+    fn ask(h: u64, view: Option<&str>, from: usize, to: usize) -> Ask<'_> {
+        Ask { handle: h, view, this: None, from, to, search: "", tz: "UTC", fresh: true, now_ms: 0.0, remote_ok: false }
+    }
+
+    fn names(j: &J) -> Vec<String> {
+        j["lines"].as_array().unwrap().iter().filter(|l| l["k"] == "row").map(|l| l["cells"][0]["v"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn bases_query_windowed_rows_and_cell_models() {
+        let d = vault("win");
+        for i in 0..120 {
+            fs::write(d.join(format!("n{i:03}.md")), format!("---\nnum: {i}\ndone: {}\ntags: [a, b]\nday: 2024-01-31\n---\n", i % 2 == 0)).unwrap();
+        }
+        fs::write(d.join("pic.png"), [0u8; 77]).unwrap();
+        fs::write(d.join("v.base"), "views:\n  - type: table\n    name: All\n    order: [file.name, num, done, tags, day, file.size]\n    columnSize:\n      note.num: 140\n  - type: table\n    name: Second\n").unwrap();
+        let o = open(&d, "v.base", None).unwrap();
+        assert_eq!(o["error"], J::Null);
+        assert_eq!(o["views"][1]["name"], "Second");
+        let h = o["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, Some("All"), 0, 30)).unwrap();
+        assert_eq!(q["count"], 122, "120 notes + 2 non-md files (SEM-1)");
+        assert_eq!(q["countText"], "122 results");
+        assert_eq!(q["lines"].as_array().unwrap().len(), 30, "only the window is returned");
+        assert_eq!(q["widths"][1], 140.0, "columnSize applied (FMT-67)");
+        assert_eq!(q["widths"][0], J::Null);
+        let r0 = &q["lines"][0];
+        assert_eq!(r0["cells"][0]["t"], "link");
+        assert_eq!(r0["cells"][0]["path"], "n000.md");
+        assert_eq!(r0["cells"][2]["t"], "check");
+        assert_eq!(r0["cells"][2]["on"], true);
+        assert_eq!(r0["cells"][3]["chips"], json!(["a", "b"]));
+        assert_eq!(r0["cells"][4]["v"], "01/31/2024", "plain-text locale date cell (FMT-40 v2)");
+        // a later window, scroll path (no rescan)
+        let mut a = ask(h, Some("All"), 115, 200);
+        a.fresh = false;
+        let q = query(&d, &a).unwrap();
+        assert_eq!(names(&q), ["n115", "n116", "n117", "n118", "n119", "pic.png", "v.base"]);
+        assert_eq!(q["lines"][5]["cells"][5]["v"], "77", "non-md size from the stat");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn bases_missing_view_falls_back_to_first() {
+        let d = vault("ui58");
+        fs::write(d.join("a.md"), "").unwrap();
+        fs::write(d.join("v.base"), "views:\n  - type: table\n    name: One\n").unwrap();
+        let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, Some("Gone"), 0, 10)).unwrap();
+        assert_eq!((q["view"].as_str(), q["missing"].as_str(), q["viewIx"].as_u64()), (Some("One"), Some("Gone"), Some(0)));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn bases_live_requery_and_reopen() {
+        let d = vault("live");
+        fs::write(d.join("a.md"), "---\nn: 1\n---\n").unwrap();
+        fs::write(d.join("v.base"), "views:\n  - type: table\n    name: T\n    order: [file.name, n]\n").unwrap();
+        let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 2);
+        fs::write(d.join("b.md"), "---\nn: 2\n---\n").unwrap();
+        let mut a = ask(h, None, 0, 10);
+        a.fresh = false;
+        assert_eq!(query(&d, &a).unwrap()["count"], 2, "scroll does not rescan");
+        assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 3, "fresh rescans");
+        // external rewrite of the base: same handle, new definition (D-5)
+        fs::write(d.join("v.base"), "filters: 'file.ext == \"md\"'\nviews:\n  - type: table\n    name: T\n").unwrap();
+        let o = open(&d, "v.base", Some(h)).unwrap();
+        assert_eq!(o["handle"].as_u64(), Some(h));
+        assert_eq!(query(&d, &ask(h, Some("T"), 0, 10)).unwrap()["count"], 2);
+        // invalid YAML: banner with a position, handle kept
+        fs::write(d.join("v.base"), "views: [\n").unwrap();
+        let o = open(&d, "v.base", Some(h)).unwrap();
+        assert!(o["error"]["banner"].as_str().unwrap().starts_with("Unable to parse your base file:"), "{o}");
+        assert!(query(&d, &ask(h, None, 0, 10)).unwrap()["error"]["banner"].is_string());
+        close(h);
+        assert!(query(&d, &ask(h, None, 0, 10)).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn bases_dataset_no_symlinks_and_encodings() {
+        let d = vault("sym");
+        let out = d.with_extension("outside");
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(out.join("dir")).unwrap();
+        fs::write(out.join("t.md"), "---\nx: 1\n---\n").unwrap();
+        fs::write(out.join("dir/u.md"), "").unwrap();
+        std::os::unix::fs::symlink(out.join("t.md"), d.join("flink.md")).unwrap();
+        std::os::unix::fs::symlink(out.join("dir"), d.join("dlink")).unwrap();
+        fs::write(d.join("real.md"), "").unwrap();
+        fs::write(d.join("zero.md"), "").unwrap();
+        fs::write(d.join("bad.md"), b"---\nx: \xff\xfe ok\n---\n").unwrap();
+        let mut u16 = vec![0xffu8, 0xfe];
+        for c in "---\nx: 1\n---\n".encode_utf16() { u16.extend(c.to_le_bytes()); }
+        fs::write(d.join("u16.md"), u16).unwrap();
+        fs::write(d.join(".hid.md"), "").unwrap();
+        fs::write(d.join(".obsidian/app.json"), "{}").unwrap();
+        fs::write(d.join("odd #^[]|%'\" name 😀.md"), "").unwrap();
+        fs::write(d.join("v.base"), "views:\n  - type: table\n    name: T\n    order: [file.name, x]\n").unwrap();
+        let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, None, 0, 100)).unwrap();
+        let mut n = names(&q);
+        n.sort();
+        assert_eq!(n, ["bad", "odd #^[]|%'\" name 😀", "real", "u16", "v.base", "zero"], "symlinks / dot paths are not rows (SEM-41, SEM-1)");
+        let bad = q["lines"].as_array().unwrap().iter().find(|l| l["cells"][0]["v"] == "bad").unwrap();
+        assert_eq!(bad["cells"][1]["v"], "\u{fffd}\u{fffd} ok", "invalid UTF-8 → U+FFFD (SEM-42)");
+        let u = q["lines"].as_array().unwrap().iter().find(|l| l["cells"][0]["v"] == "u16").unwrap();
+        assert_eq!(u["cells"][1]["v"], "", "UTF-16 note: a row without properties");
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&out);
+    }
+
+    /// SPEC §3 D-1: with the grant off, no render model carries a remote source — image(),
+    /// html() <img>, an image property; only the placeholder. Escaping paths never load.
+    #[test]
+    fn bases_remote_blocked_by_default() {
+        let d = vault("d1");
+        fs::write(d.join("a.md"), "---\ncover: http://127.0.0.1:1/cover.png\n---\n").unwrap();
+        fs::write(d.join("v.base"), concat!(
+            "filters: 'file.ext == \"md\"'\n",
+            "formulas:\n",
+            "  img: 'image(\"http://127.0.0.1:1/a.png\")'\n",
+            "  rel: 'image(\"//127.0.0.1:1/b.png\")'\n",
+            "  htm: 'html(\"<img src=http://127.0.0.1:1/c.png><iframe src=http://127.0.0.1:1/iframe></iframe>x\")'\n",
+            "  cov: 'image(note.cover)'\n",
+            "  esc: 'image(\"../../etc/hostname\")'\n",
+            "  fil: 'image(\"file:///etc/hostname\")'\n",
+            "  loc: 'image(\"pics/p.png\")'\n",
+            "views:\n  - type: table\n    name: T\n    order: [file.name, formula.img, formula.rel, formula.htm, formula.cov, formula.esc, formula.fil, formula.loc]\n",
+        )).unwrap();
+        let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, None, 0, 10)).unwrap();
+        let row = &q["lines"][0]["cells"];
+        let out = q["lines"].to_string();
+        assert!(!out.contains("http") && !out.contains("127.0.0.1"), "no remote source in the model: {out}");
+        assert_eq!([&row[1]["blocked"], &row[2]["blocked"], &row[4]["blocked"]], ["remote", "remote", "remote"], "{row}");
+        assert_eq!(row[5]["blocked"], "outside");
+        assert_eq!(row[6]["blocked"], "scheme");
+        assert_eq!(row[7]["path"], "pics/p.png");
+        // grant + remote media on: only the image sources, html stays text (no <img>, no iframe)
+        let mut a = ask(h, None, 0, 10);
+        a.remote_ok = true;
+        let q = query(&d, &a).unwrap();
+        let row = &q["lines"][0]["cells"];
+        assert_eq!(row[1]["src"], "http://127.0.0.1:1/a.png");
+        assert!(!row[3].to_string().contains("http"), "html cell is text only: {}", row[3]);
+        assert_eq!(row[5]["blocked"], "outside", "escaping paths never load, grant or not");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn bases_search_and_paths() {
+        assert!(base_rel("../x.base").is_err());
+        assert!(base_rel(".obsidian/x.base").is_err());
+        assert!(base_rel("a/x.md").is_err());
+        assert_eq!(base_rel("/a/X.BASE"), Ok("a/X.BASE"));
+        for (s, want) in [("https://x/y.png", true), ("//x/y.png", true), ("HTTP://x", true), ("pics/a.png", false), ("data:image/png;base64,AA", false), ("C:/x.png", false), ("file:///etc/passwd", true)] {
+            assert_eq!(is_remote(s), want, "{s}");
+        }
+        let d = vault("search");
+        for n in ["apple", "banana", "cherry"] { fs::write(d.join(format!("{n}.md")), "").unwrap(); }
+        fs::write(d.join("v.base"), "filters: 'file.ext == \"md\"'\nviews:\n  - type: table\n    name: T\n").unwrap();
+        let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        let mut a = ask(h, None, 0, 10);
+        a.search = "AN";
+        let q = query(&d, &a).unwrap();
+        assert_eq!(names(&q), ["banana"]);
+        assert_eq!(q["countText"], "1 result");
+        let _ = fs::remove_dir_all(&d);
+    }
+}

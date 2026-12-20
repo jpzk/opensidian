@@ -349,11 +349,30 @@ pub enum Line {
     Row(String, Vec<String>),
 }
 
+/// Cell model of one data cell (SPEC §4.3: type + text; the text is the
+/// matching `Line::Row` entry). The UI draws a checkbox, chips, a link or an
+/// image placeholder from it; it never receives raw HTML.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    Text,
+    Check(bool),
+    /// list members as chip texts (nested lists flattened, empty dropped)
+    Chips(Vec<String>),
+    /// link / file cell: the resolved vault path (None = unresolved target)
+    Link(Option<String>),
+    /// image() source text; remote sources stay placeholders (D-1)
+    Img(String),
+    /// evaluation error text
+    Err,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rendered {
     pub headers: Vec<String>,
     pub columns: Vec<String>,
     pub lines: Vec<Line>,
+    /// one cell model per data cell, keyed by row path (`Line::Row` order)
+    pub kinds: HashMap<String, Vec<Cell>>,
     /// number of result rows (after limit)
     pub count: usize,
 }
@@ -501,6 +520,8 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     if columns.is_empty() { columns.push("file.name".into()); }
     let headers: Vec<String> = columns.iter().map(|c| header_of(def, c)).collect();
     let mut cells: Vec<(String, Vec<Value>, Vec<String>)> = Vec::new();
+    let mut kinds: HashMap<String, Vec<Cell>> = HashMap::with_capacity(rows.len());
+    let mut errs: Vec<usize> = Vec::new();
     for p in &rows {
         let mut ev = q.ev(p);
         let mut vals = Vec::new();
@@ -526,9 +547,12 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
                     vals.push(v);
                 }
                 Ok(v) => { txt.push(cell_text(&tz, &v, if c.starts_with("formula.") { st } else { pst })); vals.push(v); }
-                Err(e) => { txt.push(e); vals.push(Value::Null); }
+                Err(e) => { txt.push(e); vals.push(Value::Null); errs.push(vals.len() - 1); }
             }
         }
+        let k = columns.iter().enumerate().map(|(i, c)| cell_kind(t, p, c, &vals[i], &txt[i], errs.contains(&i), &tz, pst)).collect();
+        errs.clear();
+        kinds.insert(p.to_string(), k);
         cells.push((p.to_string(), vals, txt));
     }
     let mut lines = Vec::new();
@@ -582,7 +606,45 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
             if summarise { lines.push(Line::Summary(summary_row(&q, def, view, &columns, &cells.iter().collect::<Vec<_>>()))); }
         }
     }
-    Ok(Rendered { headers, columns, lines, count })
+    Ok(Rendered { headers, columns, lines, kinds, count })
+}
+
+/// The cell model of one rendered cell (SPEC §4.3). Text stays the source of
+/// truth (the corpus checks it); the model only tells the UI HOW to draw it.
+#[allow(clippy::too_many_arguments)]
+fn cell_kind(t: &FileTable, row: &str, col: &str, v: &Value, txt: &str, err: bool, tz: &TimeZone, st: DateStyle) -> Cell {
+    if err { return Cell::Err; }
+    if txt == "[x]" || txt == "[ ]" {
+        if matches!(v, Value::Bool(_) | Value::Null) { return Cell::Check(txt == "[x]"); }
+    }
+    match v {
+        _ if col == "file.name" || col == "file.file" => Cell::Link(Some(row.to_string())),
+        Value::List(l) if t.col_type(col) != Some("text") => {
+            // flatten nested lists into chips (iterative: depth cannot overflow)
+            let mut out = Vec::new();
+            let mut stack: Vec<&Value> = l.iter().rev().collect();
+            while let Some(x) = stack.pop() {
+                match x {
+                    Value::List(m) => stack.extend(m.iter().rev()),
+                    o => { let s = cell_text(tz, o, st); if !s.is_empty() { out.push(s); } }
+                }
+            }
+            Cell::Chips(out)
+        }
+        Value::Tag(x) => Cell::Chips(vec![x.to_string()]),
+        Value::Link(l) => Cell::Link(t.resolve_path(&l.target, row)),
+        Value::File(p) => Cell::Link(t.idx.get(&**p).map(|_| p.to_string())),
+        Value::Image(src) => Cell::Img(src.to_string()),
+        _ => Cell::Text,
+    }
+}
+
+impl FileTable {
+    /// Override the `file.size` of rows whose bytes the host did not load
+    /// (non-md files are handed in stat-only; SPEC §4.5).
+    pub fn set_size(&mut self, path: &str, size: f64) {
+        if let Some(&i) = self.idx.get(path) { self.rows[i].size = size; }
+    }
 }
 
 fn group_eq(tz: &TimeZone, a: &Value, b: &Value) -> bool {

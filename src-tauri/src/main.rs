@@ -24,6 +24,7 @@ mod audiorec; // #116: Audio recorder core plugin — the mic gate (audio-only, 
 mod webmdur; // #197: a saved recording gets the Duration a live WebM muxer could not write
 mod builtins;
 mod callout; // #59: Obsidian callouts in the reading render
+mod basescmd; // Bases P2: vault IO, open-base handles and the windowed table query (bases_open / bases_query)
 use opensidian_lib::canvasfs;
 mod cfgstore;
 mod consent; // spawn-consent: native GTK prompts before trusting a vault and before every plugin spawn
@@ -44,6 +45,7 @@ mod pdflinks; // clickable link annotations on the PDF WebKitGTK prints
 mod pdfsave; // native Save PDF dialog (GtkFileChooserNative / IFileSaveDialog / NSSavePanel)
 mod plugins;
 mod excalnet; // goal excal-core: the Excalidraw "Allow network access" grant (app-side, per vault identity)
+mod basesnet; // Bases P2 (D-1): the "Bases: allow remote content" grant (app-side, per vault identity)
 mod plugin_store;
 #[cfg(windows)]
 mod http_win; // the plugin store's HTTPS client on Windows (WinHTTP), see plugin_store::http_get
@@ -2240,6 +2242,82 @@ fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Stri
     }
     r
 }
+/// Bases P2 (SPEC §4.3): parse a `.base` and hand out a handle; with `handle` the file is
+/// re-read into that handle (D-5 external reapply: same handle, view and scroll). Vault IO
+/// lives in basescmd.rs (vaultfs only); the engine in bases/ stays pure.
+#[tauri::command]
+fn bases_open(v: State<Vault>, path: String, handle: Option<u64>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    basescmd::open(&root, &path, handle)
+}
+
+/// Bases P2 (SPEC §4.3, §4.6): one window `lines[from..to]` of a view's rendered rows (cell
+/// models, never raw HTML). `fresh` rescans the vault first (open / vault-changed); a scroll
+/// passes false and is answered from the cached result. `tz` = the UI's IANA zone.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn bases_query(v: State<Vault>, handle: u64, view: Option<String>, this: Option<String>, from: usize, to: usize, search: Option<String>, tz: Option<String>, fresh: Option<bool>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+    basescmd::query(&root, &basescmd::Ask {
+        handle,
+        view: view.as_deref(),
+        this: this.as_deref(),
+        from,
+        to,
+        search: search.as_deref().unwrap_or(""),
+        tz: tz.as_deref().unwrap_or("UTC"),
+        fresh: fresh.unwrap_or(false),
+        now_ms,
+        remote_ok: basesnet::allowed(&cfg_value(), &plugins::trust_key(&root)),
+    })
+}
+
+/// Bases P2 (D-1): may Bases load remote images in the open vault? `granted` = the per-vault
+/// grant (basesnet, bound to the folder identity); `allowed` = grant AND Settings › Security
+/// "Load external resources" (forced off by offline mode and lockdown). No vault file is read.
+#[tauri::command]
+fn bases_net_get(v: State<Vault>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let (cfg, key) = (cfg_value(), plugins::trust_key(&root));
+    Ok(serde_json::json!({
+        "granted": basesnet::granted(&cfg, &key),
+        "allowed": basesnet::allowed(&cfg, &key),
+        "remoteMedia": security::effective(&cfg).sec.remote_media,
+    }))
+}
+
+/// Bases P2 (D-1): the ONE writer of the grant. on = true asks the native question first
+/// (consent::Kind::BasesNet; Keep blocked / closed / any failure = nothing written, Ok(false));
+/// on = false clears it without asking. Returns the grant as it is afterwards.
+#[tauri::command]
+async fn bases_net_set(win: tauri::Window, v: State<'_, Vault>, on: bool) -> Result<bool, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let key = plugins::trust_key(&root);
+    if !on {
+        cfg_update(&[basesnet::op(&key, false)?]);
+        eprintln!("[bases] remote content off");
+        return Ok(false);
+    }
+    if basesnet::granted(&cfg_value(), &key) {
+        return Ok(true);
+    }
+    let op = basesnet::op(&key, true)?; // no identity: refused before anything is asked
+    let slot = consent::admit()?;
+    if !consent::ask(slot, win, consent::Kind::BasesNet, consent::bases_net_question(&key.path)).await? {
+        return Ok(false);
+    }
+    cfg_update(&[op]);
+    eprintln!("[bases] remote content on");
+    Ok(basesnet::granted(&cfg_value(), &key))
+}
+
+/// Bases P2: the leaf showing a base closed — drop its handle and cached result.
+#[tauri::command]
+fn bases_close(handle: u64) {
+    basescmd::close(handle)
+}
+
 /// goal excal-core: is "Allow network access" on for the open vault? Only the app-side grant
 /// (excalnet::granted, bound to the folder's identity) counts; no vault file is read.
 #[tauri::command]
@@ -12356,7 +12434,7 @@ fn main() {
             .map(std::borrow::Cow::Owned)
         })
         .invoke_handler(tauri::generate_handler![
-            list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
+            list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_query, bases_close, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
