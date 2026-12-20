@@ -1135,9 +1135,13 @@ impl<'a> PdfExportState<'a> {
 fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts: &serde_json::Value) -> Result<Option<String>, String> {
     use tauri::Manager;
     let v = app.state::<Vault>();
-    let root = cur_vault(&v).ok_or("Nessun vault aperto.")?;
-    let rel = note_rel(name).ok_or("Nome nota non valido.")?;
-    let content = vaultfs::read_string(&root, &rel, index::MAX_NOTE_BYTES).map_err(|e| format!("Lettura nota: {e}"))?;
+    // User-facing errors: a localized sentence (locales/*/main.ftl); the OS or
+    // print detail goes into its { $error } placeholder.
+    let lang = ui_lang();
+    let err = |id: &str, e: &dyn std::fmt::Display| i18n::tr(lang, id, &[("error", e.to_string().as_str())]);
+    let root = cur_vault(&v).ok_or_else(|| i18n::tr(lang, "pdf-export-error-no-vault", &[]))?;
+    let rel = note_rel(name).ok_or_else(|| i18n::tr(lang, "pdf-export-error-bad-name", &[]))?;
+    let content = vaultfs::read_string(&root, &rel, index::MAX_NOTE_BYTES).map_err(|e| err("pdf-export-error-read", &e))?;
     let images = v.index.lock().unwrap_or_else(|e| e.into_inner()).images().to_vec();
     let title = rel.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let title = title.strip_suffix(".md").unwrap_or(&title).to_string();
@@ -1172,12 +1176,12 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     // Ask where to save first (native dialog: XDG portal / GTK on Linux,
     // IFileSaveDialog on Windows, NSSavePanel on macOS). Cancelling here does
     // no print work and leaves the export modal open.
-    let dialog_title = i18n::tr(ui_lang(), "pdf-export-title", &[]);
-    let accept = i18n::tr(ui_lang(), "pdf-export-submit", &[]);
+    let dialog_title = i18n::tr(lang, "pdf-export-title", &[]);
+    let accept = i18n::tr(lang, "pdf-export-submit", &[]);
     let default_name = format!("{title}.pdf");
     // Start in the user's Downloads folder, not next to the note.
     let default_dir = pdfsave::downloads_dir(app.path());
-    let Some(chosen) = pdfsave::save_dialog(win, &dialog_title, &accept, &default_dir, &default_name)? else {
+    let Some(chosen) = pdfsave::save_dialog(win, &dialog_title, &accept, &default_dir, &default_name).map_err(|e| err("pdf-export-error-dialog", &e))? else {
         return Ok(None);
     };
     let chosen = pdfsave::ensure_pdf_extension(&chosen);
@@ -1190,17 +1194,17 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
             let _ = tx.send(r);
         }));
     })
-    .map_err(|e| format!("PDF export: {e}"))?;
+    .map_err(|e| err("pdf-export-error-print", &e))?;
     let print_res = rx
         .recv_timeout(std::time::Duration::from_secs(35))
-        .map_err(|_| "PDF export: timeout".to_string())?;
+        .map_err(|_| i18n::tr(lang, "pdf-export-error-timeout", &[]))?;
     if let Err(e) = print_res {
         let _ = std::fs::remove_file(&tmp);
-        return Err(e);
+        return Err(err("pdf-export-error-print", &e));
     }
     let bytes = std::fs::read(&tmp).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("PDF export: temp file: {e}")
+        err("pdf-export-error-temp", &e)
     })?;
     let _ = std::fs::remove_file(&tmp);
     // Link annotations: the print paints each link box in an encoded colour,
@@ -1214,7 +1218,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
         }
     };
     let bytes = if page_numbers {
-        let template = i18n::tr(ui_lang(), "pdf-export-page-number", &[("n", "{n}"), ("count", "{total}")]);
+        let template = i18n::tr(lang, "pdf-export-page-number", &[("n", "{n}"), ("count", "{total}")]);
         match pdflinks::add_page_numbers(&bytes, &template, footer_margin) {
             Ok(b) => b,
             Err(e) => {
@@ -1230,11 +1234,11 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
             if !rel_out.as_os_str().is_empty()
                 && rel_out.components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
         {
-            vaultfs::write_atomic(&root, rel_out, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
+            vaultfs::write_atomic(&root, rel_out, &bytes).map_err(|e| err("pdf-export-error-save", &e))?;
             vaultfs::rel_slash(rel_out)
         }
         _ => {
-            std::fs::write(&chosen, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
+            std::fs::write(&chosen, &bytes).map_err(|e| err("pdf-export-error-save", &e))?;
             chosen.to_string_lossy().into_owned()
         }
     };
