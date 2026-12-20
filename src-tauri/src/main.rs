@@ -10719,6 +10719,10 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
         }
         _ => watcher::Change::default(),
     };
+    // Bases P2 (§4.5): .base files and every other non-note file, stat only,
+    // on the same walk ticks (the gate fires for any non-dot name)
+    let mut change = change;
+    change.files = span_timed!("watcher_others", watcher::others_tick(&root));
     // File recovery (stock A8): external edits, then the deferred captures
     // whose interval has passed. NO index lock held here (lock order).
     // The store opens with the vault, not with the first note: its load prune
@@ -20059,6 +20063,51 @@ mod vaultbleed_tests {
         let ch2 = watch_tick(&v, &mut prev);
         assert!(ch2.is_empty(), "a steady tick reports nothing: {ch2:?}");
         let _ = fs::remove_dir_all(&a);
+    }
+
+    /* Bases P2 (SPEC §4.5, §3 D-5, BASES-SEM-13/14/41): external writes of a
+       .base and of other non-note files reach the UI in `files` (paths WITH
+       the extension), never in the note lists; a rename is one event; a
+       symlinked file is never listed; a steady tick reports nothing. */
+    #[test]
+    fn bases_watcher_reports_base_and_non_md_files() {
+        let a = mk("basesw", &[("A", "a\n")]);
+        fs::write(a.join("live.base"), "views:\n  - type: table\n    name: T\n").unwrap();
+        let v = vault_at(&a);
+        let mut prev = None;
+        watch_tick(&v, &mut prev); // baseline (notes from bind, others seeded)
+        let tick = |prev: &mut Option<(PathBuf, watcher::Snapshot)>| {
+            // the walk gate needs its inotify event drained; retry a few ticks
+            for _ in 0..20 {
+                let c = watch_tick(&v, prev);
+                if !c.is_empty() {
+                    return c;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            watcher::Change::default()
+        };
+        fs::write(a.join("live.base"), "filters: 'file.ext == \"md\"'\nviews:\n  - type: table\n    name: T\n").unwrap();
+        fs::write(a.join("pic.png"), [0u8; 7]).unwrap();
+        let ch = tick(&mut prev);
+        assert_eq!(ch.files.modified, ["live.base"], "{ch:?}");
+        assert_eq!(ch.files.added, ["pic.png"], "{ch:?}");
+        assert!(ch.added.is_empty() && ch.modified.is_empty() && ch.removed.is_empty(), "non-notes leaked into the note lists: {ch:?}");
+        fs::rename(a.join("live.base"), a.join("sub-live.base")).unwrap();
+        let ch = tick(&mut prev);
+        assert_eq!(ch.files.renamed, [("live.base".to_string(), "sub-live.base".to_string())], "rename is one event: {ch:?}");
+        assert!(ch.files.added.is_empty() && ch.files.removed.is_empty(), "{ch:?}");
+        let out = a.with_extension("outside.base");
+        fs::write(&out, "views: []\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&out, a.join("link.base")).unwrap();
+        fs::remove_file(a.join("pic.png")).unwrap();
+        let ch = tick(&mut prev);
+        assert_eq!(ch.files.removed, ["pic.png"], "{ch:?}");
+        assert!(!ch.files.added.iter().any(|p| p == "link.base"), "a symlink is never a vault file: {ch:?}");
+        let ch2 = watch_tick(&v, &mut prev);
+        assert!(ch2.is_empty(), "a steady tick reports nothing: {ch2:?}");
+        let _ = (fs::remove_dir_all(&a), fs::remove_file(&out));
     }
 
     /* media CVR-B-063 flake: the canvas "Create new note" button makes
