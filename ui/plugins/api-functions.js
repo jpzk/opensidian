@@ -19,143 +19,32 @@
   reg("fns:icons", function (K) {
     const { host, be } = K;
     /* ------------------------------------------------------------- icons
-       A tiny built-in set (drawn here, lucide-style 24x24 strokes) + addIcon().
+       The built-in set comes from the shared registry (ui/icons.js) + addIcon().
        An unknown name draws a neutral square so a button never renders empty. */
     const P = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
-    const ICONS = {
-      "dice": P('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="15.5" cy="15.5" r="1"/><circle cx="12" cy="12" r="1"/>'),
-      "calendar": P('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'),
-      "calendar-days": P('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>'),
-      "calendar-range": P('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M7 14h4M13 18h4"/>'),
-      "plus": P('<path d="M12 5v14M5 12h14"/>'),
-      "plus-circle": P('<circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/>'),
-      "x": P('<path d="M18 6L6 18M6 6l12 12"/>'),
-      "cross": P('<path d="M18 6L6 18M6 6l12 12"/>'),
-      "check": P('<path d="M20 6L9 17l-5-5"/>'),
-      "trash": P('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>'),
-      "trash-2": P('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>'),
-      "pencil": P('<path d="M17 3l4 4L7 21H3v-4z"/>'),
-      "settings": P(SVG_ICON["lucide-settings"]),   // #130: the one cog source (ui/icons.js), stock lucide-settings
-      "gear": P(SVG_ICON["lucide-settings"]),
-      "search": P('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>'),
-      "chevron-down": P('<path d="M6 9l6 6 6-6"/>'),
-      "chevron-up": P('<path d="M18 15l-6-6-6 6"/>'),
-      "chevron-right": P('<path d="M9 18l6-6-6-6"/>'),
-      "chevron-left": P('<path d="M15 18l-6-6 6-6"/>'),
-      "arrow-up": P('<path d="M12 19V5M5 12l7-7 7 7"/>'),
-      "arrow-down": P('<path d="M12 5v14M19 12l-7 7-7-7"/>'),
-      "file": P('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'),
-      "file-text": P('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/>'),
-      "folder": P('<path d="M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
-      "star": P('<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>'),
-      "info": P('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'),
-      "command": P('<path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z"/>'),
-      "terminal": P('<path d="M4 17l6-6-6-6M12 19h8"/>'),
-      "more-vertical": P('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>'),
-      "more-horizontal": P('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
-      "grip-vertical": P('<circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/>'),
-      "eye": P('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
-      "eye-off": P('<path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A9 9 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6A17 17 0 0 0 2 12s4 7 10 7a9 9 0 0 0 5.4-1.6"/>'),
-      "zap": P('<path d="M13 2L3 14h9l-1 8 10-12h-9z"/>'),
-      "link": P('<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>'),
-      "refresh-cw": P('<path d="M21 2v6h-6M3 22v-6h6M3.5 9a9 9 0 0 1 15-3.4L21 8M3 16l2.5 2.4A9 9 0 0 0 20.5 15"/>'),
-      "filter": P('<path d="M22 3H2l8 9.46V19l4 2v-8.54z"/>'),
-      "copy": P('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
-      "external-link": P('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/>'),
-      "image": P('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>'),
-      "palette": P('<circle cx="12" cy="12" r="10"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="16" cy="10" r="1"/>'),
-      // plug-top5: obsidian-git's source control view (its buttons name these through data-icon)
-      "minus": P('<path d="M5 12h14"/>'),
-      "minus-circle": P('<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/>'),
-      "arrow-up-circle": P('<circle cx="12" cy="12" r="10"/><path d="M12 16V8M8 12l4-4 4 4"/>'),
-      "upload": P('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>'),
-      "download": P('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>'),
-      "undo": P('<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>'),
-      "go-to-file": P('<path d="M14 3H6a2 2 0 0 0-2 2v4M14 3v6h6M14 3l6 6v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1"/><path d="M2 15h10M9 12l3 3-3 3"/>'),
-      // plug-top5: excalidraw's view header actions, side tool panel and menus
-      "save": P('<path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/>'),
-      "presentation": P('<path d="M2 4h20M4 4v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4M12 16v5M8 21h8"/>'),
-      "maximize-2": P('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'),
-      "minimize-2": P('<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>'),
-      "circle-plus": P('<circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/>'),
-      "square-pen": P('<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18 2l4 4-10 10H8v-4z"/>'),
-      "rotate-ccw": P('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
-      "monitor-play": P('<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M10 7l5 3-5 3z"/>'),
-      "layout-dashboard": P('<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>'),
-      "file-code": P('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M10 13l-2 2 2 2M14 13l2 2-2 2"/>'),
-      "book-open-text": P('<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/><path d="M16 9h3M16 13h3M5 9h3M5 13h3"/>'),
-      "swatch-book": P('<path d="M11 17a4 4 0 0 1-8 0V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2z"/><path d="M16.7 13H19a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7M11 8l2.3-2.3a2 2 0 0 1 2.8 0l2.8 2.8a2 2 0 0 1 0 2.8L9.9 20.2"/><circle cx="7" cy="17" r="1"/>'),
-      "locate-fixed": P('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M2 12h3M19 12h3M12 2v3M12 19v3"/>'),
-      "hash": P('<path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18"/>'),
-      "file-output": P('<path d="M4 7V4a2 2 0 0 1 2-2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2"/><path d="M14 2v6h6M2 15h8M7 12l3 3-3 3"/>'),
-      "copy-plus": P('<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2M15 12v6M12 15h6"/>'),
-      "clipboard-copy": P('<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M16 4h2a2 2 0 0 1 2 2v4M21 14H11M15 10l-4 4 4 4"/>'),
-      /* plug-val E-ICONS: lucide names the top-5 plugins draw (excalidraw getIconAsJSX side stack / tools / hamburger /
-         settings, git + tasks + templater buttons) that fell back to the square. Paths: lucide-static 1.38.0 (ISC);
-         github / twitter / youtube from lucide-static 0.460.0 (ISC, brand icons left lucide in 1.x). document /
-         checkmark / check-in-circle / reset are the legacy aliases (file / check / circle-check / rotate-ccw). */
-      "book-open": P('<path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/>'),
-      "bookmark": P('<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>'),
-      "camera": P('<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/>'),
-      "code-xml": P('<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>'),
-      "crop": P('<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>'),
-      "file-audio": P('<path d="M4 6.835V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-.343"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M2 19a2 2 0 0 1 4 0v1a2 2 0 0 1-4 0v-4a6 6 0 0 1 12 0v4a2 2 0 0 1-4 0v-1a2 2 0 0 1 4 0"/>'),
-      "file-code-2": P('<path d="M4 12.15V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3.35"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m5 16-3 3 3 3"/><path d="m9 22 3-3-3-3"/>'),
-      "file-code-corner": P('<path d="M4 12.15V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3.35"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m5 16-3 3 3 3"/><path d="m9 22 3-3-3-3"/>'),
-      "file-input": P('<path d="M4 11V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M2 15h10"/><path d="m9 18 3-3-3-3"/>'),
-      "file-plus": P('<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M9 15h6"/><path d="M12 18v-6"/>'),
-      "file-symlink": P('<path d="M4 11V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h7"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m10 18 3-3-3-3"/>'),
-      "ghost": P('<path d="M15 10v1"/><path d="M7.528 20.472a1.6 1.6 0 012.277 0l1.057 1.056a1.6 1.6 0 002.276 0l1.057-1.056a1.6 1.6 0 012.277 0l1.114 1.114a1.4 1.4 0 002.414-1V10a8 8 0 00-16 0v10.586a1.4 1.4 0 002.414 1z"/><path d="M9 10v1"/>'),
-      "github": P('<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>'),
-      "glasses": P('<circle cx="6" cy="15" r="4"/><circle cx="18" cy="15" r="4"/><path d="M14 15a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M2.5 13 5 7c.7-1.3 1.4-2 3-2"/><path d="M21.5 13 19 7c-.7-1.3-1.5-2-3-2"/>'),
-      "globe": P('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
-      "graduation-cap": P('<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>'),
-      "heart": P('<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/>'),
-      "image-down": P('<path d="M10.3 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10l-3.1-3.1a2 2 0 0 0-2.814.014L6 21"/><path d="m14 19 3 3v-5.5"/><path d="m17 22 3-3"/><circle cx="9" cy="9" r="2"/>'),
-      "layout-template": P('<rect width="18" height="7" x="3" y="3" rx="1"/><rect width="9" height="7" x="3" y="14" rx="1"/><rect width="5" height="7" x="16" y="14" rx="1"/>'),
-      "maximize": P('<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>'),
-      "megaphone": P('<path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"/><path d="M8 6v8"/>'),
-      "minimize": P('<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>'),
-      "monitor-cog": P('<path d="M12 17v4"/><path d="m14.305 7.53.923-.382"/><path d="m15.228 4.852-.923-.383"/><path d="m16.852 3.228-.383-.924"/><path d="m16.852 8.772-.383.923"/><path d="m19.148 3.228.383-.924"/><path d="m19.53 9.696-.382-.924"/><path d="m20.772 4.852.924-.383"/><path d="m20.772 7.148.924.383"/><path d="M22 13v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/><path d="M8 21h8"/><circle cx="18" cy="6" r="3"/>'),
-      "pen-line": P('<path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>'),
-      "scan": P('<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>'),
-      "sigma": P('<path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2"/>'),
-      "text-select": P('<path d="M14 21h1"/><path d="M14 3h1"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 14v1"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M3 9v1"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M5 3a2 2 0 0 0-2 2"/><path d="M7 12h10"/><path d="M7 16h6"/><path d="M7 8h8"/><path d="M9 21h1"/><path d="M9 3h1"/>'),
-      "twitter": P('<path d="M22 4s-.7 2.1-2 3.4c1.6 10-9.4 17.3-18 11.6 2.2.1 4.4-.6 6-2C3 15.5.5 9.6 3 5c2.2 2.6 5.6 4.1 9 4-.9-4.2 4-6.6 7-3.8 1.1 0 3-1.2 3-1.2z"/>'),
-      "youtube": P('<path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17"/><path d="m10 15 5-3-5-3z"/>'),
-      "arrow-up-right": P('<path d="M7 7h10v10"/><path d="M7 17 17 7"/>'),
-      "clipboard-paste": P('<path d="M11 14h10"/><path d="M16 4h2a2 2 0 0 1 2 2v1.344"/><path d="m17 18 4-4-4-4"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113"/><rect x="8" y="2" width="8" height="4" rx="1"/>'),
-      "clipboard-type": P('<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12v-1h6v1"/><path d="M11 17h2"/><path d="M12 11v6"/>'),
-      "diff": P('<path d="M12 3v14"/><path d="M5 10h14"/><path d="M5 21h14"/>'),
-      "file-x": P('<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m14.5 12.5-5 5"/><path d="m9.5 12.5 5 5"/>'),
-      "git-pull-request": P('<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/>'),
-      "history": P('<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>'),
-      "scissors": P('<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>'),
-      "text-cursor": P('<path d="M17 22h-1a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4h1"/><path d="M7 22h1a4 4 0 0 0 4-4"/><path d="M7 2h1a4 4 0 0 1 4 4"/>'),
-      "circle-check": P('<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>'),
-      "document": P('<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>'),
-      "checkmark": P('<path d="M20 6 9 17l-5-5"/>'),
-      "check-in-circle": P('<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>'),
-      "reset": P('<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>'),
-      /* obsidian-git status bar / conflict icons (lucide-static 1.38.0 circle-alert, git-branch, git-commit-horizontal,
-         circle-pause under their pre-1.0 names the plugin uses) */
-      "alert-circle": P('<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>'),
-      "git-branch": P('<path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>'),
-      "git-commit": P('<circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/>'),
-      "pause-circle": P('<circle cx="12" cy="12" r="10"/><line x1="10" x2="10" y1="15" y2="9"/><line x1="14" x2="14" y1="15" y2="9"/>'),
-    };
+    /* The plugin icon ids. Since goal icon-registry this file draws NO geometry: every id resolves through the
+       frozen Lucide 1.70.0 table in ui/icons.js (lucideBody; legacy names such as cross/gear/document/github are
+       LUCIDE_ALIAS rows there). LEGACY_IDS is the exact id list getIconIds() reported before the move (same
+       order); PLAIN_IDS are the ids that used to be drawn here, so they keep the unsized P() wrapper instead of
+       the 16 px menu wrapper — same box as before, only the geometry now comes from the one registry. */
+    const LEGACY_IDS = Object.freeze(["dice", "calendar", "calendar-days", "calendar-range", "plus", "plus-circle", "x", "cross", "check", "trash", "trash-2", "pencil", "settings", "gear", "search", "chevron-down", "chevron-up", "chevron-right", "chevron-left", "arrow-up", "arrow-down", "file", "file-text", "folder", "star", "info", "command", "terminal", "more-vertical", "more-horizontal", "grip-vertical", "eye", "eye-off", "zap", "link", "refresh-cw", "filter", "copy", "external-link", "image", "palette", "minus", "minus-circle", "arrow-up-circle", "upload", "download", "undo", "go-to-file", "save", "presentation", "maximize-2", "minimize-2", "circle-plus", "square-pen", "rotate-ccw", "monitor-play", "layout-dashboard", "file-code", "book-open-text", "swatch-book", "locate-fixed", "hash", "file-output", "copy-plus", "clipboard-copy", "book-open", "bookmark", "camera", "code-xml", "crop", "file-audio", "file-code-2", "file-code-corner", "file-input", "file-plus", "file-symlink", "ghost", "github", "glasses", "globe", "graduation-cap", "heart", "image-down", "layout-template", "maximize", "megaphone", "minimize", "monitor-cog", "pen-line", "scan", "sigma", "text-select", "twitter", "youtube", "arrow-up-right", "clipboard-paste", "clipboard-type", "diff", "file-x", "git-pull-request", "history", "scissors", "text-cursor", "circle-check", "document", "checkmark", "check-in-circle", "reset", "alert-circle", "git-branch", "git-commit", "pause-circle"]);
+    const PLAIN_IDS = new Set(["dice", "calendar-days", "calendar-range", "plus", "cross", "gear", "chevron-down", "chevron-up", "chevron-left", "folder", "star", "info", "command", "terminal", "more-vertical", "more-horizontal", "grip-vertical", "eye", "eye-off", "zap", "refresh-cw", "filter", "palette", "minus-circle", "arrow-up-circle", "upload", "download", "undo", "go-to-file", "save", "presentation", "maximize-2", "minimize-2", "monitor-play", "file-code", "book-open-text", "swatch-book", "locate-fixed", "file-output", "copy-plus", "clipboard-copy", "camera", "crop", "file-audio", "file-code-2", "file-code-corner", "file-symlink", "ghost", "github", "glasses", "globe", "graduation-cap", "heart", "image-down", "layout-template", "maximize", "megaphone", "minimize", "monitor-cog", "text-select", "twitter", "youtube", "clipboard-paste", "diff", "file-x", "git-pull-request", "text-cursor", "circle-check", "document", "checkmark", "check-in-circle", "reset", "alert-circle", "git-branch", "git-commit", "pause-circle"]);
+    const ICONS = Object.freeze(Object.fromEntries(LEGACY_IDS.map(n => [n, P(lucideBody(n))])));
     const custom = new Map();           // addIcon: name -> svg inner content (viewBox 0 0 100 100)
+    /* BESPOKE glyph (not Lucide): the neutral fallback square for an unknown name, unchanged. */
     const DEFAULT_ICON = P('<rect x="4" y="4" width="16" height="16" rx="3"/>');
     /* ONE icon source: a name the shared registry knows (ui/icons.js — Lucide
        geometry, pinned) is drawn by the shared wrapper, so a plugin row's glyph
        is the same 16 px box at the same 1.75 stroke as every core menu row.
-       A plugin-specific name (its own addIcon, or a name only the fallback
-       registry has) keeps the fallback registry. */
+       A plugin's own addIcon name wins over a built-in, exactly as before
+       (removeIcon restores it); a legacy plugin id keeps its unsized wrapper
+       (PLAIN_IDS). */
     function iconSvg(name) {
       name = String(name || "").replace(/^lucide-/, "");
       if (custom.has(name)) return '<svg viewBox="0 0 100 100" width="100%" height="100%" fill="currentColor">' + custom.get(name) + "</svg>";
-      if (SVG_ICON["lucide-" + name]) return lucideIcon(name);
-      return ICONS[name] || DEFAULT_ICON;
+      if (PLAIN_IDS.has(name)) return ICONS[name];
+      if (lucideBody(name)) return lucideIcon(name);
+      return DEFAULT_ICON;
     }
     function setIcon(el, name) {
       if (!el) return;

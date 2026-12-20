@@ -16595,6 +16595,7 @@ mod tests {
     fn svg_embeds_render_as_img_in_both_syntaxes_and_round_trip() {
         let root = tmp_vault("svg276");
         fs::create_dir_all(root.join("art")).unwrap();
+        // BESPOKE test fixture (not an icon, not Lucide): a minimal user svg
         let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><rect width='100' height='100' fill='#1971c2'/></svg>";
         for p in ["logo.svg", "art/UP.SVG"] {
             fs::write(root.join(p), svg).unwrap();
