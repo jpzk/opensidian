@@ -207,7 +207,7 @@ pub fn paper_name(size: &str) -> &'static str {
 pub fn margin_setup(margin: &str) -> (&'static str, f64, u32) {
     match margin.to_ascii_lowercase().as_str() {
         "none" => ("none", 0.0, 0),
-        "minimal" | "minimo" => ("minimal", 6.35, 24),
+        "minimal" => ("minimal", 6.35, 24),
         _ => ("normal", 27.75 * 25.4 / 72.0, 32),
     }
 }
@@ -1435,6 +1435,15 @@ impl Drop for PrivateTmpDir {
     }
 }
 
+/// Why print_via_private_tmp failed; the caller maps each kind to its
+/// localized message (pdf-export-error-temp / -print / -timeout).
+#[derive(Debug, PartialEq, Eq)]
+pub enum PrintErr {
+    Temp(String),
+    Print(String),
+    Timeout,
+}
+
 /// F4: run one print into a fresh PrivateTmpDir under `base` and return the
 /// PDF bytes. `start` receives the target file and the completion callback and
 /// must kick the print off (on the GTK main thread). The directory is removed
@@ -1443,14 +1452,15 @@ pub fn print_via_private_tmp(
     base: &std::path::Path,
     timeout: std::time::Duration,
     start: impl FnOnce(std::path::PathBuf, Box<dyn FnOnce(Result<(), String>) + Send>) -> Result<(), String>,
-) -> Result<Vec<u8>, String> {
-    let tmp = PrivateTmpDir::new_in(base).map_err(|e| format!("PDF export: temp dir: {e}"))?;
+) -> Result<Vec<u8>, PrintErr> {
+    let tmp = PrivateTmpDir::new_in(base).map_err(|e| PrintErr::Temp(format!("temp dir: {e}")))?;
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     start(tmp.pdf(), Box::new(move |r| {
         let _ = tx.send(r);
-    }))?;
-    rx.recv_timeout(timeout).map_err(|_| "PDF export: timeout".to_string())??;
-    std::fs::read(tmp.pdf()).map_err(|e| format!("PDF export: temp file: {e}"))
+    }))
+    .map_err(PrintErr::Print)?;
+    rx.recv_timeout(timeout).map_err(|_| PrintErr::Timeout)?.map_err(PrintErr::Print)?;
+    std::fs::read(tmp.pdf()).map_err(|e| PrintErr::Temp(format!("temp file: {e}")))
     // `tmp` drops here (and on every early return above): directory removed
 }
 
@@ -1967,18 +1977,18 @@ mod tests {
             done(Err("boom".into()));
             Ok(())
         });
-        assert_eq!(r, Err("boom".to_string()));
+        assert_eq!(r, Err(PrintErr::Print("boom".to_string())));
         assert_eq!(f4_entries(&base), 0, "print error path");
         // start itself fails
         let r = print_via_private_tmp(&base, Duration::from_secs(5), |_p, _done| Err("no main thread".to_string()));
-        assert_eq!(r, Err("no main thread".to_string()));
+        assert_eq!(r, Err(PrintErr::Print("no main thread".to_string())));
         assert_eq!(f4_entries(&base), 0, "start error path");
         // print reported Ok but wrote nothing
         let r = print_via_private_tmp(&base, Duration::from_secs(5), |_p, done| {
             done(Ok(()));
             Ok(())
         });
-        assert!(r.unwrap_err().contains("temp file"));
+        assert!(matches!(r, Err(PrintErr::Temp(ref m)) if m.contains("temp file")), "{r:?}");
         assert_eq!(f4_entries(&base), 0, "missing file path");
         // timeout: the job keeps running (callback alive), wrote part of the
         // file, and finishes only after we gave up
@@ -1989,7 +1999,7 @@ mod tests {
             *l.lock().unwrap() = Some((p, done));
             Ok(())
         });
-        assert_eq!(r, Err("PDF export: timeout".to_string()));
+        assert_eq!(r, Err(PrintErr::Timeout));
         assert_eq!(f4_entries(&base), 0, "timeout path: dir removed while the job still runs");
         let (p, done) = late.lock().unwrap().take().unwrap();
         assert!(std::fs::write(&p, b"%PDF late").is_err(), "a late job cannot recreate the file");

@@ -1137,9 +1137,13 @@ impl<'a> PdfExportState<'a> {
 fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts: &serde_json::Value) -> Result<Option<String>, String> {
     use tauri::Manager;
     let v = app.state::<Vault>();
-    let root = cur_vault(&v).ok_or("Nessun vault aperto.")?;
-    let rel = note_rel(name).ok_or("Nome nota non valido.")?;
-    let content = vaultfs::read_string(&root, &rel, index::MAX_NOTE_BYTES).map_err(|e| format!("Lettura nota: {e}"))?;
+    // User-facing errors: a localized sentence (locales/*/main.ftl); the OS or
+    // print detail goes into its { $error } placeholder.
+    let lang = ui_lang();
+    let err = |id: &str, e: &dyn std::fmt::Display| i18n::tr(lang, id, &[("error", e.to_string().as_str())]);
+    let root = cur_vault(&v).ok_or_else(|| i18n::tr(lang, "pdf-export-error-no-vault", &[]))?;
+    let rel = note_rel(name).ok_or_else(|| i18n::tr(lang, "pdf-export-error-bad-name", &[]))?;
+    let content = vaultfs::read_string(&root, &rel, index::MAX_NOTE_BYTES).map_err(|e| err("pdf-export-error-read", &e))?;
     let images = v.index.lock().unwrap_or_else(|e| e.into_inner()).images().to_vec();
     let title = rel.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let title = title.strip_suffix(".md").unwrap_or(&title).to_string();
@@ -1159,8 +1163,8 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     // Ask where to save first (native dialog: XDG portal / GTK on Linux,
     // IFileSaveDialog on Windows, NSSavePanel on macOS). Cancelling here does
     // no print work and leaves the export modal open.
-    let dialog_title = i18n::tr(ui_lang(), "pdf-export-title", &[]);
-    let accept = i18n::tr(ui_lang(), "pdf-export-submit", &[]);
+    let dialog_title = i18n::tr(lang, "pdf-export-title", &[]);
+    let accept = i18n::tr(lang, "pdf-export-submit", &[]);
     let default_name = format!("{title}.pdf");
     // Start in the user's Downloads folder, not next to the note.
     let default_dir = pdfsave::downloads_dir(app.path());
@@ -1172,7 +1176,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let mut tries = 0;
     let ask = || -> Result<Option<PathBuf>, String> {
         loop {
-            let Some(answer) = pdfsave::save_dialog(win, &dialog_title, &accept, &ask_dir, &ask_name)? else {
+            let Some(answer) = pdfsave::save_dialog(win, &dialog_title, &accept, &ask_dir, &ask_name).map_err(|e| err("pdf-export-error-dialog", &e))? else {
                 return Ok(None);
             };
             match pdfsave::pdf_target(&answer) {
@@ -1218,7 +1222,12 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
         app.run_on_main_thread(move || {
             pdfexport::start_print_on_main(html, out, paper, landscape, margin_mm, bottom_margin, done);
         })
-        .map_err(|e| format!("PDF export: {e}"))
+        .map_err(|e| e.to_string())
+    })
+    .map_err(|e| match e {
+        pdfexport::PrintErr::Temp(e) => err("pdf-export-error-temp", &e),
+        pdfexport::PrintErr::Print(e) => err("pdf-export-error-print", &e),
+        pdfexport::PrintErr::Timeout => i18n::tr(lang, "pdf-export-error-timeout", &[]),
     })?;
     // Link annotations: the print paints each link box in an encoded colour,
     // pdflinks turns the boxes into /Link annotations. A failure here keeps
@@ -1231,7 +1240,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
         }
     };
     let bytes = if page_numbers {
-        let template = i18n::tr(ui_lang(), "pdf-export-page-number", &[("n", "{n}"), ("count", "{total}")]);
+        let template = i18n::tr(lang, "pdf-export-page-number", &[("n", "{n}"), ("count", "{total}")]);
         match pdflinks::add_page_numbers(&bytes, &template, footer_margin) {
             Ok(b) => b,
             Err(e) => {
@@ -1244,13 +1253,13 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     };
     // F7: in-vault vs outside is decided on canonical paths; outside the
     // vault the write is atomic too (temp in the same dir, fsync, rename).
-    let saved = match pdfsave::save_dest(&root, &chosen).map_err(|e| format!("PDF export: salvataggio: {e}"))? {
+    let saved = match pdfsave::save_dest(&root, &chosen).map_err(|e| err("pdf-export-error-save", &e))? {
         pdfsave::SaveDest::InVault(rel_out) => {
-            vaultfs::write_atomic(&root, &rel_out, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
+            vaultfs::write_atomic(&root, &rel_out, &bytes).map_err(|e| err("pdf-export-error-save", &e))?;
             vaultfs::rel_slash(&rel_out)
         }
         pdfsave::SaveDest::Outside(out) => {
-            pdfsave::write_atomic_outside(&out, &bytes).map_err(|e| format!("PDF export: salvataggio: {e}"))?;
+            pdfsave::write_atomic_outside(&out, &bytes).map_err(|e| err("pdf-export-error-save", &e))?;
             out.to_string_lossy().into_owned()
         }
     };
@@ -20809,7 +20818,7 @@ mod read250_tests {
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 23] = [
+        let allowed: [(&str, &str, &str); 24] = [
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -20823,7 +20832,8 @@ mod read250_tests {
             ("main.rs", "std::fs::read_to_string(&path).ok()", "smoke_css: an operator-chosen absolute path from an env var (test rig)"),
             ("main.rs", "fs::read_dir(path)", "the vault picker lists folders BEFORE a vault exists (S4 picker_allows)"),
             ("main.rs", "std::fs::read_dir(&dir)", "vb_probe: test-rig probe of an env-named dir"),
-            ("main.rs", "let bytes = std::fs::read(&tmp)", "PDF export: reads the temp PDF written by the print backend in temp_dir (not a vault)"),
+            ("pdfexport.rs", "std::fs::read(tmp.pdf())", "PDF export (F4): reads the temp PDF the print backend wrote into our private 0700 temp dir (not a vault)"),
+            ("pdfsave.rs", "if let Ok(d) = std::fs::File::open(dir)", "PDF export (F7): fsync of the out-of-vault directory the save dialog chose, no content read (never a vault)"),
             ("main.rs", "fs::read_to_string(\"/proc/self/uid_map\")", "#504 userns_overflow_uid: own user-namespace map via /proc"),
             ("main.rs", "fs::read_to_string(\"/proc/sys/kernel/overflowuid\")", "#504 userns_overflow_uid: kernel overflow uid via /proc"),
             ("migrate.rs", "fs::read_dir(from)", "per-user config/data dir migration (home), not a vault"),
