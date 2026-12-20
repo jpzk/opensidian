@@ -1,12 +1,12 @@
 // opensidian, a vault-compatible markdown notes app.
 // Copyright (C) 2026 Jendrik Poloczek
 // SPDX-License-Identifier: GPL-3.0-or-later
-/* Settings › Agent access — the pane (design/mcp-design.md §3).
+/* Settings › MCP — the pane (design/mcp-design.md §3).
    The page holds NO agent-access state of its own: every row is drawn from agent_get
    (src-tauri/src/mcp/cfg.rs report + the socket runtime's status) and every change goes
    through agent_set, which asks in a NATIVE window (consent.rs, Cancel is the default) before
    anything is stored: on AND off, up AND down, every field, shown as before -> after. On top:
-   the main switch and this vault's Read all / Write all / Read & write (one press = one
+   this vault's MCP switch (#563: per vault, no switch for all vaults) and its Read all / Write all / Read & write (one press = one
    window). Advanced (collapsed): mode, tools, commands, folders, TCP, edited as a draft and
    saved as ONE batch = one window. The TCP token never reaches this page: only whether it
    exists and when it was made; Show is a native window (agent_token_show returns nothing).
@@ -27,7 +27,32 @@
   const tr = (id, en, args) => { try { if (I18 && typeof I18.tk === "function") return I18.tk(id, en, args); } catch (_) {} return en; };
   const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
   const open = () => typeof settingsOpen !== "undefined" && settingsOpen && typeof sPane !== "undefined" && sPane === "agent";
-  const rebuild = () => { if (open()) build(document.getElementById("spage")); };
+  /* #564: a repaint (install choice, mode, any switch, the periodic refresh) emptied the page, so every
+     scrolling ancestor clamped to the top and the pressed control lost focus. Keep both: the scroll
+     offsets of #spage and its ancestors, and the focused control, found again by tag + aria-label + text
+     and its index among its twins in the new page (preventScroll: the offsets are restored as they were).
+     Bot review #575: a control inside a connected-client row (Revoke) is found again only in the row of
+     the SAME client (data-agentclient = the session id), never by position: rows are ordered by session
+     token, so a client that disconnects or connects shifts the others, and index matching put the focus on
+     ANOTHER client's Revoke (a 2nd Enter revoked the wrong session). Row gone (revoked, disconnected): the
+     focus goes to the "Connected clients" heading (tabIndex -1, Enter does nothing there). Twins are only
+     counted among controls with the same row id, so a control outside every row never lands in one. */
+  const focusKey = e => e.tagName + "|" + (e.getAttribute("aria-label") || "") + "|" + e.textContent;   // not the class: a pressed choice gains "acc"
+  const rowOf = e => { const r = e.closest("[data-agentclient]"); return r ? r.dataset.agentclient : null; };
+  const twins = (pg, tag, fk, fr) => [...pg.querySelectorAll(tag)].filter(e => focusKey(e) === fk && rowOf(e) === fr);
+  const rebuild = () => {
+    if (!open()) return;
+    const pg = document.getElementById("spage"); if (!pg) return;
+    const sc = []; for (let e = pg; e && e !== document.documentElement; e = e.parentElement) if (e.scrollTop || e.scrollLeft) sc.push([e, e.scrollTop, e.scrollLeft]);
+    const a = document.activeElement; let fk = null, fi = -1, fr = null;
+    if (a && a !== pg && pg.contains(a)) { fk = focusKey(a); fr = rowOf(a); fi = twins(pg, a.tagName, fk, fr).indexOf(a); }
+    build(pg);
+    for (const [e, t, l] of sc) { e.scrollTop = t; e.scrollLeft = l; }
+    if (fk != null && fi >= 0) {
+      const b = twins(pg, fk.split("|")[0], fk, fr)[fi] || (fr != null ? pg.querySelector("[data-agent=clients-head]") : null);
+      if (b) b.focus({ preventScroll: true });
+    }
+  };
   const MODES = [["read", "agent-mode-read", "Read"], ["suggest", "agent-mode-suggest", "Suggest"], ["edit", "agent-mode-edit", "Edit"]];
   const modeName = m => { const x = MODES.find(v => v[0] === m); return x ? tr(x[1], x[2]) : m; };
 
@@ -68,8 +93,8 @@
   const section = (pg, id, en) => { pg.appendChild(el("div", "ssec", tr(id, en))); const c = el("div", "scard"); pg.appendChild(c); return c; };
 
   function status() {
-    if (!R.enabled) return tr("agent-status-off", "Status: off");
-    if (!R.served) return tr("agent-status-not-served", "Status: on, but this vault is not served");
+    // #563: one switch per vault (R.served = this vault's), no master switch any more
+    if (!R.served) return tr("agent-status-off", "Status: off");
     if (!R.running) return tr("agent-status-stopped", "Status: on, but not listening (see the log)");
     const n = (R.clients || []).length;
     return n ? tr("agent-status-connected", "Status: listening, agents connected: " + n, { n: String(n) })
@@ -78,19 +103,23 @@
 
   /* connect snippets (§3): matched to the install type Rust reports, the others one click away */
   const BIN = { linux: "opensidian", flatpak: "flatpak run --command=opensidian dev.koto.opensidian", macos: "/Applications/opensidian.app/Contents/MacOS/opensidian" };
+  // Windows: the exe this copy runs from (agent_get "exe"), not a name on the PATH; quoted in a
+  // command line when it has a space ("C:\Program Files\...")
+  const binOf = kind => kind === "windows" ? [String((R && R.exe) || "opensidian.exe")] : BIN[kind].split(" ");
+  const lineOf = kind => binOf(kind).map(a => /\s/.test(a) ? '"' + a + '"' : a).join(" ");
   function snippets(kind) {
-    const cmd = BIN[kind].split(" ");
+    const cmd = binOf(kind);
     const server = { command: cmd[0], args: cmd.slice(1).concat("--mcp") };
     const json = JSON.stringify({ mcpServers: { opensidian: server } }, null, 2);
     return [
-      ["agent-snip-claude", "Claude Code", "claude mcp add opensidian -- " + BIN[kind] + " --mcp"],
-      ["agent-snip-codex", "Codex", "codex mcp add opensidian -- " + BIN[kind] + " --mcp"],
+      ["agent-snip-claude", "Claude Code", "claude mcp add opensidian -- " + lineOf(kind) + " --mcp"],
+      ["agent-snip-codex", "Codex", "codex mcp add opensidian -- " + lineOf(kind) + " --mcp"],
       ["agent-snip-gemini", "Gemini CLI (~/.gemini/settings.json)", json],
       ["agent-snip-json", "Other clients (mcpServers JSON: Claude Desktop, Cursor, VS Code, Zed, …)", json],
     ];
   }
   function claimHook(kind) {
-    const c = 'f=$(jq -r \'.tool_input.file_path // empty\'); [ -z "$f" ] || ' + BIN[kind] + ' claim "$f" --client claude-code; true';
+    const c = 'f=$(jq -r \'.tool_input.file_path // empty\'); [ -z "$f" ] || ' + lineOf(kind) + ' claim "$f" --client claude-code; true';
     return JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Write|Edit|MultiEdit", hooks: [{ type: "command", command: c }] }] } }, null, 2);
   }
   /* no programmatic clipboard write exists in the app (clipboard access only inside real copy
@@ -175,9 +204,9 @@
     const tcp = R.tcp || {}, addrs = R.tcpAddrs || [];
     const card = section(pg, "agent-section-tcp", "Network (TCP)");
     let [r, info] = row(card, tr("agent-tcp", "Offer this vault on a TCP port"),
-      tr("agent-tcp-desc", "For agents that connect by URL (MCP Streamable HTTP), e.g. a harness on another machine through Tailscale or an SSH tunnel. Off by default; the socket keeps working either way. Every request needs this vault's token, and every new connection still asks you in a system window."));
+      tr("agent-tcp-desc", "Lets agents connect by URL. Each request needs the token."));
     r.dataset.agent = "tcp";
-    if (tcp.on && !addrs.length) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-closed", "On, but not listening (the main switch or this vault is off, or the port could not be opened: see the log).")));
+    if (tcp.on && !addrs.length) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-closed", "On, but not listening (MCP is off for this vault, or the port could not be opened: see the log).")));
     for (const a of addrs) {
       const x = el("div", "sdesc agenttcpaddr" + (loopback(a) ? "" : " agentwarn"), tr("agent-tcp-listening", "Listening: http://" + a + "/mcp", { addr: a }));
       if (!loopback(a)) x.title = tr("agent-tcp-net-warn", "Reachable from the network");
@@ -187,21 +216,21 @@
 
     const range = (tcp.autoRange || []).join("–");
     [r, info] = row(card, tr("agent-tcp-port", "Port"),
-      tr("agent-tcp-port-desc", "A port number, or auto: the first free port in " + range + ". A port another vault uses is refused.", { range }));
+      tr("agent-tcp-port-desc", "A port, or auto (first free in " + range + ").", { range }));
     const pi = el("input", "agenttcpport"); pi.type = "text"; pi.value = d.port;
     pi.spellcheck = false; pi.maxLength = 5; pi.size = 6; pi.setAttribute("aria-label", tr("agent-tcp-port", "Port"));
     pi.oninput = () => { d.port = pi.value; };
     r.appendChild(pi);
 
     [r, info] = row(card, tr("agent-tcp-bind", "Address"),
-      tr("agent-tcp-bind-desc", "127.0.0.1 (this computer only) unless the network option is on. For a tailnet, prefer tailscale serve to the loopback port, or enter this machine's Tailscale address. Never a public interface: there is no TLS."));
+      tr("agent-tcp-bind-desc", "127.0.0.1 unless the network option is on. No TLS."));
     const bi = el("input", "agenttcpbind"); bi.type = "text"; bi.value = d.bind;
     bi.spellcheck = false; bi.maxLength = 64; bi.setAttribute("aria-label", tr("agent-tcp-bind", "Address"));
     bi.oninput = () => { d.bind = bi.value; };
     r.appendChild(bi);
 
     [r, info] = row(card, tr("agent-tcp-network", "Reachable from the network"),
-      tr("agent-tcp-network-desc", "Lets the address above be a non-loopback one (a Tailscale 100.x address, 0.0.0.0, …). Anyone who can reach it and has the token can ask to connect."));
+      tr("agent-tcp-network-desc", "Allows a non-loopback address. The token is still needed."));
     r.dataset.agent = "network";
     if (tcp.network) info.appendChild(el("div", "sdesc agentwarn", tr("agent-tcp-network-on", "On: this vault's port may be reachable from other machines.")));
     // off = back to loopback
@@ -237,11 +266,11 @@
   function coarse(card) {
     const a = R.access || { read: false, write: false };
     const rows = [
-      ["read", "agent-read-all", "Read all", "agent-read-all-desc", "Agents may read every note of this vault (within the folders in Advanced). Turns this vault on, mode Read.",
+      ["read", "agent-read-all", "Read all", "agent-read-all-desc", "Agents may read the notes of this vault.",
         a.read, () => a.read ? { read: false, write: false } : { read: true, write: a.write }],
-      ["write", "agent-write-all", "Write all", "agent-write-all-desc", "Agents may also change notes directly (mode Edit; File recovery keeps every version). Includes Read all.",
+      ["write", "agent-write-all", "Write all", "agent-write-all-desc", "Agents may also edit the notes of this vault.",
         a.write, () => a.write ? { read: true, write: false } : { read: true, write: true }],
-      ["readwrite", "agent-read-write", "Read & write", "agent-read-write-desc", "Both at once. Off removes all access to this vault.",
+      ["readwrite", "agent-read-write", "Read & write", "agent-read-write-desc", "Both. Off removes all access to this vault.",
         a.read && a.write, () => a.read && a.write ? { read: false, write: false } : { read: true, write: true }],
     ];
     for (const [k, id, en, did, den, on, next] of rows) {
@@ -259,7 +288,7 @@
       refresh().then(rebuild, e => {
         pg.innerHTML = "";
         const m = String(e && e.message || e);
-        pg.appendChild(el("div", "sempty", tr("agent-unavailable", "Agent access settings could not be read: " + m, { error: m })));
+        pg.appendChild(el("div", "sempty", tr("agent-unavailable", "MCP settings could not be read: " + m, { error: m })));
       });
       return;
     }
@@ -267,12 +296,14 @@
     const d = draft;
     // access: every switch here asks in a system window (Cancel changes nothing)
     let card = section(pg, "agent-section-access", "Access");
-    let [r, info] = row(card, tr("agent-switch", "Agent access"),
-      tr("agent-switch-desc", "The main switch for every vault: lets AI agents on this computer (Claude Code, Codex, Gemini CLI, …) work with vaults you open to them (below) through the opensidian --mcp bridge. Every change asks in a system window; turning it off closes every session at once."));
+    // #563: THIS vault's switch (stored per vault in the app config, asked in the native window
+    // that names the vault); data-agent="enabled" kept so the census/harness hooks still find it
+    let [r, info] = row(card, tr("agent-vault-switch", "MCP for this vault"),
+      tr("agent-vault-switch-desc", "Lets agents use this vault over MCP. Each vault has its own switch."));
     r.dataset.agent = "enabled";
     const st = el("div", "sdesc agentstatus", status()); info.appendChild(st);
-    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
-    r.appendChild(toggle(!!R.enabled, () => set({ enabled: !R.enabled }), tr("agent-switch", "Agent access")));
+    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change MCP settings: " + err, { error: err })));
+    r.appendChild(toggle(!!R.served, () => set({ served: !R.served }), tr("agent-vault-switch", "MCP for this vault")));
     coarse(card);
     // agent edits need File recovery for this vault (never switched on from here)
     if (R.fileRecovery === false && (R.mode === "edit" || d.mode === "edit")) {
@@ -285,6 +316,8 @@
 
     // connected clients
     card = section(pg, "agent-section-clients", "Connected clients");
+    // the neutral focus target of rebuild() when the focused client row is gone (bot review #575)
+    { const h = card.previousElementSibling; h.dataset.agent = "clients-head"; h.tabIndex = -1; }
     const cl = R.clients || [];
     if (!cl.length) row(card, tr("agent-clients-none", "No agent is connected."), null);
     for (const c of cl) {
@@ -312,20 +345,20 @@
 
     card = section(adv, "agent-section-mode", "Access mode");
     [r] = row(card, tr("agent-mode", "Access mode"),
-      tr("agent-mode-desc", "Read: agents only read. Suggest: agents may also propose edits that you accept or reject; the note on disk does not change until you do. Edit: agents may change notes directly (File recovery keeps every version)."));
+      tr("agent-mode-desc", "Read, Suggest edits for your review, or Edit directly."));
     const seg = el("div", "sctl agentmodeseg");
     seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", tr("agent-mode", "Access mode"));
     for (const [v, id, en] of MODES) {
       const b = el("button", "sbtn" + (v === d.mode ? " acc" : ""), tr(id, en));
       b.dataset.agentmode = v;
       b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === d.mode ? "true" : "false");
-      b.onclick = ev => { ev.stopPropagation(); d.mode = v; rebuild(); };
+      b.onclick = ev => { ev.stopPropagation(); b.focus({ preventScroll: true }); d.mode = v; rebuild(); };   // #564: same as the install choice
       seg.appendChild(b);
     }
     r.appendChild(seg);
 
     card = section(adv, "agent-section-tools", "Tools");
-    row(card, null, tr("agent-tools-desc", "Turn single tools off for this vault. A tool is offered only when the mode allows it too."));
+    row(card, null, tr("agent-tools-desc", "Turn single tools off for this vault."));
     for (const t of R.tools || []) {
       const need = t.need === "allowlist" ? tr("agent-need-allowlist", "needs an allowed command")
         : t.need === "always" ? tr("agent-need-always", "in every mode")
@@ -336,7 +369,7 @@
     }
 
     card = section(adv, "agent-section-commands", "Allowed commands");
-    row(card, null, tr("agent-commands-desc", "Commands an agent may run with command_run. Only view commands that change no file are offered. None by default."));
+    row(card, null, tr("agent-commands-desc", "View commands agents may run. None by default."));
     for (const id of R.safeCommands || []) {
       [r] = row(card, id, null);
       r.dataset.agentcmd = id;
@@ -351,13 +384,13 @@
       t.oninput = () => { d[k] = t.value; };
       inf.appendChild(t);
     };
-    area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line, relative to the vault. Empty = the whole vault."), "include");
-    area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. An excluded folder wins over an included one."), "exclude");
+    area(tr("agent-include", "Only these folders"), tr("agent-include-desc", "One folder per line. Empty = the whole vault."), "include");
+    area(tr("agent-exclude", "Never these folders"), tr("agent-exclude-desc", "One folder per line. Wins over the list above."), "exclude");
 
     // "Always deny" answers (mcp::denied): refused without a question. Removing one is a change
     // like any other: agent_set {"askDeny": [...]} -> a native window (before -> after)
     card = section(adv, "agent-section-askdeny", "Never ask about");
-    row(card, null, tr("agent-askdeny-desc", "Refused calls you answered with Always deny. They stay refused without a question and are only counted. Removing one asks in a system window."));
+    row(card, null, tr("agent-askdeny-desc", "Refused calls you set to Always deny. Removal asks first."));
     const nd = R.askDeny || [];
     if (!nd.length) row(card, tr("agent-askdeny-none", "Nothing here."), null);
     for (const k of nd) {
@@ -372,8 +405,8 @@
 
     // Save / Discard: the whole draft as one request
     card = section(adv, "agent-section-save", "Save");
-    [r, info] = row(card, null, tr("agent-save-desc", "Saves every change above at once. A system window lists each one (before -> after); Cancel there keeps everything as it was."));
-    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change agent access: " + err, { error: err })));
+    [r, info] = row(card, null, tr("agent-save-desc", "Saves the changes above. A system window asks first."));
+    if (err) info.appendChild(el("div", "sdesc agenterr", tr("agent-error", "Could not change MCP settings: " + err, { error: err })));
     const sc = el("div", "sctl");
     const sv = el("button", "sbtn mod-cta", tr("agent-save", "Save")); sv.dataset.agent = "save";
     sv.onclick = ev => { ev.stopPropagation(); save(); };
@@ -382,14 +415,16 @@
     sc.appendChild(sv); sc.appendChild(dc); r.appendChild(sc);
 
     // connect snippets
-    const kinds = [["linux", "agent-snip-linux", "Linux (package or AppImage)"], ["flatpak", "agent-snip-flatpak", "Flatpak"], ["macos", "agent-snip-macos", "macOS"]];
-    if (!install) install = BIN[R.install] ? R.install : "linux";
+    const kinds = [["linux", "agent-snip-linux", "Linux (package or AppImage)"], ["flatpak", "agent-snip-flatpak", "Flatpak"], ["macos", "agent-snip-macos", "macOS"], ["windows", "agent-snip-windows", "Windows"]];
+    if (!install) install = BIN[R.install] || R.install === "windows" ? R.install : "linux";
     card = section(pg, "agent-section-connect", "Connect an agent");
-    [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once; the agent starts the bridge itself while this app is running. Pick how opensidian is installed."));
+    [r] = row(card, null, tr("agent-connect-desc", "Add opensidian to your agent once. Pick your install."));
+    r.classList.add("agentconnect");   // #563: the install choice drops below when line + choice do not fit, the line stays one line
     const ks = el("div", "sctl agentinstall");
     for (const [k, id, en] of kinds) {
       const b = el("button", "sbtn" + (k === install ? " acc" : ""), tr(id, en));
-      b.onclick = ev => { ev.stopPropagation(); install = k; rebuild(); };
+      b.dataset.agentinstall = k;
+      b.onclick = ev => { ev.stopPropagation(); b.focus({ preventScroll: true }); install = k; rebuild(); };   // #564: focus it (a click may not), rebuild keeps it
       ks.appendChild(b);
     }
     r.appendChild(ks);
@@ -398,27 +433,40 @@
 
     // claim hook (§11.9)
     card = section(pg, "agent-section-claim", "Claim hook");
-    codeBlock(card, tr("agent-claim-desc", "Tells opensidian which file changes an agent made with its own tools, so they show as agent changes. Add this to Claude Code's settings.json (needs jq)."), claimHook(install));
+    codeBlock(card, tr("agent-claim-desc", "Claude Code hook, needs jq: marks its edits as agent edits."), claimHook(install));
     if (typeof updateTitle === "function") updateTitle();
   }
 
   /* census (OPENSIDIAN_CENSUS=1 only, ui/census.js), while the pane is open:
-     [agentp:<enabled 1|0>/<mode>/<running 1|0>/<clients>/<tool rows>/<command rows>/<snippets>/<install>]
-     and [agentsw:x,y] (the master switch's centre), [agentacc:<read 1|0>,<write 1|0>] and
-     [agentacc<read|write|readwrite>:x,y] (the coarse switches' centres) */
+     [agentp:<this vault's switch 1|0>/<mode>/<running 1|0>/<clients>/<tool rows>/<command rows>/<snippets>/<install>]
+     and [agentsw:x,y] (this vault's switch centre, #563), [agentacc:<read 1|0>,<write 1|0>] and
+     [agentacc<read|write|readwrite>:x,y] (the coarse switches' centres),
+     [agentrv:<client id>@x,y;...] (each connected-client row's Revoke centre, in row order) and
+     [agentfoc:rv=<client id>|clients-head|other|none] (where the keyboard focus is, bot review #575) */
   function tok() {
     if (!R || !open()) return "";
     const pg = document.getElementById("spage"), q = s => pg ? pg.querySelectorAll(s).length : 0;
     const sw = pg && pg.querySelector('[data-agent="enabled"] .sctl.toggle');
     const c = sw ? sw.getBoundingClientRect() : null;
-    return " [agentp:" + (R.enabled ? 1 : 0) + "/" + R.mode + "/" + (R.running ? 1 : 0) + "/" + (R.clients || []).length + "/" +
+    return " [agentp:" + (R.served ? 1 : 0) + "/" + R.mode + "/" + (R.running ? 1 : 0) + "/" + (R.clients || []).length + "/" +
       q("[data-agenttool]") + "/" + q("[data-agentcmd]") + "/" + q("pre.agentcode") + "/" + install + "]" +
       (c ? " [agentsw:" + Math.round(c.left + c.width / 2) + "," + Math.round(c.top + c.height / 2) + "]" : "") +
       " [agentacc:" + (R.access && R.access.read ? 1 : 0) + "," + (R.access && R.access.write ? 1 : 0) + "]" +
       ["read", "write", "readwrite"].map(k => {
         const s = pg && pg.querySelector('[data-agentaccess="' + k + '"] .sctl.toggle'), b = s ? s.getBoundingClientRect() : null;
         return b ? " [agentacc" + k + ":" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]" : "";
-      }).join("");
+      }).join("") +
+      " [agentrv:" + (pg ? [...pg.querySelectorAll("[data-agentclient] button")].map(b => {
+        const r = b.getBoundingClientRect();
+        return b.closest("[data-agentclient]").dataset.agentclient + "@" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2);
+      }).join(";") : "") + "]" +
+      " [agentfoc:" + (() => {
+        const a = document.activeElement;
+        if (!pg || !a || a === document.body || !pg.contains(a)) return "none";
+        const rw = a.closest("[data-agentclient]");
+        if (rw) return "rv=" + rw.dataset.agentclient;
+        return a.dataset.agent === "clients-head" ? "clients-head" : "other";
+      })() + "]";
   }
   /* the status-bar badge and the activity feed (design §3). The badge shows while this
      vault's agent socket is listening: "idle", or "active" for ACTIVE_MS after an agent call;
@@ -433,8 +481,11 @@
   const refusedOf = cl => (cl || []).reduce((a, c) => a + (Number(c && c.refused) || 0), 0);
   /* the badge and the feed live in a closed shadow root on a host outside <body>: the vault's
      CSS snippets and themes do not reach inside, and the few properties that do reach the host
-     are pinned inline with !important on every paint. Colours are system colours, not theme
-     variables, so a snippet cannot make the text invisible either. */
+     are pinned inline with !important on every paint. #561: the colours are the theme's, taken
+     from the element of the same kind (the badge paints as a pane status bar item, "0 backlinks";
+     the feed as a menu), see themeCols(). They reach the shadow as host custom properties
+     resolved to rgb, never the raw variable text, and a pair whose ink hardly differs from its
+     background falls back to the system colours, so a snippet cannot make the text invisible. */
   const PIN = [["display", "block"], ["visibility", "visible"], ["opacity", "1"], ["position", "fixed"], ["top", "auto"], ["left", "auto"],
     ["right", "0"], ["bottom", "0"], ["width", "0"], ["height", "0"], ["overflow", "visible"], ["z-index", "2147483000"],
     ["transform", "none"], ["translate", "none"], ["scale", "none"], ["rotate", "none"], ["filter", "none"], ["backdrop-filter", "none"],
@@ -443,25 +494,75 @@
     ["line-height", "normal"], ["font-family", "system-ui, sans-serif"], ["color", "CanvasText"], ["direction", "ltr"]];
   const SHADOW_CSS = `
 #agentbadge { position: fixed; right: 12px; bottom: 36px; display: flex; align-items: center; gap: 6px;
-  padding: 2px 10px; border-radius: 10px; background: Canvas; color: CanvasText; font-size: 12px;
-  border: 1px solid GrayText; pointer-events: auto; cursor: pointer }
-#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: GrayText }
-#agentbadge[data-st="active"] { border-color: #7c5cff }
-#agentbadge[data-st="active"]::before { background: #7c5cff }
+  padding: 2px 10px; border-radius: var(--ab-rad, 10px); background: var(--ab-bg, Canvas); color: var(--ab-fg, CanvasText); font-size: 12px;
+  border: var(--ab-bdw, 1px) solid var(--ab-bdc, GrayText); pointer-events: auto; cursor: pointer }
+#agentbadge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ab-muted, GrayText) }
+#agentbadge[data-st="active"]::before { background: var(--ab-acc, Highlight) }
 [hidden] { display: none !important }
-.agentwarn { color: #e9973f }
+.agentwarn { color: var(--ab-warn, Mark) }
 #agentfeed { position: fixed; right: 12px; bottom: 64px; width: 340px; max-width: calc(100vw - 24px); max-height: 50vh;
-  display: flex; flex-direction: column; background: Canvas; color: CanvasText; pointer-events: auto;
-  border: 1px solid GrayText; border-radius: 8px; font-size: 12px; overflow: hidden }
+  display: flex; flex-direction: column; background: var(--af-bg, Canvas); color: var(--af-fg, CanvasText); pointer-events: auto;
+  border: var(--af-bdw, 1px) solid var(--af-bdc, GrayText); border-radius: var(--af-rad, 8px); font-size: 12px; overflow: hidden }
 #agentfeed .agentfeed-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-weight: 600 }
 #agentfeed button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer }
 #agentfeed ul { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto }
 #agentfeed li { display: flex; gap: 8px; padding: 2px 4px; white-space: nowrap }
 #agentfeed .agentfeed-tool { flex: 1; overflow: hidden; text-overflow: ellipsis }
 #agentfeed .agentfeed-target { overflow: hidden; text-overflow: ellipsis; max-width: 110px }
-#agentfeed .agentfeed-client { color: GrayText; overflow: hidden; text-overflow: ellipsis; max-width: 110px }
-#agentfeed li.refused .agentfeed-st { color: #e5484d }`;
-  let host = null, shadow = null, watch = null;
+#agentfeed .agentfeed-client { color: var(--af-muted, GrayText); overflow: hidden; text-overflow: ellipsis; max-width: 110px }
+#agentfeed li.refused .agentfeed-st { color: var(--ab-err, Mark) }`;
+  let host = null, shadow = null, watch = null, themeWatch = null, cols = null, colsDirty = true;
+  /* #561 what the theme paints for the element of the same kind: the badge <- the pane's status bar
+     (.status, "0 backlinks"), the feed <- the menu surface (.ctxmenu), the toasts' reference <- a plugin
+     Notice (.notice-container > .notice). Background as PAINTED (translucent layers composited down to
+     the first opaque ancestor, the census [tlr:] rule), ink and border composited over it, all rgb
+     arrays: no variable text crosses into the shadow (a var holding url() would load it there). Read
+     from the pane's own status bar when one shows, else from probes of the same classes that live
+     only for this one synchronous read (so nothing else ever finds a stray .status/.ctxmenu). */
+  const rgba = s => { const m = (s || "").match(/[\d.]+/g) || []; if (m.length < 3) return null; const k = /^color\(/.test(s) ? 255 : 1; return [+m[0] * k, +m[1] * k, +m[2] * k, m.length > 3 ? +m[3] : 1]; };
+  function painted(e) {
+    const L = [];
+    for (let x = e; x && x.nodeType === 1; x = x.parentElement) { const c = rgba(getComputedStyle(x).backgroundColor); if (!c || c[3] === 0) continue; L.push(c); if (c[3] >= 1) break; }
+    if (!L.length) return null;
+    let c = L[L.length - 1].slice(0, 3);
+    for (let i = L.length - 2; i >= 0; i--) { const l = L[i]; c = c.map((v, j) => v * (1 - l[3]) + l[j] * l[3]); }
+    return c.map(Math.round);
+  }
+  const over = (s, bg) => { const c = rgba(s); return c && bg ? c.slice(0, 3).map((v, j) => Math.round(v * c[3] + bg[j] * (1 - c[3]))) : null; };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  function boxCols(e) {   // { bg, fg, bdw, bdc, rad } as painted, or null when it paints nothing
+    const bg = painted(e); if (!bg) return null;
+    const cs = getComputedStyle(e), rad = cs.borderTopLeftRadius;
+    return { bg, fg: over(cs.color, bg), bdw: Math.round(parseFloat(cs.borderTopWidth)) || 0, bdc: over(cs.borderTopColor, bg) || bg,
+      rad: /^\d+(\.\d+)?px$/.test(rad) ? rad : "" };
+  }
+  function themeRefs() {
+    const B = document.body; if (!B) return null;
+    const P = el("div"); P.setAttribute("aria-hidden", "true");
+    P.style.cssText = "position:fixed!important;left:-10000px!important;top:0!important;visibility:hidden!important;pointer-events:none!important";
+    const mk = (cls, par) => (par || P).appendChild(el("div", cls));
+    const ink = k => { const s = mk(null); s.style.color = "var(" + k + ")"; return s; };
+    const st = [...document.querySelectorAll("#main .pane .status")].find(e => e.getClientRects().length) || mk("status");
+    const mn = mk("ctxmenu"), nt = mk("notice", mk("notice-container"));
+    const w = ink("--text-warning"), er = ink("--text-error"), ac = ink("--interactive-accent"), mu = ink("--text-muted");
+    B.appendChild(P);
+    try {
+      const b = boxCols(st), f = boxCols(mn);
+      return { b, f, pn: boxCols(nt),
+        warn: b && over(getComputedStyle(w).color, b.bg), acc: b && over(getComputedStyle(ac).color, b.bg),
+        err: f && over(getComputedStyle(er).color, f.bg), muted: f && over(getComputedStyle(mu).color, f.bg) };
+    } finally { P.remove(); }
+  }
+  function themeCols() {
+    if (cols && !colsDirty) return cols;
+    const r = themeRefs(); if (!r) return null;
+    // a pair the user could not read (ink within 2:1 of its background) keeps the system colours
+    if (r.b && !(r.b.fg && contrast(r.b.fg, r.b.bg) >= 2)) r.b = null;
+    if (r.f && !(r.f.fg && contrast(r.f.fg, r.f.bg) >= 2)) r.f = null;
+    cols = r; colsDirty = false;
+    return cols;
+  }
   // the observer is off while pin() writes, so its own writes never call it again
   function pin() {
     if (!host) return;
@@ -469,9 +570,17 @@
     for (const [k, v] of PIN) host.style.setProperty(k, v, "important");
     const dark = document.body && document.body.classList.contains("theme-dark");
     host.style.setProperty("color-scheme", dark ? "dark" : "light", "important");
+    const c = themeCols() || {}, b = c.b, f = c.f, rgb = a => a ? "rgb(" + a.join(",") + ")" : "",
+      set = (k, v) => { if (v !== "" && v != null) host.style.setProperty(k, String(v), "important"); else host.style.removeProperty(k); };
+    set("--ab-bg", b && rgb(b.bg)); set("--ab-fg", b && rgb(b.fg)); set("--ab-bdw", b ? b.bdw + "px" : ""); set("--ab-bdc", b && rgb(b.bdc));
+    set("--ab-rad", b && b.rad); set("--ab-muted", b && rgb(b.fg)); set("--ab-acc", b && rgb(c.acc)); set("--ab-warn", b && rgb(c.warn));
+    set("--af-bg", f && rgb(f.bg)); set("--af-fg", f && rgb(f.fg)); set("--af-bdw", f ? f.bdw + "px" : ""); set("--af-bdc", f && rgb(f.bdc));
+    set("--af-rad", f && f.rad); set("--af-muted", f && rgb(c.muted)); set("--ab-err", f && rgb(c.err));
     if (host.parentNode !== document.documentElement) document.documentElement.appendChild(host);
     if (watch) watch.observe(host, { attributes: true });
   }
+  // a theme, snippet, light/dark or translucency change: read the colours again on the next frame
+  function themeDirty() { if (colsDirty) return; colsDirty = true; requestAnimationFrame(pin); }
   function presence() {
     if (shadow) return shadow;
     host = document.createElement("div");
@@ -479,6 +588,12 @@
     shadow = host.attachShadow({ mode: "closed" });
     const st = document.createElement("style"); st.textContent = SHADOW_CSS; shadow.appendChild(st);
     try { watch = new MutationObserver(pin); } catch (_) {}
+    try {
+      themeWatch = new MutationObserver(themeDirty);
+      themeWatch.observe(document.head, { childList: true, subtree: true, characterData: true });
+      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+      if (document.body) themeWatch.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+    } catch (_) {}
     pin();
     return shadow;
   }
@@ -510,7 +625,7 @@
     rf.classList.toggle("agentwarn", !!nr);
     b.dataset.refused = String(nr);
     b.title = last ? tr("agent-badge-last", "Last agent call: " + last.tool + " by " + last.client + ". Click for the activity feed.", { name: String(last.tool || ""), program: String(last.client || "") })
-      : tr("agent-badge-idle", "Agent access is on, no agent call yet. Click for the activity feed.");
+      : tr("agent-badge-idle", "MCP is on for this vault, no agent call yet. Click for the activity feed.");
     if (!on && feedOpen) feedShow(false);
     if (typeof updateTitle === "function") updateTitle();
   }
@@ -581,7 +696,66 @@
       (panel ? panel.querySelectorAll("li.agentfeed-row").length : 0) +
       (r ? "/" + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) : "") + "]";
     const pg = open() ? document.getElementById("spage") : null;
-    return t + " [agentref:" + (b.dataset.refused || 0) + "/" + (pg ? pg.querySelectorAll("[data-agentaskdeny]").length : 0) + "]";
+    return t + " [agentref:" + (b.dataset.refused || 0) + "/" + (pg ? pg.querySelectorAll("[data-agentaskdeny]").length : 0) + "]" + stok();
+  }
+  /* census (OPENSIDIAN_CENSUS=1 only), #561: what the badge, the open feed and the app's toasts paint
+     next to what their theme reference paints, read fresh (not the cached copy the badge uses):
+     [agentsty:b=<bg>,<fg>,<bdw>,<bdc>,<x>,<y>,<w>,<h>,<ovf>|f=<same, the open feed>|sb=<bg>,<fg>,<bdw>,<bdc> (.status)
+     |m=<same, .ctxmenu>|pn=<bg>,<fg> (plugin .notice)|n=<bg>,<fg>,<has class notice> (#notice)
+     |u=<same, #updtoast as updToastShell builds it>|vw=<innerWidth>,<innerHeight>]  colours r.g.b, bdw px, ovf 1 = overflows */
+  /* #570 read the references fresh by building them: a hidden .notice (themeRefs, updToastShell) appended to
+     document.body and removed again on EVERY census read (each updateTitle, so each keystroke). A plugin watching
+     body for notices (stock-legal: Notice cards are body descendants) saw an empty .notice per title update
+     (T2 top10func copilot:log-file: the harness notice log filled up with them, the real "Copilot log cleared."
+     never made it in), and every read forced a style recalc + layout per key. The references only change when
+     the theme does: build them once per theme generation (a head / html / body class-or-style change bumps it),
+     so a census read inserts nothing while the theme stands still. */
+  let stokGen = 0, stokAt = -1, stokRefs = null, stokU = null, stokMo = null, stokBump = null;
+  function stokWatch() {
+    if (stokMo) return;
+    try {
+      /* the census itself publishes through document.title (<title> text in head): those mutations are not a
+         theme change, and counting them rebuilt the references on every read again (g1 top10func still RED) */
+      const inTitle = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest("title")); };
+      const onlyTitle = l => { for (const n of l) if (!(n.nodeType === 1 && n.tagName === "TITLE") && !inTitle(n)) return false; return true; };
+      stokBump = recs => {
+        for (const r of recs) {
+          if (inTitle(r.target)) continue;
+          if (r.type === "childList" && onlyTitle(r.addedNodes) && onlyTitle(r.removedNodes)) continue;
+          stokGen++; return;
+        }
+      };
+      const mo = new MutationObserver(stokBump);
+      mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+      if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+      stokMo = mo;
+    } catch (_) {}
+  }
+  function stok() {
+    stokWatch();
+    /* the observer callback is a microtask: a theme change in the SAME task as this read (applyTheme() toggles the
+       body class, then updateTitle() publishes) is still queued. Drain it here so this read sees the new theme. */
+    if (stokMo && stokBump) try { stokBump(stokMo.takeRecords()); } catch (_) {}
+    if (!stokMo || !stokRefs || stokAt !== stokGen) { stokRefs = themeRefs(); stokU = null; stokAt = stokGen; }
+    const r = stokRefs; if (!r) return "";
+    const c = a => a ? a.join(".") : "-", bx = o => o ? [c(o.bg), c(o.fg), o.bdw, c(o.bdc)].join(",") : "",
+      rect = e => { const q = e.getBoundingClientRect(); return [q.x, q.y, q.width, q.height].map(Math.round).join(",") + "," + (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight ? 1 : 0); },
+      ncard = e => { const o = boxCols(e); return o ? c(o.bg) + "," + c(o.fg) + "," + (e.classList.contains("notice") ? 1 : 0) : ""; }, out = [];
+    if (badge && !badge.hidden) out.push("b=" + bx(boxCols(badge)) + "," + rect(badge));
+    if (panel && !panel.hidden) out.push("f=" + bx(boxCols(panel)) + "," + rect(panel));
+    out.push("sb=" + bx(r.b), "m=" + bx(r.f), "pn=" + (r.pn ? c(r.pn.bg) + "," + c(r.pn.fg) : ""));
+    const n = document.getElementById("notice"); if (n) out.push("n=" + ncard(n));
+    let u = document.getElementById("updtoast");
+    if (u) out.push("u=" + ncard(u));
+    else if (stokU != null) { if (stokU) out.push(stokU); }
+    else if (typeof updToastShell === "function" && document.body) {
+      u = updToastShell(); u.style.cssText = "position:fixed!important;left:-10000px!important;visibility:hidden!important";
+      document.body.appendChild(u);
+      try { stokU = "u=" + ncard(u); out.push(stokU); } finally { u.remove(); }
+    }
+    out.push("vw=" + innerWidth + "," + innerHeight);
+    return " [agentsty:" + out.join("|") + "]";
   }
   // boot: the runtime may have started before this page listened — ask once the vault is bound
   (async () => {

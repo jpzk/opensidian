@@ -1,0 +1,16 @@
+# corpus case 054. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lo: 'str.lower()'
+  ti: 'str.title()'
+  ti2: '"o''neil mcdonald-smith".title()'
+views:
+  - type: table
+    name: Case 054
+    order:
+      - file.name
+      - formula.lo
+      - formula.ti
+      - formula.ti2

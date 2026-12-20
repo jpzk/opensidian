@@ -220,6 +220,10 @@ const Ed = {
         else row.appendChild(Ed.el("span", "tcar"));
       } else {
         Ed.tok([li0, li1], [li0, li1], "li");
+        // gh #571: a BLANK item ("- ", Enter at the end of an item) keeps its bullet with the caret at its
+        // END, as a blank task keeps its checkbox (#46/#75): the caret is always there, so a closed range
+        // showed the raw "-" until the first character was typed, then the bullet jumped in.
+        if (!rest && Ed._tk && Ed._tk.length) Ed._tk[Ed._tk.length - 1].blank = true;
         // #424: "- # text" is a heading INSIDE the item, as in stock 1.13.7 (live preview: the "# " is hidden
         // markup and the text is heading-sized, cm-header-N in a HyperMD-list-line; reading view ul>li>h1;
         // harness 927-mdformat MF-08). The row stays a list row: no HyperMD-header line class.
@@ -231,7 +235,11 @@ const Ed = {
           Ed.tok([h0, h1], [h0, h1], "h");
           Ed.heading(g, hb, rest.slice(lh[0].length));
           b.appendChild(hb); row.appendChild(b);
-        } else body(rest);
+        } else if (rest) body(rest);
+        // gh #571: a BLANK item gets the #75 caret anchor too: with its marker kept (blank token above) the
+        // caret at the marker end otherwise lives in the marker's text, and the first typed character
+        // landed INSIDE the marker ("-z " instead of "- z")
+        else row.appendChild(Ed.el("span", "tcar"));
       }
       return;
     }
@@ -1270,7 +1278,7 @@ const Ed = {
   tokAt(toks, lo, hi) {
     // gh #46: a task marker "- [ ] " stays a checkbox with the caret at its END (the task text
     // start, stock 1.13.7); only a caret strictly inside it reveals the raw marker.
-    const touch = lo === hi ? (t => lo >= t.s && (t.kind === "task" ? lo < t.e : lo <= t.e)) : (t => lo < t.e && hi > t.s);
+    const touch = lo === hi ? (t => lo >= t.s && (t.kind === "task" || t.blank ? lo < t.e : lo <= t.e)) : (t => lo < t.e && hi > t.s);
     return toks.filter(touch);
   },
   mark(g, l) {                                   // census + autocomplete state
@@ -1367,6 +1375,14 @@ const Ed = {
       Ed.snap(g, "enter");
       if (it.mk && it.ind) {                      // M13: nested -> outdent one level
         L[a.l] = Ed.outdentStr(it.ind) + it.qt + it.mk;
+        // #581: an ordered item continues the PARENT run it joins (3., not the
+        // nested 5.), and the parent's following siblings step after it
+        const up = Ed.info(L[a.l]);
+        if (up.num !== null) {
+          const n = Ed.startNum(L, a.l, up);
+          L[a.l] = up.ind + up.qt + n + ". " + Ed.mkTail(up);
+          Ed.renumber(L, a.l + 1, up, n + 1);
+        }
       } else if (it.mk) {                         // M14/M16/M17: drop the marker, keep the line
         L[a.l] = it.ind + it.qt;
       } else {                                    // M19: a quote line drops '> ' AND opens a line
@@ -1665,6 +1681,8 @@ const Ed = {
     if (typeof wikiClick === "function") wikiClick(e, a);
   },
   extClick(e, a) {
+    // #572: an internal [label](Note.md) link (a.lt without .ext) opens its note; everything else is swallowed (S1)
+    if (a && a.classList.contains("lt") && !a.classList.contains("ext") && typeof ltClick === "function") return ltClick(e, a);
     if (typeof extClick === "function") extClick(e, a);
   },
 
@@ -1748,6 +1766,11 @@ const Ed = {
     // collapsed caret at t.e reveals nothing)
     const bt = Ed.row(g, "- [ ] ", 0)._tok, bset = Ed.tokAt(bt, 6, 6).map(t => t.s + "-" + t.e + ":" + t.kind).join(",") || "-";
     if (bset !== "-") fail("rv75:" + bset);
+    // gh #571: same for a BLANK bullet/numbered item; a non-blank one still opens at its end
+    for (const [s, c, w] of [["- ", 2, "-"], ["\t1. ", 4, "-"], ["- a", 2, "0-2:li"]]) {
+      const v = Ed.tokAt(Ed.row(g, s, 0)._tok, c, c).map(t => t.s + "-" + t.e + ":" + t.kind).join(",") || "-";
+      if (v !== w) fail("rv571:" + JSON.stringify(s) + ":" + v);
+    }
     // and that caret has a RENDERED spot right of the checkbox: on a live CM6 view the DOM
     // selection at col 6 must have a client rect (not a display:none marker node, which WebKit
     // paints at the row start = LEFT of the box) whose left edge is >= the box's right edge.
@@ -1841,6 +1864,8 @@ const Ed = {
       ["- a\n  - b", 1, 5, 0, "- a\n  - b\n  - ", 2, 4],                                 // M11 indent verbatim
       ["1. a\n\t1. b\n2. c", 1, 5, 0, "1. a\n\t1. b\n\t2. \n2. c", 2, 4],                // M12 nested run
       ["- a\n\t- ", 1, 3, 0, "- a\n- ", 1, 2],                                           // M13 empty nested -> outdent
+      ["1. a\n2. b\n\t1. x\n\t2. ", 3, 4, 0, "1. a\n2. b\n\t1. x\n3. ", 3, 3],         // #581 outdent continues parent
+      ["1. a\n\t1. x\n\t2. \n2. c", 2, 4, 0, "1. a\n\t1. x\n2. \n3. c", 2, 3],         // #581 siblings step after it
       ["- a\n- ", 1, 2, 0, "- a\n", 1, 0],                                               // M14 empty -> drop marker
       ["- [ ] ", 0, 6, 0, "", 0, 0],                                                     // M16
       ["> quoted", 0, 8, 0, "> quoted\n> ", 1, 2],                                       // M18
@@ -2090,6 +2115,314 @@ const Ed = {
     } catch (e) { return "err"; }
     finally { cm.destroy(); w.remove(); }
   },
+};
+
+/* ---------- fold-heading: pure section logic (RECON R3, DESIGN D1/D4) ----------
+   Ed.hfLevels(lines) -> per line its ATX heading level 1..6, 0 = not a heading. Lines inside a
+   ``` / ~~~ fence or the leading frontmatter block are never headings (a "# comment" in a code
+   block must not open a section). Ed.hfRange(lines, i, lv?) -> [i, end] = the heading line and the
+   last line it folds: everything after it up to (not including) the next heading of the SAME OR
+   HIGHER level (#-count <= own), or EOF. null = line i is no heading or has nothing under it.
+   Nested headings fall inside the range and keep their own fold state. Pure: no DOM, no CM6. */
+Ed.HF_ATX = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
+Ed.HF_FENCE = /^ {0,3}(`{3,}|~{3,})/;
+Ed.hfLevels = function (lines) {
+  const n = lines.length, lv = new Array(n).fill(0);
+  let i = 0;
+  if (n && /^---[ \t]*$/.test(lines[0])) {          // frontmatter: only when it closes
+    let j = 1;
+    while (j < n && !/^(---|\.\.\.)[ \t]*$/.test(lines[j])) j++;
+    if (j < n) i = j + 1;
+  }
+  let fence = null;                                  // the opening run: ch + length
+  for (; i < n; i++) {
+    const s = String(lines[i]);
+    const f = Ed.HF_FENCE.exec(s);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && /^[`~]+[ \t]*$/.test(s.trim())) fence = null;
+      continue;
+    }
+    if (f && !(f[1][0] === "`" && s.slice(f.index + f[0].length).includes("`"))) { fence = f[1]; continue; }
+    const h = Ed.HF_ATX.exec(s);
+    if (h) lv[i] = h[1].length;
+  }
+  return lv;
+};
+Ed.hfRange = function (lines, i, lv) {
+  lv = lv || Ed.hfLevels(lines);
+  const k = lv[i];
+  if (!k) return null;
+  let j = i + 1;
+  while (j < lv.length && !(lv[j] && lv[j] <= k)) j++;
+  return j - 1 > i ? [i, j - 1] : null;
+};
+/* fold record (DESIGN D4): app-local, ls key "<vaultId>-fold-heading" = { "<vault path>": [heading
+   line numbers, ascending] }. Ed.hfClean validates what ls_get returned (any JSON) -> a Map of only
+   string paths with non-empty arrays of unique non-negative integers; anything else is dropped.
+   Ed.hfRec is the inverse for ls_set: paths sorted, empty entries left out. */
+Ed.HF_MAX = 5000;                                    // records kept (oldest-inserted dropped first)
+Ed.hfClean = function (v) {
+  const m = new Map();
+  if (!v || typeof v !== "object" || Array.isArray(v)) return m;
+  for (const p of Object.keys(v)) {
+    const a = v[p];
+    if (!p || !Array.isArray(a)) continue;
+    const ok = [...new Set(a.filter(x => Number.isInteger(x) && x >= 0))].sort((x, y) => x - y);
+    if (ok.length) m.set(p, ok);
+  }
+  return m;
+};
+Ed.hfRec = function (m) {
+  const o = Object.create(null), keys = [...m.keys()];   // null proto: a note named __proto__ stays a plain key
+  for (const p of keys.slice(Math.max(0, keys.length - Ed.HF_MAX)).sort()) {
+    const a = m.get(p);
+    if (Array.isArray(a) && a.length) o[p] = [...new Set(a)].sort((x, y) => x - y);
+  }
+  return o;
+};
+
+/* ---------- fold-heading: the CM6 wiring (RECON R1 R2 R4 R6 R8, DESIGN D2/D3/D7) ----------
+   Live Preview and Source share this one view, so both get it. Everything lives in ONE per-view
+   Compartment Ed.FH (made on the first mount, like Ed.CS_COMP): Ed.setFoldHeading(false) swaps it
+   to [] on every mounted view, which drops the fold state field too, so no section stays hidden with
+   no arrow to reveal it (R4); the app-local record is kept and re-applied when it is turned back on.
+     - foldService: a heading line folds Ed.hfRange (R3); also what CM6's foldCode/foldAll use.
+     - codeFolding: the fold state; its placeholder is our "…" button after a folded heading (R2),
+       a click on it unfolds. A selection moved into a fold unfolds it (CM6's own rule, R8).
+     - a ViewPlugin draws a <button class="hfold"> at the start of every heading line that has
+       something to fold: aria-expanded + aria-label, tabindex 0, Enter/Space toggle; CSS hides it
+       until the line is hovered, a folded one always shows (R1 R2). Built with createElement only:
+       no note text ever reaches the DOM through it.
+     - every change of the fold state is written back through Ed.hfIO.put (main.js hfPut: the
+       per-note list of folded heading lines, app-local, R7). */
+Ed.FH_ON = true;                          // app.json foldHeading (default true, R4); main.js sets it at vault load
+Ed.FH = null;
+Ed._hfExt = null;
+Ed.hfIO = null;                           // main.js: { get(path) -> [lines], put(path, [lines]) }
+Ed.HF_LV = new WeakMap();                 // CM6 Text -> Ed.hfLevels of it (a doc is immutable: one pass per doc)
+Ed.hfLv = function (doc) {
+  let lv = Ed.HF_LV.get(doc);
+  if (!lv) {
+    const L = [];
+    for (const it = doc.iterLines(); !it.next().done;) L.push(it.value);
+    lv = Ed.hfLevels(L);
+    Ed.HF_LV.set(doc, lv);
+  }
+  return lv;
+};
+/* flat-keys (#474) budget: a keystroke must not rescan the note. One change whose old AND new lines carry
+   no heading / fence / frontmatter marker cannot move any level: the new doc's levels are the old ones with
+   the touched lines (all 0) spliced to the new line count. Anything else falls back to Ed.hfLv's full pass. */
+Ed.HF_MARK = /^ {0,3}(#|`{3}|~{3})|^(---|\.\.\.)/;
+Ed.hfLvStep = function (u) {
+  const A = u.startState.doc, B = u.state.doc, old = Ed.HF_LV.get(A);
+  if (!old || Ed.HF_LV.has(B)) return;
+  let ch = null, n = 0;
+  u.changes.iterChangedRanges((fa, ta, fb, tb) => { n++; ch = [fa, ta, fb, tb]; });
+  if (n !== 1) return;
+  const a0 = A.lineAt(ch[0]).number, a1 = A.lineAt(ch[1]).number, b0 = B.lineAt(ch[2]).number, b1 = B.lineAt(ch[3]).number;
+  for (let l = a0; l <= a1; l++) if (Ed.HF_MARK.test(A.line(l).text)) return;
+  for (let l = b0; l <= b1; l++) if (Ed.HF_MARK.test(B.line(l).text)) return;
+  Ed.HF_LV.set(B, old.slice(0, a0 - 1).concat(new Array(b1 - b0 + 1).fill(0), old.slice(a1)));
+};
+Ed.hfHas = (lv, i) => !!lv[i] && i + 1 < lv.length && !(lv[i + 1] && lv[i + 1] <= lv[i]);   // == Ed.hfRange(.., i) != null, O(1)
+Ed.hfSpan = function (state, i) {         // 0-based heading line -> the CM6 fold range {from, to}, or null
+  const lv = Ed.hfLv(state.doc), r = Number.isInteger(i) && i >= 0 && i < lv.length ? Ed.hfRange(null, i, lv) : null;
+  if (!r) return null;
+  const d = state.doc;
+  return { from: d.line(r[0] + 1).to, to: d.line(r[1] + 1).to };
+};
+Ed.hfFolded = function (state, from) {    // the fold that starts at `from` (a heading line's end), or null
+  const CMl = CM6["@codemirror/language"];
+  let hit = null;
+  CMl.foldedRanges(state).between(from, from, (a, b) => { if (a === from) { hit = { from: a, to: b }; return false; } });
+  return hit;
+};
+Ed.hfLines = function (state) {            // the folded heading lines (0-based, ascending)
+  const CMl = CM6["@codemirror/language"], out = [], d = state.doc;
+  if (state.field(CMl.foldState, false) === undefined) return out;
+  CMl.foldedRanges(state).between(0, d.length, a => { out.push(d.lineAt(a).number - 1); });
+  return [...new Set(out)].sort((x, y) => x - y);
+};
+Ed.hfToggle = function (view, i, want) {   // fold / unfold heading line i; want: true fold, false unfold, undefined flip
+  const CMl = CM6["@codemirror/language"], st = view.state, sp = Ed.hfSpan(st, i);
+  if (!sp || st.field(CMl.foldState, false) === undefined) return false;
+  const f = Ed.hfFolded(st, sp.from);
+  if (want === undefined) want = !f;
+  if (!want) { if (!f) return false; view.dispatch({ effects: CMl.unfoldEffect.of(f) }); return true; }
+  if (f) return false;
+  const h = st.selection.main.head, tr = { effects: CMl.foldEffect.of(sp) };
+  if (h > sp.from && h <= sp.to) tr.selection = { anchor: sp.from };   // the caret would be hidden: park it on the heading
+  view.dispatch(tr);
+  return true;
+};
+Ed.hfTx = (id, en) => window.I18N && I18N.tk ? I18N.tk(id, en) : en;
+Ed.hfBuild = function () {
+  const CMl = CM6["@codemirror/language"];
+  class Arrow extends CMv.WidgetType {
+    constructor(open) { super(); this.open = open; }
+    eq(o) { return o.open === this.open; }
+    toDOM(view) {
+      const b = document.createElement("button"), lab = this.open ? Ed.hfTx("edfold-fold", "Fold heading") : Ed.hfTx("edfold-unfold", "Unfold heading");
+      b.type = "button";
+      b.className = this.open ? "hfold" : "hfold is-folded";
+      b.tabIndex = 0;
+      b.setAttribute("aria-expanded", this.open ? "true" : "false");
+      b.setAttribute("aria-label", lab);
+      b.title = lab;
+      const go = e => {
+        e.preventDefault(); e.stopPropagation();
+        let p; try { p = view.posAtDOM(b); } catch (x) { return; }
+        Ed.hfToggle(view, view.state.doc.lineAt(p).number - 1);
+      };
+      b.addEventListener("mousedown", e => e.preventDefault());   // the editor keeps focus + selection
+      b.addEventListener("click", go);
+      b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") go(e); });
+      return b;
+    }
+    ignoreEvent() { return true; }
+  }
+  const deco = view => {
+    const st = view.state, d = st.doc, lv = Ed.hfLv(d), B = new CMs.RangeSetBuilder();
+    let last = -1;
+    for (const { from, to } of view.visibleRanges) {
+      for (let p = from; p <= to;) {
+        const ln = d.lineAt(p), i = ln.number - 1;
+        if (i > last && ln.from >= from && Ed.hfHas(lv, i))
+          B.add(ln.from, ln.from, CMv.Decoration.widget({ widget: new Arrow(!Ed.hfFolded(st, ln.to)), side: -1 }));
+        last = Math.max(last, i);
+        p = ln.to + 1;
+      }
+    }
+    return B.finish();
+  };
+  const plug = CMv.ViewPlugin.fromClass(class {
+    constructor(view) { this.decorations = deco(view); }
+    update(u) {
+      const fs = u.startState.field(CMl.foldState, false) !== u.state.field(CMl.foldState, false);
+      if (u.docChanged) Ed.hfLvStep(u);
+      if (u.docChanged || u.viewportChanged || fs) this.decorations = deco(u.view);
+      if (fs) Ed.hfSave(u.view);
+    }
+  }, { decorations: p => p.decorations });
+  return [
+    CMl.codeFolding({
+      placeholderDOM(view, onclick) {
+        const b = document.createElement("button"), lab = Ed.hfTx("edfold-folded", "Folded section, click to unfold");
+        b.type = "button"; b.className = "hfold-more"; b.textContent = "…";
+        b.setAttribute("aria-expanded", "false");   // PR #610 review: same disclosure state as the folded heading arrow
+        b.setAttribute("aria-label", lab); b.title = lab;
+        b.addEventListener("mousedown", e => e.preventDefault());
+        b.addEventListener("click", onclick);
+        return b;
+      },
+    }),
+    CMl.foldService.of((state, from) => Ed.hfSpan(state, state.doc.lineAt(from).number - 1)),
+    plug,
+  ];
+};
+Ed.hfExt = () => Ed.FH_ON ? (Ed._hfExt || (Ed._hfExt = Ed.hfBuild())) : [];
+Ed.fhMountExt = function () {             // -> the compartment every Ed.mount view carries (and every fresh state)
+  if (!Ed.FH) Ed.FH = new CMs.Compartment();
+  return Ed.FH.of(Ed.hfExt());
+};
+Ed.hfSave = function (view) {             // fold state changed -> the app-local record of this view's note
+  const v = view._osv;
+  if (!v || !v.name || !Ed.hfIO || !Ed.FH_ON) return;
+  Ed.hfIO.put(v.name, Ed.hfLines(view.state));
+};
+Ed.hfRestore = function (v) {              // note (re)loaded into v: fold its recorded headings (R7)
+  const view = v && v.cm, CMl = CM6["@codemirror/language"];
+  if (!view || !v.name || !Ed.hfIO || !Ed.FH_ON || view.state.field(CMl.foldState, false) === undefined) return;
+  const sp = Ed.hfIO.get(v.name).map(i => Ed.hfSpan(view.state, i)).filter(Boolean);
+  if (sp.length) view.dispatch({ effects: sp.map(s => CMl.foldEffect.of(s)) });
+};
+Ed.setFoldHeading = function (on) {       // the Settings toggle, live on every mounted view (split panes, background tabs)
+  on = on !== false;
+  if (on === Ed.FH_ON) return;
+  Ed.FH_ON = on;
+  if (Ed.onFoldHeading) try { Ed.onFoldHeading(on); } catch (e) { console.error("[fold-heading]", e); }   // main.js: Reading view arrows
+  if (!Ed.FH) return;
+  for (const view of Ed._csViews) {
+    view.dispatch({ effects: Ed.FH.reconfigure(Ed.hfExt()) });
+    if (on && view._osv) Ed.hfRestore(view._osv);
+  }
+};
+/* census token (test/dev probe only, ui/census.js; gate phase foldhead):
+   [hfold:on=<0|1>|ed=<line><E|C>@x,y;...|eh=<folded ranges>|rv=<line><E|C>@x,y;...|rh=<hidden blocks>]
+   line = 0-based source line of the heading, E = expanded, C = collapsed, x,y = painted arrow centre
+   (client px). Read off the DOM of the focused pane only; numbers only, never note text. */
+Ed.hfTok = function () {
+  const P = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
+  if (!P) return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "]";
+  const vis = e => e.getClientRects().length > 0, xy = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
+  const ed = [], rv = [];
+  let eh = 0;
+  for (const c of P.querySelectorAll(".cm-editor")) {
+    if (!vis(c)) continue;
+    let view = null; try { view = CMv.EditorView.findFromDOM(c); } catch (e) { view = null; }
+    if (!view) continue;
+    const CMl = CM6["@codemirror/language"], fs = view.state.field(CMl.foldState, false);
+    if (fs) fs.between(0, view.state.doc.length, () => { eh++; });
+    for (const b of c.querySelectorAll("button.hfold")) {
+      let ln = -1; try { ln = view.state.doc.lineAt(view.posAtDOM(b)).number - 1; } catch (e) { ln = -1; }
+      ed.push(ln + (b.classList.contains("is-folded") ? "C" : "E") + "@" + xy(b));
+    }
+  }
+  let rh = 0;
+  for (const p of P.querySelectorAll(".preview")) {
+    if (!vis(p)) continue;
+    rh += p.querySelectorAll(":scope > .hf-hid").length;
+    for (const b of p.querySelectorAll(":scope > * > button.hfold")) rv.push((b.dataset.hfl | 0) + (b.classList.contains("is-folded") ? "C" : "E") + "@" + xy(b));
+  }
+  return " [hfold:on=" + (Ed.FH_ON ? 1 : 0) + "|ed=" + ed.join(";") + "|eh=" + eh + "|rv=" + rv.join(";") + "|rh=" + rh + "]";
+};
+/* fold-heading commands (RECON R5): "Fold more" / "Fold less" act on the section that contains the text
+   cursor, the innermost one still in the other state, so repeating "Fold more" climbs to the parent
+   heading (the first fold parks the caret on its heading, which is inside the parent's section).
+   Upward walk with m = the lowest level met between j and the caret line: heading j contains the caret
+   iff j is the caret line or lv[j] < m. O(caret line), no hfRange rescans. */
+Ed.hfStep = function (view, want) {
+  const CMl = CM6["@codemirror/language"], st = view.state;
+  if (!Ed.FH_ON || st.field(CMl.foldState, false) === undefined) return false;
+  const lv = Ed.hfLv(st.doc), cur = st.doc.lineAt(st.selection.main.head).number - 1;
+  let m = Infinity;
+  for (let j = cur; j >= 0 && m > 1; j--) {
+    const k = lv[j];
+    if (!k) continue;
+    if ((j === cur || k < m) && Ed.hfHas(lv, j)) {
+      const sp = Ed.hfSpan(st, j);
+      if (sp && !!Ed.hfFolded(st, sp.from) !== want) return Ed.hfToggle(view, j, want);
+    }
+    m = Math.min(m, k);
+  }
+  return false;
+};
+Ed.hfAllLines = lv => { const a = []; for (let i = 0; i < lv.length; i++) if (Ed.hfHas(lv, i)) a.push(i); return a; };
+/* "Fold all headings and lists" / "Unfold all headings and lists" (R5; lists are not foldable here, so
+   headings only). One transaction; a caret that fold-all would hide is parked on the OUTERMOST folded
+   heading around it (the smallest `from` whose span holds it). */
+Ed.hfAll = function (view, want) {
+  const CMl = CM6["@codemirror/language"], st = view.state, d = st.doc;
+  if (!Ed.FH_ON || st.field(CMl.foldState, false) === undefined) return false;
+  const ef = [], tr = {};
+  if (!want) {
+    CMl.foldedRanges(st).between(0, d.length, (a, b) => { ef.push(CMl.unfoldEffect.of({ from: a, to: b })); });
+  } else {
+    const h = st.selection.main.head;
+    let park = -1;
+    for (const i of Ed.hfAllLines(Ed.hfLv(d))) {
+      const sp = Ed.hfSpan(st, i);
+      if (!sp) continue;
+      if (park < 0 && h > sp.from && h <= sp.to) park = sp.from;
+      if (!Ed.hfFolded(st, sp.from)) ef.push(CMl.foldEffect.of(sp));
+    }
+    if (park >= 0) tr.selection = { anchor: park };
+  }
+  if (!ef.length) return false;
+  tr.effects = ef;
+  view.dispatch(tr);
+  return true;
 };
 
 /* ---------- textarea-shaped view of the model ----------
@@ -2584,6 +2917,14 @@ Object.assign(Ed, {
      built (mount, setText) and pushed to open views by PX.reconfigure */
   PX: CMs && CMs.Compartment ? new CMs.Compartment() : null,
   pxExt() { return []; },
+  /* goal tpl-parity (PARITY 6.3): the Templater core plugin's <% %> highlighting (ui/templates.js TPL.hlExt) in its own
+     compartment per view; TPL calls Ed.tplHlSync when the plugin or its "Syntax highlighting" settings change */
+  TPLC: CMs && CMs.Compartment ? new CMs.Compartment() : null,
+  tplHlExt() { try { return typeof TPL !== "undefined" && TPL && TPL.hlExt ? TPL.hlExt() : []; } catch (_) { return []; } },
+  tplHlSync() {
+    if (!Ed.TPLC || typeof groups !== "function") return;
+    for (const g of groups()) { const v = g && g.view; if (v && v.cm && v._tplI != null) { try { v.cm.dispatch({ effects: Ed.TPLC.reconfigure(Ed.tplHlExt()) }); } catch (_) {} } }
+  },
   /* ---------- model ---------- */
   lines(g) {
     const v = g.view, cm = v && v.cm;
@@ -2652,6 +2993,8 @@ Object.assign(Ed, {
     if (load) Ed.lpBust();
     if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // editor-api: the fresh state carries the CURRENT plugin extensions
     if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
+    if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
+    if (v._tplI != null) v._ext[v._tplI] = Ed.TPLC.of(Ed.tplHlExt());   // goal tpl-parity: and the CURRENT Templater highlighting
     v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
     v._fresh = load ? v.cm.state : null;
     v._Ld = null; v._snap = null;
@@ -2990,7 +3333,7 @@ Object.assign(Ed, {
       // #424: WebKitGTK types the SPACE key as U+00A0 at a text-node boundary (after the "#" of a #dddd tag
       // pill); CM6 reads it back verbatim, "#\u00a0dddd" is no heading and the NBSP was saved. Stock 1.13.7
       // stores 0x20 (harness 927-mdformat MF-01). Ahead of wrapSel: same input, first claim wins.
-      CMv.EditorView.inputHandler.of((view, from, to, text) => Ed.nbspFix(view, from, to, text)),
+      CMv.EditorView.inputHandler.of((view, from, to, text) => Ed.blankLiType(v, view, from, to, text) || Ed.nbspFix(view, from, to, text)),
       // gh #43: a pair char typed over a selection wraps it, as stock does (Settings > Editor
       // "Auto pair brackets" / "Auto pair Markdown syntax"): the selection stays on the inner
       // text, so [ then [ makes [[sel]] and * then * makes **sel** (harness docs/issue-43/STOCK.md)
@@ -3032,15 +3375,22 @@ Object.assign(Ed, {
       // to its state, so no transaction follows.
       CMv.EditorView.updateListener.of(u => Ed.caretRepaint(u)),
       Ed.lpExt ? Ed.lpExt(v, G) : [],
-      Ed.hlExt(v),
+      // #572: the find/search marks are an OVERLAY. A mark decoration with HIGHER precedence is drawn INSIDE and
+      // is split on the boundaries of lower-precedence ones; mounted after Ed.lpExt (= lower) the "sc"/"fd" span
+      // was the OUTER node and CM6 cut the live-preview <a>/<strong>/<em>/<code> it crossed in two (a bare URL
+      // became two links). Highest: the highlight nests inside every rendered element and splits only itself.
+      CMs.Prec.highest(Ed.hlExt(v)),
       Ed.bidiExt(),   // app-i18n phase B: the text direction follows the note, not the UI language
     ];
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
     v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
+    v._fhI = v._ext.length; v._ext.push(Ed.fhMountExt());   // fold-heading: arrows + fold state compartment (Ed.setFoldHeading swaps it live)
+    if (Ed.TPLC) { v._tplI = v._ext.length; v._ext.push(Ed.TPLC.of(Ed.tplHlExt())); }   // goal tpl-parity: <% %> highlighting (ui/templates.js), swapped live by Ed.tplHlSync
     const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc: (v.lines || [""]).join("\n"), extensions: v._ext }) });
     Ed.styleOnce();
     const lp = v.lp;
     v.cm = cm; v._Ld = null;
+    cm._osv = v;                                     // fold-heading: view -> its note (v.name) for the fold record
     lp.textContent = ""; lp.appendChild(cm.dom); lp._cm = cm;
     // #125/#137: cm.scrollDOM is THE scroller (style.css .lp.cmown); .lp is a layout box
     lp.classList.add("cmown");
@@ -3103,6 +3453,22 @@ Object.assign(Ed, {
   spaceKey(e) {
     Ed._spAt = e && e.key === " " && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing
       && !(e.getModifierState && e.getModifierState("AltGraph")) ? Date.now() : 0;
+  },
+  /* gh #571: on a BLANK item in live preview ("- ", "1. ") the caret sits at the line end, after the
+     marker, but its trailing space is a box-less .mk (display:none) and WebKit types at the nearest
+     rendered spot, INSIDE the marker text ("-z " instead of "- z"). The state's caret is where the user
+     sees it: the character goes there. A caret really inside the marker (raw "-" revealed) is untouched. */
+  blankLiType(v, view, from, to, text) {
+    if (!v || !v.lp || Ed.lpSrc(v) || view.composing || from !== to) return false;
+    const m = view.state.selection.main;
+    if (!m.empty || view.state.selection.ranges.length !== 1) return false;
+    const ln = view.state.doc.lineAt(m.head), b = /^(\s*)(?:[-*+]|\d+[.)]) $/.exec(ln.text);
+    if (!b || m.head !== ln.to || from <= ln.from + b[1].length || from >= ln.to) return false;
+    let ins = text;
+    if (Ed._spAt && ins.indexOf("\u00a0") >= 0) { ins = ins.replace(/\u00a0/g, " "); Ed._spAt = 0; }
+    view.dispatch({ changes: { from: ln.to, insert: ins }, selection: { anchor: ln.to + ins.length },
+                    userEvent: "input.type", scrollIntoView: true });
+    return true;
   },
   nbspFix(view, from, to, text) {
     if (!Ed._spAt || view.composing || text.indexOf("\u00a0") < 0) return false;
@@ -3739,7 +4105,7 @@ Ed.lpParse = function (g, text, cx) {   // cx: the line's block context (Ed.lpCx
     return c;
   };
   walk(row, 0);
-  const toks = (row._tok || []).map(t => ({ s: t.s, e: t.e, kind: t.kind,
+  const toks = (row._tok || []).map(t => ({ s: t.s, e: t.e, kind: t.kind, blank: !!t.blank,
     mk: t.mks.map(m => at.get(m)).filter(i => i != null) }));
   const spec = n => {
     const attributes = {};
@@ -3900,7 +4266,11 @@ Ed.lpExt = function (v, G) {
         // #333: the caret line also carries `cm-active`, the class stock 1.13.7 puts on it (its DOM: "cm-line cm-active"),
         // so a theme's active-line rule (Gruvbox `.cm-active`, Solarized `body:not(.disable-…)
         // .cm-active`) has a target. Our own CSS paints nothing on it: with no theme rule the line looks as before.
-        out.push(ld((whole ? Ed.lpParse(g, "x").cls : P.cls) + (frs.has(ln.number) ? " HyperMD-codeblock" : "") + (ln.number === cur ? " " + Ed.ACTIVE_LINE : "") + tcr + fl).range(ln.from));
+        // gh #573: a line the selection covers WHOLE (an empty line inside it too) is painted as one full-width
+        // band (style.css .selfull); the native ::selection alone paints only the glyph runs: ragged right
+        // edge, nothing on an empty line or left of a list marker, and a gap between line boxes.
+        const sf = !sel.empty && sel.from <= ln.from && sel.to >= ln.to && (ln.length > 0 || sel.to > ln.to) ? " selfull" : "";
+        out.push(ld((whole ? Ed.lpParse(g, "x").cls : P.cls) + (frs.has(ln.number) ? " HyperMD-codeblock" : "") + (ln.number === cur ? " " + Ed.ACTIVE_LINE : "") + tcr + fl + sf).range(ln.from));
         const emit = i => {
           const x = P.els[i];
           if (x.e > x.s && !(ors && hit(ors, x.s, x.e))) out.push(Ed.lpMk(x, !!(rv && rv.has(i)), src).range(ln.from + x.s, ln.from + x.e));

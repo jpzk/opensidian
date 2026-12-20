@@ -1,0 +1,16 @@
+# top
+filters: # c1
+  # c2
+  and: # c3
+    - file.name == "fx01" # c4
+# c5
+formulas:
+  dbl: num * 2 # trailing
+views: # c6
+  - type: table # c7
+    name: V
+    # c8
+    order:
+      - file.name # c9
+      - formula.dbl
+# end

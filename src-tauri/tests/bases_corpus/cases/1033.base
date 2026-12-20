@@ -1,0 +1,34 @@
+# batch f 0324
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f03877: '(null).month'
+  f03878: 'nope.month'
+  f03879: 'date("2024-01-31").month'
+  f03880: 'duration("1d").month'
+  f03881: '(/l+/g).month'
+  f03882: '({"k": 1}).month'
+  f03883: 'file.month'
+  f03884: 'file.file.month'
+  f03885: 'link("fx02").month'
+  f03886: 'lnk.month'
+  f03887: 'tags.month'
+  f03888: 'obj.month'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f03877
+      - formula.f03878
+      - formula.f03879
+      - formula.f03880
+      - formula.f03881
+      - formula.f03882
+      - formula.f03883
+      - formula.f03884
+      - formula.f03885
+      - formula.f03886
+      - formula.f03887
+      - formula.f03888

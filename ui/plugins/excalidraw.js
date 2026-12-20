@@ -53,6 +53,55 @@
     const o = JSON.parse(Ex.serializeAsJSON([], st && typeof st === "object" && !Array.isArray(st) ? st : {}, {}, "local")).appState;
     return o && typeof o === "object" ? o : {};
   }
+  /* goal excal-export (#606): the Export image dialog's PNG / SVG land in the VAULT, next to the drawing.
+     Upstream saves through browser-fs-access; this webview has no File System Access API, so it takes the legacy
+     path (a detached <a download> on a blob: URL + click) and nothing handles that download: the click did nothing.
+     The capture below (installExport) hands exactly that blob to the view instead, which writes it through
+     excal_io export (Rust canvasfs::export: vault-confined, a .png / .svg leaf, create-new only, SVG without remote
+     references). exportName / cleanSvg are pure (unit-tested, excal_export.test.mjs). */
+  const EXPORT_TRIES = 200;
+  /* the file name to write: the dialog's download name (upstream: "<name>.png|.svg", "<name>.excalidraw.png|.svg"
+     with Embed scene) made safe for every platform and the vault (no folder part, no control / reserved
+     characters, no leading or trailing dot or space, no hidden file, no reserved Windows device name, at most 120
+     characters); empty -> the drawing's own name -> "Drawing". The extension follows the bytes' type. */
+  const cleanStem = s => {
+    let t = String(s || "").replace(/[\u0000-\u001f\u007f\/\\:*?"<>|%#^\[\]]/g, " ").replace(/\s+/g, " ").trim();
+    t = t.replace(/^[.\s]+/, "").replace(/[.\s]+$/, "");
+    if (t.length > 120) t = t.slice(0, 120).replace(/[.\s]+$/, "");
+    if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(t)) t = "_" + t;
+    return t;
+  };
+  function exportName(download, drawingPath, type) {
+    const d = String(download || "");
+    const svg = /\.svg$/i.test(d) || (!/\.png$/i.test(d) && /svg/i.test(String(type || "")));
+    const ext = svg ? ".svg" : ".png";
+    const stem = cleanStem(d.replace(/\.(png|svg)$/i, "")) || cleanStem(baseName(drawingPath || "").replace(/\.excalidraw$/i, "")) || "Drawing";
+    return { stem, ext };
+  }
+  /* "<dir>/<stem><ext>", then "<stem> 1<ext>", ... (i = the attempt; Rust answers EEXIST when a name is taken) */
+  const exportPath = (drawingPath, stem, ext, i) => {
+    const p = String(drawingPath || ""), k = p.lastIndexOf("/");
+    return (k > 0 ? p.slice(0, k + 1) : "") + stem + (i ? " " + i : "") + ext;
+  };
+  /* an exported SVG never points anywhere: a font that could not be inlined leaves an @font-face with a URL
+     (upstream's fallback) -> that rule is dropped (the text falls back to the viewer's fonts); an element link
+     (<a href="https://...">, or any href that is not a #fragment) loses its href (the shapes stay). Data URLs
+     (fonts, images) and #fragments are kept. Rust checks the result again and refuses any remote reference left. */
+  const localUrl = v => /^\s*["']?\s*(#|data:)/i.test(v);
+  function cleanSvg(svg) {
+    let s = String(svg);
+    s = s.replace(/@font-face\s*\{[^}]*\}/gi, r => {
+      const urls = r.match(/url\(([^)]*)\)/gi) || [];
+      return urls.length && urls.every(u => localUrl(u.slice(4))) ? r : "";
+    });
+    s = s.replace(/<a\b([^>]*)>/gi, (m, attrs) => "<a" + attrs.replace(/\s(?:xlink:)?href\s*=\s*("[^"]*"|'[^']*')/gi, (h, v) => (/^["']\s*#/.test(v) ? h : "")) + ">");
+    return s;
+  }
+  function b64Of(u8) {
+    let s = "";
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
   const SAVE_MS = 400;               // autosave debounce after the last edit
   /* the edit fingerprint: ids + versions of every element (deleted included) + the file count. Cheap enough for
      every onChange; upstream bumps .version on each mutation */
@@ -90,6 +139,10 @@
         const l = document.createElement("link");
         l.rel = "stylesheet"; l.href = ASSET_PATH + "excalidraw.css"; l.dataset.osExcal = "1";
         document.head.appendChild(l);
+        /* #578: OUR theme mapping right after upstream's sheet (equal specificity: ours wins), ui/plugins/excalidraw/theme.css */
+        const t = document.createElement("link");
+        t.rel = "stylesheet"; t.href = "plugins/excalidraw/theme.css"; t.dataset.osExcal = "theme";
+        document.head.appendChild(t);
       }
       const s = document.createElement("script");
       s.src = ASSET_PATH + "excalidraw.js"; s.async = true; s.dataset.osExcal = "1";
@@ -124,6 +177,15 @@
        (window capture = before anyone), which view's host it reached, what held focus, and whether the window
        bubble saw it (b) and saw it defaultPrevented (dp). Descriptors are tag.class, census-safe, short */
     const inp = { pd: 0, pdIn: 0, pdT: "-", kd: 0, kdIn: 0, kdT: "-", kdA: "-", kdK: "-", kdB: 0, kdDp: 0 };
+    /* timeline census [xtl:] (diagnostic, harness reads it on a FAIL; excore step-4 flake): the last 48 input / tool
+       events with ms offsets. K/k = keydown capture/bubble (key CLASS only, never the typed character: c = printable;
+       a K without its k = stopped, e.g. a handled tool key), D/U = pointer down/up, T = tool change seen by onChange,
+       M = mount, C = api commit poll, O = options applied, G = focus grab. State after ':' = tool + S selection box,
+       N new element, L loading, w welcome screen. In memory only, never written or sent */
+    const xtl = []; let xt0 = 0;
+    const xtp = s => { const n = Date.now(); if (!xt0) xt0 = n; xtl.push(s + "@" + (n - xt0)); if (xtl.length > 48) xtl.shift(); };
+    const xkc = e => String(e.key || "").length === 1 ? "c" : String(e.key || "-").slice(0, 3);
+    const xst = v => { try { const s = v.api.getAppState(); return (s.activeTool ? String(s.activeTool.type).slice(0, 4) : "-") + (s.selectionElement ? "S" : "") + (s.newElement ? "N" : "") + (s.isLoading ? "L" : "") + (s.showWelcomeScreen ? "w" : ""); } catch (_) { return "?"; } };
     const desc = el => {
       if (!el || !el.tagName) return el === document ? "doc" : "-";
       const c = typeof el.className === "string" ? el.className.trim().split(/\s+/)[0] : "";
@@ -134,6 +196,10 @@
     function inpInstall() {
       if (inpOn || typeof window === "undefined" || !window.addEventListener) return;
       inpOn = true;
+      window.addEventListener("keydown", e => { const v = inView(e.target); xtp("K" + xkc(e) + ":" + (v ? xst(v) : "-")); }, true);
+      window.addEventListener("keydown", e => { xtp("k" + xkc(e) + (e.defaultPrevented ? "P" : "")); }, false);
+      window.addEventListener("pointerdown", e => { const v = inView(e.target); xtp("D" + (v ? xst(v) : "-")); }, true);
+      window.addEventListener("pointerup", e => { const v = inView(e.target); xtp("U" + (v ? xst(v) : "-")); }, true);
       window.addEventListener("pointerdown", e => {
         inp.pd++; inp.pdT = desc(e.target);
         const v = inView(e.target); if (v) { inp.pdIn++; inp.pdT += "@" + (v.mid || 0); }
@@ -185,6 +251,9 @@
       const rep = () => { if (repT) return; repT = setTimeout(() => { repT = 0; changed(); }, 120); };
       for (const ty of ["pointerdown", "pointerup", "mousedown", "keydown", "keyup", "blur", "focus"]) window.addEventListener(ty, rep, true);
       for (const ty of ["selectstart", "dragstart", "selectionchange"]) document.addEventListener(ty, rep, true);
+      /* #578: Excalidraw's tooltip appears on a React pointerenter (no onChange), so a hover alone never republished
+         [xth:] tt. Census builds only (the shipped title has no tokens): republish on hover in/out, same debounce */
+      if (window.__OS_CENSUS === true) for (const ty of ["pointerover", "pointerout"]) window.addEventListener(ty, rep, true);
       document.addEventListener("selectionchange", () => { stp.sc++; }, true);
       /* per-step page errors (je=count:last message, 48 chars, [],| stripped): a throw inside an Excalidraw handler
          (e.g. the font registry) aborts the action silently; [jserr:] latches only the session's FIRST error */
@@ -220,6 +289,62 @@
         UIOptions: { canvasActions: { export: { saveFileToDisk: false }, loadScene: false, saveToActiveFile: false }, tools: { image: true } },
       };
     }
+    /* goal excal-settings: Settings > Core plugins > Excalidraw (deps.cfg = settings.js __osExcalCfg, the vault's
+       .obsidian/excalidraw.json). Without deps.cfg (unit tests) every option reads its default. None of them can
+       reach the network: they pick a theme, a mode, a zoom, export dialog presets and new-file naming. */
+    const CFG_DEF = Object.freeze({ showSplashscreen: false, disableContextMenu: false, matchTheme: true, matchThemeAlways: true,
+      matchThemeTrigger: true, defaultMode: "normal", zoomToFitOnOpen: true, zoomToFitOnResize: false, zoomToFitMaxLevel: 2,
+      defaultPenMode: "never", exportEmbedScene: false, pngExportScale: 1, exportWithBackground: true, exportWithTheme: true });
+    const opt = k => {
+      let v; try { v = deps.cfg && typeof deps.cfg.get === "function" ? deps.cfg.get(k) : undefined; } catch (_) { v = undefined; }
+      return v === undefined || v === null || typeof v !== typeof CFG_DEF[k] ? CFG_DEF[k] : v;
+    };
+    // the vault's options are read at boot: a drawing restored with the workspace waits for them (never longer than 2 s)
+    const cfgReady = () => Promise.race([
+      Promise.resolve().then(() => (deps.cfg && typeof deps.cfg.ready === "function" ? deps.cfg.ready() : null)).catch(() => null),
+      new Promise(r => setTimeout(r, 2000)),
+    ]);
+    const mq = q => { try { return typeof matchMedia === "function" && matchMedia(q).matches; } catch (_) { return false; } };
+    const isMobile = () => mq("(hover: none) and (pointer: coarse)");
+    const isPhone = () => { try { return isMobile() && Math.min(screen.width, screen.height) < 600; } catch (_) { return false; } };
+    /* Theme and styling: matchThemeAlways ON = the app theme; OFF = the theme the file was saved with (light if none) */
+    const themeOf = (appTheme, fileAppState) => {
+      if (opt("matchThemeAlways")) return appTheme === "dark" ? "dark" : "light";
+      const t = fileAppState && typeof fileAppState === "object" ? fileAppState.theme : null;
+      return t === "dark" ? "dark" : "light";
+    };
+    /* the welcome screen of a new drawing: logo + heading + the three hints, no centre menu (see the children prop).
+       Built once per Excalidraw bundle so React sees the same component types on every render */
+    const welcomeMemo = new WeakMap();
+    const welcomeEl = Ex => {
+      const W = Ex && Ex.WelcomeScreen, R = Ex && Ex.React;
+      if (!W || !R || !W.Center || !W.Center.Logo || !W.Center.Heading) return undefined;
+      if (welcomeMemo.has(Ex)) return welcomeMemo.get(Ex);
+      const h = R.createElement, useT = typeof Ex.useI18n === "function" ? Ex.useI18n : null;
+      const Heading = () => h(W.Center.Heading, null, useT ? useT().t("welcomeScreen.defaults.center_heading") : "");
+      const hints = W.Hints || {};
+      const el = h(W, null,
+        h(W.Center, null, h(W.Center.Logo), h(Heading)),
+        hints.MenuHint ? h(hints.MenuHint) : null,
+        hints.ToolbarHint ? h(hints.ToolbarHint) : null,
+        hints.HelpHint ? h(hints.HelpHint) : null);
+      welcomeMemo.set(Ex, el);
+      return el;
+    };
+    /* the options applied to a freshly mounted editor through updateScene (never in initialData: the editor gets
+       only the file's persistent appState there), so the user can still switch mode / pen / export choices */
+    const optAppState = theme => {
+      const mode = opt("defaultMode"), pen = opt("defaultPenMode");
+      const scale = Math.min(3, Math.max(1, Math.round(Number(opt("pngExportScale")) || 1)));   // the dialog offers 1x 2x 3x
+      const o = {
+        zenModeEnabled: mode === "zen",
+        viewModeEnabled: mode === "view" || (mode === "view-mobile" && isPhone()),
+        exportEmbedScene: !!opt("exportEmbedScene"), exportScale: scale, exportBackground: !!opt("exportWithBackground"),
+        exportWithDarkMode: !!opt("exportWithTheme") && theme === "dark",
+      };
+      if (pen === "always" || (pen === "mobile" && isMobile())) { o.penMode = true; o.penDetected = true; }
+      return o;
+    };
     /* "Allow network access": the app-side grant (Rust excal_net_get / excal_net_set, bound to this vault
        folder; set ON only after the native consent). netCache is what this window last heard from Rust; it
        starts false and only a true from Rust makes it true. A vault file is never read for it. */
@@ -296,6 +421,83 @@
         }
       } catch (_) {}
     }
+    /* goal excal-export (#606): see exportName above. Two global hooks, installed once with the probe and inert
+       unless an Excalidraw view of ours has its Export image dialog open (appState.openDialog, see expOpen):
+       - URL.createObjectURL remembers a Blob made while such a dialog is open (at most 8, dropped on revoke);
+       - HTMLAnchorElement.click on a <a download> whose href is one of those blob: URLs goes to that view's
+         exportImage instead of the (unhandled) browser download. Every other click / URL is untouched.
+       - fetch of a bundled font (EXCALIDRAW_ASSET_PATH + "fonts/...") is answered from the app's own embedded
+         asset through excal_font: the CSP (connect-src ipc: only) blocks the page's fetch of its own files, so
+         upstream could not inline the fonts of an SVG export. Read-only, never a vault file, never the network. */
+    const expBlobs = new Map();
+    const exp = { n: 0, last: "-" };
+    /* upstream renders its Modal through a portal into a <div class="excalidraw excalidraw-modal-container"> appended
+       to document.body (no parentSelector), NOT inside the editor's host element -> "is the Export image dialog open"
+       is the editor's own state (appState.openDialog.name === "imageExport"), per view */
+    const expOpen = v => {
+      try { const s = v && v.api ? v.api.getAppState() : null; return !!(s && s.openDialog && s.openDialog.name === "imageExport"); } catch (_) { return false; }
+    };
+    const exportView = () => {
+      for (const v of views) { try { if (v.hostEl && v.hostEl.isConnected && expOpen(v)) return v; } catch (_) {} }
+      return null;
+    };
+    let expHooked = false;
+    function installExport() {
+      if (expHooked || typeof window === "undefined") return;
+      expHooked = true;
+      const w = window, U = w.URL;
+      try {
+        const c0 = U.createObjectURL, r0 = U.revokeObjectURL;
+        if (typeof c0 === "function" && typeof r0 === "function") {
+          U.createObjectURL = function (o) {
+            const u = c0.apply(this, arguments);
+            try {
+              if (typeof Blob === "function" && o instanceof Blob && exportView()) {
+                expBlobs.set(u, o);
+                while (expBlobs.size > 8) expBlobs.delete(expBlobs.keys().next().value);
+              }
+            } catch (_) {}
+            return u;
+          };
+          U.revokeObjectURL = function (u) { expBlobs.delete(u); return r0.apply(this, arguments); };
+        }
+      } catch (_) {}
+      try {
+        const AP = w.HTMLAnchorElement && w.HTMLAnchorElement.prototype, k0 = AP && AP.click;
+        if (typeof k0 === "function") {
+          AP.click = function () {
+            try {
+              const href = this.getAttribute("href") || "", blob = this.hasAttribute("download") ? expBlobs.get(href) : null;
+              const v = blob ? exportView() : null;
+              if (v) {
+                expBlobs.delete(href);
+                try { U.revokeObjectURL(href); } catch (_) {}
+                v.exportImage(blob, this.getAttribute("download"));
+                return;
+              }
+            } catch (e) { console.error("[excalidraw] export:", e); }
+            return k0.apply(this, arguments);
+          };
+        }
+      } catch (_) {}
+      try {
+        if (typeof w.fetch === "function" && typeof deps.font === "function") {
+          const f0 = w.fetch;
+          w.fetch = function (input) {
+            try {
+              const pre = typeof w.EXCALIDRAW_ASSET_PATH === "string" ? w.EXCALIDRAW_ASSET_PATH + "fonts/" : "";
+              const u = typeof input === "string" ? input : input && typeof input === "object" ? String(input.href || input.url || "") : "";
+              if (pre && u.startsWith(pre)) {
+                const rel = decodeURIComponent(u.slice(pre.length).split(/[?#]/)[0]);
+                return Promise.resolve().then(() => deps.font(rel))
+                  .then(b => new Response(b, { status: 200, headers: { "Content-Type": "font/woff2" } }));
+              }
+            } catch (_) {}
+            return f0.apply(this, arguments);
+          };
+        }
+      } catch (_) {}
+    }
     /* Browse libraries (network ON only): the library site opens in the system browser through the app's one
        external-URL choke point (open_external, scheme re-checked in Rust). Nothing comes back into the app:
        no return URL, no token, no library fetch; a downloaded .excalidrawlib is imported from disk by the user. */
@@ -348,6 +550,25 @@
           const a = e.target && e.target.closest && e.target.closest("a[href]");
           if (a && this.hostEl.contains(a)) e.preventDefault();
         }, true);
+        /* goal excal-settings: Disable Excalidraw context menu. Captured on the view before it reaches the editor
+           (upstream opens its menu from the canvas' contextmenu event, mouse right-click and touch long-press) */
+        this.contentEl.addEventListener("contextmenu", e => {
+          if (!opt("disableContextMenu")) return;
+          try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
+          this.ctxBlocked = (this.ctxBlocked || 0) + 1; changed();
+        }, true);
+        /* goal excal-settings: Zoom to fit on view resize (debounced; a hidden tab's 0x0 is not a resize to fit) */
+        if (typeof ResizeObserver === "function") {
+          let rt = null, last = "";
+          this.resizeObs = new ResizeObserver(() => {
+            const r = this.hostEl.getBoundingClientRect(), k = Math.round(r.width) + "x" + Math.round(r.height);
+            if (!r.width || !r.height || k === last) return;
+            const first = !last; last = k;
+            if (first || !opt("zoomToFitOnResize")) return;
+            clearTimeout(rt); rt = setTimeout(() => this.fit(this.mid), 150);
+          });
+          try { this.resizeObs.observe(this.hostEl); } catch (_) {}
+        }
         this.errEl = null; this.libEl = null;
         views.add(this);
         inpInstall();
@@ -395,7 +616,7 @@
         let text, codec, Ex, parsed;
         // the media helpers are optional for opening: without them the drawing shows, its images do not
         const md = media().catch(e => { console.error("[excalidraw] media:", e); return null; });
-        try { [text, codec, Ex] = await Promise.all([deps.read(p, kind), loadCodec(), loadBundle()]); }
+        try { [text, codec, Ex] = await Promise.all([deps.read(p, kind), loadCodec(), loadBundle(), cfgReady()]); }
         catch (e) { if (seq === this._seq) this.setError(tx("excal-err-open", "This drawing could not be opened: " + errText(e), { error: errText(e) })); return; }
         if (seq !== this._seq) return;
         try { parsed = codec.parseDrawing(text, kind); }
@@ -460,20 +681,37 @@
         if (this.api) return Promise.resolve(this.api);
         return new Promise(res => { this.apiWait.push(api => res(seq === this._seq ? api : null)); });
       }
+      /* #578 D3: a drawing on upstream's DEFAULT white (#ffffff / #fff, also what an absent value restores to) is
+         shown on a transparent view background, so the editor root (= the note background of the theme) shows
+         through in light and dark. Runtime appState only: snapshot() writes the file's own value back, so no file
+         changes. A colour the user picked is content and shows as is. */
+      bgShimIn(ap) {
+        this.bgShim = null;
+        const v = ap.viewBackgroundColor == null ? "#ffffff" : String(ap.viewBackgroundColor);
+        if (/^#fff(fff)?$/i.test(v)) { this.bgShim = v; ap.viewBackgroundColor = "transparent"; }
+        return ap;
+      }
       props0(theme) {
         const s = this.scene || { elements: [], appState: {}, files: {} };
         /* ONE live Excalidraw instance per view: every mount gets a fresh id (also the React key, so a reload of
            the same path is a real remount with its initialData), and only callbacks of the CURRENT mount reach the
            view: a late excalidrawAPI / onChange of an older instance can no longer replace the api or eat edits */
-        const mid = this.mid = (this.mid || 0) + 1; this.mounts = (this.mounts || 0) + 1;
+        const mid = this.mid = (this.mid || 0) + 1; this.mounts = (this.mounts || 0) + 1; xtp("M" + mid);
         this.ild = (s.elements || []).filter(e => e && !e.isDeleted).length; this.elC = undefined; this.ocC = undefined; this.cn = undefined;
         return Object.assign(offlineProps(), {
           key: this.path + "#" + mid,
           /* the file's appState through upstream's export filter first (persistAppState): runtime keys a file may
              carry (isLoading, collaborators, ...) must not reach the editor's restoreAppState */
-          initialData: { elements: s.elements || [], appState: Object.assign(persistAppState(this.Ex, s.appState), { theme }), files: s.files || {} },
+          initialData: { elements: s.elements || [], appState: Object.assign(this.bgShimIn(persistAppState(this.Ex, s.appState)), { theme }), files: s.files || {} },
           theme,
+          // goal excal-export: the Export image dialog proposes the drawing's own name (upstream: state.name || props.name; never saved: name is not an export key)
+          name: baseName(this.path || "").replace(/\.excalidraw$/i, "") || undefined,
           langCode: deps.lang ? deps.lang() : "en",
+          /* goal excal-settings: Show splash screen in new drawings = upstream's welcome screen (shown on an empty scene
+             only), WITHOUT its centre menu: "Load scene" opens a file picker outside the vault (file access stays
+             vault-confined, excal_io) and the clickable menu sits in the middle of the canvas, where a first click
+             to start drawing landed on it. Logo, heading and the hints stay; Help remains on "?" and the main menu */
+          children: opt("showSplashscreen") ? welcomeEl(this.Ex) : undefined,
           excalidrawAPI: api => {
             if (mid !== this.mid || !api) return;
             /* React's concurrent render may construct Excalidraw more than once and discard all but one instance:
@@ -483,10 +721,16 @@
             this.apiCand = api; this.apiCands = (this.apiCands || 0) + 1;
             this.commitApi(mid, api, 0);
           },
-          onChange: (els, st, files) => { if (mid === this.mid) { this.oc++; this.onEdit(els, files); } else this.ocStale++; },
+          onChange: (els, st, files) => {
+            if (mid !== this.mid) { this.ocStale++; return; }
+            this.oc++;
+            try { const ty = st && st.activeTool ? String(st.activeTool.type).slice(0, 4) : "-"; if (ty !== this.xtT) { this.xtT = ty; xtp("T" + ty + (st.showWelcomeScreen ? "w" : "")); } } catch (_) {}
+            this.onEdit(els, files);
+          },
         });
       }
       commitApi(mid, api, n) {
+        xtp("C" + n);
         if (mid !== this.mid || this.apiCand !== api) return;
         let loading = false; try { const s = api.getAppState(); loading = !!(s && s.isLoading === true); } catch (_) { loading = true; }
         if (loading) { if (n < 2000 && this.hostEl && this.hostEl.isConnected !== false) setTimeout(() => this.commitApi(mid, api, n + 1), 25); return; }
@@ -494,20 +738,46 @@
         try { this.elC = api.getSceneElements().length; } catch (_) { this.elC = -2; } this.ocC = this.oc; this.cn = n;
         const w = this.apiWait; this.apiWait = []; for (const f of w) f(api);
         this.ensureScene(mid);
+        this.applyOpts(mid, api);
         this.grabFocus();
         changed();
+      }
+      /* goal excal-settings: default mode, pen mode and the export dialog presets on the new editor (appState only:
+         an untouched drawing is never written), then Zoom to fit on file open */
+      applyOpts(mid, api) {
+        xtp("O");
+        if (typeof api.updateScene === "function") {
+          try { api.updateScene({ appState: optAppState(this.theme) }); this.optsAt = mid; } catch (e) { console.error("[excalidraw] options:", e); }
+        }
+        if (opt("zoomToFitOnOpen")) { this.fit(mid); setTimeout(() => this.fit(mid), 300); }   // again after a late scene repair
+      }
+      /* Zoom to fit: the whole scene into the view, never above Zoom to fit max ZOOM level */
+      fit(mid) {
+        const api = this.api;
+        if (!api || mid !== this.mid || this.apiMid !== mid || typeof api.scrollToContent !== "function") return;
+        let els = []; try { els = api.getSceneElements(); } catch (_) { return; }
+        if (!els.length) return;
+        const max = Number(opt("zoomToFitMaxLevel")) || 2;
+        try { api.scrollToContent(els, { fitToViewport: true, viewportZoomFactor: 0.9, maxZoom: max, minZoom: 0.1 }); this.fits = (this.fits || 0) + 1; changed(); }
+        catch (e) { console.error("[excalidraw] zoom to fit:", e); }
       }
       /* the parsed scene must be what the CURRENT instance shows: if initialData did not land (el0 = live count at
          api arrival < parsed), apply it once through updateScene on this api. An untouched view absorbs the
          resulting onChange into its baseline (onEdit), so this is never a write */
       ensureScene(mid) {
-        const want = this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.filter(e => e && !e.isDeleted).length : 0;
+        /* goal excal-new: count only what upstream's own load keeps (restoreElements drops selection boxes and
+           invisibly small shapes, e.g. a 0x0 shape saved mid-drag). Counting the raw file made the safety net
+           re-add a shape stock Excalidraw drops, and fire on a scene that had in fact landed in full */
+        let els = this.scene && Array.isArray(this.scene.elements) ? this.scene.elements : [];
+        try { if (this.Ex && typeof this.Ex.restoreElements === "function") els = this.Ex.restoreElements(els, null, { refreshDimensions: false, repairBindings: false }) || []; }
+        catch (e) { console.error("[excalidraw] restoreElements:", e); }
+        const want = els.filter(e => e && !e.isDeleted).length;
         const check = () => {
           if (mid !== this.mid || !this.api || this.apiMid !== mid || this.touched) return;
           let have = 0; try { have = this.api.getSceneElements().length; } catch (_) { return; }
           if (this.el0 === undefined) this.el0 = have;
           if (have >= want || !want) return;
-          try { this.api.updateScene({ elements: this.scene.elements }); this.fixes = (this.fixes || 0) + 1; changed(); }
+          try { this.api.updateScene({ elements: els }); this.fixes = (this.fixes || 0) + 1; changed(); }
           catch (e) { console.error("[excalidraw] updateScene:", e); }
         };
         this.el0 = undefined;
@@ -516,6 +786,7 @@
       /* keyboard input belongs to the editor once the user points into it: a focused editor outside this view (the
          note editor a drawing note replaced in place keeps focus while hidden) would otherwise take the tool keys */
       grabFocus() {
+        xtp("G");
         try {
           const a = document.activeElement;
           if (a && a !== document.body && !this.hostEl.contains(a)) a.blur();
@@ -526,7 +797,8 @@
       mount(Ex, m) {
         if (!this.root) this.root = Ex.createRoot(this.hostEl);
         this.Ex = Ex; this.api = null; this.apiCand = null;
-        this.theme = deps.theme ? deps.theme() : "light";
+        // goal excal-settings: Existing drawings to match the app theme (ON) or the theme the file was saved with (OFF)
+        this.theme = themeOf(deps.theme ? deps.theme() : "light", this.scene && this.scene.appState);
         this.props = this.props0(this.theme);
         this.root.render(Ex.React.createElement(Ex.Excalidraw, this.props));
         /* follow the app's light/dark switch live (body.theme-dark / :root[data-theme]); the theme prop is
@@ -536,11 +808,14 @@
         }
       }
       applyTheme(t) {
+        if (!opt("matchThemeTrigger")) return;   // goal excal-settings: Excalidraw to follow when the app theme changes
         t = t === "dark" ? "dark" : "light";
         if (t === this.theme || !this.root || !this.Ex || !this.props) { this.theme = t; return; }
         this.theme = t;
         this.props = Object.assign({}, this.props, { theme: t });
         this.root.render(this.Ex.React.createElement(this.Ex.Excalidraw, this.props));
+        // the export preset follows: "Export image with theme" = the drawing's theme
+        try { if (this.api && typeof this.api.updateScene === "function") this.api.updateScene({ appState: { exportWithDarkMode: !!opt("exportWithTheme") && t === "dark" } }); } catch (_) {}
         changed();
       }
       /* onChange fires on every scene / appState update (pointer moves, scroll, selection). Only an element or
@@ -565,7 +840,12 @@
         for (const id of Object.keys(live)) if (!this.vaultIds.has(id) && !Object.prototype.hasOwnProperty.call(files, id)) files[id] = live[id];
         /* appState: stock parity, ONLY what upstream's serializeAsJSON exports from the live editor (persistAppState).
            The file's own runtime keys (an earlier build wrote them) are dropped as well, exactly as stock re-saves */
-        return { elements: a.getSceneElements(), appState: persistAppState(this.Ex, a.getAppState() || {}), files };
+        const as = persistAppState(this.Ex, a.getAppState() || {});
+        if (this.bgShim && as.viewBackgroundColor === "transparent") as.viewBackgroundColor = this.bgShim;   // #578 D3
+        // goal excal-settings: with "Existing drawings to match the app theme" OFF a drawing reopens in the theme it was
+        // saved with, so that theme is kept in the file (the default, ON, writes stock's appState unchanged)
+        if (!opt("matchThemeAlways") && (this.theme === "dark" || this.theme === "light")) as.theme = this.theme;
+        return { elements: a.getSceneElements(), appState: as, files };
       }
       /* serialize with the codec (same kind and block kind as the source, untouched parts byte-identical) and write
          through the vault: .excalidraw.md = write_note, .excalidraw = excal_io write. One write at a time; an edit
@@ -637,12 +917,71 @@
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
           ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
           ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",ac=" + (this.apiCands || 0) + ",aid=" + (this.apiMid || 0) + ",ild=" + (this.ild === undefined ? -1 : this.ild) + ",elC=" + (this.elC === undefined ? -1 : this.elC) + ",ocC=" + (this.ocC === undefined ? -1 : this.ocC) + ",cn=" + (this.cn === undefined ? -1 : this.cn) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
-          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "]" + inpTok() + stpTok() + this.libTok();
+          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "] [xtl:" + xtl.join(",") + "]" + inpTok() + stpTok() + this.libTok() + this.optTok() + this.expTok();
+      }
+      /* goal excal-settings census [exopt:zen=|view=|pen=|emb=|scale=|bg=|dark=|zoom=|fit=|ctx=|ws=] (harness excalset):
+         the live editor's mode / pen / export presets, its zoom, zoom-to-fit and blocked context menus so far, and
+         whether the welcome screen is shown */
+      optTok() {
+        let s = null; try { s = this.api ? this.api.getAppState() : null; } catch (_) { s = null; }
+        if (!s) return "";
+        const b = v => (v ? 1 : 0);
+        let ws = 0; try { ws = b(this.hostEl.querySelector && this.hostEl.querySelector(".welcome-screen-center")); } catch (_) {}
+        let wsm = 0; try { wsm = this.hostEl.querySelectorAll ? this.hostEl.querySelectorAll(".welcome-screen-menu-item").length : 0; } catch (_) {}   // centre menu items (none: no outside-vault Load scene)
+        let wsd = 0; try { wsd = this.hostEl.querySelectorAll ? this.hostEl.querySelectorAll(".welcome-screen-decor").length : 0; } catch (_) {}   // goal excal-on: the welcome hints (none while the splash is off)
+        const z = s.zoom && typeof s.zoom.value === "number" ? Math.round(s.zoom.value * 100) / 100 : -1;
+        return " [exopt:zen=" + b(s.zenModeEnabled) + "|view=" + b(s.viewModeEnabled) + "|pen=" + b(s.penMode) + "|emb=" + b(s.exportEmbedScene) +
+          "|scale=" + (s.exportScale || 0) + "|bg=" + b(s.exportBackground) + "|dark=" + b(s.exportWithDarkMode) + "|zoom=" + z +
+          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "|wsm=" + wsm + "|wsd=" + wsd + "]";
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
         const b = this.libEl.getBoundingClientRect();
         return b.width && b.height ? " [exlib:" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]" : "";
+      }
+      /* goal excal-export census [exdlg:png@x,y|svg@x,y|clip@x,y] while this view's Export image dialog is open: the
+         centres of its buttons in upstream order (PNG, SVG, then Copy to clipboard when the webview offers it) */
+      expTok() {
+        if (!expOpen(this)) return "";
+        let m = null; try { m = document.querySelector(".excalidraw-modal-container .ImageExportModal"); } catch (_) { m = null; }
+        if (!m) return " [exdlg:]";
+        const names = ["png", "svg", "clip"], out = [];
+        const bs = m.querySelectorAll(".ImageExportModal__settings__buttons__button");
+        for (let i = 0; i < bs.length && i < names.length; i++) {
+          const b = bs[i].getBoundingClientRect();
+          if (b.width && b.height) out.push(names[i] + "@" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2));
+        }
+        return " [exdlg:" + out.join("|") + "]";
+      }
+      /* goal excal-export (#606): the Export image dialog's PNG / SVG bytes (installExport) -> a NEW file next to
+         this drawing, named after the dialog's file name; a taken name moves on to "<name> 1.png", ... (Rust
+         excal_io export is create-new only: nothing is ever overwritten). The dialog's own choices (scale,
+         background, dark mode, embed scene) are already in the bytes. A notice says where it went or why not. */
+      async exportImage(blob, download) {
+        const say = m => { try { if (typeof deps.notify === "function") deps.notify(m); } catch (_) {} };
+        const { stem, ext } = exportName(download, this.path, blob && blob.type);
+        try {
+          if (typeof deps.exportImage !== "function") throw new Error("export is not available");
+          let bytes = new Uint8Array(await blob.arrayBuffer());
+          if (ext === ".svg") bytes = new TextEncoder().encode(cleanSvg(new TextDecoder().decode(bytes)));
+          const data = b64Of(bytes);
+          let wrote = null;
+          for (let i = 0; wrote === null; i++) {
+            try { wrote = String(await deps.exportImage(exportPath(this.path, stem, ext, i), data)); }
+            catch (e) { if (!/^EEXIST/.test(errText(e)) || i >= EXPORT_TRIES) throw e; }
+          }
+          exp.n++; exp.last = wrote;
+          say(tx("excal-export-done", "Exported to " + wrote, { path: wrote }));
+          changed();
+          return wrote;
+        } catch (e) {
+          const m = errText(e);
+          console.error("[excalidraw] export:", m);
+          exp.last = "err:" + (m.match(/^[A-Z]+/) || ["?"])[0];
+          say(tx("excal-export-failed", "Image not exported: " + m, { error: m }));
+          changed();
+          return null;
+        }
       }
       async onClose() {
         // a pending edit is written before the editor goes (close inside the debounce window)
@@ -650,6 +989,7 @@
         views.delete(this);
         try { if (this.root) this.root.unmount(); } catch (e) { console.error("[excalidraw] unmount:", e); }
         if (this.unTheme) { try { this.unTheme(); } catch (_) {} this.unTheme = null; }
+        if (this.resizeObs) { try { this.resizeObs.disconnect(); } catch (_) {} this.resizeObs = null; }
         this._seq = (this._seq || 0) + 1;     // a pending image load for this view stops here
         const w = this.apiWait; this.apiWait = []; for (const f of w) f(null);
         if (this.libEl) { this.libEl.remove(); this.libEl = null; }
@@ -658,7 +998,7 @@
     }
 
     /* ------------------------------------------------------------ the core plugin
-       app.internalPlugins.plugins.excalidraw. enabled (per vault, off by default) decides whether
+       app.internalPlugins.plugins.excalidraw. enabled (per vault, ON by default: goal excal-on) decides whether
        our view type and the .excalidraw extension are registered. _loaded = we actually serve
        (false while the community plugin's view type holds the field). */
     const reg = () => app.viewRegistry;
@@ -731,14 +1071,14 @@
     const pref = deps.pref || { get: () => null, set() {} };
     const plugin = {
       id: "excalidraw",
-      enabled: pref.get() === true,           // OFF unless switched on
+      enabled: pref.get() === true,           // off until the vault is known: settings.js boot read turns it on (no key = on)
       _on: false,
       get _loaded() { return this._on && registered; },
-      instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: false },
+      instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: true },
       views: { [VIEW]: coreTag(leaf => new ExcalidrawView(leaf)) },
       steppedAside: () => stepped,
       net,
-      async load() { this._on = true; if (this.enabled) { installProbe(); register(); netRefresh(); } },
+      async load() { this._on = true; if (this.enabled) { installProbe(); installExport(); register(); netRefresh(); } },
       async unload() { unregister(); this._on = false; },
       async enable() { this.enabled = true; pref.set(true); sync(); await this.load(); changed(); },
       async disable() { this.enabled = false; pref.set(false); sync(); unregister(); changed(); },
@@ -751,15 +1091,53 @@
       let t = "";
       for (const v of views) { const c = v.census(); if (c) t += " " + c; }
       if (probed && plugin.enabled) t += " [xnet:" + probe.n + "|" + probe.kind + "]";
+      // goal excal-export: [exexp:<exports written>|<last vault path or err:CODE>] after the first export attempt
+      if (exp.n || exp.last !== "-") t += " [exexp:" + exp.n + "|" + String(exp.last).replace(/[\[\]|\s]+/g, "_").slice(-80) + "]";
       return t;
     };
     /* the bytes of a new, empty plain drawing (upstream JSON envelope, via the codec) */
-    const newFileText = async () => (await loadCodec()).serializeDrawing({ elements: [], appState: {}, files: {} }, null, "excalidraw");
-    return { plugin, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, loadLog, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries, persistAppState };
+    /* goal excal-settings: o.template = Settings' "Excalidraw template file" (a vault path). An existing .excalidraw /
+       .excalidraw.md there seeds the new drawing (its elements, inline images and persistent appState, its theme);
+       a missing or unreadable one = the empty scene, as before. Read through deps.read (excal_io / read_note: vault
+       only). "New drawing to match the app theme" writes the app theme into a template-less new drawing, which
+       only shows while existing drawings do not follow the app theme (they always open in it otherwise). */
+    const newFileText = async o => {
+      const codec = await loadCodec();
+      const tp = o && typeof o.template === "string" ? o.template.replace(/^\/+/, "") : "";
+      const tk = tp ? kindOf(tp) : null;
+      let scene = { elements: [], appState: {}, files: {} };
+      if (tk) {
+        try {
+          const t = codec.parseDrawing(await deps.read(tp, tk), tk).scene;
+          const as = persistAppState(await loadBundle(), t.appState);
+          if (t.appState && (t.appState.theme === "dark" || t.appState.theme === "light")) as.theme = t.appState.theme;
+          scene = { elements: Array.isArray(t.elements) ? t.elements.filter(e => e && !e.isDeleted) : [], appState: as,
+            files: t.files && typeof t.files === "object" ? t.files : {} };
+        } catch (e) { if (!/not ?found|ENOENT|No such file/i.test(String(e && e.message || e))) console.error("[excalidraw] template " + tp + ":", e); }
+      }
+      if (!tk || !scene.elements.length && !Object.keys(scene.appState).length) {
+        if (opt("matchTheme") && !opt("matchThemeAlways") && deps.theme && deps.theme() === "dark") scene.appState = { theme: "dark" };
+      }
+      return codec.serializeDrawing(scene, null, "excalidraw");
+    };
+    /* goal excal-new: write every open drawing's pending edit NOW (a debounce timer still armed, or a write in
+       flight) — the app quit / vault switch flush (main.js leaveVault). -> the paths still dirty afterwards (the
+       write failed; each view already shows its "could not be saved" error) */
+    const flush = async () => {
+      const left = [];
+      for (const v of [...views]) {
+        if (!(v.dirty || v.saving || v.tmr)) continue;
+        try { await v.save(); } catch (e) { console.error("[excalidraw] flush:", e); }
+        if (v.dirty) left.push(v.path || "?");
+      }
+      return left;
+    };
+    return { plugin, flush, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, loadLog, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries, persistAppState, exp, installExport };
   }
 
   /* the appState filter, pure (no host): unit-tested against the REAL vendored bundle (excal_bundle.test.mjs) */
   excalFactory.persistAppState = persistAppState;
+  excalFactory.exportName = exportName; excalFactory.exportPath = exportPath; excalFactory.cleanSvg = cleanSvg;   // goal excal-export
   Object.defineProperty(window, "__osExcalFactory", {
     configurable: true, enumerable: false, writable: false,
     value: excalFactory,

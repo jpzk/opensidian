@@ -1,0 +1,16 @@
+# corpus case 165 (raw). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+views:
+  - type: table
+    name: Case 165
+    order:
+      - file.name
+      - ok
+      - str
+      - lst
+    summaries:
+      ok: Checked
+      str: Empty
+      lst: Filled

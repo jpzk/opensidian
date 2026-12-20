@@ -62,8 +62,8 @@ Rust core: McpHost
   handling as the socket.
 - Bridge: `opensidian --mcp` is a thin stdio↔socket relay, so clients
   that expect a stdio server can launch it. It never starts the app.
-  - Access disabled → exits with "Agent access is off — enable it in
-    opensidian Settings › Agent access".
+  - MCP off for the vault (#563: per vault) → exits 2 with "MCP is off for the vault \"<name>\" (<path>) — open that vault in opensidian and turn on
+    Settings › MCP › \"MCP for this vault\"" (no --vault: "MCP is off for every vault — …").
   - App not running → exits with a clear message.
 - UI actions: Rust emits a typed `agent:intent` event; the frontend
   handles it with a fixed `switch` over known intents. Unknown intents

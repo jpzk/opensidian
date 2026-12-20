@@ -28,6 +28,7 @@ var CAL = null;
   const DEF = Object.freeze({ wordsPerDot: 250, weekStart: -1, shouldConfirmBeforeCreate: true, showWeeklyNote: false,
     weeklyNoteFormat: "", weeklyNoteTemplate: "", weeklyNoteFolder: "", localeOverride: "system-default" });
   const WFMT = "gggg-[W]ww", MAXDOTS = 5, NS = "http://www.w3.org/2000/svg";
+  const CREDIT_URL = "https://github.com/liamcain/obsidian-calendar-plugin";   // #574: the settings pane credit line
   const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
   const tk = (id, en, a) => (typeof I18N !== "undefined" && I18N.tk ? I18N.tk(id, en, a) : en);
   const ut = () => { if (typeof updateTitle === "function" && typeof state !== "undefined" && state) updateTitle(); };
@@ -283,9 +284,9 @@ var CAL = null;
       b.addEventListener("click", ev => { ev.preventDefault(); fn(); const x = document.querySelector('#rpane-cal [data-calf="' + f + '"]'); if (x) x.focus(); ut(); });
       return b;
     };
-    const prev = mkb("oscal-arrow oscal-prev", tk("cal-prev", "Previous Month"), [svg(["M15 18l-6-6 6-6"], 16)], () => step(-1), "prev");
+    const prev = mkb("oscal-arrow oscal-prev", tk("cal-prev", "Previous Month"), [svg(lucidePaths("chevron-left"), 16)], () => step(-1), "prev");
     const tday = mkb("oscal-today", "", [tk("cal-today", "Today")], () => { shown = M().startOf("month"); fdate = ""; render(); }, "today");
-    const next = mkb("oscal-arrow oscal-next", tk("cal-next", "Next Month"), [svg(["M9 18l6-6-6-6"], 16)], () => step(1), "next");
+    const next = mkb("oscal-arrow oscal-next", tk("cal-next", "Next Month"), [svg(lucidePaths("chevron-right"), 16)], () => step(1), "next");
     tday.addEventListener("keydown", ev => { if (ev.key === "Tab" && !ev.shiftKey) { const c = root.querySelector("td.oscal-day[tabindex='0']"); if (c) { ev.preventDefault(); c.focus(); ut(); } } });
     nav.append(prev, tday, next);
     head.append(title, nav);
@@ -565,11 +566,13 @@ var CAL = null;
   }
   function buildSettings(pg, h) {   // h = settings.js helpers { el, row, toggle, rebuild }
     sd.reb = performance.now();
-    const c = h.el("div", "scard"); pg.appendChild(c);
-    let n = 0, back = null;   // back: the rebuilt twin of the field keep() saw focused
+    /* #574: the settings panes' own section grammar (settings.js buildExcalOptions, agent.js section()): a .ssec
+       heading on the page, then one .scard per section holding only .srow rows. The headings used to sit INSIDE a
+       single card (flush with its edge, styled by a private .oscal-sh), which no other pane does. */
+    let c = null, n = 0, back = null;   // back: the rebuilt twin of the field keep() saw focused
     const k = kept && performance.now() - kept.t < 1000 ? kept : null; kept = null;
     const r = (label, desc, ctl) => { n++; return h.row(c, label, desc, [ctl]); };
-    const head = t => { const d = h.el("div", "oscal-sh", t); c.appendChild(d); };
+    const head = t => { pg.appendChild(h.el("div", "ssec", t)); c = h.el("div", "scard"); pg.appendChild(c); };
     const text = (ctl, val, ph, onv) => {
       const f = h.el("input", "sctl text live");
       f.type = "text"; f.spellcheck = false; f.autocomplete = "off"; f.placeholder = ph; f.value = val; f.dataset.calsp = ctl;
@@ -600,30 +603,39 @@ var CAL = null;
     };
     const dayL = i => tk("cal-day-" + DAYS[i], DAYS[i][0].toUpperCase() + DAYS[i].slice(1));
     const lw = M ? M().localeData().firstDayOfWeek() : 0;
-    head(tk("cal-sh-general", "General Settings"));
+    head(tk("cal-sh-general", "General"));   // #574: sentence case like every other .ssec
     r(tk("cal-set-wpd", "Words per dot"), tk("cal-set-wpd-desc", "How many words should be represented by a single dot?"),
       text("wpd", own(cfg, "wordsPerDot") && cfg.wordsPerDot !== DEF.wordsPerDot ? String(cfg.wordsPerDot) : String(DEF.wordsPerDot), String(DEF.wordsPerDot), v => {
         const t = v.trim(), x = Number(t);
         set({ wordsPerDot: t !== "" && isFinite(x) ? x : undefined });
       }));
-    r(tk("cal-set-ws", "Start week on"), tk("cal-set-ws-desc", "Choose what day of the week to start. Select 'Locale default' to use the default specified by moment.js"),
+    r(tk("cal-set-ws", "Start week on"), tk("cal-set-ws-desc", "Choose the first day of the week. Locale default uses your language's first day of the week."),
       drop("ws", [[-1, tk("cal-ws-locale", "Locale default (" + dayL(lw) + ")", { name: dayL(lw) })]].concat(DAYS.map((_, i) => [i, dayL(i)])), cfg.weekStart, v => set({ weekStart: v })));
     r(tk("cal-set-conf", "Confirm before creating new note"), tk("cal-set-conf-desc", "Show a confirmation modal before creating a new note"), tog("conf", "shouldConfirmBeforeCreate"));
     r(tk("cal-set-wn", "Show week number"), tk("cal-set-wn-desc", "Enable this to add a column with the week number"), tog("wn", "showWeeklyNote"));
     if (cfg.showWeeklyNote) {
-      head(tk("cal-sh-weekly", "Weekly Note Settings"));
-      r(tk("cal-set-wfmt", "Weekly note format"), tk("cal-set-wfmt-desc", "For more syntax help, refer to the moment.js format reference"),
+      head(tk("cal-sh-weekly", "Weekly notes"));
+      r(tk("cal-set-wfmt", "Weekly note format"), tk("cal-set-wfmt-desc", "Date format of weekly note names, e.g. gggg-[W]ww (week-based year and week number)."),
         text("wfmt", cfg.weeklyNoteFormat, WFMT, v => set({ weeklyNoteFormat: v })));
       r(tk("cal-set-wtpl", "Weekly note template"), tk("cal-set-wtpl-desc", "Choose the file you want to use as the template for your weekly notes"),
         text("wtpl", cfg.weeklyNoteTemplate, tk("cal-ph-tpl", "Example: folder/note"), v => set({ weeklyNoteTemplate: v })));
       r(tk("cal-set-wdir", "Weekly note folder"), tk("cal-set-wdir-desc", "New weekly notes will be placed here"),
         text("wdir", cfg.weeklyNoteFolder, tk("cal-ph-dir", "Example: folder 1/folder 2"), v => set({ weeklyNoteFolder: v })));
     }
-    head(tk("cal-sh-advanced", "Advanced Settings"));
+    head(tk("cal-sh-advanced", "Advanced"));
     const sys = (navigator.language || "en").toLowerCase();
     const locs = [["system-default", tk("cal-loc-system", "Same as system (" + sys + ")", { lang: sys })]].concat((M && M.locales ? M.locales() : ["en"]).map(l => [l, l]));
     r(tk("cal-set-loc", "Override locale"), tk("cal-set-loc-desc", "Set this if you want to use a locale different from the default"),
       drop("loc", locs, cfg.localeOverride, v => set({ localeOverride: v })));
+    /* #574: credit to the original. An a.ext never navigates the webview: main.js's capture-phase gate (S1) swallows
+       the click and hands the href to open_external, which re-checks the scheme in Rust and opens the system
+       browser. Nothing remote is loaded here; the name and the licence are Fluent variables (kept in every locale).
+       The credit sentence itself is the link text: the href keeps the attribution, but no rendered string spells the
+       upstream URL (its repo name names the stock app, which the noobsidian gate forbids on screen). */
+    const cr = h.el("div", "sdesc oscal-credit");
+    const a = h.el("a", "ext slink", tk("cal-credit", "Inspired by the Calendar plugin by Liam Cain (MIT License).", { author: "Liam Cain", license: "MIT License" }));
+    a.href = CREDIT_URL; a.rel = "noopener noreferrer";
+    cr.appendChild(a); pg.appendChild(cr);
     if (back) { try { back.focus({ preventScroll: true }); back.setSelectionRange(k.s, k.e); } catch (_) {} }
     return n;
   }

@@ -1,0 +1,20 @@
+# corpus case 009. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  sn: '"a" + 1'
+  ns: '1 + "a"'
+  snull: '"a" + null'
+  ll: '[1] + [2]'
+  pstr: 'str + "!"'
+views:
+  - type: table
+    name: Case 009
+    order:
+      - file.name
+      - formula.sn
+      - formula.ns
+      - formula.snull
+      - formula.ll
+      - formula.pstr

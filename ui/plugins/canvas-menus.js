@@ -228,52 +228,22 @@
      disabled with the reason as their tooltip.
      After this menu's "Zoom to selection", "Back to previous view" follows it in every card
      menu and opens the board menu: it restores the zoom and pan from before, once. */
-  const SVG_NS = "http://www.w3.org/2000/svg";
-  const PATHS = {
-    zoom: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9zM10.3 10.3L14 14",
-    back: "M13.5 8h-11M6 4.5L2.5 8L6 11.5",
-    edit: "M10.5 2.5l3 3L6 13H3v-3z",
-    page: "M4 1.5h5l3 3v10H4zM9 1.5v3h3",
-    trash: "M2.5 4h11M6 4V2.5h4V4M4 4l.8 10h6.4L12 4",
-    swap: "M2 5h10L9.5 2.5M14 11H4l2.5 2.5",
-    heading: "M3.5 3v10M9.5 3v10M3.5 8h6M12.5 9v4",
-    block: "M2.5 4.5h11M2.5 8h11M2.5 11.5h6",
-    tab: "M2 4h12v9H2zM2 7h12M6 4v3",
-    win: "M4.5 5h9v8h-9zM2.5 3h9v2M2.5 3v8h2",
-    rename: "M3 13h10M5 10.5L8 3l3 7.5M6 8h4",
-    move: "M1.5 4h5L8 5.5h6.5v8h-13zM7 9.5h5M10.5 8L12 9.5L10.5 11",
-    mark: "M4 2h8v12l-4-3-4 3z",
-    merge: "M4 2v4c0 2 4 3 4 5v3M12 2v4c0 2-4 3-4 5",
-    ext: "M9 2.5h4.5V7M13.5 2.5l-6 6M11.5 9.5v4h-9v-9h4",
-    folder: "M1.5 4h5L8 5.5h6.5v8h-13z",
-    eye: "M2 8s2.5-4 6-4 6 4 6 4-2.5 4-6 4-6-4-6-4zM8 6.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z",
-    copy: "M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3",
-    cut: "M4.5 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM11.5 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM6 10.5L12 2M10 10.5L4 2",
-    paste: "M5 3H3.5v11h9V3H11M6 2h4v2.5H6z",
-    link: "M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-1 1M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l1-1",
-    reload: "M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3",
-    group: "M2.5 5V2.5H5M11 2.5h2.5V5M13.5 11v2.5H11M5 13.5H2.5V11",
-    card: "M2 3.5h12v9H2zM4.5 6.5h7M4.5 9.5h4",
-    note: "M4 1.5h5l3 3v10H4zM6 8h4M6 11h4",
-    media: "M2 3h12v10H2zM2 11l4-4 3 3 2-2 3 3M10.5 5.5h.01",
-    web: "M8 2a6 6 0 1 0 0 12A6 6 0 1 0 8 2zM2 8h12M8 2c-2 2-2 10 0 12M8 2c2 2 2 10 0 12",
-    undo: "M5 3L2 6l3 3M2 6h7a4 4 0 0 1 0 8H6",
-    grid: "M2 2h12v12H2zM6 2v12M10 2v12M2 6h12M2 10h12",
-    objects: "M2 2h5v5H2zM9 9h5v5H9zM7 4.5h4.5V9",
-    lock: "M4 7h8v7H4zM5.5 7V5a2.5 2.5 0 0 1 5 0v2",
-    label: "M2 2.5h6l6 6-5.5 5.5-6-6zM5 5h.01",
-  };
+  /* the canvas rows draw the SAME Lucide glyphs as every other menu: the English
+     title names a SEMANTIC key of the shared registry (ui/icons.js), and
+     iconize() renders it with the one shared wrapper — the same 16 px box, the
+     same 1.75 stroke, the same alignment. No second geometry lives here. */
   const ICON_OF = {
-    "Add card": "card", "Add note from vault": "note", "Add media from vault": "media", "Add web page": "web",
-    "Create group": "group", "Undo": "undo", "Paste": "paste", "Snap to grid": "grid", "Snap to objects": "objects",
-    "Read-only": "lock", "Zoom to selection": "zoom", "Back to previous view": "back", "Edit": "edit", "Convert to file": "page", "Remove": "trash",
-    "Delete": "trash", "Swap file": "swap", "Narrow to heading": "heading", "Narrow to block": "block",
-    "Open in new tab": "tab", "Open in new window": "win", "Rename": "rename", "Move file to": "move",
-    "Bookmark": "mark", "Remove bookmark": "mark", "Merge entire file with": "merge", "Open in default app": "ext",
-    "Show in system explorer": "folder", "Reveal file in navigation": "eye", "Copy path": "copy", "Cut": "cut",
-    "Copy": "copy", "Change URL": "link", "Open external link": "ext", "Copy URL": "copy", "Reload page": "reload",
-    "Edit label": "label", "Set background": "media", "Replace background": "media", "Remove background": "trash",
-    "Background style: Cover": "media", "Background style: Fit": "media", "Background style: Repeat": "media",
+    "Add card": "canvasAddCard", "Add note from vault": "canvasAddNote", "Add media from vault": "canvasAddMedia", "Add web page": "canvasAddWebPage",
+    "Create group": "canvasCreateGroup", "Undo": "undo", "Paste": "paste", "Snap to grid": "snapGrid", "Snap to objects": "snapObjects",
+    "Read-only": "readOnly", "Zoom to selection": "zoomSelection", "Back to previous view": "backPreviousView", "Edit": "edit", "Convert to file": "convertFile", "Remove": "remove",
+    "Delete": "remove", "Swap file": "swapFile", "Narrow to heading": "narrowHeading", "Narrow to block": "narrowBlock",
+    "Open in new tab": "openInNewTab", "Open in new window": "openNewWindow", "Rename": "rename", "Move file to": "moveFileTo",
+    "Bookmark": "bookmark", "Remove bookmark": "removeBookmark", "Merge entire file with": "mergeFile", "Open in default app": "openInDefaultApp",
+    "Show in system explorer": "showInSystemExplorer", "Reveal file in navigation": "revealFileInNavigation", "Copy path": "copyPath", "Cut": "cut",
+    "Copy": "copy", "Change URL": "changeUrl", "Open external link": "openExternalLink", "Copy URL": "copyUrl", "Reload page": "reload",
+    "Edit label": "editLabel", "Set background": "background", "Replace background": "background", "Remove background": "remove",
+    "Background style: Cover": "background", "Background style: Fit": "background", "Background style: Repeat": "background",
+    "Follow connection": "followConnection",
   };
   const titleOf = it => it && it.titleEl ? String(it.titleEl.textContent || "") : null;
   // a row shows its title in the UI language: is it the row whose English title is `en`? (#220 review)
@@ -286,14 +256,13 @@
     return s;
   };
   function iconize(it) {
-    const d = PATHS[ICON_OF[keyOf(titleOf(it))]];
-    if (!d || !it.iconEl || it.iconEl.querySelector("svg")) return;
-    const s = document.createElementNS(SVG_NS, "svg");
-    s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor");
-    s.setAttribute("stroke-width", "1.4"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
-    s.setAttribute("aria-hidden", "true");
-    const p = document.createElementNS(SVG_NS, "path"); p.setAttribute("d", d); s.appendChild(p);
-    it.iconEl.textContent = ""; it.iconEl.appendChild(s);
+    if (!it || !it.iconEl || it.iconEl.querySelector("svg")) return;
+    const key = ICON_OF[keyOf(titleOf(it))];
+    if (!key) return;
+    const html = menuIcon(key);            // the ONE wrapper: the shared Lucide glyph at the shared size
+    if (!html) return;
+    it.iconEl.textContent = "";
+    it.iconEl.innerHTML = html;
   }
   let shown = null;                     // the last context menu shown here (census [cvmm:])
 
@@ -472,7 +441,11 @@
       i.setTitle(title);
       if (o.on !== undefined) i.setChecked(o.on);
       if (o.off) { i.setDisabled(true); if (o.why) i.dom.title = o.why; }
-      if (o.warn) i.dom.classList.add("is-warning");   // #471: the destructive row is --text-error ink, as stock (style.css .ctxmenu div.is-warning)
+      /* #471: the destructive row is --text-error ink, as stock (style.css .ctxmenu div.is-warning).
+         OUR rule (one icon system): EVERY trash row is red — the card / group / connection
+         Remove and the selection menu's Delete alike — so the glyph and the text always
+         agree. The glyph takes the row's ink (plugins.css .menu-item.is-warning .menu-item-icon). */
+      if (o.warn || menuIsDanger(ICON_OF[keyOf(title)])) i.dom.classList.add("is-warning");
       i.onClick(() => {
         if (o.off || !fn) return;
         // the click on the menu row left the focus on <body>: give it back to the board first, so its
@@ -485,7 +458,7 @@
     const sep = () => { const l = m.items[m.items.length - 1]; if (l && titleOf(l) !== null) m.addSeparator(); };
     const back = () => { if (c._zoomBack) item(I18N.m("Back to previous view"), () => backView(c)); };
     const zoom = () => { item(I18N.m("Zoom to selection"), () => zoomSel(c)); back(); };
-    const remove = (label) => { sep(); item(label || "Remove", () => c.deleteSelection(), { warn: !label }); };   // #471: stock reds the card / group / connection Remove, not the selection menu's Delete
+    const remove = (label) => { sep(); item(label || I18N.m("Remove"), () => c.deleteSelection(), { warn: !label }); };   // #471 + our one rule: every trash row is red (the card / group / connection Remove and the selection Delete)
     let ev = "canvas:menu", arg = c, fix = null;
     if (n) {
       if (!c.selection.has(n)) c.select(n, false);
@@ -497,7 +470,7 @@
         item(I18N.m("Cut"), () => { if (h && h.copy(c)) c.deleteSelection(); }, { off: !h });
         item(I18N.m("Copy"), () => h && h.copy(c), { off: !h });
         item(I18N.m("Paste"), () => h && h.paste(c), { off: !h });
-        remove("Delete");
+        remove(I18N.m("Delete"));
         ev = "canvas:selection-menu";
       } else {
         ev = "canvas:node-menu"; arg = n;
@@ -525,7 +498,7 @@
           sep();
           item(I18N.m("Rename"), () => renameFile(c, n));
           item(I18N.m("Move file to"), () => moveFile(c, n));
-          if (note) item(bookmarked(d.file) ? "Remove bookmark" : "Bookmark", () => { const b = G("toggleBm"); if (b) return b(noteName(d.file)); });
+          if (note) item(bookmarked(d.file) ? I18N.m("Remove bookmark") : I18N.m("Bookmark"), () => { const b = G("toggleBm"); if (b) return b(noteName(d.file)); });
           else item(I18N.m("Bookmark"), null, { off: true, why: "bookmarks hold note names; this card shows a " + k + " file" });
           if (note) item(I18N.m("Merge entire file with"), null, { off: true, why: "no note merge in opensidian" });
           sep();
@@ -694,7 +667,7 @@
      [cvmm:n=<rows>|ico=<rows with an icon>|chk=<checked labels, ;-joined>]  goal cvf-menus1: the open canvas context menu
      [cvmrow:<note>@x,y|...]                the explorer's visible note rows (drag sources, at most 12)
      [cvfrow:<file>@x,y|...]                goal cv-journeys: the explorer's visible image / PDF / audio / video rows (at most 12)
-     [tsel:<n>|<path>|...]                  goal cv-journeys: the explorer's shift+click selection, in row order
+     [tsel:] the explorer selection: emitted by main.js updateTitle in every view (#579)
      [cvmodel:files=<n>|gapp=<0|1>]         goal cv-model: how many files the pickers can list
                                             (app.vault.getFiles()) and whether a global window.app exists
                                             (only a trusted vault running a plugin may define it) */
@@ -721,12 +694,8 @@
       t += " [cvmm:n=" + rows.length + "|ico=" + rows.filter(i => i.iconEl && i.iconEl.querySelector("svg")).length +
         "|chk=" + rows.filter(i => i.dom.classList.contains("mod-checked")).map(i => esc(titleOf(i)).replace(/;/g, "_")).join(";") + "]";
     }
-    const rows = [...document.querySelectorAll("#tree .trow.note")].filter(vis).slice(0, 12);
-    if (rows.length) t += " [cvmrow:" + rows.map(r => esc(r.dataset.note) + "@" + ctr(r)).join("|") + "]";
     const frs = [...document.querySelectorAll("#tree .trow.file")].filter(vis).slice(0, 12);   // goal cv-journeys
     if (frs.length) t += " [cvfrow:" + frs.map(r => esc(r.dataset.file) + "@" + ctr(r)).join("|") + "]";
-    const sel = [...document.querySelectorAll("#tree .trow.is-selected")];   // goal cv-journeys: the shift+click selection
-    if (sel.length) t += " [tsel:" + sel.length + "|" + sel.map(r => esc(r.dataset.selp || "")).join("|") + "]";
     if (s) {
       let n = -1;
       try { n = s.ctx.app.vault.getFiles().length; } catch (_) {}

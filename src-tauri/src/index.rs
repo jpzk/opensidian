@@ -609,6 +609,32 @@ impl Index {
         }
     }
 
+    /// #497: a moved/renamed image or PDF follows the file in the list
+    /// `list_images` hands the explorer, without a re-walk. `old` leaves; `new`
+    /// joins only when a fresh `Index::build` would list it (image/PDF
+    /// extension, no dot component), so the list stays byte-identical to a
+    /// rebuild — before this, the explorer showed the pre-move list ("one move
+    /// behind").
+    pub fn move_image(&mut self, old: &str, new: &str) {
+        if let Ok(i) = self.images.binary_search(&old.to_string()) {
+            self.images.remove(i);
+        }
+        self.learn_image(new);
+    }
+
+    /// goal excal-export (#606): a file the app just wrote (an exported .png / .svg)
+    /// joins the list `list_images` hands the explorer only when a fresh
+    /// `Index::build` would list it (image/PDF extension, no dot component), so the
+    /// list stays byte-identical to a rebuild.
+    pub fn learn_image(&mut self, rel: &str) {
+        let ext = rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let member = (IMG_EXTS.contains(&ext.as_str()) || EMBED_ONLY_EXTS.contains(&ext.as_str()))
+            && rel.split('/').all(|c| !c.is_empty() && !c.starts_with('.'));
+        if member {
+            self.add_image(rel);
+        }
+    }
+
     /// R29.6: sorted vault-relative image paths (with extension)
     pub fn images(&self) -> &[String] {
         &self.images
@@ -1094,6 +1120,26 @@ mod tests {
         let c = std::ffi::CString::new(root.join("pipe.png").as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         assert_eq!(super::attachments_of(&root), vec!["img.png".to_string(), "sub/doc.pdf".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// goal excal-export (#606): an exported image is listed right after the export
+    /// (list_images = the index), exactly as a fresh Index::build would list it
+    #[test]
+    fn learn_image_matches_a_rebuild() {
+        let root = std::env::temp_dir().join(format!("osd-learn606-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("d")).unwrap();
+        std::fs::write(root.join("Sketch.png"), b"png").unwrap();
+        let mut ix = super::Index::build(&root);
+        for (f, b) in [("Sketch 1.png", &b"png"[..]), ("d/Sketch.svg", b"<svg/>"), ("d/x.txt", b"t")] {
+            std::fs::write(root.join(f), b).unwrap();
+            ix.learn_image(f);
+        }
+        ix.learn_image("Sketch 1.png"); // idempotent
+        ix.learn_image(".hidden/a.png"); // never a member
+        assert_eq!(ix.images(), super::Index::build(&root).images());
+        assert_eq!(ix.images(), ["Sketch 1.png", "Sketch.png", "d/Sketch.svg"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

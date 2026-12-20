@@ -90,19 +90,25 @@ fn jsc(funcs: &[&str], prelude: &str) -> javascriptcore::Context {
 // ---------------------------------------------------------------- #345
 #[test]
 fn i345_explorer_delete_is_a_warning_row() {
-    let nm = func(&ui("main.js"), "noteMenu");
-    assert!(nm.contains("const mkItem = (label, fn, warn) =>") && nm.contains("if (warn) d.className = \"is-warning\";"),
-        "#345: noteMenu's mkItem cannot mark a row .is-warning");
-    assert!(nm.contains("mkItem(\"Delete\", () => askDelete(nm), true)"), "#345: the explorer Delete row is not .is-warning");
+    // #611: the explorer menu is fileMenuRows (one builder for every file type) on bmMenuItems' rows
+    let src = ui("main.js");
+    let it = func(&src, "bmMenuItems");
+    assert!(it.contains("const item = (label, fn, why, icon, warn) =>") && it.contains("if (warn || menuIsDanger(icon)) d.className = \"is-warning\";"),
+        "#345: the explorer menu's item() cannot mark a row .is-warning");
+    let fr = func(&src, "fileMenuRows");
+    assert!(fr.contains("askDelete(nm)") && fr.contains("null, \"delete\");   // #345: danger, every type"), "#345: the explorer Delete row is not .is-warning");
     let c = css();
     let r = rule(&c, ".ctxmenu div.is-warning");
     assert!(r.contains("color: var(--text-error"), "#345: .ctxmenu .is-warning is not --text-error ink: {r}");
+    // the trash GLYPH takes the row's ink: an icon with its own colour would stay grey
+    let g = rule(&c, ".ctxmenu div.is-warning .os-menu-icon");
+    assert!(g.contains("color: inherit"), "#345: the trash glyph does not take the row's red ink: {g}");
 }
 #[test]
 fn i345_negative_only_delete_warns_and_plain_rows_keep_their_ink() {
-    let nm = func(&ui("main.js"), "noteMenu");
-    // exactly ONE warn row in the note menu: Bookmark / Rename... stay plain
-    assert_eq!(nm.matches("), true);").count(), 1, "#345: a non-destructive explorer row was marked .is-warning");
+    let fr = func(&ui("main.js"), "fileMenuRows");
+    // exactly ONE warn row in the file menu (Delete / Delete file): Bookmark / Rename... stay plain
+    assert_eq!(fr.matches(", null, \"delete\");").count(), 1, "#345: a non-destructive file-menu row was marked .is-warning");
     let base = rule(&css(), ".ctxmenu div");
     assert!(!base.contains("--text-error"), "#345: the plain menu row must not be warning ink: {base}");
 }
@@ -397,8 +403,13 @@ fn i344_notices_are_stock_inverted_cards() {
     assert_eq!(decl_in(&c, "LAYER 4", "--background-modifier-message"), "rgba(0,0,0,0.9)", "#344: stock default message background (oklch(0 0 0 / .9))");
     assert_eq!(decl_in(&c, "LAYER 4", "--text-on-message"), "#fafafa", "#344: stock notice ink is 250 in both modes");
     let n = rule(&c, "#notice");
-    assert!(n.contains("background: var(--background-modifier-message)") && n.contains("color: var(--text-on-message)") && n.contains("border: 0"),
-        "#344: the app's own notice is not the inverted card: {n}");
+    assert!(n.contains("border: 0"), "#344: the app's own notice grew a border: {n}");
+    // #561: the colours sit at zero specificity (shared with #updtoast) so a theme's .notice wins
+    let w = rule(&c, ":where(#notice, #updtoast)");
+    assert!(w.contains("background: var(--background-modifier-message)") && w.contains("color: var(--text-on-message)"),
+        "#344: the app's own notice is not the inverted card: {w}");
+    assert!(!n.contains("background") && !rule(&c, "#updtoast").contains("background"),
+        "#561: an id rule paints the notice/update toast and outranks theme .notice rules");
     let p = ui("plugins/plugins.css");
     let pn = rule(&p, ":where(.notice-container) .notice");
     assert!(pn.contains("background: var(--background-modifier-message)") && pn.contains("color: var(--text-on-message)") && pn.contains("border: 0"),
@@ -471,4 +482,74 @@ fn i337_negative_mono_rgb_is_a_bare_triplet_not_a_colour() {
         let v = decl_in(&c, scope, "--mono-rgb-100");
         assert!(!v.contains('#') && !v.contains('(') && v.split(',').count() == 3, "#337: --mono-rgb-100 is not a bare triplet: {v}");
     }
+}
+
+// ---------------------------------------------------------------- menu/row geometry
+#[test]
+fn legacy_ctxmenu_rows_match_the_stock_omenu_geometry() {
+    // The sidebar context menus and the property menus (legacy .ctxmenu) must
+    // measure like the editor right-click menu and the top-right hamburger menu
+    // (.menu[data-om], ui/menu.css): same padding, row height, gap and radius.
+    let c = css();
+    let omcss = ui("menu.css");
+    let ctx = rule(&c, ".ctxmenu div");
+    let om = rule(&omcss, ".menu[data-om] .menu-item");
+    for needle in [
+        "display: flex",
+        "align-items: center",
+        "gap: var(--size-4-2, 8px)",
+        "padding: var(--size-4-1, 4px) var(--size-4-2, 8px)",
+        "min-height: 23px",
+        "border-radius: var(--radius-s, 4px)",
+    ] {
+        assert!(ctx.contains(needle), "legacy .ctxmenu row lacks `{needle}`: {ctx}");
+        assert!(om.contains(needle), "OMenu row lacks `{needle}`: {om}");
+    }
+    assert_eq!(decl_in(&c, "\nbody {", "--menu-padding"), "4px",
+        "the legacy menu shell must use the OMenu's 4px padding");
+    let sep = rule(&c, ".ctxmenu div.sep");
+    assert!(sep.contains("height: 1px") && sep.contains("min-height: 0")
+        && sep.contains("margin: var(--size-2-3, 4px) 0")
+        && sep.contains("background: var(--background-modifier-border, var(--border))"),
+        "legacy .ctxmenu separator geometry changed: {sep}");
+    assert!(rule(&c, ".ctxmenu").contains("overflow: hidden auto"),
+        "the legacy menu can show a horizontal scrollbar");
+    let ic = rule(&c, ".ctxmenu .os-menu-icon");
+    assert!(ic.contains("flex: 0 0 auto") && ic.contains("margin-inline-end: 0"),
+        "legacy .ctxmenu icon still carries its old inline margin: {ic}");
+}
+#[test]
+fn legacy_ctxmenu_negative_does_not_keep_the_old_6px_14px_rows() {
+    let ctx = rule(&css(), ".ctxmenu div");
+    assert!(!ctx.contains("padding: 6px 14px"), "the old oversized .ctxmenu row padding is back: {ctx}");
+}
+#[test]
+fn explorer_note_file_and_canvas_rows_reserve_the_folder_icon_slot() {
+    // A folder row is chevron slot + 18px folder icon + name, so every file row
+    // reserves the empty 18px .tfi slot too and their names line up.
+    let m = ui("main.js");
+    assert_eq!(m.matches("<span class=\"tfi\"></span>").count(), 3,
+        "note + file + canvas rows must all carry the empty .tfi icon slot");
+    assert!(m.contains("row.innerHTML = treeGuides(depth) + '<span class=\"tc\"></span><span class=\"tfi\"></span><span class=\"tn\"></span><span class=\"ttag\"></span>';"),
+        "file rows do not reserve the folder-icon slot");
+    assert!(m.contains("row.innerHTML = treeGuides(depth) + '<span class=\"tc\"></span><span class=\"tfi\"></span><span class=\"tn\"></span><span class=\"ttag\">CANVAS</span>';"),
+        "canvas rows do not reserve the folder-icon slot");
+}
+#[test]
+fn tags_property_row_is_compact_before_add_property() {
+    let c = css();
+    let r = rule(&c, ".metadata-property[data-property-type=\"tags\"]");
+    assert!(r.contains("min-height: 0") && r.contains("padding: 4px 0") && r.contains("align-items: flex-start"),
+        "the tags property row must align the key and tags at the top, with no tall box: {r}");
+    let v = rule(&c, ".metadata-property[data-property-type=\"tags\"] .metadata-property-value");
+    assert!(v.contains("min-height: 0"), "the tags value box keeps its min-height: {v}");
+    let mic = rule(&c, ".multi-select-input");
+    assert!(mic.contains("flex: 1 1 0") && mic.contains("min-width: 0"),
+        "the empty add-tag input can still wrap to a blank line: {mic}");
+    let add = rule(&c, ".metadata-add-button");
+    assert!(add.contains("margin-block-start: 4px") && add.contains("margin-inline-start: -6px"),
+        "\"+ Add property\" keeps its top gap and start-side alignment in both directions: {add}");
+    let cont = rule(&c, ".metadata-container");
+    assert!(cont.contains("margin-block: 4px 14px") && cont.contains("margin-inline: 0 -20px") && cont.contains("padding: 6px 0"),
+        "the properties container is not a little longer and wider, with logical margins: {cont}");
 }

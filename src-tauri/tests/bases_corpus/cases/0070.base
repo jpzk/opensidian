@@ -1,0 +1,16 @@
+# corpus case 070. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  ab: 'flt.abs()'
+  ce: 'flt.ceil()'
+  fl: 'flt.floor()'
+views:
+  - type: table
+    name: Case 070
+    order:
+      - file.name
+      - formula.ab
+      - formula.ce
+      - formula.fl

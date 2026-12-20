@@ -40,8 +40,27 @@
                        datetime: "Date & time", tags: "Tags", aliases: "Aliases" };
   // the Property type menu: stock offers tags / aliases only on their reserved keys
   const MENU_TYPES = ["text", "multitext", "number", "checkbox", "date", "datetime"];
-  const ICON = { text: "≡", multitext: "☰", number: "#", checkbox: "☑", date: "\u{1F4C5}",
-                 datetime: "\u{1F552}", tags: "\u{1F3F7}", aliases: "↪" };
+  /* the property type glyphs: the ONE shared Lucide wrapper (ui/icons.js) — the
+     same 16 px box and 1.75 stroke as every menu row's icon. The tags type
+     carries the shared "tags" glyph, the one the menus use. */
+  const TYPE_ICON = { text: "propText", multitext: "propList", number: "propNumber", checkbox: "propCheckbox",
+                      date: "propDate", datetime: "propDateTime", tags: "propTags", aliases: "propAliases" };
+  /* a property row's type glyph: the shared wrapper, in the row's own slot */
+  const propIcon = type => {
+    const s = document.createElement("span");
+    s.className = "metadata-property-icon";
+    const key = TYPE_ICON[type];
+    if (key) s.innerHTML = menuIcon(key);
+    else s.textContent = "?";
+    return s;
+  };
+  /* a tag pill's glyph: the shared "tags" Lucide, the same glyph the menus use */
+  const tagIcon = () => {
+    const s = document.createElement("span");
+    s.className = "multi-select-pill-icon";
+    s.innerHTML = menuIcon("tags");
+    return s;
+  };
   const inv0 = (c, a) => (typeof inv === "function" ? inv(c, a) : Promise.reject(new Error("no backend")));
   const notice = m => { if (typeof say === "function") say(m); else console.warn(m); };
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -178,14 +197,24 @@
   function keyMenu(cm, row, anchor, wrap) {
     if (typeof closeMenu === "function") closeMenu();
     const m = el("div", "ctxmenu props-menu"); m.dataset.menu = "props";
-    const item = (txt, on) => { const it = el("div", null, txt); it.onmousedown = e => e.stopPropagation(); it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); }; m.appendChild(it); };
+    const item = (txt, on, icon) => {
+      const it = el("div");
+      if (icon) it.appendChild(menuIconEl(icon));
+      /* a destructive row (the trash rows): --text-error ink for the text AND
+         the glyph (style.css .ctxmenu div.is-warning) */
+      if (menuIsDanger(icon)) it.className = "is-warning";
+      it.appendChild(document.createTextNode(txt));
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); };
+      m.appendChild(it);
+    };
     const sep = () => m.appendChild(el("div", "sep"));
     const M = PM(), lc = row.key.toLowerCase();
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
-    for (const t of types) item((t === row.type ? "✓ " : "") + TYPE_LABEL[t], () => { if (t !== row.type) retype(cm, row, t); });
+    for (const t of types) item((t === row.type ? "✓ " : "") + TYPE_LABEL[t], () => { if (t !== row.type) retype(cm, row, t); }, TYPE_ICON[t]);
     sep();
-    item(I18N.m("Rename"), () => { const k = wrap.querySelector(".metadata-property-key-input"); if (k) { k.focus(); k.select(); } });
-    item(I18N.m("Delete"), () => remove(cm, row.key));
+    item(I18N.m("Rename"), () => { const k = wrap.querySelector(".metadata-property-key-input"); if (k) { k.focus(); k.select(); } }, "rename");
+    item(I18N.m("Delete"), () => remove(cm, row.key), "delete");
     const r = anchor.getBoundingClientRect();
     if (typeof placeMenu === "function") placeMenu(m, Math.round(r.left), Math.round(r.bottom + 4));
     else { m.style.left = r.left + "px"; m.style.top = r.bottom + "px"; document.body.appendChild(m); }
@@ -209,6 +238,7 @@
       const ms = el("div", "multi-select-container");
       for (const [i, x] of (v || []).entries()) {
         const pill = el("div", "multi-select-pill");
+        if (row.type === "tags") pill.appendChild(tagIcon());   // the shared "tags" glyph, like the menu's
         pill.appendChild(el("span", "multi-select-pill-content", row.type === "tags" ? String(x).replace(/^#?/, "#") : String(x)));
         if (!ro) {
           const rm = el("span", "multi-select-pill-remove-button", "×");
@@ -284,7 +314,7 @@
     const w = el("div", "metadata-property" + (row.ok ? "" : " is-readonly"));
     w.dataset.propertyKey = row.key; w.dataset.propertyType = row.type;
     const kc = el("div", "metadata-property-key");
-    const ic = el("span", "metadata-property-icon", ICON[row.type] || "?");
+    const ic = propIcon(row.type);          // the shared Lucide type glyph (the tags type carries "tags")
     kc.appendChild(ic);
     const ki = el("input", "metadata-property-key-input");
     ki.type = "text"; ki.value = row.key; ki.readOnly = !!ro;
@@ -304,7 +334,7 @@
   // the draft "add property" row: a key input; Enter / blur with a name adds it, Escape drops it
   function draftRow(cm, list, rows) {
     const w = el("div", "metadata-property is-draft"), kc = el("div", "metadata-property-key");
-    kc.appendChild(el("span", "metadata-property-icon", ICON.text));
+    kc.appendChild(propIcon("text"));
     const ki = el("input", "metadata-property-key-input");
     ki.type = "text"; ki.placeholder = "Property name";
     kc.appendChild(ki); w.appendChild(kc); w.appendChild(el("div", "metadata-property-value"));
@@ -571,7 +601,7 @@
       const ty = guessType(p);
       const row = el("div", "props-vrow");
       row.dataset.key = p.name; row.dataset.type = ty; row.title = p.name;
-      const ic = el("span", "metadata-property-icon", ICON[ty] || "?"); ic.title = TYPE_LABEL[ty] || ty;
+      const ic = propIcon(ty); ic.title = TYPE_LABEL[ty] || ty;
       row.appendChild(ic);
       const nm = el("span", "props-vname", p.name);
       row.appendChild(nm);
@@ -584,14 +614,24 @@
   function viewMenu(p, ty, row, nm, ev, hooks) {
     if (typeof closeMenu === "function") closeMenu();
     const m = el("div", "ctxmenu props-menu"); m.dataset.menu = "propsview";
-    const item = (txt, on) => { const it = el("div", null, txt); it.onmousedown = e => e.stopPropagation(); it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); }; m.appendChild(it); };
+    const item = (txt, on, icon) => {
+      const it = el("div");
+      if (icon) it.appendChild(menuIconEl(icon));
+      /* a destructive row (the trash rows): --text-error ink for the text AND
+         the glyph (style.css .ctxmenu div.is-warning) */
+      if (menuIsDanger(icon)) it.className = "is-warning";
+      it.appendChild(document.createTextNode(txt));
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => { e.stopPropagation(); if (typeof closeMenu === "function") closeMenu(); on(); };
+      m.appendChild(it);
+    };
     const M = PM(), lc = p.name.toLowerCase();
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
     for (const t of types) item((t === ty ? "✓ " : "") + TYPE_LABEL[t], async () => {
       if (t === ty) return;
       try { await Props.setType(p.name, t); } catch (e) { notice("Properties: " + String(e && e.message || e)); }
       hooks.refresh();
-    });
+    }, TYPE_ICON[t]);
     m.appendChild(el("div", "sep"));
     item(I18N.m("Rename"), () => {
       const ki = el("input", "props-vrename"); ki.type = "text"; ki.value = p.name;
@@ -607,7 +647,7 @@
       ki.addEventListener("blur", () => end(true));
       ki.addEventListener("mousedown", e => e.stopPropagation());
       ki.addEventListener("click", e => e.stopPropagation());
-    });
+    }, "rename");
     if (typeof placeMenu === "function") placeMenu(m, ev.clientX, ev.clientY);
     else { m.style.left = ev.clientX + "px"; m.style.top = ev.clientY + "px"; document.body.appendChild(m); }
   }

@@ -352,6 +352,9 @@ pub fn op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value
      read   <path>   the file's text (UTF-8, at most EXCAL_MAX bytes), byte-exact
      write  <path>   atomic replace of an EXISTING .excalidraw file
      create <path>   a NEW .excalidraw file (EEXIST if anything is there, a symlink included); parent must exist
+     list            every plain .excalidraw file in the vault, sorted vault paths (the canvas list walk: no hidden
+                     component, no symlink); the File explorer lists drawings with it (goal excal-ux B1). No path.
+     export <path>   a NEW .png / .svg (the Export image dialog), base64 data; see `export` below
 
    The path goes through vaultfs::plugin_rel and must name a `.excalidraw` leaf with no hidden component, so
    this can never touch a note, a config file, a canvas or anything outside the vault. `.excalidraw.md`
@@ -359,6 +362,17 @@ pub fn op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value
 pub const EXCAL_EXT: &str = ".excalidraw";
 /// the largest .excalidraw read or written (embedded images are data URLs inside the JSON)
 pub const EXCAL_MAX: u64 = 64 << 20;
+
+/// a plain drawing leaf: ends in .excalidraw (any case, as excal_rel) and is not the bare extension; a
+/// .excalidraw.md drawing note is a note (listed with the notes), never this
+fn is_excal(n: &str) -> bool {
+    n.len() > EXCAL_EXT.len() && n.to_ascii_lowercase().ends_with(EXCAL_EXT)
+}
+
+/// every plain .excalidraw file in the vault, sorted (same walk as the canvas list)
+pub fn excal_list(root: &Path) -> Vec<String> {
+    list_by(root, is_excal)
+}
 
 fn excal_err(op: &str, path: &str, why: &str) -> String {
     format!("{why}, excalidraw {op} '{path}'")
@@ -380,6 +394,12 @@ pub fn excal_rel(op: &str, path: &str) -> Result<PathBuf, String> {
 }
 
 pub fn excal_op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value, String> {
+    if op == "list" {
+        return Ok(json!(excal_list(root)));
+    }
+    if op == "export" {
+        return export(root, path, data);   // a .png / .svg leaf, not a drawing (goal excal-export)
+    }
     let rel = excal_rel(op, path)?;
     let e = |x: io::Error| vaultfs::plugin_err(op, path, &x);
     let v = Vault::open(root).map_err(e)?;
@@ -411,6 +431,300 @@ pub fn excal_op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result
             v.p_write(&rel, b, false).map(|_| Value::Null).map_err(e)
         }
         _ => Err(format!("ENOSYS: excalidraw op {op:?} does not exist")),
+    }
+}
+
+
+/* goal excal-export (#606): the Export image dialog's PNG / SVG, written as a NEW file into the vault (next to the
+   drawing; the view picks the name). The byte twin of excal_io create, in the same class: vault-confined, never
+   trust-gated, never an overwrite.
+
+     excal_io export <path> data=<base64>  -> the vault-relative path written
+
+   path   vaultfs::plugin_rel (no absolute / dot / NUL / backslash / percent-encoded forms), no hidden component,
+          a leaf ending in .png or .svg (any case) with a non-empty stem; the parent folder must exist; nothing may
+          be there yet (a symlink included: O_EXCL -> EEXIST, the view moves on to "<stem> 1.<ext>", ...)
+   data   standard base64, at most EXPORT_MAX bytes decoded. A .png must carry the PNG signature. A .svg must be
+          UTF-8 text with an <svg element and NO remote reference (svg_remote_ref): the exported file never makes
+          whatever opens it reach the network. A failed write removes the partial file. */
+
+/// the largest image the export writes
+pub const EXPORT_MAX: u64 = 64 << 20;
+const PNG_SIG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// a local reference: a fragment (#id), or (data_ok) inline image / font data (data:image/..., data:font/...).
+/// Any other data: type (text/html, ...) is not local: it is a document of its own.
+fn local_ref(v: &str, data_ok: bool) -> bool {
+    let v = v.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'');
+    if v.is_empty() || v.starts_with('#') {
+        return true;
+    }
+    let Some(d) = v.strip_prefix("data:") else { return false };
+    let mime = d.split([';', ',']).next().unwrap_or("").trim();
+    data_ok
+        && (mime.starts_with("image/") || mime.starts_with("font/") || mime.starts_with("application/font-")
+            || mime.starts_with("application/x-font"))
+}
+
+/// what an XML parser makes of an attribute value / element text: the five predefined entities and numeric
+/// character references decoded (any other entity is refused), ASCII-lowercased, and the tab / LF / CR a URL
+/// parser drops removed, so "&#104;ttps:", "&#47;&#47;host" or "ht&#9;tps:" read as what they are
+fn xml_text(s: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i + 1..];
+        let Some(j) = rest.find(';').filter(|&j| j <= 10) else { return Err("bare &".into()) };
+        let e = &rest[..j];
+        let c = match e {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => match e.strip_prefix("#x") {
+                Some(h) => u32::from_str_radix(h, 16).ok().and_then(char::from_u32),
+                None => e.strip_prefix('#').and_then(|d| d.parse::<u32>().ok()).and_then(char::from_u32),
+            },
+        };
+        let Some(c) = c else { return Err(format!("entity &{e};")) };
+        out.push(c);
+        rest = &rest[j + 1..];
+    }
+    out.push_str(rest);
+    out.retain(|c| !matches!(c, '\t' | '\n' | '\r'));
+    Ok(out.to_ascii_lowercase())
+}
+
+/// elements an exported drawing never holds and that run code, load a document or rewrite a reference later
+/// (SMIL): refused by (local) name, whatever namespace prefix they carry
+const SVG_DENY: &[&str] = &[
+    "script", "foreignobject", "handler", "listener", "animate", "animatemotion", "animatetransform", "animatecolor",
+    "set", "discard", "iframe", "object", "embed", "link", "base", "meta",
+];
+
+/// every url(...) target in css-ish text is local; the first offending target otherwise. CSS escapes (a
+/// backslash can spell "url" or a scheme) and the url-taking functions that accept a bare string (image-set(),
+/// image(), src()) are refused outright: an export never needs them.
+fn css_remote(css: &str) -> Option<String> {
+    if css.contains("@import") {
+        return Some("@import".into());
+    }
+    if css.contains('\\') {
+        return Some("CSS escape".into());
+    }
+    for f in ["image-set(", "image(", "src("] {
+        if css.contains(f) {
+            return Some(f.into());
+        }
+    }
+    let mut rest = css;
+    while let Some(i) = rest.find("url(") {
+        rest = &rest[i + 4..];
+        if !local_ref(rest, true) {
+            return Some(format!("url({}", rest.chars().take(40).collect::<String>()));
+        }
+    }
+    None
+}
+
+/// the first remote (or file) reference an SVG document carries, None = self-contained. Checked: every attribute
+/// value of every tag (href / xlink:href / src must be local; any other value may not name http(s)/ftp or a
+/// url() that is not local; xmlns namespace names are names, not references) and the text of <style> elements
+/// (@import, non-local url()). Comments are skipped (upstream's embedded scene payload lives there). A DOCTYPE /
+/// ENTITY / unterminated markup is refused outright. Element text is the drawing's own words and is not a reference.
+/// Values are read as an XML parser reads them (xml_text: character references decoded) before any check; code
+/// and SMIL elements (SVG_DENY, any prefix) and on* event-handler attributes are refused; inline data: is local
+/// only as an image / font (an <image> / <feImage> href, a css url()), never as a link or a <use> target.
+pub fn svg_remote_ref(svg: &str) -> Option<String> {
+    let low = svg.to_ascii_lowercase();
+    let b = low.as_bytes();
+    let n = b.len();
+    let mut i = 0;
+    let mut style_from: Option<usize> = None;
+    while i < n {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        if low[i..].starts_with("<!--") {
+            match low[i + 4..].find("-->") {
+                Some(j) => { i += 4 + j + 3; continue; }
+                None => return Some("unterminated comment".into()),
+            }
+        }
+        if low[i..].starts_with("<![cdata[") {
+            let Some(j) = low[i + 9..].find("]]>") else { return Some("unterminated CDATA".into()) };
+            if let Some(r) = css_remote(&low[i + 9..i + 9 + j]) {
+                return Some(r);
+            }
+            i += 9 + j + 3;
+            continue;
+        }
+        if low[i..].starts_with("<!") {
+            return Some("DOCTYPE / ENTITY declaration".into());
+        }
+        if let Some(s) = style_from {
+            if low[i..].starts_with("</style") {
+                match xml_text(&low[s..i]) {
+                    Err(e) => return Some(format!("<style> {e}")),
+                    Ok(css) => {
+                        if let Some(r) = css_remote(&css) {
+                            return Some(r);
+                        }
+                    }
+                }
+                style_from = None;
+            }
+        }
+        // a tag: name, then attributes until the closing '>' (quoted values may hold '>')
+        let mut k = i + 1;
+        while k < n && (b[k] == b'/' || b[k] == b'?') { k += 1; }
+        let ns = k;
+        while k < n && !b[k].is_ascii_whitespace() && b[k] != b'>' && b[k] != b'/' { k += 1; }
+        let name = &low[ns..k];
+        let closing = b.get(i + 1) == Some(&b'/');
+        let local = name.rsplit(':').next().unwrap_or(name);
+        if SVG_DENY.contains(&local) {
+            return Some(format!("<{name}> element"));
+        }
+        let self_closing = loop {
+            while k < n && (b[k].is_ascii_whitespace() || b[k] == b'/' || b[k] == b'?') { k += 1; }
+            if k >= n {
+                return Some("unterminated tag".into());
+            }
+            if b[k] == b'>' {
+                let sc = b[k - 1] == b'/';
+                k += 1;
+                break sc;
+            }
+            let an = k;
+            while k < n && !b[k].is_ascii_whitespace() && b[k] != b'=' && b[k] != b'>' { k += 1; }
+            let attr = &low[an..k];
+            while k < n && b[k].is_ascii_whitespace() { k += 1; }
+            if k >= n || b[k] != b'=' {
+                continue; // a bare attribute
+            }
+            k += 1;
+            while k < n && b[k].is_ascii_whitespace() { k += 1; }
+            let (vs, ve);
+            if k < n && (b[k] == b'"' || b[k] == b'\'') {
+                let q = b[k];
+                vs = k + 1;
+                let Some(j) = b[vs..].iter().position(|&c| c == q) else { return Some("unterminated attribute".into()) };
+                ve = vs + j;
+                k = ve + 1;
+            } else {
+                vs = k;
+                while k < n && !b[k].is_ascii_whitespace() && b[k] != b'>' { k += 1; }
+                ve = k;
+            }
+            if attr == "xmlns" || attr.starts_with("xmlns:") {
+                continue;
+            }
+            let al = attr.rsplit(':').next().unwrap_or(attr);
+            if al.starts_with("on") {
+                return Some(format!("<{name} {attr}=...> event handler"));
+            }
+            let val = match xml_text(&low[vs..ve]) {
+                Ok(v) => v,
+                Err(e) => return Some(format!("<{name} {attr}=...> {e}")),
+            };
+            let bad = if al == "href" || al == "src" {
+                // inline data only where it is drawn as an image (no scripts, no loads there)
+                !local_ref(&val, al == "href" && (local == "image" || local == "feimage"))
+            } else {
+                ["http:", "https:", "ftp:", "file:", "javascript:"].iter().any(|s| val.contains(s))
+                    || val.trim_start().starts_with("//")
+            };
+            if bad {
+                return Some(format!("<{name} {attr}=\"{}\"", val.chars().take(40).collect::<String>()));
+            }
+            if let Some(r) = css_remote(&val) {
+                return Some(r);
+            }
+        };
+        if local == "style" && !closing && !self_closing {
+            style_from = Some(k);
+        }
+        i = k;
+    }
+    if style_from.is_some() {
+        return Some("unterminated <style>".into());
+    }
+    None
+}
+
+pub fn export(root: &Path, path: &str, data_b64: Option<&str>) -> Result<Value, String> {
+    use std::io::Write;
+    let op = "export";
+    let rel = vaultfs::plugin_rel(path).map_err(|e| vaultfs::plugin_err(op, path, &e))?;
+    let comps: Vec<&std::ffi::OsStr> = rel.iter().collect();
+    let Some(leaf) = comps.last().and_then(|c| c.to_str()) else {
+        return Err(excal_err(op, path, "EINVAL: not a file path"));
+    };
+    if comps.iter().any(|c| c.as_encoded_bytes().first() == Some(&b'.')) {
+        return Err(excal_err(op, path, "EPERM: hidden path component"));
+    }
+    let svg = match leaf.rsplit_once('.').map(|(s, x)| (s, x.to_ascii_lowercase())) {
+        Some((s, x)) if !s.is_empty() && x == "png" => false,
+        Some((s, x)) if !s.is_empty() && x == "svg" => true,
+        _ => return Err(excal_err(op, path, "EINVAL: not a .png or .svg file")),
+    };
+    let d = data_b64.unwrap_or("");
+    if d.is_empty() {
+        return Err(excal_err(op, path, "EINVAL: empty data"));
+    }
+    if d.len() as u64 > EXPORT_MAX.div_ceil(3) * 4 {
+        return Err(excal_err(op, path, "EFBIG: image too large"));
+    }
+    let bytes = vaultfs::b64_decode(d).ok_or_else(|| excal_err(op, path, "EINVAL: data is not base64"))?;
+    if bytes.is_empty() {
+        return Err(excal_err(op, path, "EINVAL: empty data"));
+    }
+    if bytes.len() as u64 > EXPORT_MAX {
+        return Err(excal_err(op, path, "EFBIG: image too large"));
+    }
+    if svg {
+        let t = std::str::from_utf8(&bytes).map_err(|_| excal_err(op, path, "EILSEQ: not UTF-8 text"))?;
+        if !t.to_ascii_lowercase().contains("<svg") {
+            return Err(excal_err(op, path, "EINVAL: not an SVG document"));
+        }
+        if let Some(r) = svg_remote_ref(t) {
+            return Err(excal_err(op, path, &format!("EINVAL: remote reference in SVG ({r})")));
+        }
+    } else if !bytes.starts_with(PNG_SIG) {
+        return Err(excal_err(op, path, "EINVAL: not a PNG image"));
+    }
+    let e = |x: io::Error| vaultfs::plugin_err(op, path, &x);
+    let v = Vault::open(root).map_err(e)?;
+    let mut f = v.create_new(&rel, false).map_err(|x| {
+        if x.kind() == io::ErrorKind::AlreadyExists {
+            excal_err(op, path, "EEXIST: file already exists")
+        } else {
+            e(x)
+        }
+    })?;
+    if let Err(x) = f.write_all(&bytes).and_then(|_| f.sync_all()) {
+        drop(f);
+        let _ = v.unlink(&rel);
+        return Err(e(x));
+    }
+    Ok(Value::String(vaultfs::rel_slash(&rel)))
+}
+
+/// goal excal-export: the bundled Excalidraw font a font-embedding SVG export asks for, as the asset key under
+/// the app's own frontend (vendor/excalidraw/fonts/<Family>/<file>.woff2). Exactly two components of
+/// [A-Za-z0-9._-], no leading dot, a .woff2 leaf; anything else is refused (the reader serves embedded assets only).
+pub fn font_asset(rel: &str) -> Result<String, String> {
+    let ok_comp = |c: &str| !c.is_empty() && !c.starts_with('.') && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-');
+    let parts: Vec<&str> = rel.split('/').collect();
+    match parts.as_slice() {
+        [fam, file] if ok_comp(fam) && ok_comp(file) && file.len() > 6 && file.ends_with(".woff2") && !file.contains("..") => {
+            Ok(format!("vendor/excalidraw/fonts/{fam}/{file}"))
+        }
+        _ => Err(format!("EINVAL: not a bundled Excalidraw font, excalidraw font '{}'", rel.chars().take(80).collect::<String>())),
     }
 }
 
@@ -622,6 +936,26 @@ mod tests {
     }
 
     #[test]
+    fn excalfs_list_finds_plain_drawings_only() {
+        let (root, out) = fresh("exclist");
+        fs::create_dir_all(root.join("b/c")).unwrap();
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        for p in ["Drawing 1.excalidraw", "b/c/Y.EXCALIDRAW", "b/n.md", "D.excalidraw.md", "C.canvas",
+                  ".obsidian/x.excalidraw", "b/.h.excalidraw", ".excalidraw"] {
+            fs::write(root.join(p), "{}").unwrap();
+        }
+        fs::create_dir_all(root.join("dir.excalidraw")).unwrap();
+        fs::write(out.join("T.excalidraw"), "outside").unwrap();
+        #[cfg(unix)]
+        symlink(out.join("T.excalidraw"), root.join("L.excalidraw")).unwrap();
+        let want = json!(["Drawing 1.excalidraw", "b/c/Y.EXCALIDRAW"]);
+        assert_eq!(json!(excal_list(&root)), want);
+        assert_eq!(excal_op(&root, "list", "", None).unwrap(), want);
+        // list takes no path: whatever is passed is ignored, never resolved or read
+        assert_eq!(excal_op(&root, "list", "../outside/T.excalidraw", None).unwrap(), want);
+    }
+
+    #[test]
     fn canvasfs_list_finds_canvas_files_only() {
         let (root, _) = fresh("list");
         fs::create_dir_all(root.join("b/c")).unwrap();
@@ -808,5 +1142,152 @@ mod tests {
         assert!(attach(&root, "big.png", &over).unwrap_err().starts_with("EFBIG"));
         assert!(!root.join("big.png").exists());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    // BESPOKE test fixture (not an icon, not Lucide).
+    // goal excal-export (#606): the shape upstream's exportToSvg writes (fonts inlined as data: URLs, the scene
+    // payload in comments, an image as a data: URL, a fragment <use>)
+    const SVG_OK: &str = r##"<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10" width="10" height="10"><!-- svg-source:excalidraw --><metadata><!-- payload-type:application/vnd.excalidraw+json --><!-- payload-start -->eyJ2ZXJzaW9uIjoiMSJ9<!-- payload-end --></metadata><defs><style class="style-fonts">
+      @font-face { font-family: Excalifont; src: url(data:font/woff2;base64,d09GMgABAAAA); }</style></defs><rect x="0" y="0" width="10" height="10" fill="#ffffff"></rect><symbol id="image-1"><image href="data:image/png;base64,iVBORw0KGgo=" width="1" height="1"></image></symbol><use href="#image-1" width="1" height="1"></use><g transform="translate(1 1)"><text x="0" y="0" font-family="Excalifont, Xiaolai, Segoe UI Emoji" style="white-space: pre;">see https://example.org &lt;img src=x&gt;</text></g></svg>"##;
+
+    #[test]
+    fn excal_export_svg_remote_refs_are_found() {
+        assert_eq!(svg_remote_ref(SVG_OK), None, "a self-contained export (text naming a URL is words, not a reference)");
+        let font = SVG_OK.replace("url(data:font/woff2;base64,d09GMgABAAAA)", "url(http://tauri.localhost/vendor/excalidraw/fonts/Excalifont/E.woff2)");
+        for (why, s) in [
+            ("http font", font.clone()),
+            ("tauri-origin font", SVG_OK.replace("url(data:font/woff2;base64,d09GMgABAAAA)", "url(tauri://localhost/vendor/excalidraw/fonts/E.woff2)")),
+            ("quoted font", SVG_OK.replace("url(data:font/woff2;base64,d09GMgABAAAA)", "url( 'https://x.test/f.woff2' )")),
+            ("@import", SVG_OK.replace("@font-face", "@import 'x.css'; @font-face")),
+            ("image href", SVG_OK.replace("href=\"data:image/png;base64,iVBORw0KGgo=\"", "href=\"https://x.test/a.png\"")),
+            ("relative image", SVG_OK.replace("href=\"data:image/png;base64,iVBORw0KGgo=\"", "xlink:href=\"a.png\"")),
+            ("file image", SVG_OK.replace("href=\"data:image/png;base64,iVBORw0KGgo=\"", "HREF='file:///etc/passwd'")),
+            ("link", SVG_OK.replace("<g transform", "<a href=\"https://x.test\"><g transform").replace("</g></svg>", "</g></a></svg>")),
+            ("style attr", SVG_OK.replace("style=\"white-space: pre;\"", "style=\"fill: url(https://x.test/#p)\"")),
+            ("fill attr", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"url(//x.test/p)\"")),
+            ("protocol-relative", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"//x.test/p\"")),
+            ("foreign img", SVG_OK.replace("</svg>", "<foreignObject><img src=\"http://x.test/a.png\"/></foreignObject></svg>")),
+            ("stylesheet PI", format!("<?xml-stylesheet href=\"https://x.test/s.css\"?>{SVG_OK}")),
+            ("doctype", format!("<!DOCTYPE svg [<!ENTITY x SYSTEM \"http://x.test\">]>{SVG_OK}")),
+            ("cdata", SVG_OK.replace("<style class=\"style-fonts\">", "<style><![CDATA[@font-face{src:url(https://x.test/f)}]]></style><style>")),
+            ("unterminated", SVG_OK.replace("</svg>", "<image href=\"data:x")),
+            // PR #615 review: code, handlers, encoded references, CSS escapes, non-image data
+            ("script", SVG_OK.replace("</svg>", "<script>fetch('https://x.test/x')</script></svg>")),
+            ("prefixed script", SVG_OK.replace("</svg>", "<h:script xmlns:h=\"http://www.w3.org/1999/xhtml\">1</h:script></svg>")),
+            ("onload", SVG_OK.replace("<svg version", "<svg onload=\"fetch('//x.test/x')\" version")),
+            ("prefixed handler", SVG_OK.replace("<rect x", "<rect ev:onclick=\"1\" x")),
+            ("smil", SVG_OK.replace("</use>", "<set attributeName=\"href\" to=\"#a\"/></use>")),
+            ("animate values", SVG_OK.replace("</use>", "<animate attributeName=\"href\" values=\"&#47;&#47;x.test/x\"/></use>")),
+            ("encoded //", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"&#47;&#x2F;x.test/p\"")),
+            ("encoded scheme", SVG_OK.replace("href=\"data:image/png;base64,iVBORw0KGgo=\"", "href=\"&#104;ttps://x.test/a.png\"")),
+            ("tab in scheme", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"ht&#9;tps://x.test/p\"")),
+            ("encoded url()", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"&#117;rl(https://x.test/p)\"")),
+            ("encoded style text", SVG_OK.replace("url(data:font/woff2;base64,d09GMgABAAAA)", "&#117;rl(https://x.test/f)")),
+            ("unknown entity", SVG_OK.replace("fill=\"#ffffff\"", "fill=\"&nbsp;\"")),
+            ("css escape", SVG_OK.replace("url(data:font/woff2;base64,d09GMgABAAAA)", "\\75 rl(https://x.test/f)")),
+            ("image-set", SVG_OK.replace("style=\"white-space: pre;\"", "style=\"fill: image-set('https://x.test/p' 1x)\"")),
+            ("html data link", SVG_OK.replace("<use href=\"#image-1\"", "<a href=\"data:text/html,x\"><rect/></a><use href=\"#image-1\"")),
+            ("data use", SVG_OK.replace("<use href=\"#image-1\"", "<use href=\"data:image/svg+xml,x#a\"")),
+            ("html data image", SVG_OK.replace("href=\"data:image/png;base64,iVBORw0KGgo=\"", "href=\"data:text/html,x\"")),
+            ("foreignObject", SVG_OK.replace("</svg>", "<foreignObject><div>x</div></foreignObject></svg>")),
+        ] {
+            assert!(svg_remote_ref(&s).is_some(), "{why}: not found");
+        }
+        // read as a parser reads it, not over-refused: plain entities, a self-closing <style/>, a fragment link
+        for (why, s) in [
+            ("entities", SVG_OK.replace("Segoe UI Emoji", "Segoe UI Emoji &amp; &#65;")),
+            ("self-closing style", SVG_OK.replace("<defs>", "<defs><style/>")),
+            ("fragment link", SVG_OK.replace("<use href", "<a href=\"#image-1\"><rect/></a><use href")),
+        ] {
+            assert_eq!(svg_remote_ref(&s), None, "{why}: refused");
+        }
+    }
+
+    #[test]
+    fn excal_export_writes_new_png_and_svg_only() {
+        let (root, _) = fresh("excexp");
+        fs::create_dir_all(root.join("Drawings")).unwrap();
+        let png = vaultfs::b64_encode(PNG1);
+        let svg = vaultfs::b64_encode(SVG_OK.as_bytes());
+        assert_eq!(excal_op(&root, "export", "Drawings/A.png", Some(&png)).unwrap(), Value::String("Drawings/A.png".into()));
+        assert_eq!(fs::read(root.join("Drawings/A.png")).unwrap(), PNG1);
+        assert_eq!(excal_op(&root, "export", "Drawings/A.excalidraw.SVG", Some(&svg)).unwrap(), Value::String("Drawings/A.excalidraw.SVG".into()));
+        assert_eq!(fs::read_to_string(root.join("Drawings/A.excalidraw.SVG")).unwrap(), SVG_OK);
+        // never an overwrite: EEXIST, the bytes stay
+        assert!(excal_op(&root, "export", "Drawings/A.png", Some(&vaultfs::b64_encode(b"\x89PNG\r\n\x1a\nother"))).unwrap_err().contains("EEXIST"));
+        assert_eq!(fs::read(root.join("Drawings/A.png")).unwrap(), PNG1);
+        // the content must match the extension; an SVG with a remote reference is refused and leaves nothing
+        assert!(excal_op(&root, "export", "B.png", Some(&svg)).unwrap_err().starts_with("EINVAL"));
+        assert!(excal_op(&root, "export", "B.svg", Some(&png)).is_err());
+        let remote = vaultfs::b64_encode(SVG_OK.replace("url(data:font/woff2;base64,d09GMgABAAAA)", "url(http://tauri.localhost/f.woff2)").as_bytes());
+        assert!(excal_op(&root, "export", "B.svg", Some(&remote)).unwrap_err().contains("remote reference"));
+        assert!(excal_op(&root, "export", "B.svg", Some(&vaultfs::b64_encode(b"<html></html>"))).is_err());
+        assert!(!root.join("B.png").exists() && !root.join("B.svg").exists());
+        for d in [None, Some(""), Some("not base64!")] {
+            assert!(excal_op(&root, "export", "C.png", d).unwrap_err().starts_with("EINVAL"), "data {d:?}");
+        }
+        let big = "A".repeat((EXPORT_MAX.div_ceil(3) * 4) as usize + 4);
+        assert!(excal_op(&root, "export", "C.png", Some(&big)).unwrap_err().starts_with("EFBIG"));
+        assert!(!root.join("C.png").exists());
+    }
+
+    #[test]
+    fn excal_export_refuses_bad_names_traversal_hidden_and_symlinks() {
+        let (root, out) = fresh("excexp-bad");
+        let png = vaultfs::b64_encode(PNG1);
+        for p in ["A.excalidraw", "Note.md", "x.jpg", "x.", "png", "x.pngx", "noext", "x.png.md"] {
+            assert!(excal_op(&root, "export", p, Some(&png)).unwrap_err().starts_with("EINVAL"), "ext {p:?}");
+        }
+        for p in ["../outside/T.png", "/etc/T.png", ".obsidian/T.png", "a/../T.png", "a\\T.png", "%2e%2e/T.png", "nodir/T.png", ""] {
+            assert!(excal_op(&root, "export", p, Some(&png)).is_err(), "path {p:?}");
+        }
+        assert!(!out.join("T.png").exists() && !root.join(".obsidian").exists());
+        #[cfg(unix)]
+        {
+            fs::write(out.join("T.png"), "outside").unwrap();
+            symlink(out.join("T.png"), root.join("L.png")).unwrap();
+            symlink(out.join("Nope.png"), root.join("Dangling.png")).unwrap();
+            symlink(&out, root.join("d")).unwrap();
+            assert!(excal_op(&root, "export", "L.png", Some(&png)).unwrap_err().contains("EEXIST"));
+            assert!(excal_op(&root, "export", "Dangling.png", Some(&png)).is_err());
+            assert!(excal_op(&root, "export", "d/U.png", Some(&png)).is_err());
+            assert_eq!(fs::read_to_string(out.join("T.png")).unwrap(), "outside");
+            assert!(!out.join("Nope.png").exists() && !out.join("U.png").exists());
+        }
+    }
+
+    #[test]
+    fn excal_font_asset_is_a_bundled_woff2_only() {
+        assert_eq!(font_asset("Excalifont/Excalifont-Regular-349fac6ca4700ffec595a7150a0d1e1d.woff2").unwrap(),
+            "vendor/excalidraw/fonts/Excalifont/Excalifont-Regular-349fac6ca4700ffec595a7150a0d1e1d.woff2");
+        for p in ["", "Excalifont", "E.woff2", "../x/E.woff2", "Excalifont/../E.woff2", "Excalifont/..woff2", ".x/E.woff2",
+                  "Excalifont/E.woff", "Excalifont/E.woff2/x", "a/b/E.woff2", "Excalifont/E%2e.woff2", "Excalifont/E .woff2",
+                  "/Excalifont/E.woff2", "Excalifont\\E.woff2", "Excalifont/.woff2"] {
+            assert!(font_asset(p).is_err(), "{p:?}");
+        }
+    }
+
+    /// goal excal-export (#606): the wiring. The view writes exports ONLY through excal_io export (never canvas_attach,
+    /// never a download), the capture is scoped to our Export image dialog, the font reader is registered, and the
+    /// two notices exist in every locale (i18n.rs checks the key set).
+    #[test]
+    fn excal_export_is_wired_through_excal_io_only() {
+        let js = include_str!("../../ui/plugins/excalidraw.js");
+        let main_js = include_str!("../../ui/main.js");
+        let main_rs = include_str!("main.rs");
+        assert!(main_js.contains("exportImage: async (p, dataB64) => {\n          const wrote = await inv(\"excal_io\", { op: \"export\", path: p, data: dataB64 });\n          try { await refreshTree(); }"));
+        assert!(main_js.contains("font: rel => inv(\"excal_font\", { path: rel }),"));
+        assert!(main_rs[main_rs.find("generate_handler![").unwrap()..].contains("excal_io, excal_font,"), "excal_font not registered");
+        assert_eq!(js.matches("deps.exportImage(").count(), 1, "one writer");
+        assert!(!js.contains("canvas_attach") && !js.contains("showSaveFilePicker"));
+        assert!(js.contains("s.openDialog && s.openDialog.name === \"imageExport\"") && js.contains("expOpen(v)) return v;"), "capture not scoped to the dialog");
+        assert!(js.contains("installProbe(); installExport();"), "capture not installed with the probe");
+        assert!(js.contains("if (ext === \".svg\") bytes = new TextEncoder().encode(cleanSvg("), "SVG not cleaned");
+        assert!(js.contains("if (!/^EEXIST/.test(errText(e)) || i >= EXPORT_TRIES) throw e;"), "only EEXIST moves on to the next name");
+        // the English fallback in the view is en/main.ftl's text (i18n.rs checks every locale has the key set)
+        let en = include_str!("../../locales/en/main.ftl");
+        assert!(en.contains("\nexcal-export-done = Exported to { $path }\n") && en.contains("\nexcal-export-failed = Image not exported: { $error }\n"));
+        assert!(js.contains("tx(\"excal-export-done\", \"Exported to \" + wrote, { path: wrote })"));
+        assert!(js.contains("tx(\"excal-export-failed\", \"Image not exported: \" + m, { error: m })"));
     }
 }

@@ -275,7 +275,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -400,6 +400,32 @@ mod tests {
         }
         assert!(n > 150, "only {n} menu call sites found");
         assert!(bad.is_empty(), "menu titles not extracted: {bad:?}");
+    }
+
+    /// The editor Paragraph submenu's six headings are real translated rows, each
+    /// with its own id (menu-heading-1..6), in every supported locale, and the
+    /// six labels are distinct so the list never shows six identical words.
+    #[test]
+    fn heading_menu_rows_exist_and_are_distinct_in_every_locale() {
+        let mut bad = vec![];
+        for (lang, _, _) in LANGS {
+            let mut seen = Vec::new();
+            for n in 1..=6 {
+                let id = format!("menu-heading-{n}");
+                let got = tr(lang, &id, &[]);
+                if got == id || got.trim().is_empty() {
+                    bad.push(format!("{lang} {id}: missing or falls back to id ({got:?})"));
+                }
+                if *lang == "en" && got != format!("Heading {n}") {
+                    bad.push(format!("en {id}: {got:?} != Heading {n}"));
+                }
+                if seen.contains(&got) {
+                    bad.push(format!("{lang} {id}: duplicate label {got:?}"));
+                }
+                seen.push(got);
+            }
+        }
+        assert!(bad.is_empty(), "heading row translations:\n{}", bad.join("\n"));
     }
 
     /// app-i18n phase B: the RTL set is exactly ar fa he ur; LTR languages never get dir=rtl;
@@ -624,9 +650,42 @@ mod tests {
         assert!(n > 30, "only {n} strings found in ui/agent.js");
         assert!(bad.is_empty(), "{bad:?}");
         let nav = include_str!("../../ui/plugins/settings.js");
-        assert!(nav.contains("I18N.tk(\"agent-nav\", \"Agent access\")") && en("agent-nav", &[]).as_deref() == Some("Agent access"));
+        // #562: the core plugin is named "MCP" (Core plugins row + settings tab) with a one-line description
+        assert!(nav.contains("I18N.tk(\"agent-nav\", \"MCP\")") && en("agent-nav", &[]).as_deref() == Some("MCP"));
+        let desc = en("agent-core-desc", &[]).expect("agent-core-desc in en");
+        assert!(nav.contains(&format!("I18N.tk(\"agent-core-desc\", CORE_DESC[id][1])")) && nav.contains(&format!("[\"MCP\", \"{desc}\"]")));
+        assert!(desc.chars().count() <= 60, "{desc}");
         for t in ["say(", "Notice(", "Notification", "toast(", "notify("] {
             assert!(!js.contains(t), "ui/agent.js calls {t}");
+        }
+    }
+    /* fold-heading: the arrow's aria-label / title and the collapsed-section marker go through
+       Ed.hfTx(id, English) in ui/editor.js and ui/main.js. Every id is in en with the literal
+       fallback as its text (so English stays as written), every locale translates it (not the
+       English copied over) and the four fold commands are translated in every locale too. */
+    #[test]
+    fn fold_heading_strings_are_in_every_locale_and_match_the_english_fallback() {
+        let srcs = [include_str!("../../ui/editor.js"), include_str!("../../ui/main.js")];
+        let mut seen = std::collections::BTreeSet::new();
+        for js in srcs {
+            for part in js.split("Ed.hfTx(\"edfold-").skip(1) {
+                let (id, tail) = part.split_once('"').expect("id");
+                let id = format!("edfold-{id}");
+                let lit = tail.strip_prefix(", \"").and_then(|t| t.split_once("\")")).map(|(f, _)| f).expect("literal fallback");
+                assert_eq!(en(&id, &[]).as_deref(), Some(lit), "{id}");
+                seen.insert(id);
+            }
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["edfold-fold", "edfold-folded", "edfold-unfold"]);
+        let ids = ["edfold-fold", "edfold-unfold", "edfold-folded", "cmd-editor-fold-all", "cmd-editor-unfold-all", "cmd-editor-fold-more", "cmd-editor-fold-less"];
+        for (code, _, _) in LANGS {
+            for id in ids {
+                let t = format_in(code, id, &[]).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert!(!t.trim().is_empty(), "{code} {id} empty");
+                if *code != "en" {
+                    assert_ne!(Some(&t), en(id, &[]).as_ref(), "{code} {id} is the English text");
+                }
+            }
         }
     }
     /* app-i18n (operator option A): Settings › Security paints every string through I18N
@@ -743,5 +802,79 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "callout/comment/footnote collide:\n{}", bad.join("\n"));
+    }
+
+    /* #566: the main window chrome is extracted with English byte-identical. Every data-i18n* id in
+       ui/index.html exists and its English equals the literal on the same element; every chTitle /
+       REMPTY_ID literal in ui/main.js equals its en message; the counted status texts keep their
+       English singular/plural forms. */
+    fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+        let k = format!(" {name}=\"");
+        let i = tag.find(&k)? + k.len();
+        tag[i..].split('"').next()
+    }
+    #[test]
+    fn main_window_chrome_is_extracted() {
+        let html = include_str!("../../ui/index.html");
+        let (mut n, mut bad) = (0, vec![]);
+        for seg in html.split('<').skip(1) {
+            let (tag, text) = seg.split_once('>').unwrap_or((seg, ""));
+            for a in ["title", "placeholder", "aria-label"] {
+                if let Some(id) = attr(tag, &format!("data-i18n-{a}")) {
+                    n += 1;
+                    let lit = attr(tag, a).unwrap_or("");
+                    if en(id, &[]).as_deref() != Some(lit) {
+                        bad.push(format!("{id} != {a}={lit:?}"));
+                    }
+                }
+            }
+            if let Some(id) = attr(tag, "data-i18n") {
+                n += 1;
+                if en(id, &[]).as_deref() != Some(text) {
+                    bad.push(format!("{id} != text {text:?}"));
+                }
+            }
+        }
+        assert!(n >= 30, "only {n} extracted chrome strings in ui/index.html");
+        let js = include_str!("../../ui/main.js");
+        for l in js.lines().filter(|l| l.contains("chTitle(") && !l.trim_start().starts_with("function")) {
+            // chTitle(el, c ? "ui-a" : "ui-b", c ? "A" : "B") or chTitle(el, "ui-a", "A")
+            let q: Vec<&str> = l.split('"').skip(1).step_by(2).collect();
+            // the ids are the "ui-*" strings, the English literals are the LAST as many quoted strings
+            let ids: Vec<&str> = q.iter().copied().filter(|s| s.starts_with("ui-")).collect();
+            assert!(!ids.is_empty() && q.len() >= 2 * ids.len(), "unpaired chTitle literals: {l}");
+            let lits = &q[q.len() - ids.len()..];
+            for (id, lit) in ids.iter().zip(lits.iter()) {
+                n += 1;
+                if en(id, &[]).as_deref() != Some(*lit) {
+                    bad.push(format!("{id} != {lit:?} (main.js)"));
+                }
+            }
+        }
+        let re = js.split("const REMPTY_ID = {").nth(1).and_then(|s| s.split('}').next()).expect("REMPTY_ID");
+        for pair in re.split(',') {
+            let q: Vec<&str> = pair.split('"').skip(1).step_by(2).collect();
+            if let [lit, id] = q[..] {
+                if en(id, &[]).as_deref() != Some(lit) {
+                    bad.push(format!("{id} != {lit:?} (REMPTY_ID)"));
+                }
+            }
+        }
+        let b = bundle("en").unwrap();
+        for (id, one, many) in [("ui-st-backlinks", "backlink", "backlinks"), ("ui-st-words", "word", "words"), ("ui-st-chars", "char", "chars")] {
+            for k in [0u32, 1, 2, 1234] {
+                // ui/main.js stTxt: <id>-one for 1, <id>-other otherwise (one "id = value" line per form)
+                let form = format!("{id}-{}", if k == 1 { "one" } else { "other" });
+                let mut fa = FluentArgs::new();
+                fa.set("count", FluentValue::from(k.to_string()));
+                let mut errs = vec![];
+                let s = b.format_pattern(b.get_message(&form).unwrap().value().unwrap(), Some(&fa), &mut errs);
+                let want = format!("{k} {}", if k == 1 { one } else { many });
+                if !errs.is_empty() || s != want {
+                    bad.push(format!("{form} = {s:?}, want {want:?}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} main-window strings drift from English:\n{}", bad.len(), bad.join("\n"));
     }
 }
