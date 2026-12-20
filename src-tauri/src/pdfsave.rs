@@ -23,6 +23,37 @@ pub fn ensure_pdf_extension(p: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// What to do with the path the Save dialog returned (F6).
+#[derive(Debug, PartialEq, Eq)]
+pub enum PdfTarget {
+    /// Write here: the dialog's own answer, or the `.pdf`-suffixed name when
+    /// nothing exists there yet (so no overwrite happens behind the user).
+    Write(PathBuf),
+    /// The user typed a name without `.pdf` and `<name>.pdf` already exists.
+    /// The dialog confirmed nothing for that file, so it must be asked again
+    /// with exactly that name: the native dialog then shows its own overwrite
+    /// prompt before it returns.
+    AskAgain { dir: PathBuf, name: String },
+}
+
+/// Decide the output for a dialog answer. A name already ending in `.pdf` is
+/// written as is (the dialog did the overwrite check for it). Otherwise the
+/// suffix is appended; if anything already sits at the suffixed path (a file,
+/// a dir or a symlink, dangling or not) the dialog is shown again for it
+/// instead of silently replacing it.
+pub fn pdf_target(chosen: &Path) -> PdfTarget {
+    let target = ensure_pdf_extension(chosen);
+    if target.as_path() == chosen {
+        return PdfTarget::Write(target);
+    }
+    if std::fs::symlink_metadata(&target).is_err() {
+        return PdfTarget::Write(target);
+    }
+    let dir = target.parent().map(Path::to_path_buf).unwrap_or_default();
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    PdfTarget::AskAgain { dir, name }
+}
+
 /// The user's Downloads directory, resolved by Tauri (XDG user-dirs on Linux,
 /// the Known Folder on Windows, ~/Downloads on macOS). Falls back to the home
 /// directory, then to an empty path (the dialog then picks its own start).
@@ -303,6 +334,34 @@ mod tests {
         assert_eq!(ensure_pdf_extension(Path::new("/a/note.pdf")), PathBuf::from("/a/note.pdf"));
         assert_eq!(ensure_pdf_extension(Path::new("/a/note.PDF")), PathBuf::from("/a/note.PDF"));
         assert_eq!(ensure_pdf_extension(Path::new("/a/note.v1")), PathBuf::from("/a/note.v1.pdf"));
+    }
+
+    // F6: typing `report` when `report.pdf` exists must not truncate it
+    // silently; the dialog is asked again for `report.pdf`.
+    #[test]
+    fn appended_pdf_suffix_never_overwrites_without_the_dialog() {
+        let d = std::env::temp_dir().join(format!("opensidian-f6-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        // free name: suffix appended, written there
+        assert_eq!(pdf_target(&d.join("fresh")), PdfTarget::Write(d.join("fresh.pdf")));
+        // already .pdf (any case): the dialog's own answer, as is
+        std::fs::write(d.join("kept.PDF"), b"old").unwrap();
+        assert_eq!(pdf_target(&d.join("kept.PDF")), PdfTarget::Write(d.join("kept.PDF")));
+        // `report.pdf` exists, the user typed `report`: ask again
+        std::fs::write(d.join("report.pdf"), b"old").unwrap();
+        assert_eq!(pdf_target(&d.join("report")), PdfTarget::AskAgain { dir: d.clone(), name: "report.pdf".into() });
+        assert_eq!(std::fs::read(d.join("report.pdf")).unwrap(), b"old");
+        // a dangling symlink at the suffixed name counts as existing
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(d.join("nowhere"), d.join("link.pdf")).unwrap();
+            assert_eq!(pdf_target(&d.join("link")), PdfTarget::AskAgain { dir: d.clone(), name: "link.pdf".into() });
+        }
+        // a directory there too
+        std::fs::create_dir(d.join("sub.pdf")).unwrap();
+        assert!(matches!(pdf_target(&d.join("sub")), PdfTarget::AskAgain { .. }));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[cfg(target_os = "linux")]

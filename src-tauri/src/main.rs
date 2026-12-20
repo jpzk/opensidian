@@ -1177,10 +1177,28 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let default_name = format!("{title}.pdf");
     // Start in the user's Downloads folder, not next to the note.
     let default_dir = pdfsave::downloads_dir(app.path());
-    let Some(chosen) = pdfsave::save_dialog(win, &dialog_title, &accept, &default_dir, &default_name)? else {
-        return Ok(None);
+    // F6: a name typed without ".pdf" gets the suffix, but if "<name>.pdf"
+    // already exists the dialog never confirmed overwriting it, so it is shown
+    // again with that exact name (its native overwrite prompt then asks).
+    let mut ask_dir = default_dir;
+    let mut ask_name = default_name;
+    let mut tries = 0;
+    let chosen = loop {
+        let Some(answer) = pdfsave::save_dialog(win, &dialog_title, &accept, &ask_dir, &ask_name)? else {
+            return Ok(None);
+        };
+        match pdfsave::pdf_target(&answer) {
+            pdfsave::PdfTarget::Write(p) => break p,
+            pdfsave::PdfTarget::AskAgain { dir, name } => {
+                tries += 1;
+                if tries >= 5 {
+                    return Ok(None);
+                }
+                ask_dir = dir;
+                ask_name = name;
+            }
+        }
     };
-    let chosen = pdfsave::ensure_pdf_extension(&chosen);
     // F4: the print writes into a private 0700 temp dir that is removed on
     // every path, the timeout included (pdfexport::print_via_private_tmp).
     let bytes = pdfexport::print_via_private_tmp(&std::env::temp_dir(), std::time::Duration::from_secs(35), |out, done| {
