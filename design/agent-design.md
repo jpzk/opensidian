@@ -110,9 +110,29 @@ One thread per running session; at most one run per session at a time.
   when it is off), called with the same JSON-RPC `tools/call` MCP uses. Mode,
   per-tool switch, rate limit, input schema, folder filter and command
   allowlist are therefore enforced by the identical code.
+- Offered to the model: `tools::offered` = mcp-core's definitions for the
+  Agent's policy raised to Edit mode with no tool switched off (a refused tool
+  is asked about inline, §3), minus `provenance_claim` and `agent_inbox_wait`
+  (they belong to external MCP sessions); `command_run` only with a non-empty
+  command allowlist, as in MCP. The policy itself is re-read from config
+  before EVERY call (`Server::set_policy`), so a Settings change or a revoked
+  grant is in force for the next call of a running session.
+- One mcp-core `Server` + `AppHost` (writer `agent:Opensidian Agent` in File
+  recovery) per chat session, so rate limits are per session like MCP's. The
+  vault state (proposals) is MCP's runtime state when MCP's runtime exists, so
+  proposals land in the same review panel; otherwise the Agent's own
+  in-memory state.
 - `notify_user(title, message)` is the one Agent-only tool: an in-app notice,
   an OS notification, and an unread badge on the session. Capped at 200/1000
-  chars and 6 per minute per session.
+  chars and 6 per minute per session. OS notification without a new crate:
+  Linux = `org.freedesktop.Notifications.Notify` over the session bus (gio,
+  already linked through libsoup), macOS = `/usr/bin/osascript` with a fixed
+  script and the texts as argv (model text is never AppleScript source),
+  Windows = the in-app notice only. Sent from a helper thread, so a missing
+  notification daemon never stalls the loop.
+- The seam for §3: mcp-core's `DeniedHook` is set per call to `tools::Ask`
+  with the call's own parsed arguments and a `Stop` that the run's cancel
+  fires, so a pending inline permission ends at once on Stop.
 - The sessions folder (§6) is write-protected for the Agent's own tools: a
   write tool (`note_edit`, `note_create`, `canvas_edit`, the `*_propose_*`
   tools, `note_comment`) whose path is inside it is refused before the
