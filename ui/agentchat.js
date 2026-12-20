@@ -136,7 +136,7 @@
     return { kind: it.kind, text: it.text || "" };
   }
 
-  function back() { view = "list"; cur = null; confirmDel = ""; loadList().then(paint); paint(); }
+  function back() { view = "list"; cur = null; confirmDel = ""; paint(); loadList().then(() => { if (view === "list" && visible()) paintList(); census(); }); }
 
   async function delSession(path) {
     confirmDel = "";
@@ -273,7 +273,7 @@
     // lands here, and replacing the rows between mousedown and mouseup would swallow a click on a row
     const sig = JSON.stringify([lastErr, confirmDel, list.map(r => { const s = st(r.path); return [r.path, s.title || r.title || "", rel(r.updatedSecs), !!s.running, !!s.waiting, !!s.unread]; })]);
     if (box.dataset.sig === sig) { census(); return; }
-    box.dataset.sig = sig;
+    box.dataset.sig = sig; box.dataset.gen = String((+box.dataset.gen || 0) + 1);   // rebuild count (harness phases read it)
     box.textContent = "";
     if (lastErr) box.appendChild(el("div", "agc-err", lastErr));
     if (!list.length && !lastErr) box.appendChild(el("div", "agc-empty", tr("agc-no-sessions", "No sessions yet.")));
@@ -299,7 +299,6 @@
       const del = btn("agc-del", "trash-2", tr("agc-delete", "Delete"), () => { confirmDel = r.path; paintList(); });
       if (s.running) del.disabled = true;
       row.appendChild(del);
-      row.onclick = () => openSession(r.path);
       row.onkeydown = ev => { if (ev.key === "Enter") openSession(r.path); };
       box.appendChild(row);
     }
@@ -408,6 +407,23 @@
     d.appendChild(row);
     return d;
   }
+
+  // a session row opens on press+release over the same session, matched by path at the release point: a
+  // background delta or a file write may rebuild the rows in between, and a plain "click" on a replaced row
+  // never fires (the press and the release hit different nodes)
+  let downRow = "";
+  const rowAt = ev => {
+    if (view !== "list" || ev.button !== 0) return "";
+    const t = document.elementFromPoint(ev.clientX, ev.clientY);
+    if (!t || !t.closest || t.closest("button")) return "";
+    const r = t.closest("#pane-agent .agc-row");
+    return r && !r.classList.contains("agc-confirm") ? r.dataset.path || "" : "";
+  };
+  document.addEventListener("mousedown", ev => { downRow = rowAt(ev); }, true);
+  document.addEventListener("mouseup", ev => {
+    const p = downRow; downRow = "";
+    if (p && rowAt(ev) === p) openSession(p);
+  }, true);
 
   // a link in the chat log never navigates the webview: a wiki link opens its note, nothing else follows
   document.addEventListener("click", ev => {
