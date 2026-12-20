@@ -120,7 +120,9 @@
     if (!s.loaded || (!s.running && s.live === null)) {
       try {
         const v = await inv("agentchat_session_open", { path });
-        if (!(s.running && s.items.length)) s.items = (v.items || []).map(fromFile);
+        // an unanswered permission card lives only in memory (Rust holds its nonce): a reload from the file keeps it
+        const cards = s.items.filter(x => x.kind === "card");
+        if (!(s.running && s.items.length)) s.items = (v.items || []).map(fromFile).concat(cards);
         s.title = v.title || s.title; s.model = v.model || s.model || (defModel() || {}).name || "";
         s.running = !!v.running || s.running; s.waiting = !!v.waiting || s.waiting;
         s.loaded = true;
@@ -267,6 +269,11 @@
   }
   function paintList() {
     const box = document.querySelector("#pane-agent .agc-list"); if (!box) return;
+    // rebuild only when something visible changed: every background delta and every session-file write
+    // lands here, and replacing the rows between mousedown and mouseup would swallow a click on a row
+    const sig = JSON.stringify([lastErr, confirmDel, list.map(r => { const s = st(r.path); return [r.path, s.title || r.title || "", rel(r.updatedSecs), !!s.running, !!s.waiting, !!s.unread]; })]);
+    if (box.dataset.sig === sig) { census(); return; }
+    box.dataset.sig = sig;
     box.textContent = "";
     if (lastErr) box.appendChild(el("div", "agc-err", lastErr));
     if (!list.length && !lastErr) box.appendChild(el("div", "agc-empty", tr("agc-no-sessions", "No sessions yet.")));
