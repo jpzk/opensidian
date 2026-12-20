@@ -2,7 +2,7 @@
 //! Bases P1 conformance corpus (SPEC §6.1/§6.1a): one #[test] per case of
 //! tests/bases_corpus/INDEX.tsv, compared against the `golden` column. The corpus
 //! is our own black-box observation of the reference app (inputs + rendered
-//! outputs), copied and scrubbed by scripts/sync-bases-corpus.sh; SOURCE pins
+//! outputs), copied and scrubbed by tests/bases_sync_corpus.sh; SOURCE pins
 //! the copy (harness commit + sha256 of every file) and `bases_src_sha256_list`
 //! recomputes it, so a hand-edited or stale corpus fails the suite.
 
@@ -16,7 +16,7 @@ fn sha256_hex(b: &[u8]) -> String {
 }
 
 /// SOURCE lists every corpus file exactly once with its sha256, and nothing
-/// else lives in the corpus tree (besides SOURCE and the generated vault/).
+/// else lives in the corpus tree (besides SOURCE; vault/ + vault.times are listed too).
 #[test]
 fn bases_src_sha256_list() {
     let root = corpus();
@@ -30,10 +30,19 @@ fn bases_src_sha256_list() {
         assert_eq!(got, sum, "sha256 of {path} differs from SOURCE");
         listed.push(path.to_string());
     }
-    let mut on_disk: Vec<String> = std::fs::read_dir(root.join("cases")).unwrap()
-        .map(|e| format!("cases/{}", e.unwrap().file_name().to_string_lossy())).collect();
+    let mut on_disk: Vec<String> = Vec::new();
+    fn walk(root: &std::path::Path, rel: &str, out: &mut Vec<String>) {
+        for e in std::fs::read_dir(root.join(rel)).unwrap() {
+            let e = e.unwrap();
+            let p = format!("{rel}/{}", e.file_name().to_string_lossy());
+            if e.file_type().unwrap().is_dir() { walk(root, &p, out) } else { out.push(p) }
+        }
+    }
+    walk(&root, "cases", &mut on_disk);
+    walk(&root, "vault", &mut on_disk);
     on_disk.push("INDEX.tsv".into());
     on_disk.push("DIFF-1.15.0.tsv".into());
+    on_disk.push("vault.times".into());
     on_disk.sort();
     listed.sort();
     assert_eq!(listed, on_disk, "SOURCE lists exactly the corpus files");

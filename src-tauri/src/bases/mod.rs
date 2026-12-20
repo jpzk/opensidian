@@ -11,6 +11,7 @@
    Vault data comes in through in-memory types only. */
 
 pub mod jsnum;
+pub mod schema;
 pub mod yaml;
 
 #[cfg(test)]

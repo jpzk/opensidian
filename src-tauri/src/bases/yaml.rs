@@ -1059,7 +1059,7 @@ mod tests {
         assert!(x.msg.starts_with("Tabs"));
         let x = e("formulas:\n  c: \"x\" + \"a: b\"\n");
         assert_eq!((x.line, x.col), (2, 6));
-        let x = e("a:\n  b: [1, 2].length\n");
+        let x = e("a:\n  lst2: [1, 2].length\n");
         assert_eq!((x.msg.as_str(), x.line, x.col), ("Unexpected scalar at node end", 2, 15));
         let x = e("a:\n  b: \"x\n");
         assert_eq!((x.line, x.col), (3, 1));
