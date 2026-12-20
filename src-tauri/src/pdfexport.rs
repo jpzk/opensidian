@@ -240,6 +240,19 @@ fn push_text(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
     out.push_str(&esc(&text[at..]));
 }
 
+/// F2: the only URI schemes a PDF link annotation may carry (the app's
+/// open_external policy: http, https, mailto). Deny by default: no scheme, an
+/// empty or malformed scheme, or anything else is refused. In-document `#`
+/// anchors are handled by the caller and never reach here.
+pub fn link_scheme_ok(uri: &str) -> bool {
+    let Some((scheme, _)) = uri.split_once(':') else {
+        return false;
+    };
+    let well_formed = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    well_formed && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "mailto")
+}
+
 /// One clickable region of the document. Mark indexes are colours of an
 /// almost transparent background box painted on the element (rgb(1, g, b) at
 /// alpha 0.004); `pdflinks` finds the box on each printed page and writes a
@@ -296,6 +309,7 @@ impl<'a> RenderCtx<'a> {
 fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
     let mut out = String::new();
     let mut in_link = false;
+    let mut link_open: Vec<bool> = Vec::new();
     let mut li_stack: Vec<Option<usize>> = Vec::new();
     let mut list_stack: Vec<bool> = Vec::new();
     let mut tables: Vec<(Vec<Alignment>, usize, bool)> = Vec::new();
@@ -407,11 +421,19 @@ fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
                 Tag::Link { dest_url, .. } => {
                     in_link = true;
                     let href = dest_url.as_ref();
+                    // F2: only in-document anchors and http/https/mailto become
+                    // links. Any other target (javascript:, file:, smb:, a bare
+                    // relative path, ...) is plain text: no <a>, no mark, so no
+                    // PDF URI action.
                     let style = match href.strip_prefix('#') {
-                        Some(target) => ctx.link_mark(None, Some(target.to_string()), None),
-                        None => ctx.link_mark(Some(href.to_string()), None, None),
+                        Some(target) => Some(ctx.link_mark(None, Some(target.to_string()), None)),
+                        None if link_scheme_ok(href) => Some(ctx.link_mark(Some(href.to_string()), None, None)),
+                        None => None,
                     };
-                    out.push_str(&format!("<a href=\"{}\"{}>", esc(href), style));
+                    link_open.push(style.is_some());
+                    if let Some(style) = style {
+                        out.push_str(&format!("<a href=\"{}\"{}>", esc(href), style));
+                    }
                 }
                 Tag::Image { dest_url, .. } => {
                     // image alt text arrives as Text until End(Image)
@@ -485,7 +507,9 @@ fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
                 TagEnd::Subscript => out.push_str("</sub>"),
                 TagEnd::Link => {
                     in_link = false;
-                    out.push_str("</a>");
+                    if link_open.pop().unwrap_or(false) {
+                        out.push_str("</a>");
+                    }
                 }
                 TagEnd::Image => {}
                 _ => {}
@@ -1589,5 +1613,49 @@ mod tests {
         let rule = &EXPORT_CSS[i..i + EXPORT_CSS[i..].find('}').unwrap()];
         assert!(rule.contains("background: #f5f5f5"), "{rule}");
         assert!(rule.contains("padding: 9.375px 12px 9.375px 22.5px"), "{rule}");
+    }
+
+    #[test]
+    fn link_scheme_filter_allows_only_http_https_mailto() {
+        for ok in ["http://a.example/x", "https://a.example", "HTTPS://A.EXAMPLE", "mailto:me@a.example"] {
+            assert!(link_scheme_ok(ok), "{ok}");
+        }
+        for bad in [
+            "javascript:app.alert(1)",
+            "JavaScript:alert(1)",
+            "file:///etc/passwd",
+            "smb://attacker/share",
+            "ms-msdt:/id",
+            "data:text/html,x",
+            "vbscript:x",
+            "note.md",
+            "folder/a b.md",
+            "",
+            ":nothing",
+            " javascript:alert(1)",
+            "java\tscript:alert(1)",
+        ] {
+            assert!(!link_scheme_ok(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn non_web_link_schemes_render_as_plain_text_without_a_mark() {
+        let mut img = |_u: &str| None::<String>;
+        let md = "[Invoice](javascript:app.alert(1)) [pw](file:///etc/passwd) [s](smb://attacker/share) \
+                  [m](ms-msdt:/id) [rel](other.md) [ok](https://ok.example) [mail](mailto:a@b.example) [top](#top)";
+        let (h, marks) = render_body(md, false, "t", &mut img);
+        for bad in ["javascript:", "file:", "smb:", "ms-msdt:", "other.md"] {
+            assert!(!h.contains(&format!("href=\"{bad}")), "{bad} must not become a link: {h}");
+            assert!(!marks.iter().any(|m| m.uri.as_deref().is_some_and(|u| u.starts_with(bad))), "{bad}: {marks:?}");
+        }
+        // the link text survives as plain text
+        assert!(h.contains("Invoice pw s m rel <a href=\"https://ok.example\""), "{h}");
+        assert_eq!(h.matches("<a href=").count(), 3, "{h}");
+        assert_eq!(h.matches("</a>").count(), 3, "every opened <a> closed, no stray </a>: {h}");
+        let uris: Vec<_> = marks.iter().filter_map(|m| m.uri.as_deref()).collect();
+        assert_eq!(uris, ["https://ok.example", "mailto:a@b.example"], "{marks:?}");
+        assert_eq!(marks.len(), 3, "two URI marks plus the #top jump: {marks:?}");
+        assert_eq!(marks[2].uri, None);
     }
 }

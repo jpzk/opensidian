@@ -702,6 +702,11 @@ pub fn add(pdf: &[u8], marks: &[Mark]) -> Result<Vec<u8>, String> {
     let mut annots_by_page: Vec<(u32, Vec<Val>)> = Vec::new();
     for (i, mark) in marks.iter().enumerate() {
         let action: Option<(&str, Val)> = if let Some(uri) = &mark.uri {
+            // F2, second layer: never write a URI action with a scheme outside
+            // http/https/mailto, even if a mark carrying one gets here.
+            if !crate::pdfexport::link_scheme_ok(uri) {
+                continue;
+            }
             let action = Val::Dict(vec![
                 ("S".into(), Val::Name("URI".into())),
                 ("Type".into(), Val::Name("Action".into())),
@@ -1427,6 +1432,19 @@ mod tests {
         assert!(!s.contains("/URI"), "{s}");
         let doc = Doc::parse(&out).unwrap();
         assert_eq!(doc.pages().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn non_web_uri_marks_get_no_uri_action() {
+        let original = pdf_with("0.003921569 0 0 rg 50 100 100 20 re f");
+        for bad in ["javascript:app.alert(1)", "file:///etc/passwd", "smb://attacker/share", "other.md"] {
+            let marks = [Mark { uri: Some(bad.into()), to: None }];
+            let out = add(&original, &marks).unwrap();
+            assert_eq!(out, original, "{bad}: no annotation, no rewrite");
+            assert!(!annots(&out).contains("/URI"), "{bad}");
+        }
+        let marks = [Mark { uri: Some("mailto:a@b.example".into()), to: None }];
+        assert!(annots(&add(&original, &marks).unwrap()).contains("/URI (mailto:a@b.example)"));
     }
 
     #[test]
