@@ -6285,6 +6285,7 @@ function renderTabs(g) {
     const x = document.createElement("span");
     x.className = "x workspace-tab-header-inner-close-button";
     // ux-1: inline svg cross — the ✕ glyph tofu'd under webkit2gtk
+    // BESPOKE glyph (not Lucide): 10-grid tab-close cross, shared with the empty-leaf tab below
     x.innerHTML = '<svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8" ' +
       'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg>';
     x.onclick = e => { e.stopPropagation(); closeTab(g, i, "user-close", "close-glyph"); };
@@ -6306,6 +6307,7 @@ function renderTabs(g) {
     ttl.textContent = I18N.m("New tab");
     const x = document.createElement("span");
     x.className = "x workspace-tab-header-inner-close-button";
+    // BESPOKE glyph (not Lucide): 10-grid tab-close cross (same as renderTabs above)
     x.innerHTML = '<svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8" ' +
       'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg>';
     x.onclick = e => { e.stopPropagation(); closeEmptyLeaf(g, "close-glyph"); };
