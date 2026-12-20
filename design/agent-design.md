@@ -1,0 +1,270 @@
+# Agent (core plugin) — design
+
+Status: in progress on branch `agent` (goal agent-core, spec 2026-12-20).
+Clean room: nothing here comes from Obsidian. Community-plugin READMEs were
+read for the idea of a sidebar chat; no code or text was taken from them.
+
+The Agent is a bring-your-own-key, tool-calling chat in the LEFT sidebar. It
+talks to any OpenAI-compatible `chat/completions` endpoint with streaming and
+works on the open vault through the SAME tools and the SAME policy code as
+Agent access (MCP, design/mcp-design.md), with its OWN configuration. It is
+not the MCP plugin and works with MCP off.
+
+Code id `agentchat` everywhere (the word "agent" is already taken by the MCP
+pane: `ui/agent.js`, config key `agentAccess`, locale ids `agent-*`):
+Rust `src-tauri/src/agentchat/`, UI `ui/agentchat.js` + `ui/agentchat.css`,
+locale ids `agc-*`, settings pane `agentchat`, config key `agentChat`,
+core plugin id `agent-chat`. The user sees "Agent".
+
+## 1. Principles
+
+1. Rust owns the loop, the network, the key, every permission and every
+   write. The webview renders and forwards clicks; it is never a trust
+   boundary (`withGlobalTauri`, community plugins share the page).
+2. The vault owns the conversation: sessions are plain markdown files the
+   user can read, edit, sync and delete. A file can never grant anything.
+3. The API key lives only in the OS keyring. It is never in
+   `~/.opensidian.json`, never in a vault, never in a session file, never
+   sent back to the page.
+4. No new crate: HTTPS goes through what the app already links (libsoup on
+   Linux, WinHTTP on Windows, `/usr/bin/curl` on macOS).
+5. Default off. The core plugin is off until switched on; tool permissions
+   start at Read mode.
+
+## 2. Architecture
+
+```
+ webview (ui/agentchat.js)            Rust (src/agentchat/)
+ ─────────────────────────            ───────────────────────────────────
+ sidebar list / chat log  ──invoke──▶ cmds.rs   agentchat_* commands
+ permission card buttons  ──invoke──▶ perm.rs   pending table, nonce check
+ Settings › Agent         ──invoke──▶ cfg.rs    agentChat config (cfgstore)
+                                      keys.rs   keyring (secrets::run)
+       ◀── events "agentchat:ev" ──── run.rs    one loop thread per session
+            (emit_to window label,    llm.rs    request body, SSE parser,
+             payload.session)                   delta assembly, retries
+                                      net.rs    streaming POST per platform
+                                      tools.rs  mcp-core Server<VaultTools>
+                                                + AppHost + notify_user
+                                      md.rs     session markdown write/parse
+```
+
+### 2.1 The loop (run.rs)
+
+One thread per running session; at most one run per session at a time.
+
+1. Build `messages`: system prompt (cfg §5c) + the session's history
+   (parsed from its file) + the new user message.
+2. `tools` = `mcp_core::tools::definitions(&policy)` for every tool the
+   Agent's policy would expose in its HIGHEST mode (so a refused tool can be
+   asked for inline) plus `notify_user`; converted to OpenAI function schemas.
+   The tool list is appended by Rust; it is not part of the editable prompt.
+3. POST `{base}/chat/completions` with `stream: true`, `model`, `messages`,
+   `tools`, `tool_choice: "auto"`. Read SSE: each `data:` line is a JSON
+   chunk; `data: [DONE]` ends. Text deltas are forwarded at once as
+   `delta` events; `tool_calls[i]` deltas are assembled by `index`
+   (id + name once, `arguments` concatenated), so parallel calls work.
+4. `finish_reason == "tool_calls"`: run every call IN ORDER, append the
+   assistant message (with `tool_calls`) and one `role: "tool"` message per
+   call, loop. Otherwise the turn is done.
+5. Max steps (default 24 model calls per user message): stop with a notice.
+6. Cancel: an `AtomicBool` per session, checked between SSE reads and before
+   every tool call; the HTTP read is cancellable (soup `Cancellable`).
+7. Errors: 429 and 5xx retry with backoff 1 s, 2 s, 4 s (honouring
+   `Retry-After` up to 30 s), then an error card. Any other 4xx = an error
+   card with the status and the endpoint's message (truncated, never
+   headers). A 400 whose message mentions tools/functions, or a 200 stream
+   from a request with tools whose model says tools are unsupported, is shown
+   as "model <id> does not support tool calling"; there is NO retry without
+   tools.
+
+### 2.2 Network (net.rs)
+
+- `https://` any host; `http://` only to a loopback address (127.0.0.0/8,
+  ::1, `localhost`) — local servers (llama.cpp, Ollama, the test mock) — so a
+  key never crosses a network in the clear.
+- Linux: `soup::Session` + `Message` (redirects OFF: a redirect is an error,
+  the key must not follow it), body as bytes, `Authorization: Bearer <key>`
+  added in Rust, response read chunk by chunk from the input stream into the
+  SSE parser. Windows: WinHTTP (http_win.rs) read loop. macOS: `/usr/bin/curl
+  -N` with the header passed on stdin (`-H @-`), never argv.
+- Caps: 60 s connect/first byte, 10 min per stream, 1 MiB per SSE line,
+  64 MiB per response.
+
+### 2.3 Tools (tools.rs)
+
+- The executor is mcp-core's `Server<VaultTools>` with the Agent's own
+  `Policy` (cfg §5e), the app's `AppHost` (vaultfs writes, File recovery
+  snapshot before every direct edit — refused with "File recovery must be on"
+  when it is off), called with the same JSON-RPC `tools/call` MCP uses. Mode,
+  per-tool switch, rate limit, input schema, folder filter and command
+  allowlist are therefore enforced by the identical code.
+- `notify_user(title, message)` is the one Agent-only tool: an in-app notice,
+  an OS notification, and an unread badge on the session. Capped at 200/1000
+  chars and 6 per minute per session.
+- The sessions folder (§6) is write-protected for the Agent's own tools: a
+  write tool (`note_edit`, `note_create`, `canvas_edit`, the `*_propose_*`
+  tools, `note_comment`) whose path is inside it is refused before the
+  executor runs, unless the user switched "Agent may write its own session
+  files" on.
+
+## 3. Inline permissions (perm.rs) — threat model
+
+A tool call the Agent's policy refuses PAUSES the loop. mcp-core's
+`DeniedHook` (the seam MCP's native denied dialog uses) is replaced by one
+that creates a pending request and blocks the loop thread until it is
+answered, cancelled, or its TTL (10 min) passes (= Decline).
+
+Pending request (Rust only): `{nonce, session, window, tool, args_hash,
+grants, created}`; nonce = 128 bits from the OS RNG (hex); args_hash =
+sha256(tool + "\n" + canonical JSON of the args: keys sorted, no spaces).
+The page gets a card event: tool, a bounded args preview, a diff for writes
+(computed in Rust against the current note text), and `{nonce, args_hash}`.
+
+`agentchat_perm_answer(session, nonce, args_hash, answer)` succeeds only if
+a pending request with that nonce exists, its session equals `session`, its
+window is the CALLING window (derived from the IPC, not an argument), its
+args_hash equals `args_hash` (constant-time compare), and the TTL holds. The
+request is removed on the first answer: single use, no replay, no answer for
+another session or for other arguments. Everything else is refused and
+logged (`[agentchat] perm: rejected <why>`), the request stays pending.
+
+- Allow once: the call runs once with the grants (`Decision::AllowOnce`),
+  nothing stored.
+- Decline: the call returns a tool error "declined by the user" to the model,
+  which may continue.
+- Always allow: additionally ONE native consent window (consent.rs, default
+  Cancel) naming the vault, the tool and the change as before -> after. Only
+  its Allow stores the grant (cfg §5e grants list) + an audit line
+  `[agentchat] grant <vault id> <grant>` + a toast. Cancel = nothing stored,
+  the card stays.
+
+Residual risk, stated: code running in the page (a community plugin in a
+trusted vault) receives the card events too and could press Allow once or
+Decline for a pending call — the nonce binds an answer to ONE call, it does
+not authenticate the clicker. That is why every PERMANENT change needs the
+native window, a page can only ever affect the one call it can see, and a
+restricted-mode vault runs no plugin code at all. Grants, nonces and pending
+requests are never read from a session file (§6) or from the vault.
+
+Background sessions waiting on permission show a "needs permission" badge in
+the session list and raise a notice + OS notification.
+
+## 4. Settings › Agent (cfg.rs, keys.rs)
+
+Stored in `~/.opensidian.json` key `agentChat`, written only through
+cfgstore (`Op::AgentChat`); a generic write naming the key is refused like
+`agentAccess`. Nothing is read from a vault.
+
+```
+agentChat: {
+  endpoints: [{id, name, base}],             // id: [a-z0-9-], base: https or loopback http
+  models:    [{id, endpoint, model, name}],  // the whitelist the picker offers
+  defaultModel: <model entry id>,
+  prompt:    {mode: "text"|"note", text?: string, note?: "agent/SYSTEM.md"},
+  vaults: { <filehist::vault_id>: {
+      folder: "agent",                       // sessions folder (§6)
+      policy: {mode, toolsOff, commands, include, exclude},   // same model as MCP
+      ownFiles: false,                       // may the Agent write its session files
+      grants: [ {grant, at} ] } } }
+```
+
+- a) Endpoints: name + base URL. The key per endpoint goes to the OS
+  keyring (`secrets::run`, vault attribute `agentchat`, key id
+  `ep-<endpoint id>`), a namespace no vault path can name, so
+  `app.secretStorage` of a trusted vault cannot read it. The page only ever
+  sees `keySet: bool`; Replace / Clear. Changing the base URL of an endpoint
+  that has a key needs the native window (the key would go to the new host).
+- b) Models: endpoint + model id + display name; "Fetch models" asks
+  `{base}/models` in Rust and offers the ids. One default.
+- c) System prompt: a shipped default (Rust constant), editable text,
+  "Reset to default", or "use a vault note" (path); a missing note -> the
+  default + a warning in the session. Its sha256 goes into the session
+  frontmatter.
+- d) Sessions folder, default `agent` (leading `/` stripped, vault-relative,
+  no dot components). A change applies to new sessions; the pane offers to
+  move existing session files.
+- e) Tools / permissions: the MCP pane's rows (mode, read/write, tools,
+  commands, folders) over the Agent's own policy; every change through the
+  native confirm window like MCP; plus the list of permanent grants made
+  from chat, each revocable.
+
+The core plugin switch (Settings › Core plugins, default off) is per vault in
+`.obsidian/core-plugins.json` like the other core plugins. Turning it on in a
+synced vault grants nothing: endpoints, keys and the policy are app-side.
+
+## 5. Sessions as markdown (md.rs)
+
+One file per session in the sessions folder, named by the start time (local
+clock, UTC offset in the frontmatter): `agent/2026-12-20T19-16-28.md` — no
+`:` (Windows / Android sync), `-2`, `-3`, … on a collision.
+
+```
+---
+title: Rename the meeting notes
+created: 2026-12-20T19:16:28Z
+updated: 2026-12-20T19:18:02Z
+model: gpt-mini            # model entry DISPLAY name
+endpoint: Local            # endpoint NAME, never the URL with a key, never the key
+system_prompt_sha: 3f1c…   # sha256 of the prompt text used
+status: idle               # idle | running | waiting | error
+---
+
+## User
+
+Rename meetings/2026-12.md to …
+
+## Assistant
+
+I will read the note first.
+
+> [!tool]- note_read
+> args: {"path":"meetings/2026-12.md"}
+> result: {"path":"meetings/2026-12.md","text":"…"}  (cut at 2000 chars)
+
+- permission: note_edit meetings/2026-12.md — allowed once
+
+Done.
+```
+
+- Sections: `## User` / `## Assistant` at column 0; a heading of that exact
+  text inside a message is escaped as `\## User` on write and unescaped on
+  read, so the format round-trips.
+- Tool calls: an Obsidian-style collapsed callout `> [!tool]- <name>` with
+  `args:` (one line of JSON) and `result:` (truncated); `error:` instead of
+  `result:` for a failed call. Permission outcomes: list lines
+  `- permission: <tool> <target> — allowed once | declined | always allowed`.
+- Writes: whole-file atomic replace through vaultfs at message boundaries
+  (user message, end of each assistant step, each tool result) and at most
+  every 2 s while streaming — never per token.
+- The session list is a scan of the folder: frontmatter `updated`, else the
+  file mtime, newest first; files synced from other devices appear.
+- Opening a session parses it back into the chat log and the model history;
+  the user can continue it. Tool results are given back to the model as the
+  truncated text in the file.
+- Never read from a session file: grants, nonces, pending permissions,
+  endpoint URLs, keys. `status: waiting` in a file is shown, nothing else.
+- Delete = the vault trash (`.trash/`, recoverable), after a confirm.
+
+## 6. UI (ui/agentchat.js, ui/agentchat.css)
+
+- A left sidebar tab with Lucide `orbit` (icons.js registry, Lucide 1.70.0;
+  Lucide has no asteroid), right of Bookmarks. First click with no sessions
+  opens a new session; otherwise the session list (title, relative time,
+  spinner while running, unread badge, "needs permission" badge, delete).
+- In a session: back to the list, New session, the chat log (user / assistant
+  bubbles, assistant markdown through our renderer, tool blocks collapsed,
+  permission cards inline, error cards), the prompt box, the model picker
+  (whitelist only; changes the session's model, stored in its frontmatter),
+  Stop while running.
+- Leaving a session does not stop it.
+- Strings: Fluent, ids `agc-*` in every locale.
+
+## 7. Tests
+
+Rust unit tests per module (SSE parser + delta assembly, retries, tool-call
+round trip against an in-process mock, permission nonce/hash/session/TTL,
+markdown round trip + file names + tampered files, config validation, key
+never in config). Harness phases (private repo, mock OpenAI server):
+agent-sidebar, agent-stream, agent-tools, agent-perm (+ mutation: no nonce
+check -> red), agent-md, agent-models, agent-bg, agent-sysprompt.
