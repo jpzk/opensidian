@@ -1525,7 +1525,6 @@ mod tests {
             assert!(cmap.contains("beginbfchar"), "{label}: {cmap}");
         }
     }
-}
 
     #[test]
     fn rtl_page_number_footer_has_no_isolation_marks() {
