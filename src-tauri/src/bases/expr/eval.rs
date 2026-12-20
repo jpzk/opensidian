@@ -279,6 +279,12 @@ pub fn index(tz: &TimeZone, v: &Value, k: &Value) -> Value {
             let i = if *x < 0.0 { n + x } else { *x };
             if i < 0.0 || i >= n { Value::Null } else { l[i as usize].clone() }
         }
+        (Value::Str(st), Value::Num(x)) => {
+            // UTF-16 code unit at a non-negative integer index (JS `s[i]`)
+            if !x.is_finite() || x.fract() != 0.0 || *x < 0.0 { return Value::Null; }
+            let u: Vec<u16> = st.encode_utf16().collect();
+            match u.get(*x as usize) { Some(c) => value::s(&String::from_utf16_lossy(&[*c])), None => Value::Null }
+        }
         (Value::Obj(o), k) if !k.is_null() => {
             let key = to_text(tz, k);
             o.iter().find(|(kk, _)| *kk == key).map(|(_, x)| x.clone()).unwrap_or(Value::Null)
@@ -292,7 +298,7 @@ pub fn negate(tz: &TimeZone, v: Value) -> R {
         Value::Null => Ok(Value::Null),
         Value::Num(x) => Ok(Value::Num(-x)),
         Value::Dur(d) => Ok(Value::Dur(d.neg())),
-        v => Err(format!("Unable to negate {}", to_text(tz, &v))),
+        v => Err(format!("Unable to negate {}", to_text(tz, &v)).trim_end().to_string()),
     }
 }
 
@@ -345,7 +351,11 @@ pub fn loose_eq(tz: &TimeZone, a: &Value, b: &Value) -> bool {
         (Dur(x), Dur(y)) => x.total_ms() == y.total_ms(),
         (List(x), List(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| loose_eq(tz, p, q)),
         (Obj(x), Obj(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|((k1, v1), (k2, v2))| k1 == k2 && loose_eq(tz, v1, v2)),
-        (Link(x), Link(y)) => link_key(x) == link_key(y),
+        (Link(x), Link(y)) => {
+            let (p, q) = (link_key(x), link_key(y));
+            // a bare name matches a path ending in that name (`fx02` ~ `Fx/fx02.md`)
+            p == q || (!p.contains('/') && q.rsplit('/').next() == Some(p.as_str())) || (!q.contains('/') && p.rsplit('/').next() == Some(q.as_str()))
+        }
         (Link(l), File(p)) | (File(p), Link(l)) => link_matches_path(l, p),
         (Link(l), Str(s)) | (Str(s), Link(l)) => { let s = s.as_ref(); s == value::link_display(l) || s == value::link_source(l) || s == l.target }
         (File(x), File(y)) => x == y,
@@ -353,9 +363,22 @@ pub fn loose_eq(tz: &TimeZone, a: &Value, b: &Value) -> bool {
         (Tag(x), Tag(y)) => x == y,
         (Tag(t), Str(s)) | (Str(s), Tag(t)) => s == t || s.strip_prefix('#') == Some(&**t),
         (Url(x), Url(y)) | (Html(x), Html(y)) | (Image(x), Image(y)) | (Icon(x), Icon(y)) => x == y,
+        (List(l), Num(_) | Str(_) | Bool(_)) => loose_eq(tz, &Str(std::rc::Rc::from(js_join(tz, l, 0).as_str())), b),
+        (Num(_) | Str(_) | Bool(_), List(l)) => loose_eq(tz, a, &Str(std::rc::Rc::from(js_join(tz, l, 0).as_str()))),
         (Regex(x), Regex(y)) => x == y,
         _ => false,
     }
+}
+
+/// JS Array.prototype.toString (ToPrimitive of a list in `==`)
+fn js_join(tz: &TimeZone, l: &[Value], depth: usize) -> String {
+    if depth > 32 { return String::new(); }
+    l.iter().map(|x| match x {
+        Value::Null => String::new(),
+        Value::List(y) => js_join(tz, y, depth + 1),
+        Value::Str(s) => s.to_string(),
+        v => to_text(tz, v),
+    }).collect::<Vec<_>>().join(",")
 }
 
 fn link_key(l: &Link) -> String {
@@ -622,7 +645,7 @@ mod tests {
     #[test]
     fn bases_funcs_strings_numbers() {
         check(&[
-            (r#"str.replace("o", "0")"#, ["Hell0 World", "", "", ""]),
+            (r#"str.replace("o", "0")"#, ["Hell0 W0rld", "", "", ""]),
             (r#"str.replace(/o/g, "0")"#, ["Hell0 W0rld", "", "", ""]),
             (r#""2024-01-31".replace(/(\d+)-(\d+)-(\d+)/, "$3.$2.$1")"#, ["31.01.2024"; 4]),
             (r#"str.replace(/(?=l)l/g, "_")"#, ["unsupported regular expression", "unsupported regular expression", "", ""]),

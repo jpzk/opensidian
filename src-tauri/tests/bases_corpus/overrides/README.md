@@ -1,0 +1,26 @@
+# corpus overrides (SPEC §6.1 rule 7)
+
+Each `<id>.expected.tsv` here replaces the stock expectation of that case; the
+runner fails if an override equals the stock golden (stale). One line per
+override: case, row, reason, deviation id.
+
+- 0057, row fx04 (`rv` = `str.reverse()`, str = `Ünïcode 日本語 🚀`): reversed by Unicode
+  scalar values, the emoji survives instead of two lone surrogates. D-7.
+- 1054, row fx01, columns f06843 f06844 f06845 f06846 f06849 f06850: JS
+  lookahead `(?=l)` / backreference `\1` used to match/replace/split → cell error
+  `unsupported regular expression` (linear-time engine). D-9.
+- 1057, row fx01, columns f06881 f06882 f06885 f06886: JS lookbehind `(?<!H)`
+  used to match/replace/split → cell error `unsupported regular expression`. D-9.
+- 1038, row fx01, columns f06835..f06838: list literal of 5000 numbers (~15k
+  chars) is evaluated in full (stock: empty cell, no error): length 5000,
+  unique+sort `0 1 2 3 4 5 6`, filter count 714, map/reduce 29994. D-8.
+  Columns f06839 f06840: lookahead regex → `unsupported regular expression`. D-9.
+- 1039, row fx01, column g04421: list literal 1..1000 (~3.9k chars) evaluated
+  in full, length 1000 (stock: empty cell). D-8.
+- 1196 (`.expected.err`): a top-level YAML list is not a base → banner
+  `Query is an invalid format. It should be a YAML object.` (stock: index keys
+  `"0": a` and a table). D-8.
+- 1235 (`.meta` count): `limit: 0.5` is no limit → `1 result` (stock:
+  `0.5 results`). D-8.
+- 1246 (`.expected.err`): flow nesting deeper than 256 → explicit depth-cap
+  banner with its position (stock: `Maximum call stack size exceeded`). D-8.

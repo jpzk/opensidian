@@ -83,8 +83,20 @@ fn index_row(id: &str) -> Vec<String> {
 }
 
 fn meta(id: &str) -> Vec<(String, String)> {
-    read(&corpus().join(format!("cases/{id}.meta"))).unwrap_or_default().lines()
-        .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).collect()
+    let parse = |t: String| -> Vec<(String, String)> {
+        t.lines().filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).collect()
+    };
+    let mut m = parse(read(&corpus().join(format!("cases/{id}.meta"))).unwrap_or_default());
+    // overrides/<id>.meta replaces the keys it lists (D-8 `count:`, §6.1 rule 7)
+    if let Some(o) = read(&corpus().join(format!("overrides/{id}.meta"))) {
+        for (k, v) in parse(o) {
+            match m.iter_mut().find(|(x, _)| *x == k) {
+                Some(e) => { assert_ne!(e.1, v, "stale meta override {id} {k}"); e.1 = v; }
+                None => m.push((k, v)),
+            }
+        }
+    }
+    m
 }
 
 fn vault_files() -> Vec<VaultFile> {
@@ -139,7 +151,8 @@ fn find_pos(b: &str) -> Option<(u32, u32)> {
 /// C-1 comparison key: the parse prefix, or the whole first line of other banners
 fn banner_key(b: &str) -> String {
     const P: &str = "Unable to parse your base file:";
-    if b.starts_with(P) { P.to_string() } else { b.lines().next().unwrap_or("").trim().to_string() }
+    // banners are HTML text: whitespace runs render as one space (1229 `' table '`)
+    if b.starts_with(P) { P.to_string() } else { b.lines().next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ") }
 }
 
 /// Run one case; Err = human-readable diff.
@@ -150,12 +163,25 @@ fn run_case(id: &str) -> Result<(), String> {
     let base = read(&root.join(format!("cases/{id}.base"))).unwrap_or_default();
     let m = meta(id);
     let get = |k: &str| m.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
-    let tzname = get("tz").unwrap_or_else(|| "UTC".into());
+    // `tz:` is the zone name, optionally followed by a note (0181); the fzx
+    // metas spell the IANA separator as `_` (`Europe_Berlin`)
+    let tzname = get("tz").and_then(|t| t.split_whitespace().next().map(str::to_string)).unwrap_or_else(|| "UTC".into());
+    let tzname = if tzname.contains('/') || tzname == "UTC" { tzname } else { tzname.replacen('_', "/", 1) };
     let tz = jiff::tz::TimeZone::get(&tzname).map_err(|e| format!("tz {tzname}: {e}"))?;
     let (files, this) = world(id, &base);
-    let table = FileTable::new(&files, tz, PROBED_MS);
+    let mut table = FileTable::new(&files, tz, PROBED_MS);
+    // SPEC §6.1 v2 (FZ-NEWVER-15): the corpus vault pins `ok` as a checkbox
+    // (a types.json entry) instead of relying on stock type inference; `lst`
+    // is text-typed the same way (0165 shows its lists as JSON text)
+    table.set_types([("ok", "checkbox"), ("lst", "text")].into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect());
     let parsed = parse_base(&base);
-    let err_golden = read(&root.join(format!("cases/{id}.expected.err")));
+    let stock_err = read(&root.join(format!("cases/{id}.expected.err")));
+    // overrides/<id>.expected.err replaces the stock expectation (a banner
+    // where stock rendered a table or another banner: D-8); stale = equal
+    let err_golden = match read(&root.join(format!("overrides/{id}.expected.err"))) {
+        Some(o) => { if stock_err.as_deref() == Some(o.as_str()) { return Err("stale override: equals the stock banner".into()); } Some(o) }
+        None => stock_err,
+    };
     let style = if golden_name.contains("1.15.0") { DateStyle::Locale } else if id.starts_with('1') { DateStyle::Input } else { DateStyle::Iso };
     let ours = parsed.map_err(|e| e.banner).and_then(|d| run_view(&table, &d, 0, Some(&this), style));
     if let Some(eg) = err_golden {

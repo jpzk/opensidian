@@ -229,15 +229,27 @@ pub fn replace(r: &JsRegex, s: &str, rep: &str) -> String {
 }
 
 /// String.prototype.replace with a string pattern: first occurrence only
+/// string-pattern replace: EVERY occurrence (corpus 0055
+/// `"Hello World".replace("o", "0")` → `Hell0 W0rld`), `$` patterns expanded
 pub fn replace_str(s: &str, pat: &str, rep: &str) -> String {
-    let Some(at) = s.find(pat) else { return s.to_string() };
+    if s.find(pat).is_none() { return s.to_string(); }
     // reuse the expansion with a synthetic single-group-0 capture
     let lit = regex::Regex::new(&regex::escape(pat)).expect("escaped literal");
-    let caps = lit.captures_at(s, at).expect("literal found");
     let mut out = String::with_capacity(s.len());
-    out.push_str(&s[..at]);
-    out.push_str(&expand(rep, s, &caps, &[None]));
-    out.push_str(&s[at + pat.len()..]);
+    let mut last = 0;
+    let mut at = 0;
+    while at <= s.len() {
+        let Some(caps) = lit.captures_at(s, at) else { break };
+        let m = caps.get(0).expect("group 0");
+        out.push_str(&s[last..m.start()]);
+        out.push_str(&expand(rep, s, &caps, &[None]));
+        last = m.end();
+        if m.end() == m.start() {
+            // empty pattern: advance one char
+            match s[m.end()..].chars().next() { Some(c) => { out.push(c); last += c.len_utf8(); at = last; } None => break }
+        } else { at = m.end(); }
+    }
+    out.push_str(&s[last.min(s.len())..]);
     out
 }
 
@@ -299,7 +311,7 @@ mod tests {
         assert_eq!(replace(&rx("(\\d+)-(\\d+)-(\\d+)", ""), "2024-01-31", "$3.$2.$1"), "31.01.2024");
         assert_eq!(replace(&rx("(?<w>l)", ""), "Hello", "[$<w>$&$$]"), "He[ll$]lo");
         assert_eq!(replace(&rx("l", "y"), "Hello", "_"), "Hello");
-        assert_eq!(replace_str("Hello", "l", "_"), "He_lo");
+        assert_eq!(replace_str("Hello", "l", "_"), "He__o");
         assert_eq!(replace_str("ab", "b", "[$&$`]"), "a[ba]");
         let sp = |p: &str, f: &str, s: &str| split(&rx(p, f), s, usize::MAX).len();
         assert_eq!(sp("\\d+", "", "a1b22c"), 3);

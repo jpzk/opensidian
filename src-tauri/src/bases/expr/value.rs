@@ -187,6 +187,35 @@ fn json_str(s: &str, out: &mut String) {
     out.push('"');
 }
 
+/// Typed JSON text (JSON.stringify) of a value: how a text-typed property
+/// cell shows a list/object (0165 `[3,1,2]`, `["x","y",3,true]`). Depth is
+/// capped (frontmatter values are capped at 64 levels already).
+pub fn value_json(tz: &TimeZone, v: &Value) -> String {
+    fn go(tz: &TimeZone, v: &Value, d: usize, out: &mut String) {
+        if d > 128 { out.push_str("null"); return; }
+        match v {
+            Value::Null => out.push_str("null"),
+            Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Value::Num(x) => out.push_str(&if x.is_finite() { num_text(*x) } else { "null".into() }),
+            Value::List(l) => {
+                out.push('[');
+                for (i, x) in l.iter().enumerate() { if i > 0 { out.push(','); } go(tz, x, d + 1, out); }
+                out.push(']');
+            }
+            Value::Obj(o) => {
+                out.push('{');
+                for (i, (k, x)) in o.iter().enumerate() { if i > 0 { out.push(','); } json_str(k, out); out.push(':'); go(tz, x, d + 1, out); }
+                out.push('}');
+            }
+            Value::Str(s) => json_str(s, out),
+            other => json_str(&to_text(tz, other), out),
+        }
+    }
+    let mut out = String::new();
+    go(tz, v, 0, &mut out);
+    out
+}
+
 /// Object text: JSON, scalars coerced to strings (`{"k":"1","s":"x"}`).
 /// Iterative over an explicit stack so deep YAML cannot overflow.
 pub fn obj_json(tz: &TimeZone, v: &Value) -> String {
@@ -282,8 +311,11 @@ pub enum DateStyle {
     /// 1.13.7 reference rendering as a date input: `<in:date=YYYY-MM-DD>`,
     /// `<in:datetime-local=YYYY-MM-DDTHH:MM[:SS]>` (BASES-FMT-61)
     Input,
-    /// plain ISO text `YYYY-MM-DD` / `YYYY-MM-DDTHH:MM[:SS]` (fmt goldens)
+    /// plain ISO text `YYYY-MM-DD` / `YYYY-MM-DDTHH:MM:SS` (fmt goldens)
     Iso,
+    /// 1.13.7 fzx goldens recorded before the extractor captured date inputs:
+    /// a date value's input widget shows as empty text
+    Blank,
 }
 
 fn date_cell(tz: &TimeZone, ms: f64, with_time: bool, st: DateStyle) -> String {
@@ -295,12 +327,13 @@ fn date_cell(tz: &TimeZone, ms: f64, with_time: bool, st: DateStyle) -> String {
         DateStyle::Input => {
             let kind = if with_time { "datetime-local" } else { "date" };
             let val = match c {
-                Some(c) if c.y >= 1 => iso_cell(&c, with_time),
+                Some(c) if c.y >= 1 => iso_cell(&c, with_time, false),
                 _ => String::new(),
             };
             format!("<in:{kind}={val}>")
         }
-        DateStyle::Iso => match c { Some(c) => iso_cell(&c, with_time), None => "Invalid date".into() },
+        DateStyle::Iso => match c { Some(c) => iso_cell(&c, with_time, true), None => "Invalid date".into() },
+        DateStyle::Blank => String::new(),
         DateStyle::Locale => match c {
             Some(c) => {
                 let y = if c.y >= 0 { format!("{:04}", c.y) } else { format!("-{:06}", -c.y) };
@@ -314,12 +347,14 @@ fn date_cell(tz: &TimeZone, ms: f64, with_time: bool, st: DateStyle) -> String {
         },
     }
 }
-
-fn iso_cell(c: &time::Civil, with_time: bool) -> String {
+/// ISO cell text; `secs` = always show seconds (plain text form), else the
+/// input form shows seconds only when non-zero (milliseconds never: 1142)
+fn iso_cell(c: &time::Civil, with_time: bool, secs: bool) -> String {
     let d = ymd(c.y, c.mo, c.d);
     if !with_time { return d; }
-    if c.s != 0 || c.ms != 0 { format!("{d}T{:02}:{:02}:{:02}", c.h, c.mi, c.s) } else { format!("{d}T{:02}:{:02}", c.h, c.mi) }
+    if secs || c.s != 0 { format!("{d}T{:02}:{:02}:{:02}", c.h, c.mi, c.s) } else { format!("{d}T{:02}:{:02}", c.h, c.mi) }
 }
+
 
 /// Collapse whitespace runs to one space and trim (a cell shows text the way
 /// the table's HTML flow lays it out: `"a\tb"` → `a b`, `"  3"` → `3`).
@@ -364,7 +399,7 @@ fn scalar_cell(tz: &TimeZone, v: &Value, st: DateStyle, in_list: bool) -> String
         Value::File(p) => file_basename(p).to_string(),
         Value::Url(u) => u.to_string(),
         Value::Regex(r) => regex_text(r),
-        Value::Html(h) => collapse_ws(&super::super::html::text_of(h)),
+        Value::Html(h) => super::super::html::cell_text(h),
         Value::Image(_) | Value::Icon(_) => String::new(),
         Value::Tag(t) => t.to_string(),
     }
@@ -395,6 +430,16 @@ fn list_cell(tz: &TimeZone, v: &Value, st: DateStyle) -> String {
                 let t = scalar_cell(tz, x, st, true);
                 if t.is_empty() { continue; }
                 if let Some(cur) = lines.last_mut() { cur.push((t, matches!(x, Value::Num(_)))); }
+            }
+        }
+    }
+    // a list whose only chip is a checkbox shows it bare (1002/1049/1053
+    // `list(true)` → `[x]`); next to other chips it is wrapped `{[x]}` (0113)
+    let chips: usize = lines.iter().map(Vec::len).sum();
+    if chips == 1 {
+        for l in lines.iter_mut() {
+            for (t, _) in l.iter_mut() {
+                if t == "{[x]}" || t == "{[ ]}" { *t = t[1..t.len() - 1].to_string(); }
             }
         }
     }

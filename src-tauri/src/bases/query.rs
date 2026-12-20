@@ -33,6 +33,8 @@ struct Row {
     ctime: f64,
     mtime: f64,
     props: Vec<(String, Value)>,
+    /// source text of frontmatter strings read as dates (fmt cells show it)
+    raw_dates: Vec<(String, String)>,
     tags: Vec<String>,
     links: Vec<Link>,
     embeds: Vec<Link>,
@@ -47,6 +49,9 @@ pub struct FileTable {
     backlinks: Vec<Vec<usize>>,
     tz: TimeZone,
     now: f64,
+    /// pinned property types (`types.json` equivalent): name -> type, e.g.
+    /// `ok` -> `checkbox` (SPEC §6.1 FZ-NEWVER-15: the corpus pins the type)
+    types: HashMap<String, String>,
 }
 
 /// A path is part of the dataset unless a segment starts with `.` (SEM-1).
@@ -101,6 +106,11 @@ pub fn yaml_value(tz: &TimeZone, n: &Node, depth: usize) -> Value {
         Yaml::Num(x) => Value::Num(*x),
         Yaml::Str(st) => {
             if let Some(l) = wikilink(st) { return Value::Link(Rc::new(l)); }
+            // a whole-string web URL is a URL value (0120/0127: `asFile` "on type URL")
+            let t = st.trim();
+            if (t.starts_with("https://") || t.starts_with("http://")) && !t.contains(char::is_whitespace) {
+                return Value::Url(Rc::from(t));
+            }
             if date_shaped(st) {
                 if let Some((ms, t)) = time::parse_date(tz, st) { return Value::Date { ms, time: t }; }
             }
@@ -171,6 +181,22 @@ fn collect_links(v: &Value, out: &mut Vec<Link>, depth: usize) {
 }
 
 impl FileTable {
+    /// Pin property types (the vault's `types.json` content, parsed by the caller).
+    pub fn set_types(&mut self, types: HashMap<String, String>) { self.types = types; }
+
+    /// Pinned type of a column when it is a note property (`ok`, `note.ok`).
+    fn col_type(&self, col: &str) -> Option<&str> {
+        let k = if let Some(k) = col.strip_prefix("note.") { k } else if col.starts_with("file.") || col.starts_with("formula.") { return None } else { col };
+        self.types.get(k).map(String::as_str)
+    }
+
+    /// Frontmatter source text of a note property that was read as a date.
+    fn raw_date(&self, path: &str, col: &str) -> Option<&str> {
+        let k = if let Some(k) = col.strip_prefix("note.") { k } else if col.starts_with("file.") || col.starts_with("formula.") { return None } else { col };
+        let r = &self.rows[*self.idx.get(path)?];
+        r.raw_dates.iter().find(|(x, _)| x == k).map(|(_, v)| v.as_str())
+    }
+
     pub fn new(files: &[VaultFile], tz: TimeZone, now_ms: f64) -> FileTable {
         let mut rows = Vec::new();
         for f in files.iter().filter(|f| visible(&f.path)) {
@@ -201,6 +227,8 @@ impl FileTable {
                                     }
                                 }
                                 collect_links(&val, &mut fm_links, 0);
+                                r.raw_dates.retain(|(k2, _)| *k2 != key);
+                                if let (Yaml::Str(src), Value::Date { .. }) = (&v.v, &val) { r.raw_dates.push((key.clone(), src.to_string())); }
                                 r.props.retain(|(k2, _)| *k2 != key);
                                 r.props.push((key, val));
                             }
@@ -222,7 +250,7 @@ impl FileTable {
             let key = if r.md { value::file_basename(&r.path) } else { value::file_name(&r.path) };
             by_name.entry(key.to_lowercase()).or_default().push(i);
         }
-        let mut t = FileTable { rows, idx, by_name, backlinks: Vec::new(), tz, now: now_ms };
+        let mut t = FileTable { rows, idx, by_name, backlinks: Vec::new(), tz, now: now_ms, types: HashMap::new() };
         let mut back = vec![Vec::new(); t.rows.len()];
         for (i, r) in t.rows.iter().enumerate() {
             for l in r.links.iter().chain(r.embeds.iter()) {
@@ -370,16 +398,42 @@ impl<'a> Q<'a> {
         Ok(self.t.note_prop(&ev.row.clone(), k).unwrap_or(Value::Null))
     }
 
-    fn filter(&self, ev: &mut Ev, f: &Filter, depth: usize) -> bool {
-        if depth > 64 { return false; }
+    /// The filter tree as ONE expression source, the way the reference app
+    /// evaluates it (observed, corpus 1094-1110, 1247-1254): leaves are
+    /// parenthesised, groups are NOT — `and` joins with ` && `, `or` with
+    /// ` || `, `not` prefixes every child with `!` and joins with ` && ` — so
+    /// operator precedence and short-circuiting apply across group borders,
+    /// and an error anywhere on the evaluated path excludes the row.
+    fn filter_src(f: &Filter, depth: usize, out: &mut String) {
+        if depth > 300 { out.push_str("false"); return; }
+        let join = |v: &[Filter], sep: &str, neg: bool, empty: &str, out: &mut String| {
+            if v.is_empty() { out.push_str(empty); return; }
+            for (i, x) in v.iter().enumerate() {
+                if i > 0 { out.push_str(sep); }
+                if neg { out.push('!'); }
+                Self::filter_src(x, depth + 1, out);
+            }
+        };
         match f {
-            Filter::Expr { src, .. } => match parse(src) {
-                Ok(e) => ev.eval(&e).map(|v| v.truthy()).unwrap_or(false),
-                Err(_) => false,
-            },
-            Filter::And(v) => v.iter().all(|x| self.filter(ev, x, depth + 1)),
-            Filter::Or(v) => v.iter().any(|x| self.filter(ev, x, depth + 1)),
-            Filter::Not(v) => !v.iter().any(|x| self.filter(ev, x, depth + 1)),
+            Filter::Expr { src, .. } => { out.push('('); out.push_str(src); out.push(')'); }
+            Filter::And(v) => join(v, " && ", false, "true", out),
+            Filter::Or(v) => join(v, " || ", false, "false", out),
+            Filter::Not(v) => join(v, " && ", true, "true", out),
+        }
+    }
+
+    fn compile_filter(f: &Option<Filter>) -> Option<Option<super::expr::parse::Expr>> {
+        let f = f.as_ref()?;
+        let mut src = String::new();
+        Self::filter_src(f, 0, &mut src);
+        Some(parse(&src).ok())
+    }
+
+    fn filter(&self, ev: &mut Ev, f: &Option<Option<super::expr::parse::Expr>>) -> bool {
+        match f {
+            None => true,
+            Some(None) => false,
+            Some(Some(e)) => ev.eval(e).map(|v| v.truthy()).unwrap_or(false),
         }
     }
 }
@@ -402,12 +456,15 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     }
     let q = Q { t, this, formulas: compile_formulas(&def.formulas) };
     let tz = t.tz.clone();
+    // note-property columns show dates as text (1164: fzx `day` column
+    // `2024-01-31`); only the 1.15.0 locale form applies to them as well
+    let pst = if st == DateStyle::Locale { st } else { DateStyle::Iso };
     // dataset + filters
     let mut rows: Vec<&str> = Vec::new();
+    let (fb, fv) = (Q::compile_filter(&def.filters), Q::compile_filter(&view.filters));
     for p in t.paths() {
         let mut ev = q.ev(p);
-        let ok = def.filters.as_ref().map(|f| q.filter(&mut ev, f, 0)).unwrap_or(true)
-            && view.filters.as_ref().map(|f| q.filter(&mut ev, f, 0)).unwrap_or(true);
+        let ok = q.filter(&mut ev, &fb) && q.filter(&mut ev, &fv);
         if ok { rows.push(p); }
     }
     // sort keys
@@ -432,7 +489,8 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     if let Some(l) = view.limit { rows.truncate(l); }
     let count = rows.len();
     // columns
-    let mut columns: Vec<String> = view.order.clone();
+    // a column naming an undefined formula is not shown (1231 `formula.nope`)
+    let mut columns: Vec<String> = view.order.iter().filter(|c| c.strip_prefix("formula.").map(|f| def.formulas.iter().any(|(k, _)| k == f)).unwrap_or(true)).cloned().collect();
     if columns.is_empty() { columns.push("file.name".into()); }
     let headers: Vec<String> = columns.iter().map(|c| header_of(def, c)).collect();
     let mut cells: Vec<(String, Vec<Value>, Vec<String>)> = Vec::new();
@@ -442,7 +500,25 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
         let mut txt = Vec::new();
         for c in &columns {
             match q.prop(&mut ev, c) {
-                Ok(v) => { txt.push(cell_text(&tz, &v, st)); vals.push(v); }
+                // a checkbox-typed property shows an unchecked box when the
+                // value is missing; other mismatching values show raw (0150)
+                Ok(Value::Null) if t.col_type(c) == Some("checkbox") => { txt.push("[ ]".into()); vals.push(Value::Null); }
+                // a number under a checkbox type shows raw but counts as a
+                // checkbox state (0165/1165: `ok: 1` is one of `Checked 2`)
+                Ok(Value::Num(n)) if t.col_type(c) == Some("checkbox") => { txt.push(value::num_text(n)); vals.push(Value::Bool(n != 0.0 && !n.is_nan())); }
+                // a list/object under a text type shows as JSON (0165 `lst`)
+                // (an empty list shows nothing but still counts as Filled)
+                Ok(v @ (Value::List(_) | Value::Obj(_))) if t.col_type(c) == Some("text") => {
+                    txt.push(if matches!(&v, Value::List(l) if l.is_empty()) { String::new() } else { value::value_json(&tz, &v) });
+                    vals.push(v);
+                }
+                // plain-text style: a date property cell shows its frontmatter
+                // text as written (0164 `2024-01-01T00:00:00Z`)
+                Ok(v @ Value::Date { .. }) if pst == DateStyle::Iso && t.raw_date(p, c).is_some() => {
+                    txt.push(value::collapse_ws(t.raw_date(p, c).unwrap_or_default()));
+                    vals.push(v);
+                }
+                Ok(v) => { txt.push(cell_text(&tz, &v, if c.starts_with("formula.") { st } else { pst })); vals.push(v); }
                 Err(e) => { txt.push(e); vals.push(Value::Null); }
             }
         }
@@ -459,7 +535,12 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
             let mut groups: Vec<(Value, Vec<usize>)> = Vec::new();
             for (i, (p, _, _)) in cells.iter().enumerate() {
                 let mut ev = q.ev(p);
-                let k = q.prop(&mut ev, &g.property).unwrap_or(Value::Null);
+                let mut k = q.prop(&mut ev, &g.property).unwrap_or(Value::Null);
+                // grouping a checkbox-typed property: a number is read as a
+                // checkbox (0169: `ok: 1` joins the `[x]` group, `"true"` does not)
+                if t.col_type(&g.property) == Some("checkbox") {
+                    if let Value::Num(n) = k { k = Value::Bool(n != 0.0 && !n.is_nan()); }
+                }
                 match groups.iter_mut().find(|(gk, _)| group_eq(&tz, gk, &k)) {
                     Some(gr) => gr.1.push(i),
                     None => groups.push((k, vec![i])),
@@ -471,19 +552,25 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
                     (true, false) => Ordering::Greater,
                     (false, true) => Ordering::Less,
                     _ => {
-                        let o = cmp_text(&cell_text(&tz, &a.0, st), &cell_text(&tz, &b.0, st));
+                        // groups order by their label text with punctuation
+                        // ignored (0169 DESC: `[x]`, `true`, `[ ]`, None)
+                        let (la, lb) = (cell_text(&tz, &a.0, pst), cell_text(&tz, &b.0, pst));
+                        let alnum = |s: &str| s.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).collect::<String>();
+                        let o = cmp_text(alnum(&la).trim(), alnum(&lb).trim()).then_with(|| cmp_text(&la, &lb));
                         if g.desc { o.reverse() } else { o }
                     }
                 }
             });
             let gh = header_of(def, &g.property);
             for (k, members) in &groups {
-                let label = if k.is_null() { "None".to_string() } else { cell_text(&tz, k, st) };
+                let label = if k.is_null() { "None".to_string() } else { cell_text(&tz, k, pst) };
                 lines.push(Line::Group(format!("{gh} = {label}")));
                 let sub: Vec<&(String, Vec<Value>, Vec<String>)> = members.iter().map(|&i| &cells[i]).collect();
                 if summarise { lines.push(Line::Summary(summary_row(&q, def, view, &columns, &sub))); }
                 for (p, _, txt) in sub { lines.push(Line::Row(p.clone(), txt.clone())); }
             }
+            // the table footer keeps the summary over ALL rows (0169 last line)
+            if summarise { lines.push(Line::Summary(summary_row(&q, def, view, &columns, &cells.iter().collect::<Vec<_>>()))); }
         }
     }
     Ok(Rendered { headers, columns, lines, count })
@@ -509,7 +596,16 @@ fn summary_row(q: &Q, def: &BaseDef, view: &View, columns: &[String], rows: &[&(
     }).collect()
 }
 
-fn round2(x: f64) -> f64 { (x * 100.0).round() / 100.0 }
+/// 2-decimal rounding as `Math.round(x * 100) / 100` (JS half-up), applied
+/// at every magnitude: 0169 `Sum 2.0000180143985092e+21` is one ulp below the
+/// exact sum because of it. Range is NOT rounded (0163 `Range 1e+21`).
+fn round2(x: f64) -> f64 {
+    if !x.is_finite() { return x; }
+    let y = x * 100.0;
+    let r = y.round();
+    let r = if y - r == 0.5 { r + 1.0 } else { r };
+    r / 100.0
+}
 
 /// One summary value (SEM-8, SEM-11).
 fn summary(q: &Q, def: &BaseDef, tz: &TimeZone, name: &str, vals: &[Value], nrows: usize) -> String {
@@ -543,7 +639,7 @@ fn summary(q: &Q, def: &BaseDef, tz: &TimeZone, name: &str, vals: &[Value], nrow
             if nums.is_empty() { return empty(); }
             let lo = nums.iter().cloned().fold(f64::INFINITY, f64::min);
             let hi = nums.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            n(round2(hi - lo))
+            n(hi - lo)
         }
         "Earliest" => if dates.is_empty() { empty() } else { iso(dates.iter().cloned().fold(f64::INFINITY, f64::min)) },
         "Latest" => if dates.is_empty() { empty() } else { iso(dates.iter().cloned().fold(f64::NEG_INFINITY, f64::max)) },
@@ -612,11 +708,11 @@ mod tests {
         ];
         let t = FileTable::new(&files, TimeZone::UTC, 0.0);
         assert_eq!(t.len(), 5);
-        let def = super::super::schema::parse_base("views:\n  - type: table\n    order: [file.name, n]\n    sort:\n      - property: n\n        direction: DESC\n").unwrap();
+        let def = super::super::schema::parse_base("views:\n  - type: table\n    name: t\n    order: [file.name, n]\n    sort:\n      - property: n\n        direction: DESC\n").unwrap();
         let r = run_view(&t, &def, 0, None, DateStyle::Iso).unwrap();
         let tsv = to_tsv(&r);
         assert_eq!(tsv, ["file name\tn", "e\tx", "A\t10", "b\t2", "c\t", "d.png\t"]);
-        let def = super::super::schema::parse_base("views:\n  - type: table\n    order: [file.name]\n").unwrap();
+        let def = super::super::schema::parse_base("views:\n  - type: table\n    name: t\n    order: [file.name]\n").unwrap();
         let r = run_view(&t, &def, 0, None, DateStyle::Iso).unwrap();
         assert_eq!(to_tsv(&r), ["file name", "A", "b", "c", "d.png", "e"]);
         assert_eq!(t.file_prop("e.md", "tags"), Some(list(vec![Value::Tag(Rc::from("p")), Value::Tag(Rc::from("q/r"))])));
@@ -630,7 +726,7 @@ mod tests {
             .map(|(n, v)| vf(&format!("{n}.md"), &format!("---\nnum: {v}\n---\n"))).collect();
         let t = FileTable::new(&files, TimeZone::UTC, 0.0);
         for (sum, want) in [("Average", "0.6"), ("Sum", "3"), ("Min", "-7"), ("Max", "10"), ("Median", "0"), ("Empty", "1"), ("Filled", "4"), ("Unique", "5")] {
-            let src = format!("views:\n  - type: table\n    order: [file.name, num]\n    summaries:\n      num: {sum}\n");
+            let src = format!("views:\n  - type: table\n    name: t\n    order: [file.name, num]\n    summaries:\n      num: {sum}\n");
             let def = super::super::schema::parse_base(&src).unwrap();
             let r = run_view(&t, &def, 0, None, DateStyle::Iso).unwrap();
             assert_eq!(r.lines.last(), Some(&Line::Summary(vec!["Summary".into(), format!("{sum}\n{want}")])), "{sum}");

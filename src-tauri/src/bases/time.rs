@@ -106,17 +106,17 @@ pub fn parse_date(tz: &TimeZone, s: &str) -> Option<(f64, bool)> {
         if !t.iter().all(|c| c.is_ascii_digit()) { return None; }
         std::str::from_utf8(t).ok()?.parse().ok()
     };
-    let (y, mut i) = if b.first() == Some(&b'+') || b.first() == Some(&b'-') {
-        let neg = b[0] == b'-';
-        let v = num(1, 6)?;
-        (if neg { -v } else { v }, 7)
-    } else { (num(0, 4)?, 4) };
+    // expanded years (`+010000-01-01`, `-000001-01-01`) and 5-digit years are
+    // not dates (corpus 1152: `.year` empty, `+ "1d"` concatenates)
+    if matches!(b.first(), Some(b'+' | b'-')) { return None; }
+    let (y, mut i) = (num(0, 4)?, 4);
     if b.get(i) != Some(&b'-') { return None; }
     let mo = num(i + 1, 2)?;
     if b.get(i + 3) != Some(&b'-') { return None; }
     let d = num(i + 4, 2)?;
     i += 6;
-    if !(1..=12).contains(&mo) || d < 1 || d > month_len(y, mo) { return None; }
+    // day 29..31 past the month end rolls over like JS Date (1142 `2024-02-30` → 03-01)
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) { return None; }
     if i == b.len() {
         let c = Civil { y, mo, d, h: 0, mi: 0, s: 0, ms: 0 };
         return Some((from_local(tz, &c), false));
@@ -188,8 +188,9 @@ pub fn parse_duration(s: &str) -> Option<Dur> {
     while i < cs.len() {
         while i < cs.len() && cs[i].is_whitespace() { i += 1; }
         if i >= cs.len() { break; }
-        let neg = if cs[i] == '-' || cs[i] == '+' { let n = cs[i] == '-'; i += 1; n } else { false };
-        while i < cs.len() && cs[i].is_whitespace() { i += 1; }
+        // only a leading '-' is a sign: "+1d" is not a duration (corpus 1154)
+        let neg = if cs[i] == '-' { i += 1; true } else { false };
+        // the sign sticks to the number: "- 1d" is not a duration (corpus 1154)
         let st = i;
         while i < cs.len() && cs[i].is_ascii_digit() { i += 1; }
         if i == st || i - st > 15 { return None; }
@@ -211,7 +212,9 @@ pub fn parse_duration(s: &str) -> Option<Dur> {
             _ => return None,
         }
         any = true;
-        while i < cs.len() && (cs[i].is_whitespace() || cs[i] == ',') { i += 1; }
+        // ONE amount + unit: "1h30m" / "1D2H" are not durations (1154/1155)
+        while i < cs.len() && cs[i].is_whitespace() { i += 1; }
+        if i < cs.len() { return None; }
     }
     any.then_some(d)
 }
@@ -305,7 +308,14 @@ mod tests {
     fn bases_time_parse_and_humanize() {
         let u = TimeZone::UTC;
         assert!(parse_date(&u, "not a date").is_none());
-        assert!(parse_date(&u, "2024-02-30").is_none());
+        assert_eq!(parse_date(&u, "2024-02-30"), parse_date(&u, "2024-03-01"));
+        assert!(parse_date(&u, "2024-02-32").is_none());
+        assert!(parse_date(&u, "+010000-01-01").is_none());
+        assert!(parse_duration("- 1d").is_none());
+        assert!(parse_duration("+1d").is_none());
+        assert!(parse_duration("1h30m").is_none());
+        assert!(parse_duration("1D2H").is_none());
+        assert_eq!(parse_duration("-1d").map(|d| d.d), Some(-1.0));
         assert_eq!(parse_date(&u, "1970-01-02").unwrap(), (86_400_000.0, false));
         assert_eq!(parse_date(&u, "2024-01-01T00:00:00Z").unwrap().1, true);
         assert!(parse_duration("1.5h").is_none());

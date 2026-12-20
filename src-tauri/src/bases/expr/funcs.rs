@@ -33,7 +33,7 @@ const NUM: &[Sig] = &[("abs", 0, 0), ("ceil", 0, 0), ("floor", 0, 0), ("isEmpty"
 const LIST: &[Sig] = &[
     ("contains", 1, 1), ("containsAll", 0, VAR), ("containsAny", 0, VAR), ("filter", 1, 1), ("flat", 0, 0),
     ("isEmpty", 0, 0), ("join", 1, 1), ("map", 1, 1), ("reduce", 2, 2), ("reverse", 0, 0), ("slice", 1, 2),
-    ("sort", 0, 0), ("unique", 0, 0),
+    ("sort", 0, 0), ("unique", 0, 0), ("mean", 0, 0),
 ];
 const DATE: &[Sig] = &[("date", 0, 0), ("format", 1, 1), ("isEmpty", 0, 0), ("relative", 0, 0), ("time", 0, 0)];
 const LINK: &[Sig] = &[("asFile", 0, 0), ("linksTo", 1, 1)];
@@ -53,7 +53,8 @@ fn find(t: &[Sig], name: &str) -> Option<Sig> { t.iter().copied().find(|s| s.0 =
 pub fn method_sig(recv: &Value, name: &str) -> Option<Sig> {
     if let Some(s) = find(ANY, name) { return Some(s); }
     let tables: &[&[Sig]] = match recv {
-        Value::Str(_) | Value::Tag(_) => &[STR],
+        // a URL value keeps the string methods (0122 `lnk.startsWith`), not asFile (0120)
+        Value::Str(_) | Value::Tag(_) | Value::Url(_) => &[STR],
         Value::Num(_) => &[NUM],
         Value::List(_) => &[LIST],
         Value::Date { .. } => &[DATE],
@@ -100,6 +101,21 @@ pub fn call_global(ev: &mut Ev, name: &str, a: &[Expr]) -> R {
     if name == "if" {
         let c = ev.eval(&a[0])?;
         return if c.truthy() { ev.eval(&a[1]) } else if a.len() > 2 { ev.eval(&a[2]) } else { Ok(Value::Null) };
+    }
+    if name == "max" || name == "min" {
+        // inputs are evaluated and checked one at a time: a null input ends
+        // the call with null, a non-number is a type error before the later
+        // inputs are evaluated (corpus 0030, 1010, 1021, 1065)
+        let mut best: Option<f64> = None;
+        for x in a {
+            let n = match ev.eval(x)? { Value::Num(n) => n, Value::Null => return Ok(Value::Null), x => return Err(type_err(name, "inputs", "Number", &x)) };
+            best = Some(match best {
+                None => n,
+                Some(b) if n.is_nan() || b.is_nan() => f64::NAN,
+                Some(b) => if name == "max" { b.max(n) } else { b.min(n) },
+            });
+        }
+        return Ok(best.map(Value::Num).unwrap_or(Value::Null));
     }
     let v = args(ev, a)?;
     let tz = ev.tz().clone();
@@ -247,15 +263,20 @@ pub fn call_method(ev: &mut Ev, recv: Value, name: &str, a: &[Expr]) -> R {
             None => return Err(format!("Cannot find function \"{name}\" on type {}", recv.type_name())),
         }
     };
-    arity(name, sig, a.len())?;
     // lambda-taking list/object methods evaluate their body lazily
-    match (&recv, name) {
-        (Value::List(l), "filter" | "map") => return list_lambda(ev, l.clone(), name, &a[0]),
-        (Value::List(l), "reduce") => return list_reduce(ev, l.clone(), &a[0], &a[1]),
-        (Value::Obj(o), "filter" | "map") => return obj_lambda(ev, o.clone(), name, &a[0]),
-        _ => {}
+    let lazy = matches!((&recv, name), (Value::List(_), "filter" | "map" | "reduce") | (Value::Obj(_), "filter" | "map"));
+    if lazy {
+        arity(name, sig, a.len())?;
+        match (&recv, name) {
+            (Value::List(l), "filter" | "map") => return list_lambda(ev, l.clone(), name, &a[0]),
+            (Value::List(l), "reduce") => return list_reduce(ev, l.clone(), &a[0], &a[1]),
+            (Value::Obj(o), "filter" | "map") => return obj_lambda(ev, o.clone(), name, &a[0]),
+            _ => {}
+        }
     }
+    // arguments are evaluated before the arity check (corpus 1020)
     let v = args(ev, a)?;
+    arity(name, sig, a.len())?;
     let tz = ev.tz().clone();
     // any-type methods
     match name {
@@ -269,7 +290,7 @@ pub fn call_method(ev: &mut Ev, recv: Value, name: &str, a: &[Expr]) -> R {
         _ => {}
     }
     match &recv {
-        Value::Str(_) | Value::Tag(_) | Value::Link(_) if find(STR, name).is_some() => str_method(&tz, &recv, name, &v),
+        Value::Str(_) | Value::Tag(_) | Value::Link(_) | Value::Url(_) if find(STR, name).is_some() => str_method(&tz, &recv, name, &v),
         Value::Num(x) => num_method(*x, name, &v),
         Value::List(l) => list_method(&tz, l, name, &v),
         Value::Obj(o) => match name {
@@ -411,14 +432,18 @@ fn file_method(ev: &Ev, p: &Rc<str>, name: &str, v: &[Value]) -> R {
 
 fn str_method(tz: &jiff::tz::TimeZone, recv: &Value, name: &str, v: &[Value]) -> R {
     let s = str_view(tz, recv);
+    // a null argument is never a type error: the call yields null
+    // (corpus 1065, 1093: no golden shows `given Null`)
+    if v.iter().any(Value::is_null) { return Ok(Value::Null); }
     match name {
         "lower" => Ok(value::s(&s.to_lowercase())),
         "trim" => Ok(value::s(s.trim())),
         "title" => {
+            // first letter of every space-separated word upper, the rest lower (0054)
             let mut out = String::with_capacity(s.len());
             let mut start = true;
             for ch in s.chars() {
-                if start { out.extend(ch.to_uppercase()); } else { out.push(ch); }
+                if start { out.extend(ch.to_uppercase()); } else { out.extend(ch.to_lowercase()); }
                 start = ch == ' ';
             }
             Ok(value::s(&out))
@@ -441,7 +466,9 @@ fn str_method(tz: &jiff::tz::TimeZone, recv: &Value, name: &str, v: &[Value]) ->
         }
         "containsAll" | "containsAny" => {
             let mut hits = Vec::with_capacity(v.len());
-            for x in v { hits.push(s.contains(&str_arg(name, "values", x)?)); }
+            // case-insensitive (0051 `"MiXeD CaSe".containsAny("x")`, 1093)
+            let low = s.to_lowercase();
+            for x in v { hits.push(low.contains(&str_arg(name, "values", x)?.to_lowercase())); }
             Ok(Value::Bool(if name == "containsAll" { hits.iter().all(|h| *h) } else { hits.iter().any(|h| *h) }))
         }
         "replace" => {
@@ -556,6 +583,12 @@ fn num_method(x: f64, name: &str, v: &[Value]) -> R {
 fn list_method(tz: &jiff::tz::TimeZone, l: &Rc<Vec<Value>>, name: &str, v: &[Value]) -> R {
     match name {
         "contains" => Ok(Value::Bool(l.iter().any(|x| super::eval::loose_eq(tz, x, &v[0])))),
+        // sum of the numeric members over the LIST length (0167: flt column,
+        // 6 numbers of 11 rows → 1002.74159 / 11 = 91.158); empty list → null
+        "mean" => {
+            let sum: f64 = l.iter().filter_map(Value::as_num).sum();
+            Ok(if l.is_empty() { Value::Null } else { Value::Num(sum / l.len() as f64) })
+        }
         "join" => {
             let sep = str_arg("join", "separator", &v[0])?;
             Ok(value::s(&l.iter().map(|x| to_text(tz, x)).collect::<Vec<_>>().join(&sep)))
