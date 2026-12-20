@@ -6315,6 +6315,7 @@ function renderTabs(g) {
     d.onclick = () => focusGroup(g);
     g.tabsEl.appendChild(d);
   }
+  g.tabsEl.appendChild(newTabBtn(g));            // #641: the "+" right after the last tab
   if (ren) {
     if (exRen === ren && ren.inp.isConnected) {
       const a = ren.inp.selectionStart, b = ren.inp.selectionEnd;
@@ -6324,6 +6325,25 @@ function renderTabs(g) {
   }
   updateModeBtn(g);
   updateTitle();                    // keep [tabs:] census fresh on tab changes
+}
+
+/* #641 (new decoration): the "+" at the end of every pane's tab strip, right after the last tab
+   (the issue's mockups; operator comment "notice the + icon for adding a new note"). It runs the
+   same action as Ctrl+N / the explorer's New note button: cmdNewNote, a new Untitled note in a NEW
+   tab of the focused group. The pane's capture-phase mousedown already focused THIS group, and the
+   focusGroup below makes that explicit for a keyboard press. It is not a .tab (class newtabbtn), so
+   every tab census, the tab index lookups (tabsEl.children[i], i < tabs.length) and the tab drag
+   ignore it; it is rebuilt with the strip on every renderTabs. */
+function newTabBtn(g) {
+  const b = document.createElement("button");
+  b.className = "newtabbtn";
+  b.type = "button";
+  b.title = I18N.m("New note");
+  b.setAttribute("aria-label", b.title);
+  b.innerHTML = lucideSvg("plus");
+  b.ondblclick = e => e.stopPropagation();       // two quick clicks = two notes, never the #142 tab rename
+  b.onclick = e => { e.stopPropagation(); focusGroup(g); cmdNewNote(); };
+  return b;
 }
 
 /* issue #142 (operator 2026-11-16) — DOUBLE CLICK A TAB = INLINE RENAME IN THE TAB. A single click only
@@ -17486,7 +17506,7 @@ function wfHdrTok() {
     i++;
     const r = el.getBoundingClientRect();
     let left = r.left;
-    for (const t of el.querySelectorAll(".tab")) left = Math.max(left, t.getBoundingClientRect().right);
+    for (const t of el.querySelectorAll(".tab, .newtabbtn")) left = Math.max(left, t.getBoundingClientRect().right);
     const free = r.right - left >= 16 && r.height > 4
       ? Math.round((left + r.right) / 2) + "," + Math.round(r.top + r.height / 2) : "-";
     const bar = el.parentNode;

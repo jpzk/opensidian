@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! #641 "New decoration": the inset-panel layout. Every editor pane is a rounded card on the flat
+//! window background (8 px gap around and between the cards, 12 px corner radius, the three greys
+//! derived from the theme's own surfaces) and each tab strip ends in a "+" that creates a new note
+//! in a new tab. Source tests pin the CSS variables and the wiring; the "+" button runs the REAL
+//! newTabBtn in JavaScriptCore (the engine the webview runs) with its collaborators stubbed. The
+//! painted geometry (computed radius / gap / colours on the running app) is the box evidence of the
+//! PR (coord i641 RESULT.md).
+#![cfg(target_os = "linux")]
+
+use javascriptcore::{ContextExt, ExceptionExt, ValueExt};
+use std::path::PathBuf;
+
+fn ui(f: &str) -> String {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ui").join(f);
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// Source of top-level `function NAME(...) { ... }`: brace-matched, skipping strings and comments.
+fn func(src: &str, name: &str) -> String {
+    let start = [format!("\nfunction {name}("), format!("\nasync function {name}(")]
+        .iter()
+        .find_map(|h| src.find(h.as_str()))
+        .unwrap_or_else(|| panic!("function {name} not in ui/main.js"))
+        + 1;
+    let b = src.as_bytes();
+    let (mut i, mut depth, mut q, mut seen) = (start, 0i32, 0u8, false);
+    while i < b.len() {
+        let c = b[i];
+        if q != 0 {
+            if c == b'\\' { i += 2; continue; }
+            if c == q { q = 0; }
+        } else if c == b'/' && b.get(i + 1) == Some(&b'/') {
+            while i < b.len() && b[i] != b'\n' { i += 1; }
+            continue;
+        } else if c == b'/' && b.get(i + 1) == Some(&b'*') {
+            i += 2;
+            while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') { i += 1; }
+            i += 2;
+            continue;
+        } else if c == b'"' || c == b'\'' || c == b'`' {
+            q = c;
+        } else if c == b'{' {
+            depth += 1; seen = true;
+        } else if c == b'}' {
+            depth -= 1;
+            if seen && depth == 0 { return src[start..=i].to_string(); }
+        }
+        i += 1;
+    }
+    panic!("unbalanced function {name}");
+}
+
+/// The #641 block of ui/style.css: from its banner to the end of the file.
+fn deco() -> String {
+    let css = ui("style.css");
+    let i = css.find("/* ===== #641 NEW DECORATION").expect("#641 block not in ui/style.css");
+    css[i..].to_string()
+}
+/// Declarations of the FIRST rule in `src` whose selector is exactly `sel`.
+fn rule(src: &str, sel: &str) -> String {
+    let head = format!("\n{sel} {{");
+    let i = src.find(&head).unwrap_or_else(|| panic!("rule `{sel}` not in the #641 block")) + head.len();
+    let j = src[i..].find('}').unwrap() + i;
+    src[i..j].to_string()
+}
+
+#[test]
+fn i641_card_variables_exist_with_the_mockup_values() {
+    let d = deco();
+    let b = rule(&d, "body");
+    for v in ["--os-deco-gap: 8px;", "--os-deco-radius: 12px;",
+              "--os-deco-window: var(--bg-sidebar);", "--os-deco-card: var(--bg-base);",
+              "--os-deco-strip: var(--tab-container-background);"] {
+        assert!(b.contains(v), "#641: body must define `{v}`; got {b}");
+    }
+    assert!(b.contains("--os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black)"),
+            "#641: the ribbon grey is derived from the theme ribbon, not a literal: {b}");
+}
+
+#[test]
+fn i641_panes_are_rounded_cards_inset_by_the_gap() {
+    let d = deco();
+    let m = rule(&d, "#main");
+    assert!(m.contains("padding: var(--os-deco-gap)") && m.contains("background-color: var(--os-deco-window)"),
+            "#641: #main = the flat window background, padded by the gap: {m}");
+    let p = rule(&d, ".pane");
+    assert!(p.contains("border-radius: var(--os-deco-radius)") && p.contains("overflow: hidden")
+            && p.contains("background-color: var(--os-deco-card)"), "#641: .pane = the rounded card: {p}");
+    assert!(rule(&d, ".divider").contains("flex-basis: var(--os-deco-gap)"),
+            "#641: the split divider IS the gap (same gap between panes as around them)");
+    assert!(rule(&d, ".divider:not(:hover):not(:active)").contains("background-color: transparent"),
+            "#641: no divider line between panes");
+    assert!(rule(&d, "#rdiv:not(:hover):not(:active)").contains("background-color: transparent"),
+            "#641: no divider line next to the right sidebar");
+    assert!(rule(&d, "#ribbon").contains("var(--os-deco-ribbon)"), "#641: ribbon = its own grey");
+    let a = rule(&d, ".tab.active");
+    assert!(a.contains("var(--tab-background-active)") && a.contains("var(--os-deco-tab-radius) var(--os-deco-tab-radius) 0 0"),
+            "#641: the active tab = the card surface with a rounded top: {a}");
+}
+
+#[test]
+fn i641_negative_no_colour_literal_in_the_decoration_block() {
+    let d = deco();
+    let code: String = {
+        // drop comments
+        let mut out = String::new();
+        let mut rest = d.as_str();
+        while let Some(i) = rest.find("/*") {
+            out.push_str(&rest[..i]);
+            rest = &rest[i + 2..];
+            rest = &rest[rest.find("*/").map(|j| j + 2).unwrap_or(rest.len())..];
+        }
+        out.push_str(rest);
+        out
+    };
+    for bad in ["#", "rgb(", "rgba(", "hsl(", "hsla("] {
+        // `#ribbon`, `#main`, `#rdiv`, `#side` are id selectors, not colours
+        let hits: Vec<&str> = code.match_indices(bad).map(|(i, _)| &code[i..(i + 12).min(code.len())])
+            .filter(|s| !(s.starts_with("#ribbon") || s.starts_with("#main") || s.starts_with("#rdiv") || s.starts_with("#side")))
+            .collect();
+        assert!(hits.is_empty(), "#641: colour literal `{bad}` in the decoration block: {hits:?}");
+    }
+}
+
+#[test]
+fn i641_plus_button_is_appended_after_the_last_tab_of_every_strip() {
+    let src = ui("main.js");
+    let rt = func(&src, "renderTabs");
+    let at = rt.find("g.tabsEl.appendChild(newTabBtn(g))").expect("#641: renderTabs must append the + button");
+    let last_tab = rt.rfind("g.tabsEl.appendChild(d)").unwrap();
+    assert!(at > last_tab, "#641: the + comes AFTER the last tab (and the empty leaf's tab)");
+    // the free-strip census (R37) measures past the + so a harness never double-clicks it
+    assert!(src.contains(r#"el.querySelectorAll(".tab, .newtabbtn")"#), "#641: [hdr:] free space starts after the +");
+}
+
+#[test]
+fn i641_plus_button_creates_a_new_note_in_a_new_tab_of_its_pane() {
+    let src = ui("main.js");
+    let c = javascriptcore::Context::new();
+    c.evaluate(r#"
+      var LOG = [];
+      var I18N = { m: function (s) { return "m:" + s; } };
+      function lucideSvg(n) { return "<svg data-lucide='" + n + "'></svg>"; }
+      function focusGroup(g) { LOG.push("focus:" + g.id); }
+      function cmdNewNote() { LOG.push("newnote"); }
+      var document = { createElement: function (t) {
+        return { tagName: t, attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; } };
+      } };
+    "#);
+    if let Some(e) = c.exception() { panic!("prelude: {}", e.to_str()); }
+    c.evaluate(&func(&src, "newTabBtn"));
+    if let Some(e) = c.exception() { panic!("newTabBtn: {}", e.to_str()); }
+    let ev = |js: &str| -> String {
+        let v = c.evaluate(js).map(|v| v.to_str().to_string()).unwrap_or_default();
+        if let Some(e) = c.exception() { panic!("{js}: threw {}", e.to_str()); }
+        v
+    };
+    ev("var B = newTabBtn({ id: 7 }); var S = 0; var E = { stopPropagation: function () { S++; } };");
+    assert_eq!(ev("B.tagName + '|' + B.className + '|' + B.type"), "button|newtabbtn|button");
+    assert_eq!(ev("B.title + '|' + B.attrs['aria-label']"), "m:New note|m:New note", "#641: localized title/label");
+    assert!(ev("B.innerHTML").contains("data-lucide='plus'"), "#641: the + glyph is Lucide plus");
+    ev("B.onclick(E)");
+    assert_eq!(ev("LOG.join(',')"), "focus:7,newnote", "#641: + focuses ITS pane, then New note (new tab)");
+    assert_eq!(ev("S"), "1", "#641: the click does not bubble into the strip");
+    ev("B.ondblclick(E)");
+    assert_eq!(ev("S"), "2", "#641: a double click never reaches the #142 tab rename");
+    // and cmdNewNote really opens a NEW tab (push + activate), not a replace
+    let nn = func(&src, "cmdNewNote");
+    assert!(nn.contains("g.tabs.push(mkTab(name))") && nn.contains("g.active = g.tabs.length - 1"),
+            "#641: cmdNewNote = a new note in a NEW tab");
+}

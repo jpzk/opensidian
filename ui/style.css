@@ -3344,3 +3344,50 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
                     color: var(--text-on-accent, var(--bg-base)) }
 #pdfbtns button:focus { box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
 #pdfbtns button:disabled { opacity: 0.6; cursor: default }
+/* ===== #641 NEW DECORATION — the "inset panel" (jpzk/opensidian#641, mockups m1..m4).
+   The ribbon, the file browser and the right sidebar stay FLAT on the window background; every editor
+   pane (its tab strip, view header and content) sits on it as a ROUNDED CARD:
+   - --os-deco-gap (8px) around the cards AND between split panes: #main is padded by the gap and the
+     split divider IS the gap (transparent, still the drag handle, tinted only while hovered/dragged),
+     so no divider line is drawn between panes or next to the right sidebar;
+   - --os-deco-radius (12px) on the card; .pane clips its strip and content to it;
+   - three greys, all derived from the theme's own surfaces so the built-in light/dark modes and
+     community themes keep working: ribbon = the theme ribbon a step darker (--os-deco-ribbon),
+     file browser / right sidebar / the gap = --bg-sidebar (--os-deco-window), card = the note
+     surface --bg-base (--os-deco-card). No colour literal: the only constants are mix ratios;
+   - the tab strip lives inside the card top: inactive tabs flat on the strip, the ACTIVE tab = the
+     card (--tab-background-active, the note surface) with a rounded top (--os-deco-tab-radius), so it
+     merges into the card below; Back/Forward stay at the strip's left, the "+" (.newtabbtn, main.js
+     newTabBtn = New note in a new tab) follows the last tab.
+   A theme or snippet can retune or switch it off through the variables (gap 0 + radius 0 = the old
+   flat layout). A theme's own --tab-radius(-active) / --ribbon-background-collapsed still win. */
+body {
+  --os-deco-gap: 8px;
+  --os-deco-radius: 12px;
+  --os-deco-tab-radius: 8px;
+  --os-deco-ribbon-mix: 82%;                                  /* dark: ribbon = the darkest chrome grey */
+  --os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black);
+  --os-deco-window: var(--bg-sidebar);
+  --os-deco-card: var(--bg-base);
+  --os-deco-strip: var(--tab-container-background);
+}
+body:where(.theme-light, :root[data-theme="light"] > :not(.theme-dark)) { --os-deco-ribbon-mix: 94% }
+#ribbon { background-color: var(--os-deco-ribbon) }
+#ribbon:has(~ #side[hidden]) { background-color: var(--ribbon-background-collapsed, var(--os-deco-ribbon)) }
+#main { background-color: var(--os-deco-window); padding: var(--os-deco-gap); box-sizing: border-box; min-height: 0 }
+#rdiv:not(:hover):not(:active) { background-color: transparent }
+.pane { background-color: var(--os-deco-card); border-radius: var(--os-deco-radius); overflow: hidden }
+.divider { flex-basis: var(--os-deco-gap) }
+.divider:not(:hover):not(:active) { background-color: transparent }
+.tabbar { background-color: var(--os-deco-strip) }
+.tabbar > .tabs { padding-top: 4px; box-sizing: border-box; align-items: stretch }
+.tab { background-color: transparent; border-inline-end-color: transparent }
+.tab:hover { color: var(--text-chrome) }
+.tab.active { background-color: var(--tab-background-active); border-radius: var(--tab-radius-active, var(--tab-radius, var(--os-deco-tab-radius) var(--os-deco-tab-radius) 0 0)) }
+.newtabbtn { flex: 0 0 auto; align-self: center; display: flex; align-items: center; background: none; border: 0;
+             margin-inline-start: 4px; padding: 4px; border-radius: var(--clickable-icon-radius, 4px);
+             color: var(--icon-color, var(--text-chrome-muted)); cursor: pointer }
+.newtabbtn:hover { background: var(--background-modifier-hover, var(--border)); color: var(--icon-color-hover, var(--text-chrome)) }
+.newtabbtn:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
+.newtabbtn svg { width: var(--icon-s, 14px); height: var(--icon-s, 14px); display: block }
+.newtabbtn svg[stroke-width="2"] { stroke-width: var(--icon-s-stroke-width, 2) }
