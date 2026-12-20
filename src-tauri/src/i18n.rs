@@ -895,7 +895,7 @@ mod tests {
                 assert!(!s.trim().is_empty() && s != *id, "{code} {id}: {s:?}");
             }
             if *code != "it" {
-                assert_ne!(format_in(code, "pdf-export-error-no-vault", &[]).as_deref(), Some("Nessun vault aperto."), "{code}");
+                assert_ne!(format_in(code, "pdf-export-error-no-vault", &[]), format_in("it", "pdf-export-error-no-vault", &[]), "{code}");
             }
         }
     }
