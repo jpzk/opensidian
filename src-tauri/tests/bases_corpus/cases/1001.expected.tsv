@@ -1,0 +1,2 @@
+file name	g00013	g00014	g00015	g00016	g00017	g00018	g00019	g00020	g00021	g00022	g00023	g00024
+fx01	Cannot find function "unique" on type Boolean	Type error in "max", parameter "inputs". Expected Number, given Date.	Cannot call function "toString", too many arguments.	[ ]	Cannot find function "repeat" on type Number	0	3	Invalid operator between Boolean and Number	Invalid operator between Number and String	Cannot find function "map" on type Boolean		[ ]

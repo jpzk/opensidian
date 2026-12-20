@@ -1,0 +1,13 @@
+file name	flt	num
+fx01	2.5	10
+fx02	-0.5	0
+fx03		
+fx04	1000	-7
+fx05	3.14159	42
+fx06	0.1	1e+21
+fx07	-2.5	9007199254740992
+fx08		3
+fx09		5
+fx10		
+fx11		11
+#S Summary	avg3\n91.158	cnt\n11

@@ -1,0 +1,16 @@
+# corpus case 087. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dd: 'date("2024-03-01") - date("2024-02-01")'
+  dd2: 'today() - today()'
+  dd3: '(date("2024-03-01") - date("2024-02-01")).days'
+views:
+  - type: table
+    name: Case 087
+    order:
+      - file.name
+      - formula.dd
+      - formula.dd2
+      - formula.dd3

@@ -1,0 +1,14 @@
+# corpus case 105. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lj: 'lst.join(" | ")'
+  lj0: 'lst.join()'
+views:
+  - type: table
+    name: Case 105
+    order:
+      - file.name
+      - formula.lj
+      - formula.lj0

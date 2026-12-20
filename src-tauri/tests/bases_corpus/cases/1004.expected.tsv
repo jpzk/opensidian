@@ -1,0 +1,2 @@
+file name	g00205	g00206	g00207	g00208	g00209	g00210	g00211	g00212	g00213	g00214	g00215	g00216
+fx01	Cannot call function "unique", too many arguments.	Invalid operator between Number and String	Cannot find function "abs" on type String			Invalid operator between Boolean and Boolean	[ ]	Type error in "max", parameter "inputs". Expected Number, given Boolean.	Cannot call function "isTruthy", too many arguments.	Type error in "isType", parameter "type". Expected String, given Number.	Invalid operator between List and Number	[x]

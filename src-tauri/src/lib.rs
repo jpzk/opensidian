@@ -11,6 +11,7 @@
    it is tauri-free and a fuzz target needs it. */
 #![deny(unused_must_use)]
 
+pub mod bases;
 pub mod canvasfs;
 pub mod datefmt;
 pub mod graphq;
