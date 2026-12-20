@@ -3301,18 +3301,31 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
                              color: var(--text-normal, var(--text-chrome)) }
 #pdfbox .pdf-select:hover { background-color: var(--dropdown-background-hover, var(--interactive-hover, var(--background-modifier-hover))) }
 #pdfbox .pdf-select:focus { outline: none; box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
+#pdf-more { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--background-modifier-border, var(--border)) }
+#pdf-more-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%;
+                   padding: 2px 0; border: 0; border-radius: 4px; background: none;
+                   color: var(--text-normal, var(--text-chrome)); font-family: inherit;
+                   font-size: 14px; font-weight: 500; cursor: pointer }
+#pdf-more-toggle:hover { color: var(--text-accent, var(--interactive-accent)) }
+#pdf-more-toggle:focus-visible { outline: 2px solid var(--background-modifier-border-focus, var(--border-focus-ring)); outline-offset: 2px }
+#pdf-more-toggle svg { flex: 0 0 auto; transition: transform 0.12s }
+#pdf-more-toggle[aria-expanded="true"] svg { transform: rotate(180deg) }
+#pdf-more-toggle:disabled { opacity: 0.6; cursor: default }
+#pdf-more-body[hidden] { display: none }
+#pdf-more-body .pdfrow:first-child { margin-top: 10px }
 .pdfscale { display: flex; align-items: center; gap: 10px; flex: 0 0 auto }
-#pdf-scale { -webkit-appearance: none; appearance: none; width: 160px; height: 16px; margin: 0;
+#pdf-scale, #pdf-font-size { -webkit-appearance: none; appearance: none; width: 160px; height: 16px; margin: 0;
              background: transparent; cursor: pointer }
-#pdf-scale::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
-  background: linear-gradient(to right, var(--interactive-accent) 0%, var(--interactive-accent) var(--pdf-scale, 50%),
-              var(--slider-track-background, var(--border)) var(--pdf-scale, 50%), var(--slider-track-background, var(--border)) 100%) }
-#pdf-scale::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px;
+#pdf-scale::-webkit-slider-runnable-track, #pdf-font-size::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--interactive-accent) 0%, var(--interactive-accent) var(--pdf-range, 50%),
+              var(--slider-track-background, var(--border)) var(--pdf-range, 50%), var(--slider-track-background, var(--border)) 100%) }
+#pdf-scale::-webkit-slider-thumb, #pdf-font-size::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px;
   border-radius: 50%; background: var(--interactive-accent); border: 2px solid var(--bg-elevated); box-sizing: border-box }
-#pdf-scale::-moz-range-track { height: 4px; border-radius: 2px; background: var(--slider-track-background, var(--border)) }
-#pdf-scale::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--interactive-accent) }
-#pdf-scale::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--interactive-accent); border: 2px solid var(--bg-elevated) }
-#pdf-scale-v { flex: 0 0 auto; min-width: 28px; text-align: end; font-size: 13px; color: var(--text-normal, var(--text-chrome));
+#pdf-scale::-moz-range-track, #pdf-font-size::-moz-range-track { height: 4px; border-radius: 2px; background: var(--slider-track-background, var(--border)) }
+#pdf-scale::-moz-range-progress, #pdf-font-size::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--interactive-accent) }
+#pdf-scale::-moz-range-thumb, #pdf-font-size::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--interactive-accent); border: 2px solid var(--bg-elevated) }
+#pdf-scale:disabled, #pdf-font-size:disabled { opacity: 0.6; cursor: default }
+#pdf-scale-v, #pdf-font-size-v { flex: 0 0 auto; min-width: 28px; text-align: end; font-size: 13px; color: var(--text-normal, var(--text-chrome));
                font-variant-numeric: tabular-nums }
 #pdfbtns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px }
 #pdfbtns button { box-sizing: border-box; height: 30px; padding: 0 14px; border: 0; border-radius: var(--button-radius, 5px);

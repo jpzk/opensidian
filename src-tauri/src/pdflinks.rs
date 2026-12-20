@@ -397,6 +397,21 @@ impl<'a> Doc<'a> {
         Ok(out)
     }
 
+    /// An attribute on the page or inherited from a parent page-tree node.
+    fn inherited(&self, node: &Val, key: &str) -> Result<Option<Val>, String> {
+        let mut cur = node.clone();
+        for _ in 0..32 {
+            if let Some(v) = dict_get(&cur, key) {
+                return Ok(Some(v.clone()));
+            }
+            let Some((n, _)) = dict_get(&cur, "Parent").and_then(as_ref) else {
+                return Ok(None);
+            };
+            cur = self.object(n)?.val;
+        }
+        Ok(None)
+    }
+
     fn walk_pages(&self, num: u32, out: &mut Vec<(u32, Val)>, seen: &mut Vec<u32>) -> Result<(), String> {
         if seen.contains(&num) || seen.len() > 10_000 {
             return Err("pdf: page tree loops".into());
@@ -762,6 +777,11 @@ pub fn add(pdf: &[u8], marks: &[Mark]) -> Result<Vec<u8>, String> {
         out.extend(format!("{page} 0 obj\n{}\nendobj\n", serialize(&Val::Dict(page_dict))).bytes());
         written.push((*page, off));
     }
+    append_xref_and_trailer(&mut out, &doc, next, written);
+    Ok(out)
+}
+
+fn append_xref_and_trailer(out: &mut Vec<u8>, doc: &Doc, next: u32, mut written: Vec<(u32, usize)>) {
     written.sort_by_key(|(n, _)| *n);
     let xref_at = out.len();
     out.extend(b"xref\n");
@@ -788,6 +808,521 @@ pub fn add(pdf: &[u8], marks: &[Mark]) -> Result<Vec<u8>, String> {
     }
     new_trailer.push_str(&format!(" >>\nstartxref\n{xref_at}\n%%EOF\n"));
     out.extend(new_trailer.bytes());
+}
+
+/// Fill the page-label template: `{n}` is the current page, `{total}` the count.
+pub fn page_label(template: &str, n: usize, total: usize) -> String {
+    template
+        .replace("{total}", &total.to_string())
+        .replace("{n}", &n.to_string())
+}
+
+fn parse_media_box(v: &Val) -> Option<[f64; 4]> {
+    let a = as_array(v)?;
+    if a.len() < 4 {
+        return None;
+    }
+    let (x0, y0, x1, y1) = (as_num(&a[0])?, as_num(&a[1])?, as_num(&a[2])?, as_num(&a[3])?);
+    Some([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)])
+}
+
+/// One glyph of the page-number font: a shaped cluster of text drawn as a
+/// Type 3 outline and mapped back to its characters by a ToUnicode CMap.
+#[derive(Debug, Clone)]
+struct FooterGlyph {
+    width: f64,
+    bbox: [f64; 4],
+    proc: String,
+    text: String,
+}
+
+struct ShapedFooter {
+    codes: Vec<u8>,
+    bbox: [f64; 4],
+}
+
+#[cfg(target_os = "linux")]
+struct FooterShaper {
+    glyphs: Vec<FooterGlyph>,
+    seen: HashMap<String, usize>,
+}
+
+#[cfg(target_os = "linux")]
+impl FooterShaper {
+    fn new() -> Self {
+        FooterShaper { glyphs: Vec::new(), seen: HashMap::new() }
+    }
+
+    /// Shape one footer label with Pango at 1000 units per em and split it into
+    /// clusters. Each cluster becomes one Type 3 glyph and keeps its text for
+    /// ToUnicode, so viewers can select and copy the footer as real text.
+    fn shape(&mut self, text: &str) -> Result<ShapedFooter, String> {
+        use gtk::cairo::{Content, Context, PathSegment, RecordingSurface};
+        use gtk::glib::translate::{FromGlibPtrFull, ToGlibPtr};
+        use gtk::pango;
+
+        #[link(name = "pangocairo-1.0")]
+        extern "C" {
+            fn pango_cairo_create_layout(cr: *mut std::ffi::c_void) -> *mut pango::ffi::PangoLayout;
+            fn pango_cairo_glyph_string_path(
+                cr: *mut std::ffi::c_void,
+                font: *mut std::ffi::c_void,
+                glyphs: *mut std::ffi::c_void,
+            );
+        }
+
+        let surface = RecordingSurface::create(Content::ColorAlpha, None)
+            .map_err(|e| format!("page number surface: {e}"))?;
+        let layout_ctx = Context::new(&surface).map_err(|e| format!("page number context: {e}"))?;
+        layout_ctx.new_path();
+        layout_ctx.move_to(0.0, 0.0);
+        let raw = unsafe { pango_cairo_create_layout(layout_ctx.to_raw_none() as *mut std::ffi::c_void) };
+        if raw.is_null() {
+            return Err("page number: no pango layout".into());
+        }
+        let layout = unsafe { pango::Layout::from_glib_full(raw) };
+        let mut desc = pango::FontDescription::from_string("Arial");
+        desc.set_absolute_size(1000.0 * pango::SCALE as f64);
+        layout.set_font_description(Some(&desc));
+        layout.set_text(text);
+
+        let bytes = text.as_bytes();
+        let mut codes = Vec::new();
+        let mut label_box: Option<[f64; 4]> = None;
+        let mut pen_x = 0.0f64;
+        for line in layout.lines_readonly() {
+            for run in line.runs() {
+                let item = run.item();
+                let off = item.offset() as usize;
+                let len = item.length() as usize;
+                let item_end = off.saturating_add(len).min(bytes.len());
+                let font = item.analysis().font();
+                let font_ptr: *mut pango::ffi::PangoFont = font.to_glib_none().0;
+                let gs = run.glyph_string();
+                let infos = gs.glyph_info();
+                let clusters = gs.log_clusters();
+                if infos.is_empty() {
+                    continue;
+                }
+                let mut ends: Vec<usize> = clusters
+                    .iter()
+                    .map(|c| off.saturating_add((*c).max(0) as usize))
+                    .collect();
+                ends.sort_unstable();
+                ends.dedup();
+                let mut k = 0usize;
+                while k < infos.len() {
+                    let rel = clusters[k].max(0) as usize;
+                    let abs = off.saturating_add(rel).min(item_end);
+                    let mut k2 = k + 1;
+                    while k2 < infos.len() && clusters[k2] == clusters[k] {
+                        k2 += 1;
+                    }
+                    let next_abs = ends
+                        .iter()
+                        .copied()
+                        .find(|c| *c > abs)
+                        .unwrap_or(item_end)
+                        .min(item_end);
+                    let cluster_text = if abs <= next_abs
+                        && next_abs <= bytes.len()
+                        && text.is_char_boundary(abs)
+                        && text.is_char_boundary(next_abs)
+                    {
+                        &text[abs..next_abs]
+                    } else {
+                        ""
+                    };
+                    let n = k2 - k;
+                    let mut sub = pango::GlyphString::new();
+                    sub.set_size(n as i32);
+                    for j in 0..n {
+                        sub.glyph_info_mut()[j] = infos[k + j];
+                    }
+                    for j in 0..n {
+                        sub.log_clusters_mut()[j] = 0;
+                    }
+                    let cluster_surface = RecordingSurface::create(Content::ColorAlpha, None)
+                        .map_err(|e| format!("page number surface: {e}"))?;
+                    let ctx = Context::new(&cluster_surface).map_err(|e| format!("page number context: {e}"))?;
+                    ctx.new_path();
+                    ctx.move_to(0.0, 0.0);
+                    let glyphs_ptr: *mut pango::ffi::PangoGlyphString = sub.to_glib_none().0;
+                    unsafe {
+                        pango_cairo_glyph_string_path(
+                            ctx.to_raw_none() as *mut std::ffi::c_void,
+                            font_ptr as *mut std::ffi::c_void,
+                            glyphs_ptr as *mut std::ffi::c_void,
+                        );
+                    }
+                    let path = ctx.copy_path().map_err(|e| format!("page number path: {e}"))?;
+                    let segs: Vec<PathSegment> = path.iter().collect();
+                    let mut path_ops = String::new();
+                    let (mut min_x, mut min_y, mut max_x, mut max_y) =
+                        (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+                    let mut bump = |x: f64, y: f64| {
+                        min_x = min_x.min(x);
+                        min_y = min_y.min(y);
+                        max_x = max_x.max(x);
+                        max_y = max_y.max(y);
+                    };
+                    for seg in &segs {
+                        match *seg {
+                            PathSegment::MoveTo((x, y)) => {
+                                bump(x, y);
+                                path_ops.push_str(&format!("{} {} m\n", num_str(x), num_str(-y)));
+                            }
+                            PathSegment::LineTo((x, y)) => {
+                                bump(x, y);
+                                path_ops.push_str(&format!("{} {} l\n", num_str(x), num_str(-y)));
+                            }
+                            PathSegment::CurveTo((cx1, cy1), (cx2, cy2), (cx3, cy3)) => {
+                                bump(cx1, cy1);
+                                bump(cx2, cy2);
+                                bump(cx3, cy3);
+                                path_ops.push_str(&format!(
+                                    "{} {} {} {} {} {} c\n",
+                                    num_str(cx1),
+                                    num_str(-cy1),
+                                    num_str(cx2),
+                                    num_str(-cy2),
+                                    num_str(cx3),
+                                    num_str(-cy3)
+                                ));
+                            }
+                            PathSegment::ClosePath => path_ops.push_str("h\n"),
+                        }
+                    }
+                    let advance = (k..k2).map(|i| infos[i].geometry().width() as f64).sum::<f64>()
+                        / pango::SCALE as f64;
+                    // Glyph space is y-up; Pango's y grows down.
+                    let (g_min_x, g_min_y, g_max_x, g_max_y) = if min_x.is_finite() {
+                        (min_x, -max_y, max_x, -min_y)
+                    } else {
+                        (0.0, 0.0, 0.0, 0.0)
+                    };
+                    let mut shape_key = String::new();
+                    for i in k..k2 {
+                        let g = infos[i];
+                        shape_key.push_str(&format!(
+                            "{}:{}:{}:{};",
+                            g.glyph(),
+                            g.geometry().width(),
+                            g.geometry().x_offset(),
+                            g.geometry().y_offset()
+                        ));
+                    }
+                    let key = format!("{}|{}|{}", font_ptr as usize, shape_key, cluster_text);
+                    let glyph = match self.seen.get(&key) {
+                        Some(i) => *i,
+                        None => {
+                            if self.glyphs.len() >= 254 {
+                                return Err("page number: too many glyphs".into());
+                            }
+                            let proc = if path_ops.is_empty() {
+                                format!("{} 0 d0\n", num_str(advance))
+                            } else {
+                                format!("{} 0 d0\n{}f\n", num_str(advance), path_ops)
+                            };
+                            let idx = self.glyphs.len();
+                            self.glyphs.push(FooterGlyph {
+                                width: advance,
+                                bbox: [g_min_x, g_min_y, g_max_x, g_max_y],
+                                proc,
+                                text: cluster_text.to_string(),
+                            });
+                            self.seen.insert(key, idx);
+                            idx
+                        }
+                    };
+                    codes.push((glyph + 1) as u8);
+                    if min_x.is_finite() {
+                        let box_now = [g_min_x + pen_x, g_min_y, g_max_x + pen_x, g_max_y];
+                        label_box = Some(match label_box {
+                            Some(b) => [
+                                b[0].min(box_now[0]),
+                                b[1].min(box_now[1]),
+                                b[2].max(box_now[2]),
+                                b[3].max(box_now[3]),
+                            ],
+                            None => box_now,
+                        });
+                    }
+                    pen_x += advance;
+                    k = k2;
+                }
+            }
+        }
+        Ok(ShapedFooter { codes, bbox: label_box.unwrap_or([0.0, 0.0, 0.0, 0.0]) })
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn shape_footers(labels: &[String]) -> Result<(Vec<FooterGlyph>, Vec<ShapedFooter>), String> {
+    let mut shaper = FooterShaper::new();
+    let mut shaped = Vec::with_capacity(labels.len());
+    for label in labels {
+        shaped.push(shaper.shape(label)?);
+    }
+    Ok((shaper.glyphs, shaped))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn shape_footers(_labels: &[String]) -> Result<(Vec<FooterGlyph>, Vec<ShapedFooter>), String> {
+    Err("PDF page numbers are only available on Linux".into())
+}
+
+fn footer_text_ops(
+    label: &ShapedFooter,
+    font_pt: f64,
+    media: [f64; 4],
+    margin_mm: f64,
+    font_res: &str,
+) -> String {
+    if label.codes.is_empty() {
+        return String::new();
+    }
+    let [x0, y0, x1, _] = media;
+    let scale = font_pt / 1000.0;
+    let center_x = x0 + (x1 - x0) / 2.0;
+    let margin_pt = margin_mm.max(0.0) * 72.0 / 25.4;
+    // Chromium centers the footer line box, not the glyph ink: Arial ink
+    // sits just below the middle of the bottom margin box.
+    let center_y = y0 + (margin_pt * 0.5 - 1.5).max(9.0);
+    let [bx0, by0, bx1, by1] = label.bbox;
+    let tx = center_x - (bx0 + bx1) / 2.0 * scale;
+    let ty = center_y - (by0 + by1) / 2.0 * scale;
+    let mut hex = String::with_capacity(label.codes.len() * 2);
+    for c in &label.codes {
+        hex.push_str(&format!("{c:02X}"));
+    }
+    format!(
+        "q 0.1725 0.1725 0.1725 rg\nBT /{font_res} {font_pt} Tf 1 0 0 1 {} {} Tm <{}> Tj ET\nQ\n",
+        num_str(tx),
+        num_str(ty),
+        hex
+    )
+}
+
+fn utf16_hex(text: &str) -> String {
+    let mut out = String::new();
+    for u in text.encode_utf16() {
+        out.push_str(&format!("{u:04X}"));
+    }
+    out
+}
+
+fn to_unicode_cmap(glyphs: &[FooterGlyph]) -> String {
+    let mut out = String::new();
+    out.push_str("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n");
+    out.push_str("/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n");
+    out.push_str("/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n");
+    out.push_str("1 begincodespacerange\n<00> <FF>\nendcodespacerange\n");
+    for (ci, chunk) in glyphs.chunks(100).enumerate() {
+        let base = ci * 100 + 1;
+        out.push_str(&format!("{} beginbfchar\n", chunk.len()));
+        for (j, g) in chunk.iter().enumerate() {
+            let text = if g.text.is_empty() { "\u{FFFD}" } else { g.text.as_str() };
+            out.push_str(&format!("<{:02X}> <{}>\n", base + j, utf16_hex(text)));
+        }
+        out.push_str("endbfchar\n");
+    }
+    out.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+    out
+}
+
+/// Add a centered page-number footer to every page as selectable text. The
+/// footer is a Type 3 font whose glyphs are Pango outlines and whose ToUnicode
+/// CMap restores the label characters, so readers can select and copy it.
+/// `template` is the localized label (`{n}` current page, `{total}` page
+/// count). Returns the updated PDF bytes. On failure the caller keeps the PDF
+/// without numbers.
+pub fn add_page_numbers(pdf: &[u8], template: &str, margin_mm: f64) -> Result<Vec<u8>, String> {
+    const FOOTER_FONT_PT: f64 = 7.5;
+    let doc = Doc::parse(pdf)?;
+    let pages = doc.pages()?;
+    let total = pages.len();
+    if total == 0 {
+        return Ok(pdf.to_vec());
+    }
+    let labels: Vec<String> = (0..total).map(|i| page_label(template, i + 1, total)).collect();
+    let (glyphs, shaped) = shape_footers(&labels)?;
+    if glyphs.is_empty() {
+        return Ok(pdf.to_vec());
+    }
+    let mut next = doc.size.max(doc.offsets.keys().copied().max().unwrap_or(0) + 1);
+    let mut streams: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut dicts: Vec<(u32, Val)> = Vec::new();
+    let mut page_updates: Vec<(u32, Val)> = Vec::new();
+
+    let mut char_procs: Vec<(String, Val)> = Vec::new();
+    for (i, g) in glyphs.iter().enumerate() {
+        let num = next;
+        next += 1;
+        streams.push((num, g.proc.as_bytes().to_vec()));
+        char_procs.push((format!("g{}", i + 1), Val::Ref(num, 0)));
+    }
+    let to_unicode_num = next;
+    next += 1;
+    streams.push((to_unicode_num, to_unicode_cmap(&glyphs).into_bytes()));
+    let font_num = next;
+    next += 1;
+    let fb = glyphs.iter().fold([0.0f64, 0.0, 0.0, 0.0], |acc, g| {
+        if acc == [0.0, 0.0, 0.0, 0.0] && acc[0] == 0.0 && acc[2] == 0.0 {
+            g.bbox
+        } else {
+            [acc[0].min(g.bbox[0]), acc[1].min(g.bbox[1]), acc[2].max(g.bbox[2]), acc[3].max(g.bbox[3])]
+        }
+    });
+    let widths: Vec<Val> = glyphs.iter().map(|g| Val::Num(g.width)).collect();
+    let mut diffs = vec![Val::Num(1.0)];
+    for i in 0..glyphs.len() {
+        diffs.push(Val::Name(format!("g{}", i + 1)));
+    }
+    let font_dict = Val::Dict(vec![
+        ("Type".into(), Val::Name("Font".into())),
+        ("Subtype".into(), Val::Name("Type3".into())),
+        ("Name".into(), Val::Name("OSPageNumber".into())),
+        ("FontBBox".into(), Val::Arr(fb.iter().map(|v| Val::Num(*v)).collect())),
+        (
+            "FontMatrix".into(),
+            Val::Arr(vec![
+                Val::Num(0.001),
+                Val::Num(0.0),
+                Val::Num(0.0),
+                Val::Num(0.001),
+                Val::Num(0.0),
+                Val::Num(0.0),
+            ]),
+        ),
+        (
+            "FontDescriptor".into(),
+            Val::Dict(vec![
+                ("Type".into(), Val::Name("FontDescriptor".into())),
+                ("FontName".into(), Val::Name("OSPageNumber".into())),
+                ("Flags".into(), Val::Num(32.0)),
+                ("FontBBox".into(), Val::Arr(fb.iter().map(|v| Val::Num(*v)).collect())),
+                ("ItalicAngle".into(), Val::Num(0.0)),
+                ("Ascent".into(), Val::Num(905.0)),
+                ("Descent".into(), Val::Num(-212.0)),
+                ("CapHeight".into(), Val::Num(716.0)),
+                ("StemV".into(), Val::Num(80.0)),
+            ]),
+        ),
+        ("CharProcs".into(), Val::Dict(char_procs)),
+        (
+            "Encoding".into(),
+            Val::Dict(vec![
+                ("Type".into(), Val::Name("Encoding".into())),
+                ("Differences".into(), Val::Arr(diffs)),
+            ]),
+        ),
+        ("FirstChar".into(), Val::Num(1.0)),
+        ("LastChar".into(), Val::Num(glyphs.len() as f64)),
+        ("Widths".into(), Val::Arr(widths)),
+        (
+            "Resources".into(),
+            Val::Dict(vec![("ProcSet".into(), Val::Arr(vec![Val::Name("PDF".into())]))]),
+        ),
+        ("ToUnicode".into(), Val::Ref(to_unicode_num, 0)),
+    ]);
+    dicts.push((font_num, font_dict));
+
+    for (i, (pn, val)) in pages.iter().enumerate() {
+        let media = doc
+            .inherited(val, "MediaBox")?
+            .as_ref()
+            .and_then(parse_media_box)
+            .unwrap_or([0.0, 0.0, 595.0, 842.0]);
+        // Add our font to the page's font resources, keeping every existing
+        // entry. If the page inherits Resources, copy the resolved dictionary
+        // onto the page.
+        let res_val = doc.inherited(val, "Resources")?.unwrap_or(Val::Dict(Vec::new()));
+        let res_dict = doc.dict_of(&res_val)?;
+        let mut res_entries = match res_dict {
+            Val::Dict(d) => d,
+            _ => Vec::new(),
+        };
+        let fonts_val = res_entries.iter().find(|(k, _)| k == "Font").map(|(_, v)| v.clone());
+        let mut font_entries = match fonts_val {
+            Some(v) => match doc.dict_of(&v)? {
+                Val::Dict(d) => d,
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
+        };
+        let mut res_name = String::from("OSPagNum");
+        let mut n = 1usize;
+        while font_entries.iter().any(|(k, _)| *k == res_name) {
+            res_name = format!("OSPagNum{n}");
+            n += 1;
+        }
+        font_entries.push((res_name.clone(), Val::Ref(font_num, 0)));
+        res_entries.retain(|(k, _)| k != "Font");
+        res_entries.push(("Font".into(), Val::Dict(font_entries)));
+
+        let ops = footer_text_ops(&shaped[i], FOOTER_FONT_PT, media, margin_mm, &res_name);
+        if ops.is_empty() {
+            continue;
+        }
+        let footer_num = next;
+        next += 1;
+        streams.push((footer_num, ops.into_bytes()));
+        let Val::Dict(d) = val else { continue };
+        let mut page_dict = d.clone();
+        let orig = match dict_get(val, "Contents") {
+            Some(Val::Ref(n, g)) => vec![Val::Ref(*n, *g)],
+            Some(Val::Arr(a)) => a.clone(),
+            _ => Vec::new(),
+        };
+        let mut refs = Vec::new();
+        if !orig.is_empty() {
+            // WebKit's page stream starts with a y-flip `cm` and relies on it
+            // persisting; wrap the original streams in q/Q so the footer is
+            // drawn in the default PDF user space, upright and at the bottom.
+            let pre_num = next;
+            next += 1;
+            streams.push((pre_num, b"q\n".to_vec()));
+            let post_num = next;
+            next += 1;
+            streams.push((post_num, b"Q\n".to_vec()));
+            refs.push(Val::Ref(pre_num, 0));
+            refs.extend(orig);
+            refs.push(Val::Ref(post_num, 0));
+        }
+        refs.push(Val::Ref(footer_num, 0));
+        page_dict.retain(|(k, _)| k != "Contents");
+        page_dict.push(("Contents".into(), Val::Arr(refs)));
+        page_dict.retain(|(k, _)| k != "Resources");
+        page_dict.push(("Resources".into(), Val::Dict(res_entries)));
+        page_updates.push((*pn, Val::Dict(page_dict)));
+    }
+    if page_updates.is_empty() {
+        return Ok(pdf.to_vec());
+    }
+    let mut out = pdf.to_vec();
+    if !out.ends_with(b"\n") {
+        out.push(b'\n');
+    }
+    let mut written: Vec<(u32, usize)> = Vec::new();
+    for (num, bytes) in &streams {
+        let off = out.len();
+        out.extend(format!("{num} 0 obj\n<< /Length {} >>\nstream\n", bytes.len()).bytes());
+        out.extend(bytes);
+        out.extend(b"\nendstream\nendobj\n");
+        written.push((*num, off));
+    }
+    for (num, val) in &dicts {
+        let off = out.len();
+        out.extend(format!("{num} 0 obj\n{}\nendobj\n", serialize(val)).bytes());
+        written.push((*num, off));
+    }
+    for (pn, val) in &page_updates {
+        let off = out.len();
+        out.extend(format!("{pn} 0 obj\n{}\nendobj\n", serialize(val)).bytes());
+        written.push((*pn, off));
+    }
+    append_xref_and_trailer(&mut out, &doc, next, written);
     Ok(out)
 }
 
@@ -900,6 +1435,73 @@ mod tests {
         let marks = [Mark { uri: Some("https://x.example".into()), to: None }];
         assert_eq!(add(&original, &marks).unwrap(), original, "no box, no annotation, no rewrite");
         assert_eq!(add(&original, &[]).unwrap(), original);
+    }
+
+    #[test]
+    fn page_label_fills_page_and_total() {
+        assert_eq!(page_label("Pagina {n} di {total}", 2, 4), "Pagina 2 di 4");
+        assert_eq!(page_label("{n}/{total}", 1, 1), "1/1");
+    }
+
+    #[test]
+    fn page_numbers_append_selectable_footer_and_keep_content() {
+        let original = pdf_with("0 0 0 rg 0 0 10 10 re f");
+        let out = add_page_numbers(&original, "Page {n} of {total}", 10.0).unwrap();
+        assert!(out.starts_with(&original), "original bytes stay a prefix");
+        let s = annots(&out);
+        assert!(s.contains("/Subtype /Type3"), "page numbers use a Type 3 font: {s}");
+        assert!(s.contains("/ToUnicode"), "the font has a ToUnicode CMap: {s}");
+        assert!(s.contains("/Subtype /Type3"), "{s}");
+        assert!(s.contains("/OSPagNum"), "the page resources expose the font: {s}");
+        assert!(s.contains("/Ascent 905") && s.contains("/Descent -212"), "font metrics match Arial: {s}");
+        assert!(s.contains("/Prev "), "incremental update keeps the previous xref");
+        let doc = Doc::parse(&out).unwrap();
+        let pages = doc.pages().unwrap();
+        assert_eq!(pages.len(), 1);
+        let contents = dict_get(&pages[0].1, "Contents").unwrap();
+        let refs = as_array(contents).unwrap();
+        assert_eq!(refs.len(), 4, "q, original stream, Q, footer");
+        let footer_num = as_ref(&refs[3]).unwrap().0;
+        let footer = decode_stream(&doc.object(footer_num).unwrap()).unwrap();
+        let footer = String::from_utf8_lossy(&footer);
+        assert!(footer.contains("BT /OSPagNum 7.5 Tf") && footer.contains(" Tj ET"), "footer is real text: {footer}");
+        assert!(footer.contains("0.1725 0.1725 0.1725 rg"), "footer colour matches the reference: {footer}");
+        // ToUnicode maps used glyph codes back to the label text.
+        let resources = doc.dict_of(dict_get(&pages[0].1, "Resources").unwrap()).unwrap();
+        let fonts = doc.dict_of(dict_get(&resources, "Font").unwrap()).unwrap();
+        let font_ref = dict_get(&fonts, "OSPagNum").unwrap();
+        let font = doc.dict_of(font_ref).unwrap();
+        let to_unicode = as_ref(dict_get(&font, "ToUnicode").unwrap()).unwrap().0;
+        let cmap = String::from_utf8_lossy(&decode_stream(&doc.object(to_unicode).unwrap()).unwrap()).into_owned();
+        assert!(cmap.contains("<0050>") && cmap.contains("<0061>") && cmap.contains("<0031>"), "characters map to Unicode: {cmap}");
+        let hex_start = footer.find("<").unwrap() + 1;
+        let hex_end = footer[hex_start..].find('>').unwrap() + hex_start;
+        let codes = &footer[hex_start..hex_end];
+        let mut rebuilt = String::new();
+        for i in (0..codes.len()).step_by(2) {
+            let code = &codes[i..i + 2];
+            let tag = format!("<{code}> <");
+            let pos = cmap.find(&tag).unwrap_or_else(|| panic!("code {code} not in cmap: {cmap}")) + tag.len();
+            let end = cmap[pos..].find('>').unwrap() + pos;
+            let hex = &cmap[pos..end];
+            for j in (0..hex.len()).step_by(4) {
+                rebuilt.push(char::from_u32(u32::from_str_radix(&hex[j..j + 4], 16).unwrap()).unwrap());
+            }
+        }
+        assert_eq!(rebuilt, "Page 1 of 1", "codes map back to the label text");
+        assert_eq!(add_page_numbers(&original, "Page {n} of {total}", 10.0).unwrap().len(), out.len(), "deterministic");
+    }
+
+    #[test]
+    fn page_number_text_exists_for_other_scripts() {
+        for label in ["Pagina 1 di 4", "Страница 1 из 4", "ページ 1 / 4", "الصفحة 1 من 4", "पृष्ठ 1 में से 4"] {
+            let (glyphs, shaped) = shape_footers(&[label.to_string()]).unwrap();
+            let ops = footer_text_ops(&shaped[0], 7.5, [0.0, 0.0, 595.0, 842.0], 10.0, "OSPagNum");
+            assert!(!glyphs.is_empty(), "{label}: no glyphs");
+            assert!(ops.contains("BT /OSPagNum 7.5 Tf") && ops.contains(" Tj ET\n"), "{label}: {ops}");
+            let cmap = to_unicode_cmap(&glyphs);
+            assert!(cmap.contains("beginbfchar"), "{label}: {cmap}");
+        }
     }
 }
 

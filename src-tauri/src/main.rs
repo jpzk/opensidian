@@ -1137,12 +1137,27 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let landscape = pdf_opt_bool(opts, "landscape", false);
     let margin = pdf_opt_str(opts, "margin", "Normal");
     let scale = opts.get("scale").and_then(|x| x.as_u64()).unwrap_or(100).clamp(10, 200) as u32;
+    let font_size = opts.get("font_size").and_then(|x| x.as_u64()).unwrap_or(14).clamp(8, 24) as u32;
+    let keep_headings = pdf_opt_bool(opts, "keep_headings", true);
+    let neutral_colors = pdf_opt_bool(opts, "neutral_colors", false);
+    let page_numbers = pdf_opt_bool(opts, "page_numbers", true);
     let paper = pdfexport::paper_name(&page_size);
     let (_, margin_mm, body_pad) = pdfexport::margin_setup(&margin);
+    let footer_margin = pdfexport::footer_margin_mm(margin_mm, body_pad, page_numbers);
+    let bottom_margin = if page_numbers { footer_margin } else { margin_mm };
     let rendered = {
         let mut st = PdfExportState { root: &root, note_rel: &rel, images: &images, cache: HashMap::new() };
         let mut img = |u: &str| st.resolve(u);
-        pdfexport::render_html(&content, &title, include_title, scale, body_pad, &mut img)
+        let render_opts = pdfexport::RenderOptions {
+            include_title,
+            scale,
+            body_pad,
+            font_size,
+            keep_headings,
+            neutral_colors,
+            page_numbers,
+        };
+        pdfexport::render_html_with(&content, &title, &mut img, &render_opts)
     };
     let html = rendered.html;
     // Ask where to save first (native dialog: XDG portal / GTK on Linux,
@@ -1164,7 +1179,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     let tmp_for_main = tmp.clone();
     app.run_on_main_thread(move || {
-        pdfexport::start_print_on_main(html, tmp_for_main, paper, landscape, margin_mm, Box::new(move |r| {
+        pdfexport::start_print_on_main(html, tmp_for_main, paper, landscape, margin_mm, bottom_margin, Box::new(move |r| {
             let _ = tx.send(r);
         }));
     })
@@ -1190,6 +1205,18 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
             eprintln!("[pdf] link annotations skipped: {e}");
             bytes
         }
+    };
+    let bytes = if page_numbers {
+        let template = i18n::tr(ui_lang(), "pdf-export-page-number", &[("n", "{n}"), ("count", "{total}")]);
+        match pdflinks::add_page_numbers(&bytes, &template, footer_margin) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("[pdf] page numbers skipped: {e}");
+                bytes
+            }
+        }
+    } else {
+        bytes
     };
     let saved = match chosen.strip_prefix(&root) {
         Ok(rel_out)

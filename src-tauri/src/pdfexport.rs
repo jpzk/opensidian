@@ -23,16 +23,23 @@ const K: f64 = 0.9375;
 const EXPORT_CSS: &str = r#"
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-body { font-family: Arial, Helvetica, sans-serif; font-size: 13.125px; line-height: 19.6875px; color: #000; background: #fff; }
+body { font-family: Arial, Helvetica, sans-serif; font-size: 1rem; line-height: 1.5; color: #000; background: #fff; }
 .export-doc { padding: 30px; }
 p { margin: 0 0 14.0625px; orphans: 2; widows: 2; break-inside: avoid; }
-h1, h2, h3, h4, h5, h6 { color: #000; font-weight: 700; margin: 15px 0; line-height: 1.3; break-after: avoid; }
-h1 { font-size: 21.234375px; margin: 0 0 12.7px; }
-h2 { font-size: 19.18125px; margin: 13.2px 0 12px; }
-h3 { font-size: 17.296875px; margin-top: 13.2px; }
-h4 { font-size: 15.590625px; }
-h5 { font-size: 14.11875px; }
-h6 { font-size: 13.125px; }
+h1, h2, h3, h4, h5, h6 { color: #000; font-weight: 700; margin: 15px 0; line-height: 1.3; }
+.export-doc.keep-headings h1, .export-doc.keep-headings h2, .export-doc.keep-headings h3,
+.export-doc.keep-headings h4, .export-doc.keep-headings h5, .export-doc.keep-headings h6 {
+  break-after: avoid; page-break-after: avoid; break-inside: avoid; page-break-inside: avoid; }
+.keep-block { break-inside: avoid; page-break-inside: avoid; }
+.table-block { break-inside: avoid; page-break-inside: avoid; }
+.list-head { margin-bottom: 0; }
+.list-continue { margin-top: 0; }
+h1 { font-size: 1.617857rem; margin: 0 0 12.7px; }
+h2 { font-size: 1.461429rem; margin: 13.2px 0 12px; }
+h3 { font-size: 1.317857rem; margin-top: 13.2px; }
+h4 { font-size: 1.187857rem; }
+h5 { font-size: 1.075714rem; }
+h6 { font-size: 1rem; }
 hr { border: 0; height: 1.875px; background: #e4e4e4; margin: 28.125px 0; }
 ul, ol { margin: 0 0 14.0625px; padding: 0 0 0 21.88125px; }
 ul ul, ol ol, ul ol, ol ul { margin: 0; padding-left: 29.53125px; }
@@ -49,23 +56,23 @@ li.task-item.checked { color: #5c5c5c; text-decoration: line-through; }
 blockquote { margin: 0 0 14.0625px; padding: 0 0 0 22.5px; border-left: 1.875px solid #8400f7; }
 blockquote p { margin: 0 0 14.0625px; }
 blockquote > :last-child { margin-bottom: 0; }
-pre { margin: 13.125px 0; padding: 11.25px 15px; background: #fafafa; border-radius: 3.75px; overflow: hidden; white-space: pre; word-wrap: normal; font-family: "DejaVu Sans Mono", monospace; font-size: 11.484375px; line-height: 1.5; color: #222; }
+pre { margin: 13.125px 0; padding: 11.25px 15px; background: #fafafa; border-radius: 3.75px; overflow: hidden; white-space: pre; word-wrap: normal; font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; line-height: 1.5; color: #222; }
 pre code { font-family: inherit; font-size: inherit; line-height: inherit; background: transparent; padding: 0; border-radius: 0; white-space: pre; color: #222; display: block; }
-code { font-family: "DejaVu Sans Mono", monospace; font-size: 11.484375px; background: #fafafa; border-radius: 3.75px; padding: 1.875px 3.28125px; color: #222; }
-table { border-collapse: collapse; border-spacing: 0; width: auto; margin: 26.7px 0 0; }
-table + p, table + h3, table + h4 { margin-top: 26.7px; }
-table + h2 { margin-top: 0; }
-th, td { border: 0.9375px solid #e4e4e4; padding: 2.45px 7.5px; line-height: 19.6875px; color: #222; vertical-align: top; }
+code { font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; background: #fafafa; border-radius: 3.75px; padding: 1.875px 3.28125px; color: #222; }
+table { border-collapse: collapse; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; }
+th, td { border: 0.9375px solid #e4e4e4; padding: 2.45px 7.5px; line-height: 1.5; color: #222; vertical-align: top; }
 th { font-weight: 700; }
 th p, td p { margin: 0; }
+thead { display: table-header-group; }
+tfoot { display: table-footer-group; }
 tr { break-inside: avoid; }
 img { max-width: 100%; height: auto; zoom: 0.9375; }
 .img-alt { color: #5c5c5c; }
 a { color: #7e00e6; text-decoration: underline; }
-.fnref { font-size: 10.93125px; line-height: 0; vertical-align: super; }
+.fnref { font-size: 0.832857rem; line-height: 0; vertical-align: super; }
 .fnref a { color: #7e00e6; text-decoration: none; }
 .footnotes { margin: 0; }
-.footnote { display: flex; font-size: 11.484375px; line-height: 1.5; color: #000; margin: 0 0 3.75px 6.384375px; }
+.footnote { display: flex; font-size: 0.875rem; line-height: 1.5; color: #000; margin: 0 0 3.75px 6.384375px; }
 .fn-num { flex: 0 0 12.778125px; width: 12.778125px; color: #ababab; }
 .fn-body { flex: 1 1 auto; min-width: 0; }
 .fn-body p { margin: 0; }
@@ -81,6 +88,41 @@ a { color: #7e00e6; text-decoration: underline; }
 .token.operator, .token.entity, .token.url, .language-css .token.string, .style .token.string { color: #e83146; }
 .token.atrule, .token.attr-value, .token.keyword { color: #d53883; }
 .token.function, .token.class-name { color: #dfac00; }
+/* Neutral palette (Matugen print rules): black/grey only, no accent colours. */
+.export-doc.neutral-colors { color: #000; background: #fff; }
+.export-doc.neutral-colors a { color: #000; }
+.export-doc.neutral-colors hr { background: #aaaaaa; }
+.export-doc.neutral-colors li::marker { color: #666666; }
+.export-doc.neutral-colors .task-box.unchecked { border-color: #888888; }
+.export-doc.neutral-colors .task-box.checked { background: #333333; }
+.export-doc.neutral-colors li.task-item.checked { color: #333333; }
+.export-doc.neutral-colors blockquote { border-left-color: #888888; background: #f5f5f5; color: #333333; }
+.export-doc.neutral-colors pre, .export-doc.neutral-colors code { background: #f5f5f5; color: #000; }
+.export-doc.neutral-colors th, .export-doc.neutral-colors td { border-color: #aaaaaa; color: #000; }
+.export-doc.neutral-colors th { background: #f0f0f0; }
+.export-doc.neutral-colors .img-alt { color: #444444; }
+.export-doc.neutral-colors .fnref a { color: #000; }
+.export-doc.neutral-colors .fn-num, .export-doc.neutral-colors .fn-back { color: #666666; }
+.export-doc.neutral-colors mark { background: transparent; color: inherit; font-weight: 700; }
+.export-doc.neutral-colors .token.comment, .export-doc.neutral-colors .token.prolog,
+.export-doc.neutral-colors .token.doctype, .export-doc.neutral-colors .token.cdata { color: #666666; }
+.export-doc.neutral-colors .token.punctuation { color: #333333; }
+.export-doc.neutral-colors .token.namespace { opacity: .7; }
+.export-doc.neutral-colors .token.property, .export-doc.neutral-colors .token.tag,
+.export-doc.neutral-colors .token.constant, .export-doc.neutral-colors .token.symbol,
+.export-doc.neutral-colors .token.deleted { color: #444444; }
+.export-doc.neutral-colors .token.boolean, .export-doc.neutral-colors .token.number { color: #222222; }
+.export-doc.neutral-colors .token.selector, .export-doc.neutral-colors .token.attr-name,
+.export-doc.neutral-colors .token.string, .export-doc.neutral-colors .token.char,
+.export-doc.neutral-colors .token.builtin, .export-doc.neutral-colors .token.inserted,
+.export-doc.neutral-colors .token.triple-quoted-string,
+.export-doc.neutral-colors .token.string-interpolation { color: #555555; }
+.export-doc.neutral-colors .token.operator, .export-doc.neutral-colors .token.entity,
+.export-doc.neutral-colors .token.url, .export-doc.neutral-colors .language-css .token.string,
+.export-doc.neutral-colors .style .token.string { color: #333333; }
+.export-doc.neutral-colors .token.atrule, .export-doc.neutral-colors .token.attr-value,
+.export-doc.neutral-colors .token.keyword { color: #000; font-weight: 600; }
+.export-doc.neutral-colors .token.function, .export-doc.neutral-colors .token.class-name { color: #111111; }
 "#;
 
 pub const PAGE_SIZES: [(&str, &str); 5] = [
@@ -545,9 +587,311 @@ fn normalize_nested_ordered(src: &str) -> String {
     out
 }
 
+/// Top-level element spans (start, end, tag name) of the generated body HTML.
+/// The renderer only emits well-formed tags, with `<`, `>` escaped in text and
+/// attributes; void tags end at `>`.
+fn top_level_elements(html: &str) -> Vec<(usize, usize, String)> {
+    let b = html.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    let mut cur: Option<(usize, String)> = None;
+    while i < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let closing = i + 1 < b.len() && b[i + 1] == b'/';
+        let name_start = i + if closing { 2 } else { 1 };
+        let mut j = name_start;
+        while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'-') {
+            j += 1;
+        }
+        let mut k = j;
+        while k < b.len() && b[k] != b'>' {
+            k += 1;
+        }
+        if k >= b.len() {
+            break;
+        }
+        let name = html[name_start..j].to_ascii_lowercase();
+        let end = k + 1;
+        let self_closing = k > start && b[k - 1] == b'/';
+        let void = matches!(
+            name.as_str(),
+            "br" | "hr" | "img" | "meta" | "link" | "input" | "source" | "col" | "area" | "base" | "embed" | "param" | "track" | "wbr"
+        );
+        if closing {
+            if depth > 0 {
+                depth -= 1;
+            }
+            if depth == 0 {
+                if let Some((s, tag)) = cur.take() {
+                    out.push((s, end, tag));
+                }
+            }
+        } else if void || self_closing {
+            if depth == 0 {
+                out.push((start, end, name));
+            }
+        } else {
+            if depth == 0 {
+                cur = Some((start, name.clone()));
+            }
+            depth += 1;
+        }
+        i = end;
+    }
+    out
+}
+
+fn is_heading_tag(tag: &str) -> bool {
+    matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+}
+
+/// Wrap every top-level `<table>` in an unbreakable wrapper. A table that
+/// fits the page stays whole on one page; a table taller than a page still
+/// splits across pages without clipping its rows.
+fn wrap_tables(html: &str) -> String {
+    let els = top_level_elements(html);
+    let mut out = String::with_capacity(html.len() + 64);
+    let mut cursor = 0usize;
+    for (start, end, tag) in els {
+        if tag == "table" {
+            out.push_str(&html[cursor..start]);
+            out.push_str("<div class=\"table-block\">");
+            out.push_str(&html[start..end]);
+            out.push_str("</div>");
+            cursor = end;
+        }
+    }
+    out.push_str(&html[cursor..]);
+    out
+}
+
+/// Keep a paragraph directly before a table with that table, so a caption or
+/// lead-in line never stays alone at the bottom of a page.
+fn wrap_table_leads(html: &str) -> String {
+    let els = top_level_elements(html);
+    let mut out = String::with_capacity(html.len() + 64);
+    let mut cursor = 0usize;
+    let mut i = 0usize;
+    while i + 1 < els.len() {
+        let (ps, _, ptag) = &els[i];
+        let (ns, ne, ntag) = &els[i + 1];
+        if ptag == "p" && ntag == "div" && html[*ns..*ne].starts_with("<div class=\"table-block\">") {
+            out.push_str(&html[cursor..*ps]);
+            out.push_str("<div class=\"keep-block\">");
+            out.push_str(&html[*ps..*ne]);
+            out.push_str("</div>");
+            cursor = *ne;
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&html[cursor..]);
+    out
+}
+
+fn tag_with_class(open_tag: &str, class: &str) -> String {
+    let body = open_tag.strip_suffix('>').unwrap_or(open_tag);
+    format!("{body} class=\"{class}\">")
+}
+
+fn ordered_start(open_tag: &str) -> Option<i64> {
+    for quote in ['"', '\''] {
+        let needle = "start=";
+        if let Some(p) = open_tag.find(needle) {
+            let rest = &open_tag[p + needle.len()..];
+            if rest.starts_with(quote) {
+                let inner = &rest[1..];
+                if let Some(end) = inner.find(quote) {
+                    if let Ok(n) = inner[..end].parse::<i64>() {
+                        return Some(n);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn with_ordered_start(open_tag: &str, start: i64) -> String {
+    for quote in ['"', '\''] {
+        let needle = "start=";
+        if let Some(p) = open_tag.find(needle) {
+            let rest = &open_tag[p + needle.len()..];
+            if rest.starts_with(quote) {
+                let inner = &rest[1..];
+                if let Some(end) = inner.find(quote) {
+                    if inner[..end].parse::<i64>().is_ok() {
+                        let after = p + needle.len() + 1 + end + 1;
+                        return format!("{}start={quote}{start}{quote}{}", &open_tag[..p], &open_tag[after..]);
+                    }
+                }
+            }
+        }
+    }
+    let body = open_tag.strip_suffix('>').unwrap_or(open_tag);
+    format!("{body} start=\"{start}\">")
+}
+
+/// Split a top-level `<ul>`/`<ol>` after its first direct `<li>`. The first
+/// part stays with the heading; the rest continues on the next page if needed,
+/// so a long list does not move as a whole and leave half a page empty.
+fn split_list_after_first_item(html: &str) -> Option<(String, String)> {
+    let close = if html.starts_with("<ul") {
+        "</ul>"
+    } else if html.starts_with("<ol") {
+        "</ol>"
+    } else {
+        return None;
+    };
+    if !html.ends_with(close) {
+        return None;
+    }
+    let open_end = html.find('>')?;
+    let open_tag = &html[..=open_end];
+    let inner = &html[open_end + 1..html.len() - close.len()];
+    let b = inner.as_bytes();
+    let mut pos = 0usize;
+    let start = loop {
+        let rel = inner[pos..].find("<li")?;
+        let p = pos + rel;
+        if matches!(b.get(p + 3), Some(b'>' | b' ' | b'\t' | b'\r' | b'\n')) {
+            break p;
+        }
+        pos = p + 3;
+    };
+    let mut i = start;
+    let mut depth = 0usize;
+    let mut li_end = None;
+    while i < b.len() {
+        if b[i..].starts_with(b"</li>") {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                li_end = Some(i + 5);
+                break;
+            }
+            i += 5;
+        } else if b[i..].starts_with(b"<li")
+            && matches!(b.get(i + 3), Some(b'>' | b' ' | b'\t' | b'\r' | b'\n'))
+        {
+            depth += 1;
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    let li_end = li_end?;
+    let prefix = &inner[..start];
+    let first_li = &inner[start..li_end];
+    let rest = &inner[li_end..];
+    if rest.trim().is_empty() {
+        return None;
+    }
+    let first_html = format!("{}{prefix}{first_li}{close}", tag_with_class(open_tag, "list-head"));
+    let rest_open = if html.starts_with("<ol") {
+        let start = ordered_start(open_tag).map(|n| n + 1).unwrap_or(2);
+        let tagged = with_ordered_start(open_tag, start);
+        tag_with_class(&tagged, "list-continue")
+    } else {
+        tag_with_class(open_tag, "list-continue")
+    };
+    let rest_html = format!("{rest_open}{rest}{close}");
+    Some((first_html, rest_html))
+}
+
+/// Wrap each heading (or run of consecutive headings) with the next top-level
+/// block in `<div class="keep-block">`, so WebKit never leaves a heading alone
+/// at the bottom of a page. A following list keeps only its first item with
+/// the heading; the rest stays breakable. Keeps all original bytes otherwise
+/// identical.
+fn wrap_headings(html: &str) -> String {
+    let els = top_level_elements(html);
+    let mut out = String::with_capacity(html.len() + 128);
+    let mut cursor = 0usize;
+    let mut i = 0usize;
+    while i < els.len() {
+        if !is_heading_tag(&els[i].2) {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < els.len() && is_heading_tag(&els[j].2) {
+            j += 1;
+        }
+        let next = if j < els.len() && els[j].2 != "hr" { Some(els[j].clone()) } else { None };
+        let group_start = els[i].0;
+        let heading_end = els[j - 1].1;
+        out.push_str(&html[cursor..group_start]);
+        out.push_str("<div class=\"keep-block\">");
+        out.push_str(&html[group_start..heading_end]);
+        match next {
+            Some((ns, ne, tag)) if tag == "ul" || tag == "ol" => {
+                if let Some((first, rest)) = split_list_after_first_item(&html[ns..ne]) {
+                    out.push_str(&first);
+                    out.push_str("</div>");
+                    out.push_str(&rest);
+                } else {
+                    out.push_str(&html[ns..ne]);
+                    out.push_str("</div>");
+                }
+                cursor = ne;
+                i = j + 1;
+            }
+            Some((ns, ne, _)) => {
+                out.push_str(&html[ns..ne]);
+                out.push_str("</div>");
+                cursor = ne;
+                i = j + 1;
+            }
+            None => {
+                out.push_str("</div>");
+                cursor = heading_end;
+                i = j;
+            }
+        }
+    }
+    out.push_str(&html[cursor..]);
+    out
+}
+
+/// Remove a leading YAML frontmatter block (properties such as `tags`). It is
+/// metadata, not note text, and must not appear in the exported PDF.
+fn strip_frontmatter(content: &str) -> &str {
+    let Some(first_end) = content.find('\n') else { return content; };
+    if content[..first_end].trim_end_matches('\r').trim_end() != "---" {
+        return content;
+    }
+    let mut offset = first_end + 1;
+    let mut looks_yaml = false;
+    for line in content[offset..].split_inclusive('\n') {
+        offset += line.len();
+        let raw = line.trim_end_matches(['\r', '\n']);
+        let t = raw.trim_end();
+        if t == "---" || t == "..." {
+            return if looks_yaml { &content[offset..] } else { content };
+        }
+        let trimmed = raw.trim_start();
+        if !looks_yaml && !trimmed.is_empty() && !trimmed.starts_with('#') && !raw.starts_with([' ', '\t', '-']) {
+            if let Some(colon) = raw.find(':') {
+                let key = raw[..colon].trim();
+                if !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' ')) {
+                    looks_yaml = true;
+                }
+            }
+        }
+    }
+    content
+}
+
 /// Render only the document body HTML (without <html>/<style>/scripts), with
 /// the link marks that `pdflinks` turns into PDF annotations.
 pub fn render_body(content: &str, include_title: bool, title: &str, img: &mut dyn FnMut(&str) -> Option<String>) -> (String, Vec<Mark>) {
+    let content = strip_frontmatter(content);
     let mut opts = Options::empty();
     opts.insert(Options::ENABLE_TABLES);
     opts.insert(Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS);
@@ -598,33 +942,111 @@ pub fn render_body(content: &str, include_title: bool, title: &str, img: &mut dy
     (body, marks)
 }
 
-/// Full standalone HTML for the print webview, with its link marks.
-pub fn render_html(content: &str, title: &str, include_title: bool, scale: u32, body_pad: u32, img: &mut dyn FnMut(&str) -> Option<String>) -> Rendered {
-    let (body, marks) = render_body(content, include_title, title, img);
-    let scale = scale.clamp(10, 200);
+/// User-selectable print options. Defaults reproduce the stock export.
+#[derive(Debug, Clone, Copy)]
+pub struct RenderOptions {
+    pub include_title: bool,
+    pub scale: u32,
+    pub body_pad: u32,
+    pub font_size: u32,
+    pub keep_headings: bool,
+    pub neutral_colors: bool,
+    pub page_numbers: bool,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        RenderOptions {
+            include_title: true,
+            scale: 100,
+            body_pad: 32,
+            font_size: 14,
+            keep_headings: true,
+            neutral_colors: false,
+            page_numbers: false,
+        }
+    }
+}
+
+/// Bottom space reserved for the page-number footer: the GTK page margin
+/// plus the print HTML's inner bottom padding, in millimetres. The print
+/// job also uses this as its bottom print margin, so body text stops above
+/// the footer on every page (WebKitGTK does not repeat the HTML bottom
+/// padding after a page break). WebKitGTK writes 0.8pt per layout CSS px and
+/// the padding is scaled by K.
+pub fn footer_margin_mm(margin_mm: f64, body_pad: u32, page_numbers: bool) -> f64 {
+    let pad_pt = if body_pad == 0 {
+        if page_numbers { 24.0 * 0.8 } else { 0.0 }
+    } else {
+        body_pad as f64 * K * 0.8
+    };
+    margin_mm + pad_pt * 25.4 / 72.0
+}
+
+/// Full standalone HTML for the print webview, with its link marks, using the
+/// explicit print options.
+pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) -> Option<String>, opts: &RenderOptions) -> Rendered {
+    let (body, marks) = render_body(content, opts.include_title, title, img);
+    // WebKitGTK's break-after: avoid alone can leave a heading alone at the
+    // bottom of a page when the next block fits on no part of it. Keeping the
+    // heading (or heading run) and its following block in one unbreakable
+    // wrapper moves them together, like the reference export.
+    let body = wrap_tables(&body);
+    let body = wrap_table_leads(&body);
+    let body = if opts.keep_headings { wrap_headings(&body) } else { body };
+    let scale = opts.scale.clamp(10, 200);
     let zoom_css = if scale != 100 {
         format!(".export-doc {{ zoom: {:.2}; }}", scale as f64 / 100.0)
     } else {
         String::new()
     };
+    let font_size = opts.font_size.clamp(8, 24);
+    let base_css = format!("html {{ font-size: {:.6}px; }}", font_size as f64 * K);
+    let mut doc_class = String::from("export-doc");
+    if opts.keep_headings {
+        doc_class.push_str(" keep-headings");
+    }
+    if opts.neutral_colors {
+        doc_class.push_str(" neutral-colors");
+    }
     // The right padding is 3 layout px smaller so the inline-code line breaks
     // match the reference despite WebKit's slightly wider inline-code run.
-    let pad = body_pad as f64 * K;
+    let pad = opts.body_pad as f64 * K;
     let pad_right = (pad - 3.0).max(0.0);
-    let pad_css = format!(".export-doc {{ padding: {pad:.4}px {pad_right:.4}px {pad:.4}px {pad:.4}px; }}");
+    // A page number footer sits in the bottom margin. With no page margin the
+    // body would reach the paper edge, so reserve a small bottom strip there.
+    let pad_bottom = if opts.page_numbers && opts.body_pad == 0 { pad + 24.0 } else { pad };
+    let pad_css = format!(".export-doc {{ padding: {pad:.4}px {pad_right:.4}px {pad_bottom:.4}px {pad:.4}px; }}");
     let prism = include_str!("../../ui/vendor/prism/prism.js");
     let prism_comp = include_str!("../../ui/vendor/prism/prism-components.js");
     let html = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{}</title><style>{}{}{}</style></head><body><div class=\"export-doc\">{}</div><script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script></body></html>",
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{}</title><style>{}{}{}{}</style></head><body><div class=\"{}\">{}</div><script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script></body></html>",
         esc(title),
         EXPORT_CSS,
+        base_css,
         pad_css,
         zoom_css,
+        doc_class,
         body,
         prism,
         prism_comp
     );
     Rendered { html, marks }
+}
+
+/// Full standalone HTML for the print webview, with its link marks (legacy
+/// signature: stock font size, headings kept, themed colours, no page numbers).
+pub fn render_html(content: &str, title: &str, include_title: bool, scale: u32, body_pad: u32, img: &mut dyn FnMut(&str) -> Option<String>) -> Rendered {
+    let opts = RenderOptions {
+        include_title,
+        scale,
+        body_pad,
+        font_size: 14,
+        keep_headings: true,
+        neutral_colors: false,
+        page_numbers: false,
+    };
+    render_html_with(content, title, img, &opts)
 }
 
 /// Sniff an image MIME type from bytes, then the URL extension.
@@ -779,6 +1201,7 @@ pub fn start_print_on_main(
     paper: &'static str,
     landscape: bool,
     margin_mm: f64,
+    bottom_margin_mm: f64,
     done: Box<dyn FnOnce(Result<(), String>)>,
 ) {
     use gtk::prelude::*;
@@ -878,7 +1301,7 @@ pub fn start_print_on_main(
                     setup.set_orientation(gtk::PageOrientation::Portrait);
                 }
                 setup.set_top_margin(margin_mm, gtk::Unit::Mm);
-                setup.set_bottom_margin(margin_mm, gtk::Unit::Mm);
+                setup.set_bottom_margin(bottom_margin_mm, gtk::Unit::Mm);
                 setup.set_left_margin(margin_mm, gtk::Unit::Mm);
                 setup.set_right_margin(margin_mm, gtk::Unit::Mm);
                 op.set_page_setup(&setup);
@@ -941,6 +1364,7 @@ pub fn start_print_on_main(
     _paper: &'static str,
     _landscape: bool,
     _margin_mm: f64,
+    _bottom_margin_mm: f64,
     done: Box<dyn FnOnce(Result<(), String>)>,
 ) {
     done(Err("PDF export is not available on this platform".into()));
@@ -1011,6 +1435,77 @@ mod tests {
     }
 
     #[test]
+    fn render_options_apply_font_flags_and_footer_space() {
+        let mut img = |_u: &str| None::<String>;
+        let opts = RenderOptions {
+            include_title: true,
+            scale: 100,
+            body_pad: 0,
+            font_size: 18,
+            keep_headings: true,
+            neutral_colors: true,
+            page_numbers: true,
+        };
+        let r = render_html_with("# T\n\n[x](https://e.com)", "T", &mut img, &opts);
+        assert!(r.html.contains("html { font-size: 16.875000px; }"), "font size scales the base: {}", r.html);
+        assert!(r.html.contains("<div class=\"export-doc keep-headings neutral-colors\">"));
+        assert!(r.html.contains(".export-doc.keep-headings h1"));
+        assert!(r.html.contains(".export-doc.neutral-colors a { color: #000; }"));
+        assert!(r.html.contains("padding: 0.0000px 0.0000px 24.0000px 0.0000px"), "footer strip when margin is None");
+
+        let opts = RenderOptions {
+            include_title: false,
+            scale: 100,
+            body_pad: 32,
+            font_size: 14,
+            keep_headings: false,
+            neutral_colors: false,
+            page_numbers: false,
+        };
+        let r = render_html_with("hello", "T", &mut img, &opts);
+        assert!(r.html.contains("html { font-size: 13.125000px; }"), "default size matches the reference");
+        assert!(r.html.contains("<div class=\"export-doc\">"), "no optional classes when off");
+        assert!(!r.html.contains("<div class=\"export-doc keep-headings") && !r.html.contains("<div class=\"export-doc neutral-colors"));
+        assert!(r.html.contains("padding: 30.0000px 27.0000px 30.0000px 30.0000px;"));
+
+        let opts = RenderOptions { font_size: 99, ..RenderOptions::default() };
+        let r = render_html_with("hello", "T", &mut img, &opts);
+        assert!(r.html.contains("html { font-size: 22.500000px; }"), "font size clamps to 24");
+        let opts = RenderOptions { font_size: 1, ..RenderOptions::default() };
+        let r = render_html_with("hello", "T", &mut img, &opts);
+        assert!(r.html.contains("html { font-size: 7.500000px; }"), "font size clamps to 8");
+        assert!(r.html.contains("<div class=\"export-doc keep-headings\">"), "headings kept by default");
+    }
+
+    #[test]
+    fn keep_headings_wraps_heading_with_next_block() {
+        let mut img = |_u: &str| None::<String>;
+        let md = "## Titolo\n\nParagrafo\n\n## Elenco\n\n- uno\n- due\n\n## Fine";
+        let opts = RenderOptions { include_title: false, keep_headings: true, ..RenderOptions::default() };
+        let r = render_html_with(md, "T", &mut img, &opts);
+        assert!(
+            r.html.contains("<div class=\"keep-block\"><h2>Titolo</h2><p>Paragrafo</p></div>"),
+            "heading and following paragraph move together: {}",
+            r.html
+        );
+        assert!(
+            r.html.contains("<div class=\"keep-block\"><h2>Elenco</h2><ul class=\"list-head\"><li>uno</li></ul></div><ul class=\"list-continue\"><li>due</li></ul>"),
+            "heading stays with the first list item and the rest can flow: {}",
+            r.html
+        );
+        assert!(r.html.contains("<div class=\"keep-block\"><h2>Fine</h2></div>"), "trailing heading still wrapped: {}", r.html);
+        assert!(r.html.contains(".keep-block { break-inside: avoid; page-break-inside: avoid; }"), "wrapper style: {}", r.html);
+        let code = "## Codice\n\n```html\n<div>x</div>\n```";
+        let r = render_html_with(code, "T", &mut img, &opts);
+        assert!(r.html.contains("<div class=\"keep-block\"><h2>Codice</h2><pre class=\"language-html\"><code class=\"language-html\">&lt;div&gt;x&lt;/div&gt;"), "code block stays with heading");
+
+        let opts = RenderOptions { include_title: false, keep_headings: false, ..RenderOptions::default() };
+        let r = render_html_with(md, "T", &mut img, &opts);
+        assert!(!r.html.contains("<div class=\"keep-block\">"), "no wrapper when headings are not kept: {}", r.html);
+        assert!(!r.html.contains("<div class=\"export-doc keep-headings"), "no keep-headings class on the document");
+    }
+
+    #[test]
     fn nested_ordered_sublist_is_indented_not_inline() {
         let mut img = |_u: &str| None::<String>;
         let (h, _) = render_body("1. Uno\n2. Due\n   3. Tre\n   4. Quattro\n5. Cinque", false, "t", &mut img);
@@ -1018,5 +1513,64 @@ mod tests {
         assert!(h.contains("<ol start=\"3\"><li>Tre</li><li>Quattro</li></ol></li>"), "{h}");
         assert!(h.contains("Cinque"), "{h}");
         assert!(!h.contains("Due\n3. Tre"), "{h}");
+    }
+
+    #[test]
+    fn split_list_keeps_first_item_and_ordered_numbering() {
+        let ul = "<ul><li>uno<ul><li>sub</li></ul></li><li>due</li><li>tre</li></ul>";
+        let (first, rest) = split_list_after_first_item(ul).unwrap();
+        assert_eq!(first, "<ul class=\"list-head\"><li>uno<ul><li>sub</li></ul></li></ul>");
+        assert_eq!(rest, "<ul class=\"list-continue\"><li>due</li><li>tre</li></ul>");
+        let ol = "<ol start=\"3\"><li>tre</li><li>quattro</li></ol>";
+        let (first, rest) = split_list_after_first_item(ol).unwrap();
+        assert_eq!(first, "<ol start=\"3\" class=\"list-head\"><li>tre</li></ol>");
+        assert_eq!(rest, "<ol start=\"4\" class=\"list-continue\"><li>quattro</li></ol>");
+        let ol = "<ol><li>uno</li><li>due</li></ol>";
+        let (first, rest) = split_list_after_first_item(ol).unwrap();
+        assert_eq!(first, "<ol class=\"list-head\"><li>uno</li></ol>");
+        assert_eq!(rest, "<ol start=\"2\" class=\"list-continue\"><li>due</li></ol>");
+        assert!(split_list_after_first_item("<ul><li>solo</li></ul>").is_none());
+        assert!(split_list_after_first_item("<p>no</p>").is_none());
+    }
+
+    #[test]
+    fn tables_get_an_unbreakable_wrapper_and_lead_paragraph() {
+        let mut img = |_u: &str| None::<String>;
+        let md = "## Tabelle\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nSpiegazione:\n\n| C | D |\n|---|---|\n| 3 | 4 |";
+        let r = render_html_with(md, "T", &mut img, &RenderOptions::default());
+        assert!(r.html.contains("<div class=\"table-block\"><table>"), "table wrapped: {}", r.html);
+        assert!(r.html.contains("</table></div>"), "wrapper closed: {}", r.html);
+        assert!(
+            r.html.contains("<div class=\"keep-block\"><p>Spiegazione:</p><div class=\"table-block\"><table>"),
+            "lead paragraph stays with the table: {}",
+            r.html
+        );
+        assert!(r.html.contains(".table-block { break-inside: avoid; page-break-inside: avoid; }"));
+        assert!(r.html.contains("table { border-collapse: collapse; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; }"), "table keeps the same gap before and after, also under a lead paragraph: {}", r.html);
+    }
+
+    #[test]
+    fn frontmatter_tags_are_not_exported() {
+        let mut img = |_u: &str| None::<String>;
+        let md = "---\ntags:\n  - materia/storia-dell-arte\n  - anno/iii-liceo\n---\n## Titolo\n\nTesto";
+        let r = render_html_with(md, "T", &mut img, &RenderOptions::default());
+        assert!(!r.html.contains("materia/storia-dell-arte"), "tags hidden: {}", r.html);
+        assert!(!r.html.contains("tags:"), "metadata key hidden: {}", r.html);
+        assert!(r.html.contains("<h2>Titolo</h2>"), "body kept: {}", r.html);
+        let mut img = |_u: &str| None::<String>;
+        let no_fm = render_html_with("---\n\nTesto", "T", &mut img, &RenderOptions::default());
+        assert!(no_fm.html.contains("<hr>"), "a thematic break is not frontmatter");
+        assert!(no_fm.html.contains("Testo"));
+        let rules = render_html_with("---\n\nTesto\n\n---", "T", &mut img, &RenderOptions::default());
+        assert!(rules.html.contains("Testo"), "two thematic breaks are not frontmatter: {}", rules.html);
+    }
+
+    #[test]
+    fn footer_margin_covers_page_margin_and_body_padding() {
+        let normal = margin_setup("Normal").1;
+        let m = footer_margin_mm(normal, 32, true);
+        assert!((m - (normal + 8.4667)).abs() < 0.01, "Normal footer space: {m}");
+        let none = footer_margin_mm(0.0, 0, true);
+        assert!((none * 72.0 / 25.4 / 2.0 - 9.6).abs() < 0.01, "reserved strip for no margin: {none}");
     }
 }
