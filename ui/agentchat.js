@@ -72,6 +72,7 @@
     if (b) b.hidden = !enabled;
     if (!enabled && visible() && typeof setPane === "function") setPane("files");
     if (enabled && visible()) paint();
+    try { if (window.__osPluginSettings) window.__osPluginSettings.tabsChanged(); } catch (_) {}   // the Core plugins nav group lists Settings › Agent while on
     census();
     return cfg;
   }
@@ -323,7 +324,7 @@
     const row = el("div", "agc-frow");
     const sel = el("select", "agc-model"); sel.title = tr("agc-model", "Model for this session");
     const ms = models();
-    if (!ms.length) { const o = el("option", "", tr("agc-no-models", "No models: Settings › Agent")); o.value = ""; sel.appendChild(o); sel.disabled = true; }
+    if (!ms.length) { const o = el("option", "", tr("agc-no-models", "No models configured")); o.value = ""; sel.appendChild(o); sel.disabled = true; }
     const curM = modelByName(s.model) || defModel();
     for (const m of ms) { const o = el("option", "", m.name); o.value = m.id; if (curM && m.id === curM.id) o.selected = true; sel.appendChild(o); }
     sel.disabled = sel.disabled || s.running;

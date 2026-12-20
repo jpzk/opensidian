@@ -270,6 +270,39 @@ pub(crate) async fn agentchat_key_clear(win: tauri::Window, v: tauri::State<'_, 
     Ok(report(&vk, &p).await)
 }
 
+/// GET {base}/models through `t` (the key, if any, as Bearer): the sorted, unique model ids
+pub(crate) fn fetch_models(t: &dyn super::net::Transport, base: &str, key: Option<&keys::Key>) -> Result<Vec<String>, String> {
+    let mut body = Vec::new();
+    let cancel = super::net::Cancel::new();
+    let req = super::net::Req { url: format!("{}/models", base.trim_end_matches('/')), key, body: None };
+    let mut sink = |c: &[u8]| -> Result<(), String> {
+        if body.len() + c.len() > 4 * 1024 * 1024 {
+            return Err("Agent: /models answer too large".into());
+        }
+        body.extend_from_slice(c);
+        Ok(())
+    };
+    t.send(&req, &cancel, &mut sink).map_err(|e| super::net::redact(&e.text(), key))?;
+    super::llm::parse_models(&body)
+}
+
+/* Settings › Agent › Models › Fetch /models: the model ids an endpoint offers (a helper for
+   typing the id; nothing is written). The base URL and key come from the stored endpoint (Rust),
+   never from the page; the key goes only to that base (net.rs rules: no redirect, redacted errors).
+   gate: core plugin on for this vault; the endpoint must be configured (cfg::norm_base checked). */
+#[tauri::command]
+pub(crate) async fn agentchat_models_fetch(v: tauri::State<'_, Vault>, endpoint: String) -> Result<Vec<String>, String> {
+    let (p, vk) = window_vault(&v)?;
+    require_on(&p)?;
+    let e = stored(&vk).endpoint(&endpoint).cloned().ok_or("agent: no such endpoint")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = keys::get(&keys::Os, &e.id)?;
+        fetch_models(&super::net::Os, &e.base, key.as_ref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,7 +337,21 @@ mod tests {
             assert!(reg.contains(&format!("agentchat::cmds::{name}")), "{name} is not registered");
             n += 1;
         }
-        assert_eq!(n, 5);
+        assert_eq!(n, 6);
+    }
+
+    #[test]
+    fn fetch_models_gets_base_slash_models_with_the_key_and_parses_ids() {
+        use super::super::net::fake::{Answer, Fake};
+        let f = Fake::new(vec![Answer::Ok(vec![br#"{"data":[{"id":"b"},{"id":"a"}]}"#.to_vec()]), Answer::Status(401, None, "bad key sk-test-123")]);
+        let k = keys::Key::for_test("sk-test-123");
+        assert_eq!(fetch_models(&f, "http://127.0.0.1:9/v1/", Some(&k)).unwrap(), vec!["a", "b"]);
+        let seen = f.seen.lock().unwrap()[0].clone();
+        assert_eq!(seen.0, "http://127.0.0.1:9/v1/models");
+        assert_eq!(seen.1.as_deref(), Some("Bearer sk-test-123"));
+        assert!(seen.2.is_none(), "a GET");
+        let e = fetch_models(&f, "http://127.0.0.1:9/v1", Some(&k)).unwrap_err();
+        assert!(e.contains("401") && !e.contains("sk-test-123"), "{e}");
     }
 
     #[test]
@@ -312,7 +359,7 @@ mod tests {
         let src = include_str!("cmds.rs");
         let body = &src[..src.find("#[cfg(test)]").unwrap()];
         assert!(!body.contains("GrantAdd { vault"), "a grant is added only by perm.rs after the native confirm");
-        for f in ["agentchat_cfg_set", "agentchat_policy_set", "agentchat_key_set", "agentchat_key_clear"] {
+        for f in ["agentchat_cfg_set", "agentchat_policy_set", "agentchat_key_set", "agentchat_key_clear", "agentchat_models_fetch"] {
             let at = body.find(&format!("fn {f}(")).unwrap();
             let head = &body[at..at + 400];
             assert!(head.contains("require_on(&p)?;"), "{f} must check the core plugin switch first");

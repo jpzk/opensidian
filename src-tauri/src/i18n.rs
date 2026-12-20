@@ -659,6 +659,41 @@ mod tests {
             assert!(!js.contains(t), "ui/agent.js calls {t}");
         }
     }
+    /* agent-core: the Agent sidebar (ui/agentchat.js) and Settings › Agent (ui/agentchat-settings.js)
+       paint every string through tr("agc-…" / "acs-…" / "agent-…", English): each id is in en (so, by
+       the key-set test, in every locale) and a plain literal fallback equals the en message. The
+       Core plugins row (ui/plugins/settings.js) is named through agc-nav / agc-core-desc. */
+    #[test]
+    fn agent_chat_strings_are_extracted() {
+        let args: &[(&str, &str)] = &[("n", "N"), ("error", "E"), ("name", "N"), ("v", "V"), ("path", "P")];
+        let (mut n, mut bad) = (0, vec![]);
+        for (file, js) in [("agentchat.js", include_str!("../../ui/agentchat.js")), ("agentchat-settings.js", include_str!("../../ui/agentchat-settings.js"))] {
+            for pre in ["agc-", "acs-", "agent-"] {
+                for part in js.split(&format!("tr(\"{pre}")).skip(1) {
+                    let Some((id, tail)) = part.split_once('"') else { continue };
+                    let id = format!("{pre}{id}");
+                    n += 1;
+                    let Some(want) = en(&id, &[]).or_else(|| format_in("en", &id, args)) else {
+                        bad.push(format!("{file} {id}: not in en"));
+                        continue;
+                    };
+                    if let Some(lit) = tail.strip_prefix(", \"") {
+                        if let Some((f, rest)) = lit.split_once('"') {
+                            if rest.starts_with(')') && !f.contains('\\') && f != want {
+                                bad.push(format!("{file} {id}: {f:?} != {want:?}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(n > 80, "only {n} strings found in the Agent UI");
+        assert!(bad.is_empty(), "{bad:?}");
+        let nav = include_str!("../../ui/plugins/settings.js");
+        assert!(nav.contains("I18N.tk(\"agc-nav\", \"Agent\")") && en("agc-nav", &[]).as_deref() == Some("Agent"));
+        let desc = en("agc-core-desc", &[]).expect("agc-core-desc in en");
+        assert!(nav.contains(&format!("\"agent-chat\": [\"Agent\", \"{desc}\"]")), "CORE_DESC agent-chat must be the en text");
+    }
     /* fold-heading: the arrow's aria-label / title and the collapsed-section marker go through
        Ed.hfTx(id, English) in ui/editor.js and ui/main.js. Every id is in en with the literal
        fallback as its text (so English stays as written), every locale translates it (not the

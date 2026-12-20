@@ -51,3 +51,11 @@
 #pane-agent .agc-send, #pane-agent .agc-stop { border: 0; border-radius: 6px; padding: 4px 8px; cursor: pointer; display: flex; background: var(--interactive-accent); color: var(--text-on-accent, #fff) }
 #pane-agent .agc-stop { background: var(--background-modifier-border); color: var(--text-normal) }
 .stab[hidden] { display: none }
+
+/* agent-core: Settings › Agent (ui/agentchat-settings.js) */
+#spage .acs-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+#spage .sinfo .acs-ctl { justify-content: flex-start; margin-top: 6px; }
+#spage .acs-in { min-width: 0; width: 12em; }
+#spage .acs-keystate { margin-top: 2px; }
+#spage .acs-prompt { font-family: var(--font-monospace, monospace); box-sizing: border-box; margin-top: 6px; }
+#spage .acs-err { margin: 0 0 8px; }
