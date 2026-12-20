@@ -1,4 +1,4 @@
-# corpus case 105 (bases-fzu Q-SUM-1). rows: Ox/u1..u4 (num 10, 20, "42", 5) + 30 sibling .base files (34 rows, see 105.meta)
+# corpus case 105 (Q-SUM-1). rows: Ox/u1..u4 (num 10, 20, "42", 5) + 30 sibling .base files (34 rows, see 105.meta)
 filters:
   and:
     - file.inFolder("Ox")

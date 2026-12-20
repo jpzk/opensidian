@@ -1,4 +1,4 @@
-# bases-fzx not-list minimal fn10
+# not-list minimal fn10
 filters:
   and:
     - 'file.inFolder("Fx")'

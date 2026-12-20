@@ -1,4 +1,4 @@
-# bases-fzx fuzz batch d 0120
+# batch d 0120
 filters:
   and:
     - 'file.name == "fx01"'

@@ -1,4 +1,4 @@
-# bases-fzx not-list minimal fn13
+# not-list minimal fn13
 filters:
   and:
     - 'file.inFolder("Fx")'

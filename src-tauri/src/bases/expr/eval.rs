@@ -322,7 +322,9 @@ pub fn js_str_to_num(s: &str) -> f64 {
         Some(x)
     };
     for (p, r) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if body.len() > 2 && body[..2].eq_ignore_ascii_case(p) { return radix(p, r).unwrap_or(f64::NAN); }
+        // byte-wise prefix test: `body[..2]` would split a multi-byte char
+        // ("a\u{feff}bc", fuzz regression bases_fuzz_regress_str_to_num_utf8)
+        if body.len() > 2 && body.as_bytes()[..2].eq_ignore_ascii_case(p.as_bytes()) { return radix(p, r).unwrap_or(f64::NAN); }
     }
     let x = if body == "Infinity" { f64::INFINITY } else {
         let ok = !body.is_empty() && body.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))
@@ -588,6 +590,16 @@ mod tests {
             ("-true", ["Unable to negate true"; 4]),
             ("-day", ["Unable to negate 2024-01-31", "Unable to negate 2024-02-29", "", ""]),
         ]);
+    }
+
+    /// fuzz regression: multi-byte chars right after the first byte must
+    /// not be sliced by the radix-prefix check
+    #[test]
+    fn bases_js_str_to_num_utf8() {
+        for s in ["a\u{feff}bc", "0\u{feff}x", "é", "0é1", "-\u{feff}1", "日本", "0x\u{feff}"] {
+            assert!(js_str_to_num(s).is_nan(), "{s:?}");
+        }
+        assert_eq!(js_str_to_num("\u{feff}0x1f\u{feff}"), 31.0);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# corpus case 150 (bases-fmt). rows: notes in Fx/
+# corpus case 150. rows: notes in Fx/
 filters:
   and:
     - file.inFolder("Fx")

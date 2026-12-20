@@ -1,4 +1,4 @@
-# bases-fzx filter fuzz fe0129
+# filter fe0129
 filters:
   and:
     - 'file.inFolder("Fx")'

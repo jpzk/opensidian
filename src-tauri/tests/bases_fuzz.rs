@@ -130,3 +130,20 @@ fn bases_yaml_fuzz_smoke() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
     assert!(ok > 500 && errs > 500, "mutations reach both outcomes (ok {ok}, errors {errs})");
 }
+
+/// Regression (fuzz smoke iteration 6036): a string holding a multi-byte
+/// char at byte 1..3 (`"a\u{feff}bc"`) reached JS ToNumber through `==`
+/// against a boolean, and the radix-prefix test sliced `body[..2]` inside
+/// the BOM → char-boundary panic. Fixed in eval::js_str_to_num (byte-wise
+/// prefix test). Runs without catch_unwind: a panic fails the test.
+#[test]
+fn bases_fuzz_regress_str_to_num_utf8() {
+    let src = "
+filters:\n  and:\n    - 'file.name == \"fx01\"'\nformulas:\n  g00673: '-(if(0 * \"10\", list(42)))'\n  g00674: 'day.round([2, 10])'\n  g00675: 'if((-([[10, 10], true]) >= (flt && lst && ''x'')), if((if(true, 0.25, 0.2)).toFixed(null.repeat(true)), if(day > 0.2, lst != \"\"), if(2 <= -3, note.num.isType(0.25), !007)), (\"a b\" * 10 <= day % 1.5.round()))'\n  g00676: 'if(list(null * \"A\"), (if(2.5, day, ok) / -[1, 1])) % if(false <= lst, false % note[\"str\"])'\n  g00677: '(((note.num     <= lst == \"a\u{feff}bc\") < 007 + false) - (min(0.25, \"-1\")).map() >= false != -2.5)'\n  g00678: '[if(-(!(3.replace())), (list(null * [0, 10]) == list(null)), !nope >= if(100, \"A\")), !10]'\n  g00679: '(max(false, note.num) + -3 / str)'\n  g00680: '((3 % null - 0) > (42 <= -3 || 10))'\n  g00681: '(007 == 1234567.891).contains(note[\"str\"] * \"42\")'\n  g00682: '((null >= 2.5 && [10, 2]) - ''x'' - false)'\n  g00683: '(if([if(3, 0.25, -3), null >= null] != ([0, 10]).toFixed(3), ((''x'' == day < 7) && 1234567.891.floor(1234567.891)), if((0.25.split() * null < 0), (0.25 < null / if(\"-1\", true, 2.5)), flt.split(0) < str)) % (if(([2, 2]).ceil(), (-2.5).repeat(true), max(\"0\", 0.5)) || note[\"str\"].isEmpty()))'\n  g00684: 'if(([2, 2]).join(007), number(null))'\nviews:\n  - type: table\n    name: F\n    order:\n      - file.name\n      - formula.g00673\n      - formula.g00674\n      - formula.g00675\n      - formula.g00676\n      - formula.g00677\n      - formula.g00678\n      - formula.g00679\n      - formula.g00680\n      - formula.g00681\n      - formula.g00682\n      - formula.g00683\n      - formula.g00684\n
+";
+    let def = parse_base(src).expect("regression input parses");
+    let files = fx_files();
+    let table = FileTable::new(&files, jiff::tz::TimeZone::UTC, NOW_MS);
+    let r = run_view(&table, &def, 0, Some("Fx/fx01.md"), DateStyle::Locale).expect("table");
+    assert!(!r.lines.is_empty());
+}

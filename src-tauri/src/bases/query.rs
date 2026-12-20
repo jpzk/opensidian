@@ -50,7 +50,7 @@ pub struct FileTable {
     tz: TimeZone,
     now: f64,
     /// pinned property types (`types.json` equivalent): name -> type, e.g.
-    /// `ok` -> `checkbox` (SPEC §6.1 FZ-NEWVER-15: the corpus pins the type)
+    /// `ok` -> `checkbox` (SPEC §6.1 v2: the corpus pins the type)
     types: HashMap<String, String>,
 }
 

@@ -2,7 +2,7 @@
 // opensidian, a vault-compatible markdown notes app.
 // Copyright (C) 2026 Jendrik Poloczek
 /* bases — the Bases core engine (P1): .base YAML parser, schema, expression
-   language, query engine, html sanitiser (SPEC recon/bases §4.2).
+   language, query engine, html sanitiser (SPEC §4.2).
 
    SELF-CONTAINED: this module tree uses NO Tauri APIs and NO file-system,
    network or child-process APIs of std (the P1 acceptance greps the tree for

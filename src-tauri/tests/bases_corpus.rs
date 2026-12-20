@@ -3,7 +3,7 @@
 //! tests/bases_corpus/INDEX.tsv, compared against the `golden` column. The corpus
 //! is our own black-box observation of the reference app (inputs + rendered
 //! outputs), copied and scrubbed by tests/bases_sync_corpus.sh; SOURCE pins
-//! the copy (harness commit + sha256 of every file) and `bases_src_sha256_list`
+//! the copy (source commit + sha256 of every file) and `bases_src_sha256_list`
 //! recomputes it, so a hand-edited or stale corpus fails the suite.
 
 use std::path::PathBuf;
@@ -21,10 +21,10 @@ fn sha256_hex(b: &[u8]) -> String {
 fn bases_src_sha256_list() {
     let root = corpus();
     let src = std::fs::read_to_string(root.join("SOURCE")).unwrap();
-    assert!(src.lines().any(|l| l.starts_with("harness: ") && l.split_whitespace().any(|w| w.len() == 40 && w.bytes().all(|c| c.is_ascii_hexdigit()))),
-        "SOURCE names the harness commit");
+    assert!(src.lines().any(|l| l.starts_with("source-commit: ") && l.split_whitespace().any(|w| w.len() == 40 && w.bytes().all(|c| c.is_ascii_hexdigit()))),
+        "SOURCE names the source commit");
     let mut listed = Vec::new();
-    for l in src.lines().filter(|l| !l.starts_with('#') && !l.starts_with("harness: ") && !l.is_empty()) {
+    for l in src.lines().filter(|l| !l.starts_with('#') && !l.starts_with("source-commit: ") && !l.is_empty()) {
         let (sum, path) = l.split_once("  ").expect("sha256sum line");
         let got = sha256_hex(&std::fs::read(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}")));
         assert_eq!(got, sum, "sha256 of {path} differs from SOURCE");
@@ -178,7 +178,7 @@ fn run_case_as(id: &str, berlin181: bool) -> Result<(), String> {
     let tz = jiff::tz::TimeZone::get(&tzname).map_err(|e| format!("tz {tzname}: {e}"))?;
     let (files, this) = world(id, &base);
     let mut table = FileTable::new(&files, tz, PROBED_MS);
-    // SPEC §6.1 v2 (FZ-NEWVER-15): the corpus vault pins `ok` as a checkbox
+    // SPEC §6.1 v2: the corpus vault pins `ok` as a checkbox
     // (a types.json entry) instead of relying on stock type inference; `lst`
     // is text-typed the same way (0165 shows its lists as JSON text)
     table.set_types([("ok", "checkbox"), ("lst", "text")].into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect());

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* bases/html.rs — html() values (BASES-FMT-22) through the D-2 allow-list
-   sanitiser (SPEC recon/bases §3 D-2).
+   sanitiser (SPEC §3 D-2).
 
    Deny by default. A single linear pass tokenises the fragment (no DOM, no
    recursion); the output is RE-SERIALISED from the tokens, never copied from
