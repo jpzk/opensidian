@@ -62,6 +62,25 @@ struct Snapshot {
     files: BTreeMap<String, Ent>,
     gen: u64,
     types: HashMap<String, String>,
+    /// goal bases-p2b perf: the vault's own inotify walk gate (watcher.rs) — a fresh query rescans
+    /// only when a vault event arrived since the last walk (or the gate cannot tell: polling)
+    gate: crate::watcher::Gate,
+    walked: Option<std::time::Instant>,
+    /// wall clock (ms) at the start of the last walk: an entry whose mtime is not clearly older is
+    /// "racily clean" (git): a same-size rewrite inside the mtime granularity would look unchanged,
+    /// so it is re-read and compared by bytes on the next walk
+    walk_ms: i64,
+}
+
+/// a fresh query walks at least this often even when the gate saw nothing (a mount that does not
+/// deliver inotify still converges) — the note watcher's SAFETY_TICKS × TICK_MS
+const RESCAN_MAX: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// mtime granularity margin for the racy-clean re-read (coarse fs clocks: ext4 jiffies, FAT 2 s)
+const RACY_MS: i64 = 2000;
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
 fn is_md(p: &str) -> bool {
@@ -94,6 +113,27 @@ fn walk(root: &Path) -> Vec<(String, u64)> {
 }
 
 impl Snapshot {
+    /// the fresh-query rescan (goal bases-p2b perf: the stat walk of 5000 notes was ~40 ms of every
+    /// open). Walks when the walk gate saw a vault event since the last walk (a dir rename re-arms
+    /// it and walks), on the first call, or after RESCAN_MAX. The gate skips dot names, so the
+    /// property types (config dir) are compared on their own — one small read.
+    fn refresh_if_moved(&mut self, root: &Path, counter: &mut u64) -> bool {
+        let moved = self.gate.wants_walk(root); // always asked: it drains its queue
+        let stale = self.walked.is_none_or(|t| t.elapsed() >= RESCAN_MAX);
+        if moved || stale || self.gen == 0 {
+            self.walked = Some(std::time::Instant::now());
+            return self.refresh(root, counter);
+        }
+        let types: HashMap<String, String> = crate::props::types_in(root).into_iter().collect();
+        if types != self.types {
+            self.types = types;
+            *counter += 1;
+            self.gen = *counter;
+            return true;
+        }
+        false
+    }
+
     /// rescan `root`; when anything changed (or on the first scan) the
     /// snapshot takes the next value of the process-wide `counter`, so a
     /// generation never repeats across vaults. Returns whether it changed.
@@ -105,6 +145,8 @@ impl Snapshot {
             if changed { *counter += 1; self.gen = *counter; }
             return changed;
         };
+        let racy_before = self.walk_ms - RACY_MS;
+        self.walk_ms = now_ms();
         let mut next = BTreeMap::new();
         let mut changed = false;
         for (p, len) in walk(root) {
@@ -115,8 +157,19 @@ impl Snapshot {
             }
             let old = self.files.remove(&p);
             let same = old.as_ref().map(|o| o.size == st.size && o.mtime == st.mtime_ms && o.ctime == st.ctime_ms).unwrap_or(false);
-            let ent = if same {
+            let racy = same && old.as_ref().is_some_and(|o| o.mtime.max(o.ctime) >= racy_before);
+            let ent = if same && !racy {
                 old.unwrap()
+            } else if racy {
+                let mut o = old.unwrap();
+                if o.bytes.is_some() {
+                    let now = v.read(rel, NOTE_MAX).unwrap_or_default();
+                    if o.bytes.as_deref() != Some(&now[..]) {
+                        changed = true;
+                        o.bytes = Some(now);
+                    }
+                }
+                o
             } else {
                 changed = true;
                 let bytes = if is_md(&p) { Some(v.read(rel, NOTE_MAX).unwrap_or_default()) } else { None };
@@ -489,7 +542,7 @@ pub fn warm(root: &Path, tz: &str, now_ms: f64, rescan: bool) -> J {
     }
     let snap = snaps.get_mut(root).unwrap();
     if rescan || snap.gen == 0 {
-        snap.refresh(root, counter);
+        snap.refresh_if_moved(root, counter);
     }
     let built = TABLE.with(|c| !c.borrow().as_ref().is_some_and(|x| x.gen == snap.gen && x.tz == tz && x.root == root));
     with_table(root, snap, tz, now_ms, |_| ());
@@ -508,7 +561,7 @@ pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
     }
     let snap = snaps.get_mut(root).unwrap();
     if a.fresh || snap.gen == 0 {
-        snap.refresh(root, counter);
+        snap.refresh_if_moved(root, counter);
     }
     let gen = snap.gen;
     let o = handles.get_mut(&a.handle).ok_or("base handle closed")?;
@@ -721,6 +774,15 @@ mod tests {
         fs::rename(d.join("L"), d.join("M/L")).unwrap();
         assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 0);
         fs::rename(d.join("M/L"), d.join("L")).unwrap();
+        assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 4);
+        // the walk gate: a fresh query with no vault event since the last walk keeps the snapshot
+        let g1 = query(&d, &ask(h, None, 0, 10)).unwrap()["gen"].clone();
+        let g2 = query(&d, &ask(h, None, 0, 10)).unwrap()["gen"].clone();
+        assert_eq!(g1, g2, "no event -> no rescan, same snapshot");
+        fs::write(d.join("L/a.md"), "---\nstatus: done\n---\n").unwrap();
+        let q = query(&d, &ask(h, None, 0, 10)).unwrap();
+        assert!(q["gen"] != g2 && q["count"] == 3, "an edit is an event -> rescan: {q}");
+        fs::write(d.join("L/a.md"), "---\nstatus: todo\n---\n").unwrap();
         assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 4);
         close(h);
         // bases_warm: builds once per snapshot generation, a rescan after a change builds again

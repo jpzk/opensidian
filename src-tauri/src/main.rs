@@ -2259,7 +2259,8 @@ fn bases_open(v: State<Vault>, path: String, handle: Option<u64>) -> Result<serd
 fn bases_query(v: State<Vault>, handle: u64, view: Option<String>, this: Option<String>, from: usize, to: usize, search: Option<String>, tz: Option<String>, fresh: Option<bool>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
-    basescmd::query(&root, &basescmd::Ask {
+    let fresh = fresh.unwrap_or(false);
+    let r = basescmd::query(&root, &basescmd::Ask {
         handle,
         view: view.as_deref(),
         this: this.as_deref(),
@@ -2267,10 +2268,18 @@ fn bases_query(v: State<Vault>, handle: u64, view: Option<String>, this: Option<
         to,
         search: search.as_deref().unwrap_or(""),
         tz: tz.as_deref().unwrap_or("UTC"),
-        fresh: fresh.unwrap_or(false),
+        fresh,
         now_ms,
         remote_ok: basesnet::allowed(&cfg_value(), &plugins::trust_key(&root)),
-    })
+    });
+    if fresh && census::on() {
+        // harness probe (baseslive): every fresh (open / live) query, its snapshot generation and count
+        match &r {
+            Ok(j) => eprintln!("[bases] query fresh h={handle} gen={} count={}", j["gen"], j["count"]),
+            Err(e) => eprintln!("[bases] query fresh h={handle} err={e}"),
+        }
+    }
+    r
 }
 
 /// Bases P2 (SPEC §4.7 warm index, goal bases-p2b): build the parsed table of the vault snapshot
@@ -10661,7 +10670,20 @@ fn spawn_watcher(app: tauri::AppHandle) {
             std::thread::sleep(std::time::Duration::from_millis(watcher::TICK_MS));
             let change = watch_tick(&app.state::<Vault>(), &mut prev);
             if !change.is_empty() {
-                let _ = app.emit("vault-changed", &change);
+                if census::on() {
+                    // harness probe (baseslive): what each tick told the UI, one line per emit
+                    let f = &change.files;
+                    eprintln!(
+                        "[watch] vault-changed +{} -{} ~{} >{} files +{} -{} ~{} >{} first={:?}",
+                        change.added.len(), change.removed.len(), change.modified.len(), change.renamed.len(),
+                        f.added.len(), f.removed.len(), f.modified.len(), f.renamed.len(),
+                        change.added.first().or(change.removed.first()).or(f.added.first())
+                    );
+                }
+                let r = app.emit("vault-changed", &change);
+                if r.is_err() {
+                    eprintln!("[watch] vault-changed emit failed: {r:?}");
+                }
             }
         }
     });
@@ -20133,6 +20155,47 @@ mod vaultbleed_tests {
         let ch2 = watch_tick(&v, &mut prev);
         assert!(ch2.is_empty(), "a steady tick reports nothing: {ch2:?}");
         let _ = (fs::remove_dir_all(&a), fs::remove_file(&out));
+    }
+
+    /* Bases P2 baseslive folder-move (g1-r3f: L2 -> L back produced no vault-changed, [vc:5] frozen):
+       a folder renamed away and back reports BOTH halves, every round, and once more when the
+       move-back lands in the same tick window as the move (both renames before one tick). */
+    #[test]
+    fn bases_watcher_folder_move_and_back() {
+        let a = mk("dirmvw", &[("top", "t\n")]);
+        fs::create_dir_all(a.join("L")).unwrap();
+        for (n, s) in [("b", "todo"), ("e", "todo"), ("z", "done")] {
+            fs::write(a.join(format!("L/{n}.md")), format!("---\nstatus: {s}\n---\n# {n}\n")).unwrap();
+        }
+        fs::write(a.join("L/g.txt"), "plain\n").unwrap();
+        fs::write(a.join("live.base"), "views:\n  - type: table\n    name: All\n").unwrap();
+        let v = vault_at(&a);
+        let mut prev = None;
+        watch_tick(&v, &mut prev); // baseline
+        let tick = |prev: &mut Option<(PathBuf, watcher::Snapshot)>| {
+            for _ in 0..40 {
+                let c = watch_tick(&v, prev);
+                if !c.is_empty() {
+                    return c;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            watcher::Change::default()
+        };
+        let notes = |c: &watcher::Change| [c.added.clone(), c.removed.clone(), c.renamed.iter().flat_map(|(x, y)| [x.clone(), y.clone()]).collect()].concat();
+        for round in 0..3 {
+            fs::rename(a.join("L"), a.join("L2")).unwrap();
+            let c = tick(&mut prev);
+            assert!(notes(&c).iter().any(|n| n.starts_with("L2/")), "round {round} L -> L2 not reported: {c:?}");
+            assert!(c.files.added.iter().chain(c.files.renamed.iter().map(|r| &r.1)).any(|p| p == "L2/g.txt"), "round {round} L -> L2 g.txt: {c:?}");
+            fs::rename(a.join("L2"), a.join("L")).unwrap();
+            let c = tick(&mut prev);
+            assert!(notes(&c).iter().any(|n| n.starts_with("L/")), "round {round} L2 -> L (back) not reported: {c:?}");
+            assert!(c.files.added.iter().chain(c.files.renamed.iter().map(|r| &r.1)).any(|p| p == "L/g.txt"), "round {round} L2 -> L g.txt: {c:?}");
+            let steady = watch_tick(&v, &mut prev);
+            assert!(steady.is_empty(), "round {round}: a steady tick reports nothing: {steady:?}");
+        }
+        let _ = fs::remove_dir_all(&a);
     }
 
     /* media CVR-B-063 flake: the canvas "Create new note" button makes
