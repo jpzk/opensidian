@@ -23,6 +23,54 @@ pub fn ensure_pdf_extension(p: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// The user's Downloads directory (respects XDG user-dirs on Linux).
+/// Falls back to `$HOME/Downloads`, then `$HOME`.
+pub fn downloads_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(p) = xdg_download_dir() {
+            if p.is_dir() {
+                return p;
+            }
+        }
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from));
+    if let Some(h) = home {
+        let dl = h.join("Downloads");
+        if dl.is_dir() {
+            return dl;
+        }
+        return h;
+    }
+    PathBuf::new()
+}
+
+#[cfg(target_os = "linux")]
+fn xdg_download_dir() -> Option<PathBuf> {
+    let cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    let txt = std::fs::read_to_string(cfg.join("user-dirs.dirs")).ok()?;
+    parse_xdg_download_dir(&txt, Path::new(&std::env::var_os("HOME")?))
+}
+
+#[cfg(target_os = "linux")]
+fn parse_xdg_download_dir(txt: &str, home: &Path) -> Option<PathBuf> {
+    for line in txt.lines() {
+        let line = line.trim();
+        let Some(val) = line.strip_prefix("XDG_DOWNLOAD_DIR=") else { continue };
+        let val = val.trim().trim_matches('"');
+        if let Some(rest) = val.strip_prefix("$HOME") {
+            let rest = rest.trim_start_matches('/');
+            return Some(if rest.is_empty() { home.to_path_buf() } else { home.join(rest) });
+        }
+        if val.starts_with('/') {
+            return Some(PathBuf::from(val));
+        }
+    }
+    None
+}
+
 /// Show the native save dialog, modal to `win`. Ok(None) when the user
 /// cancelled. `dir` is where it opens, `name` the suggested file name.
 pub fn save_dialog(win: &tauri::Window, title: &str, accept: &str, dir: &Path, name: &str) -> Result<Option<PathBuf>, String> {
@@ -294,6 +342,16 @@ mod tests {
         assert_eq!(ensure_pdf_extension(Path::new("/a/note.pdf")), PathBuf::from("/a/note.pdf"));
         assert_eq!(ensure_pdf_extension(Path::new("/a/note.PDF")), PathBuf::from("/a/note.PDF"));
         assert_eq!(ensure_pdf_extension(Path::new("/a/note.v1")), PathBuf::from("/a/note.v1.pdf"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn xdg_download_dir_is_read_from_user_dirs() {
+        let home = Path::new("/home/u");
+        assert_eq!(parse_xdg_download_dir("XDG_DOWNLOAD_DIR=\"$HOME/Scaricati\"\n", home), Some(PathBuf::from("/home/u/Scaricati")));
+        assert_eq!(parse_xdg_download_dir("XDG_DOWNLOAD_DIR=\"$HOME\"\n", home), Some(PathBuf::from("/home/u")));
+        assert_eq!(parse_xdg_download_dir("XDG_DOWNLOAD_DIR=\"/mnt/data/downloads\"\n", home), Some(PathBuf::from("/mnt/data/downloads")));
+        assert_eq!(parse_xdg_download_dir("XDG_DESKTOP_DIR=\"$HOME/Desktop\"\n", home), None);
     }
 
     #[cfg(target_os = "linux")]

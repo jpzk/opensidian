@@ -82,7 +82,7 @@ fn menu_icon_registry_covers_every_requested_mapping() {
         ("fileVersionHistory", "history"), ("rename", "edit-3"), ("delete", "trash-2"),
         ("readingView", "book-open"), ("sourceMode", "code-2"), ("splitRight", "separator-vertical"),
         ("splitDown", "separator-horizontal"), ("moveFileTo", "folder-tree"), ("backlinksInDocument", "link"),
-        ("mergeFile", "git-merge"), ("addFileProperty", "plus-circle"), ("exportPdf", "file-down"),
+        ("mergeFile", "git-merge"), ("addFileProperty", "plus-circle"), ("exportPdf", "file-plus"),
         ("find", "file-search"), ("replace", "file-search"), ("findAndReplace", "file-search"),
         ("copyPath", "clipboard"), ("openLinkedView", "link"), ("revealFileInNavigation", "folder-open"),
         ("addLink", "link"), ("addExternalLink", "external-link"), ("format", "paintbrush"),
