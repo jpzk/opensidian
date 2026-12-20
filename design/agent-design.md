@@ -227,7 +227,9 @@ agentChat: {
 
 Commands (src/agentchat/cmds.rs): `agentchat_cfg_get` (read, vault from the
 window), `agentchat_cfg_set`, `agentchat_policy_set`, `agentchat_key_set`,
-`agentchat_key_clear`. Every write needs the core plugin on for the calling
+`agentchat_key_clear`, `agentchat_models_fetch` (GET {base}/models of a STORED
+endpoint with its keyring key; nothing written). The page is ui/agentchat-settings.js
+(pane id `agentchat`; the MCP pane keeps `agent`). Every write needs the core plugin on for the calling
 window's vault (Rust reads core-plugins.json). Native confirm
 (`consent::Kind::AgentChat`, title "opensidian: allow Agent change?", default
 Cancel) before: every tool-policy change (up and down, as MCP), "own session
