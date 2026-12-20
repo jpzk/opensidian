@@ -16,6 +16,8 @@ Design and threat model: design/agent-design.md.
            the sessions folder write-protected, the inline-permission seam (Ask)
 - perm.rs:  inline permissions: Rust-owned pending requests (nonce, TTL, session, window,
            args hash), the answer command, Always allow behind the native confirm
+- md.rs:    sessions as markdown in the vault: file name, format (render/parse), history for the
+           model, the session list, the debounced Writer on the run's Emit seam
 */
 pub mod cfg;
 pub mod cmds;
@@ -31,3 +33,5 @@ pub mod run;
 pub mod tools;
 #[allow(dead_code)]
 pub mod perm;
+#[allow(dead_code)]
+pub mod md;
