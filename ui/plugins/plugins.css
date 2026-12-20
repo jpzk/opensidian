@@ -113,8 +113,8 @@
   text-align: start; padding: 4px 8px; padding-inline-end: 26px; min-height: 28px }
 :where(#spage, .os-plugin-modal) .setting-item-control button.dropdown::after { content: ""; position: absolute; inset-inline-end: 7px;
   top: 50%; width: 12px; height: 12px; margin-top: -6px; background: var(--text-chrome-muted);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") center / contain no-repeat }
+  -webkit-mask: var(--os-lucide-chevrons-up-down) center / contain no-repeat;   /* Lucide chevrons-up-down from the registry (ui/icons.js LUCIDE_CSS) */
+  mask: var(--os-lucide-chevrons-up-down) center / contain no-repeat }
 :where(#spage, .os-plugin-modal) .setting-item-control button.mod-cta, .os-plugin-modal button.mod-cta { background: var(--bg-button-primary); color: var(--text-on-accent) }
 :where(#spage, .os-plugin-modal) .setting-item-control button.mod-warning, .os-plugin-modal button.mod-warning { color: var(--text-error) }
 :where(#spage, .os-plugin-modal) .checkbox-container { position: relative; width: 34px; height: calc(var(--toggle-s-thumb-height, 14px) + 2 * var(--toggle-s-border-width, 2px)); border-radius: 9px;

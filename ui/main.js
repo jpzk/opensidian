@@ -563,6 +563,7 @@ function rEmpty(box, msg) {
   if (id) { d.dataset.i18n = id; d.textContent = chT(id, msg); }
   box.appendChild(d);
 }
+/* BESPOKE glyph (not Lucide): the 10-grid filled disclosure triangle */
 const CHEV = '<svg viewBox="0 0 10 10" fill="currentColor"><path d="M3 1l4 4-4 4z"/></svg>';
 /* issue #315: a right pane never paints EMPTY between two refreshes. Every pane used to
    clear its box, AWAIT the backend, then rebuild — so each save-triggered refresh
@@ -1682,11 +1683,11 @@ const bmRenTok = () => (bmRenaming === null ? "" :
 function bmSync() {                        // the flat view every non-pane caller uses
   bmCache = bmTree.filter(r => r.kind === "f" && !r.path && !r.graph && !r.folder).map(r => r.name);   // issue #44/#31: a PDF, canvas, plugin-file or graph row is no note name (== list_bookmarks)
 }
-const BM_ICON_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>';
+const BM_ICON_FILE = lucideSvg("bookmark");   // the registry glyph (ui/icons.js, Lucide 1.70.0)
 // a group row carries a CHEVRON where a file row carries its bookmark glyph, at
 // the same slot and the same depth (14-saved.png). It points DOWN when expanded;
 // .bmfold on the row rotates it to point RIGHT (collapseall R1, style.css).
-const BM_ICON_GROUP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>';
+const BM_ICON_GROUP = lucideSvg("chevron-down");
 function renderBm() {
   const box = $("bmlist");
   box.textContent = "";
@@ -3280,15 +3281,15 @@ function mkGroup() {
     // (phases hdrdragwm/wmframe) — divergence recorded in the recon README.
     '<div class="tabbar workspace-tab-header-container"><div class="navbtns">' +
       '<button class="navbtn navback" title="Navigate back" disabled>' +
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button>' +
+        lucideSvg("chevron-left") + '</button>' +
       '<button class="navbtn navfwd" title="Navigate forward" disabled>' +
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg></button>' +
+        lucideSvg("chevron-right") + '</button>' +
     '</div><div class="tabs workspace-tab-header-container-inner"></div>' +
     '<button class="modebtn" hidden></button>' +   // graphhdr: born hidden — updateModeBtn shows it once a NOTE is active (a split with no tab never renders tabs)
     // graphhdr REQ-5: Obsidian's ⋮ "More options" (lucide-more-vertical) at the header's
     // right end on EVERY main-area view kind; its menu depends on the kind (hdrMenu).
     '<button class="morebtn" title="More options" aria-label="More options">' +
-      '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></button></div>' +
+      lucideSvg("ellipsis-vertical") + '</button></div>' +
     '<div class="content">' +
       '<canvas class="graph" hidden></canvas>' +
       '<div class="ac" hidden></div>' +
@@ -4192,11 +4193,11 @@ function wsmRender() {
     nm.onclick = async () => { wsmClose(); await wsmLoad(n); };
     const rn = document.createElement("button");
     rn.className = "wsmbtn wsmrn"; rn.title = "Rename"; rn.setAttribute("aria-label", "Rename");
-    rn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+    rn.innerHTML = lucideSvg("pen-line");
     rn.onclick = () => { wsmRen = n; wsmRender(); updateTitle(); };
     const dl = document.createElement("button");
     dl.className = "wsmbtn wsmdel"; dl.title = "Delete"; dl.setAttribute("aria-label", "Delete");
-    dl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>';
+    dl.innerHTML = lucideSvg("trash");
     dl.onclick = () => wsmOp("delete", n);
     row.append(nm, rn, dl);
     box.appendChild(row);
@@ -4516,8 +4517,8 @@ function foldTok() {
    OUT when it is Expand (recon-collapseall Q3: a glyph flip, NO state highlight —
    the hover background every #bar button has is all Obsidian paints). Written only
    when it changes: updateTitle runs this on every census tick. */
-const CA_IN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20l5-5 5 5M7 4l5 5 5-5"/></svg>';
-const CA_OUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15l5 5 5-5M7 9l5-5 5 5"/></svg>';
+const CA_IN = lucideSvg("chevrons-down-up");
+const CA_OUT = lucideSvg("chevrons-up-down");
 function caFace(btn, lab) {
   if (!btn || btn.dataset.ca === lab) return;
   btn.dataset.ca = lab;
@@ -5614,6 +5615,7 @@ const DIS_WIN = "Missing subsystem: a second OS window — single-window tauri a
    "Live preview / Source mode" pair: Obsidian has NO Live preview row, so the ✓
    moves out of the label TEXT into a marker element (#37: the row's .menu-item-icon) and the rendered
    label set equals Obsidian's character for character (R38.10). */
+/* BESPOKE glyphs (not Lucide): ICON_PIN, ICON_LINK and the GI_SVG 16-grid glyphs below are drawn for this app */
 const ICON_PIN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"' +
   ' stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h4l-.6 4.2 2.6 2.4H3.9l2.7-2.4z"/><path d="M8 8.6V14"/></svg>';
 /* gh-icons: linked-tab mark — two interlocking rounded links, drawn for this app */
@@ -5843,8 +5845,8 @@ async function togglePin(g, tab) {      // R38.7: the flag + the tab-bar glyph; 
 }
 
 /* ---------- view modes (R8.8: livepreview / source / reading per tab) ---------- */
-const ICON_BOOK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>';
-const ICON_PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>';
+const ICON_BOOK = lucideSvg("book-open");   // the registry glyphs (ui/icons.js, Lucide 1.70.0)
+const ICON_PEN = lucideSvg("pen");
 const MODE_ABBR = { livepreview: "lp", source: "src", reading: "read" };
 const isLp = m => m === "livepreview" || m === "source";  // R12: both render in g.lp
 function caretLC(g) { return Ed.caretLC(g); }   // [line, col] of the caret in the lp view
@@ -7973,12 +7975,9 @@ function buildTree(folders, notes, canvases, others) {
    spans (.tg) instead of padding math. Row height fixed 31px in CSS — the
    full smoke suite clicks tree rows at pitch 31 (sub=82), do not change it. */
 const TREE_CHEV =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"' +
-  ' stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+  lucideSvg("chevron-right", 2.5);
 const TREE_FOLDER =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
-  ' stroke-linecap="round" stroke-linejoin="round">' +
-  '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  lucideSvg("folder");
 const treeGuides = d => '<span class="tg"></span>'.repeat(d);
 /* #106: a big vault builds tens of thousands of rows at boot, and parsing the same innerHTML string
    once per row was most of that build. Each row shape is parsed ONCE per (kind, depth) and the row is
@@ -10233,7 +10232,7 @@ var cvRibbonBtn = (() => {   // var: canvasTok may run before this line
   b.id = "cvribbonbtn";
   b.title = "Create new canvas";
   b.setAttribute("aria-label", "Create new canvas");
-  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/><path d="M10 6h4a3 3 0 0 1 3 3v4"/></svg>';
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/><path d="M10 6h4a3 3 0 0 1 3 3v4"/></svg>';   // BESPOKE glyph (not Lucide), drawn for this app
   b.hidden = true;
   b.addEventListener("click", () => cmdNewCanvas(cvNewCanvasFolder()));
   rb.appendChild(b);
@@ -10360,7 +10359,7 @@ var wsmRibbonBtn = (() => {                 // after cvRibbonBtn in the strip: n
   b.id = "wsmribbonbtn";
   b.title = "Manage workspace layouts";
   b.setAttribute("aria-label", "Manage workspace layouts");
-  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>';
+  b.innerHTML = lucideSvg("panels-top-left");
   b.addEventListener("click", () => wsmOpenModal(false));
   rb.appendChild(b);
   return b;
@@ -10379,7 +10378,7 @@ var exRibbonBtn = (() => {                  // last in the strip, hidden while o
   b.id = "exribbonbtn";
   b.title = "Create new drawing";
   b.setAttribute("aria-label", "Create new drawing");
-  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>';
+  b.innerHTML = lucideSvg("pen-tool");
   b.hidden = true;
   b.addEventListener("click", () => cmdNewExcal());
   rb.appendChild(b);
@@ -10438,7 +10437,7 @@ let AREC = null;
     btn.id = "arribbonbtn";
     btn.title = "Start/stop recording";
     btn.setAttribute("aria-label", "Start/stop recording");
-    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
+    btn.innerHTML = lucideSvg("mic");
     btn.hidden = true;
     btn.addEventListener("click", () => { if (st.rec) stop(); else start(); });
     rb.appendChild(btn);
@@ -10601,7 +10600,7 @@ var DN = null;   // var: the census (dnTok) may run before this line
       btn.id = "dnribbonbtn";
       btn.title = "Open today's daily note";
       btn.setAttribute("aria-label", "Open today's daily note");
-      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>';
+      btn.innerHTML = lucideSvg("calendar");
       btn.hidden = true;
       btn.addEventListener("click", () => { dnOpenToday("ribbon").catch(e => console.error("[daily-notes] ribbon:", e)); });
       rb.appendChild(btn);
@@ -12591,6 +12590,7 @@ function fontRowValue(kind) {        // REQ-2
   const n = fontNames(fontVal[kind]);
   return n.length === 0 ? "" : n.length === 1 ? n[0] : n.length + " fonts";
 }
+/* BESPOKE glyphs (not Lucide): the 16-grid font-picker glyphs */
 const FSVG = {
   back: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>',
   del: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5"/></svg>',
@@ -15409,6 +15409,7 @@ function showPicker() {
 // #577: a row = name + "~"-shortened path (full path in li.dataset.path and the tooltip), an
 // "open in new window" button and a "⋮" row-menu button. Click / Enter opens; right-click,
 // the Menu key or Shift+F10 opens the row menu; F2 renames; Up/Down walk the visible rows.
+/* BESPOKE glyphs (not Lucide): the 16-grid intro-screen row glyphs */
 const P_NEWWIN_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="9" height="9" rx="1.5"/><path d="M5 5V3.5A1.5 1.5 0 0 1 6.5 2h6A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H11"/></svg>';
 const P_MORE_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3.5" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="8" cy="12.5" r="1.4"/></svg>';
 let recentGen = 0;
@@ -15779,7 +15780,7 @@ async function enterVault() {
   // vaultbleed: entered ONCE per process — there is no previous vault to tear
   // down (the session-replace path died with the in-process switch).
   if (state) throw new Error("enterVault: this process already has a vault");
-  $("vswitch").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' + vaultName(vaultPath);
+  $("vswitch").innerHTML = lucideSvg("folder") + vaultName(vaultPath);
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
   await fhRead();                    // goal fold-heading R4: app.json foldHeading BEFORE the first editor mounts (its arrows follow it)
@@ -16997,7 +16998,7 @@ function openLangMenu(anchor) {
     it.textContent = name;
     if (code === cur) {                           // an svg check, not a ✓ glyph: the ghicons census counts U+2713 as an emoji icon
       it.className = "langon";
-      const k = document.createElement("span"); k.className = "langchk"; k.innerHTML = GI_SVG('<path d="M3.5 8.5l3 3 6-7"/>');
+      const k = document.createElement("span"); k.className = "langchk"; k.innerHTML = GI_SVG('<path d="M3.5 8.5l3 3 6-7"/>');   // BESPOKE glyph (not Lucide), drawn for this app
       it.appendChild(k);
     }
     if (code !== "auto") it.lang = code;          // the right CJK glyphs for each name, whatever the page language
@@ -17323,15 +17324,15 @@ function renderHk() {
     } else for (const ch of chs) {
       const k = document.createElement("span"); k.className = "hkkey" + (conf[ch] ? " conf" : "");
       k.textContent = chordLabel(ch);
-      const x = document.createElement("span"); x.className = "hkx"; x.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>'; x.title = "Remove";
+      const x = document.createElement("span"); x.className = "hkx"; x.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>'; x.title = "Remove";   // BESPOKE glyph (not Lucide), drawn for this app
       x.onclick = () => { hkSet(c, chs.filter(y => y !== ch)); renderHk(); };
       k.appendChild(x);
       keys.appendChild(k);
     }
-    const rs = document.createElement("button"); rs.className = "hkbtn hkrestore"; rs.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v3h3"/></svg>'; rs.title = "Restore default";
+    const rs = document.createElement("button"); rs.className = "hkbtn hkrestore"; rs.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v3h3"/></svg>'; rs.title = "Restore default";   // BESPOKE glyph (not Lucide), drawn for this app
     rs.style.visibility = c.id in hkUser ? "visible" : "hidden";
     rs.onclick = () => { delete hkUser[c.id]; hkSave(); renderHk(); };
-    const add = document.createElement("button"); add.className = "hkbtn hkadd"; add.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v6M5 8h6"/></svg>'; add.title = "Customize this command";
+    const add = document.createElement("button"); add.className = "hkbtn hkadd"; add.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v6M5 8h6"/></svg>'; add.title = "Customize this command";   // BESPOKE glyph (not Lucide), drawn for this app
     add.onclick = () => { hkRec = hkRec === c.id ? null : c.id; renderHk(); };
     row.append(nm, keys, rs, add);
     list.appendChild(row);

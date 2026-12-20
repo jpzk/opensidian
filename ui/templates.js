@@ -81,7 +81,7 @@ var TPL = null;
     if (!rib) {
       rib = document.createElement("button");
       rib.id = "tplribbonbtn"; rib.type = "button";
-      rib.innerHTML = '<svg class="templater-icon" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M30 18 4 50l26 32 6-6-21-26 21-26z"/><circle cx="54" cy="30" r="8"/><circle cx="86" cy="70" r="8"/><path d="M90 22 50 82l-7-5 40-60z"/></svg>';
+      rib.innerHTML = '<svg class="templater-icon" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true"><path d="M30 18 4 50l26 32 6-6-21-26 21-26z"/><circle cx="54" cy="30" r="8"/><circle cx="86" cy="70" r="8"/><path d="M90 22 50 82l-7-5 40-60z"/></svg>';   // BESPOKE glyph (not Lucide): the Templater plugin mark, 100-grid
       rib.addEventListener("click", () => { insertTemplate().catch(e => console.error("[templater] ribbon:", e)); });
     }
     const label = tk("tpl-ribbon", "Templater");

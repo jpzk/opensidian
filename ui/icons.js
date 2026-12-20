@@ -50,6 +50,7 @@ const LUCIDE = Object.freeze({
   "book-open": '<path d="M12 5v16" /><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z" />',
   "book-open-text": '<path d="M12 5v16" /><path d="M16 13h2" /><path d="M16 9h2" /><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z" /><path d="M6 13h2" /><path d="M6 9h2" />',
   "bookmark": '<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" />',
+  "bookmark-plus": '<path d="M12 7v6" /><path d="M15 10H9" /><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" />',
   "box-select": '<path d="M5 3a2 2 0 0 0-2 2" /><path d="M19 3a2 2 0 0 1 2 2" /><path d="M21 19a2 2 0 0 1-2 2" /><path d="M5 21a2 2 0 0 1-2-2" /><path d="M9 3h1" /><path d="M9 21h1" /><path d="M14 3h1" /><path d="M14 21h1" /><path d="M3 9v1" /><path d="M21 9v1" /><path d="M3 14v1" /><path d="M21 14v1" />',
   "bug": '<path d="M12 20v-9" /><path d="M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z" /><path d="M14.12 3.88 16 2" /><path d="M21 21a4 4 0 0 0-3.81-4" /><path d="M21 5a4 4 0 0 1-3.55 3.97" /><path d="M22 13h-4" /><path d="M3 21a4 4 0 0 1 3.81-4" /><path d="M3 5a4 4 0 0 0 3.55 3.97" /><path d="M6 13H2" /><path d="m8 2 1.88 1.88" /><path d="M9 7.13V6a3 3 0 1 1 6 0v1.13" />',
   "calendar": '<path d="M8 2v3" /><path d="M16 2v3" /><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18" />',
@@ -282,6 +283,17 @@ const lucidePaths = name => {
   if (!/^(<path d="[^"<>]*" \/>)+$/.test(body)) return [];
   return Object.freeze(body.split("/>").filter(Boolean).map(p => p.slice(9, -2)));
 };
+/* a registry glyph as a bare inline <svg> (Lucide's 24 grid and attributes; no class, so the caller's CSS box is
+   unchanged) for the app chrome that used to inline its own copy (main.js headers, ribbon, tree, bookmarks).
+   sw = stroke width (default 2); extra = fixed attribute text from the caller's literal, never data. */
+const lucideSvg = (name, sw, extra) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' +
+  (Number(sw) > 0 ? Number(sw) : 2) + '" stroke-linecap="round" stroke-linejoin="round"' + (extra ? " " + extra : "") + ">" +
+  lucideBody(name) + "</svg>";
+/* a registry glyph as a CSS url() (data: URI, percent-encoded), for the stylesheet glyphs: style.css/plugins.css read
+   them as custom properties set at load (lucideHydrate below), so no geometry lives in a stylesheet. */
+const lucideDataUri = (name, stroke, sw) => 'url("data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="' + stroke + '" stroke-width="' + sw +
+  '" stroke-linecap="round" stroke-linejoin="round">' + lucideBody(name) + "</svg>") + '")';
 /* the public class-keyed view ("lucide-<name>" -> body) every renderer below and plugins/api-functions.js
    read. Derived from the frozen table above, never hand-edited. */
 const SVG_ICON = Object.freeze(Object.fromEntries(
@@ -513,3 +525,28 @@ function svgIconEl(id) {
   return s;
 }
 const snavIconEl = pane => svgIconEl(Object.prototype.hasOwnProperty.call(SNAV_ICON, pane) ? SNAV_ICON[pane] : SNAV_ICON_PLUGIN);
+/* goal icon-registry: the static chrome in index.html carries <svg data-lucide="<name>"> with no geometry; this fills
+   each one from the frozen table once, at load (the scripts run at the end of <body>, before first paint). The
+   name comes from the page's own markup and is looked up own-property-only, so an unknown name stays empty.
+   It also publishes the stylesheet glyphs (--os-lucide-*) that style.css / plugins.css draw. Guarded: the
+   JavaScriptCore test harness loads this file with a stub document. */
+const LUCIDE_CSS = Object.freeze([
+  ["--os-lucide-external-link", "external-link", "#8a8a8a", 2],   // style.css .preview a.ext (REQ-6)
+  ["--os-lucide-chevrons-up-down", "chevrons-up-down", "black", 2.5],   // plugins.css button.dropdown mask
+]);
+function lucideHydrate(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return 0;
+  let n = 0;
+  for (const el of root.querySelectorAll("svg[data-lucide]")) {
+    if (el.firstChild) continue;
+    el.innerHTML = lucideBody(el.getAttribute("data-lucide"));
+    n++;
+  }
+  return n;
+}
+if (typeof document !== "undefined" && document) {
+  lucideHydrate(document);
+  const de = document.documentElement;
+  if (de && de.style && typeof de.style.setProperty === "function")
+    for (const [prop, name, stroke, sw] of LUCIDE_CSS) de.style.setProperty(prop, lucideDataUri(name, stroke, sw));
+}
