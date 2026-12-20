@@ -40,3 +40,17 @@ other 302 probe names and the case file's name were not recorded. The runner
 (`FZX_ALL_FILES` in tests/bases_corpus.rs) synthesises them as
 `fm10.base`..`fm311.base` and `fzz-case.base` (placeholder content, names
 sorting after the viewport), so 218 + 3 + 311 + 1 = 533. Goldens unchanged.
+
+## fmt index snapshot (runner, not an override)
+
+Cases 0171 (empty file) and 0172 (`{}`) list every file (`238 results`). The
+recording ENV line reads `nfiles: 238  bases: 123`: `app.vault.getFiles()` at
+probe start held the run's 123 corpus bases and only 115 of the 218 fixture
+files (the vault on disk held 218 + 123 = 341; a later probe of the same vault
+reports 341). 238 is therefore stock's index snapshot at that moment, not a
+semantic rule. The runner (`FMT_ALL_FILES` in tests/bases_corpus.rs) models
+that snapshot: every fmt corpus base of the run (all fmt ids except 181, which
+came from a later run) at `_fmt/corpus/<n>.base`, plus the first 115 fixture
+files in `vault.times` order (which 115 were indexed was not recorded; they
+sort after the 22-row viewport of corpus bases either way). 123 + 115 = 238.
+Goldens unchanged.

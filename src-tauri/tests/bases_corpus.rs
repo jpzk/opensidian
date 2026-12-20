@@ -117,6 +117,11 @@ fn vf(p: &str, s: &str) -> VaultFile { VaultFile { path: p.into(), ctime_ms: PRO
 /// fzx cases whose view lists every vault file (count 533 in the golden)
 const FZX_ALL_FILES: [&str; 5] = ["1189", "1190", "1218", "1221", "1223"];
 
+/// fmt cases whose view lists every indexed file (count 238 in the golden)
+const FMT_ALL_FILES: [&str; 2] = ["0171", "0172"];
+/// fixture files stock had indexed at the fmt probe: nfiles 238 - 123 bases
+const FMT_SNAPSHOT_FIXTURES: usize = 238 - 123;
+
 /// world of one case: (files, this-path)
 fn world(id: &str, base: &str) -> (Vec<VaultFile>, String) {
     let n = &id[1..];
@@ -147,6 +152,31 @@ fn world(id: &str, base: &str) -> (Vec<VaultFile>, String) {
             (f, p)
         }
         "1" => { let mut f = vault_files(); let p = format!("_fz/{n}.base"); f.push(vf(&p, base)); (f, p) }
+        "0" if FMT_ALL_FILES.contains(&id) => {
+            // "all files" fmt cases (238 results). Recording ENV: `nfiles: 238
+            // bases: 123` = app.vault.getFiles() at probe start, i.e. stock had
+            // indexed all 123 corpus bases of that run but only 115 of the 218
+            // fixture files (the vault on disk held 341). The runner models that
+            // index snapshot: every fmt corpus base of the run (all fmt ids but
+            // the later-run 181) at _fmt/corpus/<n>.base + the first 115 fixture
+            // files in vault.times order (which 115 was not recorded). No golden
+            // value is changed. See overrides/README.md "fmt index snapshot".
+            let p = format!("_fmt/corpus/{n}.base");
+            let mut f: Vec<VaultFile> = vault_files().into_iter().take(FMT_SNAPSHOT_FIXTURES).collect();
+            let idx = read(&corpus().join("INDEX.tsv")).unwrap();
+            for l in idx.lines().skip(1) {
+                let mut it = l.split('\t');
+                let (cid, origin) = (it.next().unwrap(), it.next().unwrap_or(""));
+                let Some(on) = origin.strip_prefix("fmt/corpus/") else { continue };
+                if on == "181" { continue; }
+                if cid == id { f.push(vf(&p, base)); continue; }
+                let b = read(&corpus().join(format!("cases/{cid}.base"))).unwrap_or_default();
+                f.push(vf(&format!("_fmt/corpus/{on}.base"), &b));
+            }
+            let nb = f.iter().filter(|x| x.path.starts_with("_fmt/corpus/")).count();
+            assert_eq!(nb, 123, "fmt snapshot world must hold the run's 123 corpus bases");
+            (f, p)
+        }
         _ => { let mut f = vault_files(); let p = format!("_fmt/corpus/{n}.base"); f.push(vf(&p, base)); (f, p) }
     }
 }
