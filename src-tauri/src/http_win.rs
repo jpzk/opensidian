@@ -270,6 +270,10 @@ const QUERY_RETRY_AFTER: u32 = 36;
 pub fn agent_send(url: &url::Url, req: &crate::agentchat::net::Req, cancel: &crate::agentchat::net::Cancel, sink: crate::agentchat::net::Sink) -> Result<(), crate::agentchat::net::NetErr> {
     use crate::agentchat::net::{err_body, redact, NetErr, ERR_BODY_MAX, IO_TIMEOUT_S as AIO, RESP_MAX, STREAM_DEADLINE};
     let what = "Agent";
+    // the choke point, again HERE (the guard in main.rs pins it before the session): offline mode
+    // and lockdown refuse before any session or socket exists, whoever calls this
+    crate::net_allowed(what).map_err(NetErr::Refused)?;
+    crate::agentchat::net::check(url.as_str()).map_err(NetErr::Refused)?;
     let red = |e: String| NetErr::Other(redact(&e, req.key));
     let deadline = Instant::now() + STREAM_DEADLINE;
     let host = url.host_str().unwrap_or("?").to_string();

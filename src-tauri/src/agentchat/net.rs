@@ -14,7 +14,11 @@ Rules, identical on every platform:
   as it arrives (SSE), capped at RESP_MAX bytes and STREAM_DEADLINE;
 - `Cancel` stops a request from another thread: libsoup's GCancellable / killing curl abort a
   blocked read at once; on Windows the flag is checked between reads (IO_TIMEOUT bounds it).
-- crate::net_allowed (the app's offline switch) is asked before every request.
+- crate::net_allowed (the app's offline switch / lockdown) is asked before every request, before any session or
+  socket exists (`pre`; http_win::agent_send asks again; pinned by main.rs every_outbound_path_goes_through_the_choke_point);
+- SSRF (#644 rules): a non-loopback endpoint must be https, name no private/local literal (`check`) and CONNECT to a
+  public address (`connected_ok`, judged at CONNECTED before TLS on Linux). A loopback base URL is the user's explicit
+  opt-in to a local server and must connect to loopback. Residual: WinHTTP and curl judge the URL, not the connected address.
 */
 use super::keys::Key;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -116,11 +120,51 @@ pub fn check(u: &str) -> Result<url::Url, String> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err(format!("{WHAT}: no credentials in the URL"));
     }
+    // a loopback base URL is the user's explicit opt-in to a local server (Ollama, llama.cpp);
+    // every other endpoint follows the PDF-export egress rules (#644): https, no private/local literal
+    if super::cfg::loopback(&url) {
+        return match url.scheme() {
+            "https" | "http" => Ok(url),
+            _ => Err(format!("{WHAT}: https only (plain http only to this computer)")),
+        };
+    }
+    let private = match url.host() {
+        None => true,
+        Some(url::Host::Ipv4(a)) => crate::pdfexport::ip_blocked(a.into()),
+        Some(url::Host::Ipv6(a)) => crate::pdfexport::ip_blocked(a.into()),
+        Some(url::Host::Domain(d)) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            d.ends_with(".localhost")
+        }
+    };
     match url.scheme() {
-        "https" if url.host().is_some() => Ok(url),
-        "http" if super::cfg::loopback(&url) => Ok(url),
+        "https" if !private => Ok(url),
+        "https" => Err(format!("{WHAT}: refused a private/local address (only this computer may be local: localhost, 127.0.0.1, ::1)")),
         _ => Err(format!("{WHAT}: https only (plain http only to this computer)")),
     }
+}
+
+/// the address a request actually connected to (judged before TLS and before a request byte, so a
+/// DNS answer cannot rebind past `check`): a loopback base URL (the explicit local opt-in) must land
+/// on loopback; every other endpoint must land on a public address (crate::pdfexport::ip_blocked).
+/// Unknown => refused.
+pub fn connected_ok(url: &url::Url, addr: Option<&str>) -> Result<(), String> {
+    let a = addr.ok_or_else(|| format!("{WHAT}: connected address unknown"))?;
+    let ip: std::net::IpAddr = a
+        .parse()
+        .or_else(|_| a.parse::<std::net::SocketAddr>().map(|s| s.ip()))
+        .map_err(|_| format!("{WHAT}: unparsable connected address {a:?}"))?;
+    let ip = match ip {
+        std::net::IpAddr::V6(v) => v.to_ipv4_mapped().map(std::net::IpAddr::V4).unwrap_or(ip),
+        v => v,
+    };
+    if super::cfg::loopback(url) {
+        return if ip.is_loopback() { Ok(()) } else { Err(format!("{WHAT}: a local endpoint connected to non-loopback {ip}")) };
+    }
+    if crate::pdfexport::ip_blocked(ip) {
+        return Err(format!("{WHAT}: refused connection to private/local address {ip}"));
+    }
+    Ok(())
 }
 
 /// a key may only ride in a header if it cannot break the header
@@ -272,8 +316,33 @@ impl Transport for Os {
             let gc = gc.clone();
             cancel.arm(Box::new(move || gc.cancel()));
         }
+        // #644: judge the address this request actually connected to, at CONNECTED (before TLS and
+        // before a request byte); a refused address cancels the send
+        let refused: std::rc::Rc<std::cell::RefCell<Option<String>>> = Default::default();
+        {
+            use soup::gio::prelude::*;
+            let (gc, refused, url) = (gc.clone(), refused.clone(), url.clone());
+            msg.connect_network_event(move |_, ev, io| {
+                if ev != soup::gio::SocketClientEvent::Connected {
+                    return;
+                }
+                let addr = io
+                    .downcast_ref::<soup::gio::SocketConnection>()
+                    .and_then(|c| c.remote_address().ok())
+                    .and_then(|a| a.downcast::<soup::gio::InetSocketAddress>().ok())
+                    .map(|a| a.address().to_str().to_string());
+                if let Err(e) = connected_ok(&url, addr.as_deref()) {
+                    *refused.borrow_mut() = Some(e);
+                    gc.cancel();
+                }
+            });
+        }
         let out = (|| {
-            let stream = sess.send(&msg, Some(&gc)).map_err(|e| if cancel.is() { NetErr::Cancelled } else { red(format!("{WHAT}: {host} — {e}")) })?;
+            let sent = sess.send(&msg, Some(&gc));
+            if let Some(e) = refused.borrow_mut().take() {
+                return Err(NetErr::Refused(e));
+            }
+            let stream = sent.map_err(|e| if cancel.is() { NetErr::Cancelled } else { red(format!("{WHAT}: {host} — {e}")) })?;
             let code = msg.status().into_glib() as u32;
             let retry_after = msg.response_headers().and_then(|h| h.one("Retry-After")).and_then(|s| s.trim().parse().ok());
             let mut buf = vec![0u8; 64 * 1024];
@@ -543,6 +612,29 @@ mod tests {
         assert!(check("https://u:p@example.com/x").is_err());
         assert!(check("ftp://example.com/x").is_err());
         assert!(check("file:///etc/passwd").is_err());
+        // #644 egress: a non-loopback endpoint never names a private/local address
+        for u in ["https://10.0.0.1/v1", "https://192.168.1.5/v1", "https://169.254.169.254/latest", "https://100.64.0.1/v1", "https://[fd00::1]/v1", "https://[::ffff:10.0.0.1]/v1", "https://a.localhost/v1", "https://0.0.0.0/v1"] {
+            assert!(check(u).is_err(), "accepted {u}");
+        }
+        assert!(check("https://127.0.0.1:8443/v1").is_ok(), "an explicit local https endpoint is the opt-in");
+    }
+
+    #[test]
+    fn the_connected_address_is_judged() {
+        let remote = url::Url::parse("https://api.example.com/v1").unwrap();
+        let local = url::Url::parse("http://127.0.0.1:11434/v1").unwrap();
+        assert!(connected_ok(&remote, Some("93.184.216.34")).is_ok());
+        assert!(connected_ok(&remote, Some("[2606:2800:220:1::1]:443")).is_ok());
+        for a in ["127.0.0.1", "10.1.2.3", "192.168.0.10", "169.254.169.254", "100.64.1.1", "fd12::1", "::ffff:10.0.0.1", "::1", "0.0.0.0"] {
+            assert!(connected_ok(&remote, Some(a)).is_err(), "remote endpoint reached {a}");
+        }
+        assert!(connected_ok(&remote, None).is_err(), "unknown address accepted");
+        assert!(connected_ok(&remote, Some("nonsense")).is_err());
+        assert!(connected_ok(&local, Some("127.0.0.1")).is_ok());
+        assert!(connected_ok(&local, Some("::1")).is_ok());
+        assert!(connected_ok(&local, Some("::ffff:127.0.0.1")).is_ok());
+        assert!(connected_ok(&local, Some("93.184.216.34")).is_err(), "a local endpoint landed off this computer");
+        assert!(connected_ok(&local, Some("192.168.0.10")).is_err());
     }
 
     #[test]

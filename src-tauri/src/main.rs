@@ -14000,16 +14000,31 @@ mod tests {
         }
         // WinHttpConnect: the Windows client (http_win.rs), reached only from plugin_store::http_get
         let net = ["soup::Session::", "TcpStream::connect", "TcpListener::bind", "UdpSocket::", "WinHttpConnect("];
-        let allowed = [("plugin_store.rs", "pub fn http_get("), ("pdfexport.rs", "pub fn fetch_remote("), ("http_win.rs", "pub fn get("), ("http_win.rs", "fn get_by("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen(")];
+        // agent-core: the Agent's platform client (agentchat/net.rs `impl Transport for Os`, every cfg variant,
+        // each starting with `pre(req)?` = crate::net_allowed + check) and its WinHTTP half (http_win::agent_send,
+        // which asks net_allowed itself before its session); both pinned by the asserts at the end
+        let allowed = [("plugin_store.rs", "pub fn http_get("), ("pdfexport.rs", "pub fn fetch_remote("), ("http_win.rs", "pub fn get("), ("http_win.rs", "fn get_by("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen("), ("http_win.rs", "pub fn agent_send("), ("agentchat/net.rs", "impl Transport for Os {")];
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
         let mut files = 0;
+        // src/*.rs and the module directories under src/ (agentchat/…), named "dir/file.rs"
+        let mut ents: Vec<(String, std::path::PathBuf)> = Vec::new();
         for ent in fs::read_dir(dir).unwrap().flatten() {
             let name = ent.file_name().to_string_lossy().to_string();
+            if ent.path().is_dir() {
+                for sub in fs::read_dir(ent.path()).unwrap().flatten() {
+                    ents.push((format!("{name}/{}", sub.file_name().to_string_lossy()), sub.path()));
+                }
+            } else {
+                ents.push((name, ent.path()));
+            }
+        }
+        assert!(ents.iter().any(|(n, _)| n == "agentchat/net.rs"), "the scan does not reach agentchat/net.rs");
+        for (name, path) in ents {
             if !name.ends_with(".rs") {
                 continue;
             }
             files += 1;
-            let c = code(&fs::read_to_string(ent.path()).unwrap());
+            let c = code(&fs::read_to_string(&path).unwrap());
             // the byte ranges of the allow-listed function bodies in this file
             let ok: Vec<(usize, usize)> = allowed
                 .iter()
@@ -14051,6 +14066,31 @@ mod tests {
             if name.ends_with(".rs") && name != "main.rs" && name != "desk_http.rs" && name != "desk_net.rs" {
                 let c = code(&fs::read_to_string(ent.path()).unwrap());
                 assert!(!c.contains("desk_http::request(") && !c.contains("listen_trusted("), "{name} reaches a plugin network path directly");
+            }
+        }
+        // agent-core: every Agent request asks the choke point before a session or socket exists
+        let an = code(include_str!("agentchat/net.rs"));
+        let pre = body(&an, "fn pre(req: &Req)");
+        assert!(pre.find("crate::net_allowed(WHAT)").expect("agentchat::net::pre without net_allowed") < pre.find("check(&req.url)").expect("pre without check"));
+        let os: Vec<usize> = an.match_indices("impl Transport for Os {").map(|(a, _)| a).collect();
+        assert!(os.len() >= 3, "the Agent's platform clients moved ({})", os.len());
+        for a in os {
+            let b = &an[a..a + an[a..].find("\n}\n").unwrap()];
+            let p = b.find("pre(req)?").expect("an Agent platform client without pre(req)?");
+            for n in ["Session::new", "agent_send(", "Command::new"] {
+                if let Some(s) = b.find(n) {
+                    assert!(p < s, "an Agent platform client reaches {n} before pre(req)?");
+                }
+            }
+        }
+        let hw = code(include_str!("http_win.rs"));
+        let ag = &hw[hw.find("pub fn agent_send(").expect("http_win::agent_send moved")..];
+        let ag = &ag[..ag.find("\n}\n").unwrap()];
+        assert!(ag.find("crate::net_allowed(what)").expect("agent_send without net_allowed") < ag.find("session(what)").expect("agent_send without its session"));
+        for ent in fs::read_dir(dir).unwrap().flatten() {
+            let name = ent.file_name().to_string_lossy().to_string();
+            if name.ends_with(".rs") && name != "http_win.rs" {
+                assert!(!code(&fs::read_to_string(ent.path()).unwrap()).contains("agent_send("), "{name} reaches http_win::agent_send directly");
             }
         }
         // the browser: open_external confirms while offline, desk_shell refuses plugin URL opens
