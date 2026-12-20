@@ -87,8 +87,12 @@ fn i641_panes_are_rounded_cards_inset_by_the_gap() {
     let p = rule(&d, ".pane");
     assert!(p.contains("border-radius: var(--os-deco-radius)") && p.contains("overflow: hidden")
             && p.contains("background-color: var(--os-deco-card)"), "#641: .pane = the rounded card: {p}");
-    assert!(rule(&d, ".divider").contains("flex-basis: var(--os-deco-gap)"),
-            "#641: the split divider IS the gap (same gap between panes as around them)");
+    assert!(rule(&d, ".divider").contains("flex-basis: max(var(--os-deco-gap), 6px)"),
+            "#641: the split divider IS the gap (same gap between panes as around them), never below the 6px drag track");
+    assert!(rule(&d, "#rdiv").contains("margin-inline-start: calc(-1 * min(6px, var(--os-deco-gap)))"),
+            "#641: #rdiv overlaps #main's end padding, so card-to-right-sidebar = the gap, not gap + 6px");
+    assert!(rule(&d, ".newtabbtn").contains("padding: 5px"),
+            "#641: the + is a 24px target (14px icon + 2 x 5px), like the other icon buttons");
     assert!(rule(&d, ".divider:not(:hover):not(:active)").contains("background-color: transparent"),
             "#641: no divider line between panes");
     assert!(rule(&d, "#rdiv:not(:hover):not(:active)").contains("background-color: transparent"),
