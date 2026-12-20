@@ -5829,7 +5829,7 @@ function tabMenu(e, g, i, hdr) {
     move: pickFolder,                                                                    // WIRED: moveNoteTo behind the in-place folder list (R38.16)
     typeRows: () => {                                                                    // the note-only rows after Merge (stock)
       item(I18N.m("Add file property"), async () => { closeMenu(); focusGroup(g); if (tab.mode === "reading") await setMode(g, "lp"); if (window.Props) Props.addCommand(g); }, undefined, undefined, undefined, "addFileProperty");   // WIRED: #119 ui/props.js, the Ctrl+; command
-      item(I18N.m("Export to PDF..."), null, "Missing subsystem: a PDF pipeline — no renderer and no page-size/margin model; PDF export is an explicit project non-goal", undefined, undefined, "exportPdf");
+      item(I18N.m("Export to PDF..."), () => { closeMenu(); if (window.openPdfExport) window.openPdfExport(tab.name); }, undefined, undefined, undefined, "exportPdf");
     },
     midRows: () => {
       item(I18N.m("Find..."),    () => { closeMenu(); fOpen(g); }, undefined, undefined, undefined, "find");                       // WIRED: R26 find bar
@@ -12098,7 +12098,7 @@ const dlgContainer = (wrap, box) => {
   const sync = () => wrap.classList.toggle("modal-container", !box.hidden);
   sync(); new MutationObserver(sync).observe(box, { attributes: true, attributeFilter: ["hidden"] });
 };
-for (const id of ["picker", "ulbox", "delbox"]) if ($(id)) dlgContainer($(id), $(id));
+for (const id of ["picker", "ulbox", "delbox", "pdfbox"]) if ($(id)) dlgContainer($(id), $(id));
 if ($("rnbox") && $("rnbox").parentElement) dlgContainer($("rnbox").parentElement, $("rnbox"));
 /* themeone item 6 (R5 causes 3+4): THE ACTIVE THEME'S IDENTITY, ON THE ROOT.
    The graph caches its five tokens (palette(), below) and repaints on a root

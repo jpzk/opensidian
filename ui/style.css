@@ -3254,3 +3254,93 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
 :root[data-theme="light"].pk-on #wframe button:hover { background: rgba(0, 0, 0, .045); color: #222222 }
 :root[data-theme="light"].pk-on #wframe button:focus-visible, :root[data-theme="light"].pk-on #wframe button:focus { color: #222222 }
 :root[data-theme="light"].pk-on #wf-close:hover { background: #e93147; color: #ffffff }
+
+/* PDF export modal (ui/pdfexport.js). Same card shape as the other dialogs,
+   with one row per option and a violet primary action. Colours follow stock's
+   theme variables (modal, interactive normal/accent, dropdown, input shadow),
+   each with our base token as fallback, so a vault theme repaints the card,
+   the Cancel button, the primary button and the two dropdowns readably. */
+#pdfbox { position: fixed; inset: 0; z-index: 70; background: var(--scrim);
+          display: flex; flex-direction: column; align-items: center; box-sizing: border-box;
+          padding: max(8px, min(120px, 100vh - 420px)) 0 8px; overflow-y: auto }
+#pdfbox[hidden] { display: none }
+#pdfcard { width: 560px; max-width: 92%; box-sizing: border-box;
+           background-color: var(--modal-background, var(--background-primary, var(--bg-elevated)));
+           border: var(--modal-border-width, 1px) solid var(--modal-border-color, var(--border));
+           border-radius: 8px; padding: 20px 24px 18px;
+           box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-normal, var(--text-chrome));
+           max-height: calc(100vh - 16px); overflow-y: auto }
+#pdfhead { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+#pdftitle { font-size: 18px; font-weight: 700; line-height: 1.3; color: var(--text-normal, var(--text-chrome)) }
+#pdfx { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+        padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-muted, var(--text-chrome-muted)); cursor: pointer }
+#pdfx:hover { color: var(--text-normal, var(--text-chrome)); background: var(--background-modifier-hover) }
+#pdfx svg { display: block }
+#pdfdesc { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--text-muted, var(--text-chrome-muted)) }
+.pdfrow { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+          margin-top: 14px; font-size: 14px; line-height: 1.4 }
+.pdflbl { color: var(--text-normal, var(--text-chrome)); min-width: 0; overflow-wrap: anywhere }
+#pdfbox .pdf-toggle { position: relative; flex: 0 0 auto; width: 40px; height: 22px; padding: 0; border: 0;
+                      border-radius: 999px; background: var(--background-modifier-border, var(--border));
+                      cursor: pointer; transition: background 0.1s }
+#pdfbox .pdf-toggle > i { position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px;
+                          border-radius: 50%; background: var(--text-on-accent, var(--bg-base));
+                          box-shadow: 0 1px 2px var(--shadow-modal); transition: transform 0.1s }
+#pdfbox .pdf-toggle.on { background: var(--interactive-accent) }
+#pdfbox .pdf-toggle.on > i { transform: translateX(calc(var(--direction, 1) * 18px)) }
+#pdfbox .pdf-select { -webkit-appearance: none; appearance: none;
+                      flex: 0 0 auto; width: 150px; height: 26px; box-sizing: border-box;
+                      padding: 0 24px 0 8px; border: 0;
+                      border-radius: var(--input-radius, 4px);
+                      background-color: var(--dropdown-background, var(--interactive-normal, var(--bg-sidebar)));
+                      background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                                        linear-gradient(135deg, currentColor 50%, transparent 50%);
+                      background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
+                      background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
+                      box-shadow: var(--input-shadow, inset 0 0 0 1px var(--border));
+                      color: var(--text-normal, var(--text-chrome));
+                      font-family: inherit; font-size: 13px; cursor: pointer }
+#pdfbox .pdf-select option { background-color: var(--dropdown-background, var(--interactive-normal, var(--bg-sidebar)));
+                             color: var(--text-normal, var(--text-chrome)) }
+#pdfbox .pdf-select:hover { background-color: var(--dropdown-background-hover, var(--interactive-hover, var(--background-modifier-hover))) }
+#pdfbox .pdf-select:focus { outline: none; box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
+#pdf-more { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--background-modifier-border, var(--border)) }
+#pdf-more-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%;
+                   padding: 2px 0; border: 0; border-radius: 4px; background: none;
+                   color: var(--text-normal, var(--text-chrome)); font-family: inherit;
+                   font-size: 14px; font-weight: 500; cursor: pointer }
+#pdf-more-toggle:hover { color: var(--text-accent, var(--interactive-accent)) }
+#pdf-more-toggle:focus-visible { outline: 2px solid var(--background-modifier-border-focus, var(--border-focus-ring)); outline-offset: 2px }
+#pdf-more-toggle svg { flex: 0 0 auto; transition: transform 0.12s }
+#pdf-more-toggle[aria-expanded="true"] svg { transform: rotate(180deg) }
+#pdf-more-toggle:disabled { opacity: 0.6; cursor: default }
+#pdf-more-body[hidden] { display: none }
+#pdf-more-body .pdfrow:first-child { margin-top: 10px }
+.pdfscale { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 1 1 198px;
+             min-width: 0; max-width: 198px }
+#pdf-scale, #pdf-font-size { -webkit-appearance: none; appearance: none; flex: 1 1 160px; min-width: 0;
+             max-width: 160px; width: 160px; height: 16px; margin: 0; background: transparent; cursor: pointer }
+#pdf-scale::-webkit-slider-runnable-track, #pdf-font-size::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--interactive-accent) 0%, var(--interactive-accent) var(--pdf-range, 50%),
+              var(--slider-track-background, var(--border)) var(--pdf-range, 50%), var(--slider-track-background, var(--border)) 100%) }
+#pdf-scale::-webkit-slider-thumb, #pdf-font-size::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px;
+  border-radius: 50%; background: var(--interactive-accent); border: 2px solid var(--bg-elevated); box-sizing: border-box }
+#pdf-scale::-moz-range-track, #pdf-font-size::-moz-range-track { height: 4px; border-radius: 2px; background: var(--slider-track-background, var(--border)) }
+#pdf-scale::-moz-range-progress, #pdf-font-size::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--interactive-accent) }
+#pdf-scale::-moz-range-thumb, #pdf-font-size::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--interactive-accent); border: 2px solid var(--bg-elevated) }
+#pdf-scale:disabled, #pdf-font-size:disabled { opacity: 0.6; cursor: default }
+#pdf-scale-v, #pdf-font-size-v { flex: 0 0 auto; min-width: 28px; text-align: end; font-size: 13px; color: var(--text-normal, var(--text-chrome));
+               font-variant-numeric: tabular-nums }
+#pdfbtns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px }
+#pdfbtns button { box-sizing: border-box; height: 30px; padding: 0 14px; border: 0; border-radius: var(--button-radius, 5px);
+                  font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; outline: none }
+#pdf-cancel { background-color: var(--interactive-normal, var(--bg-button-plain));
+              color: var(--text-normal, var(--text-chrome));
+              box-shadow: var(--input-shadow, none) }
+#pdf-cancel:hover { background-color: var(--interactive-hover, var(--background-modifier-hover));
+                    color: var(--text-normal, var(--text-chrome)) }
+#pdf-export { background-color: var(--interactive-accent); color: var(--text-on-accent, var(--bg-base)) }
+#pdf-export:hover { background-color: var(--interactive-accent-hover, var(--interactive-accent));
+                    color: var(--text-on-accent, var(--bg-base)) }
+#pdfbtns button:focus { box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
+#pdfbtns button:disabled { opacity: 0.6; cursor: default }
