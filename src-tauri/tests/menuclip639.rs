@@ -115,7 +115,8 @@ fn i639_whitespace_and_newlines_collapse_to_one_space() {
     let ml = both(&c, "Array.from({length: 100}, (_, i) => 'line ' + i).join('\\n')", 40);
     assert!(!ml.contains('\n') && !ml.contains("  "), "#639: multi-line selection still has breaks: {ml:?}");
     assert!(ml.starts_with("line 0 line 1 line 2") && ml.ends_with('…'), "{ml:?}");
-    assert_eq!(ml.chars().count(), 41, "{ml:?}");
+    // the 40-character cut lands on a space, which is trimmed before the ellipsis
+    assert_eq!(ml, "line 0 line 1 line 2 line 3 line 4 line…", "{ml:?}");
 }
 
 #[test]
