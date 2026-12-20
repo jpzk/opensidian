@@ -71,7 +71,7 @@ fn i641_card_variables_exist_with_the_mockup_values() {
     let b = rule(&d, "body");
     for v in ["--os-deco-gap: 8px;", "--os-deco-radius: 12px;",
               "--os-deco-window: var(--bg-sidebar);", "--os-deco-card: var(--bg-base);",
-              "--os-deco-strip: var(--tab-container-background);"] {
+              "--os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));"] {
         assert!(b.contains(v), "#641: body must define `{v}`; got {b}");
     }
     assert!(b.contains("--os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black)"),

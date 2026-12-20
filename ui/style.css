@@ -3354,7 +3354,8 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
    - three greys, all derived from the theme's own surfaces so the built-in light/dark modes and
      community themes keep working: ribbon = the theme ribbon a step darker (--os-deco-ribbon),
      file browser / right sidebar / the gap = --bg-sidebar (--os-deco-window), card = the note
-     surface --bg-base (--os-deco-card). No colour literal: the only constants are mix ratios;
+     surface --bg-base (--os-deco-card); the tab strip is the card tinted toward the window
+     (--os-deco-strip) so the rounded card top stays visible. No colour literal: the only constants are mix ratios;
    - the tab strip lives inside the card top: inactive tabs flat on the strip, the ACTIVE tab = the
      card (--tab-background-active, the note surface) with a rounded top (--os-deco-tab-radius), so it
      merges into the card below; Back/Forward stay at the strip's left, the "+" (.newtabbtn, main.js
@@ -3369,7 +3370,8 @@ body {
   --os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black);
   --os-deco-window: var(--bg-sidebar);
   --os-deco-card: var(--bg-base);
-  --os-deco-strip: var(--tab-container-background);
+  --os-deco-strip-mix: 55%;                                   /* strip = card tinted toward the window, so the card top reads */
+  --os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));
 }
 body:where(.theme-light, :root[data-theme="light"] > :not(.theme-dark)) { --os-deco-ribbon-mix: 94% }
 #ribbon { background-color: var(--os-deco-ribbon) }
