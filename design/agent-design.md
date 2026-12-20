@@ -150,7 +150,8 @@ Pending request (Rust only): `{nonce, session, window, tool, args_hash,
 grants, created}`; nonce = 128 bits from the OS RNG (hex); args_hash =
 sha256(tool + "\n" + canonical JSON of the args: keys sorted, no spaces).
 The page gets a card event: tool, a bounded args preview, a diff for writes
-(computed in Rust against the current note text), and `{nonce, args_hash}`.
+(built in Rust from the call's own hunks / content, bounded), and `{nonce, args_hash}`.
+At most 64 requests are open at once (more = declined at once).
 
 `agentchat_perm_answer(session, nonce, args_hash, answer)` succeeds only if
 a pending request with that nonce exists, its session equals `session`, its

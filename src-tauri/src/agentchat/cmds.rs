@@ -40,7 +40,7 @@ pub(crate) fn require_on(root: &Path) -> Result<(), String> {
 }
 
 /// the window's vault and its key
-fn window_vault(v: &Vault) -> Result<(PathBuf, mcp::cfg::Key), String> {
+pub(crate) fn window_vault(v: &Vault) -> Result<(PathBuf, mcp::cfg::Key), String> {
     let p = crate::cur_vault(v).ok_or("no vault is open in this window")?;
     let key = mcp::cfg::Key::of(&p);
     Ok((p, key))
@@ -71,7 +71,7 @@ fn new_id(prefix: &str) -> Result<String, String> {
 }
 
 /// write `changes`, per-vault ones bound to this folder first
-fn write(key: &mcp::cfg::Key, changes: Vec<cfg::Change>) -> Result<(), String> {
+pub(crate) fn write(key: &mcp::cfg::Key, changes: Vec<cfg::Change>) -> Result<(), String> {
     let per_vault = changes.iter().any(|c| {
         matches!(c, cfg::Change::Folder { .. } | cfg::Change::OwnFiles { .. } | cfg::Change::Policy { .. } | cfg::Change::GrantAdd { .. } | cfg::Change::GrantDel { .. })
     });
@@ -85,7 +85,7 @@ fn write(key: &mcp::cfg::Key, changes: Vec<cfg::Change>) -> Result<(), String> {
 }
 
 /// the native confirm (consent::Kind::AgentChat): Ok(true) only for Allow
-async fn confirm(win: &tauri::Window, head: &'static str, root: &Path, lines: &[String]) -> Result<bool, String> {
+pub(crate) async fn confirm(win: &tauri::Window, head: &'static str, root: &Path, lines: &[String]) -> Result<bool, String> {
     let slot = consent::admit()?;
     let q = consent::agentchat_question(head, &root.to_string_lossy(), lines);
     consent::ask(slot, win.clone(), consent::Kind::AgentChat, q).await

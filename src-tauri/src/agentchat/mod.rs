@@ -14,6 +14,8 @@ Design and threat model: design/agent-design.md.
 - run.rs:  the agent loop thread per session (steps cap, cancel, events "agentchat:ev")
 - tools.rs: the tools: mcp-core Server<VaultTools> with the Agent's policy, notify_user,
            the sessions folder write-protected, the inline-permission seam (Ask)
+- perm.rs:  inline permissions: Rust-owned pending requests (nonce, TTL, session, window,
+           args hash), the answer command, Always allow behind the native confirm
 */
 pub mod cfg;
 pub mod cmds;
@@ -27,3 +29,5 @@ pub mod net;
 pub mod run;
 #[allow(dead_code)]
 pub mod tools;
+#[allow(dead_code)]
+pub mod perm;

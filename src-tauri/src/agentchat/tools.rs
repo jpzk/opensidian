@@ -42,6 +42,8 @@ pub const NOTIFY_PER_MIN: usize = 6;
 pub const RESULT_MAX: usize = 4 << 20;
 /// the name AppHost records as the writer (`agent:Opensidian Agent`) and the clientInfo
 pub const CLIENT: &str = "Opensidian Agent";
+/// the tool error of a call the user declined inline
+pub const DECLINED: &str = "declined by the user (or not answered in time); continue without it";
 /// MCP tools that make no sense inside the app's own chat: an external agent's claim of its
 /// own edit, and the wait for "Send to agent" items of an MCP session
 const NOT_OFFERED: [&str; 2] = ["provenance_claim", "agent_inbox_wait"];
@@ -100,7 +102,8 @@ pub struct Asked<'a> {
     /// the parsed arguments the call runs with (hashed by perm.rs)
     pub args: &'a Value,
     pub denied: &'a DeniedCall,
-    pub stop: &'a Stop,
+    /// the answer command pokes it (perm.rs keeps a clone in the pending request)
+    pub stop: &'a Arc<Stop>,
 }
 
 /// blocks until the user answered inline, the run stopped, or the TTL passed (= Deny)
@@ -202,10 +205,16 @@ impl AgentTools {
         server.set_policy(c.policy(&self.cx.vault));
         // a refused call asks inline; the run's cancel wakes a blocked ask
         let stop = Arc::new(Stop::default());
+        // what the inline ask answered (None = nobody was asked)
+        let asked: Arc<Mutex<Option<Decision>>> = Arc::new(Mutex::new(None));
         server.denied = self.cx.ask.as_ref().map(|ask| {
-            let (ask, stop, session, call, args) = (Arc::clone(ask), Arc::clone(&stop), session.to_string(), call.clone(), args.clone());
-            let hook: opensidian_mcp_core::protocol::DeniedHook =
-                Arc::new(move |d: &DeniedCall| ask(&Asked { session: &session, call: &call, args: &args, denied: d, stop: &stop }));
+            let (ask, stop, session, call, args, asked) =
+                (Arc::clone(ask), Arc::clone(&stop), session.to_string(), call.clone(), args.clone(), Arc::clone(&asked));
+            let hook: opensidian_mcp_core::protocol::DeniedHook = Arc::new(move |d: &DeniedCall| {
+                let r = ask(&Asked { session: &session, call: &call, args: &args, denied: d, stop: &stop });
+                *asked.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+                r
+            });
             hook
         });
         let s2 = Arc::clone(&stop);
@@ -214,6 +223,11 @@ impl AgentTools {
         let out = server.handle_value(host, req);
         cancel.disarm();
         server.denied = None;
+        if *asked.lock().unwrap_or_else(|e| e.into_inner()) == Some(Decision::Deny) {
+            // declined inline (or unanswered until the TTL / the run stopped): a tool error the
+            // model can continue from
+            return ToolOut::err(format!("{}: {DECLINED}", call.name));
+        }
         result_of(&out)
     }
 }
@@ -363,7 +377,7 @@ pub fn app_exec(app: &tauri::AppHandle) -> (VaultTools, Arc<Shared>) {
     (t.clone(), Arc::clone(s))
 }
 
-/// notify_user in the app: an `agentchat:ev` {type:"notify"} to every window (notice + the
+/// notify_user in the app: an `agentchat:ev` {kind:"notify"} to every window (notice + the
 /// session's unread badge) and an OS notification (Linux: org.freedesktop.Notifications over
 /// the session bus via gio; macOS: osascript with the text as argv, never as script source;
 /// Windows: the in-app notice only)
@@ -374,7 +388,7 @@ pub struct AppNotify {
 impl Notify for AppNotify {
     fn notify(&self, session: &str, title: &str, message: &str) {
         use tauri::Emitter;
-        let _ = self.app.emit(super::run::EVENT, json!({"session": session, "type": "notify", "title": title, "message": message}));
+        let _ = self.app.emit(super::run::EVENT, json!({"session": session, "kind": "notify", "title": title, "message": message}));
         os_notify(title, message);
     }
 }
@@ -541,6 +555,7 @@ mod tests {
         let (t, _) = tools(&d, cfg_with("v1", read_policy(), false), Some(ask));
         let o = t.call("s1", &call("note_edit", json!({"path": "A.md", "edits": []})), &Cancel::new());
         assert!(o.is_error, "{}", o.content);
+        assert!(o.content.contains(DECLINED), "the model is told the user declined: {}", o.content);
         assert_eq!(fs::read_to_string(d.join("A.md")).unwrap(), "# A\n\napples\n");
         let _ = fs::remove_dir_all(&d);
     }
