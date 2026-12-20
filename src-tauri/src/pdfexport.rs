@@ -1224,6 +1224,74 @@ fn file_printer_name() -> Result<String, String> {
     FOUND.lock().unwrap().clone().ok_or_else(|| "PDF export: no file print backend".to_string())
 }
 
+/// F4: a private directory for the intermediate PDF the print job writes.
+/// Created with mkdir (fails on an existing name, never follows a planted
+/// symlink) under an unpredictable CSPRNG name, mode 0700 on unix, so no other
+/// local user can read, pre-create or swap the file. Dropping the guard removes
+/// the directory and everything in it, so every return path (error, `?`,
+/// timeout, panic unwind) cleans up. A print job that is still running after a
+/// timeout cannot recreate the file: its directory is gone.
+pub struct PrivateTmpDir {
+    dir: std::path::PathBuf,
+}
+
+impl PrivateTmpDir {
+    pub fn new_in(base: &std::path::Path) -> std::io::Result<Self> {
+        for _ in 0..8 {
+            let mut b = [0u8; 8];
+            crate::vaultfs::os_random(&mut b)?;
+            let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+            let dir = base.join(format!("opensidian-export-{hex}"));
+            let mut db = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                db.mode(0o700);
+            }
+            match db.create(&dir) {
+                Ok(()) => return Ok(Self { dir }),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temp directory name"))
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.dir
+    }
+
+    /// the one file the print job writes
+    pub fn pdf(&self) -> std::path::PathBuf {
+        self.dir.join("export.pdf")
+    }
+}
+
+impl Drop for PrivateTmpDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// F4: run one print into a fresh PrivateTmpDir under `base` and return the
+/// PDF bytes. `start` receives the target file and the completion callback and
+/// must kick the print off (on the GTK main thread). The directory is removed
+/// on every path: print error, unreadable file, timeout, success.
+pub fn print_via_private_tmp(
+    base: &std::path::Path,
+    timeout: std::time::Duration,
+    start: impl FnOnce(std::path::PathBuf, Box<dyn FnOnce(Result<(), String>) + Send>) -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
+    let tmp = PrivateTmpDir::new_in(base).map_err(|e| format!("PDF export: temp dir: {e}"))?;
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    start(tmp.pdf(), Box::new(move |r| {
+        let _ = tx.send(r);
+    }))?;
+    rx.recv_timeout(timeout).map_err(|_| "PDF export: timeout".to_string())??;
+    std::fs::read(tmp.pdf()).map_err(|e| format!("PDF export: temp file: {e}"))
+    // `tmp` drops here (and on every early return above): directory removed
+}
+
 /// Start a WebKit print job to `out_pdf`. Must be called on the GTK main
 /// thread (Tauri's `run_on_main_thread`). `done` is called once with the
 /// result; the hidden webview is destroyed afterwards.
@@ -1657,5 +1725,114 @@ mod tests {
         assert_eq!(uris, ["https://ok.example", "mailto:a@b.example"], "{marks:?}");
         assert_eq!(marks.len(), 3, "two URI marks plus the #top jump: {marks:?}");
         assert_eq!(marks[2].uri, None);
+    }
+
+    fn f4_base(tag: &str) -> std::path::PathBuf {
+        let base = std::env::temp_dir().join(format!("opensidian-f4-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        base
+    }
+
+    fn f4_entries(base: &std::path::Path) -> usize {
+        std::fs::read_dir(base).unwrap().count()
+    }
+
+    #[test]
+    fn private_tmp_dir_is_0700_unpredictable_and_removed_on_drop() {
+        let base = f4_base("dir");
+        let a = PrivateTmpDir::new_in(&base).unwrap();
+        let b = PrivateTmpDir::new_in(&base).unwrap();
+        assert_ne!(a.path(), b.path(), "fresh random name each time");
+        assert_eq!(a.pdf().parent(), Some(a.path()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(a.path()).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode & 0o077, 0, "no group/other access: {mode:o}");
+            assert_eq!(mode & 0o700, 0o700, "{mode:o}");
+        }
+        std::fs::write(a.pdf(), b"%PDF").unwrap();
+        let (pa, pb) = (a.path().to_path_buf(), b.path().to_path_buf());
+        drop(a);
+        drop(b);
+        assert!(!pa.exists() && !pb.exists(), "dir and file removed on drop");
+        assert_eq!(f4_entries(&base), 0);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_tmp_dir_never_reuses_a_planted_name() {
+        // a pre-existing symlink at the target name: mkdir fails, never follows
+        let base = f4_base("plant");
+        let victim = base.join("victim");
+        std::fs::create_dir(&victim).unwrap();
+        let t = PrivateTmpDir::new_in(&base).unwrap();
+        let p = t.path().to_path_buf();
+        drop(t);
+        std::os::unix::fs::symlink(&victim, &p).unwrap();
+        assert!(std::fs::DirBuilder::new().create(&p).is_err(), "mkdir on a planted name fails");
+        let t2 = PrivateTmpDir::new_in(&base).unwrap();
+        assert_ne!(t2.path(), p.as_path());
+        assert!(std::fs::symlink_metadata(t2.path()).unwrap().file_type().is_dir());
+        drop(t2);
+        assert!(victim.is_dir(), "the symlink target is untouched");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn print_via_private_tmp_cleans_up_on_success_error_and_timeout() {
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        let base = f4_base("print");
+        // success: bytes returned, nothing left behind
+        let seen = Arc::new(Mutex::new(None));
+        let s = seen.clone();
+        let out = print_via_private_tmp(&base, Duration::from_secs(5), |p, done| {
+            std::fs::write(&p, b"%PDF-1.7 ok").unwrap();
+            *s.lock().unwrap() = Some(p);
+            done(Ok(()));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(out, b"%PDF-1.7 ok");
+        assert!(!seen.lock().unwrap().as_ref().unwrap().parent().unwrap().exists());
+        assert_eq!(f4_entries(&base), 0, "success path");
+        // print error after a partial write
+        let r = print_via_private_tmp(&base, Duration::from_secs(5), |p, done| {
+            std::fs::write(&p, b"%PDF partial").unwrap();
+            done(Err("boom".into()));
+            Ok(())
+        });
+        assert_eq!(r, Err("boom".to_string()));
+        assert_eq!(f4_entries(&base), 0, "print error path");
+        // start itself fails
+        let r = print_via_private_tmp(&base, Duration::from_secs(5), |_p, _done| Err("no main thread".to_string()));
+        assert_eq!(r, Err("no main thread".to_string()));
+        assert_eq!(f4_entries(&base), 0, "start error path");
+        // print reported Ok but wrote nothing
+        let r = print_via_private_tmp(&base, Duration::from_secs(5), |_p, done| {
+            done(Ok(()));
+            Ok(())
+        });
+        assert!(r.unwrap_err().contains("temp file"));
+        assert_eq!(f4_entries(&base), 0, "missing file path");
+        // timeout: the job keeps running (callback alive), wrote part of the
+        // file, and finishes only after we gave up
+        let late: Arc<Mutex<Option<(std::path::PathBuf, Box<dyn FnOnce(Result<(), String>) + Send>)>>> = Arc::new(Mutex::new(None));
+        let l = late.clone();
+        let r = print_via_private_tmp(&base, Duration::from_millis(50), move |p, done| {
+            std::fs::write(&p, b"%PDF half").unwrap();
+            *l.lock().unwrap() = Some((p, done));
+            Ok(())
+        });
+        assert_eq!(r, Err("PDF export: timeout".to_string()));
+        assert_eq!(f4_entries(&base), 0, "timeout path: dir removed while the job still runs");
+        let (p, done) = late.lock().unwrap().take().unwrap();
+        assert!(std::fs::write(&p, b"%PDF late").is_err(), "a late job cannot recreate the file");
+        done(Ok(()));
+        assert_eq!(f4_entries(&base), 0);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

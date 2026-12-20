@@ -1181,28 +1181,14 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
         return Ok(None);
     };
     let chosen = pdfsave::ensure_pdf_extension(&chosen);
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let tmp = std::env::temp_dir().join(format!("opensidian-export-{}-{stamp}.pdf", std::process::id()));
-    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
-    let tmp_for_main = tmp.clone();
-    app.run_on_main_thread(move || {
-        pdfexport::start_print_on_main(html, tmp_for_main, paper, landscape, margin_mm, bottom_margin, Box::new(move |r| {
-            let _ = tx.send(r);
-        }));
-    })
-    .map_err(|e| format!("PDF export: {e}"))?;
-    let print_res = rx
-        .recv_timeout(std::time::Duration::from_secs(35))
-        .map_err(|_| "PDF export: timeout".to_string())?;
-    if let Err(e) = print_res {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    let bytes = std::fs::read(&tmp).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("PDF export: temp file: {e}")
+    // F4: the print writes into a private 0700 temp dir that is removed on
+    // every path, the timeout included (pdfexport::print_via_private_tmp).
+    let bytes = pdfexport::print_via_private_tmp(&std::env::temp_dir(), std::time::Duration::from_secs(35), |out, done| {
+        app.run_on_main_thread(move || {
+            pdfexport::start_print_on_main(html, out, paper, landscape, margin_mm, bottom_margin, done);
+        })
+        .map_err(|e| format!("PDF export: {e}"))
     })?;
-    let _ = std::fs::remove_file(&tmp);
     // Link annotations: the print paints each link box in an encoded colour,
     // pdflinks turns the boxes into /Link annotations. A failure here keeps
     // the PDF, just without clickable links.
