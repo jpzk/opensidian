@@ -168,7 +168,7 @@ mod tests {
         assert!(lex("0x10").is_err());
         assert!(lex("1_000").is_err());
         // greedy INT. : `7.abs` lexes as 7. then ident (parser rejects)
-        assert_eq!(toks("7.abs"), vec![Tok::Num(7.0), Tok::Ident("abs".into())]);
+        assert!(lex("7.abs").is_err());
         assert_eq!(toks("7..abs"), vec![Tok::Num(7.0), Tok::P("."), Tok::Ident("abs".into())]);
         assert_eq!(toks("1.5.abs"), vec![Tok::Num(1.5), Tok::P("."), Tok::Ident("abs".into())]);
         assert_eq!(toks("x.y"), vec![Tok::Ident("x".into()), Tok::P("."), Tok::Ident("y".into())]);

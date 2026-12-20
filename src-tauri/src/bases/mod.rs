@@ -13,6 +13,7 @@
 pub mod expr;
 pub mod jsnum;
 pub mod schema;
+pub mod time;
 pub mod yaml;
 
 #[cfg(test)]

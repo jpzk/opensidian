@@ -93,6 +93,14 @@ pub fn parse(src: &str) -> R<Option<Node>> {
     }
     let s = src.strip_prefix('\u{feff}').unwrap_or(src);
     let norm: Vec<char> = s.replace("\r\n", "\n").chars().collect();
+    // FMT-64: CRLF is normalised, but a lone CR is not a line break. A `key:`
+    // followed by a lone CR starts a same-line value that holds the rest of the
+    // "lines" → the reference error for CR-only files, reported where it is.
+    if let Some(k) = (1..norm.len()).find(|&k| norm[k] == '\r' && norm[k - 1] == ':') {
+        let line = 1 + norm[..k].iter().filter(|&&c| c == '\n').count();
+        let col = k - norm[..k].iter().rposition(|&c| c == '\n').map(|x| x + 1).unwrap_or(0) + 1;
+        return Err(YamlError { msg: "Nested mappings are not allowed in compact mappings".into(), line: line as u32, col: col as u32, show_pos: true });
+    }
     let mut p = P::new(norm);
     p.stream()
 }
