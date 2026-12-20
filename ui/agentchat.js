@@ -423,6 +423,13 @@
   }
 
   try { T.event.listen("agentchat:ev", e => onEv(e.payload)); } catch (_) {}
+  // a session file added/removed on disk (sync, another app, by hand) shows up in an open list without a re-click
+  let vcT = 0;
+  try { T.event.listen("vault-changed", () => {
+    if (!enabled || view !== "list" || !visible()) return;
+    clearTimeout(vcT);
+    vcT = setTimeout(() => { if (view === "list" && visible()) loadList().then(() => { if (view === "list" && visible()) paintList(); census(); }); }, 250);
+  }); } catch (_) {}
   (function waitVault() {
     const vp = typeof vaultPath !== "undefined" ? vaultPath : null;
     if (!vp) { setTimeout(waitVault, 200); return; }
