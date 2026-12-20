@@ -275,7 +275,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -896,6 +896,25 @@ mod tests {
             }
             if *code != "it" {
                 assert_ne!(format_in(code, "pdf-export-error-no-vault", &[]), format_in("it", "pdf-export-error-no-vault", &[]), "{code}");
+            }
+        }
+    }
+
+    /// #639: the editor menu's "Search for “…”" row is a real message in every locale, with
+    /// the { $text } placeholder (the clipped selection, ui/edmenu.js searchRow), the text
+    /// kept exactly once, and not the English sentence outside en. English stays the literal
+    /// the row used before (byte-identical label for a short selection).
+    #[test]
+    fn search_for_selection_row_is_localized_with_its_placeholder_in_every_locale() {
+        assert_eq!(format_in("en", "menu-search-for", &[("text", "abc")]).as_deref(), Some("Search for “abc”"));
+        for (code, _, src) in LANGS {
+            let l = src.lines().find(|l| l.starts_with("menu-search-for = ")).unwrap_or_else(|| panic!("{code}: no menu-search-for"));
+            assert!(l.contains("{ $text }"), "{code}: menu-search-for has no {{ $text }} placeholder: {l}");
+            let s = format_in(code, "menu-search-for", &[("text", "SEL-639")]).unwrap_or_else(|| panic!("{code}: menu-search-for does not format"));
+            assert_eq!(s.matches("SEL-639").count(), 1, "{code}: the selection must appear once: {s}");
+            assert!(s.chars().count() > "SEL-639".len() + 2, "{code}: no words around the selection: {s}");
+            if *code != "en" {
+                assert!(!s.contains("Search for"), "{code}: untranslated: {s}");
             }
         }
     }

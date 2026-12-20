@@ -393,6 +393,7 @@ menu-reset-size = إعادة ضبط الحجم
 menu-reveal-file-in-navigation = إظهار الملف في التنقل
 menu-row = صف
 menu-search-in-folder = البحث في المجلد
+menu-search-for = البحث عن «{ $text }»
 menu-select-all = تحديد الكل
 menu-show-in-system-explorer = إظهار في مستكشف النظام
 menu-snap-to-grid = الالتصاق بالشبكة

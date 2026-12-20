@@ -393,6 +393,7 @@ menu-reset-size = سائز ری سیٹ کریں
 menu-reveal-file-in-navigation = نیویگیشن میں فائل دکھائیں
 menu-row = قطار
 menu-search-in-folder = فولڈر میں تلاش کریں
+menu-search-for = “{ $text }” تلاش کریں
 menu-select-all = سب منتخب کریں
 menu-show-in-system-explorer = سسٹم ایکسپلورر میں دکھائیں
 menu-snap-to-grid = گرڈ سے جوڑیں

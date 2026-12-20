@@ -393,6 +393,7 @@ menu-reset-size = รีเซ็ตขนาด
 menu-reveal-file-in-navigation = แสดงไฟล์ในแถบนำทาง
 menu-row = แถว
 menu-search-in-folder = ค้นหาในโฟลเดอร์
+menu-search-for = ค้นหา “{ $text }”
 menu-select-all = เลือกทั้งหมด
 menu-show-in-system-explorer = แสดงในตัวจัดการไฟล์ของระบบ
 menu-snap-to-grid = จัดชิดเส้นตาราง

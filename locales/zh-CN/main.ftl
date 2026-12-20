@@ -392,6 +392,7 @@ menu-reset-size = 重置大小
 menu-reveal-file-in-navigation = 在导航中定位文件
 menu-row = 行
 menu-search-in-folder = 在文件夹中搜索
+menu-search-for = 搜索“{ $text }”
 menu-select-all = 全选
 menu-show-in-system-explorer = 在系统文件管理器中显示
 menu-snap-to-grid = 吸附到网格

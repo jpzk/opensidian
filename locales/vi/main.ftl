@@ -393,6 +393,7 @@ menu-reset-size = Đặt lại kích thước
 menu-reveal-file-in-navigation = Hiện tệp trong thanh điều hướng
 menu-row = Hàng
 menu-search-in-folder = Tìm kiếm trong thư mục
+menu-search-for = Tìm kiếm “{ $text }”
 menu-select-all = Chọn tất cả
 menu-show-in-system-explorer = Hiện trong trình quản lý tệp của hệ thống
 menu-snap-to-grid = Bám theo lưới

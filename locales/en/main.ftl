@@ -395,6 +395,7 @@ menu-reset-size = Reset size
 menu-reveal-file-in-navigation = Reveal file in navigation
 menu-row = Row
 menu-search-in-folder = Search in folder
+menu-search-for = Search for “{ $text }”
 menu-select-all = Select all
 menu-show-in-system-explorer = Show in system explorer
 menu-snap-to-grid = Snap to grid

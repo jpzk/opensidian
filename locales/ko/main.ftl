@@ -392,6 +392,7 @@ menu-reset-size = 크기 초기화
 menu-reveal-file-in-navigation = 탐색기에서 파일 보기
 menu-row = 행
 menu-search-in-folder = 폴더에서 검색
+menu-search-for = “{ $text }” 검색
 menu-select-all = 모두 선택
 menu-show-in-system-explorer = 시스템 파일 관리자에서 보기
 menu-snap-to-grid = 격자에 맞추기

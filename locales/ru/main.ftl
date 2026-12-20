@@ -392,6 +392,7 @@ menu-reset-size = Сбросить размер
 menu-reveal-file-in-navigation = Показать файл в навигации
 menu-row = Строка
 menu-search-in-folder = Искать в папке
+menu-search-for = Искать «{ $text }»
 menu-select-all = Выделить всё
 menu-show-in-system-explorer = Показать в системном файловом менеджере
 menu-snap-to-grid = Привязка к сетке

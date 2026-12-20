@@ -393,6 +393,7 @@ menu-reset-size = Boyutu sıfırla
 menu-reveal-file-in-navigation = Dosyayı gezinmede göster
 menu-row = Satır
 menu-search-in-folder = Klasörde ara
+menu-search-for = “{ $text }” için ara
 menu-select-all = Tümünü seç
 menu-show-in-system-explorer = Sistem dosya yöneticisinde göster
 menu-snap-to-grid = Izgaraya hizala

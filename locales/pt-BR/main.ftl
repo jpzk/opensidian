@@ -393,6 +393,7 @@ menu-reset-size = Redefinir tamanho
 menu-reveal-file-in-navigation = Revelar arquivo na navegação
 menu-row = Linha
 menu-search-in-folder = Pesquisar na pasta
+menu-search-for = Pesquisar “{ $text }”
 menu-select-all = Selecionar tudo
 menu-show-in-system-explorer = Mostrar no gerenciador de arquivos
 menu-snap-to-grid = Ajustar à grade

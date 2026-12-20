@@ -393,6 +393,7 @@ menu-reset-size = Größe zurücksetzen
 menu-reveal-file-in-navigation = Datei in der Navigation anzeigen
 menu-row = Zeile
 menu-search-in-folder = Im Ordner suchen
+menu-search-for = Nach „{ $text }“ suchen
 menu-select-all = Alles auswählen
 menu-show-in-system-explorer = Im Dateimanager anzeigen
 menu-snap-to-grid = Am Raster ausrichten
