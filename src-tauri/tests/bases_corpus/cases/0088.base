@@ -1,0 +1,12 @@
+# corpus case 088. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dun: 'duration("90m").hours'
+views:
+  - type: table
+    name: Case 088
+    order:
+      - file.name
+      - formula.dun

@@ -1,0 +1,34 @@
+# batch f 0573
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f06865: '(/l/y).toString()'
+  f06866: '(/l/y).isTruthy()'
+  f06867: 'str.replace(/l/y, "_")'
+  f06868: 'str.split(/l/y).length'
+  f06869: '(/l/d).matches("Hello")'
+  f06870: '(/l/d).matches(str)'
+  f06871: '(/l/d).toString()'
+  f06872: '(/l/d).isTruthy()'
+  f06873: 'str.replace(/l/d, "_")'
+  f06874: 'str.split(/l/d).length'
+  f06875: '(/(?<w>l)/).matches("Hello")'
+  f06876: '(/(?<w>l)/).matches(str)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f06865
+      - formula.f06866
+      - formula.f06867
+      - formula.f06868
+      - formula.f06869
+      - formula.f06870
+      - formula.f06871
+      - formula.f06872
+      - formula.f06873
+      - formula.f06874
+      - formula.f06875
+      - formula.f06876

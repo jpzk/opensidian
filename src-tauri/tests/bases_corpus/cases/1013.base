@@ -1,0 +1,34 @@
+# batch g 0235
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g02809: '-(-["a", 3])'
+  g02810: '-nope'
+  g02811: '!nope'
+  g02812: '-(nope)'
+  g02813: '!!nope'
+  g02814: '- -nope'
+  g02815: '-(-nope)'
+  g02816: '-day'
+  g02817: '!date("2024-01-31")'
+  g02818: '-(date("2024-01-31"))'
+  g02819: '!!date("2024-01-31")'
+  g02820: '- -date("2024-01-31")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g02809
+      - formula.g02810
+      - formula.g02811
+      - formula.g02812
+      - formula.g02813
+      - formula.g02814
+      - formula.g02815
+      - formula.g02816
+      - formula.g02817
+      - formula.g02818
+      - formula.g02819
+      - formula.g02820

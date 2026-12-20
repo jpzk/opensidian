@@ -1,0 +1,34 @@
+# batch f 0170
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f02029: '(null).length'
+  f02030: 'nope.length'
+  f02031: 'date("2024-01-31").length'
+  f02032: 'duration("1d").length'
+  f02033: '(/l+/g).length'
+  f02034: '({"k": 1}).length'
+  f02035: 'file.length'
+  f02036: 'file.file.length'
+  f02037: 'link("fx02").length'
+  f02038: 'lnk.length'
+  f02039: 'tags.length'
+  f02040: 'obj.length'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f02029
+      - formula.f02030
+      - formula.f02031
+      - formula.f02032
+      - formula.f02033
+      - formula.f02034
+      - formula.f02035
+      - formula.f02036
+      - formula.f02037
+      - formula.f02038
+      - formula.f02039
+      - formula.f02040

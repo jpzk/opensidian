@@ -1,0 +1,14 @@
+# corpus case 103 (Q-SORT-1, pair bool-empty, ASC). notes in Sx/p103: bool.md "sv: true", empty.md "sv:" (empty value)
+filters:
+  and:
+    - file.inFolder("Sx/p103")
+    - file.ext == "md"
+views:
+  - type: table
+    name: S
+    order:
+      - file.name
+      - sv
+    sort:
+      - property: sv
+        direction: ASC

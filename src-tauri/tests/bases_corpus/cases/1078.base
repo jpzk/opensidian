@@ -1,0 +1,34 @@
+# batch f 0225
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f02689: 'lnk.filter()'
+  f02690: 'lnk.filter(101)'
+  f02691: 'lnk.filter([])'
+  f02692: 'lnk.filter("number")'
+  f02693: 'tags.filter()'
+  f02694: 'tags.filter(value > 1)'
+  f02695: 'tags.filter(-2.5)'
+  f02696: 'tags.filter(1.005)'
+  f02697: 'obj.filter()'
+  f02698: 'obj.filter(null)'
+  f02699: 'obj.filter(0)'
+  f02700: 'obj.filter(",")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f02689
+      - formula.f02690
+      - formula.f02691
+      - formula.f02692
+      - formula.f02693
+      - formula.f02694
+      - formula.f02695
+      - formula.f02696
+      - formula.f02697
+      - formula.f02698
+      - formula.f02699
+      - formula.f02700

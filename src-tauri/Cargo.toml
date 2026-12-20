@@ -81,6 +81,13 @@ ed25519-compact = { version = "=2.4.2", default-features = false }
 # LANG directly (no locale crate).
 fluent-bundle = "=0.16.0"
 
+# Bases P1 (src/bases/, SPEC §4.2 bases/time.rs): date/duration arithmetic in an IANA
+# zone (Europe/Berlin DST etc.). NO NEW CRATE: jiff 0.2.46 and jiff-tzdb 0.1.10 are
+# ALREADY in Cargo.lock (transitive via the tauri tree); `=` pins the locked version.
+# tzdb-bundle-always: the zone data is compiled in (no /usr/share/zoneinfo read, so the
+# bases module stays std::fs-free and behaves the same on desktop, web and CI).
+jiff = { version = "=0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"] }
+
 # Agent access (MCP), design/mcp-design.md §14 steps 2-4: the pure core (protocol,
 # policy, the 24 tools, provenance, proposals) is our own crate in mcp-core/, a path
 # dependency. Its dependencies are all ALREADY in Cargo.lock at the same `=` versions,

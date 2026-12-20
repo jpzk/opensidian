@@ -1,0 +1,16 @@
+# corpus case 120. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  af: 'lnk.asFile()'
+  lt: 'lnk.asFile().name'
+  lto: 'file.linksTo(file("Fx/fx01.md"))'
+views:
+  - type: table
+    name: Case 120
+    order:
+      - file.name
+      - formula.af
+      - formula.lt
+      - formula.lto

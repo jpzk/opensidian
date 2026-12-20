@@ -1,0 +1,3 @@
+count: 1 result
+tz: Europe/Berlin for 181.expected.tsv (renderer process.env.TZ set at runtime; getTimezoneOffset 2024-03-30=-60, 2024-03-31=-120, 2024-10-27=-60), UTC for 181.UTC.expected.tsv
+note: the run rendered 21 formulas; only the first 8 columns were in the horizontal viewport, so this case keeps exactly those 8.

@@ -1,0 +1,18 @@
+# corpus case 176: unknown view type + limit + property displayName
+filters:
+  and:
+    - file.inFolder("Fx")
+properties:
+  num:
+    displayName: "Nümber ✓"
+  file.name:
+    displayName: Name
+views:
+  - type: nosuchtype
+    name: Case 176 bad type
+  - type: table
+    name: Case 176
+    limit: 3
+    order:
+      - file.name
+      - num

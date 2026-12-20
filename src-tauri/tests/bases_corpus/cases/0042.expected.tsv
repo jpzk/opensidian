@@ -1,0 +1,12 @@
+file name	tos	tosl	tosd
+fx01	10	3, 1, 2	2024-01-31
+fx02	0		2024-02-29
+fx03	null	null	null
+fx04	-7	x, y, 3, true	2023-02-28
+fx05	42	solo	not a date
+fx06	1e+21	1, 2, 3	2024-12-31
+fx07	9007199254740992	b, a, B, A, 10, 9	2024-03-31
+fx08	3	null	2025-01-01
+fx09	5	null	null
+fx10	null	null	null
+fx11	11	null	null
