@@ -456,8 +456,10 @@ impl Transport for Os {
                         if cancel.is() {
                             return Err(NetErr::Cancelled);
                         }
-                        let mut e = String::new();
-                        let _ = stderr.read_to_string(&mut e);
+                        // curl's stderr pipe, bounded (a pipe, not a path: no vault read)
+                        let mut e = Vec::new();
+                        let _ = Read::take(&mut stderr, 4096).read_to_end(&mut e);
+                        let e = String::from_utf8_lossy(&e);
                         let e = e.lines().find(|l| !l.trim().is_empty()).unwrap_or("no response").trim().to_string();
                         return Err(red(format!("{WHAT}: {host} — {e}")));
                     }

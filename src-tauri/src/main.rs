@@ -14003,7 +14003,7 @@ mod tests {
         // agent-core: the Agent's platform client (agentchat/net.rs `impl Transport for Os`, every cfg variant,
         // each starting with `pre(req)?` = crate::net_allowed + check) and its WinHTTP half (http_win::agent_send,
         // which asks net_allowed itself before its session); both pinned by the asserts at the end
-        let allowed = [("plugin_store.rs", "pub fn http_get("), ("pdfexport.rs", "pub fn fetch_remote("), ("http_win.rs", "pub fn get("), ("http_win.rs", "fn get_by("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen("), ("http_win.rs", "pub fn agent_send("), ("agentchat/net.rs", "impl Transport for Os {")];
+        let allowed = [("plugin_store.rs", "pub fn http_get("), ("pdfexport.rs", "pub fn fetch_remote("), ("http_win.rs", "pub fn get("), ("http_win.rs", "fn get_by("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen("), ("http_win.rs", "pub fn agent_send("), ("agentchat/net.rs", "impl Transport for Os {"), ("mcp/server.rs", "fn listen(bind: IpAddr, port: Option<u16>)"), ("mcp/server.rs", "fn close_tcp(l: Listening) {")];
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
         let mut files = 0;
         // src/*.rs and the module directories under src/ (agentchat/…), named "dir/file.rs"
@@ -14083,6 +14083,19 @@ mod tests {
                 }
             }
         }
+        // MCP agent access (mcp/server.rs, pre-existing, visible since the scan reaches module dirs): an
+        // INBOUND listener, not an outbound request. listen() is reached only from apply_tcp, which opens
+        // it only with TCP on + a token stored (non-loopback only with the network option); close_tcp's
+        // one connect is the loopback self-wake of its own accept loop (a.wake), nothing remote
+        let ms = code(include_str!("mcp/server.rs"));
+        assert_eq!(ms.matches("listen(bind, tcp.port)").count(), 1, "mcp/server.rs listen() has another caller");
+        let at = body(&ms, "fn apply_tcp(");
+        let w = at.find("let want = tcp.on && !tcp.token.is_empty();").expect("apply_tcp without the TCP-on + token gate");
+        let ret = at.find("if !want {").expect("apply_tcp without the !want return");
+        assert!(w < ret && ret < at.find("listen(bind, tcp.port)").expect("apply_tcp does not open the listener"), "apply_tcp opens the listener before its gate");
+        let ct = body(&ms, "fn close_tcp(l: Listening) {");
+        assert_eq!(ct.matches("connect").count(), 1, "close_tcp connects more than the self-wake");
+        assert!(ct.contains("TcpStream::connect_timeout(&a.wake,"), "close_tcp connects somewhere other than its own wake address");
         let hw = code(include_str!("http_win.rs"));
         let ag = &hw[hw.find("pub fn agent_send(").expect("http_win::agent_send moved")..];
         let ag = &ag[..ag.find("\n}\n").unwrap()];
