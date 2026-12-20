@@ -5504,8 +5504,17 @@ function menuTok() {   // [menu:<labels>] + [mg:<left>,<first row centre y>,<row
   const cy = d => { const b = d.getBoundingClientRect(); return Math.round(b.top + b.height / 2); };
   const mgy = om || [...k].some(isSep) ? " [mgy:" + [...k].map(cy).join("|") + "]" : "";
   return " [menu:" + lbl + "] [mg:" + Math.round(menuEl.getBoundingClientRect().left) + "," +
-         Math.round(a.top + a.height / 2) + "," + Math.round(pitch) + "]" + mt + md + mgy + (om ? omSubTok() : "");
+         Math.round(a.top + a.height / 2) + "," + Math.round(pitch) + "]" + mt + md + mgy + miconTok(k, isSep) + (om ? omSubTok() : "");
 }
+/* pr619 all-menus: [micon:<n1>|<n2>|…] = the PUBLIC Lucide name of each row's glyph, in [menu:] order
+   ("---" a separator, "-" a row without a glyph). Read from the rendered svg class "lucide-<name>" (the
+   name a DevTools Elements view shows), never from path geometry, so a Lucide re-pin keeps it stable. */
+function miconName(d) {
+  const s = d.querySelector('svg[class*="lucide-"]');
+  const c = s ? [...s.classList].find(x => /^lucide-/.test(x)) : null;
+  return c ? c.slice(7) : "-";
+}
+function miconTok(k, isSep) { return " [micon:" + [...k].map(d => isSep(d) ? "---" : miconName(d)).join("|") + "]"; }
 /* #37 [menu2:<labels>] [mg2:<left>] [mgy2:<centres>] [mdis2:] — the OPEN submenu (a sibling
    div.menu, ui/menu.js), same grammar as the root's; [msel:<label>] the keyboard-selected row
    of the deepest open menu (Up/Down/Right/Left are asserted on it). */
@@ -5517,7 +5526,8 @@ function omSubTok() {
     const d2 = r.map((d, i) => d.classList.contains("is-disabled") ? i + 1 : 0).filter(Boolean);
     s += " [menu2:" + r.map(OMenu.census.label).join("|") + "] [mg2:" + Math.round(sub.getBoundingClientRect().left) + "]" +
       " [mgy2:" + r.map(d => { const b = d.getBoundingClientRect(); return Math.round(b.top + b.height / 2); }).join("|") + "]" +
-      (d2.length ? " [mdis2:" + d2.join("|") + "]" : "");
+      (d2.length ? " [mdis2:" + d2.join("|") + "]" : "") +
+      " [micon2:" + r.map(d => d.classList.contains("menu-separator") ? "---" : miconName(d)).join("|") + "]";
   }
   const sel = OMenu.deepest(menuEl).querySelector(".menu-item.selected");
   return s + (sel ? " [msel:" + OMenu.census.label(sel).replace(/[|\]]/g, "") + "]" + omHoverTok(sel) : "");
@@ -5763,7 +5773,7 @@ function tabMenu(e, g, i, hdr) {
     if (!hdr) {
       pinRow(); linkRow();
       sep();
-      item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "openNewWindow");
+      item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "moveToNewWindow");
     }
     item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");
     item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");
@@ -5781,7 +5791,7 @@ function tabMenu(e, g, i, hdr) {
     if (!hdr) {
       pinRow(); linkRow();
       sep();
-      item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "openNewWindow");
+      item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "moveToNewWindow");
     }
     item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");
     item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");
@@ -5805,7 +5815,7 @@ function tabMenu(e, g, i, hdr) {
   item(I18N.m("Source mode"),  () => { closeMenu(); setMode(g, tab.mode === "source" ? "livepreview" : "source"); },  null, tab.mode === "source", undefined, "sourceMode");      // WIRED: setMode — the ✓ is the R12.4 radio, now a marker element
   // ---- group 3 (4 rows) ----
   sep();
-  if (!hdr) item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "openNewWindow");
+  if (!hdr) item(I18N.m("Move to new window"), null, DIS_WIN, undefined, undefined, "moveToNewWindow");
   item(I18N.m("Split right"), () => { closeMenu(); splitGroup(g, "row", i); }, undefined, undefined, undefined, "splitRight");         // WIRED: R6.2 — row 11 now, not row 1 (R38.12)
   item(I18N.m("Split down"),  () => { closeMenu(); splitGroup(g, "col", i); }, undefined, undefined, undefined, "splitDown");         // WIRED: R6.2 (R38.13)
   item(I18N.m("Open in new window"), null, DIS_WIN + " — and this row COPIES the tab where the one above MOVES it (measured), so the two stay distinct", undefined, undefined, "openNewWindow");
@@ -11601,7 +11611,7 @@ function folderMenuFull(item, sep, f) {
   sep();
   item(I18N.m("Make a copy"), null, "Missing subsystem: no folder copy command in the backend", "makeCopy");
   item(I18N.m("Move folder to..."), () => openMoveManyModal([dir]), null, "moveFolderTo");   // #579: composed from the per-file moves (fopsMove)
-  item(I18N.m("Search in folder"), null, "Missing subsystem: the search pane has no path: scope from a menu", "search");
+  item(I18N.m("Search in folder"), null, "Missing subsystem: the search pane has no path: scope from a menu", "searchInFolder");
   sep();
   if (bmTree.some(r => r.folder && r.name === dir)) item(I18N.m("Remove bookmark"), async () => { await inv("toggle_bookmark", { name: dir, folder: true }).catch(err => say(String(err && err.message || err), "fops")); await refreshBm(); }, null, "removeBookmark");
   else item(I18N.m("Bookmark"), () => fopsBookmark([dir]), null, "bookmark");   // #579: a folder item (stock {"type":"folder","path"})

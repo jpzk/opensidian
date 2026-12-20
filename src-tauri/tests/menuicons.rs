@@ -76,16 +76,16 @@ fn menu_icon_registry_covers_every_requested_mapping() {
     if let Some(e) = ctx.exception() { panic!("ui/icons.js did not load: {}", e.to_str()); }
 
     let mappings: &[(&str, &str)] = &[
-        ("newNote", "square-pen"), ("newFolder", "folder-open"), ("newCanvas", "layout-dashboard"),
+        ("newNote", "edit"), ("newFolder", "folder-open"), ("newCanvas", "layout-dashboard"),
         ("newBase", "layout-list"), ("tag", "tag"), ("tags", "tags"), ("properties", "tags"),
         ("openInNewTab", "file-plus"), ("openToRight", "separator-vertical"), ("bookmark", "bookmark"),
-        ("fileVersionHistory", "file-clock"), ("rename", "pen-line"), ("delete", "trash"),
-        ("readingView", "book-open"), ("sourceMode", "code-xml"), ("splitRight", "separator-vertical"),
+        ("fileVersionHistory", "history"), ("rename", "edit-3"), ("delete", "trash-2"),
+        ("readingView", "book-open"), ("sourceMode", "code-2"), ("splitRight", "separator-vertical"),
         ("splitDown", "separator-horizontal"), ("moveFileTo", "folder-tree"), ("backlinksInDocument", "link"),
-        ("mergeFile", "git-merge"), ("addFileProperty", "circle-plus"), ("exportPdf", "file-down"),
+        ("mergeFile", "git-merge"), ("addFileProperty", "plus-circle"), ("exportPdf", "file-down"),
         ("find", "file-search"), ("replace", "file-search"), ("findAndReplace", "file-search"),
-        ("copyPath", "clipboard"), ("openLinkedView", "link-interlocked"), ("revealFileInNavigation", "folder-open"),
-        ("addLink", "link-interlocked"), ("addExternalLink", "external-link"), ("format", "paintbrush"),
+        ("copyPath", "clipboard"), ("openLinkedView", "link"), ("revealFileInNavigation", "folder-open"),
+        ("addLink", "link"), ("addExternalLink", "external-link"), ("format", "paintbrush"),
         ("bold", "bold"), ("italic", "italic"), ("strikethrough", "strikethrough"), ("highlight", "highlighter"),
         ("code", "code-xml"), ("math", "sigma"), ("comment", "percent"), ("clearFormatting", "eraser"),
         ("bulletList", "list"), ("numberedList", "list-ordered"), ("taskList", "square-check-big"),
@@ -93,14 +93,22 @@ fn menu_icon_registry_covers_every_requested_mapping() {
         ("heading4", "heading-4"), ("heading5", "heading-5"), ("heading6", "heading-6"),
         ("bodyText", "text-align-start"), ("quote", "quote"), ("footnote", "file-pen-line"),
         ("table", "table"), ("callout", "quote"), ("horizontalRule", "minus"), ("codeBlock", "code"),
-        ("mathBlock", "square-sigma"), ("pasteAsPlainText", "clipboard-type"), ("selectAll", "square-dashed"),
+        ("mathBlock", "square-sigma"), ("pasteAsPlainText", "clipboard-type"), ("selectAll", "box-select"),
         // the newest requested mappings
         ("addAnnotation", "sticky-note"), ("canvasAddNote", "file-text"), ("canvasAddMedia", "file-image"),
         ("canvasCreateGroup", "group"), ("paragraph", "pilcrow"), ("insert", "list-plus"),
-        ("openNewWindow", "picture-in-picture-2"), ("showInSystemExplorer", "external-link"),
+        ("openNewWindow", "picture-in-picture-2"), ("showInSystemExplorer", "arrow-up-right"),
         ("propTags", "tags"),
         // goal pr619-merge: the Templater folder row (#620, merged after this PR was opened)
         ("newNoteFromTemplate", "copy"),
+        // goal pr619-2 all-menus: every row wears the svg class stock 1.13.7 shows on it (black-box DOM census,
+        // class names only); renamed upstream names (edit-3, code-2, plus-circle, box-select, grid, globe-2) are
+        // the 1.94.0 alias files, same geometry as their canonical names
+        ("copy", "copy"), ("makeCopy", "files"), ("paste", "clipboard-check"), ("edit", "edit"), ("editLabel", "edit"),
+        ("snapGrid", "grid"), ("openInDefaultApp", "arrow-up-right"), ("openLinkInDefaultBrowser", "globe-2"),
+        ("convertFile", "file-input"), ("canvasAddCard", "sticky-note"), ("copyUrl", "link"), ("remove", "trash-2"),
+        ("editLink", "text-cursor-input"), ("moveToNewWindow", "picture-in-picture"), ("removeImage", "image-minus"),
+        ("searchInFolder", "folder-search"),
         // the settings left nav keeps its own #604 table (SNAV_ICON) — asserted by
         // the_settings_nav_keeps_its_604_glyphs below, not through MENU_ICON
     ];
@@ -265,13 +273,13 @@ fn every_trash_row_is_destructive_and_every_other_row_is_not() {
         assert_eq!(ev(&ctx, &format!("menuIsDanger({})", serde_json::to_string(key).unwrap())), "true",
             "the {key} row must be a destructive row");
     }
-    for key in ["rename", "bookmark", "removeBookmark", "newNote", "copyPath", "revert"] {
+    for key in ["rename", "bookmark", "removeBookmark", "newNote", "copyPath", "revert", "removeImage"] {   // goal pr619-2: stock 1.13.7 draws Remove image (image-minus) in normal ink
         assert_eq!(ev(&ctx, &format!("menuIsDanger({})", serde_json::to_string(key).unwrap())), "false",
             "the {key} row must not be a destructive row");
     }
     // the trash rows and only those carry the trash glyph
-    assert_eq!(ev(&ctx, "menuIconName('delete')"), "trash");
-    assert_eq!(ev(&ctx, "menuIconName('remove')"), "trash");
+    assert_eq!(ev(&ctx, "menuIconName('delete')"), "trash-2");
+    assert_eq!(ev(&ctx, "menuIconName('remove')"), "trash-2");
 }
 
 #[test]
