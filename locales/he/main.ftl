@@ -1027,3 +1027,31 @@ pdf-export-error-print = הדפסת ה-PDF נכשלה: { $error }
 pdf-export-error-timeout = תם הזמן לייצוא ה-PDF.
 pdf-export-error-temp = לא ניתן לקרוא את ה-PDF המודפס: { $error }
 pdf-export-error-save = לא ניתן לשמור את ה-PDF: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = פתיחת קובצי ‎.base‎ כטבלה של הפתקים והקבצים שלך (לקריאה בלבד בינתיים). כבוי כברירת מחדל.
+bases-off = Bases כבוי (הגדרות › תוספי ליבה)
+bases-create-new = יצירת בסיס חדש
+cmd-bases-new-file = Bases: יצירת בסיס חדש
+bases-tb-sort = מיון
+bases-tb-group = קיבוץ
+bases-tb-filter = סינון
+bases-tb-properties = מאפיינים
+bases-tb-search = חיפוש
+bases-tb-new = חדש
+bases-view-default = תצוגה
+bases-results-one = תוצאה אחת
+bases-results = { $count } תוצאות
+bases-err-at = { $text } (שורה { $line }, עמודה { $n })
+bases-err-open = לא ניתן היה לפתוח את הבסיס הזה: { $error }
+bases-err-query = לא ניתן היה לתשאל את הבסיס הזה: { $error }
+bases-view-missing = התצוגה "{ $name }" לא נמצאה. מוצגת "{ $text }".
+bases-img-blocked-remote = תמונה מרוחקת נחסמה
+bases-img-blocked-outside = התמונה מחוץ לכספת
+bases-img-blocked-scheme = התמונה לא נטענה
+bases-img-blocked-missing = התמונה לא נמצאה
+bases-img-blocked-hint = כדי לטעון אותה, יש לאפשר תוכן מרוחק בהגדרות › Bases.
+bases-set-net = אפשור תוכן מרוחק
+bases-set-net-desc = כבוי: תאי image() שמצביעים לרשת מציגים ממלא מקום ושום דבר לא מתבקש. מופעל: הם נטענים מהרשת אחרי שתאשר.
+bases-set-net-forced = תמונות מרוחקות נשארות חסומות כל עוד הגדרות › אבטחה › טעינת משאבים חיצוניים כבוי.

@@ -120,7 +120,7 @@
         }
       }
       viewLabel() { return (this.q && this.q.view) || this.viewName || tx("bases-view-default", "View"); }
-      countLabel() { const n = this.q ? this.q.count : 0; return tx("bases-results", n === 1 ? "1 result" : n + " results", { count: n }); }
+      countLabel() { const n = this.q ? this.q.count : 0; return n === 1 ? tx("bases-results-one", "1 result") : tx("bases-results", n + " results", { count: String(n) }); }   // a string: no locale digit grouping, English stays byte-identical
       paintToolbar() {
         const l = this.viewsItem && this.viewsItem.querySelector(".text-button-label"); if (l) l.textContent = this.viewLabel();
         const c = this.countItem && this.countItem.querySelector(".text-button-label"); if (c) c.textContent = this.q ? this.countLabel() : "";
@@ -128,7 +128,7 @@
       setError(e) {
         this.err = e || null;
         this.errEl.hidden = !e;
-        this.errEl.textContent = e ? (e.line ? tx("bases-err-at", e.banner + " (line " + e.line + ", column " + e.col + ")", { banner: e.banner, line: e.line, col: e.col }) : e.banner) : "";
+        this.errEl.textContent = e ? (e.line ? tx("bases-err-at", e.banner + " (line " + e.line + ", column " + e.col + ")", { text: e.banner, line: String(e.line), n: String(e.col) }) : e.banner) : "";
         this.tableHost.hidden = !!e;
         changed();
       }
@@ -172,7 +172,7 @@
           if (q.error) { this.setError(q.error); this.paintToolbar(); return; }
           // BASES-UI-58: the view is gone (removed / renamed by an external write) -> first view + one-line notice
           if (q.missing) {
-            this.setNotice(tx("bases-view-missing", "View \"" + q.missing + "\" not found. Showing \"" + q.view + "\".", { missing: q.missing, view: q.view }));
+            this.setNotice(tx("bases-view-missing", "View \"" + q.missing + "\" not found. Showing \"" + q.view + "\".", { name: q.missing, text: q.view }));
             this.viewName = q.view;
           } else if (this.notice && !first) { /* keep the notice until the next open */ }
           else this.setNotice(null);

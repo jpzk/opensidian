@@ -1027,3 +1027,31 @@ pdf-export-error-print = PDF yazdırılamadı: { $error }
 pdf-export-error-timeout = PDF dışa aktarma zaman aşımına uğradı.
 pdf-export-error-temp = Yazdırılan PDF okunamadı: { $error }
 pdf-export-error-save = PDF kaydedilemedi: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = .base dosyalarını notlarının ve dosyalarının tablosu olarak aç (şimdilik salt okunur). Varsayılan olarak kapalı.
+bases-off = Bases kapalı (Ayarlar › Yerleşik eklentiler)
+bases-create-new = Yeni base oluştur
+cmd-bases-new-file = Bases: Yeni base oluştur
+bases-tb-sort = Sırala
+bases-tb-group = Grupla
+bases-tb-filter = Filtrele
+bases-tb-properties = Özellikler
+bases-tb-search = Ara
+bases-tb-new = Yeni
+bases-view-default = Görünüm
+bases-results-one = 1 sonuç
+bases-results = { $count } sonuç
+bases-err-at = { $text } (satır { $line }, sütun { $n })
+bases-err-open = Bu base açılamadı: { $error }
+bases-err-query = Bu base sorgulanamadı: { $error }
+bases-view-missing = "{ $name }" görünümü bulunamadı. "{ $text }" gösteriliyor.
+bases-img-blocked-remote = Uzak görsel engellendi
+bases-img-blocked-outside = Görsel kasanın dışında
+bases-img-blocked-scheme = Görsel yüklenmedi
+bases-img-blocked-missing = Görsel bulunamadı
+bases-img-blocked-hint = Yüklemek için Ayarlar › Bases bölümünde uzak içeriğe izin ver.
+bases-set-net = Uzak içeriğe izin ver
+bases-set-net-desc = Kapalı: web'i gösteren image() hücreleri bir yer tutucu gösterir ve hiçbir şey istenmez. Açık: onayladıktan sonra web'den yüklenir.
+bases-set-net-forced = Ayarlar › Güvenlik › Dış kaynakları yükle kapalı olduğu sürece uzak görseller engelli kalır.

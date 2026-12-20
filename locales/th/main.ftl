@@ -1027,3 +1027,31 @@ pdf-export-error-print = พิมพ์ PDF ไม่สำเร็จ: { $err
 pdf-export-error-timeout = การส่งออก PDF หมดเวลา
 pdf-export-error-temp = อ่าน PDF ที่พิมพ์แล้วไม่ได้: { $error }
 pdf-export-error-save = บันทึก PDF ไม่ได้: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = เปิดไฟล์ .base เป็นตารางของโน้ตและไฟล์ของคุณ (ตอนนี้อ่านอย่างเดียว) ปิดเป็นค่าเริ่มต้น
+bases-off = Bases ปิดอยู่ (การตั้งค่า › ปลั๊กอินหลัก)
+bases-create-new = สร้าง Base ใหม่
+cmd-bases-new-file = Bases: สร้าง Base ใหม่
+bases-tb-sort = เรียงลำดับ
+bases-tb-group = จัดกลุ่ม
+bases-tb-filter = กรอง
+bases-tb-properties = คุณสมบัติ
+bases-tb-search = ค้นหา
+bases-tb-new = ใหม่
+bases-view-default = มุมมอง
+bases-results-one = 1 ผลลัพธ์
+bases-results = { $count } ผลลัพธ์
+bases-err-at = { $text } (บรรทัด { $line } คอลัมน์ { $n })
+bases-err-open = ไม่สามารถเปิด Base นี้ได้: { $error }
+bases-err-query = ไม่สามารถสืบค้น Base นี้ได้: { $error }
+bases-view-missing = ไม่พบมุมมอง "{ $name }" กำลังแสดง "{ $text }"
+bases-img-blocked-remote = บล็อกรูปภาพระยะไกลแล้ว
+bases-img-blocked-outside = รูปภาพอยู่นอกห้องนิรภัย
+bases-img-blocked-scheme = ไม่ได้โหลดรูปภาพ
+bases-img-blocked-missing = ไม่พบรูปภาพ
+bases-img-blocked-hint = อนุญาตเนื้อหาระยะไกลใน การตั้งค่า › Bases เพื่อโหลด
+bases-set-net = อนุญาตเนื้อหาระยะไกล
+bases-set-net-desc = ปิด: เซลล์ image() ที่ชี้ไปยังเว็บจะแสดงตัวยึดตำแหน่งและไม่มีการร้องขอใด ๆ เปิด: จะโหลดจากเว็บหลังจากที่คุณยืนยัน
+bases-set-net-forced = รูปภาพระยะไกลยังคงถูกบล็อกขณะที่ การตั้งค่า › ความปลอดภัย › โหลดทรัพยากรภายนอก ปิดอยู่

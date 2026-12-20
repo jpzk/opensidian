@@ -1027,3 +1027,31 @@ pdf-export-error-print = In PDF thất bại: { $error }
 pdf-export-error-timeout = Xuất PDF đã hết thời gian chờ.
 pdf-export-error-temp = Không thể đọc tệp PDF đã in: { $error }
 pdf-export-error-save = Không thể lưu PDF: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = Mở tệp .base dưới dạng bảng các ghi chú và tệp của bạn (hiện chỉ đọc). Tắt theo mặc định.
+bases-off = Bases đang tắt (Cài đặt › Plugin cốt lõi)
+bases-create-new = Tạo base mới
+cmd-bases-new-file = Bases: Tạo base mới
+bases-tb-sort = Sắp xếp
+bases-tb-group = Nhóm
+bases-tb-filter = Lọc
+bases-tb-properties = Thuộc tính
+bases-tb-search = Tìm kiếm
+bases-tb-new = Mới
+bases-view-default = Chế độ xem
+bases-results-one = 1 kết quả
+bases-results = { $count } kết quả
+bases-err-at = { $text } (dòng { $line }, cột { $n })
+bases-err-open = Không thể mở base này: { $error }
+bases-err-query = Không thể truy vấn base này: { $error }
+bases-view-missing = Không tìm thấy chế độ xem "{ $name }". Đang hiển thị "{ $text }".
+bases-img-blocked-remote = Đã chặn hình ảnh từ xa
+bases-img-blocked-outside = Hình ảnh nằm ngoài kho
+bases-img-blocked-scheme = Chưa tải hình ảnh
+bases-img-blocked-missing = Không tìm thấy hình ảnh
+bases-img-blocked-hint = Cho phép nội dung từ xa trong Cài đặt › Bases để tải nó.
+bases-set-net = Cho phép nội dung từ xa
+bases-set-net-desc = Tắt: các ô image() trỏ tới web hiển thị chỗ giữ chỗ và không có gì được yêu cầu. Bật: chúng được tải từ web sau khi bạn xác nhận.
+bases-set-net-forced = Hình ảnh từ xa vẫn bị chặn khi Cài đặt › Bảo mật › Tải tài nguyên bên ngoài đang tắt.

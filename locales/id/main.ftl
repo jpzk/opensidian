@@ -1027,3 +1027,31 @@ pdf-export-error-print = Gagal mencetak PDF: { $error }
 pdf-export-error-timeout = Waktu ekspor PDF habis.
 pdf-export-error-temp = Tidak dapat membaca PDF hasil cetak: { $error }
 pdf-export-error-save = Tidak dapat menyimpan PDF: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = Buka file .base sebagai tabel catatan dan file Anda (untuk saat ini hanya-baca). Nonaktif secara bawaan.
+bases-off = Bases dinonaktifkan (Pengaturan › Plugin inti)
+bases-create-new = Buat base baru
+cmd-bases-new-file = Bases: Buat base baru
+bases-tb-sort = Urutkan
+bases-tb-group = Kelompokkan
+bases-tb-filter = Saring
+bases-tb-properties = Properti
+bases-tb-search = Cari
+bases-tb-new = Baru
+bases-view-default = Tampilan
+bases-results-one = 1 hasil
+bases-results = { $count } hasil
+bases-err-at = { $text } (baris { $line }, kolom { $n })
+bases-err-open = Base ini tidak dapat dibuka: { $error }
+bases-err-query = Base ini tidak dapat dikueri: { $error }
+bases-view-missing = Tampilan "{ $name }" tidak ditemukan. Menampilkan "{ $text }".
+bases-img-blocked-remote = Gambar jarak jauh diblokir
+bases-img-blocked-outside = Gambar di luar brankas
+bases-img-blocked-scheme = Gambar tidak dimuat
+bases-img-blocked-missing = Gambar tidak ditemukan
+bases-img-blocked-hint = Izinkan konten jarak jauh di Pengaturan › Bases untuk memuatnya.
+bases-set-net = Izinkan konten jarak jauh
+bases-set-net-desc = Nonaktif: sel image() yang mengarah ke web menampilkan placeholder dan tidak ada yang diminta. Aktif: sel dimuat dari web setelah Anda mengonfirmasi.
+bases-set-net-forced = Gambar jarak jauh tetap diblokir selama Pengaturan › Keamanan › Muat sumber daya eksternal nonaktif.

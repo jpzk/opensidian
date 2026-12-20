@@ -120,7 +120,7 @@ const EdMenu = (() => {
       R(I18N.m("Code block"), ed(fence("```")), "insert.advanced", undefined, "codeBlock"),
       R(I18N.m("Math block"), ed(fence("$$")), "insert.advanced", undefined, "mathBlock"),
       // goal bases-p2 BASES-UI-6: a new base embedded at the cursor as ![[<path>]] (main.js bsInsertNew); Bases off = disabled
-      basesOn() ? R(I18N.m("New base"), go(() => { bsInsertNew().catch(e => console.error("[bases] insert:", e)); }), "insert.advanced", undefined, "newBase")
+      (typeof basesOn === "function" && basesOn()) ? R(I18N.m("New base"), go(() => { bsInsertNew().catch(e => console.error("[bases] insert:", e)); }), "insert.advanced", undefined, "newBase")
         : R(I18N.m("New base"), null, "insert.advanced", NO_BASE(), "newBase"),
     ];
     const none = sel ? undefined : "";      // disabled with no hover reason: stock greys them the same way

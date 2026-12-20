@@ -476,7 +476,7 @@
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : ps[id]])
       .filter(([id, p]) => p && (id === AGENT_CORE || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // #562: the MCP row in every locale
+      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : id === "bases" && window.I18N ? [CORE_DESC[id][0], I18N.tk("bases-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // goal bases-p2: "Bases" is a name, its description is localized   // #562: the MCP row in every locale
   }
   async function act(f) {
     if (busy) return; busy = true;

@@ -1027,3 +1027,31 @@ pdf-export-error-print = PDF پرنٹ کرنا ناکام: { $error }
 pdf-export-error-timeout = PDF ایکسپورٹ کا وقت ختم ہو گیا۔
 pdf-export-error-temp = پرنٹ شدہ PDF پڑھی نہیں جا سکی: { $error }
 pdf-export-error-save = PDF محفوظ نہیں کی جا سکی: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = ‎.base‎ فائلوں کو اپنے نوٹس اور فائلوں کے جدول کے طور پر کھولیں (فی الحال صرف پڑھنے کے لیے)۔ بطورِ طے شدہ بند۔
+bases-off = Bases بند ہے (سیٹنگز › بنیادی پلگ انز)
+bases-create-new = نیا بیس بنائیں
+cmd-bases-new-file = Bases: نیا بیس بنائیں
+bases-tb-sort = ترتیب دیں
+bases-tb-group = گروپ
+bases-tb-filter = فلٹر
+bases-tb-properties = خصوصیات
+bases-tb-search = تلاش
+bases-tb-new = نیا
+bases-view-default = منظر
+bases-results-one = 1 نتیجہ
+bases-results = { $count } نتائج
+bases-err-at = { $text } (سطر { $line }، کالم { $n })
+bases-err-open = یہ بیس کھولا نہیں جا سکا: { $error }
+bases-err-query = اس بیس سے استفسار نہیں ہو سکا: { $error }
+bases-view-missing = منظر "{ $name }" نہیں ملا۔ "{ $text }" دکھایا جا رہا ہے۔
+bases-img-blocked-remote = ریموٹ تصویر بلاک کر دی گئی
+bases-img-blocked-outside = تصویر والٹ سے باہر ہے
+bases-img-blocked-scheme = تصویر لوڈ نہیں ہوئی
+bases-img-blocked-missing = تصویر نہیں ملی
+bases-img-blocked-hint = اسے لوڈ کرنے کے لیے سیٹنگز › Bases میں ریموٹ مواد کی اجازت دیں۔
+bases-set-net = ریموٹ مواد کی اجازت دیں
+bases-set-net-desc = بند: ویب کی طرف اشارہ کرنے والے image() خانے ایک پلیس ہولڈر دکھاتے ہیں اور کچھ بھی طلب نہیں کیا جاتا۔ چالو: آپ کی تصدیق کے بعد وہ ویب سے لوڈ ہوتے ہیں۔
+bases-set-net-forced = جب تک سیٹنگز › سیکیورٹی › بیرونی وسائل لوڈ کریں بند ہے، ریموٹ تصاویر بلاک رہتی ہیں۔

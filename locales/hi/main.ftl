@@ -1027,3 +1027,31 @@ pdf-export-error-print = PDF प्रिंट करना विफल: { $er
 pdf-export-error-timeout = PDF एक्सपोर्ट का समय समाप्त हो गया।
 pdf-export-error-temp = प्रिंट किया गया PDF पढ़ा नहीं जा सका: { $error }
 pdf-export-error-save = PDF सहेजा नहीं जा सका: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = .base फ़ाइलों को अपने नोट्स और फ़ाइलों की तालिका के रूप में खोलें (अभी केवल पढ़ने के लिए)। डिफ़ॉल्ट रूप से बंद।
+bases-off = Bases बंद है (सेटिंग्स › कोर प्लगइन)
+bases-create-new = नया बेस बनाएँ
+cmd-bases-new-file = Bases: नया बेस बनाएँ
+bases-tb-sort = क्रमबद्ध करें
+bases-tb-group = समूह
+bases-tb-filter = फ़िल्टर
+bases-tb-properties = गुण
+bases-tb-search = खोजें
+bases-tb-new = नया
+bases-view-default = व्यू
+bases-results-one = 1 परिणाम
+bases-results = { $count } परिणाम
+bases-err-at = { $text } (पंक्ति { $line }, कॉलम { $n })
+bases-err-open = यह बेस खोला नहीं जा सका: { $error }
+bases-err-query = इस बेस से क्वेरी नहीं की जा सकी: { $error }
+bases-view-missing = व्यू "{ $name }" नहीं मिला। "{ $text }" दिखाया जा रहा है।
+bases-img-blocked-remote = रिमोट इमेज ब्लॉक की गई
+bases-img-blocked-outside = इमेज वॉल्ट के बाहर है
+bases-img-blocked-scheme = इमेज लोड नहीं हुई
+bases-img-blocked-missing = इमेज नहीं मिली
+bases-img-blocked-hint = इसे लोड करने के लिए सेटिंग्स › Bases में रिमोट सामग्री की अनुमति दें।
+bases-set-net = रिमोट सामग्री की अनुमति दें
+bases-set-net-desc = बंद: वेब की ओर इशारा करने वाले image() सेल एक प्लेसहोल्डर दिखाते हैं और कुछ भी अनुरोध नहीं किया जाता। चालू: आपकी पुष्टि के बाद वे वेब से लोड होते हैं।
+bases-set-net-forced = जब तक सेटिंग्स › सुरक्षा › बाहरी रिसोर्स लोड करें बंद है, रिमोट इमेज ब्लॉक रहती हैं।

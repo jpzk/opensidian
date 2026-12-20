@@ -767,6 +767,10 @@ mod tests {
     const PATHS: &[(&str, &[&str])] = &[
         ("excal-img-media-off", &["settings-name", "snav-security", "sec-vaultmedia"]),
         ("sec-lockdown-marker-title", &["settings-name", "snav-security", "sec-lockdown"]),
+        // goal bases-p2: "Settings › Core plugins", "Settings › Bases" (Bases is a name) and the Security switch
+        ("bases-off", &["settings-name", "snav-core"]),
+        ("bases-img-blocked-hint", &["settings-name"]),
+        ("bases-set-net-forced", &["settings-name", "snav-security", "sec-remotemedia"]),
         // "Lockdown mode › also turn off the clipboard": a sub-option of Lockdown mode
         ("sec-lockdownclipboard", &["sec-lockdown"]),
     ];
@@ -917,5 +921,74 @@ mod tests {
                 assert!(!s.contains("Search for"), "{code}: untranslated: {s}");
             }
         }
+    }
+
+    /// goal bases-p2: every Bases string (table view, toolbar, image placeholders, Settings pane,
+    /// creation entry points) is an en message byte-identical to the fallback literal at its call
+    /// site, and every locale has it with the same placeables (each appearing once) and its own words.
+    #[test]
+    fn bases_strings_are_in_every_locale_and_match_the_english_fallback() {
+        let srcs = [
+            include_str!("../../ui/plugins/bases.js"),
+            include_str!("../../ui/plugins/bases-table.js"),
+            include_str!("../../ui/plugins/settings.js"),
+            include_str!("../../ui/main.js"),
+        ]
+        .concat();
+        // (id, English, placeables, the fallback literal as it appears in the UI source)
+        let rows: &[(&str, &str, &[&str], &str)] = &[
+            ("bases-core-desc", "Open .base files as a table of your notes and files (read-only for now). Off by default.", &[], "\"Open .base files as a table of your notes and files (read-only for now). Off by default.\""),
+            ("bases-off", "Bases is turned off (Settings › Core plugins)", &[], "I18N.tk(\"bases-off\", \"Bases is turned off (Settings › Core plugins)\")"),
+            ("bases-create-new", "Create new base", &[], "I18N.tk(\"bases-create-new\", \"Create new base\")"),
+            ("cmd-bases-new-file", "Bases: Create new base", &[], "\"Bases: Create new base\""),
+            ("bases-tb-sort", "Sort", &[], "\"Sort\", \"arrow-up-down\""),
+            ("bases-tb-group", "Group", &[], "\"Group\", \"list-tree\""),
+            ("bases-tb-filter", "Filter", &[], "\"Filter\", \"list-filter\""),
+            ("bases-tb-properties", "Properties", &[], "\"Properties\", \"list\""),
+            ("bases-tb-search", "Search", &[], "\"Search\", \"search\""),
+            ("bases-tb-new", "New", &[], "\"New\", \"plus\""),
+            ("bases-view-default", "View", &[], "tx(\"bases-view-default\", \"View\")"),
+            ("bases-results-one", "1 result", &[], "tx(\"bases-results-one\", \"1 result\")"),
+            ("bases-results", "{ $count } results", &["count"], "tx(\"bases-results\", n + \" results\""),
+            ("bases-err-at", "{ $text } (line { $line }, column { $n })", &["text", "line", "n"], "e.banner + \" (line \" + e.line + \", column \" + e.col + \")\""),
+            ("bases-err-open", "This base could not be opened: { $error }", &["error"], "\"This base could not be opened: \" + errText(e)"),
+            ("bases-err-query", "This base could not be queried: { $error }", &["error"], "\"This base could not be queried: \" + errText(e)"),
+            ("bases-view-missing", "View \"{ $name }\" not found. Showing \"{ $text }\".", &["name", "text"], "\"View \\\"\" + q.missing + \"\\\" not found. Showing \\\"\" + q.view + \"\\\".\""),
+            ("bases-img-blocked-remote", "Remote image blocked", &[], "\"Remote image blocked\""),
+            ("bases-img-blocked-outside", "Image outside the vault", &[], "\"Image outside the vault\""),
+            ("bases-img-blocked-scheme", "Image not loaded", &[], "\"Image not loaded\""),
+            ("bases-img-blocked-missing", "Image not found", &[], "\"Image not found\""),
+            ("bases-img-blocked-hint", "Allow remote content in Settings › Bases to load it.", &[], "o.tx(\"bases-img-blocked-hint\", \"Allow remote content in Settings › Bases to load it.\")"),
+            ("bases-set-net", "Allow remote content", &[], "xtx(\"bases-set-net\", \"Allow remote content\")"),
+            ("bases-set-net-desc", "Off: image() cells that point to the web show a placeholder and nothing is requested. On: they load from the web after you confirm.", &[], "xtx(\"bases-set-net-desc\", \"Off: image() cells that point to the web show a placeholder and nothing is requested. On: they load from the web after you confirm.\")"),
+            ("bases-set-net-forced", "Remote images stay blocked while Settings › Security › Load external resources is off.", &[], "xtx(\"bases-set-net-forced\", \"Remote images stay blocked while Settings › Security › Load external resources is off.\")"),
+        ];
+        let en_src = ftl("en").unwrap();
+        let en_keys = keys(en_src).unwrap();
+        let ours: Vec<&String> = en_keys.iter().filter(|k| k.starts_with("bases-") || k.starts_with("cmd-bases-")).collect();
+        assert_eq!(ours.len(), rows.len(), "every bases-* message is pinned here: {ours:?}");
+        for (id, want, args, lit) in rows {
+            let line = en_src.lines().find(|l| l.starts_with(&format!("{id} = "))).unwrap_or_else(|| panic!("en: no {id}"));
+            assert_eq!(&line[id.len() + 3..], *want, "en {id}");
+            assert!(srcs.contains(lit), "{id}: the fallback literal {lit:?} is not in the UI source");
+            let fa: Vec<(&str, &str)> = args.iter().map(|a| (*a, "ARG-P2")).collect();
+            let en_s = format_in("en", id, &fa).unwrap_or_else(|| panic!("en {id} does not format"));
+            for (code, _, src) in LANGS {
+                let l = src.lines().find(|l| l.starts_with(&format!("{id} = "))).unwrap_or_else(|| panic!("{code}: no {id}"));
+                for a in *args {
+                    assert_eq!(l.matches(&format!("{{ ${a} }}")).count(), 1, "{code} {id}: placeable {a} must appear once: {l}");
+                }
+                assert_eq!(l.matches("{ $").count(), args.len(), "{code} {id}: unknown placeable: {l}");
+                let s = format_in(code, id, &fa).unwrap_or_else(|| panic!("{code}: {id} does not format"));
+                assert!(!s.trim().is_empty(), "{code} {id} is empty");
+                if *code != "en" && !matches!(*id, "bases-results" | "bases-err-at") {
+                    assert_ne!(s, en_s, "{code} {id}: untranslated");
+                }
+            }
+        }
+        // the toolbar and placeholder ids are built as "bases-tb-" + kind / "bases-img-blocked-" + why
+        assert!(srcs.contains("tx(\"bases-tb-\" + k, en)") && srcs.contains("o.tx(\"bases-img-blocked-\" + why,"));
+        // the Bases core row's description goes through bases-core-desc
+        assert!(srcs.contains("I18N.tk(\"bases-core-desc\", CORE_DESC[id][1])"));
     }
 }
