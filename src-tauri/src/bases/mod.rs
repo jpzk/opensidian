@@ -14,6 +14,7 @@ pub mod collate;
 pub mod expr;
 pub mod html;
 pub mod jsnum;
+pub mod query;
 pub mod re;
 pub mod schema;
 pub mod time;

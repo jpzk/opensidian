@@ -75,12 +75,14 @@ pub struct Ev<'a> {
     cache: HashMap<String, R>,
     active: Vec<String>,
     pub frames: Vec<Frame>,
+    /// extra top-level bindings (`values` of a custom summary)
+    pub vars: Vec<(String, Value)>,
     depth: usize,
 }
 
 impl<'a> Ev<'a> {
     pub fn new(env: &'a dyn Env, row: &str, this: Option<&str>, formulas: &'a Formulas) -> Ev<'a> {
-        Ev { env, row: row.to_string(), this: this.map(str::to_string), formulas, cache: HashMap::new(), active: Vec::new(), frames: Vec::new(), depth: 0 }
+        Ev { env, row: row.to_string(), this: this.map(str::to_string), formulas, cache: HashMap::new(), active: Vec::new(), frames: Vec::new(), vars: Vec::new(), depth: 0 }
     }
 
     pub fn tz(&self) -> &TimeZone { self.env.tz() }
@@ -167,6 +169,7 @@ impl<'a> Ev<'a> {
                 _ => {}
             }
         }
+        if let Some((_, v)) = self.vars.iter().find(|(k, _)| k == name) { return v.clone(); }
         match name {
             "file" => Value::File(Rc::from(self.row.as_str())),
             "note" => Value::Obj(Rc::new(self.env.note_props(&self.row))),

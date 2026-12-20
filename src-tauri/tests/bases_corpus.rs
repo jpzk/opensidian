@@ -48,3 +48,194 @@ fn bases_src_sha256_list() {
     assert_eq!(listed, on_disk, "SOURCE lists exactly the corpus files");
     assert!(listed.len() > 1200, "corpus present ({} files)", listed.len());
 }
+
+// ------------------------------------------------------------------ runner
+//
+// Runner contract (SPEC §6.1 / §6.1a), as implemented here:
+// - vault = tests/bases_corpus/vault + vault.times (ctime/mtime sidecar), the
+//   case's .base placed at its observed path (`_fmt/corpus/NNN.base` for fmt
+//   cases, `_fz/NNN.base` for fzx cases); fzu case 2105 builds its own vault
+//   from its .meta `notes:` line.
+// - clock = the corpus ENV `probed:` instant, zone = .meta `tz:` (else UTC).
+// - the first view is evaluated; every cell rendered to TSV text and compared
+//   to the INDEX `golden` file (header \x01 markers stripped). Only the
+//   columns present in the golden are compared. When the .meta count exceeds
+//   the rows the golden shows (the observed viewport), the golden rows must be
+//   a prefix of ours.
+// - .expected.err cases: C-1 — banner prefix up to the first ':' after
+//   "Unable to parse your base file" plus the " at line L, column C" position
+//   (present iff the golden has one); other banners compare exactly. The
+//   table (and its stale count) is not compared when a banner is expected.
+// - overrides/<id>.expected.tsv replaces the golden (D-7/D-8/D-9, listed in
+//   overrides/README.md); the stock golden must still differ from it.
+
+use opensidian_lib::bases::expr::value::DateStyle;
+use opensidian_lib::bases::query::{count_text, run_view, to_tsv, FileTable, Line, VaultFile};
+use opensidian_lib::bases::schema::parse_base;
+
+const PROBED_MS: f64 = 1_797_622_253_966.0; // 2026-12-18T19:30:53.966Z (corpus ENV)
+
+fn read(p: &std::path::Path) -> Option<String> { std::fs::read_to_string(p).ok() }
+
+fn index_row(id: &str) -> Vec<String> {
+    let idx = read(&corpus().join("INDEX.tsv")).unwrap();
+    idx.lines().find(|l| l.split('\t').next() == Some(id)).unwrap_or_else(|| panic!("{id} not in INDEX")).split('\t').map(str::to_string).collect()
+}
+
+fn meta(id: &str) -> Vec<(String, String)> {
+    read(&corpus().join(format!("cases/{id}.meta"))).unwrap_or_default().lines()
+        .filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).collect()
+}
+
+fn vault_files() -> Vec<VaultFile> {
+    let root = corpus();
+    let times = read(&root.join("vault.times")).unwrap();
+    times.lines().filter(|l| !l.is_empty()).map(|l| {
+        let mut it = l.split('\t');
+        let p = it.next().unwrap().to_string();
+        let c: f64 = it.next().unwrap().parse().unwrap();
+        let m: f64 = it.next().unwrap().parse().unwrap();
+        let bytes = std::fs::read(root.join("vault").join(&p)).unwrap_or_else(|e| panic!("vault/{p}: {e}"));
+        VaultFile { path: p, ctime_ms: c, mtime_ms: m, bytes }
+    }).collect()
+}
+
+fn vf(p: &str, s: &str) -> VaultFile { VaultFile { path: p.into(), ctime_ms: PROBED_MS, mtime_ms: PROBED_MS, bytes: s.as_bytes().to_vec() } }
+
+/// world of one case: (files, this-path)
+fn world(id: &str, base: &str) -> (Vec<VaultFile>, String) {
+    let n = &id[1..];
+    match &id[..1] {
+        "2" => {
+            // fzu 105: Ox/u1..u4.md (num 10, 20, "42", 5) + 30 sibling probe bases
+            let mut f = Vec::new();
+            for (i, (num, mix)) in [("10", "1"), ("20", "abc"), ("\"42\"", "true"), ("5", "2024-01-01")].iter().enumerate() {
+                f.push(vf(&format!("Ox/u{}.md", i + 1), &format!("---\nnum: {num}\nnt: {num}\nmix: {mix}\n---\n")));
+            }
+            for i in 0..30 { f.push(vf(&format!("Ox/q{i:02}.base", ), "views: []\n")); }
+            let this = format!("Ox/q00.base");
+            (f, this)
+        }
+        "1" => { let mut f = vault_files(); let p = format!("_fz/{n}.base"); f.push(vf(&p, base)); (f, p) }
+        _ => { let mut f = vault_files(); let p = format!("_fmt/corpus/{n}.base"); f.push(vf(&p, base)); (f, p) }
+    }
+}
+
+/// " at line L, column C" anywhere in a banner (C-1 position)
+fn find_pos(b: &str) -> Option<(u32, u32)> {
+    let mut rest = b;
+    while let Some(i) = rest.find(" at line ") {
+        let t = &rest[i + 9..];
+        let l: String = t.chars().take_while(char::is_ascii_digit).collect();
+        if let Some(t2) = t[l.len()..].strip_prefix(", column ") {
+            let c: String = t2.chars().take_while(char::is_ascii_digit).collect();
+            if let (Ok(l), Ok(c)) = (l.parse(), c.parse()) { return Some((l, c)); }
+        }
+        rest = &rest[i + 9..];
+    }
+    None
+}
+
+/// C-1 comparison key: the parse prefix, or the whole first line of other banners
+fn banner_key(b: &str) -> String {
+    const P: &str = "Unable to parse your base file:";
+    if b.starts_with(P) { P.to_string() } else { b.lines().next().unwrap_or("").trim().to_string() }
+}
+
+/// Run one case; Err = human-readable diff.
+fn run_case(id: &str) -> Result<(), String> {
+    let root = corpus();
+    let row = index_row(id);
+    let golden_name = row.get(4).cloned().unwrap_or_else(|| format!("{id}.expected.tsv"));
+    let base = read(&root.join(format!("cases/{id}.base"))).unwrap_or_default();
+    let m = meta(id);
+    let get = |k: &str| m.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
+    let tzname = get("tz").unwrap_or_else(|| "UTC".into());
+    let tz = jiff::tz::TimeZone::get(&tzname).map_err(|e| format!("tz {tzname}: {e}"))?;
+    let (files, this) = world(id, &base);
+    let table = FileTable::new(&files, tz, PROBED_MS);
+    let parsed = parse_base(&base);
+    let err_golden = read(&root.join(format!("cases/{id}.expected.err")));
+    let style = if golden_name.contains("1.15.0") { DateStyle::Locale } else if id.starts_with('1') { DateStyle::Input } else { DateStyle::Iso };
+    let ours = parsed.map_err(|e| e.banner).and_then(|d| run_view(&table, &d, 0, Some(&this), style));
+    if let Some(eg) = err_golden {
+        let ob = match &ours { Err(b) => b.clone(), Ok(_) => return Err(format!("expected banner {:?}, got a table", eg.lines().next().unwrap_or(""))) };
+        let (gk, gp) = (banner_key(&eg), find_pos(&eg));
+        let (ok_, op) = (banner_key(&ob), find_pos(&ob));
+        if gk != ok_ || gp != op {
+            return Err(format!("banner: golden {gk:?} {gp:?}\n        ours   {ok_:?} {op:?}\n        full   {ob:?}"));
+        }
+        return Ok(());
+    }
+    let r = ours.map_err(|b| format!("unexpected banner: {b}"))?;
+    // expectation
+    let ov = root.join(format!("overrides/{id}.expected.tsv"));
+    let stock = read(&root.join(format!("cases/{golden_name}"))).ok_or("golden missing")?;
+    let want_src = match read(&ov) {
+        Some(o) => { if o == stock { return Err("stale override: equals the stock golden".into()); } o }
+        None => stock,
+    };
+    let want: Vec<String> = want_src.lines().map(|l| l.replace('\u{1}', "")).collect();
+    let got = to_tsv(&r);
+    if want.first().map(|h| h.starts_with("summary\t")).unwrap_or(false) {
+        // fzu summary probe: `summary <col>` / `<Name> <value>` rows
+        let sum = r.lines.iter().find_map(|l| if let Line::Summary(c) = l { Some(c.clone()) } else { None }).ok_or("no summary row")?;
+        let got: Vec<String> = sum.iter().skip(1).map(|c| c.replacen('\n', "\t", 1)).collect();
+        let want: Vec<String> = want.iter().skip(1).cloned().collect();
+        return if got == want { Ok(()) } else { Err(format!("summary: want {want:?} got {got:?}")) };
+    }
+    let ncols = want.first().map(|h| h.split('\t').count()).unwrap_or(0);
+    let cut = |l: &str| -> String {
+        if l.starts_with("## ") { return l.to_string(); }
+        l.split('\t').take(ncols).collect::<Vec<_>>().join("\t")
+    };
+    let got: Vec<String> = got.iter().map(|l| cut(l)).collect();
+    let mut diff = String::new();
+    if let Some(c) = get("count") {
+        if c != count_text(r.count) { diff.push_str(&format!("count: want {c:?} got {:?}\n", count_text(r.count))); }
+    }
+    let prefix_ok = want.len() < got.len() && get("count").map(|c| c != count_text(want.len().saturating_sub(1))).unwrap_or(false);
+    let n = if prefix_ok { want.len() } else { want.len().max(got.len()) };
+    let mut shown = 0;
+    for i in 0..n {
+        let (w, g) = (want.get(i).map(String::as_str).unwrap_or("<none>"), got.get(i).map(String::as_str).unwrap_or("<none>"));
+        if w != g {
+            if shown < 12 {
+                // per-cell detail
+                let (wc, gc): (Vec<&str>, Vec<&str>) = (w.split('\t').collect(), g.split('\t').collect());
+                let hdr: Vec<&str> = want.first().map(|h| h.split('\t').collect()).unwrap_or_default();
+                for j in 0..wc.len().max(gc.len()) {
+                    let (a, b) = (wc.get(j).copied().unwrap_or("<none>"), gc.get(j).copied().unwrap_or("<none>"));
+                    if a != b { diff.push_str(&format!("L{i} [{}]: want {a:?}\n        got  {b:?}\n", hdr.get(j).copied().unwrap_or("?"))); }
+                }
+            }
+            shown += 1;
+        }
+    }
+    if shown > 12 { diff.push_str(&format!("... {} more differing lines\n", shown - 12)); }
+    if diff.is_empty() { Ok(()) } else { Err(diff) }
+}
+
+fn check(id: &str) {
+    if let Err(d) = run_case(id) { panic!("corpus case {id}:\n{d}"); }
+}
+
+macro_rules! case { ($f:ident, $id:literal) => { #[test] fn $f() { check($id) } }; }
+macro_rules! waived { ($f:ident, $id:literal, $why:literal) => { #[test] #[ignore = $why] fn $f() { check($id) } }; }
+include!("bases_corpus/cases.in");
+
+/// Development report over the whole corpus (not part of the 383): prints
+/// every failing case with its diff and a total. Run with
+/// `cargo test --test bases_corpus bases_conf_report -- --ignored --nocapture`.
+#[test]
+#[ignore = "dev report"]
+fn bases_conf_report() {
+    let idx = read(&corpus().join("INDEX.tsv")).unwrap();
+    let (mut ok, mut bad) = (0, Vec::new());
+    for l in idx.lines().skip(1) {
+        let id = l.split('\t').next().unwrap();
+        let r = std::panic::catch_unwind(|| run_case(id)).unwrap_or_else(|_| Err("PANIC".into()));
+        match r { Ok(()) => ok += 1, Err(d) => { println!("=== FAIL {id}\n{d}"); bad.push(id.to_string()); } }
+    }
+    println!("REPORT ok={ok} fail={} : {}", bad.len(), bad.join(" "));
+}
