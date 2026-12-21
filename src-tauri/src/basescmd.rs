@@ -449,7 +449,6 @@ pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
     Ok(j)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -915,6 +914,74 @@ mod tests {
         a.search = "2";
         assert_eq!(query(&d, &a).unwrap()["count"], 1, "a new search runs on a fresh snapshot");
         assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 3, "fresh rescans");
+        close(h);
+        let _ = fs::remove_dir_all(&d);
+    }
+    /// goal bases-p5a: the Kanban query json — columns (key/label/value/count/cards), the
+    /// drop kind, count = rows in visible columns (UI-53), empty states (UI-51), search.
+    #[test]
+    fn bases_kanban_query_json() {
+        let d = vault("kanban");
+        for (n, s) in [(1, "status: todo"), (2, "status: todo"), (3, "status: doing"), (4, ""), (5, "status: 3"), (6, "status: [todo, doing]")] {
+            let dir = if n <= 3 { "KB/a" } else { "KB/b" };
+            fs::create_dir_all(d.join(dir)).unwrap();
+            fs::write(d.join(format!("{dir}/k{n:02}.md")), format!("---\n{s}\npriority: {n}\n---\n")).unwrap();
+        }
+        let head = "filters:\n  and:\n    - file.inFolder(\"KB\")\nviews:\n";
+        let v = |name: &str, extra: &str| format!("  - type: kanban\n    name: {name}\n    order: [file.name, priority]\n{extra}");
+        let src = format!("{head}{}{}{}{}{}",
+            v("S", "    groupBy:\n      property: status\n      direction: ASC\n"),
+            v("O", "    groupBy:\n      property: status\n    groupOrder:\n      - doing\n      - null\n      - blocked\n"),
+            v("E", "    groupBy:\n      property: status\n    groupOrder: []\n"),
+            v("N", ""),
+            v("F", "    groupBy:\n      property: file.folder\n"));
+        let src = format!("{src}  - type: table\n    name: T\n");
+        fs::write(d.join("k.base"), src).unwrap();
+        let h = open(&d, "k.base", None).unwrap()["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, Some("S"), 0, 100)).unwrap();
+        let k = &q["kanban"];
+        assert_eq!((k["state"].as_str(), k["drop"].as_str(), k["key"].as_str()), (Some("columns"), Some("set"), Some("status")));
+        let heads: Vec<String> = k["columns"].as_array().unwrap().iter().map(|c| format!("{} {}", c["label"].as_str().unwrap(), c["count"])).collect();
+        assert_eq!(heads[0], "None 1", "Kanban ASC puts None first: {heads:?}");
+        assert_eq!(heads.len(), 5, "{heads:?}");
+        let col = |label: &str| k["columns"].as_array().unwrap().iter().find(|c| c["label"] == label).unwrap().clone();
+        assert_eq!(col("None")["key"], J::Null);
+        assert_eq!(col("None")["value"], J::Null);
+        assert_eq!(col("3")["value"], json!(3), "a number column writes a number");
+        assert_eq!(col("todo")["value"], json!("todo"));
+        let list = k["columns"].as_array().unwrap().iter()
+            .find(|c| c["label"].as_str().is_some_and(|l| l.contains("todo") && l.contains("doing")))
+            .unwrap_or_else(|| panic!("list column: {heads:?}")).clone();
+        assert_eq!(list["value"], json!(["todo", "doing"]), "a list column writes the list: {heads:?}");
+        let todo = col("todo");
+        assert_eq!(todo["cards"].as_array().unwrap().iter().map(|c| c["path"].as_str().unwrap()).collect::<Vec<_>>(), ["KB/a/k01.md", "KB/a/k02.md"]);
+        assert_eq!(todo["cards"][0]["cells"][1]["v"], "1");
+        assert_eq!((q["count"].clone(), q["countText"].clone()), (json!(6), json!("6 results")));
+        // groupOrder: listed only, null = None, empty listed column; count = visible rows
+        let q = query(&d, &ask(h, Some("O"), 0, 100)).unwrap();
+        let heads: Vec<String> = q["kanban"]["columns"].as_array().unwrap().iter().map(|c| format!("{} {}", c["label"].as_str().unwrap(), c["count"])).collect();
+        assert_eq!(heads, ["doing 1", "None 1", "blocked 0"]);
+        assert_eq!(q["kanban"]["columns"][2]["value"], "blocked");
+        assert_eq!(q["count"], 2);
+        // empty states (UI-51)
+        let q = query(&d, &ask(h, Some("E"), 0, 100)).unwrap();
+        assert_eq!((q["kanban"]["state"].clone(), q["count"].clone()), (json!("nocolumns"), json!(0)));
+        let q = query(&d, &ask(h, Some("N"), 0, 100)).unwrap();
+        assert_eq!((q["kanban"]["state"].clone(), q["count"].clone(), q["kanban"]["drop"].clone()), (json!("nogroupby"), json!(6), json!("none")));
+        // file.folder: drop = move, one column per folder
+        let q = query(&d, &ask(h, Some("F"), 0, 100)).unwrap();
+        assert_eq!(q["kanban"]["drop"], "move");
+        assert_eq!(q["kanban"]["key"], J::Null);
+        let heads: Vec<String> = q["kanban"]["columns"].as_array().unwrap().iter().map(|c| format!("{} {}", c["label"].as_str().unwrap(), c["count"])).collect();
+        assert_eq!(heads, ["KB/a 3", "KB/b 3"]);
+        // search keeps only matching cards; count follows
+        let mut a = ask(h, Some("S"), 0, 100);
+        a.search = "k01";
+        let q = query(&d, &a).unwrap();
+        assert_eq!(q["count"], 1);
+        // a table view carries no kanban json (table output untouched)
+        let q = query(&d, &ask(h, Some("T"), 0, 100)).unwrap();
+        assert!(q.get("kanban").is_none());
         close(h);
         let _ = fs::remove_dir_all(&d);
     }

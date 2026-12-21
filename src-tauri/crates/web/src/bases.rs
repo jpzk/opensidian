@@ -453,9 +453,9 @@ impl Bases {
 
     /// bases_new_item: without `name` the plan {folder, content}; with it the note is created
     /// (never over an existing entry) and {path, bytes} returned
-    pub async fn new_item(&self, v: &dyn Vault, handle: u64, index: usize, name: Option<&str>, fallback: &str) -> Result<J, String> {
+    pub async fn new_item(&self, v: &dyn Vault, handle: u64, index: usize, name: Option<&str>, fallback: &str, column: Option<&J>) -> Result<J, String> {
         let (_, doc) = self.current_doc(v, handle).await?;
-        let (dir, content) = new_plan(&doc, index, &types_of(v).await, fallback)?;
+        let (dir, content) = new_plan(&doc, index, &types_of(v).await, fallback, column)?;
         let Some(name) = name else { return Ok(json!({"folder": dir, "content": content})) };
         let p = new_path(&dir, name)?;
         if !matches!(v.stat(&p).await, Ok(None)) {
@@ -651,5 +651,36 @@ mod tests {
         assert!(call(&b, "bases_formula_check", json!({"expr": "1 +"})).unwrap().is_object());
         let w = call(&b, "bases_warm", json!({"tz": "UTC", "rescan": true})).unwrap();
         assert!(w["gen"].as_u64().unwrap() >= 1);
+    }
+
+    /// goal bases-p5a on web: the board json rides on bases_query (same core code as
+    /// desktop), a column drag writes groupOrder through bases_edit (D-3), and a column
+    /// create (SEM-30) plans `status: doing` in the new note
+    #[test]
+    fn bases_kanban_board_group_order_and_column_create() {
+        let k = "views:\n  - type: kanban\n    name: K\n    order: [file.name, title]\n    groupBy:\n      property: status\n      direction: ASC\n";
+        let b = backend(&[("KB/a.md", "---\nstatus: todo\n---\n"), ("KB/b.md", "---\nstatus: doing\n---\n"), ("KB/c.md", "---\n---\n"), ("k.base", k)]);
+        let h = call(&b, "bases_open", json!({"path": "k.base"})).unwrap()["handle"].as_u64().unwrap();
+        let q = call(&b, "bases_query", json!({"handle": h, "from": 0, "to": 50, "fresh": true})).unwrap();
+        let kb = &q["kanban"];
+        assert_eq!((kb["state"].as_str(), kb["drop"].as_str(), kb["key"].as_str()), (Some("columns"), Some("set"), Some("status")), "{q}");
+        let heads: Vec<String> = kb["columns"].as_array().unwrap().iter().map(|c| format!("{} {}", c["label"].as_str().unwrap(), c["count"])).collect();
+        assert_eq!(heads[0], "None 1", "ASC puts None first: {heads:?}");
+        // column drag: doing before None -> groupOrder written, the rest of the file byte-identical
+        let op = json!({"kind": "moveGroup", "view": {"index": 0, "name": "K"}, "key": "doing", "before": null, "shown": [null, "doing", "todo"]});
+        call(&b, "bases_edit", json!({"handle": h, "op": op})).unwrap();
+        let after = read(&b, "k.base");
+        assert!(after.starts_with(k), "the file before the new key is byte-identical: {after}");
+        assert!(after.contains("groupOrder:"), "{after}");
+        let q = call(&b, "bases_query", json!({"handle": h, "from": 0, "to": 50, "fresh": true})).unwrap();
+        let labels: Vec<&str> = q["kanban"]["columns"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap()).collect();
+        assert_eq!(labels.first(), Some(&"doing"), "moveGroup before null puts doing first: {labels:?}");
+        // column create: the plan carries the column value; null column = key absent
+        let p = call(&b, "bases_new_item", json!({"handle": h, "index": 0, "fallback": "Inbox", "column": {"v": "doing"}})).unwrap();
+        assert_eq!(p["content"], "---\ntitle:\nstatus: doing\n---\n", "{p}");
+        let p = call(&b, "bases_new_item", json!({"handle": h, "index": 0, "fallback": "Inbox", "column": {"v": null}})).unwrap();
+        assert_eq!(p["content"], "---\ntitle:\n---\n", "{p}");
+        let p = call(&b, "bases_new_item", json!({"handle": h, "index": 0, "fallback": "Inbox", "column": null})).unwrap();
+        assert_eq!(p["folder"], "Inbox", "plain New without a column: {p}");
     }
 }

@@ -1033,7 +1033,9 @@ impl Backend {
                 Ok(p)
             }
             "bases_new_item" => {
-                let j = b.new_item(v, handle()?, ix_arg(args, "index")?, s("name").as_deref(), s("fallback").as_deref().unwrap_or("")).await?;
+                // Kanban column create (P5a, SEM-30): `column` = {"v": <column value>}; null = plain New
+                let column = args.get("column").filter(|c| !c.is_null());
+                let j = b.new_item(v, handle()?, ix_arg(args, "index")?, s("name").as_deref(), s("fallback").as_deref().unwrap_or(""), column).await?;
                 if let Some(p) = j["path"].as_str().and_then(|p| p.strip_suffix(".md")) {
                     let text = self.vault.read_string(&format!("{p}.md")).await.unwrap_or_default();
                     self.index.borrow_mut().upsert(p, &text);

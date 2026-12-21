@@ -196,10 +196,13 @@ pub fn summary_preview(root: &Path, handle: u64, view: Option<&str>, col: &str, 
 /// bases_new_item without `name`: the popover's plan {folder, content};
 /// with `name`: create `<folder>/<name>.md` (O_EXCL) and answer {path}.
 /// `fallback` = the default new-note folder (used without a file.inFolder conjunct).
-pub fn new_item(root: &Path, handle: u64, index: usize, name: Option<&str>, fallback: &str) -> Result<J, String> {
+/// `column` (Kanban column create, SEM-30): `{"v": <column value>}` — the folder is
+/// the same as New's (file.inFolder, else `fallback`; a file.folder column: its folder),
+/// the content is `column_plan`'s.
+pub fn new_item(root: &Path, handle: u64, index: usize, name: Option<&str>, fallback: &str, column: Option<&J>) -> Result<J, String> {
     let rel = handle_path(handle)?;
     let doc = current_doc(root, &rel)?;
-    let (dir, content) = new_plan(&doc, index, &types_of(root), fallback)?;
+    let (dir, content) = new_plan(&doc, index, &types_of(root), fallback, column)?;
     let Some(name) = name else { return Ok(json!({"folder": dir, "content": content})) };
     let p = new_path(&dir, name)?;
     let v = vaultfs::Vault::open(root).map_err(|e| e.to_string())?;

@@ -379,8 +379,68 @@ pub fn query_json(r: &Rendered, keep: &[usize], def: &BaseDef, view_ix: usize, f
     j["missing"] = json!(missing);
     j["gen"] = json!(gen);
     j["error"] = J::Null;
+    if def.views[view_ix].kind == "kanban" {
+        let (k, n) = kanban_json(r, keep, &def.views[view_ix], remote_ok);
+        // BASES-UI-53: the count is the rows in VISIBLE columns (all rows without groupBy)
+        j["count"] = json!(n);
+        j["countText"] = json!(count_text(n));
+        j["kanban"] = k;
+    }
     j
 }
+
+/// cards shown per column; the rest is counted (`more`) — a board is not virtualised
+pub const KANBAN_CARDS_MAX: usize = 500;
+
+/// the Kanban board of the cached result (goal bases-p5a, SPEC §2.7a): built by
+/// bases::kanban from `Rendered::groups`, restricted to the rows the search keeps.
+/// `drop` = what a card drop does (BASES-SEM-27/28): "set" the frontmatter `key`
+/// (remove it for the None column), "move" the file (file.folder), "none" (derived key).
+pub fn kanban_json(r: &Rendered, keep: &[usize], view: &super::schema::View, remote_ok: bool) -> (J, usize) {
+    use super::kanban::{self, Board, DropKind};
+    use std::collections::HashMap;
+    let mut rows: HashMap<&str, &Vec<String>> = HashMap::new();
+    for &i in keep {
+        if let Some(Line::Row(p, c)) = r.lines.get(i) {
+            rows.insert(p.as_str(), c);
+        }
+    }
+    let card = |p: &str| -> Option<J> {
+        let c = rows.get(p)?;
+        let kinds = r.kinds.get(p);
+        Some(json!({"path": p, "cells": c.iter().enumerate().map(|(ci, t)| cell_json(t, kinds.and_then(|k| k.get(ci)), remote_ok)).collect::<Vec<_>>()}))
+    };
+    let prop = view.group_by.as_ref().map(|g| g.property.clone());
+    let kind = prop.as_deref().map(kanban::drop_kind).unwrap_or(DropKind::None);
+    let drop = match kind { DropKind::SetKey => "set", DropKind::Move => "move", DropKind::None => "none" };
+    let key = prop.as_deref().filter(|_| kind == DropKind::SetKey).map(|p| p.strip_prefix("note.").unwrap_or(p).to_string());
+    let b = kanban::board(view, r);
+    let (state, cols, n) = match &b {
+        Board::NoGroupBy => ("nogroupby", Vec::new(), rows.len()),
+        Board::NoColumns => ("nocolumns", Vec::new(), 0),
+        Board::Columns(cs) => {
+            let mut n = 0;
+            let cols: Vec<J> = cs.iter().map(|c| {
+                let cards: Vec<J> = c.rows.iter().filter_map(|p| card(p)).collect();
+                n += cards.len();
+                let total = cards.len();
+                let cards: Vec<J> = cards.into_iter().take(KANBAN_CARDS_MAX).collect();
+                json!({
+                    "key": c.key,
+                    "label": c.label,
+                    "value": serde_json::from_str::<J>(&c.value).unwrap_or(J::Null),
+                    "count": total,
+                    "more": total - cards.len(),
+                    "cards": cards,
+                })
+            }).collect();
+            ("columns", cols, n)
+        }
+    };
+    (json!({"state": state, "prop": prop, "key": key, "drop": drop, "columns": cols}), n)
+}
+
+
 
 #[cfg(test)]
 mod tests {

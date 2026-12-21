@@ -187,6 +187,23 @@ pub fn opt_str(j: &J, k: &str) -> Result<Option<String>, String> {
 
 pub fn req_str(j: &J, k: &str) -> Result<String, String> { opt_str(j, k)?.ok_or_else(|| format!("{k} missing")) }
 
+/// a Kanban group key: a string, or null for the None column
+fn group_key(j: Option<&J>) -> Result<Option<String>, String> {
+    match j {
+        None | Some(J::Null) => Ok(None),
+        Some(J::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err("a group key is a string or null".into()),
+    }
+}
+
+fn group_keys(j: &J) -> Result<Vec<Option<String>>, String> {
+    match j.get("shown") {
+        None | Some(J::Null) => Ok(Vec::new()),
+        Some(J::Array(a)) => a.iter().map(|x| group_key(Some(x))).collect(),
+        Some(_) => Err("shown is a list".into()),
+    }
+}
+
 /// one UI action (JSON from ui/plugins/bases-toolbar.js) as an EditOp
 pub fn decode(j: &J, t: &Types) -> Result<EditOp, String> {
     let kind = j.get("kind").and_then(J::as_str).ok_or("op without kind")?;
@@ -215,6 +232,15 @@ pub fn decode(j: &J, t: &Types) -> Result<EditOp, String> {
             key: req_str(j, "key")?,
             value: match j.get("value") { None | Some(J::Null) => None, Some(v) => Some(json_v(v)) },
         },
+        // Kanban column drag / Add column (SEM-29, Q-KB-3): `key` / `before` /
+        // `shown` entries are group keys (string, null = None); `before` absent = end
+        "moveGroup" => EditOp::MoveGroup {
+            view: view_ref(j)?,
+            key: group_key(j.get("key"))?,
+            before: match j.get("before") { None => None, Some(b) => Some(group_key(Some(b))?) },
+            shown: group_keys(j)?,
+        },
+        "addGroup" => EditOp::AddGroup { view: view_ref(j)?, key: group_key(j.get("key"))?, shown: group_keys(j)? },
         "renameView" => EditOp::RenameView { view: view_ref(j)?, name: req_str(j, "name")? },
         "addView" => EditOp::AddView { kind: req_str(j, "type")?, name: req_str(j, "name")? },
         "removeView" => EditOp::RemoveView { view: view_ref(j)? },
@@ -530,8 +556,65 @@ pub fn conf_all(def: &super::schema::BaseDef, ix: usize) -> Option<super::schema
 
 /// bases_new_item: (folder, content) of the popover plan (`fallback` = the default new-note
 /// folder), refused when the folder is not a vault folder
-pub fn new_plan(doc: &V, index: usize, t: &Types, fallback: &str) -> Result<(String, String), String> {
+/// a column value (typed JSON) as the text after `key:` (None: not writable)
+fn value_yaml(v: &J) -> Option<String> {
+    Some(match v {
+        J::String(s) => format!(" {}", scalar_yaml(s)),
+        J::Number(x) => format!(" {}", x.as_f64().filter(|x| x.is_finite()).map(fmt_num)?),
+        J::Bool(b) => format!(" {b}"),
+        J::Array(xs) if !xs.is_empty() => xs.iter().map(|x| value_yaml(x).map(|t| format!("\n  -{t}"))).collect::<Option<String>>()?,
+        _ => return None,
+    })
+}
+
+/// BASES-SEM-30 Kanban column create: `---` + one empty key per note property in
+/// the view's `order` + the groupBy property set to the column value + `---`
+/// (`title:` / `priority:` / `status: doing`). The None column (null) and a derived
+/// groupBy (formula / file.*) set no value. `file.folder` columns create in the
+/// column's folder. Returns (folder override, content).
+pub fn column_plan(doc: &V, index: usize, column: &J) -> (Option<String>, String) {
+    let view = view_doc(doc, index);
+    let gb = view.and_then(|v| v.get("groupBy")).and_then(|g| match g {
+        V::Str(s) => Some(s.trim().to_string()),
+        V::Map(_) => match g.get("property") { Some(V::Str(s)) => Some(s.trim().to_string()), _ => None },
+        _ => None,
+    });
+    let folder = match (gb.as_deref(), column) {
+        (Some("file.folder"), J::String(s)) => Some(s.trim_matches('/').to_string()),
+        _ => None,
+    };
+    let gkey = gb.as_deref().and_then(note_key).map(str::to_string);
+    let qk = |k: &str| if yaml11_unsafe(k) { format!("\"{k}\"") } else { yaml_str(k) };
+    let mut fm: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    if let Some(V::Seq(order)) = view.and_then(|v| v.get("order")) {
+        for p in order {
+            let V::Str(p) = p else { continue };
+            let Some(k) = note_key(p.trim()) else { continue };
+            if gkey.as_deref() == Some(k) || seen.iter().any(|s| s == k) { continue; }
+            seen.push(k.to_string());
+            fm.push(format!("{}:\n", qk(k)));
+        }
+    }
+    if let (Some(k), Some(t)) = (gkey.as_deref(), value_yaml(column)) {
+        fm.push(format!("{}:{t}\n", qk(k)));
+    }
+    let text = if fm.is_empty() { String::new() } else { format!("---\n{}---\n", fm.concat()) };
+    (folder, text)
+}
+
+/// `column` (Kanban column create, SEM-30): `{"v": <column value>}` — the folder is
+/// the same as New's (file.inFolder, else `fallback`; a file.folder column: its folder),
+/// the content is `column_plan`'s.
+pub fn new_plan(doc: &V, index: usize, t: &Types, fallback: &str, column: Option<&J>) -> Result<(String, String), String> {
     let (folder, content) = plan(doc, index, t);
+    let (folder, content) = match column {
+        None => (folder, content),
+        Some(c) => {
+            let (cf, text) = column_plan(doc, index, c.get("v").unwrap_or(&J::Null));
+            (cf.or(folder), text)
+        }
+    };
     let dir = folder.unwrap_or_else(|| fallback.trim_matches('/').to_string());
     if !folder_ok(&dir) {
         return Err(format!("not a vault folder: {dir}"));
