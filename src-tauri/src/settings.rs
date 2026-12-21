@@ -658,6 +658,12 @@ fn core_from_array(a: &[serde_json::Value]) -> serde_json::Value {
     serde_json::Value::Object(o)
 }
 
+/// goal defaults-off: a core plugin switch as the vault states it — on ONLY when core-plugins.json says true (an
+/// absent file / key, a legacy array without the id, an unreadable file = off). Used where Rust acts on its own.
+pub fn core_switch_on(root: &std::path::Path, key: &str) -> bool {
+    vcfg_load(root, CORE_REL).ok().and_then(|v| v.get(key).and_then(serde_json::Value::as_bool)) == Some(true)
+}
+
 /// the whole file as an object; absent / empty = {}; a legacy core-plugins.json array = core_from_array;
 /// unparsable / any other non-object = Err (never replaced)
 fn vcfg_load(root: &std::path::Path, rel: &str) -> Result<serde_json::Value, String> {
