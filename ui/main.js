@@ -12291,9 +12291,11 @@ if (MQ_DARK.addEventListener) {
   MQ_DARK.addListener(onSystemScheme);
 }
 /* #643: the backend's OS answer (oscolor.rs: the Linux portal's SettingChanged), every window */
-TAURI.event.listen("os-color-scheme", e => { osScheme = osSchemeOf(e.payload); onSystemScheme(); });
+let osEvents = 0, prefEvents = 0;          // live events seen: bootTheme's snapshots never overwrite a newer one
+TAURI.event.listen("os-color-scheme", e => { osEvents++; osScheme = osSchemeOf(e.payload); onSystemScheme(); });
 /* #643: a pick in ANOTHER window's Settings (or Ctrl+P there) — this window follows it */
 TAURI.event.listen("theme-pref", e => {
+  prefEvents++;
   const p = themePrefOf(e.payload);
   if (p === themePref && (p === "system" || themeMode === p)) return;
   themePref = p; themeStored = p !== "system";
@@ -12338,9 +12340,12 @@ function codeAdvance() {
 if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => codeAdvance());
 async function bootTheme() {
   applyTheme(systemTheme());
+  const os0 = osEvents, pref0 = prefEvents;
   const [st, os] = await Promise.all([inv("get_theme").catch(() => null), inv("os_color_scheme").catch(() => "")]);
-  osScheme = osSchemeOf(os) || osScheme;   // #643: a change between the init script and the listener is not lost
-  themePref = themePrefOf(st);
+  /* #643: the snapshots catch a change made between the init script and the listeners; an EVENT
+     received while they were in flight is newer than either reply (PR #654 review), so it wins. */
+  if (osEvents === os0) osScheme = osSchemeOf(os) || osScheme;
+  if (prefEvents === pref0) themePref = themePrefOf(st);
   if (themePref !== "system") { themeStored = true; applyTheme(themePref); } else applyTheme(systemTheme());
   codeAdvance();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => codeAdvance());
@@ -17248,20 +17253,36 @@ function baseSchemeCtl() {
     closeMenu();
     const m = document.createElement("div");
     m.className = "ctxmenu"; m.dataset.menu = "basescheme";
+    m.setAttribute("role", "menu");                        // the pRowMenu pattern: a real menu, keyboard-operable
+    const done = () => { closeMenu(); d.focus(); };
     for (const [k] of BASE_SCHEMES) {
       const it = document.createElement("div");
       it.textContent = baseSchemeLabel(k);
+      it.setAttribute("role", "menuitemradio"); it.tabIndex = -1;
+      it.setAttribute("aria-checked", String(k === themePref));
       it.onmousedown = e => e.stopPropagation();
       it.onclick = e => {
-        e.stopPropagation(); closeMenu();
+        e.stopPropagation(); done();
         setThemePref(k);
         d.textContent = baseSchemeLabel(themePref);
         updateTitle();                     // census [sbcs:]/[themepref:] read the pick now
       };
       m.appendChild(it);
     }
+    m.addEventListener("keydown", e => {
+      const its = [...m.querySelectorAll('[role="menuitemradio"]')], i = its.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") its[(i + 1) % its.length].focus();
+      else if (e.key === "ArrowUp") its[(i - 1 + its.length) % its.length].focus();
+      else if (e.key === "Home") its[0].focus();
+      else if (e.key === "End") its[its.length - 1].focus();
+      else if (e.key === "Escape" || e.key === "Tab") done();
+      else if ((e.key === " " || e.key === "Enter") && i >= 0) its[i].click();
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    });
     const b = d.getBoundingClientRect();
     placeMenu(m, Math.round(b.left), Math.round(b.bottom + 4));
+    if (ev.type === "keydown") (m.querySelector('[aria-checked="true"]') || m.firstChild).focus();
   };
   d.onmousedown = ev => ev.stopPropagation();
   d.onclick = open;
