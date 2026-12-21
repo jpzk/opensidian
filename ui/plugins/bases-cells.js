@@ -75,13 +75,13 @@
     /* what the cell (path, column key) is: {text, cms, row, type, key, ro} — ro = the tooltip of a read-only cell */
     function inspect(text, key, m) {
       const M = PM(), p = M.parse(text);
-      if (p && p.invalid) return { ro: tx("bases-cell-ro", "Read-only: { $why }", { why: p.invalid }) };
+      if (p && p.invalid) return { ro: tx("bases-cell-ro", "Read-only: { $text }", { text: p.invalid }) };
       const rs = M.rows(text, types()), list = (rs && rs.rows) || [];
       const lc = key.toLowerCase();
       const row = list.find(r => r.key === key) || list.find(r => r.key.toLowerCase() === lc) || null;
-      if (row && !row.ok) return { row, ro: tx("bases-cell-ro", "Read-only: { $why }", { why: row.why }) };
+      if (row && !row.ok) return { row, ro: tx("bases-cell-ro", "Read-only: { $text }", { text: row.why }) };
       let type = row ? row.type : types()[lc] || M.RESERVED[lc] || (m && m.t === "check" ? "checkbox" : m && m.t === "chips" ? "multitext" : "text");
-      if (M.KNOWN.indexOf(type) < 0) return { row, ro: tx("bases-cell-ro", "Read-only: { $why }", { why: "unknown type " + type }) };
+      if (M.KNOWN.indexOf(type) < 0) return { row, ro: tx("bases-cell-ro", "Read-only: { $text }", { text: "unknown type " + type }) };
       return { row, type, key: row ? row.key : key };
     }
     function markRo(T, c, why) {
@@ -267,6 +267,7 @@
       const e = Object.assign({ view, path: c.path, ci: c.ci, col: c.col, type, host, busy: false, pending: null }, extra);
       e.w = p.cellEditor(type, host, value, {
         key: e.key || "",
+        placeholder: tx("bases-cell-empty", "Empty"),
         commit: (raw, via) => commit(e, raw, via),
         cancel: () => cancel(e),
         undo: type === "file" ? null : () => { cancel(e); undoLast(view); },

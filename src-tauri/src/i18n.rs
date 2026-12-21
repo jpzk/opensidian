@@ -995,6 +995,7 @@ mod tests {
             include_str!("../../ui/plugins/bases.js"),
             include_str!("../../ui/plugins/bases-table.js"),
             include_str!("../../ui/plugins/bases-toolbar.js"),
+            include_str!("../../ui/plugins/bases-cells.js"),
             include_str!("../../ui/plugins/settings.js"),
             include_str!("../../ui/main.js"),
             // P3: the filter operator labels and the summary names come from the engine
@@ -1165,6 +1166,21 @@ mod tests {
             ("bases-new-note", "New note", &[], "tx(\"bases-new-note\", \"New note\""),
             ("bases-new-in", "In: { $folder }", &["folder"], "tx(\"bases-new-in\", \"In: \""),
             ("bases-new-create", "Create", &[], "tx(\"bases-new-create\", \"Create\""),
+            // P4: the cell editors (ui/plugins/bases-cells.js)
+            ("bases-cell-ro", "Read-only: { $text }", &["text"], "tx(\"bases-cell-ro\", \"Read-only: { $text }\""),
+            ("bases-cell-err-number", "Not a number", &[], "[\"bases-cell-err-number\", \"Not a number\"]"),
+            ("bases-cell-err-date", "Not a date (YYYY-MM-DD)", &[], "[\"bases-cell-err-date\", \"Not a date (YYYY-MM-DD)\"]"),
+            ("bases-cell-err-datetime", "Not a date or date and time (YYYY-MM-DD or YYYY-MM-DDTHH:MM)", &[], "[\"bases-cell-err-datetime\", \"Not a date or date and time (YYYY-MM-DD or YYYY-MM-DDTHH:MM)\"]"),
+            ("bases-cell-err-year", "Years before 1000 are not written", &[], "[\"bases-cell-err-year\", \"Years before 1000 are not written\"]"),
+            ("bases-cell-err-tag-space", "A tag cannot contain spaces", &[], "[\"bases-cell-err-tag-space\", \"A tag cannot contain spaces\"]"),
+            ("bases-cell-err-name", "Not a valid file name", &[], "[\"bases-cell-err-name\", \"Not a valid file name\"]"),
+            ("bases-cell-err-write", "This value cannot be written here; the note was not changed", &[], "[\"bases-cell-err-write\", \"This value cannot be written here; the note was not changed\"]"),
+            ("bases-cell-undo-changed", "The note changed after that edit; nothing was undone", &[], "tx(\"bases-cell-undo-changed\", \"The note changed after that edit; nothing was undone\""),
+            ("bases-cell-conflict-title", "The note changed", &[], "tx(\"bases-cell-conflict-title\", \"The note changed\""),
+            ("bases-cell-conflict", "This note changed on disk while you were editing the cell.", &[], "tx(\"bases-cell-conflict\", \"This note changed on disk while you were editing the cell.\""),
+            ("bases-cell-keep-mine", "Keep mine", &[], "tx(\"bases-cell-keep-mine\", \"Keep mine\""),
+            ("bases-cell-take-theirs", "Take theirs", &[], "tx(\"bases-cell-take-theirs\", \"Take theirs\""),
+            ("bases-cell-empty", "Empty", &[], "tx(\"bases-cell-empty\", \"Empty\""),
         ];
         let en_src = ftl("en").unwrap();
         let en_keys = keys(en_src).unwrap();

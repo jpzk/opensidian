@@ -576,7 +576,7 @@
           pill.appendChild(rm);
           ms.insertBefore(pill, inp);
         });
-        inp.placeholder = cur.length ? "" : "Empty";
+        inp.placeholder = cur.length ? "" : (h.placeholder || "Empty");
       };
       // BASES-SEM-33: a (multi-line) paste becomes one item per non-empty line, in THIS list only
       const push = s => {
@@ -612,7 +612,7 @@
       const was = value == null ? "" : String(value);
       inp.value = was;
       if (type === "number") inp.inputMode = "decimal";
-      inp.placeholder = type === "date" ? "YYYY-MM-DD" : type === "datetime" ? "YYYY-MM-DDTHH:MM" : type === "file" ? "" : "Empty";
+      inp.placeholder = type === "date" ? "YYYY-MM-DD" : type === "datetime" ? "YYYY-MM-DDTHH:MM" : type === "file" ? "" : (h.placeholder || "Empty");
       guardKeys(inp);
       // the suggester never picks on Enter unless an item was walked to with the arrows (BASES-SEM-36: Enter = the TYPED text)
       const pick = s => { inp.value = s; send(inp.value, "enter"); };
