@@ -2599,6 +2599,9 @@ Ed.vimExt = function () {
    this one. */
 Ed.vimGuard = () => CMv.EditorView.domEventHandlers({
   keydown(e) {
+    // vim's mode switch (i / Esc / v) moves no doc or selection, so nothing else refreshes the title census:
+    // after vim has handled this key, refresh it once when [vim:] changed
+    setTimeout(() => { const t = Ed.vimTok(); if (t !== Ed._vimTokLast) { Ed._vimTokLast = t; if (typeof updateTitle === "function") updateTitle(); } }, 0);
     if (typeof Ed.vimPopupKey === "function" && Ed.vimPopupKey(e)) return true;
     if ((e.ctrlKey || e.metaKey || e.altKey) && typeof Ed.vimAppChord === "function" && Ed.vimAppChord(e)) return true;
     return false;

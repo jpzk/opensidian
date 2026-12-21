@@ -17104,6 +17104,7 @@ function vimCtl() {
     vimOn = want;
     d.classList.toggle("on", vimOn); d.setAttribute("aria-checked", String(vimOn));
     Ed.setVim(vimOn);
+    updateTitle();   // the census ([svim:] [vim:]) is the title: refresh it now, as fhCtl does
   };
   d.onmousedown = ev => ev.stopPropagation();
   d.onclick = flip;
