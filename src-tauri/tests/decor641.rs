@@ -119,10 +119,10 @@ fn i641_negative_no_colour_literal_in_the_decoration_block() {
         out
     };
     for bad in ["#", "rgb(", "rgba(", "hsl(", "hsla("] {
-        // `#ribbon`, `#main`, `#rdiv`, `#side`, `#rside`, `#vbar`, `#vswitch`, `#sgear` are id selectors, not colours
+        // `#ribbon`, `#main`, `#rdiv`, `#side`, `#rside`, `#vbar`, `#vswitch`, `#sgear`, `#wframe` are id selectors, not colours
         let hits: Vec<&str> = code.match_indices(bad).map(|(i, _)| &code[i..(i + 12).min(code.len())])
             .filter(|s| !(s.starts_with("#ribbon") || s.starts_with("#main") || s.starts_with("#rdiv") || s.starts_with("#side") || s.starts_with("#rside")
-                     || s.starts_with("#vbar") || s.starts_with("#vswitch") || s.starts_with("#sgear")))
+                     || s.starts_with("#vbar") || s.starts_with("#vswitch") || s.starts_with("#sgear") || s.starts_with("#wframe")))
             .collect();
         assert!(hits.is_empty(), "#641: colour literal `{bad}` in the decoration block: {hits:?}");
     }
