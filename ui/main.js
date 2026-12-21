@@ -11008,6 +11008,9 @@ function dnOn() { return !!(DN && DN.plugin.enabled && DN.plugin._loaded); }
 function frOn() { return !!(typeof FR !== "undefined" && FR && FR.on()); }   // goal fh098: File recovery core plugin on (ui/filerec.js)
 function calOn() { return !!(typeof CAL !== "undefined" && CAL && CAL.on()); }   // goal cal-core: Calendar core plugin on (ui/calendar.js)
 function tplOn() { return !!(typeof TPL !== "undefined" && TPL && TPL.on()); }   // goal tpl-ui: Templates core plugin on (ui/templates.js)
+/* goal defaults-off: the Templates core switch alone (core-plugins.json "templates", OFF on a fresh vault) — stock hides
+   its "Insert current date / time" while the plugin is off; the community Templater running does not hide them */
+function tplCoreOn() { return !!(typeof TPL !== "undefined" && TPL && TPL.plugin && TPL.plugin.enabled && TPL.plugin._loaded); }
 /* goal tpl-ui: a note THIS app just created through a user action (new note, folder menu, link click, quick switcher,
    Daily notes open) -> the Templates trigger, which does nothing unless the user turned it on (ui/templates.js onCreated).
    Never called for files the watcher / a sync client / git brought in, nor for the Daily notes autorun. */
@@ -13491,8 +13494,8 @@ const CMDS = [
   ["properties:open",          "Properties view: Show all properties", [],                     () => cmdShowProps()],
   // goal insdate REQ-1/REQ-13: Obsidian's names, NO default chord; hidden where
   // Obsidian hides them (reading view, graph, no note — REQ-10..12).
-  ["templates:insert-current-date", "Templates: Insert current date", [],                     () => edInsertNow("date"), edInsertable],
-  ["templates:insert-current-time", "Templates: Insert current time", [],                     () => edInsertNow("time"), edInsertable],
+  ["templates:insert-current-date", "Templates: Insert current date", [],                     () => edInsertNow("date"), () => tplCoreOn() && edInsertable()],
+  ["templates:insert-current-time", "Templates: Insert current time", [],                     () => edInsertNow("time"), () => tplCoreOn() && edInsertable()],
   // goal tpl-ui + tpl-parity (PARITY 1.1 / 1.3, Templater 2.26.0 palette): its 4 commands under its own name
   // ("Templater: ..."), no default hotkeys, ALL offered without an editor (insert opens the picker; replace / jump
   // then show "Templater error: Active editor is null, can't overwrite content"). Our ids stay (hotkeys.json /
@@ -13539,7 +13542,8 @@ for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
-for (const c of CMDS) if (c.id.startsWith("templates:") && !c.id.startsWith("templates:insert-current-")) c.coreOff = () => !tplOn();   // goal tpl-ui: same rule for Templates (insert current date / time stay as they were)
+for (const c of CMDS) if (c.id.startsWith("templates:")) c.coreOff = c.id.startsWith("templates:insert-current-") ? () => !tplCoreOn() : () => !tplOn();   // goal tpl-ui: same rule for Templates; goal defaults-off: insert current date / time follow the core switch
+for (const c of CMDS) if (c.id.startsWith("bases:")) c.coreOff = () => !basesOn();   // goal defaults-off: same rule for Bases (off on a fresh vault)
 /* goal tpl-parity (PARITY 5.3): Templater's template hotkeys — one "Templater: Insert <path>" command per template
    listed in its settings (ui/templates.js regHotkeys), bindable in Settings › Hotkeys like any registry row; the set
    is replaced as a whole on every change, offered only while the core plugin is on */
