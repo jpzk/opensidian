@@ -197,6 +197,8 @@ fn i641_flat_theme_window_steps_off_the_card() {
             "#641 flat: the ribbon stays the darkest grey: {f}");
     assert!(rule(&d, "body.os-deco-flat :is(#side, #rside)").contains("background-color: var(--os-deco-window)"),
             "#641 flat: the file browser and right sidebar follow the window");
+    assert!(rule(&d, "body.os-deco-flat #wframe").contains("background: var(--titlebar-bg, var(--os-deco-window))"),
+            "#641 flat: the window controls block follows the stepped window, no lighter patch top right");
     assert!(rule(&d, "body").contains("--os-deco-flat-mix: 80%;"), "#641 flat: dark step 80%");
     let src = ui("main.js");
     let chk = func(&src, "decoFlatCheck");

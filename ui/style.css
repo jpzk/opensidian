@@ -3394,6 +3394,9 @@ body.os-deco-flat {
   --os-deco-ribbon: color-mix(in srgb, var(--os-deco-window) var(--os-deco-ribbon-mix), black);
 }
 body.os-deco-flat :is(#side, #rside) { background-color: var(--os-deco-window) }
+/* the window controls block (#wframe, 140x32 top right) continues the tab strip, which on a flat theme is the
+   pre-step window colour: follow the stepped window instead, or it reads as a lighter patch. A bridged --titlebar-bg still wins. */
+body.os-deco-flat #wframe { background: var(--titlebar-bg, var(--os-deco-window)) }
 #ribbon { background-color: var(--os-deco-ribbon) }
 #ribbon:has(~ #side[hidden]) { background-color: var(--ribbon-background-collapsed, var(--os-deco-ribbon)) }
 #main { background-color: var(--os-deco-window); padding: var(--os-deco-gap); box-sizing: border-box; min-height: 0 }
