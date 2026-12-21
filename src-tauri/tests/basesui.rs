@@ -399,7 +399,7 @@ await test("P3 toolbar editors: filter / header / New menus read only; Escape wr
   eq(edits().slice(1), [{ kind: "formula", name: "Untitled", expr: "n * 2" }], "formula text written on close");
   await v.onClose();
 });
-await test("UI-31 Configure view: Layout offers Table / Cards / List only (Kanban = P5a, Map never); list rows write markers / indent / separator once each (FMT-48)", async () => {
+await test("UI-31 Configure view: Layout offers Table / Cards / List / Kanban (P5a; Map never); list rows write markers / indent / separator once each (FMT-48)", async () => {
   const conf = { doc: { views: [{ type: "list", name: "L", order: ["file.name"] }, { type: "kanban", name: "K" }, { type: "cards", name: "C", image: "cover" }] }, viewIx: 0, view: "L", groups: [],
     props: [{ id: "file.name", name: "file name", type: "text" }, { id: "note.cover", name: "cover", type: "text" }] };
   const extra = (cmd, a) => {
@@ -424,9 +424,9 @@ await test("UI-31 Configure view: Layout offers Table / Cards / List only (Kanba
   };
   const sel = cls => menu().byClass(cls)[0];
   const opts = s => s.children.filter(o => o.tagName === "OPTION").map(o => o.value);
-  // the list view: three layouts offered, the list rows shown, nothing written by opening (opening never rewrites)
+  // the list view: four layouts offered (Kanban since P5a), the list rows shown, nothing written by opening (opening never rewrites)
   await configure(0);
-  eq(opts(sel("bases-view-layout")), ["table", "cards", "list"], "layouts offered");
+  eq(opts(sel("bases-view-layout")), ["table", "cards", "list", "kanban"], "layouts offered");
   eq(sel("bases-view-layout").value, "list", "current layout");
   eq(edits(), [], "opening the form writes nothing");
   const mk = sel("bases-list-markers");
@@ -442,17 +442,17 @@ await test("UI-31 Configure view: Layout offers Table / Cards / List only (Kanba
     { kind: "viewKey", view: { index: 0, name: "L" }, key: "separator", value: " · " }], "one write per list setting");
   await close();
   log.length = 0;
-  // a view whose file says kanban (P5a): shown as its current type, not rewritten, still never Map
+  // a kanban view: offered once and shown as its current type, not rewritten, still never Map
   await configure(1);
   const ly = sel("bases-view-layout");
-  eq(opts(ly), ["table", "cards", "list", "kanban"], "kanban only as the current value");
+  eq(opts(ly), ["table", "cards", "list", "kanban"], "kanban offered once");
   eq(ly.value, "kanban", "kanban kept");
   ok(!opts(ly).includes("map"), "Map never offered");
   eq(edits(), [], "kanban view not rewritten on open");
   await close();
-  // the cards view: Layout offers the same three; cards rows present, no list rows
+  // the cards view: Layout offers the same four; cards rows present, no list rows
   await configure(2);
-  eq(opts(sel("bases-view-layout")), ["table", "cards", "list"], "cards view layouts");
+  eq(opts(sel("bases-view-layout")), ["table", "cards", "list", "kanban"], "cards view layouts");
   ok(sel("bases-cards-image") && !sel("bases-list-markers"), "cards rows only");
   await close();
   eq(edits(), [], "nothing written");
@@ -1128,7 +1128,9 @@ await test("bases.js: the renderer follows the view type (table -> cards -> list
   type = "table"; await v.requery(true, false); await settle();
   ok(v.tableHost.byClass("bases-tbody").length === 1 && v.tableHost.byClass("bases-list-view").length === 0, "table again");
   type = "kanban"; await v.requery(true, false); await settle();
-  ok(v.tableHost.byClass("bases-tbody").length === 1, "kanban (P5a) stays a table");
+  ok(v.table.el.classList.contains("bases-kanban-view") && v.tableHost.byClass("bases-tbody").length === 0, "kanban (P5a) gets the board");
+  type = "table"; await v.requery(true, false); await settle();
+  ok(v.tableHost.byClass("bases-tbody").length === 1 && v.tableHost.byClass("bases-kanban-view").length === 0, "board replaced by the table");
   await v.onClose();
 });
 
@@ -1178,7 +1180,7 @@ fn bases_ui_cards_and_list_views() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
-    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
+    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-kanban.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
         ctx.evaluate(&read(f));
         if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
     }
@@ -1362,7 +1364,7 @@ fn bases_ui_embeds() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
-    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
+    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-kanban.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
         ctx.evaluate(&read(f));
         if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
     }
@@ -1380,4 +1382,253 @@ const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) {
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
     assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":6"), "{out}");
+}
+
+/* goal bases-p5a: the Kanban board (bases-kanban.js) wired end to end in the page's own scripts over a fake vault:
+   render + empty states (UI-49..51), the keyboard alternative (lift / choose / drop, Alt+Arrow, Ctrl+Z), the card
+   drop through the P4 cell path (set / None = remove / "" column / 0 bytes / read-only / BOM+CRLF / editor buffer),
+   a derived groupBy writes nothing, a folder drop = confirmed move + undo, a column move = moveGroup (groupOrder),
+   column create = the D-6 popover with the column value and the first free name (SEM-25..30). */
+const KANBAN_TESTS: &str = r###"
+var F = window.__osBasesFactory, C = window.__osBasesCells, M = window.PropsModel;
+var __n = 0, __fails = [], __done = false;
+const sleep = () => new Promise(r => setTimeout(r));
+const settle = async () => { for (let i = 0; i < 8; i++) await sleep(); };
+async function test(name, f) { try { await f(); __n++; } catch (e) { __fails.push(name + ": " + (e && e.message || e)); } }
+function eq(a, b, m) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || "") + " got " + JSON.stringify(a) + " want " + JSON.stringify(b)); }
+function ok(c, m) { if (!c) throw new Error(m || "assertion failed"); }
+El.prototype.cloneNode = function () { const n = new El(this.tagName); n.className = this.className; return n; };
+
+const A0 = "---\nstatus: todo\n# keep\nn: 1\n---\nbody\n";
+const B0 = "---\nstatus: todo\nstatus: done\n---\nbad block\n";
+const C0 = "---\nstatus: done\n---\nopen in an editor\n";
+const E0 = "\uFEFF---\r\nstatus: todo\r\n---\r\nx\r\n";
+let disk, calls, edits, news, renames, notices, cmDoc, cmDispatched, mode, renameOk;
+const COLS = ["file.name", "note.status"];
+function statusOf(t) {
+  const m = /^status:[ \t]*(.*)$/m.exec(String(t).replace(/\r/g, ""));
+  if (!m) return null;
+  const v = m[1].trim();
+  return v === '""' ? "" : v === "" ? null : v;
+}
+function board() {
+  if (mode === "nogroupby" || mode === "nocolumns") return { state: mode, prop: null, key: null, drop: "none", columns: [] };
+  const files = Object.keys(disk).filter(p => /\.md$/.test(p)).sort();
+  const card = p => ({ path: p, cells: [{ t: "link", v: p.replace(/\.md$/, ""), path: p }, { t: "text", v: String(statusOf(disk[p]) == null ? "" : statusOf(disk[p])) }] });
+  if (mode === "move") {
+    const dir = p => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+    const cols = [["root", "/", ""], ["Done", "Done", "Done"]].map(([key, label, value]) => {
+      const cards = files.filter(p => dir(p) === value).map(card);
+      return { key, label, value, count: cards.length, more: 0, cards };
+    });
+    return { state: "columns", prop: "file.folder", key: "file.folder", drop: "move", columns: cols };
+  }
+  const cols = [["none", "None", null], ["todo", "todo", "todo"], ["done", "done", "done"], ["blank", "", ""]].map(([key, label, value]) => {
+    const cards = files.filter(p => statusOf(disk[p]) === value).map(card);
+    return { key, label, value, count: cards.length, more: 0, cards };
+  });
+  return { state: "columns", prop: "note.status", key: "status", drop: mode === "none" ? "none" : "set", columns: cols };
+}
+function q() {
+  const k = board(), n = k.columns.reduce((a, c) => a + c.count, 0);
+  return { count: n, countText: n + " results", headers: ["file name", "status"], columns: COLS, formula: [false, false], widths: [null, null],
+    total: n, from: 0, lines: [], footer: null, view: "All", viewIx: 0, viewType: "kanban", kanban: k, missing: null, error: null };
+}
+const inv = async (cmd, a) => {
+  calls.push(cmd);
+  if (cmd === "bases_open") return { path: a.path, views: [{ name: "All", type: "kanban" }], notices: [], error: null, handle: 4, defGen: 0 };
+  if (cmd === "bases_query") return q();
+  if (cmd === "bases_close" || cmd === "bases_warm") return null;
+  if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
+  if (cmd === "read_note") { const p = a.name + ".md"; if (!(p in disk)) throw new Error("not found"); return disk[p]; }
+  if (cmd === "bases_cell") { const p = a.name + ".md"; if (disk[p] !== a.expect) throw "conflict"; if (a.content === a.expect) return { bytes: 0 }; disk[p] = a.content; return { bytes: a.content.length }; }
+  if (cmd === "bases_edit") { edits.push(a.op); return { bytesWritten: 12, refused: null, dropped: null, error: null, def: null }; }
+  if (cmd === "bases_view_conf") return { doc: { views: [{ type: "kanban", name: "All", groupBy: { property: "status" } }] }, viewIx: 0, view: "All", groups: [], props: [{ id: "note.status", name: "status", type: "text" }] };
+  if (cmd === "bases_new_item") { news.push(JSON.parse(JSON.stringify(a))); return { folder: "", path: "Untitled 1.md", content: "" }; }
+  throw new Error("unexpected " + cmd);
+};
+const cm = { state: { doc: { toString: () => cmDoc } }, dispatch(tr) { cmDispatched.push(tr); cmDoc = M.apply(cmDoc, tr.changes); } };
+const B = F({ X: { ItemView }, app: { viewRegistry }, inv, cells: C,
+  cms: p => (p === "c.md" ? [cm] : []), fileOf: p => p === "Untitled.md" || p in disk,
+  rename: async (o, n) => { renames.push([o, n]); if (!renameOk || (n + ".md") in disk) return false; disk[n + ".md"] = disk[o + ".md"]; delete disk[o + ".md"]; return true; },
+  notice: m => notices.push(m) });
+let v;
+async function fresh(m) {
+  mode = m || "set"; renameOk = true;
+  disk = { "a.md": A0, "b.md": B0, "c.md": C0, "e.md": E0 }; calls = []; edits = []; news = []; renames = []; notices = []; cmDoc = C0; cmDispatched = [];
+  if (v) await v.onClose();
+  for (const c of document.body.byClass("bases-kanban-move")) c.remove();
+  for (const c of document.body.byClass("bases-toolbar-menu")) c.remove();
+  v = B.plugin.views.bases({ detach: async () => {}, updateHeader() {} });
+  v.tableHost.clientHeight = 600;
+  await v.setState({ file: "t.base" });
+  await settle();
+}
+const boxEl = () => v.tableHost.byClass("bases-kanban-container")[0];
+const colEls = () => boxEl().byClass("bases-kanban-column");
+const cardEl = p => boxEl().byClass("bases-kanban-card").find(n => n.dataset.path === p);
+const colOf = p => { const c = cardEl(p); return c ? +c.dataset.col : -1; };
+const key = async (target, k, extra) => { boxEl().fire("keydown", Object.assign({ key: k, target }, extra || {})); await settle(); };
+const writes = () => calls.filter(c => c === "bases_cell").length;
+const colData = i => v.table.board().data[i];
+
+(async () => {
+await test("UI-49/50/53 board: kanban renderer, stock DOM, columns in order with counts, cards with title + value lines, + and New per column, [bkb:] token", async () => {
+  await fresh();
+  eq(v.kind, "kanban", "renderer follows the view type");
+  ok(v.table.el.classList.contains("bases-kanban-view"), "bases-kanban-view");
+  eq(colEls().map(c => c.byClass("bases-group-value")[0].textContent), ["None", "todo", "done", ""], "columns = groups in order");
+  eq(colEls().map(c => c.byClass("bases-kanban-column-count")[0].textContent), ["0", "3", "1", "0"], "column counts");
+  eq(colEls()[1].byClass("bases-kanban-card").map(n => n.dataset.path), ["a.md", "b.md", "e.md"], "cards follow the order");
+  const a = cardEl("a.md");
+  ok(a.byClass("mod-title").length === 1 && a.byClass("bases-kanban-card-property").length === 2, "title + one property line");
+  eq(a.byClass("bases-kanban-card-label")[0].textContent, "status", "label line");
+  ok(colEls().every(c => c.byClass("bases-kanban-column-create").length === 1 && c.byClass("bases-kanban-column-footer")[0].byClass("text-icon-button").length === 1), "+ and New on every column");
+  eq(colEls()[3].byClass("bases-kanban-column-header")[0].getAttribute("aria-label"), "(empty)", "a blank column is still named");
+  eq(v.tableHost.byClass("bases-tbody").length, 0, "no table");
+  ok(/\[bkb:t\.base\|st=columns\|dk=set\|c=None:0@-;todo:3@-;done:1@-;\(blank\):0@-\|/.test(B.census()), "census token: " + B.census());
+});
+
+await test("UI-51 empty states: no groupBy = Add columns / Choose property; no visible column = No columns / Edit groups", async () => {
+  await fresh("nogroupby");
+  let ph = v.tableHost.byClass("bases-kanban-placeholder")[0];
+  ok(ph, "placeholder shown");
+  eq(ph.byClass("bases-kanban-placeholder-title")[0].textContent, "Add columns");
+  eq(ph.byClass("text-button-label")[0].textContent, "Choose property");
+  eq(colEls().length, 0, "no columns");
+  ok(/st=nogroupby/.test(B.census()), "census state");
+  mode = "nocolumns"; await v.requery(true, false); await settle();
+  ph = v.tableHost.byClass("bases-kanban-placeholder")[0];
+  eq(ph.byClass("bases-kanban-placeholder-title")[0].textContent, "No columns");
+  eq(ph.byClass("text-button-label")[0].textContent, "Edit groups...");
+  ok(boxEl().classList.contains("is-empty"), "is-empty");
+});
+
+await test("UI-52 keyboard: Space lifts, Right chooses, Enter drops = ONE line written (status: done); Escape cancels; Ctrl+Z undoes", async () => {
+  await fresh();
+  await key(cardEl("a.md"), " ");
+  ok(cardEl("a.md").classList.contains("is-lifted"), "lifted");
+  ok(/^Picked up a\./.test(boxEl().parentNode.byClass("bases-kanban-live")[0].textContent), "announced");
+  await key(cardEl("a.md"), "Escape");
+  ok(!cardEl("a.md").classList.contains("is-lifted") && writes() === 0, "Escape: nothing written");
+  await key(cardEl("a.md"), " ");
+  await key(cardEl("a.md"), "ArrowRight");
+  ok(/lf=a@2/.test(B.census()), "target column 2: " + B.census());
+  ok(colEls()[2].classList.contains("is-drop-target"), "target marked");
+  await key(cardEl("a.md"), "Enter");
+  eq(disk["a.md"], A0.replace("status: todo", "status: done"), "only the key line changed");
+  eq(writes(), 1, "one write");
+  eq(colOf("a.md"), 2, "the card is in the done column after the requery");
+  ok(/n=1\/0\/0\/0\/0\/0\/0\|last=ok/.test(B.census()), "census counters: " + B.census());
+  await key(cardEl("a.md"), "z", { ctrlKey: true });
+  eq(disk["a.md"], A0, "Ctrl+Z restores the bytes");
+  eq(colOf("a.md"), 1, "back in todo");
+});
+
+await test("SEM-27 drop = the P4 cell path: None removes the key, \"\" column writes key: \"\", same value 0 bytes, invalid YAML read-only, BOM/CRLF kept, open note = editor buffer + undo", async () => {
+  await fresh();
+  await key(cardEl("a.md"), "ArrowLeft", { altKey: true });
+  eq(disk["a.md"], "---\n# keep\nn: 1\n---\nbody\n", "None column: the key removed, the comment kept");
+  eq(colOf("a.md"), 0, "Alt+Left moved it at once");
+  await v.kanbanDrop("a.md", colData(0), colData(3));
+  eq(statusOf(disk["a.md"]), "", "blank column");
+  ok(/status: ""/.test(disk["a.md"]), "written as an empty string, not null: " + JSON.stringify(disk["a.md"]));
+  const w = writes();
+  await v.kanbanDrop("e.md", colData(1), { value: "todo" });
+  eq(writes(), w, "same value: no write (0 bytes)");
+  await v.kanbanDrop("e.md", colData(1), colData(2));
+  eq(disk["e.md"], "\uFEFF---\r\nstatus: done\r\n---\r\nx\r\n", "BOM and CRLF kept");
+  await v.kanbanDrop("b.md", colData(1), colData(2));
+  eq(disk["b.md"], B0, "invalid frontmatter: nothing written");
+  ok(notices.length >= 1, "read-only reason shown");
+  const w2 = writes();
+  await v.kanbanDrop("c.md", colData(2), colData(1));
+  eq(writes(), w2, "open note: no disk write");
+  eq(cmDispatched.length, 1, "one editor change");
+  eq(cmDoc, C0.replace("status: done", "status: todo"), "the editor buffer holds the drop");
+  ok(await v.kanbanUndo(), "undo");
+  eq(cmDoc, C0, "undo through the editor");
+});
+
+await test("SEM-28 derived groupBy: a drop writes nothing and says so", async () => {
+  await fresh("none");
+  await key(cardEl("a.md"), "ArrowRight", { altKey: true });
+  eq(writes(), 0, "nothing written");
+  eq(disk["a.md"], A0);
+  ok(notices.some(n => /computed property/.test(n)), "notice");
+  ok(/last=none/.test(B.census()), "census last=none");
+});
+
+await test("SEM-28 folder groupBy: the drop asks (Cancel = nothing), Move renames through the app path, an existing name is refused, Ctrl+Z moves it back", async () => {
+  await fresh("move");
+  const prompt = () => document.body.byClass("bases-kanban-move")[0];
+  await key(cardEl("a.md"), "ArrowRight", { altKey: true });
+  ok(prompt(), "confirm prompt");
+  eq(prompt().byClass("modal-content")[0].textContent, "Move \"a\" to \"Done\"?");
+  prompt().byClass("mod-cancel")[0].fire("click"); await settle();
+  ok(!prompt() && renames.length === 0, "Cancel: no move");
+  await key(cardEl("a.md"), "ArrowRight", { altKey: true });
+  prompt().byClass("mod-cta")[0].fire("click"); await settle();
+  eq(renames, [["a", "Done/a"]], "moved through rename");
+  ok("Done/a.md" in disk && !("a.md" in disk), "file moved");
+  eq(colOf("Done/a.md"), 1, "card in the Done column");
+  await key(cardEl("Done/a.md"), "z", { ctrlKey: true });
+  eq(renames[1], ["Done/a", "a"], "Ctrl+Z moves it back");
+  ok("a.md" in disk, "back");
+  disk["Done/b.md"] = "x";
+  await key(cardEl("b.md"), "ArrowRight", { altKey: true });
+  prompt().byClass("mod-cta")[0].fire("click"); await settle();
+  eq(disk["b.md"], B0, "existing name: refused, nothing overwritten");
+  eq(disk["Done/b.md"], "x");
+  ok(/last=refused/.test(B.census()), "refused counted: " + B.census());
+});
+
+await test("SEM-29/30 column move = moveGroup (groupOrder); + opens the New popover with the column value and the first free name", async () => {
+  await fresh();
+  const h = colEls()[1].byClass("bases-kanban-column-header")[0];
+  await key(h, "ArrowRight", { altKey: true });
+  eq(edits, [{ kind: "moveGroup", view: { index: 0, name: "All" }, key: "todo", shown: ["none", "todo", "done", "blank"], before: "blank" }], "one moveGroup op");
+  await key(colEls()[0].byClass("bases-kanban-column-header")[0], "ArrowLeft", { altKey: true });
+  eq(edits.length, 1, "first column cannot move left: nothing written");
+  colEls()[2].byClass("bases-kanban-column-create")[0].fire("click"); await settle();
+  eq(news.length, 1, "plan asked");
+  eq(news[0].column, { v: "done" }, "the column value goes with it");
+  const menu = document.body.byClass("bases-new-item")[0];
+  ok(menu, "New popover open");
+  eq(menu.all(e => e.tagName === "INPUT")[0].value, "Untitled 1", "first free name");
+  for (const c of document.body.byClass("bases-toolbar-menu")) c.remove();
+  colEls()[0].byClass("bases-kanban-column-footer")[0].byClass("text-icon-button")[0].fire("click"); await settle();
+  eq(news[news.length - 1].column, { v: null }, "the None column: no value");
+});
+__done = true;
+})().catch(e => { __fails.push("harness: " + e); __done = true; });
+"###;
+
+#[test]
+fn bases_ui_kanban_board() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate(STUB);
+    if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
+    ctx.evaluate(CELL_STUB);
+    if let Some(e) = ctx.exception() { panic!("cell stub: {}", e.to_str()); }
+    for f in ["ui/props-model.js", "ui/props.js", "ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-kanban.js",
+        "ui/plugins/bases-toolbar.js", "ui/plugins/bases-cells.js", "ui/plugins/bases.js"] {
+        ctx.evaluate(&read(f));
+        if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
+    }
+    assert_eq!(ctx.evaluate("typeof window.__osBasesKanban.create").unwrap().to_str().as_str(), "function");
+    ctx.evaluate(r#"class ItemView { constructor(leaf) { this.leaf = leaf; this.containerEl = new El("div"); this.contentEl = new El("div"); } }
+const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) { this.viewByType[t] = f; }, unregisterView(t) { delete this.viewByType[t]; },
+  isExtensionRegistered(e) { return e in this.typeByExtension; }, registerExtensions(es, t) { for (const e of es) this.typeByExtension[e] = t; },
+  unregisterExtensions(es) { for (const e of es) delete this.typeByExtension[e]; }, getTypeByExtension(e) { return this.typeByExtension[e]; } };"#);
+    if let Some(e) = ctx.exception() { panic!("prelude: {}", e.to_str()); }
+    ctx.evaluate(KANBAN_TESTS);
+    if let Some(e) = ctx.exception() { panic!("tests: {}", e.to_str()); }
+    for _ in 0..8000 {
+        if ctx.evaluate("__done").unwrap().to_str().as_str() == "true" { break; }
+        ctx.evaluate("__pump()");
+    }
+    let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
+    eprintln!("{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":7"), "{out}");
 }
