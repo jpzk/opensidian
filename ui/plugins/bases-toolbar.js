@@ -67,8 +67,16 @@
       const st = { dom, body, anchor, kind, flush, closed: false };
       const onKey = e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); st.close(); } };
       const onDown = e => { if (!dom.contains(e.target) && !anchor.contains(e.target)) st.close(); };
+      /* the census (window title) only moves on v.changed(): opening a menu, a UI-only row (Add sort / Add filter), a
+         select/input change inside it are not writes, so ping the census for every DOM change of the open menu */
+      let pq = false;
+      const ping = () => { if (pq) return; pq = true; setTimeout(() => { pq = false; if (!st.closed) v.changed(); }, 0); };
+      const mo = typeof MutationObserver === "function" ? new MutationObserver(ping) : null;
+      if (mo) mo.observe(dom, { subtree: true, childList: true, attributes: true, characterData: true });
+      dom.addEventListener("change", ping, true); dom.addEventListener("input", ping, true);
       st.close = () => {
         if (st.closed) return; st.closed = true;
+        if (mo) mo.disconnect();
         document.removeEventListener("keydown", onKey, true); document.removeEventListener("mousedown", onDown, true);
         dom.remove(); anchor.classList.remove("has-active-menu");
         if (open === st) open = null;
@@ -87,6 +95,7 @@
       };
       st.place();
       open = st;
+      ping();
       return st;
     }
     /* a debounced write that also runs when the menu closes (flush) */
@@ -838,6 +847,7 @@
       if (!f || !v.handle || v.err) { lastItem = kind + ":inert" + (!f ? "-nomenu" : !v.handle ? "-nohandle" : "-err"); return; }
       try { await f(v, anchor, { popMenu, write, conf, menuItem, section, select, searchBox, debounced, propOpts, fold }); lastItem = kind + ":open"; }
       catch (e) { lastItem = kind + ":error-" + String(e && e.message || e); console.error("[bases] menu " + kind + ":", e); }
+      finally { v.changed(); }   // publish the outcome (menu open / error) to the census even when nothing else moves it
     }
     return {
       onItem, closeMenu, openMenu: () => open && { kind: open.kind, dom: open.dom }, lastItem: () => lastItem, fold, write, conf,
