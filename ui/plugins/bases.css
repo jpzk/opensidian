@@ -121,6 +121,10 @@ body.theme-light {
    the body defaults (0 0 60px / 0px) apply above it, e.g. on the toolbar. The view takes its padding from the value
    its container computes, so the layout is unchanged and a theme override of --bases-view-padding still applies. */
 .bases-view-content { --os-bases-view-pad: var(--bases-view-padding); }
+/* theme sweep (goal bases-p7, ui-f13 at 800 px): stock's .bases-view spans the leaf's full width (cards 356..776 in a
+   344..800 pane = 2 columns at 800 px). The plugin-view host's 12 px side padding (.os-pv > .view-content) cost 24 px
+   and dropped the cards to 1 column; a Bases leaf keeps only the vertical 8 px. */
+.os-pv > .view-content.bases-view-content { padding: 8px 0; }
 .bases-view {
   --bases-view-padding: 0; --bases-embed-border-width: 1px;
   flex: 1 1 auto; min-height: 0; overflow: auto; position: relative;
