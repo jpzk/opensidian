@@ -6,11 +6,14 @@
 //!   xdg-desktop-portal backend) is published as the portal setting
 //!   `org.freedesktop.appearance` / `color-scheme` (0 no preference, 1 prefer dark,
 //!   2 prefer light) on the session bus, and changes arrive as
-//!   `org.freedesktop.portal.Settings.SettingChanged`. GTK3 — the toolkit tao and
-//!   WebKitGTK 4.1 are — reads neither: its webview's prefers-color-scheme follows only
-//!   `gtk-application-prefer-dark-theme` / a `*-dark` GTK theme (harness
-//!   notes/theme/detect-recon.md), so the common desktop switch was invisible to us.
-//!   This module reads the portal once at startup (before the first window, so there
+//!   `org.freedesktop.portal.Settings.SettingChanged`. The webview's prefers-color-scheme
+//!   follows GTK3's `gtk-application-prefer-dark-theme` / a `*-dark` GTK theme (harness
+//!   notes/theme/detect-recon.md). Whether GTK3 itself maps the portal value onto that
+//!   depends on the GTK version: the box's GTK 3.24.52 does (measured: develop followed a
+//!   SettingChanged in ~150 ms with nothing stored), older GTK3 releases still shipped
+//!   by LTS distributions may not, and without a session bus nothing can. So the app does
+//!   not depend on it:
+//!   this module reads the portal once at startup (before the first window, so there
 //!   is no flash), subscribes to SettingChanged, and on every value (a) mirrors it into
 //!   GTK's `gtk-application-prefer-dark-theme` (the webview media query, GTK dialogs
 //!   and the window decoration follow) and (b) emits `os-color-scheme` to every window

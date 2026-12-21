@@ -12207,8 +12207,9 @@ const MQ_DARK = matchMedia("(prefers-color-scheme: dark)");
    there and true here: WebKitGTK never reports no-preference, so "light" also
    means "nothing is configured" — which is why the STORED choice, not the media
    query, is what a user's decision is kept in.
-   #643: on Linux that query does NOT see the desktop's dark/light switch (the xdg portal
-   color-scheme GNOME/KDE publish; GTK3 never reads it), so the backend reads the portal
+   #643: on Linux that query sees the desktop's dark/light switch (the xdg portal color-scheme
+   GNOME/KDE publish) only when the GTK3 in use maps it (3.24.52 does, older ones may not), so the
+   backend reads the portal itself
    (src-tauri/src/oscolor.rs) and hands its answer over — window.__OS_SCHEME at document
    start, the os-color-scheme event live. That answer outranks the query; with no answer
    ("" — no portal, macOS, Windows) the query decides, and there it does follow the OS. */
