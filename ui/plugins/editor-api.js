@@ -776,10 +776,10 @@
      `window.CodeMirrorAdapter.commands.save = () => executeCommandById("editor:save-file")`
      in onload and failed to load with "undefined is not an object (evaluating
      'window.CodeMirrorAdapter.commands')". Bounded to that public shape: the class and a
-     plain, writable command table that plugins may add to. opensidian has no vim mode,
-     so nothing dispatches from the table — an entry is stored, never run, and reports
-     nothing — and an adapter instance cannot be made (the constructor throws: there is no
-     vim editor to adapt). */
+     plain, writable command table that plugins may add to. Before #657 opensidian had no vim mode,
+     so nothing dispatched from the table — an entry was stored, never run, and reported
+     nothing — and no adapter instance could be made. That inert shape is now only the
+     fallback below, for a cm6.js without the vim engine. */
   /* #657: with the vim engine vendored (@replit/codemirror-vim in cm6.js) the adapter is REAL: its
      CodeMirror class is the CM5-compatible adapter vim drives, `commands` is the table its Ex commands
      look up (`:w` -> commands.save(cm)), `Vim` is the public vim API (Vim.map / Vim.defineEx /

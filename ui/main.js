@@ -17197,7 +17197,9 @@ function vimConfirm() {
     const inp = el("input", "osvim-input"); inp.type = "text"; inp.id = "vimconf-in"; inp.spellcheck = false; inp.autocomplete = "off";
     inp.placeholder = tx("vim-confirm-placeholder", "Enter command...");
     lab.htmlFor = inp.id;
-    c.append(lab, inp);
+    const err = el("p", "osvim-err"); err.id = "vimconf-err"; err.setAttribute("role", "alert"); err.hidden = true;
+    inp.setAttribute("aria-describedby", err.id);
+    c.append(lab, inp, err);
     const bs = el("div", "modal-button-container");
     const yes = el("button", "mod-cta", tx("vim-confirm-enable", "Let me enable Vim")); yes.type = "button"; yes.id = "vimconf-yes";
     const no = el("button", "mod-cancel", tx("vim-confirm-cancel", "Cancel")); no.type = "button"; no.id = "vimconf-no";
@@ -17215,20 +17217,23 @@ function vimConfirm() {
     };
     const submit = () => {
       if (inp.value.trim() === ":q!") return close(true);
-      say(tx("vim-confirm-wrong", "Command is incorrect. Vim mode remains disabled to protect you."));
+      const m = tx("vim-confirm-wrong", "Command is incorrect. Vim mode remains disabled to protect you.");
+      err.textContent = m; err.hidden = false; inp.setAttribute("aria-invalid", "true");   // persistent, inside the aria-modal dialog
+      say(m);   // stock parity: the transient notice as well
       inp.focus(); inp.select();
     };
     const key = ev => {
       ev.stopPropagation();
       if (ev.key === "Escape") { ev.preventDefault(); close(false); }
       else if (ev.key === "Enter" && !ev.isComposing && (ev.target === inp || ev.target === yes)) { ev.preventDefault(); submit(); }
+      else if ((ev.key === "Enter" || ev.key === " ") && ev.target === x) { ev.preventDefault(); close(false); }   // x.onkeydown never sees it (capture stops it)
       else if (ev.key === "Tab") {
         const f = [inp, yes, no, x], i = f.indexOf(document.activeElement);
         ev.preventDefault(); f[(i < 0 ? 0 : i + (ev.shiftKey ? f.length - 1 : 1)) % f.length].focus();
       }
     };
     yes.onclick = submit; no.onclick = () => close(false); x.onclick = () => close(false);
-    x.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); close(false); } };
+    inp.addEventListener("input", () => { if (!err.hidden) { err.hidden = true; inp.removeAttribute("aria-invalid"); } });
     bg.addEventListener("mousedown", ev => { ev.stopPropagation(); if (ev.target === bg) { ev.preventDefault(); close(false); } });
     vimConf = { close };
     addEventListener("keydown", key, true);

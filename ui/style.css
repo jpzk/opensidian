@@ -3103,7 +3103,8 @@ html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
 .oscal-dot { fill: var(--text-muted, var(--text-chrome-muted)); stroke: var(--text-muted, var(--text-chrome-muted)) }
 .oscal-grid td.active .oscal-dot { fill: var(--text-on-accent, var(--text-chrome)); stroke: var(--text-on-accent, var(--text-chrome)) }
 .oscal-dot.task { fill: none; stroke-width: 1 }
-.oscal-modal-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 120px }
+.oscal-modal-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start;
+  padding: max(0px, min(120px, 100vh - 380px)) 0 8px; box-sizing: border-box; overflow-y: auto }
 .oscal-modal { width: 420px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
   border-radius: 8px; padding: 18px 20px 16px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome) }
 .oscal-modal .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 10px }
@@ -3355,7 +3356,8 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
 #pdfbtns button:disabled { opacity: 0.6; cursor: default }
 /* #657 "Confirm entering Vim mode" (ui/main.js vimConfirm): over Settings (55), under the notice (71) so the
    wrong-answer notice stays readable */
-.osvim-bg { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 120px }
+.osvim-bg { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start;
+  padding: max(0px, min(120px, 100vh - 380px)) 0 8px; box-sizing: border-box; overflow-y: auto }
 .osvim-modal { position: relative; width: 480px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
   border-radius: 8px; padding: 18px 20px 16px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome) }
 .osvim-modal .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 10px; padding-inline-end: 24px }
@@ -3366,7 +3368,10 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
 .osvim-modal .osvim-input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px;
   background: var(--background-modifier-form-field, var(--bg-base)); color: var(--text-normal, var(--text-chrome)); font: inherit }
 .osvim-modal .osvim-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
-.osvim-modal .osvim-x { position: absolute; top: 10px; inset-inline-end: 12px; cursor: pointer; font-size: 18px; line-height: 1; color: var(--text-quiet) }
+.osvim-modal .osvim-x { position: absolute; top: 8px; inset-inline-end: 10px; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+  border-radius: 4px; cursor: pointer; font-size: 18px; line-height: 1; color: var(--text-quiet) }
+.osvim-modal .osvim-x:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.osvim-modal .osvim-err { color: var(--text-error, var(--text-warning, var(--text-chrome))); font-size: 12px; margin: 6px 0 0 }
 .osvim-modal .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px }
 .osvim-modal button { height: 30px; padding: 0 16px; border: 0; border-radius: 5px; cursor: pointer; font-size: 13px;
   background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
