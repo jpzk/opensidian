@@ -526,7 +526,7 @@
     for (const [ic, label, prompt, more] of sug) {
       const b = el("button", "agc-sug"); b.innerHTML = icon(ic); b.appendChild(el("span", "", bare(label)));
       b.dataset.prompt = bare(prompt) + (more || "");
-      b.onclick = ev => { ev.stopPropagation(); const ta = byId("agc-input"); if (ta) { ta.value = b.dataset.prompt; s.draft = ta.value; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
+      b.onclick = ev => { ev.stopPropagation(); const ta = byId("agc-input"); if (ta) { ta.value = b.dataset.prompt; s.draft = ta.value; fitInput(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
       l.appendChild(b);
     }
     return l;
@@ -643,10 +643,11 @@
   }
   function inputBox(s) {
     const f = el("div", "agc-foot");
-    const ta = el("textarea", "agc-input"); ta.id = "agc-input"; ta.rows = 3; ta.spellcheck = true;
+    const ta = el("textarea", "agc-input"); ta.id = "agc-input"; ta.rows = 1; ta.spellcheck = true;
     ta.placeholder = s.items.length ? tr("agc-input-ph", "Ask the agent…") : tr("agc-input-ph-new", "Ask anything about your notes…");
     ta.value = s.draft || "";
-    ta.oninput = () => { s.draft = ta.value; };
+    ta.oninput = () => { s.draft = ta.value; fitInput(ta); };
+    requestAnimationFrame(() => fitInput(ta));
     ta.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
     f.appendChild(ta);
     if (pop) f.appendChild(popover(pop, s));
@@ -671,6 +672,7 @@
     f.appendChild(row);
     return f;
   }
+  function fitInput(ta) { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; }   // #648 mock: one line, grows with its text up to max-height (CSS)
   function focusInput() { const t = byId("agc-input"); if (t) t.focus({ preventScroll: true }); }
 
   function bubble(who, text, live) {
