@@ -162,7 +162,13 @@
     return { kind: it.kind, text: it.text || "" };
   }
 
-  function back() { view = "list"; cur = null; confirmDel = ""; pop = ""; renaming = false; paint(); loadList().then(() => { if (view === "list" && visible()) paintList(); census(); }); }
+  /* Back paints the list from a FRESH agentchat_sessions: the list kept from the last visit lacks the chat
+     just left (or has it lower), so painting it first and re-sorting when the refresh lands moved the rows
+     under the pointer (a click aimed at one session opened another). The chat stays up until then. */
+  function back() {
+    const from = cur; confirmDel = ""; pop = ""; renaming = false;
+    loadList().then(() => { if (view !== "chat" || cur !== from) return; view = "list"; cur = null; paint(); census(); });
+  }
 
   /* agent-ux item 4: the "x" on a row asks first ("Delete session?", with a line when the agent is still
      working there); Rust stops the run, drops its pending permission requests and moves the file to
