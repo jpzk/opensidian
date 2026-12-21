@@ -24,6 +24,18 @@ const HEAD_OWN: &str = "Let the Agent write its own session files?";
 const HEAD_KEY: &str = "Store an API key for the Agent in the OS keyring?";
 const HEAD_KEY_CLEAR: &str = "Remove an API key of the Agent from the OS keyring?";
 const HEAD_REBASE: &str = "Send the Agent's API key to a new address?";
+const HEAD_DEFMODE: &str = "Start new Agent chats in Auto edit?";
+
+/// the lines of the default-mode confirm (what Auto edit means for every NEW chat of this vault)
+pub(crate) fn default_mode_lines(from: &str) -> Vec<String> {
+    let from = if from == "read" { "Read only" } else { "Ask first" };
+    vec![
+        format!("Default permission mode of new chats: {from} -> Auto edit"),
+        "Every new chat may then edit and create notes without asking first.".into(),
+        "Switched-off tools, the folder lists and the command allowlist still hold.".into(),
+        "Existing chats keep their mode. Revoke here or per chat from the composer.".into(),
+    ]
+}
 
 /// the vault's core plugin switch (only an explicit true is on)
 pub(crate) fn plugin_on(root: &Path) -> bool {
@@ -73,7 +85,7 @@ fn new_id(prefix: &str) -> Result<String, String> {
 /// write `changes`, per-vault ones bound to this folder first
 pub(crate) fn write(key: &mcp::cfg::Key, changes: Vec<cfg::Change>) -> Result<(), String> {
     let per_vault = changes.iter().any(|c| {
-        matches!(c, cfg::Change::Folder { .. } | cfg::Change::OwnFiles { .. } | cfg::Change::Policy { .. } | cfg::Change::GrantAdd { .. } | cfg::Change::GrantDel { .. })
+        matches!(c, cfg::Change::Folder { .. } | cfg::Change::OwnFiles { .. } | cfg::Change::DefaultMode { .. } | cfg::Change::Policy { .. } | cfg::Change::GrantAdd { .. } | cfg::Change::GrantDel { .. })
     });
     let mut ops = Vec::new();
     if per_vault {
@@ -141,6 +153,9 @@ pub(crate) fn change_from_page(v: &Value, vault: &str) -> Result<cfg::Change, St
     if let Some(on) = v["ownFiles"].as_bool() {
         return Ok(cfg::Change::OwnFiles { vault, on });
     }
+    if let Some(m) = v["defaultMode"].as_str() {
+        return Ok(cfg::Change::DefaultMode { vault, mode: m.into() });
+    }
     if let Some(g) = v["grantDel"].as_str() {
         return Ok(cfg::Change::GrantDel { vault, grant: g.into() });
     }
@@ -160,7 +175,8 @@ pub(crate) async fn agentchat_cfg_get(v: tauri::State<'_, Vault>) -> Result<Valu
 /* Settings › Agent: one change of the app-side Agent settings.
    gate: core plugin on for this vault (Rust reads core-plugins.json) + consent — the native
    confirm (Kind::AgentChat, default Cancel) before a keyed endpoint is pointed at another base
-   URL, a keyed endpoint is removed (its key leaves the keyring) or "own session files" goes on.
+   URL, a keyed endpoint is removed (its key leaves the keyring), "own session files" goes on or
+   the default mode of new chats is raised to Auto edit.
    Every value is validated in cfg::validate and re-validated by cfgstore's writer. */
 #[tauri::command]
 pub(crate) async fn agentchat_cfg_set(win: tauri::Window, v: tauri::State<'_, Vault>, change: Value) -> Result<Value, String> {
@@ -197,6 +213,14 @@ pub(crate) async fn agentchat_cfg_set(win: tauri::Window, v: tauri::State<'_, Va
                 "The Agent could then change the record of its own sessions.".into(),
             ];
             if !confirm(&win, HEAD_OWN, &p, &lines).await? {
+                return Ok(report(&key, &p).await);
+            }
+        }
+        // agent-ux (Settings › Agent › New chats): a default of Auto edit lets every NEW chat edit
+        // notes without a card, so raising it to "edit" asks natively first; lowering it does not
+        cfg::Change::DefaultMode { mode, .. } if mode == "edit" && st.vault(&key.id).default_mode != "edit" => {
+            if !confirm(&win, HEAD_DEFMODE, &p, &default_mode_lines(&st.vault(&key.id).default_mode)).await? {
+                eprintln!("[agentchat] default mode {}: cancelled in the confirm, nothing written", key.id);
                 return Ok(report(&key, &p).await);
             }
         }
@@ -316,6 +340,8 @@ mod tests {
         }
         assert_eq!(change_from_page(&json!({"folder": "chats", "vault": "other"}), "v1").unwrap(), cfg::Change::Folder { vault: "v1".into(), folder: "chats".into() });
         assert_eq!(change_from_page(&json!({"defaultModel": null}), "v1").unwrap(), cfg::Change::DefaultModel { id: None });
+        assert_eq!(change_from_page(&json!({"defaultMode": "edit", "vault": "other"}), "v1").unwrap(), cfg::Change::DefaultMode { vault: "v1".into(), mode: "edit".into() });
+        assert!(cfg::validate(change_from_page(&json!({"defaultMode": "god"}), "v1").unwrap()).is_err(), "a mode outside ask/read/edit");
         assert!(change_from_page(&json!({"grantAdd": "mode:edit"}), "v1").is_err(), "a grant is never added from a page");
         assert!(change_from_page(&json!({"bind": "1:2"}), "v1").is_err());
         assert!(change_from_page(&json!({"prompt": {"text": 5}}), "v1").is_err());
@@ -338,6 +364,23 @@ mod tests {
             n += 1;
         }
         assert_eq!(n, 6);
+    }
+
+    /// agent-ux settings steer: raising the default mode of new chats to Auto edit goes through the
+    /// native confirm BEFORE the write (and Cancel writes nothing); the confirm names what it means
+    #[test]
+    fn raising_the_default_mode_to_auto_edit_asks_natively_before_the_write() {
+        let all = include_str!("cmds.rs");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        let set = &src[src.find("fn agentchat_cfg_set(").unwrap()..];
+        let set = &set[..set.find("\n}\n").unwrap()];
+        let arm = &set[set.find("cfg::Change::DefaultMode { mode, .. } if mode == \"edit\"").expect("the DefaultMode consent arm")..];
+        let ask = arm.find("confirm(&win, HEAD_DEFMODE").expect("the native confirm");
+        let cancel = arm.find("return Ok(report(").expect("Cancel returns before the write");
+        assert!(ask < cancel && cancel < arm.find("write(&key, vec![c])").expect("the write after the match"));
+        let l = default_mode_lines("ask").join("\n");
+        assert!(l.contains("Ask first -> Auto edit") && l.contains("without asking") && l.contains("Revoke"), "{l}");
+        assert!(default_mode_lines("read")[0].contains("Read only -> Auto edit"));
     }
 
     #[test]

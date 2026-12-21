@@ -14,10 +14,12 @@ only" picker, PR #648 item 6).
   unsafe").
 
 SECURITY: a mode lives only in this process, per (vault, session), set only by
-agentchat_session_mode in sess.rs; Auto edit is set only after the native consent window
-(consent::Kind::AgentChat, default Cancel) with an audit line. Never read from the session file
-(a synced or edited file cannot switch a mode), never persisted: after a restart every session is
-Ask first again. Revocable by picking another mode (no consent needed to LOWER it); dropped with
+agentchat_session_mode in sess.rs, or by agentchat_session_new from the vault's "Default permission
+mode" (Settings › Agent › New chats, cfg::VaultCfg::default_mode in ~/.opensidian.json, never in
+the vault, bound to the folder identity); Auto edit — per chat or as that default — is set only
+after the native consent window (consent::Kind::AgentChat, default Cancel) with an audit line.
+Never read from the session file (a synced or edited file cannot switch a mode), never persisted
+per session: after a restart every existing session is Ask first again. Revocable by picking another mode (no consent needed to LOWER it); dropped with
 the session on delete.
 */
 use opensidian_mcp_core::policy::{tool_spec, Mode, Need, Policy};

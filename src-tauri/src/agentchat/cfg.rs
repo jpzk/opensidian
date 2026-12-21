@@ -15,6 +15,7 @@ agentChat: {
       ident,                                 // folder identity the record is bound to
       folder: "agent",                       // the sessions folder
       ownFiles: false,                       // may the Agent's tools write its session files
+      defaultMode: "ask",                    // the mode NEW chats start in: ask / read / edit (edit = native consent)
       policy: {served, mode, toolsOff, commands, include, exclude},  // MCP's record shape
       grants: [{grant, at}] } } }            // "Always allow" from the chat, each revocable
 ```
@@ -168,6 +169,9 @@ pub struct VaultCfg {
     pub ident: Option<String>,
     pub folder: String,
     pub own_files: bool,
+    /// the permission mode a NEW chat of this vault starts in (pmode::ChatMode::as_str); "edit" is
+    /// written only after the native consent (cmds.rs), bound to the folder identity like the rest
+    pub default_mode: String,
     /// MCP's per-vault record shape, read through mcp::cfg (never served by MCP: another key)
     pub policy: Value,
     pub grants: Vec<GrantRec>,
@@ -175,7 +179,7 @@ pub struct VaultCfg {
 
 impl Default for VaultCfg {
     fn default() -> VaultCfg {
-        VaultCfg { ident: None, folder: DEFAULT_FOLDER.into(), own_files: false, policy: default_policy(), grants: Vec::new() }
+        VaultCfg { ident: None, folder: DEFAULT_FOLDER.into(), own_files: false, default_mode: "ask".into(), policy: default_policy(), grants: Vec::new() }
     }
 }
 
@@ -271,6 +275,7 @@ fn vault_cfg_of(v: &Value) -> VaultCfg {
         ident: v.get("ident").map(|f| f.as_str().filter(|f| ident_ok(f)).unwrap_or("").to_string()),
         folder: norm_folder(s(&v["folder"])).unwrap_or_else(|_| DEFAULT_FOLDER.into()),
         own_files: v["ownFiles"].as_bool() == Some(true),
+        default_mode: super::pmode::ChatMode::parse(s(&v["defaultMode"])).unwrap_or_default().as_str().into(),
         policy: if v["policy"].is_object() { v["policy"].clone() } else { default_policy() },
         grants: v["grants"]
             .as_array()
@@ -396,6 +401,8 @@ pub enum Change {
     Bind { vault: String, ident: String },
     Folder { vault: String, folder: String },
     OwnFiles { vault: String, on: bool },
+    /// the mode new chats start in (Settings › Agent › New chats); to "edit" only after the native confirm
+    DefaultMode { vault: String, mode: String },
     /// one tool-policy change in MCP's terms (only Mode / Tool / Commands / Folders / Access)
     Policy { vault: String, change: mcfg::Change },
     /// written ONLY after the native confirm of an "Always allow" (perm.rs)
@@ -462,6 +469,11 @@ pub fn validate(c: Change) -> Result<Change, String> {
         Change::OwnFiles { vault: v, on } => {
             vault(&v)?;
             Change::OwnFiles { vault: v, on }
+        }
+        Change::DefaultMode { vault: v, mode } => {
+            vault(&v)?;
+            let m = super::pmode::ChatMode::parse(&mode).ok_or_else(|| format!("agent: bad permission mode {mode:?}"))?;
+            Change::DefaultMode { vault: v, mode: m.as_str().into() }
         }
         Change::Policy { vault: v, change } => {
             vault(&v)?;
@@ -585,6 +597,7 @@ pub fn apply(v: &mut Value, c: &Change) {
         }
         Change::Folder { vault, folder } => rec(a, &vault)["folder"] = json!(folder),
         Change::OwnFiles { vault, on } => rec(a, &vault)["ownFiles"] = json!(on),
+        Change::DefaultMode { vault, mode } => rec(a, &vault)["defaultMode"] = json!(mode),
         Change::Policy { vault, change } => {
             let r = rec(a, &vault);
             let cur = if r["policy"].is_object() { r["policy"].take() } else { default_policy() };
@@ -676,6 +689,7 @@ pub fn report(c: &Cfg, vault: &str, key_set: &dyn Fn(&str) -> bool) -> Value {
         },
         "folder": vc.folder,
         "ownFiles": vc.own_files,
+        "defaultMode": vc.default_mode,
         "policy": policy,
         "grants": vc.grants.iter().filter_map(|g| grant_parse(&g.grant).map(|p| json!({"grant": g.grant, "at": g.at, "label": grant_label(&p)}))).collect::<Vec<_>>(),
     })
@@ -935,5 +949,36 @@ mod tests {
         assert!(v.get(KEY).is_none(), "{v}");
         crate::cfgstore::apply(&mut v, &[crate::cfgstore::Op::AgentChat(Change::GrantAdd { vault: V.into(), grant: "mode:edit".into(), at: 1 })]);
         assert_eq!(Cfg::from_cfg(&v).policy(V).mode, Mode::Edit);
+    }
+
+    /// agent-ux settings steer (Settings › Agent › New chats): the default permission mode of new
+    /// chats is per vault, one of ask / read / edit; anything else is refused and a stored junk
+    /// value reads back as Ask first (never wider); a re-bound folder (another identity) starts over
+    #[test]
+    fn the_default_mode_of_new_chats_is_per_vault_from_a_fixed_set_and_reads_back_ask_first() {
+        assert_eq!(VaultCfg::default().default_mode, "ask");
+        for bad in ["", "auto", "EDIT", "edit ", "all", "write"] {
+            assert!(validate(Change::DefaultMode { vault: V.into(), mode: bad.into() }).is_err(), "{bad:?} accepted");
+        }
+        assert!(validate(Change::DefaultMode { vault: "../x".into(), mode: "read".into() }).is_err(), "bad vault id");
+        let mut v = json!({});
+        run(&mut v, &[Change::Bind { vault: V.into(), ident: "1:2".into() }, Change::DefaultMode { vault: V.into(), mode: "edit".into() }]);
+        assert_eq!(v[KEY]["vaults"][V]["defaultMode"], "edit");
+        let c = Cfg::from_cfg(&v);
+        assert_eq!(c.vault(V).default_mode, "edit");
+        assert_eq!(c.vault("vault-2").default_mode, "ask", "another vault keeps Ask first");
+        assert_eq!(report(&c, V, &|_| false)["defaultMode"], "edit");
+        run(&mut v, &[Change::DefaultMode { vault: V.into(), mode: "read".into() }]);
+        assert_eq!(Cfg::from_cfg(&v).vault(V).default_mode, "read", "lowered = written");
+        // a forged Op with a junk mode writes nothing (apply re-validates)
+        run(&mut v, &[Change::DefaultMode { vault: V.into(), mode: "root".into() }]);
+        assert_eq!(v[KEY]["vaults"][V]["defaultMode"], "read");
+        // a hand-edited junk value reads back as Ask first
+        v[KEY]["vaults"][V]["defaultMode"] = json!("everything");
+        assert_eq!(Cfg::from_cfg(&v).vault(V).default_mode, "ask");
+        // the folder moved under the same id (another identity): a fresh record, Ask first again
+        v[KEY]["vaults"][V]["defaultMode"] = json!("edit");
+        run(&mut v, &[Change::Bind { vault: V.into(), ident: "3:4".into() }]);
+        assert_eq!(Cfg::from_cfg(&v).vault(V).default_mode, "ask");
     }
 }

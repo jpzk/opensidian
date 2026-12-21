@@ -60,6 +60,28 @@
 #spage .acs-keystate { margin-top: 2px; }
 #spage .acs-prompt { font-family: var(--font-monospace, monospace); box-sizing: border-box; margin-top: 6px; }
 #spage .acs-err { margin: 0 0 8px; }
+/* agent-ux settings steer (#648 comment 7910997392): endpoint rows with a radio + Edit, the inline
+   Add endpoint row, New chats (default model + refresh, default permission mode), Advanced fold */
+#spage .acs-ep { align-items: center; gap: 12px; }
+#spage .acs-radio { flex: none; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--background-modifier-border); box-shadow: none; }
+#spage .acs-radio.on { background: var(--background-primary); box-shadow: inset 0 0 0 5px var(--interactive-accent); }
+#spage .acs-radio:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+#spage .acs-mono { font-family: var(--font-monospace, monospace); }
+#spage .acs-link { background: none; box-shadow: none; border: 0; color: var(--text-normal); }
+#spage .acs-link:hover { background: var(--background-modifier-hover); }
+#spage .acs-epform { padding-left: 42px; }
+#spage .acs-epadd .acs-ctl { flex-wrap: nowrap; width: 100%; }
+#spage .acs-epadd .acs-in { flex: 1 1 0; width: auto; }
+#spage .acs-epadd .acs-in.acs-mono { flex-grow: 1.5; }
+#spage .acs-refresh { display: inline-flex; align-items: center; justify-content: center; }
+#spage .acs-refresh svg { width: 16px; height: 16px; }
+#spage .acs-sel { min-width: 14em; }
+#spage .acs-adv > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+#spage .acs-adv > summary::-webkit-details-marker { display: none; }
+#spage .acs-adv > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin: 0 4px 0 2px; transition: transform .1s; }
+#spage .acs-adv[open] > summary::before { transform: rotate(45deg); }
 
 /* agent-ux (PR #648): status rows, delete dialog, inline rename, composer popovers, tool groups,
    the working indicator, the new-session empty state. Theme variables only. */

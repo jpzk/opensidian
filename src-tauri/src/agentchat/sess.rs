@@ -86,6 +86,12 @@ pub fn pick_model<'a>(c: &'a cfg::Cfg, chosen: Option<&str>, file_model: &str) -
         .ok_or_else(|| "agent: no model is set up (Settings › Agent › Models)".to_string())
 }
 
+/// the mode a NEW chat starts in, from the vault's stored default (cfg::VaultCfg::default_mode);
+/// anything unknown is Ask first (never wider than asked for)
+pub fn new_chat_mode(default_mode: &str) -> ChatMode {
+    ChatMode::parse(default_mode).unwrap_or(ChatMode::Ask)
+}
+
 pub fn sha_hex(s: &str) -> String {
     format!("{:x}", Sha256::digest(s.as_bytes()))
 }
@@ -213,6 +219,13 @@ pub(crate) fn agentchat_session_new(v: tauri::State<'_, Vault>, tm: crate::datef
     let folder = folder_of(&key);
     let stem = md::stem(&tm).ok_or("agent: bad local time")?;
     let path = md::pick(&folder, &stem, &|rel| exists(&p, rel)).ok_or("agent: no free session file name")?;
+    // Settings › Agent › New chats: the vault's default mode (Auto edit was consented to natively
+    // when it was set, cmds.rs); visible in the composer and lowered from there per chat
+    let start = new_chat_mode(&cmds::stored(&key).vault(&key.id).default_mode);
+    if start != ChatMode::Ask {
+        pmode::modes().set(&key.id, &path, start);
+        eprintln!("[agentchat] mode {} {path}: new chat starts in {} (Settings default)", key.id, start.as_str());
+    }
     Ok(view(&key.id, &path, &md::Session::default()))
 }
 
@@ -465,6 +478,25 @@ mod tests {
         }
         c.default_model = Some("m2".into());
         c
+    }
+
+    /// agent-ux settings steer: a new chat starts in the vault's default mode; anything unknown is
+    /// Ask first, and session_new sets the mode only through pmode (in process, never the file)
+    #[test]
+    fn a_new_chat_starts_in_the_vaults_default_mode_and_unknown_is_ask_first() {
+        assert_eq!(new_chat_mode("ask"), ChatMode::Ask);
+        assert_eq!(new_chat_mode("read"), ChatMode::ReadOnly);
+        assert_eq!(new_chat_mode("edit"), ChatMode::Auto);
+        for junk in ["", "auto", "Edit", "everything"] {
+            assert_eq!(new_chat_mode(junk), ChatMode::Ask, "{junk:?}");
+        }
+        let all = include_str!("sess.rs");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        let new = &src[src.find("fn agentchat_session_new(").unwrap()..];
+        let new = &new[..new.find("\n}\n").unwrap()];
+        assert!(new.contains("new_chat_mode(&cmds::stored(&key).vault(&key.id).default_mode)"), "the stored per-vault default, not a page value");
+        assert!(new.contains("pmode::modes().set(&key.id, &path, start)"));
+        assert!(!new.split(") -> ").next().unwrap().contains("mode"), "no mode argument from the page");
     }
 
     #[test]
