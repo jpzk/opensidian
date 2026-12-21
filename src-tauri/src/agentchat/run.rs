@@ -135,6 +135,10 @@ pub fn run(job: &Job, net: &dyn Transport, tools: &dyn Tools, emit: &dyn Emit, c
     let defs = tools.defs();
     let mut msgs = job.messages.clone();
     let mut added = Vec::new();
+    let t0 = std::time::Instant::now();
+    // agent-ux item 8: the indicator's token count = streamed content chunks of this run (an
+    // OpenAI-style stream sends about one token per chunk; no endpoint is asked for usage)
+    let mut tokens: u64 = 0;
     emit.emit(s, json!({"kind": "start", "model": job.model}));
     let end = 'run: {
         for step in 1..=job.max_steps.max(1) {
@@ -154,7 +158,8 @@ pub fn run(job: &Job, net: &dyn Transport, tools: &dyn Tools, emit: &dyn Emit, c
                 cancel,
                 &mut |d: &str| {
                     partial.push_str(d);
-                    emit.emit(s, json!({"kind": "delta", "text": d}));
+                    tokens += 1;
+                    emit.emit(s, json!({"kind": "delta", "text": d, "tokens": tokens}));
                 },
                 &mut |n: u32, why: &str| emit.emit(s, json!({"kind": "retry", "n": n, "why": why})),
                 wait,
@@ -183,14 +188,17 @@ pub fn run(job: &Job, net: &dyn Transport, tools: &dyn Tools, emit: &dyn Emit, c
             }
             let calls = turn.calls();
             let mut cancelled = false;
-            for c in &calls {
+            // agent-ux item 7: the calls of one model turn carry the turn (step), their place and
+            // count, so the page groups them; each result carries the call's run time
+            for (i, c) in calls.iter().enumerate() {
                 let out = if cancelled || cancel.is() {
                     cancelled = true;
                     ToolOut::err("cancelled by the user before it ran")
                 } else {
-                    emit.emit(s, json!({"kind": "tool_call", "id": c.id, "name": c.name, "args": clip(&c.args, RESULT_EVENT_MAX)}));
+                    emit.emit(s, json!({"kind": "tool_call", "id": c.id, "name": c.name, "args": clip(&c.args, RESULT_EVENT_MAX), "step": step, "n": i + 1, "of": calls.len()}));
+                    let tc = std::time::Instant::now();
                     let o = tools.call(s, c, cancel);
-                    emit.emit(s, json!({"kind": "tool_result", "id": c.id, "name": c.name, "content": clip(&o.content, RESULT_EVENT_MAX), "error": o.is_error}));
+                    emit.emit(s, json!({"kind": "tool_result", "id": c.id, "name": c.name, "content": clip(&o.content, RESULT_EVENT_MAX), "error": o.is_error, "step": step, "ms": tc.elapsed().as_millis() as u64}));
                     o
                 };
                 let content = if out.is_error { format!("ERROR: {}", out.content) } else { out.content };
@@ -204,7 +212,7 @@ pub fn run(job: &Job, net: &dyn Transport, tools: &dyn Tools, emit: &dyn Emit, c
         }
         End::MaxSteps
     };
-    let mut ev = json!({"kind": "end", "end": end.name()});
+    let mut ev = json!({"kind": "end", "end": end.name(), "tokens": tokens, "ms": t0.elapsed().as_millis() as u64});
     match &end {
         End::Error(e) | End::NoTools(e) => ev["error"] = json!(super::net::redact(e, job.key.as_ref())),
         End::MaxSteps => ev["error"] = json!(format!("stopped after {} model calls (the step limit)", job.max_steps)),
@@ -380,6 +388,41 @@ mod tests {
         assert_eq!(out.added.len(), 4);
         let k = rec.kinds();
         assert!(k.contains(&"tool_call".to_string()) && k.contains(&"tool_result".to_string()));
+    }
+
+    /* agent-ux item 7: every tool call of one model turn names its turn, place and count (the page's
+       "Using N tools" group), every result its turn and run time; a later turn is a later step. */
+    #[test]
+    fn tool_calls_carry_their_turn_place_and_run_time() {
+        let f = Fake::new(vec![
+            Answer::Ok(vec![fx::calls(&[(0, "c1", "note_read", &["{\"path\":\"a.md\"}"][..]), (1, "c2", "note_read", &["{\"path\":\"b.md\"}"][..])])]),
+            Answer::Ok(vec![fx::calls(&[(0, "c3", "note_read", &["{\"path\":\"c.md\"}"][..])])]),
+            Answer::Ok(vec![fx::text(&["done"])]),
+        ]);
+        let tools = FnTools(|_| ToolOut::ok("# A"), Mutex::new(vec![]));
+        let rec = Rec::default();
+        run(&job(user("read")), &f, &tools, &rec, &Cancel::new(), &nowait);
+        let ev = rec.0.lock().unwrap().clone();
+        let calls: Vec<(String, u64, u64, u64)> = ev.iter().filter(|e| e["kind"] == "tool_call").map(|e| (e["id"].as_str().unwrap().to_string(), e["step"].as_u64().unwrap(), e["n"].as_u64().unwrap(), e["of"].as_u64().unwrap())).collect();
+        assert_eq!(calls, vec![("c1".into(), 1, 1, 2), ("c2".into(), 1, 2, 2), ("c3".into(), 2, 1, 1)]);
+        let res: Vec<(String, u64, bool)> = ev.iter().filter(|e| e["kind"] == "tool_result").map(|e| (e["id"].as_str().unwrap().to_string(), e["step"].as_u64().unwrap(), e["ms"].is_u64())).collect();
+        assert_eq!(res, vec![("c1".into(), 1, true), ("c2".into(), 1, true), ("c3".into(), 2, true)]);
+    }
+
+    /* agent-ux item 8: the streaming indicator's count — every delta carries the run's running token
+       (chunk) count, the end event the total and the run's wall time. */
+    #[test]
+    fn deltas_count_streamed_tokens_and_the_end_carries_total_and_time() {
+        let f = Fake::new(vec![Answer::Ok(vec![fx::text(&["Hi", " there", "!"])])]);
+        let tools = FnTools(|_| ToolOut::ok("x"), Mutex::new(vec![]));
+        let rec = Rec::default();
+        run(&job(user("hello")), &f, &tools, &rec, &Cancel::new(), &nowait);
+        let ev = rec.0.lock().unwrap().clone();
+        let n: Vec<u64> = ev.iter().filter(|e| e["kind"] == "delta").map(|e| e["tokens"].as_u64().unwrap()).collect();
+        assert_eq!(n, vec![1, 2, 3]);
+        let end = ev.last().unwrap();
+        assert_eq!((end["kind"].as_str(), end["tokens"].as_u64()), (Some("end"), Some(3)));
+        assert!(end["ms"].is_u64());
     }
 
     #[test]

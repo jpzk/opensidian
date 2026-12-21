@@ -665,7 +665,7 @@ mod tests {
        Core plugins row (ui/plugins/settings.js) is named through agc-nav / agc-core-desc. */
     #[test]
     fn agent_chat_strings_are_extracted() {
-        let args: &[(&str, &str)] = &[("n", "N"), ("error", "E"), ("name", "N"), ("v", "V"), ("path", "P")];
+        let args: &[(&str, &str)] = &[("n", "N"), ("error", "E"), ("name", "N"), ("v", "V"), ("path", "P"), ("date", "D"), ("vault", "V"), ("text", "T")];
         let (mut n, mut bad) = (0, vec![]);
         for (file, js) in [("agentchat.js", include_str!("../../ui/agentchat.js")), ("agentchat-settings.js", include_str!("../../ui/agentchat-settings.js"))] {
             for pre in ["agc-", "acs-", "agent-"] {
