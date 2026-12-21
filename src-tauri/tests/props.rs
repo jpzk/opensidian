@@ -253,7 +253,7 @@ fn props_model_no_frontmatter_prepend() {
   eq(M.apply(B1, M.remove(B1, "title")), "\uFEFFbody\n", "BOM kept when the block goes");
   // a fence with trailing whitespace is a fence: edit in place, no second block
   const W = "---   \ntitle: a\n---\t\nbody\n";
-  eq(M.apply(W, M.commit(W, W, "x", "text", "y", {}).change), "---   \ntitle: a\nx: y\n---\t\nbody\n", "trailing-ws fences");
+  eq(M.apply(W, M.commit(W, W, "x", "text", "v", {}).change), "---   \ntitle: a\nx: v\n---\t\nbody\n", "trailing-ws fences");
   return "ok";"##))
 }
 
@@ -264,7 +264,7 @@ fn props_model_cell_input_rules() {
     run_model(&format!("(function () {{ {HELPERS} {} }})()", r##"
   // SEM-15: YAML-1.1 booleans / ints in a NEW string value are quoted; stock quoting otherwise
   const T = "---\nt: a\n---\n";
-  for (const [v, w] of [["yes", "\"yes\""], ["No", "\"No\""], ["on", "\"on\""], ["OFF", "\"OFF\""], ["y", "\"y\""], ["n", "\"n\""],
+  for (const [v, w] of [["yes", "\"yes\""], ["No", "\"No\""], ["on", "\"on\""], ["OFF", "\"OFF\""], ["y", "\"y\""], ["n", "\"n\""], ["N", "N"], ["Y", "Y"],
                         ["1_000", "\"1_000\""], ["123", "\"123\""], ["a: b #c", "\"a: b #c\""], ["1e3", "\"1e3\""], ["true", "\"true\""],
                         ["yesterday", "yesterday"], ["plain", "plain"]])
     eq(set(T, "t", "text", v), "---\nt: " + w + "\n---\n", "quote " + v);
@@ -307,7 +307,7 @@ fn props_model_cell_input_rules() {
   }
   // SEM-38: CRLF on every written line (list entries too)
   const CR = "---\r\na: 1\r\nl:\r\n  - x\r\n---\r\nbody\r\n";
-  eq(set(CR, "l", "multitext", ["x", "y", "z"]), "---\r\na: 1\r\nl:\r\n  - x\r\n  - y\r\n  - z\r\n---\r\nbody\r\n", "CRLF list");
+  eq(set(CR, "l", "multitext", ["x", "w", "z"]), "---\r\na: 1\r\nl:\r\n  - x\r\n  - w\r\n  - z\r\n---\r\nbody\r\n", "CRLF list");
   eq(M.apply(CR, M.commit(CR, CR, "n", "tags", ["p", "q"], {}).change), "---\r\na: 1\r\nl:\r\n  - x\r\nn:\r\n  - p\r\n  - q\r\n---\r\nbody\r\n", "CRLF new list key");
   if (/[^\r]\n/.test(set(CR, "a", "number", 2))) throw new Error("bare LF written into a CRLF note");
   // SEM-39: the value it holds = 0 bytes, whatever the spelling (block scalars are read-only: refused, nothing written)

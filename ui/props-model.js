@@ -42,8 +42,9 @@
   }
   const isDate = s => DATE_RE.test(s) && calOk(s), isDT = s => DT_RE.test(s) && calOk(s);
   const NUM12 = /^[-+]?((0|[1-9]\d*)(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/;
-  // YAML 1.1 readers take these plain scalars as booleans: a NEW string value spelled so is quoted (BASES-SEM-15)
-  const BOOL11 = /^(y|Y|yes|Yes|YES|n|N|no|No|NO|on|On|ON|off|Off|OFF)$/;
+  // YAML 1.1 readers take these plain scalars as booleans: a NEW string value spelled so is quoted (BASES-SEM-15
+  // lists "yes no on off y n"; the single letters only as listed, lowercase: "N" stays plain as the #119 alias pin has it)
+  const BOOL11 = /^(y|n|yes|Yes|YES|no|No|NO|on|On|ON|off|Off|OFF)$/;
 
   // the lines of text with their offsets: {s, e (end of text, eol excluded), n (next line start), t}
   function lines(text) {
