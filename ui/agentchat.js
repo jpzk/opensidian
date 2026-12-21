@@ -49,6 +49,7 @@
   let firstShow = true;
   let pop = "";                        // the open composer popover: "" | "model" | "mode"
   let renaming = false;                // the chat header's title is an inline input
+  let stickEnd = false;                // the next paint scrolls the log to its end (the user just sent)
   const S = new Map();                 // path -> { items, live, running, waiting, unread, model, title, loaded, retry, ... }
 
   function st(path) {
@@ -230,7 +231,7 @@
     const m = modelByName(s.model) || defModel();
     s.items.push({ kind: "user", text });
     if (!s.title) s.title = text.split("\n")[0].slice(0, 80);
-    ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; paint();
+    ta.value = ""; s.running = true; s.pendModel = ""; pop = ""; stickEnd = true; paint();
     try {
       const r = await inv("agentchat_send", { path, text, model: m ? m.id : null });
       if (r && r.model) s.model = r.model;
@@ -373,10 +374,15 @@
     const a = document.activeElement, keepId = a && pane.contains(a) && (a.id === "agc-input" || a.id === "agc-hinput") ? a.id : "";
     const sel = keepId ? [a.selectionStart, a.selectionEnd] : null;
     const ren = byId("agc-hinput"), renVal = renaming && ren ? ren.value : null;
+    // the log sticks to its end (new output scrolls in) unless the user scrolled up in THIS session: then a
+    // repaint (a run event, folding a tool group) keeps the place they are reading
+    const ol = pane.querySelector(".agc-log"), same = view === "chat" && cur && pane.dataset.session === cur;
+    const keepTop = same && ol && !stickEnd && ol.scrollHeight - ol.scrollTop - ol.clientHeight > 24 ? ol.scrollTop : null;
+    stickEnd = false;
     pane.textContent = "";
     pane.dataset.session = view === "chat" && cur ? cur : "";   // the open session (harness phases read it; the page holds it anyway)
     pane.dataset.mode = view === "chat" && cur ? st(cur).mode : "";
-    if (view === "chat" && cur) paintChat(pane, renVal); else { pane.appendChild(listHead()); pane.appendChild(el("div", "agc-list")); paintList(); }
+    if (view === "chat" && cur) paintChat(pane, renVal, keepTop); else { pane.appendChild(listHead()); pane.appendChild(el("div", "agc-list")); paintList(); }
     if (keepId) { const n = byId(keepId); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(sel[0], sel[1]); } catch (_) {} } }
     census();
   }
@@ -443,7 +449,7 @@
   }
 
   let liveNode = null, liveT = 0;
-  function paintChat(pane, renVal) {
+  function paintChat(pane, renVal, keepTop) {
     const s = st(cur);
     const h = el("div", "agc-head hbar");
     h.appendChild(btn("agc-back", "chevron-left", tr("agc-back", "Back to sessions"), back));
@@ -469,7 +475,7 @@
     if (s.running) log.appendChild(indicator(s));
     pane.appendChild(log);
     pane.appendChild(inputBox(s));
-    log.scrollTop = log.scrollHeight;
+    log.scrollTop = keepTop != null ? keepTop : log.scrollHeight;
   }
 
   /* agent-ux item 1: the new session's empty state — what the agent can do here and up to three
