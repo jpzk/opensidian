@@ -1305,6 +1305,15 @@ await test("![[x.base#View]] embed: bases_open(base), that view, this = embeddin
   ok(log.filter(l => l[0] === "bases_query").every(q => q[1].this === "a.md" && q[1].view === "Mine"), "this = embedding note, view kept");
   eq(hostEl.byClass("edit-block-button").length, 0, "no Edit this block on a file embed");
   ok(/\[bemb:file\|a\.md\|d\/x\.base\|/.test(B.census()), "census file token");
+  // p5b: the view a mode switch keeps laid out (.vkeep) or a display:none host is not on screen -> no token, so the
+  // census lists only the embed the user sees (reading's stale copy was read as the live-preview embed)
+  El.prototype.closest = function (s) { return s === ".vkeep" ? hostEl : null; };
+  ok(!/\[bemb:/.test(B.census()), "no [bemb:] token for an embed in a kept (.vkeep) view " + B.census());
+  delete El.prototype.closest;
+  El.prototype.getClientRects = function () { return []; };
+  ok(!/\[bemb:/.test(B.census()), "no [bemb:] token for an unpainted (display:none) embed " + B.census());
+  delete El.prototype.getClientRects;
+  ok(/\[bemb:file\|a\.md\|d\/x\.base\|/.test(B.census()), "census file token back once shown");
   off();
 });
 

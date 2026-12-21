@@ -539,6 +539,12 @@
          [bemb:<fence|file>|<host note>|<base path or #nth>|<view>|<count>|<bound rows>/<max bound>|<depth>|<ok|err>|xy=<x,y,w,h>|sb=<inner scroll px>|hd=<header position>
          |tb=<toolbar item>@<x,y>/... (published button centres; edit = Edit this block)|<censusK fields: vt g cv ttl ph img>] */
       census() {
+        // an embed in the view a mode switch keeps laid out (.vkeep, modeswitch opt6: moved off the pane) or in a
+        // display:none host is not on screen: no token (as codehl/mathview/props vis), so the harness reads the
+        // embed the user sees — not the stale copy of the mode just left (p5b: reading's embed listed first in lp)
+        const ce = this.containerEl;
+        if (!ce || ce.isConnected === false || (typeof ce.closest === "function" && ce.closest(".vkeep"))
+            || (typeof ce.getClientRects === "function" && !ce.getClientRects().length)) return "";
         const nm = v => String(v == null ? "-" : v).replace(/[\[\]|,;\s]+/g, "_");
         const s = this.table.stats();
         const r = this.containerEl.getBoundingClientRect(), tv = this.table.el;
