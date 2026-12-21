@@ -81,6 +81,7 @@ mod i18n; // #220: UI translations (Project Fluent) — locales/<lang>/main.ftl 
 mod vaultlock;
 mod srcmode;
 mod themefs;
+mod oscolor; // #643: Adapt to system follows the OS live (Linux: xdg portal color-scheme -> GTK + UI event)
 mod updates;
 use opensidian_lib::vaultfs;
 mod watcher;
@@ -7089,11 +7090,24 @@ fn get_theme() -> Option<String> {
 }
 
 #[tauri::command]
-fn set_theme(theme: String) {
-    if theme != "dark" && theme != "light" {
+fn set_theme(app: tauri::AppHandle, theme: String) {
+    // #643: "system" = Settings ▸ Base color scheme "Adapt to system" — an EXPLICIT return to
+    // following the OS (get_theme reads it back as None, exactly like a never-chosen absent key)
+    if theme != "dark" && theme != "light" && theme != "system" {
         return; // never let a typo'd mode into the file: it would read back as "no choice"
     }
     cfg_set("theme", serde_json::json!(theme));
+    // every window follows the pick (ui/main.js theme-pref listener): one setting, not one per window
+    use tauri::Emitter;
+    let _ = app.emit("theme-pref", &theme);
+}
+
+/* #643: the OS colour scheme as the backend last read it (oscolor.rs: Linux xdg portal),
+   "dark" | "light" | "" (no answer: the UI's media query decides). Live changes arrive as
+   the os-color-scheme event; this is for a window that asks after the event went out. */
+#[tauri::command]
+fn os_color_scheme() -> &'static str {
+    oscolor::current()
 }
 
 /* THE PALETTE AXIS IS GONE (themeone item 8 / R2). It used to live here as
@@ -7714,7 +7728,7 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // #220: translations are ready before the first script runs (ui/i18n.js)
     let b = b.initialization_script(&i18n_init_js());
     // #281: the boot theme is on <html> before the first paint (style.css keys the pre-JS palette on it)
-    let b = b.initialization_script(&theme_init_js(get_theme().as_deref()));
+    let b = b.initialization_script(&theme_init_js(get_theme().as_deref(), oscolor::current()));
     // t2fix-b links: is the screen composited, on <html data-oscomp> before ui/boot.js (Round needs a compositor)
     let cj = comp_init_js(screen_composited());
     let b = if cj.is_empty() { b } else { b.initialization_script(&cj) };
@@ -12184,14 +12198,21 @@ fn i18n_set(setting: String) -> Result<(), String> {
    when there is one, else prefers-color-scheme. style.css paints the light palette from that
    attribute until body carries its own class. `stored` is matched against a closed set
    (get_theme: "dark" | "light" | None), so no file text ever reaches the script. */
-fn theme_init_js(stored: Option<&str>) -> String {
+fn theme_init_js(stored: Option<&str>, os: &str) -> String {
     let s = match stored {
         Some("dark") => "\"dark\"",
         Some("light") => "\"light\"",
         _ => "null",
     };
+    // #643: the OS answer the backend read (oscolor.rs) outranks the media query for an adapting
+    // window — WebKitGTK's query does not see the desktop's portal color-scheme. Closed set.
+    let o = match os {
+        "dark" => "\"dark\"",
+        "light" => "\"light\"",
+        _ => "null",
+    };
     format!(
-        "(function(){{var s={s};var t=s||(window.matchMedia&&matchMedia(\"(prefers-color-scheme: dark)\").matches?\"dark\":\"light\");document.documentElement.setAttribute(\"data-theme\",t);}})();"
+        "(function(){{var s={s},o={o};window.__OS_SCHEME=o;var t=s||o||(window.matchMedia&&matchMedia(\"(prefers-color-scheme: dark)\").matches?\"dark\":\"light\");document.documentElement.setAttribute(\"data-theme\",t);}})();"
     )
 }
 
@@ -12481,6 +12502,8 @@ fn main() {
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             mac_menu(app.handle())?;
+            // #643: the OS colour scheme BEFORE the first window (Linux portal; GTK + init script follow)
+            oscolor::init(app.handle());
             if let Some(wc) = &page_conf {
                 page_window(app.handle(), wc)?;
             }
@@ -12670,7 +12693,7 @@ fn main() {
             list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
-            outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
+            outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme, os_color_scheme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,
             plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_token_show, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
@@ -14506,13 +14529,13 @@ mod tests {
     /// #281: the boot theme decision is on <html> before the first paint
     #[test]
     fn theme_init_js_puts_the_boot_theme_on_html() {
-        let d = theme_init_js(Some("dark"));
-        assert!(d.contains("var s=\"dark\";"), "{d}");
-        let l = theme_init_js(Some("light"));
-        assert!(l.contains("var s=\"light\";"), "{l}");
+        let d = theme_init_js(Some("dark"), "");
+        assert!(d.contains("var s=\"dark\",o=null;"), "{d}");
+        let l = theme_init_js(Some("light"), "");
+        assert!(l.contains("var s=\"light\",o=null;"), "{l}");
         // no stored choice -> the system signal decides, exactly as bootTheme()/systemTheme()
-        let n = theme_init_js(None);
-        assert!(n.contains("var s=null;"), "{n}");
+        let n = theme_init_js(None, "");
+        assert!(n.contains("var s=null,o=null;"), "{n}");
         assert!(n.contains("matchMedia(\"(prefers-color-scheme: dark)\").matches?\"dark\":\"light\""), "{n}");
         for js in [&d, &l, &n] {
             assert!(js.contains("document.documentElement.setAttribute(\"data-theme\",t)"), "{js}");
@@ -14539,14 +14562,39 @@ mod tests {
     /// #281 negative: junk / hostile stored values never reach the script text (closed set)
     #[test]
     fn theme_init_js_ignores_non_mode_values() {
-        let none = theme_init_js(None);
+        let none = theme_init_js(None, "");
         for junk in ["", "Dark", "LIGHT", "system", "\"};alert(1);//", "</script><script>x()</script>", "light ", " dark"] {
-            let js = theme_init_js(Some(junk));
+            let js = theme_init_js(Some(junk), "");
             assert_eq!(js, none, "stored {junk:?} was not treated as 'no choice'");
             // the equality above is the guarantee; this names a leak directly. Skip values that
             // are already text of the no-choice script (" dark" is in "prefers-color-scheme: dark").
             assert!(junk.is_empty() || none.contains(junk) || !js.contains(junk), "stored {junk:?} leaked into the init script");
+            // #643: the same closed set for the OS answer
+            assert_eq!(theme_init_js(None, junk), none, "os {junk:?} was not treated as 'no OS answer'");
         }
+    }
+
+    /// #643: boot precedence — an explicit stored mode wins, then the OS answer the backend read
+    /// (oscolor.rs, the Linux portal), then the webview media query; the OS value is published
+    /// as window.__OS_SCHEME for ui/main.js
+    #[test]
+    fn theme_init_js_os_answer_sits_between_stored_and_media_query() {
+        let od = theme_init_js(None, "dark");
+        assert!(od.contains("var s=null,o=\"dark\";") && od.contains("window.__OS_SCHEME=o;"), "{od}");
+        assert!(od.contains("var t=s||o||(window.matchMedia"), "precedence is not stored > os > media query: {od}");
+        assert!(theme_init_js(None, "light").contains("o=\"light\""));
+        let explicit = theme_init_js(Some("light"), "dark");
+        assert!(explicit.contains("var s=\"light\",o=\"dark\";") && explicit.contains("var t=s||o"), "{explicit}");
+        // set_theme accepts the explicit return to adapt, get_theme reads it as no choice
+        let src = include_str!("main.rs");
+        let st = &src[src.find(concat!("fn set_", "theme(app: tauri::AppHandle, theme: String)")).expect("set_theme")..];
+        assert!(st[..st.find("\n}\n").unwrap()].contains("theme != \"system\""), "set_theme refuses \"system\"");
+        let gt = &src[src.find(concat!("fn get_", "theme() -> Option<String>")).expect("get_theme")..];
+        assert!(gt[..gt.find("\n}\n").unwrap()].contains("Some(t @ (\"dark\" | \"light\"))"), "get_theme no longer a closed set");
+        // the portal is read in setup BEFORE the first window, so the init script carries it
+        let su = &src[src.find(concat!(".setup(move ", "|app| {")).expect("setup")..];
+        let i = su.find(concat!("oscolor::", "init(app.handle())")).expect("oscolor::init not called in setup");
+        assert!(i < su.find("page_window(app.handle(), wc)").expect("page_window"), "oscolor::init runs after the first window");
     }
 
     /// #281 startup reveal, the wiring around reveal.rs (whose own tests prove the gate + timer):
