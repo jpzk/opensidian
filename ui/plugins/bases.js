@@ -330,7 +330,7 @@
             const p = at(e); if (!p) continue;
             const tag = e.tagName.toLowerCase();
             let l = e.getAttribute("aria-label") || "";
-            if (tag === "select") l = "sel:" + (e.className.split(/\s+/)[0] || "select") + "=" + (e.selectedIndex >= 0 && e.options[e.selectedIndex] ? e.options[e.selectedIndex].textContent : "");
+            if (tag === "select") l = "sel:" + (e.className.split(/\s+/).filter(k => k && k !== "dropdown")[0] || "select") + "=" + (e.selectedIndex >= 0 && e.options[e.selectedIndex] ? e.options[e.selectedIndex].textContent : "");
             else if (tag === "input") l = "in:" + (e.placeholder || e.type || "input") + (e.value ? "=" + e.value : "");
             else if (tag === "textarea") l = "ta:" + (e.placeholder || "textarea");
             else if (!l) l = e.textContent || (e.className.split(/\s+/)[0] || tag);
