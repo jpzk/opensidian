@@ -399,6 +399,65 @@ await test("P3 toolbar editors: filter / header / New menus read only; Escape wr
   eq(edits().slice(1), [{ kind: "formula", name: "Untitled", expr: "n * 2" }], "formula text written on close");
   await v.onClose();
 });
+await test("UI-31 Configure view: Layout offers Table / Cards / List only (Kanban = P5a, Map never); list rows write markers / indent / separator once each (FMT-48)", async () => {
+  const conf = { doc: { views: [{ type: "list", name: "L", order: ["file.name"] }, { type: "kanban", name: "K" }, { type: "cards", name: "C", image: "cover" }] }, viewIx: 0, view: "L", groups: [],
+    props: [{ id: "file.name", name: "file name", type: "text" }, { id: "note.cover", name: "cover", type: "text" }] };
+  const extra = (cmd, a) => {
+    if (cmd === "bases_view_conf") return JSON.parse(JSON.stringify(conf));
+    if (cmd === "bases_edit") return { bytesWritten: 9, refused: null, dropped: null, error: null, def: null };
+  };
+  const { B, log } = mkBases(backend(30), {}, false, extra);
+  const v = B.plugin.views.bases({ updateHeader() {} });
+  v.tableHost.clientHeight = 600;
+  await v.setState({ file: "Lib/b.base" });
+  await settle();
+  const menu = () => document.body.children.find(c => c._cls.has("bases-toolbar-menu"));
+  const edits = () => log.filter(l => l[0] === "bases_edit").map(l => l[1].op);
+  const close = async () => { document.fire("keydown", { key: "Escape" }); await settle(); for (let i = 0; i < 4; i++) { __pump(); await settle(); } };
+  const configure = async i => {
+    v.tbItems.views._btn.fire("click"); await settle();
+    ok(menu(), "views menu open");
+    const it = menu().byClass("suggestion-item").find(e => e.dataset.view === String(i));
+    ok(it, "view row " + i);
+    it.byClass("bases-toolbar-menu-item-icon")[0].fire("click"); await settle();
+    ok(menu().byClass("bases-view-config").length === 1, "configure form " + i);
+  };
+  const sel = cls => menu().byClass(cls)[0];
+  const opts = s => s.children.filter(o => o.tagName === "OPTION").map(o => o.value);
+  // the list view: three layouts offered, the list rows shown, nothing written by opening (opening never rewrites)
+  await configure(0);
+  eq(opts(sel("bases-view-layout")), ["table", "cards", "list"], "layouts offered");
+  eq(sel("bases-view-layout").value, "list", "current layout");
+  eq(edits(), [], "opening the form writes nothing");
+  const mk = sel("bases-list-markers");
+  eq(opts(mk), ["bullet", "number", "none"], "marker choices");
+  mk.value = "number"; mk.fire("change"); await settle();
+  const ind = menu().all(e => e.tagName === "INPUT" && e.type === "checkbox")[0];
+  ind.checked = true; ind.fire("change"); await settle();
+  const sp = menu().all(e => e.tagName === "INPUT" && e.type === "text" && e.value === ", ")[0];
+  ok(sp, "separator input prefilled with ', '");
+  sp.value = " · "; sp.fire("change"); await settle();
+  eq(edits(), [{ kind: "viewKey", view: { index: 0, name: "L" }, key: "markers", value: "number" },
+    { kind: "viewKey", view: { index: 0, name: "L" }, key: "indentProperties", value: true },
+    { kind: "viewKey", view: { index: 0, name: "L" }, key: "separator", value: " · " }], "one write per list setting");
+  await close();
+  log.length = 0;
+  // a view whose file says kanban (P5a): shown as its current type, not rewritten, still never Map
+  await configure(1);
+  const ly = sel("bases-view-layout");
+  eq(opts(ly), ["table", "cards", "list", "kanban"], "kanban only as the current value");
+  eq(ly.value, "kanban", "kanban kept");
+  ok(!opts(ly).includes("map"), "Map never offered");
+  eq(edits(), [], "kanban view not rewritten on open");
+  await close();
+  // the cards view: Layout offers the same three; cards rows present, no list rows
+  await configure(2);
+  eq(opts(sel("bases-view-layout")), ["table", "cards", "list"], "cards view layouts");
+  ok(sel("bases-cards-image") && !sel("bases-list-markers"), "cards rows only");
+  await close();
+  eq(edits(), [], "nothing written");
+  await v.onClose();
+});
 __done = true;
 })().catch(e => { __fails.push("harness: " + e); __done = true; });
 "###;
@@ -421,7 +480,7 @@ fn bases_ui_table_view_and_live_updates() {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":9"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":10"), "{out}");
 }
 
 /// Source of a top-level `function NAME(` / `async function NAME(` in `src`: brace-matched, skipping braces inside

@@ -24,7 +24,11 @@
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const VIEW_ICON = { table: "table", cards: "grid-2x2", list: "list", kanban: "columns-3" };
   const TYPE_ICON = { text: "text", number: "hash", date: "calendar", datetime: "calendar-clock", list: "list", checkbox: "square-check-big", file: "info" };
-  const LAYOUTS = [["table", "Table"], ["cards", "Cards"], ["list", "List"], ["kanban", "Kanban"]];
+  /* UI-31: the layouts offered. Kanban comes with P5a; Map is never offered (SEM-24). A view whose file already says
+     another type keeps that type shown as its current choice (opening never rewrites), but it is not offered as a pick. */
+  const LAYOUTS = [["table", "Table"], ["cards", "Cards"], ["list", "List"]];
+  /* labels for types a file may already carry but that are not offered yet (shown only as the current value) */
+  const KNOWN_LAYOUTS = [["kanban", "Kanban"]];
   const SORT_DEBOUNCE = 1200;   // FMT-32/47 v2: sort writes land ~1-3 s after the click
   const LIMIT_DEBOUNCE = 600;
   /* BASES-UI-14 v2: search folds case + diacritics (NFD, combining marks stripped) */
@@ -52,6 +56,14 @@
 
   function create(deps) {
     const { inv, tx, icon } = deps;
+    const layoutOpts = t => {   // UI-31 (see LAYOUTS)
+      const o = LAYOUTS.map(([k, en]) => [k, tx("bases-layout-" + k, en)]);
+      if (typeof t === "string" && t && !LAYOUTS.some(([k]) => k === t)) {
+        const kn = KNOWN_LAYOUTS.find(([k]) => k === t);
+        o.push([t, kn ? tx("bases-layout-" + kn[0], kn[1]) : t]);
+      }
+      return o;
+    };
     const ic = (host, n) => { host.innerHTML = icon(n); return host; };
     let open = null;   // the one open menu {dom, anchor, close}
 
@@ -230,7 +242,7 @@
           const nv = name.value.trim(); if (!nv || nv === ref.name) return;
           if (await write(v, { kind: "renameView", view: ref, name: nv })) { if (v.viewName === ref.name) v.viewName = nv; ref.name = nv; v.paintToolbar(); }
         });
-        const lay = row(tx("bases-view-layout", "Layout"), select("bases-view-layout", LAYOUTS.map(([k, en]) => [k, tx("bases-layout-" + k, en)]), x.type || "table"));
+        const lay = row(tx("bases-view-layout", "Layout"), select("bases-view-layout", layoutOpts(x.type), x.type || "table"));
         lay.addEventListener("change", () => write(v, { kind: "viewKey", view: ref, key: "type", value: lay.value }));
         const key = (k, label, input, conv) => {
           row(label, input);
