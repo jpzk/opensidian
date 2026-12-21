@@ -206,32 +206,32 @@ fn bases_edit_new_item_plan_and_create() {
     let before = files(&d);
 
     // the plan creates nothing (Escape after opening the popover writes nothing)
-    let p = new_item(&d, hd, 0, None, "Inbox").unwrap();
+    let p = new_item(&d, hd, 0, None, "Inbox", None).unwrap();
     assert_eq!(p["folder"], "Projects/Active", "first file.inFolder, All views first");
     assert_eq!(p["content"], "---\nstatus: open\nnum: 3\ndone: false\ntags:\n  - a\nflag: \"yes\"\n---\n", "{p}");
     assert_eq!(files(&d), before);
 
     // BASES-SEM-31: a non-simple filter pre-fills nothing (0 bytes); no inFolder → the default folder
-    let p = new_item(&d, hd, 1, None, "/Inbox/").unwrap();
+    let p = new_item(&d, hd, 1, None, "/Inbox/", None).unwrap();
     // the All views conjuncts still apply to view 1
     assert_eq!(p["folder"], "Projects/Active");
     fs::write(d.join("g.base"), "views:\n  - type: table\n    name: Ghost\n    filters: file.hasLink(\"[[Ghost]]\")\n").unwrap();
     let hg = h(&d, "g.base");
-    let p = new_item(&d, hg, 0, None, "/Inbox/").unwrap();
+    let p = new_item(&d, hg, 0, None, "/Inbox/", None).unwrap();
     assert_eq!(p, json!({"folder": "Inbox", "content": ""}));
 
     // confirm: created O_EXCL with the plan's content (folders made as needed)
-    let r = new_item(&d, hd, 0, Some(" Fresh "), "Inbox").unwrap();
+    let r = new_item(&d, hd, 0, Some(" Fresh "), "Inbox", None).unwrap();
     assert_eq!(r["path"], "Projects/Active/Fresh.md");
     assert_eq!(read(&d, "Projects/Active/Fresh.md"), "---\nstatus: open\nnum: 3\ndone: false\ntags:\n  - a\nflag: \"yes\"\n---\n");
-    assert!(new_item(&d, hd, 0, Some("Fresh.md"), "Inbox").is_err(), "never an overwrite");
-    let r = new_item(&d, hg, 0, Some("Ghosted"), "Inbox").unwrap();
+    assert!(new_item(&d, hd, 0, Some("Fresh.md"), "Inbox", None).is_err(), "never an overwrite");
+    let r = new_item(&d, hg, 0, Some("Ghosted"), "Inbox", None).unwrap();
     assert_eq!(r["path"], "Inbox/Ghosted.md");
     assert_eq!(fs::metadata(d.join("Inbox/Ghosted.md")).unwrap().len(), 0, "SEM-31: 0 bytes");
     for bad in ["", "  ", "../x", "a/b", ".hidden", "x\u{7}"] {
-        assert!(new_item(&d, hg, 0, Some(bad), "Inbox").is_err(), "{bad:?}");
+        assert!(new_item(&d, hg, 0, Some(bad), "Inbox", None).is_err(), "{bad:?}");
     }
-    assert!(new_item(&d, hg, 0, Some("ok"), "../up").is_err());
+    assert!(new_item(&d, hg, 0, Some("ok"), "../up", None).is_err());
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -389,5 +389,37 @@ fn bases_write_group_order_file_rebase() {
     let r = edit(&d, hd, &json!({"kind": "moveGroup", "view": vr, "key": "doing", "before": "todo", "shown": []})).unwrap();
     assert_eq!(r["bytesWritten"], 0);
     close(hd);
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// goal bases-p5a, BASES-SEM-30: Kanban column create = `---` + one empty key per note
+/// property in `order` + the groupBy key set to the column value; folder of the
+/// file.inFolder filter (not the .base folder); None column / derived groupBy set nothing;
+/// a file.folder column creates in its folder. Nothing before the name is confirmed (D-6).
+#[test]
+fn bases_kanban_column_create() {
+    let d = vault("kbnew");
+    fs::create_dir_all(d.join("Boards")).unwrap();
+    let src = "filters:\n  and:\n    - file.inFolder(\"KB\")\nformulas:\n  pg: \"1\"\nviews:\n  - type: kanban\n    name: K\n    groupBy:\n      property: status\n      direction: ASC\n    order:\n      - title\n      - file.name\n      - priority\n      - formula.pg\n  - type: kanban\n    name: F\n    groupBy:\n      property: file.folder\n      direction: ASC\n    order: [title]\n  - type: kanban\n    name: G\n    groupBy:\n      property: formula.pg\n    order: [note.title, status]\n";
+    fs::write(d.join("Boards/k.base"), src).unwrap();
+    let hk = h(&d, "Boards/k.base");
+    let c = |v: J| json!({"v": v});
+    let p = new_item(&d, hk, 0, None, "Inbox", Some(&c(json!("doing")))).unwrap();
+    assert_eq!(p, json!({"folder": "KB", "content": "---\ntitle:\npriority:\nstatus: doing\n---\n"}));
+    assert!(!d.join("KB").exists(), "the plan creates nothing");
+    assert_eq!(new_item(&d, hk, 0, None, "Inbox", Some(&c(json!(3)))).unwrap()["content"], "---\ntitle:\npriority:\nstatus: 3\n---\n");
+    assert_eq!(new_item(&d, hk, 0, None, "Inbox", Some(&c(json!(["todo", "yes"])))).unwrap()["content"], "---\ntitle:\npriority:\nstatus:\n  - todo\n  - \"yes\"\n---\n");
+    assert_eq!(new_item(&d, hk, 0, None, "Inbox", Some(&c(J::Null))).unwrap()["content"], "---\ntitle:\npriority:\n---\n", "None column: key absent");
+    // file.folder column: its folder; formula groupBy: no value written
+    let p = new_item(&d, hk, 1, None, "Inbox", Some(&c(json!("KB/b")))).unwrap();
+    assert_eq!(p, json!({"folder": "KB/b", "content": "---\ntitle:\n---\n"}));
+    assert_eq!(new_item(&d, hk, 2, None, "Inbox", Some(&c(json!("1")))).unwrap()["content"], "---\ntitle:\nstatus:\n---\n");
+    // confirm: created O_EXCL, never an overwrite
+    let r = new_item(&d, hk, 0, Some("Untitled"), "Inbox", Some(&c(json!("doing")))).unwrap();
+    assert_eq!(r["path"], "KB/Untitled.md");
+    assert_eq!(read(&d, "KB/Untitled.md"), "---\ntitle:\npriority:\nstatus: doing\n---\n");
+    assert!(new_item(&d, hk, 0, Some("Untitled"), "Inbox", Some(&c(json!("todo")))).is_err());
+    assert_eq!(read(&d, "KB/Untitled.md"), "---\ntitle:\npriority:\nstatus: doing\n---\n");
+    assert!(new_item(&d, hk, 1, Some("x"), "Inbox", Some(&c(json!("../out")))).is_err(), "a folder column cannot leave the vault");
     let _ = fs::remove_dir_all(&d);
 }

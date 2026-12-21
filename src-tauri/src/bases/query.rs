@@ -397,6 +397,9 @@ pub struct GroupKey {
     pub null: bool,
     /// the heading text after `<prop> = ` (`None` for the null group)
     pub label: String,
+    /// the group value as typed JSON text (value_json: `"doing"`, `3`, `["todo","doing"]`, `null`):
+    /// what a Kanban card drop / column create writes (SEM-27/30). Text, so `Rendered` stays `Send`.
+    pub value: String,
     pub rows: Vec<String>,
 }
 
@@ -711,7 +714,7 @@ fn run_rows(q: &Q, def: &BaseDef, view: &View, rows: Vec<&str>, tz: &TimeZone, s
             for (k, members) in &groups {
                 let label = if k.is_null() { "None".to_string() } else { cell_text(&tz, k, pst) };
                 lines.push(Line::Group(format!("{gh} = {label}")));
-                gkeys.push(GroupKey { null: k.is_null(), label: label.clone(), rows: members.iter().map(|&i| cells[i].0.clone()).collect() });
+                gkeys.push(GroupKey { null: k.is_null(), label: label.clone(), value: value::value_json(&tz, k), rows: members.iter().map(|&i| cells[i].0.clone()).collect() });
                 let sub: Vec<&(String, Vec<Value>, Vec<String>)> = members.iter().map(|&i| &cells[i]).collect();
                 if summarise { lines.push(Line::Summary(summary_row(&q, def, view, &columns, &sub))); }
                 for (p, _, txt) in sub { lines.push(Line::Row(p.clone(), txt.clone())); }

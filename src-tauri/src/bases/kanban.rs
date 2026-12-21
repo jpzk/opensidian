@@ -24,6 +24,8 @@ pub struct Column {
     pub key: Option<String>,
     /// header text (`None`, blank for `""`)
     pub label: String,
+    /// typed JSON text of the column value (a card drop / column create writes it; `null` = None)
+    pub value: String,
     /// the rows of the column in view-sort order (UI-50: no manual card order)
     pub rows: Vec<String>,
     /// index into `Rendered::groups` (None: a listed value without rows)
@@ -72,7 +74,7 @@ fn key_of(g: &GroupKey) -> Option<String> {
 /// the Kanban board of `view` rendered as `r` (run_view of the same view)
 pub fn board(view: &View, r: &Rendered) -> Board {
     let Some(gb) = &view.group_by else { return Board::NoGroupBy };
-    let col = |i: usize, g: &GroupKey| Column { key: key_of(g), label: g.label.clone(), rows: g.rows.clone(), group: Some(i) };
+    let col = |i: usize, g: &GroupKey| Column { key: key_of(g), label: g.label.clone(), value: g.value.clone(), rows: g.rows.clone(), group: Some(i) };
     let cols: Vec<Column> = match &view.group_order {
         None => {
             let mut v: Vec<Column> = r.groups.iter().enumerate().map(|(i, g)| col(i, g)).collect();
@@ -95,7 +97,7 @@ pub fn board(view: &View, r: &Rendered) -> Board {
                 seen.push(k);
                 match r.groups.iter().enumerate().find(|(_, g)| key_of(g) == *k) {
                     Some((i, g)) => v.push(col(i, g)),
-                    None => v.push(Column { key: k.clone(), label: k.clone().unwrap_or_else(|| "None".into()), rows: Vec::new(), group: None }),
+                    None => v.push(Column { key: k.clone(), label: k.clone().unwrap_or_else(|| "None".into()), value: k.as_deref().map_or_else(|| "null".to_string(), |s| serde_json::to_string(s).unwrap_or_default()), rows: Vec::new(), group: None }),
                 }
             }
             v
