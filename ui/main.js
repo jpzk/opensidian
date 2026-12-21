@@ -6334,6 +6334,7 @@ function renderTabs(g) {
     d.onclick = () => focusGroup(g);
     g.tabsEl.appendChild(d);
   }
+  g.tabsEl.appendChild(newTabBtn(g));            // #641: the "+" right after the last tab
   if (ren) {
     if (exRen === ren && ren.inp.isConnected) {
       const a = ren.inp.selectionStart, b = ren.inp.selectionEnd;
@@ -6344,6 +6345,67 @@ function renderTabs(g) {
   updateModeBtn(g);
   updateTitle();                    // keep [tabs:] census fresh on tab changes
 }
+
+/* #641 (new decoration): the "+" at the end of every pane's tab strip, right after the last tab
+   (the issue's mockups; operator comment "notice the + icon for adding a new note"). It runs the
+   same action as Ctrl+N / the explorer's New note button: cmdNewNote, a new Untitled note in a NEW
+   tab of the focused group. The pane's capture-phase mousedown already focused THIS group, and the
+   focusGroup below makes that explicit for a keyboard press. It is not a .tab (class newtabbtn), so
+   every tab census, the tab index lookups (tabsEl.children[i], i < tabs.length) and the tab drag
+   ignore it; it is rebuilt with the strip on every renderTabs. */
+function newTabBtn(g) {
+  const b = document.createElement("button");
+  b.className = "newtabbtn";
+  b.type = "button";
+  b.title = I18N.m("New note");
+  b.setAttribute("aria-label", b.title);
+  b.innerHTML = lucideSvg("plus");
+  b.ondblclick = e => e.stopPropagation();       // two quick clicks = two notes, never the #142 tab rename
+  b.onclick = e => { e.stopPropagation(); focusGroup(g); cmdNewNote(); };
+  return b;
+}
+
+/* #641 FLAT THEMES: the card is the note surface (--bg-base) and the window is the sidebar surface
+   (--bg-sidebar). A theme that paints both with ONE colour (Solarized: --background-secondary =
+   --background-primary) would hide every card, corner and gap. CSS cannot compare two colours, so this
+   resolves both on a hidden probe under <body> (the element the --os-deco-* variables are computed on)
+   and sets body.os-deco-flat only when no sRGB channel differs by DECO_FLAT_MIN (of 255) or more; style.css
+   then steps the window down toward black. Re-checked once per frame after anything that can repaint the
+   surfaces: the mode / vault theme attributes, the body class, a <style>/<link> added, removed or edited in
+   <head> (themes, snippets, devui reload). Toggling the class to its current state is no mutation, so the
+   observer settles after one extra check. */
+const DECO_FLAT_MIN = 3;
+function decoRgb(s) {   // "rgb(r, g, b[, a])" or "color(srgb r g b[ / a])" -> [r, g, b] in 0..255; null if unreadable or fully transparent
+  const n = (String(s).match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number);
+  if (n.length < 3 || n[3] === 0) return null;
+  return /^color\(/.test(s) ? n.slice(0, 3).map(v => v * 255) : n.slice(0, 3);
+}
+let decoProbe = null;
+function decoFlatCheck() {
+  const b = document.body;
+  if (!b) return false;
+  if (!decoProbe || !decoProbe.isConnected) {   // ONE hidden probe for the app's lifetime (display:none still computes)
+    decoProbe = document.createElement("os-deco-probe");   // a custom tag: no theme rule targets it
+    decoProbe.hidden = true;
+    decoProbe.setAttribute("aria-hidden", "true");
+    decoProbe.style.cssText = "color:var(--bg-sidebar);background-color:var(--bg-base)";
+    b.appendChild(decoProbe);
+  }
+  const cs = getComputedStyle(decoProbe), w = decoRgb(cs.color), c = decoRgb(cs.backgroundColor);
+  const flat = !!(w && c) && Math.max(...w.map((v, i) => Math.abs(v - c[i]))) < DECO_FLAT_MIN;
+  b.classList.toggle("os-deco-flat", flat);
+  return flat;
+}
+function decoFlatWatch() {
+  let raf = 0;
+  const kick = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; decoFlatCheck(); }); };
+  const mo = new MutationObserver(kick);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-vtheme", "class", "style"] });
+  mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+  mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
+  decoFlatCheck();
+}
+if (document.body) decoFlatWatch(); else document.addEventListener("DOMContentLoaded", decoFlatWatch);
 
 /* issue #142 (operator 2026-11-16) — DOUBLE CLICK A TAB = INLINE RENAME IN THE TAB. A single click only
    activates (switchTab). The editor is the explorer row editor of #101/#105 (exRenStart, hosted in the tab's
@@ -8169,7 +8231,8 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
     row.oncontextmenu = e => folderMenu(e, full);   // goal canvas-core: New canvas in this folder
     row.addEventListener("mousedown", e => treeDragStart(e, full, true));   // cv-drop CV-100: a folder row drags onto a board (plugin drop only, never a move)
     const kids = document.createElement("div");
-    kids.className = "tkids" + (open ? "" : " collapsed");
+    kids.className = "tkids tree-children" + (open ? "" : " collapsed");
+    kids.style.setProperty("--tree-depth", depth);   // #642 7908333150: the fold guide sits under this folder's chevron (style.css .tree-children)
     kids._built = open;                         // perf/file-tree: file rows on the first expand (treeBuildKids)
     row._n = node.dirs.get(d);                  // pf-tree: the folder's CURRENT node (a kept row is re-pointed)
     // #579: a folder row is a selection row too: Shift = the range (folders + files), Ctrl/Cmd = add / drop this folder
@@ -17992,7 +18055,7 @@ function wfHdrTok() {
     i++;
     const r = el.getBoundingClientRect();
     let left = r.left;
-    for (const t of el.querySelectorAll(".tab")) left = Math.max(left, t.getBoundingClientRect().right);
+    for (const t of el.querySelectorAll(".tab, .newtabbtn")) left = Math.max(left, t.getBoundingClientRect().right);
     const free = r.right - left >= 16 && r.height > 4
       ? Math.round((left + r.right) / 2) + "," + Math.round(r.top + r.height / 2) : "-";
     const bar = el.parentNode;
