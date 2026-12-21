@@ -117,9 +117,14 @@ body.theme-light {
 .bases-table-host[hidden] { display: none; }
 
 /* the table (BASES-UI-16): .bases-view is THE scroll container */
+/* E2E-3 parity (goal bases-p7): stock computes --bases-view-padding 0 and --bases-embed-border-width 1px ON .bases-view;
+   the body defaults (0 0 60px / 0px) apply above it, e.g. on the toolbar. The view takes its padding from the value
+   its container computes, so the layout is unchanged and a theme override of --bases-view-padding still applies. */
+.bases-view-content { --os-bases-view-pad: var(--bases-view-padding); }
 .bases-view {
+  --bases-view-padding: 0; --bases-embed-border-width: 1px;
   flex: 1 1 auto; min-height: 0; overflow: auto; position: relative;
-  font-size: var(--bases-table-font-size); padding: var(--bases-view-padding);
+  font-size: var(--bases-table-font-size); padding: var(--os-bases-view-pad);
   border: var(--bases-table-container-border-width) solid var(--bases-table-border-color);
   border-radius: var(--bases-table-container-border-radius);
   box-sizing: border-box;

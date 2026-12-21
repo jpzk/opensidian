@@ -50,6 +50,8 @@
     ["search", "bases-toolbar-search", "Search", "search"],
     ["new", "bases-toolbar-new-item-menu", "New", "plus"],
   ];
+  /* goal bases-p7 (E2E-3): the --bases-* custom properties stock publishes (recon ui/data/ui-f-vars-{light,dark}.json) */
+  const BASES_VAR_NAMES = ["--bases-cards-background", "--bases-cards-border-width", "--bases-cards-container-background", "--bases-cards-corner-shape", "--bases-cards-cover-background", "--bases-cards-font-size", "--bases-cards-line-height", "--bases-cards-radius", "--bases-cards-scale", "--bases-cards-shadow-hover", "--bases-cards-shadow", "--bases-embed-border-color", "--bases-embed-border-radius", "--bases-embed-border-width", "--bases-filter-input-background", "--bases-filter-menu-width", "--bases-group-heading-property-color", "--bases-group-heading-property-display", "--bases-group-heading-property-size", "--bases-group-heading-property-weight", "--bases-group-heading-value-size", "--bases-group-heading-value-weight", "--bases-header-border-width", "--bases-header-height", "--bases-header-padding-end", "--bases-header-padding-start", "--bases-table-border-color", "--bases-table-cell-background-active", "--bases-table-cell-background-disabled", "--bases-table-cell-background-selected", "--bases-table-cell-edge-padding", "--bases-table-cell-radius-active", "--bases-table-cell-radius-focus", "--bases-table-cell-shadow-active", "--bases-table-cell-shadow-focus", "--bases-table-column-border-width", "--bases-table-column-max-width", "--bases-table-column-min-width", "--bases-table-container-border-radius", "--bases-table-container-border-width", "--bases-table-font-size", "--bases-table-group-background", "--bases-table-group-gap", "--bases-table-header-background-hover", "--bases-table-header-background", "--bases-table-header-color", "--bases-table-header-icon-display", "--bases-table-header-sort-mask", "--bases-table-header-weight", "--bases-table-row-background-hover", "--bases-table-row-border-width", "--bases-table-row-height", "--bases-table-summary-background-hover", "--bases-table-summary-background", "--bases-toolbar-badge-display", "--bases-toolbar-label-display", "--bases-view-padding"];
 
   function basesFactory(deps) {
     const { X, app } = deps;
@@ -477,6 +479,32 @@
           "," + (this.firstMs === null ? -1 : this.firstMs) + "," + (this.err ? "err" : "ok") + "," + (this.reapplied || 0) + "," + (this.notice ? "miss" : "-") + "]" +
           " " + (() => { try { return this.censusX(s, clean); } catch (e) { return "[bsx:" + clean(this.path) + "|err=" + clean(e && e.message) + "]"; } })();
       }
+      /* goal bases-p7, harness phase basestheme (E2E-3 parity, BASES-UI-37/38), one token per open base leaf:
+         [bvar:<path>|th=<light|dark>|vw=<name>=<value>;..|tb=<name>=<value>;..|nw=<toolbar h>/<shown labels>/<view scrollW>/<view clientW>/<inner W>|mr=<open toolbar menu x,y,w,h or ->|tr=<toolbar x,y,w,h>]
+         vw = the computed --bases-* custom properties of .bases-view (the 57 names stock publishes, recon ui-f-vars-*.json);
+         tb = only the names whose value on .bases-toolbar differs from vw (stock: view padding, embed border width);
+         nw = narrow-window layout (UI-38): toolbar height, the item kinds whose text label is displayed, horizontal scroll.
+         Values: '[ ] | ; , whitespace' -> '_' (the harness normalises stock values the same way). */
+      censusVars() {
+        if (this.isEmbed || !this.path || !this.contentEl) return "";
+        const vw = this.contentEl.querySelector(".bases-view"), tb = this.toolbar;
+        if (!vw || !tb || typeof getComputedStyle !== "function") return "";
+        const nm = v => String(v == null ? "-" : v).trim().replace(/[\[\]|;,\s]+/g, "_");
+        const a = getComputedStyle(vw), b = getComputedStyle(tb);
+        const V = [], T = [];
+        for (const n of BASES_VAR_NAMES) {
+          const x = nm(a.getPropertyValue(n)), y = nm(b.getPropertyValue(n));
+          V.push(n + "=" + x); if (y !== x) T.push(n + "=" + y);
+        }
+        const lab = [...tb.querySelectorAll(".bases-toolbar-item")].filter(i => {
+          const l = i.querySelector(".text-button-label"); return l && getComputedStyle(l).display !== "none" && l.getBoundingClientRect().width > 0;
+        }).map(i => ([...i.classList].find(c => c !== "bases-toolbar-item") || "item").replace(/^bases-toolbar-/, ""));
+        const th = document.body.classList.contains("theme-dark") ? "dark" : document.body.classList.contains("theme-light") ? "light" : "-";
+        return "[bvar:" + nm(this.path) + "|th=" + th + "|vw=" + V.join(";") + "|tb=" + T.join(";") +
+          "|nw=" + Math.round(tb.getBoundingClientRect().height) + "/" + (lab.join("+") || "-") + "/" + vw.scrollWidth + "/" + vw.clientWidth + "/" + innerWidth +
+          "|mr=" + (m => { if (!m) return "-"; const r = m.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(","); })([...document.querySelectorAll(".menu.bases-toolbar-menu")].find(m => m.getClientRects().length > 0)) +
+          "|tr=" + (r => [r.x, r.y, r.width, r.height].map(Math.round).join(","))(tb.getBoundingClientRect()) + "]";
+      }
       /* harness probe (phases basesui / baseslive / basessec / basesperf), one token per open base:
          [bsx:<path>|fr=<n>/<p95>/<max>/<frames over 50 ms>|img=<remote src>/<all img>|ph=<remote>/<outside>/<scheme>/<missing>
               |d2=<script>/<iframe>/<on* attrs>/<javascript: urls>|rows=<visible row names ; separated>|top=<scrollTop>
@@ -839,6 +867,7 @@
       for (const v of views) { try { const g = v.censusG && v.censusG(); if (g) t += " " + g; } catch (_) {} }
       for (const v of views) { try { const g = v.censusC && v.censusC(); if (g) t += " " + g; } catch (_) {} }
       for (const v of views) { try { const g = v.censusKb && v.censusKb(); if (g) t += " " + g; } catch (e) { t += " [bkb:err=" + String(e && e.message).replace(/[\[\]|,\s]+/g, "_") + "]"; } }
+      for (const v of views) { try { const g = v.censusVars && v.censusVars(); if (g) t += " " + g; } catch (e) { t += " [bvar:err=" + String(e && e.message).replace(/[\[\]|,\s]+/g, "_") + "]"; } }
       // goal bases-p5: the cards / list layout token of each open base leaf (embeds carry the same fields in [bemb:])
       for (const v of views) { if (v.isEmbed || !v.path) continue; try { t += " [bsk:" + String(v.path).replace(/[\[\]|,\s]+/g, "_") + "|" + v.censusK() + "]"; } catch (e) { t += " [bsk:err]"; } }
       return t;
