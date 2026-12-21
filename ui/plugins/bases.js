@@ -300,6 +300,31 @@
           "|tm=" + (t => t ? [t.open, t.query, t.srv, t.set].map(v => v == null ? "-" : v).join("/") : "-")(this.tm) + "/" + (lastWarm ? lastWarm.ms + (lastWarm.built ? "b" : "h") : "-") + "]" +
           " [bst:" + clean(this.path) + "|mn=" + (m => m ? m.kind : "-")(tbx && tbx.openMenu()) + "|wr=" + (this.writes || 0) + "|sr=" + (this.searchRow ? (this.q ? this.q.count : 0) + "/" + (this.fullCount == null ? "-" : this.fullCount) : "-") + "]";
       }
+      censusG() {
+        if (!this.path || !this.contentEl || typeof this.contentEl.getBoundingClientRect !== "function") return "";
+        const nm = s => String(s == null ? "" : s).trim().replace(/[\[\]|;,@\/\s]+/g, "_").slice(0, 40);
+        const at = e => { const r = e.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2) : ""; };
+        const tb = [];
+        for (const [k, e] of Object.entries(this.tbItems || {})) { const p = at(e); if (p) tb.push(k + "@" + p); }
+        const hd = [];
+        for (const e of this.contentEl.querySelectorAll(".bases-thead .bases-td")) { const p = at(e); if (p) hd.push(nm(e.dataset.property || e.textContent) + "@" + p); }
+        const mi = [], m = tbx && tbx.openMenu();
+        if (m && m.dom) {
+          const sel = ".bases-toolbar-menu-item-name, .bases-toolbar-menu-item-icon, .text-icon-button, button, select, input, textarea, .clickable-icon, .bases-toolbar-section-header, .menu-item";
+          for (const e of m.dom.querySelectorAll(sel)) {
+            const p = at(e); if (!p) continue;
+            const tag = e.tagName.toLowerCase();
+            let l = e.getAttribute("aria-label") || "";
+            if (tag === "select") l = "sel:" + (e.className.split(/\s+/)[0] || "select") + "=" + (e.selectedIndex >= 0 && e.options[e.selectedIndex] ? e.options[e.selectedIndex].textContent : "");
+            else if (tag === "input") l = "in:" + (e.placeholder || e.type || "input") + (e.value ? "=" + e.value : "");
+            else if (tag === "textarea") l = "ta:" + (e.placeholder || "textarea");
+            else if (!l) l = e.textContent || (e.className.split(/\s+/)[0] || tag);
+            mi.push(nm(l) + "@" + p);
+            if (mi.length >= 80) break;
+          }
+        }
+        return "[btg:" + String(this.path).replace(/[\[\]|,\s]+/g, "_") + "|tb=" + tb.join("/") + "|hd=" + hd.join("/") + "|mi=" + mi.join(";") + "]";
+      }
       async onClose() {
         views.delete(this);
         if (tbx) tbx.closeMenu();
@@ -407,7 +432,16 @@
     };
     const sync = () => { if (deps.config) deps.config.bases = plugin.enabled; };
     sync();
-    const census = () => { let t = ""; for (const v of views) { const c = v.census(); if (c) t += " " + c; } return t; };
+    /* + one geometry token per base on screen (goal bases-p3, harness phase basesuitb drives the toolbar with real clicks):
+       [btg:<path>|tb=<kind>@x,y/..|hd=<column>@x,y/..|mi=<control>@x,y;..] — centres of the toolbar items, the header cells
+       and the clickable controls of the open toolbar menu (label = aria-label / name / text / placeholder; prefixes
+       sel: <select> = <chosen option>, in: <input>, ta: <textarea>). Separate from [bst:] so that token keeps its shape. */
+    const census = () => {
+      let t = "";
+      for (const v of views) { const c = v.census(); if (c) t += " " + c; }
+      for (const v of views) { try { const g = v.censusG && v.censusG(); if (g) t += " " + g; } catch (_) {} }
+      return t;
+    };
     /* BASES-UI-4: a new base is written EMPTY (0 bytes); it opens as one table view of all files */
     const newFileText = () => "";
     return { plugin, net, VIEW, BasesView, views, isRegistered: () => registered, touched, vaultChanged, netChanged, census, newFileText, tx };
