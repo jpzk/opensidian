@@ -23,7 +23,7 @@
    its wheel listener; main.js canvasTok() appends census(view). */
 (function () {
   "use strict";
-  /* gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
+  /* BESPOKE glyphs (not Lucide) — gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
      text pictographs / emoji; class "gi" sizes them (style.css / plugins.css) */
   const I = d => '<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const GI = {
@@ -79,9 +79,11 @@
       ".canvas-wrapper.is-readonly, .canvas-wrapper.is-readonly * { -webkit-user-select: none; user-select: none }\n" +
       ".canvas-settings-menu { position: absolute; right: 52px; top: 8px; z-index: 3; display: flex; flex-direction: column; min-width: 200px;\n" +
       "  padding: 4px; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: var(--background-secondary) }\n" +
-      ".canvas-settings-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 8px; cursor: pointer; border-radius: 4px }\n" +
+      ".canvas-settings-item { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 4px 8px; cursor: pointer; border-radius: 4px }\n" +
       ".canvas-settings-item:hover { background: var(--background-modifier-hover) }\n" +
-      ".canvas-settings-item .canvas-settings-check { min-width: 1.2em; text-align: center }\n" +
+      ".canvas-settings-item .os-menu-icon { flex: 0 0 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted) }\n" +
+      ".canvas-settings-item .os-menu-icon svg { width: 16px; height: 16px; display: block; stroke-width: 1.75 }\n" +
+      ".canvas-settings-item .canvas-settings-check { margin-inline-start: auto; min-width: 1.2em; text-align: center }\n" +
       ".canvas-help-row { display: flex; justify-content: space-between; gap: 24px; padding: 3px 0; border-bottom: 1px solid var(--background-modifier-border) }\n" +
       ".canvas-help-keys { font-family: var(--font-monospace); color: var(--text-muted); white-space: nowrap }\n" +
       // goal cvf-board: a file card's name keeps its screen size at any zoom; Show card names (CVR-A-015)
@@ -208,7 +210,7 @@
     const b = s.btn.set, want = c.readonly ? "lock" : "gear";
     if (b && b.dataset.icon !== want) { b.dataset.icon = want; b.innerHTML = ICON[want]; }
   }
-  const SETTINGS = [["g", "snapToGrid", "Snap to grid"], ["o", "snapToObjects", "Snap to objects"], ["ro", "readOnly", "Read-only"]];
+  const SETTINGS = [["g", "snapToGrid", "Snap to grid", "snapGrid"], ["o", "snapToObjects", "Snap to objects", "snapObjects"], ["ro", "readOnly", "Read-only", "readOnly"]];
   function closeSettings(c) {
     const s = c._cvnav; if (!s || !s.menu) return;
     s.menu.remove(); s.menu = null;
@@ -223,10 +225,11 @@
     m.className = "canvas-settings-menu"; m.setAttribute("role", "menu");
     for (const ev of ["pointerdown", "dblclick", "wheel"]) m.addEventListener(ev, e => e.stopPropagation());
     s.items = {}; s.more = null;
-    for (const [tk, k, label] of SETTINGS) {
+    for (const [tk, k, label, icon] of SETTINGS) {
       const it = document.createElement("div");
       it.className = "canvas-settings-item"; it.setAttribute("role", "menuitemcheckbox");
       it.setAttribute("aria-checked", c.options[k] ? "true" : "false");
+      const ic = menuIconEl(icon); if (ic.firstChild) it.appendChild(ic);
       const t = document.createElement("span"); t.textContent = label; it.appendChild(t);
       const ck = document.createElement("span"); ck.className = "canvas-settings-check"; ck.innerHTML = c.options[k] ? GI.check : ""; it.appendChild(ck);
       it.addEventListener("click", e => { e.stopPropagation(); setOption(c, k, !c.options[k]); closeSettings(c); });
@@ -239,6 +242,7 @@
       const mo = document.createElement("div");
       mo.className = "canvas-settings-item canvas-settings-more"; mo.setAttribute("role", "menuitem");
       mo.style.cssText = "border-top:1px solid var(--background-modifier-border);margin-top:2px;padding-top:6px";
+      const mic = menuIconEl("canvasMoreSettings"); if (mic.firstChild) mo.appendChild(mic);
       const t = document.createElement("span"); t.textContent = "More canvas settings"; mo.appendChild(t);
       mo.addEventListener("click", e => { e.stopPropagation(); closeSettings(c); __osPluginSettings.openCanvasSettings(); });
       m.appendChild(mo); s.more = mo;
@@ -270,20 +274,20 @@
     ["Undo", "Ctrl+Z"],
     ["Redo", "Ctrl+Y or Ctrl+Shift+Z"],
   ];
-  // the control icons (24x24 strokes, drawn here)
+  // the control icons: 24x24 Lucide geometry from the ONE registry (ui/icons.js lucideBody, 1.70.0); only `add` is bespoke
   const SVG = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
   const ICON = {
-    gear: SVG(SVG_ICON["lucide-settings"]),   // #130: the one cog source (ui/icons.js)
-    lock: SVG('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
-    in: SVG('<path d="M12 5v14M5 12h14"/>'),
-    out: SVG('<path d="M5 12h14"/>'),
-    reset: SVG('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>'),
-    fit: SVG('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
-    undo: SVG('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
-    redo: SVG('<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>'),
-    help: SVG('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.2-2.4 3.7M12 17h.01"/>'),
-    add: SVG('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 9h6M12 9v6"/>'),
-    sel: SVG('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'),
+    gear: SVG(lucideBody("settings")),   // #130: the one cog source (ui/icons.js)
+    lock: SVG(lucideBody("lock")),
+    in: SVG(lucideBody("plus")),
+    out: SVG(lucideBody("minus")),
+    reset: SVG(lucideBody("rotate-ccw")),
+    fit: SVG(lucideBody("maximize")),
+    undo: SVG(lucideBody("undo-2")),
+    redo: SVG(lucideBody("redo-2")),
+    help: SVG(lucideBody("circle-help")),
+    add: SVG(/* BESPOKE glyph (not Lucide): add-card */ '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 9h6M12 9v6"/>'),
+    sel: SVG(lucideBody("circle-dot")),
   };
   function openHelp(c) {
     if (help || !X || !X.Modal) return;
@@ -513,6 +517,7 @@
     w.classList.toggle("cvn-hide-content", isFinite(th) && th > 0 && (c.zoom || 1) < 0.25 * th / 100);
   }
   const CDM = [["card", "Add card"], ["note", "Add note from vault"], ["media", "Add media from vault"], ["web", "Add web page"], ["group", "Create group"]];
+  const CDM_ICON = { card: "canvasAddCard", note: "canvasAddNote", media: "canvasAddMedia", web: "canvasAddWebPage", group: "canvasCreateGroup" };
   const MEDIA = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "mp3", "wav", "m4a", "ogg", "3gp", "flac", "mp4", "webm", "ogv", "mov", "mkv", "pdf"]);
   function freshId(c) {
     const taken = typeof c.ids === "function" ? c.ids() : new Set(c.nodes.keys());
@@ -572,7 +577,7 @@
     if (cdm) try { cdm.m.hide(); } catch (_) {}
     if (!X || !X.Menu) return;
     const m = new X.Menu(), items = [];
-    for (const [a, label] of CDM) m.addItem(it => { it.setTitle(label).onClick(() => modAct(c, a, r)); items.push([a, it]); });
+    for (const [a, label] of CDM) m.addItem(it => { it.setTitle(label).setIcon(MENU_ICON[CDM_ICON[a]]).onClick(() => modAct(c, a, r)); items.push([a, it]); });
     const me = { c, m, items }; cdm = me;
     m.onHide(() => { if (cdm === me) cdm = null; ping(c); });
     m.showAtPosition({ x: e.clientX, y: e.clientY });

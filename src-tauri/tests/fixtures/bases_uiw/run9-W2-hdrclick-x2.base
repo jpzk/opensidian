@@ -1,0 +1,19 @@
+x_unknown: keep me
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dbl: num * 2
+views:
+  - type: table
+    name: T1
+    order:
+      - file.name
+      - num
+      - str
+      - ok
+    sort:
+      - property: num
+        direction: DESC
+    x_view_unknown: 1
+

@@ -51,8 +51,13 @@ const BACKED: &[(&str, &str, &str)] = &[
     // Obsidian. It is gone: its colours ship as theme files the row above
     // selects, so that row goes back to Obsidian's inert status line and the
     // pane publishes exactly one theme control. "Base color scheme" one row
-    // above stays disabled: that is the MODE axis and its control is Ctrl+P.
+    // above is the MODE axis (#643, next entry), not a second theme picker.
     ("appearance", "Themes", "cssTheme"),
+    // issue #643: Appearance > "Base color scheme" is live on ~/.opensidian.json "theme"
+    // ("system" = Adapt to system, also the absent key | "light" | "dark"; main.rs get_theme /
+    // set_theme, CONFIG_KEYS above). Its control is ui/main.js baseSchemeCtl; Adapt to system
+    // follows the OS live (src/oscolor.rs on Linux, the webview media query elsewhere).
+    ("appearance", "Base color scheme", "theme"),
     // themefs R3. Obsidian's Appearance > CSS snippets row manages the vault's
     // .obsidian/snippets/*.css toggles, persisted in the VAULT's own
     // appearance.json "enabledCssSnippets" array (T3) — a vault file, not a
@@ -491,6 +496,16 @@ pub const CORE_REL: &str = ".obsidian/core-plugins.json";
 /// issue #115: the Daily notes core plugin's options — stock's file and keys (format / folder / template /
 /// autorun), read and merged like the two above (ui/main.js DN block, ui/plugins/settings.js pane)
 pub const DAILY_REL: &str = ".obsidian/daily-notes.json";
+/// goal tpl-ui: the Templates core plugin's options, stock's file and keys (folder, dateFormat, timeFormat)
+pub const TEMPLATES_REL: &str = ".obsidian/templates.json";
+/// goal tpl-parity: the Templater core plugin's options — the community Templater 2.26.0 data.json keys (so its
+/// data.json imports 1:1), minus the keys of the unsupported custom-JS features (user scripts, system commands,
+/// startup templates). The trigger itself is NOT here: it is device-only (app store), as stock keeps it in localStorage.
+pub const TEMPLATER_REL: &str = ".obsidian/templater.json";
+/// the most rows a Templater list setting holds (folder / regex templates, hotkeys, excluded folders)
+pub const TEMPLATER_ROWS: usize = 200;
+/// the longest file regex we store (the matcher compiles it with size limits too: tplcmd::bounded_regex)
+pub const TEMPLATER_REGEX_MAX: usize = 1024;
 /// File recovery core plugin (stock 1.13.7 RECON A2): {"intervalMinutes":N,"keepDays":N}, read by filehist.rs
 pub const FILE_RECOVERY_REL: &str = ".obsidian/file-recovery.json";
 /// goal excal-settings: the Excalidraw core plugin's options (Settings > Core plugins > Excalidraw), keyed like the
@@ -516,6 +531,8 @@ fn vcfg_rel(file: &str) -> Result<&'static str, String> {
         "canvas" => Ok(CANVAS_REL),
         "core-plugins" => Ok(CORE_REL),
         "daily-notes" => Ok(DAILY_REL),
+        "templates" => Ok(TEMPLATES_REL),
+        "templater" => Ok(TEMPLATER_REL),
         "file-recovery" => Ok(FILE_RECOVERY_REL),
         "excalidraw" => Ok(EXCAL_REL),
         "hotkeys" => Ok(HOTKEYS_REL),
@@ -539,6 +556,10 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         // goal excal-core: the Excalidraw core plugin switch (off unless true). Its "Allow network access" is NOT a
         // vault key here: a vault file is attacker-shippable, so the network grant needs the app-side consent too
         ("core-plugins", "excalidraw") => v.is_boolean(),
+        // goal bases-p2: the Bases core plugin switch, OUR key "os-bases" (off unless true; feature flag until P5): a
+        // stock vault carries "bases": true by default, which must not turn the unfinished UI on. Its remote-content
+        // grant is NOT a vault key (D-1, app-side basesnet.rs)
+        ("core-plugins", "os-bases") => v.is_boolean(),
         // File recovery (RECON A2; gates FR-ENTRY-13, FR-STORE-08): numbers as the settings field parses them, never
         // strings: "1e2" = 100, a fraction ("0.25") as typed, and keepDays 0 = the BLANK History length stock writes
         // (read back as the 7 d default, filehist::Settings::from_json); negative / non-finite / over the cap = refused
@@ -550,6 +571,42 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         ("daily-notes", "folder") | ("daily-notes", "template") => v.as_str().is_some_and(daily_rel_ok),
         ("daily-notes", "format") => v.as_str().is_some_and(|s| s.len() <= 256 && !s.contains('\0')),
         ("daily-notes", "autorun") => v.is_boolean(),
+        // goal tpl-ui: templates.json (stock keys). The folder is a vault-relative path like daily-notes' (no "..",
+        // hidden component, "\\", NUL); the formats are moment patterns. NOTHING that turns on automatic rendering
+        // lives in a vault file: the triggers are app-side (ls_set "<vault id>-templates"), so a synced vault cannot
+        // enable them.
+        ("templates", "folder") => v.as_str().is_some_and(daily_rel_ok),
+        ("templates", "dateFormat") | ("templates", "timeFormat") => v.as_str().is_some_and(|s| s.len() <= 256 && !s.contains('\0')),
+        ("core-plugins", "templates") => v.is_boolean(),
+        // goal tpl-parity: templater.json = Templater 2.26.0 data.json keys. Paths are vault-relative (daily_rel_ok);
+        // lists are capped at TEMPLATER_ROWS; a file regex is only stored text here (<= TEMPLATER_REGEX_MAX bytes) and
+        // compiled with size limits when a new note is matched. None of these keys can turn rendering on: the trigger
+        // is device-only (app store), and the unsupported custom-JS keys (user_scripts_folder, templates_pairs,
+        // startup_templates, shell_path, command_timeout, intellisense_render) are not ours to write.
+        ("templater", "templates_folder") => v.as_str().is_some_and(daily_rel_ok),
+        ("templater", "trigger_on_file_creation_mode") => one_of(&["none", "folder", "regex"]),
+        ("templater", "auto_jump_to_cursor") | ("templater", "jump_to_cursor_after_file_name")
+        | ("templater", "syntax_highlighting") | ("templater", "syntax_highlighting_mobile") => v.is_boolean(),
+        ("templater", "data_version") => v.as_u64() == Some(2),
+        ("templater", "enabled_templates_hotkeys") | ("templater", "ignore_folders_on_creation") => v
+            .as_array()
+            .is_some_and(|a| a.len() <= TEMPLATER_ROWS && a.iter().all(|x| x.as_str().is_some_and(daily_rel_ok))),
+        ("templater", "folder_templates") => v.as_array().is_some_and(|a| {
+            a.len() <= TEMPLATER_ROWS
+                && a.iter().all(|r| {
+                    r.as_object().is_some_and(|o| o.len() == 2)
+                        && r.get("folder").and_then(|x| x.as_str()).is_some_and(daily_rel_ok)
+                        && r.get("template").and_then(|x| x.as_str()).is_some_and(daily_rel_ok)
+                })
+        }),
+        ("templater", "file_templates") => v.as_array().is_some_and(|a| {
+            a.len() <= TEMPLATER_ROWS
+                && a.iter().all(|r| {
+                    r.as_object().is_some_and(|o| o.len() == 2)
+                        && r.get("regex").and_then(|x| x.as_str()).is_some_and(|s| s.len() <= TEMPLATER_REGEX_MAX && !s.contains('\0'))
+                        && r.get("template").and_then(|x| x.as_str()).is_some_and(daily_rel_ok)
+                })
+        }),
         // goal excal-settings: the options of the community Excalidraw plugin that apply to the core plugin (same
         // names). Folder / template: vault-relative paths, as daily-notes (no "..", hidden component, "\\", NUL);
         // the new file itself is still created through excal_io (vault-confined, O_EXCL). Name parts: one path
@@ -762,11 +819,29 @@ mod tests {
         // 18 -> 19 on Linux, 17 -> 18 elsewhere (issue #538): Appearance > Font "Cursor style"
         // (Opensidian-only overlay row, all platforms) is live on appearance.json
         // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
-        // 18 -> 20 on Linux, 17 -> 19 elsewhere: two live rows landed together — Editor > Display
-        // "Fold heading" (goal fold-heading, app.json foldHeading, default on; "Fold indent" stays
-        // keyless) and Interface > Advanced "Window frame style" (Opensidian frame / Native frame /
-        // Hidden on ~/.opensidian.json windowFrameStyle, restart-scoped, main.rs).
-        assert_eq!(enabled, 20 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 19 -> 20 on Linux, 18 -> 19 elsewhere (goal fold-heading): Editor > "Fold heading" is live on
+        // app.json foldHeading (default on); "Fold indent" stays keyless. Recorded in
+        // /workspace/goal/fold-heading/progress.md.
+        // 20 -> 21 on Linux, 19 -> 20 elsewhere (issue #643): Appearance > "Base color scheme" is live
+        // on ~/.opensidian.json "theme" (Adapt to system / Light / Dark). Recorded in
+        // /workspace/goal/i643/progress.md.
+        // 21 -> 22 on Linux, 20 -> 21 elsewhere (window frame style): Interface > Advanced
+        // "Window frame style" (Opensidian frame / Native frame / Hidden on
+        // ~/.opensidian.json windowFrameStyle, restart-scoped, main.rs).
+        assert_eq!(enabled, 21 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// issue #643: Appearance > "Base color scheme" is live (no longer an inert "Adapt to system"
+    /// label) on the global "theme" key, through ui/main.js baseSchemeCtl -> setThemePref
+    #[test]
+    fn base_color_scheme_row_is_live_on_the_theme_key() {
+        let r = rows().iter().find(|r| r.tab == "appearance" && r.label == "Base color scheme").expect("no Base color scheme row");
+        assert_eq!((r.control, r.default_shown, r.key, r.enabled), (Control::Dropdown, "Adapt to system", Some("theme"), true));
+        assert!(CONFIG_KEYS.contains(&"theme"));
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (r.key === \"theme\") return baseSchemeCtl();"), "the row's control is baseSchemeCtl");
+        assert!(ui.contains("const BASE_SCHEMES = [[\"system\", \"Adapt to system\"], [\"light\", \"Light\"], [\"dark\", \"Dark\"]];"), "stock's three entries, stock's order");
+        assert!(ui.contains("setThemePref(k);") && ui.contains("inv(\"set_theme\", { theme: \"system\" })"), "the pick does not reach set_theme");
     }
 
     /// goal fold-heading (RECON R4): Editor > Display "Fold heading" is live on app.json foldHeading
@@ -1033,6 +1108,13 @@ mod tests {
         assert_eq!(v, serde_json::json!({"canvas": false, "audio-recorder": true, "excalidraw": true}));
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"excalidraw": "yes"})))).is_err());
         assert!(vcfg_in(&root, &req("excalidraw", Some(serde_json::json!({"allowNetwork": true})))).is_err());
+        // goal bases-p2: the Bases switch is a bool too; its remote grant never lives in a vault file
+        let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"os-bases": true})))).unwrap();
+        assert_eq!(v["os-bases"], serde_json::json!(true));
+        // a stock vault's own "bases": true (stock default) is NOT our switch: refused as an unknown key
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"bases": true})))).is_err());
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"os-bases": "on"})))).is_err());
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"basesNet": true})))).is_err());
         // goal fhmig FR-MIG-05/06: a legacy ARRAY file (older stock) reads as stock reads it — listed = on, a legacy id
         // not listed = off, canvas (newer than the array format) at its default — and a switch writes it as an object
         std::fs::write(root.join(CORE_REL), "[\"file-explorer\",\"outline\"]").unwrap();

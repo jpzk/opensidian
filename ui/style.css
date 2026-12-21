@@ -368,7 +368,7 @@ body {
   --menu-background: var(--background-secondary);   /* #327: stock menus sit on --background-secondary (default L 246 / D 40) */
   --menu-border-color: var(--background-modifier-border-hover, var(--border));   /* #327: stock frame = --background-modifier-border-hover */
   --menu-border-width: 1px;
-  --menu-padding: 4px 0;
+  --menu-padding: 4px;
   --menu-radius: 6px;
   --menu-shadow: 0 4px 14px var(--shadow-popover);
   --nav-collapse-icon-color: var(--text-chrome-dim);
@@ -1172,11 +1172,15 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 #p-menu { position: fixed; z-index: 11; min-width: 210px; padding: 4px; box-sizing: border-box; display: flex; flex-direction: column;
           background: var(--pk-menu); color: var(--pk-ink); border: 1px solid var(--pk-line); border-radius: 8px;
           box-shadow: 0 8px 24px var(--pk-shadow); font-size: 13px }
-#p-menu [role="menuitem"] { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%;
+#p-menu [role="menuitem"] { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%;
           padding: 5px 10px; border: 0; border-radius: 4px; background: none; cursor: pointer; text-align: start; white-space: nowrap }
+#p-menu [role="menuitem"] > span:not(.os-menu-icon) { flex: 1 1 auto }
+#p-menu .os-menu-icon { flex: 0 0 var(--icon-m, 16px); display: inline-flex; align-items: center; justify-content: center; width: var(--icon-m, 16px); height: var(--icon-m, 16px); color: var(--pk-muted) }
+#p-menu .os-menu-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 #p-menu [role="menuitem"]:is(:hover, :focus) { background: var(--pk-hover) }
 #p-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--pk-focus); outline-offset: -2px }
 #p-menu [data-act="forget"] { color: var(--accent-red, #e5484d) }
+#p-menu [data-act="forget"] .os-menu-icon { color: inherit }   /* the trash glyph takes the row's red ink */
 #p-menu kbd { font: inherit; font-size: 11.5px; color: var(--pk-faint); background: none; border: 0; padding: 0; box-shadow: none }
 #p-menu .p-msep { height: 1px; margin: 4px 6px; background: var(--pk-line) }
 /* Rename...: the editor that takes the name's place in the row */
@@ -1213,20 +1217,28 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
 
 /* tab context menu (M7 / R6.2): simple dark popup */
 .ctxmenu { position: fixed; z-index: var(--layer-menu, 60); background: var(--menu-background, var(--bg-base));
-           border: var(--menu-border-width, 1px) solid var(--menu-border-color, var(--border)); border-radius: var(--menu-radius, 6px); padding: var(--menu-padding, 4px 0);
+           border: var(--menu-border-width, 1px) solid var(--menu-border-color, var(--border)); border-radius: var(--menu-radius, 6px); padding: var(--menu-padding, 4px);
            min-width: 130px; box-shadow: var(--menu-shadow, 0 4px 14px var(--shadow-popover));
            /* R22: JS clamps the position to the MEASURED box (placeMenu);
               these cap a menu that is bigger than the whole window */
-           max-width: 100vw; max-height: 100vh; overflow: auto; backdrop-filter: var(--menu-backdrop-filter, none); }
-.ctxmenu div { padding: 6px 14px; cursor: pointer; font-size: 13px;
-               color: var(--text-chrome); white-space: nowrap }
-.ctxmenu div:hover { background: var(--border) }
+           max-width: 100vw; max-height: 100vh; overflow: hidden auto; backdrop-filter: var(--menu-backdrop-filter, none);
+           font-size: var(--font-ui-small, 13px); color: var(--text-normal, var(--text-chrome)); }
+/* Same row geometry as the stock-shaped .menu[data-om] (ui/menu.css): every menu
+   surface in the app keeps one row height, padding, gap, radius and hover fill. */
+.ctxmenu div { display: flex; align-items: center; gap: var(--size-4-2, 8px);
+               padding: var(--size-4-1, 4px) var(--size-4-2, 8px); min-height: 23px;
+               border-radius: var(--radius-s, 4px); cursor: pointer; font-size: var(--font-ui-small, 13px);
+               color: var(--text-normal, var(--text-chrome)); white-space: nowrap }
+.ctxmenu div:hover { background: var(--background-modifier-hover, var(--border)) }
+/* #639 BACKSTOP (as ui/menu.css): a row is capped and clips what does not fit, so one long
+   label (a file name, any user text) cannot widen the whole menu */
+.ctxmenu > div { max-width: var(--os-menu-row-max, 440px); overflow: hidden; text-overflow: ellipsis }
 /* bmmenu (docs/recon-bmmenu/README.md): the bookmark-row menu has separators and
    rows this tree cannot back. .sep is a real child so the census reads "---" where
    Obsidian draws a rule; .dis is the settings rows' disabled treatment (R30 note in
    main.js) applied to a menu row: muted, inert,
    reason in the hover title. */
-.ctxmenu div.sep { padding: 0; height: 1px; margin: 5px 0; background: var(--border); cursor: default; pointer-events: none }
+.ctxmenu div.sep { display: block; padding: 0; min-height: 0; height: 1px; margin: var(--size-2-3, 4px) 0; background: var(--background-modifier-border, var(--border)); cursor: default; pointer-events: none }
 .ctxmenu div.dis { color: var(--text-chrome-muted); cursor: default; pointer-events: none }   /* no :hover rule needed: pointer-events:none means the row never hovers (and lint-colors bans "transparent") */
 /* R38 (docs/recon-tabmenu/README.md): the tab menu's radio rows. Obsidian has no
    `Live preview` row and no ✓ in any label, so R12.4's mark is an ELEMENT
@@ -1235,22 +1247,29 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
    [menu:] (textContent) reads Obsidian's wording. The gutter is reserved on EVERY
    row of these two so the labels do not shift when the mark moves. */
 .ctxmenu div.chkrow { padding-inline-start: 4px }
-.ctxmenu .chk { display: inline-block; width: 12px; height: 12px; margin-inline-end: 4px; vertical-align: -1px }
+.ctxmenu .chk { display: inline-block; width: 12px; height: 12px; margin-inline-end: 0; vertical-align: -1px }
 .ctxmenu .chk svg { width: 12px; height: 12px; display: block }
-/* R4X.5 (navbtn): the history menu carries a file icon per row (recon-navbtn
-   §4, 18-menu-crop.png) — an ELEMENT like .chk, so textContent and [menu:]
-   stay the bare note labels. */
-.ctxmenu .mi { display: inline-block; width: 12px; height: 12px; margin-inline-end: 6px; vertical-align: -1px; color: var(--text-chrome-muted) }
-.ctxmenu .mi svg { width: 12px; height: 12px; display: block }
+/* ONE icon column for the legacy .ctxmenu rows: the shared Lucide wrapper
+   (ui/icons.js) at the shared 16 px box and 1.75 stroke, the same alignment as
+   the stock-shaped OMenu rows and the plugin menus. The glyph is an ELEMENT,
+   so textContent — and the census [menu:] — stays the row's bare title.
+   (R4X.5 / navbtn: the history menu's per-row file icon lives here too.) */
+.ctxmenu .os-menu-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: var(--icon-m, 16px); height: var(--icon-m, 16px); margin-inline-end: 0; vertical-align: 0; color: var(--icon-color, var(--text-muted, var(--text-chrome-muted))) }
+.ctxmenu .os-menu-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 /* R38.29: `Delete file` is the ONE non-default-coloured row in the menu (red, see docs/requirements.md R38.29) */
 .ctxmenu div.del { color: var(--accent-red) }
 /* #345: a destructive row (.is-warning, the explorer note menu's Delete) is --text-error ink, as stock and ui/menu.css */
 .ctxmenu div.is-warning { color: var(--text-error, var(--accent-red)) }
+/* the destructive row's GLYPH takes the row's ink: the trash is red wherever it
+   is drawn, not the muted grey every other row's icon wears. */
+.ctxmenu div.is-warning .os-menu-icon { color: inherit }
+.ctxmenu div.is-warning .menu-item-icon { color: inherit }
 /* #471: the canvas connection menu's Remove, same ink (a separate rule: thchrome pins the #345 rule head above) */
 .canvas-edge-menu-item.is-warning { color: var(--text-error, var(--accent-red)) }
 /* #220 General > Language: the active language is accented, a check after its name (issue mock-up) */
 .ctxmenu div.langon { color: var(--text-accent) }
-.ctxmenu .langchk { display: inline-block; width: 12px; height: 12px; margin-inline-start: 6px; vertical-align: -1px }
+.ctxmenu .langchk { display: inline-block; width: 12px; height: 12px; margin-inline-start: auto; vertical-align: -1px }
 .ctxmenu .langchk svg { width: 12px; height: 12px; display: block }
 /* graphctx GC29 (recon-graphctx §6.1): the graph node menu opens with the file basename as an inert label row (stock .menu-item.is-label) */
 .ctxmenu div.mlbl { color: var(--text-chrome-muted); font-size: 12px; cursor: default; pointer-events: none }
@@ -2191,7 +2210,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .preview ul > li > input[type=checkbox] { margin-inline-start: calc(var(--checkbox-size) * -1.5);   /* REQ-12: -1.5 x size, end 0.6em — within 1px of the recon; see docs/listlinks/recon.md AFTER */
   margin-inline-end: 0.6em; top: calc(0.2em - 1px) }
 .preview a.ext { padding-inline-end: 0.9em; background-repeat: no-repeat; background-position: 100% 4px; background-size: 0.825em;   /* REQ-6 */
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8a8a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6'/%3E%3Cpath d='M10 14 21 3'/%3E%3Cpath d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/%3E%3C/svg%3E") }
+  background-image: var(--os-lucide-external-link) }   /* the Lucide external-link glyph from the registry (ui/icons.js LUCIDE_CSS) */
 .preview a.wiki-unresolved { font-style: normal; text-decoration-color: var(--link-unresolved-decoration-color, var(--link-unresolved-underline)); text-decoration-style: var(--link-unresolved-decoration-style, solid); filter: var(--link-unresolved-filter, none); opacity: var(--link-unresolved-opacity, 1); }   /* REQ-15 */
 /* #339: canvas cards render markdown outside .lp/.preview (text card div.canvas-text.markdown-rendered,
    note card div.canvas-file-embed > .markdown-embed-content), so no link rule reached their anchors and the
@@ -2225,6 +2244,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 .lp input[type=checkbox]:checked:after, .preview input[type=checkbox]:checked:after { content: ""; top: -1px; inset-inline-start: -1px; position: absolute;
   width: var(--checkbox-size); height: var(--checkbox-size); display: block; background-color: var(--checkbox-marker-color);
   -webkit-mask-position: 52% 52%; -webkit-mask-size: 65%; -webkit-mask-repeat: no-repeat;
+  /* BESPOKE glyph (not Lucide): the stock checkbox tick mask */
   -webkit-mask-image: url("data:image/svg+xml; utf8, <svg width=\"12px\" height=\"10px\" viewBox=\"0 0 12 8\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\"><g stroke=\"none\" stroke-width=\"1\" fill=\"none\" fill-rule=\"evenodd\"><g transform=\"translate%28-4.000000, -6.000000%29\" fill=\"%23000000\"><path d=\"M8.1043257,14.0367999 L4.52468714,10.5420499 C4.32525014,10.3497722 4.32525014,10.0368095 4.52468714,9.8424863 L5.24777413,9.1439454 C5.44721114,8.95166768 5.77142411,8.95166768 5.97086112,9.1439454 L8.46638057,11.5903727 L14.0291389,6.1442083 C14.2285759,5.95193057 14.5527889,5.95193057 14.7522259,6.1442083 L15.4753129,6.84377194 C15.6747499,7.03604967 15.6747499,7.35003511 15.4753129,7.54129009 L8.82741268,14.0367999 C8.62797568,14.2290777 8.3037627,14.2290777 8.1043257,14.0367999\"></path></g></g></svg>") }
 /* R15.12 inline code: Source Code Pro 0.875em on the alt background, r4, 0.15em 0.3em */
 .lp code, .preview code { font-family: var(--font-monospace); font-size: var(--code-size); background-color: var(--code-background);
@@ -2270,6 +2290,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   /* #581: every digit one advance and a floor gap to the text, so "2." sits like "1." at any font size */
   font-variant-numeric: tabular-nums; padding-inline-end: 0.25em }
 .lp .li.ord > .lpre > .mk.lim::before { content: none }
+.lp .li:not(.ord) > .lpre > .mk.lim { text-align: end }   /* gh #635: a blank item keeps its marker folded with the caret at its end; the transparent "-" glyph sits at the END of the bullet box, so that caret is drawn right of the bullet (WebKit paints it at the glyph end) */
 .lp .tk:not(.ord) > .lpre > .mk.lim { display: none }                           /* a task row draws a checkbox, not a bullet */
 .lp .tk > .lpre > .mk.lim::before { content: none }
 /* the selector must out-specify `.lp input[type=checkbox]` above (0,2,1): an
@@ -2871,11 +2892,23 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
    drew 14px under CM6's height map (tDiag census: every lp row 14px below its
    map block, bin db87fe8c), so Ed.land / holdLand landed ~0.6 line high */
 .cm-props-block { display: flow-root; }
-.metadata-container { margin: 4px 0 14px; padding: 4px 0; font-size: 14px; }
-.metadata-properties-heading { font-weight: 600; color: var(--text-muted, var(--text-chrome)); padding: 2px 0 6px; }
-.metadata-property { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; min-height: 28px; }
+.metadata-container { margin-block: 4px 14px; margin-inline: 0 -20px; padding: 6px 0; font-size: 14px; }
+.metadata-properties-heading { font-weight: 600; color: var(--text-muted, var(--text-chrome)); padding: 2px 0 10px; }
+.metadata-property { display: flex; align-items: flex-start; gap: 6px; padding: 4px 0; min-height: 28px; }
+/* a tags property is a compact pill row: the key and the first pill line share
+   one top edge, the empty add-tag input never wraps to its own blank line, and
+   no min-height box leaves space before "+ Add property". */
+.metadata-property[data-property-type="tags"] { align-items: flex-start; padding: 4px 0; min-height: 0; }
+.metadata-property[data-property-type="tags"] .metadata-property-value { min-height: 0; }
+.metadata-property[data-property-type="tags"] .metadata-property-key-input,
+.metadata-property[data-property-type="tags"] .multi-select-input { padding-block: 0; line-height: 1.3; }
+.metadata-property[data-property-type="tags"] .multi-select-pill { padding-block: 0; }
 .metadata-property-key { display: flex; align-items: center; gap: 4px; flex: 0 0 34%; min-width: 0; }
-.metadata-property-icon { width: 20px; text-align: center; cursor: pointer; color: var(--text-muted, var(--text-chrome)); border-radius: 4px; user-select: none; }
+.metadata-property-icon { width: 20px; text-align: center; cursor: pointer; color: var(--text-muted, var(--text-chrome)); border-radius: 4px; user-select: none;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; }
+/* the property row's type glyph: the ONE shared Lucide box (ui/icons.js) — the
+   same 16 px and the same 1.75 stroke as every menu row's icon. */
+.metadata-property-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 .metadata-property-icon:hover { background: var(--border); }
 .metadata-property-key-input, .metadata-input, .multi-select-input { font: inherit; color: inherit; background: transparent; border: 1px solid transparent;
   border-radius: 4px; padding: 2px 6px; min-width: 0; width: 100%; box-sizing: border-box; }
@@ -2885,13 +2918,17 @@ svg.gi { width: 12px; height: 12px; vertical-align: -2px; display: inline-block;
 .metadata-input-checkbox { margin: 6px; }
 .multi-select-container { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; width: 100%; }
 .multi-select-pill { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 12px; background: var(--border); font-size: 13px; }
+/* a tag pill's glyph: the shared "tags" Lucide, the same 16 px box as every
+   other icon in the app (it wears the pill's own ink) */
+.multi-select-pill-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--icon-m, 16px); width: var(--icon-m, 16px); height: var(--icon-m, 16px); color: inherit }
+.multi-select-pill-icon svg { width: var(--icon-m, 16px); height: var(--icon-m, 16px); display: block; stroke-width: var(--icon-m-stroke-width, 1.75) }
 /* #334: a tags-property pill is a tag: stock paints it --tag-color on --tag-background (Gruvbox L ink
    rgb(76,122,93) on rgb(235,219,178)); other list pills (aliases) keep the neutral pill above. */
 .metadata-property[data-property-type="tags"] .multi-select-pill { color: var(--tag-color); background-color: var(--tag-background) }
 .multi-select-pill-remove-button { cursor: pointer; opacity: .6; padding: 0 2px; }
 .multi-select-pill-remove-button:hover { opacity: 1; }
-.multi-select-input { flex: 1 1 60px; width: auto; }
-.metadata-add-button { display: inline-block; padding: 3px 6px; margin-top: 2px; cursor: pointer; color: var(--text-muted, var(--text-chrome)); border-radius: 4px; user-select: none; }
+.multi-select-input { flex: 1 1 0; min-width: 0; width: auto; }
+.metadata-add-button { display: inline-block; padding: 2px 6px; margin-block-start: 4px; margin-inline-start: -6px; cursor: pointer; color: var(--text-muted, var(--text-chrome)); border-radius: 4px; user-select: none; }
 .metadata-add-button:hover { background: var(--border); }
 .metadata-container.is-readonly input { pointer-events: none; }
 .props-suggest { position: fixed; z-index: var(--layer-menu, 60); background: var(--suggestion-background, var(--bg-elevated, var(--bg-base)));
@@ -3055,6 +3092,107 @@ html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
   background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
 .oscal-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
 .oscal-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+/* goal tpl-ui: the Templates dialogs (ui/templates.js): template picker, prompt, suggester, file-operation confirmation */
+.ostpl-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: min(100px, 10vh);
+  box-sizing: border-box; overflow-y: auto }
+/* PARITY sbs review: a stock .modal (prompt, multi suggester, confirm dialogs) sits centred in the window; a suggest .prompt (picker, suggester) stays near the top */
+.ostpl-bg.ostpl-center { padding: 8px 0 } .ostpl-bg.ostpl-center > .ostpl-modal { margin: auto 0 } /* auto margins: centred, yet a tall modal still scrolls from its top */
+/* PR #620 review: bounded to the viewport; the list / ops list shrink so the buttons stay reachable on short windows */
+.ostpl-modal { width: 520px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
+  border-radius: 8px; padding: 16px 18px 14px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome);
+  max-height: calc(100vh - min(100px, 10vh) - 16px); display: flex; flex-direction: column; overflow: hidden }
+.ostpl-modal > * { flex-shrink: 0 }
+.ostpl-modal > .ostpl-list, .ostpl-modal > .ostpl-ops { flex: 0 1 auto; min-height: 0 }
+@media (max-height: 420px) { .ostpl-bg { padding-top: 8px } .ostpl-modal { max-height: calc(100vh - 16px) } }
+/* PR #620 review: folder-template rows wrap and shrink on narrow panes */
+.srow.ostpl-ftrow { flex-wrap: wrap }
+.srow.ostpl-ftrow > .sinfo { flex: 1 1 100% }
+.srow.ostpl-ftrow > input.sctl { flex: 1 1 120px; min-width: 0; width: auto !important }
+.ostpl-modal .modal-title { font-size: 16px; font-weight: 600; margin-bottom: 10px; overflow-wrap: anywhere }
+.ostpl-modal .modal-content { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere }
+.ostpl-modal .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px }
+.ostpl-modal button { height: 30px; padding: 0 16px; border: 0; border-radius: 5px; cursor: pointer; font-size: 13px;
+  background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.ostpl-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
+.ostpl-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.ostpl-input { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 6px 8px; font: inherit; font-size: 14px; border-radius: 5px;
+  border: 1px solid var(--background-modifier-border, var(--border)); background: var(--background-primary, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+textarea.ostpl-input { min-height: 90px; resize: vertical }
+.ostpl-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.ostpl-list { max-height: 320px; overflow-y: auto; margin-top: 8px }
+.ostpl-item { padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 14px; overflow-wrap: anywhere }
+.ostpl-item.is-selected, .ostpl-item:hover { background: var(--background-modifier-hover, var(--border)) }
+.ostpl-item.ostpl-picked { font-weight: 600 }
+.ostpl-empty { padding: 6px 10px; color: var(--text-muted, var(--text-chrome-muted)); font-size: 13px }
+.ostpl-ops { margin: 10px 0 0; padding-inline-start: 20px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto }
+.ostpl-coexist { padding: 8px 0 4px }
+/* goal tpl-parity (PARITY 3.1 / 4.1 / 4.4 / 4.6): Templater's dialogs. A stock .modal is 560px with an x close button
+   top right; the picker / suggester is a stock suggest .prompt (input with a clear button, results, no title, no
+   footer) — the same card as the quick switcher (#mbox) */
+.ostpl-modal.modal { width: 560px; position: relative; padding: 20px 24px 18px }
+.ostpl-modal .modal-close-button { position: absolute; top: 10px; inset-inline-end: 12px; width: 24px; height: 24px; line-height: 22px; text-align: center;
+  font-size: 20px; border-radius: 4px; cursor: pointer; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-modal .modal-close-button:hover { background: var(--background-modifier-hover, var(--border)); color: var(--text-normal, var(--text-chrome)) }
+.ostpl-modal.modal .modal-title { font-size: 20px; font-weight: 700; margin: 0 24px 14px 0 }
+.ostpl-modal.ostpl-prompt { width: 520px; padding: 0; border-color: var(--prompt-border-color, var(--border)) }
+.ostpl-prompt .prompt-input-container { position: relative; flex-shrink: 0 }
+.ostpl-prompt .prompt-input { margin: 0; border: 0; border-radius: 0; border-bottom: 1px solid var(--border); padding: 10px 34px 10px 14px; background: var(--bg-base) }
+.ostpl-prompt .prompt-input:focus { box-shadow: none; border-bottom-color: var(--border) }
+.ostpl-prompt .prompt-input::placeholder { color: var(--input-placeholder-color, var(--text-faint)) }
+.ostpl-prompt .search-input-clear-button { position: absolute; inset-inline-end: 10px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; cursor: pointer;
+  border-radius: 50%; background: var(--text-faint, var(--text-chrome-faint)); opacity: .6 }
+.ostpl-prompt .search-input-clear-button::before { content: "×"; display: block; text-align: center; line-height: 16px; font-size: 13px; color: var(--bg-base) }
+.ostpl-prompt .search-input-clear-button[hidden] { display: none }
+.ostpl-prompt .prompt-results { margin: 0; padding: 4px; max-height: 320px }
+.ostpl-prompt .suggestion-item { font-size: 13px; padding: 6px 10px; color: var(--text-chrome) }
+.ostpl-prompt .suggestion-item:hover:not(.is-selected) { background: none }
+.ostpl-prompt .suggestion-item.is-selected { background: var(--background-modifier-hover) }
+.ostpl-prompt .suggestion-highlight, .templater-multisuggester-modal .suggestion-highlight { font-weight: 700; color: var(--text-normal, var(--text-chrome)) }
+.ostpl-prompt .suggestion-empty { padding: 8px 14px; color: var(--text-muted, var(--text-chrome-muted)); font-size: 13px }
+.ostpl-modal .templater-prompt-input { margin-top: 0 }
+textarea.templater-prompt-input { min-height: 0 }
+.ostpl-chips { display: flex; flex-direction: column; gap: 4px }
+.ostpl-chip { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; border-radius: 4px; background: var(--background-modifier-hover, var(--border)); font-size: 13px }
+.ostpl-chip-x { cursor: pointer; padding: 0 4px; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-modal .setting-item.ostpl-field { display: flex; gap: 16px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--background-modifier-border, var(--border)) }
+.ostpl-field .setting-item-info { flex: 1 1 auto }
+.ostpl-field .setting-item-name { font-size: 14px }
+.ostpl-field .setting-item-description { font-size: 12px; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-field .ostpl-input { width: 214px; flex: 0 0 auto; margin-top: 0 }
+.ostpl-modal p { margin: 0 0 14px; font-size: 15px; line-height: 1.45 }
+.ostpl-warn, .ostpl-modal .mod-warning { color: var(--text-warning, rgb(236, 117, 0)) }
+.ostpl-trigfoot { align-items: center }
+.ostpl-trigfoot .ostpl-ack { margin-inline-end: auto; font-size: 15px; display: flex; align-items: center; gap: 8px }
+.ostpl-modal button:disabled { opacity: .5; cursor: default }
+/* the "Templater error" notice: bold head, one line per entry (#notice is a block; <br> breaks) */
+#notice .notice-message b { font-weight: 700 }
+/* PARITY sbs review (6.1/6.2): stock shows the Templater notice top right under the title bar, 13px (as #updtoast) */
+#notice.ostpl-n { top: 48px; bottom: auto !important; font-size: 13px }   /* !important: beats the 2-id "#saveerr ~ #notice" bottom offset */
+/* settings: drill-down rows, sub-pages, the disabled custom-JS sections, the credit line */
+.srow.ostpl-drill { cursor: pointer }
+.ostpl-chev { font-size: 20px; color: var(--text-muted, var(--text-chrome-muted)); padding: 0 6px }
+.ostpl-subhead { display: flex; align-items: center; gap: 10px; margin: 8px 0 12px }
+.ostpl-back, .ostpl-plus { cursor: pointer; font-size: 20px; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 4px; color: var(--text-muted, var(--text-chrome-muted)) }
+.ostpl-back:hover, .ostpl-plus:hover { background: var(--background-modifier-hover, var(--border)) }
+.ostpl-subtitle { font-weight: 600 }
+.ostpl-addbar { display: flex; justify-content: flex-end; margin-bottom: 8px }
+.ostpl-subempty { padding: 10px 0 }
+.ostpl-modes { margin: 4px 0 0; padding-inline-start: 18px }
+.ostpl-code { font-family: var(--font-monospace, monospace); font-size: .9em }
+.ostpl-credit { margin: 18px 0 8px; text-align: center }
+.ostpl-select { min-width: 120px }
+/* goal tpl-parity (PARITY 6.3): <% %> highlighting in edit mode, Templater 2.26.0's computed colours (light / dark).
+   Interpolation tags bold teal, execution tags bold amber, properties amber, strings green, operators red,
+   punctuation = the text colour; the command in the monospace stack on the editor background */
+.cm-templater-command { font-family: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); background-color: var(--background-primary, transparent) }
+.cm-templater-tag { font-weight: 700 }
+.cm-templater-interp-tag { color: rgb(0, 191, 188) }
+.cm-templater-exec-tag { color: rgb(224, 172, 0) }
+.cm-templater-property { color: rgb(224, 172, 0) }
+.cm-templater-string { color: rgb(8, 185, 78) }
+.cm-templater-operator { color: rgb(233, 49, 71) }
+body.theme-dark .cm-templater-interp-tag { color: rgb(83, 223, 221) }
+body.theme-dark .cm-templater-exec-tag, body.theme-dark .cm-templater-property { color: rgb(224, 222, 113) }
 .oscal-preview { position: fixed; z-index: 65; pointer-events: none; max-height: 50vh; overflow: hidden; box-sizing: border-box; padding: 10px 12px; border-radius: 6px;
   background: var(--background-primary, var(--bg-elevated)); border: 1px solid var(--background-modifier-border, var(--border)); box-shadow: 0 4px 14px var(--shadow-popover); color: var(--text-normal, var(--text-chrome)) }
 .oscal-preview-title { font-weight: 600; margin-bottom: 6px }
@@ -3104,3 +3242,93 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
 :root[data-theme="light"].pk-on #wframe button:hover { background: rgba(0, 0, 0, .045); color: #222222 }
 :root[data-theme="light"].pk-on #wframe button:focus-visible, :root[data-theme="light"].pk-on #wframe button:focus { color: #222222 }
 :root[data-theme="light"].pk-on #wf-close:hover { background: #e93147; color: #ffffff }
+
+/* PDF export modal (ui/pdfexport.js). Same card shape as the other dialogs,
+   with one row per option and a violet primary action. Colours follow stock's
+   theme variables (modal, interactive normal/accent, dropdown, input shadow),
+   each with our base token as fallback, so a vault theme repaints the card,
+   the Cancel button, the primary button and the two dropdowns readably. */
+#pdfbox { position: fixed; inset: 0; z-index: 70; background: var(--scrim);
+          display: flex; flex-direction: column; align-items: center; box-sizing: border-box;
+          padding: max(8px, min(120px, 100vh - 420px)) 0 8px; overflow-y: auto }
+#pdfbox[hidden] { display: none }
+#pdfcard { width: 560px; max-width: 92%; box-sizing: border-box;
+           background-color: var(--modal-background, var(--background-primary, var(--bg-elevated)));
+           border: var(--modal-border-width, 1px) solid var(--modal-border-color, var(--border));
+           border-radius: 8px; padding: 20px 24px 18px;
+           box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-normal, var(--text-chrome));
+           max-height: calc(100vh - 16px); overflow-y: auto }
+#pdfhead { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+#pdftitle { font-size: 18px; font-weight: 700; line-height: 1.3; color: var(--text-normal, var(--text-chrome)) }
+#pdfx { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+        padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-muted, var(--text-chrome-muted)); cursor: pointer }
+#pdfx:hover { color: var(--text-normal, var(--text-chrome)); background: var(--background-modifier-hover) }
+#pdfx svg { display: block }
+#pdfdesc { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--text-muted, var(--text-chrome-muted)) }
+.pdfrow { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+          margin-top: 14px; font-size: 14px; line-height: 1.4 }
+.pdflbl { color: var(--text-normal, var(--text-chrome)); min-width: 0; overflow-wrap: anywhere }
+#pdfbox .pdf-toggle { position: relative; flex: 0 0 auto; width: 40px; height: 22px; padding: 0; border: 0;
+                      border-radius: 999px; background: var(--background-modifier-border, var(--border));
+                      cursor: pointer; transition: background 0.1s }
+#pdfbox .pdf-toggle > i { position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px;
+                          border-radius: 50%; background: var(--text-on-accent, var(--bg-base));
+                          box-shadow: 0 1px 2px var(--shadow-modal); transition: transform 0.1s }
+#pdfbox .pdf-toggle.on { background: var(--interactive-accent) }
+#pdfbox .pdf-toggle.on > i { transform: translateX(calc(var(--direction, 1) * 18px)) }
+#pdfbox .pdf-select { -webkit-appearance: none; appearance: none;
+                      flex: 0 0 auto; width: 150px; height: 26px; box-sizing: border-box;
+                      padding: 0 24px 0 8px; border: 0;
+                      border-radius: var(--input-radius, 4px);
+                      background-color: var(--dropdown-background, var(--interactive-normal, var(--bg-sidebar)));
+                      background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                                        linear-gradient(135deg, currentColor 50%, transparent 50%);
+                      background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
+                      background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
+                      box-shadow: var(--input-shadow, inset 0 0 0 1px var(--border));
+                      color: var(--text-normal, var(--text-chrome));
+                      font-family: inherit; font-size: 13px; cursor: pointer }
+#pdfbox .pdf-select option { background-color: var(--dropdown-background, var(--interactive-normal, var(--bg-sidebar)));
+                             color: var(--text-normal, var(--text-chrome)) }
+#pdfbox .pdf-select:hover { background-color: var(--dropdown-background-hover, var(--interactive-hover, var(--background-modifier-hover))) }
+#pdfbox .pdf-select:focus { outline: none; box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
+#pdf-more { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--background-modifier-border, var(--border)) }
+#pdf-more-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%;
+                   padding: 2px 0; border: 0; border-radius: 4px; background: none;
+                   color: var(--text-normal, var(--text-chrome)); font-family: inherit;
+                   font-size: 14px; font-weight: 500; cursor: pointer }
+#pdf-more-toggle:hover { color: var(--text-accent, var(--interactive-accent)) }
+#pdf-more-toggle:focus-visible { outline: 2px solid var(--background-modifier-border-focus, var(--border-focus-ring)); outline-offset: 2px }
+#pdf-more-toggle svg { flex: 0 0 auto; transition: transform 0.12s }
+#pdf-more-toggle[aria-expanded="true"] svg { transform: rotate(180deg) }
+#pdf-more-toggle:disabled { opacity: 0.6; cursor: default }
+#pdf-more-body[hidden] { display: none }
+#pdf-more-body .pdfrow:first-child { margin-top: 10px }
+.pdfscale { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 1 1 198px;
+             min-width: 0; max-width: 198px }
+#pdf-scale, #pdf-font-size { -webkit-appearance: none; appearance: none; flex: 1 1 160px; min-width: 0;
+             max-width: 160px; width: 160px; height: 16px; margin: 0; background: transparent; cursor: pointer }
+#pdf-scale::-webkit-slider-runnable-track, #pdf-font-size::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--interactive-accent) 0%, var(--interactive-accent) var(--pdf-range, 50%),
+              var(--slider-track-background, var(--border)) var(--pdf-range, 50%), var(--slider-track-background, var(--border)) 100%) }
+#pdf-scale::-webkit-slider-thumb, #pdf-font-size::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px;
+  border-radius: 50%; background: var(--interactive-accent); border: 2px solid var(--bg-elevated); box-sizing: border-box }
+#pdf-scale::-moz-range-track, #pdf-font-size::-moz-range-track { height: 4px; border-radius: 2px; background: var(--slider-track-background, var(--border)) }
+#pdf-scale::-moz-range-progress, #pdf-font-size::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--interactive-accent) }
+#pdf-scale::-moz-range-thumb, #pdf-font-size::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--interactive-accent); border: 2px solid var(--bg-elevated) }
+#pdf-scale:disabled, #pdf-font-size:disabled { opacity: 0.6; cursor: default }
+#pdf-scale-v, #pdf-font-size-v { flex: 0 0 auto; min-width: 28px; text-align: end; font-size: 13px; color: var(--text-normal, var(--text-chrome));
+               font-variant-numeric: tabular-nums }
+#pdfbtns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px }
+#pdfbtns button { box-sizing: border-box; height: 30px; padding: 0 14px; border: 0; border-radius: var(--button-radius, 5px);
+                  font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; outline: none }
+#pdf-cancel { background-color: var(--interactive-normal, var(--bg-button-plain));
+              color: var(--text-normal, var(--text-chrome));
+              box-shadow: var(--input-shadow, none) }
+#pdf-cancel:hover { background-color: var(--interactive-hover, var(--background-modifier-hover));
+                    color: var(--text-normal, var(--text-chrome)) }
+#pdf-export { background-color: var(--interactive-accent); color: var(--text-on-accent, var(--bg-base)) }
+#pdf-export:hover { background-color: var(--interactive-accent-hover, var(--interactive-accent));
+                    color: var(--text-on-accent, var(--bg-base)) }
+#pdfbtns button:focus { box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
+#pdfbtns button:disabled { opacity: 0.6; cursor: default }

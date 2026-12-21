@@ -1,0 +1,8 @@
+"0": a
+"1": b
+views:
+  - type: table
+    name: Table
+    sort:
+      - property: file.name
+        direction: ASC

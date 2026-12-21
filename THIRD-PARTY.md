@@ -1319,39 +1319,27 @@ checksums in `src-tauri/Cargo.lock`.
 
 ## Lucide icons (glyph geometry)
 
-**Used in:** `ui/icons.js` — the `settings`, `rotate-ccw`, `x` and `chevron-down`
-path data (the graph settings card, the vault bar's Settings gear, the plugin
-API's `setIcon("settings")` and the canvas settings button all draw from it),
-and the Settings sidebar icons (#604): `sliders-horizontal`, `contrast`,
-`panels-top-left`, `pencil-line`, `link`, `keyboard`, `key-round`, `package`,
-`plug`, `shield-check`, `calendar`, `layout-dashboard`, `file-text`,
-`pen-tool`, `rotate-ccw-clock`, `workflow` and `puzzle`, copied from Lucide
-release tag `1.66.0` (`icons/<name>.svg`).
+**Used in:** `ui/icons.js` — the single frozen icon table (`LUCIDE`, plus the
+`LUCIDE_ALIAS` table that maps Obsidian's public icon ids such as `cross`,
+`checkmark` and `document` onto Lucide names). Everything draws from it: the
+menu registry (`menuIcon()` — tab, editor, explorer, bookmark, history,
+folder, canvas and plugin menus), the Settings sidebar, the graph settings
+card, the vault bar, the canvas toolbar and controls, the file explorer's sort
+button (`#fesortbtn`, built from `ui/icons.js` at run time by
+`ui/index.html`), and the plugin API (`setIcon`/`getIcon`/`getIconIds` in
+`ui/plugins/api-functions.js`). `src-tauri/src/callout.rs` keeps a Rust copy
+of the 14 callout glyphs for server-side rendering; a cargo test parses
+`ui/icons.js` and asserts every callout path equals its entry there.
+Glyphs that are not Lucide are not in the table; they stay where they are drawn,
+each labelled `BESPOKE` in a comment.
+**Pinned version:** `lucide-static` 1.70.0, the only Lucide version in the
+tree (npm tarball `lucide-static-1.70.0.tgz`, published 2026-11-06, checked
+against npm `dist.integrity`; sha256
+`3d1f09df1c468abe512ee6d6596db0dc773fa46c61050e365f0c5fee5120f16a`).
+The geometry is vendored as path data, so nothing is fetched at run time.
 **Upstream:** https://github.com/lucide-icons/lucide
-**Licence:** ISC (the Feather-derived portions MIT). GPL-compatible.
-
-```
-ISC License
-
-Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of
-Feather (MIT). All other copyright (c) for Lucide are held by Lucide
-Contributors 2022.
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-```
-
-The Settings sidebar icons come from tag `1.66.0`, whose `LICENSE` file reads
-(verbatim; `calendar` and `link` are among the Feather-derived icons it lists):
+**Licence:** ISC (the Feather-derived icons MIT). GPL-compatible. The
+tarball's `LICENSE` file, verbatim:
 
 ```
 ISC License

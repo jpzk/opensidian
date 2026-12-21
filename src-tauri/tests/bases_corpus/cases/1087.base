@@ -1,0 +1,34 @@
+# batch f 0048
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f00565: '(-7.5).containsAll()'
+  f00566: '(-7.5).containsAll(-1)'
+  f00567: '(-7.5).containsAll(0)'
+  f00568: '(-7.5).containsAll(0, 2)'
+  f00569: '(0).containsAll()'
+  f00570: '(0).containsAll("number")'
+  f00571: '(0).containsAll(value * 2)'
+  f00572: '(0).containsAll(2.5)'
+  f00573: '("Hello World").containsAll()'
+  f00574: '("Hello World").containsAll(["l", "o"])'
+  f00575: '("Hello World").containsAll(2.5)'
+  f00576: '("Hello World").containsAll(100)'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f00565
+      - formula.f00566
+      - formula.f00567
+      - formula.f00568
+      - formula.f00569
+      - formula.f00570
+      - formula.f00571
+      - formula.f00572
+      - formula.f00573
+      - formula.f00574
+      - formula.f00575
+      - formula.f00576

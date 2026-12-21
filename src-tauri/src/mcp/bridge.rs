@@ -343,7 +343,17 @@ mod imp {
                 return 1;
             }
         };
-        let bytes = match std::fs::read(&abs) {
+        // #250: the claimed file is a vault note (the app hashes it with p_read under the
+        // same cap): read the canonical leaf through vaultfs, held by its parent dir, so a
+        // symlink, FIFO, device or oversized leaf is refused instead of followed/hashed
+        let (dir, leaf) = match (abs.parent(), abs.file_name()) {
+            (Some(d), Some(n)) => (d, Path::new(n)),
+            _ => {
+                eprintln!("opensidian: claim {}: not a file", abs.display());
+                return 1;
+            }
+        };
+        let bytes = match crate::vaultfs::read(dir, leaf, super::super::host::READ_CAP) {
             Ok(b) => b,
             Err(e) => {
                 eprintln!("opensidian: claim {}: {e}", abs.display());
@@ -549,6 +559,32 @@ mod tests {
         assert!(outside.exists(), "the link target is left alone");
         let again = read_spool_within(&sp).expect("second read must not hang");
         assert_eq!(again.len(), 1);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// #250 (read250-rec): `opensidian claim PATH` hashes the file through vaultfs: a FIFO,
+    /// a device or a file over the app's read cap is refused (exit 1, nothing spooled) and
+    /// never hangs or fills memory
+    #[test]
+    fn mcp_claim_reads_the_claimed_file_through_vaultfs() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = tmp("claimfs");
+        let home = d.join("home");
+        let fifo = d.join("fifo.md");
+        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let big = d.join("big.md");
+        fs::File::create(&big).unwrap().set_len(crate::mcp::host::READ_CAP + 1).unwrap();
+        for p in [fifo.clone(), PathBuf::from("/dev/zero"), big.clone()] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (h, a) = (home.clone(), vec![p.clone().into_os_string()]);
+            std::thread::spawn(move || {
+                let _ = tx.send(main_claim(&h, &a));
+            });
+            let rc = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or_else(|_| panic!("claim {} hung", p.display()));
+            assert_eq!(rc, 1, "claim {} must be refused", p.display());
+        }
+        assert!(!spool_dir(&home).exists(), "a refused claim is never spooled");
         let _ = fs::remove_dir_all(&d);
     }
 

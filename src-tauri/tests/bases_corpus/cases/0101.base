@@ -1,0 +1,16 @@
+# corpus case 101. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lc: 'lst.contains(1)'
+  lca: 'lst.containsAll(1, 2)'
+  lcy: 'lst.containsAny(9, 3)'
+views:
+  - type: table
+    name: Case 101
+    order:
+      - file.name
+      - formula.lc
+      - formula.lca
+      - formula.lcy

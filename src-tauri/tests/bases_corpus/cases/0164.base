@@ -1,0 +1,14 @@
+# corpus case 164 (raw). rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+views:
+  - type: table
+    name: Case 164
+    order:
+      - file.name
+      - day
+      - ts
+    summaries:
+      day: Latest
+      ts: Range

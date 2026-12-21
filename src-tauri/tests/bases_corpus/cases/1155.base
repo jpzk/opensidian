@@ -1,0 +1,34 @@
+# batch d 0140
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  d01669: 'duration("1,5h")'
+  d01670: '(date("2024-01-31 12:00") + "1,5h").format("YYYY-MM-DD HH:mm:ss")'
+  d01671: 'duration("1e2s").hours'
+  d01672: 'duration("1e2s")'
+  d01673: '(date("2024-01-31 12:00") + "1e2s").format("YYYY-MM-DD HH:mm:ss")'
+  d01674: 'duration("10000y").hours'
+  d01675: 'duration("10000y")'
+  d01676: '(date("2024-01-31 12:00") + "10000y").format("YYYY-MM-DD HH:mm:ss")'
+  d01677: 'duration("99999999d").hours'
+  d01678: 'duration("99999999d")'
+  d01679: '(date("2024-01-31 12:00") + "99999999d").format("YYYY-MM-DD HH:mm:ss")'
+  d01680: 'duration("1D2H").hours'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.d01669
+      - formula.d01670
+      - formula.d01671
+      - formula.d01672
+      - formula.d01673
+      - formula.d01674
+      - formula.d01675
+      - formula.d01676
+      - formula.d01677
+      - formula.d01678
+      - formula.d01679
+      - formula.d01680

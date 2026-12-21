@@ -258,12 +258,15 @@ pub fn tag_spans(s: &str) -> Vec<(usize, usize)> {
 /// frontmatter block: content starting with a `---` line up to the next
 /// `---`/`...` line. Returns (yaml lines, byte offset of the body).
 fn frontmatter(s: &str) -> Option<(Vec<&str>, usize)> {
-    let mut lines = s.split_inclusive('\n');
+    // Bases P4 (BASES-SEM-16): a leading UTF-8 BOM is skipped (same rule as bases/query.rs
+    // split_frontmatter and ui/props-model.js), so a BOM note's frontmatter tags are found
+    let bom = if s.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
+    let mut lines = s[bom..].split_inclusive('\n');
     let first = lines.next()?;
     if first.trim_end() != "---" {
         return None;
     }
-    let mut off = first.len();
+    let mut off = bom + first.len();
     let mut yaml = Vec::new();
     for l in lines {
         off += l.len();
@@ -1106,6 +1109,18 @@ pub fn link_mention(content: &str, base: &str, line: u32, col: u32, len: u32) ->
 
 #[cfg(test)]
 mod tests {
+    /// Bases P4 (BASES-SEM-16): a BOM before the opening fence does not hide the frontmatter
+    /// (its tags count, the fence lines are not body text), CRLF fences too
+    #[test]
+    fn frontmatter_skips_a_leading_bom() {
+        assert_eq!(super::tags_in("\u{feff}---\ntags: [a, b]\n---\nbody #c\n"), vec!["a", "b", "c"]);
+        assert_eq!(super::tags_in("\u{feff}---\r\ntags:\r\n  - x\r\n---\r\n#y\r\n"), vec!["x", "y"]);
+        let (yaml, off) = super::frontmatter("\u{feff}---\ntext: bom\n---\nbody").unwrap();
+        assert_eq!(yaml, vec!["text: bom"]);
+        assert_eq!(&"\u{feff}---\ntext: bom\n---\nbody"[off..], "body");
+        assert!(super::frontmatter("x\u{feff}---\n---\n").is_none());
+    }
+
     /// #289 review (CodeAnt nitpick index.rs:513): only regular files are attachments —
     /// a FIFO with a non-.md name is not offered to the filtered graph as a file node
     #[test]

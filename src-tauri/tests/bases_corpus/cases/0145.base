@@ -1,0 +1,14 @@
+# corpus case 145. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  uf: 'nosuchfn(1)'
+  um: 'str.nosuchmethod()'
+views:
+  - type: table
+    name: Case 145
+    order:
+      - file.name
+      - formula.uf
+      - formula.um

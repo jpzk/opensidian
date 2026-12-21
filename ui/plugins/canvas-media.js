@@ -50,8 +50,8 @@
     for (const d of paths) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); s.appendChild(p); }
     return s;
   }
-  const fileIcon = () => icon("cvm-file-icon", ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5"]);
-  const warnIcon = () => icon("cvm-warn-icon", ["M12 3 2 21h20z", "M12 10v5", "M12 18h.01"]);
+  const fileIcon = () => icon("cvm-file-icon", lucidePaths("file"));
+  const warnIcon = () => icon("cvm-warn-icon", lucidePaths("triangle-alert"));
 
   const css = mk("style");
   css.textContent =

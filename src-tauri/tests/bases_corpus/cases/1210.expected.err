@@ -1,0 +1,3 @@
+Unable to parse your base file:
+
+Nested mappings are not allowed in compact mappings at line 6, column 6: c: "x" + "a: b" ^

@@ -394,6 +394,21 @@ const Ed = {
           Ed.tok(em, emk, "img");
           i += wl[0].length; continue;
         }
+        // goal bases-p5 BASES-UI-34 `![[x.base]]` / `![[x.base#View]]`: a live base (bases.js embeds), mounted by the
+        // Leaf widget (a clone would lose it); Bases off -> the link branch below, as before
+        if (wl[1] === "!" && /\.base$/i.test(hash >= 0 ? target.slice(0, hash) : target) && Ed.basesEmbOn()) {
+          const em = [], emk = [];
+          const eadd = (el, isMk) => { em.push(el); if (isMk) emk.push(el); box.appendChild(el); };
+          eadd(Ed.mk("![["), true);
+          eadd(Ed.mk(raw, "img"), true);
+          eadd(Ed.mk("]]"), true);
+          const bs = Ed.el("span", "bases-embed-slot");
+          bs.dataset.basesEmbed = hash >= 0 ? target.slice(0, hash) : target;
+          if (hash >= 0) bs.dataset.view = target.slice(hash + 1);
+          eadd(bs, false);
+          Ed.tok(em, emk, "img");
+          i += wl[0].length; continue;
+        }
         // cvf-links CVR-A-095 `![[Board.canvas]]`: a canvas preview (shapes only, no text node), painted and
         // wired by main.js cvEmbedPaint; Canvas off / no painter -> the link branch below, as before
         if (wl[1] === "!" && hash < 0 && /\.canvas$/i.test(target) && typeof cvEmbedPaint === "function" &&
@@ -2917,6 +2932,14 @@ Object.assign(Ed, {
      built (mount, setText) and pushed to open views by PX.reconfigure */
   PX: CMs && CMs.Compartment ? new CMs.Compartment() : null,
   pxExt() { return []; },
+  /* goal tpl-parity (PARITY 6.3): the Templater core plugin's <% %> highlighting (ui/templates.js TPL.hlExt) in its own
+     compartment per view; TPL calls Ed.tplHlSync when the plugin or its "Syntax highlighting" settings change */
+  TPLC: CMs && CMs.Compartment ? new CMs.Compartment() : null,
+  tplHlExt() { try { return typeof TPL !== "undefined" && TPL && TPL.hlExt ? TPL.hlExt() : []; } catch (_) { return []; } },
+  tplHlSync() {
+    if (!Ed.TPLC || typeof groups !== "function") return;
+    for (const g of groups()) { const v = g && g.view; if (v && v.cm && v._tplI != null) { try { v.cm.dispatch({ effects: Ed.TPLC.reconfigure(Ed.tplHlExt()) }); } catch (_) {} } }
+  },
   /* ---------- model ---------- */
   lines(g) {
     const v = g.view, cm = v && v.cm;
@@ -2986,6 +3009,7 @@ Object.assign(Ed, {
     if (v._pxI != null) v._ext[v._pxI] = Ed.PX.of(Ed.pxExt(v));   // editor-api: the fresh state carries the CURRENT plugin extensions
     if (v._csI != null) v._ext[v._csI] = Ed.csMountExt();          // #538: and the CURRENT cursor style
     if (v._fhI != null) v._ext[v._fhI] = Ed.fhMountExt();          // fold-heading: and the CURRENT Fold heading setting
+    if (v._tplI != null) v._ext[v._tplI] = Ed.TPLC.of(Ed.tplHlExt());   // goal tpl-parity: and the CURRENT Templater highlighting
     v.cm.setState(CMs.EditorState.create({ doc: s, extensions: v._ext }));
     v._fresh = load ? v.cm.state : null;
     v._Ld = null; v._snap = null;
@@ -3376,6 +3400,7 @@ Object.assign(Ed, {
     if (Ed.PX) { v._pxI = v._ext.length; v._ext.push(Ed.PX.of(Ed.pxExt(v))); }   // editor-api: plugin extensions (empty until a plugin loads)
     v._csI = v._ext.length; v._ext.push(Ed.csMountExt());   // #538 Cursor style: tracker + cursor-layer compartment, refreshed by every fresh state (Ed.setText, EdSync.fresh)
     v._fhI = v._ext.length; v._ext.push(Ed.fhMountExt());   // fold-heading: arrows + fold state compartment (Ed.setFoldHeading swaps it live)
+    if (Ed.TPLC) { v._tplI = v._ext.length; v._ext.push(Ed.TPLC.of(Ed.tplHlExt())); }   // goal tpl-parity: <% %> highlighting (ui/templates.js), swapped live by Ed.tplHlSync
     const cm = new CMv.EditorView({ state: CMs.EditorState.create({ doc: (v.lines || [""]).join("\n"), extensions: v._ext }) });
     Ed.styleOnce();
     const lp = v.lp;
@@ -4189,6 +4214,13 @@ Ed.lpExt = function (v, G) {
         if (f) return f;
       }
       if (!this.el) return document.createElement("span");
+      // goal bases-p5 BASES-UI-34: a base embed renders fresh (a live view with its own handle); destroy() disposes it
+      if (this.el.dataset && this.el.dataset.basesEmbed != null && Ed.basesEmbOn()) {
+        const s = Ed.el("span", "bases-embed");
+        s.contentEditable = "false";
+        try { s._cbOff = Ed.basesEmb.file(s, { target: this.el.dataset.basesEmbed, view: this.el.dataset.view == null ? null : this.el.dataset.view, cm: view }); } catch (e) { console.error("[bases] embed:", e); }
+        return s;
+      }
       // cloneNode drops listeners, and ignoreEvent() keeps CM6's domEventHandlers off
       // widget events — so the task checkbox clone gets its own toggle (R8.6)
       const c = this.el.cloneNode(true);
@@ -4207,6 +4239,7 @@ Ed.lpExt = function (v, G) {
       if (cb) Ed.taskBox(cb);
       return c;
     }
+    destroy(dom) { if (dom && dom._cbOff) try { dom._cbOff(); } catch (e) { console.error(e); } }   // goal bases-p5: a base embed
     ignoreEvent() { return true; }
   }
   const lineDeco = new Map();
@@ -4556,26 +4589,51 @@ Ed.cbRebuild = function (v) {
   v._cbRb = (v._cbRb || 0) + 1;
   try { v.cm.dispatch({ effects: Ed.cbFx.of(null) }); } catch (e) { console.error(e); }
 };
-// a doc that can hold a mermaid fence (native substring search over the rope chunks; cached per doc)
+// goal bases-p5: Bases embeds (main.js sets Ed.basesEmb while the Bases core plugin is on; off = fences stay code)
+Ed.basesEmb = null;
+Ed.basesEmbOn = () => { try { return !!(Ed.basesEmb && Ed.basesEmb.on()); } catch (_) { return false; } };
+// a doc that can hold a mermaid fence, or a ```base fence while Bases is on (native substring search over the rope
+// chunks; cached per doc and Bases state)
 Ed.cbMm = doc => {
-  if (!window.Merm) return false;
-  if (Ed._cbMmDoc === doc) return Ed._cbMmOut;
+  const bs = Ed.basesEmbOn();
+  if (!window.Merm && !bs) return false;
+  if (Ed._cbMmDoc === doc && Ed._cbMmBs === bs) return Ed._cbMmOut;
   Ed.blkN.mm++;
   let hit = false;
-  for (const it = doc.iter(); !it.next().done;) if (it.value.indexOf("mermaid") >= 0) { hit = true; break; }
-  Ed._cbMmDoc = doc; Ed._cbMmOut = hit;
+  for (const it = doc.iter(); !it.next().done;) { const s = it.value; if ((window.Merm && s.indexOf("mermaid") >= 0) || (bs && s.indexOf("base") >= 0)) { hit = true; break; } }
+  Ed._cbMmDoc = doc; Ed._cbMmBs = bs; Ed._cbMmOut = hit;
   return hit;
 };
-// #187: languages the app renders itself in Live Preview (a plugin processor for the same language wins)
-Ed.cbOwn = lang => lang === "mermaid" && !!window.Merm && !(Ed.cbHook && Ed.cbHook.has(lang));
+// #187: languages the app renders itself in Live Preview (a plugin processor for the same language wins);
+// goal bases-p5 BASES-UI-32: "base" while Bases is on
+Ed.cbOwn = lang => (lang === "mermaid" ? !!window.Merm : lang === "base" && Ed.basesEmbOn()) && !(Ed.cbHook && Ed.cbHook.has(lang));
+// goal bases-p5 BASES-UI-33: "Edit this block" (</>) on a base fence in Live Preview: the caret goes to the start of
+// the fence's first inner line, so the fence shows its source until the caret leaves it (cbField build)
+Ed.cbEditBlock = function (view, w) {
+  if (!view || !w || !w.isConnected) return;
+  let pos; try { pos = view.posAtDOM(w); } catch (_) { return; }
+  const doc = view.state.doc, ln = doc.lineAt(pos);
+  const at = ln.number < doc.lines ? doc.line(ln.number + 1).from : ln.to;
+  view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+  view.focus();
+};
 Ed.cbField = function (v, G, bust) {
   const { Decoration, WidgetType, EditorView } = CMv;
   if (!Ed.cbFx) Ed.cbFx = CMs.StateEffect.define();
   class CB extends WidgetType {
-    constructor(lang, src, path, gen) { super(); this.lang = lang; this.src = src; this.path = path; this.gen = gen; }
-    eq(o) { return o.lang === this.lang && o.src === this.src && o.path === this.path && o.gen === this.gen; }
-    toDOM() {
+    constructor(lang, src, path, gen, nth) { super(); this.lang = lang; this.src = src; this.path = path; this.gen = gen; this.nth = nth; }
+    eq(o) { return o.lang === this.lang && o.src === this.src && o.path === this.path && o.gen === this.gen && o.nth === this.nth; }
+    toDOM(view) {
       const w = Ed.el("div", "cm-preview-code-block cm-embed-block markdown-rendered cm-lang-" + this.lang);
+      // goal bases-p5 BASES-UI-32/33, FMT-43: a ```base fence = a live base (bases.js embeds); its edits write back
+      // into this fence (the note's nth, as Rust counts them); "Edit this block" puts the caret into the fence
+      if (this.lang === "base" && Ed.cbOwn("base")) {
+        if (this.nth == null) { w.appendChild(Ed.el("div", "block-language-base")); return w; }   // a fence Rust does not count (cannot write back): nothing
+        try {
+          w._cbOff = Ed.basesEmb.fence(w, { host: this.path, nth: this.nth, scroller: view && view.scrollDOM, editBlock: () => Ed.cbEditBlock(view, w) });
+        } catch (e) { console.error("[bases] embed:", e); }
+        return w;
+      }
       // #187: the app's own mermaid renderer (ui/mermaid.js) when no plugin processes the language:
       // the stock shape is div.cm-preview-code-block > div.mermaid-wrapper (guard or diagram)
       if (Ed.cbOwn(this.lang)) { try { w.appendChild(Merm.block(this.src)); } catch (e) { console.error("[mermaid]", e); } return w; }
@@ -4601,7 +4659,7 @@ Ed.cbField = function (v, G, bust) {
     const tb = g && g.view === v && g.active >= 0 ? g.tabs[g.active] : null;   // goal mt-fix: the lp a reading view keeps laid out renders none
     if (!g || (v.lp && v.lp.classList.contains("src")) || (tb && tb.mode === "reading")) return "off";
     const n = typeof curOf === "function" && g.view === v ? curOf(g) : v.note;
-    return (n ? n + ".md" : "") + "\n" + (h ? h.gen() : 0) + "/" + (v._cbRb || 0) + "\n" + (window.Merm ? 1 : 0);
+    return (n ? n + ".md" : "") + "\n" + (h ? h.gen() : 0) + "/" + (v._cbRb || 0) + "\n" + (window.Merm ? 1 : 0) + (Ed.basesEmbOn() ? "b" : "");
   };
   let last = null;   // pf-eddeco: {doc, ctx, blocks} of the last build/keep (Ed.blkKeep)
   const build = st => {
@@ -4610,10 +4668,17 @@ Ed.cbField = function (v, G, bust) {
     last = { doc: st.doc, ctx: c, blocks };
     if (!blocks || !blocks.length) return Decoration.none;
     const h = Ed.cbHook, [path, gen] = c.split("\n"), out = [];
+    let bf = null;   // goal bases-p5: the ```base fences as Rust counts them (line -> nth), only when a base block is rendered
     for (const b of blocks) {
       if (!(h && h.has(b.lang)) && !Ed.cbOwn(b.lang)) continue;
       if (st.selection.ranges.some(r => r.from <= b.to && r.to >= b.from)) continue;   // caret in the fence: its source shows
-      out.push(Decoration.replace({ widget: new CB(b.lang, b.src, path, gen), block: true }).range(b.from, b.to));
+      let nth = null;
+      if (b.lang === "base" && !(h && h.has("base"))) {
+        if (!bf) bf = new Map(Ed.basesEmb.fences(st.doc.toString()).map((f, i) => [f.line, i]));
+        nth = bf.get(st.doc.lineAt(b.from).number - 1);
+        if (nth == null || !path) continue;   // not a fence Rust can write back to (or no note): the source stays
+      }
+      out.push(Decoration.replace({ widget: new CB(b.lang, b.src, path, gen, nth), block: true }).range(b.from, b.to));
     }
     return Decoration.set(out, true);
   };

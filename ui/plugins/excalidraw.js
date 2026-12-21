@@ -928,10 +928,11 @@
         const b = v => (v ? 1 : 0);
         let ws = 0; try { ws = b(this.hostEl.querySelector && this.hostEl.querySelector(".welcome-screen-center")); } catch (_) {}
         let wsm = 0; try { wsm = this.hostEl.querySelectorAll ? this.hostEl.querySelectorAll(".welcome-screen-menu-item").length : 0; } catch (_) {}   // centre menu items (none: no outside-vault Load scene)
+        let wsd = 0; try { wsd = this.hostEl.querySelectorAll ? this.hostEl.querySelectorAll(".welcome-screen-decor").length : 0; } catch (_) {}   // goal excal-on: the welcome hints (none while the splash is off)
         const z = s.zoom && typeof s.zoom.value === "number" ? Math.round(s.zoom.value * 100) / 100 : -1;
         return " [exopt:zen=" + b(s.zenModeEnabled) + "|view=" + b(s.viewModeEnabled) + "|pen=" + b(s.penMode) + "|emb=" + b(s.exportEmbedScene) +
           "|scale=" + (s.exportScale || 0) + "|bg=" + b(s.exportBackground) + "|dark=" + b(s.exportWithDarkMode) + "|zoom=" + z +
-          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "|wsm=" + wsm + "]";
+          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "|wsm=" + wsm + "|wsd=" + wsd + "]";
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
@@ -997,7 +998,7 @@
     }
 
     /* ------------------------------------------------------------ the core plugin
-       app.internalPlugins.plugins.excalidraw. enabled (per vault, off by default) decides whether
+       app.internalPlugins.plugins.excalidraw. enabled (per vault, ON by default: goal excal-on) decides whether
        our view type and the .excalidraw extension are registered. _loaded = we actually serve
        (false while the community plugin's view type holds the field). */
     const reg = () => app.viewRegistry;
@@ -1070,10 +1071,10 @@
     const pref = deps.pref || { get: () => null, set() {} };
     const plugin = {
       id: "excalidraw",
-      enabled: pref.get() === true,           // OFF unless switched on
+      enabled: pref.get() === true,           // off until the vault is known: settings.js boot read turns it on (no key = on)
       _on: false,
       get _loaded() { return this._on && registered; },
-      instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: false },
+      instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: true },
       views: { [VIEW]: coreTag(leaf => new ExcalidrawView(leaf)) },
       steppedAside: () => stepped,
       net,

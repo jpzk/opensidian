@@ -1,0 +1,2 @@
+file name	g01057	g01058	g01059	g01060	g01061	g01062	g01063	g01064	g01065	g01066	g01067	g01068
+fx01	10			Type error in "min", parameter "inputs". Expected Number, given Boolean.	fx01	[ ]	Cannot find function "endsWith" on type Number	Cannot call function "split", not enough arguments.	[ ]	2.5	Unable to negate true	-3

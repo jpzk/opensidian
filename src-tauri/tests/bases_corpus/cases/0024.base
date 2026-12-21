@@ -1,0 +1,14 @@
+# corpus case 024. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  h1: 'html("<b>bold</b> <i>it</i>")'
+  h2: 'html("<a href=''https://example.invalid''>ln</a>")'
+views:
+  - type: table
+    name: Case 024
+    order:
+      - file.name
+      - formula.h1
+      - formula.h2
