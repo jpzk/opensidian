@@ -56,7 +56,7 @@
      pane id or null). order: the Core plugins pane rows, a-z by name. group: the Core plugins nav group =
      the enabled ones that have a pane, a-z. hit: the pane's search, name OR description, case-insensitive,
      blank = every row. vaultOn: a per-vault core-plugins.json switch - a boolean is respected, no key (or a
-     non-boolean) = the plugin's default (goal excal-on: Excalidraw and Audio recorder default ON, as Templater). */
+     non-boolean) = the plugin's default (goal excal-on: Excalidraw and Audio recorder default ON; goal defaults-off: Templater, Bases default OFF). */
   const coreByName = (a, b) => String(a.name).localeCompare(String(b.name));
   const CORE_SPLIT = Object.freeze({
     order: list => list.slice().sort(coreByName),
