@@ -354,7 +354,7 @@
     const core = CORE_SPLIT.order(coreInfo());
     for (const c of core) {
       const cid = c.id, p = c.p, name = c.name, desc = c.desc, on = c.on;
-      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "audio-recorder" || cid === "excalidraw" || cid === "bases" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : on ? p.disable() : p.enable())));
+      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "audio-recorder" || cid === "bases" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : on ? p.disable() : p.enable())));
       t.dataset.core = cid;
       const ctls = [t];
       const pid = on ? c.pane : null;   // stock: the gear only while the core plugin is on, and only if it has options
