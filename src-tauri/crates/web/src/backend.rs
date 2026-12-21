@@ -62,14 +62,35 @@ pub struct Change {
     pub modified: Vec<String>,
     /// (old, new), excluded from added/removed like the desktop watcher's pairing
     pub renamed: Vec<(String, String)>,
+    /// Bases P6 (desktop watcher::Change.files, SPEC §4.5): non-note files (`.base`, a CSV
+    /// export) by vault path WITH the extension, so another tab's open base re-reads its
+    /// definition (D-5 reapply) instead of only re-querying
+    pub files: FileChange,
+}
+
+/// desktop watcher::FileChange
+#[derive(Default, Debug, PartialEq)]
+pub struct FileChange {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    pub modified: Vec<String>,
+    pub renamed: Vec<(String, String)>,
+}
+
+impl FileChange {
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty()
+    }
 }
 
 impl Change {
     pub fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty()
+        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty() && self.files.is_empty()
     }
     pub fn to_json(&self) -> Value {
-        json!({ "added": self.added, "removed": self.removed, "modified": self.modified, "renamed": self.renamed })
+        let f = &self.files;
+        json!({ "added": self.added, "removed": self.removed, "modified": self.modified, "renamed": self.renamed,
+                "files": { "added": f.added, "removed": f.removed, "modified": f.modified, "renamed": f.renamed } })
     }
     fn push(v: &mut Vec<String>, n: &str) {
         if !v.iter().any(|x| x == n) {
@@ -325,6 +346,8 @@ impl Backend {
             removed: before.difference(&after).cloned().collect(),
             modified: before.intersection(&after).filter(|n| written.contains(n.as_str())).cloned().collect(),
             renamed: Vec::new(),
+            // an imported .base may be open in this or another tab: D-5 reapply (desktop files.modified)
+            files: FileChange { modified: rep.written.iter().filter(|p| !p.ends_with(".md")).cloned().collect(), ..FileChange::default() },
         };
         json!({
             "written": rep.written.len(),
@@ -359,6 +382,16 @@ impl Backend {
     async fn hist_leaving(&self, p: &str) {
         if let Some(h) = self.hist().await {
             let _ = h.leaving(p, clock::now_ms()).await;
+        }
+    }
+
+    /// a non-note file this page wrote (vault path with its extension): Change.files
+    fn mark_file(&self, path: &str, existed: bool) {
+        let mut c = self.changed.borrow_mut();
+        if !existed {
+            Change::push(&mut c.files.added, path)
+        } else if !c.files.added.iter().any(|x| x == path) {
+            Change::push(&mut c.files.modified, path)
         }
     }
 
@@ -1016,8 +1049,28 @@ impl Backend {
                 Ok(json!(false))
             }
             "bases_list" => Ok(json!(crate::bases::Bases::list(v).await)),
-            "bases_create" => Ok(json!(crate::bases::Bases::create(v, s("folder").as_deref().unwrap_or("")).await?)),
-            "bases_edit" => b.edit(v, handle()?, args.get("op").unwrap_or(&Value::Null)).await,
+            "bases_create" => {
+                let p = crate::bases::Bases::create(v, s("folder").as_deref().unwrap_or("")).await?;
+                self.mark_file(&p, false);
+                Ok(json!(p))
+            }
+            "bases_edit" => {
+                let h = handle()?;
+                let src = b.src_of(h)?;
+                let j = b.edit(v, h, args.get("op").unwrap_or(&Value::Null)).await?;
+                if j["bytesWritten"].as_u64().unwrap_or(0) > 0 {
+                    // the change feed (other tabs): a .base by path; a ```base fence = its note
+                    match src.rel.strip_suffix(".md").filter(|_| src.fence.is_some()) {
+                        Some(n) => {
+                            let text = self.vault.read_string(&src.rel).await.unwrap_or_default();
+                            self.index.borrow_mut().upsert(n, &text);
+                            self.mark_written(n, true);
+                        }
+                        None => self.mark_file(&src.rel, true),
+                    }
+                }
+                Ok(j)
+            }
             "bases_filter_rows" => b.filter_rows(v, handle()?, ix_arg(args, "index")?).await,
             "bases_filter_convert" => convert_item(args.get("item").unwrap_or(&Value::Null), &crate::bases::types_of(v).await),
             "bases_formula_check" => Ok(formula_check(arg(args, "expr")?)),
@@ -1030,6 +1083,9 @@ impl Backend {
             "bases_csv_export" => {
                 let a = crate::bases::Ask { this: None, ..ask(handle()?, 0, 0, false) };
                 let p = b.csv_export(v, &a).await?;
+                if let Some(path) = p.as_str() {
+                    self.mark_file(path, false);
+                }
                 Ok(p)
             }
             "bases_new_item" => {

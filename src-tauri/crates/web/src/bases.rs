@@ -272,7 +272,7 @@ impl Bases {
         self.st.borrow_mut().handles.remove(&handle);
     }
 
-    fn src_of(&self, handle: u64) -> Result<Src, String> {
+    pub fn src_of(&self, handle: u64) -> Result<Src, String> {
         self.st.borrow().handles.get(&handle).map(|o| Src { rel: o.path.clone(), fence: o.fence }).ok_or_else(|| "base handle closed".to_string())
     }
 
@@ -682,5 +682,30 @@ mod tests {
         assert_eq!(p["content"], "---\ntitle:\n---\n", "{p}");
         let p = call(&b, "bases_new_item", json!({"handle": h, "index": 0, "fallback": "Inbox", "column": null})).unwrap();
         assert_eq!(p["folder"], "KB", "plain New: the file.inFolder folder: {p}");
+    }
+
+    /// the change feed (desktop watcher::Change.files, §4.5): another tab hears a .base written
+    /// by path in `files` (D-5 reapply there), a fenced base as its note; queries change nothing
+    #[test]
+    fn bases_writes_feed_other_tabs() {
+        let b = backend(&[("a.md", ""), ("v.base", BASE), ("N.md", "x\n```base\nviews:\n  - type: table\n    name: E\n```\n")]);
+        assert_eq!(b.take_change(), None);
+        let h = call(&b, "bases_open", json!({"path": "v.base", "from": 0, "to": 9})).unwrap()["handle"].as_u64().unwrap();
+        assert_eq!(b.take_change(), None, "open + query are not changes");
+        let op = json!({"kind": "limit", "view": {"index": 0, "name": "T"}, "limit": 5});
+        call(&b, "bases_edit", json!({"handle": h, "op": op.clone()})).unwrap();
+        let c = b.take_change().unwrap();
+        assert_eq!((c.files.modified.clone(), c.modified.clone()), (vec!["v.base".to_string()], vec![]), "{c:?}");
+        assert_eq!(c.to_json()["files"]["modified"], json!(["v.base"]));
+        call(&b, "bases_edit", json!({"handle": h, "op": op})).unwrap();
+        assert_eq!(b.take_change(), None, "an unchanged edit (0 bytes) is not a change");
+        let e = call(&b, "bases_open_src", json!({"path": "N.md", "nth": 0})).unwrap()["handle"].as_u64().unwrap();
+        let op = json!({"kind": "limit", "view": {"index": 0, "name": "E"}, "limit": 3});
+        let r = call(&b, "bases_edit", json!({"handle": e, "op": op})).unwrap();
+        assert!(r["bytesWritten"].as_u64().unwrap() > 0, "{r}");
+        let c = b.take_change().unwrap();
+        assert_eq!((c.modified.clone(), c.files.is_empty()), (vec!["N".to_string()], true), "a fenced base = its note: {c:?}");
+        let p = call(&b, "bases_create", json!({"folder": ""})).unwrap();
+        assert_eq!(b.take_change().map(|c| c.files.added), Some(vec![p.as_str().unwrap().to_string()]));
     }
 }
