@@ -113,6 +113,9 @@ fn bases_edit_ops_decode_every_kind() {
         (json!({"kind": "limit", "view": v, "limit": null}), EditOp::Limit { view: vr.clone(), limit: None }),
         (json!({"kind": "summary", "view": v, "col": "n", "summary": "Sum"}), EditOp::Summary { view: vr.clone(), col: "n".into(), summary: Some("Sum".into()) }),
         (json!({"kind": "viewKey", "view": v, "key": "groupOrder", "value": ["b", "a"]}), EditOp::ViewKey { view: vr.clone(), key: "groupOrder".into(), value: Some(V::Seq(vec![V::s("b"), V::s("a")])) }),
+        (json!({"kind": "moveGroup", "view": v, "key": "done", "before": null, "shown": ["a", null]}), EditOp::MoveGroup { view: vr.clone(), key: Some("done".into()), before: Some(None), shown: vec![Some("a".into()), None] }),
+        (json!({"kind": "moveGroup", "view": v, "key": null}), EditOp::MoveGroup { view: vr.clone(), key: None, before: None, shown: vec![] }),
+        (json!({"kind": "addGroup", "view": v, "key": "blocked", "shown": []}), EditOp::AddGroup { view: vr.clone(), key: Some("blocked".into()), shown: vec![] }),
         (json!({"kind": "renameView", "view": v, "name": "C"}), EditOp::RenameView { view: vr.clone(), name: "C".into() }),
         (json!({"kind": "addView", "type": "cards", "name": "View"}), EditOp::AddView { kind: "cards".into(), name: "View".into() }),
         (json!({"kind": "removeView", "view": v}), EditOp::RemoveView { view: vr.clone() }),
@@ -360,6 +363,31 @@ fn bases_summary_preview_values() {
     assert!(l.contains(&("Sum".to_string(), "1".to_string())) && l.contains(&("Filled".to_string(), "1".to_string())), "{l:?}");
     // reads only
     assert_eq!(read(&d, "v.base"), base);
+    close(hd);
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// goal bases-p5a, BASES-SEM-29: a Kanban column drag through bases_edit —
+/// span write on the current bytes (an external groupOrder edit in between is
+/// the base of the move), comments + unknown keys kept, 0 bytes on a no-op
+#[test]
+fn bases_write_group_order_file_rebase() {
+    let d = vault("grouporder");
+    let kb = "# board\nviews:\n  - type: kanban\n    name: K\n    groupBy:\n      property: status\n      direction: ASC\n    groupOrder:\n      - doing\n      - todo\n    x_keep: 1 # mine\n";
+    fs::write(d.join("k.base"), kb).unwrap();
+    let hd = h(&d, "k.base");
+    let vr = json!({"index": 0, "name": "K"});
+    let r = edit(&d, hd, &json!({"kind": "moveGroup", "view": vr, "key": "todo", "before": "doing", "shown": ["doing", "todo"]})).unwrap();
+    assert!(r["bytesWritten"].as_u64().unwrap() > 0, "{r}");
+    assert_eq!(read(&d, "k.base"), kb.replace("      - doing\n      - todo\n", "      - todo\n      - doing\n"));
+    // outside: someone adds `done` first; the board still shows [todo, doing]
+    let ext = read(&d, "k.base").replace("    groupOrder:\n", "    groupOrder:\n      - done\n");
+    fs::write(d.join("k.base"), &ext).unwrap();
+    edit(&d, hd, &json!({"kind": "moveGroup", "view": vr, "key": "doing", "before": "todo", "shown": ["todo", "doing"]})).unwrap();
+    assert_eq!(read(&d, "k.base"), kb.replace("      - doing\n      - todo\n", "      - done\n      - doing\n      - todo\n"));
+    // a no-op drop writes 0 bytes
+    let r = edit(&d, hd, &json!({"kind": "moveGroup", "view": vr, "key": "doing", "before": "todo", "shown": []})).unwrap();
+    assert_eq!(r["bytesWritten"], 0);
     close(hd);
     let _ = fs::remove_dir_all(&d);
 }

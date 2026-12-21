@@ -214,6 +214,23 @@ fn opt_str(j: &J, k: &str) -> Result<Option<String>, String> {
 fn req_str(j: &J, k: &str) -> Result<String, String> { opt_str(j, k)?.ok_or_else(|| format!("{k} missing")) }
 
 /// one UI action (JSON from ui/plugins/bases-toolbar.js) as an EditOp
+/// a Kanban group key: a string, or null for the None column
+fn group_key(j: Option<&J>) -> Result<Option<String>, String> {
+    match j {
+        None | Some(J::Null) => Ok(None),
+        Some(J::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err("a group key is a string or null".into()),
+    }
+}
+
+fn group_keys(j: &J) -> Result<Vec<Option<String>>, String> {
+    match j.get("shown") {
+        None | Some(J::Null) => Ok(Vec::new()),
+        Some(J::Array(a)) => a.iter().map(|x| group_key(Some(x))).collect(),
+        Some(_) => Err("shown is a list".into()),
+    }
+}
+
 pub fn decode(j: &J, t: &Types) -> Result<EditOp, String> {
     let kind = j.get("kind").and_then(J::as_str).ok_or("op without kind")?;
     Ok(match kind {
@@ -241,6 +258,15 @@ pub fn decode(j: &J, t: &Types) -> Result<EditOp, String> {
             key: req_str(j, "key")?,
             value: match j.get("value") { None | Some(J::Null) => None, Some(v) => Some(json_v(v)) },
         },
+        // Kanban column drag / Add column (SEM-29, Q-KB-3): `key` / `before` /
+        // `shown` entries are group keys (string, null = None); `before` absent = end
+        "moveGroup" => EditOp::MoveGroup {
+            view: view_ref(j)?,
+            key: group_key(j.get("key"))?,
+            before: match j.get("before") { None => None, Some(b) => Some(group_key(Some(b))?) },
+            shown: group_keys(j)?,
+        },
+        "addGroup" => EditOp::AddGroup { view: view_ref(j)?, key: group_key(j.get("key"))?, shown: group_keys(j)? },
         "renameView" => EditOp::RenameView { view: view_ref(j)?, name: req_str(j, "name")? },
         "addView" => EditOp::AddView { kind: req_str(j, "type")?, name: req_str(j, "name")? },
         "removeView" => EditOp::RemoveView { view: view_ref(j)? },
