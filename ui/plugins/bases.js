@@ -367,7 +367,7 @@
       /* goal bases-p4 harness probe (phases basesui cell-* / baseslive edit-while-open), one token per open base:
          [bce:<path>|ed=<note>:<column>:<type> or -|er=<inline error> or -|cf=<conflict prompt open 0/1>|st=<writes>/<zero-byte leaves>/<conflicts>/<undos>/<renames>
               |last=<last outcome>|sel=<note>:<column index> or -|ro=<tooltip of the selected cell> or -
-              |cb=<mine x,y>/<theirs x,y> or -|cx=<note>:<column index>@x,y;..(the painted body cells, centres)
+              |cb=<mine x,y>/<theirs x,y> or -|cx=<note>:<column index>@x,y;..(centres of the body cells IN VIEW: window + scroll view, below the sticky header, screen order)
               |sr=<left,top,width,height of the selected cell> or -] (sr anchors the stock 360x90 ui-i26 crop: cell left-80, top-30) */
       censusC() {
         if (!cellx || !this.path) return "";
@@ -385,11 +385,31 @@
         let cb = "-";
         const cf = typeof document !== "undefined" && document.querySelector ? document.querySelector(".bases-cell-conflict") : null;
         if (cf) { const b = cf.querySelectorAll("button"); if (b.length >= 2) cb = ctr(b[0]) + "/" + ctr(b[1]); }
+        // cx = centres of the body cells that are IN VIEW (like btg mi=): inside the window and the scroll view,
+        // below the sticky header and above a shown summary; rows in screen order (the virtual pool's DOM order is arbitrary)
         const cx = [];
-        for (const tr of this.table.el.querySelectorAll(".bases-tr")) {
+        const vw = this.table.el, vr = vw.getBoundingClientRect();
+        const hd = this.table.head ? this.table.head.getBoundingClientRect() : null;
+        const ft = vw.querySelector(".bases-table-summary");
+        const fr = ft && !ft.hidden ? ft.getBoundingClientRect() : null;
+        const top = Math.max(0, vr.top, hd && hd.height > 0 ? hd.bottom : 0);
+        const bot = Math.min(window.innerHeight || 1e9, vr.bottom, fr && fr.height > 0 ? fr.top : 1e9);
+        const lft = Math.max(0, vr.left), rgt = Math.min(window.innerWidth || 1e9, vr.right);
+        const rows = [];
+        for (const tr of vw.querySelectorAll(".bases-tbody > .bases-tr")) {
           if (tr.hidden || !tr.dataset || !tr.dataset.path) continue;
+          rows.push([tr.getBoundingClientRect().top, tr]);
+        }
+        rows.sort((a, b) => a[0] - b[0]);
+        for (const [, tr] of rows) {
           const tds = tr.children;
-          for (let i = 0; i < tds.length && cx.length < 96; i++) { const r = tds[i].getBoundingClientRect(); if (r.width > 0 && r.height > 0) cx.push(note(tr.dataset.path) + ":" + i + "@" + ctr(tds[i])); }
+          for (let i = 0; i < tds.length && cx.length < 240; i++) {
+            const r = tds[i].getBoundingClientRect();
+            if (!(r.width > 0 && r.height > 0)) continue;
+            const x = r.x + r.width / 2, y = r.y + r.height / 2;
+            if (x < lft || x > rgt || y < top || y > bot) continue;   // scrolled out: not clickable, not published
+            cx.push(note(tr.dataset.path) + ":" + i + "@" + ctr(tds[i]));
+          }
         }
         return "[bce:" + nm(this.path) + "|ed=" + (e && this.table.tdOf(e.path, e.ci) ? note(e.path) + ":" + nm(e.col) + ":" + e.type : "-") + "|er=" + (e && e.err ? nm(e.err) : "-") +
           "|cf=" + (cellx.conflictOpen() ? 1 : 0) + "|st=" + [s.writes, s.zero, s.conflicts, s.undos, s.renames].join("/") + "|last=" + nm(s.last) +
