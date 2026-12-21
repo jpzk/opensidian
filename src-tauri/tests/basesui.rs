@@ -1160,3 +1160,174 @@ const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) {
     eprintln!("{out}");
     assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":6"), "{out}");
 }
+
+/* goal bases-p5: embeds (BASES-UI-32..35, FMT-43, SEM-19) — the table bound against a note scroller, the embed
+   object in bases.js (fence via bases_open_src, file via bases_open, this = host, Edit this block, depth cut, toggle),
+   and the JS fence scan that must count fences exactly as Rust's fence_span does */
+const EMBED_TESTS: &str = r###"
+var T = window.__osBasesTable, F = window.__osBasesFactory;
+var __n = 0, __fails = [], __done = false;
+const sleep = () => new Promise(r => setTimeout(r));
+const settle = async () => { for (let i = 0; i < 8; i++) await sleep(); };
+async function test(name, f) { try { await f(); __n++; } catch (e) { __fails.push(name + ": " + (e && e.message || e)); } }
+function eq(a, b, m) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || "") + " got " + JSON.stringify(a) + " want " + JSON.stringify(b)); }
+function ok(c, m) { if (!c) throw new Error(m || "assertion failed"); }
+const rect = (top, h) => () => ({ x: 0, y: top, top, left: 0, right: 800, bottom: top + h, width: 800, height: h });
+function backend(total) {
+  const q = (from, to) => {
+    const f = Math.min(from, total), t = Math.min(Math.max(to, f), total, f + 1000), lines = [];
+    for (let i = f; i < t; i++) lines.push({ k: "row", path: "n" + i + ".md", cells: [{ t: "link", v: "n" + i, path: "n" + i + ".md" }, { t: "text", v: String(i) }] });
+    return { count: total, headers: ["file name", "n"], columns: ["file.name", "note.n"], formula: [false, false], widths: [null, null],
+      total, from: f, lines, footer: null, view: "All", viewIx: 0, viewType: "table", missing: null, error: null };
+  };
+  return { q };
+}
+function mk(total) {
+  const be = backend(total), log = [];
+  const inv = async (cmd, a) => {
+    log.push([cmd, a]);
+    if (cmd === "bases_open" || cmd === "bases_open_src") { const m = { path: a.path, views: [{ name: "All", type: "table" }], notices: [], error: null, handle: a.handle || 40 + log.length, defGen: 0 }; if (a.from != null) m.q = be.q(a.from, a.to); return m; }
+    if (cmd === "bases_query") { const q = be.q(a.from, a.to); q.view = a.view || "All"; return q; }
+    if (cmd === "bases_close" || cmd === "bases_warm") return null;
+    if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
+    throw new Error("unexpected " + cmd);
+  };
+  const B = F({ X: { ItemView }, app: { viewRegistry }, inv, table: T });
+  return { B, log, be };
+}
+
+(async () => {
+await test("table in an embed: 5000 rows bound against the note scroller, <= 45 bound rows at every note scroll; off screen = none (UI-35, §4.6)", async () => {
+  const be = backend(5000), sc = new El("div"), host = new El("div"), fetches = [];
+  sc.getBoundingClientRect = rect(0, 1100);   // a tall note pane
+  let s = 0;
+  const t = T.create(host, { fetch: async (a, b) => { fetches.push([a, b]); return be.q(a, b); }, scroller: sc });
+  const view = host.children[0], tbody = view.byClass("bases-tbody")[0];
+  ok(view.classList.contains("is-embedded"), "embedded class (header not sticky, no inner scrollbar: bases.css)");
+  tbody.getBoundingClientRect = () => rect(300 - s, 5000 * 30)();   // the embed starts 300 px down the note
+  t.set(be.q(0, 120)); await settle();
+  let maxDom = 0;
+  for (const top of [0, 300, 1500, 40000, 149000, 151000, 60000, 0]) {
+    s = top; sc.fire("scroll"); await settle();
+    const st = t.stats(); maxDom = Math.max(maxDom, st.dom);
+    ok(st.dom <= 45, "bound rows " + st.dom + " at note scroll " + top);
+    const first = Math.max(0, Math.floor((top - 300) / 30));
+    if (top < 300 + 5000 * 30 - 1100) ok(tbody.children.some(n => !n.hidden && n.dataset.path === "n" + first + ".md"), "row " + first + " bound at " + top);
+  }
+  ok(maxDom >= 30, "fills the note pane " + maxDom);
+  eq(t.scrollTop(), 0, "the embed never scrolls itself");
+  ok(fetches.every(([a, b]) => b - a <= 140), "windowed fetches " + JSON.stringify(fetches.slice(0, 4)));
+  s = -200000; sc.fire("scroll"); await settle();   // the note scrolled far past the embed
+  eq(t.stats().dom, 0, "an embed off screen binds no row");
+  t.destroy();
+  eq((sc.h.scroll || []).length >= 1, true);
+});
+
+await test("```base fence embed: bases_open_src(host, nth), this = host note, toolbar, Edit this block, census [bemb:], dispose closes (UI-32/33, FMT-43, SEM-19)", async () => {
+  const { B, log } = mk(30);
+  const hostEl = new El("div"), sc = new El("div"), edits = [];
+  ok(B.embed.mount(hostEl, { fence: true, host: "n/h.md", nth: 1, scroller: sc }) === null, "Bases off: nothing mounted");
+  eq(log.filter(l => /^bases_open/.test(l[0])).length, 0, "off: no open");
+  await B.plugin.load(); await B.plugin.enable(); await settle();
+  const off = B.embed.mount(hostEl, { fence: true, host: "n/h.md", nth: 1, scroller: sc, editBlock: () => edits.push(1) });
+  await settle();
+  const o = log.find(l => l[0] === "bases_open_src");
+  ok(o && o[1].path === "n/h.md" && o[1].nth === 1, "opened from the note's fence " + JSON.stringify(o && o[1]));
+  eq(log.filter(l => l[0] === "bases_open").length, 0, "never as a .base file");
+  ok(hostEl.classList.contains("bases-embed") && hostEl.dataset.embed === "fence", "embed classes");
+  ok(hostEl.byClass("bases-toolbar").length === 1 && hostEl.byClass("bases-toolbar-views-menu").length === 1 && hostEl.byClass("bases-toolbar-sort-menu").length === 1, "full toolbar");
+  ok(hostEl.byClass("bases-tbody").length === 1, "rows rendered");
+  await B.touched(); await settle(); for (let i = 0; i < 4; i++) await settle();
+  const qs = log.filter(l => l[0] === "bases_query");
+  ok(qs.length >= 1 && qs.every(q => q[1].this === "n/h.md"), "this = host note on every query " + JSON.stringify(qs.map(q => q[1].this)));
+  const eb = hostEl.byClass("edit-block-button")[0];
+  ok(eb && eb.getAttribute("aria-label") === "Edit this block", "Edit this block button");
+  eb.fire("mousedown"); eq(edits, [1], "Edit this block puts the caret into the fence (editor.js Ed.cbEditBlock)");
+  const c = B.census();
+  ok(/\[bemb:fence\|n\/h\.md\|#1\|All\|30\|\d+\/\d+\|1\|ok\|/.test(c), "census " + c);
+  ok(!/\[bases:/.test(c) && !/\[btg:/.test(c), "an embed adds no leaf tokens");
+  off();
+  await settle();
+  ok(log.some(l => l[0] === "bases_close"), "dispose releases the handle");
+  eq(B.views.size, 0, "dispose leaves the live set");
+  eq(B.census(), "", "nothing left in the census");
+});
+
+await test("![[x.base#View]] embed: bases_open(base), that view, this = embedding note; a fence-less file embed has no Edit button (UI-34, SEM-19)", async () => {
+  const { B, log } = mk(12);
+  await B.plugin.load(); await B.plugin.enable();
+  const hostEl = new El("span");
+  const off = B.embed.mount(hostEl, { host: "a.md", base: "d/x.base", view: "Mine", scroller: new El("div") });
+  await settle();
+  const o = log.find(l => l[0] === "bases_open");
+  ok(o && o[1].path === "d/x.base" && o[1].view === "Mine", "opened the base with its view " + JSON.stringify(o && o[1]));
+  ok(log.filter(l => l[0] === "bases_query").every(q => q[1].this === "a.md" && q[1].view === "Mine"), "this = embedding note, view kept");
+  eq(hostEl.byClass("edit-block-button").length, 0, "no Edit this block on a file embed");
+  ok(/\[bemb:file\|a\.md\|d\/x\.base\|/.test(B.census()), "census file token");
+  off();
+});
+
+await test("SEM-19: recursion cut at depth 5 — an empty block, no open, no error; depth 4 still renders", async () => {
+  const { B, log } = mk(3);
+  await B.plugin.load(); await B.plugin.enable();
+  const chain = n => { let top = new El("div"), cur = top; for (let i = 0; i < n; i++) { const e = new El("div"); e.classList.add(i % 2 ? "markdown-embed" : "bases-embed"); cur.appendChild(e); cur = e; } const h = new El("div"); cur.appendChild(h); return h; };
+  const deep = chain(5);
+  const off = B.embed.mount(deep, { host: "a.md", base: "x.base", scroller: new El("div") });
+  await settle();
+  ok(typeof off === "function", "a dispose function");
+  ok(deep.classList.contains("is-cut") && deep.dataset.depth === "6" && deep.children.length === 0, "cut: empty");
+  eq(log.filter(l => /^bases_open/.test(l[0])).length, 0, "cut: nothing opened");
+  eq(B.embed.cut(), 1);
+  const d4 = chain(4);
+  const off4 = B.embed.mount(d4, { host: "a.md", base: "x.base", scroller: new El("div") });
+  await settle();
+  eq(d4.dataset.depth, "5", "depth 5 renders");
+  ok(!d4.classList.contains("is-cut") && log.some(l => l[0] === "bases_open"), "depth 5 opened");
+  off4();
+  ok(!__log.some(l => /^E /.test(l)), "no error logged " + JSON.stringify(__log.slice(-3)));
+});
+
+await test("fence scan = Rust fence_span (```/~~~, info exactly base, indent, unclosed stops)", async () => {
+  const { B } = mk(1);
+  const md = "intro line\r\n```js\r\nlet x = 1;\r\n```\r\n```base\r\nformulas:\r\n  me: 'this.file.basename'\r\n```\r\ntail ~~~ text\r\n~~~base\r\nviews: []\r\n~~~\r\n- item\r\n  ```base\r\n  views: []\r\n  ```\r\n```base x\r\nno\r\n```\r\n```base\r\nunclosed\r\n";
+  const f = B.embed.fences(md);
+  eq(f.map(x => x.line), [4, 9, 13], "fence lines");
+  eq(f[0].src, "formulas:\n  me: 'this.file.basename'", "inner source");
+  eq(f[2].src, "  views: []", "indented fence keeps its lines");
+  eq(B.embed.fences("```base\n```").map(x => x.src), [""], "empty fence");
+});
+
+await test("disabled again: no new embed mounts", async () => {
+  const { B } = mk(1);
+  await B.plugin.load(); await B.plugin.enable(); await B.plugin.disable();
+  eq(B.embed.mount(new El("div"), { host: "a.md", base: "x.base" }), null);
+  eq(B.embed.on(), false);
+});
+__done = true;
+})().catch(e => { __fails.push("harness: " + e); __done = true; });
+"###;
+
+#[test]
+fn bases_ui_embeds() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate(STUB);
+    if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
+    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
+        ctx.evaluate(&read(f));
+        if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
+    }
+    ctx.evaluate(r#"class ItemView { constructor(leaf) { this.leaf = leaf; this.containerEl = new El("div"); this.contentEl = new El("div"); } }
+const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) { this.viewByType[t] = f; }, unregisterView(t) { delete this.viewByType[t]; },
+  isExtensionRegistered(e) { return e in this.typeByExtension; }, registerExtensions(es, t) { for (const e of es) this.typeByExtension[e] = t; },
+  unregisterExtensions(es) { for (const e of es) delete this.typeByExtension[e]; }, getTypeByExtension(e) { return this.typeByExtension[e]; } };"#);
+    if let Some(e) = ctx.exception() { panic!("prelude: {}", e.to_str()); }
+    ctx.evaluate(EMBED_TESTS);
+    if let Some(e) = ctx.exception() { panic!("tests: {}", e.to_str()); }
+    for _ in 0..5000 {
+        if ctx.evaluate("__done").unwrap().to_str().as_str() == "true" { break; }
+        ctx.evaluate("__pump()");
+    }
+    let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
+    eprintln!("{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":6"), "{out}");
+}

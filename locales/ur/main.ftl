@@ -1205,3 +1205,4 @@ bases-cell-conflict = جب آپ خانے میں ترمیم کر رہے تھے ت
 bases-cell-keep-mine = میرا رکھیں
 bases-cell-take-theirs = ان کا لیں
 bases-cell-empty = خالی
+bases-edit-block = اس بلاک میں ترمیم کریں

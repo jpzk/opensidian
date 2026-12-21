@@ -1205,3 +1205,4 @@ bases-cell-conflict = Diese Notiz wurde auf dem Datenträger geändert, während
 bases-cell-keep-mine = Meine Version behalten
 bases-cell-take-theirs = Ihre Version übernehmen
 bases-cell-empty = Leer
+bases-edit-block = Diesen Block bearbeiten

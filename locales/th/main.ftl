@@ -1205,3 +1205,4 @@ bases-cell-conflict = โน้ตนี้เปลี่ยนบนดิส�
 bases-cell-keep-mine = เก็บของฉัน
 bases-cell-take-theirs = ใช้ของเขา
 bases-cell-empty = ว่าง
+bases-edit-block = แก้ไขบล็อกนี้

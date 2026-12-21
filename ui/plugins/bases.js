@@ -92,7 +92,13 @@
       constructor(leaf) {
         super(leaf);
         this.navigation = true; this.icon = "lucide-table";
-        this.path = null; this.file = null; this.handle = null; this.viewName = null;
+        this.initBody(null);
+      }
+      /* goal bases-p5: the body shared by the leaf view and the embeds (BasesEmbed below): header + toolbar, notice,
+         error banner and the renderer host. e = null (a leaf) or { scroller, view } (an embed: rows bound against
+         the note's scroller, BASES-UI-35) */
+      initBody(e) {
+        this.path = null; this.file = null; this.handle = null; this.viewName = e && e.view || null;
         this.meta = null; this.q = null; this.err = null; this.notice = null;
         this.firstMs = null; this.t0 = 0; this.seq = 0; this.busy = null; this.again = false;
         this.contentEl.classList.add("bases-view-content");
@@ -113,6 +119,7 @@
           onScrollIdle: () => changed(),
           edit: cellx ? cellx.hook(this) : null,
           editMoved: () => { if (cellx) cellx.moved(); },
+          scroller: e && e.scroller || null,   // an embed: the note scroller (BASES-UI-35)
         });
         this.buildToolbar();
         /* BASES-UI-18: right-click on a column header opens the header menu (cells: no menu here, P4) */
@@ -138,6 +145,8 @@
       }
       /* the formula editor panel (UI-42) for formula `name` */
       editFormula(name) { if (tbx) tbx.editFormula(this, name); }
+      /* the open call (an embedded fence overrides it: bases_open_src) */
+      openCmd(p, a) { return inv("bases_open", Object.assign({ path: p }, a)); }
       getViewType() { return VIEW; }
       getDisplayText() { return this.path ? stem(this.path) : "Bases"; }
       getIcon() { return this.icon; }
@@ -223,7 +232,7 @@
         let meta;
         // perf (goal bases-p2b): the first window rides on bases_open (q) — one IPC round trip before first rows
         const w = this.firstWindow(0), fw = { view: this.viewName || null, from: w[0], to: w[1], tz: tz() };
-        try { meta = await inv("bases_open", this.handle ? { path: p, handle: this.handle, ...fw } : { path: p, ...fw }); }
+        try { meta = await this.openCmd(p, this.handle ? { handle: this.handle, ...fw } : fw); }
         catch (e) { if (seq === this.seq) { this.path = p; this.setError({ banner: tx("bases-err-open", "This base could not be opened: " + errText(e), { error: errText(e) }) }); } return; }
         this.tm = { open: Math.round(now() - this.t0) };
         if (seq !== this.seq) return;
@@ -241,7 +250,7 @@
       }
       /* one window of the current view; the first window of a fresh result is sized from the viewport */
       ask(from, to, fresh) {
-        return inv("bases_query", { handle: this.handle, view: this.viewName || null, this: null, from, to, search: this.search || null, tz: tz(), fresh: !!fresh });
+        return inv("bases_query", { handle: this.handle, view: this.viewName || null, this: this.thisPath || null, from, to, search: this.search || null, tz: tz(), fresh: !!fresh });
       }
       async fetch(from, to) {
         if (!this.handle) return null;
@@ -289,7 +298,7 @@
         if (!this.path || !this.handle) return;
         const seq = this.seq;
         let meta;
-        try { meta = await inv("bases_open", { path: this.path, handle: this.handle }); } catch (e) { console.error("[bases] reapply:", e); return; }
+        try { meta = await this.openCmd(this.path, { handle: this.handle }); } catch (e) { console.error("[bases] reapply:", e); return; }
         if (seq !== this.seq) return;
         this.meta = meta; this.handle = meta.handle;
         this.reapplied = (this.reapplied || 0) + 1;
@@ -444,9 +453,116 @@
       }
     }
 
+
+    /* ---------------------------------------------------------------- embeds (goal bases-p5, SPEC §2.8)
+       BASES-UI-32 / FMT-43: a ```base fence renders as an interactive base (full toolbar) in live preview and reading;
+       its edits write back into THAT fence only (Rust bases_open_src: the fence-local D-3 writer, the text outside
+       byte-identical) and `this` is the host note (SEM-19). UI-33: "Edit this block" (live preview) puts the caret into
+       the fence, which then shows its source until the caret leaves (editor.js Ed.cbField). UI-34: ![[x.base]] = the
+       first view, ![[x.base#View]] = that view; `this` = the embedding note. UI-35: the block grows to its content (no
+       inner scrollbar, header not sticky); the rows are bound against the NOTE's scroller (§4.6), so a 5000-row embed
+       binds a viewport's worth. SEM-19 v2: recursion is cut at depth 5 (an empty block, no error). Never in source
+       mode (the callers render nothing there). Only while Bases is on: off = the fence stays code, the embed a link. */
+    const EMBED_DEPTH = 5;
+    const embedDepth = n => { let d = 0; for (let a = n; a; a = a.parentNode) if (a.classList && (a.classList.contains("bases-embed") || a.classList.contains("markdown-embed"))) d++; return d; };
+    let embedCut = 0;
+    class BasesEmbed {
+      /* o = { host: the embedding note (vault path, ".md"), fence: true + nth (the note's nth ```base fence, as Rust
+         counts them) | base: the .base path + view (#View or null), scroller: the note's scroll container,
+         editBlock: () => void (live preview only), depth: the nesting depth of the host element (1 = top level) } */
+      constructor(hostEl, o) {
+        this.leaf = null; this.emb = o; this.isEmbed = true;
+        this.thisPath = o.host || null;
+        this.containerEl = hostEl;
+        hostEl.classList.add("bases-embed");
+        hostEl.dataset.embed = o.fence ? "fence" : "file";
+        this.contentEl = el("div", "bases-view-content");
+        hostEl.appendChild(this.contentEl);
+        this.initBody({ scroller: o.scroller || null, view: o.view || null });
+        if (o.fence && typeof o.editBlock === "function") {
+          const b = el("div", "edit-block-button");
+          b.setAttribute("aria-label", tx("bases-edit-block", "Edit this block"));
+          b.title = b.getAttribute("aria-label");
+          b.tabIndex = 0; b.innerHTML = icon("code-2");
+          const go = e => { e.preventDefault(); e.stopPropagation(); try { o.editBlock(); } catch (x) { console.error("[bases] edit block:", x); } };
+          b.addEventListener("mousedown", go);
+          b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") go(e); });
+          hostEl.appendChild(b);
+          this.editBtn = b;
+        }
+      }
+      openCmd(p, a) {
+        if (this.emb.fence) return inv("bases_open_src", Object.assign({ path: this.emb.host, nth: this.emb.nth }, a));
+        return inv("bases_open", Object.assign({ path: p }, a));
+      }
+      open() { return this.load(this.emb.fence ? this.emb.host : this.emb.base); }
+      async renamed(to) {   // a fence's host (path = the note) or the embedded base was renamed
+        if (this.emb.fence) { this.emb.host = to; this.thisPath = to; }
+        this.path = to;
+        await this.reapply();
+      }
+      /* harness probe (phase basesui embed-* / basesperf embed): one token per embed
+         [bemb:<fence|file>|<host note>|<base path or #nth>|<view>|<count>|<bound rows>/<max bound>|<depth>|<ok|err>|xy=<x,y,w,h>|sb=<inner scroll px>|hd=<header position>] */
+      census() {
+        const nm = v => String(v == null ? "-" : v).replace(/[\[\]|,;\s]+/g, "_");
+        const s = this.table.stats();
+        const r = this.containerEl.getBoundingClientRect(), tv = this.table.el;
+        const sb = tv ? Math.max(0, tv.scrollHeight - tv.clientHeight) : 0;
+        let hp = "-"; try { const h = this.table.head; if (h && typeof getComputedStyle === "function") hp = getComputedStyle(h).position || "-"; } catch (_) {}
+        return "[bemb:" + (this.emb.fence ? "fence" : "file") + "|" + nm(this.emb.host) + "|" + nm(this.emb.fence ? "#" + this.emb.nth : this.emb.base) + "|" +
+          nm(this.q ? this.q.view : this.viewName) + "|" + (this.q ? this.q.count : -1) + "|" + s.dom + "/" + s.maxDom + "|" + (this.emb.depth || 1) + "|" +
+          (this.err ? "err" : "ok") + "|xy=" + [r.x, r.y, r.width, r.height].map(Math.round).join(",") + "|sb=" + sb + "|hd=" + hp + "]";
+      }
+      censusG() { return ""; }
+      censusC() { return ""; }
+      close() { return this.onClose(); }
+    }
+    for (const k of Object.getOwnPropertyNames(BasesView.prototype)) {
+      if (k === "constructor" || Object.prototype.hasOwnProperty.call(BasesEmbed.prototype, k)) continue;
+      Object.defineProperty(BasesEmbed.prototype, k, Object.getOwnPropertyDescriptor(BasesView.prototype, k));
+    }
+    /* mount an embed into hostEl (an empty element the caller owns). Returns the dispose function, or null when Bases
+       is off (the caller keeps its fallback: the fence as code, the embed as a link). Past EMBED_DEPTH: an empty block */
+    function mountEmbed(hostEl, o) {
+      if (!registered || !hostEl) return null;
+      const depth = Math.max(o.depth || 0, embedDepth(hostEl) + 1);
+      if (depth > EMBED_DEPTH) { hostEl.classList.add("bases-embed", "is-cut"); hostEl.dataset.depth = String(depth); embedCut++; return () => {}; }
+      const v = new BasesEmbed(hostEl, Object.assign({}, o, { depth }));
+      hostEl.dataset.depth = String(depth);
+      v.open().catch(e => console.error("[bases] embed:", e));
+      let gone = false;
+      return () => { if (gone) return; gone = true; v.close().catch(() => {}); try { v.contentEl.remove(); if (v.editBtn) v.editBtn.remove(); } catch (_) {} };
+    }
+    /* the ```base fences of a note as Rust's fence_span counts them (write.rs): the 0-based line of each opening
+       fence (``` or ~~~ after leading whitespace, info exactly "base", closed by the same run), its inner source */
+    function noteFences(text) {
+      const L = String(text || "").replace(/\r\n/g, "\n").split("\n"), out = [];
+      for (let i = 0; i < L.length;) {
+        const l = L[i].replace(/^\s+/, "");
+        const f = l.startsWith("```") ? "`" : l.startsWith("~~~") ? "~" : "";
+        if (!f) { i++; continue; }
+        const info = l.replace(new RegExp("^\\" + f + "+"), "").trim();
+        let j = -1;
+        for (let k = i + 1; k < L.length; k++) { const t = L[k].replace(/^\s+/, ""); if (t.startsWith(f.repeat(3)) && !t.trim().replace(new RegExp("^\\" + f + "+"), "")) { j = k; break; } }
+        if (j < 0) break;
+        if (info === "base") out.push({ line: i, src: L.slice(i + 1, j).join("\n") });
+        i = j + 1;
+      }
+      return out;
+    }
+    const embedApi = { mount: mountEmbed, fences: noteFences, depthMax: EMBED_DEPTH, on: () => registered, cut: () => embedCut };
     /* ---------------------------------------------------------------- live updates (§4.5) */
     let tTouch = 0;
+    /* an embed whose element left the document (its reading DOM was replaced, its tab closed) closes: handle released */
+    function gcEmbeds() {
+      for (const v of [...views]) {
+        if (!v.isEmbed) continue;
+        if (v.containerEl.isConnected) { v.wasIn = true; continue; }
+        if (v.wasIn) v.close().catch(() => {});
+      }
+    }
     function touched() {               // an in-app write (note save / create / delete / rename)
+      gcEmbeds();
       if (!views.size || tTouch) return;
       tTouch = setTimeout(() => { tTouch = 0; for (const v of [...views]) v.requery(true, false).catch(e => console.error("[bases] live:", e)); }, 60);
     }
@@ -470,6 +586,7 @@
     }
     let lastWarm = null;
     async function vaultChanged(c) {
+      gcEmbeds();
       if (c && !views.size) warmSoon(true);
       if (!views.size || !c) return;
       const f = c.files || {};
@@ -545,6 +662,7 @@
        and the clickable controls of the open toolbar menu (label = aria-label / name / text / placeholder; prefixes
        sel: <select> = <chosen option>, in: <input>, ta: <textarea>). Separate from [bst:] so that token keeps its shape. */
     const census = () => {
+      gcEmbeds();
       let t = "";
       for (const v of views) { const c = v.census(); if (c) t += " " + c; }
       for (const v of views) { try { const g = v.censusG && v.censusG(); if (g) t += " " + g; } catch (_) {} }
@@ -553,7 +671,7 @@
     };
     /* BASES-UI-4: a new base is written EMPTY (0 bytes); it opens as one table view of all files */
     const newFileText = () => "";
-    return { plugin, net, VIEW, BasesView, views, isRegistered: () => registered, touched, vaultChanged, netChanged, census, newFileText, tx };
+    return { plugin, net, VIEW, BasesView, views, isRegistered: () => registered, touched, vaultChanged, netChanged, census, newFileText, tx, embed: embedApi };
   }
 
   Object.defineProperty(window, "__osBasesFactory", { configurable: true, enumerable: false, writable: false, value: basesFactory });

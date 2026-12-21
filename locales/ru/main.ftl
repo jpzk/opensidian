@@ -1201,3 +1201,4 @@ bases-cell-conflict = Эта заметка изменилась на диске
 bases-cell-keep-mine = Оставить мою
 bases-cell-take-theirs = Взять их версию
 bases-cell-empty = Пусто
+bases-edit-block = Изменить этот блок

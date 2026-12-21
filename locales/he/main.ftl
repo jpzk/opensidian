@@ -1205,3 +1205,4 @@ bases-cell-conflict = הפתק הזה השתנה בדיסק בזמן שערכת 
 bases-cell-keep-mine = לשמור את שלי
 bases-cell-take-theirs = לקחת את שלהם
 bases-cell-empty = ריק
+bases-edit-block = עריכת הבלוק הזה

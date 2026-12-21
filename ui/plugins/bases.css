@@ -325,3 +325,24 @@ body.theme-light {
 .bases-cards-container > .bases-group-heading, .bases-list-container > .bases-group-heading {
   display: flex; align-items: flex-end; gap: 8px; padding: 0 0 6px; box-sizing: border-box;
 }
+
+/* embeds (goal bases-p5, BASES-UI-32..35): a ```base fence or ![[x.base]] / ![[x.base#View]] inside a note, in live
+   preview and reading. The block grows to its content: no inner vertical scrollbar, the header is not sticky, the NOTE
+   scrolls and the rows are bound against the note scroller (§4.6). Theme variables only (UI-36) */
+.bases-embed {
+  display: block; position: relative; margin: 0.5em 0; text-align: start; white-space: normal;
+  border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m, 8px);
+  background: var(--background-primary); color: var(--text-normal); font-size: var(--font-text-size, 16px);
+}
+.bases-embed > .bases-view-content { display: block; overflow: visible; }
+.bases-embed .bases-table-host { display: block; }
+.bases-embed .bases-view.is-embedded { flex: none; height: auto; min-height: 0; overflow-x: auto; overflow-y: hidden; border: 0; border-radius: 0; padding: 0; }
+.bases-embed .is-embedded .bases-thead, .bases-embed .is-embedded .bases-table-summary { position: static; }
+.bases-embed .edit-block-button {
+  position: absolute; top: 6px; inset-inline-end: 6px; z-index: 3; display: none; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 4px; color: var(--text-muted); cursor: pointer; background: var(--background-primary);
+}
+.bases-embed .edit-block-button svg { width: 16px; height: 16px; }
+.bases-embed:hover .edit-block-button, .bases-embed .edit-block-button:focus-visible { display: inline-flex; }
+.bases-embed .edit-block-button:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.bases-embed.is-cut { min-height: 0; border: 0; margin: 0; }

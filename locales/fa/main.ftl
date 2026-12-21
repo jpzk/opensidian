@@ -1205,3 +1205,4 @@ bases-cell-conflict = این یادداشت هنگام ویرایش خانه ت�
 bases-cell-keep-mine = نگه داشتن نسخهٔ من
 bases-cell-take-theirs = پذیرفتن نسخهٔ آن‌ها
 bases-cell-empty = خالی
+bases-edit-block = ویرایش این بلوک

@@ -1201,3 +1201,4 @@ bases-cell-conflict = 셀을 편집하는 동안 이 노트가 디스크에서 �
 bases-cell-keep-mine = 내 것 유지
 bases-cell-take-theirs = 상대 것 사용
 bases-cell-empty = 비어 있음
+bases-edit-block = 이 블록 편집

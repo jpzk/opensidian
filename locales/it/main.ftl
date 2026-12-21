@@ -1205,3 +1205,4 @@ bases-cell-conflict = Questa nota è cambiata sul disco mentre modificavi la cel
 bases-cell-keep-mine = Mantieni la mia
 bases-cell-take-theirs = Prendi la loro
 bases-cell-empty = Vuoto
+bases-edit-block = Modifica questo blocco

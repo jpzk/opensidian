@@ -1205,3 +1205,4 @@ bases-cell-conflict = تغيّرت هذه الملاحظة على القرص أ�
 bases-cell-keep-mine = الاحتفاظ بنسختي
 bases-cell-take-theirs = اعتماد نسختهم
 bases-cell-empty = فارغ
+bases-edit-block = تحرير هذه الكتلة

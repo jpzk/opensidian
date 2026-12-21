@@ -1205,3 +1205,4 @@ bases-cell-conflict = Catatan ini berubah di disk saat Anda menyunting sel.
 bases-cell-keep-mine = Pertahankan milik saya
 bases-cell-take-theirs = Ambil milik mereka
 bases-cell-empty = Kosong
+bases-edit-block = Edit blok ini

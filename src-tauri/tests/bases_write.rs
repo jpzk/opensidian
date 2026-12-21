@@ -14,7 +14,7 @@
 //!       key, in stock's key order (canonical re-render of both sides).
 //! `bases_write_forms`: the exact written bytes (golden strings).
 
-use opensidian_lib::bases::write::{apply, apply_fence, render_doc, semantic, EditOp, Scope, ViewRef, WriteError, V};
+use opensidian_lib::bases::write::{apply, apply_fence, fence_src, render_doc, semantic, EditOp, Scope, ViewRef, WriteError, V};
 use std::path::PathBuf;
 
 fn dir() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bases_uiw") }
@@ -323,4 +323,17 @@ fn bases_write_forms() {
     assert!(matches!(apply(B10, &[EditOp::Limit { view: ViewRef::at(3, "Gone"), limit: Some(1) }]), Err(WriteError::Dropped(_))));
     // invalid YAML → nothing written
     assert!(matches!(apply("views: [\n", &[EditOp::Limit { view: t1(), limit: Some(1) }]), Err(WriteError::Parse(_))));
+}
+
+/// goal bases-p5: the UI counts a note's ```base fences itself (bases.js noteFences: the embed's `nth`, live
+/// preview and reading). It must agree with fence_span, or an embed writes into the wrong fence (FMT-43). The same
+/// note and expectations are asserted on the JS side (tests/basesui.rs bases_ui_embeds "fence scan").
+#[test]
+fn bases_fence_count_matches_the_ui_scan() {
+    let md = "intro line\r\n```js\r\nlet x = 1;\r\n```\r\n```base\r\nformulas:\r\n  me: 'this.file.basename'\r\n```\r\ntail ~~~ text\r\n~~~base\r\nviews: []\r\n~~~\r\n- item\r\n  ```base\r\n  views: []\r\n  ```\r\n```base x\r\nno\r\n```\r\n```base\r\nunclosed\r\n";
+    assert_eq!(fence_src(md, 0).as_deref(), Some("formulas:\n  me: 'this.file.basename'\n"));
+    assert_eq!(fence_src(md, 1).as_deref(), Some("views: []\n"));
+    assert_eq!(fence_src(md, 2).as_deref(), Some("  views: []\n"));
+    assert_eq!(fence_src(md, 3), None, "```base x is not a base fence; an unclosed fence ends the scan");
+    assert_eq!(fence_src("```base\n```", 0).as_deref(), Some(""));
 }
