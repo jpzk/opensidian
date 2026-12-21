@@ -324,10 +324,23 @@
         const hd = [];
         for (const e of this.contentEl.querySelectorAll(".bases-thead .bases-td")) { const p = at(e); if (p) hd.push(nm(e.dataset.property || e.textContent) + "@" + p); }
         const mi = [], m = tbx && tbx.openMenu();
+        /* in view = the centre is inside the window and inside every clipping (overflow) ancestor up to the menu: a row
+           scrolled out of the property list is not published (geometry only — a greyed, pointer-events:none row still is) */
+        const hit = e => {
+          if (typeof getComputedStyle !== "function") return true;
+          const r = e.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+          if (cx < 0 || cy < 0 || cx > (window.innerWidth || 1e9) || cy > (window.innerHeight || 1e9)) return false;
+          for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) {
+            const cs = getComputedStyle(a);
+            if (cs && /(auto|scroll|hidden)/.test(String(cs.overflowY) + String(cs.overflowX))) { const q = a.getBoundingClientRect(); if (cx < q.left || cx > q.right || cy < q.top || cy > q.bottom) return false; }
+            if (m && a === m.dom) break;
+          }
+          return true;
+        };
         if (m && m.dom) {
           const sel = ".bases-toolbar-menu-item-name, .bases-toolbar-menu-item-icon, .text-icon-button, button, select, input, textarea, .clickable-icon, .bases-toolbar-section-header, .menu-item";
           for (const e of m.dom.querySelectorAll(sel)) {
-            const p = at(e); if (!p) continue;
+            const p = at(e); if (!p || !hit(e)) continue;   // in view only (not scrolled out of the list)
             const tag = e.tagName.toLowerCase();
             let l = e.getAttribute("aria-label") || "";
             if (tag === "select") l = "sel:" + (e.className.split(/\s+/).filter(k => k && k !== "dropdown")[0] || "select") + "=" + (e.selectedIndex >= 0 && e.options[e.selectedIndex] ? e.options[e.selectedIndex].textContent : "");

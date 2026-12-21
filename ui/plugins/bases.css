@@ -243,3 +243,9 @@ body.theme-light {
 .bases-search-row .search-input-container { flex: 1 1 auto; }
 .bases-search-row .search-input-container input { width: 100%; box-sizing: border-box; }
 .bases-search-count { color: var(--text-muted); font-size: var(--font-ui-small, 13px); white-space: nowrap; }
+/* properties picker (BASES-UI-12): the property list scrolls, Find or create stays on top and the actions
+   (Add formula / Hide all) stay at the bottom, always in view */
+.bases-toolbar-properties-menu .menu-scroll { display: flex; flex-direction: column; overflow: hidden; }
+.bases-toolbar-properties-menu .bases-toolbar-menu-container { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.bases-toolbar-properties-menu .bases-toolbar-items { flex: 1 1 auto; min-height: 0; overflow: hidden auto; }
+.bases-toolbar-properties-menu .bases-toolbar-menu-actions { flex: 0 0 auto; }
