@@ -384,7 +384,7 @@ pub struct Rendered {
     /// cards view with an `image:` property: the cover of each row (BASES-UI-27)
     pub covers: HashMap<String, Cover>,
     /// grouped view: one entry per group in table order (the `Line::Group`
-    /// order): its key value (Null = None), heading label and member row
+    /// order): whether it is the None group, heading label and member row
     /// paths in view-sort order. Kanban builds its columns from it
     /// (bases::kanban); the table output does not read it.
     pub groups: Vec<GroupKey>,
@@ -393,7 +393,8 @@ pub struct Rendered {
 /// one group of a grouped view (see `Rendered::groups`)
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupKey {
-    pub value: Value,
+    /// the None (null) group; kept as a flag so `Rendered` stays `Send` (Value holds Rc)
+    pub null: bool,
     /// the heading text after `<prop> = ` (`None` for the null group)
     pub label: String,
     pub rows: Vec<String>,
@@ -710,7 +711,7 @@ fn run_rows(q: &Q, def: &BaseDef, view: &View, rows: Vec<&str>, tz: &TimeZone, s
             for (k, members) in &groups {
                 let label = if k.is_null() { "None".to_string() } else { cell_text(&tz, k, pst) };
                 lines.push(Line::Group(format!("{gh} = {label}")));
-                gkeys.push(GroupKey { value: k.clone(), label: label.clone(), rows: members.iter().map(|&i| cells[i].0.clone()).collect() });
+                gkeys.push(GroupKey { null: k.is_null(), label: label.clone(), rows: members.iter().map(|&i| cells[i].0.clone()).collect() });
                 let sub: Vec<&(String, Vec<Value>, Vec<String>)> = members.iter().map(|&i| &cells[i]).collect();
                 if summarise { lines.push(Line::Summary(summary_row(&q, def, view, &columns, &sub))); }
                 for (p, _, txt) in sub { lines.push(Line::Row(p.clone(), txt.clone())); }

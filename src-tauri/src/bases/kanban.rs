@@ -66,7 +66,7 @@ pub fn drop_kind(prop: &str) -> DropKind {
 }
 
 fn key_of(g: &GroupKey) -> Option<String> {
-    if g.value.is_null() { None } else { Some(g.label.clone()) }
+    if g.null { None } else { Some(g.label.clone()) }
 }
 
 /// the Kanban board of `view` rendered as `r` (run_view of the same view)
