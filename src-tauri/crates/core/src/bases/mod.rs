@@ -41,8 +41,8 @@ mod tests {
     use super::query::{count_text, run_view, to_tsv, FileTable, VaultFile};
     use super::schema::parse_base;
 
-    macro_rules! case { ($id:literal) => { include_str!(concat!("../../tests/bases_corpus/cases/", $id, ".base")) }; }
-    macro_rules! fx { ($n:literal) => { (concat!("Fx/", $n, ".md"), &include_bytes!(concat!("../../tests/bases_corpus/vault/Fx/", $n, ".md"))[..]) }; }
+    macro_rules! case { ($id:literal) => { include_str!(concat!("../../../../tests/bases_corpus/cases/", $id, ".base")) }; }
+    macro_rules! fx { ($n:literal) => { (concat!("Fx/", $n, ".md"), &include_bytes!(concat!("../../../../tests/bases_corpus/vault/Fx/", $n, ".md"))[..]) }; }
 
     fn fx_table() -> FileTable {
         let files: Vec<VaultFile> = [fx!("fx01"), fx!("fx02"), fx!("fx03"), fx!("fx04"), fx!("fx05"), fx!("fx06"), fx!("fx07"), fx!("fx08"), fx!("fx09"), fx!("fx10")]

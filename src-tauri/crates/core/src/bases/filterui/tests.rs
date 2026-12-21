@@ -7,7 +7,7 @@
 use super::*;
 use crate::bases::write::{semantic, yaml_str, V};
 
-macro_rules! fx { ($n:literal) => { include_str!(concat!("../../../tests/fixtures/bases_uiw/", $n)) }; }
+macro_rules! fx { ($n:literal) => { include_str!(concat!("../../../../../tests/fixtures/bases_uiw/", $n)) }; }
 
 fn ty(p: &str) -> PType {
     match p {

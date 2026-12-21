@@ -16,6 +16,10 @@ path = "src/lib.rs"
 
 [dependencies]
 regex = "=1.13.2" # same pin as the desktop crate (already in Cargo.lock)
+# Bases P6: the bases engine (src/bases) moved here so crates/web reuses it. NO NEW CRATE: both are
+# already pinned by the desktop crate and in Cargo.lock; same versions + features (tzdb compiled in, no fs).
+jiff = { version = "=0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"] }
+icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
 pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] } # same version as the desktop crate (already in Cargo.lock); html = push_html, getopts (CLI only) left out
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] } # same pin + features as the desktop crate (already in Cargo.lock); preserve_order keeps types.json key order identical

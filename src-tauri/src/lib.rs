@@ -11,7 +11,7 @@
    it is tauri-free and a fuzz target needs it. */
 #![deny(unused_must_use)]
 
-pub mod bases;
+pub use opensidian_core::bases; // Bases P6: engine moved to crates/core (shared with crates/web, not forked); path unchanged
 pub mod canvasfs;
 pub use opensidian_core::datefmt; // moved to crates/core (wasm item 5); path unchanged
 pub use opensidian_core::graphq; // moved to crates/core (wasm item 5); path unchanged

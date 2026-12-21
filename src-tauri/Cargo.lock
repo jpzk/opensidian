@@ -2585,6 +2585,8 @@ dependencies = [
 name = "opensidian-core"
 version = "0.9.9"
 dependencies = [
+ "icu_normalizer",
+ "jiff 0.2.46",
  "miniz_oxide 0.9.1",
  "pulldown-cmark",
  "regex",

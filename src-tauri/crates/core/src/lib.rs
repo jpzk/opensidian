@@ -15,6 +15,7 @@ pub mod b64;
 pub mod bookmarks;
 pub mod callout;
 pub mod clock;
+pub mod bases;
 pub mod canvas;
 pub mod datefmt;
 pub mod drop;
