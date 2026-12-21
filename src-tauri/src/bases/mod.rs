@@ -12,6 +12,7 @@
 
 pub mod collate;
 pub mod expr;
+pub mod filterui;
 pub mod html;
 pub mod jsnum;
 pub mod query;
