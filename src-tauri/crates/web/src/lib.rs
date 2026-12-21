@@ -26,6 +26,8 @@ pub mod drop;
 pub mod embeds;
 pub mod filehist;
 pub mod table;
+#[cfg(debug_assertions)]
+pub mod selftest;
 #[cfg(target_arch = "wasm32")]
 mod opfs;
 

@@ -315,3 +315,4 @@ Native init scripts the web build does not have (no command involved):
 Not tauri commands (no desktop twin), so not counted above:
 
 - drop_into {dir, ticket}: an OS file drop on a file-explorer folder row lands the staged files in that folder (web-drop, `docs/web/drop.md`). Its staging half is the wasm export `drop_stage`; `attach_files` consumes the same tickets for the editor and canvas.
+- bases_selftest {prefix?}: DEBUG BUILDS ONLY (`scripts/web-build.sh --debug`; `#[cfg(debug_assertions)]`, absent from release). Runs the Bases §6.1 conformance runner (`opensidian_core::bases::corpus`, the same code as the desktop `tests/bases_corpus.rs`) in the browser over the corpus that `crates/web/build.rs` embeds (`tests/bases_corpus`: INDEX, vault, `cases/0*`, `overrides/0*`). `prefix` "0" (default) = the 124 fmt cases (SPEC §5 P6 acceptance 2). Returns `{total, passed, failed: [{id, diff}], files}`.

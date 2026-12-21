@@ -13,6 +13,7 @@
 pub mod cmd;
 pub mod cmdedit;
 pub mod collate;
+pub mod corpus;
 pub mod expr;
 pub mod filterui;
 pub mod html;

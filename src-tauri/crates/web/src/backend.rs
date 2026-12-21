@@ -993,6 +993,9 @@ impl Backend {
             "filehist_clear" => self.hist_on().await?.clear().await.map(|_| Value::Null),
             // Bases P6 (crate::bases): the 19 desktop bases_* commands, one implementation with the desktop (core bases)
             "bases_cell" | "bases_close" | "bases_create" | "bases_csv" | "bases_csv_export" | "bases_edit" | "bases_filter_convert" | "bases_filter_rows" | "bases_formula_check" | "bases_list" | "bases_net_get" | "bases_net_set" | "bases_new_item" | "bases_open" | "bases_open_src" | "bases_query" | "bases_summary_preview" | "bases_view_conf" | "bases_warm" => self.bases_call(cmd, args).await,
+            // Bases P6 acceptance 2: debug builds only (crate::selftest); web-only, not a desktop command
+            #[cfg(debug_assertions)]
+            "bases_selftest" => crate::selftest::bases_selftest(args),
             _ => Err(format!("not implemented on web yet: {cmd}")),
         }
     }
