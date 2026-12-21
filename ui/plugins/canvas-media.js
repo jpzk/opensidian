@@ -50,8 +50,8 @@
     for (const d of paths) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); s.appendChild(p); }
     return s;
   }
-  const fileIcon = () => icon("cvm-file-icon", ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5"]);
-  const warnIcon = () => icon("cvm-warn-icon", ["M12 3 2 21h20z", "M12 10v5", "M12 18h.01"]);
+  const fileIcon = () => icon("cvm-file-icon", lucidePaths("file"));
+  const warnIcon = () => icon("cvm-warn-icon", lucidePaths("triangle-alert"));
 
   const css = mk("style");
   css.textContent =
@@ -95,7 +95,7 @@
     node._cvmSeq = (node._cvmSeq || 0) + 1;
     node._cvmCtx = ctx;
     nodes.set(node.containerEl, node);
-    node.containerEl.classList.remove("cvm-pdf-card");
+    node.containerEl.classList.remove("cvm-pdf-card", "cc-img", "cc-media");   // #608 review: missing / PDF / canvas-preview painters skip cc.file, drop a stale image/media mark
     wire(node);
     if (!p) { node._cvm = null; return false; }
     const tracked = ext === "md" || ext === "canvas" || IMG.has(ext);

@@ -1,0 +1,12 @@
+file name	lj	lj0
+fx01	3 | 1 | 2	Cannot call function "join", not enough arguments.
+fx02		Cannot call function "join", not enough arguments.
+fx03		
+fx04	x | y | 3 | true	Cannot call function "join", not enough arguments.
+fx05	Cannot find function "join" on type String	Cannot find function "join" on type String
+fx06	1, 2 | 3	Cannot call function "join", not enough arguments.
+fx07	b | a | B | A | 10 | 9	Cannot call function "join", not enough arguments.
+fx08		
+fx09		
+fx10		
+fx11		

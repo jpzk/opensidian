@@ -1,0 +1,17 @@
+# top comment
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  dbl: "num * 2"
+x_unknown: keep me
+views:
+  - type: table
+    name: T1
+    order:
+      - file.name
+      - num
+      - str
+      - ok
+    # view comment
+    x_view_unknown: 1

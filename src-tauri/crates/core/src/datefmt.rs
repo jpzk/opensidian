@@ -69,11 +69,11 @@ pub fn render(fmt: Option<&str>, default: &str, t: &Tm) -> String {
     }
 }
 
-const MONTHS: [&str; 12] = [
+pub const MONTHS: [&str; 12] = [
     "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
     "November", "December",
 ];
-const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+pub const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAYS_MIN: [&str; 7] = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 fn is_lt(c: char) -> bool {
@@ -103,12 +103,12 @@ fn ord(n: i64) -> String {
     format!("{n}{suf}")
 }
 
-fn leap(y: i64) -> bool {
+pub fn leap(y: i64) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }
 
 /// days since 1970-01-01, proleptic Gregorian (Howard Hinnant's days_from_civil)
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -119,7 +119,7 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 }
 
 /// 0 = Sunday
-fn weekday(y: i64, m: u32, d: u32) -> i64 {
+pub fn weekday(y: i64, m: u32, d: u32) -> i64 {
     (days_from_civil(y, m, d) + 4).rem_euclid(7)
 }
 
@@ -128,19 +128,19 @@ fn day_of_year(y: i64, m: u32, d: u32) -> i64 {
 }
 
 /// moment firstWeekOffset(year, dow, doy)
-fn first_week_offset(y: i64, dow: i64, doy: i64) -> i64 {
+pub fn first_week_offset(y: i64, dow: i64, doy: i64) -> i64 {
     let fwd = 7 + dow - doy;
     let fwdlw = (7 + weekday(y, 1, fwd as u32) - dow) % 7;
     -fwdlw + fwd - 1
 }
 
-fn weeks_in_year(y: i64, dow: i64, doy: i64) -> i64 {
+pub fn weeks_in_year(y: i64, dow: i64, doy: i64) -> i64 {
     let days = if leap(y) { 366 } else { 365 };
     (days - first_week_offset(y, dow, doy) + first_week_offset(y + 1, dow, doy)) / 7
 }
 
 /// moment weekOfYear -> (week, weekYear)
-fn week_of_year(t: &Tm, dow: i64, doy: i64) -> (i64, i64) {
+pub fn week_of_year(t: &Tm, dow: i64, doy: i64) -> (i64, i64) {
     let off = first_week_offset(t.y, dow, doy);
     let week = (day_of_year(t.y, t.mo, t.d) - off - 1).div_euclid(7) + 1;
     if week < 1 {
@@ -178,7 +178,7 @@ fn long_date(tok: &str) -> Option<&'static str> {
 }
 
 /// length of a bracket literal "[...]" starting at i (no '[' inside), if any
-fn bracket_at(c: &[char], i: usize) -> Option<usize> {
+pub fn bracket_at(c: &[char], i: usize) -> Option<usize> {
     if c[i] != '[' {
         return None;
     }
@@ -213,7 +213,7 @@ fn long_tok_at(c: &[char], i: usize) -> usize {
 }
 
 /// moment expandFormat: replace long-date tokens until none is left (<= 6 passes)
-fn expand(fmt: &str) -> String {
+pub fn expand(fmt: &str) -> String {
     let mut s = fmt.to_string();
     for _ in 0..6 {
         let c: Vec<char> = s.chars().collect();
@@ -251,7 +251,7 @@ fn expand(fmt: &str) -> String {
 
 /// Length of the formattingTokens alternative (minus the bracket/backslash
 /// parts) matching at i, or 0 if nothing matches (a line terminator).
-fn tok_at(c: &[char], i: usize) -> usize {
+pub fn tok_at(c: &[char], i: usize) -> usize {
     let at = |k: usize| c.get(i + k).copied();
     let ch = c[i];
     match ch {

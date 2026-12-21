@@ -49,6 +49,18 @@ pub const UNSUPPORTED: &[&str] = &[
     "media_read", "media_rename",
     // the intro-screen recent list: the picker never shows on web (pick_vault guard)
     "recent_vaults",
+    // develop -> goal/wasm-rb merge (goal bases-p6, 2026-12-21): desktop commands added on develop since 0.9.9
+    // that the web build does not serve yet. Every UI caller catches the rejection (or the feature is off):
+    // Bases (P2..P5, behind the os-bases core-plugin toggle, default OFF; the P6 web backend ports these),
+    "bases_cell", "bases_close", "bases_create", "bases_csv", "bases_csv_export", "bases_edit",
+    "bases_filter_convert", "bases_filter_rows", "bases_formula_check", "bases_list", "bases_net_get",
+    "bases_net_set", "bases_new_item", "bases_open", "bases_open_src", "bases_query", "bases_summary_preview",
+    "bases_view_conf", "bases_warm",
+    // #611 Make a copy / Show in system explorer / Open in default app, #626 explorer sort times (the explorer
+    // falls back to name order), #606 Excalidraw export font, #634 PDF export (native save dialog)
+    "copy_file", "file_reveal", "file_open_default", "explorer_times", "excal_font", "export_pdf",
+    // Templates / Templater (desktop src/tpl + tplcmd.rs, not in crates/core yet)
+    "tpl_list", "tpl_render", "tpl_apply_ops", "tpl_templater_import", "tpl_trigger",
 ];
 
 /// Desktop lifecycle hooks / probes: on web they resolve with the value the
@@ -62,6 +74,8 @@ pub const NOOP: &[&str] = &[
     "mac_chrome_probe",
     // goal wasm-wsm: the zoom level the app STARTS at = the same idle value as `zoom` (the browser owns zoom)
     "zoom_get",
+    // #643 the OS colour scheme the backend read (Linux portal): null on web = no answer, the media query decides
+    "os_color_scheme",
 ];
 
 pub const UNSUPPORTED_PREFIX: &str = "unsupported on web: ";
@@ -95,8 +109,8 @@ mod tests {
     use super::*;
     #[test]
     fn classes_are_disjoint_and_complete() {
-        assert_eq!(UNSUPPORTED.len(), 78); // 65 + the four update commands of develop #532/#545 (native-only) + the four 0.9.9 intro-screen vault commands (#577) + 14 reclassified by goal wasm-wsm - 9 ported by goal wasm-gaps (themes/snippets 8, paste_image)
-        assert_eq!(NOOP.len(), 24); // + mac_chrome_probe (0.9.9 #409 test hook) + zoom_get (goal wasm-wsm)
+        assert_eq!(UNSUPPORTED.len(), 108); // 78 (as of the 0.9.9 merge + wasm-gaps) + 30 develop commands of the bases-p6 develop merge (19 bases, 6 file/export, 5 tpl); before: 65 + the four update commands of develop #532/#545 (native-only) + the four 0.9.9 intro-screen vault commands (#577) + 14 reclassified by goal wasm-wsm - 9 ported by goal wasm-gaps (themes/snippets 8, paste_image)
+        assert_eq!(NOOP.len(), 25); // + os_color_scheme (#643, bases-p6 develop merge) + mac_chrome_probe (0.9.9 #409 test hook) + zoom_get (goal wasm-wsm)
         for c in UNSUPPORTED {
             assert!(!NOOP.contains(c), "{c} in both");
             assert!(noop(c).is_none());

@@ -1,0 +1,2 @@
+file name	g00157	g00158	g00159	g00160	g00161	g00162	g00163	g00164	g00165	g00166	g00167	g00168
+fx01	1.5		0		Invalid operator between List and Number	10	Cannot find function "isEmpty" on type Boolean	Type error in "max", parameter "inputs". Expected Number, given List.	Cannot find function "split" on type Number	[ ]	2	0.1

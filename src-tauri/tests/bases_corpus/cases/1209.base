@@ -1,0 +1,12 @@
+filters:
+  and:
+    - file.name == "fx01"
+formulas:
+  dbl: num * 2
+  c: if(ok, "a", "b")
+views:
+  - type: table
+    name: V
+    order:
+      - file.name
+      - formula.dbl

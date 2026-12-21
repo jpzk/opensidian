@@ -1,0 +1,12 @@
+# corpus case 146. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  errmix: 'if(ok, num.lower(), "fine")'
+views:
+  - type: table
+    name: Case 146
+    order:
+      - file.name
+      - formula.errmix

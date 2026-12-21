@@ -1,0 +1,895 @@
+{
+  "nfiles": 341,
+  "ops": {
+    "text": [
+      "is",
+      "is not",
+      "starts with",
+      "ends with",
+      "is empty",
+      "contains",
+      "contains any of",
+      "contains all of",
+      "does not start with",
+      "does not end with",
+      "is not empty",
+      "does not contain",
+      "does not contain any of",
+      "does not contain all of"
+    ],
+    "number": [
+      "=",
+      "≠",
+      "<",
+      "≤",
+      ">",
+      "≥",
+      "is empty",
+      "is not empty"
+    ],
+    "date": [
+      "on",
+      "not on",
+      "before",
+      "on or before",
+      "after",
+      "on or after",
+      "is empty",
+      "is not empty"
+    ],
+    "datetime": [],
+    "list": [
+      "is exactly",
+      "is not exactly",
+      "is empty",
+      "contains",
+      "contains any of",
+      "contains all of",
+      "is not empty",
+      "does not contain",
+      "does not contain any of",
+      "does not contain all of"
+    ],
+    "checkbox": [
+      "is",
+      "is not"
+    ],
+    "file": [
+      "links to",
+      "in folder",
+      "has tag",
+      "has property",
+      "does not link to",
+      "is not in folder",
+      "does not have tag",
+      "does not have property"
+    ]
+  },
+  "tz": {
+    "before": "undefined",
+    "off0": 0,
+    "offMar30": -60,
+    "offMar31": -120,
+    "offOct27": -60,
+    "str": "Sun Mar 31 2024 12:00:00 GMT+0200 (Central European Summer Time)",
+    "intl": "Europe/Berlin"
+  },
+  "steps": [
+    {
+      "name": "OPS-text",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "nrows": 2,
+      "prop": "str",
+      "op0": "contains",
+      "row": "wherestrcontainso",
+      "ops": [
+        "is",
+        "is not",
+        "starts with",
+        "ends with",
+        "is empty",
+        "contains",
+        "contains any of",
+        "contains all of",
+        "does not start with",
+        "does not end with",
+        "is not empty",
+        "does not contain",
+        "does not contain any of",
+        "does not contain all of"
+      ],
+      "r": "str | contains | 14",
+      "disk": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "OPS-number",
+      "before": "filters:\n  and:\n    - 'num > 5'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "nrows": 2,
+      "prop": "num",
+      "op0": ">",
+      "row": "wherenum>",
+      "ops": [
+        "=",
+        "≠",
+        "<",
+        "≤",
+        ">",
+        "≥",
+        "is empty",
+        "is not empty"
+      ],
+      "r": "num | > | 8",
+      "disk": "filters:\n  and:\n    - 'num > 5'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "OPS-date",
+      "before": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "nrows": 2,
+      "prop": "day",
+      "op0": "before",
+      "row": "wheredaybefore",
+      "ops": [
+        "on",
+        "not on",
+        "before",
+        "on or before",
+        "after",
+        "on or after",
+        "is empty",
+        "is not empty"
+      ],
+      "r": "day | before | 8",
+      "disk": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "OPS-datetime",
+      "before": "filters:\n  and:\n    - 'ts < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "nrows": 2,
+      "prop": "ts",
+      "op0": "",
+      "row": "wheretsts < \"2024-06-01\"",
+      "ops": [],
+      "r": "ts |  | 0",
+      "disk": "filters:\n  and:\n    - 'ts < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "OPS-list",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "nrows": 2,
+      "prop": "tags",
+      "op0": "contains",
+      "row": "wheretagscontainsa",
+      "ops": [
+        "is exactly",
+        "is not exactly",
+        "is empty",
+        "contains",
+        "contains any of",
+        "contains all of",
+        "is not empty",
+        "does not contain",
+        "does not contain any of",
+        "does not contain all of"
+      ],
+      "r": "tags | contains | 10",
+      "disk": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "OPS-checkbox",
+      "before": "filters:\n  and:\n    - 'ok == true'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "nrows": 2,
+      "prop": "ok",
+      "op0": "is",
+      "row": "whereokis",
+      "ops": [
+        "is",
+        "is not"
+      ],
+      "r": "ok | is | 2",
+      "disk": "filters:\n  and:\n    - 'ok == true'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "OPS-file",
+      "before": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "nrows": 2,
+      "prop": "file",
+      "op0": "in folder",
+      "row": "wherefilein folder",
+      "ops": [
+        "links to",
+        "in folder",
+        "has tag",
+        "has property",
+        "does not link to",
+        "is not in folder",
+        "does not have tag",
+        "does not have property"
+      ],
+      "r": "file | in folder | 8",
+      "disk": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "SEL-text-is",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherestriso",
+      "rhs": [],
+      "r": "ok is",
+      "disk": "filters:\n  and:\n    - str == \"o\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-is not",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherestris noto",
+      "rhs": [],
+      "r": "ok is not",
+      "disk": "filters:\n  and:\n    - str != \"o\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-starts with",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherestrstarts witho",
+      "rhs": [],
+      "r": "ok starts with",
+      "disk": "filters:\n  and:\n    - str.startsWith(\"o\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-ends with",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherestrends witho",
+      "rhs": [],
+      "r": "ok ends with",
+      "disk": "filters:\n  and:\n    - str.endsWith(\"o\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-is empty",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherestris empty",
+      "rhs": [],
+      "r": "ok is empty",
+      "disk": "filters:\n  and:\n    - str.isEmpty()\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-contains",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherestrcontainso",
+      "rhs": [],
+      "r": "ok contains",
+      "disk": "filters:\n  and:\n    - str.contains(\"o\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-contains any of",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherestrcontains any ofo",
+      "rhs": [],
+      "r": "ok contains any of",
+      "disk": "filters:\n  and:\n    - str.containsAny(\"o\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-contains all of",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherestrcontains all ofo",
+      "rhs": [],
+      "r": "ok contains all of",
+      "disk": "filters:\n  and:\n    - str.containsAll(\"o\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-does not start with",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherestrdoes not start witho",
+      "rhs": [],
+      "r": "ok does not start with",
+      "disk": "filters:\n  and:\n    - '!str.startsWith(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-does not end with",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "gone",
+      "rhs": [],
+      "r": "ok does not end with",
+      "disk": "filters:\n  and:\n    - str.contains(\"o\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-text-is not empty",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "gone",
+      "rhs": [],
+      "r": "ok is not empty",
+      "disk": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "SEL-text-does not contain",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "gone",
+      "rhs": [],
+      "r": "ok does not contain",
+      "disk": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "SEL-text-does not contain any of",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "gone",
+      "rhs": [],
+      "r": "ok does not contain any of",
+      "disk": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "SEL-text-does not contain all of",
+      "before": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "gone",
+      "rhs": [],
+      "r": "ok does not contain all of",
+      "disk": "filters:\n  and:\n    - 'str.contains(\"o\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "SEL-number-=",
+      "before": "filters:\n  and:\n    - 'num > 5'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherenum=",
+      "rhs": [
+        "number:5"
+      ],
+      "r": "ok =",
+      "disk": "filters:\n  and:\n    - num == 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-number-≠",
+      "before": "filters:\n  and:\n    - num > 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherenum≠",
+      "rhs": [
+        "number:5"
+      ],
+      "r": "ok ≠",
+      "disk": "filters:\n  and:\n    - num != 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-number-<",
+      "before": "filters:\n  and:\n    - num > 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherenum<",
+      "rhs": [
+        "number:5"
+      ],
+      "r": "ok <",
+      "disk": "filters:\n  and:\n    - num < 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-number-≤",
+      "before": "filters:\n  and:\n    - num > 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherenum≤",
+      "rhs": [
+        "number:5"
+      ],
+      "r": "ok ≤",
+      "disk": "filters:\n  and:\n    - num <= 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-number->",
+      "before": "filters:\n  and:\n    - num > 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherenum>",
+      "rhs": [
+        "number:5"
+      ],
+      "r": "ok >",
+      "disk": "filters:\n  and:\n    - num > 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "SEL-number-≥",
+      "before": "filters:\n  and:\n    - num > 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherenum≥",
+      "rhs": [
+        "number:5"
+      ],
+      "r": "ok ≥",
+      "disk": "filters:\n  and:\n    - num >= 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-number-is empty",
+      "before": "filters:\n  and:\n    - num > 5\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherenumis empty",
+      "rhs": [],
+      "r": "ok is empty",
+      "disk": "filters:\n  and:\n    - num.isEmpty()\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-number-is not empty",
+      "before": "filters:\n  and:\n    - 'num > 5'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherenumis not empty",
+      "rhs": [],
+      "r": "ok is not empty",
+      "disk": "filters:\n  and:\n    - \"!num.isEmpty()\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-date-on",
+      "before": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheredayon",
+      "rhs": [
+        "date:2024-06-01"
+      ],
+      "r": "ok on",
+      "disk": "filters:\n  and:\n    - day == \"2024-06-01\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-date-not on",
+      "before": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheredaynot on",
+      "rhs": [
+        "date:2024-06-01"
+      ],
+      "r": "ok not on",
+      "disk": "filters:\n  and:\n    - day != \"2024-06-01\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-date-before",
+      "before": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheredaybefore",
+      "rhs": [
+        "date:2024-06-01"
+      ],
+      "r": "ok before",
+      "disk": "filters:\n  and:\n    - day < \"2024-06-01\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-date-on or before",
+      "before": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheredayon or before",
+      "rhs": [
+        "date:2024-06-01"
+      ],
+      "r": "ok on or before",
+      "disk": "filters:\n  and:\n    - day <= \"2024-06-01\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-date-after",
+      "before": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheredayafter",
+      "rhs": [
+        "date:2024-06-01"
+      ],
+      "r": "ok after",
+      "disk": "filters:\n  and:\n    - day > \"2024-06-01\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-date-on or after",
+      "before": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheredayon or after",
+      "rhs": [
+        "date:2024-06-01"
+      ],
+      "r": "ok on or after",
+      "disk": "filters:\n  and:\n    - day >= \"2024-06-01\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-date-is empty",
+      "before": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheredayis empty",
+      "rhs": [],
+      "r": "ok is empty",
+      "disk": "filters:\n  and:\n    - day.isEmpty()\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-date-is not empty",
+      "before": "filters:\n  and:\n    - 'day < \"2024-06-01\"'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheredayis not empty",
+      "rhs": [],
+      "r": "ok is not empty",
+      "disk": "filters:\n  and:\n    - \"!day.isEmpty()\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-is exactly",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheretagsis exactlya",
+      "rhs": [],
+      "r": "ok is exactly",
+      "disk": "filters:\n  and:\n    - tags == \"a\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-is not exactly",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheretagsis not exactlya",
+      "rhs": [],
+      "r": "ok is not exactly",
+      "disk": "filters:\n  and:\n    - tags != \"a\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-is empty",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheretagsis empty",
+      "rhs": [],
+      "r": "ok is empty",
+      "disk": "filters:\n  and:\n    - tags.isEmpty()\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-contains",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheretagscontainsa",
+      "rhs": [],
+      "r": "ok contains",
+      "disk": "filters:\n  and:\n    - tags.contains(\"a\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-contains any of",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheretagscontains any ofa",
+      "rhs": [],
+      "r": "ok contains any of",
+      "disk": "filters:\n  and:\n    - tags.containsAny(\"a\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-contains all of",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheretagscontains all ofa",
+      "rhs": [],
+      "r": "ok contains all of",
+      "disk": "filters:\n  and:\n    - tags.containsAll(\"a\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-is not empty",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheretagsis not empty",
+      "rhs": [],
+      "r": "ok is not empty",
+      "disk": "filters:\n  and:\n    - \"!tags.isEmpty()\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-does not contain",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheretagsdoes not containa",
+      "rhs": [],
+      "r": "ok does not contain",
+      "disk": "filters:\n  and:\n    - '!tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-does not contain any of",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wheretagsdoes not contain any ofa",
+      "rhs": [],
+      "r": "ok does not contain any of",
+      "disk": "filters:\n  and:\n    - '!tags.containsAny(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-list-does not contain all of",
+      "before": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "gone",
+      "rhs": [],
+      "r": "ok does not contain all of",
+      "disk": "filters:\n  and:\n    - 'tags.contains(\"a\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "SEL-checkbox-is",
+      "before": "filters:\n  and:\n    - 'ok == true'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "whereokis",
+      "rhs": [
+        "checkbox:on"
+      ],
+      "r": "ok is",
+      "disk": "filters:\n  and:\n    - ok == true\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-checkbox-is not",
+      "before": "filters:\n  and:\n    - 'ok == true'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "whereokis not",
+      "rhs": [
+        "checkbox:on"
+      ],
+      "r": "ok is not",
+      "disk": "filters:\n  and:\n    - ok != true\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-file-links to",
+      "before": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherefilelinks to",
+      "rhs": [
+        "text:Fx"
+      ],
+      "r": "ok links to",
+      "disk": "filters:\n  and:\n    - file.hasLink(\"Fx\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-file-in folder",
+      "before": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherefilein folder",
+      "rhs": [
+        "text:Fx"
+      ],
+      "r": "ok in folder",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-file-has tag",
+      "before": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherefilehas tagFx",
+      "rhs": [],
+      "r": "ok has tag",
+      "disk": "filters:\n  and:\n    - file.hasTag(\"Fx\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-file-has property",
+      "before": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherefilehas property",
+      "rhs": [],
+      "r": "ok has property",
+      "disk": "filters:\n  and:\n    - file.hasProperty(\"Fx\")\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-file-does not link to",
+      "before": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherefiledoes not link to",
+      "rhs": [
+        "text:Fx"
+      ],
+      "r": "ok does not link to",
+      "disk": "filters:\n  and:\n    - '!file.hasLink(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-file-is not in folder",
+      "before": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherefileis not in folder",
+      "rhs": [
+        "text:Fx"
+      ],
+      "r": "ok is not in folder",
+      "disk": "filters:\n  and:\n    - '!file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-file-does not have tag",
+      "before": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherefiledoes not have tagFx",
+      "rhs": [],
+      "r": "ok does not have tag",
+      "disk": "filters:\n  and:\n    - '!file.hasTag(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "SEL-file-does not have property",
+      "before": "filters:\n  and:\n    - 'file.inFolder(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "row": "wherefiledoes not have property",
+      "rhs": [],
+      "r": "ok does not have property",
+      "disk": "filters:\n  and:\n    - '!file.hasProperty(\"Fx\")'\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - str\n      - num\n",
+      "same": false
+    },
+    {
+      "name": "DROP-open-only",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "nrows": 2,
+      "r": "opened",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "same": true
+    },
+    {
+      "name": "DROP-opmenu-esc",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "r": "opmenu+esc",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "same": true
+    },
+    {
+      "name": "W17-addfilter",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "nadd": 2,
+      "d1": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "newrow": "<div class=\"filter-row\"><span class=\"conjunction\">and</span><div class=\"filter-statement\"><div class=\"filter-expression metadata-property has-focus\"><div class=\"filter-lhs-container\"><div class=\"combobox-button filter-property-select has-focus\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"\"><svg/></div><div class=\"combobox-button-label\" placeholder=\"Property\">file</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div><div class=\"clickable-icon metadata-property-warning-icon\" aria-label=\"Type mismatch\" style=\"display: none;\"><svg/></div></div><div class=\"combobox-button filter-operator\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"display: none;\"></div><div class=\"combobox-button-label\">links to</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div><div class=\"filter-rhs-container metadata-property-value\"><input class=\"metadata-input metadata-input-text\" type=\"text\" placeholder=\"Empty\"></div><div class=\"formula-editor-container node-insert-event\" style=\"display: none;\"><div class=\"formula-editor\"></div></div><div class=\"filter-row-actions\"><button class=\"clickable-icon filer-expression-mode-toggle\" aria-label=\"Advanced filter\"><svg/></button><button class=\"clickable-icon\" aria-label=\"Remove filter\"><svg/></button></div></div><div class=\"filter-row-error\" style=\"display: none;\"></div></div></div>",
+      "pmenu": [],
+      "d2": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "r": "nomatch /^str$/",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "same": true
+    },
+    {
+      "name": "W17-addgroup",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "nadd": 2,
+      "d1": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "r": "grp sel true",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "same": true
+    },
+    {
+      "name": "W10-summary-sum",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "menu": [],
+      "foot": "",
+      "r": "nomatch /^Sum\\b/",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "same": true
+    },
+    {
+      "name": "W10-summary-add",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "pops": [
+        "menu bases-toolbar-menu :: Edit\nSummary name\nFormula\nvalues.reduce( ... )\n\nValid formula :: <div class=\"menu bases-toolbar-menu\" style=\"left: 136px; top: 152.047px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">num</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"bases-toolbar-menu-container-header\"><div class=\"back-button\"><div class=\"back-icon\"><svg/></div><div class=\"back-label\">Edit </div></div><div class=\"clickable-icon\"><svg/></div><div class=\"close-icon clickable-icon\"><svg/></div></div><div class=\"bases-toolbar-menu-form\"><div class=\"input-row\"><div class=\"input-row-label\">Summary name</div><div class=\"input-row-content\"><input type=\"text\" spellcheck=\"false\" placeholder=\"new summary\" class=\"\"></div></div><div class=\"input-row\"><div class=\"input-row-label\">Formula<div class=\"clickable-icon help-icon\"><svg/></div></div><div class=\"input-row-content\"><div class=\"formula-editor-container\"><div class=\"formula-editor node-insert-event\"><div class=\"cm-editor ͼ1 ͼ2 \"><div class=\"cm-announced\" aria-live=\"polite\"></div><div tabindex=\"-1\" class=\"cm-scroller\"><div spellcheck=\"false\" autocorrect=\"off\" autocapitalize=\"off\" writingsuggestions=\"false\" translate=\"no\" contenteditable=\"true\" class=\"cm-content cm-lineWrapping\" role=\"textbox\" aria-multiline=\"true\" aria-placeholder=\"values.reduce( ... )\" style=\"tab-size: 4;\" aria-autocomplete=\"list\"><div class=\"cm-line\"><img class=\"cm-widgetBuffer\" aria-hidden=\"true\"><span class=\"cm-placeholder\" aria-hidden=\"true\" contenteditable=\"false\" style=\"pointer-events: none;\">values.reduce( ... )</span><br></div></div></div></div></div><div class=\"formula-editor-status\" aria-label=\"\"><div class=\"status-icon\"><svg/></div><span>Valid formula</span></div></div></div></div></div></div></div></div>"
+      ],
+      "inputs": [],
+      "r": "ok Add summary",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: num * 2\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n    summaries:\n      num: new summary\n",
+      "same": false
+    },
+    {
+      "name": "W28-addformula",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "pops": [
+        "menu bases-toolbar-menu bases-toolbar-properties-menu :: Edit property\nFormula\nx + y\n\nValid formula :: <div class=\"menu bases-toolbar-menu bases-toolbar-properties-menu\" style=\"left: 1036.52px; top: 114.547px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">Properties</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"bases-toolbar-menu-container-header\"><div class=\"back-button\"><div class=\"back-icon\"><svg/></div><div class=\"back-label\">Edit property</div></div><div class=\"clickable-icon\"><svg/></div><div class=\"close-icon clickable-icon\"><svg/></div></div><div class=\"bases-toolbar-menu-form\"><div class=\"input-row\"><div class=\"input-row-content\"><input type=\"text\" spellcheck=\"false\" placeholder=\"Untitled\" class=\"\"></div></div><div class=\"input-row\"><div class=\"input-row-label\">Formula<div class=\"clickable-icon help-icon\"><svg/></div></div><div class=\"input-row-content\"><div class=\"formula-editor-container\"><div class=\"formula-editor node-insert-event\"><div class=\"cm-editor ͼ1 ͼ2 \"><div class=\"cm-announced\" aria-live=\"polite\"></div><div tabindex=\"-1\" class=\"cm-scroller\"><div spellcheck=\"false\" autocorrect=\"off\" autocapitalize=\"off\" writingsuggestions=\"false\" translate=\"no\" contenteditable=\"true\" class=\"cm-content cm-lineWrapping\" role=\"textbox\" aria-multiline=\"true\" aria-placeholder=\"x + y\" style=\"tab-size: 4;\" aria-autocomplete=\"list\"><div class=\"cm-line\"><img class=\"cm-widgetBuffer\" aria-hidden=\"true\"><span class=\"cm-placeholder\" aria-hidden=\"true\" contenteditable=\"false\" style=\"pointer-events: none;\">x + y</span><br></div></div></div></div></div><div class=\"formula-editor-status mod-empty\" aria-label=\"\"><div class=\"status-icon\"><svg/></div><span>Valid formula</span></div></div></div></div></div></div></div></div>"
+      ],
+      "inputs": [],
+      "btns": [],
+      "r": "ok Add formula save false",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: num * 2\n  Untitled: \"\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n      - formula.Untitled\n",
+      "same": false
+    },
+    {
+      "name": "W2-addsort",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "has": true,
+      "d1": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "pmenu": [],
+      "d2": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "dmenu": [
+        "A → Z",
+        "Z → A"
+      ],
+      "r": "nomatch /^str$/ / ok Z → A",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: num * 2\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n    sort: []\n",
+      "same": false
+    },
+    {
+      "name": "W9-viewicon-menu",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "menu": [],
+      "pops": [
+        "menu bases-toolbar-menu bases-toolbar-views-menu :: Configure view\nLayout\nTable\nRow height\nShort\nMedium\nTall\nExtra tall :: <div class=\"menu bases-toolbar-menu bases-toolbar-views-menu\" style=\"left: 52px; top: 114.547px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">Views</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"bases-toolbar-menu-container-header\"><div class=\"back-button\"><div class=\"back-icon\"><svg/></div><div class=\"back-label\">Configure view</div></div><div class=\"clickable-icon\"><svg/></div><div class=\"close-icon clickable-icon\"><svg/></div></div><div class=\"bases-toolbar-menu-form view-config-menu\"><div class=\"input-row\"><div class=\"input-row-content\"><input type=\"text\" spellcheck=\"false\" placeholder=\"View name\" class=\"\"></div></div><div class=\"input-row\"><div class=\"input-row-label\">Layout</div><div class=\"input-row-content\"><div class=\"combobox-button\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"\"><svg/></div><div class=\"combobox-button-label\">Table</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div></div></div><div class=\"input-row\"><div class=\"input-row-label\">Row height</div><div class=\"input-row-content\"><select class=\"dropdown\" style=\"--dropdown-fitted-width: 76px;\"><option value=\"\">Short</option><option value=\"medium\">Medium</option><option value=\"tall\">Tall</option><option value=\"extra\">Extra tall</option></select><select class=\"dropdown is-measuring\" aria-hidden=\"true\" tabindex=\"-1\"><option>Short</option></select></div></div></div></div></div></div>"
+      ],
+      "pops2": [
+        "menu bases-toolbar-menu bases-toolbar-views-menu :: Configure view\nLayout\nTable\nRow height\nShort\nMedium\nTall\nExtra tall :: <div class=\"menu bases-toolbar-menu bases-toolbar-views-menu\" style=\"left: 52px; top: 114.547px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">Views</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"bases-toolbar-menu-container-header\"><div class=\"back-button\"><div class=\"back-icon\"><svg/></div><div class=\"back-label\">Configure view</div></div><div class=\"clickable-icon\"><svg/></div><div class=\"close-icon clickable-icon\"><svg/></div></div><div class=\"bases-toolbar-menu-form view-config-menu\"><div class=\"input-row\"><div class=\"input-row-content\"><input type=\"text\" spellcheck=\"false\" placeholder=\"View name\" class=\"\"></div></div><div class=\"input-row\"><div class=\"input-row-label\">Layout</div><div class=\"input-row-content\"><div class=\"combobox-button\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"\"><svg/></div><div class=\"combobox-button-label\">Table</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div></div></div><div class=\"input-row\"><div class=\"input-row-label\">Row height</div><div class=\"input-row-content\"><select class=\"dropdown\" style=\"--dropdown-fitted-width: 76px;\"><option value=\"\">Short</option><option value=\"medium\">Medium</option><option value=\"tall\">Tall</option><option value=\"extra\">Extra tall</option></select><select class=\"dropdown is-measuring\" aria-hidden=\"true\" tabindex=\"-1\"><option>Short</option></select></div></div></div></div></div></div>"
+      ],
+      "r": "nomatch /^Rename/i",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nformulas:\n  dbl: \"num * 2\"\nviews:\n  - type: table\n    name: T1\n    order:\n      - file.name\n      - num\n      - str\n",
+      "same": true
+    },
+    {
+      "name": "VIEW-cards-config",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nviews:\n  - type: cards\n    name: Vcards\n    order:\n      - file.name\n      - num\n",
+      "dom": "<div class=\"bases-view node-insert-event\" data-view-type=\"table\" data-view-name=\"T1\" style=\"display: none;\"><div class=\"bases-thead\" style=\"width: 1223px;\"><div class=\"bases-tr\" data-ignore-swipe=\"true\"><div class=\"bases-td mod-implicit\" draggable=\"true\" style=\"inset-inline-start: 0px; width: 92px;\"><div class=\"bases-table-header\"><div class=\"bases-table-header-label\"><div class=\"bases-table-header-icon\"><svg/></div><div class=\"bases-table-header-name\">file name</div></div></div><div class=\"bases-table-header-sort\"></div><div class=\"bases-table-header-resizer\" draggable=\"true\"></div></div><div class=\"bases-td\" draggable=\"true\" style=\"inset-inline-start: 92px; width: 63px;\"><div class=\"bases-table-header\"><div class=\"bases-table-header-label\"><div class=\"bases-table-header-icon\"><svg/></div><div class=\"bases-table-header-name\">num</div></div></div><div class=\"bases-table-header-sort\"></div><div class=\"bases-table-header-resizer\" draggable=\"true\"></div></div><div class=\"bases-td\" draggable=\"true\" style=\"inset-inline-start: 155px; width: 1068px;\"><div class=\"bases-table-header\"><div class=\"bases-table-header-label\"><div class=\"bases-table-header-icon\"><svg/></div><div class=\"bases-table-header-name\">str</div></div></div><div class=\"bases-table-header-sort\"></div><div class=\"bases-table-header-resizer\" draggable=\"true\"></div></div></div></div><div class=\"bases-table-container node-insert-event\" tabindex=\"0\" style=\"width: 1223px; height: 330px;\"><div class=\"bases-table\" style=\"top",
+      "r": "noicon",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nviews:\n  - type: cards\n    name: Vcards\n    order:\n      - file.name\n      - num\n",
+      "same": true
+    },
+    {
+      "name": "VIEW-list-config",
+      "before": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nviews:\n  - type: list\n    name: Vlist\n    order:\n      - file.name\n      - num\n",
+      "dom": "<div class=\"bases-view node-insert-event\" data-view-type=\"table\" data-view-name=\"T1\" style=\"display: none;\"><div class=\"bases-thead\" style=\"width: 1223px;\"><div class=\"bases-tr\" data-ignore-swipe=\"true\"><div class=\"bases-td mod-implicit\" draggable=\"true\" style=\"inset-inline-start: 0px; width: 92px;\"><div class=\"bases-table-header\"><div class=\"bases-table-header-label\"><div class=\"bases-table-header-icon\"><svg/></div><div class=\"bases-table-header-name\">file name</div></div></div><div class=\"bases-table-header-sort\"></div><div class=\"bases-table-header-resizer\" draggable=\"true\"></div></div><div class=\"bases-td\" draggable=\"true\" style=\"inset-inline-start: 92px; width: 63px;\"><div class=\"bases-table-header\"><div class=\"bases-table-header-label\"><div class=\"bases-table-header-icon\"><svg/></div><div class=\"bases-table-header-name\">num</div></div></div><div class=\"bases-table-header-sort\"></div><div class=\"bases-table-header-resizer\" draggable=\"true\"></div></div><div class=\"bases-td\" draggable=\"true\" style=\"inset-inline-start: 155px; width: 1068px;\"><div class=\"bases-table-header\"><div class=\"bases-table-header-label\"><div class=\"bases-table-header-icon\"><svg/></div><div class=\"bases-table-header-name\">str</div></div></div><div class=\"bases-table-header-sort\"></div><div class=\"bases-table-header-resizer\" draggable=\"true\"></div></div></div></div><div class=\"bases-table-container node-insert-event\" tabindex=\"0\" style=\"width: 1223px; height: 330px;\"><div class=\"bases-table\" style=\"top",
+      "menu": [],
+      "pops": [
+        "menu bases-toolbar-menu bases-toolbar-views-menu :: Configure view\nLayout\nList\nMarkers\nBullet\nNumber\nNone\nIndent properties\nProperty separator :: <div class=\"menu bases-toolbar-menu bases-toolbar-views-menu\" style=\"left: 52px; top: 114.547px;\"><div class=\"menu-grabber\"></div><div class=\"modal-header\"><div class=\"modal-title\">Views</div><div class=\"modal-header-button tappable mod-raised clickable-icon\"><svg/></div></div><div class=\"menu-scroll\"><div class=\"bases-toolbar-menu-container\"><div class=\"bases-toolbar-menu-container-header\"><div class=\"back-button\"><div class=\"back-icon\"><svg/></div><div class=\"back-label\">Configure view</div></div><div class=\"clickable-icon\"><svg/></div><div class=\"close-icon clickable-icon\"><svg/></div></div><div class=\"bases-toolbar-menu-form view-config-menu\"><div class=\"input-row\"><div class=\"input-row-content\"><input type=\"text\" spellcheck=\"false\" placeholder=\"View name\" class=\"\"></div></div><div class=\"input-row\"><div class=\"input-row-label\">Layout</div><div class=\"input-row-content\"><div class=\"combobox-button\" tabindex=\"0\"><div class=\"combobox-button-icon\" style=\"\"><svg/></div><div class=\"combobox-button-label\">List</div><div class=\"combobox-clear-button\"><svg/></div><div class=\"combobox-button-chevron\"><svg/></div></div></div></div><div class=\"input-row\"><div class=\"input-row-label\">Markers</div><div class=\"input-row-content\"><select class=\"dropdown\" style=\"--dropdown-fitted-width: 78px;\"><option value=\"bullet\">Bullet</option><option value=\"number\">Number</option><option value=\"none\">None</option></select><select class=\"dropdown is-measuring\" aria-hidden=\"true\" tabindex=\"-1\"><option>Bullet</option></select></div></div><div class=\"input-row\"><div class=\"input-row-label\">Indent properties</div><div class=\"input-row-content\"><label class=\"checkbox-container\" tabindex=\"0\"><input type=\"checkbox\" tabindex=\"-1\"></label></div></div><div class=\"input-row\"><div class=\"input-row-label\">Property separator</div><div class=\"input-row-content\"><input type=\"text\" spellcheck=\"false\" placeholder=\"undefined\"></div></div></div></div></div></div>"
+      ],
+      "ctl": [
+        "INPUT:text:=Vlist",
+        "SELECT:select-one:Markers=bullet [bullet|number|none]",
+        "SELECT:select-one:Markers=Bullet [Bullet]",
+        "INPUT:checkbox:Indent properties=on",
+        "INPUT:text:Property separator=, "
+      ],
+      "chg": [
+        {
+          "ctl": " INPUT:text",
+          "v": "num",
+          "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nviews:\n  - type: list\n    name: Vlist\n    order:\n      - file.name\n      - num\n",
+          "changed": false
+        },
+        {
+          "ctl": "Markers SELECT:select-one",
+          "v": "none",
+          "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nviews:\n  - type: list\n    name: Vlist\n    order:\n      - file.name\n      - num\n",
+          "changed": false
+        },
+        {
+          "ctl": "Indent properties INPUT:checkbox",
+          "v": "on",
+          "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nviews:\n  - type: list\n    name: num\n    order:\n      - file.name\n      - num\n    markers: none\n    indentProperties: true\n",
+          "changed": true
+        },
+        {
+          "ctl": "Property separator INPUT:text",
+          "v": "num",
+          "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nviews:\n  - type: list\n    name: num\n    order:\n      - file.name\n      - num\n    markers: none\n    indentProperties: true\n",
+          "changed": false
+        }
+      ],
+      "r": "ctl 5",
+      "disk": "filters:\n  and:\n    - file.inFolder(\"Fx\")\nviews:\n  - type: list\n    name: num\n    order:\n      - file.name\n      - num\n    markers: none\n    indentProperties: true\n    separator: num\n",
+      "same": false
+    },
+    {
+      "name": "DST-181-Europe_Berlin",
+      "before": "# corpus case 181 (bases-fmt). DST Europe/Berlin: 2024-03-31 02:00->03:00, 2024-10-27 03:00->02:00\nfilters:\n  and:\n    - file.inFolder(\"Fx\")\n    - file.name == \"fx01\"\nformulas:\n  a1: 'date(\"2024-03-30 12:00\") + \"1d\"'\n  a2: 'date(\"2024-03-30 12:00\") + \"24h\"'\n  a3: 'date(\"2024-03-31 01:30\") + \"1h\"'\n  a4: '(date(\"2024-03-31\") - date(\"2024-03-30\")).hours'\n  a5: '(date(\"2024-04-01\") - date(\"2024-03-31\")).hours'\n  b1: 'date(\"2024-10-26 12:00\") + \"1d\"'\n  b2: 'date(\"2024-10-26 12:00\") + \"24h\"'\n  b3: '(date(\"2024-10-28\") - date(\"2024-10-27\")).hours'\n  b4: '(date(\"2024-10-27\") - date(\"2024-10-26\")).hours'\n  b5: 'date(\"2024-10-27 02:30\").format(\"YYYY-MM-DD HH:mm Z\")'\n  c1: 'date(\"2024-03-31 02:30\").format(\"YYYY-MM-DD HH:mm Z\")'\n  c2: 'date(\"2024-03-31\").format(\"Z\")'\n  c3: 'date(\"2024-03-30\").format(\"Z\")'\n  c4: 'date(\"2024-03-31 12:00\").time()'\n  c5: 'date(\"2024-03-30\") + \"1M\"'\nviews:\n  - type: table\n    name: Case 181\n    order:\n      - file.name\n      - formula.a1\n      - formula.a2\n      - formula.a3\n      - formula.a4\n      - formula.a5\n      - formula.b1\n      - formula.b2\n      - formula.b3\n      - formula.b4\n      - formula.b5\n      - formula.c1\n      - formula.c2\n      - formula.c3\n      - formula.c4\n      - formula.c5\n",
+      "off": -120,
+      "hdr": [
+        "file name",
+        "a1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "b1",
+        "b2",
+        "b3"
+      ],
+      "tsv": "fx01\t2024-03-31T12:00\t2024-03-31T12:00\t2024-03-31T03:30\t24\t23\t2024-10-27T12:00\t2024-10-27T12:00\t25",
+      "r": "rows 1",
+      "disk": "# corpus case 181 (bases-fmt). DST Europe/Berlin: 2024-03-31 02:00->03:00, 2024-10-27 03:00->02:00\nfilters:\n  and:\n    - file.inFolder(\"Fx\")\n    - file.name == \"fx01\"\nformulas:\n  a1: 'date(\"2024-03-30 12:00\") + \"1d\"'\n  a2: 'date(\"2024-03-30 12:00\") + \"24h\"'\n  a3: 'date(\"2024-03-31 01:30\") + \"1h\"'\n  a4: '(date(\"2024-03-31\") - date(\"2024-03-30\")).hours'\n  a5: '(date(\"2024-04-01\") - date(\"2024-03-31\")).hours'\n  b1: 'date(\"2024-10-26 12:00\") + \"1d\"'\n  b2: 'date(\"2024-10-26 12:00\") + \"24h\"'\n  b3: '(date(\"2024-10-28\") - date(\"2024-10-27\")).hours'\n  b4: '(date(\"2024-10-27\") - date(\"2024-10-26\")).hours'\n  b5: 'date(\"2024-10-27 02:30\").format(\"YYYY-MM-DD HH:mm Z\")'\n  c1: 'date(\"2024-03-31 02:30\").format(\"YYYY-MM-DD HH:mm Z\")'\n  c2: 'date(\"2024-03-31\").format(\"Z\")'\n  c3: 'date(\"2024-03-30\").format(\"Z\")'\n  c4: 'date(\"2024-03-31 12:00\").time()'\n  c5: 'date(\"2024-03-30\") + \"1M\"'\nviews:\n  - type: table\n    name: Case 181\n    order:\n      - file.name\n      - formula.a1\n      - formula.a2\n      - formula.a3\n      - formula.a4\n      - formula.a5\n      - formula.b1\n      - formula.b2\n      - formula.b3\n      - formula.b4\n      - formula.b5\n      - formula.c1\n      - formula.c2\n      - formula.c3\n      - formula.c4\n      - formula.c5\n",
+      "same": true
+    },
+    {
+      "name": "DST-181-UTC",
+      "before": "# corpus case 181 (bases-fmt). DST Europe/Berlin: 2024-03-31 02:00->03:00, 2024-10-27 03:00->02:00\nfilters:\n  and:\n    - file.inFolder(\"Fx\")\n    - file.name == \"fx01\"\nformulas:\n  a1: 'date(\"2024-03-30 12:00\") + \"1d\"'\n  a2: 'date(\"2024-03-30 12:00\") + \"24h\"'\n  a3: 'date(\"2024-03-31 01:30\") + \"1h\"'\n  a4: '(date(\"2024-03-31\") - date(\"2024-03-30\")).hours'\n  a5: '(date(\"2024-04-01\") - date(\"2024-03-31\")).hours'\n  b1: 'date(\"2024-10-26 12:00\") + \"1d\"'\n  b2: 'date(\"2024-10-26 12:00\") + \"24h\"'\n  b3: '(date(\"2024-10-28\") - date(\"2024-10-27\")).hours'\n  b4: '(date(\"2024-10-27\") - date(\"2024-10-26\")).hours'\n  b5: 'date(\"2024-10-27 02:30\").format(\"YYYY-MM-DD HH:mm Z\")'\n  c1: 'date(\"2024-03-31 02:30\").format(\"YYYY-MM-DD HH:mm Z\")'\n  c2: 'date(\"2024-03-31\").format(\"Z\")'\n  c3: 'date(\"2024-03-30\").format(\"Z\")'\n  c4: 'date(\"2024-03-31 12:00\").time()'\n  c5: 'date(\"2024-03-30\") + \"1M\"'\nviews:\n  - type: table\n    name: Case 181\n    order:\n      - file.name\n      - formula.a1\n      - formula.a2\n      - formula.a3\n      - formula.a4\n      - formula.a5\n      - formula.b1\n      - formula.b2\n      - formula.b3\n      - formula.b4\n      - formula.b5\n      - formula.c1\n      - formula.c2\n      - formula.c3\n      - formula.c4\n      - formula.c5\n",
+      "off": 0,
+      "hdr": [
+        "file name",
+        "a1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "b1",
+        "b2",
+        "b3"
+      ],
+      "tsv": "fx01\t2024-03-31T12:00\t2024-03-31T12:00\t2024-03-31T02:30\t24\t24\t2024-10-27T12:00\t2024-10-27T12:00\t24",
+      "r": "rows 1",
+      "disk": "# corpus case 181 (bases-fmt). DST Europe/Berlin: 2024-03-31 02:00->03:00, 2024-10-27 03:00->02:00\nfilters:\n  and:\n    - file.inFolder(\"Fx\")\n    - file.name == \"fx01\"\nformulas:\n  a1: 'date(\"2024-03-30 12:00\") + \"1d\"'\n  a2: 'date(\"2024-03-30 12:00\") + \"24h\"'\n  a3: 'date(\"2024-03-31 01:30\") + \"1h\"'\n  a4: '(date(\"2024-03-31\") - date(\"2024-03-30\")).hours'\n  a5: '(date(\"2024-04-01\") - date(\"2024-03-31\")).hours'\n  b1: 'date(\"2024-10-26 12:00\") + \"1d\"'\n  b2: 'date(\"2024-10-26 12:00\") + \"24h\"'\n  b3: '(date(\"2024-10-28\") - date(\"2024-10-27\")).hours'\n  b4: '(date(\"2024-10-27\") - date(\"2024-10-26\")).hours'\n  b5: 'date(\"2024-10-27 02:30\").format(\"YYYY-MM-DD HH:mm Z\")'\n  c1: 'date(\"2024-03-31 02:30\").format(\"YYYY-MM-DD HH:mm Z\")'\n  c2: 'date(\"2024-03-31\").format(\"Z\")'\n  c3: 'date(\"2024-03-30\").format(\"Z\")'\n  c4: 'date(\"2024-03-31 12:00\").time()'\n  c5: 'date(\"2024-03-30\") + \"1M\"'\nviews:\n  - type: table\n    name: Case 181\n    order:\n      - file.name\n      - formula.a1\n      - formula.a2\n      - formula.a3\n      - formula.a4\n      - formula.a5\n      - formula.b1\n      - formula.b2\n      - formula.b3\n      - formula.b4\n      - formula.b5\n      - formula.c1\n      - formula.c2\n      - formula.c3\n      - formula.c4\n      - formula.c5\n",
+      "same": true
+    }
+  ]
+}

@@ -167,7 +167,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -292,6 +292,32 @@ mod tests {
         }
         assert!(n > 150, "only {n} menu call sites found");
         assert!(bad.is_empty(), "menu titles not extracted: {bad:?}");
+    }
+
+    /// The editor Paragraph submenu's six headings are real translated rows, each
+    /// with its own id (menu-heading-1..6), in every supported locale, and the
+    /// six labels are distinct so the list never shows six identical words.
+    #[test]
+    fn heading_menu_rows_exist_and_are_distinct_in_every_locale() {
+        let mut bad = vec![];
+        for (lang, _, _) in LANGS {
+            let mut seen = Vec::new();
+            for n in 1..=6 {
+                let id = format!("menu-heading-{n}");
+                let got = tr(lang, &id, &[]);
+                if got == id || got.trim().is_empty() {
+                    bad.push(format!("{lang} {id}: missing or falls back to id ({got:?})"));
+                }
+                if *lang == "en" && got != format!("Heading {n}") {
+                    bad.push(format!("en {id}: {got:?} != Heading {n}"));
+                }
+                if seen.contains(&got) {
+                    bad.push(format!("{lang} {id}: duplicate label {got:?}"));
+                }
+                seen.push(got);
+            }
+        }
+        assert!(bad.is_empty(), "heading row translations:\n{}", bad.join("\n"));
     }
 
     /// app-i18n phase B: the RTL set is exactly ar fa he ur; LTR languages never get dir=rtl;
@@ -525,6 +551,53 @@ mod tests {
             assert!(!js.contains(t), "ui/agent.js calls {t}");
         }
     }
+    #[test]
+    fn base_color_scheme_options_are_in_every_locale_and_match_the_english_fallback() {
+        // #643: ui/main.js baseSchemeLabel -> I18N.tk("set-appearance-base-color-scheme-o-<k>", <English>)
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("I18N.tk(\"set-appearance-base-color-scheme-o-\" + m[0], m[1])"), "baseSchemeLabel no longer translates");
+        for (k, lit) in [("system", "Adapt to system"), ("light", "Light"), ("dark", "Dark")] {
+            let id = format!("set-appearance-base-color-scheme-o-{k}");
+            assert!(js.contains(&format!("[\"{k}\", \"{lit}\"]")), "BASE_SCHEMES lost {k}");
+            assert_eq!(en(&id, &[]).as_deref(), Some(lit), "{id}");
+            for (code, _, _) in LANGS {
+                let t = format_in(code, &id, &[]).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert!(!t.trim().is_empty(), "{code} {id} empty");
+                if *code != "en" {
+                    assert_ne!(Some(&t), en(&id, &[]).as_ref(), "{code} {id} is the English text");
+                }
+            }
+        }
+    }
+    /* fold-heading: the arrow's aria-label / title and the collapsed-section marker go through
+       Ed.hfTx(id, English) in ui/editor.js and ui/main.js. Every id is in en with the literal
+       fallback as its text (so English stays as written), every locale translates it (not the
+       English copied over) and the four fold commands are translated in every locale too. */
+    #[test]
+    fn fold_heading_strings_are_in_every_locale_and_match_the_english_fallback() {
+        let srcs = [include_str!("../../ui/editor.js"), include_str!("../../ui/main.js")];
+        let mut seen = std::collections::BTreeSet::new();
+        for js in srcs {
+            for part in js.split("Ed.hfTx(\"edfold-").skip(1) {
+                let (id, tail) = part.split_once('"').expect("id");
+                let id = format!("edfold-{id}");
+                let lit = tail.strip_prefix(", \"").and_then(|t| t.split_once("\")")).map(|(f, _)| f).expect("literal fallback");
+                assert_eq!(en(&id, &[]).as_deref(), Some(lit), "{id}");
+                seen.insert(id);
+            }
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["edfold-fold", "edfold-folded", "edfold-unfold"]);
+        let ids = ["edfold-fold", "edfold-unfold", "edfold-folded", "cmd-editor-fold-all", "cmd-editor-unfold-all", "cmd-editor-fold-more", "cmd-editor-fold-less"];
+        for (code, _, _) in LANGS {
+            for id in ids {
+                let t = format_in(code, id, &[]).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert!(!t.trim().is_empty(), "{code} {id} empty");
+                if *code != "en" {
+                    assert_ne!(Some(&t), en(id, &[]).as_ref(), "{code} {id} is the English text");
+                }
+            }
+        }
+    }
     /* app-i18n (operator option A): Settings › Security paints every string through I18N
        (ui/security.js st("sec-…", args, English)). Each toggle name sec-<field lowercased> is the
        en text of security.rs FIELDS, each description sec-<field>-desc the en text of GROUPS,
@@ -604,6 +677,10 @@ mod tests {
     const PATHS: &[(&str, &[&str])] = &[
         ("excal-img-media-off", &["settings-name", "snav-security", "sec-vaultmedia"]),
         ("sec-lockdown-marker-title", &["settings-name", "snav-security", "sec-lockdown"]),
+        // goal bases-p2: "Settings › Core plugins", "Settings › Bases" (Bases is a name) and the Security switch
+        ("bases-off", &["settings-name", "snav-core"]),
+        ("bases-img-blocked-hint", &["settings-name"]),
+        ("bases-set-net-forced", &["settings-name", "snav-security", "sec-remotemedia"]),
         // "Lockdown mode › also turn off the clipboard": a sub-option of Lockdown mode
         ("sec-lockdownclipboard", &["sec-lockdown"]),
     ];
@@ -713,5 +790,352 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} main-window strings drift from English:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// PDF export errors reach the toast through tr(): every locale has its own
+    /// sentence for each, keeps the { $error } detail, and none falls back to
+    /// the id (the command once returned hardcoded Italian strings).
+    #[test]
+    fn pdf_export_errors_are_localized_in_every_language() {
+        const WITH_DETAIL: &[&str] = &["pdf-export-error-read", "pdf-export-error-dialog", "pdf-export-error-print", "pdf-export-error-temp", "pdf-export-error-save"];
+        const PLAIN: &[&str] = &["pdf-export-error-no-vault", "pdf-export-error-bad-name", "pdf-export-error-timeout", "pdf-export-page-size-letter", "pdf-export-page-size-legal"];
+        for (code, _, _) in LANGS {
+            for id in WITH_DETAIL {
+                let s = format_in(code, id, &[("error", "E-DETAIL")]).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert!(s.contains("E-DETAIL"), "{code} {id} drops the error detail: {s}");
+            }
+            for id in PLAIN {
+                let s = format_in(code, id, &[]).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert!(!s.trim().is_empty() && s != *id, "{code} {id}: {s:?}");
+            }
+            if *code != "it" {
+                assert_ne!(format_in(code, "pdf-export-error-no-vault", &[]), format_in("it", "pdf-export-error-no-vault", &[]), "{code}");
+            }
+        }
+    }
+
+    /// #639: the editor menu's "Search for “…”" row is a real message in every locale, with
+    /// the { $text } placeholder (the clipped selection, ui/edmenu.js searchRow), the text
+    /// kept exactly once, and not the English sentence outside en. English stays the literal
+    /// the row used before (byte-identical label for a short selection).
+    #[test]
+    fn search_for_selection_row_is_localized_with_its_placeholder_in_every_locale() {
+        assert_eq!(format_in("en", "menu-search-for", &[("text", "abc")]).as_deref(), Some("Search for “abc”"));
+        for (code, _, src) in LANGS {
+            let l = src.lines().find(|l| l.starts_with("menu-search-for = ")).unwrap_or_else(|| panic!("{code}: no menu-search-for"));
+            assert!(l.contains("{ $text }"), "{code}: menu-search-for has no {{ $text }} placeholder: {l}");
+            let s = format_in(code, "menu-search-for", &[("text", "SEL-639")]).unwrap_or_else(|| panic!("{code}: menu-search-for does not format"));
+            assert_eq!(s.matches("SEL-639").count(), 1, "{code}: the selection must appear once: {s}");
+            assert!(s.chars().count() > "SEL-639".len() + 2, "{code}: no words around the selection: {s}");
+            if *code != "en" {
+                assert!(!s.contains("Search for"), "{code}: untranslated: {s}");
+            }
+        }
+    }
+    /* goal bases-p3: (locale, id) pairs whose translation is really the English text — "Kanban",
+       the "A → Z" arrows, and words such as de "Name" / "Layout" / "Operator", fr "Date", it "Formula" */
+    const BASES_SAME_AS_EN: &[(&str, &str)] = &[
+        ("ar", "bases-dir-asc"),
+        ("ar", "bases-dir-desc"),
+        ("de", "bases-view-name"),
+        ("de", "bases-view-layout"),
+        ("de", "bases-layout-kanban"),
+        ("de", "bases-dir-asc"),
+        ("de", "bases-dir-desc"),
+        ("de", "bases-filter-operator"),
+        ("de", "bases-ptype-text"),
+        ("de", "bases-summary-max"),
+        ("de", "bases-summary-median"),
+        ("de", "bases-summary-min"),
+        ("de", "bases-new-in"),
+        ("es", "bases-layout-kanban"),
+        ("es", "bases-dir-asc"),
+        ("es", "bases-dir-desc"),
+        ("es", "bases-group-manual"),
+        ("fa", "bases-dir-asc"),
+        ("fa", "bases-dir-desc"),
+        ("fr", "bases-layout-kanban"),
+        ("fr", "bases-dir-asc"),
+        ("fr", "bases-dir-desc"),
+        ("fr", "bases-ptype-date"),
+        ("fr", "bases-summary-max"),
+        ("fr", "bases-summary-min"),
+        ("he", "bases-dir-asc"),
+        ("he", "bases-dir-desc"),
+        ("id", "bases-layout-kanban"),
+        ("id", "bases-dir-asc"),
+        ("id", "bases-dir-desc"),
+        ("id", "bases-group-manual"),
+        ("id", "bases-filter-operator"),
+        ("id", "bases-hdr-edit-title"),
+        ("id", "bases-summary-median"),
+        ("id", "bases-summary-min"),
+        ("it", "bases-view-layout"),
+        ("it", "bases-layout-kanban"),
+        ("it", "bases-dir-asc"),
+        ("it", "bases-dir-desc"),
+        ("it", "bases-formula"),
+        ("it", "bases-new-in"),
+        ("ja", "bases-dir-asc"),
+        ("ja", "bases-dir-desc"),
+        ("ko", "bases-dir-asc"),
+        ("ko", "bases-dir-desc"),
+        ("pt-BR", "bases-view-layout"),
+        ("pt-BR", "bases-layout-kanban"),
+        ("pt-BR", "bases-dir-asc"),
+        ("pt-BR", "bases-dir-desc"),
+        ("pt-BR", "bases-group-manual"),
+        ("tr", "bases-layout-kanban"),
+        ("tr", "bases-dir-asc"),
+        ("tr", "bases-dir-desc"),
+        ("vi", "bases-layout-kanban"),
+        ("vi", "bases-dir-asc"),
+        ("vi", "bases-dir-desc"),
+        ("zh-CN", "bases-dir-asc"),
+        ("zh-CN", "bases-dir-desc"),
+    ];
+
+
+    /// goal bases-p2: every Bases string (table view, toolbar, image placeholders, Settings pane,
+    /// creation entry points) is an en message byte-identical to the fallback literal at its call
+    /// site, and every locale has it with the same placeables (each appearing once) and its own words.
+    #[test]
+    fn bases_strings_are_in_every_locale_and_match_the_english_fallback() {
+        let srcs = [
+            include_str!("../../ui/plugins/bases.js"),
+            include_str!("../../ui/plugins/bases-table.js"),
+            include_str!("../../ui/plugins/bases-toolbar.js"),
+            include_str!("../../ui/plugins/bases-cells.js"),
+            include_str!("../../ui/plugins/settings.js"),
+            include_str!("../../ui/main.js"),
+            // P3: the filter operator labels and the summary names come from the engine
+            include_str!("bases/filterui.rs"),
+            include_str!("bases/query.rs"),
+        ]
+        .concat();
+        // (id, English, placeables, the fallback literal as it appears in the UI source)
+        let rows: &[(&str, &str, &[&str], &str)] = &[
+            ("bases-core-desc", "Open .base files as a table of your notes and files (read-only for now). Off by default.", &[], "\"Open .base files as a table of your notes and files (read-only for now). Off by default.\""),
+            ("bases-off", "Bases is turned off (Settings › Core plugins)", &[], "I18N.tk(\"bases-off\", \"Bases is turned off (Settings › Core plugins)\")"),
+            ("bases-create-new", "Create new base", &[], "I18N.tk(\"bases-create-new\", \"Create new base\")"),
+            ("cmd-bases-new-file", "Bases: Create new base", &[], "\"Bases: Create new base\""),
+            ("bases-tb-sort", "Sort", &[], "\"Sort\", \"arrow-up-down\""),
+            ("bases-tb-group", "Group", &[], "\"Group\", \"list-tree\""),
+            ("bases-tb-filter", "Filter", &[], "\"Filter\", \"list-filter\""),
+            ("bases-tb-properties", "Properties", &[], "\"Properties\", \"list\""),
+            ("bases-tb-search", "Search", &[], "\"Search\", \"search\""),
+            ("bases-tb-new", "New", &[], "\"New\", \"plus\""),
+            ("bases-view-default", "View", &[], "tx(\"bases-view-default\", \"View\")"),
+            ("bases-results-one", "1 result", &[], "tx(\"bases-results-one\", \"1 result\")"),
+            ("bases-results", "{ $count } results", &["count"], "tx(\"bases-results\", n + \" results\""),
+            ("bases-err-at", "{ $text } (line { $line }, column { $n })", &["text", "line", "n"], "e.banner + \" (line \" + e.line + \", column \" + e.col + \")\""),
+            ("bases-err-open", "This base could not be opened: { $error }", &["error"], "\"This base could not be opened: \" + errText(e)"),
+            ("bases-err-query", "This base could not be queried: { $error }", &["error"], "\"This base could not be queried: \" + errText(e)"),
+            ("bases-view-missing", "View \"{ $name }\" not found. Showing \"{ $text }\".", &["name", "text"], "\"View \\\"\" + q.missing + \"\\\" not found. Showing \\\"\" + q.view + \"\\\".\""),
+            ("bases-img-blocked-remote", "Remote image blocked", &[], "\"Remote image blocked\""),
+            ("bases-img-blocked-outside", "Image outside the vault", &[], "\"Image outside the vault\""),
+            ("bases-img-blocked-scheme", "Image not loaded", &[], "\"Image not loaded\""),
+            ("bases-img-blocked-missing", "Image not found", &[], "\"Image not found\""),
+            ("bases-img-blocked-hint", "Allow remote content in Settings › Bases to load it.", &[], "o.tx(\"bases-img-blocked-hint\", \"Allow remote content in Settings › Bases to load it.\")"),
+            ("bases-set-net", "Allow remote content", &[], "xtx(\"bases-set-net\", \"Allow remote content\")"),
+            ("bases-set-net-desc", "Off: image() cells that point to the web show a placeholder and nothing is requested. On: they load from the web after you confirm.", &[], "xtx(\"bases-set-net-desc\", \"Off: image() cells that point to the web show a placeholder and nothing is requested. On: they load from the web after you confirm.\")"),
+            ("bases-set-net-forced", "Remote images stay blocked while Settings › Security › Load external resources is off.", &[], "xtx(\"bases-set-net-forced\", \"Remote images stay blocked while Settings › Security › Load external resources is off.\")"),
+            ("bases-views-title", "Views", &[], "tx(\"bases-views-title\", \"Views\""),
+            ("bases-configure-view", "Configure view", &[], "tx(\"bases-configure-view\", \"Configure view\""),
+            ("bases-add-view", "Add view", &[], "tx(\"bases-add-view\", \"Add view\""),
+            ("bases-duplicate-view", "Duplicate view", &[], "tx(\"bases-duplicate-view\", \"Duplicate view\""),
+            ("bases-delete-view", "Delete view", &[], "tx(\"bases-delete-view\", \"Delete view\""),
+            ("bases-view-name", "Name", &[], "tx(\"bases-view-name\", \"Name\""),
+            ("bases-view-layout", "Layout", &[], "tx(\"bases-view-layout\", \"Layout\""),
+            ("bases-layout-table", "Table", &[], "[\"table\", \"Table\"]"),
+            ("bases-layout-cards", "Cards", &[], "[\"cards\", \"Cards\"]"),
+            ("bases-layout-list", "List", &[], "[\"list\", \"List\"]"),
+            ("bases-layout-kanban", "Kanban", &[], "[\"kanban\", \"Kanban\"]"),
+            ("bases-cards-size", "Card size", &[], "tx(\"bases-cards-size\", \"Card size\""),
+            ("bases-cards-image", "Image property", &[], "tx(\"bases-cards-image\", \"Image property\""),
+            ("bases-cards-fit", "Image fit", &[], "tx(\"bases-cards-fit\", \"Image fit\""),
+            ("bases-cards-ratio", "Image aspect ratio", &[], "tx(\"bases-cards-ratio\", \"Image aspect ratio\""),
+            ("bases-fit-cover", "Cover", &[], "tx(\"bases-fit-cover\", \"Cover\""),
+            ("bases-fit-contain", "Contain", &[], "tx(\"bases-fit-contain\", \"Contain\""),
+            ("bases-list-markers", "Markers", &[], "tx(\"bases-list-markers\", \"Markers\""),
+            ("bases-list-indent", "Indent properties", &[], "tx(\"bases-list-indent\", \"Indent properties\""),
+            ("bases-list-separator", "Property separator", &[], "tx(\"bases-list-separator\", \"Property separator\""),
+            ("bases-markers-none", "None", &[], "tx(\"bases-markers-none\", \"None\""),
+            ("bases-markers-bullet", "Bullet", &[], "tx(\"bases-markers-bullet\", \"Bullet\""),
+            ("bases-markers-number", "Number", &[], "tx(\"bases-markers-number\", \"Number\""),
+            ("bases-limit-label", "Limit number of results", &[], "tx(\"bases-limit-label\", \"Limit number of results\""),
+            ("bases-limit-placeholder", "e.g. 10", &[], "tx(\"bases-limit-placeholder\", \"e.g. 10\""),
+            ("bases-show-all", "Show all", &[], "tx(\"bases-show-all\", \"Show all\""),
+            ("bases-copy-clipboard", "Copy to clipboard", &[], "tx(\"bases-copy-clipboard\", \"Copy to clipboard\""),
+            ("bases-export-csv", "Export CSV...", &[], "tx(\"bases-export-csv\", \"Export CSV...\""),
+            ("bases-copy-error", "Could not copy: { $error }", &["error"], "tx(\"bases-copy-error\", \"Could not copy: \""),
+            ("bases-export-error", "Could not export: { $error }", &["error"], "tx(\"bases-export-error\", \"Could not export: \""),
+            ("bases-write-error", "This change could not be saved: { $error }", &["error"], "tx(\"bases-write-error\", \"This change could not be saved: \""),
+            ("bases-sort-by", "Sort by", &[], "tx(\"bases-sort-by\", \"Sort by\""),
+            ("bases-add-sort", "Add sort", &[], "tx(\"bases-add-sort\", \"Add sort\""),
+            ("bases-dir-asc", "A → Z", &[], "tx(\"bases-dir-asc\", \"A → Z\""),
+            ("bases-dir-desc", "Z → A", &[], "tx(\"bases-dir-desc\", \"Z → A\""),
+            ("bases-remove", "Remove", &[], "tx(\"bases-remove\", \"Remove\""),
+            ("bases-group-by", "Group by", &[], "tx(\"bases-group-by\", \"Group by\""),
+            ("bases-group-manual", "Manual", &[], "tx(\"bases-group-manual\", \"Manual\""),
+            ("bases-add-group", "Add group", &[], "tx(\"bases-add-group\", \"Add group\""),
+            ("bases-add-group-placeholder", "Value", &[], "tx(\"bases-add-group-placeholder\", \"Value\""),
+            ("bases-none", "None", &[], "tx(\"bases-none\", \"None\""),
+            ("bases-hide-all", "Hide all", &[], "tx(\"bases-hide-all\", \"Hide all\""),
+            ("bases-find-or-create", "Find or create...", &[], "tx(\"bases-find-or-create\", \"Find or create...\""),
+            ("bases-add-formula", "Add formula", &[], "tx(\"bases-add-formula\", \"Add formula\""),
+            ("bases-property-placeholder", "Property", &[], "tx(\"bases-property-placeholder\", \"Property\""),
+            ("bases-search-placeholder", "Search...", &[], "tx(\"bases-search-placeholder\", \"Search...\""),
+            ("bases-search-showing", "Showing { $count }", &["count"], "tx(\"bases-search-showing\", \"Showing \""),
+            ("bases-filter-all-views", "All views", &[], "tx(\"bases-filter-all-views\", \"All views\""),
+            ("bases-filter-this-view", "This view", &[], "tx(\"bases-filter-this-view\", \"This view\""),
+            ("bases-filter-where", "where", &[], "tx(\"bases-filter-where\", \"where\""),
+            ("bases-filter-and", "and", &[], "tx(\"bases-filter-and\", \"and\""),
+            ("bases-filter-or", "or", &[], "tx(\"bases-filter-or\", \"or\""),
+            ("bases-filter-conj-and", "All the following are true", &[], "[\"and\", \"All the following are true\"]"),
+            ("bases-filter-conj-or", "Any of the following are true", &[], "[\"or\", \"Any of the following are true\"]"),
+            ("bases-filter-conj-not", "None of the following are true", &[], "[\"not\", \"None of the following are true\"]"),
+            ("bases-filter-operator", "Operator", &[], "tx(\"bases-filter-operator\", \"Operator\""),
+            ("bases-filter-empty", "Empty", &[], "tx(\"bases-filter-empty\", \"Empty\""),
+            ("bases-filter-advanced", "Advanced filter", &[], "tx(\"bases-filter-advanced\", \"Advanced filter\""),
+            ("bases-filter-remove", "Remove filter", &[], "tx(\"bases-filter-remove\", \"Remove filter\""),
+            ("bases-filter-remove-group", "Remove filter group", &[], "tx(\"bases-filter-remove-group\", \"Remove filter group\""),
+            ("bases-add-filter", "Add filter", &[], "tx(\"bases-add-filter\", \"Add filter\""),
+            ("bases-add-filter-group", "Add filter group", &[], "tx(\"bases-add-filter-group\", \"Add filter group\""),
+            ("bases-filter-op-is", "is", &[], "=> \"is\""),
+            ("bases-filter-op-is-not", "is not", &[], "=> \"is not\""),
+            ("bases-filter-op-starts-with", "starts with", &[], "=> \"starts with\""),
+            ("bases-filter-op-ends-with", "ends with", &[], "=> \"ends with\""),
+            ("bases-filter-op-is-empty", "is empty", &[], "=> \"is empty\""),
+            ("bases-filter-op-contains", "contains", &[], "=> \"contains\""),
+            ("bases-filter-op-contains-any", "contains any of", &[], "=> \"contains any of\""),
+            ("bases-filter-op-contains-all", "contains all of", &[], "=> \"contains all of\""),
+            ("bases-filter-op-not-starts-with", "does not start with", &[], "=> \"does not start with\""),
+            ("bases-filter-op-not-ends-with", "does not end with", &[], "=> \"does not end with\""),
+            ("bases-filter-op-is-not-empty", "is not empty", &[], "=> \"is not empty\""),
+            ("bases-filter-op-not-contains", "does not contain", &[], "=> \"does not contain\""),
+            ("bases-filter-op-not-contains-any", "does not contain any of", &[], "=> \"does not contain any of\""),
+            ("bases-filter-op-not-contains-all", "does not contain all of", &[], "=> \"does not contain all of\""),
+            ("bases-filter-op-eq", "=", &[], "=> \"=\""),
+            ("bases-filter-op-ne", "≠", &[], "=> \"≠\""),
+            ("bases-filter-op-lt", "<", &[], "=> \"<\""),
+            ("bases-filter-op-le", "≤", &[], "=> \"≤\""),
+            ("bases-filter-op-gt", ">", &[], "=> \">\""),
+            ("bases-filter-op-ge", "≥", &[], "=> \"≥\""),
+            ("bases-filter-op-on", "on", &[], "=> \"on\""),
+            ("bases-filter-op-not-on", "not on", &[], "=> \"not on\""),
+            ("bases-filter-op-before", "before", &[], "=> \"before\""),
+            ("bases-filter-op-on-or-before", "on or before", &[], "=> \"on or before\""),
+            ("bases-filter-op-after", "after", &[], "=> \"after\""),
+            ("bases-filter-op-on-or-after", "on or after", &[], "=> \"on or after\""),
+            ("bases-filter-op-is-exactly", "is exactly", &[], "=> \"is exactly\""),
+            ("bases-filter-op-is-not-exactly", "is not exactly", &[], "=> \"is not exactly\""),
+            ("bases-filter-op-links-to", "links to", &[], "=> \"links to\""),
+            ("bases-filter-op-in-folder", "in folder", &[], "=> \"in folder\""),
+            ("bases-filter-op-has-tag", "has tag", &[], "=> \"has tag\""),
+            ("bases-filter-op-has-property", "has property", &[], "=> \"has property\""),
+            ("bases-filter-op-not-links-to", "does not link to", &[], "=> \"does not link to\""),
+            ("bases-filter-op-not-in-folder", "is not in folder", &[], "=> \"is not in folder\""),
+            ("bases-filter-op-not-has-tag", "does not have tag", &[], "=> \"does not have tag\""),
+            ("bases-filter-op-not-has-property", "does not have property", &[], "=> \"does not have property\""),
+            ("bases-formula", "Formula", &[], "tx(\"bases-formula\", \"Formula\""),
+            ("bases-formula-valid", "Valid formula", &[], "tx(\"bases-formula-valid\", \"Valid formula\""),
+            ("bases-formula-invalid", "Invalid formula: { $error }", &["error"], "tx(\"bases-formula-invalid\", \"Invalid formula: \""),
+            ("bases-edit-property", "Edit property", &[], "tx(\"bases-edit-property\", \"Edit property\""),
+            ("bases-display-name", "Display name", &[], "tx(\"bases-display-name\", \"Display name\""),
+            ("bases-property-type", "Property type", &[], "tx(\"bases-property-type\", \"Property type\""),
+            ("bases-ptype-checkbox", "Checkbox", &[], "[\"checkbox\", \"Checkbox\"]"),
+            ("bases-ptype-date", "Date", &[], "[\"date\", \"Date\"]"),
+            ("bases-ptype-datetime", "Date & time", &[], "[\"datetime\", \"Date & time\"]"),
+            ("bases-ptype-multitext", "List", &[], "[\"multitext\", \"List\"]"),
+            ("bases-ptype-number", "Number", &[], "[\"number\", \"Number\"]"),
+            ("bases-ptype-text", "Text", &[], "[\"text\", \"Text\"]"),
+            ("bases-hdr-hide", "Hide column", &[], "tx(\"bases-hdr-hide\", \"Hide column\""),
+            ("bases-hdr-summarize", "Summarize...", &[], "tx(\"bases-hdr-summarize\", \"Summarize...\""),
+            ("bases-hdr-group", "Group by this property", &[], "tx(\"bases-hdr-group\", \"Group by this property\""),
+            ("bases-hdr-sort-asc", "Sort A → Z", &[], "tx(\"bases-hdr-sort-asc\", \"Sort A → Z\""),
+            ("bases-hdr-sort-desc", "Sort Z → A", &[], "tx(\"bases-hdr-sort-desc\", \"Sort Z → A\""),
+            ("bases-hdr-edit", "Edit property...", &[], "tx(\"bases-hdr-edit\", \"Edit property...\""),
+            ("bases-hdr-edit-title", "Edit { $name }", &["name"], "tx(\"bases-hdr-edit-title\", \"Edit \""),
+            ("bases-hdr-type", "Property type", &[], "tx(\"bases-hdr-type\", \"Property type\""),
+            ("bases-summary-average", "Average", &[], "\"Average\""),
+            ("bases-summary-empty", "Empty", &[], "\"Empty\""),
+            ("bases-summary-filled", "Filled", &[], "\"Filled\""),
+            ("bases-summary-max", "Max", &[], "\"Max\""),
+            ("bases-summary-median", "Median", &[], "\"Median\""),
+            ("bases-summary-min", "Min", &[], "\"Min\""),
+            ("bases-summary-range", "Range", &[], "\"Range\""),
+            ("bases-summary-stddev", "Stddev", &[], "\"Stddev\""),
+            ("bases-summary-sum", "Sum", &[], "\"Sum\""),
+            ("bases-summary-unique", "Unique", &[], "\"Unique\""),
+            ("bases-summary-checked", "Checked", &[], "\"Checked\""),
+            ("bases-summary-unchecked", "Unchecked", &[], "\"Unchecked\""),
+            ("bases-summary-earliest", "Earliest", &[], "\"Earliest\""),
+            ("bases-summary-latest", "Latest", &[], "\"Latest\""),
+            ("bases-summary-add", "Add summary", &[], "tx(\"bases-summary-add\", \"Add summary\""),
+            ("bases-new-note", "New note", &[], "tx(\"bases-new-note\", \"New note\""),
+            ("bases-new-in", "In: { $folder }", &["folder"], "tx(\"bases-new-in\", \"In: \""),
+            ("bases-new-create", "Create", &[], "tx(\"bases-new-create\", \"Create\""),
+            // P4: the cell editors (ui/plugins/bases-cells.js)
+            ("bases-cell-ro", "Read-only: { $text }", &["text"], "tx(\"bases-cell-ro\", \"Read-only: { $text }\""),
+            ("bases-cell-err-number", "Not a number", &[], "[\"bases-cell-err-number\", \"Not a number\"]"),
+            ("bases-cell-err-date", "Not a date (YYYY-MM-DD)", &[], "[\"bases-cell-err-date\", \"Not a date (YYYY-MM-DD)\"]"),
+            ("bases-cell-err-datetime", "Not a date or date and time (YYYY-MM-DD or YYYY-MM-DDTHH:MM)", &[], "[\"bases-cell-err-datetime\", \"Not a date or date and time (YYYY-MM-DD or YYYY-MM-DDTHH:MM)\"]"),
+            ("bases-cell-err-year", "Years before 1000 are not written", &[], "[\"bases-cell-err-year\", \"Years before 1000 are not written\"]"),
+            ("bases-cell-err-tag-space", "A tag cannot contain spaces", &[], "[\"bases-cell-err-tag-space\", \"A tag cannot contain spaces\"]"),
+            ("bases-cell-err-name", "Not a valid file name", &[], "[\"bases-cell-err-name\", \"Not a valid file name\"]"),
+            ("bases-cell-err-write", "This value cannot be written here; the note was not changed", &[], "[\"bases-cell-err-write\", \"This value cannot be written here; the note was not changed\"]"),
+            ("bases-cell-undo-changed", "The note changed after that edit; nothing was undone", &[], "tx(\"bases-cell-undo-changed\", \"The note changed after that edit; nothing was undone\""),
+            ("bases-cell-conflict-title", "The note changed", &[], "tx(\"bases-cell-conflict-title\", \"The note changed\""),
+            ("bases-cell-conflict", "This note changed on disk while you were editing the cell.", &[], "tx(\"bases-cell-conflict\", \"This note changed on disk while you were editing the cell.\""),
+            ("bases-cell-keep-mine", "Keep mine", &[], "tx(\"bases-cell-keep-mine\", \"Keep mine\""),
+            ("bases-cell-take-theirs", "Take theirs", &[], "tx(\"bases-cell-take-theirs\", \"Take theirs\""),
+            ("bases-cell-empty", "Empty", &[], "tx(\"bases-cell-empty\", \"Empty\""),
+            // P5: embeds (ui/plugins/bases.js, BASES-UI-33)
+            ("bases-edit-block", "Edit this block", &[], "tx(\"bases-edit-block\", \"Edit this block\""),
+        ];
+        let en_src = ftl("en").unwrap();
+        let en_keys = keys(en_src).unwrap();
+        let ours: Vec<&String> = en_keys.iter().filter(|k| k.starts_with("bases-") || k.starts_with("cmd-bases-")).collect();
+        assert_eq!(ours.len(), rows.len(), "every bases-* message is pinned here: {ours:?}");
+        for (id, want, args, lit) in rows {
+            let line = en_src.lines().find(|l| l.starts_with(&format!("{id} = "))).unwrap_or_else(|| panic!("en: no {id}"));
+            assert_eq!(&line[id.len() + 3..], *want, "en {id}");
+            assert!(srcs.contains(lit), "{id}: the fallback literal {lit:?} is not in the UI source");
+            let fa: Vec<(&str, &str)> = args.iter().map(|a| (*a, "ARG-P2")).collect();
+            let en_s = format_in("en", id, &fa).unwrap_or_else(|| panic!("en {id} does not format"));
+            for (code, _, src) in LANGS {
+                let l = src.lines().find(|l| l.starts_with(&format!("{id} = "))).unwrap_or_else(|| panic!("{code}: no {id}"));
+                for a in *args {
+                    assert_eq!(l.matches(&format!("{{ ${a} }}")).count(), 1, "{code} {id}: placeable {a} must appear once: {l}");
+                }
+                assert_eq!(l.matches("{ $").count(), args.len(), "{code} {id}: unknown placeable: {l}");
+                let s = format_in(code, id, &fa).unwrap_or_else(|| panic!("{code}: {id} does not format"));
+                assert!(!s.trim().is_empty(), "{code} {id} is empty");
+                // the comparison operators are symbols in every language (bases-filter-op-eq … -ge);
+                // BASES_SAME_AS_EN: words a language really writes like English (loanwords, cognates)
+                let symbol = matches!(*id, "bases-filter-op-eq" | "bases-filter-op-ne" | "bases-filter-op-lt" | "bases-filter-op-le" | "bases-filter-op-gt" | "bases-filter-op-ge");
+                if *code != "en" && !symbol && !BASES_SAME_AS_EN.contains(&(*code, *id)) && !matches!(*id, "bases-results" | "bases-err-at") {
+                    assert_ne!(s, en_s, "{code} {id}: untranslated");
+                }
+            }
+        }
+        // the toolbar and placeholder ids are built as "bases-tb-" + kind / "bases-img-blocked-" + why
+        assert!(srcs.contains("tx(\"bases-tb-\" + k, en)") && srcs.contains("o.tx(\"bases-img-blocked-\" + why,"));
+        // the Bases core row's description goes through bases-core-desc
+        assert!(srcs.contains("I18N.tk(\"bases-core-desc\", CORE_DESC[id][1])"));
+        // P3 ids built from a key: layouts, conjunctions, property types, filter operators, summaries
+        for lit in ["tx(\"bases-layout-\" + k, en)", "tx(\"bases-filter-conj-\" + k, en)", "tx(\"bases-ptype-\" + k, en)",
+            "tx(\"bases-filter-op-\" + o.key, o.label)", "tx(\"bases-summary-\" + e.name.toLowerCase(), e.name)"] {
+            assert!(srcs.contains(lit), "{lit} is not in the UI source");
+        }
+        // every operator of every type has its message, with the engine's English label
+        use opensidian_lib::bases::filterui::{ops, PType};
+        for t in [PType::Text, PType::Number, PType::Date, PType::Datetime, PType::List, PType::Checkbox, PType::File] {
+            for o in ops(t) {
+                let id = format!("bases-filter-op-{}", o.key());
+                assert_eq!(format_in("en", &id, &[]).as_deref(), Some(o.label()), "{id}");
+            }
+        }
     }
 }

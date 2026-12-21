@@ -22,6 +22,19 @@ pub const GRAPH_BOOL_KEYS: [&str; 10] = [
     "close", "collapse-filter", "collapse-color-groups", "collapse-display", "collapse-forces",
     "showTags", "showAttachments", "hideUnresolved", "showOrphans", "showArrow",
 ];
+/// issue #603: the graph label font — OUR key in stock's graph.json, prefixed like appearance.json's
+/// opensidianWindowCorners so it can never collide with a stock option. One font-family NAME;
+/// "" / absent = Default (follow the interface font). Strict charset because the UI quotes the
+/// value into ctx.font: nothing stored may close a string, end a declaration, open a block or
+/// spell url(…) — quotes, ; { } ( ) \ < > and every control char are refused.
+pub const GRAPH_FONT_KEY: &str = "opensidianGraphFont";
+pub const GRAPH_FONT_MAX: usize = 200;
+pub fn graph_font_ok(v: &serde_json::Value) -> bool {
+    v.as_str().is_some_and(|s| {
+        s.chars().count() <= GRAPH_FONT_MAX
+            && s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | ','))
+    })
+}
 /// colorGroups (R§3.3): `[{query: string, color: {a: number, rgb: 24-bit int}}]`
 pub fn graph_groups_ok(v: &serde_json::Value) -> bool {
     v.as_array().is_some_and(|a| {
@@ -56,6 +69,8 @@ pub fn check_patch(patch: &serde_json::Value) -> Result<&serde_json::Map<String,
             val.is_string()
         } else if k == "colorGroups" {
             graph_groups_ok(val)
+        } else if k == GRAPH_FONT_KEY {
+            graph_font_ok(val)
         } else {
             return Err(format!("graph.json: key {k:?} is not ours to write"));
         };

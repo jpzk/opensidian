@@ -163,9 +163,17 @@ impl Index {
         if let Ok(i) = self.images.binary_search(&old.to_string()) {
             self.images.remove(i);
         }
-        let member = is_embed_member(new) && new.split('/').all(|c| !c.is_empty() && !c.starts_with('.'));
+        self.learn_image(new);
+    }
+
+    /// goal excal-export (#606): a file the app just wrote (an exported .png / .svg)
+    /// joins the list `list_images` hands the explorer only when a fresh
+    /// `Index::build` would list it (image/PDF extension, no dot component), so the
+    /// list stays byte-identical to a rebuild.
+    pub fn learn_image(&mut self, rel: &str) {
+        let member = is_embed_member(rel) && rel.split('/').all(|c| !c.is_empty() && !c.starts_with('.'));
         if member {
-            self.add_image(new);
+            self.add_image(rel);
         }
     }
 

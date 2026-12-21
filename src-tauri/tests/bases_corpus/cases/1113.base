@@ -1,0 +1,12 @@
+# filter fe0024
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+        - '(((tags.contains("a")) && (number(num) > 5)) || !(flt > 0))'
+    order:
+      - file.name

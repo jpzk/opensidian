@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="menu.css">
 <link rel="stylesheet" href="tables.css">
 <link rel="stylesheet" href="plugins/plugins.css">
+<link rel="stylesheet" href="plugins/bases.css">
 </head>
 <body>
 <!-- R33 frameless window: the window ships with decorations:false, so THIS is the
@@ -25,43 +26,44 @@
      It is a real flex box filling body (style.css), laid out as body was; see goal cp-makemd3. -->
 <div class="app-container">
 <div id="wframe">
-  <button id="wf-min" title="Minimise" aria-label="Minimise window" data-i18n-title="ui-win-min" data-i18n-aria-label="ui-win-min-aria"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M1.5 6h9"/></svg></button>
-  <button id="wf-max" title="Maximise / restore" aria-label="Maximise or restore window" data-i18n-title="ui-win-max" data-i18n-aria-label="ui-win-max-aria"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.7" y="1.7" width="8.6" height="8.6" rx="1"/></svg></button>
-  <button id="wf-close" title="Close" aria-label="Close window" data-i18n-title="ui-close" data-i18n-aria-label="ui-win-close-aria"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
+  <button id="wf-min" title="Minimise" aria-label="Minimise window" data-i18n-title="ui-win-min" data-i18n-aria-label="ui-win-min-aria"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M1.5 6h9"/></svg></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
+  <button id="wf-max" title="Maximise / restore" aria-label="Maximise or restore window" data-i18n-title="ui-win-max" data-i18n-aria-label="ui-win-max-aria"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.7" y="1.7" width="8.6" height="8.6" rx="1"/></svg></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
+  <button id="wf-close" title="Close" aria-label="Close window" data-i18n-title="ui-close" data-i18n-aria-label="ui-win-close-aria"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 2l8 8M10 2l-8 8"/></svg></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
 </div>
 <!-- R33: an undecorated window loses the WM's resize border too, so the app brings
      its own — eight invisible strips, one per edge and corner. A window that cannot
      be resized is a broken interaction, which outranks every fidelity argument. -->
 <div id="wrz" aria-hidden="true"><i data-d="n"></i><i data-d="s"></i><i data-d="e"></i><i data-d="w"></i><i data-d="ne"></i><i data-d="nw"></i><i data-d="se"></i><i data-d="sw"></i></div>
 <div id="ribbon">
-  <button id="collapsebtn" title="Collapse sidebar" data-i18n-title="ui-side-collapse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
-  <button id="graphbtn" title="Open graph view" data-i18n-title="ui-graph-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="M8.2 7.2l7.4 0M7 8.3l2 7.4M16.5 10l-5 6"/></svg></button>
-  <button id="lgbtn" title="Open local graph" data-i18n-title="ui-lgraph-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.5"/><circle cx="5" cy="5" r="1.5"/><circle cx="19" cy="6" r="1.5"/><circle cx="6" cy="19" r="1.5"/><path d="M9.6 9.7L6.1 6.1M14.9 10.2l3-3M10.2 15l-3 2.8"/></svg></button>
+  <button id="collapsebtn" title="Collapse sidebar" data-i18n-title="ui-side-collapse"><svg data-lucide="panel-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
+  <button id="graphbtn" title="Open graph view" data-i18n-title="ui-graph-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="M8.2 7.2l7.4 0M7 8.3l2 7.4M16.5 10l-5 6"/></svg></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
+  <button id="lgbtn" title="Open local graph" data-i18n-title="ui-lgraph-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.5"/><circle cx="5" cy="5" r="1.5"/><circle cx="19" cy="6" r="1.5"/><circle cx="6" cy="19" r="1.5"/><path d="M9.6 9.7L6.1 6.1M14.9 10.2l3-3M10.2 15l-3 2.8"/></svg></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
 </div>
 <div id="side">
   <div id="stabs">
-    <button id="stab-files" class="stab active" title="Files" data-i18n-title="ui-files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
-    <button id="stab-search" class="stab" title="Search" data-i18n-title="ui-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button>
-    <button id="stab-bm" class="stab" title="Bookmarks" data-i18n-title="ui-bookmarks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
+    <button id="stab-files" class="stab active" title="Files" data-i18n-title="ui-files"><svg data-lucide="folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
+    <button id="stab-search" class="stab" title="Search" data-i18n-title="ui-search"><svg data-lucide="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
+    <button id="stab-bm" class="stab" title="Bookmarks" data-i18n-title="ui-bookmarks"><svg data-lucide="bookmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
   </div>
   <div id="pane-files" class="spane">
     <div id="bar">
-      <button id="newbtn" title="New note" data-i18n-title="ui-new-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15h6"/></svg></button>
-      <button id="newfolderbtn" title="New folder" data-i18n-title="ui-new-folder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg></button>
-      <!-- collapseall R3: Obsidian's order (recon-collapseall Q1): New note, New folder, [Change sort order], [Auto-reveal current file], Collapse/Expand all. The two middle slots are RESERVED (out of scope, spec R3) so the toggle is the 5th slot, as in Obsidian. -->
-      <span class="hslot" aria-hidden="true"></span><span class="hslot" aria-hidden="true"></span>
+      <button id="newbtn" title="New note" data-i18n-title="ui-new-note"><svg data-lucide="file-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
+      <button id="newfolderbtn" title="New folder" data-i18n-title="ui-new-folder"><svg data-lucide="folder-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
+      <!-- collapseall R3: Obsidian's order (recon-collapseall Q1): New note, New folder, Change sort order (#626), [Auto-reveal current file], Collapse/Expand all. The auto-reveal slot stays RESERVED so the toggle is the 5th slot, as in Obsidian. -->
+      <!-- #626: Change sort order (3rd slot); glyph = Lucide arrow-up-narrow-wide, built at runtime from the registry (ui/icons.js lucideHydrate; THIRD-PARTY.md) -->
+      <button id="fesortbtn" aria-haspopup="menu" title="Change sort order" data-i18n-title="ui-change-sort-order"><svg data-lucide="arrow-up-narrow-wide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><span class="hslot" aria-hidden="true"></span>
       <button id="fecabtn" class="cabtn" title="Collapse all"></button>
     </div>
     <div id="fnew" hidden><input id="fname" placeholder="folder name" data-i18n-placeholder="ui-folder-name" spellcheck="false"></div>
     <div id="tree"></div>
   </div>
   <div id="pane-search" class="spane" hidden>
-    <div id="sbar"><input id="sinput" placeholder="Search..." data-i18n-placeholder="ui-search-ph" spellcheck="false"><button id="sclear" title="Clear search" data-i18n-title="ui-search-clear"><svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+    <div id="sbar"><input id="sinput" placeholder="Search..." data-i18n-placeholder="ui-search-ph" spellcheck="false"><button id="sclear" title="Clear search" data-i18n-title="ui-search-clear"><svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div><!-- BESPOKE glyph (not Lucide), drawn for this app -->
     <div id="sresults"></div>
   </div>
   <div id="pane-bm" class="spane" hidden>
     <!-- bmcollbtn: Obsidian's bookmarks header (docs/recon-bmcollbtn, notes/stock.md): ONE row of 4 visible icons, centred, 32 px pitch — [Bookmark the active tab...], [New group], Collapse/Expand all, [Show search filter]. The toggle is the 3rd VISIBLE icon, as in stock. -->
-    <div id="bmbar" class="hbar"><button id="bmaddbtn" title="Bookmark the active tab..." data-i18n-title="ui-bm-add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/><path d="M12 7v6M9 10h6"/></svg></button><button id="bmgrpbtn" title="New group"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg></button><button id="bmcabtn" class="cabtn" title="Collapse all"></button><button id="bmfltbtn" aria-disabled="true" title="Show search filter (not available yet: the bookmarks pane has no filter)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button></div>
+    <div id="bmbar" class="hbar"><button id="bmaddbtn" title="Bookmark the active tab..." data-i18n-title="ui-bm-add"><svg data-lucide="bookmark-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><button id="bmgrpbtn" title="New group"><svg data-lucide="folder-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><button id="bmcabtn" class="cabtn" title="Collapse all"></button><button id="bmfltbtn" aria-disabled="true" title="Show search filter (not available yet: the bookmarks pane has no filter)"><svg data-lucide="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button></div>
     <div id="bmlist"></div>
   </div>
   <!-- settings-gear (#29): the vault bar = the vault switcher + a Settings gear on its right (lucide "settings" glyph, drawn by main.js svgIcon — #130 one source). The name flexes and ellipsizes; the gear never moves or shrinks. -->
@@ -72,14 +74,14 @@
 <div id="rdiv" hidden></div>
 <div id="rside" hidden>
   <div id="rtabs">
-    <button id="rtab-bl" class="stab" title="Backlinks" data-i18n-title="ui-backlinks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/><path d="M21 21l-4-4M17 21v-4h4"/></svg></button>
-    <button id="rtab-out" class="stab" title="Outgoing links" data-i18n-title="ui-outgoing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/><path d="M17 17l4 4M21 17v4h-4"/></svg></button>
-    <button id="rtab-tags" class="stab" title="Tags" data-i18n-title="ui-tags"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg></button>
-    <button id="rtab-toc" class="stab" title="Outline" data-i18n-title="ui-outline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
-    <button id="rtab-props" class="stab" title="All properties" data-i18n-title="ui-all-props" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h4M4 12h4M4 18h4M11 6h9M11 12h9M11 18h9"/></svg></button>
+    <button id="rtab-bl" class="stab" title="Backlinks" data-i18n-title="ui-backlinks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/><path d="M21 21l-4-4M17 21v-4h4"/></svg></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
+    <button id="rtab-out" class="stab" title="Outgoing links" data-i18n-title="ui-outgoing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/><path d="M17 17l4 4M21 17v4h-4"/></svg></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
+    <button id="rtab-tags" class="stab" title="Tags" data-i18n-title="ui-tags"><svg data-lucide="tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
+    <button id="rtab-toc" class="stab" title="Outline" data-i18n-title="ui-outline"><svg data-lucide="list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
+    <button id="rtab-props" class="stab" title="All properties" data-i18n-title="ui-all-props" hidden><!-- the Properties glyph is Lucide's `tags`, drawn from the shared registry (ui/icons.js) --></button>
     <!-- goal cal-core: the Calendar core plugin's tab, shown only while it is on (ui/calendar.js) -->
-    <button id="rtab-cal" class="stab" title="Calendar" data-i18n-title="ui-calendar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
-    <button id="rtoggle" title="Expand right sidebar" data-i18n-title="ui-rside-expand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+    <button id="rtab-cal" class="stab" title="Calendar" data-i18n-title="ui-calendar" hidden><svg data-lucide="calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
+    <button id="rtoggle" title="Expand right sidebar" data-i18n-title="ui-rside-expand"><svg data-lucide="panel-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
   </div>
   <div id="rpane-bl" class="spane" hidden><div class="rhead" id="blhead"></div><div id="bllist" class="rlist"></div></div>
   <div id="rpane-out" class="spane" hidden><div class="rhead" id="outhead"></div><div id="outlist" class="rlist"></div></div>
@@ -92,18 +94,18 @@
   <!-- #577 intro screen: the picker FILLS the window (no card, no backdrop). Colours are its own (base light/dark
        tokens written out, keyed off :root[data-theme]); while it shows, vault themes + CSS snippets are switched
        off (main.js pickerCssGate). -->
-  <button id="p-close" data-i18n-title="intro-close" data-i18n-aria-label="intro-close" title="Close" aria-label="Close" hidden><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
+  <button id="p-close" data-i18n-title="intro-close" data-i18n-aria-label="intro-close" title="Close" aria-label="Close" hidden><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
   <div id="pcard">
     <div id="ptitle"><img id="plogo" data-src="logo.svg" alt="" width="96" height="96"><h1 id="ptname" data-i18n="intro-welcome">Welcome to Opensidian</h1></div>
     <p id="psubt" data-i18n="intro-subtitle">Your notes stay plain Markdown, in a folder you own.</p>
     <div id="p-actions">
       <div id="p-main">
-        <button id="p-create" class="mod-cta" type="button"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span data-i18n="intro-create">Create Vault</span></button>
-        <button id="p-open" type="button"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 3.5h4l1.5 1.6h6.9v7.4H1.8z"/></svg><span data-i18n="intro-open">Open Folder...</span></button>
+        <button id="p-create" class="mod-cta" type="button"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span data-i18n="intro-create">Create Vault</span></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
+        <button id="p-open" type="button"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 3.5h4l1.5 1.6h6.9v7.4H1.8z"/></svg><span data-i18n="intro-open">Open Folder...</span></button><!-- BESPOKE glyph (not Lucide), drawn for this app -->
       </div>
       <div id="p-rhead">
         <h2 id="p-rtitle"><span data-i18n="intro-recent">Recent Vaults</span><span id="p-count" hidden></span></h2>
-        <label id="p-find"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input id="p-search" type="search" spellcheck="false" autocomplete="off" data-i18n-placeholder="intro-search" data-i18n-aria-label="intro-search" placeholder="Search vaults" aria-label="Search vaults" aria-controls="p-recent"></label>
+        <label id="p-find"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input id="p-search" type="search" spellcheck="false" autocomplete="off" data-i18n-placeholder="intro-search" data-i18n-aria-label="intro-search" placeholder="Search vaults" aria-label="Search vaults" aria-controls="p-recent"></label><!-- BESPOKE glyph (not Lucide), drawn for this app -->
       </div>
       <ul id="p-recent" aria-labelledby="p-rtitle"></ul>
       <p id="p-none" data-i18n="intro-none" hidden>No vaults match.</p>
@@ -132,7 +134,7 @@
   <div id="mfoot" hidden></div>
 </div></div>
 <div id="settings" hidden><div id="sbox">
-  <div id="shead"><span data-i18n="settings-name">Settings</span><button id="sclose" title="Close" data-i18n-title="ui-close"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
+  <div id="shead"><span data-i18n="settings-name">Settings</span><button id="sclose" title="Close" data-i18n-title="ui-close"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div><!-- BESPOKE glyph (not Lucide), drawn for this app -->
   <div id="sbody"><div id="snav"></div><div id="spage"></div></div>
 </div></div>
 <div class="rnmc"><div id="rnbox" class="modal" hidden><input id="rninput" spellcheck="false" autocomplete="off" placeholder="new name"></div></div><!-- #59 slice 3: .rnmc is display:contents, the box stays position:fixed; .modal-container is set only while a dialog is open (main.js dlgContainer) -->
@@ -195,6 +197,33 @@
   <div id="wsmlist"></div>
   <div id="wsmempty" hidden></div>
 </div></div>
+<!-- PDF export modal (ui/pdfexport.js): export options for the active note. -->
+<div id="pdfbox" hidden><div id="pdfcard" class="modal" role="dialog" aria-modal="true" aria-labelledby="pdftitle">
+  <div id="pdfhead">
+    <div id="pdftitle" data-i18n="pdf-export-title">Export to PDF</div>
+    <button id="pdfx" type="button" data-i18n-aria-label="ui-close" aria-label="Close"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
+  </div>
+  <div id="pdfdesc"></div>
+  <div class="pdfrow"><span id="pdf-title-lbl" class="pdflbl" data-i18n="pdf-export-include-title">Include file name as title</span><button id="pdf-title" class="pdf-toggle on" type="button" role="switch" aria-checked="true" aria-labelledby="pdf-title-lbl"><i></i></button></div>
+  <div class="pdfrow"><label class="pdflbl" for="pdf-size" data-i18n="pdf-export-page-size">Page size</label><select id="pdf-size" class="pdf-select"><option value="A4">A4</option><option value="A3">A3</option><option value="A5">A5</option><option value="Letter" data-i18n="pdf-export-page-size-letter">Letter</option><option value="Legal" data-i18n="pdf-export-page-size-legal">Legal</option></select></div>
+  <div class="pdfrow"><span id="pdf-landscape-lbl" class="pdflbl" data-i18n="pdf-export-landscape">Landscape</span><button id="pdf-landscape" class="pdf-toggle" type="button" role="switch" aria-checked="false" aria-labelledby="pdf-landscape-lbl"><i></i></button></div>
+  <div class="pdfrow"><label class="pdflbl" for="pdf-margin" data-i18n="pdf-export-margin">Margin</label><select id="pdf-margin" class="pdf-select"><option value="Normal" data-i18n="pdf-export-margin-normal">Normal</option><option value="Minimal" data-i18n="pdf-export-margin-minimal">Minimal</option><option value="None" data-i18n="pdf-export-margin-none">None</option></select></div>
+  <div class="pdfrow"><label class="pdflbl" for="pdf-scale" data-i18n="pdf-export-scale">Downscale in percent</label><div class="pdfscale"><input id="pdf-scale" type="range" min="10" max="200" step="1" value="100"><span id="pdf-scale-v">100</span></div></div>
+  <div id="pdf-more">
+    <button id="pdf-more-toggle" type="button" aria-expanded="false" aria-controls="pdf-more-body"><span data-i18n="pdf-export-more">More options</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+    <div id="pdf-more-body" hidden>
+      <div class="pdfrow"><label class="pdflbl" for="pdf-font-size" data-i18n="pdf-export-font-size">Font size</label><div class="pdfscale"><input id="pdf-font-size" type="range" min="8" max="24" step="1" value="14"><span id="pdf-font-size-v">14</span></div></div>
+      <div class="pdfrow"><span id="pdf-page-numbers-lbl" class="pdflbl" data-i18n="pdf-export-page-numbers">Page numbers</span><button id="pdf-page-numbers" class="pdf-toggle on" type="button" role="switch" aria-checked="true" aria-labelledby="pdf-page-numbers-lbl"><i></i></button></div>
+      <div class="pdfrow"><span id="pdf-keep-headings-lbl" class="pdflbl" data-i18n="pdf-export-keep-headings">Keep headings with following content</span><button id="pdf-keep-headings" class="pdf-toggle on" type="button" role="switch" aria-checked="true" aria-labelledby="pdf-keep-headings-lbl"><i></i></button></div>
+      <div class="pdfrow"><span id="pdf-neutral-colors-lbl" class="pdflbl" data-i18n="pdf-export-neutral-colors">Neutral colors</span><button id="pdf-neutral-colors" class="pdf-toggle" type="button" role="switch" aria-checked="false" aria-labelledby="pdf-neutral-colors-lbl"><i></i></button></div>
+      <div class="pdfrow"><span id="pdf-open-after-lbl" class="pdflbl" data-i18n="pdf-export-open-after">Open the exported file</span><button id="pdf-open-after" class="pdf-toggle" type="button" role="switch" aria-checked="false" aria-labelledby="pdf-open-after-lbl"><i></i></button></div>
+    </div>
+  </div>
+  <div id="pdfbtns">
+    <button id="pdf-cancel" type="button" class="mod-cancel" data-i18n="pdf-export-cancel">Cancel</button>
+    <button id="pdf-export" type="button" class="mod-cta" data-i18n="pdf-export-submit">Export to PDF</button>
+  </div>
+</div></div>
 <!-- R34.12/R34.13: a refusal is VISIBLE. Obsidian puts a notice on screen and
      renames nothing; a refusal nobody can see is indistinguishable from a
      rename that silently did nothing. -->
@@ -205,6 +234,7 @@
 <script src="icons.js"></script>
 <script src="census.js"></script>
 <script src="menu.js"></script>
+<script src="explorer-sort.js"></script>
 <script src="edmenu.js"></script>
 <script src="otel.js"></script>
 <script src="graph-gl.js"></script>
@@ -231,6 +261,12 @@
 <script src="plugins/settings.js"></script>
 <script src="plugins/canvas.js"></script>
 <script src="plugins/excalidraw.js"></script>
+<script src="plugins/bases-table.js"></script>
+<script src="plugins/bases-cards.js"></script>
+<script src="plugins/bases-list.js"></script>
+<script src="plugins/bases-toolbar.js"></script>
+<script src="plugins/bases-cells.js"></script>
+<script src="plugins/bases.js"></script>
 <script src="plugins/canvas-history.js"></script>
 <script src="plugins/canvas-cards.js"></script>
 <script src="plugins/canvas-select.js"></script>
@@ -249,6 +285,8 @@
 <script src="keychain.js"></script>
 <script src="filerec.js"></script>
 <script src="calendar.js"></script>
+<script src="templates.js"></script>
 <script src="editsync.js"></script>
+<script src="pdfexport.js"></script>
 <script src="main.js"></script>
 </body></html>

@@ -146,9 +146,13 @@ boundary. Rust is.
 - **Dependencies.** No new crate unless unavoidable. Pin with `=`, prefer
   crates already in Cargo.lock, never a release younger than 6 weeks, and
   never an unpinned or auto-updated dependency. No npm, no Python tooling.
-- **Commits.** Author and committer are `jpzk <jendrik@madewithtea.com>`.
-  No `Co-Authored-By` or "Generated with" trailers. Commit messages explain
-  why; keep them free of third-party values.
+- **Commits.** Maintainer commits (jpzk and the maintainer's own agents) use
+  author and committer `jpzk <jendrik@madewithtea.com>`. External
+  contributors and their agents commit under their own git identity and never
+  use the maintainer's name or email; a PR with commits under someone else's
+  identity gets re-authored or declined. For everyone: no `Co-Authored-By` or
+  "Generated with" trailers, and commit messages explain why; keep them free
+  of third-party values.
 - **Never commit** `progress.md`, `.goalenv`, `x`, `target/`, screenshots,
   or helper `.sh` files outside `packaging/`.
 - **Frontend.** No frameworks, no bundler. Tests read live CSS tokens, never

@@ -1,0 +1,14 @@
+# corpus case 102. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  lf: '[1, 5, 10].filter(value > 3)'
+  lfi: '["a", "b", "c"].filter(index > 0)'
+views:
+  - type: table
+    name: Case 102
+    order:
+      - file.name
+      - formula.lf
+      - formula.lfi

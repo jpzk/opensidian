@@ -14,8 +14,10 @@ pub fn theme_of(v: &serde_json::Value) -> Option<String> {
 }
 
 /// a mode set_theme accepts (a typo would read back as "no choice")
+/// (#643: "system" = Settings ▸ Base color scheme "Adapt to system", stored explicitly and read
+/// back by theme_of as None, exactly like an absent key)
 pub fn theme_ok(t: &str) -> bool {
-    t == "dark" || t == "light"
+    t == "dark" || t == "light" || t == "system"
 }
 
 /// ux-4: left sidebar width bounds

@@ -841,6 +841,9 @@ impl Backend {
             "set_link_consent" => self.set_app_key("alwaysUpdateLinks", Value::Bool(flag(args, "on")?)).await.map(|_| Value::Null),
             "strict_line_breaks" => Ok(json!(self.app_bool("strictLineBreaks").await)),
             "set_strict_line_breaks" => self.set_app_key("strictLineBreaks", Value::Bool(flag(args, "on")?)).await.map(|_| Value::Null),
+            // goal fold-heading: Editor > "Fold heading", app.json foldHeading, ABSENT = ON (desktop fold_heading_in)
+            "fold_heading" => Ok(json!(self.app_value("foldHeading").await.and_then(|v| v.as_bool()).unwrap_or(true))),
+            "set_fold_heading" => self.set_app_key("foldHeading", Value::Bool(flag(args, "on")?)).await.map(|_| Value::Null),
             // #119 Properties: the mode lives in .obsidian/app.json, the types in
             // .obsidian/types.json (merged, never replaced); census + rename off the index
             "props_mode" => Ok(json!(props::mode_of(self.app_value("propertiesInDocument").await.as_ref()))),

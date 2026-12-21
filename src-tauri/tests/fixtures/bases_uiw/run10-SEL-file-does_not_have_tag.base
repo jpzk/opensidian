@@ -1,0 +1,11 @@
+filters:
+  and:
+    - '!file.hasTag("Fx")'
+views:
+  - type: table
+    name: T1
+    order:
+      - file.name
+      - str
+      - num
+

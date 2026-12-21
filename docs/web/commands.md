@@ -10,7 +10,7 @@ What each kind means:
 - stub (noop): a desktop lifecycle, probe or window hook. On web it returns a harmless default (false, null, empty or a constant) with no error, so the UI boot path stays the same.
 - stub: a desktop-only feature (processes, sockets, HTTP, keychain, audio recording, native pickers, multiple vault windows, updates, community plugin store/runtime, window chrome). On web, invoke rejects with a handled `unsupported on web` error and the UI hides or disables the entry.
 
-Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 208 of them are real attributes, listed below. The other three are not commands: one is inside a string literal in a test assertion (`src-tauri/src/main.rs`, `clip.matches("#[tauri::command]")`), two are in the agent-access consent test `src-tauri/src/mcp/page_consent_red.rs` (a doc comment and a string compare). The check script prints both numbers and fails if they ever stop adding up.
+Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 245 lines. 241 of them are real attributes, listed below. The other four are not commands: one is inside a string literal in a test assertion (`src-tauri/src/main.rs`, `clip.matches("#[tauri::command]")`), two are in the agent-access consent test `src-tauri/src/mcp/page_consent_red.rs` (a doc comment and a string compare), one is in a doc comment of `src-tauri/src/tplcmd.rs`. The check script prints both numbers and fails if they ever stop adding up.
 
 
 ## src-tauri/src/clip.rs
@@ -214,6 +214,34 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 - `agent_revoke` -> stub
 - `agent_activity` -> stub
 - `agent_set` -> stub
+- `bases_cell` -> stub
+- `bases_close` -> stub
+- `bases_create` -> stub
+- `bases_csv` -> stub
+- `bases_csv_export` -> stub
+- `bases_edit` -> stub
+- `bases_filter_convert` -> stub
+- `bases_filter_rows` -> stub
+- `bases_formula_check` -> stub
+- `bases_list` -> stub
+- `bases_net_get` -> stub
+- `bases_net_set` -> stub
+- `bases_new_item` -> stub
+- `bases_open` -> stub
+- `bases_open_src` -> stub
+- `bases_query` -> stub
+- `bases_summary_preview` -> stub
+- `bases_view_conf` -> stub
+- `bases_warm` -> stub
+- `copy_file` -> stub
+- `excal_font` -> stub
+- `explorer_times` -> stub
+- `export_pdf` -> stub
+- `file_open_default` -> stub
+- `file_reveal` -> stub
+- `fold_heading` -> core
+- `set_fold_heading` -> core
+- `os_color_scheme` -> stub (noop)
 
 ## src-tauri/src/mdtable.rs
 
@@ -234,6 +262,14 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 
 - `settings_model` -> core
 
+## src-tauri/src/tplcmd.rs
+
+- `tpl_list` -> stub
+- `tpl_render` -> stub
+- `tpl_apply_ops` -> stub
+- `tpl_templater_import` -> stub
+- `tpl_trigger` -> stub
+
 ## src-tauri/src/updates.rs
 
 - `update_check` -> stub
@@ -244,10 +280,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 211 lines. 20
 
 ## Totals
 
-- core: 83
+- core: 85
 - vault: 23
-- stub (noop): 24
-- stub: 78
+- stub (noop): 25
+- stub: 108
 
 ## UI on web
 

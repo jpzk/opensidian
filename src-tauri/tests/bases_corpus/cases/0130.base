@@ -1,0 +1,16 @@
+# corpus case 130. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  bare: 'num'
+  nn: 'note.num'
+  eq: 'num == note.num'
+views:
+  - type: table
+    name: Case 130
+    order:
+      - file.name
+      - formula.bare
+      - formula.nn
+      - formula.eq

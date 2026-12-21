@@ -1,0 +1,34 @@
+# batch f 0433
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  f05185: 'list(1, 2)'
+  f05186: 'list(1, 2, 3)'
+  f05187: 'list("a", 1)'
+  f05188: 'list([1, 2], 3)'
+  f05189: 'list(nope)'
+  f05190: 'list(str)'
+  f05191: 'list(num)'
+  f05192: 'list(lst)'
+  f05193: 'list(ok)'
+  f05194: 'list(file)'
+  f05195: 'list(lnk)'
+  f05196: 'list("fx02")'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.f05185
+      - formula.f05186
+      - formula.f05187
+      - formula.f05188
+      - formula.f05189
+      - formula.f05190
+      - formula.f05191
+      - formula.f05192
+      - formula.f05193
+      - formula.f05194
+      - formula.f05195
+      - formula.f05196

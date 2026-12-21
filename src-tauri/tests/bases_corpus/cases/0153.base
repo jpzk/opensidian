@@ -1,0 +1,13 @@
+# corpus case 153. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+    - {"and": ["num >= 0", {"or": ["ok", "str.contains(\"a\")"]}]}
+views:
+  - type: table
+    name: Case 153
+    order:
+      - file.name
+      - num
+      - ok
+      - str

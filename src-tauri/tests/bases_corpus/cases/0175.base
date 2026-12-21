@@ -1,0 +1,3 @@
+# corpus case 175: filters as a single string, double-quoted keys, flow style view
+"filters": 'file.inFolder("Fx") && num > 2'
+views: [{type: table, name: "Case 175", order: [file.name, num]}]

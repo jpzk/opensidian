@@ -11,9 +11,11 @@
    it is tauri-free and a fuzz target needs it. */
 #![deny(unused_must_use)]
 
+pub mod bases;
 pub mod canvasfs;
 pub use opensidian_core::datefmt; // moved to crates/core (wasm item 5); path unchanged
 pub use opensidian_core::graphq; // moved to crates/core (wasm item 5); path unchanged
 pub mod index;
 pub use opensidian_core::outline; // moved to crates/core (wasm item 5); path unchanged
+pub mod tpl;
 pub mod vaultfs;

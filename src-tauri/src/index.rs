@@ -277,4 +277,24 @@ mod tests {
         assert_eq!(super::attachments_of(&root), vec!["img.png".to_string(), "sub/doc.pdf".to_string()]);
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// goal excal-export (#606): an exported image is listed right after the export
+    /// (list_images = the index), exactly as a fresh Index::build would list it
+    #[test]
+    fn learn_image_matches_a_rebuild() {
+        let root = std::env::temp_dir().join(format!("osd-learn606-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("d")).unwrap();
+        std::fs::write(root.join("Sketch.png"), b"png").unwrap();
+        let mut ix = super::Index::build(&root);
+        for (f, b) in [("Sketch 1.png", &b"png"[..]), ("d/Sketch.svg", b"<svg/>"), ("d/x.txt", b"t")] {
+            std::fs::write(root.join(f), b).unwrap();
+            ix.learn_image(f);
+        }
+        ix.learn_image("Sketch 1.png"); // idempotent
+        ix.learn_image(".hidden/a.png"); // never a member
+        assert_eq!(ix.images(), super::Index::build(&root).images());
+        assert_eq!(ix.images(), ["Sketch 1.png", "Sketch.png", "d/Sketch.svg"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

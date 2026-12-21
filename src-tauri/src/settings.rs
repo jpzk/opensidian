@@ -189,7 +189,40 @@ mod tests {
         // 18 -> 19 on Linux, 17 -> 18 elsewhere (issue #538): Appearance > Font "Cursor style"
         // (Opensidian-only overlay row, all platforms) is live on appearance.json
         // opensidianCaretStyle, recorded in /workspace/goal/caret-style/progress.md.
-        assert_eq!(enabled, 18 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 19 -> 20 on Linux, 18 -> 19 elsewhere (goal fold-heading): Editor > "Fold heading" is live on
+        // app.json foldHeading (default on); "Fold indent" stays keyless. Recorded in
+        // /workspace/goal/fold-heading/progress.md.
+        // 20 -> 21 on Linux, 19 -> 20 elsewhere (issue #643): Appearance > "Base color scheme" is live
+        // on ~/.opensidian.json "theme" (Adapt to system / Light / Dark). Recorded in
+        // /workspace/goal/i643/progress.md.
+        assert_eq!(enabled, 20 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// issue #643: Appearance > "Base color scheme" is live (no longer an inert "Adapt to system"
+    /// label) on the global "theme" key, through ui/main.js baseSchemeCtl -> setThemePref
+    #[test]
+    fn base_color_scheme_row_is_live_on_the_theme_key() {
+        let r = rows().iter().find(|r| r.tab == "appearance" && r.label == "Base color scheme").expect("no Base color scheme row");
+        assert_eq!((r.control, r.default_shown, r.key, r.enabled), (Control::Dropdown, "Adapt to system", Some("theme"), true));
+        assert!(CONFIG_KEYS.contains(&"theme"));
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (r.key === \"theme\") return baseSchemeCtl();"), "the row's control is baseSchemeCtl");
+        assert!(ui.contains("const BASE_SCHEMES = [[\"system\", \"Adapt to system\"], [\"light\", \"Light\"], [\"dark\", \"Dark\"]];"), "stock's three entries, stock's order");
+        assert!(ui.contains("setThemePref(k);") && ui.contains("inv(\"set_theme\", { theme: \"system\" })"), "the pick does not reach set_theme");
+    }
+
+    /// goal fold-heading (RECON R4): Editor > Display "Fold heading" is live on app.json foldHeading
+    /// (toggle, default on) through ui/main.js fhCtl; "Fold indent" stays keyless and disabled
+    #[test]
+    fn fold_heading_row_is_live_and_fold_indent_stays_a_placeholder() {
+        let r = rows().iter().find(|r| r.tab == "editor" && r.label == "Fold heading").expect("no Fold heading row");
+        assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Display"), Control::Toggle, "on", Some("foldHeading"), true));
+        assert!(APP_KEYS.contains(&"foldHeading"));
+        let i = rows().iter().find(|r| r.tab == "editor" && r.label == "Fold indent").expect("no Fold indent row");
+        assert_eq!((i.key, i.enabled), (None, false), "operator: only the fold heading — Fold indent stays a placeholder");
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (r.key === \"foldHeading\") return fhCtl();"), "the row's control is the live fhCtl toggle");
+        assert!(ui.contains("inv(\"set_fold_heading\", { on: want })") && ui.contains("Ed.setFoldHeading(fhOn)"), "fhCtl writes app.json and switches every view live");
     }
 
     /// issue #538: Appearance > Font carries "Cursor style" right under "Quick font size
@@ -442,6 +475,13 @@ mod tests {
         assert_eq!(v, serde_json::json!({"canvas": false, "audio-recorder": true, "excalidraw": true}));
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"excalidraw": "yes"})))).is_err());
         assert!(vcfg_in(&root, &req("excalidraw", Some(serde_json::json!({"allowNetwork": true})))).is_err());
+        // goal bases-p2: the Bases switch is a bool too; its remote grant never lives in a vault file
+        let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"os-bases": true})))).unwrap();
+        assert_eq!(v["os-bases"], serde_json::json!(true));
+        // a stock vault's own "bases": true (stock default) is NOT our switch: refused as an unknown key
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"bases": true})))).is_err());
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"os-bases": "on"})))).is_err());
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"basesNet": true})))).is_err());
         // goal fhmig FR-MIG-05/06: a legacy ARRAY file (older stock) reads as stock reads it — listed = on, a legacy id
         // not listed = off, canvas (newer than the array format) at its default — and a switch writes it as an object
         std::fs::write(root.join(CORE_REL), "[\"file-explorer\",\"outline\"]").unwrap();
