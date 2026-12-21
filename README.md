@@ -15,3 +15,8 @@ Layouts:
 
 Each PNG has a .json next to it with the same name. Its `theme` (light/dark) and `vtheme` ("2:<Theme>") fields show which theme and mode were applied. The probe stops with an error if they don't match the requested theme and mode.
 Findings: themes-FINDINGS.md.
+
+## #641 Solarized fix (new-decor a334b3c1, real build, harness i641 bdd9a262, run rN3)
+
+- `fix-<layout>-solarized-<light|dark>.png` (+ json): Solarized after the flat-theme fix (body.os-deco-flat). Before = `ours-<layout>-solarized-<mode>.png` above (b151b41f).
+- `fix-m1-<theme>-<mode>.png`: the m1 layout of the other themes on a334b3c1. m1 is the only layout with both sidebars and an open folder, so the requested fold guide, vault footer and narrow-strip changes show there.
