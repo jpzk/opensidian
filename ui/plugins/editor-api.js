@@ -776,11 +776,24 @@
      `window.CodeMirrorAdapter.commands.save = () => executeCommandById("editor:save-file")`
      in onload and failed to load with "undefined is not an object (evaluating
      'window.CodeMirrorAdapter.commands')". Bounded to that public shape: the class and a
-     plain, writable command table that plugins may add to. opensidian has no vim mode,
-     so nothing dispatches from the table — an entry is stored, never run, and reports
-     nothing — and an adapter instance cannot be made (the constructor throws: there is no
-     vim editor to adapt). */
-  if (!window.CodeMirrorAdapter) {
+     plain, writable command table that plugins may add to. Before #657 opensidian had no vim mode,
+     so nothing dispatched from the table — an entry was stored, never run, and reported
+     nothing — and no adapter instance could be made. That inert shape is now only the
+     fallback below, for a cm6.js without the vim engine. */
+  /* #657: with the vim engine vendored (@replit/codemirror-vim in cm6.js) the adapter is REAL: its
+     CodeMirror class is the CM5-compatible adapter vim drives, `commands` is the table its Ex commands
+     look up (`:w` -> commands.save(cm)), `Vim` is the public vim API (Vim.map / Vim.defineEx /
+     Vim.defineAction, what vimrc plugins call). commands.save defaults to our "Save current file"
+     (main.js cmdSave); a plugin may replace it (obsidian-linter does). The adapter is installed whether
+     or not Vim key bindings are on, so a plugin that wires it at load keeps working when the toggle flips. */
+  const VIMM = window.__osModules && window.__osModules["@replit/codemirror-vim"];
+  if (!window.CodeMirrorAdapter && VIMM && VIMM.CodeMirror) {
+    const A = VIMM.CodeMirror;
+    if (!A.commands.save) A.commands.save = () => { if (typeof cmdSave === "function") cmdSave(); };
+    if (!("Vim" in A)) Object.defineProperty(A, "Vim", { value: VIMM.Vim, configurable: true, writable: true, enumerable: true });
+    Object.defineProperty(window, "CodeMirrorAdapter", { value: A, configurable: true, writable: true, enumerable: false });
+  }
+  if (!window.CodeMirrorAdapter) {             // no engine (cm6.js without vim): the inert table, as before
     class CodeMirrorAdapter {
       constructor() { throw new Error("CodeMirrorAdapter: unsupported in opensidian: no vim mode"); }
     }

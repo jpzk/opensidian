@@ -16172,6 +16172,7 @@ async function enterVault() {
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
   await fhRead();                    // goal fold-heading R4: app.json foldHeading BEFORE the first editor mounts (its arrows follow it)
+  await vimRead();                   // #657: app.json vimMode BEFORE the first editor mounts (a vault saved with vimMode:true opens in vim)
   bootStep();                        // #281: each boot stage below restarts the reveal's stall window
   feCaFlag = "E"; bmCaFlag = "C";    // collapseall Q5: the empty-pane label flags start where Obsidian's do
   // R28.7: read the layout BEFORE the first render. renderLayout -> updateTitle
@@ -16707,6 +16708,7 @@ async function openSettings() {
   if (!SMODEL) await smodelPrefetch();   // cold open only (prefetched at boot)
   try { slbOn = !!(await inv("strict_line_breaks")); } catch (err) { slbOn = false; }   // goal/linebreak: disk is the truth
   await fhRead();                                                                          // goal fold-heading: so is foldHeading (a hand edit applies here)
+  await vimRead();                                                                         // #657: and vimMode
   if (window.Props) try { const pm = String(await inv("props_mode")); if (pm !== Props.mode) { Props.mode = pm; Props.refresh(); } } catch (_) {}   // #119: so is propertiesInDocument
   settingsOpen = true; hkRec = null;
   closeModal();
@@ -17141,6 +17143,129 @@ function fhCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
   return d;
 }
+/* ---- Editor ▸ Advanced ▸ Vim key bindings (#657). The VAULT's .obsidian/app.json "vimMode", default
+   OFF (main.rs vim_mode). Read at vault entry (before the first editor mounts) and on every settings
+   open (a hand edit shows up there); the toggle writes it by merge and flips Ed.setVim live on every
+   mounted editor, no reload. */
+let vimOn = false;
+async function vimRead() {
+  try { vimOn = (await inv("vim_mode")) === true; } catch (err) { vimOn = false; }
+  Ed.setVim(vimOn);
+}
+function vimCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live" + (vimOn ? " on" : "");
+  d.id = "svim";
+  d.tabIndex = 0;
+  d.setAttribute("role", "switch");
+  d.setAttribute("aria-checked", String(vimOn));
+  d.appendChild(document.createElement("i"));
+  let busy = false;   // as fhCtl (PR #610 review): a second activation while the IPC is in flight is dropped
+  const flip = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (busy) return;
+    busy = true;
+    const want = !vimOn;
+    if (want && !(await vimConfirm())) { busy = false; return; }   // ON is gated by the ":q!" question (stock RECON C1); OFF is instant
+    try { await inv("set_vim_mode", { on: want }); }
+    catch (err) { say(I18N.t("set-editor-vim-key-bindings") + ": " + String(err && err.message || err)); return; }
+    finally { busy = false; }
+    vimOn = want;
+    d.classList.toggle("on", vimOn); d.setAttribute("aria-checked", String(vimOn));
+    Ed.setVim(vimOn);
+    updateTitle();   // the census ([svim:] [vim:]) is the title: refresh it now, as fhCtl does
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = flip;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
+  return d;
+}
+/* #657 "Confirm entering Vim mode" (stock black box, RECON C1): turning Vim ON asks for the command that
+   quits Vim without saving. ":q!" (trimmed) -> resolves true; a wrong answer keeps the dialog open with a
+   notice and Vim off; Cancel / x / Escape / a click on the dim -> false. It sits over Settings and owns the
+   keyboard (window capture: Settings' own Escape never sees a key while it is open). */
+let vimConf = null;
+function vimConfirm() {
+  if (vimConf) return Promise.resolve(false);
+  const tx = (id, en) => I18N.tk(id, en);
+  return new Promise(res => {
+    const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+    const bg = el("div", "osvim-bg modal-container mod-dim");
+    const card = el("div", "osvim-modal modal"); card.id = "vimconf";
+    card.setAttribute("role", "dialog"); card.setAttribute("aria-modal", "true"); card.setAttribute("aria-labelledby", "vimconf-t");
+    const x = el("div", "modal-close-button osvim-x", "×"); x.setAttribute("role", "button"); x.tabIndex = 0;
+    x.setAttribute("aria-label", tx("vim-confirm-cancel", "Cancel"));
+    const t = el("div", "modal-title", tx("vim-confirm-title", "Confirm entering Vim mode")); t.id = "vimconf-t";
+    const c = el("div", "modal-content");
+    c.append(el("p", "mod-warning", tx("vim-confirm-warning", "Vim mode is for efficient text editing but can be quite counter-intuitive. If you're not familiar with Vim, this option might make it look like the editor has stopped working.")),
+             el("p", null, tx("vim-confirm-prompt", "To verify that you know your way around Vim, please enter the command to quit Vim without saving below:")));
+    const lab = el("label", "osvim-ans", tx("vim-confirm-answer", "Your answer"));
+    const inp = el("input", "osvim-input"); inp.type = "text"; inp.id = "vimconf-in"; inp.spellcheck = false; inp.autocomplete = "off";
+    inp.placeholder = tx("vim-confirm-placeholder", "Enter command...");
+    lab.htmlFor = inp.id;
+    const err = el("p", "osvim-err"); err.id = "vimconf-err"; err.setAttribute("role", "alert"); err.hidden = true;
+    inp.setAttribute("aria-describedby", err.id);
+    c.append(lab, inp, err);
+    const bs = el("div", "modal-button-container");
+    const yes = el("button", "mod-cta", tx("vim-confirm-enable", "Let me enable Vim")); yes.type = "button"; yes.id = "vimconf-yes";
+    const no = el("button", "mod-cancel", tx("vim-confirm-cancel", "Cancel")); no.type = "button"; no.id = "vimconf-no";
+    bs.append(yes, no);
+    card.append(x, t, c, bs);
+    bg.appendChild(card);
+    const prev = document.activeElement;
+    const close = ok => {
+      if (!vimConf) return;
+      vimConf = null;
+      removeEventListener("keydown", key, true);
+      bg.remove(); updateTitle();
+      if (prev && prev.isConnected && prev.focus) prev.focus();
+      res(ok);
+    };
+    const submit = () => {
+      if (inp.value.trim() === ":q!") return close(true);
+      const m = tx("vim-confirm-wrong", "Command is incorrect. Vim mode remains disabled to protect you.");
+      err.textContent = m; err.hidden = false; inp.setAttribute("aria-invalid", "true");   // persistent, inside the aria-modal dialog
+      say(m);   // stock parity: the transient notice as well
+      inp.focus(); inp.select();
+    };
+    const key = ev => {
+      ev.stopPropagation();
+      if (ev.key === "Escape") { ev.preventDefault(); close(false); }
+      else if (ev.key === "Enter" && !ev.isComposing && (ev.target === inp || ev.target === yes)) { ev.preventDefault(); submit(); }
+      else if ((ev.key === "Enter" || ev.key === " ") && ev.target === x) { ev.preventDefault(); close(false); }   // x.onkeydown never sees it (capture stops it)
+      else if (ev.key === "Tab") {
+        const f = [inp, yes, no, x], i = f.indexOf(document.activeElement);
+        ev.preventDefault(); f[(i < 0 ? 0 : i + (ev.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+      }
+    };
+    yes.onclick = submit; no.onclick = () => close(false); x.onclick = () => close(false);
+    inp.addEventListener("input", () => { if (!err.hidden) { err.hidden = true; inp.removeAttribute("aria-invalid"); } });
+    bg.addEventListener("mousedown", ev => { ev.stopPropagation(); if (ev.target === bg) { ev.preventDefault(); close(false); } });
+    vimConf = { close };
+    addEventListener("keydown", key, true);
+    document.body.appendChild(bg);
+    inp.focus();
+    updateTitle();
+  });
+}
+/* [vimconf:in@x,y|yes@x,y|no@x,y] while the confirm dialog is open (centres, so the harness vim phase types
+   into / clicks the measured rects); appended to Ed.vimTok's [vim:] token */
+Ed.vimConfTok = () => {
+  const at = id => { const e = $(id); if (!e) return "-"; const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
+  /* [svim:<0|1>,<cx>,<cy>] while the Editor pane has built the toggle (like [slb:]) */
+  const sv = $("svim") ? " [svim:" + (vimOn ? 1 : 0) + "," + at("svim") + "]" : "";
+  if (!vimConf) return sv;
+  return sv + " [vimconf:in@" + at("vimconf-in") + "|yes@" + at("vimconf-yes") + "|no@" + at("vimconf-no") + "]";
+};
+/* editor.js Ed.vimGuard (ahead of vim): our [[ suggester's keys while it is open, and app hotkey chords */
+Ed.vimPopupKey = e => {
+  if (!acItems.length || !["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"].includes(e.key)) return false;
+  const g = state && fg();
+  if (!g || !g.acEl || g.acEl.hidden) return false;
+  acKeydown(g, e);
+  return true;
+};
+Ed.vimAppChord = e => { const c = chordOf(e); return !!(c && keymap[c]); };
 /* [slb:<0|1>,<cx>,<cy>] — the toggle's state and centre while it is built
    (Editor pane open), so the smoke phase CLICKS its measured rect. */
 function slbTok() {
@@ -17591,6 +17716,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "enabledCssSnippets") return snipCtl();   // themefs R3, same live-control rule
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
   if (r.key === "foldHeading") return fhCtl();            // goal fold-heading R4: Editor > Fold heading, live on every view
+  if (r.key === "vimMode") return vimCtl();                // #657: Editor > Advanced > Vim key bindings, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
