@@ -1023,3 +1023,31 @@ pdf-export-error-print = 打印 PDF 失败：{ $error }
 pdf-export-error-timeout = PDF 导出超时。
 pdf-export-error-temp = 无法读取打印出的 PDF：{ $error }
 pdf-export-error-save = 无法保存 PDF：{ $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = 以表格形式打开 .base 文件，列出你的笔记和文件（目前为只读）。默认关闭。
+bases-off = 数据库已关闭（设置 › 核心插件）
+bases-create-new = 新建数据库
+cmd-bases-new-file = 数据库：新建数据库
+bases-tb-sort = 排序
+bases-tb-group = 分组
+bases-tb-filter = 筛选
+bases-tb-properties = 属性
+bases-tb-search = 搜索
+bases-tb-new = 新建
+bases-view-default = 视图
+bases-results-one = 1 个结果
+bases-results = { $count } 个结果
+bases-err-at = { $text }（第 { $line } 行，第 { $n } 列）
+bases-err-open = 无法打开此数据库：{ $error }
+bases-err-query = 无法查询此数据库：{ $error }
+bases-view-missing = 未找到视图“{ $name }”。正在显示“{ $text }”。
+bases-img-blocked-remote = 已阻止远程图片
+bases-img-blocked-outside = 图片位于仓库之外
+bases-img-blocked-scheme = 未加载图片
+bases-img-blocked-missing = 未找到图片
+bases-img-blocked-hint = 在 设置 › Bases 中允许远程内容即可加载。
+bases-set-net = 允许远程内容
+bases-set-net-desc = 关闭：指向网络的 image() 单元格显示占位符，不发出任何请求。开启：确认后从网络加载。
+bases-set-net-forced = 当 设置 › 安全 › 加载外部资源 关闭时，远程图片保持阻止。

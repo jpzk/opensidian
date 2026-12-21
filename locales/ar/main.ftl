@@ -1027,3 +1027,31 @@ pdf-export-error-print = فشلت طباعة PDF: { $error }
 pdf-export-error-timeout = انتهت مهلة تصدير PDF.
 pdf-export-error-temp = تعذّرت قراءة ملف PDF المطبوع: { $error }
 pdf-export-error-save = تعذّر حفظ ملف PDF: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = افتح ملفات ‎.base‎ كجدول لملاحظاتك وملفاتك (للقراءة فقط حاليًا). معطّل افتراضيًا.
+bases-off = Bases معطّل (الإعدادات › الإضافات الأساسية)
+bases-create-new = إنشاء قاعدة جديدة
+cmd-bases-new-file = Bases: إنشاء قاعدة جديدة
+bases-tb-sort = ترتيب
+bases-tb-group = تجميع
+bases-tb-filter = تصفية
+bases-tb-properties = الخصائص
+bases-tb-search = بحث
+bases-tb-new = جديد
+bases-view-default = عرض
+bases-results-one = نتيجة واحدة
+bases-results = { $count } نتيجة
+bases-err-at = { $text } (السطر { $line }، العمود { $n })
+bases-err-open = تعذّر فتح هذه القاعدة: { $error }
+bases-err-query = تعذّر الاستعلام عن هذه القاعدة: { $error }
+bases-view-missing = لم يُعثر على العرض «{ $name }». يُعرض «{ $text }».
+bases-img-blocked-remote = تم حظر صورة بعيدة
+bases-img-blocked-outside = الصورة خارج الخزنة
+bases-img-blocked-scheme = لم يتم تحميل الصورة
+bases-img-blocked-missing = الصورة غير موجودة
+bases-img-blocked-hint = اسمح بالمحتوى البعيد في الإعدادات › Bases لتحميلها.
+bases-set-net = السماح بالمحتوى البعيد
+bases-set-net-desc = معطّل: خلايا image() التي تشير إلى الويب تعرض عنصرًا نائبًا ولا يُطلب أي شيء. مفعّل: تُحمَّل من الويب بعد تأكيدك.
+bases-set-net-forced = تبقى الصور البعيدة محظورة ما دام الإعداد الإعدادات › الأمان › تحميل الموارد الخارجية معطّلًا.

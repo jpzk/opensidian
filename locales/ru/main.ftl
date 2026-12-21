@@ -1023,3 +1023,31 @@ pdf-export-error-print = Не удалось напечатать PDF: { $error 
 pdf-export-error-timeout = Истекло время ожидания экспорта PDF.
 pdf-export-error-temp = Не удалось прочитать напечатанный PDF: { $error }
 pdf-export-error-save = Не удалось сохранить PDF: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = Открывать файлы .base как таблицу ваших заметок и файлов (пока только для чтения). По умолчанию выключено.
+bases-off = Bases выключен (Настройки › Основные плагины)
+bases-create-new = Создать базу
+cmd-bases-new-file = Bases: создать базу
+bases-tb-sort = Сортировка
+bases-tb-group = Группировка
+bases-tb-filter = Фильтр
+bases-tb-properties = Свойства
+bases-tb-search = Поиск
+bases-tb-new = Создать
+bases-view-default = Вид
+bases-results-one = Результатов: 1
+bases-results = Результатов: { $count }
+bases-err-at = { $text } (строка { $line }, столбец { $n })
+bases-err-open = Не удалось открыть эту базу: { $error }
+bases-err-query = Не удалось выполнить запрос к этой базе: { $error }
+bases-view-missing = Вид «{ $name }» не найден. Показан «{ $text }».
+bases-img-blocked-remote = Внешнее изображение заблокировано
+bases-img-blocked-outside = Изображение вне хранилища
+bases-img-blocked-scheme = Изображение не загружено
+bases-img-blocked-missing = Изображение не найдено
+bases-img-blocked-hint = Разрешите внешнее содержимое в Настройки › Bases, чтобы загрузить его.
+bases-set-net = Разрешить внешнее содержимое
+bases-set-net-desc = Выкл.: ячейки image(), указывающие в интернет, показывают заглушку, и ничего не запрашивается. Вкл.: они загружаются из интернета после вашего подтверждения.
+bases-set-net-forced = Внешние изображения остаются заблокированными, пока Настройки › Безопасность › Загружать внешние ресурсы выключено.

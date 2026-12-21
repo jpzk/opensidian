@@ -1027,3 +1027,31 @@ pdf-export-error-print = چاپ PDF ناموفق بود: { $error }
 pdf-export-error-timeout = مهلت خروجی PDF به پایان رسید.
 pdf-export-error-temp = خواندن PDF چاپ‌شده ممکن نشد: { $error }
 pdf-export-error-save = ذخیرهٔ PDF ممکن نشد: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = فایل‌های ‎.base‎ را به‌صورت جدولی از یادداشت‌ها و فایل‌هایتان باز کنید (فعلاً فقط خواندنی). به‌طور پیش‌فرض خاموش است.
+bases-off = Bases خاموش است (تنظیمات › افزونه‌های اصلی)
+bases-create-new = ایجاد پایگاه جدید
+cmd-bases-new-file = Bases: ایجاد پایگاه جدید
+bases-tb-sort = مرتب‌سازی
+bases-tb-group = گروه‌بندی
+bases-tb-filter = فیلتر
+bases-tb-properties = ویژگی‌ها
+bases-tb-search = جستجو
+bases-tb-new = جدید
+bases-view-default = نما
+bases-results-one = ۱ نتیجه
+bases-results = { $count } نتیجه
+bases-err-at = { $text } (خط { $line }، ستون { $n })
+bases-err-open = این پایگاه باز نشد: { $error }
+bases-err-query = پرس‌وجوی این پایگاه ممکن نشد: { $error }
+bases-view-missing = نمای «{ $name }» پیدا نشد. «{ $text }» نمایش داده می‌شود.
+bases-img-blocked-remote = تصویر راه دور مسدود شد
+bases-img-blocked-outside = تصویر بیرون از گاوصندوق است
+bases-img-blocked-scheme = تصویر بارگذاری نشد
+bases-img-blocked-missing = تصویر پیدا نشد
+bases-img-blocked-hint = برای بارگذاری، محتوای راه دور را در تنظیمات › Bases مجاز کنید.
+bases-set-net = اجازهٔ محتوای راه دور
+bases-set-net-desc = خاموش: خانه‌های image() که به وب اشاره می‌کنند یک جای‌نگهدار نشان می‌دهند و چیزی درخواست نمی‌شود. روشن: پس از تأیید شما از وب بارگذاری می‌شوند.
+bases-set-net-forced = تا وقتی تنظیمات › امنیت › بارگذاری منابع خارجی خاموش است، تصاویر راه دور مسدود می‌مانند.

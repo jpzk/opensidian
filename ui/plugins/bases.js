@@ -1,0 +1,368 @@
+// opensidian, a vault-compatible markdown notes app.
+// Copyright (C) 2026 Jendrik Poloczek
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* Bases core plugin (goal bases-p2, SPEC §5 P2): a `.base` opens in a READ-ONLY table with
+   virtual scrolling and live updates. Clean room: written from SPEC.md (§2.4-2.6, §3 D-1/D-5,
+   §4.4-4.6) and our own black-box recon; no stock code.
+
+   Load order (index.html): ... canvas.js -> excalidraw.js -> bases-table.js -> bases.js -> main.js.
+   This file runs NO code at load beyond defining one factory, window.__osBasesFactory(deps),
+   which main.js calls ONCE and then deletes.
+
+   OFF BY DEFAULT (common rules, feature flag): enabled only by Settings > Core plugins "Bases"
+   (core-plugins.json "os-bases": true, per vault; a stock vault's own "bases": true does not count). While off: no view type, no .base extension.
+
+   DATA: everything comes from Rust (basescmd.rs): bases_open (parse, handle), bases_query (one
+   window of cell models), bases_close. The page never reads a vault file itself.
+   LIVE (§4.5): vaultChanged(c) from main.js onVaultChanged (external) and touched() after an
+   in-app write: every open base re-queries its visible window with fresh=true (the Rust snapshot
+   is incremental), keeping view and scroll. D-5: a change of the base file itself re-reads it into
+   the SAME handle (bases_open with handle): a valid file re-renders (view + scroll kept), an
+   invalid one shows the parse banner, a removed active view falls back to the first view with a
+   one-line notice (BASES-UI-58); a deleted base closes its tab, a renamed one follows.
+   D-1: image cells carry a source only for a vault image or, with the per-vault grant, a remote
+   URL; otherwise a placeholder. The grant lives app-side (bases_net_get / bases_net_set, native
+   consent), never in a vault file. */
+(function () {
+  "use strict";
+  const VIEW = "bases";
+  const EXTS = ["base"];
+  const coreTag = f => Object.defineProperty(f, Symbol.for("opensidian.coreView"), { value: true });
+  const stem = p => String(p || "").split("/").pop().replace(/\.base$/i, "");
+  const errText = e => String(e && e.message || e);
+  function tx(id, en, args) {
+    const I = window.I18N;
+    if (I && typeof I.t === "function") { const s = I.t(id, args); if (s && s !== id) return s; }
+    if (args) for (const k of Object.keys(args)) en = en.split("{ $" + k + " }").join(String(args[k]));
+    return en;
+  }
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch (_) { return "UTC"; } };
+  const now = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+
+  /* toolbar items (BASES-UI-7, 1.15.0 order): views, results, spacer, sort, group, filter, properties,
+     search, new. P2 is read-only: the editors behind them arrive in P3, so the items show but do nothing */
+  const TOOLBAR = [
+    ["sort", "bases-toolbar-sort-menu", "Sort", "arrow-up-down"],
+    ["group", "bases-toolbar-group-menu", "Group", "list-tree"],
+    ["filter", "bases-toolbar-filter-menu", "Filter", "list-filter"],
+    ["properties", "bases-toolbar-properties-menu", "Properties", "list"],
+    ["search", "bases-toolbar-search", "Search", "search"],
+    ["new", "bases-toolbar-new-item-menu", "New", "plus"],
+  ];
+
+  function basesFactory(deps) {
+    const { X, app } = deps;
+    const T = deps.table || window.__osBasesTable;
+    const inv = deps.inv;
+    const changed = () => { if (typeof deps.changed === "function") try { deps.changed(); } catch (_) {} };
+    const views = new Set();
+    const icon = n => (typeof deps.icon === "function" ? deps.icon(n) : "");
+
+    class BasesView extends X.ItemView {
+      constructor(leaf) {
+        super(leaf);
+        this.navigation = true; this.icon = "lucide-table";
+        this.path = null; this.file = null; this.handle = null; this.viewName = null;
+        this.meta = null; this.q = null; this.err = null; this.notice = null;
+        this.firstMs = null; this.t0 = 0; this.seq = 0; this.busy = null; this.again = false;
+        this.contentEl.classList.add("bases-view-content");
+        this.headerBox = el("div", "bases-header");
+        this.toolbar = el("div", "bases-toolbar");
+        this.headerBox.appendChild(this.toolbar);
+        this.noticeEl = el("div", "bases-notice"); this.noticeEl.hidden = true;
+        this.errEl = el("div", "bases-error"); this.errEl.hidden = true;
+        this.tableHost = el("div", "bases-table-host");
+        this.contentEl.append(this.headerBox, this.noticeEl, this.errEl, this.tableHost);
+        this.table = T.create(this.tableHost, {
+          tx,
+          fetch: (from, to) => this.fetch(from, to),
+          onLink: (p, ev) => { if (typeof deps.open === "function") deps.open(p, ev); },
+          imgSrc: p => (typeof deps.imgSrc === "function" ? deps.imgSrc(p) : null),
+          onError: e => console.error("[bases] query:", e),
+          onScrollIdle: () => changed(),
+        });
+        this.buildToolbar();
+        views.add(this);
+      }
+      getViewType() { return VIEW; }
+      getDisplayText() { return this.path ? stem(this.path) : "Bases"; }
+      getIcon() { return this.icon; }
+      getState() { return this.path ? Object.assign({ file: this.path }, this.viewName ? { viewName: this.viewName } : {}) : {}; }
+      async setState(state) {
+        const p = state && typeof state.file === "string" ? state.file.replace(/^\/+/, "") : (state && state.file && state.file.path) || "";
+        const vn = state && typeof state.viewName === "string" ? state.viewName : null;
+        if (!p) return;
+        if (p === this.path && (vn === null || vn === this.viewName)) return;
+        if (vn !== null) this.viewName = vn;
+        await this.load(p);
+      }
+      buildToolbar() {
+        const tb = this.toolbar;
+        tb.textContent = "";
+        const item = (cls, label, ic, aux) => {
+          const it = el("div", "bases-toolbar-item " + cls);
+          const b = el("div", "text-icon-button");
+          b.tabIndex = 0;
+          const i = el("span", "text-button-icon"); i.innerHTML = icon(ic);
+          b.append(i, el("span", "text-button-label", label));
+          if (aux) { const a = el("span", "text-button-icon mod-aux"); a.innerHTML = icon("chevrons-up-down"); b.appendChild(a); }
+          it.appendChild(b);
+          tb.appendChild(it);
+          return it;
+        };
+        this.viewsItem = item("bases-toolbar-views-menu", this.viewLabel(), "table", true);
+        this.countItem = item("bases-toolbar-results-menu bases-toolbar-result-count", this.q ? this.countLabel() : "", "");
+        tb.appendChild(el("div", "bases-toolbar-spacer"));
+        for (const [k, cls, en, ic] of TOOLBAR) {
+          const it = item(cls, tx("bases-tb-" + k, en), ic);
+          it.dataset.kind = k;
+          it.setAttribute("aria-disabled", "true");   // P2 read-only: the editors are P3
+        }
+      }
+      viewLabel() { return (this.q && this.q.view) || this.viewName || tx("bases-view-default", "View"); }
+      countLabel() { const n = this.q ? this.q.count : 0; return n === 1 ? tx("bases-results-one", "1 result") : tx("bases-results", n + " results", { count: String(n) }); }   // a string: no locale digit grouping, English stays byte-identical
+      paintToolbar() {
+        const l = this.viewsItem && this.viewsItem.querySelector(".text-button-label"); if (l) l.textContent = this.viewLabel();
+        const c = this.countItem && this.countItem.querySelector(".text-button-label"); if (c) c.textContent = this.q ? this.countLabel() : "";
+      }
+      setError(e, quiet) {   // quiet: the caller publishes the change itself (first paint: after the frame)
+        this.err = e || null;
+        this.errEl.hidden = !e;
+        this.errEl.textContent = e ? (e.line ? tx("bases-err-at", e.banner + " (line " + e.line + ", column " + e.col + ")", { text: e.banner, line: String(e.line), n: String(e.col) }) : e.banner) : "";
+        this.tableHost.hidden = !!e;
+        if (!quiet) changed();
+      }
+      setNotice(s) { this.notice = s || null; this.noticeEl.hidden = !s; this.noticeEl.textContent = s || ""; }
+      async load(p) {
+        const seq = ++this.seq;
+        this.t0 = now(); this.firstMs = null;
+        if (this.handle && p !== this.path) { try { await inv("bases_close", { handle: this.handle }); } catch (_) {} this.handle = null; }
+        let meta;
+        // perf (goal bases-p2b): the first window rides on bases_open (q) — one IPC round trip before first rows
+        const w = this.firstWindow(0), fw = { view: this.viewName || null, from: w[0], to: w[1], tz: tz() };
+        try { meta = await inv("bases_open", this.handle ? { path: p, handle: this.handle, ...fw } : { path: p, ...fw }); }
+        catch (e) { if (seq === this.seq) { this.path = p; this.setError({ banner: tx("bases-err-open", "This base could not be opened: " + errText(e), { error: errText(e) }) }); } return; }
+        this.tm = { open: Math.round(now() - this.t0) };
+        if (seq !== this.seq) return;
+        this.path = p; this.handle = meta.handle; this.meta = meta;
+        this.file = typeof deps.fileOf === "function" ? deps.fileOf(p) : null;
+        try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
+        if (meta.error) { this.setError(meta.error); this.paintToolbar(); return; }
+        await this.requery(true, true, meta.q && !meta.q.qerr ? meta.q : null);
+      }
+      /* the window [a, b) fetched around scroll offset top: the viewport plus a margin */
+      firstWindow(top) {
+        const h = 30, vh = (this.tableHost.clientHeight || 800);
+        const a = Math.max(0, Math.floor(top / h) - 48);
+        return [a, a + Math.ceil(vh / h) + 96];
+      }
+      /* one window of the current view; the first window of a fresh result is sized from the viewport */
+      ask(from, to, fresh) {
+        return inv("bases_query", { handle: this.handle, view: this.viewName || null, this: null, from, to, search: null, tz: tz(), fresh: !!fresh });
+      }
+      async fetch(from, to) {
+        if (!this.handle) return null;
+        const q = await this.ask(from, to, false);
+        return q && !q.error ? q : null;
+      }
+      /* fresh query (open / live). keep = keep the scroll position (live update) */
+      async requery(fresh, first, pre) {   // pre: the first window already answered by bases_open
+        if (!this.handle) return;
+        if (this.busy) { this.again = true; return this.busy; }
+        const run = async () => {
+          const seq = this.seq;
+          const keepTop = first ? 0 : this.table.scrollTop();
+          const [a, b] = this.firstWindow(keepTop);
+          let q;
+          try { q = pre || await this.ask(a, b, fresh); if (first && this.tm) { this.tm.query = Math.round(now() - this.t0); this.tm.srv = q && q.ms; } }
+          catch (e) { if (seq === this.seq) this.setError({ banner: tx("bases-err-query", "This base could not be queried: " + errText(e), { error: errText(e) }) }); return; }
+          if (seq !== this.seq) return;
+          if (q.error) { this.setError(q.error); this.paintToolbar(); return; }
+          // BASES-UI-58: the view is gone (removed / renamed by an external write) -> first view + one-line notice
+          if (q.missing) {
+            this.setNotice(tx("bases-view-missing", "View \"" + q.missing + "\" not found. Showing \"" + q.view + "\".", { name: q.missing, text: q.view }));
+            this.viewName = q.view;
+          } else if (this.notice && !first) { /* keep the notice until the next open */ }
+          else this.setNotice(null);
+          if (!this.viewName) this.viewName = q.view;
+          this.setError(null, first);
+          this.q = q;
+          if (first) { this.table.set(q); if (this.tm) this.tm.set = Math.round(now() - this.t0); } else { this.table.refresh(q); this.table.scrollTop(keepTop); }
+          this.paintToolbar();
+          if (first) {
+            const t0 = this.t0;
+            requestAnimationFrame(() => { if (seq === this.seq && this.firstMs === null) { this.firstMs = Math.round(now() - t0); changed(); } });
+          }
+          if (!first) changed();   // first: the rAF above publishes once the rows are painted (no census build before the frame)
+        };
+        this.busy = run().finally(() => { this.busy = null; });
+        await this.busy;
+        if (this.again) { this.again = false; await this.requery(true, false); }
+      }
+      /* D-5: the base file itself changed on disk: re-read into the same handle, keep view + scroll */
+      async reapply() {
+        if (!this.path || !this.handle) return;
+        const seq = this.seq;
+        let meta;
+        try { meta = await inv("bases_open", { path: this.path, handle: this.handle }); } catch (e) { console.error("[bases] reapply:", e); return; }
+        if (seq !== this.seq) return;
+        this.meta = meta; this.handle = meta.handle;
+        this.reapplied = (this.reapplied || 0) + 1;
+        if (meta.error) { this.setError(meta.error); return; }
+        this.setNotice(null);
+        await this.requery(true, false);
+      }
+      async renamed(to) {
+        this.path = to;
+        this.file = typeof deps.fileOf === "function" ? deps.fileOf(to) : null;
+        try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
+        await this.reapply();
+      }
+      census() {
+        if (!this.path) return "";
+        const s = this.table.stats();
+        const clean = v => String(v == null ? "-" : v).replace(/[\[\]|,\s]+/g, "_");
+        return "[bases:" + clean(this.path) + "," + clean(this.q ? this.q.view : this.viewName) + "," + (this.q ? this.q.count : -1) + "," + s.dom + "," + s.maxDom +
+          "," + (this.firstMs === null ? -1 : this.firstMs) + "," + (this.err ? "err" : "ok") + "," + (this.reapplied || 0) + "," + (this.notice ? "miss" : "-") + "]" +
+          " " + (() => { try { return this.censusX(s, clean); } catch (e) { return "[bsx:" + clean(this.path) + "|err=" + clean(e && e.message) + "]"; } })();
+      }
+      /* harness probe (phases basesui / baseslive / basessec / basesperf), one token per open base:
+         [bsx:<path>|fr=<n>/<p95>/<max>/<frames over 50 ms>|img=<remote src>/<all img>|ph=<remote>/<outside>/<scheme>/<missing>
+              |d2=<script>/<iframe>/<on* attrs>/<javascript: urls>|rows=<visible row names ; separated>|top=<scrollTop>
+              |hd=<header top - scroller top>|w=<column px / separated>|cols=<header names ; separated>|xy=<x,y,w,h>] */
+      censusX(s, clean) {
+        const c = this.contentEl, q = sel => c.querySelectorAll(sel);
+        const nm = v => String(v).replace(/[\[\]|;,\s]+/g, "_");
+        const imgs = [...q("img")], remote = imgs.filter(i => /^(https?:)?\/\//i.test(i.getAttribute("src") || "")).length;
+        const ph = k => q('.bases-image-blocked[data-blocked="' + k + '"]').length;
+        let on = 0, js = 0;
+        for (const e of q("*")) for (const a of e.attributes) {
+          if (/^on/i.test(a.name)) on++;
+          if (/^\s*javascript:/i.test(a.value) && /^(href|src|action|formaction|xlink:href)$/i.test(a.name)) js++;
+        }
+        const vr = this.table.el.getBoundingClientRect(), hr = this.table.head.getBoundingClientRect(), cr = c.getBoundingClientRect();
+        const rows = this.table.visiblePaths().slice(0, 12).map(p => nm(String(p).split("/").pop().replace(/\.md$/i, "")));
+        const cols = this.q ? (this.q.headers || []).map(nm) : [];
+        const f = s.fr;
+        return "[bsx:" + clean(this.path) + "|fr=" + f.n + "/" + f.p95 + "/" + f.max + "/" + f.o50 + "|img=" + remote + "/" + imgs.length +
+          "|ph=" + ph("remote") + "/" + ph("outside") + "/" + ph("scheme") + "/" + ph("missing") +
+          "|d2=" + q("script").length + "/" + q("iframe,object,embed,frame").length + "/" + on + "/" + js +
+          "|rows=" + rows.join(";") + "|top=" + Math.round(this.table.scrollTop()) + "|hd=" + Math.round(hr.top - vr.top) +
+          "|w=" + (s.widths || []).join("/") + "|cols=" + cols.join(";") +
+          "|xy=" + Math.round(cr.x) + "," + Math.round(cr.y) + "," + Math.round(cr.width) + "," + Math.round(cr.height) +
+          "|tm=" + (t => t ? [t.open, t.query, t.srv, t.set].map(v => v == null ? "-" : v).join("/") : "-")(this.tm) + "/" + (lastWarm ? lastWarm.ms + (lastWarm.built ? "b" : "h") : "-") + "]";
+      }
+      async onClose() {
+        views.delete(this);
+        this.seq++;
+        if (this.handle) { const h = this.handle; this.handle = null; try { await inv("bases_close", { handle: h }); } catch (_) {} }
+        try { this.table.destroy(); } catch (_) {}
+        changed();
+      }
+    }
+
+    /* ---------------------------------------------------------------- live updates (§4.5) */
+    let tTouch = 0;
+    function touched() {               // an in-app write (note save / create / delete / rename)
+      if (!views.size || tTouch) return;
+      tTouch = setTimeout(() => { tTouch = 0; for (const v of [...views]) v.requery(true, false).catch(e => console.error("[bases] live:", e)); }, 60);
+    }
+    /* §4.7 warm index (goal bases-p2b): the parsed table of the vault is built at idle — once after the plugin
+       loads, and again a while after an external change — so opening a base pays only the query of its view.
+       Main thread work in Rust (bases_warm); never while a base is open (its own live re-query builds it). */
+    let tWarm = 0, warmRescan = false;
+    function warmSoon(rescan, ms) {
+      if (!registered) return;
+      warmRescan = warmRescan || !!rescan;
+      clearTimeout(tWarm);
+      tWarm = setTimeout(() => {
+        tWarm = 0;
+        const go = () => {
+          if (!registered || views.size) { warmRescan = false; return; }
+          const r = warmRescan; warmRescan = false;
+          inv("bases_warm", { tz: tz(), rescan: r }).then(w => { lastWarm = w; }).catch(() => {});
+        };
+        if (typeof requestIdleCallback === "function") requestIdleCallback(go, { timeout: 2000 }); else go();
+      }, ms == null ? 1500 : ms);
+    }
+    let lastWarm = null;
+    async function vaultChanged(c) {
+      if (c && !views.size) warmSoon(true);
+      if (!views.size || !c) return;
+      const f = c.files || {};
+      const ren = new Map((f.renamed || []).map(r => [r[0], r[1]]));
+      const removed = new Set(f.removed || []), modified = new Set(f.modified || []);
+      for (const v of [...views]) {
+        if (!v.path) continue;
+        if (ren.has(v.path)) { await v.renamed(ren.get(v.path)); continue; }
+        if (removed.has(v.path)) { try { if (v.leaf && v.leaf.detach) await v.leaf.detach(); } catch (e) { console.error("[bases] close removed:", e); } continue; }
+        if (modified.has(v.path)) { await v.reapply(); continue; }
+        await v.requery(true, false);
+      }
+    }
+    /* D-1 grant flipped (Settings › Bases): image cells change -> re-query */
+    function netChanged() { for (const v of [...views]) v.requery(false, false).catch(() => {}); }
+
+    /* D-1: the per-vault remote-content grant, app-side only (Rust basesnet.rs). request(true) asks natively
+       (consent::Kind::BasesNet); Keep blocked / closed = nothing changes. allowed = grant AND Settings ›
+       Security "Load external resources" (forced off by offline mode / lockdown) */
+    const net = {
+      granted: false, allowed: false, remoteMedia: true, known: false,
+      async refresh() {
+        try { const r = await inv("bases_net_get"); net.granted = !!(r && r.granted); net.allowed = !!(r && r.allowed); net.remoteMedia = !!(r && r.remoteMedia); net.known = true; }
+        catch (_) { net.known = false; }
+        changed();
+        return net;
+      },
+      async request(on) {
+        const was = net.allowed;
+        try { await inv("bases_net_set", { on: on === true }); } catch (e) { console.error("[bases] remote content:", e); }
+        await net.refresh();
+        if (net.allowed !== was) netChanged();
+        return net.granted;
+      },
+    };
+    /* ---------------------------------------------------------------- the core plugin */
+    const reg = () => app.viewRegistry;
+    let registered = false;
+    function register() {
+      if (registered) return;
+      const r = reg();
+      if (!Object.prototype.hasOwnProperty.call(r.viewByType, VIEW)) r.registerView(VIEW, plugin.views[VIEW]);
+      for (const e of EXTS) if (!r.isExtensionRegistered(e)) r.registerExtensions([e], VIEW);
+      registered = true;
+    }
+    function unregister() {
+      if (!registered) return;
+      registered = false;
+      const r = reg();
+      for (const v of [...views]) { try { if (v.leaf && v.leaf.detach) v.leaf.detach(); } catch (_) {} }
+      for (const e of EXTS) if (r.getTypeByExtension(e) === VIEW) r.unregisterExtensions([e]);
+      if (r.viewByType[VIEW] === plugin.views[VIEW]) r.unregisterView(VIEW);
+    }
+    const pref = deps.pref || { get: () => null, set() {} };
+    const plugin = {
+      id: "bases",
+      enabled: false,                         // OFF by default; settings.js boot read: core-plugins.json "os-bases": true turns it on
+      _on: false,
+      get _loaded() { return this._on && registered; },
+      instance: { id: "bases", name: "Bases", description: "Open .base files as a table of your notes and files (read-only).", defaultOn: false },
+      views: { [VIEW]: coreTag(leaf => new BasesView(leaf)) },
+      net,
+      async load() { this._on = true; if (this.enabled) { register(); net.refresh(); warmSoon(false, 800); } },
+      async unload() { unregister(); this._on = false; },
+      async enable() { this.enabled = true; pref.set(true); sync(); await this.load(); changed(); },
+      async disable() { this.enabled = false; pref.set(false); sync(); unregister(); changed(); },
+      async toggle(on) { return on ? this.enable() : this.disable(); },
+    };
+    const sync = () => { if (deps.config) deps.config.bases = plugin.enabled; };
+    sync();
+    const census = () => { let t = ""; for (const v of views) { const c = v.census(); if (c) t += " " + c; } return t; };
+    /* BASES-UI-4: a new base is written EMPTY (0 bytes); it opens as one table view of all files */
+    const newFileText = () => "";
+    return { plugin, net, VIEW, BasesView, views, isRegistered: () => registered, touched, vaultChanged, netChanged, census, newFileText, tx };
+  }
+
+  Object.defineProperty(window, "__osBasesFactory", { configurable: true, enumerable: false, writable: false, value: basesFactory });
+})();

@@ -1023,3 +1023,31 @@ pdf-export-error-print = PDF 인쇄 실패: { $error }
 pdf-export-error-timeout = PDF 내보내기 시간이 초과되었습니다.
 pdf-export-error-temp = 인쇄된 PDF를 읽을 수 없습니다: { $error }
 pdf-export-error-save = PDF를 저장할 수 없습니다: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = .base 파일을 노트와 파일의 표로 엽니다(현재는 읽기 전용). 기본값은 꺼짐입니다.
+bases-off = Bases가 꺼져 있습니다(설정 › 핵심 플러그인)
+bases-create-new = 새 베이스 만들기
+cmd-bases-new-file = Bases: 새 베이스 만들기
+bases-tb-sort = 정렬
+bases-tb-group = 그룹
+bases-tb-filter = 필터
+bases-tb-properties = 속성
+bases-tb-search = 검색
+bases-tb-new = 새로 만들기
+bases-view-default = 보기
+bases-results-one = 결과 1개
+bases-results = 결과 { $count }개
+bases-err-at = { $text } ({ $line }행, { $n }열)
+bases-err-open = 이 베이스를 열 수 없습니다: { $error }
+bases-err-query = 이 베이스를 조회할 수 없습니다: { $error }
+bases-view-missing = "{ $name }" 보기를 찾을 수 없습니다. "{ $text }"을(를) 표시합니다.
+bases-img-blocked-remote = 원격 이미지 차단됨
+bases-img-blocked-outside = 보관함 밖의 이미지
+bases-img-blocked-scheme = 이미지를 불러오지 않음
+bases-img-blocked-missing = 이미지를 찾을 수 없음
+bases-img-blocked-hint = 불러오려면 설정 › Bases에서 원격 콘텐츠를 허용하세요.
+bases-set-net = 원격 콘텐츠 허용
+bases-set-net-desc = 끔: 웹을 가리키는 image() 셀은 자리 표시자를 보여 주며 아무것도 요청하지 않습니다. 켬: 확인한 후 웹에서 불러옵니다.
+bases-set-net-forced = 설정 › 보안 › 외부 리소스 불러오기가 꺼져 있는 동안 원격 이미지는 계속 차단됩니다.

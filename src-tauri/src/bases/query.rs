@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use jiff::tz::TimeZone;
 
-use super::collate::{cmp_text, cmp_values};
+use super::collate::{cmp_text, cmp_text_key, cmp_value_keys, value_key, TextKey, ValueKey};
 use super::expr::eval::{compile_formulas, loose_eq, Env, Ev, Formulas, R};
 use super::expr::parse::parse;
 use super::expr::value::{self, cell_text, list, s, DateStyle, Link, Value};
@@ -349,11 +349,31 @@ pub enum Line {
     Row(String, Vec<String>),
 }
 
+/// Cell model of one data cell (SPEC §4.3: type + text; the text is the
+/// matching `Line::Row` entry). The UI draws a checkbox, chips, a link or an
+/// image placeholder from it; it never receives raw HTML.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    Text,
+    /// checkbox: Some(true / false); None = missing value (indeterminate, BASES-UI-23)
+    Check(Option<bool>),
+    /// list members as chip texts (nested lists flattened, empty dropped)
+    Chips(Vec<String>),
+    /// link / file cell: the resolved vault path (None = unresolved target)
+    Link(Option<String>),
+    /// image() source text; remote sources stay placeholders (D-1)
+    Img(String),
+    /// evaluation error text
+    Err,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rendered {
     pub headers: Vec<String>,
     pub columns: Vec<String>,
     pub lines: Vec<Line>,
+    /// one cell model per data cell, keyed by row path (`Line::Row` order)
+    pub kinds: HashMap<String, Vec<Cell>>,
     /// number of result rows (after limit)
     pub count: usize,
 }
@@ -446,12 +466,13 @@ enum CFilter {
 }
 
 /// null/missing last in both directions, otherwise the value order (SEM-2..5)
-fn cmp_dir(tz: &TimeZone, a: &Value, b: &Value, desc: bool) -> Ordering {
+/// (over keys computed once per row, see collate::ValueKey)
+fn cmp_dir_key(a: &ValueKey, b: &ValueKey, desc: bool) -> Ordering {
     match (a.is_null(), b.is_null()) {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Greater,
         (false, true) => Ordering::Less,
-        _ => { let o = cmp_values(tz, a, b); if desc { o.reverse() } else { o } }
+        _ => { let o = cmp_value_keys(a, b); if desc { o.reverse() } else { o } }
     }
 }
 
@@ -478,20 +499,25 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     let name_of = |p: &str| -> String {
         match t.row(p) { Some(r) if r.md => value::file_basename(p).to_string(), _ => value::file_name(p).to_string() }
     };
+    // goal bases-p2b perf: every sort key (collation included) is computed once per row,
+    // not twice per comparison (5000 rows: ~10^4 keys instead of ~1.2·10^5)
     if view.sort.is_empty() {
-        rows.sort_by(|a, b| cmp_text(&name_of(a), &name_of(b)).then_with(|| a.cmp(b)));
+        let mut keyed: Vec<(TextKey, &str)> = rows.iter().map(|p| (TextKey::new(&name_of(p)), *p)).collect();
+        keyed.sort_by(|a, b| cmp_text_key(&a.0, &b.0).then_with(|| a.1.cmp(b.1)));
+        rows = keyed.into_iter().map(|(_, p)| p).collect();
     } else {
-        let keys: HashMap<&str, Vec<Value>> = rows.iter().map(|p| {
+        let mut keyed: Vec<(Vec<ValueKey>, &str)> = rows.iter().map(|p| {
             let mut ev = q.ev(p);
-            (*p, view.sort.iter().map(|s| q.prop(&mut ev, &s.property).unwrap_or(Value::Null)).collect())
+            (view.sort.iter().map(|s| value_key(&tz, &q.prop(&mut ev, &s.property).unwrap_or(Value::Null))).collect(), *p)
         }).collect();
-        rows.sort_by(|a, b| {
+        keyed.sort_by(|a, b| {
             for (i, s) in view.sort.iter().enumerate() {
-                let o = cmp_dir(&tz, &keys[a][i], &keys[b][i], s.desc);
+                let o = cmp_dir_key(&a.0[i], &b.0[i], s.desc);
                 if o != Ordering::Equal { return o; }
             }
-            a.cmp(b)
+            a.1.cmp(b.1)
         });
+        rows = keyed.into_iter().map(|(_, p)| p).collect();
     }
     if let Some(l) = view.limit { rows.truncate(l); }
     let count = rows.len();
@@ -501,6 +527,8 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     if columns.is_empty() { columns.push("file.name".into()); }
     let headers: Vec<String> = columns.iter().map(|c| header_of(def, c)).collect();
     let mut cells: Vec<(String, Vec<Value>, Vec<String>)> = Vec::new();
+    let mut kinds: HashMap<String, Vec<Cell>> = HashMap::with_capacity(rows.len());
+    let mut errs: Vec<usize> = Vec::new();
     for p in &rows {
         let mut ev = q.ev(p);
         let mut vals = Vec::new();
@@ -526,9 +554,12 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
                     vals.push(v);
                 }
                 Ok(v) => { txt.push(cell_text(&tz, &v, if c.starts_with("formula.") { st } else { pst })); vals.push(v); }
-                Err(e) => { txt.push(e); vals.push(Value::Null); }
+                Err(e) => { txt.push(e); vals.push(Value::Null); errs.push(vals.len() - 1); }
             }
         }
+        let k = columns.iter().enumerate().map(|(i, c)| cell_kind(t, p, c, &vals[i], &txt[i], errs.contains(&i), &tz, pst)).collect();
+        errs.clear();
+        kinds.insert(p.to_string(), k);
         cells.push((p.to_string(), vals, txt));
     }
     let mut lines = Vec::new();
@@ -582,7 +613,53 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
             if summarise { lines.push(Line::Summary(summary_row(&q, def, view, &columns, &cells.iter().collect::<Vec<_>>()))); }
         }
     }
-    Ok(Rendered { headers, columns, lines, count })
+    Ok(Rendered { headers, columns, lines, kinds, count })
+}
+
+/// The cell model of one rendered cell (SPEC §4.3). Text stays the source of
+/// truth (the corpus checks it); the model only tells the UI HOW to draw it.
+#[allow(clippy::too_many_arguments)]
+fn cell_kind(t: &FileTable, row: &str, col: &str, v: &Value, txt: &str, err: bool, tz: &TimeZone, st: DateStyle) -> Cell {
+    if err { return Cell::Err; }
+    if txt == "[x]" || txt == "[ ]" {
+        match v {
+            Value::Bool(_) => return Cell::Check(Some(txt == "[x]")),
+            Value::Null => return Cell::Check(None),
+            _ => {}
+        }
+    }
+    match v {
+        _ if col == "file.name" || col == "file.file" => Cell::Link(Some(row.to_string())),
+        Value::List(l) if t.col_type(col) != Some("text") => {
+            // flatten nested lists into chips (iterative: depth cannot overflow)
+            let mut out = Vec::new();
+            let mut stack: Vec<&Value> = l.iter().rev().collect();
+            while let Some(x) = stack.pop() {
+                match x {
+                    Value::List(m) => stack.extend(m.iter().rev()),
+                    o => { let s = cell_text(tz, o, st); if !s.is_empty() { out.push(s); } }
+                }
+            }
+            Cell::Chips(out)
+        }
+        Value::Tag(x) => Cell::Chips(vec![x.to_string()]),
+        Value::Link(l) => Cell::Link(t.resolve_path(&l.target, row)),
+        Value::File(p) => Cell::Link(t.idx.get(&**p).map(|_| p.to_string())),
+        Value::Image(src) => Cell::Img(src.to_string()),
+        _ => Cell::Text,
+    }
+}
+
+impl FileTable {
+    /// Move the evaluation clock (`now()`, relative dates) of a table that is reused across
+    /// queries (basescmd caches one per snapshot generation; goal bases-p2b perf).
+    pub fn set_now(&mut self, now_ms: f64) { self.now = now_ms; }
+
+    /// Override the `file.size` of rows whose bytes the host did not load
+    /// (non-md files are handed in stat-only; SPEC §4.5).
+    pub fn set_size(&mut self, path: &str, size: f64) {
+        if let Some(&i) = self.idx.get(path) { self.rows[i].size = size; }
+    }
 }
 
 fn group_eq(tz: &TimeZone, a: &Value, b: &Value) -> bool {

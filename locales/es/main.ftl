@@ -1023,3 +1023,31 @@ pdf-export-error-print = Falló la impresión del PDF: { $error }
 pdf-export-error-timeout = Se agotó el tiempo de la exportación a PDF.
 pdf-export-error-temp = No se pudo leer el PDF impreso: { $error }
 pdf-export-error-save = No se pudo guardar el PDF: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = Abre archivos .base como una tabla de tus notas y archivos (por ahora solo lectura). Desactivado por defecto.
+bases-off = Bases está desactivado (Ajustes › Complementos principales)
+bases-create-new = Crear base nueva
+cmd-bases-new-file = Bases: crear base nueva
+bases-tb-sort = Ordenar
+bases-tb-group = Agrupar
+bases-tb-filter = Filtrar
+bases-tb-properties = Propiedades
+bases-tb-search = Buscar
+bases-tb-new = Nuevo
+bases-view-default = Vista
+bases-results-one = 1 resultado
+bases-results = { $count } resultados
+bases-err-at = { $text } (línea { $line }, columna { $n })
+bases-err-open = No se pudo abrir esta base: { $error }
+bases-err-query = No se pudo consultar esta base: { $error }
+bases-view-missing = No se encontró la vista «{ $name }». Se muestra «{ $text }».
+bases-img-blocked-remote = Imagen remota bloqueada
+bases-img-blocked-outside = Imagen fuera de la bóveda
+bases-img-blocked-scheme = Imagen no cargada
+bases-img-blocked-missing = Imagen no encontrada
+bases-img-blocked-hint = Permite el contenido remoto en Ajustes › Bases para cargarla.
+bases-set-net = Permitir contenido remoto
+bases-set-net-desc = Desactivado: las celdas image() que apuntan a la web muestran un marcador y no se solicita nada. Activado: se cargan desde la web después de que lo confirmes.
+bases-set-net-forced = Las imágenes remotas siguen bloqueadas mientras Ajustes › Seguridad › Cargar recursos externos esté desactivado.

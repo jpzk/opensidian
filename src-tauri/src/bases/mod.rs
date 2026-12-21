@@ -16,6 +16,7 @@ pub mod html;
 pub mod jsnum;
 pub mod query;
 pub mod re;
+pub mod rebase;
 pub mod schema;
 pub mod time;
 pub mod yaml;

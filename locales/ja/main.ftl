@@ -1023,3 +1023,31 @@ pdf-export-error-print = PDF の印刷に失敗しました: { $error }
 pdf-export-error-timeout = PDF のエクスポートがタイムアウトしました。
 pdf-export-error-temp = 印刷した PDF を読み込めませんでした: { $error }
 pdf-export-error-save = PDF を保存できませんでした: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = .base ファイルをノートとファイルの表として開きます（現在は読み取り専用）。既定ではオフです。
+bases-off = Bases はオフです（設定 › コアプラグイン）
+bases-create-new = 新しいベースを作成
+cmd-bases-new-file = Bases: 新しいベースを作成
+bases-tb-sort = 並べ替え
+bases-tb-group = グループ
+bases-tb-filter = フィルター
+bases-tb-properties = プロパティ
+bases-tb-search = 検索
+bases-tb-new = 新規
+bases-view-default = ビュー
+bases-results-one = 1 件の結果
+bases-results = { $count } 件の結果
+bases-err-at = { $text }（{ $line } 行目、{ $n } 列目）
+bases-err-open = このベースを開けませんでした: { $error }
+bases-err-query = このベースを照会できませんでした: { $error }
+bases-view-missing = ビュー「{ $name }」が見つかりません。「{ $text }」を表示しています。
+bases-img-blocked-remote = リモート画像をブロックしました
+bases-img-blocked-outside = 保管庫の外にある画像
+bases-img-blocked-scheme = 画像は読み込まれていません
+bases-img-blocked-missing = 画像が見つかりません
+bases-img-blocked-hint = 読み込むには 設定 › Bases でリモートコンテンツを許可してください。
+bases-set-net = リモートコンテンツを許可
+bases-set-net-desc = オフ: Web を指す image() セルはプレースホルダーを表示し、何も要求しません。オン: 確認後に Web から読み込みます。
+bases-set-net-forced = 設定 › セキュリティ › 外部リソースを読み込む がオフの間、リモート画像はブロックされたままです。

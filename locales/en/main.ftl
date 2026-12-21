@@ -1029,3 +1029,31 @@ pdf-export-error-print = Printing the PDF failed: { $error }
 pdf-export-error-timeout = PDF export timed out.
 pdf-export-error-temp = Could not read the printed PDF: { $error }
 pdf-export-error-save = Could not save the PDF: { $error }
+
+# --- bases core plugin (goal bases-p2) ---
+## Bases table view, its toolbar, creation entry points and the remote-content option. Placeables: $count / $text / $line / $n / $name / $error only (the i18n test's argument set).
+bases-core-desc = Open .base files as a table of your notes and files (read-only for now). Off by default.
+bases-off = Bases is turned off (Settings › Core plugins)
+bases-create-new = Create new base
+cmd-bases-new-file = Bases: Create new base
+bases-tb-sort = Sort
+bases-tb-group = Group
+bases-tb-filter = Filter
+bases-tb-properties = Properties
+bases-tb-search = Search
+bases-tb-new = New
+bases-view-default = View
+bases-results-one = 1 result
+bases-results = { $count } results
+bases-err-at = { $text } (line { $line }, column { $n })
+bases-err-open = This base could not be opened: { $error }
+bases-err-query = This base could not be queried: { $error }
+bases-view-missing = View "{ $name }" not found. Showing "{ $text }".
+bases-img-blocked-remote = Remote image blocked
+bases-img-blocked-outside = Image outside the vault
+bases-img-blocked-scheme = Image not loaded
+bases-img-blocked-missing = Image not found
+bases-img-blocked-hint = Allow remote content in Settings › Bases to load it.
+bases-set-net = Allow remote content
+bases-set-net-desc = Off: image() cells that point to the web show a placeholder and nothing is requested. On: they load from the web after you confirm.
+bases-set-net-forced = Remote images stay blocked while Settings › Security › Load external resources is off.

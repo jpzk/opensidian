@@ -1,0 +1,331 @@
+// opensidian, a vault-compatible markdown notes app.
+// Copyright (C) 2026 Jendrik Poloczek
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* Bases table view (goal bases-p2, SPEC §2.6 + §4.6). Read-only, virtual.
+   Clean room: written from the SPEC (BASES-UI-16..23, 45, 47, 48, SEM-21) and our own black-box
+   recon (DOM class names observed in DevTools); no stock code.
+
+   DOM (stock class names, so theme selectors apply, BASES-UI-16):
+     div.bases-view (THE scroll container; .is-grouped when grouped, UI-47)
+       div.bases-thead (position: sticky, UI-17) > div.bases-tr > div.bases-td[.mod-implicit]
+         > div.bases-table-header{ -label > (ƒ icon) -name, -sort, -resizer }
+       div.bases-table-container > div.bases-table > div.bases-tbody (height = total × row height)
+         > div.bases-tr (absolutely positioned, RECYCLED) > div.bases-td > div.bases-table-cell
+           group lines: div.bases-tr.bases-group-heading{ div.bases-group-property, div.bases-group-value }
+       div.bases-table-summary (the all-rows footer; position: sticky bottom, UI-19)
+   VIRTUAL (§4.6): fixed row height (--bases-table-row-height, 30 px); render
+   [first - OVERSCAN, last + OVERSCAN] with OVERSCAN 8 => <= ~45 row nodes at any window
+   size. Only the lines on screen (plus a margin) are fetched (bases_query window), so
+   IPC is O(visible). Row nodes are recycled: a scroll re-binds existing nodes.
+   Cell models come from Rust (basescmd.rs cell_json) and are painted with
+   textContent / properties only: never innerHTML of vault text.
+   This file defines window.__osBasesTable and runs nothing else at load. */
+(function () {
+  "use strict";
+  const OVERSCAN = 8;          // §4.6
+  const MARGIN = 40;           // lines fetched beyond the rendered window (fewer IPC round trips while scrolling)
+  const MIN_W = 40, MAX_W = 300;   // --bases-table-column-min/max-width (UI-37)
+  const PAD = 16;              // cell padding (8 + 8) used by the width estimate
+
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const isNum = s => /^[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(e[-+]?\d+)?%?$/i.test(String(s).trim());
+  const isMd = p => /\.md$/i.test(String(p || ""));
+
+  /* one cell -> its DOM (into an existing .bases-table-cell). m = {t, v, ...} from bases_query */
+  function paintCell(cell, m, o, formula) {
+    cell.textContent = "";
+    cell.className = "bases-table-cell bases-metadata-value metadata-property-value";
+    if (!m) return;
+    const t = m.t;
+    if (t === "check") {
+      const b = el("input", "metadata-input-checkbox");
+      b.type = "checkbox"; b.disabled = true; b.tabIndex = -1;
+      if (m.on === true) b.checked = true;
+      else if (m.on === false) b.checked = false;
+      else b.indeterminate = true;           // missing (UI-23)
+      b.dataset.state = m.on === true ? "on" : m.on === false ? "off" : "mixed";
+      cell.appendChild(b);
+      cell.classList.add("mod-checkbox");
+    } else if (t === "chips") {
+      const w = el("div", "multi-select-container");
+      for (const c of m.chips || []) w.appendChild(el("span", "multi-select-pill", String(c)));
+      cell.appendChild(w);
+    } else if (t === "link") {
+      if (m.path) {
+        const a = el("a", "internal-link", m.v);
+        a.dataset.href = m.path;
+        a.href = "#"; a.draggable = false;
+        a.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); if (o.onLink) o.onLink(m.path, ev); });
+        a.addEventListener("auxclick", ev => { if (ev.button !== 1) return; ev.preventDefault(); if (o.onLink) o.onLink(m.path, ev); });
+        cell.appendChild(a);
+      } else cell.appendChild(el("span", "internal-link is-unresolved", m.v));
+    } else if (t === "img") {
+      // D-1: a source only for a vault image or an allowed remote URL; everything else is the placeholder
+      const src = m.path ? (o.imgSrc ? o.imgSrc(m.path) : null) : m.src || null;
+      if (src) {
+        const i = el("img", "bases-image");
+        i.loading = "lazy"; i.decoding = "async"; i.alt = ""; i.referrerPolicy = "no-referrer";
+        i.src = src;
+        cell.appendChild(i);
+      } else {
+        const why = m.blocked || "missing";
+        const ph = el("span", "bases-image-blocked", o.tx("bases-img-blocked-" + why,
+          why === "remote" ? "Remote image blocked" : why === "outside" ? "Image outside the vault" : why === "scheme" ? "Image not loaded" : "Image not found"));
+        ph.dataset.blocked = why;
+        ph.title = why === "remote" ? o.tx("bases-img-blocked-hint", "Allow remote content in Settings › Bases to load it.") : "";
+        cell.appendChild(ph);
+      }
+    } else if (t === "err") {
+      cell.appendChild(el("span", "bases-cell-error", m.v));
+    } else {
+      cell.textContent = m.v == null ? "" : String(m.v);
+      if (formula && isNum(m.v)) cell.classList.add("mod-number");   // UI-21: formula numbers right-aligned
+    }
+  }
+
+  /* width estimate of the not-sized columns: header + the first window's texts, clamped (FMT-67:
+     columnSize wins; the last unsized column takes the rest of the row) */
+  let measCtx = null;
+  function textW(s, font) {
+    if (!measCtx) { try { measCtx = document.createElement("canvas").getContext("2d"); } catch (_) { measCtx = null; } }
+    if (!measCtx) return String(s).length * 7;
+    measCtx.font = font;
+    return measCtx.measureText(String(s)).width;
+  }
+
+  function create(host, o) {
+    o = Object.assign({ tx: (id, en) => en }, o || {});
+    const view = el("div", "bases-view");
+    const thead = el("div", "bases-thead");
+    const headRow = el("div", "bases-tr");
+    thead.appendChild(headRow);
+    const cont = el("div", "bases-table-container");
+    const table = el("div", "bases-table");
+    const tbody = el("div", "bases-tbody");
+    table.appendChild(tbody); cont.appendChild(table);
+    const foot = el("div", "bases-table-summary");
+    foot.hidden = true;
+    view.append(thead, cont, foot);
+    host.appendChild(view);
+
+    let meta = null;          // last query result (headers, columns, total, ...)
+    let cache = new Map();    // line index -> line
+    let epoch = 0;            // bumps on every set(): stale fetches are dropped
+    let pending = null;       // [from, to] in flight
+    let rowH = 30;
+    const pool = [];          // recycled row nodes {node, ix, key}
+    let raf = 0;
+    const st = { fetches: 0, renders: 0, maxDom: 0, fr: [] };
+    /* frame meter (census builds only, harness phase basesperf §6.4): while the table scrolls,
+       every animation-frame interval is kept (last 2000) -> stats().fr = n / p95 / max / frames > 50 ms.
+       Off in shipped launches (window.__OS_CENSUS is injected only with OPENSIDIAN_CENSUS=1) */
+    const FR_ON = window.__OS_CENSUS === true;
+    let frLast = 0, frUntil = 0, frRaf = 0;
+    const frNow = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+    function frTick(t) {
+      frRaf = 0;
+      if (frLast) { st.fr.push(t - frLast); if (st.fr.length > 2000) st.fr.shift(); }
+      if (frNow() < frUntil) { frLast = t; frRaf = requestAnimationFrame(frTick); } else { frLast = 0; if (o.onScrollIdle) o.onScrollIdle(); }   // census: republish after a scroll burst
+    }
+    const frKick = () => { frUntil = frNow() + 250; if (!frRaf) frRaf = requestAnimationFrame(frTick); };
+    function frStats() {
+      const a = st.fr.slice().sort((x, y) => x - y), n = a.length;
+      if (!n) return { n: 0, p95: 0, max: 0, o50: 0 };
+      return { n, p95: Math.round(a[Math.min(n - 1, Math.ceil(n * 0.95) - 1)]), max: Math.round(a[n - 1]), o50: a.filter(v => v > 50).length };
+    }
+    /* the row paths painted inside the scroller's visible box, top to bottom (census: live checks) */
+    function visiblePaths() {
+      const vr = view.getBoundingClientRect(), hh = thead.getBoundingClientRect().height || 0;
+      return pool.filter(r => !r.node.hidden && r.node.dataset.path).map(r => [r.ix, r.node]).filter(([, n]) => {
+        const b = n.getBoundingClientRect(); return b.bottom > vr.top + hh + 1 && b.top < vr.bottom - 1;
+      }).sort((a, b) => a[0] - b[0]).map(([, n]) => n.dataset.path);
+    }
+
+    const readRowH = () => {
+      const v = parseFloat(getComputedStyle(view).getPropertyValue("--bases-table-row-height"));
+      return Number.isFinite(v) && v > 0 ? v : 30;
+    };
+
+    function header(m) {
+      headRow.textContent = "";
+      (m.headers || []).forEach((h, i) => {
+        const col = (m.columns || [])[i] || "";
+        const td = el("div", "bases-td" + (col === "file.name" ? " mod-implicit" : ""));
+        td.dataset.property = col;
+        const hd = el("div", "bases-table-header");
+        const lab = el("div", "bases-table-header-label");
+        if ((m.formula || [])[i]) { const ic = el("span", "bases-table-header-icon mod-formula", "ƒ"); ic.setAttribute("aria-hidden", "true"); lab.appendChild(ic); }
+        lab.appendChild(el("div", "bases-table-header-name", h));
+        hd.append(lab, el("div", "bases-table-header-sort"), el("div", "bases-table-header-resizer"));
+        td.appendChild(hd);
+        headRow.appendChild(td);
+      });
+    }
+
+    function grid(m) {
+      const n = (m.headers || []).length;
+      let font = "13px sans-serif";
+      try { const cs = getComputedStyle(view); font = (parseFloat(cs.fontSize) * 0.875).toFixed(2) + "px " + cs.fontFamily; } catch (_) {}
+      const ws = [];
+      let lastFree = -1;
+      for (let i = 0; i < n; i++) {
+        const fixed = (m.widths || [])[i];
+        if (typeof fixed === "number" && fixed > 0) { ws.push(Math.round(fixed)); continue; }
+        let w = textW(m.headers[i], font) + PAD + ((m.formula || [])[i] ? 16 : 0);
+        for (const l of m.lines || []) if (l.k === "row" && l.cells[i]) {
+          const c = l.cells[i];
+          const s = c.t === "chips" ? (c.chips || []).join("    ") : c.t === "check" ? "xx" : c.v;
+          w = Math.max(w, textW(s, font) + PAD);
+        }
+        ws.push(Math.round(Math.min(MAX_W, Math.max(MIN_W, w))));
+        lastFree = i;
+      }
+      const tpl = ws.map((w, i) => i === n - 1 && lastFree === n - 1 ? "minmax(" + w + "px, 1fr)" : w + "px").join(" ");
+      view.style.setProperty("--bases-grid", tpl || "1fr");
+      view.style.setProperty("--bases-min-width", ws.reduce((a, b) => a + b, 0) + "px");
+      st.widths = ws;
+    }
+
+    function footer(m) {
+      foot.textContent = "";
+      foot.hidden = !m.footer;
+      if (!m.footer) return;
+      const tr = el("div", "bases-tr");
+      for (const c of m.footer) {
+        const td = el("div", "bases-td bases-table-summary-cell");
+        td.appendChild(el("div", "summary-content", c));
+        tr.appendChild(td);
+      }
+      foot.appendChild(tr);
+    }
+
+    function bindRow(r, ix, line) {
+      const key = line ? ix + ":" + (line.k === "row" ? line.path : line.k) : ix + ":-";
+      r.node.style.transform = "translateY(" + ix * rowH + "px)";
+      r.node.hidden = false;
+      r.node.dataset.ix = ix;
+      if (r.key === key && r.line === line) return;
+      r.key = key; r.line = line; r.ix = ix;
+      const n = r.node;
+      n.textContent = "";
+      n.className = "bases-tr";
+      delete n.dataset.path;
+      if (!line) { n.classList.add("is-loading"); return; }
+      if (line.k === "group") {
+        n.classList.add("bases-group-heading");
+        const s = String(line.text), k = s.indexOf(" = ");
+        n.append(el("div", "bases-group-property", k >= 0 ? s.slice(0, k) : ""), el("div", "bases-group-value", k >= 0 ? s.slice(k + 3) : s));
+        return;
+      }
+      if (line.k === "sum") {
+        n.classList.add("bases-table-group-summary");
+        for (const c of line.cells) { const td = el("div", "bases-td bases-table-summary-cell"); td.appendChild(el("div", "summary-content", c)); n.appendChild(td); }
+        return;
+      }
+      n.dataset.path = line.path;
+      if (!isMd(line.path)) n.classList.add("mod-muted");    // non-md rows muted (UI-23, UI-4)
+      line.cells.forEach((m, ci) => {
+        const td = el("div", "bases-td");
+        const cell = el("div", "bases-table-cell");
+        paintCell(cell, m, o, (meta.formula || [])[ci]);
+        td.appendChild(cell); n.appendChild(td);
+      });
+    }
+
+    function range() {
+      const top = view.scrollTop - (cont.offsetTop || 0);
+      const vh = view.clientHeight || 600;
+      const total = meta ? meta.total : 0;
+      const first = Math.max(0, Math.floor(top / rowH) - OVERSCAN);
+      const last = Math.min(total, Math.ceil((top + vh) / rowH) + OVERSCAN);
+      return [first, Math.max(first, last)];
+    }
+
+    function render() {
+      raf = 0;
+      if (!meta) return;
+      st.renders++;
+      const [a, b] = range();
+      const want = b - a;
+      while (pool.length < want) { const node = el("div", "bases-tr"); node.style.position = "absolute"; tbody.appendChild(node); pool.push({ node, ix: -1, key: null, line: null }); }
+      // keep nodes whose index stays in range (no re-paint), re-bind the rest
+      const byIx = new Map();
+      const free = [];
+      for (const r of pool) { if (r.ix >= a && r.ix < b && !byIx.has(r.ix)) byIx.set(r.ix, r); else free.push(r); }
+      let missing = false;
+      for (let ix = a; ix < b; ix++) {
+        const line = cache.get(ix);
+        if (!line) missing = true;
+        const r = byIx.get(ix) || free.pop();
+        bindRow(r, ix, line || null);
+      }
+      for (const r of free) { r.node.hidden = true; r.ix = -1; r.key = null; r.line = null; }
+      // pool never exceeds the largest window seen; trim when the window shrinks a lot
+      for (let i = pool.length - 1; i >= 0 && pool.length > want + OVERSCAN * 2; i--) if (pool[i].node.hidden) { pool[i].node.remove(); pool.splice(i, 1); }
+      st.maxDom = Math.max(st.maxDom, domRows());
+      if (missing) fetch(Math.max(0, a - MARGIN), Math.min(meta.total, b + MARGIN));
+      else {
+        // prefetch when the cached margin runs low
+        const lo = Math.max(0, a - OVERSCAN * 2), hi = Math.min(meta.total, b + OVERSCAN * 2);
+        if (!cache.has(lo) || !cache.has(hi - 1)) fetch(Math.max(0, a - MARGIN), Math.min(meta.total, b + MARGIN));
+      }
+    }
+
+    function fetch(from, to) {
+      if (!o.fetch || to <= from) return;
+      if (pending && pending[0] <= from && pending[1] >= to) return;
+      const my = epoch;
+      pending = [from, to];
+      st.fetches++;
+      Promise.resolve().then(() => o.fetch(from, to)).then(q => {
+        if (my !== epoch || !q) return;
+        pending = null;
+        if (q.total !== meta.total) { set(q, true); return; }
+        (q.lines || []).forEach((l, i) => cache.set(q.from + i, l));
+        if (cache.size > 4000) for (const k of [...cache.keys()]) if (Math.abs(k - from) > 2000) cache.delete(k);
+        schedule();
+      }, e => { if (my === epoch) pending = null; if (o.onError) o.onError(e); });
+    }
+
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(render); };
+    view.addEventListener("scroll", schedule, { passive: true });
+    if (FR_ON) view.addEventListener("scroll", frKick, { passive: true });
+    let ro = null;
+    if (typeof ResizeObserver === "function") { ro = new ResizeObserver(schedule); try { ro.observe(view); } catch (_) {} }
+
+    /* set(q): a fresh result (open, live re-query). keepCols: the columns stay as sized (live update /
+       scroll re-sync), so a re-query never makes the table jump */
+    function set(q, keepCols) {
+      epoch++; pending = null;
+      const sameCols = meta && keepCols && JSON.stringify(meta.columns) === JSON.stringify(q.columns) && JSON.stringify(meta.widths) === JSON.stringify(q.widths);
+      meta = q;
+      cache = new Map();
+      (q.lines || []).forEach((l, i) => cache.set((q.from || 0) + i, l));
+      rowH = readRowH();
+      view.classList.toggle("is-grouped", (q.lines || []).some(l => l.k === "group") || !!q.grouped);
+      header(q);
+      if (!sameCols) grid(q);
+      tbody.style.height = q.total * rowH + "px";
+      tbody.style.position = "relative";
+      footer(q);
+      for (const r of pool) { r.key = null; r.line = null; }
+      render();
+    }
+
+    function domRows() { let n = 0; for (const r of pool) if (!r.node.hidden) n++; return n; }
+
+    return {
+      el: view,
+      set,
+      refresh: q => set(q, true),
+      window: () => { const [a, b] = range(); return [Math.max(0, a - MARGIN), Math.min(meta ? meta.total : 0, b + MARGIN)]; },
+      scrollTop: v => { if (typeof v === "number") view.scrollTop = v; return view.scrollTop; },
+      stats: () => ({ dom: domRows(), maxDom: st.maxDom, fetches: st.fetches, renders: st.renders, total: meta ? meta.total : 0, rowH, widths: st.widths || [], fr: frStats() }),
+      visiblePaths,
+      head: thead,
+      destroy() { epoch++; if (raf) cancelAnimationFrame(raf); if (frRaf) cancelAnimationFrame(frRaf); if (ro) { try { ro.disconnect(); } catch (_) {} } view.remove(); pool.length = 0; },
+    };
+  }
+
+  Object.defineProperty(window, "__osBasesTable", { configurable: true, enumerable: false, writable: false, value: { create, paintCell, OVERSCAN } });
+})();
