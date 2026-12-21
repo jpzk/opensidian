@@ -243,3 +243,46 @@ fn walk_names(d: &Path) -> Vec<String> {
     }
     out
 }
+
+#[test]
+fn bases_view_conf_props_groups() {
+    let d = vault("conf");
+    fs::write(d.join("a.md"), "---\nstatus: todo\nn: 1\n---\n").unwrap();
+    fs::write(d.join("b.md"), "---\nstatus: Todo\n---\n").unwrap();
+    fs::write(d.join("c.md"), "---\nstatus: todo\n---\n").unwrap();
+    fs::write(d.join("e.md"), "no frontmatter\n").unwrap();
+    fs::write(d.join(".obsidian/types.json"), "{\"types\":{\"n\":\"number\"}}").unwrap();
+    fs::write(d.join("v.base"), "filters: 'file.ext == \"md\"'\nformulas:\n  dbl: n * 2\nviews:\n  - type: table\n    name: T\n    groupBy:\n      property: status\n      direction: ASC\n    groupOrder: [todo]\n    limit: 1\n  - type: table\n    name: U\n").unwrap();
+    let hd = h(&d, "v.base");
+    let j = conf(&d, hd, Some("T"), "UTC", 0.0).unwrap();
+    assert!(j["error"].is_null(), "{j}");
+    assert_eq!(j["viewIx"], 0);
+    assert_eq!(j["doc"]["views"][0]["groupBy"]["property"], "status", "{j}");
+    let ids: Vec<&str> = j["props"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert_eq!(&ids[..13], &FILE_IDS[..]);
+    assert_eq!(&ids[13..], &["note.n", "note.status", "formula.dbl"], "{j}");
+    let p = |id: &str| j["props"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone();
+    assert_eq!(p("file.name")["name"], "file name");
+    assert_eq!(p("note.n")["type"], "number");
+    assert_eq!(p("file.mtime")["type"], "datetime");
+    // Manual (UI-55): groups over ALL filtered rows (groupOrder + limit ignored), case-sensitive, None last
+    let g: Vec<(String, u64)> = j["groups"].as_array().unwrap().iter().map(|g| (g["label"].as_str().unwrap().to_string(), g["count"].as_u64().unwrap())).collect();
+    assert_eq!(g, vec![("todo".to_string(), 2), ("Todo".to_string(), 1), ("None".to_string(), 1)], "{j}");
+    assert!(j["groups"].as_array().unwrap().last().unwrap()["key"].is_null());
+    let j = conf(&d, hd, Some("U"), "UTC", 0.0).unwrap();
+    assert_eq!(j["viewIx"], 1);
+    assert!(j["groups"].is_null(), "no groupBy, no group rows");
+    close(hd);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn bases_search_fold_diacritics() {
+    use crate::basescmd::search_fold;
+    // BASES-UI-14 v2: `cafe` matches Café / CAFÉ, `resume` matches résumé, combining marks drop
+    assert_eq!(search_fold("Café"), "cafe");
+    assert_eq!(search_fold("CAFÉ"), "cafe");
+    assert_eq!(search_fold("résumé"), "resume");
+    assert_eq!(search_fold("cafe\u{301}"), "cafe");
+    assert_eq!(search_fold("Ärger Øre"), "arger øre", "ø has no decomposition");
+}

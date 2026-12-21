@@ -239,6 +239,7 @@ await test("view: open, live re-query keeps scroll, D-5 reapply same handle, mis
   eq(v.toolbar.children.map(c => c.className.split(" ")[1] || c.className), ["bases-toolbar-views-menu", "bases-toolbar-results-menu", "bases-toolbar-spacer", "bases-toolbar-sort-menu", "bases-toolbar-group-menu", "bases-toolbar-filter-menu", "bases-toolbar-properties-menu", "bases-toolbar-search", "bases-toolbar-new-item-menu"], "toolbar order (UI-7)");
   ok(/\[bases:Lib\/b\.base,All,300,\d+,\d+,/.test(v.census()), v.census());
   ok(/ \[bsx:Lib\/b\.base\|fr=0\/0\/0\/0\|img=0\/0\|ph=0\/0\/0\/0\|d2=0\/0\/0\/0\|rows=\|top=0\|hd=0\|w=\d+\/\d+\/\d+\|cols=file_name;n;done\|xy=0,0,0,0\|tm=\d+\/\d+\/(\d+|-)\/\d+\/(\d+[bh]|-)\]/.test(v.census()), "[bsx:] probe " + v.census());
+  ok(/ \[bst:Lib\/b\.base\|mn=-\|wr=0\|sr=-\]$/.test(v.census()), "[bst:] P3 toolbar token (no menu, no write, no search) " + v.census());
   v.table.el.scrollTop = 900;
   log.length = 0;
   await B.vaultChanged(Object.assign(ch({}), { added: ["x"] }));
@@ -292,11 +293,11 @@ fn bases_ui_table_view_and_live_updates() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
-    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases.js"] {
+    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
         ctx.evaluate(&read(f));
         if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
     }
-    assert_eq!(ctx.evaluate("typeof window.__osBasesFactory + typeof window.__osBasesTable.create").unwrap().to_str().as_str(), "functionfunction");
+    assert_eq!(ctx.evaluate("typeof window.__osBasesFactory + typeof window.__osBasesTable.create + typeof window.__osBasesToolbar.create").unwrap().to_str().as_str(), "functionfunctionfunction");
     ctx.evaluate(TESTS);
     if let Some(e) = ctx.exception() { panic!("tests: {}", e.to_str()); }
     for _ in 0..5000 {

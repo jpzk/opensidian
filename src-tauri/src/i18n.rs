@@ -931,6 +931,7 @@ mod tests {
         let srcs = [
             include_str!("../../ui/plugins/bases.js"),
             include_str!("../../ui/plugins/bases-table.js"),
+            include_str!("../../ui/plugins/bases-toolbar.js"),
             include_str!("../../ui/plugins/settings.js"),
             include_str!("../../ui/main.js"),
         ]

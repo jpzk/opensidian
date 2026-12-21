@@ -35,7 +35,8 @@ use serde_json::{json, Map, Value as J};
 
 use opensidian_lib::bases::filterui::{self, builtin_type, from_v, ops, Conj, Filters, Group, Item, Op, PType, Row, Value};
 use opensidian_lib::bases::jsnum::fmt_num;
-use opensidian_lib::bases::query::Line;
+use opensidian_lib::bases::expr::value::DateStyle;
+use opensidian_lib::bases::query::{header_of, run_view, Line, Rendered};
 use opensidian_lib::bases::write::{self, semantic, yaml_str, EditOp, Scope, ViewRef, WriteError, V};
 use crate::vaultfs;
 
@@ -395,7 +396,94 @@ pub fn csv(root: &Path, a: &super::Ask, tsv: bool) -> Result<J, String> {
     let o = st.handles.get(&a.handle).ok_or("base handle closed")?;
     let (_, r, keep) = o.cache.as_ref().ok_or("no result")?;
     let rows: Vec<&Vec<String>> = keep.iter().filter_map(|&i| match &r.lines[i] { Line::Row(_, c) => Some(c), _ => None }).collect();
-    Ok(json!({"text": table_text(&r.headers, &rows, tsv), "rows": rows.len(), "view": q["view"]}))
+    let base = o.path.rsplit('/').next().unwrap_or("").trim_end_matches(".base").to_string();
+    Ok(json!({"text": table_text(&r.headers, &rows, tsv), "rows": rows.len(), "view": q["view"], "base": base}))
+}
+
+/* ---------- bases_view_conf ---------- */
+
+/// file.* ids the properties picker offers, in stock's list order (ui-b17)
+pub const FILE_IDS: [&str; 13] = [
+    "file.name", "file.backlinks", "file.basename", "file.ctime", "file.embeds", "file.ext", "file.folder",
+    "file.fullname", "file.links", "file.mtime", "file.path", "file.size", "file.tags",
+];
+
+/// bases_view_conf: what the toolbar menus show for the view `view` (None =
+/// the first): the file's semantic tree (`doc`, raw JSON of the YAML: sort,
+/// groupBy, groupOrder, order, limit, formulas…), the view index, every
+/// property the pickers offer {id, name, type} (file.*, then the vault's
+/// note keys, then formulas) and — when the view groups — its groups over
+/// the filtered rows without groupOrder / limit {label, key, count}
+/// (BASES-UI-55 Manual; key = the label, null for None). Reads only.
+pub fn conf(root: &Path, handle: u64, view: Option<&str>, tz: &str, now_ms: f64) -> Result<J, String> {
+    let rel = handle_path(handle)?;
+    let doc = current_doc(root, &rel)?;
+    let t = Types::of(root);
+    let (def, ix, keys, groups) = {
+        let mut st = super::lock();
+        let super::State { snaps, handles, gen: counter, .. } = &mut *st;
+        if !snaps.contains_key(root) {
+            if snaps.len() >= super::SNAPS_MAX {
+                snaps.clear();
+            }
+            snaps.insert(root.to_path_buf(), super::Snapshot::default());
+        }
+        let snap = snaps.get_mut(root).unwrap();
+        snap.refresh_if_moved(root, counter);   // menus open rarely: always the current vault
+        let o = handles.get(&handle).ok_or("base handle closed")?;
+        let def = match &o.def {
+            Ok(d) => d.clone(),
+            Err(e) => return Ok(json!({"error": {"banner": e.banner, "line": e.line, "col": e.col}})),
+        };
+        if def.views.is_empty() {
+            return Ok(json!({"error": {"banner": "No views", "line": 1, "col": 1}}));
+        }
+        let ix = view.and_then(|n| def.views.iter().position(|v| v.name == n)).unwrap_or(0);
+        let mut all = def.clone();
+        all.views[ix].group_order = None;
+        all.views[ix].limit = None;
+        let grouped = all.views[ix].group_by.is_some();
+        let (keys, groups) = super::with_table(root, snap, tz, now_ms, |tb| {
+            let groups = if grouped { run_view(tb, &all, ix, Some(&rel), DateStyle::Locale).ok().map(|r| group_counts(&r)) } else { None };
+            (tb.prop_keys(), groups)
+        });
+        (def, ix, keys, groups)
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    let mut props = Vec::new();
+    let mut push = |id: String| {
+        if seen.insert(id.clone()) {
+            let name = header_of(&def, &id);
+            props.push(json!({"id": id, "name": name, "type": ptype_name(t.full(&id))}));
+        }
+    };
+    for id in FILE_IDS { push(id.to_string()); }
+    for k in keys { push(format!("note.{k}")); }
+    for (f, _) in &def.formulas { push(format!("formula.{f}")); }
+    Ok(json!({
+        "doc": v_json(&doc),
+        "viewIx": ix,
+        "view": def.views[ix].name,
+        "props": props,
+        "groups": groups,
+        "error": J::Null,
+    }))
+}
+
+/// Manual group rows: one per group heading of `r` with its row count
+fn group_counts(r: &Rendered) -> Vec<J> {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    for l in &r.lines {
+        match l {
+            Line::Group(g) => out.push((g.split_once(" = ").map(|(_, v)| v).unwrap_or(g).to_string(), 0)),
+            Line::Row(..) => { if let Some(last) = out.last_mut() { last.1 += 1; } }
+            Line::Summary(_) => {}
+        }
+    }
+    out.into_iter().map(|(label, n)| {
+        let key = if label == "None" { J::Null } else { json!(label) };
+        json!({"label": label, "key": key, "count": n})
+    }).collect()
 }
 
 /* ---------- D-6 new item ---------- */

@@ -5,7 +5,7 @@
    virtual scrolling and live updates. Clean room: written from SPEC.md (§2.4-2.6, §3 D-1/D-5,
    §4.4-4.6) and our own black-box recon; no stock code.
 
-   Load order (index.html): ... canvas.js -> excalidraw.js -> bases-table.js -> bases.js -> main.js.
+   Load order (index.html): ... canvas.js -> excalidraw.js -> bases-table.js -> bases-toolbar.js -> bases.js -> main.js.
    This file runs NO code at load beyond defining one factory, window.__osBasesFactory(deps),
    which main.js calls ONCE and then deletes.
 
@@ -58,6 +58,10 @@
     const changed = () => { if (typeof deps.changed === "function") try { deps.changed(); } catch (_) {} };
     const views = new Set();
     const icon = n => (typeof deps.icon === "function" ? deps.icon(n) : "");
+    /* P3 toolbar editors (bases-toolbar.js); absent = the P2 read-only toolbar */
+    const TBF = deps.toolbar || window.__osBasesToolbar;
+    const tbx = TBF && typeof TBF.create === "function" ? TBF.create({ inv, tx, icon }) : null;
+    const LIVE = new Set(["views", "results", "sort", "group", "properties", "search"]);   // filter + new: P3 item 6
 
     class BasesView extends X.ItemView {
       constructor(leaf) {
@@ -107,24 +111,53 @@
           const i = el("span", "text-button-icon"); i.innerHTML = icon(ic);
           b.append(i, el("span", "text-button-label", label));
           if (aux) { const a = el("span", "text-button-icon mod-aux"); a.innerHTML = icon("chevrons-up-down"); b.appendChild(a); }
-          it.appendChild(b);
+          it.appendChild(b); it._btn = b;
           tb.appendChild(it);
           return it;
         };
         this.viewsItem = item("bases-toolbar-views-menu", this.viewLabel(), "table", true);
         this.countItem = item("bases-toolbar-results-menu bases-toolbar-result-count", this.q ? this.countLabel() : "", "");
+        this.viewsItem.dataset.kind = "views"; this.countItem.dataset.kind = "results";
         tb.appendChild(el("div", "bases-toolbar-spacer"));
         for (const [k, cls, en, ic] of TOOLBAR) {
           const it = item(cls, tx("bases-tb-" + k, en), ic);
           it.dataset.kind = k;
-          it.setAttribute("aria-disabled", "true");   // P2 read-only: the editors are P3
+        }
+        this.tbItems = {};
+        for (const it of tb.querySelectorAll(".bases-toolbar-item")) {
+          const k = it.dataset.kind; this.tbItems[k] = it;
+          if (!tbx || !LIVE.has(k)) { it.setAttribute("aria-disabled", "true"); continue; }   // not wired (yet): inert, as in P2
+          const b = it._btn;
+          const go = () => { tbx.onItem(this, k, it); };
+          b.addEventListener("click", go);
+          b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
         }
       }
       viewLabel() { return (this.q && this.q.view) || this.viewName || tx("bases-view-default", "View"); }
-      countLabel() { const n = this.q ? this.q.count : 0; return n === 1 ? tx("bases-results-one", "1 result") : tx("bases-results", n + " results", { count: String(n) }); }   // a string: no locale digit grouping, English stays byte-identical
+      /* BASES-UI-14: the toolbar count keeps the UNFILTERED view count while a search is active */
+      countLabel() { const n = this.search ? (this.fullCount == null ? (this.q ? this.q.count : 0) : this.fullCount) : (this.q ? this.q.count : 0); return n === 1 ? tx("bases-results-one", "1 result") : tx("bases-results", n + " results", { count: String(n) }); }   // a string: no locale digit grouping, English stays byte-identical
       paintToolbar() {
         const l = this.viewsItem && this.viewsItem.querySelector(".text-button-label"); if (l) l.textContent = this.viewLabel();
         const c = this.countItem && this.countItem.querySelector(".text-button-label"); if (c) c.textContent = this.q ? this.countLabel() : "";
+        // badges (UI-7): the number of sort rows on Sort; Search is active while its row is open
+        const s = this.tbItems && this.tbItems.sort;
+        if (s) { const n = this.q && this.q.sorts || 0; let bd = s.querySelector(".toolbar-badge"); if (n && !bd) { bd = el("span", "toolbar-badge"); s._btn.appendChild(bd); } if (bd) { if (n) bd.textContent = String(n); else bd.remove(); } s.classList.toggle("has-badge", !!n); }
+        const se = this.tbItems && this.tbItems.search; if (se) se.classList.toggle("is-active", !!this.searchRow);
+        if (this.searchCount) this.searchCount.textContent = tx("bases-search-showing", "Showing " + (this.q ? this.q.count : 0), { count: String(this.q ? this.q.count : 0) });
+      }
+      changed() { changed(); }
+      tzName() { return tz(); }
+      /* the views menu picked another view: fresh first window, view kept in the leaf state */
+      async switchView(name) {
+        if (name === this.viewName && name !== null) return;
+        this.viewName = name; this.fullCount = null; this.setNotice(null);
+        if (this.q) this.q = Object.assign({}, this.q, { view: name });
+        this.paintToolbar();
+        try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
+        await this.requery(true, true);
+        if (name === null && this.q) this.viewName = this.q.view;
+        try { if (deps.saveLayout) deps.saveLayout(); } catch (_) {}
+        changed();
       }
       setError(e, quiet) {   // quiet: the caller publishes the change itself (first paint: after the frame)
         this.err = e || null;
@@ -159,7 +192,7 @@
       }
       /* one window of the current view; the first window of a fresh result is sized from the viewport */
       ask(from, to, fresh) {
-        return inv("bases_query", { handle: this.handle, view: this.viewName || null, this: null, from, to, search: null, tz: tz(), fresh: !!fresh });
+        return inv("bases_query", { handle: this.handle, view: this.viewName || null, this: null, from, to, search: this.search || null, tz: tz(), fresh: !!fresh });
       }
       async fetch(from, to) {
         if (!this.handle) return null;
@@ -188,6 +221,7 @@
           if (!this.viewName) this.viewName = q.view;
           this.setError(null, first);
           this.q = q;
+          if (!this.search) this.fullCount = q.count;
           if (first) { this.table.set(q); if (this.tm) this.tm.set = Math.round(now() - this.t0); } else { this.table.refresh(q); this.table.scrollTop(keepTop); }
           this.paintToolbar();
           if (first) {
@@ -230,7 +264,10 @@
       /* harness probe (phases basesui / baseslive / basessec / basesperf), one token per open base:
          [bsx:<path>|fr=<n>/<p95>/<max>/<frames over 50 ms>|img=<remote src>/<all img>|ph=<remote>/<outside>/<scheme>/<missing>
               |d2=<script>/<iframe>/<on* attrs>/<javascript: urls>|rows=<visible row names ; separated>|top=<scrollTop>
-              |hd=<header top - scroller top>|w=<column px / separated>|cols=<header names ; separated>|xy=<x,y,w,h>] */
+              |hd=<header top - scroller top>|w=<column px / separated>|cols=<header names ; separated>|xy=<x,y,w,h>
+              |tm=<timings>]
+         followed by the P3 toolbar token (goal bases-p3; separate so the P2 token keeps its shape):
+         [bst:<path>|mn=<open toolbar menu kind or ->|wr=<toolbar writes that changed bytes>|sr=<search hits>/<view count> or -] */
       censusX(s, clean) {
         const c = this.contentEl, q = sel => c.querySelectorAll(sel);
         const nm = v => String(v).replace(/[\[\]|;,\s]+/g, "_");
@@ -251,10 +288,13 @@
           "|rows=" + rows.join(";") + "|top=" + Math.round(this.table.scrollTop()) + "|hd=" + Math.round(hr.top - vr.top) +
           "|w=" + (s.widths || []).join("/") + "|cols=" + cols.join(";") +
           "|xy=" + Math.round(cr.x) + "," + Math.round(cr.y) + "," + Math.round(cr.width) + "," + Math.round(cr.height) +
-          "|tm=" + (t => t ? [t.open, t.query, t.srv, t.set].map(v => v == null ? "-" : v).join("/") : "-")(this.tm) + "/" + (lastWarm ? lastWarm.ms + (lastWarm.built ? "b" : "h") : "-") + "]";
+          "|tm=" + (t => t ? [t.open, t.query, t.srv, t.set].map(v => v == null ? "-" : v).join("/") : "-")(this.tm) + "/" + (lastWarm ? lastWarm.ms + (lastWarm.built ? "b" : "h") : "-") + "]" +
+          " [bst:" + clean(this.path) + "|mn=" + (m => m ? m.kind : "-")(tbx && tbx.openMenu()) + "|wr=" + (this.writes || 0) + "|sr=" + (this.searchRow ? (this.q ? this.q.count : 0) + "/" + (this.fullCount == null ? "-" : this.fullCount) : "-") + "]";
       }
       async onClose() {
         views.delete(this);
+        if (tbx) tbx.closeMenu();
+        if (this.searchRow) { this.searchRow.remove(); this.searchRow = null; }
         this.seq++;
         if (this.handle) { const h = this.handle; this.handle = null; try { await inv("bases_close", { handle: h }); } catch (_) {} }
         try { this.table.destroy(); } catch (_) {}

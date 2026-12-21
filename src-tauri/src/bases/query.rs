@@ -265,6 +265,11 @@ impl FileTable {
     }
 
     pub fn paths(&self) -> impl Iterator<Item = &str> { self.rows.iter().map(|r| r.path.as_str()) }
+    /// every frontmatter key of the vault's notes, sorted, once each (the properties picker)
+    pub fn prop_keys(&self) -> Vec<String> {
+        let s: std::collections::BTreeSet<&str> = self.rows.iter().flat_map(|r| r.props.iter().map(|(k, _)| k.as_str())).collect();
+        s.into_iter().map(str::to_string).collect()
+    }
     pub fn len(&self) -> usize { self.rows.len() }
     pub fn is_empty(&self) -> bool { self.rows.is_empty() }
 
