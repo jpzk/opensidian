@@ -3415,6 +3415,19 @@ body.os-deco-flat :is(#side, #rside) { background-color: var(--os-deco-window) }
 /* the window controls block (#wframe, 140x32 top right) continues the tab strip, which on a flat theme is the
    pre-step window colour: follow the stepped window instead, or it reads as a lighter patch. A bridged --titlebar-bg still wins. */
 body.os-deco-flat #wframe { background: var(--titlebar-bg, var(--os-deco-window)) }
+/* RIGHT SIDEBAR CLOSED (operator, issue #641 comment 7917005236, mock "Right sidebar closed"): the window controls
+   belong to the top-right card's tab strip, on the same row as the tabs, the "+" and #rtoggle, ON the card, which
+   keeps its rounded corner. They are not a window-coloured block at the window corner over the gap. placeRToggle
+   puts .wfinset on that pane's .tabbar only while the right sidebar is closed; the strip's 140px reservation ends at the card's
+   right edge = the window's right edge minus the gap, so the block moves in by the gap, takes the strip height
+   (Minimal's strip is 40px) and lets the strip show through. Open sidebar: the reservation sits on #rtabs (no
+   .tabbar), the rule does not match and the corner block stays as it was. macOS hides #wframe (html.os-mac), the
+   #577 picker keeps its own screen-level block (html.pk-on). The DOM is unchanged, so Tab order, the drag region
+   (wfDragRegion: #wframe) and double-click maximise behave exactly as before. */
+html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe {
+  top: var(--os-deco-gap); right: var(--os-deco-gap); height: var(--header-height, 32px);
+  background: transparent; border-top-right-radius: var(--os-deco-radius); overflow: hidden }
+html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe button { height: 100% }
 /* #642 Solarized only (operator's exact values, see the SOLARIZED DECORATION SURFACES palette above the block):
    the window, the file browser, the right sidebar and the ribbon take the Solarized palette instead of the
    generic flat step; ribbon < browser < card stays ordered. Backgrounds only: borders, text and the card keep the theme's values. */

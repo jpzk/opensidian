@@ -250,3 +250,32 @@ fn i642_fold_guide_is_one_themed_line_per_open_folder() {
             && js.contains(r#"kids.style.setProperty("--tree-depth", depth);"#),
             "#642: every folder's children box carries the guide class and its depth");
 }
+
+#[test]
+fn i641_right_closed_window_controls_sit_in_the_card_strip() {
+    // operator, issue #641 comment 7917005236 (mock "Right sidebar closed"): with the RIGHT sidebar closed the
+    // window controls are part of the top-right card's tab strip (same row as the tabs and the "+", on the card,
+    // its rounded corner visible), not a 140x32 window-coloured block at the window corner over the gap.
+    let d = deco();
+    let sel = "html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe";
+    let w = rule(&d, sel);
+    for want in ["top: var(--os-deco-gap)", "right: var(--os-deco-gap)", "height: var(--header-height, 32px)",
+                 "background: transparent", "border-top-right-radius: var(--os-deco-radius)", "overflow: hidden"] {
+        assert!(w.contains(want), "#641 right closed: #wframe must have `{want}` (inside the card strip): {w}");
+    }
+    assert!(rule(&d, &format!("{sel} button")).contains("height: 100%"),
+            "#641 right closed: the 44px targets fill the strip height (Minimal's 40px strip centres them with the tabs)");
+    // only while the right sidebar is CLOSED: the rule keys on a .tabbar carrying the R33 reservation, and
+    // placeRToggle puts .wfinset on a pane .tabbar only when !rightOpen (open -> #rtabs, which is no .tabbar)
+    assert!(!d.contains(".app-container:has(.wfinset)"), "#641: never key on a bare .wfinset (#rtabs has it while open)");
+    let src = ui("main.js");
+    let p = func(&src, "placeRToggle");
+    assert!(p.contains(r#"const host = rightOpen ? $("rtabs") : (state ? topRight(state.root).pane.querySelector(".tabbar") : null);"#)
+            && p.contains(r#"host.classList.add("wfinset")"#),
+            "#641 right closed: .tabbar.wfinset exists exactly while the right sidebar is closed: {p}");
+    let rt = ui("index.html");
+    assert!(!rt.contains("class=\"tabbar wfinset") && !rt.contains("id=\"rtabs\" class=\"tabbar"),
+            "#641: #rtabs is not a .tabbar, so the right-open layout keeps today's corner block");
+    // the flat-theme corner block (open layout) is unchanged
+    assert!(rule(&d, "body.os-deco-flat #wframe").contains("background: var(--titlebar-bg, var(--os-deco-window))"));
+}
