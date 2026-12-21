@@ -257,7 +257,14 @@
     /* P4 cell editing (goal bases-p4): with o.edit(info) every click / double click / right click / key / hover on a
        body cell is handed over as {kind, path, ci, col, m, td, ev}; the editor itself lives in bases-cells.js.
        hold(path, ci, el): that cell shows el (the open editor) through every re-bind until release(). */
-    let held = null, sel = null;
+    let held = null, sel = null, keepFocus = false;
+    function refocus() {
+      if (!keepFocus || !sel) return;
+      let a = null; try { a = document.activeElement; } catch (_) { return; }
+      if (a && a !== document.body && a.isConnected !== false) return;   // something else holds the keyboard
+      const td = tdOf(sel.path, sel.ci);
+      if (td && !td.classList.contains("is-editing") && typeof td.focus === "function") try { td.focus({ preventScroll: true }); } catch (_) {}
+    }
     const cellOf = ev => {
       const t = ev.target, td = t && t.closest ? t.closest(".bases-td") : null;
       if (!td || !tbody.contains(td)) return null;
@@ -275,6 +282,12 @@
       tbody.addEventListener("contextmenu", hand("context"));
       tbody.addEventListener("keydown", hand("key"));
       tbody.addEventListener("mouseover", hand("hover"));
+      // a selected cell keeps the keyboard through re-binds: a write re-queries and re-creates the row's tds, which drops
+      // focus to <body> (Ctrl+Z / Enter would then reach no cell). focusin on a td arms it; a pointer press or a focus move
+      // outside the table disarms it; render() hands focus back to the selected td while armed and nothing else holds it.
+      tbody.addEventListener("focusin", ev => { keepFocus = !!(ev.target && ev.target.closest && ev.target.closest(".bases-td")); });
+      tbody.addEventListener("focusout", ev => { if (ev.relatedTarget && !tbody.contains(ev.relatedTarget)) keepFocus = false; });
+      try { document.addEventListener("mousedown", ev => { if (!tbody.contains(ev.target)) keepFocus = false; }, true); } catch (_) {}
     }
     function hold(path, ci, node) { held = node ? { path, ci, el: node } : null; }
     function release() { held = null; }
@@ -320,6 +333,7 @@
       // pool never exceeds the largest window seen; trim when the window shrinks a lot
       for (let i = pool.length - 1; i >= 0 && pool.length > want + OVERSCAN * 2; i--) if (pool[i].node.hidden) { pool[i].node.remove(); pool.splice(i, 1); }
       st.maxDom = Math.max(st.maxDom, domRows());
+      refocus();
       if (missing) fetch(Math.max(0, a - MARGIN), Math.min(meta.total, b + MARGIN));
       else {
         // prefetch when the cached margin runs low
