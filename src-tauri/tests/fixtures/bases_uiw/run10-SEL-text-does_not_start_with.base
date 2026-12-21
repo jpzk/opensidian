@@ -1,0 +1,11 @@
+filters:
+  and:
+    - '!str.startsWith("o")'
+views:
+  - type: table
+    name: T1
+    order:
+      - file.name
+      - str
+      - num
+

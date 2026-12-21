@@ -541,6 +541,109 @@
     if (a && c.contains(a)) { const r = a.closest(".metadata-property"); xy.push("focus=" + (r ? safe(r.dataset.propertyKey || "draft") : "-") + "/" + (a.classList.contains("metadata-property-key-input") ? "key" : "value")); }
     return out + " [propsxy:" + xy.join("|") + "]";
   };
+  /* ---- goal bases-p4: the Bases table's per-type cell editor (BASES-UI-43, SPEC §5 P4) ----
+     The Properties block's own widgets (classes, List pills with the tags glyph, the value suggester, the
+     key guard), but NOTHING is written here: hooks.commit(raw, via) gets the typed text (lists: the item
+     array) with via = "enter" | "tab" | "blur", hooks.cancel() = Escape (leave, 0 bytes, BASES-SEM-39),
+     hooks.undo() = Ctrl+Z with nothing typed (the cell's last write is undone). The write, its checks and
+     the inline error belong to the caller (ui/plugins/bases-cells.js, PropsModel.input / commit).
+     Every typed input is a TEXT input: a native number / date input turns a bad or partial entry into ""
+     (= a clear), which is exactly the stock data loss BASES-SEM-34 / 35 forbid.
+     type "file": the file-name cell (BASES-UI-59) — the whole name selected, typing replaces it. */
+  Props.cellEditor = function (type, host, value, hooks) {
+    const M = PM(), h = hooks || {};
+    const box = el("div", "metadata-property-value bases-cell-editor");
+    box.dataset.type = type;
+    const err = el("div", "bases-cell-editor-error");
+    err.hidden = true;
+    let inp, current = () => inp.value;
+    const send = (raw, via) => { if (typeof h.commit === "function") h.commit(raw, via); };
+    const ctrlZ = e => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "z" || e.key === "Z");
+    if (M.LISTY[type]) {
+      const cur = Array.isArray(value) ? value.map(String) : value == null ? [] : [String(value)];
+      const ms = el("div", "multi-select-container");
+      inp = el("input", "multi-select-input");
+      inp.type = "text";
+      const draw = () => {
+        for (const p of [...ms.children]) if (p !== inp) p.remove();
+        cur.forEach((x, i) => {
+          const pill = el("div", "multi-select-pill");
+          if (type === "tags") pill.appendChild(tagIcon());
+          pill.appendChild(el("span", "multi-select-pill-content", type === "tags" ? String(x).replace(/^#?/, "#") : String(x)));
+          const rm = el("span", "multi-select-pill-remove-button", "×");
+          rm.addEventListener("mousedown", e => { e.preventDefault(); e.stopPropagation(); });   // the input keeps the focus (no blur commit)
+          rm.addEventListener("click", e => { e.stopPropagation(); cur.splice(i, 1); draw(); });
+          pill.appendChild(rm);
+          ms.insertBefore(pill, inp);
+        });
+        inp.placeholder = cur.length ? "" : (h.placeholder || "Empty");
+      };
+      // BASES-SEM-33: a (multi-line) paste becomes one item per non-empty line, in THIS list only
+      const push = s => {
+        for (let t of M.pasteItems(s)) { if (type === "tags") t = t.replace(/^#/, ""); if (t && cur.indexOf(t) < 0) cur.push(t); }
+        draw();
+      };
+      const pending = () => { if (inp.value.trim()) { const s = inp.value; inp.value = ""; push(s); } return cur.slice(); };
+      current = pending;
+      ms.appendChild(inp);
+      draw();
+      guardKeys(inp);
+      const sugNow = async () => { const st = statOf(await index(), h.key || ""); suggest(inp, st ? st.values.filter(x => cur.indexOf(x) < 0) : [], s => { push(s); inp.focus(); }); };
+      inp.addEventListener("input", sugNow);
+      inp.addEventListener("paste", e => {
+        const t = e.clipboardData && e.clipboardData.getData ? e.clipboardData.getData("text/plain") : "";
+        if (!/[\r\n]/.test(t)) return;                        // one line: the input's own paste
+        e.preventDefault(); inp.value = ""; push(t);
+      });
+      inp.addEventListener("keydown", e => {
+        if (sugKey(e, inp, s => push(s))) return;
+        if (e.key === "Enter") { e.preventDefault(); if (inp.value.trim()) { const s = inp.value; inp.value = ""; closeSug(); push(s); } else { closeSug(); send(cur.slice(), "enter"); } }
+        else if (e.key === "Tab") { e.preventDefault(); closeSug(); send(pending(), "tab"); }
+        else if (e.key === "Backspace" && !inp.value && cur.length) { e.preventDefault(); cur.pop(); draw(); }
+        else if (e.key === "Escape") { e.preventDefault(); closeSug(); if (typeof h.cancel === "function") h.cancel(); }
+        else if (ctrlZ(e) && !inp.value && typeof h.undo === "function") { e.preventDefault(); h.undo(); }
+      });
+      inp.addEventListener("blur", () => { setTimeout(closeSug, 0); send(pending(), "blur"); });
+      box.appendChild(ms);
+    } else {
+      const kind = type === "number" ? "number" : type === "date" || type === "datetime" ? type : "text";
+      inp = el("input", "metadata-input metadata-input-" + kind);
+      inp.type = "text";
+      const was = value == null ? "" : String(value);
+      inp.value = was;
+      if (type === "number") inp.inputMode = "decimal";
+      inp.placeholder = type === "date" ? "YYYY-MM-DD" : type === "datetime" ? "YYYY-MM-DDTHH:MM" : type === "file" ? "" : (h.placeholder || "Empty");
+      guardKeys(inp);
+      // the suggester never picks on Enter unless an item was walked to with the arrows (BASES-SEM-36: Enter = the TYPED text)
+      const pick = s => { inp.value = s; send(inp.value, "enter"); };
+      if (type === "text") {
+        const sugNow = async () => { const st = statOf(await index(), h.key || ""); suggest(inp, st ? st.values : [], pick); };
+        inp.addEventListener("input", sugNow);
+      }
+      inp.addEventListener("keydown", e => {
+        if (type === "text" && sugKey(e, inp, pick)) return;
+        if (e.key === "Enter") { e.preventDefault(); closeSug(); send(inp.value, "enter"); }
+        else if (e.key === "Tab") { e.preventDefault(); closeSug(); send(inp.value, "tab"); }
+        else if (e.key === "Escape") { e.preventDefault(); closeSug(); if (typeof h.cancel === "function") h.cancel(); }
+        else if (ctrlZ(e) && inp.value === was && typeof h.undo === "function") { e.preventDefault(); h.undo(); }
+      });
+      inp.addEventListener("input", () => { if (!err.hidden) { err.hidden = true; box.classList.remove("has-error"); inp.removeAttribute("aria-invalid"); } });
+      inp.addEventListener("blur", () => { setTimeout(closeSug, 0); send(inp.value, "blur"); });
+      box.appendChild(inp);
+    }
+    box.appendChild(err);
+    host.appendChild(box);
+    return {
+      el: box, input: inp,
+      focus() { inp.focus(); if (type === "file") inp.select(); },   // UI-59: the whole name selected
+      setError(msg) { err.textContent = msg; err.hidden = !msg; box.classList.toggle("has-error", !!msg); if (msg) inp.setAttribute("aria-invalid", "true"); else inp.removeAttribute("aria-invalid"); },
+      error: () => (err.hidden ? "" : err.textContent),
+      // the value as it would commit now (a list folds a half-typed item in, as its blur does)
+      value: () => current(),
+    };
+  };
+  Props.closeSuggest = () => closeSug();
+
   // ---- app.metadataTypeManager widgets: render(containerEl, value, ctx) builds the value widget
   // of the in-document block; edits go to ctx.onChange(value) (the plugin owns the write) ----
   const API_TYPE = { file: "text", folder: "text", property: "text" };

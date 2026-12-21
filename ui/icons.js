@@ -322,7 +322,7 @@ const MENU_ICON = Object.freeze({
   backlinksInDocument: "link",
   mergeFile: "git-merge",
   addFileProperty: "plus-circle",
-  exportPdf: "file-plus",
+  exportPdf: "file-down",
   find: "file-search",
   replace: "file-search",
   findAndReplace: "file-search",

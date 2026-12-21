@@ -137,7 +137,11 @@ pub fn read_regular(root: &Path, rel: &str, max: u64) -> io::Result<Found> {
     if before.len() > max {
         return Ok(Found::TooLarge(before.len()));
     }
-    let f = match File::open(&p) {
+    // #250: the open goes through vaultfs (one O_NOFOLLOW openat per component from the
+    // held root, leaf re-checked on the fd), on the spelling anchored() resolved: a leaf
+    // swapped for a symlink or a FIFO after the lstat above is refused, never followed
+    let spelled = p.strip_prefix(root).map_err(|_| refused(rel, "not under the vault root"))?;
+    let f = match crate::vaultfs::Vault::open(root).and_then(|v| v.open_read(spelled)) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Found::Missing),
         Err(e) => return Err(e),
@@ -304,6 +308,46 @@ mod tests {
         }
         write_atomic(&vault, "Na\u{ef}ve.md", b"new", ".osy-tmp-6").unwrap();
         assert!(vault.join("Na\u{ef}ve.md").is_file(), "no equivalent on disk: created NFC");
+        let _ = fs::remove_dir_all(&t);
+    }
+
+    /// #250 (read250-rec): the leaf is opened through vaultfs: swapped for a FIFO or a
+    /// symlink right after the lstat, it is refused (an Err, in bounded time), never read
+    #[test]
+    fn a_leaf_swapped_after_the_lstat_is_refused_not_followed() {
+        use std::os::unix::ffi::OsStrExt;
+        let t = tmpdir("swap");
+        let vault = t.join("vault");
+        fs::create_dir_all(&vault).unwrap();
+        fs::write(t.join("secret.md"), b"outside").unwrap();
+        for (i, to_fifo) in [true, false].into_iter().enumerate() {
+            let name = format!("n{i}.md");
+            let leaf = vault.join(&name);
+            fs::write(&leaf, b"mine").unwrap();
+            let (v, l, s) = (vault.clone(), leaf.clone(), t.join("secret.md"));
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut done = false;
+                crate::vaultfs::set_hook(Some(Box::new(move |at| {
+                    if at == "open_read:checked" && !done {
+                        done = true;
+                        fs::remove_file(&l).unwrap();
+                        if to_fifo {
+                            let c = std::ffi::CString::new(l.as_os_str().as_bytes()).unwrap();
+                            assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+                        } else {
+                            symlink(&s, &l).unwrap();
+                        }
+                    }
+                })));
+                let r = read_regular(&v, &name, 1 << 20);
+                crate::vaultfs::set_hook(None);
+                let _ = tx.send(r.map(|f| matches!(f, Found::Bytes(..))));
+            });
+            let r = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("read_regular must not hang on a FIFO");
+            assert!(r.is_err(), "fifo={to_fifo}: the swapped leaf must be refused: {r:?}");
+        }
+        assert!(matches!(read_regular(&vault, "n0.md", 1 << 20).unwrap(), Found::NotRegular), "the FIFO itself is not regular");
         let _ = fs::remove_dir_all(&t);
     }
 }

@@ -12,12 +12,15 @@
 
 pub mod collate;
 pub mod expr;
+pub mod filterui;
 pub mod html;
 pub mod jsnum;
 pub mod query;
 pub mod re;
+pub mod rebase;
 pub mod schema;
 pub mod time;
+pub mod write;
 pub mod yaml;
 
 #[cfg(test)]

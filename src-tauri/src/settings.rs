@@ -51,8 +51,13 @@ const BACKED: &[(&str, &str, &str)] = &[
     // Obsidian. It is gone: its colours ship as theme files the row above
     // selects, so that row goes back to Obsidian's inert status line and the
     // pane publishes exactly one theme control. "Base color scheme" one row
-    // above stays disabled: that is the MODE axis and its control is Ctrl+P.
+    // above is the MODE axis (#643, next entry), not a second theme picker.
     ("appearance", "Themes", "cssTheme"),
+    // issue #643: Appearance > "Base color scheme" is live on ~/.opensidian.json "theme"
+    // ("system" = Adapt to system, also the absent key | "light" | "dark"; main.rs get_theme /
+    // set_theme, CONFIG_KEYS above). Its control is ui/main.js baseSchemeCtl; Adapt to system
+    // follows the OS live (src/oscolor.rs on Linux, the webview media query elsewhere).
+    ("appearance", "Base color scheme", "theme"),
     // themefs R3. Obsidian's Appearance > CSS snippets row manages the vault's
     // .obsidian/snippets/*.css toggles, persisted in the VAULT's own
     // appearance.json "enabledCssSnippets" array (T3) — a vault file, not a
@@ -546,6 +551,10 @@ fn vcfg_key_ok(file: &str, k: &str, v: &serde_json::Value) -> Result<(), String>
         // goal excal-core: the Excalidraw core plugin switch (off unless true). Its "Allow network access" is NOT a
         // vault key here: a vault file is attacker-shippable, so the network grant needs the app-side consent too
         ("core-plugins", "excalidraw") => v.is_boolean(),
+        // goal bases-p2: the Bases core plugin switch, OUR key "os-bases" (off unless true; feature flag until P5): a
+        // stock vault carries "bases": true by default, which must not turn the unfinished UI on. Its remote-content
+        // grant is NOT a vault key (D-1, app-side basesnet.rs)
+        ("core-plugins", "os-bases") => v.is_boolean(),
         // File recovery (RECON A2; gates FR-ENTRY-13, FR-STORE-08): numbers as the settings field parses them, never
         // strings: "1e2" = 100, a fraction ("0.25") as typed, and keepDays 0 = the BLANK History length stock writes
         // (read back as the 7 d default, filehist::Settings::from_json); negative / non-finite / over the cap = refused
@@ -808,7 +817,23 @@ mod tests {
         // 19 -> 20 on Linux, 18 -> 19 elsewhere (goal fold-heading): Editor > "Fold heading" is live on
         // app.json foldHeading (default on); "Fold indent" stays keyless. Recorded in
         // /workspace/goal/fold-heading/progress.md.
-        assert_eq!(enabled, 19 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 20 -> 21 on Linux, 19 -> 20 elsewhere (issue #643): Appearance > "Base color scheme" is live
+        // on ~/.opensidian.json "theme" (Adapt to system / Light / Dark). Recorded in
+        // /workspace/goal/i643/progress.md.
+        assert_eq!(enabled, 20 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// issue #643: Appearance > "Base color scheme" is live (no longer an inert "Adapt to system"
+    /// label) on the global "theme" key, through ui/main.js baseSchemeCtl -> setThemePref
+    #[test]
+    fn base_color_scheme_row_is_live_on_the_theme_key() {
+        let r = rows().iter().find(|r| r.tab == "appearance" && r.label == "Base color scheme").expect("no Base color scheme row");
+        assert_eq!((r.control, r.default_shown, r.key, r.enabled), (Control::Dropdown, "Adapt to system", Some("theme"), true));
+        assert!(CONFIG_KEYS.contains(&"theme"));
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (r.key === \"theme\") return baseSchemeCtl();"), "the row's control is baseSchemeCtl");
+        assert!(ui.contains("const BASE_SCHEMES = [[\"system\", \"Adapt to system\"], [\"light\", \"Light\"], [\"dark\", \"Dark\"]];"), "stock's three entries, stock's order");
+        assert!(ui.contains("setThemePref(k);") && ui.contains("inv(\"set_theme\", { theme: \"system\" })"), "the pick does not reach set_theme");
     }
 
     /// goal fold-heading (RECON R4): Editor > Display "Fold heading" is live on app.json foldHeading
@@ -1075,6 +1100,13 @@ mod tests {
         assert_eq!(v, serde_json::json!({"canvas": false, "audio-recorder": true, "excalidraw": true}));
         assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"excalidraw": "yes"})))).is_err());
         assert!(vcfg_in(&root, &req("excalidraw", Some(serde_json::json!({"allowNetwork": true})))).is_err());
+        // goal bases-p2: the Bases switch is a bool too; its remote grant never lives in a vault file
+        let v = vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"os-bases": true})))).unwrap();
+        assert_eq!(v["os-bases"], serde_json::json!(true));
+        // a stock vault's own "bases": true (stock default) is NOT our switch: refused as an unknown key
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"bases": true})))).is_err());
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"os-bases": "on"})))).is_err());
+        assert!(vcfg_in(&root, &req("core-plugins", Some(serde_json::json!({"basesNet": true})))).is_err());
         // goal fhmig FR-MIG-05/06: a legacy ARRAY file (older stock) reads as stock reads it — listed = on, a legacy id
         // not listed = off, canvas (newer than the array format) at its default — and a switch writes it as an object
         std::fs::write(root.join(CORE_REL), "[\"file-explorer\",\"outline\"]").unwrap();

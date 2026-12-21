@@ -1254,6 +1254,9 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
                border-radius: var(--radius-s, 4px); cursor: pointer; font-size: var(--font-ui-small, 13px);
                color: var(--text-normal, var(--text-chrome)); white-space: nowrap }
 .ctxmenu div:hover { background: var(--background-modifier-hover, var(--border)) }
+/* #639 BACKSTOP (as ui/menu.css): a row is capped and clips what does not fit, so one long
+   label (a file name, any user text) cannot widen the whole menu */
+.ctxmenu > div { max-width: var(--os-menu-row-max, 440px); overflow: hidden; text-overflow: ellipsis }
 /* bmmenu (docs/recon-bmmenu/README.md): the bookmark-row menu has separators and
    rows this tree cannot back. .sep is a real child so the census reads "---" where
    Obsidian draws a rule; .dis is the settings rows' disabled treatment (R30 note in

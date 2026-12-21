@@ -702,6 +702,11 @@ pub fn add(pdf: &[u8], marks: &[Mark]) -> Result<Vec<u8>, String> {
     let mut annots_by_page: Vec<(u32, Vec<Val>)> = Vec::new();
     for (i, mark) in marks.iter().enumerate() {
         let action: Option<(&str, Val)> = if let Some(uri) = &mark.uri {
+            // F2, second layer: never write a URI action with a scheme outside
+            // http/https/mailto, even if a mark carrying one gets here.
+            if !crate::pdfexport::link_scheme_ok(uri) {
+                continue;
+            }
             let action = Val::Dict(vec![
                 ("S".into(), Val::Name("URI".into())),
                 ("Type".into(), Val::Name("Action".into())),
@@ -811,8 +816,12 @@ fn append_xref_and_trailer(out: &mut Vec<u8>, doc: &Doc, next: u32, mut written:
 }
 
 /// Fill the page-label template: `{n}` is the current page, `{total}` the count.
+/// F15c: Fluent wraps placeables in bidi isolation marks (U+2066..U+2069) for
+/// right-to-left locales; in the PDF footer they would become invisible glyph
+/// clusters and ToUnicode text, so they are stripped here.
 pub fn page_label(template: &str, n: usize, total: usize) -> String {
-    template
+    let clean: String = template.chars().filter(|c| !matches!(c, '\u{2066}'..='\u{2069}')).collect();
+    clean
         .replace("{total}", &total.to_string())
         .replace("{n}", &n.to_string())
 }
@@ -1430,6 +1439,19 @@ mod tests {
     }
 
     #[test]
+    fn non_web_uri_marks_get_no_uri_action() {
+        let original = pdf_with("0.003921569 0 0 rg 50 100 100 20 re f");
+        for bad in ["javascript:app.alert(1)", "file:///etc/passwd", "smb://attacker/share", "other.md"] {
+            let marks = [Mark { uri: Some(bad.into()), to: None }];
+            let out = add(&original, &marks).unwrap();
+            assert_eq!(out, original, "{bad}: no annotation, no rewrite");
+            assert!(!annots(&out).contains("/URI"), "{bad}");
+        }
+        let marks = [Mark { uri: Some("mailto:a@b.example".into()), to: None }];
+        assert!(annots(&add(&original, &marks).unwrap()).contains("/URI (mailto:a@b.example)"));
+    }
+
+    #[test]
     fn marks_absent_or_unmatched_leave_the_pdf_unchanged() {
         let original = pdf_with("0 0 0 rg 0 0 10 10 re f");
         let marks = [Mark { uri: Some("https://x.example".into()), to: None }];
@@ -1503,5 +1525,34 @@ mod tests {
             assert!(cmap.contains("beginbfchar"), "{label}: {cmap}");
         }
     }
-}
 
+    #[test]
+    fn rtl_page_number_footer_has_no_isolation_marks() {
+        let iso = |s: &str| s.chars().any(|c| matches!(c, '\u{2066}'..='\u{2069}'));
+        assert_eq!(page_label("\u{2068}{n}\u{2069} / \u{2066}{total}\u{2069}\u{2067}", 2, 4), "2 / 4");
+        for lang in ["ar", "fa", "he", "ur"] {
+            // the template exactly as export_pdf_core builds it
+            let template = crate::i18n::tr(lang, "pdf-export-page-number", &[("n", "{n}"), ("count", "{total}")]);
+            assert!(template.contains("{n}") && template.contains("{total}"), "{lang}: {template:?}");
+            assert!(iso(&template), "{lang}: Fluent isolates placeables in RTL locales, so the strip is exercised: {template:?}");
+            let labels: Vec<String> = (1..=3).map(|n| page_label(&template, n, 3)).collect();
+            for l in &labels {
+                assert!(!iso(l), "{lang}: isolation mark in footer label {l:?}");
+                assert!(l.contains('3'), "{lang}: {l:?}");
+            }
+            let (glyphs, _) = shape_footers(&labels).unwrap();
+            let cmap = to_unicode_cmap(&glyphs);
+            // every UTF-16 unit the CMap maps to, chunked on unit boundaries
+            let units: Vec<&str> = cmap
+                .lines()
+                .filter_map(|l| l.strip_prefix('<').and_then(|r| r.split_once("> <")).map(|(_, h)| h.trim_end_matches('>')))
+                .flat_map(|h| (0..h.len()).step_by(4).map(move |i| &h[i..(i + 4).min(h.len())]))
+                .collect();
+            assert!(!units.is_empty(), "{lang}: {cmap}");
+            for mark in ["2066", "2067", "2068", "2069"] {
+                assert!(!units.contains(&mark), "{lang}: U+{mark} in the ToUnicode CMap: {cmap}");
+            }
+            assert!(glyphs.iter().all(|g| !iso(&g.text)), "{lang}");
+        }
+    }
+}

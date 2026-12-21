@@ -14,6 +14,65 @@ use std::collections::HashMap;
 pub const MAX_IMAGE_BYTES: u64 = 12 * 1024 * 1024;
 const MAX_REMOTE_REDIRECTS: usize = 5;
 
+/// F1e: at most this many remote images are fetched per export (each costs
+/// requests and up to the per-request deadline).
+pub const MAX_REMOTE_IMAGES: usize = 50;
+/// F1e: total remote image bytes per export, on top of MAX_IMAGE_BYTES each.
+pub const MAX_REMOTE_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
+
+/// F1a/F1e: the remote-image policy of ONE export. `allowed` is the effective
+/// Settings > Security "Load external resources" (remoteMedia; off by default,
+/// forced off by offline and lockdown in security::effective). Off = the
+/// fetcher is never called and the image renders as its alt text. On = at most
+/// MAX_REMOTE_IMAGES fetch attempts and MAX_REMOTE_TOTAL_BYTES in total; each
+/// fetch gets the smaller of MAX_IMAGE_BYTES and the bytes left as its cap.
+pub struct RemoteBudget {
+    allowed: bool,
+    attempts: usize,
+    bytes: u64,
+}
+
+impl RemoteBudget {
+    pub fn new(allowed: bool) -> Self {
+        RemoteBudget { allowed, attempts: 0, bytes: 0 }
+    }
+
+    pub fn fetch(&mut self, url: &str, fetch: &mut dyn FnMut(&str, u64) -> Result<Vec<u8>, String>) -> Option<Vec<u8>> {
+        if !self.allowed {
+            eprintln!("[pdf] remote image skipped (Load external resources is off)");
+            return None;
+        }
+        if self.attempts >= MAX_REMOTE_IMAGES {
+            eprintln!("[pdf] remote image skipped: over {MAX_REMOTE_IMAGES} images per export");
+            return None;
+        }
+        let left = MAX_REMOTE_TOTAL_BYTES.saturating_sub(self.bytes);
+        if left == 0 {
+            eprintln!("[pdf] remote image skipped: over {MAX_REMOTE_TOTAL_BYTES} bytes per export");
+            return None;
+        }
+        self.attempts += 1;
+        let bytes = fetch(url, MAX_IMAGE_BYTES.min(left)).map_err(|e| eprintln!("[pdf] {e}")).ok()?;
+        // a fetcher that ignored its cap still cannot push the export past it
+        if bytes.len() as u64 > left {
+            self.bytes = MAX_REMOTE_TOTAL_BYTES;
+            return None;
+        }
+        self.bytes += bytes.len() as u64;
+        Some(bytes)
+    }
+}
+
+/// F1d: ask first, render after. `render` (which resolves images and so may
+/// fetch remote ones) runs only once the save dialog returned a path; a
+/// cancelled dialog (Ok(None)) or a dialog error renders and fetches nothing.
+pub fn render_after_dialog<P, R>(ask: impl FnOnce() -> Result<Option<P>, String>, render: impl FnOnce() -> R) -> Result<Option<(P, R)>, String> {
+    let Some(p) = ask()? else {
+        return Ok(None);
+    };
+    Ok(Some((p, render())))
+}
+
 /// Print CSS, written from our own measurements. It does not use ui/style.css
 /// so the exported document is stable and independent of the app theme.
 /* WebKitGTK lays out at 90dpi and writes PDF at 72pt/in: one layout CSS px
@@ -240,6 +299,19 @@ fn push_text(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
     out.push_str(&esc(&text[at..]));
 }
 
+/// F2: the only URI schemes a PDF link annotation may carry (the app's
+/// open_external policy: http, https, mailto). Deny by default: no scheme, an
+/// empty or malformed scheme, or anything else is refused. In-document `#`
+/// anchors are handled by the caller and never reach here.
+pub fn link_scheme_ok(uri: &str) -> bool {
+    let Some((scheme, _)) = uri.split_once(':') else {
+        return false;
+    };
+    let well_formed = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    well_formed && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "mailto")
+}
+
 /// One clickable region of the document. Mark indexes are colours of an
 /// almost transparent background box painted on the element (rgb(1, g, b) at
 /// alpha 0.004); `pdflinks` finds the box on each printed page and writes a
@@ -296,6 +368,7 @@ impl<'a> RenderCtx<'a> {
 fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
     let mut out = String::new();
     let mut in_link = false;
+    let mut link_open: Vec<bool> = Vec::new();
     let mut li_stack: Vec<Option<usize>> = Vec::new();
     let mut list_stack: Vec<bool> = Vec::new();
     let mut tables: Vec<(Vec<Alignment>, usize, bool)> = Vec::new();
@@ -407,11 +480,19 @@ fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
                 Tag::Link { dest_url, .. } => {
                     in_link = true;
                     let href = dest_url.as_ref();
+                    // F2: only in-document anchors and http/https/mailto become
+                    // links. Any other target (javascript:, file:, smb:, a bare
+                    // relative path, ...) is plain text: no <a>, no mark, so no
+                    // PDF URI action.
                     let style = match href.strip_prefix('#') {
-                        Some(target) => ctx.link_mark(None, Some(target.to_string()), None),
-                        None => ctx.link_mark(Some(href.to_string()), None, None),
+                        Some(target) => Some(ctx.link_mark(None, Some(target.to_string()), None)),
+                        None if link_scheme_ok(href) => Some(ctx.link_mark(Some(href.to_string()), None, None)),
+                        None => None,
                     };
-                    out.push_str(&format!("<a href=\"{}\"{}>", esc(href), style));
+                    link_open.push(style.is_some());
+                    if let Some(style) = style {
+                        out.push_str(&format!("<a href=\"{}\"{}>", esc(href), style));
+                    }
                 }
                 Tag::Image { dest_url, .. } => {
                     // image alt text arrives as Text until End(Image)
@@ -485,7 +566,9 @@ fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
                 TagEnd::Subscript => out.push_str("</sub>"),
                 TagEnd::Link => {
                     in_link = false;
-                    out.push_str("</a>");
+                    if link_open.pop().unwrap_or(false) {
+                        out.push_str("</a>");
+                    }
                 }
                 TagEnd::Image => {}
                 _ => {}
@@ -1078,29 +1161,100 @@ pub fn image_mime(bytes: &[u8], url: &str) -> &'static str {
     }
 }
 
+/// F1c: an address a PDF-export image fetch must never reach — loopback,
+/// RFC1918, link-local, ULA, CGNAT, unspecified, multicast/broadcast/reserved,
+/// and every v4-mapped (or v4-compatible) v6 address. NAT64 (64:ff9b::/96)
+/// is judged by the IPv4 address it embeds. Pure, so it is unit-tested.
+pub fn ip_blocked(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    fn v4(a: std::net::Ipv4Addr) -> bool {
+        let o = a.octets();
+        o[0] == 0 // 0.0.0.0/8 incl. unspecified
+            || o[0] == 10
+            || o[0] == 127
+            || (o[0] == 100 && (o[1] & 0xc0) == 64) // CGNAT 100.64/10
+            || (o[0] == 169 && o[1] == 254)
+            || (o[0] == 172 && (o[1] & 0xf0) == 16)
+            || (o[0] == 192 && o[1] == 168)
+            || o[0] >= 224 // multicast 224/4, reserved 240/4, broadcast
+    }
+    match ip {
+        IpAddr::V4(a) => v4(a),
+        IpAddr::V6(a) => {
+            let s = a.segments();
+            a.is_unspecified()
+                || a.is_loopback()
+                || (s[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || (s[0] & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
+                || (s[0] & 0xfe00) == 0xfc00 // ULA fc00::/7
+                || (s[0] & 0xff00) == 0xff00 // multicast
+                || (s[..5] == [0; 5] && (s[5] == 0xffff || s[5] == 0)) // v4-mapped / v4-compatible
+                || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && v4(std::net::Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8)))
+        }
+    }
+}
+
+/// F1b/F1c per-hop URL check for an export image: https only, no URL
+/// credentials, a host, and no blocked IP literal (the url crate already
+/// normalises 2130706433 / 0x7f.1 / [::ffff:…] forms to typed hosts).
+pub fn remote_url_check(u: &str) -> Result<url::Url, String> {
+    let p = url::Url::parse(u).map_err(|_| format!("PDF image: not a URL: {u:?}"))?;
+    if p.scheme() != "https" {
+        return Err(format!("PDF image: refused non-https URL {u}"));
+    }
+    if !p.username().is_empty() || p.password().is_some() {
+        return Err("PDF image: refused credentials in URL".into());
+    }
+    let blocked = match p.host() {
+        None => return Err("PDF image: refused URL without host".into()),
+        Some(url::Host::Ipv4(a)) => ip_blocked(a.into()),
+        Some(url::Host::Ipv6(a)) => ip_blocked(a.into()),
+        Some(url::Host::Domain(d)) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            d == "localhost" || d.ends_with(".localhost")
+        }
+    };
+    if blocked {
+        return Err(format!("PDF image: refused private/local host {u}"));
+    }
+    Ok(p)
+}
+
+/// A redirect hop: resolve Location against the current URL and run the
+/// same check, so a public https URL cannot bounce to http or a local address.
+pub fn remote_redirect_hop(cur: &url::Url, location: Option<&str>) -> Result<url::Url, String> {
+    let loc = location.ok_or("PDF image: redirect without Location")?;
+    let next = cur.join(loc).map_err(|_| "PDF image: bad redirect".to_string())?;
+    remote_url_check(next.as_str())
+}
+
+/// The address a hop actually connected to (libsoup's remote address, as
+/// text). Unknown or blocked => refuse: DNS rebinding cannot pass a name
+/// check and then land on a private address.
+pub fn remote_connected_check(addr: Option<&str>) -> Result<(), String> {
+    let a = addr.ok_or("PDF image: connected address unknown")?;
+    let ip: std::net::IpAddr = a
+        .parse()
+        .or_else(|_| a.parse::<std::net::SocketAddr>().map(|s| s.ip()))
+        .map_err(|_| format!("PDF image: unparsable connected address {a:?}"))?;
+    if ip_blocked(ip) {
+        return Err(format!("PDF image: refused connection to private/local address {ip}"));
+    }
+    Ok(())
+}
+
 /// Fetch a remote image for an explicit PDF export. Linux/libsoup 3 only.
-/// Egress: only http/https, no URL credentials, redirects checked per hop,
+/// Egress: https only, no URL credentials, no private/local address (URL
+/// literal and the connected address, on every redirect hop),
 /// timeout per I/O, whole-request deadline, byte cap while reading.
 #[cfg(target_os = "linux")]
 pub fn fetch_remote(url: &str, cap: u64) -> Result<Vec<u8>, String> {
     use std::time::{Duration, Instant};
     use soup::glib::translate::IntoGlib;
     use soup::prelude::*;
+    use soup::gio::prelude::*;
     crate::net_allowed("PDF export image")?;
-    let check = |u: &str| -> Result<url::Url, String> {
-        let p = url::Url::parse(u).map_err(|_| format!("PDF image: not a URL: {u:?}"))?;
-        if !matches!(p.scheme(), "http" | "https") {
-            return Err(format!("PDF image: refused non-http(s) URL {u}"));
-        }
-        if !p.username().is_empty() || p.password().is_some() {
-            return Err("PDF image: refused credentials in URL".into());
-        }
-        if p.host_str().is_none() {
-            return Err("PDF image: refused URL without host".into());
-        }
-        Ok(p)
-    };
-    let mut cur = check(url)?;
+    let mut cur = remote_url_check(url)?;
     let sess = soup::Session::new();
     sess.set_timeout(15);
     sess.set_idle_timeout(15);
@@ -1117,15 +1271,47 @@ pub fn fetch_remote(url: &str, cap: u64) -> Result<Vec<u8>, String> {
         sess.set_timeout(secs.clamp(1, 15) as u32);
         let msg = soup::Message::new("GET", cur.as_str()).map_err(|_| format!("PDF image: bad request URL {cur}"))?;
         msg.set_flags(soup::MessageFlags::NO_REDIRECT);
-        let stream = sess
-            .send(&msg, soup::gio::Cancellable::NONE)
-            .map_err(|e| format!("PDF image: {} — {e}", cur.host_str().unwrap_or("?")))?;
+        // F1c: judge the address this hop actually connects to, at CONNECTED —
+        // before TLS and before a single request byte — and cancel the send if
+        // it is private/local (a DNS answer cannot rebind past this).
+        let cancel = soup::gio::Cancellable::new();
+        let refused: std::rc::Rc<std::cell::RefCell<Option<String>>> = Default::default();
+        {
+            let (cancel, refused) = (cancel.clone(), refused.clone());
+            msg.connect_network_event(move |_, ev, io| {
+                if ev != soup::gio::SocketClientEvent::Connected {
+                    return;
+                }
+                let addr = io
+                    .downcast_ref::<soup::gio::SocketConnection>()
+                    .and_then(|c| c.remote_address().ok())
+                    .and_then(|a| a.downcast::<soup::gio::InetSocketAddress>().ok())
+                    .map(|a| a.address().to_str().to_string());
+                if let Err(e) = remote_connected_check(addr.as_deref()) {
+                    *refused.borrow_mut() = Some(e);
+                    cancel.cancel();
+                }
+            });
+        }
+        let sent = sess.send(&msg, Some(&cancel));
+        if let Some(e) = refused.borrow_mut().take() {
+            return Err(e);
+        }
+        let stream = sent.map_err(|e| format!("PDF image: {} — {e}", cur.host_str().unwrap_or("?")))?;
+        // and again on the finished message (covers a reused keep-alive connection)
+        let ra = msg
+            .remote_address()
+            .and_then(|a| a.downcast::<soup::gio::InetSocketAddress>().ok())
+            .map(|a| a.address().to_str().to_string());
+        if let Err(e) = remote_connected_check(ra.as_deref()) {
+            let _ = stream.close(soup::gio::Cancellable::NONE);
+            return Err(e);
+        }
         let code = msg.status().into_glib() as u32;
         if (300..400).contains(&code) && code != 304 {
             let loc = msg.response_headers().and_then(|h| h.one("Location")).map(|s| s.to_string());
             let _ = stream.close(soup::gio::Cancellable::NONE);
-            let loc = loc.ok_or_else(|| format!("PDF image: HTTP {code} without Location"))?;
-            cur = check(&cur.join(&loc).map_err(|_| "PDF image: bad redirect".to_string())?.to_string())?;
+            cur = remote_redirect_hop(&cur, loc.as_deref())?;
             continue;
         }
         if code != 200 {
@@ -1198,6 +1384,84 @@ fn file_printer_name() -> Result<String, String> {
         gtk_enumerate_printers(cb, std::ptr::null_mut(), None, 1);
     }
     FOUND.lock().unwrap().clone().ok_or_else(|| "PDF export: no file print backend".to_string())
+}
+
+/// F4: a private directory for the intermediate PDF the print job writes.
+/// Created with mkdir (fails on an existing name, never follows a planted
+/// symlink) under an unpredictable CSPRNG name, mode 0700 on unix, so no other
+/// local user can read, pre-create or swap the file. Dropping the guard removes
+/// the directory and everything in it, so every return path (error, `?`,
+/// timeout, panic unwind) cleans up. A print job that is still running after a
+/// timeout cannot recreate the file: its directory is gone.
+pub struct PrivateTmpDir {
+    dir: std::path::PathBuf,
+}
+
+impl PrivateTmpDir {
+    pub fn new_in(base: &std::path::Path) -> std::io::Result<Self> {
+        for _ in 0..8 {
+            let mut b = [0u8; 8];
+            crate::vaultfs::os_random(&mut b)?;
+            let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+            let dir = base.join(format!("opensidian-export-{hex}"));
+            let mut db = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                db.mode(0o700);
+            }
+            match db.create(&dir) {
+                Ok(()) => return Ok(Self { dir }),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temp directory name"))
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.dir
+    }
+
+    /// the one file the print job writes
+    pub fn pdf(&self) -> std::path::PathBuf {
+        self.dir.join("export.pdf")
+    }
+}
+
+impl Drop for PrivateTmpDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Why print_via_private_tmp failed; the caller maps each kind to its
+/// localized message (pdf-export-error-temp / -print / -timeout).
+#[derive(Debug, PartialEq, Eq)]
+pub enum PrintErr {
+    Temp(String),
+    Print(String),
+    Timeout,
+}
+
+/// F4: run one print into a fresh PrivateTmpDir under `base` and return the
+/// PDF bytes. `start` receives the target file and the completion callback and
+/// must kick the print off (on the GTK main thread). The directory is removed
+/// on every path: print error, unreadable file, timeout, success.
+pub fn print_via_private_tmp(
+    base: &std::path::Path,
+    timeout: std::time::Duration,
+    start: impl FnOnce(std::path::PathBuf, Box<dyn FnOnce(Result<(), String>) + Send>) -> Result<(), String>,
+) -> Result<Vec<u8>, PrintErr> {
+    let tmp = PrivateTmpDir::new_in(base).map_err(|e| PrintErr::Temp(format!("temp dir: {e}")))?;
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    start(tmp.pdf(), Box::new(move |r| {
+        let _ = tx.send(r);
+    }))
+    .map_err(PrintErr::Print)?;
+    rx.recv_timeout(timeout).map_err(|_| PrintErr::Timeout)?.map_err(PrintErr::Print)?;
+    std::fs::read(tmp.pdf()).map_err(|e| PrintErr::Temp(format!("temp file: {e}")))
+    // `tmp` drops here (and on every early return above): directory removed
 }
 
 /// Start a WebKit print job to `out_pdf`. Must be called on the GTK main
@@ -1589,5 +1853,323 @@ mod tests {
         let rule = &EXPORT_CSS[i..i + EXPORT_CSS[i..].find('}').unwrap()];
         assert!(rule.contains("background: #f5f5f5"), "{rule}");
         assert!(rule.contains("padding: 9.375px 12px 9.375px 22.5px"), "{rule}");
+    }
+
+    #[test]
+    fn link_scheme_filter_allows_only_http_https_mailto() {
+        for ok in ["http://a.example/x", "https://a.example", "HTTPS://A.EXAMPLE", "mailto:me@a.example"] {
+            assert!(link_scheme_ok(ok), "{ok}");
+        }
+        for bad in [
+            "javascript:app.alert(1)",
+            "JavaScript:alert(1)",
+            "file:///etc/passwd",
+            "smb://attacker/share",
+            "ms-msdt:/id",
+            "data:text/html,x",
+            "vbscript:x",
+            "note.md",
+            "folder/a b.md",
+            "",
+            ":nothing",
+            " javascript:alert(1)",
+            "java\tscript:alert(1)",
+        ] {
+            assert!(!link_scheme_ok(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn non_web_link_schemes_render_as_plain_text_without_a_mark() {
+        let mut img = |_u: &str| None::<String>;
+        let md = "[Invoice](javascript:app.alert(1)) [pw](file:///etc/passwd) [s](smb://attacker/share) \
+                  [m](ms-msdt:/id) [rel](other.md) [ok](https://ok.example) [mail](mailto:a@b.example) [top](#top)";
+        let (h, marks) = render_body(md, false, "t", &mut img);
+        for bad in ["javascript:", "file:", "smb:", "ms-msdt:", "other.md"] {
+            assert!(!h.contains(&format!("href=\"{bad}")), "{bad} must not become a link: {h}");
+            assert!(!marks.iter().any(|m| m.uri.as_deref().is_some_and(|u| u.starts_with(bad))), "{bad}: {marks:?}");
+        }
+        // the link text survives as plain text
+        assert!(h.contains("Invoice pw s m rel <a href=\"https://ok.example\""), "{h}");
+        assert_eq!(h.matches("<a href=").count(), 3, "{h}");
+        assert_eq!(h.matches("</a>").count(), 3, "every opened <a> closed, no stray </a>: {h}");
+        let uris: Vec<_> = marks.iter().filter_map(|m| m.uri.as_deref()).collect();
+        assert_eq!(uris, ["https://ok.example", "mailto:a@b.example"], "{marks:?}");
+        assert_eq!(marks.len(), 3, "two URI marks plus the #top jump: {marks:?}");
+        assert_eq!(marks[2].uri, None);
+    }
+
+    fn f4_base(tag: &str) -> std::path::PathBuf {
+        let base = std::env::temp_dir().join(format!("opensidian-f4-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        base
+    }
+
+    fn f4_entries(base: &std::path::Path) -> usize {
+        std::fs::read_dir(base).unwrap().count()
+    }
+
+    #[test]
+    fn private_tmp_dir_is_0700_unpredictable_and_removed_on_drop() {
+        let base = f4_base("dir");
+        let a = PrivateTmpDir::new_in(&base).unwrap();
+        let b = PrivateTmpDir::new_in(&base).unwrap();
+        assert_ne!(a.path(), b.path(), "fresh random name each time");
+        assert_eq!(a.pdf().parent(), Some(a.path()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(a.path()).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode & 0o077, 0, "no group/other access: {mode:o}");
+            assert_eq!(mode & 0o700, 0o700, "{mode:o}");
+        }
+        std::fs::write(a.pdf(), b"%PDF").unwrap();
+        let (pa, pb) = (a.path().to_path_buf(), b.path().to_path_buf());
+        drop(a);
+        drop(b);
+        assert!(!pa.exists() && !pb.exists(), "dir and file removed on drop");
+        assert_eq!(f4_entries(&base), 0);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_tmp_dir_never_reuses_a_planted_name() {
+        // a pre-existing symlink at the target name: mkdir fails, never follows
+        let base = f4_base("plant");
+        let victim = base.join("victim");
+        std::fs::create_dir(&victim).unwrap();
+        let t = PrivateTmpDir::new_in(&base).unwrap();
+        let p = t.path().to_path_buf();
+        drop(t);
+        std::os::unix::fs::symlink(&victim, &p).unwrap();
+        assert!(std::fs::DirBuilder::new().create(&p).is_err(), "mkdir on a planted name fails");
+        let t2 = PrivateTmpDir::new_in(&base).unwrap();
+        assert_ne!(t2.path(), p.as_path());
+        assert!(std::fs::symlink_metadata(t2.path()).unwrap().file_type().is_dir());
+        drop(t2);
+        assert!(victim.is_dir(), "the symlink target is untouched");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn print_via_private_tmp_cleans_up_on_success_error_and_timeout() {
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        let base = f4_base("print");
+        // success: bytes returned, nothing left behind
+        let seen = Arc::new(Mutex::new(None));
+        let s = seen.clone();
+        let out = print_via_private_tmp(&base, Duration::from_secs(5), |p, done| {
+            std::fs::write(&p, b"%PDF-1.7 ok").unwrap();
+            *s.lock().unwrap() = Some(p);
+            done(Ok(()));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(out, b"%PDF-1.7 ok");
+        assert!(!seen.lock().unwrap().as_ref().unwrap().parent().unwrap().exists());
+        assert_eq!(f4_entries(&base), 0, "success path");
+        // print error after a partial write
+        let r = print_via_private_tmp(&base, Duration::from_secs(5), |p, done| {
+            std::fs::write(&p, b"%PDF partial").unwrap();
+            done(Err("boom".into()));
+            Ok(())
+        });
+        assert_eq!(r, Err(PrintErr::Print("boom".to_string())));
+        assert_eq!(f4_entries(&base), 0, "print error path");
+        // start itself fails
+        let r = print_via_private_tmp(&base, Duration::from_secs(5), |_p, _done| Err("no main thread".to_string()));
+        assert_eq!(r, Err(PrintErr::Print("no main thread".to_string())));
+        assert_eq!(f4_entries(&base), 0, "start error path");
+        // print reported Ok but wrote nothing
+        let r = print_via_private_tmp(&base, Duration::from_secs(5), |_p, done| {
+            done(Ok(()));
+            Ok(())
+        });
+        assert!(matches!(r, Err(PrintErr::Temp(ref m)) if m.contains("temp file")), "{r:?}");
+        assert_eq!(f4_entries(&base), 0, "missing file path");
+        // timeout: the job keeps running (callback alive), wrote part of the
+        // file, and finishes only after we gave up
+        let late: Arc<Mutex<Option<(std::path::PathBuf, Box<dyn FnOnce(Result<(), String>) + Send>)>>> = Arc::new(Mutex::new(None));
+        let l = late.clone();
+        let r = print_via_private_tmp(&base, Duration::from_millis(50), move |p, done| {
+            std::fs::write(&p, b"%PDF half").unwrap();
+            *l.lock().unwrap() = Some((p, done));
+            Ok(())
+        });
+        assert_eq!(r, Err(PrintErr::Timeout));
+        assert_eq!(f4_entries(&base), 0, "timeout path: dir removed while the job still runs");
+        let (p, done) = late.lock().unwrap().take().unwrap();
+        assert!(std::fs::write(&p, b"%PDF late").is_err(), "a late job cannot recreate the file");
+        done(Ok(()));
+        assert_eq!(f4_entries(&base), 0);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn remote_media_off_fetches_nothing_and_renders_alt_text() {
+        let calls = std::cell::Cell::new(0usize);
+        let mut fetch = |_u: &str, _cap: u64| -> Result<Vec<u8>, String> {
+            calls.set(calls.get() + 1);
+            Ok(vec![0x89, b'P', b'N', b'G'])
+        };
+        let mut off = RemoteBudget::new(false);
+        let mut img = |u: &str| off.fetch(u, &mut fetch).map(|b| format!("data:image/png;base64,{}", b.len()));
+        let r = render_html_with("![logo](https://example.com/a.png) ![x](http://127.0.0.1/b.png)", "T", &mut img, &RenderOptions::default());
+        assert_eq!(calls.get(), 0, "remoteMedia off must not call the fetcher");
+        assert!(r.html.contains("<span class=\"img-alt\">logo</span>") && r.html.contains("<span class=\"img-alt\">x</span>"), "{}", r.html);
+        assert!(!r.html.contains("<img"), "{}", r.html);
+        // on: the same note does reach the fetcher
+        let mut on = RemoteBudget::new(true);
+        assert!(on.fetch("https://example.com/a.png", &mut fetch).is_some());
+        assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn remote_image_count_and_total_byte_caps_per_export() {
+        // count cap: only MAX_REMOTE_IMAGES fetch attempts, failures included
+        let calls = std::cell::Cell::new(0usize);
+        let mut fetch_small = |_u: &str, _cap: u64| -> Result<Vec<u8>, String> {
+            calls.set(calls.get() + 1);
+            if calls.get() % 2 == 0 { Err("boom".into()) } else { Ok(vec![1u8; 10]) }
+        };
+        let mut b = RemoteBudget::new(true);
+        for i in 0..MAX_REMOTE_IMAGES + 20 {
+            let _ = b.fetch(&format!("https://h/{i}.png"), &mut fetch_small);
+        }
+        assert_eq!(calls.get(), MAX_REMOTE_IMAGES);
+        // total cap: every fetch fills its cap; the cap shrinks to what is left
+        // and fetching stops once MAX_REMOTE_TOTAL_BYTES is reached
+        let caps = std::cell::RefCell::new(Vec::new());
+        let mut fetch_full = |_u: &str, cap: u64| -> Result<Vec<u8>, String> {
+            caps.borrow_mut().push(cap);
+            Ok(vec![0u8; cap as usize])
+        };
+        let mut b = RemoteBudget::new(true);
+        let mut got = 0u64;
+        for i in 0..10 {
+            if let Some(v) = b.fetch(&format!("https://h/{i}.png"), &mut fetch_full) {
+                got += v.len() as u64;
+            }
+        }
+        let caps = caps.borrow().clone();
+        assert!(caps.iter().all(|&c| c <= MAX_IMAGE_BYTES), "{caps:?}");
+        assert_eq!(got, MAX_REMOTE_TOTAL_BYTES);
+        assert_eq!(caps.iter().sum::<u64>(), MAX_REMOTE_TOTAL_BYTES, "{caps:?}");
+        assert_eq!(*caps.last().unwrap(), MAX_REMOTE_TOTAL_BYTES % MAX_IMAGE_BYTES, "{caps:?}");
+        // a fetcher that ignores its cap cannot exceed the total either
+        let mut fetch_liar = |_u: &str, _cap: u64| -> Result<Vec<u8>, String> { Ok(vec![0u8; (MAX_REMOTE_TOTAL_BYTES + 1) as usize]) };
+        let mut b = RemoteBudget::new(true);
+        assert!(b.fetch("https://h/x.png", &mut fetch_liar).is_none());
+        assert!(b.fetch("https://h/y.png", &mut fetch_full).is_none());
+    }
+
+    #[test]
+    fn remote_fetch_is_https_only() {
+        assert!(remote_url_check("https://img.example/a.png").is_ok());
+        for u in ["http://img.example/a.png", "ftp://img.example/a.png", "file:///etc/passwd", "data:image/png;base64,AA", "javascript:alert(1)", "//img.example/a.png"] {
+            assert!(remote_url_check(u).is_err(), "{u} must be refused");
+        }
+        assert!(remote_url_check("https://u:p@img.example/a.png").is_err(), "credentials");
+    }
+
+    #[test]
+    fn private_loopback_link_local_ula_cgnat_and_v4_mapped_addresses_are_blocked() {
+        let blocked = [
+            "127.0.0.1", "127.255.0.9", "0.0.0.0", "0.1.2.3", "10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.1.1",
+            "169.254.169.254", "100.64.0.1", "100.127.255.255", "224.0.0.1", "239.1.2.3", "240.0.0.1", "255.255.255.255",
+            "::", "::1", "fe80::1", "febf::1", "fec0::1", "fc00::1", "fd12:3456::1", "ff02::1",
+            "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::ffff:8.8.8.8", "::127.0.0.1", "64:ff9b::a9fe:a9fe",
+        ];
+        for a in blocked {
+            assert!(ip_blocked(a.parse().unwrap()), "{a} must be blocked");
+        }
+        let public = ["8.8.8.8", "1.1.1.1", "100.63.255.255", "100.128.0.1", "172.15.255.255", "172.32.0.1", "192.167.1.1", "169.253.1.1", "223.255.255.254", "2606:4700::1111", "2001:db8::1", "64:ff9b::808:808"];
+        for a in public {
+            assert!(!ip_blocked(a.parse().unwrap()), "{a} must be allowed");
+        }
+        // literal hosts in the URL, in every spelling the url crate normalises
+        for u in [
+            "https://127.0.0.1/a.png", "https://2130706433/a.png", "https://0x7f.1/a.png", "https://017700000001/a.png",
+            "https://[::1]/a.png", "https://[::ffff:7f00:1]/a.png", "https://[::ffff:192.168.0.1]/a.png", "https://[fe80::1]/a.png",
+            "https://[fd00::1]/a.png", "https://169.254.169.254/latest/meta-data", "https://100.64.1.1/a.png", "https://localhost/a.png",
+            "https://LOCALHOST./a.png", "https://x.localhost/a.png", "https://0/a.png",
+        ] {
+            assert!(remote_url_check(u).is_err(), "{u} must be refused");
+        }
+        // the connected address (what libsoup reports after connecting) decides, not the name
+        assert!(remote_connected_check(Some("93.184.216.34")).is_ok());
+        assert!(remote_connected_check(Some("2606:2800:220:1::1")).is_ok());
+        for a in ["127.0.0.1", "10.1.2.3", "::1", "::ffff:127.0.0.1", "fe80::1", "fd00::5", "169.254.169.254", "192.168.0.1:443", "[::1]:443"] {
+            assert!(remote_connected_check(Some(a)).is_err(), "{a} must be refused");
+        }
+        assert!(remote_connected_check(None).is_err(), "unknown address fails closed");
+        assert!(remote_connected_check(Some("not-an-ip")).is_err());
+    }
+
+    #[test]
+    fn a_redirect_hop_to_http_or_a_private_address_is_refused() {
+        let cur = url::Url::parse("https://img.example/a/b.png").unwrap();
+        assert_eq!(remote_redirect_hop(&cur, Some("/c.png")).unwrap().as_str(), "https://img.example/c.png");
+        assert_eq!(remote_redirect_hop(&cur, Some("https://cdn.example/x.png")).unwrap().as_str(), "https://cdn.example/x.png");
+        for loc in [
+            "http://cdn.example/x.png", "//127.0.0.1/x.png", "https://127.0.0.1/x.png", "https://169.254.169.254/latest/meta-data",
+            "https://[::ffff:10.0.0.1]/x.png", "https://[fe80::1]/", "https://[fc00::1]/", "https://192.168.1.1/", "https://100.64.0.1/",
+            "https://localhost:8080/", "file:///etc/passwd", "https://u:p@cdn.example/x.png",
+        ] {
+            assert!(remote_redirect_hop(&cur, Some(loc)).is_err(), "redirect to {loc} must be refused");
+        }
+        assert!(remote_redirect_hop(&cur, None).is_err(), "redirect without Location");
+        // the live path uses these helpers on every hop, plus the connected-address check
+        let src = include_str!("pdfexport.rs");
+        let f = &src[src.find("pub fn fetch_remote(url").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        assert!(f.contains("let mut cur = remote_url_check(url)?;"));
+        assert!(f.contains("cur = remote_redirect_hop(&cur, loc.as_deref())?;"));
+        assert!(f.contains("soup::gio::SocketClientEvent::Connected"));
+        assert_eq!(f.matches("remote_connected_check(").count(), 2, "checked at CONNECTED and on the finished message");
+        assert!(f.contains("msg.set_flags(soup::MessageFlags::NO_REDIRECT);"), "libsoup must not follow redirects on its own");
+    }
+
+    #[test]
+    fn remote_images_are_fetched_only_after_the_dialog_returned_a_path() {
+        let calls = std::cell::Cell::new(0usize);
+        let mut fetch = |_u: &str, _cap: u64| -> Result<Vec<u8>, String> {
+            calls.set(calls.get() + 1);
+            Ok(vec![1, 2, 3])
+        };
+        let md = "![a](https://example.com/a.png)";
+        // cancelled dialog: no render, no fetch
+        let mut budget = RemoteBudget::new(true);
+        let r = render_after_dialog(|| Ok(None::<String>), || {
+            let mut img = |u: &str| budget.fetch(u, &mut fetch).map(|_| "data:image/png;base64,AA==".to_string());
+            render_html_with(md, "T", &mut img, &RenderOptions::default())
+        });
+        assert!(matches!(r, Ok(None)));
+        assert_eq!(calls.get(), 0);
+        // dialog error: no render, no fetch
+        let r = render_after_dialog(|| Err::<Option<String>, _>("portal down".to_string()), || calls.set(calls.get() + 100));
+        assert!(r.is_err());
+        assert_eq!(calls.get(), 0);
+        // a path: the render runs, after the dialog, and fetches
+        let order = std::cell::RefCell::new(Vec::new());
+        let r = render_after_dialog(
+            || {
+                order.borrow_mut().push("dialog");
+                Ok(Some("/tmp/x.pdf".to_string()))
+            },
+            || {
+                order.borrow_mut().push("render");
+                let mut img = |u: &str| budget.fetch(u, &mut fetch).map(|_| "data:image/png;base64,AA==".to_string());
+                render_html_with(md, "T", &mut img, &RenderOptions::default())
+            },
+        );
+        let (p, rendered) = r.unwrap().unwrap();
+        assert_eq!(p, "/tmp/x.pdf");
+        assert!(rendered.html.contains("<img"), "{}", rendered.html);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(*order.borrow(), vec!["dialog", "render"]);
     }
 }
