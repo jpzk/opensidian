@@ -293,8 +293,11 @@
       const st = host.status.get(id);
       const ctls = [];
       if (loaded && tabOf(id)) {
-        const g = el("div", "sctl cpgear"); g.innerHTML = GI.gear; g.title = xtx("snavh-options", "Options"); g.tabIndex = 0;
+        const opt = xtx("snavh-options", "Options");
+        const g = el("div", "sctl cpgear"); g.innerHTML = GI.gear; g.title = opt; g.tabIndex = 0;
+        g.setAttribute("role", "button"); g.setAttribute("aria-label", opt);
         g.onclick = ev => { ev.stopPropagation(); showSettingsPage("plg:" + id); };
+        g.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); showSettingsPage("plg:" + id); } };
         ctls.push(g);
       }
       /* #251: an enabled plugin whose files are new in this vault or changed on disk since the user

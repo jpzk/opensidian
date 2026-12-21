@@ -17711,18 +17711,20 @@ function renderHk() {
   const confIds = new Set(Object.values(conf).flat());
   if (hkChip === "conflicts" && !confIds.size) hkChip = "all";
   const chips = $("hkchips"); chips.innerHTML = "";
-  if (confIds.size) {
-    const d = document.createElement("span"); d.className = "hkchip conf" + (hkChip === "conflicts" ? " sel" : "");
-    d.textContent = chT("hk-conflicts", "Conflicts " + confIds.size, { count: String(confIds.size) });
-    d.onclick = () => { hkChip = "conflicts"; $("hkfilter").value = ""; renderHk(); };
+  const chip = (k, cls, label) => {
+    const d = document.createElement("span");
+    d.className = "hkchip" + (cls ? " " + cls : "") + (hkChip === k ? " sel" : "");
+    d.textContent = label;
+    d.setAttribute("role", "button");
+    d.tabIndex = 0;
+    d.setAttribute("aria-pressed", String(hkChip === k));
+    const pick = () => { hkChip = k; if (k === "conflicts") $("hkfilter").value = ""; renderHk(); };
+    d.onclick = pick;
+    d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); } };
     chips.appendChild(d);
-  }
-  for (const [k, id, en] of HKCHIPS) {
-    const d = document.createElement("span"); d.className = "hkchip" + (hkChip === k ? " sel" : "");
-    d.textContent = chT(id, en);
-    d.onclick = () => { hkChip = k; renderHk(); };
-    chips.appendChild(d);
-  }
+  };
+  if (confIds.size) chip("conflicts", "conf", chT("hk-conflicts", "Conflicts " + confIds.size, { count: String(confIds.size) }));
+  for (const [k, id, en] of HKCHIPS) chip(k, "", chT(id, en));
   const list = $("hklist"); list.innerHTML = "";
   const rows = hkRows();
   for (const c of rows) {

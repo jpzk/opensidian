@@ -415,6 +415,8 @@ mod tests {
         assert!(main.contains("const sActT = r => I18N.tk("), "settings action labels must translate through sActT");
         let it = format_in("it", "ui-untitled", &[]).unwrap();
         assert_eq!(it, "Senza titolo", "the Italian default note name");
+        assert_eq!(format_in("it", "menu-backlinks-in-document", &[]).as_deref(), Some("Collegamenti in entrata nel documento"), "backlinks keep their direction");
+        assert_eq!(format_in("it", "menu-source-mode", &[]).as_deref(), Some("Modalità Sorgente"), "source mode names the editing mode");
     }
 
     #[test]

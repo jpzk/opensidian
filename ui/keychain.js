@@ -98,11 +98,14 @@ const KC = (() => {
     root.textContent = "";
     const head = el("div", "kc-head");
     head.appendChild(el("div", "ssec kc-title", T("keychain-title", "Secrets")));
-    const add = el("button", "kc-add", "+"); add.id = "kcadd"; add.dataset.kc = "add"; add.title = T("keychain-add", "Add secret");
+    const addLabel = T("keychain-add", "Add secret");
+    const add = el("button", "kc-add", "+"); add.id = "kcadd"; add.dataset.kc = "add"; add.title = addLabel;
+    add.setAttribute("aria-label", addLabel);
     add.disabled = st !== "ok"; add.onclick = () => openForm("add");
     head.appendChild(add);
     const find = el("input", "kc-find"); find.id = "kcfind"; find.dataset.kc = "find";
-    find.placeholder = T("keychain-find-ph", "Find secret..."); find.spellcheck = false; find.autocomplete = "off"; find.value = q;
+    const findLabel = T("keychain-find-ph", "Find secret...");
+    find.placeholder = findLabel; find.setAttribute("aria-label", findLabel); find.spellcheck = false; find.autocomplete = "off"; find.value = q;
     find.oninput = () => { q = find.value.trim(); const l = root.querySelector(".kc-list"); if (l) l.replaceWith(rows()); tick(); };
     root.append(head, find, callout(), rows());
     if (keepFocus) { find.focus(); find.setSelectionRange(find.value.length, find.value.length); }
