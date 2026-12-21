@@ -1047,6 +1047,7 @@ mod tests {
         let srcs = [
             include_str!("../../ui/plugins/bases.js"),
             include_str!("../../ui/plugins/bases-table.js"),
+            include_str!("../../ui/plugins/bases-kanban.js"),
             include_str!("../../ui/plugins/bases-toolbar.js"),
             include_str!("../../ui/plugins/bases-cells.js"),
             include_str!("../../ui/plugins/settings.js"),
@@ -1236,6 +1237,25 @@ mod tests {
             ("bases-cell-empty", "Empty", &[], "tx(\"bases-cell-empty\", \"Empty\""),
             // P5: embeds (ui/plugins/bases.js, BASES-UI-33)
             ("bases-edit-block", "Edit this block", &[], "tx(\"bases-edit-block\", \"Edit this block\""),
+            // P5a: the Kanban board (ui/plugins/bases-kanban.js, bases.js)
+            ("bases-kanban-create", "Create new note", &[], "tx(\"bases-kanban-create\", \"Create new note\""),
+            ("bases-kanban-new", "New", &[], "tx(\"bases-kanban-new\", \"New\""),
+            ("bases-kanban-add-columns", "Add columns", &[], "tx(\"bases-kanban-add-columns\", \"Add columns\""),
+            ("bases-kanban-add-columns-text", "Choose a property to group by.", &[], "tx(\"bases-kanban-add-columns-text\", \"Choose a property to group by.\""),
+            ("bases-kanban-choose-property", "Choose property", &[], "tx(\"bases-kanban-choose-property\", \"Choose property\""),
+            ("bases-kanban-no-columns", "No columns", &[], "tx(\"bases-kanban-no-columns\", \"No columns\""),
+            ("bases-kanban-no-columns-text", "Select groups to show as columns.", &[], "tx(\"bases-kanban-no-columns-text\", \"Select groups to show as columns.\""),
+            ("bases-kanban-edit-groups", "Edit groups...", &[], "tx(\"bases-kanban-edit-groups\", \"Edit groups...\""),
+            ("bases-kanban-more", "{ $count } more", &["count"], "tx(\"bases-kanban-more\", c.more + \" more\", { count: String(c.more) })"),
+            ("bases-kanban-blank", "(empty)", &[], "tx(\"bases-kanban-blank\", \"(empty)\""),
+            ("bases-kanban-lifted", "Picked up { $name }. Left and Right choose a column, Enter drops, Escape cancels.", &["name"], "tx(\"bases-kanban-lifted\", \"Picked up \" + stem(path) + \". Left and Right choose a column, Enter drops, Escape cancels.\", { name: stem(path) })"),
+            ("bases-kanban-lift-cancel", "Move cancelled", &[], "tx(\"bases-kanban-lift-cancel\", \"Move cancelled\""),
+            ("bases-kanban-move-title", "Move note", &[], "tx(\"bases-kanban-move-title\", \"Move note\""),
+            ("bases-kanban-move-text", "Move \"{ $name }\" to \"{ $folder }\"?", &["name", "folder"], "tx(\"bases-kanban-move-text\", \"Move \\\"\" + name + \"\\\" to \\\"\" + folder + \"\\\"?\", { name, folder })"),
+            ("bases-kanban-move", "Move", &[], "tx(\"bases-kanban-move\", \"Move\""),
+            ("bases-kanban-cancel", "Cancel", &[], "tx(\"bases-kanban-cancel\", \"Cancel\""),
+            ("bases-kanban-derived", "These columns come from a computed property; moving a card changes nothing.", &[], "tx(\"bases-kanban-derived\", \"These columns come from a computed property; moving a card changes nothing.\""),
+            ("bases-kanban-not-note", "Only notes can be moved between columns.", &[], "tx(\"bases-kanban-not-note\", \"Only notes can be moved between columns.\""),
         ];
         let en_src = ftl("en").unwrap();
         let en_keys = keys(en_src).unwrap();
