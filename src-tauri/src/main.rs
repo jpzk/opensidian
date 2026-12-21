@@ -7728,7 +7728,7 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // #220: translations are ready before the first script runs (ui/i18n.js)
     let b = b.initialization_script(&i18n_init_js());
     // #281: the boot theme is on <html> before the first paint (style.css keys the pre-JS palette on it)
-    let b = b.initialization_script(&theme_init_js(get_theme().as_deref(), oscolor::current()));
+    let b = b.initialization_script(&theme_init_js(get_theme().as_deref()));
     // t2fix-b links: is the screen composited, on <html data-oscomp> before ui/boot.js (Round needs a compositor)
     let cj = comp_init_js(screen_composited());
     let b = if cj.is_empty() { b } else { b.initialization_script(&cj) };
@@ -12198,7 +12198,12 @@ fn i18n_set(setting: String) -> Result<(), String> {
    when there is one, else prefers-color-scheme. style.css paints the light palette from that
    attribute until body carries its own class. `stored` is matched against a closed set
    (get_theme: "dark" | "light" | None), so no file text ever reaches the script. */
-fn theme_init_js(stored: Option<&str>, os: &str) -> String {
+/// #643: the #281 pinned call shape (`theme_init_js(get_theme().as_deref())`); the OS answer
+/// (oscolor::current(), the Linux portal read at setup) is resolved here, not at the call site.
+fn theme_init_js(stored: Option<&str>) -> String {
+    theme_init_js_os(stored, oscolor::current())
+}
+fn theme_init_js_os(stored: Option<&str>, os: &str) -> String {
     let s = match stored {
         Some("dark") => "\"dark\"",
         Some("light") => "\"light\"",
@@ -14529,12 +14534,12 @@ mod tests {
     /// #281: the boot theme decision is on <html> before the first paint
     #[test]
     fn theme_init_js_puts_the_boot_theme_on_html() {
-        let d = theme_init_js(Some("dark"), "");
+        let d = theme_init_js_os(Some("dark"), "");
         assert!(d.contains("var s=\"dark\",o=null;"), "{d}");
-        let l = theme_init_js(Some("light"), "");
+        let l = theme_init_js_os(Some("light"), "");
         assert!(l.contains("var s=\"light\",o=null;"), "{l}");
         // no stored choice -> the system signal decides, exactly as bootTheme()/systemTheme()
-        let n = theme_init_js(None, "");
+        let n = theme_init_js_os(None, "");
         assert!(n.contains("var s=null,o=null;"), "{n}");
         assert!(n.contains("matchMedia(\"(prefers-color-scheme: dark)\").matches?\"dark\":\"light\""), "{n}");
         for js in [&d, &l, &n] {
@@ -14562,15 +14567,15 @@ mod tests {
     /// #281 negative: junk / hostile stored values never reach the script text (closed set)
     #[test]
     fn theme_init_js_ignores_non_mode_values() {
-        let none = theme_init_js(None, "");
+        let none = theme_init_js_os(None, "");
         for junk in ["", "Dark", "LIGHT", "system", "\"};alert(1);//", "</script><script>x()</script>", "light ", " dark"] {
-            let js = theme_init_js(Some(junk), "");
+            let js = theme_init_js_os(Some(junk), "");
             assert_eq!(js, none, "stored {junk:?} was not treated as 'no choice'");
             // the equality above is the guarantee; this names a leak directly. Skip values that
             // are already text of the no-choice script (" dark" is in "prefers-color-scheme: dark").
             assert!(junk.is_empty() || none.contains(junk) || !js.contains(junk), "stored {junk:?} leaked into the init script");
             // #643: the same closed set for the OS answer
-            assert_eq!(theme_init_js(None, junk), none, "os {junk:?} was not treated as 'no OS answer'");
+            assert_eq!(theme_init_js_os(None, junk), none, "os {junk:?} was not treated as 'no OS answer'");
         }
     }
 
@@ -14579,11 +14584,11 @@ mod tests {
     /// as window.__OS_SCHEME for ui/main.js
     #[test]
     fn theme_init_js_os_answer_sits_between_stored_and_media_query() {
-        let od = theme_init_js(None, "dark");
+        let od = theme_init_js_os(None, "dark");
         assert!(od.contains("var s=null,o=\"dark\";") && od.contains("window.__OS_SCHEME=o;"), "{od}");
         assert!(od.contains("var t=s||o||(window.matchMedia"), "precedence is not stored > os > media query: {od}");
-        assert!(theme_init_js(None, "light").contains("o=\"light\""));
-        let explicit = theme_init_js(Some("light"), "dark");
+        assert!(theme_init_js_os(None, "light").contains("o=\"light\""));
+        let explicit = theme_init_js_os(Some("light"), "dark");
         assert!(explicit.contains("var s=\"light\",o=\"dark\";") && explicit.contains("var t=s||o"), "{explicit}");
         // set_theme accepts the explicit return to adapt, get_theme reads it as no choice
         let src = include_str!("main.rs");
