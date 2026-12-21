@@ -242,6 +242,18 @@ struct State {
     next: u64,
 }
 
+/// Test isolation (goal merge-648): `State.snaps` is process-wide and cleared whenever a new
+/// root would exceed SNAPS_MAX, and bases_scroll_survives_snapshot_eviction clears it on purpose.
+/// The unit tests run in parallel threads and each opens its own vault, so a clear could land
+/// between two calls of another test and reset its generation (seen in a merged-head gate:
+/// bases_live_folder_rename_and_back, w2 rebuilt at basescmd.rs warm-once assert). Every test that
+/// touches the snapshot state holds this lock, so each one sees only its own evictions.
+#[cfg(test)]
+pub(crate) fn test_iso() -> std::sync::MutexGuard<'static, ()> {
+    static M: Mutex<()> = Mutex::new(());
+    M.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn state() -> &'static Mutex<State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
     S.get_or_init(|| Mutex::new(State { next: 1, ..Default::default() }))
@@ -851,6 +863,7 @@ mod tests {
     #[test]
     #[ignore]
     fn bases_perf_stages() {
+        let _iso = crate::basescmd::test_iso();
         use std::time::Instant;
         let d = vault("perf");
         let fold = ["Projects", "People", "Journal", "Reading", "Archive/Old"];
@@ -901,6 +914,7 @@ mod tests {
     }
     #[test]
     fn bases_query_windowed_rows_and_cell_models() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("win");
         for i in 0..120 {
             fs::write(d.join(format!("n{i:03}.md")), format!("---\nnum: {i}\ndone: {}\ntags: [a, b]\nday: 2024-01-31\n---\n", i % 2 == 0)).unwrap();
@@ -935,6 +949,7 @@ mod tests {
 
     #[test]
     fn bases_missing_view_falls_back_to_first() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("ui58");
         fs::write(d.join("a.md"), "").unwrap();
         fs::write(d.join("v.base"), "views:\n  - type: table\n    name: One\n").unwrap();
@@ -946,6 +961,7 @@ mod tests {
 
     #[test]
     fn bases_live_requery_and_reopen() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("live");
         fs::write(d.join("a.md"), "---\nn: 1\n---\n").unwrap();
         fs::write(d.join("v.base"), "views:\n  - type: table\n    name: T\n    order: [file.name, n]\n").unwrap();
@@ -975,6 +991,7 @@ mod tests {
     /// under the old prefix must leave and come back, with the parsed-table cache in between.
     #[test]
     fn bases_live_folder_rename_and_back() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("dirmv");
         fs::create_dir_all(d.join("L")).unwrap();
         for n in ["a", "b", "c"] { fs::write(d.join(format!("L/{n}.md")), "---\nstatus: todo\n---\n").unwrap(); }
@@ -1021,6 +1038,7 @@ mod tests {
 
     #[test]
     fn bases_dataset_no_symlinks_and_encodings() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("sym");
         let out = d.with_extension("outside");
         let _ = fs::remove_dir_all(&out);
@@ -1056,6 +1074,7 @@ mod tests {
     /// html() <img>, an image property; only the placeholder. Escaping paths never load.
     #[test]
     fn bases_remote_blocked_by_default() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("d1");
         fs::write(d.join("a.md"), "---\ncover: http://127.0.0.1:1/cover.png\n---\n").unwrap();
         fs::write(d.join("v.base"), concat!(
@@ -1092,6 +1111,7 @@ mod tests {
 
     #[test]
     fn bases_search_and_paths() {
+        let _iso = crate::basescmd::test_iso();
         assert!(base_rel("../x.base").is_err());
         assert!(base_rel(".obsidian/x.base").is_err());
         assert!(base_rel("a/x.md").is_err());
@@ -1113,6 +1133,7 @@ mod tests {
 
     #[test]
     fn bases_create_is_empty_exclusive_and_listed() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("create");
         fs::create_dir_all(d.join("Projects")).unwrap();
         fs::create_dir_all(d.join(".hid")).unwrap();
@@ -1149,6 +1170,7 @@ mod tests {
     /// note; an edit writes back into that fence only (rest of the note byte-identical, CRLF kept)
     #[test]
     fn bases_open_src_fence_this_and_writeback() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("p5fence");
         fs::write(d.join("a.md"), "# a\n").unwrap();
         let before = "intro line\r\n```js\r\nlet x = 1;\r\n```\r\n```base\r\nformulas:\r\n  me: 'this.file.basename'\r\nviews:\r\n  - type: table\r\n    name: One\r\n    order: [file.name, formula.me]\r\n```\r\ntail ~~~ text\r\n```base\r\nviews:\r\n  - type: cards\r\n    name: Two\r\n```\r\nend\r\n";
@@ -1203,6 +1225,7 @@ mod tests {
     /// D-1 grant (0 requests before consent: nothing loadable in the model)
     #[test]
     fn bases_cards_covers_and_layout() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("p5cards");
         fs::create_dir_all(d.join("pics")).unwrap();
         fs::write(d.join("pics/p.png"), b"\x89PNG\r\n\x1a\n").unwrap();
@@ -1276,6 +1299,7 @@ mod tests {
     /// query rescans. Deterministic: the eviction is forced here, not left to test parallelism.
     #[test]
     fn bases_scroll_survives_snapshot_eviction() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("evict");
         fs::write(d.join("a.md"), "---\nn: 1\n---\n").unwrap();
         fs::write(d.join("v.base"), "views:\n  - type: table\n    name: T\n    order: [file.name, n]\n").unwrap();
@@ -1297,6 +1321,7 @@ mod tests {
     /// drop kind, count = rows in visible columns (UI-53), empty states (UI-51), search.
     #[test]
     fn bases_kanban_query_json() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("kanban");
         for (n, s) in [(1, "status: todo"), (2, "status: todo"), (3, "status: doing"), (4, ""), (5, "status: 3"), (6, "status: [todo, doing]")] {
             let dir = if n <= 3 { "KB/a" } else { "KB/b" };
