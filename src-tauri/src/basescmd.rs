@@ -1325,7 +1325,10 @@ mod tests {
         assert_eq!(col("None")["value"], J::Null);
         assert_eq!(col("3")["value"], json!(3), "a number column writes a number");
         assert_eq!(col("todo")["value"], json!("todo"));
-        assert!(col("todo, doing")["value"].is_array() || heads.iter().any(|h| h.contains("todo") && h.contains("doing")));
+        let list = k["columns"].as_array().unwrap().iter()
+            .find(|c| c["label"].as_str().is_some_and(|l| l.contains("todo") && l.contains("doing")))
+            .unwrap_or_else(|| panic!("list column: {heads:?}")).clone();
+        assert_eq!(list["value"], json!(["todo", "doing"]), "a list column writes the list: {heads:?}");
         let todo = col("todo");
         assert_eq!(todo["cards"].as_array().unwrap().iter().map(|c| c["path"].as_str().unwrap()).collect::<Vec<_>>(), ["KB/a/k01.md", "KB/a/k02.md"]);
         assert_eq!(todo["cards"][0]["cells"][1]["v"], "1");
