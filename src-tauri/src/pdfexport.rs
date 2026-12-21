@@ -83,7 +83,14 @@ const EXPORT_CSS: &str = r#"
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body { font-family: Arial, Helvetica, sans-serif; font-size: 1rem; line-height: 1.5; color: #000; background: #fff; }
-.export-doc { padding: 30px; }
+.export-doc { display: flow-root; padding: 30px; }
+.export-doc > :last-child,
+.export-doc > :last-child > :last-child,
+.export-doc > :last-child > :last-child > :last-child,
+.export-doc > :last-child > :last-child > :last-child > :last-child { margin-bottom: 0 !important; }
+.math-block { margin: 1em 0; text-align: center; }
+.math-display { display: block; margin: 1em 0; text-align: center; }
+.export-doc mjx-assistive-mml { display: none !important; }
 p { margin: 0 0 14.0625px; orphans: 2; widows: 2; break-inside: avoid; }
 h1, h2, h3, h4, h5, h6 { color: #000; font-weight: 700; margin: 15px 0; line-height: 1.3; }
 .export-doc.keep-headings h1, .export-doc.keep-headings h2, .export-doc.keep-headings h3,
@@ -283,7 +290,7 @@ fn url_spans(s: &str) -> Vec<(usize, usize)> {
     out
 }
 
-fn push_text(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
+fn push_linkified(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
     if !linkify {
         out.push_str(&esc(text));
         return;
@@ -297,6 +304,52 @@ fn push_text(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
         at = b;
     }
     out.push_str(&esc(&text[at..]));
+}
+
+/// Is a wikilink embed target one of the vault image types?
+fn is_image_embed_target(target: &str) -> bool {
+    let path = target.split(['#', '?']).next().unwrap_or(target);
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg")
+}
+
+/// Obsidian wikilink image embeds `![[pic.png]]` / `![[pic.png|alt]]` render
+/// as images, like the markdown `![alt](pic.png)` form. pulldown emits the
+/// brackets as separate text events, so the caller coalesces consecutive text
+/// first. Non-image embeds stay literal text.
+fn push_text(out: &mut String, text: &str, linkify: bool, ctx: &mut RenderCtx) {
+    let mut at = 0usize;
+    while let Some(rel) = text[at..].find("![[") {
+        let start = at + rel;
+        let open_end = start + 3;
+        let Some(close_rel) = text[open_end..].find("]]") else { break };
+        let close = open_end + close_rel;
+        let inner = &text[open_end..close];
+        if inner.contains('\n') || inner.is_empty() {
+            push_linkified(out, &text[at..open_end], linkify, ctx);
+            at = open_end;
+            continue;
+        }
+        let (target, alt) = match inner.split_once('|') {
+            Some((t, a)) => (t, a),
+            None => (inner, ""),
+        };
+        if !is_image_embed_target(target) {
+            push_linkified(out, &text[at..close + 2], linkify, ctx);
+            at = close + 2;
+            continue;
+        }
+        push_linkified(out, &text[at..start], linkify, ctx);
+        let alt_text = if alt.is_empty() { target } else { alt };
+        match (ctx.img)(target) {
+            Some(src) => out.push_str(&format!("<img src=\"{}\" alt=\"{}\">", esc(&src), esc(alt_text))),
+            None => out.push_str(&format!("<span class=\"img-alt\">{}</span>", esc(alt_text))),
+        }
+        at = close + 2;
+    }
+    if at < text.len() {
+        push_linkified(out, &text[at..], linkify, ctx);
+    }
 }
 
 /// F2: the only URI schemes a PDF link annotation may carry (the app's
@@ -573,6 +626,18 @@ fn render_events(evs: &[Event], ctx: &mut RenderCtx) -> String {
                 TagEnd::Image => {}
                 _ => {}
             },
+            Event::InlineMath(t) => {
+                if t.starts_with(char::is_whitespace) || t.ends_with(char::is_whitespace) {
+                    out.push('$');
+                    out.push_str(&esc(t));
+                    out.push('$');
+                } else {
+                    out.push_str(&format!("<span class=\"math math-inline\">{}</span>", esc(t)));
+                }
+            }
+            Event::DisplayMath(t) => {
+                out.push_str(&format!("<span class=\"math math-display\">{}</span>", esc(t)));
+            }
             Event::Text(t) => {
                 if let Some(lang) = code_block.as_ref() {
                     let _ = lang;
@@ -977,10 +1042,28 @@ fn strip_frontmatter(content: &str) -> &str {
 pub fn render_body(content: &str, include_title: bool, title: &str, img: &mut dyn FnMut(&str) -> Option<String>) -> (String, Vec<Mark>) {
     let content = strip_frontmatter(content);
     let mut opts = Options::empty();
-    opts.insert(Options::ENABLE_TABLES);
+    opts.insert(Options::ENABLE_TABLES | Options::ENABLE_MATH);
     opts.insert(Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS);
     let norm = normalize_nested_ordered(content);
-    let evs: Vec<Event> = Parser::new_ext(&norm, opts).collect();
+    let raw: Vec<Event> = Parser::new_ext(&norm, opts).collect();
+    // pulldown splits `![[pic.png]]` / `[[note]]` brackets into separate text
+    // events; coalesce adjacent text so wikilink embeds stay one token.
+    let mut evs: Vec<Event> = Vec::with_capacity(raw.len());
+    let mut buf = String::new();
+    for ev in raw {
+        match ev {
+            Event::Text(t) => buf.push_str(&t),
+            other => {
+                if !buf.is_empty() {
+                    evs.push(Event::Text(std::mem::take(&mut buf).into()));
+                }
+                evs.push(other);
+            }
+        }
+    }
+    if !buf.is_empty() {
+        evs.push(Event::Text(buf.into()));
+    }
     let mut ctx = RenderCtx {
         img,
         refs: HashMap::new(),
@@ -1052,12 +1135,12 @@ impl Default for RenderOptions {
     }
 }
 
-/// Bottom space reserved for the page-number footer: the GTK page margin
-/// plus the print HTML's inner bottom padding, in millimetres. The print
-/// job also uses this as its bottom print margin, so body text stops above
-/// the footer on every page (WebKitGTK does not repeat the HTML bottom
-/// padding after a page break). WebKitGTK writes 0.8pt per layout CSS px and
-/// the padding is scaled by K.
+/// Bottom page margin, in millimetres: the GTK page margin plus the body
+/// column's bottom inset (or a small reserved strip for the page-number
+/// footer when the margin is None). The print job uses this as its bottom
+/// print margin and the document has no CSS bottom padding, so every page,
+/// the last one included, ends at the same height. WebKitGTK writes 0.8pt per
+/// layout CSS px and the inset is scaled by K.
 pub fn footer_margin_mm(margin_mm: f64, body_pad: u32, page_numbers: bool) -> f64 {
     let pad_pt = if body_pad == 0 {
         if page_numbers { 24.0 * 0.8 } else { 0.0 }
@@ -1065,6 +1148,241 @@ pub fn footer_margin_mm(margin_mm: f64, body_pad: u32, page_numbers: bool) -> f6
         body_pad as f64 * K * 0.8
     };
     margin_mm + pad_pt * 25.4 / 72.0
+}
+
+/// Top page margin: the GTK page margin plus the body top padding. WebKitGTK
+/// does not repeat the HTML top padding after a page break, so putting it in
+/// the page margin keeps the first line of every page at the same distance
+/// from the paper edge.
+pub fn top_margin_mm(margin_mm: f64, body_pad: u32) -> f64 {
+    margin_mm + body_pad as f64 * K * 0.8 * 25.4 / 72.0
+}
+
+
+/// MathJax's CHTML output, plus the woff fonts it uses, are inlined into the
+/// print page so the hidden GTK WebView needs no base URL, file read or
+/// network. Only added when the note actually holds math.
+const MATHJAX_JS: &str = include_str!("../../ui/vendor/mathjax/tex-chtml-full.js");
+const MATH_FONTS: &[(&str, &[u8])] = &[
+    ("MathJax_AMS-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_AMS-Regular.woff")),
+    ("MathJax_Calligraphic-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Calligraphic-Bold.woff")),
+    ("MathJax_Calligraphic-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Calligraphic-Regular.woff")),
+    ("MathJax_Fraktur-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Fraktur-Bold.woff")),
+    ("MathJax_Fraktur-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Fraktur-Regular.woff")),
+    ("MathJax_Main-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Main-Bold.woff")),
+    ("MathJax_Main-Italic.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Main-Italic.woff")),
+    ("MathJax_Main-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Main-Regular.woff")),
+    ("MathJax_Math-BoldItalic.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Math-BoldItalic.woff")),
+    ("MathJax_Math-Italic.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Math-Italic.woff")),
+    ("MathJax_Math-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Math-Regular.woff")),
+    ("MathJax_SansSerif-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_SansSerif-Bold.woff")),
+    ("MathJax_SansSerif-Italic.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_SansSerif-Italic.woff")),
+    ("MathJax_SansSerif-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_SansSerif-Regular.woff")),
+    ("MathJax_Script-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Script-Regular.woff")),
+    ("MathJax_Size1-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Size1-Regular.woff")),
+    ("MathJax_Size2-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Size2-Regular.woff")),
+    ("MathJax_Size3-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Size3-Regular.woff")),
+    ("MathJax_Size4-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Size4-Regular.woff")),
+    ("MathJax_Typewriter-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Typewriter-Regular.woff")),
+    ("MathJax_Vector-Bold.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Vector-Bold.woff")),
+    ("MathJax_Vector-Regular.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Vector-Regular.woff")),
+    ("MathJax_Zero.woff", include_bytes!("../../ui/vendor/mathjax/output/chtml/fonts/woff-v2/MathJax_Zero.woff")),
+];
+
+fn math_fonts_js() -> String {
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let mut s = String::from("{");
+            for (i, (name, bytes)) in MATH_FONTS.iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push('"');
+                s.push_str(name);
+                s.push_str("\":\"data:font/woff;base64,");
+                s.push_str(&crate::vaultfs::b64_encode(bytes));
+                s.push('"');
+            }
+            s.push('}');
+            s
+        })
+        .clone()
+}
+
+const MATH_READY_JS: &str = r#"<script>window.MathJax = { startup: { typeset: false }, options: { enableMenu: false }, tex: { packages: { "[-]": ["require"] } }, chtml: { fontURL: "MJXFONTS" } };</script><script>__MJX__</script><script>(function(){
+var FONTS=__FONTS__;
+function clean(root){
+  var as=root.querySelectorAll('a');
+  for(var i=0;i<as.length;i++){
+    var a=as[i], par=a.parentNode;
+    if(!par) continue;
+    while(a.firstChild) par.insertBefore(a.firstChild,a);
+    par.removeChild(a);
+  }
+  var all=[root].concat(Array.prototype.slice.call(root.querySelectorAll('*')));
+  for(var j=0;j<all.length;j++){
+    var e=all[j], attrs=Array.prototype.slice.call(e.attributes||[]);
+    for(var k=0;k<attrs.length;k++){
+      var n=attrs[k].name;
+      if(/^(id|href|src|srcset|on.*)$/i.test(n)) e.removeAttribute(n);
+    }
+  }
+}
+function unq(s){
+  s=String(s).trim();
+  if(s.length<2) return null;
+  var q=s.charAt(0);
+  if(q!=='\"'&&q!=="'") return null;
+  var out='',i=1;
+  while(i<s.length){
+    var ch=s.charAt(i);
+    if(ch===q) return out;
+    if(ch==='\\'){
+      i++;
+      var hex='';
+      while(i<s.length&&hex.length<6&&/[0-9a-fA-F]/.test(s.charAt(i))){hex+=s.charAt(i);i++;}
+      if(hex){
+        if(i<s.length&&/\s/.test(s.charAt(i))) i++;
+        var cp=parseInt(hex,16);
+        out+=String.fromCodePoint?String.fromCodePoint(cp):String.fromCharCode(cp);
+        continue;
+      }
+      if(i<s.length){out+=s.charAt(i);i++;}
+      continue;
+    }
+    out+=ch;i++;
+  }
+  return null;
+}
+var VEXT={'\u23AA':[[384,504]],'\u239C':[[291,417]],'\u23A2':[[319,403]],'\u2223':[[145,188]],'\u2225':[[145,188],[367,410]],'\u23D0':[[312,355]]};
+var HEXT={'\u2013':[248,285],'\u2212':[230,270],'\uE154':[0,120]};
+function fixMath(){
+  var style=document.getElementById('os-mjx-fix');
+  if(!style){
+    style=document.createElement('style');
+    style.id='os-mjx-fix';
+    style.textContent='mjx-c.os-mjx-t::before{content:none!important}mjx-c.os-mjx-x::before{visibility:hidden!important}';
+    document.head.appendChild(style);
+  }
+  var list=document.querySelectorAll('mjx-c'),work=[];
+  for(var i=0;i<list.length;i++){
+    var c=list[i];
+    if(c.classList.contains('os-mjx-t')||c.classList.contains('os-mjx-x')) continue;
+    var p=c.parentNode,pcs=getComputedStyle(c,'::before');
+    var ch=unq(pcs.content);
+    if(!ch) continue;
+    if(p&&p.tagName==='MJX-EXT'){
+      var st=p.parentNode;
+      if(!st) continue;
+      var fs=parseFloat(getComputedStyle(c).fontSize)||0;
+      if(st.tagName==='MJX-STRETCHY-V'){
+        var vm=VEXT[ch];
+        if(!vm) continue;
+        work.push({k:'v',c:c,p:p,st:st,fs:fs,vm:vm});
+      } else if(st.tagName==='MJX-STRETCHY-H'){
+        var hm=HEXT[ch];
+        if(!hm) continue;
+        var ew=parseFloat(getComputedStyle(p).width)||0;
+        var pt=parseFloat(pcs.paddingTop)||0;
+        work.push({k:'h',c:c,p:p,st:st,ew:ew,pt:pt,ymin:hm[0]/1000,ymax:hm[1]/1000,fs:fs});
+      }
+      continue;
+    }
+    work.push({k:'n',c:c,ch:ch,pl:parseFloat(pcs.paddingLeft)||0,pt:parseFloat(pcs.paddingTop)||0,pb:parseFloat(pcs.paddingBottom)||0});
+  }
+  for(var w=0;w<work.length;w++){
+    var it=work[w],c=it.c;
+    if(it.k==='v'){
+      it.st.style.position='relative';
+      c.classList.add('os-mjx-x');
+      var lo=it.vm[0][0]/1000*it.fs,hi=it.vm[it.vm.length-1][1]/1000*it.fs;
+      var b=document.createElement('span');
+      b.className='os-mjx-bar';
+      if(it.vm.length===1){
+        var w1=(it.vm[0][1]-it.vm[0][0])/1000*it.fs;
+        b.style.cssText='position:absolute;top:0;bottom:0;left:'+lo+'px;width:'+w1+'px;border-left:'+w1+'px solid currentColor;box-sizing:border-box;';
+      } else {
+        var wl=(it.vm[0][1]-it.vm[0][0])/1000*it.fs;
+        var wr=(it.vm[it.vm.length-1][1]-it.vm[it.vm.length-1][0])/1000*it.fs;
+        b.style.cssText='position:absolute;top:0;bottom:0;left:'+lo+'px;width:'+(hi-lo)+'px;border-left:'+wl+'px solid currentColor;border-right:'+wr+'px solid currentColor;box-sizing:border-box;';
+      }
+      it.st.appendChild(b);
+    } else if(it.k==='h'){
+      c.classList.add('os-mjx-x');
+      c.style.position='relative';
+      var top=it.pt-it.ymax*it.fs;
+      var b2=document.createElement('span');
+      b2.className='os-mjx-bar';
+      b2.style.cssText='position:absolute;left:0;top:'+top+'px;width:'+it.ew+'px;height:'+((it.ymax-it.ymin)*it.fs)+'px;background:currentColor;';
+      c.appendChild(b2);
+    } else {
+      c.classList.add('os-mjx-t');
+      c.textContent=it.ch;
+      c.style.padding=it.pt+'px 0px '+it.pb+'px '+it.pl+'px';
+    }
+  }
+}
+function typeset(){
+  var M=window.MathJax;
+  if(!M||!M.startup||typeof M.tex2chtml!=='function') return false;
+  var d=M.startup.document, todo=[];
+  var spans=document.querySelectorAll('span.math.math-inline, span.math.math-display');
+  for(var i=0;i<spans.length;i++){
+    var s=spans[i];
+    if(s.closest&&s.closest('pre, code')) continue;
+    if(s.classList.contains('math-display')){
+      var div=document.createElement('div');
+      div.className='math math-block';
+      div.textContent=s.textContent;
+      var p=s.parentElement, alone=false;
+      if(p&&p.tagName==='P'){
+        alone=true;
+        for(var q=0;q<p.childNodes.length;q++){
+          var n=p.childNodes[q];
+          if(n===s||n.nodeName==='BR'||(n.nodeType===3&&!n.data.trim())) continue;
+          alone=false; break;
+        }
+      }
+      if(alone&&p.parentNode) p.parentNode.replaceChild(div,p);
+      else if(s.parentNode) s.parentNode.replaceChild(div,s);
+      todo.push({el:div, display:true});
+    } else todo.push({el:s, display:false});
+  }
+  for(var t=0;t<todo.length;t++){
+    var it=todo[t];
+    if(it.el.classList.contains('is-loaded')) continue;
+    var node=null;
+    try { node=M.tex2chtml(it.el.textContent,{display:it.display}); } catch(e){ continue; }
+    if(!node) continue;
+    clean(node);
+    it.el.textContent='';
+    it.el.appendChild(node);
+    it.el.classList.add('is-loaded');
+  }
+  try { d.clear(); d.updateDocument(); } catch(e){}
+  var st=document.getElementById('MJX-CHTML-styles');
+  if(st&&st.textContent){
+    var css=st.textContent;
+    var out=css.replace(/url\("?MJXFONTS\/([^")]+)"?\)/g,function(m,name){var u=FONTS[name];return u?'url("'+u+'")':m;});
+    if(out!==css) st.textContent=out;
+  }
+  function finish(){ fixMath(); document.documentElement.setAttribute('data-math-ready','1'); }
+  if(document.fonts&&document.fonts.ready){
+    document.fonts.ready.then(finish,finish);
+  } else finish();
+  return true;
+}
+var M=window.MathJax;
+if(M&&M.startup&&M.startup.promise){
+  M.startup.promise.then(typeset,function(){typeset();});
+} else typeset();
+})();</script>"#;
+
+fn math_script() -> String {
+    MATH_READY_JS
+        .replace("__MJX__", MATHJAX_JS)
+        .replace("__FONTS__", &math_fonts_js())
 }
 
 /// Full standalone HTML for the print webview, with its link marks, using the
@@ -1097,14 +1415,20 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     // match the reference despite WebKit's slightly wider inline-code run.
     let pad = opts.body_pad as f64 * K;
     let pad_right = (pad - 3.0).max(0.0);
-    // A page number footer sits in the bottom margin. With no page margin the
-    // body would reach the paper edge, so reserve a small bottom strip there.
-    let pad_bottom = if opts.page_numbers && opts.body_pad == 0 { pad + 24.0 } else { pad };
-    let pad_css = format!(".export-doc {{ padding: {pad:.4}px {pad_right:.4}px {pad_bottom:.4}px {pad:.4}px; }}");
+    // WebKitGTK only repeats horizontal padding after a page break, not top or
+    // bottom padding. The top padding therefore moves to the GTK top page
+    // margin (top_margin_mm) so every page starts at the same height.
+    // The bottom gap lives only in the bottom page margin (footer_margin_mm),
+    // so every page, the last one included, ends at the same height. A CSS
+    // bottom padding here added a trailing block after the last sentence:
+    // content near the page bottom overflowed into an extra blank page, and
+    // the last line sat lower than on inner pages.
+    let pad_css = format!(".export-doc {{ padding: 0 {pad_right:.4}px 0 {pad:.4}px; }}");
     let prism = include_str!("../../ui/vendor/prism/prism.js");
     let prism_comp = include_str!("../../ui/vendor/prism/prism-components.js");
+    let math = if body.contains("class=\"math math-") { math_script() } else { String::new() };
     let html = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{}</title><style>{}{}{}{}</style></head><body><div class=\"{}\">{}</div><script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script></body></html>",
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{}</title><style>{}{}{}{}</style></head><body><div class=\"{}\">{}</div>{math}<script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script></body></html>",
         esc(title),
         EXPORT_CSS,
         base_css,
@@ -1473,6 +1797,7 @@ pub fn start_print_on_main(
     out_pdf: std::path::PathBuf,
     paper: &'static str,
     landscape: bool,
+    top_margin_mm: f64,
     margin_mm: f64,
     bottom_margin_mm: f64,
     done: Box<dyn FnOnce(Result<(), String>)>,
@@ -1573,7 +1898,7 @@ pub fn start_print_on_main(
                 } else {
                     setup.set_orientation(gtk::PageOrientation::Portrait);
                 }
-                setup.set_top_margin(margin_mm, gtk::Unit::Mm);
+                setup.set_top_margin(top_margin_mm, gtk::Unit::Mm);
                 setup.set_bottom_margin(bottom_margin_mm, gtk::Unit::Mm);
                 setup.set_left_margin(margin_mm, gtk::Unit::Mm);
                 setup.set_right_margin(margin_mm, gtk::Unit::Mm);
@@ -1636,6 +1961,7 @@ pub fn start_print_on_main(
     _out_pdf: std::path::PathBuf,
     _paper: &'static str,
     _landscape: bool,
+    _top_margin_mm: f64,
     _margin_mm: f64,
     _bottom_margin_mm: f64,
     done: Box<dyn FnOnce(Result<(), String>)>,
@@ -1724,7 +2050,7 @@ mod tests {
         assert!(r.html.contains("<div class=\"export-doc keep-headings neutral-colors\">"));
         assert!(r.html.contains(".export-doc.keep-headings h1"));
         assert!(r.html.contains(".export-doc.neutral-colors a { color: #000; }"));
-        assert!(r.html.contains("padding: 0.0000px 0.0000px 24.0000px 0.0000px"), "footer strip when margin is None");
+        assert!(r.html.contains("padding: 0 0.0000px 0 0.0000px;"), "bottom gap comes from the page margin, not CSS padding: {}", r.html);
 
         let opts = RenderOptions {
             include_title: false,
@@ -1739,7 +2065,8 @@ mod tests {
         assert!(r.html.contains("html { font-size: 13.125000px; }"), "default size matches the reference");
         assert!(r.html.contains("<div class=\"export-doc\">"), "no optional classes when off");
         assert!(!r.html.contains("<div class=\"export-doc keep-headings") && !r.html.contains("<div class=\"export-doc neutral-colors"));
-        assert!(r.html.contains("padding: 30.0000px 27.0000px 30.0000px 30.0000px;"));
+        assert!(r.html.contains("padding: 0 27.0000px 0 30.0000px;"), "top and bottom gaps come from the page margins: {}", r.html);
+        assert!(r.html.contains(".export-doc { display: flow-root;"), "first child margin does not collapse out of the document");
 
         let opts = RenderOptions { font_size: 99, ..RenderOptions::default() };
         let r = render_html_with("hello", "T", &mut img, &opts);
@@ -1839,12 +2166,45 @@ mod tests {
     }
 
     #[test]
+    fn top_margin_repeats_body_padding_on_every_page() {
+        let normal = margin_setup("Normal").1;
+        assert!((top_margin_mm(normal, 32) - (normal + 8.4667)).abs() < 0.01, "Normal top margin");
+        let minimal = margin_setup("Minimal").1;
+        assert!((top_margin_mm(minimal, 24) - (minimal + 6.35)).abs() < 0.01, "Minimal top margin");
+        assert_eq!(top_margin_mm(0.0, 0), 0.0);
+    }
+
+    #[test]
     fn footer_margin_covers_page_margin_and_body_padding() {
         let normal = margin_setup("Normal").1;
         let m = footer_margin_mm(normal, 32, true);
         assert!((m - (normal + 8.4667)).abs() < 0.01, "Normal footer space: {m}");
         let none = footer_margin_mm(0.0, 0, true);
         assert!((none * 72.0 / 25.4 / 2.0 - 9.6).abs() < 0.01, "reserved strip for no margin: {none}");
+    }
+
+    #[test]
+    fn trailing_math_does_not_add_bottom_padding_and_a_blank_page() {
+        // Before the fix the document had a CSS bottom padding after the last
+        // block. Content near the page bottom overflowed into an extra page,
+        // and the last line sat lower than on inner pages. The bottom gap must
+        // live only in the print bottom margin, for both page-number modes.
+        let mut img = |_u: &str| None::<String>;
+        for (pad, page_numbers) in [(32, true), (32, false), (0, true), (0, false)] {
+            let opts = RenderOptions { body_pad: pad, page_numbers, ..RenderOptions::default() };
+            let r = render_html_with("testo\n\n$$\nx=1\n$$", "T", &mut img, &opts);
+            let rule = r.html.split(".export-doc { padding: ").nth(1).expect("padding rule");
+            let rule = &rule[..rule.find(';').unwrap()];
+            let vals: Vec<&str> = rule.split_whitespace().collect();
+            assert_eq!(vals.len(), 4, "four padding values: {rule}");
+            assert_eq!(vals[2], "0", "no CSS bottom padding (pad={pad}, numbers={page_numbers}): {rule}");
+            assert!(vals[0] == "0" && vals[3] != "", "top padding comes from the page margin: {rule}");
+        }
+        let r = render_html_with("testo", "T", &mut img, &RenderOptions::default());
+        assert!(r.html.contains(".export-doc > :last-child"), "trailing block margin is dropped: {}", r.html);
+        assert!(r.html.contains(".export-doc mjx-assistive-mml"), "MathJax hidden MathML does not print an extra page: {}", r.html);
+        let normal = margin_setup("Normal").1;
+        assert_eq!(footer_margin_mm(normal, 32, true), footer_margin_mm(normal, 32, false), "page numbers do not change body spacing");
     }
 
     #[test]
@@ -2131,6 +2491,34 @@ mod tests {
         assert!(f.contains("soup::gio::SocketClientEvent::Connected"));
         assert_eq!(f.matches("remote_connected_check(").count(), 2, "checked at CONNECTED and on the finished message");
         assert!(f.contains("msg.set_flags(soup::MessageFlags::NO_REDIRECT);"), "libsoup must not follow redirects on its own");
+    }
+
+    #[test]
+    fn math_is_typeset_as_math_markup_and_inlines_mathjax_only_when_needed() {
+        let mut img = |_u: &str| None::<String>;
+        let md = "$x^2$ and\n\n$$\\frac13$$\n\n$ a$ and `$code$`";
+        let (h, _) = render_body(md, false, "T", &mut img);
+        assert!(h.contains("<span class=\"math math-inline\">x^2</span>"), "{h}");
+        assert!(h.contains("<span class=\"math math-display\">\\frac13</span>"), "{h}");
+        assert!(h.contains("$ a$"), "whitespace-padded dollars stay text: {h}");
+        assert!(h.contains("<code>$code$</code>"), "math in code stays code: {h}");
+        let r = render_html_with("$x^2$", "T", &mut img, &RenderOptions::default());
+        assert!(r.html.contains("window.MathJax") && r.html.contains("data:font/woff;base64,"), "math page inlines MathJax and its fonts");
+        let r2 = render_html_with("plain", "T", &mut img, &RenderOptions::default());
+        assert!(!r2.html.contains("window.MathJax"), "a note without math does not embed MathJax");
+    }
+
+    #[test]
+    fn wikilink_image_embeds_render_like_markdown_images() {
+        let mut img = |u: &str| (u == "pic.svg" || u == "dir/pic.png").then(|| format!("data:image/png;base64,{}", u.len()));
+        let md = "![[pic.svg]] and ![[dir/pic.png|alt text]]\n\n![[missing.png]]\n\n```\n![[pic.svg]]\n```\n\n![[Note]]";
+        let (h, _) = render_body(md, false, "T", &mut img);
+        assert!(h.contains("<img src=\"data:image/png;base64,7\" alt=\"pic.svg\">"), "{h}");
+        assert!(h.contains("<img src=\"data:image/png;base64,11\" alt=\"alt text\">"), "{h}");
+        assert!(h.contains("<span class=\"img-alt\">missing.png</span>"), "missing embed falls back to alt: {h}");
+        assert_eq!(h.matches("<img ").count(), 2, "the fenced embed is not an image: {h}");
+        assert!(h.contains("![[Note]]"), "a note embed stays literal: {h}");
+        assert!(h.contains("<pre><code>![[pic.svg]]\n</code></pre>"), "code block keeps its text: {h}");
     }
 
     #[test]

@@ -1162,7 +1162,8 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let paper = pdfexport::paper_name(&page_size);
     let (_, margin_mm, body_pad) = pdfexport::margin_setup(&margin);
     let footer_margin = pdfexport::footer_margin_mm(margin_mm, body_pad, page_numbers);
-    let bottom_margin = if page_numbers { footer_margin } else { margin_mm };
+    let top_margin = pdfexport::top_margin_mm(margin_mm, body_pad);
+    let bottom_margin = footer_margin;
     // Ask where to save first (native dialog: XDG portal / GTK on Linux,
     // IFileSaveDialog on Windows, NSSavePanel on macOS). Cancelling here does
     // no print work and leaves the export modal open.
@@ -1223,7 +1224,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     // every path, the timeout included (pdfexport::print_via_private_tmp).
     let bytes = pdfexport::print_via_private_tmp(&std::env::temp_dir(), std::time::Duration::from_secs(35), |out, done| {
         app.run_on_main_thread(move || {
-            pdfexport::start_print_on_main(html, out, paper, landscape, margin_mm, bottom_margin, done);
+            pdfexport::start_print_on_main(html, out, paper, landscape, top_margin, margin_mm, bottom_margin, done);
         })
         .map_err(|e| e.to_string())
     })
