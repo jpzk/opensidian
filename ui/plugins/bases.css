@@ -208,7 +208,31 @@ body.theme-light {
 .bases-view-config .input-row { flex-direction: row; align-items: center; justify-content: space-between; }
 .bases-toolbar-menu-form .input-row-label { color: var(--text-normal); }
 .bases-toolbar-menu-form input[type="number"], .bases-toolbar-menu-form input[type="text"] { width: 100%; box-sizing: border-box; }
-.bases-toolbar-section-header { padding: 4px 8px 8px; font-weight: 600; }
+/* every lucide icon in a toolbar menu is 16 px (the svgs carry only a viewBox: unsized they fill the menu width) */
+.bases-toolbar-menu svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.bases-toolbar-menu .clickable-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; border-radius: var(--radius-s, 4px); color: var(--text-muted); }
+.bases-toolbar-section-header { display: flex; align-items: center; gap: 4px; padding: 4px 8px 8px; font-weight: 600; }
+.bases-toolbar-section-header .collapse-icon { display: inline-flex; color: var(--text-muted); }
+.bases-toolbar-section-header .collapse-icon.is-collapsed svg { transform: rotate(-90deg); }
+.bases-toolbar-section-header .flair { margin-left: auto; color: var(--text-muted); font-weight: normal; }
+/* filter editor (BASES-UI-11): compact rows — conjunction | property operator value | actions */
+.bases-query-container { padding: 0 4px 6px; }
+.filter-group { display: flex; flex-direction: column; gap: 6px; }
+.filter-group-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.filter-group-header-actions, .filter-row-actions { display: flex; gap: 2px; flex: 0 0 auto; }
+.filter-group-statements { display: flex; flex-direction: column; gap: 6px; }
+.filter-group .filter-group { padding-left: 8px; border-left: 1px solid var(--background-modifier-border, var(--border)); }
+.filter-row { display: flex; align-items: flex-start; gap: 6px; }
+.filter-row > .conjunction { flex: 0 0 44px; line-height: 24px; color: var(--text-muted); }
+.filter-statement { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.filter-expression { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.filter-lhs-container, .filter-rhs-container { display: flex; flex: 1 1 0; min-width: 0; }
+.filter-expression select, .filter-expression input { min-width: 0; max-width: 100%; }
+.filter-rhs-container input { width: 100%; box-sizing: border-box; background: var(--bases-filter-input-background); }
+.formula-editor-container { flex: 1 1 auto; min-width: 0; }
+.formula-editor-container textarea, .formula-editor-container input { width: 100%; box-sizing: border-box; }
+.filter-row-error { flex-basis: 100%; color: var(--text-error, var(--text-normal)); font-size: var(--font-ui-smaller, 12px); }
+.filter-group-footer { display: flex; flex-wrap: wrap; gap: 4px; }
 .base-toolbar-sort-item { display: flex; align-items: center; gap: 6px; padding: 0 4px 6px; }
 .bases-sort-property-container { display: flex; gap: 0; flex: 1 1 auto; }
 .bases-sort-property-container select { min-width: 0; }
