@@ -61,6 +61,8 @@
     return s;
   }
   const visible = () => typeof sidePane !== "undefined" && sidePane === "agent";
+  const ACTS = new Map();   // agent-ux: named press+release actions (pressAct, below)
+  let downAct = "", actAt = 0;
   const models = () => (cfg && Array.isArray(cfg.models) ? cfg.models : []);
   const modelByName = n => models().find(m => m.name === n) || null;
   const defModel = () => models().find(m => m.id === (cfg && cfg.defaultModel)) || models()[0] || null;
@@ -556,7 +558,7 @@
     else if (bad) meta.textContent = tr("agc-tools-failed", "{ $n } failed", { n: String(bad) });
     else meta.textContent = tr("agc-tools-done", "done");
     hd.appendChild(meta);
-    hd.onclick = ev => { ev.stopPropagation(); if (s.shut.has(g.key)) s.shut.delete(g.key); else s.shut.add(g.key); paint(); };
+    pressAct(hd, "tg:" + g.key, () => { if (s.shut.has(g.key)) s.shut.delete(g.key); else s.shut.add(g.key); paint(); });
     d.appendChild(hd);
     if (open) { const b = el("div", "agc-tgbody"); for (const it of g.items) b.appendChild(item(it)); d.appendChild(b); }
     return d;
@@ -607,7 +609,7 @@
       if (ic) { const i = el("span", "agc-popic"); i.innerHTML = icon(ic); o.appendChild(i); }
       const t = el("span", "agc-poptxt"); t.appendChild(el("span", "agc-popl1", l1)); if (l2) t.appendChild(el("span", "agc-popl2", l2)); o.appendChild(t);
       const c = el("span", "agc-popck"); if (on) c.innerHTML = icon("check"); o.appendChild(c);
-      o.onclick = ev => { ev.stopPropagation(); f(); };
+      pressAct(o, "pop:" + kind + ":" + key, f);
       p.appendChild(o);
     };
     if (kind === "model") {
@@ -629,7 +631,7 @@
     if (pop) f.appendChild(popover(pop, s));
     const row = el("div", "agc-frow");
     const ms = models(), curM = modelByName(s.model) || defModel();
-    const mb = el("button", "agc-mbtn"); mb.title = tr("agc-model", "Model for this session");
+    const mb = el("button", "agc-mbtn"); mb.setAttribute("aria-label", tr("agc-model", "Model for this session"));   // no native tooltip: a click rebuilds the button under the pointer
     mb.setAttribute("aria-haspopup", "menu"); mb.setAttribute("aria-expanded", pop === "model" ? "true" : "false");
     mb.appendChild(el("span", "agc-mname", ms.length ? (curM ? curM.name : "") : tr("agc-no-models", "No models configured")));
     mb.insertAdjacentHTML("beforeend", icon("chevron-down"));
@@ -637,7 +639,7 @@
     mb.onclick = ev => { ev.stopPropagation(); pop = pop === "model" ? "" : "model"; paint(); };
     row.appendChild(mb);
     const [mk, mic, ml] = modeOf(s.mode);
-    const pb = el("button", "agc-modebtn agc-mode-" + mk); pb.title = tr("agc-mode-head", "Permission mode"); pb.dataset.mode = mk;
+    const pb = el("button", "agc-modebtn agc-mode-" + mk); pb.setAttribute("aria-label", tr("agc-mode-head", "Permission mode")); pb.dataset.mode = mk;
     pb.setAttribute("aria-haspopup", "menu"); pb.setAttribute("aria-expanded", pop === "mode" ? "true" : "false");
     pb.innerHTML = icon(mic); pb.appendChild(el("span", "agc-modename", ml())); pb.insertAdjacentHTML("beforeend", icon("chevron-down"));
     pb.onclick = ev => { ev.stopPropagation(); pop = pop === "mode" ? "" : "mode"; paint(); };
@@ -728,8 +730,17 @@
     const r = t.closest("#pane-agent .agc-row");
     return r && !r.classList.contains("agc-confirm") ? r.dataset.path || "" : "";
   };
+  // the same for a popover option and a tool group's header (agent-ux): a named action runs on press+release
+  // over the same name (any node carrying it, so a repaint in between does not eat it); a keyboard click
+  // (detail 0) or a click the release did not handle runs it as well, never twice
+  const actKey = ev => { const t = ev.type === "mousedown" ? ev.target : document.elementFromPoint(ev.clientX, ev.clientY); const a = t && t.closest ? t.closest("#pane-agent [data-act]") : null; return a ? a.dataset.act || "" : ""; };
+  function pressAct(node, key, f) {
+    node.dataset.act = key; ACTS.set(key, f);
+    node.onclick = ev => { ev.stopPropagation(); if (ev.detail && Date.now() - actAt < 1000) return; f(); };
+  }
   document.addEventListener("mousedown", ev => {
     downRow = rowAt(ev);
+    downAct = ev.button === 0 ? actKey(ev) : "";
     // a press outside the open popover (and outside its button) closes it
     if (pop && view === "chat") {
       const t = ev.target;
@@ -743,6 +754,8 @@
   document.addEventListener("mouseup", ev => {
     const p = downRow; downRow = "";
     if (p && rowAt(ev) === p) openSession(p);
+    const k = downAct; downAct = "";
+    if (k && ev.button === 0 && actKey(ev) === k && ACTS.has(k)) { actAt = Date.now(); ACTS.get(k)(); }
   }, true);
 
   // a link in the chat log never navigates the webview: a wiki link opens its note, nothing else follows
