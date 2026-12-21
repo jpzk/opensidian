@@ -21003,37 +21003,106 @@ mod read250_tests {
     }
 
     /// THE GUARD (#250), like every_outbound_path_goes_through_the_choke_point:
-    /// outside vaultfs.rs, production code may not open, read or list a file by
-    /// PATH (fs::read / read_to_string / File::open / read_dir / OpenOptions
-    /// .read(true)), because a path re-resolves every symlink at the moment of
-    /// use. Vault reads go through vaultfs (Vault::open_read / read / read_fd,
-    /// walk_tree, p_list). The only exceptions are paths that are NOT in a vault,
-    /// each listed with its reason; a stale entry fails too.
+    /// outside the vaultfs module (vaultfs.rs or vaultfs/), production code may not
+    /// open, read or list a file by PATH (fs::read / read_to_string / File::open /
+    /// read_dir / OpenOptions .read(true)), because a path re-resolves every symlink
+    /// at the moment of use. Vault reads go through vaultfs (Vault::open_read / read /
+    /// read_fd, walk_tree, p_list). The only exceptions are paths that are NOT in a
+    /// vault (or handles that read no content), each listed by its path RELATIVE TO
+    /// src/ with the exact line snippet and its reason; an entry covers exactly one
+    /// line, and a stale entry fails too.
+    /// The scan is RECURSIVE (read250-rec): every .rs under src/, subdirectories
+    /// included (mcp/, history/, tpl/, bases/expr/, desk_proc/, agentchat/ ...); test
+    /// code is skipped: `#[cfg(test)]` mod / fn items and the files that are
+    /// `#[cfg(test)] mod x;` modules (mcp/denied_tests.rs, history/tests.rs, ...).
     #[test]
     fn vault_reads_go_through_vaultfs() {
-        // production code only: drop every top-level `#[cfg(test)] mod x { … }` block
+        use std::collections::BTreeSet;
+        // an attribute that gates the next item on test builds only
+        fn test_attr(t: &str) -> bool {
+            t == "#[cfg(test)]" || t.starts_with("#[cfg(all(test,")
+        }
+        // `mod x` / `fn x` (any visibility): the items a test attribute gates
+        fn gated_item(bare: &str) -> Option<&str> {
+            let t = bare.trim_start();
+            let t = ["pub(crate) ", "pub(super) ", "pub "].iter().find_map(|p| t.strip_prefix(p)).unwrap_or(t);
+            (t.starts_with("mod ") || t.starts_with("fn ")).then_some(t)
+        }
+        // production code only: drop every `#[cfg(test)]` mod / fn (an inline block ends
+        // at the `}` with the item's own indent, so nested ones are dropped too)
         fn code(s: &str) -> Vec<(usize, String)> {
-            let (mut out, mut skip, mut prev_test) = (Vec::new(), false, false);
+            let (mut out, mut end, mut prev_test) = (Vec::new(), None::<String>, false);
             for (i, l) in s.lines().enumerate() {
                 let bare = l.split("//").next().unwrap_or("").trim_end();
-                if skip {
-                    if l == "}" {
-                        skip = false;
+                let t = l.trim();
+                if let Some(e) = &end {
+                    if l == e {
+                        end = None;
                     }
-                } else if prev_test && (bare.starts_with("mod ") || bare.starts_with("pub mod ") || bare.starts_with("pub(crate) mod ")) {
-                    skip = !bare.ends_with(';');
+                } else if prev_test && gated_item(bare).is_some() {
+                    if !bare.ends_with(';') && !bare.ends_with('}') {
+                        end = Some(format!("{}}}", &l[..l.len() - l.trim_start().len()]));
+                    }
                 } else {
                     out.push((i + 1, l.to_string()));
                 }
-                // a platform-gated test module (#[cfg(all(test, unix))], ...) is test code too
-                prev_test = l.trim() == "#[cfg(test)]" || l.trim().starts_with("#[cfg(all(test,");
+                // a platform-gated test module (#[cfg(all(test, unix))], ...) is test code
+                // too; more attributes (#[path], #[allow]) before the item keep it gated
+                prev_test = test_attr(t) || (prev_test && t.starts_with("#["));
+            }
+            out
+        }
+        // every .rs file under `root`/`rel`, RECURSIVELY, as its /-separated path relative
+        // to src/ (so mcp/bridge.rs can never be mistaken for a top-level bridge.rs)
+        fn walk(root: &Path, rel: &str, out: &mut Vec<String>) {
+            let mut ents: Vec<_> = fs::read_dir(root.join(rel)).unwrap().flatten().collect();
+            ents.sort_by_key(|e| e.file_name());
+            for e in ents {
+                let name = e.file_name().to_string_lossy().to_string();
+                let r = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+                let ft = e.file_type().unwrap();
+                if ft.is_dir() {
+                    walk(root, &r, out);
+                } else if ft.is_file() && name.ends_with(".rs") {
+                    out.push(r);
+                }
+            }
+        }
+        // the out-of-line modules `rel` declares (`mod x;`, after an optional #[path]):
+        // (the file it names, gated on test builds?)
+        fn decls(rel: &str, src: &str, exists: &BTreeSet<String>) -> Vec<(String, bool)> {
+            let dir = rel.rsplit_once('/').map_or("", |(d, _)| d);
+            let join = |d: &str, f: &str| if d.is_empty() { f.to_string() } else { format!("{d}/{f}") };
+            let file = rel.rsplit('/').next().unwrap();
+            let base = if matches!(file, "main.rs" | "lib.rs" | "mod.rs") { dir.to_string() } else { join(dir, file.trim_end_matches(".rs")) };
+            let (mut out, mut test, mut path) = (Vec::new(), false, None::<String>);
+            for l in src.lines() {
+                let t = l.trim();
+                let bare = l.split("//").next().unwrap_or("").trim_end();
+                if t.starts_with("#[") {
+                    test |= test_attr(t);
+                    if let Some(p) = t.strip_prefix("#[path = \"").and_then(|p| p.split('"').next()) {
+                        path = Some(p.to_string());
+                    }
+                    continue;
+                }
+                if let Some(m) = gated_item(bare).and_then(|m| m.strip_prefix("mod ")).and_then(|m| m.strip_suffix(';')) {
+                    let child = match path.take() {
+                        Some(p) => Some(join(dir, &p)),
+                        None => [join(&base, &format!("{m}.rs")), join(&base, &format!("{m}/mod.rs"))].into_iter().find(|c| exists.contains(c)),
+                    };
+                    if let Some(c) = child {
+                        out.push((c, test));
+                    }
+                }
+                (test, path) = (false, None);
             }
             out
         }
         let reads = ["fs::read(", "read_to_string(", "File::open(", "read_dir("];
         // (the kernel CSPRNG reads of audiorec.rs, main.rs and dropticket.rs go through
         // vaultfs::os_random on this branch: /dev/urandom on unix, the system RNG on Windows)
-        let allowed: [(&str, &str, &str); 24] = [
+        let allowed: &[(&str, &str, &str)] = &[
             ("cfgstore.rs", ".open(lock_file(lock_dir, cfg))", "~/.opensidian.json lock file (user config dir)"),
             ("cfgstore.rs", "fs::read_to_string(cfg)", "~/.opensidian.json (user config)"),
             ("cfgstore.rs", "File::open(dir).and_then(|d| d.sync_all())", "fsync of the user config dir"),
@@ -21058,16 +21127,68 @@ mod read250_tests {
             ("migrate.rs", "let mut r = fs::File::open(e.path())?", "#585 overlay_files: reads one carried-over artefact file of the per-user OLD data dir (read_dir said regular file), not a vault"),
             ("plugin_store.rs", "s.read_to_string(&mut e)", "a child process's stderr pipe"),
             ("plugins.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(canon)", "Windows: a DIRECTORY handle for its file id (identity check), no content read"),
+            // read250-rec: the subdirectories (each triaged in coord/night/read250-rec.md)
+            ("desk_proc/windows.rs", ".share_mode(share).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).open(p)", "Windows exec pin (open_nofollow): the program / cwd opened AS ITSELF (reparse point not followed) to hold it and read its identity; no content read (the unix side pins by fd)"),
+            ("history/cas.rs", "matches!(fs::read(&dst), Ok(old) if sha_hex(&old) == sha)", "File recovery blob store objects/<aa>/<sha> under <app data>/history/<vault id>/ (outside the vault): dedup verify"),
+            ("history/cas.rs", "let data = match fs::read(&p) {", "File recovery blob store (app data, outside the vault): get() reads + verifies a blob"),
+            ("history/cas.rs", "for d in fs::read_dir(&self.dir)? {", "File recovery blob store (app data): GC lists the shard dirs"),
+            ("history/cas.rs", "for f in fs::read_dir(d.path())? {", "File recovery blob store (app data): GC lists one shard"),
+            ("history/fsx.rs", "File::open(p)?.sync_all()", "fsync of a File recovery store dir (app data, every caller is history/); no content read"),
+            ("history/mod.rs", "let meta_b = match fs::read(src.join(\"store.json\")) {", "copy_store: the SOURCE store's store.json (app data, outside the vault)"),
+            ("history/mod.rs", "for ent in fs::read_dir(from)? {", "copy_store: walks the source store tree (app data)"),
+            ("history/mod.rs", "let mut i = File::open(&s)?;", "copy_store: copies one store file (app data; read_dir said regular file)"),
+            ("history/mod.rs", "let n = match fs::read(dst.join(\"index.log\")) {", "copy_store: counts the copied journal lines (app data)"),
+            ("history/mod.rs", "match fs::read(dir.join(\"store.json\")) {", "read_meta: the store's store.json (app data)"),
+            ("history/mod.rs", ".custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(vault_root).ok()?", "Windows vault_fingerprint: a DIRECTORY handle of the vault root for its file id, no content read (as plugins.rs)"),
+            ("history/mod.rs", "let rd = match fs::read_dir(&parent) {", "lists <app data>/history/ (store dirs of every vault id), not a vault"),
+            ("history/mod.rs", "match File::open(&log_p) {", "the store's index.log journal (app data)"),
+            ("history/origins.rs", "let raw = match fs::read(&p) {", "the store's origin.log (app data)"),
+            ("history/vfs.rs", "let Ok(rd) = fs::read_dir(dir) else { return name.to_string() };", "spelled(): entry NAMES only (no content) of a vault dir anchored() just checked is a real dir, for the stored Unicode spelling; vaultfs::Vault::entry_names is unix-only (no Windows twin yet)"),
+            ("history/vfs.rs", "if let Ok(d) = File::open(&dir) {", "write_atomic: fsync of the anchored vault dir after the rename; no content read"),
+            ("mcp/bridge.rs", "std::fs::read_dir(spool_dir)", "claim spool <app data>/provenance/spool (0700, ours), not a vault; each file is then read via vaultfs::read_fd"),
+            ("mcp/pipe_win.rs", "std::fs::read_dir(PIPE_DIR)", "Windows: lists the \\\\.\\pipe\\ namespace (no pipe opened), not a file"),
+            ("mcp/server.rs", "let text = match std::fs::read_to_string(&f) {", "agent state.json in <app data>/provenance/<vault id>/ (outside the vault)"),
+            ("mcp/sock.rs", "let mut v: Vec<PathBuf> = fs::read_dir(parent)", "random_dirs: lists the shared tmp dir for our 0700 socket dirs, not a vault"),
+            ("mcp/sock.rs", "fs::read_dir(&old).map(|rd| rd.flatten().map(|e| e.path()).collect())", "serve_dir: lists one of our own 0700 socket dirs (tmp), not a vault"),
+            ("mcp/sock.rs", "fs::read_to_string(format!(\"/proc/{pid}/stat\"))", "parent_hint: /proc process status (Linux)"),
+            ("mcp/sock.rs", "fs::read_to_string(format!(\"/proc/{ppid}/comm\"))", "parent_hint: /proc process name (Linux)"),
+            ("mcp/sock.rs", "std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect()", "list(): the sockets in a runtime socket dir, not a vault"),
         ];
-        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
-        let (mut files, mut bad, mut used) = (0, Vec::new(), vec![0usize; allowed.len()]);
-        for ent in fs::read_dir(dir).unwrap().flatten() {
-            let name = ent.file_name().to_string_lossy().to_string();
-            if !name.ends_with(".rs") || name == "vaultfs.rs" {
-                continue;
+        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
+        let mut all = Vec::new();
+        walk(root, "", &mut all);
+        let text: HashMap<&str, String> = all.iter().map(|r| (r.as_str(), fs::read_to_string(root.join(r)).unwrap())).collect();
+        let exists: BTreeSet<String> = all.iter().cloned().collect();
+        // the test-only files: declared under a test attribute, or by a test-only file
+        let mut test_only = BTreeSet::new();
+        loop {
+            let n = test_only.len();
+            for r in &all {
+                for (c, t) in decls(r, &text[r.as_str()], &exists) {
+                    if t || test_only.contains(r) {
+                        test_only.insert(c);
+                    }
+                }
             }
-            files += 1;
-            for (n, l) in code(&fs::read_to_string(ent.path()).unwrap()) {
+            if test_only.len() == n {
+                break;
+            }
+        }
+        let in_vaultfs = |r: &str| r == "vaultfs.rs" || r.starts_with("vaultfs/");
+        let scanned: Vec<&String> = all.iter().filter(|r| !in_vaultfs(r.as_str()) && !test_only.contains(*r)).collect();
+        // pin the walk: it reaches subdirectories (2 levels deep too) and tells test files
+        // from production ones; a regression to a top-level read_dir fails HERE
+        for sub in ["mcp/bridge.rs", "history/cas.rs", "tpl/eval.rs", "bases/expr/eval.rs", "desk_proc/windows.rs"] {
+            assert!(scanned.iter().any(|r| *r == sub), "{sub} not scanned: the scan must recurse into src/ subdirectories");
+        }
+        for t in ["testutil.rs", "history/tests.rs", "tpl/tests.rs", "mcp/denied_tests.rs", "mcp/page_consent_tests.rs"] {
+            assert!(test_only.contains(t), "{t} is a #[cfg(test)] module file but was not recognised: {test_only:?}");
+        }
+        assert!(!test_only.iter().any(|r| r == "main.rs" || r == "mcp/bridge.rs" || r == "history/vfs.rs"), "production file taken for test code: {test_only:?}");
+        assert!(scanned.len() > 80, "scanned {} files", scanned.len());
+        let (mut bad, mut used) = (Vec::new(), vec![Vec::new(); allowed.len()]);
+        for name in &scanned {
+            for (n, l) in code(&text[name.as_str()]) {
                 let t = l.trim_start();
                 if t.starts_with("//") || t.starts_with('*') || t.starts_with("/*") || l.contains("vaultfs::") {
                     continue;
@@ -21076,16 +21197,16 @@ mod read250_tests {
                 if !hit {
                     continue;
                 }
-                match allowed.iter().position(|(f, needle, _)| *f == name && l.contains(needle)) {
-                    Some(i) => used[i] += 1,
+                match allowed.iter().position(|(f, needle, _)| *f == name.as_str() && l.contains(needle)) {
+                    Some(i) => used[i].push(format!("{name}:{n}")),
                     None => bad.push(format!("{name}:{n}: {}", l.trim())),
                 }
             }
         }
-        assert!(files > 30, "scanned {files} files");
-        assert!(bad.is_empty(), "path-based reads outside vaultfs (route them through vaultfs::Vault::read / open_read, or allow-list a NON-vault path with a reason):\n{}", bad.join("\n"));
+        assert!(bad.is_empty(), "path-based reads outside vaultfs (route them through vaultfs::Vault::read / open_read, or allow-list a NON-vault path by its src-relative file, exact snippet and reason):\n{}", bad.join("\n"));
         for (i, (f, needle, why)) in allowed.iter().enumerate() {
-            assert!(used[i] > 0, "stale allow-list entry {f}: {needle:?} ({why})");
+            assert!(!used[i].is_empty(), "stale allow-list entry {f}: {needle:?} ({why})");
+            assert!(used[i].len() == 1, "allow-list entry {f}: {needle:?} covers {} lines ({:?}): one entry per raw read", used[i].len(), used[i]);
         }
     }
 }
