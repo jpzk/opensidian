@@ -25,6 +25,41 @@ pub mod yaml;
 
 #[cfg(test)]
 mod tests {
+    /// P6: the engine moved here from src-tauri/src/bases so crates/web reuses it; it must stay
+    /// IO-free and clock-free (tz + now come in as parameters — Intl on web, the OS on desktop).
+    /// Every production line under crates/core/src/bases (recursively, up to its #[cfg(test)]
+    /// module; test-only module files skipped) is scanned for filesystem / clock / network calls.
+    #[test]
+    fn bases_engine_is_io_free() {
+        fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() { walk(&p, out) } else if p.extension().is_some_and(|x| x == "rs") { out.push(p) }
+            }
+        }
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bases"));
+        let mut files = Vec::new();
+        walk(root, &mut files);
+        let names: Vec<String> = files.iter().map(|p| p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/")).collect();
+        for pin in ["mod.rs", "query.rs", "write.rs", "rebase.rs", "time.rs", "expr/eval.rs"] {
+            assert!(names.iter().any(|n| n == pin), "{pin} not scanned: {names:?}");
+        }
+        let bad_tok = ["std::fs", "fs::", "File::", "std::net", "std::env", "std::process", "::now()", "SystemTime", "Instant"];
+        let mut bad = Vec::new();
+        for (p, n) in files.iter().zip(&names) {
+            if n.ends_with("tests.rs") { continue }
+            let text = std::fs::read_to_string(p).unwrap();
+            let prod = text.split("#[cfg(test)]").next().unwrap();
+            for (i, l) in prod.lines().enumerate() {
+                let t = l.trim_start();
+                if t.starts_with("//") || t.starts_with('*') || t.starts_with("/*") { continue }
+                if let Some(k) = bad_tok.iter().find(|k| l.contains(**k)) { bad.push(format!("{n}:{}: {k}", i + 1)) }
+            }
+        }
+        assert!(files.len() >= 18, "scanned {} files", files.len());
+        assert!(bad.is_empty(), "IO / clock in the bases engine: {bad:?}");
+    }
+
     #[test]
     fn bases_jiff_bundled_tz() {
         let tz = jiff::tz::TimeZone::get("Europe/Berlin").expect("bundled tzdb");

@@ -909,8 +909,8 @@ mod tests {
             include_str!("../../ui/plugins/settings.js"),
             include_str!("../../ui/main.js"),
             // P3: the filter operator labels and the summary names come from the engine
-            include_str!("bases/filterui.rs"),
-            include_str!("bases/query.rs"),
+            include_str!("../crates/core/src/bases/filterui.rs"),
+            include_str!("../crates/core/src/bases/query.rs"),
         ]
         .concat();
         // (id, English, placeables, the fallback literal as it appears in the UI source)

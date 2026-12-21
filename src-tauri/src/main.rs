@@ -18889,10 +18889,10 @@ mod read250_tests {
         let scanned: Vec<&String> = all.iter().filter(|r| !in_vaultfs(r.as_str()) && !test_only.contains(*r)).collect();
         // pin the walk: it reaches subdirectories (2 levels deep too) and tells test files
         // from production ones; a regression to a top-level read_dir fails HERE
-        for sub in ["mcp/bridge.rs", "history/cas.rs", "tpl/eval.rs", "bases/expr/eval.rs", "desk_proc/windows.rs"] {
+        for sub in ["mcp/bridge.rs", "history/cas.rs", "tpl/eval.rs", "basescmd/edit.rs", "desk_proc/windows.rs"] {
             assert!(scanned.iter().any(|r| *r == sub), "{sub} not scanned: the scan must recurse into src/ subdirectories");
         }
-        for t in ["testutil.rs", "history/tests.rs", "tpl/tests.rs", "mcp/denied_tests.rs", "mcp/page_consent_tests.rs"] {
+        for t in ["testutil.rs", "history/tests.rs", "tpl/tests.rs", "basescmd/edit/tests.rs", "mcp/denied_tests.rs", "mcp/page_consent_tests.rs"] {
             assert!(test_only.contains(t), "{t} is a #[cfg(test)] module file but was not recognised: {test_only:?}");
         }
         assert!(!test_only.iter().any(|r| r == "main.rs" || r == "mcp/bridge.rs" || r == "history/vfs.rs"), "production file taken for test code: {test_only:?}");
