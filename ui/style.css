@@ -3403,6 +3403,12 @@ body.os-deco-flat :is(#side, #rside) { background-color: var(--os-deco-window) }
 /* the window controls block (#wframe, 140x32 top right) continues the tab strip, which on a flat theme is the
    pre-step window colour: follow the stepped window instead, or it reads as a lighter patch. A bridged --titlebar-bg still wins. */
 body.os-deco-flat #wframe { background: var(--titlebar-bg, var(--os-deco-window)) }
+/* #642 Solarized only (operator: "reduce the contrast between the sidebars and the main content ~30%"): a smaller
+   step toward black for the window / file browser / right sidebar and the ribbon, so the CIEDE2000 distance of each
+   to the unchanged card is ~0.70x the generic flat step (light 90%/94% -> 93%/95.5%, dark 80%/82% -> 86%/88%);
+   ribbon < browser < card stays ordered. Backgrounds only: borders, text and the card keep the theme's values. */
+:root[data-vtheme$=":Solarized"] > body.os-deco-flat { --os-deco-flat-mix: 86%; --os-deco-ribbon-mix: 88% }
+:root[data-vtheme$=":Solarized"] > body.os-deco-flat.theme-light { --os-deco-flat-mix: 93%; --os-deco-ribbon-mix: 95.5% }
 #ribbon { background-color: var(--os-deco-ribbon) }
 #ribbon:has(~ #side[hidden]) { background-color: var(--ribbon-background-collapsed, var(--os-deco-ribbon)) }
 #main { background-color: var(--os-deco-window); padding: var(--os-deco-gap); box-sizing: border-box; min-height: 0 }
