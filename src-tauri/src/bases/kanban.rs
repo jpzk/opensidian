@@ -179,6 +179,8 @@ mod tests {
     }
 
     #[test]
+    /// BASES-SEM-26: groupOrder = only listed groups, in list order; null = the None column; a listed
+    /// value without rows is an empty column (`blocked 0`).
     fn bases_kanban_group_order() {
         // KB2: only listed, in list order; count = visible rows (UI-53)
         assert_eq!(heads(&base("    groupBy:\n      property: status\n      direction: ASC\n    groupOrder:\n      - doing\n      - todo\n")), (vec!["doing 1".to_string(), "todo 2".into()], 3));

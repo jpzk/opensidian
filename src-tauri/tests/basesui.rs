@@ -231,6 +231,39 @@ await test("columnSize widths (FMT-67) win; the last unsized column fills; empty
   eq(host.children[0].byClass("bases-table-header-name").length, 3, "header row stays");
 });
 
+await test("UI-21 formula column: ƒ header icon, numbers right-aligned (mod-number), text not, empty for a non-md row; UI-47 grouped table: is-grouped + one full-row bases-group-heading per group", async () => {
+  const lines = [
+    { k: "group", text: "status = done" },
+    { k: "row", path: "a.md", cells: [{ t: "link", v: "a", path: "a.md" }, { t: "text", v: "1,234.5" }] },
+    { k: "row", path: "b.md", cells: [{ t: "link", v: "b", path: "b.md" }, { t: "text", v: "abc" }] },
+    { k: "group", text: "status = todo" },
+    { k: "row", path: "c.png", cells: [{ t: "link", v: "c", path: "c.png" }, { t: "text", v: "" }] },
+  ];
+  const q = () => ({ count: 3, countText: "3 results", headers: ["file name", "f"], columns: ["file.name", "formula.f"], formula: [false, true], widths: [null, null],
+    total: lines.length, from: 0, lines, footer: null, view: "All", viewIx: 0, missing: null, error: null });
+  const host = new El("div");
+  const t = T.create(host, { fetch: async () => q() });
+  host.children[0].clientHeight = 600;
+  t.set(q());
+  await settle();
+  const v = host.children[0];
+  const hd = v.byClass("bases-thead")[0].byClass("bases-td");
+  eq(hd.map(td => td.byClass("mod-formula").map(e => e.textContent).join("")), ["", "ƒ"], "UI-21 ƒ only on the formula header");
+  ok(v.classList.contains("is-grouped"), "UI-47 bases-view.is-grouped");
+  const trs = v.byClass("bases-tbody")[0].children.filter(r => !r.hidden).sort((a, b) => a.dataset.ix - b.dataset.ix);
+  const heads = trs.filter(r => r.classList.contains("bases-group-heading"));
+  eq(heads.map(h => h.byClass("bases-group-property")[0].textContent + "|" + h.byClass("bases-group-value")[0].textContent), ["status|done", "status|todo"], "UI-47 one heading per group");
+  ok(heads.every(h => h.byClass("bases-td").length === 0), "UI-47 a heading is one full-width row, not cells");
+  const fcell = p => trs.find(r => r.dataset.path === p).byClass("bases-table-cell")[1];
+  ok(fcell("a.md").classList.contains("mod-number"), "UI-21 number right-aligned");
+  ok(!fcell("b.md").classList.contains("mod-number"), "UI-21 text not right-aligned");
+  eq(fcell("c.png").textContent, "", "UI-21 empty for a non-md row");
+  ok(trs.find(r => r.dataset.path === "c.png").classList.contains("mod-muted"), "non-md row muted");
+  const flat = { ...q(), lines: lines.filter(l => l.k === "row"), total: 3 };
+  t.set(flat); await settle();
+  ok(!v.classList.contains("is-grouped"), "UI-47 not grouped without group lines");
+});
+
 await test("core plugin: OFF by default; enable registers view 'bases' + .base; disable unregisters", async () => {
   const { B } = mkBases(backend(3), {});
   await B.plugin.load();
@@ -254,7 +287,7 @@ await test("view: open, live re-query keeps scroll, D-5 reapply same handle, mis
   eq(v.getDisplayText(), "b");
   eq(v.q.count, 300);
   ok(v.toolbar.byClass("bases-toolbar-result-count")[0].textContent.indexOf("300 results") >= 0, "count in toolbar");
-  eq(v.toolbar.children.map(c => c.className.split(" ")[1] || c.className), ["bases-toolbar-views-menu", "bases-toolbar-results-menu", "bases-toolbar-spacer", "bases-toolbar-sort-menu", "bases-toolbar-group-menu", "bases-toolbar-filter-menu", "bases-toolbar-properties-menu", "bases-toolbar-search", "bases-toolbar-new-item-menu"], "toolbar order (UI-7)");
+  eq(v.toolbar.children.map(c => c.className.split(" ")[1] || c.className), ["bases-toolbar-views-menu", "bases-toolbar-results-menu", "bases-toolbar-spacer", "bases-toolbar-sort-menu", "bases-toolbar-group-menu", "bases-toolbar-filter-menu", "bases-toolbar-properties-menu", "bases-toolbar-search", "bases-toolbar-new-item-menu"], "toolbar order (UI-7) = the 1.15.0 inventory incl. Group (FMT-39)");
   ok(/\[bases:Lib\/b\.base,All,300,\d+,\d+,/.test(v.census()), v.census());
   ok(/ \[bsx:Lib\/b\.base\|fr=0\/0\/0\/0\|img=0\/0\|ph=0\/0\/0\/0\|d2=0\/0\/0\/0\|rows=\|top=0\|hd=0\|w=\d+\/\d+\/\d+\|cols=file_name;n;done\|xy=0,0,0,0\|tm=\d+\/\d+\/(\d+|-)\/\d+\/(\d+[bh]|-)\]/.test(v.census()), "[bsx:] probe " + v.census());
   ok(/ \[bst:Lib\/b\.base\|mn=-\|wr=0\|sr=-\]$/.test(v.census()), "[bst:] P3 toolbar token (no menu, no write, no search) " + v.census());
@@ -349,11 +382,25 @@ await test("P3 toolbar editors: filter / header / New menus read only; Escape wr
   await esc();
   eq(edits(), [{ kind: "filters", scope: "global", tree: { t: "group", conj: "and", items: [{ t: "row", prop: "n", op: "ge", value: 7, src: "n >= 5" }], bare: true } }], "one write");
   log.length = 0;
+  // UI-40: the value input follows the property type (number -> the number property editor); a unary operator has none
+  v.tbItems.filter._btn.fire("click"); await settle();
+  const s0 = () => menu().byClass("bases-toolbar-section")[0];
+  const ni = s0().byClass("metadata-input");
+  ok(ni.length === 1 && ni[0]._cls.has("metadata-input-number") && ni[0].type === "number" && ni[0].value === "5", "UI-40 number row = number input with the value");
+  const rhs0 = s0().byClass("filter-rhs-container")[0];
+  ok(!rhs0.hidden, "UI-40 binary operator shows the value box");
+  const op0 = s0().byClass("filter-operator")[0];
+  op0.value = "is-empty"; op0.fire("change"); await settle();
+  ok(rhs0.hidden && s0().byClass("metadata-input").length === 0, "UI-40 unary operator: no value input");
+  await esc();
+  const w40 = edits();
+  ok(w40.length === 1 && w40[0].tree.items[0].op === "is-empty" && w40[0].tree.items[0].value === null, "UI-40 unary write drops the value " + JSON.stringify(w40));
+  log.length = 0;
   // header context menu (UI-18): Sort Z → A prepends the column (FMT-32, bare id)
   const td = v.tableHost.byClass("bases-thead")[0].byClass("bases-td").find(t => t.dataset.property === "note.n");
   v.tableHost.fire("contextmenu", { target: td }); await settle();
   ok(menu() && menu()._cls.has("bases-toolbar-header-menu"), "header menu open");
-  eq(menu().byClass("bases-toolbar-menu-item-name").map(e => e.textContent), ["Hide column", "Summarize...", "Group by this property", "Sort A → Z", "Sort Z → A", "Edit property...", "Property type"], "UI-18 entries");
+  eq(menu().byClass("bases-toolbar-menu-item-name").map(e => e.textContent), ["Hide column", "Summarize...", "Group by this property", "Sort A → Z", "Sort Z → A", "Edit property...", "Property type"], "UI-18 entries (FMT-39 header ctx menu)");
   await esc();
   eq(edits(), [], "header menu + Escape: no write");
   v.tableHost.fire("contextmenu", { target: td }); await settle();
@@ -387,6 +434,21 @@ await test("P3 toolbar editors: filter / header / New menus read only; Escape wr
   eq(log.filter(l => l[0] === "bases_new_item" && l[1].name != null).map(l => l[1].name), ["Fresh"], "created on confirm");
   ok(!menu(), "popover closed after create");
   log.length = 0;
+  // UI-12 Properties picker: Find or create search, checklist (shown columns checked, in order), a type icon per row,
+  // Add formula + Hide all actions; opening writes nothing, Hide all = one hideColumn per shown column in one write
+  v.tbItems.properties._btn.fire("click"); await settle();
+  ok(menu() && menu()._cls.has("bases-toolbar-properties-menu"), "UI-12 properties picker open");
+  eq(menu().all(e => e.tagName === "INPUT" && e.type === "search").map(e => e.placeholder), ["Find or create..."], "UI-12 Find or create");
+  const prow = menu().byClass("suggestion-item");
+  eq(prow.map(e => e.dataset.prop), ["file.name", "note.n", "note.done"], "UI-12 checklist rows");
+  ok(prow.every(e => e.all(x => x.tagName === "INPUT" && x.type === "checkbox" && x.checked).length === 1), "UI-12 shown columns checked");
+  ok(prow.every(e => e.byClass("bases-toolbar-menu-item-info-icon").length === 1), "UI-12 type icon per row");
+  eq(menu().byClass("bases-toolbar-menu-actions")[0].byClass("bases-toolbar-menu-item").map(e => e.textContent), ["Add formula", "Hide all"], "UI-12 actions");
+  eq(edits(), [], "UI-12 opening the picker writes nothing");
+  menu().byClass("bases-toolbar-menu-item").find(e => e.textContent === "Hide all").fire("click"); await settle();
+  eq(edits().length, 1, "UI-12 Hide all = one write");
+  eq(edits()[0].map(o => o.kind), ["hideColumn", "hideColumn", "hideColumn"], "UI-12 Hide all hides every shown column");
+  log.length = 0;
   // Add formula (UI-42 / FMT-47): Untitled column at once, then the Edit property panel (placeholder x + y, validity line)
   v.tbItems.properties._btn.fire("click"); await settle();
   menu().byClass("bases-toolbar-menu-item").find(e => e.textContent === "Add formula").fire("click"); await settle(); await settle();
@@ -399,7 +461,7 @@ await test("P3 toolbar editors: filter / header / New menus read only; Escape wr
   eq(edits().slice(1), [{ kind: "formula", name: "Untitled", expr: "n * 2" }], "formula text written on close");
   await v.onClose();
 });
-await test("UI-31 Configure view: Layout offers Table / Cards / List / Kanban (P5a; Map never); list rows write markers / indent / separator once each (FMT-48)", async () => {
+await test("UI-9 + UI-31 Configure view: Name prefilled + preselected; Layout offers Table / Cards / List / Kanban (P5a; Map never); list rows write markers / indent / separator once each (FMT-48)", async () => {
   const conf = { doc: { views: [{ type: "list", name: "L", order: ["file.name"] }, { type: "kanban", name: "K" }, { type: "cards", name: "C", image: "cover" }] }, viewIx: 0, view: "L", groups: [],
     props: [{ id: "file.name", name: "file name", type: "text" }, { id: "note.cover", name: "cover", type: "text" }] };
   const extra = (cmd, a) => {
@@ -414,6 +476,7 @@ await test("UI-31 Configure view: Layout offers Table / Cards / List / Kanban (P
   const menu = () => document.body.children.find(c => c._cls.has("bases-toolbar-menu"));
   const edits = () => log.filter(l => l[0] === "bases_edit").map(l => l[1].op);
   const close = async () => { document.fire("keydown", { key: "Escape" }); await settle(); for (let i = 0; i < 4; i++) { __pump(); await settle(); } };
+  const selected = []; const sel0 = El.prototype.select; El.prototype.select = function () { selected.push(this); };
   const configure = async i => {
     v.tbItems.views._btn.fire("click"); await settle();
     ok(menu(), "views menu open");
@@ -426,6 +489,11 @@ await test("UI-31 Configure view: Layout offers Table / Cards / List / Kanban (P
   const opts = s => s.children.filter(o => o.tagName === "OPTION").map(o => o.value);
   // the list view: four layouts offered (Kanban since P5a), the list rows shown, nothing written by opening (opening never rewrites)
   await configure(0);
+  // UI-9: the form = Name (prefilled with the view name and preselected), Layout, then the layout-specific rows
+  const nmIn = menu().byClass("bases-view-config")[0].all(e => e.tagName === "INPUT" && e.type === "text")[0];
+  eq(nmIn.value, "L", "UI-9 name prefilled");
+  ok(selected.includes(nmIn), "UI-9 name preselected");
+  eq(menu().byClass("input-row-label").map(e => e.textContent), ["Name", "Layout", "Markers", "Indent properties", "Property separator"], "UI-9 Name, Layout, then the list rows");
   eq(opts(sel("bases-view-layout")), ["table", "cards", "list", "kanban"], "layouts offered");
   eq(sel("bases-view-layout").value, "list", "current layout");
   eq(edits(), [], "opening the form writes nothing");
@@ -456,6 +524,7 @@ await test("UI-31 Configure view: Layout offers Table / Cards / List / Kanban (P
   ok(sel("bases-cards-image") && !sel("bases-list-markers"), "cards rows only");
   await close();
   eq(edits(), [], "nothing written");
+  El.prototype.select = sel0;
   await v.onClose();
 });
 __done = true;
@@ -480,7 +549,11 @@ fn bases_ui_table_view_and_live_updates() {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":10"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":11"), "{out}");
+    // UI-21 / UI-47 styling: formula numbers right-aligned; a table group heading is one flex row (full width, no cells)
+    let css = read("ui/plugins/bases.css");
+    assert!(css.contains(".bases-table-cell.mod-number { justify-content: flex-end;"), "UI-21 mod-number right-aligned");
+    assert!(css.contains(".bases-tbody > .bases-tr.bases-group-heading { display: flex;"), "UI-47 full-width group heading");
 }
 
 /// Source of a top-level `function NAME(` / `async function NAME(` in `src`: brace-matched, skipping braces inside
@@ -770,6 +843,29 @@ await test("text/number cell: one click opens the typed editor; bad number = inl
   ok(/\[bce:t\.base\|ed=-\|er=-\|cf=0\|st=1\/0\/0\/0\/0\|last=ok\|sel=a:1\|/.test(B.census()), B.census());
 });
 
+await test("SEM-36 datetime cell: free text / malformed datetime = inline error, nothing written; Enter commits the TYPED datetime; a date-only value is written as a date", async () => {
+  await fresh();
+  const A1 = A0.replace("when: 2025-01-02", "when: 2025-01-02T08:00");
+  disk["a.md"] = A1;
+  await click("a.md", 4);
+  ok(td("a.md", 4).classList.contains("is-editing"), "datetime cell editing");
+  const i = input("a.md", 4);
+  const err = () => (td("a.md", 4).byClass("bases-cell-editor-error")[0] || { textContent: "" }).textContent;
+  for (const bad of ["true", "2025-03-01007:T10:30:00", "2025-13-01T10:30"]) {
+    i.value = bad; await key(i, "Enter");
+    eq(disk["a.md"], A1, "SEM-36 nothing written for " + bad);
+    ok(/^Not a date or date and time/.test(err()), "SEM-36 inline error for " + bad + ": " + err());
+  }
+  eq(writes(), 0, "SEM-36 no bases_cell call for invalid text");
+  i.value = "2025-03-01T10:30"; await key(i, "Enter");
+  onlyLine(A1, disk["a.md"], ["when: 2025-03-01T10:30"]);
+  const A2 = disk["a.md"];
+  await click("a.md", 4);
+  const j = input("a.md", 4);
+  j.value = "2025-04-05"; await key(j, "Enter");
+  onlyLine(A2, disk["a.md"], ["when: 2025-04-05"]);
+});
+
 await test("SEM-39: open + Escape / blur / Tab / Enter with no change = 0 bytes (no write call)", async () => {
   await fresh();
   for (const how of ["Escape", "blur", "Tab", "Enter"]) {
@@ -932,7 +1028,7 @@ const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":8"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":9"), "{out}");
 }
 
 /* goal bases-p5: the cards and list views (ui/plugins/bases-cards.js, bases-list.js) and the renderer switch in
@@ -1473,7 +1569,7 @@ const writes = () => calls.filter(c => c === "bases_cell").length;
 const colData = i => v.table.board().data[i];
 
 (async () => {
-await test("UI-49/50/53 board: kanban renderer, stock DOM, columns in order with counts, cards with title + value lines, + and New per column, [bkb:] token", async () => {
+await test("UI-49/UI-50/UI-53 board: kanban renderer, stock DOM, columns in order with counts, cards with title + value lines, + and New per column, [bkb:] token", async () => {
   await fresh();
   eq(v.kind, "kanban", "renderer follows the view type");
   ok(v.table.el.classList.contains("bases-kanban-view"), "bases-kanban-view");
