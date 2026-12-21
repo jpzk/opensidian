@@ -249,3 +249,26 @@ body.theme-light {
 .bases-toolbar-properties-menu .bases-toolbar-menu-container { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .bases-toolbar-properties-menu .bases-toolbar-items { flex: 1 1 auto; min-height: 0; overflow: hidden auto; }
 .bases-toolbar-properties-menu .bases-toolbar-menu-actions { flex: 0 0 auto; }
+/* goal bases-p4: cell editing (bases-cells.js, BASES-UI-20/43/59). The row has paint containment, so the editor,
+   its pills and its inline error stay inside the cell box */
+.bases-tbody .bases-td:focus { outline: none; }
+.bases-tbody .bases-td.is-selected { box-shadow: inset 0 0 0 2px var(--interactive-accent, var(--text-accent)); }
+.bases-tbody .bases-td.is-editing { box-shadow: inset 0 0 0 2px var(--interactive-accent, var(--text-accent)); background: var(--background-primary); }
+.bases-tbody .bases-td.is-readonly { cursor: default; }
+.bases-table-cell.bases-cell-editing { padding: 0 2px; position: relative; overflow: hidden; }
+.bases-cell-editor { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 100%; position: relative; }
+.bases-cell-editor input.metadata-input { width: 100%; min-width: 0; height: calc(100% - 4px); border: 0; outline: none; background: transparent; color: var(--text-normal); font: inherit; padding: 0 6px; box-shadow: none; }
+.bases-cell-editor .multi-select-container { display: flex; align-items: center; gap: 4px; overflow: hidden; flex: 1 1 auto; min-width: 0; padding: 0 4px; }
+.bases-cell-editor .multi-select-pill { display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 10px; background: var(--bases-table-group-background); white-space: nowrap; line-height: 20px; }
+.bases-cell-editor .multi-select-pill-remove-button { cursor: pointer; color: var(--text-muted); padding-left: 2px; }
+.bases-cell-editor .multi-select-input { flex: 1 1 40px; min-width: 40px; border: 0; outline: none; background: transparent; color: var(--text-normal); font: inherit; }
+.bases-cell-editor.has-error input { color: var(--text-error, var(--text-normal)); }
+.bases-cell-editor-error { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--font-ui-smaller, 12px); color: var(--text-on-accent, #fff); background: var(--background-modifier-error, var(--text-error, #c33)); border-radius: 4px; padding: 0 6px; line-height: 18px; pointer-events: none; }
+.bases-cell-editor-error[hidden] { display: none; }
+/* SEM-17 conflict prompt: keep mine / take theirs */
+.bases-cell-conflict { position: fixed; inset: 0; z-index: var(--layer-modal, 50); display: flex; align-items: center; justify-content: center; }
+.bases-cell-conflict .modal-bg { position: absolute; inset: 0; background: var(--background-modifier-cover, rgba(0, 0, 0, .4)); }
+.bases-cell-conflict .modal { position: relative; max-width: 420px; padding: 16px 20px; border-radius: 8px; background: var(--modal-background, var(--background-primary)); border: 1px solid var(--modal-border-color, var(--background-modifier-border)); }
+.bases-cell-conflict .modal-title { font-weight: 600; margin-bottom: 8px; }
+.bases-cell-conflict .modal-button-container { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }

@@ -2625,6 +2625,40 @@ fn write_note_expect(root: &Path, ix: &mut Index, name: &str, content: &str, exp
     Ok(note_stamp(root, name).unwrap_or_default())
 }
 
+/* Bases P4 (D-4, BASES-SEM-17/39): the bases_cell write. The JS side computes the new note
+   text with ui/props-model.js commit() (ONE frontmatter writer: only the edited entry's bytes
+   change) from the text it read at commit; this writes it only if the disk still holds exactly
+   that text (byte compare under the index lock, so the watcher and the editor's saves are
+   ordered with it). Any other disk -> Err("conflict") and nothing is written; the UI re-reads
+   and asks keep mine / take theirs. content == expect -> 0 bytes, no write at all (SEM-39). */
+const CELL_CONFLICT: &str = "conflict";
+
+fn bases_cell_in(root: &Path, ix: &mut Index, name: &str, expect: &str, content: &str) -> Result<serde_json::Value, String> {
+    let rel = note_rel(name).ok_or("invalid name")?;
+    let disk = read_capped_in(root, &rel);
+    if disk.as_deref() != Some(expect) {
+        return Err(CELL_CONFLICT.into());
+    }
+    if content == expect {
+        return Ok(serde_json::json!({ "bytes": 0, "stamp": note_stamp(root, name).unwrap_or_default() }));
+    }
+    write_note_in(root, ix, name, content)?;
+    Ok(serde_json::json!({ "bytes": content.len(), "stamp": note_stamp(root, name).unwrap_or_default() }))
+}
+
+#[tauri::command]
+async fn bases_cell(app: tauri::AppHandle, name: String, expect: String, content: String) -> Result<serde_json::Value, String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let v = app.state::<Vault>();
+        let root = cur_vault(&v).ok_or("no vault open")?;
+        let mut ix = v.index.lock().unwrap();
+        bases_cell_in(&root, &mut ix, &name, &expect, &content)
+    })
+    .await
+    .map_err(|e| format!("bases_cell: {e}"))?
+}
+
 /* tab-dataloss test hook: OPENSIDIAN_WRITE_DELAY_MS makes every note write a SLOW
    disk (sleep before the bytes go down), so "close a dirty tab, then quit while the
    write is still in flight" is reproducible without box load. Inert unless set;
@@ -12613,7 +12647,7 @@ fn main() {
             .map(std::borrow::Cow::Owned)
         })
         .invoke_handler(tauri::generate_handler![
-            list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
+            list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_cell, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
@@ -16978,6 +17012,39 @@ mod tests {
         fs::remove_file(root.join("S.md")).unwrap();
         assert_eq!(write_note_expect(&root, &mut ix, "S", "four", Some(&s3)).unwrap_err(), STALE);
         assert!(!root.join("S.md").exists(), "a deleted note is not resurrected by the fast path");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Bases P4 (SEM-17/39): bases_cell writes only over the exact bytes the cell commit read;
+    /// an external write in between is a conflict that writes nothing, an unchanged text writes
+    /// 0 bytes (mtime untouched), a BOM/CRLF note round-trips byte-exact.
+    #[test]
+    fn bases_cell_writes_only_over_the_expected_bytes() {
+        let root = tmp_vault("bases-cell");
+        fs::create_dir_all(root.join("M")).unwrap();
+        let orig = "\u{feff}---\r\ntext: bom\r\nnum: 4\r\n---\r\nbody\r\n";
+        fs::write(root.join("M/u.md"), orig).unwrap();
+        let mut ix = Index::build(&root);
+        let mt = || fs::metadata(root.join("M/u.md")).unwrap().modified().unwrap();
+        let m0 = mt();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let r = bases_cell_in(&root, &mut ix, "M/u", orig, orig).unwrap();
+        assert_eq!(r["bytes"], 0);
+        assert_eq!(mt(), m0, "unchanged = no write");
+        let new = "\u{feff}---\r\ntext: bom\r\nnum: 5\r\n---\r\nbody\r\n";
+        let r = bases_cell_in(&root, &mut ix, "M/u", orig, new).unwrap();
+        assert_eq!(r["bytes"], new.len());
+        assert_eq!(fs::read(root.join("M/u.md")).unwrap(), new.as_bytes());
+        assert_eq!(ix.content("M/u"), Some(new), "index == disk");
+        // the cell started from `orig`: disk is `new` now -> conflict, nothing written
+        assert_eq!(bases_cell_in(&root, &mut ix, "M/u", orig, "x").unwrap_err(), CELL_CONFLICT);
+        fs::write(root.join("M/u.md"), "external").unwrap();
+        assert_eq!(bases_cell_in(&root, &mut ix, "M/u", new, "y").unwrap_err(), CELL_CONFLICT);
+        assert_eq!(fs::read_to_string(root.join("M/u.md")).unwrap(), "external");
+        fs::remove_file(root.join("M/u.md")).unwrap();
+        assert_eq!(bases_cell_in(&root, &mut ix, "M/u", "external", "z").unwrap_err(), CELL_CONFLICT);
+        assert!(!root.join("M/u.md").exists(), "a deleted note is not resurrected");
+        assert!(bases_cell_in(&root, &mut ix, "../x", "", "z").is_err());
         let _ = fs::remove_dir_all(&root);
     }
 
