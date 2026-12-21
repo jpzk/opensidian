@@ -26,6 +26,7 @@
 #pane-agent .agc-spin { width: 10px; height: 10px; border: 2px solid var(--text-muted); border-top-color: transparent; border-radius: 50%; animation: agc-spin .8s linear infinite; display: inline-block }
 @keyframes agc-spin { to { transform: rotate(360deg) } }
 #pane-agent .agc-log { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; user-select: text }
+#pane-agent .agc-log > * { flex-shrink: 0 }   /* a scrolled log never squashes an entry (a tool group clips its overflow, so it would shrink to nothing and the next message would paint over its header) */
 #pane-agent .agc-msg { border-radius: 8px; padding: 6px 10px; font-size: 13px; line-height: 1.45; max-width: 100%; overflow-wrap: anywhere }
 #pane-agent .agc-user { align-self: flex-end; background: var(--background-modifier-border); white-space: pre-wrap; max-width: 90% }
 #pane-agent .agc-assistant { align-self: stretch; background: transparent; padding: 2px 2px }
