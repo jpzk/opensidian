@@ -37,6 +37,9 @@ use opensidian_lib::bases::query::{count_text, run_view, Cell, FileTable, Line, 
 use opensidian_lib::bases::schema::{parse_base, BaseDef, BaseError};
 use crate::vaultfs;
 
+/// Bases P3: bases_edit / bases_filter_rows / bases_csv / bases_new_item
+pub mod edit;
+
 /// per-note read cap: SEM-42 asks for a 1 MB / 5000-key frontmatter to parse
 pub const NOTE_MAX: u64 = 8 << 20;
 /// a `.base` larger than this is refused with a banner

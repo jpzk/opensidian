@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// opensidian, a vault-compatible markdown notes app.
+// Copyright (C) 2026 Jendrik Poloczek
+/* basescmd/edit.rs unit tests: bases_edit (span write on the current bytes,
+   rebase over an external write, 0-byte no-op, Refused, Dropped, parse
+   error), filter rows round trip, CSV / TSV, D-6 plan + create, SEM-31. */
+
+use super::*;
+use crate::basescmd::{close, open, Ask};
+use std::fs;
+use std::path::PathBuf;
+
+fn vault(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("opensidian-basesedit-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(d.join(".obsidian")).unwrap();
+    d
+}
+
+fn h(d: &Path, rel: &str) -> u64 { open(d, rel, None).unwrap()["handle"].as_u64().unwrap() }
+
+fn read(d: &Path, rel: &str) -> String { fs::read_to_string(d.join(rel)).unwrap() }
+
+const BASE: &str = "# keep me\nviews:\n  - type: table\n    name: T\n    order:\n      - file.name\n      - n\n    x-unknown: [1, 2] # mine\n";
+
+#[test]
+fn bases_edit_span_write_rebase_and_noop() {
+    let d = vault("write");
+    fs::write(d.join("v.base"), BASE).unwrap();
+    let hd = h(&d, "v.base");
+    let op = json!({"kind": "sort", "view": {"index": 0, "name": "T"}, "sort": [{"property": "n", "direction": "DESC"}]});
+    let r = edit(&d, hd, &op).unwrap();
+    let want = format!("{BASE}    sort:\n      - property: n\n        direction: DESC\n");
+    // stock's position is right after `order`; the unknown key and both comments keep their bytes
+    let got = read(&d, "v.base");
+    assert!(got.starts_with("# keep me\n") && got.contains("    x-unknown: [1, 2] # mine\n"), "{got}");
+    assert!(got.contains("      - n\n    sort:\n      - property: n\n        direction: DESC\n"), "{got}");
+    assert_eq!(got.len(), want.len());
+    assert_eq!(r["bytesWritten"].as_u64(), Some(got.len() as u64), "{r}");
+    assert!(r["refused"].is_null() && r["dropped"].is_null() && r["error"].is_null());
+    assert_eq!(r["def"]["handle"].as_u64(), Some(hd), "the handle is re-read in place");
+
+    // the same op again: nothing to write, bytes and mtime untouched
+    let m0 = fs::metadata(d.join("v.base")).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let r = edit(&d, hd, &op).unwrap();
+    assert_eq!(r["bytesWritten"], 0);
+    assert_eq!(fs::metadata(d.join("v.base")).unwrap().modified().unwrap(), m0);
+    assert_eq!(read(&d, "v.base"), got);
+
+    // an external write lands (sync / editor); the next UI op is applied ON TOP of it (D-5)
+    let ext = got.replace("# keep me\n", "# keep me\nfilters: 'file.ext == \"md\"'\n");
+    fs::write(d.join("v.base"), &ext).unwrap();
+    let r = edit(&d, hd, &json!([{"kind": "limit", "view": {"index": 0, "name": "T"}, "limit": 5}])).unwrap();
+    let got = read(&d, "v.base");
+    assert!(got.contains("filters: 'file.ext == \"md\"'\n") && got.contains("    limit: 5\n") && got.contains("direction: DESC"), "{got}");
+    assert!(r["bytesWritten"].as_u64().unwrap() > 0);
+    close(hd);
+    assert!(edit(&d, hd, &op).is_err(), "closed handle");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn bases_edit_refused_dropped_parse() {
+    let d = vault("refuse");
+    // anchors/aliases in the touched view: D-3 notice, no write
+    let anchored = "views:\n  - &v\n    type: table\n    name: T1\n  - *v\n";
+    fs::write(d.join("a.base"), anchored).unwrap();
+    let ha = h(&d, "a.base");
+    let r = edit(&d, ha, &json!({"kind": "limit", "view": {"index": 0, "name": "T1"}, "limit": 3})).unwrap();
+    assert!(r["refused"].is_string(), "{r}");
+    assert_eq!(r["bytesWritten"], 0);
+    assert_eq!(read(&d, "a.base"), anchored);
+
+    // the view was renamed outside: the op is dropped, nothing written
+    fs::write(d.join("b.base"), BASE).unwrap();
+    let hb = h(&d, "b.base");
+    let r = edit(&d, hb, &json!({"kind": "limit", "view": {"index": 0, "name": "Gone"}, "limit": 3})).unwrap();
+    assert!(r["dropped"].is_string(), "{r}");
+    assert_eq!(read(&d, "b.base"), BASE);
+
+    // invalid YAML on disk: the op waits, the bytes stay
+    fs::write(d.join("b.base"), "views: [\n").unwrap();
+    let r = edit(&d, hb, &json!({"kind": "limit", "view": {"index": 0, "name": "T"}, "limit": 3})).unwrap();
+    assert!(r["error"].as_str().unwrap().starts_with("Unable to parse your base file:"), "{r}");
+    assert_eq!(read(&d, "b.base"), "views: [\n");
+
+    // invalid UTF-8: never rewritten through a lossy decode
+    fs::write(d.join("b.base"), b"views:\n  - type: table\n    name: T # \xff\n").unwrap();
+    let r = edit(&d, hb, &json!({"kind": "limit", "view": {"index": 0, "name": "T"}, "limit": 3})).unwrap();
+    assert!(r["refused"].is_string(), "{r}");
+    assert_eq!(fs::read(d.join("b.base")).unwrap(), b"views:\n  - type: table\n    name: T # \xff\n");
+
+    // malformed ops are errors before any IO
+    for bad in [json!({}), json!({"kind": "nope"}), json!({"kind": "limit", "view": {"index": 0}, "limit": 0}),
+                json!({"kind": "sort", "view": {"index": 0}, "sort": [{"property": "n", "direction": "UP"}]})] {
+        assert!(edit(&d, hb, &bad).is_err(), "{bad}");
+    }
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn bases_edit_ops_decode_every_kind() {
+    let t = Types(BTreeMap::new());
+    let v = json!({"index": 1, "name": "B"});
+    let vr = ViewRef { index: 1, name: Some("B".into()) };
+    let cases: Vec<(J, EditOp)> = vec![
+        (json!({"kind": "groupBy", "view": v, "group": {"property": "s", "direction": "ASC"}}), EditOp::GroupBy { view: vr.clone(), group: Some(("s".into(), false)) }),
+        (json!({"kind": "groupBy", "view": v, "group": null}), EditOp::GroupBy { view: vr.clone(), group: None }),
+        (json!({"kind": "hideColumn", "view": v, "id": "n"}), EditOp::HideColumn { view: vr.clone(), id: "n".into() }),
+        (json!({"kind": "addColumn", "view": v, "id": "formula.f"}), EditOp::AddColumn { view: vr.clone(), id: "formula.f".into() }),
+        (json!({"kind": "moveColumn", "view": v, "id": "n", "to": 0}), EditOp::MoveColumn { view: vr.clone(), id: "n".into(), to: 0 }),
+        (json!({"kind": "limit", "view": v, "limit": null}), EditOp::Limit { view: vr.clone(), limit: None }),
+        (json!({"kind": "summary", "view": v, "col": "n", "summary": "Sum"}), EditOp::Summary { view: vr.clone(), col: "n".into(), summary: Some("Sum".into()) }),
+        (json!({"kind": "viewKey", "view": v, "key": "groupOrder", "value": ["b", "a"]}), EditOp::ViewKey { view: vr.clone(), key: "groupOrder".into(), value: Some(V::Seq(vec![V::s("b"), V::s("a")])) }),
+        (json!({"kind": "renameView", "view": v, "name": "C"}), EditOp::RenameView { view: vr.clone(), name: "C".into() }),
+        (json!({"kind": "addView", "type": "cards", "name": "View"}), EditOp::AddView { kind: "cards".into(), name: "View".into() }),
+        (json!({"kind": "removeView", "view": v}), EditOp::RemoveView { view: vr.clone() }),
+        (json!({"kind": "duplicateView", "view": v, "name": "B 2"}), EditOp::DuplicateView { view: vr.clone(), name: "B 2".into() }),
+        (json!({"kind": "formula", "name": "Untitled", "expr": "x + y"}), EditOp::Formula { name: "Untitled".into(), expr: Some("x + y".into()) }),
+        (json!({"kind": "renameFormula", "from": "a", "to": "b"}), EditOp::RenameFormula { from: "a".into(), to: "b".into() }),
+        (json!({"kind": "property", "id": "n", "key": "displayName", "value": "N"}), EditOp::Property { id: "n".into(), key: "displayName".into(), value: Some(V::s("N")) }),
+        (json!({"kind": "filters", "scope": "view", "view": v, "value": null}), EditOp::Filters { scope: Scope::View(vr.clone()), value: None }),
+    ];
+    for (j, want) in cases {
+        assert_eq!(decode(&j, &t).unwrap(), want, "{j}");
+    }
+}
+
+#[test]
+fn bases_edit_filter_rows_round_trip() {
+    let d = vault("filters");
+    fs::write(d.join(".obsidian/types.json"), r#"{"types":{"num":"number","Tags":"tags"}}"#).unwrap();
+    let src = "filters:\n  and:\n    - file.inFolder(\"P\")\n    - '!num.isEmpty()'\nviews:\n  - type: table\n    name: T\n    filters:\n      or:\n        - tags.contains(\"a\")\n        - day > date(\"2024-01-01\")\n";
+    fs::write(d.join("f.base"), src).unwrap();
+    let hd = h(&d, "f.base");
+    let j = filter_rows(&d, hd, 0).unwrap();
+    let g = &j["global"];
+    assert_eq!(g["conj"], "and");
+    assert_eq!(g["items"][0], json!({"t": "row", "prop": "file", "type": "file", "op": "in-folder", "value": "P", "src": "file.inFolder(\"P\")"}));
+    assert_eq!(g["items"][1]["op"], "is-not-empty");
+    assert_eq!(g["items"][1]["type"], "number");
+    assert_eq!(j["view"]["conj"], "or");
+    assert_eq!(j["view"]["items"][0]["type"], "list", "types.json names are case-insensitive");
+    assert_eq!(j["view"]["items"][1]["t"], "raw");
+    assert_eq!(j["viewName"], "T");
+    assert_eq!(j["menus"]["text"].as_array().unwrap().len(), 14);
+    assert_eq!(j["menus"]["datetime"].as_array().unwrap().len(), 0);
+    assert!(filter_rows(&d, hd, 7).unwrap()["view"].is_null());
+
+    // the editor sends the tree back unchanged: 0 bytes
+    let r = edit(&d, hd, &json!({"kind": "filters", "scope": "global", "tree": g})).unwrap();
+    assert_eq!(r["bytesWritten"], 0, "{r}");
+    assert_eq!(read(&d, "f.base"), src);
+
+    // change the operator of row 2 (value-less), add a row and an empty one (not persisted)
+    let mut g2 = g.clone();
+    g2["items"][1] = json!({"t": "row", "prop": "num", "op": "ge", "value": 5});
+    g2["items"].as_array_mut().unwrap().push(json!({"t": "row", "prop": "status", "op": "is-not", "value": "done"}));
+    g2["items"].as_array_mut().unwrap().push(json!({"t": "row", "prop": "", "op": "is", "value": null}));
+    edit(&d, hd, &json!({"kind": "filters", "scope": "global", "tree": g2})).unwrap();
+    let got = read(&d, "f.base");
+    assert!(got.starts_with("filters:\n  and:\n    - file.inFolder(\"P\")\n    - num >= 5\n    - status != \"done\"\nviews:\n"), "{got}");
+    assert!(got.ends_with("        - day > date(\"2024-01-01\")\n"), "{got}");
+
+    // This view: removing every row removes the view's `filters` key
+    edit(&d, hd, &json!({"kind": "filters", "scope": "view", "view": {"index": 0, "name": "T"}, "tree": {"conj": "or", "items": []}})).unwrap();
+    assert!(!read(&d, "f.base").contains("    filters:"), "{}", read(&d, "f.base"));
+    // an operator from another type's menu is refused before any write
+    assert!(edit(&d, hd, &json!({"kind": "filters", "tree": {"conj": "and", "items": [{"t": "row", "prop": "num", "op": "contains", "value": "x"}]}})).is_err());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn bases_edit_csv_and_tsv() {
+    assert_eq!(table_text(&["a".into(), "b c".into()], &[&vec!["x,y".into(), "say \"hi\"".into()], &vec!["l1\nl2".into(), "t\tab".into()]], false),
+        "a,b c\n\"x,y\",\"say \"\"hi\"\"\"\n\"l1\nl2\",t\tab\n");
+    assert_eq!(table_text(&["a".into(), "b".into()], &[&vec!["l1\nl2".into(), "t\tab".into()]], true), "a\tb\nl1 l2\tt ab\n");
+
+    let d = vault("csv");
+    fs::write(d.join("a.md"), "---\nn: 1\ns: \"x, y\"\n---\n").unwrap();
+    fs::write(d.join("b.md"), "---\nn: 2\ns: plain\n---\n").unwrap();
+    fs::write(d.join("v.base"), "filters: 'file.ext == \"md\"'\nviews:\n  - type: table\n    name: T\n    groupBy:\n      property: n\n      direction: ASC\n    order: [n, s]\n    summaries:\n      n: Sum\n").unwrap();
+    let hd = h(&d, "v.base");
+    let a = Ask { handle: hd, view: Some("T"), this: None, from: 0, to: 0, search: "", tz: "UTC", fresh: true, now_ms: 0.0, remote_ok: false };
+    let j = csv(&d, &a, false).unwrap();
+    // group headings and summaries are not rows
+    assert_eq!(j["text"], "n,s\n1,\"x, y\"\n2,plain\n", "{j}");
+    assert_eq!(j["rows"], 2);
+    let j = csv(&d, &Ask { search: "plain", ..a }, true).unwrap();
+    assert_eq!(j["text"], "n\ts\n2\tplain\n", "search applies to Copy too");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn bases_edit_new_item_plan_and_create() {
+    let d = vault("new");
+    fs::write(d.join(".obsidian/types.json"), r#"{"types":{"num":"number","tags":"tags","done":"checkbox"}}"#).unwrap();
+    let src = "filters:\n  and:\n    - file.inFolder(\"Projects/Active\")\n    - status == \"open\"\nviews:\n  - type: table\n    name: T\n    filters:\n      and:\n        - num == 3\n        - done == false\n        - tags == \"a\"\n        - file.inFolder(\"Other\")\n        - prio > 2\n        - or:\n            - owner == \"me\"\n            - owner == \"you\"\n        - flag == \"yes\"\n  - type: table\n    name: Ghost\n    filters: file.hasLink(\"[[Ghost]]\")\n";
+    fs::write(d.join("n.base"), src).unwrap();
+    let hd = h(&d, "n.base");
+    let files = |d: &Path| { let mut v: Vec<String> = walk_names(d); v.sort(); v };
+    let before = files(&d);
+
+    // the plan creates nothing (Escape after opening the popover writes nothing)
+    let p = new_item(&d, hd, 0, None, "Inbox").unwrap();
+    assert_eq!(p["folder"], "Projects/Active", "first file.inFolder, All views first");
+    assert_eq!(p["content"], "---\nstatus: open\nnum: 3\ndone: false\ntags:\n  - a\nflag: \"yes\"\n---\n", "{p}");
+    assert_eq!(files(&d), before);
+
+    // BASES-SEM-31: a non-simple filter pre-fills nothing (0 bytes); no inFolder → the default folder
+    let p = new_item(&d, hd, 1, None, "/Inbox/").unwrap();
+    // the All views conjuncts still apply to view 1
+    assert_eq!(p["folder"], "Projects/Active");
+    fs::write(d.join("g.base"), "views:\n  - type: table\n    name: Ghost\n    filters: file.hasLink(\"[[Ghost]]\")\n").unwrap();
+    let hg = h(&d, "g.base");
+    let p = new_item(&d, hg, 0, None, "/Inbox/").unwrap();
+    assert_eq!(p, json!({"folder": "Inbox", "content": ""}));
+
+    // confirm: created O_EXCL with the plan's content (folders made as needed)
+    let r = new_item(&d, hd, 0, Some(" Fresh "), "Inbox").unwrap();
+    assert_eq!(r["path"], "Projects/Active/Fresh.md");
+    assert_eq!(read(&d, "Projects/Active/Fresh.md"), "---\nstatus: open\nnum: 3\ndone: false\ntags:\n  - a\nflag: \"yes\"\n---\n");
+    assert!(new_item(&d, hd, 0, Some("Fresh.md"), "Inbox").is_err(), "never an overwrite");
+    let r = new_item(&d, hg, 0, Some("Ghosted"), "Inbox").unwrap();
+    assert_eq!(r["path"], "Inbox/Ghosted.md");
+    assert_eq!(fs::metadata(d.join("Inbox/Ghosted.md")).unwrap().len(), 0, "SEM-31: 0 bytes");
+    for bad in ["", "  ", "../x", "a/b", ".hidden", "x\u{7}"] {
+        assert!(new_item(&d, hg, 0, Some(bad), "Inbox").is_err(), "{bad:?}");
+    }
+    assert!(new_item(&d, hg, 0, Some("ok"), "../up").is_err());
+    let _ = fs::remove_dir_all(&d);
+}
+
+fn walk_names(d: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut st = vec![d.to_path_buf()];
+    while let Some(p) = st.pop() {
+        for e in fs::read_dir(&p).unwrap().flatten() {
+            let q = e.path();
+            if q.is_dir() { st.push(q) } else { out.push(q.strip_prefix(d).unwrap().to_string_lossy().into_owned()) }
+        }
+    }
+    out
+}
