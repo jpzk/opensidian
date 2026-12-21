@@ -622,7 +622,18 @@ fn window_json(r: &Rendered, keep: &[usize], def: &BaseDef, view_ix: usize, from
         None => J::Null,
     }).collect();
     let rows = body.iter().filter(|&&i| matches!(r.lines[i], Line::Row(..))).count();
+    // cards / list (goal bases-p5): the positions of the non-row lines (group headings "g", group
+    // summaries "s") of the WHOLE result, so the page lays the virtual flow out without fetching
+    // every line (O(groups)); the table has fixed-height lines and needs none
+    let marks: Vec<J> = if view.kind == "table" { Vec::new() } else {
+        body.iter().enumerate().filter_map(|(ix, &i)| match &r.lines[i] {
+            Line::Group(_) => Some(json!([ix, "g"])),
+            Line::Summary(_) => Some(json!([ix, "s"])),
+            Line::Row(..) => None,
+        }).collect()
+    };
     json!({
+        "marks": marks,
         "count": rows,
         "countText": count_text(rows),
         "headers": r.headers,
@@ -1188,6 +1199,18 @@ mod tests {
         assert_eq!(p["layout"], json!({"image": null, "imageFit": "cover", "imageAspectRatio": 1.0, "cardSize": 200.0, "markers": "bullet", "indentProperties": false, "separator": ", "}));
         assert!(p["lines"][0].get("cover").is_none());
         assert_eq!(fs::read(d.join("c.base")).unwrap(), src);
+        // grouped cards (goal bases-p5): "marks" = the group heading positions of the whole result, so the page lays out
+        // the virtual flow without fetching every line; a table carries none
+        fs::write(d.join("g.base"), "filters: 'file.ext == \"md\"'\nviews:\n  - type: cards\n    name: G\n    groupBy:\n      property: note.cover\n      direction: ASC\n    order: [file.name]\n  - type: table\n    name: T\n    groupBy:\n      property: note.cover\n      direction: ASC\n    order: [file.name]\n").unwrap();
+        let hg = open(&d, "g.base", None).unwrap()["handle"].as_u64().unwrap();
+        let g = query(&d, &ask(hg, None, 0, 2)).unwrap();
+        let marks = g["marks"].as_array().unwrap().clone();
+        assert!(!marks.is_empty(), "{g}");
+        assert!(marks.iter().all(|m| m[1] == "g" || m[1] == "s"), "{g}");
+        let all = query(&d, &ask(hg, None, 0, 100)).unwrap();
+        let heads: Vec<J> = all["lines"].as_array().unwrap().iter().enumerate().filter(|(_, l)| l["k"] == "group").map(|(i, _)| json!([i, "g"])).collect();
+        assert_eq!(marks.iter().filter(|m| m[1] == "g").cloned().collect::<Vec<_>>(), heads, "marks cover the whole result, not the window");
+        assert_eq!(query(&d, &ask(hg, Some("T"), 0, 100)).unwrap()["marks"], json!([]));
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -281,6 +281,17 @@ fn bases_write_forms() {
     );
     // cards keys
     assert_eq!(w(l, &[EditOp::ViewKey { view: ViewRef::at(0, "Vlist"), key: "cardSize".into(), value: Some(V::Num(200.0)) }]), format!("{l}    cardSize: 200\n"));
+    // goal bases-p5, BASES-UI-26: picking an Image property writes `image: note.<prop>` after `order` (and after a
+    // sort that follows order), before a later cards key; the fit / ratio keys follow it in stock order
+    let cv = "views:\n  - type: cards\n    name: C\n    order:\n      - file.name\n    sort:\n      - property: file.name\n        direction: ASC\n    cardSize: 240\n";
+    let ci = w(cv, &[EditOp::ViewKey { view: ViewRef::at(0, "C"), key: "image".into(), value: Some(V::s("note.cover")) }]);
+    assert_eq!(ci, cv.replace("    cardSize: 240\n", "    image: note.cover\n    cardSize: 240\n"));
+    assert_eq!(
+        w(&ci, &[EditOp::ViewKey { view: ViewRef::at(0, "C"), key: "imageAspectRatio".into(), value: Some(V::Num(0.5)) }, EditOp::ViewKey { view: ViewRef::at(0, "C"), key: "imageFit".into(), value: Some(V::s("contain")) }]),
+        cv.replace("    cardSize: 240\n", "    image: note.cover\n    imageFit: contain\n    imageAspectRatio: 0.5\n    cardSize: 240\n")
+    );
+    let co = "views:\n  - type: cards\n    name: C\n    order:\n      - file.name\n";
+    assert_eq!(w(co, &[EditOp::ViewKey { view: ViewRef::at(0, "C"), key: "image".into(), value: Some(V::s("note.cover")) }]), format!("{co}    image: note.cover\n"));
     // UI-55 Manual → groupOrder after groupBy
     let g = w(B10, &[EditOp::GroupBy { view: t1(), group: Some(("str".into(), false)) }, EditOp::ViewKey { view: t1(), key: "groupOrder".into(), value: Some(V::Seq(vec![V::s("b"), V::s("a")])) }]);
     assert_eq!(g, format!("{head}    groupBy:\n      property: str\n      direction: ASC\n    groupOrder:\n      - b\n      - a\n{order}"));

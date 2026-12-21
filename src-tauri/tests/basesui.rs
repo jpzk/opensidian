@@ -875,3 +875,229 @@ const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) {
     eprintln!("{out}");
     assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":8"), "{out}");
 }
+
+/* goal bases-p5: the cards and list views (ui/plugins/bases-cards.js, bases-list.js) and the renderer switch in
+   bases.js, over the same DOM stub. Covers: stock class names (UI-24, UI-30), "—" for a missing value, the title
+   click opens the note (UI-29), covers per kind (UI-27: local <img>, hex fill, blank; D-1: a remote cover is an
+   inert placeholder with NO src), cardSize = minimum column width and cover height = ratio × width (UI-28), the
+   virtual flow binds <= 45 items at every scroll position of 5000 rows with windowed fetches (§4.6), group marks
+   start a new row, list markers bullet / number / none, separator, missing values left out, indent properties. */
+const FLOW_TESTS: &str = r###"
+var T = window.__osBasesTable, C = window.__osBasesCards, L = window.__osBasesList, FL = window.__osBasesFlow, F = window.__osBasesFactory;
+var __n = 0, __fails = [], __done = false;
+const sleep = () => new Promise(r => setTimeout(r));
+const settle = async () => { for (let i = 0; i < 6; i++) await sleep(); };
+async function test(name, f) { try { await f(); __n++; } catch (e) { __fails.push(name + ": " + (e && e.message || e)); } }
+function eq(a, b, m) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || "") + " got " + JSON.stringify(a) + " want " + JSON.stringify(b)); }
+function ok(c, m) { if (!c) throw new Error(m || "assertion failed"); }
+const COVERS = [{ k: "img", path: "pics/p.png" }, { k: "color", v: "#ff8800" }, { k: "none" }, { k: "blocked", blocked: "remote" }, { k: "color", v: "red;background:url(http://x)" }];
+function backend(total, opt) {
+  opt = opt || {};
+  const line = i => {
+    const l = { k: "row", path: (i % 10 === 9 ? "f" + i + ".png" : "n" + i + ".md"), cells: [
+      { t: "link", v: "n" + i, path: "n" + i + ".md" }, { t: "text", v: i % 4 === 3 ? "" : String(i) }, { t: "check", v: "", on: i % 3 === 0 ? true : i % 3 === 1 ? false : null }] };
+    if (opt.image) l.cover = COVERS[i % COVERS.length];
+    return l;
+  };
+  const q = (from, to) => {
+    const f = Math.min(from, total), t = Math.min(Math.max(to, f), total, f + 1000);
+    const lines = []; for (let i = f; i < t; i++) lines.push(opt.groups && opt.groups.includes(i) ? { k: "group", text: "status = g" + i } : line(i));
+    return { count: total, headers: ["file name", "n", "done"], columns: ["file.name", "note.n", "note.done"], formula: [false, false, false], widths: [null, null, null],
+      total, from: f, lines, footer: null, view: opt.view || "All", viewIx: 0, viewType: opt.type || "cards", missing: null, error: null,
+      marks: (opt.groups || []).map(g => [g, "g"]),
+      layout: Object.assign({ image: opt.image || null, imageFit: "cover", imageAspectRatio: 1, cardSize: 200, markers: "bullet", indentProperties: false, separator: ", " }, opt.layout || {}) };
+  };
+  return { q };
+}
+const ty = n => { const m = /translate\((-?\d+)px,(-?\d+)px\)|translateY\((-?\d+)px\)/.exec(n.style.transform || ""); return m ? (m[3] != null ? [0, +m[3]] : [+m[1], +m[2]]) : null; };
+
+(async () => {
+await test("cards: <= 45 bound cards at every scroll position of 5000 rows, recycled nodes, windowed fetches", async () => {
+  const be = backend(5000);
+  const host = new El("div"), fetches = [];
+  const c = C.create(host, { fetch: async (a, b) => { fetches.push([a, b]); return be.q(a, b); } });
+  const view = host.children[0];
+  ok(view.classList.contains("bases-view") && view.classList.contains("bases-cards-view"), "view classes");
+  const box = view.byClass("bases-cards-container")[0];
+  ok(box, "bases-cards-container");
+  view.clientHeight = 800; view.clientWidth = 924; box.clientWidth = 924;
+  c.set(be.q(0, 60)); await settle();
+  const g = c.geometry();
+  eq(g.cols, 4, "4 columns at 924 px with cardSize 200 (recon ui-d00)");
+  ok(Math.abs(g.itemW - 216) < 1, "cards stretch to fill: " + g.itemW);
+  eq(g.itemH, 35 + 2 * 48, "title + 2 properties");
+  eq(box.style.height, Math.ceil(5000 / 4) * (g.itemH + 12) + 24 + "px", "flow height");
+  const nodes = new Set(box.children);
+  let maxDom = 0;
+  for (const top of [0, 500, 4000, 100000, 178000, 20000, 0, 90000]) {
+    view.scrollTop = top; view.fire("scroll"); await settle();
+    const s = c.stats(); maxDom = Math.max(maxDom, s.dom);
+    ok(s.dom <= 45, "bound cards " + s.dom + " at " + top);
+    const row = Math.floor(Math.max(0, top - 12) / (g.itemH + 12));
+    const want = "n" + row * 4 + ".md";   // the first card of the top row (4k never ends in 9: always a note)
+    ok(box.children.some(n => !n.hidden && n.dataset.path === want), want + " painted at " + top);
+    for (const n of box.children) nodes.add(n);
+  }
+  ok(nodes.size <= 45 + 16, "card nodes recycled (" + nodes.size + ")");
+  ok(fetches.every(([a, b]) => b - a <= 140), "windowed fetches " + JSON.stringify(fetches));
+  ok(maxDom >= 12, "fills the viewport " + maxDom);
+  c.destroy();
+});
+
+await test("cards: stock DOM, title, label/value, missing = —, checkbox, title click opens (UI-24, UI-29)", async () => {
+  const be = backend(12), opened = [];
+  const host = new El("div");
+  const c = C.create(host, { fetch: async (a, b) => be.q(a, b), onLink: (p, ev) => opened.push([p, !!ev.ctrlKey]) });
+  const view = host.children[0]; view.clientHeight = 2000;
+  c.set(be.q(0, 12)); await settle();
+  const items = view.byClass("bases-cards-item").filter(n => !n.hidden);
+  eq(items.length, 12);
+  const card = items.find(n => n.dataset.path === "n3.md");
+  eq(card.byClass("bases-cards-cover").length, 0, "no cover without an image property");
+  const props = card.byClass("bases-cards-property");
+  eq(props.length, 3);
+  ok(props[0].classList.contains("mod-title"), "first property is the title");
+  eq(props[0].byClass("bases-cards-line")[0].textContent, "n3");
+  eq(props.slice(1).map(p => p.byClass("bases-cards-label")[0].textContent), ["n", "done"]);
+  const v = props[1].byClass("bases-cards-line")[0];
+  ok(v.classList.contains("bases-rendered-value") && v.classList.contains("mod-empty"), "missing value classes");
+  eq(v.textContent, "—", "missing = —");
+  const box0 = items.find(n => n.dataset.path === "n0.md").all(e => e.tagName === "INPUT")[0];
+  ok(box0 && box0.type === "checkbox" && box0.checked === true, "checkbox renders as a checkbox");
+  eq(items.find(n => n.dataset.path === "n2.md").byClass("bases-cards-property")[2].byClass("bases-cards-line")[0].textContent, "—", "missing checkbox = —");
+  ok(items.find(n => n.dataset.path === "f9.png").classList.contains("mod-muted"), "non-md card muted");
+  props[0].fire("click", {});
+  eq(opened, [["n3.md", false]], "title click opens the note");
+  c.destroy();
+});
+
+await test("cards covers: local img, hex fill, blank, remote = placeholder with no src (UI-27, D-1), ratio + cardSize (UI-28)", async () => {
+  const be = backend(10, { image: "note.cover", layout: { imageAspectRatio: 0.5, cardSize: 320, imageFit: "contain" } });
+  const host = new El("div");
+  const c = C.create(host, { fetch: async (a, b) => be.q(a, b), imgSrc: p => "asset://localhost/" + p });
+  const view = host.children[0]; view.clientHeight = 4000; view.clientWidth = 924; view.children[1].clientWidth = 924;
+  c.set(be.q(0, 10)); await settle();
+  const g = c.geometry();
+  eq(g.cols, 2, "cardSize 320 = minimum width -> 2 columns at 924 px");
+  ok(Math.abs(g.itemW - 444) < 1, "cards grow: " + g.itemW);
+  eq(g.cover, Math.round(0.5 * g.itemW), "cover height = ratio × width");
+  const cov = p => view.byClass("bases-cards-item").find(n => n.dataset.path === p).byClass("bases-cards-cover")[0];
+  const img = cov("n0.md").all(e => e.tagName === "IMG")[0];
+  ok(img && img.src === "asset://localhost/pics/p.png", "local image cover");
+  ok(cov("n0.md").classList.contains("mod-contain") && img.style.objectFit === "contain", "imageFit contain");
+  eq(cov("n1.md").style.backgroundColor, "#ff8800", "hex = colour fill");
+  ok(cov("n2.md").classList.contains("is-empty") && !cov("n2.md").children.length, "missing = blank cover");
+  const ph = cov("n3.md").byClass("bases-image-blocked")[0];
+  ok(ph && ph.dataset.blocked === "remote" && !ph.textContent, "remote = inert empty placeholder");
+  ok(!cov("n4.md").style.backgroundColor && cov("n4.md").classList.contains("is-empty"), "a non-hex colour value is never written into style");
+  const imgs = view.all(e => e.tagName === "IMG");
+  ok(imgs.every(i => !/^(https?:)?\/\//i.test(i.src || "")), "no remote src before consent");
+  eq(view.querySelectorAll('.bases-image-blocked[data-blocked="remote"]').length, 2, "census selector finds the remote placeholders");
+  c.destroy();
+});
+
+await test("flow: a group heading spans the row and the next card starts a new row", async () => {
+  const be = backend(12, { groups: [0, 6] });
+  const host = new El("div");
+  const c = C.create(host, { fetch: async (a, b) => be.q(a, b) });
+  const view = host.children[0]; view.clientHeight = 3000;
+  c.set(be.q(0, 12)); await settle();
+  const g = c.geometry(), box = view.byClass("bases-cards-container")[0];
+  const hs = box.byClass("bases-group-heading").filter(n => !n.hidden);
+  eq(hs.length, 2, "two headings");
+  eq(hs.map(h => h.byClass("bases-group-value")[0].textContent).sort(), ["g0", "g6"]);
+  const at = p => ty(box.children.find(n => n.dataset.path === p));
+  eq(at("n1.md"), [12, 12 + g.groupH], "first card under the heading");
+  eq(at("n5.md")[1], 12 + g.groupH + g.itemH + 12, "fifth card wraps (" + g.cols + " cols)");
+  const h2 = ty(hs.find(h => h.byClass("bases-group-value")[0].textContent === "g6"));
+  eq(h2[1], 12 + g.groupH + 2 * (g.itemH + 12), "second heading after two card rows");
+  eq(at("n7.md"), [12, h2[1] + g.groupH], "a group starts a new row");
+  eq(FL.span(FL.blocks(12, [[0, "g"], [6, "g"]], g).list, g, 0, 10).length, 2);
+  c.destroy();
+});
+
+await test("list: stock DOM, bullet, separator, missing left out, number / none markers, indent (UI-30)", async () => {
+  const mk = lay => { const be = backend(8, { type: "list", layout: lay }); const host = new El("div"); const opened = [];
+    const l = L.create(host, { fetch: async (a, b) => be.q(a, b), onLink: p => opened.push(p) }); host.children[0].clientHeight = 1000; l.set(be.q(0, 8)); return { l, view: host.children[0], opened }; };
+  let { l, view, opened } = mk({});
+  await settle();
+  ok(view.classList.contains("bases-list-view"), "view class");
+  const cont = view.byClass("bases-list-container")[0];
+  ok(cont && cont.classList.contains("show-indentation-guide"), "bases-list-container.show-indentation-guide");
+  const item = p => view.byClass("bases-list-item").find(n => n.dataset.path === p);
+  const it0 = item("n0.md");
+  ok(it0.byClass("bases-list-item-properties").length === 1, "item properties");
+  ok(it0.byClass("list-bullet").length === 1, "bullet marker");
+  eq(it0.byClass("bases-list-separator").map(s => s.textContent), [", ", ", "], "separators");
+  eq(it0.byClass("bases-list-property").length, 3);
+  eq(item("n3.md").byClass("bases-list-property").length, 2, "missing value left out");
+  const a = it0.all(e => e.tagName === "A")[0];
+  ok(a && a.classList.contains("internal-link"), "the note is a link");
+  a.fire("click", {}); eq(opened, ["n0.md"]);
+  eq(l.stats().rowH, 24, "one line per note");
+  l.destroy();
+  ({ l, view } = mk({ markers: "number", separator: " | " })); await settle();
+  eq(item("n4.md").byClass("list-number")[0].textContent, "5.", "numbered");
+  eq(item("n4.md").byClass("bases-list-separator")[0].textContent, " | ", "custom separator");
+  l.destroy();
+  ({ l, view } = mk({ markers: "none", indentProperties: true })); await settle();
+  ok(!item("n0.md").byClass("list-bullet").length && !item("n0.md").byClass("list-number").length, "no marker");
+  ok(item("n0.md").classList.contains("mod-indent") && !item("n0.md").byClass("bases-list-separator").length, "indent: one property per line");
+  eq(l.stats().rowH, 3 * 24, "indent: fixed height = one line per property");
+  l.destroy();
+});
+
+await test("bases.js: the renderer follows the view type (table -> cards -> list -> table)", async () => {
+  let type = "cards";
+  const be = { q: (a, b) => Object.assign(backend(30, { type }).q(a, b), { viewType: type }) };
+  const inv = async (cmd, a) => {
+    if (cmd === "bases_open") return { path: a.path, views: [], notices: [], error: null, handle: 7, defGen: 0 };
+    if (cmd === "bases_query") return be.q(a.from, a.to);
+    if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
+    return null;
+  };
+  const B = F({ X: { ItemView }, app: { viewRegistry }, inv, table: T, cards: C, list: L });
+  const v = new B.BasesView({});
+  v.tableHost.clientHeight = 800;
+  await v.setState({ file: "c.base" }); await settle();
+  ok(v.table.el.classList.contains("bases-cards-view"), "cards view rendered");
+  ok(v.tableHost.byClass("bases-cards-item").length > 0, "cards bound");
+  eq(v.tableHost.byClass("bases-tbody").length, 0, "no table left behind");
+  ok(/\[bases:c\.base,All,30,\d+,/.test(v.census()), "census token still built: " + v.census().slice(0, 60));
+  type = "list"; await v.requery(true, false); await settle();
+  ok(v.table.el.classList.contains("bases-list-view") && v.tableHost.byClass("bases-cards-view").length === 0, "list replaces cards");
+  type = "table"; await v.requery(true, false); await settle();
+  ok(v.tableHost.byClass("bases-tbody").length === 1 && v.tableHost.byClass("bases-list-view").length === 0, "table again");
+  type = "kanban"; await v.requery(true, false); await settle();
+  ok(v.tableHost.byClass("bases-tbody").length === 1, "kanban (P5a) stays a table");
+  await v.onClose();
+});
+__done = true;
+})().catch(e => { __fails.push("harness: " + e); __done = true; });
+"###;
+
+#[test]
+fn bases_ui_cards_and_list_views() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate(STUB);
+    if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
+    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
+        ctx.evaluate(&read(f));
+        if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
+    }
+    assert_eq!(ctx.evaluate("typeof window.__osBasesCards.create + typeof window.__osBasesList.create + typeof window.__osBasesFlow.flow").unwrap().to_str().as_str(), "functionfunctionfunction");
+    ctx.evaluate(r#"class ItemView { constructor(leaf) { this.leaf = leaf; this.containerEl = new El("div"); this.contentEl = new El("div"); } }
+const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) { this.viewByType[t] = f; }, unregisterView(t) { delete this.viewByType[t]; },
+  isExtensionRegistered(e) { return e in this.typeByExtension; }, registerExtensions(es, t) { for (const e of es) this.typeByExtension[e] = t; },
+  unregisterExtensions(es) { for (const e of es) delete this.typeByExtension[e]; }, getTypeByExtension(e) { return this.typeByExtension[e]; } };"#);
+    if let Some(e) = ctx.exception() { panic!("prelude: {}", e.to_str()); }
+    ctx.evaluate(FLOW_TESTS);
+    if let Some(e) = ctx.exception() { panic!("tests: {}", e.to_str()); }
+    for _ in 0..5000 {
+        if ctx.evaluate("__done").unwrap().to_str().as_str() == "true" { break; }
+        ctx.evaluate("__pump()");
+    }
+    let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
+    eprintln!("{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":6"), "{out}");
+}

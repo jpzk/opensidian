@@ -5,7 +5,7 @@
    virtual scrolling and live updates. Clean room: written from SPEC.md (§2.4-2.6, §3 D-1/D-5,
    §4.4-4.6) and our own black-box recon; no stock code.
 
-   Load order (index.html): ... canvas.js -> excalidraw.js -> bases-table.js -> bases-toolbar.js -> bases.js -> main.js.
+   Load order (index.html): ... canvas.js -> excalidraw.js -> bases-table.js -> bases-cards.js -> bases-list.js -> bases-toolbar.js -> bases-cells.js -> bases.js -> main.js.
    This file runs NO code at load beyond defining one factory, window.__osBasesFactory(deps),
    which main.js calls ONCE and then deletes.
 
@@ -55,6 +55,8 @@
     const { X, app } = deps;
     const T = deps.table || window.__osBasesTable;
     const inv = deps.inv;
+    /* P5 renderers (goal bases-p5); absent = every view renders as a table */
+    const RENDER = { cards: deps.cards || window.__osBasesCards || null, list: deps.list || window.__osBasesList || null };
     const changed = () => { if (typeof deps.changed === "function") try { deps.changed(); } catch (_) {} };
     const views = new Set();
     const icon = n => (typeof deps.icon === "function" ? deps.icon(n) : "");
@@ -101,7 +103,8 @@
         this.errEl = el("div", "bases-error"); this.errEl.hidden = true;
         this.tableHost = el("div", "bases-table-host");
         this.contentEl.append(this.headerBox, this.noticeEl, this.errEl, this.tableHost);
-        this.table = T.create(this.tableHost, {
+        this.kind = "table";
+        this.table = T.create(this.tableHost, this.rOpts = {
           tx,
           fetch: (from, to) => this.fetch(from, to),
           onLink: (p, ev) => { if (typeof deps.open === "function") deps.open(p, ev); },
@@ -120,6 +123,18 @@
           tbx.headerMenu(this, td.dataset.property || "", td);
         });
         views.add(this);
+      }
+      /* goal bases-p5: the renderer follows the view's type — table (bases-table.js), cards (bases-cards.js),
+         list (bases-list.js). kanban (P5a) still renders as a table. Returns true when the renderer was replaced
+         (the caller then sets a fresh result instead of refreshing) */
+      useKind(type) {
+        const k = type === "cards" && RENDER.cards ? "cards" : type === "list" && RENDER.list ? "list" : "table";
+        if (k === this.kind) return false;
+        if (cellx) cellx.closeAll(this);
+        try { this.table.destroy(); } catch (_) {}
+        this.kind = k;
+        this.table = (k === "cards" ? RENDER.cards : k === "list" ? RENDER.list : T).create(this.tableHost, this.rOpts);
+        return true;
       }
       /* the formula editor panel (UI-42) for formula `name` */
       editFormula(name) { if (tbx) tbx.editFormula(this, name); }
@@ -256,6 +271,7 @@
           this.setError(null, first);
           this.q = q;
           if (!this.search) this.fullCount = q.count;
+          if (this.useKind(q.viewType)) first = true;   // another renderer: a fresh set (scroll from the top)
           if (first) { this.table.set(q); if (this.tm) this.tm.set = Math.round(now() - this.t0); } else { this.table.refresh(q); this.table.scrollTop(keepTop); }
           this.paintToolbar();
           if (first) {

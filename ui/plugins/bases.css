@@ -272,3 +272,56 @@ body.theme-light {
 .bases-cell-conflict .modal { position: relative; max-width: 420px; padding: 16px 20px; border-radius: 8px; background: var(--modal-background, var(--background-primary)); border: 1px solid var(--modal-border-color, var(--background-modifier-border)); }
 .bases-cell-conflict .modal-title { font-weight: 600; margin-bottom: 8px; }
 .bases-cell-conflict .modal-button-container { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+/* ---------------------------------------------------------------- cards (goal bases-p5, BASES-UI-24..29)
+   Geometry mirrors bases-cards.js (virtual flow: every card of a layout has the same height):
+   padding/gap 12 px, title block 35 px, one property (label + value) 48 px, cover = ratio × width. */
+.bases-cards-view, .bases-list-view { padding: 0; }
+.bases-flow-head { height: 0; overflow: hidden; }
+.bases-cards-container { background: var(--bases-cards-container-background); width: 100%; }
+.bases-cards-item {
+  box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column;
+  background: var(--bases-cards-background); border-radius: var(--bases-cards-radius);
+  box-shadow: var(--bases-cards-shadow); font-size: var(--bases-cards-font-size);
+  corner-shape: var(--bases-cards-corner-shape);
+}
+.bases-cards-item:hover { box-shadow: var(--bases-cards-shadow-hover); }
+.bases-cards-item.is-loading { background: var(--bases-cards-background); }
+.bases-cards-cover {
+  flex: 0 0 auto; position: relative; overflow: hidden; width: 100%;
+  background-color: var(--bases-cards-cover-background);
+  border-bottom: var(--bases-cards-border-width) solid var(--bases-table-border-color);
+}
+.bases-cards-cover > img.bases-image { display: block; width: 100%; height: 100%; max-width: none; max-height: none; }
+.bases-cards-cover.mod-cover > img.bases-image { object-fit: cover; }
+.bases-cards-cover.mod-contain > img.bases-image { object-fit: contain; }
+.bases-cards-cover.mod-color { border-bottom-color: transparent; }
+.bases-image-blocked.mod-cover { display: block; position: absolute; inset: 0; border: 0; border-radius: 0; padding: 0; }
+.bases-cards-property { flex: 0 0 auto; padding: 0 8px; min-width: 0; }
+.bases-cards-property.mod-title { height: 35px; padding-top: 7px; box-sizing: border-box; cursor: pointer; }
+.bases-cards-property.mod-title .bases-cards-label { display: none; }
+.bases-cards-property.mod-title .bases-cards-line { font-weight: var(--font-semibold, 600); line-height: 24px; height: 24px; color: var(--text-normal); }
+.bases-cards-label { margin-top: 2px; line-height: 20px; height: 20px; font-size: var(--font-ui-smaller, 12px); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bases-cards-line { line-height: 20px; height: 20px; padding-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-normal); }
+.bases-cards-line.mod-empty { color: var(--text-faint); }
+.bases-cards-line.mod-checkbox { display: flex; align-items: center; }
+.bases-cards-line .multi-select-container { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
+.bases-cards-item.mod-muted .bases-cards-property.mod-title .bases-cards-line { color: var(--text-muted); }
+
+/* ---------------------------------------------------------------- list (goal bases-p5, BASES-UI-30) */
+.bases-list-container { width: 100%; }
+.bases-list-item { box-sizing: border-box; font-size: var(--bases-table-font-size); line-height: 24px; overflow: hidden; }
+.bases-list-item-properties { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bases-list-item.mod-indent .bases-list-item-properties { white-space: normal; display: flex; flex-direction: column; }
+.bases-list-item.mod-indent .bases-list-property:not(.mod-first) { height: 24px; padding-left: 22px; margin-left: 5px; border-left: 1px solid var(--indentation-guide-color, var(--bases-table-border-color)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bases-list-property { display: inline; }
+.bases-list-property .list-bullet { display: inline-block; width: 22px; text-align: center; vertical-align: middle; }
+.bases-list-property .list-bullet::after { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--list-marker-color, var(--text-faint)); vertical-align: middle; }
+.bases-list-property .list-number { display: inline-block; min-width: 22px; padding-right: 4px; text-align: right; color: var(--list-marker-color, var(--text-muted)); }
+.bases-list-property .bases-rendered-value { display: inline; }
+.bases-list-property .bases-rendered-value.mod-checkbox input { vertical-align: middle; margin: 0; }
+.bases-list-separator { white-space: pre; color: var(--text-normal); }
+.bases-list-item.mod-muted .internal-link { opacity: 0.75; }
+.bases-cards-container > .bases-group-heading, .bases-list-container > .bases-group-heading {
+  display: flex; align-items: flex-end; gap: 8px; padding: 0 0 6px; box-sizing: border-box;
+}
