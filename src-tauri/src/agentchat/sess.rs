@@ -348,8 +348,12 @@ pub(crate) async fn agentchat_session_delete(v: tauri::State<'_, Vault>, path: S
     if let Some(w) = writer_of(&key.id, &rel) {
         w.close();
     }
-    RUNS.cancel(&rel);
+    // the pending nonces go BEFORE the cancel: the cancel fires the same Stop a waiting request
+    // listens on, and that waiter would remove its own entry first (the count, and the log line
+    // below, would then race to 0). The run cannot act on the dropped request: its Writer is
+    // closed above and the cancel follows at once.
     let dropped = perm::table().drop_session(&key.id, &rel);
+    RUNS.cancel(&rel);
     pmode::modes().drop_session(&key.id, &rel);
     if dropped > 0 {
         eprintln!("[agentchat] delete {rel}: {dropped} pending permission request(s) dropped");

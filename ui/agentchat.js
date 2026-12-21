@@ -476,6 +476,7 @@
     if (s.running) log.appendChild(indicator(s));
     pane.appendChild(log);
     pane.appendChild(inputBox(s));
+    const ta = byId("agc-input"); if (ta) fitInput(ta);   // the box takes its final height BEFORE the log is pinned (a later resize would move the log under the pointer)
     log.scrollTop = keepTop != null ? keepTop : log.scrollHeight;
   }
 
@@ -647,7 +648,6 @@
     ta.placeholder = s.items.length ? tr("agc-input-ph", "Ask the agent…") : tr("agc-input-ph-new", "Ask anything about your notes…");
     ta.value = s.draft || "";
     ta.oninput = () => { s.draft = ta.value; fitInput(ta); };
-    requestAnimationFrame(() => fitInput(ta));
     ta.onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); s.draft = ""; send(); } };
     f.appendChild(ta);
     if (pop) f.appendChild(popover(pop, s));
