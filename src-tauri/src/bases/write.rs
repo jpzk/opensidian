@@ -953,13 +953,9 @@ pub fn apply(src: &str, ops: &[EditOp]) -> Result<String, WriteError> {
     Ok(out)
 }
 
-/// apply `ops` to the `nth` ```` ```base ```` fence of a note (BASES-FMT-43):
-/// only the fence's inner lines change
-pub fn apply_fence(md: &str, nth: usize, ops: &[EditOp]) -> Result<String, WriteError> {
-    let crlf = md.contains("\r\n");
-    let eol = if crlf { "\r\n" } else { "\n" };
-    let norm = md.replace("\r\n", "\n");
-    let lines: Vec<&str> = norm.split('\n').collect();
+/// the (open, close) line indexes of the `nth` ```` ```base ```` fence of
+/// `lines` (an unclosed fence ends the scan)
+fn fence_span(lines: &[&str], nth: usize) -> Option<(usize, usize)> {
     let mut k = 0usize;
     let mut i = 0usize;
     while i < lines.len() {
@@ -971,21 +967,41 @@ pub fn apply_fence(md: &str, nth: usize, ops: &[EditOp]) -> Result<String, Write
         }
         let info = l.trim_start_matches(fence.chars().next().unwrap()).trim();
         let close = (i + 1..lines.len()).find(|&j| lines[j].trim_start().starts_with(fence) && lines[j].trim().trim_start_matches(fence.chars().next().unwrap()).is_empty());
-        let Some(j) = close else { break };
+        let j = close?;
         if info == "base" {
             if k == nth {
-                let inner: String = lines[i + 1..j].iter().map(|l| format!("{l}\n")).collect();
-                let out = apply(&inner, ops)?;
-                let mut o: Vec<String> = lines[..=i].iter().map(|s| s.to_string()).collect();
-                o.extend(out.strip_suffix('\n').unwrap_or(&out).split('\n').filter(|_| !out.is_empty()).map(str::to_string));
-                o.extend(lines[j..].iter().map(|s| s.to_string()));
-                return Ok(o.join(eol));
+                return Some((i, j));
             }
             k += 1;
         }
         i = j + 1;
     }
-    Err(WriteError::Dropped(format!("base block {nth} not found")))
+    None
+}
+
+/// the source of the `nth` ```` ```base ```` fence of a note (BASES-FMT-43 /
+/// UI-32): its inner lines, each ended by `\n`; None when there is no such fence
+pub fn fence_src(md: &str, nth: usize) -> Option<String> {
+    let norm = md.replace("\r\n", "\n");
+    let lines: Vec<&str> = norm.split('\n').collect();
+    let (i, j) = fence_span(&lines, nth)?;
+    Some(lines[i + 1..j].iter().map(|l| format!("{l}\n")).collect())
+}
+
+/// apply `ops` to the `nth` ```` ```base ```` fence of a note (BASES-FMT-43):
+/// only the fence's inner lines change
+pub fn apply_fence(md: &str, nth: usize, ops: &[EditOp]) -> Result<String, WriteError> {
+    let crlf = md.contains("\r\n");
+    let eol = if crlf { "\r\n" } else { "\n" };
+    let norm = md.replace("\r\n", "\n");
+    let lines: Vec<&str> = norm.split('\n').collect();
+    let Some((i, j)) = fence_span(&lines, nth) else { return Err(WriteError::Dropped(format!("base block {nth} not found"))) };
+    let inner: String = lines[i + 1..j].iter().map(|l| format!("{l}\n")).collect();
+    let out = apply(&inner, ops)?;
+    let mut o: Vec<String> = lines[..=i].iter().map(|s| s.to_string()).collect();
+    o.extend(out.strip_suffix('\n').unwrap_or(&out).split('\n').filter(|_| !out.is_empty()).map(str::to_string));
+    o.extend(lines[j..].iter().map(|s| s.to_string()));
+    Ok(o.join(eol))
 }
 
 /// the raw text of the key at the start of `raw` (`key: …`), when it reads

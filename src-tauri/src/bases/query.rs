@@ -381,6 +381,70 @@ pub struct Rendered {
     pub kinds: HashMap<String, Vec<Cell>>,
     /// number of result rows (after limit)
     pub count: usize,
+    /// cards view with an `image:` property: the cover of each row (BASES-UI-27)
+    pub covers: HashMap<String, Cover>,
+}
+
+/// a card cover by value kind (BASES-UI-27). Text only: the host decides
+/// what may load (§3 D-1: a remote source stays a placeholder until consent).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cover {
+    /// missing / unresolvable value: the blank placeholder
+    None,
+    /// `#rgb`, `#rrggbb`, `#rrggbbaa` (or `#rgba`): a colour fill
+    Color(String),
+    /// a vault image file the value links to (resolved path)
+    Vault(String),
+    /// a source the vault cannot resolve: a URL or an `image()` source text
+    Src(String),
+}
+
+const IMAGE_EXTS: [&str; 9] = ["png", "jpg", "jpeg", "gif", "bmp", "svg", "webp", "avif", "ico"];
+
+fn is_image_path(p: &str) -> bool {
+    p.rsplit_once('.').map(|(_, e)| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str())).unwrap_or(false)
+}
+
+fn is_hex_color(s: &str) -> bool {
+    s.strip_prefix('#').is_some_and(|h| matches!(h.len(), 3 | 4 | 6 | 8) && h.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// the cover of one row's image-property value: the first list member counts
+pub fn cover_of(t: &FileTable, row: &str, v: &Value) -> Cover {
+    let link = |target: &str| -> Cover {
+        let tg = target.trim();
+        let low = tg.to_ascii_lowercase();
+        if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("//") {
+            return Cover::Src(tg.to_string());
+        }
+        match t.resolve_path(tg, row) {
+            Some(p) if is_image_path(&p) => Cover::Vault(p),
+            Some(_) => Cover::None,
+            // a scheme the vault cannot resolve (file:, data:, …): the host classifies and blocks it
+            None if tg.split_once(':').is_some_and(|(s, _)| s.len() > 1 && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))) => Cover::Src(tg.to_string()),
+            None => Cover::None,
+        }
+    };
+    match v {
+        Value::List(l) => l.first().map(|x| cover_of(t, row, x)).unwrap_or(Cover::None),
+        Value::Link(l) => link(&l.target),
+        Value::File(p) => link(p),
+        Value::Image(s) | Value::Url(s) => {
+            let st = s.trim();
+            if st.is_empty() { return Cover::None; }
+            match link(st) {
+                Cover::None if !is_image_path(st) || st.contains(':') => Cover::Src(st.to_string()),
+                c => c,
+            }
+        }
+        Value::Str(s) => {
+            let st = s.trim();
+            if is_hex_color(st) { return Cover::Color(st.to_string()); }
+            if st.is_empty() { return Cover::None; }
+            link(st)
+        }
+        _ => Cover::None,
+    }
 }
 
 pub fn count_text(n: usize) -> String { if n == 1 { "1 result".into() } else { format!("{n} results") } }
@@ -548,7 +612,14 @@ fn run_rows(q: &Q, def: &BaseDef, view: &View, rows: Vec<&str>, tz: &TimeZone, s
     let mut cells: Vec<(String, Vec<Value>, Vec<String>)> = Vec::new();
     let mut kinds: HashMap<String, Vec<Cell>> = HashMap::with_capacity(rows.len());
     let mut errs: Vec<usize> = Vec::new();
+    let cover_prop = view.layout.image.as_deref().filter(|_| view.kind == "cards");
+    let mut covers: HashMap<String, Cover> = HashMap::new();
     for p in &rows {
+        if let Some(ip) = cover_prop {
+            let mut ev = q.ev(p);
+            let c = q.prop(&mut ev, ip).map(|v| cover_of(t, p, &v)).unwrap_or(Cover::None);
+            covers.insert(p.to_string(), c);
+        }
         let mut ev = q.ev(p);
         let mut vals = Vec::new();
         let mut txt = Vec::new();
@@ -632,7 +703,7 @@ fn run_rows(q: &Q, def: &BaseDef, view: &View, rows: Vec<&str>, tz: &TimeZone, s
             if summarise { lines.push(Line::Summary(summary_row(&q, def, view, &columns, &cells.iter().collect::<Vec<_>>()))); }
         }
     }
-    Ok(Rendered { headers, columns, lines, kinds, count })
+    Ok(Rendered { headers, columns, lines, kinds, count, covers })
 }
 
 /// The cell model of one rendered cell (SPEC §4.3). Text stays the source of

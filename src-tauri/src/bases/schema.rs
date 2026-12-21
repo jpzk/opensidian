@@ -43,6 +43,21 @@ pub struct View {
     pub column_size: Vec<(String, f64)>,
     /// [1.15.0] groupOrder: listed group keys (None = the null group)
     pub group_order: Option<Vec<Option<String>>>,
+    /// cards / list settings (BASES-UI-25/28/30, FMT-48); only what the file says
+    pub layout: Layout,
+}
+
+/// cards / list view keys as written (None = not set: the UI shows the default)
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Layout {
+    /// cards `image:` property id (normalised)
+    pub image: Option<String>,
+    pub image_fit: Option<String>,
+    pub image_aspect_ratio: Option<f64>,
+    pub card_size: Option<f64>,
+    pub markers: Option<String>,
+    pub indent_properties: Option<bool>,
+    pub separator: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -92,7 +107,7 @@ fn object_entries(n: &Node) -> Vec<(String, &Node)> {
 
 pub fn default_view() -> View {
     View { name: "Table".into(), kind: "table".into(), order: Vec::new(), sort: Vec::new(), group_by: None, limit: None,
-        filters: None, summaries: Vec::new(), column_size: Vec::new(), group_order: None }
+        filters: None, summaries: Vec::new(), column_size: Vec::new(), group_order: None, layout: Layout::default() }
 }
 
 pub fn parse_base(src: &str) -> Result<BaseDef, BaseError> {
@@ -226,6 +241,7 @@ fn parse_view(n: &Node, idx: usize, notices: &mut Vec<String>) -> Result<View, B
     if let Some(Yaml::Seq(items)) = n.get("groupOrder").map(|x| &x.v) {
         v.group_order = Some(items.iter().map(|it| match &it.v { Yaml::Null => None, _ => Some(scalar_text(it).unwrap_or_default()) }).collect());
     }
+    v.layout = parse_layout(n);
     Ok(v)
 }
 
@@ -265,6 +281,22 @@ fn filter_obj(f: &Node, m: &[(Node, Node)], notices: &mut Vec<String>, depth: us
         }
     }
     Ok(match op.as_str() { "and" => Filter::And(out), "or" => Filter::Or(out), _ => Filter::Not(out) })
+}
+
+/// the cards / list keys of a view node; a wrong-typed value reads as unset
+/// (the UI then shows the default; the bytes are kept)
+fn parse_layout(n: &Node) -> Layout {
+    let num = |k: &str| match n.get(k).map(|x| &x.v) { Some(Yaml::Num(x)) if x.is_finite() && *x > 0.0 => Some(*x), _ => None };
+    let text = |k: &str| match n.get(k).map(|x| &x.v) { Some(Yaml::Str(s)) => Some(s.clone()), _ => None };
+    Layout {
+        image: text("image").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).map(|s| norm_id(&s)),
+        image_fit: text("imageFit").filter(|s| s == "cover" || s == "contain"),
+        image_aspect_ratio: num("imageAspectRatio"),
+        card_size: num("cardSize"),
+        markers: text("markers").filter(|s| matches!(s.as_str(), "bullet" | "number" | "none")),
+        indent_properties: match n.get("indentProperties").map(|x| &x.v) { Some(Yaml::Bool(b)) => Some(*b), _ => None },
+        separator: n.get("separator").and_then(scalar_text),
+    }
 }
 
 #[cfg(test)]
