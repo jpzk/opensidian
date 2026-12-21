@@ -26,6 +26,7 @@ use crate::canvas;
 use crate::embeds::WebEmbeds;
 use crate::filehist;
 use crate::table;
+use opensidian_core::bases::cmdedit::{convert_item, formula_check};
 
 /// create_note collision (the desktop EXISTS string the UI matches)
 pub const EXISTS: &str = "exists";
@@ -35,6 +36,8 @@ pub const TRASH_DIR: &str = ".trash";
 pub const CFG_FILE: &str = "opensidian.json";
 /// R28.1 the layout, in Obsidian's own file inside the vault
 pub const WS_FILE: &str = ".obsidian/workspace.json";
+/// bases_cell: the disk is not the bytes the cell commit read (desktop CELL_CONFLICT)
+pub const BASES_CELL_CONFLICT: &str = "conflict";
 
 /// The note an empty browser vault starts with (Backend::open).
 pub const WELCOME_PATH: &str = "Welcome.md";
@@ -89,6 +92,8 @@ pub struct Backend {
     cfg_store: Option<Box<dyn Vault>>,
     /// OS file drops staged by the shim (drop_stage), consumed by attach_files / drop_into
     drops: crate::drop::Drops,
+    /// Bases P6: open-base handles + the vault snapshot the queries run on (crate::bases)
+    bases: crate::bases::Bases,
 }
 
 /// desktop main.rs LS: the key of the per-vault records in the machine settings
@@ -166,7 +171,7 @@ impl Backend {
             let _ = vault.write(WELCOME_PATH, WELCOME.as_bytes()).await;
         }
         let ix = Index::build_from(&*vault).await;
-        Backend { vault, label: label.to_string(), index: RefCell::new(ix), changed: RefCell::default(), cfg: RefCell::new(json!({})), cfg_store: None, drops: Default::default() }
+        Backend { vault, label: label.to_string(), index: RefCell::new(ix), changed: RefCell::default(), cfg: RefCell::new(json!({})), cfg_store: None, drops: Default::default(), bases: Default::default() }
     }
 
     /// Re-walk the vault (after an import replaced its files).
@@ -264,6 +269,12 @@ impl Backend {
     }
 
     pub fn vault(&self) -> &dyn Vault {
+        &*self.vault
+    }
+
+    /// the vault this backend serves (unit tests read the bytes a command wrote)
+    #[cfg(test)]
+    pub fn vault_ref(&self) -> &dyn Vault {
         &*self.vault
     }
 
@@ -947,8 +958,119 @@ impl Backend {
                 Ok(json!({ "path": path, "ts_ms": ts_ms }))
             }
             "filehist_clear" => self.hist_on().await?.clear().await.map(|_| Value::Null),
+            // Bases P6 (crate::bases): the 19 desktop bases_* commands, one implementation with the desktop (core bases)
+            "bases_cell" | "bases_close" | "bases_create" | "bases_csv" | "bases_csv_export" | "bases_edit" | "bases_filter_convert" | "bases_filter_rows" | "bases_formula_check" | "bases_list" | "bases_net_get" | "bases_net_set" | "bases_new_item" | "bases_open" | "bases_open_src" | "bases_query" | "bases_summary_preview" | "bases_view_conf" | "bases_warm" => self.bases_call(cmd, args).await,
             _ => Err(format!("not implemented on web yet: {cmd}")),
         }
+    }
+
+    /// Bases P6: the bases_* commands (crate::bases over this vault; desktop main.rs wrappers).
+    /// `tz` = the UI's Intl zone (UTC when absent, as on the desktop); D-1: remote_ok is always
+    /// false on the web (no consent dialog, no grant).
+    async fn bases_call(&self, cmd: &str, args: &Value) -> Result<Value, String> {
+        let v = &*self.vault;
+        let b = &self.bases;
+        let s = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
+        let n = |k: &str| args.get(k).and_then(Value::as_u64);
+        let handle = || n("handle").ok_or_else(|| "missing number argument `handle`".to_string());
+        let tz = s("tz").unwrap_or_else(|| "UTC".to_string());
+        let now_ms = clock::now_ms() as f64;
+        let (view, search, this) = (s("view"), s("search"), s("this"));
+        let ask = |h: u64, from: usize, to: usize, fresh: bool| crate::bases::Ask {
+            handle: h,
+            view: view.as_deref(),
+            this: this.as_deref(),
+            from,
+            to,
+            search: search.as_deref().unwrap_or(""),
+            tz: &tz,
+            fresh,
+            now_ms,
+            remote_ok: false,
+        };
+        match cmd {
+            "bases_open" | "bases_open_src" => {
+                let mut j = if cmd == "bases_open" {
+                    b.open(v, arg(args, "path")?, n("handle")).await?
+                } else {
+                    b.open_src(v, arg(args, "path")?, ix_arg(args, "nth")?, n("handle")).await?
+                };
+                if let (Some(from), Some(to), true) = (opt_ix(args, "from"), opt_ix(args, "to"), j["error"].is_null()) {
+                    let h = j["handle"].as_u64().unwrap_or(0);
+                    let a = crate::bases::Ask { this: None, search: "", ..ask(h, from, to, true) };
+                    j["q"] = match b.query(v, &a).await {
+                        Ok(q) => q,
+                        Err(e) => json!({ "qerr": e }),
+                    };
+                }
+                Ok(j)
+            }
+            "bases_query" => {
+                let a = ask(handle()?, ix_arg(args, "from")?, ix_arg(args, "to")?, args.get("fresh").and_then(Value::as_bool).unwrap_or(false));
+                b.query(v, &a).await
+            }
+            "bases_warm" => Ok(b.warm(v, &tz, now_ms, args.get("rescan").and_then(Value::as_bool).unwrap_or(false)).await),
+            "bases_net_get" => Ok(json!({ "granted": false, "allowed": false, "remoteMedia": false })),
+            "bases_net_set" => {
+                flag(args, "on")?;
+                Ok(json!(false))
+            }
+            "bases_list" => Ok(json!(crate::bases::Bases::list(v).await)),
+            "bases_create" => Ok(json!(crate::bases::Bases::create(v, s("folder").as_deref().unwrap_or("")).await?)),
+            "bases_edit" => b.edit(v, handle()?, args.get("op").unwrap_or(&Value::Null)).await,
+            "bases_filter_rows" => b.filter_rows(v, handle()?, ix_arg(args, "index")?).await,
+            "bases_filter_convert" => convert_item(args.get("item").unwrap_or(&Value::Null), &crate::bases::types_of(v).await),
+            "bases_formula_check" => Ok(formula_check(arg(args, "expr")?)),
+            "bases_view_conf" => b.conf(v, handle()?, view.as_deref(), &tz, now_ms).await,
+            "bases_summary_preview" => b.summary_preview(v, handle()?, view.as_deref(), arg(args, "col")?, &tz, now_ms).await,
+            "bases_csv" => {
+                let a = crate::bases::Ask { this: None, ..ask(handle()?, 0, 0, false) };
+                b.csv(v, &a, args.get("tsv").and_then(Value::as_bool).unwrap_or(false)).await
+            }
+            "bases_csv_export" => {
+                let a = crate::bases::Ask { this: None, ..ask(handle()?, 0, 0, false) };
+                let p = b.csv_export(v, &a).await?;
+                Ok(p)
+            }
+            "bases_new_item" => {
+                let j = b.new_item(v, handle()?, ix_arg(args, "index")?, s("name").as_deref(), s("fallback").as_deref().unwrap_or("")).await?;
+                if let Some(p) = j["path"].as_str().and_then(|p| p.strip_suffix(".md")) {
+                    let text = self.vault.read_string(&format!("{p}.md")).await.unwrap_or_default();
+                    self.index.borrow_mut().upsert(p, &text);
+                    self.mark_written(p, false);
+                }
+                Ok(j)
+            }
+            "bases_close" => {
+                b.close(handle()?);
+                Ok(Value::Null)
+            }
+            "bases_cell" => self.bases_cell(arg(args, "name")?, arg(args, "expect")?, arg(args, "content")?).await,
+            _ => Err(format!("not implemented on web yet: {cmd}")),
+        }
+    }
+
+    /// Bases P4 (SEM-17/39, desktop bases_cell_in): write the note only over the exact bytes the
+    /// cell commit read; anything else on disk = "conflict", nothing written; content == expect =
+    /// 0 bytes, no write.
+    async fn bases_cell(&self, name: &str, expect: &str, content: &str) -> Result<Value, String> {
+        let (n, p) = note_path(name)?;
+        let disk = match self.vault.stat(&p).await {
+            Ok(Some(m)) if !m.is_dir && m.size <= MAX_NOTE_BYTES => self.vault.read(&p).await.ok(),
+            _ => None,
+        };
+        if disk.as_deref() != Some(expect.as_bytes()) {
+            return Err(BASES_CELL_CONFLICT.into());
+        }
+        if content == expect {
+            return Ok(json!({ "bytes": 0, "stamp": Value::Null }));
+        }
+        let existed = self.index.borrow().content(&n).is_some();
+        self.vault.write(&p, content.as_bytes()).await.map_err(|e| e.to_string())?;
+        self.hist_saved(&p).await;
+        self.index.borrow_mut().upsert(&n, content);
+        self.mark_written(&n, existed);
+        Ok(json!({ "bytes": content.len(), "stamp": Value::Null }))
     }
 
     /// R34.1 the MOVE only (no inbound link is touched); returns the blast radius

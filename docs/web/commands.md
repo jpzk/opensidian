@@ -214,25 +214,25 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 245 lines. 24
 - `agent_revoke` -> stub
 - `agent_activity` -> stub
 - `agent_set` -> stub
-- `bases_cell` -> stub
-- `bases_close` -> stub
-- `bases_create` -> stub
-- `bases_csv` -> stub
-- `bases_csv_export` -> stub
-- `bases_edit` -> stub
-- `bases_filter_convert` -> stub
-- `bases_filter_rows` -> stub
-- `bases_formula_check` -> stub
-- `bases_list` -> stub
-- `bases_net_get` -> stub
-- `bases_net_set` -> stub
-- `bases_new_item` -> stub
-- `bases_open` -> stub
-- `bases_open_src` -> stub
-- `bases_query` -> stub
-- `bases_summary_preview` -> stub
-- `bases_view_conf` -> stub
-- `bases_warm` -> stub
+- `bases_cell` -> vault
+- `bases_close` -> vault
+- `bases_create` -> vault
+- `bases_csv` -> vault
+- `bases_csv_export` -> vault
+- `bases_edit` -> vault
+- `bases_filter_convert` -> vault
+- `bases_filter_rows` -> vault
+- `bases_formula_check` -> core
+- `bases_list` -> vault
+- `bases_net_get` -> vault
+- `bases_net_set` -> vault
+- `bases_new_item` -> vault
+- `bases_open` -> vault
+- `bases_open_src` -> vault
+- `bases_query` -> vault
+- `bases_summary_preview` -> vault
+- `bases_view_conf` -> vault
+- `bases_warm` -> vault
 - `copy_file` -> stub
 - `excal_font` -> stub
 - `explorer_times` -> stub
@@ -280,10 +280,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 245 lines. 24
 
 ## Totals
 
-- core: 85
-- vault: 23
+- core: 86
+- vault: 41
 - stub (noop): 25
-- stub: 108
+- stub: 89
 
 ## UI on web
 
