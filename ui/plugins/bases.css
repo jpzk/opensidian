@@ -338,11 +338,11 @@ body.theme-light {
 .bases-embed .bases-table-host { display: block; }
 .bases-embed .bases-view.is-embedded { flex: none; height: auto; min-height: 0; overflow-x: auto; overflow-y: hidden; border: 0; border-radius: 0; padding: 0; }
 .bases-embed .is-embedded .bases-thead, .bases-embed .is-embedded .bases-table-summary { position: static; }
+/* goal bases-p5 UI-33: "Edit this block" (</>) = the last toolbar item of a fence embed, always visible (stock e00) */
 .bases-embed .edit-block-button {
-  position: absolute; top: 6px; inset-inline-end: 6px; z-index: 3; display: none; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border-radius: 4px; color: var(--text-muted); cursor: pointer; background: var(--background-primary);
+  display: inline-flex; flex: none; align-items: center; justify-content: center; margin-inline-start: 4px;
+  width: 26px; height: 26px; border-radius: 4px; color: var(--text-muted); cursor: pointer;
 }
 .bases-embed .edit-block-button svg { width: 16px; height: 16px; }
-.bases-embed:hover .edit-block-button, .bases-embed .edit-block-button:focus-visible { display: inline-flex; }
-.bases-embed .edit-block-button:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.bases-embed .edit-block-button:hover, .bases-embed .edit-block-button:focus-visible { color: var(--text-normal); background: var(--background-modifier-hover); }
 .bases-embed.is-cut { min-height: 0; border: 0; margin: 0; }

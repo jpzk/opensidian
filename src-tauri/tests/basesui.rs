@@ -1280,6 +1280,7 @@ await test("```base fence embed: bases_open_src(host, nth), this = host note, to
   ok(qs.length >= 1 && qs.every(q => q[1].this === "n/h.md"), "this = host note on every query " + JSON.stringify(qs.map(q => q[1].this)));
   const eb = hostEl.byClass("edit-block-button")[0];
   ok(eb && eb.getAttribute("aria-label") === "Edit this block", "Edit this block button");
+  { const tb = hostEl.byClass("bases-toolbar")[0], k = tb ? tb.children : []; ok(eb.parentNode === tb && k[k.length - 1] === eb, "Edit this block is the toolbar's last item (stock e00: always shown after New, not a hover overlay)"); }
   eb.fire("mousedown"); eq(edits, [1], "Edit this block puts the caret into the fence (editor.js Ed.cbEditBlock)");
   eb.getBoundingClientRect = () => ({ x: 600, y: 40, width: 24, height: 24 });
   const c = B.census();

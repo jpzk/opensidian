@@ -190,6 +190,8 @@
           b.addEventListener("click", go);
           b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
         }
+        // goal bases-p5 UI-33 (stock e00): a fence embed's "Edit this block" (</>) is the toolbar's LAST item, always shown
+        if (this.editBtn) tb.appendChild(this.editBtn);
       }
       viewLabel() { return (this.q && this.q.view) || this.viewName || tx("bases-view-default", "View"); }
       /* BASES-UI-14: the toolbar count keeps the UNFILTERED view count while a search is active */
@@ -519,7 +521,7 @@
           const go = e => { e.preventDefault(); e.stopPropagation(); try { o.editBlock(); } catch (x) { console.error("[bases] edit block:", x); } };
           b.addEventListener("mousedown", go);
           b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") go(e); });
-          hostEl.appendChild(b);
+          this.toolbar.appendChild(b);   // in the toolbar row after New (stock e00), not a hover overlay
           this.editBtn = b;
         }
       }
