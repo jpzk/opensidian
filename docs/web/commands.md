@@ -214,25 +214,25 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 245 lines. 24
 - `agent_revoke` -> stub
 - `agent_activity` -> stub
 - `agent_set` -> stub
-- `bases_cell` -> stub
-- `bases_close` -> stub
-- `bases_create` -> stub
-- `bases_csv` -> stub
-- `bases_csv_export` -> stub
-- `bases_edit` -> stub
-- `bases_filter_convert` -> stub
-- `bases_filter_rows` -> stub
-- `bases_formula_check` -> stub
-- `bases_list` -> stub
-- `bases_net_get` -> stub
-- `bases_net_set` -> stub
-- `bases_new_item` -> stub
-- `bases_open` -> stub
-- `bases_open_src` -> stub
-- `bases_query` -> stub
-- `bases_summary_preview` -> stub
-- `bases_view_conf` -> stub
-- `bases_warm` -> stub
+- `bases_cell` -> vault
+- `bases_close` -> vault
+- `bases_create` -> vault
+- `bases_csv` -> vault
+- `bases_csv_export` -> vault
+- `bases_edit` -> vault
+- `bases_filter_convert` -> vault
+- `bases_filter_rows` -> vault
+- `bases_formula_check` -> core
+- `bases_list` -> vault
+- `bases_net_get` -> vault
+- `bases_net_set` -> vault
+- `bases_new_item` -> vault
+- `bases_open` -> vault
+- `bases_open_src` -> vault
+- `bases_query` -> vault
+- `bases_summary_preview` -> vault
+- `bases_view_conf` -> vault
+- `bases_warm` -> vault
 - `copy_file` -> stub
 - `excal_font` -> stub
 - `explorer_times` -> stub
@@ -280,10 +280,10 @@ Count note: `grep -cF '#[tauri::command' src-tauri/src/**` reports 245 lines. 24
 
 ## Totals
 
-- core: 85
-- vault: 23
+- core: 86
+- vault: 41
 - stub (noop): 25
-- stub: 108
+- stub: 89
 
 ## UI on web
 
@@ -315,3 +315,4 @@ Native init scripts the web build does not have (no command involved):
 Not tauri commands (no desktop twin), so not counted above:
 
 - drop_into {dir, ticket}: an OS file drop on a file-explorer folder row lands the staged files in that folder (web-drop, `docs/web/drop.md`). Its staging half is the wasm export `drop_stage`; `attach_files` consumes the same tickets for the editor and canvas.
+- bases_selftest {prefix?}: DEBUG BUILDS ONLY (`scripts/web-build.sh --debug`; `#[cfg(debug_assertions)]`, absent from release). Runs the Bases §6.1 conformance runner (`opensidian_core::bases::corpus`, the same code as the desktop `tests/bases_corpus.rs`) in the browser over the corpus that `crates/web/build.rs` embeds (`tests/bases_corpus`: INDEX, vault, `cases/0*`, `overrides/0*`). `prefix` "0" (default) = the 124 fmt cases (SPEC §5 P6 acceptance 2). Returns `{total, passed, failed: [{id, diff}], files}`.

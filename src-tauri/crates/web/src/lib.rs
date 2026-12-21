@@ -20,11 +20,14 @@
 #![deny(unused_must_use)]
 
 pub mod backend;
+pub mod bases;
 pub mod canvas;
 pub mod drop;
 pub mod embeds;
 pub mod filehist;
 pub mod table;
+#[cfg(debug_assertions)]
+pub mod selftest;
 #[cfg(target_arch = "wasm32")]
 mod opfs;
 

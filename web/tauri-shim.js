@@ -86,7 +86,10 @@
   function external(c) {      // also the entry point for an import that replaced files (window.__OS_WEB)
     applying = applying.then(() => ready).then(m => m.reindex()).then(() => {
       const p = JSON.parse(c), arr = k => Array.isArray(p[k]) ? p[k] : [];
-      return emit("vault-changed", { added: arr("added"), removed: arr("removed"), modified: arr("modified"), renamed: arr("renamed") });
+      // files: non-note paths (.base, csv) like the desktop watcher's Change.files (Bases P6 §4.5)
+      const f = p.files && typeof p.files === "object" ? p.files : {}, fa = k => Array.isArray(f[k]) ? f[k] : [];
+      return emit("vault-changed", { added: arr("added"), removed: arr("removed"), modified: arr("modified"), renamed: arr("renamed"),
+        files: { added: fa("added"), removed: fa("removed"), modified: fa("modified"), renamed: fa("renamed") } });
     })
       .catch(e => console.error("[web] vault-changed:", e));
     return applying;

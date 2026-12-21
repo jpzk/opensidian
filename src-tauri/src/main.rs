@@ -2438,10 +2438,11 @@ async fn bases_csv_export(app: tauri::AppHandle, win: tauri::Window, handle: u64
 
 /// Bases P3 (D-6, BASES-SEM-31): without `name` the New popover's plan {folder, content};
 /// with `name` (the user confirmed) the note is created O_EXCL and {path} returned.
+/// `column` = `{"v": value}`: a Kanban column create (SEM-30, goal bases-p5a).
 #[tauri::command]
-fn bases_new_item(v: State<Vault>, handle: u64, index: usize, name: Option<String>, fallback: Option<String>) -> Result<serde_json::Value, String> {
+fn bases_new_item(v: State<Vault>, handle: u64, index: usize, name: Option<String>, fallback: Option<String>, column: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    basescmd::edit::new_item(&root, handle, index, name.as_deref(), fallback.as_deref().unwrap_or(""))
+    basescmd::edit::new_item(&root, handle, index, name.as_deref(), fallback.as_deref().unwrap_or(""), column.as_ref())
 }
 
 /// Bases P2: the leaf showing a base closed — drop its handle and cached result.
@@ -14080,6 +14081,42 @@ mod tests {
         assert!(move_note_in(&root, &mut ix, "A", "A").is_err());
         assert_eq!(fs::read_to_string(root.join("A.md")).unwrap(), "the note being renamed");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// goal bases-p5a (BASES-SEM-28, bases-sec drop-escape): a Kanban card drop on a
+    /// file.folder column is move_note(<path>, <column folder>/<name>). It cannot leave
+    /// the vault (`..`, absolute), cannot go through a symlinked folder, never lands on an
+    /// existing name; the refused source keeps its bytes. A good drop keeps the bytes.
+    #[cfg(unix)]
+    #[test]
+    fn bases_kanban_drop_move_confined() {
+        let root = r34_vault("kbdrop");
+        let out = root.with_extension("outside");
+        let _ = fs::remove_dir_all(&out);
+        fs::create_dir_all(&out).unwrap();
+        fs::create_dir_all(root.join("KB/a")).unwrap();
+        fs::create_dir_all(root.join("KB/b")).unwrap();
+        let body = "---\nstatus: todo\r\n---\nbody\n";
+        fs::write(root.join("KB/a/k01.md"), body).unwrap();
+        fs::write(root.join("KB/b/k02.md"), "PRECIOUS").unwrap();
+        fs::copy(root.join("KB/b/k02.md"), root.join("KB/a/k02.md")).unwrap();
+        std::os::unix::fs::symlink(&out, root.join("KB/link")).unwrap();
+        let mut ix = Index::build(&root);
+        for bad in ["../x/k01", "/tmp/k01", "KB/../../k01", "KB/link/k01"] {
+            assert!(move_note_in(&root, &mut ix, "KB/a/k01", bad).is_err(), "{bad}");
+        }
+        assert_eq!(fs::read_dir(&out).unwrap().count(), 0, "nothing landed outside the vault");
+        assert_eq!(move_note_in(&root, &mut ix, "KB/a/k02", "KB/b/k02").unwrap_err(), "target exists");
+        assert_eq!(fs::read_to_string(root.join("KB/b/k02.md")).unwrap(), "PRECIOUS");
+        assert_eq!(fs::read_to_string(root.join("KB/a/k01.md")).unwrap(), body);
+        move_note_in(&root, &mut ix, "KB/a/k01", "KB/b/k01").unwrap();
+        assert_eq!(fs::read_to_string(root.join("KB/b/k01.md")).unwrap(), body, "bytes unchanged (BOM/CRLF kept)");
+        assert!(!root.join("KB/a/k01.md").exists());
+        // undo = the same move back
+        move_note_in(&root, &mut ix, "KB/b/k01", "KB/a/k01").unwrap();
+        assert_eq!(fs::read_to_string(root.join("KB/a/k01.md")).unwrap(), body);
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&out);
     }
 
     /// R34.3: zero inbound links => (0, 0) => Obsidian shows NO modal. The
