@@ -3353,6 +3353,13 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
                     color: var(--text-on-accent, var(--bg-base)) }
 #pdfbtns button:focus { box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
 #pdfbtns button:disabled { opacity: 0.6; cursor: default }
+/* #642 SOLARIZED DECORATION SURFACES — the operator's exact colours ("A – softer", about 45% less contrast
+   than the generic flat step): ribbon = the darker value, window / file browser / right sidebar = the lighter one.
+   Solarized's own theme.css is the pinned upstream file (byte-for-byte, sha256 in builtins.rs), so the palette
+   lives here, ahead of the #641 block, which stays free of colour literals and only consumes these variables.
+   The card keeps the theme's note surface (base03 / base3); borders and text are untouched. */
+:root[data-vtheme$=":Solarized"] > body { --os-sol-deco-ribbon: #00222b; --os-sol-deco-window: #002630 }
+:root[data-vtheme$=":Solarized"] > body.theme-light { --os-sol-deco-ribbon: #e6dfce; --os-sol-deco-window: #efe8d6 }
 /* ===== #641 NEW DECORATION — the "inset panel" (jpzk/opensidian#641, mockups m1..m4).
    The ribbon, the file browser and the right sidebar stay FLAT on the window background; every editor
    pane (its tab strip, view header and content) sits on it as a ROUNDED CARD:
@@ -3403,12 +3410,10 @@ body.os-deco-flat :is(#side, #rside) { background-color: var(--os-deco-window) }
 /* the window controls block (#wframe, 140x32 top right) continues the tab strip, which on a flat theme is the
    pre-step window colour: follow the stepped window instead, or it reads as a lighter patch. A bridged --titlebar-bg still wins. */
 body.os-deco-flat #wframe { background: var(--titlebar-bg, var(--os-deco-window)) }
-/* #642 Solarized only (operator: "reduce the contrast between the sidebars and the main content ~30%"): a smaller
-   step toward black for the window / file browser / right sidebar and the ribbon, so the CIEDE2000 distance of each
-   to the unchanged card is ~0.70x the generic flat step (light 90%/94% -> 93%/95.5%, dark 80%/82% -> 86%/88%);
-   ribbon < browser < card stays ordered. Backgrounds only: borders, text and the card keep the theme's values. */
-:root[data-vtheme$=":Solarized"] > body.os-deco-flat { --os-deco-flat-mix: 86%; --os-deco-ribbon-mix: 88% }
-:root[data-vtheme$=":Solarized"] > body.os-deco-flat.theme-light { --os-deco-flat-mix: 93%; --os-deco-ribbon-mix: 95.5% }
+/* #642 Solarized only (operator's exact values, see the SOLARIZED DECORATION SURFACES palette above the block):
+   the window, the file browser, the right sidebar and the ribbon take the Solarized palette instead of the
+   generic flat step; ribbon < browser < card stays ordered. Backgrounds only: borders, text and the card keep the theme's values. */
+:root[data-vtheme$=":Solarized"] > body.os-deco-flat { --os-deco-window: var(--os-sol-deco-window); --os-deco-ribbon: var(--os-sol-deco-ribbon) }
 #ribbon { background-color: var(--os-deco-ribbon) }
 #ribbon:has(~ #side[hidden]) { background-color: var(--ribbon-background-collapsed, var(--os-deco-ribbon)) }
 #main { background-color: var(--os-deco-window); padding: var(--os-deco-gap); box-sizing: border-box; min-height: 0 }

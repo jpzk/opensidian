@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! #642 Solarized contrast: the operator asked to reduce the contrast between the sidebars (file browser,
-//! right sidebar, ribbon) and the editor card by ~30% in Solarized, light and dark. Solarized is a FLAT
-//! theme (note surface == sidebar surface), so the #641 decoration steps the window toward black by the
-//! generic --os-deco-flat-mix and the ribbon by --os-deco-ribbon-mix (ui/style.css body.os-deco-flat).
-//! This test rebuilds the painted colours from the CSS exactly as `color-mix(in srgb, X p%, black)` does
-//! (each sRGB channel scaled by p) and pins, per mode, CIEDE2000(sidebar, card) and CIEDE2000(ribbon,
-//! card) at 0.65..0.75 of the generic flat step, the card unchanged, ribbon < browser < card in
-//! lightness and the ribbon still visibly apart from the browser.
+//! #642 Solarized contrast: the operator gave the EXACT Solarized decoration colours ("A – softer", about 45%
+//! less contrast than the generic #641 flat step): dark ribbon #00222b, window / file browser / right sidebar
+//! #002630; light ribbon #e6dfce, sidebars #efe8d6. Solarized is a FLAT theme (note surface == sidebar surface),
+//! so without them the #641 decoration steps the window toward black by the generic --os-deco-flat-mix and the
+//! ribbon by --os-deco-ribbon-mix (ui/style.css body.os-deco-flat). The palette lives in ui/style.css AHEAD of
+//! the #641 block (the pinned upstream theme.css cannot change, the #641 block holds no colour literal); one
+//! Solarized-scoped rule in the block consumes it. This test pins the exact rgb per role and mode, the card
+//! unchanged (the theme's base03 / base3), ribbon < browser < card in L*, the ribbon visibly apart from the
+//! browser, and prints CIEDE2000(role, card) new / generic flat step (expected ~0.55, i.e. ~45% less).
 
 use std::path::PathBuf;
 
@@ -83,39 +84,69 @@ fn i642_ciede2000_matches_the_sharma_reference_pairs() {
     }
 }
 
+const PAL: &str = ":root[data-vtheme$=\":Solarized\"] > body";
 const SOL: &str = ":root[data-vtheme$=\":Solarized\"] > body.os-deco-flat";
 const GEN_LIGHT: &str = "body:where(:root[data-theme=\"light\"] > :not(.theme-dark), .theme-light)";
 
+/// Property names declared in `r`, in order.
+fn names(r: &str) -> Vec<&str> {
+    r.split(';').filter_map(|x| x.split(':').next()).map(str::trim).filter(|x| !x.is_empty()).collect()
+}
+/// Value of custom property `name` in declarations `d`.
+fn val<'a>(d: &'a str, name: &str) -> &'a str {
+    let i = d.find(&format!("{name}:")).unwrap_or_else(|| panic!("{name} not in `{d}`")) + name.len() + 1;
+    d[i..].split([';', '}']).next().unwrap().trim()
+}
+/// `#rrggbb` -> 0..255 channels.
+fn hex(v: &str) -> [u8; 3] {
+    let h = v.strip_prefix('#').filter(|h| h.len() == 6).unwrap_or_else(|| panic!("`{v}` is not #rrggbb"));
+    let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap();
+    [c(0), c(2), c(4)]
+}
+fn unit(c: [u8; 3]) -> [f64; 3] { [c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0] }
+
 #[test]
-fn i642_solarized_sidebars_are_30_percent_closer_to_the_card() {
+fn i642_solarized_surfaces_are_the_operators_exact_colours() {
     let css = read("../ui/style.css");
-    let d = &css[css.find("/* ===== #641 NEW DECORATION").expect("#641 block")..];
+    let at = css.find("/* ===== #641 NEW DECORATION").expect("#641 block");
+    let (pre, d) = (&css[..at], &css[at..]);
     let theme = read("themes/Solarized/theme.css");
+    // the palette: ahead of the #641 block, dark = base rule, light = .theme-light, two variables each, nothing else
+    let pal = rule(pre, PAL).unwrap_or_else(|| panic!("#642: no Solarized palette `{PAL}` ahead of the #641 block"));
+    let sel_l = format!("{PAL}.theme-light");
+    let pal_l = rule(pre, &sel_l).unwrap_or_else(|| panic!("#642: no Solarized light palette `{sel_l}`"));
+    for (s, r) in [(PAL, &pal), (sel_l.as_str(), &pal_l)] {
+        assert_eq!(names(r), ["--os-sol-deco-ribbon", "--os-sol-deco-window"], "#642: `{s}` holds only the two Solarized surfaces: {r}");
+    }
+    assert!(!pre.contains("Solarized\"] > body.theme-dark"), "#642: dark is the base Solarized palette rule");
+    // the #641 block consumes the palette in ONE Solarized-scoped rule: window + ribbon only (backgrounds only, the card untouched)
+    let sol = rule(d, SOL).unwrap_or_else(|| panic!("#642: no Solarized rule `{SOL}` in the #641 block"));
+    assert_eq!(names(&sol), ["--os-deco-window", "--os-deco-ribbon"], "#642: `{SOL}` sets only the window and the ribbon: {sol}");
+    assert_eq!(val(&sol, "--os-deco-window"), "var(--os-sol-deco-window)", "#642: window = the Solarized palette");
+    assert_eq!(val(&sol, "--os-deco-ribbon"), "var(--os-sol-deco-ribbon)", "#642: ribbon = the Solarized palette");
+    assert!(!d.contains("Solarized\"] > body.os-deco-flat."), "#642: one Solarized rule in the #641 block, no mode variant");
+    assert_eq!(d.matches("Solarized\"]").count(), 1, "#642: one Solarized override in the #641 block (one source of truth), no mix override left");
     let gen = rule(d, "body").expect("#641 body variables");
     let gen_l = rule(d, GEN_LIGHT).expect("#641 light mix rule");
-    let sol = rule(d, SOL).unwrap_or_else(|| panic!("#642: no Solarized rule `{SOL}` in the #641 block"));
-    let sel_l = format!("{SOL}.theme-light");
-    let sol_l = rule(d, &sel_l).unwrap_or_else(|| panic!("#642: no Solarized light rule `{sel_l}`"));
-    // backgrounds only: the Solarized rules retune the two step ratios and nothing else (card, borders, text untouched)
-    for (s, r) in [(SOL, &sol), (sel_l.as_str(), &sol_l)] {
-        let names: Vec<&str> = r.split(';').filter_map(|x| x.split(':').next()).map(str::trim).filter(|x| !x.is_empty()).collect();
-        assert_eq!(names, ["--os-deco-flat-mix", "--os-deco-ribbon-mix"], "#642: `{s}` sets only the two step ratios: {r}");
-    }
-    assert!(!d.contains("Solarized\"] > body.os-deco-flat.theme-dark"), "#642: dark is the base Solarized rule");
-    for (mode, card, (gw, gr), (sw, sr)) in [
-        ("dark", theme_rgb(&theme, "--base03"), (pct(&gen, "--os-deco-flat-mix"), pct(&gen, "--os-deco-ribbon-mix")),
-         (pct(&sol, "--os-deco-flat-mix"), pct(&sol, "--os-deco-ribbon-mix"))),
-        ("light", theme_rgb(&theme, "--base3"), (pct(&gen_l, "--os-deco-flat-mix"), pct(&gen_l, "--os-deco-ribbon-mix")),
-         (pct(&sol_l, "--os-deco-flat-mix"), pct(&sol_l, "--os-deco-ribbon-mix"))),
+    for (mode, card, base, (gw, gr), p, want_r, want_w) in [
+        ("dark", theme_rgb(&theme, "--base03"), [0u8, 43, 54], (pct(&gen, "--os-deco-flat-mix"), pct(&gen, "--os-deco-ribbon-mix")),
+         &pal, [0u8, 34, 43], [0u8, 38, 48]),
+        ("light", theme_rgb(&theme, "--base3"), [253u8, 246, 227], (pct(&gen_l, "--os-deco-flat-mix"), pct(&gen_l, "--os-deco-ribbon-mix")),
+         &pal_l, [230u8, 223, 206], [239u8, 232, 214]),
     ] {
-        // color-mix(in srgb, X p%, black) = X * p per channel; window = card*flat, ribbon = window*ribbon
+        // card unchanged: the theme's note surface, as computed on a334b3c1 / 7e2ba640
+        assert_eq!(card, unit(base), "#642 {mode}: card must stay the Solarized note surface {base:?}");
+        let (r, w) = (hex(val(p, "--os-sol-deco-ribbon")), hex(val(p, "--os-sol-deco-window")));
+        assert_eq!(r, want_r, "#642 {mode}: ribbon must be the operator's exact colour");
+        assert_eq!(w, want_w, "#642 {mode}: window / file browser / right sidebar must be the operator's exact colour");
+        let (nr, nw) = (unit(r), unit(w));
+        // before (a334b3c1, generic flat step): color-mix(in srgb, X p%, black) = X * p; window = card*flat, ribbon = window*ribbon
         let (ow, or) = (scale(card, gw), scale(card, gw * gr));
-        let (nw, nr) = (scale(card, sw), scale(card, sw * sr));
         let (dw0, dw1, dr0, dr1) = (de(ow, card), de(nw, card), de(or, card), de(nr, card));
         let (kw, kr) = (dw1 / dw0, dr1 / dr0);
-        eprintln!("{mode}: sidebar-card dE00 {dw0:.3} -> {dw1:.3} ({kw:.3}x), ribbon-card {dr0:.3} -> {dr1:.3} ({kr:.3}x)");
-        assert!((0.65..=0.75).contains(&kw), "#642 {mode}: sidebar-vs-card CIEDE2000 {dw0:.3} -> {dw1:.3} = {kw:.3}x, want 0.65..0.75");
-        assert!((0.65..=0.75).contains(&kr), "#642 {mode}: ribbon-vs-card CIEDE2000 {dr0:.3} -> {dr1:.3} = {kr:.3}x, want 0.65..0.75");
+        eprintln!("{mode}: sidebar-card dE00 {dw0:.3} -> {dw1:.3} ({kw:.3}x), ribbon-card {dr0:.3} -> {dr1:.3} ({kr:.3}x) vs a334b3c1");
+        assert!((0.50..=0.62).contains(&kw), "#642 {mode}: sidebar-vs-card CIEDE2000 {dw0:.3} -> {dw1:.3} = {kw:.3}x, want ~0.55");
+        assert!((0.50..=0.62).contains(&kr), "#642 {mode}: ribbon-vs-card CIEDE2000 {dr0:.3} -> {dr1:.3} = {kr:.3}x, want ~0.55");
         // three greys: ribbon < browser < card, strictly, and the ribbon still visibly apart from the browser
         let (lr, lw, lc) = (lab(nr)[0], lab(nw)[0], lab(card)[0]);
         assert!(lr < lw && lw < lc, "#642 {mode}: ribbon {lr:.2} < browser {lw:.2} < card {lc:.2} (L*)");
