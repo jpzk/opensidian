@@ -829,16 +829,18 @@
 
     const MENUS = { views: viewsMenu, results: resultsMenu, sort: sortMenu, group: groupMenu, filter: filterMenu, properties: propertiesMenu, new: newMenu };
     /* a toolbar item was clicked: toggle its menu */
+    let lastItem = "-";   // harness probe ([btg:] me=): the last toolbar click and how it ended
     async function onItem(v, kind, anchor) {
-      if (open && open.anchor === anchor) { closeMenu(); return; }
-      if (kind === "search") { closeMenu(); toggleSearch(v); return; }
+      lastItem = kind + ":click";
+      if (open && open.anchor === anchor) { closeMenu(); lastItem = kind + ":toggled-closed"; return; }
+      if (kind === "search") { closeMenu(); toggleSearch(v); lastItem = kind + ":search"; return; }
       const f = MENUS[kind] || (deps.extra && deps.extra[kind]);
-      if (!f || !v.handle || v.err) return;
-      try { await f(v, anchor, { popMenu, write, conf, menuItem, section, select, searchBox, debounced, propOpts, fold }); }
-      catch (e) { console.error("[bases] menu " + kind + ":", e); }
+      if (!f || !v.handle || v.err) { lastItem = kind + ":inert" + (!f ? "-nomenu" : !v.handle ? "-nohandle" : "-err"); return; }
+      try { await f(v, anchor, { popMenu, write, conf, menuItem, section, select, searchBox, debounced, propOpts, fold }); lastItem = kind + ":open"; }
+      catch (e) { lastItem = kind + ":error-" + String(e && e.message || e); console.error("[bases] menu " + kind + ":", e); }
     }
     return {
-      onItem, closeMenu, openMenu: () => open && { kind: open.kind, dom: open.dom }, fold, write, conf,
+      onItem, closeMenu, openMenu: () => open && { kind: open.kind, dom: open.dom }, lastItem: () => lastItem, fold, write, conf,
       editFormula: (v, name, anchor) => editFormula(v, name, anchor).catch(e => console.error("[bases] formula editor:", e)),
       headerMenu: (v, col, anchor) => headerMenu(v, col, anchor).catch(e => console.error("[bases] header menu:", e)),
     };

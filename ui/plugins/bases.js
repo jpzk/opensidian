@@ -323,7 +323,7 @@
             if (mi.length >= 80) break;
           }
         }
-        return "[btg:" + String(this.path).replace(/[\[\]|,\s]+/g, "_") + "|tb=" + tb.join("/") + "|hd=" + hd.join("/") + "|mi=" + mi.join(";") + "]";
+        return "[btg:" + String(this.path).replace(/[\[\]|,\s]+/g, "_") + "|tb=" + tb.join("/") + "|hd=" + hd.join("/") + "|mi=" + mi.join(";") + "|me=" + nm(tbx && tbx.lastItem ? tbx.lastItem() : "-") + "]";
       }
       async onClose() {
         views.delete(this);
@@ -433,7 +433,7 @@
     const sync = () => { if (deps.config) deps.config.bases = plugin.enabled; };
     sync();
     /* + one geometry token per base on screen (goal bases-p3, harness phase basesuitb drives the toolbar with real clicks):
-       [btg:<path>|tb=<kind>@x,y/..|hd=<column>@x,y/..|mi=<control>@x,y;..] — centres of the toolbar items, the header cells
+       [btg:<path>|tb=<kind>@x,y/..|hd=<column>@x,y/..|mi=<control>@x,y;..|me=<last toolbar click>:<open|error-..|inert-..>] — centres of the toolbar items, the header cells
        and the clickable controls of the open toolbar menu (label = aria-label / name / text / placeholder; prefixes
        sel: <select> = <chosen option>, in: <input>, ta: <textarea>). Separate from [bst:] so that token keeps its shape. */
     const census = () => {
