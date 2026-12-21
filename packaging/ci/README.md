@@ -57,8 +57,9 @@ AppImages are built inside a pinned Fedora 44 container.
 - `smoke-run.sh` + `launch-smoke.sh` (job `smoke`): PASS iff the Opensidian window maps
   and the process stays alive. The X server is Xvfb + xwininfo from the pinned lock, run
   in the pinned Fedora 44 env (`--network=host`, shared `/tmp/.X11-unix`); nothing is
-  installed from a floating repo except `apt-get install ./<deb>` on stock ubuntu-26.04,
-  which is the point of that test. The rpm goes in with plain `rpm -i` (no dnf): its
+  installed from a floating repo except the two rows whose point is exactly that:
+  `apt-get install ./<deb>` on stock ubuntu-26.04 and the `pacman -Syu` + `pacman -U`
+  Arch row (today's Arch repos). The rpm goes in with plain `rpm -i` (no dnf): its
   Requires must be met by the pinned set. The pacman package goes in with `pacman -Syu`
   then `pacman -U` in the digest-pinned Arch base image (x86_64 only: the official image
   has no arm64 manifest); the base image is bare, so the PORTABLE launch first gets the

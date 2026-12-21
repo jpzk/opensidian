@@ -54,8 +54,9 @@ case "$TGT" in
              podman run -d --name "$TC" --network=host -v "$X11:$X11" -v "$ROOT:/w" -w /w "$ARCHX86" sleep infinity >/dev/null
              RUN=(podman exec "$TC") APPDIR=/w
              # the base image is bare (no X/GL/font): give the portable the host class it leaves out
-             # by policy, from the package's own Depends (= what `pacman -U` will pull below). One
-             # transaction: a bare -Sy would install new libs against the image's old glibc.
+             # by policy, from the package's own Depends (= what `pacman -U` will pull below).
+             # Refresh the (mirror-lagged) keyring first, then upgrade the whole base image in ONE
+             # -Syu transaction: a bare -Sy before installing would mix new libs with its old glibc.
              podman exec "$TC" pacman -Sy --noconfirm archlinux-keyring >/dev/null || die "pacman -Sy keyring"
              podman exec "$TC" pacman -Syu --noconfirm >/dev/null || die "pacman -Syu"
              podman exec "$TC" pacman -S --noconfirm --needed \
