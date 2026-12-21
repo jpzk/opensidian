@@ -396,8 +396,9 @@
         const bot = Math.min(window.innerHeight || 1e9, vr.bottom, fr && fr.height > 0 ? fr.top : 1e9);
         const lft = Math.max(0, vr.left), rgt = Math.min(window.innerWidth || 1e9, vr.right);
         const rows = [];
-        for (const tr of vw.querySelectorAll(".bases-tbody > .bases-tr")) {
-          if (tr.hidden || !tr.dataset || !tr.dataset.path) continue;
+        for (const tr of vw.querySelectorAll(".bases-tr")) {   // body rows only (parent .bases-tbody); no child combinator: the JSC test DOM has none
+          const pa = tr.parentNode;
+          if (tr.hidden || !tr.dataset || !tr.dataset.path || !pa || !pa.classList || !pa.classList.contains("bases-tbody")) continue;
           rows.push([tr.getBoundingClientRect().top, tr]);
         }
         rows.sort((a, b) => a[0] - b[0]);
