@@ -219,7 +219,7 @@ mod icon_parity {
 
     #[test]
     fn callout_icons_match_ui_icons_js() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/icons.js");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../ui/icons.js");
         let src = std::fs::read_to_string(path).expect("read ui/icons.js");
         let lucide = table(&src, "LUCIDE");
         let alias = table(&src, "LUCIDE_ALIAS");

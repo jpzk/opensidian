@@ -3194,6 +3194,8 @@ fn readable_line_length(v: State<Vault>) -> bool {
 use opensidian_core::graphcfg::{self, GRAPH_REL};
 #[cfg(test)]
 use opensidian_core::graphcfg::GRAPH_FONT_KEY;
+#[cfg(test)]
+use opensidian_core::graphcfg::GRAPH_FONT_MAX;
 
 /// the whole graph.json object; absent / unreadable / unparsable / not an object = {}
 fn graph_settings_in(root: &Path) -> serde_json::Value {
