@@ -51,8 +51,13 @@ const BACKED: &[(&str, &str, &str)] = &[
     // Obsidian. It is gone: its colours ship as theme files the row above
     // selects, so that row goes back to Obsidian's inert status line and the
     // pane publishes exactly one theme control. "Base color scheme" one row
-    // above stays disabled: that is the MODE axis and its control is Ctrl+P.
+    // above is the MODE axis (#643, next entry), not a second theme picker.
     ("appearance", "Themes", "cssTheme"),
+    // issue #643: Appearance > "Base color scheme" is live on ~/.opensidian.json "theme"
+    // ("system" = Adapt to system, also the absent key | "light" | "dark"; main.rs get_theme /
+    // set_theme, CONFIG_KEYS above). Its control is ui/main.js baseSchemeCtl; Adapt to system
+    // follows the OS live (src/oscolor.rs on Linux, the webview media query elsewhere).
+    ("appearance", "Base color scheme", "theme"),
     // themefs R3. Obsidian's Appearance > CSS snippets row manages the vault's
     // .obsidian/snippets/*.css toggles, persisted in the VAULT's own
     // appearance.json "enabledCssSnippets" array (T3) — a vault file, not a
@@ -812,7 +817,23 @@ mod tests {
         // 19 -> 20 on Linux, 18 -> 19 elsewhere (goal fold-heading): Editor > "Fold heading" is live on
         // app.json foldHeading (default on); "Fold indent" stays keyless. Recorded in
         // /workspace/goal/fold-heading/progress.md.
-        assert_eq!(enabled, 19 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 20 -> 21 on Linux, 19 -> 20 elsewhere (issue #643): Appearance > "Base color scheme" is live
+        // on ~/.opensidian.json "theme" (Adapt to system / Light / Dark). Recorded in
+        // /workspace/goal/i643/progress.md.
+        assert_eq!(enabled, 20 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// issue #643: Appearance > "Base color scheme" is live (no longer an inert "Adapt to system"
+    /// label) on the global "theme" key, through ui/main.js baseSchemeCtl -> setThemePref
+    #[test]
+    fn base_color_scheme_row_is_live_on_the_theme_key() {
+        let r = rows().iter().find(|r| r.tab == "appearance" && r.label == "Base color scheme").expect("no Base color scheme row");
+        assert_eq!((r.control, r.default_shown, r.key, r.enabled), (Control::Dropdown, "Adapt to system", Some("theme"), true));
+        assert!(CONFIG_KEYS.contains(&"theme"));
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (r.key === \"theme\") return baseSchemeCtl();"), "the row's control is baseSchemeCtl");
+        assert!(ui.contains("const BASE_SCHEMES = [[\"system\", \"Adapt to system\"], [\"light\", \"Light\"], [\"dark\", \"Dark\"]];"), "stock's three entries, stock's order");
+        assert!(ui.contains("setThemePref(k);") && ui.contains("inv(\"set_theme\", { theme: \"system\" })"), "the pick does not reach set_theme");
     }
 
     /// goal fold-heading (RECON R4): Editor > Display "Fold heading" is live on app.json foldHeading

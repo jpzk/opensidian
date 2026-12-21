@@ -659,6 +659,24 @@ mod tests {
             assert!(!js.contains(t), "ui/agent.js calls {t}");
         }
     }
+    #[test]
+    fn base_color_scheme_options_are_in_every_locale_and_match_the_english_fallback() {
+        // #643: ui/main.js baseSchemeLabel -> I18N.tk("set-appearance-base-color-scheme-o-<k>", <English>)
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("I18N.tk(\"set-appearance-base-color-scheme-o-\" + m[0], m[1])"), "baseSchemeLabel no longer translates");
+        for (k, lit) in [("system", "Adapt to system"), ("light", "Light"), ("dark", "Dark")] {
+            let id = format!("set-appearance-base-color-scheme-o-{k}");
+            assert!(js.contains(&format!("[\"{k}\", \"{lit}\"]")), "BASE_SCHEMES lost {k}");
+            assert_eq!(en(&id, &[]).as_deref(), Some(lit), "{id}");
+            for (code, _, _) in LANGS {
+                let t = format_in(code, &id, &[]).unwrap_or_else(|| panic!("{code}: no {id}"));
+                assert!(!t.trim().is_empty(), "{code} {id} empty");
+                if *code != "en" {
+                    assert_ne!(Some(&t), en(&id, &[]).as_ref(), "{code} {id} is the English text");
+                }
+            }
+        }
+    }
     /* fold-heading: the arrow's aria-label / title and the collapsed-section marker go through
        Ed.hfTx(id, English) in ui/editor.js and ui/main.js. Every id is in en with the literal
        fallback as its text (so English stays as written), every locale translates it (not the

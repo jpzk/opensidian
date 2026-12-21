@@ -12206,10 +12206,30 @@ const MQ_DARK = matchMedia("(prefers-color-scheme: dark)");
    that actually MOVED when the desktop moved, in both directions. Caveat recorded
    there and true here: WebKitGTK never reports no-preference, so "light" also
    means "nothing is configured" — which is why the STORED choice, not the media
-   query, is what a user's decision is kept in. */
-const systemTheme = () => (MQ_DARK.matches ? "dark" : "light");
+   query, is what a user's decision is kept in.
+   #643: on Linux that query sees the desktop's dark/light switch (the xdg portal color-scheme
+   GNOME/KDE publish) only when the GTK3 in use maps it (3.24.52 does, older ones may not), so the
+   backend reads the portal itself
+   (src-tauri/src/oscolor.rs) and hands its answer over — window.__OS_SCHEME at document
+   start, the os-color-scheme event live. That answer outranks the query; with no answer
+   ("" — no portal, macOS, Windows) the query decides, and there it does follow the OS. */
+/* COLORSCHEME-BEGIN (#643; src-tauri/tests/colorsync.rs evaluates this block in JavaScriptCore)
+   themePrefOf: the stored "theme" -> the Settings ▸ Base color scheme state. "dark"/"light" are
+   explicit choices; "system", absent or anything else = adapt.
+   resolveScheme: the mode that gets painted. An explicit choice is never overridden by the OS. */
+function themePrefOf(stored) { return stored === "dark" || stored === "light" ? stored : "system"; }
+function osSchemeOf(v) { return v === "dark" || v === "light" ? v : null; }
+function resolveScheme(pref, os, mqDark) {
+  if (pref === "dark" || pref === "light") return pref;
+  const o = osSchemeOf(os);
+  return o || (mqDark ? "dark" : "light");
+}
+/* COLORSCHEME-END */
+let osScheme = osSchemeOf(window.__OS_SCHEME);   // the backend's OS answer (null = none: the query decides)
+const systemTheme = () => resolveScheme("system", osScheme, MQ_DARK.matches);
 let themeMode = "dark";                    // "dark" | "light" — replaced at boot
 let themeStored = false;                   // a user chose: the system stops deciding
+let themePref = "system";                  // #643: "system" | "dark" | "light" — the Base color scheme row
 /* #59 x #84 winFocus: window-focus marker body.window-focused (stock 1.13.7 paints tabs with
    --tab-text-color-focused(-active) in a focused window, --tab-text-color(-active) in a blurred one). App-owned name:
    Obsidian's body.is-focused would also switch on theme rules keyed to it (AnuPpuccin recolours the active title).
@@ -12244,20 +12264,44 @@ function applyTheme(t) {
 function chooseTheme(t) {
   pspan("theme_switch", { to: t === "light" ? "light" : "dark" }, () => {   // perfhunt: choice -> repaint
     applyTheme(t);
-    themeStored = true;
+    themeStored = true; themePref = themeMode; bcsLabel();
     inv("set_theme", { theme: themeMode }).catch(() => {});
   });
 }
 function cmdToggleTheme() { chooseTheme(themeMode === "dark" ? "light" : "dark"); }
+/* #643: the Settings ▸ Base color scheme pick. "system" = Adapt to system: forget the
+   explicit choice (stored as "system", read back as no choice) and paint what the OS says
+   NOW; "dark"/"light" = the same explicit choice Ctrl+P makes. Every window follows
+   (main.rs set_theme emits theme-pref). */
+function setThemePref(p) {
+  p = themePrefOf(p);
+  if (p !== "system") return chooseTheme(p);
+  themePref = "system"; themeStored = false;
+  applyTheme(systemTheme());
+  inv("set_theme", { theme: "system" }).catch(() => {});
+}
 /* LIVE system change, documented behaviour: the desktop flipping light<->dark
    moves the app ONLY while the user has made no choice of their own. Once they
    have chosen, their choice outranks the desktop until they change it — the
    stored value is never silently overwritten by a system event. */
+function onSystemScheme() { if (!themeStored) applyTheme(systemTheme()); }
 if (MQ_DARK.addEventListener) {
-  MQ_DARK.addEventListener("change", () => { if (!themeStored) applyTheme(systemTheme()); });
+  MQ_DARK.addEventListener("change", onSystemScheme);
 } else if (MQ_DARK.addListener) {          // older WebKit spelling
-  MQ_DARK.addListener(() => { if (!themeStored) applyTheme(systemTheme()); });
+  MQ_DARK.addListener(onSystemScheme);
 }
+/* #643: the backend's OS answer (oscolor.rs: the Linux portal's SettingChanged), every window */
+let osEvents = 0, prefEvents = 0;          // live events seen: bootTheme's snapshots never overwrite a newer one
+TAURI.event.listen("os-color-scheme", e => { osEvents++; osScheme = osSchemeOf(e.payload); onSystemScheme(); });
+/* #643: a pick in ANOTHER window's Settings (or Ctrl+P there) — this window follows it */
+TAURI.event.listen("theme-pref", e => {
+  prefEvents++;
+  const p = themePrefOf(e.payload);
+  if (p === themePref && (p === "system" || themeMode === p)) return;
+  themePref = p; themeStored = p !== "system";
+  applyTheme(p === "system" ? systemTheme() : p);
+  bcsLabel();
+});
 /* BOOT ORDER, and why it is this way: the system signal is SYNCHRONOUS, the
    stored choice is an IPC round trip. So paint the system default first (the root
    attribute exists before webkit's first frame — no flash of the wrong theme on
@@ -12296,8 +12340,13 @@ function codeAdvance() {
 if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => codeAdvance());
 async function bootTheme() {
   applyTheme(systemTheme());
-  const st = await inv("get_theme").catch(() => null);
-  if (st === "dark" || st === "light") { themeStored = true; applyTheme(st); }
+  const os0 = osEvents, pref0 = prefEvents;
+  const [st, os] = await Promise.all([inv("get_theme").catch(() => null), inv("os_color_scheme").catch(() => "")]);
+  /* #643: the snapshots catch a change made between the init script and the listeners; an EVENT
+     received while they were in flight is newer than either reply (PR #654 review), so it wins. */
+  if (osEvents === os0) osScheme = osSchemeOf(os) || osScheme;
+  if (prefEvents === pref0) themePref = themePrefOf(st);
+  if (themePref !== "system") { themeStored = true; applyTheme(themePref); } else applyTheme(systemTheme());
   codeAdvance();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => codeAdvance());
 }
@@ -17174,6 +17223,72 @@ function wcCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
   return d;
 }
+/* ---- Appearance ▸ Base color scheme (#643). ~/.opensidian.json "theme" = "system" (Adapt to
+   system, also the never-chosen absent key) | "light" | "dark". Stock's three entries, in stock's
+   order; the pick applies at once in every window (setThemePref; main.rs set_theme emits
+   theme-pref). Ctrl+P "Toggle light/dark mode" is the same explicit choice and this row shows it.
+   Census [sbcs:<label>,x,y] while the pane shows it, like the other live dropdowns. */
+const BASE_SCHEMES = [["system", "Adapt to system"], ["light", "Light"], ["dark", "Dark"]];
+const baseSchemeLabel = p => {
+  const m = BASE_SCHEMES.find(x => x[0] === p) || BASE_SCHEMES[0];
+  return window.I18N ? I18N.tk("set-appearance-base-color-scheme-o-" + m[0], m[1]) : m[1];
+};
+function bcsLabel() { const d = document.getElementById("sbasescheme"); if (d) d.textContent = baseSchemeLabel(themePref); }
+function bcsTok() {
+  const d = document.getElementById("sbasescheme");
+  if (!d || !d.getClientRects().length) return "";
+  const r = d.getBoundingClientRect();
+  return " [sbcs:" + d.textContent.replace(/[[\],|]/g, "") + "," + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "]";
+}
+function baseSchemeCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl dropdown live";
+  d.id = "sbasescheme";
+  d.tabIndex = 0;
+  d.setAttribute("role", "button");
+  d.setAttribute("aria-haspopup", "menu");
+  d.textContent = baseSchemeLabel(themePref);
+  const open = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    closeMenu();
+    const m = document.createElement("div");
+    m.className = "ctxmenu"; m.dataset.menu = "basescheme";
+    m.setAttribute("role", "menu");                        // the pRowMenu pattern: a real menu, keyboard-operable
+    const done = () => { closeMenu(); d.focus(); };
+    for (const [k] of BASE_SCHEMES) {
+      const it = document.createElement("div");
+      it.textContent = baseSchemeLabel(k);
+      it.setAttribute("role", "menuitemradio"); it.tabIndex = -1;
+      it.setAttribute("aria-checked", String(k === themePref));
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => {
+        e.stopPropagation(); done();
+        setThemePref(k);
+        d.textContent = baseSchemeLabel(themePref);
+        updateTitle();                     // census [sbcs:]/[themepref:] read the pick now
+      };
+      m.appendChild(it);
+    }
+    m.addEventListener("keydown", e => {
+      const its = [...m.querySelectorAll('[role="menuitemradio"]')], i = its.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") its[(i + 1) % its.length].focus();
+      else if (e.key === "ArrowUp") its[(i - 1 + its.length) % its.length].focus();
+      else if (e.key === "Home") its[0].focus();
+      else if (e.key === "End") its[its.length - 1].focus();
+      else if (e.key === "Escape" || e.key === "Tab") done();
+      else if ((e.key === " " || e.key === "Enter") && i >= 0) its[i].click();
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    });
+    const b = d.getBoundingClientRect();
+    placeMenu(m, Math.round(b.left), Math.round(b.bottom + 4));
+    if (ev.type === "keydown") (m.querySelector('[aria-checked="true"]') || m.firstChild).focus();
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = open;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
+  return d;
+}
 /* ---- Appearance ▸ Font ▸ Cursor style (#538, Opensidian-only, all platforms). The vault's
    .obsidian/appearance.json "opensidianCaretStyle" = 0..6, the DECSCUSR numbering (absent / unknown =
    0 Default, themefs::caret_style; written through set_font kind "caret", main.rs, one digit only).
@@ -17411,6 +17526,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
   if (r.key === "opensidianWindowCorners") return wcCtl();   // #439: Appearance > Window corners, Round / Edgy, applied live
+  if (r.key === "theme") return baseSchemeCtl();             // #643: Appearance > Base color scheme, Adapt to system / Light / Dark, live
   if (r.key === "opensidianCaretStyle") return csCtl();      // #538: Appearance > Font > Cursor style, the 7 DECSCUSR styles, applied live
   if (FONT_BY_KEY[r.key]) {                               // fontset REQ-1/2: chevron + live row value
     const d = document.createElement("div"); d.className = "sctl nav live";
