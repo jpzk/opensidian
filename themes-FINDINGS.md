@@ -1,0 +1,8 @@
+# i641 new decor x built-in themes: findings (30 shots, b151b41f real build, all 30 viewed)
+
+1. **Solarized (light + dark, all 5 layouts): the cards do not show at all.** The card background is the same as the window background (json vars: window=card=rgb(253,246,227) light / rgb(0,43,54) dark). Because of that the inset cards, the 12px rounded corners and the 8px gaps are all invisible. In m3 and m4min the two panes look like one surface. The active tab background also equals the card background, so only the text colour marks the active tab.
+2. **Window controls cover the corner of the right card (m1min / m4min, every theme).** With both sidebars collapsed, the card runs to x≈1092 starting at y=8. The min/max/close block (x 960-1100, y 0-32) is drawn on top of it and hides that card's top-right rounded corner. It shows most in the dark themes, where the control block is a lighter rectangle.
+3. **Body text runs under the status pill (m3 / m4min, every theme).** In short panes the lines under the backlinks/words/chars pill are cut off. Example: in Minimal m3 the line reads "Same gap between panes as aro…".
+4. **Card vs window contrast is low in the dark themes.** Minimal dark is rgb(38,38,38) on rgb(33,33,33) and Material Gruvbox dark is rgb(40,40,40) on rgb(29,32,33). The corners are visible but faint. Minimal light (white on 96% gray) is also subtle.
+5. **The Solarized dark scrollbar thumb is reddish-brown in m3 / m4min.** Minor, probably comes from the theme.
+6. **No problem found:** Material Gruvbox light/dark render the decor as intended (cards, corners, gaps, active tab matching the card). The "+" new-tab icon is present and readable in all 30 shots (lowest contrast in Solarized).

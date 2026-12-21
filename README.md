@@ -2,3 +2,16 @@
 ours-* = real build db6dc64d (sha256 66c5fbbd…); develop-* = develop 4ee4d64f baseline; before-fix-m1 = 947cdb3c.
 
 Update: ours-*.png re-shot on the real non-devui build of new-decor head b151b41f (binary sha256 833177a6...), after the review-bot fixes.
+
+## Built-in themes (#641 follow-up): ours-<layout>-<theme>-<mode>.png
+These are real non-devui builds of new-decor head b151b41f67f4eb2c75e3fb67df18095f1d5d9b88, built as develop base 4ee4d64f plus the clean worktree patch. Binary sha256 is 94089144574f1c70091a810fe89962d34548dd73081f9030ac510966b1b52039. Window size is 1280x800 and the vault fixture is the same as real-run3.
+Themes: material-gruvbox, solarized, minimal, each in light and dark.
+Layouts:
+- m1: vertical split
+- m2: one pane with several tabs, including the + new-tab icon
+- m3: horizontal split
+- m1min: vertical split with both sidebars collapsed
+- m4min: horizontal split with both sidebars collapsed
+
+Each PNG has a .json next to it with the same name. Its `theme` (light/dark) and `vtheme` ("2:<Theme>") fields show which theme and mode were applied. The probe stops with an error if they don't match the requested theme and mode.
+Findings: themes-FINDINGS.md.
