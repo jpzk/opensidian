@@ -3374,10 +3374,23 @@ body {
   --os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black);
   --os-deco-window: var(--bg-sidebar);
   --os-deco-card: var(--bg-base);
+  --os-deco-flat-mix: 80%;                                    /* flat themes only (body.os-deco-flat, below): window step toward black */
   --os-deco-strip-mix: 55%;                                   /* strip = card tinted toward the window, so the card top reads */
   --os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));
 }
-body:where(:root[data-theme="light"] > :not(.theme-dark), .theme-light) { --os-deco-ribbon-mix: 94% }  /* same match as the light palette block, other text: that selector stays unique */
+body:where(:root[data-theme="light"] > :not(.theme-dark), .theme-light) { --os-deco-ribbon-mix: 94%; --os-deco-flat-mix: 90% }  /* same match as the light palette block, other text: that selector stays unique */
+/* FLAT THEMES (Solarized and any theme whose note surface and sidebar surface are ONE colour, e.g.
+   --background-secondary: var(--background-primary)): the card would be invisible on the window. main.js
+   decoFlatCheck measures the two painted colours and sets body.os-deco-flat only when they coincide
+   (no channel differs by DECO_FLAT_MIN or more); then the window, the file browser, the right sidebar
+   and the ribbon step down toward black while the card keeps the theme's note surface. Dark mixes
+   further (80%) than light (90%): the same luminance step reads as less contrast on a dark surface.
+   Themes with distinct surfaces never get the class, so they paint exactly as before. */
+body.os-deco-flat {
+  --os-deco-window: color-mix(in srgb, var(--bg-sidebar) var(--os-deco-flat-mix), black);
+  --os-deco-ribbon: color-mix(in srgb, var(--os-deco-window) var(--os-deco-ribbon-mix), black);
+}
+body.os-deco-flat :is(#side, #rside) { background-color: var(--os-deco-window) }
 #ribbon { background-color: var(--os-deco-ribbon) }
 #ribbon:has(~ #side[hidden]) { background-color: var(--ribbon-background-collapsed, var(--os-deco-ribbon)) }
 #main { background-color: var(--os-deco-window); padding: var(--os-deco-gap); box-sizing: border-box; min-height: 0 }
@@ -3403,3 +3416,12 @@ body:where(:root[data-theme="light"] > :not(.theme-dark), .theme-light) { --os-d
 .newtabbtn:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
 .newtabbtn svg { width: var(--icon-s, 14px); height: var(--icon-s, 14px); display: block }
 .newtabbtn svg[stroke-width="2"] { stroke-width: var(--icon-s-stroke-width, 2) }
+/* #641 vault footer (operator, PR #642 comment 7907709269, mockup vaultgear.png; option B "the file browser
+   stays flat"): the vault bar is a roomy 48px row on the flat window background with NO separator above it.
+   The folder icon + vault name start at the tree rows' content inset (the .trow 8px margin + its padding), the
+   name in the normal UI ink, the icons muted; the gear's right edge = the tree rows' right edge (side - 8px). */
+#vbar { height: 48px; box-sizing: border-box; border-top: 0; padding-inline: 8px }
+#vswitch { padding: 6px 8px; font-size: 13px; color: var(--text-chrome); border-radius: var(--clickable-icon-radius, 4px) }
+#vswitch svg { width: 16px; height: 16px; vertical-align: -3px; margin-inline-end: 8px; color: var(--text-chrome-muted) }
+#sgear { flex: 0 0 28px; width: 28px; height: 28px; margin-inline-end: 0 }
+#sgear svg { width: 18px; height: 18px }

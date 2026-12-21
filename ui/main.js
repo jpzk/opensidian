@@ -6346,6 +6346,48 @@ function newTabBtn(g) {
   return b;
 }
 
+/* #641 FLAT THEMES: the card is the note surface (--bg-base) and the window is the sidebar surface
+   (--bg-sidebar). A theme that paints both with ONE colour (Solarized: --background-secondary =
+   --background-primary) would hide every card, corner and gap. CSS cannot compare two colours, so this
+   resolves both on a hidden probe under <body> (the element the --os-deco-* variables are computed on)
+   and sets body.os-deco-flat only when no sRGB channel differs by DECO_FLAT_MIN (of 255) or more; style.css
+   then steps the window down toward black. Re-checked once per frame after anything that can repaint the
+   surfaces: the mode / vault theme attributes, the body class, a <style>/<link> added, removed or edited in
+   <head> (themes, snippets, devui reload). Toggling the class to its current state is no mutation, so the
+   observer settles after one extra check. */
+const DECO_FLAT_MIN = 3;
+function decoRgb(s) {   // "rgb(r, g, b[, a])" or "color(srgb r g b[ / a])" -> [r, g, b] in 0..255; null if unreadable or fully transparent
+  const n = (String(s).match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number);
+  if (n.length < 3 || n[3] === 0) return null;
+  return /^color\(/.test(s) ? n.slice(0, 3).map(v => v * 255) : n.slice(0, 3);
+}
+let decoProbe = null;
+function decoFlatCheck() {
+  const b = document.body;
+  if (!b) return false;
+  if (!decoProbe || !decoProbe.isConnected) {   // ONE hidden probe for the app's lifetime (display:none still computes)
+    decoProbe = document.createElement("os-deco-probe");   // a custom tag: no theme rule targets it
+    decoProbe.hidden = true;
+    decoProbe.setAttribute("aria-hidden", "true");
+    decoProbe.style.cssText = "color:var(--bg-sidebar);background-color:var(--bg-base)";
+    b.appendChild(decoProbe);
+  }
+  const cs = getComputedStyle(decoProbe), w = decoRgb(cs.color), c = decoRgb(cs.backgroundColor);
+  const flat = !!(w && c) && Math.max(...w.map((v, i) => Math.abs(v - c[i]))) < DECO_FLAT_MIN;
+  b.classList.toggle("os-deco-flat", flat);
+  return flat;
+}
+function decoFlatWatch() {
+  let raf = 0;
+  const kick = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; decoFlatCheck(); }); };
+  const mo = new MutationObserver(kick);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-vtheme", "class", "style"] });
+  mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+  mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
+  decoFlatCheck();
+}
+if (document.body) decoFlatWatch(); else document.addEventListener("DOMContentLoaded", decoFlatWatch);
+
 /* issue #142 (operator 2026-11-16) — DOUBLE CLICK A TAB = INLINE RENAME IN THE TAB. A single click only
    activates (switchTab). The editor is the explorer row editor of #101/#105 (exRenStart, hosted in the tab's
    label): Return and blur commit, Escape reverts, an illegal or taken name raises the notice and Return keeps

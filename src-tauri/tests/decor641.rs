@@ -119,9 +119,10 @@ fn i641_negative_no_colour_literal_in_the_decoration_block() {
         out
     };
     for bad in ["#", "rgb(", "rgba(", "hsl(", "hsla("] {
-        // `#ribbon`, `#main`, `#rdiv`, `#side` are id selectors, not colours
+        // `#ribbon`, `#main`, `#rdiv`, `#side`, `#rside`, `#vbar`, `#vswitch`, `#sgear` are id selectors, not colours
         let hits: Vec<&str> = code.match_indices(bad).map(|(i, _)| &code[i..(i + 12).min(code.len())])
-            .filter(|s| !(s.starts_with("#ribbon") || s.starts_with("#main") || s.starts_with("#rdiv") || s.starts_with("#side")))
+            .filter(|s| !(s.starts_with("#ribbon") || s.starts_with("#main") || s.starts_with("#rdiv") || s.starts_with("#side") || s.starts_with("#rside")
+                     || s.starts_with("#vbar") || s.starts_with("#vswitch") || s.starts_with("#sgear")))
             .collect();
         assert!(hits.is_empty(), "#641: colour literal `{bad}` in the decoration block: {hits:?}");
     }
@@ -182,4 +183,39 @@ fn i641_narrow_cards_wrap_the_actions_before_the_tab_titles_collapse() {
     let d = deco();
     let r = rule(&d, ".tabbar:not(.wfinset) > .tabs");
     assert!(r.contains("min-width: min(160px, 100%)"), "#641: actions wrap once tabs + \"+\" get < 160px: {r}");
+}
+
+#[test]
+fn i641_flat_theme_window_steps_off_the_card() {
+    // Solarized (and any theme with --background-secondary = --background-primary) paints card == window:
+    // main.js decoFlatCheck measures the two and sets body.os-deco-flat; the window then steps toward black.
+    let d = deco();
+    let f = rule(&d, "body.os-deco-flat");
+    assert!(f.contains("--os-deco-window: color-mix(in srgb, var(--bg-sidebar) var(--os-deco-flat-mix), black)"),
+            "#641 flat: the window is the theme sidebar surface stepped toward black: {f}");
+    assert!(f.contains("--os-deco-ribbon: color-mix(in srgb, var(--os-deco-window) var(--os-deco-ribbon-mix), black)"),
+            "#641 flat: the ribbon stays the darkest grey: {f}");
+    assert!(rule(&d, "body.os-deco-flat :is(#side, #rside)").contains("background-color: var(--os-deco-window)"),
+            "#641 flat: the file browser and right sidebar follow the window");
+    assert!(rule(&d, "body").contains("--os-deco-flat-mix: 80%;"), "#641 flat: dark step 80%");
+    let src = ui("main.js");
+    let chk = func(&src, "decoFlatCheck");
+    for w in ["var(--bg-sidebar)", "var(--bg-base)", "< DECO_FLAT_MIN", r#"classList.toggle("os-deco-flat", flat)"#] {
+        assert!(chk.contains(w), "#641 flat: decoFlatCheck must contain `{w}`: {chk}");
+    }
+    assert!(src.contains("const DECO_FLAT_MIN = 3;"), "#641 flat: the threshold the harness check also uses");
+    let wt = func(&src, "decoFlatWatch");
+    for w in ["\"data-vtheme\"", "document.head", "requestAnimationFrame", "decoFlatCheck()"] {
+        assert!(wt.contains(w), "#641 flat: decoFlatWatch must contain `{w}`: {wt}");
+    }
+    assert!(src.contains("if (document.body) decoFlatWatch();"), "#641 flat: the watch is installed at load");
+}
+
+#[test]
+fn i641_vault_footer_is_a_roomy_row_without_separator() {
+    let d = deco();
+    let v = rule(&d, "#vbar");
+    assert!(v.contains("height: 48px") && v.contains("border-top: 0") && v.contains("padding-inline: 8px"),
+            "#641 footer: 48px row, no separator, gear right edge = the tree rows' right edge: {v}");
+    assert!(rule(&d, "#sgear").contains("margin-inline-end: 0"), "#641 footer: the gear sits on the bar's 8px inset");
 }
