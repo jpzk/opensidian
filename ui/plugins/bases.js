@@ -139,7 +139,9 @@
         this.t0 = now(); this.firstMs = null;
         if (this.handle && p !== this.path) { try { await inv("bases_close", { handle: this.handle }); } catch (_) {} this.handle = null; }
         let meta;
-        try { meta = await inv("bases_open", this.handle ? { path: p, handle: this.handle } : { path: p }); }
+        // perf (goal bases-p2b): the first window rides on bases_open (q) — one IPC round trip before first rows
+        const w = this.firstWindow(0), fw = { view: this.viewName || null, from: w[0], to: w[1], tz: tz() };
+        try { meta = await inv("bases_open", this.handle ? { path: p, handle: this.handle, ...fw } : { path: p, ...fw }); }
         catch (e) { if (seq === this.seq) { this.path = p; this.setError({ banner: tx("bases-err-open", "This base could not be opened: " + errText(e), { error: errText(e) }) }); } return; }
         this.tm = { open: Math.round(now() - this.t0) };
         if (seq !== this.seq) return;
@@ -147,7 +149,13 @@
         this.file = typeof deps.fileOf === "function" ? deps.fileOf(p) : null;
         try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
         if (meta.error) { this.setError(meta.error); this.paintToolbar(); return; }
-        await this.requery(true, true);
+        await this.requery(true, true, meta.q && !meta.q.qerr ? meta.q : null);
+      }
+      /* the window [a, b) fetched around scroll offset top: the viewport plus a margin */
+      firstWindow(top) {
+        const h = 30, vh = (this.tableHost.clientHeight || 800);
+        const a = Math.max(0, Math.floor(top / h) - 48);
+        return [a, a + Math.ceil(vh / h) + 96];
       }
       /* one window of the current view; the first window of a fresh result is sized from the viewport */
       ask(from, to, fresh) {
@@ -159,16 +167,15 @@
         return q && !q.error ? q : null;
       }
       /* fresh query (open / live). keep = keep the scroll position (live update) */
-      async requery(fresh, first) {
+      async requery(fresh, first, pre) {   // pre: the first window already answered by bases_open
         if (!this.handle) return;
         if (this.busy) { this.again = true; return this.busy; }
         const run = async () => {
           const seq = this.seq;
           const keepTop = first ? 0 : this.table.scrollTop();
-          const h = 30, vh = (this.tableHost.clientHeight || 800);
-          const a = Math.max(0, Math.floor(keepTop / h) - 48), b = a + Math.ceil(vh / h) + 96;
+          const [a, b] = this.firstWindow(keepTop);
           let q;
-          try { q = await this.ask(a, b, fresh); if (first && this.tm) { this.tm.query = Math.round(now() - this.t0); this.tm.srv = q && q.ms; } }
+          try { q = pre || await this.ask(a, b, fresh); if (first && this.tm) { this.tm.query = Math.round(now() - this.t0); this.tm.srv = q && q.ms; } }
           catch (e) { if (seq === this.seq) this.setError({ banner: tx("bases-err-query", "This base could not be queried: " + errText(e), { error: errText(e) }) }); return; }
           if (seq !== this.seq) return;
           if (q.error) { this.setError(q.error); this.paintToolbar(); return; }

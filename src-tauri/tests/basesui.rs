@@ -104,14 +104,16 @@ const viewRegistry = {
   isExtensionRegistered(e) { return e in this.typeByExtension; }, registerExtensions(es, t) { for (const e of es) this.typeByExtension[e] = t; },
   unregisterExtensions(es) { for (const e of es) delete this.typeByExtension[e]; }, getTypeByExtension(e) { return this.typeByExtension[e]; },
 };
-function mkBases(be, files) {
+function mkBases(be, files, withQ) {   // withQ: bases_open answers the first window too (q)
   const log = [];
   let defView = "All";
   const inv = async (cmd, a) => {
     log.push([cmd, a]);
     if (cmd === "bases_open") {
       if (files[a.path] === "bad") return { path: a.path, views: [], notices: [], error: { banner: "Unable to parse your base file: x", line: 1, col: 7 }, handle: a.handle || 7 };
-      return { path: a.path, views: [{ name: defView, type: "table" }], notices: [], error: null, handle: a.handle || 7, defGen: 0 };
+      const m = { path: a.path, views: [{ name: defView, type: "table" }], notices: [], error: null, handle: a.handle || 7, defGen: 0 };
+      if (withQ && a.from != null) { m.q = be.q(a.from, a.to); m.q.view = defView; }
+      return m;
     }
     if (cmd === "bases_query") { const q = be.q(a.from, a.to); if (a.view && a.view !== defView) q.missing = a.view; q.view = defView; return q; }
     if (cmd === "bases_close") return null;
@@ -268,6 +270,19 @@ await test("invalid YAML -> parse banner with line/column, no table", async () =
   ok(v.tableHost.hidden, "table hidden");
   await v.onClose();
 });
+await test("perf: the first window rides on bases_open (q) -> no bases_query before first rows; no q -> bases_query fallback", async () => {
+  const be = backend(300);
+  const { B, log } = mkBases(be, {}, true);
+  const v = B.plugin.views.bases({ updateHeader() {} });
+  v.tableHost.clientHeight = 600;
+  await v.setState({ file: "Lib/b.base" });
+  await settle();
+  const o = log.find(l => l[0] === "bases_open");
+  ok(o && o[1].from === 0 && o[1].to === 116 && o[1].view === null && typeof o[1].tz === "string", "first window asked on open " + JSON.stringify(o));
+  eq(log.filter(l => l[0] === "bases_query").length, 0, "no second round trip");
+  eq(v.q.count, 300);
+  await v.onClose();
+});
 __done = true;
 })().catch(e => { __fails.push("harness: " + e); __done = true; });
 "###;
@@ -290,7 +305,7 @@ fn bases_ui_table_view_and_live_updates() {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":7"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":8"), "{out}");
 }
 
 /// Source of a top-level `function NAME(` / `async function NAME(` in `src`: brace-matched, skipping braces inside

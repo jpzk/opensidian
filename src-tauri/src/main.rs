@@ -2245,10 +2245,22 @@ fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Stri
 /// Bases P2 (SPEC §4.3): parse a `.base` and hand out a handle; with `handle` the file is
 /// re-read into that handle (D-5 external reapply: same handle, view and scroll). Vault IO
 /// lives in basescmd.rs (vaultfs only); the engine in bases/ stays pure.
+/// goal bases-p2b perf: with `from`/`to` (a fresh open, not a reapply) the first window of the
+/// view is answered in the SAME call as `q` (one IPC round trip before first rows instead of
+/// two); a query failure lands as `q.qerr`, the UI then asks bases_query as before.
 #[tauri::command]
-fn bases_open(v: State<Vault>, path: String, handle: Option<u64>) -> Result<serde_json::Value, String> {
+#[allow(clippy::too_many_arguments)]
+fn bases_open(v: State<Vault>, path: String, handle: Option<u64>, view: Option<String>, from: Option<usize>, to: Option<usize>, tz: Option<String>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    basescmd::open(&root, &path, handle)
+    let mut j = basescmd::open(&root, &path, handle)?;
+    if let (Some(from), Some(to), true) = (from, to, j["error"].is_null()) {
+        let h = j["handle"].as_u64().unwrap_or(0);
+        j["q"] = match bases_window(&root, h, view.as_deref(), None, from, to, None, tz.as_deref(), true) {
+            Ok(q) => q,
+            Err(e) => serde_json::json!({ "qerr": e }),
+        };
+    }
+    Ok(j)
 }
 
 /// Bases P2 (SPEC §4.3, §4.6): one window `lines[from..to]` of a view's rendered rows (cell
@@ -2258,19 +2270,24 @@ fn bases_open(v: State<Vault>, path: String, handle: Option<u64>) -> Result<serd
 #[allow(clippy::too_many_arguments)]
 fn bases_query(v: State<Vault>, handle: u64, view: Option<String>, this: Option<String>, from: usize, to: usize, search: Option<String>, tz: Option<String>, fresh: Option<bool>) -> Result<serde_json::Value, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
+    bases_window(&root, handle, view.as_deref(), this.as_deref(), from, to, search.as_deref(), tz.as_deref(), fresh.unwrap_or(false))
+}
+
+/// bases_query and bases_open's first window: one window of a view (census probe on fresh).
+#[allow(clippy::too_many_arguments)]
+fn bases_window(root: &Path, handle: u64, view: Option<&str>, this: Option<&str>, from: usize, to: usize, search: Option<&str>, tz: Option<&str>, fresh: bool) -> Result<serde_json::Value, String> {
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
-    let fresh = fresh.unwrap_or(false);
-    let r = basescmd::query(&root, &basescmd::Ask {
+    let r = basescmd::query(root, &basescmd::Ask {
         handle,
-        view: view.as_deref(),
-        this: this.as_deref(),
+        view,
+        this,
         from,
         to,
-        search: search.as_deref().unwrap_or(""),
-        tz: tz.as_deref().unwrap_or("UTC"),
+        search: search.unwrap_or(""),
+        tz: tz.unwrap_or("UTC"),
         fresh,
         now_ms,
-        remote_ok: basesnet::allowed(&cfg_value(), &plugins::trust_key(&root)),
+        remote_ok: basesnet::allowed(&cfg_value(), &plugins::trust_key(root)),
     });
     if fresh && census::on() {
         // harness probe (baseslive): every fresh (open / live) query, its snapshot generation and count
