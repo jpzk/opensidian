@@ -35,6 +35,7 @@ use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;
 mod mcp; // Agent access (MCP): settings, socket + bridge, consent, the Host on vaultfs / index / File recovery
+mod agentchat; // agent-core: the Agent core plugin (BYOK tool-calling chat in the left sidebar), design/agent-design.md
 mod migrate;
 #[cfg(windows)]
 mod pick_win; // the system folder dialog for choosing a vault (pick_folder)
@@ -12714,6 +12715,8 @@ fn main() {
             zoom, zoom_get, i18n_state, i18n_load, i18n_set, pdf_info,
             // cp-secrets
             secrets::secrets_op,
+            agentchat::cmds::agentchat_cfg_get, agentchat::cmds::agentchat_cfg_set, agentchat::cmds::agentchat_policy_set, agentchat::cmds::agentchat_key_set, agentchat::cmds::agentchat_key_clear, agentchat::cmds::agentchat_models_fetch, agentchat::perm::agentchat_perm_answer,
+            agentchat::sess::agentchat_sessions, agentchat::sess::agentchat_session_new, agentchat::sess::agentchat_session_open, agentchat::sess::agentchat_send, agentchat::sess::agentchat_stop, agentchat::sess::agentchat_session_model, agentchat::sess::agentchat_session_delete, agentchat::sess::agentchat_sessions_move, agentchat::sess::agentchat_session_rename, agentchat::sess::agentchat_session_mode,
             settings::settings_model,
             // goal tpl-ui: the Templates core plugin (tplcmd.rs)
             tplcmd::tpl_list, tplcmd::tpl_render, tplcmd::tpl_apply_ops, tplcmd::tpl_templater_import, tplcmd::tpl_trigger
@@ -14335,16 +14338,31 @@ mod tests {
         }
         // WinHttpConnect: the Windows client (http_win.rs), reached only from plugin_store::http_get
         let net = ["soup::Session::", "TcpStream::connect", "TcpListener::bind", "UdpSocket::", "WinHttpConnect("];
-        let allowed = [("plugin_store.rs", "pub fn http_get("), ("pdfexport.rs", "pub fn fetch_remote("), ("http_win.rs", "pub fn get("), ("http_win.rs", "fn get_by("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen(")];
+        // agent-core: the Agent's platform client (agentchat/net.rs `impl Transport for Os`, every cfg variant,
+        // each starting with `pre(req)?` = crate::net_allowed + check) and its WinHTTP half (http_win::agent_send,
+        // which asks net_allowed itself before its session); both pinned by the asserts at the end
+        let allowed = [("plugin_store.rs", "pub fn http_get("), ("pdfexport.rs", "pub fn fetch_remote("), ("http_win.rs", "pub fn get("), ("http_win.rs", "fn get_by("), ("desk_http.rs", "fn connect("), ("desk_net.rs", "fn listen("), ("http_win.rs", "pub fn agent_send("), ("agentchat/net.rs", "impl Transport for Os {"), ("mcp/server.rs", "fn listen(bind: IpAddr, port: Option<u16>)"), ("mcp/server.rs", "fn close_tcp(l: Listening) {")];
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
         let mut files = 0;
+        // src/*.rs and the module directories under src/ (agentchat/…), named "dir/file.rs"
+        let mut ents: Vec<(String, std::path::PathBuf)> = Vec::new();
         for ent in fs::read_dir(dir).unwrap().flatten() {
             let name = ent.file_name().to_string_lossy().to_string();
+            if ent.path().is_dir() {
+                for sub in fs::read_dir(ent.path()).unwrap().flatten() {
+                    ents.push((format!("{name}/{}", sub.file_name().to_string_lossy()), sub.path()));
+                }
+            } else {
+                ents.push((name, ent.path()));
+            }
+        }
+        assert!(ents.iter().any(|(n, _)| n == "agentchat/net.rs"), "the scan does not reach agentchat/net.rs");
+        for (name, path) in ents {
             if !name.ends_with(".rs") {
                 continue;
             }
             files += 1;
-            let c = code(&fs::read_to_string(ent.path()).unwrap());
+            let c = code(&fs::read_to_string(&path).unwrap());
             // the byte ranges of the allow-listed function bodies in this file
             let ok: Vec<(usize, usize)> = allowed
                 .iter()
@@ -14386,6 +14404,44 @@ mod tests {
             if name.ends_with(".rs") && name != "main.rs" && name != "desk_http.rs" && name != "desk_net.rs" {
                 let c = code(&fs::read_to_string(ent.path()).unwrap());
                 assert!(!c.contains("desk_http::request(") && !c.contains("listen_trusted("), "{name} reaches a plugin network path directly");
+            }
+        }
+        // agent-core: every Agent request asks the choke point before a session or socket exists
+        let an = code(include_str!("agentchat/net.rs"));
+        let pre = body(&an, "fn pre(req: &Req)");
+        assert!(pre.find("crate::net_allowed(WHAT)").expect("agentchat::net::pre without net_allowed") < pre.find("check(&req.url)").expect("pre without check"));
+        let os: Vec<usize> = an.match_indices("impl Transport for Os {").map(|(a, _)| a).collect();
+        assert!(os.len() >= 3, "the Agent's platform clients moved ({})", os.len());
+        for a in os {
+            let b = &an[a..a + an[a..].find("\n}\n").unwrap()];
+            let p = b.find("pre(req)?").expect("an Agent platform client without pre(req)?");
+            for n in ["Session::new", "agent_send(", "Command::new"] {
+                if let Some(s) = b.find(n) {
+                    assert!(p < s, "an Agent platform client reaches {n} before pre(req)?");
+                }
+            }
+        }
+        // MCP agent access (mcp/server.rs, pre-existing, visible since the scan reaches module dirs): an
+        // INBOUND listener, not an outbound request. listen() is reached only from apply_tcp, which opens
+        // it only with TCP on + a token stored (non-loopback only with the network option); close_tcp's
+        // one connect is the loopback self-wake of its own accept loop (a.wake), nothing remote
+        let ms = code(include_str!("mcp/server.rs"));
+        assert_eq!(ms.matches("listen(bind, tcp.port)").count(), 1, "mcp/server.rs listen() has another caller");
+        let at = body(&ms, "fn apply_tcp(");
+        let w = at.find("let want = tcp.on && !tcp.token.is_empty();").expect("apply_tcp without the TCP-on + token gate");
+        let ret = at.find("if !want {").expect("apply_tcp without the !want return");
+        assert!(w < ret && ret < at.find("listen(bind, tcp.port)").expect("apply_tcp does not open the listener"), "apply_tcp opens the listener before its gate");
+        let ct = body(&ms, "fn close_tcp(l: Listening) {");
+        assert_eq!(ct.matches("connect").count(), 1, "close_tcp connects more than the self-wake");
+        assert!(ct.contains("TcpStream::connect_timeout(&a.wake,"), "close_tcp connects somewhere other than its own wake address");
+        let hw = code(include_str!("http_win.rs"));
+        let ag = &hw[hw.find("pub fn agent_send(").expect("http_win::agent_send moved")..];
+        let ag = &ag[..ag.find("\n}\n").unwrap()];
+        assert!(ag.find("crate::net_allowed(what)").expect("agent_send without net_allowed") < ag.find("session(what)").expect("agent_send without its session"));
+        for ent in fs::read_dir(dir).unwrap().flatten() {
+            let name = ent.file_name().to_string_lossy().to_string();
+            if name.ends_with(".rs") && name != "http_win.rs" {
+                assert!(!code(&fs::read_to_string(ent.path()).unwrap()).contains("agent_send("), "{name} reaches http_win::agent_send directly");
             }
         }
         // the browser: open_external confirms while offline, desk_shell refuses plugin URL opens
