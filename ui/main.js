@@ -17176,9 +17176,11 @@ function vimConfirm() {
 /* [vimconf:in@x,y|yes@x,y|no@x,y] while the confirm dialog is open (centres, so the harness vim phase types
    into / clicks the measured rects); appended to Ed.vimTok's [vim:] token */
 Ed.vimConfTok = () => {
-  if (!vimConf) return "";
   const at = id => { const e = $(id); if (!e) return "-"; const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
-  return " [vimconf:in@" + at("vimconf-in") + "|yes@" + at("vimconf-yes") + "|no@" + at("vimconf-no") + "]";
+  /* [svim:<0|1>,<cx>,<cy>] while the Editor pane has built the toggle (like [slb:]) */
+  const sv = $("svim") ? " [svim:" + (vimOn ? 1 : 0) + "," + at("svim") + "]" : "";
+  if (!vimConf) return sv;
+  return sv + " [vimconf:in@" + at("vimconf-in") + "|yes@" + at("vimconf-yes") + "|no@" + at("vimconf-no") + "]";
 };
 /* editor.js Ed.vimGuard (ahead of vim): our [[ suggester's keys while it is open, and app hotkey chords */
 Ed.vimPopupKey = e => {
