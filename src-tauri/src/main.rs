@@ -3120,6 +3120,22 @@ fn set_strict_line_breaks(v: State<Vault>, on: bool) -> Result<(), String> {
     set_app_bool_in(&root, "strictLineBreaks", on)
 }
 
+/* issue #657 — Settings > Editor > Advanced "Vim key bindings". The VAULT's `.obsidian/app.json`
+   "vimMode" (the key stock writes, RECON C), default OFF (absent / unparsable / not a bool = off,
+   app_bool_in). Written by the same merge as strictLineBreaks (set_app_bool_in: refuses a
+   non-object app.json, temp+fsync+rename); the Tauri arg is typed `bool`. ui/main.js vimCtl
+   flips Ed.setVim live on every mounted editor. */
+#[tauri::command]
+fn vim_mode(v: State<Vault>) -> bool {
+    cur_vault(&v).is_some_and(|r| app_bool_in(&r, "vimMode"))
+}
+
+#[tauri::command]
+fn set_vim_mode(v: State<Vault>, on: bool) -> Result<(), String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    set_app_bool_in(&root, "vimMode", on)
+}
+
 /* goal fold-heading (RECON R4) — Settings > Editor > Display "Fold heading". The VAULT's
    `.obsidian/app.json` "foldHeading", DEFAULT TRUE ("Folding is turned on by default"): absent,
    unparsable or not a bool = on, so this is the one app.json bool that cannot use app_bool_in
@@ -12696,7 +12712,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_open_src, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_cell, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
-            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
+            list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, vim_mode, set_vim_mode, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
             outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme, os_color_scheme,
@@ -16962,6 +16978,31 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(root.join(".obsidian/app.json")).unwrap()).unwrap();
         assert_eq!(v["strictLineBreaks"], serde_json::Value::Bool(false), "Obsidian keeps the key on false");
         assert_eq!(v["alwaysUpdateLinks"], serde_json::Value::Bool(true));
+    }
+
+    /// issue #657: vimMode lives in app.json, default OFF (absent, unparsable or non-bool = off),
+    /// a vault that already has vimMode:true reads on, and the write merges (other keys survive)
+    #[test]
+    fn vim_mode_round_trips_in_app_json_default_off() {
+        let root = r34_vault("vimmode");
+        assert!(!app_bool_in(&root, "vimMode"), "no app.json: vim is off by default");
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        for (body, want) in [("{}", false), ("not json", false), (r#"{"vimMode":"true"}"#, false), (r#"{"vimMode":1}"#, false), (r#"{"vimMode":false}"#, false), (r#"{"vimMode":true}"#, true)] {
+            fs::write(root.join(".obsidian/app.json"), body).unwrap();
+            assert_eq!(app_bool_in(&root, "vimMode"), want, "app.json {body}");
+        }
+        fs::write(root.join(".obsidian/app.json"), r#"{"alwaysUpdateLinks":true}"#).unwrap();
+        set_app_bool_in(&root, "vimMode", true).unwrap();
+        assert!(app_bool_in(&root, "vimMode"));
+        assert!(link_consent_in(&root), "the other key survived");
+        set_app_bool_in(&root, "vimMode", false).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(".obsidian/app.json")).unwrap()).unwrap();
+        assert_eq!(v["vimMode"], serde_json::Value::Bool(false), "the key stays on false");
+        assert_eq!(v["alwaysUpdateLinks"], serde_json::Value::Bool(true));
+        fs::write(root.join(".obsidian/app.json"), "[1]").unwrap();
+        assert!(set_app_bool_in(&root, "vimMode", true).is_err(), "a non-object app.json is refused");
+        assert_eq!(fs::read_to_string(root.join(".obsidian/app.json")).unwrap(), "[1]");
     }
 
     /// goal fold-heading R4: foldHeading lives in app.json, default TRUE (absent, unparsable

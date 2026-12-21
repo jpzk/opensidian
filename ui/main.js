@@ -16103,6 +16103,7 @@ async function enterVault() {
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
   await fhRead();                    // goal fold-heading R4: app.json foldHeading BEFORE the first editor mounts (its arrows follow it)
+  await vimRead();                   // #657: app.json vimMode BEFORE the first editor mounts (a vault saved with vimMode:true opens in vim)
   bootStep();                        // #281: each boot stage below restarts the reveal's stall window
   feCaFlag = "E"; bmCaFlag = "C";    // collapseall Q5: the empty-pane label flags start where Obsidian's do
   // R28.7: read the layout BEFORE the first render. renderLayout -> updateTitle
@@ -16638,6 +16639,7 @@ async function openSettings() {
   if (!SMODEL) await smodelPrefetch();   // cold open only (prefetched at boot)
   try { slbOn = !!(await inv("strict_line_breaks")); } catch (err) { slbOn = false; }   // goal/linebreak: disk is the truth
   await fhRead();                                                                          // goal fold-heading: so is foldHeading (a hand edit applies here)
+  await vimRead();                                                                         // #657: and vimMode
   if (window.Props) try { const pm = String(await inv("props_mode")); if (pm !== Props.mode) { Props.mode = pm; Props.refresh(); } } catch (_) {}   // #119: so is propertiesInDocument
   settingsOpen = true; hkRec = null;
   closeModal();
@@ -17066,6 +17068,41 @@ function fhCtl() {
     d.classList.toggle("on", fhOn); d.setAttribute("aria-checked", String(fhOn));
     Ed.setFoldHeading(fhOn);
     updateTitle();
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = flip;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
+  return d;
+}
+/* ---- Editor ▸ Advanced ▸ Vim key bindings (#657). The VAULT's .obsidian/app.json "vimMode", default
+   OFF (main.rs vim_mode). Read at vault entry (before the first editor mounts) and on every settings
+   open (a hand edit shows up there); the toggle writes it by merge and flips Ed.setVim live on every
+   mounted editor, no reload. */
+let vimOn = false;
+async function vimRead() {
+  try { vimOn = (await inv("vim_mode")) === true; } catch (err) { vimOn = false; }
+  Ed.setVim(vimOn);
+}
+function vimCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live" + (vimOn ? " on" : "");
+  d.id = "svim";
+  d.tabIndex = 0;
+  d.setAttribute("role", "switch");
+  d.setAttribute("aria-checked", String(vimOn));
+  d.appendChild(document.createElement("i"));
+  let busy = false;   // as fhCtl (PR #610 review): a second activation while the IPC is in flight is dropped
+  const flip = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (busy) return;
+    busy = true;
+    const want = !vimOn;
+    try { await inv("set_vim_mode", { on: want }); }
+    catch (err) { say(I18N.t("set-editor-vim-key-bindings") + ": " + String(err && err.message || err)); return; }
+    finally { busy = false; }
+    vimOn = want;
+    d.classList.toggle("on", vimOn); d.setAttribute("aria-checked", String(vimOn));
+    Ed.setVim(vimOn);
   };
   d.onmousedown = ev => ev.stopPropagation();
   d.onclick = flip;
@@ -17522,6 +17559,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "enabledCssSnippets") return snipCtl();   // themefs R3, same live-control rule
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
   if (r.key === "foldHeading") return fhCtl();            // goal fold-heading R4: Editor > Fold heading, live on every view
+  if (r.key === "vimMode") return vimCtl();                // #657: Editor > Advanced > Vim key bindings, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
