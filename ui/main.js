@@ -10284,6 +10284,16 @@ let BASES = null;
         newFolder: () => bsNewFolder(),
         created: () => refreshTree(),
         changed: () => { updateTitle(); bsRibbonSync(); bsOnSync(); },
+        /* goal bases-p4 cell editing (ui/plugins/bases-cells.js): the editors showing a note (a cell commit is ONE
+           change in that buffer: the editor reflects it, its save merges, its undo works — as propsRenameAll),
+           the app's rename path (the file-name cell, UI-59), the file menu (UI-20), the notice line */
+        cms: p => {
+          const n = String(p).replace(/\.md$/i, "");
+          return typeof Ed === "undefined" ? [] : groups().filter(x => x.active >= 0 && !x.tabs[x.active].kind && x.tabs[x.active].name === n).map(x => Ed.cm(x)).filter(Boolean);
+        },
+        rename: (o, n) => renameThenAsk(o, n),
+        fileMenu: (e, p) => fileMenu(e, p),
+        notice: m => say(m, "bases"),
       });
       ip.plugins.bases = BASES.plugin;
       BASES.plugin.load().catch(e => console.error("[bases] load:", e));

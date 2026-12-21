@@ -61,6 +61,15 @@
     /* P3 toolbar editors (bases-toolbar.js); absent = the P2 read-only toolbar */
     const TBF = deps.toolbar || window.__osBasesToolbar;
     const tbx = TBF && typeof TBF.create === "function" ? TBF.create({ inv, tx, icon, newFolder: deps.newFolder, created: deps.created }) : null;
+    /* P4 cell editing (bases-cells.js, goal bases-p4); absent = the read-only P3 table. The view only exists while Bases is on */
+    const CF = deps.cells || window.__osBasesCells;
+    const cellx = CF && typeof CF.create === "function" ? CF.create({
+      inv, tx, changed, touched: () => touched(),
+      cms: p => (typeof deps.cms === "function" ? deps.cms(p) : []),
+      rename: (o, n) => (typeof deps.rename === "function" ? deps.rename(o, n) : Promise.resolve(false)),
+      fileMenu: (ev, p) => { if (typeof deps.fileMenu === "function") deps.fileMenu(ev, p); },
+      notice: m => { if (typeof deps.notice === "function") deps.notice(m); else console.log("[bases] " + m); },
+    }) : null;
     const LIVE = new Set(["views", "results", "sort", "group", "filter", "properties", "search", "new"]);
     /* harness probe ([btg:] md=): the last mousedown that landed inside a bases toolbar row — where and on which element —
        so a toolbar click that reaches no item handler is told apart from one whose menu never opened. Toolbar row only:
@@ -99,6 +108,8 @@
           imgSrc: p => (typeof deps.imgSrc === "function" ? deps.imgSrc(p) : null),
           onError: e => console.error("[bases] query:", e),
           onScrollIdle: () => changed(),
+          edit: cellx ? cellx.hook(this) : null,
+          editMoved: () => { if (cellx) cellx.moved(); },
         });
         this.buildToolbar();
         /* BASES-UI-18: right-click on a column header opens the header menu (cells: no menu here, P4) */
@@ -353,8 +364,35 @@
         }
         return "[btg:" + String(this.path).replace(/[\[\]|,\s]+/g, "_") + "|tb=" + tb.join("/") + "|hd=" + hd.join("/") + "|mi=" + mi.join(";") + "|me=" + nm(tbx && tbx.lastItem ? tbx.lastItem() : "-") + "|md=" + nm(lastDown) + "]";
       }
+      /* goal bases-p4 harness probe (phases basesui cell-* / baseslive edit-while-open), one token per open base:
+         [bce:<path>|ed=<note>:<column>:<type> or -|er=<inline error> or -|cf=<conflict prompt open 0/1>|st=<writes>/<zero-byte leaves>/<conflicts>/<undos>/<renames>
+              |last=<last outcome>|sel=<note>:<column index> or -|ro=<tooltip of the selected cell> or -
+              |cb=<mine x,y>/<theirs x,y> or -|cx=<note>:<column index>@x,y;..(the painted body cells, centres)] */
+      censusC() {
+        if (!cellx || !this.path) return "";
+        const nm = v => String(v == null ? "-" : v).replace(/[\[\]|;,@:\s]+/g, "_");
+        const ctr = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
+        const note = p => nm(String(p).split("/").pop().replace(/\.md$/i, ""));
+        const e = cellx.editing();
+        const s = cellx.stats(), sel = this.table.selected();
+        let ro = "-";
+        if (sel) { const td = this.table.tdOf(sel.path, sel.ci); if (td && td.title) ro = nm(td.title); }
+        let cb = "-";
+        const cf = typeof document !== "undefined" && document.querySelector ? document.querySelector(".bases-cell-conflict") : null;
+        if (cf) { const b = cf.querySelectorAll("button"); if (b.length >= 2) cb = ctr(b[0]) + "/" + ctr(b[1]); }
+        const cx = [];
+        for (const tr of this.table.el.querySelectorAll(".bases-tr")) {
+          if (tr.hidden || !tr.dataset || !tr.dataset.path) continue;
+          const tds = tr.children;
+          for (let i = 0; i < tds.length && cx.length < 96; i++) { const r = tds[i].getBoundingClientRect(); if (r.width > 0 && r.height > 0) cx.push(note(tr.dataset.path) + ":" + i + "@" + ctr(tds[i])); }
+        }
+        return "[bce:" + nm(this.path) + "|ed=" + (e && this.table.tdOf(e.path, e.ci) ? note(e.path) + ":" + nm(e.col) + ":" + e.type : "-") + "|er=" + (e && e.err ? nm(e.err) : "-") +
+          "|cf=" + (cellx.conflictOpen() ? 1 : 0) + "|st=" + [s.writes, s.zero, s.conflicts, s.undos, s.renames].join("/") + "|last=" + nm(s.last) +
+          "|sel=" + (sel ? note(sel.path) + ":" + sel.ci : "-") + "|ro=" + ro + "|cb=" + cb + "|cx=" + cx.join(";") + "]";
+      }
       async onClose() {
         views.delete(this);
+        if (cellx) cellx.closeAll(this);
         if (tbx) tbx.closeMenu();
         if (this.searchRow) { this.searchRow.remove(); this.searchRow = null; }
         this.seq++;
@@ -468,6 +506,7 @@
       let t = "";
       for (const v of views) { const c = v.census(); if (c) t += " " + c; }
       for (const v of views) { try { const g = v.censusG && v.censusG(); if (g) t += " " + g; } catch (_) {} }
+      for (const v of views) { try { const g = v.censusC && v.censusC(); if (g) t += " " + g; } catch (_) {} }
       return t;
     };
     /* BASES-UI-4: a new base is written EMPTY (0 bytes); it opens as one table view of all files */

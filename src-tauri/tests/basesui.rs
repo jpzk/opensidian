@@ -621,3 +621,257 @@ fn bases_ui_open_and_create_entry_points() {
     eprintln!("{out}");
     assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":5"), "{out}");
 }
+
+/* goal bases-p4: the cell editors wired end to end in the page's own scripts (props-model.js, props.js,
+   bases-table.js, bases-toolbar.js, bases-cells.js, bases.js) over a fake vault: the bytes on "disk" are
+   checked after every action. */
+const CELL_STUB: &str = r###"
+El.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
+El.prototype.dispatchEvent = function () { return true; };
+document.querySelector = sel => document.body.byClass(sel.replace(/^\./, ""))[0] || null;
+var Ed = {};
+var menuIcon = () => "";
+"###;
+
+const CELL_TESTS: &str = r###"
+var T = window.__osBasesTable, F = window.__osBasesFactory, C = window.__osBasesCells, M = window.PropsModel;
+var __n = 0, __fails = [], __done = false;
+const sleep = () => new Promise(r => setTimeout(r));
+const settle = async () => { for (let i = 0; i < 8; i++) await sleep(); };
+async function test(name, f) { try { await f(); __n++; } catch (e) { __fails.push(name + ": " + (e && e.message || e)); } }
+function eq(a, b, m) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || "") + " got " + JSON.stringify(a) + " want " + JSON.stringify(b)); }
+function ok(c, m) { if (!c) throw new Error(m || "assertion failed"); }
+
+const A0 = "---\n# keep\nn: 1\ntags: [x, y]\ndone: false\nwhen: 2025-01-02\n---\nbody\n";
+const B0 = "---\nn: 1\nn: 2\n---\nbad block\n";
+const C0 = "---\nn: 5\n---\nopen in an editor\n";
+let disk, calls, renames, menus, notices, cmDoc, cmDispatched;
+const COLS = ["file.name", "note.n", "note.done", "note.tags", "note.when", "formula.f"];
+function lines() {
+  return Object.keys(disk).sort().map(p => {
+    const r = /\.md$/.test(p) ? (M.rows(disk[p], {}) || {}).rows || [] : [];
+    const v = k => { const x = r.find(e => e.key === k); return x && x.value != null ? x.value : null; };
+    return { k: "row", path: p, cells: [{ t: "link", v: p.replace(/\.md$/, ""), path: p }, { t: "text", v: String(v("n") == null ? "" : v("n")) },
+      { t: "check", v: "", on: v("done") }, { t: "chips", v: "", chips: v("tags") || [] }, { t: "text", v: String(v("when") || "") }, { t: "text", v: "f" }] };
+  });
+}
+function q() { const ls = lines(); return { count: ls.length, countText: "", headers: COLS, columns: COLS, formula: [false, false, false, false, false, true], widths: [null, null, null, null, null, null],
+  total: ls.length, from: 0, lines: ls, footer: null, view: "All", viewIx: 0, missing: null, error: null }; }
+const inv = async (cmd, a) => {
+  calls.push(cmd);
+  if (cmd === "bases_open") return { path: a.path, views: [{ name: "All", type: "table" }], notices: [], error: null, handle: 3, defGen: 0 };
+  if (cmd === "bases_query") return q();
+  if (cmd === "bases_close" || cmd === "bases_warm") return null;
+  if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
+  if (cmd === "read_note") { const p = a.name + ".md"; if (!(p in disk)) throw new Error("not found"); return disk[p]; }
+  if (cmd === "bases_cell") { const p = a.name + ".md"; if (disk[p] !== a.expect) throw "conflict"; if (a.content === a.expect) return { bytes: 0 }; disk[p] = a.content; return { bytes: a.content.length }; }
+  throw new Error("unexpected " + cmd);
+};
+const cm = { state: { doc: { toString: () => cmDoc } }, dispatch(tr) { cmDispatched.push(tr); cmDoc = M.apply(cmDoc, tr.changes); } };
+const B = F({ X: { ItemView }, app: { viewRegistry }, inv, table: T, cells: C,
+  cms: p => (p === "c.md" ? [cm] : []), rename: async (o, n) => { renames.push([o, n]); return true; },
+  fileMenu: (ev, p) => menus.push(p), notice: m => notices.push(m) });
+let v;
+async function fresh() {
+  disk = { "a.md": A0, "b.md": B0, "c.md": C0, "d.png": "" }; calls = []; renames = []; menus = []; notices = []; cmDoc = C0; cmDispatched = [];
+  if (v) await v.onClose();
+  for (const c of document.body.byClass("bases-cell-conflict")) c.remove();
+  v = B.plugin.views.bases({ detach: async () => {}, updateHeader() {} });
+  v.tableHost.clientHeight = 600; v.table.el.clientHeight = 600;
+  await v.setState({ file: "t.base" });
+  await settle();
+}
+const tbody = () => v.table.el.byClass("bases-tbody")[0];
+const td = (p, ci) => v.table.tdOf(p, ci);
+const ev = (node, extra) => Object.assign({ target: node }, extra || {});
+async function click(p, ci, kind) { const t = td(p, ci); ok(t, "cell " + p + ":" + ci + " painted"); tbody().fire(kind || "click", ev(t.children[0] || t)); await settle(); }
+const input = (p, ci) => { const t = td(p, ci); const i = t && t.all(e => e.tagName === "INPUT")[0]; ok(i, "editor input in " + p + ":" + ci); return i; };
+const key = async (i, k, extra) => { i.fire("keydown", Object.assign({ key: k }, extra || {})); await settle(); };
+const writes = () => calls.filter(c => c === "bases_cell").length;
+const onlyLine = (before, after, want) => {
+  const a = before.split("\n"), b = after.split("\n");
+  const diff = []; for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) diff.push(i);
+  eq(diff.map(i => b[i]), want, "changed lines");
+};
+
+(async () => {
+await test("text/number cell: one click opens the typed editor; bad number = inline error, nothing written; Enter commits only that entry", async () => {
+  await fresh();
+  await click("a.md", 1);
+  ok(td("a.md", 1).classList.contains("is-editing"), "editing");
+  const i = input("a.md", 1);
+  eq([i.type, i.value, i.className], ["text", "1", "metadata-input metadata-input-number"]);
+  i.value = "12:30"; await key(i, "Enter");
+  eq(disk["a.md"], A0, "SEM-34: nothing written");
+  ok(td("a.md", 1).byClass("bases-cell-editor-error")[0].textContent === "Not a number", "inline error");
+  ok(/\|er=Not_a_number\|/.test(B.census()), "census er " + B.census());
+  i.value = "1e3"; await key(i, "Enter");
+  onlyLine(A0, disk["a.md"], ["n: 1000"]);
+  ok(!td("a.md", 1).classList.contains("is-editing") && td("a.md", 1).classList.contains("is-selected"), "closed + selected");
+  ok(/\[bce:t\.base\|ed=-\|er=-\|cf=0\|st=1\/0\/0\/0\/0\|last=ok\|sel=a:1\|/.test(B.census()), B.census());
+});
+
+await test("SEM-39: open + Escape / blur / Tab / Enter with no change = 0 bytes (no write call)", async () => {
+  await fresh();
+  for (const how of ["Escape", "blur", "Tab", "Enter"]) {
+    await click("a.md", 4);
+    const i = input("a.md", 4);
+    eq(i.value, "2025-01-02");
+    if (how === "blur") { i.fire("blur"); await settle(); } else await key(i, how);
+    ok(!td("a.md", 4).classList.contains("is-editing"), how + " closes");
+  }
+  eq(writes(), 0, "no bases_cell");
+  eq(disk["a.md"], A0);
+  await click("a.md", 4);
+  const i = input("a.md", 4);
+  i.value = "0101-02-03"; await key(i, "Enter");
+  eq(disk["a.md"], A0, "SEM-35: year < 1000 not written");
+  i.value = "2025-13-01"; i.fire("blur"); await settle();
+  eq(disk["a.md"], A0, "blur with a bad date writes nothing");
+  ok(notices.length === 1, "the error is shown as a notice on blur");
+});
+
+await test("checkbox: one click toggles, only that entry changes; tags paste = one item per line, only tags changes (SEM-33)", async () => {
+  await fresh();
+  await click("a.md", 2);
+  onlyLine(A0, disk["a.md"], ["done: true"]);
+  const a1 = disk["a.md"];
+  await click("a.md", 3);
+  const i = input("a.md", 3);
+  eq(td("a.md", 3).byClass("multi-select-pill-content").map(e => e.textContent), ["#x", "#y"]);
+  i.fire("paste", { clipboardData: { getData: () => "line1\n\n line2 \n" } });
+  await key(i, "Enter");
+  const d = disk["a.md"], s = a1.indexOf("tags:"), e = a1.indexOf("done:");
+  ok(d.slice(0, s) === a1.slice(0, s) && d.endsWith(a1.slice(e)) && /^tags:\n(  - .*\n)+$/.test(d.slice(s, d.length - (a1.length - e))), "only the tags entry: " + JSON.stringify(d));
+  eq(M.rows(disk["a.md"], {}).rows.find(r => r.key === "tags").value, ["x", "y", "line1", "line2"]);
+  eq(M.rows(disk["a.md"], {}).rows.find(r => r.key === "n").value, 1);
+});
+
+await test("SEM-17: an external write to the entry during the edit -> conflict prompt; take theirs writes nothing, keep mine writes mine; other keys merge", async () => {
+  await fresh();
+  await click("a.md", 1);
+  let i = input("a.md", 1);
+  disk["a.md"] = A0.replace("n: 1", "n: 2");
+  i.value = "9"; i.fire("keydown", { key: "Enter" }); await settle();
+  ok(document.body.byClass("bases-cell-conflict").length === 1, "prompt shown");
+  ok(/\|cf=1\|/.test(B.census()), "census cf");
+  const [mine, theirs] = document.body.byClass("bases-cell-conflict")[0].all(e => e.tagName === "BUTTON");
+  eq([mine.textContent, theirs.textContent], ["Keep mine", "Take theirs"]);
+  theirs.fire("click"); await settle();
+  eq(disk["a.md"], A0.replace("n: 1", "n: 2"), "theirs kept");
+  await click("a.md", 1);
+  i = input("a.md", 1);
+  disk["a.md"] = A0;
+  i.value = "9"; i.fire("keydown", { key: "Enter" }); await settle();
+  document.body.byClass("bases-cell-conflict")[0].all(e => e.tagName === "BUTTON")[0].fire("click"); await settle();
+  onlyLine(A0, disk["a.md"], ["n: 9"]);
+  // an unrelated external write (another key) during the edit: no prompt, both survive
+  disk["a.md"] = A0;
+  await click("a.md", 1);
+  i = input("a.md", 1);
+  disk["a.md"] = A0.replace("done: false", "done: true");
+  i.value = "4"; await key(i, "Enter");
+  eq(document.body.byClass("bases-cell-conflict").length, 0, "no prompt");
+  eq(disk["a.md"], A0.replace("done: false", "done: true").replace("n: 1", "n: 4"));
+});
+
+await test("SEM-37: an invalid frontmatter is read-only with the parse error as tooltip; computed / non-md cells open nothing", async () => {
+  await fresh();
+  await click("b.md", 1);
+  ok(!td("b.md", 1).classList.contains("is-editing"), "no editor");
+  ok(/^Read-only: duplicate key n/.test(td("b.md", 1).title), "tooltip " + td("b.md", 1).title);
+  await click("a.md", 5);
+  ok(!td("a.md", 5).classList.contains("is-editing"), "formula column read-only");
+  await click("d.png", 1);
+  ok(!td("d.png", 1).classList.contains("is-editing"), "non-md row");
+  eq(writes(), 0);
+  eq(disk["b.md"], B0);
+});
+
+await test("UI-59 file name: click selects only; double click edits the whole name; unchanged = no rename; a new name renames on commit", async () => {
+  await fresh();
+  await click("a.md", 0);
+  ok(!td("a.md", 0).classList.contains("is-editing") && td("a.md", 0).classList.contains("is-selected"), "click = select");
+  await click("a.md", 0, "dblclick");
+  let i = input("a.md", 0);
+  eq(i.value, "a");
+  await key(i, "Enter");
+  eq(renames, [], "unchanged: no rename");
+  await click("a.md", 0, "dblclick");
+  i = input("a.md", 0);
+  i.value = "x/y"; await key(i, "Enter");
+  eq(renames, [], "bad name refused");
+  i.value = "  a2 "; await key(i, "Enter");
+  eq(renames, [["a", "a2"]]);
+});
+
+await test("Ctrl+Z in the selected cell restores the old bytes; the open editor's buffer takes the change (merge, no disk write)", async () => {
+  await fresh();
+  await click("a.md", 1);
+  const i = input("a.md", 1);
+  i.value = "77"; await key(i, "Enter");
+  onlyLine(A0, disk["a.md"], ["n: 77"]);
+  tbody().fire("keydown", ev(td("a.md", 1), { key: "z", ctrlKey: true })); await settle();
+  eq(disk["a.md"], A0, "undone byte-exact");
+  // c.md is open in an editor: the commit is one change in its buffer
+  await click("c.md", 1);
+  const j = input("c.md", 1);
+  eq(j.value, "5");
+  j.value = "6"; await key(j, "Enter");
+  eq(cmDispatched.length, 1); eq(cmDispatched[0].userEvent, "input.props");
+  eq(cmDoc, C0.replace("n: 5", "n: 6"));
+  eq(disk["c.md"], C0, "the editor's save writes it, not the cell");
+  tbody().fire("keydown", ev(td("c.md", 1), { key: "z", ctrlKey: true })); await settle();
+  eq(cmDoc, C0, "undo through the buffer");
+});
+
+await test("UI-20 right click selects a property cell (no menu); the file-name link opens the file menu; the open editor survives a live re-query", async () => {
+  await fresh();
+  let prevented = 0;
+  tbody().fire("contextmenu", ev(td("a.md", 1).children[0], { preventDefault() { prevented++; } })); await settle();
+  ok(prevented === 1 && td("a.md", 1).classList.contains("is-selected") && !menus.length, "selected, no menu");
+  const link = td("a.md", 0).all(e => e.tagName === "A")[0];
+  tbody().fire("contextmenu", ev(link)); await settle();
+  eq(menus, ["a.md"]);
+  await click("a.md", 1);
+  const i = input("a.md", 1);
+  i.value = "3";
+  disk["c.md"] = C0.replace("n: 5", "n: 8");     // another row changes: the table re-queries
+  v.table.refresh(q()); await settle();
+  ok(td("a.md", 1).classList.contains("is-editing") && input("a.md", 1) === i && i.value === "3", "editor kept through the re-query");
+  await key(i, "Enter");
+  onlyLine(A0, disk["a.md"], ["n: 3"]);
+});
+await v.onClose();
+__done = true;
+})().catch(e => { __fails.push("harness: " + e); __done = true; });
+"###;
+
+#[test]
+fn bases_ui_cell_editing_wiring() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate(STUB);
+    if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
+    ctx.evaluate(CELL_STUB);
+    if let Some(e) = ctx.exception() { panic!("cell stub: {}", e.to_str()); }
+    for f in ["ui/props-model.js", "ui/props.js", "ui/plugins/bases-table.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases-cells.js", "ui/plugins/bases.js"] {
+        ctx.evaluate(&read(f));
+        if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
+    }
+    assert_eq!(ctx.evaluate("typeof window.Props.cellEditor + typeof window.__osBasesCells.create").unwrap().to_str().as_str(), "functionfunction");
+    // ItemView / viewRegistry come from the P2 TESTS prelude: define them the same way here
+    ctx.evaluate(r#"class ItemView { constructor(leaf) { this.leaf = leaf; this.containerEl = new El("div"); this.contentEl = new El("div"); } }
+const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) { this.viewByType[t] = f; }, unregisterView(t) { delete this.viewByType[t]; },
+  isExtensionRegistered(e) { return e in this.typeByExtension; }, registerExtensions(es, t) { for (const e of es) this.typeByExtension[e] = t; },
+  unregisterExtensions(es) { for (const e of es) delete this.typeByExtension[e]; }, getTypeByExtension(e) { return this.typeByExtension[e]; } };"#);
+    if let Some(e) = ctx.exception() { panic!("prelude: {}", e.to_str()); }
+    ctx.evaluate(CELL_TESTS);
+    if let Some(e) = ctx.exception() { panic!("tests: {}", e.to_str()); }
+    for _ in 0..8000 {
+        if ctx.evaluate("__done").unwrap().to_str().as_str() == "true" { break; }
+        ctx.evaluate("__pump()");
+    }
+    let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
+    eprintln!("{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":8"), "{out}");
+}

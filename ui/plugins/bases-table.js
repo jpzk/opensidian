@@ -39,7 +39,7 @@
     const t = m.t;
     if (t === "check") {
       const b = el("input", "metadata-input-checkbox");
-      b.type = "checkbox"; b.disabled = true; b.tabIndex = -1;
+      b.type = "checkbox"; b.disabled = !o.edit; b.tabIndex = -1;   // P4: with the cell editor (o.edit) a click toggles it, else read-only
       if (m.on === true) b.checked = true;
       else if (m.on === false) b.checked = false;
       else b.indeterminate = true;           // missing (UI-23)
@@ -207,7 +207,15 @@
       if (r.key === key && r.line === line) return;
       r.key = key; r.line = line; r.ix = ix;
       const n = r.node;
-      n.textContent = "";
+      // the open cell editor's td stays IN PLACE when its own row is re-bound (a detach would blur it = a commit)
+      const keepTd = held && line && line.k === "row" && line.path === held.path && held.el.parentNode && held.el.parentNode.parentNode === n ? held.el.parentNode : null;
+      if (keepTd) { for (const c of [...n.children]) if (c !== keepTd) n.removeChild(c); }
+      else {
+        const had = held && held.el.parentNode && held.el.parentNode.parentNode === n;   // the editor's row now shows another line: it moves
+        if (had) held.moving = true;
+        try { n.textContent = ""; } finally { if (had) held.moving = false; }
+      }
+      r.keepTd = keepTd;
       n.className = "bases-tr";
       delete n.dataset.path;
       if (!line) { n.classList.add("is-loading"); return; }
@@ -224,13 +232,62 @@
       }
       n.dataset.path = line.path;
       if (!isMd(line.path)) n.classList.add("mod-muted");    // non-md rows muted (UI-23, UI-4)
+      const keep = r.keepTd;
+      let after = false;
       line.cells.forEach((m, ci) => {
+        if (held && held.path === line.path && held.ci === ci) {
+          // the open cell editor survives a re-query / scroll re-bind (SEM-17: unrelated writes do not disturb it)
+          if (keep) { after = true; return; }
+          const td = el("div", "bases-td is-editing");
+          td.tabIndex = -1; td.dataset.ci = ci;
+          held.moving = true;
+          try { td.appendChild(held.el); n.appendChild(td); } finally { held.moving = false; }
+          if (o.editMoved) o.editMoved();
+          return;
+        }
         const td = el("div", "bases-td");
+        if (o.edit) { td.tabIndex = -1; td.dataset.ci = ci; if (sel && sel.path === line.path && sel.ci === ci) td.classList.add("is-selected"); }
         const cell = el("div", "bases-table-cell");
         paintCell(cell, m, o, (meta.formula || [])[ci]);
-        td.appendChild(cell); n.appendChild(td);
+        td.appendChild(cell);
+        if (keep && !after) n.insertBefore(td, keep); else n.appendChild(td);
       });
     }
+
+    /* P4 cell editing (goal bases-p4): with o.edit(info) every click / double click / right click / key / hover on a
+       body cell is handed over as {kind, path, ci, col, m, td, ev}; the editor itself lives in bases-cells.js.
+       hold(path, ci, el): that cell shows el (the open editor) through every re-bind until release(). */
+    let held = null, sel = null;
+    const cellOf = ev => {
+      const t = ev.target, td = t && t.closest ? t.closest(".bases-td") : null;
+      if (!td || !tbody.contains(td)) return null;
+      const tr = td.parentNode, path = tr && tr.dataset ? tr.dataset.path : null;
+      if (!path) return null;
+      const r = pool.find(p => p.node === tr);
+      const ci = Array.prototype.indexOf.call(tr.children, td);
+      const line = r && r.line && r.line.k === "row" ? r.line : null;
+      return { path, ci, col: (meta && meta.columns || [])[ci] || "", m: line ? line.cells[ci] : null, td, ev, link: !!(t.closest && t.closest(".internal-link")) };
+    };
+    if (o.edit) {
+      const hand = kind => ev => { const c = cellOf(ev); if (c) { c.kind = kind; o.edit(c); } };
+      tbody.addEventListener("click", hand("click"));
+      tbody.addEventListener("dblclick", hand("dbl"));
+      tbody.addEventListener("contextmenu", hand("context"));
+      tbody.addEventListener("keydown", hand("key"));
+      tbody.addEventListener("mouseover", hand("hover"));
+    }
+    function hold(path, ci, node) { held = node ? { path, ci, el: node } : null; }
+    function release() { held = null; }
+    function select(path, ci) {
+      sel = path == null ? null : { path, ci };
+      for (const r of pool) for (const td of r.node.children) if (td.classList) td.classList.toggle("is-selected", !!sel && r.node.dataset.path === sel.path && +td.dataset.ci === sel.ci);
+    }
+    /* the live td of (path, ci) when its row is painted, else null */
+    function tdOf(path, ci) {
+      for (const r of pool) if (!r.node.hidden && r.node.dataset.path === path) return r.node.children[ci] || null;
+      return null;
+    }
+    function repaint(path) { for (const r of pool) if (r.node.dataset.path === path) r.key = null; if (raf) { cancelAnimationFrame(raf); raf = 0; } render(); }   // synchronous: the caller focuses the fresh td
 
     function range() {
       const top = view.scrollTop - (cont.offsetTop || 0);
@@ -322,6 +379,11 @@
       scrollTop: v => { if (typeof v === "number") view.scrollTop = v; return view.scrollTop; },
       stats: () => ({ dom: domRows(), maxDom: st.maxDom, fetches: st.fetches, renders: st.renders, total: meta ? meta.total : 0, rowH, widths: st.widths || [], fr: frStats() }),
       visiblePaths,
+      // P4 cell editing (bases-cells.js)
+      hold, release, select, tdOf, repaint,
+      moving: () => !!(held && held.moving),
+      selected: () => (sel ? Object.assign({}, sel) : null),
+      columns: () => (meta && meta.columns || []).slice(),
       head: thead,
       destroy() { epoch++; if (raf) cancelAnimationFrame(raf); if (frRaf) cancelAnimationFrame(frRaf); if (ro) { try { ro.disconnect(); } catch (_) {} } view.remove(); pool.length = 0; },
     };
