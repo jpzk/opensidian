@@ -718,19 +718,38 @@
       add("pencil", tx("bases-hdr-edit", "Edit property..."), () => { if (id.startsWith("formula.")) { st.close(); editFormula(v, id.slice(8), anchor); } else editProp(); });
       if (id.startsWith("note.")) add("chevron-right", tx("bases-hdr-type", "Property type"), () => typeList());
       const shell = () => { st.body.textContent = ""; const box = el("div", "bases-toolbar-menu-container"); st.body.append(box); return box; };
-      /* Summarize... (FMT-32/38): the built-ins; the current one ticked; None removes the entry */
-      const summarize = () => {
+      /* Summarize... (FMT-38 / UI-19): every applicable built-in with its live value over the
+         view's rows (bases_summary_preview, read only; thousands separators as stock), then
+         Add summary. The current one is ticked; clicking it again removes the entry. */
+      const summarize = async () => {
         const box = shell();
+        const [sc, si] = searchBox(tx("bases-find-or-create", "Find or create..."));
+        box.append(sc);
         const list = el("div", "bases-toolbar-items"); box.append(list);
-        const curS = c.vdoc.summaries && typeof c.vdoc.summaries === "object" ? c.vdoc.summaries[b] : null;
-        for (const s of [null].concat(SUMMARIES)) {
-          const it = el("div", "suggestion-item bases-toolbar-menu-item bases-summary-menu-item" + (s === curS || (s == null && curS == null) ? " is-selected" : ""));
+        const grp = el("div", "suggestion-group"); grp.setAttribute("data-group", "formulas"); list.append(grp);
+        const curS = c.vdoc.summaries && typeof c.vdoc.summaries === "object" && c.vdoc.summaries[b] != null ? String(c.vdoc.summaries[b]) : null;
+        let pv = null;
+        try { pv = await inv("bases_summary_preview", { handle: v.handle, view: v.viewName || null, col: b, tz: v.tzName() }); } catch (_) { pv = null; }
+        const entries = pv && Array.isArray(pv.items) ? pv.items : SUMMARIES.map(name => ({ name, value: "" }));
+        const rowsEl = [];
+        entries.forEach((e, i) => {
+          const on = e.name === curS;
+          const it = el("div", "suggestion-item bases-toolbar-menu-item bases-summary-menu-item" + (i === 0 ? " is-selected" : ""));
           const info = el("div", "bases-toolbar-menu-item-info");
-          info.append(ic(el("div", "bases-toolbar-menu-item-info-icon"), s === curS || (s == null && curS == null) ? "check" : ""), el("div", "bases-toolbar-menu-item-name", s == null ? tx("bases-none", "None") : tx("bases-summary-" + s.toLowerCase(), s)));
-          it.append(info);
-          it.addEventListener("click", async () => { st.close(); if (s !== (curS == null ? null : String(curS))) await write(v, { kind: "summary", view: c.ref, col: b, summary: s }); });
-          list.append(it);
-        }
+          info.append(ic(el("div", "bases-toolbar-menu-item-info-icon"), on ? "check" : ""), el("div", "bases-toolbar-menu-item-name", tx("bases-summary-" + e.name.toLowerCase(), e.name)));
+          if (e.value !== "" && e.value != null) info.append(el("div", "bases-toolbar-menu-item-value", String(e.value)));
+          it.append(info, ic(el("div", "clickable-icon bases-toolbar-menu-item-icon"), on ? "x" : ""));
+          it.addEventListener("click", async () => { st.close(); await write(v, { kind: "summary", view: c.ref, col: b, summary: on ? null : e.name }); });
+          grp.append(it); rowsEl.push([it, e.name]);
+        });
+        // Add summary: stock writes `<col>: new summary` at once (run10 W10-summary-add)
+        const addIt = menuItem("plus", tx("bases-summary-add", "Add summary"), "suggestion-item");
+        addIt.addEventListener("click", async () => { st.close(); await write(v, { kind: "summary", view: c.ref, col: b, summary: "new summary" }); });
+        list.append(addIt);
+        si.addEventListener("input", () => {
+          const q = si.value.trim().toLowerCase();
+          for (const [it, name] of rowsEl) it.style.display = !q || name.toLowerCase().includes(q) ? "" : "none";
+        });
         st.place();
       };
       /* Edit property (FMT-35): Display name -> properties.<note.id>.displayName; type for note keys */

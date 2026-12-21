@@ -315,6 +315,7 @@ await test("P3 toolbar editors: filter / header / New menus read only; Escape wr
     if (cmd === "bases_edit") return { bytesWritten: 12, refused: null, dropped: null, error: null, def: null };
     if (cmd === "bases_new_item") return a.name == null ? { folder: "Inbox", content: "" } : { path: "Inbox/" + a.name + ".md", bytes: 0 };
     if (cmd === "bases_formula_check") return { ok: true, empty: !a.expr };
+    if (cmd === "bases_summary_preview") return { items: [{ name: "Average", value: "1,003.5" }, { name: "Empty", value: "0" }, { name: "Sum", value: "10,035" }], error: null };
   };
   const { B, log } = mkBases(backend(30), {}, false, extra);
   const v = B.plugin.views.bases({ updateHeader() {} });
@@ -358,6 +359,21 @@ await test("P3 toolbar editors: filter / header / New menus read only; Escape wr
   v.tableHost.fire("contextmenu", { target: td }); await settle();
   menu().byClass("bases-toolbar-menu-item").find(e => e.textContent === "Sort Z → A").fire("click"); await settle();
   eq(edits(), [{ kind: "sort", view: { index: 0, name: "All" }, sort: [{ property: "n", direction: "DESC" }, { property: "file.name", direction: "ASC" }] }], "ctx sort");
+  log.length = 0;
+  // Summarize... (FMT-38 / UI-19): live values from bases_summary_preview; Escape writes nothing; a pick writes once
+  const tdN = () => v.tableHost.byClass("bases-thead")[0].byClass("bases-td").find(t => t.dataset.property === "note.n");
+  v.tableHost.fire("contextmenu", { target: tdN() }); await settle();
+  menu().byClass("bases-toolbar-menu-item").find(e => e.textContent === "Summarize...").fire("click"); await settle(); await settle();
+  eq(log.filter(l => l[0] === "bases_summary_preview").map(l => l[1].col), ["n"], "previews asked for the column");
+  eq(menu().byClass("bases-summary-menu-item").map(e => e.byClass("bases-toolbar-menu-item-name")[0].textContent + "=" + e.byClass("bases-toolbar-menu-item-value")[0].textContent),
+    ["Average=1,003.5", "Empty=0", "Sum=10,035"], "names + live values");
+  ok(menu().byClass("bases-toolbar-menu-item-name").some(e => e.textContent === "Add summary"), "Add summary entry");
+  await esc();
+  eq(edits(), [], "Summarize + Escape: no write");
+  v.tableHost.fire("contextmenu", { target: tdN() }); await settle();
+  menu().byClass("bases-toolbar-menu-item").find(e => e.textContent === "Summarize...").fire("click"); await settle(); await settle();
+  menu().byClass("bases-summary-menu-item").find(e => e.byClass("bases-toolbar-menu-item-name")[0].textContent === "Sum").fire("click"); await settle();
+  eq(edits(), [{ kind: "summary", view: { index: 0, name: "All" }, col: "n", summary: "Sum" }], "summary picked");
   log.length = 0;
   // D-6 New: Escape creates nothing; Enter creates the confirmed name
   v.tbItems["new"]._btn.fire("click"); await settle();

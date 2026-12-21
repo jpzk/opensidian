@@ -36,7 +36,7 @@ use serde_json::{json, Map, Value as J};
 use opensidian_lib::bases::filterui::{self, builtin_type, from_v, ops, Conj, Filters, Group, Item, Op, PType, Row, Value};
 use opensidian_lib::bases::jsnum::fmt_num;
 use opensidian_lib::bases::expr::value::DateStyle;
-use opensidian_lib::bases::query::{header_of, run_view, Line, Rendered};
+use opensidian_lib::bases::query::{header_of, run_view, summary_previews, Line, Rendered};
 use opensidian_lib::bases::write::{self, semantic, yaml_str, EditOp, Scope, ViewRef, WriteError, V};
 use crate::vaultfs;
 
@@ -510,6 +510,35 @@ pub fn conf(root: &Path, handle: u64, view: Option<&str>, tz: &str, now_ms: f64)
         "groups": groups,
         "error": J::Null,
     }))
+}
+
+/// bases_summary_preview (BASES-FMT-38 / UI-19): the Summarize… list of
+/// column `col` (as written in the view's `order`) of view `view` (None =
+/// the first) with each applicable built-in's live value over the view's
+/// rows: {items: [{name, value}], error}. Reads only.
+pub fn summary_preview(root: &Path, handle: u64, view: Option<&str>, col: &str, tz: &str, now_ms: f64) -> Result<J, String> {
+    let rel = handle_path(handle)?;
+    let mut st = super::lock();
+    let super::State { snaps, handles, gen: counter, .. } = &mut *st;
+    if !snaps.contains_key(root) {
+        if snaps.len() >= super::SNAPS_MAX {
+            snaps.clear();
+        }
+        snaps.insert(root.to_path_buf(), super::Snapshot::default());
+    }
+    let snap = snaps.get_mut(root).unwrap();
+    snap.refresh_if_moved(root, counter);
+    let o = handles.get(&handle).ok_or("base handle closed")?;
+    let def = match &o.def {
+        Ok(d) => d.clone(),
+        Err(e) => return Ok(json!({"items": [], "error": e.banner})),
+    };
+    let ix = view.and_then(|n| def.views.iter().position(|v| v.name == n)).unwrap_or(0);
+    let r = super::with_table(root, snap, tz, now_ms, |tb| summary_previews(tb, &def, ix, Some(&rel), col));
+    Ok(match r {
+        Ok(items) => json!({"items": items.into_iter().map(|(n, v)| json!({"name": n, "value": v})).collect::<Vec<_>>(), "error": J::Null}),
+        Err(e) => json!({"items": [], "error": e}),
+    })
 }
 
 /// Manual group rows: one per group heading of `r` with its row count

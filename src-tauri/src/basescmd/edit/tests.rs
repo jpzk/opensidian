@@ -312,3 +312,54 @@ fn bases_filter_convert_and_formula_check() {
     assert!(formula_check("1 +")["error"].as_str().is_some_and(|m| !m.is_empty()));
     let _ = fs::remove_dir_all(&d);
 }
+
+#[test]
+fn bases_summary_preview_values() {
+    use opensidian_lib::bases::query::locale_num;
+    // BASES-FMT-38: menu values as toLocaleString("en-US") (run9-ui W10-ctx-summ)
+    assert_eq!(locale_num(9.09099097453868e19), "90,909,909,745,386,800,000");
+    assert_eq!(locale_num(1e21), "1,000,000,000,000,000,000,000");
+    assert_eq!(locale_num(3.307184883460506e20), "330,718,488,346,050,600,000");
+    assert_eq!(locale_num(1.0000090071992546e21), "1,000,009,007,199,254,600,000");
+    assert_eq!(locale_num(7.5), "7.5");
+    assert_eq!(locale_num(-7.0), "-7");
+    assert_eq!(locale_num(1003.5), "1,003.5");
+    assert_eq!(locale_num(2.0625), "2.063", "halfExpand");
+    assert_eq!(locale_num(0.9996), "1");
+    assert_eq!(locale_num(999.9999), "1,000");
+    assert_eq!(locale_num(0.1 + 0.2), "0.3");
+    let d = vault("summ");
+    fs::write(d.join("a.md"), "---\nn: 1\nok: true\nstatus: x\n---\n").unwrap();
+    fs::write(d.join("b.md"), "---\nn: 2\nok: false\nstatus: y\n---\n").unwrap();
+    fs::write(d.join("c.md"), "---\nn: 1000.5\nstatus: x\n---\n").unwrap();
+    fs::write(d.join("e.md"), "no frontmatter\n").unwrap();
+    fs::write(d.join(".obsidian/types.json"), "{\"types\":{\"ok\":\"checkbox\"}}").unwrap();
+    let base = "filters: 'file.ext == \"md\"'\nviews:\n  - type: table\n    name: T\n    order: [file.name, n, ok, status]\n  - type: table\n    name: L\n    limit: 1\n";
+    fs::write(d.join("v.base"), base).unwrap();
+    let hd = h(&d, "v.base");
+    let items = |view: &str, col: &str| -> Vec<(String, String)> {
+        let j = summary_preview(&d, hd, Some(view), col, "UTC", 0.0).unwrap();
+        assert!(j["error"].is_null(), "{j}");
+        j["items"].as_array().unwrap().iter().map(|i| (i["name"].as_str().unwrap().to_string(), i["value"].as_str().unwrap().to_string())).collect()
+    };
+    let p = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+    // number column (no pinned type → inferred): stock's 10 entries, alphabetical; Average over all 4 rows (SEM-8)
+    assert_eq!(items("T", "n"), p(&[("Average", "250.88"), ("Empty", "1"), ("Filled", "3"), ("Max", "1,000.5"), ("Median", "2"), ("Min", "1"),
+        ("Range", "999.5"), ("Stddev", "470.93"), ("Sum", "1,003.5"), ("Unique", "4")]));
+    // pinned checkbox type → Checked / Unchecked, no number summaries
+    let ok = items("T", "ok");
+    let names: Vec<&str> = ok.iter().map(|x| x.0.as_str()).collect();
+    assert_eq!(names, ["Checked", "Empty", "Filled", "Unchecked", "Unique"], "{ok:?}");
+    assert_eq!(ok[0].1, "1");
+    assert_eq!(ok[3].1, "1");
+    // text column → only the kind-free summaries
+    let names: Vec<String> = items("T", "status").into_iter().map(|x| x.0).collect();
+    assert_eq!(names, ["Empty", "Filled", "Unique"]);
+    // over the view's rows: limit 1 keeps only a.md (default sort file name)
+    let l = items("L", "n");
+    assert!(l.contains(&("Sum".to_string(), "1".to_string())) && l.contains(&("Filled".to_string(), "1".to_string())), "{l:?}");
+    // reads only
+    assert_eq!(read(&d, "v.base"), base);
+    close(hd);
+    let _ = fs::remove_dir_all(&d);
+}

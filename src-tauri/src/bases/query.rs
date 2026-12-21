@@ -492,8 +492,16 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     // note-property columns show dates as text (1164: fzx `day` column
     // `2024-01-31`); only the 1.15.0 locale form applies to them as well
     let pst = if st == DateStyle::Locale { st } else { DateStyle::Iso };
+    let rows = view_rows(&q, def, view);
+    run_rows(&q, def, view, rows, &tz, st, pst)
+}
+
+/// The view's rows: dataset + filters, sorted (SEM-2..5), limit applied.
+fn view_rows<'a>(q: &Q<'a>, def: &BaseDef, view: &View) -> Vec<&'a str> {
+    let t: &'a FileTable = q.t;
+    let tz = t.tz.clone();
     // dataset + filters
-    let mut rows: Vec<&str> = Vec::new();
+    let mut rows: Vec<&'a str> = Vec::new();
     let (fb, fv) = (Q::compile_filter(&def.filters), Q::compile_filter(&view.filters));
     for p in t.paths() {
         let mut ev = q.ev(p);
@@ -525,6 +533,12 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
         rows = keyed.into_iter().map(|(_, p)| p).collect();
     }
     if let Some(l) = view.limit { rows.truncate(l); }
+    rows
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_rows(q: &Q, def: &BaseDef, view: &View, rows: Vec<&str>, tz: &TimeZone, st: DateStyle, pst: DateStyle) -> Result<Rendered, String> {
+    let (t, tz) = (q.t, tz.clone());
     let count = rows.len();
     // columns
     // a column naming an undefined formula is not shown (1231 `formula.nope`)
@@ -761,6 +775,105 @@ fn summary(q: &Q, def: &BaseDef, tz: &TimeZone, name: &str, vals: &[Value], nrow
             },
         },
     }
+}
+
+/// Summaries over numbers / dates / checkboxes (SEM-8); Empty, Filled and
+/// Unique apply to every column.
+const SUM_NUM: [&str; 7] = ["Average", "Max", "Median", "Min", "Range", "Stddev", "Sum"];
+const SUM_DATE: [&str; 3] = ["Earliest", "Latest", "Range"];
+const SUM_CHECK: [&str; 2] = ["Checked", "Unchecked"];
+const SUM_ANY: [&str; 3] = ["Empty", "Filled", "Unique"];
+
+/// Summarize… live previews (BASES-FMT-38 / UI-19): every built-in summary
+/// that applies to column `col` (as written in `order`), computed over the
+/// view's rows (filters, sort, limit), in stock's alphabetical list order
+/// (run9-ui W10-ctx-summ: Average, Empty, Filled, Max, Median, Min, Range,
+/// Stddev, Sum, Unique for a number column). A pinned type decides which
+/// summaries apply; without one the column's most common value kind does.
+/// Numbers are shown with thousands separators (`locale_num`). Reads only.
+pub fn summary_previews(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>, col: &str) -> Result<Vec<(String, String)>, String> {
+    let view: &View = def.views.get(view_ix).ok_or_else(|| "no view".to_string())?;
+    let q = Q { t, this, formulas: compile_formulas(&def.formulas) };
+    let tz = t.tz.clone();
+    let rows = view_rows(&q, def, view);
+    let check = t.col_type(col) == Some("checkbox");
+    let vals: Vec<Value> = rows.iter().map(|p| {
+        let mut ev = q.ev(p);
+        match q.prop(&mut ev, col) {
+            // as in run_view: a number under a checkbox type counts as a state (0165)
+            Ok(Value::Num(n)) if check => Value::Bool(n != 0.0 && !n.is_nan()),
+            Ok(v) => v,
+            Err(_) => Value::Null,
+        }
+    }).collect();
+    let kind = match t.col_type(col) {
+        Some("number") => "number",
+        Some("date") | Some("datetime") => "date",
+        Some("checkbox") => "checkbox",
+        Some(_) => "text",
+        None => {
+            let (mut n, mut d, mut b) = (0usize, 0usize, 0usize);
+            for v in &vals {
+                match v { Value::Num(_) => n += 1, Value::Date { .. } => d += 1, Value::Bool(_) => b += 1, _ => {} }
+            }
+            if n == 0 && d == 0 && b == 0 { "text" } else if n >= d && n >= b { "number" } else if d >= b { "date" } else { "checkbox" }
+        }
+    };
+    let mut names: Vec<&str> = SUM_ANY.to_vec();
+    match kind {
+        "number" => names.extend(SUM_NUM),
+        "date" => names.extend(SUM_DATE),
+        "checkbox" => names.extend(SUM_CHECK),
+        _ => {}
+    }
+    names.sort_unstable();
+    names.dedup();
+    Ok(names.into_iter().map(|name| {
+        let s = summary(&q, def, &tz, name, &vals, rows.len());
+        let shown = match s.parse::<f64>() {
+            Ok(x) if s != "Empty" => locale_num(x),
+            _ => s,
+        };
+        (name.to_string(), shown)
+    }).collect())
+}
+
+/// A number as `Number.prototype.toLocaleString("en-US")` shows it: the
+/// shortest round-trip digits, at most 3 fraction digits (half away from zero), comma
+/// thousands separators (run9-ui: `90,909,909,745,386,800,000`, `7.5`, `-7`).
+pub fn locale_num(x: f64) -> String {
+    if x.is_nan() { return "NaN".into(); }
+    if x.is_infinite() { return if x > 0.0 { "∞".into() } else { "-∞".into() }; }
+    let s = format!("{x}");
+    let (neg, s) = match s.strip_prefix('-') { Some(r) => (true, r.to_string()), None => (false, s) };
+    let (ip, fp) = match s.split_once('.') { Some((a, b)) => (a.to_string(), b.to_string()), None => (s.clone(), String::new()) };
+    let mut digits: Vec<u8> = ip.bytes().map(|b| b - b'0').collect();
+    let mut frac: Vec<u8> = fp.bytes().map(|b| b - b'0').collect();
+    if frac.len() > 3 {
+        let rest = frac.split_off(3);
+        // ECMA-402 default roundingMode "halfExpand": a tie rounds away from zero
+        let up = rest[0] >= 5;
+        if up {
+            let mut carry = true;
+            for d in frac.iter_mut().rev().chain(digits.iter_mut().rev()) {
+                if !carry { break; }
+                if *d == 9 { *d = 0; } else { *d += 1; carry = false; }
+            }
+            if carry { digits.insert(0, 1); }
+        }
+    }
+    while frac.last() == Some(&0) { frac.pop(); }
+    let ids: String = digits.iter().map(|d| (b'0' + d) as char).collect();
+    let mut out = String::new();
+    for (i, c) in ids.chars().enumerate() {
+        if i > 0 && (ids.len() - i) % 3 == 0 { out.push(','); }
+        out.push(c);
+    }
+    if !frac.is_empty() {
+        out.push('.');
+        out.extend(frac.iter().map(|d| (b'0' + d) as char));
+    }
+    if neg { format!("-{out}") } else { out }
 }
 
 /// Escape one cell for the TSV form (`\` → `\\`, TAB → `\t`, LF → `\n`).
