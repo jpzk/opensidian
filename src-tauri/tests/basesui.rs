@@ -1131,6 +1131,44 @@ await test("bases.js: the renderer follows the view type (table -> cards -> list
   ok(v.tableHost.byClass("bases-tbody").length === 1, "kanban (P5a) stays a table");
   await v.onClose();
 });
+
+await test("census [bsk:] (harness probe): view type, geometry, covers per kind, placeholders, 0 remote img, first in-view title centre", async () => {
+  let type = "cards";
+  const be = { q: (a, b) => Object.assign(backend(10, { type, image: "note.cover" }).q(a, b), { viewType: type }) };
+  const inv = async (cmd, a) => {
+    if (cmd === "bases_open") return { path: a.path, views: [], notices: [], error: null, handle: 7, defGen: 0 };
+    if (cmd === "bases_query") return be.q(a.from, a.to);
+    if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
+    return null;
+  };
+  const B = F({ X: { ItemView }, app: { viewRegistry }, inv, table: T, cards: C, list: L, imgSrc: p => "asset://localhost/" + p });
+  const v = new B.BasesView({});
+  v.tableHost.clientHeight = 4000;
+  await v.setState({ file: "k.base" }); await settle();
+  const view = v.table.el; view.clientHeight = 4000; view.clientWidth = 924; if (view.children[1]) view.children[1].clientWidth = 924;
+  await v.requery(true, false); await settle();
+  // the title of the first in-view card publishes its centre (the harness clicks it)
+  const p0 = v.table.visiblePaths()[0];
+  ok(p0 === "n0.md", "first in-view card " + p0);
+  const n0 = v.tableHost.byClass("bases-cards-item").find(n => n.dataset.path === p0);
+  n0.byClass("mod-title")[0].byClass("bases-cards-line")[0].getBoundingClientRect = () => ({ x: 20, y: 100, width: 60, height: 20 });
+  const k = (B.census().match(/\[bsk:k\.base\|[^\]]*\]/) || [""])[0];
+  const m = /^\[bsk:k\.base\|vt=cards\|g=(\d+)x(\d+)x(\d+)x(\d+)\|cv=(\d+)\/(\d+)\/(\d+)\/(\d+)\|ttl=50,110\|ph=(\d+)\/0\/0\/0\|img=0\/(\d+)\]$/.exec(k);
+  ok(m, "token shape " + k);
+  ok(+m[1] >= 1 && +m[2] > 0 && +m[4] > 0 && +m[3] > +m[4], "geometry cols/w/h/cover " + k);
+  const bound = v.tableHost.byClass("bases-cards-cover").length;
+  eq(+m[5] + +m[6] + +m[7] + +m[8], bound, "every bound cover classified once");
+  ok(+m[5] >= 1 && +m[6] >= 1 && +m[7] >= 1 && +m[8] >= 1, "img / fill / blank / blocked all present " + k);
+  eq(+m[8], +m[9], "blocked covers = remote placeholders");
+  eq(+m[10], +m[5], "every img is a local cover, none remote");
+  ok(!/\[bemb:/.test(B.census()), "a leaf has no embed token");
+  type = "list"; await v.requery(true, false); await settle();
+  ok(/\[bsk:k\.base\|vt=list\|[^\]]*\|cv=0\/0\/0\/0\|/.test(B.census()), "list token " + B.census().slice(-160));
+  type = "table"; await v.requery(true, false); await settle();
+  ok(/\[bsk:k\.base\|vt=table\|[^\]]*\|ttl=-\|/.test(B.census()), "table token");
+  await v.onClose();
+  ok(!/\[bsk:/.test(B.census()), "closed: no token");
+});
 __done = true;
 })().catch(e => { __fails.push("harness: " + e); __done = true; });
 "###;
@@ -1158,7 +1196,7 @@ const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":6"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":7"), "{out}");
 }
 
 /* goal bases-p5: embeds (BASES-UI-32..35, FMT-43, SEM-19) — the table bound against a note scroller, the embed
@@ -1243,8 +1281,10 @@ await test("```base fence embed: bases_open_src(host, nth), this = host note, to
   const eb = hostEl.byClass("edit-block-button")[0];
   ok(eb && eb.getAttribute("aria-label") === "Edit this block", "Edit this block button");
   eb.fire("mousedown"); eq(edits, [1], "Edit this block puts the caret into the fence (editor.js Ed.cbEditBlock)");
+  eb.getBoundingClientRect = () => ({ x: 600, y: 40, width: 24, height: 24 });
   const c = B.census();
   ok(/\[bemb:fence\|n\/h\.md\|#1\|All\|30\|\d+\/\d+\|1\|ok\|/.test(c), "census " + c);
+  ok(/\[bemb:fence\|[^\]]*\|tb=([\w-]+@\d+,\d+\/)*edit@612,52\|vt=table\|g=[^|]*\|cv=0\/0\/0\/0\|ttl=-\|ph=0\/0\/0\/0\|img=0\/0\]/.test(c), "census tb (Edit this block centre) + layout fields " + c);
   ok(!/\[bases:/.test(c) && !/\[btg:/.test(c), "an embed adds no leaf tokens");
   off();
   await settle();

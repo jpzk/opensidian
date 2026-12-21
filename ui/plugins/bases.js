@@ -312,6 +312,38 @@
         try { if (this.leaf && this.leaf.updateHeader) this.leaf.updateHeader(); } catch (_) {}
         await this.reapply();
       }
+      /* goal bases-p5 layout probe (cards / list), shared by the leaf token [bsk:] and the embed token [bemb:]:
+         vt=<table|cards|list>|g=<cols>x<item w>x<item h>x<cover h>|cv=<img>/<fill>/<blank>/<blocked>
+         |ttl=<first in-viewport item's title (cards) / first value (list) centre x,y, or ->|ph=<remote>/<outside>/<scheme>/<missing>
+         |img=<remote src>/<all img> */
+      censusK() {
+        const c = this.contentEl, q = sel => c.querySelectorAll(sel);
+        const s = this.table.stats();
+        const imgs = [...q("img")], remote = imgs.filter(i => /^(https?:)?\/\//i.test(i.getAttribute("src") || "")).length;
+        const ph = k => q('.bases-image-blocked[data-blocked="' + k + '"]').length;
+        // covers classified per element (plain class selectors + child scan: works on the DOM and the JSC test stub)
+        const cv = [0, 0, 0, 0];
+        for (const e of q(".bases-cards-cover")) {
+          const ch = [...(e.children || [])];
+          if (ch.some(x => x.tagName === "IMG")) cv[0]++;
+          else if (e.classList.contains("mod-color")) cv[1]++;
+          else if (ch.some(x => x.classList && x.classList.contains("bases-image-blocked"))) cv[3]++;
+          else if (e.classList.contains("is-empty")) cv[2]++;
+        }
+        let ttl = "-";
+        const p0 = this.kind === "cards" || this.kind === "list" ? this.table.visiblePaths()[0] : null;
+        const n0 = p0 == null ? null : [...q(".bases-cards-item,.bases-list-item")].find(n => !n.hidden && n.dataset.path === p0);
+        const pick = n => { if (!n) return null; const tt = [...(n.querySelectorAll(".mod-title") || [])][0]; return tt ? [...tt.querySelectorAll(".bases-cards-line")][0] || null : [...n.querySelectorAll(".bases-rendered-value")][0] || null; };
+        const t = pick(n0);
+        if (t && typeof t.getBoundingClientRect === "function") {
+          const r = t.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) ttl = Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2);
+        }
+        const g = typeof this.table.geometry === "function" ? this.table.geometry() : null;
+        return "vt=" + (this.kind || "table") + "|g=" + (s.cols || 0) + "x" + (s.itemW || 0) + "x" + (s.rowH || 0) + "x" + (g && g.cover || 0) +
+          "|cv=" + cv.join("/") + "|ttl=" + ttl + "|ph=" + ph("remote") + "/" + ph("outside") + "/" + ph("scheme") + "/" + ph("missing") +
+          "|img=" + remote + "/" + imgs.length;
+      }
       census() {
         if (!this.path) return "";
         const s = this.table.stats();
@@ -502,16 +534,23 @@
         await this.reapply();
       }
       /* harness probe (phase basesui embed-* / basesperf embed): one token per embed
-         [bemb:<fence|file>|<host note>|<base path or #nth>|<view>|<count>|<bound rows>/<max bound>|<depth>|<ok|err>|xy=<x,y,w,h>|sb=<inner scroll px>|hd=<header position>] */
+         [bemb:<fence|file>|<host note>|<base path or #nth>|<view>|<count>|<bound rows>/<max bound>|<depth>|<ok|err>|xy=<x,y,w,h>|sb=<inner scroll px>|hd=<header position>
+         |tb=<toolbar item>@<x,y>/... (published button centres; edit = Edit this block)|<censusK fields: vt g cv ttl ph img>] */
       census() {
         const nm = v => String(v == null ? "-" : v).replace(/[\[\]|,;\s]+/g, "_");
         const s = this.table.stats();
         const r = this.containerEl.getBoundingClientRect(), tv = this.table.el;
         const sb = tv ? Math.max(0, tv.scrollHeight - tv.clientHeight) : 0;
         let hp = "-"; try { const h = this.table.head; if (h && typeof getComputedStyle === "function") hp = getComputedStyle(h).position || "-"; } catch (_) {}
+        const at = e => { if (!e || typeof e.getBoundingClientRect !== "function") return ""; const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 ? Math.round(b.x + b.width / 2) + "," + Math.round(b.y + b.height / 2) : ""; };
+        const tbl = [];
+        for (const [k, e] of Object.entries(this.tbItems || {})) { const p = at(e._btn || e); if (p) tbl.push(k + "@" + p); }
+        { const p = at(this.editBtn); if (p) tbl.push("edit@" + p); }
+        const tb = tbl.join("/") || "-";
         return "[bemb:" + (this.emb.fence ? "fence" : "file") + "|" + nm(this.emb.host) + "|" + nm(this.emb.fence ? "#" + this.emb.nth : this.emb.base) + "|" +
           nm(this.q ? this.q.view : this.viewName) + "|" + (this.q ? this.q.count : -1) + "|" + s.dom + "/" + s.maxDom + "|" + (this.emb.depth || 1) + "|" +
-          (this.err ? "err" : "ok") + "|xy=" + [r.x, r.y, r.width, r.height].map(Math.round).join(",") + "|sb=" + sb + "|hd=" + hp + "]";
+          (this.err ? "err" : "ok") + "|xy=" + [r.x, r.y, r.width, r.height].map(Math.round).join(",") + "|sb=" + sb + "|hd=" + hp +
+          "|tb=" + tb + "|" + (() => { try { return this.censusK(); } catch (e) { return "err=" + nm(e && e.message); } })() + "]";
       }
       censusG() { return ""; }
       censusC() { return ""; }
@@ -667,6 +706,8 @@
       for (const v of views) { const c = v.census(); if (c) t += " " + c; }
       for (const v of views) { try { const g = v.censusG && v.censusG(); if (g) t += " " + g; } catch (_) {} }
       for (const v of views) { try { const g = v.censusC && v.censusC(); if (g) t += " " + g; } catch (_) {} }
+      // goal bases-p5: the cards / list layout token of each open base leaf (embeds carry the same fields in [bemb:])
+      for (const v of views) { if (v.isEmbed || !v.path) continue; try { t += " [bsk:" + String(v.path).replace(/[\[\]|,\s]+/g, "_") + "|" + v.censusK() + "]"; } catch (e) { t += " [bsk:err]"; } }
       return t;
     };
     /* BASES-UI-4: a new base is written EMPTY (0 bytes); it opens as one table view of all files */
