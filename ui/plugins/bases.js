@@ -62,6 +62,20 @@
     const TBF = deps.toolbar || window.__osBasesToolbar;
     const tbx = TBF && typeof TBF.create === "function" ? TBF.create({ inv, tx, icon, newFolder: deps.newFolder, created: deps.created }) : null;
     const LIVE = new Set(["views", "results", "sort", "group", "filter", "properties", "search", "new"]);
+    /* harness probe ([btg:] md=): the last mousedown that landed inside a bases toolbar row — where and on which element —
+       so a toolbar click that reaches no item handler is told apart from one whose menu never opened. Toolbar row only:
+       other clicks are not recorded and never rebuild the census. */
+    let lastDown = "-";
+    if (tbx && typeof document !== "undefined" && document.addEventListener) document.addEventListener("mousedown", e => {
+      for (const v of views) {
+        const t = v.toolbar; if (!t || typeof t.getBoundingClientRect !== "function") continue;
+        const r = t.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) continue;
+        const g = e.target, it = g && g.closest ? g.closest(".bases-toolbar-item") : null;
+        lastDown = Math.round(e.clientX) + "x" + Math.round(e.clientY) + ":" + (it ? (it.dataset.kind || "item") : "none-" + ((g && typeof g.className === "string" && g.className.split(/\s+/)[0]) || (g && g.tagName) || "-"));
+        setTimeout(changed, 0); return;
+      }
+    }, true);
 
     class BasesView extends X.ItemView {
       constructor(leaf) {
@@ -323,7 +337,7 @@
             if (mi.length >= 80) break;
           }
         }
-        return "[btg:" + String(this.path).replace(/[\[\]|,\s]+/g, "_") + "|tb=" + tb.join("/") + "|hd=" + hd.join("/") + "|mi=" + mi.join(";") + "|me=" + nm(tbx && tbx.lastItem ? tbx.lastItem() : "-") + "]";
+        return "[btg:" + String(this.path).replace(/[\[\]|,\s]+/g, "_") + "|tb=" + tb.join("/") + "|hd=" + hd.join("/") + "|mi=" + mi.join(";") + "|me=" + nm(tbx && tbx.lastItem ? tbx.lastItem() : "-") + "|md=" + nm(lastDown) + "]";
       }
       async onClose() {
         views.delete(this);
@@ -433,7 +447,7 @@
     const sync = () => { if (deps.config) deps.config.bases = plugin.enabled; };
     sync();
     /* + one geometry token per base on screen (goal bases-p3, harness phase basesuitb drives the toolbar with real clicks):
-       [btg:<path>|tb=<kind>@x,y/..|hd=<column>@x,y/..|mi=<control>@x,y;..|me=<last toolbar click>:<open|error-..|inert-..>] — centres of the toolbar items, the header cells
+       [btg:<path>|tb=<kind>@x,y/..|hd=<column>@x,y/..|mi=<control>@x,y;..|me=<last toolbar click>:<open|error-..|inert-..>|md=<last mousedown in a toolbar row>:<item kind|none-<class>>] — centres of the toolbar items, the header cells
        and the clickable controls of the open toolbar menu (label = aria-label / name / text / placeholder; prefixes
        sel: <select> = <chosen option>, in: <input>, ta: <textarea>). Separate from [bst:] so that token keeps its shape. */
     const census = () => {

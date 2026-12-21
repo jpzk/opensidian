@@ -840,7 +840,7 @@
     /* a toolbar item was clicked: toggle its menu */
     let lastItem = "-";   // harness probe ([btg:] me=): the last toolbar click and how it ended
     async function onItem(v, kind, anchor) {
-      lastItem = kind + ":click";
+      lastItem = kind + ":click"; v.changed();   // published at once: a menu that never resolves stays "click"
       if (open && open.anchor === anchor) { closeMenu(); lastItem = kind + ":toggled-closed"; return; }
       if (kind === "search") { closeMenu(); toggleSearch(v); lastItem = kind + ":search"; return; }
       const f = MENUS[kind] || (deps.extra && deps.extra[kind]);
