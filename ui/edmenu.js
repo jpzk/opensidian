@@ -26,7 +26,8 @@
    are used at run time only. */
 const EdMenu = (() => {
   const NO_EXTRACT = "Missing subsystem: note extraction (a new note from the selection, linked back) is not implemented";
-  const NO_BASE = "Missing subsystem: bases (.base files) are not implemented";
+  const NO_BASE = () => I18N.tk("bases-off", "Bases is turned off (Settings › Core plugins)");   // goal bases-p2: the reason the row is grey
+  const SEARCH_LABEL_MAX = 40, SEARCH_TIP_MAX = 200;   // #639: user-perceived characters shown in / behind the "Search for" row
   const groupAt = t => groups().find(g => { const cm = Ed.cm(g); return cm && cm.dom.contains(t); }) || null;
 
   // ---- text ops: (value, selStart, selEnd) -> [value, selStart, selEnd] (main.js edEdit) ----
@@ -87,46 +88,48 @@ const EdMenu = (() => {
     const go = fn => () => { closeMenu(); if (fg() !== g) focusGroup(g); Ed.focus(g); fn(); };
     const ed = f => go(() => edEdit(f));
     const line = f => go(() => edLine(f));
-    const R = (title, fn, section, why) => ({ title, fn, section, why });
+    const R = (title, fn, section, why, icon) => ({ title, fn, section, why, icon });
     const FORMAT = [
-      R(I18N.m("Bold"), go(() => edWrap("**")), "selection.format.basic"),
-      R(I18N.m("Italic"), go(() => edWrap("*")), "selection.format.basic"),
-      R(I18N.m("Strikethrough"), go(() => edWrap("~~")), "selection.format.basic"),
-      R(I18N.m("Highlight"), go(() => edWrap("==")), "selection.format.basic"),
+      R(I18N.m("Bold"), go(() => edWrap("**")), "selection.format.basic", undefined, "bold"),
+      R(I18N.m("Italic"), go(() => edWrap("*")), "selection.format.basic", undefined, "italic"),
+      R(I18N.m("Strikethrough"), go(() => edWrap("~~")), "selection.format.basic", undefined, "strikethrough"),
+      R(I18N.m("Highlight"), go(() => edWrap("==")), "selection.format.basic", undefined, "highlight"),
       "---",
-      R(I18N.m("Code"), go(() => edWrap("`", "code")), "selection.format.advanced"),
-      R(I18N.m("Math"), go(() => edWrap("$", "math")), "selection.format.advanced"),
-      R(I18N.m("Comment"), go(() => edWrap("%%", "comment")), "selection.format.advanced"),
+      R(I18N.m("Code"), go(() => edWrap("`", "code")), "selection.format.advanced", undefined, "code"),
+      R(I18N.m("Math"), go(() => edWrap("$", "math")), "selection.format.advanced", undefined, "math"),
+      R(I18N.m("Comment"), go(() => edWrap("%%", "comment")), "selection.format.advanced", undefined, "comment"),
       "---",
-      R(I18N.m("Clear formatting"), ed(clearFmt), "selection.format.danger"),
+      R(I18N.m("Clear formatting"), ed(clearFmt), "selection.format.danger", undefined, "clearFormatting"),
     ];
     const PARAGRAPH = [
-      R(I18N.m("Bullet list"), go(() => edList("bullet")), "paragraph.list"),
-      R(I18N.m("Numbered list"), go(() => edList("numbered")), "paragraph.list"),
-      R(I18N.m("Task list"), line(task), "paragraph.list"),
+      R(I18N.m("Bullet list"), go(() => edList("bullet")), "paragraph.list", undefined, "bulletList"),
+      R(I18N.m("Numbered list"), go(() => edList("numbered")), "paragraph.list", undefined, "numberedList"),
+      R(I18N.m("Task list"), line(task), "paragraph.list", undefined, "taskList"),
       "---",
-      ...[1, 2, 3, 4, 5, 6].map(n => R("Heading " + n, line(heading(n)), "paragraph.heading")),
-      R(I18N.m("Body"), line(heading(0)), "paragraph.heading"),
+      ...[1, 2, 3, 4, 5, 6].map(n => R(I18N.tk("menu-heading-" + n, "Heading " + n), line(heading(n)), "paragraph.heading", undefined, "heading" + n)),
+      R(I18N.m("Body"), line(heading(0)), "paragraph.heading", undefined, "bodyText"),
       "---",
-      R(I18N.m("Quote"), line(quote), "paragraph.block"),
+      R(I18N.m("Quote"), line(quote), "paragraph.block", undefined, "quote"),
     ];
     const INSERT = [
-      R(I18N.m("Footnote"), ed(footnote), "insert.basic"),
-      R(I18N.m("Table"), ed(block(TABLE, 2)), "insert.basic"),
-      R(I18N.m("Callout"), ed(block("> [!note]\n> ", 12)), "insert.basic"),
-      R(I18N.m("Horizontal rule"), ed(block("---", 3, true)), "insert.basic"),
+      R(I18N.m("Footnote"), ed(footnote), "insert.basic", undefined, "footnote"),
+      R(I18N.m("Table"), ed(block(TABLE, 2)), "insert.basic", undefined, "table"),
+      R(I18N.m("Callout"), ed(block("> [!note]\n> ", 12)), "insert.basic", undefined, "callout"),
+      R(I18N.m("Horizontal rule"), ed(block("---", 3, true)), "insert.basic", undefined, "horizontalRule"),
       "---",
-      R(I18N.m("Code block"), ed(fence("```")), "insert.advanced"),
-      R(I18N.m("Math block"), ed(fence("$$")), "insert.advanced"),
-      R(I18N.m("New base"), null, "insert.advanced", NO_BASE),
+      R(I18N.m("Code block"), ed(fence("```")), "insert.advanced", undefined, "codeBlock"),
+      R(I18N.m("Math block"), ed(fence("$$")), "insert.advanced", undefined, "mathBlock"),
+      // goal bases-p2 BASES-UI-6: a new base embedded at the cursor as ![[<path>]] (main.js bsInsertNew); Bases off = disabled
+      (typeof basesOn === "function" && basesOn()) ? R(I18N.m("New base"), go(() => { bsInsertNew().catch(e => console.error("[bases] insert:", e)); }), "insert.advanced", undefined, "newBase")
+        : R(I18N.m("New base"), null, "insert.advanced", NO_BASE(), "newBase"),
     ];
     const none = sel ? undefined : "";      // disabled with no hover reason: stock greys them the same way
     const ADD = [
-      R(I18N.m("Add link"), ed(link("[[", "]]")), "selection-link"),
-      R(I18N.m("Add external link"), ed(extLink), "selection-link"),
+      R(I18N.m("Add link"), ed(link("[[", "]]")), "selection-link", undefined, "addLink"),
+      R(I18N.m("Add external link"), ed(extLink), "selection-link", undefined, "addExternalLink"),
       "---",
     ];
-    const PAR = { title: I18N.m("Paragraph"), sub: PARAGRAPH, section: "" }, INS = { title: I18N.m("Insert"), sub: INSERT, section: "" };
+    const PAR = { title: I18N.m("Paragraph"), sub: PARAGRAPH, section: "", icon: "paragraph" }, INS = { title: I18N.m("Insert"), sub: INSERT, section: "", icon: "insert" };
     /* #144 toggles 8 + 9: clip = true | false | { off: "<refusal naming the toggle>" } (clip_has_text
        refused). App clipboard off: every clipboard row disabled with the refusal as its reason.
        Plugin clipboard off (a plugin is on this page): Copy / Cut run WebKit's own copy inside this
@@ -135,30 +138,37 @@ const EdMenu = (() => {
     const pasteWhy = appOff ? off : off ? off + " — use " + (/Mac/.test(navigator.platform) ? "Cmd" : "Ctrl") + "+V" : clip ? undefined : "";
     const viaKey = off && !appOff ? cmd => go(() => { if (!document.execCommand(cmd)) say(off, "secclip"); }) : null;
     const CLIP = [
-      R(I18N.m("Cut"), viaKey ? viaKey("cut") : go(() => clipCut(g)), "clipboard", appOff ? off : none),
-      R(I18N.m("Copy"), viaKey ? viaKey("copy") : go(() => clipCopy(g)), "clipboard", appOff ? off : none),
-      R(I18N.m("Paste"), go(() => clipPaste(g)), "clipboard", pasteWhy),
-      R(I18N.m("Paste as plain text"), go(() => clipPaste(g)), "clipboard", pasteWhy),
-      R(I18N.m("Select all"), go(() => Ed.selectAll(g)), "clipboard"),
+      R(I18N.m("Cut"), viaKey ? viaKey("cut") : go(() => clipCut(g)), "clipboard", appOff ? off : none, "cut"),
+      R(I18N.m("Copy"), viaKey ? viaKey("copy") : go(() => clipCopy(g)), "clipboard", appOff ? off : none, "copy"),
+      R(I18N.m("Paste"), go(() => clipPaste(g)), "clipboard", pasteWhy, "paste"),
+      R(I18N.m("Paste as plain text"), go(() => clipPaste(g)), "clipboard", pasteWhy, "pasteAsPlainText"),
+      R(I18N.m("Select all"), go(() => Ed.selectAll(g)), "clipboard", undefined, "selectAll"),
     ];
     /* C3-4: a right-click ON a link / embed (hit = linkHit(), the source span under
        the pointer) gets stock's target menus (RECON §A1 lp-link-internal / -external / lp-image) */
     if (hit && hit.kind === "image") return imageRows(g, hit, go);
     if (hit) {
-      const editLink = R(I18N.m("Edit link"), go(() => { const cm = Ed.cm(g); if (cm) cm.dispatch({ selection: { anchor: hit.ea, head: hit.eb }, scrollIntoView: true }); }), "selection-link");
+      const editLink = R(I18N.m("Edit link"), go(() => { const cm = Ed.cm(g); if (cm) cm.dispatch({ selection: { anchor: hit.ea, head: hit.eb }, scrollIntoView: true }); }), "selection-link", undefined, "editLink");
       if (hit.kind === "ext") return [
-        R(I18N.m("Open link in default browser"), go(() => openUrl(hit.url)), "open"), "---",
+        R(I18N.m("Open link in default browser"), go(() => openUrl(hit.url)), "open", undefined, "openLinkInDefaultBrowser"), "---",
         ...ADD, editLink, PAR, INS, "---", ...CLIP, "---",
-        R(I18N.m("Copy URL"), go(() => clipPut(hit.url)), "clipboard"),
+        R(I18N.m("Copy URL"), go(() => clipPut(hit.url)), "clipboard", undefined, "copyUrl"),
       ];
       return [...noteOpenRows(g, hit, go), "---", ...ADD, editLink, PAR, INS, "---", ...CLIP, "---",
         copyPath(hit.path), "---", ...noteFileRows(hit, go), "---", "---", ...noteSysRows(hit, go)];
     }
+    /* #639: the label shows the selection CLIPPED (whitespace collapsed, 40 characters + "…",
+       OMenu.clip), localized with its placeholder (menu-search-for, every locales/<lang>/main.ftl);
+       the hover title carries up to 200; the search itself runs on the FULL selection */
+    const searchRow = () => {
+      const shown = OMenu.clip(sel, SEARCH_LABEL_MAX);
+      return { ...R(I18N.tk("menu-search-for", "Search for “" + shown + "”", { text: shown }), go(() => searchFor(sel)), "selection", undefined, "searchFor"), tip: OMenu.clip(sel, SEARCH_TIP_MAX) };
+    };
     const out = [...ADD];
     if (sel) out.push(
-      R("Search for “" + sel + "”", go(() => searchFor(sel)), "selection"),
-      R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT));
-    out.push({ title: I18N.m("Format"), sub: FORMAT, section: "selection.format" }, PAR, INS, "---", ...CLIP);
+      searchRow(),
+      R(I18N.m("Extract current selection..."), null, "selection", NO_EXTRACT, "extractSelection"));
+    out.push({ title: I18N.m("Format"), sub: FORMAT, section: "selection.format", icon: "format" }, PAR, INS, "---", ...CLIP);
     return out;
   }
 
@@ -172,7 +182,7 @@ const EdMenu = (() => {
   const NO_SWAP = "Missing subsystem: an attachment picker (a modal file suggester for the embed's new target)";
   const NO_IMGFILE = "Missing subsystem: attachment file operations — rename/move/delete here work on notes (.md) only";
   const WIN = () => (typeof DIS_WIN === "string" ? DIS_WIN : "Missing subsystem: a second OS window");
-  const R = (title, fn, section, why) => ({ title, fn, section, why });
+  const R = (title, fn, section, why, icon) => ({ title, fn, section, why, icon });
 
   /* the note name a link target resolves to (notesCache = vault names without .md, main.js refreshTree) */
   function noteName(n) {
@@ -189,10 +199,10 @@ const EdMenu = (() => {
     const root = String(vaultPath || "").replace(/[\\/]+$/, ""), vn = root.split(/[\\/]/).pop();
     const url = "obsidian://open?vault=" + encodeURIComponent(vn) + "&file=" + encodeURIComponent(path.replace(/\.md$/i, ""));
     const put = t => () => { closeMenu(); clipPut(t); };
-    return { title: I18N.m("Copy path"), section: "info", sub: [
-      R(I18N.m("as Obsidian URL"), put(url), "info"),
-      R(I18N.m("from vault folder"), put(path), "info"),
-      R(I18N.m("from system root"), put(root + "/" + path), "info"),
+    return { title: I18N.m("Copy path"), section: "info", icon: "copyPath", sub: [
+      R(I18N.m("as Obsidian URL"), put(url), "info", undefined, "copyPath"),
+      R(I18N.m("from vault folder"), put(path), "info", undefined, "copyPath"),
+      R(I18N.m("from system root"), put(root + "/" + path), "info", undefined, "copyPath"),
     ] };
   }
   async function openNote(g, n, an, how) {     // the ctrl+click path of wikiClick, or a split to the right
@@ -207,19 +217,19 @@ const EdMenu = (() => {
     if (an) await navAnchor(g, an);
   }
   const noteOpenRows = (g, h, go) => [
-    R(I18N.m("Open in new tab"), go(() => openNote(g, h.note, h.anchor, "tab")), "open"),
-    R(I18N.m("Open to the right"), go(() => openNote(g, h.note, h.anchor, "right")), "open"),
-    R(I18N.m("Open in new window"), null, "open", WIN()),
+    R(I18N.m("Open in new tab"), go(() => openNote(g, h.note, h.anchor, "tab")), "open", undefined, "openInNewTab"),
+    R(I18N.m("Open to the right"), go(() => openNote(g, h.note, h.anchor, "right")), "open", undefined, "openToRight"),
+    R(I18N.m("Open in new window"), null, "open", WIN(), "openNewWindow"),
   ];
   const noteFileRows = (h, go) => [
-    R(I18N.m("Rename..."), null, "action", NO_RENAME),
-    R(I18N.m("Move file to..."), null, "action", NO_MOVE),
-    R(bmCache.includes(h.name) ? "Remove bookmark" : "Bookmark...", go(() => toggleBm(h.name)), "action"),
+    R(I18N.m("Rename..."), null, "action", NO_RENAME, "rename"),
+    R(I18N.m("Move file to..."), null, "action", NO_MOVE, "moveFileTo"),
+    R(bmCache.includes(h.name) ? I18N.m("Remove bookmark") : I18N.m("Bookmark..."), go(() => toggleBm(h.name)), "action", undefined, bmCache.includes(h.name) ? "removeBookmark" : "bookmark"),
   ];
   const noteSysRows = (h, go) => [
-    R(I18N.m("Open in default app"), null, "system", NO_FILEOPEN),
-    R(I18N.m("Show in system explorer"), null, "system", NO_SYSEXP),
-    R(I18N.m("Reveal file in navigation"), go(() => bmReveal(h.name)), "system"),
+    R(I18N.m("Open in default app"), null, "system", NO_FILEOPEN, "openInDefaultApp"),
+    R(I18N.m("Show in system explorer"), null, "system", NO_SYSEXP, "showInSystemExplorer"),
+    R(I18N.m("Reveal file in navigation"), go(() => bmReveal(h.name)), "system", undefined, "revealFileInNavigation"),
   ];
   function imageRows(g, h, go) {
     const cut = ed => go(() => {                // the embed's source span, replaced as ONE edit (edEdit)
@@ -229,26 +239,26 @@ const EdMenu = (() => {
     });
     const sized = /\|\s*\d+(?:x\d+)?\s*\]\]$/.test(h.text);
     return [
-      R(I18N.m("Copy image"), null, "clipboard", NO_IMGCLIP),
-      R(I18N.m("Swap file..."), null, "action", NO_SWAP),
-      R(I18N.m("Remove image"), cut(() => ""), "action"),
-      R(I18N.m("Reset size"), sized ? cut(s => s.replace(/\|\s*\d+(?:x\d+)?\s*\]\]$/, "]]")) : null, "action", sized ? undefined : ""),
+      R(I18N.m("Copy image"), null, "clipboard", NO_IMGCLIP, "copy"),
+      R(I18N.m("Swap file..."), null, "action", NO_SWAP, "swapFile"),
+      R(I18N.m("Remove image"), cut(() => ""), "action", undefined, "removeImage"),
+      R(I18N.m("Reset size"), sized ? cut(s => s.replace(/\|\s*\d+(?:x\d+)?\s*\]\]$/, "]]")) : null, "action", sized ? undefined : "", "resetSize"),
       "---",
-      R(I18N.m("Open in new tab"), null, "open", NO_IMGTAB),
-      R(I18N.m("Open to the right"), null, "open", NO_IMGTAB),
-      R(I18N.m("Open in new window"), null, "open", WIN()),
+      R(I18N.m("Open in new tab"), null, "open", NO_IMGTAB, "openInNewTab"),
+      R(I18N.m("Open to the right"), null, "open", NO_IMGTAB, "openToRight"),
+      R(I18N.m("Open in new window"), null, "open", WIN(), "openNewWindow"),
       "---",
-      R(I18N.m("Rename..."), null, "action", NO_IMGFILE),
-      R(I18N.m("Move file to..."), null, "action", NO_IMGFILE),
-      R(I18N.m("Bookmark..."), null, "action", "Missing subsystem: bookmarks of attachments — a bookmark is a note or PDF name (R9.4)"),
+      R(I18N.m("Rename..."), null, "action", NO_IMGFILE, "rename"),
+      R(I18N.m("Move file to..."), null, "action", NO_IMGFILE, "moveFileTo"),
+      R(I18N.m("Bookmark..."), null, "action", "Missing subsystem: bookmarks of attachments — a bookmark is a note or PDF name (R9.4)", "bookmark"),
       "---",
       copyPath(h.path),
       "---",
-      R(I18N.m("Open in default app"), null, "system", NO_FILEOPEN),
-      R(I18N.m("Show in system explorer"), null, "system", NO_SYSEXP),
-      R(I18N.m("Reveal file in navigation"), go(() => bmReveal(h.path)), "system"),
+      R(I18N.m("Open in default app"), null, "system", NO_FILEOPEN, "openInDefaultApp"),
+      R(I18N.m("Show in system explorer"), null, "system", NO_SYSEXP, "showInSystemExplorer"),
+      R(I18N.m("Reveal file in navigation"), go(() => bmReveal(h.path)), "system", undefined, "revealFileInNavigation"),
       "---",
-      { title: I18N.m("Delete image"), section: "danger", why: NO_IMGFILE, warn: true },
+      { title: I18N.m("Delete image"), section: "danger", why: NO_IMGFILE, warn: true, icon: "delete" },
     ];
   }
   /* classify one source span: [[x]] / ![[x]] / [t](u) / ![a](u) / a bare url */
@@ -333,19 +343,19 @@ const EdMenu = (() => {
     if (a && a.classList.contains("ext")) {
       const u = a.getAttribute("href");
       mt = "read:ext";
-      rows = [R(I18N.m("Open link in default browser"), go(() => openUrl(u)), "open"), "---",
-        R(I18N.m("Copy"), go(() => clipPut(st || a.textContent)), "clipboard"), "---",
-        R(I18N.m("Copy URL"), go(() => clipPut(u)), "clipboard")];
+      rows = [R(I18N.m("Open link in default browser"), go(() => openUrl(u)), "open", undefined, "openLinkInDefaultBrowser"), "---",
+        R(I18N.m("Copy"), go(() => clipPut(st || a.textContent)), "clipboard", undefined, "copy"), "---",
+        R(I18N.m("Copy URL"), go(() => clipPut(u)), "clipboard", undefined, "copyUrl")];
     } else if (a) {
       const n = wikiTarget(a) || curOf(g), h = { note: n, anchor: wikiAnchor(a), name: noteName(n) };
       h.path = h.name + ".md";
       mt = "read:link";
       rows = [...noteOpenRows(g, h, go), "---", ...noteFileRows(h, go), "---",
-        R(I18N.m("Copy"), go(() => clipPut(st || a.textContent)), "clipboard"), "---",
+        R(I18N.m("Copy"), go(() => clipPut(st || a.textContent)), "clipboard", undefined, "copy"), "---",
         copyPath(h.path), "---", ...noteSysRows(h, go)];
     } else if (st) {
       mt = "read:sel";
-      rows = [R(I18N.m("Copy"), go(() => clipPut(st)), "clipboard")];
+      rows = [R(I18N.m("Copy"), go(() => clipPut(st)), "clipboard", undefined, "copy")];
     }
     if (!rows) return true;                  // reading view, no target: no menu (stock)
     closeMenu();
@@ -406,25 +416,25 @@ const EdMenu = (() => {
     if (fg() !== g) focusGroup(g);
     const src = cm.state.sliceDoc(b.from, b.to), r = +cell.dataset.r || 0, c = +cell.dataset.c || 0;
     const nr = b.rows.length, nc = b.cols;
-    const R = (title, o, section, why) => ({ title, section, why, fn: () => { closeMenu(); tableOp(cm, b.from, src, o, r, c); } });
-    const rowSub = tidy([R(I18N.m("Add row above"), "row-above", "table.row.add"), R(I18N.m("Add row below"), "row-below", "table.row.add"), "---",
-      ...(r > 0 ? [R(I18N.m("Move row up"), "row-up", "table.row.move")] : []),
-      ...(r < nr - 1 ? [R(I18N.m("Move row down"), "row-down", "table.row.move")] : []), "---",
-      R(I18N.m("Duplicate row"), "row-dup", "table.row.edit"),
-      R(I18N.m("Delete row"), "row-del", "table.row.edit", nr > 1 ? undefined : "The table has no other row")]);
-    const colSub = tidy([R(I18N.m("Add column to the left"), "col-left", "table.col.add"), R(I18N.m("Add column to the right"), "col-right", "table.col.add"), "---",
-      ...(c > 0 ? [R(I18N.m("Move column left"), "col-move-left", "table.col.move")] : []),
-      ...(c < nc - 1 ? [R(I18N.m("Move column right"), "col-move-right", "table.col.move")] : []), "---",
-      R(I18N.m("Align left"), "align-left", "table.col.align"), R(I18N.m("Align center"), "align-center", "table.col.align"), R(I18N.m("Align right"), "align-right", "table.col.align"), "---",
-      R(I18N.m("Duplicate column"), "col-dup", "table.col.edit"),
-      R(I18N.m("Delete column"), "col-del", "table.col.edit", nc > 1 ? undefined : "The table has no other column")]);
+    const R = (title, o, section, why, icon) => ({ title, section, why, icon, fn: () => { closeMenu(); tableOp(cm, b.from, src, o, r, c); } });
+    const rowSub = tidy([R(I18N.m("Add row above"), "row-above", "table.row.add", undefined, "tableAddRow"), R(I18N.m("Add row below"), "row-below", "table.row.add", undefined, "tableAddRow"), "---",
+      ...(r > 0 ? [R(I18N.m("Move row up"), "row-up", "table.row.move", undefined, "moveUp")] : []),
+      ...(r < nr - 1 ? [R(I18N.m("Move row down"), "row-down", "table.row.move", undefined, "moveDown")] : []), "---",
+      R(I18N.m("Duplicate row"), "row-dup", "table.row.edit", undefined, "duplicate"),
+      R(I18N.m("Delete row"), "row-del", "table.row.edit", nr > 1 ? undefined : "The table has no other row", "delete")]);
+    const colSub = tidy([R(I18N.m("Add column to the left"), "col-left", "table.col.add", undefined, "tableAddColumn"), R(I18N.m("Add column to the right"), "col-right", "table.col.add", undefined, "tableAddColumn"), "---",
+      ...(c > 0 ? [R(I18N.m("Move column left"), "col-move-left", "table.col.move", undefined, "moveLeft")] : []),
+      ...(c < nc - 1 ? [R(I18N.m("Move column right"), "col-move-right", "table.col.move", undefined, "moveRight")] : []), "---",
+      R(I18N.m("Align left"), "align-left", "table.col.align", undefined, "alignLeft"), R(I18N.m("Align center"), "align-center", "table.col.align", undefined, "alignCenter"), R(I18N.m("Align right"), "align-right", "table.col.align", undefined, "alignRight"), "---",
+      R(I18N.m("Duplicate column"), "col-dup", "table.col.edit", undefined, "duplicate"),
+      R(I18N.m("Delete column"), "col-del", "table.col.edit", nc > 1 ? undefined : "The table has no other column", "delete")]);
     const x = e.clientX, y = e.clientY;
     closeMenu();
     const B = OMenu.shell();
     B.el.dataset.mt = "editor:lp-table-" + (r === 0 ? "header" : "cell");
-    B.add([{ title: I18N.m("Row"), section: "table", sub: rowSub }, { title: I18N.m("Column"), section: "table", sub: colSub }, "---",
-      R(I18N.m("Sort by column (A to Z)"), "sort-asc", "table-sort", nr > 2 ? undefined : "Nothing to sort"),
-      R(I18N.m("Sort by column (Z to A)"), "sort-desc", "table-sort", nr > 2 ? undefined : "Nothing to sort")]);
+    B.add([{ title: I18N.m("Row"), section: "table", icon: "tableRow", sub: rowSub }, { title: I18N.m("Column"), section: "table", icon: "tableColumn", sub: colSub }, "---",
+      R(I18N.m("Sort by column (A to Z)"), "sort-asc", "table-sort", nr > 2 ? undefined : "Nothing to sort", "sortAsc"),
+      R(I18N.m("Sort by column (Z to A)"), "sort-desc", "table-sort", nr > 2 ? undefined : "Nothing to sort", "sortDesc")]);
     placeMenu(B.el, x, y);
   }
 

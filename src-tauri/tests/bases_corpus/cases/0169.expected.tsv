@@ -1,0 +1,21 @@
+file name	num	dbl
+## ok = [x]
+#S Summary	Summary	Sum\n20
+fx01	10	20
+fx05	42	Invalid operator between String and Number
+## ok = true
+#S Summary	Summary	Sum\n-14
+fx04	-7	-14
+## ok = [ ]
+#S Summary	Summary	Sum\n0
+fx02	0	0
+## ok = None
+#S Summary	Summary	Sum\n2.0000180143985092e+21
+fx03		
+fx06	1e+21	2e+21
+fx07	9007199254740992	18014398509481984
+fx08	3	6
+fx09	5	10
+fx10		
+fx11	11	22
+#S Summary	Summary	Sum\n2.0000180143985092e+21

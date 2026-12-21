@@ -53,6 +53,55 @@
     const o = JSON.parse(Ex.serializeAsJSON([], st && typeof st === "object" && !Array.isArray(st) ? st : {}, {}, "local")).appState;
     return o && typeof o === "object" ? o : {};
   }
+  /* goal excal-export (#606): the Export image dialog's PNG / SVG land in the VAULT, next to the drawing.
+     Upstream saves through browser-fs-access; this webview has no File System Access API, so it takes the legacy
+     path (a detached <a download> on a blob: URL + click) and nothing handles that download: the click did nothing.
+     The capture below (installExport) hands exactly that blob to the view instead, which writes it through
+     excal_io export (Rust canvasfs::export: vault-confined, a .png / .svg leaf, create-new only, SVG without remote
+     references). exportName / cleanSvg are pure (unit-tested, excal_export.test.mjs). */
+  const EXPORT_TRIES = 200;
+  /* the file name to write: the dialog's download name (upstream: "<name>.png|.svg", "<name>.excalidraw.png|.svg"
+     with Embed scene) made safe for every platform and the vault (no folder part, no control / reserved
+     characters, no leading or trailing dot or space, no hidden file, no reserved Windows device name, at most 120
+     characters); empty -> the drawing's own name -> "Drawing". The extension follows the bytes' type. */
+  const cleanStem = s => {
+    let t = String(s || "").replace(/[\u0000-\u001f\u007f\/\\:*?"<>|%#^\[\]]/g, " ").replace(/\s+/g, " ").trim();
+    t = t.replace(/^[.\s]+/, "").replace(/[.\s]+$/, "");
+    if (t.length > 120) t = t.slice(0, 120).replace(/[.\s]+$/, "");
+    if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(t)) t = "_" + t;
+    return t;
+  };
+  function exportName(download, drawingPath, type) {
+    const d = String(download || "");
+    const svg = /\.svg$/i.test(d) || (!/\.png$/i.test(d) && /svg/i.test(String(type || "")));
+    const ext = svg ? ".svg" : ".png";
+    const stem = cleanStem(d.replace(/\.(png|svg)$/i, "")) || cleanStem(baseName(drawingPath || "").replace(/\.excalidraw$/i, "")) || "Drawing";
+    return { stem, ext };
+  }
+  /* "<dir>/<stem><ext>", then "<stem> 1<ext>", ... (i = the attempt; Rust answers EEXIST when a name is taken) */
+  const exportPath = (drawingPath, stem, ext, i) => {
+    const p = String(drawingPath || ""), k = p.lastIndexOf("/");
+    return (k > 0 ? p.slice(0, k + 1) : "") + stem + (i ? " " + i : "") + ext;
+  };
+  /* an exported SVG never points anywhere: a font that could not be inlined leaves an @font-face with a URL
+     (upstream's fallback) -> that rule is dropped (the text falls back to the viewer's fonts); an element link
+     (<a href="https://...">, or any href that is not a #fragment) loses its href (the shapes stay). Data URLs
+     (fonts, images) and #fragments are kept. Rust checks the result again and refuses any remote reference left. */
+  const localUrl = v => /^\s*["']?\s*(#|data:)/i.test(v);
+  function cleanSvg(svg) {
+    let s = String(svg);
+    s = s.replace(/@font-face\s*\{[^}]*\}/gi, r => {
+      const urls = r.match(/url\(([^)]*)\)/gi) || [];
+      return urls.length && urls.every(u => localUrl(u.slice(4))) ? r : "";
+    });
+    s = s.replace(/<a\b([^>]*)>/gi, (m, attrs) => "<a" + attrs.replace(/\s(?:xlink:)?href\s*=\s*("[^"]*"|'[^']*')/gi, (h, v) => (/^["']\s*#/.test(v) ? h : "")) + ">");
+    return s;
+  }
+  function b64Of(u8) {
+    let s = "";
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
   const SAVE_MS = 400;               // autosave debounce after the last edit
   /* the edit fingerprint: ids + versions of every element (deleted included) + the file count. Cheap enough for
      every onChange; upstream bumps .version on each mutation */
@@ -243,7 +292,7 @@
     /* goal excal-settings: Settings > Core plugins > Excalidraw (deps.cfg = settings.js __osExcalCfg, the vault's
        .obsidian/excalidraw.json). Without deps.cfg (unit tests) every option reads its default. None of them can
        reach the network: they pick a theme, a mode, a zoom, export dialog presets and new-file naming. */
-    const CFG_DEF = Object.freeze({ showSplashscreen: true, disableContextMenu: false, matchTheme: true, matchThemeAlways: true,
+    const CFG_DEF = Object.freeze({ showSplashscreen: false, disableContextMenu: false, matchTheme: true, matchThemeAlways: true,
       matchThemeTrigger: true, defaultMode: "normal", zoomToFitOnOpen: true, zoomToFitOnResize: false, zoomToFitMaxLevel: 2,
       defaultPenMode: "never", exportEmbedScene: false, pngExportScale: 1, exportWithBackground: true, exportWithTheme: true });
     const opt = k => {
@@ -369,6 +418,83 @@
         if (typeof w.open === "function") {
           const op0 = w.open;
           w.open = function (u) { try { hit("ext", u); } catch (_) {} return op0.apply(this, arguments); };
+        }
+      } catch (_) {}
+    }
+    /* goal excal-export (#606): see exportName above. Two global hooks, installed once with the probe and inert
+       unless an Excalidraw view of ours has its Export image dialog open (appState.openDialog, see expOpen):
+       - URL.createObjectURL remembers a Blob made while such a dialog is open (at most 8, dropped on revoke);
+       - HTMLAnchorElement.click on a <a download> whose href is one of those blob: URLs goes to that view's
+         exportImage instead of the (unhandled) browser download. Every other click / URL is untouched.
+       - fetch of a bundled font (EXCALIDRAW_ASSET_PATH + "fonts/...") is answered from the app's own embedded
+         asset through excal_font: the CSP (connect-src ipc: only) blocks the page's fetch of its own files, so
+         upstream could not inline the fonts of an SVG export. Read-only, never a vault file, never the network. */
+    const expBlobs = new Map();
+    const exp = { n: 0, last: "-" };
+    /* upstream renders its Modal through a portal into a <div class="excalidraw excalidraw-modal-container"> appended
+       to document.body (no parentSelector), NOT inside the editor's host element -> "is the Export image dialog open"
+       is the editor's own state (appState.openDialog.name === "imageExport"), per view */
+    const expOpen = v => {
+      try { const s = v && v.api ? v.api.getAppState() : null; return !!(s && s.openDialog && s.openDialog.name === "imageExport"); } catch (_) { return false; }
+    };
+    const exportView = () => {
+      for (const v of views) { try { if (v.hostEl && v.hostEl.isConnected && expOpen(v)) return v; } catch (_) {} }
+      return null;
+    };
+    let expHooked = false;
+    function installExport() {
+      if (expHooked || typeof window === "undefined") return;
+      expHooked = true;
+      const w = window, U = w.URL;
+      try {
+        const c0 = U.createObjectURL, r0 = U.revokeObjectURL;
+        if (typeof c0 === "function" && typeof r0 === "function") {
+          U.createObjectURL = function (o) {
+            const u = c0.apply(this, arguments);
+            try {
+              if (typeof Blob === "function" && o instanceof Blob && exportView()) {
+                expBlobs.set(u, o);
+                while (expBlobs.size > 8) expBlobs.delete(expBlobs.keys().next().value);
+              }
+            } catch (_) {}
+            return u;
+          };
+          U.revokeObjectURL = function (u) { expBlobs.delete(u); return r0.apply(this, arguments); };
+        }
+      } catch (_) {}
+      try {
+        const AP = w.HTMLAnchorElement && w.HTMLAnchorElement.prototype, k0 = AP && AP.click;
+        if (typeof k0 === "function") {
+          AP.click = function () {
+            try {
+              const href = this.getAttribute("href") || "", blob = this.hasAttribute("download") ? expBlobs.get(href) : null;
+              const v = blob ? exportView() : null;
+              if (v) {
+                expBlobs.delete(href);
+                try { U.revokeObjectURL(href); } catch (_) {}
+                v.exportImage(blob, this.getAttribute("download"));
+                return;
+              }
+            } catch (e) { console.error("[excalidraw] export:", e); }
+            return k0.apply(this, arguments);
+          };
+        }
+      } catch (_) {}
+      try {
+        if (typeof w.fetch === "function" && typeof deps.font === "function") {
+          const f0 = w.fetch;
+          w.fetch = function (input) {
+            try {
+              const pre = typeof w.EXCALIDRAW_ASSET_PATH === "string" ? w.EXCALIDRAW_ASSET_PATH + "fonts/" : "";
+              const u = typeof input === "string" ? input : input && typeof input === "object" ? String(input.href || input.url || "") : "";
+              if (pre && u.startsWith(pre)) {
+                const rel = decodeURIComponent(u.slice(pre.length).split(/[?#]/)[0]);
+                return Promise.resolve().then(() => deps.font(rel))
+                  .then(b => new Response(b, { status: 200, headers: { "Content-Type": "font/woff2" } }));
+              }
+            } catch (_) {}
+            return f0.apply(this, arguments);
+          };
         }
       } catch (_) {}
     }
@@ -578,6 +704,8 @@
              carry (isLoading, collaborators, ...) must not reach the editor's restoreAppState */
           initialData: { elements: s.elements || [], appState: Object.assign(this.bgShimIn(persistAppState(this.Ex, s.appState)), { theme }), files: s.files || {} },
           theme,
+          // goal excal-export: the Export image dialog proposes the drawing's own name (upstream: state.name || props.name; never saved: name is not an export key)
+          name: baseName(this.path || "").replace(/\.excalidraw$/i, "") || undefined,
           langCode: deps.lang ? deps.lang() : "en",
           /* goal excal-settings: Show splash screen in new drawings = upstream's welcome screen (shown on an empty scene
              only), WITHOUT its centre menu: "Load scene" opens a file picker outside the vault (file access stays
@@ -789,7 +917,7 @@
           " [exdbg:api=" + (this.api ? 1 : 0) + ",sc=" + (this.scene && Array.isArray(this.scene.elements) ? this.scene.elements.length : -1) +
           ",v=" + views.size + ",root=" + (this.root ? 1 : 0) + ",host=" + (this.hostEl && this.hostEl.isConnected ? 1 : 0) +
           ",mounts=" + (this.mounts || 0) + ",mid=" + (this.mid || 0) + ",ac=" + (this.apiCands || 0) + ",aid=" + (this.apiMid || 0) + ",ild=" + (this.ild === undefined ? -1 : this.ild) + ",elC=" + (this.elC === undefined ? -1 : this.elC) + ",ocC=" + (this.ocC === undefined ? -1 : this.ocC) + ",cn=" + (this.cn === undefined ? -1 : this.cn) + ",el0=" + (this.el0 === undefined ? -1 : this.el0) + ",fix=" + (this.fixes || 0) + ",oc=" + this.oc + "/" + this.ocStale + ",t=" + (this.touched ? 1 : 0) +
-          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "] [xtl:" + xtl.join(",") + "]" + inpTok() + stpTok() + this.libTok() + this.optTok();
+          ",tool=" + this.toolOf() + ",live=" + this.liveViews() + "] [xtl:" + xtl.join(",") + "]" + inpTok() + stpTok() + this.libTok() + this.optTok() + this.expTok();
       }
       /* goal excal-settings census [exopt:zen=|view=|pen=|emb=|scale=|bg=|dark=|zoom=|fit=|ctx=|ws=] (harness excalset):
          the live editor's mode / pen / export presets, its zoom, zoom-to-fit and blocked context menus so far, and
@@ -800,15 +928,60 @@
         const b = v => (v ? 1 : 0);
         let ws = 0; try { ws = b(this.hostEl.querySelector && this.hostEl.querySelector(".welcome-screen-center")); } catch (_) {}
         let wsm = 0; try { wsm = this.hostEl.querySelectorAll ? this.hostEl.querySelectorAll(".welcome-screen-menu-item").length : 0; } catch (_) {}   // centre menu items (none: no outside-vault Load scene)
+        let wsd = 0; try { wsd = this.hostEl.querySelectorAll ? this.hostEl.querySelectorAll(".welcome-screen-decor").length : 0; } catch (_) {}   // goal excal-on: the welcome hints (none while the splash is off)
         const z = s.zoom && typeof s.zoom.value === "number" ? Math.round(s.zoom.value * 100) / 100 : -1;
         return " [exopt:zen=" + b(s.zenModeEnabled) + "|view=" + b(s.viewModeEnabled) + "|pen=" + b(s.penMode) + "|emb=" + b(s.exportEmbedScene) +
           "|scale=" + (s.exportScale || 0) + "|bg=" + b(s.exportBackground) + "|dark=" + b(s.exportWithDarkMode) + "|zoom=" + z +
-          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "|wsm=" + wsm + "]";
+          "|fit=" + (this.fits || 0) + "|ctx=" + (this.ctxBlocked || 0) + "|ws=" + ws + "|wsm=" + wsm + "|wsd=" + wsd + "]";
       }
       libTok() {
         if (!this.libEl || !this.libEl.isConnected) return "";
         const b = this.libEl.getBoundingClientRect();
         return b.width && b.height ? " [exlib:" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2) + "]" : "";
+      }
+      /* goal excal-export census [exdlg:png@x,y|svg@x,y|clip@x,y] while this view's Export image dialog is open: the
+         centres of its buttons in upstream order (PNG, SVG, then Copy to clipboard when the webview offers it) */
+      expTok() {
+        if (!expOpen(this)) return "";
+        let m = null; try { m = document.querySelector(".excalidraw-modal-container .ImageExportModal"); } catch (_) { m = null; }
+        if (!m) return " [exdlg:]";
+        const names = ["png", "svg", "clip"], out = [];
+        const bs = m.querySelectorAll(".ImageExportModal__settings__buttons__button");
+        for (let i = 0; i < bs.length && i < names.length; i++) {
+          const b = bs[i].getBoundingClientRect();
+          if (b.width && b.height) out.push(names[i] + "@" + Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2));
+        }
+        return " [exdlg:" + out.join("|") + "]";
+      }
+      /* goal excal-export (#606): the Export image dialog's PNG / SVG bytes (installExport) -> a NEW file next to
+         this drawing, named after the dialog's file name; a taken name moves on to "<name> 1.png", ... (Rust
+         excal_io export is create-new only: nothing is ever overwritten). The dialog's own choices (scale,
+         background, dark mode, embed scene) are already in the bytes. A notice says where it went or why not. */
+      async exportImage(blob, download) {
+        const say = m => { try { if (typeof deps.notify === "function") deps.notify(m); } catch (_) {} };
+        const { stem, ext } = exportName(download, this.path, blob && blob.type);
+        try {
+          if (typeof deps.exportImage !== "function") throw new Error("export is not available");
+          let bytes = new Uint8Array(await blob.arrayBuffer());
+          if (ext === ".svg") bytes = new TextEncoder().encode(cleanSvg(new TextDecoder().decode(bytes)));
+          const data = b64Of(bytes);
+          let wrote = null;
+          for (let i = 0; wrote === null; i++) {
+            try { wrote = String(await deps.exportImage(exportPath(this.path, stem, ext, i), data)); }
+            catch (e) { if (!/^EEXIST/.test(errText(e)) || i >= EXPORT_TRIES) throw e; }
+          }
+          exp.n++; exp.last = wrote;
+          say(tx("excal-export-done", "Exported to " + wrote, { path: wrote }));
+          changed();
+          return wrote;
+        } catch (e) {
+          const m = errText(e);
+          console.error("[excalidraw] export:", m);
+          exp.last = "err:" + (m.match(/^[A-Z]+/) || ["?"])[0];
+          say(tx("excal-export-failed", "Image not exported: " + m, { error: m }));
+          changed();
+          return null;
+        }
       }
       async onClose() {
         // a pending edit is written before the editor goes (close inside the debounce window)
@@ -825,7 +998,7 @@
     }
 
     /* ------------------------------------------------------------ the core plugin
-       app.internalPlugins.plugins.excalidraw. enabled (per vault, off by default) decides whether
+       app.internalPlugins.plugins.excalidraw. enabled (per vault, ON by default: goal excal-on) decides whether
        our view type and the .excalidraw extension are registered. _loaded = we actually serve
        (false while the community plugin's view type holds the field). */
     const reg = () => app.viewRegistry;
@@ -898,14 +1071,14 @@
     const pref = deps.pref || { get: () => null, set() {} };
     const plugin = {
       id: "excalidraw",
-      enabled: pref.get() === true,           // OFF unless switched on
+      enabled: pref.get() === true,           // off until the vault is known: settings.js boot read turns it on (no key = on)
       _on: false,
       get _loaded() { return this._on && registered; },
-      instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: false },
+      instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: true },
       views: { [VIEW]: coreTag(leaf => new ExcalidrawView(leaf)) },
       steppedAside: () => stepped,
       net,
-      async load() { this._on = true; if (this.enabled) { installProbe(); register(); netRefresh(); } },
+      async load() { this._on = true; if (this.enabled) { installProbe(); installExport(); register(); netRefresh(); } },
       async unload() { unregister(); this._on = false; },
       async enable() { this.enabled = true; pref.set(true); sync(); await this.load(); changed(); },
       async disable() { this.enabled = false; pref.set(false); sync(); unregister(); changed(); },
@@ -918,6 +1091,8 @@
       let t = "";
       for (const v of views) { const c = v.census(); if (c) t += " " + c; }
       if (probed && plugin.enabled) t += " [xnet:" + probe.n + "|" + probe.kind + "]";
+      // goal excal-export: [exexp:<exports written>|<last vault path or err:CODE>] after the first export attempt
+      if (exp.n || exp.last !== "-") t += " [exexp:" + exp.n + "|" + String(exp.last).replace(/[\[\]|\s]+/g, "_").slice(-80) + "]";
       return t;
     };
     /* the bytes of a new, empty plain drawing (upstream JSON envelope, via the codec) */
@@ -957,11 +1132,12 @@
       }
       return left;
     };
-    return { plugin, flush, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, loadLog, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries, persistAppState };
+    return { plugin, flush, ExcalidrawView, VIEW, isRegistered: () => registered, isDrawingNote, loadLog, census: censusTok, kindOf, loadBundle, loadCodec, offlineProps, newFileText, net, probe, browseLibraries, persistAppState, exp, installExport };
   }
 
   /* the appState filter, pure (no host): unit-tested against the REAL vendored bundle (excal_bundle.test.mjs) */
   excalFactory.persistAppState = persistAppState;
+  excalFactory.exportName = exportName; excalFactory.exportPath = exportPath; excalFactory.cleanSvg = cleanSvg;   // goal excal-export
   Object.defineProperty(window, "__osExcalFactory", {
     configurable: true, enumerable: false, writable: false,
     value: excalFactory,

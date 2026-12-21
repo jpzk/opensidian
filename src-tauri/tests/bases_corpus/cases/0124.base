@@ -1,0 +1,18 @@
+# corpus case 124. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+formulas:
+  fb: 'file.basename'
+  fe: 'file.ext'
+  ff: 'file.folder'
+  fp: 'file.path'
+views:
+  - type: table
+    name: Case 124
+    order:
+      - file.name
+      - formula.fb
+      - formula.fe
+      - formula.ff
+      - formula.fp

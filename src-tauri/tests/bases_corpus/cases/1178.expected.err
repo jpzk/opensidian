@@ -1,0 +1,3 @@
+Unable to parse your base file:
+
+Map keys must be unique at line 6, column 3: dbl: num * 2 "dbl": num * 3 ^

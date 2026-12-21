@@ -37,7 +37,7 @@
    (one editable card). */
 (function () {
   "use strict";
-  /* gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
+  /* BESPOKE glyphs (not Lucide) — gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
      text pictographs / emoji; class "gi" sizes them (style.css / plugins.css) */
   const I = d => '<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const GI = {

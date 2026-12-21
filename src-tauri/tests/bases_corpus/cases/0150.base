@@ -1,0 +1,13 @@
+# corpus case 150. rows: notes in Fx/
+filters:
+  and:
+    - file.inFolder("Fx")
+    - 'num > 5'
+views:
+  - type: table
+    name: Case 150
+    order:
+      - file.name
+      - num
+      - ok
+      - str

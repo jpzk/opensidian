@@ -44,6 +44,49 @@ pub(crate) fn vault_files(root: &Path) -> Vec<String> {
     out
 }
 
+/// #626 explorer sort: (vault path, modified ms, created ms) of every non-hidden regular file — the same
+/// walk and boundary as vault_files (no symlink followed or listed, dot entries skipped). "Created" is the
+/// birth time the reference app sorts by (recon EXS: creation order, not st_ctime); where the filesystem has
+/// none it falls back to the change time (unix) or the modified time, as the reference's runtime does.
+/// Read-only: lstat of each listed entry, nothing opened.
+pub(crate) fn file_times_in(root: &Path) -> Vec<(String, f64, f64)> {
+    fn ms(t: std::io::Result<std::time::SystemTime>) -> Option<f64> {
+        let d = t.ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(d.as_secs_f64() * 1000.0)
+    }
+    let mut out = Vec::new();
+    vaultfs::walk_tree(root, vaultfs::MAX_WALK_DEPTH, |e, _| {
+        let Some(n) = e.name.to_str() else { return false };
+        if n.starts_with('.') {
+            return false;
+        }
+        let Some(ft) = e.ft else { return false };
+        if ft.is_dir() {
+            return true;
+        }
+        if !ft.is_file() || e.rel.to_str().is_none() {
+            return false;
+        }
+        let Ok(m) = std::fs::symlink_metadata(&e.path) else { return false };
+        if !m.file_type().is_file() {
+            return false; // swapped for a link / dir since the listing: not listed
+        }
+        let mt = ms(m.modified()).unwrap_or(0.0);
+        #[cfg(unix)]
+        let fallback = {
+            use std::os::unix::fs::MetadataExt;
+            m.ctime() as f64 * 1000.0 + (m.ctime_nsec() as f64 / 1e6)
+        };
+        #[cfg(not(unix))]
+        let fallback = mt;
+        let bt = ms(m.created()).unwrap_or(fallback);
+        out.push((vaultfs::rel_slash(&e.rel), mt, bt));
+        false
+    });
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
 fn is_md(p: &str) -> bool {
     p.ends_with(".md") // a note is exactly "x.md" (qs_files lists "Up.MD" as a file)
 }
@@ -385,6 +428,59 @@ pub(crate) fn extra_files_in(root: &Path) -> Vec<String> {
     vault_files(root).into_iter().filter(|p| !is_md(p) && !p.to_ascii_lowercase().ends_with(".canvas")).collect()
 }
 
+/// #611 "Make a copy" for every file type (stock 1.13.7 shows it on every file row): the copy's name is
+/// stock's "<name> <n>.<ext>" next to the original (the last extension is kept: "a.excalidraw.md" ->
+/// "a.excalidraw 1.md", "clip.webm" -> "clip 1.webm", "Makefile" -> "Makefile 1")
+pub(crate) fn copy_name(key: &str, n: u32) -> String {
+    let (dir, lf) = match key.rfind('/') { Some(i) => (&key[..=i], &key[i + 1..]), None => ("", key) };
+    match lf.rfind('.') {
+        Some(d) if d > 0 => format!("{dir}{} {n}{}", &lf[..d], &lf[d..]),
+        _ => format!("{dir}{lf} {n}"),
+    }
+}
+
+/// #611: copy ONE vault file byte for byte (binary-safe: images, audio, video, PDF, notes, canvases) to the
+/// first free copy_name. Data-loss rules: the source is opened through the vault fd walk (no symlink, regular
+/// file only — vaultfs open_read), the target is claimed O_EXCL|O_NOFOLLOW (create_new: an existing name is
+/// skipped, never overwritten), the bytes stream (no size cap, no whole-file buffer) and are fsynced; a failed
+/// copy removes its partial target. Ok(the new vault path). The index learns the copy (a note is parsed, an
+/// image/PDF joins the embed list) so the explorer lists it right away.
+pub(crate) fn copy_file_in(root: &Path, ix: &mut Index, path: &str) -> Result<String, String> {
+    if path.contains('\0') {
+        return Err("invalid name".into());
+    }
+    let rel = crate::safe_rel(path).ok_or("invalid name")?;
+    let key = vaultfs::rel_slash(&rel);
+    if key.split('/').any(|c| c.starts_with('.')) {
+        return Err("invalid name".into());
+    }
+    let vfs = vaultfs::Vault::open(root).map_err(|e| e.to_string())?;
+    let mut src = vfs.open_read(&rel).map_err(|e| e.to_string())?;
+    for n in 1..100 {
+        let nk = copy_name(&key, n);
+        let nrel = crate::safe_rel(&nk).ok_or("invalid name")?;
+        let mut dst = match vfs.create_new(&nrel, false) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        if let Err(e) = std::io::copy(&mut src, &mut dst).and_then(|_| dst.sync_all()) {
+            drop(dst);
+            let _ = vfs.unlink(&nrel);
+            return Err(format!("Could not copy {key}: {e}"));
+        }
+        if let Some(name) = nk.strip_suffix(".md") {
+            if let Some(text) = crate::note_rel(name).and_then(|r| crate::read_capped_in(root, &r)) {
+                ix.upsert(name, &text);
+            }
+        } else {
+            ix.move_image("", &nk); // joins only when a rebuild would list it (image/PDF, no dot component)
+        }
+        return Ok(nk);
+    }
+    Err("Could not find a free name for the copy".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,5 +552,67 @@ mod tests {
         assert_eq!(ix.images(), ["b.png"]);
         ix.move_image("b.png", "b.txt");            // renamed away from one: gone
         assert!(ix.images().is_empty());
+    }
+
+    #[test]
+    fn i611_copy_name_keeps_the_last_extension() {
+        assert_eq!(copy_name("clip.webm", 1), "clip 1.webm");
+        assert_eq!(copy_name("att/pic.png", 2), "att/pic 2.png");
+        assert_eq!(copy_name("d/Draw.excalidraw.md", 1), "d/Draw.excalidraw 1.md");
+        assert_eq!(copy_name("Makefile", 1), "Makefile 1");
+        assert_eq!(copy_name("d.x/.rc", 1), "d.x/.rc 1");
+    }
+
+    #[test]
+    fn i611_make_a_copy_is_binary_safe_and_never_overwrites() {
+        let root = std::env::temp_dir().join(format!("opensidian-copy611-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("att")).unwrap();
+        let bin: Vec<u8> = (0..=255u8).cycle().take(70_000).collect(); // NUL, 0xFF, invalid UTF-8, > one buffer
+        std::fs::write(root.join("att/pic.png"), &bin).unwrap();
+        std::fs::write(root.join("att/pic 1.png"), b"keep me").unwrap(); // the first name is taken: skipped, not replaced
+        std::fs::write(root.join("Note.md"), "[[Other]] body\n").unwrap();
+        let mut ix = Index::build(&root);
+        assert_eq!(copy_file_in(&root, &mut ix, "att/pic.png").unwrap(), "att/pic 2.png");
+        assert_eq!(std::fs::read(root.join("att/pic 2.png")).unwrap(), bin);
+        assert_eq!(std::fs::read(root.join("att/pic 1.png")).unwrap(), b"keep me");
+        assert!(ix.images().contains(&"att/pic 2.png".to_string()));
+        assert_eq!(ix.images(), Index::build(&root).images());
+        assert_eq!(copy_file_in(&root, &mut ix, "Note.md").unwrap(), "Note 1.md");
+        assert_eq!(std::fs::read_to_string(root.join("Note 1.md")).unwrap(), "[[Other]] body\n");
+        assert_eq!(ix.content("Note 1"), Some("[[Other]] body\n"));
+        // refused: escapes, hidden paths, missing files, a symlink (never followed out of the vault)
+        for bad in ["../x.png", ".obsidian/app.json", "nope.png", "", "a\0b.png"] {
+            assert!(copy_file_in(&root, &mut ix, bad).is_err(), "copied {bad:?}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/etc/hostname", root.join("ln.txt")).unwrap();
+            assert!(copy_file_in(&root, &mut ix, "ln.txt").is_err(), "followed a symlink");
+            assert!(!root.join("ln 1.txt").exists());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #626: every listed file with its modified and created time; hidden entries and links are not listed
+    #[test]
+    fn file_times_lists_files_with_times() {
+        let root = std::env::temp_dir().join(format!("opensidian-times626-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("sub/deep")).unwrap();
+        std::fs::create_dir_all(root.join(".obsidian")).unwrap();
+        for p in ["a.md", "sub/b.png", "sub/deep/c.canvas", ".hidden.md", ".obsidian/app.json"] {
+            std::fs::write(root.join(p), "x").unwrap();
+        }
+        let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_780_000_000);
+        std::fs::File::options().write(true).open(root.join("a.md")).unwrap().set_modified(t).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("a.md"), root.join("ln.md")).unwrap();
+        let got = file_times_in(&root);
+        let names: Vec<&str> = got.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(names, ["a.md", "sub/b.png", "sub/deep/c.canvas"]);
+        assert_eq!(got[0].1, 1_780_000_000_000.0, "modified ms");
+        assert!(got.iter().all(|x| x.2 > 0.0), "a created time for every file");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -1,0 +1,34 @@
+# batch g 0023
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00265: 'number((null * [3, 0]).slice(if("abc", false)))'
+  g00266: '"A".ceil()'
+  g00267: 'null'
+  g00268: 'if(number(2.5 || -2.5), (3 && "abc").endsWith(), (min("a", [2, 1]) < if(ok, "a b", day))) - ("10" % false < "true" % 7.startsWith("a b"))'
+  g00269: '(min(min([3, 7], lst), null == "") <= if(100, "a b"))'
+  g00270: '(!true % !((ok || file.name > 0.1.endsWith())))'
+  g00271: '0.1 < 007'
+  g00272: '0.2'
+  g00273: '((num % false == "abc") < max(["0", nope], false * 0.25))'
+  g00274: '!null'
+  g00275: '([0.2, 0.1][1]).endsWith() == ([1, "true"]).length(-2.5 == ok)'
+  g00276: 'if(([2, 7]).endsWith(false), 10.upper())'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00265
+      - formula.g00266
+      - formula.g00267
+      - formula.g00268
+      - formula.g00269
+      - formula.g00270
+      - formula.g00271
+      - formula.g00272
+      - formula.g00273
+      - formula.g00274
+      - formula.g00275
+      - formula.g00276

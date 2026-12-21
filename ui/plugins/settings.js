@@ -34,14 +34,14 @@
    VISIBLE rows in painted order); [snava:<pane>] (main.js) the nav entry marked active. */
 "use strict";
 (function () {
-  /* gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
+  /* BESPOKE glyphs (not Lucide) — gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
      text pictographs / emoji; class "gi" sizes them (style.css / plugins.css) */
   const I = d => '<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const GI = {
     gear: I('<circle cx="8" cy="8" r="2"/><circle cx="8" cy="8" r="4.4"/><path d="M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M3.5 12.5l1.4-1.4M11.1 4.9l1.4-1.4"/>'),
     check: I('<path d="M3.5 8.5l3 3 6-7"/>'),
   };
-  /* issue #115: the same gear drawn with createElementNS (no HTML sink: opengrep html-sink-nonliteral) */
+  /* BESPOKE glyph (not Lucide) — issue #115: the same gear drawn with createElementNS (no HTML sink: opengrep html-sink-nonliteral) */
   const SVGNS = "http://www.w3.org/2000/svg";
   function gearSvg() {
     const mk = (t, at) => { const e = document.createElementNS(SVGNS, t); for (const k in at) e.setAttribute(k, at[k]); return e; };
@@ -55,12 +55,14 @@
      the REAL functions in JavaScriptCore. A core plugin is { id, name, desc, on, pane } (pane = its options
      pane id or null). order: the Core plugins pane rows, a-z by name. group: the Core plugins nav group =
      the enabled ones that have a pane, a-z. hit: the pane's search, name OR description, case-insensitive,
-     blank = every row. */
+     blank = every row. vaultOn: a per-vault core-plugins.json switch - a boolean is respected, no key (or a
+     non-boolean) = the plugin's default (goal excal-on: Excalidraw and Audio recorder default ON, as Templater). */
   const coreByName = (a, b) => String(a.name).localeCompare(String(b.name));
   const CORE_SPLIT = Object.freeze({
     order: list => list.slice().sort(coreByName),
     group: list => list.filter(c => c.on && c.pane).sort(coreByName),
     hit: (q, name, desc) => { const s = String(q || "").trim().toLowerCase(); return !s || (String(name) + "\n" + String(desc)).toLowerCase().includes(s); },
+    vaultOn: (core, id, dflt) => { const v = core && typeof core === "object" ? core[id] : undefined; return typeof v === "boolean" ? v : dflt === true; },
   });
   Object.defineProperty(window, "__osCoreSplit", { value: CORE_SPLIT, writable: false, configurable: false });
   const host = window.__osPluginHost;
@@ -120,10 +122,17 @@
     for (const d of [...n.querySelectorAll("[data-cp]")]) d.remove();
     const entry = (pane, text, icon) => {
       const d = el("div", "snavi vertical-tab-nav-item", text);   /* #328: stock nav item class */
-      /* top5-func: a plugin tab that set SettingTab.icon shows it before its name (data-icon = the name) */
-      if (icon != null && icon !== "" && host.api && typeof host.api.setIcon === "function") {
-        const i = el("span", "snavi-icon"); host.api.setIcon(i, String(icon)); d.insertBefore(i, d.firstChild);
-      }
+      /* top5-func: a plugin tab that set SettingTab.icon shows it before its name (data-icon = the name).
+         #604: every other entry gets its own glyph from ui/icons.js SNAV_ICON (pane id -> static table); a
+         plugin tab without an icon gets the neutral SNAV_ICON_PLUGIN. Same span.snavi-icon either way. */
+      /* known = an id getIconIds lists (setIcon strips "lucide-" the same way); an unknown name would get setIcon's
+         default rectangle, so it takes the neutral fallback instead (PR #605 review) */
+      const api = host.api, nm = icon == null ? "" : String(icon).replace(/^lucide-/, "");
+      const known = nm !== "" && api && typeof api.setIcon === "function" && typeof api.getIconIds === "function" && api.getIconIds().includes(nm);
+      if (known) {
+        const i = el("span", "snavi-icon"); i.setAttribute("aria-hidden", "true"); api.setIcon(i, String(icon));
+        d.insertBefore(i, d.firstChild);
+      } else if (typeof snavIconEl === "function") d.insertBefore(snavIconEl(pane), d.firstChild);
       d.dataset.pane = pane; d.dataset.cp = "1"; d.tabIndex = 0;
       d.onclick = () => showSettingsPage(pane);
       d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); showSettingsPage(pane); } };
@@ -205,7 +214,9 @@
     if (id === "core-daily-notes" && dailyPlugin()) return showCorePane(id);   // issue #115; #425: group entry while on + the row gear
     if (id === "core-file-recovery" && frPlugin()) return showCorePane(id);   // goal fh098; #425: group entry while on + the row gear
     if (id === "core-excalidraw" && excalPlugin()) return showCorePane(id);   // goal excal-core: group entry while on + the row gear
+    if (id === "core-bases" && basesPlugin()) return showCorePane(id);   // goal bases-p2: group entry while on + the row gear (D-1 remote content)
     if (id === "core-calendar" && calPlugin()) return showCorePane(id);   // goal cal-core: group entry while on + the row gear
+    if (id === "core-templates" && tplPlugin()) return showCorePane(id);   // goal tpl-ui: group entry while on + the row gear
     closeSpMenu();
     let t;
     if (id === "community") t = builtinOf("community");
@@ -343,7 +354,7 @@
     const core = CORE_SPLIT.order(coreInfo());
     for (const c of core) {
       const cid = c.id, p = c.p, name = c.name, desc = c.desc, on = c.on;
-      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "audio-recorder" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : on ? p.disable() : p.enable())));
+      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "bases" ? setCoreOn(cid, !on) : cid === "audio-recorder" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : on ? p.disable() : p.enable())));
       t.dataset.core = cid;
       const ctls = [t];
       const pid = on ? c.pane : null;   // stock: the gear only while the core plugin is on, and only if it has options
@@ -415,11 +426,13 @@
   // #116: stock lists the core plugins a-z (Audio recorder above Canvas); its description is stock's
   const CORE_DESC = {
     "audio-recorder": ["Audio recorder", "Record audio notes and save them as attachments."],
+    bases: ["Bases", "Open .base files as a table of your notes and files (read-only for now). Off by default."],   // goal bases-p2: a-z first; OFF by default (feature flag until P5)
     calendar: ["Calendar", "A month calendar of your notes in the right sidebar."],   // goal cal-core: a-z between Audio recorder and Canvas; ON by default (no stored record), an explicit off is kept
     canvas: ["Canvas", "Open and edit .canvas files (JSON Canvas): text, note, link and group cards on a board."],
     "daily-notes": ["Daily notes", "Open or create today's note from a folder, a date format and a template."],   // issue #115: right after Canvas
-    excalidraw: ["Excalidraw", "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access."],   // goal excal-core: off by default
+    excalidraw: ["Excalidraw", "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md). Works offline; network features only with Allow network access."],   // goal excal-on: on by default (no core-plugins.json key)
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
+    templates: ["Templater", "Create and use templates."],   // goal tpl-ui/tpl-parity: named as the Templater plugin it matches; a-z after File recovery; localized in coreList (tpl-name, tpl-core-desc)
     "agent-access": ["MCP", "Let AI agents like Claude Code use this vault over MCP."],   // #562: named MCP, one-line description; localized in coreList (agent-nav, agent-core-desc)
   };
   /* agent access (MCP) as a core plugin. Its on/off is THIS vault's served switch in the app config
@@ -451,11 +464,11 @@
   }
   /* #425: the options pane of a core plugin, or null: Canvas always has one, Daily notes / File recovery once
      their config reader is up (p.cfg); Audio recorder has none (like stock). corePane(id) = its pane id */
-  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", excalidraw: "core-excalidraw", "file-recovery": "core-file-recovery", calendar: "core-calendar", [AGENT_CORE]: "agent" };
+  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", excalidraw: "core-excalidraw", bases: "core-bases", "file-recovery": "core-file-recovery", calendar: "core-calendar", templates: "core-templates", [AGENT_CORE]: "agent" };
   function corePane(cid, p) {
     const pid = CORE_PANE[cid] || null;
     if (!pid || p === undefined) return pid;
-    return cid === "canvas" || cid === "excalidraw" || cid === "calendar" || (p && p.cfg) ? pid : null;   // goal cal-core: the Calendar pane reads CAL itself
+    return cid === "canvas" || cid === "excalidraw" || cid === "bases" || cid === "calendar" || cid === "templates" || (p && p.cfg) ? pid : null;   // goal cal-core: the Calendar pane reads CAL itself
   }
   // #425: coreList() as CORE_SPLIT items ({ id, p, name, desc, on, pane })
   const coreInfo = () => coreList().map(([id, p, name, desc]) => ({ id, p, name, desc, on: !!p.enabled, pane: corePane(id, p) }));
@@ -463,7 +476,7 @@
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : ps[id]])
       .filter(([id, p]) => p && (id === AGENT_CORE || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // #562: the MCP row in every locale
+      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : id === "bases" && window.I18N ? [CORE_DESC[id][0], I18N.tk("bases-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // goal bases-p2: "Bases" is a name, its description is localized   // #562: the MCP row in every locale
   }
   async function act(f) {
     if (busy) return; busy = true;
@@ -475,7 +488,9 @@
     else if (settingsOpen && sPane === "core-daily-notes") showCorePane(sPane);   // issue #115
     else if (settingsOpen && sPane === "core-file-recovery") showCorePane(sPane);   // goal fh098
     else if (settingsOpen && sPane === "core-excalidraw") showCorePane(sPane);   // goal excal-core
+    else if (settingsOpen && sPane === "core-bases") showCorePane(sPane);   // goal bases-p2
     else if (settingsOpen && sPane === "core-calendar") showCorePane(sPane);   // goal cal-core
+    else if (settingsOpen && sPane === "core-templates") showCorePane(sPane);   // goal tpl-ui
     if (typeof refreshTree === "function") refreshTree().catch(() => {});   // canvas on/off: .canvas rows follow
     const n = document.getElementById("snav"); if (n && n.dataset.built === "1") nav(n);
     if (settingsOpen && typeof updateTitle === "function") updateTitle();   // #425: the census repaints the nav just rebuilt (Core plugins group)
@@ -527,11 +542,12 @@
   }), writable: false, configurable: false });
 
   /* goal excal-settings: <vault>/.obsidian/excalidraw.json, the Excalidraw core plugin's options under the community
-     plugin's own names (INVENTORY.md, class a). Defaults = what the community plugin 2.29.0 showed, except folder ""
-     (vault root) and drawingFilenameDateTime "" ("Drawing <id>", goal excal-new). Read at vault boot, written per
-     change through settings_model vcfg (settings.rs validates every key; a network key is refused there). */
+     plugin's own names (INVENTORY.md, class a). Defaults = what the community plugin 2.29.0 showed, except
+     showSplashscreen false (operator choice: no welcome screen in new drawings), folder "" (vault root) and
+     drawingFilenameDateTime "" ("Drawing <id>", goal excal-new). Read at vault boot, written per change through
+     settings_model vcfg (settings.rs validates every key; a network key is refused there). */
   const EX_DEF = Object.freeze({
-    showSplashscreen: true, folder: "", templateFilePath: "Excalidraw/Template.excalidraw", drawingFilenamePrefix: "Drawing ",
+    showSplashscreen: false, folder: "", templateFilePath: "Excalidraw/Template.excalidraw", drawingFilenamePrefix: "Drawing ",
     drawingFilenameDateTime: "", disableContextMenu: false, matchTheme: true, matchThemeAlways: true, matchThemeTrigger: true,
     defaultMode: "normal", zoomToFitOnOpen: true, zoomToFitOnResize: false, zoomToFitMaxLevel: 2, defaultPenMode: "never",
     exportEmbedScene: false, pngExportScale: 1, exportWithBackground: true, exportWithTheme: true,
@@ -578,10 +594,14 @@
   /* #116: any other core plugin's switch (Audio recorder): its enable()/disable() and the same
      core-plugins.json write ({"<id>": bool}, foreign keys merged by settings.rs) */
   let coreGen = 0;   // #139: a core switch flipped while the boot read is in flight wins over that (stale) read
-  async function setCoreOn(id, on) {
+  /* goal bases-p2: the core-plugins.json key of a core plugin when it is not its id. Bases = "os-bases": stock writes
+     "bases": true by default, which must not turn on our UI before the operator does (feature flag until P5) */
+  const CORE_KEY = { bases: "os-bases" };
+  async function setCoreOn(cid, on) {
     coreGen++;
-    const ip = host.app.internalPlugins, p = ip && ip.plugins && ip.plugins[id]; if (!p) return;
+    const ip = host.app.internalPlugins, p = ip && ip.plugins && ip.plugins[cid]; if (!p) return;
     await (on ? p.enable() : p.disable());
+    const id = CORE_KEY[cid] || cid;   // goal bases-p2: Bases persists under our own key
     cvc.core[id] = !!on;
     try { const v = await vinv("core-plugins", { [id]: !!on }); if (v && typeof v === "object") cvc.core = v; }
     catch (e) { say_("Core plugins: " + String(e && e.message || e)); }
@@ -606,16 +626,23 @@
       // #116: a core-plugins.json "audio-recorder" bool decides the Audio recorder for THIS vault too
       const ar = host.app.internalPlugins && host.app.internalPlugins.plugins && host.app.internalPlugins.plugins["audio-recorder"];
       // #139 (operator 2026-11-16): no key => ON for this vault (stock default); an explicit false is respected
-      const arOn = typeof cvc.core["audio-recorder"] === "boolean" ? cvc.core["audio-recorder"] : true;
+      const arOn = CORE_SPLIT.vaultOn(cvc.core, "audio-recorder", true);
       if (ar && coreGen === g0 && !!ar.enabled !== arOn) {
         // codeant #145: applyVault(false) may wait for a recording to stop; a switch flipped meanwhile wins (live() re-checks coreGen)
         try { await (typeof ar.applyVault === "function" ? ar.applyVault(arOn, () => coreGen === g0) : arOn ? ar.enable() : ar.disable()); }
         catch (e) { console.error("[audio-recorder] core-plugins.json:", e); }
       }
-      // goal excal-core: Excalidraw is per vault and OFF unless this vault's core-plugins.json says "excalidraw": true
-      const xp = excalPlugin(), xOn = cvc.core.excalidraw === true;
+      // goal excal-on (operator 2026-12-19): Excalidraw is per vault and ON by default - no "excalidraw" key => on,
+      // an explicit false is respected (the Core plugins switch writes the key: setCoreOn)
+      const xp = excalPlugin(), xOn = CORE_SPLIT.vaultOn(cvc.core, "excalidraw", true);
       if (xp && coreGen === g0 && !!xp.enabled !== xOn) {
         try { await (xOn ? xp.enable() : xp.disable()); } catch (e) { console.error("[excalidraw] core-plugins.json:", e); }
+      }
+      // goal bases-p2: Bases is per vault and OFF by default (feature flag until P5) - only OUR key "os-bases": true turns it
+      // on (a stock vault's own "bases": true is its default, not a choice made here)
+      const bp = basesPlugin(), bOn = CORE_SPLIT.vaultOn(cvc.core, CORE_KEY.bases, false);
+      if (bp && coreGen === g0 && !!bp.enabled !== bOn) {
+        try { await (bOn ? bp.enable() : bp.disable()); } catch (e) { console.error("[bases] core-plugins.json:", e); }
       }
       if (typeof updateTitle === "function") updateTitle();
     });
@@ -722,19 +749,19 @@
     s.onmousedown = ev => ev.stopPropagation();
     s.onkeydown = ev => { if (ev.key !== "Escape") ev.stopPropagation(); };   // arrows/Home/End stay on the slider; Escape closes Settings
     s.oninput = () => { val.textContent = s.value + "%"; s.title = s.value + "%"; cvSet({ zoomThreshold: Number(s.value) }); if (typeof updateTitle === "function") updateTitle(); };
-    const rs = iconBtn("cvsp-reset", SVG('<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>'), "Restore default", () => {
+    const rs = iconBtn("cvsp-reset", SVG(lucideBody("rotate-ccw")), "Restore default", () => {
       cvSet({ zoomThreshold: CV_DEF.zoomThreshold }); rebuildCanvasPage();
     });
     rs.dataset.cvsp = "zthreset";
     const box = el("div", "sctl"); box.append(val, s, rs);
-    r("Zoom threshold for hiding card content", "Below this zoom level cards show only their outline (100% is the default).", [box]);
+    r("Zoom threshold for hiding card content", "Below this zoom level text and note cards hide their content (an outline on boards under 200 cards, nothing on bigger ones); images stay visible (100% is the default).", [box]);
     sRowsShown = n; sEnabledShown = n;
   }
   function showCorePane(id) {
     leaveTab(); closeSpMenu();
     const pg = clearPage(id, "rows");
     // af-fix 2b: no extra heading — the page keeps develop's layout so its last row (zoom threshold) stays on screen
-    if (id === "core") buildCore(pg); else if (id === "core-excalidraw") buildExcalPage(pg); else if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else if (id === "core-calendar") buildCalPage(pg); else buildCanvasPage(pg);
+    if (id === "core") buildCore(pg); else if (id === "core-excalidraw") buildExcalPage(pg); else if (id === "core-bases") buildBasesPage(pg); else if (id === "core-daily-notes") buildDailyPage(pg); else if (id === "core-file-recovery") buildFrPage(pg); else if (id === "core-calendar") buildCalPage(pg); else if (id === "core-templates") buildTplPage(pg); else buildCanvasPage(pg);
     if (typeof updateTitle === "function") updateTitle();
     return true;
   }
@@ -821,6 +848,25 @@
       xtx("excal-set-net-desc", "Off: the plugin makes no network requests (fonts and assets are local; no library browser, share link, collaboration, web embeds or image URLs). On: \"Browse libraries\" opens libraries.excalidraw.com in your browser."),
       [t], !wired);
     buildExcalOptions(pg);
+  }
+  /* ---- goal bases-p2 (D-1): the Bases options pane (core-bases). One switch, "Allow remote content", per vault, OFF
+     by default. ON goes through the plugin (native consent, app-side grant bound to the vault folder identity); the
+     plugin is the only writer. While Settings › Security "Load external resources" is off (also forced by offline
+     mode / lockdown) remote images stay placeholders whatever the switch says: the note says so.
+     Census: [bsset:net=<0|1>,allowed=<0|1>@x,y] while the pane is open. */
+  const basesPlugin = () => { const ip = host.app.internalPlugins; const p = ip && ip.plugins && ip.plugins.bases; return p && typeof p.enable === "function" ? p : null; };
+  function buildBasesPage(pg) {
+    const p = basesPlugin(); if (!p) return;
+    const c = el("div", "scard"); pg.appendChild(c);
+    const n = p.net || {};
+    const on = !!n.granted;
+    const wired = typeof n.request === "function";
+    const t = toggle(on, () => act(async () => { if (wired) await n.request(!on); }));
+    t.dataset.bsset = "net";
+    const desc = [xtx("bases-set-net-desc", "Off: image() cells that point to the web show a placeholder and nothing is requested. On: they load from the web after you confirm.")];
+    if (on && n.known && !n.allowed) desc.push(xtx("bases-set-net-forced", "Remote images stay blocked while Settings › Security › Load external resources is off."));
+    row(c, xtx("bases-set-net", "Allow remote content"), desc, [t], !wired);
+    if (wired && typeof n.refresh === "function" && !n.known) n.refresh().then(() => { if (typeof settingsOpen !== "undefined" && settingsOpen && sPane === "core-bases") showCorePane(sPane); }, () => {});
   }
   /* goal excal-settings: the community Excalidraw plugin's options that apply here (INVENTORY.md class a), under its
      section names, with its labels and observed defaults (EX_DEF). Each writes excalidraw.json on change (a toggle /
@@ -986,6 +1032,19 @@
     const n = CAL.buildSettings(pg, { el, row, toggle, rebuild });
     sRowsShown = n; sEnabledShown = n;
   }
+  /* ---- goal tpl-ui: the Templates options pane (core-templates), built by ui/templates.js (TPL.buildSettings) with
+     this file's row / toggle helpers. Census while it is open: [tplsp=<ctl>:x,y,<value>] */
+  const tplPlugin = () => { const ip = host.app.internalPlugins; return window.TPL && ip && ip.plugins && ip.plugins.templates || null; };
+  function buildTplPage(pg) {
+    if (!tplPlugin()) return;
+    const rebuild = () => {
+      if (typeof settingsOpen === "undefined" || !settingsOpen || sPane !== "core-templates") return;
+      const st = pg.scrollTop; pg.innerHTML = ""; buildTplPage(pg); pg.scrollTop = st;
+      if (typeof updateTitle === "function") updateTitle();
+    };
+    const n = TPL.buildSettings(pg, { el, row, toggle, rebuild });
+    sRowsShown = n; sEnabledShown = n;
+  }
   /* af-fix 2b: the board's settings control (canvas-nav.js) opens Settings on the Canvas pane; closing
      Settings puts back the pane it had before, so ctrl+, never lands on a pane the nav does not list */
   let cvPrevPane = null;
@@ -1002,6 +1061,7 @@
     else if (sPane === "core-daily-notes") { sPane = dnPrevPane || "core"; dnPrevPane = null; }   // issue #115; #425: the Core plugins pane holds its gear
     else if (sPane === "core-file-recovery") { sPane = frPrevPane || "core"; frPrevPane = null; }   // goal fh098; #425: the Core plugins pane holds its gear
     else if (sPane === "core-calendar") sPane = "core";   // goal cal-core: the Core plugins pane holds its gear
+    else if (sPane === "core-templates") sPane = "core";   // goal tpl-ui: same
   }
   function coreTok() {
     let t = "";
@@ -1055,6 +1115,16 @@
       const xs = document.querySelector("#spage .toggle[data-exset=net]");
       if (xs) t += " [exset:net=" + (xs.classList.contains("on") ? 1 : 0) + "@" + ctr(xs) + "]";
       t += exTok();   // goal excal-settings
+    } else if (sPane === "core-bases") {   // goal bases-p2: [bsset:net=<0|1>,allowed=<0|1>@x,y]
+      const bs = document.querySelector("#spage .toggle[data-bsset=net]"), bp = basesPlugin();
+      if (bs) t += " [bsset:net=" + (bs.classList.contains("on") ? 1 : 0) + ",allowed=" + (bp && bp.net && bp.net.allowed ? 1 : 0) + "@" + ctr(bs) + "]";
+    } else if (sPane === "core-templates") {   // goal tpl-ui: [tplsp=<ctl>:x,y,<value or on/off>]
+      for (const d of document.querySelectorAll("#spage [data-tplsp]")) t += " [tplsp=" + d.dataset.tplsp + ":" + ctr(d) + "," + String(d.tagName === "INPUT" || d.tagName === "SELECT" ? d.value : d.classList.contains("toggle") ? (d.classList.contains("on") ? "on" : "off") : "").replace(/[\]|[]/g, "") + "]";
+      // goal tpl-parity (PARITY 5.1): the painted row labels and section heads in order, the sub-page title, the credit line
+      const cl = s => String(s || "").replace(/[\]|[;]/g, "_").slice(0, 60);
+      t += " [tplsl:" + [...document.querySelectorAll("#spage .slabel, #spage .ssec, #spage .ostpl-subtitle")].map(e => (e.classList.contains("ssec") ? "#" : "") + cl(e.textContent)).join(";") + "]";
+      const cr = document.querySelector("#spage .ostpl-credit"), om = document.querySelector("#spage .ostpl-omit .sdesc");
+      t += " [tplsx:credit=" + cl(cr && cr.textContent) + "|omit=" + cl(om && om.textContent) + "|omitn=" + document.querySelectorAll("#spage .ostpl-omit.dis").length + "]";
     } else if (sPane === "core-calendar") {   // goal cal-core
       t += window.CAL ? CAL.settingsTok() : "";
     } else if (sPane === "core-file-recovery") {

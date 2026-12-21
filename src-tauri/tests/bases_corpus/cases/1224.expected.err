@@ -1,0 +1,3 @@
+Unable to parse your base file:
+
+"filters" may only have one of an "and", "or", or "not" keys.

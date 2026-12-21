@@ -1088,6 +1088,39 @@ THE SOFTWARE.
 
 ---
 
+## Excalidraw (core plugin, vendored drawing editor)
+
+**Used in:** `ui/vendor/excalidraw/` (`excalidraw.js`, `excalidraw.css`, `fonts/`), loaded by
+`ui/plugins/excalidraw.js` on the first open of a drawing. `excalidraw.js` is our esbuild bundle of 83 npm packages, led by
+`@excalidraw/excalidraw@0.18.1` and React 19 (recipe in
+`ui/vendor/excalidraw/build/`); `excalidraw.css` is that tarball's `dist/prod/index.css`, unchanged.
+Versions, integrity, sha256 sums and the provenance of every file live in `ui/vendor/vendor.lock.json`.
+**Upstream:** https://github.com/excalidraw/excalidraw (tag v0.18.1)
+**Licence:** MIT (Copyright (c) 2020 Excalidraw), full text in `ui/vendor/excalidraw/excalidraw.LICENSE`.
+The licence texts of the 83 packages bundled into `excalidraw.js` are in
+`ui/vendor/excalidraw/THIRD-PARTY.md` (all permissive: 78 MIT, 2 Apache-2.0, 1 0BSD, 1 CC0-1.0, 1 MIT AND Zlib).
+GPL-3.0 compatible.
+
+**Fonts** (shipped as woff2 next to the bundle, each family's licence in `ui/vendor/excalidraw/fonts/<Family>/LICENSE`):
+
+- Excalifont — SIL OFL 1.1, Copyright (c) 2024 by Excalidraw. Upstream ships no licence file for it:
+  `fonts/Excalifont/LICENSE` is the copyright line, OFL notice and full OFL 1.1 text cut verbatim
+  from the font's name-table comment in `packages/excalidraw/fonts/Excalifont/index.ts` at v0.18.1.
+- Virgil — SIL OFL 1.1, Copyright (c) 2021 - Present, Ellinor Rapp (Reserved Font Name Virgil).
+- Cascadia Code — SIL OFL 1.1, Copyright (c) 2019 - Present, Microsoft Corporation.
+- Assistant — SIL OFL 1.1, The Assistant Project Authors; The Source Sans Pro Authors.
+- Liberation Sans — SIL OFL 1.1, Google Corporation; Red Hat, Inc.
+- Lilita One — SIL OFL 1.1, Juan Montoreano.
+- Nunito — SIL OFL 1.1, The Nunito Project Authors.
+- Xiaolai — SIL OFL 1.1, LXGW; Nozomi Seto.
+- Comic Shanns — MIT, Copyright (c) 2018 Shannon Miwa.
+
+The OFL lets the fonts be bundled and redistributed with software, provided the licence and
+copyright notice travel with them (they do, in the files above) and the fonts are not sold by
+themselves. The fonts are not GPL-licensed; bundling them does not change that or the app's licence.
+
+---
+
 ## Plugin-API libraries (vendored, loaded only for community plugins)
 
 These files are unmodified upstream bytes under `ui/vendor/`, served from 'self'
@@ -1286,18 +1319,32 @@ checksums in `src-tauri/Cargo.lock`.
 
 ## Lucide icons (glyph geometry)
 
-**Used in:** `ui/icons.js` — the `settings`, `rotate-ccw`, `x` and `chevron-down`
-path data (the graph settings card, the vault bar's Settings gear, the plugin
-API's `setIcon("settings")` and the canvas settings button all draw from it).
+**Used in:** `ui/icons.js` — the single frozen icon table (`LUCIDE`, plus the
+`LUCIDE_ALIAS` table that maps Obsidian's public icon ids such as `cross`,
+`checkmark` and `document` onto Lucide names). Everything draws from it: the
+menu registry (`menuIcon()` — tab, editor, explorer, bookmark, history,
+folder, canvas and plugin menus), the Settings sidebar, the graph settings
+card, the vault bar, the canvas toolbar and controls, the file explorer's sort
+button (`#fesortbtn`, built from `ui/icons.js` at run time by
+`ui/index.html`), and the plugin API (`setIcon`/`getIcon`/`getIconIds` in
+`ui/plugins/api-functions.js`). `src-tauri/src/callout.rs` keeps a Rust copy
+of the 14 callout glyphs for server-side rendering; a cargo test parses
+`ui/icons.js` and asserts every callout path equals its entry there.
+Glyphs that are not Lucide are not in the table; they stay where they are drawn,
+each labelled `BESPOKE` in a comment.
+**Pinned version:** `lucide-static` 1.70.0, the only Lucide version in the
+tree (npm tarball `lucide-static-1.70.0.tgz`, published 2026-11-06, checked
+against npm `dist.integrity`; sha256
+`3d1f09df1c468abe512ee6d6596db0dc773fa46c61050e365f0c5fee5120f16a`).
+The geometry is vendored as path data, so nothing is fetched at run time.
 **Upstream:** https://github.com/lucide-icons/lucide
-**Licence:** ISC (the Feather-derived portions MIT). GPL-compatible.
+**Licence:** ISC (the Feather-derived icons MIT). GPL-compatible. The
+tarball's `LICENSE` file, verbatim:
 
 ```
 ISC License
 
-Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of
-Feather (MIT). All other copyright (c) for Lucide are held by Lucide
-Contributors 2022.
+Copyright (c) 2026 Lucide Icons and Contributors
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
@@ -1310,6 +1357,34 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## Calendar plugin by Liam Cain (setting and dialog wording)

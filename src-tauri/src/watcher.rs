@@ -47,6 +47,9 @@ pub struct Change {
     /// `reconcile_with(.., feed: true)` within FEED_MAX_*; never sent to the UI
     #[serde(skip)]
     pub texts: Vec<Fed>,
+    /// Bases P2 (§4.5): non-note files (`.base`, attachments), vault paths
+    /// WITH the extension — kept out of the note lists above on purpose
+    pub files: FileChange,
 }
 
 /// one note change for the agent provenance feed: (note, before, after);
@@ -64,7 +67,7 @@ pub const FEED_NOTE_MAX: usize = 8 * 1024 * 1024;
 
 impl Change {
     pub fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty()
+        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty() && self.files.is_empty()
     }
 }
 
@@ -565,6 +568,158 @@ mod ino {
             }
         }
     }
+}
+
+
+/* ---------- Bases P2 (SPEC §4.5): the files that are not notes ----------
+   A base lists every vault file (`file.ext`, `file.size`, attachments), and
+   an open `.base` must re-apply an external write of itself (§3 D-5). The
+   note snapshot above is keyed by note name and feeds the Index; the other
+   files get their own stat-only snapshot keyed by vault path WITH the
+   extension, so nothing that reads `Change.added/removed/modified` as note
+   names ever sees an attachment. Same walk policy as the note walk (vaultfs,
+   no symlinks, dot entries skipped); the fingerprint comes from fstatat on
+   the held parent (p_stat), no bytes are read. A rename is paired only when
+   it is unambiguous: one removed and one added path with the same extension,
+   size and mtime (a rename keeps both) — otherwise delete + create. */
+
+/// (mtime ms, size) of one non-note file
+pub type OtherMeta = (i64, u64);
+/// vault path (with extension) -> fingerprint
+pub type Others = BTreeMap<String, OtherMeta>;
+
+/// non-note file changes of one tick, vault paths WITH the extension
+#[derive(Debug, Default, PartialEq, Clone, Serialize)]
+pub struct FileChange {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    pub modified: Vec<String>,
+    pub renamed: Vec<(String, String)>,
+}
+
+impl FileChange {
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && self.modified.is_empty() && self.renamed.is_empty()
+    }
+}
+
+/// the per-tick walk bound (a vault bigger than this is listed only this far)
+pub const OTHERS_MAX: usize = 200_000;
+
+/// every non-note regular file of the vault, stat only
+pub fn others(root: &Path) -> Others {
+    let mut out = Others::new();
+    let Ok(v) = crate::vaultfs::Vault::open(root) else { return out };
+    let mut rels: Vec<String> = Vec::new();
+    crate::vaultfs::walk_tree(root, usize::MAX, |e, _| {
+        if rels.len() >= OTHERS_MAX {
+            return false;
+        }
+        let Some(name) = e.name.to_str() else { return false };
+        if name.starts_with('.') {
+            return false;
+        }
+        let Some(t) = e.ft else { return false };
+        if t.is_symlink() {
+            return false;
+        }
+        if t.is_dir() {
+            return true;
+        }
+        if t.is_file() && !name.ends_with(".md") && e.rel.to_str().is_some() {
+            rels.push(crate::vaultfs::rel_slash(&e.rel));
+        }
+        false
+    });
+    for r in rels {
+        if let Ok(st) = v.p_stat(Path::new(&r)) {
+            if st.kind == "file" {
+                out.insert(r, (st.mtime_ms, st.size));
+            }
+        }
+    }
+    out
+}
+
+fn ext_of(p: &str) -> &str {
+    let leaf = p.rsplit('/').next().unwrap_or(p);
+    leaf.rsplit_once('.').map(|(_, e)| e).unwrap_or("")
+}
+
+/// pure diff of two non-note snapshots (names sorted), with the
+/// unambiguous rename pairing described above
+pub fn others_diff(prev: &Others, cur: &Others) -> FileChange {
+    let mut c = FileChange::default();
+    for (p, m) in cur {
+        match prev.get(p) {
+            None => c.added.push(p.clone()),
+            Some(pm) if pm != m => c.modified.push(p.clone()),
+            _ => {}
+        }
+    }
+    c.removed = prev.keys().filter(|p| !cur.contains_key(*p)).cloned().collect();
+    let key = |p: &str, m: &OtherMeta| (ext_of(p).to_ascii_lowercase(), *m);
+    let mut pairs = Vec::new();
+    for a in &c.added {
+        let ka = key(a, &cur[a]);
+        let olds: Vec<&String> = c.removed.iter().filter(|r| key(r, &prev[*r]) == ka).collect();
+        let twins = c.added.iter().filter(|o| key(o, &cur[*o]) == ka).count();
+        if olds.len() == 1 && twins == 1 {
+            pairs.push((olds[0].clone(), a.clone()));
+        }
+    }
+    for (o, n) in &pairs {
+        c.removed.retain(|r| r != o);
+        c.added.retain(|a| a != n);
+    }
+    c.renamed = pairs;
+    c
+}
+
+/// one tick's non-note change for `root`, against the baseline this process
+/// keeps per vault root (the first call for a root seeds it silently)
+pub fn others_tick(root: &Path) -> FileChange {
+    static BASE: std::sync::Mutex<BTreeMap<std::path::PathBuf, Others>> = std::sync::Mutex::new(BTreeMap::new());
+    let mut cur = others(root);
+    let mut b = BASE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = match b.get(root) {
+        Some(prev) => {
+            let mut c = others_diff(prev, &cur);
+            // THE S1 GUARD for these files too: a removal is a claim about the disk
+            // (a removed open .base empties its leaf), so a claimed one is stat'ed
+            let vfs = crate::vaultfs::Vault::open(root).ok();
+            let alive = |p: &str| vfs.as_ref().and_then(|v| v.p_stat(Path::new(p)).ok()).filter(|s| s.kind == "file").map(|s| (s.mtime_ms, s.size));
+            let mut healed = Vec::new();
+            for r in c.removed.iter().chain(c.renamed.iter().map(|(o, _)| o)) {
+                if let Some(m) = alive(r) {
+                    cur.insert(r.clone(), m);
+                    healed.push(r.clone());
+                }
+            }
+            if !healed.is_empty() {
+                c.removed.retain(|r| !healed.contains(r));
+                let (gone, kept): (Vec<_>, Vec<_>) = c.renamed.drain(..).partition(|(o, _)| healed.contains(o));
+                c.renamed = kept;
+                c.added.extend(gone.into_iter().map(|(_, n)| n));
+                c.added.sort();
+                for r in &healed {
+                    if prev.get(r) != cur.get(r) {
+                        c.modified.push(r.clone());
+                    }
+                }
+                c.modified.sort();
+            }
+            c
+        }
+        None => {
+            if b.len() >= 8 {
+                b.clear();
+            }
+            FileChange::default()
+        }
+    };
+    b.insert(root.to_path_buf(), cur);
+    c
 }
 
 #[cfg(test)]
@@ -1100,5 +1255,35 @@ mod tests {
         assert!(g.wants_walk(&other), "a new root walks");
         assert!(!g.wants_walk(&other));
         let _ = (fs::remove_dir_all(&root), fs::remove_dir_all(&other));
+    }
+
+    /// Bases P2 §4.5: the non-note diff pairs a rename only when unambiguous
+    #[test]
+    fn bases_others_diff_pairs_only_unambiguous_renames() {
+        let o = |v: &[(&str, i64, u64)]| -> Others { v.iter().map(|(p, t, l)| (p.to_string(), (*t, *l))).collect() };
+        let prev = o(&[("a.base", 1, 10), ("keep.png", 2, 5), ("edit.pdf", 3, 9)]);
+        let cur = o(&[("b/a.base", 1, 10), ("keep.png", 2, 5), ("edit.pdf", 4, 9)]);
+        let c = others_diff(&prev, &cur);
+        assert_eq!(c.renamed, vec![("a.base".to_string(), "b/a.base".to_string())]);
+        assert_eq!(c.modified, ["edit.pdf"]);
+        assert!(c.added.is_empty() && c.removed.is_empty());
+        // two candidates with the same fingerprint: delete + create, no guess
+        let prev = o(&[("x.base", 1, 10), ("y.base", 1, 10)]);
+        let cur = o(&[("z.base", 1, 10)]);
+        let c = others_diff(&prev, &cur);
+        assert!(c.renamed.is_empty(), "{c:?}");
+        assert_eq!((c.added.len(), c.removed.len()), (1, 2));
+        // a different extension is never the same file
+        let c = others_diff(&o(&[("x.base", 1, 10)]), &o(&[("x.png", 1, 10)]));
+        assert!(c.renamed.is_empty() && c.added == ["x.png"] && c.removed == ["x.base"]);
+        // notes are not listed at all; a dot folder neither
+        let root = tmp("others");
+        fs::write(root.join("n.md"), "x").unwrap();
+        fs::write(root.join("sub/v.base"), "views: []\n").unwrap();
+        fs::create_dir_all(root.join(".obsidian")).unwrap();
+        fs::write(root.join(".obsidian/app.json"), "{}").unwrap();
+        let s = others(&root);
+        assert_eq!(s.keys().collect::<Vec<_>>(), ["sub/v.base"]);
+        let _ = fs::remove_dir_all(&root);
     }
 }

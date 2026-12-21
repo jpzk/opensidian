@@ -27,13 +27,20 @@
    a blob: URL, read only once the card is on screen. */
 (function () {
   "use strict";
-  /* gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
+  /* BESPOKE glyphs (not Lucide) — gh-icons #20: monochrome inline svg icons (drawn for this app, currentColor) in place of
      text pictographs / emoji; class "gi" sizes them (style.css / plugins.css) */
   const I = d => '<svg class="gi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const GI = {
     align: I('<path d="M2.8 2.5v11"/><rect x="5" y="4" width="8.2" height="3" rx=".8"/><rect x="5" y="9" width="5" height="3" rx=".8"/>'),
     edit: I('<path d="M10.6 2.7a1.6 1.6 0 0 1 2.3 2.3l-7.6 7.6-3 .9.9-3z"/>'),
     image: I('<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><circle cx="6" cy="6.8" r="1"/><path d="M13.5 10.5l-3-3-6.5 5"/>'),
+  };
+  const ARRANGE_ICON = {
+    "align-left": "canvasAlignLeft", "align-centre": "canvasAlignCentre", "align-right": "canvasAlignRight",
+    "align-top": "canvasAlignTop", "align-middle": "canvasAlignMiddle", "align-bottom": "canvasAlignBottom",
+    "distribute-horizontal": "canvasDistributeHorizontal", "distribute-vertical": "canvasDistributeVertical",
+    "arrange-row": "canvasArrangeRow", "arrange-column": "canvasArrangeColumn", "arrange-grid": "canvasArrangeGrid",
+    "justify-horizontal": "canvasJustifyHorizontal", "justify-vertical": "canvasJustifyVertical",
   };
   const IMG = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"]);
   const AUD = new Set(["mp3", "wav", "m4a", "ogg", "3gp", "flac"]);
@@ -515,7 +522,7 @@
   function file(node, ctx) {
     wire(node, ctx);
     const p = String(node.data.file || ""), ext = ctx.file && ctx.file.extension ? String(ctx.file.extension).toLowerCase() : extOf(p);
-    node.containerEl.classList.remove("cc-media");
+    node.containerEl.classList.remove("cc-media", "cc-img");
     mediaRevoke(node._cc);
     // the vault model lists notes, canvases and images only: no TFile for an .mp3/.zip says nothing
     const tracked = ext === "md" || ext === "canvas" || IMG.has(ext);
@@ -537,6 +544,8 @@
       img.addEventListener("load", () => ping(ctx), { once: true });
       img.addEventListener("error", () => ping(ctx), { once: true });
       img.src = mediaUrl(p);
+      // #608: an image card keeps its picture at every zoom (canvas-nav .cvn-hide-content and plugins.css .cvp-lod skip .cc-img)
+      node.containerEl.classList.add("cc-img");
       node._cc = { kind: "image", img };
       return true;
     }
@@ -687,6 +696,7 @@
       const need = key.startsWith("distribute") ? 3 : 2;
       m.addItem(i => {
         i.setTitle(NAMES[key]);
+        if (ARRANGE_ICON[key]) i.setIcon(MENU_ICON[ARRANGE_ICON[key]]);
         if (kids.length < need) i.setDisabled(true);
         i.onClick(() => {
           if (kids.length < need) return;

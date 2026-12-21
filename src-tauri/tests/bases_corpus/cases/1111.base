@@ -1,0 +1,12 @@
+# filter fe0251
+filters:
+  and:
+    - 'file.inFolder("Fx")'
+views:
+  - type: table
+    name: F
+    filters:
+      and:
+        - '(!(("x".foo()) && (str.lower() == "hello world")) || (flt == -2.5))'
+    order:
+      - file.name

@@ -1,0 +1,34 @@
+# batch g 0039
+filters:
+  and:
+    - 'file.name == "fx01"'
+formulas:
+  g00457: '(list(str) || note.num)'
+  g00458: '(-([false, ''x''][1])).length()'
+  g00459: '(!2 - nope.split().startsWith(-''x''))'
+  g00460: 'max(("Hello" < "0" * 0.25), min(-"", max("", flt)))'
+  g00461: '[true == 1.5, list(0.2)] <= if(file.name, "10")'
+  g00462: '10'
+  g00463: 'str'
+  g00464: 'if(1 != num, true <= "0", note.num != 0.2)'
+  g00465: '-(((number("a") / true) < (if("", "42", 0) >= day.endsWith(7))))'
+  g00466: '(10 / "true" + "a b" / -2.5) + "0" == "10"'
+  g00467: '[7, 2] % "abc"'
+  g00468: '!0.5'
+views:
+  - type: table
+    name: F
+    order:
+      - file.name
+      - formula.g00457
+      - formula.g00458
+      - formula.g00459
+      - formula.g00460
+      - formula.g00461
+      - formula.g00462
+      - formula.g00463
+      - formula.g00464
+      - formula.g00465
+      - formula.g00466
+      - formula.g00467
+      - formula.g00468

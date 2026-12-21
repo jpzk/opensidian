@@ -8,9 +8,17 @@ contains no code from the community "obsidian-excalidraw-plugin".
 
 ## On / off
 
-- Settings > Core plugins > **Excalidraw**. It is **off by default** and set per vault
-  (`<vault>/.obsidian/core-plugins.json` `"excalidraw": true`). A vault that does not have
-  this key keeps it off.
+- Settings > Core plugins > **Excalidraw**. It is **on by default** and set per vault
+  (`<vault>/.obsidian/core-plugins.json` `"excalidraw"`). A vault that does not have
+  this key has it on; `"excalidraw": false` (what the switch writes when you turn it
+  off) keeps it off.
+- New drawings open on an empty canvas. The welcome screen (logo, heading, hints) is
+  only shown when "Show splash screen in new drawings" is turned on in the
+  Excalidraw options; it is off by default, also for an existing `excalidraw.json`
+  that does not have the option.
+- Turning it on does not turn on network access: "Allow network access" stays off and
+  no consent question is asked until you turn that switch on yourself.
+- The editor bundle is loaded on the first drawing opened, not at app start.
 - While it is off, the plugin registers no view type and no extension, and loads no
   bundle. `.excalidraw.md` files open as plain notes.
 - While it is on, the plugin has its own options pane (Settings > Core plugins >

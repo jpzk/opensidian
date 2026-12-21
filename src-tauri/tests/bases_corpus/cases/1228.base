@@ -1,0 +1,11 @@
+filters:
+  and:
+    - file.name == "fx01"
+formulas:
+  dbl: num * 2
+views:
+  - type: TABLE
+    name: V
+    order:
+      - file.name
+      - formula.dbl

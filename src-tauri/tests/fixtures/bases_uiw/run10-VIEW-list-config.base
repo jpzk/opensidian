@@ -1,0 +1,13 @@
+filters:
+  and:
+    - file.inFolder("Fx")
+views:
+  - type: list
+    name: num
+    order:
+      - file.name
+      - num
+    markers: none
+    indentProperties: true
+    separator: num
+
