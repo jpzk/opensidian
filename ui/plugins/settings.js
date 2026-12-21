@@ -95,6 +95,8 @@
   }
 
   const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
+  const xtx = (id, en) => { const I = window.I18N; const s = I && I.t ? I.t(id) : null; return s && s !== id ? s : en; };
+  const tk = (id, en, args) => (window.I18N && typeof window.I18N.tk === "function" ? window.I18N.tk(id, en, args) : en);
   const tabOf = id => setting.pluginTabs.find(t => t && t.id === id) || null;
 
   function toggle(on, onclick) {
@@ -270,20 +272,20 @@
     const c1 = el("div", "scard"); pg.appendChild(c1);
     const rt = toggle(restricted, () => act(() => host.setRestricted(!restricted)));
     rt.id = "cprestrict";
-    row(c1, "Restricted mode", [
-      restricted ? "On: no community plugin code runs in this vault." : "Off: enabled community plugins run with this app's access to your vault.",
-      "Plugins are third-party code. Turn restricted mode off only for plugins you trust."], [rt]);
+    row(c1, xtx("cp-restricted", "Restricted mode"), [
+      restricted ? xtx("cp-restricted-on", "On: no community plugin code runs in this vault.") : xtx("cp-restricted-off", "Off: enabled community plugins run with this app's access to your vault."),
+      xtx("cp-restricted-warn", "Plugins are third-party code. Turn restricted mode off only for plugins you trust.")], [rt]);
     if (browser) {
-      const b = el("button", "cpb-btn cpb-cta", "Browse");
+      const b = el("button", "cpb-btn cpb-cta", xtx("cp-browse", "Browse"));
       b.id = "cpbrowse"; b.type = "button";
       b.onclick = ev => { ev.stopPropagation(); startBrowsing(); };
-      row(c1, "Community plugin list", "Find plugins in the public community list, then install, update or remove them here.", [b]);
+      row(c1, xtx("cp-community-list", "Community plugin list"), xtx("cp-community-list-desc", "Find plugins in the public community list, then install, update or remove them here."), [b]);
     }
-    pg.appendChild(el("div", "ssec", "Installed plugins"));
+    pg.appendChild(el("div", "ssec", xtx("cp-installed", "Installed plugins")));
     const c2 = el("div", "scard"); pg.appendChild(c2);
     const ids = Object.keys(s.installed).sort((a, b) => String(s.installed[a].name || a).localeCompare(String(s.installed[b].name || b)));
     if (!ids.length) {
-      row(c2, "No community plugins installed", "Copy a plugin folder (main.js + manifest.json) into .obsidian/plugins/ in this vault.", [], true);
+      row(c2, xtx("cp-no-installed", "No community plugins installed"), xtx("cp-no-installed-desc", "Copy a plugin folder (main.js + manifest.json) into .obsidian/plugins/ in this vault."), [], true);
     }
     for (const id of ids) {
       const m = s.installed[id] || {};
@@ -291,7 +293,7 @@
       const st = host.status.get(id);
       const ctls = [];
       if (loaded && tabOf(id)) {
-        const g = el("div", "sctl cpgear"); g.innerHTML = GI.gear; g.title = "Options"; g.tabIndex = 0;
+        const g = el("div", "sctl cpgear"); g.innerHTML = GI.gear; g.title = xtx("snavh-options", "Options"); g.tabIndex = 0;
         g.onclick = ev => { ev.stopPropagation(); showSettingsPage("plg:" + id); };
         ctls.push(g);
       }
@@ -300,7 +302,7 @@
       const pin = (s.pins || {})[id] || "new";
       const held = !restricted && on && !loaded && pin !== "ok" && pin !== "unreadable";
       if (held) {
-        const a = el("button", "cpb-btn cpb-cta", "Review and allow");
+        const a = el("button", "cpb-btn cpb-cta", xtx("cp-review-allow", "Review and allow"));
         a.type = "button"; a.dataset.pinallow = id;
         a.onclick = ev => { ev.stopPropagation(); act(async () => { await host.allow([id]); if ((host.state().pins || {})[id] === "ok") await host.enable(id); }); };
         ctls.push(a);
@@ -308,14 +310,18 @@
       const t = toggle(on, () => act(() => host.setEnabled(id, !on)));
       t.dataset.plugin = id;
       ctls.push(t);
+      const changedList = ((s.pinChanged || {})[id] || []).join(", ");
       const pinNote = !held ? "" : pin === "changed"
-        ? "Changed on disk since you allowed it (" + ((s.pinChanged || {})[id] || []).join(", ") + "). Not running: review and allow it."
-        : pin === "damaged" ? "Not running: the record of allowed plugins is damaged" + (s.pinError ? " (" + s.pinError + ")" : "") + ". Review and allow it again."
-        : "New in this vault, not allowed yet. Not running: review and allow it.";
+        ? tk("cp-pin-changed", "Changed on disk since you allowed it (" + changedList + "). Not running: review and allow it.", { list: changedList })
+        : pin === "damaged" ? (s.pinError
+          ? tk("cp-pin-damaged-err", "Not running: the record of allowed plugins is damaged (" + s.pinError + "). Review and allow it again.", { error: String(s.pinError) })
+          : tk("cp-pin-damaged", "Not running: the record of allowed plugins is damaged. Review and allow it again."))
+        : tk("cp-pin-new", "New in this vault, not allowed yet. Not running: review and allow it.");
+      const ver = String(m.version || "?");
       const desc = [
-        "Version " + (m.version || "?") + (m.author ? " · By " + m.author : ""),
+        m.author ? tk("cp-version-by", "Version " + ver + " · By " + m.author, { v: ver, author: String(m.author) }) : tk("cp-version", "Version " + ver, { v: ver }),
         m.description || "",
-        pinNote || (st && st.state === "failed" ? "Failed to load: " + String(st.error || "") : (restricted && on ? "Enabled, not running: restricted mode is on." : "")),
+        pinNote || (st && st.state === "failed" ? tk("cp-load-failed", "Failed to load: " + String(st.error || ""), { error: String(st.error || "") }) : (restricted && on ? xtx("cp-enabled-restricted", "Enabled, not running: restricted mode is on.") : "")),
       ];
       const r = row(c2, String(m.name || id), desc, ctls, restricted);
       r.dataset.plugin = id;
@@ -344,7 +350,7 @@
   function buildCore(pg) {
     const sb = el("input", "sctl text live cpc-search");
     sb.id = "cpcsearch"; sb.type = "search"; sb.spellcheck = false; sb.autocomplete = "off";
-    sb.placeholder = "Search plugins..."; sb.setAttribute("aria-label", "Search plugins"); sb.value = coreQ;
+    sb.placeholder = xtx("core-search-ph", "Search plugins..."); sb.setAttribute("aria-label", xtx("core-search-aria", "Search plugins")); sb.value = coreQ;
     sb.onmousedown = ev => ev.stopPropagation();
     sb.onkeydown = ev => { if (ev.key === "Escape") { sb.blur(); return; } ev.stopPropagation(); };   // Escape still closes Settings
     sb.oninput = () => { coreQ = sb.value; coreFilter(); if (typeof updateTitle === "function") updateTitle(); };
@@ -359,8 +365,8 @@
       const ctls = [t];
       const pid = on ? c.pane : null;   // stock: the gear only while the core plugin is on, and only if it has options
       if (pid) {
-        const g = el("div", "sctl cpgear"); g.appendChild(gearSvg()); g.title = "Options"; g.tabIndex = 0;
-        g.setAttribute("role", "button"); g.setAttribute("aria-label", "Options"); g.dataset.coregear = cid;
+        const g = el("div", "sctl cpgear"); g.appendChild(gearSvg()); g.title = xtx("snavh-options", "Options"); g.tabIndex = 0;
+        g.setAttribute("role", "button"); g.setAttribute("aria-label", xtx("snavh-options", "Options")); g.dataset.coregear = cid;
         const og = cid === "daily-notes" ? openDailySettings : cid === "file-recovery" ? openFrSettings : () => showSettingsPage(pid);   // the first two remember the pane to come back to
         g.onclick = ev => { ev.stopPropagation(); og(); };
         g.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); og(); } };
@@ -389,32 +395,37 @@
   let saList = null, saSeq = 0, saBusy = false, saLast = null;
   function buildAllowed(pg) {
     if (typeof inv !== "function") return;
-    const sec = el("div", "ssec", "Allowed programs"); sec.id = "cpallowh";
+    const sec = el("div", "ssec", xtx("cp-allowed", "Allowed programs")); sec.id = "cpallowh";
     const note = el("div", "sdesc cpa-note"); note.id = "cpallownote";
     const card = el("div", "scard"); card.id = "cpallow";
     pg.append(sec, note, card);
     const paint = (r, cached) => {
       if (!card.isConnected) return;
-      note.textContent = String(r && r.note || "");
+      const rawNote = String(r && r.note || "");
+      note.textContent = rawNote ? tk("cp-allowed-note", rawNote) : "";
       card.innerHTML = "";
       const gs = Array.isArray(r && r.grants) ? r.grants : [];
-      if (!gs.length) row(card, "No programs are always allowed", "Answer “Always allow this program” in a plugin's run dialog to add one here.", [], true);
+      if (!gs.length) row(card, xtx("cp-allowed-none", "No programs are always allowed"), xtx("cp-allowed-none-desc", "Answer “Always allow this program” in a plugin's run dialog to add one here."), [], true);
       for (const g of gs) {
         const dt = new Date(Number(g.added) * 1000); // a hand-edited u64 past the JS date range = Invalid Date, not a throw
         const day = g.added && !isNaN(dt.getTime()) ? dt.toISOString().slice(0, 10) : "?";
-        const st = g.status === "outdated" ? "Outdated: the plugin or the program changed, this grant is not used" : g.status === "unknown" ? "Cannot be checked from this window" : "";
-        const b = el("button", "cpb-btn cpa-revoke", "Revoke"); b.type = "button";
+        const st = g.status === "outdated" ? xtx("cp-outdated", "Outdated: the plugin or the program changed, this grant is not used") : g.status === "unknown" ? xtx("cp-unknown", "Cannot be checked from this window") : "";
+        const b = el("button", "cpb-btn cpa-revoke", xtx("cp-revoke", "Revoke")); b.type = "button";
         b.onclick = ev => { ev.stopPropagation(); revokeAllowed(g); };
+        const gp = String(g.plugin || "?"), gv = String(g.vault || "?");
+        const gl = g.pluginVersion
+          ? tk("cp-grant-plugin-version", "Plugin " + gp + " (version " + g.pluginVersion + ") · Vault " + gv, { plugin: gp, version: String(g.pluginVersion), vault: gv })
+          : tk("cp-grant-plugin", "Plugin " + gp + " · Vault " + gv, { plugin: gp, vault: gv });
         const r2 = row(card, String(g.program || "?"), [
-          "Plugin " + String(g.plugin || "?") + (g.pluginVersion ? " (version " + g.pluginVersion + ")" : "") + " · Vault " + String(g.vault || "?"),
-          "Allowed " + day, st], [b]);
+          gl,
+          tk("cp-grant-allowed", "Allowed " + day, { date: day }), st], [b]);
         r2.dataset.grant = String(g.plugin) + "|" + String(g.program);
         r2.dataset.status = String(g.status || "");
       }
       saList = gs; if (!cached) { saLast = r; saSeq++; } updateTitle();
     };
     if (saLast) paint(saLast, true);
-    inv("spawn_allow_list").then(r => paint(r, false), e => { note.textContent = "Allowed programs: " + String(e && e.message || e); });
+    inv("spawn_allow_list").then(r => paint(r, false), e => { const m = String(e && e.message || e); note.textContent = tk("cp-allowed-error", "Allowed programs: " + m, { error: m }); });
   }
   async function revokeAllowed(g) {
     if (saBusy) return; saBusy = true;
@@ -476,7 +487,16 @@
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
     return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : ps[id]])
       .filter(([id, p]) => p && (id === AGENT_CORE || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : id === "bases" && window.I18N ? [CORE_DESC[id][0], I18N.tk("bases-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // goal bases-p2: "Bases" is a name, its description is localized   // #562: the MCP row in every locale
+      .map(([id, p]) => {
+        const d = CORE_DESC[id];
+        if (!window.I18N) return [id, p, ...d];
+        if (id === AGENT_CORE) return [id, p, I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])];
+        if (id === "templates") return [id, p, I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])];
+        if (id === "bases") return [id, p, I18N.tk("core-bases-name", CORE_DESC[id][0]), I18N.tk("bases-core-desc", CORE_DESC[id][1])];
+        if (id === "excalidraw") return [id, p, I18N.tk("excal-core-name", CORE_DESC[id][0]), I18N.tk("excal-core-desc", CORE_DESC[id][1])];
+        if (id === "calendar") return [id, p, I18N.tk("cal-name", CORE_DESC[id][0]), I18N.tk("core-calendar-desc", CORE_DESC[id][1])];
+        return [id, p, I18N.tk("core-" + id + "-name", CORE_DESC[id][0]), I18N.tk("core-" + id + "-desc", CORE_DESC[id][1])];
+      });   // #562: MCP, Templater, Bases and the other core names/descriptions follow the active language
   }
   async function act(f) {
     if (busy) return; busy = true;
@@ -719,29 +739,29 @@
     const c = el("div", "scard"); pg.appendChild(c);
     let n = 0;
     const r = (label, desc, ctls) => { n++; return row(c, label, desc, ctls); };
-    r("Default location for new canvas files", "Where a new canvas goes when you create one from the palette or the ribbon.",
-      [dropdown("loc", "newFileLocation", [["same", "Same folder as current file", "current"], ["root", "Vault folder"], ["folder", "In the folder specified below"]])]);
+    r(xtx("canvas-set-loc", "Default location for new canvas files"), xtx("canvas-set-loc-desc", "Where a new canvas goes when you create one from the palette or the ribbon."),
+      [dropdown("loc", "newFileLocation", [["same", xtx("canvas-set-loc-same", "Same folder as current file"), "current"], ["root", xtx("canvas-set-loc-root", "Vault folder")], ["folder", xtx("canvas-set-loc-folder", "In the folder specified below")]])]);
     if (cvGet("newFileLocation") === "folder") {
       const f = el("input", "sctl text live");
-      f.type = "text"; f.spellcheck = false; f.autocomplete = "off"; f.placeholder = "Example: folder/sub";
+      f.type = "text"; f.spellcheck = false; f.autocomplete = "off"; f.placeholder = xtx("canvas-set-ph", "Example: folder/sub");
       f.value = String(cvGet("newFileFolderPath") || ""); f.dataset.cvsp = "locf";
       f.style.cssText = "width:220px;color:var(--text-chrome);background:var(--bg-surface)";
       f.onmousedown = ev => ev.stopPropagation();
       f.onkeydown = ev => { if (ev.key === "Escape") { f.blur(); return; } ev.stopPropagation(); if (ev.key === "Enter") f.blur(); };   // Escape still closes Settings
       f.onchange = () => { cvSet({ newFileFolderPath: f.value.trim().replace(/^\/+|\/+$/g, "") }); if (typeof updateTitle === "function") updateTitle(); };
       f.oninput = () => { if (typeof updateTitle === "function") updateTitle(); };
-      r("Folder for new canvas files", "New canvas files are created in this folder.", [f]);
+      r(xtx("canvas-set-folder", "Folder for new canvas files"), xtx("canvas-set-folder-desc", "New canvas files are created in this folder."), [f]);
     }
-    r("Default mouse wheel behavior", "What a plain mouse wheel does on a board. Hold Ctrl for the other one.",
-      [dropdown("wheel", "defaultWheelBehavior", [["pan", "Pan the board"], ["zoom", "Zoom the board"]])]);
-    r("Default Ctrl + Drag behavior", "What a Ctrl + drag on an empty part of the board does.",
-      [dropdown("cdrag", "defaultModDragBehavior", [["menu", "Show the add menu"], ["text", "Add a text card"], ["note", "Add a note from the vault"],
-        ["media", "Add media from the vault"], ["web", "Add a web page"], ["group", "Create a group"]])]);
-    r("Show card names", "When to show a file card's name above it.",
-      [dropdown("names", "showCardNames", [["always", "Always"], ["hover", "On hover"], ["never", "Never"]])]);
+    r(xtx("canvas-set-wheel", "Default mouse wheel behavior"), xtx("canvas-set-wheel-desc", "What a plain mouse wheel does on a board. Hold Ctrl for the other one."),
+      [dropdown("wheel", "defaultWheelBehavior", [["pan", xtx("canvas-set-wheel-pan", "Pan the board")], ["zoom", xtx("canvas-set-wheel-zoom", "Zoom the board")]])]);
+    r(xtx("canvas-set-cdrag", "Default Ctrl + Drag behavior"), xtx("canvas-set-cdrag-desc", "What a Ctrl + drag on an empty part of the board does."),
+      [dropdown("cdrag", "defaultModDragBehavior", [["menu", xtx("canvas-set-cdrag-menu", "Show the add menu")], ["text", xtx("canvas-set-cdrag-text", "Add a text card")], ["note", xtx("canvas-set-cdrag-note", "Add a note from the vault")],
+        ["media", xtx("canvas-set-cdrag-media", "Add media from the vault")], ["web", xtx("canvas-set-cdrag-web", "Add a web page")], ["group", xtx("canvas-set-cdrag-group", "Create a group")]])]);
+    r(xtx("canvas-set-names", "Show card names"), xtx("canvas-set-names-desc", "When to show a file card's name above it."),
+      [dropdown("names", "showCardNames", [["always", xtx("canvas-set-names-always", "Always")], ["hover", xtx("canvas-set-names-hover", "On hover")], ["never", xtx("canvas-set-names-never", "Never")]])]);
     const tg = (ctl, key) => { const t = toggle(!!cvGet(key), () => { cvSet({ [key]: !cvGet(key) }); rebuildCanvasPage(); }); t.dataset.cvsp = ctl; return t; };
-    r("Snap to grid", "Moved and resized cards line up with the board's grid.", [tg("grid", "snapToGrid")]);
-    r("Snap to objects", "Moved and resized cards line up with the edges and centres of nearby cards.", [tg("obj", "snapToObjects")]);
+    r(xtx("canvas-set-grid", "Snap to grid"), xtx("canvas-set-grid-desc", "Moved and resized cards line up with the board's grid."), [tg("grid", "snapToGrid")]);
+    r(xtx("canvas-set-obj", "Snap to objects"), xtx("canvas-set-obj-desc", "Moved and resized cards line up with the edges and centres of nearby cards."), [tg("obj", "snapToObjects")]);
     const s = el("input", "cvsp-range"); s.type = "range"; s.min = "0"; s.max = "400"; s.step = "10";
     s.value = String(cvGet("zoomThreshold")); s.dataset.cvsp = "zth"; s.title = s.value + "%";
     s.style.cssText = "width:160px;accent-color:var(--accent-mauve, currentColor);cursor:pointer";
@@ -749,12 +769,12 @@
     s.onmousedown = ev => ev.stopPropagation();
     s.onkeydown = ev => { if (ev.key !== "Escape") ev.stopPropagation(); };   // arrows/Home/End stay on the slider; Escape closes Settings
     s.oninput = () => { val.textContent = s.value + "%"; s.title = s.value + "%"; cvSet({ zoomThreshold: Number(s.value) }); if (typeof updateTitle === "function") updateTitle(); };
-    const rs = iconBtn("cvsp-reset", SVG(lucideBody("rotate-ccw")), "Restore default", () => {
+    const rs = iconBtn("cvsp-reset", SVG(lucideBody("rotate-ccw")), xtx("canvas-set-restore", "Restore default"), () => {
       cvSet({ zoomThreshold: CV_DEF.zoomThreshold }); rebuildCanvasPage();
     });
     rs.dataset.cvsp = "zthreset";
     const box = el("div", "sctl"); box.append(val, s, rs);
-    r("Zoom threshold for hiding card content", "Below this zoom level text and note cards hide their content (an outline on boards under 200 cards, nothing on bigger ones); images stay visible (100% is the default).", [box]);
+    r(xtx("canvas-set-zth", "Zoom threshold for hiding card content"), xtx("canvas-set-zth-desc", "Below this zoom level text and note cards hide their content (an outline on boards under 200 cards, nothing on bigger ones); images stay visible (100% is the default)."), [box]);
     sRowsShown = n; sEnabledShown = n;
   }
   function showCorePane(id) {
@@ -796,14 +816,14 @@
     };
     const pv = el("b", "dnsp-pv", dnPreview(cfg.get("format")));
     const fd = el("div", "sdesc");
-    fd.append("For more syntax, refer to the moment.js format reference. Your current syntax looks like this: ", pv);
-    const fr = row(c, "Date format", [], [text("fmt", "format", "YYYY-MM-DD")]);
+    fd.append(xtx("daily-set-fmt-desc", "For more syntax, refer to the moment.js format reference. Your current syntax looks like this:") + " ", pv);
+    const fr = row(c, xtx("daily-set-date", "Date format"), [], [text("fmt", "format", "YYYY-MM-DD")]);
     fr.querySelector(".sinfo").appendChild(fd);
-    row(c, "New file location", "New daily notes will be placed here.", [text("folder", "folder", "Example: folder 1/folder 2")]);
-    row(c, "Template file location", "Choose the file to use as a template.", [text("tpl", "template", "Example: folder/note")]);
+    row(c, xtx("daily-set-loc", "New file location"), xtx("daily-set-loc-desc", "New daily notes will be placed here."), [text("folder", "folder", xtx("daily-set-loc-ph", "Example: folder 1/folder 2"))]);
+    row(c, xtx("daily-set-tpl", "Template file location"), xtx("daily-set-tpl-desc", "Choose the file to use as a template."), [text("tpl", "template", xtx("daily-set-tpl-ph", "Example: folder/note"))]);
     const tg = toggle(cfg.get("autorun") === true, () => { cfg.set({ autorun: !(cfg.get("autorun") === true) }); rebuildDailyPage(); });
     tg.dataset.dnsp = "autorun";
-    row(c, "Open daily note on startup", "Open your daily note automatically whenever you open this vault.", [tg]);
+    row(c, xtx("daily-set-autorun", "Open daily note on startup"), xtx("daily-set-autorun-desc", "Open your daily note automatically whenever you open this vault."), [tg]);
     sRowsShown = 4; sEnabledShown = 4;
     if (typeof window.moment !== "function") {   // restricted mode: moment comes with the plugin's first use; the preview follows
       const s = document.createElement("script"); s.src = "vendor/moment.min.js";
@@ -833,7 +853,6 @@
      the plugin is the only writer, so this pane never flips the value itself. Census: [exset:net=<0|1>@x,y]
      while the pane is open, and a note while the community Excalidraw plugin holds the field. */
   const excalPlugin = () => { const ip = host.app.internalPlugins; const p = ip && ip.plugins && ip.plugins.excalidraw; return p && typeof p.enable === "function" ? p : null; };
-  const xtx = (id, en) => { const I = window.I18N; const s = I && I.t ? I.t(id) : null; return s && s !== id ? s : en; };
   function buildExcalPage(pg) {
     const p = excalPlugin(); if (!p) return;
     const c = el("div", "scard"); pg.appendChild(c);
@@ -999,14 +1018,14 @@
       };
       return f;
     };
-    row(c, "Snapshot interval", "Minimal interval in minutes between two snapshots.", [num("int", "intervalMinutes", 525600, 0)]);
-    row(c, "History length", "Number of days the snapshots are kept for.", [num("keep", "keepDays", 36500, 1)]);
-    const view = el("button", "cpb-btn fr-view", "View"); view.type = "button"; view.dataset.frsp = "view";
+    row(c, xtx("fr-set-interval", "Snapshot interval"), xtx("fr-set-interval-desc", "Minimal interval in minutes between two snapshots."), [num("int", "intervalMinutes", 525600, 0)]);
+    row(c, xtx("fr-set-keep", "History length"), xtx("fr-set-keep-desc", "Number of days the snapshots are kept for."), [num("keep", "keepDays", 36500, 1)]);
+    const view = el("button", "cpb-btn fr-view", xtx("fr-set-view", "View")); view.type = "button"; view.dataset.frsp = "view";
     view.onclick = ev => { ev.stopPropagation(); if (window.FR) FR.open(null); };
-    row(c, "Snapshots", "View and restore saved snapshots.", [view]);
-    const clr = el("button", "cpb-btn mod-warning fr-clear", "Clear"); clr.type = "button"; clr.dataset.frsp = "clear";
+    row(c, xtx("fr-set-snaps", "Snapshots"), xtx("fr-set-snaps-desc", "View and restore saved snapshots."), [view]);
+    const clr = el("button", "cpb-btn mod-warning fr-clear", xtx("fr-set-clear", "Clear")); clr.type = "button"; clr.dataset.frsp = "clear";
     clr.onclick = ev => { ev.stopPropagation(); if (window.FR) FR.clearAll(); };
-    row(c, "Clear history", "Delete all snapshots.", [clr]);
+    row(c, xtx("fr-set-clear-hist", "Clear history"), xtx("fr-set-clear-hist-desc", "Delete all snapshots."), [clr]);
     sRowsShown = 4; sEnabledShown = 4;
   }
   function frTok() {

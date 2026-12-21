@@ -36,8 +36,13 @@
     draft: null,              // {cm} the editor whose widget opens an "add property" row on its next build
     focus: null,              // {cm, key, part} the input to focus after the next build
   };
-  const TYPE_LABEL = { text: "Text", multitext: "List", number: "Number", checkbox: "Checkbox", date: "Date",
-                       datetime: "Date & time", tags: "Tags", aliases: "Aliases" };
+  const T = (id, en, args) => (typeof window !== "undefined" && window.I18N && typeof window.I18N.tk === "function" ? window.I18N.tk(id, en, args) : en);
+  const TYPE_LABEL_EN = { text: "Text", multitext: "List", number: "Number", checkbox: "Checkbox", date: "Date",
+                          datetime: "Date & time", tags: "Tags", aliases: "Aliases" };
+  const TYPE_LABEL_ID = { text: "bases-ptype-text", multitext: "bases-ptype-multitext", number: "bases-ptype-number",
+                          checkbox: "bases-ptype-checkbox", date: "bases-ptype-date", datetime: "bases-ptype-datetime",
+                          tags: "ui-tags", aliases: "props-type-aliases" };
+  const typeLabel = t => T(TYPE_LABEL_ID[t], TYPE_LABEL_EN[t] || t);
   // the Property type menu: stock offers tags / aliases only on their reserved keys
   const MENU_TYPES = ["text", "multitext", "number", "checkbox", "date", "datetime"];
   /* the property type glyphs: the ONE shared Lucide wrapper (ui/icons.js) — the
@@ -211,7 +216,7 @@
     const sep = () => m.appendChild(el("div", "sep"));
     const M = PM(), lc = row.key.toLowerCase();
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
-    for (const t of types) item((t === row.type ? "✓ " : "") + TYPE_LABEL[t], () => { if (t !== row.type) retype(cm, row, t); }, TYPE_ICON[t]);
+    for (const t of types) item((t === row.type ? "✓ " : "") + typeLabel(t), () => { if (t !== row.type) retype(cm, row, t); }, TYPE_ICON[t]);
     sep();
     item(I18N.m("Rename"), () => { const k = wrap.querySelector(".metadata-property-key-input"); if (k) { k.focus(); k.select(); } }, "rename");
     item(I18N.m("Delete"), () => remove(cm, row.key), "delete");
@@ -230,7 +235,7 @@
       box.classList.add("is-readonly");
       const raw = row.raw.slice(row.raw.indexOf(":") + 1).replace(/^[ \t]+/, "");
       box.appendChild(el("code", "props-raw", raw || "(empty)"));
-      box.title = "Read-only: " + row.why + ". Edit it in Source mode.";
+      box.title = T("props-readonly", "Read-only: " + row.why + ". Edit it in Source mode.", { text: row.why });
       return box;
     }
     const v = row.value;
@@ -250,7 +255,7 @@
       }
       if (!ro) {
         const inp = el("input", "multi-select-input");
-        inp.type = "text"; inp.placeholder = (v || []).length ? "" : "Empty";
+        inp.type = "text"; inp.placeholder = (v || []).length ? "" : T("bases-cell-empty", "Empty");
         guardKeys(inp);
         const push = s => {
           const t = String(s).trim().replace(row.type === "tags" ? /^#/ : /^$/, "");
@@ -285,7 +290,7 @@
     const inp = el("input", "metadata-input metadata-input-" + (row.type === "number" ? "number" : row.type === "date" || row.type === "datetime" ? row.type : "text"));
     inp.type = row.type === "number" ? "number" : row.type === "date" ? "date" : row.type === "datetime" ? "datetime-local" : "text";
     inp.value = v == null ? "" : String(v);
-    if (row.type === "text") inp.placeholder = "Empty";
+    if (row.type === "text") inp.placeholder = T("bases-cell-empty", "Empty");
     inp.readOnly = !!ro;
     if (ro) return box.appendChild(inp), box;
     guardKeys(inp);
@@ -293,7 +298,7 @@
       const was = v == null ? "" : String(v);
       if (inp.value === was) return;
       const nv = M.coerce(row.type, inp.value);
-      if (nv === undefined) { notice("Properties: " + JSON.stringify(inp.value) + " is not a " + TYPE_LABEL[row.type].toLowerCase()); inp.value = was; return; }
+      if (nv === undefined) { notice("Properties: " + JSON.stringify(inp.value) + " is not a " + typeLabel(row.type).toLowerCase()); inp.value = was; return; }
       set(nv);
     };
     if (row.type === "text") {
@@ -336,7 +341,7 @@
     const w = el("div", "metadata-property is-draft"), kc = el("div", "metadata-property-key");
     kc.appendChild(propIcon("text"));
     const ki = el("input", "metadata-property-key-input");
-    ki.type = "text"; ki.placeholder = "Property name";
+    ki.type = "text"; ki.placeholder = T("props-name-ph", "Property name");
     kc.appendChild(ki); w.appendChild(kc); w.appendChild(el("div", "metadata-property-value"));
     guardKeys(ki);
     let gone = false;
@@ -361,13 +366,13 @@
   Props.block = function (cm, rows, ro) {
     const c = el("div", "metadata-container" + (ro ? " is-readonly" : ""));
     c.setAttribute("contenteditable", "false");
-    c.appendChild(el("div", "metadata-properties-heading", "Properties"));
+    c.appendChild(el("div", "metadata-properties-heading", T("props-title", "Properties")));
     const list = el("div", "metadata-properties");
     for (const r of rows) list.appendChild(rowEl(cm, r, ro));
     const mc = el("div", "metadata-content");
     mc.appendChild(list);
     if (!ro) {
-      const ab = el("div", "metadata-add-button", "+ Add property");
+      const ab = el("div", "metadata-add-button", T("props-add", "+ Add property"));
       ab.addEventListener("mousedown", e => { e.preventDefault(); e.stopPropagation(); });
       ab.addEventListener("click", e => { e.stopPropagation(); if (!list.querySelector(".is-draft")) draftRow(cm, list, rows); });
       mc.appendChild(ab);
@@ -576,7 +581,7 @@
           pill.appendChild(rm);
           ms.insertBefore(pill, inp);
         });
-        inp.placeholder = cur.length ? "" : (h.placeholder || "Empty");
+        inp.placeholder = cur.length ? "" : (h.placeholder || T("bases-cell-empty", "Empty"));
       };
       // BASES-SEM-33: a (multi-line) paste becomes one item per non-empty line, in THIS list only
       const push = s => {
@@ -612,7 +617,7 @@
       const was = value == null ? "" : String(value);
       inp.value = was;
       if (type === "number") inp.inputMode = "decimal";
-      inp.placeholder = type === "date" ? "YYYY-MM-DD" : type === "datetime" ? "YYYY-MM-DDTHH:MM" : type === "file" ? "" : (h.placeholder || "Empty");
+      inp.placeholder = type === "date" ? "YYYY-MM-DD" : type === "datetime" ? "YYYY-MM-DDTHH:MM" : type === "file" ? "" : (h.placeholder || T("bases-cell-empty", "Empty"));
       guardKeys(inp);
       // the suggester never picks on Enter unless an item was walked to with the arrows (BASES-SEM-36: Enter = the TYPED text)
       const pick = s => { inp.value = s; send(inp.value, "enter"); };
@@ -692,19 +697,19 @@
     box.textContent = ""; head.textContent = "";
     const byName = (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
     const list = idx.slice().sort(Props.viewSort === "freq" ? (a, b) => b.count - a.count || byName(a, b) : byName);
-    head.appendChild(document.createTextNode("All properties"));
+    head.appendChild(document.createTextNode(T("ui-all-props", "All properties")));
     head.appendChild(el("span", "scount", String(list.length)));
-    const sb = el("button", "props-sort", Props.viewSort === "freq" ? "Frequency" : "Name");
-    sb.id = "propsort"; sb.title = "Sort by name / frequency";
+    const sb = el("button", "props-sort", Props.viewSort === "freq" ? T("props-frequency", "Frequency") : T("bases-view-name", "Name"));
+    sb.id = "propsort"; sb.title = T("props-sort-title", "Sort by name / frequency");
     sb.onclick = () => { Props.viewSort = Props.viewSort === "freq" ? "name" : "freq"; hooks.refresh(); };
     head.appendChild(sb);
     Props.viewInfo = "props:" + list.length + "|" + Props.viewSort;
-    if (!list.length) { const d = el("div", "rempty", "No properties found."); box.appendChild(d); return; }
+    if (!list.length) { const d = el("div", "rempty", T("props-no-props", "No properties found.")); box.appendChild(d); return; }
     for (const p of list) {
       const ty = guessType(p);
       const row = el("div", "props-vrow");
       row.dataset.key = p.name; row.dataset.type = ty; row.title = p.name;
-      const ic = propIcon(ty); ic.title = TYPE_LABEL[ty] || ty;
+      const ic = propIcon(ty); ic.title = typeLabel(ty);
       row.appendChild(ic);
       const nm = el("span", "props-vname", p.name);
       row.appendChild(nm);
@@ -730,7 +735,7 @@
     };
     const M = PM(), lc = p.name.toLowerCase();
     const types = M.RESERVED[lc] && M.RESERVED[lc] !== "multitext" ? [M.RESERVED[lc]] : MENU_TYPES;
-    for (const t of types) item((t === ty ? "✓ " : "") + TYPE_LABEL[t], async () => {
+    for (const t of types) item((t === ty ? "✓ " : "") + typeLabel(t), async () => {
       if (t === ty) return;
       try { await Props.setType(p.name, t); } catch (e) { notice("Properties: " + String(e && e.message || e)); }
       hooks.refresh();

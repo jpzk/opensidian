@@ -275,7 +275,7 @@ mod tests {
                 let m = b.get_message(&id).unwrap_or_else(|| panic!("{code}: no {id}"));
                 if let Some(p) = m.value() {
                     let mut fa = FluentArgs::new();
-                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text"] {
+                    for v in ["v", "name", "count", "n", "path", "program", "plugin", "vault", "file", "folder", "version", "key", "url", "error", "lang", "addr", "range", "date", "files", "lines", "author", "license", "line", "construct", "class", "from", "to", "template", "list", "mode", "regex", "text"] {
                         fa.set(v, FluentValue::from("x"));
                     }
                     let mut errs = vec![];
@@ -344,6 +344,152 @@ mod tests {
         }
         assert!(painted > 50, "only {painted} painted rows");
         assert!(bad.is_empty(), "{} settings strings not extracted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    #[test]
+    fn reported_settings_and_default_file_names_are_localized() {
+        let pairs: &[(&str, &str)] = &[
+            ("core-audio-recorder-name", "Audio recorder"),
+            ("core-audio-recorder-desc", "Record audio notes and save them as attachments."),
+            ("core-bases-name", "Bases"),
+            ("core-calendar-desc", "A month calendar of your notes in the right sidebar."),
+            ("core-canvas-name", "Canvas"),
+            ("core-canvas-desc", "Open and edit .canvas files (JSON Canvas): text, note, link and group cards on a board."),
+            ("core-daily-notes-name", "Daily notes"),
+            ("core-daily-notes-desc", "Open or create today's note from a folder, a date format and a template."),
+            ("core-file-recovery-name", "File recovery"),
+            ("core-file-recovery-desc", "Snapshots are only saved for Markdown files."),
+            ("core-search-ph", "Search plugins..."),
+            ("cp-restricted", "Restricted mode"),
+            ("cp-restricted-on", "On: no community plugin code runs in this vault."),
+            ("cp-restricted-off", "Off: enabled community plugins run with this app's access to your vault."),
+            ("cp-restricted-warn", "Plugins are third-party code. Turn restricted mode off only for plugins you trust."),
+            ("cp-browse", "Browse"),
+            ("cp-community-list", "Community plugin list"),
+            ("cp-community-list-desc", "Find plugins in the public community list, then install, update or remove them here."),
+            ("cp-installed", "Installed plugins"),
+            ("cp-review-allow", "Review and allow"),
+            ("cp-revoke", "Revoke"),
+            ("cp-allowed", "Allowed programs"),
+            ("cp-allowed-note", crate::consent::ALWAYS_NOTE),
+            ("canvas-set-loc", "Default location for new canvas files"),
+            ("daily-set-date", "Date format"),
+            ("fr-set-view", "View"),
+            ("keychain-title", "Secrets"),
+            ("keychain-empty", "No secrets yet. Use + to add one."),
+            ("keychain-find-ph", "Find secret..."),
+            ("props-title", "Properties"),
+            ("props-type-aliases", "Aliases"),
+            ("ui-untitled", "Untitled"),
+            ("set-general-version-action", "Check for updates"),
+            ("set-general-help-action", "Open"),
+            ("set-general-your-account-o-log-in", "Log in"),
+            ("set-general-your-account-o-sign-up", "Sign up"),
+            ("set-appearance-custom-app-icon-o-choose", "Choose"),
+            ("set-appearance-window-corners-o-round", "Round"),
+            ("set-appearance-window-corners-o-edgy", "Edgy"),
+            ("set-editor-default-view-for-new-tabs-o-editing-view", "Editing view"),
+            ("set-editor-default-editing-mode-o-live-preview", "Live Preview"),
+            ("set-editor-properties-in-document-o-visible", "Visible"),
+            ("set-editor-properties-in-document-o-hidden", "Hidden"),
+            ("set-editor-properties-in-document-o-source", "Source"),
+            ("set-fileslinks-default-file-to-open-o-last-opened", "Last opened"),
+            ("set-fileslinks-default-location-for-new-notes-o-vault-folder", "Vault folder"),
+            ("set-fileslinks-default-location-for-new-attachments-o-vault-folder", "Vault folder"),
+            ("set-fileslinks-new-link-format-o-shortest-path-when-possible", "Shortest path when possible"),
+            ("set-fileslinks-rebuild-vault-cache-o-rebuild", "Rebuild"),
+        ];
+        for (id, want) in pairs {
+            assert_eq!(en(id, &[]).as_deref(), Some(*want), "{id} English fallback");
+            for (code, _, _) in LANGS {
+                let s = format_in(code, id, &[]).unwrap_or_else(|| panic!("{code}: missing {id}"));
+                assert!(!s.is_empty(), "{code}: empty {id}");
+                assert_eq!(format_in(code, id, &[]).as_deref(), Some(s.as_str()), "{code}: unformattable {id}");
+            }
+        }
+        let snip = format_in("it", "set-appearance-css-snippets-enabled-one", &[("count", "1")]).unwrap();
+        assert!(snip.contains('1') && snip != "1 enabled", "Italian snippet count must be localized: {snip:?}");
+        let main = include_str!("../../ui/main.js");
+        assert!(main.contains("I18N.tk(\"ui-untitled\", \"Untitled\")"), "new files must use the localized default stem");
+        assert!(main.contains("const sValT = (r, v) => I18N.tk("), "settings option values must translate through sValT");
+        assert!(main.contains("const sActT = r => I18N.tk("), "settings action labels must translate through sActT");
+        let it = format_in("it", "ui-untitled", &[]).unwrap();
+        assert_eq!(it, "Senza titolo", "the Italian default note name");
+    }
+
+    #[test]
+    fn reported_delete_hotkeys_and_sidebar_strings_are_localized() {
+        let pairs: &[(&str, &str)] = &[
+            ("del-will-move-to-trash", "It will be moved to .trash in this vault."),
+            ("del-no-other-note-links", "No other note links to it."),
+            ("hk-filter", "Filter..."),
+            ("hk-all", "All"),
+            ("hk-assigned", "Assigned"),
+            ("hk-mine", "Assigned by me"),
+            ("hk-unassigned", "Unassigned"),
+            ("hk-press", "Press hotkey..."),
+            ("hk-blank", "Blank"),
+            ("hk-customize", "Customize this command"),
+            ("ui-ribbon-canvas", "Create new canvas"),
+            ("ui-ribbon-workspaces", "Manage workspace layouts"),
+            ("ui-ribbon-daily", "Open today's daily note"),
+            ("ui-ribbon-audio", "Start/stop recording"),
+            ("ui-recording-stop", "Stop recording"),
+            ("ui-recording", "Recording"),
+            ("ui-bm-filter", "Show search filter (not available yet: the bookmarks pane has no filter)"),
+            ("ui-bm-filter-say", "Show search filter: not available yet — the bookmarks pane has no filter"),
+        ];
+        for (id, want) in pairs {
+            assert_eq!(en(id, &[]).as_deref(), Some(*want), "{id} English fallback");
+            for (code, _, src) in LANGS {
+                let s = format_in(code, id, &[]).unwrap_or_else(|| panic!("{code}: missing {id}"));
+                assert!(!s.is_empty(), "{code}: empty {id}");
+                assert!(src.contains(&format!("{id} =")), "{code}: {id} missing from the locale file");
+            }
+        }
+        let sentence = |files: &str, lines: &str| {
+            let id = match (files == "1", lines == "1") {
+                (true, true) => "del-links-break-one-one",
+                (true, false) => "del-links-break-one-other",
+                (false, true) => "del-links-break-other-one",
+                (false, false) => "del-links-break-other-other",
+            };
+            format_in("en", id, &[("files", files), ("lines", lines)]).unwrap()
+        };
+        assert_eq!(sentence("4", "2"), "Its links break in 4 notes (2 lines). Those notes are not edited — their links go faded.");
+        assert_eq!(sentence("1", "1"), "Its links break in 1 note (1 line). Those notes are not edited — their links go faded.");
+        let it = format_in("it", "del-links-break-one-other", &[("files", "1"), ("lines", "2")]).unwrap();
+        assert!(it.contains("righe") && it.contains("non vengono modificate"), "Italian delete warning: {it:?}");
+        let conflicts = format_in("it", "hk-conflicts", &[("count", "3")]).unwrap();
+        assert_eq!(conflicts, "Conflitti 3");
+        assert_eq!(format_in("it", "ui-ribbon-canvas", &[]).as_deref(), Some("Crea nuova lavagna"));
+        let main = include_str!("../../ui/main.js");
+        for needle in [
+            "chT(\"del-no-other-note-links\"",
+            "chT(\"del-will-move-to-trash\"",
+            "chT(\"hk-filter\"",
+            "chT(\"hk-conflicts\"",
+            "chT(\"hk-press\"",
+            "chT(\"hk-blank\"",
+            "chT(\"hk-customize\"",
+            "chT(\"ui-ribbon-canvas\"",
+            "chT(\"ui-ribbon-workspaces\"",
+            "chT(\"ui-ribbon-daily\"",
+            "chT(\"ui-ribbon-audio\"",
+            "chT(\"ui-bm-filter-say\"",
+        ] {
+            assert!(main.contains(needle), "main.js must translate through {needle}");
+        }
+        let html = include_str!("../../ui/index.html");
+        for needle in [
+            "data-i18n=\"menu-delete-file\"",
+            "data-i18n=\"tpl-cancel\"",
+            "data-i18n=\"menu-delete\"",
+            "data-i18n-title=\"menu-new-group\"",
+            "data-i18n-title=\"ui-bm-filter\"",
+        ] {
+            assert!(html.contains(needle), "index.html must mark the static label with {needle}");
+        }
     }
 
     #[test]

@@ -2374,12 +2374,13 @@ fn bases_list(v: State<Vault>) -> Result<Vec<String>, String> {
     Ok(basescmd::list(&root))
 }
 
-/// Bases P2 (BASES-UI-1..4): a new empty `Untitled[ N].base` in `folder` ("" = vault root), O_EXCL
-/// through vaultfs (never an overwrite); returns its vault path.
+/// Bases P2 (BASES-UI-1..4): a new empty `<stem>[ N].base` in `folder` ("" = vault root), O_EXCL
+/// through vaultfs (never an overwrite); returns its vault path. Gate: vault-confined.
+/// `base` is the localized untitled stem (omitted/English = "Untitled").
 #[tauri::command]
-fn bases_create(v: State<Vault>, folder: Option<String>) -> Result<String, String> {
+fn bases_create(v: State<Vault>, folder: Option<String>, base: Option<String>) -> Result<String, String> {
     let root = cur_vault(&v).ok_or("no vault open")?;
-    basescmd::create(&root, folder.as_deref().unwrap_or(""))
+    basescmd::create_named(&root, folder.as_deref().unwrap_or(""), base.as_deref().unwrap_or("Untitled"))
 }
 
 /// Bases P3 (SPEC §4.3, D-3, D-5): one toolbar write of the open base (an op object or a list

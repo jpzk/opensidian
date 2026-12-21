@@ -29,6 +29,7 @@ const KC = (() => {
   const LEARN = "https://www.opensidian.org";
   let st = "loading", why = "", ids = [], q = "", root = null, form = null, formKind = "-", msgCls = "-", seq = 0, gen = 0;
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const T = (id, en, args) => (typeof window !== "undefined" && window.I18N && typeof window.I18N.tk === "function" ? window.I18N.tk(id, en, args) : en);
   const errText = e => String((e && e.message) || e);
   const call = (op, a) => inv("secrets_op", Object.assign({ op }, a || {}));
   const live = () => !!(root && root.isConnected);
@@ -59,16 +60,16 @@ const KC = (() => {
     const c = el("div", "kc-callout"); c.dataset.kc = "callout";
     c.hidden = st === "ok" || st === "loading";
     if (c.hidden) return c;
-    const title = st === "refused" ? "Secret storage is off in restricted mode"
-      : st === "unsupported" ? "Secret storage not available" : "Secret storage failed";
+    const title = st === "refused" ? T("keychain-restricted-title", "Secret storage is off in restricted mode")
+      : st === "unsupported" ? T("keychain-unsupported-title", "Secret storage not available") : T("keychain-error-title", "Secret storage failed");
     const body = st === "refused"
-      ? "This vault is in restricted mode, so no secret can be read or stored here. Turn restricted mode off in Community plugins to use the keychain."
+      ? T("keychain-restricted-body", "This vault is in restricted mode, so no secret can be read or stored here. Turn restricted mode off in Community plugins to use the keychain.")
       : st === "unsupported"
-        ? "Secrets are kept only in your operating system's secret store (a Secret Service such as GNOME Keyring or KWallet). None is reachable, so secrets cannot be stored. Opensidian has no unencrypted fallback."
-        : "The secret store answered with an error, so the list below may be incomplete.";
+        ? T("keychain-unsupported-body", "Secrets are kept only in your operating system's secret store (a Secret Service such as GNOME Keyring or KWallet). None is reachable, so secrets cannot be stored. Opensidian has no unencrypted fallback.")
+        : T("keychain-error-body", "The secret store answered with an error, so the list below may be incomplete.");
     c.append(el("div", "kc-ctitle", title), el("div", "kc-cbody", body));
     const cause = el("div", "kc-cause", why); cause.dataset.kc = "cause"; c.appendChild(cause);
-    const a = el("a", "kc-learn", "Learn more"); a.href = LEARN; a.dataset.kc = "learn";
+    const a = el("a", "kc-learn", T("keychain-learn", "Learn more")); a.href = LEARN; a.dataset.kc = "learn";
     a.onclick = ev => { ev.preventDefault(); inv("open_external", { url: LEARN }).catch(err => console.warn("open_external:", errText(err))); };
     c.appendChild(a);
     return c;
@@ -76,14 +77,15 @@ const KC = (() => {
   function rows() {
     const list = el("div", "scard kc-list"); list.dataset.kc = "list";
     const shown = ids.filter(id => !q || id.includes(q.toLowerCase()));
-    if (st === "ok" && !ids.length) list.appendChild(el("div", "kc-empty", "No secrets yet. Use + to add one."));
-    else if (st === "ok" && !shown.length) list.appendChild(el("div", "kc-empty", "No secret matches \"" + q + "\"."));
+    if (st === "ok" && !ids.length) list.appendChild(el("div", "kc-empty", T("keychain-empty", "No secrets yet. Use + to add one.")));
+    else if (st === "ok" && !shown.length) list.appendChild(el("div", "kc-empty", T("keychain-no-match", "No secret matches \"" + q + "\".", { text: q })));
     for (const id of shown) {
       const r = el("div", "srow kcrow"); r.dataset.kcid = id;
       const info = el("div", "sinfo"); info.appendChild(el("div", "slabel kc-id", id));
-      const ed = el("button", "kc-edit", "Edit"); ed.dataset.kc = "edit:" + id; ed.title = "Replace the value of " + id;
+      const ed = el("button", "kc-edit", T("menu-edit", "Edit")); ed.dataset.kc = "edit:" + id; ed.title = T("keychain-edit-title", "Replace the value of " + id, { name: id });
       ed.onclick = () => openForm("edit", id);
-      const del = el("button", "kc-del mod-warning", "Delete"); del.dataset.kc = "del:" + id; del.title = "Delete " + id;
+      const del = el("button", "kc-del mod-warning", T("menu-delete", "Delete"));
+      del.dataset.kc = "del:" + id; del.title = T("keychain-delete-title", "Delete " + id, { name: id });
       del.onclick = () => openForm("del", id);
       r.append(info, ed, del);
       list.appendChild(r);
@@ -95,12 +97,12 @@ const KC = (() => {
     const keepFocus = document.activeElement && document.activeElement.id === "kcfind";
     root.textContent = "";
     const head = el("div", "kc-head");
-    head.appendChild(el("div", "ssec kc-title", "Secrets"));
-    const add = el("button", "kc-add", "+"); add.id = "kcadd"; add.dataset.kc = "add"; add.title = "Add secret";
+    head.appendChild(el("div", "ssec kc-title", T("keychain-title", "Secrets")));
+    const add = el("button", "kc-add", "+"); add.id = "kcadd"; add.dataset.kc = "add"; add.title = T("keychain-add", "Add secret");
     add.disabled = st !== "ok"; add.onclick = () => openForm("add");
     head.appendChild(add);
     const find = el("input", "kc-find"); find.id = "kcfind"; find.dataset.kc = "find";
-    find.placeholder = "Find secret..."; find.spellcheck = false; find.autocomplete = "off"; find.value = q;
+    find.placeholder = T("keychain-find-ph", "Find secret..."); find.spellcheck = false; find.autocomplete = "off"; find.value = q;
     find.oninput = () => { q = find.value.trim(); const l = root.querySelector(".kc-list"); if (l) l.replaceWith(rows()); tick(); };
     root.append(head, find, callout(), rows());
     if (keepFocus) { find.focus(); find.setSelectionRange(find.value.length, find.value.length); }
@@ -121,7 +123,7 @@ const KC = (() => {
     const msg = el("div", "kc-msg"); msg.hidden = true; msg.dataset.kc = "msg";
     const fail = (cls, text) => { msgCls = cls; msg.textContent = text; msg.hidden = false; tick(); };
     const btns = el("div", "kc-btns");
-    const cancel = el("button", "kc-cancel", "Cancel"); cancel.dataset.kc = "cancel"; cancel.onclick = closeForm;
+    const cancel = el("button", "kc-cancel", T("tpl-cancel", "Cancel")); cancel.dataset.kc = "cancel"; cancel.onclick = closeForm;
     let idIn = null, valIn = null, busy = false;
     const go = async () => {
       if (busy) return;
@@ -132,30 +134,30 @@ const KC = (() => {
         return;
       }
       const sid = kind === "add" ? idIn.value.trim() : id;
-      if (!ID_RE.test(sid)) return fail("invalid", "Invalid id: use 1-64 lowercase letters, digits or dashes.");
-      if (kind === "add" && ids.includes(sid)) return fail("dup", "A secret with this id already exists. Use Edit to replace its value.");
-      if (!valIn.value) return fail("empty", "The secret value is empty.");
+      if (!ID_RE.test(sid)) return fail("invalid", T("keychain-err-invalid", "Invalid id: use 1-64 lowercase letters, digits or dashes."));
+      if (kind === "add" && ids.includes(sid)) return fail("dup", T("keychain-err-dup", "A secret with this id already exists. Use Edit to replace its value."));
+      if (!valIn.value) return fail("empty", T("keychain-err-empty", "The secret value is empty."));
       busy = true;
       const value = valIn.value; valIn.value = "";   // out of the DOM before the round trip
       try { await call("set", { id: sid, value }); closeForm(); changed(); await refresh(); }
       catch (e) { busy = false; fail("backend", errText(e)); const [s, w] = classify(e); if (s !== "error") { st = s; why = w; paint(); } }
     };
     if (kind === "del") {
-      card.append(el("div", "kc-mtitle", "Delete secret"),
-        el("div", "kc-mbody", "Delete \"" + id + "\" from your operating system's secret store? Plugins that use it will no longer find it. This cannot be undone."));
-      const ok = el("button", "kc-ok mod-warning", "Delete"); ok.dataset.kc = "confirm"; ok.onclick = go;
+      card.append(el("div", "kc-mtitle", T("keychain-delete-modal", "Delete secret")),
+        el("div", "kc-mbody", T("keychain-delete-body", "Delete \"" + id + "\" from your operating system's secret store? Plugins that use it will no longer find it. This cannot be undone.", { name: id })));
+      const ok = el("button", "kc-ok mod-warning", T("menu-delete", "Delete")); ok.dataset.kc = "confirm"; ok.onclick = go;
       btns.append(cancel, ok);
     } else {
-      card.appendChild(el("div", "kc-mtitle", kind === "add" ? "Add secret" : "Edit secret"));
+      card.appendChild(el("div", "kc-mtitle", kind === "add" ? T("keychain-add", "Add secret") : T("keychain-edit-modal", "Edit secret")));
       if (kind === "add") {
-        idIn = el("input", "kc-idin"); idIn.dataset.kc = "id"; idIn.placeholder = "id (e.g. my-api-key)";
+        idIn = el("input", "kc-idin"); idIn.dataset.kc = "id"; idIn.placeholder = T("keychain-id-ph", "id (e.g. my-api-key)");
         idIn.spellcheck = false; idIn.autocomplete = "off"; idIn.maxLength = 64;
         card.appendChild(idIn);
-      } else card.appendChild(el("div", "kc-mbody", "Replace the value of \"" + id + "\". The current value is not shown."));
+      } else card.appendChild(el("div", "kc-mbody", T("keychain-edit-body", "Replace the value of \"" + id + "\". The current value is not shown.", { name: id })));
       valIn = el("input", "kc-valin"); valIn.type = "password"; valIn.dataset.kc = "value";
-      valIn.placeholder = "secret value"; valIn.autocomplete = "new-password"; valIn.spellcheck = false;
+      valIn.placeholder = T("keychain-value-ph", "secret value"); valIn.autocomplete = "new-password"; valIn.spellcheck = false;
       card.appendChild(valIn);
-      const ok = el("button", "kc-ok mod-cta", "Save"); ok.dataset.kc = "save"; ok.onclick = go;
+      const ok = el("button", "kc-ok mod-cta", T("tpl-save", "Save")); ok.dataset.kc = "save"; ok.onclick = go;
       btns.append(cancel, ok);
     }
     card.append(msg, btns);

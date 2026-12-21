@@ -822,7 +822,7 @@ async function rTags() {
   const names = Object.keys(counts);
   rpInfo = "tags:" + names.length;
   const paint = fill => rpSwap(box, head, JSON.stringify(["tags", counts]), (box, head) => {
-    head.appendChild(document.createTextNode("Tags"));
+    head.appendChild(document.createTextNode(chT("ui-tags", "Tags")));
     const c = document.createElement("span");
     c.className = "scount"; c.textContent = names.length; head.appendChild(c);
     if (!names.length) return rEmpty(box, "No tags.");
@@ -7067,10 +7067,13 @@ function ulTok() {
    number on screen must still come from the same index everything else reads,
    not from a private walk that can disagree with the pane one panel away. */
 const delSentence = (files, lines) =>
-  files ? "Its links break in " + files + (files === 1 ? " note" : " notes") +
-          " (" + lines + (lines === 1 ? " line" : " lines") +
-          "). Those notes are not edited — their links go faded."
-        : "No other note links to it.";
+  files ? chT(files === 1 ? (lines === 1 ? "del-links-break-one-one" : "del-links-break-one-other")
+                          : (lines === 1 ? "del-links-break-other-one" : "del-links-break-other-other"),
+            "Its links break in " + files + (files === 1 ? " note" : " notes") +
+            " (" + lines + (lines === 1 ? " line" : " lines") +
+            "). Those notes are not edited — their links go faded.",
+            { files: String(files), lines: String(lines) })
+        : chT("del-no-other-note-links", "No other note links to it.");
 
 async function askDelete(nm) {
   let bl = [];
@@ -7081,7 +7084,7 @@ async function askDelete(nm) {
 }
 function openDelete(nm, files, lines) {
   delPending = { name: nm, files, lines };
-  $("delq").textContent = "Are you sure you want to delete " + nm + "? It will be moved to .trash in this vault.";
+  $("delq").textContent = chT("menu-are-you-sure-you-want-to-delete", "Are you sure you want to delete") + " " + nm + "? " + chT("del-will-move-to-trash", "It will be moved to .trash in this vault.");
   $("delsay").textContent = delSentence(files, lines);
   $("delsay").classList.toggle("mod-warning", files > 0);   // #59 slice 3: stock marks its backlink warning p.mod-warning
   $("delbox").hidden = false;
@@ -9678,10 +9681,10 @@ async function cmdNewNote() {                // new note in a NEW tab of the foc
   // F4: "Untitled-" + Date.now() % 10000 repeats exactly every 10s, so the old
   // create could silently eat a note from ten seconds ago. create_note REFUSES;
   // on a collision we pick another name instead of clobbering.
-  let name = "Untitled-" + newFileId(0);
+  let name = I18N.tk("ui-untitled", "Untitled") + "-" + newFileId(0);
   let r = await createNote(name);
   for (let i = 2; r === "exists" && i < 100; i++) {
-    name = "Untitled-" + newFileId(i);
+    name = I18N.tk("ui-untitled", "Untitled") + "-" + newFileId(i);
     r = await createNote(name);
   }
   if (r !== "ok") return;                    // no tab for a note that is not on disk
@@ -10437,8 +10440,9 @@ var cvRibbonBtn = (() => {   // var: canvasTok may run before this line
   if (!rb || !CANVAS) return null;
   const b = document.createElement("button");
   b.id = "cvribbonbtn";
-  b.title = "Create new canvas";
-  b.setAttribute("aria-label", "Create new canvas");
+  const t = chT("ui-ribbon-canvas", "Create new canvas");
+  b.title = t;
+  b.setAttribute("aria-label", t);
   b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/><path d="M10 6h4a3 3 0 0 1 3 3v4"/></svg>';   // BESPOKE glyph (not Lucide), drawn for this app
   b.hidden = true;
   b.addEventListener("click", () => cmdNewCanvas(cvNewCanvasFolder()));
@@ -10564,8 +10568,9 @@ var wsmRibbonBtn = (() => {                 // after cvRibbonBtn in the strip: n
   if (!rb) return null;
   const b = document.createElement("button");
   b.id = "wsmribbonbtn";
-  b.title = "Manage workspace layouts";
-  b.setAttribute("aria-label", "Manage workspace layouts");
+  const t = chT("ui-ribbon-workspaces", "Manage workspace layouts");
+  b.title = t;
+  b.setAttribute("aria-label", t);
   b.innerHTML = lucideSvg("panels-top-left");
   b.addEventListener("click", () => wsmOpenModal(false));
   rb.appendChild(b);
@@ -10583,8 +10588,9 @@ var exRibbonBtn = (() => {                  // last in the strip, hidden while o
   if (!rb || !EXCAL) return null;
   const b = document.createElement("button");
   b.id = "exribbonbtn";
-  b.title = "Create new drawing";
-  b.setAttribute("aria-label", "Create new drawing");
+  const t = chT("excal-cmd-create", "Create new drawing");
+  b.title = t;
+  b.setAttribute("aria-label", t);
   b.innerHTML = lucideSvg("pen-tool");
   b.hidden = true;
   b.addEventListener("click", () => cmdNewExcal());
@@ -10599,14 +10605,17 @@ setTimeout(exRibbonSync, 0);
 function BS_OFF() { return I18N.tk("bases-off", "Bases is turned off (Settings › Core plugins)"); }
 async function bsNewFolder() {            // the default new-file folder (app.json newFileLocation, as New note)
   let n = "";
-  try { n = String(await inv("qs_new_name", { query: "Untitled", active: qsActiveNote() }) || ""); } catch (_) { n = ""; }
+  try { n = String(await inv("qs_new_name", { query: I18N.tk("ui-untitled", "Untitled"), active: qsActiveNote() }) || ""); } catch (_) { n = ""; }
   return n.includes("/") ? n.slice(0, n.lastIndexOf("/")) : "";
 }
 async function bsCreate(folder) {         // -> the new vault path, or null (refusal shown)
   if (!state) return null;
   if (!basesOn()) { say(BS_OFF(), "bases"); return null; }
   let p;
-  try { p = await inv("bases_create", { folder: String(folder || "").replace(/^\/+|\/+$/g, "") }); }
+  const stem = I18N.tk("ui-untitled", "Untitled");
+  const args = { folder: String(folder || "").replace(/^\/+|\/+$/g, "") };
+  if (stem !== "Untitled") args.base = stem;
+  try { p = await inv("bases_create", args); }
   catch (e) { say(String(e && e.message || e), "bases"); return null; }
   await refreshTree();
   return p;
@@ -10703,16 +10712,17 @@ let AREC = null;
   const btn = rb ? document.createElement("button") : null;
   if (btn) {
     btn.id = "arribbonbtn";
-    btn.title = "Start/stop recording";
-    btn.setAttribute("aria-label", "Start/stop recording");
+    const t = chT("ui-ribbon-audio", "Start/stop recording");
+    btn.title = t;
+    btn.setAttribute("aria-label", t);
     btn.innerHTML = lucideSvg("mic");
     btn.hidden = true;
     btn.addEventListener("click", () => { if (st.rec) stop(); else start(); });
     rb.appendChild(btn);
   }
   const ind = document.createElement("div");
-  ind.id = "arstatus"; ind.className = "status-bar-item"; ind.hidden = true; ind.textContent = "Recording";
-  ind.title = "Stop recording"; ind.addEventListener("click", () => stop());
+  ind.id = "arstatus"; ind.className = "status-bar-item"; ind.hidden = true; ind.textContent = chT("ui-recording", "Recording");
+  ind.title = chT("ui-recording-stop", "Stop recording"); ind.addEventListener("click", () => stop());
   document.body.appendChild(ind);
   const paint = () => {
     if (btn) { btn.hidden = !st.on; btn.classList.toggle("is-active", !!st.rec); }
@@ -10866,8 +10876,9 @@ var DN = null;   // var: the census (dnTok) may run before this line
     if (rb) {
       btn = document.createElement("button");
       btn.id = "dnribbonbtn";
-      btn.title = "Open today's daily note";
-      btn.setAttribute("aria-label", "Open today's daily note");
+      const t = chT("ui-ribbon-daily", "Open today's daily note");
+      btn.title = t;
+      btn.setAttribute("aria-label", t);
       btn.innerHTML = lucideSvg("calendar");
       btn.hidden = true;
       btn.addEventListener("click", () => { dnOpenToday("ribbon").catch(e => console.error("[daily-notes] ribbon:", e)); });
@@ -11328,8 +11339,9 @@ async function cmdNewCanvas(folder) {
   if (!CANVAS || !CANVAS.isRegistered()) { say("Canvas is turned off (Settings › Core plugins)", "canvas"); return null; }
   const dir = folder ? String(folder).replace(/\/+$/, "") + "/" : "";
   const body = CANVAS.model.serializeCanvas({ nodes: [], edges: [] });
+  const stem = I18N.tk("ui-untitled", "Untitled");
   for (let i = 0; i < 100; i++) {
-    const p = dir + "Untitled" + (i ? " " + i : "") + ".canvas";
+    const p = dir + stem + (i ? " " + i : "") + ".canvas";
     try { await inv("canvas_io", { op: "create", path: p, data: body }); }
     catch (e) { if (/EEXIST/.test(String(e && e.message || e))) continue; say(String(e && e.message || e), "canvas"); return null; }
     await refreshTree();
@@ -11863,8 +11875,8 @@ function folderMenuFull(item, sep, f) {
     if (!state) return;
     const g = fg();
     await flushSave(g);
-    let name = (dir ? dir + "/" : "") + "Untitled", r = await createNote(name);
-    for (let i = 1; r === "exists" && i < 100; i++) { name = (dir ? dir + "/" : "") + "Untitled " + i; r = await createNote(name); }
+    let name = (dir ? dir + "/" : "") + I18N.tk("ui-untitled", "Untitled"), r = await createNote(name);
+    for (let i = 1; r === "exists" && i < 100; i++) { name = (dir ? dir + "/" : "") + I18N.tk("ui-untitled", "Untitled") + " " + i; r = await createNote(name); }
     if (r !== "ok") return;
     await tplCreated(name);   // goal tpl-ui: the Templates trigger (folder templates)
     await refreshTree();
@@ -13799,7 +13811,7 @@ $("fecabtn").onclick = () => feCollapseAll();   // collapseall R3/R4: explorer h
 $("bmcabtn").onclick = () => bmCollapseAll();   // collapseall R3/R4: bookmarks header, 3rd of 4
 $("bmaddbtn").onclick = () => openBmAdd(null);  // bmcollbtn: header icon 1 = "Bookmark the active tab...", top level preselected (bmactive modal)
 $("bmgrpbtn").onclick = () => bmGroupNew(null); // bmcollbtn: header icon 2 = "New group" at the end of the top level, as the pane-background menu
-$("bmfltbtn").onclick = () => say("Show search filter: not available yet — the bookmarks pane has no filter");   // bmcollbtn: header icon 4, visible for stock order, stated not silent
+$("bmfltbtn").onclick = () => say(chT("ui-bm-filter-say", "Show search filter: not available yet — the bookmarks pane has no filter"));   // bmcollbtn: header icon 4, visible for stock order, stated not silent
 $("newfolderbtn").onclick = () => {
   const box = $("fnew");
   box.hidden = !box.hidden;
@@ -16681,6 +16693,8 @@ const sRowId = r => "set-" + r.tab + "-" + I18N.slug(String(r.label).replace(/ [
 const sVerArg = r => { const v = / ([0-9][0-9.]*)$/.exec(String(r.label)); return v ? { v: v[1] } : null; };
 const sLabelT = r => I18N.tk(sRowId(r), r.label, sVerArg(r));
 const sDescT = r => I18N.tk(sRowId(r) + "-desc", r.desc);
+const sValT = (r, v) => I18N.tk(sRowId(r) + "-o-" + I18N.slug(v), v);
+const sActT = r => I18N.tk(sRowId(r) + "-action", r.default_shown === "-" ? r.action : r.default_shown);
 const sSecT = s => I18N.tk("ssec-" + I18N.slug(s), s);
 function buildSettingsNav() {
   const nav = $("snav");
@@ -16733,9 +16747,9 @@ function showSettingsPage(id) {
   }
   const bar = document.createElement("div"); bar.id = "hkbar";
   const inp = document.createElement("input");
-  inp.id = "hkfilter"; inp.placeholder = "Filter..."; inp.spellcheck = false; inp.autocomplete = "off";
+  inp.id = "hkfilter"; inp.placeholder = chT("hk-filter", "Filter..."); inp.spellcheck = false; inp.autocomplete = "off";
   inp.oninput = renderHk;
-  const clr = document.createElement("span"); clr.id = "hkclear"; clr.innerHTML = ICON_XCIRC; clr.title = "Clear";
+  const clr = document.createElement("span"); clr.id = "hkclear"; clr.innerHTML = ICON_XCIRC; clr.title = chT("fr-set-clear", "Clear");
   clr.onclick = () => { inp.value = ""; renderHk(); inp.focus(); };
   bar.append(inp, clr);
   const chips = document.createElement("div"); chips.id = "hkchips";
@@ -16820,7 +16834,7 @@ function sactCtl(r) {
   d.className = "sctl button live"; d.dataset.act = r.action;
   const b = document.createElement("span"); b.className = "sbtn"; b.tabIndex = 0;
   b.setAttribute("role", "button");
-  b.textContent = r.default_shown === "-" ? r.action : r.default_shown;
+  b.textContent = sActT(r);
   const run = ev => {
     ev.preventDefault(); ev.stopPropagation();
     sactN[r.action] = (sactN[r.action] || 0) + 1;
@@ -16975,7 +16989,7 @@ function updAutoCtl() {
    popup. The text is the live count, the shape Obsidian's own row shows
    ("0 enabled"); toggling goes through toggleSnippet(), the same function the
    injection path uses, so the pane and the <head> cannot disagree. */
-const snipCtlLabel = () => vaultSnipsOn.length + " enabled";
+const snipCtlLabel = () => { const n = vaultSnipsOn.length; return I18N.tk("set-appearance-css-snippets-enabled-" + (n === 1 ? "one" : "other"), n + " enabled", { count: n }); };
 function snipCtl() {
   const d = document.createElement("div");
   d.className = "sctl dropdown live";
@@ -17094,7 +17108,8 @@ const themeCtlLabel = () => effTheme() || "none";
    the pick is written by merge (main.rs set_props_mode) and every open editor rebuilds its
    Properties block at once (Props.setMode -> Props.refresh). */
 const PROPS_MODES = [["visible", "Visible"], ["hidden", "Hidden"], ["source", "Source"]];
-const propsModeLabel = () => (PROPS_MODES.find(m => window.Props && m[0] === Props.mode) || PROPS_MODES[0])[1];
+const propsModeText = k => { const m = PROPS_MODES.find(x => x[0] === k) || PROPS_MODES[0]; return window.I18N ? I18N.tk("set-editor-properties-in-document-o-" + m[0], m[1]) : m[1]; };
+const propsModeLabel = () => propsModeText((window.Props && Props.mode) || "visible");
 function propsModeCtl() {
   const d = document.createElement("div");
   d.className = "sctl dropdown live";
@@ -17108,9 +17123,9 @@ function propsModeCtl() {
     closeMenu();
     const m = document.createElement("div");
     m.className = "ctxmenu"; m.dataset.menu = "propsdoc";
-    for (const [k, label] of PROPS_MODES) {
+    for (const [k] of PROPS_MODES) {
       const it = document.createElement("div");
-      it.textContent = label;
+      it.textContent = propsModeText(k);
       it.onmousedown = e => e.stopPropagation();
       it.onclick = async e => {
         e.stopPropagation(); closeMenu();
@@ -17145,7 +17160,8 @@ function propsModeCtl() {
    comes from win_rect (GDK window state + gdk_screen_is_composited, read live), re-asked after a
    resize settles and on focus. Census [wcr:<setting>,<radius px read off body's COMPUTED
    clip-path>,<max>,<full>,<tiled>,<comp>] and, while the pane shows it, [swc:<label>,x,y]. */
-const wcLabel = () => (WC_MODES.find(m => m[0] === wcSet) || WC_MODES[0])[1];
+const wcText = k => { const m = WC_MODES.find(x => x[0] === k) || WC_MODES[0]; return window.I18N ? I18N.tk("set-appearance-window-corners-o-" + m[0], m[1]) : m[1]; };
+const wcLabel = () => wcText(wcSet);
 let wcOn = null;                           // the last painted effective round (null = nothing painted yet)
 function wcPaint() {
   wrzPaint();
@@ -17203,9 +17219,9 @@ function wcCtl() {
     closeMenu();
     const m = document.createElement("div");
     m.className = "ctxmenu"; m.dataset.menu = "wincorner";
-    for (const [k, label] of WC_MODES) {
+    for (const [k] of WC_MODES) {
       const it = document.createElement("div");
-      it.textContent = label;
+      it.textContent = wcText(k);
       it.onmousedown = e => e.stopPropagation();
       it.onclick = e => {
         e.stopPropagation(); closeMenu();
@@ -17437,6 +17453,16 @@ if (window.I18N) I18N.onChange(() => {
   if (nav) nav.dataset.built = "0";
   if (settingsOpen && SMODEL) { buildSettingsNav(); showSettingsPage(sPane); }
   stRetr();                       // #566: the status bar counts (static chrome: I18N.apply, data-i18n*)
+  for (const [id, key, en] of [["cvribbonbtn", "ui-ribbon-canvas", "Create new canvas"],
+                               ["wsmribbonbtn", "ui-ribbon-workspaces", "Manage workspace layouts"],
+                               ["exribbonbtn", "excal-cmd-create", "Create new drawing"],
+                               ["arribbonbtn", "ui-ribbon-audio", "Start/stop recording"],
+                               ["dnribbonbtn", "ui-ribbon-daily", "Open today's daily note"]]) {
+    const btn = document.getElementById(id);
+    if (btn) { const s = chT(key, en); btn.title = s; btn.setAttribute("aria-label", s); }
+  }
+  const arind = document.getElementById("arstatus");
+  if (arind) { arind.textContent = chT("ui-recording", "Recording"); arind.title = chT("ui-recording-stop", "Stop recording"); }
   updateTitle();
   if (treeSig) refreshTree();     // #626: the explorer name order follows the UI language's collation
 });
@@ -17490,7 +17516,7 @@ function openSnipMenu(anchor) {
     // absent snippets/ is Obsidian's silent normal (T0): an empty menu entry,
     // deliberately not a notice and not a directory-creating button (yet)
     const it = document.createElement("div");
-    it.textContent = "(no snippets)";
+    it.textContent = I18N.tk("set-appearance-css-snippets-none", "(no snippets)");
     m.appendChild(it);
   }
   for (const label of vaultSnips) {
@@ -17547,7 +17573,7 @@ function sctl(r) {                            // the control cell for one row, o
   const d = document.createElement("div");
   d.className = "sctl " + r.control;
   const parts = (t, cls) => t.split(" / ").forEach(p => {
-    const s = document.createElement("span"); s.className = cls; s.textContent = p; d.appendChild(s);
+    const s = document.createElement("span"); s.className = cls; s.textContent = sValT(r, p); d.appendChild(s);
   });
   switch (r.control) {
     case "none": return null;                 // Obsidian shows label + description and nothing else
@@ -17555,9 +17581,11 @@ function sctl(r) {                            // the control cell for one row, o
       if (/^on\b/.test(v)) d.classList.add("on");       // "on", "on + gear + plus", ...
       d.appendChild(document.createElement("i"));       // the knob
       break;
-    case "dropdown": case "text": case "list":
-      d.textContent = v.length > 48 ? v.slice(0, 47) + "…" : v;
+    case "dropdown": case "text": case "list": {
+      const vt = sValT(r, v);
+      d.textContent = vt.length > 48 ? vt.slice(0, 47) + "…" : vt;
       break;
+    }
     case "color": {
       const sw = document.createElement("span"); sw.className = "sw";
       d.appendChild(sw); d.appendChild(document.createTextNode(v.replace(" + reset", "")));
@@ -17658,7 +17686,7 @@ function buildSettingsRows(pg, rows, pane) {
     card.appendChild(row);
   }
 }
-const HKCHIPS = [["all", "All"], ["assigned", "Assigned"], ["mine", "Assigned by me"], ["unassigned", "Unassigned"]];
+const HKCHIPS = [["all", "hk-all", "All"], ["assigned", "hk-assigned", "Assigned"], ["mine", "hk-mine", "Assigned by me"], ["unassigned", "hk-unassigned", "Unassigned"]];
 function hkRows() {                          // fuzzy filter AND active chip
   const q = ($("hkfilter") ? $("hkfilter").value : "").trim();
   const conf = hkConflicts();
@@ -17685,13 +17713,13 @@ function renderHk() {
   const chips = $("hkchips"); chips.innerHTML = "";
   if (confIds.size) {
     const d = document.createElement("span"); d.className = "hkchip conf" + (hkChip === "conflicts" ? " sel" : "");
-    d.textContent = "Conflicts " + confIds.size;
+    d.textContent = chT("hk-conflicts", "Conflicts " + confIds.size, { count: String(confIds.size) });
     d.onclick = () => { hkChip = "conflicts"; $("hkfilter").value = ""; renderHk(); };
     chips.appendChild(d);
   }
-  for (const [k, l] of HKCHIPS) {
+  for (const [k, id, en] of HKCHIPS) {
     const d = document.createElement("span"); d.className = "hkchip" + (hkChip === k ? " sel" : "");
-    d.textContent = l;
+    d.textContent = chT(id, en);
     d.onclick = () => { hkChip = k; renderHk(); };
     chips.appendChild(d);
   }
@@ -17703,23 +17731,23 @@ function renderHk() {
     const nm = document.createElement("span"); nm.className = "hkname"; nm.textContent = c.name;
     const keys = document.createElement("span"); keys.className = "hkkeys";
     if (hkRec === c.id) {
-      const k = document.createElement("span"); k.className = "hkkey rec"; k.textContent = "Press hotkey...";
+      const k = document.createElement("span"); k.className = "hkkey rec"; k.textContent = chT("hk-press", "Press hotkey...");
       keys.appendChild(k);
     } else if (!chs.length) {
-      const k = document.createElement("span"); k.className = "hkkey blank"; k.textContent = "Blank";
+      const k = document.createElement("span"); k.className = "hkkey blank"; k.textContent = chT("hk-blank", "Blank");
       keys.appendChild(k);
     } else for (const ch of chs) {
       const k = document.createElement("span"); k.className = "hkkey" + (conf[ch] ? " conf" : "");
       k.textContent = chordLabel(ch);
-      const x = document.createElement("span"); x.className = "hkx"; x.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>'; x.title = "Remove";   // BESPOKE glyph (not Lucide), drawn for this app
+      const x = document.createElement("span"); x.className = "hkx"; x.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>'; x.title = chT("menu-remove", "Remove");   // BESPOKE glyph (not Lucide), drawn for this app
       x.onclick = () => { hkSet(c, chs.filter(y => y !== ch)); renderHk(); };
       k.appendChild(x);
       keys.appendChild(k);
     }
-    const rs = document.createElement("button"); rs.className = "hkbtn hkrestore"; rs.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v3h3"/></svg>'; rs.title = "Restore default";   // BESPOKE glyph (not Lucide), drawn for this app
+    const rs = document.createElement("button"); rs.className = "hkbtn hkrestore"; rs.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v3h3"/></svg>'; rs.title = chT("canvas-set-restore", "Restore default");   // BESPOKE glyph (not Lucide), drawn for this app
     rs.style.visibility = c.id in hkUser ? "visible" : "hidden";
     rs.onclick = () => { delete hkUser[c.id]; hkSave(); renderHk(); };
-    const add = document.createElement("button"); add.className = "hkbtn hkadd"; add.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v6M5 8h6"/></svg>'; add.title = "Customize this command";   // BESPOKE glyph (not Lucide), drawn for this app
+    const add = document.createElement("button"); add.className = "hkbtn hkadd"; add.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 5v6M5 8h6"/></svg>'; add.title = chT("hk-customize", "Customize this command");   // BESPOKE glyph (not Lucide), drawn for this app
     add.onclick = () => { hkRec = hkRec === c.id ? null : c.id; renderHk(); };
     row.append(nm, keys, rs, add);
     list.appendChild(row);

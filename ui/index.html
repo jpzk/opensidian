@@ -63,7 +63,7 @@
   </div>
   <div id="pane-bm" class="spane" hidden>
     <!-- bmcollbtn: Obsidian's bookmarks header (docs/recon-bmcollbtn, notes/stock.md): ONE row of 4 visible icons, centred, 32 px pitch — [Bookmark the active tab...], [New group], Collapse/Expand all, [Show search filter]. The toggle is the 3rd VISIBLE icon, as in stock. -->
-    <div id="bmbar" class="hbar"><button id="bmaddbtn" title="Bookmark the active tab..." data-i18n-title="ui-bm-add"><svg data-lucide="bookmark-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><button id="bmgrpbtn" title="New group"><svg data-lucide="folder-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><button id="bmcabtn" class="cabtn" title="Collapse all"></button><button id="bmfltbtn" aria-disabled="true" title="Show search filter (not available yet: the bookmarks pane has no filter)"><svg data-lucide="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button></div>
+    <div id="bmbar" class="hbar"><button id="bmaddbtn" title="Bookmark the active tab..." data-i18n-title="ui-bm-add"><svg data-lucide="bookmark-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><button id="bmgrpbtn" title="New group" data-i18n-title="menu-new-group"><svg data-lucide="folder-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><button id="bmcabtn" class="cabtn" title="Collapse all"></button><button id="bmfltbtn" aria-disabled="true" title="Show search filter (not available yet: the bookmarks pane has no filter)" data-i18n-title="ui-bm-filter"><svg data-lucide="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button></div>
     <div id="bmlist"></div>
   </div>
   <!-- settings-gear (#29): the vault bar = the vault switcher + a Settings gear on its right (lucide "settings" glyph, drawn by main.js svgIcon — #130 one source). The name flexes and ellipsizes; the gear never moves or shrinks. -->
@@ -162,12 +162,12 @@
      are NOT rewritten, they go faded (R24.9), and this dialog is the only
      place the user is told before the fact. -->
 <div id="delbox" hidden><div id="delcard" class="modal">
-  <div id="deltitle">Delete file</div>
+  <div id="deltitle" data-i18n="menu-delete-file">Delete file</div>
   <div id="delq"></div>
   <div id="delsay"></div>
   <div id="delbtns">
-    <button id="del-no" class="mod-cancel">Cancel</button>
-    <button id="del-yes" class="mod-cta mod-destructive">Delete</button>
+    <button id="del-no" class="mod-cancel" data-i18n="tpl-cancel">Cancel</button>
+    <button id="del-yes" class="mod-cta mod-destructive" data-i18n="menu-delete">Delete</button>
   </div>
 </div></div>
 <!-- R4X.7 "Edit bookmark" — Obsidian's route for moving a bookmark BETWEEN groups

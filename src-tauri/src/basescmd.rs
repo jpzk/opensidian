@@ -382,17 +382,26 @@ pub fn list(root: &Path) -> Vec<String> {
 
 /// bases_create (BASES-UI-1..4): a new EMPTY `.base` (0 bytes: one table
 /// view, `file name` column, all vault files — FMT-2) in `folder` ("" = vault
-/// root), named `Untitled.base`, else the first free `Untitled N.base`.
+/// root), named `<stem>.base`, else the first free `<stem> N.base`.
 /// Created O_EXCL|O_NOFOLLOW through vaultfs, so an existing entry (a
 /// symlink included) is never overwritten; the folder must exist.
 pub fn create(root: &Path, folder: &str) -> Result<String, String> {
+    create_named(root, folder, "Untitled")
+}
+
+/// Like `create`, with the untitled stem from the active language. A stem that
+/// is empty or carries a path separator, NUL, control character or leading dot
+/// falls back to "Untitled" so a translation can never escape the folder.
+pub fn create_named(root: &Path, folder: &str, stem: &str) -> Result<String, String> {
     let dir = folder.trim_matches('/');
     if !dir.is_empty() && dir.split('/').any(|s| s.is_empty() || s == "." || s == ".." || s.starts_with('.') || s.contains('\\') || s.contains('\0')) {
         return Err(format!("not a vault folder: {folder}"));
     }
+    let stem = stem.trim();
+    let stem = if stem.is_empty() || stem == "." || stem == ".." || stem.starts_with('.') || stem.contains('/') || stem.contains('\\') || stem.contains('\0') || stem.chars().any(|c| c.is_control()) { "Untitled" } else { stem };
     let v = vaultfs::Vault::open(root).map_err(|e| e.to_string())?;
     for i in 0..1000 {
-        let name = if i == 0 { "Untitled.base".to_string() } else { format!("Untitled {i}.base") };
+        let name = if i == 0 { format!("{stem}.base") } else { format!("{stem} {i}.base") };
         let p = if dir.is_empty() { name } else { format!("{dir}/{name}") };
         match v.create_new(Path::new(&p), false) {
             Ok(_) => return Ok(p),
@@ -1051,6 +1060,20 @@ mod tests {
         let q = query(&d, &a).unwrap();
         assert_eq!(names(&q), ["banana"]);
         assert_eq!(q["countText"], "1 result");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn bases_create_named_uses_the_localized_stem_and_refuses_unsafe_ones() {
+        let d = vault("create_named");
+        fs::create_dir_all(d.join("Projects")).unwrap();
+        assert_eq!(create_named(&d, "", "Senza titolo").unwrap(), "Senza titolo.base");
+        assert_eq!(create_named(&d, "", "Senza titolo").unwrap(), "Senza titolo 1.base");
+        assert_eq!(create_named(&d, "/Projects/", "Senza titolo").unwrap(), "Projects/Senza titolo.base");
+        for bad in ["", "  ", "../x", "a/b", ".hidden"] {
+            let got = create_named(&d, "", bad).unwrap();
+            assert!(got.starts_with("Untitled"), "stem {bad:?} got {got}");
+        }
         let _ = fs::remove_dir_all(&d);
     }
 
