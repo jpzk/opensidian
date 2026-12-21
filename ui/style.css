@@ -3360,6 +3360,11 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
    The card keeps the theme's note surface (base03 / base3); borders and text are untouched. */
 :root[data-vtheme$=":Solarized"] > body { --os-sol-deco-ribbon: #00222b; --os-sol-deco-window: #002630 }
 :root[data-vtheme$=":Solarized"] > body.theme-light { --os-sol-deco-ribbon: #e6dfce; --os-sol-deco-window: #efe8d6 }
+/* #642 light: the sidebar chips (file-browser toolbar buttons, the active sidebar tab, row hover) paint the theme's
+   base2, which the light window #efe8d6 swallows (CIEDE2000 0.71: bare icons). They take the theme's note surface
+   (base3) instead: lighter than the sidebar as before, CIEDE2000 2.94 >= the 2.42 they had. Backgrounds only, no literal. */
+:root[data-vtheme$=":Solarized"] > body.os-deco-flat.theme-light :is(#side, #rside) { --background-modifier-active-hover: var(--background-primary); --nav-item-background-hover: var(--background-primary) }
+:root[data-vtheme$=":Solarized"] > body.os-deco-flat.theme-light :is(#bar, #bmbar) { --bg-surface: var(--background-primary) }
 /* ===== #641 NEW DECORATION — the "inset panel" (jpzk/opensidian#641, mockups m1..m4).
    The ribbon, the file browser and the right sidebar stay FLAT on the window background; every editor
    pane (its tab strip, view header and content) sits on it as a ROUNDED CARD:

@@ -153,3 +153,49 @@ fn i642_solarized_surfaces_are_the_operators_exact_colours() {
         assert!(de(nr, nw) >= 1.0, "#642 {mode}: ribbon vs browser dE00 {:.3} < 1 (not distinct)", de(nr, nw));
     }
 }
+
+const CHIP_SIDE: &str = ":root[data-vtheme$=\":Solarized\"] > body.os-deco-flat.theme-light :is(#side, #rside)";
+const CHIP_BAR: &str = ":root[data-vtheme$=\":Solarized\"] > body.os-deco-flat.theme-light :is(#bar, #bmbar)";
+
+/// The sidebar chips (file-browser toolbar buttons = --bg-surface on #bar/#bmbar, the active sidebar tab =
+/// --background-modifier-active-hover, row hover = --nav-item-background-hover) all paint --background-secondary-alt,
+/// i.e. the theme's --background-primary-alt (base02 / base2), unless a Solarized rule ahead of the #641 block
+/// re-points them. With the operator's light window #efe8d6 base2 is swallowed (dE00 0.71, bare icons on da1322a3):
+/// every chip must stay LIGHTER than its sidebar, as before, and clearly apart from it (dE00 >= 2) in both modes;
+/// in light at least as far apart as on a334b3c1 (base2 on the generic flat window).
+#[test]
+fn i642_solarized_sidebar_chips_stay_visible() {
+    let css = read("../ui/style.css");
+    let at = css.find("/* ===== #641 NEW DECORATION").expect("#641 block");
+    let (pre, d) = (&css[..at], &css[at..]);
+    let theme = read("themes/Solarized/theme.css");
+    assert!(!pre.contains("Solarized\"] > body.os-deco-flat.theme-dark"), "#642: dark chips keep the theme's base02");
+    let pal = rule(pre, PAL).expect("dark palette");
+    let pal_l = rule(pre, &format!("{PAL}.theme-light")).expect("light palette");
+    let gen_l = rule(d, GEN_LIGHT).expect("#641 light mix rule");
+    for (mode, prim, alt, p, old_win) in [
+        ("dark", theme_rgb(&theme, "--base03"), theme_rgb(&theme, "--base02"), &pal, None),
+        ("light", theme_rgb(&theme, "--base3"), theme_rgb(&theme, "--base2"), &pal_l, Some(pct(&gen_l, "--os-deco-flat-mix"))),
+    ] {
+        let win = unit(hex(val(p, "--os-sol-deco-window")));
+        for (name, sel, what) in [("--bg-surface", CHIP_BAR, "file-browser toolbar buttons"),
+                                  ("--background-modifier-active-hover", CHIP_SIDE, "active sidebar tab"),
+                                  ("--nav-item-background-hover", CHIP_SIDE, "file row hover")] {
+            let over = if mode == "light" { rule(pre, sel).filter(|r| r.contains(&format!("{name}:"))) } else { None };
+            let chip = match over.as_deref().map(|r| val(r, name)) {
+                None => alt,
+                Some("var(--background-primary)") => prim,
+                Some("var(--background-primary-alt)") => alt,
+                Some(v) => panic!("#642 {mode}: {what} `{name}: {v}` must be a Solarized theme surface (no literal)"),
+            };
+            let (dn, ln, lw) = (de(chip, win), lab(chip)[0], lab(win)[0]);
+            eprintln!("{mode}: {what} chip-vs-sidebar dE00 {dn:.3} (L* {ln:.2} vs {lw:.2})");
+            assert!(ln > lw, "#642 {mode}: {what} must stay lighter than the sidebar (L* {ln:.2} vs {lw:.2})");
+            assert!(dn >= 2.0, "#642 {mode}: {what} vanish into the sidebar: chip-vs-sidebar dE00 {dn:.3} < 2");
+            if let Some(gw) = old_win {
+                let d0 = de(alt, scale(prim, gw));
+                assert!(dn >= d0, "#642 {mode}: {what} chip-vs-sidebar dE00 {dn:.3} < {d0:.3} on a334b3c1");
+            }
+        }
+    }
+}
