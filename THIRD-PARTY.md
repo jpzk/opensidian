@@ -1332,6 +1332,9 @@ of the 14 callout glyphs for server-side rendering; a cargo test parses
 `ui/icons.js` and asserts every callout path equals its entry there.
 Glyphs that are not Lucide are not in the table; they stay where they are drawn,
 each labelled `BESPOKE` in a comment.
+The Agent tab and the agent chat's new-session tile draw `sparkle` (the
+four-point star of the PR #648 mock), path data copied byte-for-byte from
+`package/icons/sparkle.svg` of the pinned tarball below (ISC).
 **Pinned version:** `lucide-static` 1.70.0, the only Lucide version in the
 tree (npm tarball `lucide-static-1.70.0.tgz`, published 2026-11-06, checked
 against npm `dist.integrity`; sha256

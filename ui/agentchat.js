@@ -125,14 +125,15 @@
 
   /* agent-ux item 1: "+" opens a NEW session at once — an empty state ("What should we work on?" +
      suggestions from the open notes) above the composer; nothing is written until the first message.
-     A new session starts in Ask first with the default model: a mode never carries over. */
+     A new session starts with the default model and in the mode Rust gave it (Settings › Agent ›
+     New chats › Default permission mode, Ask first unless set): a chat's mode never carries over. */
   async function newSession() {
     const d = new Date();
     const tm = { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds(), ms: d.getMilliseconds(), off: -d.getTimezoneOffset(), epoch_ms: d.getTime() };
     try {
       const v = await inv("agentchat_session_new", { tm });
       const s = st(v.path);
-      s.items = []; s.loaded = true; s.title = ""; s.pendTitle = ""; s.model = (defModel() || {}).name || ""; s.mode = "ask";
+      s.items = []; s.loaded = true; s.title = ""; s.pendTitle = ""; s.model = (defModel() || {}).name || ""; s.mode = String(v.mode || "ask");
       cur = v.path; view = "chat"; s.unread = false; pop = ""; renaming = false;
       paint(); focusInput();
     } catch (e) { lastErr = errStr(e); view = "list"; paint(); }
@@ -393,7 +394,7 @@
   }
   function listHead() {
     const h = el("div", "agc-head hbar");
-    h.appendChild(el("span", "agc-htitle", tr("agc-sessions", "Agent sessions")));
+    h.appendChild(el("span", "agc-htitle", tr("agc-sessions", "Sessions")));
     h.appendChild(btn("agc-new", "plus", tr("agc-new-session", "New session"), newSession));
     return h;
   }
@@ -492,7 +493,7 @@
   }
   function emptyState() {
     const d = el("div", "agc-es");
-    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("orbit"); d.appendChild(tile);
+    const tile = el("div", "agc-es-icon"); tile.innerHTML = icon("sparkle"); d.appendChild(tile);
     d.appendChild(el("div", "agc-es-title", tr("agc-es-title", "What should we work on?")));
     const vname = String(typeof vaultPath !== "undefined" && vaultPath ? vaultPath : "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
     const s = st(cur);
@@ -501,22 +502,34 @@
     const p = el("div", "agc-es-sub"), at = vname ? sub.indexOf(vname) : -1;
     if (at >= 0) { p.append(sub.slice(0, at), el("b", "", vname), sub.slice(at + vname.length)); } else p.textContent = sub;
     d.appendChild(p);
-    const n = openNotes(), sug = [];
-    if (n[0]) {
-      sug.push(["text", tr("agc-sug-summarize", "Summarize { $name }", { name: n[0] })]);
-      sug.push(["search", tr("agc-sug-related", "Find notes related to { $name }", { name: n[0] })]);
-      sug.push(["tag", tr("agc-sug-tags", "Suggest tags for { $name }", { name: n[1] || n[0] })]);
-    }
-    if (sug.length) {
-      const l = el("div", "agc-sugs");
-      for (const [ic, text] of sug) {
-        const b = el("button", "agc-sug"); b.innerHTML = icon(ic); b.appendChild(el("span", "", text.replace(/[\u2068\u2069]/g, "")));
-        b.onclick = ev => { ev.stopPropagation(); const ta = byId("agc-input"); if (ta) { ta.value = text.replace(/[\u2068\u2069]/g, ""); ta.focus(); } };
-        l.appendChild(b);
-      }
-      d.appendChild(l);
-    }
+    d.appendChild(suggestions(s));
     return d;
+  }
+  /* #648 comment 7912994098 (F5): a suggestion is a short label for a whole prompt, not a title
+     pasted into a template. With a note open: summarize it / find related notes / suggest tags for
+     it, the prompt naming the note as a [[link]] so the agent knows it is a note. With none open:
+     an overview of the vault / notes about a topic (the prompt ends where the user types the topic)
+     / notes without tags. A click FILLS the prompt box (and the draft); nothing is sent by itself. */
+  const bare = t => String(t).replace(/[\u2068\u2069]/g, "");
+  function suggestions(s) {
+    const n = (openNotes()[0] || "").replace(/[\[\]|#^]/g, ""), sug = [];
+    if (n) {
+      sug.push(["text", tr("agc-sug-summarize", "Summarize this note"), tr("agc-sugp-summarize", "Summarize [[{ $name }]] in a few bullet points.", { name: n })]);
+      sug.push(["search", tr("agc-sug-related", "Find notes related to this one"), tr("agc-sugp-related", "Find notes related to [[{ $name }]] and say in one line how each connects.", { name: n })]);
+      sug.push(["tag", tr("agc-sug-tags", "Suggest tags for this note"), tr("agc-sugp-tags", "Suggest tags for [[{ $name }]], reusing tags this vault already has.", { name: n })]);
+    } else {
+      sug.push(["text", tr("agc-sug-overview", "Give me an overview of this vault"), tr("agc-sugp-overview", "Give me a short overview of this vault: its main folders and topics.")]);
+      sug.push(["search", tr("agc-sug-topic", "Find notes about a topic"), tr("agc-sugp-topic", "Find my notes about"), " "]);   // the user types the topic after it
+      sug.push(["tag", tr("agc-sug-untagged", "Find notes without tags"), tr("agc-sugp-untagged", "Find notes that have no tags yet and suggest a few for each.")]);
+    }
+    const l = el("div", "agc-sugs");
+    for (const [ic, label, prompt, more] of sug) {
+      const b = el("button", "agc-sug"); b.innerHTML = icon(ic); b.appendChild(el("span", "", bare(label)));
+      b.dataset.prompt = bare(prompt) + (more || "");
+      b.onclick = ev => { ev.stopPropagation(); const ta = byId("agc-input"); if (ta) { ta.value = b.dataset.prompt; s.draft = ta.value; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
+      l.appendChild(b);
+    }
+    return l;
   }
 
   /* agent-ux item 7: consecutive tool calls of one model turn are ONE group ("Using N tools", open
@@ -694,7 +707,7 @@
       case "tool": {
         const d = el("details", "agc-tool" + (it.error ? " agc-terr" : "") + (it.done ? "" : " agc-trun"));
         const sm = el("summary", "agc-tsum");
-        sm.textContent = (it.done ? (it.error ? "✕ " : "✓ ") : "… ") + it.name;
+        sm.append(el("span", "agc-tst", it.done ? (it.error ? "✕" : "✓") : "…"), el("span", "agc-tname", " " + it.name));   // text stays "✓ name"; the mark is coloured (#648 mock)
         // the call's time: ticking while it runs (tickInd), its run time once done (live calls only)
         if (!it.done && it.t0) { const m = el("span", "agc-tmeta", tr("agc-tool-running-for", "running · { $text }", { text: secs(Date.now() - it.t0) })); m.dataset.t0 = String(it.t0); sm.appendChild(m); }
         else if (it.done && it.ms) sm.appendChild(el("span", "agc-tmeta", secs(it.ms)));
