@@ -269,6 +269,10 @@ fn props_model_cell_input_rules() {
                         ["yesterday", "yesterday"], ["plain", "plain"]])
     eq(set(T, "t", "text", v), "---\nt: " + w + "\n---\n", "quote " + v);
   eq(set("---\nl:\n  - a\n---\n", "l", "multitext", ["a", "no"]), "---\nl:\n  - a\n  - \"no\"\n---\n", "list item no quoted");
+  // existing items keep their lines as written (stock ce1b i=251: "- y" stays plain when items are added)
+  eq(set("---\nlst:\n  - x1\n  - y\n  - 'q'\n---\n", "lst", "multitext", ["x1", "y", "q", "line1", "y"]),
+     "---\nlst:\n  - x1\n  - y\n  - 'q'\n  - line1\n  - \"y\"\n---\n", "kept item lines, only added items emitted");
+  eq(set("---\r\nl:\r\n  - y\r\n---\r\n", "l", "multitext", ["y", "b"]), "---\r\nl:\r\n  - y\r\n  - b\r\n---\r\n", "kept item line CRLF");
   // SEM-34: numbers — YAML 1.2 core input; everything else is an inline error (no write)
   for (const [s, v] of [["12", 12], [" -3 ", -3], ["+5", 5], ["1.5", 1.5], [".5", 0.5], ["1.", 1], ["1e3", 1000], ["-0", -0], ["0x1F", 31], ["0o17", 15], ["2.5E-1", 0.25]]) {
     const r = M.input("number", s);

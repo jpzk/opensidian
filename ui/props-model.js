@@ -186,7 +186,7 @@
     }
     if (e.inline !== "") { e.why = "a multi-line value"; return; }
     let ind = null;
-    const items = [];
+    const items = [], itemRaw = [];
     for (const l of cont) {
       const m = l.t.match(ITEM_RE);
       if (!m) { e.why = "a nested value"; return; }
@@ -194,9 +194,9 @@
       else if (m[1] !== ind) { e.why = "a nested list"; return; }
       const r = scalar(m[2] || "");
       if (!r || r.v === null || typeof r.v === "object") { e.why = "a list item this editor does not rewrite faithfully"; return; }
-      items.push(r.v);
+      items.push(r.v); itemRaw.push(l.t);
     }
-    e.value = items; e.ok = true; e.itemIndent = ind;
+    e.value = items; e.ok = true; e.itemIndent = ind; e.itemRaw = itemRaw;
   }
 
   // types: {lowercase name: type}. -> the row's type (a known one, or the unknown name)
@@ -259,12 +259,22 @@
     return emitStr(v);
   }
   // the full text of an entry (all its lines, each with eol)
-  function emitEntry(keyRaw, type, value, eol, itemIndent) {
+  // old = {value: [...], raw: [line text]} of the entry's current block items: an item the new list still holds
+  // keeps its line as written ("- y" stays plain, "- 'a'" keeps its quotes) - only added items are emitted
+  function emitEntry(keyRaw, type, value, eol, itemIndent, old) {
     if (LISTY[type]) {
       const items = (Array.isArray(value) ? value : value == null || value === "" ? [] : [value]).map(String).filter(x => x !== "");
       if (!items.length) return keyRaw + ":" + eol;
       const ind = itemIndent == null ? "  " : itemIndent;
-      return keyRaw + ":" + eol + items.map(x => ind + "- " + emitStr(x) + eol).join("");
+      const used = [];
+      const line = x => {
+        if (old && Array.isArray(old.value) && old.raw) {
+          for (let i = 0; i < old.value.length; i++)
+            if (!used[i] && old.value[i] === x) { used[i] = true; return old.raw[i]; }
+        }
+        return ind + "- " + emitStr(x);
+      };
+      return keyRaw + ":" + eol + items.map(x => line(x) + eol).join("");
     }
     const s = emitVal(type, value);
     return keyRaw + ":" + (s == null ? "" : " " + s) + eol;
@@ -285,7 +295,7 @@
     // BASES-SEM-39: the value it already holds (in the type it is shown as) = no change, 0 bytes, whatever
     // spelling the file uses ("n: 1e3" set to 1000, "aliases: Nick" set to ["Nick"], "t: 'x'" set to "x")
     if (type === R.type && same(R.value, norm(type, value))) return { from: e.from, to: e.from, insert: "" };
-    const insert = emitEntry(e.keyRaw, type, value, entryEol(text, e, p), e.itemIndent);
+    const insert = emitEntry(e.keyRaw, type, value, entryEol(text, e, p), e.itemIndent, e.itemRaw ? { value: e.value, raw: e.itemRaw } : null);
     if (insert === text.slice(e.from, e.to)) return { from: e.from, to: e.from, insert: "" };
     return { from: e.from, to: e.to, insert };
   }
