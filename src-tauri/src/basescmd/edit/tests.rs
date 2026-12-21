@@ -286,3 +286,29 @@ fn bases_search_fold_diacritics() {
     assert_eq!(search_fold("cafe\u{301}"), "cafe");
     assert_eq!(search_fold("Ärger Øre"), "arger øre", "ø has no decomposition");
 }
+
+#[test]
+fn bases_filter_convert_and_formula_check() {
+    let d = vault("convert");
+    fs::write(d.join(".obsidian/types.json"), r#"{"types":{"num":"number","file":"text"}}"#).unwrap();
+    // `</>` on a structured row: its expression (picker id note.num written bare, as stock)
+    let raw = filter_convert(&d, &json!({"t": "row", "prop": "note.num", "op": "ge", "value": 5})).unwrap();
+    assert_eq!(raw, json!({"t": "raw", "expr": "num >= 5", "prop": "num"}));
+    // a reserved note key keeps its note. prefix
+    let raw = filter_convert(&d, &json!({"t": "row", "prop": "note.file", "op": "is", "value": "x"})).unwrap();
+    assert_eq!(raw["expr"], "note.file == \"x\"", "{raw}");
+    // an incomplete row converts to an empty formula row, an invalid value is an error
+    assert_eq!(filter_convert(&d, &json!({"t": "row", "prop": "num", "op": "ge", "value": null})).unwrap()["expr"], "");
+    assert!(filter_convert(&d, &json!({"t": "row", "prop": "num", "op": "ge", "value": f64::MAX})).is_err());
+    // and back: a mappable expression becomes a row (src kept), anything else stays raw
+    let row = filter_convert(&d, &json!({"t": "raw", "expr": "num >= 5", "prop": "num"})).unwrap();
+    assert_eq!(row, json!({"t": "row", "prop": "num", "type": "number", "op": "ge", "value": 5.0, "src": "num >= 5"}));
+    let keep = filter_convert(&d, &json!({"t": "raw", "expr": "num + 1 > 2", "prop": null})).unwrap();
+    assert_eq!(keep, json!({"t": "raw", "expr": "num + 1 > 2", "prop": null}));
+    // validity line: parse only
+    assert_eq!(formula_check(""), json!({"ok": true, "empty": true}));
+    assert_eq!(formula_check("x + y")["ok"], true);
+    assert_eq!(formula_check("price * (1 + tax")["ok"], false);
+    assert!(formula_check("1 +")["error"].as_str().is_some_and(|m| !m.is_empty()));
+    let _ = fs::remove_dir_all(&d);
+}

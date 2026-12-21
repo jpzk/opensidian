@@ -60,8 +60,8 @@
     const icon = n => (typeof deps.icon === "function" ? deps.icon(n) : "");
     /* P3 toolbar editors (bases-toolbar.js); absent = the P2 read-only toolbar */
     const TBF = deps.toolbar || window.__osBasesToolbar;
-    const tbx = TBF && typeof TBF.create === "function" ? TBF.create({ inv, tx, icon }) : null;
-    const LIVE = new Set(["views", "results", "sort", "group", "properties", "search"]);   // filter + new: P3 item 6
+    const tbx = TBF && typeof TBF.create === "function" ? TBF.create({ inv, tx, icon, newFolder: deps.newFolder, created: deps.created }) : null;
+    const LIVE = new Set(["views", "results", "sort", "group", "filter", "properties", "search", "new"]);
 
     class BasesView extends X.ItemView {
       constructor(leaf) {
@@ -87,8 +87,17 @@
           onScrollIdle: () => changed(),
         });
         this.buildToolbar();
+        /* BASES-UI-18: right-click on a column header opens the header menu (cells: no menu here, P4) */
+        this.tableHost.addEventListener("contextmenu", e => {
+          const td = e.target && e.target.closest ? e.target.closest(".bases-thead .bases-td") : null;
+          if (!td || !tbx) return;
+          e.preventDefault(); e.stopPropagation();
+          tbx.headerMenu(this, td.dataset.property || "", td);
+        });
         views.add(this);
       }
+      /* the formula editor panel (UI-42) for formula `name` */
+      editFormula(name) { if (tbx) tbx.editFormula(this, name); }
       getViewType() { return VIEW; }
       getDisplayText() { return this.path ? stem(this.path) : "Bases"; }
       getIcon() { return this.icon; }

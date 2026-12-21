@@ -153,7 +153,8 @@ fn json_item(j: &J, t: &Types) -> Result<Item, String> {
     let s = |k: &str| j.get(k).and_then(J::as_str);
     Ok(match s("t").unwrap_or("row") {
         "row" => {
-            let prop = s("prop").unwrap_or("").to_string();
+            // the picker sends `note.<k>` for note keys; rows use the id stock writes (bare unless reserved)
+            let prop = row_prop(s("prop").unwrap_or(""));
             let ty = t.full(&prop);
             let key = s("op").ok_or("filter row without op")?;
             let op = Op::from_key(ty, key).ok_or_else(|| format!("operator {key} is not in the {} menu", ptype_name(ty)))?;
@@ -350,6 +351,47 @@ fn view_doc(doc: &V, index: usize) -> Option<&V> {
 
 /// the filter editor's model of the base's current bytes: All views + the
 /// view at `index` (null when it does not exist), plus the operator menus
+/// a picker id as a row id: `note.<k>` -> filterui::note_id(k), others as they are
+fn row_prop(p: &str) -> String {
+    match p.strip_prefix("note.") { Some(k) => filterui::note_id(k), None => p.to_string() }
+}
+
+/// the filter editor's `</>` toggle (BASES-UI-11): a structured row as its expression (raw row), or a raw
+/// expression back as a structured row when it maps (else it stays raw). Nothing is written.
+pub fn filter_convert(root: &Path, item: &J) -> Result<J, String> {
+    let t = Types::of(root);
+    match json_item(item, &t)? {
+        Item::Row(r) => {
+            let expr = match filterui::expr_of(&r) {
+                Ok(e) => e,
+                Err(filterui::RowError::Incomplete) => String::new(),
+                Err(filterui::RowError::Invalid(m)) => return Err(m),
+            };
+            Ok(json!({"t": "raw", "expr": expr, "prop": r.prop}))
+        }
+        Item::Raw { expr, prop } => {
+            let ty = |p: &str| t.ty(p);
+            Ok(match filterui::row_of(&expr, &ty) {
+                i @ Item::Row(_) => item_json(&i, &t),
+                _ => json!({"t": "raw", "expr": expr, "prop": prop}),
+            })
+        }
+        i => Ok(item_json(&i, &t)),
+    }
+}
+
+/// the formula editor's validity line (BASES-UI-42): parses only, never evaluates. Empty = valid (stock
+/// shows `Valid formula` under the empty editor, run10-ui).
+pub fn formula_check(expr: &str) -> J {
+    if expr.trim().is_empty() {
+        return json!({"ok": true, "empty": true});
+    }
+    match opensidian_lib::bases::expr::parse::parse(expr) {
+        Ok(_) => json!({"ok": true, "empty": false}),
+        Err(e) => json!({"ok": false, "empty": false, "error": e.msg, "pos": e.pos}),
+    }
+}
+
 pub fn filter_rows(root: &Path, handle: u64, index: usize) -> Result<J, String> {
     let rel = handle_path(handle)?;
     let doc = current_doc(root, &rel)?;

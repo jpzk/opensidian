@@ -284,7 +284,8 @@ fn ident_ok(s: &str) -> bool {
     c.next().is_some_and(is_ident_start) && c.all(is_ident_char)
 }
 
-fn note_id(k: &str) -> String {
+/// the row id of note key `k`: bare, or `note.<k>` when reserved / not an identifier
+pub fn note_id(k: &str) -> String {
     if ident_ok(k) && !RESERVED.contains(&k) && !k.contains('.') { k.to_string() } else { format!("note.{k}") }
 }
 

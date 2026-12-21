@@ -453,7 +453,7 @@
         const have = new Set(c.props.filter(p => p.id.startsWith("formula.")).map(p => p.id.slice(8)));
         let n = "Untitled", k = 1; while (have.has(n)) n = "Untitled " + (++k);
         await write(v, [{ kind: "formula", name: n, expr: "" }, { kind: "addColumn", view: c.ref, id: "formula." + n }]);
-        if (typeof v.editFormula === "function") v.editFormula(n);
+        await editFormula(v, n, anchor);   // UI-42: the Edit property panel at once
       });
       const hide = menuItem("eye-off", tx("bases-hide-all", "Hide all")); acts.append(hide);
       hide.addEventListener("click", async () => { st.close(); const ops = c.order.map(id => ({ kind: "hideColumn", view: c.ref, id })); if (ops.length) await write(v, ops); });
@@ -479,7 +479,336 @@
       v.changed();
     }
 
-    const MENUS = { views: viewsMenu, results: resultsMenu, sort: sortMenu, group: groupMenu, properties: propertiesMenu };
+    /* ------------------------------------------------------------ filter editor (UI-11, 39..41, FMT-42, 44..46) */
+    const FILTER_DEBOUNCE = 700;
+    const CONJ = [["and", "All the following are true"], ["or", "Any of the following are true"], ["not", "None of the following are true"]];
+    /* a row's property as the picker id (rows carry the id stock writes: bare note keys) */
+    const selId = p => !p ? "" : (p === "file" || /^(file|formula|note)\./.test(p)) ? p : "note." + p;
+    /* the tree without UI-only rows: no property / no operator (FMT-46: an empty row or group writes nothing) */
+    function prune(g) {
+      const items = [];
+      for (const it of g.items || []) {
+        if (it.t === "group") { const s = prune(it); if (s.items.length) items.push(s); }
+        else if (it.t === "row") { if (it.prop && it.op) items.push({ t: "row", prop: it.prop, op: it.op, value: it.value == null ? null : it.value, src: it.src == null ? null : it.src }); }
+        else if (it.t === "raw") { if (String(it.expr || "").trim()) items.push({ t: "raw", expr: it.expr, prop: it.prop == null ? null : it.prop }); }
+        else items.push(it);
+      }
+      const out = { t: "group", conj: g.conj || "and", items };
+      if (g.bare != null) out.bare = !!g.bare;
+      return out;
+    }
+    async function filterMenu(v, anchor) {
+      const c = await conf(v);
+      const fr = await inv("bases_filter_rows", { handle: v.handle, index: c.viewIx });
+      const st = popMenu(v, anchor, "filter", tx("bases-tb-filter", "Filter"));
+      const menus = (fr && fr.menus) || {};
+      const fprops = [{ id: "file", name: "file", type: "file" }].concat(c.props);
+      const pById = new Map(fprops.map(p => [p.id, p]));
+      const opsOf = ty => menus[ty] || [];
+      const opInfo = (ty, k) => opsOf(ty).find(o => o.key === k) || null;
+      const empty = () => ({ t: "group", conj: "and", items: [], bare: false });
+      const scope = (key, tree, title, collapsed) => {
+        const root = tree ? JSON.parse(JSON.stringify(tree)) : empty();
+        let sent = JSON.stringify(prune(root));
+        const save = debounced(st, FILTER_DEBOUNCE, () => {
+          const p = prune(root); const j = JSON.stringify(p); if (j === sent) return; sent = j;
+          write(v, Object.assign({ kind: "filters", scope: key, tree: p }, key === "view" ? { view: c.ref } : {}));
+        });
+        const sec = el("div", "bases-toolbar-section"); sec.dataset.scope = key;
+        const hd = el("div", "bases-toolbar-section-header" + (collapsed ? " is-collapsed" : ""));
+        const ci = ic(el("div", "tree-item-icon collapse-icon" + (collapsed ? " is-collapsed" : "")), "chevron-down");
+        const flair = el("span", "flair");
+        hd.append(ci, el("span", "", title), flair);
+        const body = el("div", "bases-toolbar-section-content"); if (collapsed) body.style.display = "none";
+        const qc = el("div", "bases-query-container"); body.append(qc);
+        sec.append(hd, body);
+        hd.addEventListener("click", () => { const on = body.style.display === "none"; body.style.display = on ? "" : "none"; hd.classList.toggle("is-collapsed", !on); ci.classList.toggle("is-collapsed", !on); st.place(); });
+        const count = g => (g.items || []).reduce((n, it) => n + (it.t === "group" ? count(it) : 1), 0);
+        const repaint = () => { qc.textContent = ""; qc.append(group(root, null)); const n = count(prune(root)); flair.textContent = n ? String(n) : ""; st.place(); };
+        const changed = () => { const n = count(prune(root)); flair.textContent = n ? String(n) : ""; save(); };
+        /* a value input per type (UI-40); none for unary operators */
+        const valueBox = (row, rhs) => {
+          rhs.textContent = "";
+          const o = opInfo(row.type, row.op);
+          if (!o || !o.value) { rhs.hidden = true; return; }
+          rhs.hidden = false;
+          let inp;
+          if (row.type === "checkbox") {
+            inp = el("input", "metadata-input-checkbox"); inp.type = "checkbox";
+            inp.checked = row.value === true; inp.indeterminate = row.value == null;
+            inp.addEventListener("change", () => { row.value = inp.checked; changed(); });
+          } else {
+            inp = el("input", "metadata-input metadata-input-" + (row.type === "number" ? "number" : row.type === "date" ? "date" : "text"));
+            inp.type = row.type === "number" ? "number" : row.type === "date" ? "date" : "text";
+            inp.placeholder = tx("bases-filter-empty", "Empty");
+            const cur = row.value;
+            inp.value = cur == null ? "" : Array.isArray(cur) ? cur.join(", ") : String(cur);
+            inp.addEventListener("input", () => {
+              const s = inp.value;
+              if (o.list) { const a = s.split(",").map(x => x.trim()).filter(Boolean); row.value = a.length ? a : null; }
+              else if (row.type === "number") row.value = s.trim() === "" || !isFinite(Number(s)) ? null : Number(s);
+              else row.value = s === "" ? null : s;
+              changed();
+            });
+          }
+          rhs.append(inp);
+        };
+        /* stock's operator change keeps the value when the arity allows (filterui Row::with_op) */
+        const withOp = (row, k) => {
+          const o = opInfo(row.type, k); row.op = k;
+          if (!o || !o.value) row.value = null;
+          else if (o.list && row.value != null && !Array.isArray(row.value)) row.value = [String(row.value)];
+          else if (!o.list && Array.isArray(row.value)) row.value = row.value.length ? row.value[0] : null;
+          if (row.type === "number" && typeof row.value === "string") row.value = isFinite(Number(row.value)) && row.value.trim() !== "" ? Number(row.value) : null;
+        };
+        const rowEl = (it, parent, i) => {
+          const r = el("div", "filter-row");
+          r.append(el("span", "conjunction", i === 0 ? tx("bases-filter-where", "where") : parent.conj === "or" || parent.conj === "not" ? tx("bases-filter-or", "or") : tx("bases-filter-and", "and")));
+          const stmt = el("div", "filter-statement"); r.append(stmt);
+          const acts = el("div", "filter-row-actions");
+          const modeB = ic(el("button", "clickable-icon filer-expression-mode-toggle"), "code-xml");
+          modeB.setAttribute("aria-label", tx("bases-filter-advanced", "Advanced filter"));
+          const delB = ic(el("button", "clickable-icon"), "trash-2");
+          delB.setAttribute("aria-label", tx("bases-filter-remove", "Remove filter"));
+          delB.addEventListener("click", () => { parent.items.splice(i, 1); repaint(); changed(); });
+          acts.append(modeB, delB);
+          const err = el("div", "filter-row-error"); err.style.display = "none";
+          if (it.t === "row") {
+            const ex = el("div", "filter-expression metadata-property");
+            const lhs = el("div", "filter-lhs-container");
+            const ps = select("filter-property-select", fprops.map(p => [p.id, p.name]), selId(it.prop), tx("bases-property-placeholder", "Property"));
+            lhs.append(ps);
+            const os = select("filter-operator", opsOf(it.type).map(o => [o.key, tx("bases-filter-op-" + o.key, o.label)]), it.op || "", tx("bases-filter-operator", "Operator"));
+            const rhs = el("div", "filter-rhs-container metadata-property-value");
+            ps.addEventListener("change", () => {
+              const p = pById.get(ps.value); if (!p) return;
+              it.prop = ps.value; it.type = p.type; it.src = null;   // Rust writes note.<k> as stock's bare id
+              if (!opInfo(it.type, it.op)) { const first = opsOf(it.type)[0]; it.op = first ? first.key : ""; it.value = null; }
+              repaint(); changed();
+            });
+            os.addEventListener("change", () => { withOp(it, os.value); valueBox(it, rhs); changed(); });
+            ex.append(lhs, os, rhs);
+            valueBox(it, rhs);
+            stmt.append(ex);
+          } else if (it.t === "raw" || it.t === "opaque") {
+            const fc = el("div", "formula-editor-container");
+            const fe = el("input", "formula-editor"); fe.type = "text"; fe.spellcheck = false;
+            if (it.t === "raw") { fe.value = it.expr || ""; fe.addEventListener("input", () => { it.expr = fe.value; changed(); }); }
+            else { fe.value = JSON.stringify(it.v); fe.readOnly = true; modeB.disabled = true; }
+            fc.append(fe); stmt.append(fc);
+          }
+          /* `</>`: row ⇄ formula (Rust maps it; a formula that is no simple row stays a formula) */
+          modeB.addEventListener("click", async () => {
+            if (it.t === "opaque") return;
+            const send = it.t === "row" ? { t: "row", prop: it.prop || "", op: it.op || (opsOf(it.type)[0] || {}).key || "is", value: it.value == null ? null : it.value, src: it.src || null } : it;
+            try { const n = await inv("bases_filter_convert", { item: send }); parent.items[i] = n; repaint(); changed(); }
+            catch (e) { err.textContent = String(e && e.message || e); err.style.display = ""; }
+          });
+          stmt.append(acts, err);
+          return r;
+        };
+        const group = (g, parent) => {
+          const ge = el("div", "filter-group");
+          const gh = el("div", "filter-group-header");
+          const cs = select("conjunction", CONJ.map(([k, en]) => [k, tx("bases-filter-conj-" + k, en)]), g.conj || "and");
+          cs.addEventListener("change", () => { g.conj = cs.value; if (g === root) root.bare = false; repaint(); changed(); });
+          const ga = el("div", "filter-group-header-actions");
+          if (parent) {
+            const del = ic(el("div", "clickable-icon"), "trash-2"); del.setAttribute("aria-label", tx("bases-filter-remove-group", "Remove filter group"));
+            del.addEventListener("click", () => { const k = parent.items.indexOf(g); if (k >= 0) parent.items.splice(k, 1); repaint(); changed(); });
+            ga.append(del);
+          }
+          gh.append(cs, ga);
+          const stm = el("div", "filter-group-statements");
+          (g.items || []).forEach((it, i) => {
+            if (it.t === "group") {
+              const r = el("div", "filter-row");
+              r.append(el("span", "conjunction", i === 0 ? tx("bases-filter-where", "where") : g.conj === "and" ? tx("bases-filter-and", "and") : tx("bases-filter-or", "or")));
+              r.append(group(it, g)); stm.append(r);
+            } else stm.append(rowEl(it, g, i));
+          });
+          const foot = el("div", "filter-group-footer");
+          const addF = el("div", "text-icon-button"); addF.append(ic(el("span", "text-button-icon"), "plus"), el("span", "text-button-label", tx("bases-add-filter", "Add filter")));
+          const addG = el("div", "text-icon-button"); addG.append(ic(el("span", "text-button-icon"), "plus"), el("span", "text-button-label", tx("bases-add-filter-group", "Add filter group")));
+          // UI-41 / FMT-46: new rows and groups are UI only until they hold a complete row
+          addF.addEventListener("click", () => { g.items = g.items || []; g.items.push({ t: "row", prop: "", type: "text", op: "", value: null, src: null }); if (g === root) root.bare = false; repaint(); });
+          addG.addEventListener("click", () => { g.items = g.items || []; g.items.push({ t: "group", conj: "and", items: [{ t: "row", prop: "", type: "text", op: "", value: null, src: null }] }); if (g === root) root.bare = false; repaint(); });
+          foot.append(addF, addG);
+          ge.append(gh, stm, foot);
+          return ge;
+        };
+        repaint();
+        return sec;
+      };
+      st.body.append(scope("global", fr && fr.global, tx("bases-filter-all-views", "All views"), true));
+      if (fr && fr.view != null) st.body.append(scope("view", fr.view, tx("bases-filter-this-view", "This view"), false));
+      st.place();
+      return st;
+    }
+
+    /* ------------------------------------------------------------ formula editor (UI-42, FMT-47) */
+    async function editFormula(v, name, anchor) {
+      const c = await conf(v);
+      anchor = anchor || (v.tbItems && v.tbItems.properties) || v.toolbar;
+      const st = popMenu(v, anchor, "properties", tx("bases-tb-properties", "Properties"));
+      const box = el("div", "bases-toolbar-menu-container"); st.body.append(box);
+      const head = el("div", "bases-toolbar-menu-container-header");
+      const back = el("div", "back-button"); back.append(ic(el("div", "back-icon"), "chevron-left"), el("div", "back-label", tx("bases-edit-property", "Edit property")));
+      const close = ic(el("div", "close-icon clickable-icon"), "x");
+      head.append(back, close); box.append(head);
+      const f = el("div", "bases-toolbar-menu-form"); box.append(f);
+      const row = (label, input) => { const r = el("div", "input-row"); if (label) { const l = el("div", "input-row-label", label); r.append(l); } const ct = el("div", "input-row-content"); ct.append(input); r.append(ct); f.append(r); return ct; };
+      let cur = name;
+      const nm = el("input"); nm.type = "text"; nm.spellcheck = false; nm.placeholder = name; nm.value = name;
+      row(null, nm);
+      const fc = el("div", "formula-editor-container");
+      const fe = el("textarea", "formula-editor"); fe.spellcheck = false; fe.rows = 2; fe.placeholder = "x + y";
+      const fm = (c.doc && c.doc.formulas) || {};
+      fe.value = fm[name] == null ? "" : String(fm[name]);
+      const stl = el("div", "formula-editor-status mod-empty"); const sic = ic(el("div", "status-icon"), "check"); const stx = el("span", "", tx("bases-formula-valid", "Valid formula"));
+      stl.append(sic, stx);
+      fc.append(fe, stl);
+      row(tx("bases-formula", "Formula"), fc);
+      let sentExpr = fe.value;
+      const check = async () => {
+        let r = null; try { r = await inv("bases_formula_check", { expr: fe.value }); } catch (_) { r = null; }
+        if (!r) return;
+        stl.classList.toggle("mod-empty", !!r.empty); stl.classList.toggle("mod-error", !r.ok);
+        sic.innerHTML = icon(r.ok ? "check" : "alert-circle");
+        stx.textContent = r.ok ? tx("bases-formula-valid", "Valid formula") : tx("bases-formula-invalid", "Invalid formula: " + r.error, { error: String(r.error) });
+      };
+      const save = debounced(st, 800, () => { if (fe.value === sentExpr) return; sentExpr = fe.value; write(v, { kind: "formula", name: cur, expr: fe.value }); });
+      let ct = 0;
+      fe.addEventListener("input", () => { save(); clearTimeout(ct); ct = setTimeout(check, 150); });
+      // rename (FMT-47): formulas key + every formula.<name> reference replaced in place
+      nm.addEventListener("change", async () => {
+        const to = nm.value.trim(); if (!to || to === cur) return;
+        save.flush();
+        if (await write(v, { kind: "renameFormula", from: cur, to })) { cur = to; nm.placeholder = to; }
+      });
+      back.addEventListener("click", () => { st.close(); propertiesMenu(v, (v.tbItems && v.tbItems.properties) || anchor); });
+      close.addEventListener("click", () => st.close());
+      check();
+      fe.focus();
+      st.place();
+      return st;
+    }
+
+    /* ------------------------------------------------------------ header context menu (UI-18, FMT-32..35, 38) */
+    const SUMMARIES = ["Average", "Empty", "Filled", "Max", "Median", "Min", "Range", "Stddev", "Sum", "Unique"];
+    const PTYPES = [["checkbox", "Checkbox"], ["date", "Date"], ["datetime", "Date & time"], ["multitext", "List"], ["number", "Number"], ["text", "Text"]];
+    async function headerMenu(v, col, anchor) {
+      if (!col || !v.handle || v.err) return null;
+      const c = await conf(v);
+      const id = c.norm(col), b = optVal(c, id), p = c.byId.get(id) || { id, name: bare(id), type: "text" };
+      const st = popMenu(v, anchor, "header", p.name);
+      const items = el("div", "bases-toolbar-items"); st.body.append(items);
+      const add = (icn, label, fn, cls) => { const it = menuItem(icn, label, cls); it.addEventListener("click", fn); items.append(it); return it; };
+      const sortOp = dir => {
+        // FMT-32: the clicked column becomes the primary sort (prepended), its old entry dropped
+        const cur = (Array.isArray(c.vdoc.sort) ? c.vdoc.sort : []).filter(s => s && s.property != null && c.norm(String(s.property)) !== id)
+          .map(s => ({ property: String(s.property), direction: s.direction === "DESC" ? "DESC" : "ASC" }));
+        return { kind: "sort", view: c.ref, sort: [{ property: b, direction: dir }].concat(cur) };
+      };
+      add("eye-off", tx("bases-hdr-hide", "Hide column"), async () => { st.close(); await write(v, { kind: "hideColumn", view: c.ref, id: col }); });
+      add("sigma", tx("bases-hdr-summarize", "Summarize..."), () => summarize());
+      add("list-tree", tx("bases-hdr-group", "Group by this property"), async () => { st.close(); await write(v, { kind: "groupBy", view: c.ref, group: { property: b, direction: "ASC" } }); });
+      add("arrow-up-narrow-wide", tx("bases-hdr-sort-asc", "Sort A → Z"), async () => { st.close(); await write(v, sortOp("ASC")); });
+      add("arrow-down-wide-narrow", tx("bases-hdr-sort-desc", "Sort Z → A"), async () => { st.close(); await write(v, sortOp("DESC")); });
+      add("pencil", tx("bases-hdr-edit", "Edit property..."), () => { if (id.startsWith("formula.")) { st.close(); editFormula(v, id.slice(8), anchor); } else editProp(); });
+      if (id.startsWith("note.")) add("chevron-right", tx("bases-hdr-type", "Property type"), () => typeList());
+      const shell = () => { st.body.textContent = ""; const box = el("div", "bases-toolbar-menu-container"); st.body.append(box); return box; };
+      /* Summarize... (FMT-32/38): the built-ins; the current one ticked; None removes the entry */
+      const summarize = () => {
+        const box = shell();
+        const list = el("div", "bases-toolbar-items"); box.append(list);
+        const curS = c.vdoc.summaries && typeof c.vdoc.summaries === "object" ? c.vdoc.summaries[b] : null;
+        for (const s of [null].concat(SUMMARIES)) {
+          const it = el("div", "suggestion-item bases-toolbar-menu-item bases-summary-menu-item" + (s === curS || (s == null && curS == null) ? " is-selected" : ""));
+          const info = el("div", "bases-toolbar-menu-item-info");
+          info.append(ic(el("div", "bases-toolbar-menu-item-info-icon"), s === curS || (s == null && curS == null) ? "check" : ""), el("div", "bases-toolbar-menu-item-name", s == null ? tx("bases-none", "None") : tx("bases-summary-" + s.toLowerCase(), s)));
+          it.append(info);
+          it.addEventListener("click", async () => { st.close(); if (s !== (curS == null ? null : String(curS))) await write(v, { kind: "summary", view: c.ref, col: b, summary: s }); });
+          list.append(it);
+        }
+        st.place();
+      };
+      /* Edit property (FMT-35): Display name -> properties.<note.id>.displayName; type for note keys */
+      const editProp = () => {
+        const box = shell();
+        const head = el("div", "bases-toolbar-menu-container-header");
+        head.append(el("div", "menu-title", tx("bases-hdr-edit-title", "Edit " + p.name, { name: p.name })));
+        box.append(head);
+        const f = el("div", "bases-toolbar-menu-form"); box.append(f);
+        const row = (label, input) => { const r = el("div", "input-row"); r.append(el("div", "input-row-label", label)); const ct = el("div", "input-row-content"); ct.append(input); r.append(ct); f.append(r); };
+        const pdoc = c.doc && c.doc.properties && c.doc.properties[id];
+        const dn = el("input"); dn.type = "text"; dn.spellcheck = false; dn.placeholder = bare(id);
+        dn.value = pdoc && pdoc.displayName != null ? String(pdoc.displayName) : "";
+        row(tx("bases-display-name", "Display name"), dn);
+        const sent = dn.value;
+        const put = () => { const val = dn.value.trim(); if (val === sent) return; write(v, { kind: "property", id, key: "displayName", value: val || null }); };
+        st.flush.push(put);
+        dn.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); st.close(); } });
+        if (id.startsWith("note.")) row(tx("bases-property-type", "Property type"), typeSelect());
+        dn.focus(); st.place();
+      };
+      /* Property type (vault-wide types.json, the Properties view's path set_prop_type) */
+      const curType = () => { const t = p.type; return t === "list" ? "multitext" : t; };
+      const setType = async ty => {
+        if (ty === curType()) return;
+        try { await inv("set_prop_type", { name: bare(id), ty }); } catch (e) { v.setNotice(tx("bases-write-error", "This change could not be saved: " + String(e && e.message || e), { error: String(e && e.message || e) })); v.changed(); return; }
+        await v.requery(true, false);
+      };
+      const typeSelect = () => { const s = select("bases-property-type", PTYPES.map(([k, en]) => [k, tx("bases-ptype-" + k, en)]), curType()); s.addEventListener("change", () => setType(s.value)); return s; };
+      const typeList = () => {
+        const box = shell(); const list = el("div", "bases-toolbar-items"); box.append(list);
+        for (const [k, en] of PTYPES) {
+          const it = menuItem(k === curType() ? "check" : "", tx("bases-ptype-" + k, en), k === curType() ? "is-selected" : "");
+          it.addEventListener("click", async () => { st.close(); await setType(k); });
+          list.append(it);
+        }
+        st.place();
+      };
+      st.place();
+      return st;
+    }
+
+    /* ------------------------------------------------------------ D-6 New (UI-15 DEVIATE, SEM-31) */
+    async function newMenu(v, anchor) {
+      const c = await conf(v);
+      let fallback = "";
+      try { if (typeof deps.newFolder === "function") fallback = String(await deps.newFolder() || ""); } catch (_) { fallback = ""; }
+      let plan = null;
+      try { plan = await inv("bases_new_item", { handle: v.handle, index: c.viewIx, name: null, fallback }); } catch (_) { plan = null; }
+      const st = popMenu(v, anchor, "new", tx("bases-new-note", "New note"));
+      const f = el("div", "bases-toolbar-menu-form bases-new-item"); st.body.append(f);
+      const r = el("div", "input-row"); r.append(el("div", "input-row-label", tx("bases-new-note", "New note")));
+      const ct = el("div", "input-row-content"); r.append(ct); f.append(r);
+      const nm = el("input"); nm.type = "text"; nm.spellcheck = false; nm.value = "Untitled"; ct.append(nm);
+      const where = el("div", "setting-item-description bases-new-folder", tx("bases-new-in", "In: " + (plan && plan.folder ? plan.folder : "/"), { folder: plan && plan.folder ? plan.folder : "/" }));
+      const err = el("div", "bases-new-error"); err.hidden = true;
+      f.append(where, err);
+      const acts = el("div", "bases-toolbar-menu-actions"); f.append(acts);
+      const ok = el("button", "mod-cta", tx("bases-new-create", "Create")); acts.append(ok);
+      // D-6: nothing exists until the name is confirmed; Escape / a click outside creates nothing
+      const go = async () => {
+        const name = nm.value.trim(); if (!name) return;
+        let res;
+        try { res = await inv("bases_new_item", { handle: v.handle, index: c.viewIx, name, fallback }); }
+        catch (e) { err.textContent = String(e && e.message || e); err.hidden = false; st.place(); return; }
+        v.created = (v.created || 0) + 1;
+        st.close();
+        try { if (typeof deps.created === "function") await deps.created(res && res.path); } catch (_) {}
+        await v.requery(true, false);
+      };
+      nm.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+      ok.addEventListener("click", go);
+      nm.focus(); nm.select();
+      st.place();
+      return st;
+    }
+
+    const MENUS = { views: viewsMenu, results: resultsMenu, sort: sortMenu, group: groupMenu, filter: filterMenu, properties: propertiesMenu, new: newMenu };
     /* a toolbar item was clicked: toggle its menu */
     async function onItem(v, kind, anchor) {
       if (open && open.anchor === anchor) { closeMenu(); return; }
@@ -489,7 +818,11 @@
       try { await f(v, anchor, { popMenu, write, conf, menuItem, section, select, searchBox, debounced, propOpts, fold }); }
       catch (e) { console.error("[bases] menu " + kind + ":", e); }
     }
-    return { onItem, closeMenu, openMenu: () => open && { kind: open.kind, dom: open.dom }, fold, write, conf };
+    return {
+      onItem, closeMenu, openMenu: () => open && { kind: open.kind, dom: open.dom }, fold, write, conf,
+      editFormula: (v, name, anchor) => editFormula(v, name, anchor).catch(e => console.error("[bases] formula editor:", e)),
+      headerMenu: (v, col, anchor) => headerMenu(v, col, anchor).catch(e => console.error("[bases] header menu:", e)),
+    };
   }
   Object.defineProperty(window, "__osBasesToolbar", { configurable: true, enumerable: false, writable: false, value: { create } });
 })();
