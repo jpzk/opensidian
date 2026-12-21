@@ -354,7 +354,7 @@
     const core = CORE_SPLIT.order(coreInfo());
     for (const c of core) {
       const cid = c.id, p = c.p, name = c.name, desc = c.desc, on = c.on;
-      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "audio-recorder" || cid === "bases" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : on ? p.disable() : p.enable())));
+      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "bases" ? setCoreOn(cid, !on) : cid === "audio-recorder" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : on ? p.disable() : p.enable())));
       t.dataset.core = cid;
       const ctls = [t];
       const pid = on ? c.pane : null;   // stock: the gear only while the core plugin is on, and only if it has options
@@ -597,13 +597,13 @@
   /* goal bases-p2: the core-plugins.json key of a core plugin when it is not its id. Bases = "os-bases": stock writes
      "bases": true by default, which must not turn on our UI before the operator does (feature flag until P5) */
   const CORE_KEY = { bases: "os-bases" };
-  async function setCoreOn(id, on) {
+  async function setCoreOn(cid, on) {
     coreGen++;
-    const ip = host.app.internalPlugins, p = ip && ip.plugins && ip.plugins[id]; if (!p) return;
+    const ip = host.app.internalPlugins, p = ip && ip.plugins && ip.plugins[cid]; if (!p) return;
     await (on ? p.enable() : p.disable());
-    const key = CORE_KEY[id] || id;   // goal bases-p2: Bases persists under our own key
-    cvc.core[key] = !!on;
-    try { const v = await vinv("core-plugins", { [key]: !!on }); if (v && typeof v === "object") cvc.core = v; }
+    const id = CORE_KEY[cid] || cid;   // goal bases-p2: Bases persists under our own key
+    cvc.core[id] = !!on;
+    try { const v = await vinv("core-plugins", { [id]: !!on }); if (v && typeof v === "object") cvc.core = v; }
     catch (e) { say_("Core plugins: " + String(e && e.message || e)); }
   }
   /* boot: once main.js knows the vault (vaultPath, a bare global), read both files; a core-plugins.json
