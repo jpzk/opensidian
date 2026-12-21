@@ -3406,6 +3406,14 @@ body.os-deco-flat :is(#side, #rside) { background-color: var(--os-deco-window) }
    actions now drop to their second row (as in the mockups, actions under the tabs) once the tabs + "+" would get
    less than 160px; a pane narrower than that still clips (min() keeps R22). */
 .tabbar:not(.wfinset) > .tabs { min-width: min(160px, 100%) }
+/* operator, PR #642 comment 7907860649: where the actions WOULD wrap, hide them instead (no second row). The strip
+   is an inline-size container; below nav (48) + the 160px the tabs keep + the reading toggle (36) + the more
+   button (32) = 276px the read/edit toggle and the "..." are not drawn and the tabs + "+" keep the one row.
+   Only the plain strip: the R33 row (.wfinset) never wraps and keeps its actions. */
+.tabbar:not(.wfinset) { container: os-strip / inline-size }
+@container os-strip (max-width: 275.98px) {
+  .tabbar:not(.wfinset) > :is(.modebtn, .morebtn) { display: none }
+}
 .tab { background-color: transparent; border-inline-end-color: transparent }
 .tab:hover { color: var(--text-chrome) }
 .tab.active { background-color: var(--tab-background-active); border-radius: var(--tab-radius-active, var(--tab-radius, var(--os-deco-tab-radius) var(--os-deco-tab-radius) 0 0)) }

@@ -219,3 +219,15 @@ fn i641_vault_footer_is_a_roomy_row_without_separator() {
             "#641 footer: 48px row, no separator, gear right edge = the tree rows' right edge: {v}");
     assert!(rule(&d, "#sgear").contains("margin-inline-end: 0"), "#641 footer: the gear sits on the bar's 8px inset");
 }
+
+#[test]
+fn i641_narrow_strips_hide_the_actions_instead_of_wrapping() {
+    // operator, PR #642 comment 7907860649: "if the icons are wrapping - just hide edit/read and dot dot dot".
+    let d = deco();
+    assert!(rule(&d, ".tabbar:not(.wfinset)").contains("container: os-strip / inline-size"),
+            "#641: the plain strip is the size container the hide rule queries");
+    let i = d.find("@container os-strip (max-width: 275.98px) {").expect("#641: hide below nav 48 + tabs 160 + toggle 36 + more 32");
+    let body = &d[i..i + d[i..].find("\n}").unwrap()];
+    assert!(body.contains(".tabbar:not(.wfinset) > :is(.modebtn, .morebtn) { display: none }"),
+            "#641: the read/edit toggle and the ... are hidden, not wrapped: {body}");
+}
