@@ -970,8 +970,12 @@ mod tests {
         fs::create_dir_all(out.join("dir")).unwrap();
         fs::write(out.join("t.md"), "---\nx: 1\n---\n").unwrap();
         fs::write(out.join("dir/u.md"), "").unwrap();
-        std::os::unix::fs::symlink(out.join("t.md"), d.join("flink.md")).unwrap();
-        std::os::unix::fs::symlink(out.join("dir"), d.join("dlink")).unwrap();
+        // the links need Unix; the encoding half of the test holds without them (links are not rows)
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(out.join("t.md"), d.join("flink.md")).unwrap();
+            std::os::unix::fs::symlink(out.join("dir"), d.join("dlink")).unwrap();
+        }
         fs::write(d.join("real.md"), "").unwrap();
         fs::write(d.join("zero.md"), "").unwrap();
         fs::write(d.join("bad.md"), b"---\nx: \xff\xfe ok\n---\n").unwrap();
@@ -980,13 +984,15 @@ mod tests {
         fs::write(d.join("u16.md"), u16).unwrap();
         fs::write(d.join(".hid.md"), "").unwrap();
         fs::write(d.join(".obsidian/app.json"), "{}").unwrap();
-        fs::write(d.join("odd #^[]|%'\" name 😀.md"), "").unwrap();
+        // Windows refuses | and " in a file name
+        let odd = if cfg!(windows) { "odd #^[]%' name 😀" } else { "odd #^[]|%'\" name 😀" };
+        fs::write(d.join(format!("{odd}.md")), "").unwrap();
         fs::write(d.join("v.base"), "views:\n  - type: table\n    name: T\n    order: [file.name, x]\n").unwrap();
         let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
         let q = query(&d, &ask(h, None, 0, 100)).unwrap();
         let mut n = names(&q);
         n.sort();
-        assert_eq!(n, ["bad", "odd #^[]|%'\" name 😀", "real", "u16", "v.base", "zero"], "symlinks / dot paths are not rows (SEM-41, SEM-1)");
+        assert_eq!(n, ["bad", odd, "real", "u16", "v.base", "zero"], "symlinks / dot paths are not rows (SEM-41, SEM-1)");
         let bad = q["lines"].as_array().unwrap().iter().find(|l| l["cells"][0]["v"] == "bad").unwrap();
         assert_eq!(bad["cells"][1]["v"], "\u{fffd}\u{fffd} ok", "invalid UTF-8 → U+FFFD (SEM-42)");
         let u = q["lines"].as_array().unwrap().iter().find(|l| l["cells"][0]["v"] == "u16").unwrap();
@@ -1054,6 +1060,7 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)] // a symlink squats "Untitled 2.base", and the final listing depends on it
     #[test]
     fn bases_create_is_empty_exclusive_and_listed() {
         let d = vault("create");
