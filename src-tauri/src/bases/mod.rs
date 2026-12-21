@@ -15,6 +15,7 @@ pub mod expr;
 pub mod filterui;
 pub mod html;
 pub mod jsnum;
+pub mod kanban;
 pub mod query;
 pub mod re;
 pub mod rebase;
