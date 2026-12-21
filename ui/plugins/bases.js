@@ -319,7 +319,8 @@
         const nm = s => String(s == null ? "" : s).trim().replace(/[\[\]|;,@\/\s]+/g, "_").slice(0, 40);
         const at = e => { const r = e.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2) : ""; };
         const tb = [];
-        for (const [k, e] of Object.entries(this.tbItems || {})) { const p = at(e); if (p) tb.push(k + "@" + p); }
+        for (const [k, e] of Object.entries(this.tbItems || {})) { const p = at(e._btn || e);   // the clickable button (the item box can be wider: filter, properties)
+          if (p) tb.push(k + "@" + p); }
         const hd = [];
         for (const e of this.contentEl.querySelectorAll(".bases-thead .bases-td")) { const p = at(e); if (p) hd.push(nm(e.dataset.property || e.textContent) + "@" + p); }
         const mi = [], m = tbx && tbx.openMenu();
