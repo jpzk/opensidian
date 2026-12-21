@@ -814,9 +814,15 @@ html.os-wcomp body::before { content: ""; position: fixed; inset: 0; z-index: -1
 .trow .exren, .tab .exren { width: 100%; box-sizing: border-box; background: var(--bg-base); color: var(--text-chrome);
                border: 1px solid var(--border-focus-ring); border-radius: 3px; font: inherit; padding: 0 4px;
                outline: none; user-select: text; cursor: text }   /* #142: the field is a caret surface — not the tab/row hand it would inherit */
-.trow .tg { flex: 0 0 14px; align-self: stretch; position: relative }
-.trow .tg::before { content: ""; position: absolute; inset-inline-start: 7px; top: 0;
-                    bottom: 0; width: var(--nav-indentation-guide-width, 1px); background: var(--rule-faint) }
+.trow .tg { flex: 0 0 14px; align-self: stretch }   /* indent step only; the line is the folder's .tree-children guide below */
+/* #642 comment 7908333150: the fold guide is ONE line per open folder, drawn by its children box (.tkids.tree-children,
+   main.js sets --tree-depth = the folder row's depth) at the folder chevron's centre: row margin 8 + row padding 4 +
+   depth x 14 (.tg) + 7. Colour = the theme's own --nav-indentation-guide-color (AnuPpuccin, Minimal define it), else
+   the faint mono guide the note surface uses, so it blends with any sidebar instead of the fixed --rule-faint grey. */
+.tree-children { position: relative }
+.tree-children::before { content: ""; position: absolute; top: 0; bottom: 0; pointer-events: none;
+  inset-inline-start: calc(var(--nav-item-children-padding-start, 0px) + 19px + var(--tree-depth, 0) * 14px);
+  width: var(--nav-indentation-guide-width, 1px); background: var(--nav-indentation-guide-color, var(--indentation-guide-color)) }
 .trow .tc { flex: 0 0 16px; display: flex; align-items: center;
             justify-content: center; color: var(--nav-collapse-icon-color, var(--text-chrome-dim)) }
 .trow .tc svg { width: 10px; height: 10px; transition: var(--anim-duration-fast, transform .1s) }

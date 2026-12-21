@@ -233,3 +233,20 @@ fn i641_narrow_strips_hide_the_actions_instead_of_wrapping() {
     assert!(body.contains(".tabbar:not(.wfinset) > :is(.modebtn, .morebtn) { display: none }"),
             "#641: the read/edit toggle and the ... are hidden, not wrapped: {body}");
 }
+
+#[test]
+fn i642_fold_guide_is_one_themed_line_per_open_folder() {
+    // operator, PR #642 comment 7908333150: "for the folding use a proper class and use a color that blends well with the theme".
+    let css = ui("style.css");
+    assert!(!css.contains(".trow .tg::before"), "#642: no per-row guide segment painted in the fixed --rule-faint grey");
+    let g = rule(&css, ".tree-children::before");
+    assert!(g.contains("background: var(--nav-indentation-guide-color, var(--indentation-guide-color))"),
+            "#642: the guide takes the theme's own nav guide colour, else the faint mono guide: {g}");
+    assert!(g.contains("calc(var(--nav-item-children-padding-start, 0px) + 19px + var(--tree-depth, 0) * 14px)"),
+            "#642: the guide sits under the folder chevron centre (8 + 4 + depth x 14 + 7): {g}");
+    assert!(rule(&css, ".tree-children").contains("position: relative"), "#642: the children box anchors its guide");
+    let js = ui("main.js");
+    assert!(js.contains(r#"kids.className = "tkids tree-children" + (open ? "" : " collapsed");"#)
+            && js.contains(r#"kids.style.setProperty("--tree-depth", depth);"#),
+            "#642: every folder's children box carries the guide class and its depth");
+}

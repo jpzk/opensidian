@@ -8231,7 +8231,8 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
     row.oncontextmenu = e => folderMenu(e, full);   // goal canvas-core: New canvas in this folder
     row.addEventListener("mousedown", e => treeDragStart(e, full, true));   // cv-drop CV-100: a folder row drags onto a board (plugin drop only, never a move)
     const kids = document.createElement("div");
-    kids.className = "tkids" + (open ? "" : " collapsed");
+    kids.className = "tkids tree-children" + (open ? "" : " collapsed");
+    kids.style.setProperty("--tree-depth", depth);   // #642 7908333150: the fold guide sits under this folder's chevron (style.css .tree-children)
     kids._built = open;                         // perf/file-tree: file rows on the first expand (treeBuildKids)
     row._n = node.dirs.get(d);                  // pf-tree: the folder's CURRENT node (a kept row is re-pointed)
     // #579: a folder row is a selection row too: Shift = the range (folders + files), Ctrl/Cmd = add / drop this folder
