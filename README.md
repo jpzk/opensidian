@@ -20,3 +20,8 @@ Findings: themes-FINDINGS.md.
 
 - `fix-<layout>-solarized-<light|dark>.png` (+ json): Solarized after the flat-theme fix (body.os-deco-flat). Before = `ours-<layout>-solarized-<mode>.png` above (b151b41f).
 - `fix-m1-<theme>-<mode>.png`: the m1 layout of the other themes on a334b3c1. m1 is the only layout with both sidebars and an open folder, so the requested fold guide, vault footer and narrow-strip changes show there.
+
+## #642 Solarized sidebar contrast (new-decor 7e2ba640, real build, harness i641 bdd9a262, run rN4)
+
+- `c642-<layout>-solarized-<light|dark>.png` (+ json): Solarized with the ribbon and sidebars about 30% closer to the card (CIEDE2000). Same 5 layouts and geometry as the `fix-` shots (a334b3c1).
+- `c642-ba-m2-solarized-<light|dark>.png`: m2 before (left, a334b3c1) and after (right, 7e2ba640).
