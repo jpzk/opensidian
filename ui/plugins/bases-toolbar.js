@@ -155,6 +155,9 @@
     /* picker value of a property id: file.* / formula.* as they are, note keys bare (FMT-32 writes the bare id) */
     const optVal = (c, id) => { const n = c.norm(id); return n.startsWith("note.") ? bare(n) : n; };
     const propOpts = c => c.props.map(p => [optVal(c, p.id), p.name]);
+    /* the order entry as the file writes it: the existing line when the column is shown (`- status` / `- note.status`),
+       else the picker form (FMT-32: note keys bare). The UI works on normalised ids; the writer matches lines exactly. */
+    const colId = (c, id) => { const n = c.norm(id); const raw = (Array.isArray(c.vdoc.order) ? c.vdoc.order : []).find(x => x != null && c.norm(String(x)) === n); return raw != null ? String(raw) : optVal(c, n); };
 
     /* one write; answers true when the file changed */
     async function write(v, op) {
@@ -435,7 +438,7 @@
             const on = !shown.has(id);
             if (on) shown.add(id); else shown.delete(id);
             cb.checked = on;
-            await write(v, { kind: on ? "addColumn" : "hideColumn", view: c.ref, id });
+            await write(v, { kind: on ? "addColumn" : "hideColumn", view: c.ref, id: colId(c, id) });
           };
           cb.addEventListener("change", () => { if (cb.checked !== shown.has(id)) toggle(); });   // the box already flipped itself
           info.addEventListener("click", toggle);
@@ -465,7 +468,7 @@
         await editFormula(v, n, anchor);   // UI-42: the Edit property panel at once
       });
       const hide = menuItem("eye-off", tx("bases-hide-all", "Hide all")); acts.append(hide);
-      hide.addEventListener("click", async () => { st.close(); const ops = c.order.map(id => ({ kind: "hideColumn", view: c.ref, id })); if (ops.length) await write(v, ops); });
+      hide.addEventListener("click", async () => { st.close(); const ops = c.order.map(id => ({ kind: "hideColumn", view: c.ref, id: colId(c, id) })); if (ops.length) await write(v, ops); });
       si.focus();
       st.place();
       return st;
@@ -719,7 +722,7 @@
           .map(s => ({ property: String(s.property), direction: s.direction === "DESC" ? "DESC" : "ASC" }));
         return { kind: "sort", view: c.ref, sort: [{ property: b, direction: dir }].concat(cur) };
       };
-      add("eye-off", tx("bases-hdr-hide", "Hide column"), async () => { st.close(); await write(v, { kind: "hideColumn", view: c.ref, id: col }); });
+      add("eye-off", tx("bases-hdr-hide", "Hide column"), async () => { st.close(); await write(v, { kind: "hideColumn", view: c.ref, id: colId(c, id) }); });   // FMT-34: exactly the order line as written
       add("sigma", tx("bases-hdr-summarize", "Summarize..."), () => summarize());
       add("list-tree", tx("bases-hdr-group", "Group by this property"), async () => { st.close(); await write(v, { kind: "groupBy", view: c.ref, group: { property: b, direction: "ASC" } }); });
       add("arrow-up-narrow-wide", tx("bases-hdr-sort-asc", "Sort A → Z"), async () => { st.close(); await write(v, sortOp("ASC")); });
