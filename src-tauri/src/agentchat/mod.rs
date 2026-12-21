@@ -18,7 +18,9 @@ Design and threat model: design/agent-design.md.
            args hash), the answer command, Always allow behind the native confirm
 - md.rs:    sessions as markdown in the vault: file name, format (render/parse), history for the
            model, the session list, the debounced Writer on the run's Emit seam
-- sess.rs:  the chat session commands (list, new, open, send, stop, model, delete, move)
+- pmode.rs: the per-session permission mode (Ask first / Auto edit / Read only), in-process only
+- sess.rs:  the chat session commands (list, new, open, send, stop, model, delete, move, rename,
+           mode)
 */
 pub mod cfg;
 pub mod cmds;
@@ -36,4 +38,5 @@ pub mod tools;
 pub mod perm;
 #[allow(dead_code)]
 pub mod md;
+pub mod pmode;
 pub mod sess;

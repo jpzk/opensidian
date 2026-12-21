@@ -135,6 +135,22 @@ impl Table {
         self.lock().iter().filter(|e| e.session == session && !matches!(e.state, State::Done(_))).count()
     }
 
+    /// a deleted session (agent-ux item 4): every pending request of `session` in `vault` is
+    /// removed — its nonce answers nothing any more — and its waiter is woken (= Deny, "gone").
+    /// Returns how many were dropped.
+    pub fn drop_session(&self, vault: &str, session: &str) -> usize {
+        let mut v = self.lock();
+        let before = v.len();
+        v.retain(|e| {
+            let hit = e.vault == vault && e.session == session;
+            if hit {
+                e.stop.fire();
+            }
+            !hit
+        });
+        before - v.len()
+    }
+
     /// the accepted answer's entry index, or why not
     fn find(&self, v: &[Entry], window: &str, session: &str, nonce: &str, args_hash: &str) -> Result<usize, String> {
         // MUTATION-POINT (agent-perm): the nonce match. Without it an answer reaches any
@@ -613,6 +629,26 @@ mod tests {
         s2.fire();
         assert_eq!(h1.join().unwrap(), Decision::Deny);
         assert_eq!(h2.join().unwrap(), Decision::Deny);
+    }
+
+    /// agent-ux item 4: deleting a session drops its pending nonces (they answer nothing) and
+    /// wakes the blocked call as a Deny; another session's request stays
+    #[test]
+    fn a_deleted_sessions_pending_nonces_are_dropped() {
+        let t = leak(Table::new(TTL));
+        let (h1, r1, _s1) = ask_on(t, "agent/del.md", args());
+        let (h2, r2, s2) = ask_on(t, "agent/keep.md", args());
+        let (n1, hash1) = card_of(&r1);
+        let (n2, hash2) = card_of(&r2);
+        assert_eq!(t.drop_session("other-vault", "agent/del.md"), 0, "another vault's session is not this one");
+        assert_eq!(t.drop_session("v1", "agent/del.md"), 1);
+        assert_eq!(h1.join().unwrap(), Decision::Deny, "the blocked call is woken and declined");
+        assert_eq!(t.waiting("agent/del.md"), 0);
+        assert!(t.answer("main", "agent/del.md", &n1, &hash1, Answer::AllowOnce).is_err(), "a dropped nonce answers nothing");
+        assert_eq!(t.waiting("agent/keep.md"), 1, "the other session's request stays");
+        assert_eq!(t.answer("main", "agent/keep.md", &n2, &hash2, Answer::Decline), Ok(Step::Done));
+        assert_eq!(h2.join().unwrap(), Decision::Deny);
+        drop(s2);
     }
 
     #[test]

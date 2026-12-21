@@ -20,6 +20,7 @@ On top, Agent-only:
 use super::cfg::{self, Cfg};
 use super::llm::Call;
 use super::net::Cancel;
+use super::pmode::{self, ChatMode};
 use super::run::{ToolOut, Tools};
 use crate::index::Index;
 use crate::mcp::host::{AppHost, Shared};
@@ -154,6 +155,8 @@ pub struct Ctx {
     pub cfg: Arc<dyn Fn() -> Cfg + Send + Sync>,
     pub notify: Arc<dyn Notify>,
     pub ask: Option<Ask>,
+    /// the run's session's permission mode (pmode.rs), read before every call and step
+    pub mode: Arc<dyn Fn() -> ChatMode + Send + Sync>,
 }
 
 pub struct AgentTools {
@@ -226,7 +229,8 @@ impl AgentTools {
         let sess = self.sess(session);
         let mut g = sess.lock().unwrap_or_else(|e| e.into_inner());
         let Sess { server, host } = &mut *g;
-        server.set_policy(c.policy(&self.cx.vault));
+        let mode = (self.cx.mode)();
+        server.set_policy(pmode::apply(c.policy(&self.cx.vault), mode));
         // a refused call asks inline; the run's cancel wakes a blocked ask
         let stop = Arc::new(Stop::default());
         // what the inline ask answered (None = nobody was asked)
@@ -235,6 +239,11 @@ impl AgentTools {
             let (ask, stop, session, call, args, asked) =
                 (Arc::clone(ask), Arc::clone(&stop), session.to_string(), call.clone(), args.clone(), Arc::clone(&asked));
             let hook: opensidian_mcp_core::protocol::DeniedHook = Arc::new(move |d: &DeniedCall| {
+                // Read only: a write is refused at once, never asked about inline
+                if !pmode::may_ask(mode, &d.tool) {
+                    *asked.lock().unwrap_or_else(|e| e.into_inner()) = Some(Decision::Deny);
+                    return Decision::Deny;
+                }
                 let r = ask(&Asked { session: &session, call: &call, args: &args, denied: d, stop: &stop });
                 *asked.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
                 r
@@ -259,7 +268,12 @@ impl AgentTools {
 impl Tools for AgentTools {
     fn defs(&self) -> Vec<Value> {
         let c = (self.cx.cfg)();
-        let mut v: Vec<Value> = offered(&c.policy(&self.cx.vault)).iter().filter_map(|d| super::llm::fn_schema(d)).collect();
+        let mode = (self.cx.mode)();
+        let mut v: Vec<Value> = offered(&c.policy(&self.cx.vault))
+            .iter()
+            .filter(|d| d["name"].as_str().is_some_and(|n| pmode::offers(mode, n)))
+            .filter_map(|d| super::llm::fn_schema(d))
+            .collect();
         v.push(notify_def());
         v
     }
@@ -532,8 +546,14 @@ mod tests {
             cfg: Arc::new(move || (*c).clone()),
             notify: n.clone(),
             ask,
+            mode: Arc::new(|| ChatMode::Ask),
         });
         (t, n)
+    }
+
+    fn tools_in(d: &Path, c: Cfg, ask: Option<Ask>, mode: ChatMode) -> AgentTools {
+        let (t, _) = tools(d, c, ask);
+        AgentTools { cx: Ctx { mode: Arc::new(move || mode), ..t.cx }, sessions: Mutex::new(HashMap::new()), notified: Mutex::new(HashMap::new()) }
     }
 
     fn call(name: &str, args: Value) -> Call {
@@ -663,6 +683,73 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("New.md")).unwrap(), "hello");
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&data);
+    }
+
+    /// agent-ux item 6: Read only refuses a write WITHOUT asking (even with an Edit policy) and
+    /// offers no write tool; reads still run
+    #[test]
+    fn read_only_mode_refuses_writes_without_asking_and_offers_none() {
+        let d = vault("pm-ro");
+        let asked = Arc::new(Mutex::new(0usize));
+        let a2 = Arc::clone(&asked);
+        let ask: Ask = Arc::new(move |_: &Asked| {
+            *a2.lock().unwrap() += 1;
+            Decision::AllowOnce
+        });
+        let data = d.with_extension("data");
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = Some(data.clone()));
+        let t = tools_in(&d, cfg_with("v1", json!({"served": true, "mode": "edit"}), false), Some(ask), ChatMode::ReadOnly);
+        let o = t.call("s1", &call("note_create", json!({"path": "New.md", "content": "x"})), &Cancel::new());
+        let r = t.call("s1", &call("note_read", json!({"path": "A.md"})), &Cancel::new());
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
+        assert!(o.is_error, "{}", o.content);
+        assert!(!d.join("New.md").exists(), "Read only wrote a note");
+        assert_eq!(*asked.lock().unwrap(), 0, "a write was asked about in Read only");
+        assert!(!r.is_error && r.content.contains("apples"), "{}", r.content);
+        let names: Vec<String> = t.defs().iter().map(|v| v["function"]["name"].as_str().unwrap().to_string()).collect();
+        for w in ["note_edit", "note_create", "canvas_edit"] {
+            assert!(!names.contains(&w.to_string()), "{w} offered in Read only: {names:?}");
+        }
+        assert!(names.contains(&"note_read".to_string()) && names.contains(&NOTIFY.to_string()));
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    /// agent-ux item 6: Auto edit writes without a card under a Read policy; Ask first asks
+    #[test]
+    fn auto_edit_writes_without_a_card_and_ask_first_asks() {
+        for (mode, want_asks, tag) in [(ChatMode::Auto, 0usize, "pm-auto"), (ChatMode::Ask, 1, "pm-ask")] {
+            let d = vault(tag);
+            let asked = Arc::new(Mutex::new(0usize));
+            let a2 = Arc::clone(&asked);
+            let ask: Ask = Arc::new(move |_: &Asked| {
+                *a2.lock().unwrap() += 1;
+                Decision::Deny
+            });
+            let data = d.with_extension("data");
+            crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = Some(data.clone()));
+            let t = tools_in(&d, cfg_with("v1", read_policy(), false), Some(ask), mode);
+            let o = t.call("s1", &call("note_create", json!({"path": "New.md", "content": "hi"})), &Cancel::new());
+            crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
+            assert_eq!(*asked.lock().unwrap(), want_asks, "{mode:?}");
+            assert_eq!(d.join("New.md").exists(), mode == ChatMode::Auto, "{mode:?}: {}", o.content);
+            let _ = fs::remove_dir_all(&d);
+            let _ = fs::remove_dir_all(&data);
+        }
+    }
+
+    /// agent-ux item 6: Auto edit keeps the sessions folder protection and File recovery rule
+    #[test]
+    fn auto_edit_still_refuses_the_sessions_folder_and_writes_without_recovery() {
+        let d = vault("pm-guard");
+        crate::HIST_TEST_DATA.with(|x| *x.borrow_mut() = None);
+        let t = tools_in(&d, cfg_with("v1", read_policy(), false), None, ChatMode::Auto);
+        let o = t.call("s1", &call("note_create", json!({"path": "New.md", "content": "x"})), &Cancel::new());
+        assert!(o.is_error && o.content.contains(crate::mcp::host::RECOVERY_OFF), "{}", o.content);
+        let o = t.call("s1", &call("note_create", json!({"path": "agent/x.md", "content": "x"})), &Cancel::new());
+        assert!(o.is_error && o.content.contains("sessions folder"), "{}", o.content);
+        assert!(!d.join("New.md").exists() && !d.join("agent/x.md").exists());
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// agent-live (Venice deepseek-v4-flash-0731, 3 runs): "append a line" -> the model followed

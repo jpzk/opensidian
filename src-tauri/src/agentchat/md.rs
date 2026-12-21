@@ -148,6 +148,17 @@ pub fn title_of(text: &str) -> String {
     t
 }
 
+/// a title the user typed (rename, agent-ux item 2): control characters and line breaks become
+/// spaces, runs of space collapse, trimmed, at most TITLE_MAX chars; None = nothing left. Only
+/// the frontmatter `title` changes — the file name (the start datetime) never comes from it,
+/// so no title can move the file out of the sessions folder.
+pub fn clean_title(s: &str) -> Option<String> {
+    let mapped: String = s.chars().map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}') { ' ' } else { c }).collect();
+    let t: String = mapped.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(TITLE_MAX).collect();
+    let t = t.trim().to_string();
+    (!t.is_empty()).then_some(t)
+}
+
 // ---------------------------------------------------------------- render
 
 fn one_line(s: &str) -> String {
@@ -447,7 +458,8 @@ pub fn list(files: Vec<(String, i64, String)>) -> Vec<Value> {
             let at = parse_iso(&m.updated).unwrap_or(mtime);
             let stem = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".md").to_string();
             let title = if m.title.trim().is_empty() { stem } else { m.title.clone() };
-            let row = json!({"path": path, "title": title, "updated": iso(at), "updatedSecs": at, "model": m.model, "status": m.status});
+            let messages = parse(&text).items.iter().filter(|i| matches!(i, Item::User(_) | Item::Assistant(_))).count();
+            let row = json!({"path": path, "title": title, "updated": iso(at), "updatedSecs": at, "model": m.model, "status": m.status, "messages": messages});
             (at, path, row)
         })
         .collect();
@@ -473,6 +485,11 @@ struct Book {
     /// the last item is assistant text of the current model call (deltas append to it)
     open_text: bool,
     step_text: bool,
+    /// what the run does now, for the session list (agent-ux item 3): "thinking", "writing",
+    /// "tool:<name>", "waiting", "" = not running
+    activity: String,
+    /// the session was deleted: nothing is written any more (agent-ux item 4)
+    closed: bool,
 }
 
 /// records a session's run events into its markdown file, then passes them on
@@ -496,7 +513,7 @@ fn outcome_of(ev: &Value) -> String {
 
 impl Writer {
     pub fn new(path: String, s: Session, inner: Arc<dyn Emit>, store: Arc<dyn Store>, now: Arc<dyn Fn() -> String + Send + Sync>) -> Writer {
-        let b = Book { path, s, last: None, calls: HashMap::new(), targets: HashMap::new(), open_text: false, step_text: false };
+        let b = Book { path, s, last: None, calls: HashMap::new(), targets: HashMap::new(), open_text: false, step_text: false, activity: String::new(), closed: false };
         Writer { inner, store, now, b: Mutex::new(b) }
     }
 
@@ -505,6 +522,9 @@ impl Writer {
     }
 
     fn flush(&self, b: &mut Book) {
+        if b.closed {
+            return;
+        }
         b.s.meta.updated = (self.now)();
         b.last = Some(Instant::now());
         if let Err(e) = self.store.save(&b.path, &render(&b.s)) {
@@ -531,16 +551,35 @@ impl Writer {
         self.flush(&mut b);
     }
 
-    /// change frontmatter (model switch, status) and write
+    /// change frontmatter (model switch, status, rename) and write
     pub fn meta(&self, f: impl FnOnce(&mut Meta)) {
         let mut b = self.lock();
         f(&mut b.s.meta);
         self.flush(&mut b);
     }
 
+    /// the session is being deleted: no write after this returns (a write in progress holds the
+    /// lock, so it finished before), so the file cannot come back from a late event
+    pub fn close(&self) {
+        self.lock().closed = true;
+    }
+
+    /// what the run does now (the session list's status line)
+    pub fn activity(&self) -> String {
+        self.lock().activity.clone()
+    }
+
     fn record(&self, ev: &Value) {
         let mut b = self.lock();
         let b = &mut *b;
+        match ev["kind"].as_str().unwrap_or("") {
+            "start" | "step" | "retry" | "perm_end" => b.activity = "thinking".into(),
+            "delta" => b.activity = "writing".into(),
+            "tool_call" => b.activity = format!("tool:{}", ev["name"].as_str().unwrap_or("").chars().take(64).collect::<String>()),
+            "perm" => b.activity = "waiting".into(),
+            "end" => b.activity.clear(),
+            _ => {}
+        }
         match ev["kind"].as_str().unwrap_or("") {
             "start" => {
                 b.s.meta.status = "running".into();
@@ -804,5 +843,56 @@ mod tests {
         assert_eq!(s.meta.status, "error");
         assert_eq!(s.items, vec![Item::Perm { tool: "command_run".into(), target: "".into(), outcome: "always allowed".into() }]);
         assert!(render(&s).contains("- permission: command_run — always allowed\n"));
+    }
+
+    /// agent-ux item 2: a typed title is one clean line; it can never name a path
+    #[test]
+    fn a_renamed_title_is_one_clean_capped_line() {
+        assert_eq!(clean_title("  Changed  ").as_deref(), Some("Changed"));
+        assert_eq!(clean_title("a\nb\r\nc\td").as_deref(), Some("a b c d"));
+        assert_eq!(clean_title("x\u{202e}gpj.md\u{200b}").as_deref(), Some("x gpj.md"), "bidi / zero-width out");
+        assert_eq!(clean_title(" \n\t\u{200b} "), None);
+        assert_eq!(clean_title(&"é".repeat(500)).unwrap().chars().count(), TITLE_MAX);
+        // a traversal-looking title is just text in the frontmatter, round-tripped
+        let t = clean_title("../../etc/passwd\n---\nstatus: x").unwrap();
+        let mut s = Session::default();
+        s.meta.title = t.clone();
+        let back = parse(&render(&s));
+        assert_eq!(back.meta.title, t);
+        assert_eq!(back.meta.status, "", "a title cannot inject a frontmatter key");
+    }
+
+    /// agent-ux item 3: the list row counts the messages (user + assistant sections)
+    #[test]
+    fn the_list_counts_messages() {
+        let text = render(&sample());
+        let rows = list(vec![("agent/s.md".into(), 1, text)]);
+        let n = sample().items.iter().filter(|i| matches!(i, Item::User(_) | Item::Assistant(_))).count();
+        assert!(n > 0);
+        assert_eq!(rows[0]["messages"], n);
+    }
+
+    /// agent-ux items 3 + 4: the writer reports its activity and, once closed (session deleted),
+    /// writes nothing more — a late event cannot bring the file back
+    #[test]
+    fn the_writer_tracks_activity_and_a_closed_writer_never_writes() {
+        let store = Arc::new(Mem(Mutex::new(Vec::new())));
+        let w = Writer::new("agent/z.md".into(), Session::default(), Arc::new(Rec::default()), store.clone(), Arc::new(|| "t".to_string()));
+        w.user("hi");
+        w.emit("s", json!({"kind": "start"}));
+        assert_eq!(w.activity(), "thinking");
+        w.emit("s", json!({"kind": "delta", "text": "x"}));
+        assert_eq!(w.activity(), "writing");
+        w.emit("s", json!({"kind": "tool_call", "id": "1", "name": "note_read", "args": "{}"}));
+        assert_eq!(w.activity(), "tool:note_read");
+        w.emit("s", json!({"kind": "perm", "nonce": "n"}));
+        assert_eq!(w.activity(), "waiting");
+        let n = store.0.lock().unwrap().len();
+        w.close();
+        w.emit("s", json!({"kind": "tool_result", "id": "1", "content": "r"}));
+        w.emit("s", json!({"kind": "end", "end": "cancelled"}));
+        w.meta(|m| m.title = "late".into());
+        assert_eq!(store.0.lock().unwrap().len(), n, "a closed writer wrote");
+        assert_eq!(w.activity(), "");
     }
 }

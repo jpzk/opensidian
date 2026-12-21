@@ -11,12 +11,15 @@ file's history + the new message. Events go to the window that sent; the md::Wri
 run and the window keeps the file. Nothing a session file says can grant anything: permissions
 come only from config + the inline answer (perm.rs).
 */
+use super::pmode::{self, ChatMode};
 use super::{cfg, cmds, keys, md, net, perm, run, tools};
 use crate::{vaultfs, Vault};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::time::Duration;
 
 /// a session file larger than this is not opened
 pub const FILE_MAX: u64 = 4 << 20;
@@ -28,6 +31,33 @@ static RUNS: LazyLock<Arc<run::Runs>> = LazyLock::new(|| Arc::new(run::Runs::new
 /// the runs of this process (app exit: cancel_all)
 pub fn runs() -> &'static Arc<run::Runs> {
     &RUNS
+}
+
+/// the Writer of each session's current run, (vault id, session path) -> Writer: a rename while
+/// it runs goes through it (else the next flush would undo it), a delete closes it first
+static WRITERS: LazyLock<Mutex<HashMap<(String, String), Weak<md::Writer>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn writer_of(vault: &str, rel: &str) -> Option<Arc<md::Writer>> {
+    let mut m = WRITERS.lock().unwrap_or_else(|e| e.into_inner());
+    m.retain(|_, w| w.strong_count() > 0);
+    m.get(&(vault.to_string(), rel.to_string())).and_then(Weak::upgrade)
+}
+
+/// how long a delete waits for a cancelled run to end before moving the file
+const DELETE_WAIT: Duration = Duration::from_secs(5);
+
+/// a session's status for the list (agent-ux item 3): what this process knows wins over the
+/// file (a file saying "running" with no run here = a crash or another device: idle)
+pub fn status_of(file_status: &str, running: bool, waiting: usize) -> &'static str {
+    if waiting > 0 {
+        "waiting"
+    } else if running {
+        "running"
+    } else if file_status == "error" {
+        "error"
+    } else {
+        "idle"
+    }
 }
 
 /// a session path from the page -> the vault-relative path, only as a direct `.md` child of
@@ -81,7 +111,7 @@ pub fn messages(system: &str, s: &md::Session, text: &str) -> Vec<Value> {
 }
 
 /// a session as the chat log shows it
-pub fn view(path: &str, s: &md::Session) -> Value {
+pub fn view(vault: &str, path: &str, s: &md::Session) -> Value {
     let items: Vec<Value> = s
         .items
         .iter()
@@ -93,10 +123,13 @@ pub fn view(path: &str, s: &md::Session) -> Value {
         })
         .collect();
     let m = &s.meta;
+    let running = RUNS.running().iter().any(|r| r == path);
+    let waiting = perm::table().waiting(path);
     json!({
         "path": path, "title": m.title, "created": m.created, "updated": m.updated, "model": m.model,
         "endpoint": m.endpoint, "status": m.status, "items": items,
-        "running": RUNS.running().iter().any(|r| r == path), "waiting": perm::table().waiting(path),
+        "running": running, "waiting": waiting, "state": status_of(&m.status, running, waiting),
+        "mode": pmode::modes().get(vault, path).as_str(),
     })
 }
 
@@ -160,8 +193,13 @@ pub(crate) fn agentchat_sessions(v: tauri::State<'_, Vault>) -> Result<Value, St
     let mut rows = md::list(files);
     for r in rows.iter_mut() {
         let path = r["path"].as_str().unwrap_or("").to_string();
-        r["running"] = json!(RUNS.running().contains(&path));
-        r["waiting"] = json!(perm::table().waiting(&path));
+        let running = RUNS.running().contains(&path);
+        let waiting = perm::table().waiting(&path);
+        r["running"] = json!(running);
+        r["waiting"] = json!(waiting);
+        r["state"] = json!(status_of(r["status"].as_str().unwrap_or(""), running, waiting));
+        r["activity"] = json!(if running { writer_of(&key.id, &path).map(|w| w.activity()).unwrap_or_default() } else { String::new() });
+        r["mode"] = json!(pmode::modes().get(&key.id, &path).as_str());
     }
     Ok(json!({"folder": folder, "sessions": rows}))
 }
@@ -175,7 +213,7 @@ pub(crate) fn agentchat_session_new(v: tauri::State<'_, Vault>, tm: crate::datef
     let folder = folder_of(&key);
     let stem = md::stem(&tm).ok_or("agent: bad local time")?;
     let path = md::pick(&folder, &stem, &|rel| exists(&p, rel)).ok_or("agent: no free session file name")?;
-    Ok(view(&path, &md::Session::default()))
+    Ok(view(&key.id, &path, &md::Session::default()))
 }
 
 /* Open a session: its file parsed back into the chat log (nothing in it grants anything).
@@ -186,7 +224,7 @@ pub(crate) fn agentchat_session_open(v: tauri::State<'_, Vault>, path: String) -
     cmds::require_on(&p)?;
     let rel = session_rel(&folder_of(&key), &path)?;
     let s = if exists(&p, &rel) { md::parse(&read_text(&p, &rel, FILE_MAX)?) } else { md::Session::default() };
-    Ok(view(&rel, &s))
+    Ok(view(&key.id, &rel, &s))
 }
 
 /* Send a message: the run starts in Rust (model from the whitelist, key from the keyring, prompt,
@@ -236,10 +274,15 @@ pub(crate) async fn agentchat_send(app: tauri::AppHandle, win: tauri::Window, v:
         cfg: Arc::new(move || cmds::stored(&ck)),
         notify: Arc::clone(&notify),
         ask: Some(perm::asker(perm::table(), label, key.id.clone(), Arc::clone(&emit), notify)),
+        mode: {
+            let (vid, r) = (key.id.clone(), rel.clone());
+            Arc::new(move || pmode::modes().get(&vid, &r))
+        },
     });
     let job = run::Job { session: rel.clone(), url: run::completions_url(&ep.base), key: api_key, model: m.model.clone(), messages: history_msgs, max_steps: run::MAX_STEPS };
     // claim the session before the message is written, so a second send cannot interleave
     not_running(&rel)?;
+    WRITERS.lock().unwrap_or_else(|e| e.into_inner()).insert((key.id.clone(), rel.clone()), Arc::downgrade(&writer));
     writer.user(&text);
     run::spawn(Arc::clone(&RUNS), job, Arc::new(net::Os), Arc::new(agent_tools), emit, Box::new(|_| {}))?;
     Ok(json!({"path": rel, "model": m.name, "endpoint": ep.name}))
@@ -276,17 +319,107 @@ pub(crate) fn agentchat_session_model(v: tauri::State<'_, Vault>, path: String, 
     Ok(json!({"path": rel, "model": m.name}))
 }
 
-/* Delete a session: into the vault trash (.trash/, recoverable), after the page's confirm.
-   gate: core plugin on; session_rel; refused while running; the stock delete path (delete_note_in). */
+/* Delete a session: into the vault trash (.trash/, recoverable), after the page's confirm
+   ("Delete session?"). A running session is stopped first (agent-ux item 4): its Writer is
+   closed (no later write can bring the file back), the run cancelled, its pending permission
+   nonces dropped (perm::Table::drop_session: they answer nothing any more) and its permission
+   mode forgotten; then the file goes once the run ended (bounded wait).
+   gate: core plugin on; session_rel (only a direct `.md` child of the configured sessions
+   folder); the stock delete path (delete_note_in: vaultfs, no symlink, File recovery keeps the
+   bytes). */
 #[tauri::command]
-pub(crate) fn agentchat_session_delete(v: tauri::State<'_, Vault>, path: String) -> Result<String, String> {
+pub(crate) async fn agentchat_session_delete(v: tauri::State<'_, Vault>, path: String) -> Result<String, String> {
     let (p, key) = cmds::window_vault(&v)?;
     cmds::require_on(&p)?;
     let rel = session_rel(&folder_of(&key), &path)?;
-    not_running(&rel)?;
+    if let Some(w) = writer_of(&key.id, &rel) {
+        w.close();
+    }
+    RUNS.cancel(&rel);
+    let dropped = perm::table().drop_session(&key.id, &rel);
+    pmode::modes().drop_session(&key.id, &rel);
+    if dropped > 0 {
+        eprintln!("[agentchat] delete {rel}: {dropped} pending permission request(s) dropped");
+    }
+    let r2 = rel.clone();
+    let ended = tauri::async_runtime::spawn_blocking(move || {
+        let t0 = std::time::Instant::now();
+        while RUNS.running().contains(&r2) {
+            if t0.elapsed() >= DELETE_WAIT {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        true
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if !ended {
+        return Err("agent: the session did not stop in time; try again".into());
+    }
     let name = rel.trim_end_matches(".md");
     let mut ix = v.index.lock().unwrap_or_else(|e| e.into_inner());
     crate::delete_note_in(&p, &mut ix, name)
+}
+
+/* Rename a session (agent-ux item 2): only the frontmatter `title` changes — the file keeps its
+   name and folder (the start datetime), so no title can move or create a file anywhere. The
+   title is cleaned (md::clean_title: one line, no control/bidi chars, capped). A running session
+   is renamed through its Writer (else its next write would undo it).
+   gate: core plugin on; session_rel; the file must exist; vaultfs read + atomic replace. */
+#[tauri::command]
+pub(crate) fn agentchat_session_rename(v: tauri::State<'_, Vault>, path: String, title: String) -> Result<Value, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let rel = session_rel(&folder_of(&key), &path)?;
+    let t = md::clean_title(&title).ok_or("agent: a session name cannot be empty")?;
+    if let Some(w) = writer_of(&key.id, &rel) {
+        let t2 = t.clone();
+        w.meta(move |m| m.title = t2);
+        return Ok(json!({"path": rel, "title": t}));
+    }
+    if !exists(&p, &rel) {
+        return Err("agent: send a first message before naming the session".into());
+    }
+    let mut s = md::parse(&read_text(&p, &rel, FILE_MAX)?);
+    s.meta.title = t.clone();
+    s.meta.updated = md::now_iso();
+    md::Store::save(&VaultStore { root: p.clone() }, &rel, &md::render(&s))?;
+    Ok(json!({"path": rel, "title": t}))
+}
+
+const HEAD_AUTO: &str = "Let the Agent edit notes without asking in this session?";
+
+/// the native window's lines for Auto edit
+pub fn auto_lines(rel: &str) -> Vec<String> {
+    vec![
+        format!("Session: {rel}"),
+        "Auto edit: the Agent creates and edits notes in this session without the inline card.".into(),
+        "File recovery keeps a snapshot before every write; the sessions folder stays protected.".into(),
+        "Calls outside the Agent's folders, tools or commands still ask first.".into(),
+        "Until you pick another mode, delete the session or restart the app.".into(),
+    ]
+}
+
+/* The session's permission mode (agent-ux item 6): ask (Ask first) / edit (Auto edit) / read
+   (Read only), per (vault, session), in this process only (pmode.rs). Switching TO Auto edit
+   widens what runs without a card, so it needs the native consent window (consent::Kind::
+   AgentChat through cmds::confirm, default Cancel) + an audit line; lowering it (revoke) needs
+   none. gate: core plugin on; session_rel; mode parsed from a fixed set; nothing is stored in
+   the session file or config, nothing a file says can set it. */
+#[tauri::command]
+pub(crate) async fn agentchat_session_mode(win: tauri::Window, v: tauri::State<'_, Vault>, path: String, mode: String) -> Result<Value, String> {
+    let (p, key) = cmds::window_vault(&v)?;
+    cmds::require_on(&p)?;
+    let rel = session_rel(&folder_of(&key), &path)?;
+    let to = ChatMode::parse(&mode).ok_or("agent: unknown permission mode")?;
+    let from = pmode::modes().get(&key.id, &rel);
+    if from.needs_consent(to) && !cmds::confirm(&win, HEAD_AUTO, &p, &auto_lines(&rel)).await? {
+        return Ok(json!({"path": rel, "mode": from.as_str(), "cancelled": true}));
+    }
+    pmode::modes().set(&key.id, &rel, to);
+    eprintln!("[agentchat] mode {} {rel}: {} -> {}", key.id, from.as_str(), to.as_str());
+    Ok(json!({"path": rel, "mode": to.as_str()}))
 }
 
 /* After the sessions folder changed: move the old folder's session files into the new one (the
@@ -396,7 +529,40 @@ mod tests {
             assert!(head.contains("cmds::require_on(&p)?;"), "{name} must check the core plugin switch");
             n += 1;
         }
-        assert_eq!(n, 8);
+        assert_eq!(n, 10);
         assert!(!src.contains("GrantAdd"), "no grant from a session command");
+    }
+
+    /// agent-ux item 3: the list status — this process wins over a stale file status
+    #[test]
+    fn the_list_status_is_waiting_running_error_or_idle() {
+        assert_eq!(status_of("idle", true, 1), "waiting");
+        assert_eq!(status_of("running", true, 0), "running");
+        assert_eq!(status_of("error", false, 0), "error");
+        assert_eq!(status_of("running", false, 0), "idle", "a file saying running with no run here");
+        assert_eq!(status_of("waiting", false, 0), "idle", "a file cannot fake a pending permission");
+        assert_eq!(status_of("", false, 0), "idle");
+    }
+
+    /// agent-ux items 2 + 4 + 6: the new commands keep their guards in the source
+    #[test]
+    fn rename_delete_and_mode_keep_their_guards() {
+        let all = include_str!("sess.rs");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        let body = |name: &str| {
+            let i = src.find(&format!("fn {name}(")).unwrap();
+            &src[i..i + src[i..].find("\n}\n").unwrap()]
+        };
+        let del = body("agentchat_session_delete");
+        for need in ["session_rel(", "w.close()", "RUNS.cancel(&rel)", "drop_session(&key.id, &rel)", "crate::delete_note_in("] {
+            assert!(del.contains(need), "delete lacks {need}");
+        }
+        assert!(del.find("w.close()").unwrap() < del.find("crate::delete_note_in(").unwrap(), "close the writer before the file goes");
+        let ren = body("agentchat_session_rename");
+        assert!(ren.contains("session_rel(") && ren.contains("md::clean_title(") && !ren.contains("move_note_in") && !ren.contains("fs::rename"), "rename touches the title only");
+        let mode = body("agentchat_session_mode");
+        assert!(mode.contains("needs_consent(to) && !cmds::confirm("), "Auto edit needs the native consent");
+        assert!(!mode.contains("cmds::write(") && !mode.contains("Store::save"), "a mode is never stored in config or the file");
+        assert!(auto_lines("agent/x.md").iter().any(|l| l.contains("agent/x.md")));
     }
 }
