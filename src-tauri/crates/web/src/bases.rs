@@ -658,7 +658,7 @@ mod tests {
     /// create (SEM-30) plans `status: doing` in the new note
     #[test]
     fn bases_kanban_board_group_order_and_column_create() {
-        let k = "views:\n  - type: kanban\n    name: K\n    order: [file.name, title]\n    groupBy:\n      property: status\n      direction: ASC\n";
+        let k = "filters:\n  and:\n    - file.inFolder(\"KB\")\nviews:\n  - type: kanban\n    name: K\n    order: [file.name, title]\n    groupBy:\n      property: status\n      direction: ASC\n";
         let b = backend(&[("KB/a.md", "---\nstatus: todo\n---\n"), ("KB/b.md", "---\nstatus: doing\n---\n"), ("KB/c.md", "---\n---\n"), ("k.base", k)]);
         let h = call(&b, "bases_open", json!({"path": "k.base"})).unwrap()["handle"].as_u64().unwrap();
         let q = call(&b, "bases_query", json!({"handle": h, "from": 0, "to": 50, "fresh": true})).unwrap();
@@ -681,6 +681,6 @@ mod tests {
         let p = call(&b, "bases_new_item", json!({"handle": h, "index": 0, "fallback": "Inbox", "column": {"v": null}})).unwrap();
         assert_eq!(p["content"], "---\ntitle:\n---\n", "{p}");
         let p = call(&b, "bases_new_item", json!({"handle": h, "index": 0, "fallback": "Inbox", "column": null})).unwrap();
-        assert_eq!(p["folder"], "Inbox", "plain New without a column: {p}");
+        assert_eq!(p["folder"], "KB", "plain New: the file.inFolder folder: {p}");
     }
 }
