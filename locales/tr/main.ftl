@@ -1205,3 +1205,4 @@ bases-cell-conflict = Siz hücreyi düzenlerken bu not diskte değişti.
 bases-cell-keep-mine = Benimkini koru
 bases-cell-take-theirs = Onlarınkini al
 bases-cell-empty = Boş
+bases-edit-block = Bu bloğu düzenle

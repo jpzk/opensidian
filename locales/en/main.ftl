@@ -1207,3 +1207,4 @@ bases-cell-conflict = This note changed on disk while you were editing the cell.
 bases-cell-keep-mine = Keep mine
 bases-cell-take-theirs = Take theirs
 bases-cell-empty = Empty
+bases-edit-block = Edit this block

@@ -274,8 +274,8 @@ pub fn decode(j: &J, t: &Types) -> Result<EditOp, String> {
 
 /* ---------- bases_edit ---------- */
 
-fn handle_path(handle: u64) -> Result<String, String> {
-    super::lock().handles.get(&handle).map(|o| o.path.clone()).ok_or_else(|| "base handle closed".to_string())
+fn handle_path(handle: u64) -> Result<super::Src, String> {
+    super::lock().handles.get(&handle).map(|o| super::Src { rel: o.path.clone(), fence: o.fence }).ok_or_else(|| "base handle closed".to_string())
 }
 
 /// what one bases_edit did (bytes = 0: nothing written)
@@ -293,12 +293,24 @@ pub enum Outcome {
 
 /// apply `ops` to the current bytes of `rel` and write the result (atomic)
 pub fn write_ops(root: &Path, rel: &str, ops: &[EditOp]) -> Result<Outcome, String> {
-    let p = Path::new(rel);
+    write_src(root, &super::Src { rel: rel.to_string(), fence: None }, ops)
+}
+
+/// apply `ops` to the base of `src` and write the file (atomic). A fence
+/// source edits only that fence's inner lines (FMT-43, write::apply_fence):
+/// the rest of the note stays byte-identical.
+pub fn write_src(root: &Path, src: &super::Src, ops: &[EditOp]) -> Result<Outcome, String> {
+    let (rel, p) = (src.rel.as_str(), Path::new(&src.rel));
+    let max = if src.fence.is_some() { super::NOTE_MAX } else { super::BASE_MAX };
     for _ in 0..RETRIES {
-        let before = vaultfs::read(root, p, super::BASE_MAX).map_err(|e| format!("Unable to read your base file: {e}"))?;
+        let before = vaultfs::read(root, p, max).map_err(|e| format!("Unable to read your base file: {e}"))?;
         // a lossy decode would rewrite the invalid bytes: never write over them
-        let Ok(src) = std::str::from_utf8(&before) else { return Ok(Outcome::Refused("the base is not valid UTF-8".into())) };
-        let out = match write::apply(src, ops) {
+        let Ok(text) = std::str::from_utf8(&before) else { return Ok(Outcome::Refused("the base is not valid UTF-8".into())) };
+        let applied = match src.fence {
+            None => write::apply(text, ops),
+            Some(n) => write::apply_fence(text, n, ops),
+        };
+        let out = match applied {
             Ok(o) => o,
             Err(WriteError::Refused(m)) => return Ok(Outcome::Refused(m)),
             Err(WriteError::Dropped(m)) => return Ok(Outcome::Dropped(m)),
@@ -308,7 +320,7 @@ pub fn write_ops(root: &Path, rel: &str, ops: &[EditOp]) -> Result<Outcome, Stri
             return Ok(Outcome::Unchanged);
         }
         // read-before-write (D-5): the bytes we computed from must still be the file's
-        let now = vaultfs::read(root, p, super::BASE_MAX).map_err(|e| format!("Unable to read your base file: {e}"))?;
+        let now = vaultfs::read(root, p, max).map_err(|e| format!("Unable to read your base file: {e}"))?;
         if now != before {
             continue;
         }
@@ -322,12 +334,12 @@ pub fn write_ops(root: &Path, rel: &str, ops: &[EditOp]) -> Result<Outcome, Stri
 /// in order, one write). Answers {bytesWritten, refused, dropped, error, def}
 /// where def is the re-read definition (same shape as bases_open).
 pub fn edit(root: &Path, handle: u64, op: &J) -> Result<J, String> {
-    let rel = handle_path(handle)?;
+    let src = handle_path(handle)?;
     let t = Types::of(root);
     let list: Vec<&J> = match op { J::Array(a) => a.iter().collect(), o => vec![o] };
     let ops = list.into_iter().map(|o| decode(o, &t)).collect::<Result<Vec<_>, _>>()?;
-    let o = write_ops(root, &rel, &ops)?;
-    let def = super::open(root, &rel, Some(handle))?;
+    let o = write_src(root, &src, &ops)?;
+    let def = super::open_at(root, src, Some(handle))?;
     let (n, refused, dropped, error) = match o {
         Outcome::Written(n) => (n, None, None, None),
         Outcome::Unchanged => (0, None, None, None),
@@ -340,9 +352,8 @@ pub fn edit(root: &Path, handle: u64, op: &J) -> Result<J, String> {
 
 /* ---------- bases_filter_rows ---------- */
 
-fn current_doc(root: &Path, rel: &str) -> Result<V, String> {
-    let b = vaultfs::read(root, Path::new(rel), super::BASE_MAX).map_err(|e| format!("Unable to read your base file: {e}"))?;
-    semantic(&String::from_utf8_lossy(&b))
+fn current_doc(root: &Path, src: &super::Src) -> Result<V, String> {
+    semantic(&src.read(root)?)
 }
 
 fn view_doc(doc: &V, index: usize) -> Option<&V> {
@@ -486,7 +497,7 @@ pub fn conf(root: &Path, handle: u64, view: Option<&str>, tz: &str, now_ms: f64)
         all.views[ix].limit = None;
         let grouped = all.views[ix].group_by.is_some();
         let (keys, groups) = super::with_table(root, snap, tz, now_ms, |tb| {
-            let groups = if grouped { run_view(tb, &all, ix, Some(&rel), DateStyle::Locale).ok().map(|r| group_counts(&r)) } else { None };
+            let groups = if grouped { run_view(tb, &all, ix, Some(&rel.rel), DateStyle::Locale).ok().map(|r| group_counts(&r)) } else { None };
             (tb.prop_keys(), groups)
         });
         (def, ix, keys, groups)
@@ -534,7 +545,7 @@ pub fn summary_preview(root: &Path, handle: u64, view: Option<&str>, col: &str, 
         Err(e) => return Ok(json!({"items": [], "error": e.banner})),
     };
     let ix = view.and_then(|n| def.views.iter().position(|v| v.name == n)).unwrap_or(0);
-    let r = super::with_table(root, snap, tz, now_ms, |tb| summary_previews(tb, &def, ix, Some(&rel), col));
+    let r = super::with_table(root, snap, tz, now_ms, |tb| summary_previews(tb, &def, ix, Some(&rel.rel), col));
     Ok(match r {
         Ok(items) => json!({"items": items.into_iter().map(|(n, v)| json!({"name": n, "value": v})).collect::<Vec<_>>(), "error": J::Null}),
         Err(e) => json!({"items": [], "error": e}),

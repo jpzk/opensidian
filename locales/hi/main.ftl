@@ -1205,3 +1205,4 @@ bases-cell-conflict = जब आप सेल संपादित कर र�
 bases-cell-keep-mine = मेरा रखें
 bases-cell-take-theirs = उनका लें
 bases-cell-empty = खाली
+bases-edit-block = यह ब्लॉक संपादित करें

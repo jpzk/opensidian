@@ -1181,6 +1181,8 @@ mod tests {
             ("bases-cell-keep-mine", "Keep mine", &[], "tx(\"bases-cell-keep-mine\", \"Keep mine\""),
             ("bases-cell-take-theirs", "Take theirs", &[], "tx(\"bases-cell-take-theirs\", \"Take theirs\""),
             ("bases-cell-empty", "Empty", &[], "tx(\"bases-cell-empty\", \"Empty\""),
+            // P5: embeds (ui/plugins/bases.js, BASES-UI-33)
+            ("bases-edit-block", "Edit this block", &[], "tx(\"bases-edit-block\", \"Edit this block\""),
         ];
         let en_src = ftl("en").unwrap();
         let en_keys = keys(en_src).unwrap();

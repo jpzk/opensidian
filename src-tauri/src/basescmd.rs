@@ -33,7 +33,7 @@ use std::sync::{Mutex, OnceLock};
 use serde_json::{json, Value as J};
 
 use opensidian_lib::bases::expr::value::DateStyle;
-use opensidian_lib::bases::query::{count_text, run_view, Cell, FileTable, Line, Rendered, VaultFile};
+use opensidian_lib::bases::query::{count_text, run_view, Cell, Cover, FileTable, Line, Rendered, VaultFile};
 use opensidian_lib::bases::schema::{parse_base, BaseDef, BaseError};
 use crate::vaultfs;
 
@@ -227,6 +227,8 @@ struct Key {
 
 struct Open {
     path: String,
+    /// Some(n): `path` is a note and the base is its `n`th ```base fence
+    fence: Option<usize>,
     def: Result<BaseDef, BaseError>,
     def_gen: u64,
     cache: Option<(Key, Rendered, Vec<usize>)>,
@@ -261,10 +263,35 @@ fn base_rel(path: &str) -> Result<&str, String> {
     Ok(p)
 }
 
+/// where a handle's base source lives: a `.base` file, or the `nth`
+/// ```` ```base ```` fence of a note (BASES-FMT-43 / UI-32)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Src {
+    pub rel: String,
+    pub fence: Option<usize>,
+}
+
+impl Src {
+    /// the base source text (a fence: its inner lines), read through vaultfs
+    pub fn read(&self, root: &Path) -> Result<String, String> {
+        match self.fence {
+            None => vaultfs::read(root, Path::new(&self.rel), BASE_MAX).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| format!("Unable to read your base file: {e}")),
+            Some(n) => {
+                let b = vaultfs::read(root, Path::new(&self.rel), NOTE_MAX).map_err(|e| format!("Unable to read your base file: {e}"))?;
+                opensidian_lib::bases::write::fence_src(&String::from_utf8_lossy(&b), n).ok_or_else(|| format!("base block {n} not found"))
+            }
+        }
+    }
+}
+
 fn read_base(root: &Path, rel: &str) -> Result<BaseDef, BaseError> {
-    match vaultfs::read(root, Path::new(rel), BASE_MAX) {
-        Ok(b) => parse_base(&String::from_utf8_lossy(&b)),
-        Err(e) => Err(BaseError { banner: format!("Unable to read your base file: {e}"), line: 1, col: 1 }),
+    read_src(root, &Src { rel: rel.to_string(), fence: None })
+}
+
+fn read_src(root: &Path, src: &Src) -> Result<BaseDef, BaseError> {
+    match src.read(root) {
+        Ok(s) => parse_base(&s),
+        Err(banner) => Err(BaseError { banner, line: 1, col: 1 }),
     }
 }
 
@@ -290,23 +317,49 @@ fn def_json(path: &str, def: &Result<BaseDef, BaseError>) -> J {
 /// the handle, its view and the UI's scroll).
 pub fn open(root: &Path, path: &str, handle: Option<u64>) -> Result<J, String> {
     let rel = base_rel(path)?.to_string();
-    let def = read_base(root, &rel);
+    open_at(root, Src { rel, fence: None }, handle)
+}
+
+/// bases_open_src (BASES-UI-32 / FMT-43): a handle on the `nth` (0-based)
+/// ```` ```base ```` fence of the note `md`. The fence source is re-read from
+/// the note on every (re)open; `this` defaults to the host note (SEM-19) and
+/// edits write back into that fence only (D-3, write::apply_fence).
+pub fn open_src(root: &Path, md: &str, nth: usize, handle: Option<u64>) -> Result<J, String> {
+    let rel = md_rel(md)?.to_string();
+    open_at(root, Src { rel, fence: Some(nth) }, handle)
+}
+
+/// vault path of a note (relative, '/'-separated, no `..`, no dot segment)
+fn md_rel(path: &str) -> Result<&str, String> {
+    let p = path.trim_start_matches('/');
+    if p.is_empty() || p.contains(['\\', '\0']) || p.split('/').any(|s| s.is_empty() || s == "." || s == ".." || s.starts_with('.')) {
+        return Err(format!("not a vault path: {path}"));
+    }
+    if !is_md(p) {
+        return Err(format!("not a note: {path}"));
+    }
+    Ok(p)
+}
+
+fn open_at(root: &Path, src: Src, handle: Option<u64>) -> Result<J, String> {
+    let def = read_src(root, &src);
     let mut st = lock();
     let h = match handle.filter(|h| st.handles.contains_key(h)) {
         Some(h) => {
             let o = st.handles.get_mut(&h).unwrap();
-            if o.def != def {
+            if o.def != def || o.fence != src.fence || o.path != src.rel {
                 o.def_gen += 1;
                 o.cache = None;
             }
             o.def = def;
-            o.path = rel.clone();
+            o.path = src.rel;
+            o.fence = src.fence;
             h
         }
         None => {
             let h = st.next;
             st.next += 1;
-            st.handles.insert(h, Open { path: rel.clone(), def, def_gen: 0, cache: None });
+            st.handles.insert(h, Open { path: src.rel, fence: src.fence, def, def_gen: 0, cache: None });
             h
         }
     };
@@ -314,6 +367,7 @@ pub fn open(root: &Path, path: &str, handle: Option<u64>) -> Result<J, String> {
     let mut j = def_json(&o.path, &o.def);
     j["handle"] = json!(h);
     j["defGen"] = json!(o.def_gen);
+    j["fence"] = json!(o.fence);
     Ok(j)
 }
 
@@ -503,6 +557,43 @@ pub fn is_remote(src: &str) -> bool {
     }
 }
 
+/// a card cover (BASES-UI-27) as the UI draws it: {k: "img", path} (vault
+/// image, resolved by the UI's vault image resolver), {k: "img", src} (remote,
+/// only with the D-1 grant), {k: "color", v}, {k: "none"} (blank placeholder)
+/// or {k: "blocked", blocked} (remote before consent / other scheme / outside:
+/// the placeholder, no source at all, so nothing can load).
+fn cover_json(c: &Cover, remote_ok: bool) -> J {
+    match c {
+        Cover::None => json!({"k": "none"}),
+        Cover::Color(v) => json!({"k": "color", "v": v}),
+        Cover::Vault(p) => json!({"k": "img", "path": p}),
+        Cover::Src(s) => match img_source(s) {
+            Img::Web if remote_ok => json!({"k": "img", "src": s.trim()}),
+            Img::Web => json!({"k": "blocked", "blocked": "remote"}),
+            Img::Scheme => json!({"k": "blocked", "blocked": "scheme"}),
+            Img::Outside => json!({"k": "blocked", "blocked": "outside"}),
+            // a vault-looking source the vault did not resolve to an image
+            Img::Vault(_) => json!({"k": "none"}),
+        },
+    }
+}
+
+/// the cards / list settings of a view with the stock defaults filled in
+/// (BASES-UI-25: card size 200, cover, ratio 1; UI-30: bullet, no indent, ", ");
+/// `image` = the property id as written-normalised, null when unset
+fn layout_json(view: &opensidian_lib::bases::schema::View) -> J {
+    let l = &view.layout;
+    json!({
+        "image": l.image,
+        "imageFit": l.image_fit.as_deref().unwrap_or("cover"),
+        "imageAspectRatio": l.image_aspect_ratio.unwrap_or(1.0),
+        "cardSize": l.card_size.unwrap_or(200.0),
+        "markers": l.markers.as_deref().unwrap_or("bullet"),
+        "indentProperties": l.indent_properties.unwrap_or(false),
+        "separator": l.separator.as_deref().unwrap_or(", "),
+    })
+}
+
 /// the JSON window of a rendered view
 fn window_json(r: &Rendered, keep: &[usize], def: &BaseDef, view_ix: usize, from: usize, to: usize, remote_ok: bool) -> J {
     let view = &def.views[view_ix];
@@ -519,7 +610,11 @@ fn window_json(r: &Rendered, keep: &[usize], def: &BaseDef, view_ix: usize, from
         Line::Summary(c) => json!({"k": "sum", "cells": c}),
         Line::Row(p, cells) => {
             let kinds = r.kinds.get(p);
-            json!({"k": "row", "path": p, "cells": cells.iter().enumerate().map(|(ci, t)| cell_json(t, kinds.and_then(|k| k.get(ci)), remote_ok)).collect::<Vec<_>>()})
+            let mut row = json!({"k": "row", "path": p, "cells": cells.iter().enumerate().map(|(ci, t)| cell_json(t, kinds.and_then(|k| k.get(ci)), remote_ok)).collect::<Vec<_>>()});
+            if let Some(c) = r.covers.get(p) {
+                row["cover"] = cover_json(c, remote_ok);
+            }
+            row
         }
     }).collect();
     let widths: Vec<J> = r.columns.iter().map(|c| match view.column_size.iter().find(|(k, _)| k == c) {
@@ -527,7 +622,18 @@ fn window_json(r: &Rendered, keep: &[usize], def: &BaseDef, view_ix: usize, from
         None => J::Null,
     }).collect();
     let rows = body.iter().filter(|&&i| matches!(r.lines[i], Line::Row(..))).count();
+    // cards / list (goal bases-p5): the positions of the non-row lines (group headings "g", group
+    // summaries "s") of the WHOLE result, so the page lays the virtual flow out without fetching
+    // every line (O(groups)); the table has fixed-height lines and needs none
+    let marks: Vec<J> = if view.kind == "table" { Vec::new() } else {
+        body.iter().enumerate().filter_map(|(ix, &i)| match &r.lines[i] {
+            Line::Group(_) => Some(json!([ix, "g"])),
+            Line::Summary(_) => Some(json!([ix, "s"])),
+            Line::Row(..) => None,
+        }).collect()
+    };
     json!({
+        "marks": marks,
         "count": rows,
         "countText": count_text(rows),
         "headers": r.headers,
@@ -538,6 +644,7 @@ fn window_json(r: &Rendered, keep: &[usize], def: &BaseDef, view_ix: usize, from
         "from": from,
         "lines": lines,
         "footer": footer,
+        "layout": layout_json(view),
     })
 }
 
@@ -599,17 +706,6 @@ pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
     let t0 = std::time::Instant::now(); // "ms" = server time of this window (census breakdown, goal bases-p2b)
     let mut st = lock();
     let State { snaps, handles, gen: counter, .. } = &mut *st;
-    if !snaps.contains_key(root) {
-        if snaps.len() >= SNAPS_MAX {
-            snaps.clear();
-        }
-        snaps.insert(root.to_path_buf(), Snapshot::default());
-    }
-    let snap = snaps.get_mut(root).unwrap();
-    if a.fresh || snap.gen == 0 {
-        snap.refresh_if_moved(root, counter);
-    }
-    let gen = snap.gen;
     let o = handles.get_mut(&a.handle).ok_or("base handle closed")?;
     let def = match &o.def {
         Ok(d) => d.clone(),
@@ -626,17 +722,38 @@ pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
             None => (0, Some(n.to_string())),
         },
     };
-    let key = Key { gen, def_gen: o.def_gen, view: view_ix, this: a.this.map(str::to_string), search: a.search.to_string(), tz: a.tz.to_string() };
-    if o.cache.as_ref().map(|c| c.0 != key).unwrap_or(true) {
-        let this = a.this.map(str::to_string).unwrap_or_else(|| o.path.clone());
-        let r = with_table(root, snap, a.tz, a.now_ms, |t| run_view(t, &def, view_ix, Some(&this), DateStyle::Locale));
-        let r = match r {
-            Ok(r) => r,
-            Err(banner) => return Ok(json!({"error": {"banner": banner, "line": 1, "col": 1}, "view": def.views[view_ix].name, "viewIx": view_ix, "missing": missing})),
-        };
-        let keep = search_lines(&r, a.search);
-        o.cache = Some((key, r, keep));
+    let mut key = Key { gen: 0, def_gen: o.def_gen, view: view_ix, this: a.this.map(str::to_string), search: a.search.to_string(), tz: a.tz.to_string() };
+    // a scroll (not fresh) is answered from the handle's cached result of the same ask, whatever
+    // happened to the vault snapshot meanwhile (goal bases-p5: with more open vaults than
+    // SNAPS_MAX the snapshot map is cleared, and a scroll then rescanned the vault — the P2
+    // "scroll does not rescan" contract). Only a fresh query (open / vault changed) rescans.
+    let scroll_hit = !a.fresh && o.cache.as_ref().is_some_and(|c| Key { gen: c.0.gen, ..key.clone() } == c.0);
+    if scroll_hit {
+        key.gen = o.cache.as_ref().unwrap().0.gen;
+    } else {
+        if !snaps.contains_key(root) {
+            if snaps.len() >= SNAPS_MAX {
+                snaps.clear();
+            }
+            snaps.insert(root.to_path_buf(), Snapshot::default());
+        }
+        let snap = snaps.get_mut(root).unwrap();
+        if a.fresh || snap.gen == 0 {
+            snap.refresh_if_moved(root, counter);
+        }
+        key.gen = snap.gen;
+        if o.cache.as_ref().map(|c| c.0 != key).unwrap_or(true) {
+            let this = a.this.map(str::to_string).unwrap_or_else(|| o.path.clone());
+            let r = with_table(root, snap, a.tz, a.now_ms, |t| run_view(t, &def, view_ix, Some(&this), DateStyle::Locale));
+            let r = match r {
+                Ok(r) => r,
+                Err(banner) => return Ok(json!({"error": {"banner": banner, "line": 1, "col": 1}, "view": def.views[view_ix].name, "viewIx": view_ix, "missing": missing})),
+            };
+            let keep = search_lines(&r, a.search);
+            o.cache = Some((key.clone(), r, keep));
+        }
     }
+    let gen = key.gen;
     let (_, r, keep) = o.cache.as_ref().unwrap();
     let mut j = window_json(r, keep, &def, view_ix, a.from, a.to, a.remote_ok);
     j["view"] = json!(def.views[view_ix].name);
@@ -969,5 +1086,154 @@ mod tests {
         assert!(names(&q).len() >= 6, "{q}");
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&out);
+    }
+
+    /// BASES-UI-32 / FMT-43 / SEM-19: a ```base fence opens from its note; `this` is the host
+    /// note; an edit writes back into that fence only (rest of the note byte-identical, CRLF kept)
+    #[test]
+    fn bases_open_src_fence_this_and_writeback() {
+        let d = vault("p5fence");
+        fs::write(d.join("a.md"), "# a\n").unwrap();
+        let before = "intro line\r\n```js\r\nlet x = 1;\r\n```\r\n```base\r\nformulas:\r\n  me: 'this.file.basename'\r\nviews:\r\n  - type: table\r\n    name: One\r\n    order: [file.name, formula.me]\r\n```\r\ntail ~~~ text\r\n```base\r\nviews:\r\n  - type: cards\r\n    name: Two\r\n```\r\nend\r\n";
+        fs::write(d.join("host.md"), before).unwrap();
+        // a standalone base: this = the base file
+        fs::write(d.join("v.base"), "formulas:\n  me: 'this.file.basename'\nviews:\n  - type: table\n    name: V\n    order: [file.name, formula.me]\n").unwrap();
+        let o = open_src(&d, "host.md", 0, None).unwrap();
+        assert!(o["error"].is_null(), "{o}");
+        assert_eq!(o["fence"], 0);
+        assert_eq!(o["views"][0]["name"], "One");
+        let h = o["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, None, 0, 10)).unwrap();
+        assert!(q["lines"].as_array().unwrap().iter().all(|l| l["cells"][1]["v"] == "host"), "this = host note: {q}");
+        let hv = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        let qv = query(&d, &ask(hv, None, 0, 10)).unwrap();
+        assert!(qv["lines"].as_array().unwrap().iter().all(|l| l["cells"][1]["v"] == "v"), "this = base file: {qv}");
+        // the embedding note passed as `this` (a `![[v.base]]` embed) wins over the base file
+        let mut a = ask(hv, None, 0, 10);
+        a.this = Some("a.md");
+        let qa = query(&d, &a).unwrap();
+        assert!(qa["lines"].as_array().unwrap().iter().all(|l| l["cells"][1]["v"] == "a"), "this = embedding note: {qa}");
+        // second fence
+        let o2 = open_src(&d, "host.md", 1, None).unwrap();
+        assert_eq!(o2["views"][0]["name"], "Two");
+        assert_eq!(o2["views"][0]["type"], "cards");
+        // a missing fence: an error banner, no panic
+        let o3 = open_src(&d, "host.md", 2, None).unwrap();
+        assert!(o3["error"]["banner"].as_str().unwrap().contains("not found"), "{o3}");
+        // not a note / escaping paths are refused
+        assert!(open_src(&d, "../x.md", 0, None).is_err());
+        assert!(open_src(&d, ".obsidian/x.md", 0, None).is_err());
+        assert!(open_src(&d, "v.base", 0, None).is_err());
+        // write-back: rename view One of fence 0
+        let r = edit::edit(&d, h, &json!({"kind": "renameView", "view": {"index": 0, "name": "One"}, "name": "Uno"})).unwrap();
+        assert!(r["bytesWritten"].as_u64().unwrap() > 0, "{r}");
+        assert_eq!(r["def"]["views"][0]["name"], "Uno");
+        let after = fs::read_to_string(d.join("host.md")).unwrap();
+        assert_eq!(after, before.replace("    name: One\r\n", "    name: Uno\r\n"), "only the fence line changed");
+        // the cards key write (FMT-48) into fence 1 leaves fence 0 alone
+        let h2 = o2["handle"].as_u64().unwrap();
+        let r = edit::edit(&d, h2, &json!({"kind": "viewKey", "view": {"index": 0, "name": "Two"}, "key": "cardSize", "value": 260})).unwrap();
+        assert!(r["bytesWritten"].as_u64().unwrap() > 0, "{r}");
+        let after2 = fs::read_to_string(d.join("host.md")).unwrap();
+        assert!(after2.starts_with(&after[..after.find("tail ~~~").unwrap()]), "{after2}");
+        assert!(after2.contains("    name: Two\r\n    cardSize: 260\r\n```\r\nend\r\n"), "{after2:?}");
+        assert_eq!(query(&d, &ask(h2, None, 0, 1)).unwrap()["layout"]["cardSize"], 260.0);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// BASES-UI-25/27/28/30: the query carries the cards / list settings (defaults filled in) and
+    /// one cover per row by value kind; a remote cover is a placeholder with no source until the
+    /// D-1 grant (0 requests before consent: nothing loadable in the model)
+    #[test]
+    fn bases_cards_covers_and_layout() {
+        let d = vault("p5cards");
+        fs::create_dir_all(d.join("pics")).unwrap();
+        fs::write(d.join("pics/p.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        fs::write(d.join("1 link.md"), "---\ncover: \"[[p.png]]\"\n---\n").unwrap();
+        fs::write(d.join("2 hex.md"), "---\ncover: \"#ff8800\"\n---\n").unwrap();
+        fs::write(d.join("3 none.md"), "---\ntitle: x\n---\n").unwrap();
+        fs::write(d.join("4 web.md"), "---\ncover: https://127.0.0.1:1/c.png\n---\n").unwrap();
+        fs::write(d.join("5 gone.md"), "---\ncover: \"[[missing.png]]\"\n---\n").unwrap();
+        fs::write(d.join("6 path.md"), "---\ncover: pics/p.png\n---\n").unwrap();
+        fs::write(d.join("7 list.md"), "---\ncover:\n  - \"#abc\"\n  - x\n---\n").unwrap();
+        fs::write(d.join("8 note.md"), "---\ncover: \"[[3 none]]\"\n---\n").unwrap();
+        fs::write(d.join("9 file.md"), "---\ncover: file:///etc/hostname\n---\n").unwrap();
+        fs::write(d.join("c.base"), concat!(
+            "filters: 'file.ext == \"md\"'\n",
+            "views:\n",
+            "  - type: cards\n    name: C\n    order: [file.name]\n    sort:\n      - property: file.name\n        direction: ASC\n    image: note.cover\n    imageFit: contain\n    imageAspectRatio: 1.5\n    cardSize: 240\n",
+            "  - type: list\n    name: L\n    order: [file.name, cover]\n    markers: number\n    indentProperties: true\n    separator: ' | '\n",
+            "  - type: cards\n    name: Plain\n    order: [file.name]\n",
+        )).unwrap();
+        let h = open(&d, "c.base", None).unwrap()["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, None, 0, 20)).unwrap();
+        assert_eq!(q["viewType"], "cards");
+        assert_eq!(q["layout"], json!({"image": "note.cover", "imageFit": "contain", "imageAspectRatio": 1.5, "cardSize": 240.0, "markers": "bullet", "indentProperties": false, "separator": ", "}));
+        let cov: Vec<J> = q["lines"].as_array().unwrap().iter().map(|l| l["cover"].clone()).collect();
+        assert_eq!(cov.len(), 9, "{q}");
+        assert_eq!(cov[0], json!({"k": "img", "path": "pics/p.png"}));
+        assert_eq!(cov[1], json!({"k": "color", "v": "#ff8800"}));
+        assert_eq!(cov[2], json!({"k": "none"}));
+        assert_eq!(cov[3], json!({"k": "blocked", "blocked": "remote"}));
+        assert_eq!(cov[4], json!({"k": "none"}));
+        assert_eq!(cov[5], json!({"k": "img", "path": "pics/p.png"}));
+        assert_eq!(cov[6], json!({"k": "color", "v": "#abc"}));
+        assert_eq!(cov[7], json!({"k": "none"}), "a link to a note is no image");
+        assert_eq!(cov[8], json!({"k": "blocked", "blocked": "scheme"}));
+        assert!(!q["lines"].to_string().contains("127.0.0.1"), "no remote source before consent");
+        let mut a = ask(h, None, 0, 20);
+        a.remote_ok = true;
+        let q = query(&d, &a).unwrap();
+        assert_eq!(q["lines"][3]["cover"], json!({"k": "img", "src": "https://127.0.0.1:1/c.png"}));
+        assert_eq!(q["lines"][8]["cover"], json!({"k": "blocked", "blocked": "scheme"}), "other schemes never load");
+        // list settings
+        let l = query(&d, &ask(h, Some("L"), 0, 20)).unwrap();
+        assert_eq!(l["viewType"], "list");
+        assert_eq!(l["layout"]["markers"], "number");
+        assert_eq!(l["layout"]["indentProperties"], true);
+        assert_eq!(l["layout"]["separator"], " | ");
+        assert!(l["lines"][0].get("cover").is_none(), "covers only for a cards view with an image");
+        // defaults, and opening never rewrites the file (UI-28)
+        let src = fs::read(d.join("c.base")).unwrap();
+        let p = query(&d, &ask(h, Some("Plain"), 0, 20)).unwrap();
+        assert_eq!(p["layout"], json!({"image": null, "imageFit": "cover", "imageAspectRatio": 1.0, "cardSize": 200.0, "markers": "bullet", "indentProperties": false, "separator": ", "}));
+        assert!(p["lines"][0].get("cover").is_none());
+        assert_eq!(fs::read(d.join("c.base")).unwrap(), src);
+        // grouped cards (goal bases-p5): "marks" = the group heading positions of the whole result, so the page lays out
+        // the virtual flow without fetching every line; a table carries none
+        fs::write(d.join("g.base"), "filters: 'file.ext == \"md\"'\nviews:\n  - type: cards\n    name: G\n    groupBy:\n      property: note.cover\n      direction: ASC\n    order: [file.name]\n  - type: table\n    name: T\n    groupBy:\n      property: note.cover\n      direction: ASC\n    order: [file.name]\n").unwrap();
+        let hg = open(&d, "g.base", None).unwrap()["handle"].as_u64().unwrap();
+        let g = query(&d, &ask(hg, None, 0, 2)).unwrap();
+        let marks = g["marks"].as_array().unwrap().clone();
+        assert!(!marks.is_empty(), "{g}");
+        assert!(marks.iter().all(|m| m[1] == "g" || m[1] == "s"), "{g}");
+        let all = query(&d, &ask(hg, None, 0, 100)).unwrap();
+        let heads: Vec<J> = all["lines"].as_array().unwrap().iter().enumerate().filter(|(_, l)| l["k"] == "group").map(|(i, _)| json!([i, "g"])).collect();
+        assert_eq!(marks.iter().filter(|m| m[1] == "g").cloned().collect::<Vec<_>>(), heads, "marks cover the whole result, not the window");
+        assert_eq!(query(&d, &ask(hg, Some("T"), 0, 100)).unwrap()["marks"], json!([]));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// goal bases-p5 (coord ut-test-0449): a scroll is answered from the handle's cached result
+    /// even after the snapshot map was cleared (more open vaults than SNAPS_MAX); only a fresh
+    /// query rescans. Deterministic: the eviction is forced here, not left to test parallelism.
+    #[test]
+    fn bases_scroll_survives_snapshot_eviction() {
+        let d = vault("evict");
+        fs::write(d.join("a.md"), "---\nn: 1\n---\n").unwrap();
+        fs::write(d.join("v.base"), "views:\n  - type: table\n    name: T\n    order: [file.name, n]\n").unwrap();
+        let h = open(&d, "v.base", None).unwrap()["handle"].as_u64().unwrap();
+        assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 2);
+        fs::write(d.join("b.md"), "---\nn: 2\n---\n").unwrap();
+        lock().snaps.clear();
+        let mut a = ask(h, None, 0, 10);
+        a.fresh = false;
+        assert_eq!(query(&d, &a).unwrap()["count"], 2, "scroll after eviction does not rescan");
+        // a different ask (another view name / search) is not a scroll hit
+        a.search = "2";
+        assert_eq!(query(&d, &a).unwrap()["count"], 1, "a new search runs on a fresh snapshot");
+        assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 3, "fresh rescans");
+        close(h);
+        let _ = fs::remove_dir_all(&d);
     }
 }

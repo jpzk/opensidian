@@ -1201,3 +1201,4 @@ bases-cell-conflict = 在你编辑单元格时，此笔记已在磁盘上更改�
 bases-cell-keep-mine = 保留我的
 bases-cell-take-theirs = 采用对方的
 bases-cell-empty = 空
+bases-edit-block = 编辑此代码块

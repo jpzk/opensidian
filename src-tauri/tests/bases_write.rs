@@ -14,7 +14,7 @@
 //!       key, in stock's key order (canonical re-render of both sides).
 //! `bases_write_forms`: the exact written bytes (golden strings).
 
-use opensidian_lib::bases::write::{apply, apply_fence, render_doc, semantic, EditOp, Scope, ViewRef, WriteError, V};
+use opensidian_lib::bases::write::{apply, apply_fence, fence_src, render_doc, semantic, EditOp, Scope, ViewRef, WriteError, V};
 use std::path::PathBuf;
 
 fn dir() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bases_uiw") }
@@ -281,6 +281,17 @@ fn bases_write_forms() {
     );
     // cards keys
     assert_eq!(w(l, &[EditOp::ViewKey { view: ViewRef::at(0, "Vlist"), key: "cardSize".into(), value: Some(V::Num(200.0)) }]), format!("{l}    cardSize: 200\n"));
+    // goal bases-p5, BASES-UI-26: picking an Image property writes `image: note.<prop>` after `order` (and after a
+    // sort that follows order), before a later cards key; the fit / ratio keys follow it in stock order
+    let cv = "views:\n  - type: cards\n    name: C\n    order:\n      - file.name\n    sort:\n      - property: file.name\n        direction: ASC\n    cardSize: 240\n";
+    let ci = w(cv, &[EditOp::ViewKey { view: ViewRef::at(0, "C"), key: "image".into(), value: Some(V::s("note.cover")) }]);
+    assert_eq!(ci, cv.replace("    cardSize: 240\n", "    image: note.cover\n    cardSize: 240\n"));
+    assert_eq!(
+        w(&ci, &[EditOp::ViewKey { view: ViewRef::at(0, "C"), key: "imageAspectRatio".into(), value: Some(V::Num(0.5)) }, EditOp::ViewKey { view: ViewRef::at(0, "C"), key: "imageFit".into(), value: Some(V::s("contain")) }]),
+        cv.replace("    cardSize: 240\n", "    image: note.cover\n    imageFit: contain\n    imageAspectRatio: 0.5\n    cardSize: 240\n")
+    );
+    let co = "views:\n  - type: cards\n    name: C\n    order:\n      - file.name\n";
+    assert_eq!(w(co, &[EditOp::ViewKey { view: ViewRef::at(0, "C"), key: "image".into(), value: Some(V::s("note.cover")) }]), format!("{co}    image: note.cover\n"));
     // UI-55 Manual → groupOrder after groupBy
     let g = w(B10, &[EditOp::GroupBy { view: t1(), group: Some(("str".into(), false)) }, EditOp::ViewKey { view: t1(), key: "groupOrder".into(), value: Some(V::Seq(vec![V::s("b"), V::s("a")])) }]);
     assert_eq!(g, format!("{head}    groupBy:\n      property: str\n      direction: ASC\n    groupOrder:\n      - b\n      - a\n{order}"));
@@ -312,4 +323,17 @@ fn bases_write_forms() {
     assert!(matches!(apply(B10, &[EditOp::Limit { view: ViewRef::at(3, "Gone"), limit: Some(1) }]), Err(WriteError::Dropped(_))));
     // invalid YAML → nothing written
     assert!(matches!(apply("views: [\n", &[EditOp::Limit { view: t1(), limit: Some(1) }]), Err(WriteError::Parse(_))));
+}
+
+/// goal bases-p5: the UI counts a note's ```base fences itself (bases.js noteFences: the embed's `nth`, live
+/// preview and reading). It must agree with fence_span, or an embed writes into the wrong fence (FMT-43). The same
+/// note and expectations are asserted on the JS side (tests/basesui.rs bases_ui_embeds "fence scan").
+#[test]
+fn bases_fence_count_matches_the_ui_scan() {
+    let md = "intro line\r\n```js\r\nlet x = 1;\r\n```\r\n```base\r\nformulas:\r\n  me: 'this.file.basename'\r\n```\r\ntail ~~~ text\r\n~~~base\r\nviews: []\r\n~~~\r\n- item\r\n  ```base\r\n  views: []\r\n  ```\r\n```base x\r\nno\r\n```\r\n```base\r\nunclosed\r\n";
+    assert_eq!(fence_src(md, 0).as_deref(), Some("formulas:\n  me: 'this.file.basename'\n"));
+    assert_eq!(fence_src(md, 1).as_deref(), Some("views: []\n"));
+    assert_eq!(fence_src(md, 2).as_deref(), Some("  views: []\n"));
+    assert_eq!(fence_src(md, 3), None, "```base x is not a base fence; an unclosed fence ends the scan");
+    assert_eq!(fence_src("```base\n```", 0).as_deref(), Some(""));
 }

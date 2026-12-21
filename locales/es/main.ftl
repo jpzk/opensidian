@@ -1201,3 +1201,4 @@ bases-cell-conflict = Esta nota cambió en el disco mientras editabas la celda.
 bases-cell-keep-mine = Conservar la mía
 bases-cell-take-theirs = Usar la suya
 bases-cell-empty = Vacío
+bases-edit-block = Editar este bloque

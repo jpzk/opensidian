@@ -23,6 +23,7 @@
 (function () {
   "use strict";
   const OVERSCAN = 8;          // §4.6
+  const OVERSCAN_EMBED = 3;    // an embed (o.scroller) binds against the note scroller: <= 45 rows up to an 1110 px note pane (BASES-UI-35)
   const MARGIN = 40;           // lines fetched beyond the rendered window (fewer IPC round trips while scrolling)
   const MIN_W = 40, MAX_W = 300;   // --bases-table-column-min/max-width (UI-37)
   const PAD = 16;              // cell padding (8 + 8) used by the width estimate
@@ -106,7 +107,9 @@
     const foot = el("div", "bases-table-summary");
     foot.hidden = true;
     view.append(thead, cont, foot);
+    if (o.scroller) view.classList.add("is-embedded");   // BASES-UI-35: grows to its content, header not sticky, the NOTE scrolls
     host.appendChild(view);
+    const OVER = o.scroller ? OVERSCAN_EMBED : OVERSCAN;
 
     let meta = null;          // last query result (headers, columns, total, ...)
     let cache = new Map();    // line index -> line
@@ -302,12 +305,18 @@
     }
     function repaint(path) { for (const r of pool) if (r.node.dataset.path === path) r.key = null; if (raf) { cancelAnimationFrame(raf); raf = 0; } render(); }   // synchronous: the caller focuses the fresh td
 
+    /* the visible rows. Embed: the part of the note scroller's box lying over the tbody (no inner scrollbar, §4.6);
+       an embed far off screen binds none */
     function range() {
-      const top = view.scrollTop - (cont.offsetTop || 0);
-      const vh = view.clientHeight || 600;
+      let top, vh;
+      if (o.scroller) {
+        const br = tbody.getBoundingClientRect(), sr = o.scroller.getBoundingClientRect();
+        top = Math.max(0, sr.top - br.top);
+        vh = live ? Math.max(0, Math.min(sr.bottom, br.bottom) - Math.max(sr.top, br.top)) : 0;
+      } else { top = view.scrollTop - (cont.offsetTop || 0); vh = view.clientHeight || 600; }
       const total = meta ? meta.total : 0;
-      const first = Math.max(0, Math.floor(top / rowH) - OVERSCAN);
-      const last = Math.min(total, Math.ceil((top + vh) / rowH) + OVERSCAN);
+      const first = Math.max(0, Math.floor(top / rowH) - OVER);
+      const last = vh > 0 ? Math.min(total, Math.ceil((top + vh) / rowH) + OVER) : first;
       return [first, Math.max(first, last)];
     }
 
@@ -331,13 +340,13 @@
       }
       for (const r of free) { r.node.hidden = true; r.ix = -1; r.key = null; r.line = null; }
       // pool never exceeds the largest window seen; trim when the window shrinks a lot
-      for (let i = pool.length - 1; i >= 0 && pool.length > want + OVERSCAN * 2; i--) if (pool[i].node.hidden) { pool[i].node.remove(); pool.splice(i, 1); }
+      for (let i = pool.length - 1; i >= 0 && pool.length > want + OVER * 2; i--) if (pool[i].node.hidden) { pool[i].node.remove(); pool.splice(i, 1); }
       st.maxDom = Math.max(st.maxDom, domRows());
       refocus();
       if (missing) fetch(Math.max(0, a - MARGIN), Math.min(meta.total, b + MARGIN));
       else {
         // prefetch when the cached margin runs low
-        const lo = Math.max(0, a - OVERSCAN * 2), hi = Math.min(meta.total, b + OVERSCAN * 2);
+        const lo = Math.max(0, a - OVER * 2), hi = Math.min(meta.total, b + OVER * 2);
         if (!cache.has(lo) || !cache.has(hi - 1)) fetch(Math.max(0, a - MARGIN), Math.min(meta.total, b + MARGIN));
       }
     }
@@ -359,8 +368,17 @@
     }
 
     const schedule = () => { if (!raf) raf = requestAnimationFrame(render); };
-    view.addEventListener("scroll", schedule, { passive: true });
-    if (FR_ON) view.addEventListener("scroll", frKick, { passive: true });
+    const scroller = o.scroller || view;
+    // embeds: the note scroller drives the window only while the table is near the viewport (IntersectionObserver, §4.6)
+    let io = null, live = true;
+    if (o.scroller && typeof IntersectionObserver === "function") {
+      live = false;
+      io = new IntersectionObserver(es => { for (const e of es) live = e.isIntersecting; schedule(); }, { root: o.scroller, rootMargin: "400px 0px" });
+      try { io.observe(view); } catch (_) { live = true; }
+    }
+    const onScroll = () => { if (live) schedule(); };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    if (FR_ON) scroller.addEventListener("scroll", frKick, { passive: true });
     let ro = null;
     if (typeof ResizeObserver === "function") { ro = new ResizeObserver(schedule); try { ro.observe(view); } catch (_) {} }
 
@@ -390,7 +408,7 @@
       set,
       refresh: q => set(q, true),
       window: () => { const [a, b] = range(); return [Math.max(0, a - MARGIN), Math.min(meta ? meta.total : 0, b + MARGIN)]; },
-      scrollTop: v => { if (typeof v === "number") view.scrollTop = v; return view.scrollTop; },
+      scrollTop: v => { if (o.scroller) return 0; if (typeof v === "number") view.scrollTop = v; return view.scrollTop; },
       stats: () => ({ dom: domRows(), maxDom: st.maxDom, fetches: st.fetches, renders: st.renders, total: meta ? meta.total : 0, rowH, widths: st.widths || [], fr: frStats() }),
       visiblePaths,
       // P4 cell editing (bases-cells.js)
@@ -399,7 +417,7 @@
       selected: () => (sel ? Object.assign({}, sel) : null),
       columns: () => (meta && meta.columns || []).slice(),
       head: thead,
-      destroy() { epoch++; if (raf) cancelAnimationFrame(raf); if (frRaf) cancelAnimationFrame(frRaf); if (ro) { try { ro.disconnect(); } catch (_) {} } view.remove(); pool.length = 0; },
+      destroy() { epoch++; if (raf) cancelAnimationFrame(raf); if (frRaf) cancelAnimationFrame(frRaf); if (scroller.removeEventListener) { scroller.removeEventListener("scroll", onScroll); scroller.removeEventListener("scroll", frKick); } if (io) { try { io.disconnect(); } catch (_) {} } if (ro) { try { ro.disconnect(); } catch (_) {} } view.remove(); pool.length = 0; },
     };
   }
 

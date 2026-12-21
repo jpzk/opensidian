@@ -1205,3 +1205,4 @@ bases-cell-conflict = Ghi chú này đã thay đổi trên đĩa trong khi bạn
 bases-cell-keep-mine = Giữ bản của tôi
 bases-cell-take-theirs = Lấy bản của họ
 bases-cell-empty = Trống
+bases-edit-block = Chỉnh sửa khối này

@@ -1201,3 +1201,4 @@ bases-cell-conflict = セルの編集中に、このノートがディスク上�
 bases-cell-keep-mine = 自分の変更を保持
 bases-cell-take-theirs = 相手の変更を採用
 bases-cell-empty = 空
+bases-edit-block = このブロックを編集

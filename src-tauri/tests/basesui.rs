@@ -399,6 +399,65 @@ await test("P3 toolbar editors: filter / header / New menus read only; Escape wr
   eq(edits().slice(1), [{ kind: "formula", name: "Untitled", expr: "n * 2" }], "formula text written on close");
   await v.onClose();
 });
+await test("UI-31 Configure view: Layout offers Table / Cards / List only (Kanban = P5a, Map never); list rows write markers / indent / separator once each (FMT-48)", async () => {
+  const conf = { doc: { views: [{ type: "list", name: "L", order: ["file.name"] }, { type: "kanban", name: "K" }, { type: "cards", name: "C", image: "cover" }] }, viewIx: 0, view: "L", groups: [],
+    props: [{ id: "file.name", name: "file name", type: "text" }, { id: "note.cover", name: "cover", type: "text" }] };
+  const extra = (cmd, a) => {
+    if (cmd === "bases_view_conf") return JSON.parse(JSON.stringify(conf));
+    if (cmd === "bases_edit") return { bytesWritten: 9, refused: null, dropped: null, error: null, def: null };
+  };
+  const { B, log } = mkBases(backend(30), {}, false, extra);
+  const v = B.plugin.views.bases({ updateHeader() {} });
+  v.tableHost.clientHeight = 600;
+  await v.setState({ file: "Lib/b.base" });
+  await settle();
+  const menu = () => document.body.children.find(c => c._cls.has("bases-toolbar-menu"));
+  const edits = () => log.filter(l => l[0] === "bases_edit").map(l => l[1].op);
+  const close = async () => { document.fire("keydown", { key: "Escape" }); await settle(); for (let i = 0; i < 4; i++) { __pump(); await settle(); } };
+  const configure = async i => {
+    v.tbItems.views._btn.fire("click"); await settle();
+    ok(menu(), "views menu open");
+    const it = menu().byClass("suggestion-item").find(e => e.dataset.view === String(i));
+    ok(it, "view row " + i);
+    it.byClass("bases-toolbar-menu-item-icon")[0].fire("click"); await settle();
+    ok(menu().byClass("bases-view-config").length === 1, "configure form " + i);
+  };
+  const sel = cls => menu().byClass(cls)[0];
+  const opts = s => s.children.filter(o => o.tagName === "OPTION").map(o => o.value);
+  // the list view: three layouts offered, the list rows shown, nothing written by opening (opening never rewrites)
+  await configure(0);
+  eq(opts(sel("bases-view-layout")), ["table", "cards", "list"], "layouts offered");
+  eq(sel("bases-view-layout").value, "list", "current layout");
+  eq(edits(), [], "opening the form writes nothing");
+  const mk = sel("bases-list-markers");
+  eq(opts(mk), ["bullet", "number", "none"], "marker choices");
+  mk.value = "number"; mk.fire("change"); await settle();
+  const ind = menu().all(e => e.tagName === "INPUT" && e.type === "checkbox")[0];
+  ind.checked = true; ind.fire("change"); await settle();
+  const sp = menu().all(e => e.tagName === "INPUT" && e.type === "text" && e.value === ", ")[0];
+  ok(sp, "separator input prefilled with ', '");
+  sp.value = " · "; sp.fire("change"); await settle();
+  eq(edits(), [{ kind: "viewKey", view: { index: 0, name: "L" }, key: "markers", value: "number" },
+    { kind: "viewKey", view: { index: 0, name: "L" }, key: "indentProperties", value: true },
+    { kind: "viewKey", view: { index: 0, name: "L" }, key: "separator", value: " · " }], "one write per list setting");
+  await close();
+  log.length = 0;
+  // a view whose file says kanban (P5a): shown as its current type, not rewritten, still never Map
+  await configure(1);
+  const ly = sel("bases-view-layout");
+  eq(opts(ly), ["table", "cards", "list", "kanban"], "kanban only as the current value");
+  eq(ly.value, "kanban", "kanban kept");
+  ok(!opts(ly).includes("map"), "Map never offered");
+  eq(edits(), [], "kanban view not rewritten on open");
+  await close();
+  // the cards view: Layout offers the same three; cards rows present, no list rows
+  await configure(2);
+  eq(opts(sel("bases-view-layout")), ["table", "cards", "list"], "cards view layouts");
+  ok(sel("bases-cards-image") && !sel("bases-list-markers"), "cards rows only");
+  await close();
+  eq(edits(), [], "nothing written");
+  await v.onClose();
+});
 __done = true;
 })().catch(e => { __fails.push("harness: " + e); __done = true; });
 "###;
@@ -421,7 +480,7 @@ fn bases_ui_table_view_and_live_updates() {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":9"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":10"), "{out}");
 }
 
 /// Source of a top-level `function NAME(` / `async function NAME(` in `src`: brace-matched, skipping braces inside
@@ -874,4 +933,451 @@ const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) {
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
     assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":8"), "{out}");
+}
+
+/* goal bases-p5: the cards and list views (ui/plugins/bases-cards.js, bases-list.js) and the renderer switch in
+   bases.js, over the same DOM stub. Covers: stock class names (UI-24, UI-30), "—" for a missing value, the title
+   click opens the note (UI-29), covers per kind (UI-27: local <img>, hex fill, blank; D-1: a remote cover is an
+   inert placeholder with NO src), cardSize = minimum column width and cover height = ratio × width (UI-28), the
+   virtual flow binds <= 45 items at every scroll position of 5000 rows with windowed fetches (§4.6), group marks
+   start a new row, list markers bullet / number / none, separator, missing values left out, indent properties. */
+const FLOW_TESTS: &str = r###"
+var T = window.__osBasesTable, C = window.__osBasesCards, L = window.__osBasesList, FL = window.__osBasesFlow, F = window.__osBasesFactory;
+var __n = 0, __fails = [], __done = false;
+const sleep = () => new Promise(r => setTimeout(r));
+const settle = async () => { for (let i = 0; i < 6; i++) await sleep(); };
+async function test(name, f) { try { await f(); __n++; } catch (e) { __fails.push(name + ": " + (e && e.message || e)); } }
+function eq(a, b, m) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || "") + " got " + JSON.stringify(a) + " want " + JSON.stringify(b)); }
+function ok(c, m) { if (!c) throw new Error(m || "assertion failed"); }
+const COVERS = [{ k: "img", path: "pics/p.png" }, { k: "color", v: "#ff8800" }, { k: "none" }, { k: "blocked", blocked: "remote" }, { k: "color", v: "red;background:url(http://x)" }];
+function backend(total, opt) {
+  opt = opt || {};
+  const line = i => {
+    const l = { k: "row", path: (i % 10 === 9 ? "f" + i + ".png" : "n" + i + ".md"), cells: [
+      { t: "link", v: "n" + i, path: "n" + i + ".md" }, { t: "text", v: i % 4 === 3 ? "" : String(i) }, { t: "check", v: "", on: i % 3 === 0 ? true : i % 3 === 1 ? false : null }] };
+    if (opt.image) l.cover = COVERS[i % COVERS.length];
+    return l;
+  };
+  const q = (from, to) => {
+    const f = Math.min(from, total), t = Math.min(Math.max(to, f), total, f + 1000);
+    const lines = []; for (let i = f; i < t; i++) lines.push(opt.groups && opt.groups.includes(i) ? { k: "group", text: "status = g" + i } : line(i));
+    return { count: total, headers: ["file name", "n", "done"], columns: ["file.name", "note.n", "note.done"], formula: [false, false, false], widths: [null, null, null],
+      total, from: f, lines, footer: null, view: opt.view || "All", viewIx: 0, viewType: opt.type || "cards", missing: null, error: null,
+      marks: (opt.groups || []).map(g => [g, "g"]),
+      layout: Object.assign({ image: opt.image || null, imageFit: "cover", imageAspectRatio: 1, cardSize: 200, markers: "bullet", indentProperties: false, separator: ", " }, opt.layout || {}) };
+  };
+  return { q };
+}
+const ty = n => { const m = /translate\((-?\d+)px,(-?\d+)px\)|translateY\((-?\d+)px\)/.exec(n.style.transform || ""); return m ? (m[3] != null ? [0, +m[3]] : [+m[1], +m[2]]) : null; };
+
+(async () => {
+await test("cards: <= 45 bound cards at every scroll position of 5000 rows, recycled nodes, windowed fetches", async () => {
+  const be = backend(5000);
+  const host = new El("div"), fetches = [];
+  const c = C.create(host, { fetch: async (a, b) => { fetches.push([a, b]); return be.q(a, b); } });
+  const view = host.children[0];
+  ok(view.classList.contains("bases-view") && view.classList.contains("bases-cards-view"), "view classes");
+  const box = view.byClass("bases-cards-container")[0];
+  ok(box, "bases-cards-container");
+  view.clientHeight = 800; view.clientWidth = 924; box.clientWidth = 924;
+  c.set(be.q(0, 60)); await settle();
+  const g = c.geometry();
+  eq(g.cols, 4, "4 columns at 924 px with cardSize 200 (recon ui-d00)");
+  ok(Math.abs(g.itemW - 216) < 1, "cards stretch to fill: " + g.itemW);
+  eq(g.itemH, 35 + 2 * 48, "title + 2 properties");
+  eq(box.style.height, Math.ceil(5000 / 4) * (g.itemH + 12) + 24 + "px", "flow height");
+  const nodes = new Set(box.children);
+  let maxDom = 0;
+  for (const top of [0, 500, 4000, 100000, 178000, 20000, 0, 90000]) {
+    view.scrollTop = top; view.fire("scroll"); await settle();
+    const s = c.stats(); maxDom = Math.max(maxDom, s.dom);
+    ok(s.dom <= 45, "bound cards " + s.dom + " at " + top);
+    const row = Math.floor(Math.max(0, top - 12) / (g.itemH + 12));
+    const want = "n" + row * 4 + ".md";   // the first card of the top row (4k never ends in 9: always a note)
+    ok(box.children.some(n => !n.hidden && n.dataset.path === want), want + " painted at " + top);
+    for (const n of box.children) nodes.add(n);
+  }
+  ok(nodes.size <= 45 + 16, "card nodes recycled (" + nodes.size + ")");
+  ok(fetches.every(([a, b]) => b - a <= 140), "windowed fetches " + JSON.stringify(fetches));
+  ok(maxDom >= 12, "fills the viewport " + maxDom);
+  c.destroy();
+});
+
+await test("cards: stock DOM, title, label/value, missing = —, checkbox, title click opens (UI-24, UI-29)", async () => {
+  const be = backend(12), opened = [];
+  const host = new El("div");
+  const c = C.create(host, { fetch: async (a, b) => be.q(a, b), onLink: (p, ev) => opened.push([p, !!ev.ctrlKey]) });
+  const view = host.children[0]; view.clientHeight = 2000;
+  c.set(be.q(0, 12)); await settle();
+  const items = view.byClass("bases-cards-item").filter(n => !n.hidden);
+  eq(items.length, 12);
+  const card = items.find(n => n.dataset.path === "n3.md");
+  eq(card.byClass("bases-cards-cover").length, 0, "no cover without an image property");
+  const props = card.byClass("bases-cards-property");
+  eq(props.length, 3);
+  ok(props[0].classList.contains("mod-title"), "first property is the title");
+  eq(props[0].byClass("bases-cards-line")[0].textContent, "n3");
+  eq(props.slice(1).map(p => p.byClass("bases-cards-label")[0].textContent), ["n", "done"]);
+  const v = props[1].byClass("bases-cards-line")[0];
+  ok(v.classList.contains("bases-rendered-value") && v.classList.contains("mod-empty"), "missing value classes");
+  eq(v.textContent, "—", "missing = —");
+  const box0 = items.find(n => n.dataset.path === "n0.md").all(e => e.tagName === "INPUT")[0];
+  ok(box0 && box0.type === "checkbox" && box0.checked === true, "checkbox renders as a checkbox");
+  eq(items.find(n => n.dataset.path === "n2.md").byClass("bases-cards-property")[2].byClass("bases-cards-line")[0].textContent, "—", "missing checkbox = —");
+  ok(items.find(n => n.dataset.path === "f9.png").classList.contains("mod-muted"), "non-md card muted");
+  props[0].fire("click", {});
+  eq(opened, [["n3.md", false]], "title click opens the note");
+  c.destroy();
+});
+
+await test("cards covers: local img, hex fill, blank, remote = placeholder with no src (UI-27, D-1), ratio + cardSize (UI-28)", async () => {
+  const be = backend(10, { image: "note.cover", layout: { imageAspectRatio: 0.5, cardSize: 320, imageFit: "contain" } });
+  const host = new El("div");
+  const c = C.create(host, { fetch: async (a, b) => be.q(a, b), imgSrc: p => "asset://localhost/" + p });
+  const view = host.children[0]; view.clientHeight = 4000; view.clientWidth = 924; view.children[1].clientWidth = 924;
+  c.set(be.q(0, 10)); await settle();
+  const g = c.geometry();
+  eq(g.cols, 2, "cardSize 320 = minimum width -> 2 columns at 924 px");
+  ok(Math.abs(g.itemW - 444) < 1, "cards grow: " + g.itemW);
+  eq(g.cover, Math.round(0.5 * g.itemW), "cover height = ratio × width");
+  const cov = p => view.byClass("bases-cards-item").find(n => n.dataset.path === p).byClass("bases-cards-cover")[0];
+  const img = cov("n0.md").all(e => e.tagName === "IMG")[0];
+  ok(img && img.src === "asset://localhost/pics/p.png", "local image cover");
+  ok(cov("n0.md").classList.contains("mod-contain") && img.style.objectFit === "contain", "imageFit contain");
+  eq(cov("n1.md").style.backgroundColor, "#ff8800", "hex = colour fill");
+  ok(cov("n2.md").classList.contains("is-empty") && !cov("n2.md").children.length, "missing = blank cover");
+  const ph = cov("n3.md").byClass("bases-image-blocked")[0];
+  ok(ph && ph.dataset.blocked === "remote" && !ph.textContent, "remote = inert empty placeholder");
+  ok(!cov("n4.md").style.backgroundColor && cov("n4.md").classList.contains("is-empty"), "a non-hex colour value is never written into style");
+  const imgs = view.all(e => e.tagName === "IMG");
+  ok(imgs.every(i => !/^(https?:)?\/\//i.test(i.src || "")), "no remote src before consent");
+  eq(view.querySelectorAll('.bases-image-blocked[data-blocked="remote"]').length, 2, "census selector finds the remote placeholders");
+  c.destroy();
+});
+
+await test("flow: a group heading spans the row and the next card starts a new row", async () => {
+  const be = backend(12, { groups: [0, 6] });
+  const host = new El("div");
+  const c = C.create(host, { fetch: async (a, b) => be.q(a, b) });
+  const view = host.children[0]; view.clientHeight = 3000;
+  c.set(be.q(0, 12)); await settle();
+  const g = c.geometry(), box = view.byClass("bases-cards-container")[0];
+  const hs = box.byClass("bases-group-heading").filter(n => !n.hidden);
+  eq(hs.length, 2, "two headings");
+  eq(hs.map(h => h.byClass("bases-group-value")[0].textContent).sort(), ["g0", "g6"]);
+  const at = p => ty(box.children.find(n => n.dataset.path === p));
+  eq(at("n1.md"), [12, 12 + g.groupH], "first card under the heading");
+  eq(at("n5.md")[1], 12 + g.groupH + g.itemH + 12, "fifth card wraps (" + g.cols + " cols)");
+  const h2 = ty(hs.find(h => h.byClass("bases-group-value")[0].textContent === "g6"));
+  eq(h2[1], 12 + g.groupH + 2 * (g.itemH + 12), "second heading after two card rows");
+  eq(at("n7.md"), [12, h2[1] + g.groupH], "a group starts a new row");
+  eq(FL.span(FL.blocks(12, [[0, "g"], [6, "g"]], g).list, g, 0, 10).length, 2);
+  c.destroy();
+});
+
+await test("list: stock DOM, bullet, separator, missing left out, number / none markers, indent (UI-30)", async () => {
+  const mk = lay => { const be = backend(8, { type: "list", layout: lay }); const host = new El("div"); const opened = [];
+    const l = L.create(host, { fetch: async (a, b) => be.q(a, b), onLink: p => opened.push(p) }); host.children[0].clientHeight = 1000; l.set(be.q(0, 8)); return { l, view: host.children[0], opened }; };
+  let { l, view, opened } = mk({});
+  await settle();
+  ok(view.classList.contains("bases-list-view"), "view class");
+  const cont = view.byClass("bases-list-container")[0];
+  ok(cont && cont.classList.contains("show-indentation-guide"), "bases-list-container.show-indentation-guide");
+  const item = p => view.byClass("bases-list-item").find(n => n.dataset.path === p);
+  const it0 = item("n0.md");
+  ok(it0.byClass("bases-list-item-properties").length === 1, "item properties");
+  ok(it0.byClass("list-bullet").length === 1, "bullet marker");
+  eq(it0.byClass("bases-list-separator").map(s => s.textContent), [", ", ", "], "separators");
+  eq(it0.byClass("bases-list-property").length, 3);
+  eq(item("n3.md").byClass("bases-list-property").length, 2, "missing value left out");
+  const a = it0.all(e => e.tagName === "A")[0];
+  ok(a && a.classList.contains("internal-link"), "the note is a link");
+  a.fire("click", {}); eq(opened, ["n0.md"]);
+  eq(l.stats().rowH, 24, "one line per note");
+  l.destroy();
+  ({ l, view } = mk({ markers: "number", separator: " | " })); await settle();
+  eq(item("n4.md").byClass("list-number")[0].textContent, "5.", "numbered");
+  eq(item("n4.md").byClass("bases-list-separator")[0].textContent, " | ", "custom separator");
+  l.destroy();
+  ({ l, view } = mk({ markers: "none", indentProperties: true })); await settle();
+  ok(!item("n0.md").byClass("list-bullet").length && !item("n0.md").byClass("list-number").length, "no marker");
+  ok(item("n0.md").classList.contains("mod-indent") && !item("n0.md").byClass("bases-list-separator").length, "indent: one property per line");
+  eq(l.stats().rowH, 3 * 24, "indent: fixed height = one line per property");
+  l.destroy();
+});
+
+await test("bases.js: the renderer follows the view type (table -> cards -> list -> table)", async () => {
+  let type = "cards";
+  const be = { q: (a, b) => Object.assign(backend(30, { type }).q(a, b), { viewType: type }) };
+  const inv = async (cmd, a) => {
+    if (cmd === "bases_open") return { path: a.path, views: [], notices: [], error: null, handle: 7, defGen: 0 };
+    if (cmd === "bases_query") return be.q(a.from, a.to);
+    if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
+    return null;
+  };
+  const B = F({ X: { ItemView }, app: { viewRegistry }, inv, table: T, cards: C, list: L });
+  const v = new B.BasesView({});
+  v.tableHost.clientHeight = 800;
+  await v.setState({ file: "c.base" }); await settle();
+  ok(v.table.el.classList.contains("bases-cards-view"), "cards view rendered");
+  ok(v.tableHost.byClass("bases-cards-item").length > 0, "cards bound");
+  eq(v.tableHost.byClass("bases-tbody").length, 0, "no table left behind");
+  ok(/\[bases:c\.base,All,30,\d+,/.test(v.census()), "census token still built: " + v.census().slice(0, 60));
+  type = "list"; await v.requery(true, false); await settle();
+  ok(v.table.el.classList.contains("bases-list-view") && v.tableHost.byClass("bases-cards-view").length === 0, "list replaces cards");
+  type = "table"; await v.requery(true, false); await settle();
+  ok(v.tableHost.byClass("bases-tbody").length === 1 && v.tableHost.byClass("bases-list-view").length === 0, "table again");
+  type = "kanban"; await v.requery(true, false); await settle();
+  ok(v.tableHost.byClass("bases-tbody").length === 1, "kanban (P5a) stays a table");
+  await v.onClose();
+});
+
+await test("census [bsk:] (harness probe): view type, geometry, covers per kind, placeholders, 0 remote img, first in-view title centre", async () => {
+  let type = "cards";
+  const be = { q: (a, b) => Object.assign(backend(10, { type, image: "note.cover" }).q(a, b), { viewType: type }) };
+  const inv = async (cmd, a) => {
+    if (cmd === "bases_open") return { path: a.path, views: [], notices: [], error: null, handle: 7, defGen: 0 };
+    if (cmd === "bases_query") return be.q(a.from, a.to);
+    if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
+    return null;
+  };
+  const B = F({ X: { ItemView }, app: { viewRegistry }, inv, table: T, cards: C, list: L, imgSrc: p => "asset://localhost/" + p });
+  const v = new B.BasesView({});
+  v.tableHost.clientHeight = 4000;
+  await v.setState({ file: "k.base" }); await settle();
+  const view = v.table.el; view.clientHeight = 4000; view.clientWidth = 924; if (view.children[1]) view.children[1].clientWidth = 924;
+  await v.requery(true, false); await settle();
+  // the title of the first in-view card publishes its centre (the harness clicks it)
+  const p0 = v.table.visiblePaths()[0];
+  ok(p0 === "n0.md", "first in-view card " + p0);
+  const n0 = v.tableHost.byClass("bases-cards-item").find(n => n.dataset.path === p0);
+  n0.byClass("mod-title")[0].byClass("bases-cards-line")[0].getBoundingClientRect = () => ({ x: 20, y: 100, width: 60, height: 20 });
+  const k = (B.census().match(/\[bsk:k\.base\|[^\]]*\]/) || [""])[0];
+  const m = /^\[bsk:k\.base\|vt=cards\|g=(\d+)x(\d+)x(\d+)x(\d+)\|cv=(\d+)\/(\d+)\/(\d+)\/(\d+)\|ttl=50,110\|ph=(\d+)\/0\/0\/0\|img=0\/(\d+)\]$/.exec(k);
+  ok(m, "token shape " + k);
+  ok(+m[1] >= 1 && +m[2] > 0 && +m[4] > 0 && +m[3] > +m[4], "geometry cols/w/h/cover " + k);
+  const bound = v.tableHost.byClass("bases-cards-cover").length;
+  eq(+m[5] + +m[6] + +m[7] + +m[8], bound, "every bound cover classified once");
+  ok(+m[5] >= 1 && +m[6] >= 1 && +m[7] >= 1 && +m[8] >= 1, "img / fill / blank / blocked all present " + k);
+  eq(+m[8], +m[9], "blocked covers = remote placeholders");
+  eq(+m[10], +m[5], "every img is a local cover, none remote");
+  ok(!/\[bemb:/.test(B.census()), "a leaf has no embed token");
+  type = "list"; await v.requery(true, false); await settle();
+  ok(/\[bsk:k\.base\|vt=list\|[^\]]*\|cv=0\/0\/0\/0\|/.test(B.census()), "list token " + B.census().slice(-160));
+  type = "table"; await v.requery(true, false); await settle();
+  ok(/\[bsk:k\.base\|vt=table\|[^\]]*\|ttl=-\|/.test(B.census()), "table token");
+  await v.onClose();
+  ok(!/\[bsk:/.test(B.census()), "closed: no token");
+});
+__done = true;
+})().catch(e => { __fails.push("harness: " + e); __done = true; });
+"###;
+
+#[test]
+fn bases_ui_cards_and_list_views() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate(STUB);
+    if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
+    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
+        ctx.evaluate(&read(f));
+        if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
+    }
+    assert_eq!(ctx.evaluate("typeof window.__osBasesCards.create + typeof window.__osBasesList.create + typeof window.__osBasesFlow.flow").unwrap().to_str().as_str(), "functionfunctionfunction");
+    ctx.evaluate(r#"class ItemView { constructor(leaf) { this.leaf = leaf; this.containerEl = new El("div"); this.contentEl = new El("div"); } }
+const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) { this.viewByType[t] = f; }, unregisterView(t) { delete this.viewByType[t]; },
+  isExtensionRegistered(e) { return e in this.typeByExtension; }, registerExtensions(es, t) { for (const e of es) this.typeByExtension[e] = t; },
+  unregisterExtensions(es) { for (const e of es) delete this.typeByExtension[e]; }, getTypeByExtension(e) { return this.typeByExtension[e]; } };"#);
+    if let Some(e) = ctx.exception() { panic!("prelude: {}", e.to_str()); }
+    ctx.evaluate(FLOW_TESTS);
+    if let Some(e) = ctx.exception() { panic!("tests: {}", e.to_str()); }
+    for _ in 0..5000 {
+        if ctx.evaluate("__done").unwrap().to_str().as_str() == "true" { break; }
+        ctx.evaluate("__pump()");
+    }
+    let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
+    eprintln!("{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":7"), "{out}");
+}
+
+/* goal bases-p5: embeds (BASES-UI-32..35, FMT-43, SEM-19) — the table bound against a note scroller, the embed
+   object in bases.js (fence via bases_open_src, file via bases_open, this = host, Edit this block, depth cut, toggle),
+   and the JS fence scan that must count fences exactly as Rust's fence_span does */
+const EMBED_TESTS: &str = r###"
+var T = window.__osBasesTable, F = window.__osBasesFactory;
+var __n = 0, __fails = [], __done = false;
+const sleep = () => new Promise(r => setTimeout(r));
+const settle = async () => { for (let i = 0; i < 8; i++) await sleep(); };
+async function test(name, f) { try { await f(); __n++; } catch (e) { __fails.push(name + ": " + (e && e.message || e)); } }
+function eq(a, b, m) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || "") + " got " + JSON.stringify(a) + " want " + JSON.stringify(b)); }
+function ok(c, m) { if (!c) throw new Error(m || "assertion failed"); }
+const rect = (top, h) => () => ({ x: 0, y: top, top, left: 0, right: 800, bottom: top + h, width: 800, height: h });
+function backend(total) {
+  const q = (from, to) => {
+    const f = Math.min(from, total), t = Math.min(Math.max(to, f), total, f + 1000), lines = [];
+    for (let i = f; i < t; i++) lines.push({ k: "row", path: "n" + i + ".md", cells: [{ t: "link", v: "n" + i, path: "n" + i + ".md" }, { t: "text", v: String(i) }] });
+    return { count: total, headers: ["file name", "n"], columns: ["file.name", "note.n"], formula: [false, false], widths: [null, null],
+      total, from: f, lines, footer: null, view: "All", viewIx: 0, viewType: "table", missing: null, error: null };
+  };
+  return { q };
+}
+function mk(total) {
+  const be = backend(total), log = [];
+  const inv = async (cmd, a) => {
+    log.push([cmd, a]);
+    if (cmd === "bases_open" || cmd === "bases_open_src") { const m = { path: a.path, views: [{ name: "All", type: "table" }], notices: [], error: null, handle: a.handle || 40 + log.length, defGen: 0 }; if (a.from != null) m.q = be.q(a.from, a.to); return m; }
+    if (cmd === "bases_query") { const q = be.q(a.from, a.to); q.view = a.view || "All"; return q; }
+    if (cmd === "bases_close" || cmd === "bases_warm") return null;
+    if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
+    throw new Error("unexpected " + cmd);
+  };
+  const B = F({ X: { ItemView }, app: { viewRegistry }, inv, table: T });
+  return { B, log, be };
+}
+
+(async () => {
+await test("table in an embed: 5000 rows bound against the note scroller, <= 45 bound rows at every note scroll; off screen = none (UI-35, §4.6)", async () => {
+  const be = backend(5000), sc = new El("div"), host = new El("div"), fetches = [];
+  sc.getBoundingClientRect = rect(0, 1100);   // a tall note pane
+  let s = 0;
+  const t = T.create(host, { fetch: async (a, b) => { fetches.push([a, b]); return be.q(a, b); }, scroller: sc });
+  const view = host.children[0], tbody = view.byClass("bases-tbody")[0];
+  ok(view.classList.contains("is-embedded"), "embedded class (header not sticky, no inner scrollbar: bases.css)");
+  tbody.getBoundingClientRect = () => rect(300 - s, 5000 * 30)();   // the embed starts 300 px down the note
+  t.set(be.q(0, 120)); await settle();
+  let maxDom = 0;
+  for (const top of [0, 300, 1500, 40000, 149000, 151000, 60000, 0]) {
+    s = top; sc.fire("scroll"); await settle();
+    const st = t.stats(); maxDom = Math.max(maxDom, st.dom);
+    ok(st.dom <= 45, "bound rows " + st.dom + " at note scroll " + top);
+    const first = Math.max(0, Math.floor((top - 300) / 30));
+    if (top < 300 + 5000 * 30 - 1100) ok(tbody.children.some(n => !n.hidden && n.dataset.path === "n" + first + ".md"), "row " + first + " bound at " + top);
+  }
+  ok(maxDom >= 30, "fills the note pane " + maxDom);
+  eq(t.scrollTop(), 0, "the embed never scrolls itself");
+  ok(fetches.every(([a, b]) => b - a <= 140), "windowed fetches " + JSON.stringify(fetches.slice(0, 4)));
+  s = -200000; sc.fire("scroll"); await settle();   // the note scrolled far past the embed
+  eq(t.stats().dom, 0, "an embed off screen binds no row");
+  t.destroy();
+  eq((sc.h.scroll || []).length >= 1, true);
+});
+
+await test("```base fence embed: bases_open_src(host, nth), this = host note, toolbar, Edit this block, census [bemb:], dispose closes (UI-32/33, FMT-43, SEM-19)", async () => {
+  const { B, log } = mk(30);
+  const hostEl = new El("div"), sc = new El("div"), edits = [];
+  ok(B.embed.mount(hostEl, { fence: true, host: "n/h.md", nth: 1, scroller: sc }) === null, "Bases off: nothing mounted");
+  eq(log.filter(l => /^bases_open/.test(l[0])).length, 0, "off: no open");
+  await B.plugin.load(); await B.plugin.enable(); await settle();
+  const off = B.embed.mount(hostEl, { fence: true, host: "n/h.md", nth: 1, scroller: sc, editBlock: () => edits.push(1) });
+  await settle();
+  const o = log.find(l => l[0] === "bases_open_src");
+  ok(o && o[1].path === "n/h.md" && o[1].nth === 1, "opened from the note's fence " + JSON.stringify(o && o[1]));
+  eq(log.filter(l => l[0] === "bases_open").length, 0, "never as a .base file");
+  ok(hostEl.classList.contains("bases-embed") && hostEl.dataset.embed === "fence", "embed classes");
+  ok(hostEl.byClass("bases-toolbar").length === 1 && hostEl.byClass("bases-toolbar-views-menu").length === 1 && hostEl.byClass("bases-toolbar-sort-menu").length === 1, "full toolbar");
+  ok(hostEl.byClass("bases-tbody").length === 1, "rows rendered");
+  await B.touched(); await settle(); for (let i = 0; i < 4; i++) await settle();
+  const qs = log.filter(l => l[0] === "bases_query");
+  ok(qs.length >= 1 && qs.every(q => q[1].this === "n/h.md"), "this = host note on every query " + JSON.stringify(qs.map(q => q[1].this)));
+  const eb = hostEl.byClass("edit-block-button")[0];
+  ok(eb && eb.getAttribute("aria-label") === "Edit this block", "Edit this block button");
+  { const tb = hostEl.byClass("bases-toolbar")[0], k = tb ? tb.children : []; ok(eb.parentNode === tb && k[k.length - 1] === eb, "Edit this block is the toolbar's last item (stock e00: always shown after New, not a hover overlay)"); }
+  eb.fire("mousedown"); eq(edits, [1], "Edit this block puts the caret into the fence (editor.js Ed.cbEditBlock)");
+  eb.getBoundingClientRect = () => ({ x: 600, y: 40, width: 24, height: 24 });
+  const c = B.census();
+  ok(/\[bemb:fence\|n\/h\.md\|#1\|All\|30\|\d+\/\d+\|1\|ok\|/.test(c), "census " + c);
+  ok(/\[bemb:fence\|[^\]]*\|tb=([\w-]+@\d+,\d+\/)*edit@612,52\|vt=table\|g=[^|]*\|cv=0\/0\/0\/0\|ttl=-\|ph=0\/0\/0\/0\|img=0\/0\]/.test(c), "census tb (Edit this block centre) + layout fields " + c);
+  ok(!/\[bases:/.test(c) && !/\[btg:/.test(c), "an embed adds no leaf tokens");
+  off();
+  await settle();
+  ok(log.some(l => l[0] === "bases_close"), "dispose releases the handle");
+  eq(B.views.size, 0, "dispose leaves the live set");
+  eq(B.census(), "", "nothing left in the census");
+});
+
+await test("![[x.base#View]] embed: bases_open(base), that view, this = embedding note; a fence-less file embed has no Edit button (UI-34, SEM-19)", async () => {
+  const { B, log } = mk(12);
+  await B.plugin.load(); await B.plugin.enable();
+  const hostEl = new El("span");
+  const off = B.embed.mount(hostEl, { host: "a.md", base: "d/x.base", view: "Mine", scroller: new El("div") });
+  await settle();
+  const o = log.find(l => l[0] === "bases_open");
+  ok(o && o[1].path === "d/x.base" && o[1].view === "Mine", "opened the base with its view " + JSON.stringify(o && o[1]));
+  ok(log.filter(l => l[0] === "bases_query").every(q => q[1].this === "a.md" && q[1].view === "Mine"), "this = embedding note, view kept");
+  eq(hostEl.byClass("edit-block-button").length, 0, "no Edit this block on a file embed");
+  ok(/\[bemb:file\|a\.md\|d\/x\.base\|/.test(B.census()), "census file token");
+  // p5b: the view a mode switch keeps laid out (.vkeep) or a display:none host is not on screen -> no token, so the
+  // census lists only the embed the user sees (reading's stale copy was read as the live-preview embed)
+  El.prototype.closest = function (s) { return s === ".vkeep" ? hostEl : null; };
+  ok(!/\[bemb:/.test(B.census()), "no [bemb:] token for an embed in a kept (.vkeep) view " + B.census());
+  delete El.prototype.closest;
+  El.prototype.getClientRects = function () { return []; };
+  ok(!/\[bemb:/.test(B.census()), "no [bemb:] token for an unpainted (display:none) embed " + B.census());
+  delete El.prototype.getClientRects;
+  ok(/\[bemb:file\|a\.md\|d\/x\.base\|/.test(B.census()), "census file token back once shown");
+  off();
+});
+
+await test("SEM-19: recursion cut at depth 5 — an empty block, no open, no error; depth 4 still renders", async () => {
+  const { B, log } = mk(3);
+  await B.plugin.load(); await B.plugin.enable();
+  const chain = n => { let top = new El("div"), cur = top; for (let i = 0; i < n; i++) { const e = new El("div"); e.classList.add(i % 2 ? "markdown-embed" : "bases-embed"); cur.appendChild(e); cur = e; } const h = new El("div"); cur.appendChild(h); return h; };
+  const deep = chain(5);
+  const off = B.embed.mount(deep, { host: "a.md", base: "x.base", scroller: new El("div") });
+  await settle();
+  ok(typeof off === "function", "a dispose function");
+  ok(deep.classList.contains("is-cut") && deep.dataset.depth === "6" && deep.children.length === 0, "cut: empty");
+  eq(log.filter(l => /^bases_open/.test(l[0])).length, 0, "cut: nothing opened");
+  eq(B.embed.cut(), 1);
+  const d4 = chain(4);
+  const off4 = B.embed.mount(d4, { host: "a.md", base: "x.base", scroller: new El("div") });
+  await settle();
+  eq(d4.dataset.depth, "5", "depth 5 renders");
+  ok(!d4.classList.contains("is-cut") && log.some(l => l[0] === "bases_open"), "depth 5 opened");
+  off4();
+  ok(!__log.some(l => /^E /.test(l)), "no error logged " + JSON.stringify(__log.slice(-3)));
+});
+
+await test("fence scan = Rust fence_span (```/~~~, info exactly base, indent, unclosed stops)", async () => {
+  const { B } = mk(1);
+  const md = "intro line\r\n```js\r\nlet x = 1;\r\n```\r\n```base\r\nformulas:\r\n  me: 'this.file.basename'\r\n```\r\ntail ~~~ text\r\n~~~base\r\nviews: []\r\n~~~\r\n- item\r\n  ```base\r\n  views: []\r\n  ```\r\n```base x\r\nno\r\n```\r\n```base\r\nunclosed\r\n";
+  const f = B.embed.fences(md);
+  eq(f.map(x => x.line), [4, 9, 13], "fence lines");
+  eq(f[0].src, "formulas:\n  me: 'this.file.basename'", "inner source");
+  eq(f[2].src, "  views: []", "indented fence keeps its lines");
+  eq(B.embed.fences("```base\n```").map(x => x.src), [""], "empty fence");
+});
+
+await test("disabled again: no new embed mounts", async () => {
+  const { B } = mk(1);
+  await B.plugin.load(); await B.plugin.enable(); await B.plugin.disable();
+  eq(B.embed.mount(new El("div"), { host: "a.md", base: "x.base" }), null);
+  eq(B.embed.on(), false);
+});
+__done = true;
+})().catch(e => { __fails.push("harness: " + e); __done = true; });
+"###;
+
+#[test]
+fn bases_ui_embeds() {
+    let ctx = javascriptcore::Context::new();
+    ctx.evaluate(STUB);
+    if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
+    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-cards.js", "ui/plugins/bases-list.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
+        ctx.evaluate(&read(f));
+        if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
+    }
+    ctx.evaluate(r#"class ItemView { constructor(leaf) { this.leaf = leaf; this.containerEl = new El("div"); this.contentEl = new El("div"); } }
+const viewRegistry = { viewByType: {}, typeByExtension: {}, registerView(t, f) { this.viewByType[t] = f; }, unregisterView(t) { delete this.viewByType[t]; },
+  isExtensionRegistered(e) { return e in this.typeByExtension; }, registerExtensions(es, t) { for (const e of es) this.typeByExtension[e] = t; },
+  unregisterExtensions(es) { for (const e of es) delete this.typeByExtension[e]; }, getTypeByExtension(e) { return this.typeByExtension[e]; } };"#);
+    if let Some(e) = ctx.exception() { panic!("prelude: {}", e.to_str()); }
+    ctx.evaluate(EMBED_TESTS);
+    if let Some(e) = ctx.exception() { panic!("tests: {}", e.to_str()); }
+    for _ in 0..5000 {
+        if ctx.evaluate("__done").unwrap().to_str().as_str() == "true" { break; }
+        ctx.evaluate("__pump()");
+    }
+    let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
+    eprintln!("{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":6"), "{out}");
 }

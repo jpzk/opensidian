@@ -9339,6 +9339,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   // #187: mermaid fences -> trust guard / diagram (ui/mermaid.js). A plugin that registered
   // its own "mermaid" code-block processor keeps them (PPOST below).
   if (window.Merm && !(Ed.cbHook && Ed.cbHook.has("mermaid"))) try { Merm.reading(g.preview); } catch (e) { console.error("[mermaid]", e); }
+  try { bsReadingFill(g.preview, src, curOf(g)); } catch (e) { console.error("[bases] reading:", e); }   // goal bases-p5 UI-32/34: ```base fences + ![[x.base]] -> live bases
   mswpMark("html");
   // #119: the Properties block, read-only, above the body (visible mode); it maps to line 1
   { const pb = window.Props && Props.readingBlock(src); if (pb) { g.preview.insertBefore(pb, g.preview.firstChild); pvL = [1].concat(pvL); } }
@@ -10283,7 +10284,7 @@ let BASES = null;
         // P3 D-6 New: the default new-note folder (fallback when no file.inFolder filter) and the tree refresh after a create
         newFolder: () => bsNewFolder(),
         created: () => refreshTree(),
-        changed: () => { updateTitle(); bsRibbonSync(); bsOnSync(); },
+        changed: () => { updateTitle(); bsRibbonSync(); bsOnSync(); try { bsEmbSync(); } catch (_) {} },   // try: TDZ-safe before the embed glue below has run
         /* goal bases-p4 cell editing (ui/plugins/bases-cells.js): the editors showing a note (a cell commit is ONE
            change in that buffer: the editor reflects it, its save merges, its undo works — as propsRenameAll),
            the app's rename path (the file-name cell, UI-59), the file menu (UI-20), the notice line */
@@ -10302,6 +10303,99 @@ let BASES = null;
 }
 function basesOn() { try { return !!(BASES && BASES.isRegistered()); } catch (_) { return false; } }   // try: TDZ-safe before BASES exists
 function basesTouched() { try { if (BASES) BASES.touched(); } catch (_) {} }
+/* goal bases-p5 embeds (BASES-UI-32..35, FMT-43, SEM-19; bases.js BASES.embed). Live Preview: a ```base fence is a
+   block widget (editor.js Ed.cbField -> Ed.basesEmb.fence), ![[x.base]] / ![[x.base#View]] a Leaf widget
+   (Ed.basesEmb.file). Reading: bsReadingFill swaps the rendered fence / the "!" + a.wiki pair for a live base. The
+   NOTE scrolls (cm.scrollDOM / #preview) and the rows bind against it. `this` = the host note. Embeds inside a note
+   embed (.markdown-embed) stay as rendered (note embeds are depth 1, FR-CONC-19). Bases off: nothing changes. */
+let bsListCache = null, bsListAt = 0;
+async function bsBaseList() {
+  if (!bsListCache || Date.now() - bsListAt > 2000) { try { bsListCache = await inv("bases_list"); } catch (_) { bsListCache = []; } bsListAt = Date.now(); }
+  return bsListCache || [];
+}
+/* an embed resolves exactly like a [[x.base]] link (cvRefCanvas): case-insensitive path, else the shortest same-named file */
+function bsRefBase(to, list) {
+  const t = String(to || "").split("|")[0].split("#")[0].trim().replace(/^\/+/, "").toLowerCase();
+  if (!/\.base$/.test(t)) return null;
+  const ex = list.find(c => c.toLowerCase() === t);
+  if (ex) return ex;
+  if (t.includes("/")) return null;
+  const c = list.filter(x => x.toLowerCase().split("/").pop() === t).sort((a, b) => a.length - b.length || a.localeCompare(b));
+  return c[0] || null;
+}
+function bsNoteOfCm(cm) { const g = groups().find(x => Ed.cm(x) === cm); const n = g ? curOf(g) : null; return n ? n + ".md" : null; }
+/* ![[x.base(#View)]] into s. o = { target, view, host | cm, scroller, link (reading: the a.wiki to restore when unresolved) } */
+function bsEmbFile(s, o) {
+  let off = null, gone = false;
+  const host = o.host || (o.cm ? bsNoteOfCm(o.cm) : null);
+  bsBaseList().then(list => {
+    if (gone || !BASES) return;
+    const p = bsRefBase(o.target, list);
+    if (!p) {
+      if (o.link && s.isConnected) s.replaceWith(document.createTextNode("!"), o.link);
+      else { s.classList.add("is-unresolved"); s.textContent = o.target; }
+      return;
+    }
+    off = BASES.embed.mount(s, { host, base: p, view: o.view == null ? null : o.view, scroller: o.scroller || (o.cm ? o.cm.scrollDOM : null) });
+  }).catch(e => console.error("[bases] embed:", e));
+  return () => { gone = true; if (off) off(); };
+}
+if (typeof Ed !== "undefined") Ed.basesEmb = {
+  on: () => basesOn(),
+  fences: text => (BASES ? BASES.embed.fences(text) : []),
+  fence: (w, o) => (BASES ? BASES.embed.mount(w, Object.assign({ fence: true }, o)) : null),
+  file: (s, o) => bsEmbFile(s, o),
+};
+function bsReadingFill(P, src, note) {
+  if (!P) return;
+  if (P._bsOff) for (const f of P._bsOff.splice(0)) { try { f(); } catch (_) {} }
+  P._bsOff = [];
+  if (!basesOn()) return;
+  const host = note ? note + ".md" : null;
+  if (!host) return;
+  const fs = BASES.embed.fences(src), norm = s => String(s).replace(/\r\n/g, "\n").split("\n").map(l => l.trim()).join("\n").trim();
+  let k = 0;
+  const own = !(Ed.cbHook && Ed.cbHook.has("base"));   // a plugin processor for "base" wins (as for mermaid)
+  if (own) for (const code of [...P.querySelectorAll("pre > code.language-base")]) {
+    if (code.closest(".markdown-embed")) continue;
+    const t = norm(code.textContent);
+    let j = k;
+    while (j < fs.length && norm(fs[j].src) !== t) j++;
+    if (j >= fs.length) continue;   // a fence Rust does not count (e.g. in a blockquote): stays code (no write-back target)
+    k = j + 1;
+    const d = document.createElement("div");
+    d.className = "block-language-base";
+    code.parentElement.replaceWith(d);
+    const off = BASES.embed.mount(d, { fence: true, host, nth: j, scroller: P });
+    if (off) P._bsOff.push(off);
+  }
+  for (const a of [...P.querySelectorAll('a.wiki[data-note$=".base" i]')]) {
+    if (a.closest(".markdown-embed")) continue;
+    const bang = a.previousSibling;
+    if (!bang || bang.nodeType !== 3 || !bang.nodeValue.endsWith("!")) continue;
+    bang.nodeValue = bang.nodeValue.slice(0, -1);
+    const s = document.createElement("span");
+    s.className = "internal-embed bases-embed-host";
+    s.style.display = "block";
+    a.replaceWith(s);
+    P._bsOff.push(bsEmbFile(s, { target: a.dataset.note, view: a.dataset.anchor || null, host, scroller: P, link: a }));
+  }
+}
+/* Bases turned on / off: every Live Preview row and fence widget and every reading view renders again */
+let bsEmbWas = false;
+function bsEmbSync() {
+  const on = basesOn();
+  if (on === bsEmbWas) return;
+  bsEmbWas = on;
+  bsListCache = null;
+  try { Ed.lpBust(); } catch (_) {}
+  for (const g of groups()) {
+    try { const v = g.view; if (v && v.cm && v._lpFx) v.cm.dispatch({ effects: v._lpFx.of(null) }); } catch (e) { console.error(e); }
+    if (g.preview) g.preview._pvk = null;
+    if (isReading(g)) preview(g).catch(e => console.error("[bases] reading:", e));
+  }
+  try { Ed.cbRefresh(); } catch (_) {}
+}
 async function openBase(path, ev, how) {   // how: as openPdf — undefined = by the event | "here" | "tab" | "split"
   if (!basesOn()) { say(I18N.tk("bases-off", "Bases is turned off (Settings › Core plugins)"), "bases"); return null; }
   if (!how) how = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
