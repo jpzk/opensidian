@@ -113,8 +113,10 @@ fn injection_and_non_strings_fall_back_to_default() {
 #[test]
 fn graph_card_font_selector_is_wired() {
     let src = main_js();
-    let rs = read("src/main.rs");
-    assert!(rs.contains(r#"const GRAPH_FONT_KEY: &str = "opensidianGraphFont";"#), "backend key renamed?");
+    // the key lives in the shared core (wasm-rb split); the desktop imports it from there
+    let rs = read("crates/core/src/graphcfg.rs");
+    assert!(rs.contains(r#"pub const GRAPH_FONT_KEY: &str = "opensidianGraphFont";"#), "backend key renamed?");
+    assert!(read("src/main.rs").contains("use opensidian_core::graphcfg::GRAPH_FONT_KEY;"), "desktop no longer uses the core key");
     // the row lives in the Display section, between the sliders and Animate
     let disp = src.lines().find(|l| l.trim_start().starts_with("display: gcToggle(\"showArrow\"")).expect("display section");
     assert!(disp.contains("gcFontRow()"), "Font row not in Display: {disp}");
