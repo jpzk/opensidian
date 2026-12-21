@@ -241,6 +241,7 @@ impl Src {
     }
 }
 
+#[cfg(test)] // only the bench test reads a whole .base by path; the commands go through Src
 fn read_base(root: &Path, rel: &str) -> Result<BaseDef, BaseError> {
     read_src(root, &Src { rel: rel.to_string(), fence: None })
 }

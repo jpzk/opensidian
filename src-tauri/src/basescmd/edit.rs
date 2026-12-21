@@ -55,11 +55,6 @@ fn handle_path(handle: u64) -> Result<super::Src, String> {
     super::lock().handles.get(&handle).map(|o| super::Src { rel: o.path.clone(), fence: o.fence }).ok_or_else(|| "base handle closed".to_string())
 }
 
-/// apply `ops` to the current bytes of `rel` and write the result (atomic)
-pub fn write_ops(root: &Path, rel: &str, ops: &[EditOp]) -> Result<Outcome, String> {
-    write_src(root, &super::Src { rel: rel.to_string(), fence: None }, ops)
-}
-
 /// apply `ops` to the base of `src` and write the file (atomic). A fence
 /// source edits only that fence's inner lines (FMT-43, write::apply_fence):
 /// the rest of the note stays byte-identical.
