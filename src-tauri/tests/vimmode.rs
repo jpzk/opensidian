@@ -153,7 +153,9 @@ fn vim_on_is_gated_by_the_confirm_dialog() {
     let f = m.find("function vimConfirm()").expect("vimConfirm");
     let body = &m[f..f + m[f..].find("\n}\n").unwrap()];
     assert!(body.contains("if (inp.value.trim() === \":q!\") return close(true);"));
-    assert!(body.contains("say(tx(\"vim-confirm-wrong\","));
+    assert!(body.contains("const m = tx(\"vim-confirm-wrong\","), "a wrong answer reads the vim-confirm-wrong message");
+    assert!(body.contains("err.textContent = m; err.hidden = false;"), "a wrong answer shows the inline error inside the dialog");
+    assert!(body.contains("say(m);"), "a wrong answer also raises the transient notice (stock parity)");
     assert!(body.contains("addEventListener(\"keydown\", key, true);"), "the dialog owns the keyboard over Settings");
 }
 
