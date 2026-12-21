@@ -2430,6 +2430,11 @@ async function bmOpenPath(p, ev) {
     try { ls = (await inv("excal_io", { op: "list" })) || []; } catch (_) {}
     return ls.includes(p) ? openExcal(p, ev) : gone();
   }
+  if (bsOpens(p)) {                        // goal bases-p2: a bookmarked .base opens the table view (bases_list = what the explorer paints)
+    let ls = [];
+    try { ls = (await inv("bases_list")) || []; } catch (_) {}
+    return ls.includes(p) ? openBase(p, ev) : gone();
+  }
   let f = null;
   try { f = PLG && PLG.app.vault.getAbstractFileByPath(p); } catch (_) {}
   if (!f) return gone();
@@ -2907,7 +2912,7 @@ function treeMultiMenu(e, path) {
    o (tab only): { hdr, rename, move, typeRows, midRows } — the tab menu's own verbs for its view (a note tab renames in
    its header and moves through the in-place folder list, and adds its note-only rows). */
 const fmKind = p => /\.md$/i.test(p) ? "md" : /\.canvas$/i.test(p) ? "canvas" : "file";
-const fmOpener = p => Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
+const fmOpener = p => Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : bsOpens(p) ? openBase : null;   // goal bases-p2: a .base opens the table view while Bases is on
 /* #611 Make a copy for every non-canvas file (a canvas keeps cvCopy): copy_file = binary-safe copy to stock's
    "<name> 1.<ext>" next to it; then the tree lists it and it opens where this app has a view for its type. */
 async function fmCopy(p) {
@@ -3150,6 +3155,7 @@ async function afterWrite(name) {           // bookkeeping shared by write + cre
      any other note, a NEW note: refresh as before. */
   if (rightOpen && (fresh || rTab !== "bl" || name !== rpNote || rpNote === "-")) rSchedule();   // rsidebar: list panes refresh (200ms)
   if (CAL) CAL.touched([name]);             // goal cal-core: this note's dots / task mark re-read (that note only)
+  basesTouched();                           // goal bases-p2: open bases re-query at once (in-app write, no tick wait, §4.5)
 }
 
 /* F1 (dataloss-audit): a save that did not land must be VISIBLE and must not
@@ -7315,6 +7321,18 @@ function showEmptyLeaf(g) {
     g.emptyEl.append(box);
     g.content.append(g.emptyEl);
   }
+  /* goal bases-p2 BASES-UI-54: "New base" right after the new-note action, only while Bases is on (built or
+     dropped on every show: an absent action is not in the DOM, so the [escur:] census and drivers see what is painted) */
+  const box = g.emptyEl.querySelector(".empty-state-container"), nb = box && box.querySelector('[data-act="newbase"]');
+  if (box && basesOn() && !nb) {
+    const a = document.createElement("div");
+    a.className = "empty-state-action";
+    a.dataset.act = "newbase";
+    a.textContent = I18N.m("New base");
+    a.onclick = e => { e.stopPropagation(); focusGroup(g); cmdNewBase().catch(err => console.error("[bases] new:", err)); };
+    const first = box.querySelector('[data-act="new"]');
+    if (first) first.after(a); else box.prepend(a);
+  } else if (nb && !basesOn()) nb.remove();
   g.emptyEl.hidden = false;
 }
 /* #242: closing the empty leaf (its close glyph, Ctrl+W, the empty state's Close). Stock leaves the
@@ -8256,8 +8274,8 @@ function fileRow(p, depth) {
   row.dataset.file = p;
   row.addEventListener("mousedown", e => treeDragStart(e, p, "file"));
   row.oncontextmenu = e => fileMenu(e, p);   // #611: the one file menu (goal fh098 FR-ENTRY-05)
-  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
-  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : null;
+  row.onclick = e => { if (treeClickEaten()) return; if (e.shiftKey && !e.ctrlKey && !e.metaKey) return treeRange(row); treeSelClear(); treeAnchor = p; treeFileFocus = null; if (Ed.isPdf(p)) openPdf(p, e); else if (Ed.isImg(p)) openImage(p, e); else if (Ed.isAudio(p)) openAudio(p, e); else if (/\.excalidraw$/i.test(p) && excalOn()) openExcal(p, e); else if (bsOpens(p)) openBase(p, e); else treeFileFocus = { p, on: cvActName() || cur() }; };   // shift = range select; issue #44: a PDF opens in the PDF view (ctrl = new tab); issue #102: an image opens in the image view; issue #140: a recording opens in the audio view; other types open no view (#485: the palette move takes that file)
+  const fvOpen = Ed.isPdf(p) ? openPdf : Ed.isImg(p) ? openImage : Ed.isAudio(p) ? openAudio : /\.excalidraw$/i.test(p) && excalOn() ? openExcal : bsOpens(p) ? openBase : null;
   if (fvOpen) row.onauxclick = e => { if (e.button === 1) { e.preventDefault(); fvOpen(p, e); } };   // middle = new tab
   return row;
 }
@@ -9035,10 +9053,14 @@ async function refreshTree() {
   // opens, as .canvas with Canvas off); a row opens the core view (fileRow)
   exTreeOn = excalOn();
   const excalP = exTreeOn ? inv("excal_io", { op: "list" }).catch(() => []) : Promise.resolve([]);
+  // goal bases-p2 BASES-UI-5: .base files are listed (BASE tag) while the Bases core plugin is on
+  bsTreeOn = basesOn();
+  const basesP = bsTreeOn ? inv("bases_list").catch(() => []) : Promise.resolve([]);
   const [folders, notes, imgs] =
     await Promise.all([inv("list_folders"), inv("list_notes"), inv("list_images")]);
   notesCache = notes;
   if (CAL) CAL.touched(null);                           // goal cal-core: the note list changed (create / delete / rename)
+  basesTouched();                                       // goal bases-p2: in-app create / delete / rename / move -> open bases re-query
   const media = await mediaP;
   mediaCache = Array.isArray(media) ? media : [];       // #116: audio embeds resolve against this (set with imgsCache: same memo key)
   imgsCache = imgs;                                     // R29: LP resolves image embeds against this
@@ -9050,7 +9072,8 @@ async function refreshTree() {
   if (CANVAS && CANVAS.isRegistered()) { try { canvases = await inv("canvas_io", { op: "list", path: "" }); } catch (_) { canvases = []; } }
   // goal cv-journeys: images + PDFs (list_images) and audio / video (canvas_io media) are listed too, as stock does
   const excals = await excalP;
-  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : [])])];
+  const bss = await basesP;
+  const others = [...new Set([...(imgs || []), ...(media || []), ...(await extraP), ...(Array.isArray(excals) ? excals : []), ...(Array.isArray(bss) ? bss : [])])];
   treeOthers = others;
   if (ExplorerSort.timeBased(feSort) && !feTimesOk) await feLoadTimes();   // #626: a time order needs the times before the rows
   const sig = folders.join("\n") + "\0" + notes.join("\n") + "\0" + canvases.join("\n") + "\0" + others.join("\n") + "\0" + feSort + "\0" + (feLang() || "");   // #626: the name collation follows the UI language
@@ -9317,6 +9340,7 @@ async function preview(g, sw) {   // sw: called by setMode (the edit -> reading 
   // #187: mermaid fences -> trust guard / diagram (ui/mermaid.js). A plugin that registered
   // its own "mermaid" code-block processor keeps them (PPOST below).
   if (window.Merm && !(Ed.cbHook && Ed.cbHook.has("mermaid"))) try { Merm.reading(g.preview); } catch (e) { console.error("[mermaid]", e); }
+  try { bsReadingFill(g.preview, src, curOf(g)); } catch (e) { console.error("[bases] reading:", e); }   // goal bases-p5 UI-32/34: ```base fences + ![[x.base]] -> live bases
   mswpMark("html");
   // #119: the Properties block, read-only, above the body (visible mode); it maps to line 1
   { const pb = window.Props && Props.readingBlock(src); if (pb) { g.preview.insertBefore(pb, g.preview.firstChild); pvL = [1].concat(pvL); } }
@@ -9739,6 +9763,7 @@ function qsItems() {                 // switcher source: MRU first, rest a-z, th
 let qsFiles = [];
 async function qsOpenFile(p, ev, how) {
   if (/\.excalidraw$/i.test(p) && excalOn()) return openExcal(p, ev, how);   // goal excal-core: a plain drawing opens in the core view
+  if (bsOpens(p)) return openBase(p, ev, how);   // goal bases-p2: a .base opens the table view while Bases is on (off: File recovery, below)
   if (Ed.isPdf(p)) return openPdf(p, ev, how);
   if (Ed.isImg(p)) return openImage(p, ev, how);
   if (Ed.isAudio(p)) return openAudio(p, ev, how);
@@ -10238,6 +10263,173 @@ let EXCAL = null;
     } catch (e) { console.error("[excalidraw] core plugin:", e); EXCAL = null; }
   }
 }
+/* goal bases-p2: the Bases core plugin (ui/plugins/bases.js + bases-table.js), a .base as a READ-ONLY table with
+   virtual scrolling and live updates. Factory taken ONCE here and removed from window. OFF by default (feature
+   flag until P5): core-plugins.json "os-bases": true (our key, not stock's default "bases") turns it on (settings.js boot read,
+   CORE_SPLIT.vaultOn(..., "os-bases", false)). All data comes from Rust (bases_open / bases_query / bases_close,
+   basescmd.rs, vaultfs only); remote images only with the app-side grant (bases_net_get / bases_net_set, D-1). */
+let BASES = null;
+{
+  const f = window.__osBasesFactory;
+  try { delete window.__osBasesFactory; } catch (_) {}
+  if (PLG && typeof f === "function") {
+    const ip = PLG.app.internalPlugins;
+    try {
+      BASES = f({
+        X: PLG.X, app: PLG.app, config: ip.config, inv,
+        fileOf: p => { try { return PLG.app.vault.getAbstractFileByPath(p) || null; } catch (_) { return null; } },
+        icon: n => lucideSvg(n),
+        imgSrc: p => (Ed.mediaOn && !Ed.mediaOn()) ? null : Ed.imgSrc(p),
+        // BASES-UI-45: click = this tab, Ctrl/Cmd (or middle) = new tab, Ctrl/Cmd+Alt = split right
+        open: (p, ev) => basesOpenPath(p, ev).catch(e => console.error("[bases] open:", e)),
+        // P3 D-6 New: the default new-note folder (fallback when no file.inFolder filter) and the tree refresh after a create
+        newFolder: () => bsNewFolder(),
+        created: () => refreshTree(),
+        changed: () => { updateTitle(); bsRibbonSync(); bsOnSync(); try { bsEmbSync(); } catch (_) {} },   // try: TDZ-safe before the embed glue below has run
+        /* goal bases-p4 cell editing (ui/plugins/bases-cells.js): the editors showing a note (a cell commit is ONE
+           change in that buffer: the editor reflects it, its save merges, its undo works — as propsRenameAll),
+           the app's rename path (the file-name cell, UI-59), the file menu (UI-20), the notice line */
+        cms: p => {
+          const n = String(p).replace(/\.md$/i, "");
+          return typeof Ed === "undefined" ? [] : groups().filter(x => x.active >= 0 && !x.tabs[x.active].kind && x.tabs[x.active].name === n).map(x => Ed.cm(x)).filter(Boolean);
+        },
+        rename: (o, n) => renameThenAsk(o, n),
+        fileMenu: (e, p) => fileMenu(e, p),
+        notice: m => say(m, "bases"),
+      });
+      ip.plugins.bases = BASES.plugin;
+      BASES.plugin.load().catch(e => console.error("[bases] load:", e));
+    } catch (e) { console.error("[bases] core plugin:", e); BASES = null; }
+  }
+}
+function basesOn() { try { return !!(BASES && BASES.isRegistered()); } catch (_) { return false; } }   // try: TDZ-safe before BASES exists
+function basesTouched() { try { if (BASES) BASES.touched(); } catch (_) {} }
+/* goal bases-p5 embeds (BASES-UI-32..35, FMT-43, SEM-19; bases.js BASES.embed). Live Preview: a ```base fence is a
+   block widget (editor.js Ed.cbField -> Ed.basesEmb.fence), ![[x.base]] / ![[x.base#View]] a Leaf widget
+   (Ed.basesEmb.file). Reading: bsReadingFill swaps the rendered fence / the "!" + a.wiki pair for a live base. The
+   NOTE scrolls (cm.scrollDOM / #preview) and the rows bind against it. `this` = the host note. Embeds inside a note
+   embed (.markdown-embed) stay as rendered (note embeds are depth 1, FR-CONC-19). Bases off: nothing changes. */
+let bsListCache = null, bsListAt = 0;
+async function bsBaseList() {
+  if (!bsListCache || Date.now() - bsListAt > 2000) { try { bsListCache = await inv("bases_list"); } catch (_) { bsListCache = []; } bsListAt = Date.now(); }
+  return bsListCache || [];
+}
+/* an embed resolves exactly like a [[x.base]] link (cvRefCanvas): case-insensitive path, else the shortest same-named file */
+function bsRefBase(to, list) {
+  const t = String(to || "").split("|")[0].split("#")[0].trim().replace(/^\/+/, "").toLowerCase();
+  if (!/\.base$/.test(t)) return null;
+  const ex = list.find(c => c.toLowerCase() === t);
+  if (ex) return ex;
+  if (t.includes("/")) return null;
+  const c = list.filter(x => x.toLowerCase().split("/").pop() === t).sort((a, b) => a.length - b.length || a.localeCompare(b));
+  return c[0] || null;
+}
+function bsNoteOfCm(cm) { const g = groups().find(x => Ed.cm(x) === cm); const n = g ? curOf(g) : null; return n ? n + ".md" : null; }
+/* ![[x.base(#View)]] into s. o = { target, view, host | cm, scroller, link (reading: the a.wiki to restore when unresolved) } */
+function bsEmbFile(s, o) {
+  let off = null, gone = false;
+  const host = o.host || (o.cm ? bsNoteOfCm(o.cm) : null);
+  bsBaseList().then(list => {
+    if (gone || !BASES) return;
+    const p = bsRefBase(o.target, list);
+    if (!p) {
+      if (o.link && s.isConnected) s.replaceWith(document.createTextNode("!"), o.link);
+      else { s.classList.add("is-unresolved"); s.textContent = o.target; }
+      return;
+    }
+    off = BASES.embed.mount(s, { host, base: p, view: o.view == null ? null : o.view, scroller: o.scroller || (o.cm ? o.cm.scrollDOM : null) });
+  }).catch(e => console.error("[bases] embed:", e));
+  return () => { gone = true; if (off) off(); };
+}
+if (typeof Ed !== "undefined") Ed.basesEmb = {
+  on: () => basesOn(),
+  fences: text => (BASES ? BASES.embed.fences(text) : []),
+  fence: (w, o) => (BASES ? BASES.embed.mount(w, Object.assign({ fence: true }, o)) : null),
+  file: (s, o) => bsEmbFile(s, o),
+};
+function bsReadingFill(P, src, note) {
+  if (!P) return;
+  if (P._bsOff) for (const f of P._bsOff.splice(0)) { try { f(); } catch (_) {} }
+  P._bsOff = [];
+  if (!basesOn()) return;
+  const host = note ? note + ".md" : null;
+  if (!host) return;
+  const fs = BASES.embed.fences(src), norm = s => String(s).replace(/\r\n/g, "\n").split("\n").map(l => l.trim()).join("\n").trim();
+  let k = 0;
+  const own = !(Ed.cbHook && Ed.cbHook.has("base"));   // a plugin processor for "base" wins (as for mermaid)
+  if (own) for (const code of [...P.querySelectorAll("pre > code.language-base")]) {
+    if (code.closest(".markdown-embed")) continue;
+    const t = norm(code.textContent);
+    let j = k;
+    while (j < fs.length && norm(fs[j].src) !== t) j++;
+    if (j >= fs.length) continue;   // a fence Rust does not count (e.g. in a blockquote): stays code (no write-back target)
+    k = j + 1;
+    const d = document.createElement("div");
+    d.className = "block-language-base";
+    code.parentElement.replaceWith(d);
+    const off = BASES.embed.mount(d, { fence: true, host, nth: j, scroller: P });
+    if (off) P._bsOff.push(off);
+  }
+  for (const a of [...P.querySelectorAll('a.wiki[data-note$=".base" i]')]) {
+    if (a.closest(".markdown-embed")) continue;
+    const bang = a.previousSibling;
+    if (!bang || bang.nodeType !== 3 || !bang.nodeValue.endsWith("!")) continue;
+    bang.nodeValue = bang.nodeValue.slice(0, -1);
+    const s = document.createElement("span");
+    s.className = "internal-embed bases-embed-host";
+    s.style.display = "block";
+    a.replaceWith(s);
+    P._bsOff.push(bsEmbFile(s, { target: a.dataset.note, view: a.dataset.anchor || null, host, scroller: P, link: a }));
+  }
+}
+/* Bases turned on / off: every Live Preview row and fence widget and every reading view renders again */
+let bsEmbWas = false;
+function bsEmbSync() {
+  const on = basesOn();
+  if (on === bsEmbWas) return;
+  bsEmbWas = on;
+  bsListCache = null;
+  try { Ed.lpBust(); } catch (_) {}
+  for (const g of groups()) {
+    try { const v = g.view; if (v && v.cm && v._lpFx) v.cm.dispatch({ effects: v._lpFx.of(null) }); } catch (e) { console.error(e); }
+    if (g.preview) g.preview._pvk = null;
+    if (isReading(g)) preview(g).catch(e => console.error("[bases] reading:", e));
+  }
+  try { Ed.cbRefresh(); } catch (_) {}
+}
+async function openBase(path, ev, how) {   // how: as openPdf — undefined = by the event | "here" | "tab" | "split"
+  if (!basesOn()) { say(I18N.tk("bases-off", "Bases is turned off (Settings › Core plugins)"), "bases"); return null; }
+  if (!how) how = ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
+  const leaf = how === "split" ? PLG.app.workspace.getLeaf("split", "vertical") : PLG.app.workspace.getLeaf(how === "here" ? false : "tab");
+  await leaf.setViewState({ type: BASES.VIEW, state: { file: path }, active: true });
+  return leaf;
+}
+async function basesOpenPath(p, ev) {
+  const how = ev && (ev.ctrlKey || ev.metaKey) && ev.altKey ? "split" : ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey) ? "tab" : "here";
+  if (/\.md$/i.test(p)) {
+    const n = p.slice(0, -3);
+    if (how === "split") return splitWith(fg(), "row", mkTab(n));
+    return qsOpenNote(n, how === "tab" ? "tab" : "cur");
+  }
+  if (/\.base$/i.test(p)) return openBase(p, null, how);
+  return qsOpenFile(p, ev, how === "here" ? undefined : how);
+}
+CENSUS.push(() => (BASES && BASES.views.size ? BASES.census() : ""));
+/* goal bases-p2 harness probe (phase basesui): [ribbon:bases@x,y] the "Create new base" ribbon button while shown,
+   [bsrow:<path>@x,y:<tag>|...] every painted explorer row of a .base file (centre + the tag it paints, UI-5) */
+CENSUS.push(() => {
+  const c = e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
+  let t = typeof bsRibbonBtn !== "undefined" && bsRibbonBtn && !bsRibbonBtn.hidden && bsRibbonBtn.getClientRects().length ? " [ribbon:bases@" + c(bsRibbonBtn) + "]" : "";
+  const rows = [...document.querySelectorAll("#tree .trow.file")].filter(r => /\.base$/i.test(r.dataset.file || "") && r.getClientRects().length);
+  if (rows.length) t += " [bsrow:" + rows.map(r => String(r.dataset.file).replace(/[[\]|@:,]/g, "_") + "@" + c(r) + ":" + ((r.querySelector(".ttag") || {}).textContent || "-")).join("|") + "]";
+  return t;
+});
+function bsRibbonSync() { if (typeof bsRibbonBtn !== "undefined" && bsRibbonBtn) bsRibbonBtn.hidden = !basesOn(); }   // the ribbon button (item: creation entry points) follows on/off
+/* BASES-UI-5: .base rows are listed (BASE tag, fileRow) only while Bases is on, as .canvas with Canvas: a toggle
+   re-lists the explorer once (bsTreeOn = what the last refreshTree listed). */
+var bsTreeOn = false;   // var: refreshTree may run before this line
+function bsOnSync() { if (state && basesOn() !== bsTreeOn) refreshTree().catch(e => console.error("[bases] tree:", e)); }
+function bsOpens(p) { return /\.base$/i.test(p) && basesOn(); }
 /* goal cv-vault CV-108: the ribbon's "Create new canvas" button. Built here (not in index.html) and shown only
    while the canvas view type is registered (core plugin on); a click makes the canvas in the active file's
    folder, like the command. Visibility follows enable/disable through cvRibbonSync. */
@@ -10402,6 +10594,67 @@ var exRibbonBtn = (() => {                  // last in the strip, hidden while o
 })();
 function exRibbonSync() { if (typeof exRibbonBtn !== "undefined" && exRibbonBtn) exRibbonBtn.hidden = !excalOn(); }
 setTimeout(exRibbonSync, 0);
+/* goal bases-p2 BASES-UI-1..6, UI-54: creating a base. Rust bases_create makes an EMPTY "Untitled[ N].base"
+   (O_EXCL through vaultfs, never an overwrite; 0 bytes = one table view, file name column, all vault files,
+   BASES-UI-4 / FMT-2). Every entry point is there only while Bases is on (off = nothing is created). */
+function BS_OFF() { return I18N.tk("bases-off", "Bases is turned off (Settings › Core plugins)"); }
+async function bsNewFolder() {            // the default new-file folder (app.json newFileLocation, as New note)
+  let n = "";
+  try { n = String(await inv("qs_new_name", { query: "Untitled", active: qsActiveNote() }) || ""); } catch (_) { n = ""; }
+  return n.includes("/") ? n.slice(0, n.lastIndexOf("/")) : "";
+}
+async function bsCreate(folder) {         // -> the new vault path, or null (refusal shown)
+  if (!state) return null;
+  if (!basesOn()) { say(BS_OFF(), "bases"); return null; }
+  let p;
+  try { p = await inv("bases_create", { folder: String(folder || "").replace(/^\/+|\/+$/g, "") }); }
+  catch (e) { say(String(e && e.message || e), "bases"); return null; }
+  await refreshTree();
+  return p;
+}
+/* BASES-UI-1 (palette), UI-2 (ribbon), UI-54 (empty tab): the base lands in the default new-file folder and opens
+   in the active tab. UI-3 (folder menu, `folder` given): <folder>/Untitled.base, opened, the explorer row's inline
+   rename active. */
+async function cmdNewBase(folder) {
+  const inFolder = folder !== undefined;
+  const p = await bsCreate(inFolder ? folder : await bsNewFolder());
+  if (!p) return null;
+  await openBase(p, null, "here");
+  treeHighlight();
+  if (inFolder) {
+    const dir = String(folder || "").replace(/^\/+|\/+$/g, "");
+    const fr = dir ? [...document.querySelectorAll("#tree .trow.folder")].find(r => r.dataset.folder === dir) : null;
+    if (fr && !fr.classList.contains("open")) fr.click();
+    try { exRenStart("file", p); } catch (e) { console.error("[bases] rename:", e); }
+  }
+  updateTitle();
+  return p;
+}
+/* BASES-UI-6: editor Insert > New base = a new base (default folder) embedded at the cursor as ![[<path>]]; the
+   note keeps the focus (the base does not open). */
+async function bsInsertNew() {
+  const g = fg();
+  const p = await bsCreate(await bsNewFolder());
+  if (!p || fg() !== g) return p;
+  const s = "![[" + p + "]]";
+  edEdit((v, a, b) => [v.slice(0, a) + s + v.slice(b), a + s.length, a + s.length]);
+  return p;
+}
+var bsRibbonBtn = (() => {                  // BASES-UI-2: "Create new base", the LAST ribbon action, hidden while off
+  const rb = document.getElementById("ribbon");
+  if (!rb || !BASES) return null;
+  const b = document.createElement("button");
+  b.id = "bsribbonbtn";
+  const t = I18N.tk("bases-create-new", "Create new base");
+  b.title = t;
+  b.setAttribute("aria-label", t);
+  b.innerHTML = lucideSvg("layout-list");
+  b.hidden = true;
+  b.addEventListener("click", () => { cmdNewBase().catch(e => console.error("[bases] new:", e)); });
+  rb.appendChild(b);
+  setTimeout(() => { if (b.parentNode === rb && rb.lastElementChild !== b) rb.appendChild(b); bsRibbonSync(); }, 0);   // after the strip's other built-ins
+  return b;
+})();
 /* #116 the Audio recorder core plugin (stock 1.13.7 "audio-recorder": ribbon lucide-mic "Start/stop recording",
    commands audio-recorder:start / :stop, Recording YYYYMMDDHHmmss in the attachment folder, embed at the cursor).
    ON by default (#139, operator 2026-11-16: absent core-plugins.json key => on, an explicit false is respected); exposed in app.internalPlugins (config["audio-recorder"]); the on/off persists
@@ -11622,7 +11875,8 @@ function folderMenuFull(item, sep, f) {
   }, null, "newNote");
   item(I18N.m("New folder"), () => { $("fnew").hidden = false; $("fname").value = dir ? dir + "/" : ""; $("fname").focus(); }, null, "newFolder");
   if (CANVAS && CANVAS.isRegistered()) item(I18N.m("New canvas"), () => cmdNewCanvas(f), null, "newCanvas");   // #579: the menu is there without Canvas too
-  item(I18N.m("New base"), null, "Missing subsystem: bases (.base files) are not implemented", "newBase");
+  if (basesOn()) item(I18N.m("New base"), () => { cmdNewBase(f).catch(e => console.error("[bases] new:", e)); }, null, "newBase");   // goal bases-p2 BASES-UI-3: right after New canvas
+  else item(I18N.m("New base"), null, BS_OFF(), "newBase");
   sep();
   item(I18N.m("Make a copy"), null, "Missing subsystem: no folder copy command in the backend", "makeCopy");
   item(I18N.m("Move folder to..."), () => openMoveManyModal([dir]), null, "moveFolderTo");   // #579: composed from the per-file moves (fopsMove)
@@ -11953,10 +12207,30 @@ const MQ_DARK = matchMedia("(prefers-color-scheme: dark)");
    that actually MOVED when the desktop moved, in both directions. Caveat recorded
    there and true here: WebKitGTK never reports no-preference, so "light" also
    means "nothing is configured" — which is why the STORED choice, not the media
-   query, is what a user's decision is kept in. */
-const systemTheme = () => (MQ_DARK.matches ? "dark" : "light");
+   query, is what a user's decision is kept in.
+   #643: on Linux that query sees the desktop's dark/light switch (the xdg portal color-scheme
+   GNOME/KDE publish) only when the GTK3 in use maps it (3.24.52 does, older ones may not), so the
+   backend reads the portal itself
+   (src-tauri/src/oscolor.rs) and hands its answer over — window.__OS_SCHEME at document
+   start, the os-color-scheme event live. That answer outranks the query; with no answer
+   ("" — no portal, macOS, Windows) the query decides, and there it does follow the OS. */
+/* COLORSCHEME-BEGIN (#643; src-tauri/tests/colorsync.rs evaluates this block in JavaScriptCore)
+   themePrefOf: the stored "theme" -> the Settings ▸ Base color scheme state. "dark"/"light" are
+   explicit choices; "system", absent or anything else = adapt.
+   resolveScheme: the mode that gets painted. An explicit choice is never overridden by the OS. */
+function themePrefOf(stored) { return stored === "dark" || stored === "light" ? stored : "system"; }
+function osSchemeOf(v) { return v === "dark" || v === "light" ? v : null; }
+function resolveScheme(pref, os, mqDark) {
+  if (pref === "dark" || pref === "light") return pref;
+  const o = osSchemeOf(os);
+  return o || (mqDark ? "dark" : "light");
+}
+/* COLORSCHEME-END */
+let osScheme = osSchemeOf(window.__OS_SCHEME);   // the backend's OS answer (null = none: the query decides)
+const systemTheme = () => resolveScheme("system", osScheme, MQ_DARK.matches);
 let themeMode = "dark";                    // "dark" | "light" — replaced at boot
 let themeStored = false;                   // a user chose: the system stops deciding
+let themePref = "system";                  // #643: "system" | "dark" | "light" — the Base color scheme row
 /* #59 x #84 winFocus: window-focus marker body.window-focused (stock 1.13.7 paints tabs with
    --tab-text-color-focused(-active) in a focused window, --tab-text-color(-active) in a blurred one). App-owned name:
    Obsidian's body.is-focused would also switch on theme rules keyed to it (AnuPpuccin recolours the active title).
@@ -11991,20 +12265,44 @@ function applyTheme(t) {
 function chooseTheme(t) {
   pspan("theme_switch", { to: t === "light" ? "light" : "dark" }, () => {   // perfhunt: choice -> repaint
     applyTheme(t);
-    themeStored = true;
+    themeStored = true; themePref = themeMode; bcsLabel();
     inv("set_theme", { theme: themeMode }).catch(() => {});
   });
 }
 function cmdToggleTheme() { chooseTheme(themeMode === "dark" ? "light" : "dark"); }
+/* #643: the Settings ▸ Base color scheme pick. "system" = Adapt to system: forget the
+   explicit choice (stored as "system", read back as no choice) and paint what the OS says
+   NOW; "dark"/"light" = the same explicit choice Ctrl+P makes. Every window follows
+   (main.rs set_theme emits theme-pref). */
+function setThemePref(p) {
+  p = themePrefOf(p);
+  if (p !== "system") return chooseTheme(p);
+  themePref = "system"; themeStored = false;
+  applyTheme(systemTheme());
+  inv("set_theme", { theme: "system" }).catch(() => {});
+}
 /* LIVE system change, documented behaviour: the desktop flipping light<->dark
    moves the app ONLY while the user has made no choice of their own. Once they
    have chosen, their choice outranks the desktop until they change it — the
    stored value is never silently overwritten by a system event. */
+function onSystemScheme() { if (!themeStored) applyTheme(systemTheme()); }
 if (MQ_DARK.addEventListener) {
-  MQ_DARK.addEventListener("change", () => { if (!themeStored) applyTheme(systemTheme()); });
+  MQ_DARK.addEventListener("change", onSystemScheme);
 } else if (MQ_DARK.addListener) {          // older WebKit spelling
-  MQ_DARK.addListener(() => { if (!themeStored) applyTheme(systemTheme()); });
+  MQ_DARK.addListener(onSystemScheme);
 }
+/* #643: the backend's OS answer (oscolor.rs: the Linux portal's SettingChanged), every window */
+let osEvents = 0, prefEvents = 0;          // live events seen: bootTheme's snapshots never overwrite a newer one
+TAURI.event.listen("os-color-scheme", e => { osEvents++; osScheme = osSchemeOf(e.payload); onSystemScheme(); });
+/* #643: a pick in ANOTHER window's Settings (or Ctrl+P there) — this window follows it */
+TAURI.event.listen("theme-pref", e => {
+  prefEvents++;
+  const p = themePrefOf(e.payload);
+  if (p === themePref && (p === "system" || themeMode === p)) return;
+  themePref = p; themeStored = p !== "system";
+  applyTheme(p === "system" ? systemTheme() : p);
+  bcsLabel();
+});
 /* BOOT ORDER, and why it is this way: the system signal is SYNCHRONOUS, the
    stored choice is an IPC round trip. So paint the system default first (the root
    attribute exists before webkit's first frame — no flash of the wrong theme on
@@ -12043,8 +12341,13 @@ function codeAdvance() {
 if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => codeAdvance());
 async function bootTheme() {
   applyTheme(systemTheme());
-  const st = await inv("get_theme").catch(() => null);
-  if (st === "dark" || st === "light") { themeStored = true; applyTheme(st); }
+  const os0 = osEvents, pref0 = prefEvents;
+  const [st, os] = await Promise.all([inv("get_theme").catch(() => null), inv("os_color_scheme").catch(() => "")]);
+  /* #643: the snapshots catch a change made between the init script and the listeners; an EVENT
+     received while they were in flight is newer than either reply (PR #654 review), so it wins. */
+  if (osEvents === os0) osScheme = osSchemeOf(os) || osScheme;
+  if (prefEvents === pref0) themePref = themePrefOf(st);
+  if (themePref !== "system") { themeStored = true; applyTheme(themePref); } else applyTheme(systemTheme());
   codeAdvance();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => codeAdvance());
 }
@@ -13065,7 +13368,8 @@ const CMDS = [
   ["audio-recorder:start",     "Audio recorder: Start recording audio", [],                     () => {} /* #295: wired by the Audio recorder block (no page-global start) */, () => !!(AREC && AREC.on() && !AREC.recording())],
   ["audio-recorder:stop",      "Audio recorder: Stop recording audio",  [],                     () => AREC && AREC.stop(), () => !!(AREC && AREC.on() && AREC.recording())],
   ["canvas:new-file",          "Canvas: Create new canvas",           [],                       () => cmdNewCanvas(cvNewCanvasFolder()), CV_PALETTE_HIDE_OFF ? () => !!(CANVAS && CANVAS.isRegistered()) : null],
-  ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(), excalOn],   // goal excal-core: offered only while the core view serves
+  ["excalidraw:new-file",      "Excalidraw: Create new drawing",     [],                       () => cmdNewExcal(), excalOn],
+  ["bases:new-file",           "Bases: Create new base",             [],                       () => cmdNewBase(), () => basesOn()],   // goal bases-p2 BASES-UI-1: no default hotkey, offered only while Bases is on   // goal excal-core: offered only while the core view serves
   // excal-ux B3: "Bookmark..." for the active tab (stock's Add bookmark modal, the tab menu's "Bookmark the active tab..."): a
   // note, a drawing note, a plain drawing / canvas / image / PDF / audio file (by path) or the global graph
   ["bookmarks:bookmark-current-view", "Bookmarks: Bookmark...",       [],                       () => openBmAdd(null), bmCmdOn],
@@ -16035,6 +16339,7 @@ async function onVaultChanged(c) {
     for (const h of dg) await EdSync.saveMerged(h, n);
   }
   if (CAL) CAL.touched([...c.modified, ...c.removed, ...(c.added || []), ...c.renamed.flat()]);   // goal cal-core: before refreshTree repaints it
+  if (BASES) BASES.vaultChanged(c).catch(e => console.error("[bases] vault-changed:", e));   // goal bases-p2: live re-query + D-5 reapply of an open .base (not awaited: the tree repaints meanwhile)
   await refreshTree();
   await refreshBm();
   for (const g of groups()) if (g.graphOn && g.graphRefresh) await g.graphRefresh();
@@ -16920,6 +17225,72 @@ function wcCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
   return d;
 }
+/* ---- Appearance ▸ Base color scheme (#643). ~/.opensidian.json "theme" = "system" (Adapt to
+   system, also the never-chosen absent key) | "light" | "dark". Stock's three entries, in stock's
+   order; the pick applies at once in every window (setThemePref; main.rs set_theme emits
+   theme-pref). Ctrl+P "Toggle light/dark mode" is the same explicit choice and this row shows it.
+   Census [sbcs:<label>,x,y] while the pane shows it, like the other live dropdowns. */
+const BASE_SCHEMES = [["system", "Adapt to system"], ["light", "Light"], ["dark", "Dark"]];
+const baseSchemeLabel = p => {
+  const m = BASE_SCHEMES.find(x => x[0] === p) || BASE_SCHEMES[0];
+  return window.I18N ? I18N.tk("set-appearance-base-color-scheme-o-" + m[0], m[1]) : m[1];
+};
+function bcsLabel() { const d = document.getElementById("sbasescheme"); if (d) d.textContent = baseSchemeLabel(themePref); }
+function bcsTok() {
+  const d = document.getElementById("sbasescheme");
+  if (!d || !d.getClientRects().length) return "";
+  const r = d.getBoundingClientRect();
+  return " [sbcs:" + d.textContent.replace(/[[\],|]/g, "") + "," + Math.round(r.left + r.width / 2) + "," + Math.round(r.top + r.height / 2) + "]";
+}
+function baseSchemeCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl dropdown live";
+  d.id = "sbasescheme";
+  d.tabIndex = 0;
+  d.setAttribute("role", "button");
+  d.setAttribute("aria-haspopup", "menu");
+  d.textContent = baseSchemeLabel(themePref);
+  const open = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    closeMenu();
+    const m = document.createElement("div");
+    m.className = "ctxmenu"; m.dataset.menu = "basescheme";
+    m.setAttribute("role", "menu");                        // the pRowMenu pattern: a real menu, keyboard-operable
+    const done = () => { closeMenu(); d.focus(); };
+    for (const [k] of BASE_SCHEMES) {
+      const it = document.createElement("div");
+      it.textContent = baseSchemeLabel(k);
+      it.setAttribute("role", "menuitemradio"); it.tabIndex = -1;
+      it.setAttribute("aria-checked", String(k === themePref));
+      it.onmousedown = e => e.stopPropagation();
+      it.onclick = e => {
+        e.stopPropagation(); done();
+        setThemePref(k);
+        d.textContent = baseSchemeLabel(themePref);
+        updateTitle();                     // census [sbcs:]/[themepref:] read the pick now
+      };
+      m.appendChild(it);
+    }
+    m.addEventListener("keydown", e => {
+      const its = [...m.querySelectorAll('[role="menuitemradio"]')], i = its.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") its[(i + 1) % its.length].focus();
+      else if (e.key === "ArrowUp") its[(i - 1 + its.length) % its.length].focus();
+      else if (e.key === "Home") its[0].focus();
+      else if (e.key === "End") its[its.length - 1].focus();
+      else if (e.key === "Escape" || e.key === "Tab") done();
+      else if ((e.key === " " || e.key === "Enter") && i >= 0) its[i].click();
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    });
+    const b = d.getBoundingClientRect();
+    placeMenu(m, Math.round(b.left), Math.round(b.bottom + 4));
+    if (ev.type === "keydown") (m.querySelector('[aria-checked="true"]') || m.firstChild).focus();
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = open;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") open(ev); };
+  return d;
+}
 /* ---- Appearance ▸ Font ▸ Cursor style (#538, Opensidian-only, all platforms). The vault's
    .obsidian/appearance.json "opensidianCaretStyle" = 0..6, the DECSCUSR numbering (absent / unknown =
    0 Default, themefs::caret_style; written through set_font kind "caret", main.rs, one digit only).
@@ -17157,6 +17528,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
   if (r.key === "opensidianWindowCorners") return wcCtl();   // #439: Appearance > Window corners, Round / Edgy, applied live
+  if (r.key === "theme") return baseSchemeCtl();             // #643: Appearance > Base color scheme, Adapt to system / Light / Dark, live
   if (r.key === "opensidianCaretStyle") return csCtl();      // #538: Appearance > Font > Cursor style, the 7 DECSCUSR styles, applied live
   if (FONT_BY_KEY[r.key]) {                               // fontset REQ-1/2: chevron + live row value
     const d = document.createElement("div"); d.className = "sctl nav live";

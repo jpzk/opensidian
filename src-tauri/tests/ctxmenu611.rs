@@ -70,6 +70,7 @@ fn ctx() -> javascriptcore::Context {
                  isImg: function (p) { return /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(p); },
                  isAudio: function (p) { return /\.(webm|mp3|wav|m4a|ogg|flac)$/i.test(p); } };
       var EXCAL_ON = true; function excalOn() { return EXCAL_ON; }
+      function bsOpens(p) { return false; } function openBase() {}   // goal bases-p2: the .base opener, Bases off (core plugin default)
       function openPdf() {} function openImage() {} function openAudio() {} function openExcal() {} function openCanvas() {}
       function closeMenu() {} function splitWith() {} function mkTab() {} function fg() {} function openNewTab() {}
       function cvCopy() {} function openMoveModal() {} function toggleBm() {} function toggleBmPath() {}

@@ -24,6 +24,7 @@ mod audiorec; // #116: Audio recorder core plugin — the mic gate (audio-only, 
 mod webmdur; // #197: a saved recording gets the Duration a live WebM muxer could not write
 mod builtins;
 mod callout; // #59: Obsidian callouts in the reading render
+mod basescmd; // Bases P2: vault IO, open-base handles and the windowed table query (bases_open / bases_query)
 use opensidian_lib::canvasfs;
 mod cfgstore;
 mod consent; // spawn-consent: native GTK prompts before trusting a vault and before every plugin spawn
@@ -45,6 +46,7 @@ mod pdflinks; // clickable link annotations on the PDF WebKitGTK prints
 mod pdfsave; // native Save PDF dialog (GtkFileChooserNative / IFileSaveDialog / NSSavePanel)
 mod plugins;
 mod excalnet; // goal excal-core: the Excalidraw "Allow network access" grant (app-side, per vault identity)
+mod basesnet; // Bases P2 (D-1): the "Bases: allow remote content" grant (app-side, per vault identity)
 mod plugin_store;
 #[cfg(windows)]
 mod http_win; // the plugin store's HTTPS client on Windows (WinHTTP), see plugin_store::http_get
@@ -80,6 +82,7 @@ mod i18n; // #220: UI translations (Project Fluent) — locales/<lang>/main.ftl 
 mod vaultlock;
 mod srcmode;
 mod themefs;
+mod oscolor; // #643: Adapt to system follows the OS live (Linux: xdg portal color-scheme -> GTK + UI event)
 mod updates;
 use opensidian_lib::vaultfs;
 mod watcher;
@@ -2241,6 +2244,262 @@ fn excal_io(v: State<Vault>, op: String, path: Option<String>, data: Option<Stri
     }
     r
 }
+/// Bases P2 (SPEC §4.3): parse a `.base` and hand out a handle; with `handle` the file is
+/// re-read into that handle (D-5 external reapply: same handle, view and scroll). Vault IO
+/// lives in basescmd.rs (vaultfs only); the engine in bases/ stays pure.
+/// goal bases-p2b perf: with `from`/`to` (a fresh open, not a reapply) the first window of the
+/// view is answered in the SAME call as `q` (one IPC round trip before first rows instead of
+/// two); a query failure lands as `q.qerr`, the UI then asks bases_query as before.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn bases_open(v: State<Vault>, path: String, handle: Option<u64>, view: Option<String>, from: Option<usize>, to: Option<usize>, tz: Option<String>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let mut j = basescmd::open(&root, &path, handle)?;
+    if let (Some(from), Some(to), true) = (from, to, j["error"].is_null()) {
+        let h = j["handle"].as_u64().unwrap_or(0);
+        j["q"] = match bases_window(&root, h, view.as_deref(), None, from, to, None, tz.as_deref(), true) {
+            Ok(q) => q,
+            Err(e) => serde_json::json!({ "qerr": e }),
+        };
+    }
+    Ok(j)
+}
+
+/// Bases P5 (BASES-UI-32 / FMT-43): a handle on the `nth` (0-based) ```base fence of the note
+/// `path` (live preview / reading embed). With `handle` the fence is re-read into it (the note
+/// changed). Same first-window shortcut as bases_open; `this` = the host note (SEM-19).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn bases_open_src(v: State<Vault>, path: String, nth: usize, handle: Option<u64>, view: Option<String>, from: Option<usize>, to: Option<usize>, tz: Option<String>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let mut j = basescmd::open_src(&root, &path, nth, handle)?;
+    if let (Some(from), Some(to), true) = (from, to, j["error"].is_null()) {
+        let h = j["handle"].as_u64().unwrap_or(0);
+        j["q"] = match bases_window(&root, h, view.as_deref(), None, from, to, None, tz.as_deref(), true) {
+            Ok(q) => q,
+            Err(e) => serde_json::json!({ "qerr": e }),
+        };
+    }
+    Ok(j)
+}
+
+/// Bases P2 (SPEC §4.3, §4.6): one window `lines[from..to]` of a view's rendered rows (cell
+/// models, never raw HTML). `fresh` rescans the vault first (open / vault-changed); a scroll
+/// passes false and is answered from the cached result. `tz` = the UI's IANA zone.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn bases_query(v: State<Vault>, handle: u64, view: Option<String>, this: Option<String>, from: usize, to: usize, search: Option<String>, tz: Option<String>, fresh: Option<bool>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    bases_window(&root, handle, view.as_deref(), this.as_deref(), from, to, search.as_deref(), tz.as_deref(), fresh.unwrap_or(false))
+}
+
+/// bases_query and bases_open's first window: one window of a view (census probe on fresh).
+#[allow(clippy::too_many_arguments)]
+fn bases_window(root: &Path, handle: u64, view: Option<&str>, this: Option<&str>, from: usize, to: usize, search: Option<&str>, tz: Option<&str>, fresh: bool) -> Result<serde_json::Value, String> {
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+    let r = basescmd::query(root, &basescmd::Ask {
+        handle,
+        view,
+        this,
+        from,
+        to,
+        search: search.unwrap_or(""),
+        tz: tz.unwrap_or("UTC"),
+        fresh,
+        now_ms,
+        remote_ok: basesnet::allowed(&cfg_value(), &plugins::trust_key(root)),
+    });
+    if fresh && census::on() {
+        // harness probe (baseslive): every fresh (open / live) query, its snapshot generation and count
+        match &r {
+            Ok(j) => eprintln!("[bases] query fresh h={handle} gen={} count={}", j["gen"], j["count"]),
+            Err(e) => eprintln!("[bases] query fresh h={handle} err={e}"),
+        }
+    }
+    r
+}
+
+/// Bases P2 (SPEC §4.7 warm index, goal bases-p2b): build the parsed table of the vault snapshot
+/// at idle (plugin load / after a vault change), so opening a base does not pay it. `rescan` walks
+/// the vault first. Reads only what bases_query reads (vaultfs, basescmd).
+#[tauri::command]
+fn bases_warm(v: State<Vault>, tz: Option<String>, rescan: Option<bool>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+    Ok(basescmd::warm(&root, tz.as_deref().unwrap_or("UTC"), now_ms, rescan.unwrap_or(false)))
+}
+
+/// Bases P2 (D-1): may Bases load remote images in the open vault? `granted` = the per-vault
+/// grant (basesnet, bound to the folder identity); `allowed` = grant AND Settings › Security
+/// "Load external resources" (forced off by offline mode and lockdown). No vault file is read.
+#[tauri::command]
+fn bases_net_get(v: State<Vault>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let (cfg, key) = (cfg_value(), plugins::trust_key(&root));
+    Ok(serde_json::json!({
+        "granted": basesnet::granted(&cfg, &key),
+        "allowed": basesnet::allowed(&cfg, &key),
+        "remoteMedia": security::effective(&cfg).sec.remote_media,
+    }))
+}
+
+/// Bases P2 (D-1): the ONE writer of the grant. on = true asks the native question first
+/// (consent::Kind::BasesNet; Keep blocked / closed / any failure = nothing written, Ok(false));
+/// on = false clears it without asking. Returns the grant as it is afterwards.
+#[tauri::command]
+async fn bases_net_set(win: tauri::Window, v: State<'_, Vault>, on: bool) -> Result<bool, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let key = plugins::trust_key(&root);
+    if !on {
+        cfg_update(&[basesnet::op(&key, false)?]);
+        eprintln!("[bases] remote content off");
+        return Ok(false);
+    }
+    if basesnet::granted(&cfg_value(), &key) {
+        return Ok(true);
+    }
+    let op = basesnet::op(&key, true)?; // no identity: refused before anything is asked
+    let slot = consent::admit()?;
+    if !consent::ask(slot, win, consent::Kind::BasesNet, consent::bases_net_question(&key.path)).await? {
+        return Ok(false);
+    }
+    cfg_update(&[op]);
+    eprintln!("[bases] remote content on");
+    Ok(basesnet::granted(&cfg_value(), &key))
+}
+
+/// Bases P2 (BASES-UI-5): every `.base` of the open vault (explorer BASE rows, quick switcher).
+#[tauri::command]
+fn bases_list(v: State<Vault>) -> Result<Vec<String>, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    Ok(basescmd::list(&root))
+}
+
+/// Bases P2 (BASES-UI-1..4): a new empty `Untitled[ N].base` in `folder` ("" = vault root), O_EXCL
+/// through vaultfs (never an overwrite); returns its vault path.
+#[tauri::command]
+fn bases_create(v: State<Vault>, folder: Option<String>) -> Result<String, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    basescmd::create(&root, folder.as_deref().unwrap_or(""))
+}
+
+/// Bases P3 (SPEC §4.3, D-3, D-5): one toolbar write of the open base (an op object or a list
+/// of them), applied by the span writer to the file's CURRENT bytes and written through
+/// vaultfs::write_atomic; answers {bytesWritten, refused, dropped, error, def}.
+#[tauri::command]
+fn bases_edit(v: State<Vault>, handle: u64, op: serde_json::Value) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    basescmd::edit::edit(&root, handle, &op)
+}
+
+/// Bases P3 (BASES-UI-11, FMT-44/45): the filter editor rows of All views + the view at `index`.
+#[tauri::command]
+fn bases_filter_rows(v: State<Vault>, handle: u64, index: usize) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    basescmd::edit::filter_rows(&root, handle, index)
+}
+
+/// Bases P3 (BASES-UI-11): the filter row `</>` toggle — row -> expression / expression -> row. Reads types.json only.
+#[tauri::command]
+fn bases_filter_convert(v: State<Vault>, item: serde_json::Value) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    basescmd::edit::filter_convert(&root, &item)
+}
+
+/// Bases P3 (BASES-UI-42): the formula editor's validity line (parse only, nothing evaluated or written).
+#[tauri::command]
+fn bases_formula_check(expr: String) -> serde_json::Value {
+    basescmd::edit::formula_check(&expr)
+}
+
+/// Bases P3 (BASES-UI-8..12, 55): what the toolbar menus of view `view` show — the file's tree,
+/// the pickers' properties {id, name, type} and the Manual group rows {label, key, count}. Reads only.
+#[tauri::command]
+fn bases_view_conf(v: State<Vault>, handle: u64, view: Option<String>, tz: Option<String>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+    basescmd::edit::conf(&root, handle, view.as_deref(), tz.as_deref().unwrap_or("UTC"), now_ms)
+}
+
+/// Bases P3 (BASES-FMT-38 / UI-19): the Summarize… list of a column with each applicable
+/// built-in summary's live value over the view's rows (thousands separators). Reads only.
+#[tauri::command]
+fn bases_summary_preview(v: State<Vault>, handle: u64, view: Option<String>, col: String, tz: Option<String>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+    basescmd::edit::summary_preview(&root, handle, view.as_deref(), &col, tz.as_deref().unwrap_or("UTC"), now_ms)
+}
+
+/// Bases P3 (BASES-UI-13): the view's rows as CSV (Export CSV…) or, with `tsv`, as TSV (Copy).
+#[tauri::command]
+fn bases_csv(v: State<Vault>, handle: u64, view: Option<String>, search: Option<String>, tz: Option<String>, tsv: Option<bool>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+    let a = basescmd::Ask {
+        handle,
+        view: view.as_deref(),
+        this: None,
+        from: 0,
+        to: 0,
+        search: search.as_deref().unwrap_or(""),
+        tz: tz.as_deref().unwrap_or("UTC"),
+        fresh: false,
+        now_ms,
+        remote_ok: false,
+    };
+    basescmd::edit::csv(&root, &a, tsv.unwrap_or(false))
+}
+
+/// Bases P3 (BASES-UI-13): Export CSV… — the view's rows (search applied) as CSV, written where
+/// the native Save dialog says (the dialog is the consent to write exactly that file; cancel =
+/// Ok(None), nothing written). In the vault through vaultfs::write_atomic, outside it through
+/// pdfsave::write_atomic_outside, decided on canonical paths (pdfsave::save_dest).
+#[tauri::command]
+async fn bases_csv_export(app: tauri::AppHandle, win: tauri::Window, handle: u64, view: Option<String>, search: Option<String>, tz: Option<String>) -> Result<Option<String>, String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, String> {
+        let v = app.state::<Vault>();
+        let root = cur_vault(&v).ok_or("no vault open")?;
+        let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+        let a = basescmd::Ask { handle, view: view.as_deref(), this: None, from: 0, to: 0, search: search.as_deref().unwrap_or(""), tz: tz.as_deref().unwrap_or("UTC"), fresh: false, now_ms, remote_ok: false };
+        let j = basescmd::edit::csv(&root, &a, false)?;
+        let text = j["text"].as_str().unwrap_or("").to_string();
+        let stem = j["base"].as_str().unwrap_or("export").to_string();
+        let lang = ui_lang();
+        let title = i18n::tr(lang, "bases-export-csv-title", &[]);
+        let accept = i18n::tr(lang, "bases-export-csv-save", &[]);
+        let dir = pdfsave::downloads_dir(app.path());
+        let Some(chosen) = pdfsave::save_dialog(&win, &title, &accept, &dir, &format!("{stem}.csv"))? else { return Ok(None) };
+        let saved = match pdfsave::save_dest(&root, &chosen).map_err(|e| e.to_string())? {
+            pdfsave::SaveDest::InVault(rel) => {
+                vaultfs::write_atomic(&root, &rel, text.as_bytes()).map_err(|e| e.to_string())?;
+                vaultfs::rel_slash(&rel)
+            }
+            pdfsave::SaveDest::Outside(out) => {
+                pdfsave::write_atomic_outside(&out, text.as_bytes()).map_err(|e| e.to_string())?;
+                out.to_string_lossy().into_owned()
+            }
+        };
+        Ok(Some(saved))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Bases P3 (D-6, BASES-SEM-31): without `name` the New popover's plan {folder, content};
+/// with `name` (the user confirmed) the note is created O_EXCL and {path} returned.
+#[tauri::command]
+fn bases_new_item(v: State<Vault>, handle: u64, index: usize, name: Option<String>, fallback: Option<String>) -> Result<serde_json::Value, String> {
+    let root = cur_vault(&v).ok_or("no vault open")?;
+    basescmd::edit::new_item(&root, handle, index, name.as_deref(), fallback.as_deref().unwrap_or(""))
+}
+
+/// Bases P2: the leaf showing a base closed — drop its handle and cached result.
+#[tauri::command]
+fn bases_close(handle: u64) {
+    basescmd::close(handle)
+}
+
 /// goal excal-core: is "Allow network access" on for the open vault? Only the app-side grant
 /// (excalnet::granted, bound to the folder's identity) counts; no vault file is read.
 #[tauri::command]
@@ -2384,6 +2643,40 @@ fn write_note_expect(root: &Path, ix: &mut Index, name: &str, content: &str, exp
     }
     write_note_in(root, ix, name, content)?;
     Ok(note_stamp(root, name).unwrap_or_default())
+}
+
+/* Bases P4 (D-4, BASES-SEM-17/39): the bases_cell write. The JS side computes the new note
+   text with ui/props-model.js commit() (ONE frontmatter writer: only the edited entry's bytes
+   change) from the text it read at commit; this writes it only if the disk still holds exactly
+   that text (byte compare under the index lock, so the watcher and the editor's saves are
+   ordered with it). Any other disk -> Err("conflict") and nothing is written; the UI re-reads
+   and asks keep mine / take theirs. content == expect -> 0 bytes, no write at all (SEM-39). */
+const CELL_CONFLICT: &str = "conflict";
+
+fn bases_cell_in(root: &Path, ix: &mut Index, name: &str, expect: &str, content: &str) -> Result<serde_json::Value, String> {
+    let rel = note_rel(name).ok_or("invalid name")?;
+    let disk = read_capped_in(root, &rel);
+    if disk.as_deref() != Some(expect) {
+        return Err(CELL_CONFLICT.into());
+    }
+    if content == expect {
+        return Ok(serde_json::json!({ "bytes": 0, "stamp": note_stamp(root, name).unwrap_or_default() }));
+    }
+    write_note_in(root, ix, name, content)?;
+    Ok(serde_json::json!({ "bytes": content.len(), "stamp": note_stamp(root, name).unwrap_or_default() }))
+}
+
+#[tauri::command]
+async fn bases_cell(app: tauri::AppHandle, name: String, expect: String, content: String) -> Result<serde_json::Value, String> {
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let v = app.state::<Vault>();
+        let root = cur_vault(&v).ok_or("no vault open")?;
+        let mut ix = v.index.lock().unwrap();
+        bases_cell_in(&root, &mut ix, &name, &expect, &content)
+    })
+    .await
+    .map_err(|e| format!("bases_cell: {e}"))?
 }
 
 /* tab-dataloss test hook: OPENSIDIAN_WRITE_DELAY_MS makes every note write a SLOW
@@ -6798,11 +7091,24 @@ fn get_theme() -> Option<String> {
 }
 
 #[tauri::command]
-fn set_theme(theme: String) {
-    if theme != "dark" && theme != "light" {
+fn set_theme(app: tauri::AppHandle, theme: String) {
+    // #643: "system" = Settings ▸ Base color scheme "Adapt to system" — an EXPLICIT return to
+    // following the OS (get_theme reads it back as None, exactly like a never-chosen absent key)
+    if theme != "dark" && theme != "light" && theme != "system" {
         return; // never let a typo'd mode into the file: it would read back as "no choice"
     }
     cfg_set("theme", serde_json::json!(theme));
+    // every window follows the pick (ui/main.js theme-pref listener): one setting, not one per window
+    use tauri::Emitter;
+    let _ = app.emit("theme-pref", &theme);
+}
+
+/* #643: the OS colour scheme as the backend last read it (oscolor.rs: Linux xdg portal),
+   "dark" | "light" | "" (no answer: the UI's media query decides). Live changes arrive as
+   the os-color-scheme event; this is for a window that asks after the event went out. */
+#[tauri::command]
+fn os_color_scheme() -> &'static str {
+    oscolor::current()
 }
 
 /* THE PALETTE AXIS IS GONE (themeone item 8 / R2). It used to live here as
@@ -10559,7 +10865,20 @@ fn spawn_watcher(app: tauri::AppHandle) {
             std::thread::sleep(std::time::Duration::from_millis(watcher::TICK_MS));
             let change = watch_tick(&app.state::<Vault>(), &mut prev);
             if !change.is_empty() {
-                let _ = app.emit("vault-changed", &change);
+                if census::on() {
+                    // harness probe (baseslive): what each tick told the UI, one line per emit
+                    let f = &change.files;
+                    eprintln!(
+                        "[watch] vault-changed +{} -{} ~{} >{} files +{} -{} ~{} >{} first={:?}",
+                        change.added.len(), change.removed.len(), change.modified.len(), change.renamed.len(),
+                        f.added.len(), f.removed.len(), f.modified.len(), f.renamed.len(),
+                        change.added.first().or(change.removed.first()).or(f.added.first())
+                    );
+                }
+                let r = app.emit("vault-changed", &change);
+                if r.is_err() {
+                    eprintln!("[watch] vault-changed emit failed: {r:?}");
+                }
             }
         }
     });
@@ -10642,6 +10961,10 @@ fn watch_tick(v: &Vault, prev: &mut Option<(PathBuf, watcher::Snapshot)>) -> wat
         }
         _ => watcher::Change::default(),
     };
+    // Bases P2 (§4.5): .base files and every other non-note file, stat only,
+    // on the same walk ticks (the gate fires for any non-dot name)
+    let mut change = change;
+    change.files = span_timed!("watcher_others", watcher::others_tick(&root));
     // File recovery (stock A8): external edits, then the deferred captures
     // whose interval has passed. NO index lock held here (lock order).
     // The store opens with the vault, not with the first note: its load prune
@@ -11876,14 +12199,26 @@ fn i18n_set(setting: String) -> Result<(), String> {
    when there is one, else prefers-color-scheme. style.css paints the light palette from that
    attribute until body carries its own class. `stored` is matched against a closed set
    (get_theme: "dark" | "light" | None), so no file text ever reaches the script. */
+/// #643: the #281 pinned call shape (`theme_init_js(get_theme().as_deref())`); the OS answer
+/// (oscolor::current(), the Linux portal read at setup) is resolved here, not at the call site.
 fn theme_init_js(stored: Option<&str>) -> String {
+    theme_init_js_os(stored, oscolor::current())
+}
+fn theme_init_js_os(stored: Option<&str>, os: &str) -> String {
     let s = match stored {
         Some("dark") => "\"dark\"",
         Some("light") => "\"light\"",
         _ => "null",
     };
+    // #643: the OS answer the backend read (oscolor.rs) outranks the media query for an adapting
+    // window — WebKitGTK's query does not see the desktop's portal color-scheme. Closed set.
+    let o = match os {
+        "dark" => "\"dark\"",
+        "light" => "\"light\"",
+        _ => "null",
+    };
     format!(
-        "(function(){{var s={s};var t=s||(window.matchMedia&&matchMedia(\"(prefers-color-scheme: dark)\").matches?\"dark\":\"light\");document.documentElement.setAttribute(\"data-theme\",t);}})();"
+        "(function(){{var s={s},o={o};window.__OS_SCHEME=o;var t=s||o||(window.matchMedia&&matchMedia(\"(prefers-color-scheme: dark)\").matches?\"dark\":\"light\");document.documentElement.setAttribute(\"data-theme\",t);}})();"
     )
 }
 
@@ -12173,6 +12508,8 @@ fn main() {
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             mac_menu(app.handle())?;
+            // #643: the OS colour scheme BEFORE the first window (Linux portal; GTK + init script follow)
+            oscolor::init(app.handle());
             if let Some(wc) = &page_conf {
                 page_window(app.handle(), wc)?;
             }
@@ -12357,12 +12694,12 @@ fn main() {
             .map(std::borrow::Cow::Owned)
         })
         .invoke_handler(tauri::generate_handler![
-            list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
+            list_notes, list_images, canvas_io, excal_io, excal_font, excal_net_get, excal_net_set, bases_open, bases_open_src, bases_query, bases_warm, bases_close, bases_list, bases_create, bases_edit, bases_filter_rows, bases_filter_convert, bases_formula_check, bases_view_conf, bases_summary_preview, bases_csv, bases_csv_export, bases_new_item, bases_cell, bases_net_get, bases_net_set, canvas_attach, paste_image, audio_token, audio_rec_start, audio_rec_go, audio_rec_log, audio_rec_started, audio_rec_data, audio_rec_stop, read_note, write_note, create_note, render, render_blocks, block_lines, render_view, highlight_blocks, graph, graph_local, graph_view, vault_get, pick_vault,
             create_vault, create_vault_dir, open_vault_window, switch_show, switch_ready, boot_reveal, boot_progress, boot_notice, home_dir, pick_folder, list_dirs, list_folders, create_dir, remove_empty_dir, backlinks, search,
             list_bookmarks, toggle_bookmark, bm_folder_moved, bookmark_rows, bm_group_new, bm_group_rename, bm_title, bm_group_delete, bm_move, bm_add, bm_drag, bm_add_at, bm_add_view, bm_add_view_at, bm_remove, bm_graph_patch, recent_vaults, forget_vault, reveal_vault, rename_vault, drop_vault, rename_note, media_rename, media_read, move_note, update_links, move_file, copy_file, file_reveal, file_open_default, tree_extra_files, explorer_times, delete_note, filehist_opened, qs_files, filehist_files, filehist_versions, filehist_read, filehist_diff, filehist_restore, filehist_clear, link_consent, set_link_consent, strict_line_breaks, set_strict_line_breaks, fold_heading, set_fold_heading, qs_new_name, readable_line_length, graph_settings, set_graph_settings, tags, tag_counts, props_index, props_mode, props_notes, props_types, set_prop_type, set_props_mode,
             get_sidebar_w, set_sidebar_w, log_spans, graph_renderer_pref, type_probe, mac_chrome_probe, nob_probe, psg_probe, vb_probe, smoke_css,
             read_workspace, write_workspace, wsm_list, wsm_get, wsm_op,
-            outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme,
+            outline, outgoing, backlinks_ctx, unlinked_mentions, link_mention, get_rside_tab, set_rside_tab, vault_id, ls_get, ls_set, get_theme, set_theme, os_color_scheme,
             snippets_scan, snippets_enabled, snippet_css, set_snippet_enabled,
             plugins_state, plugins_set, plugins_pin_ack, plugin_io, plugin_vfs, desk_proc_spawn, spawn_allow_list, spawn_allow_revoke, security_get, security_set, security_restart, agent_get, agent_set, agent_token_show, agent_revoke, agent_activity, security_mic_set, security_dev_set, desk_proc_read, desk_proc_write, desk_proc_end, desk_proc_kill,
             desk_net_listen, desk_net_accept, desk_net_close, desk_sock_read, desk_sock_write, desk_sock_end, desk_sock_destroy,
@@ -14253,13 +14590,13 @@ mod tests {
     /// #281: the boot theme decision is on <html> before the first paint
     #[test]
     fn theme_init_js_puts_the_boot_theme_on_html() {
-        let d = theme_init_js(Some("dark"));
-        assert!(d.contains("var s=\"dark\";"), "{d}");
-        let l = theme_init_js(Some("light"));
-        assert!(l.contains("var s=\"light\";"), "{l}");
+        let d = theme_init_js_os(Some("dark"), "");
+        assert!(d.contains("var s=\"dark\",o=null;"), "{d}");
+        let l = theme_init_js_os(Some("light"), "");
+        assert!(l.contains("var s=\"light\",o=null;"), "{l}");
         // no stored choice -> the system signal decides, exactly as bootTheme()/systemTheme()
-        let n = theme_init_js(None);
-        assert!(n.contains("var s=null;"), "{n}");
+        let n = theme_init_js_os(None, "");
+        assert!(n.contains("var s=null,o=null;"), "{n}");
         assert!(n.contains("matchMedia(\"(prefers-color-scheme: dark)\").matches?\"dark\":\"light\""), "{n}");
         for js in [&d, &l, &n] {
             assert!(js.contains("document.documentElement.setAttribute(\"data-theme\",t)"), "{js}");
@@ -14286,14 +14623,39 @@ mod tests {
     /// #281 negative: junk / hostile stored values never reach the script text (closed set)
     #[test]
     fn theme_init_js_ignores_non_mode_values() {
-        let none = theme_init_js(None);
+        let none = theme_init_js_os(None, "");
         for junk in ["", "Dark", "LIGHT", "system", "\"};alert(1);//", "</script><script>x()</script>", "light ", " dark"] {
-            let js = theme_init_js(Some(junk));
+            let js = theme_init_js_os(Some(junk), "");
             assert_eq!(js, none, "stored {junk:?} was not treated as 'no choice'");
             // the equality above is the guarantee; this names a leak directly. Skip values that
             // are already text of the no-choice script (" dark" is in "prefers-color-scheme: dark").
             assert!(junk.is_empty() || none.contains(junk) || !js.contains(junk), "stored {junk:?} leaked into the init script");
+            // #643: the same closed set for the OS answer
+            assert_eq!(theme_init_js_os(None, junk), none, "os {junk:?} was not treated as 'no OS answer'");
         }
+    }
+
+    /// #643: boot precedence — an explicit stored mode wins, then the OS answer the backend read
+    /// (oscolor.rs, the Linux portal), then the webview media query; the OS value is published
+    /// as window.__OS_SCHEME for ui/main.js
+    #[test]
+    fn theme_init_js_os_answer_sits_between_stored_and_media_query() {
+        let od = theme_init_js_os(None, "dark");
+        assert!(od.contains("var s=null,o=\"dark\";") && od.contains("window.__OS_SCHEME=o;"), "{od}");
+        assert!(od.contains("var t=s||o||(window.matchMedia"), "precedence is not stored > os > media query: {od}");
+        assert!(theme_init_js_os(None, "light").contains("o=\"light\""));
+        let explicit = theme_init_js_os(Some("light"), "dark");
+        assert!(explicit.contains("var s=\"light\",o=\"dark\";") && explicit.contains("var t=s||o"), "{explicit}");
+        // set_theme accepts the explicit return to adapt, get_theme reads it as no choice
+        let src = include_str!("main.rs");
+        let st = &src[src.find(concat!("fn set_", "theme(app: tauri::AppHandle, theme: String)")).expect("set_theme")..];
+        assert!(st[..st.find("\n}\n").unwrap()].contains("theme != \"system\""), "set_theme refuses \"system\"");
+        let gt = &src[src.find(concat!("fn get_", "theme() -> Option<String>")).expect("get_theme")..];
+        assert!(gt[..gt.find("\n}\n").unwrap()].contains("Some(t @ (\"dark\" | \"light\"))"), "get_theme no longer a closed set");
+        // the portal is read in setup BEFORE the first window, so the init script carries it
+        let su = &src[src.find(concat!(".setup(move ", "|app| {")).expect("setup")..];
+        let i = su.find(concat!("oscolor::", "init(app.handle())")).expect("oscolor::init not called in setup");
+        assert!(i < su.find("page_window(app.handle(), wc)").expect("page_window"), "oscolor::init runs after the first window");
     }
 
     /// #281 startup reveal, the wiring around reveal.rs (whose own tests prove the gate + timer):
@@ -16777,6 +17139,39 @@ mod tests {
         fs::remove_file(root.join("S.md")).unwrap();
         assert_eq!(write_note_expect(&root, &mut ix, "S", "four", Some(&s3)).unwrap_err(), STALE);
         assert!(!root.join("S.md").exists(), "a deleted note is not resurrected by the fast path");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Bases P4 (SEM-17/39): bases_cell writes only over the exact bytes the cell commit read;
+    /// an external write in between is a conflict that writes nothing, an unchanged text writes
+    /// 0 bytes (mtime untouched), a BOM/CRLF note round-trips byte-exact.
+    #[test]
+    fn bases_cell_writes_only_over_the_expected_bytes() {
+        let root = tmp_vault("bases-cell");
+        fs::create_dir_all(root.join("M")).unwrap();
+        let orig = "\u{feff}---\r\ntext: bom\r\nnum: 4\r\n---\r\nbody\r\n";
+        fs::write(root.join("M/u.md"), orig).unwrap();
+        let mut ix = Index::build(&root);
+        let mt = || fs::metadata(root.join("M/u.md")).unwrap().modified().unwrap();
+        let m0 = mt();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let r = bases_cell_in(&root, &mut ix, "M/u", orig, orig).unwrap();
+        assert_eq!(r["bytes"], 0);
+        assert_eq!(mt(), m0, "unchanged = no write");
+        let new = "\u{feff}---\r\ntext: bom\r\nnum: 5\r\n---\r\nbody\r\n";
+        let r = bases_cell_in(&root, &mut ix, "M/u", orig, new).unwrap();
+        assert_eq!(r["bytes"], new.len());
+        assert_eq!(fs::read(root.join("M/u.md")).unwrap(), new.as_bytes());
+        assert_eq!(ix.content("M/u"), Some(new), "index == disk");
+        // the cell started from `orig`: disk is `new` now -> conflict, nothing written
+        assert_eq!(bases_cell_in(&root, &mut ix, "M/u", orig, "x").unwrap_err(), CELL_CONFLICT);
+        fs::write(root.join("M/u.md"), "external").unwrap();
+        assert_eq!(bases_cell_in(&root, &mut ix, "M/u", new, "y").unwrap_err(), CELL_CONFLICT);
+        assert_eq!(fs::read_to_string(root.join("M/u.md")).unwrap(), "external");
+        fs::remove_file(root.join("M/u.md")).unwrap();
+        assert_eq!(bases_cell_in(&root, &mut ix, "M/u", "external", "z").unwrap_err(), CELL_CONFLICT);
+        assert!(!root.join("M/u.md").exists(), "a deleted note is not resurrected");
+        assert!(bases_cell_in(&root, &mut ix, "../x", "", "z").is_err());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -20036,6 +20431,92 @@ mod vaultbleed_tests {
         assert!(cur_notes(&v).iter().any(|n| n == "TYPEGATE"), "the index must hold it: {:?}", cur_notes(&v));
         let ch2 = watch_tick(&v, &mut prev);
         assert!(ch2.is_empty(), "a steady tick reports nothing: {ch2:?}");
+        let _ = fs::remove_dir_all(&a);
+    }
+
+    /* Bases P2 (SPEC §4.5, §3 D-5, BASES-SEM-13/14/41): external writes of a
+       .base and of other non-note files reach the UI in `files` (paths WITH
+       the extension), never in the note lists; a rename is one event; a
+       symlinked file is never listed; a steady tick reports nothing. */
+    #[test]
+    fn bases_watcher_reports_base_and_non_md_files() {
+        let a = mk("basesw", &[("A", "a\n")]);
+        fs::write(a.join("live.base"), "views:\n  - type: table\n    name: T\n").unwrap();
+        let v = vault_at(&a);
+        let mut prev = None;
+        watch_tick(&v, &mut prev); // baseline (notes from bind, others seeded)
+        let tick = |prev: &mut Option<(PathBuf, watcher::Snapshot)>| {
+            // the walk gate needs its inotify event drained; retry a few ticks
+            for _ in 0..20 {
+                let c = watch_tick(&v, prev);
+                if !c.is_empty() {
+                    return c;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            watcher::Change::default()
+        };
+        fs::write(a.join("live.base"), "filters: 'file.ext == \"md\"'\nviews:\n  - type: table\n    name: T\n").unwrap();
+        fs::write(a.join("pic.png"), [0u8; 7]).unwrap();
+        let ch = tick(&mut prev);
+        assert_eq!(ch.files.modified, ["live.base"], "{ch:?}");
+        assert_eq!(ch.files.added, ["pic.png"], "{ch:?}");
+        assert!(ch.added.is_empty() && ch.modified.is_empty() && ch.removed.is_empty(), "non-notes leaked into the note lists: {ch:?}");
+        fs::rename(a.join("live.base"), a.join("sub-live.base")).unwrap();
+        let ch = tick(&mut prev);
+        assert_eq!(ch.files.renamed, [("live.base".to_string(), "sub-live.base".to_string())], "rename is one event: {ch:?}");
+        assert!(ch.files.added.is_empty() && ch.files.removed.is_empty(), "{ch:?}");
+        let out = a.with_extension("outside.base");
+        fs::write(&out, "views: []\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&out, a.join("link.base")).unwrap();
+        fs::remove_file(a.join("pic.png")).unwrap();
+        let ch = tick(&mut prev);
+        assert_eq!(ch.files.removed, ["pic.png"], "{ch:?}");
+        assert!(!ch.files.added.iter().any(|p| p == "link.base"), "a symlink is never a vault file: {ch:?}");
+        let ch2 = watch_tick(&v, &mut prev);
+        assert!(ch2.is_empty(), "a steady tick reports nothing: {ch2:?}");
+        let _ = (fs::remove_dir_all(&a), fs::remove_file(&out));
+    }
+
+    /* Bases P2 baseslive folder-move (g1-r3f: L2 -> L back produced no vault-changed, [vc:5] frozen):
+       a folder renamed away and back reports BOTH halves, every round, and once more when the
+       move-back lands in the same tick window as the move (both renames before one tick). */
+    #[test]
+    fn bases_watcher_folder_move_and_back() {
+        let a = mk("dirmvw", &[("top", "t\n")]);
+        fs::create_dir_all(a.join("L")).unwrap();
+        for (n, s) in [("b", "todo"), ("e", "todo"), ("z", "done")] {
+            fs::write(a.join(format!("L/{n}.md")), format!("---\nstatus: {s}\n---\n# {n}\n")).unwrap();
+        }
+        fs::write(a.join("L/g.txt"), "plain\n").unwrap();
+        fs::write(a.join("live.base"), "views:\n  - type: table\n    name: All\n").unwrap();
+        let v = vault_at(&a);
+        let mut prev = None;
+        watch_tick(&v, &mut prev); // baseline
+        let tick = |prev: &mut Option<(PathBuf, watcher::Snapshot)>| {
+            for _ in 0..40 {
+                let c = watch_tick(&v, prev);
+                if !c.is_empty() {
+                    return c;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            watcher::Change::default()
+        };
+        let notes = |c: &watcher::Change| [c.added.clone(), c.removed.clone(), c.renamed.iter().flat_map(|(x, y)| [x.clone(), y.clone()]).collect()].concat();
+        for round in 0..3 {
+            fs::rename(a.join("L"), a.join("L2")).unwrap();
+            let c = tick(&mut prev);
+            assert!(notes(&c).iter().any(|n| n.starts_with("L2/")), "round {round} L -> L2 not reported: {c:?}");
+            assert!(c.files.added.iter().chain(c.files.renamed.iter().map(|r| &r.1)).any(|p| p == "L2/g.txt"), "round {round} L -> L2 g.txt: {c:?}");
+            fs::rename(a.join("L2"), a.join("L")).unwrap();
+            let c = tick(&mut prev);
+            assert!(notes(&c).iter().any(|n| n.starts_with("L/")), "round {round} L2 -> L (back) not reported: {c:?}");
+            assert!(c.files.added.iter().chain(c.files.renamed.iter().map(|r| &r.1)).any(|p| p == "L/g.txt"), "round {round} L2 -> L g.txt: {c:?}");
+            let steady = watch_tick(&v, &mut prev);
+            assert!(steady.is_empty(), "round {round}: a steady tick reports nothing: {steady:?}");
+        }
         let _ = fs::remove_dir_all(&a);
     }
 

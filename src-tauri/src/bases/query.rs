@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use jiff::tz::TimeZone;
 
-use super::collate::{cmp_text, cmp_values};
+use super::collate::{cmp_text, cmp_text_key, cmp_value_keys, value_key, TextKey, ValueKey};
 use super::expr::eval::{compile_formulas, loose_eq, Env, Ev, Formulas, R};
 use super::expr::parse::parse;
 use super::expr::value::{self, cell_text, list, s, DateStyle, Link, Value};
@@ -265,6 +265,11 @@ impl FileTable {
     }
 
     pub fn paths(&self) -> impl Iterator<Item = &str> { self.rows.iter().map(|r| r.path.as_str()) }
+    /// every frontmatter key of the vault's notes, sorted, once each (the properties picker)
+    pub fn prop_keys(&self) -> Vec<String> {
+        let s: std::collections::BTreeSet<&str> = self.rows.iter().flat_map(|r| r.props.iter().map(|(k, _)| k.as_str())).collect();
+        s.into_iter().map(str::to_string).collect()
+    }
     pub fn len(&self) -> usize { self.rows.len() }
     pub fn is_empty(&self) -> bool { self.rows.is_empty() }
 
@@ -349,13 +354,97 @@ pub enum Line {
     Row(String, Vec<String>),
 }
 
+/// Cell model of one data cell (SPEC §4.3: type + text; the text is the
+/// matching `Line::Row` entry). The UI draws a checkbox, chips, a link or an
+/// image placeholder from it; it never receives raw HTML.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    Text,
+    /// checkbox: Some(true / false); None = missing value (indeterminate, BASES-UI-23)
+    Check(Option<bool>),
+    /// list members as chip texts (nested lists flattened, empty dropped)
+    Chips(Vec<String>),
+    /// link / file cell: the resolved vault path (None = unresolved target)
+    Link(Option<String>),
+    /// image() source text; remote sources stay placeholders (D-1)
+    Img(String),
+    /// evaluation error text
+    Err,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rendered {
     pub headers: Vec<String>,
     pub columns: Vec<String>,
     pub lines: Vec<Line>,
+    /// one cell model per data cell, keyed by row path (`Line::Row` order)
+    pub kinds: HashMap<String, Vec<Cell>>,
     /// number of result rows (after limit)
     pub count: usize,
+    /// cards view with an `image:` property: the cover of each row (BASES-UI-27)
+    pub covers: HashMap<String, Cover>,
+}
+
+/// a card cover by value kind (BASES-UI-27). Text only: the host decides
+/// what may load (§3 D-1: a remote source stays a placeholder until consent).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cover {
+    /// missing / unresolvable value: the blank placeholder
+    None,
+    /// `#rgb`, `#rrggbb`, `#rrggbbaa` (or `#rgba`): a colour fill
+    Color(String),
+    /// a vault image file the value links to (resolved path)
+    Vault(String),
+    /// a source the vault cannot resolve: a URL or an `image()` source text
+    Src(String),
+}
+
+const IMAGE_EXTS: [&str; 9] = ["png", "jpg", "jpeg", "gif", "bmp", "svg", "webp", "avif", "ico"];
+
+fn is_image_path(p: &str) -> bool {
+    p.rsplit_once('.').map(|(_, e)| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str())).unwrap_or(false)
+}
+
+fn is_hex_color(s: &str) -> bool {
+    s.strip_prefix('#').is_some_and(|h| matches!(h.len(), 3 | 4 | 6 | 8) && h.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// the cover of one row's image-property value: the first list member counts
+pub fn cover_of(t: &FileTable, row: &str, v: &Value) -> Cover {
+    let link = |target: &str| -> Cover {
+        let tg = target.trim();
+        let low = tg.to_ascii_lowercase();
+        if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("//") {
+            return Cover::Src(tg.to_string());
+        }
+        match t.resolve_path(tg, row) {
+            Some(p) if is_image_path(&p) => Cover::Vault(p),
+            Some(_) => Cover::None,
+            // a scheme the vault cannot resolve (file:, data:, …): the host classifies and blocks it
+            None if tg.split_once(':').is_some_and(|(s, _)| s.len() > 1 && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))) => Cover::Src(tg.to_string()),
+            None => Cover::None,
+        }
+    };
+    match v {
+        Value::List(l) => l.first().map(|x| cover_of(t, row, x)).unwrap_or(Cover::None),
+        Value::Link(l) => link(&l.target),
+        Value::File(p) => link(p),
+        Value::Image(s) | Value::Url(s) => {
+            let st = s.trim();
+            if st.is_empty() { return Cover::None; }
+            match link(st) {
+                Cover::None if !is_image_path(st) || st.contains(':') => Cover::Src(st.to_string()),
+                c => c,
+            }
+        }
+        Value::Str(s) => {
+            let st = s.trim();
+            if is_hex_color(st) { return Cover::Color(st.to_string()); }
+            if st.is_empty() { return Cover::None; }
+            link(st)
+        }
+        _ => Cover::None,
+    }
 }
 
 pub fn count_text(n: usize) -> String { if n == 1 { "1 result".into() } else { format!("{n} results") } }
@@ -446,12 +535,13 @@ enum CFilter {
 }
 
 /// null/missing last in both directions, otherwise the value order (SEM-2..5)
-fn cmp_dir(tz: &TimeZone, a: &Value, b: &Value, desc: bool) -> Ordering {
+/// (over keys computed once per row, see collate::ValueKey)
+fn cmp_dir_key(a: &ValueKey, b: &ValueKey, desc: bool) -> Ordering {
     match (a.is_null(), b.is_null()) {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Greater,
         (false, true) => Ordering::Less,
-        _ => { let o = cmp_values(tz, a, b); if desc { o.reverse() } else { o } }
+        _ => { let o = cmp_value_keys(a, b); if desc { o.reverse() } else { o } }
     }
 }
 
@@ -466,8 +556,16 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     // note-property columns show dates as text (1164: fzx `day` column
     // `2024-01-31`); only the 1.15.0 locale form applies to them as well
     let pst = if st == DateStyle::Locale { st } else { DateStyle::Iso };
+    let rows = view_rows(&q, def, view);
+    run_rows(&q, def, view, rows, &tz, st, pst)
+}
+
+/// The view's rows: dataset + filters, sorted (SEM-2..5), limit applied.
+fn view_rows<'a>(q: &Q<'a>, def: &BaseDef, view: &View) -> Vec<&'a str> {
+    let t: &'a FileTable = q.t;
+    let tz = t.tz.clone();
     // dataset + filters
-    let mut rows: Vec<&str> = Vec::new();
+    let mut rows: Vec<&'a str> = Vec::new();
     let (fb, fv) = (Q::compile_filter(&def.filters), Q::compile_filter(&view.filters));
     for p in t.paths() {
         let mut ev = q.ev(p);
@@ -478,22 +576,33 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     let name_of = |p: &str| -> String {
         match t.row(p) { Some(r) if r.md => value::file_basename(p).to_string(), _ => value::file_name(p).to_string() }
     };
+    // goal bases-p2b perf: every sort key (collation included) is computed once per row,
+    // not twice per comparison (5000 rows: ~10^4 keys instead of ~1.2·10^5)
     if view.sort.is_empty() {
-        rows.sort_by(|a, b| cmp_text(&name_of(a), &name_of(b)).then_with(|| a.cmp(b)));
+        let mut keyed: Vec<(TextKey, &str)> = rows.iter().map(|p| (TextKey::new(&name_of(p)), *p)).collect();
+        keyed.sort_by(|a, b| cmp_text_key(&a.0, &b.0).then_with(|| a.1.cmp(b.1)));
+        rows = keyed.into_iter().map(|(_, p)| p).collect();
     } else {
-        let keys: HashMap<&str, Vec<Value>> = rows.iter().map(|p| {
+        let mut keyed: Vec<(Vec<ValueKey>, &str)> = rows.iter().map(|p| {
             let mut ev = q.ev(p);
-            (*p, view.sort.iter().map(|s| q.prop(&mut ev, &s.property).unwrap_or(Value::Null)).collect())
+            (view.sort.iter().map(|s| value_key(&tz, &q.prop(&mut ev, &s.property).unwrap_or(Value::Null))).collect(), *p)
         }).collect();
-        rows.sort_by(|a, b| {
+        keyed.sort_by(|a, b| {
             for (i, s) in view.sort.iter().enumerate() {
-                let o = cmp_dir(&tz, &keys[a][i], &keys[b][i], s.desc);
+                let o = cmp_dir_key(&a.0[i], &b.0[i], s.desc);
                 if o != Ordering::Equal { return o; }
             }
-            a.cmp(b)
+            a.1.cmp(b.1)
         });
+        rows = keyed.into_iter().map(|(_, p)| p).collect();
     }
     if let Some(l) = view.limit { rows.truncate(l); }
+    rows
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_rows(q: &Q, def: &BaseDef, view: &View, rows: Vec<&str>, tz: &TimeZone, st: DateStyle, pst: DateStyle) -> Result<Rendered, String> {
+    let (t, tz) = (q.t, tz.clone());
     let count = rows.len();
     // columns
     // a column naming an undefined formula is not shown (1231 `formula.nope`)
@@ -501,7 +610,16 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
     if columns.is_empty() { columns.push("file.name".into()); }
     let headers: Vec<String> = columns.iter().map(|c| header_of(def, c)).collect();
     let mut cells: Vec<(String, Vec<Value>, Vec<String>)> = Vec::new();
+    let mut kinds: HashMap<String, Vec<Cell>> = HashMap::with_capacity(rows.len());
+    let mut errs: Vec<usize> = Vec::new();
+    let cover_prop = view.layout.image.as_deref().filter(|_| view.kind == "cards");
+    let mut covers: HashMap<String, Cover> = HashMap::new();
     for p in &rows {
+        if let Some(ip) = cover_prop {
+            let mut ev = q.ev(p);
+            let c = q.prop(&mut ev, ip).map(|v| cover_of(t, p, &v)).unwrap_or(Cover::None);
+            covers.insert(p.to_string(), c);
+        }
         let mut ev = q.ev(p);
         let mut vals = Vec::new();
         let mut txt = Vec::new();
@@ -526,9 +644,12 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
                     vals.push(v);
                 }
                 Ok(v) => { txt.push(cell_text(&tz, &v, if c.starts_with("formula.") { st } else { pst })); vals.push(v); }
-                Err(e) => { txt.push(e); vals.push(Value::Null); }
+                Err(e) => { txt.push(e); vals.push(Value::Null); errs.push(vals.len() - 1); }
             }
         }
+        let k = columns.iter().enumerate().map(|(i, c)| cell_kind(t, p, c, &vals[i], &txt[i], errs.contains(&i), &tz, pst)).collect();
+        errs.clear();
+        kinds.insert(p.to_string(), k);
         cells.push((p.to_string(), vals, txt));
     }
     let mut lines = Vec::new();
@@ -582,7 +703,53 @@ pub fn run_view(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>
             if summarise { lines.push(Line::Summary(summary_row(&q, def, view, &columns, &cells.iter().collect::<Vec<_>>()))); }
         }
     }
-    Ok(Rendered { headers, columns, lines, count })
+    Ok(Rendered { headers, columns, lines, kinds, count, covers })
+}
+
+/// The cell model of one rendered cell (SPEC §4.3). Text stays the source of
+/// truth (the corpus checks it); the model only tells the UI HOW to draw it.
+#[allow(clippy::too_many_arguments)]
+fn cell_kind(t: &FileTable, row: &str, col: &str, v: &Value, txt: &str, err: bool, tz: &TimeZone, st: DateStyle) -> Cell {
+    if err { return Cell::Err; }
+    if txt == "[x]" || txt == "[ ]" {
+        match v {
+            Value::Bool(_) => return Cell::Check(Some(txt == "[x]")),
+            Value::Null => return Cell::Check(None),
+            _ => {}
+        }
+    }
+    match v {
+        _ if col == "file.name" || col == "file.file" => Cell::Link(Some(row.to_string())),
+        Value::List(l) if t.col_type(col) != Some("text") => {
+            // flatten nested lists into chips (iterative: depth cannot overflow)
+            let mut out = Vec::new();
+            let mut stack: Vec<&Value> = l.iter().rev().collect();
+            while let Some(x) = stack.pop() {
+                match x {
+                    Value::List(m) => stack.extend(m.iter().rev()),
+                    o => { let s = cell_text(tz, o, st); if !s.is_empty() { out.push(s); } }
+                }
+            }
+            Cell::Chips(out)
+        }
+        Value::Tag(x) => Cell::Chips(vec![x.to_string()]),
+        Value::Link(l) => Cell::Link(t.resolve_path(&l.target, row)),
+        Value::File(p) => Cell::Link(t.idx.get(&**p).map(|_| p.to_string())),
+        Value::Image(src) => Cell::Img(src.to_string()),
+        _ => Cell::Text,
+    }
+}
+
+impl FileTable {
+    /// Move the evaluation clock (`now()`, relative dates) of a table that is reused across
+    /// queries (basescmd caches one per snapshot generation; goal bases-p2b perf).
+    pub fn set_now(&mut self, now_ms: f64) { self.now = now_ms; }
+
+    /// Override the `file.size` of rows whose bytes the host did not load
+    /// (non-md files are handed in stat-only; SPEC §4.5).
+    pub fn set_size(&mut self, path: &str, size: f64) {
+        if let Some(&i) = self.idx.get(path) { self.rows[i].size = size; }
+    }
 }
 
 fn group_eq(tz: &TimeZone, a: &Value, b: &Value) -> bool {
@@ -679,6 +846,105 @@ fn summary(q: &Q, def: &BaseDef, tz: &TimeZone, name: &str, vals: &[Value], nrow
             },
         },
     }
+}
+
+/// Summaries over numbers / dates / checkboxes (SEM-8); Empty, Filled and
+/// Unique apply to every column.
+const SUM_NUM: [&str; 7] = ["Average", "Max", "Median", "Min", "Range", "Stddev", "Sum"];
+const SUM_DATE: [&str; 3] = ["Earliest", "Latest", "Range"];
+const SUM_CHECK: [&str; 2] = ["Checked", "Unchecked"];
+const SUM_ANY: [&str; 3] = ["Empty", "Filled", "Unique"];
+
+/// Summarize… live previews (BASES-FMT-38 / UI-19): every built-in summary
+/// that applies to column `col` (as written in `order`), computed over the
+/// view's rows (filters, sort, limit), in stock's alphabetical list order
+/// (run9-ui W10-ctx-summ: Average, Empty, Filled, Max, Median, Min, Range,
+/// Stddev, Sum, Unique for a number column). A pinned type decides which
+/// summaries apply; without one the column's most common value kind does.
+/// Numbers are shown with thousands separators (`locale_num`). Reads only.
+pub fn summary_previews(t: &FileTable, def: &BaseDef, view_ix: usize, this: Option<&str>, col: &str) -> Result<Vec<(String, String)>, String> {
+    let view: &View = def.views.get(view_ix).ok_or_else(|| "no view".to_string())?;
+    let q = Q { t, this, formulas: compile_formulas(&def.formulas) };
+    let tz = t.tz.clone();
+    let rows = view_rows(&q, def, view);
+    let check = t.col_type(col) == Some("checkbox");
+    let vals: Vec<Value> = rows.iter().map(|p| {
+        let mut ev = q.ev(p);
+        match q.prop(&mut ev, col) {
+            // as in run_view: a number under a checkbox type counts as a state (0165)
+            Ok(Value::Num(n)) if check => Value::Bool(n != 0.0 && !n.is_nan()),
+            Ok(v) => v,
+            Err(_) => Value::Null,
+        }
+    }).collect();
+    let kind = match t.col_type(col) {
+        Some("number") => "number",
+        Some("date") | Some("datetime") => "date",
+        Some("checkbox") => "checkbox",
+        Some(_) => "text",
+        None => {
+            let (mut n, mut d, mut b) = (0usize, 0usize, 0usize);
+            for v in &vals {
+                match v { Value::Num(_) => n += 1, Value::Date { .. } => d += 1, Value::Bool(_) => b += 1, _ => {} }
+            }
+            if n == 0 && d == 0 && b == 0 { "text" } else if n >= d && n >= b { "number" } else if d >= b { "date" } else { "checkbox" }
+        }
+    };
+    let mut names: Vec<&str> = SUM_ANY.to_vec();
+    match kind {
+        "number" => names.extend(SUM_NUM),
+        "date" => names.extend(SUM_DATE),
+        "checkbox" => names.extend(SUM_CHECK),
+        _ => {}
+    }
+    names.sort_unstable();
+    names.dedup();
+    Ok(names.into_iter().map(|name| {
+        let s = summary(&q, def, &tz, name, &vals, rows.len());
+        let shown = match s.parse::<f64>() {
+            Ok(x) if s != "Empty" => locale_num(x),
+            _ => s,
+        };
+        (name.to_string(), shown)
+    }).collect())
+}
+
+/// A number as `Number.prototype.toLocaleString("en-US")` shows it: the
+/// shortest round-trip digits, at most 3 fraction digits (half away from zero), comma
+/// thousands separators (run9-ui: `90,909,909,745,386,800,000`, `7.5`, `-7`).
+pub fn locale_num(x: f64) -> String {
+    if x.is_nan() { return "NaN".into(); }
+    if x.is_infinite() { return if x > 0.0 { "∞".into() } else { "-∞".into() }; }
+    let s = format!("{x}");
+    let (neg, s) = match s.strip_prefix('-') { Some(r) => (true, r.to_string()), None => (false, s) };
+    let (ip, fp) = match s.split_once('.') { Some((a, b)) => (a.to_string(), b.to_string()), None => (s.clone(), String::new()) };
+    let mut digits: Vec<u8> = ip.bytes().map(|b| b - b'0').collect();
+    let mut frac: Vec<u8> = fp.bytes().map(|b| b - b'0').collect();
+    if frac.len() > 3 {
+        let rest = frac.split_off(3);
+        // ECMA-402 default roundingMode "halfExpand": a tie rounds away from zero
+        let up = rest[0] >= 5;
+        if up {
+            let mut carry = true;
+            for d in frac.iter_mut().rev().chain(digits.iter_mut().rev()) {
+                if !carry { break; }
+                if *d == 9 { *d = 0; } else { *d += 1; carry = false; }
+            }
+            if carry { digits.insert(0, 1); }
+        }
+    }
+    while frac.last() == Some(&0) { frac.pop(); }
+    let ids: String = digits.iter().map(|d| (b'0' + d) as char).collect();
+    let mut out = String::new();
+    for (i, c) in ids.chars().enumerate() {
+        if i > 0 && (ids.len() - i) % 3 == 0 { out.push(','); }
+        out.push(c);
+    }
+    if !frac.is_empty() {
+        out.push('.');
+        out.extend(frac.iter().map(|d| (b'0' + d) as char));
+    }
+    if neg { format!("-{out}") } else { out }
 }
 
 /// Escape one cell for the TSV form (`\` → `\\`, TAB → `\t`, LF → `\n`).

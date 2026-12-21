@@ -1,0 +1,11 @@
+filters:
+  and:
+    - tags != "a"
+views:
+  - type: table
+    name: T1
+    order:
+      - file.name
+      - str
+      - num
+
