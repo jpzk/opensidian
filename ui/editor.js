@@ -2586,8 +2586,24 @@ Ed.vimMod = () => (window.__osModules && window.__osModules["@replit/codemirror-
 Ed.vimExt = function () {
   const m = Ed.vimMod();
   if (!Ed.VIM_ON || !m) return [];
-  return Ed._vimExt || (Ed._vimExt = CMs.Prec.highest(m.vim({ status: false })));
+  return Ed._vimExt || (Ed._vimExt = CMs.Prec.highest([Ed.vimGuard(), m.vim({ status: false })]));
 };
+/* ahead of vim (same precedence, earlier in the array = earlier keydown handler), per stock (RECON C4):
+   - our [[ link suggester open: its keys (arrows / Enter / Tab / Escape) go to it, so the first Escape
+     closes only the popup and the editor stays in insert mode (main.js Ed.vimPopupKey -> acKeydown);
+   - an APP hotkey chord (Ctrl/Cmd/Alt + key bound in the app keymap: Ctrl+P palette, Ctrl+O switcher,
+     Ctrl+E reading view, Ctrl+B bold...) wins over vim's own binding for it: returning true stops vim
+     (and the lower editor keymaps) for this key; the document keymap handler (main.js) still runs the
+     command on bubble. Unbound chords (Ctrl+R redo, Ctrl+[ escape, Ctrl+V block) stay vim's.
+   A plugin EditorSuggest needs nothing here: its keydown sits in the plugin compartment, mounted before
+   this one. */
+Ed.vimGuard = () => CMv.EditorView.domEventHandlers({
+  keydown(e) {
+    if (typeof Ed.vimPopupKey === "function" && Ed.vimPopupKey(e)) return true;
+    if ((e.ctrlKey || e.metaKey || e.altKey) && typeof Ed.vimAppChord === "function" && Ed.vimAppChord(e)) return true;
+    return false;
+  },
+});
 Ed.vimMountExt = function () {               // -> the compartment every Ed.mount view carries (and every fresh state)
   if (!Ed.VIMC) Ed.VIMC = new CMs.Compartment();
   return Ed.VIMC.of(Ed.vimExt());
@@ -2612,7 +2628,7 @@ Ed.vimTok = function () {
     n++;
     if (view.hasFocus) mode = st.insertMode ? "insert" : st.visualMode ? (st.visualLine ? "vline" : st.visualBlock ? "vblock" : "visual") : st.mode === "replace" ? "replace" : "normal";
   }
-  return " [vim:" + (Ed.VIM_ON ? 1 : 0) + "," + mode + "," + n + "]";
+  return " [vim:" + (Ed.VIM_ON ? 1 : 0) + "," + mode + "," + n + "]" + (typeof Ed.vimConfTok === "function" ? Ed.vimConfTok() : "");
 };
 /* census [cst:<setting>,<kind>,<w>,<h>,<blink>,<cw>,<lh>,<nat>,<on>/<views>] for the FOCUSED editor (none
    focused = no token): kind/w/h/blink read off the drawn cursor element's COMPUTED style (native, 0,0,0 when

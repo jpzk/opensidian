@@ -67,7 +67,7 @@ fn vim_is_wired_live_through_one_compartment() {
         "v._vimI = v._ext.length; v._ext.push(Ed.vimMountExt());",
         "if (v._vimI != null) v._ext[v._vimI] = Ed.vimMountExt();",
         "for (const view of Ed._csViews) view.dispatch({ effects: Ed.VIMC.reconfigure(Ed.vimExt()) });",
-        "CMs.Prec.highest(m.vim({ status: false }))",
+        "CMs.Prec.highest([Ed.vimGuard(), m.vim({ status: false })])",
     ] {
         assert!(ed.contains(needle), "ui/editor.js lacks: {needle}");
     }
@@ -111,4 +111,58 @@ fn vim_row_strings_exist_in_every_locale() {
         n += 1;
     }
     assert_eq!(n, 19, "19 locales");
+}
+
+/// stock gates Vim ON behind "Confirm entering Vim mode" (RECON C1): eight vim-confirm-* strings, each an en
+/// message byte-identical to the I18N.tk fallback in main.js vimConfirm, present and translated in every locale
+#[test]
+fn vim_confirm_strings_are_in_every_locale_and_match_the_english_fallback() {
+    const IDS: [&str; 8] = ["title", "warning", "prompt", "answer", "placeholder", "enable", "cancel", "wrong"];
+    let m = read("ui/main.js");
+    let val = |src: &str, id: &str| src.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_owned));
+    let en = read("locales/en/main.ftl");
+    assert_eq!(en.lines().filter(|l| l.starts_with("vim-confirm-")).count(), IDS.len(), "every vim-confirm-* message is pinned here");
+    for k in IDS {
+        let id = format!("vim-confirm-{k}");
+        let e = val(&en, &id).unwrap_or_else(|| panic!("en: no {id}"));
+        assert!(m.contains(&format!("tx(\"{id}\", \"{}\")", e.replace('"', "\\\""))), "main.js: the fallback of {id} is not the en text {e:?}");
+    }
+    let mut n = 0;
+    for d in std::fs::read_dir(root().join("locales")).unwrap() {
+        let d = d.unwrap();
+        let code = d.file_name().into_string().unwrap();
+        let p = d.path().join("main.ftl");
+        if !p.exists() { continue; }
+        let s = std::fs::read_to_string(&p).unwrap();
+        for k in IDS {
+            let id = format!("vim-confirm-{k}");
+            let v = val(&s, &id).unwrap_or_else(|| panic!("{code}: no {id}"));
+            assert!(!v.trim().is_empty() && !v.contains('{'), "{code} {id}: empty or a placeable");
+            if code != "en" { assert_ne!(Some(v), val(&en, &id), "{code} {id}: untranslated"); }
+        }
+        n += 1;
+    }
+    assert_eq!(n, 19, "19 locales");
+}
+
+/// the dialog is wired: ON asks first, OFF does not; ":q!" is the accepted answer; a wrong one keeps Vim off
+#[test]
+fn vim_on_is_gated_by_the_confirm_dialog() {
+    let m = read("ui/main.js");
+    assert!(m.contains("if (want && !(await vimConfirm())) { busy = false; return; }"));
+    let f = m.find("function vimConfirm()").expect("vimConfirm");
+    let body = &m[f..f + m[f..].find("\n}\n").unwrap()];
+    assert!(body.contains("if (inp.value.trim() === \":q!\") return close(true);"));
+    assert!(body.contains("say(tx(\"vim-confirm-wrong\","));
+    assert!(body.contains("addEventListener(\"keydown\", key, true);"), "the dialog owns the keyboard over Settings");
+}
+
+/// stock RECON C4: our [[ suggester's keys and app hotkey chords run ahead of vim
+#[test]
+fn vim_guard_runs_ahead_of_the_engine() {
+    let ed = read("ui/editor.js");
+    assert!(ed.contains("CMs.Prec.highest([Ed.vimGuard(), m.vim({ status: false })])"), "guard first, then vim, one precedence");
+    let m = read("ui/main.js");
+    assert!(m.contains("Ed.vimAppChord = e => { const c = chordOf(e); return !!(c && keymap[c]); };"));
+    assert!(m.contains("Ed.vimPopupKey = e => {"));
 }

@@ -3347,3 +3347,25 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
                     color: var(--text-on-accent, var(--bg-base)) }
 #pdfbtns button:focus { box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
 #pdfbtns button:disabled { opacity: 0.6; cursor: default }
+/* #657 "Confirm entering Vim mode" (ui/main.js vimConfirm): over Settings (55), under the notice (71) so the
+   wrong-answer notice stays readable */
+.osvim-bg { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 120px }
+.osvim-modal { position: relative; width: 480px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
+  border-radius: 8px; padding: 18px 20px 16px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome) }
+.osvim-modal .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 10px; padding-inline-end: 24px }
+.osvim-modal .modal-content { font-size: 13px; line-height: 1.5 }
+.osvim-modal .modal-content p { margin: 0 0 10px }
+.osvim-modal .mod-warning { color: var(--text-warning, var(--text-chrome)) }
+.osvim-modal .osvim-ans { display: block; font-weight: 600; margin: 4px 0 6px }
+.osvim-modal .osvim-input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--background-modifier-form-field, var(--bg-base)); color: var(--text-normal, var(--text-chrome)); font: inherit }
+.osvim-modal .osvim-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.osvim-modal .osvim-x { position: absolute; top: 10px; inset-inline-end: 12px; cursor: pointer; font-size: 18px; line-height: 1; color: var(--text-quiet) }
+.osvim-modal .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px }
+.osvim-modal button { height: 30px; padding: 0 16px; border: 0; border-radius: 5px; cursor: pointer; font-size: 13px;
+  background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.osvim-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
+.osvim-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+/* #657 the vim block cursor in normal / visual mode: the accent colour (stock RECON C2) */
+.cm-vimCursorLayer .cm-fat-cursor { background: var(--interactive-accent, var(--text-accent)) !important; color: var(--text-on-accent, var(--bg-base)) !important; outline: none !important }
+.cm-editor:not(.cm-focused) .cm-vimCursorLayer .cm-fat-cursor { background: none !important; outline: 1px solid var(--interactive-accent, var(--text-accent)) !important }
