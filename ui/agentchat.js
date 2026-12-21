@@ -534,7 +534,9 @@
         const x = items[j];
         if (x.kind === "tool" && sameTurn(x, it)) { g.tools.push(x); g.items.push(x); j++; continue; }
         if (x.kind === "card" || x.kind === "permlog") {
-          let k = j; while (k < items.length && (items[k].kind === "card" || items[k].kind === "permlog")) k++;
+          // the "Agent needs permission" notice (perm.rs asker) lands right after its card: same run
+          const cardRun = y => y.kind === "card" || y.kind === "permlog" || y.kind === "notify";
+          let k = j; while (k < items.length && cardRun(items[k])) k++;
           const runningTail = k === items.length && g.tools.some(t => !t.done);
           if ((k < items.length && items[k].kind === "tool" && sameTurn(items[k], it)) || runningTail) { for (; j < k; j++) g.items.push(items[j]); continue; }
         }
