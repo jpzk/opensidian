@@ -638,13 +638,13 @@
     {
       "name": "codemirror",
       "path": "codemirror/cm6.js",
-      "sha256": "6bf7ee9dfdd49bf82bd1adb231ea71a50dde56f4310ee366386190f962e5f8b7",
+      "sha256": "79c263fd4280d1b5ce1af9451d24490f2753a5192580942865cfcdd66a9f0d95",
       "license": "MIT",
       "$comment": "esbuild bundle: no upstream file matches its bytes; components come from build/package-lock.json",
       "build_dir": "codemirror/build",
       "package_lock": "codemirror/build/package-lock.json",
-      "bytes": 651934,
-      "added": "2026-12-04",
+      "bytes": 775472,
+      "added": "2026-12-21",
       "loaded_by": "ui/index.html <script src=vendor/codemirror/cm6.js>; one classic IIFE script (no eval, no network, CSP script-src self) publishing every module object on a frozen registry window.__osModules[\"<package>\"] (ui/plugins/loader.js require of @codemirror/* and @lezer/*)",
       "built_with": {
         "tool": "esbuild",
@@ -657,7 +657,7 @@
         "shipped": false
       },
       "recipe": "ui/vendor/codemirror/build/ (package.json, package-lock.json, entry.js, banner.txt, build.sh; originally harness bin/hz/cm6-vendor/): sh build.sh runs npm ci --ignore-scripts + esbuild and rebuilds cm6.js; CMP=ui/vendor/codemirror/cm6.js sh build.sh asserts byte-identity",
-      "pin_rule": "each package = newest release published at least 7 days before 2026-12-04 (cutoff 2026-11-27; operator waiver of the six-week rule, see age_exemption); sh build.sh check re-reads every publish date from the npm registry",
+      "pin_rule": "each @codemirror/@lezer package = newest release published at least 7 days before 2026-12-04 (cutoff 2026-11-27; operator waiver of the six-week rule, see age_exemption); @replit/codemirror-vim 6.4.0 + @replit/codemirror-vim-core 0.1.0 (#657) = newest release published at least six weeks before 2026-12-21 (cutoff 2026-11-09, no waiver needed); sh build.sh check re-reads every publish date from the npm registry",
       "license_file": "codemirror/LICENSE (+ THIRD-PARTY.md, all MIT)",
       "packages": [
         {
@@ -801,6 +801,20 @@
           "integrity": "sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ=="
         },
         {
+          "name": "@replit/codemirror-vim",
+          "version": "6.4.0",
+          "published": "2026-07-29",
+          "license": "MIT",
+          "integrity": "sha512-t9UMDNhkmeAkl0uRbiJVotv97bGD6mf4GyJJoEbrjUqa/Pov0s9eL+4AaI0Xto3OGri17i9qwIpT0JbVlVXt8A=="
+        },
+        {
+          "name": "@replit/codemirror-vim-core",
+          "version": "0.1.0",
+          "published": "2026-07-28",
+          "license": "MIT",
+          "integrity": "sha512-1i6EBKpcNfDKvTmTh6N6g9lL6udD5t+uFNh4JCqozRnVlvUGOps7h/QzS2ne4zcvPUjvApKpmcP7Grc3fNbZiQ=="
+        },
+        {
           "name": "crelt",
           "version": "1.0.7",
           "published": "2026-06-27",
@@ -824,7 +838,8 @@
       ],
       "previous_sha256": {
         "dd96abafcc8916d31dc355fa8886fca8384922f6dcc92022f70153818ab537ca": "2026-10-13 build; 2026-11-17 only the banner comment lines 2-3 were repointed (prose file deleted, #188)",
-        "19fc56d3959c27c6599d979c5f6333aecf15d19b98e1ef15758559040ca59392": "2026-11-17 bundle (recipe cutoff 2026-09-01); replaced 2026-12-04 by dependency refresh round 2"
+        "19fc56d3959c27c6599d979c5f6333aecf15d19b98e1ef15758559040ca59392": "2026-11-17 bundle (recipe cutoff 2026-09-01); replaced 2026-12-04 by dependency refresh round 2",
+        "6bf7ee9dfdd49bf82bd1adb231ea71a50dde56f4310ee366386190f962e5f8b7": "2026-12-04 bundle (dependency refresh round 2); replaced 2026-12-21 by #657 (+ @replit/codemirror-vim 6.4.0, @replit/codemirror-vim-core 0.1.0, banner names them)"
       },
       "files": [
         {
