@@ -480,7 +480,7 @@
           " " + (() => { try { return this.censusX(s, clean); } catch (e) { return "[bsx:" + clean(this.path) + "|err=" + clean(e && e.message) + "]"; } })();
       }
       /* goal bases-p7, harness phase basestheme (E2E-3 parity, BASES-UI-37/38), one token per open base leaf:
-         [bvar:<path>|th=<light|dark>|vw=<name>=<value>;..|tb=<name>=<value>;..|nw=<toolbar h>/<shown labels>/<view scrollW>/<view clientW>/<inner W>|mr=<open toolbar menu x,y,w,h or ->|tr=<toolbar x,y,w,h>]
+         [bvar:<path>|th=<light|dark>|vw=<name>=<value>;..|tb=<name>=<value>;..|nw=<toolbar h>/<shown labels>/<view scrollW>/<view clientW>/<inner W>|mr=<open toolbar menu x,y,w,h or ->|tr=<toolbar x,y,w,h>|vr=<view x,w,offsetW,clientW,parent x,w>]
          vw = the computed --bases-* custom properties of .bases-view (the 57 names stock publishes, recon ui-f-vars-*.json);
          tb = only the names whose value on .bases-toolbar differs from vw (stock: view padding, embed border width);
          nw = narrow-window layout (UI-38): toolbar height, the item kinds whose text label is displayed, horizontal scroll.
@@ -503,7 +503,8 @@
         return "[bvar:" + nm(this.path) + "|th=" + th + "|vw=" + V.join(";") + "|tb=" + T.join(";") +
           "|nw=" + Math.round(tb.getBoundingClientRect().height) + "/" + (lab.join("+") || "-") + "/" + vw.scrollWidth + "/" + vw.clientWidth + "/" + innerWidth +
           "|mr=" + (m => { if (!m) return "-"; const r = m.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(","); })([...document.querySelectorAll(".menu.bases-toolbar-menu")].find(m => m.getClientRects().length > 0)) +
-          "|tr=" + (r => [r.x, r.y, r.width, r.height].map(Math.round).join(","))(tb.getBoundingClientRect()) + "]";
+          "|tr=" + (r => [r.x, r.y, r.width, r.height].map(Math.round).join(","))(tb.getBoundingClientRect()) +
+          "|vr=" + (r => { const p = (vw.parentElement || vw).getBoundingClientRect(); return [r.x, r.width, vw.offsetWidth, vw.clientWidth, p.x, p.width].map(Math.round).join(","); })(vw.getBoundingClientRect()) + "]";
       }
       /* harness probe (phases basesui / baseslive / basessec / basesperf), one token per open base:
          [bsx:<path>|fr=<n>/<p95>/<max>/<frames over 50 ms>|img=<remote src>/<all img>|ph=<remote>/<outside>/<scheme>/<missing>
