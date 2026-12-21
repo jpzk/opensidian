@@ -367,7 +367,8 @@
       /* goal bases-p4 harness probe (phases basesui cell-* / baseslive edit-while-open), one token per open base:
          [bce:<path>|ed=<note>:<column>:<type> or -|er=<inline error> or -|cf=<conflict prompt open 0/1>|st=<writes>/<zero-byte leaves>/<conflicts>/<undos>/<renames>
               |last=<last outcome>|sel=<note>:<column index> or -|ro=<tooltip of the selected cell> or -
-              |cb=<mine x,y>/<theirs x,y> or -|cx=<note>:<column index>@x,y;..(the painted body cells, centres)] */
+              |cb=<mine x,y>/<theirs x,y> or -|cx=<note>:<column index>@x,y;..(the painted body cells, centres)
+              |sr=<left,top,width,height of the selected cell> or -] (sr anchors the stock 360x90 ui-i26 crop: cell left-80, top-30) */
       censusC() {
         if (!cellx || !this.path) return "";
         const nm = v => String(v == null ? "-" : v).replace(/[\[\]|;,@:\s]+/g, "_");
@@ -375,8 +376,12 @@
         const note = p => nm(String(p).split("/").pop().replace(/\.md$/i, ""));
         const e = cellx.editing();
         const s = cellx.stats(), sel = this.table.selected();
-        let ro = "-";
-        if (sel) { const td = this.table.tdOf(sel.path, sel.ci); if (td && td.title) ro = nm(td.title); }
+        let ro = "-", sr = "-";
+        if (sel) {
+          const td = this.table.tdOf(sel.path, sel.ci);
+          if (td && td.title) ro = nm(td.title);
+          if (td) { const r = td.getBoundingClientRect(); sr = [r.x, r.y, r.width, r.height].map(Math.round).join(","); }
+        }
         let cb = "-";
         const cf = typeof document !== "undefined" && document.querySelector ? document.querySelector(".bases-cell-conflict") : null;
         if (cf) { const b = cf.querySelectorAll("button"); if (b.length >= 2) cb = ctr(b[0]) + "/" + ctr(b[1]); }
@@ -388,7 +393,7 @@
         }
         return "[bce:" + nm(this.path) + "|ed=" + (e && this.table.tdOf(e.path, e.ci) ? note(e.path) + ":" + nm(e.col) + ":" + e.type : "-") + "|er=" + (e && e.err ? nm(e.err) : "-") +
           "|cf=" + (cellx.conflictOpen() ? 1 : 0) + "|st=" + [s.writes, s.zero, s.conflicts, s.undos, s.renames].join("/") + "|last=" + nm(s.last) +
-          "|sel=" + (sel ? note(sel.path) + ":" + sel.ci : "-") + "|ro=" + ro + "|cb=" + cb + "|cx=" + cx.join(";") + "]";
+          "|sel=" + (sel ? note(sel.path) + ":" + sel.ci : "-") + "|ro=" + ro + "|cb=" + cb + "|cx=" + cx.join(";") + "|sr=" + sr + "]";
       }
       async onClose() {
         views.delete(this);
