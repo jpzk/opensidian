@@ -91,6 +91,10 @@
       rep("ua", navigator.userAgent);
       rep("tz", Intl.DateTimeFormat().resolvedOptions().timeZone);
       ok("bc", !!other);
+      /* Bases is OFF by default (common rules feature flag): turn it on as Settings > Core plugins "Bases" does
+         (the desktop phase seeds core-plugins.json "os-bases": true) */
+      if (!basesOn()) await BASES.plugin.enable();
+      ok("bases-on", await until(() => basesOn(), 5000));
 
       /* selftest-release: the debug-only corpus command is not in a release build */
       let st = null; try { st = await inv("bases_selftest", { prefix: "0" }); } catch (e) { st = "rejected: " + ((e && e.message) || e); }
@@ -103,7 +107,9 @@
       rep("seed", JSON.stringify(await window.__OS_WEB.importFiles(files, false)).slice(0, 200));
       ok("seed-indexed", await until(async () => (await inv("list_notes")).includes("L/e"), 10000, 100));
 
-      await openBase(P, null, "here");
+      let lf = null; try { lf = await openBase(P, null, "here"); } catch (e) { rep("open-throw", e && e.message); }
+      rep("open-diag", "on=" + basesOn() + " leaf=" + !!lf + " views=" + (BASES.views ? BASES.views.size : "?") + " census=" + census().slice(0, 300));
+      if (!tok()) { try { rep("open-direct", JSON.stringify(await inv("bases_open", { path: P, tz: Intl.DateTimeFormat().resolvedOptions().timeZone })).slice(0, 600)); } catch (e) { rep("open-direct", "ERR " + (e && e.message || e)); } }
       ok("open", await until(() => tok() && +f(6) >= 0 && f(7) === "ok", 20000), "[bases:" + (tok() || []).join(",") + "]");
       if (!ok("open-5", count(5) && rowsStart("a;b;c;d;e"), "count " + f(3) + " rows " + xf("rows"))) throw new Error("open");
       const baseTab = fg();
