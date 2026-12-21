@@ -333,3 +333,153 @@ fn props_model_cell_input_rules() {
   eq(J(M.commit(S, "body only\n", "a", "number", 5, {})), J({ conflict: true }), "block removed = conflict");
   return "ok";"##))
 }
+
+/// shared P4 cell-commit checker: `cell(fix, key, type, typed)` runs what a Bases cell commit runs
+/// (props-model input() -> commit() -> apply()) and asserts the D-4 rule on the result: the bytes
+/// differ from the fixture ONLY inside the edited entry (one hunk; a new key = one insertion before
+/// the closing fence), every other entry reads back byte-identical, the edited key reads back as the
+/// committed value, a CRLF note has no bare LF, a BOM stays. Returns "err:<id>" | "ro" | "0" | the new text.
+const CELL: &str = r##"
+  const hunk = (a, b) => {
+    let p = 0; const n = Math.min(a.length, b.length);
+    while (p < n && a[p] === b[p]) p++;
+    let s = 0; while (s < n - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+    return { from: p, to: a.length - s, ins: b.slice(p, b.length - s) };
+  };
+  const cell = (fix, key, type, typed, what) => {
+    const w = what + " [" + key + " <= " + J(typed) + "]";
+    const r = M.input(type, typed);
+    if (r.err !== undefined) return "err:" + r.err;
+    const res = M.commit(fix, fix, key, type, r.v, {});
+    if (res === null) return "ro";
+    if (!res.change) throw new Error(w + ": unexpected " + J(res));
+    const out = M.apply(fix, res.change);
+    if (out === fix) return "0";
+    if (res.change.from === res.change.to && res.change.insert === "") throw new Error(w + ": empty change but text differs");
+    const P = M.parse(fix), Q = M.parse(out);
+    if (!Q || Q.invalid) throw new Error(w + ": result does not parse: " + J(out));
+    const h = hunk(fix, out), e = P && P.entries.find(x => x.key === key);
+    if (e) { if (h.from < e.from || h.to > e.to) throw new Error(w + ": diff [" + h.from + "," + h.to + ") outside the entry [" + e.from + "," + e.to + "): " + J(out)); }
+    else if (P) { if (!(h.from === h.to && h.from >= P.close.s - 2 && h.from <= P.close.s)) throw new Error(w + ": new key not a pure insertion before the fence: " + J(out)); }
+    else if (h.to !== h.from || h.from !== (fix[0] === "\uFEFF" ? 1 : 0)) throw new Error(w + ": new block not prepended: " + J(out));
+    if (P) for (const o of P.entries) if (o.key !== key) eq(M.entryRaw(out, o.key), fix.slice(o.from, o.to), w + ": other entry " + o.key + " changed");
+    const back = M.rows(out, {}).rows.find(x => x.key === key);
+    const want = Array.isArray(r.v) ? J(r.v) : J(r.v);
+    const got = back && back.ok ? J(back.value === undefined ? null : back.value) : "RO:" + J(back);
+    if (type === "checkbox" || type === "number" || type === "text" || Array.isArray(r.v)) eq(got, want, w + ": reads back");
+    if (/\r\n/.test(fix) && /(^|[^\r])\n/.test(out)) throw new Error(w + ": bare LF in a CRLF note: " + J(out));
+    if (fix[0] === "\uFEFF" && out[0] !== "\uFEFF") throw new Error(w + ": BOM lost");
+    if (fix[0] === "\uFEFF" && out.indexOf("---", 4) >= 0 && out.slice(1).split(/\r?\n/).filter(l => l.trim() === "---").length !== 2) throw new Error(w + ": second block: " + J(out));
+    return out;
+  };
+"##;
+
+/// P4 acceptance 1 (D-4 test): bases_cell_edit_bytes — fixtures e1..e4 from BASES-SEM-15 (`# comment`,
+/// flow `tags: [x, y]`, `rating: "7"`): a cell edit changes the file ONLY inside the edited entry (one
+/// hunk), the comment lines and the flow style are kept byte-identical; stock rewrites the whole block.
+#[test]
+fn bases_cell_edit_bytes() {
+    run_model(&format!("(function () {{ {HELPERS} {CELL} {} }})()", r##"
+  const E = {
+    e1: "---\n# a leading comment\ntitle: Note one # trailing\nstatus: open\n# between\n---\nbody one\n",
+    e2: "---\ntags: [x, y]\nstatus: open\nlinks: [\"[[a]]\", b]\n---\nbody two\n",
+    e3: "---\nrating: \"7\"\nscore: 7\ntitle: three\n---\nbody three\n",
+    e4: "---\r\n# comment\r\ntags: [x, y]\r\nrating: \"7\"\r\ndone: false\r\n---\r\nbody four\r\n",
+  };
+  const WANT = [
+    ["e1", "status", "text", "closed", "---\n# a leading comment\ntitle: Note one # trailing\nstatus: closed\n# between\n---\nbody one\n"],
+    ["e1", "title", "text", "renamed", "ro"],                         // a trailing comment = read-only (kept, never dropped)
+    ["e1", "new", "text", "v", "---\n# a leading comment\ntitle: Note one # trailing\nstatus: open\n# between\nnew: v\n---\nbody one\n"],
+    ["e2", "status", "text", "yes", "---\ntags: [x, y]\nstatus: \"yes\"\nlinks: [\"[[a]]\", b]\n---\nbody two\n"],
+    ["e2", "tags", "tags", "x\ny\nz", "---\ntags:\n  - x\n  - \"y\"\n  - z\nstatus: open\nlinks: [\"[[a]]\", b]\n---\nbody two\n"],
+    ["e2", "tags", "tags", "x\ny", "0"],                              // the same items: the flow list stays as written
+    ["e3", "rating", "text", "8", "---\nrating: \"8\"\nscore: 7\ntitle: three\n---\nbody three\n"],
+    ["e3", "rating", "text", "7", "0"],
+    ["e3", "score", "number", "8", "---\nrating: \"7\"\nscore: 8\ntitle: three\n---\nbody three\n"],
+    ["e3", "score", "number", "abc", "err:number"],
+    ["e4", "done", "checkbox", true, "---\r\n# comment\r\ntags: [x, y]\r\nrating: \"7\"\r\ndone: true\r\n---\r\nbody four\r\n"],
+    ["e4", "rating", "text", "", "---\r\n# comment\r\ntags: [x, y]\r\nrating:\r\n---\r\nbody four\r\n".replace("rating:\r\n", "rating:\r\ndone: false\r\n")],
+    ["e4", "added", "multitext", "a\nb", "---\r\n# comment\r\ntags: [x, y]\r\nrating: \"7\"\r\ndone: false\r\nadded:\r\n  - a\r\n  - b\r\n---\r\nbody four\r\n"],
+  ];
+  for (const [f, k, ty, typed, want] of WANT) eq(cell(E[f], k, ty, typed, f), want, f + " " + k);
+  // every line outside the edited entry survives every edit of every editable key (comments + flow kept)
+  for (const f of Object.keys(E)) {
+    const fix = E[f], keep = fix.split(/\r?\n/).filter(l => /^#|\[x, y\]|^# /.test(l));
+    for (const row of M.rows(fix, {}).rows) for (const typed of ["z", "42", "a: b #c", "", "line1\nline2"]) {
+      const ty = row.type === "tags" ? "tags" : row.type, out = cell(fix, row.key, ty, ty === "checkbox" ? !row.value : typed, f);
+      if (out.startsWith("err:") || out === "ro" || out === "0") continue;
+      for (const l of keep) if (!(row.key === "tags" && l.startsWith("tags:")) && out.split(/\r?\n/).indexOf(l) < 0) throw new Error(f + " " + row.key + ": line lost " + J(l) + " in " + J(out));
+    }
+  }
+  return "ok";"##))
+}
+
+/// P4 acceptance 4 (v2, BASES-SEM-33..39, E2E-8): bases_cell_fuzz_fixtures — the bases-fzu stock data-loss
+/// notes (mkfz.sh t01, u-bom, u-crlf, u-dup, u-invalid, u-tabs + mn1's ub / tt) and every value the ce1b
+/// run typed / pasted / toggled / cleared, replayed through the cell commit path: each diff touches only
+/// the edited entry or nothing; mn1 A (open+close a block scalar) and B (true/yes/date/abc/0x1) as stock
+/// recorded them, with OUR outcome.
+#[test]
+fn bases_cell_fuzz_fixtures() {
+    run_model(&format!("(function () {{ {HELPERS} {CELL} {} }})()", r##"
+  const F = {
+    t01: "---\ntext: \"Beta gamma\"\nnum: 7\nflag: false\nday: 2025-02-03\nwhen: 2025-03-02T11:30:00\nlst:\n  - x1\n  - y\ntags:\n  - fz/t1\nrel: \"[[t02]]\"\n---\n# t1\nbody line 1\n",
+    "u-bom": "\uFEFF---\ntext: bom\nnum: 4\nflag: true\n---\nbom body\n",
+    "u-crlf": "---\r\ntext: crlf\r\nnum: 3\r\nflag: true\r\nlst:\r\n  - c1\r\n  - c2\r\n---\r\ncrlf body\r\n",
+    "u-dup": "---\ntext: first\nnum: 1\ntext: second\nflag: true\n---\ndup body\n",
+    "u-invalid": "---\ntext: [unclosed\nnum: : 2\n  bad: indent\n---\ninvalid body\n",
+    "u-tabs": "---\ntext: tabbed\n\tnum: 10\nflag: true\n---\ntab body\n",
+    ub: "---\ntext: |\n  line one\n  line two\nlong: >\n  folded one\n  folded two\nnum: 8\n---\nblock body\n",
+    tt: "---\ntext: \"x\"\nnum: 5\nflag: false\nday: 2025-01-02\nwhen: 2025-03-03T12:30:00\nlst:\n  - a\n---\nbody\n",
+  };
+  const COLS = { text: "text", num: "number", flag: "checkbox", day: "date", when: "datetime", lst: "multitext", tags: "tags", rel: "text", long: "text" };
+  const TYPED = ["  lead space", "! bang", "\"quoted\"", "#", "#fz/new", "#tag with space", "%pct", "& amp", "'single'", "* star", "- ", "---", "-0", "...", ".5",
+    "007", "0x1", "12:30", "1_000", "1e3", "2025-01-01", "2025-02-30", "42", ":", ">", "@at", "False", "Infinity", "NULL", "NaN", "[[missing note]]", "[[t03]]",
+    "[a, b]", "\ttab", "`tick`", "a: b", "a: b #c", "edited", "no", "null", "trail space  ", "true", "x", "yes", "z", "zero\u200bwidth", "{k: v}", "|", "~",
+    "émile Ünïcode", "\u202ertl override", "日本語", "日本語テキスト", "🚀 emoji", "line1\nline2", "l1\nl2\nl3", "H".repeat(120), "", "0101-02-03", "2025-03-01T10:30:00"];
+  let writes = 0, refused = 0, errs = 0;
+  for (const name of Object.keys(F)) {
+    const fix = F[name], R = M.rows(fix, {});
+    if (/^u-(dup|invalid|tabs)$/.test(name)) {
+      // SEM-37: no rows, a reason for the tooltip, every write refused
+      if (!R || typeof R.invalid !== "string" || !R.invalid) throw new Error(name + ": no invalid reason: " + J(R));
+      for (const k of Object.keys(COLS)) for (const typed of TYPED) {
+        const ty = COLS[k], out = cell(fix, k, ty, ty === "checkbox" ? true : typed, name);
+        if (out !== "ro" && !out.startsWith("err:")) throw new Error(name + ": wrote " + J(out));
+      }
+      continue;
+    }
+    for (const k of Object.keys(COLS)) {
+      const ty = COLS[k], row = R.rows.find(x => x.key === k);
+      // SEM-39: open + close (blur / Esc / Tab / Enter) commits the value the cell shows = 0 bytes or read-only
+      if (row) { const shown = row.ok ? (Array.isArray(row.value) ? row.value.join("\n") : row.value) : undefined;
+        if (row.ok) { const o = cell(fix, k, row.type, row.type === "checkbox" ? row.value : shown == null ? "" : String(shown), name + " noop"); if (o !== "0") throw new Error(name + " " + k + ": open+close wrote " + J(o)); }
+        else eq(M.commit(fix, fix, k, ty, "x", {}), null, name + " " + k + " read-only"); }
+      const vals = ty === "checkbox" ? [true, false] : TYPED;
+      for (const typed of vals) {
+        const out = cell(fix, k, ty, typed, name);
+        if (out === "ro") refused++; else if (out.startsWith("err:")) errs++; else if (out !== "0") writes++;
+      }
+    }
+  }
+  // SEM-33 (ce1b i=251/306): a paste into lst / tags of t01 = that key only, one item per line
+  eq(cell(F.t01, "lst", "multitext", "line1\nline2", "paste"), F.t01.replace("lst:\n  - x1\n  - y\n", "lst:\n  - line1\n  - line2\n"), "t01 lst paste");
+  eq(cell(F.t01, "tags", "tags", "line1\nline2", "paste"), F.t01.replace("tags:\n  - fz/t1\n", "tags:\n  - line1\n  - line2\n"), "t01 tags paste");
+  // SEM-16 (ce1b i=412/418): u-bom edits in place, BOM kept, no second block
+  eq(cell(F["u-bom"], "text", "text", "edited", "bom"), "\uFEFF---\ntext: edited\nnum: 4\nflag: true\n---\nbom body\n", "u-bom text");
+  eq(cell(F["u-bom"], "flag", "checkbox", false, "bom"), "\uFEFF---\ntext: bom\nnum: 4\nflag: false\n---\nbom body\n", "u-bom flag");
+  // SEM-38: u-crlf keeps CRLF on every written line
+  eq(cell(F["u-crlf"], "lst", "multitext", "c1\nc2\nc3", "crlf"), "---\r\ntext: crlf\r\nnum: 3\r\nflag: true\r\nlst:\r\n  - c1\r\n  - c2\r\n  - c3\r\n---\r\ncrlf body\r\n", "u-crlf lst");
+  // mn1 A1-A4: ub's block scalars are read-only cells; num open+close = 0 bytes (stock: |-, > -> |)
+  for (const k of ["text", "long"]) { eq(cell(F.ub, k, "text", "line one\nline two", "A"), "ro", "A " + k); eq(cell(F.ub, k, "text", "line one\nline two\n", "A"), "ro", "A " + k + " nl"); }
+  eq(cell(F.ub, "num", "number", "8", "A"), "0", "A num");
+  // mn1 B1-B6 on tt (stock: when: "true", when: yes, text "x" unquoted, num: cleared, ...)
+  eq(cell(F.tt, "when", "datetime", "true", "B1"), "err:datetime", "B1");
+  eq(cell(F.tt, "when", "datetime", "yes", "B2"), "err:datetime", "B2");
+  eq(cell(F.tt, "when", "datetime", "2025-01-02", "B3"), F.tt.replace("when: 2025-03-03T12:30:00", "when: 2025-01-02"), "B3");
+  eq(cell(F.tt, "day", "date", "true", "B4"), "err:date", "B4");
+  eq(cell(F.tt, "num", "number", "abc", "B5"), "err:number", "B5");
+  eq(cell(F.tt, "num", "number", "0x1", "B6"), F.tt.replace("num: 5", "num: 1"), "B6");
+  if (writes < 200 || errs < 50 || refused < 4) throw new Error("replay too small: writes=" + writes + " errs=" + errs + " ro=" + refused);
+  return "ok";"##))
+}
