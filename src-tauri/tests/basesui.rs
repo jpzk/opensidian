@@ -70,6 +70,23 @@ class El {
   }
 }
 var document = { createElement: t => t === "canvas" ? { getContext: () => ({ font: "", measureText: s => ({ width: String(s).length * 7 }) }) } : new El(t), body: new El("body") };
+/* goal bases-p3: what the toolbar menus touch (popover on document.body, Escape / outside click on document) */
+El.prototype.contains = function (n) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; };
+El.prototype.closest = function (sel) {
+  const ps = sel.trim().split(/\s+/).map(s => s.replace(/^\./, "")), last = ps.pop();
+  for (let x = this; x; x = x.parentNode) if (x._cls && x._cls.has(last)) {
+    if (!ps.length) return x;
+    for (let y = x.parentNode; y; y = y.parentNode) if (y._cls && y._cls.has(ps[0])) return x;
+  }
+  return null;
+};
+El.prototype.focus = function () {}; El.prototype.select = function () {}; El.prototype.value = "";   // inputs start empty, as in the DOM
+El.prototype.after = function (n) { const p = this.parentNode; if (!p) return; if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = p; p.children.splice(p.children.indexOf(this) + 1, 0, n); };
+El.prototype.insertBefore = function (n, ref) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; const i = ref ? this.children.indexOf(ref) : -1; if (i < 0) this.children.push(n); else this.children.splice(i, 0, n); return n; };
+document.h = {};
+document.addEventListener = (t, f) => { (document.h[t] = document.h[t] || []).push(f); };
+document.removeEventListener = (t, f) => { const a = document.h[t] || []; const i = a.indexOf(f); if (i >= 0) a.splice(i, 1); };
+document.fire = (t, ev) => { for (const f of (document.h[t] || []).slice()) f(Object.assign({ type: t, preventDefault() {}, stopPropagation() {} }, ev || {})); };
 function getComputedStyle() { return { getPropertyValue: k => k === "--bases-table-row-height" ? "30px" : "", fontSize: "15px", fontFamily: "sans-serif" }; }
 "###;
 
@@ -104,7 +121,7 @@ const viewRegistry = {
   isExtensionRegistered(e) { return e in this.typeByExtension; }, registerExtensions(es, t) { for (const e of es) this.typeByExtension[e] = t; },
   unregisterExtensions(es) { for (const e of es) delete this.typeByExtension[e]; }, getTypeByExtension(e) { return this.typeByExtension[e]; },
 };
-function mkBases(be, files, withQ) {   // withQ: bases_open answers the first window too (q)
+function mkBases(be, files, withQ, extra) {   // withQ: bases_open answers the first window too (q); extra(cmd, a): P3 toolbar commands
   const log = [];
   let defView = "All";
   const inv = async (cmd, a) => {
@@ -119,6 +136,7 @@ function mkBases(be, files, withQ) {   // withQ: bases_open answers the first wi
     if (cmd === "bases_close") return null;
     if (cmd === "bases_warm") return { gen: 1, built: true, ms: 5 };   // goal bases-p2b: idle table warm
     if (cmd === "bases_net_get") return { granted: false, allowed: false, remoteMedia: true };
+    if (extra) { const r = extra(cmd, a); if (r !== undefined) return r; }
     throw new Error("unexpected " + cmd);
   };
   const B = F({ X: { ItemView }, app: { viewRegistry }, inv, table: T });
@@ -239,6 +257,7 @@ await test("view: open, live re-query keeps scroll, D-5 reapply same handle, mis
   eq(v.toolbar.children.map(c => c.className.split(" ")[1] || c.className), ["bases-toolbar-views-menu", "bases-toolbar-results-menu", "bases-toolbar-spacer", "bases-toolbar-sort-menu", "bases-toolbar-group-menu", "bases-toolbar-filter-menu", "bases-toolbar-properties-menu", "bases-toolbar-search", "bases-toolbar-new-item-menu"], "toolbar order (UI-7)");
   ok(/\[bases:Lib\/b\.base,All,300,\d+,\d+,/.test(v.census()), v.census());
   ok(/ \[bsx:Lib\/b\.base\|fr=0\/0\/0\/0\|img=0\/0\|ph=0\/0\/0\/0\|d2=0\/0\/0\/0\|rows=\|top=0\|hd=0\|w=\d+\/\d+\/\d+\|cols=file_name;n;done\|xy=0,0,0,0\|tm=\d+\/\d+\/(\d+|-)\/\d+\/(\d+[bh]|-)\]/.test(v.census()), "[bsx:] probe " + v.census());
+  ok(/ \[bst:Lib\/b\.base\|mn=-\|wr=0\|sr=-\]$/.test(v.census()), "[bst:] P3 toolbar token (no menu, no write, no search) " + v.census());
   v.table.el.scrollTop = 900;
   log.length = 0;
   await B.vaultChanged(Object.assign(ch({}), { added: ["x"] }));
@@ -283,6 +302,103 @@ await test("perf: the first window rides on bases_open (q) -> no bases_query bef
   eq(v.q.count, 300);
   await v.onClose();
 });
+await test("P3 toolbar editors: filter / header / New menus read only; Escape writes nothing; a complete change writes once", async () => {
+  const conf = { doc: { views: [{ type: "table", name: "All", order: ["file.name", "n", "done"], sort: [{ property: "file.name", direction: "ASC" }] }] }, viewIx: 0, view: "All", groups: [],
+    props: [{ id: "file.name", name: "file name", type: "text" }, { id: "note.n", name: "n", type: "number" }, { id: "note.done", name: "done", type: "checkbox" }] };
+  const rows = { global: { t: "group", conj: "and", items: [{ t: "row", prop: "n", type: "number", op: "ge", value: 5, src: "n >= 5" }], bare: true },
+    view: { t: "group", conj: "and", items: [], bare: false }, viewName: "All",
+    menus: { number: [{ key: "eq", label: "=", value: true, list: false }, { key: "ge", label: "≥", value: true, list: false }, { key: "is-empty", label: "is empty", value: false, list: false }],
+      text: [{ key: "is", label: "is", value: true, list: false }], checkbox: [{ key: "is", label: "is", value: true, list: false }], file: [{ key: "in-folder", label: "in folder", value: true, list: false }] } };
+  const extra = (cmd, a) => {
+    if (cmd === "bases_view_conf") return JSON.parse(JSON.stringify(conf));
+    if (cmd === "bases_filter_rows") return JSON.parse(JSON.stringify(rows));
+    if (cmd === "bases_edit") return { bytesWritten: 12, refused: null, dropped: null, error: null, def: null };
+    if (cmd === "bases_new_item") return a.name == null ? { folder: "Inbox", content: "" } : { path: "Inbox/" + a.name + ".md", bytes: 0 };
+    if (cmd === "bases_formula_check") return { ok: true, empty: !a.expr };
+    if (cmd === "bases_summary_preview") return { items: [{ name: "Average", value: "1,003.5" }, { name: "Empty", value: "0" }, { name: "Sum", value: "10,035" }], error: null };
+  };
+  const { B, log } = mkBases(backend(30), {}, false, extra);
+  const v = B.plugin.views.bases({ updateHeader() {} });
+  v.tableHost.clientHeight = 600;
+  await v.setState({ file: "Lib/b.base" });
+  await settle();
+  const menu = () => document.body.children.find(c => c._cls.has("bases-toolbar-menu"));
+  const edits = () => log.filter(l => l[0] === "bases_edit").map(l => l[1].op);
+  const esc = async () => { document.fire("keydown", { key: "Escape" }); await settle(); for (let i = 0; i < 4; i++) { __pump(); await settle(); } };
+  for (const k of ["filter", "new"]) ok(v.tbItems[k].getAttribute("aria-disabled") === null, k + " is live");
+  // filter: open = rows read, nothing written; an added empty row (UI-41) + Escape writes nothing (FMT-46)
+  v.tbItems.filter._btn.fire("click"); await settle();
+  ok(menu() && menu()._cls.has("bases-toolbar-filter-menu"), "filter menu open");
+  ok(/\|mn=filter\|/.test(v.census()), "census mn=filter " + v.census());
+  const secs = menu().byClass("bases-toolbar-section");
+  eq(secs.map(s => s.dataset.scope), ["global", "view"], "All views + This view");
+  eq(secs[0].byClass("flair")[0].textContent, "1", "All views count");
+  eq(secs[0].byClass("filter-operator")[0].value, "ge", "row operator");
+  eq(secs[0].byClass("filter-property-select")[0].value, "note.n", "row property as picker id");
+  const addF = secs[1].byClass("text-icon-button").find(b => b.textContent === "Add filter");
+  addF.fire("click"); await settle();
+  eq(menu().byClass("bases-toolbar-section")[1].byClass("filter-row").length, 1, "UI row added");
+  await esc();
+  ok(!menu(), "Escape closes");
+  eq(edits(), [], "open + empty row + Escape: no write");
+  ok(/\|mn=-\|wr=0\|/.test(v.census()), "census after Escape " + v.census());
+  // a value change is one filters write of the whole tree on close (flush)
+  v.tbItems.filter._btn.fire("click"); await settle();
+  const inp = menu().byClass("bases-toolbar-section")[0].byClass("metadata-input")[0];
+  inp.value = "7"; inp.fire("input");
+  await esc();
+  eq(edits(), [{ kind: "filters", scope: "global", tree: { t: "group", conj: "and", items: [{ t: "row", prop: "n", op: "ge", value: 7, src: "n >= 5" }], bare: true } }], "one write");
+  log.length = 0;
+  // header context menu (UI-18): Sort Z → A prepends the column (FMT-32, bare id)
+  const td = v.tableHost.byClass("bases-thead")[0].byClass("bases-td").find(t => t.dataset.property === "note.n");
+  v.tableHost.fire("contextmenu", { target: td }); await settle();
+  ok(menu() && menu()._cls.has("bases-toolbar-header-menu"), "header menu open");
+  eq(menu().byClass("bases-toolbar-menu-item-name").map(e => e.textContent), ["Hide column", "Summarize...", "Group by this property", "Sort A → Z", "Sort Z → A", "Edit property...", "Property type"], "UI-18 entries");
+  await esc();
+  eq(edits(), [], "header menu + Escape: no write");
+  v.tableHost.fire("contextmenu", { target: td }); await settle();
+  menu().byClass("bases-toolbar-menu-item").find(e => e.textContent === "Sort Z → A").fire("click"); await settle();
+  eq(edits(), [{ kind: "sort", view: { index: 0, name: "All" }, sort: [{ property: "n", direction: "DESC" }, { property: "file.name", direction: "ASC" }] }], "ctx sort");
+  log.length = 0;
+  // Summarize... (FMT-38 / UI-19): live values from bases_summary_preview; Escape writes nothing; a pick writes once
+  const tdN = () => v.tableHost.byClass("bases-thead")[0].byClass("bases-td").find(t => t.dataset.property === "note.n");
+  v.tableHost.fire("contextmenu", { target: tdN() }); await settle();
+  menu().byClass("bases-toolbar-menu-item").find(e => e.textContent === "Summarize...").fire("click"); await settle(); await settle();
+  eq(log.filter(l => l[0] === "bases_summary_preview").map(l => l[1].col), ["n"], "previews asked for the column");
+  eq(menu().byClass("bases-summary-menu-item").map(e => e.byClass("bases-toolbar-menu-item-name")[0].textContent + "=" + e.byClass("bases-toolbar-menu-item-value")[0].textContent),
+    ["Average=1,003.5", "Empty=0", "Sum=10,035"], "names + live values");
+  ok(menu().byClass("bases-toolbar-menu-item-name").some(e => e.textContent === "Add summary"), "Add summary entry");
+  await esc();
+  eq(edits(), [], "Summarize + Escape: no write");
+  v.tableHost.fire("contextmenu", { target: tdN() }); await settle();
+  menu().byClass("bases-toolbar-menu-item").find(e => e.textContent === "Summarize...").fire("click"); await settle(); await settle();
+  menu().byClass("bases-summary-menu-item").find(e => e.byClass("bases-toolbar-menu-item-name")[0].textContent === "Sum").fire("click"); await settle();
+  eq(edits(), [{ kind: "summary", view: { index: 0, name: "All" }, col: "n", summary: "Sum" }], "summary picked");
+  log.length = 0;
+  // D-6 New: Escape creates nothing; Enter creates the confirmed name
+  v.tbItems["new"]._btn.fire("click"); await settle();
+  ok(menu() && menu()._cls.has("bases-toolbar-new-menu"), "New popover open");
+  await esc();
+  eq(log.filter(l => l[0] === "bases_new_item" && l[1].name != null).length, 0, "Escape: nothing created");
+  v.tbItems["new"]._btn.fire("click"); await settle();
+  const nm = menu().all(e => e.tagName === "INPUT")[0];
+  eq(nm.value, "Untitled", "name prefilled");
+  nm.value = "Fresh"; nm.fire("keydown", { key: "Enter" }); await settle();
+  eq(log.filter(l => l[0] === "bases_new_item" && l[1].name != null).map(l => l[1].name), ["Fresh"], "created on confirm");
+  ok(!menu(), "popover closed after create");
+  log.length = 0;
+  // Add formula (UI-42 / FMT-47): Untitled column at once, then the Edit property panel (placeholder x + y, validity line)
+  v.tbItems.properties._btn.fire("click"); await settle();
+  menu().byClass("bases-toolbar-menu-item").find(e => e.textContent === "Add formula").fire("click"); await settle(); await settle();
+  eq(edits(), [[{ kind: "formula", name: "Untitled", expr: "" }, { kind: "addColumn", view: { index: 0, name: "All" }, id: "formula.Untitled" }]], "Add formula writes at once");
+  const fe = menu() && menu().byClass("formula-editor")[0];
+  ok(fe && fe.placeholder === "x + y", "formula editor placeholder");
+  eq(menu().byClass("formula-editor-status")[0].textContent, "Valid formula", "validity line");
+  fe.value = "n * 2"; fe.fire("input");
+  await esc();
+  eq(edits().slice(1), [{ kind: "formula", name: "Untitled", expr: "n * 2" }], "formula text written on close");
+  await v.onClose();
+});
 __done = true;
 })().catch(e => { __fails.push("harness: " + e); __done = true; });
 "###;
@@ -292,11 +408,11 @@ fn bases_ui_table_view_and_live_updates() {
     let ctx = javascriptcore::Context::new();
     ctx.evaluate(STUB);
     if let Some(e) = ctx.exception() { panic!("stub: {}", e.to_str()); }
-    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases.js"] {
+    for f in ["ui/plugins/bases-table.js", "ui/plugins/bases-toolbar.js", "ui/plugins/bases.js"] {
         ctx.evaluate(&read(f));
         if let Some(e) = ctx.exception() { panic!("{f} did not load: {}", e.to_str()); }
     }
-    assert_eq!(ctx.evaluate("typeof window.__osBasesFactory + typeof window.__osBasesTable.create").unwrap().to_str().as_str(), "functionfunction");
+    assert_eq!(ctx.evaluate("typeof window.__osBasesFactory + typeof window.__osBasesTable.create + typeof window.__osBasesToolbar.create").unwrap().to_str().as_str(), "functionfunctionfunction");
     ctx.evaluate(TESTS);
     if let Some(e) = ctx.exception() { panic!("tests: {}", e.to_str()); }
     for _ in 0..5000 {
@@ -305,7 +421,7 @@ fn bases_ui_table_view_and_live_updates() {
     }
     let out = ctx.evaluate("JSON.stringify({ done: __done, n: __n, fails: __fails, log: __log.slice(-20) })").unwrap().to_str().to_string();
     eprintln!("{out}");
-    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":8"), "{out}");
+    assert!(out.contains("\"done\":true") && out.contains("\"fails\":[]") && out.contains("\"n\":9"), "{out}");
 }
 
 /// Source of a top-level `function NAME(` / `async function NAME(` in `src`: brace-matched, skipping braces inside

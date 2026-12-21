@@ -37,6 +37,9 @@ use opensidian_lib::bases::query::{count_text, run_view, Cell, FileTable, Line, 
 use opensidian_lib::bases::schema::{parse_base, BaseDef, BaseError};
 use crate::vaultfs;
 
+/// Bases P3: bases_edit / bases_filter_rows / bases_csv / bases_new_item
+pub mod edit;
+
 /// per-note read cap: SEM-42 asks for a 1 MB / 5000-key frontmatter to parse
 pub const NOTE_MAX: u64 = 8 << 20;
 /// a `.base` larger than this is refused with a banner
@@ -367,11 +370,54 @@ pub struct Ask<'a> {
     pub remote_ok: bool,
 }
 
+/// BASES-UI-14 [1.15.0]: search matching folds case AND diacritics on both
+/// sides — lower-case, then NFD with the combining marks stripped. No
+/// normalisation crate: precomposed Latin letters (Latin-1 Supplement +
+/// Latin Extended-A, whose canonical decomposition is base letter + marks)
+/// map to their base letter and combining marks (U+0300..U+036F) drop;
+/// letters without a decomposition (ø, æ, ß, đ, ł) stay as they are, as NFD
+/// leaves them.
+pub fn search_fold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.to_lowercase().chars() {
+        if ('\u{300}'..='\u{36f}').contains(&c) {
+            continue;
+        }
+        out.push(fold_char(c));
+    }
+    out
+}
+
+fn fold_char(c: char) -> char {
+    match c {
+        'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+        'ď' => 'd',
+        'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+        'ĥ' => 'h',
+        'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' => 'i',
+        'ĵ' => 'j',
+        'ķ' => 'k',
+        'ĺ' | 'ļ' | 'ľ' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+        'ò'..='ö' | 'ō' | 'ŏ' | 'ő' => 'o',
+        'ŕ' | 'ŗ' | 'ř' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' => 's',
+        'ţ' | 'ť' => 't',
+        'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+        'ŵ' => 'w',
+        'ý' | 'ÿ' | 'ŷ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        _ => c,
+    }
+}
+
 /// indexes into `r.lines` of the lines a search keeps: data rows whose
-/// cells contain the needle (case-insensitive), the group headings that
+/// cells contain the needle (case- and diacritic-insensitive), the group headings that
 /// still have a kept row, and summary lines. Empty needle = every line.
 fn search_lines(r: &Rendered, needle: &str) -> Vec<usize> {
-    let n = needle.trim().to_lowercase();
+    let n = search_fold(needle.trim());
     if n.is_empty() {
         return (0..r.lines.len()).collect();
     }
@@ -382,7 +428,7 @@ fn search_lines(r: &Rendered, needle: &str) -> Vec<usize> {
             Line::Group(_) => pending_group = Some(i),
             Line::Summary(_) => {}
             Line::Row(_, cells) => {
-                if cells.iter().any(|c| c.to_lowercase().contains(&n)) {
+                if cells.iter().any(|c| search_fold(c).contains(&n)) {
                     if let Some(g) = pending_group.take() {
                         out.push(g);
                     }
@@ -596,6 +642,7 @@ pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
     j["view"] = json!(def.views[view_ix].name);
     j["viewIx"] = json!(view_ix);
     j["viewType"] = json!(def.views[view_ix].kind);
+    j["sorts"] = json!(def.views[view_ix].sort.len());   // the Sort badge (UI-7)
     j["missing"] = json!(missing);
     j["gen"] = json!(gen);
     j["ms"] = json!((t0.elapsed().as_secs_f64() * 1000.0).round());

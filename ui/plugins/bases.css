@@ -174,3 +174,78 @@ body.theme-light {
 .bases-table-summary-cell:hover { background: var(--bases-table-summary-background-hover); }
 /* Settings › Bases */
 .bases-set-note { color: var(--text-muted); font-size: var(--font-ui-small, 13px); }
+
+/* goal bases-p3: toolbar menus (BASES-UI-8..14, 55; DOM = the stock menu captures, run8-menus.json).
+   Theme variables only (UI-36). */
+.bases-toolbar-item.has-active-menu .text-icon-button, .bases-toolbar-item.is-active .text-icon-button { background: var(--bases-table-header-background-hover); color: var(--text-normal); }
+.bases-toolbar-item.has-active-menu .text-icon-button { color: var(--text-accent, var(--interactive-accent)); }
+.menu.bases-toolbar-menu {
+  position: fixed; z-index: var(--layer-menu, 60); display: flex; flex-direction: column; box-sizing: border-box;
+  min-width: 220px; max-width: min(520px, 96vw); padding: 0;
+  background: var(--menu-background, var(--background-primary, var(--bg-base)));
+  border: var(--menu-border-width, 1px) solid var(--menu-border-color, var(--background-modifier-border, var(--border)));
+  border-radius: var(--menu-radius, 8px); box-shadow: var(--menu-shadow, 0 4px 14px var(--shadow-popover));
+  font-size: var(--font-ui-small, 13px); color: var(--text-normal);
+}
+.bases-toolbar-filter-menu { width: var(--bases-filter-menu-width); }
+.bases-toolbar-menu .menu-grabber, .bases-toolbar-menu .modal-header { display: none; }
+.bases-toolbar-menu .menu-scroll { overflow: hidden auto; padding: 6px; min-height: 0; }
+.bases-toolbar-menu-item { display: flex; align-items: center; gap: 8px; padding: 4px 8px; min-height: 26px; box-sizing: border-box; border-radius: var(--radius-s, 4px); cursor: default; }
+.bases-toolbar-menu-item:hover, .bases-toolbar-menu-item.is-selected { background: var(--background-modifier-hover, var(--bases-table-header-background-hover)); }
+.bases-toolbar-menu-item.mod-hidden { opacity: .5; pointer-events: none; }
+.bases-toolbar-menu-item.mod-warning { color: var(--text-error, var(--text-normal)); }
+.bases-toolbar-menu-item-info { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.bases-toolbar-menu-item-info-icon, .bases-toolbar-menu-item-icon { display: inline-flex; width: 16px; height: 16px; color: var(--text-muted); flex: 0 0 auto; }
+.bases-toolbar-menu-item-info-icon svg, .bases-toolbar-menu-item-icon svg, .bases-toolbar-menu .clickable-icon svg { width: 16px; height: 16px; }
+.bases-toolbar-menu-item-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bases-toolbar-menu-item.mod-implicit:not(:has(input:checked)) .bases-toolbar-menu-item-name { color: var(--text-muted); }
+.bases-toolbar-menu-item input[type="checkbox"] { margin: 0; flex: 0 0 auto; }
+.bases-toolbar-menu .search-input-container { position: relative; margin: 0 0 6px; }
+.bases-toolbar-menu .search-input-container input { width: 100%; box-sizing: border-box; padding: 4px 8px; }
+.bases-toolbar-menu .suggestion-group + .suggestion-group { border-top: 1px solid var(--background-modifier-border, var(--border)); margin-top: 4px; padding-top: 4px; }
+.bases-toolbar-menu-actions { border-top: 1px solid var(--background-modifier-border, var(--border)); margin-top: 4px; padding-top: 4px; }
+.bases-toolbar-menu-form .input-row { display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 8px; }
+.bases-view-config .input-row { flex-direction: row; align-items: center; justify-content: space-between; }
+.bases-toolbar-menu-form .input-row-label { color: var(--text-normal); }
+.bases-toolbar-menu-form input[type="number"], .bases-toolbar-menu-form input[type="text"] { width: 100%; box-sizing: border-box; }
+/* every lucide icon in a toolbar menu is 16 px (the svgs carry only a viewBox: unsized they fill the menu width) */
+.bases-toolbar-menu svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.bases-toolbar-menu .clickable-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; border-radius: var(--radius-s, 4px); color: var(--text-muted); }
+.bases-toolbar-section-header { display: flex; align-items: center; gap: 4px; padding: 4px 8px 8px; font-weight: 600; }
+.bases-toolbar-section-header .collapse-icon { display: inline-flex; color: var(--text-muted); }
+.bases-toolbar-section-header .collapse-icon.is-collapsed svg { transform: rotate(-90deg); }
+.bases-toolbar-section-header .flair { margin-left: auto; color: var(--text-muted); font-weight: normal; }
+/* filter editor (BASES-UI-11): compact rows — conjunction | property operator value | actions */
+.bases-query-container { padding: 0 4px 6px; }
+.filter-group { display: flex; flex-direction: column; gap: 6px; }
+.filter-group-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.filter-group-header-actions, .filter-row-actions { display: flex; gap: 2px; flex: 0 0 auto; }
+.filter-group-statements { display: flex; flex-direction: column; gap: 6px; }
+.filter-group .filter-group { padding-left: 8px; border-left: 1px solid var(--background-modifier-border, var(--border)); }
+.filter-row { display: flex; align-items: flex-start; gap: 6px; }
+.filter-row > .conjunction { flex: 0 0 44px; line-height: 24px; color: var(--text-muted); }
+.filter-statement { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.filter-expression { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.filter-lhs-container, .filter-rhs-container { display: flex; flex: 1 1 0; min-width: 0; }
+.filter-expression select, .filter-expression input { min-width: 0; max-width: 100%; }
+.filter-rhs-container input { width: 100%; box-sizing: border-box; background: var(--bases-filter-input-background); }
+.formula-editor-container { flex: 1 1 auto; min-width: 0; }
+.formula-editor-container textarea, .formula-editor-container input { width: 100%; box-sizing: border-box; }
+.filter-row-error { flex-basis: 100%; color: var(--text-error, var(--text-normal)); font-size: var(--font-ui-smaller, 12px); }
+.filter-group-footer { display: flex; flex-wrap: wrap; gap: 4px; }
+.base-toolbar-sort-item { display: flex; align-items: center; gap: 6px; padding: 0 4px 6px; }
+.bases-sort-property-container { display: flex; gap: 0; flex: 1 1 auto; }
+.bases-sort-property-container select { min-width: 0; }
+.bases-sort-handle { cursor: grab; color: var(--text-faint, var(--text-muted)); }
+.bases-group-count { color: var(--text-muted); }
+.bases-add-group-input { margin: 4px 8px; width: calc(100% - 16px); box-sizing: border-box; }
+.bases-search-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: var(--bases-table-row-border-width) solid var(--bases-table-border-color); }
+.bases-search-row .search-input-container { flex: 1 1 auto; }
+.bases-search-row .search-input-container input { width: 100%; box-sizing: border-box; }
+.bases-search-count { color: var(--text-muted); font-size: var(--font-ui-small, 13px); white-space: nowrap; }
+/* properties picker (BASES-UI-12): the property list scrolls, Find or create stays on top and the actions
+   (Add formula / Hide all) stay at the bottom, always in view */
+.bases-toolbar-properties-menu .menu-scroll { display: flex; flex-direction: column; overflow: hidden; }
+.bases-toolbar-properties-menu .bases-toolbar-menu-container { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.bases-toolbar-properties-menu .bases-toolbar-items { flex: 1 1 auto; min-height: 0; overflow: hidden auto; }
+.bases-toolbar-properties-menu .bases-toolbar-menu-actions { flex: 0 0 auto; }

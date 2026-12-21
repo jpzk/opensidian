@@ -10280,6 +10280,9 @@ let BASES = null;
         imgSrc: p => (Ed.mediaOn && !Ed.mediaOn()) ? null : Ed.imgSrc(p),
         // BASES-UI-45: click = this tab, Ctrl/Cmd (or middle) = new tab, Ctrl/Cmd+Alt = split right
         open: (p, ev) => basesOpenPath(p, ev).catch(e => console.error("[bases] open:", e)),
+        // P3 D-6 New: the default new-note folder (fallback when no file.inFolder filter) and the tree refresh after a create
+        newFolder: () => bsNewFolder(),
+        created: () => refreshTree(),
         changed: () => { updateTitle(); bsRibbonSync(); bsOnSync(); },
       });
       ip.plugins.bases = BASES.plugin;
