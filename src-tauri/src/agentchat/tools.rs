@@ -47,6 +47,27 @@ pub const DECLINED: &str = "declined by the user (or not answered in time); cont
 /// MCP tools that make no sense inside the app's own chat: an external agent's claim of its
 /// own edit, and the wait for "Send to agent" items of an MCP session
 const NOT_OFFERED: [&str; 2] = ["provenance_claim", "agent_inbox_wait"];
+/// mcp-core's proposal tools file a change for the user to review and accept LATER. The app has
+/// no surface yet to review, accept or reject a proposal (mcp-design §11.2-11.3: nothing calls
+/// ProposalStore::accept), so for the Agent each one is a dead end. Live run agent-live (Venice,
+/// deepseek-v4-flash-0731): asked to append a line, the model picked note_propose_edit (its
+/// description says "Prefer this over note_edit"), the user allowed it inline, NOTHING was
+/// written and the model told the user to "approve it", which no UI can do. The Agent's review
+/// step is the inline permission card (tool, target, diff, Allow once / Decline), so it is offered
+/// the direct tools only until a proposal review surface exists; a call to one is refused.
+pub const NO_REVIEW: [&str; 8] = [
+    "note_propose_edit",
+    "note_propose_create",
+    "note_propose_move",
+    "note_propose_props",
+    "canvas_propose",
+    "note_comment",
+    "proposal_status",
+    "proposal_withdraw",
+];
+/// the tool error of a proposal tool (NO_REVIEW)
+pub const NO_REVIEW_ERR: &str =
+    "is not available in the Agent (the app has no proposal review); change the note with note_edit / note_create / canvas_edit — the user confirms it inline";
 /// the write tools and the arguments that name a vault path they write to
 const WRITES: [(&str, &[&str]); 9] = [
     ("note_edit", &["path"]),
@@ -127,7 +148,7 @@ pub struct Ctx {
     pub vault: String,
     pub index: Arc<Mutex<Index>>,
     pub shared: Arc<Shared>,
-    /// MCP's vault state when its runtime exists (proposals land in the same panel), else the Agent's own
+    /// MCP's vault state when its runtime exists, else the Agent's own (no proposals: NO_REVIEW)
     pub exec: VaultTools,
     /// the config in force, read before every call
     pub cfg: Arc<dyn Fn() -> Cfg + Send + Sync>,
@@ -199,6 +220,9 @@ impl AgentTools {
                 ));
             }
         }
+        if NO_REVIEW.contains(&call.name.as_str()) {
+            return ToolOut::err(format!("{} {NO_REVIEW_ERR}", call.name));
+        }
         let sess = self.sess(session);
         let mut g = sess.lock().unwrap_or_else(|e| e.into_inner());
         let Sess { server, host } = &mut *g;
@@ -261,15 +285,41 @@ impl Tools for AgentTools {
 
 /// the MCP definitions the model is offered: every tool the policy would expose in its
 /// HIGHEST mode with no tool switched off (a refused one is asked about inline), minus the
-/// two MCP-session-only tools. command_run only with a non-empty allowlist, as in MCP.
+/// two MCP-session-only tools and the proposal tools (NO_REVIEW). command_run only with a
+/// non-empty allowlist, as in MCP. Descriptions are the Agent's (agent_description).
 pub fn offered(p: &Policy) -> Vec<Value> {
     let mut hi = p.clone();
     hi.mode = Mode::Edit;
     hi.disabled_tools.clear();
-    opensidian_mcp_core::tools::definitions(&hi)
+    let mut defs: Vec<Value> = opensidian_mcp_core::tools::definitions(&hi)
         .into_iter()
-        .filter(|d| d["name"].as_str().is_some_and(|n| !NOT_OFFERED.contains(&n)))
-        .collect()
+        .filter(|d| d["name"].as_str().is_some_and(|n| !NOT_OFFERED.contains(&n) && !NO_REVIEW.contains(&n)))
+        .collect();
+    let names: Vec<String> = defs.iter().filter_map(|d| d["name"].as_str().map(str::to_string)).collect();
+    for d in defs.iter_mut() {
+        if let Some(s) = d["description"].as_str() {
+            d["description"] = json!(agent_description(s, &names));
+        }
+    }
+    defs
+}
+
+/// does `text` name the tool `name` (as a whole identifier)?
+fn names_tool(text: &str, name: &str) -> bool {
+    let id = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    text.match_indices(name).any(|(i, _)| {
+        !text[..i].chars().next_back().is_some_and(id) && !text[i + name.len()..].chars().next().is_some_and(id)
+    })
+}
+
+/// an MCP tool description as the Agent offers it: a sentence that names a tool the Agent does
+/// not offer is dropped (MCP's "Prefer note_propose_edit unless …" would steer the model to a
+/// tool it cannot call), and "(Edit mode only)" says what happens instead: a call the Agent's
+/// permissions refuse is asked about inline.
+pub fn agent_description(desc: &str, offered: &[String]) -> String {
+    let foreign = |s: &str| TOOLS.iter().any(|t| !offered.iter().any(|o| o == t.name) && names_tool(s, t.name));
+    let kept: String = desc.split_inclusive(". ").filter(|s| !foreign(s)).collect();
+    kept.trim_end().replace("(Edit mode only)", "(the user is asked inline unless the Agent's permissions allow it)")
 }
 
 pub fn notify_def() -> Value {
@@ -613,6 +663,63 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("New.md")).unwrap(), "hello");
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&data);
+    }
+
+    /// agent-live (Venice deepseek-v4-flash-0731, 3 runs): "append a line" -> the model followed
+    /// MCP's "Prefer this over note_edit" to note_propose_edit, which the app cannot accept: the
+    /// Agent offers no proposal tool and no description steers to a tool it does not offer
+    #[test]
+    fn offered_has_no_dead_end_proposal_tools_and_names_no_tool_it_does_not_offer() {
+        let d = vault("noreview");
+        for mode in ["read", "suggest", "edit"] {
+            let (t, _) = tools(&d, cfg_with("v1", json!({"served": true, "mode": mode}), false), None);
+            let defs = t.defs();
+            let names: Vec<String> = defs.iter().map(|v| v["function"]["name"].as_str().unwrap().to_string()).collect();
+            for n in NO_REVIEW {
+                assert!(!names.contains(&n.to_string()), "{mode}: {n} is offered: {names:?}");
+            }
+            for n in ["note_read", "vault_search", "note_edit", "note_create", "canvas_edit", NOTIFY] {
+                assert!(names.contains(&n.to_string()), "{mode}: {n} missing: {names:?}");
+            }
+            for v in &defs {
+                let (n, desc) = (v["function"]["name"].as_str().unwrap(), v["function"]["description"].as_str().unwrap());
+                assert!(!desc.trim().is_empty(), "{mode}: {n} has no description");
+                assert!(!desc.contains("Edit mode only"), "{mode}: {n}: {desc}");
+                for t in TOOLS.iter().filter(|t| !names.iter().any(|o| o == t.name)) {
+                    assert!(!names_tool(desc, t.name), "{mode}: {n}'s description names {} (not offered): {desc}", t.name);
+                }
+            }
+            let edit = defs.iter().find(|v| v["function"]["name"] == "note_edit").unwrap();
+            assert!(edit["function"]["description"].as_str().unwrap().contains("recovery snapshot"), "{edit}");
+            let hunk = &edit["function"]["parameters"]["properties"]["hunks"]["items"]["properties"];
+            assert!(hunk["old_text"]["description"].as_str().unwrap().contains("exactly once"), "the hunk rules stay in the schema: {hunk}");
+        }
+        assert!(names_tool("Prefer note_propose_edit.", "note_propose_edit"));
+        assert!(!names_tool("see note_propose_edits", "note_propose_edit"));
+        assert!(!names_tool("my_note_edit", "note_edit"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_proposal_tool_call_is_refused_and_files_nothing() {
+        let d = vault("propose");
+        let ask: Ask = Arc::new(|_: &Asked| Decision::AllowOnce);
+        let (t, _) = tools(&d, cfg_with("v1", json!({"served": true, "mode": "edit"}), false), Some(ask));
+        let h = t.call("s1", &call("note_read", json!({"path": "A.md"})), &Cancel::new());
+        let hash = serde_json::from_str::<Value>(&h.content).ok().and_then(|v| v["content_hash"].as_str().map(str::to_string)).unwrap_or_default();
+        for (tool, args) in [
+            ("note_propose_edit", json!({"path": "A.md", "base_hash": hash, "hunks": [{"mode": "append", "new_text": "PROPOSED"}], "rationale": "r"})),
+            ("note_propose_create", json!({"path": "B.md", "content": "PROPOSED", "rationale": "r"})),
+            ("note_comment", json!({"path": "A.md", "base_hash": hash, "anchor_text": "apples", "text": "PROPOSED"})),
+            ("proposal_status", json!({})),
+        ] {
+            let o = t.call("s1", &call(tool, args.clone()), &Cancel::new());
+            assert!(o.is_error, "{tool} {args}: {}", o.content);
+            assert!(o.content.contains("note_edit") && o.content.contains(tool), "{tool}: {}", o.content);
+        }
+        assert_eq!(fs::read_to_string(d.join("A.md")).unwrap(), "# A\n\napples\n");
+        assert!(!d.join("B.md").exists());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

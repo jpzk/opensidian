@@ -113,15 +113,24 @@ One thread per running session; at most one run per session at a time.
 - Offered to the model: `tools::offered` = mcp-core's definitions for the
   Agent's policy raised to Edit mode with no tool switched off (a refused tool
   is asked about inline, §3), minus `provenance_claim` and `agent_inbox_wait`
-  (they belong to external MCP sessions); `command_run` only with a non-empty
+  (they belong to external MCP sessions) and minus the proposal tools
+  (`tools::NO_REVIEW`: `note_propose_*`, `canvas_propose`, `note_comment`,
+  `proposal_status` / `_withdraw`): the app has no surface yet to review,
+  accept or reject a proposal, so for the Agent they were dead ends (live run
+  agent-live: "append a line" -> `note_propose_edit`, nothing written, the
+  user told to "approve it"). The inline card is the Agent's review step; a
+  call to a proposal tool is refused with a pointer to the direct tool.
+  Descriptions are the Agent's (`tools::agent_description`): a sentence
+  naming a tool the Agent does not offer is dropped (MCP's "Prefer
+  note_propose_edit …"), and "(Edit mode only)" says the user is asked
+  inline. `command_run` only with a non-empty
   command allowlist, as in MCP. The policy itself is re-read from config
   before EVERY call (`Server::set_policy`), so a Settings change or a revoked
   grant is in force for the next call of a running session.
 - One mcp-core `Server` + `AppHost` (writer `agent:Opensidian Agent` in File
   recovery) per chat session, so rate limits are per session like MCP's. The
-  vault state (proposals) is MCP's runtime state when MCP's runtime exists, so
-  proposals land in the same review panel; otherwise the Agent's own
-  in-memory state.
+  vault state is MCP's runtime state when MCP's runtime exists, otherwise the
+  Agent's own in-memory state (it holds no proposals: none are offered).
 - `notify_user(title, message)` is the one Agent-only tool: an in-app notice,
   an OS notification, and an unread badge on the session. Capped at 200/1000
   chars and 6 per minute per session. OS notification without a new crate:
