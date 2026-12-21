@@ -669,7 +669,7 @@ mod tests {
         // column drag: doing before None -> groupOrder written, the rest of the file byte-identical
         let op = json!({"kind": "moveGroup", "view": {"index": 0, "name": "K"}, "key": "doing", "before": null, "shown": [null, "doing", "todo"]});
         call(&b, "bases_edit", json!({"handle": h, "op": op})).unwrap();
-        let after = read(&b, "k.base");
+        let after = block_ready(b.vault_ref().read_string("k.base")).unwrap();
         assert!(after.starts_with(k), "the file before the new key is byte-identical: {after}");
         assert!(after.contains("groupOrder:"), "{after}");
         let q = call(&b, "bases_query", json!({"handle": h, "from": 0, "to": 50, "fresh": true})).unwrap();
