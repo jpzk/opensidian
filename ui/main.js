@@ -7659,8 +7659,11 @@ function navBtnSync() {
   for (const h of groups()) {
     if (!h.navback) continue;
     const s = navState(h);
-    h.navback.disabled = !s.b;
-    h.navfwd.disabled = !s.f;
+    // #474: write only on a change. Assigning .disabled = true to a button that is
+    // already disabled re-sets the attribute (a DOM mutation + style invalidation),
+    // and this runs on every census, i.e. ~40 ms after every typed key.
+    if (h.navback.disabled !== !s.b) h.navback.disabled = !s.b;
+    if (h.navfwd.disabled !== !s.f) h.navfwd.disabled = !s.f;
   }
 }
 /* R4X.5 (navbtn): right-click on a nav button drops that stack as a menu
