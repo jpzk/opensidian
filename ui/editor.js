@@ -2047,6 +2047,19 @@ const Ed = {
         doc = tr.state.doc;
       }
       if (carried < 400) fail("blk:carried=" + carried);   // the neutral path must actually be taken
+      // #474: a key on a blank line (flatkeys types on line 2 of "## h\n\n...") carries the fence cache;
+      // one after a list item whose indented fence it would detach must not (and both = a fresh scan)
+      for (const [lines, ln, want] of [[["## h", "", "p", "```js", "a", "```"], 2, true],
+                                       [["- item", "", "  ```js", "  a", "  ```"], 2, false],
+                                       [["- item", "", "  ```js", "  a", "  ```", "", "x"], 6, false],
+                                       [["- item", "  ", "  ```js", "  a", "  ```"], 2, true]]) {
+        const d0 = CMs.EditorState.create({ doc: lines.join("\n") }).doc;
+        Ed._cbDoc = null; Ed.cbFences(d0);
+        const tr = CMs.EditorState.create({ doc: d0 }).update({ changes: { from: d0.line(ln).to, insert: "x" } });
+        Ed.blkAdvance(tr);
+        if ((Ed._cbDoc === tr.state.doc) !== want) fail("blk:li474 " + lines[0] + "@" + ln + " carried=" + !want);
+        if (Ed._cbDoc === tr.state.doc) { const got = J(Ed._cbOut); Ed._cbDoc = null; if (J(Ed.cbFences(tr.state.doc)) !== got) fail("blk:li474 " + ln + " differs"); }
+      }
     } catch (e) { fail("blk:throw " + (e && e.message)); }
     finally { Object.assign(N, n0); if (!mm) delete window.Merm; }   // the test's own scans do not count in [blk:]
     return bad;
@@ -5236,6 +5249,32 @@ Ed.blkLiSig = function (ts) {
   }
   return li === null ? "m" + m : "l" + (m < li ? -1 : li);
 };
+// #474: Ed.cbFences' li after the fence-free lines ts, entering with li (its exact per-line step)
+Ed.blkLiRun = function (ts, li) {
+  for (const t of ts) {
+    const lm = Ed.BLK_LI.exec(t);
+    if (lm) { li = lm[1].length + lm[2].length + lm[3].length; continue; }
+    if (t.trim() && li >= 0 && /^[ \t]*/.exec(t)[0].length < li) li = -1;
+  }
+  return li;
+};
+/* #474: the li Ed.cbFences enters line n of doc with, read upwards over at most 64 lines: the nearest
+   non-blank line above is a list item (its li: blank lines keep it) or a non-list line at column 0
+   (li -1: it resets any li, all >= 2), the top of the note is -1. A fence-marker line, an indented
+   line or a longer walk: undefined (unknown). Inside a fence body the answer is meaningless but
+   harmless: there no fence-free line steps li, so carrying the cache is right whatever it says. */
+Ed.blkLiIn = function (doc, n) {
+  for (let i = n - 1, k = 0; k < 64; i--, k++) {
+    if (i < 1) return -1;
+    const t = doc.line(i).text;
+    if (!Ed.blkFe(t)) return undefined;
+    const lm = Ed.BLK_LI.exec(t);
+    if (lm) return lm[1].length + lm[2].length + lm[3].length;
+    if (!t.trim()) continue;
+    return /^[ \t]*/.exec(t)[0].length === 0 ? -1 : undefined;
+  }
+  return undefined;
+};
 // blocks ending before the first change stay as they are; the others are copies moved through ch
 // (fn: per-block fix-up). res._prev = the list it came from (one link: the older one is dropped).
 Ed.blkMove = function (out, ch, fn) {
@@ -5285,7 +5324,15 @@ Ed.blkAdvance = function (tr) {
     Ed._tbDoc = b;
   }
   if (!all(Ed.blkFe)) return;
-  if (cb && T.every(c => Ed.blkLiSig(c.o) === Ed.blkLiSig(c.n))) {
+  // #474: equal signatures = the same li step for ANY entering li; else (a blank line typed into, the
+  // flatkeys key on line 2) compare the step for the li actually entering the one change
+  const liSame = c => {
+    if (Ed.blkLiSig(c.o) === Ed.blkLiSig(c.n)) return true;
+    if (T.length !== 1) return false;
+    const li = Ed.blkLiIn(a, c.la);
+    return li !== undefined && Ed.blkLiRun(c.o, li) === Ed.blkLiRun(c.n, li);
+  };
+  if (cb && T.every(liSame)) {
     Ed._cbOut = Ed.blkMove(Ed._cbOut, ch, x => T.some(c => c.fb <= x.to && c.tb >= x.from) ? Ed.blkCbSrc(b, x) : x);
     Ed._cbDoc = b;
   }
