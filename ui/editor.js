@@ -2818,9 +2818,15 @@ Ed.flexMove = function (cm, down, extend) {
    top-level child element's border boxes, then the text rects inside it — so
    the first child that paints anything owns rect 0. The whole-row read built
    one rect per pill and per text run: on a 50000-#tag line that is ~100k
-   rects on every census, i.e. on every keystroke (audit #11). */
+   rects on every census, i.e. on every keystroke (audit #11).
+   Two children paint nothing of the row's TEXT and are skipped: the #610
+   fold-heading arrow (button.hfold, positioned out of flow in the gutter
+   left of a heading) and the zero-width img.cm-widgetBuffer CM6 pads such
+   a widget with. Counting them put [erx:] of every heading row on the
+   arrow, 22px left of the heading text. */
 Ed.firstRect = function (row, r) {
   for (const n of row.childNodes) {
+    if (n.nodeType === 1 && (n.classList.contains("hfold") || n.classList.contains("cm-widgetBuffer"))) continue;
     let rc = null;
     if (n.nodeType === 1) rc = n.getClientRects();
     if (!rc || !rc.length) { r.selectNodeContents(n); rc = r.getClientRects(); }   // text / display:contents
