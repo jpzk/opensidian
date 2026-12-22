@@ -69,8 +69,11 @@ fn boot_read_uses_the_default_on_rule() {
     assert!(s.contains("vinv(\"core-plugins\", { [id]: !!on })"), "setCoreOn writes the boolean key");
     let x = src("ui/plugins/excalidraw.js");
     assert!(x.contains(r#"instance: { id: "excalidraw", name: "Excalidraw", description: "Open, create and edit Excalidraw drawings (.excalidraw, .excalidraw.md).", defaultOn: true }"#));
-    // Templater stays default on (unchanged)
-    assert!(src("ui/templates.js").contains(r#"instance: { id: "templates", name: "Templater", description: "Create and use templates.", defaultOn: true"#));
+    // goal defaults-off: Templater is now default OFF (no core-plugins key = off), Excalidraw unaffected
+    let t = src("ui/templates.js");
+    assert!(t.contains(r#"instance: { id: "templates", name: "Templater", description: "Create and use templates.", defaultOn: false"#));
+    assert!(!t.contains(r#"name: "Templater", description: "Create and use templates.", defaultOn: true"#), "the old default-on Templater flag is gone");
+    assert!(t.contains(r#"plugin.enabled = typeof c === "boolean" ? c : false;"#), "templates.js boot read: no key => off");
 }
 
 #[test]

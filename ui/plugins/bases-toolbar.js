@@ -24,11 +24,11 @@
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const VIEW_ICON = { table: "table", cards: "grid-2x2", list: "list", kanban: "columns-3" };
   const TYPE_ICON = { text: "text", number: "hash", date: "calendar", datetime: "calendar-clock", list: "list", checkbox: "square-check-big", file: "info" };
-  /* UI-31: the layouts offered. Kanban comes with P5a; Map is never offered (SEM-24). A view whose file already says
+  /* UI-31: the layouts offered (Kanban since goal bases-p5a); Map is never offered (SEM-24). A view whose file already says
      another type keeps that type shown as its current choice (opening never rewrites), but it is not offered as a pick. */
-  const LAYOUTS = [["table", "Table"], ["cards", "Cards"], ["list", "List"]];
+  const LAYOUTS = [["table", "Table"], ["cards", "Cards"], ["list", "List"], ["kanban", "Kanban"]];
   /* labels for types a file may already carry but that are not offered yet (shown only as the current value) */
-  const KNOWN_LAYOUTS = [["kanban", "Kanban"]];
+  const KNOWN_LAYOUTS = [];
   const SORT_DEBOUNCE = 1200;   // FMT-32/47 v2: sort writes land ~1-3 s after the click
   const LIMIT_DEBOUNCE = 600;
   /* BASES-UI-14 v2: search folds case + diacritics (NFD, combining marks stripped) */
@@ -817,17 +817,26 @@
     }
 
     /* ------------------------------------------------------------ D-6 New (UI-15 DEVIATE, SEM-31) */
-    async function newMenu(v, anchor) {
+    /* goal bases-p5a SEM-30: `column` = a Kanban column (header + / footer New): the same D-6 popover, the note's
+       content prefilled by Rust (bases_new_item column: one empty key per note property in `order`, the groupBy key =
+       the column value; a file.folder column = its folder), the name the first free Untitled / Untitled 1 / ... */
+    async function newMenu(v, anchor, _h, column) {
       const c = await conf(v);
       let fallback = "";
       try { if (typeof deps.newFolder === "function") fallback = String(await deps.newFolder() || ""); } catch (_) { fallback = ""; }
+      const col = column ? { column: { v: column.value === undefined ? null : column.value } } : {};
       let plan = null;
-      try { plan = await inv("bases_new_item", { handle: v.handle, index: c.viewIx, name: null, fallback }); } catch (_) { plan = null; }
+      try { plan = await inv("bases_new_item", Object.assign({ handle: v.handle, index: c.viewIx, name: null, fallback }, col)); } catch (_) { plan = null; }
       const st = popMenu(v, anchor, "new", tx("bases-new-note", "New note"));
       const f = el("div", "bases-toolbar-menu-form bases-new-item"); st.body.append(f);
       const r = el("div", "input-row"); r.append(el("div", "input-row-label", tx("bases-new-note", "New note")));
       const ct = el("div", "input-row-content"); r.append(ct); f.append(r);
-      const nm = el("input"); nm.type = "text"; nm.spellcheck = false; nm.value = "Untitled"; ct.append(nm);
+      let free = "Untitled";
+      if (typeof deps.exists === "function") {
+        const dir = plan && plan.folder ? plan.folder + "/" : "";
+        for (let i = 1; i < 1000 && deps.exists(dir + free + ".md"); i++) free = "Untitled " + i;
+      }
+      const nm = el("input"); nm.type = "text"; nm.spellcheck = false; nm.value = free; ct.append(nm);
       const where = el("div", "setting-item-description bases-new-folder", tx("bases-new-in", "In: " + (plan && plan.folder ? plan.folder : "/"), { folder: plan && plan.folder ? plan.folder : "/" }));
       const err = el("div", "bases-new-error"); err.hidden = true;
       f.append(where, err);
@@ -837,7 +846,7 @@
       const go = async () => {
         const name = nm.value.trim(); if (!name) return;
         let res;
-        try { res = await inv("bases_new_item", { handle: v.handle, index: c.viewIx, name, fallback }); }
+        try { res = await inv("bases_new_item", Object.assign({ handle: v.handle, index: c.viewIx, name, fallback }, col)); }
         catch (e) { err.textContent = String(e && e.message || e); err.hidden = false; st.place(); return; }
         v.created = (v.created || 0) + 1;
         st.close();
@@ -868,6 +877,7 @@
       onItem, closeMenu, openMenu: () => open && { kind: open.kind, dom: open.dom }, lastItem: () => lastItem, fold, write, conf,
       editFormula: (v, name, anchor) => editFormula(v, name, anchor).catch(e => console.error("[bases] formula editor:", e)),
       headerMenu: (v, col, anchor) => headerMenu(v, col, anchor).catch(e => console.error("[bases] header menu:", e)),
+      newItem: (v, anchor, column) => newMenu(v, anchor, null, column).catch(e => console.error("[bases] kanban new:", e)),
     };
   }
   Object.defineProperty(window, "__osBasesToolbar", { configurable: true, enumerable: false, writable: false, value: { create } });

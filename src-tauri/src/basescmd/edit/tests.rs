@@ -25,6 +25,7 @@ const BASE: &str = "# keep me\nviews:\n  - type: table\n    name: T\n    order:\
 
 #[test]
 fn bases_edit_span_write_rebase_and_noop() {
+    let _iso = crate::basescmd::test_iso();
     let d = vault("write");
     fs::write(d.join("v.base"), BASE).unwrap();
     let hd = h(&d, "v.base");
@@ -62,6 +63,7 @@ fn bases_edit_span_write_rebase_and_noop() {
 
 #[test]
 fn bases_edit_refused_dropped_parse() {
+    let _iso = crate::basescmd::test_iso();
     let d = vault("refuse");
     // anchors/aliases in the touched view: D-3 notice, no write
     let anchored = "views:\n  - &v\n    type: table\n    name: T1\n  - *v\n";
@@ -101,6 +103,7 @@ fn bases_edit_refused_dropped_parse() {
 
 #[test]
 fn bases_edit_ops_decode_every_kind() {
+    let _iso = crate::basescmd::test_iso();
     let t = Types(BTreeMap::new());
     let v = json!({"index": 1, "name": "B"});
     let vr = ViewRef { index: 1, name: Some("B".into()) };
@@ -113,6 +116,9 @@ fn bases_edit_ops_decode_every_kind() {
         (json!({"kind": "limit", "view": v, "limit": null}), EditOp::Limit { view: vr.clone(), limit: None }),
         (json!({"kind": "summary", "view": v, "col": "n", "summary": "Sum"}), EditOp::Summary { view: vr.clone(), col: "n".into(), summary: Some("Sum".into()) }),
         (json!({"kind": "viewKey", "view": v, "key": "groupOrder", "value": ["b", "a"]}), EditOp::ViewKey { view: vr.clone(), key: "groupOrder".into(), value: Some(V::Seq(vec![V::s("b"), V::s("a")])) }),
+        (json!({"kind": "moveGroup", "view": v, "key": "done", "before": null, "shown": ["a", null]}), EditOp::MoveGroup { view: vr.clone(), key: Some("done".into()), before: Some(None), shown: vec![Some("a".into()), None] }),
+        (json!({"kind": "moveGroup", "view": v, "key": null}), EditOp::MoveGroup { view: vr.clone(), key: None, before: None, shown: vec![] }),
+        (json!({"kind": "addGroup", "view": v, "key": "blocked", "shown": []}), EditOp::AddGroup { view: vr.clone(), key: Some("blocked".into()), shown: vec![] }),
         (json!({"kind": "renameView", "view": v, "name": "C"}), EditOp::RenameView { view: vr.clone(), name: "C".into() }),
         (json!({"kind": "addView", "type": "cards", "name": "View"}), EditOp::AddView { kind: "cards".into(), name: "View".into() }),
         (json!({"kind": "removeView", "view": v}), EditOp::RemoveView { view: vr.clone() }),
@@ -129,6 +135,7 @@ fn bases_edit_ops_decode_every_kind() {
 
 #[test]
 fn bases_edit_filter_rows_round_trip() {
+    let _iso = crate::basescmd::test_iso();
     let d = vault("filters");
     fs::write(d.join(".obsidian/types.json"), r#"{"types":{"num":"number","Tags":"tags"}}"#).unwrap();
     let src = "filters:\n  and:\n    - file.inFolder(\"P\")\n    - '!num.isEmpty()'\nviews:\n  - type: table\n    name: T\n    filters:\n      or:\n        - tags.contains(\"a\")\n        - day > date(\"2024-01-01\")\n";
@@ -173,6 +180,7 @@ fn bases_edit_filter_rows_round_trip() {
 
 #[test]
 fn bases_edit_csv_and_tsv() {
+    let _iso = crate::basescmd::test_iso();
     assert_eq!(table_text(&["a".into(), "b c".into()], &[&vec!["x,y".into(), "say \"hi\"".into()], &vec!["l1\nl2".into(), "t\tab".into()]], false),
         "a,b c\n\"x,y\",\"say \"\"hi\"\"\"\n\"l1\nl2\",t\tab\n");
     assert_eq!(table_text(&["a".into(), "b".into()], &[&vec!["l1\nl2".into(), "t\tab".into()]], true), "a\tb\nl1 l2\tt ab\n");
@@ -194,6 +202,7 @@ fn bases_edit_csv_and_tsv() {
 
 #[test]
 fn bases_edit_new_item_plan_and_create() {
+    let _iso = crate::basescmd::test_iso();
     let d = vault("new");
     fs::write(d.join(".obsidian/types.json"), r#"{"types":{"num":"number","tags":"tags","done":"checkbox"}}"#).unwrap();
     let src = "filters:\n  and:\n    - file.inFolder(\"Projects/Active\")\n    - status == \"open\"\nviews:\n  - type: table\n    name: T\n    filters:\n      and:\n        - num == 3\n        - done == false\n        - tags == \"a\"\n        - file.inFolder(\"Other\")\n        - prio > 2\n        - or:\n            - owner == \"me\"\n            - owner == \"you\"\n        - flag == \"yes\"\n  - type: table\n    name: Ghost\n    filters: file.hasLink(\"[[Ghost]]\")\n";
@@ -203,32 +212,32 @@ fn bases_edit_new_item_plan_and_create() {
     let before = files(&d);
 
     // the plan creates nothing (Escape after opening the popover writes nothing)
-    let p = new_item(&d, hd, 0, None, "Inbox").unwrap();
+    let p = new_item(&d, hd, 0, None, "Inbox", None).unwrap();
     assert_eq!(p["folder"], "Projects/Active", "first file.inFolder, All views first");
     assert_eq!(p["content"], "---\nstatus: open\nnum: 3\ndone: false\ntags:\n  - a\nflag: \"yes\"\n---\n", "{p}");
     assert_eq!(files(&d), before);
 
     // BASES-SEM-31: a non-simple filter pre-fills nothing (0 bytes); no inFolder → the default folder
-    let p = new_item(&d, hd, 1, None, "/Inbox/").unwrap();
+    let p = new_item(&d, hd, 1, None, "/Inbox/", None).unwrap();
     // the All views conjuncts still apply to view 1
     assert_eq!(p["folder"], "Projects/Active");
     fs::write(d.join("g.base"), "views:\n  - type: table\n    name: Ghost\n    filters: file.hasLink(\"[[Ghost]]\")\n").unwrap();
     let hg = h(&d, "g.base");
-    let p = new_item(&d, hg, 0, None, "/Inbox/").unwrap();
+    let p = new_item(&d, hg, 0, None, "/Inbox/", None).unwrap();
     assert_eq!(p, json!({"folder": "Inbox", "content": ""}));
 
     // confirm: created O_EXCL with the plan's content (folders made as needed)
-    let r = new_item(&d, hd, 0, Some(" Fresh "), "Inbox").unwrap();
+    let r = new_item(&d, hd, 0, Some(" Fresh "), "Inbox", None).unwrap();
     assert_eq!(r["path"], "Projects/Active/Fresh.md");
     assert_eq!(read(&d, "Projects/Active/Fresh.md"), "---\nstatus: open\nnum: 3\ndone: false\ntags:\n  - a\nflag: \"yes\"\n---\n");
-    assert!(new_item(&d, hd, 0, Some("Fresh.md"), "Inbox").is_err(), "never an overwrite");
-    let r = new_item(&d, hg, 0, Some("Ghosted"), "Inbox").unwrap();
+    assert!(new_item(&d, hd, 0, Some("Fresh.md"), "Inbox", None).is_err(), "never an overwrite");
+    let r = new_item(&d, hg, 0, Some("Ghosted"), "Inbox", None).unwrap();
     assert_eq!(r["path"], "Inbox/Ghosted.md");
     assert_eq!(fs::metadata(d.join("Inbox/Ghosted.md")).unwrap().len(), 0, "SEM-31: 0 bytes");
     for bad in ["", "  ", "../x", "a/b", ".hidden", "x\u{7}"] {
-        assert!(new_item(&d, hg, 0, Some(bad), "Inbox").is_err(), "{bad:?}");
+        assert!(new_item(&d, hg, 0, Some(bad), "Inbox", None).is_err(), "{bad:?}");
     }
-    assert!(new_item(&d, hg, 0, Some("ok"), "../up").is_err());
+    assert!(new_item(&d, hg, 0, Some("ok"), "../up", None).is_err());
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -246,6 +255,7 @@ fn walk_names(d: &Path) -> Vec<String> {
 
 #[test]
 fn bases_view_conf_props_groups() {
+    let _iso = crate::basescmd::test_iso();
     let d = vault("conf");
     fs::write(d.join("a.md"), "---\nstatus: todo\nn: 1\n---\n").unwrap();
     fs::write(d.join("b.md"), "---\nstatus: Todo\n---\n").unwrap();
@@ -278,6 +288,7 @@ fn bases_view_conf_props_groups() {
 
 #[test]
 fn bases_search_fold_diacritics() {
+    let _iso = crate::basescmd::test_iso();
     use crate::basescmd::search_fold;
     // BASES-UI-14 v2: `cafe` matches Café / CAFÉ, `resume` matches résumé, combining marks drop
     assert_eq!(search_fold("Café"), "cafe");
@@ -289,6 +300,7 @@ fn bases_search_fold_diacritics() {
 
 #[test]
 fn bases_filter_convert_and_formula_check() {
+    let _iso = crate::basescmd::test_iso();
     let d = vault("convert");
     fs::write(d.join(".obsidian/types.json"), r#"{"types":{"num":"number","file":"text"}}"#).unwrap();
     // `</>` on a structured row: its expression (picker id note.num written bare, as stock)
@@ -315,6 +327,7 @@ fn bases_filter_convert_and_formula_check() {
 
 #[test]
 fn bases_summary_preview_values() {
+    let _iso = crate::basescmd::test_iso();
     use opensidian_lib::bases::query::locale_num;
     // BASES-FMT-38: menu values as toLocaleString("en-US") (run9-ui W10-ctx-summ)
     assert_eq!(locale_num(9.09099097453868e19), "90,909,909,745,386,800,000");
@@ -361,5 +374,64 @@ fn bases_summary_preview_values() {
     // reads only
     assert_eq!(read(&d, "v.base"), base);
     close(hd);
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// goal bases-p5a, BASES-SEM-29: a Kanban column drag through bases_edit —
+/// span write on the current bytes (an external groupOrder edit in between is
+/// the base of the move), comments + unknown keys kept, 0 bytes on a no-op
+#[test]
+fn bases_write_group_order_file_rebase() {
+    let _iso = crate::basescmd::test_iso();
+    let d = vault("grouporder");
+    let kb = "# board\nviews:\n  - type: kanban\n    name: K\n    groupBy:\n      property: status\n      direction: ASC\n    groupOrder:\n      - doing\n      - todo\n    x_keep: 1 # mine\n";
+    fs::write(d.join("k.base"), kb).unwrap();
+    let hd = h(&d, "k.base");
+    let vr = json!({"index": 0, "name": "K"});
+    let r = edit(&d, hd, &json!({"kind": "moveGroup", "view": vr, "key": "todo", "before": "doing", "shown": ["doing", "todo"]})).unwrap();
+    assert!(r["bytesWritten"].as_u64().unwrap() > 0, "{r}");
+    assert_eq!(read(&d, "k.base"), kb.replace("      - doing\n      - todo\n", "      - todo\n      - doing\n"));
+    // outside: someone adds `done` first; the board still shows [todo, doing]
+    let ext = read(&d, "k.base").replace("    groupOrder:\n", "    groupOrder:\n      - done\n");
+    fs::write(d.join("k.base"), &ext).unwrap();
+    edit(&d, hd, &json!({"kind": "moveGroup", "view": vr, "key": "doing", "before": "todo", "shown": ["todo", "doing"]})).unwrap();
+    assert_eq!(read(&d, "k.base"), kb.replace("      - doing\n      - todo\n", "      - done\n      - doing\n      - todo\n"));
+    // a no-op drop writes 0 bytes
+    let r = edit(&d, hd, &json!({"kind": "moveGroup", "view": vr, "key": "doing", "before": "todo", "shown": []})).unwrap();
+    assert_eq!(r["bytesWritten"], 0);
+    close(hd);
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// goal bases-p5a, BASES-SEM-30: Kanban column create = `---` + one empty key per note
+/// property in `order` + the groupBy key set to the column value; folder of the
+/// file.inFolder filter (not the .base folder); None column / derived groupBy set nothing;
+/// a file.folder column creates in its folder. Nothing before the name is confirmed (D-6).
+#[test]
+fn bases_kanban_column_create() {
+    let _iso = crate::basescmd::test_iso();
+    let d = vault("kbnew");
+    fs::create_dir_all(d.join("Boards")).unwrap();
+    let src = "filters:\n  and:\n    - file.inFolder(\"KB\")\nformulas:\n  pg: \"1\"\nviews:\n  - type: kanban\n    name: K\n    groupBy:\n      property: status\n      direction: ASC\n    order:\n      - title\n      - file.name\n      - priority\n      - formula.pg\n  - type: kanban\n    name: F\n    groupBy:\n      property: file.folder\n      direction: ASC\n    order: [title]\n  - type: kanban\n    name: G\n    groupBy:\n      property: formula.pg\n    order: [note.title, status]\n";
+    fs::write(d.join("Boards/k.base"), src).unwrap();
+    let hk = h(&d, "Boards/k.base");
+    let c = |v: J| json!({"v": v});
+    let p = new_item(&d, hk, 0, None, "Inbox", Some(&c(json!("doing")))).unwrap();
+    assert_eq!(p, json!({"folder": "KB", "content": "---\ntitle:\npriority:\nstatus: doing\n---\n"}));
+    assert!(!d.join("KB").exists(), "the plan creates nothing");
+    assert_eq!(new_item(&d, hk, 0, None, "Inbox", Some(&c(json!(3)))).unwrap()["content"], "---\ntitle:\npriority:\nstatus: 3\n---\n");
+    assert_eq!(new_item(&d, hk, 0, None, "Inbox", Some(&c(json!(["todo", "yes"])))).unwrap()["content"], "---\ntitle:\npriority:\nstatus:\n  - todo\n  - \"yes\"\n---\n");
+    assert_eq!(new_item(&d, hk, 0, None, "Inbox", Some(&c(J::Null))).unwrap()["content"], "---\ntitle:\npriority:\n---\n", "None column: key absent");
+    // file.folder column: its folder; formula groupBy: no value written
+    let p = new_item(&d, hk, 1, None, "Inbox", Some(&c(json!("KB/b")))).unwrap();
+    assert_eq!(p, json!({"folder": "KB/b", "content": "---\ntitle:\n---\n"}));
+    assert_eq!(new_item(&d, hk, 2, None, "Inbox", Some(&c(json!("1")))).unwrap()["content"], "---\ntitle:\nstatus:\n---\n");
+    // confirm: created O_EXCL, never an overwrite
+    let r = new_item(&d, hk, 0, Some("Untitled"), "Inbox", Some(&c(json!("doing")))).unwrap();
+    assert_eq!(r["path"], "KB/Untitled.md");
+    assert_eq!(read(&d, "KB/Untitled.md"), "---\ntitle:\npriority:\nstatus: doing\n---\n");
+    assert!(new_item(&d, hk, 0, Some("Untitled"), "Inbox", Some(&c(json!("todo")))).is_err());
+    assert_eq!(read(&d, "KB/Untitled.md"), "---\ntitle:\npriority:\nstatus: doing\n---\n");
+    assert!(new_item(&d, hk, 1, Some("x"), "Inbox", Some(&c(json!("../out")))).is_err(), "a folder column cannot leave the vault");
     let _ = fs::remove_dir_all(&d);
 }

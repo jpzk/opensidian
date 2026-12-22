@@ -56,7 +56,7 @@
      pane id or null). order: the Core plugins pane rows, a-z by name. group: the Core plugins nav group =
      the enabled ones that have a pane, a-z. hit: the pane's search, name OR description, case-insensitive,
      blank = every row. vaultOn: a per-vault core-plugins.json switch - a boolean is respected, no key (or a
-     non-boolean) = the plugin's default (goal excal-on: Excalidraw and Audio recorder default ON, as Templater). */
+     non-boolean) = the plugin's default (goal excal-on: Excalidraw and Audio recorder default ON; goal defaults-off: Templater, Bases default OFF). */
   const coreByName = (a, b) => String(a.name).localeCompare(String(b.name));
   const CORE_SPLIT = Object.freeze({
     order: list => list.slice().sort(coreByName),
@@ -209,6 +209,13 @@
       updateTitle();
       return true;
     }
+    if (id === "agentchat" && window.__osAgentChatSettings) {   // agent-core: Settings › Agent (ui/agentchat-settings.js), the agent-chat core plugin's pane; not an app.setting tab
+      closeSpMenu(); leaveTab();
+      const pg = clearPage("agentchat", "rows");
+      __osAgentChatSettings.build(pg);
+      updateTitle();
+      return true;
+    }
     if (id === "core") return showCorePane(id);   // #425: Options > Core plugins
     if (id === "core-canvas" && canvasPlugin()) return showCorePane(id);   // goal cvf-board; #425: a Core plugins group entry while on, the row gear, the board gear
     if (id === "core-daily-notes" && dailyPlugin()) return showCorePane(id);   // issue #115; #425: group entry while on + the row gear
@@ -354,7 +361,7 @@
     const core = CORE_SPLIT.order(coreInfo());
     for (const c of core) {
       const cid = c.id, p = c.p, name = c.name, desc = c.desc, on = c.on;
-      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "bases" ? setCoreOn(cid, !on) : cid === "audio-recorder" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : on ? p.disable() : p.enable())));
+      const t = toggle(on, () => act(() => (cid === "canvas" ? setCanvasOn(!on) : cid === "bases" ? setCoreOn(cid, !on) : cid === "audio-recorder" || cid === "excalidraw" ? setCoreOn(cid, !on) : cid === AGENT_CORE ? setAgentServed(!on) : cid === AGENT_CHAT ? setAgentChatOn(!on) : on ? p.disable() : p.enable())));
       t.dataset.core = cid;
       const ctls = [t];
       const pid = on ? c.pane : null;   // stock: the gear only while the core plugin is on, and only if it has options
@@ -434,6 +441,7 @@
     "file-recovery": ["File recovery", "Snapshots are only saved for Markdown files."],   // goal fh098: stock A1 description, a-z after Daily notes
     templates: ["Templater", "Create and use templates."],   // goal tpl-ui/tpl-parity: named as the Templater plugin it matches; a-z after File recovery; localized in coreList (tpl-name, tpl-core-desc)
     "agent-access": ["MCP", "Let AI agents like Claude Code use this vault over MCP."],   // #562: named MCP, one-line description; localized in coreList (agent-nav, agent-core-desc)
+    "agent-chat": ["Agent", "Chat with an AI model that can use this vault's notes."],   // agent-core: default OFF (core-plugins.json "agent-chat", only an explicit true is on; Rust reads the same key); localized in coreList (agc-nav, agc-core-desc)
   };
   /* agent access (MCP) as a core plugin. Its on/off is THIS vault's served switch in the app config
      (~/.opensidian.json, keyed by the vault folder's identity), read from agent_get and written through
@@ -457,6 +465,23 @@
       tabsChanged();
     }, e => { agentWarming = false; console.error("[agent] read:", e); });
   }
+  /* agent-core: the Agent (chat) core plugin. Its switch is the vault's .obsidian/core-plugins.json
+     "agent-chat" key (default OFF: only an explicit true is on). Rust reads the same key and refuses every
+     Agent write while it is off, so this switch only decides what the page offers; the sidebar tab
+     follows through __osAgentChat.refresh() (agentchat_cfg_get "enabled", read back from Rust). */
+  const AGENT_CHAT = "agent-chat";
+  const chatApi = () => window.__osAgentChat && typeof window.__osAgentChat.refresh === "function" ? window.__osAgentChat : null;
+  const agentChatCore = () => {
+    const a = chatApi(); if (!a) return null;
+    return { enabled: !!a.enabled(), cfg: !!a.cfg() };   // cfg: its page is offered once agentchat_cfg_get answered
+  };
+  async function setAgentChatOn(on) {
+    const a = chatApi(); if (!a) return;
+    try { const v = await vinv("core-plugins", { [AGENT_CHAT]: !!on }); if (v && typeof v === "object") cvc.core = v; }
+    catch (e) { say_("Core plugins: " + String(e && e.message || e)); }
+    await a.refresh();
+    if (!on && typeof settingsOpen !== "undefined" && settingsOpen && sPane === "agentchat") showCorePane("core");
+  }
   async function setAgentServed(on) {
     const a = agentApi(); if (!a) return;
     await a.setServed(on);
@@ -464,7 +489,7 @@
   }
   /* #425: the options pane of a core plugin, or null: Canvas always has one, Daily notes / File recovery once
      their config reader is up (p.cfg); Audio recorder has none (like stock). corePane(id) = its pane id */
-  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", excalidraw: "core-excalidraw", bases: "core-bases", "file-recovery": "core-file-recovery", calendar: "core-calendar", templates: "core-templates", [AGENT_CORE]: "agent" };
+  const CORE_PANE = { canvas: "core-canvas", "daily-notes": "core-daily-notes", excalidraw: "core-excalidraw", bases: "core-bases", "file-recovery": "core-file-recovery", calendar: "core-calendar", templates: "core-templates", [AGENT_CORE]: "agent", [AGENT_CHAT]: "agentchat" };
   function corePane(cid, p) {
     const pid = CORE_PANE[cid] || null;
     if (!pid || p === undefined) return pid;
@@ -474,9 +499,9 @@
   const coreInfo = () => coreList().map(([id, p, name, desc]) => ({ id, p, name, desc, on: !!p.enabled, pane: corePane(id, p) }));
   function coreList() {
     const ip = host.app.internalPlugins, ps = ip && ip.plugins || {};
-    return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : ps[id]])
-      .filter(([id, p]) => p && (id === AGENT_CORE || typeof p.enable === "function"))
-      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : id === "bases" && window.I18N ? [CORE_DESC[id][0], I18N.tk("bases-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // goal bases-p2: "Bases" is a name, its description is localized   // #562: the MCP row in every locale
+    return Object.keys(CORE_DESC).map(id => [id, id === AGENT_CORE ? agentCore() : id === AGENT_CHAT ? agentChatCore() : ps[id]])
+      .filter(([id, p]) => p && (id === AGENT_CORE || id === AGENT_CHAT || typeof p.enable === "function"))
+      .map(([id, p]) => [id, p, ...(id === AGENT_CORE && window.I18N ? [I18N.tk("agent-nav", "MCP"), I18N.tk("agent-core-desc", CORE_DESC[id][1])] : id === AGENT_CHAT && window.I18N ? [I18N.tk("agc-nav", "Agent"), I18N.tk("agc-core-desc", CORE_DESC[id][1])] : id === "templates" && window.I18N ? [I18N.tk("tpl-name", "Templater"), I18N.tk("tpl-core-desc", CORE_DESC[id][1])] : id === "bases" && window.I18N ? [CORE_DESC[id][0], I18N.tk("bases-core-desc", CORE_DESC[id][1])] : CORE_DESC[id])]);   // goal bases-p2: "Bases" is a name, its description is localized   // #562: the MCP row in every locale
   }
   async function act(f) {
     if (busy) return; busy = true;

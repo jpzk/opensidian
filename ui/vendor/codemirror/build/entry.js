@@ -17,6 +17,7 @@ import * as lezerCommon from "@lezer/common";
 import * as lezerHighlight from "@lezer/highlight";
 import * as lezerLr from "@lezer/lr";
 import * as lezerMarkdown from "@lezer/markdown";
+import * as replitVim from "@replit/codemirror-vim";
 
 const mods = {
   "@codemirror/state": state,
@@ -34,6 +35,7 @@ const mods = {
   "@lezer/highlight": lezerHighlight,
   "@lezer/lr": lezerLr,
   "@lezer/markdown": lezerMarkdown,
+  "@replit/codemirror-vim": replitVim,   // #657 vim key bindings: vim(), Vim, getCM, CodeMirror (the CM5-style adapter)
 };
 const reg = Object.create(null);
 for (const k of Object.keys(mods)) reg[k] = Object.freeze(Object.assign(Object.create(null), mods[k]));
