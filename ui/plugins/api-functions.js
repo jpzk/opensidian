@@ -803,25 +803,73 @@
       "themeCSS", "darkMode", "fontFamily", "altFontFamily", "arrowMarkerAbsolute", "legacyMathML",
       "forceLegacyMathML", "deterministicIds", "deterministicIDSeed", "layout", "look", "elk"];
     const MERMAID_MAX_TEXT = 50000, MERMAID_MAX_EDGES = 500;
+    let mermaidColorProbe = null, mermaidColorCanvas = null;
+    /* Theme CSS variables can hold CSS Color 4 expressions (calc(), color-mix(),
+       oklch(), ...). Mermaid's colour parser only accepts sRGB, so resolve the
+       value through the browser first; an unparseable value falls back safely. */
+    function mermaidCssColor(raw, dflt) {
+      const val = String(raw || "").trim();
+      if (!val) return dflt;
+      try {
+        if (!mermaidColorProbe) {
+          mermaidColorProbe = document.createElement("span");
+          mermaidColorProbe.setAttribute("aria-hidden", "true");
+          mermaidColorProbe.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
+        }
+        const root = document.body || document.documentElement;
+        if (root && mermaidColorProbe.parentNode !== root) root.appendChild(mermaidColorProbe);
+        mermaidColorProbe.style.color = "";
+        mermaidColorProbe.style.color = val;
+        if (!mermaidColorProbe.style.color) return dflt;
+        const c = getComputedStyle(mermaidColorProbe).color.trim();
+        if (/^(#|rgba?\()/i.test(c)) return c;
+        if (!mermaidColorCanvas) {
+          mermaidColorCanvas = document.createElement("canvas");
+          mermaidColorCanvas.width = mermaidColorCanvas.height = 1;
+        }
+        const ctx = mermaidColorCanvas.getContext("2d");
+        if (ctx) {
+          ctx.fillStyle = "#010203";
+          ctx.fillStyle = c;
+          const out = String(ctx.fillStyle || "");
+          if (out !== "#010203" && /^(#|rgba?\()/i.test(out)) return out;
+        }
+      } catch (_) {}
+      return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(val) ? val : dflt;
+    }
     function mermaidThemeVars() {
       const cs = getComputedStyle(document.body || document.documentElement);
-      const v = (name, dflt) => (cs.getPropertyValue(name) || "").trim() || dflt;
+      const raw = (name, dflt) => (cs.getPropertyValue(name) || "").trim() || dflt;
+      const color = (name, dflt) => mermaidCssColor(raw(name, ""), dflt);
       const dark = !!(document.body && document.body.classList.contains("theme-dark"));
-      const bg = v("--background-primary", dark ? "#1e1e1e" : "#ffffff");
-      const bg2 = v("--background-secondary", dark ? "#262626" : "#f6f6f6");
-      const text = v("--text-normal", dark ? "#dadada" : "#222222");
-      const muted = v("--text-muted", dark ? "#b3b3b3" : "#5c5c5c");
-      const border = v("--background-modifier-border", dark ? "#363636" : "#e0e0e0");
-      const accent = v("--interactive-accent", dark ? "#7f6df2" : "#7b6cd9");
-      return { dark, vars: {
+      const bg = color("--background-primary", dark ? "#1e1e1e" : "#ffffff");
+      const bg2 = color("--background-secondary", dark ? "#262626" : "#f6f6f6");
+      const text = color("--text-normal", dark ? "#dadada" : "#222222");
+      const border = color("--background-modifier-border", dark ? "#363636" : "#e0e0e0");
+      const pie = ["#6c99bb", "#d5763f", "#5f9e6e", "#9b7fc4", "#e0a458", "#5fb3b3", "#c65f6b", "#8c8c8c", "#7aa6c2", "#d38b5d", "#86b88f", "#b39bcf"];
+      const vars = {
         darkMode: dark, background: bg, mainBkg: bg2, primaryColor: bg2, primaryTextColor: text,
-        primaryBorderColor: accent, secondaryColor: bg2, tertiaryColor: bg, lineColor: muted,
+        primaryBorderColor: border, secondaryColor: bg2, tertiaryColor: bg, lineColor: text,
         textColor: text, nodeTextColor: text, titleColor: text, edgeLabelBackground: bg,
         clusterBkg: bg2, clusterBorder: border, noteBkgColor: bg2, noteTextColor: text, noteBorderColor: border,
-        actorBkg: bg2, actorBorder: accent, actorTextColor: text, signalColor: text, signalTextColor: text,
-        labelBoxBkgColor: bg2, labelTextColor: text, loopTextColor: text,
-        fontFamily: v("--font-text", "sans-serif"),
-      } };
+        actorBkg: bg2, actorBorder: border, actorTextColor: text, actorLineColor: border,
+        signalColor: text, signalTextColor: text,
+        labelBoxBkgColor: bg2, labelBoxBorderColor: border, labelTextColor: text, loopTextColor: text,
+        activationBkgColor: bg2, activationBorderColor: border,
+        stateBkg: bg2, stateBorder: border, compositeBackground: bg2, compositeTitleBackground: bg2,
+        sectionBkgColor: bg2, altSectionBkgColor: bg2, sectionBkgColor2: bg2,
+        taskBkgColor: "#ff1f1f", taskBorderColor: "#ff1f1f", taskTextColor: "#ffffff",
+        taskTextLightColor: "#ffffff", taskTextDarkColor: text, taskTextOutsideColor: text,
+        activeTaskBkgColor: "#ff1f1f", activeTaskBorderColor: "#ff1f1f",
+        doneTaskBkgColor: bg2, doneTaskBorderColor: border, critBkgColor: "#ff1f1f", critBorderColor: "#ff1f1f",
+        gridColor: border, todayLineColor: border, excludeBkgColor: bg,
+        pieStrokeColor: bg, pieOuterStrokeColor: bg, pieTitleTextColor: text,
+        pieSectionTextColor: "#ffffff", pieLegendTextColor: text,
+        attributeBackgroundColorOdd: bg2, attributeBackgroundColorEven: bg,
+        fontFamily: raw("--font-text", "sans-serif"),
+      };
+      for (let i = 0; i < pie.length; i++) vars["pie" + (i + 1)] = pie[i];
+      return { dark, vars };
     }
     let mermaidThemeKey = "";
     function configureMermaid(M, force) {
@@ -832,8 +880,8 @@
         startOnLoad: false, securityLevel: "strict", secure: MERMAID_SECURE.slice(),
         maxTextSize: MERMAID_MAX_TEXT, maxEdges: MERMAID_MAX_EDGES, suppressErrorRendering: true,
         htmlLabels: false, flowchart: { htmlLabels: false }, legacyMathML: false, forceLegacyMathML: false,
-        theme: "base", darkMode: t.dark, themeVariables: t.vars, fontFamily: t.vars.fontFamily, layout: "dagre",
-        dompurifyConfig: {},
+        theme: "base", darkMode: t.dark, look: "classic", themeVariables: t.vars,
+        fontFamily: t.vars.fontFamily, layout: "dagre", dompurifyConfig: {},
       });
       mermaidThemeKey = key;
       return M;

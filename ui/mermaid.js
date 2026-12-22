@@ -48,12 +48,26 @@
     }
     return n;
   }
+  // Mermaid 12 labels day and half-day gantt ticks with the same date, printing each
+  // date twice on top of itself; keep one tick per distinct date like stock 1.13.7.
+  function dedupeGantt(r) {
+    if (!r || r.getAttribute("aria-roledescription") !== "gantt") return r;
+    for (const grid of Array.from(r.querySelectorAll("g.grid"))) {
+      let last = null;
+      for (const tick of Array.from(grid.querySelectorAll("g.tick"))) {
+        const tx = tick.querySelector("text"), lb = tx ? String(tx.textContent || "").trim() : "";
+        if (lb && lb === last) { tick.remove(); continue; }
+        last = lb;
+      }
+    }
+    return r;
+  }
   function toSvg(text) {
     const doc = new DOMParser().parseFromString(String(text || ""), "image/svg+xml");
     const r = doc.documentElement;
     if (!r || r.localName !== "svg" || r.namespaceURI !== SVGNS || doc.querySelector("parsererror")) throw new Error("Mermaid produced no SVG");
     for (const a of Array.from(r.attributes)) { const k = a.name.toLowerCase(); if (k.startsWith("on") || k.endsWith("href")) r.removeAttribute(a.name); else if (k === "style") r.setAttribute(a.name, cleanStyle(a.value)); }
-    return document.importNode(scrub(r), true);
+    return document.importNode(dedupeGantt(scrub(r)), true);
   }
 
   function sourceBlock(src) {

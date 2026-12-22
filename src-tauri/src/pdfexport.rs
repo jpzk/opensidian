@@ -134,7 +134,7 @@ tfoot { display: table-footer-group; }
 tr { break-inside: avoid; }
 img { max-width: 100%; height: auto; zoom: 0.9375; }
 .mermaid-diagram { margin: 13.125px 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
-.mermaid-diagram svg { max-width: 100%; height: auto; display: inline-block; }
+.mermaid-diagram svg { max-width: 100%; height: auto; display: inline-block; zoom: 0.9375; }
 .img-alt { color: #5c5c5c; }
 a { color: #7e00e6; text-decoration: underline; }
 .fnref { font-size: 0.832857rem; line-height: 0; vertical-align: super; }
@@ -1444,6 +1444,24 @@ try {
     }
     return n;
   }
+  /* Mermaid 12 labels both the day and the half-day tick with the same date in a
+     gantt header, so every date prints twice on top of itself. Keep one tick per
+     distinct date; a day-based axis then spaces its labels like the reference. */
+  function dedupeGantt(r){
+    if(!r||r.getAttribute('aria-roledescription')!=='gantt') return r;
+    var grids=r.querySelectorAll('g.grid');
+    for(var g=0;g<grids.length;g++){
+      var ticks=Array.prototype.slice.call(grids[g].querySelectorAll('g.tick'));
+      var last=null;
+      for(var i=0;i<ticks.length;i++){
+        var tx=ticks[i].querySelector('text');
+        var lb=tx?String(tx.textContent||'').trim():'';
+        if(lb&&lb===last){ if(ticks[i].parentNode) ticks[i].parentNode.removeChild(ticks[i]); continue; }
+        last=lb;
+      }
+    }
+    return r;
+  }
   function toSvg(text){
     var doc=new DOMParser().parseFromString(String(text||''),'image/svg+xml');
     var r=doc.documentElement;
@@ -1454,22 +1472,42 @@ try {
       if(k.indexOf('on')===0||k.slice(-5)===':href'||k==='href') r.removeAttribute(a.name);
       else if(k==='style') r.setAttribute(a.name,cleanStyle(a.value));
     }
-    return document.importNode(scrub(r),true);
+    return document.importNode(dedupeGantt(scrub(r)),true);
   }
-  var txt=NEUTRAL?'#000':'#222', bg=NEUTRAL?'#f5f5f5':'#fafafa', accent=NEUTRAL?'#666':'#8400f7', line=NEUTRAL?'#444':'#5c5c5c', border=NEUTRAL?'#aaaaaa':'#e4e4e4', page='#ffffff';
+  /* Print palette follows the reference export: light neutral boxes, dark text and
+     lines, with a coloured pie and red gantt bars. Neutral-colors keeps the same
+     shapes in grey only. */
+  var page='#ffffff';
+  var txt=NEUTRAL?'#000000':'#0f0f0f', bg='#f5f5f5';
+  var border=NEUTRAL?'#aaaaaa':'#d6d6d6', line=NEUTRAL?'#444444':'#0f0f0f';
+  var bar=NEUTRAL?'#666666':'#ff1f1f', section=NEUTRAL?'#cdcdcd':'#cdcdcd';
+  var pie=NEUTRAL?['#555555','#888888','#aaaaaa','#cccccc','#777777','#999999','#bbbbbb','#dddddd','#444444','#666666','#888888','#aaaaaa']:['#6c99bb','#d5763f','#5f9e6e','#9b7fc4','#e0a458','#5fb3b3','#c65f6b','#8c8c8c','#7aa6c2','#d38b5d','#86b88f','#b39bcf'];
   var font='Arial, Helvetica, sans-serif';
+  var tv={darkMode:false, background:page, mainBkg:bg, primaryColor:bg, primaryTextColor:txt,
+    primaryBorderColor:border, secondaryColor:bg, tertiaryColor:page, lineColor:line,
+    textColor:txt, nodeTextColor:txt, titleColor:txt, edgeLabelBackground:page,
+    clusterBkg:bg, clusterBorder:border, noteBkgColor:bg, noteTextColor:txt, noteBorderColor:border,
+    actorBkg:bg, actorBorder:border, actorTextColor:txt, actorLineColor:border,
+    signalColor:line, signalTextColor:txt,
+    labelBoxBkgColor:bg, labelBoxBorderColor:border, labelTextColor:txt, loopTextColor:txt,
+    activationBkgColor:bg, activationBorderColor:border,
+    stateBkg:bg, stateBorder:border, compositeBackground:bg, compositeTitleBackground:bg,
+    sectionBkgColor:section, altSectionBkgColor:section, sectionBkgColor2:section,
+    taskBkgColor:bar, taskBorderColor:bar, taskTextColor:page, taskTextLightColor:page,
+    taskTextDarkColor:txt, taskTextOutsideColor:txt, activeTaskBkgColor:bar, activeTaskBorderColor:bar,
+    doneTaskBkgColor:bg, doneTaskBorderColor:border, critBkgColor:bar, critBorderColor:bar,
+    gridColor:border, todayLineColor:border, excludeBkgColor:page,
+    pieStrokeColor:page, pieOuterStrokeColor:page, pieTitleTextColor:txt,
+    pieSectionTextColor:page, pieLegendTextColor:txt,
+    attributeBackgroundColorOdd:bg, attributeBackgroundColorEven:page, fontFamily:font};
+  for(var pi=0;pi<12;pi++) tv['pie'+(pi+1)]=pie[pi];
   M.initialize({
     startOnLoad:false, securityLevel:'strict',
     secure:['secure','securityLevel','startOnLoad','maxTextSize','maxEdges','suppressErrorRendering','dompurifyConfig','htmlLabels','flowchart','theme','themeVariables','themeCSS','darkMode','fontFamily','altFontFamily','arrowMarkerAbsolute','legacyMathML','forceLegacyMathML','deterministicIds','deterministicIDSeed','layout','look','elk'],
     maxTextSize:50000, maxEdges:500, suppressErrorRendering:true,
     htmlLabels:false, flowchart:{htmlLabels:false}, legacyMathML:false, forceLegacyMathML:false,
-    theme:'base', darkMode:false,
-    themeVariables:{darkMode:false, background:page, mainBkg:bg, primaryColor:bg, primaryTextColor:txt,
-      primaryBorderColor:accent, secondaryColor:bg, tertiaryColor:page, lineColor:line,
-      textColor:txt, nodeTextColor:txt, titleColor:txt, edgeLabelBackground:page,
-      clusterBkg:bg, clusterBorder:border, noteBkgColor:bg, noteTextColor:txt, noteBorderColor:border,
-      actorBkg:bg, actorBorder:accent, actorTextColor:txt, signalColor:txt, signalTextColor:txt,
-      labelBoxBkgColor:bg, labelTextColor:txt, loopTextColor:txt, fontFamily:font},
+    theme:'base', darkMode:false, look:'classic',
+    themeVariables:tv,
     fontFamily:font, layout:'dagre', dompurifyConfig:{}
   });
   var i=0, seq=0, finished=false;
@@ -2695,7 +2733,14 @@ mod tests {
         assert!(r.html.contains("__esbuild_esm_mermaid_nm"), "Mermaid is inlined from the vendored copy");
         assert!(r.html.contains("securityLevel:'strict'") && r.html.contains("htmlLabels:false"), "strict locked configuration");
         assert!(r.html.contains("BAD_EL={script:1,foreignobject:1") && r.html.contains("wrap.className='mermaid-diagram'"), "rendered SVG is scrubbed and wrapped");
-        assert!(r.html.contains(".mermaid-diagram svg { max-width: 100%; height: auto;"), "diagrams fit the page column");
+        assert!(r.html.contains(".mermaid-diagram svg { max-width: 100%; height: auto; display: inline-block; zoom: 0.9375; }"), "diagrams fit the page column at the reference print scale");
+        assert!(r.html.contains("look:'classic'"), "flat Mermaid borders, not the neo gradient stroke");
+        assert!(r.html.contains("primaryBorderColor:border") && r.html.contains("actorBorder:border"), "neutral node and actor borders");
+        assert!(r.html.contains("taskBkgColor:bar") && r.html.contains("'#ff1f1f'"), "gantt bars keep the reference red");
+        assert!(r.html.contains("'#6c99bb','#d5763f'") && r.html.contains("tv['pie'+(pi+1)]=pie[pi]"), "pie slices and legend get their palette");
+        assert!(r.html.contains("sectionBkgColor:section") && r.html.contains("altSectionBkgColor:section"), "gantt section bands are explicitly filled");
+        assert!(r.html.contains("dedupeGantt") && r.html.contains("aria-roledescription')!=='gantt'"), "gantt duplicate date ticks are removed before the SVG is imported");
+        assert!(r.html.contains("document.importNode(dedupeGantt(scrub(r)),true)"), "the gantt tick cleanup runs on the scrubbed SVG");
         assert!(r.html.contains("setTimeout(finish, 12000)"), "a bad diagram cannot hang the export");
 
         let plain = render_html_with("plain", "T", &mut img, &RenderOptions::default());
