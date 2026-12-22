@@ -14783,6 +14783,28 @@ mod tests {
         assert!(include_str!("../../ui/style.css").contains(".cm-editor.os-cst .cm-scroller .cm-content.cm-content { caret-color: transparent }"), "the native caret is not hidden under a drawn style");
     }
 
+    /// R22 fuzz: a context menu taller than the window SCROLLS its rows (style.css .ctxmenu and
+    /// menu.css .menu[data-om]: max-height 100vh + overflow auto). ovfScan must not walk those rows
+    /// (they are scrolled content, not a spill) but must still check the menu BOX against the viewport:
+    /// it is not an OVF_SCROLL entry (that would skip the box too) and nothing `continue`s on it.
+    #[test]
+    fn ovf_scan_treats_scrolling_menus_as_scroll_boxes() {
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("const OVF_SCROLLBOX = \".ctxmenu,.menu[data-om]\";"), "no OVF_SCROLLBOX list");
+        let a = js.find("function ovfScan() {").expect("ovfScan");
+        let f = &js[a..a + js[a..].find("\n}\n").expect("end")];
+        assert!(f.contains("const sub = c.matches(OVF_CLIP) || c.matches(OVF_SCROLLBOX) ? 0 : walk(c);"), "ovfScan still walks a scrolling menu's rows");
+        assert!(!f.contains("if (c.matches(OVF_SCROLLBOX)) continue;"), "the menu box itself must stay checked");
+        let sl = &js[js.find("const OVF_SCROLL = ").unwrap()..];
+        assert!(!sl[..sl.find(';').unwrap()].contains("ctxmenu"), "a menu in OVF_SCROLL would skip its own box");
+        let css = include_str!("../../ui/style.css");
+        let c = &css[css.find(".ctxmenu { position: fixed;").expect(".ctxmenu")..];
+        assert!(c[..c.find('}').unwrap()].contains("max-height: 100vh; overflow: hidden auto;"), ".ctxmenu no longer scrolls: OVF_SCROLLBOX would hide a real spill");
+        let mc = include_str!("../../ui/menu.css");
+        let m = &mc[mc.find(".menu[data-om] {").expect(".menu[data-om]")..];
+        assert!(m[..m.find('}').unwrap()].contains("max-height: 100vh; overflow: auto;"), ".menu[data-om] no longer scrolls: OVF_SCROLLBOX would hide a real spill");
+    }
+
     /// #281: style.css paints the light palette in the BOOT state (html data-theme=light, no
     /// body mode class yet) and keeps the explicit-class precedence (0,0,1)
     #[test]
