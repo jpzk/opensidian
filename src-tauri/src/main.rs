@@ -14805,6 +14805,49 @@ mod tests {
         assert!(m[..m.find('}').unwrap()].contains("max-height: 100vh; overflow: auto;"), ".menu[data-om] no longer scrolls: OVF_SCROLLBOX would hide a real spill");
     }
 
+    /// themevars (R2): since #642 the tab strip paints --os-deco-strip and the tab dividers are transparent, which
+    /// silenced a theme's own --tab-container-background / --tab-divider-color. A theme (or snippet) that DECLARES
+    /// them in a rule applying to the strip gets them back (body.os-thm-tabbg / .os-thm-tabdiv, set by main.js
+    /// decoThemeVarsCheck from the theme/snippet sheets only, while a vault theme paints); every other theme keeps
+    /// the #642 look. The bundled themes declare them only behind option classes, so their default look is unchanged.
+    #[test]
+    fn theme_declared_tab_strip_vars_win_over_the_deco_strip() {
+        let css = include_str!("../../ui/style.css");
+        let strip = css.find(".tabbar { background-color: var(--os-deco-strip) }").expect("#642 strip rule");
+        let win = css.find(":where(body.os-thm-tabbg) .tabbar { background-color: var(--tab-container-background) }").expect("theme strip rule");
+        assert!(win > strip, "the theme strip rule must come after (and so beat) the deco strip at equal specificity");
+        assert!(css.contains(".tab { background-color: transparent }\n:where(body:not(.os-thm-tabdiv)) .tab { border-inline-end-color: transparent }"),
+                "the #642 divider hiding must be skipped exactly when the theme declares --tab-divider-color");
+        assert!(css.contains("border-inline-end: 2px solid var(--tab-divider-color, var(--bg-ribbon))"), "the .tab divider no longer reads --tab-divider-color");
+        // the classes are set ONLY from theme/snippet sheets that declare the var, ONLY under theme compat
+        let js = include_str!("../../ui/main.js");
+        fn f(js: &'static str, n: &str) -> &'static str { let a = js.find(&format!("function {n}(")).unwrap_or_else(|| panic!("{n}")); &js[a..a + js[a..].find("\n}\n").expect("end")] }
+        let vars = f(js, "decoThemeVars");
+        for w in ["[\"--tab-container-background\", \"os-thm-tabbg\", \".tabbar\"]", "[\"--tab-divider-color\", \"os-thm-tabdiv\", \".tab\"]"] {
+            assert!(vars.contains(w), "decoThemeVars must map {w}");
+        }
+        let chk = f(js, "decoThemeVarsCheck");
+        for w in ["hasAttribute(\"data-vthemecompat\")", "querySelectorAll(\"style#vault-theme, style[data-snip]\")",
+                  "matchMedia(m).matches", "e.closest(s)", "b.classList.toggle(cls, hit)"] {
+            assert!(chk.contains(w), "decoThemeVarsCheck must contain `{w}`");
+        }
+        assert!(!chk.contains("vault-derivdef") && !chk.contains("vault-bridge"), "a derived/bridged value is not a theme declaration");
+        let d = f(js, "decoDecls");
+        assert!(d.contains("r instanceof CSSStyleRule") && d.contains("r.style.getPropertyValue(v).trim()"), "decoDecls must test real declarations");
+        assert!(f(js, "decoFlatWatch").contains("decoThemeVarsCheck();"), "the watcher must re-run the check");
+        assert!(f(js, "placeRToggle").contains("decoThemeVarsCheck();"), "layout changes (mod-top, new strips) must re-run the check");
+        // the bundled themes declare the two only behind option classes (default look = #642)
+        for t in [include_str!("../themes/AnuPpuccin/theme.css"), include_str!("../themes/Minimal/theme.css"),
+                  include_str!("../themes/Solarized/theme.css"), include_str!("../themes/Material Gruvbox/theme.css")] {
+            for (i, _) in t.match_indices("--tab-divider-color:").chain(t.match_indices("--tab-container-background:")) {
+                let sel = &t[t[..i].rfind('}').map_or(0, |p| p + 1)..i];
+                let sel = sel[..sel.rfind('{').expect("rule")].trim();
+                assert!(!["body", ".theme-dark", ".theme-light", "body.theme-dark", "body.theme-light", ":root"].contains(&sel),
+                        "a bundled theme declares a tab strip var at its root ({sel}): its default look would leave #642");
+            }
+        }
+    }
+
     /// #281: style.css paints the light palette in the BOOT state (html data-theme=light, no
     /// body mode class yet) and keeps the explicit-class precedence (0,0,1)
     #[test]

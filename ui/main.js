@@ -449,6 +449,7 @@ function placeRToggle() {
     if (n.children) n.children.forEach((c, i) => markTop(c, top && (n.dir === "row" || i === 0)));
     else if (n.pane) n.pane.classList.toggle("mod-top", top);
   })(state.root, true);
+  decoThemeVarsCheck();   // themevars: a theme rule keyed on .mod-top / a new strip may now apply (cached per sheet: cheap)
   placeTlInset();   // #409: the traffic-light inset follows the top-left pane
   const b = rtBtn || (rtBtn = $("rtoggle"));
   if (!b) return;
@@ -6404,14 +6405,56 @@ function decoFlatCheck() {
   b.classList.toggle("os-deco-flat", flat);
   return flat;
 }
+/* themevars (R2 theme compat, style.css "themevars" next to the #641 strip): #641/#642 paint the tab strip with
+   --os-deco-strip and hide the tab dividers, which silenced a theme's own --tab-container-background /
+   --tab-divider-color. Stock lets them win, so: when a vault theme or snippet sheet DECLARES one of them in a style
+   rule that applies to the strip (the rule's selector matches a .tabbar / .tab or one of its ancestors, html and
+   body included; @media blocks only while they match), body gets the class and style.css paints the theme's value.
+   Only the theme/snippet sheets are read: our palette, the #59 compat derivation and #vault-derivdef (a value
+   DERIVED from --background-secondary-alt, not declared) never count, so an undeclaring theme keeps the #642 look.
+   Runs only while a vault theme paints ([data-vthemecompat]); same watcher as decoFlatCheck. Per sheet the
+   declaring selectors are cached (a new textContent = a new CSSStyleSheet object). */
+// functions, not consts: placeRToggle (line ~440, can run during load) calls decoThemeVarsCheck, so nothing here may sit in a TDZ
+function decoThemeVars() { return [["--tab-container-background", "os-thm-tabbg", ".tabbar"], ["--tab-divider-color", "os-thm-tabdiv", ".tab"]]; }
+function decoDecls(sheet) {
+  const cache = decoDecls.cache || (decoDecls.cache = new WeakMap()), V = decoThemeVars();
+  let d = cache.get(sheet);
+  if (d) return d;
+  d = V.map(() => []);
+  const walk = (rules, media) => {
+    for (const r of rules) {
+      if (r instanceof CSSStyleRule) {
+        V.forEach(([v], i) => { if (r.style.getPropertyValue(v).trim()) d[i].push([r.selectorText, media]); });
+      } else if (r.cssRules) walk(r.cssRules, r instanceof CSSMediaRule ? media.concat(r.media.mediaText) : media);
+    }
+  };
+  try { walk(sheet.cssRules, []); } catch (_) {}
+  cache.set(sheet, d);
+  return d;
+}
+function decoThemeVarsCheck() {
+  const b = document.body;
+  if (!b) return;
+  const on = document.documentElement.hasAttribute("data-vthemecompat");
+  const sheets = on ? [...document.querySelectorAll("style#vault-theme, style[data-snip]")].map(e => e.sheet).filter(Boolean) : [];
+  decoThemeVars().forEach(([, cls, sel], i) => {
+    const els = [document.documentElement, b, ...[...document.querySelectorAll(sel)].slice(0, 64)];
+    const hit = sheets.some(sh => decoDecls(sh)[i].some(([s, media]) => {
+      if (!media.every(m => matchMedia(m).matches)) return false;
+      try { return els.some(e => e.closest(s)); } catch (_) { return false; }
+    }));
+    b.classList.toggle(cls, hit);
+  });
+}
 function decoFlatWatch() {
   let raf = 0;
-  const kick = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; decoFlatCheck(); }); };
+  const kick = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; decoFlatCheck(); decoThemeVarsCheck(); }); };
   const mo = new MutationObserver(kick);
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-vtheme", "class", "style"] });
   mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
   mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
   decoFlatCheck();
+  decoThemeVarsCheck();
 }
 if (document.body) decoFlatWatch(); else document.addEventListener("DOMContentLoaded", decoFlatWatch);
 
