@@ -218,6 +218,7 @@
     }
     return out;
   };
+  /*#census-fn*/
   function tok() {
     const Pn = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
     if (!Pn) return "";

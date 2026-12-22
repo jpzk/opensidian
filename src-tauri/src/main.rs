@@ -31,6 +31,9 @@ mod consent; // spawn-consent: native GTK prompts before trusting a vault and be
 mod clip; // #37 C3-3: the editor menu clipboard rows (GTK CLIPBOARD, text only)
 mod mdtable; // #37 C3-7: the LP table menu (Row/Column/Sort/Align) as text transforms
 mod census; // census-gate (#30): the window-title census is opt-in (OPENSIDIAN_CENSUS=1 / devui)
+#[cfg(test)]
+#[path = "../census_strip.rs"]
+mod census_strip; // census-rel: the release ui/ strip of build.rs, unit-tested on the real ui/
 use opensidian_lib::datefmt;
 use opensidian_lib::graphq;
 use opensidian_lib::index;
@@ -12783,6 +12786,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// census-rel: every test-only probe command is inert in a build without the census
+    /// (release, no `census` feature) — SOURCE SHAPE: its body opens with census::COMPILED,
+    /// and the census init script is injected only under the same cfg as census.rs compiles it.
+    #[test]
+    fn census_test_probes_are_inert_without_the_census() {
+        let src = include_str!("main.rs");
+        for p in ["type_probe", "mac_chrome_probe", "smoke_css", "vb_probe", "nob_probe", "psg_probe"] {
+            let a = src.find(&format!("\nfn {p}() -> ")).unwrap_or_else(|| panic!("probe {p} not found"));
+            let body = &src[a..a + src[a..].find("\n}\n").expect("end of probe")];
+            let head: String = body.lines().take(4).collect::<Vec<_>>().join("\n");
+            assert!(head.contains("census::COMPILED"), "{p} must check census::COMPILED first (inert in a release build)");
+        }
+        let i = src.find("b.initialization_script(census::INIT_JS)").expect("census init script injection");
+        let ls = src[..i].rfind('\n').expect("line start");
+        let prev = &src[src[..ls].rfind('\n').expect("previous line")..ls];
+        assert!(prev.contains("#[cfg(any(debug_assertions, feature = \"census\"))]"), "the line before the census init script must be the census cfg");
+    }
 
     /// F1a/F1d wiring: export_pdf_core renders (and so fetches) only inside
     /// render_after_dialog, after the save dialog; remote images go through the

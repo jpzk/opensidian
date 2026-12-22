@@ -244,6 +244,7 @@
          [bkb:<path>|st=<columns|nogroupby|nocolumns>|dk=<set|move|none>|c=<label>:<count>@<header x,y>;..|k=<card>@<column ix>@<x,y>;..
               |cr=<column ix>@<header + x,y>;..|nw=<column ix>@<New x,y>;..|ph=<placeholder button x,y or ->|lf=<lifted card>@<target ix> or -
               |dg=<pointer drag kind:ix>target or -|mv=<move prompt: move x,y>/<cancel x,y> or -|n=<writes>/<zero>/<moves>/<undos>/<refused>/<none>/<column writes>|last=<last>] */
+      /*#census-fn*/
       censusKb() {
         if (this.kind !== "kanban" || !this.path || !this.table.board) return "";
         const nm = v => String(v == null ? "-" : v).replace(/[\[\]|;,@:\s]+/g, "_");
@@ -471,6 +472,7 @@
           "|cv=" + cv.join("/") + "|ttl=" + ttl + "|ph=" + ph("remote") + "/" + ph("outside") + "/" + ph("scheme") + "/" + ph("missing") +
           "|img=" + remote + "/" + imgs.length;
       }
+      /*#census-fn*/
       census() {
         if (!this.path) return "";
         const s = this.table.stats();
@@ -485,6 +487,7 @@
          tb = only the names whose value on .bases-toolbar differs from vw (stock: view padding, embed border width);
          nw = narrow-window layout (UI-38): toolbar height, the item kinds whose text label is displayed, horizontal scroll.
          Values: '[ ] | ; , whitespace' -> '_' (the harness normalises stock values the same way). */
+      /*#census-fn*/
       censusVars() {
         if (this.isEmbed || !this.path || !this.contentEl) return "";
         const vw = this.contentEl.querySelector(".bases-view"), tb = this.toolbar;
@@ -513,6 +516,7 @@
               |tm=<timings>]
          followed by the P3 toolbar token (goal bases-p3; separate so the P2 token keeps its shape):
          [bst:<path>|mn=<open toolbar menu kind or ->|wr=<toolbar writes that changed bytes>|sr=<search hits>/<view count> or -] */
+      /*#census-fn*/
       censusX(s, clean) {
         const c = this.contentEl, q = sel => c.querySelectorAll(sel);
         const nm = v => String(v).replace(/[\[\]|;,\s]+/g, "_");
@@ -536,6 +540,7 @@
           "|tm=" + (t => t ? [t.open, t.query, t.srv, t.set].map(v => v == null ? "-" : v).join("/") : "-")(this.tm) + "/" + (lastWarm ? lastWarm.ms + (lastWarm.built ? "b" : "h") : "-") + "]" +
           " [bst:" + clean(this.path) + "|mn=" + (m => m ? m.kind : "-")(tbx && tbx.openMenu()) + "|wr=" + (this.writes || 0) + "|sr=" + (this.searchRow ? (this.q ? this.q.count : 0) + "/" + (this.fullCount == null ? "-" : this.fullCount) : "-") + "]";
       }
+      /*#census-fn*/
       censusG() {
         if (!this.path || !this.contentEl || typeof this.contentEl.getBoundingClientRect !== "function") return "";
         const nm = s => String(s == null ? "" : s).trim().replace(/[\[\]|;,@\/\s]+/g, "_").slice(0, 40);
@@ -580,6 +585,7 @@
               |last=<last outcome>|sel=<note>:<column index> or -|ro=<tooltip of the selected cell> or -
               |cb=<mine x,y>/<theirs x,y> or -|cx=<note>:<column index>@x,y;..(centres of the body cells IN VIEW: window + scroll view, below the sticky header, screen order)
               |sr=<left,top,width,height of the selected cell> or -] (sr anchors the stock 360x90 ui-i26 crop: cell left-80, top-30) */
+      /*#census-fn*/
       censusC() {
         if (!cellx || !this.path) return "";
         const nm = v => String(v == null ? "-" : v).replace(/[\[\]|;,@:\s]+/g, "_");
@@ -691,6 +697,7 @@
       /* harness probe (phase basesui embed-* / basesperf embed): one token per embed
          [bemb:<fence|file>|<host note>|<base path or #nth>|<view>|<count>|<bound rows>/<max bound>|<depth>|<ok|err>|xy=<x,y,w,h>|sb=<inner scroll px>|hd=<header position>
          |tb=<toolbar item>@<x,y>/... (published button centres; edit = Edit this block)|<censusK fields: vt g cv ttl ph img>] */
+      /*#census-fn*/
       census() {
         // an embed in the view a mode switch keeps laid out (.vkeep, modeswitch opt6: moved off the pane) or in a
         // display:none host is not on screen: no token (as codehl/mathview/props vis), so the harness reads the
@@ -861,6 +868,7 @@
        [btg:<path>|tb=<kind>@x,y/..|hd=<column>@x,y/..|mi=<control>@x,y;..|me=<last toolbar click>:<open|error-..|inert-..>|md=<last mousedown in a toolbar row>:<item kind|none-<class>>] — centres of the toolbar items, the header cells
        and the clickable controls of the open toolbar menu (label = aria-label / name / text / placeholder; prefixes
        sel: <select> = <chosen option>, in: <input>, ta: <textarea>). Separate from [bst:] so that token keeps its shape. */
+    /*#census-fn*/
     const census = () => {
       gcEmbeds();
       let t = "";

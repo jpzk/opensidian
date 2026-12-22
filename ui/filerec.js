@@ -511,6 +511,7 @@ var FR = null;
   /* ---- census ---- */
   const q = s => String(s == null ? "" : s).replace(/[[\]|,\n]/g, "").slice(0, 80);
   const ctr = d => { const b = d.getBoundingClientRect(); return Math.round(b.left + b.width / 2) + "," + Math.round(b.top + b.height / 2); };
+  /*#census-fn*/
   function tok() {
     let t = " [frc:on=" + (plugin.enabled ? 1 : 0) + "|loaded=" + (plugin._loaded ? 1 : 0) + "|int=" + cfg.get("intervalMinutes") + "|keep=" + cfg.get("keepDays") + "]";
     if (conf) { const y = conf.querySelector(".fr-yes"), n = conf.querySelector(".fr-no"); t += " [modal:frconf] [frconf:yes " + ctr(y) + "|no " + ctr(n) + "]"; }

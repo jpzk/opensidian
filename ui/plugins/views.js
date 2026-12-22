@@ -1165,6 +1165,7 @@
       // [pview:<n types>|<type>@<where><+ shown|- hidden>,...] — where: t<pane index> main-area tab, r / l sidebar
       // <n types> counts plugin view types: a core plugin's own (factory tagged opensidian.coreView) is not one
       const CORE_VIEW = Symbol.for("opensidian.coreView");
+      /*#census-fn*/
       function censusTok() {
         const nt = [...types.values()].filter(t => !(t.factory && t.factory[CORE_VIEW])).length;
         if (!nt && !recs.size && !sides.length) return "";

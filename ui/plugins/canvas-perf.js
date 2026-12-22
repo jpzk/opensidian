@@ -159,6 +159,7 @@
     later(c);
   }
 
+  /*#census-fn*/
   function census(v) {
     const c = v && v.canvas; if (!c) return "";
     const s = S(c);

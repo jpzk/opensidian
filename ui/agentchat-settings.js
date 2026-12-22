@@ -393,6 +393,7 @@
   /* census (OPENSIDIAN_CENSUS=1 only, ui/census.js) while the pane is open:
      [acs:<enabled>|e<endpoints>|k<keyed>|m<models>|d<default model id>|p<prompt mode><custom 1|0>|f<folder urlenc>|
       o<ownFiles>|g<grants>|x<fetched ids>|mv<move offer 1|0>|s<seq>|err<1|0>|dm<default mode>|ae<active endpoint id>] */
+  /*#census-fn*/
   function tok() {
     if (!R || !open()) return "";
     const es = R.endpoints || [], ft = Object.values(fetched).reduce((a, l) => a + l.length, 0);
