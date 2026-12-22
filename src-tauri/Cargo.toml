@@ -44,7 +44,7 @@ hayro = "=0.7.1"
 # vaultfs: openat/renameat/mkdirat/unlinkat with O_NOFOLLOW so vault writes never
 # follow a symlink. ALREADY in Cargo.lock (transitive via tauri/landlock); `=`
 # pins it to that exact version, so the lock gains no package.
-libc = "=0.2.189"
+libc = "=0.2.191"
 
 # cp-browser — the plugin store (plugin_store.rs). NO NEW CRATE: both are
 # ALREADY in Cargo.lock as tauri/webkit dependencies, `=` pins the locked version.
@@ -115,7 +115,7 @@ webkit2gtk-sys = { version = "=2.0.2", features = ["v2_38"] }
 # ALREADY in Cargo.lock as tauri's own macOS dependencies (tauri -> muda/tao/wry -> objc2 0.6.4,
 # block2 0.6.2); `=` pins the locked versions, so this fetches and trusts nothing new.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "=0.6.4"
+objc2 = "=0.6.5"
 block2 = "=0.6.2"
 
 # listtoggle A2 — the unit table runs ui/editor.js in JavaScriptCore, the engine
