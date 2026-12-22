@@ -34,6 +34,7 @@ use std::fmt;
 use sha2::{Digest, Sha256};
 
 pub mod fips;
+pub mod k1;
 mod ossl_ffi;
 pub mod keytree;
 pub mod soft;
@@ -79,6 +80,10 @@ impl std::error::Error for CryptoError {}
 pub enum SigAlg {
     Ed25519 = 1,
     EcdsaP256Sha256 = 2,
+    /// BIP340 Schnorr over secp256k1 (suite 0x03, Bitcoin's signature
+    /// scheme). NOT FIPS-approved: served by libsecp256k1 ([`k1`]), see
+    /// docs/sync/cmvp.md §7.
+    SchnorrSecp256k1 = 3,
 }
 
 impl SigAlg {
@@ -86,16 +91,31 @@ impl SigAlg {
         match b {
             1 => Ok(SigAlg::Ed25519),
             2 => Ok(SigAlg::EcdsaP256Sha256),
+            3 => Ok(SigAlg::SchnorrSecp256k1),
             _ => Err(CryptoError::Unsupported),
         }
     }
 
-    /// Public key length on the wire (32 Ed25519 / 65 P-256 uncompressed).
+    /// Public key length on the wire (32 Ed25519 / 65 P-256 uncompressed /
+    /// 32 BIP340 x-only).
     pub fn public_key_len(self) -> usize {
         match self {
             SigAlg::Ed25519 => 32,
             SigAlg::EcdsaP256Sha256 => 65,
+            SigAlg::SchnorrSecp256k1 => 32,
         }
+    }
+
+    /// Signature length on the wire: 64 for all three (Ed25519 R||S, P-256
+    /// fixed r||s, BIP340 R.x||s).
+    pub fn signature_len(self) -> usize {
+        64
+    }
+
+    /// True if the algorithm is FIPS-approved, i.e. served by the validated
+    /// OpenSSL FIPS provider. BIP340/secp256k1 is not.
+    pub fn fips_approved(self) -> bool {
+        !matches!(self, SigAlg::SchnorrSecp256k1)
     }
 }
 
@@ -309,6 +329,11 @@ mod tests {
     fn sig_alg_bytes() {
         assert_eq!(SigAlg::from_byte(1).unwrap().public_key_len(), 32);
         assert_eq!(SigAlg::from_byte(2).unwrap().public_key_len(), 65);
+        assert_eq!(SigAlg::from_byte(3).unwrap(), SigAlg::SchnorrSecp256k1);
+        assert_eq!(SigAlg::SchnorrSecp256k1.public_key_len(), 32);
+        assert!(!SigAlg::SchnorrSecp256k1.fips_approved());
+        assert!(SigAlg::Ed25519.fips_approved() && SigAlg::EcdsaP256Sha256.fips_approved());
         assert!(SigAlg::from_byte(0).is_err());
+        assert!(SigAlg::from_byte(4).is_err());
     }
 }

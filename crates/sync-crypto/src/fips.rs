@@ -166,9 +166,13 @@ pub struct FipsProvider {
 enum Pair {
     Ed25519(PKey<Private>),
     P256(PKey<Private>),
+    /// BIP340 / secp256k1 (suite 0x03): held by the K1 signer
+    /// (libsecp256k1, NOT the FIPS module — see [`crate::k1`]).
+    K1(K1Key),
 }
 
-/// A signing key held by the provider (Ed25519 for suite v1, or P-256).
+/// A signing key held by the provider (Ed25519 suite 0x01, P-256 suite
+/// 0x02, or BIP340/secp256k1 suite 0x03 via the non-FIPS K1 signer).
 pub struct FipsSigningKey {
     pair: Pair,
 }
@@ -178,6 +182,7 @@ impl std::fmt::Debug for FipsSigningKey {
         f.write_str(match self.pair {
             Pair::Ed25519(_) => "FipsSigningKey(Ed25519, <secret>)",
             Pair::P256(_) => "FipsSigningKey(P-256, <secret>)",
+            Pair::K1(_) => "FipsSigningKey(BIP340-secp256k1, <secret>)",
         })
     }
 }
@@ -197,27 +202,30 @@ impl FipsSigningKey {
         match self.pair {
             Pair::Ed25519(_) => SigAlg::Ed25519,
             Pair::P256(_) => SigAlg::EcdsaP256Sha256,
-        }
-    }
-
-    fn pkey(&self) -> &PKey<Private> {
-        match &self.pair {
-            Pair::Ed25519(k) | Pair::P256(k) => k,
+            Pair::K1(_) => SigAlg::SchnorrSecp256k1,
         }
     }
 
     /// PKCS#8 DER of the private key, for the OS keystore. Wiped on drop.
+    /// secp256k1 keys use the fixed RFC 5915 shape of [`K1Key::to_pkcs8`]
+    /// (the FIPS provider has no secp256k1).
     pub fn to_pkcs8(&self) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
-        self.pkey()
-            .private_key_to_pkcs8()
-            .map(Zeroizing::new)
-            .map_err(|_| CryptoError::Module)
+        match &self.pair {
+            Pair::Ed25519(k) | Pair::P256(k) => {
+                k.private_key_to_pkcs8().map(Zeroizing::new).map_err(|_| CryptoError::Module)
+            }
+            Pair::K1(k) => Ok(k.to_pkcs8()),
+        }
     }
 
     /// Load a key previously exported with [`FipsSigningKey::to_pkcs8`]
-    /// (Ed25519 or P-256; the algorithm OID decides). Pairwise-checked.
+    /// (Ed25519, P-256 or secp256k1; the algorithm OID decides).
+    /// Pairwise-checked.
     pub fn from_pkcs8(der: &[u8]) -> Result<Self, CryptoError> {
         module()?;
+        if let Some(k) = K1Key::from_pkcs8(der) {
+            return pct(FipsSigningKey { pair: Pair::K1(k?) });
+        }
         let k = PKey::private_key_from_pkcs8(der).map_err(|_| CryptoError::Invalid)?;
         let pair = match k.id() {
             Id::ED25519 => Pair::Ed25519(k),
@@ -283,11 +291,39 @@ impl FipsSigningKey {
         Self::from_p256_scalar(&d)
     }
 
-    /// Wire public key (Ed25519: 32 bytes; P-256: 65-byte uncompressed point).
+    /// Import a secp256k1 secret scalar `d` (`1 <= d <= n - 1`) into the
+    /// K1 signer (suite 0x03, NOT the FIPS module). Pairwise-checked.
+    pub fn from_k1_scalar(d: &[u8; 32]) -> Result<Self, CryptoError> {
+        module()?;
+        pct(FipsSigningKey { pair: Pair::K1(K1Key::from_scalar(d)?) })
+    }
+
+    /// Phrase-derived signing key of suite 0x03 (K_destroy, K_rsig): scalar
+    /// from [`crate::keytree::k1_scalar_from_seed`] (module HKDF, key-tree.md
+    /// §2), imported with [`FipsSigningKey::from_k1_scalar`].
+    pub fn from_seed_k1(p: &FipsProvider, seed: &[u8; 32]) -> Result<Self, CryptoError> {
+        let d = crate::keytree::k1_scalar_from_seed(p, seed)?;
+        Self::from_k1_scalar(&d)
+    }
+
+    /// Phrase-derived signing key for the signature algorithm of a suite:
+    /// Ed25519 ([`Self::from_seed`]), P-256 ([`Self::from_seed_p256`]) or
+    /// secp256k1 ([`Self::from_seed_k1`]).
+    pub fn from_seed_alg(p: &FipsProvider, alg: SigAlg, seed: &[u8; 32]) -> Result<Self, CryptoError> {
+        match alg {
+            SigAlg::Ed25519 => Self::from_seed(p, seed),
+            SigAlg::EcdsaP256Sha256 => Self::from_seed_p256(p, seed),
+            SigAlg::SchnorrSecp256k1 => Self::from_seed_k1(p, seed),
+        }
+    }
+
+    /// Wire public key (Ed25519: 32 bytes; P-256: 65-byte uncompressed point;
+    /// secp256k1: 32-byte BIP340 x-only key).
     pub fn public_key(&self) -> Vec<u8> {
         match &self.pair {
             Pair::Ed25519(k) => k.raw_public_key().unwrap_or_default(),
             Pair::P256(k) => p256_public(k).unwrap_or_default(),
+            Pair::K1(k) => k.public_key().to_vec(),
         }
     }
 }
@@ -472,6 +508,12 @@ impl CryptoProvider for FipsProvider {
         let pair = match alg {
             SigAlg::Ed25519 => Pair::Ed25519(PKey::generate_ed25519().map_err(|_| CryptoError::Module)?),
             SigAlg::EcdsaP256Sha256 => Pair::P256(PKey::ec_gen("P-256").map_err(|_| CryptoError::Module)?),
+            // secret scalar from the FIPS provider DRBG (rejection sampling,
+            // p(reject) ~= 2^-128), key held by the non-FIPS K1 signer
+            SigAlg::SchnorrSecp256k1 => {
+                let d = crate::keytree::k1_scalar_select(|_, out| self.random(out))?;
+                Pair::K1(K1Key::from_scalar(&d)?)
+            }
         };
         let key = FipsSigningKey { pair };
         let pk = key.public_key();
@@ -497,6 +539,12 @@ impl CryptoProvider for FipsProvider {
                 let der = s.sign_oneshot_to_vec(msg).map_err(|_| CryptoError::Module)?;
                 der_to_fixed(&der)
             }
+            Pair::K1(k) => {
+                // BIP340 aux_rand: fresh 32 bytes from the FIPS provider DRBG
+                let mut aux = Zeroizing::new([0u8; K1_AUX_LEN]);
+                self.random(&mut *aux)?;
+                Ok(k.sign(msg, &aux).to_vec())
+            }
         }
     }
 
@@ -505,6 +553,7 @@ impl CryptoProvider for FipsProvider {
         let sig_len = match alg {
             SigAlg::Ed25519 => ED25519_SIG_LEN,
             SigAlg::EcdsaP256Sha256 => P256_SIG_LEN,
+            SigAlg::SchnorrSecp256k1 => K1_SIG_LEN,
         };
         if public_key.len() != alg.public_key_len() || sig.len() != sig_len {
             return Err(CryptoError::Verify);

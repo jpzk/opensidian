@@ -99,6 +99,46 @@ pub fn p256_scalar_from_seed<P: CryptoProvider + ?Sized>(
     })
 }
 
+/// Label of the secp256k1 (suite 0x03) candidate expansion; the counter
+/// byte is appended.
+pub const K1_INFO: &[u8] = b"osy k1 v1";
+
+/// Counter-retry selection for secp256k1 (suite 0x03, key-tree.md §2):
+/// ask `candidate(ctr, out)` for ctr = 0, 1, ... and take the first
+/// candidate with `1 <= d <= n - 1` AS IS (no `+ 1`, unlike the P-256
+/// path: BIP340 secret keys are plain integers in that range). A rejection
+/// has p ~= 2^-128; [`MAX_TRIES`] rejections in a row = broken provider.
+pub fn k1_scalar_select<F>(mut candidate: F) -> Result<Zeroizing<[u8; 32]>, CryptoError>
+where
+    F: FnMut(u8, &mut [u8; 32]) -> Result<(), CryptoError>,
+{
+    let mut c = Zeroizing::new([0u8; 32]);
+    for ctr in 0..MAX_TRIES {
+        candidate(ctr as u8, &mut c)?;
+        if crate::k1::k1_scalar_in_range(&c) {
+            return Ok(c);
+        }
+    }
+    Err(CryptoError::Module)
+}
+
+/// secp256k1 secret scalar for a 32-byte signing seed:
+/// `d_ctr = HKDF(seed, salt=00*32, info="osy k1 v1" || u8 ctr, 32)`, first
+/// `d_ctr` with `d != 0 && d < n` wins. BIP340's even-Y rule is applied by
+/// libsecp256k1 when signing (d and n - d share the x-only public key), so
+/// the scalar is used unchanged.
+pub fn k1_scalar_from_seed<P: CryptoProvider + ?Sized>(
+    p: &P,
+    seed: &[u8; 32],
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+    let mut info = [0u8; 10];
+    info[..9].copy_from_slice(K1_INFO);
+    k1_scalar_select(|ctr, out| {
+        info[9] = ctr;
+        p.hkdf_sha256(seed, &[0u8; 32], &info, out)
+    })
+}
+
 /// Root R and its children (key-tree.md §2). Secrets are wiped on drop.
 pub struct RootKeys {
     pub k_wrap: Zeroizing<[u8; 32]>,
