@@ -1255,14 +1255,14 @@ function unq(s){
   }
   return null;
 }
-var VEXT={'\u23AA':[[384,504]],'\u239C':[[291,417]],'\u23A2':[[319,403]],'\u2223':[[145,188]],'\u2225':[[145,188],[367,410]],'\u23D0':[[312,355]]};
+var VEXT={'\u23AA':[[384,504]],'\u239C':[[291,417]],'\u239F':[[457,583]],'\u23A2':[[319,403]],'\u23A5':[[263,347]],'\u2223':[[145,188]],'\u2225':[[145,188],[367,410]],'\u23D0':[[312,355]]};
 var HEXT={'\u2013':[248,285],'\u2212':[230,270],'\uE154':[0,120]};
 function fixMath(){
   var style=document.getElementById('os-mjx-fix');
   if(!style){
     style=document.createElement('style');
     style.id='os-mjx-fix';
-    style.textContent='mjx-c.os-mjx-t::before{content:none!important}mjx-c.os-mjx-x::before{visibility:hidden!important}';
+    style.textContent='mjx-c.os-mjx-t::before{content:none!important}mjx-c.os-mjx-x::before{visibility:hidden!important}mjx-c.os-mjx-x{transform:none!important}';
     document.head.appendChild(style);
   }
   var list=document.querySelectorAll('mjx-c'),work=[];
@@ -1275,47 +1275,65 @@ function fixMath(){
     if(p&&p.tagName==='MJX-EXT'){
       var st=p.parentNode;
       if(!st) continue;
-      var fs=parseFloat(getComputedStyle(c).fontSize)||0;
+      var ccs=getComputedStyle(c);
+      var fs=parseFloat(ccs.fontSize)||0;
+      var ecs=getComputedStyle(p);
+      var pr=p.getBoundingClientRect();
+      var bt=parseFloat(ecs.borderTopWidth)||0,bb=parseFloat(ecs.borderBottomWidth)||0,bl=parseFloat(ecs.borderLeftWidth)||0,br=parseFloat(ecs.borderRightWidth)||0;
       if(st.tagName==='MJX-STRETCHY-V'){
         var vm=VEXT[ch];
         if(!vm) continue;
-        work.push({k:'v',c:c,p:p,st:st,fs:fs,vm:vm});
+        work.push({k:'v',c:c,p:p,st:st,fs:fs,vm:vm,px:pr.left+bl,py:pr.top+bt,h:pr.height-bt-bb});
       } else if(st.tagName==='MJX-STRETCHY-H'){
         var hm=HEXT[ch];
         if(!hm) continue;
-        var ew=parseFloat(getComputedStyle(p).width)||0;
+        var ew=pr.width;
         var pt=parseFloat(pcs.paddingTop)||0;
-        work.push({k:'h',c:c,p:p,st:st,ew:ew,pt:pt,ymin:hm[0]/1000,ymax:hm[1]/1000,fs:fs});
+        var ptl=Math.floor(pt*64)/64;
+        var baseline=Math.round(pr.top+ptl);
+        work.push({k:'h',c:c,p:p,st:st,ew:ew,px:pr.left,py:pr.top,top:baseline-(hm[1]/1000)*fs,ymin:hm[0]/1000,ymax:hm[1]/1000,fs:fs});
       }
       continue;
     }
     work.push({k:'n',c:c,ch:ch,pl:parseFloat(pcs.paddingLeft)||0,pt:parseFloat(pcs.paddingTop)||0,pb:parseFloat(pcs.paddingBottom)||0});
   }
+  var NS='http://www.w3.org/2000/svg';
+  function addSvg(parent, px, py, rminx, rminy, rmaxx, rmaxy, rects){
+    // integer root box in page coordinates so WebKit does not snap it
+    var rx=Math.floor(rminx), ry=Math.floor(rminy);
+    var rw=Math.max(1,Math.ceil(rmaxx)-rx), rh=Math.max(1,Math.ceil(rmaxy)-ry);
+    var s=document.createElementNS(NS,'svg');
+    s.setAttribute('viewBox','0 0 '+rw+' '+rh);
+    s.setAttribute('preserveAspectRatio','none');
+    s.style.cssText='position:absolute;display:block;overflow:visible;left:'+(rx-px)+'px;top:'+(ry-py)+'px;width:'+rw+'px;height:'+rh+'px;';
+    for(var j=0;j<rects.length;j++){
+      var r=rects[j],el=document.createElementNS(NS,'rect');
+      el.setAttribute('x',r[0]-rx);el.setAttribute('y',r[1]-ry);el.setAttribute('width',r[2]);el.setAttribute('height',r[3]);
+      el.setAttribute('fill','currentColor');
+      s.appendChild(el);
+    }
+    parent.appendChild(s);
+  }
   for(var w=0;w<work.length;w++){
     var it=work[w],c=it.c;
     if(it.k==='v'){
-      it.st.style.position='relative';
+      it.p.style.position='relative';
       c.classList.add('os-mjx-x');
+      if(!(it.h>0)) continue;
       var lo=it.vm[0][0]/1000*it.fs,hi=it.vm[it.vm.length-1][1]/1000*it.fs;
-      var b=document.createElement('span');
-      b.className='os-mjx-bar';
-      if(it.vm.length===1){
-        var w1=(it.vm[0][1]-it.vm[0][0])/1000*it.fs;
-        b.style.cssText='position:absolute;top:0;bottom:0;left:'+lo+'px;width:'+w1+'px;border-left:'+w1+'px solid currentColor;box-sizing:border-box;';
-      } else {
-        var wl=(it.vm[0][1]-it.vm[0][0])/1000*it.fs;
-        var wr=(it.vm[it.vm.length-1][1]-it.vm[it.vm.length-1][0])/1000*it.fs;
-        b.style.cssText='position:absolute;top:0;bottom:0;left:'+lo+'px;width:'+(hi-lo)+'px;border-left:'+wl+'px solid currentColor;border-right:'+wr+'px solid currentColor;box-sizing:border-box;';
+      var rects=[];
+      for(var k=0;k<it.vm.length;k++){
+        var a=it.px+it.vm[k][0]/1000*it.fs;
+        var b=it.px+it.vm[k][1]/1000*it.fs;
+        rects.push([a,it.py,b-a,it.h]);
       }
-      it.st.appendChild(b);
+      addSvg(it.p,it.px,it.py,it.px+lo,it.py,it.px+hi,it.py+it.h,rects);
     } else if(it.k==='h'){
       c.classList.add('os-mjx-x');
-      c.style.position='relative';
-      var top=it.pt-it.ymax*it.fs;
-      var b2=document.createElement('span');
-      b2.className='os-mjx-bar';
-      b2.style.cssText='position:absolute;left:0;top:'+top+'px;width:'+it.ew+'px;height:'+((it.ymax-it.ymin)*it.fs)+'px;background:currentColor;';
-      c.appendChild(b2);
+      it.p.style.position='relative';
+      var hh=(it.ymax-it.ymin)*it.fs;
+      if(!(hh>0)||!(it.ew>0)) continue;
+      addSvg(it.p,it.px,it.py,it.px,it.top,it.px+it.ew,it.top+hh,[[it.px,it.top,it.ew,hh]]);
     } else {
       c.classList.add('os-mjx-t');
       c.textContent=it.ch;
@@ -1323,6 +1341,7 @@ function fixMath(){
     }
   }
 }
+
 function typeset(){
   var M=window.MathJax;
   if(!M||!M.startup||typeof M.tex2chtml!=='function') return false;
@@ -2506,6 +2525,31 @@ mod tests {
         assert!(r.html.contains("window.MathJax") && r.html.contains("data:font/woff;base64,"), "math page inlines MathJax and its fonts");
         let r2 = render_html_with("plain", "T", &mut img, &RenderOptions::default());
         assert!(!r2.html.contains("window.MathJax"), "a note without math does not embed MathJax");
+    }
+
+    #[test]
+    fn stretchy_math_extensions_cover_both_sides_and_draw_svg() {
+        // MathJax draws stretchy pieces with pseudo-elements scaled up to 500x.
+        // Replace each piece in its own MJX-EXT box with SVG so it does not
+        // cross the brace cusp and keeps a small PDF text box. Both left and
+        // right delimiters need metrics.
+        let mut img = |_u: &str| None::<String>;
+        let r = render_html_with("$$\\left\\{ x \\right\\}$$", "T", &mut img, &RenderOptions::default());
+        for key in [
+            r#"'\u23AA':[[384,504]]"#,
+            r#"'\u239C':[[291,417]]"#,
+            r#"'\u239F':[[457,583]]"#,
+            r#"'\u23A2':[[319,403]]"#,
+            r#"'\u23A5':[[263,347]]"#,
+            r#"'\u2223':[[145,188]]"#,
+            r#"'\u2225':[[145,188],[367,410]]"#,
+            r#"'\u23D0':[[312,355]]"#,
+        ] {
+            assert!(r.html.contains(key), "missing stretchy ext metric {key}");
+        }
+        assert!(r.html.contains("createElementNS(NS,'svg')"), "stretchy ext pieces use SVG");
+        assert!(r.html.contains("Math.floor(rminx)"), "SVG root box is snapped to integer CSS pixels");
+        assert!(!r.html.contains("os-mjx-bar"), "old full-height CSS bars must not come back");
     }
 
     #[test]
