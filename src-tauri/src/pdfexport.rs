@@ -133,6 +133,8 @@ thead { display: table-header-group; }
 tfoot { display: table-footer-group; }
 tr { break-inside: avoid; }
 img { max-width: 100%; height: auto; zoom: 0.9375; }
+.mermaid-diagram { margin: 13.125px 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+.mermaid-diagram svg { max-width: 100%; height: auto; display: inline-block; }
 .img-alt { color: #5c5c5c; }
 a { color: #7e00e6; text-decoration: underline; }
 .fnref { font-size: 0.832857rem; line-height: 0; vertical-align: super; }
@@ -1119,6 +1121,9 @@ pub struct RenderOptions {
     pub keep_headings: bool,
     pub neutral_colors: bool,
     pub page_numbers: bool,
+    /// Settings › Security › Mermaid effective value. Off leaves ```mermaid
+    /// fences as plain code and does not inline the vendored Mermaid script.
+    pub mermaid: bool,
 }
 
 impl Default for RenderOptions {
@@ -1131,6 +1136,7 @@ impl Default for RenderOptions {
             keep_headings: true,
             neutral_colors: false,
             page_numbers: false,
+            mermaid: true,
         }
     }
 }
@@ -1344,7 +1350,7 @@ function fixMath(){
 
 function typeset(){
   var M=window.MathJax;
-  if(!M||!M.startup||typeof M.tex2chtml!=='function') return false;
+  if(!M||!M.startup||typeof M.tex2chtml!=='function'){ document.documentElement.setAttribute('data-math-ready','1'); return false; }
   var d=M.startup.document, todo=[];
   var spans=document.querySelectorAll('span.math.math-inline, span.math.math-display');
   for(var i=0;i<spans.length;i++){
@@ -1404,6 +1410,98 @@ fn math_script() -> String {
         .replace("__FONTS__", &math_fonts_js())
 }
 
+/// Mermaid is inlined only when the note has a ```mermaid fence and the
+/// effective Settings › Security › Mermaid switch is on. The same locked
+/// configuration and SVG scrubber as ui/plugins/api-functions.js and
+/// ui/mermaid.js keep untrusted note text from adding HTML, scripts, event
+/// handlers or external URLs to the print page.
+const MERMAID_JS: &str = include_str!("../../ui/vendor/mermaid/mermaid.min.js");
+const MERMAID_READY_JS: &str = r#"<script>__MERMAID__</script><script>(function(){
+var NEUTRAL=__NEUTRAL__;
+function ready(){ document.documentElement.setAttribute('data-mermaid-ready','1'); }
+try {
+  var blocks=Array.prototype.slice.call(document.querySelectorAll('pre > code.language-mermaid'));
+  var M=window.mermaid;
+  if(!blocks.length||!M||typeof M.render!=='function'||typeof M.initialize!=='function'){ ready(); return; }
+  var SVGNS='http://www.w3.org/2000/svg';
+  var BAD_EL={script:1,foreignobject:1,iframe:1,object:1,embed:1,link:1,meta:1,image:1,animate:1,set:1,animatemotion:1,animatetransform:1,handler:1,listener:1};
+  var EXT_URL=/url\s*\(\s*(?!['"]?\s*#)[^)]*\)/gi;
+  function cleanStyle(t){ return String(t).replace(/@import[^;]*;?/gi,'').replace(EXT_URL,'none').replace(/expression\s*\(|javascript:/gi,''); }
+  function scrub(n){
+    var kids=Array.prototype.slice.call(n.children);
+    for(var i=0;i<kids.length;i++){
+      var c=kids[i];
+      if(BAD_EL[c.localName.toLowerCase()]||(c.namespaceURI!==SVGNS&&c.localName.toLowerCase()!=='style')){ c.remove(); continue; }
+      var attrs=Array.prototype.slice.call(c.attributes);
+      for(var j=0;j<attrs.length;j++){
+        var a=attrs[j],k=a.name.toLowerCase(),v=a.value;
+        if(k.indexOf('on')===0) c.removeAttribute(a.name);
+        else if((k==='href'||k==='xlink:href'||k.slice(-5)===':href'||k==='src'||k==='action'||k==='formaction')&&!/^#/.test(v.trim())) c.removeAttribute(a.name);
+        else if(k==='style'||/url\s*\(/i.test(v)) c.setAttribute(a.name,cleanStyle(v));
+      }
+      if(c.localName.toLowerCase()==='style') c.textContent=cleanStyle(c.textContent);
+      else scrub(c);
+    }
+    return n;
+  }
+  function toSvg(text){
+    var doc=new DOMParser().parseFromString(String(text||''),'image/svg+xml');
+    var r=doc.documentElement;
+    if(!r||r.localName!=='svg'||r.namespaceURI!==SVGNS||doc.querySelector('parsererror')) throw new Error('Mermaid produced no SVG');
+    var attrs=Array.prototype.slice.call(r.attributes);
+    for(var i=0;i<attrs.length;i++){
+      var a=attrs[i],k=a.name.toLowerCase();
+      if(k.indexOf('on')===0||k.slice(-5)===':href'||k==='href') r.removeAttribute(a.name);
+      else if(k==='style') r.setAttribute(a.name,cleanStyle(a.value));
+    }
+    return document.importNode(scrub(r),true);
+  }
+  var txt=NEUTRAL?'#000':'#222', bg=NEUTRAL?'#f5f5f5':'#fafafa', accent=NEUTRAL?'#666':'#8400f7', line=NEUTRAL?'#444':'#5c5c5c', border=NEUTRAL?'#aaaaaa':'#e4e4e4', page='#ffffff';
+  var font='Arial, Helvetica, sans-serif';
+  M.initialize({
+    startOnLoad:false, securityLevel:'strict',
+    secure:['secure','securityLevel','startOnLoad','maxTextSize','maxEdges','suppressErrorRendering','dompurifyConfig','htmlLabels','flowchart','theme','themeVariables','themeCSS','darkMode','fontFamily','altFontFamily','arrowMarkerAbsolute','legacyMathML','forceLegacyMathML','deterministicIds','deterministicIDSeed','layout','look','elk'],
+    maxTextSize:50000, maxEdges:500, suppressErrorRendering:true,
+    htmlLabels:false, flowchart:{htmlLabels:false}, legacyMathML:false, forceLegacyMathML:false,
+    theme:'base', darkMode:false,
+    themeVariables:{darkMode:false, background:page, mainBkg:bg, primaryColor:bg, primaryTextColor:txt,
+      primaryBorderColor:accent, secondaryColor:bg, tertiaryColor:page, lineColor:line,
+      textColor:txt, nodeTextColor:txt, titleColor:txt, edgeLabelBackground:page,
+      clusterBkg:bg, clusterBorder:border, noteBkgColor:bg, noteTextColor:txt, noteBorderColor:border,
+      actorBkg:bg, actorBorder:accent, actorTextColor:txt, signalColor:txt, signalTextColor:txt,
+      labelBoxBkgColor:bg, labelTextColor:txt, loopTextColor:txt, fontFamily:font},
+    fontFamily:font, layout:'dagre', dompurifyConfig:{}
+  });
+  var i=0, seq=0, finished=false;
+  function finish(){ if(finished) return; finished=true; ready(); }
+  setTimeout(finish, 12000);
+  function next(){
+    if(i>=blocks.length){ finish(); return; }
+    var code=blocks[i++], pre=code.parentNode, src=code.textContent;
+    var id='os-pdf-mermaid-'+(++seq), p;
+    try { p=M.render(id,src); } catch(e){ next(); return; }
+    Promise.resolve(p).then(function(r){
+      if(!r||!r.svg) throw new Error('Mermaid produced no SVG');
+      var wrap=document.createElement('div');
+      wrap.className='mermaid-diagram';
+      wrap.appendChild(toSvg(r.svg));
+      if(pre&&pre.parentNode) pre.parentNode.replaceChild(wrap,pre);
+    }).catch(function(){
+      /* leave the original code block in the PDF */
+    }).then(function(){
+      next();
+    });
+  }
+  next();
+} catch(e){ ready(); }
+})();</script>"#;
+
+fn mermaid_script(neutral: bool) -> String {
+    MERMAID_READY_JS
+        .replace("__NEUTRAL__", if neutral { "true" } else { "false" })
+        .replace("__MERMAID__", MERMAID_JS)
+}
+
 /// Full standalone HTML for the print webview, with its link marks, using the
 /// explicit print options.
 pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) -> Option<String>, opts: &RenderOptions) -> Rendered {
@@ -1445,9 +1543,16 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     let pad_css = format!(".export-doc {{ padding: 0 {pad_right:.4}px 0 {pad:.4}px; }}");
     let prism = include_str!("../../ui/vendor/prism/prism.js");
     let prism_comp = include_str!("../../ui/vendor/prism/prism-components.js");
-    let math = if body.contains("class=\"math math-") { math_script() } else { String::new() };
+    let has_math = body.contains("class=\"math math-");
+    let has_mermaid = opts.mermaid && body.contains("class=\"language-mermaid\"");
+    let math = if has_math { math_script() } else { String::new() };
+    let mermaid = if has_mermaid { mermaid_script(opts.neutral_colors) } else { String::new() };
+    let math_ready = if has_math { "0" } else { "1" };
+    let mermaid_ready = if has_mermaid { "0" } else { "1" };
     let html = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{}</title><style>{}{}{}{}</style></head><body><div class=\"{}\">{}</div>{math}<script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script></body></html>",
+        "<!doctype html><html data-math-ready=\"{}\" data-mermaid-ready=\"{}\"><head><meta charset=\"utf-8\"><title>{}</title><style>{}{}{}{}</style></head><body><div class=\"{}\">{}</div>{math}<script>window.Prism = {{ manual: true }};</script><script>{}</script><script>{}</script><script>(function(){{document.querySelectorAll('pre > code').forEach(function(c){{var m=/(?:^|\\s)language-([\\w-]+)/.exec(c.className);if(!m)return;var l=m[1].toLowerCase();var g=Prism.languages[l];if(!g)return;try{{c.innerHTML=Prism.highlight(c.textContent,g,l);}}catch(e){{}}}});}})();</script>{mermaid}</body></html>",
+        math_ready,
+        mermaid_ready,
         esc(title),
         EXPORT_CSS,
         base_css,
@@ -1472,6 +1577,7 @@ pub fn render_html(content: &str, title: &str, include_title: bool, scale: u32, 
         keep_headings: true,
         neutral_colors: false,
         page_numbers: false,
+        mermaid: true,
     };
     render_html_with(content, title, img, &opts)
 }
@@ -1887,19 +1993,26 @@ pub fn start_print_on_main(
             if ev != LoadEvent::Finished || loaded.replace(true) {
                 return;
             }
-            let wv2 = wv_conn.clone();
-            let hold = hold.clone();
-            let done_slot = done_slot.clone();
-            let finished_once = finished_once.clone();
-            let printer = printer.clone();
-            let out_uri = out_uri.clone();
-            let win2 = win_conn.clone();
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
-                let op = webkit2gtk::PrintOperation::new(&wv2);
+            let wv_poll = wv_conn.clone();
+            let wv_print = wv_conn.clone();
+            let hold_print = hold.clone();
+            let done_print = done_slot.clone();
+            let finished_print = finished_once.clone();
+            let finished_poll = finished_once.clone();
+            let printer_print = printer.clone();
+            let out_uri_print = out_uri.clone();
+            let win_print = win_conn.clone();
+            // MathJax and Mermaid finish asynchronously in the hidden webview.
+            // Wait for both readiness attributes (or the cap) before printing.
+            let begin_print: Rc<RefCell<Option<Box<dyn FnOnce()>>>> = Rc::new(RefCell::new(Some(Box::new(move || {
+                if *finished_print.borrow() {
+                    return;
+                }
+                let op = webkit2gtk::PrintOperation::new(&wv_print);
                 let ps = gtk::PrintSettings::new();
                 ps.set("output-format", Some("pdf"));
-                ps.set("printer", Some(printer.as_str()));
-                ps.set("output-uri", Some(out_uri.as_str()));
+                ps.set("printer", Some(printer_print.as_str()));
+                ps.set("output-uri", Some(out_uri_print.as_str()));
                 if landscape {
                     ps.set("orientation", Some("landscape"));
                 }
@@ -1923,10 +2036,10 @@ pub fn start_print_on_main(
                 setup.set_right_margin(margin_mm, gtk::Unit::Mm);
                 op.set_page_setup(&setup);
                 {
-                    let done_slot = done_slot.clone();
-                    let finished_once = finished_once.clone();
-                    let win = win2.clone();
-                    let hold = hold.clone();
+                    let done_slot = done_print.clone();
+                    let finished_once = finished_print.clone();
+                    let win = win_print.clone();
+                    let hold = hold_print.clone();
                     op.connect_finished(move |_| {
                         if !finished_once.replace(true) {
                             win.close();
@@ -1938,10 +2051,10 @@ pub fn start_print_on_main(
                     });
                 }
                 {
-                    let done_slot = done_slot.clone();
-                    let finished_once = finished_once.clone();
-                    let win = win2.clone();
-                    let hold = hold.clone();
+                    let done_slot = done_print.clone();
+                    let finished_once = finished_print.clone();
+                    let win = win_print.clone();
+                    let hold = hold_print.clone();
                     op.connect_failed(move |_, e| {
                         if !finished_once.replace(true) {
                             win.close();
@@ -1952,9 +2065,52 @@ pub fn start_print_on_main(
                         }
                     });
                 }
-                *hold.borrow_mut() = Some((win2, op.clone()));
+                *hold_print.borrow_mut() = Some((win_print, op.clone()));
                 op.print();
-            });
+            }))));
+            let poll: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+            let poll_rc = poll.clone();
+            let ready_at = std::time::Instant::now() + std::time::Duration::from_millis(200);
+            let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(12);
+            *poll.borrow_mut() = Some(Box::new(move || {
+                let wv_poll = wv_poll.clone();
+                let begin_print = begin_print.clone();
+                let next = poll_rc.clone();
+                let finished_cb = finished_poll.clone();
+                #[allow(deprecated)]
+                wv_poll.run_javascript(
+                    "(function(){var d=document.documentElement;return !!(d&&d.getAttribute('data-math-ready')==='1'&&d.getAttribute('data-mermaid-ready')==='1');})()",
+                    None::<&webkit2gtk::gio::Cancellable>,
+                    move |res| {
+                        if *finished_cb.borrow() {
+                            return;
+                        }
+                        let ready = res
+                            .ok()
+                            .and_then(|r| r.js_value())
+                            .map(|v| {
+                                use javascriptcore::ValueExt;
+                                v.to_boolean()
+                            })
+                            .unwrap_or(false);
+                        let now = std::time::Instant::now();
+                        if (ready && now >= ready_at) || now >= wait_until {
+                            if let Some(f) = begin_print.borrow_mut().take() {
+                                f();
+                            }
+                            return;
+                        }
+                        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || {
+                            if let Some(f) = next.borrow().as_ref() {
+                                f();
+                            }
+                        });
+                    },
+                );
+            }));
+            if let Some(f) = poll.borrow().as_ref() {
+                f();
+            };
         });
     }
     {
@@ -2063,6 +2219,7 @@ mod tests {
             keep_headings: true,
             neutral_colors: true,
             page_numbers: true,
+            mermaid: true,
         };
         let r = render_html_with("# T\n\n[x](https://e.com)", "T", &mut img, &opts);
         assert!(r.html.contains("html { font-size: 16.875000px; }"), "font size scales the base: {}", r.html);
@@ -2079,6 +2236,7 @@ mod tests {
             keep_headings: false,
             neutral_colors: false,
             page_numbers: false,
+            mermaid: true,
         };
         let r = render_html_with("hello", "T", &mut img, &opts);
         assert!(r.html.contains("html { font-size: 13.125000px; }"), "default size matches the reference");
@@ -2528,6 +2686,33 @@ mod tests {
     }
 
     #[test]
+    fn mermaid_diagrams_render_only_when_enabled_and_present() {
+        let mut img = |_u: &str| None::<String>;
+        let md = "# Diagramma\n\n```mermaid\ngraph TD\nA-->B\n```";
+        let r = render_html_with(md, "T", &mut img, &RenderOptions::default());
+        assert!(r.html.contains("<html data-math-ready=\"1\" data-mermaid-ready=\"0\">"), "mermaid page waits for rendering");
+        assert!(r.html.contains("class=\"language-mermaid\""), "the fence reaches the print page");
+        assert!(r.html.contains("__esbuild_esm_mermaid_nm"), "Mermaid is inlined from the vendored copy");
+        assert!(r.html.contains("securityLevel:'strict'") && r.html.contains("htmlLabels:false"), "strict locked configuration");
+        assert!(r.html.contains("BAD_EL={script:1,foreignobject:1") && r.html.contains("wrap.className='mermaid-diagram'"), "rendered SVG is scrubbed and wrapped");
+        assert!(r.html.contains(".mermaid-diagram svg { max-width: 100%; height: auto;"), "diagrams fit the page column");
+        assert!(r.html.contains("setTimeout(finish, 12000)"), "a bad diagram cannot hang the export");
+
+        let plain = render_html_with("plain", "T", &mut img, &RenderOptions::default());
+        assert!(!plain.html.contains("__esbuild_esm_mermaid_nm"), "a note without a mermaid fence does not embed Mermaid");
+        assert!(plain.html.contains("<html data-math-ready=\"1\" data-mermaid-ready=\"1\">"));
+
+        let off = RenderOptions { mermaid: false, ..RenderOptions::default() };
+        let no = render_html_with(md, "T", &mut img, &off);
+        assert!(!no.html.contains("__esbuild_esm_mermaid_nm"), "Mermaid off must not inline the engine");
+        assert!(no.html.contains("<pre class=\"language-mermaid\"><code class=\"language-mermaid\">graph TD"), "the fence stays as plain code");
+        assert!(no.html.contains("<html data-math-ready=\"1\" data-mermaid-ready=\"1\">"));
+
+        let math_and_mermaid = render_html_with("$x$\n\n```mermaid\ngraph TD\nA-->B\n```", "T", &mut img, &RenderOptions::default());
+        assert!(math_and_mermaid.html.contains("<html data-math-ready=\"0\" data-mermaid-ready=\"0\">"), "both async engines hold the print job");
+    }
+
+    #[test]
     fn stretchy_math_extensions_cover_both_sides_and_draw_svg() {
         // MathJax draws stretchy pieces with pseudo-elements scaled up to 500x.
         // Replace each piece in its own MJX-EXT box with SVG so it does not
@@ -2604,4 +2789,5 @@ mod tests {
         assert_eq!(calls.get(), 1);
         assert_eq!(*order.borrow(), vec!["dialog", "render"]);
     }
+
 }

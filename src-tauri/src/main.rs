@@ -1203,6 +1203,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     // default, forced off by offline and lockdown in security::effective);
     // off = no fetch, the image renders as its alt text.
     let remote_ok = security::effective(&cfg_value()).sec.remote_media;
+    let mermaid_ok = security::effective(&cfg_value()).sec.mermaid;
     let render = || {
         let mut st = PdfExportState { root: &root, note_rel: &rel, images: &images, cache: HashMap::new(), remote: pdfexport::RemoteBudget::new(remote_ok) };
         let mut img = |u: &str| st.resolve(u);
@@ -1214,6 +1215,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
             keep_headings,
             neutral_colors,
             page_numbers,
+            mermaid: mermaid_ok,
         };
         pdfexport::render_html_with(&content, &title, &mut img, &render_opts)
     };

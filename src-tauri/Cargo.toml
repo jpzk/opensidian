@@ -131,6 +131,10 @@ dbus = "=0.9.12"
 # `=` pins the locked versions so the WebView type is wry's type. Fetches nothing new.
 webkit2gtk = { version = "=3.1.0", features = ["v2_38"] }
 webkit2gtk-sys = { version = "=3.1.0", features = ["v2_38"] }
+# PDF export readiness check reads the JS result of run_javascript. javascriptcore-rs
+# 2.1.0 is ALREADY in Cargo.lock (webkit2gtk's own dependency and the JSC test
+# harness); `=` pins the locked version, so this fetches nothing new.
+javascriptcore-rs = "=2.1.0"
 
 # vaultfs / desk_proc / migrate / pasteimg: openat, kill, etc. Needed on every
 # Unix (Linux + macOS). ALREADY in Cargo.lock; `=` pins the locked version.
@@ -161,13 +165,6 @@ windows-sys = { version = "=0.61.2", features = ["Win32_Networking_WinHttp", "Wi
 # be the same windows-core their types implement: main.rs devperm calls `Interface::as_raw` on
 # webview2-com's ICoreWebView2, so another major here fails to compile on Windows (E0599).
 windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
-
-# listtoggle A2 — the unit table runs ui/editor.js in JavaScriptCore, the engine
-# the webview runs it in. javascriptcore-rs 2.1.0 is ALREADY in Cargo.lock as
-# webkit2gtk's own dependency; `=` pins it to that locked version, so this
-# fetches and trusts nothing new. Test-only: the shipped binary is unchanged.
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-javascriptcore-rs = "=2.1.0"
 
 # goal themes4 — builtins.rs pins every vendored theme file by sha256. sha2
 # 0.10.9 is ALREADY in Cargo.lock (tauri's own build-time dependency); `=`
