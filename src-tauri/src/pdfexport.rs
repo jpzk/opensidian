@@ -131,9 +131,15 @@ pre code { font-family: inherit; font-size: inherit; line-height: inherit; backg
 pre code span { color: inherit; }
 pre code .token.string, pre code .token.char { color: #4C626B; }
 code { font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; background: #fafafa; border-radius: 3.75px; padding: 1.875px 3.28125px; color: #222; }
-table { border-collapse: collapse; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; }
-th, td { border: 0.9375px solid #e4e4e4; padding: 2.45px 7.5px; line-height: 1.5; color: #222; vertical-align: top; }
+table { border-collapse: separate; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; border-radius: 3.75px; }
+th, td { border: 0; border-right: 0.9375px solid #e4e4e4; border-bottom: 0.9375px solid #e4e4e4; padding: 2.45px 7.5px; line-height: 1.5; color: #222; vertical-align: top; }
 th { font-weight: 700; }
+table > :first-child > tr:first-child > th, table > :first-child > tr:first-child > td { border-top: 0.9375px solid #e4e4e4; }
+tr > th:first-child, tr > td:first-child { border-left: 0.9375px solid #e4e4e4; }
+table > :first-child > tr:first-child > :first-child { border-top-left-radius: 3.75px; }
+table > :first-child > tr:first-child > :last-child { border-top-right-radius: 3.75px; }
+table > :last-child > tr:last-child > :first-child { border-bottom-left-radius: 3.75px; }
+table > :last-child > tr:last-child > :last-child { border-bottom-right-radius: 3.75px; }
 th p, td p { margin: 0; }
 thead { display: table-header-group; }
 tfoot { display: table-footer-group; }
@@ -144,6 +150,8 @@ img { max-width: 100%; height: auto; zoom: 0.9375; }
 .keep-block > h3 + .mermaid-diagram, .keep-block > h4 + .mermaid-diagram { margin-top: -9.4px; }
 .mermaid-error { margin: -1.4pt 0 13.125px; padding: 0; background: transparent; color: #A83836; font-family: "DejaVu Sans Mono", monospace; font-size: 0.8125rem; line-height: 1.45; white-space: pre; }
 .mermaid-diagram svg { max-width: 100%; height: auto; display: block; zoom: 0.9375; }
+.export-doc.center-mermaid .mermaid-diagram { text-align: center; }
+.export-doc.center-mermaid .mermaid-diagram svg { display: inline-block; }
 .img-alt { color: #5c5c5c; }
 a { color: #7e00e6; text-decoration: underline; }
 .fnref { font-size: 0.832857rem; line-height: 0; vertical-align: super; }
@@ -1135,6 +1143,30 @@ pub struct RenderOptions {
     /// Settings › Security › Mermaid effective value. Off leaves ```mermaid
     /// fences as plain code and does not inline the vendored Mermaid script.
     pub mermaid: bool,
+    /// Center Mermaid diagrams in the page column instead of left-aligning
+    /// them.
+    pub mermaid_center: bool,
+    /// Appearance › Accent color as RGB, for gantt bars when neutral colors
+    /// are off.
+    pub accent: [u8; 3],
+}
+
+/// The app's default accent (style.css --accent-h/-s/-l: 258, 88%, 66%).
+pub const DEFAULT_ACCENT: [u8; 3] = [0x8a, 0x5c, 0xf5];
+
+/// Parse an appearance.json accent value ("#rgb" or "#rrggbb", any case).
+pub fn parse_accent(raw: &str) -> Option<[u8; 3]> {
+    let hex = raw.trim().strip_prefix('#')?;
+    let full: String = match hex.len() {
+        3 => hex.chars().flat_map(|c| [c, c]).collect(),
+        6 => hex.to_string(),
+        _ => return None,
+    };
+    if !full.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&full[i..i + 2], 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
 impl Default for RenderOptions {
@@ -1148,6 +1180,8 @@ impl Default for RenderOptions {
             neutral_colors: false,
             page_numbers: false,
             mermaid: true,
+            mermaid_center: false,
+            accent: DEFAULT_ACCENT,
         }
     }
 }
@@ -1429,7 +1463,7 @@ fn math_script() -> String {
 const MERMAID_JS: &str = include_str!("../../ui/vendor/mermaid/mermaid.min.js");
 const PDFMERMAID_JS: &str = include_str!("../../ui/pdfmermaid.js");
 const MERMAID_READY_JS: &str = r#"<script>__MERMAID__</script><script>__PDFMERMAID__</script><script>(function(){
-var NEUTRAL=__NEUTRAL__;
+var NEUTRAL=__NEUTRAL__, ACCENT='__ACCENT__';
 function ready(){ document.documentElement.setAttribute('data-mermaid-ready','1'); }
 try {
   var blocks=Array.prototype.slice.call(document.querySelectorAll('pre > code.language-mermaid'));
@@ -1486,32 +1520,32 @@ try {
     }
     return document.importNode(dedupeGantt(scrub(r)),true);
   }
-  /* Print palette follows the reference export: light neutral boxes, dark text and
-     lines, with a coloured pie and red gantt bars. Neutral-colors keeps the same
-     shapes in grey only. */
+  /* Print palette: the same neutral grey shapes in both modes, without node
+     borders. Without neutral colors only gantt bars (the chosen accent) and
+     pie slices get colour; ER entities follow the print table style in
+     ui/pdfmermaid.js. */
   var page='#ffffff';
-  var txt=NEUTRAL?'#000000':'#0f0f0f', bg='#f5f5f5';
-  var border=NEUTRAL?'#aaaaaa':'#d6d6d6', line=NEUTRAL?'#444444':'#0f0f0f';
-  var bar=NEUTRAL?'#666666':'#ff1f1f', section=NEUTRAL?'#cdcdcd':'#cdcdcd';
-  var pie=NEUTRAL?['#555555','#888888','#aaaaaa','#cccccc','#777777','#999999','#bbbbbb','#dddddd','#444444','#666666','#888888','#aaaaaa']:['#6c99bb','#d5763f','#5f9e6e','#9b7fc4','#e0a458','#5fb3b3','#c65f6b','#8c8c8c','#7aa6c2','#d38b5d','#86b88f','#b39bcf'];
+  var txt='#333333', bg='#e5e5e5', border=bg, line='#444444', plate='#f5f5f5';
+  var bar=NEUTRAL?'#666666':(/^#[0-9a-fA-F]{6}$/.test(ACCENT)?ACCENT.toLowerCase():'#8a5cf5'), section=bg;
+  var pie=NEUTRAL?['#666666','#888888','#aaaaaa','#cccccc','#777777','#999999','#bbbbbb','#dddddd','#444444','#666666','#888888','#aaaaaa']:['#086DDD','#EC7500','#5f9e6e','#9b7fc4','#e0a458','#5fb3b3','#c65f6b','#8c8c8c','#7aa6c2','#d38b5d','#86b88f','#b39bcf'];
   var font='Arial, Helvetica, sans-serif';
   var tv={darkMode:false, background:page, mainBkg:bg, primaryColor:bg, primaryTextColor:txt,
     primaryBorderColor:border, secondaryColor:bg, tertiaryColor:page, lineColor:line,
-    textColor:txt, nodeTextColor:txt, titleColor:txt, edgeLabelBackground:page,
+    textColor:txt, nodeTextColor:txt, titleColor:txt, edgeLabelBackground:plate,
     clusterBkg:bg, clusterBorder:border, noteBkgColor:bg, noteTextColor:txt, noteBorderColor:border,
-    actorBkg:bg, actorBorder:border, actorTextColor:txt, actorLineColor:border,
+    actorBkg:bg, actorBorder:border, actorTextColor:txt, actorLineColor:line,
     signalColor:line, signalTextColor:txt,
     labelBoxBkgColor:bg, labelBoxBorderColor:border, labelTextColor:txt, loopTextColor:txt,
     activationBkgColor:bg, activationBorderColor:border,
     stateBkg:bg, stateBorder:border, compositeBackground:bg, compositeTitleBackground:bg,
     sectionBkgColor:section, altSectionBkgColor:section, sectionBkgColor2:section,
-    taskBkgColor:bar, taskBorderColor:bar, taskTextColor:page, taskTextLightColor:page,
-    taskTextDarkColor:txt, taskTextOutsideColor:txt, activeTaskBkgColor:bar, activeTaskBorderColor:bar,
+    taskBkgColor:bar, taskBorderColor:bar, taskTextColor:'#000000', taskTextLightColor:'#000000',
+    taskTextDarkColor:'#000000', taskTextOutsideColor:txt, activeTaskBkgColor:bar, activeTaskBorderColor:bar,
     doneTaskBkgColor:bg, doneTaskBorderColor:border, critBkgColor:bar, critBorderColor:bar,
     gridColor:border, todayLineColor:border, excludeBkgColor:page,
     pieStrokeColor:page, pieOuterStrokeColor:page, pieTitleTextColor:txt,
-    pieSectionTextColor:page, pieLegendTextColor:txt,
-    attributeBackgroundColorOdd:bg, attributeBackgroundColorEven:page, fontFamily:font};
+    pieSectionTextColor:txt, pieLegendTextColor:txt,
+    attributeBackgroundColorOdd:page, attributeBackgroundColorEven:page, fontFamily:font};
   for(var pi=0;pi<12;pi++) tv['pie'+(pi+1)]=pie[pi];
   M.initialize({
     startOnLoad:false, securityLevel:'strict',
@@ -1531,7 +1565,7 @@ try {
     var code=blocks[i++], pre=code.parentNode, src=code.textContent;
     var custom=null;
     if(PDFM&&typeof PDFM.render==='function'){
-      try { custom=PDFM.render(src,NEUTRAL); } catch(e){ custom=null; }
+      try { custom=PDFM.render(src,NEUTRAL,ACCENT); } catch(e){ custom=null; }
     }
     if(custom&&typeof custom==='object'&&typeof custom.error==='string'){
       var err=document.createElement('pre');
@@ -1569,9 +1603,11 @@ try {
 } catch(e){ ready(); }
 })();</script>"#;
 
-fn mermaid_script(neutral: bool) -> String {
+fn mermaid_script(neutral: bool, accent: [u8; 3]) -> String {
+    let accent_hex = format!("#{:02x}{:02x}{:02x}", accent[0], accent[1], accent[2]);
     MERMAID_READY_JS
         .replace("__NEUTRAL__", if neutral { "true" } else { "false" })
+        .replace("__ACCENT__", &accent_hex)
         .replace("__PDFMERMAID__", PDFMERMAID_JS)
         .replace("__MERMAID__", MERMAID_JS)
 }
@@ -1602,6 +1638,9 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     if opts.neutral_colors {
         doc_class.push_str(" neutral-colors");
     }
+    if opts.mermaid_center {
+        doc_class.push_str(" center-mermaid");
+    }
     // The right padding is 3 layout px smaller so the inline-code line breaks
     // match the reference despite WebKit's slightly wider inline-code run.
     // The page column margins live in the GTK page margins (45pt sides,
@@ -1612,7 +1651,7 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     let has_math = body.contains("class=\"math math-");
     let has_mermaid = opts.mermaid && body.contains("class=\"language-mermaid\"");
     let math = if has_math { math_script() } else { String::new() };
-    let mermaid = if has_mermaid { mermaid_script(opts.neutral_colors) } else { String::new() };
+    let mermaid = if has_mermaid { mermaid_script(opts.neutral_colors, opts.accent) } else { String::new() };
     let math_ready = if has_math { "0" } else { "1" };
     let mermaid_ready = if has_mermaid { "0" } else { "1" };
     let html = format!(
@@ -1644,6 +1683,8 @@ pub fn render_html(content: &str, title: &str, include_title: bool, scale: u32, 
         neutral_colors: false,
         page_numbers: false,
         mermaid: true,
+        mermaid_center: false,
+        accent: DEFAULT_ACCENT,
     };
     render_html_with(content, title, img, &opts)
 }
@@ -2286,6 +2327,8 @@ mod tests {
             neutral_colors: true,
             page_numbers: true,
             mermaid: true,
+            mermaid_center: false,
+            accent: DEFAULT_ACCENT,
         };
         let r = render_html_with("# T\n\n[x](https://e.com)", "T", &mut img, &opts);
         assert!(r.html.contains("html { font-size: 16.875000px; }"), "font size scales the base: {}", r.html);
@@ -2303,6 +2346,8 @@ mod tests {
             neutral_colors: false,
             page_numbers: false,
             mermaid: true,
+            mermaid_center: false,
+            accent: DEFAULT_ACCENT,
         };
         let r = render_html_with("hello", "T", &mut img, &opts);
         assert!(r.html.contains("html { font-size: 13.125000px; }"), "default size matches the reference");
@@ -2310,6 +2355,11 @@ mod tests {
         assert!(!r.html.contains("<div class=\"export-doc keep-headings") && !r.html.contains("<div class=\"export-doc neutral-colors"));
         assert!(r.html.contains(".export-doc { padding: 0; }"), "top and bottom gaps come from the page margins: {}", r.html);
         assert!(r.html.contains(".export-doc { display: flow-root;"), "first child margin does not collapse out of the document");
+        let centered = RenderOptions { mermaid_center: true, ..RenderOptions::default() };
+        let rc = render_html_with("```mermaid\ngraph TD\nA-->B\n```", "T", &mut img, &centered);
+        assert!(rc.html.contains("<div class=\"export-doc keep-headings center-mermaid\">"), "centered Mermaid adds its document class");
+        assert!(rc.html.contains(".export-doc.center-mermaid .mermaid-diagram { text-align: center; }") && rc.html.contains(".export-doc.center-mermaid .mermaid-diagram svg { display: inline-block; }"), "centered diagrams use the centered print rules");
+        assert!(r.html.contains("<div class=\"export-doc\">") && !r.html.contains("export-doc center-mermaid"), "left alignment is the default");
 
         let opts = RenderOptions { font_size: 99, ..RenderOptions::default() };
         let r = render_html_with("hello", "T", &mut img, &opts);
@@ -2389,7 +2439,10 @@ mod tests {
             r.html
         );
         assert!(r.html.contains(".table-block { break-inside: avoid; page-break-inside: avoid; }"));
-        assert!(r.html.contains("table { border-collapse: collapse; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; }"), "table keeps the same gap before and after, also under a lead paragraph: {}", r.html);
+        assert!(r.html.contains("table { border-collapse: separate; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; border-radius: 3.75px; }"), "table keeps the same gap before and after, also under a lead paragraph: {}", r.html);
+        assert!(r.html.contains("table > :first-child > tr:first-child > :first-child { border-top-left-radius: 3.75px; }")
+            && r.html.contains("table > :last-child > tr:last-child > :last-child { border-bottom-right-radius: 3.75px; }"),
+            "table corners use the 4px reference radius like the other boxes: {}", r.html);
     }
 
     #[test]
@@ -2747,6 +2800,16 @@ mod tests {
     }
 
     #[test]
+    fn accent_color_is_parsed_from_appearance_values() {
+        assert_eq!(parse_accent("#e04a3a"), Some([0xe0, 0x4a, 0x3a]));
+        assert_eq!(parse_accent(" #ABC "), Some([0xaa, 0xbb, 0xcc]));
+        assert_eq!(parse_accent(""), None);
+        assert_eq!(parse_accent("#12345"), None);
+        assert_eq!(parse_accent("e04a3a"), None);
+        assert_eq!(parse_accent("#zzzzzz"), None);
+    }
+
+    #[test]
     fn mermaid_diagrams_render_only_when_enabled_and_present() {
         let mut img = |_u: &str| None::<String>;
         let md = "# Diagramma\n\n```mermaid\ngraph TD\nA-->B\n```";
@@ -2760,10 +2823,19 @@ mod tests {
         assert!(r.html.contains("window.PdfMermaid = { render: render }") && !r.html.contains("__PDFMERMAID__"), "the reference print renderer replaces Mermaid for its core diagrams");
         assert!(r.html.contains(".mermaid-error { margin: -1.4pt 0 13.125px;") && r.html.contains("color: #A83836;"), "parse errors keep the reference error style");
         assert!(r.html.contains("look:'classic'"), "flat Mermaid borders, not the neo gradient stroke");
-        assert!(r.html.contains("primaryBorderColor:border") && r.html.contains("actorBorder:border"), "neutral node and actor borders");
-        assert!(r.html.contains("taskBkgColor:bar") && r.html.contains("'#ff1f1f'"), "gantt bars keep the reference red");
-        assert!(r.html.contains("'#6c99bb','#d5763f'") && r.html.contains("tv['pie'+(pi+1)]=pie[pi]"), "pie slices and legend get their palette");
+        assert!(r.html.contains("border=bg") && r.html.contains("primaryBorderColor:border") && r.html.contains("actorBorder:border"), "nodes have no visible border, like the custom diagrams");
+        assert!(r.html.contains("var NEUTRAL=false, ACCENT='#8a5cf5'") && r.html.contains("var bar=NEUTRAL?'#666666':") && r.html.contains("taskBkgColor:bar"), "gantt bars use the chosen accent, grey when neutral");
+        assert!(r.html.contains("PDFM.render(src,NEUTRAL,ACCENT)"), "the custom renderer receives the accent colour");
+        assert!(r.html.contains("var txt='#333333', bg='#e5e5e5', border=bg, line='#444444', plate='#f5f5f5'"), "non-neutral base colours equal the neutral palette");
+        assert!(r.html.contains("'#086DDD','#EC7500'") && r.html.contains("tv['pie'+(pi+1)]=pie[pi]"), "pie slices and legend get their palette");
         assert!(r.html.contains("sectionBkgColor:section") && r.html.contains("altSectionBkgColor:section"), "gantt section bands are explicitly filled");
+        let custom = RenderOptions { accent: [0xe0, 0x4a, 0x3a], ..RenderOptions::default() };
+        let chosen = render_html_with(md, "T", &mut img, &custom);
+        assert!(chosen.html.contains("var NEUTRAL=false, ACCENT='#e04a3a'"), "the chosen accent reaches the print script");
+        let neutral = render_html_with(md, "T", &mut img, &RenderOptions { neutral_colors: true, accent: [0xe0, 0x4a, 0x3a], ..RenderOptions::default() });
+        assert!(neutral.html.contains("var NEUTRAL=true, ACCENT='#e04a3a'") && neutral.html.contains("var bar=NEUTRAL?'#666666':"), "neutral colors keep gantt bars grey");
+        assert!(include_str!("../../ui/pdfmermaid.js").contains("bar: neutral ? '#666666' : normAccent(accent)"), "custom gantt bars follow the accent");
+        assert!(include_str!("../../ui/pdfmermaid.js").contains("tbl.border") && include_str!("../../ui/pdfmermaid.js").contains("stroke=\"' + tbl.border"), "ER entities use the print table borders");
         assert!(r.html.contains("dedupeGantt") && r.html.contains("aria-roledescription')!=='gantt'"), "gantt duplicate date ticks are removed before the SVG is imported");
         assert!(r.html.contains("document.importNode(dedupeGantt(scrub(r)),true)"), "the gantt tick cleanup runs on the scrubbed SVG");
         assert!(r.html.contains("setTimeout(finish, 12000)"), "a bad diagram cannot hang the export");

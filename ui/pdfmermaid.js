@@ -2,20 +2,37 @@
 // Print-only diagram renderer for the PDF export. It draws the common Mermaid
 // diagram types as plain SVG (no foreignObject, no HTML labels) in the layout
 // the export reference uses: left-aligned diagrams, 16px labels, pale fills
-// without strokes and edge labels on a near-white plate. Anything it does not
-// understand returns null so the caller can fall back to the vendored Mermaid.
+// without strokes and edge labels on a near-white plate. Non-neutral output
+// keeps the neutral grey shapes and only adds colour to gantt bars (the
+// user's accent) and pie slices; ER entities use the print table style.
+// Anything it does not understand returns null so the caller can fall back to
+// the vendored Mermaid.
 (function () {
   'use strict';
   var SVGNS = 'http://www.w3.org/2000/svg';
   var COL = {
-    text: '#000000',
-    line: '#2B3437',
-    fill: '#EFF4F7',
-    plate: '#F7FAFC',
-    bar: '#23677A',
+    text: '#333333',
+    line: '#444444',
+    fill: '#e5e5e5',
+    plate: '#f5f5f5',
+    accent: '#8a5cf5',
+    barText: '#000000',
     pie: ['#086DDD', '#EC7500', '#5f9e6e', '#9b7fc4', '#e0a458', '#5fb3b3', '#c65f6b', '#8c8c8c', '#7aa6c2', '#d38b5d', '#86b88f', '#b39bcf'],
     error: '#A83836'
   };
+  var GREY_PIE = ['#666666', '#888888', '#aaaaaa', '#cccccc', '#777777', '#999999', '#bbbbbb', '#dddddd', '#444444', '#666666', '#888888', '#aaaaaa'];
+  function normAccent(a) {
+    a = String(a || '').replace(/^\s+|\s+$/g, '');
+    return /^#[0-9a-fA-F]{6}$/.test(a) ? a.toLowerCase() : COL.accent;
+  }
+  function basePalette(neutral, accent) {
+    return {
+      text: COL.text, line: COL.line, fill: COL.fill, plate: COL.plate,
+      bar: neutral ? '#666666' : normAccent(accent),
+      barText: COL.barText,
+      pie: neutral ? GREY_PIE : COL.pie
+    };
+  }
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -80,13 +97,77 @@
     if (!segs.length) segs = [{ t: '', b: false, i: false }];
     return segs;
   }
+  function edgeText(raw) {
+    var s = decodeEnt(String(raw == null ? '' : raw)).trim();
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.slice(1, -1);
+    return s;
+  }
   function segText(segs) {
     var s = '';
     for (var i = 0; i < segs.length; i++) s += segs[i].br ? ' ' : segs[i].t;
     return s.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
   }
+  function lineW(pieces, size) {
+    var s = '';
+    for (var i = 0; i < pieces.length; i++) s += pieces[i].br ? ' ' : pieces[i].t;
+    return layoutW(s.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, ''), size, 400);
+  }
   function segLayoutW(segs, size) {
-    return layoutW(segText(segs), size, 400);
+    var max = 0, cur = [];
+    for (var i = 0; i < segs.length; i++) {
+      if (segs[i].br) { max = Math.max(max, lineW(cur, size)); cur = []; }
+      else cur.push(segs[i]);
+    }
+    return Math.max(max, lineW(cur, size));
+  }
+  function lineCount(segs) {
+    var lines = 1;
+    for (var i = 0; i < segs.length; i++) if (segs[i].br) lines++;
+    return lines;
+  }
+  // Mermaid wraps long lines at the 200px reference width. Our font measure is
+  // about 7% wider than the reference text, so use the matching 215px limit.
+  function wrapSegs(segs, size, maxW) {
+    var lines = [], cur = [];
+    function flush() {
+      while (cur.length && /^\s+$/.test(cur[cur.length - 1].t)) cur.pop();
+      if (cur.length) lines.push(cur);
+      cur = [];
+    }
+    for (var i = 0; i < segs.length; i++) {
+      var g = segs[i];
+      if (g.br) { flush(); continue; }
+      var parts = String(g.t).split(/(\s+)/);
+      for (var p = 0; p < parts.length; p++) {
+        var part = parts[p];
+        if (!part) continue;
+        if (/^\s+$/.test(part)) {
+          if (cur.length) cur.push({ t: ' ', b: g.b, i: g.i });
+          continue;
+        }
+        var next = cur.concat([{ t: part, b: g.b, i: g.i }]);
+        if (cur.length && lineW(next, size) > maxW) {
+          flush();
+          cur = [{ t: part, b: g.b, i: g.i }];
+        } else {
+          cur = next;
+        }
+      }
+    }
+    flush();
+    if (!lines.length) lines.push([{ t: '', b: false, i: false }]);
+    var out = [], merged = [];
+    for (var l = 0; l < lines.length; l++) {
+      if (l) out.push({ br: true });
+      for (var k = 0; k < lines[l].length; k++) {
+        var g2 = lines[l][k], last = merged.length ? merged[merged.length - 1] : null;
+        if (last && last.b === g2.b && last.i === g2.i) last.t += g2.t;
+        else merged.push({ t: g2.t, b: g2.b, i: g2.i });
+      }
+      for (var m = 0; m < merged.length; m++) out.push(merged[m]);
+      merged = [];
+    }
+    return out;
   }
   function textSvg(x, y, segs, size, color, anchor, weight) {
     if (typeof segs === 'string') segs = [{ t: segs, b: !!weight && weight >= 600, i: false }];
@@ -121,6 +202,9 @@
   }
   function box(x, y, w, h, rx, fill) {
     return '<rect x="' + n(x) + '" y="' + n(y) + '" width="' + n(w) + '" height="' + n(h) + '" rx="' + n(rx) + '" fill="' + fill + '"/>';
+  }
+  function rule(x1, y1, x2, y2, col) {
+    return '<path d="M' + n(x1) + ' ' + n(y1) + ' L' + n(x2) + ' ' + n(y2) + '" fill="none" stroke="' + col + '" stroke-width="1"/>';
   }
   function edgeLabel(cx, cy, text, size, ctx) {
     var w = layoutW(text, size || 14, 400) * 0.955 + ((ctx && ctx.platePad) || 6.1);
@@ -158,10 +242,10 @@
     out += dashes + '^\n' + "Expecting 'NODE_STRING', got 'EOF'";
     return out;
   }
-  function renderFlow(src, neutral) {
+  function renderFlow(src, neutral, accent) {
     var lines = String(src).replace(/\r/g, '').split('\n');
     var start = 0;
-    while (start < lines.length && !lines[start].trim()) start++;
+    while (start < lines.length && (!lines[start].trim() || /^%%/.test(lines[start].trim()))) start++;
     var head = /^\s*(flowchart|graph)\s+(TD|TB|BT|RL|LR)\s*$/i.exec(lines[start] || '');
     if (!head) return null;
     var dir = head[2].toUpperCase();
@@ -184,7 +268,7 @@
       var re = /\s*-->\s*(\|[^|]*\|\s*)?/g, parts = [], labels = [], last = 0, m;
       while ((m = re.exec(line))) {
         parts.push(line.slice(last, m.index));
-        labels.push(m[1] ? m[1].replace(/^\||\|/g, '').replace(/\|$/, '').trim() : '');
+        labels.push(m[1] ? edgeText(m[1].replace(/^\||\|/g, '').replace(/\|$/, '').trim()) : '');
         last = re.lastIndex;
       }
       if (!parts.length) {
@@ -205,19 +289,20 @@
         prev = nd;
       }
     }
-    var layout = neutral ? { text: '#333333', line: '#444444', fill: '#e5e5e5', plate: '#f5f5f5', bar: '#666666' } : COL;
+    var layout = basePalette(neutral, accent);
     var ctx = { fill: layout.text, labelFill: layout.plate, platePad: 8.2 };
     // size nodes
     var i, j;
     for (i = 0; i < order.length; i++) {
       var nd = nodes[order[i]];
-      nd.segs = parseLabel(nd.raw);
+      nd.segs = wrapSegs(parseLabel(nd.raw), 16, 215);
       nd.text = segText(nd.segs);
       nd.lw = segLayoutW(nd.segs, 16);
-      if (nd.kind === 'stadium') { nd.w = nd.lw + 50.36; nd.h = 48; }
-      else if (nd.kind === 'diamond') { nd.w = nd.lw + 54.25; nd.h = nd.w * 0.625; }
-      else if (nd.kind === 'circle') { var d = Math.max(nd.lw + 32, 48); nd.w = d; nd.h = d; }
-      else { nd.w = nd.lw + 30.6; nd.h = 48; }
+      var extra = (lineCount(nd.segs) - 1) * 20;
+      if (nd.kind === 'stadium') { nd.w = nd.lw + 50.36; nd.h = 48 + extra; }
+      else if (nd.kind === 'diamond') { nd.w = nd.lw + 54.25; nd.h = Math.max(nd.w * 0.625, 48 + extra); }
+      else if (nd.kind === 'circle') { var d = Math.max(nd.lw + 32, 48 + extra); nd.w = d; nd.h = d; }
+      else { nd.w = nd.lw + 30.6; nd.h = 48 + extra; }
     }
     // ranks (longest path from sources)
     var rank = {};
@@ -283,7 +368,7 @@
           var rx = q.kind === 'stadium' ? q.h / 2 : (q.kind === 'round' ? 10 : 4);
           b += box(q.x, q.y, q.w, q.h, rx, fill);
         }
-        b += textSvg(q.cx, baseline(q.cy - 7.9, 16), q.segs, 16, layout.text, 'middle');
+        b += textSvg(q.cx, baseline(q.cy - 7.9 - (lineCount(q.segs) - 1) * 10, 16), q.segs, 16, layout.text, 'middle');
       }
       return svgWrap(totalW, totalH2, b);
     }
@@ -418,13 +503,13 @@
         var rx3 = q3.kind === 'stadium' ? q3.h / 2 : (q3.kind === 'round' ? 10 : 4);
         out += box(q3.x, q3.y, q3.w, q3.h, rx3, fill3);
       }
-      out += textSvg(q3.cx, baseline(q3.cy - 7.9, 16), q3.segs, 16, layout.text, 'middle');
+      out += textSvg(q3.cx, baseline(q3.cy - 7.9 - (lineCount(q3.segs) - 1) * 10, 16), q3.segs, 16, layout.text, 'middle');
     }
     return svgWrap(svgW, totalH, out);
   }
 
   // -------------------------------------------------------------- stateDiagram
-  function renderState(src, neutral) {
+  function renderState(src, neutral, accent) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*stateDiagram(-v2)?\s*$/.test(lines[start] || '')) return null;
@@ -444,7 +529,7 @@
       else { sid(f); sid(t); edges.push({ from: f, to: t, label: lab }); }
     }
     if (!states.length) return null;
-    var lay = neutral ? { text: '#333333', line: '#444444', fill: '#e5e5e5', plate: '#f5f5f5' } : COL;
+    var lay = basePalette(neutral, accent);
     var ctx = { fill: lay.text, labelFill: lay.plate };
     var W = 201.7, cx = 80, i, j;
     // vertical rank by order of appearance along the main chain
@@ -563,7 +648,7 @@
     }
     return { attrs: attrs, methods: methods };
   }
-  function renderClass(src, neutral) {
+  function renderClass(src, neutral, accent) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*classDiagram(-v2)?\s*$/.test(lines[start] || '')) return null;
@@ -600,7 +685,7 @@
       return null;
     }
     if (!classes.length) return null;
-    var lay = neutral ? { text: '#333333', line: '#444444', fill: '#e5e5e5', plate: '#f5f5f5' } : COL;
+    var lay = basePalette(neutral, accent);
     var ctx = { fill: lay.text, labelFill: lay.plate, platePad: 7.7 };
     var TITLE_TOP = 11.14, MEMBER_TOP = 48.77, MEMBER_STEP = 21.02, METHOD_TOP_NO_MEM = 58.84, METHOD_STEP = 21.04;
     for (i = 0; i < classes.length; i++) {
@@ -658,7 +743,7 @@
   }
 
   // ---------------------------------------------------------------- erDiagram
-  function renderER(src, neutral) {
+  function renderER(src, neutral, accent) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*erDiagram\s*$/.test(lines[start] || '')) return null;
@@ -692,18 +777,21 @@
       return null;
     }
     if (!ents.length) return null;
-    var lay = neutral ? { text: '#333333', line: '#444444', fill: '#e5e5e5', plate: '#f5f5f5' } : COL;
+    var lay = basePalette(neutral, accent);
+    var tbl = neutral
+      ? { text: '#000000', border: '#aaaaaa', headerFill: '#f0f0f0', fill: '#ffffff' }
+      : { text: '#222222', border: '#e4e4e4', headerFill: '', fill: '#ffffff' };
     var ctx = { fill: lay.text, labelFill: lay.plate, platePad: 7.2 };
-    var HEADER = 42, ROW = 30, COL_GAP = 15.8;
+    var HEADER = 30, ROW = 30, COL_GAP = 16, PADX = 8;
     for (i = 0; i < ents.length; i++) {
       var q = ents[i];
-      var tw = 0, nw = 0, mw = layoutW(q.name, 16, 700);
+      var tw = 0, nw = 0, mw = layoutW(q.name, 14, 700);
       for (j = 0; j < q.rows.length; j++) {
         tw = Math.max(tw, layoutW(q.rows[j].type, 14, 400));
         nw = Math.max(nw, layoutW(q.rows[j].name, 14, 400) * 0.92);
       }
-      q.col2 = 12 + tw + COL_GAP;
-      q.w = Math.max(24 + mw, 12 + tw + COL_GAP + nw + 12);
+      q.col2 = PADX + tw + COL_GAP;
+      q.w = Math.max(2 * PADX + mw, PADX + tw + COL_GAP + nw + PADX);
       q.h = HEADER + q.rows.length * ROW;
     }
     var maxW = 0;
@@ -735,14 +823,18 @@
     }
     for (i = 0; i < ents.length; i++) {
       var q3 = ents[i];
-      out += box(q3.x, q3.y, q3.w, q3.h, 4, lay.fill);
-      for (j = 0; j < q3.rows.length; j++) if (j % 2 === 0)
-        out += box(q3.x, q3.y + HEADER + j * ROW, q3.w, ROW, 0, lay.plate);
-      out += textSvg(cx, baseline(q3.y + 12.14, 16), q3.name, 16, lay.text, 'middle');
+      out += box(q3.x, q3.y, q3.w, q3.h, 0, tbl.fill);
+      if (tbl.headerFill) out += box(q3.x, q3.y, q3.w, HEADER, 0, tbl.headerFill);
+      var rules = '<rect x="' + n(q3.x) + '" y="' + n(q3.y) + '" width="' + n(q3.w) + '" height="' + n(q3.h) + '" fill="none" stroke="' + tbl.border + '" stroke-width="1"/>';
+      rules += rule(q3.x, q3.y + HEADER, q3.x + q3.w, q3.y + HEADER, tbl.border);
+      for (j = 1; j < q3.rows.length; j++) rules += rule(q3.x, q3.y + HEADER + j * ROW, q3.x + q3.w, q3.y + HEADER + j * ROW, tbl.border);
+      rules += rule(q3.x + q3.col2 - PADX, q3.y + HEADER, q3.x + q3.col2 - PADX, q3.y + q3.h, tbl.border);
+      out += rules;
+      out += textSvg(cx, baseline(q3.y + 7.13, 14), q3.name, 14, tbl.text, 'middle', 700);
       for (j = 0; j < q3.rows.length; j++) {
         var top = q3.y + HEADER + j * ROW + 7.13;
-        out += textSvg(q3.x + 12, baseline(top, 14), q3.rows[j].type, 14, lay.text);
-        out += textSvg(q3.x + q3.col2, baseline(top, 14), q3.rows[j].name, 14, lay.text);
+        out += textSvg(q3.x + PADX, baseline(top, 14), q3.rows[j].type, 14, tbl.text);
+        out += textSvg(q3.x + q3.col2, baseline(top, 14), q3.rows[j].name, 14, tbl.text);
       }
     }
     return svgWrap(totalW, totalH, out);
@@ -759,7 +851,7 @@
     function p(v) { return (v < 10 ? '0' : '') + v; }
     return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
   }
-  function renderGantt(src, neutral) {
+  function renderGantt(src, neutral, accent) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*gantt\s*$/.test(lines[start] || '')) return null;
@@ -811,7 +903,7 @@
     var rowTop0 = 51, rowStep = 30, barH = 24, DY = 2.8;
     var rowTop0y = rowTop0 + DY;
     var totalH = 169.0;
-    var lay = neutral ? { text: '#333333', fill: '#e5e5e5', plate: '#f5f5f5', bar: '#666666', barText: '#000000' } : { text: COL.text, fill: COL.fill, plate: COL.plate, bar: COL.bar, barText: '#000000' };
+    var lay = basePalette(neutral, accent);
     var out = '';
     if (title) out += textSvg(400, baseline(11.21 + DY, 16), title, 16, lay.text, 'middle', 700);
     // one background per section spanning its rows (+ padding)
@@ -845,7 +937,7 @@
   }
 
   // ---------------------------------------------------------------------- pie
-  function renderPie(src, neutral) {
+  function renderPie(src, neutral, accent) {
     var lines = String(src).replace(/\r/g, '').split('\n'), start = 0;
     while (start < lines.length && !lines[start].trim()) start++;
     if (!/^\s*pie\b/.test(lines[start] || '')) return null;
@@ -865,8 +957,9 @@
     if (!slices.length) return null;
     var total = 0;
     for (i = 0; i < slices.length; i++) total += slices[i].value;
-    var cols = neutral ? ['#666666', '#888888', '#aaaaaa', '#cccccc', '#777777', '#999999', '#bbbbbb', '#dddddd', '#444444', '#666666', '#888888', '#aaaaaa'] : COL.pie;
-    var lay = neutral ? { text: '#333333', plate: '#ffffff' } : { text: COL.text, plate: COL.plate };
+    var pal = basePalette(neutral, accent);
+    var cols = pal.pie;
+    var lay = { text: pal.text, plate: '#ffffff' };
     var R = 120, cx = 128, cy = 168.97, W = 356, H = 295.9;
     var out = '';
     if (title) out += textSvg(178, baseline(12.2, 16), title, 16, lay.text, 'middle', 700);
@@ -905,16 +998,32 @@
     return svgWrap(W, H, out);
   }
 
-  function render(src, neutral) {
+  function stripDirectives(src) {
     var s = String(src || '').replace(/^\s+/, '');
+    for (var guard = 0; guard < 50 && s; guard++) {
+      if (/^%%\{/.test(s)) {
+        var end = s.indexOf('}%%');
+        if (end < 0) return '';
+        s = s.slice(end + 3).replace(/^\s+/, '');
+      } else if (/^%%/.test(s)) {
+        var nl = s.indexOf('\n');
+        if (nl < 0) return '';
+        s = s.slice(nl + 1).replace(/^\s+/, '');
+      } else break;
+    }
+    return s;
+  }
+
+  function render(src, neutral, accent) {
+    var s = stripDirectives(src);
     var r = null;
     try {
-      if (/^(flowchart|graph)\b/.test(s)) r = renderFlow(s, neutral);
-      else if (/^stateDiagram\b/.test(s)) r = renderState(s, neutral);
-      else if (/^classDiagram\b/.test(s)) r = renderClass(s, neutral);
-      else if (/^erDiagram\b/.test(s)) r = renderER(s, neutral);
-      else if (/^gantt\b/.test(s)) r = renderGantt(s, neutral);
-      else if (/^pie\b/.test(s)) r = renderPie(s, neutral);
+      if (/^(flowchart|graph)\b/.test(s)) r = renderFlow(s, neutral, accent);
+      else if (/^stateDiagram\b/.test(s)) r = renderState(s, neutral, accent);
+      else if (/^classDiagram\b/.test(s)) r = renderClass(s, neutral, accent);
+      else if (/^erDiagram\b/.test(s)) r = renderER(s, neutral, accent);
+      else if (/^gantt\b/.test(s)) r = renderGantt(s, neutral, accent);
+      else if (/^pie\b/.test(s)) r = renderPie(s, neutral, accent);
     } catch (e) { return null; }
     return r;
   }

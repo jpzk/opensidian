@@ -1159,6 +1159,7 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     let font_size = opts.get("font_size").and_then(|x| x.as_u64()).unwrap_or(14).clamp(8, 24) as u32;
     let keep_headings = pdf_opt_bool(opts, "keep_headings", true);
     let neutral_colors = pdf_opt_bool(opts, "neutral_colors", false);
+    let mermaid_center = pdf_opt_bool(opts, "mermaid_center", false);
     let page_numbers = pdf_opt_bool(opts, "page_numbers", true);
     let paper = pdfexport::paper_name(&page_size);
     let (_, margin_mm, body_pad) = pdfexport::margin_setup(&margin);
@@ -1204,6 +1205,11 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
     // off = no fetch, the image renders as its alt text.
     let remote_ok = security::effective(&cfg_value()).sec.remote_media;
     let mermaid_ok = security::effective(&cfg_value()).sec.mermaid;
+    let accent = themefs::fonts(&root)
+        .into_iter()
+        .find(|(k, _)| *k == themefs::ACCENT_KIND.0)
+        .and_then(|(_, v)| pdfexport::parse_accent(&v))
+        .unwrap_or(pdfexport::DEFAULT_ACCENT);
     let render = || {
         let mut st = PdfExportState { root: &root, note_rel: &rel, images: &images, cache: HashMap::new(), remote: pdfexport::RemoteBudget::new(remote_ok) };
         let mut img = |u: &str| st.resolve(u);
@@ -1216,6 +1222,8 @@ fn export_pdf_core(app: &tauri::AppHandle, win: &tauri::Window, name: &str, opts
             neutral_colors,
             page_numbers,
             mermaid: mermaid_ok,
+            mermaid_center,
+            accent,
         };
         pdfexport::render_html_with(&content, &title, &mut img, &render_opts)
     };
