@@ -1319,6 +1319,18 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
   background: var(--background-secondary); border: 1px solid var(--background-modifier-border-hover, var(--border)); border-radius: 8px;   /* #327 */
   padding: 6px 0 8px; font-size: 13px; color: var(--text-chrome) }
 .graph-controls[hidden] { display: none }
+/* The card scrolls itself (R22), so WebKitGTK's default bar here is an OVERLAY bar: drawn on top of the content
+   and the floating reset/close (.gf-btns, z-index 1 inside the card), and its hit strip took the right part of
+   the close button while the card overflowed (local graph, Filters + Display open at 1100x700: a click at the
+   close button's centre hit the bar, not the button). A classic bar, styled like the note scroller's (.lp) one,
+   takes its own width beside the content: the absolutely placed buttons sit left of it (they are placed in
+   the padding box, which ends at the bar), so the whole visible button is the button, overflow or not. No bar,
+   no width: a card that fits is unchanged. */
+.graph-controls::-webkit-scrollbar { width: var(--scrollbar-width, 12px); background-color: var(--scrollbar-bg) }
+.graph-controls::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-bg); background-clip: padding-box;
+  border-style: solid; border-color: var(--scrollbar-bg); border-width: var(--scrollbar-border-width, 0 3px 0 2px); border-radius: var(--scrollbar-radius, 6px); min-height: 45px }
+.graph-controls::-webkit-scrollbar-thumb:active { background-color: var(--scrollbar-active-thumb-bg, var(--scrollbar-thumb-bg)) }
 /* The card's shadow is switched on (.gf-lit, startGraph) once the sim first comes to rest, not
    with the card: the first paint of ANY box-shadow here stalls the main thread ~460 ms one-off on
    the box (WebKitGTK; no panel / no shadow: first motion 310 / 370 ms after ctrl+g, shadow
