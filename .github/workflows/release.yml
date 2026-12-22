@@ -157,7 +157,7 @@ jobs:
           mkdir -p out/bin
           cp src-tauri/target/release/opensidian out/bin/opensidian
           # census-rel: the release binary + the ui/ it embedded carry no window-title census (test/dev probe)
-          bash scripts/census-release-check.sh src-tauri/target/release out/bin/opensidian
+          bash packaging/ci/census-release-check.sh src-tauri/target/release out/bin/opensidian
           ls -l dist/*.AppImage; sha256sum dist/*.AppImage dist/pkgset-*.tsv dist/libset-*.tsv
           ls dist/opensidian-$V-$ARCH-slim.AppImage dist/opensidian-$V-$ARCH-portable.AppImage
           S=dist/sbom/opensidian-$V-$ARCH.cdx.json

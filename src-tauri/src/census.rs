@@ -10,7 +10,7 @@
 //! A release build (`cargo build --release`, every shipped
 //! artefact) has no census: `on()` is a constant `false`, no init script, the
 //! test-only probe commands answer "off", and build.rs strips the census code
-//! out of the embedded ui/ (see build.rs and scripts/census-strip.sh).
+//! out of the embedded ui/ (build.rs, census_strip.rs; packaging/ci/census-release-check.sh checks a release build).
 //!
 //! RUNTIME second, inside a census build: it is on only when the process was
 //! started with OPENSIDIAN_CENSUS=1, or in a `devui` build (on unless
