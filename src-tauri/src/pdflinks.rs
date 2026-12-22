@@ -1466,6 +1466,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")] // shape_footers is Linux only (see its stub)
     fn page_numbers_append_selectable_footer_and_keep_content() {
         let original = pdf_with("0 0 0 rg 0 0 10 10 re f");
         let out = add_page_numbers(&original, "Page {n} of {total}", 10.0).unwrap();
@@ -1515,6 +1516,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")] // shape_footers is Linux only (see its stub)
     fn page_number_text_exists_for_other_scripts() {
         for label in ["Pagina 1 di 4", "Страница 1 из 4", "ページ 1 / 4", "الصفحة 1 من 4", "पृष्ठ 1 में से 4"] {
             let (glyphs, shaped) = shape_footers(&[label.to_string()]).unwrap();
@@ -1527,6 +1529,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")] // shape_footers is Linux only (see its stub)
     fn rtl_page_number_footer_has_no_isolation_marks() {
         let iso = |s: &str| s.chars().any(|c| matches!(c, '\u{2066}'..='\u{2069}'));
         assert_eq!(page_label("\u{2068}{n}\u{2069} / \u{2066}{total}\u{2069}\u{2067}", 2, 4), "2 / 4");
