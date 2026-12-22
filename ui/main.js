@@ -289,8 +289,15 @@ function modeBits(t) {
 const mkTab = name => modeBits({ name, read: false, src: false, hist: [{ n: name, s: 0 }], hpos: 0 });  // R8.8: LP default
 // #125/#137: an edit view's history position is a CM6 LINE anchor (Ed.snapOf), not scroller px
 const scrollOf = g => { const t = g.active >= 0 ? g.tabs[g.active] : null; return !t || t.kind ? 0 : t.mode === "reading" ? g.preview.scrollTop : isLp(t.mode) ? (Ed.cm(g) ? Ed.snapOf(Ed.cm(g)) || 0 : g.lp.scrollTop) : g.editor.scrollTop; };
+/* navcaret (perfhunt T2): a history entry also keeps the CARET of its note, so Back / Forward return
+   to where the caret was, not only to where the view was scrolled. Before, every Back reloaded the note
+   with the caret at 0:0 (loadActive's fresh-open home), so "follow a link, go back, keep working from
+   the line you left" started at the title row instead. The box shows it (perfhunt step 7: Alt+Return,
+   Alt+Left, then Down/End/Left never reached a link line again, so Ctrl+Enter had no link to open).
+   Edit views only (lp / source with a CM6 view); [line, col] in model coordinates, clamped on landing. */
+const caretOf = g => { const t = g.active >= 0 ? g.tabs[g.active] : null; if (!t || t.kind || !isLp(t.mode) || !Ed.cm(g)) return null; const p = Ed.focusPos(g); return p ? [p.l, p.c] : null; };
 function histPush(g, tab, name) {     // record where the CURRENT entry was scrolled to, then push the new note
-  if (tab.hist[tab.hpos]) tab.hist[tab.hpos].s = scrollOf(g);
+  if (tab.hist[tab.hpos]) { tab.hist[tab.hpos].s = scrollOf(g); tab.hist[tab.hpos].k = caretOf(g); }
   tab.hist = tab.hist.slice(0, tab.hpos + 1); tab.hist.push({ n: name, s: 0 }); tab.hpos++;
 }
 
@@ -449,6 +456,7 @@ function placeRToggle() {
     if (n.children) n.children.forEach((c, i) => markTop(c, top && (n.dir === "row" || i === 0)));
     else if (n.pane) n.pane.classList.toggle("mod-top", top);
   })(state.root, true);
+  decoThemeVarsCheck();   // themevars: a theme rule keyed on .mod-top / a new strip may now apply (cached per sheet: cheap)
   placeTlInset();   // #409: the traffic-light inset follows the top-left pane
   const b = rtBtn || (rtBtn = $("rtoggle"));
   if (!b) return;
@@ -4313,6 +4321,13 @@ const OVF_SCROLL = "#tree,#sresults,#bmlist,.rlist,.lp,.preview,.editor,.ac," +
    never a scrollbar, never a spill. The box itself is still checked (viewport bounds, and sh+ the moment its
    overflow is not hidden any more), but the walk does not descend: a clipped child cannot paint outside it. */
 const OVF_CLIP = "#ribbon";
+/* OVF_SCROLLBOX: popups that SCROLL by design and float over the frame: the tab/row .ctxmenu (style.css:
+   max-height 100vh; overflow: hidden auto) and an OMenu root .menu[data-om] (menu.css: the ROOT is the scroller;
+   its .menu-scroll child is a plain block, so listing that would still flag it). A menu taller than the
+   window scrolls its rows; the scrolled-out rows are content, like #tree's, not a spill. Unlike OVF_SCROLL the
+   BOX itself is still checked against the viewport (a menu placed past the edge stays an offender); only its
+   rows are not walked. ovfScan only: sbarTok (noscroll) is unchanged and still reports a menu scrollbar. */
+const OVF_SCROLLBOX = ".ctxmenu,.menu[data-om]";
 function ovfName(el) {              // short, stable selector for a failure message
   const c = (el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || "";
   const k = String(c).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(x => "." + x).join("");
@@ -4370,7 +4385,7 @@ function ovfScan() {
       else if (r.bottom > vh + 1) why = "b" + Math.round(r.bottom) + ">" + vh;
       else if (r.left < -1) why = "l" + Math.round(r.left);
       else if (r.top < -1) why = "t" + Math.round(r.top);
-      const sub = c.matches(OVF_CLIP) ? 0 : walk(c);         // clip container: check the box, not its clipped contents
+      const sub = c.matches(OVF_CLIP) || c.matches(OVF_SCROLLBOX) ? 0 : walk(c);   // clip / scrolling popup: check the box, not its clipped or scrolled rows
       if (why) {
         n++;
         // a LEAF offender is overflowed by a child the walk does not check
@@ -6397,14 +6412,56 @@ function decoFlatCheck() {
   b.classList.toggle("os-deco-flat", flat);
   return flat;
 }
+/* themevars (R2 theme compat, style.css "themevars" next to the #641 strip): #641/#642 paint the tab strip with
+   --os-deco-strip and hide the tab dividers, which silenced a theme's own --tab-container-background /
+   --tab-divider-color. Stock lets them win, so: when a vault theme or snippet sheet DECLARES one of them in a style
+   rule that applies to the strip (the rule's selector matches a .tabbar / .tab or one of its ancestors, html and
+   body included; @media blocks only while they match), body gets the class and style.css paints the theme's value.
+   Only the theme/snippet sheets are read: our palette, the #59 compat derivation and #vault-derivdef (a value
+   DERIVED from --background-secondary-alt, not declared) never count, so an undeclaring theme keeps the #642 look.
+   Runs only while a vault theme paints ([data-vthemecompat]); same watcher as decoFlatCheck. Per sheet the
+   declaring selectors are cached (a new textContent = a new CSSStyleSheet object). */
+// functions, not consts: placeRToggle (line ~440, can run during load) calls decoThemeVarsCheck, so nothing here may sit in a TDZ
+function decoThemeVars() { return [["--tab-container-background", "os-thm-tabbg", ".tabbar"], ["--tab-divider-color", "os-thm-tabdiv", ".tab"]]; }
+function decoDecls(sheet) {
+  const cache = decoDecls.cache || (decoDecls.cache = new WeakMap()), V = decoThemeVars();
+  let d = cache.get(sheet);
+  if (d) return d;
+  d = V.map(() => []);
+  const walk = (rules, media) => {
+    for (const r of rules) {
+      if (r instanceof CSSStyleRule) {
+        V.forEach(([v], i) => { if (r.style.getPropertyValue(v).trim()) d[i].push([r.selectorText, media]); });
+      } else if (r.cssRules) walk(r.cssRules, r instanceof CSSMediaRule ? media.concat(r.media.mediaText) : media);
+    }
+  };
+  try { walk(sheet.cssRules, []); } catch (_) {}
+  cache.set(sheet, d);
+  return d;
+}
+function decoThemeVarsCheck() {
+  const b = document.body;
+  if (!b) return;
+  const on = document.documentElement.hasAttribute("data-vthemecompat");
+  const sheets = on ? [...document.querySelectorAll("style#vault-theme, style[data-snip]")].map(e => e.sheet).filter(Boolean) : [];
+  decoThemeVars().forEach(([, cls, sel], i) => {
+    const els = [document.documentElement, b, ...[...document.querySelectorAll(sel)].slice(0, 64)];
+    const hit = sheets.some(sh => decoDecls(sh)[i].some(([s, media]) => {
+      if (!media.every(m => matchMedia(m).matches)) return false;
+      try { return els.some(e => e.closest(s)); } catch (_) { return false; }
+    }));
+    b.classList.toggle(cls, hit);
+  });
+}
 function decoFlatWatch() {
   let raf = 0;
-  const kick = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; decoFlatCheck(); }); };
+  const kick = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; decoFlatCheck(); decoThemeVarsCheck(); }); };
   const mo = new MutationObserver(kick);
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-vtheme", "class", "style"] });
   mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
   mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
   decoFlatCheck();
+  decoThemeVarsCheck();
 }
 if (document.body) decoFlatWatch(); else document.addEventListener("DOMContentLoaded", decoFlatWatch);
 
@@ -7724,6 +7781,7 @@ async function histGo(d, from) {
   const sp = otel.begin("history_nav", { dir: d < 0 ? "back" : "forward", pos: p, len: tab.hist.length });
   await flushSave(g);
   tab.hist[tab.hpos].s = scrollOf(g);
+  tab.hist[tab.hpos].k = caretOf(g);   // navcaret: the entry we leave keeps its caret too
   tab.hpos = p;
   tab.name = tab.hist[p].n;
   // ggclick Q2: a graph entry turns the leaf back into a FRESH global graph (stock re-simulates,
@@ -7736,6 +7794,10 @@ async function histGo(d, from) {
   const lgh = groups().find(h => { const t = h.active >= 0 ? h.tabs[h.active] : null; return t && t.kind === "lg" && t.linkId === g.id && t.center !== tab.name; });
   if (lgh) { otel.cancel(lgh.settleSp); lgh.settleSp = otel.begin("graph_settle", { from: "history", nodes: 0 }); }
   await loadActive(g);
+  // navcaret: back on the entry's caret (no scroll: the view lands on the entry's own snapshot below);
+  // focused on the same terms as loadActive's fresh-open home
+  const k = !tab.kind && isLp(tab.mode) && Ed.cm(g) && tab.hist[p].k;
+  if (k) Ed.place(g, k[0], k[1], g === fg() && !typingElsewhere(g));
   const s = !tab.kind && tab.hist[p].s;
   if (s) {
     const cm = isLp(tab.mode) ? Ed.cm(g) : null, o = typeof s === "object";

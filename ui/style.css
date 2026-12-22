@@ -3480,6 +3480,14 @@ html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe button { height: 
 .divider { flex-basis: max(var(--os-deco-gap), 6px) }
 .divider:not(:hover):not(:active) { background-color: transparent }
 .tabbar { background-color: var(--os-deco-strip) }
+/* themevars (R2 theme compat): the deco strip and the hidden tab dividers above are OUR look, not a stock one. A
+   vault theme or snippet that itself DECLARES --tab-container-background / --tab-divider-color in a rule that applies
+   to the tab strip gets its value back, as in stock: main.js decoThemeVarsCheck sets body.os-thm-tabbg /
+   body.os-thm-tabdiv only then (and only while a vault theme paints, [data-vthemecompat]). Our own palette and
+   #59 compat derivations of those names never set the classes, so a theme that does not declare them (the
+   bundled themes in their default options, Solarized) keeps the #642 strip and dividerless tabs. :where() keeps
+   both rules at the specificity of the ones they refine. */
+:where(body.os-thm-tabbg) .tabbar { background-color: var(--tab-container-background) }
 .tabbar > .tabs { padding-top: 4px; box-sizing: border-box; align-items: stretch }
 /* the #397 wrap, raised for the card: the "+" lives inside .tabs and the gap narrows each pane, so at the 48px
    threshold two side-by-side cards (m1, 233px) kept one row and squeezed each title to one letter. The view-header
@@ -3494,7 +3502,8 @@ html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe button { height: 
 @container os-strip (max-width: 275.98px) {
   .tabbar:not(.wfinset) > :is(.modebtn, .morebtn) { display: none }
 }
-.tab { background-color: transparent; border-inline-end-color: transparent }
+.tab { background-color: transparent }
+:where(body:not(.os-thm-tabdiv)) .tab { border-inline-end-color: transparent }
 .tab:hover { color: var(--text-chrome) }
 .tab.active { background-color: var(--tab-background-active); border-radius: var(--tab-radius-active, var(--tab-radius, var(--os-deco-tab-radius) var(--os-deco-tab-radius) 0 0)) }
 .newtabbtn { flex: 0 0 auto; align-self: center; display: flex; align-items: center; background: none; border: 0;
