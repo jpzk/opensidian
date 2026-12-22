@@ -101,7 +101,11 @@ set-interface-zoom-level-desc = Общий масштаб приложения.
 set-interface-native-menus = Системные меню
 set-interface-native-menus-desc = Меню в приложении будут выглядеть как в операционной системе и не будут зависеть от темы.
 set-interface-window-frame-style = Стиль рамки окна
-set-interface-window-frame-style-desc = Определяет вид заголовка окон Opensidian. Изменение вступит в силу после полного перезапуска.
+set-interface-window-frame-style-desc = 
+    Определяет стиль заголовка окон Opensidian. Требуется полный перезапуск для вступления в силу.
+set-interface-window-frame-style-opensidian = Рамка Opensidian
+set-interface-window-frame-style-native = Системная рамка
+set-interface-window-frame-style-hidden = Скрытая (по умолчанию)
 set-interface-open-settings-in-new-window = Открывать настройки в новом окне
 set-interface-open-settings-in-new-window-desc = Открывать настройки в отдельном окне, а не внутри приложения.
 set-editor-default-view-for-new-tabs = Вид новых вкладок по умолчанию

@@ -30,7 +30,7 @@ pub const NAV_TSV: &str = include_str!("../data/settings-layout/nav.tsv");
 /// (themeone item 8: "palette" LEFT this list with its readers — main.rs no
 /// longer has a get_palette/set_palette, so the key would fail the test below.
 /// A stale key in an existing ~/.opensidian.json is round-tripped, not read.)
-pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", "updateAuto"];
+pub const CONFIG_KEYS: &[&str] = &["last", "list", "sidebar_w", "rside_tab", "hotkeys", "theme", "zoom", "language", "updateAuto", "windowFrameStyle"];
 
 /// (tab, label) -> config key. A row named here is the ONLY kind that renders
 /// enabled. Today: the Hotkeys tab, whose filter, scope chips and command rows
@@ -115,6 +115,11 @@ const BACKED: &[(&str, &str, &str)] = &[
     // styles, all platforms — see CS_LABEL below), the vault's appearance.json
     // "opensidianCaretStyle" (themefs::caret_style / set_caret_style, absent = 0 Default).
     ("appearance", CS_LABEL, "opensidianCaretStyle"),
+    // Interface > Advanced > "Window frame style": ~/.opensidian.json "windowFrameStyle"
+    // (closed set opensidian | native | hidden, absent = hidden; main.rs frame_style /
+    // window_frame_style_get / window_frame_style_set). Requires a full restart: the
+    // decorations are chosen when page_window builds the window.
+    ("interface", "Window frame style", "windowFrameStyle"),
 ];
 
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
@@ -829,9 +834,12 @@ mod tests {
         // 20 -> 21 on Linux, 19 -> 20 elsewhere (issue #643): Appearance > "Base color scheme" is live
         // on ~/.opensidian.json "theme" (Adapt to system / Light / Dark). Recorded in
         // /workspace/goal/i643/progress.md.
-        // 21 -> 22 on Linux, 20 -> 21 elsewhere (issue #657): Editor > Advanced "Vim key bindings" is
+        // 21 -> 22 on Linux, 20 -> 21 elsewhere (window frame style): Interface > Advanced
+        // "Window frame style" (Opensidian frame / Native frame / Hidden on
+        // ~/.opensidian.json windowFrameStyle, restart-scoped, main.rs).
+        // 22 -> 23 on Linux, 21 -> 22 elsewhere (issue #657): Editor > Advanced "Vim key bindings" is
         // live on app.json vimMode (default off). Recorded in /workspace/goal/vim-657/progress.md.
-        assert_eq!(enabled, 21 + WC_ROW,"enabled-row count changed — say why in progress.md (R30)");
+        assert_eq!(enabled, 22 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
     }
 
     /// issue #657: Editor > Advanced "Vim key bindings" is live on app.json vimMode (toggle, default

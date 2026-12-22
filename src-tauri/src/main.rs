@@ -7750,6 +7750,12 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // t2fix-b links: is the screen composited, on <html data-oscomp> before ui/boot.js (Round needs a compositor)
     let cj = comp_init_js(screen_composited());
     let b = if cj.is_empty() { b } else { b.initialization_script(&cj) };
+    // Interface > Advanced > Window frame style (config key windowFrameStyle, absent = hidden):
+    // puts the chosen frame style on <html data-frame> before the first script so style.css and
+    // ui/main.js agree on the chrome from the first paint. Closed set: hidden | opensidian | native.
+    let frame = frame_style(&cfg_value());
+    let _ = BOOT_FRAME_STYLE.set(frame);
+    let b = b.initialization_script(&frame_init_js(frame));
     // census-gate: the title census exists only when opted in (census.rs); off = no script, no flag
     let b = if census::on() { b.initialization_script(census::INIT_JS) } else { b };
     #[cfg(feature = "devui")]
@@ -7767,16 +7773,26 @@ fn page_window(app: &tauri::AppHandle, wc: &tauri::utils::config::WindowConfig) 
     // macOS port: the native traffic lights over the app's top-left corner (title bar overlaid on
     // the webview, no title text); the app's own min/max/close and resize strips are hidden by
     // ui/style.css html.os-mac. AppKit also gives the window its native resize edges back.
+    // Window frame style: native = plain native title bar; hidden/opensidian = overlay traffic lights.
     #[cfg(target_os = "macos")]
-    let b = b.decorations(true).title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
-    // #439 window corners: on Linux the frameless window is TRANSPARENT (RGBA visual + transparent
-    // webview background), the precondition for Settings > Appearance > Window corners = Round. A
-    // visual cannot change after creation, so it is always on and the setting itself is pure CSS
-    // (ui/main.js wcApply, style.css html.os-wround). Square (Edgy / maximized / no compositor) is
-    // the old picture: html has no background, so body's --bg-base propagates to the canvas and
-    // fills every pixel. macOS / Windows round natively and are not touched.
+    let b = match frame {
+        "native" => b.decorations(true),
+        _ => b.decorations(true).title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true),
+    };
+    // #439 window corners are retired on Linux: the window stays opaque, native toolkit/compositor
+    // owns the frame shape. Window frame style: native = OS/compositor decorations;
+    // hidden/opensidian = frameless with app gestures.
     #[cfg(target_os = "linux")]
-    let b = b.transparent(true);
+    let b = match frame {
+        "native" => b.decorations(true),
+        _ => b.decorations(false),
+    };
+    // Window frame style on Windows: native = OS decorations; hidden/opensidian = frameless.
+    #[cfg(windows)]
+    let b = match frame {
+        "native" => b.decorations(true),
+        _ => b.decorations(false),
+    };
     // #144 toggle 6: canvas off at creation = the stubs as an ALL-FRAMES initialization script,
     // guaranteed before the first document (it lives as long as the window: back on = restart)
     let b = if security::effective(&cfg_value()).sec.canvas {
@@ -8193,17 +8209,18 @@ fn security_get() -> serde_json::Value {
     r
 }
 
-/* #144 toggle 12 "Restart now" (also JIT / canvas "Applies after restart"): a switch onto THIS
-   window's own vault. The UI has flushed every buffer (leaveVault) before calling. The child
-   gets this window's rect and a restart token naming this pid (spawn::restart_token): the
-   spawner's lock probe lets it through and the child waits for our lock (bind_vault_boot_after)
-   — so this process exits as soon as the child exists, not after it is ready. Refused while
-   nothing waits for a restart: page code cannot bounce the app at will. */
+/* #144 toggle 12 "Restart now" (also JIT / canvas "Applies after restart", and Window frame
+   style): a switch onto THIS window's own vault. The UI has flushed every buffer (leaveVault)
+   before calling. The child gets this window's rect and a restart token naming this pid
+   (spawn::restart_token): the spawner's lock probe lets it through and the child waits for our
+   lock (bind_vault_boot_after) — so this process exits as soon as the child exists, not after
+   it is ready. Refused while nothing waits for a restart: page code cannot bounce the app at
+   will. */
 #[tauri::command]
 async fn security_restart(app: tauri::AppHandle, win: tauri::Window, v: State<'_, Vault>) -> Result<u32, String> {
     let pending = security::report(&cfg_value())["restartPending"].as_array().map_or(0, Vec::len);
-    if pending == 0 {
-        return Err("no Security setting is waiting for a restart".into());
+    if pending == 0 && !window_frame_restart_pending() {
+        return Err("no setting is waiting for a restart".into());
     }
     let p = cur_vault(&v).ok_or("no vault is open in this window")?;
     let r = switch_rect(&win)?;
@@ -12208,6 +12225,26 @@ fn i18n_set(setting: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Settings › Interface › Advanced › Window frame style: the stored style (default hidden)
+/// Gate: app-config read only (~/.opensidian.json), no vault/network/consent side effects.
+#[tauri::command]
+fn window_frame_style_get() -> String {
+    frame_style(&cfg_value()).to_string()
+}
+
+/// Settings › Interface › Advanced › Window frame style: write windowFrameStyle (closed set).
+/// Gate: writes only this key in the user config (~/.opensidian.json); no vault/network/consent
+/// side effects; the selected frame applies when the window is next created (full restart).
+#[tauri::command]
+fn window_frame_style_set(value: String) -> Result<(), String> {
+    match value.as_str() {
+        "hidden" | "opensidian" | "native" => {
+            cfg_try_update(&[cfgstore::Op::Set(WINDOW_FRAME_KEY.into(), serde_json::json!(value))])
+        }
+        _ => Err(format!("unknown window frame style {value:?}")),
+    }
+}
+
 /* #281 (startup flicker): style.css paints body DARK until main.js applyTheme() adds
    body.theme-light, and main.js is the LAST of ~45 scripts at the end of <body>, so on a
    light desktop a launch painted a dark shell first (frame timeline vs boot marks: see the
@@ -12246,6 +12283,46 @@ fn theme_init_js_os(stored: Option<&str>, os: &str) -> String {
    the page learns at document start whether the screen is composited (gdk_screen_is_composited, the
    same read as win_state / present_dmabuf_scope); boot.js stays opaque on "0". Unknown (no GDK
    display, not Linux): no script, boot.js as before. The value is a closed set: "0" | "1". */
+
+/* Interface > Advanced > Window frame style (config key windowFrameStyle in ~/.opensidian.json,
+   absent / unknown = "hidden", the stock default). Closed set: "hidden" | "opensidian" | "native";
+   validated here so no file text ever reaches the init script. Requires a full restart because
+   the decorations are chosen when the window is built (page_window). */
+pub const WINDOW_FRAME_KEY: &str = "windowFrameStyle";
+
+/// map the stored config to the closed set of frame styles (absent / unknown = hidden)
+pub fn frame_style(cfg: &serde_json::Value) -> &'static str {
+    match cfg["windowFrameStyle"].as_str() {
+        Some("opensidian") => "opensidian",
+        Some("native") => "native",
+        _ => "hidden",
+    }
+}
+
+/// put the frame style on <html data-frame> before the first script (closed set)
+fn frame_init_js(frame: &str) -> String {
+    let f = match frame {
+        "opensidian" => "opensidian",
+        "native" => "native",
+        _ => "hidden",
+    };
+    format!("document.documentElement.setAttribute(\"data-frame\",\"{f}\");")
+}
+
+/// the frame style this process was built with (set once in page_window), so
+/// security_restart can allow the restart only while the stored style differs from it.
+static BOOT_FRAME_STYLE: OnceLock<&'static str> = OnceLock::new();
+
+fn frame_style_changed(boot: &str, cfg: &serde_json::Value) -> bool {
+    frame_style(cfg) != boot
+}
+
+/// true while Window frame style has been saved to a different value than the one this
+/// process started with; cleared again by selecting the boot value back.
+fn window_frame_restart_pending() -> bool {
+    BOOT_FRAME_STYLE.get().is_some_and(|boot| frame_style_changed(boot, &cfg_value()))
+}
+
 fn comp_init_js(comp: Option<bool>) -> String {
     match comp {
         Some(c) => format!("document.documentElement.setAttribute(\"data-oscomp\",\"{}\");", u8::from(c)),
@@ -12734,6 +12811,7 @@ fn main() {
             agentchat::cmds::agentchat_cfg_get, agentchat::cmds::agentchat_cfg_set, agentchat::cmds::agentchat_policy_set, agentchat::cmds::agentchat_key_set, agentchat::cmds::agentchat_key_clear, agentchat::cmds::agentchat_models_fetch, agentchat::perm::agentchat_perm_answer,
             agentchat::sess::agentchat_sessions, agentchat::sess::agentchat_session_new, agentchat::sess::agentchat_session_open, agentchat::sess::agentchat_send, agentchat::sess::agentchat_stop, agentchat::sess::agentchat_session_model, agentchat::sess::agentchat_session_delete, agentchat::sess::agentchat_sessions_move, agentchat::sess::agentchat_session_rename, agentchat::sess::agentchat_session_mode,
             settings::settings_model,
+            window_frame_style_get, window_frame_style_set,
             // goal tpl-ui: the Templates core plugin (tplcmd.rs)
             tplcmd::tpl_list, tplcmd::tpl_render, tplcmd::tpl_apply_ops, tplcmd::tpl_templater_import, tplcmd::tpl_trigger
         ])
@@ -14744,21 +14822,22 @@ mod tests {
         let src = include_str!("main.rs");
         let a = src.find("fn page_window(").expect("page_window");
         let pw = &src[a..a + src[a..].find("\n}\n").expect("end")];
-        let t = pw.find(concat!("#[cfg(target_os = \"linux\")]\n    let b = b.", "transparent(true);")).expect("the Linux window is not created transparent");
-        assert!(t < pw.find(".build()?").expect("build"), "transparency must be set before the window is built");
+        // #439 app-level corners/transparency retired: Linux window is opaque, native toolkit owns frame shape.
+        assert!(!pw.contains("transparent(true)"), "Linux window must not be transparent");
+        // the vault's corners setting still round-trips via themefs
         let wr = &src[src.find("fn win_rect(win: tauri::Window, reshape: Option<bool>)").expect("win_rect")..];
         assert!(wr[..wr.find("\n}\n").unwrap()].contains("win_state(&win)"), "win_rect does not report the window state");
-        let gf = &src[src.find("fn set_font(v: State<Vault>").expect("set_font")..];
+        let gf = &src[src.find("fn set_font(v: State<Vault>)").expect("set_font")..];
         assert!(gf[..gf.find("\n}\n").unwrap()].contains("themefs::set_window_corners("), "set_font does not route kind corners");
         let js = include_str!("../../ui/main.js");
         assert!(js.contains("if (r.key === \"opensidianWindowCorners\") return wcCtl();"), "the row has no live control");
         assert!(js.contains("inv(\"set_font\", { kind: \"corners\", value: k })"), "a pick is not written");
         assert!(js.contains("wcLoad(wc);"), "the vault's choice is not loaded on entry");
         assert!(include_str!("../../ui/census.js").contains("CENSUS.push(() => wcTok());"), "no [wcr:] census");
+        // the CSS for the retired transparent/clip-path corners is gone; only the WC_ROW constant remains
         let css = include_str!("../../ui/style.css");
-        for r in ["html.os-wcomp, html.os-wcomp body { background: transparent }", "html.os-wcomp body { clip-path: inset(0 round var(--os-wr, 0px)); will-change: opacity }", ":root { --os-win-radius: 8px }", "html.os-wround { --os-wr: var(--os-win-radius) }"] {
-            assert!(css.contains(r), "style.css lacks {r}");
-        }
+        assert!(!css.contains("os-wcomp"), "style.css must not contain retired transparent corner rules");
+        assert!(!css.contains("os-wround"), "style.css must not contain retired rounded corner rules");
     }
 
     /// #538 Cursor style: get_fonts carries the setting, set_font routes kind "caret" to the validating
@@ -20091,6 +20170,112 @@ mod tests {
             css.contains("#wframe button:focus"),
             "ui/style.css lost the focus ring on the window controls: keyboard focus nobody can see is not operable (R33.9)"
         );
+    }
+
+    /// Interface > Advanced > Window frame style (config key windowFrameStyle, absent = hidden):
+    /// the stored value is validated into a closed set before it reaches the init script, the
+    /// window decorations follow it on every platform (hidden/opensidian frameless on Linux and
+    /// Windows, native decorated; macOS keeps its overlay traffic lights except native), and the
+    /// setting round-trips through CONFIG_KEYS + the get/set commands.
+    #[test]
+    fn window_frame_style_is_wired_end_to_end() {
+        let src = include_str!("main.rs");
+        for (input, want) in [
+            (serde_json::json!({"windowFrameStyle": "opensidian"}), "opensidian"),
+            (serde_json::json!({"windowFrameStyle": "native"}), "native"),
+            (serde_json::json!({"windowFrameStyle": "hidden"}), "hidden"),
+            (serde_json::json!({}), "hidden"),
+            (serde_json::json!({"windowFrameStyle": "junk"}), "hidden"),
+            (serde_json::json!({"windowFrameStyle": 3}), "hidden"),
+        ] {
+            assert_eq!(frame_style(&input), want, "frame_style({input})");
+        }
+        for f in ["opensidian", "native", "hidden"] {
+            let js = frame_init_js(f);
+            assert_eq!(js, format!("document.documentElement.setAttribute(\"data-frame\",\"{f}\");"));
+        }
+        // closed set: junk never leaks into the init script
+        for junk in ["", "Native", "\"});alert(1);//", "</script>"] {
+            assert_eq!(frame_init_js(junk), frame_init_js("hidden"), "junk {junk:?} leaked into frame_init_js");
+        }
+        let set = &src[src.find("fn window_frame_style_set(value: String)").expect("setter")..];
+        let set = &set[..set.find("\n}\n").expect("end of setter")];
+        for k in ["\"hidden\"", "\"opensidian\"", "\"native\""] {
+            assert!(set.contains(k), "setter does not accept {k}");
+        }
+        assert!(set.contains("cfg_try_update(&[cfgstore::Op::Set(WINDOW_FRAME_KEY"), "setter does not write windowFrameStyle");
+        assert!(src.contains("window_frame_style_get, window_frame_style_set,"), "frame style commands are not registered");
+        let a = src.find("fn page_window(").expect("page_window");
+        let pw = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        let build = pw.find(".build()?").expect("build");
+        let init = pw.find("initialization_script(&frame_init_js(frame))").expect("no data-frame init script");
+        assert!(init < build, "data-frame init script is added after build");
+        assert!(pw.contains("#[cfg(target_os = \"macos\")]\n    let b = match frame {\n        \"native\" => b.decorations(true),\n        _ => b.decorations(true).title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true),\n    };"), "macOS must keep overlay traffic lights for hidden/opensidian and plain decorations for native");
+        for os in ["linux", "windows"] {
+            let pat = format!("#[cfg(target_os = \"{os}\")]\n    let b = match frame {{\n        \"native\" => b.decorations(true),\n        _ => b.decorations(false),\n    }};");
+            if os == "windows" {
+                assert!(pw.contains("#[cfg(windows)]\n    let b = match frame {\n        \"native\" => b.decorations(true),\n        _ => b.decorations(false),\n    };"), "Windows frame modes do not choose decorations");
+            } else {
+                assert!(pw.contains(&pat), "{os} frame modes do not choose decorations");
+            }
+        }
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("const FRAME_STYLE = document.documentElement.getAttribute(\"data-frame\") || \"hidden\";"), "main.js does not read data-frame");
+        assert!(js.contains("const FRAME_CUSTOM = FRAME_STYLE === \"opensidian\";"), "main.js does not derive the custom-frame mode");
+        assert!(js.contains("if (r.key === \"windowFrameStyle\") return frameCtl();"), "settings row has no live control");
+        assert!(js.contains("inv(\"window_frame_style_get\")") && js.contains("inv(\"window_frame_style_set\", { value: k })"), "control does not call the get/set commands");
+        assert!(js.contains("if (host && FRAME_CUSTOM && !OS_MAC) host.classList.add(\"wfinset\");"), "only Opensidian frame reserves the custom-control strip");
+        let arm = &js[js.find("function wfArm() {").expect("wfArm")..];
+        let arm = &arm[..arm.find("\n}\n").expect("end of wfArm")];
+        assert!(arm.contains("if (FRAME_NATIVE) return;"), "native frame must not arm custom window gestures");
+        let css = include_str!("../../ui/style.css");
+        let rule = |sel: &str| {
+            let head = format!("\n{sel} {{");
+            let at = css.find(&head).unwrap_or_else(|| panic!("missing rule {sel}")) + head.len();
+            css[at..at + css[at..].find('}').unwrap()].to_string()
+        };
+        assert!(rule("html:not([data-frame=\"opensidian\"]) #wframe").contains("display: none"), "hidden/native must hide the custom titlebar");
+        assert!(rule("html:not([data-frame=\"opensidian\"]) #rtabs.wfinset, html:not([data-frame=\"opensidian\"]) .tabbar.wfinset").contains("padding-right: 0"), "hidden/native must drop the custom-control reserve");
+        assert!(rule("html[data-frame=\"native\"] #wrz").contains("display: none"), "native frame must hide the app resize grips");
+    }
+
+    /// Interface > Advanced > Window frame style: the settings row is enabled on the real
+    /// ~/.opensidian.json key and shows Hidden (default) when absent.
+    #[test]
+    fn window_frame_style_row_is_live() {
+        let r = crate::settings::rows().iter().find(|r| r.tab == "interface" && r.label == "Window frame style").expect("Window frame style row");
+        assert_eq!((r.key, r.enabled, r.control, r.default_shown), (Some("windowFrameStyle"), true, crate::settings::Control::Dropdown, "Hidden (default)"));
+        assert!(crate::settings::CONFIG_KEYS.contains(&"windowFrameStyle"));
+    }
+
+    /// Window frame style needs a full restart, so changing it offers the same
+    /// "Applies after restart." + "Restart now" notice as Security › JIT/canvas.
+    #[test]
+    fn window_frame_restart_offers_the_shared_restart_flow() {
+        assert!(frame_style_changed("hidden", &serde_json::json!({"windowFrameStyle": "opensidian"})));
+        assert!(frame_style_changed("native", &serde_json::json!({})));
+        assert!(!frame_style_changed("hidden", &serde_json::json!({"windowFrameStyle": "hidden"})));
+        assert!(!frame_style_changed("opensidian", &serde_json::json!({"windowFrameStyle": "opensidian"})));
+        let src = include_str!("main.rs");
+        let a = src.find("fn page_window(").expect("page_window");
+        let pw = &src[a..a + src[a..].find("\n}\n").expect("end")];
+        let boot = pw.find("BOOT_FRAME_STYLE.set(frame)").expect("page_window does not latch the boot frame style");
+        let build = pw.find(".build()?").expect("build");
+        assert!(boot < build, "the boot frame style must be latched before build");
+        let rs = &src[src.find("async fn security_restart(").expect("security_restart")..];
+        let rs = &rs[..rs.find("\n}\n").expect("end")];
+        let sec = rs.find("restartPending").expect("security pending");
+        let frame = rs.find("window_frame_restart_pending()").expect("frame pending gate");
+        let tok = rs.find(concat!("spawn::restart_", "token()")).expect("restart token");
+        assert!(sec < frame && frame < tok, "security_restart must allow a pending frame style without bypassing the gate");
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("rp.hidden = frameSet === FRAME_STYLE"), "frame row has no hidden restart notice");
+        assert!(js.contains("I18N.tk(\"sec-restart-applies\"") && js.contains("I18N.tk(\"sec-restart-now\""), "restart notice does not reuse the shared translated strings");
+        assert!(js.contains("rb.onclick = ev => { ev.stopPropagation(); restartAppNow(); };"), "Restart now button does not call the restart helper");
+        assert!(js.contains("framePendingPaint();"), "choice does not repaint the restart notice");
+        let r = &js[js.find("async function restartAppNow()").expect("restartAppNow")..];
+        let r = &r[..r.find("\n}").expect("end of restartAppNow")];
+        assert!(r.contains("leaveVault()") && r.contains("inv(\"security_restart\")"), "restart helper does not flush and call security_restart");
     }
 
     // ---------- tabclose: the instrumentation cannot drift ----------

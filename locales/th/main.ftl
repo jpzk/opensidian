@@ -102,7 +102,11 @@ set-interface-zoom-level-desc = ควบคุมระดับการซู
 set-interface-native-menus = เมนูของระบบ
 set-interface-native-menus-desc = เมนูทั่วทั้งแอปจะเป็นแบบเดียวกับระบบปฏิบัติการ และจะไม่ได้รับผลจากธีมของคุณ
 set-interface-window-frame-style = รูปแบบกรอบหน้าต่าง
-set-interface-window-frame-style-desc = กำหนดรูปแบบแถบชื่อเรื่องของหน้าต่าง Opensidian ต้องรีสตาร์ทแอปทั้งหมดจึงจะมีผล
+set-interface-window-frame-style-desc = 
+    กำหนดสไตล์แถบหัวข้อของหน้าต่าง Opensidian ต้องรีสตาร์ทเต็มรูปแบบเพื่อให้มีผล
+set-interface-window-frame-style-opensidian = กรอบ Opensidian
+set-interface-window-frame-style-native = กรอบระบบ
+set-interface-window-frame-style-hidden = ซ่อน (ค่าเริ่มต้น)
 set-interface-open-settings-in-new-window = เปิดการตั้งค่าในหน้าต่างใหม่
 set-interface-open-settings-in-new-window-desc = เปิดการตั้งค่าในหน้าต่างของตัวเองแทนการฝังอยู่ในแอป
 set-editor-default-view-for-new-tabs = มุมมองเริ่มต้นสำหรับแท็บใหม่
