@@ -289,8 +289,15 @@ function modeBits(t) {
 const mkTab = name => modeBits({ name, read: false, src: false, hist: [{ n: name, s: 0 }], hpos: 0 });  // R8.8: LP default
 // #125/#137: an edit view's history position is a CM6 LINE anchor (Ed.snapOf), not scroller px
 const scrollOf = g => { const t = g.active >= 0 ? g.tabs[g.active] : null; return !t || t.kind ? 0 : t.mode === "reading" ? g.preview.scrollTop : isLp(t.mode) ? (Ed.cm(g) ? Ed.snapOf(Ed.cm(g)) || 0 : g.lp.scrollTop) : g.editor.scrollTop; };
+/* navcaret (perfhunt T2): a history entry also keeps the CARET of its note, so Back / Forward return
+   to where the caret was, not only to where the view was scrolled. Before, every Back reloaded the note
+   with the caret at 0:0 (loadActive's fresh-open home), so "follow a link, go back, keep working from
+   the line you left" started at the title row instead. The box shows it (perfhunt step 7: Alt+Return,
+   Alt+Left, then Down/End/Left never reached a link line again, so Ctrl+Enter had no link to open).
+   Edit views only (lp / source with a CM6 view); [line, col] in model coordinates, clamped on landing. */
+const caretOf = g => { const t = g.active >= 0 ? g.tabs[g.active] : null; if (!t || t.kind || !isLp(t.mode) || !Ed.cm(g)) return null; const p = Ed.focusPos(g); return p ? [p.l, p.c] : null; };
 function histPush(g, tab, name) {     // record where the CURRENT entry was scrolled to, then push the new note
-  if (tab.hist[tab.hpos]) tab.hist[tab.hpos].s = scrollOf(g);
+  if (tab.hist[tab.hpos]) { tab.hist[tab.hpos].s = scrollOf(g); tab.hist[tab.hpos].k = caretOf(g); }
   tab.hist = tab.hist.slice(0, tab.hpos + 1); tab.hist.push({ n: name, s: 0 }); tab.hpos++;
 }
 
@@ -7774,6 +7781,7 @@ async function histGo(d, from) {
   const sp = otel.begin("history_nav", { dir: d < 0 ? "back" : "forward", pos: p, len: tab.hist.length });
   await flushSave(g);
   tab.hist[tab.hpos].s = scrollOf(g);
+  tab.hist[tab.hpos].k = caretOf(g);   // navcaret: the entry we leave keeps its caret too
   tab.hpos = p;
   tab.name = tab.hist[p].n;
   // ggclick Q2: a graph entry turns the leaf back into a FRESH global graph (stock re-simulates,
@@ -7786,6 +7794,10 @@ async function histGo(d, from) {
   const lgh = groups().find(h => { const t = h.active >= 0 ? h.tabs[h.active] : null; return t && t.kind === "lg" && t.linkId === g.id && t.center !== tab.name; });
   if (lgh) { otel.cancel(lgh.settleSp); lgh.settleSp = otel.begin("graph_settle", { from: "history", nodes: 0 }); }
   await loadActive(g);
+  // navcaret: back on the entry's caret (no scroll: the view lands on the entry's own snapshot below);
+  // focused on the same terms as loadActive's fresh-open home
+  const k = !tab.kind && isLp(tab.mode) && Ed.cm(g) && tab.hist[p].k;
+  if (k) Ed.place(g, k[0], k[1], g === fg() && !typingElsewhere(g));
   const s = !tab.kind && tab.hist[p].s;
   if (s) {
     const cm = isLp(tab.mode) ? Ed.cm(g) : null, o = typeof s === "object";

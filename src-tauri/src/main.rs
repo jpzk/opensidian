@@ -14805,6 +14805,37 @@ mod tests {
         assert!(m[..m.find('}').unwrap()].contains("max-height: 100vh; overflow: auto;"), ".menu[data-om] no longer scrolls: OVF_SCROLLBOX would hide a real spill");
     }
 
+    /// navcaret (perfhunt T2): Back / Forward return the caret to where it was in that history entry, not to 0:0.
+    /// loadActive homes a freshly loaded note at 0:0, so before this every Alt+Left left the caret on the title row
+    /// (box diag on 4a04ed46: Alt+Return, Alt+Left -> [sel:0.0-0.0]; then Down/End/Left never reached a link line
+    /// and perfhunt's Ctrl+Enter had no link to open). Both places that leave an entry record the caret next to
+    /// the scroll snapshot; histGo puts it back after loadActive (no scroll: the view lands on the snapshot).
+    #[test]
+    fn history_nav_restores_the_entry_caret() {
+        let js = include_str!("../../ui/main.js");
+        let co = &js[js.find("const caretOf = g => {").expect("caretOf")..];
+        let co = &co[..co.find('\n').unwrap()];
+        assert!(co.contains("!isLp(t.mode) || !Ed.cm(g)) return null;") && co.contains("Ed.focusPos(g); return p ? [p.l, p.c] : null;"),
+                "caretOf must read the edit view's caret (and nothing for reading / non-note tabs)");
+        let a = js.find("function histPush(g, tab, name) {").expect("histPush");
+        let hp = &js[a..a + js[a..].find("\n}\n").expect("end")];
+        assert!(hp.contains("tab.hist[tab.hpos].s = scrollOf(g); tab.hist[tab.hpos].k = caretOf(g);"), "navigate's histPush no longer keeps the caret of the entry it leaves");
+        let b = js.find("async function histGo(d, from) {").expect("histGo");
+        let hg = &js[b..b + js[b..].find("\n}\n").expect("end")];
+        let rec = hg.find("tab.hist[tab.hpos].k = caretOf(g);").expect("histGo no longer keeps the caret of the entry it leaves");
+        let mv = hg.find("tab.hpos = p;").expect("hpos move");
+        assert!(rec < mv, "the caret must be read BEFORE the entry changes");
+        let ld = hg.find("await loadActive(g);").expect("loadActive");
+        let put = hg.find("if (k) Ed.place(g, k[0], k[1], g === fg() && !typingElsewhere(g));").expect("histGo no longer puts the entry caret back");
+        assert!(put > ld, "the caret must be placed AFTER loadActive (which homes a fresh load at 0:0)");
+        assert!(hg.contains("const k = !tab.kind && isLp(tab.mode) && Ed.cm(g) && tab.hist[p].k;"), "the caret is only restored into an edit view");
+        // Ed.place clamps (Ed.off) and does not scroll unless asked: the snapshot landing stays in charge of the view
+        let ed = include_str!("../../ui/editor.js");
+        let pl = &ed[ed.find("  place(g, l, c, focus, scroll) {").expect("Ed.place")..];
+        assert!(pl[..pl.find("\n  },").unwrap()].contains(": { selection: { anchor: at } });"), "Ed.place without scroll must not scroll");
+        assert!(ed.contains("  off(g, l, c) {                                       // (line,col) -> doc offset, clamped"), "Ed.off must clamp a stale caret");
+    }
+
     /// themevars (R2): since #642 the tab strip paints --os-deco-strip and the tab dividers are transparent, which
     /// silenced a theme's own --tab-container-background / --tab-divider-color. A theme (or snippet) that DECLARES
     /// them in a rule applying to the strip gets them back (body.os-thm-tabbg / .os-thm-tabdiv, set by main.js
