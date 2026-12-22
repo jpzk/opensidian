@@ -14783,6 +14783,102 @@ mod tests {
         assert!(include_str!("../../ui/style.css").contains(".cm-editor.os-cst .cm-scroller .cm-content.cm-content { caret-color: transparent }"), "the native caret is not hidden under a drawn style");
     }
 
+    /// R22 fuzz: a context menu taller than the window SCROLLS its rows (style.css .ctxmenu and
+    /// menu.css .menu[data-om]: max-height 100vh + overflow auto). ovfScan must not walk those rows
+    /// (they are scrolled content, not a spill) but must still check the menu BOX against the viewport:
+    /// it is not an OVF_SCROLL entry (that would skip the box too) and nothing `continue`s on it.
+    #[test]
+    fn ovf_scan_treats_scrolling_menus_as_scroll_boxes() {
+        let js = include_str!("../../ui/main.js");
+        assert!(js.contains("const OVF_SCROLLBOX = \".ctxmenu,.menu[data-om]\";"), "no OVF_SCROLLBOX list");
+        let a = js.find("function ovfScan() {").expect("ovfScan");
+        let f = &js[a..a + js[a..].find("\n}\n").expect("end")];
+        assert!(f.contains("const sub = c.matches(OVF_CLIP) || c.matches(OVF_SCROLLBOX) ? 0 : walk(c);"), "ovfScan still walks a scrolling menu's rows");
+        assert!(!f.contains("if (c.matches(OVF_SCROLLBOX)) continue;"), "the menu box itself must stay checked");
+        let sl = &js[js.find("const OVF_SCROLL = ").unwrap()..];
+        assert!(!sl[..sl.find(';').unwrap()].contains("ctxmenu"), "a menu in OVF_SCROLL would skip its own box");
+        let css = include_str!("../../ui/style.css");
+        let c = &css[css.find(".ctxmenu { position: fixed;").expect(".ctxmenu")..];
+        assert!(c[..c.find('}').unwrap()].contains("max-height: 100vh; overflow: hidden auto;"), ".ctxmenu no longer scrolls: OVF_SCROLLBOX would hide a real spill");
+        let mc = include_str!("../../ui/menu.css");
+        let m = &mc[mc.find(".menu[data-om] {").expect(".menu[data-om]")..];
+        assert!(m[..m.find('}').unwrap()].contains("max-height: 100vh; overflow: auto;"), ".menu[data-om] no longer scrolls: OVF_SCROLLBOX would hide a real spill");
+    }
+
+    /// navcaret (perfhunt T2): Back / Forward return the caret to where it was in that history entry, not to 0:0.
+    /// loadActive homes a freshly loaded note at 0:0, so before this every Alt+Left left the caret on the title row
+    /// (box diag on 4a04ed46: Alt+Return, Alt+Left -> [sel:0.0-0.0]; then Down/End/Left never reached a link line
+    /// and perfhunt's Ctrl+Enter had no link to open). Both places that leave an entry record the caret next to
+    /// the scroll snapshot; histGo puts it back after loadActive (no scroll: the view lands on the snapshot).
+    #[test]
+    fn history_nav_restores_the_entry_caret() {
+        let js = include_str!("../../ui/main.js");
+        let co = &js[js.find("const caretOf = g => {").expect("caretOf")..];
+        let co = &co[..co.find('\n').unwrap()];
+        assert!(co.contains("!isLp(t.mode) || !Ed.cm(g)) return null;") && co.contains("Ed.focusPos(g); return p ? [p.l, p.c] : null;"),
+                "caretOf must read the edit view's caret (and nothing for reading / non-note tabs)");
+        let a = js.find("function histPush(g, tab, name) {").expect("histPush");
+        let hp = &js[a..a + js[a..].find("\n}\n").expect("end")];
+        assert!(hp.contains("tab.hist[tab.hpos].s = scrollOf(g); tab.hist[tab.hpos].k = caretOf(g);"), "navigate's histPush no longer keeps the caret of the entry it leaves");
+        let b = js.find("async function histGo(d, from) {").expect("histGo");
+        let hg = &js[b..b + js[b..].find("\n}\n").expect("end")];
+        let rec = hg.find("tab.hist[tab.hpos].k = caretOf(g);").expect("histGo no longer keeps the caret of the entry it leaves");
+        let mv = hg.find("tab.hpos = p;").expect("hpos move");
+        assert!(rec < mv, "the caret must be read BEFORE the entry changes");
+        let ld = hg.find("await loadActive(g);").expect("loadActive");
+        let put = hg.find("if (k) Ed.place(g, k[0], k[1], g === fg() && !typingElsewhere(g));").expect("histGo no longer puts the entry caret back");
+        assert!(put > ld, "the caret must be placed AFTER loadActive (which homes a fresh load at 0:0)");
+        assert!(hg.contains("const k = !tab.kind && isLp(tab.mode) && Ed.cm(g) && tab.hist[p].k;"), "the caret is only restored into an edit view");
+        // Ed.place clamps (Ed.off) and does not scroll unless asked: the snapshot landing stays in charge of the view
+        let ed = include_str!("../../ui/editor.js");
+        let pl = &ed[ed.find("  place(g, l, c, focus, scroll) {").expect("Ed.place")..];
+        assert!(pl[..pl.find("\n  },").unwrap()].contains(": { selection: { anchor: at } });"), "Ed.place without scroll must not scroll");
+        assert!(ed.contains("  off(g, l, c) {                                       // (line,col) -> doc offset, clamped"), "Ed.off must clamp a stale caret");
+    }
+
+    /// themevars (R2): since #642 the tab strip paints --os-deco-strip and the tab dividers are transparent, which
+    /// silenced a theme's own --tab-container-background / --tab-divider-color. A theme (or snippet) that DECLARES
+    /// them in a rule applying to the strip gets them back (body.os-thm-tabbg / .os-thm-tabdiv, set by main.js
+    /// decoThemeVarsCheck from the theme/snippet sheets only, while a vault theme paints); every other theme keeps
+    /// the #642 look. The bundled themes declare them only behind option classes, so their default look is unchanged.
+    #[test]
+    fn theme_declared_tab_strip_vars_win_over_the_deco_strip() {
+        let css = include_str!("../../ui/style.css");
+        let strip = css.find(".tabbar { background-color: var(--os-deco-strip) }").expect("#642 strip rule");
+        let win = css.find(":where(body.os-thm-tabbg) .tabbar { background-color: var(--tab-container-background) }").expect("theme strip rule");
+        assert!(win > strip, "the theme strip rule must come after (and so beat) the deco strip at equal specificity");
+        assert!(css.contains(".tab { background-color: transparent }\n:where(body:not(.os-thm-tabdiv)) .tab { border-inline-end-color: transparent }"),
+                "the #642 divider hiding must be skipped exactly when the theme declares --tab-divider-color");
+        assert!(css.contains("border-inline-end: 2px solid var(--tab-divider-color, var(--bg-ribbon))"), "the .tab divider no longer reads --tab-divider-color");
+        // the classes are set ONLY from theme/snippet sheets that declare the var, ONLY under theme compat
+        let js = include_str!("../../ui/main.js");
+        fn f(js: &'static str, n: &str) -> &'static str { let a = js.find(&format!("function {n}(")).unwrap_or_else(|| panic!("{n}")); &js[a..a + js[a..].find("\n}\n").expect("end")] }
+        let vars = f(js, "decoThemeVars");
+        for w in ["[\"--tab-container-background\", \"os-thm-tabbg\", \".tabbar\"]", "[\"--tab-divider-color\", \"os-thm-tabdiv\", \".tab\"]"] {
+            assert!(vars.contains(w), "decoThemeVars must map {w}");
+        }
+        let chk = f(js, "decoThemeVarsCheck");
+        for w in ["hasAttribute(\"data-vthemecompat\")", "querySelectorAll(\"style#vault-theme, style[data-snip]\")",
+                  "matchMedia(m).matches", "e.closest(s)", "b.classList.toggle(cls, hit)"] {
+            assert!(chk.contains(w), "decoThemeVarsCheck must contain `{w}`");
+        }
+        assert!(!chk.contains("vault-derivdef") && !chk.contains("vault-bridge"), "a derived/bridged value is not a theme declaration");
+        let d = f(js, "decoDecls");
+        assert!(d.contains("r instanceof CSSStyleRule") && d.contains("r.style.getPropertyValue(v).trim()"), "decoDecls must test real declarations");
+        assert!(f(js, "decoFlatWatch").contains("decoThemeVarsCheck();"), "the watcher must re-run the check");
+        assert!(f(js, "placeRToggle").contains("decoThemeVarsCheck();"), "layout changes (mod-top, new strips) must re-run the check");
+        // the bundled themes declare the two only behind option classes (default look = #642)
+        for t in [include_str!("../themes/AnuPpuccin/theme.css"), include_str!("../themes/Minimal/theme.css"),
+                  include_str!("../themes/Solarized/theme.css"), include_str!("../themes/Material Gruvbox/theme.css")] {
+            for (i, _) in t.match_indices("--tab-divider-color:").chain(t.match_indices("--tab-container-background:")) {
+                let sel = &t[t[..i].rfind('}').map_or(0, |p| p + 1)..i];
+                let sel = sel[..sel.rfind('{').expect("rule")].trim();
+                assert!(!["body", ".theme-dark", ".theme-light", "body.theme-dark", "body.theme-light", ":root"].contains(&sel),
+                        "a bundled theme declares a tab strip var at its root ({sel}): its default look would leave #642");
+            }
+        }
+    }
+
     /// #281: style.css paints the light palette in the BOOT state (html data-theme=light, no
     /// body mode class yet) and keeps the explicit-class precedence (0,0,1)
     #[test]
