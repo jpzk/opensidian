@@ -422,6 +422,7 @@ menu-task-list = Danh sách công việc
 menu-undo = Hoàn tác
 menu-unlink-tab = Hủy liên kết tab
 menu-zoom-to-selection = Thu phóng vừa vùng chọn
+menu-back-to-previous-view = Quay lại chế độ xem trước
 menu-as-obsidian-url = dưới dạng URL Obsidian
 menu-from-system-root = từ gốc hệ thống
 menu-from-vault-folder = từ thư mục kho

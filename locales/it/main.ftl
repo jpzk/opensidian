@@ -422,6 +422,7 @@ menu-task-list = Elenco attività
 menu-undo = Annulla
 menu-unlink-tab = Scollega scheda
 menu-zoom-to-selection = Zoom sulla selezione
+menu-back-to-previous-view = Torna alla vista precedente
 menu-as-obsidian-url = come URL Obsidian
 menu-from-system-root = dalla radice del sistema
 menu-from-vault-folder = dalla cartella del vault

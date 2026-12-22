@@ -389,6 +389,7 @@ const MENU_ICON = Object.freeze({
   snapObjects: "scan",
   readOnly: "lock",
   zoomSelection: "scan-search",
+  backPreviousView: "arrow-left",
   edit: "edit",
   convertFile: "file-input",
   remove: "trash-2",

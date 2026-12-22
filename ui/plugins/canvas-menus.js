@@ -225,7 +225,9 @@
                       Remove background, Background style)
        several Zoom to selection, Create group | Cut, Copy, Paste | Delete
      Rows the app has no machinery for (one window, no file manager, no merge) are shown
-     disabled with the reason as their tooltip. */
+     disabled with the reason as their tooltip.
+     After this menu's "Zoom to selection", "Back to previous view" follows it in every card
+     menu and opens the board menu: it restores the zoom and pan from before, once. */
   /* the canvas rows draw the SAME Lucide glyphs as every other menu: the English
      title names a SEMANTIC key of the shared registry (ui/icons.js), and
      iconize() renders it with the one shared wrapper — the same 16 px box, the
@@ -233,7 +235,7 @@
   const ICON_OF = {
     "Add card": "canvasAddCard", "Add note from vault": "canvasAddNote", "Add media from vault": "canvasAddMedia", "Add web page": "canvasAddWebPage",
     "Create group": "canvasCreateGroup", "Undo": "undo", "Paste": "paste", "Snap to grid": "snapGrid", "Snap to objects": "snapObjects",
-    "Read-only": "readOnly", "Zoom to selection": "zoomSelection", "Edit": "edit", "Convert to file": "convertFile", "Remove": "remove",
+    "Read-only": "readOnly", "Zoom to selection": "zoomSelection", "Back to previous view": "backPreviousView", "Edit": "edit", "Convert to file": "convertFile", "Remove": "remove",
     "Delete": "remove", "Swap file": "swapFile", "Narrow to heading": "narrowHeading", "Narrow to block": "narrowBlock",
     "Open in new tab": "openInNewTab", "Open in new window": "openNewWindow", "Rename": "rename", "Move file to": "moveFileTo",
     "Bookmark": "bookmark", "Remove bookmark": "removeBookmark", "Merge entire file with": "mergeFile", "Open in default app": "openInDefaultApp",
@@ -267,8 +269,18 @@
   const H = () => window.CanvasHistory || null;
   function zoomSel(c) {
     const nav = window.CanvasNav, s = window.CanvasSelect;
+    c._zoomBack = { zoom: c.zoom, tx: c.tx, ty: c.ty };   // the view "Back to previous view" returns to
     if (nav && typeof nav.zoomToSelection === "function") nav.zoomToSelection(c);
     else if (s && typeof s.zoomToSelection === "function") s.zoomToSelection(c);
+    later(c);
+  }
+  // the inverse of the menu's "Zoom to selection": the view (zoom and pan) it left, once
+  function backView(c) {
+    const v = c._zoomBack;
+    if (!v) return;
+    c._zoomBack = null;
+    c.zoom = v.zoom; c.tx = v.tx; c.ty = v.ty;
+    c.applyTransform();
     later(c);
   }
   function setOpt(c, k) {
@@ -444,7 +456,8 @@
       });
     });
     const sep = () => { const l = m.items[m.items.length - 1]; if (l && titleOf(l) !== null) m.addSeparator(); };
-    const zoom = () => item(I18N.m("Zoom to selection"), () => zoomSel(c));
+    const back = () => { if (c._zoomBack) item(I18N.m("Back to previous view"), () => backView(c)); };
+    const zoom = () => { item(I18N.m("Zoom to selection"), () => zoomSel(c)); back(); };
     const remove = (label) => { sep(); item(label || I18N.m("Remove"), () => c.deleteSelection(), { warn: !label }); };   // #471 + our one rule: every trash row is red (the card / group / connection Remove and the selection Delete)
     let ev = "canvas:menu", arg = c, fix = null;
     if (n) {
@@ -505,7 +518,7 @@
             const at = l => m.items.findIndex(i => isRow(i, l));
             const take = l => { const i = m.items.findIndex((x, j) => j >= base && isRow(x, l)); return i >= 0 ? m.items.splice(i, 1)[0] : null; };
             const chg = take("Change URL"), cpy = take("Copy URL");
-            if (chg) m.items.splice(at("Zoom to selection") + 1, 0, chg);
+            if (chg) m.items.splice(Math.max(at("Zoom to selection"), at("Back to previous view")) + 1, 0, chg);
             if (cpy) m.items.splice(at("Open external link") + 1, 0, cpy);
           };
         } else if (d.type === "group") {
@@ -529,6 +542,7 @@
     } else {
       const p = c.toCanvas(e.clientX, e.clientY), o = c.options || {}, st = h && typeof h.state === "function" ? h.state(c) : null;
       const why = lock ? "the board is read-only" : "";
+      if (c._zoomBack) { back(); sep(); }
       item(I18N.m("Add card"), () => c.createTextNode({ pos: p, focus: true }), { off: lock, why });
       item(I18N.m("Add note from vault"), () => pickNote(c, path => addFile(c, path, p)), { off: lock, why });
       item(I18N.m("Add media from vault"), () => pickMedia(c, path => addFile(c, path, p)), { off: lock, why });

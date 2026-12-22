@@ -422,6 +422,7 @@ menu-task-list = Daftar tugas
 menu-undo = Urungkan
 menu-unlink-tab = Lepas tautan tab
 menu-zoom-to-selection = Zoom ke pilihan
+menu-back-to-previous-view = Kembali ke tampilan sebelumnya
 menu-as-obsidian-url = sebagai URL Obsidian
 menu-from-system-root = dari akar sistem
 menu-from-vault-folder = dari folder brankas

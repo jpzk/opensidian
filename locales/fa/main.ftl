@@ -422,6 +422,7 @@ menu-task-list = فهرست کارها
 menu-undo = واگرد
 menu-unlink-tab = قطع پیوند زبانه
 menu-zoom-to-selection = بزرگ‌نمایی روی انتخاب
+menu-back-to-previous-view = بازگشت به نمای قبلی
 menu-as-obsidian-url = به‌صورت نشانی URL برای Obsidian
 menu-from-system-root = از ریشهٔ سیستم
 menu-from-vault-folder = از پوشهٔ گاوصندوق

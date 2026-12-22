@@ -422,6 +422,7 @@ menu-task-list = Aufgabenliste
 menu-undo = Rückgängig
 menu-unlink-tab = Tab-Verknüpfung lösen
 menu-zoom-to-selection = Auf Auswahl zoomen
+menu-back-to-previous-view = Zurück zur vorherigen Ansicht
 menu-as-obsidian-url = als Obsidian-URL
 menu-from-system-root = ab Systemstamm
 menu-from-vault-folder = ab Vault-Ordner
