@@ -108,27 +108,71 @@
         }
         const ch = res.change;
         if (ch.from === ch.to && !ch.insert) { st.zero++; return "zero"; }
-        if (cms.length) {
-          const seen = new Set();
-          for (const cm of cms) {
-            if (seen.has(cm.state.doc)) continue;
-            seen.add(cm.state.doc);
-            if (cm.state.doc.toString() === now) cm.dispatch({ changes: ch, userEvent: "input.props" });
-          }
-        } else {
-          try { await inv("bases_cell", { name: nameOf(path), expect: now, content: M.apply(now, ch) }); }
-          catch (e) {
-            if (/conflict/i.test(String(e && e.message || e))) continue;   // a write landed between the read and ours: re-read (rebase or prompt)
-            console.error("[bases] cell write:", e);
-            return "refused";
-          }
+        const out = await put(view, path, now, cms, ch);
+        if (out === "retry") continue;   // a write landed between the read and ours: re-read (rebase or prompt)
+        return out;
+      }
+      return "refused";
+    }
+    /* one change over the text `now`: ONE CM6 change in the open editors (their undo works), else bases_cell with
+       expect = now (the backend writes only over exactly those bytes) -> "ok" | "retry" (conflict) | "refused" */
+    async function put(view, path, now, cms, ch) {
+      if (cms.length) {
+        const seen = new Set();
+        for (const cm of cms) {
+          if (seen.has(cm.state.doc)) continue;
+          seen.add(cm.state.doc);
+          if (cm.state.doc.toString() === now) cm.dispatch({ changes: ch, userEvent: "input.props" });
         }
-        undos.push({ view, path, from: ch.from, before: now.slice(ch.from, ch.to), after: ch.insert });
-        if (undos.length > 100) undos.shift();
-        st.writes++;
-        hoverCache.delete(path);
-        touched();
-        return "ok";
+      } else {
+        try { await inv("bases_cell", { name: nameOf(path), expect: now, content: PM().apply(now, ch) }); }
+        catch (e) {
+          if (/conflict/i.test(String(e && e.message || e))) return "retry";
+          console.error("[bases] cell write:", e);
+          return "refused";
+        }
+      }
+      undos.push({ view, path, from: ch.from, before: now.slice(ch.from, ch.to), after: ch.insert });
+      if (undos.length > 100) undos.shift();
+      st.writes++;
+      hoverCache.delete(path);
+      touched();
+      return "ok";
+    }
+
+    /* goal bases-p5a Kanban card drop (BASES-SEM-27): the groupBy key of the note set to the column value, or
+       REMOVED for the None column (value null) — a single-entry write through the same path as a cell commit:
+       read-before-write (the open editor's buffer first), invalid frontmatter / an entry the model cannot rewrite
+       = read-only (nothing written, the reason as a notice), the value it already holds = 0 bytes, BOM / CRLF kept
+       by the model, Ctrl+Z (undoLast) takes it back. -> "ok" | "zero" | "ro" | "refused" */
+    async function drop(view, path, key, value) {
+      const M = PM();
+      if (!isMd(path) || !key) { st.last = "refused"; return "refused"; }
+      for (let round = 0; round < 4; round++) {
+        let got;
+        try { got = await textOf(path); } catch (x) { console.error("[bases] drop read:", x); return "refused"; }
+        const i = inspect(got.text, key, null);
+        if (i.ro) { st.ro = i.ro; st.last = "ro"; notice(i.ro); return "ro"; }
+        let ch;
+        if (value === null || value === undefined) {
+          if (!i.row) { st.zero++; st.last = "zero"; return "zero"; }
+          ch = M.remove(got.text, i.key);
+        } else {
+          const kt = types()[String(key).toLowerCase()];
+          const type = i.row && M.fits(i.type, value) ? i.type : kt && M.fits(kt, value) ? kt : M.infer(value);
+          // the `""` column (SEM-25: not None) is written `key: ""` — the model writes an empty text as a bare `key:` (null)
+          const blank = value === "", SENT = "osKanbanBlank0";
+          const res = M.commit(got.text, got.text, i.key, blank ? "text" : type, blank ? SENT : value, types());
+          ch = res && !res.conflict ? res.change : null;
+          if (ch && blank) ch = ch.insert.indexOf(SENT) >= 0 ? { from: ch.from, to: ch.to, insert: ch.insert.replace(SENT, '""') } : null;
+        }
+        if (!ch) { st.last = "refused"; notice(errMsg("write")); return "refused"; }
+        if ((ch.from === ch.to && !ch.insert) || M.apply(got.text, ch) === got.text) { st.zero++; st.last = "zero"; return "zero"; }
+        const out = await put(view, path, got.text, got.cms, ch);
+        if (out === "retry") continue;
+        st.last = out === "ok" ? "drop" : out;
+        changed();
+        return out;
       }
       return "refused";
     }
@@ -363,6 +407,7 @@
       conflictOpen: () => !!conflictEl,
       answer: v => { if (conflictEl && conflictEl._done) conflictEl._done(v); },
       undo: view => undoLast(view),
+      drop: (view, path, key, value) => drop(view, path, key, value),
       stats: () => Object.assign({}, st),
       closeAll(view) { if (ed && (!view || ed.view === view)) { const e = ed; e.busy = false; ed = null; try { e.view.table.release(); e.host.remove(); } catch (_) {} } if (conflictEl && conflictEl._done) conflictEl._done("theirs"); },
       keyOf, inspect,

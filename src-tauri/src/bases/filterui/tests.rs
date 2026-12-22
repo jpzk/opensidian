@@ -40,6 +40,7 @@ fn first_filter(doc: &str) -> (String, String) {
 
 fn row(i: Item) -> Row { if let Item::Row(r) = i { r } else { panic!("not a row: {i:?}") } }
 
+/// BASES-UI-39 (= BASES-FMT-44): the operator list of every property type matches stock run10-ui.json
 #[test]
 fn bases_filterui_menus() {
     let ui = json(fx!("run10-ui.json"));
@@ -115,7 +116,8 @@ fn bases_filterui_operator_writes() {
     assert_eq!(seen.len(), 14 + 8 + 8 + 10 + 2 + 8, "every operator of every type pinned: {seen:?}");
 }
 
-/// the view filter of run9-filter-input.base and the stock editor's rows
+/// BASES-FMT-42: the view filter of run9-filter-input.base and the stock editor's rows (conjunction
+/// labels, expression → property/operator rows, unmappable → raw formula rows)
 #[test]
 fn bases_filterui_w17_rows() {
     let doc = semantic(fx!("run9-filter-input.base")).unwrap();
@@ -201,6 +203,7 @@ fn bases_filterui_shapes() {
     assert_eq!(expr_of(&Row::new("num", Op::Ge, Value::Num(-2.0))).unwrap(), "num >= -2");
     assert_eq!(expr_of(&Row::new("num", Op::Lt, Value::Num(1.5))).unwrap(), "num < 1.5");
     assert!(matches!(expr_of(&Row::new("num", Op::Lt, Value::Num(1e21))), Err(RowError::Invalid(_))));
+    // BASES-SEM-32 (write side): a typed value with `"` and `\` is escaped in the written expression
     assert_eq!(expr_of(&Row::new("str", Op::Is, Value::Str("a\"b\\".into()))).unwrap(), "str == \"a\\\"b\\\\\"");
     // lists of values
     let r = row(row_of("tags.containsAny(\"a\", \"b\")", &ty));

@@ -175,10 +175,49 @@
      ed blocks = t<token spans in the editor>. [chlkw:r.g.b] the computed colour of the first painted
      .token.keyword, [chlnorm:r.g.b] of the first block's plain code text; [chlxss:n] elements in any
      code block that the source text asked for (img/script/iframe/object/embed or an on* attribute);
-     [chlrc:x,y,w,h] the first painted keyword's rect. */
+     [chlrc:x,y,w,h] the first painted keyword's rect.
+     In the editor the [chlxss:] roots are the .cm-content children whose SOURCE line is a fenced-code
+     row (edRoots), not the whole .cm-content: a widget on a prose row is not code-block content (the
+     #610 fold-heading arrow on a heading row is padded by CM6 with a zero-width
+     <img class="cm-widgetBuffer">, which the whole-content count took for a fence leak). Every
+     element on a fence row still counts, a widget buffer included. */
   const vis = e => !!e && !e.closest(".vkeep") && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
   const rgb = c => { const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c || ""); return m ? m[1] + "." + m[2] + "." + m[3] : "-"; };
-  const xssIn = els => { let n = 0; for (const r of els) for (const e of r.querySelectorAll("*")) { if (/^(img|script|iframe|object|embed)$/i.test(e.tagName)) { n++; continue; } for (const a of e.attributes) if (/^on/i.test(a.name)) { n++; break; } } return n; };
+  const xssIn = els => { let n = 0; for (const r of els) for (const e of [r, ...r.querySelectorAll("*")]) { if (/^(img|script|iframe|object|embed)$/i.test(e.tagName)) { n++; continue; } for (const a of e.attributes) if (/^on/i.test(a.name)) { n++; break; } } return n; };
+  /* fenced-code rows (1-based) of doc, found LIBERALLY so a doubtful row counts as code: an opener
+     at any indent, after a quote marker or a list marker, with any info string; the block runs to
+     the first closer (same char, at least as long, nothing after it) or to the END of the note when
+     unclosed. Delimiter rows included. */
+  const FENCE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/;
+  const codeRows = doc => {
+    const rows = new Set();
+    let open = "";
+    for (let i = 1; i <= doc.lines; i++) {
+      const m = FENCE.exec(doc.line(i).text);
+      if (open) {
+        rows.add(i);
+        if (m && m[1][0] === open[0] && m[1].length >= open.length && !m[2].trim()) open = "";
+      } else if (m) { open = m[1]; rows.add(i); }
+    }
+    return rows;
+  };
+  // the editor's [chlxss:] roots: each top-level child of the content DOM (a line or a block widget)
+  // whose source line is a code row. Fails CLOSED: no view, or a child that does not map to a
+  // position, keeps the old whole-content root / counts that child.
+  const edRoots = ed => {
+    const ct = ed.querySelector(".cm-content");
+    if (!ct) return [];
+    let v = null;
+    try { v = typeof CMv !== "undefined" && CMv.EditorView ? CMv.EditorView.findFromDOM(ed) : null; } catch (_) { v = null; }
+    if (!v || v.contentDOM !== ct) return [ct];
+    const doc = v.state.doc, rows = codeRows(doc), out = [];
+    for (const k of ct.children) {
+      let ln = 0;
+      try { ln = doc.lineAt(v.posAtDOM(k, 0)).number; } catch (_) { ln = 0; }
+      if (!ln || rows.has(ln)) out.push(k);
+    }
+    return out;
+  };
   function tok() {
     const Pn = document.querySelector("#main .pane.focused") || document.querySelector("#main .pane");
     if (!Pn) return "";
@@ -197,7 +236,7 @@
     } else {
       const ed = [...Pn.querySelectorAll(".cm-editor")].find(vis);
       if (!ed) return " [chl:-|P" + np + "|]";
-      roots = [...ed.querySelectorAll(".cm-content")];
+      roots = edRoots(ed);
       out = "ed|P" + np + "|t" + ed.querySelectorAll(".cm-content .token").length;
       kw = [...ed.querySelectorAll(".cm-content .token.keyword")].find(vis);
     }

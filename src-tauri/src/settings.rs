@@ -70,6 +70,9 @@ const BACKED: &[(&str, &str, &str)] = &[
     // key, default off). main.rs reads it on every reading render and writes it
     // by merge (strict_line_breaks / set_strict_line_breaks); APP_KEYS below.
     ("editor", "Strict line breaks", "strictLineBreaks"),
+    // issue #657: Editor > Advanced "Vim key bindings", the VAULT's app.json "vimMode"
+    // (main.rs vim_mode / set_vim_mode, absent = off); live on every editor via ui/main.js vimCtl.
+    ("editor", "Vim key bindings", "vimMode"),
     // goal fold-heading (RECON R4): Editor > Display "Fold heading", the VAULT's app.json
     // "foldHeading" (main.rs fold_heading_in / set_fold_heading, absent = ON). "Fold indent"
     // one row below stays keyless (operator: only the fold heading); APP_KEYS below.
@@ -117,7 +120,7 @@ const BACKED: &[(&str, &str, &str)] = &[
 /// Keys that back a settings row and live in the VAULT's .obsidian/app.json,
 /// read and merge-written by main.rs (app_bool_in / set_app_bool_in).
 /// `app_keys_are_all_touched_by_main` pins this list to the source.
-pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument", "foldHeading"];
+pub const APP_KEYS: &[&str] = &["strictLineBreaks", "propertiesInDocument", "foldHeading", "vimMode"];
 
 /// Keys that back a settings row but live in the VAULT's .obsidian/appearance.json
 /// (Obsidian's file, byte-wise round-trip — src-tauri/src/themefs.rs), not in
@@ -655,6 +658,12 @@ fn core_from_array(a: &[serde_json::Value]) -> serde_json::Value {
     serde_json::Value::Object(o)
 }
 
+/// goal defaults-off: a core plugin switch as the vault states it — on ONLY when core-plugins.json says true (an
+/// absent file / key, a legacy array without the id, an unreadable file = off). Used where Rust acts on its own.
+pub fn core_switch_on(root: &std::path::Path, key: &str) -> bool {
+    vcfg_load(root, CORE_REL).ok().and_then(|v| v.get(key).and_then(serde_json::Value::as_bool)) == Some(true)
+}
+
 /// the whole file as an object; absent / empty = {}; a legacy core-plugins.json array = core_from_array;
 /// unparsable / any other non-object = Err (never replaced)
 fn vcfg_load(root: &std::path::Path, rel: &str) -> Result<serde_json::Value, String> {
@@ -820,7 +829,21 @@ mod tests {
         // 20 -> 21 on Linux, 19 -> 20 elsewhere (issue #643): Appearance > "Base color scheme" is live
         // on ~/.opensidian.json "theme" (Adapt to system / Light / Dark). Recorded in
         // /workspace/goal/i643/progress.md.
-        assert_eq!(enabled, 20 + WC_ROW, "enabled-row count changed — say why in progress.md (R30)");
+        // 21 -> 22 on Linux, 20 -> 21 elsewhere (issue #657): Editor > Advanced "Vim key bindings" is
+        // live on app.json vimMode (default off). Recorded in /workspace/goal/vim-657/progress.md.
+        assert_eq!(enabled, 21 + WC_ROW,"enabled-row count changed — say why in progress.md (R30)");
+    }
+
+    /// issue #657: Editor > Advanced "Vim key bindings" is live on app.json vimMode (toggle, default
+    /// off) through ui/main.js vimCtl
+    #[test]
+    fn vim_key_bindings_row_is_live_on_app_json_vim_mode() {
+        let r = rows().iter().find(|r| r.tab == "editor" && r.label == "Vim key bindings").expect("no Vim key bindings row");
+        assert_eq!((r.section, r.control, r.default_shown, r.key, r.enabled), (Some("Advanced"), Control::Toggle, "off", Some("vimMode"), true));
+        assert!(APP_KEYS.contains(&"vimMode"));
+        let ui = include_str!("../../ui/main.js");
+        assert!(ui.contains("if (r.key === \"vimMode\") return vimCtl();"), "the row's control is the live vimCtl toggle");
+        assert!(ui.contains("inv(\"set_vim_mode\", { on: want })") && ui.contains("Ed.setVim(vimOn)"), "vimCtl writes app.json and switches every view live");
     }
 
     /// issue #643: Appearance > "Base color scheme" is live (no longer an inert "Adapt to system"

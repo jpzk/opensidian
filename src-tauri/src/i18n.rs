@@ -659,6 +659,41 @@ mod tests {
             assert!(!js.contains(t), "ui/agent.js calls {t}");
         }
     }
+    /* agent-core: the Agent sidebar (ui/agentchat.js) and Settings › Agent (ui/agentchat-settings.js)
+       paint every string through tr("agc-…" / "acs-…" / "agent-…", English): each id is in en (so, by
+       the key-set test, in every locale) and a plain literal fallback equals the en message. The
+       Core plugins row (ui/plugins/settings.js) is named through agc-nav / agc-core-desc. */
+    #[test]
+    fn agent_chat_strings_are_extracted() {
+        let args: &[(&str, &str)] = &[("n", "N"), ("error", "E"), ("name", "N"), ("v", "V"), ("path", "P"), ("date", "D"), ("vault", "V"), ("text", "T")];
+        let (mut n, mut bad) = (0, vec![]);
+        for (file, js) in [("agentchat.js", include_str!("../../ui/agentchat.js")), ("agentchat-settings.js", include_str!("../../ui/agentchat-settings.js"))] {
+            for pre in ["agc-", "acs-", "agent-"] {
+                for part in js.split(&format!("tr(\"{pre}")).skip(1) {
+                    let Some((id, tail)) = part.split_once('"') else { continue };
+                    let id = format!("{pre}{id}");
+                    n += 1;
+                    let Some(want) = en(&id, &[]).or_else(|| format_in("en", &id, args)) else {
+                        bad.push(format!("{file} {id}: not in en"));
+                        continue;
+                    };
+                    if let Some(lit) = tail.strip_prefix(", \"") {
+                        if let Some((f, rest)) = lit.split_once('"') {
+                            if rest.starts_with(')') && !f.contains('\\') && f != want {
+                                bad.push(format!("{file} {id}: {f:?} != {want:?}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(n > 80, "only {n} strings found in the Agent UI");
+        assert!(bad.is_empty(), "{bad:?}");
+        let nav = include_str!("../../ui/plugins/settings.js");
+        assert!(nav.contains("I18N.tk(\"agc-nav\", \"Agent\")") && en("agc-nav", &[]).as_deref() == Some("Agent"));
+        let desc = en("agc-core-desc", &[]).expect("agc-core-desc in en");
+        assert!(nav.contains(&format!("\"agent-chat\": [\"Agent\", \"{desc}\"]")), "CORE_DESC agent-chat must be the en text");
+    }
     #[test]
     fn base_color_scheme_options_are_in_every_locale_and_match_the_english_fallback() {
         // #643: ui/main.js baseSchemeLabel -> I18N.tk("set-appearance-base-color-scheme-o-<k>", <English>)
@@ -1012,6 +1047,7 @@ mod tests {
         let srcs = [
             include_str!("../../ui/plugins/bases.js"),
             include_str!("../../ui/plugins/bases-table.js"),
+            include_str!("../../ui/plugins/bases-kanban.js"),
             include_str!("../../ui/plugins/bases-toolbar.js"),
             include_str!("../../ui/plugins/bases-cells.js"),
             include_str!("../../ui/plugins/settings.js"),
@@ -1201,6 +1237,25 @@ mod tests {
             ("bases-cell-empty", "Empty", &[], "tx(\"bases-cell-empty\", \"Empty\""),
             // P5: embeds (ui/plugins/bases.js, BASES-UI-33)
             ("bases-edit-block", "Edit this block", &[], "tx(\"bases-edit-block\", \"Edit this block\""),
+            // P5a: the Kanban board (ui/plugins/bases-kanban.js, bases.js)
+            ("bases-kanban-create", "Create new note", &[], "tx(\"bases-kanban-create\", \"Create new note\""),
+            ("bases-kanban-new", "New", &[], "tx(\"bases-kanban-new\", \"New\""),
+            ("bases-kanban-add-columns", "Add columns", &[], "tx(\"bases-kanban-add-columns\", \"Add columns\""),
+            ("bases-kanban-add-columns-text", "Choose a property to group by.", &[], "tx(\"bases-kanban-add-columns-text\", \"Choose a property to group by.\""),
+            ("bases-kanban-choose-property", "Choose property", &[], "tx(\"bases-kanban-choose-property\", \"Choose property\""),
+            ("bases-kanban-no-columns", "No columns", &[], "tx(\"bases-kanban-no-columns\", \"No columns\""),
+            ("bases-kanban-no-columns-text", "Select groups to show as columns.", &[], "tx(\"bases-kanban-no-columns-text\", \"Select groups to show as columns.\""),
+            ("bases-kanban-edit-groups", "Edit groups...", &[], "tx(\"bases-kanban-edit-groups\", \"Edit groups...\""),
+            ("bases-kanban-more", "{ $count } more", &["count"], "tx(\"bases-kanban-more\", c.more + \" more\", { count: String(c.more) })"),
+            ("bases-kanban-blank", "(empty)", &[], "tx(\"bases-kanban-blank\", \"(empty)\""),
+            ("bases-kanban-lifted", "Picked up { $name }. Left and Right choose a column, Enter drops, Escape cancels.", &["name"], "tx(\"bases-kanban-lifted\", \"Picked up \" + stem(path) + \". Left and Right choose a column, Enter drops, Escape cancels.\", { name: stem(path) })"),
+            ("bases-kanban-lift-cancel", "Move cancelled", &[], "tx(\"bases-kanban-lift-cancel\", \"Move cancelled\""),
+            ("bases-kanban-move-title", "Move note", &[], "tx(\"bases-kanban-move-title\", \"Move note\""),
+            ("bases-kanban-move-text", "Move \"{ $name }\" to \"{ $folder }\"?", &["name", "folder"], "tx(\"bases-kanban-move-text\", \"Move \\\"\" + name + \"\\\" to \\\"\" + folder + \"\\\"?\", { name, folder })"),
+            ("bases-kanban-move", "Move", &[], "tx(\"bases-kanban-move\", \"Move\""),
+            ("bases-kanban-cancel", "Cancel", &[], "tx(\"bases-kanban-cancel\", \"Cancel\""),
+            ("bases-kanban-derived", "These columns come from a computed property; moving a card changes nothing.", &[], "tx(\"bases-kanban-derived\", \"These columns come from a computed property; moving a card changes nothing.\""),
+            ("bases-kanban-not-note", "Only notes can be moved between columns.", &[], "tx(\"bases-kanban-not-note\", \"Only notes can be moved between columns.\""),
         ];
         let en_src = ftl("en").unwrap();
         let en_keys = keys(en_src).unwrap();

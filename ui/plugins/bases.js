@@ -50,19 +50,21 @@
     ["search", "bases-toolbar-search", "Search", "search"],
     ["new", "bases-toolbar-new-item-menu", "New", "plus"],
   ];
+  /* goal bases-p7 (E2E-3): the --bases-* custom properties stock publishes (recon ui/data/ui-f-vars-{light,dark}.json) */
+  const BASES_VAR_NAMES = ["--bases-cards-background", "--bases-cards-border-width", "--bases-cards-container-background", "--bases-cards-corner-shape", "--bases-cards-cover-background", "--bases-cards-font-size", "--bases-cards-line-height", "--bases-cards-radius", "--bases-cards-scale", "--bases-cards-shadow-hover", "--bases-cards-shadow", "--bases-embed-border-color", "--bases-embed-border-radius", "--bases-embed-border-width", "--bases-filter-input-background", "--bases-filter-menu-width", "--bases-group-heading-property-color", "--bases-group-heading-property-display", "--bases-group-heading-property-size", "--bases-group-heading-property-weight", "--bases-group-heading-value-size", "--bases-group-heading-value-weight", "--bases-header-border-width", "--bases-header-height", "--bases-header-padding-end", "--bases-header-padding-start", "--bases-table-border-color", "--bases-table-cell-background-active", "--bases-table-cell-background-disabled", "--bases-table-cell-background-selected", "--bases-table-cell-edge-padding", "--bases-table-cell-radius-active", "--bases-table-cell-radius-focus", "--bases-table-cell-shadow-active", "--bases-table-cell-shadow-focus", "--bases-table-column-border-width", "--bases-table-column-max-width", "--bases-table-column-min-width", "--bases-table-container-border-radius", "--bases-table-container-border-width", "--bases-table-font-size", "--bases-table-group-background", "--bases-table-group-gap", "--bases-table-header-background-hover", "--bases-table-header-background", "--bases-table-header-color", "--bases-table-header-icon-display", "--bases-table-header-sort-mask", "--bases-table-header-weight", "--bases-table-row-background-hover", "--bases-table-row-border-width", "--bases-table-row-height", "--bases-table-summary-background-hover", "--bases-table-summary-background", "--bases-toolbar-badge-display", "--bases-toolbar-label-display", "--bases-view-padding"];
 
   function basesFactory(deps) {
     const { X, app } = deps;
     const T = deps.table || window.__osBasesTable;
     const inv = deps.inv;
     /* P5 renderers (goal bases-p5); absent = every view renders as a table */
-    const RENDER = { cards: deps.cards || window.__osBasesCards || null, list: deps.list || window.__osBasesList || null };
+    const RENDER = { cards: deps.cards || window.__osBasesCards || null, list: deps.list || window.__osBasesList || null, kanban: deps.kanban || window.__osBasesKanban || null };
     const changed = () => { if (typeof deps.changed === "function") try { deps.changed(); } catch (_) {} };
     const views = new Set();
     const icon = n => (typeof deps.icon === "function" ? deps.icon(n) : "");
     /* P3 toolbar editors (bases-toolbar.js); absent = the P2 read-only toolbar */
     const TBF = deps.toolbar || window.__osBasesToolbar;
-    const tbx = TBF && typeof TBF.create === "function" ? TBF.create({ inv, tx, icon, newFolder: deps.newFolder, created: deps.created }) : null;
+    const tbx = TBF && typeof TBF.create === "function" ? TBF.create({ inv, tx, icon, newFolder: deps.newFolder, created: deps.created, exists: p => { try { return typeof deps.fileOf === "function" && !!deps.fileOf(p); } catch (_) { return false; } } }) : null;
     /* P4 cell editing (bases-cells.js, goal bases-p4); absent = the read-only P3 table. The view only exists while Bases is on */
     const CF = deps.cells || window.__osBasesCells;
     const cellx = CF && typeof CF.create === "function" ? CF.create({
@@ -120,7 +122,18 @@
           edit: cellx ? cellx.hook(this) : null,
           editMoved: () => { if (cellx) cellx.moved(); },
           scroller: e && e.scroller || null,   // an embed: the note scroller (BASES-UI-35)
+          icon, changed,
+          // goal bases-p5a: the board's gestures; every write is done here (bases-kanban.js never writes)
+          kanban: {
+            drop: (path, from, to) => this.kanbanDrop(path, from, to),
+            moveColumn: (key, at, shown) => this.kanbanMoveColumn(key, at, shown),
+            newNote: (col, anchor) => { if (tbx && tbx.newItem && this.handle) tbx.newItem(this, anchor, col); },
+            chooseProperty: () => { if (tbx && this.tbItems && this.tbItems.group) tbx.onItem(this, "group", this.tbItems.group); },
+            undo: () => this.kanbanUndo(),
+          },
         });
+        this.kundo = [];    // the board's undo stack: {k: "cell"} (cellx holds the span) | {k: "move", from, to}
+        this.kst = { writes: 0, zero: 0, moves: 0, undos: 0, refused: 0, none: 0, cols: 0, last: "-" };
         this.buildToolbar();
         /* BASES-UI-18: right-click on a column header opens the header menu (cells: no menu here, P4) */
         this.tableHost.addEventListener("contextmenu", e => {
@@ -132,16 +145,128 @@
         views.add(this);
       }
       /* goal bases-p5: the renderer follows the view's type — table (bases-table.js), cards (bases-cards.js),
-         list (bases-list.js). kanban (P5a) still renders as a table. Returns true when the renderer was replaced
+         list (bases-list.js), kanban (bases-kanban.js, goal bases-p5a). Returns true when the renderer was replaced
          (the caller then sets a fresh result instead of refreshing) */
       useKind(type) {
-        const k = type === "cards" && RENDER.cards ? "cards" : type === "list" && RENDER.list ? "list" : "table";
+        const k = type === "cards" && RENDER.cards ? "cards" : type === "list" && RENDER.list ? "list" : type === "kanban" && RENDER.kanban ? "kanban" : "table";
         if (k === this.kind) return false;
         if (cellx) cellx.closeAll(this);
         try { this.table.destroy(); } catch (_) {}
         this.kind = k;
-        this.table = (k === "cards" ? RENDER.cards : k === "list" ? RENDER.list : T).create(this.tableHost, this.rOpts);
+        this.table = (k === "cards" ? RENDER.cards : k === "list" ? RENDER.list : k === "kanban" ? RENDER.kanban : T).create(this.tableHost, this.rOpts);
         return true;
+      }
+      /* ---------------------------------------------------------------- Kanban writes (goal bases-p5a)
+         card drop (UI-52): q.kanban.drop says what it writes —
+           set  = the groupBy key of that one note through the P4 cell path (BASES-SEM-27; None column = key removed)
+           move = groupBy file.folder: the FILE moves into the column's folder through the app's rename path
+                  (move_note: vaultfs, inside the vault, no symlink follow, O_EXCL so an existing name is refused;
+                  links per the existing consent rules), after a confirm prompt naming both (BASES-SEM-28)
+           none = a derived key (formula / other file.*): nothing is written, columns unchanged (BASES-SEM-28)
+         Ctrl+Z on the board undoes the newest drop (a move goes back the same way). */
+      async kanbanDrop(path, from, to) {
+        const k = this.q && this.q.kanban, s = this.kst;
+        if (!k || !from || !to) return;
+        const md = /\.md$/i.test(String(path));
+        if (k.drop === "set") {
+          if (!cellx || !md) { s.refused++; s.last = "refused"; if (!md && typeof deps.notice === "function") deps.notice(tx("bases-kanban-not-note", "Only notes can be moved between columns.")); changed(); return; }
+          const out = await cellx.drop(this, path, k.key, to.value === undefined ? null : to.value);
+          if (out === "ok") { s.writes++; this.kundo.push({ k: "cell" }); }
+          else if (out === "zero") s.zero++;
+          else s.refused++;
+          s.last = out; changed();
+          return;
+        }
+        if (k.drop === "move") {
+          if (!md) { s.refused++; s.last = "refused"; if (typeof deps.notice === "function") deps.notice(tx("bases-kanban-not-note", "Only notes can be moved between columns.")); changed(); return; }
+          const folder = String(to.value == null ? "" : to.value).replace(/^\/+|\/+$/g, "");
+          const old = String(path).replace(/\.md$/i, ""), base = old.split("/").pop();
+          const nn = folder ? folder + "/" + base : base;
+          if (nn === old) { s.zero++; s.last = "zero"; changed(); return; }
+          const ok = await this.confirmMove(base, folder || "/");
+          if (!ok) { s.zero++; s.last = "cancel"; changed(); return; }
+          const done = typeof deps.rename === "function" ? await deps.rename(old, nn) : false;
+          if (done) { s.moves++; s.last = "move"; this.kundo.push({ k: "move", from: nn, to: old }); }
+          else { s.refused++; s.last = "refused"; }
+          changed(); touched();
+          return;
+        }
+        s.none++; s.last = "none";
+        if (typeof deps.notice === "function") deps.notice(tx("bases-kanban-derived", "These columns come from a computed property; moving a card changes nothing."));
+        changed();
+      }
+      async kanbanUndo() {
+        const u = this.kundo.pop(), s = this.kst;
+        if (!u) return false;
+        let ok = false;
+        if (u.k === "cell") ok = !!(cellx && await cellx.undo(this));
+        else if (typeof deps.rename === "function") { ok = !!await deps.rename(u.from, u.to); touched(); }
+        if (ok) { s.undos++; s.last = "undo"; }
+        changed();
+        return ok;
+      }
+      /* column drag (UI-52, SEM-29): the view's groupOrder through the D-3 writer (bases_edit moveGroup: comments,
+         unknown keys and order kept; seeded from the shown columns when the view has none) */
+      async kanbanMoveColumn(key, at, shown) {
+        if (!tbx || !this.q) return;
+        const op = { kind: "moveGroup", view: { index: this.q.viewIx, name: this.q.view }, key, shown };
+        if (at && Object.prototype.hasOwnProperty.call(at, "before")) op.before = at.before;
+        const ok = await tbx.write(this, op);
+        if (ok) { this.kst.cols++; this.kst.last = "column"; }
+        changed();
+      }
+      /* KD-2: the folder drop asks first (Move / Cancel; Escape or a click outside = Cancel) */
+      confirmMove(name, folder) {
+        return new Promise(res => {
+          if (this.moveAsk) this.moveAsk(false);
+          const wrap = el("div", "modal-container bases-kanban-move mod-dim");
+          const bg = el("div", "modal-bg"), m = el("div", "modal");
+          m.appendChild(el("div", "modal-title", tx("bases-kanban-move-title", "Move note")));
+          m.appendChild(el("div", "modal-content", tx("bases-kanban-move-text", "Move \"" + name + "\" to \"" + folder + "\"?", { name, folder })));
+          const bc = el("div", "modal-button-container");
+          const yes = el("button", "mod-cta", tx("bases-kanban-move", "Move"));
+          const no = el("button", "mod-cancel", tx("bases-kanban-cancel", "Cancel"));
+          bc.append(yes, no); m.appendChild(bc); wrap.append(bg, m);
+          let over = false;
+          const done = v => { if (over) return; over = true; if (this.moveAsk === done) this.moveAsk = null; wrap.remove(); res(v); changed(); };
+          this.moveAsk = done;
+          yes.addEventListener("click", e => { e.stopPropagation(); done(true); });
+          no.addEventListener("click", e => { e.stopPropagation(); done(false); });
+          bg.addEventListener("click", () => done(false));
+          wrap.addEventListener("mousedown", e => e.stopPropagation());
+          wrap.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); done(false); } });
+          document.body.appendChild(wrap);
+          try { yes.focus(); } catch (_) {}
+          changed();
+        });
+      }
+      /* harness probe (phases basesui kanban-* / baseslive kanban-* / basessec drop-*), one token per open board:
+         [bkb:<path>|st=<columns|nogroupby|nocolumns>|dk=<set|move|none>|c=<label>:<count>@<header x,y>;..|k=<card>@<column ix>@<x,y>;..
+              |cr=<column ix>@<header + x,y>;..|nw=<column ix>@<New x,y>;..|ph=<placeholder button x,y or ->|lf=<lifted card>@<target ix> or -
+              |dg=<pointer drag kind:ix>target or -|mv=<move prompt: move x,y>/<cancel x,y> or -|n=<writes>/<zero>/<moves>/<undos>/<refused>/<none>/<column writes>|last=<last>] */
+      censusKb() {
+        if (this.kind !== "kanban" || !this.path || !this.table.board) return "";
+        const nm = v => String(v == null ? "-" : v).replace(/[\[\]|;,@:\s]+/g, "_");
+        const at = e => { if (!e || typeof e.getBoundingClientRect !== "function") return ""; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2) : ""; };
+        const k = this.q && this.q.kanban || {}, b = this.table.board(), ks = this.table.kstats();
+        const c = [], cards = [], cr = [], nw = [];
+        b.cols.forEach((ce, i) => {
+          const d = b.data[i] || {};
+          const h = ce.querySelector(".bases-kanban-column-header");
+          c.push(nm(d.label === "" ? "(blank)" : d.label) + ":" + (d.count || 0) + "@" + (at(h) || "-"));
+          const p = at(ce.querySelector(".bases-kanban-column-create")); if (p) cr.push(i + "@" + p);
+          const f = at(ce.querySelector(".bases-kanban-column-footer .text-icon-button")); if (f) nw.push(i + "@" + f);
+          for (const n of ce.querySelectorAll(".bases-kanban-card")) { if (cards.length >= 80) break; const pc = at(n); if (pc) cards.push(nm(String(n.dataset.path).split("/").pop().replace(/\.md$/i, "")) + "@" + i + "@" + pc); }
+        });
+        const ph = at(this.contentEl.querySelector(".bases-kanban-placeholder .text-icon-button")) || "-";
+        let mv = "-";
+        const mp = typeof document !== "undefined" && document.querySelector ? document.querySelector(".bases-kanban-move") : null;
+        if (mp) { const bs = mp.querySelectorAll("button"); if (bs.length >= 2) mv = at(bs[0]) + "/" + at(bs[1]); }
+        const s = this.kst;
+        return "[bkb:" + nm(this.path) + "|st=" + nm(k.state) + "|dk=" + nm(k.drop) + "|c=" + c.join(";") + "|k=" + cards.join(";") + "|cr=" + cr.join(";") + "|nw=" + nw.join(";") +
+          "|ph=" + ph + "|lf=" + (ks.lift ? nm(String(ks.lift.path).split("/").pop().replace(/\.md$/i, "")) + "@" + ks.lift.target : "-") +
+          "|dg=" + (ks.drag ? ks.drag.kind + ":" + ks.drag.ix + ">" + ks.drag.target : "-") + "|mv=" + mv +
+          "|n=" + [s.writes, s.zero, s.moves, s.undos, s.refused, s.none, s.cols].join("/") + "|last=" + nm(s.last) + "]";
       }
       /* the formula editor panel (UI-42) for formula `name` */
       editFormula(name) { if (tbx) tbx.editFormula(this, name); }
@@ -354,6 +479,33 @@
           "," + (this.firstMs === null ? -1 : this.firstMs) + "," + (this.err ? "err" : "ok") + "," + (this.reapplied || 0) + "," + (this.notice ? "miss" : "-") + "]" +
           " " + (() => { try { return this.censusX(s, clean); } catch (e) { return "[bsx:" + clean(this.path) + "|err=" + clean(e && e.message) + "]"; } })();
       }
+      /* goal bases-p7, harness phase basestheme (E2E-3 parity, BASES-UI-37/38), one token per open base leaf:
+         [bvar:<path>|th=<light|dark>|vw=<name>=<value>;..|tb=<name>=<value>;..|nw=<toolbar h>/<shown labels>/<view scrollW>/<view clientW>/<inner W>|mr=<open toolbar menu x,y,w,h or ->|tr=<toolbar x,y,w,h>|vr=<view x,w,offsetW,clientW,parent x,w>]
+         vw = the computed --bases-* custom properties of .bases-view (the 57 names stock publishes, recon ui-f-vars-*.json);
+         tb = only the names whose value on .bases-toolbar differs from vw (stock: view padding, embed border width);
+         nw = narrow-window layout (UI-38): toolbar height, the item kinds whose text label is displayed, horizontal scroll.
+         Values: '[ ] | ; , whitespace' -> '_' (the harness normalises stock values the same way). */
+      censusVars() {
+        if (this.isEmbed || !this.path || !this.contentEl) return "";
+        const vw = this.contentEl.querySelector(".bases-view"), tb = this.toolbar;
+        if (!vw || !tb || typeof getComputedStyle !== "function") return "";
+        const nm = v => String(v == null ? "-" : v).trim().replace(/[\[\]|;,\s]+/g, "_");
+        const a = getComputedStyle(vw), b = getComputedStyle(tb);
+        const V = [], T = [];
+        for (const n of BASES_VAR_NAMES) {
+          const x = nm(a.getPropertyValue(n)), y = nm(b.getPropertyValue(n));
+          V.push(n + "=" + x); if (y !== x) T.push(n + "=" + y);
+        }
+        const lab = [...tb.querySelectorAll(".bases-toolbar-item")].filter(i => {
+          const l = i.querySelector(".text-button-label"); return l && getComputedStyle(l).display !== "none" && l.getBoundingClientRect().width > 0;
+        }).map(i => ([...i.classList].find(c => c !== "bases-toolbar-item") || "item").replace(/^bases-toolbar-/, ""));
+        const th = document.body.classList.contains("theme-dark") ? "dark" : document.body.classList.contains("theme-light") ? "light" : "-";
+        return "[bvar:" + nm(this.path) + "|th=" + th + "|vw=" + V.join(";") + "|tb=" + T.join(";") +
+          "|nw=" + Math.round(tb.getBoundingClientRect().height) + "/" + (lab.join("+") || "-") + "/" + vw.scrollWidth + "/" + vw.clientWidth + "/" + innerWidth +
+          "|mr=" + (m => { if (!m) return "-"; const r = m.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(","); })([...document.querySelectorAll(".menu.bases-toolbar-menu")].find(m => m.getClientRects().length > 0)) +
+          "|tr=" + (r => [r.x, r.y, r.width, r.height].map(Math.round).join(","))(tb.getBoundingClientRect()) +
+          "|vr=" + (r => { const p = (vw.parentElement || vw).getBoundingClientRect(); return [r.x, r.width, vw.offsetWidth, vw.clientWidth, p.x, p.width].map(Math.round).join(","); })(vw.getBoundingClientRect()) + "]";
+      }
       /* harness probe (phases basesui / baseslive / basessec / basesperf), one token per open base:
          [bsx:<path>|fr=<n>/<p95>/<max>/<frames over 50 ms>|img=<remote src>/<all img>|ph=<remote>/<outside>/<scheme>/<missing>
               |d2=<script>/<iframe>/<on* attrs>/<javascript: urls>|rows=<visible row names ; separated>|top=<scrollTop>
@@ -479,6 +631,7 @@
         views.delete(this);
         if (cellx) cellx.closeAll(this);
         if (tbx) tbx.closeMenu();
+        if (this.moveAsk) this.moveAsk(false);
         if (this.searchRow) { this.searchRow.remove(); this.searchRow = null; }
         this.seq++;
         if (this.handle) { const h = this.handle; this.handle = null; try { await inv("bases_close", { handle: h }); } catch (_) {} }
@@ -714,6 +867,8 @@
       for (const v of views) { const c = v.census(); if (c) t += " " + c; }
       for (const v of views) { try { const g = v.censusG && v.censusG(); if (g) t += " " + g; } catch (_) {} }
       for (const v of views) { try { const g = v.censusC && v.censusC(); if (g) t += " " + g; } catch (_) {} }
+      for (const v of views) { try { const g = v.censusKb && v.censusKb(); if (g) t += " " + g; } catch (e) { t += " [bkb:err=" + String(e && e.message).replace(/[\[\]|,\s]+/g, "_") + "]"; } }
+      for (const v of views) { try { const g = v.censusVars && v.censusVars(); if (g) t += " " + g; } catch (e) { t += " [bvar:err=" + String(e && e.message).replace(/[\[\]|,\s]+/g, "_") + "]"; } }
       // goal bases-p5: the cards / list layout token of each open base leaf (embeds carry the same fields in [bemb:])
       for (const v of views) { if (v.isEmbed || !v.path) continue; try { t += " [bsk:" + String(v.path).replace(/[\[\]|,\s]+/g, "_") + "|" + v.censusK() + "]"; } catch (e) { t += " [bsk:err]"; } }
       return t;
