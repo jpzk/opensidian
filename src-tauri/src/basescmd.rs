@@ -242,6 +242,18 @@ struct State {
     next: u64,
 }
 
+/// Test isolation (goal merge-648): `State.snaps` is process-wide and cleared whenever a new
+/// root would exceed SNAPS_MAX, and bases_scroll_survives_snapshot_eviction clears it on purpose.
+/// The unit tests run in parallel threads and each opens its own vault, so a clear could land
+/// between two calls of another test and reset its generation (seen in a merged-head gate:
+/// bases_live_folder_rename_and_back, w2 rebuilt at basescmd.rs warm-once assert). Every test that
+/// touches the snapshot state holds this lock, so each one sees only its own evictions.
+#[cfg(test)]
+pub(crate) fn test_iso() -> std::sync::MutexGuard<'static, ()> {
+    static M: Mutex<()> = Mutex::new(());
+    M.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn state() -> &'static Mutex<State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
     S.get_or_init(|| Mutex::new(State { next: 1, ..Default::default() }))
@@ -764,7 +776,64 @@ pub fn query(root: &Path, a: &Ask) -> Result<J, String> {
     j["gen"] = json!(gen);
     j["ms"] = json!((t0.elapsed().as_secs_f64() * 1000.0).round());
     j["error"] = J::Null;
+    if def.views[view_ix].kind == "kanban" {
+        let (k, n) = kanban_json(r, keep, &def.views[view_ix], a.remote_ok);
+        // BASES-UI-53: the count is the rows in VISIBLE columns (all rows without groupBy)
+        j["count"] = json!(n);
+        j["countText"] = json!(count_text(n));
+        j["kanban"] = k;
+    }
     Ok(j)
+}
+
+/// cards shown per column; the rest is counted (`more`) — a board is not virtualised
+const KANBAN_CARDS_MAX: usize = 500;
+
+/// the Kanban board of the cached result (goal bases-p5a, SPEC §2.7a): built by
+/// bases::kanban from `Rendered::groups`, restricted to the rows the search keeps.
+/// `drop` = what a card drop does (BASES-SEM-27/28): "set" the frontmatter `key`
+/// (remove it for the None column), "move" the file (file.folder), "none" (derived key).
+fn kanban_json(r: &Rendered, keep: &[usize], view: &opensidian_lib::bases::schema::View, remote_ok: bool) -> (J, usize) {
+    use opensidian_lib::bases::kanban::{self, Board, DropKind};
+    let mut rows: HashMap<&str, &Vec<String>> = HashMap::new();
+    for &i in keep {
+        if let Some(Line::Row(p, c)) = r.lines.get(i) {
+            rows.insert(p.as_str(), c);
+        }
+    }
+    let card = |p: &str| -> Option<J> {
+        let c = rows.get(p)?;
+        let kinds = r.kinds.get(p);
+        Some(json!({"path": p, "cells": c.iter().enumerate().map(|(ci, t)| cell_json(t, kinds.and_then(|k| k.get(ci)), remote_ok)).collect::<Vec<_>>()}))
+    };
+    let prop = view.group_by.as_ref().map(|g| g.property.clone());
+    let kind = prop.as_deref().map(kanban::drop_kind).unwrap_or(DropKind::None);
+    let drop = match kind { DropKind::SetKey => "set", DropKind::Move => "move", DropKind::None => "none" };
+    let key = prop.as_deref().filter(|_| kind == DropKind::SetKey).map(|p| p.strip_prefix("note.").unwrap_or(p).to_string());
+    let b = kanban::board(view, r);
+    let (state, cols, n) = match &b {
+        Board::NoGroupBy => ("nogroupby", Vec::new(), rows.len()),
+        Board::NoColumns => ("nocolumns", Vec::new(), 0),
+        Board::Columns(cs) => {
+            let mut n = 0;
+            let cols: Vec<J> = cs.iter().map(|c| {
+                let cards: Vec<J> = c.rows.iter().filter_map(|p| card(p)).collect();
+                n += cards.len();
+                let total = cards.len();
+                let cards: Vec<J> = cards.into_iter().take(KANBAN_CARDS_MAX).collect();
+                json!({
+                    "key": c.key,
+                    "label": c.label,
+                    "value": serde_json::from_str::<J>(&c.value).unwrap_or(J::Null),
+                    "count": total,
+                    "more": total - cards.len(),
+                    "cards": cards,
+                })
+            }).collect();
+            ("columns", cols, n)
+        }
+    };
+    (json!({"state": state, "prop": prop, "key": key, "drop": drop, "columns": cols}), n)
 }
 
 
@@ -794,6 +863,7 @@ mod tests {
     #[test]
     #[ignore]
     fn bases_perf_stages() {
+        let _iso = crate::basescmd::test_iso();
         use std::time::Instant;
         let d = vault("perf");
         let fold = ["Projects", "People", "Journal", "Reading", "Archive/Old"];
@@ -844,6 +914,7 @@ mod tests {
     }
     #[test]
     fn bases_query_windowed_rows_and_cell_models() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("win");
         for i in 0..120 {
             fs::write(d.join(format!("n{i:03}.md")), format!("---\nnum: {i}\ndone: {}\ntags: [a, b]\nday: 2024-01-31\n---\n", i % 2 == 0)).unwrap();
@@ -878,6 +949,7 @@ mod tests {
 
     #[test]
     fn bases_missing_view_falls_back_to_first() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("ui58");
         fs::write(d.join("a.md"), "").unwrap();
         fs::write(d.join("v.base"), "views:\n  - type: table\n    name: One\n").unwrap();
@@ -889,6 +961,7 @@ mod tests {
 
     #[test]
     fn bases_live_requery_and_reopen() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("live");
         fs::write(d.join("a.md"), "---\nn: 1\n---\n").unwrap();
         fs::write(d.join("v.base"), "views:\n  - type: table\n    name: T\n    order: [file.name, n]\n").unwrap();
@@ -918,6 +991,7 @@ mod tests {
     /// under the old prefix must leave and come back, with the parsed-table cache in between.
     #[test]
     fn bases_live_folder_rename_and_back() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("dirmv");
         fs::create_dir_all(d.join("L")).unwrap();
         for n in ["a", "b", "c"] { fs::write(d.join(format!("L/{n}.md")), "---\nstatus: todo\n---\n").unwrap(); }
@@ -964,6 +1038,7 @@ mod tests {
 
     #[test]
     fn bases_dataset_no_symlinks_and_encodings() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("sym");
         let out = d.with_extension("outside");
         let _ = fs::remove_dir_all(&out);
@@ -999,6 +1074,7 @@ mod tests {
     /// html() <img>, an image property; only the placeholder. Escaping paths never load.
     #[test]
     fn bases_remote_blocked_by_default() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("d1");
         fs::write(d.join("a.md"), "---\ncover: http://127.0.0.1:1/cover.png\n---\n").unwrap();
         fs::write(d.join("v.base"), concat!(
@@ -1035,6 +1111,7 @@ mod tests {
 
     #[test]
     fn bases_search_and_paths() {
+        let _iso = crate::basescmd::test_iso();
         assert!(base_rel("../x.base").is_err());
         assert!(base_rel(".obsidian/x.base").is_err());
         assert!(base_rel("a/x.md").is_err());
@@ -1056,6 +1133,7 @@ mod tests {
 
     #[test]
     fn bases_create_is_empty_exclusive_and_listed() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("create");
         fs::create_dir_all(d.join("Projects")).unwrap();
         fs::create_dir_all(d.join(".hid")).unwrap();
@@ -1092,6 +1170,7 @@ mod tests {
     /// note; an edit writes back into that fence only (rest of the note byte-identical, CRLF kept)
     #[test]
     fn bases_open_src_fence_this_and_writeback() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("p5fence");
         fs::write(d.join("a.md"), "# a\n").unwrap();
         let before = "intro line\r\n```js\r\nlet x = 1;\r\n```\r\n```base\r\nformulas:\r\n  me: 'this.file.basename'\r\nviews:\r\n  - type: table\r\n    name: One\r\n    order: [file.name, formula.me]\r\n```\r\ntail ~~~ text\r\n```base\r\nviews:\r\n  - type: cards\r\n    name: Two\r\n```\r\nend\r\n";
@@ -1146,6 +1225,7 @@ mod tests {
     /// D-1 grant (0 requests before consent: nothing loadable in the model)
     #[test]
     fn bases_cards_covers_and_layout() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("p5cards");
         fs::create_dir_all(d.join("pics")).unwrap();
         fs::write(d.join("pics/p.png"), b"\x89PNG\r\n\x1a\n").unwrap();
@@ -1219,6 +1299,7 @@ mod tests {
     /// query rescans. Deterministic: the eviction is forced here, not left to test parallelism.
     #[test]
     fn bases_scroll_survives_snapshot_eviction() {
+        let _iso = crate::basescmd::test_iso();
         let d = vault("evict");
         fs::write(d.join("a.md"), "---\nn: 1\n---\n").unwrap();
         fs::write(d.join("v.base"), "views:\n  - type: table\n    name: T\n    order: [file.name, n]\n").unwrap();
@@ -1233,6 +1314,75 @@ mod tests {
         a.search = "2";
         assert_eq!(query(&d, &a).unwrap()["count"], 1, "a new search runs on a fresh snapshot");
         assert_eq!(query(&d, &ask(h, None, 0, 10)).unwrap()["count"], 3, "fresh rescans");
+        close(h);
+        let _ = fs::remove_dir_all(&d);
+    }
+    /// goal bases-p5a: the Kanban query json — columns (key/label/value/count/cards), the
+    /// drop kind, count = rows in visible columns (UI-53), empty states (UI-51), search.
+    #[test]
+    fn bases_kanban_query_json() {
+        let _iso = crate::basescmd::test_iso();
+        let d = vault("kanban");
+        for (n, s) in [(1, "status: todo"), (2, "status: todo"), (3, "status: doing"), (4, ""), (5, "status: 3"), (6, "status: [todo, doing]")] {
+            let dir = if n <= 3 { "KB/a" } else { "KB/b" };
+            fs::create_dir_all(d.join(dir)).unwrap();
+            fs::write(d.join(format!("{dir}/k{n:02}.md")), format!("---\n{s}\npriority: {n}\n---\n")).unwrap();
+        }
+        let head = "filters:\n  and:\n    - file.inFolder(\"KB\")\nviews:\n";
+        let v = |name: &str, extra: &str| format!("  - type: kanban\n    name: {name}\n    order: [file.name, priority]\n{extra}");
+        let src = format!("{head}{}{}{}{}{}",
+            v("S", "    groupBy:\n      property: status\n      direction: ASC\n"),
+            v("O", "    groupBy:\n      property: status\n    groupOrder:\n      - doing\n      - null\n      - blocked\n"),
+            v("E", "    groupBy:\n      property: status\n    groupOrder: []\n"),
+            v("N", ""),
+            v("F", "    groupBy:\n      property: file.folder\n"));
+        let src = format!("{src}  - type: table\n    name: T\n");
+        fs::write(d.join("k.base"), src).unwrap();
+        let h = open(&d, "k.base", None).unwrap()["handle"].as_u64().unwrap();
+        let q = query(&d, &ask(h, Some("S"), 0, 100)).unwrap();
+        let k = &q["kanban"];
+        assert_eq!((k["state"].as_str(), k["drop"].as_str(), k["key"].as_str()), (Some("columns"), Some("set"), Some("status")));
+        let heads: Vec<String> = k["columns"].as_array().unwrap().iter().map(|c| format!("{} {}", c["label"].as_str().unwrap(), c["count"])).collect();
+        assert_eq!(heads[0], "None 1", "Kanban ASC puts None first: {heads:?}");
+        assert_eq!(heads.len(), 5, "{heads:?}");
+        let col = |label: &str| k["columns"].as_array().unwrap().iter().find(|c| c["label"] == label).unwrap().clone();
+        assert_eq!(col("None")["key"], J::Null);
+        assert_eq!(col("None")["value"], J::Null);
+        assert_eq!(col("3")["value"], json!(3), "a number column writes a number");
+        assert_eq!(col("todo")["value"], json!("todo"));
+        let list = k["columns"].as_array().unwrap().iter()
+            .find(|c| c["label"].as_str().is_some_and(|l| l.contains("todo") && l.contains("doing")))
+            .unwrap_or_else(|| panic!("list column: {heads:?}")).clone();
+        assert_eq!(list["value"], json!(["todo", "doing"]), "a list column writes the list: {heads:?}");
+        let todo = col("todo");
+        assert_eq!(todo["cards"].as_array().unwrap().iter().map(|c| c["path"].as_str().unwrap()).collect::<Vec<_>>(), ["KB/a/k01.md", "KB/a/k02.md"]);
+        assert_eq!(todo["cards"][0]["cells"][1]["v"], "1");
+        assert_eq!((q["count"].clone(), q["countText"].clone()), (json!(6), json!("6 results")));
+        // groupOrder: listed only, null = None, empty listed column; count = visible rows
+        let q = query(&d, &ask(h, Some("O"), 0, 100)).unwrap();
+        let heads: Vec<String> = q["kanban"]["columns"].as_array().unwrap().iter().map(|c| format!("{} {}", c["label"].as_str().unwrap(), c["count"])).collect();
+        assert_eq!(heads, ["doing 1", "None 1", "blocked 0"]);
+        assert_eq!(q["kanban"]["columns"][2]["value"], "blocked");
+        assert_eq!(q["count"], 2);
+        // empty states (UI-51)
+        let q = query(&d, &ask(h, Some("E"), 0, 100)).unwrap();
+        assert_eq!((q["kanban"]["state"].clone(), q["count"].clone()), (json!("nocolumns"), json!(0)));
+        let q = query(&d, &ask(h, Some("N"), 0, 100)).unwrap();
+        assert_eq!((q["kanban"]["state"].clone(), q["count"].clone(), q["kanban"]["drop"].clone()), (json!("nogroupby"), json!(6), json!("none")));
+        // file.folder: drop = move, one column per folder
+        let q = query(&d, &ask(h, Some("F"), 0, 100)).unwrap();
+        assert_eq!(q["kanban"]["drop"], "move");
+        assert_eq!(q["kanban"]["key"], J::Null);
+        let heads: Vec<String> = q["kanban"]["columns"].as_array().unwrap().iter().map(|c| format!("{} {}", c["label"].as_str().unwrap(), c["count"])).collect();
+        assert_eq!(heads, ["KB/a 3", "KB/b 3"]);
+        // search keeps only matching cards; count follows
+        let mut a = ask(h, Some("S"), 0, 100);
+        a.search = "k01";
+        let q = query(&d, &a).unwrap();
+        assert_eq!(q["count"], 1);
+        // a table view carries no kanban json (table output untouched)
+        let q = query(&d, &ask(h, Some("T"), 0, 100)).unwrap();
+        assert!(q.get("kanban").is_none());
         close(h);
         let _ = fs::remove_dir_all(&d);
     }

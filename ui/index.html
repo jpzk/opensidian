@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="menu.css">
 <link rel="stylesheet" href="tables.css">
+<link rel="stylesheet" href="agentchat.css">
 <link rel="stylesheet" href="plugins/plugins.css">
 <link rel="stylesheet" href="plugins/bases.css">
 </head>
@@ -46,6 +47,8 @@
     <button id="stab-files" class="stab active" title="Files" data-i18n-title="ui-files"><svg data-lucide="folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
     <button id="stab-search" class="stab" title="Search" data-i18n-title="ui-search"><svg data-lucide="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
     <button id="stab-bm" class="stab" title="Bookmarks" data-i18n-title="ui-bookmarks"><svg data-lucide="bookmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
+    <!-- agent-core: the Agent core plugin's tab, RIGHT of Bookmarks (Lucide sparkle, icons.js; hidden while the core plugin is off: ui/agentchat.js) -->
+    <button id="stab-agent" class="stab" title="Agent" data-i18n-title="agc-tab" hidden><svg data-lucide="sparkle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button>
   </div>
   <div id="pane-files" class="spane">
     <div id="bar">
@@ -68,6 +71,8 @@
     <div id="bmbar" class="hbar"><button id="bmaddbtn" title="Bookmark the active tab..." data-i18n-title="ui-bm-add"><svg data-lucide="bookmark-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><button id="bmgrpbtn" title="New group"><svg data-lucide="folder-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button><button id="bmcabtn" class="cabtn" title="Collapse all"></button><button id="bmfltbtn" aria-disabled="true" title="Show search filter (not available yet: the bookmarks pane has no filter)"><svg data-lucide="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg></button></div>
     <div id="bmlist"></div>
   </div>
+  <!-- agent-core: the Agent sidebar view, drawn by ui/agentchat.js (session list / chat) -->
+  <div id="pane-agent" class="spane" hidden></div>
   <!-- settings-gear (#29): the vault bar = the vault switcher + a Settings gear on its right (lucide "settings" glyph, drawn by main.js svgIcon — #130 one source). The name flexes and ellipsizes; the gear never moves or shrinks. -->
   <div id="vbar"><div id="vswitch" title="switch vault" data-i18n-title="ui-vault-switch"></div><button id="sgear" title="Settings" aria-label="Settings" data-i18n-title="settings-name" data-i18n-aria-label="settings-name"></button></div>
 </div>
@@ -266,6 +271,7 @@
 <script src="plugins/bases-table.js"></script>
 <script src="plugins/bases-cards.js"></script>
 <script src="plugins/bases-list.js"></script>
+<script src="plugins/bases-kanban.js"></script>
 <script src="plugins/bases-toolbar.js"></script>
 <script src="plugins/bases-cells.js"></script>
 <script src="plugins/bases.js"></script>
@@ -284,6 +290,8 @@
 <script src="plugins/canvas-perf.js"></script>
 <script src="security.js"></script>
 <script src="agent.js"></script>
+<script src="agentchat.js"></script>
+<script src="agentchat-settings.js"></script>
 <script src="keychain.js"></script>
 <script src="filerec.js"></script>
 <script src="calendar.js"></script>

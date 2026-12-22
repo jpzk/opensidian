@@ -295,8 +295,15 @@ function modeBits(t) {
 const mkTab = name => modeBits({ name, read: false, src: false, hist: [{ n: name, s: 0 }], hpos: 0 });  // R8.8: LP default
 // #125/#137: an edit view's history position is a CM6 LINE anchor (Ed.snapOf), not scroller px
 const scrollOf = g => { const t = g.active >= 0 ? g.tabs[g.active] : null; return !t || t.kind ? 0 : t.mode === "reading" ? g.preview.scrollTop : isLp(t.mode) ? (Ed.cm(g) ? Ed.snapOf(Ed.cm(g)) || 0 : g.lp.scrollTop) : g.editor.scrollTop; };
+/* navcaret (perfhunt T2): a history entry also keeps the CARET of its note, so Back / Forward return
+   to where the caret was, not only to where the view was scrolled. Before, every Back reloaded the note
+   with the caret at 0:0 (loadActive's fresh-open home), so "follow a link, go back, keep working from
+   the line you left" started at the title row instead. The box shows it (perfhunt step 7: Alt+Return,
+   Alt+Left, then Down/End/Left never reached a link line again, so Ctrl+Enter had no link to open).
+   Edit views only (lp / source with a CM6 view); [line, col] in model coordinates, clamped on landing. */
+const caretOf = g => { const t = g.active >= 0 ? g.tabs[g.active] : null; if (!t || t.kind || !isLp(t.mode) || !Ed.cm(g)) return null; const p = Ed.focusPos(g); return p ? [p.l, p.c] : null; };
 function histPush(g, tab, name) {     // record where the CURRENT entry was scrolled to, then push the new note
-  if (tab.hist[tab.hpos]) tab.hist[tab.hpos].s = scrollOf(g);
+  if (tab.hist[tab.hpos]) { tab.hist[tab.hpos].s = scrollOf(g); tab.hist[tab.hpos].k = caretOf(g); }
   tab.hist = tab.hist.slice(0, tab.hpos + 1); tab.hist.push({ n: name, s: 0 }); tab.hpos++;
 }
 
@@ -455,6 +462,7 @@ function placeRToggle() {
     if (n.children) n.children.forEach((c, i) => markTop(c, top && (n.dir === "row" || i === 0)));
     else if (n.pane) n.pane.classList.toggle("mod-top", top);
   })(state.root, true);
+  decoThemeVarsCheck();   // themevars: a theme rule keyed on .mod-top / a new strip may now apply (cached per sheet: cheap)
   placeTlInset();   // #409: the traffic-light inset follows the top-left pane
   const b = rtBtn || (rtBtn = $("rtoggle"));
   if (!b) return;
@@ -1186,7 +1194,7 @@ $("rdiv").onmousedown = e => {             // resizable divider (clamped 140-600
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
 };
-const SPANES = { files: "pane-files", search: "pane-search", bm: "pane-bm" };
+const SPANES = { files: "pane-files", search: "pane-search", bm: "pane-bm", agent: "pane-agent" };   // agent-core: the Agent view (ui/agentchat.js)
 function setPane(p) {
   sidePane = p;
   if (revealInfo) {                        // bmmenu: the reveal ring is a pointer, not a selection — a pane switch drops it
@@ -1200,6 +1208,7 @@ function setPane(p) {
   if (PVHOST) PVHOST.sideHide("left");    // plugin-views: a plugin view's pane in the left sidebar hides
   if (p === "search") $("sinput").focus();
   if (p === "bm") refreshBm();               // re-read: disk is the truth
+  if (p === "agent" && window.__osAgentChat) window.__osAgentChat.show();   // agent-core: list (or a new session when there is none)
   updateTitle();
 }
 
@@ -4319,6 +4328,13 @@ const OVF_SCROLL = "#tree,#sresults,#bmlist,.rlist,.lp,.preview,.editor,.ac," +
    never a scrollbar, never a spill. The box itself is still checked (viewport bounds, and sh+ the moment its
    overflow is not hidden any more), but the walk does not descend: a clipped child cannot paint outside it. */
 const OVF_CLIP = "#ribbon";
+/* OVF_SCROLLBOX: popups that SCROLL by design and float over the frame: the tab/row .ctxmenu (style.css:
+   max-height 100vh; overflow: hidden auto) and an OMenu root .menu[data-om] (menu.css: the ROOT is the scroller;
+   its .menu-scroll child is a plain block, so listing that would still flag it). A menu taller than the
+   window scrolls its rows; the scrolled-out rows are content, like #tree's, not a spill. Unlike OVF_SCROLL the
+   BOX itself is still checked against the viewport (a menu placed past the edge stays an offender); only its
+   rows are not walked. ovfScan only: sbarTok (noscroll) is unchanged and still reports a menu scrollbar. */
+const OVF_SCROLLBOX = ".ctxmenu,.menu[data-om]";
 function ovfName(el) {              // short, stable selector for a failure message
   const c = (el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || "";
   const k = String(c).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(x => "." + x).join("");
@@ -4376,7 +4392,7 @@ function ovfScan() {
       else if (r.bottom > vh + 1) why = "b" + Math.round(r.bottom) + ">" + vh;
       else if (r.left < -1) why = "l" + Math.round(r.left);
       else if (r.top < -1) why = "t" + Math.round(r.top);
-      const sub = c.matches(OVF_CLIP) ? 0 : walk(c);         // clip container: check the box, not its clipped contents
+      const sub = c.matches(OVF_CLIP) || c.matches(OVF_SCROLLBOX) ? 0 : walk(c);   // clip / scrolling popup: check the box, not its clipped or scrolled rows
       if (why) {
         n++;
         // a LEAF offender is overflowed by a child the walk does not check
@@ -6341,6 +6357,7 @@ function renderTabs(g) {
     d.onclick = () => focusGroup(g);
     g.tabsEl.appendChild(d);
   }
+  g.tabsEl.appendChild(newTabBtn(g));            // #641: the "+" right after the last tab
   if (ren) {
     if (exRen === ren && ren.inp.isConnected) {
       const a = ren.inp.selectionStart, b = ren.inp.selectionEnd;
@@ -6351,6 +6368,109 @@ function renderTabs(g) {
   updateModeBtn(g);
   updateTitle();                    // keep [tabs:] census fresh on tab changes
 }
+
+/* #641 (new decoration): the "+" at the end of every pane's tab strip, right after the last tab
+   (the issue's mockups; operator comment "notice the + icon for adding a new note"). It runs the
+   same action as Ctrl+N / the explorer's New note button: cmdNewNote, a new Untitled note in a NEW
+   tab of the focused group. The pane's capture-phase mousedown already focused THIS group, and the
+   focusGroup below makes that explicit for a keyboard press. It is not a .tab (class newtabbtn), so
+   every tab census, the tab index lookups (tabsEl.children[i], i < tabs.length) and the tab drag
+   ignore it; it is rebuilt with the strip on every renderTabs. */
+function newTabBtn(g) {
+  const b = document.createElement("button");
+  b.className = "newtabbtn";
+  b.type = "button";
+  b.title = I18N.m("New note");
+  b.setAttribute("aria-label", b.title);
+  b.innerHTML = lucideSvg("plus");
+  b.ondblclick = e => e.stopPropagation();       // two quick clicks = two notes, never the #142 tab rename
+  b.onclick = e => { e.stopPropagation(); focusGroup(g); cmdNewNote(); };
+  return b;
+}
+
+/* #641 FLAT THEMES: the card is the note surface (--bg-base) and the window is the sidebar surface
+   (--bg-sidebar). A theme that paints both with ONE colour (Solarized: --background-secondary =
+   --background-primary) would hide every card, corner and gap. CSS cannot compare two colours, so this
+   resolves both on a hidden probe under <body> (the element the --os-deco-* variables are computed on)
+   and sets body.os-deco-flat only when no sRGB channel differs by DECO_FLAT_MIN (of 255) or more; style.css
+   then steps the window down toward black. Re-checked once per frame after anything that can repaint the
+   surfaces: the mode / vault theme attributes, the body class, a <style>/<link> added, removed or edited in
+   <head> (themes, snippets, devui reload). Toggling the class to its current state is no mutation, so the
+   observer settles after one extra check. */
+const DECO_FLAT_MIN = 3;
+function decoRgb(s) {   // "rgb(r, g, b[, a])" or "color(srgb r g b[ / a])" -> [r, g, b] in 0..255; null if unreadable or fully transparent
+  const n = (String(s).match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number);
+  if (n.length < 3 || n[3] === 0) return null;
+  return /^color\(/.test(s) ? n.slice(0, 3).map(v => v * 255) : n.slice(0, 3);
+}
+let decoProbe = null;
+function decoFlatCheck() {
+  const b = document.body;
+  if (!b) return false;
+  if (!decoProbe || !decoProbe.isConnected) {   // ONE hidden probe for the app's lifetime (display:none still computes)
+    decoProbe = document.createElement("os-deco-probe");   // a custom tag: no theme rule targets it
+    decoProbe.hidden = true;
+    decoProbe.setAttribute("aria-hidden", "true");
+    decoProbe.style.cssText = "color:var(--bg-sidebar);background-color:var(--bg-base)";
+    b.appendChild(decoProbe);
+  }
+  const cs = getComputedStyle(decoProbe), w = decoRgb(cs.color), c = decoRgb(cs.backgroundColor);
+  const flat = !!(w && c) && Math.max(...w.map((v, i) => Math.abs(v - c[i]))) < DECO_FLAT_MIN;
+  b.classList.toggle("os-deco-flat", flat);
+  return flat;
+}
+/* themevars (R2 theme compat, style.css "themevars" next to the #641 strip): #641/#642 paint the tab strip with
+   --os-deco-strip and hide the tab dividers, which silenced a theme's own --tab-container-background /
+   --tab-divider-color. Stock lets them win, so: when a vault theme or snippet sheet DECLARES one of them in a style
+   rule that applies to the strip (the rule's selector matches a .tabbar / .tab or one of its ancestors, html and
+   body included; @media blocks only while they match), body gets the class and style.css paints the theme's value.
+   Only the theme/snippet sheets are read: our palette, the #59 compat derivation and #vault-derivdef (a value
+   DERIVED from --background-secondary-alt, not declared) never count, so an undeclaring theme keeps the #642 look.
+   Runs only while a vault theme paints ([data-vthemecompat]); same watcher as decoFlatCheck. Per sheet the
+   declaring selectors are cached (a new textContent = a new CSSStyleSheet object). */
+// functions, not consts: placeRToggle (line ~440, can run during load) calls decoThemeVarsCheck, so nothing here may sit in a TDZ
+function decoThemeVars() { return [["--tab-container-background", "os-thm-tabbg", ".tabbar"], ["--tab-divider-color", "os-thm-tabdiv", ".tab"]]; }
+function decoDecls(sheet) {
+  const cache = decoDecls.cache || (decoDecls.cache = new WeakMap()), V = decoThemeVars();
+  let d = cache.get(sheet);
+  if (d) return d;
+  d = V.map(() => []);
+  const walk = (rules, media) => {
+    for (const r of rules) {
+      if (r instanceof CSSStyleRule) {
+        V.forEach(([v], i) => { if (r.style.getPropertyValue(v).trim()) d[i].push([r.selectorText, media]); });
+      } else if (r.cssRules) walk(r.cssRules, r instanceof CSSMediaRule ? media.concat(r.media.mediaText) : media);
+    }
+  };
+  try { walk(sheet.cssRules, []); } catch (_) {}
+  cache.set(sheet, d);
+  return d;
+}
+function decoThemeVarsCheck() {
+  const b = document.body;
+  if (!b) return;
+  const on = document.documentElement.hasAttribute("data-vthemecompat");
+  const sheets = on ? [...document.querySelectorAll("style#vault-theme, style[data-snip]")].map(e => e.sheet).filter(Boolean) : [];
+  decoThemeVars().forEach(([, cls, sel], i) => {
+    const els = [document.documentElement, b, ...[...document.querySelectorAll(sel)].slice(0, 64)];
+    const hit = sheets.some(sh => decoDecls(sh)[i].some(([s, media]) => {
+      if (!media.every(m => matchMedia(m).matches)) return false;
+      try { return els.some(e => e.closest(s)); } catch (_) { return false; }
+    }));
+    b.classList.toggle(cls, hit);
+  });
+}
+function decoFlatWatch() {
+  let raf = 0;
+  const kick = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; decoFlatCheck(); decoThemeVarsCheck(); }); };
+  const mo = new MutationObserver(kick);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-vtheme", "class", "style"] });
+  mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+  mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
+  decoFlatCheck();
+  decoThemeVarsCheck();
+}
+if (document.body) decoFlatWatch(); else document.addEventListener("DOMContentLoaded", decoFlatWatch);
 
 /* issue #142 (operator 2026-11-16) — DOUBLE CLICK A TAB = INLINE RENAME IN THE TAB. A single click only
    activates (switchTab). The editor is the explorer row editor of #101/#105 (exRenStart, hosted in the tab's
@@ -7668,6 +7788,7 @@ async function histGo(d, from) {
   const sp = otel.begin("history_nav", { dir: d < 0 ? "back" : "forward", pos: p, len: tab.hist.length });
   await flushSave(g);
   tab.hist[tab.hpos].s = scrollOf(g);
+  tab.hist[tab.hpos].k = caretOf(g);   // navcaret: the entry we leave keeps its caret too
   tab.hpos = p;
   tab.name = tab.hist[p].n;
   // ggclick Q2: a graph entry turns the leaf back into a FRESH global graph (stock re-simulates,
@@ -7680,6 +7801,10 @@ async function histGo(d, from) {
   const lgh = groups().find(h => { const t = h.active >= 0 ? h.tabs[h.active] : null; return t && t.kind === "lg" && t.linkId === g.id && t.center !== tab.name; });
   if (lgh) { otel.cancel(lgh.settleSp); lgh.settleSp = otel.begin("graph_settle", { from: "history", nodes: 0 }); }
   await loadActive(g);
+  // navcaret: back on the entry's caret (no scroll: the view lands on the entry's own snapshot below);
+  // focused on the same terms as loadActive's fresh-open home
+  const k = !tab.kind && isLp(tab.mode) && Ed.cm(g) && tab.hist[p].k;
+  if (k) Ed.place(g, k[0], k[1], g === fg() && !typingElsewhere(g));
   const s = !tab.kind && tab.hist[p].s;
   if (s) {
     const cm = isLp(tab.mode) ? Ed.cm(g) : null, o = typeof s === "object";
@@ -8176,7 +8301,8 @@ function renderNode(node, prefix, depth, out, old, keep, built = true) {
     row.oncontextmenu = e => folderMenu(e, full);   // goal canvas-core: New canvas in this folder
     row.addEventListener("mousedown", e => treeDragStart(e, full, true));   // cv-drop CV-100: a folder row drags onto a board (plugin drop only, never a move)
     const kids = document.createElement("div");
-    kids.className = "tkids" + (open ? "" : " collapsed");
+    kids.className = "tkids tree-children" + (open ? "" : " collapsed");
+    kids.style.setProperty("--tree-depth", depth);   // #642 7908333150: the fold guide sits under this folder's chevron (style.css .tree-children)
     kids._built = open;                         // perf/file-tree: file rows on the first expand (treeBuildKids)
     row._n = node.dirs.get(d);                  // pf-tree: the folder's CURRENT node (a kept row is re-pointed)
     // #579: a folder row is a selection row too: Shift = the range (folders + files), Ctrl/Cmd = add / drop this folder
@@ -10952,6 +11078,9 @@ function dnOn() { return !!(DN && DN.plugin.enabled && DN.plugin._loaded); }
 function frOn() { return !!(typeof FR !== "undefined" && FR && FR.on()); }   // goal fh098: File recovery core plugin on (ui/filerec.js)
 function calOn() { return !!(typeof CAL !== "undefined" && CAL && CAL.on()); }   // goal cal-core: Calendar core plugin on (ui/calendar.js)
 function tplOn() { return !!(typeof TPL !== "undefined" && TPL && TPL.on()); }   // goal tpl-ui: Templates core plugin on (ui/templates.js)
+/* goal defaults-off: the Templates core switch alone (core-plugins.json "templates", OFF on a fresh vault) — stock hides
+   its "Insert current date / time" while the plugin is off; the community Templater running does not hide them */
+function tplCoreOn() { return !!(typeof TPL !== "undefined" && TPL && TPL.plugin && TPL.plugin.enabled && TPL.plugin._loaded); }
 /* goal tpl-ui: a note THIS app just created through a user action (new note, folder menu, link click, quick switcher,
    Daily notes open) -> the Templates trigger, which does nothing unless the user turned it on (ui/templates.js onCreated).
    Never called for files the watcher / a sync client / git brought in, nor for the Daily notes autorun. */
@@ -13435,8 +13564,8 @@ const CMDS = [
   ["properties:open",          "Properties view: Show all properties", [],                     () => cmdShowProps()],
   // goal insdate REQ-1/REQ-13: Obsidian's names, NO default chord; hidden where
   // Obsidian hides them (reading view, graph, no note — REQ-10..12).
-  ["templates:insert-current-date", "Templates: Insert current date", [],                     () => edInsertNow("date"), edInsertable],
-  ["templates:insert-current-time", "Templates: Insert current time", [],                     () => edInsertNow("time"), edInsertable],
+  ["templates:insert-current-date", "Templates: Insert current date", [],                     () => edInsertNow("date"), () => tplCoreOn() && edInsertable()],
+  ["templates:insert-current-time", "Templates: Insert current time", [],                     () => edInsertNow("time"), () => tplCoreOn() && edInsertable()],
   // goal tpl-ui + tpl-parity (PARITY 1.1 / 1.3, Templater 2.26.0 palette): its 4 commands under its own name
   // ("Templater: ..."), no default hotkeys, ALL offered without an editor (insert opens the picker; replace / jump
   // then show "Templater error: Active editor is null, can't overwrite content"). Our ids stay (hotkeys.json /
@@ -13483,7 +13612,8 @@ for (const c of CMDS) if (c.id === "daily-notes" || c.id.startsWith("daily-notes
 for (const c of CMDS) if (c.id.startsWith("file-recovery:")) c.coreOff = () => !frOn();   // goal fh098: same rule for File recovery
 for (const c of CMDS) if (c.id.startsWith("excalidraw:")) c.coreOff = () => !excalOn();   // goal excal-core: same rule for the Excalidraw core plugin
 for (const c of CMDS) if (c.id.startsWith("calendar-core:")) c.coreOff = () => !calOn();   // goal cal-core: same rule for the Calendar
-for (const c of CMDS) if (c.id.startsWith("templates:") && !c.id.startsWith("templates:insert-current-")) c.coreOff = () => !tplOn();   // goal tpl-ui: same rule for Templates (insert current date / time stay as they were)
+for (const c of CMDS) if (c.id.startsWith("templates:")) c.coreOff = c.id.startsWith("templates:insert-current-") ? () => !tplCoreOn() : () => !tplOn();   // goal tpl-ui: same rule for Templates; goal defaults-off: insert current date / time follow the core switch
+for (const c of CMDS) if (c.id.startsWith("bases:")) c.coreOff = () => !basesOn();   // goal defaults-off: same rule for Bases (off on a fresh vault)
 /* goal tpl-parity (PARITY 5.3): Templater's template hotkeys — one "Templater: Insert <path>" command per template
    listed in its settings (ui/templates.js regHotkeys), bindable in Settings › Hotkeys like any registry row; the set
    is replaced as a whole on every change, offered only while the core plugin is on */
@@ -13791,6 +13921,7 @@ $("stab-files").onclick = () => setPane("files");
 $("collapsebtn").onclick = cmdToggleSide;
 $("stab-search").onclick = () => setPane("search");
 $("stab-bm").onclick = () => setPane("bm");
+$("stab-agent").onclick = () => setPane("agent");   // agent-core
 $("sinput").oninput = () => {              // debounce 60ms (was 150: sized for the disk-walking search; the index answers in ~1ms, the DOM for ~400 hits in a few ms)
   if (searchT0 < 0) searchT0 = perf.now();  // perf: first keystroke of this query
   otel.cancel(searchSp);                    // R18: a keystroke before the last one painted supersedes it
@@ -16110,6 +16241,7 @@ async function enterVault() {
   bmFolds = new Set();               // collapseall: folds are per vault (R6)
   await lsLoad();                    // treefold: this vault's persisted folds, before the first tree render
   await fhRead();                    // goal fold-heading R4: app.json foldHeading BEFORE the first editor mounts (its arrows follow it)
+  await vimRead();                   // #657: app.json vimMode BEFORE the first editor mounts (a vault saved with vimMode:true opens in vim)
   bootStep();                        // #281: each boot stage below restarts the reveal's stall window
   feCaFlag = "E"; bmCaFlag = "C";    // collapseall Q5: the empty-pane label flags start where Obsidian's do
   // R28.7: read the layout BEFORE the first render. renderLayout -> updateTitle
@@ -16645,6 +16777,7 @@ async function openSettings() {
   if (!SMODEL) await smodelPrefetch();   // cold open only (prefetched at boot)
   try { slbOn = !!(await inv("strict_line_breaks")); } catch (err) { slbOn = false; }   // goal/linebreak: disk is the truth
   await fhRead();                                                                          // goal fold-heading: so is foldHeading (a hand edit applies here)
+  await vimRead();                                                                         // #657: and vimMode
   if (window.Props) try { const pm = String(await inv("props_mode")); if (pm !== Props.mode) { Props.mode = pm; Props.refresh(); } } catch (_) {}   // #119: so is propertiesInDocument
   settingsOpen = true; hkRec = null;
   closeModal();
@@ -17079,6 +17212,129 @@ function fhCtl() {
   d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
   return d;
 }
+/* ---- Editor ▸ Advanced ▸ Vim key bindings (#657). The VAULT's .obsidian/app.json "vimMode", default
+   OFF (main.rs vim_mode). Read at vault entry (before the first editor mounts) and on every settings
+   open (a hand edit shows up there); the toggle writes it by merge and flips Ed.setVim live on every
+   mounted editor, no reload. */
+let vimOn = false;
+async function vimRead() {
+  try { vimOn = (await inv("vim_mode")) === true; } catch (err) { vimOn = false; }
+  Ed.setVim(vimOn);
+}
+function vimCtl() {
+  const d = document.createElement("div");
+  d.className = "sctl toggle live" + (vimOn ? " on" : "");
+  d.id = "svim";
+  d.tabIndex = 0;
+  d.setAttribute("role", "switch");
+  d.setAttribute("aria-checked", String(vimOn));
+  d.appendChild(document.createElement("i"));
+  let busy = false;   // as fhCtl (PR #610 review): a second activation while the IPC is in flight is dropped
+  const flip = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (busy) return;
+    busy = true;
+    const want = !vimOn;
+    if (want && !(await vimConfirm())) { busy = false; return; }   // ON is gated by the ":q!" question (stock RECON C1); OFF is instant
+    try { await inv("set_vim_mode", { on: want }); }
+    catch (err) { say(I18N.t("set-editor-vim-key-bindings") + ": " + String(err && err.message || err)); return; }
+    finally { busy = false; }
+    vimOn = want;
+    d.classList.toggle("on", vimOn); d.setAttribute("aria-checked", String(vimOn));
+    Ed.setVim(vimOn);
+    updateTitle();   // the census ([svim:] [vim:]) is the title: refresh it now, as fhCtl does
+  };
+  d.onmousedown = ev => ev.stopPropagation();
+  d.onclick = flip;
+  d.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") flip(ev); };
+  return d;
+}
+/* #657 "Confirm entering Vim mode" (stock black box, RECON C1): turning Vim ON asks for the command that
+   quits Vim without saving. ":q!" (trimmed) -> resolves true; a wrong answer keeps the dialog open with a
+   notice and Vim off; Cancel / x / Escape / a click on the dim -> false. It sits over Settings and owns the
+   keyboard (window capture: Settings' own Escape never sees a key while it is open). */
+let vimConf = null;
+function vimConfirm() {
+  if (vimConf) return Promise.resolve(false);
+  const tx = (id, en) => I18N.tk(id, en);
+  return new Promise(res => {
+    const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+    const bg = el("div", "osvim-bg modal-container mod-dim");
+    const card = el("div", "osvim-modal modal"); card.id = "vimconf";
+    card.setAttribute("role", "dialog"); card.setAttribute("aria-modal", "true"); card.setAttribute("aria-labelledby", "vimconf-t");
+    const x = el("div", "modal-close-button osvim-x", "×"); x.setAttribute("role", "button"); x.tabIndex = 0;
+    x.setAttribute("aria-label", tx("vim-confirm-cancel", "Cancel"));
+    const t = el("div", "modal-title", tx("vim-confirm-title", "Confirm entering Vim mode")); t.id = "vimconf-t";
+    const c = el("div", "modal-content");
+    c.append(el("p", "mod-warning", tx("vim-confirm-warning", "Vim mode is for efficient text editing but can be quite counter-intuitive. If you're not familiar with Vim, this option might make it look like the editor has stopped working.")),
+             el("p", null, tx("vim-confirm-prompt", "To verify that you know your way around Vim, please enter the command to quit Vim without saving below:")));
+    const lab = el("label", "osvim-ans", tx("vim-confirm-answer", "Your answer"));
+    const inp = el("input", "osvim-input"); inp.type = "text"; inp.id = "vimconf-in"; inp.spellcheck = false; inp.autocomplete = "off";
+    inp.placeholder = tx("vim-confirm-placeholder", "Enter command...");
+    lab.htmlFor = inp.id;
+    const err = el("p", "osvim-err"); err.id = "vimconf-err"; err.setAttribute("role", "alert"); err.hidden = true;
+    inp.setAttribute("aria-describedby", err.id);
+    c.append(lab, inp, err);
+    const bs = el("div", "modal-button-container");
+    const yes = el("button", "mod-cta", tx("vim-confirm-enable", "Let me enable Vim")); yes.type = "button"; yes.id = "vimconf-yes";
+    const no = el("button", "mod-cancel", tx("vim-confirm-cancel", "Cancel")); no.type = "button"; no.id = "vimconf-no";
+    bs.append(yes, no);
+    card.append(x, t, c, bs);
+    bg.appendChild(card);
+    const prev = document.activeElement;
+    const close = ok => {
+      if (!vimConf) return;
+      vimConf = null;
+      removeEventListener("keydown", key, true);
+      bg.remove(); updateTitle();
+      if (prev && prev.isConnected && prev.focus) prev.focus();
+      res(ok);
+    };
+    const submit = () => {
+      if (inp.value.trim() === ":q!") return close(true);
+      const m = tx("vim-confirm-wrong", "Command is incorrect. Vim mode remains disabled to protect you.");
+      err.textContent = m; err.hidden = false; inp.setAttribute("aria-invalid", "true");   // persistent, inside the aria-modal dialog
+      say(m);   // stock parity: the transient notice as well
+      inp.focus(); inp.select();
+    };
+    const key = ev => {
+      ev.stopPropagation();
+      if (ev.key === "Escape") { ev.preventDefault(); close(false); }
+      else if (ev.key === "Enter" && !ev.isComposing && (ev.target === inp || ev.target === yes)) { ev.preventDefault(); submit(); }
+      else if ((ev.key === "Enter" || ev.key === " ") && ev.target === x) { ev.preventDefault(); close(false); }   // x.onkeydown never sees it (capture stops it)
+      else if (ev.key === "Tab") {
+        const f = [inp, yes, no, x], i = f.indexOf(document.activeElement);
+        ev.preventDefault(); f[(i < 0 ? 0 : i + (ev.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+      }
+    };
+    yes.onclick = submit; no.onclick = () => close(false); x.onclick = () => close(false);
+    inp.addEventListener("input", () => { if (!err.hidden) { err.hidden = true; inp.removeAttribute("aria-invalid"); } });
+    bg.addEventListener("mousedown", ev => { ev.stopPropagation(); if (ev.target === bg) { ev.preventDefault(); close(false); } });
+    vimConf = { close };
+    addEventListener("keydown", key, true);
+    document.body.appendChild(bg);
+    inp.focus();
+    updateTitle();
+  });
+}
+/* [vimconf:in@x,y|yes@x,y|no@x,y] while the confirm dialog is open (centres, so the harness vim phase types
+   into / clicks the measured rects); appended to Ed.vimTok's [vim:] token */
+Ed.vimConfTok = () => {
+  const at = id => { const e = $(id); if (!e) return "-"; const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2) + "," + Math.round(r.y + r.height / 2); };
+  /* [svim:<0|1>,<cx>,<cy>] while the Editor pane has built the toggle (like [slb:]) */
+  const sv = $("svim") ? " [svim:" + (vimOn ? 1 : 0) + "," + at("svim") + "]" : "";
+  if (!vimConf) return sv;
+  return sv + " [vimconf:in@" + at("vimconf-in") + "|yes@" + at("vimconf-yes") + "|no@" + at("vimconf-no") + "]";
+};
+/* editor.js Ed.vimGuard (ahead of vim): our [[ suggester's keys while it is open, and app hotkey chords */
+Ed.vimPopupKey = e => {
+  if (!acItems.length || !["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"].includes(e.key)) return false;
+  const g = state && fg();
+  if (!g || !g.acEl || g.acEl.hidden) return false;
+  acKeydown(g, e);
+  return true;
+};
+Ed.vimAppChord = e => { const c = chordOf(e); return !!(c && keymap[c]); };
 /* [slb:<0|1>,<cx>,<cy>] — the toggle's state and centre while it is built
    (Editor pane open), so the smoke phase CLICKS its measured rect. */
 function slbTok() {
@@ -17614,6 +17870,7 @@ function sctl(r) {                            // the control cell for one row, o
   if (r.key === "enabledCssSnippets") return snipCtl();   // themefs R3, same live-control rule
   if (r.key === "strictLineBreaks") return slbCtl();      // goal/linebreak REQ-1: Obsidian's Editor toggle
   if (r.key === "foldHeading") return fhCtl();            // goal fold-heading R4: Editor > Fold heading, live on every view
+  if (r.key === "vimMode") return vimCtl();                // #657: Editor > Advanced > Vim key bindings, live on every view
   if (r.key === "propertiesInDocument") return propsModeCtl();   // #119: Obsidian's Editor dropdown, app.json propertiesInDocument
   if (r.key === "language") return langCtl();             // #220: General > Language, live switch (ui/i18n.js)
   if (r.key === "updateAuto") return updAutoCtl();        // goal update-check: General > Check for updates automatically
@@ -17977,7 +18234,7 @@ function wfHdrTok() {
     i++;
     const r = el.getBoundingClientRect();
     let left = r.left;
-    for (const t of el.querySelectorAll(".tab")) left = Math.max(left, t.getBoundingClientRect().right);
+    for (const t of el.querySelectorAll(".tab, .newtabbtn")) left = Math.max(left, t.getBoundingClientRect().right);
     const free = r.right - left >= 16 && r.height > 4
       ? Math.round((left + r.right) / 2) + "," + Math.round(r.top + r.height / 2) : "-";
     const bar = el.parentNode;

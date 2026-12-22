@@ -258,6 +258,132 @@ fn get_by(logical: &str, cap: u64, what: &str, deadline: Instant) -> Result<Vec<
     Err(format!("{what}: more than {MAX_REDIRECTS} redirects"))
 }
 
+/// WINHTTP_QUERY_RETRY_AFTER (winhttp.h)
+const QUERY_RETRY_AFTER: u32 = 36;
+
+/// agent-core (agentchat/net.rs): one streamed request to an Agent endpoint. NOT the store's
+/// rules: the URL was checked by agentchat::net::check (https, or http to loopback), there is no
+/// host allowlist. The same hardening otherwise: no redirect followed (a 3xx is an error — the
+/// Authorization header must never follow one), no cookies, no automatic authentication, no
+/// WPAD, TLS 1.2+, the answer believed only over TLS from the server. The key is added as a
+/// request header here and never appears in an error. Cancel is checked between reads.
+pub fn agent_send(url: &url::Url, req: &crate::agentchat::net::Req, cancel: &crate::agentchat::net::Cancel, sink: crate::agentchat::net::Sink) -> Result<(), crate::agentchat::net::NetErr> {
+    use crate::agentchat::net::{err_body, redact, NetErr, ERR_BODY_MAX, IO_TIMEOUT_S as AIO, RESP_MAX, STREAM_DEADLINE};
+    let what = "Agent";
+    // the choke point, again HERE (the guard in main.rs pins it before the session): offline mode
+    // and lockdown refuse before any session or socket exists, whoever calls this
+    crate::net_allowed(what).map_err(NetErr::Refused)?;
+    crate::agentchat::net::check(url.as_str()).map_err(NetErr::Refused)?;
+    let red = |e: String| NetErr::Other(redact(&e, req.key));
+    let deadline = Instant::now() + STREAM_DEADLINE;
+    let host = url.host_str().unwrap_or("?").to_string();
+    let secure = url.scheme() == "https";
+    // SAFETY (every call below): NUL-terminated UTF-16 strings that outlive the call, handles
+    // checked for null before use, buffers of the stated length
+    let sess = session(what).map_err(red)?;
+    let ms = (AIO * 1000) as i32;
+    if unsafe { WinHttpSetTimeouts(sess.0, ms, ms, ms, ms) } == 0 {
+        return Err(red(last(what, "timeouts", "winhttp")));
+    }
+    let whost = wide(url.host_str().ok_or_else(|| NetErr::Other(format!("{what}: bad request URL")))?);
+    let port = url.port_or_known_default().unwrap_or(443);
+    let conn = handle(unsafe { WinHttpConnect(sess.0, whost.as_ptr(), port, 0) }, what, "connect", &host).map_err(red)?;
+    let mut object = url.path().to_string();
+    if let Some(q) = url.query() {
+        object.push('?');
+        object.push_str(q);
+    }
+    let (verb, object) = (wide(if req.body.is_some() { "POST" } else { "GET" }), wide(&object));
+    let flags = FLAG_ESCAPE_DISABLE | if secure { WINHTTP_FLAG_SECURE } else { 0 };
+    let rq = handle(
+        unsafe { WinHttpOpenRequest(conn.0, verb.as_ptr(), object.as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null(), flags) },
+        what,
+        "request",
+        &host,
+    )
+    .map_err(red)?;
+    let off: u32 = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+    if !set_u32(&rq, WINHTTP_OPTION_DISABLE_FEATURE, off) {
+        return Err(red(last(what, "disable redirects", &host)));
+    }
+    if !set_u32(&rq, OPT_AUTOLOGON_POLICY, AUTOLOGON_SECURITY_LEVEL_HIGH) {
+        return Err(red(last(what, "autologon policy", &host)));
+    }
+    let mut hdrs = String::from("Accept: text/event-stream, application/json\r\n");
+    if req.body.is_some() {
+        hdrs.push_str("Content-Type: application/json\r\n");
+    }
+    if let Some(k) = req.key {
+        hdrs.push_str("Authorization: Bearer ");
+        hdrs.push_str(k.expose());
+        hdrs.push_str("\r\n");
+    }
+    let wh = wide(&hdrs);
+    let added = unsafe { WinHttpAddRequestHeaders(rq.0, wh.as_ptr(), u32::MAX, WINHTTP_ADDREQ_FLAG_ADD) } != 0;
+    drop(wh);
+    drop(hdrs);
+    if !added {
+        return Err(NetErr::Other(format!("{what}: {host} — could not set the request headers")));
+    }
+    let body: &[u8] = req.body.as_deref().unwrap_or(&[]);
+    let blen = body.len() as u32;
+    let bptr = if body.is_empty() { std::ptr::null() } else { body.as_ptr() as *const c_void };
+    if cancel.is() {
+        return Err(NetErr::Cancelled);
+    }
+    if unsafe { WinHttpSendRequest(rq.0, std::ptr::null(), 0, bptr, blen, blen, 0) } == 0 {
+        return Err(red(last(what, "send", &host)));
+    }
+    if unsafe { WinHttpReceiveResponse(rq.0, std::ptr::null_mut()) } == 0 {
+        return Err(if cancel.is() { NetErr::Cancelled } else { red(last(what, "response", &host)) });
+    }
+    if !trusted(secure, secure && server_cert(&rq)) {
+        return Err(NetErr::Other(format!("{what}: {host} — the answer did not come over TLS from the server (a proxy's reply?)")));
+    }
+    let code = header_u32(&rq, WINHTTP_QUERY_STATUS_CODE).ok_or_else(|| red(last(what, "status", &host)))?;
+    if (300..400).contains(&code) {
+        return Err(NetErr::Refused(format!("{what}: {host} answered with a redirect (HTTP {code}); not followed — set the final URL as the base")));
+    }
+    let ok = (200..300).contains(&code);
+    let retry_after = header_u32(&rq, QUERY_RETRY_AFTER).map(u64::from);
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut got: u64 = 0;
+    let mut err = Vec::new();
+    loop {
+        if cancel.is() {
+            return Err(NetErr::Cancelled);
+        }
+        if Instant::now() > deadline {
+            return Err(NetErr::Other(format!("{what}: {host}: the response took over {} min", STREAM_DEADLINE.as_secs() / 60)));
+        }
+        let mut n = 0u32;
+        if unsafe { WinHttpReadData(rq.0, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut n) } == 0 {
+            return Err(if cancel.is() { NetErr::Cancelled } else { red(last(what, "read", &host)) });
+        }
+        if n == 0 {
+            break;
+        }
+        let n = (n as usize).min(buf.len());
+        got += n as u64;
+        if ok {
+            if got > RESP_MAX {
+                return Err(NetErr::Other(format!("{what}: {host}: the response is over {} MiB", RESP_MAX >> 20)));
+            }
+            sink(&buf[..n]).map_err(red)?;
+        } else {
+            err.extend_from_slice(&buf[..n]);
+            if err.len() >= ERR_BODY_MAX {
+                break;
+            }
+        }
+    }
+    if ok {
+        Ok(())
+    } else {
+        Err(NetErr::Status { code, retry_after, body: err_body(&err, req.key) })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

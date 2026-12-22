@@ -790,9 +790,15 @@ body { display: flex; font: 14px/1.5 var(--font-interface);
 .trow .exren, .tab .exren { width: 100%; box-sizing: border-box; background: var(--bg-base); color: var(--text-chrome);
                border: 1px solid var(--border-focus-ring); border-radius: 3px; font: inherit; padding: 0 4px;
                outline: none; user-select: text; cursor: text }   /* #142: the field is a caret surface — not the tab/row hand it would inherit */
-.trow .tg { flex: 0 0 14px; align-self: stretch; position: relative }
-.trow .tg::before { content: ""; position: absolute; inset-inline-start: 7px; top: 0;
-                    bottom: 0; width: var(--nav-indentation-guide-width, 1px); background: var(--rule-faint) }
+.trow .tg { flex: 0 0 14px; align-self: stretch }   /* indent step only; the line is the folder's .tree-children guide below */
+/* #642 comment 7908333150: the fold guide is ONE line per open folder, drawn by its children box (.tkids.tree-children,
+   main.js sets --tree-depth = the folder row's depth) at the folder chevron's centre: row margin 8 + row padding 4 +
+   depth x 14 (.tg) + 7. Colour = the theme's own --nav-indentation-guide-color (AnuPpuccin, Minimal define it), else
+   the faint mono guide the note surface uses, so it blends with any sidebar instead of the fixed --rule-faint grey. */
+.tree-children { position: relative }
+.tree-children::before { content: ""; position: absolute; top: 0; bottom: 0; pointer-events: none;
+  inset-inline-start: calc(var(--nav-item-children-padding-start, 0px) + 19px + var(--tree-depth, 0) * 14px);
+  width: var(--nav-indentation-guide-width, 1px); background: var(--nav-indentation-guide-color, var(--indentation-guide-color)) }
 .trow .tc { flex: 0 0 16px; display: flex; align-items: center;
             justify-content: center; color: var(--nav-collapse-icon-color, var(--text-chrome-dim)) }
 .trow .tc svg { width: 10px; height: 10px; transition: var(--anim-duration-fast, transform .1s) }
@@ -1289,6 +1295,18 @@ body:not(.window-focused) .tab.active { color: var(--tab-text-color-active, var(
   background: var(--background-secondary); border: 1px solid var(--background-modifier-border-hover, var(--border)); border-radius: 8px;   /* #327 */
   padding: 6px 0 8px; font-size: 13px; color: var(--text-chrome) }
 .graph-controls[hidden] { display: none }
+/* The card scrolls itself (R22), so WebKitGTK's default bar here is an OVERLAY bar: drawn on top of the content
+   and the floating reset/close (.gf-btns, z-index 1 inside the card), and its hit strip took the right part of
+   the close button while the card overflowed (local graph, Filters + Display open at 1100x700: a click at the
+   close button's centre hit the bar, not the button). A classic bar, styled like the note scroller's (.lp) one,
+   takes its own width beside the content: the absolutely placed buttons sit left of it (they are placed in
+   the padding box, which ends at the bar), so the whole visible button is the button, overflow or not. No bar,
+   no width: a card that fits is unchanged. */
+.graph-controls::-webkit-scrollbar { width: var(--scrollbar-width, 12px); background-color: var(--scrollbar-bg) }
+.graph-controls::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-bg); background-clip: padding-box;
+  border-style: solid; border-color: var(--scrollbar-bg); border-width: var(--scrollbar-border-width, 0 3px 0 2px); border-radius: var(--scrollbar-radius, 6px); min-height: 45px }
+.graph-controls::-webkit-scrollbar-thumb:active { background-color: var(--scrollbar-active-thumb-bg, var(--scrollbar-thumb-bg)) }
 /* The card's shadow is switched on (.gf-lit, startGraph) once the sim first comes to rest, not
    with the card: the first paint of ANY box-shadow here stalls the main thread ~460 ms one-off on
    the box (WebKitGTK; no panel / no shadow: first motion 310 / 370 ms after ctrl+g, shadow
@@ -3082,7 +3100,8 @@ html.os-mac .tabbar.tlinset { padding-left: var(--tl-pad, 0px) }
 .oscal-dot { fill: var(--text-muted, var(--text-chrome-muted)); stroke: var(--text-muted, var(--text-chrome-muted)) }
 .oscal-grid td.active .oscal-dot { fill: var(--text-on-accent, var(--text-chrome)); stroke: var(--text-on-accent, var(--text-chrome)) }
 .oscal-dot.task { fill: none; stroke-width: 1 }
-.oscal-modal-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 120px }
+.oscal-modal-bg { position: fixed; inset: 0; z-index: 75; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start;
+  padding: max(0px, min(120px, 100vh - 380px)) 0 8px; box-sizing: border-box; overflow-y: auto }
 .oscal-modal { width: 420px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
   border-radius: 8px; padding: 18px 20px 16px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome) }
 .oscal-modal .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 10px }
@@ -3332,3 +3351,159 @@ html.pk-on #wf-close:hover { background: #e93147; color: #ffffff }
                     color: var(--text-on-accent, var(--bg-base)) }
 #pdfbtns button:focus { box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--border-focus-ring)) }
 #pdfbtns button:disabled { opacity: 0.6; cursor: default }
+/* #657 "Confirm entering Vim mode" (ui/main.js vimConfirm): over Settings (55), under the notice (71) so the
+   wrong-answer notice stays readable */
+.osvim-bg { position: fixed; inset: 0; z-index: 70; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start;
+  padding: max(0px, min(120px, 100vh - 380px)) 0 8px; box-sizing: border-box; overflow-y: auto }
+.osvim-modal { position: relative; width: 480px; max-width: 92%; box-sizing: border-box; background: var(--modal-background, var(--bg-elevated)); border: 1px solid var(--modal-border-color, var(--border));
+  border-radius: 8px; padding: 18px 20px 16px; box-shadow: 0 8px 30px var(--shadow-modal); color: var(--text-chrome) }
+.osvim-modal .modal-title { font-size: 17px; font-weight: 600; margin-bottom: 10px; padding-inline-end: 24px }
+.osvim-modal .modal-content { font-size: 13px; line-height: 1.5 }
+.osvim-modal .modal-content p { margin: 0 0 10px }
+.osvim-modal .mod-warning { color: var(--text-warning, var(--text-chrome)) }
+.osvim-modal .osvim-ans { display: block; font-weight: 600; margin: 4px 0 6px }
+.osvim-modal .osvim-input { width: 100%; box-sizing: border-box; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--background-modifier-form-field, var(--bg-base)); color: var(--text-normal, var(--text-chrome)); font: inherit }
+.osvim-modal .osvim-input:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.osvim-modal .osvim-x { position: absolute; top: 8px; inset-inline-end: 10px; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+  border-radius: 4px; cursor: pointer; font-size: 18px; line-height: 1; color: var(--text-quiet) }
+.osvim-modal .osvim-x:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+.osvim-modal .osvim-err { color: var(--text-error, var(--text-warning, var(--text-chrome))); font-size: 12px; margin: 6px 0 0 }
+.osvim-modal .modal-button-container { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px }
+.osvim-modal button { height: 30px; padding: 0 16px; border: 0; border-radius: 5px; cursor: pointer; font-size: 13px;
+  background: var(--interactive-normal, var(--bg-surface)); color: var(--text-normal, var(--text-chrome)) }
+.osvim-modal button.mod-cta { background: var(--interactive-accent, var(--bg-button-default)); color: var(--text-on-accent, var(--bg-base)) }
+.osvim-modal button:focus { box-shadow: 0 0 0 2px var(--border-focus-ring); outline: none }
+/* #657 the vim block cursor in normal / visual mode: the accent colour (stock RECON C2) */
+.cm-vimCursorLayer .cm-fat-cursor { background: var(--interactive-accent, var(--text-accent)) !important; color: var(--text-on-accent, var(--bg-base)) !important; outline: none !important }
+.cm-editor:not(.cm-focused) .cm-vimCursorLayer .cm-fat-cursor { background: none !important; outline: 1px solid var(--interactive-accent, var(--text-accent)) !important }
+/* #642 SOLARIZED DECORATION SURFACES — the operator's exact colours ("A – softer", about 45% less contrast
+   than the generic flat step): ribbon = the darker value, window / file browser / right sidebar = the lighter one.
+   Solarized's own theme.css is the pinned upstream file (byte-for-byte, sha256 in builtins.rs), so the palette
+   lives here, ahead of the #641 block, which stays free of colour literals and only consumes these variables.
+   The card keeps the theme's note surface (base03 / base3); borders and text are untouched. */
+:root[data-vtheme$=":Solarized"] > body { --os-sol-deco-ribbon: #00222b; --os-sol-deco-window: #002630 }
+:root[data-vtheme$=":Solarized"] > body.theme-light { --os-sol-deco-ribbon: #e6dfce; --os-sol-deco-window: #efe8d6 }
+/* #642 light: the sidebar chips (file-browser toolbar buttons, the active sidebar tab, row hover) paint the theme's
+   base2, which the light window #efe8d6 swallows (CIEDE2000 0.71: bare icons). They take the theme's note surface
+   (base3) instead: lighter than the sidebar as before, CIEDE2000 2.94 >= the 2.42 they had. Backgrounds only, no literal. */
+:root[data-vtheme$=":Solarized"] > body.os-deco-flat.theme-light :is(#side, #rside) { --background-modifier-active-hover: var(--background-primary); --nav-item-background-hover: var(--background-primary) }
+:root[data-vtheme$=":Solarized"] > body.os-deco-flat.theme-light :is(#bar, #bmbar) { --bg-surface: var(--background-primary) }
+/* ===== #641 NEW DECORATION — the "inset panel" (jpzk/opensidian#641, mockups m1..m4).
+   The ribbon, the file browser and the right sidebar stay FLAT on the window background; every editor
+   pane (its tab strip, view header and content) sits on it as a ROUNDED CARD:
+   - --os-deco-gap (8px) around the cards AND between split panes: #main is padded by the gap and the
+     split divider IS the gap (transparent, still the drag handle, tinted only while hovered/dragged),
+     so no divider line is drawn between panes or next to the right sidebar (the split divider keeps at
+     least the old 6px drag track; the right sidebar's 6px #rdiv overlaps #main's end padding like #ldiv
+     overlaps the file browser, so the card-to-sidebar space is the gap too, not gap + 6px);
+   - --os-deco-radius (12px) on the card; .pane clips its strip and content to it;
+   - three greys, all derived from the theme's own surfaces so the built-in light/dark modes and
+     community themes keep working: ribbon = the theme ribbon a step darker (--os-deco-ribbon),
+     file browser / right sidebar / the gap = --bg-sidebar (--os-deco-window), card = the note
+     surface --bg-base (--os-deco-card); the tab strip is the card tinted toward the window
+     (--os-deco-strip) so the rounded card top stays visible. No colour literal: the only constants are mix ratios
+     and the keyword black the ribbon is mixed toward;
+   - the tab strip lives inside the card top: inactive tabs flat on the strip, the ACTIVE tab = the
+     card (--tab-background-active, the note surface) with a rounded top (--os-deco-tab-radius), so it
+     merges into the card below; Back/Forward stay at the strip's left, the "+" (.newtabbtn, main.js
+     newTabBtn = New note in a new tab) follows the last tab.
+   A theme or snippet can retune it through the variables: gap 0 + radius 0 removes the spacing and the
+   card corners (the divider keeps its 6px track); the greys stay, override --os-deco-* to retint them.
+   This is not a switch back to the pre-#641 layout. A theme's own --tab-radius(-active) / --ribbon-background-collapsed still win. */
+body {
+  --os-deco-gap: 8px;
+  --os-deco-radius: 12px;
+  --os-deco-tab-radius: 8px;
+  --os-deco-ribbon-mix: 82%;                                  /* dark: ribbon = the darkest chrome grey */
+  --os-deco-ribbon: color-mix(in srgb, var(--bg-ribbon) var(--os-deco-ribbon-mix), black);
+  --os-deco-window: var(--bg-sidebar);
+  --os-deco-card: var(--bg-base);
+  --os-deco-flat-mix: 80%;                                    /* flat themes only (body.os-deco-flat, below): window step toward black */
+  --os-deco-strip-mix: 55%;                                   /* strip = card tinted toward the window, so the card top reads */
+  --os-deco-strip: color-mix(in srgb, var(--os-deco-card) var(--os-deco-strip-mix), var(--os-deco-window));
+}
+body:where(:root[data-theme="light"] > :not(.theme-dark), .theme-light) { --os-deco-ribbon-mix: 94%; --os-deco-flat-mix: 90% }  /* same match as the light palette block, other text: that selector stays unique */
+/* FLAT THEMES (Solarized and any theme whose note surface and sidebar surface are ONE colour, e.g.
+   --background-secondary: var(--background-primary)): the card would be invisible on the window. main.js
+   decoFlatCheck measures the two painted colours and sets body.os-deco-flat only when they coincide
+   (no channel differs by DECO_FLAT_MIN or more); then the window, the file browser, the right sidebar
+   and the ribbon step down toward black while the card keeps the theme's note surface. Dark mixes
+   further (80%) than light (90%): the same luminance step reads as less contrast on a dark surface.
+   Themes with distinct surfaces never get the class, so they paint exactly as before. */
+body.os-deco-flat {
+  --os-deco-window: color-mix(in srgb, var(--bg-sidebar) var(--os-deco-flat-mix), black);
+  --os-deco-ribbon: color-mix(in srgb, var(--os-deco-window) var(--os-deco-ribbon-mix), black);
+}
+body.os-deco-flat :is(#side, #rside) { background-color: var(--os-deco-window) }
+/* the window controls block (#wframe, 140x32 top right) continues the tab strip, which on a flat theme is the
+   pre-step window colour: follow the stepped window instead, or it reads as a lighter patch. A bridged --titlebar-bg still wins. */
+body.os-deco-flat #wframe { background: var(--titlebar-bg, var(--os-deco-window)) }
+/* RIGHT SIDEBAR CLOSED (operator, issue #641 comment 7917005236, mock "Right sidebar closed"): the window controls
+   belong to the top-right card's tab strip, on the same row as the tabs, the "+" and #rtoggle, ON the card, which
+   keeps its rounded corner. They are not a window-coloured block at the window corner over the gap. placeRToggle
+   puts .wfinset on that pane's .tabbar only while the right sidebar is closed; the strip's 140px reservation ends at the card's
+   right edge = the window's right edge minus the gap, so the block moves in by the gap, takes the strip height
+   (Minimal's strip is 40px) and lets the strip show through. Open sidebar: the reservation sits on #rtabs (no
+   .tabbar), the rule does not match and the corner block stays as it was. macOS hides #wframe (html.os-mac), the
+   #577 picker keeps its own screen-level block (html.pk-on). The DOM is unchanged, so Tab order, the drag region
+   (wfDragRegion: #wframe) and double-click maximise behave exactly as before. */
+html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe {
+  top: var(--os-deco-gap); right: var(--os-deco-gap); height: var(--header-height, 32px);
+  background: transparent; border-top-right-radius: var(--os-deco-radius); overflow: hidden }
+html:not(.pk-on) .app-container:has(.tabbar.wfinset) > #wframe button { height: 100% }
+/* #642 Solarized only (operator's exact values, see the SOLARIZED DECORATION SURFACES palette above the block):
+   the window, the file browser, the right sidebar and the ribbon take the Solarized palette instead of the
+   generic flat step; ribbon < browser < card stays ordered. Backgrounds only: borders, text and the card keep the theme's values. */
+:root[data-vtheme$=":Solarized"] > body.os-deco-flat { --os-deco-window: var(--os-sol-deco-window); --os-deco-ribbon: var(--os-sol-deco-ribbon) }
+#ribbon { background-color: var(--os-deco-ribbon) }
+#ribbon:has(~ #side[hidden]) { background-color: var(--ribbon-background-collapsed, var(--os-deco-ribbon)) }
+#main { background-color: var(--os-deco-window); padding: var(--os-deco-gap); box-sizing: border-box; min-height: 0 }
+#rdiv:not(:hover):not(:active) { background-color: transparent }
+#rdiv { margin-inline-start: calc(-1 * min(6px, var(--os-deco-gap))); z-index: var(--layer-cover, 3) }
+.pane { background-color: var(--os-deco-card); border-radius: var(--os-deco-radius); overflow: hidden }
+.divider { flex-basis: max(var(--os-deco-gap), 6px) }
+.divider:not(:hover):not(:active) { background-color: transparent }
+.tabbar { background-color: var(--os-deco-strip) }
+/* themevars (R2 theme compat): the deco strip and the hidden tab dividers above are OUR look, not a stock one. A
+   vault theme or snippet that itself DECLARES --tab-container-background / --tab-divider-color in a rule that applies
+   to the tab strip gets its value back, as in stock: main.js decoThemeVarsCheck sets body.os-thm-tabbg /
+   body.os-thm-tabdiv only then (and only while a vault theme paints, [data-vthemecompat]). Our own palette and
+   #59 compat derivations of those names never set the classes, so a theme that does not declare them (the
+   bundled themes in their default options, Solarized) keeps the #642 strip and dividerless tabs. :where() keeps
+   both rules at the specificity of the ones they refine. */
+:where(body.os-thm-tabbg) .tabbar { background-color: var(--tab-container-background) }
+.tabbar > .tabs { padding-top: 4px; box-sizing: border-box; align-items: stretch }
+/* the #397 wrap, raised for the card: the "+" lives inside .tabs and the gap narrows each pane, so at the 48px
+   threshold two side-by-side cards (m1, 233px) kept one row and squeezed each title to one letter. The view-header
+   actions now drop to their second row (as in the mockups, actions under the tabs) once the tabs + "+" would get
+   less than 160px; a pane narrower than that still clips (min() keeps R22). */
+.tabbar:not(.wfinset) > .tabs { min-width: min(160px, 100%) }
+/* operator, PR #642 comment 7907860649: where the actions WOULD wrap, hide them instead (no second row). The strip
+   is an inline-size container; below nav (48) + the 160px the tabs keep + the reading toggle (36) + the more
+   button (32) = 276px the read/edit toggle and the "..." are not drawn and the tabs + "+" keep the one row.
+   Only the plain strip: the R33 row (.wfinset) never wraps and keeps its actions. */
+.tabbar:not(.wfinset) { container: os-strip / inline-size }
+@container os-strip (max-width: 275.98px) {
+  .tabbar:not(.wfinset) > :is(.modebtn, .morebtn) { display: none }
+}
+.tab { background-color: transparent }
+:where(body:not(.os-thm-tabdiv)) .tab { border-inline-end-color: transparent }
+.tab:hover { color: var(--text-chrome) }
+.tab.active { background-color: var(--tab-background-active); border-radius: var(--tab-radius-active, var(--tab-radius, var(--os-deco-tab-radius) var(--os-deco-tab-radius) 0 0)) }
+.newtabbtn { flex: 0 0 auto; align-self: center; display: flex; align-items: center; background: none; border: 0;
+             margin-inline-start: 4px; padding: 5px; border-radius: var(--clickable-icon-radius, 4px);
+             color: var(--icon-color, var(--text-chrome-muted)); cursor: pointer }
+.newtabbtn:hover { background: var(--background-modifier-hover, var(--border)); color: var(--icon-color-hover, var(--text-chrome)) }
+.newtabbtn:focus-visible { outline: 2px solid var(--border-focus-ring); outline-offset: -2px }
+.newtabbtn svg { width: var(--icon-s, 14px); height: var(--icon-s, 14px); display: block }
+.newtabbtn svg[stroke-width="2"] { stroke-width: var(--icon-s-stroke-width, 2) }
+/* #641 vault footer (operator, PR #642 comment 7907709269, mockup vaultgear.png; option B "the file browser
+   stays flat"): the vault bar is a roomy 48px row on the flat window background with NO separator above it.
+   The folder icon + vault name start at the tree rows' content inset (the .trow 8px margin + its padding), the
+   name in the normal UI ink, the icons muted; the gear's right edge = the tree rows' right edge (side - 8px). */
+#vbar { height: 48px; box-sizing: border-box; border-top: 0; padding-inline: 8px }
+#vswitch { padding: 6px 8px; font-size: 13px; color: var(--text-chrome); border-radius: var(--clickable-icon-radius, 4px) }
+#vswitch svg { width: 16px; height: 16px; vertical-align: -3px; margin-inline-end: 8px; color: var(--text-chrome-muted) }
+#sgear { flex: 0 0 28px; width: 28px; height: 28px; margin-inline-end: 0 }
+#sgear svg { width: 18px; height: 18px }
