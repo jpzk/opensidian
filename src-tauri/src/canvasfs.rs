@@ -14,8 +14,13 @@
                      the explorer rows and file model of the files a card plays)
      read  <path>    the file's text (UTF-8, at most CANVAS_MAX bytes)
      write <path>    atomic replace of an EXISTING canvas file
-     create <path>   a NEW canvas file (EEXIST if anything is there); the
-                     parent folder must exist
+     create <path>   a NEW canvas file, claimed O_EXCL|O_NOFOLLOW (EEXIST if anything
+                     is there, a symlink included: never an overwrite, even under a
+                     race); the parent folder must exist
+     new <folder>    "Create new canvas": data in the first free "Untitled.canvas",
+                     "Untitled 1.canvas", ... of <folder> ("" = the vault root), each
+                     claimed O_EXCL (a taken name is skipped, its bytes untouched);
+                     returns the vault-relative path made
      rename <path>   to the .canvas path in data (EEXIST if taken; parent must exist)
      trash <path>    move into .trash/ (never over an earlier delete); returns where
      links           {canvas: [file-card targets]} for every listed canvas
@@ -121,6 +126,48 @@ fn is_enoent(e: &io::Error) -> bool {
 #[cfg(not(unix))]
 fn is_enoent(_: &io::Error) -> bool {
     false
+}
+
+/// claim `rel` exclusively (O_EXCL|O_NOFOLLOW: AlreadyExists when anything, a symlink included, is there — the
+/// kernel refuses, not a stat, so a file that appears between a check and the write is never replaced) and fill
+/// it with `b`. A failed write removes the partial file. The parent must exist. CVR-B-128: every "create a NEW
+/// canvas / drawing" op goes through here; the old exists() + p_write (an atomic RENAME onto the target) could
+/// replace a file created in between.
+fn create_excl(v: &Vault, rel: &Path, b: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let mut f = v.create_new(rel, false)?;
+    if let Err(x) = f.write_all(b).and_then(|_| f.sync_all()) {
+        drop(f);
+        let _ = v.unlink(rel);
+        return Err(x);
+    }
+    Ok(())
+}
+
+/// the default name of a new canvas: `Untitled.canvas`, then `Untitled 1.canvas`, `Untitled 2.canvas`, ...
+fn untitled_name(i: u32) -> String {
+    if i == 0 {
+        format!("Untitled{EXT}")
+    } else {
+        format!("Untitled {i}{EXT}")
+    }
+}
+
+/// canvas_io new: `b` in the first free `Untitled[ N].canvas` of `folder` ("" = the vault root), each candidate
+/// claimed with create_excl (a taken name is skipped and never written); returns the vault-relative path made
+fn create_untitled(v: &Vault, op: &str, folder: &str, b: &[u8]) -> Result<String, String> {
+    let dir = folder.trim_matches('/');
+    for i in 0..1000 {
+        let n = untitled_name(i);
+        let p = if dir.is_empty() { n } else { format!("{dir}/{n}") };
+        let rel = canvas_rel(op, &p)?;
+        match create_excl(v, &rel, b) {
+            Ok(()) => return Ok(vaultfs::rel_slash(&rel)),
+            Err(x) if x.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(x) => return Err(vaultfs::plugin_err(op, &p, &x)),
+        }
+    }
+    Err(err(op, folder, "EEXIST: no free name for the new canvas"))
 }
 
 fn exists(v: &Vault, rel: &Path) -> io::Result<bool> {
@@ -289,6 +336,17 @@ pub fn op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value
         }
         return Ok(json!(wrote));
     }
+    if op == "new" {
+        // CVR-B-128 "Create new canvas": the first free Untitled[ N].canvas of the folder in `path`; the empty
+        // document is made as an EMPTY file, as create does (CVR-A-004)
+        let d = data.ok_or_else(|| err(op, path, "EINVAL: missing data"))?;
+        if d.len() as u64 > CANVAS_MAX {
+            return Err(err(op, path, "EFBIG: canvas too large"));
+        }
+        let b: &[u8] = if is_empty_doc(d.as_bytes()) { b"" } else { d.as_bytes() };
+        let v = Vault::open(root).map_err(|x| vaultfs::plugin_err(op, path, &x))?;
+        return create_untitled(&v, op, path, b).map(Value::String);
+    }
     let rel = canvas_rel(op, path)?;
     let e = |x: io::Error| vaultfs::plugin_err(op, path, &x);
     let v = Vault::open(root).map_err(e)?;
@@ -317,10 +375,14 @@ pub fn op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result<Value
             // it is first left (CVR-A-004)
             let b = body()?;
             let b: &[u8] = if is_empty_doc(b) { b"" } else { b };
-            if exists(&v, &rel).map_err(e)? {
-                return Err(err(op, path, "EEXIST: file already exists"));
-            }
-            v.p_write(&rel, b, false).map(|_| Value::Null).map_err(e)
+            // CVR-B-128: claimed O_EXCL, never exists() + an atomic replace (that could land on a file made in between)
+            create_excl(&v, &rel, b).map(|_| Value::Null).map_err(|x| {
+                if x.kind() == io::ErrorKind::AlreadyExists {
+                    err(op, path, "EEXIST: file already exists")
+                } else {
+                    e(x)
+                }
+            })
         }
         "rename" => {
             // data = the new vault-relative .canvas path; never over an existing entry, parent must exist
@@ -425,10 +487,14 @@ pub fn excal_op(root: &Path, op: &str, path: &str, data: Option<&str>) -> Result
         }
         "create" => {
             let b = body()?;
-            if exists(&v, &rel).map_err(e)? {
-                return Err(excal_err(op, path, "EEXIST: file already exists"));
-            }
-            v.p_write(&rel, b, false).map(|_| Value::Null).map_err(e)
+            // CVR-B-128: the same O_EXCL claim as a new canvas (never an overwrite, even under a race)
+            create_excl(&v, &rel, b).map(|_| Value::Null).map_err(|x| {
+                if x.kind() == io::ErrorKind::AlreadyExists {
+                    excal_err(op, path, "EEXIST: file already exists")
+                } else {
+                    e(x)
+                }
+            })
         }
         _ => Err(format!("ENOSYS: excalidraw op {op:?} does not exist")),
     }
@@ -840,6 +906,74 @@ mod tests {
         // the parent is not created
         assert!(op(&root, "create", "nodir/X.canvas", Some("{}")).is_err());
         assert!(!root.join("nodir").exists());
+    }
+
+    /* CVR-B-128: "Create new canvas" with Untitled.canvas already there makes the NEXT free name and leaves
+       every taken file byte-for-byte as it was (stock run twice -> "Untitled 1.canvas", never an overwrite) */
+    #[test]
+    fn canvasfs_new_takes_the_next_free_name_and_keeps_existing_bytes() {
+        let (root, _) = fresh("new");
+        let keep = "{\"nodes\":[{\"id\":\"a0\",\"type\":\"text\",\"text\":\"anchor\",\"x\":0,\"y\":0,\"width\":200,\"height\":60}],\"edges\":[]}\n";
+        fs::write(root.join("Untitled.canvas"), keep).unwrap();
+        let empty = Some("{\"nodes\":[],\"edges\":[]}");
+        assert_eq!(op(&root, "new", "", empty).unwrap(), Value::String("Untitled 1.canvas".into()));
+        assert_eq!(op(&root, "new", "", empty).unwrap(), Value::String("Untitled 2.canvas".into()));
+        assert_eq!(fs::read(root.join("Untitled.canvas")).unwrap(), keep.as_bytes(), "the taken Untitled.canvas was rewritten");
+        // the new boards are the empty document as an EMPTY file (CVR-A-004)
+        assert_eq!(fs::metadata(root.join("Untitled 1.canvas")).unwrap().len(), 0);
+        assert_eq!(fs::metadata(root.join("Untitled 2.canvas")).unwrap().len(), 0);
+        // a gap is reused; a later taken name is skipped and keeps its bytes
+        fs::remove_file(root.join("Untitled 1.canvas")).unwrap();
+        fs::write(root.join("Untitled 3.canvas"), "three").unwrap();
+        assert_eq!(op(&root, "new", "", empty).unwrap(), Value::String("Untitled 1.canvas".into()));
+        assert_eq!(op(&root, "new", "", empty).unwrap(), Value::String("Untitled 4.canvas".into()));
+        assert_eq!(fs::read_to_string(root.join("Untitled 3.canvas")).unwrap(), "three");
+        // a folder (with or without slashes); an empty folder starts at Untitled.canvas
+        fs::create_dir_all(root.join("P/Q")).unwrap();
+        assert_eq!(op(&root, "new", "/P/Q/", empty).unwrap(), Value::String("P/Q/Untitled.canvas".into()));
+        assert_eq!(op(&root, "new", "P/Q", Some("{\"nodes\":[{\"id\":\"n\"}],\"edges\":[]}")).unwrap(), Value::String("P/Q/Untitled 1.canvas".into()));
+        assert_eq!(fs::read_to_string(root.join("P/Q/Untitled 1.canvas")).unwrap(), "{\"nodes\":[{\"id\":\"n\"}],\"edges\":[]}");
+        // hidden / escaping / missing folders are refused and nothing is made
+        for f in [".obsidian", "../x", "nodir"] {
+            assert!(op(&root, "new", f, empty).is_err(), "new in {f:?}");
+        }
+        assert!(op(&root, "new", "", None).is_err(), "new without data");
+        assert!(!root.join("nodir").exists());
+    }
+
+    /* CVR-B-128 under a race: a file that appears AFTER the name was chosen and the parent resolved (another
+       writer, a sync client) is never replaced — the claim is O_EXCL in the kernel, not a stat + replace */
+    #[test]
+    fn canvasfs_create_never_replaces_a_file_made_in_between() {
+        let (root, _) = fresh("race");
+        let racer = |name: &'static str| {
+            let r = root.clone();
+            let mut done = false;
+            vaultfs::set_hook(Some(Box::new(move |p| {
+                if p == "create_new:resolved" && !done {
+                    done = true;
+                    fs::write(r.join(name), "RACED").unwrap();
+                }
+            })));
+        };
+        racer("Untitled.canvas");
+        let e = op(&root, "create", "Untitled.canvas", Some("{\"nodes\":[],\"edges\":[]}"));
+        vaultfs::set_hook(None);
+        assert!(e.as_ref().is_err_and(|e| e.starts_with("EEXIST")), "{e:?}");
+        assert_eq!(fs::read_to_string(root.join("Untitled.canvas")).unwrap(), "RACED");
+        // new: the raced name is skipped for the next one, the raced bytes stay
+        fs::remove_file(root.join("Untitled.canvas")).unwrap();
+        racer("Untitled.canvas");
+        let n = op(&root, "new", "", Some("{\"nodes\":[],\"edges\":[]}"));
+        vaultfs::set_hook(None);
+        assert_eq!(n.unwrap(), Value::String("Untitled 1.canvas".into()));
+        assert_eq!(fs::read_to_string(root.join("Untitled.canvas")).unwrap(), "RACED");
+        // excalidraw create: same claim
+        racer("D.excalidraw");
+        let x = excal_op(&root, "create", "D.excalidraw", Some("{\"type\":\"excalidraw\"}"));
+        vaultfs::set_hook(None);
+        assert!(x.as_ref().is_err_and(|e| e.contains("EEXIST")), "{x:?}");
+        assert_eq!(fs::read_to_string(root.join("D.excalidraw")).unwrap(), "RACED");
     }
 
     #[test]
