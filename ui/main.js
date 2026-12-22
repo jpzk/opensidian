@@ -4313,6 +4313,13 @@ const OVF_SCROLL = "#tree,#sresults,#bmlist,.rlist,.lp,.preview,.editor,.ac," +
    never a scrollbar, never a spill. The box itself is still checked (viewport bounds, and sh+ the moment its
    overflow is not hidden any more), but the walk does not descend: a clipped child cannot paint outside it. */
 const OVF_CLIP = "#ribbon";
+/* OVF_SCROLLBOX: popups that SCROLL by design and float over the frame: the tab/row .ctxmenu (style.css:
+   max-height 100vh; overflow: hidden auto) and an OMenu root .menu[data-om] (menu.css: the ROOT is the scroller;
+   its .menu-scroll child is a plain block, so listing that would still flag it). A menu taller than the
+   window scrolls its rows; the scrolled-out rows are content, like #tree's, not a spill. Unlike OVF_SCROLL the
+   BOX itself is still checked against the viewport (a menu placed past the edge stays an offender); only its
+   rows are not walked. ovfScan only: sbarTok (noscroll) is unchanged and still reports a menu scrollbar. */
+const OVF_SCROLLBOX = ".ctxmenu,.menu[data-om]";
 function ovfName(el) {              // short, stable selector for a failure message
   const c = (el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || "";
   const k = String(c).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(x => "." + x).join("");
@@ -4370,7 +4377,7 @@ function ovfScan() {
       else if (r.bottom > vh + 1) why = "b" + Math.round(r.bottom) + ">" + vh;
       else if (r.left < -1) why = "l" + Math.round(r.left);
       else if (r.top < -1) why = "t" + Math.round(r.top);
-      const sub = c.matches(OVF_CLIP) ? 0 : walk(c);         // clip container: check the box, not its clipped contents
+      const sub = c.matches(OVF_CLIP) || c.matches(OVF_SCROLLBOX) ? 0 : walk(c);   // clip / scrolling popup: check the box, not its clipped or scrolled rows
       if (why) {
         n++;
         // a LEAF offender is overflowed by a child the walk does not check
