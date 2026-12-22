@@ -125,6 +125,15 @@ const CHECKS: &str = r########"(function () {
   eq("proto rec", JSON.stringify(Ed.hfRec(Ed.hfClean(JSON.parse('{"__proto__":[1],"x":[2]}')))), '{"__proto__":[1],"x":[2]}');
   eq("rec", JSON.stringify(Ed.hfRec(new Map([["z", [3, 1, 3]], ["a", [2]], ["e", []]]))), '{"a":[2],"z":[1,3]}');
   eq("roundtrip", JSON.stringify(Ed.hfRec(Ed.hfClean({ "x/y": [4, 2] }))), '{"x/y":[2,4]}');
+  // Ed.firstRect (the [erx:] census x of a row): the arrow widget is the heading row's first child but paints
+  // no text, so the row's first rect is the heading text's, not the arrow's (a click at erx+2 hit the arrow).
+  const el = (cls, left) => ({ nodeType: 1, classList: { contains: c => c === cls }, getClientRects: () => [{ left, width: 18 }] });
+  const tx = left => ({ nodeType: 3, left });
+  const RG = { n: null, selectNodeContents(n) { this.n = n; }, getClientRects() { return this.n && this.n.left != null ? [{ left: this.n.left, width: 9 }] : []; } };
+  eq("firstRect skips the arrow", Ed.firstRect({ childNodes: [el("hfold", 78), tx(100)] }, RG).left, 100);
+  eq("firstRect arrow + span", Ed.firstRect({ childNodes: [el("hfold", 78), el("cm-header", 100)] }, RG).left, 100);
+  eq("firstRect plain row", Ed.firstRect({ childNodes: [el("cm-header", 100), tx(140)] }, RG).left, 100);
+  eq("firstRect only an arrow", Ed.firstRect({ childNodes: [el("hfold", 78)] }, RG), null);
   return out.length ? out.join("; ") : "OK";
 })()"########;
 

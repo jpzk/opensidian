@@ -2818,9 +2818,14 @@ Ed.flexMove = function (cm, down, extend) {
    top-level child element's border boxes, then the text rects inside it — so
    the first child that paints anything owns rect 0. The whole-row read built
    one rect per pill and per text run: on a 50000-#tag line that is ~100k
-   rects on every census, i.e. on every keystroke (audit #11). */
+   rects on every census, i.e. on every keystroke (audit #11).
+   The fold-heading arrow (button.hfold, a side -1 widget at the heading's
+   start, absolute and pulled 22px into the margin) paints no text: it is
+   skipped, so [erx:] stays the heading's first CHAR (a click at erx+2 hit the
+   arrow, whose mousedown keeps the selection: no caret on that row). */
 Ed.firstRect = function (row, r) {
   for (const n of row.childNodes) {
+    if (n.nodeType === 1 && n.classList && n.classList.contains("hfold")) continue;
     let rc = null;
     if (n.nodeType === 1) rc = n.getClientRects();
     if (!rc || !rc.length) { r.selectNodeContents(n); rc = r.getClientRects(); }   // text / display:contents
