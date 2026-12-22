@@ -2584,7 +2584,9 @@ async fn write_note(app: tauri::AppHandle, name: String, content: String, expect
             "bytes": bytes,
             // as-unlinked: cumulative lock waits behind an unlinked-mentions scan
             "unlinked_waits": UNLINKED_WAITS.load(std::sync::atomic::Ordering::SeqCst),
-            "unlinked_wait_us": UNLINKED_WAIT_US.load(std::sync::atomic::Ordering::SeqCst)
+            "unlinked_wait_us": UNLINKED_WAIT_US.load(std::sync::atomic::Ordering::SeqCst),
+            // #474 autosave: journal entries the file history cloned so far (running total; a save clones none)
+            "fh_cloned": history::ENTRIES_CLONED.load(std::sync::atomic::Ordering::Relaxed)
         })).map(|stamp| write_res(stamp, &content))
     })
     .await
