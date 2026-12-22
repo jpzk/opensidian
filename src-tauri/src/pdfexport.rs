@@ -83,7 +83,10 @@ const EXPORT_CSS: &str = r#"
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body { font-family: Arial, Helvetica, sans-serif; font-size: 1rem; line-height: 1.5; color: #000; background: #fff; }
-.export-doc { display: flow-root; padding: 30px; }
+.export-doc { display: flow-root; }
+.export-doc > .keep-block:first-child { padding-top: 13.9pt; }
+.export-doc > .keep-block:first-child > h1:first-child { margin-bottom: 15.74px; }
+.export-doc > .keep-block:first-child > h1 + h1 { margin-bottom: 11.54px; }
 .export-doc > :last-child,
 .export-doc > :last-child > :last-child,
 .export-doc > :last-child > :last-child > :last-child,
@@ -101,7 +104,8 @@ h1, h2, h3, h4, h5, h6 { color: #000; font-weight: 700; margin: 15px 0; line-hei
 .list-head { margin-bottom: 0; }
 .list-continue { margin-top: 0; }
 h1 { font-size: 1.617857rem; margin: 0 0 12.7px; }
-h2 { font-size: 1.461429rem; margin: 13.2px 0 12px; }
+h2 { font-size: 1.461429rem; margin: 16.4px 0 12px; }
+.mermaid-diagram + .keep-block > h2 { margin-top: 14.3px; }
 h3 { font-size: 1.317857rem; margin-top: 13.2px; }
 h4 { font-size: 1.187857rem; }
 h5 { font-size: 1.075714rem; }
@@ -122,8 +126,10 @@ li.task-item.checked { color: #5c5c5c; text-decoration: line-through; }
 blockquote { margin: 0 0 14.0625px; padding: 0 0 0 22.5px; border-left: 1.875px solid #8400f7; }
 blockquote p { margin: 0 0 14.0625px; }
 blockquote > :last-child { margin-bottom: 0; }
-pre { margin: 13.125px 0; padding: 11.25px 15px; background: #fafafa; border-radius: 3.75px; overflow: hidden; white-space: pre; word-wrap: normal; font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; line-height: 1.5; color: #222; }
-pre code { font-family: inherit; font-size: inherit; line-height: inherit; background: transparent; padding: 0; border-radius: 0; white-space: pre; color: #222; display: block; }
+pre { margin: 13.125px 0; padding: 11.25px 15px; background: #E2E9ED; border-radius: 0; overflow: hidden; white-space: pre; word-wrap: normal; font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; line-height: 1.5; color: #23677A; }
+pre code { font-family: inherit; font-size: inherit; line-height: inherit; background: transparent; padding: 0; border-radius: 0; white-space: pre; color: #23677A; display: block; }
+pre code span { color: inherit; }
+pre code .token.string, pre code .token.char { color: #4C626B; }
 code { font-family: "DejaVu Sans Mono", monospace; font-size: 0.875rem; background: #fafafa; border-radius: 3.75px; padding: 1.875px 3.28125px; color: #222; }
 table { border-collapse: collapse; border-spacing: 0; width: auto; margin: 26.7px 0 26.7px; }
 th, td { border: 0.9375px solid #e4e4e4; padding: 2.45px 7.5px; line-height: 1.5; color: #222; vertical-align: top; }
@@ -133,8 +139,11 @@ thead { display: table-header-group; }
 tfoot { display: table-footer-group; }
 tr { break-inside: avoid; }
 img { max-width: 100%; height: auto; zoom: 0.9375; }
-.mermaid-diagram { margin: 13.125px 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
-.mermaid-diagram svg { max-width: 100%; height: auto; display: inline-block; zoom: 0.9375; }
+.mermaid-diagram { margin: 13.125px 0; text-align: left; break-inside: avoid; page-break-inside: avoid; }
+.keep-block > h1 + .mermaid-diagram, .keep-block > h2 + .mermaid-diagram,
+.keep-block > h3 + .mermaid-diagram, .keep-block > h4 + .mermaid-diagram { margin-top: -9.4px; }
+.mermaid-error { margin: -1.4pt 0 13.125px; padding: 0; background: transparent; color: #A83836; font-family: "DejaVu Sans Mono", monospace; font-size: 0.8125rem; line-height: 1.45; white-space: pre; }
+.mermaid-diagram svg { max-width: 100%; height: auto; display: block; zoom: 0.9375; }
 .img-alt { color: #5c5c5c; }
 a { color: #7e00e6; text-decoration: underline; }
 .fnref { font-size: 0.832857rem; line-height: 0; vertical-align: super; }
@@ -156,6 +165,8 @@ a { color: #7e00e6; text-decoration: underline; }
 .token.operator, .token.entity, .token.url, .language-css .token.string, .style .token.string { color: #e83146; }
 .token.atrule, .token.attr-value, .token.keyword { color: #d53883; }
 .token.function, .token.class-name { color: #dfac00; }
+.export-doc pre code, .export-doc pre code .token { color: #23677A; }
+.export-doc pre code .token.string, .export-doc pre code .token.char { color: #4C626B; }
 /* Neutral palette (Matugen print rules): black/grey only, no accent colours. */
 .export-doc.neutral-colors { color: #000; background: #fff; }
 .export-doc.neutral-colors a { color: #000; }
@@ -217,7 +228,7 @@ pub fn margin_setup(margin: &str) -> (&'static str, f64, u32) {
     match margin.to_ascii_lowercase().as_str() {
         "none" => ("none", 0.0, 0),
         "minimal" => ("minimal", 6.35, 24),
-        _ => ("normal", 27.75 * 25.4 / 72.0, 32),
+        _ => ("normal", 45.0 * 25.4 / 72.0, 8),
     }
 }
 
@@ -1416,7 +1427,8 @@ fn math_script() -> String {
 /// ui/mermaid.js keep untrusted note text from adding HTML, scripts, event
 /// handlers or external URLs to the print page.
 const MERMAID_JS: &str = include_str!("../../ui/vendor/mermaid/mermaid.min.js");
-const MERMAID_READY_JS: &str = r#"<script>__MERMAID__</script><script>(function(){
+const PDFMERMAID_JS: &str = include_str!("../../ui/pdfmermaid.js");
+const MERMAID_READY_JS: &str = r#"<script>__MERMAID__</script><script>__PDFMERMAID__</script><script>(function(){
 var NEUTRAL=__NEUTRAL__;
 function ready(){ document.documentElement.setAttribute('data-mermaid-ready','1'); }
 try {
@@ -1513,9 +1525,32 @@ try {
   var i=0, seq=0, finished=false;
   function finish(){ if(finished) return; finished=true; ready(); }
   setTimeout(finish, 12000);
+  var PDFM=window.PdfMermaid;
   function next(){
     if(i>=blocks.length){ finish(); return; }
     var code=blocks[i++], pre=code.parentNode, src=code.textContent;
+    var custom=null;
+    if(PDFM&&typeof PDFM.render==='function'){
+      try { custom=PDFM.render(src,NEUTRAL); } catch(e){ custom=null; }
+    }
+    if(custom&&typeof custom==='object'&&typeof custom.error==='string'){
+      var err=document.createElement('pre');
+      err.className='mermaid-error';
+      err.textContent=custom.error;
+      if(pre&&pre.parentNode) pre.parentNode.replaceChild(err,pre);
+      next();
+      return;
+    }
+    if(typeof custom==='string'&&custom){
+      try {
+        var cw=document.createElement('div');
+        cw.className='mermaid-diagram';
+        cw.appendChild(toSvg(custom));
+        if(pre&&pre.parentNode) pre.parentNode.replaceChild(cw,pre);
+        next();
+        return;
+      } catch(e) { /* fall through to Mermaid */ }
+    }
     var id='os-pdf-mermaid-'+(++seq), p;
     try { p=M.render(id,src); } catch(e){ next(); return; }
     Promise.resolve(p).then(function(r){
@@ -1537,6 +1572,7 @@ try {
 fn mermaid_script(neutral: bool) -> String {
     MERMAID_READY_JS
         .replace("__NEUTRAL__", if neutral { "true" } else { "false" })
+        .replace("__PDFMERMAID__", PDFMERMAID_JS)
         .replace("__MERMAID__", MERMAID_JS)
 }
 
@@ -1568,17 +1604,9 @@ pub fn render_html_with(content: &str, title: &str, img: &mut dyn FnMut(&str) ->
     }
     // The right padding is 3 layout px smaller so the inline-code line breaks
     // match the reference despite WebKit's slightly wider inline-code run.
-    let pad = opts.body_pad as f64 * K;
-    let pad_right = (pad - 3.0).max(0.0);
-    // WebKitGTK only repeats horizontal padding after a page break, not top or
-    // bottom padding. The top padding therefore moves to the GTK top page
-    // margin (top_margin_mm) so every page starts at the same height.
-    // The bottom gap lives only in the bottom page margin (footer_margin_mm),
-    // so every page, the last one included, ends at the same height. A CSS
-    // bottom padding here added a trailing block after the last sentence:
-    // content near the page bottom overflowed into an extra blank page, and
-    // the last line sat lower than on inner pages.
-    let pad_css = format!(".export-doc {{ padding: 0 {pad_right:.4}px 0 {pad:.4}px; }}");
+    // The page column margins live in the GTK page margins (45pt sides,
+    // 51pt top/bottom for Normal), so the body itself carries no padding.
+    let pad_css = String::from(".export-doc { padding: 0; }");
     let prism = include_str!("../../ui/vendor/prism/prism.js");
     let prism_comp = include_str!("../../ui/vendor/prism/prism-components.js");
     let has_math = body.contains("class=\"math math-");
@@ -2236,7 +2264,7 @@ mod tests {
         assert_eq!(paper_name("a4"), "iso_a4");
         assert_eq!(paper_name("Letter"), "na_letter");
         assert_eq!(paper_name("nope"), "iso_a4");
-        assert_eq!(margin_setup("Normal"), ("normal", 27.75 * 25.4 / 72.0, 32));
+        assert_eq!(margin_setup("Normal"), ("normal", 45.0 * 25.4 / 72.0, 8));
         assert_eq!(margin_setup("none"), ("none", 0.0, 0));
         let mut img = |_u: &str| None::<String>;
         let r = render_html("x", "Titolo", true, 80, 32, &mut img);
@@ -2264,7 +2292,7 @@ mod tests {
         assert!(r.html.contains("<div class=\"export-doc keep-headings neutral-colors\">"));
         assert!(r.html.contains(".export-doc.keep-headings h1"));
         assert!(r.html.contains(".export-doc.neutral-colors a { color: #000; }"));
-        assert!(r.html.contains("padding: 0 0.0000px 0 0.0000px;"), "bottom gap comes from the page margin, not CSS padding: {}", r.html);
+        assert!(r.html.contains(".export-doc { padding: 0; }"), "page column margins live in the GTK page margins, not CSS padding: {}", r.html);
 
         let opts = RenderOptions {
             include_title: false,
@@ -2280,7 +2308,7 @@ mod tests {
         assert!(r.html.contains("html { font-size: 13.125000px; }"), "default size matches the reference");
         assert!(r.html.contains("<div class=\"export-doc\">"), "no optional classes when off");
         assert!(!r.html.contains("<div class=\"export-doc keep-headings") && !r.html.contains("<div class=\"export-doc neutral-colors"));
-        assert!(r.html.contains("padding: 0 27.0000px 0 30.0000px;"), "top and bottom gaps come from the page margins: {}", r.html);
+        assert!(r.html.contains(".export-doc { padding: 0; }"), "top and bottom gaps come from the page margins: {}", r.html);
         assert!(r.html.contains(".export-doc { display: flow-root;"), "first child margin does not collapse out of the document");
 
         let opts = RenderOptions { font_size: 99, ..RenderOptions::default() };
@@ -2408,12 +2436,7 @@ mod tests {
         for (pad, page_numbers) in [(32, true), (32, false), (0, true), (0, false)] {
             let opts = RenderOptions { body_pad: pad, page_numbers, ..RenderOptions::default() };
             let r = render_html_with("testo\n\n$$\nx=1\n$$", "T", &mut img, &opts);
-            let rule = r.html.split(".export-doc { padding: ").nth(1).expect("padding rule");
-            let rule = &rule[..rule.find(';').unwrap()];
-            let vals: Vec<&str> = rule.split_whitespace().collect();
-            assert_eq!(vals.len(), 4, "four padding values: {rule}");
-            assert_eq!(vals[2], "0", "no CSS bottom padding (pad={pad}, numbers={page_numbers}): {rule}");
-            assert!(vals[0] == "0" && vals[3] != "", "top padding comes from the page margin: {rule}");
+            assert!(r.html.contains(".export-doc { padding: 0; }"), "all page gaps come from the GTK page margins, no CSS padding (pad={pad}, numbers={page_numbers})");
         }
         let r = render_html_with("testo", "T", &mut img, &RenderOptions::default());
         assert!(r.html.contains(".export-doc > :last-child"), "trailing block margin is dropped: {}", r.html);
@@ -2733,7 +2756,9 @@ mod tests {
         assert!(r.html.contains("__esbuild_esm_mermaid_nm"), "Mermaid is inlined from the vendored copy");
         assert!(r.html.contains("securityLevel:'strict'") && r.html.contains("htmlLabels:false"), "strict locked configuration");
         assert!(r.html.contains("BAD_EL={script:1,foreignobject:1") && r.html.contains("wrap.className='mermaid-diagram'"), "rendered SVG is scrubbed and wrapped");
-        assert!(r.html.contains(".mermaid-diagram svg { max-width: 100%; height: auto; display: inline-block; zoom: 0.9375; }"), "diagrams fit the page column at the reference print scale");
+        assert!(r.html.contains(".mermaid-diagram svg { max-width: 100%; height: auto; display: block; zoom: 0.9375; }"), "diagrams fit the page column at the reference print scale");
+        assert!(r.html.contains("window.PdfMermaid = { render: render }") && !r.html.contains("__PDFMERMAID__"), "the reference print renderer replaces Mermaid for its core diagrams");
+        assert!(r.html.contains(".mermaid-error { margin: -1.4pt 0 13.125px;") && r.html.contains("color: #A83836;"), "parse errors keep the reference error style");
         assert!(r.html.contains("look:'classic'"), "flat Mermaid borders, not the neo gradient stroke");
         assert!(r.html.contains("primaryBorderColor:border") && r.html.contains("actorBorder:border"), "neutral node and actor borders");
         assert!(r.html.contains("taskBkgColor:bar") && r.html.contains("'#ff1f1f'"), "gantt bars keep the reference red");
