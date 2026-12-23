@@ -580,7 +580,16 @@
     if (watch) watch.observe(host, { attributes: true });
   }
   // a theme, snippet, light/dark or translucency change: read the colours again on the next frame
-  function themeDirty() { if (colsDirty) return; colsDirty = true; requestAnimationFrame(pin); }
+  /* #474 the census publishes through document.title on every keystroke: <title> mutations in head are not a
+     theme change. Counting them rebuilt the hidden references (body append + style recalc + layout) one frame
+     after every key, the ~60 ms settle floor of flatkeys. Same filter as stokWatch (#570). */
+  const inTitleN = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest("title")); };
+  const onlyTitleL = l => { for (const n of l) if (!(n.nodeType === 1 && n.tagName === "TITLE") && !inTitleN(n)) return false; return true; };
+  function themeDirty(recs) {
+    if (colsDirty) return;
+    if (recs && recs.length && recs.every(r => inTitleN(r.target) || (r.type === "childList" && onlyTitleL(r.addedNodes) && onlyTitleL(r.removedNodes)))) return;
+    colsDirty = true; requestAnimationFrame(pin);
+  }
   function presence() {
     if (shadow) return shadow;
     host = document.createElement("div");
